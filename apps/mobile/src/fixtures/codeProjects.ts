@@ -2,8 +2,11 @@
  * The Projects place in the demo (docs/decisions/projects.md): four made-up T3 Code projects on Mara's Whombat, as
  * `codeProjects.*` answers them, with today's numbers, Neo's own work, a thread Mara handed over that asks a question,
  * one of her own threads, a job started in Chat, two ideas, what was done today and the settle line, plus the Whombat
- * project's chat with Neo (its conversation, messages and threads). Garden planner is starred. Presses change the world:
- * hand over and take back, answer, settle, star, open a chat, keep settings.
+ * project's chat with Neo (its conversation, messages and threads). Garden planner is starred. Whombat has a board: its
+ * roadmap (Neo's work now, a queued idea and one ready next, one later, one put aside), its overnight queue, what Neo
+ * noticed, what shipped and what Neo keeps in mind; Fusebox has none, as on an older Whombat. Opening All projects tells
+ * what changed since yesterday evening's visit. Presses change the world: hand over and take back, answer, settle,
+ * star, open a chat, keep settings, and change the board (an old revision is refused, as the box does).
  */
 import type {
   CodeChange,
@@ -12,6 +15,7 @@ import type {
   CodeProjectAsk,
   CodeProjectDone,
   CodeProjectIdea,
+  CodeProjectMemory,
   CodeProjectRef,
   CodeProjectSummary,
   CodeQuietThread,
@@ -22,7 +26,10 @@ import type {
   CodeToday,
   Conversation,
   ConversationSummary,
+  ManageProjectBody,
   Message,
+  ProjectBoard,
+  ProjectBriefing,
   ProjectWork,
   RealtimeEvent,
 } from '@whombat/core';
@@ -74,6 +81,8 @@ interface ProjectState {
   overrides: ProjectSoftwareOverrides;
   /** No work for two days: All projects folds it, unless it is starred. */
   quiet?: boolean;
+  /** The roadmap, queue, signals, shipping history and memory; absent as from an older Whombat. */
+  board?: ProjectBoard;
 }
 
 const count = (today: number, week: number) => ({ today, week });
@@ -307,7 +316,83 @@ function world(): ProjectState[] {
           rootId: 'msg_fixture-code-idea-reviewers',
           at: at('10:30'),
         },
+        {
+          projectId: 'prj_fixture-idea-dark-icons',
+          title: 'Draw the icons for dark mode',
+          state: 'roadmap',
+          drafted: true,
+          planId: 'pln_fixture-idea-dark-icons',
+          stepId: 'stp_fixture-idea-dark-icons-1',
+          approvalNumber: null,
+          conversationId: CODE_CHAT_WHOMBAT,
+          rootId: null,
+          at: at('16:10', -1),
+        },
+        {
+          projectId: 'prj_fixture-idea-chat-pdf',
+          title: 'Save a chat as a PDF',
+          state: 'interview',
+          drafted: false,
+          planId: null,
+          stepId: null,
+          approvalNumber: null,
+          conversationId: CODE_CHAT_WHOMBAT,
+          rootId: null,
+          at: at('14:00', -2),
+        },
       ],
+      board: {
+        revision: 4,
+        memory: {
+          purpose: 'Run a household’s servers and software with one assistant.',
+          audience: 'Families and small offices without an IT person.',
+          priorities: 'The Projects place on the phone, then a faster chat.',
+          decisions: 'One chat per project. An idea waits until Mara says go.',
+          ruledOut: '',
+        },
+        queue: { enabled: true, limit: 1, startHour: 22, endHour: 7, stopOnDecision: true },
+        items: [
+          { projectId: neoWork.id, lane: 'now', queued: false },
+          { projectId: 'prj_fixture-idea-dark-icons', lane: 'next', queued: true },
+          { projectId: 'prj_fixture-idea-morning', lane: 'next', queued: false },
+          { projectId: 'prj_fixture-idea-reviewers', lane: 'later', queued: false },
+          { projectId: 'prj_fixture-idea-chat-pdf', lane: 'aside', queued: false },
+        ],
+        signals: [
+          { kind: 'overlap', titles: ['Make chat open faster', 'Tidy the empty states'] },
+          { kind: 'almost', titles: ['Projects place'] },
+        ],
+        history: [
+          {
+            title: 'Projects place, step one',
+            at: at('11:05'),
+            url: 'https://github.com/example/whombat/compare/0.401.0...0.402.0',
+            stage: 'beta',
+            tryUrl: 'https://app.example.com/projects',
+          },
+          {
+            title: 'Settle finished threads by themselves',
+            at: at('10:52'),
+            url: 'https://github.com/example/whombat/pull/412',
+            stage: 'waiting_beta',
+            tryUrl: null,
+          },
+          {
+            title: 'Keep the chat’s scroll place on a phone',
+            at: at('16:40', -1),
+            url: 'https://github.com/example/whombat/pull/409',
+            stage: 'beta',
+            tryUrl: null,
+          },
+          {
+            title: 'Backup page copy',
+            at: at('10:00', -2),
+            url: null,
+            stage: 'finished',
+            tryUrl: null,
+          },
+        ],
+      },
       done: [
         { at: at('11:05'), kind: 'beta', title: 'Projects place, step one', url: null },
         {
@@ -514,6 +599,93 @@ function changesWorld(): CodeChange[] {
   ];
 }
 
+/** What changed since yesterday evening: Whombat shipped, a Fusebox run failed, Garden planner had nothing. */
+function briefingWorld(): ProjectBriefing['updates'] {
+  return [
+    {
+      codeProjectId: CODE_PROJECT_IDS.whombat as ProjectBriefing['updates'][number]['codeProjectId'],
+      landed: 3,
+      beta: 2,
+      finished: 1,
+      failed: 0,
+      title: 'Settle finished threads by themselves',
+    },
+    {
+      codeProjectId: CODE_PROJECT_IDS.fusebox as ProjectBriefing['updates'][number]['codeProjectId'],
+      landed: 1,
+      beta: 0,
+      finished: 0,
+      failed: 1,
+      title: 'Read the meter every minute',
+    },
+    {
+      codeProjectId: CODE_PROJECT_IDS.garden as ProjectBriefing['updates'][number]['codeProjectId'],
+      landed: 0,
+      beta: 0,
+      finished: 0,
+      failed: 0,
+      title: null,
+    },
+  ];
+}
+
+/**
+ * A change to a project's board as the box makes it, or why it refuses (409): an old revision, or an approval for a
+ * plan that changed since the person saw it. A move puts the idea at its index in the lane once it is taken out;
+ * leaving Next takes back its approval; Approve and queue keeps its place if already in Next; remove takes it out of the
+ * queue.
+ */
+function manageBoard(
+  p: { ideas: CodeProjectIdea[] },
+  board: ProjectBoard,
+  b: ManageProjectBody,
+): ProjectBoard | string {
+  if (b.revision !== board.revision) return 'The project changed meanwhile.';
+  const place = (
+    projectId: string,
+    lane: ProjectBoard['items'][number]['lane'],
+    index: number,
+    queued: boolean,
+  ) => {
+    const rest = board.items.filter((it) => it.projectId !== projectId);
+    const inLane = rest.filter((it) => it.lane === lane);
+    const before = inLane[index];
+    const item = { projectId: projectId as ProjectBoard['items'][number]['projectId'], lane, queued };
+    const at = before ? rest.indexOf(before) : rest.length;
+    return [...rest.slice(0, at), item, ...rest.slice(at)];
+  };
+  switch (b.action) {
+    case 'memory':
+      return { ...board, memory: { ...b.memory } satisfies CodeProjectMemory };
+    case 'queue': {
+      const { enabled, limit, startHour, endHour, stopOnDecision } = b.queue;
+      return { ...board, queue: { enabled, limit, startHour, endHour, stopOnDecision } };
+    }
+    case 'move': {
+      const was = board.items.find((it) => it.projectId === b.projectId);
+      const queued = !!was?.queued && b.lane === 'next';
+      return { ...board, items: place(b.projectId, b.lane, b.index, queued) };
+    }
+    case 'enqueue': {
+      const idea = p.ideas.find((i) => i.projectId === b.projectId);
+      if (!idea?.drafted || idea.planId !== b.planId || idea.stepId !== b.stepId || idea.at !== b.expectedAt)
+        return 'The plan changed since you saw it.';
+      if (board.items.some((i) => i.projectId === b.projectId && i.lane === 'next'))
+        return {
+          ...board,
+          items: board.items.map((i) => (i.projectId === b.projectId ? { ...i, queued: true } : i)),
+        };
+      const next = board.items.filter((it) => it.lane === 'next' && it.projectId !== b.projectId).length;
+      return { ...board, items: place(b.projectId, 'next', next, true) };
+    }
+    case 'remove':
+      return {
+        ...board,
+        items: board.items.map((it) => (it.projectId === b.projectId ? { ...it, queued: false } : it)),
+      };
+  }
+}
+
 export interface CodeProjectFixtures {
   handle(
     id: string | undefined,
@@ -537,6 +709,9 @@ export function createCodeProjectFixtures(options: {
   const projects = world();
   const settle = settleWorld();
   const settledToday = { [CODE_PROJECT_IDS.whombat]: 3 } as Record<string, number>;
+  /** Mara last opened All projects yesterday evening; what changed since then is the first visit's briefing. */
+  let lastVisit = at('18:20', -1);
+  let visited = false;
   const agentId = assistantAgent().id;
   let seq = 0;
 
@@ -737,6 +912,7 @@ export function createCodeProjectFixtures(options: {
   const rank = (s: CodeProjectSummary) => (s.busy ? 0 : s.project.favorite ? 1 : 2);
   const list = (): CodeProjectsResponse => ({
     on: true,
+    briefingAvailable: true,
     t3: 'ready',
     line: 'Four things at work in two projects. Two questions for you.',
     today: sumToday(),
@@ -752,6 +928,7 @@ export function createCodeProjectFixtures(options: {
     today: summary(p).today,
     needsYou: { inbox: [], asks: p.asks },
     work: { dusty: p.dusty, handed: p.handed, own: p.own, ownMore: 0, chat: p.chat },
+    ...(p.board ? { board: p.board } : {}),
     ideas: p.ideas,
     done: p.done,
     settle: settleLine(p.ref.id),
@@ -1020,6 +1197,27 @@ export function createCodeProjectFixtures(options: {
               chats.set(p.chatId, { roots: [], replies: new Map() });
             }
             return json({ conversationId: p.chatId });
+          }
+          case 'codeProjects.visit': {
+            const since = lastVisit;
+            lastVisit = now().toISOString();
+            const first = !visited;
+            visited = true;
+            const briefing: ProjectBriefing = {
+              since,
+              at: lastVisit,
+              updates: first ? briefingWorld() : [],
+            };
+            return json(briefing);
+          }
+          case 'codeProjects.manage': {
+            if (!p?.board) return missing('That project');
+            const b = await bodyOf<ManageProjectBody>(init);
+            const changed = manageBoard(p, p.board, b);
+            if (typeof changed === 'string')
+              return json({ error: { code: 'conflict', message: changed } }, 409);
+            p.board = { ...changed, revision: p.board.revision + 1 };
+            return json({ ok: true });
           }
           case 'codeProjects.settings':
             return p ? json(settings(p)) : missing('That project');

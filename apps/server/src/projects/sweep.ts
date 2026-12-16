@@ -6,6 +6,7 @@
  */
 import { projectsOn } from '@whombat/core';
 import { and, eq, inArray, isNull } from 'drizzle-orm';
+import { projectQueuesPass } from '../code-projects/queue';
 import { burrows, dispatches, type ProjectRow, plans, projectShots, projects } from '../db/schema/index';
 import type { Services } from '../services';
 import { publishProjectCards } from './card';
@@ -109,6 +110,7 @@ export async function projectsPass(services: Services): Promise<void> {
     return;
   }
   await reconcileLaunches(services, on);
+  await projectQueuesPass(services, on);
   const open = (await openProjects(services.db)).filter((p) => on.has(p.burrowId));
   await syncPausedPlans(services, open);
   const resumed = await resumeCheckPauses(services, open);

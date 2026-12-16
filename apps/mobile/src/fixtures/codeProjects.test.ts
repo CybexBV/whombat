@@ -3,6 +3,7 @@
  * answering, settling, starring and opening a project's chat change the world as the server does.
  */
 import { api, type CodeProjectId } from '@whombat/core';
+import { at } from '@whombat/fixtures';
 import { createFixtureFetch } from '@whombat/fixtures/fetch';
 import { describe, expect, it } from 'vitest';
 import { demoClient } from '../demo/session';
@@ -108,6 +109,75 @@ describe('the Projects place in the demo world', () => {
     expect((await client.codeProjects.get({ params: shop })).project.favorite).toBe(true);
     await ok(client.codeProjects.favorite({ params: shop, body: { favorite: false } }));
     expect(await summary()).toMatchObject({ quiet: true, project: { favorite: false } });
+  });
+
+  it('tells what changed since the last visit once, and changes the board only at its revision', async () => {
+    const client = setup();
+    const list = api.codeProjects.list.response.parse(await client.codeProjects.list({ params: { burrow } }));
+    expect(list.briefingAvailable).toBe(true);
+    const first = api.codeProjects.visit.response.parse(
+      await ok(client.codeProjects.visit({ params: { burrow }, body: {} })),
+    );
+    expect(first.updates.map((u) => u.codeProjectId)).toContain(CODE_PROJECT_IDS.whombat);
+    const again = await ok(client.codeProjects.visit({ params: { burrow }, body: {} }));
+    expect(again).toMatchObject({ since: first.at, updates: [] });
+
+    const read = async () =>
+      api.codeProjects.get.response.parse(await client.codeProjects.get({ params: whombat }));
+    const page = await read();
+    const board = page.board;
+    if (!board) throw new Error('no board');
+    expect((await client.codeProjects.get({ params: fusebox })).board).toBeUndefined();
+    const morning = page.ideas.find((i) => i.title.includes('morning'));
+    if (!morning?.planId || !morning.stepId) throw new Error('no drafted idea');
+    const enqueue = {
+      action: 'enqueue',
+      projectId: morning.projectId,
+      planId: morning.planId,
+      stepId: morning.stepId,
+    } as const;
+    // Consent is to the plan as the person saw it.
+    await expect(
+      client.codeProjects.manage({
+        params: whombat,
+        body: { ...enqueue, revision: board.revision, expectedAt: at('08:00') },
+      }),
+    ).rejects.toMatchObject({ status: 409 });
+    await ok(
+      client.codeProjects.manage({
+        params: whombat,
+        body: { ...enqueue, revision: board.revision, expectedAt: morning.at },
+      }),
+    );
+    const queued = (await read()).board;
+    expect(queued?.items.find((it) => it.projectId === morning.projectId)).toMatchObject({
+      lane: 'next',
+      queued: true,
+    });
+    // An old revision is refused; leaving Next takes the approval back.
+    await expect(
+      client.codeProjects.manage({
+        params: whombat,
+        body: { revision: board.revision, action: 'remove', projectId: morning.projectId },
+      }),
+    ).rejects.toMatchObject({ status: 409 });
+    await ok(
+      client.codeProjects.manage({
+        params: whombat,
+        body: {
+          revision: queued?.revision ?? 0,
+          action: 'move',
+          projectId: morning.projectId,
+          lane: 'later',
+          index: 0,
+        },
+      }),
+    );
+    const moved = (await read()).board;
+    expect(moved?.items.filter((it) => it.lane === 'later')[0]).toMatchObject({
+      projectId: morning.projectId,
+      queued: false,
+    });
   });
 
   it('makes a project’s chat on first use, where Mara’s message lands', async () => {

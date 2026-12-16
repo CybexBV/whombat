@@ -6,6 +6,7 @@
  */
 import type { SoftwareModel } from '@whombat/core';
 import { and, desc, eq, gt, inArray, isNotNull, isNull } from 'drizzle-orm';
+import { projectMemoryForWork } from '../code-projects/memory-context';
 import type { CatalogConnectionRow } from '../connections/types';
 import { leadName, placeArgs } from '../council/run';
 import { councilWays } from '../council/ways';
@@ -218,6 +219,7 @@ export function leadBrief(
   attempt: number,
   pictures: PictureLink | null = null,
   language: 'en' | 'nl' = 'en',
+  memory: string | null = null,
 ): string {
   const sensitive = sensitiveFor(project, m);
   const stage = m.stage ?? m.stages[0] ?? 'backend';
@@ -259,6 +261,7 @@ export function leadBrief(
     'The project:',
     ...briefLines(project.brief),
     ...(decidedLines(project, m.stepId).length ? ['', ...decidedLines(project, m.stepId)] : []),
+    ...(memory ? ['', memory] : []),
     '',
     'Rules:',
     '- Work in this worktree on its own branch. Commit, and push the branch to GitHub.',
@@ -802,6 +805,11 @@ async function lead(
         attempt,
         pictureLink(services, connection, project, m, stage, attempt),
         languageOf(await burrowLocale(services, project.burrowId)),
+        await projectMemoryForWork(services.db, {
+          burrowId: project.burrowId,
+          connectionId: connection.id,
+          t3ProjectId,
+        }),
       ),
       // Nobody is there to approve its commands: a narrower mode stalls on the first one.
       runtimeMode: 'full-access',

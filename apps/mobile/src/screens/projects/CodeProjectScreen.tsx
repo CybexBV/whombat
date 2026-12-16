@@ -4,21 +4,19 @@
  * Needs you (the Inbox's items for the project, and what its threads ask); At work, each card with its one button —
  * Pause or Carry on for the assistant's own work, Take back for a thread handed over, Hand to the assistant for the
  * person's own, Open in Chat for a job started there; Ideas with Talk about it and Go; Done today; the settle line; and
- * at the bottom the way into the project chat, whose `/` opens Start something. Read again every 20 seconds.
+ * at the bottom the way into the project chat, whose `/` opens Start something. A Whombat that keeps the project's board
+ * shows the roadmap instead (Now with the work at hand, Next with its queue, Later, put aside), what the assistant
+ * noticed, what shipped and what it keeps in mind (`board.tsx`). Read again every 20 seconds.
  */
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { ownCardsShown, problemText, projectCard } from '@whombat/client';
 import {
-  useAnswerThread,
   useCodeProject,
   useCodeProjectChat,
-  useDecideApproval,
   useHandThread,
-  usePlanWrite,
   useRefreshCodeProjects,
 } from '@whombat/client/react';
 import {
-  api,
   CODE_OWN_CARDS_MAX,
   type CodeChatWork,
   type CodeProjectIdea,
@@ -34,7 +32,6 @@ import { WhombatAvatar } from '../../avatars/Avatars';
 import { useBurrowBase } from '../../data/BurrowProvider';
 import {
   askView,
-  type CodeAskView,
   type CodeStart,
   type CodeUnderRow,
   type CodeWorkCardView,
@@ -55,9 +52,7 @@ import { backWordUnder } from '../../navigation/backWord';
 import { useAppNavigation, useOpenUrl } from '../../navigation/hooks';
 import type { RootStackParamList } from '../../navigation/routes';
 import { Text } from '../../theme/Text';
-import { TextInput } from '../../theme/TextInput';
 import { useTheme } from '../../theme/theme';
-import { textMetrics } from '../../theme/type';
 import { BackBar, Screen } from '../../ui/headers';
 import { Check, ExternalLink } from '../../ui/icons';
 import { PlacesButton } from '../../ui/places';
@@ -67,6 +62,8 @@ import { useBottomRoom } from '../../ui/screenBottom';
 import { Touchable } from '../../ui/Touchable';
 import { showFailure } from '../feedback';
 import { NeedsYouSheet } from '../NeedsYouSheet';
+import { IdeaRow, Memory, type ReloadProject, Roadmap, Shipped, Signals } from './board';
+import { AskCard, InboxRow } from './needsYou';
 import {
   Badge,
   Card,
@@ -139,6 +136,7 @@ export function CodeProjectScreen({ navigation, route }: Props) {
           assistant={words.Name}
           refreshing={query.isRefetching}
           onRefresh={() => void query.refetch()}
+          reload={async () => (await query.refetch()).data}
           bottomRoom={bottomRoom}
         />
       )}
@@ -151,12 +149,14 @@ function ProjectPage({
   assistant,
   refreshing,
   onRefresh,
+  reload,
   bottomRoom,
 }: {
   page: CodeProjectResponse;
   assistant: string;
   refreshing: boolean;
   onRefresh: () => void;
+  reload: ReloadProject;
   bottomRoom: number;
 }) {
   const theme = useTheme();
@@ -223,6 +223,55 @@ function ProjectPage({
   const under = (card: CodeThreadCard) =>
     threadsUnder(card.threadId, page.work.own, onTop).map((c) => underRow(c, rawLocale));
   const dot: CodeWorkTone = needsCount > 0 ? 'warn' : atWork > 0 ? 'live' : 'calm';
+  const board = page.board;
+  const talkIdea = (idea: CodeProjectIdea) =>
+    idea.rootId ? navigation.navigate('Thread', { messageId: idea.rootId, back: name }) : openChat();
+
+  const workCards = (
+    <>
+      {page.work.dusty.map((work) => (
+        <DustyWorkCard key={work.id} work={work} assistant={assistant} />
+      ))}
+      {[...page.work.handed, ...own.cards].map((card) => (
+        <ThreadWorkCard
+          key={card.threadId}
+          card={card}
+          under={under(card)}
+          beta={project.beta}
+          codeProjectId={id}
+        />
+      ))}
+      {own.folded > 0 ? (
+        <Text size={13} color={theme.colors.mut} style={{ paddingBottom: 10, paddingLeft: 4 }}>
+          {t('codeProjects.work.ownMore', { count: own.folded })}
+        </Text>
+      ) : null}
+      {page.work.chat.map((work) => (
+        <ChatWorkCard
+          key={`${work.conversationId}:${work.rootId ?? ''}:${work.title}`}
+          work={work}
+          beta={project.beta}
+          codeProjectId={id}
+          back={name}
+        />
+      ))}
+    </>
+  );
+  // The shipping history covers deliveries, but a settled thread can close without shipping anything.
+  const done = board?.history.length ? page.done.filter((item) => item.kind === 'settled') : page.done;
+  const doneToday = done.length ? (
+    <>
+      <SectionHead title={t('codeProjects.section.done')} />
+      {done.map((d) => (
+        <DoneRow
+          key={`${d.kind}:${d.at}:${d.title}`}
+          title={d.title}
+          when={doneWhen(d, page.today.timeZone, rawLocale)}
+          onPress={d.url ? () => d.url && openUrl(d.url) : null}
+        />
+      ))}
+    </>
+  ) : null;
 
   return (
     <>
@@ -300,69 +349,48 @@ function ProjectPage({
           </>
         ) : null}
 
-        {atWork > 0 ? (
+        {board ? (
           <>
-            <SectionHead title={t('codeProjects.section.atWork')} count={atWork} />
-            {page.work.dusty.map((work) => (
-              <DustyWorkCard key={work.id} work={work} assistant={assistant} />
-            ))}
-            {[...page.work.handed, ...own.cards].map((card) => (
-              <ThreadWorkCard
-                key={card.threadId}
-                card={card}
-                under={under(card)}
-                beta={project.beta}
-                codeProjectId={id}
-              />
-            ))}
-            {own.folded > 0 ? (
-              <Text size={13} color={theme.colors.mut} style={{ paddingBottom: 10, paddingLeft: 4 }}>
-                {t('codeProjects.work.ownMore', { count: own.folded })}
-              </Text>
+            <Roadmap
+              page={page}
+              board={board}
+              assistant={assistant}
+              reload={reload}
+              nowCards={workCards}
+              nowCount={atWork}
+              onTalk={talkIdea}
+            />
+            <Signals signals={board.signals} assistant={assistant} onTalk={openChat} />
+            {board.history.length ? (
+              <Shipped history={board.history} timeZone={page.today.timeZone} onReport={openChat} />
             ) : null}
-            {page.work.chat.map((work) => (
-              <ChatWorkCard
-                key={`${work.conversationId}:${work.rootId ?? ''}:${work.title}`}
-                work={work}
-                beta={project.beta}
-                codeProjectId={id}
-                back={name}
-              />
-            ))}
+            {doneToday}
+            <Memory board={board} codeProjectId={id} assistant={assistant} reload={reload} />
           </>
-        ) : null}
-
-        {page.ideas.length ? (
+        ) : (
           <>
-            <SectionHead title={t('codeProjects.section.ideas')} count={page.ideas.length} />
-            {page.ideas.map((idea) => (
-              <IdeaRow
-                key={idea.projectId}
-                idea={idea}
-                assistant={assistant}
-                onTalk={() =>
-                  idea.rootId
-                    ? navigation.navigate('Thread', { messageId: idea.rootId, back: name })
-                    : openChat()
-                }
-              />
-            ))}
+            {atWork > 0 ? (
+              <>
+                <SectionHead title={t('codeProjects.section.atWork')} count={atWork} />
+                {workCards}
+              </>
+            ) : null}
+            {page.ideas.length ? (
+              <>
+                <SectionHead title={t('codeProjects.section.ideas')} count={page.ideas.length} />
+                {page.ideas.map((idea) => (
+                  <IdeaRow
+                    key={idea.projectId}
+                    idea={idea}
+                    assistant={assistant}
+                    onTalk={() => talkIdea(idea)}
+                  />
+                ))}
+              </>
+            ) : null}
+            {doneToday}
           </>
-        ) : null}
-
-        {page.done.length ? (
-          <>
-            <SectionHead title={t('codeProjects.section.done')} />
-            {page.done.map((d) => (
-              <DoneRow
-                key={`${d.kind}:${d.at}:${d.title}`}
-                title={d.title}
-                when={doneWhen(d, page.today.timeZone, rawLocale)}
-                onPress={d.url ? () => d.url && openUrl(d.url) : null}
-              />
-            ))}
-          </>
-        ) : null}
+        )}
 
         <SettleLine settle={page.settle} assistant={assistant} />
       </ScrollView>
@@ -388,193 +416,6 @@ function ProjectPage({
         />
       ) : null}
     </>
-  );
-}
-
-/** One of the Inbox's items about this project: tapped, it opens with all its answers, as in the Inbox. */
-function InboxRow({ item, onPress }: { item: NeedsYouItem; onPress: () => void }) {
-  const theme = useTheme();
-  const { t } = useMobileT();
-  const tone: CodeWorkTone = item.severity === 'bad' ? 'bad' : item.severity === 'warn' ? 'warn' : 'calm';
-  return (
-    <Touchable
-      testID={`code-inbox-${item.id}`}
-      onPress={onPress}
-      feedback="wash"
-      ringRadius={18}
-      accessibilityRole="button"
-      accessibilityLabel={[item.title, item.body].filter(Boolean).join('. ')}
-      accessibilityHint={t('codeProjects.inbox.hint')}
-      style={{
-        marginBottom: 10,
-        minHeight: 44,
-        flexDirection: 'row',
-        alignItems: 'flex-start',
-        gap: 10,
-        paddingVertical: 13,
-        paddingHorizontal: 14,
-        borderRadius: 18,
-        borderWidth: 1,
-        borderColor: theme.colors.line,
-        backgroundColor: theme.colors.sf,
-      }}
-    >
-      <View style={{ paddingTop: 3 }}>
-        <WorkMark tone={tone} />
-      </View>
-      <View style={{ flex: 1, gap: 3 }}>
-        <Text size={15} weight={600}>
-          {item.title}
-        </Text>
-        {item.body ? (
-          <Text size={13.5} lh={1.4} color={theme.colors.ink2} numberOfLines={3}>
-            {item.body}
-          </Text>
-        ) : null}
-      </View>
-    </Touchable>
-  );
-}
-
-/**
- * What a thread asks: a handed thread's question is answered here (one of its options, or the person's own words); a
- * plan or a permission is approved in T3 Code; the person's own thread is answered there or handed over.
- */
-function AskCard({
-  ask,
-  codeProjectId,
-  threadTitle,
-  onTalk,
-}: {
-  ask: CodeAskView;
-  codeProjectId: string;
-  threadTitle: string;
-  onTalk: (thread: string) => void;
-}) {
-  const theme = useTheme();
-  const { rawLocale } = useI18n();
-  const { t } = useMobileT();
-  const { slug } = useBurrowBase();
-  const openUrl = useOpenUrl();
-  const agent = useAgentWords();
-  const answer = useAnswerThread(slug, codeProjectId);
-  const hand = useHandThread(slug, codeProjectId);
-  const [words, setWords] = useState('');
-  const [gone, setGone] = useState(false);
-  const failed = (error: unknown) => {
-    if ((error as { status?: number }).status === 409) {
-      setGone(true);
-      return;
-    }
-    showFailure(problemText(error, t('codeProjects.ask.failed'), rawLocale), rawLocale);
-  };
-  const busyOption = answer.isPending ? (answer.variables?.option ?? null) : null;
-  const field = textMetrics({ size: 15 });
-  return (
-    <Card testID={`code-ask-${ask.threadId}`} waiting={!ask.hand}>
-      <View style={{ flexDirection: 'row', gap: 10 }}>
-        <View style={{ paddingTop: 3 }}>
-          <WorkMark tone="warn" />
-        </View>
-        <View style={{ flex: 1, gap: 4 }}>
-          <Text size={12.5} lh={1.4} color={theme.colors.mut}>
-            {ask.from}
-          </Text>
-          <Text size={15} weight={600} lh={1.4}>
-            {ask.text}
-          </Text>
-          {ask.note ? (
-            <Text size={13.5} lh={1.4} color={theme.colors.ink2}>
-              {ask.note}
-            </Text>
-          ) : null}
-          {gone ? (
-            <Text size={13} lh={1.4} color={theme.colors.warnText} accessibilityLiveRegion="polite">
-              {t('codeProjects.ask.gone')}
-            </Text>
-          ) : null}
-        </View>
-      </View>
-      {ask.words ? (
-        <View style={{ gap: 8 }}>
-          <TextInput
-            value={words}
-            onChangeText={setWords}
-            placeholder={t('codeProjects.ask.replyPlaceholder')}
-            accessibilityLabel={t('codeProjects.ask.reply')}
-            placeholderTextColor={theme.colors.placeholder}
-            selectionColor={theme.colors.brand}
-            multiline
-            style={{
-              minHeight: 44,
-              paddingVertical: 10,
-              paddingHorizontal: 12,
-              borderRadius: 12,
-              borderWidth: 1,
-              borderColor: theme.colors.line2,
-              backgroundColor: theme.colors.bg,
-              color: theme.colors.ink,
-              fontFamily: field.fontFamily,
-              fontSize: field.fontSize,
-            }}
-          />
-          <View style={{ flexDirection: 'row', justifyContent: 'flex-end' }}>
-            <SmallButton
-              label={t('codeProjects.ask.send')}
-              primary
-              disabled={!words.trim() || gone}
-              busy={answer.isPending && !busyOption}
-              onPress={() =>
-                answer.mutate({ threadId: ask.threadId, words: words.trim() }, { onError: failed })
-              }
-            />
-          </View>
-        </View>
-      ) : null}
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingLeft: 24, paddingTop: 2 }}>
-        {ask.options.map((option, i) => (
-          <SmallButton
-            key={option}
-            label={option}
-            primary={i === 0}
-            disabled={gone || (answer.isPending && busyOption !== option)}
-            busy={busyOption === option}
-            onPress={() => answer.mutate({ threadId: ask.threadId, option }, { onError: failed })}
-          />
-        ))}
-        {ask.openLabel && ask.url ? (
-          <SmallButton
-            label={ask.openLabel}
-            primary={!ask.options.length}
-            icon={ExternalLink}
-            onPress={() => ask.url && openUrl(ask.url)}
-          />
-        ) : null}
-        {ask.hand ? (
-          <SmallButton
-            label={ask.hand}
-            busy={hand.isPending}
-            onPress={() =>
-              hand.mutate(
-                { threadId: ask.threadId, handed: true },
-                {
-                  onError: (error) =>
-                    showFailure(
-                      problemText(
-                        error,
-                        t('codeProjects.work.handFailed', { assistant: agent.Name }),
-                        rawLocale,
-                      ),
-                      rawLocale,
-                    ),
-                },
-              )
-            }
-          />
-        ) : null}
-        {ask.talk ? <SmallButton label={ask.talk} onPress={() => onTalk(threadTitle)} /> : null}
-      </View>
-    </Card>
   );
 }
 
@@ -826,86 +667,6 @@ function OriginRow({
     >
       <Badge text={origin} filled={dusty} />
       {children}
-    </View>
-  );
-}
-
-/** An idea: its title, whether its plan is ready, Talk about it, and Go once the plan is drafted. */
-function IdeaRow({
-  idea,
-  assistant,
-  onTalk,
-}: {
-  idea: CodeProjectIdea;
-  assistant: string;
-  onTalk: () => void;
-}) {
-  const theme = useTheme();
-  const { rawLocale } = useI18n();
-  const { t } = useMobileT();
-  const { slug } = useBurrowBase();
-  const refresh = useRefreshCodeProjects();
-  const decide = useDecideApproval(slug);
-  const start = usePlanWrite(api.plans.startStep);
-  const busy = decide.isPending || start.isPending;
-  const failed = (error?: unknown) =>
-    showFailure(problemText(error, t('codeProjects.idea.goFailed'), rawLocale), rawLocale);
-  const done = (r: { status: string }) => {
-    if (r.status !== 'ok') failed();
-    refresh();
-  };
-  // Go is the roadmap's own Go ahead: its approval when one waits, else the step that waits for it.
-  const go = () => {
-    if (idea.approvalNumber)
-      return decide.mutate(
-        { number: idea.approvalNumber, decision: 'approve' },
-        { onSuccess: done, onError: failed },
-      );
-    if (idea.planId && idea.stepId)
-      start.mutate(
-        { params: { burrow: slug, planId: idea.planId, stepId: idea.stepId }, body: {} },
-        { onSuccess: done, onError: failed },
-      );
-  };
-  const canGo = idea.drafted && (!!idea.approvalNumber || (!!idea.planId && !!idea.stepId));
-  return (
-    <View
-      testID={`code-idea-${idea.projectId}`}
-      style={{
-        marginBottom: 8,
-        paddingVertical: 12,
-        paddingHorizontal: 16,
-        borderRadius: 14,
-        borderWidth: 1,
-        borderStyle: 'dashed',
-        borderColor: theme.colors.line2,
-        gap: 8,
-      }}
-    >
-      <View style={{ flexDirection: 'row', gap: 12 }}>
-        <View
-          style={{
-            marginTop: 5,
-            width: 9,
-            height: 9,
-            borderRadius: 5,
-            borderWidth: 1.5,
-            borderColor: theme.colors.mut,
-          }}
-        />
-        <View style={{ flex: 1, gap: 1 }}>
-          <Text size={14.5} weight={600}>
-            {idea.title}
-          </Text>
-          <Text size={12.5} lh={1.4} color={theme.colors.mut}>
-            {idea.drafted ? t('codeProjects.idea.drafted') : t('codeProjects.idea.talking', { assistant })}
-          </Text>
-        </View>
-      </View>
-      <View style={{ flexDirection: 'row', gap: 8, justifyContent: 'flex-end' }}>
-        <SmallButton label={t('codeProjects.idea.talk')} onPress={onTalk} />
-        {canGo ? <SmallButton label={t('codeProjects.idea.go')} primary busy={busy} onPress={go} /> : null}
-      </View>
     </View>
   );
 }

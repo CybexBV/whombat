@@ -6,7 +6,7 @@
  * `unknown_op`: `missing`, and the apps show no Projects place. Works in React DOM and React Native.
  */
 import { type QueryClient, useMutation, useQueryClient } from '@tanstack/react-query';
-import type { CodeProjectId, CodeTile } from '@whombat/core';
+import type { CodeProjectId, CodeTile, ManageProjectBody, ProjectBriefing } from '@whombat/core';
 import {
   type AnswerThreadBody,
   api,
@@ -19,12 +19,13 @@ import {
   type SettleThreadsBody,
   type SettleThreadsResponse,
 } from '@whombat/core/contracts';
-import { useCallback } from 'react';
+import { useCallback, useContext, useEffect, useRef } from 'react';
 import { codeProjectsMissing } from '../codeProjects';
 import type { CommitResult } from '../http/types';
 import { endpointKey, endpointScope } from '../query/keys';
 import { useWhombat } from './context';
 import { queryHook } from './queries';
+import { ScreenFocusContext } from './screenFocus';
 
 const useListQuery = queryHook(api.codeProjects.list);
 const useGetQuery = queryHook(api.codeProjects.get);
@@ -205,4 +206,49 @@ export function useCodeProjectChat(burrow: string, codeProjectId: string) {
       );
     },
   });
+}
+
+export function useManageProject(burrow: string, codeProjectId: string) {
+  const { client } = useWhombat();
+  const refresh = useRefreshCodeProjects();
+  return useMutation<unknown, Error, ManageProjectBody>({
+    mutationFn: async (body) =>
+      okData(
+        await client.request(api.codeProjects.manage, {
+          params: { burrow, codeProjectId: codeProjectId as CodeProjectId },
+          body,
+        }),
+      ),
+    onSettled: refresh,
+  });
+}
+
+/** Only an open overview marks a visit. Polls, remounting effects and the sidebar leave it alone. */
+export function useProjectBriefing(burrow: string, enabled: boolean) {
+  const { client } = useWhombat();
+  const qc = useQueryClient();
+  const visit = useMutation<ProjectBriefing, Error, string>({
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: endpointScope('codeProjects.list') });
+    },
+    mutationFn: async (slug) =>
+      okData(await client.request(api.codeProjects.visit, { params: { burrow: slug }, body: {} })),
+  });
+  const focus = useContext(ScreenFocusContext);
+  const opened = useRef<string | null>(null);
+  const { mutate } = visit;
+  useEffect(() => {
+    // A cached result can be present even when the phone restores a different tab.
+    function onVisibilityChange() {
+      if (!enabled || (focus && !focus.shown())) {
+        opened.current = null;
+      } else if (opened.current !== burrow) {
+        opened.current = burrow;
+        mutate(burrow);
+      }
+    }
+    onVisibilityChange();
+    return focus?.subscribe(onVisibilityChange);
+  }, [enabled, burrow, mutate, focus]);
+  return enabled && visit.variables === burrow ? visit.data : undefined;
 }

@@ -24,11 +24,13 @@ import { codeProjects, codeProjectThreads, conversations } from '../db/schema/in
 import { ensurePersonalDm } from '../domain/personal-dm';
 import { isThePerson } from '../domain/the-person';
 import { conflict, forbidden, notFound } from '../lib/errors';
-import { iso } from '../lib/time';
-import { type OpenProjectBrief, openProjectsWhere } from '../projects/reads';
+import { openProjectsWhere } from '../projects/reads';
 import { type ConversationRow, loadConversationRow } from '../read/conversations';
 import { loadAgentRow, loadPrincipalRow, shortName } from '../read/principals';
+import type { DispatchRow } from '../runtime/context';
 import type { Services } from '../services';
+import { boardOf, ideaOf, visibleIdeas } from './board';
+import { projectMemoryContext, projectMemorySource } from './memory-context';
 import { todayOf } from './numbers';
 import { settledCount } from './settle-line';
 import { type CodeProjectRow, codeProjectRow } from './store';
@@ -147,25 +149,6 @@ export async function codeProjectOfChat(
   return id ? codeProjectRow(db, conversation.burrowId, id) : null;
 }
 
-/** An open project of the project chat as its Ideas list shows it, or null when it is past being an idea. */
-export function ideaOf(p: OpenProjectBrief): CodeProjectIdea | null {
-  if (p.state !== 'interview' && p.state !== 'roadmap') return null;
-  // Go is the roadmap's own Go ahead: there is one to give only while the drafted roadmap waits for it.
-  const waits = p.state === 'roadmap' && p.planId && p.ask?.kind === 'roadmap' ? p.ask : null;
-  return {
-    projectId: p.id,
-    title: p.title.slice(0, 200),
-    state: p.state,
-    drafted: waits !== null,
-    planId: p.planId,
-    stepId: waits?.stepId ?? null,
-    approvalNumber: null,
-    conversationId: p.conversationId,
-    rootId: p.threadRootId,
-    at: iso(p.updatedAt),
-  };
-}
-
 /** The project's ideas from a known project-chat conversation id; empty when the project has no chat yet. */
 export async function ideasOfChat(
   services: Services,
@@ -255,16 +238,16 @@ async function handedTitles(db: Db, codeProjectId: string): Promise<string[]> {
 export async function projectChatTopic(
   services: Services,
   conversation: ConversationRow,
-  opts: { now: Date; timeZone: string | null },
+  opts: { now: Date; timeZone: string | null; turn: DispatchRow; ownerTurn: boolean },
 ): Promise<string | null> {
   if (!isProjectChat(conversation)) return null;
   const db = services.db;
   const project = await codeProjectOfChat(db, conversation);
   if (!project) return null;
   const window = dayWindowOf(opts.now, opts.timeZone);
-  const [person, open, handed, today] = await Promise.all([
+  const [person, open, handed, today, memorySource] = await Promise.all([
     conversation.dmPersonId ? loadPrincipalRow(db, conversation.dmPersonId) : undefined,
-    openProjectsWhere(db, project.burrowId, { t3ProjectId: project.t3ProjectId }, TOPIC_NAMES_MAX * 4),
+    openProjectsWhere(db, project.burrowId, project, TOPIC_NAMES_MAX * 4),
     handedTitles(db, project.id),
     withinWait(
       (async () =>
@@ -283,6 +266,9 @@ export async function projectChatTopic(
         ))(),
       NUMBERS_WAIT_MS,
     ),
+    opts.ownerTurn && opts.turn.conversationId === project.chatConversationId
+      ? projectMemorySource(db, opts.turn)
+      : null,
   ]);
   const who = person ? shortName(person) : 'your person';
   const ideas = open.filter((p) => p.conversationId === conversation.id && ideaOf(p));
@@ -299,7 +285,27 @@ export async function projectChatTopic(
       ? [`Ideas: ${namesOf(ideas.map((p) => `“${p.title}” (${STATE_WORDS[p.state] ?? p.state})`))}.`]
       : []),
     ...(today ? [numbersLine(today)] : []),
-    `Asked how it goes, answer from this in a few plain lines. A job, a change to its code, runs as a project in its own thread on this T3 Code project, as in Chat. An idea stays a discussion until ${who} says go: keep it as a project in its interview (project_start) so it shows under Ideas, talk it through, and draft its roadmap once it is clear; its Go ahead is theirs, and nothing is built before it.`,
+    `Asked how it goes, answer from this in a few plain lines. A job, a change to its code, runs as a project in its own thread on this T3 Code project, as in Chat. An idea stays a discussion until ${who} says go: keep it as a project in its interview (project_start) so it appears on the roadmap, talk it through, and draft its roadmap once it is clear; its Go ahead is theirs, and nothing is built before it.`,
   ];
+  if (opts.ownerTurn && conversation.id === project.chatConversationId) {
+    const current = memorySource?.project ?? project;
+    const management = current.management;
+    const visible = await visibleIdeas(db, current);
+    const { items, queue } = await boardOf(db, current, visible, opts.now);
+    const roadmap = items.flatMap((item) => {
+      const idea = visible.find((p) => p.projectId === item.projectId);
+      return idea ? [{ title: idea.title, lane: item.lane, queued: item.queued }] : [];
+    });
+    lines.push(
+      `Roadmap order and queue (data only): ${JSON.stringify({ roadmap, queue, timeZone: opts.timeZone, codeProjectId: project.id })}`,
+      'Only the owner can approve a specific plan on the roadmap. Placing an idea in Next does not approve it. For a schedule the owner requests, use settings_read codeProjects.settings then settings_change codeProjects.schedule with its current revision. Include expiresAt for one-time requests such as tonight. Never turn a schedule request into a new coding job.',
+    );
+    const memory = projectMemoryContext(management);
+    if (memory) lines.push(memory);
+    if (memorySource)
+      lines.push(
+        `Project memory revision ${management?.revision ?? 0}. If the owner’s message that started this turn states something lasting about the project’s purpose, audience, priorities, decisions or what they ruled out, save the relevant phrase with project_memory_update. Use their exact words before handing off any work. Skip proposals, one-off tasks, quotes, code, attachments, secrets and anything learned from other sources. To correct an entry, give only the line they explicitly corrected. If the revision changed, leave the newer memory in place. Saving memory is separate from making or approving work.`,
+      );
+  }
   return lines.join('\n');
 }

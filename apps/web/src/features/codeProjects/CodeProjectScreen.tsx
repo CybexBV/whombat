@@ -1,8 +1,9 @@
 /**
  * One project (Whombat docs/decisions/projects-place.md): its head (its name and star, Open in T3 Code, Project
  * settings, Start something), the assistant's status line, today's numbers, what needs the person, what is at work by
- * who started it, ideas, what was done today and the settle line, with the assistant's chat beside it. Read again
- * every 20 seconds while open.
+ * who started it, the roadmap with its queue (a Whombat from before it: ideas), what is worth a look, what was done
+ * today, what shipped, what the assistant keeps in mind and the settle line, with the assistant's chat beside it. Read
+ * again every 20 seconds while open.
  * `/projects/<id>/settings` opens its settings over it, `?start=1` the Start something drawer, `?thread=` a thread of
  * its chat.
  */
@@ -11,9 +12,7 @@ import { endpointKey } from '@whombat/client/query';
 import {
   useCodeProject,
   useCodeProjectChat,
-  useDecideApproval,
   useHandThread,
-  usePlanWrite,
   useRefreshCodeProjects,
 } from '@whombat/client/react';
 import type {
@@ -40,12 +39,17 @@ import { whenOf } from './model';
 import { NeedsYouSection } from './NeedsYouSection';
 import place from './Place.module.css';
 import { ProjectChat, type ProjectChatHandle } from './ProjectChat';
+import { ProjectMemory } from './ProjectMemory';
 import { ProjectSettingsDrawer } from './ProjectSettingsDrawer';
 import { type PlaceWords, ProjectTile, pressFailed, SectionHead, usePlaceWords } from './parts';
+import { Roadmap } from './Roadmap';
 import { SettleLine } from './SettleLine';
+import { ShippingHistory } from './ShippingHistory';
+import { Signals } from './Signals';
 import { StarButton } from './StarButton';
 import { StartDrawer, type StartKind } from './StartDrawer';
 import { TodayTiles } from './TodayTiles';
+import { canStart, useStartIdea } from './useStartIdea';
 import { atWorkCount, WorkCards } from './WorkCards';
 
 export interface CodeProjectScreenProps {
@@ -201,6 +205,14 @@ function ProjectPage({
     );
   };
 
+  const talkAboutIdea = (idea: CodeProjectIdea) => {
+    if (idea.rootId && idea.conversationId === data.chat.conversationId) {
+      requestReplyFocus(idea.rootId);
+      openThread(idea.rootId);
+    } else chat.current?.draft(t('cp.talk.draft', { work: idea.title }));
+  };
+  const draftInChat = (text: string) => chat.current?.draft(text);
+
   const asks = data.needsYou.inbox.length + data.needsYou.asks.length;
   const busy = atWorkCount(work);
   const dot = asks > 0 ? 'wait' : busy > 0 ? 'work' : 'idle';
@@ -274,20 +286,48 @@ function ProjectPage({
           onPressed={refresh}
           onOpenThread={openThread}
         />
-        <Ideas
-          burrow={burrow}
-          ideas={data.ideas}
+        {data.board ? (
+          <>
+            <Roadmap
+              burrow={burrow}
+              codeProjectId={id}
+              board={data.board}
+              ideas={data.ideas}
+              work={work}
+              words={words}
+              timeZone={today.timeZone}
+              onTalk={talkAboutIdea}
+              onStarted={refresh}
+            />
+            <Signals signals={data.board.signals} words={words} onTalk={draftInChat} />
+          </>
+        ) : (
+          <Ideas
+            burrow={burrow}
+            ideas={data.ideas}
+            words={words}
+            timeZone={today.timeZone}
+            onTalk={talkAboutIdea}
+            onStarted={refresh}
+          />
+        )}
+        <DoneToday
+          // With the roadmap, Shipped lists what landed, reached Beta or finished; here only what was settled.
+          done={data.board?.history.length ? data.done.filter((d) => d.kind === 'settled') : data.done}
           words={words}
           timeZone={today.timeZone}
-          onTalk={(idea) => {
-            if (idea.rootId && idea.conversationId === data.chat.conversationId) {
-              requestReplyFocus(idea.rootId);
-              openThread(idea.rootId);
-            } else chat.current?.draft(t('cp.talk.draft', { work: idea.title }));
-          }}
-          onStarted={refresh}
         />
-        <DoneToday done={data.done} words={words} timeZone={today.timeZone} />
+        {data.board ? (
+          <>
+            <ShippingHistory
+              history={data.board.history}
+              words={words}
+              timeZone={today.timeZone}
+              onReport={draftInChat}
+            />
+            <ProjectMemory burrow={burrow} codeProjectId={id} board={data.board} words={words} />
+          </>
+        ) : null}
         <SettleLine burrow={burrow} settle={data.settle} timeZone={today.timeZone} />
       </div>
       <ProjectChat
@@ -323,7 +363,7 @@ function ProjectPage({
   );
 }
 
-/** Ideas: the assistant's projects still a discussion; Go once the plan is drafted. */
+/** Ideas (a Whombat without the roadmap): the assistant's projects still a discussion; Go once the plan is drafted. */
 function Ideas({
   burrow,
   ideas,
@@ -340,34 +380,9 @@ function Ideas({
   onStarted: () => void;
 }) {
   const { t, locale } = words;
-  const toast = useToast();
   const now = useNow(60_000);
-  const decide = useDecideApproval(burrow);
-  const startStep = usePlanWrite(api.plans.startStep);
-  const [going, setGoing] = useState<string | null>(null);
+  const { go, going } = useStartIdea(burrow, words, onStarted);
   if (!ideas.length) return null;
-
-  const go = async (idea: CodeProjectIdea) => {
-    setGoing(idea.projectId);
-    try {
-      // The roadmap's Go ahead: its approval when one waits, else the plan card's start of its step.
-      const r = idea.approvalNumber
-        ? await decide.mutateAsync({ number: idea.approvalNumber, decision: 'approve' })
-        : idea.planId && idea.stepId
-          ? await startStep.mutateAsync({
-              params: { burrow, planId: idea.planId, stepId: idea.stepId },
-              body: {},
-            })
-          : null;
-      if (r && r.status !== 'ok') throw Object.assign(new Error(r.status), { outcome: r });
-      toast.show(t('cp.idea.started'));
-      onStarted();
-    } catch (err) {
-      toast.show(pressFailed(err, t('cp.failed')));
-    } finally {
-      setGoing(null);
-    }
-  };
 
   return (
     <section aria-labelledby="cp-ideas">
@@ -386,7 +401,7 @@ function Ideas({
           <Button size="sm" onClick={() => onTalk(idea)}>
             {t('cp.idea.talk')}
           </Button>
-          {idea.drafted && (idea.approvalNumber || (idea.planId && idea.stepId)) ? (
+          {canStart(idea) ? (
             <Button
               size="sm"
               variant="primary"

@@ -553,6 +553,8 @@ export const CODE_TOOLS = [
 
 /** Whether a turn of this shape is served the tool (PE-05); the other listing rules (keys, connectors) still apply. */
 export function toolFitsTurn(name: McpToolName, turn: TurnShape): boolean {
+  // The server adds this only after checking the project chat and its waking message.
+  if (name === 'project_memory_update') return false;
   // An update note only writes its note.
   if (turn.updateNote) return (UPDATE_NOTE_TOOL_NAMES as readonly string[]).includes(name);
   if ((UPDATE_NOTE_TOOL_NAMES as readonly string[]).includes(name)) return false;

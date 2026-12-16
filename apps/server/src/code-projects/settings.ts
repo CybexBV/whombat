@@ -19,6 +19,7 @@ import type { Services } from '../services';
 import { loadSoftware, missingModels, modelsOf } from '../software/setup';
 import { buildFacts, isOwnRepository } from '../t3code/finish';
 import { alsoInOf } from './inventory';
+import { effectiveQueue, emptyManagement } from './management';
 import { saveCodeProjectSettings } from './settings-commands';
 import { overridesOfRow } from './settings-overrides';
 import { type CodeProjectRow, codeProjectRow, codeProjectRows } from './store';
@@ -66,6 +67,7 @@ export async function projectSettingsOf(
   if (!row) throw notFound('Project');
   const software = await loadSoftware(services.db, burrowId);
   if (!software) throw notFound('Whombat');
+  const { revision, queue } = row.management ?? emptyManagement();
   const overrides = overridesOfRow(row) ?? NONE;
   // A saved model T3 Code leaves off its first page is looked for by name, so the page reads it as it is.
   const wanted = [...wantedOf(software.setup), ...wantedOf(overrides)];
@@ -80,6 +82,7 @@ export async function projectSettingsOf(
   return {
     project,
     ownThreads: row.ownThreads,
+    schedule: { revision, queue: effectiveQueue(queue, services.clock()) },
     overrides,
     setup: software.setup,
     options,

@@ -4,7 +4,14 @@
  * projects, which of today's tiles show, and a project's status dot. Words are each app's own; this says only what to
  * show.
  */
-import type { CodeProjectSummary, CodeThreadCard, CodeTile, CodeToday, LightStage } from '@whombat/core';
+import type {
+  CodeProjectSummary,
+  CodeThreadCard,
+  CodeTile,
+  CodeToday,
+  LightStage,
+  ProjectQueue,
+} from '@whombat/core';
 
 /**
  * A Whombat without the Projects place: it doesn't know the ops (`unknown_op`, 501), or nothing answers at that address
@@ -137,4 +144,16 @@ export function ownCardsShown(
   const top = own.filter((t) => t.parentThreadId === null || !parents.has(t.parentThreadId));
   const cards = top.slice(0, max);
   return { cards, folded: top.length - cards.length + more };
+}
+
+/** A polling refresh can replace a schedule while the editor is open. An unrelated board edit is harmless. */
+export function projectQueueChanged(original: ProjectQueue, current: ProjectQueue): boolean {
+  return (
+    original.enabled !== current.enabled ||
+    original.limit !== current.limit ||
+    original.startHour !== current.startHour ||
+    original.endHour !== current.endHour ||
+    original.stopOnDecision !== current.stopOnDecision ||
+    original.expiresAt !== current.expiresAt
+  );
 }

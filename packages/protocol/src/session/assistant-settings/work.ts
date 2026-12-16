@@ -135,6 +135,12 @@ export const WORK_SETTINGS = {
   // The Projects place: the assistant has its own project tools; a project's settings are the owner's, as Settings'.
   'codeProjects.answer': NONE,
   'codeProjects.chat': NONE,
+  'codeProjects.schedule': ask(
+    'dev.software',
+    'Set hours and parallel limits for approved work in a project queue',
+  ),
+  'codeProjects.manage': NONE,
+  'codeProjects.visit': NONE,
   'codeProjects.favorite': NONE,
   'codeProjects.get': NONE,
   'codeProjects.hand': NONE,

@@ -18,6 +18,8 @@ import {
   codeProjectTasks,
   codeProjectThreads,
   dispatches,
+  projectVisits,
+  repoChanges,
   t3Watches,
   vaultNetworks,
 } from '../db/schema/index';
@@ -165,6 +167,83 @@ describe('the Projects place', () => {
     codeProjectId = one.project.id;
   });
 
+  it('marks only a visit, never repeats a shipment', async () => {
+    const visit = async () => {
+      const ep = api.codeProjects.visit;
+      const response = await t.api.inject({
+        method: ep.method,
+        url: ep.base + buildPath(ep.path, { burrow: 'burrow-hq' }),
+        headers: { cookie },
+        payload: {},
+      });
+      expect(response.statusCode).toBe(200);
+      return ep.response.parse(response.json());
+    };
+    const now = t.services.clock();
+    const githubRepoId = 235511;
+    await db().update(codeProjects).set({ githubRepoId }).where(eq(codeProjects.id, codeProjectId));
+    const change = { burrowId: t.burrowId, githubRepoId, repo: 'acme/site', readAt: now };
+    await db()
+      .insert(repoChanges)
+      .values([
+        {
+          ...change,
+          sha: 'abc1234',
+          title: 'fix: align',
+          whatsNew: 'The footer lines up.',
+          landedAt: new Date(now.getTime() - 2000),
+        },
+        {
+          ...change,
+          sha: 'def5678',
+          title: 'Show the menu',
+          prNumber: 23,
+          landedAt: new Date(now.getTime() - 3 * 86400000),
+        },
+      ]);
+    try {
+      expect(await db().select().from(projectVisits)).toHaveLength(0);
+      const first = await visit();
+      expect(first.updates).toContainEqual(
+        expect.objectContaining({ codeProjectId, landed: 1, title: 'The footer lines up.' }),
+      );
+      await read(api.codeProjects.list, {});
+      const second = await visit();
+      expect(second.since).toBe(first.at);
+      expect(second.updates).toEqual([]);
+      // History keeps earlier days and their source even after the briefing has been read.
+      const page = await read(api.codeProjects.get, { codeProjectId });
+      expect(page.board.history).toMatchObject([
+        { stage: 'landed', url: expect.stringContaining('/acme/site/commit/abc1234') },
+        { stage: 'landed', url: expect.stringContaining('/acme/site/pull/23') },
+      ]);
+    } finally {
+      await db().delete(repoChanges).where(eq(repoChanges.githubRepoId, githubRepoId));
+      await db().update(codeProjects).set({ githubRepoId: null }).where(eq(codeProjects.id, codeProjectId));
+    }
+  });
+
+  it('keeps a memory correction when a second device saves a stale schedule', async () => {
+    const ep = api.codeProjects.manage;
+    const change = (payload: Record<string, unknown>) =>
+      t.api.inject({
+        method: ep.method,
+        url: ep.base + buildPath(ep.path, { burrow: 'burrow-hq', codeProjectId }),
+        headers: { cookie },
+        payload,
+      });
+    const first = (await read(api.codeProjects.get, { codeProjectId })).board;
+    expect(first.queue.enabled).toBe(false);
+    const memory = { ...first.memory, purpose: 'Help people share recipes' };
+    expect((await change({ revision: first.revision, action: 'memory', memory })).statusCode).toBe(200);
+    expect(
+      (await change({ revision: first.revision, action: 'queue', queue: { ...first.queue, enabled: true } }))
+        .statusCode,
+    ).toBe(409);
+    const latest = (await read(api.codeProjects.get, { codeProjectId })).board;
+    expect(latest).toMatchObject({ revision: first.revision + 1, memory, queue: first.queue });
+  });
+
   it('records the agent’s thread as Whombat’s and shows it as a job from Chat', async () => {
     const a = await turn();
     const res = await a.t3('t3_thread_launch', {
@@ -208,6 +287,15 @@ describe('the Projects place', () => {
     // T3 Code's request ids run to hundreds of characters.
     t3.ask('mcp:person-1', `req-${'r'.repeat(400)}`, 'Which colour should it be?', ['Blue', 'Green']);
 
+    const visit = api.codeProjects.visit;
+    const opened = await t.api.inject({
+      method: visit.method,
+      url: visit.base + buildPath(visit.path, { burrow: 'burrow-hq' }),
+      headers: { cookie },
+      payload: {},
+    });
+    expect(opened.statusCode).toBe(200);
+    expect((await read(api.codeProjects.list, {})).projects[0].needsYou).toBeGreaterThan(0);
     const page = await read(api.codeProjects.get, { codeProjectId });
     const own = page.work.own as Json[];
     expect(own.map((c) => c.threadId)).toEqual(['mcp:person-1', 'mcp:helper-1']);

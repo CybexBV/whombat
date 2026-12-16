@@ -2,6 +2,27 @@ import { splitPairs } from './pairs';
 
 /** The Projects place's own words: its lines, what a thread does now, what a thread or a job waits on (`code-projects/`). */
 export const CODE_PROJECTS = splitPairs({
+  'codeProjects.queue.off': [
+    'Stop starting queued work in {name}.',
+    'Start geen werk meer uit de wachtrij van {name}.',
+  ],
+  'codeProjects.queue.on': [
+    'Start only plans you queued in {name}.',
+    'Start alleen plannen die je in de wachtrij van {name} hebt gezet.',
+  ],
+  'codeProjects.queue.allDay': ['All day', 'De hele dag'],
+  'codeProjects.queue.limit': ['At most {n} at a time.', 'Maximaal {n} tegelijk.'],
+  'codeProjects.queue.wait': ['Wait if a decision needs you.', 'Wacht als je iets moet beslissen.'],
+  'codeProjects.queue.continue': [
+    'Other approved work can start while a decision waits.',
+    'Ander goedgekeurd werk mag beginnen terwijl een beslissing wacht.',
+  ],
+  'codeProjects.queue.until': ['Stop starting work on {when}.', 'Start geen werk meer vanaf {when}.'],
+  'codeProjects.queue.repeat': ['Repeat every day.', 'Elke dag herhalen.'],
+  'codeProjects.boardChanged': [
+    'This project changed. Check the latest version and try again.',
+    'Dit project is gewijzigd. Bekijk de nieuwste versie en probeer het opnieuw.',
+  ],
   'codeProjects.line.atWork': [
     { one: '{count} at work', other: '{count} at work' },
     { one: '{count} bezig', other: '{count} bezig' },

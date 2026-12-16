@@ -5,7 +5,9 @@
  */
 import { api, type CodeTileResponse, dayWindowOf } from '@whombat/core';
 import { conflict, forbidden, notFound } from '../lib/errors';
-import { type RouteDef, route } from '../routes/define';
+import { ok, type RouteDef, route } from '../routes/define';
+import { manageProject } from './board';
+import { visitProjects } from './briefing';
 import { projectChatOf } from './chat';
 import { setFavorite } from './favorite';
 import { answerThread, handThread } from './hand';
@@ -14,7 +16,14 @@ import { tileOf } from './numbers';
 import { projectSettingsOf, saveProjectSettings } from './settings';
 import { settledList, settleForPerson } from './settle-line';
 import { codeProjectRow } from './store';
-import { betaBoxOf, codeProjectsView, codeProjectView, repoRefOf, repoRefsOf } from './view';
+import {
+  betaBoxOf,
+  codeProjectsView,
+  codeProjectView,
+  refreshProjectDecisions,
+  repoRefOf,
+  repoRefsOf,
+} from './view';
 
 const personOnly = (kind: string) => {
   if (kind !== 'person') throw forbidden('Only you see your projects.');
@@ -31,6 +40,47 @@ export const codeProjectRoutes: RouteDef[] = [
       services,
       { burrow: access.burrow, principal: access.principal },
       params.codeProjectId,
+    );
+  }),
+  route(api.codeProjects.visit, async ({ services, access }) => {
+    personOnly(access.principal.kind);
+    const briefing = ok(
+      await services.pipeline.commit(
+        visitProjects,
+        { beta: await betaBoxOf(services) },
+        {
+          burrowId: access.burrow.id,
+          actorId: access.principal.id,
+        },
+      ),
+    );
+    await refreshProjectDecisions(services, access.burrow.id);
+    return briefing;
+  }),
+  route(api.codeProjects.schedule, async ({ services, access, params, body }) => {
+    personOnly(access.principal.kind);
+    return ok(
+      await services.pipeline.commit(
+        manageProject,
+        { codeProjectId: params.codeProjectId, body: { action: 'queue' as const, ...body } },
+        {
+          burrowId: access.burrow.id,
+          actorId: access.principal.id,
+        },
+      ),
+    );
+  }),
+  route(api.codeProjects.manage, async ({ services, access, params, body }) => {
+    personOnly(access.principal.kind);
+    return ok(
+      await services.pipeline.commit(
+        manageProject,
+        { codeProjectId: params.codeProjectId, body },
+        {
+          burrowId: access.burrow.id,
+          actorId: access.principal.id,
+        },
+      ),
     );
   }),
   route(api.codeProjects.tile, async ({ services, access, params, query }): Promise<CodeTileResponse> => {

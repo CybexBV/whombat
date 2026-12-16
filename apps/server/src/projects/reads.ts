@@ -124,9 +124,11 @@ export type OpenProjectBrief = Pick<
 export async function openProjectsWhere(
   db: Db | Tx,
   burrowId: string,
-  where: { conversationId: string } | { t3ProjectId: string },
+  where: { conversationId: string; queuedFirst?: string[] } | ProjectPlace,
   limit = 40,
 ): Promise<OpenProjectBrief[]> {
+  // A queued approval must stay visible and revocable even when a busy chat has more than one page of work.
+  const queued = 'conversationId' in where ? where.queuedFirst : undefined;
   return db
     .select({
       id: projects.id,
@@ -146,12 +148,15 @@ export async function openProjectsWhere(
       and(
         eq(projects.burrowId, burrowId),
         isNull(projects.endedAt),
-        'conversationId' in where
-          ? eq(projects.conversationId, where.conversationId)
-          : eq(projects.t3ProjectId, where.t3ProjectId),
+        queued ? inArray(projects.state, ['interview', 'roadmap']) : undefined,
+        'conversationId' in where ? eq(projects.conversationId, where.conversationId) : onT3Project(where),
       ),
     )
-    .orderBy(desc(projects.updatedAt))
+    .orderBy(
+      ...(queued?.length ? [desc(inArray(projects.id, queued))] : []),
+      desc(projects.updatedAt),
+      projects.id,
+    )
     .limit(limit);
 }
 
@@ -180,11 +185,32 @@ export function approvedProjectInThread(conversationId: SQLWrapper, threadRootId
   )`;
 }
 
+type ProjectPlace = { connectionId: string; t3ProjectId: string };
+
+/** A T3 project id is local to one connection. A job may work here for just one milestone. */
+export function onT3Project({ connectionId, t3ProjectId }: ProjectPlace) {
+  return and(
+    eq(projects.connectionId, connectionId),
+    sql`(${projects.t3ProjectId} = ${t3ProjectId} or exists (select 1 from jsonb_array_elements(${projects.milestones}) m
+              where m->>'t3ProjectId' = ${t3ProjectId}))`,
+  );
+}
+
+/** Bound the rows read for suggestions before loading any project details into memory. */
+export function openWorkOnT3(db: Db, burrowId: string, place: ProjectPlace) {
+  return db
+    .select()
+    .from(projects)
+    .where(and(eq(projects.burrowId, burrowId), isNull(projects.endedAt), onT3Project(place)))
+    .orderBy(desc(projects.updatedAt), projects.id)
+    .limit(100);
+}
+
 /** The projects on a T3 Code project (their own or a step's) that finished since `since`, the newest first. */
 export async function finishedOnT3(
   db: Db | Tx,
   burrowId: string,
-  t3ProjectId: string,
+  place: ProjectPlace,
   since: Date,
 ): Promise<
   { id: string; title: string; endedAt: Date; conversationId: string; threadRootId: string | null }[]
@@ -203,8 +229,7 @@ export async function finishedOnT3(
         eq(projects.burrowId, burrowId),
         eq(projects.state, 'finished'),
         sql`${projects.endedAt} >= ${since.toISOString()}::timestamptz`,
-        sql`(${projects.t3ProjectId} = ${t3ProjectId} or exists (select 1 from jsonb_array_elements(${projects.milestones}) m
-              where m->>'t3ProjectId' = ${t3ProjectId}))`,
+        onT3Project(place),
       ),
     )
     .orderBy(desc(projects.endedAt))

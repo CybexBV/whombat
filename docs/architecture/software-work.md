@@ -197,6 +197,27 @@ Whombat with a T3 Code connection does this for its own jobs, over its own sign-
   plan mode or handed over). Done today shows each change once (one that reached Beta as Beta) and the threads settled
   today as one row. The lines are written from the data in the person's language, without a model. The root socket
   answers both reads as the owner (`/code-projects`, `/code-projects/<id>`).
+- **The briefing and decisions** (`code-projects/briefing.ts`, `view.ts`) share the owner's last explicit visit in
+  `project_visits`. Opening the overview calls `codeProjects.visit` once. It returns landed changes per repository,
+  local Beta arrivals, finished work and work paused by failures since that visit, or the last 24 hours on first use.
+  It also checks up to twelve changed threads per connection from the newest sixty, including stopped plans. The
+  refreshed list points to the projects waiting on the owner. Opening a decision reads the project and uses its
+  existing Inbox and thread actions. The sidebar, prefetch and polling leave the marker alone.
+- **The roadmap** (`code-projects/board.ts`, `management.ts`) places the project chat’s open ideas in the person's
+  order. Started and finished projects leave the idea list. The `management` column on `code_projects` keeps the
+  order, memory, queue rules and approvals behind one revision. Edits lock the project, check that revision and
+  sign the action without the content of private notes. `codeProjects.get` carries a display copy of the board,
+  with queue membership checked against the current draft. Suggestions and shipping history come from local
+  records (`code-projects/insights.ts`). Discussing a suggestion or reporting a problem starts in project chat.
+- **Project memory** keeps the purpose, audience, priorities, decisions and rejected directions for one code
+  project. The person can edit the document. In a project chat the agent's `project_memory_update` checks the
+  owner’s words against the message that started the turn. Project context treats these notes as data.
+- **Approved work** (`code-projects/queue.ts`, `projects/queued.ts`) goes through the project watcher. Only the
+  person can queue a waiting plan, and a different draft needs fresh approval. Reordering within Next keeps
+  consent. Moving out or removing a queued item revokes it. Hours govern starting work in the box's time zone,
+  including overnight windows. Equal hours allow all day. The queue starts off, with one job at a time and
+  waiting on decisions on. A schedule proposed in chat (`codeProjects.schedule`) always asks through Settings
+  and can have an expiry. It cannot grant approval to a plan.
 - **Root-socket reads** (`t3code/root-reads.ts`, `council/root-reads.ts`, `projects/root-reads.ts`): read-only thread
   inspection and open-project lookups for the runtime's root socket (`managed/root-socket.ts`, `managed/chat-root.ts`)
   stay inside their owning modules (`t3_watches`, `councils`, `projects`, `project_launches`).

@@ -62,7 +62,8 @@ import {
   threadsOf,
 } from '../things/kinds/business/t3code';
 import { list, rec, str } from '../things/words';
-import { ideasOfChat } from './chat';
+import { boardOf, visibleIdeas } from './board';
+import { projectInsights } from './insights';
 import { alsoInOf, refreshInventory, sortShownCodeProjects, t3ConnectionsOf } from './inventory';
 import {
   changesFromSnapshot,
@@ -809,6 +810,72 @@ async function connectionWork(
   return { listed, cards, handoffs };
 }
 
+/** On entry only, discover questions before the owner has opened each project. Keep the sidebar cheap. */
+export async function refreshProjectDecisions(services: Services, burrowId: string): Promise<void> {
+  const { db } = services;
+  const [all, connections] = await Promise.all([
+    codeProjectRows(db, burrowId),
+    t3ConnectionsOf(db, burrowId),
+  ]);
+  const now = services.clock();
+  const kept = factsOf(services);
+  await withinMs(
+    Promise.all(
+      connections.map(async (connection) => {
+        const rows = sortShownCodeProjects(all).filter((r) => r.connectionId === connection.id);
+        if (!rows.length) return;
+        const listed = await listThreads(
+          services,
+          connection,
+          { allProjects: true, includeSubagents: true },
+          ALL_AT_WORK_MAX,
+        );
+        if (!listed) return;
+        const candidates = listed
+          .filter((t) => {
+            const key = factsKey(connection.id, t.id);
+            if (t.settled) {
+              kept.delete(key);
+              return false;
+            }
+            const previous = kept.get(key);
+            if (previous?.seen === seenOf(t)) return false;
+            if (previous) kept.delete(key);
+            return atWork(t) || t.planMode || waitsOf(previous) > 0;
+          })
+          .slice(0, READS_MAX);
+        await readThreads(services, connection, `visit:${connection.id}`, candidates, now);
+        await readPlans(services, connection, candidates);
+        // Stopped plans will not be on the active list. Remember which project they belong to.
+        for (const row of rows) {
+          const waiting = candidates.filter(
+            (t) => t.projectId === row.t3ProjectId && waitsOf(kept.get(factsKey(connection.id, t.id))) > 0,
+          );
+          if (waiting.length)
+            await noteListedThreads(
+              db,
+              {
+                burrowId,
+                connectionId: connection.id,
+                codeProjectId: row.id,
+                t3ProjectId: row.t3ProjectId,
+              },
+              waiting.map((t) => ({
+                threadId: t.id,
+                title: t.title,
+                parentThreadId: t.parentThreadId,
+                active: atWork(t),
+              })),
+              now,
+            );
+        }
+      }),
+    ).then(() => true),
+    DETAILS_WAIT_MS,
+    false,
+  );
+}
+
 /** All projects as the person reads them. */
 export async function codeProjectsView(
   services: Services,
@@ -1035,6 +1102,7 @@ export async function codeProjectsView(
   const today = allToday;
   return {
     on: projectsOn(viewer.burrow),
+    briefingAvailable: true,
     t3,
     line: allProjectsLine(locale, {
       atWork: summaries.reduce((n, s) => n + s.atWork, 0),
@@ -1298,8 +1366,8 @@ export async function codeProjectView(
       loadNumbersSnapshot(services, burrowId, repoRefs, window, betaBox),
       settledCount(db, burrowId, current.id, window),
       settledTodayPromise,
-      finishedOnT3(db, burrowId, current.t3ProjectId, window.todayStart),
-      ideasOfChat(services, burrowId, current.chatConversationId),
+      finishedOnT3(db, burrowId, current, window.todayStart),
+      visibleIdeas(db, current),
       settleLineOf(services, burrowId, current.id, window, { settled: settledTodayPromise }),
     ]);
 
@@ -1346,7 +1414,7 @@ export async function codeProjectView(
     ownTop(own, work.handed).length +
     ownMore +
     work.chat.filter((c) => c.live).length;
-  return {
+  const page: CodeProjectResponse = {
     t3,
     project,
     line: projectLine(locale, {
@@ -1365,4 +1433,9 @@ export async function codeProjectView(
     ownThreads: current.ownThreads,
     ownSettings: hasOverrides(overridesOfRow(current)),
   };
+  const [board, insights] = await Promise.all([
+    boardOf(db, current, page.ideas, now),
+    projectInsights(services, burrowId, page),
+  ]);
+  return { ...page, board: { ...board, ...insights } };
 }

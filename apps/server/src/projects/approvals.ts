@@ -4,8 +4,9 @@
  * gives either: not a member, not the agent, not a turn Whombat started. Nothing is posted in their name, and the
  * steps change only as the record says.
  */
-import { softwareOn } from '@whombat/core';
+import { type CodeProjectManagement, type ProjectQueue, softwareOn } from '@whombat/core';
 import { and, eq, inArray } from 'drizzle-orm';
+import { clearQueueApproval } from '../code-projects/queue-consent';
 import type { ApplyContext } from '../commit/types';
 import type { CatalogConnectionRow } from '../connections/types';
 import {
@@ -24,6 +25,7 @@ import { kickPass } from '../t3code/kick';
 import { callT3 } from '../things/kinds/business/t3code';
 import { milestoneModels } from './milestone-models';
 import { withModels } from './models';
+import { lockedOffer, type QueueScope, queueHours } from './queued';
 import {
   AT_WORK,
   afterLanding,
@@ -130,6 +132,38 @@ export async function projectGoAhead(
   stepId: string,
 ): Promise<{ kind: NonNullable<ProjectRow['ask']>['kind'] }> {
   theirs(ctx, project);
+  return applyGoAhead(ctx, plan, project, stepId);
+}
+
+/** The watcher signs its own write. Only the exact roadmap the owner put in the queue can take this path. */
+export async function startQueuedRoadmap(
+  ctx: ApplyContext,
+  scope: QueueScope,
+  projectId: string,
+  approval: NonNullable<CodeProjectManagement['items'][number]['approval']>,
+  queue: ProjectQueue,
+): Promise<boolean> {
+  if (
+    ctx.actor.kind !== 'agent' ||
+    ctx.actor.id !== scope.agentId ||
+    ctx.burrow.id !== scope.burrowId ||
+    approval.personId !== scope.personId
+  )
+    return false;
+  const offer = await lockedOffer(ctx.tx, scope, projectId, approval.planId, approval.stepId);
+  if (!offer || offer.fingerprint !== approval.fingerprint) return false;
+  // A wait on the plan lock or starting the previous item can cross the end of tonight's window.
+  if (!queueHours(queue, ctx.services.clock(), ctx.burrow.timeZone)) return false;
+  await applyGoAhead(ctx, offer.plan, offer.project, approval.stepId);
+  return true;
+}
+
+async function applyGoAhead(
+  ctx: ApplyContext,
+  plan: PlanRow,
+  project: ProjectRow,
+  stepId: string,
+): Promise<{ kind: NonNullable<ProjectRow['ask']>['kind'] }> {
   const ask = project.ask;
   if (!ask || ask.stepId !== stepId) throw conflict(NOTHING_WAITS);
   const set: Partial<typeof projects.$inferInsert> = { ask: null, updatedAt: ctx.now };
@@ -139,11 +173,12 @@ export async function projectGoAhead(
     const approved = await approveRoadmap(
       ctx,
       project,
-      { fingerprint: project.fingerprint, at: ctx.at, by: ctx.actor.id },
+      { fingerprint: project.fingerprint, at: ctx.at, by: project.personId },
       true,
     );
     Object.assign(set, approved);
     milestones = approved.milestones;
+    await clearQueueApproval(ctx, project.conversationId, project.id);
   } else {
     // A milestone's design, contract or sensitive change from before, approved as the commit it was offered at.
     milestones = milestones.map((m) =>
@@ -177,6 +212,7 @@ function nextPassNow(ctx: ApplyContext): void {
  */
 export async function projectWithdraw(ctx: ApplyContext, plan: PlanRow, project: ProjectRow): Promise<void> {
   theirs(ctx, project);
+  await clearQueueApproval(ctx, project.conversationId, project.id);
   if (!roadmapApproved(project) && project.state !== 'running') return;
   const live = await ctx.tx
     .select()

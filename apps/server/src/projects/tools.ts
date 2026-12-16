@@ -21,6 +21,9 @@ import {
   type ProjectStartOutput,
 } from '@whombat/core';
 import { eq } from 'drizzle-orm';
+import { chatRoomOf, isProjectChat } from '../chats/rooms';
+import { projectMemoryUpdate } from '../code-projects/memory';
+import { projectMemoryForWork } from '../code-projects/memory-context';
 import { projectThreadSay } from '../code-projects/say';
 import { councilConnection, findProject, t3Projects } from '../council/run';
 import { messages, type ProjectRow } from '../db/schema/index';
@@ -201,7 +204,8 @@ async function codePlace(
 }
 
 const projectBrief: ToolHandler<'project_brief'> = async (ctx, input): Promise<ProjectBriefOutput> => {
-  if (!(await startersTurn(ctx)))
+  const turn = await startersTurn(ctx);
+  if (!turn)
     return refuse(
       'not_now',
       'The brief is written in the person’s own turns, or once a council they asked for has finished.',
@@ -233,7 +237,21 @@ const projectBrief: ToolHandler<'project_brief'> = async (ctx, input): Promise<P
     opts(ctx),
   );
   if (res.status !== 'ok') return refuse('not_now', 'The brief couldn’t be kept.');
-  return { status: 'ok', missing: res.result.missing, message: missingText(res.result.missing) };
+  // The interview can use the memory as soon as the project has a destination in this thread.
+  const memory =
+    place &&
+    turn.conversation.dmPersonId === turn.person.id &&
+    (chatRoomOf(turn.conversation) === 'chat' || isProjectChat(turn.conversation)) &&
+    (!ctx.dispatch.askedById || ctx.dispatch.askedById === turn.person.id) &&
+    project.conversationId === ctx.dispatch.conversationId &&
+    project.threadRootId === ctx.dispatch.threadRootId
+      ? await projectMemoryForWork(ctx.services.db, { burrowId: ctx.burrowId, ...place })
+      : null;
+  return {
+    status: 'ok',
+    missing: res.result.missing,
+    message: [missingText(res.result.missing), memory].filter(Boolean).join('\n'),
+  };
 };
 
 const projectRoadmap: ToolHandler<'project_roadmap'> = async (ctx, input): Promise<ProjectRoadmapOutput> => {
@@ -488,4 +506,5 @@ export const PROJECT_TOOL_HANDLERS = {
   project_pause: projectPause,
   project_landed: projectLanded,
   project_thread_say: projectThreadSay,
+  project_memory_update: projectMemoryUpdate,
 } as const satisfies { [K in McpToolName & `project_${string}`]: ToolHandler<K> };

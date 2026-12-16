@@ -5,6 +5,7 @@
 import type {
   CodeChangeKind,
   CodeKindSource,
+  CodeProjectManagement,
   CodeQuietReason,
   CodeSettleWhy,
   CodeThreadOrigin,
@@ -63,6 +64,7 @@ export const codeProjects = pgTable(
     }),
     /** When the person starred it: All projects never folds it with the quiet ones. Null: not starred. */
     favoriteAt: ts('favorite_at'),
+    management: jsonb('management').$type<CodeProjectManagement>(),
     hiddenAt: ts('hidden_at'),
     lastSeenAt: ts('last_seen_at').notNull(),
     createdAt: ts('created_at').notNull(),
@@ -281,3 +283,11 @@ export const repoDays = pgTable(
   (t) => [primaryKey({ name: 'repo_days_pk', columns: [t.burrowId, t.githubRepoId, t.day] })],
 );
 export type RepoDayRow = typeof repoDays.$inferSelect;
+
+/** The owner's last explicit visit, shared across devices. The sidebar never marks it. */
+export const projectVisits = pgTable('project_visits', {
+  burrowId: text('burrow_id')
+    .primaryKey()
+    .references(() => burrows.id, { onDelete: 'cascade' }),
+  visitedAt: ts('visited_at').notNull(),
+});

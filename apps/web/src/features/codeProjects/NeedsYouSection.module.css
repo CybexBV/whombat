@@ -1,5 +1,12 @@
 /* Needs you on a project (the mockup's `.ask`). The Inbox's rows keep their own look inside a card. */
 
+/* What the assistant's own questions hold up (the decisions on All projects). */
+.why {
+  margin: 0 0 8px;
+  color: var(--ink2);
+  font-size: 13.5px;
+}
+
 .inbox {
   container: inbox-list / inline-size;
   overflow: hidden;

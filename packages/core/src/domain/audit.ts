@@ -203,6 +203,7 @@ export const EVENT_TYPES = {
   'burrow.software_setup_changed': 'System',
   // A code project's own settings in the Projects place (Whombat projects-place.md): counts and switches only.
   'code_project.settings_changed': 'System',
+  'code_project.management_changed': 'System',
   'code_project.favorite_changed': 'System',
   // One of the person's own T3 Code threads handed to the agent (by them, or their switch) or taken back, and what
   // Whombat wrote to one it didn't start: the project, the connection and the kind of words only, never the words.

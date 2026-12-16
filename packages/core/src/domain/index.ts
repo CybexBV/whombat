@@ -103,6 +103,7 @@ export * from './place-zones.js';
 export * from './plan.js';
 export * from './plan-project.js';
 export * from './principal.js';
+export * from './project-management.js';
 export * from './prompts.js';
 export * from './protected.js';
 export * from './providers.js';

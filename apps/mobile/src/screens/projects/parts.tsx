@@ -257,10 +257,13 @@ export function LineButton({
   label,
   onPress,
   expanded,
+  accessibilityLabel,
 }: {
   label: string;
   onPress: () => void;
   expanded?: boolean;
+  /** What a screen reader hears, when the word alone doesn't say which row it acts on. */
+  accessibilityLabel?: string;
 }) {
   const theme = useTheme();
   return (
@@ -269,7 +272,7 @@ export function LineButton({
       feedback="wash"
       ringRadius={8}
       accessibilityRole="button"
-      accessibilityLabel={label}
+      accessibilityLabel={accessibilityLabel ?? label}
       accessibilityState={expanded === undefined ? undefined : { expanded }}
       hitSlop={{ top: 10, bottom: 10 }}
       style={{ alignSelf: 'flex-start', minHeight: 24, justifyContent: 'center', paddingVertical: 2 }}

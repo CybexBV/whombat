@@ -843,6 +843,12 @@
       "readers": "0000_baseline",
       "writers": "0000_baseline",
       "note": "A recurring report's numbers (docs/decisions/report-threads.md): one nullable jsonb column on agent_schedules; the release before it reads and writes past it."
+    },
+    "0139_project_management": {
+      "class": "expand",
+      "readers": "0000_baseline",
+      "writers": "0000_baseline",
+      "note": "Older readers and writers ignore the nullable management column and the table of Projects visits."
     }
   }
 }

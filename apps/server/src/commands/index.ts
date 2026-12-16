@@ -10,6 +10,7 @@ import { BROWSER_COMMANDS } from '../browser/commands';
 import { KEPT_SITE_COMMANDS } from '../browser/kept-sites';
 import { CODE_PROJECT_CHAT_COMMANDS } from '../code-projects/chat';
 import { CODE_KINDS_COMMANDS } from '../code-projects/kinds';
+import { updateProjectMemory } from '../code-projects/memory';
 import { recordCanvasEdit } from '../collab/commands';
 import type { Pipeline } from '../commit/pipeline';
 import type { CommandDef } from '../commit/types';
@@ -198,6 +199,7 @@ export const COMMANDS: CommandDef[] = [
   ...PARTS_COMMANDS,
   // A code project's chat in the Projects place (code-projects/chat.ts, projects-place.md).
   ...CODE_PROJECT_CHAT_COMMANDS,
+  updateProjectMemory,
   // Settings → Skills and Hermes's hub (hermes-engine.md HE-41, hermes-skills.md HSK-06).
   recordSkillChange,
   recordSkillInstall,
