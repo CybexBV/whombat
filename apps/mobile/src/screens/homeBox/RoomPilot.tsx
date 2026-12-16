@@ -42,12 +42,11 @@ export type RoomPilotState = ReturnType<typeof useRoomPilot>;
  */
 export function useRoomPilotHere(): RoomPilotHere {
   const scope = useHomeBoxScope();
-  const last = useRef<number | null>(null);
-  if (scope?.state.phase === 'open')
-    last.current = scope.state.api.major === 2 ? scope.state.api.minor : null;
+  // The box scope keeps the negotiated version across page changes and reconnects.
+  const version = scope?.state.phase === 'open' ? scope.state.api : scope?.version;
   const app = scope?.app ?? null;
   const connection = scope?.connection ?? null;
-  const minor = scope ? last.current : null;
+  const minor = version?.major === 2 ? version.minor : null;
   return useMemo(() => ({ app, connection, minor }), [app, connection, minor]);
 }
 

@@ -245,6 +245,21 @@ describe('a Home box at 2.13 on the phone', () => {
     await home.screen.unmount();
   });
 
+  it('keeps household tabs when reopening a known box while it reconnects', async () => {
+    const { here } = hereFor('ready');
+    const home = await drawHome({
+      ...here,
+      state: { phase: 'connecting' },
+      version: { major: 2, minor: 21 },
+      role: null,
+      powers: { setUp: false, decide: false },
+    });
+    await home.until(() => tabLabels(home).length > 0);
+    expect(tabLabels(home)[0]).toBe(H.nav.home);
+    expect(tabLabels(home)).toContain(H.nav.routines);
+    await home.screen.unmount();
+  });
+
   it('keeps today’s tabs on an older Home box', async () => {
     const { here } = hereFor('ready', 'member', { minor: 12 });
     const home = await drawHome(here);
