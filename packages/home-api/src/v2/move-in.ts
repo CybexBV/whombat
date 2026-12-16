@@ -159,6 +159,8 @@ export const MoveInRow = z.object({
   native: z
     .object({ device: DeviceId, values: z.array(ValueId).min(1).max(MOVE_IN_ROW_VALUES_MAX) })
     .nullable(),
+  /** Dashboard-only references to an imported light. Never send these directly to control. */
+  dashboardValues: z.array(ValueId).min(1).max(2).optional(),
   /** What it reads now, read by Home itself or through Home Assistant, and when; null while nothing is known. */
   reading: z.object({ reading: Reading, from: z.enum(['home', 'home_assistant']), at: Timestamp }).nullable(),
   /** What it may be controlled with; empty for a sensor, a safety device or a control compatibility doesn't do. */
@@ -222,7 +224,7 @@ export const MoveInCursor = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/);
 export type MoveInCursor = z.infer<typeof MoveInCursor>;
 
 /**
- * A page of the rows: all of them, or those in one state or one room, or (the owner's) those the native `values` named
+ * A page of the rows: all of them, or those in one state or one room, or (the owner's) those the native or dashboard `values` named
  * stand for, so the app knows how a dashboard's tap on each goes. A value no row names is Home's own: `control`.
  */
 export const MigrationStatusInput = z.strictObject({

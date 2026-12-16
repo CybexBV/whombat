@@ -45,9 +45,9 @@ Assistant before they switch it off.
   through Bring in again and when Home starts reaching the thing itself. It never names a Home Assistant entity id.
 - Its `state`:
   - `native`: Home reaches it itself (its own driver or a connector). It keeps working without Home Assistant.
-  - `connected`: Home reads it through Home Assistant's API and, with compatibility on, switches it there. It stops
+  - `connected`: Home saw it on the live import and can send an explicit tap through Home Assistant with compatibility on. It stops
     without Home Assistant.
-  - `read_only`: Home shows it through Home Assistant and can't control it from here (a sensor, a control
+  - `read_only`: Home knows it from the import and cannot control it from here (a sensor, a control
     compatibility doesn't do, a safety device). It stops without Home Assistant.
   - `attention`: Home can't use it yet (unavailable, nothing in Home stands for it, readings differ, a guess to check).
 - Each row has 1 to 8 `reasons` (`MOVE_IN_REASONS`, for the apps' plain words), its Home device and values (`native`,
@@ -68,6 +68,10 @@ Assistant before they switch it off.
   every id at its longest, 8 reasons, 4 values and both controls make 41,722 bytes, under the 60,000 of
   `HOME_MESSAGE_MAX_BYTES`.
 
+Home reads the last import and local evidence for this page. It never polls Home Assistant after Bring in. A missing
+reading means the current state is unknown, even when the import saw a light on. A tap can supply evidence from the
+response to that one command.
+
 ## Compatibility and its control
 
 - `migration.compatibility` is the owner's: `{enabled}` switches it, and the answer (also in `migration.status`) says
@@ -83,10 +87,15 @@ Assistant before they switch it off.
   again is answered as the first time, `again: true`, and sends nothing). It answers `confirmed` (with the reading now),
   `unconfirmed` (sent, nothing reported back in time) or `refused` with why (`compatibility_off`, `unavailable`,
   `not_supported`, `native`, `safety`, `unknown_key`, `paused`, `home_assistant`), never an error for these.
-- Dashboard taps: the owner's app asks `migration.status` with `values` (up to 50 native value ids of the page, the
+- Dashboard taps: the owner's app asks `migration.status` with `values` (up to 50 native or dashboard value ids of the page, the
   owner's only, `migrationStatusNeed`) and routes each tap with `moveInTapRoute`: `control` on a native value Home
   switches itself, `migration.control` with the row's key, or nowhere (shown read only, with the row's reasons). A value
   no row names is Home's own: `control`.
+
+When a light has no native value, its imported tile can name a dashboard-only reference in
+`dashboardValues` (`move-<24 hex digits>.on` and optionally `.level`). The reference belongs to one physical identity.
+It grants no control by itself. Treat it as unknown until the owner has a route from `migration.status`. Send only the
+route's row key or native value. Never send a dashboard reference to `control` or include it in a group command.
 
 ## Replacing Home Assistant bit by bit
 
