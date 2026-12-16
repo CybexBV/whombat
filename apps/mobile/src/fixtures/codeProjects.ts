@@ -233,7 +233,7 @@ function world(): ProjectState[] {
   return [
     {
       ref: ref('whombat', 'Whombat', 'proj-whombat', 'example/whombat', true),
-      line: 'Three things at work, nothing stuck. Two questions for you.',
+      line: 'Three things at work. Two questions for you.',
       today: todayOf(
         true,
         { landed: [4, 21], fixes: [2, 9], features: [1, 6], issues: [1, 4], beta: [2, 11], settled: [3, 17] },

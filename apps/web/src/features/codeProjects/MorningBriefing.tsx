@@ -36,12 +36,12 @@ export function useMorning(burrow: string, morning: ProjectMorning, words: Place
     setCurrent({ ...current, ...next });
     try {
       const saved = await save.mutateAsync({ revision: before.revision, ...next });
-      setCurrent(saved);
+      setCurrent((c) => (c.revision > saved.revision ? c : saved));
       toast.show(
         saved.enabled ? t('cp.morning.savedOn', { time: hourLabel(saved.hour) }) : t('cp.morning.savedOff'),
       );
     } catch (err) {
-      setCurrent(before);
+      setCurrent((c) => (c.revision > before.revision ? c : before));
       toast.show(isConflict(err) ? t('cp.morning.conflict') : pressFailed(err, t('cp.failed')));
     }
   };

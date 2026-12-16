@@ -467,6 +467,8 @@ export const NL_CODE_PROJECTS = {
   'cp.dep.intro': 'Het begint pas als dit allemaal klaar is.',
   'cp.dep.none': 'Nog niets om te kiezen. Andere ideeën en werk in dit project komen hier.',
   'cp.dep.cycle': 'Wacht zelf al op dit idee',
+  'cp.dep.changed':
+    'Deze lijst is intussen veranderd. Annuleer en open de lijst opnieuw om de nieuwste keuzes te zien.',
   'cp.dep.max': 'Hooguit {n}.',
   'cp.dep.revokeNote': 'Opslaan trekt je goedkeuring in: keur het daarna opnieuw goed.',
   'cp.dep.save': 'Opslaan',

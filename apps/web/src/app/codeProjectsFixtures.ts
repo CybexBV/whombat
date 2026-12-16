@@ -546,7 +546,7 @@ export function createCodeProjectsFixtures(options: { now?: () => number } = {})
   const whombat: ProjectState = {
     ref: whombatRef,
     health: { status: 'blocked', reason: 'decision' },
-    line: 'Four things at work, nothing stuck. Two questions for you.',
+    line: 'Five things at work. Two questions for you.',
     calm: null,
     today: quietToday({
       landed: { today: 7, week: 52, byPr: 3 },

@@ -82,6 +82,40 @@ describe('a project’s health and goal', () => {
 });
 
 describe('what an idea waits for', () => {
+  it('protects another edit when a refresh changes what an idea waits for', async () => {
+    let updated = false;
+    const { fetch, calls } = recordingWorld(
+      { codeProjects: true },
+      changing(`${B}/code-projects/cdp_whombat`, (body) => {
+        if (updated) {
+          const board = body.board as {
+            revision: number;
+            items: { projectId: string; dependencies: unknown[] }[];
+          };
+          board.revision++;
+          for (const item of board.items) {
+            if (item.projectId === 'prj_cp-weekly') item.dependencies = [];
+          }
+        }
+        return body;
+      }),
+    );
+    const user = userEvent.setup();
+    const { services } = renderApp(PAGE, mockedServices(fetch));
+    await screen.findByRole('region', { name: 'Roadmap' });
+    const weekly = within(row('prj_cp-weekly'));
+    await user.click(weekly.getByRole('button', { name: /^More for/ }));
+    await user.click(weekly.getByRole('button', { name: 'What it waits for' }));
+    await user.click(weekly.getByRole('checkbox', { name: 'Projects screen with Neo' }));
+    const save = weekly.getByRole('button', { name: 'Save' }) as HTMLButtonElement;
+    expect(save.disabled).toBe(false);
+    updated = true;
+    await services.queryClient.invalidateQueries();
+    expect(await weekly.findByRole('alert')).toBeTruthy();
+    expect(save.disabled).toBe(true);
+    expect(last(calls, MANAGE)).toBeUndefined();
+  });
+
   it('shows it with whether each is done, holds Go but not the queue, and withdraws an approval when it changes', async () => {
     const { fetch, calls } = recordingWorld({ codeProjects: true });
     const user = userEvent.setup();

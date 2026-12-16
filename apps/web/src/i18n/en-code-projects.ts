@@ -453,6 +453,8 @@ export const EN_CODE_PROJECTS = {
   'cp.dep.intro': 'It starts only once all of these are done.',
   'cp.dep.none': 'Nothing to choose yet. Other ideas and work in this project show here.',
   'cp.dep.cycle': 'Already waits for this idea',
+  'cp.dep.changed':
+    'This list changed while you were editing. Cancel and reopen it to see the latest choices.',
   'cp.dep.max': 'At most {n}.',
   'cp.dep.revokeNote': 'Saving withdraws your approval: approve it again after.',
   'cp.dep.save': 'Save',

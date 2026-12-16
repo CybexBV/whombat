@@ -406,12 +406,7 @@ function WaitsFor({ dependencies, words }: { dependencies: readonly IdeaDependen
         {dependencies.map((d) => {
           const title = d.title ?? t('cp.dep.gone');
           return (
-            <li
-              key={d.projectId}
-              className={cx(s.dep, s[`dep_${d.state}`])}
-              data-dependency={d.projectId}
-              data-state={d.state}
-            >
+            <li key={d.projectId} className={s.dep} data-dependency={d.projectId} data-state={d.state}>
               <Icon
                 icon={DEP_ICON[d.state]}
                 size={13}
@@ -448,20 +443,29 @@ function DependencyForm({
   const { t } = words;
   const ids = useId();
   const choices = dependencyChoices(board, row.idea.projectId);
-  const initial = choices.filter((c) => c.chosen).map((c) => c.projectId);
+  const saved = choices.filter((c) => c.chosen).map((c) => c.projectId);
+  const [initial] = useState(saved);
   const [picked, setPicked] = useState<string[]>(initial);
   const full = picked.length >= DEPENDENCIES_MAX;
-  const changed = !sameIds(picked, initial);
+  // A refresh advances the board revision even while this form is open. Never submit over someone else's edit
+  // or save a selection which is no longer visible.
+  const stale = !sameIds(initial, saved) || picked.some((id) => !choices.some((c) => c.projectId === id));
+  const canSave = !saving && !stale && !sameIds(picked, initial);
   return (
     <form
       className={cx(s.form, s.depForm)}
       data-dependency-form=""
       onSubmit={(e) => {
         e.preventDefault();
-        if (changed) onSave(picked);
+        if (canSave) onSave(picked);
       }}
     >
-      <fieldset disabled={saving}>
+      {stale ? (
+        <p className={s.hint} role="alert">
+          {t('cp.dep.changed')}
+        </p>
+      ) : null}
+      <fieldset disabled={saving || stale}>
         <legend className={s.legend}>{t('cp.dep.legend')}</legend>
         <p className={s.hint}>{t('cp.dep.intro')}</p>
         {choices.length ? (
@@ -504,7 +508,7 @@ function DependencyForm({
       </fieldset>
       {row.queued ? <p className={s.hint}>{t('cp.dep.revokeNote')}</p> : null}
       <div className={s.formActs}>
-        <Button size="sm" variant="primary" type="submit" disabled={saving || !changed}>
+        <Button size="sm" variant="primary" type="submit" disabled={!canSave}>
           {t('cp.dep.save')}
         </Button>
         <Button size="sm" onClick={onCancel}>

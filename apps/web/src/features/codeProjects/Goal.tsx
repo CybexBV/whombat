@@ -74,7 +74,7 @@ export function GoalCard({
 
   if (editing) {
     return (
-      <section className={cx(s.goal, s.editing)} aria-labelledby="cp-goal" data-goal="editing">
+      <section className={s.goal} aria-labelledby="cp-goal" data-goal="editing">
         <h2 className={s.label} id="cp-goal">
           {t('cp.goal.title')}
         </h2>
