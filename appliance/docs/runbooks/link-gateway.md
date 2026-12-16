@@ -14,7 +14,10 @@ charging under load. A USB charging symbol alone cannot prove that the cable car
    a USB NCM or RNDIS interface with the phone's network file, a DHCPv4 address and link group 45678.
    `ip -4 route show table 45678 default` should name the phone as the gateway and the USB interface as
    the device. `ip -4 route show table main default` should still show the usual connection.
-4. Check the phone connection through Whombat. Keep the pairing secret out of logs, chat and screenshots.
+4. Check Use root and Start by itself in Link Gateway. Open Recovery → Whombat over USB. Automatic
+   tethering allows any USB computer to use the phone’s internet and can interrupt USB debugging.
+   After the owner confirms, tap Show code and pair through Connections → Link Gateway in Whombat.
+   Keep the pairing secret out of logs, chat and screenshots.
    Check the reported upstream. A successful request through USB while the phone shares Wi-Fi proves the
    cable works. Only a cellular upstream can demonstrate independent internet access.
 5. Check that the ordinary Ethernet list omits the phone, even when its interface name starts with
