@@ -66,6 +66,16 @@ func (c *Controller) SyncHomeRoutes(ctx context.Context) error {
 		return err
 	}
 	_, _, err = c.syncHomeRoutes(ctx, true, st.IPv6Suppressed)
+	if st.IPv6Suppressed && st.IPv6Route != nil {
+		routes, listErr := c.routes.listDefaultRoutes(ctx, "-6", strconv.Itoa(homeRouteTable))
+		if listErr != nil {
+			return errors.Join(err, listErr)
+		}
+		if !hasMatchingIPv6(routes, *st.IPv6Route) {
+			_, addErr := c.routes.mutateIPv6Unreachable(ctx, "add", *st.IPv6Route)
+			return errors.Join(err, addErr)
+		}
+	}
 	return err
 }
 

@@ -152,15 +152,15 @@ func (c *Controller) teardown(ctx context.Context, keepUSBRule bool) (CleanupRep
 		}
 	}
 
-	// 3. Remove owned IPv6 unreachable suppression route ONLY when recorded (or corrupt state existed).
+	// 3. Remove only the recorded suppression route or its exact orphan in our own table.
 	var wantV6 *InstalledIPv6Route
 	if validState {
 		wantV6 = st.IPv6Route
-	} else if report.CorruptStateFile {
+	} else if report.CorruptStateFile || !existed {
 		wantV6 = &InstalledIPv6Route{Metric: c.cfg.BackupRouteMetric, Protocol: c.cfg.RouteProtocol}
 	}
 	if wantV6 != nil {
-		if v6Routes, err := c.routes.listDefaultRoutes(ctx, "-6", "main"); err != nil && !isIPv6UnavailableErr(err) {
+		if v6Routes, err := c.routes.listDefaultRoutes(ctx, "-6", strconv.Itoa(homeRouteTable)); err != nil && !isIPv6UnavailableErr(err) {
 			errs = append(errs, fmt.Errorf("list ipv6 routes: %w", err))
 		} else if err == nil && hasMatchingIPv6(v6Routes, *wantV6) {
 			if removed, err := c.routes.mutateIPv6Unreachable(ctx, "del", *wantV6); err != nil {

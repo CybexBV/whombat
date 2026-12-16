@@ -155,7 +155,7 @@ func (rm routeManager) mutateIPv4Default(ctx context.Context, verb string, rt In
 
 func (rm routeManager) mutateIPv6Unreachable(ctx context.Context, verb string, rt InstalledIPv6Route) (bool, error) {
 	_, err := rm.runIP(ctx, "-6", "route", verb, "unreachable", "default",
-		"metric", strconv.Itoa(rt.Metric), "proto", strconv.Itoa(rt.Protocol), "table", "main")
+		"metric", strconv.Itoa(rt.Metric), "proto", strconv.Itoa(rt.Protocol), "table", strconv.Itoa(homeRouteTable))
 	if err != nil {
 		if verb == "del" && (isAlreadyAbsentErr(err) || isIPv6UnavailableErr(err)) {
 			return false, nil

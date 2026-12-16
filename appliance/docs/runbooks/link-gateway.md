@@ -40,6 +40,13 @@ access to the box and the phone throughout the test. A remote session may drop w
   route after a minute of failed probes. Verify a fresh HTTPS connection through the phone and access to a
   local service. A second device should have no route to the internet through the box. Confirm that the
   backup indicator, data use and time on mobile data reflect the transfer.
+- Check a directly connected device and a device on a second home subnet. During backup, check
+  `ip -4 route show table 45679` and `ip -6 route show table 45679`. Private ranges should follow
+  the home router where available. Confirm that existing routes, including Tailscale routes, still
+  win. The IPv6 unreachable default belongs in table 45679 so that it cannot hide those routes.
+- Join working Wi-Fi during backup. Confirm that the box keeps it before the three-minute return
+  timer ends. With a broken Wi-Fi connection and automatic cable backup enabled, check that a
+  working cable restores access even while the phone keeps the box online.
 - Check that automatic network backups and large downloads wait. A local backup should remain possible.
   Check an idle phone and a call in progress. Disruptive commands must be unavailable during a call or
   while the phone carries backup traffic. Verify voice in both directions and text delivery on the test line.

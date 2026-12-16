@@ -490,7 +490,7 @@ func (c *Controller) Activate(ctx context.Context, req ActivateRequest) (Activat
 	var existingV6 []ipRouteJSON
 	if boolVal(req.SuppressIPv6Default, true) {
 		var v6Err error
-		existingV6, v6Err = c.routes.listDefaultRoutes(ctx, "-6", "main")
+		existingV6, v6Err = c.routes.listDefaultRoutes(ctx, "-6", strconv.Itoa(homeRouteTable))
 		if v6Err == nil {
 			desiredV6 = &InstalledIPv6Route{Metric: c.cfg.BackupRouteMetric, Protocol: c.cfg.RouteProtocol}
 		} else if !isIPv6UnavailableErr(v6Err) {
@@ -526,7 +526,7 @@ func (c *Controller) Activate(ctx context.Context, req ActivateRequest) (Activat
 		return ActivationState{}, err
 	}
 
-	var v4Inserted, v6Inserted, dnsTouched, homeTouched bool
+	var v4Inserted, v6Inserted, dnsTouched bool
 	rollback := func() {
 		rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		defer cancel()
@@ -558,7 +558,7 @@ func (c *Controller) Activate(ctx context.Context, req ActivateRequest) (Activat
 		}
 		// The home routes go once no backup default route is left, ours or an earlier activation's. Cleanup finds
 		// them by their table and protocol, so the state needs no record of them.
-		if homeTouched && remaining.IPv4Route == nil && remaining.IPv6Route == nil {
+		if remaining.IPv4Route == nil && remaining.IPv6Route == nil {
 			_, _, _ = c.syncHomeRoutes(rctx, false, false)
 		}
 		// If saving fails, the original write-ahead record still covers the switch.
@@ -567,9 +567,17 @@ func (c *Controller) Activate(ctx context.Context, req ActivateRequest) (Activat
 
 	// The home networks keep the primary's router before the backup default route takes the rest. Best effort: the
 	// backup matters more than another home network, and SyncHomeRoutes tries again while the backup runs.
-	homeTouched = true
 	_, _, _ = c.syncHomeRoutes(ctx, true, desiredV6 != nil)
 
+	// An unreachable IPv6 default in main terminates lookup even under
+	// suppress_prefixlength 0. Put it after explicit and tailnet routes,
+	// and require the rule that makes this fallback effective.
+	if desiredV6 != nil {
+		if err := c.ensureHomeRules(ctx, "-6"); err != nil {
+			rollback()
+			return ActivationState{}, err
+		}
+	}
 	existingV4, err := c.routes.listDefaultRoutes(ctx, "-4", "main")
 	if err != nil {
 		rollback()

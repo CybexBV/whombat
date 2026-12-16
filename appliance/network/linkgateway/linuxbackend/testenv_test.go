@@ -155,7 +155,7 @@ func (r *fakeIPRunner) hasBackupV4Route(dev string) bool {
 func (r *fakeIPRunner) hasBackupV6Route() bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	for _, rt := range r.v6Routes["main"] {
+	for _, rt := range r.v6Routes["45679"] {
 		if rt.Type == "unreachable" && rt.Dst == "default" && rt.Metric == uplink.DefaultBackupRouteMetric && rt.Protocol == strconv.Itoa(uplink.DefaultRouteProtocol) {
 			return true
 		}

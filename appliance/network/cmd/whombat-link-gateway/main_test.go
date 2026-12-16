@@ -141,7 +141,7 @@ func (e *cmdTestEnv) plantStaleActiveState() {
 		Dst: "default", Gateway: "10.100.10.1", Dev: "enp198s0f3u1i1", PrefSrc: "10.100.10.2",
 		Metric: 50, Protocol: "242", Flags: []string{"onlink"},
 	})
-	e.runner.v6Routes["main"] = append(e.runner.v6Routes["main"], cmdRoute{
+	e.runner.v6Routes["45679"] = append(e.runner.v6Routes["45679"], cmdRoute{
 		Type: "unreachable", Dst: "default", Metric: 50, Protocol: "242",
 	})
 	e.runner.rules = append(e.runner.rules, map[string]any{
@@ -252,7 +252,7 @@ func TestStandaloneCleanupFlagWithCorruptSettingsAndFailureRetention(t *testing.
 	}
 	if e.runner.hasBackupV4() || e.runner.hasBackupV6() || e.runner.countUSBRules() != 0 || e.dns.links[10].defaultRoute {
 		t.Fatalf("stale state remained after -cleanup: v4=%+v v6=%+v rules=%+v dns=%+v",
-			e.runner.v4Routes["main"], e.runner.v6Routes["main"], e.runner.rules, e.dns.links[10])
+			e.runner.v4Routes["main"], e.runner.v6Routes["45679"], e.runner.rules, e.dns.links[10])
 	}
 	if _, err := os.Stat(e.uplinkState); !os.IsNotExist(err) {
 		t.Fatalf("uplink-state.json remained after -cleanup: %v", err)
@@ -436,7 +436,7 @@ func TestDaemonFullLifecycleFailoverStopCleanupAndNoSecretLogs(t *testing.T) {
 	}
 	if e.runner.hasBackupV4() || e.runner.hasBackupV6() || e.runner.countUSBRules() != 0 || e.dns.links[10].defaultRoute {
 		t.Fatalf("incomplete full cleanup on stop: v4=%+v v6=%+v rules=%+v dns=%+v",
-			e.runner.v4Routes["main"], e.runner.v6Routes["main"], e.runner.rules, e.dns.links[10])
+			e.runner.v4Routes["main"], e.runner.v6Routes["45679"], e.runner.rules, e.dns.links[10])
 	}
 	if _, err := os.Stat(e.meteredPath); !os.IsNotExist(err) {
 		t.Fatalf("metered marker left after stop: %v", err)
@@ -550,7 +550,7 @@ func (r *cmdFakeIPRunner) hasBackupV4() bool {
 func (r *cmdFakeIPRunner) hasBackupV6() bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return slices.ContainsFunc(r.v6Routes["main"], func(rt cmdRoute) bool {
+	return slices.ContainsFunc(r.v6Routes["45679"], func(rt cmdRoute) bool {
 		return rt.Type == "unreachable" && rt.Dst == "default" && rt.Metric == 50 && rt.Protocol == "242"
 	})
 }

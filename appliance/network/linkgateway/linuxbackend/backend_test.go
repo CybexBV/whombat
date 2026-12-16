@@ -253,7 +253,7 @@ func TestRevalidationRejectsReplacedInterfaceSameNameAndAmbiguity(t *testing.T) 
 			t.Fatalf("expected ErrUSBLinkChanged, got %v", err)
 		}
 		if e.runner.hasBackupV4Route("enp198s0f3u1i1") || e.runner.hasBackupV6Route() || len(e.dns.calls) != 0 {
-			t.Fatalf("routes/DNS mutated on replaced MAC: v4=%+v v6=%+v dns=%v", e.runner.v4Routes["main"], e.runner.v6Routes["main"], e.dns.calls)
+			t.Fatalf("routes/DNS mutated on replaced MAC: v4=%+v v6=%+v dns=%v", e.runner.v4Routes["main"], e.runner.v6Routes["45679"], e.dns.calls)
 		}
 	})
 
@@ -382,7 +382,7 @@ func TestActivateStandbyDeactivateAndFullCleanup(t *testing.T) {
 		t.Fatalf("ActivateBackup: %v", err)
 	}
 	if !e.runner.hasBackupV4Route("enp198s0f3u1i1") || !e.runner.hasBackupV6Route() {
-		t.Fatalf("missing backup routes: v4=%+v v6=%+v", e.runner.v4Routes["main"], e.runner.v6Routes["main"])
+		t.Fatalf("missing backup routes: v4=%+v v6=%+v", e.runner.v4Routes["main"], e.runner.v6Routes["45679"])
 	}
 	if len(e.runner.v4Routes["main"]) != 2 || e.runner.v4Routes["main"][0].Dev != "wlan0" {
 		t.Fatalf("primary route disturbed: %+v", e.runner.v4Routes["main"])
@@ -396,7 +396,7 @@ func TestActivateStandbyDeactivateAndFullCleanup(t *testing.T) {
 		e.runner.mu.Lock()
 		defer e.runner.mu.Unlock()
 		routes := e.runner.v4Routes["45679"]
-		if len(routes) != 4 || routes[0].Dst != "10.0.0.0/8" || len(e.runner.v6Routes["45679"]) != 1 {
+		if len(routes) != 4 || routes[0].Dst != "10.0.0.0/8" || len(e.runner.v6Routes["45679"]) != 2 {
 			t.Fatalf("home routes: v4=%+v v6=%+v", routes, e.runner.v6Routes["45679"])
 		}
 		for _, r := range routes {
@@ -419,7 +419,7 @@ func TestActivateStandbyDeactivateAndFullCleanup(t *testing.T) {
 		t.Fatalf("DeactivateBackup: %v", err)
 	}
 	if e.runner.hasBackupV4Route("enp198s0f3u1i1") || e.runner.hasBackupV6Route() || e.dns.links[10].defaultRoute {
-		t.Fatalf("standby teardown incomplete: v4=%+v v6=%+v dns=%+v", e.runner.v4Routes["main"], e.runner.v6Routes["main"], e.dns.links[10])
+		t.Fatalf("standby teardown incomplete: v4=%+v v6=%+v dns=%+v", e.runner.v4Routes["main"], e.runner.v6Routes["45679"], e.dns.links[10])
 	}
 	if !e.runner.hasOIFRule("enp198s0f3u1i1", 5190, 45678) {
 		t.Fatalf("expected KeepUSBRule=true in standby on live phone, rules=%+v", e.runner.rules)

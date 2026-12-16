@@ -3234,5 +3234,7 @@ Checked: `TestAChangeRightAfterReachingControlIsGuarded`, `TestAChangeLongAfterR
 A Pixel's USB network carries the private control connection even when its mobile data is idle. The manager
 excludes Google USB NCM and RNDIS interfaces from the wired list so the cable backup won't claim that link or
 offer its address to servers. Other USB Ethernet adapters still count as cables. While the mobile route is active,
-the box can report that it is online, but it cannot use that route to confirm a new Wi-Fi or cable configuration.
-A change that cannot prove connectivity before its deadline rolls back.
+the box can report that it is online. To confirm a change, the manager binds both DNS and the connection
+to the control service to the physical interface being checked. For a Wi-Fi join it also checks the network
+name. A change that cannot prove connectivity before its deadline rolls back. The automatic cable backup
+checks Wi-Fi the same way, so an online phone cannot hide an outage from it.

@@ -28,7 +28,7 @@
 //     table-45678 DHCP route, live IP, and disabled forwarding; ensures the USB oif rule; writes
 //     write-ahead state to /run/whombat-link-gateway/uplink-state.json; exclusively adds (`ip route
 //     add`, never replace) owned metric-50 proto-242 IPv4 default (`onlink`) and optional IPv6
-//     unreachable default (skipped if IPv6 unavailable); sets USB runtime DNS via org.freedesktop.network1
+//     unreachable default in table 45679 (skipped if IPv6 unavailable). Sets USB runtime DNS via org.freedesktop.network1
 //     (phone gateway when appropriate + explicit public backstops, ~. and ~whombat.com, DefaultRoute=true).
 //     Before the default routes it points the private ranges (10/8, 172.16/12, 192.168/16, 100.64/10,
 //     fc00::/7) at the primary's own router in table 45679, asked after Tailscale's rules (home.go), so

@@ -115,11 +115,12 @@ func (e *testEnv) resolve(dst, oif string) pick {
 		if best == nil {
 			continue
 		}
-		if sp, ok := rule["suppress_prefixlen"].(int); ok && bestBits <= sp {
-			continue
-		}
+		// Linux returns the error before suppress_prefixlength can discard it.
 		if best.Type == "unreachable" {
 			return pick{Unreachable: true}
+		}
+		if sp, ok := rule["suppress_prefixlen"].(int); ok && bestBits <= sp {
+			continue
 		}
 		return pick{Dev: best.Dev, Via: best.Gateway}
 	}
@@ -142,6 +143,9 @@ func routePrefix(dst string, v6 bool) netip.Prefix {
 func homeRoutesIn(routes []ipRouteJSON) []string {
 	var out []string
 	for _, r := range routes {
+		if r.Type == "unreachable" {
+			continue
+		}
 		out = append(out, r.Dst+" via "+r.Gateway+" dev "+r.Dev)
 	}
 	return out
@@ -312,6 +316,9 @@ func TestSyncHomeRoutesFollowsThePrimary(t *testing.T) {
 	// networkd reconfigures the Wi-Fi and drops routes it did not make: the next sync puts them back.
 	e.runner.v6Routes[homeTable] = nil
 	sync("repair")
+	if !e.resolve("2001:db8::1", "").Unreachable {
+		t.Fatal("repair lost the IPv6 internet block")
+	}
 	if got := routes(e.runner.v6Routes); !slices.Equal(got, []string{"fc00::/7 via fe80::1 dev wlan0"}) {
 		t.Fatalf("after repair: %v", got)
 	}
@@ -328,12 +335,12 @@ func TestSyncHomeRoutesFollowsThePrimary(t *testing.T) {
 	// No connected primary at all: no home routes, rather than routes into a dead link.
 	mustWrite(t, filepath.Join(e.sysRoot, "class/net/wlan0/carrier"), "0\n")
 	sync("no primary")
-	if len(e.runner.v4Routes[homeTable]) != 0 || len(e.runner.v6Routes[homeTable]) != 0 {
+	if len(e.runner.v4Routes[homeTable]) != 0 || len(e.runner.v6Routes[homeTable]) != 1 || !e.resolve("2001:db8::1", "").Unreachable {
 		t.Fatalf("routes kept on a disconnected primary: v4=%v v6=%v", routes(e.runner.v4Routes), routes(e.runner.v6Routes))
 	}
 	mustWrite(t, filepath.Join(e.sysRoot, "class/net/wlan0/carrier"), "1\n")
 	sync("back")
-	if len(e.runner.v4Routes[homeTable]) != 4 || len(e.runner.v6Routes[homeTable]) != 1 {
+	if len(e.runner.v4Routes[homeTable]) != 4 || len(e.runner.v6Routes[homeTable]) != 2 {
 		t.Fatalf("routes not back: v4=%v v6=%v", routes(e.runner.v4Routes), routes(e.runner.v6Routes))
 	}
 
@@ -348,6 +355,25 @@ func TestSyncHomeRoutesFollowsThePrimary(t *testing.T) {
 }
 
 func TestHomeRoutesFailurePaths(t *testing.T) {
+	t.Run("a missing IPv6 fallback rule stops activation", func(t *testing.T) {
+		e := newTestEnv(t)
+		e.setHomeNetwork()
+		e.runner.fail = map[string]string{"-6 rule add priority 5281": refusedByNet}
+		c := e.controller(t)
+		comp, err := c.DiscoverReadyUSB(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := c.Activate(t.Context(), ActivateRequest{Authenticated: true, Companion: comp}); err == nil {
+			t.Fatal("activated without the IPv6 fallback rule")
+		}
+		if rulesAt(e.runner.rules6, 5280, 5281) != 0 || rulesAt(e.runner.rules, 5280, 5281) != 0 ||
+			len(e.runner.v6Routes[homeTable]) != 0 || len(e.runner.v4Routes[homeTable]) != 0 ||
+			e.resolve("203.0.113.8", "").Dev != "wlan0" {
+			t.Fatal("partial fallback configuration left behind")
+		}
+	})
+
 	t.Run("a refused rule leaves the table unused and the backup working", func(t *testing.T) {
 		e := newTestEnv(t)
 		e.setHomeNetwork()
@@ -359,7 +385,7 @@ func TestHomeRoutesFailurePaths(t *testing.T) {
 		if rulesAt(e.runner.rules, 5280, 5281) != 0 || len(e.runner.v4Routes[homeTable]) != 0 {
 			t.Fatalf("home table in use without the main table first: rules=%+v routes=%+v", e.runner.rules, e.runner.v4Routes[homeTable])
 		}
-		if len(e.runner.v6Routes[homeTable]) != 1 {
+		if len(e.runner.v6Routes[homeTable]) != 2 {
 			t.Fatalf("IPv6 should not depend on IPv4's rules: %+v", e.runner.v6Routes[homeTable])
 		}
 		e.runner.fail = nil
