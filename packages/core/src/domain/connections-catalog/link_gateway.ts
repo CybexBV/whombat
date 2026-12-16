@@ -47,11 +47,14 @@ export const entry = {
       secretLabel: 'Pairing code',
       secretPlaceholder: '3f9a 0c47 b2e8 1d65 a4c3 9e07 d1f2 b856',
       secretHelp:
-        'The code the Pixel shows under Whombat over USB in Link Gateway: 32 letters and numbers. It stays on this Whombat.',
+        'The code the Pixel shows under Recovery → Whombat over USB in Link Gateway: 32 letters and numbers. Type it here, never in a chat. It stays on this Whombat.',
       steps: [
         { text: 'Plug the Pixel into this Whombat with a USB-C cable.' },
-        { text: 'On the Pixel, open Link Gateway and turn on Whombat over USB.' },
-        { text: 'Type the code the Pixel shows here. Spaces don’t matter.' },
+        { text: 'On the Pixel, open Link Gateway and turn on Use root and Start by itself.' },
+        {
+          text: 'Open Recovery → Whombat over USB and turn it on. It shares the Pixel’s internet with whatever is plugged into it by USB.',
+        },
+        { text: 'Tap Show code and type the code here. Spaces don’t matter.' },
       ],
     },
   ],
@@ -126,7 +129,7 @@ export const entry = {
   ],
   request: null,
   guide:
-    'The Pixel that runs Link Gateway, plugged into this Whombat by USB and paired with its code. Whombat reaches it only over that cable, through the box’s own service. Start with link_gateway_status. Each action is its own tool and runs only while the line is idle: a busy line, a running action or the backup in use make it wait, and the answer says so. An accepted action ends later: look again to see how it went, and never start it twice. Restarting the phone, reconnecting the mobile network and repairing USB are refused while the box goes out through the Pixel. The backup internet starts off; with it on, this Whombat alone uses the Pixel’s mobile data when its own internet is out for a minute, within the monthly budget, and comes back after three steady minutes. It needs the Pixel’s mobile data on and a mobile network: a Pixel sharing home Wi-Fi is no backup. Whombat never installs Android updates, reads messages or calls, or runs other commands on the phone. A phone that says the code is wrong needs the new code from the Pixel. Every change that could stop calls or the backup asks first.',
+    'The Pixel that runs Link Gateway, plugged into this Whombat by USB and paired with its code. Whombat reaches it only over that cable, through the box’s own service. Start with link_gateway_status. Each action is its own tool and runs only while the line is idle: a busy line, a running action or the backup in use make it wait, and the answer says so. An accepted action ends later: look again to see how it went, and never start it twice. Restarting the phone, reconnecting the mobile network and repairing USB are refused while the box goes out through the Pixel. The backup internet starts off; with it on, this Whombat alone uses the Pixel’s mobile data when its own internet is out for a minute, within the monthly budget, and comes back after three steady minutes. It needs the Pixel’s mobile data on and a mobile network. A Pixel on the home’s Wi-Fi waits on standby, which is normal: when the internet goes down, Android moves it to mobile data and the backup takes over. Whombat never installs Android updates, reads messages or calls, or runs other commands on the phone. A wrong code needs a new one: Show code under Recovery → Whombat over USB, typed in Connections, never asked for in chat. Every change that could stop calls or the backup asks first.',
   sensitive: [],
   cutsOff: [
     {

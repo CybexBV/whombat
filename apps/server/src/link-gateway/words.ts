@@ -27,7 +27,7 @@ const SERVICE_WORDS: Partial<Record<LinkGatewayFailureCode, string>> = {
 const PAIRING_WORDS: Partial<Record<LinkGatewayPhoneState | LinkGatewayFailureCode, string>> = {
   wrong_key: 'That code doesn’t match the one on the Pixel. Check it and try again.',
   not_enabled:
-    'Whombat over USB is off on the Pixel. Turn it on in Link Gateway, then type the code it shows.',
+    'Whombat over USB is off on the Pixel. In Link Gateway, open Recovery → Whombat over USB, turn it on and tap Show code.',
   absent: 'Whombat doesn’t see a phone on USB. Plug the Pixel into this Whombat and try again.',
   unreachable: 'The Pixel is on USB but doesn’t answer. Check that Whombat over USB is on, then try again.',
   slow_down: 'The Pixel asked Whombat to wait. Try again in a minute.',
@@ -38,8 +38,10 @@ const PHONE_WORDS: Record<Exclude<LinkGatewayPhoneState, 'ready'>, string> = {
   no_lease: 'Whombat isn’t talking to the Pixel just now. It tries again in a moment.',
   absent: 'Whombat doesn’t see the Pixel on USB. Check that it’s plugged in.',
   unreachable: 'The Pixel is on USB but doesn’t answer. Check that Whombat over USB is on in Link Gateway.',
-  not_enabled: 'Whombat over USB is off on the Pixel. Turn it on in Link Gateway and type its new code here.',
-  wrong_key: 'The Pixel doesn’t know this code any more. Type the code it shows now.',
+  not_enabled:
+    'Whombat over USB is off on the Pixel. Turn it on under Recovery in Link Gateway, tap Show code and give Whombat the new code.',
+  wrong_key:
+    'The Pixel doesn’t know this code any more. Tap Show code under Recovery → Whombat over USB and give Whombat that code.',
   slow_down: 'The Pixel asked Whombat to wait a moment.',
 };
 
@@ -79,7 +81,7 @@ export function phoneText(
 export function unreadText(code: LinkGatewayFailureCode | 'no_code'): string {
   switch (code) {
     case 'no_code':
-      return 'This connection has no pairing code. Type the code the Pixel shows.';
+      return 'This connection has no pairing code. Tap Show code under Recovery → Whombat over USB and give Whombat that code.';
     case 'no_lease':
     case 'not_enabled':
     case 'wrong_key':
@@ -123,6 +125,15 @@ export const ACTION_WORDS: Readonly<Record<LinkGatewayActionKind, string>> = {
   tether_repair: 'repair the Pixel’s USB connection',
 };
 
+/** Why the Pixel takes no action now, as its answer says it and as a button that waits for it says it. */
+export const BUSY_CALL_TEXT = 'The line is busy with a call or a text. Try again when it’s idle.';
+export const BUSY_GUARD_TEXT =
+  'This Whombat is using the Pixel’s mobile data now, so that waits until its own internet is back.';
+export const BUSY_ACTION_TEXT = 'The Pixel is still doing something else. Try again in a moment.';
+/** Restarting the Pixel, airplane mode and USB tethering need Link Gateway's root helper (Use root). */
+export const NO_HELPER_TEXT =
+  'Link Gateway’s helper isn’t running on the Pixel. Turn on Use root in Link Gateway.';
+
 /** The Pixel's immediate answer to an action, and whether it started. */
 export function outcomeText(
   action: LinkGatewayActionKind,
@@ -138,23 +149,18 @@ export function outcomeText(
             : 'The Pixel started it. Look at the phone again in a moment to see how it went.',
       };
     case 'busy_call':
-      return { started: false, text: 'The line is busy with a call or a text. Try again when it’s idle.' };
+      return { started: false, text: BUSY_CALL_TEXT };
     case 'busy_guard':
-      return {
-        started: false,
-        text: 'This Whombat is using the Pixel’s mobile data now, so that waits until its own internet is back.',
-      };
+      return { started: false, text: BUSY_GUARD_TEXT };
     case 'busy_action':
-      return { started: false, text: 'The Pixel is still doing something else. Try again in a moment.' };
+      return { started: false, text: BUSY_ACTION_TEXT };
+    // The button said which action: the answer only says why.
     case 'unsupported':
-      return { started: false, text: `This Pixel or its Link Gateway can’t ${ACTION_WORDS[action]}.` };
+      return { started: false, text: 'This Pixel or its Link Gateway can’t do that.' };
     case 'no_root':
-      return {
-        started: false,
-        text: `Link Gateway’s helper isn’t running on the Pixel, so it can’t ${ACTION_WORDS[action]}.`,
-      };
+      return { started: false, text: NO_HELPER_TEXT };
     default:
-      return { started: false, text: `The Pixel couldn’t ${ACTION_WORDS[action]}.` };
+      return { started: false, text: 'The Pixel couldn’t do that just now. Try again in a moment.' };
   }
 }
 
@@ -213,13 +219,13 @@ export const LINK_GATEWAY_CALL_WORDS: CallWords = {
   note(tool, args) {
     switch (tool) {
       case LINK_GATEWAY_TOOLS.restart:
-        return 'Calls and texts stop for a moment. It waits until the line is idle.';
+        return 'Calls and texts stop for a moment. It starts only while the line is idle.';
       case LINK_GATEWAY_TOOLS.reboot:
-        return 'Calls, texts and the backup internet stop for about a minute. It waits until the line is idle.';
+        return 'Calls, texts and the backup internet stop for about a minute. It starts only while the line is idle.';
       case LINK_GATEWAY_TOOLS.mobileReconnect:
-        return 'The Pixel is off the mobile network for a few seconds. It waits until the line is idle.';
+        return 'The Pixel is off the mobile network for a few seconds. It starts only while the line is idle.';
       case LINK_GATEWAY_TOOLS.tetherRepair:
-        return 'The USB connection drops for a few seconds. It waits until the line is idle.';
+        return 'The USB connection drops for a few seconds. It starts only while the line is idle.';
       case LINK_GATEWAY_TOOLS.backup:
         return bool(args, 'enabled') === false
           ? 'If this Whombat’s own internet is down now, it goes offline until it’s back.'

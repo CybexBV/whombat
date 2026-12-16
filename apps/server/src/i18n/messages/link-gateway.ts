@@ -1,8 +1,9 @@
 /**
  * The Link Gateway Pixel's words (its page, its checks, its buttons, the backup's settings and why pairing or an action
  * didn't work), for the phrasebook: each English message is the exact sentence the server writes, a `{slot}` what it
- * captures. Only the words of `link-gateway/words.ts` and `things/kinds/home/link-gateway.ts` that the shared
- * phrasebook doesn't already say.
+ * captures. Only the words of `link-gateway/words.ts` and `things/kinds/home/link-gateway*.ts` that the shared
+ * phrasebook doesn't already say. Link Gateway's own switches (Use root, Start by itself, Recovery, Whombat over USB,
+ * Show code) keep the names the Pixel shows.
  */
 import { splitPairs } from './pairs';
 
@@ -22,23 +23,32 @@ export const LINK_GATEWAY = splitPairs({
     'Het back-upinternet in gebruik, of niet klaar',
   ],
   'phrase.linkGateway.check.budget': [
-    'The backup’s monthly limit used up',
-    'De maandlimiet van de back-up is op',
+    'The backup near or at its monthly limit',
+    'De back-up bijna of helemaal op zijn maandlimiet',
   ],
   'phrase.linkGateway.check.updates': ['Updates for the Pixel', 'Updates voor de Pixel'],
   'phrase.linkGateway.check.signal': ['A weak mobile signal', 'Een zwak mobiel signaal'],
+  'phrase.linkGateway.check.roaming': [
+    'The Pixel roaming on another network',
+    'De Pixel roamt op een ander netwerk',
+  ],
+  'phrase.linkGateway.check.storage': ['The Pixel’s storage nearly full', 'De opslag van de Pixel bijna vol'],
+  'phrase.linkGateway.check.helper': [
+    'Link Gateway’s helper not running',
+    'Het hulpprogramma van Link Gateway draait niet',
+  ],
 
   // States.
   'phrase.linkGateway.noSignal': ['No signal', 'Geen signaal'],
   'phrase.linkGateway.great': ['Great', 'Uitstekend'],
   'phrase.linkGateway.full': ['Full', 'Vol'],
-  'phrase.linkGateway.heldByCare': ['Held by battery care', 'Gepauzeerd door accuzorg'],
+  'phrase.linkGateway.heldByCare': ['Held by battery care', 'Accuzorg pauzeert'],
   'phrase.linkGateway.notCharging': ['Not charging', 'Laadt niet'],
   'phrase.linkGateway.wornOut': ['Worn out', 'Versleten'],
   'phrase.linkGateway.tooMuchVoltage': ['Too much voltage', 'Te hoge spanning'],
   'phrase.linkGateway.tooCold': ['Too cold', 'Te koud'],
   'phrase.linkGateway.failing': ['Failing', 'Defect'],
-  'phrase.linkGateway.cantReachLink': ['Can’t reach Link', 'Kan Link niet bereiken'],
+  'phrase.linkGateway.unreachable': ['Unreachable', 'Onbereikbaar'],
   'phrase.linkGateway.notPaired': ['Not paired', 'Niet gekoppeld'],
   'phrase.linkGateway.notReady': ['Not ready', 'Niet klaar'],
   'phrase.linkGateway.ringing': ['Ringing', 'Gaat over'],
@@ -51,21 +61,24 @@ export const LINK_GATEWAY = splitPairs({
   'phrase.linkGateway.nothing': ['Nothing', 'Niets'],
   'phrase.linkGateway.updateAvailable': ['Update available', 'Update beschikbaar'],
   'phrase.linkGateway.downloadingUpdate': ['Downloading an update', 'Downloadt een update'],
-  'phrase.linkGateway.updateReady': ['Update ready to install', 'Update klaar om te installeren'],
+  'phrase.linkGateway.updateReady': ['Update ready', 'Update klaar'],
   'phrase.linkGateway.updateWaiting': ['Update waiting', 'Update wacht'],
-  'phrase.linkGateway.installingUpdate': ['Installing an update', 'Installeert een update'],
+  'phrase.linkGateway.installingUpdate': ['Installing update', 'Installeert update'],
   'phrase.linkGateway.noPhone': ['No phone', 'Geen telefoon'],
   'phrase.linkGateway.connecting': ['Connecting', 'Verbinden'],
-  'phrase.linkGateway.pixelNotReachable': ['The Pixel isn’t reachable', 'De Pixel is niet bereikbaar'],
-  'phrase.linkGateway.mobileDataOff': [
-    'Mobile data is off on the Pixel',
-    'Mobiele data staat uit op de Pixel',
-  ],
   'phrase.linkGateway.noMobileNetwork': ['No mobile network', 'Geen mobiel netwerk'],
-  'phrase.linkGateway.limitUsedUp': ['This month’s limit is used up', 'De limiet van deze maand is op'],
   'phrase.linkGateway.checking': ['Checking', 'Controleren'],
   'phrase.linkGateway.didntWork': ['Didn’t work', 'Niet gelukt'],
   'phrase.linkGateway.inUse': ['In use', 'In gebruik'],
+  'phrase.linkGateway.onStandby': ['On standby', 'Op wacht'],
+  'phrase.linkGateway.standby': ['Standby', 'Op wacht'],
+  'phrase.linkGateway.usedUp': ['Used up', 'Opgebruikt'],
+  'phrase.linkGateway.texting': ['Texting', 'Stuurt sms'],
+  'phrase.linkGateway.pausedAt': ['Paused at {pct}', 'Gepauzeerd op {pct}'],
+  'phrase.linkGateway.limitReached': ['Limit reached', 'Limiet bereikt'],
+  'phrase.linkGateway.notRunning': ['Not running', 'Niet actief'],
+  'phrase.linkGateway.needsUseRoot': ['Needs Use root', 'Use root nodig'],
+  'phrase.linkGateway.checkCable': ['Check the cable', 'Controleer de kabel'],
   'phrase.linkGateway.noNetwork': ['No network', 'Geen netwerk'],
   'phrase.linkGateway.needsPermission': ['Needs permission', 'Toestemming nodig'],
   'phrase.linkGateway.yes': ['Yes', 'Ja'],
@@ -82,24 +95,56 @@ export const LINK_GATEWAY = splitPairs({
   'phrase.linkGateway.callsAndTexts': ['Calls & texts', 'Gesprekken & sms'],
   'phrase.linkGateway.mobileSignal': ['Mobile signal', 'Mobiel signaal'],
   'phrase.linkGateway.backupInternet': ['Backup internet', 'Back-upinternet'],
-  'phrase.linkGateway.careAt': ['Care at {pct}', 'Accuzorg tot {pct}'],
   'phrase.linkGateway.usedOfThisMonth': ['{used} of {total} this month', '{used} van {total} deze maand'],
-  'phrase.linkGateway.usedThisMonthValue': ['{size} this month', '{size} deze maand'],
+  'phrase.linkGateway.usedOfThisMonthNoLimit': ['{size} this month', '{size} deze maand'],
+  'phrase.linkGateway.lastReport': ['Last report {duration} ago', 'Laatste melding {duration} geleden'],
+  'phrase.linkGateway.stale': [
+    'The Pixel’s last report is {duration} old. Whombat waits for a fresh one.',
+    'De laatste melding van de Pixel is {duration} oud. Whombat wacht op een nieuwe.',
+  ],
+  'phrase.linkGateway.checkThePixel': ['Check the Pixel', 'Controleer de Pixel'],
+  'phrase.linkGateway.setupCheck': [
+    'Check that the Pixel is plugged into this Whombat, that Link Gateway runs with Use root and Start by itself on, and that Whombat over USB is on under Recovery.',
+    'Controleer of de Pixel op deze Whombat is aangesloten, of Link Gateway draait met Use root en Start by itself aan, en of Whombat over USB aan staat onder Recovery.',
+  ],
+  'phrase.linkGateway.readyToTakeOver': ['Ready to take over', 'Klaar om over te nemen'],
+  'phrase.linkGateway.readyDetail': [
+    'When this Whombat’s own internet goes down, it goes online through the Pixel’s mobile data by itself.',
+    'Als het eigen internet van deze Whombat uitvalt, gaat hij vanzelf online via de mobiele data van de Pixel.',
+  ],
+  'phrase.linkGateway.offDetail': [
+    'Turn it on in the settings to keep this Whombat online through the Pixel’s mobile data when its own internet is down.',
+    'Zet het aan in de instellingen om deze Whombat online te houden via de mobiele data van de Pixel als het eigen internet uitvalt.',
+  ],
+  'phrase.linkGateway.wifiStandby': [
+    'The Pixel uses this home’s Wi-Fi now, which has the same internet. That’s normal: when the internet goes down, Android moves the Pixel to mobile data and the backup takes over.',
+    'De Pixel gebruikt nu de wifi van dit huis, met hetzelfde internet. Dat is normaal: als het internet uitvalt, zet Android de Pixel op mobiele data en neemt de back-up het over.',
+  ],
+  'phrase.linkGateway.wifiWaits': [
+    'The Pixel still uses this home’s Wi-Fi, which has the same internet. It takes over once Android moves the Pixel to mobile data.',
+    'De Pixel gebruikt nog de wifi van dit huis, met hetzelfde internet. Hij neemt het over zodra Android de Pixel op mobiele data zet.',
+  ],
+  'phrase.linkGateway.stillChecking': [
+    'Whombat is still checking the Pixel’s mobile data.',
+    'Whombat controleert de mobiele data van de Pixel nog.',
+  ],
+  'phrase.linkGateway.limitDetail': ['The limit is {size} a month.', 'De limiet is {size} per maand.'],
+  'phrase.linkGateway.noLimitDetail': ['There’s no monthly limit.', 'Er is geen maandlimiet.'],
+  'phrase.linkGateway.outageDetail': [
+    'It lasted {duration} and the backup used {size}.',
+    'Hij duurde {duration} en de back-up gebruikte {size}.',
+  ],
+  'phrase.linkGateway.backupWeek': ['Backup use this week', 'Back-upgebruik deze week'],
+  'phrase.linkGateway.usedThisWeek': ['used this week', 'gebruikt deze week'],
+  'phrase.linkGateway.helperLabel': ['Helper (Use root)', 'Hulpprogramma (Use root)'],
   'phrase.linkGateway.thePixel': ['The Pixel', 'De Pixel'],
   'phrase.linkGateway.callsAndTextsTitle': ['Calls and texts', 'Gesprekken en sms’jes'],
   'phrase.linkGateway.mobileNetwork': ['Mobile network', 'Mobiel netwerk'],
   'phrase.linkGateway.onThePixel': ['On the Pixel', 'Op de Pixel'],
   'phrase.linkGateway.linksSwitches': ['Link’s switches', 'Schakelaars van Link'],
-  'phrase.linkGateway.phone': ['Phone', 'Telefoon'],
-  'phrase.linkGateway.androidUpdates': ['Android updates', 'Android-updates'],
   'phrase.linkGateway.securityPatch': ['Security patch from {date}', 'Beveiligingspatch van {date}'],
   'phrase.linkGateway.runningFor': ['Running for', 'Draait al'],
-  'phrase.linkGateway.batteryHealth': ['Battery health', 'Accuconditie'],
-  'phrase.linkGateway.batteryTemperature': ['Battery temperature', 'Accutemperatuur'],
   'phrase.linkGateway.chargeCycles': ['Charge cycles', 'Laadcycli'],
-  'phrase.linkGateway.memoryFree': ['Memory free', 'Geheugen vrij'],
-  'phrase.linkGateway.storageFree': ['Storage free', 'Opslag vrij'],
-  'phrase.linkGateway.lastAction': ['Last action', 'Laatste actie'],
   'phrase.linkGateway.startedAgo': ['Started {duration} ago', '{duration} geleden gestart'],
   'phrase.linkGateway.calls': ['Calls', 'Gesprekken'],
   'phrase.linkGateway.texts': ['Texts', 'Sms’jes'],
@@ -110,7 +155,6 @@ export const LINK_GATEWAY = splitPairs({
   'phrase.linkGateway.monthlyLimit': ['Monthly limit', 'Maandlimiet'],
   'phrase.linkGateway.usedThisMonth': ['Used this month', 'Deze maand gebruikt'],
   'phrase.linkGateway.lastOutage': ['Last outage', 'Laatste storing'],
-  'phrase.linkGateway.inUseFor': ['In use for {duration}', 'Al {duration} in gebruik'],
   'phrase.linkGateway.endedAgo': ['Ended {duration} ago', '{duration} geleden afgelopen'],
   'phrase.linkGateway.batteryCare': ['Battery care', 'Accuzorg'],
   'phrase.linkGateway.stopsAt': ['Stops at {pct}', 'Stopt bij {pct}'],
@@ -119,8 +163,16 @@ export const LINK_GATEWAY = splitPairs({
   'phrase.linkGateway.fewerWakeUps': ['Fewer wake-ups', 'Minder vaak wakker'],
   'phrase.linkGateway.muteMedia': ['Mute media', 'Media dempen'],
   'phrase.linkGateway.controlsHint': [
-    'Each waits until the line is idle. Link can change them too: the newest change counts.',
-    'Elk wacht tot de lijn vrij is. Link kan ze ook wijzigen: de nieuwste wijziging telt.',
+    'Each starts only while the line is idle. Link can change them too: the newest change counts.',
+    'Elk start alleen als de lijn vrij is. Link kan ze ook wijzigen: de nieuwste wijziging telt.',
+  ],
+  'phrase.linkGateway.controlsHelperHint': [
+    'Reconnect mobile and Repair USB need Link Gateway’s helper. Turn on Use root in Link Gateway.',
+    'Mobiel opnieuw verbinden en USB herstellen hebben het hulpprogramma van Link Gateway nodig. Zet Use root aan in Link Gateway.',
+  ],
+  'phrase.linkGateway.controlsGuardHint': [
+    'Reconnect mobile and Repair USB wait while this Whombat is online through the Pixel.',
+    'Mobiel opnieuw verbinden en USB herstellen wachten zolang deze Whombat online is via de Pixel.',
   ],
   'phrase.linkGateway.verdict': [
     'The Pixel is fine: calls and texts get through and the battery is at {pct}.',
@@ -147,20 +199,20 @@ export const LINK_GATEWAY = splitPairs({
   ],
   'phrase.linkGateway.confirmRepair': ['Repair the USB connection?', 'De USB-verbinding herstellen?'],
   'phrase.linkGateway.noteRestart': [
-    'Calls and texts stop for a moment. It waits until the line is idle.',
-    'Gesprekken en sms’jes stoppen even. Het wacht tot de lijn vrij is.',
+    'Calls and texts stop for a moment. It starts only while the line is idle.',
+    'Gesprekken en sms’jes stoppen even. Het start alleen als de lijn vrij is.',
   ],
   'phrase.linkGateway.noteReboot': [
-    'Calls, texts and the backup internet stop for about a minute. It waits until the line is idle.',
-    'Gesprekken, sms’jes en het back-upinternet stoppen ongeveer een minuut. Het wacht tot de lijn vrij is.',
+    'Calls, texts and the backup internet stop for about a minute. It starts only while the line is idle.',
+    'Gesprekken, sms’jes en het back-upinternet stoppen ongeveer een minuut. Het start alleen als de lijn vrij is.',
   ],
   'phrase.linkGateway.noteReconnect': [
-    'The Pixel is off the mobile network for a few seconds. It waits until the line is idle.',
-    'De Pixel is een paar seconden van het mobiele netwerk af. Het wacht tot de lijn vrij is.',
+    'The Pixel is off the mobile network for a few seconds. It starts only while the line is idle.',
+    'De Pixel is een paar seconden van het mobiele netwerk af. Het start alleen als de lijn vrij is.',
   ],
   'phrase.linkGateway.noteRepair': [
-    'The USB connection drops for a few seconds. It waits until the line is idle.',
-    'De USB-verbinding valt een paar seconden weg. Het wacht tot de lijn vrij is.',
+    'The USB connection drops for a few seconds. It starts only while the line is idle.',
+    'De USB-verbinding valt een paar seconden weg. Het start alleen als de lijn vrij is.',
   ],
   'phrase.linkGateway.notNow': [
     'Whombat can’t reach the Pixel just now, so it can’t do this.',
@@ -173,7 +225,7 @@ export const LINK_GATEWAY = splitPairs({
   'phrase.linkGateway.noAnswerUsb': ['The Pixel doesn’t answer over USB', 'De Pixel antwoordt niet via USB'],
   'phrase.linkGateway.usbOff': [
     'Whombat over USB is off on the Pixel',
-    'Whombat via USB staat uit op de Pixel',
+    'Whombat over USB staat uit op de Pixel',
   ],
   'phrase.linkGateway.needsCode': [
     'The Pixel needs a new pairing code',
@@ -338,6 +390,50 @@ export const LINK_GATEWAY = splitPairs({
     'Calls can drop and texts can be slow. A spot nearer a window often helps.',
     'Gesprekken kunnen wegvallen en sms’jes kunnen traag zijn. Een plek dichter bij een raam helpt vaak.',
   ],
+  'phrase.linkGateway.offlineNotReady': [
+    'Its own internet is down and the backup can’t take over',
+    'Het internet is weg en de back-up kan niet overnemen',
+  ],
+  'phrase.linkGateway.offlineNotReadyBadge': ['Offline, backup not ready', 'Offline, back-up niet klaar'],
+  'phrase.linkGateway.budgetSpentWhy': [
+    'It used this month’s limit, so it waits until next month.',
+    'Hij gebruikte de limiet van deze maand, dus hij wacht tot volgende maand.',
+  ],
+  'phrase.linkGateway.budgetNear': [
+    'The backup is near its monthly limit',
+    'De back-up zit bijna aan zijn maandlimiet',
+  ],
+  'phrase.linkGateway.budgetNearDetail': [
+    'It used {used} of {total} this month. At the limit it waits until next month.',
+    'Hij gebruikte deze maand {used} van {total}. Bij de limiet wacht hij tot volgende maand.',
+  ],
+  'phrase.linkGateway.roamingTitle': ['The Pixel is roaming', 'De Pixel roamt'],
+  'phrase.linkGateway.roamingDetail': [
+    'It uses another network than its own. Calls, texts and the backup’s mobile data may cost extra.',
+    'Hij gebruikt een ander netwerk dan zijn eigen. Gesprekken, sms’jes en de mobiele data van de back-up kunnen extra kosten.',
+  ],
+  'phrase.linkGateway.untilOwnNetwork': [
+    'Until it’s back on its own network.',
+    'Tot hij weer op zijn eigen netwerk zit.',
+  ],
+  'phrase.linkGateway.storageTitle': [
+    'The Pixel’s storage is nearly full',
+    'De opslag van de Pixel is bijna vol',
+  ],
+  'phrase.linkGateway.storageDetail': [
+    'Only {size} is free. Android updates need room: clear some space on the Pixel.',
+    'Er is nog maar {size} vrij. Android-updates hebben ruimte nodig: maak wat ruimte vrij op de Pixel.',
+  ],
+  'phrase.linkGateway.untilRoom': ['Until there’s room again.', 'Tot er weer ruimte is.'],
+  'phrase.linkGateway.helperTitle': [
+    'Link Gateway’s helper isn’t running',
+    'Het hulpprogramma van Link Gateway draait niet',
+  ],
+  'phrase.linkGateway.helperDetail': [
+    'Whombat can’t restart or repair the Pixel, and USB may not come back after a restart. Turn on Use root in Link Gateway.',
+    'Whombat kan de Pixel niet herstarten of herstellen, en USB komt na een herstart misschien niet terug. Zet Use root aan in Link Gateway.',
+  ],
+  'phrase.linkGateway.untilHelper': ['Until the helper runs again.', 'Tot het hulpprogramma weer draait.'],
 
   // The backup's settings.
   'phrase.linkGateway.settingsTab': ['Link Gateway settings', 'Instellingen van Link Gateway'],
@@ -361,6 +457,10 @@ export const LINK_GATEWAY = splitPairs({
   'phrase.linkGateway.settingsUnpairedHint': [
     'Paired with the Pixel, Whombat can change these.',
     'Gekoppeld met de Pixel kan Whombat deze wijzigen.',
+  ],
+  'phrase.linkGateway.wifiStandbyHint': [
+    'The Pixel uses this home’s Wi-Fi now. The backup takes over once Android moves it to mobile data.',
+    'De Pixel gebruikt nu de wifi van dit huis. De back-up neemt het over zodra Android hem op mobiele data zet.',
   ],
   'phrase.linkGateway.confirmBackupOff': ['Turn off the backup internet?', 'Het back-upinternet uitzetten?'],
   'phrase.linkGateway.confirmBackupOffBody': [
@@ -389,7 +489,7 @@ export const LINK_GATEWAY = splitPairs({
   ],
   'phrase.linkGateway.unpairByHand': [
     'Whombat stopped using the Pixel but couldn’t reach it to end the pairing there. Turn off Whombat over USB in Link Gateway.',
-    'Whombat gebruikt de Pixel niet meer, maar kon hem niet bereiken om de koppeling daar te beëindigen. Zet Whombat via USB uit in Link Gateway.',
+    'Whombat gebruikt de Pixel niet meer, maar kon hem niet bereiken om de koppeling daar te beëindigen. Zet Whombat over USB uit in Link Gateway.',
   ],
   'phrase.linkGateway.noSocket': [
     'This Whombat can’t reach a phone over USB.',
@@ -416,8 +516,8 @@ export const LINK_GATEWAY = splitPairs({
     'Die code komt niet overeen met die op de Pixel. Controleer hem en probeer het opnieuw.',
   ],
   'phrase.linkGateway.pairNotEnabled': [
-    'Whombat over USB is off on the Pixel. Turn it on in Link Gateway, then type the code it shows.',
-    'Whombat via USB staat uit op de Pixel. Zet het aan in Link Gateway en typ dan de code die hij toont.',
+    'Whombat over USB is off on the Pixel. In Link Gateway, open Recovery → Whombat over USB, turn it on and tap Show code.',
+    'Whombat over USB staat uit op de Pixel. Open in Link Gateway Recovery → Whombat over USB, zet het aan en tik op Show code.',
   ],
   'phrase.linkGateway.pairAbsent': [
     'Whombat doesn’t see a phone on USB. Plug the Pixel into this Whombat and try again.',
@@ -425,7 +525,7 @@ export const LINK_GATEWAY = splitPairs({
   ],
   'phrase.linkGateway.pairUnreachable': [
     'The Pixel is on USB but doesn’t answer. Check that Whombat over USB is on, then try again.',
-    'De Pixel zit aan USB maar antwoordt niet. Controleer of Whombat via USB aan staat en probeer het opnieuw.',
+    'De Pixel zit aan USB maar antwoordt niet. Controleer of Whombat over USB aan staat en probeer het opnieuw.',
   ],
   'phrase.linkGateway.pairSlowDown': [
     'The Pixel asked Whombat to wait. Try again in a minute.',
@@ -441,15 +541,15 @@ export const LINK_GATEWAY = splitPairs({
   ],
   'phrase.linkGateway.phoneUnreachable': [
     'The Pixel is on USB but doesn’t answer. Check that Whombat over USB is on in Link Gateway.',
-    'De Pixel zit aan USB maar antwoordt niet. Controleer of Whombat via USB aan staat in Link Gateway.',
+    'De Pixel zit aan USB maar antwoordt niet. Controleer of Whombat over USB aan staat in Link Gateway.',
   ],
   'phrase.linkGateway.phoneNotEnabled': [
-    'Whombat over USB is off on the Pixel. Turn it on in Link Gateway and type its new code here.',
-    'Whombat via USB staat uit op de Pixel. Zet het aan in Link Gateway en typ de nieuwe code hier.',
+    'Whombat over USB is off on the Pixel. Turn it on under Recovery in Link Gateway, tap Show code and give Whombat the new code.',
+    'Whombat over USB staat uit op de Pixel. Zet het aan onder Recovery in Link Gateway, tik op Show code en geef Whombat de nieuwe code.',
   ],
   'phrase.linkGateway.phoneWrongKey': [
-    'The Pixel doesn’t know this code any more. Type the code it shows now.',
-    'De Pixel kent deze code niet meer. Typ de code die hij nu toont.',
+    'The Pixel doesn’t know this code any more. Tap Show code under Recovery → Whombat over USB and give Whombat that code.',
+    'De Pixel kent deze code niet meer. Tik op Show code onder Recovery → Whombat over USB en geef Whombat die code.',
   ],
   'phrase.linkGateway.phoneSlowDown': [
     'The Pixel asked Whombat to wait a moment.',
@@ -460,8 +560,8 @@ export const LINK_GATEWAY = splitPairs({
     'Whombat kon de Pixel nu niet bereiken. Probeer het zo opnieuw.',
   ],
   'phrase.linkGateway.noCode': [
-    'This connection has no pairing code. Type the code the Pixel shows.',
-    'Deze koppeling heeft geen koppelcode. Typ de code die de Pixel toont.',
+    'This connection has no pairing code. Tap Show code under Recovery → Whombat over USB and give Whombat that code.',
+    'Deze koppeling heeft geen koppelcode. Tik op Show code onder Recovery → Whombat over USB en geef Whombat die code.',
   ],
   'phrase.linkGateway.refusedNoLease': [
     'Whombat isn’t paired with the Pixel just now, so it can’t change anything there. Look at the phone first.',
@@ -477,7 +577,7 @@ export const LINK_GATEWAY = splitPairs({
   ],
   'phrase.linkGateway.refusedUnreachable': [
     'The Pixel didn’t answer over USB. Check that it’s plugged in and Whombat over USB is on.',
-    'De Pixel antwoordde niet via USB. Controleer of hij is aangesloten en Whombat via USB aan staat.',
+    'De Pixel antwoordde niet via USB. Controleer of hij is aangesloten en Whombat over USB aan staat.',
   ],
   'phrase.linkGateway.notPairedBackup': [
     'Whombat isn’t paired with the Pixel just now, so it can’t change the backup. Look at the phone first.',
@@ -502,6 +602,18 @@ export const LINK_GATEWAY = splitPairs({
   'phrase.linkGateway.busyAction': [
     'The Pixel is still doing something else. Try again in a moment.',
     'De Pixel is nog met iets anders bezig. Probeer het zo opnieuw.',
+  ],
+  'phrase.linkGateway.noHelper': [
+    'Link Gateway’s helper isn’t running on the Pixel. Turn on Use root in Link Gateway.',
+    'Het hulpprogramma van Link Gateway draait niet op de Pixel. Zet Use root aan in Link Gateway.',
+  ],
+  'phrase.linkGateway.unsupported': [
+    'This Pixel or its Link Gateway can’t do that.',
+    'Deze Pixel of zijn Link Gateway kan dat niet.',
+  ],
+  'phrase.linkGateway.couldntNow': [
+    'The Pixel couldn’t do that just now. Try again in a moment.',
+    'De Pixel kon dat nu niet. Probeer het zo opnieuw.',
   ],
   'phrase.linkGateway.didntAnswer': [
     'The Pixel didn’t answer in time, so Whombat can’t tell whether it started. Look again in a moment.',
