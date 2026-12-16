@@ -13,10 +13,7 @@ import { keptSiteRoutes } from '../browser/kept-site-routes';
 import { careRoutes } from '../care/routes';
 import { channelRoutes } from '../channels/routes';
 import { clientRoutes } from '../clients/routes';
-import { codeProjectRoutes } from '../code-projects/routes';
 import { connectionCatalogRoutes } from '../connections/routes';
-import { councilRoutes } from '../council/routes';
-import { delegationRoutes } from '../delegate/routes';
 import { deploymentRoutes } from '../deployments/routes';
 import { deviceSkillRoutes } from '../devices/routes';
 import { feedbackRoutes } from '../feedback/routes';
@@ -43,7 +40,6 @@ import type { Services } from '../services';
 import { shareRoutes } from '../shares/routes';
 import { skillHubRoutes } from '../skills/hub-routes';
 import { libraryRoutes } from '../skills/library-routes';
-import { softwareRoutes } from '../software/routes';
 import { t3CodeRoutes } from '../t3code/routes';
 import { teamReportRoutes } from '../team-reports/routes';
 import { thingRoutes } from '../things/routes';
@@ -58,6 +54,7 @@ import { conversationRoutes } from './conversations';
 import { notImplemented, type RouteDef, registerRoute } from './define';
 import { meRoutes } from './me';
 import { peopleRoutes } from './people';
+import { retiredRoutes } from './retired';
 import { supervisionRoutes } from './supervision';
 import { workRoutes } from './work';
 
@@ -117,11 +114,8 @@ export const ROUTES: RouteDef[] = [
   ...promptRoutes,
   // What T3 Code can run, for the AI menus.
   ...t3CodeRoutes,
-  ...councilRoutes,
-  // Settings → Software development (software.md).
-  ...softwareRoutes,
-  ...codeProjectRoutes,
-  ...delegationRoutes,
+  // What older apps still ask of parts Whombat no longer has: empty reads, refused changes.
+  ...retiredRoutes,
   // One Whombat: task chats, Home, Watch, changes and widgets (one-whombat-assistant.md).
   ...oneWhombatRoutes,
   // Channels everyone on the Whombat shares (docs/decisions/members-channels.md).

@@ -68,9 +68,6 @@ export async function linkRunPullRequest(
         eq(t3Watches.burrowId, run.burrowId),
         inArray(t3Watches.conversationId, placesOf(run)),
         gte(t3Watches.armedAt, run.createdAt),
-        // A council's and a checklist's threads show on their own cards, which link their own pull requests.
-        isNull(t3Watches.councilId),
-        isNull(t3Watches.delegationTaskId),
         sql`${t3Watches.progress}->>'branch' = ${branch}`,
       ),
     )

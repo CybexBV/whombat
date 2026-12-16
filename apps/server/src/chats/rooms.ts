@@ -36,8 +36,8 @@ export function roomByKey(row: Pick<ConversationRow, 'kind' | 'taskKey'>): ChatR
 }
 
 /**
- * The code project whose chat a row is by its key alone (a `dm` keyed `code-project:<id>`), or null. Apps from before
- * the Projects place never list it: it is no room of Chat's and no task chat.
+ * The code project whose old chat a row is by its key alone (a `dm` keyed `code-project:<id>`), or null. Projects are
+ * gone: no app lists such a chat and nothing is posted there.
  */
 export function projectChatKeyOf(row: Pick<ConversationRow, 'kind' | 'taskKey'>): string | null {
   return row.kind === 'dm' ? codeProjectOfRoomKey(row.taskKey) : null;
@@ -46,18 +46,6 @@ export function projectChatKeyOf(row: Pick<ConversationRow, 'kind' | 'taskKey'>)
 /** Whether a conversation is a person's project chat with the agent. */
 export function isProjectChat(row: RoomRow): boolean {
   return !!row.dmAgentId && !!row.dmPersonId && projectChatKeyOf(row) !== null;
-}
-
-/** `rows` without their project chats, and those by conversation with the code project each is about. */
-export function splitProjectChats<T extends Pick<ConversationRow, 'id' | 'kind' | 'taskKey'>>(
-  listed: T[],
-): { rows: T[]; projectChats: Map<string, string> } {
-  const projectChats = new Map<string, string>();
-  for (const row of listed) {
-    const codeProjectId = projectChatKeyOf(row);
-    if (codeProjectId) projectChats.set(row.id, codeProjectId);
-  }
-  return { rows: listed.filter((r) => !projectChats.has(r.id)), projectChats };
 }
 
 /** Whether a row is threaded by its key alone: Chat, Feedback or a project chat. */

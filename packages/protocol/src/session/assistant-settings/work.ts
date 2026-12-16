@@ -124,21 +124,17 @@ export const WORK_SETTINGS = {
   'delegations.setAi': NONE,
   'delegations.models': NONE,
   'delegations.stop': NONE,
-  // The council is T3 Code's council skill: nothing to choose in Whombat (older apps may still save; it has no effect).
+  // Whombat's own council, software development and projects are gone: older apps may still call these, and they
+  // answer empty or refuse, so there is nothing here for the assistant.
   'councils.resetSetup': NONE,
   'councils.saveSetup': NONE,
-  'councils.setup': read('agent.council', 'Read the council: who sits on it, with which model and effort'),
-  // Software development is the owner's to set: the assistant reads it, and a change it suggests waits for their yes.
-  'software.get': read('dev.software', 'Read which AI builds and reviews each kind of coding work'),
-  'software.setOn': ask('dev.software', 'Turn software development on or off'),
-  'software.save': ask('dev.software', 'Change which AI builds and reviews each kind of coding work'),
-  // The Projects place: the assistant has its own project tools; a project's settings are the owner's, as Settings'.
+  'councils.setup': NONE,
+  'software.get': NONE,
+  'software.setOn': NONE,
+  'software.save': NONE,
   'codeProjects.answer': NONE,
   'codeProjects.chat': NONE,
-  'codeProjects.schedule': ask(
-    'dev.software',
-    'Set hours and parallel limits for approved work in a project queue',
-  ),
+  'codeProjects.schedule': NONE,
   'codeProjects.manage': NONE,
   'codeProjects.morning': NONE,
   'codeProjects.visit': NONE,
@@ -146,8 +142,8 @@ export const WORK_SETTINGS = {
   'codeProjects.get': NONE,
   'codeProjects.hand': NONE,
   'codeProjects.list': NONE,
-  'codeProjects.settings': read('dev.software', 'Read a project’s own models, council and finish line'),
-  'codeProjects.saveSettings': ask('dev.software', 'Change a project’s own models, council and finish line'),
+  'codeProjects.settings': NONE,
+  'codeProjects.saveSettings': NONE,
   'codeProjects.settle': NONE,
   'codeProjects.tile': NONE,
 
@@ -161,7 +157,6 @@ export const WORK_SETTINGS = {
   'conversations.handoffSend': NONE,
   'conversations.handoffStop': NONE,
   'conversations.handoffs': NONE,
-  // The assistant pauses a project with its own project tool, in the person's turn.
   'conversations.projectControl': NONE,
   'conversations.list': NONE,
   'conversations.markRead': NONE,

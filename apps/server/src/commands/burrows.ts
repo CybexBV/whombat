@@ -19,7 +19,6 @@ import {
   newId,
   ONBOARDING_PROVIDER_STEP,
   OnboardingStep,
-  projectsOn,
   purposePreset,
   RepoId,
   SetAgentsReachLanBody,
@@ -28,9 +27,7 @@ import {
   SetDiggerAllTurnsBody,
   SetDiggerNewChatsBody,
   SetLocalModelBody,
-  SetProjectsBody,
   slugify,
-  softwareOn,
   TestLocalModelBody,
   toneFor,
   topics,
@@ -535,26 +532,6 @@ export const setDiggerAllTurns = defineCommand({
       await publishBurrow(ctx, row, event.id);
     }
     return { burrowId: ctx.burrow.id, eventId: event.id };
-  },
-});
-
-const PROJECTS_FOLLOW_SOFTWARE_TEXT =
-  'Projects are how software development works: they run whenever it is on. Turn software development on or off instead.';
-
-/**
- * Projects have no switch of their own any more (projects.md): they run wherever software development is on, and
- * turning that off pauses them all. An older app's projects switch gets this answer; the same state is a no-op.
- */
-export const setProjects = defineCommand({
-  name: 'set_projects',
-  schema: SetProjectsBody,
-  requiredKey: () => manage('change whether Whombat may run projects'),
-  async apply(_tx, ctx, input) {
-    if (input.projects === projectsOn(ctx.burrow))
-      return { burrowId: ctx.burrow.id, eventId: null as string | null };
-    throw new ApiError('conflict', PROJECTS_FOLLOW_SOFTWARE_TEXT, {
-      details: { code: softwareOn(ctx.burrow) ? 'software_on' : 'software_off' },
-    });
   },
 });
 

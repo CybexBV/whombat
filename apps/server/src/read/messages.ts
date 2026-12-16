@@ -269,6 +269,10 @@ export async function loadMessages(
     // A kind this release doesn't make any more (the morning and evening brief's) leaves the message's own text.
     if (!card || !(CARD_KINDS as readonly string[]).includes(card.kind)) return null;
     switch (card.kind) {
+      // Whombat's own council and the checklist cards are gone with what they stood for: the message keeps its words.
+      case 'council':
+      case 'delegation':
+        return null;
       case 'plan': {
         const plan = plans.get(card.planId);
         return plan ? { kind: 'plan', plan } : null;
@@ -373,10 +377,6 @@ export async function loadMessages(
     ...(row.vaultSaved?.length && !row.deletedAt ? { vaultSaved: row.vaultSaved } : {}),
     // A settled thread's first message in Chat or Feedback, which the room folds; absent while it is open.
     ...settledField(row),
-    // Its card moved to the thread's end (card-moves.md CM-07): a link to it under the words left here.
-    ...(row.movedCard && !row.deletedAt ? { movedCard: row.movedCard } : {}),
-    // The card as it was here when the person talked under it (card-moves.md): folded, read-only.
-    ...(row.earlierCard && !row.deletedAt ? { earlierCard: resolveCard(row.earlierCard) } : {}),
     // The result of a job handed to T3 Code: the apps lay its text out as T3 Code's report; absent otherwise.
     ...(row.jobResult && !row.deletedAt ? { jobResult: row.jobResult } : {}),
     // An answer to “More detail”; absent otherwise.

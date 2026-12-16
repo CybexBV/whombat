@@ -1,9 +1,9 @@
 /**
- * The viewer's chats with their assistant, as Home's overview reads them: which ones there are, which of them are
- * threaded rooms, and their project chats, whose questions wait in the Inbox too but open in the Projects place.
+ * The viewer's chats with their assistant, as Home's overview reads them: which ones there are, and which of them are
+ * threaded rooms.
  */
 import { chatListTitle, chatRowsOf } from '../chats/read';
-import { type ChatRoom, roomByKey, splitProjectChats } from '../chats/rooms';
+import { type ChatRoom, roomByKey } from '../chats/rooms';
 import type { Db } from '../db/client';
 import { loadAgentRow, type PrincipalRow } from '../read/principals';
 import type { ChatLine } from './chats';
@@ -19,11 +19,6 @@ export interface ViewerChats {
   lines: ChatLine[];
   /** The threaded rooms among `ids` (Chat, Feedback); a task chat isn't one. */
   rooms: Map<string, ChatRoom>;
-  /**
-   * Their project chats (docs/decisions/projects-place.md) by conversation, with the code project each is about:
-   * threaded rooms, never among `ids` or Chat's lists.
-   */
-  projectChats: Map<string, string>;
 }
 
 export async function viewerChats(
@@ -33,14 +28,11 @@ export async function viewerChats(
   agentRow: Promise<PrincipalRow | undefined> = loadAgentRow(db, viewer.burrowId),
 ): Promise<ViewerChats> {
   const agent = await agentRow;
-  if (!agent)
-    return { agentId: null, name: null, ids: [], lines: [], rooms: new Map(), projectChats: new Map() };
-  const listed = await chatRowsOf(db, viewer, agent.id, { projectChats: true });
-  const { rows, projectChats } = splitProjectChats(listed);
+  if (!agent) return { agentId: null, name: null, ids: [], lines: [], rooms: new Map() };
+  const rows = await chatRowsOf(db, viewer, agent.id);
   return {
     agentId: agent.id,
     name: agent.name,
-    projectChats,
     ids: rows.map((r) => r.id),
     rooms: new Map(
       rooms ? rows.flatMap((r) => (roomByKey(r) ? [[r.id, roomByKey(r) as ChatRoom] as const] : [])) : [],

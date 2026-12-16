@@ -8,9 +8,6 @@ import { automationStep, continueStep, mergePrStep, openPrStep } from '../automa
 import { BACKUP_COMMANDS } from '../backups/commands';
 import { BROWSER_COMMANDS } from '../browser/commands';
 import { KEPT_SITE_COMMANDS } from '../browser/kept-sites';
-import { CODE_PROJECT_CHAT_COMMANDS } from '../code-projects/chat';
-import { CODE_KINDS_COMMANDS } from '../code-projects/kinds';
-import { updateProjectMemory } from '../code-projects/memory';
 import { recordCanvasEdit } from '../collab/commands';
 import type { Pipeline } from '../commit/pipeline';
 import type { CommandDef } from '../commit/types';
@@ -197,9 +194,6 @@ export const COMMANDS: CommandDef[] = [
   // The person's prompts (prompts/commands.ts, prompts.md), and the parts of a repository `/code` points one at.
   ...PROMPT_COMMANDS,
   ...PARTS_COMMANDS,
-  // A code project's chat in the Projects place (code-projects/chat.ts, projects-place.md).
-  ...CODE_PROJECT_CHAT_COMMANDS,
-  updateProjectMemory,
   // Settings → Skills and Hermes's hub (hermes-engine.md HE-41, hermes-skills.md HSK-06).
   recordSkillChange,
   recordSkillInstall,
@@ -250,8 +244,6 @@ export const COMMANDS: CommandDef[] = [
   ...UPDATE_NOTE_COMMANDS,
   // Threads' titles — thread-titles.md.
   ...THREAD_TITLE_COMMANDS,
-  // Dusty's reading of what landed changes are, for today's numbers (code-projects/kinds.ts).
-  ...CODE_KINDS_COMMANDS,
   // Where the people the person ticked were, 30 days — findmy-timeline.md.
   ...FIND_MY_TIMELINE_COMMANDS,
   ...FIND_MY_WATCH_COMMANDS,

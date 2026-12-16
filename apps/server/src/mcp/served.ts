@@ -13,9 +13,7 @@ import {
   type ApprovalActionType,
   BROWSER_PREVIEW_TOOL,
   CODE_KINDS_TOOL_NAMES,
-  COUNCIL_TOOL_NAMES,
   type ConnectorService,
-  DELEGATE_TOOL_NAMES,
   FEEDBACK_ONLY_TOOL_NAMES,
   FINANCE_READ_TOOL_NAMES,
   FINANCE_TOOL_NAMES,
@@ -30,7 +28,6 @@ import {
   PAGE_PREVIEW_TOOL,
   PERSONAL_ACTION_TYPES,
   type PersonalActionType,
-  PROJECT_TOOL_NAMES,
   SHOW_PAGES_TOOL,
   THREAD_TITLE_TOOL_NAMES,
   UPDATE_NOTE_TOOL_NAMES,
@@ -389,8 +386,8 @@ export interface TurnShape {
    */
   threadTitle?: boolean;
   /**
-   * Reading what landed changes are (trigger `code_kinds`; projects-place.md): Whombat's quiet turn that says whether
-   * each change fixes something or adds something. Served `code_change_kinds` alone, which no other turn is. Absent: no.
+   * An old reading of what landed changes are (trigger `code_kinds`): Whombat no longer reads them, so such a turn is
+   * served nothing. Absent: no.
    */
   codeKinds?: boolean;
   /**
@@ -456,8 +453,6 @@ export const CAPPED_LOOK_TOOLS = [
   'canvas_read',
   'plan_read',
   'automation_read',
-  'council_read',
-  'delegate_read',
   'mail_attachment',
   'mail_attachment_open',
   'mail_search',
@@ -510,7 +505,7 @@ export const CAPPED_KEYED_TOOLS = [
 /**
  * Everything a turn asked by a member who may only ask is served: looking, its reply in its own thread
  * (`reply_in_thread`; the turn's answer is posted there anyway) and the keyed tools that ask. Nothing that schedules
- * later turns, starts councils, delegations, runs or guides, saves to the Vault, backs up, pins, watches or keeps quiet:
+ * later turns, starts runs or guides, saves to the Vault, backs up, pins, watches or keeps quiet:
  * a tool not listed here is not served, and refused when called. Anything new stays out until it is added here.
  */
 export const CAPPED_TOOLS: readonly McpToolName[] = [
@@ -553,17 +548,14 @@ export const CODE_TOOLS = [
 
 /** Whether a turn of this shape is served the tool (PE-05); the other listing rules (keys, connectors) still apply. */
 export function toolFitsTurn(name: McpToolName, turn: TurnShape): boolean {
-  // The server adds this only after checking the project chat and its waking message.
-  if (name === 'project_memory_update') return false;
   // An update note only writes its note.
   if (turn.updateNote) return (UPDATE_NOTE_TOOL_NAMES as readonly string[]).includes(name);
   if ((UPDATE_NOTE_TOOL_NAMES as readonly string[]).includes(name)) return false;
   // A thread's title only names it.
   if (turn.threadTitle) return (THREAD_TITLE_TOOL_NAMES as readonly string[]).includes(name);
   if ((THREAD_TITLE_TOOL_NAMES as readonly string[]).includes(name)) return false;
-  // Reading what changes are only says what they are.
-  if (turn.codeKinds) return (CODE_KINDS_TOOL_NAMES as readonly string[]).includes(name);
-  if ((CODE_KINDS_TOOL_NAMES as readonly string[]).includes(name)) return false;
+  // Whombat no longer reads what landed changes are: an old reading turn is served nothing, and no turn that tool.
+  if (turn.codeKinds || (CODE_KINDS_TOOL_NAMES as readonly string[]).includes(name)) return false;
   // Quiet Finance document reading only reports fields from the single attached document.
   if (turn.financeRead) return (FINANCE_READ_TOOL_NAMES as readonly string[]).includes(name);
   if ((FINANCE_READ_TOOL_NAMES as readonly string[]).includes(name)) return false;
@@ -691,16 +683,6 @@ export interface ServedSelection {
    * stays the owner's, whatever the member may do with the assistant. Absent: no.
    */
   memberAsked?: boolean;
-  /**
-   * A T3 Code connection manages and works (council.md CNL-03): the council's tools, whose members run there, and the
-   * delegation's (delegate.md), whose tasks do. Absent: no.
-   */
-  council?: boolean;
-  /**
-   * Software development (and with it projects) is on and a T3 Code connection manages (projects.md): the project's
-   * tools, and no checklist cards. Absent: no.
-   */
-  projects?: boolean;
   /** The burrow has a Custom connection (an MCP server or API set up by hand): `connection_look`. Absent: no. */
   customConnections?: boolean;
   /**
@@ -798,27 +780,6 @@ function listedOwnTool(name: McpToolName, sel: ServedSelection): boolean {
   if (name === 'schedule' && sel.automationStep) return false;
   // What Whombat watches is the person's to change: never from an automation's own step (on-purpose.md).
   if ((name === 'watch_checks' || name === 'quiet_until' || name === 'thing_watch') && sel.automationStep)
-    return false;
-  // While software development is on, no new checklist cards: the assistant recommends what to do and a project does
-  // it. The card's other tools stay, so a card still open can finish (delegate.md).
-  if (name === 'delegate_offer' && sel.projects) return false;
-  // A council runs on T3 Code, when the person asks: never from an automation's step (council.md CNL-05).
-  // Tasks handed to T3 Code from a checklist card are the person's too (delegate.md).
-  if (
-    ([...COUNCIL_TOOL_NAMES, ...DELEGATE_TOOL_NAMES] as readonly string[]).includes(name) &&
-    (!sel.council || sel.automationStep)
-  )
-    return false;
-  // Writing to one of the person's own T3 Code threads (one they handed over, or their own words when they ask) needs
-  // only T3 Code at Manage, projects or not: the person's, so never from an automation's step or a member's ask.
-  if (name === 'project_thread_say') {
-    if (!sel.council || sel.automationStep || sel.memberAsked) return false;
-  }
-  // A project is the person's: while projects are on, never from an automation's step or a member's ask (projects.md).
-  else if (
-    (PROJECT_TOOL_NAMES as readonly string[]).includes(name) &&
-    (!sel.projects || sel.automationStep || sel.memberAsked)
-  )
     return false;
   // A Custom connection's logo and page, when there is one: never from an automation's step.
   if (name === 'connection_look' && (!sel.customConnections || sel.automationStep)) return false;

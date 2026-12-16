@@ -26,7 +26,7 @@ import {
   text,
   uniqueIndex,
 } from 'drizzle-orm/pg-core';
-import { ts } from './common';
+import { ts, withoutLeftovers } from './common';
 import { catalogConnections } from './connections-catalog';
 import { conversations } from './conversations';
 import { principals } from './principals';
@@ -152,7 +152,29 @@ export const codeProjectThreads = pgTable(
     ),
   ],
 );
-export type CodeProjectThreadRow = typeof codeProjectThreads.$inferSelect;
+
+/**
+ * What the Projects place kept on a thread (its code project, who it was handed to, its kind of work, its quiet look):
+ * nothing reads or writes these any more. Left out of every read and insert until a later release drops them.
+ */
+const THREAD_LEFTOVERS = [
+  'codeProjectId',
+  'state',
+  'handedAt',
+  'handedBy',
+  'handedHow',
+  'takenBackAt',
+  'sends',
+  'workKind',
+  'quietReason',
+  'quietSince',
+  'settleLookAt',
+] as const;
+export const codeProjectThreadColumns = withoutLeftovers(codeProjectThreads, THREAD_LEFTOVERS);
+export type CodeProjectThreadRow = Omit<
+  typeof codeProjectThreads.$inferSelect,
+  (typeof THREAD_LEFTOVERS)[number]
+>;
 
 /**
  * A thread Whombat settled, or (`mode` `would`) would have settled while Dusty only lists the person's own threads:
@@ -183,7 +205,9 @@ export const codeProjectSettles = pgTable(
     check('code_project_settles_mode', sql`${t.mode} in ('settled', 'would')`),
   ],
 );
-export type CodeProjectSettleRow = typeof codeProjectSettles.$inferSelect;
+/** A settle's code project: nothing reads or writes it any more, until a later release drops it. */
+export const codeProjectSettleColumns = withoutLeftovers(codeProjectSettles, ['codeProjectId']);
+export type CodeProjectSettleRow = Omit<typeof codeProjectSettles.$inferSelect, 'codeProjectId'>;
 
 /**
  * A scheduled task Whombat made in T3 Code, recorded from `schedule_task`'s answer: only these are Whombat's to change,

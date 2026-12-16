@@ -5,7 +5,6 @@
 import type { CouncilSetupResponse } from '@whombat/core';
 import type { CatalogConnectionRow } from '../connections/types';
 import type { Services } from '../services';
-import { loadSoftware, modelsOf } from '../software/setup';
 import { rarelyRead } from '../things/kinds/business/common';
 import { callT3 } from '../things/kinds/business/t3code';
 import { list, rec } from '../things/words';
@@ -35,7 +34,7 @@ export async function includeModels(
     missing.set(model, accounts);
   }
   if (!missing.size) return body;
-  // Bound concurrent calls even with a different set of reviewers for every kind.
+  // Bound concurrent calls however many models are wanted.
   const entries = [...missing];
   for (let i = 0; i < entries.length; i += 3) {
     await Promise.all(
@@ -66,10 +65,8 @@ export async function capabilities(
       callT3(services, connection, 'orchestrator_capabilities', search ? { search } : {}),
     );
   const body = fresh ? await callT3(services, connection, 'orchestrator_capabilities', {}) : await read();
-  if (!list(rec(body).providers).some((p) => Number(rec(p).omittedModels) > 0)) return body;
-  if (wanted) return includeModels(body, wanted, read);
-  const software = await loadSoftware(services.db, connection.burrowId);
-  return includeModels(body, software ? modelsOf(software.setup).map((m) => m.model) : [], read);
+  if (!wanted || !list(rec(body).providers).some((p) => Number(rec(p).omittedModels) > 0)) return body;
+  return includeModels(body, wanted, read);
 }
 
 /** What T3 Code can run now (read at most once a few minutes per connection); null when it can't be reached. */

@@ -561,8 +561,6 @@ describe('a turn a member who may only ask started (members-channels.md)', () =>
     'canvas_read',
     'plan_read',
     'automation_read',
-    'council_read',
-    'delegate_read',
     'mail_attachment',
     'mail_attachment_open',
     'mail_search',
@@ -612,7 +610,6 @@ describe('a turn a member who may only ask started (members-channels.md)', () =>
     usable: [...CONNECTOR_SERVICES],
     browser: 'preview',
     connections: true,
-    council: true,
     customConnections: true,
     teamReports: true,
     aheadWatch: true,
@@ -661,7 +658,6 @@ describe('whether a called tool is served', () => {
                     looks: extra === 2,
                     tracker: { report: extra !== 0, read: extra === 2 },
                     automationStep: extra === 1,
-                    council: extra !== 1,
                     finance: extra !== 0,
                   });
     return out;
@@ -694,14 +690,7 @@ describe('whether a called tool is served', () => {
             },
           ]),
         ) as unknown as SelectionLoaders;
-        for (const key of [
-          'assesses',
-          'looks',
-          'tracker',
-          'unavailableActions',
-          'automationStep',
-          'council',
-        ] as const)
+        for (const key of ['assesses', 'looks', 'tracker', 'unavailableActions', 'automationStep'] as const)
           load[key] ??= async () => {
             asked.push(key);
             return undefined;
@@ -713,71 +702,6 @@ describe('whether a called tool is served', () => {
         if (name !== 'mail_search') expect(asked, name).not.toContain('usable');
       }
     }
-  });
-});
-
-describe('the council’s tools (council.md CNL-03, CNL-05)', () => {
-  const person: ServedSelection = {
-    turn: { personal: true, answer: false, run: false, teamWork: true, code: false },
-    usable: [],
-    browser: 'preview',
-    connections: true,
-  };
-  const COUNCIL = ['council_start', 'council_note', 'council_tell', 'council_finish', 'council_read'];
-
-  it('are served in the person’s own turns while T3 Code manages, not without it, in a step or for nobody', () => {
-    expect(servedToolNames({ ...person, council: true })).toEqual(expect.arrayContaining(COUNCIL));
-    const none = (sel: ServedSelection) =>
-      COUNCIL.filter((n) => servedToolNames(sel).includes(n as McpToolName));
-    expect(none(person)).toEqual([]);
-    expect(none({ ...person, council: true, automationStep: true })).toEqual([]);
-    expect(none({ ...person, council: true, turn: { ...person.turn, personal: false } })).toEqual([]);
-    expect(none({ ...person, council: true, turn: { ...person.turn, outside: true } })).toEqual([]);
-  });
-});
-
-describe('the delegation’s tools (delegate.md)', () => {
-  const person: ServedSelection = {
-    turn: { personal: true, answer: false, run: false, teamWork: true, code: false },
-    usable: [],
-    browser: 'preview',
-    connections: true,
-  };
-  const DELEGATE = ['delegate_offer', 'delegate_update', 'delegate_finish', 'delegate_read'];
-
-  it('are served in the person’s own turns while T3 Code manages, and nowhere else', () => {
-    expect(servedToolNames({ ...person, council: true })).toEqual(expect.arrayContaining(DELEGATE));
-    const none = (sel: ServedSelection) =>
-      DELEGATE.filter((n) => servedToolNames(sel).includes(n as McpToolName));
-    expect(none(person)).toEqual([]);
-    expect(none({ ...person, council: true, automationStep: true })).toEqual([]);
-    expect(none({ ...person, council: true, turn: { ...person.turn, personal: false } })).toEqual([]);
-  });
-
-  it('offer no new card while software development is on, and keep an open card’s tools', () => {
-    const served = servedToolNames({ ...person, council: true, projects: true });
-    expect(served).not.toContain('delegate_offer');
-    expect(served).toEqual(expect.arrayContaining(DELEGATE.slice(1)));
-  });
-});
-
-describe('writing to the person’s own T3 Code threads (projects-place.md)', () => {
-  const person: ServedSelection = {
-    turn: { personal: true, answer: false, run: false, teamWork: true, code: false },
-    usable: [],
-    browser: 'preview',
-    connections: true,
-  };
-  const has = (sel: ServedSelection) => servedToolNames(sel).includes('project_thread_say');
-
-  it('is served whenever T3 Code manages, projects or not, only in the owner’s own turns', () => {
-    expect(has({ ...person, council: true })).toBe(true);
-    expect(servedToolNames({ ...person, council: true })).not.toContain('project_start');
-    expect(has({ ...person, council: true, projects: true })).toBe(true);
-    expect(has(person)).toBe(false);
-    expect(has({ ...person, council: true, automationStep: true })).toBe(false);
-    expect(has({ ...person, council: true, memberAsked: true })).toBe(false);
-    expect(has({ ...person, council: true, turn: { ...person.turn, outside: true } })).toBe(false);
   });
 });
 

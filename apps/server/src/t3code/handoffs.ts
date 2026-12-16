@@ -3,20 +3,12 @@
  * and sent as the `conversation.handoffs` frame whenever what the person sees of one changed; and the hand-overs of one
  * thread as a turn working there reads them (`t3HandoffsOf`).
  */
-import {
-  type DispatchContext,
-  HANDOFFS_MAX,
-  type Handoff,
-  type ProjectWork,
-  T3_HANDOFFS_MAX,
-  topics,
-} from '@whombat/core';
+import { type DispatchContext, HANDOFFS_MAX, type Handoff, T3_HANDOFFS_MAX, topics } from '@whombat/core';
 import type { ConversationHandoffs } from '@whombat/core/contracts';
-import { and, desc, eq, gt, inArray, isNull, ne, or } from 'drizzle-orm';
+import { and, desc, eq, gt, isNull, ne, or } from 'drizzle-orm';
 import type { Db, Tx } from '../db/client';
 import { catalogConnections, t3WatchColumns, t3Watches } from '../db/schema/index';
 import { iso } from '../lib/time';
-import { conversationProjects } from '../projects/card';
 import type { Services } from '../services';
 import { FINISHED, type T3Status } from '../things/kinds/business/t3code';
 import { HANDOFF_RECEIPT_SHOWN_MS, handoffOf } from './handoff';
@@ -36,9 +28,6 @@ export async function conversationHandoffs(
       and(
         eq(t3Watches.burrowId, burrowId),
         eq(t3Watches.conversationId, conversationId),
-        // A council's threads show on its own card (council.md CNL-S02), a delegation's on its (delegate.md).
-        isNull(t3Watches.councilId),
-        isNull(t3Watches.delegationTaskId),
         or(
           eq(t3Watches.state, 'watching'),
           // Ended work: a while, or for days with its receipt (`handoffOf` decides).
@@ -55,40 +44,6 @@ export async function conversationHandoffs(
     .filter((h): h is Handoff => h !== null)
     .slice(-HANDOFFS_MAX)
     .map(listed);
-}
-
-/**
- * The hand-overs of these threads of a connection that show now, the newest hand-over first: the Projects place shows
- * Chat's jobs under the code project they work on. Never a council's or a delegation's threads, which their own cards
- * lead.
- */
-export async function threadHandoffs(
-  db: Db | Tx,
-  burrowId: string,
-  connectionId: string,
-  threadIds: readonly string[],
-  now: Date,
-): Promise<Handoff[]> {
-  if (!threadIds.length) return [];
-  const rows = await db
-    .select(t3WatchColumns)
-    .from(t3Watches)
-    .where(
-      and(
-        eq(t3Watches.burrowId, burrowId),
-        eq(t3Watches.connectionId, connectionId),
-        inArray(t3Watches.threadId, [...threadIds]),
-        isNull(t3Watches.councilId),
-        isNull(t3Watches.delegationTaskId),
-        or(
-          eq(t3Watches.state, 'watching'),
-          gt(t3Watches.runEndedAt, new Date(now.getTime() - HANDOFF_RECEIPT_SHOWN_MS)),
-        ),
-      ),
-    )
-    .orderBy(desc(t3Watches.armedAt))
-    .limit(HANDOFFS_MAX);
-  return rows.map((r) => handoffOf(r, now)).filter((h): h is Handoff => h !== null);
 }
 
 /**
@@ -125,9 +80,8 @@ export function handoffStateOf(row: { state: string; status: string | null }): '
 /**
  * `DispatchContext.t3Handoffs`: the T3 Code threads the agent handed work to from the thread a turn works in, newest
  * first, at most `T3_HANDOFFS_MAX`, so a follow-up finds its thread without listing all of T3 Code. Only on connections
- * that manage and can be reached; never a council's or a checklist's threads, which their own cards lead, nor a thread
- * the person handed over, which stays theirs (`project_thread_say` writes to it). A turn on a
- * customer's report reads only that report's own threads (`reportThreads`). Null when there are none.
+ * that manage and can be reached. A turn on a customer's report reads only that report's own threads (`reportThreads`).
+ * Null when there are none.
  */
 export async function t3HandoffsOf(
   db: Db | Tx,
@@ -155,10 +109,6 @@ export async function t3HandoffsOf(
               row.threadRootId
                 ? eq(t3Watches.threadRootId, row.threadRootId)
                 : isNull(t3Watches.threadRootId),
-              isNull(t3Watches.councilId),
-              isNull(t3Watches.delegationTaskId),
-              // A thread the person handed over is theirs: no follow-up goes to it with `t3_thread_send`.
-              eq(t3Watches.handed, false),
             ),
         eq(catalogConnections.catalogId, 't3code'),
         eq(catalogConnections.status, 'active'),
@@ -177,68 +127,40 @@ export async function t3HandoffsOf(
 }
 
 /**
- * The projects at work from the conversation, each one's live card (projects/card.ts); undefined when they can't be read
- * now. An unread list is never an empty one: that would take the cards away until the next change.
- */
-async function projectsOf(
-  services: Services,
-  burrowId: string,
-  conversationId: string,
-): Promise<ProjectWork[] | undefined> {
-  try {
-    return await conversationProjects(services, burrowId, conversationId);
-  } catch (err) {
-    services.log.warn(
-      { err: err instanceof Error ? err.message : String(err) },
-      'project cards could not be read',
-    );
-    return undefined;
-  }
-}
-
-/**
- * `conversations.handoffs`: the conversation's hand-overs and the projects at work from it; without `projects` when they
- * couldn't be read.
+ * `conversations.handoffs`: the conversation's hand-overs. Its projects are always none: an app from before still shows
+ * a project's card until it hears the list is empty.
  */
 export async function conversationWork(
   services: Services,
   burrowId: string,
   conversationId: string,
 ): Promise<ConversationHandoffs> {
-  const projects = await projectsOf(services, burrowId, conversationId);
   return {
     conversationId,
     handoffs: await conversationHandoffs(services.db, burrowId, conversationId, services.clock()),
-    ...(projects ? { projects } : {}),
+    projects: [],
   };
 }
 
-/**
- * Sends the conversation's hand-overs to whoever has it open. Never throws: the next read shows them anyway. When its
- * projects' cards can't be read, the frame goes without them, so the apps keep the cards they show; false then, and when
- * nothing was sent, so the project pass sends them again.
- */
+/** Sends the conversation's hand-overs to whoever has it open. Never throws: the next read shows them anyway. */
 export async function publishHandoffs(
   services: Services,
   burrowId: string,
   conversationId: string,
-): Promise<boolean> {
+): Promise<void> {
   try {
     const now = services.clock();
     const handoffs = await conversationHandoffs(services.db, burrowId, conversationId, now);
-    const projects = await projectsOf(services, burrowId, conversationId);
     services.bus.publish({
       topic: topics.conversation(conversationId),
-      event: { type: 'conversation.handoffs', conversationId, handoffs, ...(projects ? { projects } : {}) },
+      event: { type: 'conversation.handoffs', conversationId, handoffs, projects: [] },
       eventId: null,
       at: iso(now),
     });
-    return projects !== undefined;
   } catch (err) {
     services.log.warn(
       { err: err instanceof Error ? err.message : String(err) },
       't3 hand-overs could not be sent',
     );
-    return false;
   }
 }

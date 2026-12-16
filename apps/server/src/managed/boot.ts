@@ -12,8 +12,6 @@ import { z } from 'zod';
 import { startKeepPlaceRight } from '../backup-places/keep-right';
 import { looksFor } from '../backups/look/service';
 import { type Config, useBoxPageAsApp, webDistDir } from '../config';
-import { setCouncilWays } from '../council/ways';
-import { shotUploads } from '../delegate/upload';
 import { DeskBluetoothRoutes } from '../desk/bluetooth';
 import { createDeskCalmSources } from '../desk/calm-sources';
 import { DeskClaimRoutes } from '../desk/claim-letters';
@@ -24,7 +22,6 @@ import { DeskService } from '../desk/service';
 import { DeskSocket } from '../desk/socket';
 import { registerBoxBackupSource } from '../home/box-backup';
 import { registerLooksAheadSource } from '../looks-ahead/inbox';
-import { projectShotUploads } from '../projects/upload';
 import type { Services } from '../services';
 import { useShares } from '../shares/publish';
 import { startShareRound } from '../shares/round';
@@ -303,9 +300,6 @@ export async function startManaged(
             // Pages only over HTTPS: a plain-HTTP visitor is told these.
             httpsAddresses: () => httpsAddresses(runtime),
             web,
-            // A council's builder, a delegation's tasks and a project's leads send their pictures here.
-            posts: (req, res, path) =>
-              shotUploads(services)(req, res, path) || projectShotUploads(services)(req, res, path),
             tls: (name) => tailscale.certificate(name),
           },
         }
@@ -331,8 +325,6 @@ export async function startManaged(
     const port = endpoint.direct.boundPort();
     return [{ way: 'lan', socket: `ws://localhost:${port}/v1/direct`, web: `http://localhost:${port}/` }];
   };
-  // A council's builder reaches the box by these to send its pictures (council.md CNL-31).
-  setCouncilWays(services, () => runtime.trust.ways());
   const pages = local ? boxPages(services, config, runtime, endpoint, tailscale) : null;
   // The screen shows how the box is reached in any state (4.4 `ConsoleState.reach`): Link's code while it starts,
   // Tailscale's sign-in link when it needs one (whombat-link.md LNK-13, LNK-14, LNK-06a).

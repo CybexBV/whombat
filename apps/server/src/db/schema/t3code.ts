@@ -5,10 +5,10 @@
  * (`t3code.thread_moved`); the watcher's bookkeeping (when it last read a thread, its length) is a plain update.
  */
 import type { HandoffStep, T3FinishLine, T3FinishState, T3ThreadUpdate } from '@whombat/core';
-import { getTableColumns, sql } from 'drizzle-orm';
+import { sql } from 'drizzle-orm';
 import { boolean, index, integer, jsonb, pgTable, primaryKey, text } from 'drizzle-orm/pg-core';
 import type { ReviewEvidence } from '../../t3code/review-evidence';
-import { ts } from './common';
+import { ts, withoutLeftovers } from './common';
 import { catalogConnections } from './connections-catalog';
 import { conversations } from './conversations';
 import { councils } from './councils';
@@ -193,8 +193,13 @@ export const t3Watches = pgTable(
   ],
 );
 
-export const t3WatchColumns = getTableColumns(t3Watches);
-export type T3WatchRow = typeof t3Watches.$inferSelect;
+/**
+ * A council's, a checklist's and a handed-over thread's marks: those watches are gone, so nothing reads or writes these
+ * any more. Left out of every read and insert until a later release drops them.
+ */
+const WATCH_LEFTOVERS = ['councilId', 'delegationTaskId', 'handed'] as const;
+export const t3WatchColumns = withoutLeftovers(t3Watches, WATCH_LEFTOVERS);
+export type T3WatchRow = Omit<typeof t3Watches.$inferSelect, (typeof WATCH_LEFTOVERS)[number]>;
 
 /**
  * The agent's launches of T3 Code threads (docs/decisions/factory.md): each is written before the call goes out, with
