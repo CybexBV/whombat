@@ -8,6 +8,7 @@ import { FINANCE_TODO_EN } from './messages/financeTodo';
 import { HOME_BOX_APP_EN } from './messages/homeBoxApp';
 import { HOME_WIDGET_EN } from './messages/homeWidget';
 import { MEMBERS_EN } from './messages/members';
+import { PROJECT_BOARD_EN } from './messages/projectBoard';
 import { SCREENS_EN } from './messages/screens';
 import { SETTINGS_EN } from './messages/settings';
 
@@ -24,6 +25,7 @@ export const EN = {
   ...HOME_WIDGET_EN,
   ...FINANCE_CHAT_EN,
   ...CODE_PROJECTS_EN,
+  ...PROJECT_BOARD_EN,
   'language.saveFailed': 'The language didn’t save. Try again.',
   'language.needsUpdate':
     'Your Whombat needs an update before you can choose a language here. Whombats update themselves.',

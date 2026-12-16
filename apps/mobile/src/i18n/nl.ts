@@ -10,6 +10,7 @@ import { FINANCE_TODO_NL } from './messages/financeTodo';
 import { HOME_BOX_APP_NL } from './messages/homeBoxApp';
 import { HOME_WIDGET_NL } from './messages/homeWidget';
 import { MEMBERS_NL } from './messages/members';
+import { PROJECT_BOARD_NL } from './messages/projectBoard';
 import { SCREENS_NL } from './messages/screens';
 import { SETTINGS_NL } from './messages/settings';
 
@@ -26,6 +27,7 @@ export const NL = {
   ...HOME_WIDGET_NL,
   ...FINANCE_CHAT_NL,
   ...CODE_PROJECTS_NL,
+  ...PROJECT_BOARD_NL,
   'language.saveFailed': 'De taal is niet opgeslagen. Probeer het opnieuw.',
   'language.needsUpdate':
     'Je Whombat heeft een update nodig voordat je hier een taal kunt kiezen. Whombats werken zichzelf bij.',

@@ -1,12 +1,14 @@
 /**
  * All projects, the Projects tab (docs/decisions/projects.md): Places at the left and Search at the right of its top row
- * as on the other tabs, the assistant's line, today's numbers for all projects together (each opens its list), one card
+ * as on the other tabs, the assistant's line, what changed since the last visit and where to start (from a Whombat
+ * that keeps track of visits; opening the tab is the visit), the decisions waiting across projects (`overview.tsx`),
+ * today's numbers for all projects together (each opens its list), one card
  * per T3 Code project worked on lately with what is at work and what needs the person (each with its star, which keeps
  * it out of the fold), the quiet ones folded under them, and the settle line. Read again every 20 seconds
  * while it shows.
  */
 import { codeProjectsSplit } from '@whombat/client';
-import { useCodeProjects } from '@whombat/client/react';
+import { useCodeProjects, useProjectBriefing } from '@whombat/client/react';
 import { useMemo, useState } from 'react';
 import { ScrollView, View } from 'react-native';
 import { useBurrowBase } from '../../data/BurrowProvider';
@@ -21,6 +23,7 @@ import { ErrorState, QuietText, SkeletonRows, ThemedRefreshControl } from '../..
 import { useBottomRoom } from '../../ui/screenBottom';
 import { Touchable } from '../../ui/Touchable';
 import { TabTop } from '../../ui/topRow';
+import { Briefing, Decisions } from './overview';
 import {
   AssistantLine,
   LineButton,
@@ -51,8 +54,10 @@ export function ProjectsScreen() {
     const view = (list: typeof split.shown) => list.map((p) => projectCardView(p, words.Name, rawLocale));
     return { cards: view(split.shown), quiet: view(split.quiet) };
   }, [data?.projects, words.Name, rawLocale]);
-  const openProject = (card: CodeProjectCardView) =>
-    navigation.navigate('CodeProject', { codeProjectId: card.id, title: card.name, back: title });
+  const briefing = useProjectBriefing(slug, data?.briefingAvailable === true);
+  const openProjectById = (codeProjectId: string, name: string) =>
+    navigation.navigate('CodeProject', { codeProjectId, title: name, back: title });
+  const openProject = (card: CodeProjectCardView) => openProjectById(card.id, card.name);
   const tiles = useMemo(() => (data ? codeTiles(data.today, rawLocale) : []), [data, rawLocale]);
   return (
     <Screen>
@@ -78,6 +83,20 @@ export function ProjectsScreen() {
           <>
             {data.line ? <AssistantLine text={data.line} /> : null}
             <T3Notice t3={data.t3} />
+            {briefing ? (
+              <Briefing
+                briefing={briefing}
+                projects={data.projects}
+                timeZone={data.today.timeZone}
+                onOpen={openProjectById}
+              />
+            ) : null}
+            <Decisions
+              projects={data.projects}
+              assistant={words.Name}
+              back={title}
+              onOpen={openProjectById}
+            />
             <SectionHead title={t('codeProjects.todayAll')} />
             <TodayTiles
               tiles={tiles}
