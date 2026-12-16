@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
+	"path/filepath"
 	"slices"
 	"sort"
 	"strconv"
@@ -12,27 +13,19 @@ import (
 	"time"
 )
 
-// Controller provides the typed Linux network operations needed by the link-gateway daemon:
-// discovery, primary link lookup, traffic counter sampling, interface-bound HTTPS probes,
-// host forwarding safety checks, safe backup route/DNS activation & deactivation, and crash cleanup.
+// Controller provides the Linux network operations used by the link-gateway daemon.
 type Controller struct {
 	cfg    Config
-	fs     FS
 	routes routeManager
 	dns    DNSManager
 	prober Prober
 	nowFn  func() time.Time
 }
 
-// New constructs a validated Controller. Nil dependencies use real OS/exec/D-Bus/HTTP implementations.
 func New(cfg Config) (*Controller, error) {
 	cfg = cfg.withDefaults()
 	if err := cfg.validate(); err != nil {
 		return nil, err
-	}
-	fsys := cfg.FS
-	if fsys == nil {
-		fsys = OSFS{}
 	}
 	runner := cfg.Runner
 	if runner == nil {
@@ -52,7 +45,6 @@ func New(cfg Config) (*Controller, error) {
 	}
 	return &Controller{
 		cfg:    cfg,
-		fs:     fsys,
 		routes: routeManager{ipBin: cfg.IPBinary, runner: runner},
 		dns:    dnsMgr,
 		prober: prober,
@@ -61,17 +53,165 @@ func New(cfg Config) (*Controller, error) {
 }
 
 func (c *Controller) now() time.Time { return c.nowFn() }
-
-// Config returns a copy of the resolved Controller configuration.
 func (c *Controller) Config() Config { return c.cfg }
 
-// DiscoverUSB discovers the unique genuine Google (18d1) USB tethering interface (cdc_ncm or rndis_host)
-// and attaches its parsed systemd-networkd DHCPv4 lease and live IPv4 addresses when available.
-//
-// Returns ErrNoUSBCompanion when none are attached, or *AmbiguousCompanionError (wrapping
-// ErrAmbiguousUSBCompanion) when more than one matching device is attached.
 func (c *Controller) DiscoverUSB(ctx context.Context) (USBCompanion, error) {
-	found, err := listCompanionUSB(c.fs, c.cfg.SysRoot, c.cfg.NetifDir)
+	comp, _, routeErr, err := c.discoverUSB(ctx)
+	if err != nil {
+		return USBCompanion{}, err
+	}
+	if errors.Is(routeErr, ErrUSBTampered) {
+		return comp, routeErr
+	}
+	return comp, nil
+}
+
+func (c *Controller) DiscoverReadyUSB(ctx context.Context) (USBCompanion, error) {
+	comp, hasRoute, routeErr, err := c.discoverUSB(ctx)
+	if err != nil {
+		return USBCompanion{}, err
+	}
+	if !comp.Carrier {
+		return comp, fmt.Errorf("%w: %s has no carrier (operstate=%s)", ErrUSBNotReady, comp.Interface, comp.OperState)
+	}
+	if routeErr != nil {
+		return comp, routeErr
+	}
+	if !hasRoute || !comp.HasValidRoute() {
+		return comp, fmt.Errorf("%w: %s (table %d)", ErrUSBLeaseMissing, comp.Interface, c.cfg.USBRouteTable)
+	}
+	return comp, nil
+}
+
+func (c *Controller) discoverUSB(ctx context.Context) (comp USBCompanion, hasRoute bool, routeErr, err error) {
+	if comp, err = c.findUniqueCompanion(); err != nil {
+		return USBCompanion{}, false, nil, err
+	}
+	if addrs, addrErr := c.routes.listInterfaceAddrs(ctx, comp.Interface, false); addrErr == nil {
+		comp.LiveIPv4 = addrs
+	}
+	routes, listErr := c.routes.listDefaultRoutes(ctx, "-4", strconv.Itoa(c.cfg.USBRouteTable))
+	if listErr != nil {
+		return comp, false, fmt.Errorf("uplink: read USB table %d: %w", c.cfg.USBRouteTable, listErr), nil
+	}
+	if len(routes) == 0 {
+		return comp, false, nil, nil
+	}
+	localIP, gw, subnet, metric, valErr := validateUSBDHCPRoute(comp.Interface, comp.LiveIPv4, routes)
+	if valErr != nil {
+		return comp, false, valErr, nil
+	}
+	comp.LocalIP, comp.Gateway, comp.Prefix, comp.RouteMetric = localIP, gw, subnet, metric
+	return comp, true, nil, nil
+}
+
+func validateUSBDHCPRoute(iface string, liveIPv4 []netip.Prefix, routes []ipRouteJSON) (localIP, gw netip.Addr, subnet netip.Prefix, metric int, err error) {
+	if len(routes) != 1 {
+		return netip.Addr{}, netip.Addr{}, netip.Prefix{}, 0, fmt.Errorf("%w: expected 1 default route in USB table, found %d", ErrUSBTampered, len(routes))
+	}
+	r := routes[0]
+	if (r.Type != "" && r.Type != "unicast") || r.Dst != "default" || (r.Protocol != "dhcp" && r.Protocol != "16") || r.Dev != iface {
+		return netip.Addr{}, netip.Addr{}, netip.Prefix{}, 0, fmt.Errorf("%w: invalid USB table route %+v for %s", ErrUSBTampered, r, iface)
+	}
+	if localIP, err = netip.ParseAddr(r.PrefSrc); err != nil || !isPrivateUnicastIPv4(localIP) {
+		return netip.Addr{}, netip.Addr{}, netip.Prefix{}, 0, fmt.Errorf("%w: invalid or non-private prefsrc %q", ErrUSBTampered, r.PrefSrc)
+	}
+	if gw, err = netip.ParseAddr(r.Gateway); err != nil || !isPrivateUnicastIPv4(gw) || gw == localIP {
+		return netip.Addr{}, netip.Addr{}, netip.Prefix{}, 0, fmt.Errorf("%w: invalid or non-private gateway %q", ErrUSBTampered, r.Gateway)
+	}
+	var matched netip.Prefix
+	for _, p := range liveIPv4 {
+		if p.IsValid() && p.Addr() == localIP {
+			matched = p
+			break
+		}
+	}
+	if !matched.IsValid() {
+		return netip.Addr{}, netip.Addr{}, netip.Prefix{}, 0, fmt.Errorf("%w: %s missing route prefsrc %s", ErrUSBAddressMismatch, iface, localIP)
+	}
+	subnet = matched.Masked()
+	if !isPrivateSubnet(subnet) || !subnet.Contains(gw) || isSubnetNetworkOrBroadcast(subnet, localIP) || isSubnetNetworkOrBroadcast(subnet, gw) {
+		return netip.Addr{}, netip.Addr{}, netip.Prefix{}, 0, fmt.Errorf("%w: gateway %s or prefsrc %s invalid for live subnet %s", ErrUSBTampered, gw, localIP, subnet)
+	}
+	return localIP, gw, subnet, r.Metric, nil
+}
+
+func isSubnetNetworkOrBroadcast(subnet netip.Prefix, ip netip.Addr) bool {
+	if subnet.Bits() >= 31 {
+		return false
+	}
+	if ip == subnet.Addr() {
+		return true
+	}
+	b := subnet.Addr().As4()
+	bcast := (uint32(b[0])<<24 | uint32(b[1])<<16 | uint32(b[2])<<8 | uint32(b[3])) | (^uint32(0) >> uint(subnet.Bits()))
+	return ip == netip.AddrFrom4([4]byte{byte(bcast >> 24), byte(bcast >> 16), byte(bcast >> 8), byte(bcast)})
+}
+
+// PrepareUSB idempotently installs ONLY `ip -4 rule add priority 5190 oif <verified usb> lookup 45678`
+// and removes stale owned rules from previous or unplugged USB interfaces. Safe before authentication.
+func (c *Controller) PrepareUSB(ctx context.Context, comp USBCompanion) error {
+	if err := ValidateInterfaceName(comp.Interface); err != nil {
+		return err
+	}
+	live, err := c.verifyUniqueCompanion(comp)
+	if err != nil {
+		return err
+	}
+	st, hasState, loadErr := c.loadState()
+	if loadErr != nil {
+		return loadErr
+	}
+	prevRuleIface := st.RuleInterface
+	prio, table := c.cfg.USBRulePriority, c.cfg.USBRouteTable
+	if !hasState || st.RuleInterface != live.Interface || st.RulePriority != prio || st.RuleTable != table {
+		st.RuleInterface, st.RulePriority, st.RuleTable = live.Interface, prio, table
+		if err := c.saveState(st); err != nil {
+			return err
+		}
+	}
+
+	rules, err := c.routes.listIPv4Rules(ctx)
+	if err != nil {
+		return fmt.Errorf("uplink: list ipv4 rules: %w", err)
+	}
+	matches := 0
+	for _, r := range rules {
+		if !r.matchesOwnedUSBRuleShape(prio, table) {
+			continue
+		}
+		if r.OIF == live.Interface {
+			matches++
+			continue
+		}
+		if c.isRemovableOwnedRule(r, prevRuleIface) {
+			if _, err := c.routes.mutateOIFRule(ctx, "del", prio, r.OIF, table); err != nil {
+				return fmt.Errorf("uplink: remove stale usb rule for %s: %w", r.OIF, err)
+			}
+		}
+	}
+	if matches == 1 {
+		return nil
+	}
+	for i := 1; i < matches; i++ {
+		if _, err := c.routes.mutateOIFRule(ctx, "del", prio, live.Interface, table); err != nil {
+			return fmt.Errorf("uplink: deduplicate usb rule for %s: %w", live.Interface, err)
+		}
+	}
+	if matches > 1 {
+		return nil
+	}
+	if _, err := c.routes.mutateOIFRule(ctx, "add", prio, live.Interface, table); err != nil {
+		if !st.Active && !st.Pending && prevRuleIface == "" {
+			_, _ = c.removeState()
+		}
+		return fmt.Errorf("uplink: add usb oif rule for %s: %w", live.Interface, err)
+	}
+	return nil
+}
+
+func (c *Controller) findUniqueCompanion() (USBCompanion, error) {
+	found, err := listCompanionUSB(c.cfg.SysRoot)
 	if err != nil {
 		return USBCompanion{}, err
 	}
@@ -85,81 +225,89 @@ func (c *Controller) DiscoverUSB(ctx context.Context) (USBCompanion, error) {
 		}
 		return USBCompanion{}, &AmbiguousCompanionError{Interfaces: names}
 	}
-	comp := found[0]
-	if addrs, err := c.routes.listInterfaceIPv4(ctx, comp.Interface); err == nil {
-		comp.LiveIPv4 = addrs
-	}
-	return comp, nil
+	return found[0], nil
 }
 
-// DiscoverReadyUSB discovers the unique companion USB interface and additionally requires carrier,
-// a valid networkd DHCPv4 lease (local IPv4 + gateway IPv4), and (when VerifyLiveAddress is enabled)
-// confirmation that the lease IPv4 is currently assigned to the interface.
-func (c *Controller) DiscoverReadyUSB(ctx context.Context) (USBCompanion, error) {
-	comp, err := c.DiscoverUSB(ctx)
+func matchesCompanionIdentity(live, req USBCompanion) error {
+	if live.Interface != req.Interface {
+		return fmt.Errorf("%w: requested %s but verified USB is %s", ErrInvalidInterface, req.Interface, live.Interface)
+	}
+	if (req.IfIndex > 0 && live.IfIndex != req.IfIndex) ||
+		(req.MAC != "" && live.MAC != "" && !strings.EqualFold(req.MAC, live.MAC)) {
+		return fmt.Errorf("%w: %s identity changed", ErrUSBNotReady, live.Interface)
+	}
+	return nil
+}
+
+func (c *Controller) verifyUniqueCompanion(comp USBCompanion) (USBCompanion, error) {
+	live, err := c.findUniqueCompanion()
 	if err != nil {
 		return USBCompanion{}, err
 	}
-	if !comp.Carrier {
-		return comp, fmt.Errorf("%w: %s has no carrier (operstate=%s)", ErrUSBNotReady, comp.Interface, comp.OperState)
+	if err := matchesCompanionIdentity(live, comp); err != nil {
+		return USBCompanion{}, err
 	}
-	if !comp.HasValidLease() {
-		return comp, fmt.Errorf("%w: %s (ifindex %d)", ErrUSBLeaseMissing, comp.Interface, comp.IfIndex)
-	}
-	if boolVal(c.cfg.VerifyLiveAddress, true) && !comp.HasLiveLeaseAddress() {
-		return comp, fmt.Errorf("%w: %s missing lease IP %s", ErrUSBAddressMismatch, comp.Interface, comp.Lease.LocalIP)
-	}
-	return comp, nil
+	return live, nil
 }
 
-// ListPrimaryCandidates returns all physical non-companion IPv4 default routes in table main,
-// sorted by ascending metric (e.g. wired metric 100 before Wi-Fi metric 600).
-// Backup routes tagged with RouteProtocol and any companion USB link are excluded, so this works
-// accurately even while cellular backup is active.
+func (c *Controller) isRemovableOwnedRule(r ipRuleJSON, recordedIface string) bool {
+	if (recordedIface != "" && r.OIF == recordedIface) || r.isOIFDetached() ||
+		!pathExists(filepath.Join(c.cfg.SysRoot, "class", "net", r.OIF)) {
+		return true
+	}
+	_, isComp := inspectCompanionUSB(c.cfg.SysRoot, r.OIF)
+	return isComp
+}
+
 func (c *Controller) ListPrimaryCandidates(ctx context.Context) ([]PrimaryLink, error) {
-	routes, err := c.routes.listIPv4DefaultRoutes(ctx)
+	v4Routes, err := c.routes.listDefaultRoutes(ctx, "-4", "main")
 	if err != nil {
 		return nil, err
 	}
+	v6Routes, _ := c.routes.listDefaultRoutes(ctx, "-6", "main")
+
 	protoStr := strconv.Itoa(c.cfg.RouteProtocol)
-	seen := map[string]bool{}
-	var out []PrimaryLink
-	for _, r := range routes {
-		if r.Type != "" && r.Type != "unicast" {
-			continue
-		}
-		if r.Protocol == protoStr || r.Dev == "" {
-			continue
+	byIface := map[string]*PrimaryLink{}
+	addRoute := func(r ipRouteJSON, v6 bool) {
+		if (r.Type != "" && r.Type != "unicast") || r.Protocol == protoStr || r.Dev == "" {
+			return
 		}
 		gw, err := netip.ParseAddr(r.Gateway)
-		if err != nil || !isUsableUnicastIPv4(gw) {
-			continue
+		if err != nil || (!v6 && !isUsableUnicastIPv4(gw)) || (v6 && !isUsableGatewayIPv6(gw)) {
+			return
 		}
-		kind, ifindex, mac, operState, carrier, ok := inspectPhysicalInterface(c.fs, c.cfg.SysRoot, r.Dev)
+		kind, ifindex, mac, operState, carrier, ok := inspectPhysicalInterface(c.cfg.SysRoot, r.Dev)
 		if !ok {
-			continue
+			return
+		}
+		if cur, ok := byIface[r.Dev]; ok {
+			if v6 {
+				cur.HasIPv6 = true
+			} else if cur.HasIPv4 = true; r.Metric < cur.Metric {
+				cur.Gateway, cur.Metric = gw, r.Metric
+			}
+			return
 		}
 		var prefSrc netip.Addr
-		if r.PrefSrc != "" {
+		if !v6 && r.PrefSrc != "" {
 			if src, err := netip.ParseAddr(r.PrefSrc); err == nil && isUsableUnicastIPv4(src) {
 				prefSrc = src
 			}
 		}
-		if seen[r.Dev] {
-			continue
+		byIface[r.Dev] = &PrimaryLink{
+			Interface: r.Dev, IfIndex: ifindex, Kind: kind, Gateway: gw, Metric: r.Metric,
+			PrefSrc: prefSrc, HasIPv4: !v6, HasIPv6: v6, Carrier: carrier, OperState: operState, MAC: mac,
 		}
-		seen[r.Dev] = true
-		out = append(out, PrimaryLink{
-			Interface: r.Dev,
-			IfIndex:   ifindex,
-			Kind:      kind,
-			Gateway:   gw,
-			Metric:    r.Metric,
-			PrefSrc:   prefSrc,
-			Carrier:   carrier,
-			OperState: operState,
-			MAC:       mac,
-		})
+	}
+	for _, r := range v4Routes {
+		addRoute(r, false)
+	}
+	for _, r := range v6Routes {
+		addRoute(r, true)
+	}
+	out := make([]PrimaryLink, 0, len(byIface))
+	for _, p := range byIface {
+		out = append(out, *p)
 	}
 	sort.Slice(out, func(i, j int) bool {
 		if out[i].Metric != out[j].Metric {
@@ -170,7 +318,6 @@ func (c *Controller) ListPrimaryCandidates(ctx context.Context) ([]PrimaryLink, 
 	return out, nil
 }
 
-// DiscoverPrimary returns the highest-priority (lowest metric) physical primary uplink in table main.
 func (c *Controller) DiscoverPrimary(ctx context.Context) (PrimaryLink, error) {
 	cands, err := c.ListPrimaryCandidates(ctx)
 	if err != nil {
@@ -182,159 +329,95 @@ func (c *Controller) DiscoverPrimary(ctx context.Context) (PrimaryLink, error) {
 	return cands[0], nil
 }
 
-// SampleTraffic reads sysfs byte/packet/error counters for iface.
 func (c *Controller) SampleTraffic(iface string) (TrafficSample, error) {
-	return readTrafficSample(c.fs, c.cfg.SysRoot, iface, c.now().UTC())
+	return readTrafficSample(c.cfg.SysRoot, iface, c.now().UTC())
 }
 
-// CheckHostSafety verifies that kernel IPv4/IPv6 forwarding (global and on usbIface) is disabled.
 func (c *Controller) CheckHostSafety(usbIface string) (HostSafetyStatus, error) {
-	return checkHostSafety(c.fs, c.cfg.ProcRoot, usbIface)
+	return checkHostSafety(c.cfg.ProcRoot, usbIface)
 }
 
-// ProbePrimary runs independent public HTTPS reachability probes bound strictly to a specific
-// physical primary interface (wired or Wi-Fi). Because sockets bind with SO_BINDTODEVICE and
-// no backup fwmark, Linux routes them via the primary's own default route in table main even
-// while cellular backup is active at a lower metric.
 func (c *Controller) ProbePrimary(ctx context.Context, iface string, opts ProbeOptions) (ProbeResult, error) {
 	if err := ValidateInterfaceName(iface); err != nil {
 		return ProbeResult{}, err
 	}
-	if _, _, _, _, _, ok := inspectPhysicalInterface(c.fs, c.cfg.SysRoot, iface); !ok {
+	if _, _, _, _, _, ok := inspectPhysicalInterface(c.cfg.SysRoot, iface); !ok {
 		return ProbeResult{}, fmt.Errorf("%w: %s is not a physical primary interface", ErrInvalidInterface, iface)
 	}
-	ipv4Only := boolVal(opts.IPv4Only, true)
-	if len(opts.DNSServers) == 0 {
-		opts.DNSServers = slices.Clone(c.cfg.FallbackDNS)
-	}
-	dialCfg := ProbeDialConfig{
-		Interface: iface,
-		IPv4Only:  ipv4Only,
-	}
-	if ipv4Only {
-		if addrs, err := c.routes.listInterfaceIPv4(ctx, iface); err == nil {
-			for _, p := range addrs {
-				if isUsableUnicastIPv4(p.Addr()) {
-					dialCfg.LocalIP = p.Addr()
-					break
-				}
+	var localV4, localV6 netip.Addr
+	if addrs, err := c.routes.listInterfaceAddrs(ctx, iface, false); err == nil {
+		for _, p := range addrs {
+			if isUsableUnicastIPv4(p.Addr()) {
+				localV4 = p.Addr()
+				break
 			}
 		}
 	}
-	return c.prober.Probe(ctx, dialCfg, LinkRolePrimary, opts), nil
+	if opts.IPv4Only == nil || !*opts.IPv4Only {
+		if addrs, err := c.routes.listInterfaceAddrs(ctx, iface, true); err == nil && len(addrs) > 0 {
+			localV6 = addrs[0].Addr()
+		}
+	}
+	run := func(v6 bool) ProbeResult {
+		o := opts
+		o.DNSServers = filterDNSFamily(opts.DNSServers, v6)
+		if len(o.DNSServers) == 0 {
+			if v6 {
+				o.DNSServers = slices.Clone(defaultIPv6DNS)
+			} else {
+				o.DNSServers = slices.Clone(c.cfg.FallbackDNS)
+			}
+		}
+		local := localV4
+		if v6 {
+			local = localV6
+		}
+		return c.prober.Probe(ctx, ProbeDialConfig{Interface: iface, LocalIP: local, IPv4Only: !v6, IPv6Only: v6}, LinkRolePrimary, o)
+	}
+	if opts.IPv4Only != nil && *opts.IPv4Only {
+		return run(false), nil
+	}
+	if localV4.IsValid() {
+		res := run(false)
+		if res.Reachable || opts.IPv4Only == nil || !localV6.IsValid() {
+			return res, nil
+		}
+		if v6Res := run(true); v6Res.Reachable {
+			return v6Res, nil
+		}
+		return res, nil
+	}
+	if localV6.IsValid() {
+		return run(true), nil
+	}
+	return run(false), nil
 }
 
-// ProbeUSB runs independent public HTTPS reachability probes bound strictly to the discovered
-// USB companion interface.
-//
-// While backup is inactive (no USB default route in main), ProbeUSB configures a dedicated
-// policy routing table (Config.ProbeTable) matched strictly by packet mark (Config.ProbeMark,
-// priority Config.ProbeRulePriority) so unmarked host traffic and table main stay untouched.
-// When opts.KeepProbeRoute is false, that standby probe route and rule are removed before return.
 func (c *Controller) ProbeUSB(ctx context.Context, comp USBCompanion, opts ProbeOptions) (ProbeResult, error) {
 	if err := ValidateInterfaceName(comp.Interface); err != nil {
 		return ProbeResult{}, err
 	}
-	if _, ok := inspectCompanionUSB(c.fs, c.cfg.SysRoot, comp.Interface); !ok {
-		return ProbeResult{}, fmt.Errorf("%w: %s is not a genuine Google USB companion", ErrInvalidInterface, comp.Interface)
-	}
 	if !comp.Carrier {
 		return ProbeResult{}, fmt.Errorf("%w: %s has no carrier", ErrUSBNotReady, comp.Interface)
 	}
-	if !comp.HasValidLease() {
+	if !comp.HasValidRoute() {
 		return ProbeResult{}, fmt.Errorf("%w: %s", ErrUSBLeaseMissing, comp.Interface)
 	}
-
-	st, hasState, _ := c.loadState()
-	activeOnSameLink := hasState && st.Active && st.Interface == comp.Interface &&
-		st.LocalIP == comp.Lease.LocalIP && st.Gateway == comp.Lease.Gateway
-
-	dialCfg := ProbeDialConfig{
-		Interface: comp.Interface,
-		LocalIP:   comp.Lease.LocalIP,
-		IPv4Only:  true,
+	if err := c.PrepareUSB(ctx, comp); err != nil {
+		return ProbeResult{}, err
 	}
-
-	var cleanupProbe func()
-	if !activeOnSameLink {
-		if err := c.routes.replaceUSBProbeRoute(
-			ctx, comp.Interface, comp.Lease.LocalIP, comp.Lease.Gateway, c.cfg.ProbeTable, c.cfg.RouteProtocol,
-		); err != nil {
-			return ProbeResult{}, fmt.Errorf("uplink: configure usb probe route: %w", err)
-		}
-		if err := c.routes.ensureProbeRule(ctx, c.cfg.ProbeRulePriority, c.cfg.ProbeMark, c.cfg.ProbeTable); err != nil {
-			// Best-effort cleanup of the table route we just inserted.
-			_, _ = c.routes.flushRoutesByProto(context.WithoutCancel(ctx), "-4", strconv.Itoa(c.cfg.ProbeTable), c.cfg.RouteProtocol)
-			return ProbeResult{}, fmt.Errorf("uplink: configure usb probe rule: %w", err)
-		}
-		dialCfg.FWMark = c.cfg.ProbeMark
-		if opts.KeepProbeRoute {
-			// Persist ProbeArmed so crash recovery knows probe plumbing was installed.
-			next := st
-			next.ProbeArmed = true
-			if !next.Active {
-				next.Interface = comp.Interface
-				next.IfIndex = comp.IfIndex
-				next.MAC = comp.MAC
-				next.LocalIP = comp.Lease.LocalIP
-				next.Gateway = comp.Lease.Gateway
-				next.RouteProtocol = c.cfg.RouteProtocol
-			}
-			_ = c.saveState(next)
-		} else {
-			cleanupProbe = func() {
-				cctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-				defer cancel()
-				_, _ = c.routes.deleteProbeRules(cctx, c.cfg.ProbeRulePriority, c.cfg.ProbeMark, c.cfg.ProbeTable)
-				_, _ = c.routes.flushRoutesByProto(cctx, "-4", strconv.Itoa(c.cfg.ProbeTable), c.cfg.RouteProtocol)
-			}
-			defer cleanupProbe()
-		}
-	}
-
 	if len(opts.DNSServers) == 0 {
-		opts.DNSServers = c.resolveBackupDNS(nil, comp.Lease)
+		servers, err := c.resolveBackupDNS(nil, comp.Gateway, true)
+		if err != nil {
+			return ProbeResult{}, err
+		}
+		opts.DNSServers = servers
 	}
 	v := true
 	opts.IPv4Only = &v
-	return c.prober.Probe(ctx, dialCfg, LinkRoleUSB, opts), nil
+	return c.prober.Probe(ctx, ProbeDialConfig{Interface: comp.Interface, LocalIP: comp.LocalIP, IPv4Only: true}, LinkRoleUSB, opts), nil
 }
 
-// ClearUSBProbeRoute removes the standby USB policy rule and probe routing table entries.
-func (c *Controller) ClearUSBProbeRoute(ctx context.Context) error {
-	var errs []error
-	if _, err := c.routes.deleteProbeRules(ctx, c.cfg.ProbeRulePriority, c.cfg.ProbeMark, c.cfg.ProbeTable); err != nil {
-		errs = append(errs, err)
-	}
-	if _, err := c.routes.flushRoutesByProto(ctx, "-4", strconv.Itoa(c.cfg.ProbeTable), c.cfg.RouteProtocol); err != nil {
-		errs = append(errs, err)
-	}
-	if st, ok, err := c.loadState(); err == nil && ok {
-		if st.Active {
-			if st.ProbeArmed {
-				st.ProbeArmed = false
-				if err := c.saveState(st); err != nil {
-					errs = append(errs, err)
-				}
-			}
-		} else {
-			if _, err := c.removeState(); err != nil {
-				errs = append(errs, err)
-			}
-		}
-	}
-	return errors.Join(errs...)
-}
-
-// Activate switches default internet egress and DNS onto the verified Google Pixel USB companion
-// while preserving LAN routes, Tailscale policy rules, and non-companion link DNS.
-//
-// Activate enforces:
-//   - req.Authenticated == true (never modifies main routes before authenticated activation)
-//   - re-verification of the unique live Google 18d1 cdc_ncm/rndis_host interface and DHCPv4 lease
-//   - kernel IPv4/IPv6 forwarding disabled (fail closed with ErrForwardingEnabled)
-//   - write-ahead state recording before mutating routes or DNS
-//   - automatic rollback of routes and DNS if any activation step fails
 func (c *Controller) Activate(ctx context.Context, req ActivateRequest) (ActivationState, error) {
 	if !req.Authenticated {
 		return ActivationState{}, ErrUnauthenticatedActivation
@@ -342,26 +425,13 @@ func (c *Controller) Activate(ctx context.Context, req ActivateRequest) (Activat
 	if err := ValidateInterfaceName(req.Companion.Interface); err != nil {
 		return ActivationState{}, err
 	}
-
-	// Re-verify live sysfs identity, uniqueness, carrier, DHCPv4 lease, and live interface IP.
 	live, err := c.DiscoverReadyUSB(ctx)
 	if err != nil {
 		return ActivationState{}, err
 	}
-	if live.Interface != req.Companion.Interface {
-		return ActivationState{}, fmt.Errorf("%w: requested %s but discovered %s",
-			ErrUSBNotReady, req.Companion.Interface, live.Interface)
+	if err := matchesCompanionIdentity(live, req.Companion); err != nil {
+		return ActivationState{}, err
 	}
-	if req.Companion.IfIndex > 0 && live.IfIndex != req.Companion.IfIndex {
-		return ActivationState{}, fmt.Errorf("%w: %s ifindex changed (%d -> %d)",
-			ErrUSBNotReady, live.Interface, req.Companion.IfIndex, live.IfIndex)
-	}
-	if req.Companion.MAC != "" && live.MAC != "" && !strings.EqualFold(req.Companion.MAC, live.MAC) {
-		return ActivationState{}, fmt.Errorf("%w: %s MAC changed (%s -> %s)",
-			ErrUSBNotReady, live.Interface, req.Companion.MAC, live.MAC)
-	}
-
-	// Fail closed if host or USB forwarding is enabled (no LAN internet sharing or Tailscale exit).
 	if boolVal(c.cfg.EnforceNoForwarding, true) {
 		safety, err := c.CheckHostSafety(live.Interface)
 		if err != nil {
@@ -373,9 +443,9 @@ func (c *Controller) Activate(ctx context.Context, req ActivateRequest) (Activat
 		}
 	}
 
-	dnsServers := c.resolveBackupDNS(req.DNSServers, live.Lease)
-	if len(dnsServers) == 0 {
-		return ActivationState{}, fmt.Errorf("%w: no usable IPv4 DNS servers for backup activation", ErrInvalidConfig)
+	dnsServers, err := c.resolveBackupDNS(req.DNSServers, live.Gateway, boolVal(req.UseGatewayDNS, true))
+	if err != nil {
+		return ActivationState{}, err
 	}
 	ownDomains := req.OwnDomains
 	if len(ownDomains) == 0 {
@@ -385,94 +455,100 @@ func (c *Controller) Activate(ctx context.Context, req ActivateRequest) (Activat
 	if err != nil {
 		return ActivationState{}, err
 	}
-	suppressV6 := boolVal(req.SuppressIPv6Default, true)
+	if err := c.PrepareUSB(ctx, live); err != nil {
+		return ActivationState{}, err
+	}
 
-	// Carry over ProbeArmed if a standby probe route was already present.
 	prevState, hasPrev, prevErr := c.loadState()
-	probeArmed := hasPrev && prevErr == nil && prevState.ProbeArmed
-	if hasPrev && prevErr == nil && prevState.IfIndex > 0 && prevState.IfIndex != live.IfIndex &&
-		(prevState.DNSApplied || prevState.Active || prevState.Pending) {
-		if ok, _ := c.verifyRecordedCompanion(prevState); ok {
-			_ = c.dns.RevertLinkDNS(ctx, prevState.IfIndex)
+	validPrev := hasPrev && prevErr == nil
+	desiredV4 := InstalledIPv4Route{
+		Dev: live.Interface, Gateway: live.Gateway, PrefSrc: live.LocalIP,
+		Metric: c.cfg.BackupRouteMetric, Protocol: c.cfg.RouteProtocol, Onlink: true,
+	}
+	var desiredV6 *InstalledIPv6Route
+	var existingV6 []ipRouteJSON
+	if boolVal(req.SuppressIPv6Default, true) {
+		var v6Err error
+		existingV6, v6Err = c.routes.listDefaultRoutes(ctx, "-6", "main")
+		if v6Err == nil {
+			desiredV6 = &InstalledIPv6Route{Metric: c.cfg.BackupRouteMetric, Protocol: c.cfg.RouteProtocol}
+		} else if !isIPv6UnavailableErr(v6Err) {
+			return ActivationState{}, fmt.Errorf("uplink: inspect ipv6 routes: %w", v6Err)
 		}
 	}
 
-	// Record write-ahead intent BEFORE mutating kernel routes or DNS so crash recovery knows what to undo.
+	if validPrev {
+		if prevState.IPv4Route != nil && *prevState.IPv4Route != desiredV4 {
+			if _, err := c.routes.mutateIPv4Default(ctx, "del", *prevState.IPv4Route); err != nil {
+				return ActivationState{}, fmt.Errorf("uplink: remove previous backup ipv4 route: %w", err)
+			}
+		}
+		if prevState.IPv6Route != nil && (desiredV6 == nil || *prevState.IPv6Route != *desiredV6) {
+			if _, err := c.routes.mutateIPv6Unreachable(ctx, "del", *prevState.IPv6Route); err != nil {
+				return ActivationState{}, fmt.Errorf("uplink: remove previous backup ipv6 route: %w", err)
+			}
+		}
+		if prevState.IfIndex > 0 && prevState.IfIndex != live.IfIndex && (prevState.DNSApplied || prevState.Active || prevState.Pending) {
+			if ok, _ := c.verifyRecordedCompanion(prevState); ok {
+				_ = c.dns.RevertLinkDNS(ctx, prevState.IfIndex)
+			}
+		}
+	}
+
 	pending := ActivationState{
-		Active:         false,
-		Pending:        true,
-		ProbeArmed:     probeArmed,
-		Interface:      live.Interface,
-		IfIndex:        live.IfIndex,
-		MAC:            live.MAC,
-		LocalIP:        live.Lease.LocalIP,
-		Gateway:        live.Lease.Gateway,
-		RouteMetric:    c.cfg.BackupRouteMetric,
-		RouteProtocol:  c.cfg.RouteProtocol,
-		IPv6Suppressed: suppressV6,
-		DNSApplied:     false,
-		DNSServers:     dnsServers,
-		DNSDomains:     domainNames,
+		Pending: true, RuleInterface: live.Interface, RulePriority: c.cfg.USBRulePriority, RuleTable: c.cfg.USBRouteTable,
+		Interface: live.Interface, IfIndex: live.IfIndex, MAC: live.MAC, LocalIP: live.LocalIP, Gateway: live.Gateway,
+		IPv4Route: &desiredV4, IPv6Route: desiredV6, IPv6Suppressed: desiredV6 != nil,
+		DNSServers: dnsServers, DNSDomains: domainNames,
 	}
 	if err := c.saveState(pending); err != nil {
 		return ActivationState{}, err
 	}
 
-	var (
-		v4Applied  bool
-		v6Applied  bool
-		dnsTouched bool
-	)
+	var v4Inserted, v6Inserted, dnsTouched bool
 	rollback := func() {
 		rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		defer cancel()
 		if dnsTouched {
 			_ = c.dns.RevertLinkDNS(rctx, live.IfIndex)
 		}
-		if v6Applied {
-			_, _ = c.routes.flushRoutesByProto(rctx, "-6", "main", c.cfg.RouteProtocol)
+		if v6Inserted && desiredV6 != nil {
+			_, _ = c.routes.mutateIPv6Unreachable(rctx, "del", *desiredV6)
 		}
-		if v4Applied {
-			_, _ = c.routes.flushRoutesByProto(rctx, "-4", "main", c.cfg.RouteProtocol)
+		if v4Inserted {
+			_, _ = c.routes.mutateIPv4Default(rctx, "del", desiredV4)
 		}
-		if probeArmed {
-			_ = c.saveState(ActivationState{
-				Active:        false,
-				Pending:       false,
-				ProbeArmed:    true,
-				Interface:     live.Interface,
-				IfIndex:       live.IfIndex,
-				MAC:           live.MAC,
-				LocalIP:       live.Lease.LocalIP,
-				Gateway:       live.Lease.Gateway,
-				RouteProtocol: c.cfg.RouteProtocol,
-			})
-		} else {
-			_, _ = c.removeState()
-		}
+		_ = c.saveState(ActivationState{
+			RuleInterface: live.Interface, RulePriority: c.cfg.USBRulePriority, RuleTable: c.cfg.USBRouteTable,
+		})
 	}
 
-	// 1. Install backup IPv4 default route in main (metric 50 beats wired 100 and Wi-Fi 600; proto 186).
-	if err := c.routes.replaceBackupIPv4Default(
-		ctx, live.Interface, live.Lease.LocalIP, live.Lease.Gateway, c.cfg.BackupRouteMetric, c.cfg.RouteProtocol,
-	); err != nil {
+	existingV4, err := c.routes.listDefaultRoutes(ctx, "-4", "main")
+	if err != nil {
 		rollback()
-		return ActivationState{}, fmt.Errorf("uplink: install ipv4 backup route: %w", err)
+		return ActivationState{}, fmt.Errorf("uplink: inspect ipv4 routes: %w", err)
 	}
-	v4Applied = true
-
-	// 2. Optionally suppress IPv6 default route with unreachable (proto 186) so dual-stack apps fall back
-	// immediately to IPv4 over cellular while LAN (/64, fe80::, fc00::/7) and Tailscale (table 52) stay intact.
-	if suppressV6 {
-		if err := c.routes.replaceSuppressIPv6Default(ctx, c.cfg.BackupRouteMetric, c.cfg.RouteProtocol); err != nil {
+	if !(validPrev && prevState.IPv4Route != nil && *prevState.IPv4Route == desiredV4 && hasMatchingIPv4(existingV4, desiredV4)) {
+		if _, err := c.routes.mutateIPv4Default(ctx, "add", desiredV4); err != nil {
 			rollback()
-			return ActivationState{}, fmt.Errorf("uplink: suppress ipv6 default route: %w", err)
+			return ActivationState{}, fmt.Errorf("uplink: install ipv4 backup route: %w", err)
 		}
-		v6Applied = true
+		v4Inserted = true
 	}
 
-	// 3. Configure runtime DNS strictly on the USB link through systemd-networkd D-Bus.
-	// Non-companion links (wlan0, eth0, tailscale0) are never modified, preserving LAN/tailnet split DNS.
+	if desiredV6 != nil && !(validPrev && prevState.IPv6Route != nil && *prevState.IPv6Route == *desiredV6 && hasMatchingIPv6(existingV6, *desiredV6)) {
+		if _, err := c.routes.mutateIPv6Unreachable(ctx, "add", *desiredV6); err != nil {
+			if isIPv6UnavailableErr(err) {
+				desiredV6 = nil
+			} else {
+				rollback()
+				return ActivationState{}, fmt.Errorf("uplink: suppress ipv6 default route: %w", err)
+			}
+		} else {
+			v6Inserted = true
+		}
+	}
+
 	wireServers := make([]DNSServer, len(dnsServers))
 	for i, ip := range dnsServers {
 		wireServers[i] = DNSServer{Addr: ip}
@@ -492,9 +568,8 @@ func (c *Controller) Activate(ctx context.Context, req ActivateRequest) (Activat
 	}
 
 	finalState := pending
-	finalState.Active = true
-	finalState.Pending = false
-	finalState.DNSApplied = true
+	finalState.Active, finalState.Pending, finalState.DNSApplied = true, false, true
+	finalState.IPv6Route, finalState.IPv6Suppressed = desiredV6, desiredV6 != nil
 	if err := c.saveState(finalState); err != nil {
 		rollback()
 		return ActivationState{}, err
@@ -502,107 +577,47 @@ func (c *Controller) Activate(ctx context.Context, req ActivateRequest) (Activat
 	return finalState, nil
 }
 
-// Deactivate safely removes the active backup default routes (IPv4 and IPv6 suppression) and
-// reverts USB link runtime DNS. It is idempotent when backup is already inactive.
 func (c *Controller) Deactivate(ctx context.Context, opts DeactivateOptions) error {
-	st, existed, loadErr := c.loadState()
-	var errs []error
-	if loadErr != nil && !existed {
-		errs = append(errs, loadErr)
-	}
-
-	// 1. Revert runtime DNS on verified USB companion link(s).
-	revertedIdx := map[int]bool{}
-	if existed && loadErr == nil && st.IfIndex > 0 && (st.DNSApplied || st.Active || st.Pending) {
-		if ok, _ := c.verifyRecordedCompanion(st); ok {
-			if err := c.dns.RevertLinkDNS(ctx, st.IfIndex); err != nil {
-				if !errors.Is(err, ErrLinkNotFound) {
-					errs = append(errs, fmt.Errorf("uplink: revert usb dns: %w", err))
-				}
-			} else {
-				revertedIdx[st.IfIndex] = true
-			}
-		}
-	}
-	// If state was missing or corrupt, still check any attached genuine companion for runtime DNS.
-	if !existed || loadErr != nil {
-		if companions, err := listCompanionUSB(c.fs, c.cfg.SysRoot, c.cfg.NetifDir); err == nil {
-			for _, comp := range companions {
-				if revertedIdx[comp.IfIndex] {
-					continue
-				}
-				info, err := c.dns.DescribeLink(ctx, comp.IfIndex)
-				if err == nil && (info.HasRuntimeDNS || info.HasRuntimeOther) {
-					if err := c.dns.RevertLinkDNS(ctx, comp.IfIndex); err != nil && !errors.Is(err, ErrLinkNotFound) {
-						errs = append(errs, fmt.Errorf("uplink: revert usb dns on %s: %w", comp.Interface, err))
-					}
-				}
-			}
-		}
-	}
-
-	// 2. Remove all proto-tagged backup routes from main.
-	if _, err := c.routes.flushRoutesByProto(ctx, "-4", "main", c.cfg.RouteProtocol); err != nil {
-		errs = append(errs, fmt.Errorf("uplink: remove ipv4 backup route: %w", err))
-	}
-	if _, err := c.routes.flushRoutesByProto(ctx, "-6", "main", c.cfg.RouteProtocol); err != nil {
-		errs = append(errs, fmt.Errorf("uplink: remove ipv6 suppression route: %w", err))
-	}
-
-	// 3. Remove standby probe plumbing unless caller asked to keep it armed.
-	if !opts.KeepProbeRoute {
-		if _, err := c.routes.deleteProbeRules(ctx, c.cfg.ProbeRulePriority, c.cfg.ProbeMark, c.cfg.ProbeTable); err != nil {
-			errs = append(errs, fmt.Errorf("uplink: remove usb probe rule: %w", err))
-		}
-		if _, err := c.routes.flushRoutesByProto(ctx, "-4", strconv.Itoa(c.cfg.ProbeTable), c.cfg.RouteProtocol); err != nil {
-			errs = append(errs, fmt.Errorf("uplink: remove usb probe route: %w", err))
-		}
-	}
-
-	if len(errs) == 0 {
-		if opts.KeepProbeRoute && existed && loadErr == nil && st.ProbeArmed {
-			st.Active = false
-			st.Pending = false
-			st.IPv6Suppressed = false
-			st.DNSApplied = false
-			st.DNSServers = nil
-			st.DNSDomains = nil
-			if err := c.saveState(st); err != nil {
-				errs = append(errs, err)
-			}
-		} else if existed {
-			if _, err := c.removeState(); err != nil {
-				errs = append(errs, err)
-			}
-		}
-	}
-	return errors.Join(errs...)
+	_, err := c.teardown(ctx, opts.KeepUSBRule)
+	return err
 }
 
-func (c *Controller) resolveBackupDNS(override []netip.Addr, lease *DHCPLease) []netip.Addr {
+func (c *Controller) resolveBackupDNS(override []netip.Addr, gateway netip.Addr, useGatewayDNS bool) ([]netip.Addr, error) {
 	var out []netip.Addr
-	add := func(list []netip.Addr) {
-		for _, ip := range list {
-			if isUsableUnicastIPv4(ip) && !slices.Contains(out, ip) {
-				out = append(out, ip)
-			}
+	hasPublic := false
+	add := func(ip netip.Addr) {
+		if !slices.Contains(out, ip) {
+			out = append(out, ip)
+			hasPublic = hasPublic || isPublicUnicastIPv4(ip)
 		}
 	}
 	if len(override) > 0 {
-		add(override)
-		return out
+		for _, ip := range override {
+			if !isUsableUnicastIPv4(ip) {
+				return nil, fmt.Errorf("%w: invalid IPv4 DNS server %q", ErrInvalidConfig, ip)
+			}
+			add(ip)
+		}
+		if !hasPublic {
+			for _, ip := range c.cfg.FallbackDNS {
+				add(ip)
+			}
+		}
+		return out, nil
 	}
-	if lease != nil {
-		add(lease.DNS)
+	if useGatewayDNS && isPrivateUnicastIPv4(gateway) {
+		add(gateway)
 	}
-	add(c.cfg.FallbackDNS)
-	return out
+	for _, ip := range c.cfg.FallbackDNS {
+		add(ip)
+	}
+	if len(out) == 0 {
+		return nil, fmt.Errorf("%w: no usable IPv4 DNS servers available", ErrInvalidConfig)
+	}
+	return out, nil
 }
 
 func buildBackupDNSDomains(ownDomains []string) ([]DNSDomain, []string, error) {
-	// Catch-all routing domain (~.) routes general internet lookups over USB while leaving more-specific
-	// LAN or Tailscale domains untouched; adding ~<ownDomain> matches wlan0/eth0's specificity so
-	// whombat.com queries succeed over cellular without stalling on a dead primary link.
 	domains := []DNSDomain{{Name: ".", RouteOnly: true}}
 	names := []string{"~."}
 	seen := map[string]bool{".": true}
@@ -619,4 +634,22 @@ func buildBackupDNSDomains(ownDomains []string) ([]DNSDomain, []string, error) {
 		names = append(names, "~"+d)
 	}
 	return domains, names, nil
+}
+
+func filterDNSFamily(servers []netip.Addr, v6 bool) []netip.Addr {
+	var out []netip.Addr
+	for _, ip := range servers {
+		if ip.IsValid() && ip.Zone() == "" && ((v6 && ip.Is6()) || (!v6 && ip.Is4())) {
+			out = append(out, ip)
+		}
+	}
+	return out
+}
+
+func hasMatchingIPv4(routes []ipRouteJSON, want InstalledIPv4Route) bool {
+	return slices.ContainsFunc(routes, func(r ipRouteJSON) bool { return matchesInstalledIPv4(r, want) })
+}
+
+func hasMatchingIPv6(routes []ipRouteJSON, want InstalledIPv6Route) bool {
+	return slices.ContainsFunc(routes, func(r ipRouteJSON) bool { return matchesInstalledIPv6(r, want) })
 }

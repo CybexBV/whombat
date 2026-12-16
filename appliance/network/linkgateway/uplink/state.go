@@ -6,13 +6,16 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"net/netip"
+	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 )
 
 func (c *Controller) loadState() (ActivationState, bool, error) {
-	data, err := c.fs.ReadFile(c.cfg.StatePath)
+	data, err := os.ReadFile(c.cfg.StatePath)
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
 			return ActivationState{}, false, nil
@@ -33,16 +36,14 @@ func (c *Controller) saveState(st ActivationState) error {
 	if err != nil {
 		return fmt.Errorf("uplink: encode state: %w", err)
 	}
-	data = append(data, '\n')
-	if err := c.fs.WriteFileAtomic(c.cfg.StatePath, data, 0o600); err != nil {
+	if err := writeFileAtomic(c.cfg.StatePath, append(data, '\n'), 0o600); err != nil {
 		return fmt.Errorf("uplink: write state %s: %w", c.cfg.StatePath, err)
 	}
 	return nil
 }
 
 func (c *Controller) removeState() (bool, error) {
-	err := c.fs.Remove(c.cfg.StatePath)
-	if err != nil {
+	if err := os.Remove(c.cfg.StatePath); err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
 			return false, nil
 		}
@@ -51,25 +52,19 @@ func (c *Controller) removeState() (bool, error) {
 	return true, nil
 }
 
-// Status reads the persisted runtime uplink state from /run/whombat-link-gateway/uplink-state.json.
-// Returns (zero, false, nil) when no state file is present.
-func (c *Controller) Status() (ActivationState, bool, error) {
-	return c.loadState()
+func (c *Controller) Status() (ActivationState, bool, error) { return c.loadState() }
+
+func (c *Controller) CleanupStaleState(ctx context.Context) (CleanupReport, error) {
+	return c.teardown(ctx, false)
 }
 
-// CleanupStaleState sweeps any routes, policy rules, USB runtime DNS overrides, and runtime state
-// left behind after a daemon crash, SIGKILL, or USB unplug.
-//
-// It never mutates non-companion interfaces (wired, Wi-Fi, Tailscale, unrelated USB Ethernet),
-// verifying MAC/sysfs ownership before reverting DNS even if an old ifindex was recycled.
-func (c *Controller) CleanupStaleState(ctx context.Context) (CleanupReport, error) {
-	var (
-		report CleanupReport
-		errs   []error
-	)
+func (c *Controller) teardown(ctx context.Context, keepUSBRule bool) (CleanupReport, error) {
+	var report CleanupReport
+	var errs []error
 
 	st, existed, loadErr := c.loadState()
 	report.HadStateFile = existed
+	validState := existed && loadErr == nil
 	if loadErr != nil {
 		if existed {
 			report.CorruptStateFile = true
@@ -78,100 +73,170 @@ func (c *Controller) CleanupStaleState(ctx context.Context) (CleanupReport, erro
 		}
 	}
 
-	// 1. Sweep all backup IPv4 and IPv6 routes tagged with our protocol from main.
-	if n, err := c.routes.flushRoutesByProto(ctx, "-4", "main", c.cfg.RouteProtocol); err != nil {
-		errs = append(errs, fmt.Errorf("flush ipv4 backup routes: %w", err))
-	} else {
-		report.RemovedIPv4Routes = n
-	}
-	if n, err := c.routes.flushRoutesByProto(ctx, "-6", "main", c.cfg.RouteProtocol); err != nil {
-		errs = append(errs, fmt.Errorf("flush ipv6 backup routes: %w", err))
-	} else {
-		report.RemovedIPv6Routes = n
-	}
-
-	// 2. Sweep standby USB probe routes (table ProbeTable, proto RouteProtocol) and policy rules.
-	if n, err := c.routes.flushRoutesByProto(ctx, "-4", strconv.Itoa(c.cfg.ProbeTable), c.cfg.RouteProtocol); err != nil {
-		errs = append(errs, fmt.Errorf("flush usb probe routes: %w", err))
-	} else {
-		report.RemovedProbeRoutes = n
-	}
-	if n, err := c.routes.deleteProbeRules(ctx, c.cfg.ProbeRulePriority, c.cfg.ProbeMark, c.cfg.ProbeTable); err != nil {
-		errs = append(errs, fmt.Errorf("delete usb probe rules: %w", err))
-	} else {
-		report.RemovedPolicyRules = n
-	}
-
-	// 3. Revert runtime DNS overrides on verified companion USB links only.
-	revertedIdx := map[int]bool{}
-	if existed && loadErr == nil && st.IfIndex > 0 && (st.DNSApplied || st.Pending || st.Active) {
-		ok, currentName := c.verifyRecordedCompanion(st)
-		if ok {
-			if err := c.dns.RevertLinkDNS(ctx, st.IfIndex); err != nil {
-				if !errors.Is(err, ErrLinkNotFound) {
-					errs = append(errs, fmt.Errorf("revert dns on %s (ifindex %d): %w", currentName, st.IfIndex, err))
-				}
-			} else {
-				revertedIdx[st.IfIndex] = true
-				report.RevertedDNSLinks = append(report.RevertedDNSLinks, currentName)
+	// 1. Revert runtime DNS on verified USB companion link(s) only.
+	if validState && st.IfIndex > 0 && (st.DNSApplied || st.Pending || st.Active) {
+		if ok, name := c.verifyRecordedCompanion(st); ok {
+			if err := c.dns.RevertLinkDNS(ctx, st.IfIndex); err != nil && !errors.Is(err, ErrLinkNotFound) {
+				errs = append(errs, fmt.Errorf("revert dns on %s: %w", name, err))
+			} else if err == nil {
+				report.RevertedDNSLinks = append(report.RevertedDNSLinks, name)
 			}
-		} else if currentName != "" {
-			// Another unrelated NIC recycled the old ifindex; never revert its DNS.
-			report.SkippedDNSLinks = append(report.SkippedDNSLinks, currentName)
+		} else if name != "" {
+			report.SkippedDNSLinks = append(report.SkippedDNSLinks, name)
 		}
-	}
-
-	// Also inspect currently attached genuine companion USB links in case the state file was missing or corrupt.
-	companions, listErr := listCompanionUSB(c.fs, c.cfg.SysRoot, c.cfg.NetifDir)
-	if listErr != nil {
-		// Sysfs might not list any net devices in minimal tests; surface only non-ENOENT errors.
-		if !errors.Is(listErr, fs.ErrNotExist) {
-			errs = append(errs, listErr)
-		}
-	} else {
-		for _, comp := range companions {
-			if revertedIdx[comp.IfIndex] {
-				continue
-			}
-			info, err := c.dns.DescribeLink(ctx, comp.IfIndex)
-			if err != nil {
-				if !errors.Is(err, ErrLinkNotFound) {
-					errs = append(errs, fmt.Errorf("describe dns on %s: %w", comp.Interface, err))
+	} else if !validState {
+		if comps, err := listCompanionUSB(c.cfg.SysRoot); err == nil {
+			for _, comp := range comps {
+				info, err := c.dns.DescribeLink(ctx, comp.IfIndex)
+				if err != nil {
+					if !errors.Is(err, ErrLinkNotFound) {
+						errs = append(errs, fmt.Errorf("describe dns on %s: %w", comp.Interface, err))
+					}
+					continue
 				}
-				continue
-			}
-			if !info.HasRuntimeDNS && !info.HasRuntimeOther {
-				continue
-			}
-			if err := c.dns.RevertLinkDNS(ctx, comp.IfIndex); err != nil {
-				if !errors.Is(err, ErrLinkNotFound) {
+				if !info.HasRuntimeDNS && !info.HasRuntimeOther {
+					continue
+				}
+				if err := c.dns.RevertLinkDNS(ctx, comp.IfIndex); err != nil && !errors.Is(err, ErrLinkNotFound) {
 					errs = append(errs, fmt.Errorf("revert orphaned dns on %s: %w", comp.Interface, err))
+				} else if err == nil {
+					report.RevertedDNSLinks = append(report.RevertedDNSLinks, comp.Interface)
 				}
-				continue
 			}
-			revertedIdx[comp.IfIndex] = true
-			report.RevertedDNSLinks = append(report.RevertedDNSLinks, comp.Interface)
+		} else if !errors.Is(err, fs.ErrNotExist) {
+			errs = append(errs, err)
 		}
 	}
 
-	// 4. Remove the runtime state file once sweeps finish cleanly (or if the file itself was corrupt).
-	if existed && (len(errs) == 0 || report.CorruptStateFile) {
-		removed, err := c.removeState()
-		if err != nil {
+	// 2. Remove owned IPv4 backup default route from main by exact match ONLY (never flush).
+	if v4Routes, err := c.routes.listDefaultRoutes(ctx, "-4", "main"); err != nil {
+		errs = append(errs, fmt.Errorf("list ipv4 routes: %w", err))
+	} else if validState {
+		if st.IPv4Route != nil && hasMatchingIPv4(v4Routes, *st.IPv4Route) {
+			if removed, err := c.routes.mutateIPv4Default(ctx, "del", *st.IPv4Route); err != nil {
+				errs = append(errs, fmt.Errorf("remove ipv4 backup route: %w", err))
+			} else if removed {
+				report.RemovedIPv4Routes++
+			}
+		}
+	} else {
+		protoStr := strconv.Itoa(c.cfg.RouteProtocol)
+		for _, r := range v4Routes {
+			if r.Dst != "default" || (r.Type != "" && r.Type != "unicast") ||
+				r.Protocol != protoStr || r.Metric != c.cfg.BackupRouteMetric || !slices.Contains(r.Flags, "onlink") {
+				continue
+			}
+			if _, isComp := inspectCompanionUSB(c.cfg.SysRoot, r.Dev); !isComp {
+				continue
+			}
+			gw, err := netip.ParseAddr(r.Gateway)
+			if err != nil || !isPrivateUnicastIPv4(gw) {
+				continue
+			}
+			var prefSrc netip.Addr
+			if r.PrefSrc != "" {
+				src, err := netip.ParseAddr(r.PrefSrc)
+				if err != nil || !isPrivateUnicastIPv4(src) {
+					continue
+				}
+				prefSrc = src
+			}
+			if removed, err := c.routes.mutateIPv4Default(ctx, "del", InstalledIPv4Route{
+				Dev: r.Dev, Gateway: gw, PrefSrc: prefSrc, Metric: r.Metric, Protocol: c.cfg.RouteProtocol, Onlink: true,
+			}); err != nil {
+				errs = append(errs, fmt.Errorf("remove orphaned ipv4 backup route: %w", err))
+			} else if removed {
+				report.RemovedIPv4Routes++
+			}
+		}
+	}
+
+	// 3. Remove owned IPv6 unreachable suppression route ONLY when recorded (or corrupt state existed).
+	var wantV6 *InstalledIPv6Route
+	if validState {
+		wantV6 = st.IPv6Route
+	} else if report.CorruptStateFile {
+		wantV6 = &InstalledIPv6Route{Metric: c.cfg.BackupRouteMetric, Protocol: c.cfg.RouteProtocol}
+	}
+	if wantV6 != nil {
+		if v6Routes, err := c.routes.listDefaultRoutes(ctx, "-6", "main"); err != nil && !isIPv6UnavailableErr(err) {
+			errs = append(errs, fmt.Errorf("list ipv6 routes: %w", err))
+		} else if err == nil && hasMatchingIPv6(v6Routes, *wantV6) {
+			if removed, err := c.routes.mutateIPv6Unreachable(ctx, "del", *wantV6); err != nil {
+				errs = append(errs, fmt.Errorf("remove ipv6 suppression route: %w", err))
+			} else if removed {
+				report.RemovedIPv6Routes++
+			}
+		}
+	}
+
+	// 4. Remove stale or owned USB oif policy rules (priority 5190 oif <usb> lookup 45678).
+	recordedRuleIface, rulePrio, ruleTable := "", c.cfg.USBRulePriority, c.cfg.USBRouteTable
+	if validState {
+		recordedRuleIface = st.RuleInterface
+		if st.RulePriority > 0 {
+			rulePrio = st.RulePriority
+		}
+		if st.RuleTable > 0 {
+			ruleTable = st.RuleTable
+		}
+	}
+	keepIface := ""
+	if keepUSBRule && recordedRuleIface != "" {
+		if _, alive := inspectCompanionUSB(c.cfg.SysRoot, recordedRuleIface); alive {
+			keepIface = recordedRuleIface
+		}
+	}
+	keptOne := false
+	if rules, err := c.routes.listIPv4Rules(ctx); err != nil {
+		errs = append(errs, fmt.Errorf("list ipv4 rules: %w", err))
+	} else {
+		for _, r := range rules {
+			matchedTable := 0
+			switch {
+			case r.matchesOwnedUSBRuleShape(c.cfg.USBRulePriority, c.cfg.USBRouteTable):
+				matchedTable = c.cfg.USBRouteTable
+			case (rulePrio != c.cfg.USBRulePriority || ruleTable != c.cfg.USBRouteTable) &&
+				r.matchesOwnedUSBRuleShape(rulePrio, ruleTable):
+				matchedTable = ruleTable
+			default:
+				continue
+			}
+			if !c.isRemovableOwnedRule(r, recordedRuleIface) {
+				continue
+			}
+			if keepIface != "" && r.OIF == keepIface && r.Priority == c.cfg.USBRulePriority &&
+				matchedTable == c.cfg.USBRouteTable && !keptOne {
+				keptOne = true
+				continue
+			}
+			if removed, err := c.routes.mutateOIFRule(ctx, "del", r.Priority, r.OIF, matchedTable); err != nil {
+				errs = append(errs, fmt.Errorf("remove usb policy rule for %s: %w", r.OIF, err))
+			} else if removed {
+				report.RemovedPolicyRules++
+			}
+		}
+	}
+
+	// 5. Update or remove the runtime state file.
+	if len(errs) == 0 && keepIface != "" && keptOne {
+		if err := c.saveState(ActivationState{
+			RuleInterface: keepIface, RulePriority: c.cfg.USBRulePriority, RuleTable: c.cfg.USBRouteTable,
+		}); err != nil {
+			errs = append(errs, err)
+		}
+	} else if existed && (len(errs) == 0 || report.CorruptStateFile) {
+		if removed, err := c.removeState(); err != nil {
 			errs = append(errs, err)
 		} else {
 			report.StateFileRemoved = removed
 		}
 	}
-
 	return report, errors.Join(errs...)
 }
 
-// verifyRecordedCompanion checks whether st.IfIndex still refers to a genuine companion USB interface
-// (and, when MAC was recorded, matches that MAC). If a different non-companion interface recycled
-// st.IfIndex, it returns (false, recycledName) so callers never revert DNS on an unrelated NIC.
-func (c *Controller) verifyRecordedCompanion(st ActivationState) (matches bool, currentName string) {
-	entries, err := c.fs.ReadDir(filepath.Join(c.cfg.SysRoot, "class", "net"))
+func (c *Controller) verifyRecordedCompanion(st ActivationState) (bool, string) {
+	entries, err := os.ReadDir(filepath.Join(c.cfg.SysRoot, "class", "net"))
 	if err != nil {
 		return false, ""
 	}
@@ -180,15 +245,11 @@ func (c *Controller) verifyRecordedCompanion(st ActivationState) (matches bool, 
 		if ValidateInterfaceName(name) != nil {
 			continue
 		}
-		idx, err := strconv.Atoi(readTrimFS(c.fs, filepath.Join(c.cfg.SysRoot, "class", "net", name, "ifindex")))
-		if err != nil || idx != st.IfIndex {
+		if idx, err := strconv.Atoi(readTrim(filepath.Join(c.cfg.SysRoot, "class", "net", name, "ifindex"))); err != nil || idx != st.IfIndex {
 			continue
 		}
-		comp, ok := inspectCompanionUSB(c.fs, c.cfg.SysRoot, name)
-		if !ok {
-			return false, name
-		}
-		if st.MAC != "" && comp.MAC != "" && !strings.EqualFold(st.MAC, comp.MAC) {
+		comp, ok := inspectCompanionUSB(c.cfg.SysRoot, name)
+		if !ok || (st.MAC != "" && comp.MAC != "" && !strings.EqualFold(st.MAC, comp.MAC)) {
 			return false, name
 		}
 		return true, comp.Interface

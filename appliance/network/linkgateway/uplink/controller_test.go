@@ -11,15 +11,17 @@ import (
 
 func TestConfigAndInputValidation(t *testing.T) {
 	badConfigs := map[string]func(*Config){
-		"metric >= wired":       func(c *Config) { c.BackupRouteMetric = 100 },
-		"metric <= 0":           func(c *Config) { c.BackupRouteMetric = -1 },
-		"proto reserved":        func(c *Config) { c.RouteProtocol = 2 },
-		"table tailscale 52":    func(c *Config) { c.ProbeTable = 52 },
-		"table main 254":        func(c *Config) { c.ProbeTable = 254 },
-		"prio >= 5200":          func(c *Config) { c.ProbeRulePriority = 5200 },
-		"mark overlaps ts":      func(c *Config) { c.ProbeMark = 0x00080000 },
-		"bad own domain":        func(c *Config) { c.OwnDomains = []string{"bad domain;sh"} },
-		"bad fallback dns ipv6": func(c *Config) { c.FallbackDNS = []netip.Addr{netip.MustParseAddr("2001:db8::1")} },
+		"metric >= wired":      func(c *Config) { c.BackupRouteMetric = 100 },
+		"metric <= 0":          func(c *Config) { c.BackupRouteMetric = -1 },
+		"proto kernel 2":       func(c *Config) { c.RouteProtocol = 2 },
+		"proto dhcp 16":        func(c *Config) { c.RouteProtocol = 16 },
+		"proto bgp 186":        func(c *Config) { c.RouteProtocol = 186 },
+		"table tailscale 52":   func(c *Config) { c.USBRouteTable = 52 },
+		"table main 254":       func(c *Config) { c.USBRouteTable = 254 },
+		"prio >= 5200":         func(c *Config) { c.USBRulePriority = 5200 },
+		"bad own domain":       func(c *Config) { c.OwnDomains = []string{"bad domain;sh"} },
+		"fallback dns private": func(c *Config) { c.FallbackDNS = []netip.Addr{netip.MustParseAddr("10.100.10.1")} },
+		"fallback dns ipv6":    func(c *Config) { c.FallbackDNS = []netip.Addr{netip.MustParseAddr("2001:db8::1")} },
 	}
 	for name, fn := range badConfigs {
 		cfg := DefaultConfig()
@@ -28,380 +30,321 @@ func TestConfigAndInputValidation(t *testing.T) {
 			t.Errorf("%s: expected ErrInvalidConfig, got %v", name, err)
 		}
 	}
-
 	for _, bad := range []string{"", "-eth0", "eth0;id", "eth0/../../etc", "a..b", "abcdefghijklmnop", "eth 0"} {
 		if err := ValidateInterfaceName(bad); !errors.Is(err, ErrInvalidInterface) {
 			t.Errorf("ValidateInterfaceName(%q): expected ErrInvalidInterface, got %v", bad, err)
 		}
 	}
-	for _, ok := range []string{"usb0", "wlan0", "enp0s20f0u1", "enx00e04c680001", "eth0.100"} {
+	for _, ok := range []string{"usb0", "wlan0", "enp198s0f3u1i1", "eth0.100"} {
 		if err := ValidateInterfaceName(ok); err != nil {
 			t.Errorf("ValidateInterfaceName(%q): unexpected error: %v", ok, err)
 		}
 	}
-	for _, target := range DefaultProbeTargets() {
-		if err := target.Validate(); err != nil {
-			t.Errorf("DefaultProbeTargets %q invalid: %v", target.Name, err)
-		}
-	}
 }
 
-func TestDiscoverPrimaryEvenWhileBackupActive(t *testing.T) {
+func TestPrepareUSBIdempotentPreAuthAndStaleRuleCleanup(t *testing.T) {
 	e := newTestEnv(t)
 	e.addPCINet("wlan0", 3, true, "aa:bb:cc:dd:ee:03", true)
-	e.addPCINet("enp3s0", 2, false, "aa:bb:cc:dd:ee:02", true)
-	e.addVirtualNet("tailscale0", 4, "tun")
-	e.addUSBNet(usbSpec{
-		Name: "enp0s20f0u1", IfIndex: 10, VendorID: GoogleUSBVendorID, Driver: DriverCDCNCM, Carrier: true,
-	})
-
-	// Simulate Home: backup default route active at metric 50 (proto 186), Wi-Fi primary at metric 600,
-	// plus an unreachable route and a tailscale route that must be excluded.
-	e.runner.v4Routes["main"] = []ipRouteJSON{
-		{Dst: "default", Gateway: "192.168.42.1", Dev: "enp0s20f0u1", Metric: 50, Protocol: "186"},
-		{Dst: "default", Gateway: "10.100.0.1", Dev: "wlan0", PrefSrc: "10.100.1.97", Metric: 600, Protocol: "dhcp"},
-		{Dst: "default", Dev: "tailscale0", Metric: 10, Protocol: "static"},
-		{Type: "unreachable", Dst: "default", Metric: 999, Protocol: "static"},
+	e.addUSBNet(usbSpec{Name: "enp198s0f3u1i1", IfIndex: 10, VendorID: GoogleUSBVendorID, Driver: DriverCDCNCM, MAC: "02:18:d1:11:22:33", Carrier: true})
+	e.setHomeUSBState("enp198s0f3u1i1", 10, "10.100.10.2", "10.100.10.1", 24)
+	e.runner.rules = []map[string]any{
+		{"priority": 5190, "src": "all", "oif": "usb0", "oif_detached": nil, "table": "45678"},
+		{"priority": 5190, "src": "all", "oif": "wlan0", "table": "45678"},
+		{"priority": 5200, "src": "all", "table": "main", "suppress_prefixlen": 0},
+		{"priority": 5270, "src": "all", "table": "52"},
 	}
 
 	c := e.controller(t)
-	prim, err := c.DiscoverPrimary(t.Context())
-	if err != nil {
-		t.Fatalf("DiscoverPrimary: %v", err)
-	}
-	if prim.Interface != "wlan0" || prim.Kind != LinkKindWifi || prim.Metric != 600 || prim.Gateway.String() != "10.100.0.1" {
-		t.Fatalf("unexpected primary: %+v", prim)
-	}
-
-	// Add ordinary wired default route at metric 100 -> wired wins ahead of Wi-Fi 600.
-	e.runner.v4Routes["main"] = append(e.runner.v4Routes["main"], ipRouteJSON{
-		Dst: "default", Gateway: "10.100.0.1", Dev: "enp3s0", Metric: 100, Protocol: "dhcp",
-	})
-	cands, err := c.ListPrimaryCandidates(t.Context())
-	if err != nil {
-		t.Fatalf("ListPrimaryCandidates: %v", err)
-	}
-	if len(cands) != 2 || cands[0].Interface != "enp3s0" || cands[0].Kind != LinkKindWired || cands[1].Interface != "wlan0" {
-		t.Fatalf("unexpected primary candidates: %+v", cands)
-	}
-}
-
-func TestActivateRequiresAuthAndNoForwarding(t *testing.T) {
-	e := newTestEnv(t)
-	e.addUSBNet(usbSpec{
-		Name: "enp0s20f0u1", IfIndex: 10, VendorID: GoogleUSBVendorID, Driver: DriverCDCNCM,
-		MAC: "02:18:d1:11:22:33", Carrier: true,
-	})
-	e.writeLease(10, "ADDRESS=192.168.42.129\nNETMASK=255.255.255.0\nROUTER=192.168.42.1\nDNS=192.168.42.1\n")
-	e.runner.setAddr("enp0s20f0u1", 10, "192.168.42.129", 24)
-	c := e.controller(t)
-
 	comp, err := c.DiscoverReadyUSB(t.Context())
 	if err != nil {
 		t.Fatalf("DiscoverReadyUSB: %v", err)
 	}
 	e.runner.calls = nil
-	e.dns.calls = nil
 
-	// Unauthenticated activation must fail closed without touching routes or DNS.
+	if err := c.PrepareUSB(t.Context(), comp); err != nil {
+		t.Fatalf("PrepareUSB: %v", err)
+	}
+	if !slices.Contains(e.runner.calls, "-4 rule del priority 5190 oif usb0 lookup 45678") ||
+		!slices.Contains(e.runner.calls, "-4 rule add priority 5190 oif enp198s0f3u1i1 lookup 45678") {
+		t.Fatalf("unexpected PrepareUSB ip calls: %v", e.runner.calls)
+	}
+	if len(e.runner.v4Routes["main"]) != 0 || len(e.dns.calls) != 0 || len(e.runner.rules) != 4 {
+		t.Fatalf("PrepareUSB disturbed unrelated state: main=%+v dns=%v rules=%+v", e.runner.v4Routes["main"], e.dns.calls, e.runner.rules)
+	}
+
+	// Duplicate owned rules are deduplicated down to one, and second PrepareUSB is a no-op.
+	e.runner.rules = append(e.runner.rules, map[string]any{"priority": 5190, "src": "all", "oif": "enp198s0f3u1i1", "table": "45678"})
+	if err := c.PrepareUSB(t.Context(), comp); err != nil {
+		t.Fatalf("PrepareUSB dedup: %v", err)
+	}
+	e.runner.calls = nil
+	if err := c.PrepareUSB(t.Context(), comp); err != nil {
+		t.Fatalf("idempotent PrepareUSB: %v", err)
+	}
+	for _, call := range e.runner.calls {
+		if strings.Contains(call, "rule add") || strings.Contains(call, "rule del") {
+			t.Fatalf("expected idempotent PrepareUSB, got %s", call)
+		}
+	}
+	if err := c.PrepareUSB(t.Context(), USBCompanion{Interface: "wlan0"}); !errors.Is(err, ErrInvalidInterface) {
+		t.Fatalf("expected ErrInvalidInterface for wlan0, got %v", err)
+	}
+	// Corrupt state file must not be silently overwritten by PrepareUSB.
+	mustWrite(t, e.state, "{corrupt")
+	if err := c.PrepareUSB(t.Context(), comp); err == nil {
+		t.Fatal("expected PrepareUSB to fail on corrupt state file")
+	}
+}
+
+func TestDiscoverPrimaryWhileBackupActiveAndIPv6Only(t *testing.T) {
+	e := newTestEnv(t)
+	e.addPCINet("wlan0", 3, true, "aa:bb:cc:dd:ee:03", true)
+	e.addVirtualNet("tailscale0", 4, "tun")
+	e.addUSBNet(usbSpec{Name: "enp198s0f3u1i1", IfIndex: 10, VendorID: GoogleUSBVendorID, Driver: DriverCDCNCM, Carrier: true})
+
+	e.runner.v4Routes["main"] = []ipRouteJSON{
+		{Dst: "default", Gateway: "10.100.10.1", Dev: "enp198s0f3u1i1", Metric: 50, Protocol: "242", Flags: []string{"onlink"}},
+		{Dst: "default", Gateway: "10.100.0.1", Dev: "wlan0", PrefSrc: "10.100.1.97", Metric: 600, Protocol: "dhcp"},
+		{Dst: "default", Dev: "tailscale0", Metric: 10, Protocol: "static"},
+	}
+	e.runner.v6Routes["main"] = []ipRouteJSON{
+		{Type: "unreachable", Dst: "default", Metric: 50, Protocol: "242"},
+		{Dst: "default", Gateway: "fe80::1", Dev: "wlan0", Metric: 600, Protocol: "ra"},
+	}
+
+	c := e.controller(t)
+	prim, err := c.DiscoverPrimary(t.Context())
+	if err != nil || prim.Interface != "wlan0" || !prim.HasIPv4 || !prim.HasIPv6 || prim.Metric != 600 {
+		t.Fatalf("unexpected primary: %+v err=%v", prim, err)
+	}
+
+	// IPv6-only primary (no IPv4 default on wlan0) is still discovered.
+	e.runner.v4Routes["main"] = e.runner.v4Routes["main"][:1]
+	primV6, err := c.DiscoverPrimary(t.Context())
+	if err != nil || primV6.Interface != "wlan0" || primV6.HasIPv4 || !primV6.HasIPv6 || primV6.Gateway.String() != "fe80::1" {
+		t.Fatalf("unexpected ipv6-only primary: %+v err=%v", primV6, err)
+	}
+}
+
+func TestActivateDeactivateExclusiveAddDNSIPv6SkipAndRollback(t *testing.T) {
+	e := newTestEnv(t)
+	e.addPCINet("wlan0", 3, true, "aa:bb:cc:dd:ee:03", true)
+	e.addUSBNet(usbSpec{Name: "enp198s0f3u1i1", IfIndex: 10, VendorID: GoogleUSBVendorID, Driver: DriverCDCNCM, MAC: "02:18:d1:11:22:33", Carrier: true})
+	e.setHomeUSBState("enp198s0f3u1i1", 10, "10.100.10.2", "10.100.10.1", 24)
+	e.runner.v4Routes["main"] = []ipRouteJSON{
+		{Dst: "default", Gateway: "10.100.0.1", Dev: "wlan0", Metric: 600, Protocol: "dhcp"},
+		{Dst: "default", Gateway: "10.100.0.254", Dev: "wlan0", Metric: 50, Protocol: "bgp"},
+	}
+	e.runner.rules = []map[string]any{
+		{"priority": 5200, "src": "all", "table": "main", "suppress_prefixlen": 0},
+		{"priority": 5210, "src": "all", "fwmark": "0x80000", "fwmask": "0xff0000", "table": "main"},
+		{"priority": 5270, "src": "all", "table": "52"},
+	}
+	wlanDNS := e.dns.ensureLink(3)
+	wlanDNS.info.Servers = []DNSServer{{Addr: netip.MustParseAddr("10.100.0.1")}}
+
+	c := e.controller(t)
+	comp, err := c.DiscoverReadyUSB(t.Context())
+	if err != nil {
+		t.Fatalf("DiscoverReadyUSB: %v", err)
+	}
+	e.runner.calls, e.dns.calls = nil, nil
+
+	// Unauthenticated and forwarding-enabled both fail closed with zero mutations.
 	if _, err := c.Activate(t.Context(), ActivateRequest{Authenticated: false, Companion: comp}); !errors.Is(err, ErrUnauthenticatedActivation) {
 		t.Fatalf("expected ErrUnauthenticatedActivation, got %v", err)
 	}
-	if len(e.runner.calls) != 0 || len(e.dns.calls) != 0 {
-		t.Fatalf("unexpected side effects before auth: ip=%v dns=%v", e.runner.calls, e.dns.calls)
-	}
-
-	// Forwarding enabled must also fail closed without mutating routes or DNS.
 	e.setForwarding(true, false)
 	if _, err := c.Activate(t.Context(), ActivateRequest{Authenticated: true, Companion: comp}); !errors.Is(err, ErrForwardingEnabled) {
 		t.Fatalf("expected ErrForwardingEnabled, got %v", err)
 	}
-	if len(e.runner.v4Routes["main"]) != 0 || len(e.dns.calls) != 0 {
-		t.Fatalf("unexpected mutations when forwarding enabled: routes=%+v dns=%v", e.runner.v4Routes["main"], e.dns.calls)
-	}
-}
+	e.setForwarding(false, false)
 
-func TestActivateAndDeactivatePreservesLANAndTailscale(t *testing.T) {
-	e := newTestEnv(t)
-	e.addPCINet("wlan0", 3, true, "aa:bb:cc:dd:ee:03", true)
-	e.addUSBNet(usbSpec{
-		Name: "enp0s20f0u1", IfIndex: 10, VendorID: GoogleUSBVendorID, Driver: DriverCDCNCM,
-		MAC: "02:18:d1:11:22:33", Carrier: true,
-	})
-	e.writeLease(10, "ADDRESS=192.168.42.129\nNETMASK=255.255.255.0\nROUTER=192.168.42.1\nDNS=192.168.42.1\n")
-	e.runner.setAddr("enp0s20f0u1", 10, "192.168.42.129", 24)
-	e.runner.v4Routes["main"] = []ipRouteJSON{
-		{Dst: "default", Gateway: "10.100.0.1", Dev: "wlan0", Metric: 600, Protocol: "dhcp"},
+	// Exclusive add refuses to overwrite unrelated BGP (proto 186) route at metric 50.
+	if _, err := c.Activate(t.Context(), ActivateRequest{Authenticated: true, Companion: comp}); err == nil {
+		t.Fatal("expected Activate to fail when unrelated metric-50 route exists")
 	}
-	// Pre-populate Home's own-networks-first (5200) and Tailscale (5210, 5270) policy rules.
-	zero := 0
-	e.runner.rules = []ipRuleJSON{
-		{Priority: 0, Src: "all", Table: "local"},
-		{Priority: 5200, Src: "all", Table: "main", SuppressPrefixLen: &zero},
-		{Priority: 5210, Src: "all", FWMark: "0x80000", FWMask: "0xff0000", Table: "main"},
-		{Priority: 5270, Src: "all", Table: "52"},
-		{Priority: 32766, Src: "all", Table: "main"},
-	}
-	// Pre-populate wlan0 DNS to prove Activate/Deactivate never touches wlan0 DNS.
-	wlanDNS := e.dns.ensureLink(3)
-	wlanDNS.info.Servers = []DNSServer{{Addr: netip.MustParseAddr("10.100.0.1")}}
-	wlanDNS.info.Domains = []DNSDomain{{Name: "whombat.com", RouteOnly: true}}
-	wlanDNS.defaultRoute = true
-
-	c := e.controller(t)
-	comp, err := c.DiscoverReadyUSB(t.Context())
-	if err != nil {
-		t.Fatalf("DiscoverReadyUSB: %v", err)
+	if len(e.runner.v4Routes["main"]) != 2 || e.runner.v4Routes["main"][1].Protocol != "bgp" {
+		t.Fatalf("BGP route disturbed: %+v", e.runner.v4Routes["main"])
 	}
 
-	st, err := c.Activate(t.Context(), ActivateRequest{
-		Authenticated: true,
-		Companion:     comp,
-	})
+	// Move BGP route to metric 120 so Activate succeeds with exclusive onlink add + gateway & public DNS.
+	e.runner.v4Routes["main"][1].Metric = 120
+	e.runner.calls = nil
+	st, err := c.Activate(t.Context(), ActivateRequest{Authenticated: true, Companion: comp})
 	if err != nil {
 		t.Fatalf("Activate: %v", err)
 	}
-	if !st.Active || st.Pending || !st.DNSApplied || !st.IPv6Suppressed || st.RouteMetric != 50 || st.RouteProtocol != 186 {
-		t.Fatalf("unexpected state: %+v", st)
+	if !st.Active || !st.DNSApplied || !st.IPv6Suppressed || st.IPv4Route == nil || !st.IPv4Route.Onlink || st.IPv4Route.Protocol != 242 || st.IPv6Route == nil {
+		t.Fatalf("unexpected active state: %+v", st)
 	}
-
-	// Verify backup IPv4 route added alongside preserved wlan0 route.
-	if len(e.runner.v4Routes["main"]) != 2 {
-		t.Fatalf("expected 2 ipv4 routes in main, got %+v", e.runner.v4Routes["main"])
+	if !slices.Contains(e.runner.calls, "-4 route add default via 10.100.10.1 dev enp198s0f3u1i1 src 10.100.10.2 metric 50 proto 242 onlink table main") {
+		t.Fatalf("missing exclusive onlink add: %v", e.runner.calls)
 	}
-	gotBackup := e.runner.v4Routes["main"][1]
-	if gotBackup.Dev != "enp0s20f0u1" || gotBackup.Gateway != "192.168.42.1" || gotBackup.Metric != 50 || gotBackup.Protocol != "186" {
-		t.Fatalf("unexpected backup ipv4 route: %+v", gotBackup)
-	}
-	// Verify IPv6 unreachable suppression route added with proto 186.
-	if len(e.runner.v6Routes["main"]) != 1 || e.runner.v6Routes["main"][0].Type != "unreachable" || e.runner.v6Routes["main"][0].Protocol != "186" {
-		t.Fatalf("unexpected ipv6 routes: %+v", e.runner.v6Routes["main"])
-	}
-	// Verify DNS applied ONLY to USB ifindex 10 (lease DNS + fallback DNS, ~. and ~whombat.com).
 	usbDNS := e.dns.links[10]
-	if usbDNS == nil || !usbDNS.defaultRoute || len(usbDNS.info.Servers) != 3 {
+	if usbDNS == nil || !usbDNS.defaultRoute || len(usbDNS.info.Servers) != 3 ||
+		usbDNS.info.Servers[0].Addr.String() != "10.100.10.1" || usbDNS.info.Servers[1].Addr.String() != "1.1.1.1" ||
+		len(usbDNS.info.Domains) != 2 || usbDNS.info.Domains[0] != (DNSDomain{Name: ".", RouteOnly: true}) ||
+		usbDNS.info.Domains[1] != (DNSDomain{Name: "whombat.com", RouteOnly: true}) {
 		t.Fatalf("unexpected usb DNS: %+v", usbDNS)
 	}
-	if usbDNS.info.Servers[0].Addr.String() != "192.168.42.1" || usbDNS.info.Servers[1].Addr.String() != "1.1.1.1" || usbDNS.info.Servers[2].Addr.String() != "8.8.8.8" {
-		t.Fatalf("unexpected usb DNS server order: %+v", usbDNS.info.Servers)
-	}
-	if len(usbDNS.info.Domains) != 2 || usbDNS.info.Domains[0] != (DNSDomain{Name: ".", RouteOnly: true}) || usbDNS.info.Domains[1] != (DNSDomain{Name: "whombat.com", RouteOnly: true}) {
-		t.Fatalf("unexpected usb DNS domains: %+v", usbDNS.info.Domains)
-	}
-	// Verify wlan0 DNS and Tailscale/own-networks policy rules were NEVER mutated.
-	if len(e.dns.links[3].info.Servers) != 1 || e.dns.links[3].info.Servers[0].Addr.String() != "10.100.0.1" {
-		t.Fatalf("wlan0 DNS was disturbed: %+v", e.dns.links[3])
-	}
-	if len(e.runner.rules) != 5 {
-		t.Fatalf("existing policy rules disturbed: %+v", e.runner.rules)
+	if len(e.dns.links[3].info.Servers) != 1 {
+		t.Fatalf("wlan0 DNS disturbed: %+v", e.dns.links[3])
 	}
 
-	// Persisted state readable via Status().
-	loaded, ok, err := c.Status()
-	if err != nil || !ok || !loaded.Active || loaded.Interface != "enp0s20f0u1" {
-		t.Fatalf("Status mismatch: loaded=%+v ok=%v err=%v", loaded, ok, err)
+	// Idempotent re-Activate succeeds, and DHCP lease renewal swaps only our exact owned route.
+	if _, err := c.Activate(t.Context(), ActivateRequest{
+		Authenticated: true, Companion: comp, DNSServers: []netip.Addr{netip.MustParseAddr("10.100.10.1")},
+	}); err != nil {
+		t.Fatalf("idempotent Activate: %v", err)
 	}
-
-	// Deactivate cleanly restores routes, reverts USB DNS, removes state file, leaves wlan0 and Tailscale untouched.
-	if err := c.Deactivate(t.Context(), DeactivateOptions{}); err != nil {
-		t.Fatalf("Deactivate: %v", err)
+	// Private-only DNS override still appends explicit public DNS backstops.
+	if len(e.dns.links[10].info.Servers) != 3 || e.dns.links[10].info.Servers[1].Addr.String() != "1.1.1.1" {
+		t.Fatalf("expected public DNS backstops appended, got %+v", e.dns.links[10].info.Servers)
 	}
-	if len(e.runner.v4Routes["main"]) != 1 || e.runner.v4Routes["main"][0].Dev != "wlan0" {
-		t.Fatalf("expected only wlan0 route remaining, got %+v", e.runner.v4Routes["main"])
-	}
-	if len(e.runner.v6Routes["main"]) != 0 {
-		t.Fatalf("expected ipv6 suppression removed, got %+v", e.runner.v6Routes["main"])
-	}
-	if e.dns.links[10].defaultRoute || len(e.dns.links[10].info.Servers) != 0 {
-		t.Fatalf("expected usb DNS reverted, got %+v", e.dns.links[10])
-	}
-	if _, ok, err := c.Status(); err != nil || ok {
-		t.Fatalf("expected state file removed, got ok=%v err=%v", ok, err)
-	}
-	// Deactivate is idempotent when already inactive.
-	if err := c.Deactivate(t.Context(), DeactivateOptions{}); err != nil {
-		t.Fatalf("second Deactivate: %v", err)
-	}
-}
-
-func TestDeactivateKeepProbeRouteAndUnpluggedUSB(t *testing.T) {
-	e := newTestEnv(t)
-	e.addUSBNet(usbSpec{
-		Name: "usb0", IfIndex: 10, VendorID: GoogleUSBVendorID, Driver: DriverCDCNCM,
-		MAC: "02:18:d1:11:22:33", Carrier: true,
-	})
-	e.writeLease(10, "ADDRESS=192.168.42.129\nNETMASK=255.255.255.0\nROUTER=192.168.42.1\n")
-	e.runner.setAddr("usb0", 10, "192.168.42.129", 24)
-
-	c := e.controller(t)
-	comp, err := c.DiscoverReadyUSB(t.Context())
+	e.setHomeUSBState("enp198s0f3u1i1", 10, "10.100.10.5", "10.100.10.254", 24)
+	comp2, err := c.DiscoverReadyUSB(t.Context())
 	if err != nil {
-		t.Fatalf("DiscoverReadyUSB: %v", err)
+		t.Fatalf("DiscoverReadyUSB renewed: %v", err)
 	}
-	// Arm standby probe route first, then activate backup, then deactivate with KeepProbeRoute=true.
-	if _, err := c.ProbeUSB(t.Context(), comp, ProbeOptions{KeepProbeRoute: true}); err != nil {
-		t.Fatalf("ProbeUSB: %v", err)
-	}
-	if _, err := c.Activate(t.Context(), ActivateRequest{Authenticated: true, Companion: comp}); err != nil {
-		t.Fatalf("Activate: %v", err)
-	}
-	if err := c.Deactivate(t.Context(), DeactivateOptions{KeepProbeRoute: true}); err != nil {
-		t.Fatalf("Deactivate KeepProbeRoute: %v", err)
-	}
-	st, ok, err := c.Status()
-	if err != nil || !ok || st.Active || !st.ProbeArmed || st.DNSApplied {
-		t.Fatalf("expected inactive ProbeArmed state, got %+v ok=%v err=%v", st, ok, err)
-	}
-	if len(e.runner.v4Routes["main"]) != 0 || len(e.runner.v6Routes["main"]) != 0 {
-		t.Fatalf("expected main backup routes removed, v4=%+v v6=%+v", e.runner.v4Routes["main"], e.runner.v6Routes["main"])
-	}
-	if len(e.runner.v4Routes["186"]) != 1 || countMatchingProbeRules(e.runner.rules, DefaultProbeRulePriority, DefaultProbeMark, DefaultProbeTable) != 1 {
-		t.Fatalf("expected probe table/rule preserved, routes=%+v rules=%+v", e.runner.v4Routes["186"], e.runner.rules)
+	if st2, err := c.Activate(t.Context(), ActivateRequest{Authenticated: true, Companion: comp2}); err != nil ||
+		st2.IPv4Route.Gateway.String() != "10.100.10.254" || len(e.runner.v4Routes["main"]) != 3 {
+		t.Fatalf("Activate after DHCP change: st=%+v v4=%+v err=%v", st2, e.runner.v4Routes["main"], err)
 	}
 
-	// Activate again, then unplug Pixel before Deactivate: Deactivate must succeed cleanly.
-	if _, err := c.Activate(t.Context(), ActivateRequest{Authenticated: true, Companion: comp}); err != nil {
-		t.Fatalf("second Activate: %v", err)
+	// Deactivate(KeepUSBRule: true) removes exact backup routes + DNS while keeping oif rule on live USB.
+	if err := c.Deactivate(t.Context(), DeactivateOptions{KeepUSBRule: true}); err != nil {
+		t.Fatalf("Deactivate KeepUSBRule: %v", err)
 	}
-	e.removeNet("usb0")
+	if len(e.runner.v4Routes["main"]) != 2 || len(e.runner.v6Routes["main"]) != 0 || e.dns.links[10].defaultRoute {
+		t.Fatalf("Deactivate incomplete: v4=%+v v6=%+v dns=%+v", e.runner.v4Routes["main"], e.runner.v6Routes["main"], e.dns.links[10])
+	}
+	if loaded, ok, err := c.Status(); err != nil || !ok || loaded.Active || loaded.RuleInterface != "enp198s0f3u1i1" {
+		t.Fatalf("expected standby prepared state: %+v ok=%v err=%v", loaded, ok, err)
+	}
+
+	// IPv6 disabled on host -> IPv6 suppression skipped cleanly; UseGatewayDNS=false -> public backstops only.
+	e.runner.ipv6Disabled = true
+	f := false
+	stNoV6, err := c.Activate(t.Context(), ActivateRequest{Authenticated: true, Companion: comp, UseGatewayDNS: &f})
+	if err != nil || stNoV6.IPv6Suppressed || stNoV6.IPv6Route != nil || len(e.dns.links[10].info.Servers) != 2 {
+		t.Fatalf("unexpected IPv6-disabled activation: %+v dns=%+v err=%v", stNoV6, e.dns.links[10], err)
+	}
+	// Unplug USB before Deactivate(KeepUSBRule: true): stale oif rule is still removed.
+	e.removeNet("enp198s0f3u1i1")
 	delete(e.dns.links, 10)
-	if err := c.Deactivate(t.Context(), DeactivateOptions{}); err != nil {
-		t.Fatalf("Deactivate after unplug: %v", err)
+	if err := c.Deactivate(t.Context(), DeactivateOptions{KeepUSBRule: true}); err != nil || len(e.runner.rules) != 3 {
+		t.Fatalf("Deactivate after unplug: err=%v rules=%+v", err, e.runner.rules)
 	}
-	if len(e.runner.v4Routes["main"]) != 0 || len(e.runner.v6Routes["main"]) != 0 || len(e.runner.v4Routes["186"]) != 0 || len(e.runner.rules) != 0 {
-		t.Fatalf("expected full teardown after unplug, v4=%+v v6=%+v probe=%+v rules=%+v",
-			e.runner.v4Routes["main"], e.runner.v6Routes["main"], e.runner.v4Routes["186"], e.runner.rules)
-	}
-}
 
-func TestActivateRollsBackOnPartialFailure(t *testing.T) {
-	e := newTestEnv(t)
-	e.addUSBNet(usbSpec{
-		Name: "usb0", IfIndex: 10, VendorID: GoogleUSBVendorID, Driver: DriverCDCNCM,
-		MAC: "02:18:d1:11:22:33", Carrier: true,
-	})
-	e.writeLease(10, "ADDRESS=192.168.42.129\nNETMASK=255.255.255.0\nROUTER=192.168.42.1\n")
-	e.runner.setAddr("usb0", 10, "192.168.42.129", 24)
+	// Partial failure rolls back inserted routes and DNS cleanly.
+	e.runner.ipv6Disabled = false
+	e.addUSBNet(usbSpec{Name: "enp198s0f3u1i1", IfIndex: 10, VendorID: GoogleUSBVendorID, Driver: DriverCDCNCM, MAC: "02:18:d1:11:22:33", Carrier: true})
 	e.dns.failDefRoute = errors.New("dbus timeout")
-
-	c := e.controller(t)
-	comp, err := c.DiscoverReadyUSB(t.Context())
-	if err != nil {
-		t.Fatalf("DiscoverReadyUSB: %v", err)
-	}
 	if _, err := c.Activate(t.Context(), ActivateRequest{Authenticated: true, Companion: comp}); err == nil {
-		t.Fatal("expected activation error on SetLinkDefaultRoute failure")
+		t.Fatal("expected rollback error on SetLinkDefaultRoute failure")
+	}
+	if len(e.runner.v4Routes["main"]) != 2 || len(e.runner.v6Routes["main"]) != 0 || e.dns.links[10].info.HasRuntimeDNS {
+		t.Fatalf("rollback incomplete: v4=%+v v6=%+v dns=%+v", e.runner.v4Routes["main"], e.runner.v6Routes["main"], e.dns.links[10])
 	}
 
-	// Routes, DNS, and state file must all have been rolled back cleanly.
-	if len(e.runner.v4Routes["main"]) != 0 {
-		t.Fatalf("ipv4 backup route not rolled back: %+v", e.runner.v4Routes["main"])
+	// Foreign IPv6 route at metric 50: exclusive add fails and rolls back IPv4 without touching foreign IPv6.
+	e.dns.failDefRoute = nil
+	e.runner.v6Routes["main"] = []ipRouteJSON{{Dst: "default", Gateway: "fe80::1", Dev: "wlan0", Metric: 50, Protocol: "ra"}}
+	if _, err := c.Activate(t.Context(), ActivateRequest{Authenticated: true, Companion: comp2}); err == nil {
+		t.Fatal("expected Activate to fail when foreign metric-50 IPv6 route exists")
 	}
-	if len(e.runner.v6Routes["main"]) != 0 {
-		t.Fatalf("ipv6 suppression route not rolled back: %+v", e.runner.v6Routes["main"])
-	}
-	if e.dns.links[10].info.HasRuntimeDNS || e.dns.links[10].info.HasRuntimeOther {
-		t.Fatalf("usb DNS not reverted on rollback: %+v", e.dns.links[10])
-	}
-	if _, ok, err := c.Status(); err != nil || ok {
-		t.Fatalf("state file not removed on rollback: ok=%v err=%v", ok, err)
+	if len(e.runner.v4Routes["main"]) != 2 || len(e.runner.v6Routes["main"]) != 1 || e.runner.v6Routes["main"][0].Dev != "wlan0" {
+		t.Fatalf("IPv6 conflict rollback disturbed routes: v4=%+v v6=%+v", e.runner.v4Routes["main"], e.runner.v6Routes["main"])
 	}
 }
 
-func TestCleanupStaleStateCrashCorruptAndIfindexReuse(t *testing.T) {
-	t.Run("crash with stale routes rules dns and corrupt state", func(t *testing.T) {
+func TestCleanupStaleStateExactMatchCorruptMissingAndIfindexReuse(t *testing.T) {
+	t.Run("valid write-ahead state deletes only exact route and skips uninserted ipv6", func(t *testing.T) {
 		e := newTestEnv(t)
 		e.addPCINet("wlan0", 3, true, "aa:bb:cc:dd:ee:03", true)
-		e.addUSBNet(usbSpec{
-			Name: "enp0s20f0u1", IfIndex: 10, VendorID: GoogleUSBVendorID, Driver: DriverCDCNCM,
-			MAC: "02:18:d1:11:22:33", Carrier: true,
+		e.addUSBNet(usbSpec{Name: "enp198s0f3u1i1", IfIndex: 10, VendorID: GoogleUSBVendorID, Driver: DriverCDCNCM, MAC: "02:18:d1:11:22:33", Carrier: true})
+		e.runner.v4Routes["main"] = []ipRouteJSON{
+			{Dst: "default", Gateway: "10.100.0.1", Dev: "wlan0", Metric: 600, Protocol: "dhcp"},
+			{Dst: "default", Gateway: "10.100.0.254", Dev: "wlan0", Metric: 50, Protocol: "bgp"},
+			{Dst: "default", Gateway: "10.100.10.99", Dev: "enp198s0f3u1i1", Metric: 50, Protocol: "242", Flags: []string{"onlink"}},
+			{Dst: "default", Gateway: "10.100.10.1", Dev: "enp198s0f3u1i1", PrefSrc: "10.100.10.2", Metric: 50, Protocol: "242", Flags: []string{"onlink"}},
+		}
+		e.runner.v6Routes["main"] = []ipRouteJSON{{Type: "unreachable", Dst: "default", Metric: 50, Protocol: "242"}}
+		e.runner.rules = []map[string]any{
+			{"priority": 5190, "src": "all", "oif": "enp198s0f3u1i1", "table": "45678"},
+			{"priority": 5200, "src": "all", "table": "main"},
+		}
+		c := e.controller(t)
+		_ = c.saveState(ActivationState{
+			Pending: true, RuleInterface: "enp198s0f3u1i1", RulePriority: 5190, RuleTable: 45678,
+			Interface: "enp198s0f3u1i1", IfIndex: 10, MAC: "02:18:d1:11:22:33",
+			IPv4Route: &InstalledIPv4Route{Dev: "enp198s0f3u1i1", Gateway: netip.MustParseAddr("10.100.10.1"), PrefSrc: netip.MustParseAddr("10.100.10.2"), Metric: 50, Protocol: 242, Onlink: true},
 		})
-		// Leave corrupt JSON state file as if interrupted mid-write, plus stale kernel routes,
-		// stale probe table/rule, and orphaned runtime DNS on the Pixel link.
+		rep, err := c.CleanupStaleState(t.Context())
+		if err != nil || rep.RemovedIPv4Routes != 1 || rep.RemovedIPv6Routes != 0 || rep.RemovedPolicyRules != 1 || len(e.runner.v4Routes["main"]) != 3 || len(e.runner.v6Routes["main"]) != 1 {
+			t.Fatalf("unexpected cleanup: rep=%+v v4=%+v v6=%+v err=%v", rep, e.runner.v4Routes["main"], e.runner.v6Routes["main"], err)
+		}
+	})
+
+	t.Run("corrupt and missing state protect unrelated routes and rules", func(t *testing.T) {
+		e := newTestEnv(t)
+		e.addPCINet("wlan0", 3, true, "aa:bb:cc:dd:ee:03", true)
+		e.addUSBNet(usbSpec{Name: "enp198s0f3u1i1", IfIndex: 10, VendorID: GoogleUSBVendorID, Driver: DriverCDCNCM, MAC: "02:18:d1:11:22:33", Carrier: true})
 		mustWrite(t, e.state, "{truncated")
 		e.runner.v4Routes["main"] = []ipRouteJSON{
 			{Dst: "default", Gateway: "10.100.0.1", Dev: "wlan0", Metric: 600, Protocol: "dhcp"},
-			{Dst: "default", Gateway: "192.168.42.1", Dev: "enp0s20f0u1", Metric: 50, Protocol: "186"},
+			{Dst: "default", Gateway: "10.100.0.254", Dev: "wlan0", Metric: 50, Protocol: "bgp"},
+			{Dst: "default", Gateway: "10.100.0.2", Dev: "wlan0", Metric: 50, Protocol: "242", Flags: []string{"onlink"}},
+			{Dst: "default", Gateway: "10.100.10.1", Dev: "enp198s0f3u1i1", Metric: 100, Protocol: "242", Flags: []string{"onlink"}},
+			{Dst: "default", Gateway: "10.100.10.1", Dev: "enp198s0f3u1i1", PrefSrc: "10.100.10.2", Metric: 50, Protocol: "242", Flags: []string{"onlink"}},
 		}
 		e.runner.v6Routes["main"] = []ipRouteJSON{
-			{Type: "unreachable", Dst: "default", Metric: 50, Protocol: "186"},
+			{Dst: "default", Gateway: "fe80::1", Dev: "wlan0", Metric: 600, Protocol: "ra"},
+			{Type: "unreachable", Dst: "default", Metric: 100, Protocol: "static"},
+			{Type: "unreachable", Dst: "default", Metric: 50, Protocol: "242"},
 		}
-		e.runner.v4Routes["186"] = []ipRouteJSON{
-			{Dst: "default", Gateway: "192.168.42.1", Dev: "enp0s20f0u1", Protocol: "186"},
+		e.runner.rules = []map[string]any{
+			{"priority": 5190, "src": "all", "oif": "enp198s0f3u1i1", "table": "45678"},
+			{"priority": 5190, "src": "all", "oif": "usb0", "oif_detached": nil, "table": "45678"},
+			{"priority": 5190, "src": "all", "oif": "wlan0", "table": "45678"},
+			{"priority": 5200, "src": "all", "table": "main"},
 		}
-		e.runner.rules = []ipRuleJSON{
-			{Priority: 5190, Src: "all", FWMark: "0x4c47", Table: "186"},
-			{Priority: 5200, Src: "all", Table: "main"},
-			{Priority: 5270, Src: "all", Table: "52"},
-		}
-		usbDNS := e.dns.ensureLink(10)
-		usbDNS.info.HasRuntimeDNS = true
-		usbDNS.info.Servers = []DNSServer{{Addr: netip.MustParseAddr("1.1.1.1")}}
+		e.dns.ensureLink(10).info.HasRuntimeDNS = true
 
 		c := e.controller(t)
 		rep, err := c.CleanupStaleState(t.Context())
-		if err != nil {
-			t.Fatalf("CleanupStaleState: %v", err)
-		}
-		if !rep.WasDirty() || !rep.CorruptStateFile || !rep.StateFileRemoved ||
-			rep.RemovedIPv4Routes != 1 || rep.RemovedIPv6Routes != 1 ||
-			rep.RemovedProbeRoutes != 1 || rep.RemovedPolicyRules != 1 ||
-			!slices.Equal(rep.RevertedDNSLinks, []string{"enp0s20f0u1"}) {
-			t.Fatalf("unexpected cleanup report: %+v", rep)
-		}
-		// wlan0 route and Tailscale/own-networks rules stayed intact.
-		if len(e.runner.v4Routes["main"]) != 1 || e.runner.v4Routes["main"][0].Dev != "wlan0" {
-			t.Fatalf("wlan0 route disturbed: %+v", e.runner.v4Routes["main"])
-		}
-		if len(e.runner.rules) != 2 || e.runner.rules[0].Priority != 5200 || e.runner.rules[1].Priority != 5270 {
-			t.Fatalf("foreign rules disturbed: %+v", e.runner.rules)
+		if err != nil || !rep.CorruptStateFile || !rep.StateFileRemoved ||
+			rep.RemovedIPv4Routes != 1 || rep.RemovedIPv6Routes != 1 || rep.RemovedPolicyRules != 2 ||
+			!slices.Equal(rep.RevertedDNSLinks, []string{"enp198s0f3u1i1"}) ||
+			len(e.runner.v4Routes["main"]) != 4 || len(e.runner.v6Routes["main"]) != 2 || len(e.runner.rules) != 2 {
+			t.Fatalf("unexpected corrupt cleanup: rep=%+v v4=%+v v6=%+v rules=%+v err=%v", rep, e.runner.v4Routes["main"], e.runner.v6Routes["main"], e.runner.rules, err)
 		}
 
-		// Second cleanup on clean system does zero mutations and reports clean.
+		// With missing state, clean second run mutates nothing and never deletes an unrecorded IPv6 route.
+		e.runner.v6Routes["main"] = append(e.runner.v6Routes["main"], ipRouteJSON{Type: "unreachable", Dst: "default", Metric: 50, Protocol: "242"})
 		e.runner.calls = nil
-		e.dns.calls = nil
 		rep2, err := c.CleanupStaleState(t.Context())
-		if err != nil || rep2.WasDirty() {
-			t.Fatalf("expected clean second cleanup, got %+v err=%v", rep2, err)
+		if err != nil || rep2.WasDirty() || len(e.runner.v6Routes["main"]) != 3 {
+			t.Fatalf("expected clean no-op with missing state: rep=%+v v6=%+v err=%v", rep2, e.runner.v6Routes["main"], err)
 		}
 		for _, call := range e.runner.calls {
-			if strings.Contains(call, "flush") || strings.Contains(call, "del") || strings.Contains(call, "add") {
-				t.Fatalf("unexpected mutating ip call on clean system: %s", call)
+			if strings.Contains(call, "del") || strings.Contains(call, "add") {
+				t.Fatalf("unexpected mutating ip call: %s", call)
 			}
 		}
 	})
 
-	t.Run("recycled ifindex owned by unrelated USB Ethernet is never reverted", func(t *testing.T) {
+	t.Run("recycled ifindex owned by unrelated NIC is never reverted", func(t *testing.T) {
 		e := newTestEnv(t)
-		// Realtek USB Ethernet adapter now occupies ifindex 10 previously held by the unplugged Pixel.
-		e.addUSBNet(usbSpec{
-			Name: "enx00e04c680001", IfIndex: 10, VendorID: "0bda", ProductID: "8153",
-			Driver: "r8152", MAC: "00:e0:4c:68:00:01", Carrier: true,
-		})
-		realtekDNS := e.dns.ensureLink(10)
-		realtekDNS.info.HasRuntimeDNS = true
-		realtekDNS.info.Servers = []DNSServer{{Addr: netip.MustParseAddr("10.100.0.1")}}
+		e.addUSBNet(usbSpec{Name: "enx00e04c680001", IfIndex: 10, VendorID: "0bda", Driver: "r8152", MAC: "00:e0:4c:68:00:01", Carrier: true})
+		e.dns.ensureLink(10).info.HasRuntimeDNS = true
 
 		c := e.controller(t)
-		if err := c.saveState(ActivationState{
-			Active:     true,
-			Interface:  "enp0s20f0u1",
-			IfIndex:    10,
-			MAC:        "02:18:d1:11:22:33",
-			DNSApplied: true,
-		}); err != nil {
-			t.Fatalf("saveState: %v", err)
-		}
-
+		_ = c.saveState(ActivationState{Active: true, Interface: "enp198s0f3u1i1", IfIndex: 10, MAC: "02:18:d1:11:22:33", DNSApplied: true})
 		rep, err := c.CleanupStaleState(t.Context())
-		if err != nil {
-			t.Fatalf("CleanupStaleState: %v", err)
-		}
-		if len(rep.RevertedDNSLinks) != 0 || !slices.Equal(rep.SkippedDNSLinks, []string{"enx00e04c680001"}) {
-			t.Fatalf("expected unrelated NIC skipped, got %+v", rep)
-		}
-		if !e.dns.links[10].info.HasRuntimeDNS {
-			t.Fatal("unrelated Realtek NIC DNS was reverted")
+		if err != nil || len(rep.RevertedDNSLinks) != 0 || !slices.Equal(rep.SkippedDNSLinks, []string{"enx00e04c680001"}) || !e.dns.links[10].info.HasRuntimeDNS {
+			t.Fatalf("unrelated NIC DNS should be skipped: rep=%+v dns=%+v err=%v", rep, e.dns.links[10], err)
 		}
 		if _, err := os.Stat(e.state); !os.IsNotExist(err) {
 			t.Fatalf("state file should be removed, err=%v", err)
