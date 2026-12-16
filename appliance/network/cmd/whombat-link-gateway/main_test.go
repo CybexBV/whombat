@@ -137,15 +137,21 @@ func (e *cmdTestEnv) writeNet(netDir, name string, ifindex int, mac string, carr
 
 func (e *cmdTestEnv) plantStaleActiveState() {
 	e.runner.mu.Lock()
-	e.runner.v4Routes["main"] = append(e.runner.v4Routes["main"], cmdRoute{
-		Dst: "default", Gateway: "10.100.10.1", Dev: "enp198s0f3u1i1", PrefSrc: "10.100.10.2",
-		Metric: 50, Protocol: "242", Flags: []string{"onlink"},
-	})
+	for _, table := range []string{"45679", "main"} {
+		e.runner.v4Routes[table] = append(e.runner.v4Routes[table], cmdRoute{
+			Dst: "default", Gateway: "10.100.10.1", Dev: "enp198s0f3u1i1", PrefSrc: "10.100.10.2",
+			Metric: 50, Protocol: "242", Flags: []string{"onlink"},
+		})
+	}
 	e.runner.v6Routes["45679"] = append(e.runner.v6Routes["45679"], cmdRoute{
 		Type: "unreachable", Dst: "default", Metric: 50, Protocol: "242",
 	})
 	e.runner.rules = append(e.runner.rules, map[string]any{
 		"priority": 5190, "src": "all", "oif": "enp198s0f3u1i1", "table": "45678",
+	}, map[string]any{
+		"priority": 5280, "src": "all", "table": "main", "suppress_prefixlen": 0, "protocol": "242",
+	}, map[string]any{
+		"priority": 5281, "src": "all", "table": "45679", "protocol": "242",
 	})
 	e.runner.mu.Unlock()
 	e.dns.mu.Lock()
@@ -250,7 +256,7 @@ func TestStandaloneCleanupFlagWithCorruptSettingsAndFailureRetention(t *testing.
 	if err := run(t.Context(), []string{"-cleanup"}, deps); err != nil {
 		t.Fatalf("run(-cleanup): %v", err)
 	}
-	if e.runner.hasBackupV4() || e.runner.hasBackupV6() || e.runner.countUSBRules() != 0 || e.dns.links[10].defaultRoute {
+	if e.runner.hasBackupV4() || e.runner.hasBackupV6() || e.runner.countUSBRules() != 0 || e.runner.countHomeRules() != 0 || e.dns.links[10].defaultRoute {
 		t.Fatalf("stale state remained after -cleanup: v4=%+v v6=%+v rules=%+v dns=%+v",
 			e.runner.v4Routes["main"], e.runner.v6Routes["45679"], e.runner.rules, e.dns.links[10])
 	}
@@ -295,7 +301,7 @@ func TestDaemonStartupCleansStaleStateEvenWithNoCredentialOrCorruptSettings(t *t
 		if err == nil {
 			t.Fatal("expected corrupt state.json error")
 		}
-		if e.runner.hasBackupV4() || e.runner.hasBackupV6() || e.runner.countUSBRules() != 0 || e.dns.links[10].defaultRoute {
+		if e.runner.hasBackupV4() || e.runner.hasBackupV6() || e.runner.countUSBRules() != 0 || e.runner.countHomeRules() != 0 || e.dns.links[10].defaultRoute {
 			t.Fatalf("startup did not clean stale network state before corrupt settings exit")
 		}
 		if _, statErr := os.Stat(e.meteredPath); !os.IsNotExist(statErr) {
@@ -338,7 +344,7 @@ func TestDaemonStartupCleansStaleStateEvenWithNoCredentialOrCorruptSettings(t *t
 		if gotUID != 951 || gotSocket != deps.socketPath {
 			t.Fatalf("unexpected listen args: socket=%q uid=%d", gotSocket, gotUID)
 		}
-		if e.runner.hasBackupV4() || e.runner.countUSBRules() != 0 {
+		if e.runner.hasBackupV4() || e.runner.countUSBRules() != 0 || e.runner.countHomeRules() != 0 {
 			t.Fatalf("stale state not cleaned on startup with no credential")
 		}
 		if _, err := os.Stat(e.meteredPath); !os.IsNotExist(err) {
@@ -424,7 +430,7 @@ func TestDaemonFullLifecycleFailoverStopCleanupAndNoSecretLogs(t *testing.T) {
 	if err != nil || st.Failover.State != "active" || !phone.GuardHeld() {
 		t.Fatalf("expected active failover with guard held: st=%+v guard=%v err=%v", st.Failover, phone.GuardHeld(), err)
 	}
-	if !e.runner.hasBackupV4() || !e.runner.hasBackupV6() || !e.dns.links[10].defaultRoute {
+	if !e.runner.hasBackupV4() || !e.runner.hasBackupV6() || e.runner.countHomeRules() < 2 || !e.dns.links[10].defaultRoute {
 		t.Fatal("expected active backup routes and DNS")
 	}
 
@@ -434,7 +440,7 @@ func TestDaemonFullLifecycleFailoverStopCleanupAndNoSecretLogs(t *testing.T) {
 	if err := <-done; err != nil {
 		t.Fatalf("run returned error on SIGTERM teardown: %v", err)
 	}
-	if e.runner.hasBackupV4() || e.runner.hasBackupV6() || e.runner.countUSBRules() != 0 || e.dns.links[10].defaultRoute {
+	if e.runner.hasBackupV4() || e.runner.hasBackupV6() || e.runner.countUSBRules() != 0 || e.runner.countHomeRules() != 0 || e.dns.links[10].defaultRoute {
 		t.Fatalf("incomplete full cleanup on stop: v4=%+v v6=%+v rules=%+v dns=%+v",
 			e.runner.v4Routes["main"], e.runner.v6Routes["45679"], e.runner.rules, e.dns.links[10])
 	}
@@ -539,12 +545,25 @@ func (r *cmdFakeIPRunner) setAddr(iface string, ifindex int, family, local strin
 	r.v4Addrs[iface] = []cmdAddrLink{l}
 }
 
+// hasBackupV4 reports a backup IPv4 default in table 45679, where it takes the traffic, or its copy in main.
 func (r *cmdFakeIPRunner) hasBackupV4() bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return slices.ContainsFunc(r.v4Routes["main"], func(rt cmdRoute) bool {
+	return slices.ContainsFunc(append(slices.Clone(r.v4Routes["45679"]), r.v4Routes["main"]...), func(rt cmdRoute) bool {
 		return rt.Dst == "default" && rt.Metric == 50 && rt.Protocol == "242"
 	})
+}
+
+func (r *cmdFakeIPRunner) countHomeRules() int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	n := 0
+	for _, rule := range r.rules {
+		if rule["priority"] == 5280 || rule["priority"] == 5281 {
+			n++
+		}
+	}
+	return n
 }
 
 func (r *cmdFakeIPRunner) hasBackupV6() bool {
@@ -694,6 +713,12 @@ func parseCmdRuleArgs(args []string) map[string]any {
 		case "lookup":
 			i++
 			m["table"] = args[i]
+		case "suppress_prefixlength":
+			i++
+			m["suppress_prefixlen"], _ = strconv.Atoi(args[i])
+		case "protocol":
+			i++
+			m["protocol"] = args[i]
 		}
 	}
 	return m

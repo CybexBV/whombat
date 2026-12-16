@@ -17,12 +17,15 @@ import (
 // the private ranges go to the primary's own router again, through a table of their own:
 //
 //	5280  lookup main suppress_prefixlength 0   the main table's own routes first, as rule 5200 does
-//	5281  lookup 45679                          the private ranges, via the primary's router
+//	5281  lookup 45679                          the private ranges, via the primary's router; then the backup's
+//	                                            defaults: IPv4 to the phone, IPv6 unreachable
 //
 // Both come after the USB rule (5190), so traffic bound to the phone stays on it, and after Tailscale's rules
 // (5210…5270), so tailnet addresses and subnet routes keep winning. A plain route in the main table would not: rule
 // 5200 would find it before Tailscale's table. The first rule repeats rule 5200 so that a directly attached or
-// explicitly routed network still wins where that rule is missing.
+// explicitly routed network still wins where that rule is missing. The backup's defaults sit in the same table
+// because in the main table the primary's default would win whenever its metric is lower (a static Gateway= has 0).
+// A socket bound to the primary skips them: their device is not its own.
 //
 // Everything carries the route protocol, so cleanup deletes exactly these after a crash too.
 const (
@@ -59,13 +62,16 @@ type homeRoute struct {
 
 // SyncHomeRoutes points the home networks at the primary's current router while the backup is active: a DHCP renewal
 // with a new router, a cable plugged in or pulled, or networkd dropping routes it did not make, is set right on the
-// next call. Without an active backup it does nothing.
+// next call. It puts back the backup's own defaults the same way. Without an active backup it does nothing.
 func (c *Controller) SyncHomeRoutes(ctx context.Context) error {
 	st, ok, err := c.loadState()
 	if err != nil || !ok || !st.Active {
 		return err
 	}
 	_, _, err = c.syncHomeRoutes(ctx, true, st.IPv6Suppressed)
+	if st.IPv4Route != nil {
+		err = errors.Join(err, c.repairBackupDefault(ctx, st))
+	}
 	if st.IPv6Suppressed && st.IPv6Route != nil {
 		routes, listErr := c.routes.listDefaultRoutes(ctx, "-6", strconv.Itoa(homeRouteTable))
 		if listErr != nil {
@@ -77,6 +83,53 @@ func (c *Controller) SyncHomeRoutes(ctx context.Context) error {
 		}
 	}
 	return err
+}
+
+// repairBackupDefault puts the backup's IPv4 default back in table 45679, and best effort in main, after something
+// dropped it. Only for the phone that was authenticated: the same interface, ifindex, MAC and DHCP lease, with
+// forwarding still off. It never removes another default route there, so that one is an error instead.
+func (c *Controller) repairBackupDefault(ctx context.Context, st ActivationState) error {
+	want, table := *st.IPv4Route, strconv.Itoa(homeRouteTable)
+	backup, err := c.routes.listDefaultRoutes(ctx, "-4", table)
+	if err != nil {
+		return fmt.Errorf("uplink: list ipv4 backup table: %w", err)
+	}
+	if err := checkForeignIPv4Defaults(backup, want); err != nil {
+		return err
+	}
+	needBackup := !hasMatchingIPv4(backup, want)
+	// A default at our metric in main is the primary's: the kernel would refuse ours, so don't ask every time.
+	main, err := c.routes.listDefaultRoutes(ctx, "-4", "main")
+	needMain := err == nil && !slices.ContainsFunc(main, func(r ipRouteJSON) bool { return r.Dst == "default" && r.Metric == want.Metric })
+	if !needBackup && !needMain {
+		return nil
+	}
+
+	live, err := c.DiscoverReadyUSB(ctx)
+	if err != nil {
+		return err
+	}
+	if err := matchesCompanionIdentity(live, USBCompanion{Interface: st.Interface, IfIndex: st.IfIndex, MAC: st.MAC}); err != nil {
+		return err
+	}
+	if live.Interface != want.Dev || live.Gateway != want.Gateway || live.LocalIP != want.PrefSrc {
+		return ErrUSBAddressMismatch
+	}
+	if err := c.requireNoForwarding(live.Interface); err != nil {
+		return err
+	}
+	if needBackup {
+		if err := c.ensureHomeRules(ctx, "-4"); err != nil {
+			return err
+		}
+		if _, err := c.routes.mutateIPv4Default(ctx, "add", want, table); err != nil {
+			return fmt.Errorf("uplink: restore ipv4 backup route: %w", err)
+		}
+	}
+	if needMain {
+		_, _ = c.routes.mutateIPv4Default(ctx, "add", want, "main")
+	}
+	return nil
 }
 
 // syncHomeRoutes gives each family the home rules and routes when it is wanted and takes them away when not. It

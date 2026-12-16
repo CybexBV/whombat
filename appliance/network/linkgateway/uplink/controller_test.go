@@ -160,15 +160,20 @@ func TestActivateDeactivateExclusiveAddDNSIPv6SkipAndRollback(t *testing.T) {
 	}
 	e.setForwarding(false, false)
 
-	// Exclusive add refuses to overwrite unrelated BGP (proto 186) route at metric 50.
-	if _, err := c.Activate(t.Context(), ActivateRequest{Authenticated: true, Companion: comp}); err == nil {
-		t.Fatal("expected Activate to fail when unrelated metric-50 route exists")
+	// A primary default at the backup's own metric (BGP's here) keeps its place in main, untouched: the backup takes
+	// over through its own table, and its main-table copy, which the kernel refuses next to it, is left out.
+	if st, err := c.Activate(t.Context(), ActivateRequest{Authenticated: true, Companion: comp}); err != nil || !st.Active {
+		t.Fatalf("Activate next to a metric-50 primary: st=%+v err=%v", st, err)
 	}
-	if len(e.runner.v4Routes["main"]) != 2 || e.runner.v4Routes["main"][1].Protocol != "bgp" {
-		t.Fatalf("BGP route disturbed: %+v", e.runner.v4Routes["main"])
+	if len(e.runner.v4Routes["main"]) != 2 || e.runner.v4Routes["main"][1].Protocol != "bgp" || len(e.runner.v4Routes[homeTable]) != 5 {
+		t.Fatalf("BGP route disturbed or backup missing: main=%+v backup=%+v", e.runner.v4Routes["main"], e.runner.v4Routes[homeTable])
+	}
+	if err := c.Deactivate(t.Context(), DeactivateOptions{KeepUSBRule: true}); err != nil ||
+		len(e.runner.v4Routes["main"]) != 2 || len(e.runner.v4Routes[homeTable]) != 0 {
+		t.Fatalf("Deactivate next to a metric-50 primary: err=%v main=%+v", err, e.runner.v4Routes["main"])
 	}
 
-	// Move BGP route to metric 120 so Activate succeeds with exclusive onlink add + gateway & public DNS.
+	// With BGP at metric 120 the exclusive onlink add goes in both tables, with gateway & public DNS.
 	e.runner.v4Routes["main"][1].Metric = 120
 	e.runner.calls = nil
 	st, err := c.Activate(t.Context(), ActivateRequest{Authenticated: true, Companion: comp})
@@ -178,8 +183,10 @@ func TestActivateDeactivateExclusiveAddDNSIPv6SkipAndRollback(t *testing.T) {
 	if !st.Active || !st.DNSApplied || !st.IPv6Suppressed || st.IPv4Route == nil || !st.IPv4Route.Onlink || st.IPv4Route.Protocol != 242 || st.IPv6Route == nil {
 		t.Fatalf("unexpected active state: %+v", st)
 	}
-	if !slices.Contains(e.runner.calls, "-4 route add default via 10.100.10.1 dev enp198s0f3u1i1 src 10.100.10.2 metric 50 proto 242 onlink table main") {
-		t.Fatalf("missing exclusive onlink add: %v", e.runner.calls)
+	for _, table := range []string{homeTable, "main"} {
+		if !slices.Contains(e.runner.calls, "-4 route add default via 10.100.10.1 dev enp198s0f3u1i1 src 10.100.10.2 metric 50 proto 242 onlink table "+table) {
+			t.Fatalf("missing exclusive onlink add in table %s: %v", table, e.runner.calls)
+		}
 	}
 	usbDNS := e.dns.links[10]
 	if usbDNS == nil || !usbDNS.defaultRoute || len(usbDNS.info.Servers) != 3 ||
@@ -219,7 +226,7 @@ func TestActivateDeactivateExclusiveAddDNSIPv6SkipAndRollback(t *testing.T) {
 	if err := c.Deactivate(t.Context(), DeactivateOptions{KeepUSBRule: true}); err != nil {
 		t.Fatalf("Deactivate KeepUSBRule: %v", err)
 	}
-	if len(e.runner.v4Routes["main"]) != 2 || len(e.runner.v6Routes[homeTable]) != 0 || e.dns.links[10].defaultRoute {
+	if len(e.runner.v4Routes["main"]) != 2 || len(e.runner.v4Routes[homeTable]) != 0 || len(e.runner.v6Routes[homeTable]) != 0 || e.dns.links[10].defaultRoute {
 		t.Fatalf("Deactivate incomplete: v4=%+v v6=%+v dns=%+v", e.runner.v4Routes["main"], e.runner.v6Routes[homeTable], e.dns.links[10])
 	}
 	if loaded, ok, err := c.Status(); err != nil || !ok || loaded.Active || loaded.RuleInterface != "enp198s0f3u1i1" {
@@ -247,7 +254,7 @@ func TestActivateDeactivateExclusiveAddDNSIPv6SkipAndRollback(t *testing.T) {
 	if _, err := c.Activate(t.Context(), ActivateRequest{Authenticated: true, Companion: comp2}); err == nil {
 		t.Fatal("expected rollback error on SetLinkDefaultRoute failure")
 	}
-	if len(e.runner.v4Routes["main"]) != 2 || len(e.runner.v6Routes[homeTable]) != 0 || e.dns.links[10].info.HasRuntimeDNS {
+	if len(e.runner.v4Routes["main"]) != 2 || len(e.runner.v4Routes[homeTable]) != 0 || len(e.runner.v6Routes[homeTable]) != 0 || e.dns.links[10].info.HasRuntimeDNS {
 		t.Fatalf("rollback incomplete: v4=%+v v6=%+v dns=%+v", e.runner.v4Routes["main"], e.runner.v6Routes[homeTable], e.dns.links[10])
 	}
 
@@ -271,7 +278,7 @@ func TestActivateDeactivateExclusiveAddDNSIPv6SkipAndRollback(t *testing.T) {
 	if _, err := c.Activate(t.Context(), ActivateRequest{Authenticated: true, Companion: comp2}); err == nil {
 		t.Fatal("expected Activate to fail when foreign metric-50 IPv6 route exists")
 	}
-	if len(e.runner.v4Routes["main"]) != 2 || len(e.runner.v6Routes[homeTable]) != 1 || e.runner.v6Routes[homeTable][0].Dev != "wlan0" {
+	if len(e.runner.v4Routes["main"]) != 2 || len(e.runner.v4Routes[homeTable]) != 0 || len(e.runner.v6Routes[homeTable]) != 1 || e.runner.v6Routes[homeTable][0].Dev != "wlan0" {
 		t.Fatalf("IPv6 conflict rollback disturbed routes: v4=%+v v6=%+v", e.runner.v4Routes["main"], e.runner.v6Routes[homeTable])
 	}
 }
