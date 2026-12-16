@@ -81,6 +81,7 @@ import { AGENT_NOTES_MAX } from '../domain/memory.js';
 import { Message } from '../domain/message.js';
 import { ModelContextWindow, ModelFallbackReport, ModelId, TurnRanReport } from '../domain/models.js';
 import { RunnerStatus } from '../domain/providers.js';
+import { REPORT_CONTEXT_POINTS, ReportPoint, ReportSeries } from '../domain/report-numbers.js';
 import { Run } from '../domain/run.js';
 import { SCHEDULE_PROMPT_MAX, ScheduleWhen } from '../domain/schedules.js';
 import { SearchResult } from '../domain/search.js';
@@ -455,6 +456,18 @@ export const ScheduleDispatchContext = z.object({
   nextAt: Timestamp.nullable().optional(),
   /** A report's title: the schedule posts in a thread of its own (Whombat report-threads.md); absent for any other. */
   report: z.string().nullable().optional(),
+  /**
+   * What a report's earlier runs recorded (`schedule` action `record`): its series and its newest points, at most
+   * `REPORT_CONTEXT_POINTS`. Null or absent: nothing yet (or not a report).
+   */
+  recorded: z
+    .object({
+      bars: ReportSeries,
+      line: ReportSeries.nullable(),
+      points: z.array(ReportPoint).max(REPORT_CONTEXT_POINTS),
+    })
+    .nullable()
+    .optional(),
 });
 export type ScheduleDispatchContext = z.infer<typeof ScheduleDispatchContext>;
 

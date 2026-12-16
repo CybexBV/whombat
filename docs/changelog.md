@@ -3,6 +3,11 @@
 New things and fixes you can notice, newest first. Every Whombat on Beta gets them within the hour; Production gets
 them once they have been tried on Beta.
 
+## 16 December 2026
+
+- A recurring report keeps one chart at the top of its thread that updates itself, and the assistant writes there
+  only when something stands out, after looking into numbers that look wrong.
+
 ## 15 December 2026
 
 - Whombat Home now explains whose Away reports it needs before a last-person-leaves automation can run.

@@ -1,7 +1,8 @@
 /**
  * The `schedule` MCP tool (docs/decisions/resourceful-agents.md RA-30, RA-DC14, RA-DC15): `create` (active at once,
  * here and for the person this turn is for; a report in a thread of its own, report-threads.md), `list` (what this turn
- * may see, the rest only counted), `cancel` and `report` (one of them becomes a report).
+ * may see, the rest only counted), `cancel`, `report` (one of them becomes a report) and `record` (a report run's numbers,
+ * drawn as the chart on its card).
  * Making and cancelling are commit-pipeline commands signed by the agent (`schedules/commands.ts`).
  */
 import type { McpToolOutput, ScheduleToolInput } from '@whombat/core';
@@ -10,7 +11,7 @@ import { channelsHiddenInTurn } from '../channels/access';
 import { loadBurrowRow } from '../commit/pipeline';
 import { ApiError } from '../lib/errors';
 import type { ToolContext } from '../mcp/tools';
-import { cancelScheduleByAgent, createSchedule, reportSchedule } from './commands';
+import { cancelScheduleByAgent, createSchedule, recordReport, reportSchedule } from './commands';
 import { type ScheduleRow, schedulesForTurn, toolItem } from './store';
 
 type Output = McpToolOutput<'schedule'>;
@@ -60,6 +61,25 @@ export async function scheduleTool(
     const res = await ctx.services.pipeline.commit(
       reportSchedule,
       { dispatchId: ctx.dispatch.id, scheduleId: input.scheduleId as string, report: input.report as string },
+      options(ctx),
+    );
+    if (res.status !== 'ok') return { status: 'unavailable', message: res.message };
+    if (res.result.status === 'invalid')
+      return { status: 'invalid', problems: res.result.problems.slice(0, 10) };
+    return okWith(ctx, res.result.schedule);
+  }
+  if (input.action === 'record') {
+    if (!input.bars || !input.points)
+      throw new ApiError('validation_failed', 'Name the bars and send the numbers.');
+    const res = await ctx.services.pipeline.commit(
+      recordReport,
+      {
+        dispatchId: ctx.dispatch.id,
+        scheduleId: input.scheduleId as string,
+        bars: input.bars,
+        ...(input.line === undefined ? {} : { line: input.line }),
+        points: input.points,
+      },
       options(ctx),
     );
     if (res.status !== 'ok') return { status: 'unavailable', message: res.message };

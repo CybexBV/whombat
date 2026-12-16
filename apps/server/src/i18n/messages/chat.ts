@@ -26,6 +26,12 @@ export const CHAT = splitPairs({
   // A recurring report's own thread starts with its card (`schedules/commands.ts`, docs/decisions/report-threads.md):
   // its first line is the thread's name in Chat's list, {title} the agent's few words for the report.
   'chat.reportCard': ['**{title}**\nI’ll post this here {when}.', '**{title}**\nDit zet ik hier {when}.'],
+  // The same card once the report's runs send their numbers: Whombat keeps its chart up to date under these words, and
+  // the assistant writes in the thread only when something stands out.
+  'chat.reportCardLive': [
+    '**{title}**\nUpdated here {when}. I’ll write below when something stands out.',
+    '**{title}**\nDit werk ik hier {when} bij. Ik schrijf eronder als er iets opvalt.',
+  ],
   // What a member reads in place of the words an approval card was posted with (`members/approval-view.ts`): {title} is
   // the member's card's title, which never says what it would run.
   'chat.memberApproval': [
