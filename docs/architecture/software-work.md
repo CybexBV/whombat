@@ -155,9 +155,11 @@ Whombat with a T3 Code connection does this for its own jobs, over its own sign-
   nothing; a project's roadmap shows as a closed plan card. Migration `0141` ends their work once, and its backfill
   (`retired_card_search`, `db/backfills.ts`) writes the Search entries of old council and checklist cards again from
   the message's own words. For a box rolled back and updated again, the claim ends any turn of that work
-  (`runtime/retired.ts`, a retry followed back to its first turn), and the watcher's first pass ends the wakes of such
-  watches and their retries, deletes the watches and closes project roadmaps in one step (`db/retired-work.ts`); it
-  reads no watch until that has succeeded. Their tables and columns stay unread (`withoutLeftovers` column sets,
+  (`runtime/retired.ts`, a retry followed back to its first turn), a turn's reads of its watches leave retired ones
+  out, and the watcher's first pass ends the wakes of such watches and their retries, deletes the watches and closes
+  project roadmaps in one step (`db/retired-work.ts`). It reads no watch until that has succeeded, and its housekeeping
+  job fails until then, so maintenance shows a stall; after it, the backfill's batches run once more over every
+  message, once per process. Their tables and columns stay unread (`withoutLeftovers` column sets,
   `db/schema/common.ts`) until a later release drops them.
 - **Root-socket reads** (`t3code/root-reads.ts`): read-only thread inspection for the runtime's root socket
   (`managed/root-socket.ts`, `managed/chat-root.ts`) stays inside the module that owns `t3_watches`.
