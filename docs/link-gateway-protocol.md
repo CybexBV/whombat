@@ -1,0 +1,455 @@
+# Link Gateway over USB: the contract (v1)
+
+The Pixel that runs Link Gateway is plugged into the Whombat box by USB-C. The box talks to it over the USB network
+the Pixel shares (USB tethering, NCM), reads its health, asks it for a few fixed things, and uses its mobile data as a
+backup internet connection for the box alone. The Pixel's own pairing with Link, its calls and its texts stay on home
+Wi-Fi and are not touched.
+
+This page is the one contract the parts are built against:
+
+| Part | Where | Owner |
+|---|---|---|
+| The phone side: the listener in Link Gateway | Link's `gateway/` | the Android builder |
+| The phone client (Go, standard library) | `appliance/network/linkgateway/peer/` | this contract |
+| The daemon `whombat-link-gateway`: USB detection, the lease, failover, the control socket | `appliance/network/` | the network builder |
+| The server: the connection, its sealed code, renewing the lease, Dusty's tools | `apps/server/` | the connector builder |
+| The shapes on both boundaries (Zod) | `packages/core/src/domain/link-gateway.ts` | this contract |
+| Shared vectors and examples | `appliance/network/linkgateway/peer/testdata/` | this contract |
+
+```text
+ Whombat server ──HTTP over /run/whombat-link-gateway/control.sock──▶ whombat-link-gateway (daemon)
+   (sealed code)        secret on every call, lease 10 min                │
+                                                                          │ HTTP/1.1 over TCP, USB network only,
+                                                                          │ AES-256-GCM boxes, fresh challenge each time
+                                                                          ▼
+                                                    Pixel: Link Gateway listener <USB address>:48620
+```
+
+## 1. Pairing: one approval on each side
+
+1. **On the Pixel**, the owner turns on *Whombat over USB* in Link Gateway (off by default). That is the explicit
+   local opt-in. The Gateway makes a new secret: 16 bytes (128 bits) from the system's secure random source, kept in
+   device-protected storage so it works before the first unlock after a restart. It shows the code as 32 lowercase
+   hex characters in 8 groups of 4: `3f9a 0c47 b2e8 1d65 a4c3 9e07 d1f2 b856`. The code is shown on the Pixel's own
+   screen only: never logged, copied, shared, sent to Link or put in a notification.
+2. **In Whombat**, the owner adds the Link Gateway connection and types the code into its sealed field (the Vault).
+   Whombat accepts spaces and `-` between characters and upper case, and stores the normal form: 32 lowercase hex
+   characters (`normalizeLinkGatewayPairingCode`). There is no check digit: a mistyped code gives `unknown_key`
+   (the Pixel has no pairing with that key), which the app shows as “the code doesn't match the one on the Pixel”.
+3. The server sends the code to the daemon (`provision`), the daemon talks to the Pixel with it, and the first
+   answer that opens proves both sides hold the same secret. Nothing else is exchanged: no ADB, no Link token, no
+   certificate.
+
+Turning *Whombat over USB* off on the Pixel, or making a new code there, ends the pairing at once (`not_enabled` or
+`unknown_key`). Removing the connection in Whombat ends it on the box (`forget`) and, when the Pixel is reachable,
+on the Pixel too (`unpair`).
+
+## 2. The phone protocol
+
+### 2.1 Transport
+
+- **TCP to the Pixel's USB address, port `48620`, from the box's USB address on that interface only.** The daemon
+  learns both addresses from the DHCP lease on the USB interface (the Pixel is its router). The client binds the
+  socket to the interface (`SO_BINDTODEVICE`) and to the local address, and dials the peer's IPv4 literal: no DNS, no
+  proxy, no redirect, no TLS (the boxes below are the security), no HTTP/2, no compression.
+- **HTTP/1.1, `POST` only**, two paths below, `Content-Type: application/json`. The Pixel ignores `Host`. Bodies are
+  UTF-8 JSON objects without a BOM, numbers are integers, hex is lowercase, base64 is the standard alphabet with
+  padding (RFC 4648 §4). A reply is decoded strictly: an unknown field, a duplicate, trailing data, a wrong type or a
+  value outside the lists here makes it invalid.
+- **Limits** (bytes): challenge request 256, challenge reply 256, exchange request 4096, exchange reply 12288,
+  error reply 256, response headers 4096. Sealed request plaintext at most 2048, sealed reply plaintext at most 8192.
+  Anything larger is invalid.
+- **Deadlines** (client): connect 2 s, each round trip 3 s, one whole exchange (challenge and exchange) 5 s by
+  default, never more than 30 s. The Pixel closes a connection idle for 10 s and reads each request within 5 s.
+- **The Pixel listens on its USB tethering address only**, never on Wi-Fi or `0.0.0.0`, only while *Whombat over
+  USB* is on, and accepts connections only from that interface's subnet. At most 4 connections at once.
+
+### 2.2 Getting a challenge
+
+`POST /whombat/v1/challenge`
+
+```json
+{"v": 1, "key_id": "8c6e2a1f0d4b9375"}
+```
+
+```json
+{"v": 1, "challenge": "00112233445566778899aabbccddeeff"}
+```
+
+- `key_id` names the pairing without revealing it (2.4): 16 lowercase hex characters.
+- `challenge` is 16 fresh random bytes as 32 lowercase hex characters. The Pixel keeps at most 8 open challenges
+  (the oldest goes first) and each for 30 s by its own monotonic clock (`SystemClock.elapsedRealtime`). A challenge
+  works **once**: the Pixel drops it the moment an exchange names it, whether that exchange opens or not.
+
+### 2.3 One exchange
+
+`POST /whombat/v1/exchange`
+
+```json
+{
+  "v": 1,
+  "key_id": "8c6e2a1f0d4b9375",
+  "challenge": "00112233445566778899aabbccddeeff",
+  "nonce": "ffeeddccbbaa99887766554433221100",
+  "box": "<base64 of the sealed request>"
+}
+```
+
+```json
+{"v": 1, "box": "<base64 of the sealed reply>"}
+```
+
+`nonce` is 16 fresh random bytes the daemon makes for this exchange alone. The request box holds one request (2.6),
+the reply box its answer.
+
+### 2.4 Keys and boxes
+
+With `S` the 16-byte secret, `C` the challenge's 16 bytes and `N` the nonce's 16 bytes, HKDF-SHA256 (RFC 5869):
+
+| Value | Salt | Info (ASCII, exact) | Length |
+|---|---|---|---|
+| `key_id` (hex) | none (32 zero bytes) | `whombat-link-gateway v1 key id` | 8 |
+| request key | `C ‖ N` (32 bytes) | `whombat-link-gateway v1 daemon to phone` | 32 |
+| reply key | `C ‖ N` (32 bytes) | `whombat-link-gateway v1 phone to daemon` | 32 |
+
+Each box is AES-256-GCM with a 12-byte all-zero nonce and a 16-byte tag appended to the ciphertext; `box` is the
+base64 of ciphertext and tag. The additional data binds the box to its exchange and its direction:
+
+```text
+request: whombat-link-gateway v1 request <key_id> <challenge> <nonce>
+reply:   whombat-link-gateway v1 response <key_id> <challenge> <nonce>
+```
+
+(single spaces, the hex exactly as sent). Why this holds:
+
+- **Every key seals one message.** A key depends on the Pixel's challenge and the daemon's nonce, both fresh, so the
+  fixed GCM nonce never repeats under one key: that needs both sides to repeat 128 random bits.
+- **Replay.** A replayed request names a challenge the Pixel already dropped (`stale_challenge`). An old reply
+  doesn't open with the keys of the daemon's new nonce.
+- **Reflection.** The two directions use different keys and different additional data, so a request sent back as a
+  reply, or a reply as a request, doesn't open.
+- **No clock.** Freshness comes from the challenge and the nonce; neither side reads the time of day. The Pixel's
+  30 s for a challenge is its own monotonic clock.
+
+The vectors in `testdata/vectors.json` (section 6) fix all of this byte for byte.
+
+### 2.5 Errors
+
+An error is plain JSON, never sealed, `{"v": 1, "error": "<code>"}`, with `retry_after_s` (1–3600) on
+`slow_down` only. It is a hint, not proof: anyone on the USB link could send one, so the daemon only shows it.
+
+| HTTP | `error` | When |
+|---|---|---|
+| 400 | `bad_request` | Not a valid request: bad JSON, a field missing or out of range, another method or path. |
+| 400 | `unsupported_version` | `v` isn't a version the Pixel speaks. |
+| 403 | `not_enabled` | *Whombat over USB* is off on the Pixel. |
+| 403 | `unknown_key` | The Pixel has no pairing with this `key_id` (a typo, an old code, a new code made on the Pixel). |
+| 409 | `stale_challenge` | The challenge is unknown, used or older than 30 s. Get a new one. |
+| 401 | `bad_box` | The request didn't open. |
+| 429 | `slow_down` | Over 20 challenges in 10 s, or 5 `bad_box` in a row (then for 60 s; a box that opens resets it). |
+
+### 2.6 Requests and replies inside the boxes
+
+A request is one of four. The reply carries the same `op`, or `error` (an op the Pixel doesn't run, a body it
+can't read).
+
+| Request | Reply | Changes anything? |
+|---|---|---|
+| `{"op": "status"}` | `{"op": "status", "report": Report}` | No. |
+| `{"op": "guard", "hold_s": 0–900}` | `{"op": "guard", "guard": {"held": bool, "remaining_s": 0–900}}` | Sets the failover guard (2.9); `0` releases it. |
+| `{"op": "action", "action": Action}` | `{"op": "action", "result": {"outcome": …, "id"?: hex16}}` | Starts one action (2.8). |
+| `{"op": "unpair"}` | `{"op": "unpair", "done": true}` | The Pixel forgets the pairing after this reply and turns *Whombat over USB* off. |
+| anything else | `{"op": "error", "error": "unsupported_op" \| "bad_request"}` | No. |
+
+An exchange runs at most once, because its challenge works once. When a reply is lost, the daemon doesn't repeat an
+action: it reads `last_action` in the next status.
+
+### 2.7 The report
+
+```json
+{
+  "protocol": 1,
+  "uptime_s": 86400,
+  "device": {"model": "Pixel 9 Pro XL", "android": "17", "patch": "2026-12-05", "system_update": "up_to_date"},
+  "gateway": {"version": "0.19.0", "update": "up_to_date", "root": true},
+  "battery": {"percent": 79, "charge": "paused", "plugged": "usb", "temp_deci_c": 264, "health": "good",
+              "cycles": 312, "care": "on", "care_limit_percent": 80},
+  "memory": {"total_mb": 15872, "available_mb": 6210},
+  "storage": {"total_mb": 244140, "free_mb": 181003},
+  "radio": {"service": "in", "operator": "Example Mobile", "rat": "nr_nsa", "level": 3, "rsrp": -98, "rsrq": -11, "sinr": 9,
+            "roaming": false, "mobile_data": true},
+  "tether": {"usb": "on", "upstream": "wifi"},
+  "link": {"server": "connected", "calls": "ready", "sms": "ready", "audio": "ready", "line": "idle"},
+  "switches": {"silent": "applied", "reduce_wakes": "applied", "mute_media": "off"},
+  "guard": {"held": false, "remaining_s": 0},
+  "last_action": {"id": "0f1e2d3c4b5a6978", "action": "update_check", "state": "done", "outcome": "up_to_date",
+                  "age_s": 40}
+}
+```
+
+Every field is required except those marked optional. The Pixel clamps a reading to its range, or leaves an optional
+field out when it can't read it.
+
+| Field | Values |
+|---|---|
+| `protocol` | `1` |
+| `uptime_s` | Seconds since the Pixel started (`elapsedRealtime`), 0–2147483647. A smaller value than before means it restarted. |
+| `device.model` | The model's marketing name, 1–40 characters of ASCII letters, digits, space and `-._()+`. |
+| `device.android` | Android's release, `17`, `17.1` or `17.1.2`. |
+| `device.patch` | The security patch level, `YYYY-MM-DD`. |
+| `device.system_update` | `up_to_date`, `available`, `downloading`, `ready_to_install`, `unknown`. Whombat never installs one. |
+| `gateway.version` | Link Gateway's version, as in Link: `0.19.0`, optional `-suffix` of 1–8 lowercase letters and digits. |
+| `gateway.update` | `up_to_date`, `update_waiting` (downloaded, installs when idle), `update_installing`, `unknown`. |
+| `gateway.root` | Whether the Gateway's root helper runs. |
+| `battery.percent` | 0–100. |
+| `battery.charge` | `charging`, `full`, `paused` (held at the care limit), `unplugged`, `unknown`. |
+| `battery.plugged` | `usb`, `ac`, `wireless`, `dock`, `none`, `unknown`. |
+| `battery.temp_deci_c` | Tenths of a degree Celsius, −500–1000. |
+| `battery.health` | `good`, `overheat`, `dead`, `over_voltage`, `cold`, `failure`, `unknown`. |
+| `battery.cycles` | Optional. Charge cycles, 0–100000. |
+| `battery.care` | `on` (charging stops at the limit), `off`, `unavailable`. |
+| `battery.care_limit_percent` | Only while `care` is `on`: 60–95 in steps of 5. |
+| `memory.total_mb`, `.available_mb` | RAM in MiB, 0–1048576; available ≤ total. |
+| `storage.total_mb`, `.free_mb` | Internal storage in MiB, 0–16777216; free ≤ total. |
+| `radio.service` | `in`, `out`, `emergency`, `off`, `unknown`. Registered on the network is `in`. |
+| `radio.operator` | Optional. The network's display name, 1–32 printable characters (no control characters, `<`, `>`, `&`). |
+| `radio.rat` | `nr`, `nr_nsa`, `lte`, `umts`, `gsm`, `none`, `unknown`. |
+| `radio.level` | Android's bars, 0–4. |
+| `radio.rsrp`, `.rsrq`, `.sinr` | Optional, 4G and 5G only: dBm −156…−31, dB −43…20, dB −23…40. |
+| `radio.roaming` | Whether the SIM roams. |
+| `radio.mobile_data` | Whether Android's mobile data switch is on. |
+| `tether.usb` | `on`, `off`, `failed`, `unknown`. Over USB the daemon normally sees `on`. |
+| `tether.upstream` | What the USB tethering really goes out through now: `cellular`, `wifi`, `none`, `unknown`. |
+| `link.server` | Link Gateway's own pairing with Link: `connected`, `offline`, `unpaired`, `unknown`. |
+| `link.calls`, `link.sms` | `ready`, `not_ready`, `off`, `unknown`. |
+| `link.audio` | `ready`, `needs_permission`, `unknown`. |
+| `link.line` | `idle`, `ringing`, `call`, `texting` (a text being sent), `unknown`. |
+| `switches.silent`, `.reduce_wakes`, `.mute_media` | Link's three device switches: `off`, `applied`, `pending`, `changed` (changed on the Pixel by hand), `unavailable`. |
+| `guard` | As the guard reply: `held`, `remaining_s` 0–900. |
+| `last_action` | Optional, the running or last action: `id` (16 hex), `action` (2.8), `state` `running`, `done`, `failed`; `outcome` optional (2.8); `age_s` since it started, 0–2147483647. |
+
+**Never in a report, a reply or an error:** a phone number, a text, a call or contact, the IMEI, IMSI, ICCID, serial
+number, cell or location, an IP or MAC address, a Wi-Fi name, a Link token, the pairing secret, or free text from
+Android. Only the fixed values above.
+
+### 2.8 Actions
+
+An action is one of these, nothing else. The Pixel checks its own safety rules first, answers at once, then does the
+work; the outcome appears in `last_action`.
+
+| `action` | Body | What the Pixel does | While the guard is held |
+|---|---|---|---|
+| `gateway_restart` | — | Restarts the Gateway's call side, as Link's `restart` (Gateway recovery). | Allowed |
+| `phone_reboot` | — | Restarts the Pixel 2 s after answering. | Refused |
+| `update_check` | — | Checks for a Gateway update now and reads Android's update state again. Never installs Android updates. | Allowed |
+| `charge_limit` | `"care": bool`, `"limit_percent": 60–95 step 5` (only and required with `care: true`) | Battery care, as Link's. | Allowed |
+| `switches` | at least one of `"silent"`, `"reduce_wakes"`, `"mute_media"`: bool | Link's device switches, with the same restore rules. | Allowed |
+| `mobile_reconnect` | — | Airplane mode on for about 3 s and off again, so the SIM registers afresh (Link's `reconnect`). | Refused |
+| `tether_repair` | — | USB tethering off and on again. The USB link drops for a few seconds; the daemon reconnects. | Refused |
+
+Example: `{"op": "action", "action": {"action": "charge_limit", "care": true, "limit_percent": 80}}`.
+
+The immediate `outcome`:
+
+| `outcome` | Meaning |
+|---|---|
+| `accepted` | Started; `id` (16 hex) names it in `last_action`. |
+| `busy_call` | The line isn't idle (`link.line` not `idle`). **Every action is idle-only.** |
+| `busy_guard` | The guard is held and the action would cut mobile data. |
+| `busy_action` | Another action still runs. |
+| `unsupported` | This Pixel or Gateway can't do it (a debug build's update check, no battery-care nodes). |
+| `no_root` | It needs the root helper and that doesn't run. |
+| `failed` | Something else stopped it before it started. |
+
+`last_action.outcome`, when it ended: `done`, `failed`, `no_root`, `unsupported`, and for `update_check` also
+`up_to_date`, `update_waiting`, `update_installing`.
+
+**Two sides, last change wins.** Link also sets battery care and the device switches. The Gateway keeps the newest
+change from either side; a value Link repeats unchanged in its next poll isn't a change.
+
+### 2.9 The failover guard
+
+While the box's internet goes out through the Pixel, the daemon holds the guard: `{"op": "guard", "hold_s": 180}`
+every 60 s, and `hold_s: 0` when the box is back on its own connection. The Pixel keeps it in memory by its monotonic
+clock (a restart drops it), at most 900 s. While it is held the Pixel:
+
+- refuses `phone_reboot`, `mobile_reconnect` and `tether_repair` (`busy_guard`),
+- answers Link's `reconnect` command `busy`, and
+- puts off anything it would do by itself that cuts mobile data or the USB link (airplane mode, a radio restart, its
+  own reboots) until the guard ends.
+
+The daemon releases the guard itself before it repairs the tethering. Without a lease (section 3.3) the daemon can't
+renew it, so it lapses within 180 s.
+
+### 2.10 What the Pixel must do besides
+
+- Keep USB tethering on while *Whombat over USB* is on and a USB host is connected, after a restart too (the root
+  helper does it), so either side can restart and the link comes back by itself.
+- Run the listener before the first unlock (direct boot), so a restart in the night doesn't need a person.
+- Show “Connected to Whombat” and when it last saw a good exchange, and a way to turn it off.
+- Keep *Whombat over USB* independent of Link: the Link pairing, its token and its commands don't depend on it, and
+  turning it off changes nothing for Link.
+
+## 3. The daemon's control socket
+
+### 3.1 The socket
+
+`/run/whombat-link-gateway/control.sock`, a Unix stream socket, HTTP/1.1. The folder is `0750` and the socket
+`0660`, group of the Whombat server; the daemon also checks the caller's `SO_PEERCRED` and answers only the server's
+user. Only the server uses it (Dusty reaches it only through the server's tools, keys and approvals).
+
+Every call is `POST /v1/<op>` with a JSON body of at most 4096 bytes, and **every body carries `secret`**: the
+pairing code's normal form, 32 lowercase hex characters. The daemon keeps a secret only in memory, in a lease, and
+never writes it, logs it or returns it. Replies are JSON, at most 65536 bytes. Request bodies are decoded strictly
+(unknown fields are `400 bad_request`).
+
+| Op | Body | Reply | Look only? |
+|---|---|---|---|
+| `provision` | `secret`, `ttl_s`? | `{"lease": Lease, "phone": Phone}` | No |
+| `renew` | `secret`, `ttl_s`? | `{"lease": Lease}` | No |
+| `forget` | `secret`, `unpair`? | `{"lease": {"state": "none"}, "unpair": "done" \| "unreachable" \| "refused" \| "skipped"}` | No |
+| `status` | `secret` | `Status` | **Yes** |
+| `action` | `secret`, `action` | `{"result": {"outcome": …, "id"?}}` | No |
+| `settings` | `secret`, `failover` | `{"failover": Failover}` | No |
+
+`status` never changes anything: it may read a fresh report from the Pixel, nothing else. It is what Dusty's looks
+use; the other ops are changes.
+
+### 3.2 Shapes
+
+```json
+{"secret": "3f9a0c47b2e81d65a4c39e07d1f2b856", "ttl_s": 600}
+```
+
+- **`Lease`**: `{"state": "active", "expires_in_s": 0–900}` or `{"state": "none"}`.
+- **`Phone`**: `{"state": …, "age_s"?: n, "report"?: Report}`. `state`:
+  `ready` (the last exchange opened; `report` and `age_s`, seconds since it was read, are present),
+  `no_lease` (no active lease for this secret, so the daemon doesn't talk to the Pixel),
+  `absent` (no USB phone, or its USB network has no address yet),
+  `unreachable` (the USB network is up but no valid answer),
+  `not_enabled`, `wrong_key` (the Pixel said `unknown_key` or `bad_box`), `slow_down`.
+- **`Status`**:
+
+```json
+{
+  "v": 1,
+  "lease": {"state": "active", "expires_in_s": 512},
+  "usb": {"state": "ready", "speed_mbps": 5000},
+  "phone": {"state": "ready", "age_s": 4, "report": {"protocol": 1, "...": "the report of 2.7"}},
+  "failover": {
+    "enabled": true, "state": "standby", "readiness": "ready",
+    "primary": "up", "backup": "up", "since_s": 7200,
+    "budget_mb": 2048, "used_mb": 84, "month": "2026-12",
+    "last_outage": {"duration_s": 1380, "used_mb": 84, "ended_s_ago": 3600}
+  }
+}
+```
+
+- **`usb.state`**: `absent` (no USB network interface from a phone), `waiting` (the interface is there without an
+  address yet), `ready`. `speed_mbps` is optional (the USB link's speed).
+- **`failover`** is the daemon's own, persisted (non-secret) and running without the server or Dusty:
+  - `enabled` and `budget_mb` (a monthly limit in MiB, 1–1000000, or `null` for none) are the settings.
+  - `state`: `off` (not enabled), `standby` (on the box's own connection), `active` (going out through the Pixel).
+  - `readiness`, whether a switch would work now: `ready`, `disabled`, `no_phone` (no USB phone), `no_mobile_data`
+    (the Pixel's mobile data is off), `no_service` (the Pixel isn't on a mobile network), `budget_spent`, `checking`
+    (not known yet, such as just after a start or without a report).
+  - `primary` and `backup`: `up`, `down`, `unknown` (the last check through each path).
+  - `since_s`: seconds in the current `state`, by the daemon's monotonic clock.
+  - `used_mb` and `month` (`YYYY-MM`, UTC): data sent and received through the Pixel this calendar month.
+  - `last_outage`, optional: the last time on the backup that ended: how long, how much, how long ago.
+  - When `used_mb` reaches `budget_mb`, the daemon leaves the backup and doesn't use it again until the next month
+    or a higher budget (`readiness: budget_spent`).
+- **`settings`** body: `{"secret": "…", "failover": {"enabled": true, "budget_mb": 2048}}`, both fields required.
+  The daemon saves them before it answers (default before the first save: `enabled: false`, `budget_mb: null`).
+- **`action`** body: `{"secret": "…", "action": Action}` with `Action` as in 2.8.
+
+### 3.3 The lease
+
+The lease is how the server says “this connection is active”. Without one the daemon doesn't talk to the Pixel, so a
+connection removed in Whombat, or a server that stopped, stops the Pixel management within one lease.
+
+- `provision` makes or replaces the lease with this secret for `ttl_s` (60–900, default 600), then reads a report
+  (one exchange) and answers the Pixel's state. It always keeps the lease, also when the Pixel is absent or says the
+  key is wrong, so a box that restarts while the Pixel restarts is fine once the Pixel is back. The server shows the
+  pairing as done only after a `ready`.
+- `renew` extends an active lease with the same secret to `ttl_s` from now, without contacting the Pixel. The server
+  renews every 120 s from the active connection (`LINK_GATEWAY_LEASE.renewEveryS`), whatever Dusty does. A daemon that
+  restarted has no lease: `renew` is then `409 no_lease`, and the server calls `provision`.
+- `forget` ends this secret's lease, and answers the same when there is none (a lease for another secret stays until
+  it expires). With `unpair: true` it first asks the Pixel to forget the pairing with the given secret: `done`,
+  `unreachable`, `refused` (the Pixel said `not_enabled`, `unknown_key` or `bad_box`), or `skipped` when not asked.
+- A call whose `secret` isn't the lease's sees no lease: `status` shows `lease.state: none` and `phone.state:
+  no_lease`; `renew` and `action` are `409 no_lease`.
+
+### 3.4 Errors
+
+`{"error": "<code>"}`, and `retry_after_s` (1–3600) with `slow_down`.
+
+| HTTP | `error` | When |
+|---|---|---|
+| 400 | `bad_request` | Not valid JSON or not the op's shape. |
+| 404 | `not_found` | Another path. |
+| 405 | `method_not_allowed` | Not `POST`. |
+| 413 | `too_large` | Body over 4096 bytes. |
+| 409 | `no_lease` | `renew` or `action` without an active lease for this secret. |
+| 409 | `not_enabled` | `action`: the Pixel has *Whombat over USB* off. |
+| 409 | `wrong_key` | `action`: the Pixel said `unknown_key` or `bad_box`. |
+| 429 | `slow_down` | `action`: the Pixel asked to slow down. |
+| 503 | `phone_unreachable` | `action`: no USB phone, or no valid answer in time. |
+| 503 | `unavailable` | The daemon couldn't do its own part (`settings` couldn't be saved). |
+
+### 3.5 Deadlines
+
+The server waits 2 s for `renew`, `forget` without `unpair`, and `settings`; 8 s for `provision`, `status`,
+`action` and `forget` with `unpair`. The daemon reads a fresh report for `status` when its last one is over 15 s
+old, and every 30 s while a lease is active; it never runs more than one exchange per call.
+
+## 4. Names to rely on
+
+**TypeScript** (`packages/core/src/domain/link-gateway.ts`): `LINK_GATEWAY_PROTOCOL_VERSION`,
+`LINK_GATEWAY_USB_PORT`, `LINK_GATEWAY_PHONE_PATHS`, `LINK_GATEWAY_CONTROL_SOCKET`, `LINK_GATEWAY_CONTROL_PATHS`,
+`LINK_GATEWAY_LOOK_OPS`, `LINK_GATEWAY_LEASE`, `LINK_GATEWAY_GUARD`, `LINK_GATEWAY_LIMITS`,
+`LINK_GATEWAY_ACTION_RULES`, `normalizeLinkGatewayPairingCode`, `formatLinkGatewayPairingCode`,
+`LinkGatewaySecret`, `LinkGatewayReport`, `LinkGatewayAction`, `LinkGatewayActionResult`, `LinkGatewayPhoneRequest`,
+`LinkGatewayPhoneReply`, `LinkGatewayChallengeRequest`, `LinkGatewayChallengeReply`, `LinkGatewayExchangeRequest`,
+`LinkGatewayExchangeReply`, `LinkGatewayPhoneError`, `LinkGatewayControlRequest` (one schema per op in
+`LINK_GATEWAY_CONTROL_REQUESTS`), `LinkGatewayControlReply` (`LINK_GATEWAY_CONTROL_REPLIES`), `LinkGatewayStatus`,
+`LinkGatewayFailover`, `LinkGatewayControlError`, `LINK_GATEWAY_CONTROL_ERROR_STATUS`.
+
+**Go** (`github.com/CybexBV/whombat/appliance/network/linkgateway/peer`): `Port`, `ProtocolVersion`, `Secret`,
+`ParseCode`, `Secret.Code`, `Secret.Hex`, `Secret.KeyID`, `Link`, `NewClient`, `Client.Status`, `Client.Guard`,
+`Client.Action`, `Client.Unpair`, `Client.Close`, `Report`, `Action`, `ActionResult`, `GuardState`, `PhoneError` and
+the sentinels `ErrNotEnabled`, `ErrUnknownKey`, `ErrBadBox`, `ErrStaleChallenge`, `ErrSlowDown`, `ErrRefused`,
+`ErrBadReply`, `ErrUnreachable`. The phone side of the protocol for tests is `peer/peertest` (`peertest.Phone`).
+
+## 5. Choices
+
+| Choice | Why |
+|---|---|
+| The Pixel makes the secret and the owner types it into Whombat. | The opt-in happens on the Pixel, and the secret never crosses a network: no QR, clipboard or ADB. |
+| 128 bits, no check digit. | Enough against guessing; a typo shows as `unknown_key` without contacting anything but the Pixel. |
+| A challenge from the Pixel and a nonce from the daemon in every key. | Replay and nonce reuse need both sides to repeat; no counters to keep across restarts, no clock. |
+| AES-GCM boxes over plain HTTP, no TLS. | Two parties and one shared secret: TLS would add certificates to pin and nothing the boxes don't give. |
+| The daemon holds the secret only in a lease the server renews. | The box keeps no key of its own on disk, and removing the connection stops the management at once. |
+| Every action is idle-only and runs after the answer. | A call is never cut, and a slow action never holds the socket; the next report says how it went. |
+| Failover settings are the daemon's own and persisted. | The backup must work while the server or Dusty is down. |
+| The Pixel answers in the version the request names. | One fixed vocabulary per version: a reply is valid or it isn't. |
+
+## 6. Vectors and examples
+
+`appliance/network/linkgateway/peer/testdata/`:
+
+- `vectors.json`: codes that parse (and to what) and codes that don't; for a fixed secret, challenge and nonce the
+  `key_id`, both keys, both additional data strings, a request and a reply box; and boxes that must not open (wrong
+  secret, reflected, another challenge, another nonce, a flipped bit).
+- `phone-messages.json`: valid and invalid phone-side messages (challenge, exchange, errors, every request and reply
+  kind, a full report).
+- `control-messages.json`: valid and invalid bodies and replies of the control socket, per op.
+
+The Go tests check all three against the Go code; the core tests check the two message files against the Zod
+schemas, so both sides read the same examples. An Android test should open `vectors.json` the same way.
+
+## 7. Versions
+
+`v` in every envelope and `protocol` in the report are `1`. A change that a v1 side can't read is v2: the daemon asks
+in the version it speaks and the Pixel answers in that version or with `unsupported_version`.
