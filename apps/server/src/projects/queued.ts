@@ -7,6 +7,7 @@ import type { Db, Tx } from '../db/client';
 import { type ProjectRow, plans, projects } from '../db/schema/index';
 import { lockPlanRow, type PlanRow } from '../domain/plans';
 import { iso } from '../lib/time';
+import { onT3Project } from './reads';
 import { billingHeld, projectOfPlan } from './record';
 import { roadmapApproved } from './roadmap';
 
@@ -133,8 +134,7 @@ export async function queueSlots(
     .where(
       and(
         eq(projects.burrowId, scope.burrowId),
-        eq(projects.connectionId, scope.connectionId),
-        eq(projects.t3ProjectId, scope.t3ProjectId),
+        onT3Project(scope),
         isNull(projects.endedAt),
         inArray(projects.state, ['running', 'paused']),
       ),

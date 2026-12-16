@@ -8,6 +8,7 @@ import { burrows, catalogConnections, codeProjects, events, plans } from '../db/
 import { draftRoadmap, writeBrief } from '../projects/commands';
 import { createProject } from '../projects/create';
 import { roadmapFingerprints } from '../projects/queued';
+import { openWorkOnT3 } from '../projects/reads';
 import { loadProject } from '../projects/record';
 import { IDS } from '../seed/test-world';
 import { useTestServer } from '../test/harness';
@@ -109,6 +110,15 @@ async function board() {
       .where(eq(codeProjects.id, codeProjectId));
   return { codeProjectId, conversationId, draft, approve, save };
 }
+
+it('keeps work on identically named T3 projects on separate connections apart', async () => {
+  const b = await board();
+  const idea = await b.draft('Local changes');
+  const work = (id: string) =>
+    openWorkOnT3(db(), t.burrowId, { connectionId: id, t3ProjectId: b.codeProjectId });
+  expect(await work(connectionId)).toMatchObject([{ id: idea.projectId }]);
+  expect(await work(newId('connection'))).toEqual([]);
+});
 
 it('carries a specific approval from the board to the watcher and drops the running idea', async () => {
   const b = await board();

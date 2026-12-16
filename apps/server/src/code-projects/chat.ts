@@ -247,7 +247,7 @@ export async function projectChatTopic(
   const window = dayWindowOf(opts.now, opts.timeZone);
   const [person, open, handed, today, memorySource] = await Promise.all([
     conversation.dmPersonId ? loadPrincipalRow(db, conversation.dmPersonId) : undefined,
-    openProjectsWhere(db, project.burrowId, { t3ProjectId: project.t3ProjectId }, TOPIC_NAMES_MAX * 4),
+    openProjectsWhere(db, project.burrowId, project, TOPIC_NAMES_MAX * 4),
     handedTitles(db, project.id),
     withinWait(
       (async () =>

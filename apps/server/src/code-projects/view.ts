@@ -1366,7 +1366,7 @@ export async function codeProjectView(
       loadNumbersSnapshot(services, burrowId, repoRefs, window, betaBox),
       settledCount(db, burrowId, current.id, window),
       settledTodayPromise,
-      finishedOnT3(db, burrowId, current.t3ProjectId, window.todayStart),
+      finishedOnT3(db, burrowId, current, window.todayStart),
       visibleIdeas(db, current),
       settleLineOf(services, burrowId, current.id, window, { settled: settledTodayPromise }),
     ]);

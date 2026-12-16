@@ -1,4 +1,4 @@
-import { type ProjectBriefing, projectsOn } from '@whombat/core';
+import { changeTitle, type ProjectBriefing, projectsOn } from '@whombat/core';
 import { and, eq, gt, inArray, isNull, lte, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { defineCommand } from '../commit/types';
@@ -104,7 +104,7 @@ export const visitProjects = defineCommand({
         const update = get(id);
         update.landed = change.landed;
         update.beta = inBeta.has(id) ? change.beta : 0;
-        update.title ??= change.title;
+        update.title ??= changeTitle(null, change.title).slice(0, 300);
       }
     }
     await tx
