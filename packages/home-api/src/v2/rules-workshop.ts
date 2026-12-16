@@ -605,13 +605,16 @@ const fitsSlots = (t: { body: Body; params: readonly TemplateParam[] }, ctx: z.R
 };
 const TemplateParams = z.array(TemplateParam).max(TEMPLATE_PARAMS_MAX);
 
+/** Origin shared by saved templates and their summaries. */
+export const SAVED_TEMPLATE_ORIGIN = 'household' as const;
+
 /** A template in full. The box's own (`built_in`) are not changed or removed here. */
 export const WorkshopTemplate = z
   .strictObject({
     template: TemplateId,
     name: Name,
     about: AboutText,
-    origin: z.enum(['built_in', 'household']),
+    origin: z.enum(['built_in', SAVED_TEMPLATE_ORIGIN]),
     body: StepsBody,
     params: TemplateParams,
     revision: WorkshopRevision,
@@ -624,7 +627,7 @@ const TemplateSummary = z.strictObject({
   template: TemplateId,
   name: Name,
   about: AboutText,
-  origin: z.enum(['built_in', 'household']),
+  origin: z.enum(['built_in', SAVED_TEMPLATE_ORIGIN]),
   params: z
     .array(
       z.strictObject({
