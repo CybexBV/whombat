@@ -194,14 +194,18 @@ func mustSymlink(t *testing.T, target, link string) {
 }
 
 // fakeIPRunner models real Linux iproute2: forbids route flush/replace, enforces exclusive add
-// (File exists), exact-match del (No such process), missing custom tables, and raw rule JSON.
+// (File exists), exact-match del (No such process), missing custom tables, and raw rule JSON
+// kept per family. A del without a metric matches any metric, and IPv6 routes added without
+// one get the kernel's 1024.
 type fakeIPRunner struct {
 	mu                 sync.Mutex
 	calls              []string
 	v4Routes, v6Routes map[string][]ipRouteJSON
-	rules              []map[string]any
+	rules, rules6      []map[string]any
 	v4Addrs, v6Addrs   map[string][]ipAddrLinkJSON
 	ipv6Disabled       bool
+	// fail answers commands starting with a key with its value as the error message.
+	fail map[string]string
 }
 
 func newFakeIPRunner() *fakeIPRunner {
@@ -233,6 +237,11 @@ func (r *fakeIPRunner) Run(_ context.Context, _ string, args ...string) ([]byte,
 	r.calls = append(r.calls, key)
 	if args[0] == "-6" && r.ipv6Disabled {
 		return nil, []byte("RTNETLINK answers: Address family not supported by protocol"), errors.New("exit status 2")
+	}
+	for prefix, msg := range r.fail {
+		if strings.HasPrefix(key, prefix) {
+			return nil, []byte(msg), errors.New("exit status 2")
+		}
 	}
 	rest := args[1:]
 	if rest[0] == "-j" {
@@ -269,6 +278,9 @@ func (r *fakeIPRunner) Run(_ context.Context, _ string, args ...string) ([]byte,
 			return b, nil, nil
 		case "add":
 			rt, table := parseFakeRouteArgs(rest[2:])
+			if args[0] == "-6" && rt.Metric == 0 {
+				rt.Metric = 1024
+			}
 			if slices.ContainsFunc(tm[table], func(e ipRouteJSON) bool { return e.Dst == rt.Dst && e.Metric == rt.Metric }) {
 				return nil, []byte("RTNETLINK answers: File exists"), errors.New("exit status 2")
 			}
@@ -278,7 +290,7 @@ func (r *fakeIPRunner) Run(_ context.Context, _ string, args ...string) ([]byte,
 			target, table := parseFakeRouteArgs(rest[2:])
 			for i, rt := range tm[table] {
 				if rt.Type == target.Type && rt.Dst == target.Dst && rt.Gateway == target.Gateway &&
-					rt.Dev == target.Dev && rt.Metric == target.Metric && rt.Protocol == target.Protocol &&
+					rt.Dev == target.Dev && (target.Metric == 0 || rt.Metric == target.Metric) && rt.Protocol == target.Protocol &&
 					(target.PrefSrc == "" || rt.PrefSrc == target.PrefSrc) {
 					tm[table] = slices.Delete(tm[table], i, i+1)
 					return nil, nil, nil
@@ -289,18 +301,24 @@ func (r *fakeIPRunner) Run(_ context.Context, _ string, args ...string) ([]byte,
 			return nil, []byte("forbidden verb: " + rest[1]), fmt.Errorf("forbidden ip route verb: %s", rest[1])
 		}
 	case "rule":
+		rules := &r.rules
+		if args[0] == "-6" {
+			rules = &r.rules6
+		}
 		switch rest[1] {
 		case "show":
-			b, _ := json.Marshal(r.rules)
+			b, _ := json.Marshal(*rules)
 			return b, nil, nil
 		case "add":
-			r.rules = append(r.rules, parseFakeRuleArgs(rest[2:]))
+			*rules = append(*rules, parseFakeRuleArgs(rest[2:]))
 			return nil, nil, nil
 		case "del":
 			t := parseFakeRuleArgs(rest[2:])
-			for i, cur := range r.rules {
-				if cur["priority"] == t["priority"] && cur["oif"] == t["oif"] && cur["table"] == t["table"] && cur["fwmark"] == nil && cur["not"] == nil {
-					r.rules = slices.Delete(r.rules, i, i+1)
+			for i, cur := range *rules {
+				if cur["priority"] == t["priority"] && cur["oif"] == t["oif"] && cur["table"] == t["table"] &&
+					cur["suppress_prefixlen"] == t["suppress_prefixlen"] && (t["protocol"] == nil || cur["protocol"] == t["protocol"]) &&
+					cur["fwmark"] == nil && cur["not"] == nil {
+					*rules = slices.Delete(*rules, i, i+1)
 					return nil, nil, nil
 				}
 			}
@@ -347,6 +365,10 @@ func parseFakeRouteArgs(args []string) (rt ipRouteJSON, table string) {
 			table = args[i]
 		case "onlink":
 			rt.Flags = append(rt.Flags, "onlink")
+		default:
+			if rt.Dst == "" && strings.Contains(args[i], "/") {
+				rt.Dst = args[i]
+			}
 		}
 	}
 	return rt, table
@@ -365,6 +387,12 @@ func parseFakeRuleArgs(args []string) map[string]any {
 		case "lookup":
 			i++
 			m["table"] = args[i]
+		case "suppress_prefixlength":
+			i++
+			m["suppress_prefixlen"], _ = strconv.Atoi(args[i])
+		case "protocol":
+			i++
+			m["protocol"] = args[i]
 		}
 	}
 	return m

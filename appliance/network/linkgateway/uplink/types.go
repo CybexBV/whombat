@@ -266,6 +266,7 @@ type CleanupReport struct {
 	CorruptStateFile   bool     `json:"corruptStateFile,omitempty"`
 	RemovedIPv4Routes  int      `json:"removedIpv4Routes"`
 	RemovedIPv6Routes  int      `json:"removedIpv6Routes"`
+	RemovedHomeRoutes  int      `json:"removedHomeRoutes"`
 	RemovedPolicyRules int      `json:"removedPolicyRules"`
 	RevertedDNSLinks   []string `json:"revertedDnsLinks,omitempty"`
 	SkippedDNSLinks    []string `json:"skippedDnsLinks,omitempty"`
@@ -274,7 +275,7 @@ type CleanupReport struct {
 
 func (r CleanupReport) WasDirty() bool {
 	return r.HadStateFile || r.CorruptStateFile || r.RemovedIPv4Routes > 0 ||
-		r.RemovedIPv6Routes > 0 || r.RemovedPolicyRules > 0 || len(r.RevertedDNSLinks) > 0 || r.StateFileRemoved
+		r.RemovedIPv6Routes > 0 || r.RemovedHomeRoutes > 0 || r.RemovedPolicyRules > 0 || len(r.RevertedDNSLinks) > 0 || r.StateFileRemoved
 }
 
 type HostSafetyStatus struct {
@@ -358,7 +359,8 @@ func (c Config) validate() error {
 	if c.RouteProtocol <= 16 || c.RouteProtocol >= 255 || slices.Contains(reservedRouteProtos, c.RouteProtocol) {
 		return fmt.Errorf("%w: RouteProtocol %d must be unassigned in 17..254", ErrInvalidConfig, c.RouteProtocol)
 	}
-	if c.USBRouteTable <= 0 || c.USBRouteTable == tailscaleRouteTable || (c.USBRouteTable >= 253 && c.USBRouteTable <= 255) {
+	if c.USBRouteTable <= 0 || c.USBRouteTable == tailscaleRouteTable || c.USBRouteTable == homeRouteTable ||
+		(c.USBRouteTable >= 253 && c.USBRouteTable <= 255) {
 		return fmt.Errorf("%w: USBRouteTable %d conflicts with reserved or Tailscale tables", ErrInvalidConfig, c.USBRouteTable)
 	}
 	if c.USBRulePriority <= 0 || c.USBRulePriority >= ownNetworksRulePrio {

@@ -30,8 +30,13 @@
 //     add`, never replace) owned metric-50 proto-242 IPv4 default (`onlink`) and optional IPv6
 //     unreachable default (skipped if IPv6 unavailable); sets USB runtime DNS via org.freedesktop.network1
 //     (phone gateway when appropriate + explicit public backstops, ~. and ~whombat.com, DefaultRoute=true).
+//     Before the default routes it points the private ranges (10/8, 172.16/12, 192.168/16, 100.64/10,
+//     fc00::/7) at the primary's own router in table 45679, asked after Tailscale's rules (home.go), so
+//     other home networks stay reachable. Call SyncHomeRoutes(ctx) periodically while active to follow
+//     the primary (DHCP renewal, cable plugged or pulled, routes dropped by networkd).
 //  6. Deactivation: Call Deactivate(ctx, opts) to revert USB DNS, delete only exact recorded routes
-//     (never flush), and remove the USB oif rule unless opts.KeepUSBRule is set on a live companion.
+//     (never flush), remove the home rules and routes once the default routes are gone, and remove the
+//     USB oif rule unless opts.KeepUSBRule is set on a live companion.
 //
 // # System Dependencies
 //
