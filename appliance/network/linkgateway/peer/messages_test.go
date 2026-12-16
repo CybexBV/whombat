@@ -170,6 +170,7 @@ func buildPhoneMessages(t *testing.T) msgFile {
 		{"markup in the operator", []any{"radio.operator", "<b>Example</b>"}},
 		{"a line break in the operator", []any{"radio.operator", "Example\nMobile"}},
 		{"a patch level that isn't a date", []any{"device.patch", "2026-13-40"}},
+		{"the 30th of February", []any{"device.patch", "2026-02-30"}},
 		{"an Android build string", []any{"device.android", "CP4A.261205.008"}},
 		{"a model with markup", []any{"device.model", "<Pixel>"}},
 		{"protocol 2", []any{"protocol", 2}},

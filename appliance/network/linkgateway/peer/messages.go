@@ -357,7 +357,7 @@ func (g GuardState) Validate() error {
 	return nil
 }
 
-// Validate checks a reply and that it answers a request with this op.
+// ValidateFor checks a reply and that it answers a request with this op.
 func (m Reply) ValidateFor(op string) error {
 	fields := 0
 	for _, set := range []bool{m.Report != nil, m.Guard != nil, m.Result != nil, m.Done != nil, m.Error != ""} {

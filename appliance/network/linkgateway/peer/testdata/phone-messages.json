@@ -1633,6 +1633,74 @@
     },
     {
       "kind": "report",
+      "why": "the 30th of February",
+      "message": {
+        "battery": {
+          "care": "on",
+          "care_limit_percent": 80,
+          "charge": "paused",
+          "cycles": 312,
+          "health": "good",
+          "percent": 79,
+          "plugged": "usb",
+          "temp_deci_c": 264
+        },
+        "device": {
+          "android": "17",
+          "model": "Pixel 9 Pro XL",
+          "patch": "2026-02-30",
+          "system_update": "up_to_date"
+        },
+        "gateway": {
+          "root": true,
+          "update": "up_to_date",
+          "version": "0.19.0"
+        },
+        "guard": {
+          "held": false,
+          "remaining_s": 0
+        },
+        "link": {
+          "audio": "ready",
+          "calls": "ready",
+          "line": "idle",
+          "server": "connected",
+          "sms": "ready"
+        },
+        "memory": {
+          "available_mb": 6210,
+          "total_mb": 15872
+        },
+        "protocol": 1,
+        "radio": {
+          "level": 3,
+          "mobile_data": true,
+          "operator": "Example Mobile",
+          "rat": "nr_nsa",
+          "roaming": false,
+          "rsrp": -98,
+          "rsrq": -11,
+          "service": "in",
+          "sinr": 9
+        },
+        "storage": {
+          "free_mb": 181003,
+          "total_mb": 244140
+        },
+        "switches": {
+          "mute_media": "off",
+          "reduce_wakes": "applied",
+          "silent": "applied"
+        },
+        "tether": {
+          "upstream": "wifi",
+          "usb": "on"
+        },
+        "uptime_s": 86400
+      }
+    },
+    {
+      "kind": "report",
       "why": "an Android build string",
       "message": {
         "battery": {
