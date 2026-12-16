@@ -3,11 +3,10 @@
  * to read — T3 Code's council with the skill that decides who sits and how it runs, and why when T3 Code's choices are
  * missing.
  */
-import { ApiError, COUNCIL_SETUP_WORDS, PROBLEM_WORDS } from '@whombat/client';
+import { COUNCIL_SETUP_WORDS } from '@whombat/client';
 import { api, type CouncilSetupResponse } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
 import { createCouncilSetupFixtures } from '../fixtures/councilSetups';
-import { councilActionProblem, olderWhombat } from './council';
 import { councilPartView } from './councilSetups';
 
 const now = () => new Date('2026-11-05T12:00:00Z');
@@ -73,22 +72,5 @@ describe('the Council part', () => {
     const { council } = councilPartView({ ...data, options }, 'Neo');
     expect(council.seats.map((s) => s.available)).toEqual([true, true, false, true]);
     expect(council.note).toBe(COUNCIL_SETUP_WORDS.notAvailable);
-  });
-});
-
-describe('when the council can’t be read', () => {
-  it('says an older Whombat needs an update, and keeps the server’s own words', () => {
-    const older = new ApiError(
-      404,
-      'unknown',
-      'No operation councils.setup',
-      { error: { code: 'unknown_op', message: 'No operation councils.setup' } },
-      'councils.setup',
-    );
-    expect(olderWhombat(older)).toBe(true);
-    expect(councilActionProblem(older)).toBe(PROBLEM_WORDS.whombatUpdate);
-    const refused = new ApiError(400, 'validation_failed', 'T3 Code didn’t answer.', null, 'councils.setup');
-    expect(olderWhombat(refused)).toBe(false);
-    expect(councilActionProblem(refused)).toBe('T3 Code didn’t answer.');
   });
 });

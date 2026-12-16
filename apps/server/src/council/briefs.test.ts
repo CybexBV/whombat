@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { lateBrief, leadBrief, memberTitle, roundOfTitle, tellBrief } from './briefs';
+import { roundOfTitle } from '../t3code/council-threads';
+import { lateBrief, leadBrief, memberTitle, tellBrief } from './briefs';
 
 const SEATS = [
   {
@@ -138,19 +139,5 @@ describe('titles', () => {
       round: 2,
       label: 'Claude Fable 5.2',
     });
-    expect(roundOfTitle('Dusty - Council · GPT 6.1 Sol · look 1')).toMatchObject({
-      stage: 'research',
-      round: 1,
-    });
-    expect(roundOfTitle('Council · Muse · check 3')).toMatchObject({
-      stage: 'check',
-      round: 3,
-      label: 'Muse',
-    });
-  });
-
-  it('reads nothing from a title the lead made up', () => {
-    expect(roundOfTitle('Council R1 review (Muse)')).toBeNull();
-    expect(roundOfTitle('Design review')).toBeNull();
   });
 });

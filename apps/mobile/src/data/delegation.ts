@@ -2,11 +2,9 @@
  * The delegation card on the phone (Whombat docs/decisions/delegate.md): what a row needs to draw it whole — the shared
  * view (`delegationCardView`, so the web says the same), which tasks start after another, each task's pictures of what
  * changed and its ⋯ menu, the ticks and the AIs the person chose that the server hasn't sent back yet, the AI menu's
- * heading and model rows, and when the working tasks' times next change. Pure.
+ * heading, and when the working tasks' times next change. Pure.
  */
 import {
-  type ChatModelRow,
-  type DelegationAiMenuView,
   type DelegationCardView,
   type DelegationTaskView,
   delegationAiWords,
@@ -18,8 +16,8 @@ import {
 import type { Attachment, DelegationAi, DelegationCard } from '@whombat/core';
 import { nextElapsedTick, TASK_SECONDS_BELOW_MS } from '../lib/elapsed';
 import { type CardPicture, cardPictures } from './cardPictures';
-import { olderWhombat } from './council';
 import { type NativeMenuItem, type NativeMenuSpec, plainMenu } from './nativeMenu';
+import { olderWhombat } from './olderWhombat';
 
 /** A `delegation` card as its row draws it. */
 export interface DelegationItem {
@@ -171,20 +169,6 @@ export function delegationAiHeading(
     subtitle: view.picked ? DELEGATION_AI_WORDS.allCount(view.aiShared, view.picked) : null,
     first: DELEGATION_AI_WORDS.t3Default,
   };
-}
-
-/** The menu's models as the chat's model rows draw them: the default first (id null), then each with its company. */
-export function delegationAiModelRows(menu: DelegationAiMenuView, first: string): ChatModelRow[] {
-  return [
-    { id: null, label: first, description: null, isDefault: false, picked: menu.selected === '' },
-    ...menu.models.map((m) => ({
-      id: m.key,
-      label: m.label,
-      description: m.provider,
-      isDefault: false,
-      picked: m.key === menu.selected,
-    })),
-  ];
 }
 
 /**

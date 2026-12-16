@@ -9,9 +9,9 @@ import { afterPersonsStop } from '../delegate/run';
 import { conflict, forbidden } from '../lib/errors';
 import { commitAs } from '../routes/burrows';
 import { type RouteDef, route } from '../routes/define';
-import { providerOptions } from './members';
+import { providerOptions, t3Providers } from '../t3code/providers';
 import { stopByPerson } from './run';
-import { councilSetupView, resetCouncilSetup, saveCouncilSetup, t3Providers } from './setups';
+import { councilSetupView, resetCouncilSetup, saveCouncilSetup } from './setups';
 
 const personOnly = (kind: string) => {
   if (kind !== 'person') throw forbidden('Only you decide on your council.');

@@ -17,6 +17,7 @@ import { loadPrincipalRow, toActor } from '../read/principals';
 import { markFinanceFiles } from '../runtime/finance-mark';
 import { dropMessageNotifications } from './message-edits';
 import { postMessage } from './messages';
+import { DEFAULT_PLAN_TEXT } from './plans';
 
 export { cardNews } from './card-news';
 
@@ -175,9 +176,6 @@ export async function placeCard(
   } else await removeEmptied(ctx, row);
   return posted.id;
 }
-
-/** Default intro line `makePlan` writes when a plan card is first posted. */
-export const DEFAULT_PLAN_TEXT = 'Here’s the plan.';
 
 /**
  * Moves a project's live plan card to the end of its thread when later messages buried it (so a redrafted roadmap or a

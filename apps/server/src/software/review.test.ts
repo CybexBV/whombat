@@ -1,12 +1,12 @@
 import type { SoftwareKindSetup } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
 import { STUB_PROVIDERS } from '../connections/testing/t3code-stub';
-import { providersOf } from '../council/members';
 import { PLAN_WAIT_MARKER } from '../t3code/brief';
-import { includeModels } from './capabilities';
+import { includeModels } from '../t3code/capabilities';
+import { providersOf } from '../t3code/providers';
+import { reviewEvidence, reviewsPassed, withoutReviewEvidence } from '../t3code/review-evidence';
 import { blockedOf, type T3Caps } from './choose';
 import { REVIEWERS_MARK, reviewLines, withReviewers } from './review';
-import { reviewEvidence, reviewsPassed, withoutReviewEvidence } from './review-evidence';
 
 const body = { providers: STUB_PROVIDERS };
 const caps: T3Caps = { providers: providersOf(body), blocked: blockedOf(body) };

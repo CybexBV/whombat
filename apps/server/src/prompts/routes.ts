@@ -9,14 +9,12 @@ import {
   type PromptProjectsResponse,
   type UsePromptResponse,
 } from '@whombat/core';
-import { chosenAi } from '../council/members';
-import { councilConnection } from '../council/run';
-import { t3Providers } from '../council/setups';
 import { forbidden, notFound } from '../lib/errors';
 import { commitAs } from '../routes/burrows';
 import { type RouteDef, route } from '../routes/define';
 import type { Services } from '../services';
 import { knownProjects } from '../t3code/project-repo';
+import { chosenAi, managedT3Connection, t3Providers } from '../t3code/providers';
 import type { PromptLaunchAi } from './brief';
 import {
   createPrompt,
@@ -52,7 +50,7 @@ async function resolveLaunchAi(
 
 /** The projects a prompt can run on, by title; null with the reason when T3 Code can't be asked. */
 export async function promptProjects(services: Services, burrowId: string): Promise<PromptProjectsResponse> {
-  const connection = await councilConnection(services.db, burrowId);
+  const connection = await managedT3Connection(services.db, burrowId);
   if (!connection) return { projects: null, t3: 'not_connected' };
   try {
     // Kept a minute: the picker opens at once but stays current.
@@ -75,7 +73,7 @@ export const promptRoutes: RouteDef[] = [
     personOnly(access.principal.kind);
     const [prompts, connection] = await Promise.all([
       listPrompts(services.db, access.burrow.id),
-      councilConnection(services.db, access.burrow.id),
+      managedT3Connection(services.db, access.burrow.id),
     ]);
     return { prompts, t3Connected: connection !== null, goOn: true };
   }),
@@ -101,7 +99,7 @@ export const promptRoutes: RouteDef[] = [
   }),
   route(api.prompts.parts, async ({ services, access, query }) => {
     personOnly(access.principal.kind);
-    const connection = await councilConnection(services.db, access.burrow.id);
+    const connection = await managedT3Connection(services.db, access.burrow.id);
     const row = await partsRow(services.db, access.burrow.id, query.projectId);
     return partsView(row, services.clock(), connection ? 'ready' : 'not_connected');
   }),
@@ -109,7 +107,7 @@ export const promptRoutes: RouteDef[] = [
     personOnly(ctx.access.principal.kind);
     const { services } = ctx;
     const burrowId = ctx.access.burrow.id;
-    const connection = await councilConnection(services.db, burrowId);
+    const connection = await managedT3Connection(services.db, burrowId);
     if (!connection)
       return partsView(
         await partsRow(services.db, burrowId, ctx.body.projectId),

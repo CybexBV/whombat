@@ -18,14 +18,16 @@ import {
 import { eq } from 'drizzle-orm';
 import { softwareForPlace } from '../code-projects/settings-overrides';
 import { loadCouncil, loadMembers, roundIn } from '../council/commands';
-import { oneSeat, providersOf, type T3Provider } from '../council/members';
-import { councilConnection, findProject, t3Projects } from '../council/run';
+import { oneSeat } from '../council/members';
+import { findProject } from '../council/run';
 import type { CouncilRow, CouncilSeat } from '../db/schema/index';
 import { messages } from '../db/schema/index';
 import { ApiError, conflict } from '../lib/errors';
 import type { ToolContext, ToolHandler } from '../mcp/tools';
 import { choiceLine, chooseBuilder, t3Caps } from '../software/choose';
 import { modelsOf } from '../software/setup';
+import { t3Projects } from '../t3code/project-repo';
+import { managedT3Connection, providersOf, type T3Provider } from '../t3code/providers';
 import { callT3 } from '../things/kinds/business/t3code';
 import { ownTurn } from '../vault/self-serve';
 import { mergeOnCard } from './card';
@@ -110,7 +112,7 @@ function conflictText(err: unknown): { reason: Refusal['reason']; message: strin
  */
 async function specsOf(
   ctx: ToolContext,
-  connection: NonNullable<Awaited<ReturnType<typeof councilConnection>>>,
+  connection: NonNullable<Awaited<ReturnType<typeof managedT3Connection>>>,
   tasks: readonly DelegateTaskInput[],
   builder: CouncilSeat | null = null,
   /** T3 Code's project the tasks work in: its code project's own choices come before Settings'. */
@@ -248,7 +250,7 @@ const delegateOffer: ToolHandler<'delegate_offer'> = async (ctx, input): Promise
   const { services } = ctx;
   const turn = await ownTurn(services.db, ctx);
   if (!turn) return refuse('unavailable', 'Tasks are handed to T3 Code only in a turn for the person.');
-  const connection = await councilConnection(services.db, ctx.burrowId);
+  const connection = await managedT3Connection(services.db, ctx.burrowId);
   if (!connection)
     return refuse(
       'no_t3',
@@ -374,7 +376,7 @@ const delegateUpdate: ToolHandler<'delegate_update'> = async (ctx, input): Promi
   const { services } = ctx;
   const d = await ownDelegation(ctx, input.delegationId);
   if (!d) return refuse('not_found', 'That delegation isn’t in this conversation.');
-  const connection = await councilConnection(services.db, ctx.burrowId);
+  const connection = await managedT3Connection(services.db, ctx.burrowId);
   if (
     !connection &&
     (input.add?.some((t) => t.provider) || input.start || input.retry?.length || input.send?.length)

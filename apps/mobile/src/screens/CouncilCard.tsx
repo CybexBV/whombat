@@ -13,8 +13,9 @@ import { api } from '@whombat/core';
 import { useEffect, useMemo, useState } from 'react';
 import { Alert } from 'react-native';
 import { useBurrowBase } from '../data/BurrowProvider';
-import { type CouncilItem, councilActionProblem, councilNextTick } from '../data/council';
+import { type CouncilItem, councilNextTick } from '../data/council';
 import type { FileAccess } from '../data/fileAccess';
+import { olderWhombatProblem } from '../data/olderWhombat';
 import type { MessageFileActions } from '../data/useFiles';
 import { useI18n } from '../i18n';
 import { useAppNavigation } from '../navigation/hooks';
@@ -68,7 +69,7 @@ export function CouncilCard({
     for (const id of ['messages.list', 'messages.thread'])
       void qc.invalidateQueries({ queryKey: queryKeys.scope(id, { burrow: slug }) });
   };
-  const failed = (error: unknown) => showFailure(councilActionProblem(error, rawLocale), rawLocale);
+  const failed = (error: unknown) => showFailure(olderWhombatProblem(error, rawLocale), rawLocale);
   const stop = useApiMutation(api.councils.stop, { onSuccess: done, onError: failed });
   const input = { params: { burrow: slug }, body: { councilId: item.councilId } };
   const ask = councilWordsHere.stopAsk;

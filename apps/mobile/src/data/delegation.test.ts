@@ -8,8 +8,6 @@ import {
   ApiError,
   DELEGATION_AI_WORDS,
   DELEGATION_WORDS,
-  delegationAiDraft,
-  delegationAiMenu,
   delegationCardView,
   PROBLEM_WORDS,
 } from '@whombat/client';
@@ -17,7 +15,6 @@ import type { Attachment, DelegationCard, Message } from '@whombat/core';
 import { DM_DUSTY_MESSAGES } from '@whombat/fixtures';
 import { describe, expect, it } from 'vitest';
 import {
-  DELEGATION_AI_OPTIONS,
   DELEGATION_SHOT_ATTACHMENT,
   DELEGATION_TASKS,
   type DelegationFixtureStage,
@@ -28,7 +25,6 @@ import {
   delegationActionProblem,
   delegationAfter,
   delegationAiHeading,
-  delegationAiModelRows,
   delegationItem,
   delegationNextTick,
   delegationTaskMenu,
@@ -149,18 +145,6 @@ describe('the AI on the checklist', () => {
     expect(every.title).toBe(DELEGATION_AI_WORDS.allTitle);
     expect(every.subtitle).toBe(DELEGATION_AI_WORDS.allCount(4, 5));
     expect(every.first).toBe(DELEGATION_AI_WORDS.t3Default);
-  });
-
-  it('lists the default first, then each model with its company, the chosen one picked', () => {
-    const current = cardAt('offer').tasks.find((t) => t.id === DELEGATION_TASKS.group)?.ai ?? null;
-    const menu = delegationAiMenu(DELEGATION_AI_OPTIONS, delegationAiDraft(current), current);
-    const rows = delegationAiModelRows(menu, DELEGATION_AI_WORDS.sameAsOthers);
-    expect(rows[0]).toMatchObject({ id: null, label: DELEGATION_AI_WORDS.sameAsOthers, picked: false });
-    expect(rows.map((r) => r.label)).toContain('Claude Sonnet 5.5');
-    expect(rows.find((r) => r.label === 'GPT 6.1 Sol')?.description).toBe('Codex');
-    expect(rows.filter((r) => r.picked).map((r) => r.id)).toEqual(['claudeAgent/claude-opus-5-5']);
-    const none = delegationAiMenu(DELEGATION_AI_OPTIONS, delegationAiDraft(null), null);
-    expect(delegationAiModelRows(none, DELEGATION_AI_WORDS.t3Default)[0]?.picked).toBe(true);
   });
 });
 

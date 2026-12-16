@@ -1,13 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import {
-  automaticSeats,
-  chatSeat,
-  chosenAi,
-  pickSeats,
-  providerOptions,
-  providersOf,
-  t3CouncilSeats,
-} from './members';
+import { chosenAi, providerOptions, providersOf } from '../t3code/providers';
+import { automaticSeats, chatSeat, pickSeats, t3CouncilSeats } from './members';
 
 /** T3 Code's `orchestrator_capabilities`, as John's 0.1.7 answers it (trimmed). */
 const CAPABILITIES = {

@@ -4,8 +4,8 @@
  */
 import { PROMPT_PART_NAME_MAX, PROMPT_PARTS_MAX } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
-import type { T3Provider } from '../council/members';
 import type { PromptPartsRow } from '../db/schema/index';
+import type { T3Provider } from '../t3code/providers';
 import { LOOK_MAX_MS, partsOf, partsView, quickSeat } from './parts';
 
 describe('the parts in a look’s answer', () => {

@@ -16,10 +16,9 @@ import {
   type SoftwareSetupSaved,
   type WorkKind,
 } from '@whombat/core';
-import { chosenAi, modelLabel, providersOf, type T3Provider } from '../council/members';
-import { councilConnection } from '../council/run';
 import type { Services } from '../services';
-import { capabilities, type WantedModel } from '../software/capabilities';
+import { capabilities, type WantedModel } from '../t3code/capabilities';
+import { chosenAi, managedT3Connection, modelLabel, providersOf, type T3Provider } from '../t3code/providers';
 import { list, rec, str } from '../things/words';
 import { loadSoftware } from './setup';
 
@@ -141,7 +140,7 @@ export async function t3Caps(
   burrowId: string,
   wanted?: readonly WantedModel[],
 ): Promise<T3Caps | null> {
-  const connection = await councilConnection(services.db, burrowId);
+  const connection = await managedT3Connection(services.db, burrowId);
   if (!connection) return null;
   const body = await capabilities(services, connection, wanted).catch(() => null);
   return body ? { providers: providersOf(body), blocked: blockedOf(body) } : null;

@@ -35,6 +35,9 @@ import { thePerson } from './the-person';
 export type PlanRow = typeof plans.$inferSelect;
 export type StoredStep = StoredPlanStep;
 
+/** Default intro line `makePlan` writes when a plan card is first posted. */
+export const DEFAULT_PLAN_TEXT = 'Here’s the plan.';
+
 /**
  * Who writes a plan change: a session holding the burrow lock, the burrow, who the change is by (they sign it and
  * are not notified about it) and when.

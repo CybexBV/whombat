@@ -6,56 +6,11 @@
  */
 import { COUNCIL_HISTORY_MAX, type CouncilRoundResult, type CouncilRoundStage } from '@whombat/core';
 import type { CouncilMemberRow, CouncilRow, CouncilSeat } from '../db/schema/councils';
+import { type ListedChild, reviewerTitle, roundOfTitle } from '../t3code/council-threads';
+import { modelLabel } from '../t3code/providers';
 import { list, rec, str } from '../things/words';
-import { roundOfTitle } from './briefs';
 import { roundResult, roundStageOf } from './card';
-import { modelLabel, T3_COUNCIL } from './members';
-
-/** A reviewer the lead started, as `t3_thread_list` lists it. */
-export interface ListedChild {
-  threadId: string;
-  title: string;
-  provider: string | null;
-  model: string | null;
-  status: string;
-  items: number;
-  createdAt: string | null;
-  updatedAt: string | null;
-}
-
-/**
- * Whether a child of the lead is one of its reviewers, by its title: one that names a round, or says “council” or
- * “review”. Anything else is a helper the lead started for its own work (a build step), which is no reviewer.
- */
-export function reviewerTitle(title: string): boolean {
-  return roundOfTitle(title) !== null || /council|review/i.test(title);
-}
-
-/** The lead thread's reviewers in a `t3_thread_list` answer (asked with `includeSubagents`), oldest first. */
-export function childrenOf(body: unknown, leadThreadId: string): ListedChild[] {
-  return list(rec(body).threads)
-    .map(rec)
-    .flatMap((t): ListedChild[] => {
-      const threadId = str(t.threadId);
-      if (!threadId || t.relationshipToParent !== 'subagent' || t.parentThreadId !== leadThreadId) return [];
-      // A task the lead handed out (`delegate_task`), never a subagent of its own AI program: those rest forever.
-      if (str(t.creationSource) && t.creationSource !== 'mcp') return [];
-      if (!reviewerTitle(str(t.title) ?? '')) return [];
-      return [
-        {
-          threadId: threadId.slice(0, 300),
-          title: (str(t.title) ?? '').slice(0, 300),
-          provider: str(t.providerInstanceId)?.slice(0, 40) ?? null,
-          model: str(t.model)?.slice(0, 80) ?? null,
-          status: str(t.status) ?? '',
-          items: typeof t.itemCount === 'number' ? t.itemCount : 0,
-          createdAt: str(t.createdAt),
-          updatedAt: str(t.updatedAt),
-        },
-      ];
-    })
-    .sort((a, b) => (a.createdAt ?? '').localeCompare(b.createdAt ?? ''));
-}
+import { T3_COUNCIL } from './members';
 
 /** A reviewer as the lead thread's own timeline shows it: its `subagent` item, where its answer arrives. */
 export interface TimelineChild extends ListedChild {

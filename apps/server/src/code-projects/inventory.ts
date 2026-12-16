@@ -8,13 +8,12 @@
 import { type CodeT3State, newId } from '@whombat/core';
 import { and, eq, inArray, isNull } from 'drizzle-orm';
 import type { CatalogConnectionRow } from '../connections/types';
-import type { T3ProjectFound } from '../council/run';
 import type { Db } from '../db/client';
 import { catalogConnections, codeProjects, repos } from '../db/schema/index';
 import { dbWrite } from '../db/writes';
 import { githubScope } from '../managed/providers/github-adapter';
 import type { Services } from '../services';
-import { knownProjects } from '../t3code/project-repo';
+import { knownProjects, type T3ProjectFound } from '../t3code/project-repo';
 import type { CodeProjectRow } from './store';
 
 /** The inventory is read again on a read at most this often. */

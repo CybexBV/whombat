@@ -1,9 +1,9 @@
 import type { CatalogConnectionRow } from '../connections/types';
 import type { Services } from '../services';
+import { loadSoftware, modelsOf } from '../software/setup';
 import { rarelyRead } from '../things/kinds/business/common';
 import { callT3 } from '../things/kinds/business/t3code';
 import { list, rec } from '../things/words';
-import { loadSoftware, modelsOf } from './setup';
 
 export type WantedModel = { provider: string; model: string };
 

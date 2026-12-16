@@ -4,7 +4,7 @@ import type { DelegationVerification } from '@whombat/core';
 import type { DelegationRow, DelegationTaskRow } from '../db/schema/delegations';
 import { githubScope } from '../managed/providers/github-adapter';
 import type { Services } from '../services';
-import { reviewEvidence, reviewsPassed } from '../software/review-evidence';
+import { reviewEvidence, reviewsPassed } from '../t3code/review-evidence';
 import { loadTasks } from './commands';
 import {
   ciGate,

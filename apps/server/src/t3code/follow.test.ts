@@ -1,8 +1,8 @@
 import { JOB_REPORT_MARK } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
-import { SUBAGENT_MARK } from '../delegate/briefs';
 import { FINISH_BRIEF_MARK, PLAN_WAIT_MARKER } from './brief';
 import { REVIEWED_COMMITS_MARK, withLaunchRules, withReviewedCommitRules } from './follow';
+import { SUBAGENT_MARK } from './subagents';
 
 const person = { trigger: 'dm' as const, mode: 'reply' as const, onBehalfOfAccountId: 'acc_mara' };
 

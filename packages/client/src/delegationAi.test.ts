@@ -8,6 +8,7 @@ import {
   delegationAiLine,
   delegationAiMenu,
   delegationAiOf,
+  effortWord,
   sameDelegationAi,
   withAiModel,
 } from './delegationAi';
@@ -181,5 +182,14 @@ describe('the AI chosen on the checklist', () => {
     expect(delegationAiMenu(OPTIONS, delegationAiDraft(gone), gone).models[0]).toMatchObject({
       label: 'GPT 5',
     });
+  });
+});
+
+describe('an effort', () => {
+  it('reads in words, also the ones only T3 Code’s models take', () => {
+    expect(effortWord('xhigh')).toBe('Extra high');
+    expect(effortWord('ultrathink')).toBe('Ultrathink');
+    expect(effortWord('turbo')).toBe('Turbo');
+    expect(effortWord(null)).toBeNull();
   });
 });

@@ -12,7 +12,7 @@ import { promptWords, settingsPrompts } from '@whombat/client';
 import { useMemo } from 'react';
 import { Alert, ScrollView, View } from 'react-native';
 import { useBurrowBase } from '../data/BurrowProvider';
-import { councilActionProblem } from '../data/council';
+import { olderWhombatProblem } from '../data/olderWhombat';
 import { canRestorePrompts, promptListLine } from '../data/prompts';
 import { usePrompts, usePromptWrites } from '../data/usePrompts';
 import { useI18n, useMobileT } from '../i18n';
@@ -55,7 +55,7 @@ export function PromptsScreen({ navigation }: Props) {
         {back}
         {here.error ? (
           <ErrorState
-            text={councilActionProblem(here.error, rawLocale)}
+            text={olderWhombatProblem(here.error, rawLocale)}
             {...(here.older ? {} : { onRetry: here.refetch })}
           />
         ) : (
@@ -74,7 +74,7 @@ export function PromptsScreen({ navigation }: Props) {
             {
               onSuccess: (r) =>
                 r.status === 'ok' ? haptic('success') : showFailure(promptWordsHere.failed, rawLocale),
-              onError: (e) => showFailure(councilActionProblem(e, rawLocale), rawLocale),
+              onError: (e) => showFailure(olderWhombatProblem(e, rawLocale), rawLocale),
             },
           ),
       },

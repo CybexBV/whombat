@@ -33,8 +33,6 @@ import { type ApplyContext, defineCommand } from '../commit/types';
 import { signedConnectionFetch } from '../connections/http';
 import { LinksOffError } from '../connections/t3code-links';
 import type { CatalogConnectionRow } from '../connections/types';
-import { chosenAi } from '../council/members';
-import { t3Providers } from '../council/setups';
 import {
   attachments,
   catalogConnections,
@@ -57,6 +55,7 @@ import { list, rec, str } from '../things/words';
 import { activityItemsOf, programOf, shownSteps } from './handoff';
 import { conversationWork, publishHandoffs } from './handoffs';
 import { closeStages, HANDOFF_QUESTION_ID_MAX, progressOf, queuedOf, queuePreview } from './progress';
+import { chosenAi, t3Providers } from './providers';
 import { sendPending } from './result';
 import { replyTiming } from './timing';
 

@@ -3,8 +3,9 @@
  * a seat of T3 Code's council reads (its provider, model and effort, or why it can't run now). T3 Code's council skill
  * decides who sits and how the council runs, so the page only shows it.
  */
-import { type CouncilProviderOption, type CouncilSeatSetup, EFFORT_LABELS } from '@whombat/core';
+import type { CouncilProviderOption, CouncilSeatSetup } from '@whombat/core';
 import { interpolate } from '@whombat/core/i18n';
+import { effortWord } from './delegationAi';
 import { clientTree } from './i18n/catalog';
 import { CARDS_AREA_WORDS } from './i18n/messages/chatWork/cards';
 
@@ -35,23 +36,6 @@ export function councilSetupWords(locale?: string | null) {
 /** Settings → the assistant → Council's words, in English. */
 export const COUNCIL_SETUP_WORDS = councilSetupWords();
 const COUNCIL_SETUP_TEXT = COUNCIL_SETUP_WORDS;
-
-/** Efforts T3 Code's models take beyond the agent's own (`EFFORT_LABELS`). */
-const MORE_EFFORTS: Record<string, string> = {
-  minimal: 'Minimal',
-  ultracode: 'Ultracode',
-  ultrathink: 'Ultrathink',
-};
-
-/** An effort in words (“Extra high”); a value nobody named yet as it is, its first letter up. */
-export function effortWord(value: string | null): string | null {
-  if (!value) return null;
-  return (
-    (EFFORT_LABELS as Record<string, string>)[value] ??
-    MORE_EFFORTS[value] ??
-    `${value[0]?.toUpperCase() ?? ''}${value.slice(1)}`
-  );
-}
 
 /** How a seat reads in the list. */
 export interface CouncilSeatView {

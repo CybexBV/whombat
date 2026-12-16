@@ -33,7 +33,6 @@ import { chatRoomOf } from '../chats/rooms';
 import { codeProjectOfChat } from '../code-projects/chat';
 import { sendMessage } from '../commands/messages';
 import { type ApplyContext, defineCommand } from '../commit/types';
-import { councilConnection } from '../council/run';
 import type { Db, Tx } from '../db/client';
 import { type PromptRow, prompts } from '../db/schema/index';
 import { briefAgent } from '../domain/agent-brief';
@@ -42,6 +41,7 @@ import { burrowLocale } from '../i18n/locale';
 import { conflict, forbidden, notFound } from '../lib/errors';
 import { type ConversationRow, loadConversationRow } from '../read/conversations';
 import { loadMessageRow } from '../read/messages';
+import { managedT3Connection } from '../t3code/providers';
 import { codeProjectBrief, type PromptLaunchAi, promptBrief } from './brief';
 import { ownView, promptList, starterView, withRun } from './view';
 
@@ -339,7 +339,7 @@ async function dispatchCodePrompt(
 ): Promise<{ messageId: string; rootId: string }> {
   const { conversation, codeProject } = input.room;
   if (!conversation.dmAgentId) throw notFound('Chat');
-  const connection = await councilConnection(tx, ctx.burrow.id);
+  const connection = await managedT3Connection(tx, ctx.burrow.id);
   if (!connection) throw conflict(T3_NOT_CONNECTED);
   if (codeProject && codeProject.connectionId !== connection.id)
     throw conflict(

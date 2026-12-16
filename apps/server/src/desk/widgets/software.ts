@@ -40,12 +40,12 @@ import {
 } from '@whombat/core';
 import { visibleConnections } from '../../connections/store';
 import type { CatalogConnectionRow } from '../../connections/types';
-import { childrenOf, type ListedChild } from '../../council/lead';
 import { type FuseboxOtherSubscription, mapFuseboxOtherSubscriptions } from '../../gateway/fusebox';
 import { gatewayUsageOf } from '../../gateway/store';
 import { tServer } from '../../i18n/catalog';
 import type { Services } from '../../services';
 import { readLastAnswer } from '../../t3code/answer';
+import { childrenOf, type ListedChild } from '../../t3code/council-threads';
 import { listPages } from '../../t3code/list-pages';
 import { AT_WORK } from '../../t3code/status';
 import {

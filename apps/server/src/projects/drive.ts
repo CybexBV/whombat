@@ -19,7 +19,7 @@ import {
   plans,
   projectLaunches,
 } from '../db/schema/index';
-import { SHOT_SIZE, SHOTS_DIR, subagentRules } from '../delegate/briefs';
+import { SHOT_SIZE, SHOTS_DIR } from '../delegate/briefs';
 import { languageOf } from '../i18n/catalog';
 import { burrowLocale } from '../i18n/locale';
 import { githubScope } from '../managed/providers/github-adapter';
@@ -28,6 +28,7 @@ import { chooseModel, modelWords, t3Caps } from '../software/choose';
 import { readLastAnswerInfo } from '../t3code/answer';
 import { mergeSteps, shownSteps } from '../t3code/handoff';
 import { kickPass } from '../t3code/kick';
+import { subagentRules } from '../t3code/subagents';
 import { launchTitle, needsOf, stateArgs, threadStateOf } from '../t3code/threads';
 import { callT3 } from '../things/kinds/business/t3code';
 import { signedOut } from '../things/kinds/business/t3code-signin';

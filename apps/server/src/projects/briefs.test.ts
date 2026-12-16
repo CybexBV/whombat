@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ProjectMilestone } from '../db/schema/index';
-import { SUBAGENT_MARK } from '../delegate/briefs';
+import { SUBAGENT_MARK } from '../t3code/subagents';
 import { leadBrief, pathsLines } from './drive';
 import { newMilestone, reviewNotesOf } from './record';
 import {

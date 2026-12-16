@@ -11,13 +11,14 @@ import {
   type SaveCodeProjectSettingsBody,
   type SoftwareSetup,
 } from '@whombat/core';
-import { providerOptions, seatSetupOf, t3CouncilSeats } from '../council/members';
-import { lastT3Council, t3Providers } from '../council/setups';
+import { seatSetupOf, t3CouncilSeats } from '../council/members';
+import { lastT3Council } from '../council/setups';
 import { notFound } from '../lib/errors';
 import { ok } from '../routes/define';
 import type { Services } from '../services';
 import { loadSoftware, missingModels, modelsOf } from '../software/setup';
 import { buildFacts, isOwnRepository } from '../t3code/finish';
+import { providerOptions, t3Providers } from '../t3code/providers';
 import { alsoInOf } from './inventory';
 import { effectiveQueue, emptyManagement } from './management';
 import { saveCodeProjectSettings } from './settings-commands';

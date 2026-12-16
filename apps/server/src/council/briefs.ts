@@ -8,15 +8,13 @@
  */
 import { COUNCIL_ROUNDS_DEFAULT, type CouncilKind, type CouncilRoundStage } from '@whombat/core';
 import type { CouncilSeat } from '../db/schema/councils';
+import { ROUND_WORDS } from '../t3code/council-threads';
 import { PERSON_WORDS_MARK, withPersonWords } from '../t3code/person-words';
 
 const fence = (label: string, text: string) => [`${label}:`, '<<<', text.trim(), '>>>'];
 
 /** How long a reviewer may work before the council goes on without it (CNL-14). */
 export const MEMBER_HOURS = 1;
-
-/** The word a round has in its reviewers' titles, by its stage. */
-const ROUND_WORDS: Record<CouncilRoundStage, string> = { research: 'look', agree: 'plan', check: 'check' };
 
 /** A reviewer's thread title: “Council · Claude Opus 5.5 · look 1”. */
 export function memberTitle(label: string, stage: CouncilRoundStage, round: number): string {
@@ -26,23 +24,6 @@ export function memberTitle(label: string, stage: CouncilRoundStage, round: numb
 /** The lead thread's title (before T3 Code's “<agent> - ” in front): “Council · Improve the Settings page”. */
 export function leadTitle(title: string): string {
   return `Council · ${title}`.slice(0, 150);
-}
-
-/**
- * The round a reviewer's title names: its stage and number, and the seat's name between the dots. Null when the lead
- * titled it otherwise (Whombat then places it by its model and its order).
- */
-export function roundOfTitle(
-  title: string,
-): { stage: CouncilRoundStage; round: number; label: string | null } | null {
-  const m = /\b(look|plan|check)\s*#?\s*(\d{1,2})\s*$/i.exec(title.trim());
-  if (!m) return null;
-  const word = (m[1] as string).toLowerCase();
-  const stage = (Object.keys(ROUND_WORDS) as CouncilRoundStage[]).find((s) => ROUND_WORDS[s] === word);
-  const round = Number(m[2]);
-  if (!stage || round < 1 || round > 10) return null;
-  const parts = title.split('·').map((p) => p.trim());
-  return { stage, round, label: parts.length >= 3 ? (parts[1] ?? null) : null };
 }
 
 /** A seat as `delegate_task` takes it: the provider instance, the model and its options. */

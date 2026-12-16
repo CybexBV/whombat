@@ -18,18 +18,8 @@ import type { Db, Tx } from '../db/client';
 import { type CouncilSetupRow, councilMembers, councilSetups, councils } from '../db/schema/index';
 import { ApiError, forbidden } from '../lib/errors';
 import type { Services } from '../services';
-import { capabilities, type WantedModel } from '../software/capabilities';
-import {
-  isEffortOption,
-  providerOptions,
-  providersOf,
-  type SatSeat,
-  seatSetupOf,
-  T3_COUNCIL,
-  type T3Provider,
-  t3CouncilSeats,
-} from './members';
-import { councilConnection } from './run';
+import { isEffortOption, providerOptions, t3Providers } from '../t3code/providers';
+import { type SatSeat, seatSetupOf, T3_COUNCIL, t3CouncilSeats } from './members';
 
 /** The name the one council's row carries (the table once held named councils). */
 const COUNCIL_NAME = 'Council';
@@ -183,18 +173,6 @@ export const resetCouncilSetup = defineCommand({
     return null;
   },
 });
-
-/** What T3 Code can run now (read at most once a few minutes per connection); null when it can't be reached. */
-export async function t3Providers(
-  services: Services,
-  burrowId: string,
-  wanted?: readonly WantedModel[],
-): Promise<{ providers: T3Provider[] | null; t3: CouncilSetupResponse['t3'] }> {
-  const connection = await councilConnection(services.db, burrowId);
-  if (!connection) return { providers: null, t3: 'not_connected' };
-  const body = await capabilities(services, connection, wanted).catch(() => null);
-  return body ? { providers: providersOf(body), t3: 'ready' } : { providers: null, t3: 'unreachable' };
-}
 
 /**
  * Settings → the assistant → Council: who T3 Code's council sits (`automatic`, also the seats of the person's council),

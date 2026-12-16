@@ -44,6 +44,7 @@ import { shareRoutes } from '../shares/routes';
 import { skillHubRoutes } from '../skills/hub-routes';
 import { libraryRoutes } from '../skills/library-routes';
 import { softwareRoutes } from '../software/routes';
+import { t3CodeRoutes } from '../t3code/routes';
 import { teamReportRoutes } from '../team-reports/routes';
 import { thingRoutes } from '../things/routes';
 import { trackerRoutes } from '../trackers/routes';
@@ -114,6 +115,8 @@ export const ROUTES: RouteDef[] = [
   ...keptSiteRoutes,
   // The person's prompts (prompts.md).
   ...promptRoutes,
+  // What T3 Code can run, for the AI menus.
+  ...t3CodeRoutes,
   ...councilRoutes,
   // Settings → Software development (software.md).
   ...softwareRoutes,

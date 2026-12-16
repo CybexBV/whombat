@@ -6,14 +6,52 @@
  * launch whose lookup failed) a few at a time.
  */
 import { and, desc, eq, isNotNull, isNull } from 'drizzle-orm';
+import { projectRepoOf } from '../chats/thread-repo';
 import type { CatalogConnectionRow } from '../connections/types';
-import { type T3ProjectFound, t3Projects } from '../council/run';
 import { catalogConnections, t3Watches } from '../db/schema/index';
 import { dbWrite } from '../db/writes';
 import type { Services } from '../services';
 import { callT3, T3Failure } from '../things/kinds/business/t3code';
 import { cachedRead } from '../things/kinds/read';
-import { rec, str } from '../things/words';
+import { list, rec, str } from '../things/words';
+
+export interface T3ProjectFound {
+  id: string;
+  title: string;
+  root: string;
+  /** The GitHub repository (`owner/name`) its checkout's origin is, as T3 Code knows it; null when none. */
+  repo: string | null;
+}
+
+/** The person's projects in T3 Code (title, folder and repository). */
+export async function t3Projects(
+  services: Services,
+  connection: CatalogConnectionRow,
+): Promise<T3ProjectFound[]> {
+  const projects = new Map<string, T3ProjectFound>();
+  let cursor = 0;
+  for (let page = 0; page < 50; page++) {
+    const body = rec(
+      await callT3(services, connection, 't3_project_list', { limit: 100, ...(cursor ? { cursor } : {}) }),
+    );
+    if (!Array.isArray(body.projects)) throw new Error('T3 Code returned no project list');
+    for (const p of list(body.projects).map(rec)) {
+      const id = str(p.id);
+      if (!id || p.deletedAt) continue;
+      projects.set(id, {
+        id,
+        title: str(p.title) ?? '',
+        root: str(p.workspaceRoot) ?? '',
+        repo: projectRepoOf(p),
+      });
+    }
+    const next = body.nextCursor;
+    if (next == null) return [...projects.values()];
+    if (typeof next !== 'number' || !Number.isSafeInteger(next) || next <= cursor) break;
+    cursor = next;
+  }
+  throw new Error('T3 Code did not finish listing its projects');
+}
 
 /** T3 Code's projects change when the person adds one: kept a minute, so lookups are quick but stay current. */
 export const PROJECTS_KEEP_MS = 60_000;

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { CouncilMemberRow } from '../db/schema/councils';
-import { childrenOf, childState, historyOf, mergeChildren, placeChild, standingOf, timelineOf } from './lead';
+import { childrenOf } from '../t3code/council-threads';
+import { childState, historyOf, mergeChildren, placeChild, standingOf, timelineOf } from './lead';
 import { T3_COUNCIL } from './members';
 
 const SEATS = [
@@ -56,44 +57,6 @@ function row(over: Partial<CouncilMemberRow>): CouncilMemberRow {
     ...over,
   } as CouncilMemberRow;
 }
-
-describe('the lead thread’s children', () => {
-  it('are its subagent threads only, oldest first', () => {
-    const body = {
-      threads: [
-        listed({ threadId: 'late', createdAt: '2026-11-13T10:05:00.000Z' }),
-        listed({ threadId: 'other', parentThreadId: 'thread:project:p1:someone-else' }),
-        listed({ threadId: 'own', relationshipToParent: null }),
-        listed({ threadId: 'early' }),
-      ],
-    };
-    expect(childrenOf(body, LEAD).map((c) => c.threadId)).toEqual(['early', 'late']);
-    expect(childrenOf({}, LEAD)).toEqual([]);
-  });
-
-  it('leave out a subagent of the lead’s own AI program, which rests forever', () => {
-    const body = { threads: [listed({ threadId: 'native', creationSource: 'provider', status: 'idle' })] };
-    expect(childrenOf(body, LEAD)).toEqual([]);
-    expect(childrenOf({ threads: [listed({ threadId: 'task', creationSource: 'mcp' })] }, LEAD)).toHaveLength(
-      1,
-    );
-  });
-
-  it('leave out a helper the lead started for its own work', () => {
-    const body = {
-      threads: [
-        listed({ threadId: 'helper', title: 'Make the buttons taller' }),
-        listed({ threadId: 'named', title: 'Council · GPT 6.1 Sol · check 1' }),
-        listed({ threadId: 'loose', title: 'Design review (Muse)' }),
-      ],
-    };
-    expect(
-      childrenOf(body, LEAD)
-        .map((c) => c.threadId)
-        .sort(),
-    ).toEqual(['loose', 'named']);
-  });
-});
 
 describe('placing a reviewer', () => {
   const council = { seats: SEATS, kind: 'improve' as const, stage: 'research' as const };

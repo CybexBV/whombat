@@ -4,11 +4,10 @@
  * person's own presses.
  */
 import { api } from '@whombat/core';
-import { chosenAi, providerOptions } from '../council/members';
-import { t3Providers } from '../council/setups';
 import { badRequest, forbidden } from '../lib/errors';
 import { commitAs } from '../routes/burrows';
 import { type RouteDef, route } from '../routes/define';
+import { chosenAi, t3Providers } from '../t3code/providers';
 import { pickTask, setDelegationAi, startDelegation, stopDelegation, stopTaskByPerson } from './commands';
 import { afterPersonsStop, startReady } from './run';
 
@@ -39,11 +38,6 @@ export const delegationRoutes: RouteDef[] = [
       ai,
     });
     return { delegationId: delegation.id as Id, stage: delegation.stage };
-  }),
-  route(api.delegations.models, async (ctx) => {
-    personOnly(ctx.access.principal.kind);
-    const { providers, t3 } = await t3Providers(ctx.services, ctx.access.burrow.id);
-    return { options: providers ? providerOptions(providers) : null, t3 };
   }),
   route(api.delegations.start, async (ctx) => {
     personOnly(ctx.access.principal.kind);
