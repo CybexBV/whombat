@@ -9,20 +9,12 @@ import {
   homeQuestionWords,
   type MoveAskStart,
   type MoveLayout,
-  type MoveScreenshot,
   moveAskShown,
-  moveScreenshotProblem,
 } from '@whombat/client/home-box-app';
 import { type MoveAskProps, type MoveSent, useMoveAsk } from '@whombat/client/home-box-app/react';
-import * as ImagePicker from 'expo-image-picker';
 import { useEffect, useRef, useState } from 'react';
 import { Image, Switch, View } from 'react-native';
-import type { PickedFile } from '../data/attachments';
-import { prepareFinancePhoto } from '../data/photoUpload';
-import { releasePrepared } from '../data/uploadCopies';
 import { useI18n } from '../i18n';
-import { expoFileApi } from '../managed/expoFiles';
-import { fileChunkSource } from '../managed/files';
 import { HomeCard } from '../screens/homeBox/parts';
 import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
@@ -31,42 +23,12 @@ import { Button } from '../ui/primitives';
 import { switchColors } from '../ui/switchColors';
 import { HomeQuestionPanel, HomeQuestionPicker, useHomeThreadOpener } from './HomeQuestion';
 import { useHomeBoxScope } from './here';
+import type { Shot, ShotProblem } from './moveShot';
 import { useHomeChats } from './questionHost';
 
-type Shot = MoveScreenshot & { release(): void; aspect: number };
-type ShotProblem = 'type' | 'big' | 'failed';
-
-/** One picture from the system picker, made again as a JPEG of at most 2048 pixels; null when the person cancelled. */
-async function pickShot(locale: string | undefined): Promise<Shot | ShotProblem | null> {
-  const result = await ImagePicker.launchImageLibraryAsync({
-    mediaTypes: ['images'],
-    allowsMultipleSelection: false,
-    exif: false,
-    quality: 1,
-  });
-  if (result.canceled) return null;
-  const asset = result.assets[0];
-  if (!asset) return null;
-  const file: PickedFile | null = await prepareFinancePhoto(asset, 0, new Date(), locale);
-  if (!file) return 'failed';
-  const problem = moveScreenshotProblem({ type: file.type, size: file.size });
-  if (problem) {
-    releasePrepared([file]);
-    return problem;
-  }
-  const source = fileChunkSource(expoFileApi, file, locale);
-  return {
-    type: file.type,
-    size: file.size,
-    preview: file.uri,
-    aspect: asset.width && asset.height ? asset.width / asset.height : 16 / 9,
-    read: source.read,
-    release: () => {
-      source.close();
-      releasePrepared([file]);
-    },
-  };
-}
+// The picker and the phone's photo files load on the first pick: a page that only offers the question loads no native
+// module for it.
+const pickShot = async (locale: string | undefined) => (await import('./moveShot')).pickShot(locale);
 
 function Screenshot({
   shot,
