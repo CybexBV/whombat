@@ -34,6 +34,9 @@ it in their chats, and Whombat watches it and gives it a page.
   access and can use paid mobile data. Only the paired Whombat can manage the phone.
   The connection shows the battery, mobile signal and whether calls and texts are ready. It gives you
   no access to messages or call history. Phone maintenance waits for an idle line.
+  Battery care needs Calls on in Link. For sound and screen, the owner also turns on Allow Pixel controls
+  under Recovery on the phone. The latest change in either app wins for each setting. If a restart or
+  USB repair interrupts the connection, check uptime and USB status when it returns before trying again.
 - Mobile backup is optional and applies only to the box. It can start after a minute without internet and
   ends after three minutes of stable service. Check the monthly limit and whether the Pixel is sharing
   mobile data. If it’s sharing Wi-Fi, the cable can work while the backup is unavailable. Automatic large
