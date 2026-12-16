@@ -92,7 +92,9 @@ Part of [the architecture](../../ARCHITECTURE.md): how Whombat works today.
   thread at once when the wait comes back with its end (`#holdEnds`); every 15
   seconds Whombat reads up to 40 of them with the connection's sign-in, those read longest ago first (new and re-armed
   ones first of all, one that couldn't be read to the back), each from where its last read stopped (`readThread`, pages
-  of 50 items, a few pages a pass), and a thread's last answer that T3 Code cut off is read to
+  of 50 items, a few pages a pass; T3 Code lists a thread's open pull requests only on its newest page, so until the job
+  has its pull request a pass that finds them counted reads that page too), and a thread's last answer that T3 Code cut
+  off is read to
   its end and kept as its start and its end (`fitAnswer`), where the lines Whombat reads are; when it finishes, asks a question or waits for a permission
   the agent is woken with a `t3_thread` turn in the Whombat thread it handed the work over in, once per thing and never
   for what its own calls showed it; a thread an automation's step handed work to wakes nobody, as the step waits for it

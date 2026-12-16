@@ -483,7 +483,8 @@ export function stageOfItem(item: Record<string, unknown>): HandoffTrackStage | 
       if (EDIT_TOOLS.test(name)) return 'editing';
       if (READ_TOOLS.test(name)) return 'reading';
       if (HELPER_TOOLS.test(name)) return /review/i.test(`${title} ${text}`) ? 'review' : null;
-      if (/link_pull_request/i.test(name)) return 'pull_request';
+      // Linking one, or T3 Code's own tool that opens one and links it.
+      if (/link_pull_request|pull_request_create/i.test(name)) return 'pull_request';
       return null;
     }
     case 'reasoning':
