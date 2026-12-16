@@ -169,6 +169,8 @@ async function renderMove(start: MoveAskStart) {
   const real = home.call.bind(home);
   vi.spyOn(home, 'call').mockImplementation((async (name: string, input: Record<string, unknown>) => {
     if (name !== 'migration.status') return real(name as never, input as never);
+    if (input.key)
+      return { ...STATUS, rows: Object.values(ROWS).filter((row) => row.key === input.key), next: null };
     if (input.state === 'connected') return { ...STATUS, rows: [ROWS.lamp], next: null };
     if (input.state === 'attention') return { ...STATUS, rows: [ROWS.fan], next: null };
     if (input.state) return { ...STATUS, rows: [], next: null };
