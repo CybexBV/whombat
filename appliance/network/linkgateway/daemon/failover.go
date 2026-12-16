@@ -111,7 +111,7 @@ func (d *Daemon) stepActive(ctx context.Context, secret peer.Secret) {
 		return
 	}
 	activeLink := d.activeLink
-	guardHeld := d.guardHeld
+	guardHeld := d.guardHeld && !d.activeInvalid
 	guardExp := d.guardExpiresAt
 	guardRenewed := d.guardRenewedAt
 	lastGuardTry := d.lastGuardAttemptAt
@@ -233,29 +233,9 @@ func (d *Daemon) checkActivePhoneStatus(ctx context.Context, secret peer.Secret,
 		// Status loss, denial, bad reply or slow_down stops active failover.
 		return true, false
 	}
-	if !reportQualifiesForFailover(report) || !report.Guard.Held {
-		return true, report.Guard.Held
-	}
-
-	now := d.clock.Now()
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	if d.failoverState != failoverActive {
-		return false, false
-	}
-	if d.hasActiveLastUptime && report.UptimeS < d.activeLastUptimeS {
-		// Phone restarted; stop failover immediately.
-		return true, false
-	}
-	d.activeLastUptimeS = report.UptimeS
-	d.hasActiveLastUptime = true
-
-	// Never trust a local guard deadline later than what the phone itself reports.
-	reportedExp := now.Add(time.Duration(report.Guard.RemainingS) * time.Second)
-	if reportedExp.Before(d.guardExpiresAt) {
-		d.guardExpiresAt = reportedExp
-	}
-	return d.guardExpiresAt.Sub(now) <= GuardStopMargin, true
+	return d.activeInvalid || d.guardExpiresAt.Sub(d.clock.Now()) <= GuardStopMargin, report.Guard.Held
 }
 
 func (d *Daemon) probePrimaryActive(ctx context.Context) (recovered bool) {
@@ -539,6 +519,8 @@ func (d *Daemon) tryActivateFailover(ctx context.Context) {
 		!d.budgetSpentLocked() &&
 		!d.teardownPending &&
 		d.usb.key() == usb.key() &&
+		d.hasFreshReportForLocked(now, pairingID, usb.key(), reportStaleAge) &&
+		reportQualifiesForFailover(d.report) &&
 		d.lease.expiresAt.Sub(now) > LeaseStopMargin
 	d.mu.Unlock()
 	if !stillAllowed {
@@ -610,6 +592,7 @@ func (d *Daemon) tryActivateFailover(ctx context.Context) {
 	d.activeOutageBytes = 0
 	d.activeLastUptimeS = report.UptimeS
 	d.hasActiveLastUptime = true
+	d.activeInvalid = false
 	d.guardHeld = true
 	d.guardRenewedAt = guardNow
 	d.lastGuardAttemptAt = guardNow
@@ -696,6 +679,7 @@ func (d *Daemon) stopFailover(
 	d.lastGuardAttemptAt = time.Time{}
 	d.trafficBase = trafficBaseline{}
 	d.hasActiveLastUptime = false
+	d.activeInvalid = false
 	d.activeLink = USBLink{State: USBAbsent}
 	d.primaryUpSince = time.Time{}
 	d.lastUSBProbeOKAt = time.Time{}

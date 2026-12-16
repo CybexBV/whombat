@@ -148,6 +148,7 @@ type Daemon struct {
 	activeOutageBytes    uint64
 	activeLastUptimeS    int64
 	hasActiveLastUptime  bool
+	activeInvalid        bool
 	guardHeld            bool
 	guardExpiresAt       time.Time
 	guardRenewedAt       time.Time
@@ -639,6 +640,22 @@ func (d *Daemon) recordPhoneStatusResult(pairingID, linkKey string, report peer.
 	// Only cache the result if the lease and USB link still match.
 	if !d.leaseActiveLocked(now) || d.lease.pairingID != pairingID || d.usb.key() != linkKey {
 		return now
+	}
+	// A dashboard refresh, provision or scheduled poll can each reset the
+	// next poll deadline. Apply the same safety checks to every reading.
+	if d.failoverState == failoverActive {
+		rebooted := d.hasActiveLastUptime && report.UptimeS < d.activeLastUptimeS
+		if err != nil || d.activeLink.key() != linkKey || !reportQualifiesForFailover(report) || !report.Guard.Held || rebooted {
+			d.activeInvalid = true
+			d.signalWake()
+		} else {
+			d.activeLastUptimeS = report.UptimeS
+			reportedExp := now.Add(time.Duration(report.Guard.RemainingS) * time.Second)
+			if reportedExp.Before(d.guardExpiresAt) {
+				d.guardExpiresAt = reportedExp
+				d.signalWake()
+			}
+		}
 	}
 	d.lastReportPollAt = now
 	d.forceStatusRefresh = false

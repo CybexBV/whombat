@@ -676,7 +676,11 @@ func (d *Daemon) readinessLocked(now time.Time, hasLease bool, pairingID string,
 	if d.report.Tether.USB != "on" || d.report.Tether.Upstream != "cellular" {
 		return "checking"
 	}
-	if backup == pathDown {
+	// A good phone report alone cannot prove readiness after an unsuccessful
+	// switch or a safety stop during this outage.
+	retrying := d.failoverState == failoverStandby && !d.primaryDownSince.IsZero() &&
+		!d.lastActivationTryAt.Before(d.primaryDownSince)
+	if backup == pathDown || retrying || d.teardownPending || d.activeInvalid {
 		return "checking"
 	}
 	return "ready"

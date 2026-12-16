@@ -41,6 +41,9 @@ func TestBudgetRequiresWorkingCounters(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			if st.Failover.Readiness == "ready" {
+				t.Error("claimed readiness after losing usage counters")
+			}
 			if st.Failover.State == "active" || meteredExists(env.meteredPath) {
 				t.Fatal("kept a capped route without working counters")
 			}

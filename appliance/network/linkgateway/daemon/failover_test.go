@@ -182,7 +182,7 @@ func TestNoActivationOnDisqualifiedPhone(t *testing.T) {
 					return peer.GuardState{Held: false, RemainingS: 0}, nil
 				}
 			},
-			wantReadiness: "ready",
+			wantReadiness: "checking",
 			wantUSBProbes: 1,
 			wantGuard:     2,
 		},
@@ -193,7 +193,7 @@ func TestNoActivationOnDisqualifiedPhone(t *testing.T) {
 					return peer.GuardState{Held: true, RemainingS: 20}, nil
 				}
 			},
-			wantReadiness: "ready",
+			wantReadiness: "checking",
 			wantUSBProbes: 1,
 			wantGuard:     2,
 		},
@@ -998,5 +998,34 @@ func TestConcurrentControlOpsAndLoopRace(t *testing.T) {
 	cancel()
 	if err := <-done; err != nil {
 		t.Fatalf("Run error: %v", err)
+	}
+}
+
+func TestDashboardPollCannotHideLossOfMobileBackup(t *testing.T) {
+	for _, reason := range []string{"wifi", "reboot", "unreachable", "lost guard"} {
+		t.Run(reason, func(t *testing.T) {
+			env := newTestEnv(t)
+			activateFailoverInEnv(t, env)
+			env.clock.Advance(ReportFreshWindow + time.Second)
+			env.phone.mu.Lock()
+			switch reason {
+			case "wifi":
+				env.phone.report.Tether.Upstream = "wifi"
+			case "reboot":
+				env.phone.report.UptimeS = 3
+			case "unreachable":
+				env.phone.statusErr = peer.ErrUnreachable
+			case "lost guard":
+				env.phone.guardUntil = time.Time{}
+			}
+			env.phone.mu.Unlock()
+			if _, err := env.daemon.Status(t.Context(), env.secret); err != nil {
+				t.Fatal(err)
+			}
+			env.step(t.Context())
+			if meteredExists(env.meteredPath) {
+				t.Fatal("the dashboard refresh postponed the active safety check")
+			}
+		})
 	}
 }
