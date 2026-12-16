@@ -163,6 +163,12 @@ export const ConfigSchema = z
      * `/run/whombat-bluetooth/bluetooth.sock` on a box. Unset: no Bluetooth (`host.bluetooth` says `not_managed`).
      */
     WHOMBAT_BLUETOOTH_SOCKET: z.string().refine(isAbsolute, 'an absolute path').optional(),
+    /**
+     * The Link Gateway Pixel over USB (docs/decisions/link-gateway.md): the daemon `whombat-link-gateway`'s control
+     * socket. Unset: its fixed path on a box in production (`/run/whombat-link-gateway/control.sock`), none elsewhere
+     * (the connection says this Whombat can't reach a phone over USB).
+     */
+    WHOMBAT_LINK_GATEWAY_SOCKET: z.string().refine(isAbsolute, 'an absolute path').optional(),
     /** `fake`: Whombat's own fake Bluetooth service in process (development, tests, the dev world); `off`: none. */
     WHOMBAT_BLUETOOTH: z.enum(['fake', 'off']).optional(),
     /**

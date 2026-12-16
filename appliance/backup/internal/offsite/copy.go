@@ -16,6 +16,7 @@ import (
 	"github.com/CybexBV/whombat/appliance/backup/pkg/kit"
 	"github.com/CybexBV/whombat/appliance/backup/pkg/manifest"
 	"github.com/CybexBV/whombat/appliance/backup/pkg/restic"
+	"github.com/CybexBV/whombat/appliance/helper/pkg/metered"
 )
 
 // Status is <stateDir>/offsite-status.json: how copying to the second place went.
@@ -81,9 +82,30 @@ func LoadStatus(c *state.Config, p *Place) *Status {
 
 func saveStatus(c *state.Config, st *Status) error { return state.WriteJSON(statusPath(c), st, 0o600) }
 
-// Enqueue asks for a copy now ("Copy now", and right after a place is set): the unit's path unit starts it.
+type copyRequest struct {
+	At     time.Time `json:"at"`
+	Manual bool      `json:"manual,omitempty"`
+}
+
+// Enqueue is the owner's "Copy now". Older, unmarked requests wait like automatic copies.
 func Enqueue(c *state.Config) error {
-	return state.WriteJSON(requestPath(c), map[string]time.Time{"at": time.Now().UTC()}, 0o600)
+	return state.WriteJSON(requestPath(c), copyRequest{At: time.Now().UTC(), Manual: true}, 0o600)
+}
+
+func manualRequest(c *state.Config) bool {
+	for _, path := range []string{requestPath(c), deferredRequestPath(c)} {
+		var req copyRequest
+		if ok, err := readJSON(path, &req); err == nil && ok && req.Manual {
+			return true
+		}
+	}
+	return false
+}
+
+func enqueueAutomatic(c *state.Config) {
+	if _, err := os.Stat(requestPath(c)); errors.Is(err, os.ErrNotExist) {
+		_ = state.WriteJSON(requestPath(c), copyRequest{At: time.Now().UTC()}, 0o600)
+	}
 }
 
 // AfterBackup asks for a copy right after a backup worked, unless the copy is failing (then it waits its backoff, and
@@ -97,7 +119,7 @@ func AfterBackup(c *state.Config) {
 	if st := LoadStatus(c, p); st.FailedAttempts > 0 || (p.IsLink() && !linkDue(st, time.Now())) {
 		return
 	}
-	_ = Enqueue(c)
+	enqueueAutomatic(c)
 }
 
 // Backoff is how long the copy waits after failures in a row: 15 minutes, doubled each time, at most 6 hours.
@@ -116,6 +138,14 @@ func deferredRequestPath(c *state.Config) string {
 	return filepath.Join(c.StateDir, "offsite-request.deferred")
 }
 
+// Move a request off the systemd PathExists path while it waits. Otherwise the service
+// would start again on every exit. The timer checks the parked request too.
+func parkRequest(c *state.Config) {
+	if err := os.Rename(requestPath(c), deferredRequestPath(c)); err != nil && !errors.Is(err, os.ErrNotExist) {
+		_ = os.Remove(requestPath(c))
+	}
+}
+
 // Due says whether the copy should run now, and why (the timer's run logs it).
 func Due(c *state.Config, now time.Time) (bool, string) {
 	p, err := Load(c)
@@ -127,13 +157,12 @@ func Due(c *state.Config, now time.Time) (bool, string) {
 		return false, "backups aren't set up"
 	}
 	if restoring(c) {
-		// Park any queued copy request off the systemd PathExists path so the path unit doesn't spin while restoring.
-		if _, err := os.Stat(requestPath(c)); err == nil {
-			if os.Rename(requestPath(c), deferredRequestPath(c)) != nil {
-				_ = os.Remove(requestPath(c))
-			}
-		}
+		parkRequest(c)
 		return false, "a restore is going"
+	}
+	if c.Metered.Active() && !manualRequest(c) {
+		parkRequest(c)
+		return false, metered.ErrPaused.Error()
 	}
 	if _, err := os.Stat(requestPath(c)); err == nil {
 		return true, "asked for"
@@ -219,6 +248,15 @@ type Result struct {
 // and then, at most once a day, clears old ones in the copy by the person's keep windows. It holds a lock of its own,
 // never the backup's run lock. A failure is recorded with its step and the person's sentence.
 func Copy(ctx context.Context, c *state.Config, logf func(string, ...any)) (*Result, error) {
+	return runCopy(ctx, c, logf, false)
+}
+
+// CopyDue runs the timer or path unit's request. Both can also pick up a manual copy.
+func CopyDue(ctx context.Context, c *state.Config, logf func(string, ...any)) (*Result, error) {
+	return runCopy(ctx, c, logf, true)
+}
+
+func runCopy(ctx context.Context, c *state.Config, logf func(string, ...any), scheduled bool) (*Result, error) {
 	if logf == nil {
 		logf = func(string, ...any) {}
 	}
@@ -227,6 +265,19 @@ func Copy(ctx context.Context, c *state.Config, logf func(string, ...any)) (*Res
 		return nil, err
 	}
 	defer l.unlock()
+	if restoring(c) {
+		parkRequest(c)
+		return &Result{}, nil
+	}
+	if scheduled && !manualRequest(c) {
+		var stop context.CancelFunc
+		ctx, stop = c.Metered.Watch(ctx)
+		defer stop()
+		if context.Cause(ctx) == metered.ErrPaused {
+			parkRequest(c)
+			return nil, metered.ErrPaused
+		}
+	}
 	_ = os.Remove(requestPath(c)) // taken: the path unit mustn't start the copy again for it
 	_ = os.Remove(deferredRequestPath(c))
 	p, err := Load(c)
@@ -240,9 +291,6 @@ func Copy(ctx context.Context, c *state.Config, logf func(string, ...any)) (*Res
 	if p == nil || main == nil {
 		return nil, ErrNotSet
 	}
-	if restoring(c) {
-		return &Result{}, nil
-	}
 	st := LoadStatus(c, p)
 	now := time.Now().UTC()
 	copyFn := copyOnce
@@ -253,6 +301,16 @@ func Copy(ctx context.Context, c *state.Config, logf func(string, ...any)) (*Res
 	// Never overwrite status if the owner removed or replaced the second place while this copy ran.
 	cur, _ := Load(c)
 	samePlace := cur != nil && cur.Generation == p.Generation
+	if err != nil && context.Cause(ctx) == metered.ErrPaused {
+		// Restic may have finished some snapshots. Recheck the bucket on the next timer
+		// without advancing the daily copy or the failure backoff.
+		if samePlace {
+			if err := state.WriteJSON(deferredRequestPath(c), copyRequest{At: now}, 0o600); err != nil {
+				return nil, err
+			}
+		}
+		return nil, metered.ErrPaused
+	}
 	st.LastAttempt = &Attempt{At: now, OK: err == nil}
 	if err != nil {
 		oe := classify(err, StepCopy)

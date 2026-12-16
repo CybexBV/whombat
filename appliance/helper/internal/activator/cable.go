@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/CybexBV/whombat/appliance/helper/pkg/atomicfile"
+	"github.com/CybexBV/whombat/appliance/helper/pkg/netconfig"
 )
 
 // The cable switched off (Wi-Fi only): a networkd file that sorts before every other wired one matches the wired
@@ -64,6 +65,9 @@ func wiredNames(sysDir string, match []string) []string {
 	ents, _ := os.ReadDir(filepath.Join(sysDir, "class", "net"))
 	var out []string
 	for _, e := range ents {
+		if netconfig.PixelUSB(filepath.Join(sysDir, "class", "net", e.Name())) {
+			continue
+		}
 		for _, p := range match {
 			if ok, _ := filepath.Match(p, e.Name()); ok {
 				out = append(out, e.Name())

@@ -1,5 +1,6 @@
 import { DEFAULT_LOCALE, formatLocaleOf, safeLocaleOrNull } from '@whombat/core/i18n';
 import { asc, eq } from 'drizzle-orm';
+import type { Db } from '../db/client';
 import { accounts } from '../db/schema/index';
 import type { Services } from '../services';
 
@@ -25,7 +26,7 @@ const boxCache = new WeakMap<object, BoxLocale>();
 const owners = new WeakMap<object, string>();
 const listeners = new WeakMap<Services, Set<LocaleListener>>();
 
-type LocaleReader = Pick<Services, 'db'>;
+type LocaleReader = { db: Db };
 
 const keyOf = (services: LocaleReader): object => (services.db as object | undefined) ?? services;
 

@@ -19,6 +19,7 @@ import (
 	"github.com/CybexBV/whombat/appliance/backup/pkg/coverage"
 	"github.com/CybexBV/whombat/appliance/backup/pkg/restic"
 	"github.com/CybexBV/whombat/appliance/backup/pkg/sshkey"
+	"github.com/CybexBV/whombat/appliance/helper/pkg/metered"
 )
 
 // Config is the service configuration (NixOS writes it; tests build it).
@@ -83,7 +84,8 @@ type Config struct {
 	NoCache bool `json:"-"`
 	// RetryLock is how long restic waits for another restic's lock (restic.Repo.RetryLock): the timers' runs wait
 	// longer than the calls a person waits on.
-	RetryLock time.Duration `json:"-"`
+	RetryLock time.Duration  `json:"-"`
+	Metered   metered.Marker `json:"-"`
 	// Hosts is the hosts service (the servers' hub), nil on a box without it (BF-18, BK-31): its backup is
 	// then a source of every checkpoint and a restore hands it back to it.
 	Hosts *HostsConfig `json:"hosts,omitempty"`
@@ -406,6 +408,12 @@ type Destination struct {
 	// "unknown".
 	AppendOnly        string    `json:"appendOnly"`
 	AppendOnlyChecked time.Time `json:"appendOnlyChecked"`
+}
+
+// Network distinguishes transfers from backups on the box or its attached disk. A repository's
+// address alone cannot tell us whether the route to it uses mobile data.
+func (d *Destination) Network() bool {
+	return d.Kind != KindLocal && d.Kind != KindDisk
 }
 
 // Display is the repository for people: no scheme noise, never a credential.

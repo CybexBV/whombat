@@ -26,6 +26,28 @@ it in their chats, and Whombat watches it and gives it a page.
   router’s or printer’s admin page) comes into your browser while the Vault may reach that address: the home network
   list in the Vault, or “Agents may reach your local network”.
 - Find My is a connection that reads the Find My app on one of their Macs, which must be one of Whombat’s servers.
+- Link Gateway connects a dedicated Pixel plugged into the box by USB. On the Pixel, turn on Use root
+  and Start by itself in Link Gateway. Under Recovery, open Whombat over USB, turn it on and tap Show code.
+  The person enters it in Connections → Link Gateway. Never ask for the code in chat. It disappears
+  after the first connection. Making a new code immediately revokes the old one. After pairing
+  again with a new code, turn mobile backup back on if wanted.
+  Explain before setup that automatic tethering gives any computer plugged into the Pixel internet
+  access and can use paid mobile data. Only the paired Whombat can manage the phone.
+  The connection shows the battery, mobile signal and whether calls and texts are ready. It gives you
+  no access to messages or call history. Phone maintenance waits for a confirmed idle line. Each
+  unavailable button says why it has to wait. Restarts, repairs and backup changes ask first.
+  Whombat watches the phone, calls and texts, battery and backup by default. The monthly limit,
+  updates, weak signal, roaming, low storage and the calls helper are optional checks.
+  Battery care needs Calls on in Link. For sound and screen, the owner also turns on Allow Pixel controls
+  under Recovery on the phone. The latest change in either app wins for each setting. If a restart or
+  USB repair interrupts the connection, check uptime and USB status when it returns before trying again.
+- Mobile backup is optional and applies only to the box. It can start after a minute without internet and
+  ends after three minutes of stable service. Check the monthly limit and whether the Pixel is sharing
+  mobile data. Wi-Fi standby is normal. Backup needs Android to switch to mobile data. Automatic large
+  downloads and scheduled network backups wait while the box uses mobile data. If a Tailscale
+  connection drops during backup, check the normal connection’s route metric. At 50 or below,
+  Tailscale can keep trying to reach peers through the failed connection. Other apps can still
+  use the Pixel.
 - Devices on the home network that speak Modbus or a local JSON API (a solar inverter, a charger) can become
   connections through a device skill you write from the manual.
 - Victron has two connections: the GX with everything behind it, and the EV Charging Station itself, which can sit

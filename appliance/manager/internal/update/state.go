@@ -172,7 +172,7 @@ type Deferral struct {
 	Explanation string               `json:"explanation,omitempty"`
 	Escalated   bool                 `json:"escalated,omitempty"`
 	RuntimeDown time.Time            `json:"runtimeDown,omitempty"`
-	Waiting     string               `json:"waiting,omitempty"` // hold | owner | lock | window | checkpoint | metadata | boundary
+	Waiting     string               `json:"waiting,omitempty"` // hold | owner | lock | mobile | window | checkpoint | metadata | boundary
 	// ShutSince is when the window closed on a candidate waiting for a quiet moment, and ProbeFrom where the wait for a
 	// quiet moment counts from once it opened again (PhaseSince when zero): hours outside the window don't count
 	// towards holding new work back for it.

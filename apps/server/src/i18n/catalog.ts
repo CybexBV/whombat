@@ -25,6 +25,7 @@ import { FINANCE } from './messages/finance';
 import { GUIDES } from './messages/guides';
 import { HOME } from './messages/home';
 import { HOSTS } from './messages/hosts';
+import { LINK_GATEWAY } from './messages/link-gateway';
 import { MAIL } from './messages/mail';
 import { MANAGED } from './messages/managed';
 import { PHRASES } from './messages/phrases';
@@ -44,6 +45,7 @@ export const EN = {
   ...THINGS.en,
   ...WORKS.en,
   ...PHRASES.en,
+  ...LINK_GATEWAY.en,
   ...SEARCH.en,
   ...SETTINGS.en,
   ...CHAT.en,
@@ -67,6 +69,7 @@ export const NL: { [K in ServerMessageKey]: MessageValue } = {
   ...THINGS.nl,
   ...WORKS.nl,
   ...PHRASES.nl,
+  ...LINK_GATEWAY.nl,
   ...SEARCH.nl,
   ...SETTINGS.nl,
   ...CHAT.nl,

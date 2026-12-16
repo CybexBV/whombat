@@ -54,6 +54,8 @@ import { thePerson } from '../domain/the-person';
 import { type CallServer, callServerOf, SERVERS_CATALOG } from '../hosts/asks';
 import { approvalStartedTask } from '../hosts/followed';
 import { type ApiError, conflict, forbidden, UnknownOutcomeError } from '../lib/errors';
+import { linkGatewayLink } from '../link-gateway/adapter';
+import { isLinkGatewayRow } from '../link-gateway/service';
 import { ScopeNeededError } from '../mcp/client-pool';
 import { loadConversationRow } from '../read/conversations';
 import { loadGrants, loadPrincipalRow } from '../read/principals';
@@ -939,6 +941,8 @@ async function runTool(
           session: (writes, work, options) =>
             withModbus(services, row, { target, effect: 'connections.modbus', writes, ...options }, work),
         },
+        // The Link Gateway Pixel: only the box's own socket, as this connection and only while it is the one checked.
+        ...(isLinkGatewayRow(row) ? { linkGateway: linkGatewayLink(services, row, target) } : {}),
         // A callable builtin acts as the agent (the Servers tools, one-whombat-servers.md ONE-DH14).
         ...(call
           ? {

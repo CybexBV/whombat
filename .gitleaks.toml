@@ -93,6 +93,15 @@ paths = [
 ]
 
 [[allowlists]]
+description = "The fixed example pairing code from Link Gateway's public conformance vectors"
+condition = "AND"
+paths = [
+  '''^docs/link-gateway-protocol\.md$''',
+  '''^packages/core/src/domain/link-gateway-connection\.test\.ts$''',
+]
+regexes = ['''^3f9a0c47b2e81d65a4c39e07d1f2b856$''']
+
+[[allowlists]]
 description = "Minified third-party code in a patch (xterm.js), not secrets"
 paths = ['''^patches/@xterm__xterm@6\.0\.0\.patch$''']
 
@@ -126,6 +135,17 @@ paths = [
   '''^appliance/console/internal/web/web_test\.go$''',
   '''^appliance/harness/src/dev/candidate-plan\.test\.ts$''',
   '''^appliance/manager/internal/broker/passkey_test\.go$''',
+]
+
+[[allowlists]]
+description = "appliance/: Link Gateway protocol tests, fixed example pairing codes and the request and reply keys derived by TestVectors"
+paths = [
+  '''^appliance/network/cmd/whombat-link-gateway/main_test\.go$''',
+  '''^appliance/network/linkgateway/daemon/fakes_test\.go$''',
+  '''^appliance/network/linkgateway/linuxbackend/testenv_test\.go$''',
+  '''^appliance/network/linkgateway/peer/testdata/control-messages\.json$''',
+  '''^appliance/network/linkgateway/peer/testdata/vectors\.json$''',
+  '''^appliance/network/linkgateway/peer/vectors_test\.go$''',
 ]
 
 [[allowlists]]

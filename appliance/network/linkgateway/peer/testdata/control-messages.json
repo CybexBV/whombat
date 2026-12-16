@@ -1,0 +1,2084 @@
+{
+  "about": "Link Gateway over USB v1 control socket messages (docs/link-gateway-protocol.md 3). kind: request or reply with op, or error with its HTTP status. Requests are decoded strictly; replies ignore fields they don't know. Every valid message is accepted and every invalid one refused, by every side.",
+  "valid": [
+    {
+      "kind": "request",
+      "op": "provision",
+      "message": {
+        "secret": "3f9a0c47b2e81d65a4c39e07d1f2b856",
+        "ttl_s": 600
+      }
+    },
+    {
+      "kind": "request",
+      "op": "provision",
+      "message": {
+        "secret": "3f9a0c47b2e81d65a4c39e07d1f2b856"
+      }
+    },
+    {
+      "kind": "request",
+      "op": "renew",
+      "message": {
+        "secret": "3f9a0c47b2e81d65a4c39e07d1f2b856",
+        "ttl_s": 60
+      }
+    },
+    {
+      "kind": "request",
+      "op": "renew",
+      "message": {
+        "secret": "3f9a0c47b2e81d65a4c39e07d1f2b856",
+        "ttl_s": 900
+      }
+    },
+    {
+      "kind": "request",
+      "op": "forget",
+      "message": {
+        "secret": "3f9a0c47b2e81d65a4c39e07d1f2b856"
+      }
+    },
+    {
+      "kind": "request",
+      "op": "forget",
+      "message": {
+        "secret": "3f9a0c47b2e81d65a4c39e07d1f2b856",
+        "unpair": true
+      }
+    },
+    {
+      "kind": "request",
+      "op": "status",
+      "message": {
+        "secret": "3f9a0c47b2e81d65a4c39e07d1f2b856"
+      }
+    },
+    {
+      "kind": "request",
+      "op": "action",
+      "message": {
+        "action": {
+          "action": "gateway_restart"
+        },
+        "secret": "3f9a0c47b2e81d65a4c39e07d1f2b856"
+      }
+    },
+    {
+      "kind": "request",
+      "op": "action",
+      "message": {
+        "action": {
+          "action": "charge_limit",
+          "care": true,
+          "limit_percent": 80
+        },
+        "secret": "3f9a0c47b2e81d65a4c39e07d1f2b856"
+      }
+    },
+    {
+      "kind": "request",
+      "op": "action",
+      "message": {
+        "action": {
+          "action": "switches",
+          "mute_media": true
+        },
+        "secret": "3f9a0c47b2e81d65a4c39e07d1f2b856"
+      }
+    },
+    {
+      "kind": "request",
+      "op": "settings",
+      "message": {
+        "failover": {
+          "budget_mb": 2048,
+          "enabled": true
+        },
+        "secret": "3f9a0c47b2e81d65a4c39e07d1f2b856"
+      }
+    },
+    {
+      "kind": "request",
+      "op": "settings",
+      "message": {
+        "failover": {
+          "budget_mb": null,
+          "enabled": false
+        },
+        "secret": "3f9a0c47b2e81d65a4c39e07d1f2b856"
+      }
+    },
+    {
+      "kind": "reply",
+      "op": "provision",
+      "message": {
+        "lease": {
+          "expires_in_s": 600,
+          "state": "active"
+        },
+        "phone": {
+          "age_s": 4,
+          "report": {
+            "battery": {
+              "care": "on",
+              "care_limit_percent": 80,
+              "charge": "paused",
+              "cycles": 312,
+              "health": "good",
+              "percent": 79,
+              "plugged": "usb",
+              "temp_deci_c": 264
+            },
+            "device": {
+              "android": "17",
+              "model": "Pixel 9 Pro XL",
+              "patch": "2026-12-05",
+              "system_update": "up_to_date"
+            },
+            "gateway": {
+              "root": true,
+              "update": "up_to_date",
+              "version": "0.19.0"
+            },
+            "guard": {
+              "held": false,
+              "remaining_s": 0
+            },
+            "link": {
+              "audio": "ready",
+              "calls": "ready",
+              "line": "idle",
+              "server": "connected",
+              "sms": "ready"
+            },
+            "memory": {
+              "available_mb": 6210,
+              "total_mb": 15872
+            },
+            "protocol": 1,
+            "radio": {
+              "level": 3,
+              "mobile_data": true,
+              "operator": "Example Mobile",
+              "rat": "nr_nsa",
+              "roaming": false,
+              "rsrp": -98,
+              "rsrq": -11,
+              "service": "in",
+              "sinr": 9
+            },
+            "storage": {
+              "free_mb": 181003,
+              "total_mb": 244140
+            },
+            "switches": {
+              "mute_media": "off",
+              "reduce_wakes": "applied",
+              "silent": "applied"
+            },
+            "tether": {
+              "upstream": "wifi",
+              "usb": "on"
+            },
+            "uptime_s": 86400
+          },
+          "state": "ready"
+        }
+      }
+    },
+    {
+      "kind": "reply",
+      "op": "provision",
+      "message": {
+        "lease": {
+          "expires_in_s": 600,
+          "state": "active"
+        },
+        "phone": {
+          "state": "absent"
+        }
+      }
+    },
+    {
+      "kind": "reply",
+      "op": "provision",
+      "message": {
+        "lease": {
+          "expires_in_s": 600,
+          "state": "active"
+        },
+        "phone": {
+          "state": "wrong_key"
+        }
+      }
+    },
+    {
+      "kind": "reply",
+      "op": "renew",
+      "message": {
+        "lease": {
+          "expires_in_s": 900,
+          "state": "active"
+        }
+      }
+    },
+    {
+      "kind": "reply",
+      "op": "forget",
+      "message": {
+        "lease": {
+          "state": "none"
+        },
+        "unpair": "done"
+      }
+    },
+    {
+      "kind": "reply",
+      "op": "forget",
+      "message": {
+        "lease": {
+          "state": "none"
+        },
+        "unpair": "skipped"
+      }
+    },
+    {
+      "kind": "reply",
+      "op": "status",
+      "message": {
+        "failover": {
+          "backup": "up",
+          "budget_mb": 2048,
+          "enabled": true,
+          "last_outage": {
+            "duration_s": 1380,
+            "ended_s_ago": 3600,
+            "used_mb": 84
+          },
+          "month": "2026-12",
+          "primary": "up",
+          "readiness": "ready",
+          "since_s": 7200,
+          "state": "standby",
+          "used_mb": 84
+        },
+        "lease": {
+          "expires_in_s": 600,
+          "state": "active"
+        },
+        "phone": {
+          "age_s": 4,
+          "report": {
+            "battery": {
+              "care": "on",
+              "care_limit_percent": 80,
+              "charge": "paused",
+              "cycles": 312,
+              "health": "good",
+              "percent": 79,
+              "plugged": "usb",
+              "temp_deci_c": 264
+            },
+            "device": {
+              "android": "17",
+              "model": "Pixel 9 Pro XL",
+              "patch": "2026-12-05",
+              "system_update": "up_to_date"
+            },
+            "gateway": {
+              "root": true,
+              "update": "up_to_date",
+              "version": "0.19.0"
+            },
+            "guard": {
+              "held": false,
+              "remaining_s": 0
+            },
+            "link": {
+              "audio": "ready",
+              "calls": "ready",
+              "line": "idle",
+              "server": "connected",
+              "sms": "ready"
+            },
+            "memory": {
+              "available_mb": 6210,
+              "total_mb": 15872
+            },
+            "protocol": 1,
+            "radio": {
+              "level": 3,
+              "mobile_data": true,
+              "operator": "Example Mobile",
+              "rat": "nr_nsa",
+              "roaming": false,
+              "rsrp": -98,
+              "rsrq": -11,
+              "service": "in",
+              "sinr": 9
+            },
+            "storage": {
+              "free_mb": 181003,
+              "total_mb": 244140
+            },
+            "switches": {
+              "mute_media": "off",
+              "reduce_wakes": "applied",
+              "silent": "applied"
+            },
+            "tether": {
+              "upstream": "wifi",
+              "usb": "on"
+            },
+            "uptime_s": 86400
+          },
+          "state": "ready"
+        },
+        "usb": {
+          "speed_mbps": 5000,
+          "state": "ready"
+        },
+        "v": 1
+      }
+    },
+    {
+      "kind": "reply",
+      "op": "status",
+      "message": {
+        "failover": {
+          "backup": "unknown",
+          "budget_mb": null,
+          "enabled": false,
+          "month": "2026-12",
+          "primary": "up",
+          "readiness": "disabled",
+          "since_s": 30,
+          "state": "off",
+          "used_mb": 0
+        },
+        "lease": {
+          "state": "none"
+        },
+        "phone": {
+          "state": "no_lease"
+        },
+        "usb": {
+          "state": "absent"
+        },
+        "v": 1
+      }
+    },
+    {
+      "kind": "reply",
+      "op": "status",
+      "message": {
+        "failover": {
+          "backup": "up",
+          "budget_mb": null,
+          "enabled": true,
+          "month": "2026-12",
+          "primary": "down",
+          "readiness": "ready",
+          "since_s": 95,
+          "state": "active",
+          "used_mb": 12
+        },
+        "lease": {
+          "expires_in_s": 600,
+          "state": "active"
+        },
+        "phone": {
+          "age_s": 4,
+          "report": {
+            "battery": {
+              "care": "on",
+              "care_limit_percent": 80,
+              "charge": "paused",
+              "cycles": 312,
+              "health": "good",
+              "percent": 79,
+              "plugged": "usb",
+              "temp_deci_c": 264
+            },
+            "device": {
+              "android": "17",
+              "model": "Pixel 9 Pro XL",
+              "patch": "2026-12-05",
+              "system_update": "up_to_date"
+            },
+            "gateway": {
+              "root": true,
+              "update": "up_to_date",
+              "version": "0.19.0"
+            },
+            "guard": {
+              "held": false,
+              "remaining_s": 0
+            },
+            "link": {
+              "audio": "ready",
+              "calls": "ready",
+              "line": "idle",
+              "server": "connected",
+              "sms": "ready"
+            },
+            "memory": {
+              "available_mb": 6210,
+              "total_mb": 15872
+            },
+            "protocol": 1,
+            "radio": {
+              "level": 3,
+              "mobile_data": true,
+              "operator": "Example Mobile",
+              "rat": "nr_nsa",
+              "roaming": false,
+              "rsrp": -98,
+              "rsrq": -11,
+              "service": "in",
+              "sinr": 9
+            },
+            "storage": {
+              "free_mb": 181003,
+              "total_mb": 244140
+            },
+            "switches": {
+              "mute_media": "off",
+              "reduce_wakes": "applied",
+              "silent": "applied"
+            },
+            "tether": {
+              "upstream": "wifi",
+              "usb": "on"
+            },
+            "uptime_s": 86400
+          },
+          "state": "ready"
+        },
+        "usb": {
+          "state": "ready"
+        },
+        "v": 1
+      }
+    },
+    {
+      "kind": "reply",
+      "op": "status",
+      "message": {
+        "failover": {
+          "backup": "unknown",
+          "budget_mb": 2048,
+          "enabled": true,
+          "month": "2026-12",
+          "primary": "up",
+          "readiness": "checking",
+          "since_s": 7200,
+          "state": "standby",
+          "used_mb": 84
+        },
+        "lease": {
+          "expires_in_s": 600,
+          "state": "active"
+        },
+        "phone": {
+          "state": "unreachable"
+        },
+        "usb": {
+          "state": "waiting"
+        },
+        "v": 1
+      }
+    },
+    {
+      "kind": "reply",
+      "op": "status",
+      "message": {
+        "failover": {
+          "backup": "up",
+          "budget_mb": 2048,
+          "enabled": true,
+          "last_outage": {
+            "duration_s": 1380,
+            "ended_s_ago": 3600,
+            "used_mb": 84
+          },
+          "month": "2026-12",
+          "newer": 1,
+          "primary": "up",
+          "readiness": "ready",
+          "since_s": 7200,
+          "state": "standby",
+          "used_mb": 84
+        },
+        "lease": {
+          "expires_in_s": 600,
+          "state": "active"
+        },
+        "newer_field": "ignored",
+        "phone": {
+          "age_s": 4,
+          "report": {
+            "battery": {
+              "care": "on",
+              "care_limit_percent": 80,
+              "charge": "paused",
+              "cycles": 312,
+              "health": "good",
+              "percent": 79,
+              "plugged": "usb",
+              "temp_deci_c": 264
+            },
+            "device": {
+              "android": "17",
+              "model": "Pixel 9 Pro XL",
+              "patch": "2026-12-05",
+              "system_update": "up_to_date"
+            },
+            "gateway": {
+              "root": true,
+              "update": "up_to_date",
+              "version": "0.19.0"
+            },
+            "guard": {
+              "held": false,
+              "remaining_s": 0
+            },
+            "link": {
+              "audio": "ready",
+              "calls": "ready",
+              "line": "idle",
+              "server": "connected",
+              "sms": "ready"
+            },
+            "memory": {
+              "available_mb": 6210,
+              "total_mb": 15872
+            },
+            "protocol": 1,
+            "radio": {
+              "level": 3,
+              "mobile_data": true,
+              "operator": "Example Mobile",
+              "rat": "nr_nsa",
+              "roaming": false,
+              "rsrp": -98,
+              "rsrq": -11,
+              "service": "in",
+              "sinr": 9
+            },
+            "storage": {
+              "free_mb": 181003,
+              "total_mb": 244140
+            },
+            "switches": {
+              "mute_media": "off",
+              "reduce_wakes": "applied",
+              "silent": "applied"
+            },
+            "tether": {
+              "upstream": "wifi",
+              "usb": "on"
+            },
+            "uptime_s": 86400
+          },
+          "state": "ready"
+        },
+        "usb": {
+          "speed_mbps": 5000,
+          "state": "ready"
+        },
+        "v": 1
+      }
+    },
+    {
+      "kind": "reply",
+      "op": "action",
+      "message": {
+        "result": {
+          "id": "0f1e2d3c4b5a6978",
+          "outcome": "accepted"
+        }
+      }
+    },
+    {
+      "kind": "reply",
+      "op": "action",
+      "message": {
+        "result": {
+          "outcome": "busy_guard"
+        }
+      }
+    },
+    {
+      "kind": "reply",
+      "op": "settings",
+      "message": {
+        "failover": {
+          "backup": "up",
+          "budget_mb": 2048,
+          "enabled": true,
+          "last_outage": {
+            "duration_s": 1380,
+            "ended_s_ago": 3600,
+            "used_mb": 84
+          },
+          "month": "2026-12",
+          "primary": "up",
+          "readiness": "ready",
+          "since_s": 7200,
+          "state": "standby",
+          "used_mb": 84
+        }
+      }
+    },
+    {
+      "kind": "error",
+      "status": 409,
+      "message": {
+        "error": "no_lease"
+      }
+    },
+    {
+      "kind": "error",
+      "status": 429,
+      "message": {
+        "error": "slow_down",
+        "retry_after_s": 60
+      }
+    },
+    {
+      "kind": "error",
+      "status": 503,
+      "message": {
+        "error": "phone_unreachable"
+      }
+    }
+  ],
+  "invalid": [
+    {
+      "kind": "request",
+      "op": "provision",
+      "why": "no secret",
+      "message": {
+        "ttl_s": 600
+      }
+    },
+    {
+      "kind": "request",
+      "op": "provision",
+      "why": "an upper-case secret",
+      "message": {
+        "secret": "3F9A0C47B2E81D65A4C39E07D1F2B856"
+      }
+    },
+    {
+      "kind": "request",
+      "op": "provision",
+      "why": "the code as typed, not its normal form",
+      "message": {
+        "secret": "3f9a 0c47 b2e8 1d65 a4c3 9e07 d1f2 b856"
+      }
+    },
+    {
+      "kind": "request",
+      "op": "provision",
+      "why": "a short secret",
+      "message": {
+        "secret": "3f9a0c47b2e81d65a4c39e07d1f2b8"
+      }
+    },
+    {
+      "kind": "request",
+      "op": "provision",
+      "why": "a lease under 60 s",
+      "message": {
+        "secret": "3f9a0c47b2e81d65a4c39e07d1f2b856",
+        "ttl_s": 30
+      }
+    },
+    {
+      "kind": "request",
+      "op": "renew",
+      "why": "a lease over 900 s",
+      "message": {
+        "secret": "3f9a0c47b2e81d65a4c39e07d1f2b856",
+        "ttl_s": 901
+      }
+    },
+    {
+      "kind": "request",
+      "op": "status",
+      "why": "an unknown field",
+      "message": {
+        "secret": "3f9a0c47b2e81d65a4c39e07d1f2b856",
+        "ttl_s": 600
+      }
+    },
+    {
+      "kind": "request",
+      "op": "status",
+      "why": "a key id instead of the secret",
+      "message": {
+        "key_id": "6aa2e862e73fe761"
+      }
+    },
+    {
+      "kind": "request",
+      "op": "forget",
+      "why": "unpair as a word",
+      "message": {
+        "secret": "3f9a0c47b2e81d65a4c39e07d1f2b856",
+        "unpair": "yes"
+      }
+    },
+    {
+      "kind": "request",
+      "op": "action",
+      "why": "an unknown action",
+      "message": {
+        "action": {
+          "action": "factory_reset"
+        },
+        "secret": "3f9a0c47b2e81d65a4c39e07d1f2b856"
+      }
+    },
+    {
+      "kind": "request",
+      "op": "action",
+      "why": "no action",
+      "message": {
+        "secret": "3f9a0c47b2e81d65a4c39e07d1f2b856"
+      }
+    },
+    {
+      "kind": "request",
+      "op": "settings",
+      "why": "a budget of 0",
+      "message": {
+        "failover": {
+          "budget_mb": 0,
+          "enabled": true
+        },
+        "secret": "3f9a0c47b2e81d65a4c39e07d1f2b856"
+      }
+    },
+    {
+      "kind": "request",
+      "op": "settings",
+      "why": "no enabled",
+      "message": {
+        "failover": {
+          "budget_mb": 2048
+        },
+        "secret": "3f9a0c47b2e81d65a4c39e07d1f2b856"
+      }
+    },
+    {
+      "kind": "request",
+      "op": "settings",
+      "why": "no budget",
+      "message": {
+        "failover": {
+          "enabled": true
+        },
+        "secret": "3f9a0c47b2e81d65a4c39e07d1f2b856"
+      }
+    },
+    {
+      "kind": "request",
+      "op": "settings",
+      "why": "a fraction of a MiB",
+      "message": {
+        "failover": {
+          "budget_mb": 1.5,
+          "enabled": true
+        },
+        "secret": "3f9a0c47b2e81d65a4c39e07d1f2b856"
+      }
+    },
+    {
+      "kind": "reply",
+      "op": "status",
+      "why": "ready without a report",
+      "message": {
+        "failover": {
+          "backup": "up",
+          "budget_mb": 2048,
+          "enabled": true,
+          "last_outage": {
+            "duration_s": 1380,
+            "ended_s_ago": 3600,
+            "used_mb": 84
+          },
+          "month": "2026-12",
+          "primary": "up",
+          "readiness": "ready",
+          "since_s": 7200,
+          "state": "standby",
+          "used_mb": 84
+        },
+        "lease": {
+          "expires_in_s": 600,
+          "state": "active"
+        },
+        "phone": {
+          "age_s": 4,
+          "state": "ready"
+        },
+        "usb": {
+          "speed_mbps": 5000,
+          "state": "ready"
+        },
+        "v": 1
+      }
+    },
+    {
+      "kind": "reply",
+      "op": "status",
+      "why": "a report without ready",
+      "message": {
+        "failover": {
+          "backup": "up",
+          "budget_mb": 2048,
+          "enabled": true,
+          "last_outage": {
+            "duration_s": 1380,
+            "ended_s_ago": 3600,
+            "used_mb": 84
+          },
+          "month": "2026-12",
+          "primary": "up",
+          "readiness": "ready",
+          "since_s": 7200,
+          "state": "standby",
+          "used_mb": 84
+        },
+        "lease": {
+          "expires_in_s": 600,
+          "state": "active"
+        },
+        "phone": {
+          "age_s": 4,
+          "report": {
+            "battery": {
+              "care": "on",
+              "care_limit_percent": 80,
+              "charge": "paused",
+              "cycles": 312,
+              "health": "good",
+              "percent": 79,
+              "plugged": "usb",
+              "temp_deci_c": 264
+            },
+            "device": {
+              "android": "17",
+              "model": "Pixel 9 Pro XL",
+              "patch": "2026-12-05",
+              "system_update": "up_to_date"
+            },
+            "gateway": {
+              "root": true,
+              "update": "up_to_date",
+              "version": "0.19.0"
+            },
+            "guard": {
+              "held": false,
+              "remaining_s": 0
+            },
+            "link": {
+              "audio": "ready",
+              "calls": "ready",
+              "line": "idle",
+              "server": "connected",
+              "sms": "ready"
+            },
+            "memory": {
+              "available_mb": 6210,
+              "total_mb": 15872
+            },
+            "protocol": 1,
+            "radio": {
+              "level": 3,
+              "mobile_data": true,
+              "operator": "Example Mobile",
+              "rat": "nr_nsa",
+              "roaming": false,
+              "rsrp": -98,
+              "rsrq": -11,
+              "service": "in",
+              "sinr": 9
+            },
+            "storage": {
+              "free_mb": 181003,
+              "total_mb": 244140
+            },
+            "switches": {
+              "mute_media": "off",
+              "reduce_wakes": "applied",
+              "silent": "applied"
+            },
+            "tether": {
+              "upstream": "wifi",
+              "usb": "on"
+            },
+            "uptime_s": 86400
+          },
+          "state": "unreachable"
+        },
+        "usb": {
+          "speed_mbps": 5000,
+          "state": "ready"
+        },
+        "v": 1
+      }
+    },
+    {
+      "kind": "reply",
+      "op": "status",
+      "why": "an active lease without its time",
+      "message": {
+        "failover": {
+          "backup": "up",
+          "budget_mb": 2048,
+          "enabled": true,
+          "last_outage": {
+            "duration_s": 1380,
+            "ended_s_ago": 3600,
+            "used_mb": 84
+          },
+          "month": "2026-12",
+          "primary": "up",
+          "readiness": "ready",
+          "since_s": 7200,
+          "state": "standby",
+          "used_mb": 84
+        },
+        "lease": {
+          "state": "active"
+        },
+        "phone": {
+          "age_s": 4,
+          "report": {
+            "battery": {
+              "care": "on",
+              "care_limit_percent": 80,
+              "charge": "paused",
+              "cycles": 312,
+              "health": "good",
+              "percent": 79,
+              "plugged": "usb",
+              "temp_deci_c": 264
+            },
+            "device": {
+              "android": "17",
+              "model": "Pixel 9 Pro XL",
+              "patch": "2026-12-05",
+              "system_update": "up_to_date"
+            },
+            "gateway": {
+              "root": true,
+              "update": "up_to_date",
+              "version": "0.19.0"
+            },
+            "guard": {
+              "held": false,
+              "remaining_s": 0
+            },
+            "link": {
+              "audio": "ready",
+              "calls": "ready",
+              "line": "idle",
+              "server": "connected",
+              "sms": "ready"
+            },
+            "memory": {
+              "available_mb": 6210,
+              "total_mb": 15872
+            },
+            "protocol": 1,
+            "radio": {
+              "level": 3,
+              "mobile_data": true,
+              "operator": "Example Mobile",
+              "rat": "nr_nsa",
+              "roaming": false,
+              "rsrp": -98,
+              "rsrq": -11,
+              "service": "in",
+              "sinr": 9
+            },
+            "storage": {
+              "free_mb": 181003,
+              "total_mb": 244140
+            },
+            "switches": {
+              "mute_media": "off",
+              "reduce_wakes": "applied",
+              "silent": "applied"
+            },
+            "tether": {
+              "upstream": "wifi",
+              "usb": "on"
+            },
+            "uptime_s": 86400
+          },
+          "state": "ready"
+        },
+        "usb": {
+          "speed_mbps": 5000,
+          "state": "ready"
+        },
+        "v": 1
+      }
+    },
+    {
+      "kind": "reply",
+      "op": "status",
+      "why": "no lease with a time",
+      "message": {
+        "failover": {
+          "backup": "up",
+          "budget_mb": 2048,
+          "enabled": true,
+          "last_outage": {
+            "duration_s": 1380,
+            "ended_s_ago": 3600,
+            "used_mb": 84
+          },
+          "month": "2026-12",
+          "primary": "up",
+          "readiness": "ready",
+          "since_s": 7200,
+          "state": "standby",
+          "used_mb": 84
+        },
+        "lease": {
+          "expires_in_s": 600,
+          "state": "none"
+        },
+        "phone": {
+          "age_s": 4,
+          "report": {
+            "battery": {
+              "care": "on",
+              "care_limit_percent": 80,
+              "charge": "paused",
+              "cycles": 312,
+              "health": "good",
+              "percent": 79,
+              "plugged": "usb",
+              "temp_deci_c": 264
+            },
+            "device": {
+              "android": "17",
+              "model": "Pixel 9 Pro XL",
+              "patch": "2026-12-05",
+              "system_update": "up_to_date"
+            },
+            "gateway": {
+              "root": true,
+              "update": "up_to_date",
+              "version": "0.19.0"
+            },
+            "guard": {
+              "held": false,
+              "remaining_s": 0
+            },
+            "link": {
+              "audio": "ready",
+              "calls": "ready",
+              "line": "idle",
+              "server": "connected",
+              "sms": "ready"
+            },
+            "memory": {
+              "available_mb": 6210,
+              "total_mb": 15872
+            },
+            "protocol": 1,
+            "radio": {
+              "level": 3,
+              "mobile_data": true,
+              "operator": "Example Mobile",
+              "rat": "nr_nsa",
+              "roaming": false,
+              "rsrp": -98,
+              "rsrq": -11,
+              "service": "in",
+              "sinr": 9
+            },
+            "storage": {
+              "free_mb": 181003,
+              "total_mb": 244140
+            },
+            "switches": {
+              "mute_media": "off",
+              "reduce_wakes": "applied",
+              "silent": "applied"
+            },
+            "tether": {
+              "upstream": "wifi",
+              "usb": "on"
+            },
+            "uptime_s": 86400
+          },
+          "state": "ready"
+        },
+        "usb": {
+          "speed_mbps": 5000,
+          "state": "ready"
+        },
+        "v": 1
+      }
+    },
+    {
+      "kind": "reply",
+      "op": "status",
+      "why": "off while enabled",
+      "message": {
+        "failover": {
+          "backup": "up",
+          "budget_mb": 2048,
+          "enabled": true,
+          "last_outage": {
+            "duration_s": 1380,
+            "ended_s_ago": 3600,
+            "used_mb": 84
+          },
+          "month": "2026-12",
+          "primary": "up",
+          "readiness": "ready",
+          "since_s": 7200,
+          "state": "off",
+          "used_mb": 84
+        },
+        "lease": {
+          "expires_in_s": 600,
+          "state": "active"
+        },
+        "phone": {
+          "age_s": 4,
+          "report": {
+            "battery": {
+              "care": "on",
+              "care_limit_percent": 80,
+              "charge": "paused",
+              "cycles": 312,
+              "health": "good",
+              "percent": 79,
+              "plugged": "usb",
+              "temp_deci_c": 264
+            },
+            "device": {
+              "android": "17",
+              "model": "Pixel 9 Pro XL",
+              "patch": "2026-12-05",
+              "system_update": "up_to_date"
+            },
+            "gateway": {
+              "root": true,
+              "update": "up_to_date",
+              "version": "0.19.0"
+            },
+            "guard": {
+              "held": false,
+              "remaining_s": 0
+            },
+            "link": {
+              "audio": "ready",
+              "calls": "ready",
+              "line": "idle",
+              "server": "connected",
+              "sms": "ready"
+            },
+            "memory": {
+              "available_mb": 6210,
+              "total_mb": 15872
+            },
+            "protocol": 1,
+            "radio": {
+              "level": 3,
+              "mobile_data": true,
+              "operator": "Example Mobile",
+              "rat": "nr_nsa",
+              "roaming": false,
+              "rsrp": -98,
+              "rsrq": -11,
+              "service": "in",
+              "sinr": 9
+            },
+            "storage": {
+              "free_mb": 181003,
+              "total_mb": 244140
+            },
+            "switches": {
+              "mute_media": "off",
+              "reduce_wakes": "applied",
+              "silent": "applied"
+            },
+            "tether": {
+              "upstream": "wifi",
+              "usb": "on"
+            },
+            "uptime_s": 86400
+          },
+          "state": "ready"
+        },
+        "usb": {
+          "speed_mbps": 5000,
+          "state": "ready"
+        },
+        "v": 1
+      }
+    },
+    {
+      "kind": "reply",
+      "op": "status",
+      "why": "standby while disabled",
+      "message": {
+        "failover": {
+          "backup": "up",
+          "budget_mb": 2048,
+          "enabled": false,
+          "last_outage": {
+            "duration_s": 1380,
+            "ended_s_ago": 3600,
+            "used_mb": 84
+          },
+          "month": "2026-12",
+          "primary": "up",
+          "readiness": "ready",
+          "since_s": 7200,
+          "state": "standby",
+          "used_mb": 84
+        },
+        "lease": {
+          "expires_in_s": 600,
+          "state": "active"
+        },
+        "phone": {
+          "age_s": 4,
+          "report": {
+            "battery": {
+              "care": "on",
+              "care_limit_percent": 80,
+              "charge": "paused",
+              "cycles": 312,
+              "health": "good",
+              "percent": 79,
+              "plugged": "usb",
+              "temp_deci_c": 264
+            },
+            "device": {
+              "android": "17",
+              "model": "Pixel 9 Pro XL",
+              "patch": "2026-12-05",
+              "system_update": "up_to_date"
+            },
+            "gateway": {
+              "root": true,
+              "update": "up_to_date",
+              "version": "0.19.0"
+            },
+            "guard": {
+              "held": false,
+              "remaining_s": 0
+            },
+            "link": {
+              "audio": "ready",
+              "calls": "ready",
+              "line": "idle",
+              "server": "connected",
+              "sms": "ready"
+            },
+            "memory": {
+              "available_mb": 6210,
+              "total_mb": 15872
+            },
+            "protocol": 1,
+            "radio": {
+              "level": 3,
+              "mobile_data": true,
+              "operator": "Example Mobile",
+              "rat": "nr_nsa",
+              "roaming": false,
+              "rsrp": -98,
+              "rsrq": -11,
+              "service": "in",
+              "sinr": 9
+            },
+            "storage": {
+              "free_mb": 181003,
+              "total_mb": 244140
+            },
+            "switches": {
+              "mute_media": "off",
+              "reduce_wakes": "applied",
+              "silent": "applied"
+            },
+            "tether": {
+              "upstream": "wifi",
+              "usb": "on"
+            },
+            "uptime_s": 86400
+          },
+          "state": "ready"
+        },
+        "usb": {
+          "speed_mbps": 5000,
+          "state": "ready"
+        },
+        "v": 1
+      }
+    },
+    {
+      "kind": "reply",
+      "op": "status",
+      "why": "disabled while enabled",
+      "message": {
+        "failover": {
+          "backup": "up",
+          "budget_mb": 2048,
+          "enabled": true,
+          "last_outage": {
+            "duration_s": 1380,
+            "ended_s_ago": 3600,
+            "used_mb": 84
+          },
+          "month": "2026-12",
+          "primary": "up",
+          "readiness": "disabled",
+          "since_s": 7200,
+          "state": "standby",
+          "used_mb": 84
+        },
+        "lease": {
+          "expires_in_s": 600,
+          "state": "active"
+        },
+        "phone": {
+          "age_s": 4,
+          "report": {
+            "battery": {
+              "care": "on",
+              "care_limit_percent": 80,
+              "charge": "paused",
+              "cycles": 312,
+              "health": "good",
+              "percent": 79,
+              "plugged": "usb",
+              "temp_deci_c": 264
+            },
+            "device": {
+              "android": "17",
+              "model": "Pixel 9 Pro XL",
+              "patch": "2026-12-05",
+              "system_update": "up_to_date"
+            },
+            "gateway": {
+              "root": true,
+              "update": "up_to_date",
+              "version": "0.19.0"
+            },
+            "guard": {
+              "held": false,
+              "remaining_s": 0
+            },
+            "link": {
+              "audio": "ready",
+              "calls": "ready",
+              "line": "idle",
+              "server": "connected",
+              "sms": "ready"
+            },
+            "memory": {
+              "available_mb": 6210,
+              "total_mb": 15872
+            },
+            "protocol": 1,
+            "radio": {
+              "level": 3,
+              "mobile_data": true,
+              "operator": "Example Mobile",
+              "rat": "nr_nsa",
+              "roaming": false,
+              "rsrp": -98,
+              "rsrq": -11,
+              "service": "in",
+              "sinr": 9
+            },
+            "storage": {
+              "free_mb": 181003,
+              "total_mb": 244140
+            },
+            "switches": {
+              "mute_media": "off",
+              "reduce_wakes": "applied",
+              "silent": "applied"
+            },
+            "tether": {
+              "upstream": "wifi",
+              "usb": "on"
+            },
+            "uptime_s": 86400
+          },
+          "state": "ready"
+        },
+        "usb": {
+          "speed_mbps": 5000,
+          "state": "ready"
+        },
+        "v": 1
+      }
+    },
+    {
+      "kind": "reply",
+      "op": "status",
+      "why": "month 13",
+      "message": {
+        "failover": {
+          "backup": "up",
+          "budget_mb": 2048,
+          "enabled": true,
+          "last_outage": {
+            "duration_s": 1380,
+            "ended_s_ago": 3600,
+            "used_mb": 84
+          },
+          "month": "2026-13",
+          "primary": "up",
+          "readiness": "ready",
+          "since_s": 7200,
+          "state": "standby",
+          "used_mb": 84
+        },
+        "lease": {
+          "expires_in_s": 600,
+          "state": "active"
+        },
+        "phone": {
+          "age_s": 4,
+          "report": {
+            "battery": {
+              "care": "on",
+              "care_limit_percent": 80,
+              "charge": "paused",
+              "cycles": 312,
+              "health": "good",
+              "percent": 79,
+              "plugged": "usb",
+              "temp_deci_c": 264
+            },
+            "device": {
+              "android": "17",
+              "model": "Pixel 9 Pro XL",
+              "patch": "2026-12-05",
+              "system_update": "up_to_date"
+            },
+            "gateway": {
+              "root": true,
+              "update": "up_to_date",
+              "version": "0.19.0"
+            },
+            "guard": {
+              "held": false,
+              "remaining_s": 0
+            },
+            "link": {
+              "audio": "ready",
+              "calls": "ready",
+              "line": "idle",
+              "server": "connected",
+              "sms": "ready"
+            },
+            "memory": {
+              "available_mb": 6210,
+              "total_mb": 15872
+            },
+            "protocol": 1,
+            "radio": {
+              "level": 3,
+              "mobile_data": true,
+              "operator": "Example Mobile",
+              "rat": "nr_nsa",
+              "roaming": false,
+              "rsrp": -98,
+              "rsrq": -11,
+              "service": "in",
+              "sinr": 9
+            },
+            "storage": {
+              "free_mb": 181003,
+              "total_mb": 244140
+            },
+            "switches": {
+              "mute_media": "off",
+              "reduce_wakes": "applied",
+              "silent": "applied"
+            },
+            "tether": {
+              "upstream": "wifi",
+              "usb": "on"
+            },
+            "uptime_s": 86400
+          },
+          "state": "ready"
+        },
+        "usb": {
+          "speed_mbps": 5000,
+          "state": "ready"
+        },
+        "v": 1
+      }
+    },
+    {
+      "kind": "reply",
+      "op": "status",
+      "why": "negative use",
+      "message": {
+        "failover": {
+          "backup": "up",
+          "budget_mb": 2048,
+          "enabled": true,
+          "last_outage": {
+            "duration_s": 1380,
+            "ended_s_ago": 3600,
+            "used_mb": 84
+          },
+          "month": "2026-12",
+          "primary": "up",
+          "readiness": "ready",
+          "since_s": 7200,
+          "state": "standby",
+          "used_mb": -1
+        },
+        "lease": {
+          "expires_in_s": 600,
+          "state": "active"
+        },
+        "phone": {
+          "age_s": 4,
+          "report": {
+            "battery": {
+              "care": "on",
+              "care_limit_percent": 80,
+              "charge": "paused",
+              "cycles": 312,
+              "health": "good",
+              "percent": 79,
+              "plugged": "usb",
+              "temp_deci_c": 264
+            },
+            "device": {
+              "android": "17",
+              "model": "Pixel 9 Pro XL",
+              "patch": "2026-12-05",
+              "system_update": "up_to_date"
+            },
+            "gateway": {
+              "root": true,
+              "update": "up_to_date",
+              "version": "0.19.0"
+            },
+            "guard": {
+              "held": false,
+              "remaining_s": 0
+            },
+            "link": {
+              "audio": "ready",
+              "calls": "ready",
+              "line": "idle",
+              "server": "connected",
+              "sms": "ready"
+            },
+            "memory": {
+              "available_mb": 6210,
+              "total_mb": 15872
+            },
+            "protocol": 1,
+            "radio": {
+              "level": 3,
+              "mobile_data": true,
+              "operator": "Example Mobile",
+              "rat": "nr_nsa",
+              "roaming": false,
+              "rsrp": -98,
+              "rsrq": -11,
+              "service": "in",
+              "sinr": 9
+            },
+            "storage": {
+              "free_mb": 181003,
+              "total_mb": 244140
+            },
+            "switches": {
+              "mute_media": "off",
+              "reduce_wakes": "applied",
+              "silent": "applied"
+            },
+            "tether": {
+              "upstream": "wifi",
+              "usb": "on"
+            },
+            "uptime_s": 86400
+          },
+          "state": "ready"
+        },
+        "usb": {
+          "speed_mbps": 5000,
+          "state": "ready"
+        },
+        "v": 1
+      }
+    },
+    {
+      "kind": "reply",
+      "op": "status",
+      "why": "an unknown USB state",
+      "message": {
+        "failover": {
+          "backup": "up",
+          "budget_mb": 2048,
+          "enabled": true,
+          "last_outage": {
+            "duration_s": 1380,
+            "ended_s_ago": 3600,
+            "used_mb": 84
+          },
+          "month": "2026-12",
+          "primary": "up",
+          "readiness": "ready",
+          "since_s": 7200,
+          "state": "standby",
+          "used_mb": 84
+        },
+        "lease": {
+          "expires_in_s": 600,
+          "state": "active"
+        },
+        "phone": {
+          "age_s": 4,
+          "report": {
+            "battery": {
+              "care": "on",
+              "care_limit_percent": 80,
+              "charge": "paused",
+              "cycles": 312,
+              "health": "good",
+              "percent": 79,
+              "plugged": "usb",
+              "temp_deci_c": 264
+            },
+            "device": {
+              "android": "17",
+              "model": "Pixel 9 Pro XL",
+              "patch": "2026-12-05",
+              "system_update": "up_to_date"
+            },
+            "gateway": {
+              "root": true,
+              "update": "up_to_date",
+              "version": "0.19.0"
+            },
+            "guard": {
+              "held": false,
+              "remaining_s": 0
+            },
+            "link": {
+              "audio": "ready",
+              "calls": "ready",
+              "line": "idle",
+              "server": "connected",
+              "sms": "ready"
+            },
+            "memory": {
+              "available_mb": 6210,
+              "total_mb": 15872
+            },
+            "protocol": 1,
+            "radio": {
+              "level": 3,
+              "mobile_data": true,
+              "operator": "Example Mobile",
+              "rat": "nr_nsa",
+              "roaming": false,
+              "rsrp": -98,
+              "rsrq": -11,
+              "service": "in",
+              "sinr": 9
+            },
+            "storage": {
+              "free_mb": 181003,
+              "total_mb": 244140
+            },
+            "switches": {
+              "mute_media": "off",
+              "reduce_wakes": "applied",
+              "silent": "applied"
+            },
+            "tether": {
+              "upstream": "wifi",
+              "usb": "on"
+            },
+            "uptime_s": 86400
+          },
+          "state": "ready"
+        },
+        "usb": {
+          "speed_mbps": 5000,
+          "state": "plugged"
+        },
+        "v": 1
+      }
+    },
+    {
+      "kind": "reply",
+      "op": "status",
+      "why": "an unknown phone state",
+      "message": {
+        "failover": {
+          "backup": "up",
+          "budget_mb": 2048,
+          "enabled": true,
+          "last_outage": {
+            "duration_s": 1380,
+            "ended_s_ago": 3600,
+            "used_mb": 84
+          },
+          "month": "2026-12",
+          "primary": "up",
+          "readiness": "ready",
+          "since_s": 7200,
+          "state": "standby",
+          "used_mb": 84
+        },
+        "lease": {
+          "expires_in_s": 600,
+          "state": "active"
+        },
+        "phone": {
+          "age_s": 4,
+          "report": {
+            "battery": {
+              "care": "on",
+              "care_limit_percent": 80,
+              "charge": "paused",
+              "cycles": 312,
+              "health": "good",
+              "percent": 79,
+              "plugged": "usb",
+              "temp_deci_c": 264
+            },
+            "device": {
+              "android": "17",
+              "model": "Pixel 9 Pro XL",
+              "patch": "2026-12-05",
+              "system_update": "up_to_date"
+            },
+            "gateway": {
+              "root": true,
+              "update": "up_to_date",
+              "version": "0.19.0"
+            },
+            "guard": {
+              "held": false,
+              "remaining_s": 0
+            },
+            "link": {
+              "audio": "ready",
+              "calls": "ready",
+              "line": "idle",
+              "server": "connected",
+              "sms": "ready"
+            },
+            "memory": {
+              "available_mb": 6210,
+              "total_mb": 15872
+            },
+            "protocol": 1,
+            "radio": {
+              "level": 3,
+              "mobile_data": true,
+              "operator": "Example Mobile",
+              "rat": "nr_nsa",
+              "roaming": false,
+              "rsrp": -98,
+              "rsrq": -11,
+              "service": "in",
+              "sinr": 9
+            },
+            "storage": {
+              "free_mb": 181003,
+              "total_mb": 244140
+            },
+            "switches": {
+              "mute_media": "off",
+              "reduce_wakes": "applied",
+              "silent": "applied"
+            },
+            "tether": {
+              "upstream": "wifi",
+              "usb": "on"
+            },
+            "uptime_s": 86400
+          },
+          "state": "offline"
+        },
+        "usb": {
+          "speed_mbps": 5000,
+          "state": "ready"
+        },
+        "v": 1
+      }
+    },
+    {
+      "kind": "reply",
+      "op": "status",
+      "why": "version 2",
+      "message": {
+        "failover": {
+          "backup": "up",
+          "budget_mb": 2048,
+          "enabled": true,
+          "last_outage": {
+            "duration_s": 1380,
+            "ended_s_ago": 3600,
+            "used_mb": 84
+          },
+          "month": "2026-12",
+          "primary": "up",
+          "readiness": "ready",
+          "since_s": 7200,
+          "state": "standby",
+          "used_mb": 84
+        },
+        "lease": {
+          "expires_in_s": 600,
+          "state": "active"
+        },
+        "phone": {
+          "age_s": 4,
+          "report": {
+            "battery": {
+              "care": "on",
+              "care_limit_percent": 80,
+              "charge": "paused",
+              "cycles": 312,
+              "health": "good",
+              "percent": 79,
+              "plugged": "usb",
+              "temp_deci_c": 264
+            },
+            "device": {
+              "android": "17",
+              "model": "Pixel 9 Pro XL",
+              "patch": "2026-12-05",
+              "system_update": "up_to_date"
+            },
+            "gateway": {
+              "root": true,
+              "update": "up_to_date",
+              "version": "0.19.0"
+            },
+            "guard": {
+              "held": false,
+              "remaining_s": 0
+            },
+            "link": {
+              "audio": "ready",
+              "calls": "ready",
+              "line": "idle",
+              "server": "connected",
+              "sms": "ready"
+            },
+            "memory": {
+              "available_mb": 6210,
+              "total_mb": 15872
+            },
+            "protocol": 1,
+            "radio": {
+              "level": 3,
+              "mobile_data": true,
+              "operator": "Example Mobile",
+              "rat": "nr_nsa",
+              "roaming": false,
+              "rsrp": -98,
+              "rsrq": -11,
+              "service": "in",
+              "sinr": 9
+            },
+            "storage": {
+              "free_mb": 181003,
+              "total_mb": 244140
+            },
+            "switches": {
+              "mute_media": "off",
+              "reduce_wakes": "applied",
+              "silent": "applied"
+            },
+            "tether": {
+              "upstream": "wifi",
+              "usb": "on"
+            },
+            "uptime_s": 86400
+          },
+          "state": "ready"
+        },
+        "usb": {
+          "speed_mbps": 5000,
+          "state": "ready"
+        },
+        "v": 2
+      }
+    },
+    {
+      "kind": "reply",
+      "op": "status",
+      "why": "a report out of bounds",
+      "message": {
+        "failover": {
+          "backup": "up",
+          "budget_mb": 2048,
+          "enabled": true,
+          "last_outage": {
+            "duration_s": 1380,
+            "ended_s_ago": 3600,
+            "used_mb": 84
+          },
+          "month": "2026-12",
+          "primary": "up",
+          "readiness": "ready",
+          "since_s": 7200,
+          "state": "standby",
+          "used_mb": 84
+        },
+        "lease": {
+          "expires_in_s": 600,
+          "state": "active"
+        },
+        "phone": {
+          "age_s": 4,
+          "report": {
+            "battery": {
+              "care": "on",
+              "care_limit_percent": 80,
+              "charge": "paused",
+              "cycles": 312,
+              "health": "good",
+              "percent": 101,
+              "plugged": "usb",
+              "temp_deci_c": 264
+            },
+            "device": {
+              "android": "17",
+              "model": "Pixel 9 Pro XL",
+              "patch": "2026-12-05",
+              "system_update": "up_to_date"
+            },
+            "gateway": {
+              "root": true,
+              "update": "up_to_date",
+              "version": "0.19.0"
+            },
+            "guard": {
+              "held": false,
+              "remaining_s": 0
+            },
+            "link": {
+              "audio": "ready",
+              "calls": "ready",
+              "line": "idle",
+              "server": "connected",
+              "sms": "ready"
+            },
+            "memory": {
+              "available_mb": 6210,
+              "total_mb": 15872
+            },
+            "protocol": 1,
+            "radio": {
+              "level": 3,
+              "mobile_data": true,
+              "operator": "Example Mobile",
+              "rat": "nr_nsa",
+              "roaming": false,
+              "rsrp": -98,
+              "rsrq": -11,
+              "service": "in",
+              "sinr": 9
+            },
+            "storage": {
+              "free_mb": 181003,
+              "total_mb": 244140
+            },
+            "switches": {
+              "mute_media": "off",
+              "reduce_wakes": "applied",
+              "silent": "applied"
+            },
+            "tether": {
+              "upstream": "wifi",
+              "usb": "on"
+            },
+            "uptime_s": 86400
+          },
+          "state": "ready"
+        },
+        "usb": {
+          "speed_mbps": 5000,
+          "state": "ready"
+        },
+        "v": 1
+      }
+    },
+    {
+      "kind": "reply",
+      "op": "forget",
+      "why": "a lease kept",
+      "message": {
+        "lease": {
+          "expires_in_s": 600,
+          "state": "active"
+        },
+        "unpair": "done"
+      }
+    },
+    {
+      "kind": "reply",
+      "op": "forget",
+      "why": "an unknown unpair",
+      "message": {
+        "lease": {
+          "state": "none"
+        },
+        "unpair": "maybe"
+      }
+    },
+    {
+      "kind": "reply",
+      "op": "action",
+      "why": "accepted without an id",
+      "message": {
+        "result": {
+          "outcome": "accepted"
+        }
+      }
+    },
+    {
+      "kind": "error",
+      "why": "an unknown code",
+      "message": {
+        "error": "bad_secret"
+      }
+    },
+    {
+      "kind": "error",
+      "why": "retry_after_s without slow_down",
+      "message": {
+        "error": "no_lease",
+        "retry_after_s": 5
+      }
+    }
+  ]
+}

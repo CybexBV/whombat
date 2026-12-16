@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/CybexBV/whombat/appliance/helper/pkg/atomicfile"
+	"github.com/CybexBV/whombat/appliance/helper/pkg/metered"
 	"github.com/CybexBV/whombat/appliance/helper/pkg/proto"
 	"github.com/CybexBV/whombat/contracts/go/protocol"
 )
@@ -297,9 +298,10 @@ func (g *Guard) stepCable(ctx context.Context) (time.Duration, error) {
 			return time.Second, nil
 		}
 		cctx, cancel := context.WithTimeout(ctx, 10*time.Second)
-		err := g.Check.Check(cctx)
+		err := g.confirmConnectionWith(cctx, func(rctx context.Context) ([]string, error) {
+			return g.cableConfirmTargets(rctx, s)
+		})
 		cancel()
-		g.noteOnline(err == nil)
 		if err != nil {
 			return 5 * time.Second, nil
 		}
@@ -368,13 +370,12 @@ func (g *Guard) BackupStep(ctx context.Context) (*protocol.CableChange, error) {
 		}
 		return nil, err
 	}
-	gen := g.onlineGen()
-	cctx, cancel := context.WithTimeout(ctx, onlineCheckTimeout)
-	cerr := g.Check.Check(cctx)
-	cancel()
-	g.noteOnlineSince(gen, cerr == nil)
+	reachable, err := g.backupCheck(ctx)
+	if err != nil {
+		return nil, err
+	}
 	now := g.now()
-	if cerr == nil {
+	if reachable {
 		g.backup.offlineSince = time.Time{}
 		return nil, nil
 	}
@@ -404,4 +405,84 @@ func (g *Guard) BackupStep(ctx context.Context) (*protocol.CableChange, error) {
 	}
 	g.backup.offlineSince = time.Time{}
 	return &c, nil
+}
+
+func (g *Guard) cableConfirmTargets(ctx context.Context, s *CableState) ([]string, error) {
+	switch s.Use {
+	case proto.CableUseCable:
+		targets := g.wiredConnectedNames()
+		if len(targets) == 0 {
+			return nil, ErrNoCable
+		}
+		return targets, nil
+	case proto.CableUseWifi:
+		hctx, cancel := context.WithTimeout(ctx, min(stateHelperWait, remainingTimeout(ctx)))
+		ws, err := g.wifiStatus(hctx)
+		cancel()
+		if err != nil {
+			return nil, err
+		}
+		if ws == nil || ws.Interface == "" {
+			return nil, ErrNoWifi
+		}
+		if ws.Connected == nil || (ws.State != "connected" && ws.State != "roaming") {
+			return nil, ErrNotConnected
+		}
+		return []string{ws.Interface}, nil
+	default:
+		return nil, errors.New("unknown cable change")
+	}
+}
+
+// backupCheck checks whether home Wi-Fi reaches control while the box uses Wi-Fi only.
+// While the metered route is active (or appears mid-check), it probes the Wi-Fi interface
+// strictly via SO_BINDTODEVICE so the phone never masks a home Wi-Fi outage, and a failed
+// Wi-Fi probe never caches the box itself as offline.
+func (g *Guard) backupCheck(ctx context.Context) (reachable bool, err error) {
+	cctx, cancel := context.WithTimeout(ctx, onlineCheckTimeout)
+	defer cancel()
+	wctx, stop := g.Metered.Watch(cctx)
+	gen := g.onlineGen()
+	if errors.Is(context.Cause(wctx), metered.ErrPaused) {
+		stop()
+		return g.backupCheckBound(cctx, gen)
+	}
+	cerr := g.Check.Check(wctx)
+	sawMetered := errors.Is(context.Cause(wctx), metered.ErrPaused) || g.Metered.Active()
+	stop()
+	if sawMetered {
+		if cerr == nil {
+			g.noteOnlineSince(gen, true)
+		}
+		if g.Metered.Active() {
+			return g.backupCheckBound(cctx, gen)
+		}
+		return false, metered.ErrPaused
+	}
+	g.noteOnlineSince(gen, cerr == nil)
+	return cerr == nil, nil
+}
+
+func (g *Guard) backupCheckBound(ctx context.Context, gen uint64) (bool, error) {
+	ic, ok := g.Check.(InterfaceChecker)
+	if !ok {
+		return false, metered.ErrPaused
+	}
+	hctx, cancel := context.WithTimeout(ctx, min(stateHelperWait, remainingTimeout(ctx)))
+	ws, err := g.wifiStatus(hctx)
+	cancel()
+	if err != nil {
+		return false, err
+	}
+	if ws == nil || ws.Interface == "" || ws.Connected == nil || (ws.State != "connected" && ws.State != "roaming") {
+		return false, nil
+	}
+	if !g.physicalPrimary(ws.Interface) {
+		return false, nil
+	}
+	if err := ic.CheckInterface(ctx, ws.Interface); err != nil {
+		return false, nil
+	}
+	g.noteOnlineSince(gen, true)
+	return true, nil
 }

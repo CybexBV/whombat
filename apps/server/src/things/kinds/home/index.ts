@@ -1,7 +1,7 @@
 /**
  * The home services' kinds (service-dashboards.md SD-30…SD-34; brief `docs/archive/implementation/service-dashboards/
  * assignment.md`): Home Assistant's Controls on top of its first kind, ESPHome, UniFi Protect, UniFi Access, Pi-hole,
- * AdGuard Home and Victron Energy (a GX, or an EV Charging Station on its own).
+ * AdGuard Home, Victron Energy (a GX, or an EV Charging Station on its own) and the Link Gateway Pixel on USB.
  */
 import { HOME_ASSISTANT_KIND } from '../first';
 import type { KindModule } from '../registry';
@@ -10,6 +10,7 @@ import { ADGUARD_KIND, PIHOLE_KIND } from './dns';
 import { ESPHOME_KIND } from './esphome';
 import { FRIGATE_KIND } from './frigate';
 import { CONTROLS_LIVE_S, HA_CONTROL_ACTIONS } from './ha-controls';
+import { LINK_GATEWAY_KIND } from './link-gateway';
 import { PICNIC_KIND } from './picnic';
 import { PROTECT_KIND } from './protect';
 import { VICTRON_KIND } from './victron';
@@ -32,4 +33,5 @@ export const HOME_KINDS: Record<string, KindModule> = {
   victron: VICTRON_KIND,
   victron_evcs: EVCS_KIND,
   picnic: PICNIC_KIND,
+  link_gateway: LINK_GATEWAY_KIND,
 };

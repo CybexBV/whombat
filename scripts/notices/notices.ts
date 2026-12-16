@@ -250,6 +250,7 @@ const MARK_LICENCES: Record<string, string> = {
   custom: 'its owner’s brand terms',
   'Google brand terms': 'Google’s brand terms',
   'Isabel Group brand': 'Isabel Group’s brand (Ponto), drawn as published',
+  'Link brand': 'Link’s brand (Link Gateway), its white bubble drawn in the text colour',
   'Microsoft brand terms': 'Microsoft’s brand terms',
   'Mollie brand': 'Mollie’s brand, drawn as published',
   'Moneybird brand': 'Moneybird’s brand, drawn as published',

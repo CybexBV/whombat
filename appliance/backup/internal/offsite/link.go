@@ -144,7 +144,7 @@ func setLink(ctx context.Context, c *state.Config, mainFirst func(context.Contex
 	// Clear any previous bucket credential only after the new Link configuration is durable.
 	_ = c.WriteSecret(state.SecretOffsiteS3Key, "")
 	_ = os.Remove(statusPath(c))
-	_ = Enqueue(c)
+	enqueueAutomatic(c)
 	return place, nil
 }
 

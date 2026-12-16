@@ -26,13 +26,14 @@ afterEach(() => {
 });
 
 const landing = JSON.parse(JSON.stringify(LANDING_BODY)) as HomeStepsBody;
-const context = { locale: 'en', timeZone: 'Europe/Amsterdam', now: new Date('2026-12-16T14:32:00+01:00') };
+const context = { locale: 'en', timeZone: 'Europe/Amsterdam' };
 
 function setup(
   intercept?: (ask: RulesWorkshopInput, out: () => RulesWorkshopOutput) => Promise<RulesWorkshopOutput>,
 ) {
-  let clock = context.now.getTime();
-  const fake = createFakeWorkshop({ now: () => new Date(clock) });
+  let clock = Date.parse('2026-12-16T14:32:00+01:00');
+  const now = () => new Date(clock);
+  const fake = createFakeWorkshop({ now });
   let session = 1;
   const calls: RulesWorkshopInput[] = [];
   const app: HomeAppApi = {
@@ -53,6 +54,7 @@ function setup(
     createElement(QueryClientProvider, { client: qc }, children);
   return {
     fake,
+    now,
     app,
     calls,
     qc,
@@ -332,7 +334,7 @@ describe('an automation’s checks', () => {
     } as HomeStepsBody;
     const rule = withRule(t, body);
     const deliveries = renderHook(
-      () => useHomeRuleDeliveries(t.app, rule, WORKSHOP_IDS.leftRun, true, context),
+      () => useHomeRuleDeliveries(t.app, rule, WORKSHOP_IDS.leftRun, true, { ...context, now: t.now() }),
       {
         wrapper: t.wrapper,
       },
