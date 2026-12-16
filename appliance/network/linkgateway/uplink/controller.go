@@ -383,7 +383,12 @@ func (c *Controller) ProbePrimary(ctx context.Context, iface string, opts ProbeO
 			if v6 {
 				backstops = defaultIPv6DNS
 			}
-			o.DNSServers = append(filterDNSFamily(homeDNS, v6), backstops...)
+			o.DNSServers = filterDNSFamily(homeDNS, v6)
+			for _, ip := range backstops {
+				if !slices.Contains(o.DNSServers, ip) {
+					o.DNSServers = append(o.DNSServers, ip)
+				}
+			}
 		}
 		local := localV4
 		if v6 {

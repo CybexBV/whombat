@@ -1125,3 +1125,63 @@ func TestDashboardPollCannotHideLossOfMobileBackup(t *testing.T) {
 		})
 	}
 }
+
+func TestDashboardCancellationLeavesSharedPhoneCheckRunning(t *testing.T) {
+	for _, revoke := range []bool{false, true} {
+		env := newTestEnv(t)
+		activateFailoverInEnv(t, env)
+		env.clock.Advance(ReportPollInterval)
+		before := env.phone.statusCalls
+		started := make(chan context.Context, 1)
+		release := make(chan struct{})
+		unblock := sync.OnceFunc(func() { close(release) })
+		defer unblock()
+		env.phone.beforeStatus = func(ctx context.Context) error {
+			started <- ctx
+			select {
+			case <-ctx.Done():
+				return peer.ErrUnreachable
+			case <-release:
+				return nil
+			}
+		}
+
+		request, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		returned := make(chan error, 1)
+		go func() {
+			_, err := env.daemon.Status(request, env.secret)
+			returned <- err
+		}()
+		exchange := <-started
+		env.daemon.mu.Lock()
+		call := env.daemon.statusInFlight
+		env.daemon.mu.Unlock()
+		cancel()
+		select {
+		case err := <-returned:
+			if !errors.Is(err, context.Canceled) || exchange.Err() != nil {
+				t.Fatalf("dashboard cancellation affected phone: dashboard=%v phone=%v", err, exchange.Err())
+			}
+		case <-time.After(time.Second):
+			t.Fatal("canceled dashboard still waiting on phone")
+		}
+		if revoke {
+			if _, err := env.daemon.Forget(t.Context(), env.secret, false); err != nil {
+				t.Fatal(err)
+			}
+			<-call.done
+			if !errors.Is(exchange.Err(), context.Canceled) || env.daemon.hasReport || env.backend.backupActive {
+				t.Fatal("revocation left a pending check, cached report or backup")
+			}
+			continue
+		}
+		unblock()
+		<-call.done
+		env.step(t.Context())
+		if call.err != nil || !env.daemon.hasReport || env.daemon.activeInvalid || !env.backend.backupActive ||
+			env.phone.statusCalls != before+1 || env.backend.deactivateCalls != 0 {
+			t.Fatalf("canceled request cost a retry or backup: reads=%d err=%v", env.phone.statusCalls-before, call.err)
+		}
+	}
+}

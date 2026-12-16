@@ -69,6 +69,8 @@ type leaseState struct {
 }
 
 type statusCall struct {
+	cancel    context.CancelFunc
+	at        time.Time
 	done      chan struct{}
 	pairingID string
 	linkKey   string
@@ -346,6 +348,7 @@ func (d *Daemon) shutdown() {
 	defer cancel()
 
 	d.mu.Lock()
+	d.cancelStatusLocked()
 	if d.actCancel != nil {
 		d.actCancel()
 	}
@@ -424,7 +427,15 @@ func (d *Daemon) clearLeaseLocked() {
 	}
 }
 
+func (d *Daemon) cancelStatusLocked() {
+	if call := d.statusInFlight; call != nil {
+		d.statusInFlight = nil
+		call.cancel()
+	}
+}
+
 func (d *Daemon) clearPhoneCacheLocked(state string) {
+	d.cancelStatusLocked()
 	d.phoneState = state
 	d.phoneLinkKey = ""
 	d.phonePairingID = ""
@@ -471,6 +482,10 @@ func (d *Daemon) slowDownRemainingLocked(now time.Time, pairingID, linkKey strin
 }
 
 func (d *Daemon) getOrCreateClient(usb USBLink) (PhoneClient, error) {
+	return d.clientFor(context.Background(), usb)
+}
+
+func (d *Daemon) clientFor(ctx context.Context, usb USBLink) (PhoneClient, error) {
 	if usb.State != USBReady {
 		return nil, peer.ErrUnreachable
 	}
@@ -489,6 +504,11 @@ func (d *Daemon) getOrCreateClient(usb USBLink) (PhoneClient, error) {
 	}
 
 	d.mu.Lock()
+	if err := ctx.Err(); err != nil {
+		d.mu.Unlock()
+		c.Close()
+		return nil, err
+	}
 	if d.client != nil && d.clientKey == key {
 		existing := d.client
 		d.mu.Unlock()
@@ -540,7 +560,7 @@ func (d *Daemon) discoverUSB(ctx context.Context) (USBLink, bool, error) {
 		d.lastUSBProbeFailedAt = time.Time{}
 		d.trafficBase = trafficBaseline{}
 		d.clearSlowDownLocked()
-		if d.hasReport || d.phoneLinkKey != "" {
+		if d.hasReport || d.phoneLinkKey != "" || d.statusInFlight != nil {
 			if usb.State != USBReady {
 				d.clearPhoneCacheLocked("absent")
 			} else {
@@ -573,6 +593,14 @@ func (d *Daemon) fetchPhoneStatus(ctx context.Context, secret peer.Secret, usb U
 	now := d.clock.Now()
 
 	d.mu.Lock()
+	if ctx.Err() != nil {
+		d.mu.Unlock()
+		return peer.Report{}, time.Time{}, ctx.Err()
+	}
+	if !d.leaseMatchesLocked(now, secret) || d.usb.key() != linkKey {
+		d.mu.Unlock()
+		return peer.Report{}, time.Time{}, peer.ErrUnreachable
+	}
 	if !forceFresh && !d.forceStatusRefresh && d.hasFreshReportForLocked(now, pairingID, linkKey, ReportFreshWindow) {
 		r := cloneReport(d.report)
 		at := d.reportAt
@@ -583,69 +611,54 @@ func (d *Daemon) fetchPhoneStatus(ctx context.Context, secret peer.Secret, usb U
 		d.mu.Unlock()
 		return peer.Report{}, time.Time{}, &peer.PhoneError{Code: "slow_down", RetryAfterS: rem}
 	}
-	if d.statusInFlight != nil && d.statusInFlight.pairingID == pairingID && d.statusInFlight.linkKey == linkKey {
-		call := d.statusInFlight
-		d.mu.Unlock()
-		select {
-		case <-call.done:
-			if call.err != nil {
-				return peer.Report{}, time.Time{}, call.err
-			}
-			return cloneReport(call.report), d.clock.Now(), nil
-		case <-ctx.Done():
-			return peer.Report{}, time.Time{}, ctx.Err()
-		}
+	// The dashboard and the backup poller can share one exchange. A caller
+	// can stop waiting, but only the daemon can cancel the phone request.
+	call := d.statusInFlight
+	if call == nil {
+		opCtx, cancel := context.WithTimeout(context.Background(), d.peerTimeout)
+		call = &statusCall{done: make(chan struct{}), cancel: cancel, pairingID: pairingID, linkKey: linkKey}
+		d.statusInFlight = call
+		go d.readPhoneStatus(opCtx, call, secret, usb)
 	}
-	call := &statusCall{
-		done:      make(chan struct{}),
-		pairingID: pairingID,
-		linkKey:   linkKey,
-	}
-	d.statusInFlight = call
 	d.mu.Unlock()
 
-	var (
-		report peer.Report
-		err    error
-	)
-	defer func() {
-		call.report = report
-		call.err = err
-		d.mu.Lock()
-		if d.statusInFlight == call {
-			d.statusInFlight = nil
+	select {
+	case <-call.done:
+		if call.err != nil {
+			return peer.Report{}, time.Time{}, call.err
 		}
-		d.mu.Unlock()
-		close(call.done)
-	}()
-
-	client, err := d.getOrCreateClient(usb)
-	if err != nil {
-		d.recordPhoneStatusResult(pairingID, linkKey, peer.Report{}, err)
-		return peer.Report{}, time.Time{}, err
+		return cloneReport(call.report), call.at, nil
+	case <-ctx.Done():
+		return peer.Report{}, time.Time{}, ctx.Err()
 	}
+}
 
-	opCtx, cancel := boundedContext(ctx, d.peerTimeout)
-	defer cancel()
-	report, err = client.Status(opCtx, secret)
+func (d *Daemon) readPhoneStatus(ctx context.Context, call *statusCall, secret peer.Secret, usb USBLink) {
+	defer clear(secret[:])
+	defer call.cancel()
+	defer close(call.done)
+	client, err := d.clientFor(ctx, usb)
+	var report peer.Report
 	if err == nil {
-		if vErr := report.Validate(); vErr != nil {
-			report = peer.Report{}
+		report, err = client.Status(ctx, secret)
+		if err == nil && report.Validate() != nil {
 			err = fmt.Errorf("%w: invalid report", peer.ErrBadReply)
 		}
 	}
-	at := d.recordPhoneStatusResult(pairingID, linkKey, report, err)
-	if err != nil {
-		return peer.Report{}, time.Time{}, err
-	}
-	return cloneReport(report), at, nil
-}
 
-func (d *Daemon) recordPhoneStatusResult(pairingID, linkKey string, report peer.Report, err error) time.Time {
-	now := d.clock.Now()
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	if d.statusInFlight != call {
+		call.err = context.Canceled
+		return
+	}
+	d.statusInFlight = nil
+	call.report, call.err = report, err
+	call.at = d.recordPhoneStatusResultLocked(call.pairingID, call.linkKey, report, err)
+}
 
+func (d *Daemon) recordPhoneStatusResultLocked(pairingID, linkKey string, report peer.Report, err error) time.Time {
+	now := d.clock.Now()
 	// Only cache the result if the lease and USB link still match.
 	if !d.leaseActiveLocked(now) || d.lease.pairingID != pairingID || d.usb.key() != linkKey {
 		return now

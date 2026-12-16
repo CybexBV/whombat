@@ -159,13 +159,13 @@ func TestPrimaryUsesHomeDNSBeforePublicBackstops(t *testing.T) {
 	e.addPCINet("wlan0", 3, true, "02:00:00:00:00:03", true)
 	e.runner.setAddr("wlan0", 3, "inet", "10.100.1.2", 24)
 	home := netip.MustParseAddr("10.100.1.1")
-	e.dns.ensureLink(3).info.Servers = []DNSServer{{Addr: home}}
+	e.dns.ensureLink(3).info.Servers = []DNSServer{{Addr: home}, {Addr: netip.MustParseAddr("1.1.1.1")}}
 	c := e.controller(t)
 	if _, err := c.ProbePrimary(t.Context(), "wlan0", ProbeOptions{}); err != nil {
 		t.Fatal(err)
 	}
 	servers := e.prober.calls[0].opts.DNSServers
-	if len(servers) != 3 || servers[0] != home {
+	if !slices.Equal(servers, []netip.Addr{home, netip.MustParseAddr("1.1.1.1"), netip.MustParseAddr("8.8.8.8")}) {
 		t.Fatalf("DNS servers = %v", servers)
 	}
 }

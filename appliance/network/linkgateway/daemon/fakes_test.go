@@ -424,6 +424,7 @@ type fakePhoneClient struct {
 	unpairErr error
 
 	statusCalls    int
+	beforeStatus   func(context.Context) error
 	missNextStatus bool
 	guardCalls     []int
 	actionCalls    []peer.Action
@@ -450,6 +451,11 @@ func (p *fakePhoneClient) Status(ctx context.Context, s peer.Secret) (peer.Repor
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.statusCalls++
+	if p.beforeStatus != nil {
+		if err := p.beforeStatus(ctx); err != nil {
+			return peer.Report{}, err
+		}
+	}
 	if p.missNextStatus {
 		p.missNextStatus = false
 		return peer.Report{}, peer.ErrUnreachable

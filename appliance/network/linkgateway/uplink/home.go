@@ -68,6 +68,9 @@ func (c *Controller) SyncHomeRoutes(ctx context.Context) error {
 	if err != nil || !ok || !st.Active {
 		return err
 	}
+	if err := c.requireNoForwarding(st.Interface); err != nil {
+		return err
+	}
 	_, _, err = c.syncHomeRoutes(ctx, true, st.IPv6Suppressed)
 	if st.IPv4Route != nil {
 		err = errors.Join(err, c.repairBackupDefault(ctx, st))
@@ -117,9 +120,6 @@ func (c *Controller) repairBackupDefault(ctx context.Context, st ActivationState
 	}
 	if live.Interface != want.Dev || live.Gateway != want.Gateway || live.LocalIP != want.PrefSrc {
 		return ErrUSBAddressMismatch
-	}
-	if err := c.requireNoForwarding(live.Interface); err != nil {
-		return err
 	}
 	if needBackup {
 		if err := c.ensureHomeRules(ctx, "-4"); err != nil {

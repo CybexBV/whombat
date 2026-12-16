@@ -422,6 +422,13 @@ func TestActivateStandbyDeactivateAndFullCleanup(t *testing.T) {
 		t.Fatalf("lost backup default not restored: err=%v routes=%+v", err, e.runner.v4Routes["45679"])
 	}
 
+	// Even with both defaults intact, forwarding makes the host unsafe.
+	e.setForwarding(true, false)
+	if got, err := b.DiscoverUSB(t.Context()); !errors.Is(err, ErrIsolationFailed) || got.State == daemon.USBReady {
+		t.Errorf("forwarding enabled during backup: state=%s err=%v", got.State, err)
+	}
+	e.setForwarding(false, false)
+
 	// A conflicting route in the dedicated table can bypass either backup
 	// default. Stop claiming readiness and leave the foreign route alone.
 	for _, routes := range []map[string][]fakeRoute{e.runner.v4Routes, e.runner.v6Routes} {

@@ -273,9 +273,9 @@ func (b *Backend) DiscoverUSB(ctx context.Context) (daemon.USBLink, error) {
 	// While the backup runs, the daemon checks the phone every few seconds: keep the home networks on the primary's
 	// current router at the same pace (a DHCP renewal, a cable plugged in, networkd dropping our routes). Best effort:
 	// the next check tries again, and nothing happens without an active backup.
-	// A foreign default can silently send all traffic the wrong way. Fail
-	// closed so the daemon tears down its routes and clears the marker.
-	if err := b.ctrl.SyncHomeRoutes(ctx); errors.Is(err, uplink.ErrForeignBackupRoute) {
+	// Forwarding or a conflicting default makes the backup unsafe, so
+	// tell the daemon to tear down its routes and clear the marker.
+	if err := b.ctrl.SyncHomeRoutes(ctx); errors.Is(err, uplink.ErrForeignBackupRoute) || errors.Is(err, uplink.ErrForwardingEnabled) {
 		b.clearCompanionState()
 		return daemon.USBLink{State: daemon.USBAbsent}, ErrIsolationFailed
 	}
