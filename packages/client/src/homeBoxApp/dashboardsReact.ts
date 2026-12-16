@@ -398,6 +398,18 @@ export function useHomeDashboardAct(
           : homeMoveInTap(null, value, null, target.value);
         if (tap.call === 'none')
           return { readOnly: { ...tap, name: tap.name || namesRef.current?.(target.value) || '' } };
+        // A group tap may only use native controls, even if a stale target now has a compatibility route.
+        if (
+          what.kind === 'controls' &&
+          (tap.call === 'migration.control' || isMoveDashboardValue(target.value))
+        )
+          return {
+            readOnly: {
+              call: 'none',
+              name: namesRef.current?.(target.value) || '',
+              reasons: ['control_unsupported'],
+            },
+          };
         if (tap.call === 'migration.control') {
           let out: MigrationControlOutput;
           try {

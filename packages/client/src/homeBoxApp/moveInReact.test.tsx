@@ -151,6 +151,21 @@ describe('a dashboard’s taps while the home moves', () => {
     expect(sent.some((s) => s.call === 'control')).toBe(false);
   });
 
+  it('never turns a group action into individual Home Assistant commands', async () => {
+    const { app, sent } = stub(async () => {
+      throw new Error('not an individual tap');
+    });
+    const hook = taps(app);
+    const targets = ['bedroom-bedside-lamp.on', 'kitchen-ceiling.on'].map((value) => ({
+      target: { device: value.slice(0, value.indexOf('.')), control: 'on', value },
+      value: false,
+    }));
+    await act(() => hook.result.current.act('all', { kind: 'controls', targets }));
+    expect(sent.filter((s) => s.call === 'migration.control')).toHaveLength(0);
+    expect(sent.filter((s) => s.call === 'control').map((s) => s.input.device)).toEqual(['kitchen-ceiling']);
+    expect(hook.result.current.press).toMatchObject({ state: 'read_only' });
+  });
+
   it('never sends a command through Home Assistant again when its answer is lost', async () => {
     const { app, sent } = stub(async () => {
       throw new HomeBoxV2Error({ code: 'unreachable', since: '2026-12-16T09:32:00+01:00' });
