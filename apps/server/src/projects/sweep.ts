@@ -6,6 +6,7 @@
  */
 import { projectsOn } from '@whombat/core';
 import { and, eq, inArray, isNull } from 'drizzle-orm';
+import { projectMorningPass } from '../code-projects/morning';
 import { projectQueuesPass } from '../code-projects/queue';
 import { burrows, dispatches, type ProjectRow, plans, projectShots, projects } from '../db/schema/index';
 import type { Services } from '../services';
@@ -119,6 +120,9 @@ export async function projectsPass(services: Services): Promise<void> {
   await followMilestones(services, current);
   await postLeftPictures(services, on);
   await settleEndedThreads(services, on);
+  await projectMorningPass(services, on).catch((err: unknown) =>
+    services.log.warn({ err: err instanceof Error ? err.name : 'error' }, 'project: morning briefing failed'),
+  );
   // Last, so each project's live card says what this pass did.
   await sendCards(services, on);
 }

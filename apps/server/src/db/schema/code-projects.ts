@@ -291,3 +291,36 @@ export const projectVisits = pgTable('project_visits', {
     .references(() => burrows.id, { onDelete: 'cascade' }),
   visitedAt: ts('visited_at').notNull(),
 });
+
+/**
+ * Opt-in daily Projects briefing settings and delivery cursor, per burrow: once per local calendar day at the chosen
+ * whole hour in the burrow's time zone, independent of `project_visits`.
+ */
+export const projectMorningSettings = pgTable(
+  'project_morning',
+  {
+    burrowId: text('burrow_id')
+      .primaryKey()
+      .references(() => burrows.id, { onDelete: 'cascade' }),
+    enabled: boolean('enabled').notNull().default(false),
+    hour: integer('hour').notNull().default(8),
+    revision: integer('revision').notNull().default(0),
+    /** Raw `burrows.time_zone` that `nextAt` was computed against, so a zone change triggers rescheduling. */
+    timeZone: text('time_zone'),
+    /** Next scheduled evaluation instant while enabled; null while disabled. */
+    nextAt: ts('next_at'),
+    /** Last local calendar day (`YYYY-MM-DD`) evaluated or skipped, keeping delivery at most once per day. */
+    lastDay: text('last_day'),
+    /** End of the last evaluated briefing window, used as `since` on the next day (clamped on long gaps). */
+    lastCheckedAt: ts('last_checked_at'),
+    /** When a morning briefing message was last posted in private owner Chat. */
+    lastSentAt: ts('last_sent_at'),
+    updatedAt: ts('updated_at').notNull(),
+  },
+  (t) => [
+    index('project_morning_due_idx').on(t.nextAt).where(sql`${t.enabled} = true and ${t.nextAt} is not null`),
+    check('project_morning_hour_check', sql`${t.hour} >= 0 and ${t.hour} <= 23`),
+    check('project_morning_revision_check', sql`${t.revision} >= 0`),
+  ],
+);
+export type ProjectMorningRow = typeof projectMorningSettings.$inferSelect;

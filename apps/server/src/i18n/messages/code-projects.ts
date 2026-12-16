@@ -36,6 +36,44 @@ export const CODE_PROJECTS = splitPairs({
     'This project changed. Check the latest version and try again.',
     'Dit project is gewijzigd. Bekijk de nieuwste versie en probeer het opnieuw.',
   ],
+  'codeProjects.morningChanged': [
+    'Daily briefing settings changed. Check the latest version and try again.',
+    'De instellingen voor de dagelijkse update zijn gewijzigd. Bekijk de nieuwste versie en probeer het opnieuw.',
+  ],
+  'codeProjects.morning.intro': ['Daily Projects update:', 'Dagelijkse projectupdate:'],
+  'codeProjects.morning.projectLine': ['{name} — {summary}.', '{name} — {summary}.'],
+  'codeProjects.morning.failedOne': ['“{title}” failed', '“{title}” is mislukt'],
+  'codeProjects.morning.failed': [
+    { one: '{count} job failed', other: '{count} jobs failed' },
+    { one: '{count} taak mislukt', other: '{count} taken mislukt' },
+  ],
+  'codeProjects.morning.landedOne': ['1 change landed (“{title}”)', '1 wijziging geland (“{title}”)'],
+  'codeProjects.morning.landed': [
+    { one: '{count} change landed', other: '{count} changes landed' },
+    { one: '{count} wijziging geland', other: '{count} wijzigingen geland' },
+  ],
+  'codeProjects.morning.betaOne': ['1 change reached Beta (“{title}”)', '1 wijziging op Beta (“{title}”)'],
+  'codeProjects.morning.beta': [
+    { one: '{count} reached Beta', other: '{count} reached Beta' },
+    { one: '{count} op Beta', other: '{count} op Beta' },
+  ],
+  'codeProjects.morning.finishedOne': ['“{title}” finished', '“{title}” is afgerond'],
+  'codeProjects.morning.finished': [
+    { one: '{count} job finished', other: '{count} jobs finished' },
+    { one: '{count} taak afgerond', other: '{count} taken afgerond' },
+  ],
+  'codeProjects.morning.decisionOne': [
+    '1 decision waiting (“{title}”)',
+    '1 beslissing wacht op jou (“{title}”)',
+  ],
+  'codeProjects.morning.decisions': [
+    { one: '{count} decision waiting', other: '{count} decisions waiting' },
+    { one: '{count} beslissing wacht op jou', other: '{count} beslissingen wachten op jou' },
+  ],
+  'codeProjects.morning.moreProjects': [
+    { one: 'And {count} other project.', other: 'And {count} other projects.' },
+    { one: 'En nog {count} ander project.', other: 'En nog {count} andere projecten.' },
+  ],
   'codeProjects.line.atWork': [
     { one: '{count} at work', other: '{count} at work' },
     { one: '{count} bezig', other: '{count} bezig' },

@@ -12,6 +12,7 @@ import { projectChatOf } from './chat';
 import { setFavorite } from './favorite';
 import { answerThread, handThread } from './hand';
 import { shownCodeProjects } from './inventory';
+import { saveProjectMorning } from './morning';
 import { tileOf } from './numbers';
 import { projectSettingsOf, saveProjectSettings } from './settings';
 import { settledList, settleForPerson } from './settle-line';
@@ -56,6 +57,15 @@ export const codeProjectRoutes: RouteDef[] = [
     );
     await refreshProjectDecisions(services, access.burrow.id);
     return briefing;
+  }),
+  route(api.codeProjects.morning, async ({ services, access, body }) => {
+    personOnly(access.principal.kind);
+    return ok(
+      await services.pipeline.commit(saveProjectMorning, body, {
+        burrowId: access.burrow.id,
+        actorId: access.principal.id,
+      }),
+    );
   }),
   route(api.codeProjects.schedule, async ({ services, access, params, body }) => {
     personOnly(access.principal.kind);
