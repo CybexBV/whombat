@@ -11,6 +11,13 @@ import { retiredWatch } from '../db/retired-work';
 const w = sql.raw('w');
 
 /**
+ * A condition for a read of `t3_watches` under its own name: the watch is no retired work's. What a turn reads of its
+ * watches leaves the others out with it, so a wake that came before the start's clean-up and that a kept watch also
+ * asked for tells the agent nothing of a council's or a checklist's thread.
+ */
+export const keptWatch = sql`not ${retiredWatch(sql.raw('t3_watches'))}`;
+
+/**
  * Whether the watches that asked for these `t3_thread` turns (a wake, and the turns it carried on as) are all retired
  * work's; null when none is left.
  */

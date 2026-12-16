@@ -64,6 +64,7 @@ import { recordLaunchAnswered, retryCommit } from './launches';
 import { PERSON_WORDS_MARK, personWordsOfTurn, withPersonWords } from './person-words';
 import { projectIdOf, repoOfProject } from './project-repo';
 import { postJobResult } from './result';
+import { keptWatch } from './retired';
 import { SUBAGENT_MARK, subagentRules } from './subagents';
 import { launchTitle, seenOfCall } from './threads';
 import { replyTiming, resultTiming } from './timing';
@@ -532,7 +533,7 @@ export const t3ThreadMoved = defineCommand({
 
 /**
  * `DispatchContext.t3Threads` of a `t3_thread` turn: the threads that woke it, in the order they moved on, at
- * most `T3_THREADS_MAX`; null for any other turn or when none is left.
+ * most `T3_THREADS_MAX`, none of retired work's (`keptWatch`); null for any other turn or when none is left.
  */
 export async function t3ThreadsOf(
   db: Db,
@@ -542,7 +543,7 @@ export async function t3ThreadsOf(
   const rows = await db
     .select({ told: t3Watches.told, goOn: t3Watches.goOn })
     .from(t3Watches)
-    .where(and(eq(t3Watches.dispatchId, row.id), isNotNull(t3Watches.told)));
+    .where(and(eq(t3Watches.dispatchId, row.id), isNotNull(t3Watches.told), keptWatch));
   const told = rows
     .map((r) => ({ parsed: T3ThreadUpdate.safeParse(r.told), goOn: r.goOn }))
     .flatMap(({ parsed, goOn }) => (parsed.success ? [{ ...parsed.data, goOn }] : []))
@@ -569,6 +570,7 @@ export async function dispatchWaitsOnPlan(
         eq(t3Watches.dispatchId, dispatch.id),
         sql`${t3Watches.told}->>'plan' = 'true'`,
         eq(t3Watches.goOn, false),
+        keptWatch,
       ),
     )
     .limit(1);
