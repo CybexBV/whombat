@@ -465,8 +465,8 @@ export const LINK_GATEWAY = splitPairs({
     'Gekoppeld met de Pixel kan Whombat deze wijzigen.',
   ],
   'phrase.linkGateway.wifiStandbyHint': [
-    'The Pixel is sharing Wi-Fi. The backup needs a working mobile data connection on the Pixel.',
-    'De Pixel deelt nu wifi. De back-up heeft een werkende mobiele dataverbinding op de Pixel nodig.',
+    'Sharing Wi-Fi is normal. During an outage, backup can start once Android switches the Pixel to mobile data.',
+    'Wifi delen is normaal. Bij een storing kan de back-up starten zodra Android de Pixel op mobiele data laat overschakelen.',
   ],
   'phrase.linkGateway.confirmBackupOff': ['Turn off the backup internet?', 'Het back-upinternet uitzetten?'],
   'phrase.linkGateway.confirmBackupOffBody': [
