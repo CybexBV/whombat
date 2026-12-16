@@ -1,6 +1,7 @@
 package uplink
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"net/netip"
@@ -12,76 +13,51 @@ import (
 )
 
 const (
-	// GoogleUSBVendorID is Google's USB vendor identifier in sysfs (lowercase 4-hex format).
-	GoogleUSBVendorID = "18d1"
-
-	// Accepted kernel drivers for Android USB tethering on Pixel devices.
-	DriverCDCNCM    = "cdc_ncm"
-	DriverRNDISHost = "rndis_host"
-
+	GoogleUSBVendorID        = "18d1"
+	DriverCDCNCM             = "cdc_ncm"
+	DriverRNDISHost          = "rndis_host"
 	DefaultSysRoot           = "/sys"
 	DefaultProcRoot          = "/proc"
-	DefaultNetifDir          = "/run/systemd/netif"
 	DefaultStatePath         = "/run/whombat-link-gateway/uplink-state.json"
 	DefaultIPBinary          = "ip"
 	DefaultBackupRouteMetric = 50
-	DefaultRouteProtocol     = 186
-	DefaultProbeTable        = 186
-	DefaultProbeRulePriority = 5190
-	// DefaultProbeMark ("LG") stays outside Tailscale's 0x80000/0xff0000 packet mark bits.
-	DefaultProbeMark    = uint32(0x00004c47)
-	DefaultProbeTimeout = 4 * time.Second
+	// Unassigned RTPROT value; 186 is BGP in Linux rt_protos.
+	DefaultRouteProtocol   = 242
+	DefaultUSBRouteTable   = 45678
+	DefaultUSBRulePriority = 5190
+	DefaultProbeTimeout    = 4 * time.Second
 
-	stateFileVersion = 1
-
-	// Tailscale reserves bits 16..23 (0x00ff0000) for its bypass mark (0x80000) and table 52.
-	tailscaleMarkMask     = uint32(0x00ff0000)
-	tailscaleRouteTable   = 52
-	ownNetworksRulePrio   = 5200
-	wiredDefaultMetric    = 100
-	minCustomRouteProto   = 16
-	maxCustomRouteProto   = 254
-	maxCustomRouteTable   = 252
-	kernelRouteTableLocal = 255
+	stateFileVersion    = 2
+	tailscaleRouteTable = 52
+	ownNetworksRulePrio = 5200
+	wiredDefaultMetric  = 100
 )
 
 var (
-	// ErrNoUSBCompanion indicates no Google 18d1 cdc_ncm/rndis_host interface was found.
-	ErrNoUSBCompanion = errors.New("uplink: no Google USB tethering companion interface found")
-	// ErrAmbiguousUSBCompanion indicates more than one matching Google USB tethering interface was found.
-	ErrAmbiguousUSBCompanion = errors.New("uplink: multiple Google USB tethering companion interfaces found")
-	// ErrUSBNotReady indicates a companion interface exists but has no carrier or is not operational.
-	ErrUSBNotReady = errors.New("uplink: USB companion interface is not ready")
-	// ErrUSBLeaseMissing indicates no complete IPv4 DHCP lease (local IP + gateway) is available from networkd.
-	ErrUSBLeaseMissing = errors.New("uplink: USB companion DHCPv4 lease missing or incomplete")
-	// ErrUSBAddressMismatch indicates the lease IPv4 is not currently assigned to the USB interface.
-	ErrUSBAddressMismatch = errors.New("uplink: USB companion lease address is not present on interface")
-	// ErrNoPrimaryLink indicates no physical non-companion default route was found in table main.
-	ErrNoPrimaryLink = errors.New("uplink: no physical primary default route found")
-	// ErrUnauthenticatedActivation guards against any route/DNS activation before authenticated opt-in.
+	ErrNoUSBCompanion            = errors.New("uplink: no Google USB tethering companion interface found")
+	ErrAmbiguousUSBCompanion     = errors.New("uplink: multiple Google USB tethering companion interfaces found")
+	ErrUSBNotReady               = errors.New("uplink: USB companion interface is not ready")
+	ErrUSBLeaseMissing           = errors.New("uplink: USB companion DHCPv4 route missing in dedicated table")
+	ErrUSBTampered               = errors.New("uplink: USB companion routing table entry is ambiguous or invalid")
+	ErrUSBAddressMismatch        = errors.New("uplink: USB companion route prefsrc is not present on interface")
+	ErrNoPrimaryLink             = errors.New("uplink: no physical primary default route found")
 	ErrUnauthenticatedActivation = errors.New("uplink: activation requires Authenticated=true")
-	// ErrForwardingEnabled indicates host or USB IP forwarding is enabled (fail closed: no LAN/Tailscale sharing).
-	ErrForwardingEnabled = errors.New("uplink: IP forwarding is enabled; refusing backup activation")
-	// ErrInvalidInterface indicates an interface name failed strict syntax validation.
-	ErrInvalidInterface = errors.New("uplink: invalid network interface name")
-	// ErrInvalidConfig indicates invalid controller, probe, or activation configuration.
-	ErrInvalidConfig = errors.New("uplink: invalid configuration")
-	// ErrInterfaceMismatch indicates two traffic samples belong to different interface names.
-	ErrInterfaceMismatch = errors.New("uplink: traffic samples are for different interfaces")
+	ErrForwardingEnabled         = errors.New("uplink: IP forwarding is enabled; refusing backup activation")
+	ErrInvalidInterface          = errors.New("uplink: invalid network interface name")
+	ErrInvalidConfig             = errors.New("uplink: invalid configuration")
+	ErrInterfaceMismatch         = errors.New("uplink: traffic samples are for different interfaces")
+	ErrLinkNotFound              = errors.New("uplink: networkd link not found")
 )
 
-// AmbiguousCompanionError reports all matching Google USB interfaces when more than one is attached.
 type AmbiguousCompanionError struct {
 	Interfaces []string
 }
 
 func (e *AmbiguousCompanionError) Error() string {
-	return fmt.Sprintf("%s: %s", ErrAmbiguousUSBCompanion.Error(), strings.Join(e.Interfaces, ", "))
+	return fmt.Sprintf("%s: %s", ErrAmbiguousUSBCompanion, strings.Join(e.Interfaces, ", "))
 }
-
 func (e *AmbiguousCompanionError) Unwrap() error { return ErrAmbiguousUSBCompanion }
 
-// LinkRole identifies whether a probe or operation targets the primary home uplink or the USB backup.
 type LinkRole string
 
 const (
@@ -89,58 +65,21 @@ const (
 	LinkRoleUSB     LinkRole = "usb"
 )
 
-// LinkKind classifies a physical network interface.
 type LinkKind string
 
 const (
-	LinkKindWired        LinkKind = "wired"
-	LinkKindWifi         LinkKind = "wifi"
-	LinkKindUSBCompanion LinkKind = "usb_companion"
+	LinkKindWired LinkKind = "wired"
+	LinkKindWifi  LinkKind = "wifi"
 )
 
-// ProbeMode controls whether multiple independent probe targets run sequentially or in parallel.
 type ProbeMode string
 
 const (
-	// ProbeModeAuto uses parallel checks on primary links (fast outage detection) and sequential checks
-	// on USB links (stops at MinSuccess to conserve cellular data).
 	ProbeModeAuto       ProbeMode = ""
 	ProbeModeParallel   ProbeMode = "parallel"
 	ProbeModeSequential ProbeMode = "sequential"
 )
 
-// DHCPLease holds the parsed IPv4 lease fields written by systemd-networkd.
-type DHCPLease struct {
-	LocalIP       netip.Addr    `json:"localIp"`
-	Prefix        netip.Prefix  `json:"prefix"`
-	PrefixBits    int           `json:"prefixBits"`
-	Gateway       netip.Addr    `json:"gateway"`
-	DNS           []netip.Addr  `json:"dns,omitempty"`
-	ServerAddress netip.Addr    `json:"serverAddress,omitempty"`
-	Lifetime      time.Duration `json:"lifetime,omitempty"`
-}
-
-// Valid reports whether the lease contains a usable IPv4 address, prefix, and gateway.
-func (l *DHCPLease) Valid() bool {
-	if l == nil {
-		return false
-	}
-	if !isUsableUnicastIPv4(l.LocalIP) || !isUsableUnicastIPv4(l.Gateway) {
-		return false
-	}
-	if l.LocalIP == l.Gateway || !l.Prefix.IsValid() || !l.Prefix.Addr().Is4() {
-		return false
-	}
-	if l.PrefixBits <= 0 || l.PrefixBits > 32 || l.Prefix.Bits() != l.PrefixBits {
-		return false
-	}
-	if !l.Prefix.Contains(l.LocalIP) || !l.Prefix.Contains(l.Gateway) {
-		return false
-	}
-	return true
-}
-
-// USBCompanion describes a discovered Google Pixel USB tethering interface.
 type USBCompanion struct {
 	Interface    string         `json:"interface"`
 	IfIndex      int            `json:"ifindex"`
@@ -153,35 +92,21 @@ type USBCompanion struct {
 	MAC          string         `json:"mac,omitempty"`
 	OperState    string         `json:"operState,omitempty"`
 	Carrier      bool           `json:"carrier"`
-	NetworkFile  string         `json:"networkFile,omitempty"`
+	LocalIP      netip.Addr     `json:"localIp,omitempty"`
+	Prefix       netip.Prefix   `json:"prefix,omitempty"`
+	Gateway      netip.Addr     `json:"gateway,omitempty"`
+	RouteMetric  int            `json:"routeMetric,omitempty"`
 	LiveIPv4     []netip.Prefix `json:"liveIpv4,omitempty"`
-	Lease        *DHCPLease     `json:"lease,omitempty"`
 }
 
-// HasValidLease reports whether a usable IPv4 lease (local IP + gateway) was parsed for this interface.
-func (c USBCompanion) HasValidLease() bool {
-	return c.Lease.Valid()
+func (c USBCompanion) HasValidRoute() bool {
+	return isPrivateUnicastIPv4(c.LocalIP) && isPrivateUnicastIPv4(c.Gateway) && c.LocalIP != c.Gateway &&
+		isPrivateSubnet(c.Prefix) && c.Prefix.Contains(c.LocalIP) && c.Prefix.Contains(c.Gateway) &&
+		slices.ContainsFunc(c.LiveIPv4, func(p netip.Prefix) bool { return p.IsValid() && p.Addr() == c.LocalIP })
 }
 
-// HasLiveLeaseAddress reports whether LiveIPv4 includes the lease's local IPv4 address.
-func (c USBCompanion) HasLiveLeaseAddress() bool {
-	if !c.HasValidLease() {
-		return false
-	}
-	for _, p := range c.LiveIPv4 {
-		if p.IsValid() && p.Addr() == c.Lease.LocalIP {
-			return true
-		}
-	}
-	return false
-}
+func (c USBCompanion) Ready() bool { return c.Carrier && c.HasValidRoute() }
 
-// Ready reports whether the companion link has carrier and a valid DHCPv4 lease.
-func (c USBCompanion) Ready() bool {
-	return c.Carrier && c.HasValidLease()
-}
-
-// PrimaryLink describes a physical non-companion primary uplink discovered from table main.
 type PrimaryLink struct {
 	Interface string     `json:"interface"`
 	IfIndex   int        `json:"ifindex"`
@@ -189,12 +114,13 @@ type PrimaryLink struct {
 	Gateway   netip.Addr `json:"gateway"`
 	Metric    int        `json:"metric"`
 	PrefSrc   netip.Addr `json:"prefSrc,omitempty"`
+	HasIPv4   bool       `json:"hasIpv4"`
+	HasIPv6   bool       `json:"hasIpv6,omitempty"`
 	Carrier   bool       `json:"carrier"`
 	OperState string     `json:"operState,omitempty"`
 	MAC       string     `json:"mac,omitempty"`
 }
 
-// TrafficSample is a point-in-time snapshot of an interface's sysfs byte and packet counters.
 type TrafficSample struct {
 	Interface string    `json:"interface"`
 	IfIndex   int       `json:"ifindex"`
@@ -204,13 +130,8 @@ type TrafficSample struct {
 	TxBytes   uint64    `json:"txBytes"`
 	RxPackets uint64    `json:"rxPackets"`
 	TxPackets uint64    `json:"txPackets"`
-	RxErrors  uint64    `json:"rxErrors"`
-	TxErrors  uint64    `json:"txErrors"`
-	RxDropped uint64    `json:"rxDropped"`
-	TxDropped uint64    `json:"txDropped"`
 }
 
-// TrafficDelta is the safe non-underflowing byte/packet difference between two TrafficSample readings.
 type TrafficDelta struct {
 	Interface string        `json:"interface"`
 	Elapsed   time.Duration `json:"elapsed"`
@@ -219,107 +140,58 @@ type TrafficDelta struct {
 	Total     uint64        `json:"totalBytes"`
 	RxPackets uint64        `json:"rxPackets"`
 	TxPackets uint64        `json:"txPackets"`
-	// Reset is true if the interface was replugged (ifindex or MAC changed) or a counter decreased.
-	Reset bool `json:"reset"`
+	Reset     bool          `json:"reset"`
 }
 
-// ComputeTrafficDelta returns the non-negative delta between prev and cur, detecting replugs and resets.
 func ComputeTrafficDelta(prev, cur TrafficSample) (TrafficDelta, error) {
 	if prev.Interface == "" || prev.Interface != cur.Interface {
 		return TrafficDelta{}, fmt.Errorf("%w: %q vs %q", ErrInterfaceMismatch, prev.Interface, cur.Interface)
-	}
-	elapsed := cur.SampledAt.Sub(prev.SampledAt)
-	if elapsed < 0 {
-		elapsed = 0
 	}
 	reset := (prev.IfIndex > 0 && cur.IfIndex > 0 && prev.IfIndex != cur.IfIndex) ||
 		(prev.MAC != "" && cur.MAC != "" && !strings.EqualFold(prev.MAC, cur.MAC)) ||
 		cur.RxBytes < prev.RxBytes || cur.TxBytes < prev.TxBytes ||
 		cur.RxPackets < prev.RxPackets || cur.TxPackets < prev.TxPackets
-
-	d := TrafficDelta{
-		Interface: cur.Interface,
-		Elapsed:   elapsed,
-		Reset:     reset,
-	}
+	d := TrafficDelta{Interface: cur.Interface, Elapsed: max(cur.SampledAt.Sub(prev.SampledAt), 0), Reset: reset}
 	if reset {
-		d.RxBytes = cur.RxBytes
-		d.TxBytes = cur.TxBytes
-		d.RxPackets = cur.RxPackets
-		d.TxPackets = cur.TxPackets
+		d.RxBytes, d.TxBytes, d.RxPackets, d.TxPackets = cur.RxBytes, cur.TxBytes, cur.RxPackets, cur.TxPackets
 	} else {
-		d.RxBytes = cur.RxBytes - prev.RxBytes
-		d.TxBytes = cur.TxBytes - prev.TxBytes
-		d.RxPackets = cur.RxPackets - prev.RxPackets
-		d.TxPackets = cur.TxPackets - prev.TxPackets
+		d.RxBytes, d.TxBytes = cur.RxBytes-prev.RxBytes, cur.TxBytes-prev.TxBytes
+		d.RxPackets, d.TxPackets = cur.RxPackets-prev.RxPackets, cur.TxPackets-prev.TxPackets
 	}
 	d.Total = d.RxBytes + d.TxBytes
 	return d, nil
 }
 
-// ProbeTarget defines one independent public HTTPS endpoint for connectivity checks.
 type ProbeTarget struct {
-	Name string `json:"name"`
-	// URL must be an https:// URL (host and path).
-	URL string `json:"url"`
-	// ConnectAddr optionally dials a specific IP while keeping TLS ServerName and HTTP Host from URL.
-	ConnectAddr netip.Addr `json:"connectAddr,omitempty"`
-	// ExpectedStatuses lists accepted HTTP status codes; empty accepts any 2xx response.
-	ExpectedStatuses []int `json:"expectedStatuses,omitempty"`
+	Name             string `json:"name"`
+	URL              string `json:"url"`
+	ExpectedStatuses []int  `json:"expectedStatuses,omitempty"`
 }
 
-// Validate checks that a ProbeTarget is a well-formed HTTPS endpoint.
 func (t ProbeTarget) Validate() error {
-	u, err := url.Parse(t.URL)
-	if err != nil {
-		return fmt.Errorf("%w: probe target %q url: %v", ErrInvalidConfig, t.Name, err)
-	}
-	if u.Scheme != "https" || u.Hostname() == "" || u.User != nil {
+	if u, err := url.Parse(t.URL); err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil {
 		return fmt.Errorf("%w: probe target %q must be a plain https URL with a host", ErrInvalidConfig, t.Name)
-	}
-	if t.ConnectAddr.IsValid() && (t.ConnectAddr.Zone() != "" || t.ConnectAddr.IsUnspecified() || t.ConnectAddr.IsMulticast()) {
-		return fmt.Errorf("%w: probe target %q has invalid connect address", ErrInvalidConfig, t.Name)
 	}
 	return nil
 }
 
-// DefaultProbeTargets returns three independent public HTTPS connectivity endpoints across
-// separate networks/operators (Cloudflare, Google, Mozilla/Fastly).
 func DefaultProbeTargets() []ProbeTarget {
 	return []ProbeTarget{
-		{
-			Name:             "cloudflare",
-			URL:              "https://cp.cloudflare.com/generate_204",
-			ExpectedStatuses: []int{204, 200},
-		},
-		{
-			Name:             "google",
-			URL:              "https://connectivitycheck.gstatic.com/generate_204",
-			ExpectedStatuses: []int{204, 200},
-		},
-		{
-			Name:             "mozilla",
-			URL:              "https://detectportal.firefox.com/canonical.html",
-			ExpectedStatuses: []int{200, 204},
-		},
+		{Name: "cloudflare", URL: "https://cp.cloudflare.com/generate_204", ExpectedStatuses: []int{204, 200}},
+		{Name: "google", URL: "https://connectivitycheck.gstatic.com/generate_204", ExpectedStatuses: []int{204, 200}},
+		{Name: "mozilla", URL: "https://detectportal.firefox.com/canonical.html", ExpectedStatuses: []int{200, 204}},
 	}
 }
 
-// ProbeOptions controls one primary or USB connectivity check.
 type ProbeOptions struct {
 	Targets          []ProbeTarget
 	MinSuccess       int
 	PerTargetTimeout time.Duration
 	Mode             ProbeMode
 	DNSServers       []netip.Addr
-	// IPv4Only restricts dials and DNS lookups to IPv4 (always enforced for USB probes; defaults to true).
-	IPv4Only *bool
-	// KeepProbeRoute keeps standby USB policy routing (table 186 + fwmark rule) in place after a
-	// standby ProbeUSB call so 15 s daemon polling avoids repeated netlink churn.
-	KeepProbeRoute bool
+	IPv4Only         *bool
 }
 
-// TargetProbeResult is the outcome of probing a single HTTPS endpoint.
 type TargetProbeResult struct {
 	Name       string        `json:"name"`
 	URL        string        `json:"url"`
@@ -330,7 +202,6 @@ type TargetProbeResult struct {
 	Error      string        `json:"error,omitempty"`
 }
 
-// ProbeResult summarizes an interface-bound internet reachability check across independent endpoints.
 type ProbeResult struct {
 	Interface  string              `json:"interface"`
 	Role       LinkRole            `json:"role"`
@@ -342,71 +213,70 @@ type ProbeResult struct {
 	Targets    []TargetProbeResult `json:"targets"`
 }
 
-// ActivateRequest carries explicit, authenticated caller intent to activate USB cellular backup.
 type ActivateRequest struct {
-	// Authenticated must be true; guards against accidental route changes before authenticated opt-in.
-	Authenticated bool
-	// Companion is the previously discovered USB companion; Activate re-verifies it against live sysfs/lease.
-	Companion USBCompanion
-	// DNSServers optionally overrides the DNS servers configured on the USB link while backup is active.
-	// When empty, Activate uses valid IPv4 servers from the DHCPv4 lease followed by Config.FallbackDNS.
-	DNSServers []netip.Addr
-	// OwnDomains optionally overrides Config.OwnDomains (default ["whombat.com"]).
-	OwnDomains []string
-	// SuppressIPv6Default optionally overrides whether an IPv6 unreachable default route (proto 186)
-	// is added while IPv4-only backup is active (defaults to true).
+	Authenticated       bool
+	Companion           USBCompanion
+	DNSServers          []netip.Addr
+	UseGatewayDNS       *bool
+	OwnDomains          []string
 	SuppressIPv6Default *bool
 }
 
-// DeactivateOptions controls backup deactivation cleanup behavior.
 type DeactivateOptions struct {
-	// KeepProbeRoute leaves the standby USB fwmark probe table/rule intact for continued health checks.
-	KeepProbeRoute bool
+	KeepUSBRule bool
 }
 
-// ActivationState is persisted atomically in /run/whombat-link-gateway/uplink-state.json so a crash
-// leaves enough metadata for safe recovery and idempotent teardown.
+type InstalledIPv4Route struct {
+	Dev      string     `json:"dev"`
+	Gateway  netip.Addr `json:"gateway"`
+	PrefSrc  netip.Addr `json:"prefSrc"`
+	Metric   int        `json:"metric"`
+	Protocol int        `json:"protocol"`
+	Onlink   bool       `json:"onlink"`
+}
+
+type InstalledIPv6Route struct {
+	Metric   int `json:"metric"`
+	Protocol int `json:"protocol"`
+}
+
 type ActivationState struct {
-	Version        int          `json:"version"`
-	Active         bool         `json:"active"`
-	Pending        bool         `json:"pending,omitempty"`
-	ProbeArmed     bool         `json:"probeArmed,omitempty"`
-	Interface      string       `json:"interface,omitempty"`
-	IfIndex        int          `json:"ifindex,omitempty"`
-	MAC            string       `json:"mac,omitempty"`
-	LocalIP        netip.Addr   `json:"localIp,omitempty"`
-	Gateway        netip.Addr   `json:"gateway,omitempty"`
-	RouteMetric    int          `json:"routeMetric,omitempty"`
-	RouteProtocol  int          `json:"routeProtocol,omitempty"`
-	IPv6Suppressed bool         `json:"ipv6Suppressed,omitempty"`
-	DNSApplied     bool         `json:"dnsApplied,omitempty"`
-	DNSServers     []netip.Addr `json:"dnsServers,omitempty"`
-	DNSDomains     []string     `json:"dnsDomains,omitempty"`
-	UpdatedAt      time.Time    `json:"updatedAt"`
+	Version        int                 `json:"version"`
+	Active         bool                `json:"active"`
+	Pending        bool                `json:"pending,omitempty"`
+	RuleInterface  string              `json:"ruleInterface,omitempty"`
+	RulePriority   int                 `json:"rulePriority,omitempty"`
+	RuleTable      int                 `json:"ruleTable,omitempty"`
+	Interface      string              `json:"interface,omitempty"`
+	IfIndex        int                 `json:"ifindex,omitempty"`
+	MAC            string              `json:"mac,omitempty"`
+	LocalIP        netip.Addr          `json:"localIp,omitempty"`
+	Gateway        netip.Addr          `json:"gateway,omitempty"`
+	IPv4Route      *InstalledIPv4Route `json:"ipv4Route,omitempty"`
+	IPv6Route      *InstalledIPv6Route `json:"ipv6Route,omitempty"`
+	IPv6Suppressed bool                `json:"ipv6Suppressed,omitempty"`
+	DNSApplied     bool                `json:"dnsApplied,omitempty"`
+	DNSServers     []netip.Addr        `json:"dnsServers,omitempty"`
+	DNSDomains     []string            `json:"dnsDomains,omitempty"`
+	UpdatedAt      time.Time           `json:"updatedAt"`
 }
 
-// CleanupReport details what stale routes, policy rules, DNS overrides, and state files were removed.
 type CleanupReport struct {
 	HadStateFile       bool     `json:"hadStateFile"`
 	CorruptStateFile   bool     `json:"corruptStateFile,omitempty"`
 	RemovedIPv4Routes  int      `json:"removedIpv4Routes"`
 	RemovedIPv6Routes  int      `json:"removedIpv6Routes"`
-	RemovedProbeRoutes int      `json:"removedProbeRoutes"`
 	RemovedPolicyRules int      `json:"removedPolicyRules"`
 	RevertedDNSLinks   []string `json:"revertedDnsLinks,omitempty"`
 	SkippedDNSLinks    []string `json:"skippedDnsLinks,omitempty"`
 	StateFileRemoved   bool     `json:"stateFileRemoved"`
 }
 
-// WasDirty reports whether cleanup found and removed any stale state.
 func (r CleanupReport) WasDirty() bool {
-	return r.HadStateFile || r.CorruptStateFile ||
-		r.RemovedIPv4Routes > 0 || r.RemovedIPv6Routes > 0 ||
-		r.RemovedProbeRoutes > 0 || r.RemovedPolicyRules > 0 ||
-		len(r.RevertedDNSLinks) > 0 || r.StateFileRemoved
+	return r.HadStateFile || r.CorruptStateFile || r.RemovedIPv4Routes > 0 ||
+		r.RemovedIPv6Routes > 0 || r.RemovedPolicyRules > 0 || len(r.RevertedDNSLinks) > 0 || r.StateFileRemoved
 }
 
-// HostSafetyStatus reports kernel forwarding settings that must stay disabled for Whombat-only backup.
 type HostSafetyStatus struct {
 	IPv4Forwarding    bool `json:"ipv4Forwarding"`
 	IPv6Forwarding    bool `json:"ipv6Forwarding"`
@@ -414,93 +284,51 @@ type HostSafetyStatus struct {
 	USBIPv6Forwarding bool `json:"usbIpv6Forwarding"`
 }
 
-// Safe reports whether all checked kernel forwarding switches are disabled.
 func (s HostSafetyStatus) Safe() bool {
 	return !s.IPv4Forwarding && !s.IPv6Forwarding && !s.USBIPv4Forwarding && !s.USBIPv6Forwarding
 }
 
-// Config configures a Controller. Zero values fall back to DefaultConfig() where documented.
 type Config struct {
-	SysRoot           string
-	ProcRoot          string
-	NetifDir          string
-	StatePath         string
-	IPBinary          string
-	BackupRouteMetric int
-	RouteProtocol     int
-	ProbeTable        int
-	ProbeRulePriority int
-	ProbeMark         uint32
-	OwnDomains        []string
-	FallbackDNS       []netip.Addr
-	// EnforceNoForwarding causes Activate to fail closed if kernel IPv4/IPv6 forwarding is enabled.
-	// Nil defaults to true.
+	SysRoot             string
+	ProcRoot            string
+	StatePath           string
+	IPBinary            string
+	BackupRouteMetric   int
+	RouteProtocol       int
+	USBRouteTable       int
+	USBRulePriority     int
+	OwnDomains          []string
+	FallbackDNS         []netip.Addr
 	EnforceNoForwarding *bool
-	// VerifyLiveAddress causes DiscoverReadyUSB and Activate to confirm via ip addr that the lease IP
-	// is actually assigned to the USB interface. Nil defaults to true.
-	VerifyLiveAddress *bool
 
-	// Injectable dependencies for unit tests (nil uses real OS/exec/D-Bus/HTTP implementations).
-	FS     FS
 	Runner CommandRunner
 	DNS    DNSManager
 	Prober Prober
 	Now    func() time.Time
 }
 
-// DefaultConfig returns production defaults aligned with Whombat's NixOS appliance layout.
 func DefaultConfig() Config {
 	t := true
 	return Config{
-		SysRoot:             DefaultSysRoot,
-		ProcRoot:            DefaultProcRoot,
-		NetifDir:            DefaultNetifDir,
-		StatePath:           DefaultStatePath,
-		IPBinary:            DefaultIPBinary,
-		BackupRouteMetric:   DefaultBackupRouteMetric,
-		RouteProtocol:       DefaultRouteProtocol,
-		ProbeTable:          DefaultProbeTable,
-		ProbeRulePriority:   DefaultProbeRulePriority,
-		ProbeMark:           DefaultProbeMark,
+		SysRoot: DefaultSysRoot, ProcRoot: DefaultProcRoot, StatePath: DefaultStatePath, IPBinary: DefaultIPBinary,
+		BackupRouteMetric: DefaultBackupRouteMetric, RouteProtocol: DefaultRouteProtocol,
+		USBRouteTable: DefaultUSBRouteTable, USBRulePriority: DefaultUSBRulePriority,
 		OwnDomains:          []string{"whombat.com"},
 		FallbackDNS:         []netip.Addr{netip.MustParseAddr("1.1.1.1"), netip.MustParseAddr("8.8.8.8")},
 		EnforceNoForwarding: &t,
-		VerifyLiveAddress:   &t,
 	}
 }
 
 func (c Config) withDefaults() Config {
 	def := DefaultConfig()
-	if c.SysRoot == "" {
-		c.SysRoot = def.SysRoot
-	}
-	if c.ProcRoot == "" {
-		c.ProcRoot = def.ProcRoot
-	}
-	if c.NetifDir == "" {
-		c.NetifDir = def.NetifDir
-	}
-	if c.StatePath == "" {
-		c.StatePath = def.StatePath
-	}
-	if c.IPBinary == "" {
-		c.IPBinary = def.IPBinary
-	}
-	if c.BackupRouteMetric == 0 {
-		c.BackupRouteMetric = def.BackupRouteMetric
-	}
-	if c.RouteProtocol == 0 {
-		c.RouteProtocol = def.RouteProtocol
-	}
-	if c.ProbeTable == 0 {
-		c.ProbeTable = def.ProbeTable
-	}
-	if c.ProbeRulePriority == 0 {
-		c.ProbeRulePriority = def.ProbeRulePriority
-	}
-	if c.ProbeMark == 0 {
-		c.ProbeMark = def.ProbeMark
-	}
+	c.SysRoot = cmp.Or(c.SysRoot, def.SysRoot)
+	c.ProcRoot = cmp.Or(c.ProcRoot, def.ProcRoot)
+	c.StatePath = cmp.Or(c.StatePath, def.StatePath)
+	c.IPBinary = cmp.Or(c.IPBinary, def.IPBinary)
+	c.BackupRouteMetric = cmp.Or(c.BackupRouteMetric, def.BackupRouteMetric)
+	c.RouteProtocol = cmp.Or(c.RouteProtocol, def.RouteProtocol)
+	c.USBRouteTable = cmp.Or(c.USBRouteTable, def.USBRouteTable)
+	c.USBRulePriority = cmp.Or(c.USBRulePriority, def.USBRulePriority)
 	if len(c.OwnDomains) == 0 {
 		c.OwnDomains = slices.Clone(def.OwnDomains)
 	}
@@ -510,32 +338,31 @@ func (c Config) withDefaults() Config {
 	if c.EnforceNoForwarding == nil {
 		c.EnforceNoForwarding = def.EnforceNoForwarding
 	}
-	if c.VerifyLiveAddress == nil {
-		c.VerifyLiveAddress = def.VerifyLiveAddress
-	}
 	return c
 }
 
+var (
+	reservedRouteProtos = []int{18, 42, 84, 99, 186, 187, 188, 189, 192}
+	ifaceNameRe         = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.:-]{0,14}$`)
+	domainRe            = regexp.MustCompile(`^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$`)
+	privateNets         = []netip.Prefix{netip.MustParsePrefix("10.0.0.0/8"), netip.MustParsePrefix("172.16.0.0/12"), netip.MustParsePrefix("192.168.0.0/16")}
+	cgnatPrefix         = netip.MustParsePrefix("100.64.0.0/10")
+	ipv4Broadcast       = netip.AddrFrom4([4]byte{255, 255, 255, 255})
+	defaultIPv6DNS      = []netip.Addr{netip.MustParseAddr("2606:4700:4700::1111"), netip.MustParseAddr("2001:4860:4860::8888")}
+)
+
 func (c Config) validate() error {
 	if c.BackupRouteMetric <= 0 || c.BackupRouteMetric >= wiredDefaultMetric {
-		return fmt.Errorf("%w: BackupRouteMetric %d must be in 1..%d to beat wired (%d) and Wi-Fi (600)",
-			ErrInvalidConfig, c.BackupRouteMetric, wiredDefaultMetric-1, wiredDefaultMetric)
+		return fmt.Errorf("%w: BackupRouteMetric %d must be in 1..%d", ErrInvalidConfig, c.BackupRouteMetric, wiredDefaultMetric-1)
 	}
-	if c.RouteProtocol < minCustomRouteProto || c.RouteProtocol > maxCustomRouteProto {
-		return fmt.Errorf("%w: RouteProtocol %d must be in %d..%d",
-			ErrInvalidConfig, c.RouteProtocol, minCustomRouteProto, maxCustomRouteProto)
+	if c.RouteProtocol <= 16 || c.RouteProtocol >= 255 || slices.Contains(reservedRouteProtos, c.RouteProtocol) {
+		return fmt.Errorf("%w: RouteProtocol %d must be unassigned in 17..254", ErrInvalidConfig, c.RouteProtocol)
 	}
-	if c.ProbeTable <= 0 || c.ProbeTable > maxCustomRouteTable || c.ProbeTable == tailscaleRouteTable || c.ProbeTable == kernelRouteTableLocal {
-		return fmt.Errorf("%w: ProbeTable %d must be in 1..%d and not %d (Tailscale)",
-			ErrInvalidConfig, c.ProbeTable, maxCustomRouteTable, tailscaleRouteTable)
+	if c.USBRouteTable <= 0 || c.USBRouteTable == tailscaleRouteTable || (c.USBRouteTable >= 253 && c.USBRouteTable <= 255) {
+		return fmt.Errorf("%w: USBRouteTable %d conflicts with reserved or Tailscale tables", ErrInvalidConfig, c.USBRouteTable)
 	}
-	if c.ProbeRulePriority <= 0 || c.ProbeRulePriority >= ownNetworksRulePrio {
-		return fmt.Errorf("%w: ProbeRulePriority %d must be in 1..%d (before own-networks rule %d)",
-			ErrInvalidConfig, c.ProbeRulePriority, ownNetworksRulePrio-1, ownNetworksRulePrio)
-	}
-	if c.ProbeMark == 0 || (c.ProbeMark&tailscaleMarkMask) != 0 {
-		return fmt.Errorf("%w: ProbeMark 0x%x must be non-zero and disjoint from Tailscale mask 0x%x",
-			ErrInvalidConfig, c.ProbeMark, tailscaleMarkMask)
+	if c.USBRulePriority <= 0 || c.USBRulePriority >= ownNetworksRulePrio {
+		return fmt.Errorf("%w: USBRulePriority %d must be in 1..%d", ErrInvalidConfig, c.USBRulePriority, ownNetworksRulePrio-1)
 	}
 	for _, d := range c.OwnDomains {
 		if err := ValidateDomain(d); err != nil {
@@ -543,17 +370,13 @@ func (c Config) validate() error {
 		}
 	}
 	for _, ip := range c.FallbackDNS {
-		if !isUsableUnicastIPv4(ip) {
-			return fmt.Errorf("%w: fallback DNS %q must be a usable IPv4 address", ErrInvalidConfig, ip)
+		if !isPublicUnicastIPv4(ip) {
+			return fmt.Errorf("%w: fallback DNS %q must be a valid public IPv4 address", ErrInvalidConfig, ip)
 		}
 	}
 	return nil
 }
 
-// ifaceNameRe permits safe Linux interface names (IFNAMSIZ-1 = 15 chars, never starting with '-').
-var ifaceNameRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.:-]{0,14}$`)
-
-// ValidateInterfaceName validates a Linux network interface name against strict safe characters.
 func ValidateInterfaceName(name string) error {
 	if !ifaceNameRe.MatchString(name) || strings.Contains(name, "..") {
 		return fmt.Errorf("%w: %q", ErrInvalidInterface, name)
@@ -561,36 +384,35 @@ func ValidateInterfaceName(name string) error {
 	return nil
 }
 
-var domainRe = regexp.MustCompile(`^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$`)
-
-// ValidateDomain checks a DNS routing domain ("." or a valid hostname without leading "~").
 func ValidateDomain(d string) error {
-	if d == "." {
-		return nil
-	}
-	if len(d) == 0 || len(d) > 253 || !domainRe.MatchString(d) {
+	if d != "." && (len(d) == 0 || len(d) > 253 || !domainRe.MatchString(d)) {
 		return fmt.Errorf("%w: invalid DNS domain %q", ErrInvalidConfig, d)
 	}
 	return nil
 }
 
 func isUsableUnicastIPv4(ip netip.Addr) bool {
-	if !ip.IsValid() || !ip.Is4() || ip.Zone() != "" {
-		return false
-	}
-	if ip.IsUnspecified() || ip.IsLoopback() || ip.IsMulticast() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() {
-		return false
-	}
-	if ip == netip.AddrFrom4([4]byte{255, 255, 255, 255}) {
-		return false
-	}
-	return true
+	return ip.IsValid() && ip.Is4() && ip.Zone() == "" && !ip.IsUnspecified() && !ip.IsLoopback() &&
+		!ip.IsMulticast() && !ip.IsLinkLocalUnicast() && !ip.IsLinkLocalMulticast() && ip != ipv4Broadcast
 }
-
-func isAcceptedUSBDriver(driver string) bool {
-	return driver == DriverCDCNCM || driver == DriverRNDISHost
+func isPrivateUnicastIPv4(ip netip.Addr) bool { return isUsableUnicastIPv4(ip) && ip.IsPrivate() }
+func isPublicUnicastIPv4(ip netip.Addr) bool {
+	return isUsableUnicastIPv4(ip) && !ip.IsPrivate() && !cgnatPrefix.Contains(ip)
 }
-
+func isPrivateSubnet(p netip.Prefix) bool {
+	if !p.IsValid() || !p.Addr().Is4() || p.Bits() < 8 || p.Bits() > 31 {
+		return false
+	}
+	m := p.Masked()
+	return slices.ContainsFunc(privateNets, func(r netip.Prefix) bool { return r.Contains(m.Addr()) && m.Bits() >= r.Bits() })
+}
+func isUsableGlobalIPv6(ip netip.Addr) bool {
+	return ip.IsValid() && ip.Is6() && ip.Zone() == "" && ip.IsGlobalUnicast()
+}
+func isUsableGatewayIPv6(ip netip.Addr) bool {
+	return ip.IsValid() && ip.Is6() && ip.Zone() == "" && (ip.IsGlobalUnicast() || ip.IsLinkLocalUnicast())
+}
+func isAcceptedUSBDriver(d string) bool { return d == DriverCDCNCM || d == DriverRNDISHost }
 func boolVal(p *bool, def bool) bool {
 	if p == nil {
 		return def

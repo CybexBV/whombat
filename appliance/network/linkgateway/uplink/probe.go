@@ -11,6 +11,7 @@ import (
 	"net/netip"
 	"net/url"
 	"slices"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -23,28 +24,22 @@ const (
 	probeUserAgent    = "whombat-link-gateway-probe/1"
 )
 
-// ProbeDialConfig specifies how probe sockets are pinned to a single physical interface.
 type ProbeDialConfig struct {
 	Interface string
 	LocalIP   netip.Addr
-	FWMark    uint32
 	IPv4Only  bool
+	IPv6Only  bool
 }
 
-// Prober executes interface-bound public HTTPS reachability probes.
 type Prober interface {
 	Probe(ctx context.Context, dialCfg ProbeDialConfig, role LinkRole, opts ProbeOptions) ProbeResult
 }
 
-// HTTPProber performs real HTTPS probes bound to a specific interface via SO_BINDTODEVICE
-// (and optional SO_MARK for standby USB policy routing), using an interface-bound pure-Go DNS
-// resolver so lookups never leak across uplinks through the system stub resolver.
+// HTTPProber performs HTTPS probes strictly bound to one interface via SO_BINDTODEVICE,
+// using an interface-bound pure-Go DNS resolver so lookups never leak via the system stub resolver.
 type HTTPProber struct {
-	// DialControl overrides the socket Control callback (nil uses Linux SO_BINDTODEVICE + SO_MARK).
 	DialControl func(dialCfg ProbeDialConfig) func(network, address string, c syscall.RawConn) error
-	// TLSConfig optionally supplies a base TLS config (used by unit tests with local test CAs).
-	TLSConfig *tls.Config
-	// ResolveHost optionally overrides interface-bound DNS resolution (used by unit tests).
+	TLSConfig   *tls.Config
 	ResolveHost func(ctx context.Context, dialCfg ProbeDialConfig, host string, dnsServers []netip.Addr) ([]netip.Addr, error)
 	Now         func() time.Time
 }
@@ -56,46 +51,40 @@ func (p *HTTPProber) now() time.Time {
 	return time.Now()
 }
 
-// Probe checks reachability over dialCfg.Interface across opts.Targets (or DefaultProbeTargets()).
 func (p *HTTPProber) Probe(ctx context.Context, dialCfg ProbeDialConfig, role LinkRole, opts ProbeOptions) ProbeResult {
 	start := p.now()
 	targets := opts.Targets
 	if len(targets) == 0 {
 		targets = DefaultProbeTargets()
 	}
-	minSuccess := opts.MinSuccess
-	if minSuccess <= 0 {
-		minSuccess = 1
-	}
-	if minSuccess > len(targets) {
-		minSuccess = len(targets)
-	}
-	perTargetTimeout := opts.PerTargetTimeout
-	if perTargetTimeout <= 0 {
-		perTargetTimeout = DefaultProbeTimeout
+	minSuccess := min(max(opts.MinSuccess, 1), len(targets))
+	timeout := opts.PerTargetTimeout
+	if timeout <= 0 {
+		timeout = DefaultProbeTimeout
 	}
 	dnsServers := opts.DNSServers
 	if len(dnsServers) == 0 {
-		dnsServers = []netip.Addr{netip.MustParseAddr("1.1.1.1"), netip.MustParseAddr("8.8.8.8")}
+		if dialCfg.IPv6Only {
+			dnsServers = defaultIPv6DNS
+		} else {
+			dnsServers = []netip.Addr{netip.MustParseAddr("1.1.1.1"), netip.MustParseAddr("8.8.8.8")}
+		}
 	}
 
 	parallel := opts.Mode == ProbeModeParallel || (opts.Mode == ProbeModeAuto && role == LinkRolePrimary)
-
 	results := make([]TargetProbeResult, len(targets))
 	successes := 0
 
 	if parallel && len(targets) > 1 {
 		probeCtx, cancel := context.WithCancel(ctx)
 		defer cancel()
-		var (
-			mu sync.Mutex
-			wg sync.WaitGroup
-		)
-		for i, target := range targets {
+		var mu sync.Mutex
+		var wg sync.WaitGroup
+		for i, t := range targets {
 			wg.Add(1)
-			go func(idx int, t ProbeTarget) {
+			go func(idx int, target ProbeTarget) {
 				defer wg.Done()
-				res := p.probeOne(probeCtx, dialCfg, t, perTargetTimeout, dnsServers)
+				res := p.probeOne(probeCtx, dialCfg, target, timeout, dnsServers)
 				mu.Lock()
 				results[idx] = res
 				if res.Reachable {
@@ -105,25 +94,20 @@ func (p *HTTPProber) Probe(ctx context.Context, dialCfg ProbeDialConfig, role Li
 					}
 				}
 				mu.Unlock()
-			}(i, target)
+			}(i, t)
 		}
 		wg.Wait()
 	} else {
 		for i, target := range targets {
 			if ctx.Err() != nil {
-				results[i] = TargetProbeResult{
-					Name:  target.Name,
-					URL:   target.URL,
-					Error: ctx.Err().Error(),
-				}
+				results[i] = TargetProbeResult{Name: target.Name, URL: target.URL, Error: ctx.Err().Error()}
 				continue
 			}
-			res := p.probeOne(ctx, dialCfg, target, perTargetTimeout, dnsServers)
+			res := p.probeOne(ctx, dialCfg, target, timeout, dnsServers)
 			results[i] = res
 			if res.Reachable {
 				successes++
 				if successes >= minSuccess {
-					// Trim remaining unexecuted targets so callers see only attempted probes.
 					results = results[:i+1]
 					break
 				}
@@ -132,34 +116,16 @@ func (p *HTTPProber) Probe(ctx context.Context, dialCfg ProbeDialConfig, role Li
 	}
 
 	end := p.now()
-	dur := end.Sub(start)
-	if dur < 0 {
-		dur = 0
-	}
 	return ProbeResult{
-		Interface:  dialCfg.Interface,
-		Role:       role,
-		Reachable:  successes >= minSuccess,
-		CheckedAt:  end.UTC(),
-		Duration:   dur,
-		Successes:  successes,
-		MinSuccess: minSuccess,
-		Targets:    results,
+		Interface: dialCfg.Interface, Role: role, Reachable: successes >= minSuccess,
+		CheckedAt: end.UTC(), Duration: max(end.Sub(start), 0),
+		Successes: successes, MinSuccess: minSuccess, Targets: results,
 	}
 }
 
-func (p *HTTPProber) probeOne(
-	ctx context.Context,
-	dialCfg ProbeDialConfig,
-	target ProbeTarget,
-	timeout time.Duration,
-	dnsServers []netip.Addr,
-) TargetProbeResult {
+func (p *HTTPProber) probeOne(ctx context.Context, dialCfg ProbeDialConfig, target ProbeTarget, timeout time.Duration, dnsServers []netip.Addr) TargetProbeResult {
 	start := p.now()
-	out := TargetProbeResult{
-		Name: target.Name,
-		URL:  target.URL,
-	}
+	out := TargetProbeResult{Name: target.Name, URL: target.URL}
 	if err := target.Validate(); err != nil {
 		out.Error = err.Error()
 		return out
@@ -168,55 +134,36 @@ func (p *HTTPProber) probeOne(
 		out.Error = err.Error()
 		return out
 	}
-
 	tctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
-	u, err := url.Parse(target.URL)
-	if err != nil {
-		out.Error = err.Error()
-		return out
-	}
-	host := u.Hostname()
-	port := u.Port()
+	u, _ := url.Parse(target.URL)
+	host, port := u.Hostname(), u.Port()
 	if port == "" {
 		port = "443"
 	}
 
-	var resolvedIP netip.Addr
-	if target.ConnectAddr.IsValid() {
-		resolvedIP = target.ConnectAddr
-	} else if ip, err := netip.ParseAddr(host); err == nil {
-		resolvedIP = ip
-	} else {
+	resolvedIP, err := netip.ParseAddr(host)
+	if err != nil {
 		ips, err := p.resolve(tctx, dialCfg, host, dnsServers)
 		if err != nil {
-			out.Latency = nonNegDuration(p.now().Sub(start))
-			out.Error = fmt.Sprintf("resolve %s: %v", host, err)
+			out.Latency, out.Error = max(p.now().Sub(start), 0), fmt.Sprintf("resolve %s: %v", host, err)
 			return out
 		}
 		resolvedIP = ips[0]
 	}
-	if dialCfg.IPv4Only && !resolvedIP.Is4() {
-		out.Latency = nonNegDuration(p.now().Sub(start))
-		out.Error = fmt.Sprintf("resolved %s to non-IPv4 %s while IPv4Only is required", host, resolvedIP)
+	if (dialCfg.IPv4Only && !resolvedIP.Is4()) || (dialCfg.IPv6Only && !resolvedIP.Is6()) {
+		out.Latency, out.Error = max(p.now().Sub(start), 0), fmt.Sprintf("resolved %s to %s with mismatched address family", host, resolvedIP)
 		return out
 	}
 	out.ResolvedIP = resolvedIP
 
-	tcpNet := "tcp"
-	if dialCfg.IPv4Only || resolvedIP.Is4() {
-		tcpNet = "tcp4"
-	} else {
+	tcpNet := "tcp4"
+	if resolvedIP.Is6() {
 		tcpNet = "tcp6"
 	}
-	dialAddr := net.JoinHostPort(resolvedIP.String(), port)
-
-	dialer := p.tcpDialer(dialCfg, timeout)
-	tlsCfg := &tls.Config{
-		MinVersion: tls.VersionTLS12,
-		ServerName: host,
-	}
+	dialer := p.boundDialer(dialCfg, "tcp", timeout)
+	tlsCfg := &tls.Config{MinVersion: tls.VersionTLS12, ServerName: host}
 	if p != nil && p.TLSConfig != nil {
 		tlsCfg = p.TLSConfig.Clone()
 		tlsCfg.MinVersion = max(tlsCfg.MinVersion, uint16(tls.VersionTLS12))
@@ -226,37 +173,28 @@ func (p *HTTPProber) probeOne(
 	tr := &http.Transport{
 		Proxy: nil,
 		DialContext: func(dctx context.Context, _, _ string) (net.Conn, error) {
-			return dialer.DialContext(dctx, tcpNet, dialAddr)
+			return dialer.DialContext(dctx, tcpNet, net.JoinHostPort(resolvedIP.String(), port))
 		},
-		TLSClientConfig:       tlsCfg,
-		ForceAttemptHTTP2:     false,
-		DisableKeepAlives:     true,
-		TLSHandshakeTimeout:   timeout,
-		ResponseHeaderTimeout: timeout,
-		MaxIdleConns:          1,
+		TLSClientConfig: tlsCfg, DisableKeepAlives: true,
+		TLSHandshakeTimeout: timeout, ResponseHeaderTimeout: timeout, MaxIdleConns: 1,
 	}
 	defer tr.CloseIdleConnections()
 
 	client := &http.Client{
-		Transport: tr,
-		Timeout:   timeout,
-		// Captive portals often return 302/307 redirects; never follow redirects during probes.
-		CheckRedirect: func(*http.Request, []*http.Request) error {
-			return http.ErrUseLastResponse
-		},
+		Transport:     tr,
+		Timeout:       timeout,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
-
 	req, err := http.NewRequestWithContext(tctx, http.MethodGet, target.URL, nil)
 	if err != nil {
-		out.Latency = nonNegDuration(p.now().Sub(start))
-		out.Error = err.Error()
+		out.Latency, out.Error = max(p.now().Sub(start), 0), err.Error()
 		return out
 	}
 	req.Header.Set("User-Agent", probeUserAgent)
 	req.Header.Set("Cache-Control", "no-cache")
 
 	resp, err := client.Do(req)
-	out.Latency = nonNegDuration(p.now().Sub(start))
+	out.Latency = max(p.now().Sub(start), 0)
 	if err != nil {
 		out.Error = err.Error()
 		return out
@@ -265,7 +203,8 @@ func (p *HTTPProber) probeOne(
 	_, _ = io.CopyN(io.Discard, resp.Body, maxProbeBodyBytes)
 
 	out.StatusCode = resp.StatusCode
-	if statusAccepted(resp.StatusCode, target.ExpectedStatuses) {
+	if (len(target.ExpectedStatuses) == 0 && resp.StatusCode >= 200 && resp.StatusCode < 300) ||
+		slices.Contains(target.ExpectedStatuses, resp.StatusCode) {
 		out.Reachable = true
 	} else {
 		out.Error = fmt.Sprintf("unexpected HTTP status %d", resp.StatusCode)
@@ -276,37 +215,35 @@ func (p *HTTPProber) probeOne(
 func (p *HTTPProber) resolve(ctx context.Context, dialCfg ProbeDialConfig, host string, dnsServers []netip.Addr) ([]netip.Addr, error) {
 	if p != nil && p.ResolveHost != nil {
 		ips, err := p.ResolveHost(ctx, dialCfg, host, dnsServers)
-		if err != nil {
-			return nil, err
-		}
-		if len(ips) == 0 {
+		if err == nil && len(ips) == 0 {
 			return nil, errors.New("no addresses returned")
 		}
-		return ips, nil
+		return ips, err
 	}
-	var lastErr error
 	lookupNet := "ip"
 	if dialCfg.IPv4Only {
 		lookupNet = "ip4"
+	} else if dialCfg.IPv6Only {
+		lookupNet = "ip6"
 	}
+	var lastErr error
 	for _, srv := range dnsServers {
-		if !srv.IsValid() || (dialCfg.IPv4Only && !srv.Is4()) {
+		if !srv.IsValid() || (dialCfg.IPv4Only && !srv.Is4()) || (dialCfg.IPv6Only && !srv.Is6()) {
 			continue
 		}
 		serverAddr := net.JoinHostPort(srv.String(), "53")
 		r := &net.Resolver{
 			PreferGo: true,
 			Dial: func(dctx context.Context, network, _ string) (net.Conn, error) {
-				d := p.dnsDialer(dialCfg, network)
-				dialNet := network
-				if dialCfg.IPv4Only {
-					if network == "udp" {
-						dialNet = "udp4"
-					} else if network == "tcp" {
-						dialNet = "tcp4"
+				netw := network
+				if netw == "udp" || netw == "tcp" {
+					if srv.Is6() {
+						netw += "6"
+					} else {
+						netw += "4"
 					}
 				}
-				return d.DialContext(dctx, dialNet, serverAddr)
+				return p.boundDialer(dialCfg, network, 2*time.Second).DialContext(dctx, netw, serverAddr)
 			},
 		}
 		rawIPs, err := r.LookupIP(ctx, lookupNet, host)
@@ -316,15 +253,12 @@ func (p *HTTPProber) resolve(ctx context.Context, dialCfg ProbeDialConfig, host 
 		}
 		var out []netip.Addr
 		for _, ip := range rawIPs {
-			addr, ok := netip.AddrFromSlice(ip)
-			if !ok {
-				continue
+			if addr, ok := netip.AddrFromSlice(ip); ok {
+				addr = addr.Unmap()
+				if (!dialCfg.IPv4Only || addr.Is4()) && (!dialCfg.IPv6Only || addr.Is6()) {
+					out = append(out, addr)
+				}
 			}
-			addr = addr.Unmap()
-			if dialCfg.IPv4Only && !addr.Is4() {
-				continue
-			}
-			out = append(out, addr)
 		}
 		if len(out) > 0 {
 			return out, nil
@@ -337,72 +271,28 @@ func (p *HTTPProber) resolve(ctx context.Context, dialCfg ProbeDialConfig, host 
 	return nil, lastErr
 }
 
-func (p *HTTPProber) tcpDialer(dialCfg ProbeDialConfig, timeout time.Duration) *net.Dialer {
-	d := &net.Dialer{
-		Timeout: timeout,
-		Control: p.controlFunc(dialCfg),
-	}
-	if dialCfg.LocalIP.IsValid() {
-		d.LocalAddr = &net.TCPAddr{IP: dialCfg.LocalIP.AsSlice()}
-	}
-	return d
-}
-
-func (p *HTTPProber) dnsDialer(dialCfg ProbeDialConfig, network string) *net.Dialer {
-	d := &net.Dialer{
-		Timeout: 2 * time.Second,
-		Control: p.controlFunc(dialCfg),
-	}
-	if dialCfg.LocalIP.IsValid() {
-		if len(network) >= 3 && network[:3] == "tcp" {
-			d.LocalAddr = &net.TCPAddr{IP: dialCfg.LocalIP.AsSlice()}
-		} else {
-			d.LocalAddr = &net.UDPAddr{IP: dialCfg.LocalIP.AsSlice()}
-		}
-	}
-	return d
-}
-
-func (p *HTTPProber) controlFunc(dialCfg ProbeDialConfig) func(network, address string, c syscall.RawConn) error {
-	if p != nil && p.DialControl != nil {
-		return p.DialControl(dialCfg)
-	}
-	return linuxBindControl(dialCfg)
-}
-
-// linuxBindControl pins a socket strictly to dialCfg.Interface via SO_BINDTODEVICE and applies
-// SO_MARK when dialCfg.FWMark is non-zero (for standby USB probes using the dedicated probe table).
-func linuxBindControl(dialCfg ProbeDialConfig) func(network, address string, c syscall.RawConn) error {
-	return func(_, _ string, c syscall.RawConn) error {
+func (p *HTTPProber) boundDialer(dialCfg ProbeDialConfig, network string, timeout time.Duration) *net.Dialer {
+	ctrl := func(_, _ string, c syscall.RawConn) error {
 		var sockErr error
 		if err := c.Control(func(fd uintptr) {
 			if err := unix.SetsockoptString(int(fd), unix.SOL_SOCKET, unix.SO_BINDTODEVICE, dialCfg.Interface); err != nil {
 				sockErr = fmt.Errorf("SO_BINDTODEVICE(%s): %w", dialCfg.Interface, err)
-				return
-			}
-			if dialCfg.FWMark != 0 {
-				if err := unix.SetsockoptInt(int(fd), unix.SOL_SOCKET, unix.SO_MARK, int(dialCfg.FWMark)); err != nil {
-					sockErr = fmt.Errorf("SO_MARK(0x%x): %w", dialCfg.FWMark, err)
-					return
-				}
 			}
 		}); err != nil {
 			return err
 		}
 		return sockErr
 	}
-}
-
-func statusAccepted(code int, expected []int) bool {
-	if len(expected) == 0 {
-		return code >= 200 && code < 300
+	if p != nil && p.DialControl != nil {
+		ctrl = p.DialControl(dialCfg)
 	}
-	return slices.Contains(expected, code)
-}
-
-func nonNegDuration(d time.Duration) time.Duration {
-	if d < 0 {
-		return 0
+	d := &net.Dialer{Timeout: timeout, Control: ctrl}
+	if dialCfg.LocalIP.IsValid() {
+		if strings.HasPrefix(network, "tcp") {
+			d.LocalAddr = &net.TCPAddr{IP: dialCfg.LocalIP.AsSlice()}
+		} else {
+			d.LocalAddr = &net.UDPAddr{IP: dialCfg.LocalIP.AsSlice()}
+		}
 	}
 	return d
 }
