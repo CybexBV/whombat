@@ -4,7 +4,7 @@
  */
 import { ALSO_APPROVED_MAX, type ChatRuntime, type DispatchTrigger, newId, quietTurn } from '@whombat/core';
 import { and, eq, inArray, isNull, notInArray, or, type SQL, sql } from 'drizzle-orm';
-import { isChannel } from '../chats/rooms';
+import { isChannel, projectChatKeyOf } from '../chats/rooms';
 import { dispatchRuntimeFor } from '../chats/thread-runtime';
 import type { ApplyContext } from '../commit/types';
 import type { Db, Tx } from '../db/client';
@@ -173,6 +173,8 @@ export async function wakeQuietly(
   if (args.person && !(await accountInBurrow(tx, ctx.burrow.id, args.person))) return null;
   const room = await loadConversationRow(tx, args.conversationId);
   if (!room || room.burrowId !== ctx.burrow.id) return null;
+  // An old project chat takes no turns: nothing there is shown or answered any more.
+  if (projectChatKeyOf(room) !== null) return null;
   const asked = await wakeAsked(tx, args);
   // Whether the wake came from the desk (an answer given there, or a card a desk turn asked), kept on the dispatch.
   const origin = await newTurnFromDesk(tx, {
