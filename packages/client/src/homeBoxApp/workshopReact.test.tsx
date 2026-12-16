@@ -32,7 +32,8 @@ function setup(
   intercept?: (ask: RulesWorkshopInput, out: () => RulesWorkshopOutput) => Promise<RulesWorkshopOutput>,
 ) {
   let clock = Date.parse('2026-12-16T14:32:00+01:00');
-  const fake = createFakeWorkshop({ now: () => new Date(clock) });
+  const now = () => new Date(clock);
+  const fake = createFakeWorkshop({ now });
   let session = 1;
   const calls: RulesWorkshopInput[] = [];
   const app: HomeAppApi = {
@@ -53,6 +54,7 @@ function setup(
     createElement(QueryClientProvider, { client: qc }, children);
   return {
     fake,
+    now,
     app,
     calls,
     qc,
@@ -332,7 +334,7 @@ describe('an automation’s checks', () => {
     } as HomeStepsBody;
     const rule = withRule(t, body);
     const deliveries = renderHook(
-      () => useHomeRuleDeliveries(t.app, rule, WORKSHOP_IDS.leftRun, true, context),
+      () => useHomeRuleDeliveries(t.app, rule, WORKSHOP_IDS.leftRun, true, { ...context, now: t.now() }),
       {
         wrapper: t.wrapper,
       },
