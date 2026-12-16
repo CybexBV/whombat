@@ -18,7 +18,9 @@ root in their verifier tests. Rollback uses each installation's boot counter and
 
 While [Link Gateway](../decisions/link-gateway.md) carries the box's internet traffic, the appliance
 marks the connection as metered in `/run/whombat-link-gateway/metered`. The update manager holds
-release downloads and automatic AI client downloads. Network backups, offsite copies and weekly
+release downloads and automatic AI client downloads. Staged updates wait too. The manager checks
+again just before activation and releases a pending drain if backup has started. An activation or
+rollback already in progress finishes. Network backups, offsite copies and weekly
 network restore checks stay due. A pause preserves the last attempt's result and retry schedule.
 This includes network storage on the LAN, since the destination alone cannot identify its route.
 Backups to the box or an attached disk, manual backups, migration checkpoints and recovery remain

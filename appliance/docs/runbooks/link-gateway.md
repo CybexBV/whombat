@@ -20,6 +20,11 @@ charging under load. A USB charging symbol alone cannot prove that the cable car
    Keep the pairing secret out of logs, chat and screenshots.
    Check the reported upstream. A successful request through USB while the phone shares Wi-Fi proves the
    cable works. Only a cellular upstream can demonstrate independent internet access.
+   During a controlled test, record the time from the first primary failure to Android reporting
+   cellular, and separately to the box switching routes. Android may keep sharing Wi-Fi.
+   Check that automatic release and AI client downloads, update activation and scheduled network
+   backups wait while the marker exists. The marker does not pause arbitrary applications or
+   user-requested transfers.
 5. Check that the ordinary Ethernet list omits the phone, even when its interface name starts with
    `en`. A separate USB Ethernet adapter should still appear. Leave the owner's cable preference unchanged.
 

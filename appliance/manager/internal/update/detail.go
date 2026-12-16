@@ -190,6 +190,11 @@ func WaitingOf(st *State) *Waiting {
 	}
 	d := c.Deferral
 	reason := release.UpdateWaitReason(d.Waiting)
+	// Keep the type of connection local. A metered pause is an ordinary
+	// hold on the wire, so existing clients understand it too.
+	if d.Waiting == "mobile" {
+		reason = release.UpdateWaitReasonHold
+	}
 	if d.Waiting == "" && len(d.Blockers) > 0 {
 		reason = release.UpdateWaitReasonBoundary
 	}

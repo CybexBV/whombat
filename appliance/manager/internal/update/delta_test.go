@@ -348,3 +348,58 @@ func TestMeteredUpdateResumesAndStillNeedsApproval(t *testing.T) {
 	approve(t, w, testworld.RuntimeGood)
 	run(t, w, 600, testworld.PhaseIs(update.Healthy))
 }
+
+// A staged update can restart the USB service. Keep the current release running
+// even if mobile backup starts during the last check before activation.
+func TestMeteredActivationWaitsForPrimary(t *testing.T) {
+	t.Parallel()
+	for _, phase := range []update.Phase{update.Staged, update.WaitingForSafeBoundary} {
+		t.Run(string(phase), func(t *testing.T) {
+			w := testworld.New(t)
+			fast(w)
+			path := filepath.Join(t.TempDir(), "metered")
+			w.Engine.Metered = metered.Marker(path)
+			mustOffer(t, w, testworld.RuntimeGood, update.DecisionStarted)
+			run(t, w, 200, testworld.PhaseIs(phase))
+			if phase == update.Staged {
+				if err := os.WriteFile(path, nil, 0600); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				refresh := w.Engine.Refresh
+				w.Engine.Refresh = func(ctx context.Context) error {
+					w.Engine.Refresh = refresh
+					if refresh != nil {
+						if err := refresh(ctx); err != nil {
+							return err
+						}
+					}
+					return os.WriteFile(path, nil, 0600)
+				}
+			}
+			for range 8 {
+				if _, err := w.Engine.Step(t.Context()); err != nil {
+					t.Fatal(err)
+				}
+				if got := w.State().Phase; got != phase {
+					t.Fatalf("advanced from %s to %s on mobile data", phase, got)
+				}
+			}
+			st := w.State()
+			if st.Candidate.Deferral.Waiting != "mobile" || st.Candidate.Deferral.Draining {
+				t.Fatalf("expected mobile hold, got %+v", st.Candidate.Deferral)
+			}
+			if report := update.WaitingReport(st); report == nil || report.Reason != "hold" {
+				t.Fatalf("unexpected public wait reason: %+v", report)
+			}
+			factoryRunning(t, w)
+			if err := os.Remove(path); err != nil {
+				t.Fatal(err)
+			}
+			run(t, w, 600, testworld.PhaseIs(update.Healthy))
+			if w.State().Current.ReleaseID != testworld.RuntimeGood {
+				t.Fatal("staged release did not resume")
+			}
+		})
+	}
+}
