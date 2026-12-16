@@ -208,6 +208,11 @@ export function useHomeWorkshopHelpers(app: HomeAppApi | null, options: HomeWork
     return fillWords(words.refused[out.why], { max: String(WORKSHOP_HELPERS_MAX), names });
   }
   function readAgain(what: 'helpers' | 'sources' | 'both') {
+    // The editor keeps a separate projection for each role without text or payloads.
+    if (what !== 'sources')
+      void qc.invalidateQueries({ queryKey: homeAppQueryKey('rules.workshop', { editor: 'helpers' }) });
+    if (what !== 'helpers')
+      void qc.invalidateQueries({ queryKey: homeAppQueryKey('rules.workshop', { editor: 'sources' }) });
     if (what !== 'sources') void qc.invalidateQueries({ queryKey: HOME_WORKSHOP_HELPERS_KEY });
     if (what !== 'helpers') void qc.invalidateQueries({ queryKey: HOME_WORKSHOP_SOURCES_KEY });
   }

@@ -216,3 +216,4 @@ export * from './routineRequestReact';
 export * from './ruleReuseReact';
 export * from './rulesReact';
 export { useHomeTeaching } from './teachingReact';
+export { useHomeWorkshopHelpers } from './workshopHelpersReact';
