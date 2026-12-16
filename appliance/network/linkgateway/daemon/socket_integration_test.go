@@ -1,10 +1,11 @@
+//go:build linkgateway_integration
+
 package daemon
 
 import (
 	"context"
 	"encoding/json"
 	"errors"
-	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -13,29 +14,11 @@ import (
 	"strings"
 	"testing"
 	"time"
-	_ "unsafe" // for the two test-only links below
 
 	"github.com/CybexBV/whombat/appliance/network/linkgateway/control"
 	"github.com/CybexBV/whombat/appliance/network/linkgateway/peer"
 	"github.com/CybexBV/whombat/appliance/network/linkgateway/peer/peertest"
 )
-
-// Use the same socket constructor as control.Listen after its root:whombat
-// check. Server.Serve still verifies the caller's kernel credentials.
-//
-//go:linkname listenAsTestUser github.com/CybexBV/whombat/appliance/network/linkgateway/control.listen
-func listenAsTestUser(path string, uid uint32) (*control.Server, error)
-
-// peer.NewLoopbackClient is only compiled in peer's own tests. Keep this
-// layout in sync with peer.clientOptions to use the same loopback transport.
-type loopbackOptions struct {
-	port       uint16
-	loopbackOK bool
-	random     io.Reader
-}
-
-//go:linkname newTestPeer github.com/CybexBV/whombat/appliance/network/linkgateway/peer.newClient
-func newTestPeer(peer.Link, time.Duration, loopbackOptions) (*peer.Client, error)
 
 func TestSocketFailover(t *testing.T) {
 	env := newTestEnv(t)
@@ -47,7 +30,7 @@ func TestSocketFailover(t *testing.T) {
 	addr := pixel.Listener.Addr().(*net.TCPAddr).AddrPort()
 	env.backend.usb.Link = peer.Link{Interface: "lo", Local: addr.Addr(), Peer: addr.Addr()}
 	env.backend.newClientFunc = func(link peer.Link) (PhoneClient, error) {
-		return newTestPeer(link, 0, loopbackOptions{port: addr.Port(), loopbackOK: true})
+		return peer.LoopbackForIntegration(link, addr.Port())
 	}
 	env.backend.primaryErr = errors.New("primary down")
 	checkGuard := func() {
@@ -63,7 +46,7 @@ func TestSocketFailover(t *testing.T) {
 		server.Close()
 		t.Fatal("production listener accepted the daemon's own UID")
 	}
-	server, err := listenAsTestUser(path, uid)
+	server, err := control.ListenForIntegration(path, uid)
 	if err != nil {
 		t.Fatal(err)
 	}
