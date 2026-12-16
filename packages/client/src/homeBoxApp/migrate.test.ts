@@ -1,4 +1,5 @@
 import type { HaCandidates, Migration, MigrationCard, RuleRow, ShadowWeek } from '@whombat/home-api/v2';
+import { ImportPreview } from '@whombat/home-api/v2';
 import {
   CALL_EXAMPLES,
   MIGRATION_CARDS,
@@ -146,6 +147,15 @@ describe('step 1: which Home Assistant', () => {
 });
 
 describe('step 2: Bring in', () => {
+  it('offers to commit dashboard and light data even when there are no new native devices', () => {
+    const preview = ImportPreview.parse({ ...MIGRATION_OLDER_CALLS['import.preview'].output, adds: 0 });
+    expect(homeMigrateBringInView(preview, o).submit).toBeNull();
+    for (const files of [false, true]) {
+      const sources = { live: true, files, fromFiles: files ? { yamlEntities: 0, starts: true } : null };
+      expect(homeMigrateBringInView({ ...preview, sources }, o).submit).toBe('Bring in');
+    }
+  });
+
   it('groups what it brings in and names the button by its devices', () => {
     const preview = MIGRATION_OLDER_CALLS['import.preview'].output as never;
     const v = homeMigrateBringInView(preview, o);

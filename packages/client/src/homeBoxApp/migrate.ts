@@ -495,7 +495,9 @@ export function homeMigrateBringInView(p: ImportPreview, o: HomeViewOptions = {}
       { key: 'auto', label: w.auto, rows: auto, quiet: false },
       { key: 'left', label: w.leftOut, rows: leftOut, quiet: true },
     ].filter((g) => g.rows.length > 0),
-    submit: p.adds > 0 ? w.submit(p.adds) : null,
+    // A Home API 2.22 preview also saves dashboards and light identities. A home with only
+    // API-controlled lights (or a second import) can have no new native devices at all.
+    submit: p.adds > 0 ? w.submit(p.adds) : p.sources ? words(o).steps.bring_in : null,
     nothingNew: w.nothingNew,
     until: fill(w.until, { time: homeClock(p.until, o) }),
   };
