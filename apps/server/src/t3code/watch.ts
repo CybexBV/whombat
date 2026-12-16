@@ -15,8 +15,8 @@
  *
  * A thread Whombat started is settled in T3 Code once its job is finished, so the person's list there keeps what still
  * needs them; a failed or stopped one stays. A job handed over for the person is finished when the agent says so: it
- * settles the thread itself (`settle.ts` `settleRefusal` keeps it from settling one still at work). A step's, a
- * council's or a checklist's thread is settled by the watcher once that is over. Settling ends the thread's session
+ * settles the thread itself (`settle.ts` `settleRefusal` keeps it from settling one still at work). A step's thread is
+ * settled by the watcher once that is over. Settling ends the thread's session
  * there, which stops every command it left running, and T3 Code counts a command the thread didn't wait for
  * (`t3_background_wait`) as nothing still going on. So the watcher settles a thread only once it has been quiet for
  * `T3_SETTLE_QUIET_MS` (`settle-quiet.ts`), and looks that long at a told hand-over for a run after it. When such a
@@ -36,8 +36,6 @@
  * no longer has goes quiet; one that can't be read now (T3 Code unreachable, signed out) is read again next time.
  */
 import {
-  COUNCIL_ANSWER_MAX,
-  DELEGATION_ANSWER_MAX,
   HANDOFF_QUEUE_MAX,
   JOB_REPORT_MAX,
   T3_ANSWER_MAX,
@@ -45,31 +43,11 @@ import {
   type T3ThreadUpdate,
   topics,
 } from '@whombat/core';
-import { and, asc, eq, gt, isNull, lt, not, notInArray, or, sql } from 'drizzle-orm';
+import { and, asc, eq, gt, isNull, lt, sql } from 'drizzle-orm';
 import type { CatalogConnectionRow } from '../connections/types';
-import { builderStep, memberEnded } from '../council/commands';
-import { councilById } from '../council/reads';
-import { sweepCouncils, syncCouncilNow } from '../council/run';
 import { catalogConnections, type T3WatchRow, t3WatchColumns, t3Watches } from '../db/schema/index';
 import { dbWrite } from '../db/writes';
-import { saysChecks } from '../delegate/briefs';
-import {
-  awaitFinalVerification,
-  CHECKS_STUCK_MINUTES,
-  CHECKS_STUCK_NOTE,
-  checksStuck,
-  refreshDelegation,
-  taskChecks,
-  taskEnded,
-} from '../delegate/commands';
-import { delegationTaskWorkingSql, setDelegationBaseBranch } from '../delegate/reads';
-import { mergeReady, START_GRACE_MS, startReady, sweepDelegations, taskOfWatch } from '../delegate/run';
-import { isFinal } from '../delegate/state';
-import { verificationOf } from '../delegate/verification';
-import { verifyFinal } from '../delegate/verify-final';
 import { githubScope } from '../managed/providers/github-adapter';
-import { projectCouncilIds } from '../projects/councils';
-import { projectsPass } from '../projects/sweep';
 import type { Services } from '../services';
 import { rarelyRead, webUrl } from '../things/kinds/business/common';
 import {
@@ -85,16 +63,8 @@ import { readLastAnswer } from './answer';
 import { stripPlanWait } from './brief';
 import { finishAtEnd, followFinishLines } from './finish';
 import { type T3Moved, t3ThreadMoved, waitsForTurn } from './follow';
-import {
-  HANDOFF_RECEIPT_SHOWN_MS,
-  handoffOf,
-  mergeSteps,
-  programOf,
-  runEndedOf,
-  shownSteps,
-} from './handoff';
+import { HANDOFF_RECEIPT_SHOWN_MS, handoffOf, mergeSteps, programOf, runEndedOf } from './handoff';
 import { publishHandoffs } from './handoffs';
-import { OnePass, takeKicks } from './kick';
 import { sweepLaunches } from './launches';
 import { enrichHelpers, pollViewedWatches, resolveProjectTitle, T3_ACTIVE_WATCH_EVERY_MS } from './live';
 import { mergePromptJobs } from './merge';
@@ -112,9 +82,7 @@ import {
   questionsOf,
   queuedOf,
   readProgress,
-  readSaid,
   receiptOf,
-  retryVerification,
   type T3Progress,
 } from './progress';
 import { sameProgress } from './pull-requests';
@@ -127,11 +95,8 @@ import { outcomeOf } from './status';
 import {
   approvalKey,
   asksKey,
-  baseBranchOf,
   endedKey,
-  mergedOf,
   needsOf,
-  pullRequestUrlsOf,
   readThread,
   settlesWhenTold,
   stateArgs,
@@ -146,9 +111,6 @@ import {
 export const T3_WATCH_EVERY_MS = 15_000;
 export { T3_ACTIVE_WATCH_EVERY_MS };
 
-/** A delegation task's row when T3 Code no longer has its thread, or its thread never began. */
-const THREAD_GONE_NOTE = 'Its T3 Code thread is gone, so this stopped.';
-const THREAD_UNSTARTED_NOTE = 'Its T3 Code thread never started.';
 const DAY = 86_400_000;
 /** A watch the agent handed no work for a week goes quiet. */
 export const T3_WATCH_DAYS = 7;
@@ -171,28 +133,38 @@ const SETTLE_PROBE_MS = 1000;
  * asked again this often before the pass takes over.
  */
 const HELD_WAITS = 6;
-/** How long a council's lead thread's end waits for its reviewers to be read one last time. */
-const FINAL_READ_WAIT_MS = 10 * 60_000;
-/** How long a council's lead thread may wait for its pull request's checks before its run's end counts as its end. */
-const PR_WAIT_MS = 2 * 3_600_000;
 const HELD_WAIT_MS = 25_000;
 const HELD_WAIT_ROUNDS = 40;
-/** A delegation thread's messages are read this many at a time, at most this many pages a pass. */
-const SAID_PAGE = 20;
-const SAID_PAGES = 3;
 
 type Watched = { watch: T3WatchRow; connection: CatalogConnectionRow };
 
 const base = (address: string) => address.replace(/\/+$/, '');
 
-/** What a delegation thread said, as its card shows it: when it changes the card is sent again. */
-const saidKey = (watch: T3WatchRow) => {
-  const p = progressOf(watch.progress);
-  return JSON.stringify([p.said, p.reported]);
-};
+/** One pass at a time: a tick while one runs adds nothing. */
+export class OnePass {
+  #running: Promise<void> | null = null;
+
+  /** `body` must not throw: its caller logs what went wrong. */
+  constructor(private readonly body: () => Promise<void>) {}
+
+  /** Starts a pass, or answers with the one running. The pass begins after this returns. */
+  run(): Promise<void> {
+    this.#running ??= Promise.resolve()
+      .then(() => this.body())
+      .finally(() => {
+        this.#running = null;
+      });
+    return this.#running;
+  }
+
+  /** Whether a pass runs now. */
+  get running(): boolean {
+    return this.#running !== null;
+  }
+}
 
 export class T3Watcher {
-  /** One pass at a time; a kick asks for one at once (`kick.ts`). */
+  /** One pass at a time. */
   readonly #passes = new OnePass(() =>
     this.#run().catch((err: unknown) =>
       this.services.log.warn(
@@ -203,8 +175,6 @@ export class T3Watcher {
   );
   /** A pass's reads of threads' last answers (a run's end and its receipt read the same one), by thread and length. */
   #answers = new Map<string, Promise<string | null>>();
-  /** What each council builder's watch last said (its step, worktree and branch), so a pass commits only changes. */
-  readonly #builders = new Map<string, string>();
   /** The reads of single threads at work now, by thread: a pass and a held wait never read one thread at once. */
   readonly #checks = new Map<string, Promise<void>>();
   /** The threads whose end a held wait waits for now. */
@@ -238,12 +208,11 @@ export class T3Watcher {
   }
 
   /**
-   * Starts reading every `T3_WATCH_EVERY_MS`, plus faster refreshes for conversations someone has open, and a pass at
-   * once when a project's next hop is due (`kickPass`). Returns its stop.
+   * Starts reading every `T3_WATCH_EVERY_MS`, plus faster refreshes for conversations someone has open. Returns its
+   * stop.
    */
   start(): () => void {
     this.holdWaits();
-    const letKicksGo = takeKicks(this.services, () => this.kick());
     const stop = this.services.housekeeping.add(
       't3 code threads',
       T3_WATCH_EVERY_MS,
@@ -258,8 +227,6 @@ export class T3Watcher {
     fast.unref?.();
     return () => {
       this.#holds = false;
-      letKicksGo();
-      this.#passes.forget();
       clearInterval(fast);
       stop();
     };
@@ -270,28 +237,9 @@ export class T3Watcher {
     return this.#passes.run();
   }
 
-  /** A pass now, or one more right after the one running: a project's next hop needn't wait for the tick. */
-  kick(): void {
-    this.#passes.kick();
-  }
-
   async #run(): Promise<void> {
     const { db } = this.services;
     this.#answers = new Map();
-    // Councils first: each one's reviewers are read from its lead thread, and a lead out of time is stopped (council.md).
-    await sweepCouncils(this.services).catch((err: unknown) =>
-      this.services.log.warn(
-        { err: err instanceof Error ? err.message : String(err) },
-        'council sweep failed',
-      ),
-    );
-    // Delegations' tasks: stops tried again, threads that never started failed, the next ones started (delegate.md).
-    await sweepDelegations(this.services).catch((err: unknown) =>
-      this.services.log.warn(
-        { err: err instanceof Error ? err.message : String(err) },
-        'delegation sweep failed',
-      ),
-    );
     // The agent's launches that never had an answer (docs/decisions/factory.md): told once, never sent again blind.
     await sweepLaunches(this.services).catch((err: unknown) =>
       this.services.log.warn(
@@ -299,22 +247,8 @@ export class T3Watcher {
         't3 watch: launches could not be swept',
       ),
     );
-    // Projects (projects.md): their launches looked at again on every pass, their milestones followed to Beta.
-    await projectsPass(this.services).catch((err: unknown) =>
-      this.services.log.warn(
-        { err: err instanceof Error ? err.name : 'error' },
-        't3 watch: projects could not be followed',
-      ),
-    );
     const now = this.services.clock().getTime();
-    // A council a running project asked for is watched as long as the project is open: no time limit ends it.
-    const kept = await projectCouncilIds(db);
-    const notKept = kept.length
-      ? or(isNull(t3Watches.councilId), notInArray(t3Watches.councilId, kept))
-      : undefined;
-    // A task still at work keeps its watch however long it runs: its list can't end without hearing from it. A job
-    // whose plan waits for the person's go-ahead keeps it too: it isn't over. So does a thread the person handed to the
-    // agent, for as long as it is handed (`handed.ts`).
+    // A job whose plan waits for the person's go-ahead keeps its watch however long it waits: it isn't over.
     await dbWrite(db, (w) =>
       w
         .update(t3Watches)
@@ -324,23 +258,13 @@ export class T3Watcher {
             eq(t3Watches.state, 'watching'),
             lt(t3Watches.armedAt, new Date(now - T3_WATCH_DAYS * DAY)),
             isNull(t3Watches.goAheadSince),
-            eq(t3Watches.handed, false),
-            not(delegationTaskWorkingSql(t3Watches.delegationTaskId)),
-            notKept,
           ),
         ),
     );
     await dbWrite(db, (w) =>
       w
         .delete(t3Watches)
-        .where(
-          and(
-            eq(t3Watches.state, 'idle'),
-            lt(t3Watches.armedAt, new Date(now - KEEP_DAYS * DAY)),
-            eq(t3Watches.handed, false),
-            notKept,
-          ),
-        ),
+        .where(and(eq(t3Watches.state, 'idle'), lt(t3Watches.armedAt, new Date(now - KEEP_DAYS * DAY)))),
     );
     const rows = await db
       .select({ watch: t3WatchColumns, connection: catalogConnections })
@@ -471,8 +395,6 @@ export class T3Watcher {
       .where(
         and(
           eq(t3Watches.state, 'idle'),
-          isNull(t3Watches.councilId),
-          isNull(t3Watches.delegationTaskId),
           gt(t3Watches.runEndedAt, new Date(now.getTime() - HANDOFF_RECEIPT_SHOWN_MS)),
           sql`${t3Watches.progress}->'pullRequest'->>'state' in ('open', 'draft')`,
         ),
@@ -520,7 +442,6 @@ export class T3Watcher {
     const { watch } = watched;
     const started = this.services.clock();
     const before = JSON.stringify(handoffOf(watch, started));
-    const saidBefore = saidKey(watch);
     const pk = and(eq(t3Watches.connectionId, watch.connectionId), eq(t3Watches.threadId, watch.threadId));
     try {
       await this.#check(watched);
@@ -533,9 +454,6 @@ export class T3Watcher {
         );
       const moved = after && JSON.stringify(handoffOf(after, this.services.clock())) !== before;
       if (after && moved) await publishHandoffs(this.services, after.burrowId, after.conversationId);
-      // A delegation's task: its row on the card says what it does now and what its thread said (delegate.md).
-      if (after?.delegationTaskId && (moved || saidKey(after) !== saidBefore))
-        await this.#refreshDelegation(after);
     }
   }
 
@@ -559,34 +477,15 @@ export class T3Watcher {
       );
       state = threadStateOf(read.latest);
     } catch (err) {
-      // T3 Code no longer has it: nothing more to watch, and a task it did is over. Any other refusal may pass; it is
-      // read again next time, as it is while a turn is at work there.
-      if (err instanceof T3Failure && err.code === 'thread_not_found' && !busy) {
+      // T3 Code no longer has it: nothing more to watch. Any other refusal may pass; it is read again next time, as it
+      // is while a turn is at work there.
+      if (err instanceof T3Failure && err.code === 'thread_not_found' && !busy)
         await dbWrite(db, (w) => w.update(t3Watches).set({ state: 'idle' }).where(pk));
-        if (watch.delegationTaskId)
-          await this.#delegationGone(watch, THREAD_GONE_NOTE).catch(
-            this.#warnFailed(watch, 'ending a task whose thread is gone'),
-          );
-      }
       throw err;
     }
     const { body } = read;
     if (!state) return;
     const needs = needsOf(state);
-    // Cleanup of an ended delegation owns only its old completed run. Work someone resumed stays theirs.
-    if (watch.delegationTaskId && !watch.wakes) {
-      const found = await taskOfWatch(services, watch.delegationTaskId);
-      if (
-        found?.d.endedAt &&
-        found.task.state !== 'working' &&
-        (needs.kind !== 'ended' || (state.activity.startedAt && state.activity.startedAt > found.d.endedAt))
-      ) {
-        await dbWrite(db, (w) =>
-          w.update(t3Watches).set({ state: 'idle', checkedAt: services.clock() }).where(pk),
-        );
-        return;
-      }
-    }
     const pending = needs.kind === 'pending' ? (state.activity.asks ? 'question' : 'approval') : null;
     // The job's progress (t3code.md T3-30…T3-41): the track and plan from what was read, GitHub's side once a minute.
     const progress = {
@@ -627,27 +526,14 @@ export class T3Watcher {
     if (!kept.length) return;
     // More of its timeline is still unread: its end (and what follows it) waits until the track is whole.
     if (read.backlog) return;
-    if (watch.councilId) await this.#councilBuilder(watch, body);
     if (busy) {
       // The question the job waits on still shows, for the person to answer (T3-38); the turn is told nothing.
       if (needs.kind === 'pending' && watch.wakes)
         await this.#pending(connection, watch, state, progress, true);
       return;
     }
-    // A task that waited for its checks runs again (a check ended): it holds a place again (DLG-21). Asked of the task
-    // itself, not of the run's end kept on the watch: a read while a turn was at work may have kept the new run already.
-    if (needs.kind === 'nothing' && watch.delegationTaskId) await this.#busyAgain(watch);
     if (needs.kind === 'nothing') return;
     if (needs.kind === 'no_work') {
-      // A task's thread gets its first run at launch: one still without it after a while never started.
-      if (watch.delegationTaskId) {
-        const found = await taskOfWatch(services, watch.delegationTaskId);
-        const started = found?.task.startedAt?.getTime() ?? 0;
-        if (found?.task.state === 'working' && services.clock().getTime() - started < START_GRACE_MS) return;
-        await dbWrite(db, (w) => w.update(t3Watches).set({ state: 'idle' }).where(pk));
-        await this.#delegationGone(watch, THREAD_UNSTARTED_NOTE);
-        return;
-      }
       await dbWrite(db, (w) => w.update(t3Watches).set({ state: 'idle' }).where(pk));
       return;
     }
@@ -668,8 +554,7 @@ export class T3Watcher {
     });
     if (settled?.timedOut) {
       const key = endedKey(state.latestRunId ?? needs.runId);
-      const ordinary = !watch.councilId && !watch.delegationTaskId;
-      if (ordinary && key !== watch.seenKey && progress.held?.key !== key) {
+      if (key !== watch.seenKey && progress.held?.key !== key) {
         const since = runEndedOf(body) ?? services.clock();
         await dbWrite(db, (w) =>
           w
@@ -686,11 +571,6 @@ export class T3Watcher {
       state = refreshed;
     }
     const key = endedKey(settled?.runId ?? state.latestRunId ?? needs.runId);
-    // A council's lead thread: its end goes to the council (its answer, the agent woken).
-    if (watch.councilId && (await this.#councilEnded(connection, watch, state))) return;
-    // A delegation's task: its end goes to the delegation (its answer and pull request, the next task, the agent woken).
-    if (watch.delegationTaskId && (await this.#delegationEnded(connection, watch, state, key, progress)))
-      return;
     // Pull requests T3 Code still watches for it: it runs again when they move, so this end isn't the last.
     const watching = await this.#watchedPullRequests(connection, watch.threadId);
     await dbWrite(db, (w) => w.update(t3Watches).set({ prs: watching }).where(pk));
@@ -712,12 +592,10 @@ export class T3Watcher {
       if (watch.goAheadSince || reviewStop) return;
       return this.#settleLater(watch, state.status);
     }
-    const ordinary = !watch.councilId && !watch.delegationTaskId;
     const answer = withoutReviewEvidence(await this.#lastAnswer(connection, watch.threadId, state.items));
     const plan =
       reviewStop ||
-      (ordinary &&
-        settlesWhenTold(state.status) &&
+      (settlesWhenTold(state.status) &&
         (await endsWithPlan(services, connection, watch.threadId, { items: state.items, body, answer })));
     if (plan)
       await dbWrite(db, (w) =>
@@ -742,11 +620,7 @@ export class T3Watcher {
       // A plan that waits did no work yet: its finish line is checked once the work's run ended.
       finish: plan ? null : await finishAtEnd(services, { ...watch, prs: watching }, progress),
     });
-    // A thread the person handed over is theirs: its end posts no result message, the agent tells them in its words.
-    const report =
-      ordinary && !watch.handed
-        ? await this.#report(connection, watch, state, body, progress, update.url)
-        : null;
+    const report = await this.#report(connection, watch, state, body, progress, update.url);
     const moved = await this.#tell(watch, key, !watching.length && !plan, update, report);
     // Told: a message sent to the thread from now on asks for the next run, and the person's words were passed on.
     if (moved && !moved.later && (progress.held || progress.asked || progress.personSaid.length))
@@ -819,7 +693,6 @@ export class T3Watcher {
       card: false,
       plan: false,
       goOn: watch.goOn,
-      ...(watch.handed ? { handed: true } : {}),
       finish: null,
       at: this.services.clock().toISOString(),
       ...over,
@@ -886,7 +759,7 @@ export class T3Watcher {
           requestId,
           questions,
           personSaid: progress.personSaid,
-          card: !watch.councilId && !watch.delegationTaskId,
+          card: true,
         }),
       );
       return;
@@ -914,9 +787,7 @@ export class T3Watcher {
   /**
    * The job's progress after a read (`progress.ts`): its track and tests from the items read, its plan read in full when
    * its plan item changed, GitHub's side of its pull request at most once a minute, and its receipt and its answer once
-   * per run end.
-   * Council and delegation threads show on their own cards, so only their track is kept. A read that fails leaves the
-   * part as it was: the part is hidden, never guessed.
+   * per run end. A read that fails leaves the part as it was: the part is hidden, never guessed.
    */
   async #progress(
     connection: CatalogConnectionRow,
@@ -929,10 +800,6 @@ export class T3Watcher {
     const now = services.clock();
     let p = readProgress(progressOf(watch.progress), body, now, watch.armedAt);
     if (pending !== 'question') p = { ...p, question: null, questions: [] };
-    // A delegation's thread: what it says while it works goes on its card.
-    if (watch.delegationTaskId && (state.items !== watch.items || p.saidAt === null))
-      p = await this.#said(connection, watch.threadId, p);
-    if (watch.councilId || watch.delegationTaskId) return p;
     // Resolve project title once per thread from cached project list.
     const projectId = str(rec(rec(body).thread).projectId);
     if (!p.project && projectId) {
@@ -1010,30 +877,6 @@ export class T3Watcher {
     return readLastAnswer(this.services, connection, threadId, items, max);
   }
 
-  /**
-   * A delegation thread's messages since the last read (`readSaid`): a few pages at most, so a long thread is read to
-   * its end over a few passes. A read that fails keeps what was there.
-   */
-  async #said(connection: CatalogConnectionRow, threadId: string, p: T3Progress): Promise<T3Progress> {
-    let next = p;
-    for (let page = 0; page < SAID_PAGES; page++) {
-      const body = await callT3(this.services, connection, 't3_thread_read', {
-        threadId,
-        view: 'messages',
-        limit: SAID_PAGE,
-        maxCharsPerItem: 1500,
-        ...(next.saidAt !== null ? { afterPosition: next.saidAt } : {}),
-      }).catch(() => null);
-      if (!body) return next;
-      const read = readSaid(next, body);
-      // Nothing new, or the position didn't move (nothing more to page through).
-      if (read.saidAt === next.saidAt) return read;
-      next = read;
-      if (rec(body).hasMore !== true) return next;
-    }
-    return next;
-  }
-
   /** GitHub's side of the job's pull request: its changes (read again when its head moved) and its checks. */
   async #github(watch: T3WatchRow, p: T3Progress): Promise<T3Progress> {
     const { services } = this;
@@ -1071,351 +914,6 @@ export class T3Watcher {
       );
       return tried;
     }
-  }
-
-  /**
-   * A council's lead thread ended its work (council.md CNL-S02): its last answer, read longer than a hand-over's, goes
-   * to the council. False when no member of the council waits for this thread any more (the agent sent it
-   * work itself): the ordinary watch tells it then.
-   */
-  async #councilEnded(
-    connection: CatalogConnectionRow,
-    watch: T3WatchRow,
-    state: T3ThreadState,
-  ): Promise<boolean> {
-    const { services } = this;
-    const failed = state.status === 'failed' || state.status === 'rolled_back';
-    const stopped = state.status === 'interrupted' || state.status === 'cancelled';
-    const answer = failed
-      ? null
-      : await this.#lastAnswer(connection, watch.threadId, state.items, COUNCIL_ANSWER_MAX);
-    // The lead thread is done: its reviewers' last answers are read first, so the council's turn has every score.
-    const council = await councilById(services.db, watch.councilId as string);
-    const lead = council?.builderThreadId === watch.threadId;
-    const ended = watch.runEndedAt?.getTime() ?? services.clock().getTime();
-    // A lead that ended its run to wait for its pull request's checks isn't done: T3 Code runs it again when they
-    // move. After two hours it counts as done all the same (a pull request left open for the person).
-    if (lead && !failed && !stopped && services.clock().getTime() - ended < PR_WAIT_MS) {
-      const watching = await this.#watchedPullRequests(connection, watch.threadId).catch(() => []);
-      if (watching.length) return true;
-    }
-    if (lead && council) {
-      const read = await syncCouncilNow(services, council, { final: true }).then(
-        () => true,
-        (err: unknown) => {
-          this.#warnFailed(watch, 'reading a council’s reviewers at its end')(err);
-          return false;
-        },
-      );
-      // Not read: the end waits for the next pass, so the agent isn't woken with scores missing (and finishes
-      // without them). After ten minutes it goes on with what there is.
-      if (!read && services.clock().getTime() - ended < FINAL_READ_WAIT_MS) return true;
-    }
-    const res = await services.pipeline.commit(
-      memberEnded,
-      {
-        councilId: watch.councilId as string,
-        threadId: watch.threadId,
-        state: failed ? 'failed' : stopped ? 'stopped' : 'done',
-        answer,
-      },
-      { burrowId: watch.burrowId, actorId: watch.agentId },
-    );
-    if (res.status !== 'ok' || !res.result.handled) return false;
-    // The lead's thread stays in T3 Code's list while its council goes on (a go-ahead, more to do): the council's end
-    // settles it.
-    if (!lead) await this.#settleLater(watch, state.status);
-    return true;
-  }
-
-  /**
-   * A delegation task's end (delegate.md): its last answer and its pull request go to the delegation, which wakes the
-   * agent (or, when its pull request waits to be merged, keeps the thread for that); the next tasks whose turn came
-   * start, the next pull request is merged, and the thread is settled unless T3 Code still watches a pull request for
-   * it. A merge isn't over while T3 Code watches its pull request: it runs the thread again when the checks move. False
-   * when no task waits for this thread any more (the agent sent it work itself): the ordinary watch tells it then.
-   */
-  async #delegationEnded(
-    connection: CatalogConnectionRow,
-    watch: T3WatchRow,
-    state: T3ThreadState,
-    key: string,
-    progress: T3Progress,
-  ): Promise<boolean> {
-    const { services } = this;
-    const found = await taskOfWatch(services, watch.delegationTaskId as string);
-    if (!found) return false;
-    const failed = state.status === 'failed' || state.status === 'rolled_back';
-    const stopped = state.status === 'interrupted' || state.status === 'cancelled';
-    const ours = found.task.state === 'working' && found.task.threadId === watch.threadId;
-    if (!ours) return false;
-    const merging = ours && found.task.mergeState === 'merging';
-    const retry = progress.verificationRetry;
-    if (
-      isFinal(found.task) &&
-      !failed &&
-      !stopped &&
-      retry?.key === key &&
-      Date.parse(retry.nextAt) > services.clock().getTime()
-    )
-      return true;
-    // The same run that left it waiting for its checks: nothing new to read (DLG-21).
-    if (
-      ours &&
-      !isFinal(found.task) &&
-      found.task.checks === 'running' &&
-      watch.seenKey === key &&
-      !failed &&
-      !stopped
-    )
-      return true;
-    const prs = await callT3(services, connection, 'list_thread_pull_requests', {
-      threadId: watch.threadId,
-    }).catch(() => null);
-    // An unreadable watch list is unknown, not permission to settle a thread whose pull request may still be watched.
-    if (!prs) return true;
-    const watched = prs ? watchedPullRequestsOf(prs) : [];
-    // Where its pull requests go: later tasks start from it, fetched fresh (DLG-23). Bookkeeping, nobody's change.
-    const base = prs ? baseBranchOf(prs) : null;
-    if (base && !found.d.baseBranch) await setDelegationBaseBranch(services.db, found.d.id, base);
-    // A merge waiting for its pull request's checks: not over, and it holds no place meanwhile (DLG-12, DLG-21).
-    if (merging && !isFinal(found.task) && watched.length && !failed && !stopped) {
-      const res = await services.pipeline.commit(
-        taskChecks,
-        { delegationId: found.d.id, threadId: watch.threadId, waiting: true },
-        { burrowId: watch.burrowId, actorId: watch.agentId },
-      );
-      await dbWrite(services.db, (w) =>
-        w
-          .update(t3Watches)
-          .set({ seenKey: key })
-          .where(and(eq(t3Watches.connectionId, watch.connectionId), eq(t3Watches.threadId, watch.threadId))),
-      );
-      if (res.status === 'ok' && res.result.changed) await startReady(services, found.d.id, found.d.burrowId);
-      return true;
-    }
-    const answer = failed
-      ? null
-      : await this.#lastAnswer(connection, watch.threadId, state.items, DELEGATION_ANSWER_MAX);
-    const pr = prs ? (pullRequestUrlsOf(prs).at(-1) ?? null) : null;
-    const checks = merging ? null : saysChecks(answer);
-    const final = isFinal(found.task);
-    const proof = final ? verificationOf(merging ? found.task.answer : answer) : null;
-    const verified =
-      final && !failed && !stopped && proof
-        ? await verifyFinal(services, found.d, found.task, proof, pr ?? found.task.pr, merging)
-        : null;
-    if (verified?.reason === 'unavailable') {
-      await services.pipeline.commit(
-        awaitFinalVerification,
-        {
-          delegationId: found.d.id,
-          taskId: found.task.id,
-          threadId: watch.threadId,
-          answer: merging ? found.task.answer : answer,
-          pr: pr ?? found.task.pr,
-          message: verified.message ?? 'Waiting for GitHub verification.',
-          blocked: true,
-        },
-        { burrowId: watch.burrowId, actorId: watch.agentId },
-      );
-      await dbWrite(services.db, (w) =>
-        w
-          .update(t3Watches)
-          .set({ seenKey: key, progress: retryVerification(progress, key, services.clock()) })
-          .where(and(eq(t3Watches.connectionId, watch.connectionId), eq(t3Watches.threadId, watch.threadId))),
-      );
-      return true;
-    }
-    if (retry)
-      await dbWrite(services.db, (w) =>
-        w
-          .update(t3Watches)
-          .set({ progress: { ...progress, verificationRetry: null } })
-          .where(and(eq(t3Watches.connectionId, watch.connectionId), eq(t3Watches.threadId, watch.threadId))),
-      );
-    // Its pull request is open and T3 Code watches it, and its checks don't pass yet: it waits for them, holding no
-    // place, and its watch goes on (DLG-20, DLG-21). A thread that pushed a fix ends its run saying they fail while the
-    // fix's checks run; T3 Code runs it again when they end, so only a thread that stopped watching has given up.
-    const settledChecks = final ? verified?.ok === true : checks === 'passing' || checks === 'none';
-    if (
-      ours &&
-      !failed &&
-      !stopped &&
-      ((final && verified?.reason === 'waiting') || (!merging && watched.length && !settledChecks))
-    ) {
-      const res = await services.pipeline.commit(
-        taskChecks,
-        { delegationId: found.d.id, threadId: watch.threadId, waiting: true, pr },
-        { burrowId: watch.burrowId, actorId: watch.agentId },
-      );
-      if (final && verified?.reason === 'waiting' && found.task.note !== CHECKS_STUCK_NOTE)
-        await services.pipeline.commit(
-          awaitFinalVerification,
-          {
-            delegationId: found.d.id,
-            taskId: found.task.id,
-            threadId: watch.threadId,
-            answer: merging ? found.task.answer : answer,
-            pr: pr ?? found.task.pr,
-            message: verified.message ?? 'Waiting for the combined checks.',
-            blocked: false,
-          },
-          { burrowId: watch.burrowId, actorId: watch.agentId },
-        );
-      await dbWrite(services.db, (w) =>
-        w
-          .update(t3Watches)
-          .set({ seenKey: key })
-          .where(and(eq(t3Watches.connectionId, watch.connectionId), eq(t3Watches.threadId, watch.threadId))),
-      );
-      if (final && verified?.reason === 'waiting')
-        await this.#stuckChecks(found, watch, verified.queued ?? []);
-      if (res.status === 'ok' && res.result.changed) await startReady(services, found.d.id, found.d.burrowId);
-      return true;
-    }
-    const res = await services.pipeline.commit(
-      taskEnded,
-      {
-        delegationId: found.d.id,
-        threadId: watch.threadId,
-        state: failed ? 'failed' : stopped ? 'stopped' : 'done',
-        answer,
-        pr,
-        merged: final
-          ? verified?.ok
-            ? verified.merged === true
-            : false
-          : merging && prs
-            ? mergedOf(prs, found.task.pr ?? pr)
-            : null,
-        checks,
-        verification: proof,
-        verified: verified?.ok === true,
-        watching: watched.length > 0,
-        note: final && verified && !verified.ok ? verified.message : null,
-      },
-      { burrowId: watch.burrowId, actorId: watch.agentId },
-    );
-    if (res.status !== 'ok' || !res.result.handled) return false;
-    if (!watched.length && res.result.settle) await this.#settleLater(watch, state.status);
-    await startReady(services, found.d.id, found.d.burrowId);
-    await mergeReady(services, found.d.id, found.d.burrowId);
-    return true;
-  }
-
-  /**
-   * A task whose thread can't end by itself any more (T3 Code no longer has it, or it never began): it failed, which
-   * wakes the agent, and the next tasks whose turn came start. Tasks have no time limit, so this is how such work ends.
-   */
-  async #delegationGone(watch: T3WatchRow, note: string): Promise<void> {
-    const { services } = this;
-    const found = await taskOfWatch(services, watch.delegationTaskId as string);
-    if (found?.task.state !== 'working' || found.task.threadId !== watch.threadId) return;
-    const res = await services.pipeline
-      .commit(
-        taskEnded,
-        {
-          delegationId: found.d.id,
-          threadId: watch.threadId,
-          state: 'failed',
-          answer: null,
-          pr: null,
-          merged: null,
-          note,
-        },
-        { burrowId: watch.burrowId, actorId: watch.agentId },
-      )
-      .catch(() => null);
-    if (res?.status !== 'ok' || !res.result.handled) return;
-    await startReady(services, found.d.id, found.d.burrowId);
-    await mergeReady(services, found.d.id, found.d.burrowId);
-  }
-
-  /**
-   * The combined check waits for checks that haven't started: past half an hour (since the CI queued them, or
-   * since its run ended for a check nobody reported yet), the agent is told once to look at the CI; checks that started
-   * after all take the row's line about it away. Checks that merely run never tell anyone.
-   */
-  async #stuckChecks(
-    found: NonNullable<Awaited<ReturnType<typeof taskOfWatch>>>,
-    watch: T3WatchRow,
-    queued: readonly { name: string; since: string | null }[],
-  ): Promise<void> {
-    const ended = watch.runEndedAt?.getTime() ?? null;
-    const times = queued
-      .map((q) => (q.since ? Date.parse(q.since) : ended))
-      .filter((at): at is number => at !== null && Number.isFinite(at));
-    const oldest = times.length ? Math.min(...times) : null;
-    const stuck =
-      oldest !== null && this.services.clock().getTime() - oldest >= CHECKS_STUCK_MINUTES * 60_000;
-    // Nothing new: not stuck and no line about it to take away, or this wait already told.
-    if (!stuck && found.task.note !== CHECKS_STUCK_NOTE) return;
-    if (stuck && oldest !== null && (found.task.checksStuckAt?.getTime() ?? -1) >= oldest) return;
-    await this.services.pipeline
-      .commit(
-        checksStuck,
-        {
-          delegationId: found.d.id,
-          taskId: found.task.id,
-          since: new Date(oldest ?? this.services.clock().getTime()).toISOString(),
-          names: queued.map((q) => q.name.slice(0, 200)).slice(0, 20),
-          clear: !stuck,
-        },
-        { burrowId: watch.burrowId, actorId: watch.agentId },
-      )
-      .catch(this.#warnFailed(watch, 'marking checks that are stuck'));
-  }
-
-  /** A task that waited for its checks is at work again in T3 Code: it holds a place again (DLG-21). */
-  async #busyAgain(watch: T3WatchRow): Promise<void> {
-    const found = await taskOfWatch(this.services, watch.delegationTaskId as string);
-    if (found?.task.state !== 'working' || found.task.checks !== 'running') return;
-    if (found.task.threadId !== watch.threadId) return;
-    await this.services.pipeline
-      .commit(
-        taskChecks,
-        { delegationId: found.d.id, threadId: watch.threadId, waiting: false },
-        { burrowId: watch.burrowId, actorId: watch.agentId },
-      )
-      .catch(this.#warnFailed(watch, 'marking a task at work again'));
-  }
-
-  async #refreshDelegation(watch: T3WatchRow): Promise<void> {
-    const found = await taskOfWatch(this.services, watch.delegationTaskId as string);
-    if (found?.task.state !== 'working' || found.task.threadId !== watch.threadId) return;
-    await this.services.pipeline
-      .commit(
-        refreshDelegation,
-        { delegationId: found.d.id },
-        { burrowId: watch.burrowId, actorId: watch.agentId },
-      )
-      .catch(this.#warnFailed(watch, 'refreshing a delegation'));
-  }
-
-  /** What a council's builder does now and where it works, when that changed since the last pass. */
-  async #councilBuilder(watch: T3WatchRow, body: unknown): Promise<void> {
-    const steps = shownSteps(mergeSteps(watch.steps, body));
-    const step = steps.filter((s) => !s.done).at(-1)?.text ?? steps.at(-1)?.text ?? null;
-    const t = rec(rec(body).thread);
-    const worktree = str(t.worktreePath)?.slice(0, 2000) ?? null;
-    const branch = str(t.branch)?.slice(0, 300) ?? null;
-    const key = `${watch.connectionId}:${watch.threadId}`;
-    const seen = `${step}|${worktree}|${branch}`;
-    if (this.#builders.get(key) === seen) return;
-    this.#builders.set(key, seen);
-    if (this.#builders.size > 200) this.#builders.delete(this.#builders.keys().next().value as string);
-    await this.services.pipeline
-      .commit(
-        builderStep,
-        { councilId: watch.councilId as string, threadId: watch.threadId, step, worktree, branch },
-        { burrowId: watch.burrowId, actorId: watch.agentId },
-      )
-      .catch((err) => {
-        // Not written: forget it, so the next pass writes it again.
-        if (this.#builders.get(key) === seen) this.#builders.delete(key);
-        this.#warnFailed(watch, 'saving what a council builder does')(err);
-      });
   }
 
   /** A step for a watched thread failed: say so in the log and go on; the next pass tries it again. */

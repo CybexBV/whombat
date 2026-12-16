@@ -988,6 +988,13 @@
       "when": 1797662528371,
       "tag": "0140_project_morning",
       "breakpoints": true
+    },
+    {
+      "idx": 141,
+      "version": "7",
+      "when": 1797748928371,
+      "tag": "0141_retire_projects",
+      "breakpoints": true
     }
   ]
 }

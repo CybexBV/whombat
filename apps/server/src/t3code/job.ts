@@ -27,7 +27,7 @@ import {
   type Message,
   topics,
 } from '@whombat/core';
-import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { type ApplyContext, defineCommand } from '../commit/types';
 import { signedConnectionFetch } from '../connections/http';
@@ -89,9 +89,6 @@ async function watchRowOf(
         eq(t3Watches.burrowId, viewer.burrowId),
         eq(t3Watches.conversationId, conversation.id),
         eq(t3Watches.threadId, handoffId),
-        // A council's and a delegation's threads are their cards' (council.md, delegate.md).
-        isNull(t3Watches.councilId),
-        isNull(t3Watches.delegationTaskId),
       ),
     )
     .limit(1);

@@ -12,7 +12,6 @@ const rootThreadWatchColumns = {
   state: t3Watches.state,
   status: t3Watches.status,
   program: t3Watches.program,
-  councilId: t3Watches.councilId,
   armedAt: t3Watches.armedAt,
   runStartedAt: t3Watches.runStartedAt,
   runEndedAt: t3Watches.runEndedAt,

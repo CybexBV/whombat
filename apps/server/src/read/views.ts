@@ -8,7 +8,6 @@ import {
   DEFAULT_PREFERENCES,
   type MessagePage,
   PR_STATUS_TONES,
-  projectsOn,
   type ThreadView,
   topics,
 } from '@whombat/core';
@@ -61,9 +60,9 @@ export function toBurrow(row: BurrowRow, aiGateway: BurrowAiGateway | null = nul
     diggerNewChats: row.diggerNewChats === true,
     // Developer switch: every turn Digger can run starts on Digger (default false).
     diggerAllTurns: row.diggerAllTurns === true,
-    // Projects follow software development; the column is only kept in step for older apps.
-    projects: projectsOn(row),
-    software: row.software === true,
+    // Projects and software development are gone: always off, for older apps that still read them.
+    projects: false,
+    software: false,
   };
 }
 

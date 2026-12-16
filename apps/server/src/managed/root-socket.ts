@@ -51,25 +51,14 @@
  *   POST /desk/software/feed                    add a build feed as the owner would add an API connection:
  *                                               `{url, token, label?}` (send it from a file, `--data @file`); agents
  *                                               may only look through it
- *   GET  /chat/threads/<msgId>                  read one chat thread: messages, dispatches, T3 watches, councils and
- *                                               linked project/plan/launches, with the project's work as the apps
- *                                               show it (`project.work`: its worker's tasks, helpers, checks; read only)
+ *   GET  /chat/threads/<msgId>                  read one chat thread: messages, dispatches and T3 Code watches (read
+ *                                               only)
  *   GET  /chat/approvals/<apr_…>                an agent's ask: number, state, title, when it was decided
  *   POST /chat/approvals/<apr_…>                answer it as the owner asked support to: `{decision: "approve"}` (the
  *                                               card's “Yes, now”) or `{decision: "decline"}`, through the pipeline
  *   GET  /trackers/findings?connectionId=con_…  the mirrored monitoring findings and the connection's findings cursor
  *   POST /automations/plans                     draft an automation recipe as the box owner and post its plan card in
  *                                               a conversation: `{recipe, conversationId, …}` → `{automationId, planId}`
- *   GET  /software/reviewers?burrowId=…          saved models per kind of work and the settings hash
- *   POST /software/reviewers?burrowId=…          fill empty reviewer lists at the owner's request
- *                                               `{kinds, reviewer, expectedSetupHash}` → `{changed}`
- *   POST /projects/<id>/landed                  confirm a step already merged into its repository's default branch
- *                                               (verified on GitHub): `{step?, commit, why}` → `{step, milestoneState, …}`
- *   POST /projects/<id>/default-reviewer        choose a reviewer for stages still on Default, at the owner's request
- *                                               `{provider, model, effort}` → `{changed}`
- *   GET  /code-projects                         the Projects place's All projects as the owner's app reads it (every
- *                                               code project, its work, today's numbers, the settle line); `?burrowId=`
- *   GET  /code-projects/<cdp_…>                 one code project's page as the owner's app reads it; `?burrowId=`
  *
  * Each request is logged by what it asked, never by what it answered.
  */
@@ -81,26 +70,17 @@ import {
   AUTOMATION_PLAN_THINKING_MAX,
   AutomationId,
   AutomationKey,
-  BurrowId,
   ConnectionId,
   ConversationId,
   FinanceAdministrationCreateBody,
   FinanceAdministrationInput,
   FinanceMailSourceUpsertBody,
   FinanceMailTrialBody,
-  kindSetupOf,
   PostalAddress,
-  PROJECT_MILESTONES_MAX,
-  ProjectId,
-  SaveSoftwareBody,
-  SoftwareModel,
-  WORK_KINDS,
-  WorkKind,
 } from '@whombat/core';
 import { z } from 'zod';
 import { proposeAutomationPlanFromRoot } from '../automations/plans';
 import { archivedRoomText } from '../automations/visibility';
-import { codeProjectRootAnswer } from '../code-projects/root';
 import type { DeskService } from '../desk/service';
 import { softwareRootAnswer } from '../desk/software-root';
 import { thePerson } from '../domain/the-person';
@@ -120,15 +100,8 @@ import {
 } from '../finance/root-reads';
 import { todoRootAnswer } from '../finance/todo-root';
 import { ApiError, conflict } from '../lib/errors';
-import { confirmStepLanded } from '../projects/landed';
-import { setDefaultReviewer } from '../projects/reviewer';
-import { openProjectById } from '../projects/root-reads';
 import { loadConversationRow } from '../read/conversations';
 import type { Services } from '../services';
-import { t3Caps } from '../software/choose';
-import { saveSoftware } from '../software/commands';
-import { loadSoftware, setupHash } from '../software/setup';
-import { chosenAi, providerOptions } from '../t3code/providers';
 import { trackerFindingsForRoot } from '../trackers/root-reads';
 import { approvalRootAnswer } from './approval-root';
 import { chatRootAnswer } from './chat-root';
@@ -170,16 +143,6 @@ const AutomationPlanBody = z.strictObject({
   asks: z.array(AutomationKey).max(16).optional(),
 });
 
-/** What support may pass to confirm a project step already landed on its repository's default branch. */
-const ProjectLandedBody = z.strictObject({
-  step: z.number().int().min(1).max(PROJECT_MILESTONES_MAX).optional(),
-  commit: z
-    .string()
-    .trim()
-    .regex(/^[0-9a-f]{7,64}$/i),
-  why: z.string().trim().min(1).max(500),
-});
-
 interface Answer {
   status: number;
   body: unknown;
@@ -207,11 +170,6 @@ export async function rootAnswer(
   if (parts[0] === 'chat') return chatRootAnswer(services, method, parts.slice(1));
   if (parts[0] === 'trackers') return trackerRootAnswer(services, method, parts.slice(1), searchParams);
   if (parts[0] === 'automations') return automationRootAnswer(services, method, parts.slice(1), body);
-  if (pathname === '/software/reviewers')
-    return reviewerSettings(services, method, searchParams.get('burrowId'), body);
-  if (parts[0] === 'projects') return projectRootAnswer(services, method, parts.slice(1), body);
-  if (parts[0] === 'code-projects')
-    return codeProjectRootAnswer(services, method, parts.slice(1), searchParams);
   if (parts[0] === 'finance' && parts[1] === 'businesses')
     return businessAnswer(services, method, parts, body);
   if (parts[0] === 'finance' && parts[1] === 'mail-sources')
@@ -447,114 +405,6 @@ async function automationRootAnswer(
     'root socket: drafted an automation plan as the owner',
   );
   return ok({ automationId: res.result.automationId, planId: res.result.planId });
-}
-
-const Reviewer = SoftwareModel.pick({ provider: true, model: true, effort: true }).strict();
-const ReviewerSettingsBody = z.strictObject({
-  kinds: z.array(WorkKind).min(1).max(WORK_KINDS.length),
-  reviewer: Reviewer,
-  expectedSetupHash: SaveSoftwareBody.shape.expectedSetupHash.unwrap(),
-});
-
-/** Only fill empty reviewer lists. A concurrent edit to the form invalidates the save under the write lock. */
-async function reviewerSettings(
-  services: Services,
-  method: string,
-  id: string | null,
-  body: unknown,
-): Promise<Answer> {
-  const who = BurrowId.safeParse(id);
-  if (!who.success) return problem(400, 'bad_request', 'Give a burrowId.');
-  const burrowId = who.data;
-  const current = await loadSoftware(services.db, burrowId);
-  if (!current) return problem(404, 'not_found', 'No such burrow.');
-  const { setup, on, projects } = current;
-  const hash = setupHash(setup);
-  if (method === 'GET') return ok({ on, projects, kinds: setup.kinds, setupHash: hash });
-  if (method !== 'POST') return problem(405, 'method_not_allowed', 'GET or POST.');
-  const parsed = ReviewerSettingsBody.safeParse(body);
-  if (!parsed.success) return problem(400, 'bad_request', 'Give kinds, reviewer and expectedSetupHash.');
-  const { reviewer, expectedSetupHash } = parsed.data;
-  if (hash !== expectedSetupHash) return problem(409, 'conflict', 'Read the software settings again.');
-  const owner = await thePerson(services.db, burrowId);
-  if (!owner || owner.memberAccess !== null) return problem(403, 'forbidden', 'Owner unavailable.');
-  const kinds = { ...setup.kinds };
-  const changed = [...new Set(parsed.data.kinds)].filter((k) => !kindSetupOf(setup, k).reviewers.length);
-  if (!changed.length) return ok({ changed });
-  const caps = await t3Caps(services, burrowId, [reviewer]);
-  if (!caps || !chosenAi(caps.providers, { ...reviewer, fast: null }))
-    return problem(409, 'unavailable', 'T3 Code cannot use this reviewer at that effort.');
-  for (const kind of changed) kinds[kind] = { ...kindSetupOf(setup, kind), reviewers: [reviewer] };
-  const res = await services.pipeline.commit(
-    saveSoftware,
-    {
-      setup: { kinds, council: setup.council, rules: setup.rules },
-      expectedSetupHash,
-      options: providerOptions(caps.providers),
-    },
-    { burrowId, actorId: owner.id },
-  );
-  if (res.status !== 'ok') return problem(409, res.status, 'The reviewers were not saved.');
-  services.log.info({ changed }, 'root socket: saved software reviewers');
-  return ok({ changed });
-}
-
-/** Project changes requested by the owner through Look and fix. */
-async function projectRootAnswer(
-  services: Services,
-  method: string,
-  rest: string[],
-  body: unknown,
-): Promise<Answer> {
-  if (rest.length !== 2 || (rest[1] !== 'landed' && rest[1] !== 'default-reviewer'))
-    return problem(404, 'not_found', 'No such path.');
-  if (method !== 'POST') return problem(405, 'method_not_allowed', 'POST.');
-  const projectId = ProjectId.safeParse(rest[0]);
-  if (!projectId.success) return problem(400, 'bad_request', 'Give a projectId (prj_…).');
-  if (rest[1] === 'default-reviewer') {
-    const choice = Reviewer.safeParse(body);
-    if (!choice.success) return problem(400, 'bad_request', 'Give a provider, model and effort.');
-    const project = await openProjectById(services.db, projectId.data);
-    if (!project) return problem(404, 'not_found', 'There is no such open project.');
-    const owner = await thePerson(services.db, project.burrowId);
-    if (!owner || owner.id !== project.personId)
-      return problem(403, 'forbidden', 'Project owner unavailable.');
-    const caps = await t3Caps(services, project.burrowId, [choice.data]);
-    const ai = caps && chosenAi(caps.providers, { ...choice.data, fast: null });
-    if (!ai) return problem(409, 'unavailable', 'T3 Code cannot use this reviewer at that effort.');
-    const res = await services.pipeline.commit(
-      setDefaultReviewer,
-      { projectId: project.id, reviewer: { ...choice.data, modelLabel: ai.modelLabel } },
-      { burrowId: project.burrowId, actorId: owner.id },
-    );
-    if (res.status !== 'ok') return problem(409, res.status, 'The reviewer was not saved.');
-    services.log.info(
-      { projectId: project.id, changed: res.result.changed },
-      'root socket: chose a project reviewer',
-    );
-    return ok(res.result);
-  }
-  const parsed = ProjectLandedBody.safeParse(body);
-  if (!parsed.success)
-    return problem(400, 'bad_request', parsed.error.issues[0]?.message ?? 'Give commit and why.');
-  const project = await openProjectById(services.db, projectId.data);
-  if (!project) return problem(404, 'not_found', 'There is no such open project.');
-  const out = await confirmStepLanded(services, project, parsed.data, {
-    burrowId: project.burrowId,
-    actorId: project.agentId,
-  });
-  if (out.status === 'refused')
-    return problem(out.reason === 'not_found' ? 404 : 409, out.reason, out.message);
-  services.log.info(
-    {
-      projectId: project.id,
-      step: out.step,
-      milestoneState: out.milestoneState,
-      projectState: out.projectState,
-    },
-    'root socket: confirmed a project step landed',
-  );
-  return ok(out);
 }
 
 export class RootSocket {

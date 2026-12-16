@@ -21,9 +21,6 @@ const READ_ONLY: Record<string, { count: number; why: string }> = {
     count: 1,
     why: 'the snapshot every category of the person’s backup file is read from',
   },
-  'council/run.ts': { count: 3, why: 'a council and its members read with a `Tx` handle' },
-  'council/tools.ts': { count: 1, why: 'a council read with a `Tx` handle' },
-  'delegate/tools.ts': { count: 3, why: 'a council and its members read with a `Tx` handle' },
 };
 
 /**

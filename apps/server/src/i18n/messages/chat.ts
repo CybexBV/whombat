@@ -85,10 +85,6 @@ export const CHAT = splitPairs({
     'Open the queued message again before saving.',
     'Open het bericht in de wachtrij opnieuw voordat je het opslaat.',
   ],
-  'chat.delegationReviewMissing': [
-    'I couldn’t confirm all the required approvals for this version.',
-    'Ik kon niet bevestigen dat iedereen die deze versie moet goedkeuren dat heeft gedaan.',
-  ],
   // A T3 Code launch that never had an answer and whose turn is over (`t3code/launches.ts`).
   'chat.t3LaunchUnanswered': [
     'I may not have started “{title}” in T3 Code: it didn’t answer when I handed it over. Ask me again if it isn’t there.',

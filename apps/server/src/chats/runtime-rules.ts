@@ -58,12 +58,6 @@ export const THREAD_CHOICE_TRIGGERS: readonly DispatchTrigger[] = [
   'task_finished',
   // A T3 Code thread handed work in this thread moved on (docs/decisions/t3code.md).
   't3_thread',
-  // A council's members answered in this thread (docs/decisions/council.md).
-  'council',
-  // A delegation's tasks ended in this thread (docs/decisions/delegate.md).
-  'delegation',
-  // A project in this thread woke its agent (docs/decisions/projects.md).
-  'project',
   'undo_requested',
   // The step a person let the assistant take on a look, pressed in the look's thread (look-research.md LR-08).
   'look_fix',

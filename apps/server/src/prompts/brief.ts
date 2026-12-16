@@ -1,8 +1,7 @@
 /**
  * What the agent is told, out of the chat's sight, when the person uses a prompt on a T3 Code project
  * (docs/decisions/prompts.md): start a new T3 Code thread there whose task is the prompt's words exactly as they are,
- * between two marker lines, then say in one line that it started. Chat shows only the person's short line. While
- * software development is on, a prompt sent to be merged runs as a project of one step instead (`codeProjectBrief`).
+ * between two marker lines, then say in one line that it started. Chat shows only the person's short line.
  */
 import { PROMPT_GO_ON_MARK, PROMPT_MERGE_MARK, type PromptAi } from '@whombat/core';
 
@@ -56,38 +55,6 @@ export function promptBrief(p: PromptBriefParts): string {
     '',
     PROMPT_WORDS_BEGIN,
     p.task,
-    PROMPT_WORDS_END,
-  ].join('\n');
-}
-
-export interface CodeProjectBriefParts {
-  person: string;
-  title: string;
-  project: { id: string; title: string };
-  /** The prompt's words as the project's goal. */
-  words: string;
-  ai: PromptLaunchAi;
-  /** “Go on with its recommendations”: the person's go-ahead for the roadmap, given with the prompt. */
-  goOn: boolean;
-}
-
-/**
- * The agent's brief when the prompt runs as a project of one step (projects/code.ts): no T3 Code thread of its own,
- * no interview and no look; the agent opens the project and names its one step, and Whombat takes the brief from the
- * prompt. The words are there for the agent to read: Whombat passes them on to the builder itself.
- */
-export function codeProjectBrief(p: CodeProjectBriefParts): string {
-  // Who builds shows on the project's work on top of the thread, so the agent's line doesn't name an AI.
-  return [
-    `${p.person} sent their prompt “${p.title}” for the T3 Code project “${p.project.title}”, to be merged when it’s done. While software development is on, that runs as a project with one step in this thread: no T3 Code thread of its own, no interview and no look first.`,
-    'First project_start with a short title (pass success when the prompt says how to know it worked): Whombat takes the brief from the prompt, with its T3 Code project. Then, in this same turn, project_roadmap with one milestone: the stages the work needs (bugfix for something broken, else what it changes), its doneCheck what the prompt says done is, and its paths when you can tell.',
-    p.goOn
-      ? `${p.person} let it go on with its recommendations, so the prompt is their go-ahead: the step starts as soon as it is drafted. Then tell them in one short line, in plain words, what the work does first and that you’ll say here when there’s news; your line is the only one that says it started, and it names no AI or setting (the project’s work on top of the thread shows who builds).`
-      : `The roadmap then waits for ${p.person}’s Go ahead on its plan card, as every roadmap does: tell them so in one short line.`,
-    '',
-    'The prompt’s words, for you to read (Whombat gives them to the builder unchanged):',
-    PROMPT_WORDS_BEGIN,
-    p.words,
     PROMPT_WORDS_END,
   ].join('\n');
 }

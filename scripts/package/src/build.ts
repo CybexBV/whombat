@@ -11,7 +11,7 @@
  * dist/whombat-runtime-<version>-linux-<arch>/                  the bundle, unpacked:
  *   bin/whombat                 the CLI (sh): node app/cli.mjs; the helper runs `schema-check` / `migrate` with it
  *   bin/whombat-server  bin/whombat-runner  bin/whombat-agent-net   the units' entry points (sh): node app/<name>.mjs
- *   app/cli.mjs server.mjs runner.mjs image-worker.mjs shots-worker.mjs pdf-worker.mjs scan-worker.mjs
+ *   app/cli.mjs server.mjs runner.mjs image-worker.mjs pdf-worker.mjs scan-worker.mjs
  *   onepassword-worker.mjs skill-scan-worker.mjs
  *   app/agent-net.mjs           esbuild bundles (platform node, target node24, ESM)
  *   app/shim.mjs …              files the bundles open next to themselves (APP_FILES)
@@ -82,8 +82,6 @@ export const ENTRIES = {
   'skill-scan-worker': 'apps/runner/src/hermes-home/skill-scan-worker.ts',
   /** The feedback screenshot worker the server starts next to it (apps/server/src/feedback/image-pool.ts). */
   'image-worker': 'apps/server/src/feedback/image-worker.ts',
-  /** The council's picture worker the server starts next to it (apps/server/src/council/shots-pool.ts). */
-  'shots-worker': 'apps/server/src/council/shots-worker.ts',
   /** The PDF reader the server starts for each mailed PDF it opens (apps/server/src/connectors/pdf-read.ts). */
   'pdf-worker': 'apps/server/src/connectors/pdf-worker.ts',
   /** Finance's scanned-PDF worker the server starts next to it (apps/server/src/finance/ai-reading/scan-read.ts). */

@@ -7,7 +7,6 @@ import { discardUpload, reserveUpload } from '../files/commands';
 import { toAttachment } from '../files/service';
 import { badRequest, forbidden, notFound } from '../lib/errors';
 import { notificationCapabilities } from '../mail/digest';
-import { controlProject } from '../projects/controls';
 import { loadConversationRow } from '../read/conversations';
 import { loadMessages } from '../read/messages';
 import {
@@ -127,15 +126,6 @@ export const conversationRoutes = [
   ),
   route(api.conversations.handoffStop, async ({ access, params, body, services }) =>
     stopJob(
-      services,
-      { burrowId: access.burrow.id, principal: access.principal },
-      params.conversationId,
-      body,
-    ),
-  ),
-  // The person's Pause, Carry on or Try again on a project's card.
-  route(api.conversations.projectControl, async ({ access, params, body, services }) =>
-    controlProject(
       services,
       { burrowId: access.burrow.id, principal: access.principal },
       params.conversationId,

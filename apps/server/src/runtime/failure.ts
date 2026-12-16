@@ -47,6 +47,7 @@ import { type ApplyContext, defineCommand } from '../commit/types';
 import type { Db, Tx } from '../db/client';
 import { type DispatchFailure, dispatches, messages, runs } from '../db/schema/index';
 import { newTurnFromDesk, storedOrigin } from '../desk/origin';
+import { agentBriefOf } from '../domain/agent-brief';
 import { postMessage } from '../domain/messages';
 import { standingCaps, standingIn, standingWakes } from '../domain/people-on-whombat';
 import { type Asked, askedFrom } from '../domain/wake';
@@ -62,18 +63,35 @@ import { claudeExtraUsageText } from './failure-text';
 import { outsidersWrote } from './outsiders-marks';
 import { outsidersTurn } from './person';
 
+/** Kinds of turn whose work is gone (Projects, councils, checklists, readings of landed changes). */
+const RETIRED_TRIGGERS: ReadonlySet<string> = new Set(['council', 'delegation', 'project', 'code_kinds']);
+
 /**
- * Turns whose failure gets the card and Try again: not a Feedback assessment, an automation step, a search answer or a
- * Looks ahead check (its watcher alone tries it again, looks-ahead.md).
+ * Turns whose failure gets the card and Try again: not a Feedback assessment, an automation step, a search answer, a
+ * Looks ahead check (its watcher alone tries it again, looks-ahead.md) or a turn of work that is gone.
  */
 export function retryable(row: Pick<DispatchRow, 'trigger' | 'mode' | 'onBehalfOfAccountId'>): boolean {
   return (
+    !RETIRED_TRIGGERS.has(row.trigger) &&
     !outsidersTurn(row) &&
     row.trigger !== 'feedback' &&
     row.trigger !== 'automation' &&
     !quietTurn(row.trigger) &&
     row.mode !== 'answer'
   );
+}
+
+/** The tools a `/code` prompt sent as a project asked for. Projects are gone, so such a turn isn't tried again. */
+const RETIRED_BRIEF_TOOLS = ['project_start', 'project_roadmap'];
+
+/** Whether the brief Whombat gave the turn asks for tools that are gone. */
+async function briefAsksRetired(
+  tx: Tx | Db,
+  row: Pick<DispatchRow, 'burrowId' | 'messageId' | 'agentId'>,
+): Promise<boolean> {
+  if (!row.messageId) return false;
+  const brief = await agentBriefOf(tx, row.burrowId, row.messageId, row.agentId);
+  return !!brief && RETIRED_BRIEF_TOOLS.some((tool) => brief.includes(tool));
 }
 
 /** The failure as the runner reported it, else classified from what the server has (EA-08). */
@@ -277,7 +295,7 @@ async function requeueAfterLimit(
   agent: PrincipalRow,
   resetsAt: Date,
 ): Promise<string | null> {
-  if (row.requeuedFor || !retryable(row)) return null;
+  if (row.requeuedFor || !retryable(row) || (await briefAsksRetired(ctx.tx, row))) return null;
   if (Number.isNaN(resetsAt.getTime()) || resetsAt.getTime() - ctx.now.getTime() > REQUEUE_MAX_WAIT_MS)
     return null;
   if (agent.kind !== 'agent') return null;
@@ -416,6 +434,11 @@ export const retryDispatch = defineCommand({
       (source && (await outsidersWrote(tx, source.id)))
     )
       throw new ApiError('conflict', 'This one is tried again by the part of Whombat that started it.');
+    if (await briefAsksRetired(tx, row))
+      throw new ApiError(
+        'conflict',
+        'This was sent as a project, and projects are gone. Send the prompt again.',
+      );
     if (!turnFailureRetryable(row.failure.code))
       throw new ApiError(
         'conflict',

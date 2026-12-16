@@ -201,7 +201,6 @@ async function followIn(
     steps: projected.steps,
     text: null,
     payload: { followed: true },
-    roadmap: 'skip',
   });
   return true;
 }
@@ -318,7 +317,6 @@ export async function linkDispatchToStep(
     steps: replaceStep(plan.steps, index, next),
     text: null,
     payload: { dispatchId },
-    roadmap: 'skip',
   });
 }
 
@@ -334,7 +332,7 @@ export async function stepNotStarted(
   const step = plan.steps[index];
   if (!step || step.dispatchId || step.state !== 'active' || step.stateLabel !== 'Asked') return;
   const next: StoredStep = { ...step, state: 'blocked', stateLabel: 'Couldn’t start', note: why };
-  await savePlan(w, plan, { steps: replaceStep(plan.steps, index, next), text: null, roadmap: 'skip' });
+  await savePlan(w, plan, { steps: replaceStep(plan.steps, index, next), text: null });
 }
 
 function replaceStep(steps: readonly StoredStep[], index: number, step: StoredStep): StoredStep[] {

@@ -110,55 +110,6 @@ export async function queueFirstTitle(
   nudgeAfter(ctx);
 }
 
-/**
- * A project started in a thread gives the thread its own title, so the thread, its project and the project's plan go by
- * one name. A name a person gave stays. A title turn still at work is let go: its late title is not wanted any more.
- */
-export async function titleFromProject(
-  ctx: ApplyContext,
-  conv: ConversationRow,
-  rootId: string,
-  projectTitle: string,
-): Promise<void> {
-  if (!threadedRoom(conv)) return;
-  const title = cleanThreadTitle(projectTitle);
-  if (!title) return;
-  // Only a thread of this room that is still there takes the name; the project starts either way.
-  const [root] = await ctx.tx
-    .select({
-      conversationId: messages.conversationId,
-      threadRootId: messages.threadRootId,
-      deletedAt: messages.deletedAt,
-    })
-    .from(messages)
-    .where(eq(messages.id, rootId));
-  if (!root || root.conversationId !== conv.id || root.threadRootId || root.deletedAt) return;
-  const row = await titleRow(ctx.tx, rootId);
-  if (row?.titleBy === 'person' || (row?.title === title && row.state === 'done')) return;
-  const named = {
-    title,
-    titleBy: 'auto' as const,
-    titledAt: ctx.now,
-    state: 'done' as const,
-    dispatchId: null,
-    tries: 0,
-    dueAt: null,
-    updatedAt: ctx.now,
-  };
-  await ctx.tx
-    .insert(threadTitles)
-    .values({ rootId, burrowId: ctx.burrow.id, conversationId: conv.id, ...named })
-    .onConflictDoUpdate({ target: threadTitles.rootId, set: named });
-  const event = await ctx.emit({
-    type: THREAD_TITLED_EVENT,
-    kind: 'Messages',
-    text: null,
-    where: null,
-    payload: { conversationId: conv.id, rootId },
-  });
-  publishTitle(ctx, conv, rootId, { text: title, by: 'auto' }, event.id);
-}
-
 /** The assistant's reply in a thread whose first message didn't say what it is about: one more title turn. */
 export async function titleAfterReply(ctx: ApplyContext, rootId: string): Promise<void> {
   const again = await ctx.tx

@@ -19,7 +19,6 @@ import { APPS } from './messages/apps';
 import { AUTOMATIONS } from './messages/automations';
 import { CHANGES } from './messages/changes';
 import { CHAT } from './messages/chat';
-import { CODE_PROJECTS } from './messages/code-projects';
 import { DESK } from './messages/desk';
 import { EXPOSURE } from './messages/exposure';
 import { FINANCE } from './messages/finance';
@@ -29,7 +28,6 @@ import { HOSTS } from './messages/hosts';
 import { MAIL } from './messages/mail';
 import { MANAGED } from './messages/managed';
 import { PHRASES } from './messages/phrases';
-import { PROJECTS } from './messages/projects';
 import { SEARCH } from './messages/search';
 import { SETTINGS } from './messages/settings';
 import { THINGS } from './messages/things';
@@ -53,8 +51,6 @@ export const EN = {
   ...APPS.en,
   ...AUTOMATIONS.en,
   ...FINANCE.en,
-  ...PROJECTS.en,
-  ...CODE_PROJECTS.en,
 };
 
 export type ServerMessageKey = keyof typeof EN & string;
@@ -77,8 +73,6 @@ export const NL: { [K in ServerMessageKey]: MessageValue } = {
   ...APPS.nl,
   ...AUTOMATIONS.nl,
   ...FINANCE.nl,
-  ...PROJECTS.nl,
-  ...CODE_PROJECTS.nl,
 };
 
 export type ServerTranslator = Translator<typeof EN>;

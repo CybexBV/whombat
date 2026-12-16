@@ -33,7 +33,6 @@ import { threadChoices } from './thread-runtime';
 import { endedJobs, threadActivity, waitingThreadSets } from './thread-state';
 import { roomTopic } from './title';
 import { chatContextTopic, chatSubjectOf, messageSubjectOf } from './view';
-import { threadWorks, withWork } from './work';
 
 export { chatOf } from './view';
 
@@ -99,11 +98,6 @@ export interface ChatListOptions {
    * when archived ones are asked for (they are history now, CHT-04).
    */
   rooms?: boolean;
-  /**
-   * The project chats too (projects-place.md): only for what waits in them (the Inbox's questions), never for a list the
-   * apps show as chats.
-   */
-  projectChats?: boolean;
 }
 
 /**
@@ -130,10 +124,8 @@ export async function chatRowsOf(
         options.rooms && !options.archived
           ? or(isNull(conversations.taskKey), eq(conversations.taskKey, FEEDBACK_ROOM_KEY))
           : undefined,
-        // A project chat lives in the Projects place: no app lists it among the chats, an older one included.
-        options.projectChats
-          ? undefined
-          : or(isNull(conversations.taskKey), notLike(conversations.taskKey, `${CODE_PROJECT_ROOM_PREFIX}%`)),
+        // An old project chat stays out of every list, an older app's included.
+        or(isNull(conversations.taskKey), notLike(conversations.taskKey, `${CODE_PROJECT_ROOM_PREFIX}%`)),
         options.subject ? eq(conversations.chatSubjectKind, options.subject.kind) : undefined,
         options.subject?.id ? eq(conversations.chatSubjectId, options.subject.id) : undefined,
       ),
@@ -397,18 +389,15 @@ async function threadsOf(
   };
   const replied = rows.filter((r) => r.replyCount > 0).map((r) => r.id);
   const now = new Date();
-  const [{ working, held }, { waiting, answerDue }, choices, works, lasts, repoOf, jobs, titles] =
-    await Promise.all([
-      // Its turns at work, and with them work handed over from it that still goes on (T3 Code, a council, a delegation):
-      // it doesn't settle (delegate.md).
+  const [{ working, held }, { waiting, answerDue }, choices, lasts, repoOf, jobs, titles] = await Promise.all(
+    [
+      // Its turns at work, and with them work handed over from it to T3 Code that still goes on: it doesn't settle.
       threadActivity(db, where, ids),
       // What waits for the person, and apart from it what waits besides the agent's questions: only those keep the
       // person from settling it.
       waitingThreadSets(db, where, ids, now),
       // What answers each thread of the Chat, the person's own choice (chat-runtime.md); null: the assistant's.
       room.room === 'chat' ? threadChoices(db, ids) : new Map(),
-      // The council or checklist going on from it, for its row.
-      threadWorks(db, room.id, ids),
       // The row's second line: the newest reply (chat-inbox.md CIB-03).
       lastReplies(db, replied),
       // The repository its work is in, for its row's icon.
@@ -417,7 +406,8 @@ async function threadsOf(
       endedJobs(db, where, ids),
       // What it is called, when Whombat or a person gave it a title (thread-titles.md).
       threadTitlesOf(db, ids),
-    ]);
+    ],
+  );
   const approvalOf = (card: StoredCard | null) => (card?.kind === 'approval' ? card.approvalId : null);
   const memberWords = await memberCardTexts(db, room.member, [
     ...rows.map((r) => approvalOf(r.card)),
@@ -464,7 +454,7 @@ async function threadsOf(
       const iconUrl = icons.get(repoIconKey(repo))?.iconUrl;
       thread.repo = { fullName: repo, name: repoShortName(repo), ...(iconUrl ? { iconUrl } : {}) };
     }
-    return withWork(thread, works.get(r.id));
+    return thread;
   });
 }
 

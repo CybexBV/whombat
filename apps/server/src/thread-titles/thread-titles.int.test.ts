@@ -11,7 +11,6 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { issueDispatchToken } from '../auth/agent-tokens';
 import { sendMessage } from '../commands/messages';
 import { dispatches, events, principals, threadTitles } from '../db/schema/index';
-import { createProject } from '../projects/create';
 import type { BusFrame } from '../realtime/bus';
 import { buildDispatchContext } from '../runtime/context';
 import { IDS } from '../seed/test-world';
@@ -191,28 +190,6 @@ describe('a thread’s title', () => {
       turn: 'refresh',
       previous: null,
     });
-  });
-
-  it('takes the name of a project started in it over a late title, but never over the person’s own name', async () => {
-    const root = await send(IDS.mara, 'Make the shop 100× faster, all of it');
-    await pass();
-    const late = await titleTurn(root);
-    const start = (title: string, at: string) =>
-      t.commit(mine.agentId, createProject, { title, conversationId: mine.dmId, threadRootId: at });
-    expect((await start('Speed up the shop', root)).status).toBe('ok');
-    expect((await listed(root))?.title).toEqual({ text: 'Speed up the shop', by: 'auto' });
-    expect(titledFrame()?.event).toMatchObject({
-      rootId: root,
-      title: { text: 'Speed up the shop', by: 'auto' },
-    });
-    // The title turn that was still at work comes too late: the project's name stays.
-    expect(await name(late.id, 'Shop performance')).toEqual({ kept: false });
-    expect((await row(root))?.title).toBe('Speed up the shop');
-
-    const mineToo = await send(IDS.mara, 'Can you tidy the invoices page?');
-    expect((await rename(`/chats/threads/${mineToo}`, 'Invoices')).statusCode).toBe(200);
-    expect((await start('Invoice page tidy-up', mineToo)).status).toBe('ok');
-    expect((await listed(mineToo))?.title).toEqual({ text: 'Invoices', by: 'person' });
   });
 
   it('answers a refresh with whether the title still fits', async () => {

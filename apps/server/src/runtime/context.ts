@@ -22,10 +22,8 @@ import {
   PLAN_MAX_STEPS,
   type Plan,
   type PrincipalLite,
-  projectsOn,
   quietTurn,
   smallModelIdOf,
-  softwareOn,
 } from '@whombat/core';
 import { DEFAULT_LOCALE, formatLocaleOf, LANGUAGE_DEFAULT_LOCALE, resolveLanguage } from '@whombat/core/i18n';
 import { and, asc, eq, inArray, sql } from 'drizzle-orm';
@@ -37,14 +35,11 @@ import { browserContextFor, turnLoginsFor } from '../browser/context';
 import { changeWindowOf } from '../care/window';
 import { channelsHiddenInTurn } from '../channels/access';
 import { turnTopic } from '../chats/read';
-import { chatRoomOf, readsRoomWindow } from '../chats/rooms';
+import { readsRoomWindow } from '../chats/rooms';
 import { turnRuntimeOf } from '../chats/runtime-rules';
 import { providerModels } from '../chats/thread-runtime';
-import { projectChatTopic } from '../code-projects/chat';
-import { codeKindsContextOf } from '../code-projects/kinds';
 import { loadBurrowRow } from '../commit/pipeline';
 import { connectionsContextFor } from '../connections/context';
-import { councilOfTurn } from '../council/context';
 import {
   approvals,
   connections,
@@ -54,7 +49,6 @@ import {
   runs,
   searchAnswers,
 } from '../db/schema/index';
-import { delegationOfTurn } from '../delegate/context';
 import { deskContextPart } from '../desk/talk-mark';
 import { agentBriefOf, withBrief } from '../domain/agent-brief';
 import { linkOfConversation } from '../domain/links';
@@ -81,7 +75,6 @@ import {
   turnReadsAsMember,
 } from '../members/approval-view';
 import { agentNotesText } from '../memory/notes';
-import { projectMemoryOfTurn, projectOfTurn } from '../projects/context';
 import { loadConversationRow } from '../read/conversations';
 import { hydrateMessageCandidates, loadMessage, type MessageCandidate } from '../read/messages';
 import {
@@ -585,15 +578,11 @@ export async function buildDispatchContext(
     taskFinished,
     t3Threads,
     t3Handoffs,
-    council,
-    project,
-    delegation,
     undoRequest,
     look,
     ahead,
     updateNote,
     threadTitle,
-    codeKinds,
     facts,
     topic,
     link,
@@ -637,10 +626,6 @@ export async function buildDispatchContext(
         }),
     // The T3 Code threads this thread already handed work to: where a follow-up goes.
     t3HandoffsPart,
-    outside ? null : side(async () => councilOfTurn(db, row)),
-    outside || !projectsOn(burrowRow) ? null : side(() => projectOfTurn(db, row)),
-    // Tasks it handed to T3 Code that ended, or the delegation card of the thread the person writes in (delegate.md).
-    outside ? null : side(async () => delegationOfTurn(db, row, now)),
     // A person's Undo of a change this agent reported, with its own note.
     outside ? null : side(async () => undoRequestOf(db, services, row, trigger)),
     // What needs a look, or the step the person let it take on one.
@@ -653,8 +638,6 @@ export async function buildDispatchContext(
     outside || row.trigger !== 'update_note' ? null : side(() => updateNoteContextOf(db, row)),
     // The thread a title turn names, as data (thread-titles.md).
     outside || row.trigger !== 'thread_title' ? null : side(() => threadTitleContextOf(db, row)),
-    // The landed changes a reading turn says the kind of, as data (projects-place.md).
-    outside || row.trigger !== 'code_kinds' ? null : side(() => codeKindsContextOf(db, row)),
     // The member who asked comes first, so a long list of repositories never cuts it.
     outside
       ? []
@@ -663,28 +646,8 @@ export async function buildDispatchContext(
           ...(await burrowFacts(services, row.burrowId, principalRows)),
         ]),
     // A task chat tells the turn its title and what it is about (“This chat is about the server pve-02.”), a person's
-    // Chat whose it is and what the thread is about, a project chat its code project in a few lines; for the agent only.
-    outside
-      ? null
-      : side(async () => {
-          const ownerTurn =
-            !!person &&
-            person.id === conversation.dmPersonId &&
-            !row.capped &&
-            !financeTurn &&
-            (!row.askedById || row.askedById === person.id);
-          const projectChat = await projectChatTopic(services, conversation, {
-            now,
-            timeZone: burrowRow.timeZone,
-            turn: row,
-            ownerTurn,
-          });
-          if (projectChat) return projectChat;
-          const topic = await turnTopic(db, conversation, row.threadRootId);
-          const memory =
-            ownerTurn && chatRoomOf(conversation) === 'chat' ? await projectMemoryOfTurn(db, row) : null;
-          return memory ? [topic, memory].filter(Boolean).join('\n') : topic;
-        }),
+    // Chat whose it is and what the thread is about; for the agent only.
+    outside ? null : side(async () => turnTopic(db, conversation, row.threadRootId)),
     outside
       ? ({ type: 'chat', id: conversation.id } as const)
       : side(async () => linkOfConversation(db, conversation)),
@@ -757,9 +720,6 @@ export async function buildDispatchContext(
     !outside && connectionsOfTurn.connections?.some((c) => c.catalogId === 't3code')
       ? (await personWordsFor(db, { agentId: agentRow.id, dispatch: row, reportTurn: false })) !== null
       : false;
-  // Software development: the agent names each job's kind of work, and Whombat picks who builds it.
-  const softwareDevelopment =
-    !outside && softwareOn(burrowRow) && connectionsOfTurn.connections?.some((c) => c.catalogId === 't3code');
   // The turn's token, and a run's tracker report: which report, and for a step that
   // asks, the organization access the tracker granted now (or why not). Both write, so they come after the reads.
   const token = await issueDispatchToken(services, row.id);
@@ -861,16 +821,11 @@ export async function buildDispatchContext(
     ...(t3Threads ? { t3Threads } : {}),
     ...(t3Handoffs ? { t3Handoffs } : {}),
     ...(t3PersonWords ? { t3PersonWords } : {}),
-    ...(softwareDevelopment ? { softwareDevelopment } : {}),
-    ...(council ? { council } : {}),
-    ...(project ? { project } : {}),
-    ...(delegation ? { delegation } : {}),
     ...(undoRequest ? { undoRequest } : {}),
     ...(look ? { look } : {}),
     ...(ahead ? { ahead } : {}),
     ...(updateNote ? { updateNote } : {}),
     ...(threadTitle ? { threadTitle } : {}),
-    ...(codeKinds ? { codeKinds } : {}),
     // The quiet hours for changes (care-plan.md): when the person's changes that can wait happen. Not in outsiders' turns.
     ...(person ? { changeWindow: changeWindowOf(burrowRow) } : {}),
     // A question asked at the desk screen, spoken or typed there (desk-display-talk.md DK-T05): the runner asks for an

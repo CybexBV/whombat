@@ -30,7 +30,6 @@ import { BROWSER_TOOL_HANDLERS } from '../browser/preview-tool';
 import { whatChangedTool } from '../changes/agent';
 import { channelsHiddenInTurn } from '../channels/access';
 import { setChatTitle } from '../chats/commands';
-import { writeCodeKinds } from '../code-projects/kinds';
 import { editCanvas } from '../collab/commands';
 import {
   finishRun,
@@ -53,9 +52,7 @@ import { connectionAddTool } from '../connections/ask';
 import { connectionLookTool } from '../connections/look';
 import { CONNECTION_TOOL_HANDLERS } from '../connections/tools';
 import { CONNECTOR_TOOL_HANDLERS } from '../connectors/tools';
-import { COUNCIL_TOOL_HANDLERS } from '../council/tools';
 import { runs, searchAnswers } from '../db/schema/index';
-import { DELEGATE_TOOL_HANDLERS } from '../delegate/tools';
 import { recordDeploy } from '../deployments/commands';
 import { deviceProbeTool, proposeDeviceSkillTool } from '../devices/tools';
 import { internetExposureTool } from '../exposure/agent';
@@ -93,8 +90,6 @@ import { messageForMember, turnReadsAsMember } from '../members/approval-view';
 import { newsHeadlinesTool } from '../news/tool';
 import { notificationsStatusTool } from '../notifications/tool';
 import { PAGES_TOOL_HANDLERS } from '../pages/tool';
-import { projectThreadForPost } from '../projects/context';
-import { PROJECT_TOOL_HANDLERS } from '../projects/tools';
 import { loadConversationRow } from '../read/conversations';
 import { loadMessageRow } from '../read/messages';
 import { loadPrincipalRow, shortName } from '../read/principals';
@@ -417,16 +412,13 @@ export const TOOL_HANDLERS: { [N in McpToolName]: Handler<N> } = {
     keepInTurn(ctx, input.conversationId);
     // Nor does it write into one: what it posts there could carry what the asker said to people kept apart from them.
     await keepToAsker(ctx, input.conversationId, 'Conversation');
-    // In a project's thread a post goes in that thread, where the person's answer reaches the project.
-    const projectThread = await projectThreadForPost(ctx.services.db, ctx.dispatch, input.conversationId);
-    const asks = await defaultPlanAsks(ctx, input.asks, input.conversationId, projectThread ?? null);
+    const asks = await defaultPlanAsks(ctx, input.asks, input.conversationId, null);
     return run(
       ctx,
       sendMessage,
       {
         conversationId: input.conversationId,
         ...postedWords(input),
-        ...(projectThread ? { threadRootId: projectThread } : {}),
         ...(input.attachmentIds?.length ? { attachmentIds: input.attachmentIds } : {}),
         ...(asks !== undefined ? { asks } : {}),
       },
@@ -478,12 +470,8 @@ export const TOOL_HANDLERS: { [N in McpToolName]: Handler<N> } = {
   post_card: async (ctx, input) => {
     keepInTurn(ctx, input.conversationId, input.threadRootId ?? null);
     await keepToAsker(ctx, input.conversationId, 'Conversation');
-    const projectThread = input.threadRootId
-      ? null
-      : await projectThreadForPost(ctx.services.db, ctx.dispatch, input.conversationId);
-    const thread = projectThread ? { threadRootId: projectThread } : {};
     // Its words lose their end lines like any post's; the card keeps the message from being empty.
-    return run(ctx, postCard, { ...input, ...thread, ...postedWords(input) }, (r) => ({
+    return run(ctx, postCard, { ...input, ...postedWords(input) }, (r) => ({
       messageId: r.messageId,
       ...storedOffer(r),
     }));
@@ -837,12 +825,6 @@ export const TOOL_HANDLERS: { [N in McpToolName]: Handler<N> } = {
   // Reports to the Whombat Team (team-reports.md): a draft becomes a card; the reports read without the team's words.
   report_to_whombat_team: (ctx, input) => reportToWhombatTeamTool(ctx, input),
   whombat_team_reports: (ctx) => whombatTeamReportsTool(ctx),
-  // The council the agent leads (council.md): its members run as T3 Code threads.
-  ...COUNCIL_TOOL_HANDLERS,
-  // Projects Whombat runs through T3 Code (projects.md).
-  ...PROJECT_TOOL_HANDLERS,
-  // Tasks the agent hands to T3 Code from a checklist card (delegate.md).
-  ...DELEGATE_TOOL_HANDLERS,
   ...SETTINGS_TOOL_HANDLERS,
   // Whombat Finance (docs/architecture/finance.md “Assistant”): the owner's own turns while Finance is on.
   ...FINANCE_TOOL_HANDLERS,
@@ -965,9 +947,10 @@ export const TOOL_HANDLERS: { [N in McpToolName]: Handler<N> } = {
       },
       (r) => ({ kept: r.kept }),
     ),
-  // A reading of landed changes' one tool: what each change is, for today's numbers.
-  code_change_kinds: (ctx, input) =>
-    run(ctx, writeCodeKinds, { dispatchId: ctx.dispatch.id, kinds: input.kinds }, (r) => ({ kept: r.kept })),
+  // Kept in the contract for older runners; Whombat no longer reads landed changes.
+  code_change_kinds: async () => {
+    throw new ApiError('not_implemented', 'Whombat no longer reads landed changes.');
+  },
   // Quiet Finance document reading's one tool: report extracted fields for the single attached document.
   finance_document_report: async (ctx, input) => {
     // Where the read's model takes a document now, and how much of the document it was shown, before the commit. A read

@@ -138,7 +138,7 @@ describe('buildSystemPrompt', () => {
     const second = buildSystemPrompt({
       ...base,
       memorySnapshot: { memory: '• Entry A\n• Entry B' },
-      skillsIndex: '## Skills\n<available_skills>\n  - whombat:council\n</available_skills>',
+      skillsIndex: '## Skills\n<available_skills>\n  - whombat:expert\n</available_skills>',
     });
 
     expect(first.stablePrefix).toBe(second.stablePrefix);

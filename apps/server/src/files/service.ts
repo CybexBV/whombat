@@ -16,14 +16,11 @@ import { join } from 'node:path';
 import type { Attachment } from '@whombat/core';
 import { and, eq, inArray, isNotNull, isNull, lt, not, or, sql } from 'drizzle-orm';
 import type { Config } from '../config';
-import { councilShotRetainsAttachment } from '../council/reads';
 import type { Tx } from '../db/client';
 import { accounts, attachments, uploadReservations } from '../db/schema/index';
 import { dbWrite } from '../db/writes';
-import { delegationShotRetainsAttachment } from '../delegate/reads';
 import { hostPaths } from '../lib/host-paths';
 import { mailTriggerRetainsAttachment } from '../mail-triggers/store';
-import { projectShotRetainsAttachment } from '../projects/reads';
 import type { Services } from '../services';
 import { removePreviews, sweepPreviews } from './previews';
 import { blobKey, type FileStore, LocalFileStore } from './store';
@@ -176,13 +173,6 @@ export class AttachmentFiles {
               sql`not exists (select 1 from principals p where p.avatar_attachment_id = ${attachments.id})`,
               // A repository's icon for the Chat list stays while it is kept for the repository (chat-inbox.md).
               sql`not exists (select 1 from repo_icons r where r.attachment_id = ${attachments.id})`,
-              // A council's pictures wait unsent until its final card (council.md CNL-31), a task's shots until its
-              // delegation ends (delegate.md DLG-27).
-              not(councilShotRetainsAttachment(attachments.id)),
-              not(delegationShotRetainsAttachment(attachments.id)),
-              // A project's pictures wait until the step's next word to the person carries them, while the project is
-              // open or just finished (projects.md).
-              not(projectShotRetainsAttachment(attachments.id, new Date(now.getTime() - 86_400_000))),
               // Handed-over attachments from matched emails wait until their dedup row is pruned, and while a run they
               // started hasn't ended: one waiting for the next update, or for a person's yes, may wait longer than that.
               not(mailTriggerRetainsAttachment(attachments.id)),

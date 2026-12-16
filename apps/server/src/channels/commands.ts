@@ -31,7 +31,6 @@ import { z } from 'zod';
 import { announceRemoval, removeMessages, threadsHoldingWork } from '../commands/message-edits';
 import type { ApplyContext, TxSession } from '../commit/types';
 import { defineCommand } from '../commit/types';
-import { hasActiveCouncil } from '../council/reads';
 import type { Tx } from '../db/client';
 import {
   agentSchedules,
@@ -48,7 +47,6 @@ import {
   readStates,
   runs,
 } from '../db/schema/index';
-import { hasActiveDelegation } from '../delegate/reads';
 import { ownerOnlyError, peopleOnWhombat } from '../domain/people-on-whombat';
 import { publishFilesChanged } from '../files/space-commands';
 import { ApiError, badRequest, notFound } from '../lib/errors';
@@ -425,8 +423,6 @@ async function channelHoldsWork(tx: Tx, conversationId: string): Promise<boolean
     .limit(1);
   if (automationRun) return true;
   if (await hasWatchingT3Watch(tx, conversationId)) return true;
-  if (await hasActiveCouncil(tx, conversationId)) return true;
-  if (await hasActiveDelegation(tx, conversationId)) return true;
   return (await threadsHoldingWork(tx, conversationId)).size > 0;
 }
 
