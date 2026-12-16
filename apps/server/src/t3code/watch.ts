@@ -516,11 +516,14 @@ export class T3Watcher {
     let state: T3ThreadState | null;
     let read: ThreadRead;
     try {
+      const was = progressOf(watch.progress);
+      // Until the job has its pull request, the read lists the thread's open ones (its pages only count them).
       read = await readThread(
         (args) => call('t3_thread_read', args),
         watch.threadId,
-        progressOf(watch.progress).readTo,
+        was.readTo,
         watch.items,
+        { pullRequests: !was.pullRequest },
       );
       state = threadStateOf(read.latest);
     } catch (err) {

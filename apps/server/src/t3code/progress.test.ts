@@ -72,6 +72,7 @@ describe('the stage track', () => {
     expect(stageOfItem(item('subagent', 'Review the diff', 0, { title: 'Code review' }))).toBe('review');
     expect(stageOfItem(item('subagent', 'Find the files', 0))).toBeNull();
     expect(stageOfItem(item('command_execution', '$ gh pr create --fill', 0))).toBe('pull_request');
+    expect(stageOfItem(tool('mcp__t3-code__pull_request_create', 0))).toBe('pull_request');
     expect(stageOfItem(item('user_message', 'Fix it', 0))).toBeNull();
   });
 
