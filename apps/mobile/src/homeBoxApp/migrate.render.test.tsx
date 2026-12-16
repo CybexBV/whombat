@@ -30,7 +30,7 @@ import { act } from 'react-test-renderer';
 import { describe, expect, it, vi } from 'vitest';
 import { BurrowProvider } from '../data/BurrowProvider';
 import { FIXTURE_BURROW } from '../data/config';
-import { demoHomeDevice } from '../fixtures/homeBoxApp';
+import { DEMO_WHOMBAT, demoHomeDevice } from '../fixtures/homeBoxApp';
 import { HomeBringInScreen } from '../screens/homeBox/HomeBringInScreen';
 import { renderOnPhone } from '../test/render';
 import { type HomeDevice, HomeDeviceContext } from './device';
@@ -241,9 +241,25 @@ it('forgets the previous home’s role and session time when the route changes t
 });
 
 describe('Moving a Home box over from Home Assistant on the phone', () => {
-  it('runs the demo world’s Home box through the whole move', async () => {
+  it('runs the demo world’s Home box through the whole move, as it goes before Home API 2.22', async () => {
     nav.navigate.mockClear();
-    const device = demoHomeDevice();
+    // The demo world's Home box, a minor older: from 2.22 Bring in goes on to the start screens first
+    // (moveIn.render.test.tsx); before it the move runs as it always has.
+    const world = demoHomeDevice();
+    if (!world.demo) throw new Error('no demo Home box');
+    const device: HomeDevice = {
+      ...world,
+      demo: {
+        ...world.demo,
+        app: createFakeHomeApp({
+          as: 'owner',
+          via: { device: DEMO_WHOMBAT, name: world.demo.whombat.name },
+          migration: 'not_started',
+          household: 'ready',
+          minor: 21,
+        }),
+      },
+    };
     const demo = device.demo;
     if (!demo) throw new Error('no demo Home box');
     const home = homeBoxName(demo.app.entry());

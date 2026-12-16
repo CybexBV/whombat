@@ -303,7 +303,15 @@ export type RootStackParamList = DashParams & {
    * The move from Home Assistant (docs/decisions/home.md): the wizard where it was left, Shadow or Take over. `take`:
    * Take over's steps; `pick`: another Home Assistant (Change in Settings); `sort`: Sort it out, the AI's step.
    */
-  HomeBoxMigrate: { box: string; back?: string; take?: boolean; pick?: boolean; sort?: boolean };
+  HomeBoxMigrate: {
+    box: string;
+    back?: string;
+    take?: boolean;
+    pick?: boolean;
+    sort?: boolean;
+    /** Home API 2.22: the start screens or what still needs Home Assistant, over where the move stands. */
+    show?: 'starts' | 'status';
+  };
   /**
    * Add a Whombat Home: through one of the person's Whombats, by the six letters on its screen or an owner's invite
    * (`invite`: the invite link, or its part after `#`).

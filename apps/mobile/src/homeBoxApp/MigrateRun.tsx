@@ -403,10 +403,13 @@ export function TakeOverScreen({
   ctx,
   m: mig,
   onHandedBack,
+  extra,
 }: {
   ctx: MoveCtx;
   m: Migration;
   onHandedBack: () => void;
+  /** Home API 2.22: the links to the start screens and to what still needs Home Assistant. */
+  extra?: ReactNode;
 }) {
   const { here, home, o, w } = ctx;
   const theme = useTheme();
@@ -471,6 +474,7 @@ export function TakeOverScreen({
         <Kicker w={w} />
         <MoveTitle title={w.takeOver.h1} lead={view.sub} />
       </View>
+      {extra ?? null}
       {view.done ? (
         <View
           accessibilityRole="alert"

@@ -77,11 +77,14 @@ import { useMoveAiSortShowing } from './moveAiDone';
 export function SortStep({
   ctx,
   m: mig,
+  parts,
   onBack,
   onNext,
 }: {
   ctx: MoveCtx;
   m: Migration;
+  /** What is ticked to begin with: Improve it with AI asks about dashboards only (Home API 2.22). */
+  parts?: readonly MoveAiPart[];
   onBack: () => void;
   onNext: () => void;
 }) {
@@ -115,6 +118,7 @@ export function SortStep({
     <Start
       ctx={ctx}
       m={mig}
+      {...(parts && { parts })}
       ai={data}
       again={again}
       onStarted={() => setAgain(false)}
@@ -254,12 +258,14 @@ function Start({
   m: mig,
   ai,
   again,
+  parts: first,
   onStarted,
   onBack,
   onNext,
 }: {
   ctx: MoveCtx;
   m: Migration;
+  parts?: readonly MoveAiPart[];
   ai: MoveAi;
   again: boolean;
   onStarted: () => void;
@@ -271,7 +277,10 @@ function Start({
   const facts = useHomeMoveAiFacts(ctx.here.app, mig);
   const start = useHomeMoveAiStart(ctx.here.app);
   const [ticked, setTicked] = useState<ReadonlySet<MoveAiPart>>(
-    () => new Set(again && ai.run ? ai.run.parts : (['answers', 'dashboards', 'automations'] as const)),
+    () =>
+      new Set(
+        again && ai.run ? ai.run.parts : (first ?? (['answers', 'dashboards', 'automations'] as const)),
+      ),
   );
   const v = homeMoveAiStartView(ai, { ...facts, after: !!ctx.after }, ctx.o);
   const parts = homeMoveAiParts(ticked);

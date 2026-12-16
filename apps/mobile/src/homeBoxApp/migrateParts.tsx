@@ -10,6 +10,7 @@ import {
   homeMigrateMayRun,
   homeMigrateShadowNote,
   homeMigrationSpoken,
+  homeMoveInSpoken,
 } from '@whombat/client/home-box-app';
 import { type HomeMigrateWhombat, useHomeMigration } from '@whombat/client/home-box-app/react';
 import { useSessionProtocol } from '@whombat/client/react';
@@ -184,14 +185,16 @@ export function HomeMigrateCard({
   const navigation = useAppNavigation();
   const card = overview?.migration ?? null;
   const can = useMayMigrate(here);
+  // From Home API 2.22 Shadow only pauses control: no score and no good days to count.
+  const scoreless = here.state.phase === 'open' && homeMoveInSpoken(here.state.api);
   // Today's score is in the move itself, which only owners and admins read.
-  const migration = useHomeMigration(here.app, can && card?.state === 'shadow');
+  const migration = useHomeMigration(here.app, can && card?.state === 'shadow' && !scoreless);
   const view = card
     ? homeMigrateCardView(card, {
         locale: rawLocale,
         role: here.role,
         offer: null,
-        matched: migration.data?.shadow?.today?.matched ?? null,
+        matched: scoreless ? null : (migration.data?.shadow?.today?.matched ?? null),
       })
     : null;
   const box = here.box;
@@ -232,7 +235,7 @@ export function HomeMigrateCard({
             <Text size={13.5} lh={1.45} color={theme.colors.ink2}>
               {view.line}
             </Text>
-            {view.dots ? <Dots dots={view.dots} /> : null}
+            {view.dots && !scoreless ? <Dots dots={view.dots} /> : null}
           </View>
         </View>
         {view.action ? (
