@@ -40,7 +40,7 @@ import {
 } from '@whombat/core';
 import { and, desc, eq, gt, inArray, isNull, ne, sql } from 'drizzle-orm';
 import { z } from 'zod';
-import { isChannel, projectChatKeyOf } from '../chats/rooms';
+import { isChannel } from '../chats/rooms';
 import { dispatchRuntimeFor, isBackgroundDispatch } from '../chats/thread-runtime';
 import { reopenRun } from '../commands/run-recovery';
 import { type ApplyContext, defineCommand } from '../commit/types';
@@ -198,12 +198,12 @@ export const recordTurnFailure = defineCommand({
       input.code === 'usage_limit' && resetsAt && agent && !quietTurn(row.trigger) && !retired
         ? await requeueAfterLimit(ctx, row, agent, new Date(resetsAt))
         : null;
-    // A search answer shows its own failure on the search screen; a Looks ahead check is quiet, failed or not.
-    if (row.mode !== 'answer' && !quietTurn(row.trigger)) {
+    // A search answer shows its own failure on the search screen; a Looks ahead check is quiet, failed or not; a turn of
+    // work Whombat no longer has says nothing: nobody is waiting for it.
+    if (row.mode !== 'answer' && !quietTurn(row.trigger) && !retired) {
       const conversation = await loadConversationRow(tx, row.conversationId);
-      // An old project chat is shown nowhere and takes no messages: its failure is only recorded.
-      if (conversation && conversation.burrowId === row.burrowId && projectChatKeyOf(conversation) === null) {
-        const withCard = retryable(row) && !retired;
+      if (conversation && conversation.burrowId === row.burrowId) {
+        const withCard = retryable(row);
         const card: TurnFailedCard = {
           kind: 'turn_failed',
           dispatchId: row.id,
