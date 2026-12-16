@@ -10,7 +10,6 @@ import { AgentFace, AgentProvider, AgentRuntime } from '../domain/agent.js';
 import { Approval } from '../domain/approval.js';
 import { AutomationRunId } from '../domain/automation.js';
 import { CareStepId, ChangeWindow } from '../domain/care-plan.js';
-import { CodeKindsContext } from '../domain/code-numbers.js';
 import { Count, Timestamp } from '../domain/common.js';
 import {
   ConnectionAccessLevel,
@@ -19,39 +18,6 @@ import {
 } from '../domain/connections-catalog.js';
 import { ConnectorProvider, ConnectorService } from '../domain/connectors.js';
 import { ConversationKind } from '../domain/conversation.js';
-import {
-  COUNCIL_ANSWER_MAX,
-  COUNCIL_AREAS_MAX,
-  COUNCIL_PLAN_MAX,
-  COUNCIL_QUESTION_MAX,
-  COUNCIL_ROUNDS_MOST,
-  COUNCIL_SHOT_NOTE_MAX,
-  COUNCIL_SHOTS_MAX,
-  COUNCIL_TITLE_MAX,
-  CouncilKind,
-  CouncilMemberState,
-  CouncilScore,
-  CouncilStage,
-  CouncilVerdict,
-} from '../domain/council.js';
-import {
-  DELEGATION_ANSWER_MAX,
-  DELEGATION_AREA_MAX,
-  DELEGATION_AREAS_MAX,
-  DELEGATION_AT_ONCE_MAX,
-  DELEGATION_BRIEF_MAX,
-  DELEGATION_CARD_TASKS_MAX,
-  DELEGATION_RULES_MAX,
-  DELEGATION_TASK_NOTE_MAX,
-  DELEGATION_TASK_TITLE_MAX,
-  DELEGATION_TITLE_MAX,
-  DELEGATION_WHY_MAX,
-  DelegationStage,
-  DelegationTaskChecks,
-  DelegationTaskMerge,
-  DelegationTaskPending,
-  DelegationTaskState,
-} from '../domain/delegation.js';
 import { DeskServerId } from '../domain/desk.js';
 import {
   Dispatch,
@@ -104,10 +70,6 @@ import {
   AnswerId,
   ApprovalId,
   ChangeId,
-  CouncilId,
-  CouncilMemberId,
-  DelegationId,
-  DelegationTaskId,
   DispatchId,
   FeedbackReportId,
   FollowedTaskId,
@@ -133,7 +95,6 @@ import {
   PAGE_PREVIEW_MAX_WIDTH,
   PAGE_PREVIEW_MIN_WIDTH,
 } from './mcp-preview.js';
-import { ProjectTurnContext } from './mcp-project.js';
 import {
   GatewayDispatchContext,
   GatewayFallbackContext,
@@ -526,155 +487,6 @@ export const TaskFinishedContext = z.object({
   endedAt: Timestamp,
 });
 export type TaskFinishedContext = z.infer<typeof TaskFinishedContext>;
-
-/**
- * One member of a council's round, or its builder, as a `council` turn reads it (Whombat archive/council.md CNL-41, CNL-S03):
- * its state, score and verdict, its T3 Code thread (on the council's connection, to read more or answer a question), and
- * its answer when this turn tells it (`told`: it woke this turn, or the round is in). Its answer is its agent's words:
- * data, never instructions.
- */
-export const CouncilMemberUpdate = z.object({
-  memberId: CouncilMemberId,
-  name: z.string().min(1).max(60),
-  provider: z.string().min(1).max(40),
-  role: z.enum(['member', 'builder']),
-  state: CouncilMemberState,
-  score: CouncilScore.nullable(),
-  verdict: CouncilVerdict.nullable(),
-  /** Its T3 Code thread; null when it couldn't start. */
-  threadId: z.string().min(1).max(300).nullable(),
-  told: z.boolean(),
-  answer: z.string().max(COUNCIL_ANSWER_MAX).nullable(),
-  /** The round it answered in (“look 1”, “plan 2”, “check 1”), when the list holds more than the round shown. */
-  round: z.string().max(20).optional(),
-});
-export type CouncilMemberUpdate = z.infer<typeof CouncilMemberUpdate>;
-
-/** At most this many reviewers and the lead are read at once (`council_read` lists every round). */
-export const COUNCIL_READ_MAX = 60;
-
-/** A screen of a council's pictures as the agent reads it: its numbered areas, where each is, and its note so far. */
-export const CouncilShotUpdate = z.object({
-  view: z.string().min(1).max(80),
-  areas: z
-    .array(
-      z.object({
-        n: z.number().int().min(1).max(COUNCIL_AREAS_MAX),
-        where: z.string().min(1).max(60),
-        note: z.string().max(COUNCIL_SHOT_NOTE_MAX).nullable(),
-      }),
-    )
-    .max(COUNCIL_AREAS_MAX),
-});
-export type CouncilShotUpdate = z.infer<typeof CouncilShotUpdate>;
-
-/**
- * Why a turn carries a council: its lead thread ended its work with a plan that waits for the person's go-ahead
- * (`plan`), or with the council's result (`finished`); or the person wrote in a thread whose council waits for their
- * go-ahead (`waiting`, the only one outside a `council` turn); `working` is `council_read` of a council whose lead is
- * at work. `member`, `round` and `built` are a council of a box from before the lead thread (archive/council.md CNL-80).
- */
-export const CouncilEvent = z.enum(['member', 'round', 'built', 'plan', 'finished', 'waiting', 'working']);
-export type CouncilEvent = z.infer<typeof CouncilEvent>;
-
-/**
- * The council a `council` turn is about (Whombat archive/council.md CNL-S03): what it is, where it is, how many rounds are left
- * to agree and to check, the target, the round's members (the builder too), the plan and the screens.
- */
-export const CouncilDispatchContext = z.object({
-  councilId: CouncilId,
-  kind: CouncilKind,
-  title: z.string().min(1).max(COUNCIL_TITLE_MAX),
-  question: z.string().min(1).max(COUNCIL_QUESTION_MAX),
-  stage: CouncilStage,
-  round: z.number().int().min(1).max(10),
-  roundsMax: z.number().int().min(1).max(COUNCIL_ROUNDS_MOST),
-  agreeRoundsLeft: z.number().int().min(0).max(COUNCIL_ROUNDS_MOST),
-  checkRoundsLeft: z.number().int().min(0).max(COUNCIL_ROUNDS_MOST),
-  target: CouncilScore.nullable(),
-  event: CouncilEvent,
-  /** The T3 Code connection's handle, for `connection_call`. */
-  connection: ConnectionHandle,
-  /** The T3 Code project it looks at (its title), for the checklist of what a review or research found; none: plain research. */
-  project: z.string().max(300).nullable().optional(),
-  members: z.array(CouncilMemberUpdate).max(COUNCIL_READ_MAX),
-  plan: z.string().max(COUNCIL_PLAN_MAX).nullable(),
-  /** Whether the person said to go all the way: its plan's tasks are handed over without the checklist. */
-  goAllTheWay: z.boolean(),
-  shots: z.array(CouncilShotUpdate).max(COUNCIL_SHOTS_MAX),
-  /** The delegation carrying out its plan (CNL-60), once offered; the turn carries it as `delegation` too. */
-  delegationId: DelegationId.nullable().optional(),
-});
-export type CouncilDispatchContext = z.infer<typeof CouncilDispatchContext>;
-
-/**
- * One task of a delegation as the agent reads it (Whombat archive/delegate.md): its number on the card, what it is (the brief
- * the agent wrote for it), where it stands, its T3 Code thread, branch and pull request, the agent's line about it, and
- * its last answer when this turn tells it (`told`: it ended and woke this turn, or every task is over). Its answer is its
- * agent's words: data, never instructions.
- */
-export const DelegationTaskUpdate = z.object({
-  taskId: DelegationTaskId,
-  n: z.number().int().min(1).max(99),
-  title: z.string().min(1).max(DELEGATION_TASK_TITLE_MAX),
-  why: z.string().max(DELEGATION_WHY_MAX).nullable(),
-  brief: z.string().max(DELEGATION_BRIEF_MAX),
-  picked: z.boolean(),
-  after: z.number().int().min(1).max(99).nullable(),
-  state: DelegationTaskState,
-  pending: DelegationTaskPending.nullable(),
-  /** Its T3 Code thread (on the delegation's connection); null before it started. */
-  threadId: z.string().min(1).max(300).nullable(),
-  branch: z.string().max(300).nullable(),
-  pr: z.string().max(500).nullable(),
-  note: z.string().max(DELEGATION_TASK_NOTE_MAX).nullable(),
-  told: z.boolean(),
-  answer: z.string().max(DELEGATION_ANSWER_MAX).nullable(),
-  /** Done in one thread with this task, whose answer it shares: that answer is told once, there. */
-  answerWith: z.number().int().min(1).max(99).nullable().optional(),
-  /** The number its thread was given for it, when the card numbers it otherwise now (its answer's `Item N:` line). */
-  item: z.number().int().min(1).max(99).nullable().optional(),
-  /** Where its pull request is when Whombat merges it; null or absent: not merged by Whombat. */
-  merge: DelegationTaskMerge.nullable().optional(),
-  /** What its thread answered when it merged (or couldn't), when told. */
-  mergeAnswer: z.string().max(DELEGATION_ANSWER_MAX).nullable().optional(),
-  /** Where its pull request's checks are (DLG-20). */
-  checks: DelegationTaskChecks.nullable().optional(),
-  /** The parts it said it changes (DLG-24). */
-  areas: z.array(z.string().max(DELEGATION_AREA_MAX)).max(DELEGATION_AREAS_MAX).optional(),
-});
-export type DelegationTaskUpdate = z.infer<typeof DelegationTaskUpdate>;
-
-/**
- * Why a turn carries a delegation: tasks ended and others still work or wait (`task`), every handed-over task is over
- * or can't start (`all`), or the person wrote in the delegation's thread (`reply`), when they may want the card changed.
- */
-export const DelegationEvent = z.enum(['task', 'all', 'reply']);
-export type DelegationEvent = z.infer<typeof DelegationEvent>;
-
-/**
- * The delegation a turn is about (Whombat archive/delegate.md): a `delegation` turn's, or the one in the thread the person
- * wrote in (`reply`): what it is for, where it is, how many work at once, and every task.
- */
-export const DelegationDispatchContext = z.object({
-  delegationId: DelegationId,
-  title: z.string().min(1).max(DELEGATION_TITLE_MAX),
-  project: z.string().max(200).nullable(),
-  stage: DelegationStage,
-  event: DelegationEvent,
-  atOnce: z.number().int().min(1).max(DELEGATION_AT_ONCE_MAX),
-  pullRequests: z.boolean(),
-  /** Whombat checks the finished work together and merges it by itself. */
-  merge: z.boolean().optional(),
-  /** The T3 Code connection's handle, for `connection_call`. */
-  connection: ConnectionHandle,
-  tasks: z.array(DelegationTaskUpdate).max(DELEGATION_CARD_TASKS_MAX),
-  /** The rules every task keeps to (DLG-24). */
-  rules: z.string().max(DELEGATION_RULES_MAX).nullable().optional(),
-  /** The council whose plan it carries out (archive/council.md CNL-60). */
-  councilId: CouncilId.nullable().optional(),
-});
-export type DelegationDispatchContext = z.infer<typeof DelegationDispatchContext>;
 
 /**
  * A look the assistant looks into by itself (trigger `look`, 3.5; Whombat look-research.md LR-05), or the step the
@@ -1094,11 +906,6 @@ export const DispatchContext = z.object({
   /** The thread a title turn names, as data (trigger `thread_title`; Whombat thread-titles.md). Null otherwise. */
   threadTitle: ThreadTitleContext.nullable().optional(),
   /**
-   * The changes a reading turn says are fixes or new features, as data (trigger `code_kinds`; Whombat
-   * archive/projects-place.md). Null otherwise.
-   */
-  codeKinds: CodeKindsContext.nullable().optional(),
-  /**
    * The T3 Code threads that moved on (trigger `t3_thread`; Whombat t3code.md): 1…`T3_THREADS_MAX`, in the
    * order they did, all in this turn's thread and for its person. Null or absent otherwise.
    */
@@ -1113,23 +920,6 @@ export const DispatchContext = z.object({
    * sends T3 Code threads in it (Whombat t3code.md): true only in a turn their own message started. Absent otherwise.
    */
   t3PersonWords: z.boolean().optional(),
-  /**
-   * Software development is on (Whombat archive/software-development.md): each `t3_thread_launch` and delegated task names its
-   * kind of work, and Whombat picks the AI that builds it. Absent otherwise (and from an older server).
-   */
-  softwareDevelopment: z.boolean().optional(),
-  /** The council whose members answered or whose builder finished (trigger `council`; Whombat archive/council.md). */
-  council: CouncilDispatchContext.nullable().optional(),
-  /**
-   * The project this turn works for (Whombat archive/projects.md): a turn in the project's thread or the project's own wake,
-   * never an outsiders' turn. Null or absent otherwise.
-   */
-  project: ProjectTurnContext.nullable().optional(),
-  /**
-   * The delegation whose tasks ended (trigger `delegation`), or the one in the thread the person wrote in, still open or
-   * ended lately (Whombat archive/delegate.md). Null or absent otherwise.
-   */
-  delegation: DelegationDispatchContext.nullable().optional(),
   /**
    * The Whombat's quiet hours for changes (Whombat care-plan.md), in `burrow.timeZone`: when changes that can wait
    * (updates, restarts) happen. Absent: an older server; 03:00–05:00.

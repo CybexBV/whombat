@@ -20,7 +20,6 @@ export * from './changes.js';
 export * from './chat-runtime.js';
 export * from './clients.js';
 export * from './code-days.js';
-export * from './code-numbers.js';
 export * from './code-project-settings.js';
 export * from './code-projects.js';
 export * from './common.js';

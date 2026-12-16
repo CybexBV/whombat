@@ -146,7 +146,6 @@ async function turnShape(
     ...(dispatch.trigger === 'ahead' ? { ahead: true } : {}),
     ...(dispatch.trigger === 'update_note' ? { updateNote: true } : {}),
     ...(dispatch.trigger === 'thread_title' ? { threadTitle: true } : {}),
-    ...(dispatch.trigger === 'code_kinds' ? { codeKinds: true } : {}),
     ...(dispatch.trigger === 'finance_read' ? { financeRead: true } : {}),
     ...(dispatch.trigger === 'ahead' && (await aheadCheckOfTurn(services.db, dispatch))?.source === 'triage'
       ? { aheadTriage: true }
@@ -492,9 +491,6 @@ async function notServed(
   if (row?.trigger === 'update_note') return errorResult('forbidden', UPDATE_NOTE_TOOL_REFUSED);
   if (name === 'thread_title') return errorResult('forbidden', NOT_A_THREAD_TITLE);
   if (row?.trigger === 'thread_title') return errorResult('forbidden', THREAD_TITLE_TOOL_REFUSED);
-  // Whombat no longer reads landed changes: an old reading turn gets no tool at all.
-  if (name === 'code_change_kinds' || row?.trigger === 'code_kinds')
-    return errorResult('forbidden', 'Whombat no longer reads landed changes.');
   if (name === 'finance_document_report') return errorResult('forbidden', NOT_A_FINANCE_READ);
   if (row?.trigger === 'finance_read') return errorResult('forbidden', FINANCE_READ_TOOL_REFUSED);
   if (name === 'ahead_watch') return errorResult('forbidden', NOT_THE_PERSONS_ASK);

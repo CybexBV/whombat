@@ -219,8 +219,8 @@ const DustyDidThread = {
 
 /**
  * One thing Dusty did today with a thread, for What Dusty did: settled it (not the person's own picks: why and who
- * started it), sent a handed thread one of its fixed messages, an option or the person's words (`intent`, a
- * `ProjectThreadIntent`: `go_on`, `fix_checks`, `finish`, `anything_unpushed`, `option`, `person_words`), took a thread
+ * started it), sent a handed thread one of its fixed messages, an option or the person's words (`intent`: `go_on`,
+ * `fix_checks`, `finish`, `anything_unpushed`, `option`, `person_words`), took a thread
  * over (`how`: the person handed it, or the own-threads switch after two quiet hours), or the person took one back.
  */
 export const CodeDustyDid = z.discriminatedUnion('kind', [

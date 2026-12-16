@@ -947,10 +947,6 @@ export const TOOL_HANDLERS: { [N in McpToolName]: Handler<N> } = {
       },
       (r) => ({ kept: r.kept }),
     ),
-  // Kept in the contract for older runners; Whombat no longer reads landed changes.
-  code_change_kinds: async () => {
-    throw new ApiError('not_implemented', 'Whombat no longer reads landed changes.');
-  },
   // Quiet Finance document reading's one tool: report extracted fields for the single attached document.
   finance_document_report: async (ctx, input) => {
     // Where the read's model takes a document now, and how much of the document it was shown, before the commit. A read
