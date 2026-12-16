@@ -2,6 +2,7 @@ import {
   type CodeProjectManagement,
   type CodeProjectMemory,
   type ManageProjectBody,
+  type ProjectQueue,
   projectsOn,
 } from '@whombat/core';
 import { and, eq, isNull } from 'drizzle-orm';
@@ -73,4 +74,11 @@ export async function changeProjectMemory(
 ) {
   const { current } = await locked(tx, ctx, id, revision);
   await write(tx, ctx, id, { ...current, memory }, 'memory');
+}
+
+/** Expiration stops new starts immediately, even before another watcher pass. */
+export function effectiveQueue(queue: ProjectQueue, now: Date): ProjectQueue {
+  if (!queue.expiresAt || Date.parse(queue.expiresAt) > now.getTime()) return queue;
+  const { expiresAt: _, ...hours } = queue;
+  return { ...hours, enabled: false };
 }

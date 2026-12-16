@@ -29,6 +29,7 @@ import { runCodePrompt } from '../prompts/commands';
 import { buildDispatchContext } from '../runtime/context';
 import { IDS } from '../seed/test-world';
 import { useTestServer } from '../test/harness';
+import { manageProject } from './board';
 import { ideasOf, openProjectChat, projectChatOf } from './chat';
 import { codeProjectRow } from './store';
 
@@ -208,6 +209,18 @@ describe('the project chat', () => {
       .where(eq(projects.id, projectId));
     expect(await ideasOf(t.services, t.burrowId, fusebox)).toEqual([
       expect.objectContaining({ projectId, state: 'roadmap', drafted: true, planId, stepId }),
+    ]);
+
+    const move = { action: 'move' as const, revision: 0, projectId, lane: 'aside' as const, index: 0 };
+    await expect(
+      t.commit(IDS.dusty, manageProject, { codeProjectId: fusebox, body: move }),
+    ).rejects.toMatchObject({ code: 'forbidden' });
+    await expect(
+      t.commit(IDS.mara, manageProject, { codeProjectId: notes, body: move }),
+    ).rejects.toMatchObject({ code: 'conflict' });
+    ok(await t.commit(IDS.mara, manageProject, { codeProjectId: fusebox, body: move }));
+    expect((await codeProjectRow(db(), t.burrowId, fusebox))?.management?.items).toEqual([
+      { projectId, lane: 'aside', approval: null },
     ]);
 
     // Once going, it is work, not an idea; another project's chat has none of it.

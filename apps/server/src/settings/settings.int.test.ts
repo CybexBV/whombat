@@ -277,6 +277,36 @@ describe('the assistant’s settings tools', () => {
         kinds: { frontend: { builder: { model: 'project' } } },
         finishLine: 'beta',
       });
+      const [original] = await db
+        .select({ software: burrows.software })
+        .from(burrows)
+        .where(eq(burrows.id, TEST_BURROW_ID));
+      if (!original) throw new Error('Missing burrow');
+      await db.update(burrows).set({ software: true }).where(eq(burrows.id, TEST_BURROW_ID));
+      try {
+        const queue = {
+          enabled: true,
+          startHour: 22,
+          endHour: 6,
+          stopOnDecision: true,
+          limit: 2,
+          expiresAt: new Date(now.getTime() + 86400000).toISOString(),
+        };
+        const schedule = await settingsChangeTool(ctx(), {
+          op: 'codeProjects.schedule',
+          input: { params: { codeProjectId }, body: { revision: 0, queue } },
+        });
+        if (schedule.status !== 'pending_approval') throw new Error(JSON.stringify(schedule));
+        const [card] = await db.select().from(approvals).where(eq(approvals.id, schedule.approvalId));
+        if (!card) throw new Error('Missing schedule');
+        expect(card.whatHappens.join(' ')).toContain('Garden');
+        expect(card.whatHappens.join(' ')).toContain('22:00–06:00');
+        await m.t.commit(IDS.mara, decideApproval, { number: card.number, decision: 'approve' });
+        const [after] = await db.select().from(codeProjects).where(eq(codeProjects.id, codeProjectId));
+        expect(after?.management).toMatchObject({ queue, revision: 1, items: [] });
+      } finally {
+        await db.update(burrows).set(original).where(eq(burrows.id, TEST_BURROW_ID));
+      }
     } finally {
       await db.delete(codeProjects).where(eq(codeProjects.id, codeProjectId));
       await db.delete(catalogConnections).where(eq(catalogConnections.id, connectionId));

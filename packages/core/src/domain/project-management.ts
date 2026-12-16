@@ -19,6 +19,9 @@ export const ProjectQueue = z.strictObject({
   startHour: hour,
   endHour: hour,
   stopOnDecision: z.boolean(),
+  expiresAt: Timestamp.optional().describe(
+    'For a one-time run, the exact end with UTC offset. Omit only for a repeating schedule.',
+  ),
 });
 export type ProjectQueue = z.infer<typeof ProjectQueue>;
 

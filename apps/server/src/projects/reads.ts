@@ -124,9 +124,11 @@ export type OpenProjectBrief = Pick<
 export async function openProjectsWhere(
   db: Db | Tx,
   burrowId: string,
-  where: { conversationId: string } | { t3ProjectId: string },
+  where: { conversationId: string; queuedFirst?: string[] } | { t3ProjectId: string },
   limit = 40,
 ): Promise<OpenProjectBrief[]> {
+  // A queued approval must stay visible and revocable even when a busy chat has more than one page of work.
+  const queued = 'conversationId' in where ? where.queuedFirst : undefined;
   return db
     .select({
       id: projects.id,
@@ -146,12 +148,17 @@ export async function openProjectsWhere(
       and(
         eq(projects.burrowId, burrowId),
         isNull(projects.endedAt),
+        queued ? inArray(projects.state, ['interview', 'roadmap']) : undefined,
         'conversationId' in where
           ? eq(projects.conversationId, where.conversationId)
           : eq(projects.t3ProjectId, where.t3ProjectId),
       ),
     )
-    .orderBy(desc(projects.updatedAt))
+    .orderBy(
+      ...(queued?.length ? [desc(inArray(projects.id, queued))] : []),
+      desc(projects.updatedAt),
+      projects.id,
+    )
     .limit(limit);
 }
 

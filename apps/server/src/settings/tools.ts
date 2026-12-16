@@ -30,6 +30,7 @@ import {
 } from '@whombat/protocol/session';
 import { and, eq } from 'drizzle-orm';
 import { z } from 'zod';
+import { queuePreview } from '../code-projects/queue-preview';
 import { codeProjectSettingsNow } from '../code-projects/settings-overrides';
 import { ChangedWhileAskedError, callTarget, changedWhileAskedText } from '../connections/call-target';
 import type { Db } from '../db/client';
@@ -408,6 +409,11 @@ export async function settingsChangeTool(ctx: ToolContext, input: ChangeIn): Pro
   // Asked with an input the op refuses: say so now, before a card asks the person about something that can't run.
   const parsed = spec.input.safeParse(full);
   if (!parsed.success) return failed('invalid', issuesText(parsed.error.issues));
+  if (input.op === 'codeProjects.schedule') {
+    const lines = await queuePreview(ctx.services.db, ctx.burrowId, full, who.locale);
+    if (!lines) return failed('invalid', SETTINGS_TOOL_TEXT.noCodeProject);
+    ownLines = lines;
+  }
   const wrongKind = await wrongEntryKind(ctx.services.db, ctx.burrowId, input.op, full);
   if (wrongKind) return failed('invalid', wrongKind);
   if (input.op === 'software.save') {

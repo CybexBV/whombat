@@ -225,7 +225,11 @@ export function useManageProject(burrow: string, codeProjectId: string) {
 /** Only an open overview marks a visit. Polls, remounting effects and the sidebar leave it alone. */
 export function useProjectBriefing(burrow: string, enabled: boolean) {
   const { client } = useWhombat();
+  const qc = useQueryClient();
   const visit = useMutation<ProjectBriefing, Error, string>({
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: endpointScope('codeProjects.list') });
+    },
     mutationFn: async (slug) =>
       okData(await client.request(api.codeProjects.visit, { params: { burrow: slug }, body: {} })),
   });

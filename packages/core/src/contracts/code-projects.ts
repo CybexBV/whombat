@@ -25,7 +25,12 @@ import {
 } from '../domain/code-projects.js';
 import { CouncilProviderOption, CouncilSeatSetup } from '../domain/council.js';
 import { NeedsYouItem } from '../domain/home.js';
-import { ManageProjectBody, ProjectBoard, ProjectBriefing } from '../domain/project-management.js';
+import {
+  ManageProjectBody,
+  ProjectBoard,
+  ProjectBriefing,
+  ProjectQueue,
+} from '../domain/project-management.js';
 import { SoftwareSetupSaved } from '../domain/software.js';
 import { CodeProjectId, ConversationId, EventId } from '../ids.js';
 import { BurrowParam, endpoint } from './endpoint.js';
@@ -132,6 +137,7 @@ export const CodeProjectSettingsResponse = z.object({
   project: CodeProjectRef,
   ownThreads: z.boolean(),
   overrides: ProjectSoftwareOverrides,
+  schedule: z.object({ revision: z.number().int().nonnegative(), queue: ProjectQueue }).optional(),
   /** Settings → Software development, which everything not set here follows. */
   setup: SoftwareSetupSaved,
   /** What T3 Code can run now; null when it can't be asked. */
@@ -228,6 +234,16 @@ export const codeProjectEndpoints = {
     params: B,
     body: z.strictObject({}),
     response: ProjectBriefing,
+  }),
+  schedule: endpoint({
+    id: 'codeProjects.schedule',
+    method: 'PUT',
+    path: '/burrows/:burrow/code-projects/:codeProjectId/schedule',
+    summary:
+      'Schedule only plans the owner explicitly queued. Use the current revision from codeProjects.settings.',
+    params: P,
+    body: z.strictObject({ revision: z.number().int().nonnegative(), queue: ProjectQueue }),
+    response: z.object({ ok: z.literal(true) }),
   }),
   manage: endpoint({
     id: 'codeProjects.manage',
