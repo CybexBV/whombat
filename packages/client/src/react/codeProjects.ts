@@ -19,12 +19,13 @@ import {
   type SettleThreadsBody,
   type SettleThreadsResponse,
 } from '@whombat/core/contracts';
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useContext, useEffect, useRef } from 'react';
 import { codeProjectsMissing } from '../codeProjects';
 import type { CommitResult } from '../http/types';
 import { endpointKey, endpointScope } from '../query/keys';
 import { useWhombat } from './context';
 import { queryHook } from './queries';
+import { ScreenFocusContext } from './screenFocus';
 
 const useListQuery = queryHook(api.codeProjects.list);
 const useGetQuery = queryHook(api.codeProjects.get);
@@ -233,15 +234,21 @@ export function useProjectBriefing(burrow: string, enabled: boolean) {
     mutationFn: async (slug) =>
       okData(await client.request(api.codeProjects.visit, { params: { burrow: slug }, body: {} })),
   });
+  const focus = useContext(ScreenFocusContext);
   const opened = useRef<string | null>(null);
   const { mutate } = visit;
   useEffect(() => {
-    if (!enabled) {
-      opened.current = null;
-    } else if (opened.current !== burrow) {
-      opened.current = burrow;
-      mutate(burrow);
+    // A cached result can be present even when the phone restores a different tab.
+    function onVisibilityChange() {
+      if (!enabled || (focus && !focus.shown())) {
+        opened.current = null;
+      } else if (opened.current !== burrow) {
+        opened.current = burrow;
+        mutate(burrow);
+      }
     }
-  }, [enabled, burrow, mutate]);
+    onVisibilityChange();
+    return focus?.subscribe(onVisibilityChange);
+  }, [enabled, burrow, mutate, focus]);
   return enabled && visit.variables === burrow ? visit.data : undefined;
 }
