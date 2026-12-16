@@ -45,7 +45,6 @@ import {
 } from '@whombat/core';
 import { and, asc, eq, gt, isNull, lt, sql } from 'drizzle-orm';
 import type { CatalogConnectionRow } from '../connections/types';
-import { endRetiredWork, writeRetiredCardsAgain } from '../db/retired-work';
 import { catalogConnections, type T3WatchRow, t3WatchColumns, t3Watches } from '../db/schema/index';
 import { dbWrite } from '../db/writes';
 import { githubScope } from '../managed/providers/github-adapter';
@@ -186,13 +185,6 @@ export class T3Watcher {
   /** How long a finished thread stays quiet before it is settled, and how often one is looked at meanwhile. */
   readonly #quietMs: number;
   readonly #lookMs: number;
-  /**
-   * Whether this process already ended what work Whombat no longer has left (`endRetiredWork`). Until it has, no watch
-   * is read: a council's or a checklist's thread could still tell its result in Chat.
-   */
-  #retiredEnded = false;
-  /** The clean-up going on now, so a pass and the housekeeping tick never run it twice at once. */
-  #ending: Promise<boolean> | null = null;
 
   constructor(
     private readonly services: Services,
@@ -225,16 +217,12 @@ export class T3Watcher {
       't3 code threads',
       T3_WATCH_EVERY_MS,
       async () => {
-        // Until what retired work left has ended, the tick waits for that and fails with it: no watch is read meanwhile,
-        // and maintenance shows the stall. After that a pass runs on its own.
-        if (!(await this.#endRetired()))
-          throw new Error('what retired work left could not be ended, so no T3 Code thread is read');
         void this.pass();
       },
       { first: 'tick' },
     );
     const fast = setInterval(() => {
-      if (this.#holds && this.#retiredEnded) void pollViewedWatches(this.services, (row) => this.check(row));
+      if (this.#holds) void pollViewedWatches(this.services, (row) => this.check(row));
     }, T3_ACTIVE_WATCH_EVERY_MS);
     fast.unref?.();
     return () => {
@@ -249,44 +237,9 @@ export class T3Watcher {
     return this.#passes.run();
   }
 
-  /**
-   * Ends what the release before made for retired work (on a box rolled back to it and updated again), once in this
-   * process, then writes the search entries of its old cards again, also once. Whether the first is done: until it is,
-   * nothing reads a watch, and the next pass tries again.
-   */
-  #endRetired(): Promise<boolean> {
-    if (this.#retiredEnded) return Promise.resolve(true);
-    this.#ending ??= this.#endRetiredNow().finally(() => {
-      this.#ending = null;
-    });
-    return this.#ending;
-  }
-
-  async #endRetiredNow(): Promise<boolean> {
-    try {
-      await endRetiredWork(this.services);
-    } catch (err) {
-      this.services.log.warn(
-        { err: err instanceof Error ? err.message : String(err) },
-        't3 watch: what retired work left could not be ended',
-      );
-      return false;
-    }
-    this.#retiredEnded = true;
-    // Search entries only: a failure here holds nothing up, and the next start tries again.
-    await writeRetiredCardsAgain(this.services).catch((err: unknown) =>
-      this.services.log.warn(
-        { err: err instanceof Error ? err.message : String(err) },
-        't3 watch: old council and checklist cards could not be written again in search',
-      ),
-    );
-    return true;
-  }
-
   async #run(): Promise<void> {
     const { db } = this.services;
     this.#answers = new Map();
-    if (!(await this.#endRetired())) return;
     // The agent's launches that never had an answer (docs/decisions/factory.md): told once, never sent again blind.
     await sweepLaunches(this.services).catch((err: unknown) =>
       this.services.log.warn(

@@ -23,7 +23,6 @@ import {
   dispatches,
   feedbackIntegrations,
   feedbackReports,
-  type MESSAGE_LEFTOVERS,
   messageColumns,
   messages,
   plans as plansTable,
@@ -44,8 +43,8 @@ import { featureRequestCards } from '../trackers/feature-views';
 import { groupRows } from './group';
 import { loadApprovals, loadPlans, loadRunsByIds } from './work';
 
-/** A message's row as the runtime reads it: every column but the leftovers. */
-export type MessageRow = Omit<typeof messages.$inferSelect, (typeof MESSAGE_LEFTOVERS)[number]>;
+/** A message's row as the runtime reads it. */
+export type MessageRow = typeof messages.$inferSelect;
 
 /**
  * A cleared Chat or Feedback room's top level (chat-clear.md CHC-03, `conversations.room_cleared_at`): only messages

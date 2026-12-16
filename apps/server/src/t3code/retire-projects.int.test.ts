@@ -1,41 +1,26 @@
 /**
- * The update that removes Projects, Software development, Whombat's council and checklists: its one-time data
- * migration (`0141_retire_projects.sql`) ends only what that work left behind, a `/code` prompt sent as a project
- * before the update is never tried again, what a box rolled back to the release before makes meanwhile never runs after
- * it updates again, the old apps' calls get answers their contracts accept, and the release before can still read and
- * write the database. Postgres because the migration is SQL over the real tables, a retry, a claim and a decision are
- * commits, and the rollback check reads what the migration authority recorded.
+ * What Projects, Software development, Whombat's council and checklists left: the migration that drops it
+ * (`0142_drop_projects.sql`) first ends the retired work a box rolled back from 0141 made meanwhile, deletes the project
+ * chats with what was said in them and nothing else, and drops the tables and columns; a backup from before 0141 is
+ * restored across both migrations; and what stays for old rows and older apps still works: a retired turn is never run
+ * or tried again, old council cards are dropped when read and their search entries written from their own words, and
+ * older apps' retired calls get answers their contracts accept. Postgres because the migrations are SQL over real
+ * tables, a retry, a claim and a failure are commits, and the floors are what the migration authority recorded.
  */
+import { randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { IDLE_EXECUTION, RetryDispatchResponse, T3ThreadUpdate } from '@whombat/core';
-import { and, eq, inArray } from 'drizzle-orm';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { RetryDispatchResponse } from '@whombat/core';
+import { eq, inArray } from 'drizzle-orm';
+import postgres from 'postgres';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { z } from 'zod';
-import { decideApproval } from '../commands/approvals';
-import { updateBurrow } from '../commands/burrows';
 import { defineCommand } from '../commit/types';
+import { loadConfig } from '../config';
 import { BACKFILLS } from '../db/backfills';
 import { evaluateSchema, resolveCompat } from '../db/compat';
-import { MIGRATIONS_FOLDER, readMigrations, readSchemaState } from '../db/migrate';
-import { endRetiredWork } from '../db/retired-work';
-import {
-  accounts,
-  approvals,
-  burrows,
-  catalogConnections,
-  codeProjectThreads,
-  conversations,
-  councils,
-  delegations,
-  dispatches,
-  messages,
-  plans,
-  principals,
-  projects,
-  searchDocuments,
-  t3Watches,
-} from '../db/schema/index';
+import { MIGRATIONS_FOLDER, readMigrations, readSchemaState, runMigrations } from '../db/migrate';
+import { accounts, burrows, dispatches, messages, principals, searchDocuments } from '../db/schema/index';
 import { briefAgent } from '../domain/agent-brief';
 import { postMessage } from '../domain/messages';
 import { tServer } from '../i18n/catalog';
@@ -43,25 +28,21 @@ import { clearLocaleCache } from '../i18n/locale';
 import { ApiError } from '../lib/errors';
 import { chatRootAnswer } from '../managed/chat-root';
 import { loadConversationRow } from '../read/conversations';
-import { loadMessageRow, loadMessages } from '../read/messages';
-import { decidablePendingCount } from '../read/work';
 import { retiredRoutes } from '../routes/retired';
 import { dispatchScopeOf, runInDispatchScope } from '../runtime/dispatch-scope';
 import { recordTurnFailure } from '../runtime/failure';
 import { OLD_PROJECT_BRIEF } from '../runtime/retired';
-import { IDS, TEST_BURROW_ID } from '../seed/test-world';
+import { IDS } from '../seed/test-world';
 import { useTestServer } from '../test/harness';
 import { accountOf, sessionFor } from '../test/tokens';
-import { dispatchWaitsOnPlan, t3ThreadsOf } from './follow';
-import { t3HandoffsOf } from './handoffs';
-import { T3Watcher } from './watch';
 
 const t = useTestServer({ seed: true, app: true });
-const MIGRATION = '0141_retire_projects';
-const CONNECTION = 'cnc_t3_retire';
-const PROJECT_CHAT = 'cnv_old_project_chat';
+const DROP = '0142_drop_projects';
+const RETIRE = '0141_retire_projects';
 const RUNNER = 'rnr_retire';
-/** A brief as the release before wrote it for a `/code` prompt sent as a project. */
+/** A conversation no Whombat has (any more): the project chats went with the drop. */
+const GONE_CHAT = 'cnv_gone_project_chat';
+/** A brief as the release before 0141 wrote it for a `/code` prompt sent as a project. */
 const AS_PROJECT = `${OLD_PROJECT_BRIEF}, with its T3 Code project. Then project_roadmap with one milestone.`;
 /** The person's own prompt that only names a project tool. */
 const OWN_WORDS = 'Rename project_start_date to started_on, and leave project_roadmap as it is.';
@@ -69,11 +50,329 @@ const OWN_WORDS = 'Rename project_start_date to started_on, and leave project_ro
 const db = () => t.services.db;
 let mara = '';
 
-/** The migration's statements, run as the migration authority runs them. */
-async function migrate() {
-  const text = readFileSync(join(MIGRATIONS_FOLDER, `${MIGRATION}.sql`), 'utf8');
-  for (const statement of text.split('--> statement-breakpoint')) await t.services.sql.unsafe(statement);
+/* Databases of their own, migrated up to a migration ------------------------------------------------------------- */
+
+const base = loadConfig().DATABASE_URL;
+const names: string[] = [];
+const pools: postgres.Sql[] = [];
+const all = readMigrations();
+const at = (tag: string) => all.findIndex((m) => m.tag === tag);
+
+async function admin(statement: string) {
+  const conn = postgres(base, { max: 1, onnotice: () => {} });
+  try {
+    await conn.unsafe(statement);
+  } finally {
+    await conn.end({ timeout: 5 });
+  }
 }
+
+/** A new database with the migrations before `tag` applied, as a box running that release (or a restore of its backup). */
+async function databaseBefore(tag: string): Promise<postgres.Sql> {
+  const name = `whombat_test_drop_${randomBytes(5).toString('hex')}`;
+  await admin(`create database "${name}"`);
+  names.push(name);
+  const url = new URL(base);
+  url.pathname = `/${name}`;
+  const sql = postgres(url.toString(), { max: 2, onnotice: () => {} });
+  pools.push(sql);
+  expect(at(tag)).toBeGreaterThan(0);
+  await runMigrations(sql, { upTo: at(tag) });
+  return sql;
+}
+
+afterAll(async () => {
+  for (const p of pools) await p.end({ timeout: 5 }).catch(() => {});
+  for (const n of names) await admin(`drop database if exists "${n}" with (force)`);
+});
+
+/** A Whombat with a person, the assistant, Chat, an old project chat and a T3 Code connection, as rows. */
+const WORLD = `
+  insert into accounts (id, email) values ('acc_mara', 'mara@example.com');
+  insert into burrows (id, name, slug) values ('bur_d', 'Home', 'home');
+  insert into principals (id, burrow_id, kind, name, handle, public_key, fingerprint, secret_key_enc, account_id)
+    values ('prn_mara', 'bur_d', 'person', 'Mara', 'mara', 'pk1', 'fp1', 'sk1', 'acc_mara'),
+           ('prn_dusty', 'bur_d', 'agent', 'Dusty', 'dusty', 'pk2', 'fp2', 'sk2', null);
+  insert into conversations (id, burrow_id, kind, slug, title, task_key)
+    values ('cnv_chat', 'bur_d', 'dm', 'chat', 'Chat', null),
+           ('cnv_project', 'bur_d', 'dm', 'demo-site', 'Demo site', 'code-project:cdp_old1');
+  insert into catalog_connections (id, catalog_id, burrow_id, label, handle, transport, sign_in, base_url)
+    values ('cnc_t3', 't3code', 'bur_d', 'thetitan', 't3', 'mcp', 'password', 'http://t3.invalid');
+`;
+
+const steps = (...states: string[]) =>
+  JSON.stringify(
+    states.map((state, i) => ({
+      id: `s${i}`,
+      title: `Milestone ${i}`,
+      state,
+      stateLabel: state,
+      runId: null,
+      approvalId: null,
+      automationRunId: null,
+      dispatchId: null,
+      note: null,
+      updatedAt: null,
+      refs: { runNumber: null, approvalNumber: null, automationRunNumber: null },
+    })),
+  );
+
+const ids = async (sql: postgres.Sql, table: string, where = 'true') =>
+  (await sql.unsafe<{ id: string }[]>(`select id from ${table} where ${where} order by id`)).map((r) => r.id);
+
+describe('the drop (0142)', () => {
+  it('ends what a rollback left, deletes the project chats and nothing else, drops the rest, and floors at 0141', async () => {
+    const sql = await databaseBefore(DROP);
+    await sql.unsafe(`${WORLD}
+      -- What was said: in Chat and in the project chat, with a reaction, an inbox row, a search entry, a file and a
+      -- read marker each; one more file saved straight into the project chat's Files, and an inbox row linking there.
+      insert into messages (id, burrow_id, conversation_id, author_id, created_at, text, thread_root_id)
+        values ('msg_chat', 'bur_d', 'cnv_chat', 'prn_mara', now(), 'Is the backup done?', null),
+               ('msg_project', 'bur_d', 'cnv_project', 'prn_dusty', now(), 'The menu is fixed.', null),
+               ('msg_project_reply', 'bur_d', 'cnv_project', 'prn_mara', now(), 'Thanks.', 'msg_project');
+      insert into reactions (message_id, principal_id, value, burrow_id)
+        values ('msg_chat', 'prn_dusty', '+1', 'bur_d'), ('msg_project', 'prn_mara', '+1', 'bur_d');
+      insert into notifications (id, burrow_id, principal_id, kind, actor_id, text, link, created_at, message_id)
+        values ('ntf_chat', 'bur_d', 'prn_mara', 'message', 'prn_dusty', 'Done.',
+                '{"type":"message","conversationId":"cnv_chat","messageId":"msg_chat"}', now(), 'msg_chat'),
+               ('ntf_project', 'bur_d', 'prn_mara', 'message', 'prn_dusty', 'Fixed.',
+                '{"type":"message","conversationId":"cnv_project","messageId":"msg_project"}', now(), 'msg_project'),
+               ('ntf_project_room', 'bur_d', 'prn_mara', 'mention', 'prn_dusty', 'Look.',
+                '{"type":"chat","conversationId":"cnv_project"}', now(), null);
+      insert into search_documents (id, burrow_id, type, conversation_id, author_id, text, link, created_at)
+        values ('msg_chat', 'bur_d', 'MESSAGE', 'cnv_chat', 'prn_mara', 'Is the backup done?', '{}', now()),
+               ('msg_project', 'bur_d', 'MESSAGE', 'cnv_project', 'prn_dusty', 'The menu is fixed.', '{}', now());
+      insert into attachments (id, burrow_id, name, content_type, size, url, uploaded_by_id, conversation_id, message_id, filed_at)
+        values ('att_chat', 'bur_d', 'a.png', 'image/png', 1, '/a', 'prn_mara', 'cnv_chat', 'msg_chat', null),
+               ('att_project', 'bur_d', 'b.png', 'image/png', 1, '/b', 'prn_dusty', 'cnv_project', 'msg_project', null),
+               ('att_project_filed', 'bur_d', 'c.png', 'image/png', 1, '/c', 'prn_mara', 'cnv_project', null, now());
+      insert into read_states (conversation_id, principal_id) values ('cnv_chat', 'prn_mara'), ('cnv_project', 'prn_mara');
+      insert into thread_reads (root_id, principal_id, last_read_ord, updated_at)
+        values ('msg_project', 'prn_mara', 1, now());
+
+      -- Asks, plans and schedules in both; a project's roadmap posted in Chat.
+      insert into approvals (id, burrow_id, number, requester_id, action, title, question, conditions, execution,
+                             conversation_id, created_at)
+        values ('apr_chat', 'bur_d', 1, 'prn_dusty', '{}', 'Check', 'May I?', '[]', '{}', 'cnv_chat', now()),
+               ('apr_project', 'bur_d', 2, 'prn_dusty', '{}', 'Merge', 'May I?', '[]', '{}', 'cnv_project', now());
+      insert into plans (id, burrow_id, title, conversation_id, steps)
+        values ('pln_roadmap', 'bur_d', 'Roadmap', 'cnv_chat', '${steps('done', 'active')}'),
+               ('pln_project', 'bur_d', 'Fix the menu', 'cnv_project', '${steps('queued')}'),
+               ('pln_chat', 'bur_d', 'Backups', 'cnv_chat', '${steps('active')}');
+      insert into projects (id, burrow_id, title, plan_id, conversation_id, agent_id, person_id, created_at, updated_at)
+        values ('prj_old', 'bur_d', 'Demo site', 'pln_roadmap', 'cnv_chat', 'prn_dusty', 'prn_mara', now(), now());
+      insert into agent_schedules (id, burrow_id, agent_id, conversation_id, for_account_id, prompt, "when", status,
+                                   anchor_at, created_at, updated_at)
+        values ('sch_project', 'bur_d', 'prn_dusty', 'cnv_project', 'acc_mara', 'Check the build.', '{}', 'active', now(), now(), now()),
+               ('sch_chat', 'bur_d', 'prn_dusty', 'cnv_chat', 'acc_mara', 'Check the backup.', '{}', 'active', now(), now(), now());
+
+      -- Councils, checklists and their watches, as a box rolled back to the release before 0141 makes them again.
+      insert into councils (id, burrow_id, conversation_id, agent_id, connection_id, kind, seats, title, question, stage,
+                            rounds_max, created_at, updated_at)
+        values ('cnl_old', 'bur_d', 'cnv_chat', 'prn_dusty', 'cnc_t3', 'review', '[]', 'Review', 'Right?', 'research', 1, now(), now());
+      insert into delegations (id, burrow_id, conversation_id, agent_id, connection_id, title, stage, at_once, created_at, updated_at)
+        values ('dlg_old', 'bur_d', 'cnv_chat', 'prn_dusty', 'cnc_t3', 'Tidy', 'working', 2, now(), now());
+      insert into delegation_tasks (id, delegation_id, burrow_id, position, title, brief, state, created_at)
+        values ('dlt_old', 'dlg_old', 'bur_d', 0, 'Footer', 'Tidy the footer.', 'working', now());
+      insert into dispatches (id, burrow_id, agent_id, trigger, conversation_id, state, created_at, error, lease_expires_at, usage)
+        values ('dsp_council_failed', 'bur_d', 'prn_dusty', 't3_thread', 'cnv_chat', 'failed', now(), null, null, null),
+               ('dsp_council_wake', 'bur_d', 'prn_dusty', 't3_thread', 'cnv_chat', 'queued', now(), null, null, null),
+               ('dsp_shared_wake', 'bur_d', 'prn_dusty', 't3_thread', 'cnv_chat', 'queued', now(), null, null, null),
+               ('dsp_handed_wake', 'bur_d', 'prn_dusty', 't3_thread', 'cnv_chat', 'running', now(), null, now() + interval '10 minutes', null),
+               ('dsp_task_wake', 'bur_d', 'prn_dusty', 't3_thread', 'cnv_chat', 'queued', now(), null, null, null),
+               ('dsp_chat', 'bur_d', 'prn_dusty', 'dm', 'cnv_chat', 'queued', now(), null, null, null),
+               ('dsp_project', 'bur_d', 'prn_dusty', 'dm', 'cnv_project', 'queued', now(), null, null, null),
+               ('dsp_project_done', 'bur_d', 'prn_dusty', 'dm', 'cnv_project', 'done', now(), null, null,
+                '{"inputTokens":10,"outputTokens":5}');
+      insert into dispatches (id, burrow_id, agent_id, trigger, conversation_id, state, created_at, retry_of_id)
+        values ('dsp_council_retry', 'bur_d', 'prn_dusty', 'retry', 'cnv_chat', 'queued', now(), 'dsp_council_failed');
+      insert into t3_watches (burrow_id, connection_id, thread_id, title, conversation_id, agent_id, armed_at, dispatch_id,
+                              council_id, delegation_task_id, handed)
+        values ('bur_d', 'cnc_t3', 'mcp:council', 'Review', 'cnv_chat', 'prn_dusty', now(), 'dsp_council_failed', 'cnl_old', null, false),
+               ('bur_d', 'cnc_t3', 'mcp:council-wake', 'Review', 'cnv_chat', 'prn_dusty', now(), 'dsp_council_wake', 'cnl_old', null, false),
+               ('bur_d', 'cnc_t3', 'mcp:council-shared', 'Review', 'cnv_chat', 'prn_dusty', now(), 'dsp_shared_wake', 'cnl_old', null, false),
+               ('bur_d', 'cnc_t3', 'mcp:kept', 'Fix', 'cnv_chat', 'prn_dusty', now(), 'dsp_shared_wake', null, null, false),
+               ('bur_d', 'cnc_t3', 'mcp:handed', 'Theirs', 'cnv_chat', 'prn_dusty', now(), 'dsp_handed_wake', null, null, true),
+               ('bur_d', 'cnc_t3', 'mcp:task', 'Footer', 'cnv_chat', 'prn_dusty', now(), 'dsp_task_wake', null, 'dlt_old', false),
+               ('bur_d', 'cnc_t3', 'mcp:project', 'Menu', 'cnv_project', 'prn_dusty', now(), null, null, null, false);
+
+      -- The Projects place's own rows, and the leftovers on tables that stay.
+      insert into code_projects (id, burrow_id, connection_id, t3_project_id, name, chat_conversation_id, last_seen_at,
+                                 created_at, updated_at)
+        values ('cdp_old1', 'bur_d', 'cnc_t3', 'p1', 'Demo site', 'cnv_project', now(), now(), now());
+      insert into code_project_threads (connection_id, thread_id, burrow_id, code_project_id, t3_project_id, origin, state,
+                                        handed_at, first_seen_at, updated_at)
+        values ('cnc_t3', 'mcp:mine', 'bur_d', 'cdp_old1', 'p1', 'whombat', 'handed', now(), now(), now());
+      insert into code_project_settles (connection_id, thread_id, burrow_id, code_project_id, title, origin, why, source, mode, at)
+        values ('cnc_t3', 'mcp:settled', 'bur_d', 'cdp_old1', 'Done', 'whombat', 'landed', 'watcher', 'settled', now());
+      update burrows set projects = true, software = true where id = 'bur_d';
+    `);
+
+    const result = await runMigrations(sql);
+    expect(result.applied).toEqual([DROP]);
+    expect(result.backfilled).toEqual(['retired_card_search_again']);
+    expect(result.check.verdict).toBe('current');
+
+    // The work a rollback left ends: retired wakes and what goes back to them, never a wake a kept watch needs.
+    const turns = new Map(
+      (
+        await sql<{ id: string; state: string; error: string | null; lease: Date | null }[]>`
+          select id, state, error, lease_expires_at as lease from dispatches`
+      ).map((r) => [r.id, r]),
+    );
+    expect(turns.get('dsp_council_failed')).toMatchObject({ state: 'failed', error: 'retired' });
+    for (const id of [
+      'dsp_council_wake',
+      'dsp_council_retry',
+      'dsp_handed_wake',
+      'dsp_task_wake',
+      'dsp_project',
+    ])
+      expect(turns.get(id), id).toMatchObject({ state: 'cancelled', error: 'retired', lease: null });
+    expect(turns.get('dsp_shared_wake')).toMatchObject({ state: 'queued', error: null });
+    expect(turns.get('dsp_chat')).toMatchObject({ state: 'queued' });
+    // A turn of the project chat stays, with what it used: Spend counts it as before.
+    expect(turns.get('dsp_project_done')).toMatchObject({ state: 'done' });
+    expect(
+      (await sql<{ thread: string }[]>`select thread_id as thread from t3_watches order by 1`).map(
+        (r) => r.thread,
+      ),
+    ).toEqual(['mcp:kept']);
+    const plan = async (id: string) =>
+      (
+        await sql<
+          { s: string[] }[]
+        >`select array(select x ->> 'state' from jsonb_array_elements(steps) x) as s
+        from plans where id = ${id}`
+      )[0]?.s;
+    expect(await plan('pln_roadmap')).toEqual(['done', 'cancelled']);
+    expect(await plan('pln_project')).toEqual(['cancelled']);
+    expect(await plan('pln_chat')).toEqual(['active']);
+
+    // The project chat is gone with what was said in it; Chat keeps everything.
+    expect(await ids(sql, 'conversations')).toEqual(['cnv_chat']);
+    expect(await ids(sql, 'messages')).toEqual(['msg_chat']);
+    expect(await sql`select message_id from reactions`).toEqual([{ message_id: 'msg_chat' }]);
+    expect(await ids(sql, 'notifications')).toEqual(['ntf_chat']);
+    expect(await ids(sql, 'search_documents')).toEqual(['msg_chat']);
+    expect(await ids(sql, 'attachments')).toEqual(['att_chat']);
+    expect(await sql`select conversation_id from read_states`).toEqual([{ conversation_id: 'cnv_chat' }]);
+    expect(await sql`select root_id from thread_reads`).toEqual([]);
+    // What the rest of Whombat keeps of work done there stays, ended: the ask with its number, the schedule.
+    expect(await sql`select id, state from approvals order by id`).toEqual([
+      { id: 'apr_chat', state: 'pending' },
+      { id: 'apr_project', state: 'declined' },
+    ]);
+    expect(await sql`select id, status from agent_schedules order by id`).toEqual([
+      { id: 'sch_chat', status: 'active' },
+      { id: 'sch_project', status: 'ended' },
+    ]);
+
+    // The tables and columns are gone; who started a thread, and what was settled, stay.
+    const gone = await sql<{ name: string }[]>`
+      select table_name as name from information_schema.tables where table_schema = 'public' and table_name in ${sql(
+        [
+          'projects',
+          'project_launches',
+          'project_shots',
+          'councils',
+          'council_members',
+          'council_shots',
+          'council_setups',
+          'delegations',
+          'delegation_tasks',
+          'delegation_shots',
+          'code_projects',
+          'repo_changes',
+          'repo_days',
+          'project_visits',
+          'project_morning',
+        ],
+      )}`;
+    expect(gone).toEqual([]);
+    const dropped = [
+      ...['projects', 'software', 'software_setup'].map((c) => `burrows.${c}`),
+      ...['moved_card', 'earlier_card'].map((c) => `messages.${c}`),
+      ...['council_id', 'delegation_task_id', 'handed'].map((c) => `t3_watches.${c}`),
+      'code_project_settles.code_project_id',
+      ...[
+        'code_project_id',
+        'state',
+        'handed_at',
+        'handed_by',
+        'handed_how',
+        'taken_back_at',
+        'sends',
+        'work_kind',
+        'quiet_reason',
+        'quiet_since',
+        'settle_look_at',
+      ].map((c) => `code_project_threads.${c}`),
+    ];
+    const columns = await sql<{ name: string }[]>`
+      select table_name || '.' || column_name as name from information_schema.columns
+       where table_schema = 'public' and table_name || '.' || column_name in ${sql(dropped)}`;
+    expect(columns).toEqual([]);
+    expect(await sql`select thread_id, origin from code_project_threads`).toEqual([
+      { thread_id: 'mcp:mine', origin: 'whombat' },
+    ]);
+    expect(await sql`select thread_id from code_project_settles`).toEqual([{ thread_id: 'mcp:settled' }]);
+    await expect(
+      sql`insert into code_project_threads (connection_id, thread_id, burrow_id, origin, first_seen_at, updated_at)
+          values ('cnc_t3', 'mcp:odd', 'bur_d', 'somebody', now(), now())`,
+    ).rejects.toMatchObject({ constraint_name: 'code_project_threads_origin' });
+
+    // Floors at 0141: the release before (0141) reads and writes the database; the one before 0141 is refused.
+    const manifest = () => JSON.parse(readFileSync(join(MIGRATIONS_FOLDER, 'compat.json'), 'utf8'));
+    const binaryWithout = (tags: string[]) => {
+      const m = manifest();
+      for (const tag of tags) delete m.migrations[tag];
+      return resolveCompat(
+        m,
+        all.filter((x) => !tags.includes(x.tag)),
+      );
+    };
+    const state = await readSchemaState(sql);
+    expect(evaluateSchema(state, binaryWithout([DROP]))).toMatchObject({
+      verdict: 'newer_compatible',
+      access: 'read-write',
+    });
+    expect(evaluateSchema(state, binaryWithout([DROP, RETIRE]))).toMatchObject({ access: 'none' });
+  });
+
+  it('restores a backup from before 0141 across both migrations, its backfills run after them', async () => {
+    // A restore rebuilds the backup's schema first, then loads its rows.
+    const sql = await databaseBefore(RETIRE);
+    await sql.unsafe(`${WORLD}
+      insert into messages (id, burrow_id, conversation_id, author_id, created_at, text, card)
+        values ('msg_council', 'bur_d', 'cnv_chat', 'prn_dusty', now(), 'The council agreed.',
+                '{"kind":"council","title":"Review the buttons","note":"Three agreed.","tasks":[]}'),
+               ('msg_plain', 'bur_d', 'cnv_chat', 'prn_mara', now(), 'Lunch at noon.', null),
+               ('msg_project', 'bur_d', 'cnv_project', 'prn_dusty', now(), 'The menu is fixed.', null);
+      insert into search_documents (id, burrow_id, type, conversation_id, author_id, text, link, created_at)
+        values ('msg_council', 'bur_d', 'MESSAGE', 'cnv_chat', 'prn_dusty', 'The council agreed. Review the buttons', '{}', now()),
+               ('msg_plain', 'bur_d', 'MESSAGE', 'cnv_chat', 'prn_mara', 'Lunch at noon.', '{}', now()),
+               ('msg_project', 'bur_d', 'MESSAGE', 'cnv_project', 'prn_dusty', 'The menu is fixed.', '{}', now());
+      insert into projects (id, burrow_id, title, conversation_id, agent_id, person_id, state, created_at, updated_at)
+        values ('prj_old', 'bur_d', 'Demo site', 'cnv_project', 'prn_dusty', 'prn_mara', 'running', now(), now());
+    `);
+
+    // No checkpoint: nothing that may run on the database uses what goes.
+    const result = await runMigrations(sql);
+    expect(result.applied).toEqual([RETIRE, DROP]);
+    expect(result.backfilled.sort()).toEqual(['retired_card_search', 'retired_card_search_again']);
+    expect(result.check.verdict).toBe('current');
+    expect(await ids(sql, 'conversations')).toEqual(['cnv_chat']);
+    expect(await ids(sql, 'messages')).toEqual(['msg_council', 'msg_plain']);
+    expect(await sql`select id, text from search_documents order by id`).toEqual([
+      { id: 'msg_council', text: 'The council agreed.' },
+      { id: 'msg_plain', text: 'Lunch at noon.' },
+    ]);
+    expect(await sql`select to_regclass('projects') as there`).toEqual([{ there: null }]);
+  });
+});
+
+/* The running server ------------------------------------------------------------------------------------------------ */
 
 /** A message of Mara's in her chat with Dusty, with the brief Whombat gave Dusty with it. */
 const briefed = defineCommand({
@@ -113,78 +412,19 @@ async function turn(over: Partial<typeof dispatches.$inferInsert> = {}): Promise
   return id;
 }
 
-async function watch(threadId: string, over: Partial<typeof t3Watches.$inferInsert> = {}) {
-  await db()
-    .insert(t3Watches)
-    .values({
-      burrowId: t.burrowId,
-      connectionId: CONNECTION,
-      threadId,
-      title: `Dusty - ${threadId}`,
-      conversationId: IDS.dmDusty,
-      agentId: IDS.dusty,
-      personId: IDS.mara,
-      armedAt: new Date(),
-      ...over,
-    });
-}
-
-/** Marks a watch as the release before marked a council's member: inserts leave that column out, as the runtime does. */
-const ofCouncil = (threadId: string) =>
-  t.services.sql`update t3_watches set council_id = 'cnl_old1' where thread_id = ${threadId}`;
-
-/** Something the assistant asked, waiting for the person, in `conversationId`. */
-let asks = 9000;
-async function ask(conversationId: string): Promise<number> {
-  const number = ++asks;
-  await db()
-    .insert(approvals)
-    .values({
-      id: `apr_retire_${number}`,
-      burrowId: t.burrowId,
-      number,
-      requesterId: IDS.dusty,
-      keyId: 'connections.read',
-      action: { type: 'custom', params: { name: 'Check', keyId: 'connections.read', data: {} } },
-      title: 'Check the build',
-      question: 'May I check the build?',
-      conditions: [
-        { id: 'person', kind: 'person_approves', label: 'Mara', met: false, approverIds: [IDS.mara] },
-      ],
-      execution: IDLE_EXECUTION,
-      conversationId,
-      createdAt: new Date(),
-    });
-  return number;
-}
-
-const approvalOf = async (number: number) =>
-  (
-    await db()
-      .select()
-      .from(approvals)
-      .where(and(eq(approvals.burrowId, t.burrowId), eq(approvals.number, number)))
-  )[0];
-
 const stateOf = async (id: string) =>
   (await db().select({ state: dispatches.state }).from(dispatches).where(eq(dispatches.id, id)))[0]?.state;
 
 const turnOf = async (id: string) => (await db().select().from(dispatches).where(eq(dispatches.id, id)))[0];
 
-const watchedThreads = async () =>
-  (await db().select({ threadId: t3Watches.threadId }).from(t3Watches)).map((r) => r.threadId).sort();
-
-/** A card of Whombat's own council or of a checklist, as the release before wrote it. */
-const card = (kind: string, title: string) => ({ kind, title, note: 'Three agreed.', tasks: [] }) as never;
-
-/** A message of Dusty's in Mara's chat, with `card`. */
-async function cardMessage(id: string, text: string, withCard: unknown) {
+/** A message of Dusty's in Mara's chat, with a card of Whombat's own council or of a checklist. */
+async function cardMessage(id: string, text: string, kind: string | null) {
   await db()
     .insert(messages)
     .values({
       id,
       text,
-      card: withCard as never,
+      card: (kind ? { kind, title: 'Review the buttons', note: 'Three agreed.', tasks: [] } : null) as never,
       burrowId: t.burrowId,
       conversationId: IDS.dmDusty,
       authorId: IDS.dusty,
@@ -192,249 +432,13 @@ async function cardMessage(id: string, text: string, withCard: unknown) {
     });
 }
 
-/** The search entry of message `id`, with `text`. */
-const entry = (id: string, text: string) => ({
-  id,
-  burrowId: t.burrowId,
-  type: 'MESSAGE' as const,
-  conversationId: IDS.dmDusty,
-  authorId: IDS.dusty,
-  text,
-  link: { type: 'message', conversationId: IDS.dmDusty, messageId: id } as never,
-  createdAt: new Date(),
-});
-
 const entryText = async (id: string) =>
   (
     await db().select({ text: searchDocuments.text }).from(searchDocuments).where(eq(searchDocuments.id, id))
   )[0]?.text;
 
-const step = (id: string, state: 'done' | 'active' | 'queued', stateLabel: string) => ({
-  id,
-  title: `Milestone ${id}`,
-  state,
-  stateLabel,
-  runId: null,
-  approvalId: null,
-  automationRunId: null,
-  dispatchId: null,
-  note: null,
-  updatedAt: null,
-  refs: { runNumber: null, approvalNumber: null, automationRunNumber: null },
-});
-
 beforeAll(async () => {
   mara = await accountOf(t.services, IDS.mara);
-  const now = new Date();
-  await db().insert(catalogConnections).values({
-    id: CONNECTION,
-    burrowId: t.burrowId,
-    catalogId: 't3code',
-    label: 'thetitan',
-    handle: 't3',
-    transport: 'mcp',
-    signIn: 'password',
-    baseUrl: 'http://t3.invalid',
-  });
-  await db().insert(conversations).values({
-    id: PROJECT_CHAT,
-    burrowId: t.burrowId,
-    kind: 'dm',
-    slug: 'old-project-chat',
-    title: 'Demo site',
-    taskKey: 'code-project:cdp_old1',
-  });
-  await db()
-    .insert(councils)
-    .values({
-      id: 'cnl_old1',
-      burrowId: t.burrowId,
-      conversationId: IDS.dmDusty,
-      agentId: IDS.dusty,
-      connectionId: CONNECTION,
-      kind: 'review' as never,
-      seats: [],
-      title: 'Review the buttons',
-      question: 'Are the buttons right?',
-      stage: 'research' as never,
-      roundsMax: 1,
-      createdAt: now,
-      updatedAt: now,
-    });
-  await db().insert(delegations).values({
-    id: 'dlg_old1',
-    burrowId: t.burrowId,
-    conversationId: IDS.dmDusty,
-    agentId: IDS.dusty,
-    connectionId: CONNECTION,
-    title: 'Tidy the footer',
-    stage: 'working',
-    atOnce: 2,
-    createdAt: now,
-    updatedAt: now,
-  });
-});
-
-describe('the one-time migration', () => {
-  it('stops only what retired work left: mixed watches, their wakes, retired turns and old /code projects', async () => {
-    // A wake only a handed-over thread needs, and one a council's thread shares with an ordinary hand-over.
-    const retiredWake = await turn({ trigger: 't3_thread' });
-    const sharedWake = await turn({ trigger: 't3_thread' });
-    await watch('mcp:handed', { dispatchId: retiredWake });
-    await watch('mcp:council', { dispatchId: sharedWake });
-    // Inserts leave the retired columns out, as the runtime does: the release before wrote them.
-    await t.services.sql`update t3_watches set handed = true where thread_id = 'mcp:handed'`;
-    await t.services.sql`update t3_watches set council_id = 'cnl_old1' where thread_id = 'mcp:council'`;
-    await watch('mcp:ordinary', { dispatchId: sharedWake });
-    await watch('mcp:project-chat', { conversationId: PROJECT_CHAT });
-    await watch('mcp:kept');
-    // A wake only a council's thread asked for that failed, its Try again and the turn it carried on as after a usage
-    // limit; and an ordinary wake that failed, with its Try again.
-    const failedWake = await turn({ trigger: 't3_thread', state: 'failed' });
-    await watch('mcp:council-failed', { dispatchId: failedWake });
-    await ofCouncil('mcp:council-failed');
-    const wakeRetry = await turn({ trigger: 'retry', retryOfId: failedWake });
-    const wakeCarried = await turn({
-      trigger: 't3_thread',
-      retryOfId: failedWake,
-      requeuedFor: 'usage_limit',
-    });
-    const keptFailed = await turn({ trigger: 't3_thread', state: 'failed' });
-    await watch('mcp:kept-failed', { dispatchId: keptFailed });
-    const keptRetry = await turn({ trigger: 'retry', retryOfId: keptFailed });
-    // Turns of retired kinds, one in a project chat, and `/code` prompts sent before the update.
-    const councilTurn = await turn({ trigger: 'council' });
-    const readingTurn = await turn({ trigger: 'code_kinds', state: 'claimed' });
-    const projectChatTurn = await turn({ conversationId: PROJECT_CHAT });
-    const asProject = await briefedMessage('/code Fix the login', AS_PROJECT);
-    const oldCode = await turn({ messageId: asProject });
-    const asJob = await briefedMessage('/code Fix the logout', 'Hand this to T3 Code with t3_thread_launch.');
-    const plainCode = await turn({ messageId: asJob });
-    // The person's own prompt names project tools without being one the release before sent as a project.
-    const ownPrompt = await turn({ messageId: await briefedMessage('/code Rename the field', OWN_WORDS) });
-    const tracker = await turn({ trigger: 'automation' });
-    const finished = await turn({ trigger: 'council', state: 'done' });
-    // Try again on a council's turn, and on that try: a retry's own kind is `retry`.
-    const retried = await turn({ trigger: 'retry', retryOfId: finished, state: 'failed' });
-    const retriedAgain = await turn({ trigger: 'retry', retryOfId: retried });
-    // Asked in a project's chat, and asked in Chat.
-    const projectAsk = await ask(PROJECT_CHAT);
-    const chatAsk = await ask(IDS.dmDusty);
-    // A thread the person handed over, and one Dusty only shows.
-    await db()
-      .insert(codeProjectThreads)
-      .values([
-        {
-          connectionId: CONNECTION,
-          threadId: 'mcp:handed',
-          burrowId: t.burrowId,
-          origin: 'person',
-          firstSeenAt: new Date(),
-          updatedAt: new Date(),
-        },
-        {
-          connectionId: CONNECTION,
-          threadId: 'mcp:shown',
-          burrowId: t.burrowId,
-          origin: 'person',
-          firstSeenAt: new Date(),
-          updatedAt: new Date(),
-        },
-      ]);
-    await t.services
-      .sql`update code_project_threads set state = 'handed', handed_at = now() where thread_id = 'mcp:handed'`;
-    // A project's roadmap, and a plan that is no project's.
-    await db()
-      .insert(plans)
-      .values([
-        {
-          id: 'pln_roadmap',
-          burrowId: t.burrowId,
-          title: 'Roadmap',
-          conversationId: IDS.dmDusty,
-          steps: [step('a', 'done', 'Done'), step('b', 'active', 'In progress'), step('c', 'queued', 'Next')],
-        },
-        {
-          id: 'pln_other',
-          burrowId: t.burrowId,
-          title: 'Move the office',
-          conversationId: IDS.dmDusty,
-          steps: [step('a', 'active', 'In progress')],
-        },
-      ]);
-    await db().insert(projects).values({
-      id: 'prj_old1',
-      burrowId: t.burrowId,
-      title: 'Demo site',
-      planId: 'pln_roadmap',
-      conversationId: IDS.dmDusty,
-      agentId: IDS.dusty,
-      personId: IDS.mara,
-      createdAt: new Date(),
-      updatedAt: new Date(),
-    });
-
-    await migrate();
-
-    expect(await watchedThreads()).toEqual(['mcp:kept', 'mcp:kept-failed', 'mcp:ordinary']);
-    expect(await stateOf(retiredWake)).toBe('cancelled');
-    expect(await stateOf(sharedWake)).toBe('queued');
-    for (const id of [
-      councilTurn,
-      readingTurn,
-      projectChatTurn,
-      oldCode,
-      retriedAgain,
-      wakeRetry,
-      wakeCarried,
-    ])
-      expect(await stateOf(id)).toBe('cancelled');
-    for (const id of [plainCode, ownPrompt, tracker, keptRetry]) expect(await stateOf(id)).toBe('queued');
-    // The failed wake keeps the mark that says whose it was, now that its watch is gone; the kept one has none.
-    expect(await turnOf(failedWake)).toMatchObject({ state: 'failed', error: 'retired' });
-    expect(await turnOf(keptFailed)).toMatchObject({ state: 'failed', error: null });
-    expect(await stateOf(finished)).toBe('done');
-    // What the release before would carry on, were it run again, has ended: nothing of it starts there.
-    expect((await db().select().from(projects).where(eq(projects.id, 'prj_old1')))[0]).toMatchObject({
-      state: 'withdrawn',
-      endedAt: expect.any(Date),
-    });
-    expect((await db().select().from(councils).where(eq(councils.id, 'cnl_old1')))[0]).toMatchObject({
-      state: 'stopped',
-      endedAt: expect.any(Date),
-    });
-    expect((await db().select().from(delegations).where(eq(delegations.id, 'dlg_old1')))[0]).toMatchObject({
-      stage: 'stopped',
-      endedAt: expect.any(Date),
-    });
-    expect(await approvalOf(projectAsk)).toMatchObject({
-      state: 'declined',
-      decidedById: IDS.dusty,
-      decidedAt: expect.any(Date),
-    });
-    expect(await approvalOf(chatAsk)).toMatchObject({ state: 'pending', decidedAt: null });
-    const threads = await t.services.sql<{ state: string }[]>`
-      select state from code_project_threads where connection_id = ${CONNECTION}`;
-    expect(threads.map((r) => r.state)).toEqual(['shown', 'shown']);
-    const [roadmap, other] = await Promise.all(
-      ['pln_roadmap', 'pln_other'].map(
-        async (id) => (await db().select().from(plans).where(eq(plans.id, id)))[0],
-      ),
-    );
-    expect(roadmap?.steps.map((s) => s.state)).toEqual(['done', 'cancelled', 'cancelled']);
-    expect(other?.steps.map((s) => s.state)).toEqual(['active']);
-
-    // Running it again changes nothing: the surviving work stays as it is.
-    await migrate();
-    expect(await watchedThreads()).toEqual(['mcp:kept', 'mcp:kept-failed', 'mcp:ordinary']);
-    for (const id of [sharedWake, plainCode, ownPrompt, tracker, keptRetry])
-      expect(await stateOf(id)).toBe('queued');
-    await db()
-      .update(dispatches)
-      .set({ state: 'done' })
-      .where(inArray(dispatches.id, [sharedWake, plainCode, ownPrompt, tracker, keptRetry]));
-    await db().update(approvals).set({ state: 'declined' }).where(eq(approvals.number, chatAsk));
-  });
 });
 
 describe('after the update', () => {
@@ -462,57 +466,34 @@ describe('after the update', () => {
     });
   }
 
-  it('never tries an old /code prompt sent as a project again, nor a retired kind of turn; a /code job still is', async () => {
-    const asProject = await briefedMessage('/code Add dark mode', AS_PROJECT);
-    const oldCode = await failed(asProject);
+  it('never tries retired work again: its kinds, its marked wakes, chats that are gone, old /code projects', async () => {
+    const oldCode = await failed(await briefedMessage('/code Add dark mode', AS_PROJECT));
     const council = await failed(null, { trigger: 'council' });
-    // A Try again on a council's turn that failed too, and a turn in a project's chat.
     const councilRetry = await failed(null, { trigger: 'retry', retryOfId: council });
-    const inProjectChat = await failed(null, { conversationId: PROJECT_CHAT });
-    for (const id of [oldCode, council, councilRetry, inProjectChat]) {
+    const inGoneChat = await failed(null, { conversationId: GONE_CHAT });
+    // A wake the migrations marked as retired work's.
+    const markedWake = await failed(null, { trigger: 't3_thread', error: 'retired' });
+    for (const id of [oldCode, council, councilRetry, inGoneChat, markedWake]) {
       const res = await retry(id);
-      expect(res.statusCode).toBe(409);
+      expect(res.statusCode, id).toBe(409);
       expect(res.json()).toMatchObject({ error: { code: 'conflict' } });
     }
     const tried = await db()
       .select({ id: dispatches.id })
       .from(dispatches)
-      .where(inArray(dispatches.retryOfId, [oldCode, council, councilRetry, inProjectChat]));
+      .where(inArray(dispatches.retryOfId, [oldCode, council, councilRetry, inGoneChat, markedWake]));
     expect(tried.filter((r) => r.id !== councilRetry)).toEqual([]);
 
-    // A wake only a council's thread asked for: refused while its watch is there, and once the start's clean-up took the
-    // watch away. A wake an ordinary hand-over asked for is tried again.
-    const councilWake = await failed(null, { trigger: 't3_thread' });
-    await watch('mcp:council-wake', { dispatchId: councilWake });
-    await ofCouncil('mcp:council-wake');
-    expect((await retry(councilWake)).statusCode).toBe(409);
-    await endRetiredWork(t.services);
-    expect((await retry(councilWake)).statusCode).toBe(409);
-    expect(await db().select().from(dispatches).where(eq(dispatches.retryOfId, councilWake))).toEqual([]);
-    const keptWake = await failed(null, { trigger: 't3_thread' });
-    await watch('mcp:kept-wake', { dispatchId: keptWake });
-    const keptRetry = await retry(keptWake);
-    expect(keptRetry.statusCode, keptRetry.body).toBe(200);
-    await db()
-      .update(dispatches)
-      .set({ state: 'done' })
-      .where(eq(dispatches.id, RetryDispatchResponse.parse(keptRetry.json()).dispatchId));
-    await db().delete(t3Watches).where(eq(t3Watches.threadId, 'mcp:kept-wake'));
-
-    // An ordinary turn whose error reads as the mark the start-up leaves: the mark counts only in a chain that began as a
-    // wake, so it is tried again, and the start-up leaves that try queued.
+    // The mark counts only in a chain that began as a wake: an ordinary turn whose error reads the same is tried again,
+    // and so are a wake without it, a /code job, and a prompt of the person's own that only names project tools.
     const ordinary = await failed(null, { error: 'retired' });
-    const ordinaryRetry = await retry(ordinary);
-    expect(ordinaryRetry.statusCode, ordinaryRetry.body).toBe(200);
-    const ordinaryAgain = RetryDispatchResponse.parse(ordinaryRetry.json()).dispatchId;
-    await endRetiredWork(t.services);
-    expect(await stateOf(ordinaryAgain)).toBe('queued');
-    await db().update(dispatches).set({ state: 'done' }).where(eq(dispatches.id, ordinaryAgain));
-
-    // A /code job, and a prompt of the person's own that only names project tools, are tried again.
-    for (const brief of ['Hand this to T3 Code with t3_thread_launch.', OWN_WORDS]) {
-      const job = await failed(await briefedMessage('/code Add light mode', brief));
-      const res = await retry(job);
+    const wake = await failed(null, { trigger: 't3_thread' });
+    const job = await failed(
+      await briefedMessage('/code Add light mode', 'Hand this to T3 Code with t3_thread_launch.'),
+    );
+    const own = await failed(await briefedMessage('/code Rename it', OWN_WORDS));
+    for (const id of [ordinary, wake, job, own]) {
+      const res = await retry(id);
       expect(res.statusCode, res.body).toBe(200);
       const again = RetryDispatchResponse.parse(res.json()).dispatchId;
       expect(await stateOf(again)).toBe('queued');
@@ -520,8 +501,44 @@ describe('after the update', () => {
     }
   });
 
-  it('records a failure in a project’s chat without a word there, and carries nothing on after a limit', async () => {
-    const id = await turn({ conversationId: PROJECT_CHAT, state: 'failed' });
+  it('ends at the claim what an older release queued for retired work, and a wake that goes back to a marked one', async () => {
+    // What the tests before left queued (the turns their messages started) doesn't stand in the claim's way.
+    await db().update(dispatches).set({ state: 'done' }).where(eq(dispatches.state, 'queued'));
+    // The marked wake in a thread of its own, so the turn carried on after a limit isn't one a newer turn replaced.
+    const markedWake = await turn({
+      trigger: 't3_thread',
+      state: 'failed',
+      error: 'retired',
+      threadRootId: 'msg_carried',
+    });
+    const queued = [
+      await turn({ trigger: 'council' }),
+      await turn({ trigger: 'code_kinds' }),
+      await turn({ trigger: 'retry', retryOfId: markedWake }),
+      await turn({
+        trigger: 't3_thread',
+        retryOfId: markedWake,
+        threadRootId: 'msg_carried',
+        requeuedFor: 'usage_limit',
+      }),
+      await turn({ conversationId: GONE_CHAT }),
+      await turn({ messageId: await briefedMessage('/code Fix the menu', AS_PROJECT) }),
+    ];
+    // A turn in a thread waits behind the chat's own turns: the second claim reaches it.
+    for (let i = 0; i < 2; i++) expect(await t.services.runtime.claimOne(RUNNER, ['claude'])).toBeNull();
+    for (const id of queued)
+      expect(await turnOf(id), id).toMatchObject({ state: 'cancelled', error: 'retired' });
+    // An ordinary turn is claimed.
+    const kept = await turn();
+    expect(await t.services.runtime.claimOne(RUNNER, ['claude'])).toMatchObject({
+      id: kept,
+      state: 'claimed',
+    });
+    await db().update(dispatches).set({ state: 'done' }).where(eq(dispatches.id, kept));
+  });
+
+  it('records a failure in a chat that is gone without a word, and carries nothing on after a limit', async () => {
+    const id = await turn({ conversationId: GONE_CHAT, state: 'failed' });
     const [row] = await db().select().from(dispatches).where(eq(dispatches.id, id));
     if (!row) throw new Error('no turn');
     const res = await runInDispatchScope(dispatchScopeOf(row), () =>
@@ -534,7 +551,6 @@ describe('after the update', () => {
     );
     expect(res).toMatchObject({ status: 'ok', result: { code: 'usage_limit', messageId: null } });
     expect(await db().select().from(dispatches).where(eq(dispatches.retryOfId, id))).toEqual([]);
-    expect(await db().select().from(messages).where(eq(messages.conversationId, PROJECT_CHAT))).toEqual([]);
   });
 
   it('says nothing in Chat when a turn of retired work fails there', async () => {
@@ -560,41 +576,8 @@ describe('after the update', () => {
     expect(after).toHaveLength(before.length);
   });
 
-  it('lets the person clear an ask left in a project’s chat, never run it, and counts it nowhere', async () => {
-    const viewer = { id: IDS.mara, kind: 'person' as const };
-    const before = await decidablePendingCount(db(), t.burrowId, viewer);
-    const number = await ask(PROJECT_CHAT);
-    expect(await decidablePendingCount(db(), t.burrowId, viewer)).toBe(before);
-    await expect(t.commit(IDS.mara, decideApproval, { number, decision: 'approve' })).rejects.toMatchObject({
-      code: 'conflict',
-    });
-    expect(await approvalOf(number)).toMatchObject({ state: 'pending' });
-    expect(await t.commit(IDS.mara, decideApproval, { number, decision: 'decline' })).toMatchObject({
-      status: 'ok',
-    });
-    expect(await approvalOf(number)).toMatchObject({ state: 'declined', decidedById: IDS.mara });
-    // Nothing is said in the hidden chat, and nobody is woken there.
-    expect(await db().select().from(messages).where(eq(messages.conversationId, PROJECT_CHAT))).toEqual([]);
-    expect(
-      await db()
-        .select()
-        .from(dispatches)
-        .where(and(eq(dispatches.conversationId, PROJECT_CHAT), eq(dispatches.state, 'queued'))),
-    ).toEqual([]);
-  });
-
   it('drops a council’s card from a thread read on the root socket, keeping the message’s words', async () => {
-    await db()
-      .insert(messages)
-      .values({
-        id: 'msg_old_council',
-        burrowId: t.burrowId,
-        conversationId: IDS.dmDusty,
-        authorId: IDS.dusty,
-        createdAt: new Date(),
-        text: 'The council agreed.',
-        card: { kind: 'council', councilId: 'cnl_old1' } as never,
-      });
+    await cardMessage('msg_old_council', 'The council agreed.', 'council');
     const res = await chatRootAnswer(t.services, 'GET', ['threads', 'msg_old_council']);
     expect(res.status).toBe(200);
     const body = res.body as { messages: { id: string; text: string; card: unknown }[] };
@@ -669,189 +652,31 @@ describe('after the update', () => {
     }
   });
 
-  it('ends what the release before made after the update, once the box runs this one again', async () => {
-    // What the tests before left queued (the turns their messages started) doesn't stand in the claim's way.
-    await db().update(dispatches).set({ state: 'done' }).where(eq(dispatches.state, 'queued'));
-    // As a box rolled back to the release before writes them: watches of a council, a hand-over in the Projects place
-    // and a project chat, each with the wake it asked for (the council's already at work), and one ordinary hand-over
-    // with its own.
-    const councilWake = await turn({
-      trigger: 't3_thread',
-      state: 'running',
-      claimedAt: new Date(),
-      leaseExpiresAt: new Date(Date.now() + 600_000),
-    });
-    const handedWake = await turn({ trigger: 't3_thread' });
-    const keptWake = await turn({ trigger: 't3_thread' });
-    await watch('mcp:council-again', { dispatchId: councilWake });
-    await ofCouncil('mcp:council-again');
-    await watch('mcp:project-chat-again', { dispatchId: councilWake, conversationId: PROJECT_CHAT });
-    await watch('mcp:kept-again', { dispatchId: keptWake });
-    // A council's wake that failed, with a Try again and the turn it carried on as after a usage limit.
-    const failedWake = await turn({ trigger: 't3_thread', state: 'failed' });
-    await watch('mcp:council-failed-again', { dispatchId: failedWake });
-    await ofCouncil('mcp:council-failed-again');
-    const wakeRetry = await turn({ trigger: 'retry', retryOfId: failedWake });
-    const wakeCarried = await turn({
-      trigger: 't3_thread',
-      retryOfId: failedWake,
-      requeuedFor: 'usage_limit',
-    });
-    // A project's roadmap made meanwhile, and a plan that is no project's.
-    await db()
-      .insert(plans)
-      .values({
-        id: 'pln_roadmap_again',
-        burrowId: t.burrowId,
-        title: 'Roadmap',
-        conversationId: IDS.dmDusty,
-        steps: [step('a', 'done', 'Done'), step('b', 'active', 'In progress')],
-      });
-    await db().insert(projects).values({
-      id: 'prj_again',
-      burrowId: t.burrowId,
-      title: 'Demo site again',
-      planId: 'pln_roadmap_again',
-      conversationId: IDS.dmDusty,
-      agentId: IDS.dusty,
-      personId: IDS.mara,
-      createdAt: new Date(),
-      updatedAt: new Date(),
-    });
-
-    // This release starts: what retired work left ends, the wakes only it asked for with their lease.
-    await endRetiredWork(t.services);
-    expect(await watchedThreads()).toEqual(['mcp:kept', 'mcp:kept-again', 'mcp:kept-failed', 'mcp:ordinary']);
-    expect(await turnOf(councilWake)).toMatchObject({
-      state: 'cancelled',
-      error: 'retired',
-      leaseExpiresAt: null,
-    });
-    for (const id of [wakeRetry, wakeCarried])
-      expect(await turnOf(id), id).toMatchObject({ state: 'cancelled' });
-    expect(await turnOf(failedWake)).toMatchObject({ state: 'failed', error: 'retired' });
-    expect(await stateOf(keptWake)).toBe('queued');
-    const plan = async (id: string) =>
-      (await db().select().from(plans).where(eq(plans.id, id)))[0]?.steps.map((s) => s.state);
-    expect(await plan('pln_roadmap_again')).toEqual(['done', 'cancelled']);
-    expect(await plan('pln_other')).toEqual(['active']);
-    // Again: nothing changes.
-    await endRetiredWork(t.services);
-    expect(await stateOf(keptWake)).toBe('queued');
-    expect(await turnOf(failedWake)).toMatchObject({ state: 'failed', error: 'retired' });
-    await db().update(dispatches).set({ state: 'done' }).where(eq(dispatches.id, keptWake));
-
-    // A hand-over in the Projects place whose wake comes before the start's clean-up, a council's turn, a Try again on
-    // one, a turn in a project's chat, a /code prompt sent as a project, and a Try again on the council's failed wake
-    // made after the clean-up took its watch away: the claim ends each at once.
-    await watch('mcp:handed-again', { dispatchId: handedWake });
-    await t.services.sql`update t3_watches set handed = true where thread_id = 'mcp:handed-again'`;
-    const council = await turn({ trigger: 'council' });
-    const councilRetry = await turn({ trigger: 'retry', retryOfId: council });
-    const inProjectChat = await turn({ conversationId: PROJECT_CHAT });
-    const oldCode = await turn({ messageId: await briefedMessage('/code Fix the menu', AS_PROJECT) });
-    const lateRetry = await turn({ trigger: 'retry', retryOfId: failedWake });
-    expect(await t.services.runtime.claimOne(RUNNER, ['claude'])).toBeNull();
-    for (const id of [handedWake, council, councilRetry, inProjectChat, oldCode, lateRetry])
-      expect(await turnOf(id), id).toMatchObject({ state: 'cancelled', error: 'retired' });
-
-    // The same for a turn the release before carried on after a usage limit, in a thread of its own.
-    const threadWake = await turn({ trigger: 't3_thread', state: 'failed', threadRootId: 'msg_carried' });
-    await watch('mcp:council-thread', { dispatchId: threadWake, threadRootId: 'msg_carried' });
-    await ofCouncil('mcp:council-thread');
-    await endRetiredWork(t.services);
-    const lateCarried = await turn({
-      trigger: 't3_thread',
-      threadRootId: 'msg_carried',
-      retryOfId: threadWake,
-      requeuedFor: 'usage_limit',
-    });
-    expect(await t.services.runtime.claimOne(RUNNER, ['claude'])).toBeNull();
-    expect(await turnOf(lateCarried)).toMatchObject({ state: 'cancelled', error: 'retired' });
-  });
-
-  it('reads no watch until what retired work left has ended, and tries again on the next pass', async () => {
-    // A watch long untouched goes idle on a pass, which reads it no further: the connection is away meanwhile, so the
-    // passes ask T3 Code nothing.
-    await watch('mcp:long-ago', { armedAt: new Date(Date.now() - 10 * 86_400_000) });
-    await db()
-      .update(catalogConnections)
-      .set({ status: 'needs_reauth' })
-      .where(eq(catalogConnections.id, CONNECTION));
-    const stateOfWatch = async () =>
-      (
-        await db()
-          .select({ state: t3Watches.state })
-          .from(t3Watches)
-          .where(eq(t3Watches.threadId, 'mcp:long-ago'))
-      )[0]?.state;
-    const watcher = new T3Watcher(t.services);
-    const pool = db();
-    const transaction = pool.transaction;
-    pool.transaction = (() => Promise.reject(new Error('the database is away'))) as never;
-    try {
-      await watcher.pass();
-    } finally {
-      pool.transaction = transaction;
-    }
-    expect(await stateOfWatch()).toBe('watching');
-    await watcher.pass();
-    expect(await stateOfWatch()).toBe('idle');
-    await db()
-      .update(catalogConnections)
-      .set({ status: 'active' })
-      .where(eq(catalogConnections.id, CONNECTION));
-    await db().delete(t3Watches).where(eq(t3Watches.threadId, 'mcp:long-ago'));
-  });
-
-  it('tells a turn nothing of retired work’s threads before the start’s clean-up, also when a kept one woke it too', async () => {
-    const told = (threadId: string, plan: boolean) =>
-      T3ThreadUpdate.parse({
-        connection: 't3',
-        threadId,
-        title: `Dusty - ${threadId}`,
-        event: 'finished',
-        status: 'completed',
-        answer: 'Done.',
-        requestId: null,
-        questions: [],
-        approval: null,
-        url: null,
-        plan,
-        at: new Date().toISOString(),
-      });
-    // One wake both a council's thread, whose plan waits, and an ordinary hand-over asked for.
-    const wake = await turn({ trigger: 't3_thread' });
-    await watch('mcp:council-mixed', { dispatchId: wake, told: told('mcp:council-mixed', true) });
-    await ofCouncil('mcp:council-mixed');
-    await watch('mcp:kept-mixed', { dispatchId: wake, told: told('mcp:kept-mixed', false) });
-    const row = await turnOf(wake);
-    if (!row) throw new Error('no turn');
-    expect((await t3ThreadsOf(db(), row))?.map((r) => r.threadId)).toEqual(['mcp:kept-mixed']);
-    expect(await dispatchWaitsOnPlan(db(), row)).toBe(false);
-    const handoffs = (await t3HandoffsOf(db(), row, false))?.map((h) => h.threadId) ?? [];
-    expect(handoffs).toContain('mcp:kept-mixed');
-    expect(handoffs).not.toContain('mcp:council-mixed');
-    await db().update(dispatches).set({ state: 'done' }).where(eq(dispatches.id, wake));
-    await db()
-      .delete(t3Watches)
-      .where(inArray(t3Watches.threadId, ['mcp:council-mixed', 'mcp:kept-mixed']));
-  });
-
   it('writes the search entries of old council and checklist cards again from their messages’ own words', async () => {
-    await cardMessage('msg_council_bare', '', card('delegation', 'Tidy the footer'));
-    await cardMessage('msg_council_words', 'The **council** agreed.', card('council', 'Review the buttons'));
+    await cardMessage('msg_council_bare', '', 'delegation');
+    await cardMessage('msg_council_words', 'The **council** agreed.', 'council');
     await cardMessage('msg_plain_words', 'Lunch at noon.', null);
-    const old = 'The council agreed. Review the buttons Three agreed.';
+    const entry = (id: string, text: string) => ({
+      id,
+      burrowId: t.burrowId,
+      type: 'MESSAGE' as const,
+      conversationId: IDS.dmDusty,
+      authorId: IDS.dusty,
+      text,
+      link: { type: 'message', conversationId: IDS.dmDusty, messageId: id } as never,
+      createdAt: new Date(),
+    });
     await db()
       .insert(searchDocuments)
       .values([
-        entry('msg_council_words', old),
+        entry('msg_council_words', 'The council agreed. Review the buttons Three agreed.'),
         entry('msg_council_bare', 'Tidy the footer Three agreed.'),
         entry('msg_plain_words', 'Lunch at noon.'),
       ]);
+    // Both migrations' backfills are this one.
     const backfill = BACKFILLS.retired_card_search;
     if (!backfill) throw new Error('no backfill');
+    expect(BACKFILLS.retired_card_search_again).toBe(backfill);
     const batch = (cursor: string | null) => t.services.sql.begin((tx) => backfill.batch(tx, cursor));
     // A run that stopped after a message goes on after it.
     expect(await batch('msg_council_bare')).toMatchObject({
@@ -871,98 +696,5 @@ describe('after the update', () => {
     ]);
     // Again: nothing left to write.
     expect(await batch(null)).toMatchObject({ processed: 0, done: true });
-  });
-
-  it('fails its housekeeping job until what retired work left has ended, then writes old cards’ entries again once', async () => {
-    // A council's card indexed with its words again, as a box rolled back to the release before does.
-    const stale = 'Agreed. Review the menu Three agreed.';
-    await cardMessage('msg_council_again', 'Agreed.', card('council', 'Review the menu'));
-    await db().insert(searchDocuments).values(entry('msg_council_again', stale));
-    // The connection is away meanwhile, so the passes ask T3 Code nothing.
-    await db()
-      .update(catalogConnections)
-      .set({ status: 'needs_reauth' })
-      .where(eq(catalogConnections.id, CONNECTION));
-    let job: (() => Promise<unknown>) | null = null;
-    const housekeeping = {
-      add: (_name: string, _every: number, run: () => Promise<unknown>) => {
-        job = run;
-        return () => {};
-      },
-    };
-    const tick = () => (job ?? (() => Promise.reject(new Error('no job'))))();
-    const watcher = new T3Watcher({ ...t.services, housekeeping } as unknown as typeof t.services);
-    const stop = watcher.start();
-    const pool = db();
-    const transaction = pool.transaction;
-    try {
-      pool.transaction = (() => Promise.reject(new Error('the database is away'))) as never;
-      try {
-        await expect(tick()).rejects.toThrow();
-      } finally {
-        pool.transaction = transaction;
-      }
-      expect(await entryText('msg_council_again')).toBe(stale);
-      await tick();
-      await watcher.pass();
-      expect(await entryText('msg_council_again')).toBe('Agreed.');
-      // Once in a process: the passes after it leave search as it is.
-      await db()
-        .update(searchDocuments)
-        .set({ text: stale })
-        .where(eq(searchDocuments.id, 'msg_council_again'));
-      await tick();
-      await watcher.pass();
-      expect(await entryText('msg_council_again')).toBe(stale);
-    } finally {
-      stop();
-      await db()
-        .update(catalogConnections)
-        .set({ status: 'active' })
-        .where(eq(catalogConnections.id, CONNECTION));
-    }
-  });
-
-  it('leaves a database the release before can still read and write (rollback)', async () => {
-    const before = readMigrations().filter((m) => m.tag !== MIGRATION);
-    const manifest = JSON.parse(readFileSync(join(MIGRATIONS_FOLDER, 'compat.json'), 'utf8'));
-    delete manifest.migrations[MIGRATION];
-    const releaseBefore = resolveCompat(manifest, before);
-    const check = evaluateSchema(await readSchemaState(t.services.sql), releaseBefore);
-    expect(check).toMatchObject({ verdict: 'newer_compatible', access: 'read-write' });
-  });
-
-  it('keeps working once a later release drops the columns Projects, councils and their cards left', async () => {
-    await t.services.sql.unsafe(
-      'alter table messages drop column moved_card, drop column earlier_card; ' +
-        'alter table burrows drop column projects, drop column software, drop column software_setup',
-    );
-    const id = await briefedMessage('Is the backup done?', 'Answer from the backup page.');
-    const row = await loadMessageRow(db(), id);
-    expect(row?.text).toBe('Is the backup done?');
-    const [read] = await loadMessages(db(), row ? [row] : [], IDS.mara);
-    expect(read?.id).toBe(id);
-    const renamed = await t.commit(IDS.mara, updateBurrow, { name: 'Attic' });
-    expect(renamed.status).toBe('ok');
-    const [burrow] = await db()
-      .select({ name: burrows.name })
-      .from(burrows)
-      .where(eq(burrows.id, TEST_BURROW_ID));
-    expect(burrow?.name).toBe('Attic');
-
-    // Without the watches' marks, a kept hand-over's wake stays queued at the start and is claimed.
-    await t.services.sql.unsafe(
-      'alter table t3_watches drop column council_id, drop column delegation_task_id, drop column handed',
-    );
-    await db().update(dispatches).set({ state: 'done' }).where(eq(dispatches.state, 'queued'));
-    const wake = await turn({ trigger: 't3_thread' });
-    await watch('mcp:kept-later', { dispatchId: wake });
-    await endRetiredWork(t.services);
-    expect(await stateOf(wake)).toBe('queued');
-    expect(await watchedThreads()).toContain('mcp:kept-later');
-    expect(await t.services.runtime.claimOne(RUNNER, ['claude'])).toMatchObject({
-      id: wake,
-      state: 'claimed',
-    });
   });
 });

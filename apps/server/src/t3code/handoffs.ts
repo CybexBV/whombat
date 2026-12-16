@@ -13,7 +13,6 @@ import type { Services } from '../services';
 import { FINISHED, type T3Status } from '../things/kinds/business/t3code';
 import { HANDOFF_RECEIPT_SHOWN_MS, handoffOf } from './handoff';
 import { reportThreads } from './reads';
-import { keptWatch } from './retired';
 
 /** The conversation's hand-overs that show now, the oldest hand-over first. */
 export async function conversationHandoffs(
@@ -81,8 +80,8 @@ export function handoffStateOf(row: { state: string; status: string | null }): '
 /**
  * `DispatchContext.t3Handoffs`: the T3 Code threads the agent handed work to from the thread a turn works in, newest
  * first, at most `T3_HANDOFFS_MAX`, so a follow-up finds its thread without listing all of T3 Code. Only on connections
- * that manage and can be reached, and none of retired work's (`keptWatch`). A turn on a customer's report reads only
- * that report's own threads (`reportThreads`). Null when there are none.
+ * that manage and can be reached. A turn on a customer's report reads only that report's own threads (`reportThreads`).
+ * Null when there are none.
  */
 export async function t3HandoffsOf(
   db: Db | Tx,
@@ -114,7 +113,6 @@ export async function t3HandoffsOf(
         eq(catalogConnections.catalogId, 't3code'),
         eq(catalogConnections.status, 'active'),
         ne(catalogConnections.access, 'read'),
-        keptWatch,
       ),
     )
     .orderBy(desc(t3Watches.armedAt))

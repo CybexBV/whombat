@@ -174,8 +174,8 @@ export async function claimDispatchInTx(params: ClaimTxParams): Promise<ClaimedP
           connectedRunners: runnersForRoute(connectedRunners, provider, aiGateway),
         });
         if (!engine) continue;
-        // A turn of work Whombat no longer has, which a box rolled back to the release before may have queued, ends here:
-        // checked last, for the one turn the claim would take, since it reads the most.
+        // A turn of work Whombat no longer has ends here: checked last, for the one turn the claim would take, since it
+        // reads the most.
         if (await retiredTurn(tx, d)) {
           await cancelAtClaim(d.id, 'retired');
           taken.delete(pair);

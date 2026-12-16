@@ -20,7 +20,7 @@ describe('domain table ownership boundaries', () => {
   it('catches foreign Drizzle imports and raw SQL references while allowing owning modules and type-only imports', () => {
     // Foreign Drizzle imports (named, aliased, namespace)
     expect(
-      domainBoundaryViolations('chats/work.ts', "import { projects } from '../db/schema/index';"),
+      domainBoundaryViolations('chats/work.ts', "import { prompts } from '../db/schema/index';"),
     ).toHaveLength(1);
     expect(
       domainBoundaryViolations(
@@ -31,7 +31,7 @@ describe('domain table ownership boundaries', () => {
     expect(
       domainBoundaryViolations(
         'files/service.ts',
-        "import * as schema from '../db/schema/index';\nconst q = schema.councilShots;",
+        "import * as schema from '../db/schema/index';\nconst q = schema.trackerItems;",
       ),
     ).toHaveLength(1);
     expect(
@@ -55,9 +55,9 @@ describe('domain table ownership boundaries', () => {
 
     // Foreign raw SQL queries
     for (const sql of [
-      'select * from projects',
+      'select * from prompts',
       'select * from "public"."t3_watches"',
-      'select * from messages join public.council_shots on true',
+      'select * from messages join public.tracker_items on true',
       'update\n  server_asks set asks_first = $1',
       'insert into restore_test_servers values (1)',
       'delete from ONLY public.look_researches',
@@ -70,8 +70,8 @@ describe('domain table ownership boundaries', () => {
     // Allowed: owning module, type-only imports, comments, non-table SQL column lists
     expect(
       domainBoundaryViolations(
-        'projects/reads.ts',
-        "import { projects } from '../db/schema/index';\n`select * from projects`",
+        'prompts/reads.ts',
+        "import { prompts } from '../db/schema/index';\n`select * from prompts`",
       ),
     ).toEqual([]);
     expect(
@@ -80,20 +80,17 @@ describe('domain table ownership boundaries', () => {
     expect(
       domainBoundaryViolations(
         'care/facts.ts',
-        "import { ok } from './other';\nimport type { LookPlanStepRow, projects } from '../db/schema/index';",
+        "import { ok } from './other';\nimport type { LookPlanStepRow, prompts } from '../db/schema/index';",
       ),
     ).toEqual([]);
     expect(
-      domainBoundaryViolations('home/overview.ts', "import { type projects } from '../db/schema/index';"),
+      domainBoundaryViolations('home/overview.ts', "import { type prompts } from '../db/schema/index';"),
     ).toEqual([]);
     expect(
-      domainBoundaryViolations('home/overview.ts', '// notes: reads from projects via projects/reads.ts'),
+      domainBoundaryViolations('home/overview.ts', '// notes: reads from prompts via prompts/reads.ts'),
     ).toEqual([]);
     expect(
-      domainBoundaryViolations(
-        'home/overview.ts',
-        'const q = `select id, projects, incidents from burrows`;',
-      ),
+      domainBoundaryViolations('home/overview.ts', 'const q = `select id, prompts, incidents from burrows`;'),
     ).toEqual([]);
   });
 });

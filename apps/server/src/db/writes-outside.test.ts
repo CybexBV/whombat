@@ -231,10 +231,6 @@ const RAW_ALLOWED: Record<string, { count: number; why: string }> = {
     count: 2,
     why: 'the migrations and backfills, run when the server starts before anything else of it runs, or by a script',
   },
-  'db/retired-work.ts': {
-    count: 1,
-    why: 'a backfill’s batches run once more at start, each inside `dbWrite`, so it waits for a backup’s hold',
-  },
 };
 
 /** A write that never waits for a hold. */

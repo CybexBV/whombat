@@ -995,6 +995,13 @@
       "when": 1797748928371,
       "tag": "0141_retire_projects",
       "breakpoints": true
+    },
+    {
+      "idx": 142,
+      "version": "7",
+      "when": 1797835328371,
+      "tag": "0142_drop_projects",
+      "breakpoints": true
     }
   ]
 }

@@ -64,7 +64,6 @@ import { recordLaunchAnswered, retryCommit } from './launches';
 import { PERSON_WORDS_MARK, personWordsOfTurn, withPersonWords } from './person-words';
 import { projectIdOf, repoOfProject } from './project-repo';
 import { postJobResult } from './result';
-import { keptWatch } from './retired';
 import { SUBAGENT_MARK, subagentRules } from './subagents';
 import { launchTitle, seenOfCall } from './threads';
 import { replyTiming, resultTiming } from './timing';
@@ -101,7 +100,6 @@ export const followT3Thread = defineCommand({
       wakes: z.boolean(),
       /** A prompt's thread whose pull request Whombat merges once it is done (`mergeAsked`); a later arm keeps it. */
       merge: z.boolean().optional(),
-      requiredReviews: z.array(z.string()).optional(),
       /** A prompt's thread the person let go on with its recommendations (`goOnAsked`); a later arm keeps it. */
       goOn: z.boolean().optional(),
       /** A turn on a customer's report hands it work: the thread is that report's, where its turns work. */
@@ -235,7 +233,6 @@ export const followT3Thread = defineCommand({
         ...reports,
         ...(input.merge ? { merge: { state: 'wanted' as const } } : {}),
         ...(input.goOn ? { goOn: true } : {}),
-        ...(input.requiredReviews?.length ? { reviews: { required: input.requiredReviews } } : {}),
         ...(input.repo !== undefined ? { repo: input.repo } : {}),
         ...(input.finishLine !== undefined ? { finishLine: input.finishLine } : {}),
       })
@@ -248,9 +245,8 @@ export const followT3Thread = defineCommand({
           merge: input.merge
             ? { state: 'wanted' as const }
             : sql`case when ${t3Watches.state} = 'watching' or ${t3Watches.goAheadSince} is not null then ${t3Watches.merge} else null end`,
-          reviews: input.requiredReviews?.length
-            ? { required: input.requiredReviews }
-            : sql`case when ${t3Watches.state} = 'watching' or ${t3Watches.goAheadSince} is not null then ${t3Watches.reviews} - 'proof' else null end`,
+          // Nothing adds required reviews now; a watch that still has some from before keeps them while its job goes on.
+          reviews: sql`case when ${t3Watches.state} = 'watching' or ${t3Watches.goAheadSince} is not null then ${t3Watches.reviews} - 'proof' else null end`,
           // “Go on with its recommendations” applies only to the job that asked for it; re-arming an ended thread
           // starts fresh unless the new hand-over asks for it again.
           goOn: input.goOn
@@ -533,7 +529,7 @@ export const t3ThreadMoved = defineCommand({
 
 /**
  * `DispatchContext.t3Threads` of a `t3_thread` turn: the threads that woke it, in the order they moved on, at
- * most `T3_THREADS_MAX`, none of retired work's (`keptWatch`); null for any other turn or when none is left.
+ * most `T3_THREADS_MAX`; null for any other turn or when none is left.
  */
 export async function t3ThreadsOf(
   db: Db,
@@ -543,7 +539,7 @@ export async function t3ThreadsOf(
   const rows = await db
     .select({ told: t3Watches.told, goOn: t3Watches.goOn })
     .from(t3Watches)
-    .where(and(eq(t3Watches.dispatchId, row.id), isNotNull(t3Watches.told), keptWatch));
+    .where(and(eq(t3Watches.dispatchId, row.id), isNotNull(t3Watches.told)));
   const told = rows
     .map((r) => ({ parsed: T3ThreadUpdate.safeParse(r.told), goOn: r.goOn }))
     .flatMap(({ parsed, goOn }) => (parsed.success ? [{ ...parsed.data, goOn }] : []))
@@ -570,7 +566,6 @@ export async function dispatchWaitsOnPlan(
         eq(t3Watches.dispatchId, dispatch.id),
         sql`${t3Watches.told}->>'plan' = 'true'`,
         eq(t3Watches.goOn, false),
-        keptWatch,
       ),
     )
     .limit(1);
@@ -881,7 +876,6 @@ export async function followT3Call(
     tool: string;
     args: Record<string, unknown>;
     finishLine?: T3FinishLine;
-    requiredReviews?: string[];
     prompt?: PromptPolicy;
     output: { content: string; structured?: unknown; isError: boolean };
     /** Override retry waits for arming commits (tests inject short waits instead of sleeping). */
@@ -950,7 +944,6 @@ export async function followT3Call(
           : call.finishLine
             ? { finishLine: call.finishLine }
             : {}),
-        ...(call.requiredReviews?.length ? { requiredReviews: call.requiredReviews } : {}),
       };
       await retryCommit(() => services.pipeline.commit(followT3Thread, armInput, opts), call.armWaits);
       // The thread shows it at once, not at the watcher's next read.

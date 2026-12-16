@@ -37,8 +37,9 @@ const RETIRED_CARD_BATCH = 500;
  * Messages with a card of Whombat's own council or of a checklist (`0141_retire_projects`): their search entries were
  * written with the card's title, tasks and note, which nothing shows any more, and only an edit would write them again.
  * Each entry is written again from the message's own words, as the index writes it today (`domain/search-index.ts`),
- * or taken out when the message has none. Every start of this release runs it once more (`db/retired-work.ts`), for
- * what a box rolled back to the release before indexed meanwhile: it writes only entries that differ.
+ * or taken out when the message has none. `0142_drop_projects` runs it once more (`retired_card_search_again`), for
+ * what a box rolled back from 0141 to the release before indexed meanwhile; no release that may run after 0142 writes
+ * such an entry. It writes only entries that differ.
  */
 export const retiredCardSearch: Backfill = {
   async batch(tx, cursor) {
@@ -63,4 +64,7 @@ export const retiredCardSearch: Backfill = {
  * build, working on that build's newest schema: restoring a backup made before its migration applies that migration
  * and runs it, and the migration authority refuses a backfill it doesn't know.
  */
-export const BACKFILLS: BackfillRegistry = { retired_card_search: retiredCardSearch };
+export const BACKFILLS: BackfillRegistry = {
+  retired_card_search: retiredCardSearch,
+  retired_card_search_again: retiredCardSearch,
+};

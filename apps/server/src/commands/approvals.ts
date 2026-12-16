@@ -44,7 +44,7 @@ import { refuseUnavailable } from '../approvals/executors';
 import { financeAct, financeCardDeclined, isFinanceAction } from '../approvals/finance-card';
 import { approvalRun, approvalThread } from '../approvals/wake';
 import { isAutomationPrincipal } from '../automations/principal';
-import { isChannel, projectChatKeyOf } from '../chats/rooms';
+import { isChannel } from '../chats/rooms';
 import type { ApplyContext } from '../commit/types';
 import { defineCommand } from '../commit/types';
 import { deleteDeclinedDraft } from '../connectors/executors';
@@ -59,7 +59,6 @@ import { askedFrom, wakeQuietly } from '../domain/wake';
 import { actorManagesServers, setServerAsksIn } from '../hosts/asks';
 import { serverAsksOf } from '../hosts/asks-store';
 import { ONLY_YOU_CHANGE_SERVERS_TEXT } from '../hosts/person';
-import { tServer } from '../i18n/catalog';
 import { burrowLocale } from '../i18n/locale';
 import { ApiError, badRequest, conflict, forbidden, notFound } from '../lib/errors';
 import { approvalForMember } from '../members/approval-view';
@@ -193,12 +192,6 @@ export const decideApproval = defineCommand({
   async apply(tx, ctx, input) {
     const approval = await loadForDecision(ctx, input.number);
     const decider = engineActor(ctx.actor);
-    const conversation = await loadConversationRow(tx, approval.conversationId);
-    // Asked in an old project chat: projects are gone, so a yes would run nothing anyone follows. A no just clears it,
-    // without a word in the hidden chat.
-    const oldProject = !!conversation && projectChatKeyOf(conversation) !== null;
-    if (oldProject && input.decision === 'approve')
-      throw conflict(tServer(await burrowLocale(ctx.services), 'retired.approve'));
     // A scope belongs to a yes to a command (AC-42) or to a typed action under a risk row (resourceful-agents.md RA-06:
     // once, or always); absent it is once.
     const command = approval.action.type === 'run_command' ? approval.action : null;
@@ -267,6 +260,7 @@ export const decideApproval = defineCommand({
         approvalId: approval.id,
         conversationId: approval.conversationId,
       });
+    const conversation = await loadConversationRow(tx, approval.conversationId);
     const requester = await requesterName(ctx, approval);
     const text = `${input.decision === 'approve' ? 'Approved' : 'Declined'} ${approvalSubject(approval, requester)}`;
     const event = await ctx.emit({
@@ -298,7 +292,7 @@ export const decideApproval = defineCommand({
     // A command's no reaches the command that waits for it (AC-41): no message, no second wake while its turn goes on.
     const commandWaits =
       command && input.decision === 'decline' ? await askingTurnGoesOn(tx, approval.id) : false;
-    if (input.decision === 'decline' && conversation && !oldProject && !commandWaits) {
+    if (input.decision === 'decline' && conversation && !commandWaits) {
       const finance = isFinanceAction(approval.action);
       // Tell the requester and the agents involved: a thread reply under the card that wakes them.
       const told = await loadPrincipalsByIds(tx, [approval.requesterId, ...approval.involvedIds]);

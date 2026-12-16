@@ -449,20 +449,6 @@ export function hasOverrides(o: ProjectSoftwareOverrides | null | undefined): bo
   return !!o && (Object.keys(o.kinds).length > 0 || o.council !== null || o.finishLine !== null);
 }
 
-/** The project chat's room key (`taskKey`): one chat with Dusty per code project. */
-export function codeProjectRoomKey(id: CodeProjectId | string): string {
-  return `${CODE_PROJECT_ROOM_PREFIX}${id}`;
-}
-
-/** What every project chat's room key starts with: Chat's lists leave those rooms out by it. */
-export const CODE_PROJECT_ROOM_PREFIX = 'code-project:';
-
-/** The code project a room key names, or null. */
-export function codeProjectOfRoomKey(key: string | null | undefined): string | null {
-  const m = /^code-project:(cdp_[A-Za-z0-9_-]{1,64})$/.exec(key ?? '');
-  return m ? (m[1] ?? null) : null;
-}
-
 /**
  * A code project's page in the Projects place (`/projects/<id>`), at a thread of its chat when `rootId` is given
  * (`?thread=<rootId>`, the thread's first message): where an Inbox question asked in a project chat opens.
