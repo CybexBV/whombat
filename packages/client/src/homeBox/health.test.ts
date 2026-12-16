@@ -142,6 +142,8 @@ describe('the made-up home’s health', () => {
   it('answers health not responding first, paged, and marks every device', async () => {
     const first = await health.answer('health', { limit: 1 });
     expect(first?.rows[0]?.state).toBe('not_responding');
+    const weather = state.devices.find((d) => d.id === 'garden-weather');
+    expect(weather?.values.map((v) => v.since)).toEqual([first?.rows[0]?.lastSeen, first?.rows[0]?.lastSeen]);
     expect(first?.next).not.toBeNull();
     const rest = await health.answer('health', { limit: 50, after: first?.next ?? undefined });
     expect(rest?.rows.every((r) => r.state === 'battery_low')).toBe(true);
