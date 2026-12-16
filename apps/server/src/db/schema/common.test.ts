@@ -15,7 +15,17 @@ import * as houseAutomations from './house-automations';
 import * as houseHaAutomations from './house-ha-automations';
 import * as houseHistory from './house-history';
 import * as schema from './index';
-import { applianceState, applianceStateColumns, delegationColumns, t3WatchColumns } from './index';
+import {
+  applianceState,
+  applianceStateColumns,
+  codeProjectSettleColumns,
+  codeProjectSettles,
+  codeProjectThreadColumns,
+  codeProjectThreads,
+  delegationColumns,
+  t3WatchColumns,
+  t3Watches,
+} from './index';
 
 const db = drizzle.mock({ schema });
 const SRC = join(__dirname, '..', '..');
@@ -30,6 +40,34 @@ describe('leftover columns', () => {
     expect(Object.keys(applianceStateColumns)).toContain('claimDeviceId');
     expect(Object.keys(t3WatchColumns)).toContain('progress');
     expect(Object.keys(delegationColumns)).toContain('stage');
+  });
+
+  it('the T3 Code watches and thread records name none of what Projects, councils and checklists kept', () => {
+    const watch = db.select(t3WatchColumns).from(t3Watches).toSQL().sql;
+    expect(watch).toContain('"progress"');
+    expect(watch).not.toMatch(/"(council_id|delegation_task_id|handed)"/);
+    const thread = db.select(codeProjectThreadColumns).from(codeProjectThreads).toSQL().sql;
+    expect(thread).toContain('"origin"');
+    expect(thread).not.toMatch(
+      /"(code_project_id|state|handed_at|handed_by|handed_how|taken_back_at|sends|work_kind|quiet_reason|quiet_since|settle_look_at)"/,
+    );
+    const settle = db.select(codeProjectSettleColumns).from(codeProjectSettles).toSQL().sql;
+    expect(settle).toContain('"why"');
+    expect(settle).not.toContain('"code_project_id"');
+    const insert = db
+      .insert(t3Watches)
+      .values({
+        burrowId: 'brw_1',
+        connectionId: 'cnc_1',
+        threadId: 'thread-1',
+        title: 'A job',
+        conversationId: 'cnv_1',
+        agentId: 'prn_1',
+        armedAt: new Date(0),
+      })
+      .toSQL().sql;
+    expect(insert).toContain('"thread_id"');
+    expect(insert).not.toMatch(/"(council_id|delegation_task_id|handed)"/);
   });
 
   it('inserts leave the leftover out', () => {
