@@ -10,6 +10,8 @@ import { Link } from '@tanstack/react-router';
 import type { DeviceRow } from '@whombat/client/home-box';
 import { homeBoxQueryKey } from '@whombat/client/home-box/react';
 import {
+  everydayReach,
+  everydayStamp,
   type FavouriteChoice,
   type FavouriteIcon,
   type FavouriteTileView,
@@ -217,6 +219,7 @@ export function FavouritesCard({ roomNames }: { roomNames: ReadonlyMap<string, s
   const { tag } = useWebI18n();
   const app = here?.app ?? null;
   const favourites = useHomeFavourites(app, !!here);
+  const phase = useHomeBoxHere()?.state.phase ?? 'closed';
   const save = useHomeFavouritesSave(app);
   const { press, act } = useHomeFavouriteAct(app);
   const { ctx } = useHomeControls();
@@ -229,6 +232,12 @@ export function FavouritesCard({ roomNames }: { roomNames: ReadonlyMap<string, s
   const off = ctx.paused || !ctx.reachable;
   const empty = rows !== undefined && rows.length === 0;
   const full = refs.length >= 24;
+  // While the app can't reach the home, the tiles are the copy it read last: say from when.
+  const stamp = everydayStamp(
+    everydayReach(phase, rows !== undefined),
+    favourites.dataUpdatedAt > 1 ? favourites.dataUpdatedAt : null,
+    { locale: tag },
+  );
 
   return (
     <section className={styles.card} data-home-favourites={empty ? 'empty' : editing ? 'editing' : 'shown'}>
@@ -238,6 +247,7 @@ export function FavouritesCard({ roomNames }: { roomNames: ReadonlyMap<string, s
         </span>
         <div className={styles.chText}>
           <h3>{w.title}</h3>
+          {stamp ? <small data-home-everyday-stamp="">{stamp.text}</small> : null}
         </div>
         <div className={q.headEnd}>
           <LightsOffButton where={{ home: true }} ask />

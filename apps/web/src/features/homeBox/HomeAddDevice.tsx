@@ -30,6 +30,7 @@ import { Icon } from '../../components/Icon';
 import { Modal } from '../../components/Modal';
 import { useToast } from '../../components/Toast';
 import type { HomeBoxHere } from '../homeBoxApp/context';
+import { EverydayMatterGuide } from './EverydayMatterGuide';
 import a from './HomeAddDevice.module.css';
 import { HomeBrandMark } from './HomeBrandMark';
 import ds from './HomeDiscovery.module.css';
@@ -535,7 +536,7 @@ function MatterFlow({ here, rooms, o }: { here: HomeBoxHere; rooms: readonly Roo
           </div>
         </form>
       )}
-      <p className={a.note}>{w.matter.bluetooth}</p>
+      <EverydayMatterGuide locale={o.locale} problem={p.problem ?? null} />
     </div>
   );
 }

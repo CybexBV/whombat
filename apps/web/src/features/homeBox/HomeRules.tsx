@@ -94,6 +94,15 @@ import x from './HomeRules.module.css';
 import styles from './HomeSection.module.css';
 import { CheckNeededHere, TakeOverChecks } from './HomeTakeOver';
 import t from './HomeTakeOver.module.css';
+import {
+  HomeWorkshopArea,
+  HomeWorkshopJump,
+  RuleSkipped,
+  RuleWorkshop,
+  RunDeliveries,
+  useWorkshopHere,
+} from './HomeWorkshop';
+import { HomeWorkshopHelpers } from './HomeWorkshopHelpers';
 import { useHomeControls } from './homeControls';
 import {
   BackLink,
@@ -455,6 +464,7 @@ export function AutomationsTab({ w }: { w: Words }) {
         />
         {r.may ? (
           <span className={x.toolsEnd}>
+            <HomeWorkshopJump />
             <HomeAsk start={{ kind: 'rule' }} />
             <Link
               to={homeRuleEditPath(r.base, null) as never}
@@ -493,6 +503,7 @@ export function AutomationsTab({ w }: { w: Words }) {
           </div>
         </section>
       ))}
+      <HomeWorkshopArea helpers={<HomeWorkshopHelpers />} />
       <ShadowLine text={homeRulesClosing(r.role, null, r.home, r.o)} icon={Info} />
     </>
   );
@@ -560,7 +571,7 @@ function useRulePageNames(api: HomeBoxApi, names: HomeRuleNames, devices: readon
   return { ...names, value: (id) => names.value(id) ?? more.get(id) ?? null };
 }
 
-function RunRow({ run, first }: { run: HomeRulePageRunView; first: boolean }) {
+function RunRow({ run, first, extra }: { run: HomeRulePageRunView; first: boolean; extra?: ReactNode }) {
   return (
     <div className={cx(x.run, first && x.first)} data-home-rule-page-run={run.mark}>
       <span className={x.runTime}>{run.time}</span>
@@ -575,6 +586,7 @@ function RunRow({ run, first }: { run: HomeRulePageRunView; first: boolean }) {
             <span className={cx(s.warn && styles.warnText)}>{s.state}</span>
           </div>
         ))}
+        {extra}
       </div>
     </div>
   );
@@ -628,7 +640,12 @@ export function RulePage({ rule, w, banner }: { rule: string; w: Words; banner: 
     ]),
   ];
   const names = useRulePageNames(useHomeApi(), r?.o.names ?? NO_RULE_NAMES, setDevices);
+  const workshop = useWorkshopHere();
   if (!r) return null;
+  // The runs whose messages the workshop can say who got.
+  const notified = new Set(
+    (runs.data?.runs ?? []).filter((run) => 'notified' in run && run.notified?.length).map((run) => run.run),
+  );
   const o = { ...r.o, names };
   const view = d ? homeRulePageView(d, { ...o, ...(runs.data ? { runs: runs.data.runs } : {}) }) : null;
   const pending = r.switching.pending.get(rule) ?? null;
@@ -757,11 +774,32 @@ export function RulePage({ rule, w, banner }: { rule: string; w: Words; banner: 
                 onOpenRule={(created) => void navigate({ to: homeRulePath(r.base, created) } as never)}
               />
             ) : null}
+            {workshop ? (
+              <RuleWorkshop
+                key={`workshop:${workshop.box}:${d.rule}`}
+                at={workshop}
+                rule={d.rule}
+                name={d.name}
+                says={d.says}
+                body={d.body}
+              />
+            ) : null}
             <div className={styles.two}>
               <section className={styles.card} data-home-rule-runs="">
                 <CardHead icon={Clock} title={rw.page.lately} sub={rw.page.latelySub} />
                 {view.runs.length ? (
-                  view.runs.map((run, i) => <RunRow key={run.run} run={run} first={i === 0} />)
+                  view.runs.map((run, i) => (
+                    <RunRow
+                      key={run.run}
+                      run={run}
+                      first={i === 0}
+                      extra={
+                        workshop && notified.has(run.run) ? (
+                          <RunDeliveries at={workshop} rule={d.rule} run={run.run} time={run.time} />
+                        ) : null
+                      }
+                    />
+                  ))
                 ) : (
                   <div className={styles.notice}>
                     <span>{rw.page.noRuns}</span>
@@ -837,6 +875,14 @@ export function RulePage({ rule, w, banner }: { rule: string; w: Words; banner: 
                       <span>{homeRuleSettingsLine(r.role, null, r.home, o)}</span>
                     </div>
                   </section>
+                ) : null}
+                {workshop ? (
+                  <RuleSkipped
+                    key={`skipped:${workshop.box}:${d.rule}`}
+                    at={workshop}
+                    rule={d.rule}
+                    body={d.body}
+                  />
                 ) : null}
               </div>
             </div>

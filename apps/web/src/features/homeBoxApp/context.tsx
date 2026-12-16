@@ -10,6 +10,9 @@ import type { HomeBoxApi } from '@whombat/client/home-box';
 import { HOME_BOX_STATUS_KEY } from '@whombat/client/home-box/react';
 import type { HomeBoxEntry } from '@whombat/client/home-box/v2';
 import {
+  EVERYDAY_AWAY_START,
+  type EverydayAway,
+  everydayAway,
   type HomeAppApi,
   type HomeAssistanceSource,
   type HomeConnection,
@@ -55,12 +58,20 @@ export interface HomeBoxHere {
   /** The person's role on the Home box, from the session (or as a linking Whombat last heard). */
   role: HomeRole | null;
   /**
+   * What the app keeps between sessions (`everydayAway`): the role the last open session said, whether a try failed
+   * since, and when that session ended. What a saved copy still shows (everyday Home's history and checks, the manual
+   * path) follows it while `role` is null.
+   */
+  away: EverydayAway;
+  /**
    * The Home API the Home box spoke in the last session that opened, kept while the session is down so a page that
    * needs 2.1 (Automations, scenes) doesn't vanish on a short drop; null until a session has opened.
    */
   version: HomeApiVersion | null;
   /** Whether the box's start cache already holds hydrated data so pages can paint while connecting. */
   hydrated: boolean;
+  /** When the saved start the pages painted from was saved (ms); null without one. */
+  savedStart: number | null;
   /** Where its pages are (`/homebox/<key>`). */
   base: string;
 }
@@ -213,10 +224,14 @@ export function HomeBoxProvider({
       .some((q) => q.state.data !== undefined),
   );
   const [hydratedApi, setHydratedApi] = useState<HomeApiVersion | null>(null);
+  const [savedStart, setSavedStart] = useState<number | null>(null);
   const openedAt = useRef<string | null>(null);
   if (state.phase === 'open' && openedAt.current === null) openedAt.current = new Date().toISOString();
   const spoke = useRef<HomeApiVersion | null>(null);
   if (state.phase === 'open') spoke.current = state.api;
+  const awayRef = useRef<EverydayAway>(EVERYDAY_AWAY_START);
+  awayRef.current = everydayAway(awayRef.current, state);
+  const away = awayRef.current;
   const version = spoke.current ?? hydratedApi;
   const entryRef = useRef(entry);
   entryRef.current = entry;
@@ -265,7 +280,10 @@ export function HomeBoxProvider({
       const st = connection.state();
       if (st.phase === 'refused' || (st.phase === 'closed' && st.why === 'removed')) return;
       const seeded = seedHomeStartSnapshot(qc, snap, { stale: true });
-      if (seeded) setHydrated(true);
+      if (seeded) {
+        setHydrated(true);
+        setSavedStart(snap.savedAt);
+      }
       if (snap.api) {
         setHydratedApi((prev) => prev ?? snap.api ?? null);
         onHydratedRef.current?.(snap.api);
@@ -280,6 +298,7 @@ export function HomeBoxProvider({
     if (state.phase === 'refused' || (state.phase === 'closed' && state.why === 'removed')) {
       qc.clear();
       setHydrated(false);
+      setSavedStart(null);
       setHydratedApi(null);
       onHydratedRef.current?.(null);
       void clearWebHomeStartSnapshot(box);
@@ -356,11 +375,13 @@ export function HomeBoxProvider({
       app,
       api,
       role,
+      away,
       version,
       hydrated,
+      savedStart,
       base: homeBoxPath(box),
     }),
-    [box, entry, hub, connection, state, app, api, role, version, hydrated],
+    [box, entry, hub, connection, state, app, api, role, away, version, hydrated, savedStart],
   );
   return (
     <HomeBoxContext.Provider value={value}>

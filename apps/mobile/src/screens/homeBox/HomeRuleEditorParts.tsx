@@ -1,11 +1,10 @@
 /**
  * The pieces of the phone's automation and scene editors (`HomeRuleEditor.tsx`): rows of choices opening the app's menu
- * (values grouped by room), number, time, day and people fields, each part of a rule with its kind and its moving and
- * removing, the cards, the Home box's preview, Save, and the page's frame. Words and checks are
- * `@whombat/client/home-box`'s.
+ * (values grouped by room, and from 2.21 an automation's helpers and events after the rooms), number, time, day and
+ * people fields, each part of a rule with its kind and its moving and removing, the cards, the Home box's preview,
+ * Save, and the page's frame. Words and checks are `@whombat/client/home-box`'s.
  */
 import {
-  formatHomeStateWord,
   HOME_PLACE_MODES,
   HOME_RULE_LIMITS,
   type HomeControlValue,
@@ -35,15 +34,19 @@ import {
   homeFormProblemText,
   homeRangeText,
   homeRuleKinds,
+  homeStateLabel,
   homeStatesOf,
   homeTestChoices,
   homeTestKey,
   homeTestOfKey,
+  homeTestUnit,
+  homeValueHolds,
   homeValueLabel,
+  homeValueLabelOf,
   homeWeekdays,
 } from '@whombat/client/home-box';
 import type { HomeDraftState } from '@whombat/client/home-box-app/react';
-import { type ReactNode, useMemo, useState } from 'react';
+import { type ReactNode, useContext, useMemo, useState } from 'react';
 import { ScrollView, View } from 'react-native';
 import type { NativeMenuItem, NativeMenuSpec } from '../../data/nativeMenu';
 import { Text } from '../../theme/Text';
@@ -57,6 +60,7 @@ import { ArrowDown, ArrowUp, type LucideIcon, Plus, TriangleAlert, X } from '../
 import { PickerRow } from '../../ui/pickerRow';
 import { useBottomRoom } from '../../ui/screenBottom';
 import { Touchable } from '../../ui/Touchable';
+import { RuleEventNote } from './HomeRuleEditorChoices';
 import { HOME_SIDE, HomeCard, HomeCardHead, HomeSmallButton } from './parts';
 import { HomeEditorButton } from './rules';
 import { useHomeRulesHere } from './rulesHere';
@@ -119,8 +123,8 @@ export function ValueChoice({
   onPick: (value: HomeEditorValue) => void;
   w: EW;
 }) {
-  const known = value ? choices.value(value) : null;
-  const shown = known ? homeValueLabel(known) : placeholder;
+  // A helper or event the editor can't list now still shows what it is, and stays as it is.
+  const shown = homeValueLabelOf(value, choices, w) ?? placeholder;
   const sections = rooms.map((r) => [
     {
       id: `room:${r.id ?? '-'}`,
@@ -376,12 +380,7 @@ function TestRows({
 }) {
   if (!value) return null;
   const options = homeTestChoices(value, w);
-  const unit =
-    value.range?.kind === 'number'
-      ? value.range.unit
-      : value.reading?.kind === 'number'
-        ? value.reading.unit
-        : null;
+  const unit = homeTestUnit(value);
   return (
     <>
       <Choice<HomeTestKey>
@@ -404,7 +403,7 @@ function TestRows({
         <Choice
           label={w.part.test.state}
           value={test.states[0] ?? ''}
-          items={homeStatesOf(value).map((s) => ({ id: s, title: formatHomeStateWord(s, locale) }))}
+          items={homeStatesOf(value).map((s) => ({ id: s, title: homeStateLabel(value, s, locale) }))}
           onPick={(s) => onChange({ is: 'state', states: [s] })}
         />
       ) : null}
@@ -449,7 +448,7 @@ export function SetValueRows({
       <Choice
         label={w.part.to}
         value={typeof set === 'string' ? set : ''}
-        items={range.states.map((s) => ({ id: s, title: formatHomeStateWord(s, locale) }))}
+        items={range.states.map((s) => ({ id: s, title: homeStateLabel(value, s, locale) }))}
         onPick={(s) => onChange(s)}
       />
     );
@@ -479,10 +478,12 @@ export function WhenRows({
   w: EW;
   locale: string | null;
 }) {
-  const reads = useMemo(() => homeEditorRooms(choices, 'read'), [choices]);
+  const reads = useMemo(() => homeEditorRooms(choices, 'when'), [choices]);
+  const noteOf = useContext(RuleEventNote);
   switch (when.on) {
     case 'value': {
       const v = when.value ? choices.value(when.value) : null;
+      const note = noteOf(when.value);
       return (
         <>
           <ValueChoice
@@ -491,7 +492,15 @@ export function WhenRows({
             value={when.value}
             rooms={reads}
             choices={choices}
-            onPick={(nv) => onChange({ ...when, value: nv.id, test: homeBlankTest(nv) })}
+            onPick={(nv) =>
+              onChange({
+                ...when,
+                value: nv.id,
+                test: homeBlankTest(nv),
+                // An event lasts only a moment: a start on one never waits for it to last.
+                forSeconds: homeValueHolds(nv.id) ? when.forSeconds : null,
+              })
+            }
             w={w}
           />
           <TestRows
@@ -501,7 +510,9 @@ export function WhenRows({
             w={w}
             locale={locale}
           />
-          {v ? (
+          {note ? <Hint text={note} /> : null}
+          {/* An event's start shows its minutes only to take a wait made elsewhere away. */}
+          {v && (homeValueHolds(when.value) || when.forSeconds) ? (
             <NumberRow
               label={w.part.for}
               value={when.forSeconds === null ? 0 : Math.round(when.forSeconds / 60)}
@@ -722,9 +733,11 @@ function IfOneRows({
   locale: string | null;
 }) {
   const reads = useMemo(() => homeEditorRooms(choices, 'read'), [choices]);
+  const noteOf = useContext(RuleEventNote);
   switch (cond.if) {
     case 'value': {
       const v = cond.value ? choices.value(cond.value) : null;
+      const note = noteOf(cond.value);
       return (
         <>
           <ValueChoice
@@ -743,6 +756,7 @@ function IfOneRows({
             w={w}
             locale={locale}
           />
+          {note ? <Hint text={note} /> : null}
         </>
       );
     }

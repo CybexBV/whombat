@@ -53,6 +53,7 @@ import { HomePauseCard, useHomeControls } from './controls';
 import { DevicesTab } from './DevicesTab';
 import { useDashboardsHere } from './dashboards/DashboardScreen';
 import { EnergyTab } from './EnergyTab';
+import { EverydayOfflinePart, EverydaySetupPart } from './Everyday';
 import { HomeDiscoverySheet } from './HomeDiscoverySheet';
 import { RoomsManageCard } from './HomeManageModals';
 import { HomeModesCards } from './HomeModesCards';
@@ -85,6 +86,8 @@ export function HomeScreen({ navigation, route }: Props) {
   const { t } = useMobileT();
   const bottomRoom = useBottomRoom();
   const qc = useQueryClient();
+  // The page's scroll, so a tab can take the person to a part of itself far down (Templates and helpers).
+  const page = useRef<ScrollView>(null);
   const o = useHomeOptions();
   const owner = useHomeMaySetUp();
   const inBox = useHomeBoxScope();
@@ -189,6 +192,7 @@ export function HomeScreen({ navigation, route }: Props) {
         }
       />
       <ScrollView
+        ref={page}
         style={{ flex: 1 }}
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={{
@@ -206,6 +210,7 @@ export function HomeScreen({ navigation, route }: Props) {
           {box && !inBox ? <HomeSubLine header={homeHeaderView(box, overview.data, o)} showState /> : null}
         </View>
         {inBox && !notYours ? <HomeConnectionLine here={inBox} /> : null}
+        {inBox && !notYours ? <EverydayOfflinePart here={inBox} o={o} /> : null}
         {inBox && notYours ? (
           <View style={{ gap: 16 }}>
             <PlaceState
@@ -237,6 +242,23 @@ export function HomeScreen({ navigation, route }: Props) {
               })}
             />
             {inBox ? null : <HomeUnreachableLine box={box} o={o} />}
+            {inBox && tab === (household ? 'home' : 'rooms') ? (
+              <EverydaySetupPart
+                here={inBox}
+                overview={move}
+                ctx={ctx}
+                controls={controls}
+                go={{
+                  people: () => navigation.push('HomeBoxPeople', { box: inBox.box, back: inBox.name }),
+                  discover: canDiscover ? () => setDiscoverOpen(true) : null,
+                  rooms: () => navigation.setParams({ tab: 'rooms' }),
+                  routine: rules
+                    ? () => navigation.push('HomeRuleEdit', { back: inBox.name, homeBox: inBox.box })
+                    : null,
+                }}
+                o={o}
+              />
+            ) : null}
             {tab === 'rooms' && inBox ? <HomeMigrateCard here={inBox} overview={move} /> : null}
             {tab === 'rooms' && inBox ? (
               <HomeModesCards
@@ -312,7 +334,13 @@ export function HomeScreen({ navigation, route }: Props) {
             ) : base && tab === 'activity' ? (
               <ActivityTab base={base} rules={rules} />
             ) : tab === 'automations' && rules && inBox ? (
-              <AutomationsTab rules={rules} o={o} navigation={navigation} homeBox={inBox.box} />
+              <AutomationsTab
+                rules={rules}
+                o={o}
+                navigation={navigation}
+                homeBox={inBox.box}
+                scrollTo={(y) => page.current?.scrollTo({ y, animated: true })}
+              />
             ) : tab === 'devices' ? (
               <DevicesTab
                 api={here.api}

@@ -9,6 +9,7 @@ import { z } from 'zod';
 import { Lang } from '../common.js';
 import { HomeCallNameText } from '../envelope.js';
 import { HomeApiVersion } from '../version.js';
+import { HOME_BUILD_REFERENCE_MINOR } from './build-reference.js';
 import {
   HOME_CALLS,
   type HomeCallName,
@@ -16,6 +17,7 @@ import {
   type HomeCallSpec,
   isHomeCallName,
 } from './calls.js';
+import { HOME_CONNECTOR_REPAIR_MINOR } from './connector-repair.js';
 import { HOME_DASHBOARD_LIGHTS_MINOR } from './dashboard-lights.js';
 import { HOME_DASHBOARD_PAGES_MINOR } from './dashboard-pages.js';
 import { type DashboardsSaveInput, dashboardFitsBefore216, dashboardFitsWhole } from './dashboards.js';
@@ -111,6 +113,13 @@ export function readCall(
     if (is28ControlValue(value)) {
       return { ok: false, error: { code: 'invalid_input', paths: ['value'] } };
     }
+  }
+  if (call === 'connectors.build.start') {
+    const { reference, repair } = parsed.data as { reference?: string; repair?: string };
+    if (reference !== undefined && agreedMinor < HOME_BUILD_REFERENCE_MINOR)
+      return { ok: false, error: { code: 'invalid_input', paths: ['reference'] } };
+    if (repair !== undefined && agreedMinor < HOME_CONNECTOR_REPAIR_MINOR)
+      return { ok: false, error: { code: 'invalid_input', paths: ['repair'] } };
   }
   return { ok: true, call, input: parsed.data };
 }

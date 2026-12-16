@@ -1,4 +1,7 @@
-/** Learning devices, from Found on your network or the Home box's Settings. */
+/**
+ * Learning devices, from Found on your network or the Home box's Settings. From Home API 2.21 it also lists the
+ * connectors built for this home, with their versions, a repair and putting back a version that worked.
+ */
 import { homeBoxWords } from '@whombat/client/home-box';
 import { useHomeOverview } from '@whombat/client/home-box/react';
 import {
@@ -22,9 +25,14 @@ import {
   ChevronRight,
   CircleAlert,
   ExternalLink,
+  History,
   Info,
   KeyRound,
+  type LucideIcon,
+  Minus,
   Plug,
+  Plus,
+  ShieldCheck,
   Sparkles,
 } from '../../ui/icons';
 import { Button } from '../../ui/primitives';
@@ -33,7 +41,7 @@ import { switchColors } from '../../ui/switchColors';
 import { Touchable } from '../../ui/Touchable';
 import { RoomChoice } from './HomeAddDevice';
 import { HomeBrandMark } from './HomeBrandMark';
-import { HomeCard, HomeCardHead, HomeIconTile, HomeRow } from './parts';
+import { HomeCard, HomeCardHead, HomeIconTile, HomeRow, HomeSmallButton } from './parts';
 
 function LearningRow({ teaching }: { teaching: HomeTeaching }) {
   const theme = useTheme();
@@ -70,7 +78,7 @@ export function HomeLearningSettings({ here }: { here: HomeBoxHere }) {
       <Sheet
         visible={!!panel}
         label={panel?.title ?? teaching.settings.label}
-        onClose={close.run}
+        onClose={teaching.exit?.run ?? close.run}
         dismissible={!busy && !close.disabled}
         maxHeight="92%"
       >
@@ -148,9 +156,123 @@ function Action({ action, busy }: { action: TeachingAction; busy: boolean }) {
       wrap
       variant="secondary"
       label={action.label}
+      accessibilityLabel={action.spoken}
       onPress={action.run}
       disabled={busy || action.disabled}
     />
+  );
+}
+
+type Group = NonNullable<TeachingPanel['groups']>[number];
+type Row = Group['rows'][number];
+
+/** A row with a command (Put back) or a repair's change (+ new, − gone); plain rows are the section's own. */
+function PanelRow({ row, first, busy }: { row: Row; first: boolean; busy: boolean }) {
+  const theme = useTheme();
+  if (row.open || (!row.action && !row.tone))
+    return (
+      <HomeRow
+        plainName={!row.open}
+        first={first}
+        name={row.label}
+        note={row.note}
+        noteWarn={row.tone === 'warn'}
+        value={row.value}
+        label={[row.label, row.value, row.note].filter(Boolean).join(', ')}
+        onPress={row.open && !busy ? row.open : undefined}
+      />
+    );
+  const Mark = row.tone === 'new' ? Plus : row.tone === 'gone' ? Minus : null;
+  return (
+    <View
+      style={{
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        alignItems: 'center',
+        gap: 12,
+        minHeight: 56,
+        paddingVertical: 10,
+        paddingHorizontal: 16,
+        borderTopWidth: first ? 0 : 1,
+        borderTopColor: theme.colors.line,
+      }}
+    >
+      <View
+        accessible
+        accessibilityLabel={[row.label, row.value, row.note].filter(Boolean).join(', ')}
+        style={{ flex: 1, minWidth: 160, flexDirection: 'row', alignItems: 'center', gap: 10 }}
+      >
+        {Mark ? <Mark size={15} color={theme.colors.mut} /> : null}
+        <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
+          <Text size={14.5} weight={500} lh={1.35}>
+            {row.label}
+          </Text>
+          {row.note ? (
+            <Text size={13} lh={1.4} color={row.tone === 'warn' ? theme.colors.warnText : theme.colors.mut}>
+              {row.note}
+            </Text>
+          ) : null}
+        </View>
+        {row.value ? (
+          <Text size={14} weight={500} mono style={{ textAlign: 'right', flexShrink: 1, maxWidth: '45%' }}>
+            {row.value}
+          </Text>
+        ) : null}
+      </View>
+      {row.action ? (
+        <HomeSmallButton
+          label={row.action.label}
+          accessibilityLabel={row.action.spoken}
+          disabled={busy || row.action.disabled}
+          onPress={row.action.run}
+        />
+      ) : null}
+    </View>
+  );
+}
+
+/** The tick before a repair or a restore: a real checkbox, 44 tall, read out with its state. */
+function Understand({
+  text,
+  on,
+  onChange,
+  disabled,
+}: {
+  text: string;
+  on: boolean;
+  onChange: (on: boolean) => void;
+  disabled: boolean;
+}) {
+  const theme = useTheme();
+  return (
+    <Touchable
+      accessibilityRole="checkbox"
+      accessibilityLabel={text}
+      accessibilityState={{ checked: on, disabled }}
+      disabled={disabled}
+      feedback="wash"
+      ringRadius={10}
+      onPress={() => onChange(!on)}
+      style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 44, paddingVertical: 6 }}
+    >
+      <View
+        style={{
+          width: 22,
+          height: 22,
+          borderRadius: 6,
+          borderWidth: 1.5,
+          borderColor: on ? theme.colors.btn : theme.colors.line2,
+          backgroundColor: on ? theme.colors.btn : 'transparent',
+          alignItems: 'center',
+          justifyContent: 'center',
+        }}
+      >
+        {on ? <Check size={15} color={theme.colors.btnfg} strokeWidth={2.5} /> : null}
+      </View>
+      <Text size={14} lh={1.45} style={{ flex: 1 }}>
+        {text}
+      </Text>
+    </Touchable>
   );
 }
 
@@ -294,7 +416,7 @@ function Progress({ steps, failed }: { steps: NonNullable<TeachingPanel['steps']
   );
 }
 
-const panelIcons = {
+const panelIcons: Record<TeachingPanel['kind'], LucideIcon> = {
   ask: Sparkles,
   settings: Sparkles,
   running: Sparkles,
@@ -303,6 +425,12 @@ const panelIcons = {
   ready: Check,
   done: Check,
   failed: CircleAlert,
+  connector: History,
+  repair: Sparkles,
+  review: Check,
+  permissions: ShieldCheck,
+  restore: History,
+  repaired: Check,
 };
 
 /** The scroll view is keyed by the panel. Every new step starts at the top with fresh fields. */
@@ -324,16 +452,24 @@ export function HomeTeachingPanel({
   );
   const [roomId, setRoomId] = useState('');
   const [linkFailed, setLinkFailed] = useState(false);
+  const [ticked, setTicked] = useState(false);
   const overview = useHomeOverview(here.api, !!room);
-  const incomplete = fields?.some((field) => {
-    const value = values[field.key] ?? '';
-    return field.digits ? value.length !== field.digits || /[^0-9]/.test(value) : !value.trim();
-  });
+  const incomplete =
+    (!!panel.understand && !ticked) ||
+    fields?.some((field) => {
+      const value = values[field.key] ?? '';
+      if (field.optional) return false;
+      return field.digits ? value.length !== field.digits || /[^0-9]/.test(value) : !value.trim();
+    });
   // Cancel on the question, Not now and Done already take the person back.
   const hasClose = primary?.run === close.run || panel.secondary?.some((action) => action.run === close.run);
   const submit = () => {
     if (!primary || busy || primary.disabled || incomplete) return;
-    primary.run(roomId ? { ...values, room: roomId } : values);
+    primary.run({
+      ...values,
+      ...(roomId ? { room: roomId } : {}),
+      ...(panel.understand ? { understood: 'yes' } : {}),
+    });
     if (fields?.some((field) => field.secret)) {
       setValues(
         Object.fromEntries(fields.map((field) => [field.key, field.secret ? '' : (values[field.key] ?? '')])),
@@ -373,8 +509,18 @@ export function HomeTeachingPanel({
       {panel.groups?.map((group) => (
         <HomeCard key={group.title}>
           <HomeCardHead title={group.title} />
+          {group.note ? (
+            <Text
+              size={13.5}
+              lh={1.5}
+              color={theme.colors.mut}
+              style={{ paddingHorizontal: 16, paddingBottom: 14 }}
+            >
+              {group.note}
+            </Text>
+          ) : null}
           {group.rows.map((row, i) => (
-            <HomeRow key={row.label} plainName first={i === 0} name={row.label} value={row.value} />
+            <PanelRow key={row.label} row={row} first={i === 0} busy={busy} />
           ))}
         </HomeCard>
       ))}
@@ -400,11 +546,12 @@ export function HomeTeachingPanel({
           onChangeText={(text) => setValues((v) => ({ ...v, [field.key]: text }))}
           editable={!busy}
           secret={field.secret}
-          mono={field.secret || !!field.digits}
+          mono={field.secret || !!field.digits || !!field.optional}
           autoCorrect={false}
           autoCapitalize="none"
           keyboardType={field.digits ? 'number-pad' : 'default'}
-          maxLength={field.digits ?? (kind === 'ready' ? 80 : 256)}
+          maxLength={field.digits ?? field.maxLength ?? (kind === 'ready' ? 80 : 256)}
+          hint={field.hint}
         />
       ))}
       {room ? (
@@ -432,6 +579,14 @@ export function HomeTeachingPanel({
             {panel.notice}
           </Text>
         </View>
+      ) : null}
+      {panel.understand ? (
+        <Understand
+          text={panel.understand}
+          on={ticked}
+          onChange={setTicked}
+          disabled={busy || !!primary?.disabled}
+        />
       ) : null}
       <FormMessage text={panel.error} />
       <View style={{ gap: 8 }}>

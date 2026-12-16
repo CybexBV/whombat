@@ -12,12 +12,14 @@ import {
   homeDay,
   homeDevicePageView,
   homeDevicesView,
+  homeHeaderView,
   homeList,
   type Maker,
   type PairedBox,
 } from '@whombat/client/home-box';
 import { homeBoxQueryKey, useHomeDevice, useHomeHistory } from '@whombat/client/home-box/react';
 import {
+  everydayDeviceHeader,
   type HistoryRange,
   homeDiscoverySpoken,
   homeDiscoveryWords,
@@ -31,6 +33,7 @@ import { useWebI18n } from '../../i18n/provider';
 import { useHomeApi, useHomeBase, useHomeBoxHere } from '../homeBoxApp/context';
 import { HomeAsk } from '../homeBoxApp/HomeQuestion';
 import { DeviceVoiceCard, homeVoiceShown } from '../homeBoxApp/HomeVoice';
+import { EverydayDeviceNow, EverydayDeviceRepair } from './EverydayDevice';
 import { HomeBrandMark } from './HomeBrandMark';
 import { HistoryRanges, RangeHistoryCard, useHomeEnergyHere } from './HomeEnergyPeriod';
 import { HealthLine, HealthMark } from './HomeHealth';
@@ -46,7 +49,6 @@ import {
   type HomeDevicesSearch,
   HomeLink,
   Legend,
-  LiveMark,
   Problem,
   problemText,
   Template,
@@ -325,6 +327,8 @@ export function DevicePageView({
   // From 2.8 a value's chart also reaches back a week, a month or a year.
   const ranged = useHomeEnergyHere();
   const [range, setRange] = useState<HistoryRange>('day');
+  // The Home box's “Live”, unless the device itself isn't answering it.
+  const head = everydayDeviceHeader(homeHeaderView(box, null, o), q.data?.health ?? q.data?.device.health, o);
   return (
     <>
       <BackLink target={back.target} label={back.label} />
@@ -352,7 +356,13 @@ export function DevicePageView({
             </span>
           </>
         ) : null}
-        <LiveMark box={box} w={w} o={o} />
+        <span className={styles.live} data-home-device-live={head.tone}>
+          <span
+            className={cx(styles.st, head.tone === 'ok' ? styles.stOk : styles.stWarn)}
+            aria-hidden="true"
+          />
+          {head.live}
+        </span>
       </p>
       <div className={styles.body}>
         {banner}
@@ -361,6 +371,12 @@ export function DevicePageView({
         ) : view && q.data ? (
           <>
             <HealthLine health={q.data.health ?? q.data.device.health} o={o} />
+            <EverydayDeviceRepair
+              page={q.data}
+              o={o}
+              onCheckAgain={() => void q.refetch()}
+              checking={q.isFetching}
+            />
             {view.tiles.length > 0 && view.tiles.length <= 5 ? <Tiles tiles={view.tiles} /> : null}
             {view.tiles.length > 5 ? (
               <section className={styles.card}>
@@ -431,6 +447,12 @@ export function DevicePageView({
                 ))}
               </div>
             ) : null}
+            <EverydayDeviceNow
+              page={q.data}
+              history={history.data}
+              savedAt={q.dataUpdatedAt > 1 ? q.dataUpdatedAt : null}
+              o={o}
+            />
             {view.chart.length && ranged && range !== 'day' ? (
               <RangeHistoryCard app={ranged.app} values={view.chart} range={range} onRange={setRange} o={o} />
             ) : view.chart.length && history.data ? (

@@ -1,0 +1,262 @@
+import {
+  instantiateTemplate,
+  type RuleBody,
+  type TemplateParam,
+  templateSlotProblems,
+} from '@whombat/home-api/v2';
+import { LANDING_BODY, MOTION_TEMPLATE, WORKSHOP_EXAMPLES } from '@whombat/home-api/v2/examples';
+import { describe, expect, it } from 'vitest';
+import { homeEditorChoices } from '../homeBox/ruleForm';
+import {
+  type HomeStepsBody,
+  type HomeWorkshopDraft,
+  type HomeWorkshopTemplate,
+  homeWorkshopAnswerBlank,
+  homeWorkshopArgs,
+  homeWorkshopDeliveriesView,
+  homeWorkshopDraftsOf,
+  homeWorkshopDryRunView,
+  homeWorkshopNewDraft,
+  homeWorkshopParams,
+  homeWorkshopShown,
+  homeWorkshopSkipView,
+  homeWorkshopSlots,
+  homeWorkshopTargets,
+  homeWorkshopTemplateProblems,
+} from './workshop';
+
+const body = JSON.parse(JSON.stringify(LANDING_BODY)) as HomeStepsBody;
+const template = JSON.parse(JSON.stringify(MOTION_TEMPLATE)) as HomeWorkshopTemplate & {
+  body: HomeStepsBody;
+};
+
+const choices = homeEditorChoices(
+  [
+    {
+      id: 'landing-light',
+      name: 'Landing light',
+      room: 'landing',
+      roomName: 'Landing',
+      main: {
+        id: 'landing-light.on',
+        name: 'Light',
+        reading: { kind: 'on', on: false },
+        range: { kind: 'on' },
+        writable: true,
+      },
+      more: [],
+    },
+    {
+      id: 'landing-motion',
+      name: 'Landing motion',
+      room: 'landing',
+      roomName: 'Landing',
+      main: {
+        id: 'landing-motion.present',
+        name: 'Presence',
+        reading: { kind: 'presence', present: false },
+        writable: false,
+      },
+      more: [],
+    },
+    {
+      id: 'hall-blind',
+      name: 'Hall blind',
+      room: 'hall',
+      roomName: 'Hall',
+      main: {
+        id: 'hall-blind.position',
+        name: 'Position',
+        reading: { kind: 'number', value: 20, unit: '%' },
+        range: { kind: 'number', min: 0, max: 100, step: 5, unit: '%' },
+        writable: true,
+      },
+      more: [],
+    },
+  ] as never,
+  [
+    { id: 'landing', name: 'Landing' },
+    { id: 'hall', name: 'Hall' },
+  ],
+);
+
+describe('who sees the workshop', () => {
+  it('is for owners and admins in their own session on 2.21, never through a Whombat', () => {
+    const at = { may: true, minor: 21, open: true, route: 'home_network' };
+    expect(homeWorkshopShown(at)).toBe(true);
+    expect(homeWorkshopShown({ ...at, route: 'own_link' })).toBe(true);
+    expect(homeWorkshopShown({ ...at, route: 'whombat' })).toBe(false);
+    expect(homeWorkshopShown({ ...at, minor: 20 })).toBe(false);
+    expect(homeWorkshopShown({ ...at, may: false })).toBe(false);
+    expect(homeWorkshopShown({ ...at, open: false })).toBe(false);
+  });
+});
+
+describe('making a template from an automation', () => {
+  it('offers each typed field of each step, condition and start, and nothing inside text', () => {
+    const slots = homeWorkshopSlots(body, { choices });
+    expect(slots.map((s) => `${s.key}:${s.kind}`)).toEqual([
+      'when.0.source:source',
+      'when.0.for:duration',
+      'do.0.target:target',
+      'do.0.value:switch',
+      'until_when.0.source:source',
+      'until_when.0.for:duration',
+      'until_do.0.target:target',
+      'until_do.0.value:switch',
+    ]);
+    expect(slots.find((s) => s.key === 'do.0.target')?.current).toContain('Landing light');
+  });
+
+  it('turns explicit choices into parameters the Home box takes, and the same body comes back', () => {
+    const slots = homeWorkshopSlots(body, { choices });
+    const at = (key: string) => slots.find((s) => s.key === key) ?? (null as never);
+    const light = homeWorkshopNewDraft(body, at('do.0.target'), 'a', { choices });
+    const motion = homeWorkshopNewDraft(body, at('when.0.source'), 'b', { choices });
+    const quiet = homeWorkshopNewDraft(body, at('until_when.0.for'), 'c', { choices });
+    expect(light.ranges).toEqual(['on']);
+    expect(motion.reads).toEqual(['presence']);
+    expect([quiet.min, quiet.max]).toEqual([60, 3600]);
+    const drafts: HomeWorkshopDraft[] = [
+      { ...light, slots: ['do.0.target', 'until_do.0.target'] },
+      { ...motion, slots: ['when.0.source', 'until_when.0.source'] },
+      { ...quiet, name: 'Off after quiet for', required: false },
+    ];
+    const made = homeWorkshopParams(body, drafts);
+    if (!made.ok) throw new Error(JSON.stringify(made.problems));
+    expect(made.params.map((p) => [p.kind, p.param, p.at.length])).toEqual([
+      ['target', 'landing-light', 2],
+      ['source', 'landing-motion', 2],
+      ['duration', 'off-after-quiet-for', 1],
+    ]);
+    expect(templateSlotProblems(body, made.params)).toEqual([]);
+    const back = instantiateTemplate({ body, params: made.params }, [
+      { param: 'landing-light', value: { kind: 'target', device: 'hall-blind', control: 'on' } },
+      { param: 'landing-motion', value: { kind: 'source', value: 'hall-motion.present' } },
+    ]);
+    expect(back.ok && back.body.do[0]).toMatchObject({ device: 'hall-blind', control: 'on', value: true });
+    expect(back.ok && back.body.until?.when).toMatchObject({ value: 'hall-motion.present', for: 120 });
+  });
+
+  it('says what keeps a template from saving', () => {
+    const slots = homeWorkshopSlots(body, { choices });
+    const draft = homeWorkshopNewDraft(body, slots[1] ?? (null as never), 'a', { choices });
+    expect(homeWorkshopParams(body, [])).toMatchObject({ ok: false, problems: [{ problem: 'empty' }] });
+    expect(homeWorkshopParams(body, [{ ...draft, min: 600, max: 60 }])).toMatchObject({
+      ok: false,
+      problems: [{ problem: 'duration', draft: 'a' }],
+    });
+    expect(
+      homeWorkshopParams(body, [
+        { ...draft, name: 'Quiet' },
+        { ...draft, id: 'b', name: 'quiet', slots: ['until_when.0.for'] },
+      ]),
+    ).toMatchObject({ ok: false, problems: [{ problem: 'sameName', draft: 'b' }] });
+    expect(homeWorkshopTemplateProblems(' ', 'x'.repeat(281))).toEqual(['name', 'about']);
+    expect(homeWorkshopTemplateProblems('Landing', 'Follows movement')).toEqual([]);
+  });
+
+  it('reads a household template back into its choices', () => {
+    const drafts = homeWorkshopDraftsOf(template, { choices });
+    expect(drafts.map((d) => [d.param, d.kind, d.slots])).toEqual([
+      ['movement', 'source', ['when.0.source', 'until_when.0.source']],
+      ['light', 'target', ['do.0.target', 'until_do.0.target']],
+      ['quiet', 'duration', ['until_when.0.for']],
+    ]);
+    const again = homeWorkshopParams(template.body, drafts);
+    expect(again.ok && again.params).toEqual(template.params);
+  });
+});
+
+describe('using a template', () => {
+  it('leaves the home’s things for the person to pick and keeps optional choices as the template has them', () => {
+    const [movement, light, quiet] = template.params as [TemplateParam, TemplateParam, TemplateParam];
+    expect(homeWorkshopAnswerBlank(movement, template.body)).toEqual({ kind: 'source', value: null });
+    expect(homeWorkshopAnswerBlank(light, template.body)).toEqual({ kind: 'target', value: null });
+    expect(homeWorkshopAnswerBlank(quiet, template.body)).toBeNull();
+    expect(
+      homeWorkshopArgs(template, { movement: { kind: 'source', value: null }, light: null }),
+    ).toMatchObject({
+      missing: ['Movement sensor', 'Light'],
+    });
+    const done = homeWorkshopArgs(template, {
+      movement: { kind: 'source', value: 'landing-motion.present' },
+      light: { kind: 'target', value: 'landing-light.on' },
+      quiet: { kind: 'duration', seconds: 120 },
+    });
+    expect(done).toMatchObject({ missing: [], problems: [] });
+    expect(instantiateTemplate(template, done.args)).toEqual({ ok: true, body: LANDING_BODY });
+    expect(
+      homeWorkshopArgs(template, {
+        movement: { kind: 'source', value: 'landing-motion.present' },
+        light: { kind: 'target', value: 'landing-light.on' },
+        quiet: { kind: 'duration', seconds: 7200 },
+      }).problems,
+    ).toEqual([{ param: 'quiet', why: 'out_of_range' }]);
+  });
+
+  it('offers only values of the kinds a choice allows', () => {
+    const light = template.params[1] as Extract<TemplateParam, { kind: 'target' }>;
+    const values = homeWorkshopTargets(light, choices).flatMap((r) =>
+      r.devices.flatMap((d) => d.values.map((v) => v.id)),
+    );
+    expect(values).toEqual(['landing-light.on']);
+  });
+});
+
+describe('checks before and after a run', () => {
+  const o = { locale: 'en', now: new Date('2026-12-16T14:40:00+01:00'), timeZone: 'Europe/Amsterdam' };
+
+  it('says what a dry run found, and that it sent nothing', () => {
+    const dry = WORKSHOP_EXAMPLES.instantiate.output.dryRun;
+    const view = homeWorkshopDryRunView(dry as never, LANDING_BODY as unknown as RuleBody, o);
+    expect(view.acts).toBe(false);
+    expect(view.conditions).toEqual([
+      expect.objectContaining({ state: 'fails', reading: expect.stringContaining('12°') }),
+    ]);
+    expect(view.changes).toEqual([
+      expect.objectContaining({ name: 'Landing light', expect: 'change', warn: false }),
+    ]);
+    expect(view.triggers[0]?.permitted).toBe(true);
+    expect(view.sent).toBeTruthy();
+    expect(view.messages).toEqual([]);
+  });
+
+  it('does not describe a schedule with no known next time as a change trigger', () => {
+    const dry = {
+      ...WORKSHOP_EXAMPLES.instantiate.output.dryRun,
+      triggers: [{ when: { on: 'time', at: '06:45', days: ['mon'] }, next: null, permitted: true }],
+    };
+    const view = homeWorkshopDryRunView(dry as never, null, o);
+    expect(view.triggers[0]?.text).toContain('06:45');
+    expect(view.triggers[0]?.when).toBe('can’t tell now');
+  });
+
+  it('names each person a message reached, and why it didn’t reach the others', () => {
+    const view = homeWorkshopDeliveriesView(WORKSHOP_EXAMPLES.deliveries.output as never, o);
+    expect(view.messages[0]?.recipients.map((r) => [r.name, r.ok])).toEqual([
+      ['Mara Okafor', true],
+      ['Teo Lindqvist', false],
+      ['Ines Rahman', false],
+    ]);
+    expect(view.messages[0]?.recipients[0]?.text).toContain('2');
+  });
+
+  it('says why each run was skipped', () => {
+    const [notMet, missed] = WORKSHOP_EXAMPLES.skipped.output.skips;
+    const first = homeWorkshopSkipView(notMet as never, null, o);
+    expect(first.text).toContain('1');
+    expect(first.text).toContain('10°');
+    expect(homeWorkshopSkipView(missed as never, null, o).text).toContain('03:05');
+  });
+
+  it('speaks Dutch', () => {
+    const view = homeWorkshopDryRunView(WORKSHOP_EXAMPLES.dry_run.output.dryRun as never, null, {
+      ...o,
+      locale: 'nl',
+    });
+    expect(view.headline).not.toBe(
+      homeWorkshopDryRunView(WORKSHOP_EXAMPLES.dry_run.output.dryRun as never, null, o).headline,
+    );
+  });
+});

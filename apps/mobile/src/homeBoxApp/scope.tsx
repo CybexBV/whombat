@@ -9,6 +9,9 @@ import { QueryClientProvider } from '@tanstack/react-query';
 import { type HomeBoxEntry, homeV2Lang } from '@whombat/client/home-box/v2';
 import {
   createHomeConnection,
+  EVERYDAY_AWAY_START,
+  type EverydayAway,
+  everydayAway,
   type HomeConnection,
   homeAppApi,
   homeBoxName,
@@ -98,7 +101,7 @@ export function HomeBoxScope({ box, children }: { box: string; children: ReactNo
 
   if (!held || !device) return null;
   return (
-    <Here held={held} entry={entry} boxes={boxes} device={device}>
+    <Here key={held.box} held={held} entry={entry} boxes={boxes} device={device}>
       {children}
     </Here>
   );
@@ -157,6 +160,8 @@ function Here({
 
   const name = entry ? homeBoxName(entry) : homeBoxName({ name: null, fingerprint: held.box });
   const role: HomeRole | null = state.phase === 'open' ? state.you.role : null;
+  const awayRef = useRef<EverydayAway>(EVERYDAY_AWAY_START);
+  awayRef.current = everydayAway(awayRef.current, state);
   const view = homeConnectionView(
     state,
     { home: name, hadOpen: held.hadOpen(), ways, app: 'phone' },
@@ -203,6 +208,7 @@ function Here({
     app,
     api,
     role,
+    away: awayRef.current,
     powers: role ? homePowers(role) : { setUp: false, decide: false },
     forget: () => {
       forgetHomeOnPhone(held.box, { device, app });

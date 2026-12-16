@@ -69,8 +69,10 @@ export {
 } from '../setup.js';
 export * from '../widgets.js';
 export * from './app-session.js';
+export * from './build-reference.js';
 export * from './builder.js';
 export * from './calls.js';
+export * from './connector-repair.js';
 export * from './connectors.js';
 export * from './dashboard-lights.js';
 export * from './dashboard-pages.js';
@@ -105,6 +107,7 @@ export * from './reports.js';
 export * from './rule-checks.js';
 export * from './rule-reuse.js';
 export * from './rules.js';
+export * from './rules-workshop.js';
 export * from './run-not-for-scenes.js';
 export * from './targets.js';
 export * from './tunnel.js';

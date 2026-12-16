@@ -28,6 +28,11 @@ export const HOME_RULES_WORDS = treeCatalogs(
       closingNoAgent:
         'They change by talking to the assistant of a Whombat that may read {home}, and none of yours does. You can switch them on and off here.',
       closingMember: 'Owners and admins switch them, and change them with their assistant.',
+      // The three lines above are the earlier wording, kept as they were; owners and admins now edit automations here.
+      closingEditor:
+        'Change one with Edit, or make one with New automation. Nothing changes until you save it.',
+      closingEditorAgent: 'Change one with Edit, or tell {agent}. Nothing changes until you save it.',
+      closingEditorMember: 'Owners and admins switch them on and off, and change them.',
       loadError: 'Couldn’t read the automations. Try again.',
       retry: 'Try again',
     },
@@ -412,6 +417,11 @@ export const HOME_RULES_WORDS = treeCatalogs(
       closingNoAgent:
         'Ze veranderen door te praten met de assistent van een Whombat die {home} mag lezen, en geen van de jouwe mag dat. Aan- en uitzetten kan hier.',
       closingMember: 'Eigenaren en beheerders zetten ze aan en uit, en wijzigen ze met hun assistent.',
+      closingEditor:
+        'Een wijzigen doe je met Wijzig, een nieuwe maken met Nieuwe automatisering. Er verandert niets tot je het bewaart.',
+      closingEditorAgent:
+        'Een wijzigen doe je met Wijzig, of vertel het {agent}. Er verandert niets tot je het bewaart.',
+      closingEditorMember: 'Eigenaren en beheerders zetten ze aan en uit, en wijzigen ze.',
       loadError: 'Kon de automatiseringen niet lezen. Probeer het opnieuw.',
       retry: 'Opnieuw proberen',
     },

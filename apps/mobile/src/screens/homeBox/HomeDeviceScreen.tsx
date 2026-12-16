@@ -16,7 +16,7 @@ import {
   homeList,
 } from '@whombat/client/home-box';
 import { useHomeDevice, useHomeHistory, useHomeOverview } from '@whombat/client/home-box/react';
-import type { HistoryRange } from '@whombat/client/home-box-app';
+import { everydayDeviceHeader, type HistoryRange, homeDiscoverySpoken } from '@whombat/client/home-box-app';
 import { useState } from 'react';
 import { ScrollView, View } from 'react-native';
 import { homeChartPlan, homeDeviceLines, homeFill } from '../../data/homeSection';
@@ -35,8 +35,10 @@ import { ThemedRefreshControl } from '../../ui/primitives';
 import { useBottomRoom } from '../../ui/screenBottom';
 import { HomePauseCard, HomeValueControlRow, useHomeControls } from './controls';
 import { HistoryRangeSwitch, RangeHistoryChart, useHomeEnergyScope } from './EnergyPeriod';
+import { EverydayNowPart, EverydayRepairPart } from './Everyday';
 import { HomeBrandMark } from './HomeBrandMark';
 import { HomeDayChart, HomeLegend, homeDayOf } from './HomeChart';
+import { HomeDiscoverySheet } from './HomeDiscoverySheet';
 import { HealthLine } from './HomeHealth';
 import { DeviceManageCard } from './HomeManageModals';
 import {
@@ -83,6 +85,10 @@ export function HomeDeviceScreen({ navigation, route }: Props) {
   // From 2.8 a value's chart also reaches back a week, a month or a year.
   const ranged = useHomeEnergyScope();
   const [range, setRange] = useState<HistoryRange>('day');
+  // Adding it again from its repair steps opens the discovery sheet here, as Rooms has it.
+  const [discoverOpen, setDiscoverOpen] = useState(false);
+  const canDiscover =
+    inBox?.powers.setUp === true && inBox.state.phase === 'open' && homeDiscoverySpoken(inBox.state.api);
   const lines =
     view && history.data
       ? homeDeviceLines(history.data.series, view.chart, {
@@ -154,7 +160,11 @@ export function HomeDeviceScreen({ navigation, route }: Props) {
               </View>
               <HomeSubLine
                 parts={[{ text: view.place }, { text: view.maker, mono: true }]}
-                header={homeHeaderView(box, null, o)}
+                header={everydayDeviceHeader(
+                  homeHeaderView(box, null, o),
+                  device.data?.health ?? device.data?.device.health,
+                  o,
+                )}
               />
             </View>
             <HomeAsk start={{ kind: 'device', device: route.params.device }} />
@@ -166,6 +176,18 @@ export function HomeDeviceScreen({ navigation, route }: Props) {
             />
             <HomeUnreachableLine box={box} o={o} />
             <HealthLine health={device.data?.health ?? device.data?.device.health} o={o} />
+            {device.data ? (
+              <EverydayRepairPart
+                page={device.data}
+                o={o}
+                checking={device.isFetching}
+                onCheckAgain={() => void device.refetch()}
+                onAgain={canDiscover ? () => setDiscoverOpen(true) : null}
+                onHelp={() =>
+                  inBox && navigation.push('HomeBoxSettings', { box: inBox.box, back: view.name })
+                }
+              />
+            ) : null}
             {view.tiles.length ? <HomeTiles tiles={view.tiles} /> : null}
             {view.setItHere ? (
               <HomeCard>
@@ -200,6 +222,14 @@ export function HomeDeviceScreen({ navigation, route }: Props) {
                 ))}
               </HomeCard>
             ))}
+            {device.data ? (
+              <EverydayNowPart
+                page={device.data}
+                history={history.data}
+                savedAt={device.dataUpdatedAt > 1 ? device.dataUpdatedAt : null}
+                o={o}
+              />
+            ) : null}
             {view.chart.length ? (
               <HomeCard>
                 <View style={{ padding: 16, gap: 10 }}>
@@ -269,6 +299,14 @@ export function HomeDeviceScreen({ navigation, route }: Props) {
           </>
         )}
       </ScrollView>
+      {canDiscover && inBox ? (
+        <HomeDiscoverySheet
+          visible={discoverOpen}
+          onClose={() => setDiscoverOpen(false)}
+          here={inBox}
+          o={o}
+        />
+      ) : null}
     </Screen>
   );
 }

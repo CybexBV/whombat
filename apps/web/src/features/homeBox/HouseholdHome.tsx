@@ -12,6 +12,7 @@ import { type ReactNode, useMemo, useRef } from 'react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { useHomeBase } from '../homeBoxApp/context';
+import { EverydaySetupCard } from './EverydaySetup';
 import s from './Household.module.css';
 import { HouseholdDriveway } from './HouseholdDriveway';
 import {
@@ -64,6 +65,7 @@ export function HouseholdHome({ o, fallback }: { o: HomeViewOptions; fallback: R
     <div className={s.root} data-household-place="home">
       <PlaceHead title={w.nav.home} stamp={stamp} cached={read.cached} titleRef={titleRef} />
       {view ? <Banner read={read} w={w} onRetry={retry} /> : null}
+      <EverydaySetupCard o={o} />
       {!view || empty ? (
         <StateNotice read={read} w={w} empty={empty ? w.empty.home : null} onRetry={retry} />
       ) : (

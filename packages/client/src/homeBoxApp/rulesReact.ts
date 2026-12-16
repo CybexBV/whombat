@@ -6,6 +6,8 @@
  */
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type {
+  EventSourceRow,
+  HelperRow,
   HomeCallInput,
   HomeCallOutput,
   HomeError,
@@ -14,8 +16,15 @@ import type {
   RuleRun,
   SceneRow,
 } from '@whombat/home-api/v2';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { newControlRequest } from '../homeBox/control';
+import {
+  type HomeRuleEventSource,
+  type HomeRuleHelper,
+  type HomeRuleWorkshopReach,
+  type HomeRuleWorkshopValues,
+  homeRuleWorkshopValues,
+} from '../homeBox/ruleWorkshopChoices';
 import { HomeBoxV2Error } from '../homeBox/v2/whombat';
 import { QUERY_ROOT } from '../query/keys';
 import { type HomeAppApi, homeAppError } from './api';
@@ -333,6 +342,72 @@ export function useHomeDraft<C extends 'rules.draft' | 'scenes.draft'>(
     return () => clearTimeout(timer);
   }, [call, key, delayMs]);
   return state;
+}
+
+/* Helpers and events in the automation editor (2.21) ------------------------------------------------------------ */
+
+/** The most pages the editor reads: helpers come 50 a page (a Home box keeps 128), event sources 32 a page. */
+const HELPER_PAGES = 4;
+const SOURCE_PAGES = 16;
+
+/** Every page of the workshop's helpers or sources, read one after the other. */
+async function readWorkshopPages<A extends 'helpers' | 'sources'>(
+  api: HomeAppApi,
+  action: A,
+  most: number,
+): Promise<A extends 'helpers' ? HelperRow[] : EventSourceRow[]> {
+  const rows: unknown[] = [];
+  let after: string | undefined;
+  for (let page = 0; page < most; page++) {
+    const out = await api.call('rules.workshop', { action, ...(after ? { after } : {}) });
+    if (out.status === 'helpers' && action === 'helpers') rows.push(...out.helpers);
+    else if (out.status === 'sources' && action === 'sources') rows.push(...out.sources);
+    else throw new Error(`rules.workshop ${action} answered ${out.status}`);
+    // A cursor that doesn't move would read the same page again.
+    if (!out.next || out.next === after) break;
+    after = out.next;
+  }
+  return rows as A extends 'helpers' ? HelperRow[] : EventSourceRow[];
+}
+
+/**
+ * The helpers and event sources the automation editor offers (`rules.workshop`), every page, while `reach` is `read`:
+ * an owner or admin, live on the home network or the box's own Link, at 2.21 or later (`homeRuleWorkshopReach`).
+ * While the session is away for a moment (`keep`) what was read stays; elsewhere (`none`) there is none. Only names,
+ * value ids and shapes are kept, never a helper's text or a source's payload, keyed by who reads them (`scope`).
+ */
+export function useHomeRuleWorkshopValues(
+  api: HomeAppApi | null,
+  at: { reach: HomeRuleWorkshopReach; scope: string | null },
+): HomeRuleWorkshopValues | null {
+  const read = api !== null && at.reach === 'read' && !!at.scope;
+  const scope = at.scope ?? '';
+  const helpers = useQuery<readonly HomeRuleHelper[]>({
+    queryKey: homeAppQueryKey('rules.workshop', { editor: 'helpers', scope }),
+    queryFn: async () => {
+      if (!api) throw unreachable();
+      return homeRuleWorkshopValues(await readWorkshopPages(api, 'helpers', HELPER_PAGES), []).helpers;
+    },
+    enabled: read,
+    retry: retryReadOnce,
+  });
+  const sources = useQuery<readonly HomeRuleEventSource[]>({
+    queryKey: homeAppQueryKey('rules.workshop', { editor: 'sources', scope }),
+    queryFn: async () => {
+      if (!api) throw unreachable();
+      return homeRuleWorkshopValues([], await readWorkshopPages(api, 'sources', SOURCE_PAGES)).sources;
+    },
+    enabled: read,
+    retry: retryReadOnce,
+  });
+  const shown = at.reach !== 'none' && !!at.scope;
+  return useMemo(
+    () =>
+      shown && (helpers.data || sources.data)
+        ? { helpers: helpers.data ?? [], sources: sources.data ?? [] }
+        : null,
+    [shown, helpers.data, sources.data],
+  );
 }
 
 /** Saving a draft the person sees: a new rule arrives off, a changed one keeps its switch. */

@@ -1,12 +1,12 @@
 /**
- * The pieces of the web's automation and scene editors (`HomeRuleEditor.tsx`): value pickers by room, tests, values to
- * set within their range, days and numbers, each part of a rule with its kind and its moving and removing, the cards and
- * the Home box's preview. Words and checks are `@whombat/client/home-box`'s.
+ * The pieces of the web's automation and scene editors (`HomeRuleEditor.tsx`): value pickers by room (and from 2.21,
+ * for an automation, its helpers and events after the rooms), tests, values to set within their range, days and
+ * numbers, each part of a rule with its kind and its moving and removing, the cards and the Home box's preview. Words
+ * and checks are `@whombat/client/home-box`'s.
  */
 
 import {
   type HomeControlValue as ControlValue,
-  formatHomeStateWord,
   HOME_PLACE_MODES,
   HOME_RULE_LIMITS,
   type HomeDoForm,
@@ -34,20 +34,25 @@ import {
   homeRangeText,
   homeRuleKinds,
   homeRulesPeopleSpoken,
+  homeStateLabel,
   homeStatesOf,
   homeTestChoices,
   homeTestKey,
   homeTestOfKey,
+  homeTestUnit,
+  homeValueHolds,
   homeValueLabel,
+  homeValueLabelOf,
   homeWeekdays,
 } from '@whombat/client/home-box';
 import { type HomeDraftState, useHomePeople, useHomeScenes } from '@whombat/client/home-box-app/react';
 import { ArrowDown, ArrowUp, Plus, TriangleAlert, X } from 'lucide-react';
-import { type ReactNode, useId, useMemo } from 'react';
+import { type ReactNode, useContext, useId, useMemo } from 'react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import c from './HomeControls.module.css';
 import e from './HomeRuleEditor.module.css';
+import { RuleEventNote } from './HomeRuleEditorChoices';
 import styles from './HomeSection.module.css';
 import { useHomeRulesHere } from './homeRulesContext';
 
@@ -186,7 +191,6 @@ export function ValuePicker({
   label: string;
   w: EW;
 }) {
-  const known = value ? choices.value(value) : null;
   const listed = rooms.some((r) => r.devices.some((d) => d.values.some((v) => v.id === value)));
   return (
     <select
@@ -202,7 +206,9 @@ export function ValuePicker({
       <option value="" disabled>
         {placeholder}
       </option>
-      {value && !listed ? <option value={value}>{known ? homeValueLabel(known) : value}</option> : null}
+      {value && !listed ? (
+        <option value={value}>{homeValueLabelOf(value, choices, w) ?? value}</option>
+      ) : null}
       {rooms.map((r) => (
         <optgroup key={r.id ?? '-'} label={r.name ?? w.part.noRoom}>
           {r.devices.flatMap((d) =>
@@ -235,12 +241,7 @@ function TestFields({
   if (!value) return null;
   const options = homeTestChoices(value, w);
   const key = test ? homeTestKey(test) : '';
-  const unit =
-    value.range?.kind === 'number'
-      ? value.range.unit
-      : value.reading?.kind === 'number'
-        ? value.reading.unit
-        : '';
+  const unit = homeTestUnit(value);
   return (
     <>
       <span className={e.word}>{w.part.is}</span>
@@ -280,7 +281,7 @@ function TestFields({
         >
           {homeStatesOf(value).map((s) => (
             <option key={s} value={s}>
-              {formatHomeStateWord(s, locale)}
+              {homeStateLabel(value, s, locale)}
             </option>
           ))}
         </select>
@@ -337,7 +338,7 @@ export function SetValue({
         >
           {range.states.map((s) => (
             <option key={s} value={s}>
-              {formatHomeStateWord(s, locale)}
+              {homeStateLabel(value, s, locale)}
             </option>
           ))}
         </select>
@@ -446,15 +447,25 @@ export function WhenFields({
   w: EW;
   locale: string | null;
 }) {
-  const reads = useMemo(() => homeEditorRooms(choices, 'read'), [choices]);
+  const reads = useMemo(() => homeEditorRooms(choices, 'when'), [choices]);
+  const noteOf = useContext(RuleEventNote);
   switch (when.on) {
     case 'value': {
       const v = when.value ? choices.value(when.value) : null;
+      const note = noteOf(when.value);
       return (
         <>
           <ValuePicker
             value={when.value}
-            onChange={(nv) => onChange({ ...when, value: nv.id, test: homeBlankTest(nv) })}
+            onChange={(nv) =>
+              onChange({
+                ...when,
+                value: nv.id,
+                test: homeBlankTest(nv),
+                // An event lasts only a moment: a start on one never waits for it to last.
+                forSeconds: homeValueHolds(nv.id) ? when.forSeconds : null,
+              })
+            }
             rooms={reads}
             choices={choices}
             placeholder={w.part.pickValue}
@@ -468,7 +479,9 @@ export function WhenFields({
             w={w}
             locale={locale}
           />
-          {v ? (
+          {note ? <span className={cx(e.hint, e.line)}>{note}</span> : null}
+          {/* An event's start shows its minutes only to take a wait made elsewhere away. */}
+          {v && (homeValueHolds(when.value) || when.forSeconds) ? (
             <>
               <span className={e.word}>{w.part.for}</span>
               <NumberField
@@ -602,9 +615,11 @@ export function IfOneFields({
   locale: string | null;
 }) {
   const reads = useMemo(() => homeEditorRooms(choices, 'read'), [choices]);
+  const noteOf = useContext(RuleEventNote);
   switch (cond.if) {
     case 'value': {
       const v = cond.value ? choices.value(cond.value) : null;
+      const note = noteOf(cond.value);
       return (
         <>
           <ValuePicker
@@ -623,6 +638,7 @@ export function IfOneFields({
             w={w}
             locale={locale}
           />
+          {note ? <span className={cx(e.hint, e.line)}>{note}</span> : null}
         </>
       );
     }

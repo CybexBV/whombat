@@ -34,7 +34,7 @@ import { demoHomeDevice } from '../fixtures/homeBoxApp';
 import { HomeBringInScreen } from '../screens/homeBox/HomeBringInScreen';
 import { renderOnPhone } from '../test/render';
 import { type HomeDevice, HomeDeviceContext } from './device';
-import { type HomeBoxHere, HomeBoxHereProvider } from './here';
+import { type HomeBoxHere, HomeBoxHereProvider, useHomeBoxScope } from './here';
 import { HomeBoxMigratePage } from './MigratePage';
 import { HomeMigrateCard } from './migrateParts';
 import { HomeBoxSettingsPage } from './SettingsPage';
@@ -211,6 +211,34 @@ function hereFor(as: FakeHomePerson, migration?: FakeMigrationScenario) {
   };
   return { here, fake, device };
 }
+
+it('forgets the previous home’s role and session time when the route changes to an offline box', async () => {
+  const { device, fake } = hereFor('owner');
+  const seen: HomeBoxHere[] = [];
+  function ReadScope() {
+    const here = useHomeBoxScope();
+    if (here) seen.push(here);
+    return null;
+  }
+  const route = (box: string) => (
+    <HomeDeviceContext.Provider value={device}>
+      {inWhombat(
+        <HomeBoxScope box={box}>
+          <ReadScope />
+        </HomeBoxScope>,
+      )}
+    </HomeDeviceContext.Provider>
+  );
+  const screen = await renderOnPhone(route(fake.box), { inner: createFixtureFetch() });
+  try {
+    await until(screen, () => seen.at(-1)?.away?.role === 'owner');
+    await screen.rerender(route('other-home'));
+    await until(screen, () => seen.at(-1)?.box === 'other-home');
+    expect(seen.at(-1)?.away).toMatchObject({ role: null, endedAt: null });
+  } finally {
+    await screen.unmount();
+  }
+});
 
 describe('Moving a Home box over from Home Assistant on the phone', () => {
   it('runs the demo world’s Home box through the whole move', async () => {

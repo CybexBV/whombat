@@ -18,6 +18,7 @@ import {
   RECOVERY_CODE,
 } from '../examples.js';
 import type { HomeCallName } from './calls.js';
+import { CONNECTOR_REPAIR_CALL_EXAMPLES, CONNECTOR_REPAIR_REFUSED } from './connector-repair-examples.js';
 import {
   CONNECTOR_CALL_EXAMPLES,
   CONNECTOR_ERRORS,
@@ -51,10 +52,16 @@ import {
 } from './remote-help-examples.js';
 import { RULE_CHECK_CALL_EXAMPLES, RULE_CHECK_ERRORS, RULE_CHECK_REFUSED } from './rule-checks-examples.js';
 import { RULE_CALL_EXAMPLES, RULE_LIVE_EXAMPLES, RULE_REFUSED } from './rules-examples.js';
+import { WORKSHOP_CALL_EXAMPLES, WORKSHOP_REFUSED } from './rules-workshop-examples.js';
 import { TARGET_CALL_EXAMPLES } from './target-examples.js';
 import { VOICE_CALL_EXAMPLES, VOICE_REFUSED } from './voice-examples.js';
 
 export { HA_SUMMARY_EXAMPLE, RECOVERY_CODE, WIDGET_EXAMPLES } from '../examples.js';
+export {
+  CONNECTOR_REPAIR_CALL_EXAMPLES,
+  CONNECTOR_REPAIR_EXAMPLES,
+  CONNECTOR_REPAIR_REFUSED,
+} from './connector-repair-examples.js';
 export {
   AIR_GRADIENT_REF,
   BUILD_READY,
@@ -163,6 +170,16 @@ export {
   SCENE_IDS,
   SET_BY_RULE,
 } from './rules-examples.js';
+export {
+  DOORBELL_SOURCE,
+  HALL_TIMER,
+  LANDING_BODY,
+  MOTION_TEMPLATE,
+  WORKSHOP_CALL_EXAMPLES,
+  WORKSHOP_EXAMPLES,
+  WORKSHOP_IDS,
+  WORKSHOP_REFUSED,
+} from './rules-workshop-examples.js';
 export * from './target-examples.js';
 export { VOICE_LIVE, VOICE_STATES } from './voice-examples.js';
 
@@ -585,6 +602,8 @@ export const CALL_EXAMPLES = {
     input: { action: 'list' },
     output: { status: 'list', rooms: [{ room: 'hall', name: 'Hall' }], sources: [], next: null },
   },
+  ...WORKSHOP_CALL_EXAMPLES,
+  ...CONNECTOR_REPAIR_CALL_EXAMPLES,
 } as const satisfies { [N in HomeCallName]: { input: unknown; output: unknown } };
 
 /** One of every reason a call gets no answer. */
@@ -1149,6 +1168,8 @@ export const REFUSED = [
   ...DASHBOARD_REFUSED,
   ...MOVE_AI_REFUSED,
   ...RULE_CHECK_REFUSED,
+  ...WORKSHOP_REFUSED,
+  ...CONNECTOR_REPAIR_REFUSED,
 ] as const satisfies readonly { call: HomeCallName; input: unknown; why: string }[];
 
 /** 1.x's link `hello`, `ask` from a person and pairing start, which a 2.x side refuses. */

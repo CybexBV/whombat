@@ -5,20 +5,56 @@ import {
   type BuilderSigninMethod,
   BuilderSigninSubmitInput,
   type BuilderStatus,
+  type ConnectorRow,
   type ConnectorSetup,
+  type ConnectorsList,
+  type ConnectorsRepairOutput,
   type DiscoveredDevice,
+  type RetainedVersion,
 } from '@whombat/home-api/v2';
 import { formatHomeReading } from '../homeBox/format';
 import { HomeBoxV2Error } from '../homeBox/v2/whombat';
 import { clientTree } from '../i18n/catalog';
 import { HOME_TEACHING_WORDS } from '../i18n/messages/homeTeaching';
 import type { HomeAppApi } from './api';
+import { actionChanges, findConnectorDevice, referenceName } from './connectorRepair';
 import { homeBrandLabel } from './discovery';
-import type { HomeTeaching, TeachingAction, TeachingPanel } from './teaching';
+import type { HomeTeaching, TeachingAction, TeachingPanel, TeachingRow } from './teaching';
 import { fillWords } from './words';
 
 type Target = Pick<DiscoveredDevice, 'id' | 'name'> & Partial<Pick<DiscoveredDevice, 'address' | 'brand'>>;
-type Screen = 'settings' | 'ask' | 'signin' | 'build' | 'setup' | null;
+/** The found device a repair reads again; absent until Home was asked, null when Home can't see it. */
+type Found = { discovery: string } & Partial<Pick<DiscoveredDevice, 'address' | 'brand'>>;
+type Screen =
+  | 'settings'
+  | 'ask'
+  | 'signin'
+  | 'build'
+  | 'setup'
+  | 'connector'
+  | 'repair'
+  | 'permissions'
+  | 'restore'
+  | 'repaired'
+  | null;
+type Signed = Extract<ConnectorsRepairOutput, { status: 'applied' | 'restored' }>;
+
+/** The screens about one connector built on this Home box (Home API 2.21). */
+const CONNECTOR_SCREENS: ReadonlySet<Screen> = new Set([
+  'connector',
+  'repair',
+  'permissions',
+  'restore',
+  'repaired',
+]);
+
+/** What the flow reads besides the builder's status: the connectors built here and one connector's versions. */
+export interface TeachingReads {
+  connectors?: ConnectorsList;
+  versions?: ConnectorsRepairOutput;
+  /** Reading the versions failed. */
+  failed?: boolean;
+}
 
 function claudePage(url: string | null) {
   if (!url) return;
@@ -49,6 +85,12 @@ export class TeachingFlow {
   private busy = false;
   private error?: string;
   private attached = false;
+  /** The connector whose versions are open, and what the owner saw of it before applying or restoring. */
+  private connector: string | null = null;
+  private found: Found | null | undefined;
+  private seen: string | null = null;
+  private restoreTo: string | null = null;
+  private outcome: Signed | null = null;
   private readonly w;
 
   constructor(
@@ -57,6 +99,8 @@ export class TeachingFlow {
     private readonly locale: string | null | undefined,
     private readonly redraw: () => void,
     private readonly invalidate: (call: string) => Promise<void>,
+    /** The Home box repairs and rolls back connectors built on it (2.21). */
+    private readonly repairs = false,
   ) {
     this.w = clientTree(locale, HOME_TEACHING_WORDS);
   }
@@ -79,8 +123,57 @@ export class TeachingFlow {
     this.setup = null;
     this.signin = null;
     this.build = null;
+    this.connector = null;
+    this.found = undefined;
+    this.seen = null;
+    this.restoreTo = null;
+    this.outcome = null;
     this.show(null);
   };
+
+  /** One step back on a connector's screens: to its versions, and from there to Learning devices. */
+  private back = () => {
+    const screen = this.screen;
+    this.seen = null;
+    this.restoreTo = null;
+    this.outcome = null;
+    if (screen === 'permissions') this.show('build');
+    else if (screen === 'connector') {
+      this.connector = null;
+      this.show('settings');
+    } else if (this.connector && (CONNECTOR_SCREENS.has(screen) || screen === 'build'))
+      this.show('connector');
+    else this.close();
+  };
+
+  private get onConnector() {
+    return (
+      this.repairs &&
+      !!this.connector &&
+      (CONNECTOR_SCREENS.has(this.screen) || (this.screen === 'build' && !!this.build?.repairs))
+    );
+  }
+
+  /** What the open screen needs read from the Home box: the connectors built here, or one connector's versions. */
+  get wants(): { connectors: boolean; versions: string | null } {
+    return {
+      connectors: this.repairs && this.screen === 'settings',
+      versions: this.onConnector ? this.connector : null,
+    };
+  }
+
+  private openBuild(build: Build) {
+    this.build = build;
+    if (build.repairs) this.connector = build.repairs;
+    this.show('build');
+  }
+
+  private openConnector(id: string) {
+    this.connector = id;
+    this.found = undefined;
+    this.outcome = null;
+    this.show('connector');
+  }
 
   private explain(error: unknown) {
     const w = this.w;
@@ -272,12 +365,15 @@ export class TeachingFlow {
       primary: {
         label: w.teach,
         disabled: blocked,
-        run: () => {
+        run: ({ reference }) => {
           if (blocked) return;
+          const name = this.reference(reference);
+          if (name === undefined) return;
           return this.run(async () => {
             this.build = await this.api.call('connectors.build.start', {
               discovery: target.id,
               understood: true,
+              ...(name ? { reference: name } : {}),
             });
             this.screen = 'build';
           });
@@ -285,11 +381,40 @@ export class TeachingFlow {
       },
       secondary: [{ label: w.cancel, run: this.close }],
     };
+    if (this.ownsRepairs) panel.fields = [this.referenceField()];
     if (missing) {
       panel.settings = this.settings(status);
       if (this.role === 'admin') panel.error = w.first;
     } else if (status.cannot) panel.error = w.cannot[status.cannot];
     return panel;
+  }
+
+  /** Naming the Home Assistant integration a build reads, and repairing, are the owner's alone, from 2.21. */
+  private get ownsRepairs() {
+    return this.repairs && this.role === 'owner';
+  }
+
+  private referenceField(): NonNullable<TeachingPanel['fields']>[number] {
+    const { reference } = this.w;
+    return {
+      key: 'reference',
+      label: reference.label,
+      secret: false,
+      optional: true,
+      hint: reference.hint,
+      maxLength: 63,
+    };
+  }
+
+  /** The owner's typed integration name, null for none; undefined (and said why) when it isn't only a name. */
+  private reference(typed: string | undefined) {
+    if (!this.ownsRepairs) return null;
+    const name = referenceName(typed);
+    if (name === undefined) {
+      this.error = this.w.reference.bad;
+      this.redraw();
+    }
+    return name;
   }
 
   private progress(index: number, total: number) {
@@ -299,10 +424,11 @@ export class TeachingFlow {
   private buildTitle(b: Build) {
     const { w } = this;
     if (b.state === 'cancelled') return w.cancelled;
+    if (b.repairs) return fillWords(w.repair.title[b.state], { device: b.name });
     return fillWords(w[b.state], { device: b.name });
   }
 
-  private result(b: Build, status: BuilderStatus): TeachingPanel {
+  private result(b: Build, status: BuilderStatus, reads: TeachingReads): TeachingPanel {
     const { w } = this;
     const title = this.buildTitle(b);
     const key = b.build;
@@ -313,14 +439,25 @@ export class TeachingFlow {
         title,
         detail: b.problem ? w.problem[b.problem] : w.nothing,
       };
+      const repairs = b.repairs;
       if (!b.problem || ['cannot_read', 'took_too_long', 'ai_unavailable'].includes(b.problem))
-        panel.primary = {
-          label: w.retry,
-          run: () => {
-            this.target = { id: b.discovery, name: b.name };
-            this.show('ask');
-          },
-        };
+        if (!repairs)
+          panel.primary = {
+            label: w.retry,
+            run: () => {
+              this.target = { id: b.discovery, name: b.name };
+              this.show('ask');
+            },
+          };
+        else if (this.ownsRepairs)
+          panel.primary = {
+            label: w.retry,
+            run: () => {
+              this.connector = repairs;
+              this.found = { discovery: b.discovery };
+              this.show('repair');
+            },
+          };
       return panel;
     }
     const index = BUILD_STEPS.indexOf(b.step);
@@ -337,7 +474,7 @@ export class TeachingFlow {
         title,
         steps,
         detail: w.timing,
-        notice: stop ? w.facts : [w.facts, w.other].join(' '),
+        notice: [b.repairs ? w.repair.beside : '', w.facts, stop ? '' : w.other].filter(Boolean).join(' '),
         secondary: stop
           ? [
               {
@@ -353,6 +490,8 @@ export class TeachingFlow {
     }
     const result = b.result;
     if (!result) return { key, kind: 'failed', title: w.unavailable };
+    // A fix for an installed connector is never started like a new device: it is reviewed, then applied by the owner.
+    if (b.repairs) return this.review(b, result, steps, reads);
     const groups: NonNullable<TeachingPanel['groups']> = [
       {
         title: w.values,
@@ -394,6 +533,378 @@ export class TeachingFlow {
           }),
       },
       secondary: [{ label: w.notNow, run: this.close }],
+    };
+  }
+
+  /* Repairing a connector built here and putting a version back (Home API 2.21) ------------------------------------ */
+
+  private date(at: string, time = false) {
+    return new Date(at).toLocaleString(this.locale ?? 'en-GB', {
+      day: 'numeric',
+      month: 'short',
+      ...(time ? { hour: '2-digit', minute: '2-digit' } : {}),
+    });
+  }
+
+  /** The connector the open screen is about, as the Home box last said; null before it answered. */
+  private versionsOf(reads: TeachingReads) {
+    const v = reads.versions;
+    return v?.status === 'versions' && v.connector.id === this.connector ? v : null;
+  }
+
+  /** What each action of a connector may do now, as the Home box keeps it. */
+  private sends(c: ConnectorRow): NonNullable<TeachingPanel['groups']>[number] {
+    const { repair } = this.w;
+    return {
+      title: repair.sends,
+      ...(c.actions.length ? {} : { note: repair.nothingSent }),
+      rows: c.actions.map((a) => ({ label: a.label, value: repair.permission[a.permission] })),
+    };
+  }
+
+  private connectorRow(c: ConnectorRow): TeachingRow {
+    const { repair } = this.w;
+    return {
+      label: c.title,
+      value: fillWords(repair.version, { version: c.version }),
+      note: c.problem ? repair.issue[c.problem] : repair.state[c.state],
+      ...(c.problem || c.state !== 'reading' ? { tone: 'warn' as const } : {}),
+      open: () => this.openConnector(c.id),
+    };
+  }
+
+  private versionRow(c: ConnectorRow, r: RetainedVersion): TeachingRow {
+    const { repair } = this.w;
+    const row: TeachingRow = {
+      label: fillWords(repair.version, { version: r.version }),
+      value: r.knownGood ? repair.knownGood : repair.notGood,
+      note: [
+        `${this.date(r.from)} – ${this.date(r.until)}`,
+        repair.confirmed(r.confirmed),
+        repair.replacedBy[r.replacedBy],
+      ].join(' · '),
+    };
+    if (this.ownsRepairs && r.knownGood && c.origin === 'this_home')
+      row.action = {
+        label: repair.putBack,
+        spoken: fillWords(repair.putBackLabel, { version: r.version }),
+        run: () => {
+          this.seen = c.version;
+          this.restoreTo = r.version;
+          this.show('restore');
+        },
+      };
+    return row;
+  }
+
+  /** A connector's page: what it runs and may send, the versions Home keeps, and its repair. */
+  private connectorPanel(status: BuilderStatus, reads: TeachingReads): TeachingPanel {
+    const { w } = this;
+    const { repair } = w;
+    const key = `connector-${this.connector}`;
+    if (reads.versions?.status === 'refused')
+      return { key, kind: 'connector', title: repair.list, error: repair.refused[reads.versions.why] };
+    const v = this.versionsOf(reads);
+    if (!v)
+      return {
+        key,
+        kind: 'connector',
+        title: repair.list,
+        detail: reads.failed ? w.unavailable : w.loading,
+        ...(reads.failed
+          ? { primary: { label: w.retry, run: () => this.invalidate('connectors.repair') } }
+          : {}),
+      };
+    const c = v.connector;
+    const panel: TeachingPanel = {
+      key,
+      kind: 'connector',
+      title: c.title,
+      subtitle: [fillWords(repair.version, { version: c.version }), c.problem ? '' : repair.state[c.state]]
+        .filter(Boolean)
+        .join(' · '),
+      groups: [
+        this.sends(c),
+        {
+          title: repair.earlier,
+          ...(v.retained.length ? {} : { note: repair.none }),
+          rows: v.retained.map((r) => this.versionRow(c, r)),
+        },
+      ],
+    };
+    if (c.problem) panel.detail = repair.problem[c.problem];
+    if (!this.ownsRepairs) {
+      panel.notice = repair.ownerOnly;
+      return panel;
+    }
+    if (c.origin !== 'this_home') {
+      panel.notice = repair.refused.not_this_home;
+      return panel;
+    }
+    const fix = v.repair;
+    if (fix && (fix.state === 'running' || fix.state === 'ready')) {
+      const b = status.build;
+      if (b?.build === fix.build)
+        panel.primary = {
+          label: fix.state === 'ready' ? repair.checkFix : this.buildTitle(b),
+          run: () => this.openBuild(b),
+        };
+      else panel.notice = fillWords(repair.title[fix.state], { device: c.title });
+      return panel;
+    }
+    panel.primary = {
+      label: repair.repair,
+      run: () =>
+        this.run(async () => {
+          const item = await findConnectorDevice(this.api, c.id);
+          this.found = item ? { discovery: item.id, address: item.address, brand: item.brand } : null;
+          this.screen = 'repair';
+        }),
+    };
+    return panel;
+  }
+
+  /** The question before a repair: the same consent as teaching, and the owner's choice of integration. */
+  private repairPanel(status: BuilderStatus, reads: TeachingReads): TeachingPanel {
+    const { w } = this;
+    const c = this.versionsOf(reads)?.connector;
+    const found = this.found;
+    const missing = !status.learning || status.ai.state !== 'signed_in';
+    const blocked = !this.ownsRepairs || missing || status.cannot !== null || !found || !c;
+    const panel: TeachingPanel = {
+      key: `repair-${this.connector}`,
+      kind: 'repair',
+      title: c ? fillWords(w.repair.question, { device: c.title }) : w.repair.repair,
+      detail: w.repair.detail,
+      notice: w.consent,
+      fields: this.ownsRepairs ? [this.referenceField()] : [],
+      primary: {
+        label: w.repair.start,
+        disabled: blocked,
+        run: ({ reference }) => {
+          if (blocked) return;
+          const name = this.reference(reference);
+          if (name === undefined) return;
+          return this.run(async () => {
+            this.build = await this.api.call('connectors.build.start', {
+              discovery: found.discovery,
+              understood: true,
+              repair: c.id,
+              ...(name ? { reference: name } : {}),
+            });
+            this.screen = 'build';
+            await this.invalidate('connectors.repair');
+          });
+        },
+      },
+      secondary: [{ label: w.cancel, run: this.back }],
+    };
+    const where = [homeBrandLabel(found?.brand), found?.address].filter(Boolean).join(' · ');
+    if (where) panel.subtitle = where;
+    if (missing) panel.settings = this.settings(status);
+    else if (status.cannot) panel.error = w.cannot[status.cannot];
+    else if (found === null) panel.error = w.repair.notFound;
+    return panel;
+  }
+
+  /** A ready fix: what it read beside the running version. What it may send is checked on its own screen next. */
+  private review(
+    b: Build,
+    result: NonNullable<Build['result']>,
+    steps: TeachingPanel['steps'],
+    reads: TeachingReads,
+  ): TeachingPanel {
+    const { w } = this;
+    const c = this.versionsOf(reads)?.connector;
+    const groups: NonNullable<TeachingPanel['groups']> = [
+      {
+        title: w.repair.values,
+        rows: result.values.map((v) => ({ label: v.name, value: formatHomeReading(v.reading, this.locale) })),
+      },
+    ];
+    if (result.leftOut.length)
+      groups.push({ title: w.leftOut, rows: result.leftOut.map((label) => ({ label, value: '' })) });
+    const panel: TeachingPanel = {
+      key: `review-${b.build}`,
+      kind: 'review',
+      title: this.buildTitle(b),
+      steps,
+      groups,
+      detail: [
+        w.repair.read(result.values.length, { minutes: result.minutes }),
+        result.matchesCurrent === null ? '' : result.matchesCurrent ? w.match : w.different,
+      ]
+        .join(' ')
+        .trim(),
+      notice: this.ownsRepairs ? w.repair.beside : [w.repair.beside, w.repair.readOnly].join(' '),
+      secondary: [{ label: w.notNow, run: this.back }],
+    };
+    if (this.ownsRepairs)
+      panel.primary = {
+        label: w.repair.next,
+        disabled: !c,
+        run: () => {
+          if (!c) return;
+          this.seen = c.version;
+          this.show('permissions');
+          void this.invalidate('connectors.repair');
+        },
+      };
+    return panel;
+  }
+
+  /** What the fix may send, on its own: new actions start Off, missing ones go, the rest keep their setting. */
+  private permissionsPanel(b: Build, reads: TeachingReads): TeachingPanel {
+    const { w } = this;
+    const { repair } = w;
+    const result = b.result;
+    const key = `permissions-${b.build}`;
+    const title = fillWords(repair.sendsTitle, { device: b.name });
+    if (!b.repairs || b.state !== 'ready' || !result) return { key, kind: 'failed', title: w.ended };
+    const v = this.versionsOf(reads);
+    if (!v) return { key, kind: 'permissions', title, detail: reads.failed ? w.unavailable : w.loading };
+    const c = v.connector;
+    const { kept, added, dropped } = actionChanges(c.actions, result.actions);
+    const groups: NonNullable<TeachingPanel['groups']> = [];
+    if (added.length)
+      groups.push({
+        title: repair.added,
+        rows: added.map((a) => ({ label: a.label, value: repair.permission.off, tone: 'new' as const })),
+      });
+    if (dropped.length)
+      groups.push({
+        title: repair.dropped,
+        rows: dropped.map((a) => ({
+          label: a.label,
+          value: repair.permission[a.permission],
+          tone: 'gone' as const,
+        })),
+      });
+    if (kept.length)
+      groups.push({
+        title: repair.keeps,
+        rows: kept.map((a) => ({ label: a.label, value: repair.permission[a.permission] })),
+      });
+    const seen = this.seen;
+    const stale = !seen || c.version !== seen || (v.repair !== null && v.repair.build !== b.build);
+    const panel: TeachingPanel = {
+      key,
+      kind: 'permissions',
+      title,
+      subtitle: fillWords(repair.version, { version: c.version }),
+      detail: added.length || dropped.length ? repair.changes : repair.same,
+      groups,
+      understand: repair.understand,
+      primary: {
+        label: repair.apply,
+        disabled: stale || !this.ownsRepairs,
+        run: ({ understood }) => {
+          if (understood !== 'yes' || stale || !this.ownsRepairs) return;
+          return this.run(async () => {
+            await this.receiveRepair(
+              await this.api.call('connectors.repair', {
+                action: 'apply',
+                connector: c.id,
+                version: seen,
+                build: b.build,
+                understood: true,
+              }),
+            );
+          });
+        },
+      },
+      secondary: [{ label: w.cancel, run: this.back }],
+    };
+    if (stale) panel.error = repair.changed;
+    return panel;
+  }
+
+  /** Putting back a version that worked: its code signed again under a number above the one running. */
+  private restorePanel(reads: TeachingReads): TeachingPanel {
+    const { w } = this;
+    const { repair } = w;
+    const v = this.versionsOf(reads);
+    const to = this.restoreTo;
+    const seen = this.seen;
+    const key = `restore-${this.connector}-${to}`;
+    if (!to || !seen) return { key, kind: 'failed', title: w.ended };
+    if (!v)
+      return {
+        key,
+        kind: 'restore',
+        title: fillWords(repair.restoreQuestion, { version: to }),
+        detail: reads.failed ? w.unavailable : w.loading,
+      };
+    const c = v.connector;
+    const kept = v.retained.find((r) => r.version === to);
+    const stale = c.version !== seen || !kept?.knownGood;
+    const panel: TeachingPanel = {
+      key,
+      kind: 'restore',
+      title: fillWords(repair.restoreQuestion, { version: to }),
+      subtitle: c.title,
+      detail: fillWords(repair.restoreDetail, { to, version: seen }),
+      notice: repair.restoreSends,
+      understand: fillWords(repair.restoreUnderstand, { version: to }),
+      primary: {
+        label: fillWords(repair.restore, { version: to }),
+        disabled: stale || !this.ownsRepairs,
+        run: ({ understood }) => {
+          if (understood !== 'yes' || stale || !this.ownsRepairs) return;
+          return this.run(async () => {
+            await this.receiveRepair(
+              await this.api.call('connectors.repair', {
+                action: 'restore',
+                connector: c.id,
+                version: seen,
+                to,
+                understood: true,
+              }),
+            );
+          });
+        },
+      },
+      secondary: [{ label: w.cancel, run: this.back }],
+    };
+    if (stale) panel.error = repair.changed;
+    return panel;
+  }
+
+  /** Only what the Home box answered is shown: its new version, the one it kept, and when it signed. */
+  private async receiveRepair(out: ConnectorsRepairOutput) {
+    this.seen = null;
+    this.restoreTo = null;
+    if (out.status === 'applied' || out.status === 'restored') {
+      this.outcome = out;
+      if (out.status === 'applied') this.build = null;
+      this.screen = 'repaired';
+    } else if (out.status === 'refused') {
+      this.error = this.w.repair.refused[out.why];
+      this.screen = 'connector';
+    }
+    await Promise.all(
+      ['connectors', 'connectors.repair', 'devices', 'overview', 'room'].map((call) => this.invalidate(call)),
+    );
+  }
+
+  private repairedPanel(o: Signed): TeachingPanel {
+    const { w } = this;
+    const { repair } = w;
+    const c = o.connector;
+    return {
+      key: `repaired-${c.id}-${c.version}`,
+      kind: 'repaired',
+      title:
+        o.status === 'restored' && o.from
+          ? fillWords(repair.restored, { device: c.title, from: o.from })
+          : fillWords(repair.applied, { device: c.title }),
+      detail: fillWords(o.status === 'restored' ? repair.restoredDetail : repair.appliedDetail, {
+        version: c.version,
+        replaced: o.replaced,
+      }),
+      groups: [this.sends(c)],
+      notice: fillWords(repair.signed, { time: this.date(o.signedAt, true) }),
+      primary: { label: w.done, run: this.back },
     };
   }
 
@@ -498,23 +1009,18 @@ export class TeachingFlow {
     return panel;
   }
 
-  view(status: BuilderStatus | undefined, failed = false): HomeTeaching {
+  view(status: BuilderStatus | undefined, failed = false, reads: TeachingReads = {}): HomeTeaching {
     const { w, screen } = this;
     const recent = status?.build;
     const current: TeachingAction | null =
       recent && recent.state !== 'cancelled'
-        ? {
-            label: this.buildTitle(recent),
-            run: () => {
-              this.build = recent;
-              this.show('build');
-            },
-          }
+        ? { label: this.buildTitle(recent), run: () => this.openBuild(recent) }
         : null;
     let panel: TeachingPanel | null = null;
     if (screen) {
       if (screen === 'setup' && this.setup) panel = this.setupPanel(this.setup);
       else if (screen === 'signin' && this.role === 'owner') panel = this.login();
+      else if (screen === 'repaired' && this.outcome) panel = this.repairedPanel(this.outcome);
       else if (!status)
         panel = {
           key: 'loading',
@@ -529,9 +1035,15 @@ export class TeachingFlow {
         const updated = recent?.build === this.build.build ? recent : null;
         panel =
           updated || this.busy || failed
-            ? this.result(updated ?? this.build, status)
+            ? this.result(updated ?? this.build, status, reads)
             : { key: this.build.build, kind: 'failed', title: w.ended };
-      } else
+      } else if (this.repairs && this.connector && screen === 'connector')
+        panel = this.connectorPanel(status, reads);
+      else if (this.repairs && this.connector && screen === 'repair') panel = this.repairPanel(status, reads);
+      else if (this.repairs && this.build && screen === 'permissions')
+        panel = this.permissionsPanel(recent?.build === this.build.build ? recent : this.build, reads);
+      else if (this.repairs && this.connector && screen === 'restore') panel = this.restorePanel(reads);
+      else {
         panel = {
           key: 'settings',
           kind: 'settings',
@@ -541,6 +1053,12 @@ export class TeachingFlow {
           detail: [w.online, w.facts].join(' '),
           ...(status.client ? { notice: `Claude Code ${status.client}` } : {}),
         };
+        const built = this.repairs
+          ? (reads.connectors?.connectors.filter((c) => c.origin === 'this_home') ?? [])
+          : [];
+        if (built.length)
+          panel.groups = [{ title: w.repair.list, rows: built.map((c) => this.connectorRow(c)) }];
+      }
       if (this.error) panel.error = this.error;
       else if (failed && status) {
         panel.error = w.unavailable;
@@ -554,7 +1072,8 @@ export class TeachingFlow {
       busy: this.busy,
       settings: { label: w.settings, run: () => this.show('settings') },
       current,
-      close: { label: w.back, run: this.close },
+      close: { label: w.back, run: this.onConnector ? this.back : this.close },
+      exit: { label: w.back, run: this.close },
       panel,
       ask: (item) => {
         if (item.support !== 'can_learn' || (item.state !== 'new' && item.state !== 'needs_step')) return;
@@ -563,10 +1082,9 @@ export class TeachingFlow {
           recent &&
           recent.discovery === item.id &&
           (recent.state === 'running' || recent.state === 'ready')
-        ) {
-          this.build = recent;
-          this.show('build');
-        } else this.show('ask');
+        )
+          this.openBuild(recent);
+        else this.show('ask');
       },
     };
   }

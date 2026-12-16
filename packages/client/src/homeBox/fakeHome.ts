@@ -161,6 +161,7 @@ export function createFakeHomeState(now: () => Date): FakeHomeState {
   const iso = (offsetMs = 0) => new Date(now().getTime() + offsetMs).toISOString();
   const at = iso();
   const earlier = iso(-34 * 60_000);
+  const weatherLastSeen = iso(-2 * 3_600_000);
   const morning = iso(-8 * 3_600_000);
   const sinceGate = iso(-5 * 3_600_000 - 18 * 60_000);
   const weekStart = iso(-3 * 86_400_000);
@@ -831,8 +832,13 @@ export function createFakeHomeState(now: () => Date): FakeHomeState {
       mainId: 'garden-weather.temperature',
       moreIds: ['garden-weather.humidity'],
       values: [
-        val('garden-weather.temperature', 'Temperature', { kind: 'number', value: 4.2, unit: '°C' }, at),
-        val('garden-weather.humidity', 'Humidity', { kind: 'number', value: 89, unit: '%' }, at),
+        val(
+          'garden-weather.temperature',
+          'Temperature',
+          { kind: 'number', value: 4.2, unit: '°C' },
+          weatherLastSeen,
+        ),
+        val('garden-weather.humidity', 'Humidity', { kind: 'number', value: 89, unit: '%' }, weatherLastSeen),
       ],
       valueGroups: [],
       source: knxSource([

@@ -1,0 +1,847 @@
+/*
+ * The routine workshop on Automations and an automation's page: the Templates card, the inline panels for making and
+ * using a template and checking what an automation would do, who a run's messages reached, and its skipped runs. Cards,
+ * buttons and run rows are the Home section's (HomeSection.module.css, HomeRules.module.css); the fields match Copy to
+ * another room. Tokens only, so both themes follow.
+ */
+
+/* A panel ------------------------------------------------------------------------------------------------------ */
+
+.panel {
+  align-self: stretch;
+}
+
+.head {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 16px 20px 0;
+}
+
+.headText {
+  flex: 1;
+  min-width: 0;
+}
+
+.headText h3 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.headText h3:focus {
+  outline: none;
+}
+
+.headText h3:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+.headText small {
+  display: block;
+  margin-top: 2px;
+  color: var(--mut);
+  font-size: 13px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.close {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  margin: -4px -8px 0 0;
+  border: 0;
+  border-radius: var(--radius-button);
+  background: transparent;
+  color: var(--mut);
+  cursor: pointer;
+}
+
+.close:hover {
+  background: var(--sf2);
+  color: var(--ink);
+}
+
+.close:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 1px;
+}
+
+.close:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+
+.alert {
+  margin: 12px 20px 0;
+}
+
+.body {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 14px 20px 18px;
+}
+
+.intro {
+  margin: 0;
+  color: var(--ink2);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.quiet {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 14px 20px;
+  color: var(--ink2);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.body .quiet {
+  padding: 0;
+}
+
+.quietLine {
+  margin: 0;
+  color: var(--ink2);
+  font-size: 13.5px;
+  line-height: 1.5;
+}
+
+.done {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.acts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+/* A link drawn as the main button keeps its button colours when hovered (links turn ink on hover). */
+.go,
+.go:hover {
+  color: var(--btnfg);
+  text-decoration: none;
+}
+
+.sub {
+  margin: 0 0 8px;
+  color: var(--mut);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.mono {
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+}
+
+.ok {
+  color: var(--ok-text);
+}
+
+.warn {
+  color: var(--warn-text);
+}
+
+/* Fields ------------------------------------------------------------------------------------------------------- */
+
+.fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 12px 16px;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.label {
+  padding: 0;
+  color: var(--ink2);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.input,
+.select {
+  height: 38px;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+  padding: 0 10px;
+  border: 1px solid var(--line2);
+  border-radius: 9px;
+  background: var(--bg);
+  color: var(--ink);
+  font: inherit;
+  font-size: 14px;
+}
+
+.short {
+  width: 9em;
+}
+
+.input:focus-visible,
+.select:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 1px;
+}
+
+.input[aria-invalid="true"] {
+  border-color: var(--warn);
+}
+
+.input:disabled,
+.select:disabled {
+  opacity: 0.6;
+}
+
+.unit {
+  color: var(--mut);
+  font-size: 13.5px;
+}
+
+.check {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.check input,
+.option input {
+  margin: 0;
+  accent-color: var(--brand);
+}
+
+.check:has(input:focus-visible) {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
+.options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.options > legend {
+  margin-bottom: 6px;
+}
+
+/* A group of options, named for screen readers only. */
+.group {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.optionRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.option {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  box-sizing: border-box;
+  padding: 6px 12px 6px 10px;
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-button);
+  background: var(--bg);
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.option:hover {
+  border-color: var(--ink2);
+}
+
+.option:has(input:checked) {
+  border-color: var(--brand);
+  background: var(--sel);
+}
+
+.option:has(input:focus-visible) {
+  outline: 2px solid var(--brand);
+  outline-offset: 1px;
+}
+
+.option:has(input:disabled) {
+  cursor: not-allowed;
+}
+
+.recipients {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+  padding: 0 4px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.legend small {
+  color: var(--mut);
+  font-size: 12.5px;
+  font-weight: 400;
+}
+
+.hint {
+  margin: 2px 0 8px;
+  color: var(--mut);
+  font-size: 13px;
+}
+
+.hint:empty {
+  display: none;
+}
+
+.answer,
+.draft {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-button);
+}
+
+.problem {
+  margin: 0;
+  color: var(--warn-text);
+  font-size: 13px;
+}
+
+.problems {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 10px 12px 10px 28px;
+  border-radius: var(--radius-button);
+  background: color-mix(in srgb, var(--warn) 10%, var(--sf));
+  color: var(--warn-text);
+  font-size: 13.5px;
+  line-height: 1.45;
+}
+
+/* Making a template: each part, and the choices --------------------------------------------------------------- */
+
+.slots {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-button);
+  list-style: none;
+}
+
+.slot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  padding: 10px 12px;
+  border-top: 1px solid var(--line);
+}
+
+.slot:first-child {
+  border-top: 0;
+}
+
+.slot:not([data-bound="fixed"]) {
+  background: var(--sel);
+}
+
+.slotText {
+  flex: 1 1 240px;
+  min-width: 0;
+}
+
+.slotText b {
+  display: block;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.slotText small {
+  display: block;
+  margin-top: 1px;
+  color: var(--mut);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.slot .select {
+  flex: 0 1 220px;
+}
+
+.drafts {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+/* Templates on Automations ------------------------------------------------------------------------------------- */
+
+.rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.row {
+  border-top: 1px solid var(--line);
+}
+
+.row:first-child {
+  border-top: 0;
+}
+
+.row > .panel {
+  margin: 0 12px 12px;
+}
+
+.rowMain {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 12px;
+  padding: 12px 20px;
+}
+
+.rowMain small {
+  overflow-wrap: anywhere;
+}
+
+.meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  margin-top: 6px;
+  color: var(--mut);
+  font-size: 12.5px;
+}
+
+.rowActs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.receipt {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding: 10px 20px;
+  border-top: 1px solid var(--line);
+  background: var(--sf2);
+}
+
+.receiptText {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0;
+  font-size: 14px;
+}
+
+.receiptText svg {
+  flex: none;
+  margin-top: 2px;
+}
+
+.receiptText small {
+  color: var(--mut);
+  font-size: 13px;
+}
+
+.askNote {
+  margin: 0 0 16px;
+  color: var(--ink2);
+  font-size: 14px;
+}
+
+/* On an automation's page ------------------------------------------------------------------------------------- */
+
+.ruleTools {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.parts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.partOn {
+  border-color: var(--brand);
+  background: var(--sel);
+}
+
+.dry {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.verdict {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: var(--radius-button);
+  font-size: 14.5px;
+  font-weight: 600;
+  line-height: 1.45;
+}
+
+.verdict svg {
+  flex: none;
+  margin-top: 2px;
+}
+
+.verdict small {
+  display: block;
+  color: var(--mut);
+  font-size: 12.5px;
+  font-weight: 400;
+}
+
+.verdictOk {
+  background: color-mix(in srgb, var(--ok) 12%, var(--sf));
+}
+
+.verdictOk svg {
+  color: var(--ok-text);
+}
+
+.verdictNo {
+  background: color-mix(in srgb, var(--warn) 12%, var(--sf));
+}
+
+.verdictNo svg {
+  color: var(--warn-text);
+}
+
+.dryGroup {
+  min-width: 0;
+}
+
+.list {
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-button);
+  list-style: none;
+}
+
+.item,
+.itemQuiet,
+.message {
+  padding: 9px 12px;
+  border-top: 1px solid var(--line);
+  font-size: 14px;
+}
+
+.list > li:first-child {
+  border-top: 0;
+}
+
+.item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 12px;
+}
+
+.itemText {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.itemText small {
+  display: block;
+  margin-top: 1px;
+  color: var(--mut);
+  font-size: 13px;
+}
+
+.wanted {
+  color: var(--ink);
+}
+
+.itemState {
+  color: var(--ink2);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.itemQuiet {
+  color: var(--ink2);
+}
+
+.messageTitle {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+}
+
+.messageTitle svg {
+  color: var(--mut);
+}
+
+.messageTitle small {
+  color: var(--mut);
+  font-size: 12.5px;
+  font-weight: 400;
+}
+
+.people {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 6px 0 0;
+  padding: 0 0 0 20px;
+  list-style: none;
+  font-size: 13.5px;
+}
+
+.people li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+}
+
+.people b {
+  font-weight: 500;
+}
+
+.people span {
+  color: var(--ink2);
+}
+
+.people span.warn {
+  color: var(--warn-text);
+}
+
+.says {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.5;
+}
+
+.timing {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 12px;
+  margin: 0;
+  color: var(--ink2);
+  font-size: 13.5px;
+}
+
+.timer {
+  font: 500 13px var(--font-mono);
+  color: var(--mut);
+  font-variant-numeric: tabular-nums;
+}
+
+.timerLow {
+  color: var(--warn-text);
+}
+
+/* After a run -------------------------------------------------------------------------------------------------- */
+
+.deliveries {
+  margin-top: 4px;
+}
+
+.chev {
+  transition: transform 0.15s ease;
+}
+
+.chevOpen {
+  transform: rotate(180deg);
+}
+
+.who {
+  margin-top: 6px;
+  border-left: 2px solid var(--line);
+}
+
+.who .message {
+  border-top: 0;
+  padding: 4px 0 6px 12px;
+}
+
+.who > .quietLine {
+  padding-left: 12px;
+}
+
+.skips {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* A skipped run's moment carries its date, so its column is as wide as it (a phone stacks the row). */
+@media (min-width: 721px) {
+  .skips > li {
+    grid-template-columns: minmax(112px, max-content) minmax(0, 1fr);
+  }
+}
+
+.skipLine {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+.skipLine b {
+  font-weight: 600;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chev {
+    transition: none;
+  }
+}
+
+/* A phone's width: every target at least 44px ------------------------------------------------------------------ */
+
+@media (max-width: 720px) {
+  .head {
+    padding: 14px 16px 0;
+  }
+
+  .body {
+    padding: 12px 16px 16px;
+  }
+
+  .quiet {
+    padding: 12px 16px;
+  }
+
+  .alert {
+    margin: 12px 16px 0;
+  }
+
+  .close {
+    width: 44px;
+    height: 44px;
+    margin: -10px -12px 0 0;
+  }
+
+  .input,
+  .select {
+    height: 44px;
+    font-size: 16px;
+  }
+
+  .short {
+    width: 100%;
+  }
+
+  .option,
+  .check {
+    min-height: 44px;
+  }
+
+  .acts > *,
+  .rowActs > *,
+  .parts > *,
+  .deliveries > button {
+    min-height: 44px;
+  }
+
+  .rowMain {
+    padding: 12px 16px;
+  }
+
+  .rowActs {
+    margin-left: 0;
+  }
+
+  .row > .panel {
+    margin: 0 8px 8px;
+  }
+
+  .slot .select {
+    flex: 1 1 100%;
+  }
+
+  .receipt {
+    padding: 10px 16px;
+  }
+}
+
+/* Where the way in beside New automation lands: clear of the page's top edge. */
+.anchor {
+  scroll-margin-top: 16px;
+}
+
+/* At the phone width it comes after New automation, on a line of its own when the two don't leave room. */
+@media (max-width: 720px) {
+  .jump {
+    order: 1;
+    height: 44px;
+  }
+}

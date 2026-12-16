@@ -231,6 +231,17 @@ switch learning on or off and sign in to or out of Claude. The owner and admins 
 each build and choose whether to start reading after reviewing the result. Home tells each session whether it can
 cancel the running build. The apps refresh that answer on progress and after reconnecting. Codes, API keys and
 device setup answers go directly from the form into the session and stay out of the query cache.
+
+On Home API 2.21 the owner may name a public Home Assistant component for a device and review repairs
+under Learning devices. Home checks each candidate in read-only mode. Applying a repair and restoring
+an earlier version both need the owner. A restore signs the retained code under a new version number.
+
+The phone and web automation editors use the same Home API 2.21 workshop over a live home network or
+the box's own Link. Owners and admins can make typed templates and helpers. Only owners can grant rules
+access to operator-configured event sources and fields. The box binds a review to the person's session,
+checks the chosen controls again on save and creates the rule switched off. Previews never send messages
+or operate devices. Run details use recorded delivery results, leaving missing receipts unknown.
+
 In Settings → Backups an owner on 2.10 can save a recovery kit, list the backups Home can reach and
 restore one. Both apps use `homeBoxApp/backupKit.ts`. After Home checks the existing recovery code the
 app encrypts it with a separate key derived from the owner's passkey and source identity. The owner keeps

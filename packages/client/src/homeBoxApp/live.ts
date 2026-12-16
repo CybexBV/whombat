@@ -25,7 +25,7 @@ const PEOPLE_CALLS = {
 
 /** What a Home box's automations and scenes change, from Home API 2.1: their own reads, and the rooms' scene buttons. */
 const RULE_CALLS = {
-  rules: ['rules', 'rule', 'rules.runs'],
+  rules: ['rules', 'rule', 'rules.runs', 'rules.workshop'],
   scenes: ['scenes', 'room', 'rules', 'rule'],
 } as const;
 
@@ -43,6 +43,9 @@ export const HOME_MOVE_AI_LIVE_KEY = [QUERY_ROOT, 'homeBoxLive', 'move_ai'] as c
 
 /** The person's phone messages, from Home API 2.8: their devices and their settings (both say whether Link is on). */
 const NOTIFY_CALLS = ['notify.devices', 'notify.settings'] as const;
+
+/** The connectors built on the Home box and one connector's versions (2.21). */
+const CONNECTOR_CALLS = ['connectors', 'connectors.repair'] as const;
 
 function readAgain(qc: QueryClient, call: string): void {
   void qc.invalidateQueries({ queryKey: [QUERY_ROOT, 'homeBox', { call }] });
@@ -101,6 +104,8 @@ export function applyHomeLiveMessage(qc: QueryClient, message: HomeLiveMessage):
           readAgain(qc, 'backup.list');
         }
         if (part === 'builder') readAgain(qc, 'builder.status');
+        // A connector repaired or put back elsewhere: its version and permissions change under an open screen.
+        if (part === 'connectors') for (const call of CONNECTOR_CALLS) readAgain(qc, call);
         if (part === 'discovery') readAgain(qc, 'discovery');
         if (part === 'people' || part === 'invites' || part === 'joins' || part === 'you')
           for (const call of PEOPLE_CALLS[part]) readAgain(qc, call);
@@ -148,6 +153,8 @@ export function applyHomeLiveMessage(qc: QueryClient, message: HomeLiveMessage):
     }
     case 'connector_build':
       readAgain(qc, 'builder.status');
+      // A fix being learned says in its connector's versions when it is ready.
+      readAgain(qc, 'connectors.repair');
       return true;
     case 'move_ai':
       applyMoveAiLive(qc, message);

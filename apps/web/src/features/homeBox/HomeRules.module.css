@@ -677,6 +677,10 @@
     margin: 0;
   }
 
+  .toolsEnd {
+    flex-wrap: wrap;
+  }
+
   .search {
     min-width: 0;
     height: 44px;

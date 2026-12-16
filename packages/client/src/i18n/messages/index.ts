@@ -3,6 +3,8 @@
  * here into the flat catalogs `../catalog.ts` spreads in.
  */
 import type { MessageCatalog } from '@whombat/core/i18n';
+import { HOME_WORKSHOP_HELPERS_WORDS } from '../../homeBoxApp/workshopHelpersWords';
+import { HOME_WORKSHOP_WORDS } from '../../homeBoxApp/workshopWords';
 import { ACCOUNT_PAGE_WORDS } from './accountPage';
 import { ALL_WHOMBATS_WORDS } from './allWhombats';
 import { BACKUP_CARDS_WORDS } from './backupCards';
@@ -26,6 +28,7 @@ import { HOME_DASHBOARDS_WORDS } from './homeDashboards';
 import { HOME_DEVICE_SETUP_WORDS } from './homeDeviceSetup';
 import { HOME_DISCOVERY_WORDS } from './homeDiscovery';
 import { HOME_ENERGY_WORDS } from './homeEnergy';
+import { HOME_EVERYDAY_WORDS } from './homeEveryday';
 import { HOME_HANDOVER_WORDS } from './homeHandover';
 import { HOME_HEALTH_WORDS } from './homeHealth';
 import { HOME_HOUSEHOLD_WORDS } from './homeHousehold';
@@ -90,6 +93,8 @@ const AREAS = [
   HOME_HEALTH_WORDS,
   HOME_RULE_EDITOR_WORDS,
   HOME_RULE_REUSE_WORDS,
+  HOME_WORKSHOP_WORDS,
+  HOME_WORKSHOP_HELPERS_WORDS,
   HOME_SETUP_WORDS,
   HOME_MIGRATE_WORDS,
   HOME_ENERGY_WORDS,
@@ -106,6 +111,7 @@ const AREAS = [
   HOME_DEVICE_SETUP_WORDS,
   HOME_DISCOVERY_WORDS,
   HOME_TEACHING_WORDS,
+  HOME_EVERYDAY_WORDS,
   FINANCE_STANDING_WORDS,
   ...CHAT_WORK_AREAS,
   ...CONNECTIONS_HOSTS_AREAS,

@@ -1,0 +1,458 @@
+/*
+ * Helpers and events from outside on the Automations tab: two cards in the Home section's style
+ * (HomeSection.module.css, HomeRules.module.css), the rule editor's fields (HomeRuleEditor.module.css), and the line
+ * with the last outcome and its Undo above them. Tokens only.
+ */
+
+.workshop {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+
+/* The outcome line: its live region stays in the page so a screen reader hears what changes in it. */
+.outcome:empty {
+  display: none;
+}
+
+.bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 10px 10px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--sf);
+  color: var(--ink2);
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+.bar > svg {
+  flex: none;
+  color: var(--ok);
+}
+
+.barProblem {
+  background: color-mix(in srgb, var(--warn) 9%, var(--sf));
+}
+
+.barProblem > svg {
+  color: var(--warn-text);
+}
+
+.barText {
+  flex: 1;
+  min-width: 0;
+  color: var(--ink);
+}
+
+.barText small {
+  display: block;
+  color: var(--mut);
+  font-size: 12.5px;
+}
+
+.close {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: var(--radius-button-small);
+  background: transparent;
+  color: var(--mut);
+  cursor: pointer;
+}
+
+.close:hover {
+  background: var(--sf2);
+  color: var(--ink);
+}
+
+.close:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 1px;
+}
+
+.quiet {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  color: var(--ink2);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.pad {
+  padding: 0 20px 16px;
+}
+
+.padNote {
+  margin: 0 20px 16px;
+}
+
+.rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.row {
+  display: grid;
+  gap: 8px;
+  padding: 12px 20px 14px;
+  border-top: 1px solid var(--line);
+}
+
+.rowMain {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.rowIc {
+  width: 34px;
+  height: 34px;
+  border-radius: var(--radius-button-small);
+}
+
+.used {
+  font-size: 12.5px;
+}
+
+.now {
+  flex: 0 1 auto;
+  max-width: 45%;
+  margin-left: auto;
+  text-align: right;
+}
+
+/* A short reading stays on one line; a line of text wraps in its own column instead of squeezing the name. */
+.reading {
+  font: 500 14px var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.rowNote {
+  margin: 0;
+}
+
+.rowActs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  padding-left: 46px;
+}
+
+/* Edit and Remove stay together at the right; what is set by hand wraps in the room left of them. */
+.rowEdit {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px 8px;
+  margin-left: auto;
+}
+
+.hand {
+  display: inline-flex;
+  flex: 1 1 0;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  min-width: 0;
+}
+
+.handInput {
+  height: 32px;
+  width: 128px;
+}
+
+.handText {
+  height: 32px;
+  width: 220px;
+}
+
+.presets {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.preset {
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.confirm {
+  display: grid;
+  gap: 10px;
+  margin-left: 46px;
+  padding: 12px 14px;
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-button);
+  background: var(--sf2);
+}
+
+.confirm p {
+  margin: 0;
+  color: var(--ink);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.danger {
+  border-color: var(--bad);
+  color: var(--bad);
+}
+
+.acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* A form inside a card: under the head for a new helper, under its row for one being changed. */
+.formWrap {
+  padding: 0 20px 16px;
+}
+
+.row .formWrap {
+  padding: 0 0 0 46px;
+}
+
+.form {
+  display: grid;
+  gap: 14px;
+  padding: 16px;
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-button);
+  background: var(--bg);
+}
+
+.formTitle {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.formTitle:focus {
+  outline: none;
+}
+
+.formTitle:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+.formKind {
+  margin: 0;
+  color: var(--ink2);
+  font-size: 13.5px;
+  line-height: 1.5;
+}
+
+.kinds,
+.group,
+.block {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.block {
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-button);
+}
+
+.kindGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: 8px;
+}
+
+.kind {
+  position: relative;
+  display: grid;
+  gap: 2px;
+  padding: 10px 12px 10px 36px;
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-button);
+  background: var(--sf);
+  cursor: pointer;
+}
+
+.kind input {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  margin: 0;
+  accent-color: var(--brand);
+}
+
+.kind small {
+  color: var(--mut);
+  font-size: 12.5px;
+  line-height: 1.4;
+}
+
+.kind:has(input:focus-visible) {
+  outline: 2px solid var(--brand);
+  outline-offset: 1px;
+}
+
+.kindOn {
+  border-color: var(--brand);
+  background: var(--sel);
+}
+
+.kindName {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.formRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 12px 16px;
+}
+
+.field {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+
+.line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.grow {
+  display: flex;
+  flex: 1 1 220px;
+  min-width: 0;
+}
+
+.grow > input,
+.grow > select {
+  flex: 1;
+  min-width: 0;
+}
+
+.inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--ink2);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.checks {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 6px 16px;
+}
+
+.check {
+  min-height: 32px;
+}
+
+.state {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 7px;
+  margin-left: auto;
+  color: var(--ink2);
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.facts {
+  display: grid;
+  gap: 10px;
+  padding-left: 46px;
+}
+
+.names {
+  display: grid;
+  gap: 3px;
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+  color: var(--ink);
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+.tag {
+  display: inline-block;
+  padding: 0 7px;
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-pill);
+  color: var(--mut);
+  font-size: 12px;
+  line-height: 20px;
+}
+
+.tagOn {
+  border-color: color-mix(in srgb, var(--ok) 45%, transparent);
+  color: var(--ink);
+}
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+@media (max-width: 640px) {
+  .row {
+    padding: 12px 16px 14px;
+  }
+
+  .formWrap {
+    padding: 0 16px 16px;
+  }
+
+  .rowActs,
+  .facts,
+  .confirm,
+  .row .formWrap {
+    padding-left: 0;
+    margin-left: 0;
+  }
+
+  .hand {
+    flex-basis: 100%;
+  }
+
+  .handText {
+    width: 100%;
+  }
+}

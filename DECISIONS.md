@@ -455,6 +455,9 @@ decision gets a row in the section it belongs to.
 | HOM-276 | Both new automation editors can draft a room lighting routine locally in English or Dutch, rechecking switches and presence sharing before Save. (`home.md`) |
 | HOM-277 | Whombat's own Chat has no “Ask about Home” button; a Home question starts only from a Home box's own pages. (`home.md`) |
 | HOM-278 | Copy a step automation to another room through Home API 2.20. The person picks each match, reviews the copy and saves it switched off. (`home.md`) |
+| HOM-279 | Owners and admins build routines on the Home box with Home API 2.21’s typed templates, helpers, event permissions and dry runs; a rule made there starts off. (`home.md`) |
+| HOM-280 | From Home API 2.21 only the owner may name the Home Assistant component a build learns from, by its name alone. (`home.md`) |
+| HOM-281 | From Home API 2.21 the owner repairs a connector built on the Home box and restores a known-good version, signed again under a higher number. (`home.md`) |
 
 ## Conversations and behaviour
 

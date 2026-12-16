@@ -73,6 +73,7 @@ import {
 import { HomeApiVersion } from '../version.js';
 import { HomeWidgetRef, HomeWidgetView } from '../widgets.js';
 import { HOME_PASSKEY_RP_IDS, PasskeyRegistration } from './app-session.js';
+import { connectorsBuildStartNeed } from './build-reference.js';
 import {
   BuilderLearningSetInput,
   BuilderSignin,
@@ -81,6 +82,12 @@ import {
   BuilderSigninSubmitInput,
   BuilderStatus,
 } from './builder.js';
+import {
+  ConnectorsRepairInput,
+  ConnectorsRepairOutput,
+  connectorsRepairNeed,
+  HOME_CONNECTOR_REPAIR_MINOR,
+} from './connector-repair.js';
 import {
   Build,
   ConnectorRow,
@@ -297,6 +304,12 @@ import {
   ScenesInput,
   ScenesList,
 } from './rules.js';
+import {
+  HOME_RULES_WORKSHOP_MINOR,
+  RulesWorkshopInput,
+  RulesWorkshopOutput,
+  rulesWorkshopNeed,
+} from './rules-workshop.js';
 import {
   HOME_TARGETS_MINOR,
   SharedTargetsInput,
@@ -1100,6 +1113,7 @@ export const HOME_CALLS = {
   'connectors.build.start': {
     ...read(ConnectorsBuildStartInput, Build),
     ...admin,
+    needFor: connectorsBuildStartNeed,
     changes: 'home_records',
     since: CONNECTORS,
   },
@@ -1126,6 +1140,14 @@ export const HOME_CALLS = {
     ...admin,
     changes: 'home_records',
     since: CONNECTORS,
+  },
+  /* From 2.21, repairing and rolling back a connector built on this Home box (`connector-repair.ts`). */
+  'connectors.repair': {
+    ...read(ConnectorsRepairInput, ConnectorsRepairOutput),
+    ...admin,
+    needFor: connectorsRepairNeed,
+    changes: 'home_records',
+    since: HOME_CONNECTOR_REPAIR_MINOR,
   },
   'connectors.share.preview': {
     ...read(z.strictObject({ connector: ConnectorId }), ConnectorsSharePreview),
@@ -1235,6 +1257,17 @@ export const HOME_CALLS = {
     since: HOME_RULE_REUSE_MINOR,
   },
   'rules.check': { ...read(RulesCheckInput, RuleCheckDetail), ...admin, since: RULE_CHECKS },
+  /*
+   * From 2.21, the routine workshop (`rules-workshop.ts`): owners and admins, in their own session on the home network
+   * or the box's own Link; who hears an event source is the owner's.
+   */
+  'rules.workshop': {
+    ...read(RulesWorkshopInput, RulesWorkshopOutput),
+    ...admin,
+    needFor: rulesWorkshopNeed,
+    changes: 'rules',
+    since: HOME_RULES_WORKSHOP_MINOR,
+  },
 } as const satisfies Record<string, HomeCallSpec>;
 
 export type HomeCallName = keyof typeof HOME_CALLS;

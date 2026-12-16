@@ -37,6 +37,7 @@ export function demoHomeApp(whombatName = 'Home Whombat', now?: () => Date): Fak
     as: 'owner',
     via: { device: DEMO_WHOMBAT, name: whombatName },
     migration: 'not_started',
+    household: 'ready',
     ...(now && { now }),
   });
   return app;

@@ -58,6 +58,7 @@ import {
   type FakeRoomScenario,
 } from './fakeRoomPilot';
 import { seedRoomPilotMemory } from './roomPilotMemory';
+import { createFakeWorkshop } from './workshopFake';
 
 /** The made-up dashboards' ids, for tests that open one. */
 export { FAKE_DASHBOARD_IDS, FAKE_MANY_LIGHTS } from '../homeBox/fakeDashboards';
@@ -476,6 +477,13 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
       if (!answer.ok) throw { error: answer.error };
       return answer.output as never;
     },
+  });
+  const workshop = createFakeWorkshop({
+    now,
+    rules: rules.workshop,
+    by: PEOPLE.mara.name,
+    // A dry run names each device as the made-up home does.
+    name: (value) => home.homeState?.devices.find((d) => d.id === value.split('.')[0])?.name ?? null,
   });
   // Favourites and lights off (2.8), on the made-up home's own calls.
   const roomStory = options.room ?? (options.household ? 'wall' : undefined);
@@ -931,6 +939,8 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
         const sorted = await sorting;
         return sorted.ok ? (sorted.output as HomeCallOutput<N>) : refuse(sorted.error);
       }
+      // The routine workshop (2.21): templates, reviews, dry runs, deliveries and skipped runs of these rules.
+      if (call === 'rules.workshop') return workshop.answer(parsed.data) as HomeCallOutput<N>;
       const ruled = rules.answer(call, (parsed.data ?? {}) as Record<string, unknown>, {
         role: role(),
         name: you().name,
@@ -1196,4 +1206,5 @@ export {
   type FakeRoomScenario,
   isFakeRoomScenario,
 } from './fakeRoomPilot';
+export { createFakeWorkshop, type FakeWorkshop, type FakeWorkshopRules } from './workshopFake';
 export { HOME_API as FAKE_HOME_API };

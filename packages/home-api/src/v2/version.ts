@@ -79,5 +79,13 @@ export {
  * 2.19 has a Whombat say on `ha.candidates` whether it also reads that Home Assistant's folder over SSH for Bring in
  * (`ha-files.ts`: `HaCandidate.files`); the app carries the folder's zip from the Whombat to `import.preview`.
  * 2.20 lets a person review a copy of an automation in another room and save it switched off.
+ * 2.21 adds the routine workshop for owners and admins (`rules-workshop.ts`: `rules.workshop`): templates with typed
+ * parameters that make rules saved off, helpers (toggles, numbers, choices, texts, timers, schedules and derived
+ * values) that rules read and set as `helper.*` values, the owner's choice of which rules hear each provisioned event
+ * source and which of its bounded payload fields they read, a dry run, who a run's messages reached, why a rule was
+ * skipped and undo; lets the owner name the Home Assistant component a build reads (`build-reference.ts`:
+ * `connectors.build.start`'s `reference`); and lets the owner repair a connector built on the Home box and roll it
+ * back to a known-good version signed again (`connector-repair.ts`: `connectors.build.start`'s `repair`,
+ * `connectors.repair`).
  */
-export const HOME_API: HomeApiVersion = { major: 2, minor: 20 };
+export const HOME_API: HomeApiVersion = { major: 2, minor: 21 };
