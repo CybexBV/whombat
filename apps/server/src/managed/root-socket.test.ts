@@ -81,6 +81,18 @@ describe('the root socket', () => {
       (await ask(path, 'POST', '/automations/plans', '{"recipe":{},"conversationId":"bad"}')).status,
     ).toBe(400);
     expect((await ask(path, 'POST', '/automations/other')).status).toBe(404);
+    expect((await ask(path, 'POST', '/feedback/integrations')).status).toBe(405);
+    expect((await ask(path, 'GET', '/feedback/integrations/not-an-id')).status).toBe(400);
+    expect((await ask(path, 'PUT', '/feedback/integrations/fbi_lumio')).status).toBe(405);
+    expect((await ask(path, 'POST', '/feedback/reports')).status).toBe(405);
+    expect((await ask(path, 'GET', '/feedback/reports?integrationId=bad')).status).toBe(400);
+    expect((await ask(path, 'GET', '/feedback/reports?limit=500')).status).toBe(400);
+    expect((await ask(path, 'GET', '/feedback/reports?reporter=ada')).status).toBe(400);
+    expect((await ask(path, 'POST', '/feedback/reports/not-an-id/handoff', '{}')).status).toBe(400);
+    expect((await ask(path, 'GET', '/feedback/reports/fbr_one/handoff')).status).toBe(405);
+    expect((await ask(path, 'POST', '/feedback/reports/fbr_one/handoff', '{"note":5}')).status).toBe(400);
+    expect((await ask(path, 'POST', '/feedback/reports/fbr_one/redact', '{}')).status).toBe(404);
+    expect((await ask(path, 'GET', '/feedback/other')).status).toBe(404);
     expect((await ask(path, 'GET', '/vault/items')).status).toBe(404);
   });
 });

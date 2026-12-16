@@ -56,6 +56,19 @@
  *   GET  /chat/approvals/<apr_…>                an agent's ask: number, state, title, when it was decided
  *   POST /chat/approvals/<apr_…>                answer it as the owner asked support to: `{decision: "approve"}` (the
  *                                               card's “Yes, now”) or `{decision: "decline"}`, through the pipeline
+ *   GET  /feedback/integrations                 website Feedback's integrations: name, allowed origins, repository
+ *                                               (`repoId`, `repo` as owner/name), `handoff` (“Offer to build the fix”),
+ *                                               intake and assessment; never a key
+ *   GET  /feedback/integrations/<fbi_…>         one of them
+ *   POST /feedback/integrations/<fbi_…>         change only its repository and “Offer to build the fix” as the owner
+ *                                               would in its settings: `{repoId?: "rep_…" | null, handoff?: "on" |
+ *                                               "off"}`, saved through the pipeline with every other setting kept
+ *   GET  /feedback/reports                      the newest reports first (`?integrationId=fbi_…`, `limit` 1 to 50,
+ *                                               default 20): reference, type, status, the assessment's state and
+ *                                               outcome, the thread, the fix's ask; never the visitor's name, email or
+ *                                               words (only how many characters the description has)
+ *   POST /feedback/reports/<fbr_…>/handoff      the owner's “Build the fix”: `{note?}` → the ask's `approvalId`, to
+ *                                               answer with `POST /chat/approvals/<apr_…>`
  *   GET  /trackers/findings?connectionId=con_…  the mirrored monitoring findings and the connection's findings cursor
  *   POST /automations/plans                     draft an automation recipe as the box owner and post its plan card in
  *                                               a conversation: `{recipe, conversationId, …}` → `{automationId, planId}`
@@ -84,6 +97,7 @@ import { archivedRoomText } from '../automations/visibility';
 import type { DeskService } from '../desk/service';
 import { softwareRootAnswer } from '../desk/software-root';
 import { thePerson } from '../domain/the-person';
+import { feedbackRootAnswer } from '../feedback/root-socket';
 import { bankLinkRootAnswer } from '../finance/bank-link/pilot';
 import { financeMailSourceUpsert } from '../finance/commands/mail';
 import { financeCreateAdministration, financeUpdateAdministration } from '../finance/commands/settings';
@@ -168,6 +182,8 @@ export async function rootAnswer(
   if (parts[0] === 'chat' && parts[1] === 'approvals')
     return approvalRootAnswer(services, method, parts.slice(2), body);
   if (parts[0] === 'chat') return chatRootAnswer(services, method, parts.slice(1));
+  if (parts[0] === 'feedback')
+    return feedbackRootAnswer(services, method, parts.slice(1), searchParams, body);
   if (parts[0] === 'trackers') return trackerRootAnswer(services, method, parts.slice(1), searchParams);
   if (parts[0] === 'automations') return automationRootAnswer(services, method, parts.slice(1), body);
   if (parts[0] === 'finance' && parts[1] === 'businesses')
