@@ -1,4 +1,4 @@
-import { and, desc, eq, gt, inArray, lte, or } from 'drizzle-orm';
+import { and, desc, eq, gt, inArray, lte, or, sql } from 'drizzle-orm';
 import type { Db } from '../db/client';
 import { projects } from '../db/schema/index';
 
@@ -36,4 +36,24 @@ export function briefingJobs(db: Db, burrowId: string, personId: string, since: 
       ),
     )
     .orderBy(desc(projects.updatedAt));
+}
+
+/** One indexed lookup for all the ordered ideas with prerequisites on the overview. */
+export async function roadmapStates(db: Db, burrowId: string, personId: string, ids: string[]) {
+  if (!ids.length) return new Map<string, { chat: string; state: string }>();
+  const rows = await db
+    .select({
+      id: projects.id,
+      chat: projects.conversationId,
+      state: projects.state,
+    })
+    .from(projects)
+    .where(
+      and(
+        eq(projects.burrowId, burrowId),
+        eq(projects.personId, personId),
+        sql`${projects.id} = any(${sql.param(ids)}::text[])`,
+      ),
+    );
+  return new Map(rows.map((row) => [row.id, row]));
 }

@@ -1,5 +1,14 @@
 /* All projects (the mockup's `.grid`, `.pc` and its parts). */
 
+/* The title with the morning briefing's button on its right. */
+.titleRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+
 .gap {
   height: 22px;
 }
@@ -84,6 +93,14 @@
   letter-spacing: -0.01em;
 }
 
+/* How the project is doing and its goal, between its name and its work. */
+.verdict {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
 .pst {
   display: flex;
   align-items: center;
@@ -126,6 +143,12 @@
   color: var(--mut);
   font-size: 12.5px;
   white-space: nowrap;
+}
+
+.pmore {
+  padding-left: 15px;
+  color: var(--mut);
+  font-size: 12.5px;
 }
 
 .calm {

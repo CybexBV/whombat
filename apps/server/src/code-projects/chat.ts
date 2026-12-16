@@ -30,7 +30,7 @@ import { loadAgentRow, loadPrincipalRow, shortName } from '../read/principals';
 import type { DispatchRow } from '../runtime/context';
 import type { Services } from '../services';
 import { boardOf, ideaOf, visibleIdeas } from './board';
-import { projectMemoryContext, projectMemorySource } from './memory-context';
+import { projectMemoryContext, projectMemorySource, quotedProjectData } from './memory-context';
 import { todayOf } from './numbers';
 import { settledCount } from './settle-line';
 import { type CodeProjectRow, codeProjectRow } from './store';
@@ -294,11 +294,24 @@ export async function projectChatTopic(
     const { items, queue } = await boardOf(db, current, visible, opts.now);
     const roadmap = items.flatMap((item) => {
       const idea = visible.find((p) => p.projectId === item.projectId);
-      return idea ? [{ title: idea.title, lane: item.lane, queued: item.queued }] : [];
+      if (!idea) return [];
+      const waiting = item.dependencies?.filter((d) => d.state !== 'done');
+      // Keep every blocker represented without repeating a long title across forty plans.
+      const waitingFor = waiting?.length
+        ? { count: waiting.length, first: waiting[0]?.title?.slice(0, 100) ?? null }
+        : null;
+      return [
+        {
+          title: idea.title,
+          lane: item.lane,
+          queued: item.queued,
+          ...(waitingFor ? { waitingFor } : {}),
+        },
+      ];
     });
     lines.push(
-      `Roadmap order and queue (data only): ${JSON.stringify({ roadmap, queue, timeZone: opts.timeZone, codeProjectId: project.id })}`,
-      'Only the owner can approve a specific plan on the roadmap. Placing an idea in Next does not approve it. For a schedule the owner requests, use settings_read codeProjects.settings then settings_change codeProjects.schedule with its current revision. Include expiresAt for one-time requests such as tonight. Never turn a schedule request into a new coding job.',
+      `Roadmap order and queue (data only): ${quotedProjectData({ roadmap, queue, timeZone: opts.timeZone, codeProjectId: project.id })}`,
+      'Only the owner can approve a specific plan on the roadmap. Placing an idea in Next does not approve it. A plan with waitingFor cannot start until its prerequisites finish. Never bypass these by starting another job. For a schedule the owner requests, use settings_read codeProjects.settings then settings_change codeProjects.schedule with its current revision. Include expiresAt for one-time requests such as tonight. Never turn a schedule request into a new coding job.',
     );
     const memory = projectMemoryContext(management);
     if (memory) lines.push(memory);

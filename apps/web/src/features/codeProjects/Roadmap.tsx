@@ -1,7 +1,15 @@
 /**
- * A project's roadmap (Whombat docs/decisions/projects-place.md): Now (what is at work, one line each), Next, Later and
- * what was put aside, with the queue that starts approved ideas by itself. Each idea keeps Talk about it and Go; a
- * drafted one can be approved for the queue, which puts it under Next. Moving it out of Next withdraws that approval.
+ * A project's roadmap (Whombat docs/decisions/projects-place.md): Now (how much is at work, which At work shows, and the
+ * ideas put there), Next, Later and what was put aside, with the queue that starts approved ideas by itself. Each idea
+ * keeps Talk about it and Go; a drafted one can be approved for the queue, which puts it under Next. Moving it out of
+ * Next withdraws that approval.
+ *
+ * An idea can wait for other ideas of the project or work at it. It shows what it waits for and whether each is done;
+ * Go shows only once all of it is, while approving it for the queue stays open (the queue starts it once they are done).
+ * What it waits for is chosen from the Whombat's own list, leaving out the idea itself and anything that already waits
+ * for it, directly or through others. Changing it withdraws an approval: the plan to approve is no longer the same. A
+ * Whombat that doesn't keep them shows none of this.
+ *
  * Every change names the board's revision, so a press made on an old board is refused and the page reads it again.
  */
 import { projectQueueChanged } from '@whombat/client';
@@ -13,32 +21,36 @@ import type {
   ProjectBoard,
   ProjectQueue,
 } from '@whombat/core';
+import { Check, Clock3, X } from 'lucide-react';
 import { useId, useState } from 'react';
 import { Button } from '../../components/Button';
 import { cx } from '../../components/cx';
+import { Icon } from '../../components/Icon';
 import { SegmentedControl } from '../../components/SegmentedControl';
 import { useToast } from '../../components/Toast';
 import { ToggleRow } from '../../components/Toggle';
 import { useNow } from '../messaging/useRoom';
 import s from './Board.module.css';
 import {
+  DEPENDENCIES_MAX,
+  dependencyChoices,
   endIndex,
   hourLabel,
+  type IdeaDependency,
   isConflict,
   type Lane,
   queueWindow,
   type RoadmapIdea,
+  readyToGo,
   reorderIndex,
   roadmapLanes,
+  sameIds,
 } from './boardModel';
-import { Dot } from './Dot';
 import { countWord, whenOf } from './model';
 import place from './Place.module.css';
 import { type PlaceWords, pressFailed, SectionHead } from './parts';
 import { canStart, useStartIdea } from './useStartIdea';
-
-/** At most this many lines of work show in Now; the rest are under At work. */
-const NOW_LINES = 4;
+import { atWorkCount } from './WorkCards';
 
 export interface RoadmapProps {
   burrow: string;
@@ -127,10 +139,23 @@ export function Roadmap({
         { revision: board.revision, action: 'remove', projectId: idea.projectId },
         t('cp.road.unqueued'),
       ),
+    onDependencies: (row: RoadmapIdea, dependsOn: string[]) => {
+      const saved = dependsOn.length ? t('cp.dep.saved') : t('cp.dep.savedNone');
+      return press(
+        `${row.idea.projectId}:deps`,
+        {
+          revision: board.revision,
+          action: 'dependencies',
+          projectId: row.idea.projectId,
+          dependsOn: dependsOn as ProjectBoard['items'][number]['projectId'][],
+        },
+        row.queued ? `${saved} ${t('cp.road.revoked')}` : saved,
+      );
+    },
   };
 
-  const atWork = nowWork(work, words);
-  const nowCount = atWork.length + lanes.now.length;
+  const atWork = atWorkCount(work);
+  const nowCount = atWork + lanes.now.length;
   const laneHead = (lane: Lane, n: number) => t('cp.road.laneHead', { lane: t(`cp.road.lane.${lane}`), n });
 
   return (
@@ -147,22 +172,10 @@ export function Roadmap({
       />
       <div className={s.lane} data-lane="now">
         <h3 className={s.laneHead}>{laneHead('now', nowCount)}</h3>
-        {atWork.length ? (
-          <ul className={s.work}>
-            {atWork.slice(0, NOW_LINES).map((w) => (
-              <li key={w.key}>
-                <Dot dot={w.needsYou ? 'wait' : 'work'} />
-                <span className={s.workTitle}>{w.title}</span>
-                {w.word ? <span className={s.workWord}>{w.word}</span> : null}
-              </li>
-            ))}
-          </ul>
-        ) : null}
-        {atWork.length > NOW_LINES ? (
+        {atWork ? (
+          // At work, right above, shows each of them with its own buttons: here only how many.
           <p className={s.calm}>
-            {tp('cp.road.nowMore', atWork.length - NOW_LINES, {
-              countWord: countWord(t('cp.numbers'), atWork.length - NOW_LINES),
-            })}
+            {tp('cp.road.nowAtWork', atWork, { countWord: countWord(t('cp.numbers'), atWork) })}
           </p>
         ) : null}
         <IdeaRows rows={lanes.now} {...rowProps} />
@@ -211,45 +224,6 @@ export function Roadmap({
   );
 }
 
-interface WorkLine {
-  key: string;
-  title: string;
-  word: string;
-  needsYou: boolean;
-}
-
-/** What is at work, one line each: the assistant's projects, threads handed over, jobs from Chat, the person's own. */
-function nowWork(work: CodeProjectWork, { t }: PlaceWords): WorkLine[] {
-  return [
-    ...work.dusty.map((w) => ({
-      key: `dusty:${w.id}`,
-      title: w.title,
-      word: w.needsYou ? t('cp.card.peekNeedsYou') : (w.label ?? w.status ?? ''),
-      needsYou: w.needsYou,
-    })),
-    ...work.handed.map((c) => ({
-      key: `handed:${c.threadId}`,
-      title: c.title,
-      word: t(`cp.status.${c.status}`),
-      needsYou: false,
-    })),
-    ...work.chat.map((c, i) => ({
-      key: `chat:${c.rootId ?? i}:${c.title}`,
-      title: c.title,
-      word: c.needsYou ? t('cp.card.peekNeedsYou') : (c.label ?? (c.stage ? t(`cp.way.${c.stage}`) : '')),
-      needsYou: c.needsYou,
-    })),
-    ...work.own
-      .filter((c) => !c.parentThreadId)
-      .map((c) => ({
-        key: `own:${c.threadId}`,
-        title: c.title,
-        word: `${t('cp.origin.own')} · ${t(`cp.status.${c.status}`)}`,
-        needsYou: false,
-      })),
-  ];
-}
-
 interface IdeaRowsProps {
   rows: readonly RoadmapIdea[];
   words: PlaceWords;
@@ -262,6 +236,7 @@ interface IdeaRowsProps {
   onMove: (row: RoadmapIdea, lane: Lane, index: number) => void;
   onApprove: (idea: CodeProjectIdea) => void;
   onUnqueue: (idea: CodeProjectIdea) => void;
+  onDependencies: (row: RoadmapIdea, dependsOn: string[]) => Promise<boolean>;
 }
 
 function IdeaRows({ rows, ...rest }: IdeaRowsProps) {
@@ -288,10 +263,12 @@ function IdeaRow({
   onMove,
   onApprove,
   onUnqueue,
+  onDependencies,
 }: Omit<IdeaRowsProps, 'rows'> & { row: RoadmapIdea; laneRows: readonly RoadmapIdea[] }) {
   const { t, locale } = words;
   const now = useNow(60_000);
-  const [open, setOpen] = useState(false);
+  // The row's extra part: its moves, or what it waits for.
+  const [open, setOpen] = useState<'more' | 'deps' | null>(null);
   const moreId = useId();
   const { idea, lane, queued } = row;
   const id = idea.projectId;
@@ -300,10 +277,22 @@ function IdeaRow({
   const down = reorderIndex(row, laneRows, 'down');
   const approvable = idea.drafted && !!idea.planId && !!idea.stepId && lane !== 'aside';
   const to = (dest: Lane) => onMove(row, dest, endIndex(board, dest, id));
+  const ready = readyToGo(row);
+  const startable = canStart(idea) && lane !== 'aside';
+  // Only a Whombat that keeps what ideas wait for offers the choice.
+  const choosable = board.dependencyOptions !== undefined;
 
   const meta = [
     idea.drafted ? t('cp.idea.ready', { when: whenOf(idea.at, timeZone, locale, now) }) : t('cp.idea.new'),
-    queued ? (board.queue.enabled ? t('cp.road.queued') : t('cp.road.queuedOff')) : null,
+    queued
+      ? !ready
+        ? t('cp.road.queuedBlocked')
+        : board.queue.enabled
+          ? t('cp.road.queued')
+          : t('cp.road.queuedOff')
+      : startable && !ready
+        ? t('cp.dep.blockedGo')
+        : null,
   ]
     .filter(Boolean)
     .join(' · ');
@@ -329,7 +318,7 @@ function IdeaRow({
               {t('cp.road.approve')}
             </Button>
           ) : null}
-          {canStart(idea) && lane !== 'aside' ? (
+          {startable && ready ? (
             <Button size="sm" variant="primary" disabled={going === id} onClick={() => onGo(idea)}>
               {t('cp.idea.go')}
             </Button>
@@ -337,16 +326,30 @@ function IdeaRow({
           <Button
             size="sm"
             variant="ghost"
-            aria-expanded={open}
+            aria-expanded={open !== null}
             aria-controls={moreId}
             aria-label={t('cp.road.moreSpoken', { title: idea.title })}
-            onClick={() => setOpen(!open)}
+            onClick={() => setOpen(open ? null : 'more')}
           >
             {t('cp.road.more')}
           </Button>
         </div>
       </div>
-      {open ? (
+      {row.dependencies?.length ? <WaitsFor dependencies={row.dependencies} words={words} /> : null}
+      {open === 'deps' ? (
+        <div id={moreId}>
+          <DependencyForm
+            row={row}
+            board={board}
+            words={words}
+            saving={pressing}
+            onCancel={() => setOpen(null)}
+            onSave={async (dependsOn) => {
+              if (await onDependencies(row, dependsOn)) setOpen(null);
+            }}
+          />
+        </div>
+      ) : open === 'more' ? (
         <div className={s.more} id={moreId}>
           {queued && lane === 'next' ? <p className={s.moreNote}>{t('cp.road.revokeNote')}</p> : null}
           {up !== null ? (
@@ -378,9 +381,141 @@ function IdeaRow({
               {t('cp.road.aside')}
             </Button>
           )}
+          {choosable ? (
+            <Button size="sm" disabled={pressing} onClick={() => setOpen('deps')}>
+              {t('cp.dep.edit')}
+            </Button>
+          ) : null}
         </div>
       ) : null}
     </li>
+  );
+}
+
+/* What an idea waits for --------------------------------------------------------------------------------------------- */
+
+const DEP_ICON = { waiting: Clock3, done: Check, unavailable: X } as const;
+
+/** What an idea waits for, each with whether it is done. */
+function WaitsFor({ dependencies, words }: { dependencies: readonly IdeaDependency[]; words: PlaceWords }) {
+  const { t } = words;
+  return (
+    <div className={s.deps} data-waits-for="">
+      <span className={s.depsLabel}>{t('cp.dep.waitsFor')}</span>
+      <ul className={s.depList}>
+        {dependencies.map((d) => {
+          const title = d.title ?? t('cp.dep.gone');
+          return (
+            <li key={d.projectId} className={s.dep} data-dependency={d.projectId} data-state={d.state}>
+              <Icon
+                icon={DEP_ICON[d.state]}
+                size={13}
+                label={t('cp.dep.spoken', { title, state: t(`cp.dep.state.${d.state}`) })}
+              />
+              <span aria-hidden="true">{title}</span>
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+}
+
+/**
+ * Choose what an idea waits for. Something that already waits for this idea can't be chosen; something no longer
+ * offered stays listed while chosen, so it can be taken off.
+ */
+function DependencyForm({
+  row,
+  board,
+  words,
+  saving,
+  onCancel,
+  onSave,
+}: {
+  row: RoadmapIdea;
+  board: ProjectBoard;
+  words: PlaceWords;
+  saving: boolean;
+  onCancel: () => void;
+  onSave: (dependsOn: string[]) => void;
+}) {
+  const { t } = words;
+  const ids = useId();
+  const choices = dependencyChoices(board, row.idea.projectId);
+  const saved = choices.filter((c) => c.chosen).map((c) => c.projectId);
+  const [initial] = useState(saved);
+  const [picked, setPicked] = useState<string[]>(initial);
+  const full = picked.length >= DEPENDENCIES_MAX;
+  // A refresh advances the board revision even while this form is open. Never submit over someone else's edit
+  // or save a selection which is no longer visible.
+  const stale = !sameIds(initial, saved) || picked.some((id) => !choices.some((c) => c.projectId === id));
+  const canSave = !saving && !stale && !sameIds(picked, initial);
+  return (
+    <form
+      className={cx(s.form, s.depForm)}
+      data-dependency-form=""
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (canSave) onSave(picked);
+      }}
+    >
+      {stale ? (
+        <p className={s.hint} role="alert">
+          {t('cp.dep.changed')}
+        </p>
+      ) : null}
+      <fieldset disabled={saving || stale}>
+        <legend className={s.legend}>{t('cp.dep.legend')}</legend>
+        <p className={s.hint}>{t('cp.dep.intro')}</p>
+        {choices.length ? (
+          <ul className={s.choices}>
+            {choices.map((c) => {
+              const id = `${ids}-${c.projectId}`;
+              const on = picked.includes(c.projectId);
+              const blocked = !on && (c.cycle || full);
+              return (
+                <li key={c.projectId} className={cx(s.choice, blocked && s.choiceOff)}>
+                  <input
+                    id={id}
+                    type="checkbox"
+                    className={s.check}
+                    checked={on}
+                    disabled={blocked}
+                    aria-describedby={c.cycle ? `${id}-why` : undefined}
+                    onChange={(e) =>
+                      setPicked((list) =>
+                        e.target.checked ? [...list, c.projectId] : list.filter((x) => x !== c.projectId),
+                      )
+                    }
+                  />
+                  <label htmlFor={id} className={s.choiceLabel}>
+                    {c.title ?? t('cp.dep.gone')}
+                  </label>
+                  {c.cycle ? (
+                    <span className={s.choiceWhy} id={`${id}-why`}>
+                      {t('cp.dep.cycle')}
+                    </span>
+                  ) : null}
+                </li>
+              );
+            })}
+          </ul>
+        ) : (
+          <p className={s.calm}>{t('cp.dep.none')}</p>
+        )}
+        {full ? <p className={s.hint}>{t('cp.dep.max', { n: DEPENDENCIES_MAX })}</p> : null}
+      </fieldset>
+      {row.queued ? <p className={s.hint}>{t('cp.dep.revokeNote')}</p> : null}
+      <div className={s.formActs}>
+        <Button size="sm" variant="primary" type="submit" disabled={!canSave}>
+          {t('cp.dep.save')}
+        </Button>
+        <Button size="sm" onClick={onCancel}>
+          {t('cp.dep.cancel')}
+        </Button>
+      </div>
+    </form>
   );
 }
 

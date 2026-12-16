@@ -323,8 +323,10 @@ export const CODE_PROJECT_FAVORITES_MINOR = 137;
 export const HOME_HA_FOLDER_MINOR = 138;
 // Minor 139 adds the project briefing, roadmap, memory, queue and shipping history.
 export const PROJECT_MANAGEMENT_MINOR = 139;
+// Minor 140 adds project goals, dependencies, health and the owner's daily briefing.
+export const PROJECT_GOALS_MINOR = 140;
 // Written as plain numbers: the release build reads this line from the server bundle to know what the box speaks.
-export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 139 };
+export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 140 };
 
 /**
  * Session protocol minor (major 5) for the unified `app.whombat.com` single-passkey login and migration:

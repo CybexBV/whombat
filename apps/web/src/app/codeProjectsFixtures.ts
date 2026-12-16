@@ -12,12 +12,15 @@
  *   waits for her go-ahead; and three calm ones (Website; Shop, quiet for days, which All projects folds; and Notes,
  *   as quiet but starred, so it stays in view).
  *
- * Whombat also has a roadmap (its ideas in Next, Later and put aside, the overnight queue), two things worth a look,
- * what shipped over the last days and what the assistant keeps in mind; Fusebox has none, as on a Whombat from before
- * the roadmap. Opening All projects tells what changed since the visit the night before.
+ * Whombat also has a roadmap (its ideas in Next, Later and put aside, the overnight queue, what the weekly note waits
+ * for), its goal four days out, two things worth a look, what shipped over the last days and what the assistant keeps
+ * in mind; Fusebox has none, as on a Whombat from before the roadmap, but its goal's date has passed. Each project says
+ * how it is doing and why. The morning briefing is off at 08:00. Opening All projects tells what changed since the
+ * visit the night before.
  *
- * Handing over, taking back, answering, settling, Pause and Carry on, Go, a star, the project's settings and every
- * change to the roadmap, the queue and the notes change the world in memory as the server does. Times count back from when the world was made, so they are mostly earlier today.
+ * Handing over, taking back, answering, settling, Pause and Carry on, Go, a star, the project's settings, the morning
+ * briefing and every change to the roadmap, the queue, the goal, what an idea waits for and the notes change the world
+ * in memory as the server does. Times count back from when the world was made, so they are mostly earlier today.
  *
  * i18n-ignore-file: the fixture world's own story, like packages/fixtures.
  */
@@ -46,6 +49,9 @@ import type {
   NeedsYouItem,
   ProjectBoard,
   ProjectBriefing,
+  ProjectGoal,
+  ProjectHealth,
+  ProjectMorning,
   ProjectSoftwareOverrides,
   ProjectWork,
   SoftwareSetup,
@@ -153,8 +159,12 @@ interface ProjectState {
   ownThreads: boolean;
   overrides: ProjectSoftwareOverrides;
   lastAt: string | null;
-  /** The roadmap, queue and notes; absent: a Whombat from before them. */
+  /** The roadmap, queue, goal and notes; absent: a Whombat from before them. */
   board?: ProjectBoard;
+  /** The goal of a project without a board (its board holds it otherwise); absent: a Whombat from before goals. */
+  goal?: ProjectGoal | null;
+  /** How it is doing and why; absent: a Whombat that doesn't say. */
+  health?: ProjectHealth;
 }
 
 const opus = {
@@ -216,6 +226,8 @@ export function createCodeProjectsFixtures(options: { now?: () => number } = {})
   const made = clock();
   const ago = (minutes: number) => new Date(made - minutes * 60_000).toISOString();
   const day = dayOf(made);
+  /** A calendar day `n` days from the world's today. */
+  const dayFrom = (n: number) => dayOf(made + n * 86_400_000);
   let seq = 0;
 
   const count = (today: number, week: number) => ({ today, week });
@@ -513,9 +525,28 @@ export function createCodeProjectsFixtures(options: { now?: () => number } = {})
     };
   }
 
+  /** What an idea can wait for in this world, and whether it is done. */
+  const DEPENDENCIES: Record<string, { title: string; done: boolean }> = {
+    'prj_cp-weekly': { title: 'A weekly “what shipped” note per project', done: false },
+    'prj_cp-models': { title: 'Let Neo choose the model for each job', done: false },
+    'prj_cp-desk-dark': { title: 'A dark look for the desk screen', done: false },
+    'prj_cp-projects-screen': { title: 'Projects screen with Neo', done: false },
+    'prj_cp-docs': { title: 'Make the docs match the code', done: false },
+    'prj_cp-history': { title: 'Shipping history on the project page', done: true },
+  };
+  function dependency(projectId: string): NonNullable<ProjectBoard['items'][number]['dependencies']>[number] {
+    const known = DEPENDENCIES[projectId];
+    return {
+      projectId: projectId as ProjectBoard['items'][number]['projectId'],
+      title: known?.title ?? null,
+      state: known ? (known.done ? 'done' : 'waiting') : 'unavailable',
+    };
+  }
+
   const whombat: ProjectState = {
     ref: whombatRef,
-    line: 'Four things at work, nothing stuck. Two questions for you.',
+    health: { status: 'blocked', reason: 'decision' },
+    line: 'Five things at work. Two questions for you.',
     calm: null,
     today: quietToday({
       landed: { today: 7, week: 52, byPr: 3 },
@@ -651,6 +682,13 @@ export function createCodeProjectsFixtures(options: { now?: () => number } = {})
     lastAt: ago(2),
     board: {
       revision: 7,
+      goal: {
+        outcome: 'The Projects place is ready for Beta',
+        success:
+          'Goals, roadmap order and the morning briefing work on the web and both phones, in English and Dutch.',
+        due: dayFrom(4),
+        achieved: false,
+      },
       memory: {
         purpose:
           'One box at home that looks after your servers, services and accounts, with an assistant you talk to.',
@@ -661,10 +699,33 @@ export function createCodeProjectsFixtures(options: { now?: () => number } = {})
       },
       queue: { enabled: true, limit: 1, startHour: 22, endHour: 6, stopOnDecision: true },
       items: [
-        { projectId: 'prj_cp-weekly' as CodeProjectIdea['projectId'], lane: 'next', queued: false },
-        { projectId: 'prj_cp-models' as CodeProjectIdea['projectId'], lane: 'later', queued: false },
-        { projectId: 'prj_cp-desk-dark' as CodeProjectIdea['projectId'], lane: 'aside', queued: false },
+        {
+          projectId: 'prj_cp-weekly' as CodeProjectIdea['projectId'],
+          lane: 'next',
+          queued: false,
+          // The note reads the shipping history, which is done, and the Projects screen, still being built.
+          dependencies: [dependency('prj_cp-projects-screen'), dependency('prj_cp-history')],
+        },
+        {
+          projectId: 'prj_cp-models' as CodeProjectIdea['projectId'],
+          lane: 'later',
+          queued: false,
+          dependencies: [],
+        },
+        {
+          projectId: 'prj_cp-desk-dark' as CodeProjectIdea['projectId'],
+          lane: 'aside',
+          queued: false,
+          dependencies: [],
+        },
       ],
+      dependencyOptions: [
+        { projectId: 'prj_cp-weekly', title: 'A weekly “what shipped” note per project' },
+        { projectId: 'prj_cp-models', title: 'Let Neo choose the model for each job' },
+        { projectId: 'prj_cp-desk-dark', title: 'A dark look for the desk screen' },
+        { projectId: 'prj_cp-projects-screen', title: 'Projects screen with Neo' },
+        { projectId: 'prj_cp-docs', title: 'Make the docs match the code' },
+      ] as NonNullable<ProjectBoard['dependencyOptions']>,
       signals: [
         { kind: 'overlap', titles: ['make chat open faster', 'The backup page is empty after a restore'] },
         { kind: 'stalled', titles: ['fix android double push'] },
@@ -781,6 +842,8 @@ export function createCodeProjectsFixtures(options: { now?: () => number } = {})
     whombat,
     {
       ref: ref(CP_FUSEBOX, 'prj_fusebox', 'Fusebox', 'example/fusebox'),
+      goal: { outcome: 'Customers pay in under a minute', success: '', due: dayFrom(-3), achieved: false },
+      health: { status: 'behind', reason: 'overdue' },
       line: 'One thing at work. It needs you.',
       calm: null,
       today: quietToday({
@@ -818,6 +881,8 @@ export function createCodeProjectsFixtures(options: { now?: () => number } = {})
     },
     {
       ref: ref(CP_DESK, 'prj_tracker', 'Acme Desk', 'example/desk'),
+      goal: null,
+      health: { status: 'blocked', reason: 'decision' },
       line: 'One thing at work. It needs you.',
       calm: null,
       today: quietToday({ settled: count(1, 7), landed: { today: 0, week: 4, byPr: 1 }, fixes: count(0, 2) }),
@@ -848,14 +913,23 @@ export function createCodeProjectsFixtures(options: { now?: () => number } = {})
       overrides: NO_OVERRIDES,
       lastAt: ago(65),
     },
-    calmProject(
-      'cdp_website',
-      'prj_website',
-      'Website',
-      'example/website',
-      'One idea waits for your go.',
-      1300,
-    ),
+    {
+      ...calmProject(
+        'cdp_website',
+        'prj_website',
+        'Website',
+        'example/website',
+        'One idea waits for your go.',
+        1300,
+      ),
+      goal: {
+        outcome: 'The new pricing page is live',
+        success: 'Visitors see the three plans and can start a trial.',
+        due: dayFrom(-2),
+        achieved: true,
+      },
+      health: { status: 'progressing', reason: 'shipped' },
+    },
     calmProject('cdp_shop', 'prj_shop', 'Shop', 'example/shop', 'Nothing since Thursday.', 7000),
     calmProject('cdp_notes', 'prj_notes', 'Notes', null, 'Nothing this week.', 12000, true),
   ];
@@ -886,6 +960,8 @@ export function createCodeProjectsFixtures(options: { now?: () => number } = {})
       ownThreads: false,
       overrides: NO_OVERRIDES,
       lastAt: ago(minutesAgo),
+      goal: null,
+      health: { status: 'quiet', reason: 'idle' },
     };
   }
 
@@ -1116,9 +1192,15 @@ export function createCodeProjectsFixtures(options: { now?: () => number } = {})
     ].slice(0, 6);
   }
 
+  /** A project's goal: its board's where it has one. */
+  const goalOf = (p: ProjectState) => (p.board ? p.board.goal : p.goal);
+
   function summaryOf(p: ProjectState): CodeProjectSummary {
     const work = atWork(p);
+    const goal = goalOf(p);
     return {
+      ...(goal !== undefined ? { goal } : {}),
+      ...(p.health ? { health: p.health } : {}),
       project: p.ref,
       busy: work > 0 || needsYou(p) > 0,
       line: work > 0 ? p.line : p.calm,
@@ -1173,6 +1255,7 @@ export function createCodeProjectsFixtures(options: { now?: () => number } = {})
     const asks = busy.reduce((n, s) => n + s.needsYou, 0);
     return {
       on: true,
+      morning,
       briefingAvailable: true,
       t3: 'ready',
       line: `${words(things)} things at work in ${words(busy.length).toLowerCase()} projects. ${
@@ -1208,6 +1291,7 @@ export function createCodeProjectsFixtures(options: { now?: () => number } = {})
       line: atWork(p) > 0 ? p.line : p.calm,
       today: p.today,
       needsYou: { inbox: p.inbox, asks: p.asks },
+      ...(p.health ? { health: p.health } : {}),
       work: {
         dusty: p.dusty,
         handed: handedCards(p),
@@ -1432,7 +1516,17 @@ export function createCodeProjectsFixtures(options: { now?: () => number } = {})
     } satisfies ProjectBriefing);
   }
 
-  /** A change to the roadmap, the queue or the notes, refused when it was made on an older board. */
+  /** The morning briefing in private Chat: off at 08:00 until the person turns it on. */
+  let morning: ProjectMorning = { revision: 3, enabled: false, hour: 8 };
+
+  function saveMorning(b: ProjectMorning): Response {
+    if (b.revision !== morning.revision)
+      return problem('conflict', 'The morning briefing changed meanwhile. Look again.', 409);
+    morning = { revision: morning.revision + 1, enabled: b.enabled, hour: b.hour };
+    return json(morning);
+  }
+
+  /** A change to the roadmap, the queue, the goal, what an idea waits for or the notes, refused on an older board. */
   function manage(p: ProjectState, b: ManageProjectBody): Response {
     const board = p.board;
     if (!board) return problem('not_found', 'This project has no roadmap.', 404);
@@ -1452,6 +1546,32 @@ export function createCodeProjectsFixtures(options: { now?: () => number } = {})
       case 'memory':
         next.memory = b.memory;
         break;
+      case 'goal':
+        next.goal = b.goal;
+        break;
+      case 'dependencies': {
+        // Waiting on something that (through others) waits on it would never start: refused, as the server does.
+        const waitsFor = (id: string) =>
+          id === b.projectId
+            ? b.dependsOn
+            : (board.items.find((i) => i.projectId === id)?.dependencies ?? []).map((d) => d.projectId);
+        const seen = new Set<string>();
+        const stack: string[] = [...b.dependsOn];
+        while (stack.length) {
+          const at = stack.pop() as string;
+          if (at === b.projectId) return problem('invalid', 'That would make them wait for each other.', 422);
+          if (seen.has(at)) continue;
+          seen.add(at);
+          stack.push(...waitsFor(at));
+        }
+        const entry = board.items.find((i) => i.projectId === b.projectId);
+        const dependencies = b.dependsOn.map(dependency);
+        // A changed plan of what it waits for needs a new approval.
+        next.items = entry
+          ? board.items.map((i) => (i.projectId === b.projectId ? { ...i, dependencies, queued: false } : i))
+          : [...board.items, { projectId: b.projectId, lane: 'later', queued: false, dependencies }];
+        break;
+      }
       case 'queue':
         next.queue = b.queue;
         break;
@@ -1459,7 +1579,7 @@ export function createCodeProjectsFixtures(options: { now?: () => number } = {})
         const was = board.items.find((i) => i.projectId === b.projectId);
         // Out of Next, an approval for the queue is withdrawn.
         const queued = b.lane === 'next' && (was?.queued ?? false);
-        next.items = place(board.items, { projectId: b.projectId, lane: b.lane, queued }, b.index);
+        next.items = place(board.items, { ...was, projectId: b.projectId, lane: b.lane, queued }, b.index);
         break;
       }
       case 'enqueue': {
@@ -1476,7 +1596,8 @@ export function createCodeProjectsFixtures(options: { now?: () => number } = {})
           break;
         }
         const end = board.items.filter((i) => i.lane === 'next' && i.projectId !== b.projectId).length;
-        next.items = place(board.items, { projectId: b.projectId, lane: 'next', queued: true }, end);
+        const was = board.items.find((i) => i.projectId === b.projectId);
+        next.items = place(board.items, { ...was, projectId: b.projectId, lane: 'next', queued: true }, end);
         break;
       }
       case 'remove':
@@ -1502,6 +1623,7 @@ export function createCodeProjectsFixtures(options: { now?: () => number } = {})
       return json(tile(tileRoute[1] as CodeTile, url.searchParams.get('codeProjectId'), range));
     }
     if (rest === '/code-projects/visit' && m === 'POST') return visit();
+    if (rest === '/code-projects/morning' && m === 'PUT') return saveMorning(await body<ProjectMorning>(req));
     if (rest === '/code-projects/settle' && m === 'POST') {
       const b = await body<{ threads: { threadId: string }[] }>(req);
       return settle(b.threads ?? []);

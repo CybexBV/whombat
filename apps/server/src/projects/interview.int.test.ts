@@ -9,6 +9,9 @@
 import { api, buildPath, newId, PROJECT_SUMMARY_MAX } from '@whombat/core';
 import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { manageProject } from '../code-projects/board';
+import { projectChatOf } from '../code-projects/chat';
+import { waitingProjects } from '../code-projects/health';
 import { setProjects } from '../commands/burrows';
 import { sendMessage } from '../commands/messages';
 import { startPlanStep, updatePlanStep } from '../commands/plans';
@@ -16,6 +19,7 @@ import { startT3Code, type T3CodeStub } from '../connections/testing/t3code-stub
 import {
   burrows,
   catalogConnections,
+  codeProjects,
   councilMembers,
   councils,
   dispatches,
@@ -1084,9 +1088,9 @@ describe('a /code prompt sent to be merged', () => {
   };
 
   /** Mara's /code prompt on Whombat, and the turn it queued for Dusty, with its tools. */
-  async function codeTurn(options: { goOn: boolean; merge: boolean }) {
+  async function codeTurn(options: { goOn: boolean; merge: boolean }, conversationId: string = IDS.dmDusty) {
     const sent = await t.commit(IDS.mara, runCodePrompt, {
-      conversationId: IDS.dmDusty,
+      conversationId,
       project: { id: 'mcp:project-1', title: 'Whombat' },
       text: WORDS,
       ...options,
@@ -1172,6 +1176,92 @@ describe('a /code prompt sent to be merged', () => {
     await projectsPass(t.services);
     expect(await leadsOf(id)).toEqual([]);
     await end(id);
+  });
+
+  it('honours a prerequisite added after a /code prompt gave advance consent but before the first draft', async () => {
+    const [connection] = await db()
+      .select({ id: catalogConnections.id })
+      .from(catalogConnections)
+      .where(eq(catalogConnections.catalogId, 't3code'));
+    if (!connection) throw new Error('T3 Code');
+    const now = t.services.clock();
+    const [place] = await db()
+      .insert(codeProjects)
+      .values({
+        id: newId('codeProject'),
+        burrowId: t.burrowId,
+        connectionId: connection.id,
+        t3ProjectId: 'mcp:project-1',
+        name: 'Whombat',
+        repo: REPO,
+        lastSeenAt: now,
+        createdAt: now,
+        updatedAt: now,
+      })
+      .onConflictDoUpdate({
+        target: [codeProjects.connectionId, codeProjects.t3ProjectId],
+        set: { repo: REPO },
+      })
+      .returning();
+    if (!place) throw new Error('Project');
+    const room = await projectChatOf(
+      t.services,
+      { burrowId: t.burrowId, personId: IDS.mara },
+      place.id,
+      true,
+    );
+    if (!room) throw new Error('Project chat');
+    const prior = await codeTurn({ goOn: false, merge: true }, room);
+    const before = await asProject(prior.x);
+    await prior.x.close();
+    await db().update(dispatches).set({ state: 'done' }).where(eq(dispatches.id, prior.x.id));
+    const { x } = await codeTurn({ goOn: true, merge: true }, room);
+    const started = await x.call('project_start', { title: 'Send dated exports' });
+    const projectId = started.projectId as string;
+    try {
+      expect(started.status).toBe('started');
+      const edited = await t.commit(IDS.mara, manageProject, {
+        codeProjectId: place.id,
+        body: {
+          action: 'dependencies',
+          projectId,
+          dependsOn: [before],
+          revision: place.management?.revision ?? 0,
+        },
+      });
+      expect(edited.status).toBe('ok');
+      const drafted = await x.call('project_roadmap', { projectId, milestones: [STEP] });
+      expect(drafted.status).toBe('drafted');
+      expect(await projectRow(projectId)).toMatchObject({
+        state: 'roadmap',
+        approval: null,
+        ask: { kind: 'roadmap' },
+      });
+      expect(await leadsOf(projectId)).toHaveLength(0);
+      const rows = await db().select().from(codeProjects).where(eq(codeProjects.id, place.id));
+      const row = rows[0];
+      if (!row?.management) throw new Error('No board');
+      const moved = await t.commit(IDS.mara, manageProject, {
+        codeProjectId: place.id,
+        body: {
+          action: 'move',
+          projectId,
+          lane: 'next',
+          index: 0,
+          revision: row.management.revision,
+        },
+      });
+      expect(moved.status).toBe('ok');
+      const boards = await db().select().from(codeProjects).where(eq(codeProjects.id, place.id));
+      expect(await waitingProjects(db(), t.burrowId, IDS.mara, boards)).toContain(place.id);
+      await db().update(projects).set({ state: 'finished', endedAt: now }).where(eq(projects.id, before));
+      expect(await waitingProjects(db(), t.burrowId, IDS.mara, boards)).not.toContain(place.id);
+    } finally {
+      await x.close();
+      await db().update(dispatches).set({ state: 'done' }).where(eq(dispatches.id, x.id));
+      if (projectId) await end(projectId);
+      await end(before);
+    }
   });
 
   it('stays one T3 Code job when it leaves its work on a branch', async () => {

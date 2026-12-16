@@ -12,18 +12,12 @@ import { projectChatOf } from './chat';
 import { setFavorite } from './favorite';
 import { answerThread, handThread } from './hand';
 import { shownCodeProjects } from './inventory';
-import { tileOf } from './numbers';
+import { saveProjectMorning } from './morning';
+import { betaBoxOf, tileOf } from './numbers';
 import { projectSettingsOf, saveProjectSettings } from './settings';
 import { settledList, settleForPerson } from './settle-line';
 import { codeProjectRow } from './store';
-import {
-  betaBoxOf,
-  codeProjectsView,
-  codeProjectView,
-  refreshProjectDecisions,
-  repoRefOf,
-  repoRefsOf,
-} from './view';
+import { codeProjectsView, codeProjectView, refreshProjectDecisions, repoRefOf, repoRefsOf } from './view';
 
 const personOnly = (kind: string) => {
   if (kind !== 'person') throw forbidden('Only you see your projects.');
@@ -56,6 +50,15 @@ export const codeProjectRoutes: RouteDef[] = [
     );
     await refreshProjectDecisions(services, access.burrow.id);
     return briefing;
+  }),
+  route(api.codeProjects.morning, async ({ services, access, body }) => {
+    personOnly(access.principal.kind);
+    return ok(
+      await services.pipeline.commit(saveProjectMorning, body, {
+        burrowId: access.burrow.id,
+        actorId: access.principal.id,
+      }),
+    );
   }),
   route(api.codeProjects.schedule, async ({ services, access, params, body }) => {
     personOnly(access.principal.kind);

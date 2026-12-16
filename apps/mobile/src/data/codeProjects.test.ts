@@ -273,17 +273,18 @@ describe('a project’s card on All projects', () => {
     expect(card.tone).toBe('warn');
     expect(card.needsYou).toBe(true);
     expect(card.status).toContain('6');
-    expect(card.rows).toHaveLength(4);
+    expect(card.working).toContain('6');
+    expect(card.rows).toHaveLength(3);
     expect(card.rows[1]?.tone).toBe('warn');
     expect(card.rows[2]?.where).toBe('Being reviewed');
-    expect(card.rows[3]?.where).toBe('Landing');
-    expect(card.more).toContain('2');
+    expect(card.more).toContain('3');
   });
 
   it('shows a calm project’s own line', () => {
     const calm = projectCardView(summary({ needsYou: 0, atWork: 0, busy: false, work: [] }), 'Neo');
     expect(calm.tone).toBe('calm');
     expect(calm.status).toBe('Quiet since Monday.');
+    expect(calm.working).toBeNull();
     expect(calm.more).toBeNull();
   });
 });

@@ -24,6 +24,9 @@ export type Lane = (typeof LANES)[number];
 /** The most entries a board holds, and the highest place a move may name. */
 export const BOARD_MAX = 40;
 
+/** Something an idea waits for: another idea of the project or work at it, and whether it is done. */
+export type IdeaDependency = NonNullable<ProjectBoard['items'][number]['dependencies']>[number];
+
 /** An idea on the roadmap: its lane, whether it is approved and queued, and its place among the board's entries. */
 export interface RoadmapIdea {
   idea: CodeProjectIdea;
@@ -31,6 +34,8 @@ export interface RoadmapIdea {
   queued: boolean;
   /** Its place among the board's entries in its lane (null: the board doesn't list it yet). */
   at: number | null;
+  /** What it waits for; undefined on a Whombat that doesn't say. */
+  dependencies?: readonly IdeaDependency[];
 }
 
 export type RoadmapLanes = Record<Lane, RoadmapIdea[]>;
@@ -49,7 +54,13 @@ export function roadmapLanes(
     const idea = byId.get(item.projectId);
     if (!idea || seen.has(item.projectId)) continue;
     seen.add(item.projectId);
-    lanes[item.lane].push({ idea, lane: item.lane, queued: item.queued, at });
+    lanes[item.lane].push({
+      idea,
+      lane: item.lane,
+      queued: item.queued,
+      at,
+      ...(item.dependencies ? { dependencies: item.dependencies } : {}),
+    });
   }
   for (const idea of ideas) {
     if (seen.has(idea.projectId)) continue;
@@ -221,6 +232,119 @@ export function briefingStart(
     .sort((a, b) => b.landed + b.finished - (a.landed + a.finished))[0];
   if (shipped) return { kind: 'shipped', codeProjectId: shipped.codeProjectId, name: shipped.name };
   return null;
+}
+
+/* Dependencies ----------------------------------------------------------------------------------------------------- */
+
+/** The most an idea may wait for. */
+export const DEPENDENCIES_MAX = 10;
+
+/** What still holds an idea back: everything it waits for that isn't done (gone counts: it can't finish). */
+export function openDependencies(row: Pick<RoadmapIdea, 'dependencies'>): IdeaDependency[] {
+  return (row.dependencies ?? []).filter((d) => d.state !== 'done');
+}
+
+/** Go only once everything an idea waits for is done. */
+export function readyToGo(row: Pick<RoadmapIdea, 'dependencies'>): boolean {
+  return openDependencies(row).length === 0;
+}
+
+export interface DependencyChoice {
+  projectId: string;
+  title: string | null;
+  /** It waits for this one now. */
+  chosen: boolean;
+  /** Choosing it would make the two wait for each other, directly or through others. */
+  cycle: boolean;
+}
+
+/**
+ * What an idea can wait for: the board's options (the project's other ideas and its work at the moment) without the idea
+ * itself, with those it already waits for first and kept even when no longer offered, so they can be taken off. An
+ * option that already waits for this idea, directly or through others, is marked: choosing it would make a loop.
+ */
+export function dependencyChoices(
+  board: Pick<ProjectBoard, 'items' | 'dependencyOptions'>,
+  projectId: string,
+): DependencyChoice[] {
+  const waitsFor = new Map<string, string[]>(
+    board.items.map((i) => [i.projectId as string, (i.dependencies ?? []).map((d) => d.projectId as string)]),
+  );
+  const leadsBack = (from: string): boolean => {
+    const seen = new Set<string>();
+    const stack = [from];
+    while (stack.length) {
+      const at = stack.pop() as string;
+      if (at === projectId) return true;
+      if (seen.has(at)) continue;
+      seen.add(at);
+      stack.push(...(waitsFor.get(at) ?? []));
+    }
+    return false;
+  };
+  const own = board.items.find((i) => i.projectId === projectId)?.dependencies ?? [];
+  const chosen = new Set(own.map((d) => d.projectId as string));
+  const out: DependencyChoice[] = own.map((d) => ({
+    projectId: d.projectId,
+    title: d.title,
+    chosen: true,
+    cycle: false,
+  }));
+  for (const option of board.dependencyOptions ?? []) {
+    if (option.projectId === projectId || chosen.has(option.projectId)) continue;
+    out.push({
+      projectId: option.projectId,
+      title: option.title,
+      chosen: false,
+      cycle: leadsBack(option.projectId),
+    });
+  }
+  return out;
+}
+
+/** Whether two lists name the same things, in any order. */
+export function sameIds(a: readonly string[], b: readonly string[]): boolean {
+  if (a.length !== b.length) return false;
+  const set = new Set(a);
+  return b.every((x) => set.has(x));
+}
+
+/* The goal --------------------------------------------------------------------------------------------------------- */
+
+/** Days from one calendar day (`2026-12-16`) to another: negative when the second is earlier. */
+export function daysBetween(from: string, to: string): number | null {
+  const a = Date.parse(`${from}T00:00:00Z`);
+  const b = Date.parse(`${to}T00:00:00Z`);
+  if (Number.isNaN(a) || Number.isNaN(b)) return null;
+  return Math.round((b - a) / 86_400_000);
+}
+
+export type GoalDue =
+  | { kind: 'none' }
+  | { kind: 'ahead'; days: number }
+  | { kind: 'today' }
+  | { kind: 'past'; days: number };
+
+/** Where a goal's date stands from the project's today (its own calendar day, in the person's time zone). */
+export function goalDue(due: string | null, today: string): GoalDue {
+  if (!due) return { kind: 'none' };
+  const days = daysBetween(today, due);
+  if (days === null) return { kind: 'none' };
+  if (days === 0) return { kind: 'today' };
+  return days > 0 ? { kind: 'ahead', days } : { kind: 'past', days: -days };
+}
+
+/** A calendar day in the page's language (“20 Dec”, and its year when it isn't this one). */
+export function dayLabel(day: string, today: string, locale: string): string {
+  const ms = Date.parse(`${day}T00:00:00Z`);
+  if (Number.isNaN(ms)) return day;
+  const options: Intl.DateTimeFormatOptions = { day: 'numeric', month: 'short', timeZone: 'UTC' };
+  if (day.slice(0, 4) !== today.slice(0, 4)) options.year = 'numeric';
+  try {
+    return new Intl.DateTimeFormat(locale, options).format(ms).replace(/\.$/, '');
+  } catch {
+    return day;
+  }
 }
 
 /** A press the board refused because someone changed it meanwhile. */

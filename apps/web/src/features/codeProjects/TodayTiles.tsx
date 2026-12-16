@@ -9,7 +9,7 @@ import { useCodeTile } from '@whombat/client/react';
 import type { CodeTile, CodeToday } from '@whombat/core';
 import type { CodeTileResponse } from '@whombat/core/contracts';
 import type { MessageVars } from '@whombat/core/i18n';
-import { useId, useMemo, useState } from 'react';
+import { type CSSProperties, useId, useMemo, useState } from 'react';
 import { cx } from '../../components/cx';
 import { SkeletonRows } from '../../components/ListState';
 import { SegmentedControl } from '../../components/SegmentedControl';
@@ -29,11 +29,14 @@ export function TodayTiles({
   burrow,
   today,
   codeProjectId = null,
+  wide = false,
 }: {
   burrow: string;
   today: CodeToday;
   /** One project's numbers; null: every project's. */
   codeProjectId?: string | null;
+  /** All tiles on one row where the page is wide enough (All projects). */
+  wide?: boolean;
 }) {
   const { t } = useWebI18n();
   const [open, setOpen] = useState<CodeTile | null>(null);
@@ -41,7 +44,10 @@ export function TodayTiles({
   const tiles = codeTilesShown(today);
   return (
     <>
-      <div className={styles.stats}>
+      <div
+        className={cx(styles.stats, wide && styles.wide)}
+        style={wide ? ({ '--tiles': tiles.length } as CSSProperties) : undefined}
+      >
         {tiles.map((tile) => {
           const n = codeTileCount(today, tile);
           const label = t(`cp.tile.${tile}`);

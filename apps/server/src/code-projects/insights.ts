@@ -773,7 +773,7 @@ function isThreadRepeatedlyFailing(
   return (fixChecks >= 2 && stillFailing) || (card.status === 'failed' && dustyNudges >= 2);
 }
 
-function isThreadStalled(card: CodeThreadCard, nowMs: number): boolean {
+export function isThreadStalled(card: CodeThreadCard, nowMs: number): boolean {
   if (card.status === 'working' && card.activityAt) {
     const actMs = parseMs(card.activityAt);
     if (actMs !== null && nowMs - actMs >= THREAD_WORKING_STALL_MS) return true;
@@ -792,7 +792,7 @@ const allPrChecksPassed = (pr: InsightOpenPr | null) =>
   pr.checks.every((s) => s === 'passed' || s === 'skipped') &&
   pr.checks.some((s) => s === 'passed');
 
-function isCardStalledFallback(w: ProjectWork, nowMs: number): boolean {
+export function isCardStalled(w: ProjectWork, nowMs: number): boolean {
   if (w.state !== 'running' || w.needsYou) return false;
   if (w.live && w.activityAt !== null && (parseMs(w.activityAt) ?? nowMs) <= nowMs - PROJECT_LIVE_STALL_MS) {
     return true;
@@ -1072,9 +1072,7 @@ export function buildProjectInsights(input: InsightsInput): {
     }
     if (row ? isProjectRepeatedlyFailing(row) : w.state === 'paused' && w.control === 'tryAgain') {
       flagTroubled(key, 'repeated', title);
-    } else if (
-      row ? isProjectMilestoneStalled(row, now, page.project.beta) : isCardStalledFallback(w, nowMs)
-    ) {
+    } else if (row ? isProjectMilestoneStalled(row, now, page.project.beta) : isCardStalled(w, nowMs)) {
       flagTroubled(key, 'stalled', title);
     } else if (isProjectCardAlmostDone(w)) {
       addSignal('almost', [title]);

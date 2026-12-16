@@ -2,13 +2,15 @@
  * One project on the phone (docs/decisions/projects.md): each card has its one button — Pause for the assistant's own
  * work, Take back for a thread handed over, Hand to the assistant for the person's own — a thread's way row is the
  * lighter one (no Review), and a handed thread's question is answered on the page. From a Whombat that keeps the
- * project's board: the roadmap's lanes with Approve and queue and moves, the queue, what the assistant noticed, what
- * shipped, and what it keeps in mind, edited without losing words to a change made elsewhere.
+ * project's board: how it is going and why, its goal, the roadmap's lanes with Approve and queue, moves and what each
+ * idea waits for (Go only once that is done), the queue, what the assistant noticed, what shipped, and what it keeps in
+ * mind, edited without losing words to a change made elsewhere. An older Whombat's page shows none of what it can't keep.
  */
 import type { CodeProjectId, CodeProjectResponse, ManageProjectBody } from '@whombat/core';
 import { at, SEED_NOW } from '@whombat/fixtures';
 import { createFixtureFetch } from '@whombat/fixtures/fetch';
 import type { ComponentProps, ReactNode } from 'react';
+import { Alert } from 'react-native';
 import { act } from 'react-test-renderer';
 import { describe, expect, it, vi } from 'vitest';
 import { BurrowProvider } from '../../data/BurrowProvider';
@@ -143,8 +145,8 @@ describe('one project on the phone', () => {
     }
   });
 
-  it('lines a drafted idea up in Next, moves it, and takes another out of the queue', async () => {
-    const { phone, exactly, manage } = await draw();
+  it('lines a drafted idea up in Next while it waits, moves it, and takes another out of the queue', async () => {
+    const { phone, exactly, label, manage } = await draw();
     try {
       await vi.waitFor(() => expect(exactly('Approve and queue')).toBeTruthy());
       const words = phone.texts();
@@ -158,15 +160,20 @@ describe('one project on the phone', () => {
         'code-idea-prj_fixture-idea-dark-icons',
         `code-idea-${MORNING}`,
       ]);
+      // The morning idea waits for Neo's work: it can be lined up, but only the idea whose wait is over has Go.
+      expect(words).toContain('Waits for “Projects place”');
+      expect(phone.buttons().filter((b) => b.label === 'Go')).toHaveLength(1);
+      // Its moves stay folded until the row is opened.
+      expect(exactly('Move “Show the week’s numbers in the morning” up')).toBeUndefined();
 
       await exactly('Approve and queue')?.press();
       await phone.settle();
       expect(manage.at(-1)).toMatchObject({ action: 'enqueue', projectId: MORNING, expectedAt: at('09:12') });
       await vi.waitFor(() =>
-        expect(phone.buttons().filter((b) => b.label === 'Take out of queue')).toHaveLength(2),
+        expect(phone.texts()).toContain('Approved: starts by itself once what it waits for is done.'),
       );
 
-      await exactly('Move: Show the week’s numbers in the morning')?.press();
+      await label('Show the week’s numbers in the morning')?.press();
       // Leaving Next takes the approval back, and the row says so before.
       expect(phone.texts()).toContain('Moving it out of Next takes back your approval.');
       await exactly('Move “Show the week’s numbers in the morning” up')?.press();
@@ -174,15 +181,137 @@ describe('one project on the phone', () => {
       expect(manage.at(-1)).toMatchObject({ action: 'move', projectId: MORNING, lane: 'next', index: 0 });
       await vi.waitFor(() => expect(ideaOrder(phone)[0]).toBe(`code-idea-${MORNING}`));
 
-      await phone
-        .buttons()
-        .filter((b) => b.label === 'Take out of queue')[1]
-        ?.press();
+      await label('Draw the icons for dark mode')?.press();
+      await exactly('Take out of queue: Draw the icons for dark mode')?.press();
       await phone.settle();
       expect(manage.at(-1)).toMatchObject({ action: 'remove', projectId: 'prj_fixture-idea-dark-icons' });
       // Every change names the board as the page last read it.
       expect(manage.map((m) => m.revision)).toEqual([4, 5, 6]);
     } finally {
+      await phone.unmount();
+    }
+  });
+
+  it('changes what an idea waits for, never itself or a loop, and takes back an approval', async () => {
+    const { phone, exactly, label, manage } = await draw();
+    const boxes = () => phone.all('Pressable').filter((n) => n.props.accessibilityRole === 'checkbox');
+    const box = (title: string) => boxes().find((n) => String(n.props.accessibilityLabel).startsWith(title));
+    try {
+      await vi.waitFor(() => expect(label('Show the week’s numbers in the morning')).toBeTruthy());
+      await label('Show the week’s numbers in the morning')?.press();
+      expect(phone.texts()).toContain('Not done yet');
+      await exactly('Change what “Show the week’s numbers in the morning” waits for')?.press();
+      // Never itself; and the reviewers idea already waits for this one, so choosing it would be a loop.
+      expect(box('Show the week’s numbers in the morning')).toBeUndefined();
+      expect(box('Projects place')?.props.accessibilityState).toMatchObject({ checked: true });
+      expect(box('Let a project pick its own reviewers')?.props.accessibilityState).toMatchObject({
+        checked: false,
+        disabled: true,
+      });
+      expect(String(box('Let a project pick its own reviewers')?.props.accessibilityLabel)).toContain(
+        'Already waits for this idea',
+      );
+      await act(async () => box('Draw the icons for dark mode')?.props.onPress?.({}));
+      await exactly('Save')?.press();
+      await phone.settle();
+      expect(manage.at(-1)).toEqual({
+        revision: 4,
+        action: 'dependencies',
+        projectId: MORNING,
+        dependsOn: ['prj_fixture-projects-place', 'prj_fixture-idea-dark-icons'],
+      });
+      await vi.waitFor(() =>
+        expect(phone.texts()).toContain('Waits for “Projects place” and “Draw the icons for dark mode”'),
+      );
+
+      // The approved idea: a change to what it waits for takes its approval back, and the row says so first.
+      await label('Draw the icons for dark mode')?.press();
+      await exactly('Change what “Draw the icons for dark mode” waits for')?.press();
+      // The morning idea now waits for it, and the reviewers idea waits for that one: both would close a loop.
+      for (const title of ['Show the week’s numbers in the morning', 'Let a project pick its own reviewers'])
+        expect(box(title)?.props.accessibilityState).toMatchObject({ disabled: true });
+      expect(box('Redraw the icon set')?.props.accessibilityState).toMatchObject({ checked: true });
+      await act(async () => box('Projects place')?.props.onPress?.({}));
+      expect(phone.texts()).toContain('Saving takes back your approval. Approve it again afterwards.');
+      await exactly('Save')?.press();
+      await phone.settle();
+      expect(manage.at(-1)).toEqual({
+        revision: 5,
+        action: 'dependencies',
+        projectId: 'prj_fixture-idea-dark-icons',
+        dependsOn: ['prj_fixture-icon-set', 'prj_fixture-projects-place'],
+      });
+      // Out of the queue and waiting: both ideas in Next can be approved again, neither has Go.
+      await vi.waitFor(() =>
+        expect(phone.buttons().filter((b) => b.label === 'Approve and queue')).toHaveLength(2),
+      );
+      expect(phone.buttons().filter((b) => b.label === 'Go')).toHaveLength(0);
+    } finally {
+      await phone.unmount();
+    }
+  });
+
+  it('says how the project is going and keeps its goal: edit, mark achieved, reopen and clear', async () => {
+    const alert = vi.spyOn(Alert, 'alert').mockImplementation((_title, _text, buttons) => {
+      buttons?.find((b) => b.style === 'destructive')?.onPress?.();
+    });
+    const { phone, exactly, manage } = await draw();
+    const field = (l: string) => phone.all('TextInput').find((n) => n.props.accessibilityLabel === l);
+    try {
+      await vi.waitFor(() => expect(phone.texts()).toContain('Run every project from the phone'));
+      const health = phone.all('View').find((n) => n.props.testID === 'code-health-warn');
+      expect(health?.props.accessibilityLabel).toBe('Blocked. A decision waits for you.');
+      expect(phone.texts()).toContain('By Fri 9 Oct · in 16 days');
+
+      await exactly('Edit the goal')?.press();
+      await act(async () =>
+        field('What should it achieve?')?.props.onChangeText('Run every project from a phone'),
+      );
+      await act(async () => field('Done when (optional)')?.props.onChangeText(''));
+      await exactly('No date')?.press();
+      await exactly('Save')?.press();
+      await phone.settle();
+      expect(manage.at(-1)).toEqual({
+        revision: 4,
+        action: 'goal',
+        goal: { outcome: 'Run every project from a phone', success: '', due: null, achieved: false },
+      });
+      await vi.waitFor(() => expect(phone.texts()).toContain('Run every project from a phone'));
+      expect(phone.texts().join(' ')).not.toContain('Done when');
+
+      await exactly('Mark achieved')?.press();
+      await phone.settle();
+      expect(manage.at(-1)).toMatchObject({ action: 'goal', goal: { achieved: true } });
+      await vi.waitFor(() => expect(exactly('Reopen')).toBeTruthy());
+      expect(phone.texts()).toContain('Reached');
+
+      await exactly('Edit the goal')?.press();
+      await exactly('Clear goal')?.press();
+      await phone.settle();
+      expect(alert).toHaveBeenCalledOnce();
+      expect(manage.at(-1)).toEqual({ revision: 6, action: 'goal', goal: null });
+      await vi.waitFor(() => expect(exactly('Set a goal')).toBeTruthy());
+
+      await exactly('Set a goal')?.press();
+      expect(exactly('Save')?.disabled).toBe(true);
+      await exactly('Add a date')?.press();
+      // A new date starts two weeks out, day first.
+      expect(field('Goal date')?.props.value).toBe('07-10-2026');
+      await act(async () => field('What should it achieve?')?.props.onChangeText('Ship the phone place'));
+      await act(async () => field('Goal date')?.props.onChangeText('31-09-2026'));
+      await act(async () => field('Goal date')?.props.onBlur?.({}));
+      expect(exactly('Save')?.disabled).toBe(true);
+      expect(field('Goal date')?.props.value).toBe('31-09-2026');
+      await act(async () => field('Goal date')?.props.onChangeText('31-10-2026'));
+      await act(async () => field('Goal date')?.props.onBlur?.({}));
+      await exactly('Save')?.press();
+      await phone.settle();
+      expect(manage.at(-1)).toMatchObject({
+        action: 'goal',
+        goal: { outcome: 'Ship the phone place', due: '2026-10-31', achieved: false },
+      });
+    } finally {
+      alert.mockRestore();
       await phone.unmount();
     }
   });
@@ -323,6 +452,7 @@ describe('one project on the phone', () => {
   it('shows ideas and Done today as before from a Whombat without the board', async () => {
     const { phone, exactly, requests } = await draw((page) => {
       delete page.board;
+      delete page.health;
     });
     try {
       await vi.waitFor(() => expect(phone.texts()).toContain('Ideas · 4'));
@@ -330,7 +460,31 @@ describe('one project on the phone', () => {
       expect(phone.texts()).toContain('Done today');
       expect(exactly('Approve and queue')).toBeUndefined();
       expect(phone.texts()).not.toContain('Worth a look · 2');
+      expect(phone.texts()).not.toContain('Goal');
+      expect(phone.all('View').some((n) => String(n.props.testID).startsWith('code-health-'))).toBe(false);
       expect(requests.some((r) => r.endsWith('/manage'))).toBe(false);
+    } finally {
+      await phone.unmount();
+    }
+  });
+
+  it('leaves out the goal and what ideas wait for from a Whombat that keeps neither', async () => {
+    const { phone, exactly, label } = await draw((page) => {
+      if (!page.board) throw new Error('Missing board');
+      delete page.board.goal;
+      delete page.board.dependencyOptions;
+      for (const item of page.board.items) delete item.dependencies;
+    });
+    try {
+      await vi.waitFor(() => expect(exactly('Approve and queue')).toBeTruthy());
+      expect(phone.all('View').some((n) => n.props.testID === 'code-goal')).toBe(false);
+      expect(phone.texts().join(' ')).not.toContain('Waits for');
+      // Without what it waits for, a drafted idea has Go as before.
+      expect(phone.buttons().filter((b) => b.label === 'Go')).toHaveLength(2);
+      await label('Show the week’s numbers in the morning')?.press();
+      expect(phone.all('View').some((n) => n.props.testID === `code-deps-${MORNING}`)).toBe(false);
+      expect(exactly('Move “Show the week’s numbers in the morning” up')).toBeTruthy();
+      expect(exactly('Put aside: Show the week’s numbers in the morning')).toBeTruthy();
     } finally {
       await phone.unmount();
     }

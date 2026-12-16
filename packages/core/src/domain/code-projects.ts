@@ -13,6 +13,7 @@ import { z } from 'zod';
 import { CodeProjectId, ConversationId, MessageId, PlanId, ProjectId, StepId } from '../ids.js';
 import { Count, IsoDate, RepoFullName, Timestamp } from './common.js';
 import { ProjectWork } from './handoff.js';
+import { ProjectGoal, ProjectHealth } from './project-management.js';
 import { SoftwareCouncil, SoftwareFinishLine, SoftwareKindSetup, WorkKind } from './software.js';
 
 /**
@@ -398,6 +399,8 @@ export type CodeWorkPeek = z.infer<typeof CodeWorkPeek>;
 
 /** A code project's card on All projects. */
 export const CodeProjectSummary = z.object({
+  goal: ProjectGoal.nullable().optional(),
+  health: ProjectHealth.optional(),
   project: CodeProjectRef,
   /** Something at work or waiting for the person: busy projects come first and show in the sidebar. */
   busy: z.boolean(),
@@ -410,8 +413,8 @@ export const CodeProjectSummary = z.object({
   /** When anything last happened on it. */
   lastAt: Timestamp.nullable(),
   /**
-   * Nothing at work or waiting, no work on it for two days and not starred: All projects folds it under its quiet
-   * projects. Absent (an older Whombat): shown.
+   * All projects folds idle, unstarred projects after two quiet days. A current goal or a problem keeps a project
+   * visible. Absent (an older Whombat): shown.
    */
   quiet: z.boolean().optional(),
 });

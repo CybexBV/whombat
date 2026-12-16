@@ -45,7 +45,7 @@ import { githubScope } from '../managed/providers/github-adapter';
 import { type T3ProjectCard, t3ProjectCards } from '../projects/card';
 import { finishedOnT3 } from '../projects/reads';
 import type { Services } from '../services';
-import { buildFacts, isOwnRepository } from '../t3code/finish';
+import { isOwnRepository } from '../t3code/finish';
 import { programOf } from '../t3code/handoff';
 import { threadHandoffs } from '../t3code/handoffs';
 import { listPages } from '../t3code/list-pages';
@@ -63,9 +63,12 @@ import {
 } from '../things/kinds/business/t3code';
 import { list, rec, str } from '../things/words';
 import { boardOf, visibleIdeas } from './board';
+import { projectHealth, waitingProjects } from './health';
 import { projectInsights } from './insights';
 import { alsoInOf, refreshInventory, sortShownCodeProjects, t3ConnectionsOf } from './inventory';
+import { projectMorning } from './morning';
 import {
+  betaBoxOf,
   changesFromSnapshot,
   loadNumbersSnapshot,
   type NumbersSnapshot,
@@ -490,11 +493,6 @@ async function githubPullRequest(
 
 /* Shared parts ---------------------------------------------------------------------------------------------------- */
 
-/** This Whombat follows Beta: Whombat's own repository then shows Beta. */
-export async function betaBoxOf(services: Services): Promise<boolean> {
-  return (await buildFacts(services).channel()) !== 'production';
-}
-
 function refOf(
   row: CodeProjectRow,
   all: readonly CodeProjectRow[],
@@ -885,11 +883,12 @@ export async function codeProjectsView(
   const burrowId = viewer.burrow.id;
   const now = services.clock();
   const window = dayWindowOf(now, viewer.burrow.timeZone);
-  const [initialAll, connections, locale, betaBox] = await Promise.all([
+  const [initialAll, connections, locale, betaBox, morning] = await Promise.all([
     codeProjectRows(db, burrowId),
     t3ConnectionsOf(db, burrowId),
     burrowLocale(services, burrowId),
     betaBoxOf(services),
+    projectMorning(db, burrowId),
   ]);
   let all = initialAll;
   let rows = sortShownCodeProjects(all);
@@ -905,27 +904,37 @@ export async function codeProjectsView(
   }
   const rowIds = rows.map((r) => r.id);
   const byConnection = new Map(connections.map((c) => [c.id, c]));
-  const [numbersSnapshot, settledCounts, perConnection, handed, lastChanges, placed, chatLast, settle] =
-    await Promise.all([
-      loadNumbersSnapshot(services, burrowId, repoRefsOf(rows), window, betaBox),
-      settledCountsByProject(db, burrowId, window),
-      Promise.all(
-        connections.map(async (connection) => {
-          const mine = rows.filter((r) => r.connectionId === connection.id);
-          if (!mine.length) return null;
-          const [work, last] = await Promise.all([
-            connectionWork(services, burrowId, connection, mine, now),
-            lastWorkOf(services, connection, mine),
-          ]);
-          return { connectionId: connection.id, work, last };
-        }),
-      ),
-      handedThreadsIn(db, rowIds),
-      lastThreadChangeOf(db, rowIds),
-      placedNeedsYou(services, viewer, now),
-      chatLastOf(db, rows),
-      settleLineOf(services, burrowId, null, window),
-    ]);
+  const [
+    numbersSnapshot,
+    settledCounts,
+    perConnection,
+    handed,
+    lastChanges,
+    placed,
+    chatLast,
+    settle,
+    waitingOnIdeas,
+  ] = await Promise.all([
+    loadNumbersSnapshot(services, burrowId, repoRefsOf(rows), window, betaBox),
+    settledCountsByProject(db, burrowId, window),
+    Promise.all(
+      connections.map(async (connection) => {
+        const mine = rows.filter((r) => r.connectionId === connection.id);
+        if (!mine.length) return null;
+        const [work, last] = await Promise.all([
+          connectionWork(services, burrowId, connection, mine, now),
+          lastWorkOf(services, connection, mine),
+        ]);
+        return { connectionId: connection.id, work, last };
+      }),
+    ),
+    handedThreadsIn(db, rowIds),
+    lastThreadChangeOf(db, rowIds),
+    placedNeedsYou(services, viewer, now),
+    chatLastOf(db, rows),
+    settleLineOf(services, burrowId, null, window),
+    waitingProjects(db, burrowId, viewer.principal.id, rows),
+  ]);
   const works = new Map<string, ConnectionWork>();
   const lastWork = new Map<string, Date | null>();
   for (const item of perConnection) {
@@ -1069,11 +1078,27 @@ export async function codeProjectsView(
         ...ownTop(own, handedCards).map((c) => c.title),
         ...chat.filter((c) => c.live).map((c) => c.title),
       ];
+      const goal = row.management?.goal ?? null;
+      const health = projectHealth({
+        goal,
+        today,
+        now,
+        decisions: needsYou,
+        active: busyCount,
+        connected: !!connection && work?.listed != null && inventory === 'ready',
+        waiting: waitingOnIdeas.has(row.id),
+        work: projectWork,
+      });
       const busy = busyCount > 0 || needsYou > 0;
       return {
         project: ref,
+        health,
+        goal,
         busy,
-        quiet: quietOf({ busy, favorite: ref.favorite === true, t3: t3Last, seen }, now),
+        quiet:
+          health.status === 'quiet' &&
+          (!goal || goal.achieved) &&
+          quietOf({ busy, favorite: ref.favorite === true, t3: t3Last, seen }, now),
         line: projectCardLine(locale, {
           needsYou,
           working,
@@ -1103,6 +1128,7 @@ export async function codeProjectsView(
   return {
     on: projectsOn(viewer.burrow),
     briefingAvailable: true,
+    morning,
     t3,
     line: allProjectsLine(locale, {
       atWork: summaries.reduce((n, s) => n + s.atWork, 0),
@@ -1437,5 +1463,19 @@ export async function codeProjectView(
     boardOf(db, current, page.ideas, now),
     projectInsights(services, burrowId, page),
   ]);
-  return { ...page, board: { ...board, ...insights } };
+  const waiting = board.items.some(
+    (item) =>
+      (item.lane === 'next' || item.lane === 'now') && item.dependencies?.some((d) => d.state !== 'done'),
+  );
+  const health = projectHealth({
+    goal: board.goal,
+    today,
+    now,
+    decisions: inbox.length + asks.length,
+    active: atWorkCount,
+    connected: t3 === 'ready',
+    waiting,
+    work,
+  });
+  return { ...page, health, board: { ...board, ...insights } };
 }

@@ -67,12 +67,19 @@
   gap: 8px;
 }
 
+/* How it is doing, then the assistant's line. */
+.summary {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 12px;
+}
+
 .status {
   display: flex;
   align-items: flex-start;
   gap: 10px;
   max-width: 760px;
-  margin-top: 10px;
   color: var(--ink2);
   font-size: 16px;
 }

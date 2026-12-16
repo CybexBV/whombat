@@ -3,9 +3,13 @@ import { describe, expect, it } from 'vitest';
 import {
   briefingRows,
   briefingStart,
+  dayLabel,
+  dependencyChoices,
   endIndex,
+  goalDue,
   mergeMemory,
   queueWindow,
+  readyToGo,
   reorderIndex,
   roadmapLanes,
   shippedByDay,
@@ -147,4 +151,65 @@ describe('the briefing', () => {
     expect(briefingStart(quiet, projects)).toMatchObject({ kind: 'beta', name: 'C' });
     expect(briefingStart([], projects)).toBeNull();
   });
+});
+
+describe('what an idea waits for', () => {
+  const dep = (projectId: string, state: 'waiting' | 'done' | 'unavailable' = 'waiting') => ({
+    projectId,
+    title: projectId,
+    state,
+  });
+  const board = {
+    items: [
+      { ...item('prj_a', 'next'), dependencies: [dep('prj_b')] },
+      { ...item('prj_b', 'later'), dependencies: [dep('prj_c')] },
+      { ...item('prj_c', 'later'), dependencies: [] },
+      { ...item('prj_d', 'later'), dependencies: [dep('prj_gone', 'unavailable')] },
+    ] as Item[],
+    dependencyOptions: ['prj_a', 'prj_b', 'prj_c', 'prj_d', 'prj_work'].map((projectId) => ({
+      projectId,
+      title: projectId,
+    })),
+  } as unknown as Pick<ProjectBoard, 'items' | 'dependencyOptions'>;
+
+  it('leaves the idea itself out, lists what it waits for first and marks the choices that would make a loop', () => {
+    const choices = dependencyChoices(board, 'prj_c');
+    expect(choices.map((c) => [c.projectId, c.chosen, c.cycle])).toEqual([
+      // a waits for b, which waits for c: c can't wait for either.
+      ['prj_a', false, true],
+      ['prj_b', false, true],
+      ['prj_d', false, false],
+      ['prj_work', false, false],
+    ]);
+    expect(dependencyChoices(board, 'prj_a').map((c) => [c.projectId, c.chosen, c.cycle])[0]).toEqual([
+      'prj_b',
+      true,
+      false,
+    ]);
+  });
+
+  it('keeps something no longer offered so it can be taken off, and holds Go until all of it is done', () => {
+    expect(dependencyChoices(board, 'prj_d')[0]).toMatchObject({ projectId: 'prj_gone', chosen: true });
+    expect(readyToGo({ dependencies: [dep('prj_x', 'done')] })).toBe(true);
+    expect(readyToGo({ dependencies: [dep('prj_x', 'done'), dep('prj_y')] })).toBe(false);
+    expect(readyToGo({ dependencies: [dep('prj_gone', 'unavailable')] })).toBe(false);
+    expect(readyToGo({})).toBe(true);
+  });
+
+  it('carries them into the lanes', () => {
+    const lanes = roadmapLanes(board, [idea('prj_a'), idea('prj_c')]);
+    expect(lanes.next[0]?.dependencies?.map((d) => d.projectId)).toEqual(['prj_b']);
+    expect(lanes.later[0]?.dependencies).toEqual([]);
+  });
+});
+
+it('says where a goal’s date stands from the project’s own today', () => {
+  expect(goalDue(null, '2026-12-16')).toEqual({ kind: 'none' });
+  expect(goalDue('2026-12-20', '2026-12-16')).toEqual({ kind: 'ahead', days: 4 });
+  expect(goalDue('2026-12-16', '2026-12-16')).toEqual({ kind: 'today' });
+  expect(goalDue('2026-12-14', '2026-12-16')).toEqual({ kind: 'past', days: 2 });
+  // Across the clocks going back: still whole days.
+  expect(goalDue('2027-03-29', '2027-03-27')).toEqual({ kind: 'ahead', days: 2 });
+  expect(dayLabel('2026-12-20', '2026-12-16', 'en-GB')).toBe('20 Dec');
+  expect(dayLabel('2027-01-08', '2026-12-16', 'en-GB')).toBe('8 Jan 2027');
 });

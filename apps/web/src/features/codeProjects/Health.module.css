@@ -1,0 +1,82 @@
+/* How a project is doing: a soft pill in its tone, then the reason in plain words. */
+
+.health {
+  --health: var(--status-idle);
+  --health-text: var(--mut);
+
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  min-width: 0;
+  margin: 0;
+  color: var(--ink2);
+  font-size: 14px;
+  line-height: 1.4;
+}
+
+.health[data-health="progressing"] {
+  --health: var(--ok);
+  --health-text: var(--ok-text);
+}
+
+.health[data-health="blocked"] {
+  --health: var(--warn);
+  --health-text: var(--warn-text);
+}
+
+.health[data-health="behind"] {
+  --health: var(--bad);
+  --health-text: var(--bad);
+}
+
+.pill {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px 3px 8px;
+  border: 1px solid color-mix(in srgb, var(--health) 35%, transparent);
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--health) 12%, transparent);
+  color: var(--health-text);
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+
+.mark {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--health);
+}
+
+.reason {
+  min-width: 0;
+}
+
+.sm {
+  gap: 3px 8px;
+  font-size: 13px;
+}
+
+.sm .pill {
+  padding: 2px 8px 2px 7px;
+  font-size: 12px;
+}
+
+.sm .reason {
+  overflow: hidden;
+  color: var(--mut);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Unknown says so with a dashed edge rather than a colour. */
+.health[data-health="unknown"] .pill {
+  border-style: dashed;
+  border-color: var(--line2);
+  background: transparent;
+}

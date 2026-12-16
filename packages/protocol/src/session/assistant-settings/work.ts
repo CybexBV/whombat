@@ -140,6 +140,7 @@ export const WORK_SETTINGS = {
     'Set hours and parallel limits for approved work in a project queue',
   ),
   'codeProjects.manage': NONE,
+  'codeProjects.morning': NONE,
   'codeProjects.visit': NONE,
   'codeProjects.favorite': NONE,
   'codeProjects.get': NONE,
