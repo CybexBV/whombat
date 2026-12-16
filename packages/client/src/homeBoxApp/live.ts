@@ -32,8 +32,18 @@ const RULE_CALLS = {
 /** What device health changes, from Home API 2.8: the list itself, the overview's counts and the devices' marks. */
 const HEALTH_CALLS = ['health', 'overview', 'devices', 'device', 'room'] as const;
 
-/** What the move from Home Assistant changes, from Home API 2.4: the move itself, its guesses and the card on Home. */
-const MIGRATION_CALLS = ['migration', 'import.review', 'overview', 'homeAssistant'] as const;
+/**
+ * What the move from Home Assistant changes, from Home API 2.4: the move itself, its guesses and the card on Home; from
+ * 2.22 also where each thing stands (and so the routes of the owner's dashboard taps). Not Home Assistant's dashboards:
+ * reading those makes the Home box read Home Assistant, which it does only when someone asks.
+ */
+const MIGRATION_CALLS = [
+  'migration',
+  'import.review',
+  'overview',
+  'homeAssistant',
+  'migration.status',
+] as const;
 
 /** The AI move from Home Assistant, from Home API 2.14: where it stands and its suggestions. */
 const MOVE_AI_CALLS = ['move.ai', 'move.ai.proposals'] as const;
@@ -86,10 +96,12 @@ export function applyHomeLiveMessage(qc: QueryClient, message: HomeLiveMessage):
     case 'box':
       return applyHomeBoxMessage(qc, message);
     case 'control':
-      // Owner pause or resume affects targets, shared screens and plans at once.
+      // Owner pause or resume affects targets, shared screens and plans at once, and whether anything goes through Home
+      // Assistant while the home moves (2.22).
       readAgain(qc, 'targets');
       readAgain(qc, 'targets.shared');
       readAgain(qc, 'plans');
+      readAgain(qc, 'migration.status');
       return applyHomeBoxMessage(qc, message);
     case 'changed': {
       const home = message.what.filter(

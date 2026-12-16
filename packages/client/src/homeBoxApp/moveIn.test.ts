@@ -1,0 +1,331 @@
+/**
+ * The familiar move-in's pure parts (Home API 2.22): which dashboards the start screens copy and whose start each
+ * becomes, how a dashboard tap goes while the home moves, and what the status page and its notes say.
+ */
+import {
+  type DashboardsList,
+  HaDashboards,
+  ImportPreview,
+  MigrationStatus,
+  MoveInRow,
+} from '@whombat/home-api/v2';
+import { MOVE_IN_EXAMPLES, MOVE_IN_OLDER_CALLS, MOVE_IN_ROWS } from '@whombat/home-api/v2/examples';
+import { describe, expect, it } from 'vitest';
+import {
+  HOME_MOVE_IN_START_DEFAULTS,
+  type HomeMoveInStartChoices,
+  homeMoveInCompatibilityView,
+  homeMoveInPressNote,
+  homeMoveInRowsByValue,
+  homeMoveInSet,
+  homeMoveInSourcesView,
+  homeMoveInSpoken,
+  homeMoveInStartPlan,
+  homeMoveInStartsDone,
+  homeMoveInStartsView,
+  homeMoveInStatusView,
+  homeMoveInStops,
+  homeMoveInTap,
+  homeMoveInWords,
+} from './moveIn';
+
+const NOW = new Date('2026-12-16T09:30:00+01:00');
+const o = { locale: 'en', now: NOW, timeZone: 'Europe/Amsterdam' };
+
+/** Home Assistant's two dashboards: `lovelace` brought in on 5 December, the hall tablet's never. */
+const ha = HaDashboards.parse(MOVE_IN_OLDER_CALLS['ha.dashboards'].output);
+const none: DashboardsList = { dashboards: [], start: null };
+const choose = (c: Partial<HomeMoveInStartChoices> = {}) => ({ ...HOME_MOVE_IN_START_DEFAULTS, ...c });
+const row = (r: object) => MoveInRow.parse(structuredClone(r));
+
+describe('the start screens', () => {
+  it('copies only the asker’s own start by default, privately, as their start', () => {
+    const plan = homeMoveInStartPlan(ha, none, choose());
+    expect(plan.steps).toEqual([
+      {
+        kind: 'bring_in',
+        path: 'dashboard-hall',
+        title: 'Hall tablet',
+        for: 'yours',
+        input: { dashboard: 'dashboard-hall', shared: false, startFor: 'me' },
+        thenStart: false,
+      },
+    ]);
+    expect(plan.household).toEqual(['lovelace']);
+    expect(plan.ai).toBe(false);
+    const view = homeMoveInStartsView(plan, choose(), o);
+    expect(view.rows).toMatchObject([{ path: 'dashboard-hall', shared: false }]);
+    expect(view.household?.on).toBe(false);
+    expect(view.privateNote).not.toBeNull();
+    expect(view.layouts.map((l) => [l.layout, l.chosen])).toEqual([
+      ['familiar', true],
+      ['improve', false],
+      ['fresh', false],
+    ]);
+  });
+
+  it('copies the household’s starts as shared ones only on the asker’s yes, never one Home already has', () => {
+    const plan = homeMoveInStartPlan(ha, none, choose({ household: true }));
+    // The asker's start is among the household's: one shared copy for everyone who opened it first, the asker too.
+    expect(plan.steps).toMatchObject([
+      {
+        kind: 'bring_in',
+        path: 'dashboard-hall',
+        input: { shared: true, startFor: 'matched' },
+        thenStart: false,
+      },
+    ]);
+    // Overview was brought in before: not copied twice.
+    expect(plan.skipped).toEqual([
+      { path: 'lovelace', title: 'Overview', why: 'already', when: '2026-12-05T20:14:00+01:00' },
+    ]);
+    const view = homeMoveInStartsView(plan, choose({ household: true }), o);
+    expect(view.skipped).toHaveLength(1);
+    expect(view.skipped[0]).toContain('Overview');
+    expect(view.privateNote).toBeNull();
+  });
+
+  it('keeps a start the asker already chose here', () => {
+    const plan = homeMoveInStartPlan(ha, { dashboards: [], start: 'hb_familyaaaaaaaaaa' }, choose());
+    expect(plan.keepsStart).toBe(true);
+    expect(plan.steps).toMatchObject([
+      { kind: 'bring_in', input: { dashboard: 'dashboard-hall', shared: false } },
+    ]);
+    expect(plan.steps[0]?.kind === 'bring_in' && plan.steps[0].input.startFor).toBeUndefined();
+    expect(homeMoveInStartsView(plan, choose(), o).yours?.line).toContain('Hall tablet');
+  });
+
+  it('makes an earlier copy the asker’s start rather than copying it again, when it is the only one', () => {
+    const before = HaDashboards.parse({
+      ...ha,
+      dashboards: ha.dashboards.map((d) => ({ ...d, broughtIn: '2026-12-10T10:00:00+01:00' })),
+    });
+    const copy = (id: string) => ({
+      id,
+      name: 'Hall tablet',
+      shared: false,
+      maker: 'hp_maraaaaaaaaaaaaaa',
+      mine: true,
+      madeBy: 'bring_in' as const,
+      pages: 1,
+      changed: '2026-12-10T10:00:00+01:00',
+    });
+    const once = homeMoveInStartPlan(
+      before,
+      { dashboards: [copy('hb_hallaaaaaaaaaaaaa')], start: null },
+      choose(),
+    );
+    expect(once.steps).toMatchObject([{ kind: 'start', dashboard: 'hb_hallaaaaaaaaaaaaa' }]);
+    // Two copies of that name: Home can't tell which, so it changes nothing.
+    const twice = homeMoveInStartPlan(
+      before,
+      { dashboards: [copy('hb_hallaaaaaaaaaaaaa'), copy('hb_hallbbbbbbbbbbbbb')], start: null },
+      choose(),
+    );
+    expect(twice.steps).toEqual([]);
+    expect(twice.skipped.map((s) => s.path)).toEqual(['dashboard-hall']);
+  });
+
+  it('falls back on Home Assistant’s start for everyone, and makes that copy the asker’s start itself', () => {
+    const home = HaDashboards.parse({
+      dashboards: ha.dashboards.map((d) => ({ ...d, broughtIn: null })),
+      recommended: { yours: null, home: 'lovelace', matched: ['lovelace'], files: false },
+    });
+    const shared = homeMoveInStartPlan(home, none, choose({ household: true }));
+    expect(shared.yours).toMatchObject({ path: 'lovelace', from: 'home' });
+    // `matched` leaves an asker Bring in didn't match alone, so the copy becomes theirs after.
+    expect(shared.steps).toMatchObject([
+      { path: 'lovelace', input: { shared: true, startFor: 'matched' }, thenStart: true },
+    ]);
+    expect(homeMoveInStartPlan(home, none, choose()).steps).toMatchObject([
+      { path: 'lovelace', input: { shared: false, startFor: 'me' }, thenStart: false },
+    ]);
+  });
+
+  it('copies a wall tablet’s dashboard for everyone without changing a start, and nothing when fresh', () => {
+    const more = HaDashboards.parse({
+      ...ha,
+      dashboards: [
+        ...ha.dashboards,
+        { path: 'dashboard-wall', title: 'Wall', views: 2, cards: 9, customCards: 0, broughtIn: null },
+      ],
+    });
+    const plan = homeMoveInStartPlan(more, none, choose({ tablet: 'dashboard-wall' }));
+    expect(plan.tablets).toEqual([{ path: 'dashboard-wall', title: 'Wall' }]);
+    expect(plan.steps.at(-1)).toMatchObject({
+      for: 'tablet',
+      input: { dashboard: 'dashboard-wall', shared: true },
+    });
+    expect(plan.steps.at(-1)?.kind === 'bring_in' && plan.steps.at(-1)).not.toHaveProperty('input.startFor');
+    const fresh = homeMoveInStartPlan(
+      more,
+      none,
+      choose({ layout: 'fresh', household: true, tablet: 'dashboard-wall' }),
+    );
+    expect(fresh.steps).toEqual([]);
+    const view = homeMoveInStartsView(fresh, choose({ layout: 'fresh' }), o);
+    expect(view.tablet).toBeNull();
+    expect(view.household).toBeNull();
+    expect(homeMoveInStartPlan(more, none, choose({ layout: 'improve' })).ai).toBe(true);
+  });
+
+  it('knows nobody’s start below 2.22', () => {
+    const older = HaDashboards.parse({ dashboards: ha.dashboards });
+    const plan = homeMoveInStartPlan(older, none, choose({ household: true }));
+    expect(plan.yours).toBeNull();
+    expect(plan.steps).toEqual([]);
+    expect(homeMoveInStartsView(plan, choose(), o).yoursNone).not.toBeNull();
+    expect(homeMoveInSpoken({ major: 2, minor: 21 })).toBe(false);
+    expect(homeMoveInSpoken({ major: 2, minor: 22 })).toBe(true);
+  });
+
+  it('says what copying left out and where Home opens now', () => {
+    const out = {
+      ...MOVE_IN_OLDER_CALLS['dashboards.bringIn'].output,
+      notCopied: [{ what: 'custom:button-card', why: 'custom_card' as const }],
+    } as never;
+    const said = homeMoveInStartsDone(
+      {
+        copied: [{ path: 'dashboard-hall', title: 'Hall tablet', out }],
+        failed: [{ path: 'lovelace', title: 'Overview', error: new Error('x') }],
+        start: 'hb_hallaaaaaaaaaaaaa',
+        before: null,
+      },
+      { hb_hallaaaaaaaaaaaaa: 'Hall tablet' },
+      o,
+    );
+    expect(said.lines).toHaveLength(3);
+    expect(said.lines.join(' ')).toContain('Overview');
+    expect(said.lines.at(-1)).toContain('Hall tablet');
+  });
+});
+
+describe('a dashboard tap during the move', () => {
+  const connected = row(MOVE_IN_ROWS.connected);
+  const native = row(MOVE_IN_ROWS.native);
+  const gate = row(MOVE_IN_ROWS.readOnlySafety);
+
+  it('goes through Home Assistant by the row’s key for the owner, and nowhere for anyone else', () => {
+    expect(homeMoveInTap(connected, true, 'owner')).toEqual({
+      call: 'migration.control',
+      key: connected.key,
+      set: { control: 'power', on: true },
+    });
+    expect(homeMoveInTap(connected, 140, 'owner')).toMatchObject({
+      set: { control: 'brightness', percent: 100 },
+    });
+    expect(homeMoveInTap(connected, true, 'admin')).toMatchObject({ call: 'none', name: 'Bedside lamp' });
+    // Not a light's power or brightness: nothing goes through Home Assistant for it.
+    expect(homeMoveInTap(connected, 'up', 'owner')).toMatchObject({ call: 'none' });
+  });
+
+  it('is Home’s own for a row Home reaches itself and for a value no row names; a gate is only shown', () => {
+    expect(homeMoveInTap(native, false, 'owner')).toEqual({ call: 'control', value: null });
+    expect(homeMoveInTap(undefined, false, 'owner')).toEqual({ call: 'control', value: null });
+    expect(homeMoveInTap(gate, true, 'owner')).toEqual({
+      call: 'none',
+      name: 'Garden gate',
+      reasons: ['yaml_only', 'safety'],
+    });
+    // While compatibility can't switch now, the light is shown and not switched.
+    const off = { ...connected, controls: connected.controls.map((c) => ({ ...c, now: false })) };
+    expect(homeMoveInTap(off, true, 'owner')).toMatchObject({ call: 'none' });
+  });
+
+  it('finds a row by any of its values', () => {
+    const by = homeMoveInRowsByValue([connected, native]);
+    expect(by.get('bedroom-bedside-lamp.level')?.key).toBe(connected.key);
+    expect(by.get('kitchen-ceiling.on')?.key).toBe(native.key);
+    expect(homeMoveInSet('open')).toBeNull();
+  });
+
+  it('says a tap that wasn’t confirmed, was refused or is only shown, in both languages', () => {
+    for (const locale of ['en', 'nl']) {
+      const w = homeMoveInWords(locale);
+      expect(homeMoveInPressNote({ state: 'unconfirmed' }, { locale })).toBe(w.tap.unconfirmed);
+      expect(homeMoveInPressNote({ state: 'refused', why: 'safety' }, { locale })).toBe(w.tap.refused.safety);
+      const shown = homeMoveInPressNote(
+        { state: 'read_only', name: 'Garden gate', reasons: gate.reasons },
+        { locale },
+      );
+      expect(shown).toContain('Garden gate');
+      expect(shown).toContain(w.status.reasons.safety);
+      expect(homeMoveInPressNote({ state: 'done' }, { locale })).toBeNull();
+    }
+  });
+});
+
+describe('where each thing stands', () => {
+  const first = MigrationStatus.parse(MOVE_IN_EXAMPLES.status.output);
+
+  it('counts the whole house, says what blocks switching Home Assistant off and what to do about each', () => {
+    const view = homeMoveInStatusView([first], 'owner', o);
+    expect(view?.ready).toBe(false);
+    expect(view?.keepsShare).toBe(78);
+    expect(view?.blockers.map((b) => [b.blocker, b.count, b.action.action.kind])).toEqual([
+      ['home_assistant_needed', 33, 'stops'],
+      ['attention', 6, 'filter'],
+      ['review_open', 4, 'review'],
+      ['routines_in_home_assistant', 5, 'take_over'],
+      ['routines_to_check', 2, 'check'],
+    ]);
+    expect(view?.blockers.every((b) => !b.text.includes('{'))).toBe(true);
+    expect(view?.rows.map((r) => r.state)).toEqual([
+      'attention',
+      'read_only',
+      'connected',
+      'read_only',
+      'native',
+    ]);
+    expect(view?.more).not.toBeNull();
+    expect(view?.filters.find((f) => f.chosen)?.state).toBeNull();
+  });
+
+  it('shows each row once across pages, with what it reads and the steps it offers', () => {
+    const second = { ...first, rows: [first.rows[2] as MoveInRow], next: null };
+    const view = homeMoveInStatusView([first, second], 'owner', o);
+    expect(view?.rows).toHaveLength(5);
+    expect(view?.more).toBeNull();
+    const lamp = view?.rows.find((r) => r.name === 'Bedside lamp');
+    expect(lamp?.actions.map((a) => a.action)).toEqual([
+      { kind: 'replace', discovered: 'hue:001788fffe123456' },
+    ]);
+    expect(lamp?.controls.map((c) => [c.control, c.via, c.now])).toEqual([
+      ['power', 'home_assistant', true],
+      ['brightness', 'home_assistant', true],
+    ]);
+    expect(lamp?.reading?.value).toBe('40 %');
+    expect(lamp?.withoutTone).toBe('stops');
+    const fan = view?.rows.find((r) => r.name === 'Attic fan');
+    expect(fan?.actions.map((a) => a.action.kind)).toEqual(['review']);
+    expect(fan?.reading).toBeNull();
+    // A member's or admin's page offers no switch of compatibility.
+    expect(homeMoveInStatusView([first], 'admin', o)?.compatibility.ownerNote).not.toBeNull();
+    expect(homeMoveInStops(first.rows).map((r) => r.name)).not.toContain('Kitchen ceiling');
+  });
+
+  it('lets only the owner switch compatibility, and never on once the move is done', () => {
+    const c = MigrationStatus.parse(MOVE_IN_EXAMPLES.status.output).compatibility;
+    expect(homeMoveInCompatibilityView(c, 'owner', o)).toMatchObject({
+      on: true,
+      mayTurnOff: true,
+      why: null,
+    });
+    const off = { ...c, enabled: false };
+    expect(homeMoveInCompatibilityView(off, 'owner', o).mayTurnOn).toBe(true);
+    expect(homeMoveInCompatibilityView(off, 'admin', o).mayTurnOn).toBe(false);
+    const ended = { ...off, available: false, why: 'ended' as const };
+    expect(homeMoveInCompatibilityView(ended, 'owner', o)).toMatchObject({
+      mayTurnOn: false,
+      whyCode: 'ended',
+    });
+  });
+
+  it('says what a preview of both sources read', () => {
+    const p = ImportPreview.parse(MOVE_IN_OLDER_CALLS['import.preview'].output);
+    const view = homeMoveInSourcesView(p, o);
+    expect(view?.lines).toHaveLength(2);
+    expect(view?.lines[0]).toContain('9');
+    expect(homeMoveInSourcesView({ readAt: p.readAt }, o)).toBeNull();
+  });
+});

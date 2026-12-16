@@ -23,6 +23,7 @@ import {
   HOME_JOINS_WAITING_MAX,
   HOME_LETTERS_PROLOGUE,
   HOME_LINK_FRAME_MAX_BYTES,
+  HOME_MOVE_IN_MINOR,
   HOME_PEOPLE_MAX,
   HOME_WAYS_MAX,
   type HomeCallName,
@@ -73,6 +74,7 @@ import { decodeBase64, encodeBase64 } from '../homeBox/v2/tunnel-pipe';
 import { fakeHomeBackups, fakeMaintenance, fakeRecoveryCheck } from './fakeBackups';
 import { createFakeHomeDiscovery } from './fakeDiscovery';
 import { createFakeMoveAi } from './fakeMoveAi';
+import { createFakeMoveIn } from './fakeMoveIn';
 import { createFakeHomeNotify } from './fakeNotify';
 import { createFakeHomeRemoteHelp, type FakeHomeRemoteHelp } from './fakeRemoteHelp';
 import {
@@ -482,6 +484,36 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
       }),
   });
   moving = migration;
+  /**
+   * The familiar move-in (2.22): where each thing stands, and the owner's compatibility and its control, over the move
+   * as it stands. A confirmed control sets the made-up home's value, as Home Assistant would have.
+   */
+  const moveIn = createFakeMoveIn({
+    now,
+    move: () => {
+      const m = migration.migration();
+      return {
+        broughtIn: m.takeOver ? (m.started?.at ?? now().toISOString()) : null,
+        live: m.homeAssistant !== null,
+        files: false,
+        connected: m.homeAssistant !== null,
+        paused: m.state === 'shadow',
+        done: m.state === 'done',
+      };
+    },
+    set: async (value, reading) => {
+      const device = value.slice(0, value.indexOf('.'));
+      const set = reading.kind === 'on' ? reading.on : reading.kind === 'number' ? reading.value : null;
+      if (set === null) return;
+      await made.call({
+        api: HOME_API_1,
+        lang: 'en',
+        call: 'control',
+        input: { device, control: value.slice(device.length + 1), value: set, request: boxId('hj') },
+      });
+    },
+    emit: (message) => live((conn) => roleOf(conn.person) !== 'member', message),
+  });
   if (kept && 'scenario' in kept)
     change((h) => {
       h.migration = migration.snapshot();
@@ -1052,6 +1084,8 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
         if (setUp) return setUp;
         const discovered = discovery.answer(call, input, iso());
         if (discovered) return discovered;
+        const movedIn = moveIn.answer(call, input, { role: person.role, name: person.name });
+        if (movedIn) return movedIn;
         const moved = migration.answer(call, input, {
           role: person.role,
           name: person.name,
@@ -1296,8 +1330,21 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
     if (!role) return { ok: false, error: { code: 'removed' } };
     const refused = askerRefusal(parsed.call, { who: 'person', role }, parsed.input);
     if (refused) return { ok: false, error: refused };
+    const from = (parsed.input as { from?: { kind?: string; combineLive?: boolean } } | undefined)?.from;
+    // From 2.22 Bring in reads the zip and the Home box's own connection in one preview: not without a connection.
+    if (parsed.call === 'import.preview' && from?.combineLive && migration.migration().homeAssistant === null)
+      return { ok: false, error: { code: 'home_assistant', problem: 'not_connected' } };
     const result = await answer(parsed.call, (parsed.input ?? {}) as Record<string, unknown>, conn);
     if (!result.ok) return result;
+    // From 2.22 the preview says what it read, and what the folder added that the connection doesn't show.
+    if (parsed.call === 'import.preview' && minor >= HOME_MOVE_IN_MINOR) {
+      const files = from?.kind === 'zip';
+      const live = !files || from?.combineLive === true;
+      result.output = {
+        ...(result.output as object),
+        sources: { live, files, fromFiles: files ? { yamlEntities: 3, starts: true } : null },
+      };
+    }
     // Every answer in Home API 2's own shape, as the app reads it.
     try {
       return { ok: true, output: homeAnswerOutput(parsed.call, result.output) };
