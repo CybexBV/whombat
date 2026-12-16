@@ -730,6 +730,7 @@ decision gets a row in the section it belongs to.
 | TSF-01…TSF-09 | Big code files may only shrink: no code file passes 1,500 lines unless listed. (`tidy-split.md`) |
 | TCI-01…TCI-09 | `pnpm check` fits 16 GB; CI runs the tests a change can break, and a change of words only the text checks. (`tidy-ci.md`) |
 | TDC-01…TDC-07 | Unused tables drop in an `expand` migration; CI checks the hosts service as shipped; `WHOMBAT_EDITION` stays; code, words and dependencies nothing uses go. (`tidy-dead-code.md`) |
+| TDC-08, TDC-09 | Migration 0142 drops what Projects, the council and checklists left, with the project chats, floors at 0141; their contracts nothing reads go too. (`tidy-dead-code.md`) |
 | BDT-01…BDT-04 | Each release artifact is built once, and independent preparation overlaps. (`build-deployment-speed.md`) |
 | PAR-01…PAR-07 | Branches land one at a time through a queue that checks the numbers two branches can share; each checkout runs beside the others. (`parallel-work.md`) |
 ## Durable work and shared implementation
