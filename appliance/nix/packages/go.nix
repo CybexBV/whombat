@@ -102,7 +102,7 @@ in
 {
   whombat-dns-fallback = mk {
     pname = "whombat-dns-fallback";
-    dirs = [ "network" ];
+    dirs = [ "network/cmd/whombat-dns-fallback" "network/internal/dnsfallback" ];
     subPackages = [ "network/cmd/whombat-dns-fallback" ];
     description = "Last-resort DNS for the appliance's physical uplinks";
     extra = {

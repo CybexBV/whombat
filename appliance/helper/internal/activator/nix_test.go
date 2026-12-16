@@ -348,6 +348,17 @@ func TestNixCable(t *testing.T) {
 	for _, i := range []string{"eth1", "enp3s0", "wlan0", "lo"} {
 		os.MkdirAll(filepath.Join(n.C.SysDir, "class", "net", i), 0o755)
 	}
+	// The cable change must not renew a phone's USB lease mid-call.
+	phone := filepath.Join(n.C.SysDir, "class", "net", "enp1s0u1", "device")
+	if err := os.MkdirAll(phone, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("/sys/bus/usb/drivers/cdc_ncm", filepath.Join(phone, "driver")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(phone, "modalias"), []byte("usb:v18D1p4EECd0601"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	if err := n.ArmCableRevert(ctx, 180); err != nil {
 		t.Fatal(err)
 	}

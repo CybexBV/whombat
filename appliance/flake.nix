@@ -2421,6 +2421,20 @@
                 c
                 self.nixosConfigurations.installer-prod.config
               ];
+            # The USB phone keeps a private path even in Wi-Fi-only mode.
+            assert
+              let
+                phone = c.systemd.network.networks."04-whombat-link-gateway-usb";
+                firewall = c.networking.nftables.tables.whombat-link-gateway.content;
+              in
+              phone.linkConfig.Group == 45678
+              && phone.dhcpV4Config.RouteTable == 45678
+              && phone.dhcpV4Config.UseGateway
+              && !phone.dhcpV4Config.UseRoutes
+              && !phone.dhcpV4Config.UseDNS
+              && !phone.networkConfig.IPv6AcceptRA
+              && lib.hasInfix "meta oifgroup 45678 drop" firewall
+              && lib.hasInfix "meta iifgroup 45678 drop" firewall;
             # Installer and installed system share working secondary DNS, including when DHCP's server fails.
             assert lib.all
               (
