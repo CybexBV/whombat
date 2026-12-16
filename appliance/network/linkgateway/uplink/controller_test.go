@@ -207,6 +207,9 @@ func TestActivateDeactivateExclusiveAddDNSIPv6SkipAndRollback(t *testing.T) {
 	if err != nil {
 		t.Fatalf("DiscoverReadyUSB renewed: %v", err)
 	}
+	if _, err := c.Activate(t.Context(), ActivateRequest{Authenticated: true, Companion: comp}); !errors.Is(err, ErrUSBAddressMismatch) {
+		t.Fatalf("previous authentication must not authorize the new DHCP router: %v", err)
+	}
 	if st2, err := c.Activate(t.Context(), ActivateRequest{Authenticated: true, Companion: comp2}); err != nil ||
 		st2.IPv4Route.Gateway.String() != "10.100.10.254" || len(e.runner.v4Routes["main"]) != 3 {
 		t.Fatalf("Activate after DHCP change: st=%+v v4=%+v err=%v", st2, e.runner.v4Routes["main"], err)
@@ -226,7 +229,7 @@ func TestActivateDeactivateExclusiveAddDNSIPv6SkipAndRollback(t *testing.T) {
 	// IPv6 disabled on host -> IPv6 suppression skipped cleanly; UseGatewayDNS=false -> public backstops only.
 	e.runner.ipv6Disabled = true
 	f := false
-	stNoV6, err := c.Activate(t.Context(), ActivateRequest{Authenticated: true, Companion: comp, UseGatewayDNS: &f})
+	stNoV6, err := c.Activate(t.Context(), ActivateRequest{Authenticated: true, Companion: comp2, UseGatewayDNS: &f})
 	if err != nil || stNoV6.IPv6Suppressed || stNoV6.IPv6Route != nil || len(e.dns.links[10].info.Servers) != 2 {
 		t.Fatalf("unexpected IPv6-disabled activation: %+v dns=%+v err=%v", stNoV6, e.dns.links[10], err)
 	}
@@ -241,11 +244,25 @@ func TestActivateDeactivateExclusiveAddDNSIPv6SkipAndRollback(t *testing.T) {
 	e.runner.ipv6Disabled = false
 	e.addUSBNet(usbSpec{Name: "enp198s0f3u1i1", IfIndex: 10, VendorID: GoogleUSBVendorID, Driver: DriverCDCNCM, MAC: "02:18:d1:11:22:33", Carrier: true})
 	e.dns.failDefRoute = errors.New("dbus timeout")
-	if _, err := c.Activate(t.Context(), ActivateRequest{Authenticated: true, Companion: comp}); err == nil {
+	if _, err := c.Activate(t.Context(), ActivateRequest{Authenticated: true, Companion: comp2}); err == nil {
 		t.Fatal("expected rollback error on SetLinkDefaultRoute failure")
 	}
 	if len(e.runner.v4Routes["main"]) != 2 || len(e.runner.v6Routes["main"]) != 0 || e.dns.links[10].info.HasRuntimeDNS {
 		t.Fatalf("rollback incomplete: v4=%+v v6=%+v dns=%+v", e.runner.v4Routes["main"], e.runner.v6Routes["main"], e.dns.links[10])
+	}
+
+	// If networkd also rejects the rollback, the next cleanup still needs to
+	// know which link has the temporary override.
+	e.dns.failRevert = errors.New("networkd restarting")
+	if _, err := c.Activate(t.Context(), ActivateRequest{Authenticated: true, Companion: comp2}); err == nil {
+		t.Fatal("expected failure during activation")
+	}
+	if !e.dns.links[10].info.HasRuntimeDNS {
+		t.Fatal("the test did not leave a DNS override behind")
+	}
+	e.dns.failRevert = nil
+	if err := c.Deactivate(t.Context(), DeactivateOptions{}); err != nil || e.dns.links[10].info.HasRuntimeDNS {
+		t.Fatalf("cleanup lost the pending DNS change after failed rollback: %v", err)
 	}
 
 	// Foreign IPv6 route at metric 50: exclusive add fails and rolls back IPv4 without touching foreign IPv6.

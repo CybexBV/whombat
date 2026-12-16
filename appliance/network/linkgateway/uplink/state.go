@@ -225,7 +225,7 @@ func (c *Controller) teardown(ctx context.Context, keepUSBRule bool) (CleanupRep
 		}); err != nil {
 			errs = append(errs, err)
 		}
-	} else if existed && (len(errs) == 0 || report.CorruptStateFile) {
+	} else if existed && len(errs) == 0 {
 		if removed, err := c.removeState(); err != nil {
 			errs = append(errs, err)
 		} else {

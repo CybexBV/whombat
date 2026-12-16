@@ -379,6 +379,7 @@ type fakeDNSManager struct {
 	links        map[int]*fakeDNSLink
 	calls        []string
 	failDefRoute error
+	failRevert   error
 }
 
 func (f *fakeDNSManager) ensureLink(idx int) *fakeDNSLink {
@@ -429,6 +430,9 @@ func (f *fakeDNSManager) RevertLinkDNS(_ context.Context, idx int) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.calls = append(f.calls, fmt.Sprintf("RevertLinkDNS(%d)", idx))
+	if f.failRevert != nil {
+		return f.failRevert
+	}
 	l, ok := f.links[idx]
 	if !ok {
 		return ErrLinkNotFound

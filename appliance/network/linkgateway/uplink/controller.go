@@ -432,6 +432,11 @@ func (c *Controller) Activate(ctx context.Context, req ActivateRequest) (Activat
 	if err := matchesCompanionIdentity(live, req.Companion); err != nil {
 		return ActivationState{}, err
 	}
+	// A DHCP renewal can change the router without changing the USB device.
+	// Only the address pair that answered the challenge may carry traffic.
+	if live.LocalIP != req.Companion.LocalIP || live.Gateway != req.Companion.Gateway {
+		return ActivationState{}, ErrUSBAddressMismatch
+	}
 	if boolVal(c.cfg.EnforceNoForwarding, true) {
 		safety, err := c.CheckHostSafety(live.Interface)
 		if err != nil {
@@ -509,18 +514,34 @@ func (c *Controller) Activate(ctx context.Context, req ActivateRequest) (Activat
 	rollback := func() {
 		rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		defer cancel()
+		// Deactivate retries cleanup after a failed switch. Keep ownership of
+		// anything that could not be undone, including a previous activation.
+		remaining := ActivationState{
+			RuleInterface: live.Interface, RulePriority: c.cfg.USBRulePriority, RuleTable: c.cfg.USBRouteTable,
+		}
+		if validPrev {
+			remaining = prevState
+		}
 		if dnsTouched {
-			_ = c.dns.RevertLinkDNS(rctx, live.IfIndex)
+			if err := c.dns.RevertLinkDNS(rctx, live.IfIndex); err != nil && !errors.Is(err, ErrLinkNotFound) {
+				remaining.IfIndex, remaining.Interface, remaining.MAC = live.IfIndex, live.Interface, live.MAC
+				remaining.DNSApplied = true
+			} else {
+				remaining.DNSApplied = false
+			}
 		}
 		if v6Inserted && desiredV6 != nil {
-			_, _ = c.routes.mutateIPv6Unreachable(rctx, "del", *desiredV6)
+			if _, err := c.routes.mutateIPv6Unreachable(rctx, "del", *desiredV6); err != nil {
+				remaining.IPv6Route = desiredV6
+			}
 		}
 		if v4Inserted {
-			_, _ = c.routes.mutateIPv4Default(rctx, "del", desiredV4)
+			if _, err := c.routes.mutateIPv4Default(rctx, "del", desiredV4); err != nil {
+				remaining.IPv4Route = &desiredV4
+			}
 		}
-		_ = c.saveState(ActivationState{
-			RuleInterface: live.Interface, RulePriority: c.cfg.USBRulePriority, RuleTable: c.cfg.USBRouteTable,
-		})
+		// If saving fails, the original write-ahead record still covers the switch.
+		_ = c.saveState(remaining)
 	}
 
 	existingV4, err := c.routes.listDefaultRoutes(ctx, "-4", "main")
