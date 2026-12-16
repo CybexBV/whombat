@@ -163,7 +163,7 @@ function ModeCard({ here, o, person }: { here: HomeBoxHere; o: HomeViewOptions; 
           <Segmented
             label={w.label}
             value={shown.mode}
-            disabled={set.isPending}
+            disabled={here.state.phase !== 'open' || set.isPending}
             options={view.options.map((x) => ({ value: x.mode, label: x.label, icon: MODE_ICONS[x.mode] }))}
             onChange={(next) => change({ mode: next })}
           />
@@ -173,7 +173,7 @@ function ModeCard({ here, o, person }: { here: HomeBoxHere; o: HomeViewOptions; 
           title={w.guests}
           line={w.guestsLine}
           value={shown.guests}
-          disabled={set.isPending}
+          disabled={here.state.phase !== 'open' || set.isPending}
           onChange={(guests) => change({ guests })}
         />
         {problem ? (
@@ -206,7 +206,7 @@ function WhosHomeCard({
   if (!presence.data) return null;
   const view = homePresenceView(presence.data, { ...o, person });
   const failed = { onError: () => setProblem(w.failed) };
-  const busy = change.share.isPending || change.report.isPending;
+  const busy = here.state.phase !== 'open' || change.share.isPending || change.report.isPending;
   const sharing =
     change.share.isPending && change.share.variables ? change.share.variables.sharing : view.sharing;
   return (

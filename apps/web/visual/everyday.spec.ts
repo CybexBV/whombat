@@ -352,6 +352,10 @@ for (const role of ['owner', 'member'] as const) {
       await openHome(page, `/homebox/${BOX}/rooms`, view, role);
       // A home that is set up (lamps in rooms, routines) shows no first steps.
       await expect(page.locator('[data-home-everyday-setup]')).toHaveCount(0);
+      const modes = page.locator('[data-home-mode] input[type=radio]');
+      const guests = page.locator('[data-home-guests] [role="switch"]');
+      await expect(modes.first()).toBeEnabled();
+      await expect(guests).toBeEnabled();
       await page.evaluate(() => {
         const hub = window.__WHOMBAT__?.services.homeBoxes as unknown as {
           app?: { setReachable(on: boolean): void };
@@ -360,6 +364,9 @@ for (const role of ['owner', 'member'] as const) {
       });
       const offline = page.locator('[data-home-everyday-offline]');
       await expect(offline).toBeVisible();
+      await expect(modes.first()).toBeDisabled();
+      await expect(page.locator('[data-home-mode] input:enabled')).toHaveCount(0);
+      await expect(guests).toBeDisabled();
       const w = words(view.lang);
       await expect(offline).toContainText(role === 'owner' ? w.offline.link : w.offline.linkMember);
       await settle(page);

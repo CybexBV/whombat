@@ -84,7 +84,7 @@ function ModeCard({ here, o, person }: { here: HomeBoxHere; o: HomeViewOptions; 
           role="radiogroup"
           className={m.modes}
           value={view.mode}
-          disabled={set.isPending}
+          disabled={here.state.phase !== 'open' || set.isPending}
           options={view.options.map((x) => ({ value: x.mode, label: x.label }))}
           onChange={(next) => change({ mode: next })}
         />
@@ -93,7 +93,7 @@ function ModeCard({ here, o, person }: { here: HomeBoxHere; o: HomeViewOptions; 
         title={w.guests}
         line={w.guestsLine}
         checked={view.guests}
-        disabled={set.isPending}
+        disabled={here.state.phase !== 'open' || set.isPending}
         onChange={(guests) => change({ guests })}
         data="home-guests"
       />
@@ -110,7 +110,7 @@ function WhosHomeCard({ here, o, person }: { here: HomeBoxHere; o: HomeViewOptio
   if (!presence.data) return null;
   const view = homePresenceView(presence.data, { ...o, person });
   const failed = { onError: () => toast.show(w.failed) };
-  const busy = change.share.isPending || change.report.isPending;
+  const busy = here.state.phase !== 'open' || change.share.isPending || change.report.isPending;
   return (
     <section className={styles.card} data-home-presence="" aria-label={w.title}>
       <div className={styles.ch}>
