@@ -1,11 +1,13 @@
 /**
  * The familiar move-in (Home API 2.22) in fixture mode, light and dark, 1440×900: each person's start screen after
  * Bring in, the familiar start once copied, where each thing stands with the owner's compatibility question, Bring in's
- * sources and a dashboard light Home reaches only through Home Assistant. The design references have no screen of
- * their own for these, so each screen's parts that share the references' language are measured against the closest
- * screen there: the wizard's head, cards and foot against Bring in and Rooms and devices
- * (docs/design-handoff/home-migrate), the done banner against Brought in and a light card against Lights
- * (docs/design-handoff/home-dashboards). Each screen is also written to `tmp/visual/home-move-in/` to look at.
+ * sources, a dashboard light Home reaches only through Home Assistant, and Shadow as only a pause (no score, nothing to
+ * wait for) with Choose, Home's card and Settings' row saying so. The design references have no screen of their own for
+ * these, so each screen's parts that share the references' language are measured against the closest screen there:
+ * the wizard's head, cards and foot against Bring in and Rooms and devices, Shadow's head and its Nothing was sent
+ * against Shadow on day 7 (docs/design-handoff/home-migrate), the done banner against Brought in and a light card
+ * against Lights (docs/design-handoff/home-dashboards). Each screen is also written to `tmp/visual/home-move-in/` to
+ * look at.
  */
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -143,7 +145,9 @@ async function goWithin(page: Page, path: string) {
   }, path);
 }
 
+const HOME = `/homebox/${BOX}`;
 const STARTS = '[data-home-move-in="starts"]';
+const PAUSED = '[data-home-migrate-shadow="paused"]';
 const DONE = '[data-home-move-in="starts-done"]';
 
 /** A step's kicker, title and lead, where only the words differ from Bring in's. */
@@ -317,6 +321,93 @@ for (const theme of THEMES) {
     await shot(page, `dashboard-light-on-${theme}`);
   });
 }
+
+for (const theme of THEMES) {
+  test(`Shadow without a score (${theme})`, async ({ page, context }) => {
+    const mock = await context.newPage();
+    await openMock(mock, MIGRATE_MOCK, 'shadow', theme);
+    await openMove(page, MIGRATE, theme, 'shadow');
+    const sent = `${PAUSED} [data-home-migrate-sent]`;
+    await page.locator(sent).waitFor();
+    await page.locator('[data-home-move-in-entry]').waitFor();
+    await settle(page);
+    await expect(page.locator('[data-home-migrate-tile], [data-home-migrate-week]')).toHaveCount(0);
+    await compare(mock, page, [
+      [
+        'kicker',
+        '.page.wz > p.kick',
+        `${PAUSED} > p:first-child`,
+        [...BOX_SIZE, 'left', 'top', ...TYPE, 'text'],
+      ],
+      [
+        'title',
+        '.page.wz h1',
+        `${PAUSED} h1`,
+        [...BOX_SIZE, 'left', 'top', ...TYPE, 'letter-spacing', 'text'],
+      ],
+      [
+        'Take over now',
+        '.ptop .acts .btn',
+        '[data-home-migrate-take-now]',
+        [...BOX_SIZE, 'left', 'top', ...TYPE, ...SURFACE, 'text'],
+      ],
+      ['line', '.page.wz > p.sub', `${PAUSED} > p:nth-of-type(2)`, ['width', 'left', 'top', ...TYPE]],
+      [
+        'Nothing was sent',
+        '.two > .card.lkline:first-child',
+        sent,
+        [...SURFACE, ...PAD, 'padding-right', 'padding-bottom', 'column-gap'],
+      ],
+      [
+        'its icon',
+        '.two > .card.lkline:first-child .ic',
+        `${sent} > span`,
+        [...BOX_SIZE, 'background-color', 'color', 'border-top-left-radius'],
+      ],
+      ['its title', '.two > .card.lkline:first-child b', `${sent} b`, [...TYPE, 'text']],
+      ['its line', '.two > .card.lkline:first-child p', `${sent} p`, [...TYPE, 'line-height']],
+    ]);
+    await shot(page, `shadow-${theme}`);
+    await page.locator('[data-home-migrate-take-now]').click();
+    await page.locator('[data-home-migrate-screen="take_over"]').waitFor();
+    await settle(page);
+    await shot(page, `shadow-take-over-${theme}`);
+  });
+
+  test(`Choose, Home's card and Settings without a week (${theme})`, async ({ page, context }) => {
+    const mock = await context.newPage();
+    await openMock(mock, MIGRATE_MOCK, 'choose', theme);
+    await openMove(page, MIGRATE, theme, 'choose');
+    const warn = '[data-home-migrate-option="take_over"] > p:has(svg)';
+    await page.locator(warn).waitFor();
+    await settle(page);
+    await compare(mock, page, [
+      ['Shadow’s text', '.opt.rec > p', '[data-home-migrate-option="shadow"] > p', [...TYPE, 'line-height']],
+      ['a point', '.opt.rec li:first-child', '[data-home-migrate-option="shadow"] li:last-child', TYPE],
+      ['the warning', '.opt:not(.rec) .rnote.warn', warn, [...SURFACE, ...PAD, ...TYPE]],
+    ]);
+    await shot(page, `choose-${theme}`);
+
+    const shadow = await context.newPage();
+    await openMove(shadow, HOME, theme, 'shadow');
+    await shadow.locator('[data-home-migrate-card]').waitFor();
+    await settle(shadow);
+    await expect(shadow.locator('[data-home-migrate-dots]')).toHaveCount(0);
+    await shot(shadow, `home-card-${theme}`, '[data-home-migrate-card]');
+    await goWithin(shadow, `${HOME}/settings`);
+    await shadow.locator('[data-home-box-row="migrate"] b').waitFor();
+    await settle(shadow);
+    await shot(shadow, `settings-${theme}`, '[data-home-box-row="migrate"]');
+  });
+}
+
+test('Shadow without a score in Dutch (light)', async ({ page }) => {
+  await openMove(page, `${MIGRATE}?lang=nl`, 'light', 'shadow');
+  await page.locator(`${PAUSED} [data-home-migrate-sent]`).waitFor();
+  await settle(page);
+  await expect(page.locator('html')).toHaveAttribute('lang', /^nl/);
+  await shot(page, 'shadow-nl');
+});
 
 test('the start screen in Dutch (light)', async ({ page }) => {
   await openMove(page, `${MIGRATE}?starts=true&lang=nl`, 'light', 'choose');
