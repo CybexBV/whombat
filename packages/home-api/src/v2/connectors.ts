@@ -240,8 +240,10 @@ export const BuildResult = z.object({
     .max(64),
   /** What it saw and left out, because Home has no word for it yet. */
   leftOut: z.array(Name).max(32),
-  /** The actions it found; each starts Off once the device is added. */
-  actions: z.array(z.object({ action: ConnectorActionKey, label: Name })).max(16),
+  /** From 2.21 a repair marks actions with wider capabilities. Like new actions they start Off. */
+  actions: z
+    .array(z.object({ action: ConnectorActionKey, label: Name, widened: z.boolean().optional() }))
+    .max(16),
   /** Whether its readings match what the home's current system shows; null when there is none to compare with. */
   matchesCurrent: z.boolean().nullable(),
 });

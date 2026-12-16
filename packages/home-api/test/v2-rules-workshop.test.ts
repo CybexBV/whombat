@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { z } from 'zod';
 import {
+  BUILD_READY,
+  BUILDER_STATUS,
   CALL_EXAMPLES,
   CONNECTOR_REPAIR_EXAMPLES,
   CONNECTOR_REPAIR_REFUSED,
@@ -12,6 +14,7 @@ import {
   WORKSHOP_REFUSED,
 } from '../src/v2/examples.js';
 import {
+  answerForMinor,
   askerRefusal,
   Build,
   ConnectorsBuildStartInput,
@@ -413,4 +416,22 @@ describe('the owner repairs a connector built on the Home box and rolls it back 
     expect(read.ok).toBe(false);
     if (!read.ok) expect(read.error.code).toBe('invalid_input');
   });
+});
+
+it('keeps repair identifiers and widened actions out of every older build reply', () => {
+  const build = Build.parse({
+    ...BUILD_READY,
+    repairs: CONNECTOR_REPAIR_EXAMPLES.buildStart.output.repairs,
+    result: { ...BUILD_READY.result, actions: [{ ...BUILD_READY.result.actions[0], widened: true }] },
+  });
+  expect(build.repairs).toBeDefined();
+  for (const call of ['connectors.build.start', 'connectors.build.cancel'] as const) {
+    expect(answerForMinor(call, build, 20)).toEqual(BUILD_READY);
+    expect(answerForMinor(call, build, 21)).toEqual(build);
+  }
+  for (const call of ['builder.status', 'builder.learning.set', 'builder.signout'] as const) {
+    const status = { ...BUILDER_STATUS, build };
+    expect(answerForMinor(call, status, 20).build).toEqual(BUILD_READY);
+    expect(answerForMinor(call, status, 21).build).toEqual(build);
+  }
 });

@@ -41,7 +41,8 @@ import { MAKERS_BEFORE_2_8, UNITS_BEFORE_2_8 } from '../common.js';
 import type { HomeApiVersion } from '../version.js';
 import { HOME_BUILD_CANCEL_MINOR, HOME_CLIENT_CHECK_MINOR } from './builder.js';
 import type { HomeCallName, HomeCallOutput } from './calls.js';
-import { HOME_CONNECTORS_MINOR } from './connectors.js';
+import { HOME_CONNECTOR_REPAIR_MINOR } from './connector-repair.js';
+import { type Build, HOME_CONNECTORS_MINOR } from './connectors.js';
 import { DASHBOARD_PAGE_LIGHTS_MAX_2_15, HOME_DASHBOARD_LIGHTS_MINOR } from './dashboard-lights.js';
 import { HOME_DASHBOARD_PAGES_MINOR } from './dashboard-pages.js';
 import {
@@ -911,13 +912,32 @@ function without216<N extends HomeCallName>(
   }
 }
 
+function buildBefore221({ repairs: _repairs, result, ...build }: Build): Build {
+  return {
+    ...build,
+    result: result && { ...result, actions: result.actions.map(({ action, label }) => ({ action, label })) },
+  };
+}
+
+function without221<N extends HomeCallName>(call: N, given: HomeCallOutput<N>): HomeCallOutput<N> {
+  if (call === 'connectors.build.start' || call === 'connectors.build.cancel') {
+    return buildBefore221(given as Build) as HomeCallOutput<N>;
+  }
+  if (call === 'builder.status' || call === 'builder.learning.set' || call === 'builder.signout') {
+    const status = given as HomeCallOutput<'builder.status'>;
+    if (status.build) return { ...status, build: buildBefore221(status.build) } as HomeCallOutput<N>;
+  }
+  return given;
+}
+
 /** An answer's output as an asker at `minor` of major 2 may hear it. New calls are gated by readCall before dispatch. */
 export function answerForMinor<N extends HomeCallName>(
   call: N,
   given: HomeCallOutput<N>,
   minor: number,
 ): HomeCallOutput<N> {
-  const before217 = minor < HOME_RUN_NOT_FOR_SCENES_MINOR ? without217(call, given) : given;
+  const before221 = minor < HOME_CONNECTOR_REPAIR_MINOR ? without221(call, given) : given;
+  const before217 = minor < HOME_RUN_NOT_FOR_SCENES_MINOR ? without217(call, before221) : before221;
   const before216 = minor < HOME_2_16_MINOR ? without216(call, before217, minor) : before217;
   const before215 = minor < HOME_DASHBOARD_PAGES_MINOR ? without215(call, before216) : before216;
   const output = (
