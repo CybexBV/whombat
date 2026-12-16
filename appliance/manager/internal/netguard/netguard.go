@@ -8,12 +8,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"log/slog"
-	"net"
-	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"time"
 
@@ -215,7 +213,13 @@ func (g *Guard) stepWired(ctx context.Context) (time.Duration, error) {
 			return 0, g.save(st)
 		}
 		cctx, cancel := context.WithTimeout(ctx, 10*time.Second)
-		err := g.confirmConnection(cctx)
+		err := g.confirmConnectionWith(cctx, func(context.Context) ([]string, error) {
+			c, err := g.candidate(st.CandidateID)
+			if err != nil {
+				return nil, err
+			}
+			return []string{c.Interface}, nil
+		})
 		cancel()
 		if err != nil {
 			return 5 * time.Second, nil
@@ -242,42 +246,70 @@ func (g *Guard) stepWired(ctx context.Context) (time.Duration, error) {
 }
 
 // Reaching the update service through the phone must never keep a broken
-// network change. Check both ends of the dial in case the route changed.
-func (g *Guard) confirmConnection(ctx context.Context) error {
-	if g.Metered.Active() {
+// network change. While the metered route is active (or becomes active mid-check),
+// confirm strictly through the repaired physical primary interface(s) and fail closed.
+func (g *Guard) confirmConnection(ctx context.Context, targets ...string) error {
+	return g.confirmConnectionWith(ctx, func(context.Context) ([]string, error) {
+		return targets, nil
+	})
+}
+
+func (g *Guard) confirmConnectionWith(ctx context.Context, resolve func(context.Context) ([]string, error)) error {
+	wctx, stop := g.Metered.Watch(ctx)
+	if errors.Is(context.Cause(wctx), metered.ErrPaused) {
+		stop()
+		return g.confirmBound(ctx, resolve)
+	}
+	gen := g.onlineGen()
+	err := g.Check.Check(wctx)
+	sawMetered := errors.Is(context.Cause(wctx), metered.ErrPaused) || g.Metered.Active()
+	stop()
+	if sawMetered {
+		if err == nil {
+			g.noteOnlineSince(gen, true)
+		}
+		if g.Metered.Active() {
+			return g.confirmBound(ctx, resolve)
+		}
+		// The metered route appeared and cleared during the unbound check: do not trust it.
 		return metered.ErrPaused
 	}
-	err := g.Check.Check(ctx)
-	g.noteOnline(err == nil)
-	if g.Metered.Active() {
-		return metered.ErrPaused
-	}
+	g.noteOnlineSince(gen, err == nil)
 	return err
 }
 
-// DialChecker confirms connectivity by resolving and connecting to the control endpoint (TCP) —
-// what the appliance needs to stay manageable. No payload is sent.
-// ControlURL is control's base URL, or on a community box (no control, MG-136) its TUF metadata URL.
-type DialChecker struct{ ControlURL string }
-
-// Check implements Checker.
-func (d DialChecker) Check(ctx context.Context) error {
-	u, err := url.Parse(d.ControlURL)
-	if err != nil || u.Host == "" {
-		return fmt.Errorf("bad control URL %q", d.ControlURL)
+func (g *Guard) confirmBound(ctx context.Context, resolve func(context.Context) ([]string, error)) error {
+	ic, ok := g.Check.(InterfaceChecker)
+	if !ok || resolve == nil {
+		return metered.ErrPaused
 	}
-	host := u.Host
-	if u.Port() == "" {
-		port := "443"
-		if u.Scheme == "http" {
-			port = "80" // a community box's own update repository may be plain HTTP (MG-136)
-		}
-		host = net.JoinHostPort(u.Hostname(), port)
-	}
-	var dl net.Dialer
-	c, err := dl.DialContext(ctx, "tcp", host)
+	ifaces, err := resolve(ctx)
 	if err != nil {
 		return err
 	}
-	return c.Close()
+	var targets []string
+	for _, iface := range ifaces {
+		if g.physicalPrimary(iface) && !slices.Contains(targets, iface) {
+			targets = append(targets, iface)
+		}
+	}
+	if len(targets) == 0 {
+		return errors.New("no physical primary interface to confirm")
+	}
+	gen := g.onlineGen()
+	var lastErr error
+	for i, iface := range targets {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		tctx, cancel := splitTimeout(ctx, len(targets)-i)
+		err := ic.CheckInterface(tctx, iface)
+		cancel()
+		if err == nil {
+			g.noteOnlineSince(gen, true)
+			return nil
+		}
+		lastErr = err
+	}
+	return lastErr
 }
