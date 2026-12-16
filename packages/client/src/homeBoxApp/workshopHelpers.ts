@@ -27,6 +27,7 @@ import {
   workshopRouteAllowed,
 } from '@whombat/home-api/v2';
 import type { HomeEditorChoices } from '../homeBox/ruleForm';
+import { homeClock, homeDayKey } from '../homeBox/when';
 import { clientTree } from '../i18n/catalog';
 import { fillWords } from './words';
 import { HOME_WORKSHOP_HELPERS_WORDS } from './workshopHelpersWords';
@@ -771,23 +772,32 @@ export function payloadFieldText(
   }
 }
 
-/** When a source last brought an event: the time today, else the day. */
+/**
+ * When a source last brought an event: the time today, else the day. The clock is the one the runs on the same tab
+ * use (24 hours, in the Home box's time zone when it is known), so an event and the run it started read alike.
+ */
 export function sourceLastText(
   row: Pick<EventSourceRow, 'last'>,
   w: HomeWorkshopHelpersWords,
   now: number,
   locale?: string | null,
+  timeZone?: string,
 ): string {
   if (!row.last) return w.sources.never;
   const at = new Date(row.last);
-  const loc = formatLocaleOf(locale);
-  const today = new Date(now).toDateString() === at.toDateString();
-  return today
-    ? fillWords(w.sources.last, { time: at.toLocaleTimeString(loc, { hour: '2-digit', minute: '2-digit' }) })
-    : fillWords(w.sources.lastDay, { date: at.toLocaleDateString(loc, { day: 'numeric', month: 'long' }) });
+  const o = { locale, ...(timeZone ? { timeZone } : {}) };
+  return homeDayKey(at, o) === homeDayKey(new Date(now), o)
+    ? fillWords(w.sources.last, { time: homeClock(at, o) })
+    : fillWords(w.sources.lastDay, {
+        date: new Intl.DateTimeFormat(formatLocaleOf(locale), {
+          day: 'numeric',
+          month: 'long',
+          ...(timeZone ? { timeZone } : {}),
+        }).format(at),
+      });
 }
 
-/** A clock time as the undo line says it. */
-export function workshopHelpersClock(iso: string, locale?: string | null): string {
-  return new Date(iso).toLocaleTimeString(formatLocaleOf(locale), { hour: '2-digit', minute: '2-digit' });
+/** A clock time as the undo line says it, as the runs say theirs. */
+export function workshopHelpersClock(iso: string, locale?: string | null, timeZone?: string): string {
+  return homeClock(iso, { locale, ...(timeZone ? { timeZone } : {}) });
 }

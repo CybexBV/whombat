@@ -86,6 +86,8 @@ export function HomeScreen({ navigation, route }: Props) {
   const { t } = useMobileT();
   const bottomRoom = useBottomRoom();
   const qc = useQueryClient();
+  // The page's scroll, so a tab can take the person to a part of itself far down (Templates and helpers).
+  const page = useRef<ScrollView>(null);
   const o = useHomeOptions();
   const owner = useHomeMaySetUp();
   const inBox = useHomeBoxScope();
@@ -190,6 +192,7 @@ export function HomeScreen({ navigation, route }: Props) {
         }
       />
       <ScrollView
+        ref={page}
         style={{ flex: 1 }}
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={{
@@ -331,7 +334,13 @@ export function HomeScreen({ navigation, route }: Props) {
             ) : base && tab === 'activity' ? (
               <ActivityTab base={base} rules={rules} />
             ) : tab === 'automations' && rules && inBox ? (
-              <AutomationsTab rules={rules} o={o} navigation={navigation} homeBox={inBox.box} />
+              <AutomationsTab
+                rules={rules}
+                o={o}
+                navigation={navigation}
+                homeBox={inBox.box}
+                scrollTo={(y) => page.current?.scrollTo({ y, animated: true })}
+              />
             ) : tab === 'devices' ? (
               <DevicesTab
                 api={here.api}

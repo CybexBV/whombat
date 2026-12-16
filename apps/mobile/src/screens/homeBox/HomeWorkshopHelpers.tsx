@@ -71,7 +71,7 @@ const SOURCE_ICONS: Record<SourceView['row']['kind'], LucideIcon> = {
  * Helpers and events from outside for the Home box the Automations tab is about; nothing for a member, through a
  * Whombat, or on a Home box below 2.21. Mount it on the tab.
  */
-export function HomeWorkshopHelpers() {
+export function HomeWorkshopHelpers({ timeZone }: { timeZone?: string | undefined } = {}) {
   const scope = useHomeBoxScope();
   const rules = useHomeRulesHere();
   const { rawLocale } = useI18n();
@@ -93,6 +93,7 @@ export function HomeWorkshopHelpers() {
       locale={rawLocale}
       role={rules.role}
       values={values}
+      {...(timeZone ? { timeZone } : {})}
     />
   );
 }
@@ -103,13 +104,21 @@ export function HomeWorkshopHelpersPanel({
   locale,
   role,
   values,
+  timeZone,
 }: {
   app: HomeAppApi;
   locale: string;
   role: HomeRole | null;
   values?: Parameters<typeof useHomeWorkshopHelpers>[1]['values'];
+  /** The time zone the runs on the tab use, so events say their time alike. */
+  timeZone?: string;
 }) {
-  const h = useHomeWorkshopHelpers(app, { locale, role, ...(values ? { values } : {}) });
+  const h = useHomeWorkshopHelpers(app, {
+    locale,
+    role,
+    ...(values ? { values } : {}),
+    ...(timeZone ? { timeZone } : {}),
+  });
   // Live regions reach TalkBack; VoiceOver hears the same outcome once.
   const said = h.notice?.text ?? null;
   useEffect(() => {

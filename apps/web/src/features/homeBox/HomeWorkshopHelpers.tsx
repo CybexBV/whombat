@@ -95,7 +95,14 @@ export function HomeWorkshopHelpers() {
   )
     return null;
   return (
-    <HomeWorkshopHelpersPanel key={here.box} app={r.app} locale={language} role={r.role} values={values} />
+    <HomeWorkshopHelpersPanel
+      key={here.box}
+      app={r.app}
+      locale={language}
+      role={r.role}
+      values={values}
+      {...(r.o.timeZone ? { timeZone: r.o.timeZone } : {})}
+    />
   );
 }
 
@@ -105,14 +112,22 @@ export function HomeWorkshopHelpersPanel({
   locale,
   role,
   values,
+  timeZone,
 }: {
   app: HomeAppApi;
   /** The page's language tag, as it is (`en`, `nl`). */
   locale: string;
   role: HomeRole | null;
   values?: Parameters<typeof useHomeWorkshopHelpers>[1]['values'];
+  /** The Home box's time zone, as the runs on the tab use it. */
+  timeZone?: string;
 }) {
-  const h = useHomeWorkshopHelpers(app, { locale, role, ...(values ? { values } : {}) });
+  const h = useHomeWorkshopHelpers(app, {
+    locale,
+    role,
+    ...(values ? { values } : {}),
+    ...(timeZone ? { timeZone } : {}),
+  });
   return (
     <div className={s.workshop} data-home-workshop-helpers="">
       <Outcome h={h} />

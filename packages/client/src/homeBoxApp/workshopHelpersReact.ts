@@ -106,6 +106,8 @@ export interface HomeWorkshopHelpersOptions {
   /** The home's values a combined value may read (`helperValueChoicesOf`), named as the editors name them. */
   values?: readonly HelperValueChoice[];
   enabled?: boolean;
+  /** The Home box's time zone when it is known, so events say their time as the runs do. */
+  timeZone?: string;
 }
 
 export interface WorkshopNotice {
@@ -122,7 +124,7 @@ interface UndoOffer {
 
 /** The person's own helpers and event permissions on one Home box, with every call and the words to draw them. */
 export function useHomeWorkshopHelpers(app: HomeAppApi | null, options: HomeWorkshopHelpersOptions) {
-  const { locale, role } = options;
+  const { locale, role, timeZone } = options;
   const enabled = app !== null && (options.enabled ?? true);
   const words = homeWorkshopHelpersWords(locale);
   const qc = useQueryClient();
@@ -506,7 +508,7 @@ export function useHomeWorkshopHelpers(app: HomeAppApi | null, options: HomeWork
         name: row.name,
         kindName: words.sources.kinds[row.kind],
         stateName: words.sources.state[row.state],
-        last: sourceLastText(row, words, now, locale),
+        last: sourceLastText(row, words, now, locale, timeZone),
         rules: row.rules.map((r) => ({ rule: r.rule, name: ruleNames.get(r.rule) ?? r.name })),
         fields: row.fields.map((f) => ({
           field: f.field.field,
@@ -543,7 +545,7 @@ export function useHomeWorkshopHelpers(app: HomeAppApi | null, options: HomeWork
     cancelPermissions: () => setPermissions(null),
     undo: offer
       ? {
-          until: fillWords(words.undo.until, { time: workshopHelpersClock(offer.until, locale) }),
+          until: fillWords(words.undo.until, { time: workshopHelpersClock(offer.until, locale, timeZone) }),
           busy: busy === 'undo',
           run: undo,
           dismiss: () => setOffer(null),

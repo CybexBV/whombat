@@ -12,6 +12,7 @@ export const HOME_WORKSHOP_WORDS = treeCatalogs(
     templates: {
       title: 'Templates',
       sub: 'Set up an automation again with your own choices',
+      jump: 'Templates and helpers',
       none: 'No templates yet. Make one from an automation’s page.',
       builtIn: 'Home’s own',
       household: 'Made here',
@@ -327,6 +328,7 @@ export const HOME_WORKSHOP_WORDS = treeCatalogs(
     templates: {
       title: 'Sjablonen',
       sub: 'Zet een automatisering opnieuw op met je eigen keuzes',
+      jump: 'Sjablonen en helpers',
       none: 'Nog geen sjablonen. Maak er een vanaf de pagina van een automatisering.',
       builtIn: 'Van Home zelf',
       household: 'Hier gemaakt',

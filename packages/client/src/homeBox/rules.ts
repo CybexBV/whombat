@@ -697,17 +697,20 @@ export function homeRulesTabView(
   return { counts, groups, empty: shown.length === 0 };
 }
 
-/** The tab's closing line, by who reads it and whether they have an assistant here. */
+/**
+ * The tab's closing line, by who reads it and whether they have an assistant here. Owners and admins change an
+ * automation themselves with Edit and New automation, so the line never says an assistant is needed for it.
+ */
 export function homeRulesClosing(
   role: HomeRole | null | undefined,
   agent: string | null,
-  home: string,
+  _home: string,
   o: HomeViewOptions = {},
 ): string {
   const w = homeRulesWords(o.locale).tab;
-  if (!homeRulesMayChange(role)) return `${w.closing} ${w.closingMember}`;
-  if (agent) return `${w.closing} ${fill(w.closingAgent, { agent })}`;
-  return `${w.closing} ${fill(w.closingNoAgent, { home })}`;
+  if (!homeRulesMayChange(role)) return `${w.closing} ${w.closingEditorMember}`;
+  if (agent) return `${w.closing} ${fill(w.closingEditorAgent, { agent })}`;
+  return `${w.closing} ${w.closingEditor}`;
 }
 
 /* The switch-over ------------------------------------------------------------------------------------------------ */

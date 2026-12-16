@@ -44,6 +44,8 @@ export async function renderOnPhone(
     open?: boolean;
     /** What answers the burrow's own reads (`@whombat/fixtures/fetch`'s world, for a page inside a burrow); none. */
     inner?: (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
+    /** What a ref to a drawn element holds (a ScrollView's `scrollTo`); refs are null without it. */
+    nodeMock?: (element: { type: unknown; props: Record<string, unknown> }) => unknown;
   } = {},
 ) {
   const server = createFixtureServer({
@@ -70,7 +72,10 @@ export async function renderOnPhone(
   );
   let renderer: ReactTestRenderer | null = null;
   await act(async () => {
-    renderer = create(wrap(element));
+    renderer = create(
+      wrap(element),
+      options.nodeMock ? { createNodeMock: options.nodeMock as never } : undefined,
+    );
   });
   const drawn = () => {
     if (!renderer) throw new Error('nothing drawn');

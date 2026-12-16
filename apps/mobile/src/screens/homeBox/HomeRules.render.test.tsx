@@ -18,6 +18,7 @@ import {
   homePowers,
   homeQuestionWords,
   homeSessionApi,
+  homeWorkshopWords,
   memoryOwnHomeBoxStore,
   type TeachingPanel,
 } from '@whombat/client/home-box-app';
@@ -183,11 +184,16 @@ function phonePage(here: HomeBoxHere | null, page: ReactNode) {
   return here ? <HomeBoxHereProvider value={here}>{inWhombat}</HomeBoxHereProvider> : inWhombat;
 }
 
-async function drawIn(here: HomeBoxHere | null, page: ReactNode, device: HomeDevice | null = null) {
+async function drawIn(
+  here: HomeBoxHere | null,
+  page: ReactNode,
+  device: HomeDevice | null = null,
+  nodeMock?: (element: { type: unknown; props: Record<string, unknown> }) => unknown,
+) {
   const inBox = phonePage(here, page);
   const screen = await renderOnPhone(
     device ? <HomeDeviceContext.Provider value={device}>{inBox}</HomeDeviceContext.Provider> : inBox,
-    { inner: createFixtureFetch() },
+    { inner: createFixtureFetch(), ...(nodeMock ? { nodeMock } : {}) },
   );
   await screen.settle();
   await screen.settle();
@@ -287,12 +293,48 @@ describe('Home’s automations on the phone', () => {
     expect(member.screen.texts()).toContain('Afternoon sun');
     expect(switches(member.screen)).toHaveLength(0);
     expect(member.screen.texts()).toContain(R.tab.on);
-    expect(member.screen.texts().some((t) => t.includes(R.tab.closingMember))).toBe(true);
+    expect(member.screen.texts().some((t) => t.includes(R.tab.closingEditorMember))).toBe(true);
     await member.screen.unmount();
 
     const owner = await drawHome(hereFor('owner').here, 'automations');
     expect(switches(owner.screen).length).toBeGreaterThan(0);
     await owner.screen.unmount();
+  });
+
+  it('takes an owner from beside New automation straight to Templates and helpers, after every automation', async () => {
+    const jump = homeWorkshopWords('en').templates.jump;
+    const member = await drawHome(hereFor('member').here, 'automations');
+    expect(member.screen.buttons().map((b) => b.label)).not.toContain(jump);
+    await member.screen.unmount();
+
+    const scrollTo = vi.fn();
+    const navigation = navigationStub();
+    const screen = await drawIn(
+      hereFor('owner').here,
+      <HomeScreen
+        navigation={navigation as unknown as ComponentProps<typeof HomeScreen>['navigation']}
+        route={{ key: 'home', name: 'Home', params: { tab: 'automations', back: 'Chat' } }}
+      />,
+      null,
+      (element) => (element.type === 'ScrollView' ? { scrollTo } : null),
+    );
+    await screen.settle();
+    const labels = screen.buttons().map((b) => b.label);
+    // Right after New automation, before the first automation's own buttons.
+    expect(labels.indexOf(jump)).toBe(labels.indexOf(E.open.newRule) + 1);
+    const workshop = screen.all('View').find((n) => n.props.testID === 'home-workshop');
+    expect(workshop).toBeDefined();
+    await act(async () => {
+      workshop?.props.onLayout({ nativeEvent: { layout: { x: 0, y: 2400, width: 390, height: 900 } } });
+    });
+    await screen
+      .buttons()
+      .find((b) => b.label === jump)
+      ?.press();
+    expect(scrollTo).toHaveBeenCalledWith({ y: 2392, animated: true });
+    // The closing line says owners change automations themselves, not that they need an assistant.
+    expect(screen.texts().some((t) => t.includes(R.tab.closingEditor))).toBe(true);
+    await screen.unmount();
   });
 
   it('keeps a switch busy until the Home box answers, then shows the answer', async () => {

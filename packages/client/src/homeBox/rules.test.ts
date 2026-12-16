@@ -240,11 +240,20 @@ describe('the Automations tab', () => {
     expect(homeRulesTabView(rules, { ...o, find: 'nothing like it' }).empty).toBe(true);
   });
 
-  it('closes with what each person can do', () => {
-    const w = homeRulesWords('en').tab;
-    expect(homeRulesClosing('member', null, 'Linden Lane', o)).toContain(w.closingMember);
-    expect(homeRulesClosing('owner', 'Dusty', 'Linden Lane', o)).toContain('Dusty');
-    expect(homeRulesClosing('admin', null, 'Linden Lane', o)).toContain('Linden Lane');
+  it('closes with what each person can do, and never says an owner or admin needs an assistant to change one', () => {
+    for (const locale of ['en', 'nl'] as const) {
+      const w = homeRulesWords(locale).tab;
+      const lo = { ...o, locale };
+      expect(homeRulesClosing('member', null, 'Linden Lane', lo)).toContain(w.closingEditorMember);
+      const withAgent = homeRulesClosing('owner', 'Dusty', 'Linden Lane', lo);
+      expect(withAgent).toContain('Dusty');
+      expect(withAgent).toContain(w.closingEditorAgent.split('{agent}')[0]);
+      for (const role of ['owner', 'admin'] as const) {
+        const line = homeRulesClosing(role, null, 'Linden Lane', lo);
+        expect(line).toContain(w.closingEditor);
+        expect(line).not.toContain(w.closingNoAgent.replace('{home}', 'Linden Lane'));
+      }
+    }
   });
 
   it('keeps the switch-over card while Home Assistant still runs one or one needs a look', async () => {

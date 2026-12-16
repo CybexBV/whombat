@@ -1,6 +1,7 @@
 import { HelperRow, HelperSpec, type HomeApiVersion } from '@whombat/home-api/v2';
 import { DOORBELL_SOURCE, HALL_TIMER, WORKSHOP_EXAMPLES } from '@whombat/home-api/v2/examples';
 import { describe, expect, it } from 'vitest';
+import { homeClock } from '../homeBox/when';
 import {
   helperAboutText,
   helperChoiceWords,
@@ -24,10 +25,12 @@ import {
   homeWorkshopMayPermit,
   newHelperDraft,
   readHelperNumber,
+  sourceLastText,
   sourcePermissionsChanged,
   sourcePermissionsDraft,
   toggleSourceField,
   toggleSourceRule,
+  workshopHelpersClock,
 } from './workshopHelpers';
 
 const at21: HomeApiVersion = { major: 2, minor: 21 };
@@ -255,5 +258,31 @@ describe('who hears an event source', () => {
     let full = draft;
     for (let i = 0; i < 40; i++) full = toggleSourceRule(full, `hr_${String(i).padStart(16, 'a')}`);
     expect(full.rules).toHaveLength(32);
+  });
+});
+
+describe('when an event source last brought an event', () => {
+  // 10:02 in UTC is 11:02 in Amsterdam: the time the runs on the tab would say for the same moment.
+  const last = '2026-12-16T10:02:00Z';
+  const now = Date.parse('2026-12-16T14:40:00Z');
+  const tz = 'Europe/Amsterdam';
+
+  it('says the time on the runs’ 24-hour clock in the Home box’s time zone, in English and Dutch', () => {
+    for (const locale of ['en', 'nl'] as const) {
+      const words = homeWorkshopHelpersWords(locale);
+      const text = sourceLastText({ last }, words, now, locale, tz);
+      expect(text).toContain(homeClock(last, { locale, timeZone: tz }));
+      expect(text).toContain('11:02');
+      expect(text).not.toMatch(/AM|PM/);
+      expect(workshopHelpersClock(last, locale, tz)).toBe('11:02');
+    }
+  });
+
+  it('says the day in the Home box’s time zone once it isn’t today there', () => {
+    // 23:30 in UTC on the 15th is already the 16th in Amsterdam, so it is today there.
+    expect(sourceLastText({ last: '2026-12-15T23:30:00Z' }, w, now, 'en', tz)).toContain('00:30');
+    const yesterday = sourceLastText({ last: '2026-12-15T09:00:00Z' }, w, now, 'en', tz);
+    expect(yesterday).toContain('15 December');
+    expect(sourceLastText({ last: null }, w, now, 'en', tz)).toBe(w.sources.never);
   });
 });

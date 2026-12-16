@@ -16,6 +16,7 @@ import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   HomeWorkshopArea,
+  HomeWorkshopJump,
   RuleSkipped,
   RuleWorkshop,
   RunDeliveries,
@@ -154,6 +155,33 @@ describe('who sees the workshop', () => {
     render(t.wrap(<HomeWorkshopArea helpers={<p data-helpers="">helpers</p>} />));
     expect(await screen.findByText(W.templates.title)).toBeTruthy();
     expect(document.querySelector('[data-helpers]')).toBeTruthy();
+  });
+});
+
+describe('the way to Templates and helpers beside New automation', () => {
+  it('goes straight to the Templates card and gives it the keyboard, only where the workshop shows', async () => {
+    const member = setup({ may: false });
+    const none = render(member.wrap(<HomeWorkshopJump />));
+    expect(none.container.innerHTML).toBe('');
+    none.unmount();
+
+    const t = setup({ locale: 'nl' });
+    render(
+      t.wrap(
+        <>
+          <HomeWorkshopJump />
+          <HomeWorkshopArea />
+        </>,
+      ),
+    );
+    const card = await screen.findByRole('region', { name: NL.templates.title });
+    const jump = screen.getByRole('link', { name: NL.templates.jump });
+    expect(jump.getAttribute('href')).toBe(`#${card.id}`);
+    const scrolled = vi.fn();
+    card.scrollIntoView = scrolled;
+    await userEvent.click(jump);
+    expect(scrolled).toHaveBeenCalledOnce();
+    expect(document.activeElement).toBe(card);
   });
 });
 

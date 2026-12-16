@@ -16,8 +16,9 @@ import {
   homeSwitchOverCard,
   homeSwitchOverView,
 } from '@whombat/client/home-box';
+import { homeWorkshopWords } from '@whombat/client/home-box-app';
 import { useHomeRules } from '@whombat/client/home-box-app/react';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { View } from 'react-native';
 import { homeFill } from '../../data/homeSection';
 import { HomeAsk } from '../../homeBoxApp/HomeQuestion';
@@ -26,7 +27,7 @@ import { Text } from '../../theme/Text';
 import { TextInput } from '../../theme/TextInput';
 import { useTheme } from '../../theme/theme';
 import { textMetrics } from '../../theme/type';
-import { Info, Plus, Search, X } from '../../ui/icons';
+import { Info, Layers, Plus, Search, X } from '../../ui/icons';
 import { Touchable } from '../../ui/Touchable';
 import { hitSlopFor } from '../../ui/touchTarget';
 import { HomeWorkshopTemplates, homeWorkshopHere } from './HomeWorkshop';
@@ -42,12 +43,15 @@ export function AutomationsTab({
   o,
   navigation,
   homeBox,
+  scrollTo,
 }: {
   rules: HomeRulesHere;
   o: HomeViewOptions;
   navigation: HomeRulesNavigation;
   /** The Home box whose pages these are: an automation's page and the switch-over stay its. */
   homeBox: string;
+  /** Scrolls the page to this height in it; the tab's parts sit straight in the page's scroll. */
+  scrollTo?: (y: number) => void;
 }) {
   const theme = useTheme();
   const w = homeRulesWords(o.locale);
@@ -55,6 +59,8 @@ export function AutomationsTab({
   const all = useHomeRules(rules.app);
   const [show, setShow] = useState<HomeRulesShow>('all');
   const [find, setFind] = useState('');
+  // Where Templates and helpers start in the page, for the way in beside New automation.
+  const workshopAt = useRef<number | null>(null);
   const kit = useHomeRulesKit(rules, o);
   const { names, roomOrder, assistant, options, switching, asking } = kit;
   useHomeCheckNeeded(switching, all.data?.rules, rules.role, o);
@@ -112,6 +118,16 @@ export function AutomationsTab({
           onPress={() => navigation.push('HomeRuleEdit', { back, homeBox })}
         />
       ) : null}
+      {workshop && scrollTo ? (
+        // With many automations Templates and helpers are far down the tab: this goes straight there.
+        <HomeEditorButton
+          icon={Layers}
+          label={homeWorkshopWords(o.locale).templates.jump}
+          onPress={() => {
+            if (workshopAt.current !== null) scrollTo(Math.max(0, workshopAt.current - 8));
+          }}
+        />
+      ) : null}
       {rules.may ? <HomeAsk start={{ kind: 'rule' }} /> : null}
       {asking.failed ? <HomeRuleNote text={w.agent.failed} /> : null}
       {switching.error ? <HomeRuleNote text={w.note.failed} /> : null}
@@ -141,12 +157,20 @@ export function AutomationsTab({
         </View>
       ))}
       {workshop ? (
-        <HomeWorkshopTemplates
-          helpers={<HomeWorkshopHelpers />}
-          key={workshop.key}
-          at={workshop}
-          onOpenRule={(rule) => navigation.push('HomeRule', { rule, back, homeBox })}
-        />
+        <View
+          testID="home-workshop"
+          style={{ gap: 14 }}
+          onLayout={(e) => {
+            workshopAt.current = e.nativeEvent.layout.y;
+          }}
+        >
+          <HomeWorkshopTemplates
+            helpers={<HomeWorkshopHelpers timeZone={o.timeZone} />}
+            key={workshop.key}
+            at={workshop}
+            onOpenRule={(rule) => navigation.push('HomeRule', { rule, back, homeBox })}
+          />
+        </View>
       ) : null}
       <HomeQuietLine
         icon={Info}

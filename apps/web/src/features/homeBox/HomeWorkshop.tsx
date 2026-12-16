@@ -65,6 +65,37 @@ export function HomeWorkshopArea({ helpers }: { helpers?: ReactNode }) {
   );
 }
 
+/** Where the way in at the top of the tab lands: the Templates card, the first of the workshop's cards. */
+const WORKSHOP_ANCHOR = 'home-workshop';
+
+/**
+ * Templates and helpers, beside New automation. With many automations those cards are far down the tab, so this takes
+ * owners and admins straight there and gives the keyboard to the Templates card. Nothing when the cards aren't shown.
+ */
+export function HomeWorkshopJump() {
+  const at = useWorkshopHere();
+  if (!at) return null;
+  const w = homeWorkshopWords(at.context.locale);
+  return (
+    <a
+      href={`#${WORKSHOP_ANCHOR}`}
+      className={cx(styles.btn, styles.ghost, s.jump)}
+      data-home-workshop-jump=""
+      onClick={(e) => {
+        const to = document.getElementById(WORKSHOP_ANCHOR);
+        if (!to) return;
+        e.preventDefault();
+        const still = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches ?? false;
+        to.scrollIntoView?.({ block: 'start', behavior: still ? 'auto' : 'smooth' });
+        to.focus({ preventScroll: true });
+      }}
+    >
+      <Icon icon={LayoutTemplate} size={16} />
+      {w.templates.jump}
+    </a>
+  );
+}
+
 function TemplatesCard({ at }: { at: WorkshopHere }) {
   const { r, context } = at;
   const q = useHomeWorkshopTemplates(r.app);
@@ -74,13 +105,19 @@ function TemplatesCard({ at }: { at: WorkshopHere }) {
   const w = remove.words;
   const rows = q.data ?? [];
   return (
-    <section className={styles.card} data-home-workshop-templates="">
+    <section
+      id={WORKSHOP_ANCHOR}
+      tabIndex={-1}
+      aria-labelledby={`${WORKSHOP_ANCHOR}-title`}
+      className={cx(styles.card, s.anchor)}
+      data-home-workshop-templates=""
+    >
       <div className={styles.ch}>
         <span className={styles.ic} aria-hidden="true">
           <Icon icon={LayoutTemplate} size={18} />
         </span>
         <div className={styles.chText}>
-          <h3>{w.templates.title}</h3>
+          <h3 id={`${WORKSHOP_ANCHOR}-title`}>{w.templates.title}</h3>
           <small>{w.templates.sub}</small>
         </div>
       </div>

@@ -94,7 +94,14 @@ import x from './HomeRules.module.css';
 import styles from './HomeSection.module.css';
 import { CheckNeededHere, TakeOverChecks } from './HomeTakeOver';
 import t from './HomeTakeOver.module.css';
-import { HomeWorkshopArea, RuleSkipped, RuleWorkshop, RunDeliveries, useWorkshopHere } from './HomeWorkshop';
+import {
+  HomeWorkshopArea,
+  HomeWorkshopJump,
+  RuleSkipped,
+  RuleWorkshop,
+  RunDeliveries,
+  useWorkshopHere,
+} from './HomeWorkshop';
 import { HomeWorkshopHelpers } from './HomeWorkshopHelpers';
 import { useHomeControls } from './homeControls';
 import {
@@ -457,6 +464,7 @@ export function AutomationsTab({ w }: { w: Words }) {
         />
         {r.may ? (
           <span className={x.toolsEnd}>
+            <HomeWorkshopJump />
             <HomeAsk start={{ kind: 'rule' }} />
             <Link
               to={homeRuleEditPath(r.base, null) as never}

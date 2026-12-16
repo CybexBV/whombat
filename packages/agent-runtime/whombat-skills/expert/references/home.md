@@ -133,7 +133,7 @@ the combined installer with `--keep-guests`.
   or closes a door, gate, lock or valve, so when an automation runs one, Home leaves that step out: from Home 2.17 the
   page says “left out” beside it with that reason, and the run reads “Partly done: Home left out the gate.”
 - On Home 2.21, owners and admins can open Automations to make reusable templates and helpers, including
-  timers and weekly schedules. Check a routine to see what would change and who could get a message.
+  timers and weekly schedules; Templates and helpers, beside New automation, goes straight to them. Check a routine to see what would change and who could get a message.
   A check sends nothing. A routine made from a template starts off. Review the devices before switching
   it on. An undo is available for 30 minutes while the saved change still stands. Only the owner can
   choose which routines hear an event and which fields they can read.

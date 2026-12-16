@@ -832,3 +832,16 @@
     padding: 10px 16px;
   }
 }
+
+/* Where the way in beside New automation lands: clear of the page's top edge. */
+.anchor {
+  scroll-margin-top: 16px;
+}
+
+/* At the phone width it comes after New automation, on a line of its own when the two don't leave room. */
+@media (max-width: 720px) {
+  .jump {
+    order: 1;
+    height: 44px;
+  }
+}
