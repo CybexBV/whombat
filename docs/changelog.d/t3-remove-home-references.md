@@ -1,1 +1,0 @@
-- Chat no longer shows an “Ask about Home” button. You can still ask your Whombat from a Home box’s own pages.
