@@ -390,6 +390,52 @@ func TestFailoverMarkerOrderDataConsciousProbingAndRecovery(t *testing.T) {
 	}
 }
 
+func TestActivationRetryReprobesAfterLosingUSBVerification(t *testing.T) {
+	for _, failure := range []string{"rollback", "discovery", "guard only"} {
+		t.Run(failure, func(t *testing.T) {
+			env := newTestEnv(t)
+			ctx := t.Context()
+			if _, err := env.daemon.Provision(ctx, env.secret, 600*time.Second); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := env.daemon.Settings(ctx, env.secret, control.FailoverSettings{Enabled: true}); err != nil {
+				t.Fatal(err)
+			}
+			env.backend.primaryErr = errors.New("primary down")
+			if failure == "rollback" {
+				env.backend.activateErr = errors.New("route change failed")
+			} else {
+				env.phone.guardErr = peer.ErrUnreachable
+			}
+			for i := 0; i <= 4; i++ {
+				env.step(ctx)
+				env.clock.Advance(PrimaryProbeInterval)
+			}
+			if env.backend.usbProbes != 1 || env.backend.backupActive {
+				t.Fatal("expected a successful USB probe without activation")
+			}
+			if failure == "discovery" {
+				env.backend.discoverErr = errors.New("link inspection failed")
+				if _, _, err := env.daemon.discoverUSB(ctx); err == nil {
+					t.Fatal("expected discovery to fail")
+				}
+				env.backend.discoverErr = nil
+			}
+			env.backend.activateErr = nil
+			env.phone.guardErr = nil
+			// A refused guard alone leaves the backend's verification intact.
+			wantProbes := 2
+			if failure == "guard only" {
+				wantProbes = 1
+			}
+			env.step(ctx)
+			if !env.backend.backupActive || env.backend.usbProbes != wantProbes {
+				t.Fatalf("first retry active=%v probes=%d, want active with %d probes", env.backend.backupActive, env.backend.usbProbes, wantProbes)
+			}
+		})
+	}
+}
+
 func TestActivationRollbackAndFailedTeardownKeepsMarker(t *testing.T) {
 	// Part 1: ActivateBackup fails, DeactivateBackup succeeds -> marker removed and guard released.
 	env := newTestEnv(t)

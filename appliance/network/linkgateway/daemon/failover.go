@@ -560,21 +560,16 @@ func (d *Daemon) tryActivateFailover(ctx context.Context) {
 		cleanCtx, cleanCancel := context.WithTimeout(context.Background(), d.switchTimeout)
 		deactErr := d.backend.DeactivateBackup(cleanCtx)
 		cleanCancel()
-		if deactErr == nil {
-			rmErr := removeMeteredMarker(d.meteredPath)
-			d.mu.Lock()
-			d.teardownPending = rmErr != nil
-			if d.teardownPending {
-				d.lastTeardownTryAt = d.clock.Now()
-			}
-			d.mu.Unlock()
-		} else {
-			// Leave the metered marker in place until teardown is confirmed.
-			d.mu.Lock()
-			d.teardownPending = true
+		// Teardown can remove the verified USB rule. Leave the marker in place
+		// until the backend confirms that the backup route is gone.
+		pending := deactErr != nil || removeMeteredMarker(d.meteredPath) != nil
+		d.mu.Lock()
+		d.invalidateUSBProbeLocked()
+		d.teardownPending = pending
+		if pending {
 			d.lastTeardownTryAt = d.clock.Now()
-			d.mu.Unlock()
 		}
+		d.mu.Unlock()
 		releaseGuardBestEffort()
 		return
 	}

@@ -410,12 +410,10 @@ func (d *Daemon) clearLeaseLocked() {
 	d.lease = leaseState{}
 	d.clearPhoneCacheLocked("no_lease")
 	d.primaryState = pathUnknown
-	d.backupState = pathUnknown
+	d.invalidateUSBProbeLocked()
 	d.primaryDownSince = time.Time{}
 	d.primaryUpSince = time.Time{}
 	d.lastPrimaryProbeAt = time.Time{}
-	d.lastUSBProbeOKAt = time.Time{}
-	d.lastUSBProbeLinkKey = ""
 	d.lastUSBProbeFailedAt = time.Time{}
 	d.lastActivationTryAt = time.Time{}
 	if d.failoverState != failoverActive {
@@ -507,11 +505,24 @@ func (d *Daemon) getOrCreateClient(usb USBLink) (PhoneClient, error) {
 	return c, nil
 }
 
+// Forget successful verification without shortening the cooldown after a failed probe.
+func (d *Daemon) invalidateUSBProbeLocked() {
+	d.backupState = pathUnknown
+	d.lastUSBProbeOKAt = time.Time{}
+	d.lastUSBProbeLinkKey = ""
+}
+
 func (d *Daemon) discoverUSB(ctx context.Context) (USBLink, bool, error) {
 	discCtx, cancel := boundedContext(ctx, min(2*time.Second, d.peerTimeout))
 	defer cancel()
 	usb, err := d.backend.DiscoverUSB(discCtx)
 	if err != nil {
+		// The backend may have lost its verification even if the same link returns.
+		d.mu.Lock()
+		if d.backupState == pathUp {
+			d.invalidateUSBProbeLocked()
+		}
+		d.mu.Unlock()
 		return USBLink{State: USBAbsent}, false, err
 	}
 	if usb.State == USBReady && (usb.Link.Interface == "" || !usb.Link.Local.IsValid() || !usb.Link.Peer.IsValid()) {
@@ -525,9 +536,7 @@ func (d *Daemon) discoverUSB(ctx context.Context) (USBLink, bool, error) {
 	newKey := usb.key()
 	if prevKey != newKey {
 		changed = true
-		d.backupState = pathUnknown
-		d.lastUSBProbeOKAt = time.Time{}
-		d.lastUSBProbeLinkKey = ""
+		d.invalidateUSBProbeLocked()
 		d.lastUSBProbeFailedAt = time.Time{}
 		d.trafficBase = trafficBaseline{}
 		d.clearSlowDownLocked()
@@ -684,9 +693,7 @@ func (d *Daemon) recordPhoneStatusResult(pairingID, linkKey string, report peer.
 	d.phoneState = "ready"
 	if d.failoverState != failoverActive && prevUpstream != "cellular" && report.Tether.Upstream == "cellular" {
 		// Phone just switched to cellular; allow a fresh backup probe when needed.
-		d.backupState = pathUnknown
-		d.lastUSBProbeOKAt = time.Time{}
-		d.lastUSBProbeLinkKey = ""
+		d.invalidateUSBProbeLocked()
 		d.lastUSBProbeFailedAt = time.Time{}
 	}
 	return now
