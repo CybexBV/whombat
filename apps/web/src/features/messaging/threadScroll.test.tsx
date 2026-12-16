@@ -183,7 +183,7 @@ describe('a tall card at the end that waits for the person', () => {
   /** A list with its last row holding a card of this mark and height; jsdom lays nothing out, so sizes are faked. */
   function listWith(mark: string, cardHeight: number) {
     const list = document.createElement('div');
-    list.innerHTML = `<div data-message-id="m1"></div><div data-message-id="m2"><section data-card="delegation" data-mark="${mark}"></section></div>`;
+    list.innerHTML = `<div data-message-id="m1"></div><div data-message-id="m2"><section data-card="plan" data-mark="${mark}"></section></div>`;
     Object.defineProperty(list, 'clientHeight', { configurable: true, get: () => 600 });
     list.getBoundingClientRect = () => ({ top: 100 }) as DOMRect;
     const card = list.querySelector('section') as HTMLElement;

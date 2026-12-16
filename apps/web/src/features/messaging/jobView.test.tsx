@@ -7,7 +7,8 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { JOB_WORDS } from '@whombat/client';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { CODE_COUNCIL_THREAD, CODE_FIXTURE_KEY, CODE_JOB_THREADS } from '../../app/codeFixtures';
+import { PVE_THREAD } from '../../app/chatChannelFixtures';
+import { CODE_FIXTURE_KEY, CODE_JOB_THREADS } from '../../app/codeFixtures';
 import { fixtureServices, renderApp } from '../../test/renderApp';
 
 beforeAll(() => {
@@ -77,9 +78,9 @@ describe('the job view', () => {
   });
 
   it('shows no job on a thread with nothing handed to T3 Code', async () => {
-    open(CODE_COUNCIL_THREAD);
+    open(PVE_THREAD);
     const pane = await screen.findByRole('complementary', { name: 'Thread' });
-    await within(pane).findAllByText(/Can the council look at the Settings page/);
+    await within(pane).findAllByText(/Why is pve-02 using so much memory/);
     expect(document.querySelector('[data-job-details]')).toBeNull();
     expect(document.querySelector('[data-job-head]')).toBeNull();
   });

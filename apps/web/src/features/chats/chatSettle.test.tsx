@@ -18,8 +18,7 @@ import {
   UPDATES_THREAD,
   ZONNEPLAN_THREAD,
 } from '../../app/chatChannelFixtures';
-import { COUNCIL_BUILD_THREAD } from '../../app/councilFixtures';
-import { DELEGATION_OFFER_THREAD, DELEGATION_WORKING_THREAD } from '../../app/delegationFixtures';
+import { CODE_HANDOFF_THREAD } from '../../app/codeFixtures';
 import { createWebFixtureFetch } from '../../app/fixtureFetch';
 import type { AppServices } from '../../app/services';
 import { fixtureServices, mockedServices, renderApp } from '../../test/renderApp';
@@ -114,15 +113,16 @@ describe('Settle on a thread’s row (AP-6150, AP-6151; chat-inbox-web.md)', () 
     expect(await screen.findByText('Nothing to settle.')).toBeTruthy();
   });
 
-  it('offers nothing where work is handed over: a council at work, tasks with T3 Code', async () => {
-    renderApp('/chat', fixtureServices({ council: true, delegation: 'all' }));
+  it('offers nothing where work is handed over: T3 Code at work', async () => {
+    renderApp('/chat', fixtureServices({ code: true }));
     await room();
-    // A checklist not handed over yet is nothing at work: that thread settles.
+    // A finished thread offers Settle; the one T3 Code works from doesn't.
     await waitFor(() =>
-      expect(within(article(DELEGATION_OFFER_THREAD) as HTMLElement).getByRole('button', { name: 'Settle' })),
+      expect(within(article(BACKUPS) as HTMLElement).getByRole('button', { name: 'Settle' })),
     );
-    for (const id of [DELEGATION_WORKING_THREAD, COUNCIL_BUILD_THREAD])
-      expect(within(article(id) as HTMLElement).queryByRole('button', { name: 'Settle' })).toBeNull();
+    expect(
+      within(article(CODE_HANDOFF_THREAD) as HTMLElement).queryByRole('button', { name: 'Settle' }),
+    ).toBeNull();
   });
 
   it('says a refusal in a toast and puts the thread back', async () => {

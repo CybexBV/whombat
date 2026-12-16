@@ -181,8 +181,7 @@ export function sameWorkLine(a: WorkLine | null | undefined, b: WorkLine | null 
     a.tone === b.tone &&
     a.since === b.since &&
     a.spoken === b.spoken &&
-    JSON.stringify(a.progress) === JSON.stringify(b.progress) &&
-    JSON.stringify(a.members) === JSON.stringify(b.members)
+    a.moving === b.moving
   );
 }
 

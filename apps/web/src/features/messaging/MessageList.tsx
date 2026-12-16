@@ -102,7 +102,7 @@ export interface MessageListProps {
     flags?: ((rootId: string) => ThreadStageFlags) | undefined;
     /** The assistant's name, for “Neo is working”. */
     assistant?: string;
-    /** What goes on from a thread (a council, a checklist, T3 Code): its line under the reply row. */
+    /** What goes on from a thread (T3 Code at work): its line under the reply row. */
     workLine?: ((rootId: string) => WorkLine | null) | undefined;
   } | null;
 }

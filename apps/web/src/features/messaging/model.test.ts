@@ -38,18 +38,16 @@ describe('the `/` list', () => {
 describe('work lines', () => {
   it('tells work lines that draw the same apart from ones that changed', () => {
     const line: WorkLine = {
-      who: 'Council',
-      text: '2 of 3 answered',
+      who: 'T3 Code',
+      text: 'running the tests',
       tone: 'live',
       since: 1,
-      progress: { kind: 'steps', done: 2, working: 1, total: 3 },
-      members: [],
-      spoken: 'Council, 2 of 3 answered, 12 minutes',
+      moving: true,
+      spoken: 'T3 Code, running the tests, 12 minutes',
     };
-    expect(sameWorkLine(line, { ...line, progress: { kind: 'steps', done: 2, working: 1, total: 3 } })).toBe(
-      true,
-    );
-    expect(sameWorkLine(line, { ...line, text: '3 of 3 answered' })).toBe(false);
+    expect(sameWorkLine(line, { ...line })).toBe(true);
+    expect(sameWorkLine(line, { ...line, text: 'changing the code' })).toBe(false);
+    expect(sameWorkLine(line, { ...line, moving: false })).toBe(false);
     expect(sameWorkLine(line, null)).toBe(false);
   });
 });

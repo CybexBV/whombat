@@ -40,12 +40,8 @@ import {
 } from './channelsFixtures';
 import { createChatChannelFixtures } from './chatChannelFixtures';
 import { codeSeeded } from './codeFixtures';
-import { codeProjectsSeeded, createCodeProjectsFixtures } from './codeProjectsFixtures';
 import { createCommandFixtures } from './commandFixtures';
 import { createConnectorFixtures } from './connectorFixtures';
-import { councilSeeded } from './councilFixtures';
-import { type CouncilSetupWorldOptions, createCouncilSetupFixtures } from './councilSetupFixtures';
-import { type DelegationFixture, delegationSeeded } from './delegationFixtures';
 import { type DeskFixtureKind, deskFixtureHasBattery, deskFixtureKind } from './deskFixtures';
 import { createEssentialsFixtures } from './essentialsFixtures';
 import { createEssentialsSettingsFixtures } from './essentialsSettingsFixtures';
@@ -83,7 +79,6 @@ import { createResourcefulFixtures } from './resourcefulFixtures';
 import { createRichFixtures } from './richFixtures';
 import { createSettleFixtures } from './settleFixtures';
 import { createShareFixtures } from './shareFixtures';
-import { createSoftwareFixtures } from './softwareFixtures';
 import { type StatusFixture, statusFixture, statusFixtureLayer } from './statusFixtures';
 import { createTeamReportFixtures, type TeamReportFixtureKind } from './teamReportFixtures';
 import { createThingPageFixtures, HOME_ASSISTANT_THING } from './thingPageFixtures';
@@ -332,17 +327,6 @@ export interface WebFixtureOptions {
    * `ended`), so Chat stays as drawn otherwise.
    */
   handoff?: HandoffState | null;
-  /**
-   * With Chat: four threads with a council each (`councilFixtures.ts`, Whombat council.md): live at research, building
-   * with its checklist waiting under it, building with its tasks at work under it, and the final card with its picture.
-   * Default: `VITE_FIXTURE_COUNCIL=1` or the visual suite's `whombat:fixture-council`, so Chat stays as drawn otherwise.
-   */
-  council?: boolean;
-  /**
-   * Settings → the assistant → Council (`councilSetupFixtures.ts`): Mara's council set (or none, Whombat seating its
-   * own), and what T3 Code runs. Default: set, T3 Code ready.
-   */
-  councilSetups?: CouncilSetupWorldOptions;
   /** Settings → the assistant → Looks ahead (`looksAheadFixtures.ts`): what differs from Mara's (on, two calendars). */
   looksAhead?: Partial<LooksAheadView>;
   /** Optional Looks ahead findings injected into Mara's Inbox for tests (`looksAheadFixtures.ts`). */
@@ -353,22 +337,10 @@ export interface WebFixtureOptions {
    */
   prompts?: PromptWorldOptions;
   /**
-   * With Chat: threads in which the assistant offers coding tasks to hand to T3 Code (`delegationFixtures.ts`, Whombat
-   * delegate.md): the checklist, at work, ended, or `all` three. Default: `VITE_FIXTURE_DELEGATION` or the visual
-   * suite's `whombat:fixture-delegation`, so Chat stays as drawn otherwise.
-   */
-  delegation?: DelegationFixture | null;
-  /**
-   * With Chat: five threads with software work going on, a council, a checklist and T3 Code's jobs (`codeFixtures.ts`).
-   * Default: `VITE_FIXTURE_CODE=1` or the visual suite's `whombat:fixture-code`, so Chat stays as drawn otherwise.
+   * With Chat: threads with work handed to T3 Code, T3 Code's jobs (`codeFixtures.ts`). Default: `VITE_FIXTURE_CODE=1`
+   * or the visual suite's `whombat:fixture-code`, so Chat stays as drawn otherwise.
    */
   code?: boolean;
-  /**
-   * The Projects place (`codeProjectsFixtures.ts`): software development on, Mara's T3 Code projects and the assistant
-   * at work on them. Default: `VITE_FIXTURE_CODE_PROJECTS=1` or the visual suite's `whombat:fixture-code-projects`, so
-   * the sidebar and every other screen stay as drawn otherwise.
-   */
-  codeProjects?: boolean;
   /**
    * Looks Neo looked into (`lookFixtures.ts`, look-research-web.md AP-5909): Home Assistant found with its step, UniFi
    * found that only Mara can fix, pve-02 being looked into, each on Home, its page and in a thread of Chat. Default:
@@ -879,8 +851,6 @@ export function createWebFixtureFetch(options: WebFixtureOptions = {}): typeof f
       connect: options.connect ?? import.meta.env.VITE_FIXTURE_CONNECT === '1',
       newReplies: options.newReplies ?? import.meta.env.VITE_FIXTURE_NEW_REPLIES === '1',
       handoff: options.handoff ?? handoffFixtureOf(import.meta.env.VITE_FIXTURE_T3),
-      council: councilSeeded(options.council),
-      delegation: delegationSeeded(options.delegation),
       code: codeSeeded(options.code),
       financeAssistant: financeAssistantSeeded(),
       ...(firstDay ? { firstDay } : {}),
@@ -1051,46 +1021,6 @@ export function createWebFixtureFetch(options: WebFixtureOptions = {}): typeof f
       if (req.method !== 'GET' || !new URL(req.url).pathname.endsWith(chatMessages)) return res;
       for (const layer of chatCardLayers) res = await layer.decorate(req.clone(), res);
       return res;
-    };
-  }
-  {
-    // Mara's council (Settings → the assistant → Council): kept in memory, saved and reset as the server does.
-    const inner = out;
-    const councils = createCouncilSetupFixtures(options.councilSetups);
-    out = async (input, init) => {
-      const req = input instanceof Request ? input : new Request(input, init);
-      if (signedIn) {
-        const own = await councils.handle(req.clone());
-        if (own) return own;
-      }
-      return inner(req);
-    };
-  }
-  {
-    // Settings → Software development (software-development.md): kept in memory, switched and saved as the server does.
-    const inner = out;
-    const software = createSoftwareFixtures();
-    out = async (input, init) => {
-      const req = input instanceof Request ? input : new Request(input, init);
-      if (signedIn) {
-        const own = await software.handle(req.clone());
-        if (own) return own;
-      }
-      return inner(req);
-    };
-  }
-  if (codeProjectsSeeded(options.codeProjects)) {
-    // The Projects place (Whombat projects-place.md): its reads, presses and project chats, and software development on
-    // in the bootstrap.
-    const inner = out;
-    const place = createCodeProjectsFixtures();
-    out = async (input, init) => {
-      const req = input instanceof Request ? input : new Request(input, init);
-      if (signedIn) {
-        const own = await place.handle(req.clone());
-        if (own) return own;
-      }
-      return place.decorate(req, await inner(req.clone()));
     };
   }
   {

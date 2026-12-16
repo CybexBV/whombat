@@ -1,23 +1,15 @@
-import {
-  delegationAiChoice,
-  delegationAiDraft,
-  delegationAiMenu,
-  delegationAiOf,
-  withAiModel,
-} from '@whombat/client';
-import { queryHook, useApiMutation } from '@whombat/client/react';
-import type { DelegationAi, DelegationAiChoice, DelegationCard } from '@whombat/core';
+import { delegationAiChoice, delegationAiDraft, delegationAiMenu, withAiModel } from '@whombat/client';
+import { queryHook } from '@whombat/client/react';
+import type { DelegationAi, DelegationAiChoice } from '@whombat/core';
 import { api } from '@whombat/core/contracts';
 import { type KeyboardEvent, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Button } from '../../components/Button';
 import { cx } from '../../components/cx';
-import { useToast } from '../../components/Toast';
 import { Toggle } from '../../components/Toggle';
 import { DELEGATION_AI_WORDS as W } from '../../i18n/clientWords';
 import rt from '../chats/runtime/ChatRuntime.module.css';
 import { Bolt } from '../chats/runtime/ChatRuntimeButton';
-import { outcomeText } from '../conversations/refusal';
 import d from './DelegationAiMenu.module.css';
 
 /** What T3 Code runs now, asked when a menu opens (`delegations.models`). */
@@ -28,51 +20,36 @@ const WIDTH = 320;
 
 export interface DelegationAiMenuProps {
   burrow: string;
-  /** The checklist it chooses for; absent with `onPick` (a prompt's AI). */
-  card?: Pick<DelegationCard, 'delegationId'>;
-  /** The task it chooses for; absent: every task without a choice of its own. */
-  task?: { id: string; n: number; title: string };
-  /** The AI chosen now (the task's, or every task's). */
+  /** The AI chosen now. */
   current: DelegationAi | null | undefined;
-  /** Under the title of every task's menu: “2 of 3 use this”. */
-  subtitle?: string | null;
   anchor: HTMLElement | null;
   onClose: (restoreFocus: boolean) => void;
-  /** The choice went through: the card shows it until its own update brings it. */
-  onChosen: (ai: DelegationAi | null) => void;
-  /**
-   * Done hands the choice to the caller instead of sending it to a checklist (a prompt's editor keeps it until Save).
-   */
-  onPick?: (choice: DelegationAiChoice | null) => void;
-  /** The menu's title instead of a checklist's (“AI”). */
-  title?: string;
+  /** Done hands the choice to the caller (a prompt's editor keeps it until Save; a job sends it to T3 Code). */
+  onPick: (choice: DelegationAiChoice | null) => void;
+  /** The menu's title (“AI”, “Model”). */
+  title: string;
   /** Where it is drawn (inside a dialog, so the dialog keeps it); default the page. */
   container?: HTMLElement | null;
 }
 
 /**
- * The small menu that chooses a task's AI on the checklist, or every task's: the models T3 Code runs (first the
- * default), the chosen model's efforts, and its fast tier where it has one, in the reply box's AI popover's look so the two read alike. Done sends the choice; Escape or a click outside
- * leaves it as it was. It opens under its button, or above it near the bottom of the window.
+ * The small menu that chooses the AI T3 Code works with: the models T3 Code runs (first the default), the chosen
+ * model's efforts, and its fast tier where it has one, in the reply box's AI popover's look so the two read alike. Done
+ * hands the choice on; Escape or a click outside leaves it as it was. It opens under its button, or above it near the
+ * bottom of the window.
  */
 export function DelegationAiMenu({
   burrow,
-  card,
-  task,
   current,
-  subtitle,
   anchor,
   onClose,
-  onChosen,
   onPick,
-  title: ownTitle,
+  title,
   container,
 }: DelegationAiMenuProps) {
   const ref = useRef<HTMLDivElement>(null);
-  const toast = useToast();
   const ids = { name: useId(), effort: useId(), fast: useId(), title: useId() };
   const models = useDelegationModels({ params: { burrow } }, { retry: false, staleTime: 60_000 });
-  const setAi = useApiMutation(api.delegations.setAi);
   const [draft, setDraft] = useState(() => delegationAiDraft(current));
   const [place, setPlace] = useState<{
     left: number;
@@ -86,7 +63,7 @@ export function DelegationAiMenu({
   useLayoutEffect(() => {
     if (!anchor) return;
     const r = anchor.getBoundingClientRect();
-    // It opens toward the middle of the window: from Hand over's arrow rightwards, from a task's chip leftwards.
+    // It opens toward the middle of the window: from a button on the left rightwards, from one on the right leftwards.
     const fromLeft = r.left + r.width / 2 < window.innerWidth / 2;
     const left = Math.max(
       GAP,
@@ -146,33 +123,11 @@ export function DelegationAiMenu({
     }
   };
 
-  const done = async () => {
-    if (onPick) {
-      onPick(delegationAiChoice(draft, options ?? []));
-      onChosen(delegationAiOf(options ?? [], draft));
-      onClose(true);
-      return;
-    }
-    if (!card) return;
-    try {
-      const r = await setAi.mutateAsync({
-        params: { burrow },
-        body: {
-          delegationId: card.delegationId,
-          ...(task ? { taskId: task.id as never } : {}),
-          ai: delegationAiChoice(draft, options ?? []),
-        },
-      });
-      if (r.status === 'ok') onChosen(delegationAiOf(options ?? [], draft));
-      else toast.show(outcomeText(r));
-      onClose(true);
-    } catch {
-      toast.show(W.failed);
-    }
+  const done = () => {
+    onPick(delegationAiChoice(draft, options ?? []));
+    onClose(true);
   };
 
-  const title = ownTitle ?? (task ? W.taskTitle(task.n) : W.allTitle);
-  const first = task ? W.sameAsOthers : W.t3Default;
   return createPortal(
     <div
       ref={ref}
@@ -186,15 +141,12 @@ export function DelegationAiMenu({
           : { left: -9999, top: 0 }
       }
       onKeyDown={onKeyDown}
-      data-delegation-ai={onPick ? undefined : task ? task.n : 'all'}
       data-ai-menu=""
     >
       <div className={rt.section}>
         <div id={ids.title} className={d.aiTitle}>
           {title}
-          {task && <span className={d.aiOf}> · {task.title}</span>}
         </div>
-        {subtitle && <div className={d.aiOf}>{subtitle}</div>}
       </div>
       {!menu ? (
         <div className={cx(rt.section, rt.hint, d.aiWait)} role="status">
@@ -208,7 +160,7 @@ export function DelegationAiMenu({
         <>
           <div className={d.aiModels}>
             <fieldset className={rt.models} aria-label={W.model}>
-              {[{ key: '', label: first, provider: '' }, ...menu.models].map((m) => {
+              {[{ key: '', label: W.t3Default, provider: '' }, ...menu.models].map((m) => {
                 const on = m.key === menu.selected;
                 return (
                   <label key={m.key} className={cx(rt.model, on && rt.modelOn)} data-model={m.key}>
@@ -276,7 +228,7 @@ export function DelegationAiMenu({
         <Button variant="secondary" size="sm" onClick={() => onClose(true)}>
           {W.cancel}
         </Button>
-        <Button variant="primary" size="sm" disabled={!menu || setAi.isPending} onClick={() => void done()}>
+        <Button variant="primary" size="sm" disabled={!menu} onClick={done}>
           {W.done}
         </Button>
       </div>

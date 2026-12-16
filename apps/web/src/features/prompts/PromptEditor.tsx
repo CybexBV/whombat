@@ -346,7 +346,6 @@ function PromptForm({
           anchor={menuAnchor}
           container={formRef.current?.parentElement ?? null}
           onPick={(ai) => set({ ai })}
-          onChosen={() => {}}
           onClose={(restore) => {
             openMenu(null);
             if (restore) aiButton.current?.focus();
