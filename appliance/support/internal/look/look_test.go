@@ -382,3 +382,47 @@ func TestHelpListsEveryCommand(t *testing.T) {
 		}
 	}
 }
+
+// A Whombat's Look shows exactly what it showed before Look knew Whombat Home boxes: every platform but home-box, with
+// the manager answering and without it.
+func TestAWhombatsOutputIsUnchanged(t *testing.T) {
+	const release = "== state ==\nsystemctl\nis-system-running\n\n== failed units ==\nsystemctl\n--no-pager\n--failed\n\n" +
+		"== uptime ==\nuptime\n\n== release ==\ncat\n/etc/whombat/platform\nreadlink\n/run/current-system\n\n== measurements ==\n"
+	const answer = "{\n  \"v\": 1,\n  \"what\": \"%s\",\n  \"metrics\": {\n    \"now\": {\n      \"cpu\": 0.25\n    }\n  }\n}\n"
+	const addresses = "\n== addresses ==\nip\n-br\naddr\n\n== routes ==\nip\nroute\nip\n-6\nroute\n\n== DNS ==\nresolvectl\n--no-pager\nstatus\n"
+	report := "== units ==\nsystemctl\n--no-pager\n--failed\nsystemctl\n--no-pager\nlist-units\n--all\nwhombat-*\npostgresql*\n\n" +
+		"== system ==\nuname\n-a\nuptime\ncat\n/etc/whombat/platform\nreadlink\n/run/current-system\nfree\n-m\ndf\n-h\n-x\ntmpfs\n" +
+		"-x\ndevtmpfs\ncat\n/proc/pressure/memory\n/proc/pressure/cpu\n/proc/pressure/io\n\n" +
+		"== journal: whombat units, last 2 hours ==\njournalctl\n--no-pager\n-o\nshort-iso\n--since=-2h\n--unit=whombat-*\n\n" +
+		"== journal: warnings, last 24 hours ==\njournalctl\n--no-pager\n-o\nshort-iso\n--since=-24h\n--priority=warning\n\n" +
+		"== boots ==\njournalctl\n--no-pager\n--list-boots\n\n== network ==\nip\n-br\naddr\nip\nroute\nip\n-6\nroute\n\n" +
+		"== DNS ==\nresolvectl\n--no-pager\nstatus\n"
+	for _, platform := range []string{"", "self-installed", "factory"} {
+		for _, tc := range []struct {
+			line      string
+			fail      bool
+			out, errs string
+			code      int
+		}{
+			{"status", false, release + "{\n  \"cpu\": 0.25\n}\n", "", 0},
+			{"hardware", false, strings.ReplaceAll(answer, "%s", "hardware"), "", 0},
+			{"network", false, "== network state ==\n" + strings.ReplaceAll(answer, "%s", "network") + addresses, "", 0},
+			{"updates", false, strings.ReplaceAll(answer, "%s", "updates"), "", 0},
+			{"report", false, report, "", 0},
+			{"disks", false, "df\n-h\n-x\ntmpfs\n-x\ndevtmpfs\n\nlsblk\n-o\nNAME,SIZE,TYPE,FSTYPE,MOUNTPOINT\n", "", 0},
+			{"memory", false, "free\n-m\n== pressure ==\ncat\n/proc/pressure/memory\n/proc/pressure/cpu\n/proc/pressure/io\n\n" +
+				"== swap ==\ncat\n/proc/swaps\n", "", 0},
+			{"status", true, release, "measurements: manager: unavailable\n", 1},
+			{"hardware", true, "", "hardware: manager: unavailable\n", 1},
+			{"network", true, "== network state ==\n" + addresses, "network state: manager: unavailable\n", 1},
+			{"updates", true, "", "update status: manager: unavailable\n", 1},
+		} {
+			r := runner(t, fakeBins(t, nil), fakeManager{fail: tc.fail})
+			r.cfg.Platform = platform
+			out, errs, code := run(t, r, tc.line)
+			if out != tc.out || errs != tc.errs || code != tc.code {
+				t.Errorf("%q on %q (manager failing %v): %d\n%q\n%q", tc.line, platform, tc.fail, code, out, errs)
+			}
+		}
+	}
+}

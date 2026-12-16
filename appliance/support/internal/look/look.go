@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 )
@@ -53,12 +54,30 @@ type Config struct {
 	Groups   []uint32
 	// KeepGroups runs without setgroups: only for tests, which run unprivileged and as themselves; refused as root.
 	KeepGroups bool
-	// Manager answers hardware, network, updates and the measurements in status; nil: those say it isn't reachable.
+	// Manager answers hardware, network, updates and the measurements in status; nil: those say it isn't reachable. On a
+	// Whombat Home box it is box-manager, which answers the update status alone.
 	Manager Manager
 	// Timeout bounds a command that doesn't follow (default 2 min); report gets 3 times as long.
 	Timeout time.Duration
 	// Path is the PATH the commands see (default SystemBin).
 	Path string
+	// Platform is the box's platform, the first word of PlatformFile (ReadPlatform). HomeBox is a Whombat Home box,
+	// which has no manager: Look shows what it has instead (home.go). Anything else is a Whombat.
+	Platform string
+	// CPUWindow is how long Look measures the processor where no manager measures it (default 1 s).
+	CPUWindow time.Duration
+}
+
+// PlatformFile names the box's platform: "<platform> <storage mode>" on a Whombat, HomeBox on a Whombat Home box.
+const PlatformFile = "/etc/whombat/platform"
+
+// ReadPlatform is the first word of the platform file at path; "" when it can't be read (a Whombat).
+func ReadPlatform(path string) string {
+	b, err := os.ReadFile(path)
+	if f := strings.Fields(string(b)); err == nil && len(f) > 0 {
+		return f[0]
+	}
+	return ""
 }
 
 // Runner runs Look commands.
@@ -85,6 +104,9 @@ func New(cfg Config) (*Runner, error) {
 	}
 	if cfg.Path == "" {
 		cfg.Path = SystemBin
+	}
+	if cfg.CPUWindow <= 0 {
+		cfg.CPUWindow = time.Second
 	}
 	env := []string{"PATH=" + cfg.Path, "LC_ALL=C.UTF-8", "LANG=C.UTF-8", "TERM=dumb", "HOME=/var/empty",
 		"PAGER=cat", "SYSTEMD_PAGER=cat", "SYSTEMD_COLORS=0", "SYSTEMD_URLIFY=0", "COLUMNS=200"}
@@ -126,10 +148,17 @@ func (r *Runner) Run(ctx context.Context, c Command, stdout, stderr io.Writer) i
 		o.section("uptime")
 		o.run(b.Uptime)
 		o.section("release")
-		o.run(b.Cat, "/etc/whombat/platform")
+		o.run(b.Cat, PlatformFile)
 		o.run(b.Readlink, "/run/current-system")
+		if r.home() {
+			r.homeRelease(o)
+		}
 		o.section("measurements")
-		o.manager("measurements", r.hostNow)
+		if r.home() {
+			o.manager("measurements", func(context.Context) (json.RawMessage, error) { return r.homeNow(o) })
+		} else {
+			o.manager("measurements", r.hostNow)
+		}
 	case "units":
 		if c.Failed {
 			o.run(b.Systemctl, "--no-pager", "list-units", "--failed")
@@ -141,10 +170,19 @@ func (r *Runner) Run(ctx context.Context, c Command, stdout, stderr io.Writer) i
 	case "boots":
 		o.run(b.Journalctl, "--no-pager", "--list-boots")
 	case "hardware":
+		if r.home() {
+			r.homeHardware(o)
+			break
+		}
 		o.manager("hardware", r.mgr(Manager.Hardware))
 	case "network":
-		o.section("network state")
-		o.manager("network state", r.mgr(Manager.NetworkState))
+		if r.home() {
+			o.section("interfaces")
+			o.run(b.IP, "-br", "link")
+		} else {
+			o.section("network state")
+			o.manager("network state", r.mgr(Manager.NetworkState))
+		}
 		o.section("addresses")
 		o.run(b.IP, "-br", "addr")
 		o.section("routes")
@@ -166,6 +204,10 @@ func (r *Runner) Run(ctx context.Context, c Command, stdout, stderr io.Writer) i
 		// comm only: a program's arguments can hold anything, so they are never shown.
 		o.run(b.Ps, "-e", "-o", "pid,ppid,user,pcpu,pmem,rss,stat,etime,comm", "--sort=-pcpu")
 	case "updates":
+		if r.home() {
+			r.homeUpdates(o)
+			break
+		}
 		o.manager("update status", r.mgr(Manager.UpdateStatus))
 	case "report":
 		r.report(o)
@@ -185,8 +227,11 @@ func (r *Runner) report(o *out) {
 	o.section("system")
 	o.run(b.Uname, "-a")
 	o.run(b.Uptime)
-	o.run(b.Cat, "/etc/whombat/platform")
+	o.run(b.Cat, PlatformFile)
 	o.run(b.Readlink, "/run/current-system")
+	if r.home() {
+		r.homeRelease(o)
+	}
 	o.run(b.Free, "-m")
 	o.run(b.Df, "-h", "-x", "tmpfs", "-x", "devtmpfs")
 	o.run(b.Cat, "/proc/pressure/memory", "/proc/pressure/cpu", "/proc/pressure/io")
@@ -280,20 +325,7 @@ func (o *out) run(bin string, args ...string) {
 		o.fail(1)
 		return
 	}
-	cfg := o.r.cfg
-	cmd := exec.CommandContext(o.ctx, bin, args...)
-	cmd.Env = o.r.env
-	cmd.Dir = "/"
-	cmd.Stdout = o.stdout
-	cmd.Stderr = o.stderr
-	cmd.SysProcAttr = &syscall.SysProcAttr{
-		Setpgid: true,
-		Credential: &syscall.Credential{Uid: cfg.UID, Gid: cfg.GID, Groups: cfg.Groups,
-			NoSetGroups: cfg.KeepGroups},
-	}
-	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
-	cmd.WaitDelay = 2 * time.Second
-	err := cmd.Run()
+	err := o.command(bin, args, o.stdout, o.stderr).Run()
 	var ee *exec.ExitError
 	switch {
 	case err == nil:
@@ -308,6 +340,69 @@ func (o *out) run(bin string, args ...string) {
 		fmt.Fprintf(o.stderr, "can't run %s: %v\n", filepath.Base(bin), err)
 		o.fail(127)
 	}
+}
+
+// command is bin with args as the Look user: no shell, a fixed environment, no input, its own process group.
+func (o *out) command(bin string, args []string, stdout, stderr io.Writer) *exec.Cmd {
+	cfg := o.r.cfg
+	cmd := exec.CommandContext(o.ctx, bin, args...)
+	cmd.Env = o.r.env
+	cmd.Dir = "/"
+	cmd.Stdout = stdout
+	cmd.Stderr = stderr
+	cmd.SysProcAttr = &syscall.SysProcAttr{
+		Setpgid: true,
+		Credential: &syscall.Credential{Uid: cfg.UID, Gid: cfg.GID, Groups: cfg.Groups,
+			NoSetGroups: cfg.KeepGroups},
+	}
+	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+	cmd.WaitDelay = 2 * time.Second
+	return cmd
+}
+
+// maxCapture bounds what capture keeps of one command's output (the largest is a big machine's /proc/cpuinfo).
+const maxCapture = 1 << 20
+
+// capture runs one fixed binary as the Look user, as run does, and returns its output instead of showing it, so Look
+// can pick what it shows. It reads what the Look user may read and nothing more: a file's mode still decides. The error
+// is the binary's first line of errors, or why it didn't finish.
+func (o *out) capture(bin string, args ...string) ([]byte, error) {
+	if err := o.ctx.Err(); err != nil {
+		return nil, err
+	}
+	stdout, stderr := &capped{max: maxCapture}, &capped{max: 4096}
+	err := o.command(bin, args, stdout, stderr).Run()
+	switch {
+	case o.ctx.Err() != nil && errors.Is(o.ctx.Err(), context.DeadlineExceeded):
+		return nil, fmt.Errorf("%s took too long and was stopped", filepath.Base(bin))
+	case o.ctx.Err() != nil:
+		return nil, o.ctx.Err()
+	case err != nil:
+		if line, _, _ := strings.Cut(strings.TrimSpace(stderr.buf.String()), "\n"); line != "" {
+			return nil, errors.New(line)
+		}
+		return nil, fmt.Errorf("%s: %w", filepath.Base(bin), err)
+	case stdout.over:
+		return nil, fmt.Errorf("%s %s: more than %d bytes", filepath.Base(bin), strings.Join(args, " "), maxCapture)
+	}
+	return stdout.buf.Bytes(), nil
+}
+
+// capped keeps the first max bytes written to it and drops the rest, so a command never blocks on it.
+type capped struct {
+	buf  bytes.Buffer
+	max  int
+	over bool
+}
+
+func (c *capped) Write(p []byte) (int, error) {
+	if room := c.max - c.buf.Len(); len(p) > room {
+		c.buf.Write(p[:max(room, 0)])
+		c.over = true
+	} else {
+		c.buf.Write(p)
+	}
+	return len(p), nil
 }
 
 // clean replaces control characters but tab and newline with '?'.
