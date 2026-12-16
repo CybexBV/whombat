@@ -5094,7 +5094,8 @@ connected without a grant. Events answer at most 100, the oldest; `next` is then
 Look's commands run as it: it reads the journal (content-free, NX-16) and what the system shows everyone; not the
 service's state directory (0700 root), not `/persist`'s data (each service's directory is 0700 or 0750 to its own
 user), not the sockets of the runtime, the manager or this service. The manager's reads Look shows (hardware, network,
-updates, host metrics) are made by the service itself as root over the manager's socket (MG-118).
+updates, host metrics) are made by the service itself as root over the manager's socket (MG-118). On a Whombat Home
+box, which has no manager, Look reads what it shows instead as this user (`support/internal/look/home.go`, Whombat RH-24).
 
 ## NX-416 The support CA each image pins (2026-10-21; RH-05, RH-10)
 
