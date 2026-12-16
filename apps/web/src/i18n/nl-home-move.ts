@@ -30,7 +30,7 @@ export const NL_HOME_MOVE = {
   'hmi.status.hide': 'Details verbergen',
   'hmi.status.loadFailed': 'Dit kon niet worden gelezen. Probeer het opnieuw.',
   'hmi.status.why': 'Waarom',
-  'hmi.status.reading': 'Laatste meting',
+  'hmi.status.reading': 'Laatst bekende meting',
   'hmi.status.controls': 'Bediening',
   'hmi.status.filters': 'Toon',
   'hmi.compat.pause': 'Pauzeren',

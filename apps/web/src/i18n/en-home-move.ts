@@ -30,7 +30,7 @@ export const EN_HOME_MOVE = {
   'hmi.status.hide': 'Hide details',
   'hmi.status.loadFailed': 'This couldn’t be read. Try again.',
   'hmi.status.why': 'Why',
-  'hmi.status.reading': 'Last reading',
+  'hmi.status.reading': 'Last known reading',
   'hmi.status.controls': 'Controls',
   'hmi.status.filters': 'Show',
   'hmi.compat.pause': 'Pause it',

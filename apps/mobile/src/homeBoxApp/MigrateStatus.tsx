@@ -25,7 +25,16 @@ import { HomeCard, HomeCardHead, HomeSmallButton } from '../screens/homeBox/part
 import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
 import { tint } from '../ui/glanceColors';
-import { Check, ChevronDown, ChevronUp, Lightbulb, ListChecks, Pause, TriangleAlert } from '../ui/icons';
+import {
+  Check,
+  ChevronDown,
+  ChevronUp,
+  History,
+  Lightbulb,
+  ListChecks,
+  Pause,
+  TriangleAlert,
+} from '../ui/icons';
 import { Button } from '../ui/primitives';
 import { Touchable } from '../ui/Touchable';
 import { MoveAsk } from './MoveQuestion';
@@ -145,6 +154,21 @@ export function StatusScreen({
         </HomeCard>
       ) : (
         <>
+          <View
+            testID="home-move-in-evidence"
+            style={{
+              flexDirection: 'row',
+              gap: 10,
+              padding: 12,
+              borderRadius: 12,
+              backgroundColor: theme.colors.sf2,
+            }}
+          >
+            <History size={16} color={theme.colors.mut} strokeWidth={1.75} style={{ marginTop: 1 }} />
+            <Text size={13.5} lh={1.45} color={theme.colors.ink2} style={{ flex: 1 }}>
+              {view.evidence}
+            </Text>
+          </View>
           <HomeCard>
             <View style={{ padding: 16, gap: 8 }} testID="home-move-in-summary">
               <Text size={12.5} lh={1.4} color={theme.colors.mut}>
@@ -431,6 +455,11 @@ function Compatibility({
         <Text size={13} lh={1.45} color={theme.colors.mut}>
           {c.state}
         </Text>
+        {c.renew ? (
+          <Text size={13} lh={1.45} color={theme.colors.mut} testID="home-move-in-compatibility-renew">
+            {c.renew}
+          </Text>
+        ) : null}
         {c.why ? (
           <View style={{ flexDirection: 'row', gap: 8 }}>
             <TriangleAlert size={14} color={theme.colors.warnText} strokeWidth={2} style={{ marginTop: 3 }} />
@@ -451,6 +480,9 @@ function Compatibility({
             </Text>
             <Text size={14} lh={1.5} color={theme.colors.ink2}>
               {c.ask.line}
+            </Text>
+            <Text size={13.5} lh={1.45} color={theme.colors.ink2}>
+              {c.ask.renew}
             </Text>
             <Button label={c.ask.yes} busy={busy} onPress={() => onSet(true)} />
             <Button label={c.ask.no} variant="secondary" disabled={busy} onPress={() => onAsk(false)} />

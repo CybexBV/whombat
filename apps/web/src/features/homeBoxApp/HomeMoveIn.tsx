@@ -10,12 +10,14 @@ import { homeSetupWords } from '@whombat/client/home-box';
 import {
   fillWords,
   type HomeFolderChoice,
+  type HomeMoveInNotCopiedView,
   type HomeMoveInStartsResult,
   type HomeMoveInStartsView,
   homeAppErrorText,
   homeFolderCombinedRetryText,
   homeFolderProblemText,
   homeFolderStageText,
+  homeMoveInNotCopiedForAsk,
   homeMoveInSpoken,
   homeMoveInStartsDone,
   homeMoveInStartsView,
@@ -28,8 +30,18 @@ import {
   useHomeBringInFolder,
   useHomeMoveInStarts,
 } from '@whombat/client/home-box-app/react';
-import { Check, FolderOpen, LayoutDashboard, Sparkle, Star, TriangleAlert, Users } from 'lucide-react';
-import { type ReactNode, useEffect, useId, useMemo, useSyncExternalStore } from 'react';
+import {
+  Check,
+  ChevronDown,
+  ChevronUp,
+  FolderOpen,
+  LayoutDashboard,
+  Sparkle,
+  Star,
+  TriangleAlert,
+  Users,
+} from 'lucide-react';
+import { type ReactNode, useEffect, useId, useMemo, useState, useSyncExternalStore } from 'react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { useToast } from '../../components/Toast';
@@ -549,8 +561,9 @@ function StartsFoot({
 }
 
 /**
- * Copying is done: how it went, the person's familiar start shown at once with Open it now, and dashboard help where
- * the layout is known. The rest of the move waits for Check the rest.
+ * Copying is done: how it went, the person's familiar start shown at once with Open it now, what each copy left out
+ * (folded, each part and why), and dashboard help where the layout is known. The rest of the move waits for Check the
+ * rest.
  */
 function StartsDone({
   ctx,
@@ -608,7 +621,7 @@ function StartsDone({
                   layout={{
                     pages: shown.out.dashboard.pages,
                     madeBy: shown.out.dashboard.madeBy,
-                    notCopied: shown.out.notCopied,
+                    notCopied: homeMoveInNotCopiedForAsk(shown.out.notCopied),
                   }}
                 />
                 <Link
@@ -637,6 +650,24 @@ function StartsDone({
             {t('hmi.starts.openNow')}
           </Link>
         ) : null}
+        {done.notCopied.length > 0 ? (
+          <section className={m.card} data-home-move-in-left-out="">
+            <div className={m.ch}>
+              <div>
+                <h3>{mw.starts.leftOut.title}</h3>
+                <small>{mw.starts.leftOut.sub}</small>
+              </div>
+            </div>
+            {done.notCopied.map((copy) => (
+              <LeftOut
+                key={copy.dashboard}
+                copy={copy}
+                show={mw.starts.leftOut.show}
+                hide={mw.starts.leftOut.hide}
+              />
+            ))}
+          </section>
+        ) : null}
         {shown || start ? <StartCompatibility ctx={ctx} /> : null}
         {improve ? (
           <p className={m.rnote} data-home-move-in-ai-next="">
@@ -646,6 +677,44 @@ function StartsDone({
         ) : null}
       </div>
       <StartsFoot ctx={ctx} primary={{ label: t('hmi.starts.next'), onClick: () => onNext(improve) }} />
+    </div>
+  );
+}
+
+/**
+ * One copy and what it left out, folded: its name, who sees it and how much stayed behind; opened, each part as Home
+ * Assistant names it and why. Names are the home's own data, shown as text only.
+ */
+function LeftOut({ copy, show, hide }: { copy: HomeMoveInNotCopiedView; show: string; hide: string }) {
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  return (
+    <div className={x.row} data-home-move-in-left-out-copy={copy.dashboard}>
+      <button
+        type="button"
+        className={x.rowHead}
+        aria-expanded={open}
+        aria-controls={`${id}-parts`}
+        onClick={() => setOpen((v) => !v)}
+      >
+        <span className={m.tx}>
+          <b>{copy.name}</b>
+          <small>{copy.summary}</small>
+        </span>
+        <Chip tone="plain">{copy.who}</Chip>
+        <span className={x.toggle}>{open ? hide : show}</span>
+        <Icon icon={open ? ChevronUp : ChevronDown} size={16} />
+      </button>
+      <ul className={x.parts} id={`${id}-parts`} hidden={!open} aria-label={copy.summary}>
+        {copy.items.map((part, i) => (
+          // biome-ignore lint/suspicious/noArrayIndexKey: one card may be left out twice for different reasons
+          <li key={`${part.what}-${i}`} className={x.part} data-home-move-in-left-out-part={part.why}>
+            <span className={x.what}>{part.what}</span>
+            <span className={x.why}>{part.reason}</span>
+          </li>
+        ))}
+        {copy.more ? <li className={x.partMore}>{copy.more}</li> : null}
+      </ul>
     </div>
   );
 }

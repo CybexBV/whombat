@@ -251,6 +251,9 @@ describe.each<Theme>(['light', 'dark'])('The familiar move-in on the phone, %s',
         screen.texts().some((x) => x.startsWith('Read from Home Assistant and its folder at')),
       );
       await until(screen, () => screen.buttons().some((b) => /^Bring in \d+ devices?$/.test(b.label)));
+      // The start screens come next, so dashboards aren't said to stay behind in Home Assistant.
+      expect(screen.texts()).toContain(MW.sources.rest);
+      expect(screen.texts()).not.toContain(W.bringIn.rest);
       await press(screen, (l) => /^Bring in \d+ devices?$/.test(l));
 
       expect(await fake.session.call('migration.status', {})).toMatchObject({
@@ -308,6 +311,8 @@ describe.each<Theme>(['light', 'dark'])('The familiar move-in on the phone, %s',
       await until(screen, () => hasId(screen, 'home-move-in-summary'));
       expect(screen.texts()).toContain(MW.status.title);
       expect(hasId(screen, 'home-move-in-count-connected')).toBe(true);
+      // What it says of Home Assistant is what Bring in saw: nothing here is read from it again.
+      expect(screen.texts()).toContain(MW.status.evidence);
       // Off until the owner reads what it does and says yes.
       await until(screen, () => hasId(screen, 'home-move-in-compatibility'));
       expect(screen.texts()).toEqual(
@@ -316,7 +321,9 @@ describe.each<Theme>(['light', 'dark'])('The familiar move-in on the phone, %s',
       expect(hasId(screen, 'home-move-in-compatibility-ask')).toBe(false);
       await press(screen, MW.compatibility.ask.yes);
       await until(screen, () => hasId(screen, 'home-move-in-compatibility-ask'));
-      expect(screen.texts()).toContain(MW.compatibility.ask.line);
+      expect(screen.texts()).toEqual(
+        expect.arrayContaining([MW.compatibility.ask.line, MW.compatibility.renew]),
+      );
       const status = async () =>
         (await fake.session.call('migration.status', {})) as { compatibility: { enabled: boolean } };
       expect((await status()).compatibility.enabled).toBe(false);
@@ -372,6 +379,33 @@ describe.each<Theme>(['light', 'dark'])('The familiar move-in on the phone, %s',
 });
 
 describe('The familiar move-in, from the start screens', () => {
+  it('folds what each copy left out, and opens it for each part and why', async () => {
+    const { here, device } = hereFor('owner', 'rooms');
+    const screen = await draw('light', here, device, <Moving first="starts" />);
+    try {
+      await until(screen, () => screen.buttons().some((b) => /^Copy \d+ dashboards?$/.test(b.label)));
+      await press(screen, (l) => /^Copy \d+ dashboards?$/.test(l));
+      await until(screen, () => screen.texts().includes(MW.starts.leftOut.title));
+      const toggle = () =>
+        screen
+          .all('Pressable')
+          .find((n) => String(n.props.accessibilityLabel ?? '').startsWith('Wall tablet, '));
+      expect(String(toggle()?.props.accessibilityLabel)).toContain(MW.starts.onlyYou);
+      expect(toggle()?.props.accessibilityState?.expanded).toBe(false);
+      expect(screen.texts()).toContain(MW.starts.leftOut.count(7));
+      expect(screen.texts()).not.toContain('custom:weather-radar-card');
+      await act(async () => {
+        toggle()?.props.onPress?.({});
+      });
+      await screen.settle();
+      expect(toggle()?.props.accessibilityState?.expanded).toBe(true);
+      expect(screen.texts()).toContain('custom:weather-radar-card');
+      expect(ids(screen).filter((id) => id.startsWith('home-move-in-left-out-part-'))).toHaveLength(7);
+    } finally {
+      await screen.unmount();
+    }
+  }, 20_000);
+
   it('opens Sort it out with only the dashboards ticked when the person wants the copy improved', async () => {
     const { here, device } = hereFor('owner', 'rooms');
     const screen = await draw('light', here, device, <Moving first="starts" />);
@@ -401,6 +435,7 @@ describe('The familiar move-in, from the start screens', () => {
       await until(screen, () => screen.texts().includes(W.bringIn.h1));
       await until(screen, () => screen.buttons().some((b) => /^Bring in \d+ devices?$/.test(b.label)));
       expect(hasId(screen, 'home-move-in-sources')).toBe(false);
+      expect(screen.texts()).toContain(W.bringIn.rest);
       expect(screen.texts()).not.toContain(t('homeMoveIn.from.title'));
     } finally {
       await screen.unmount();

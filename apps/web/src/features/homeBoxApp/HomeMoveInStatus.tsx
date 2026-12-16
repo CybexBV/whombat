@@ -17,7 +17,15 @@ import {
   homeMoveInWords,
 } from '@whombat/client/home-box-app';
 import { useHomeMoveInCompatibility, useHomeMoveInStatus } from '@whombat/client/home-box-app/react';
-import { ChevronDown, ChevronLeft, ChevronUp, ClipboardList, Lightbulb, TriangleAlert } from 'lucide-react';
+import {
+  ChevronDown,
+  ChevronLeft,
+  ChevronUp,
+  ClipboardList,
+  History,
+  Lightbulb,
+  TriangleAlert,
+} from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
@@ -127,6 +135,10 @@ export function MoveInStatus({ ctx, onBack }: { ctx: Ctx; onBack: () => void }) 
           </section>
         ) : (
           <>
+            <p className={m.rnote} data-home-move-in-evidence="">
+              <Icon icon={History} size={15} />
+              <span>{view.evidence}</span>
+            </p>
             <Summary view={view} filter={filter} onFilter={setFilter} t={t} />
             <Readiness view={view} onAct={run} />
             <Compatibility ctx={ctx} view={view.compatibility} asking={asking} onAsk={setAsking} />
@@ -315,6 +327,11 @@ function Compatibility({
       </div>
       <div className={x.compatState}>
         <p>{view.line}</p>
+        {view.renew ? (
+          <p className={m.footNote} data-home-move-in-compat-renew="">
+            {view.renew}
+          </p>
+        ) : null}
         {view.why ? (
           <p className={cx(m.rnote, m.rnoteWarn)} data-home-move-in-compat-why={view.whyCode ?? ''}>
             <Icon icon={TriangleAlert} size={15} />
@@ -354,6 +371,7 @@ function Compatibility({
         <div>
           <p className={m.dlgText}>{view.ask.line}</p>
           <p className={m.dlgText}>{view.line}</p>
+          <p className={m.dlgText}>{view.ask.renew}</p>
           <div className={m.dacts}>
             <button type="button" className={cx(m.btn, m.lg)} onClick={() => onAsk(false)}>
               {view.ask.no}

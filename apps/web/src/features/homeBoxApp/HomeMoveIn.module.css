@@ -459,6 +459,53 @@
   padding-left: 18px;
 }
 
+/* What a copy left out: folded like a thing's details, each part as the dashboards reference's Not copied rows. */
+.toggle {
+  flex: none;
+  color: var(--ink2);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.parts {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.parts[hidden] {
+  display: none;
+}
+
+.part {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
+  gap: 4px 18px;
+  padding: 11px 20px;
+  border-top: 1px solid var(--line);
+  align-items: start;
+}
+
+.what {
+  overflow-wrap: anywhere;
+  color: var(--mut);
+  font: 12px var(--font-mono);
+  line-height: 1.5;
+}
+
+.why {
+  color: var(--ink2);
+  font-size: 13.5px;
+  line-height: 1.45;
+}
+
+.partMore {
+  padding: 11px 20px;
+  border-top: 1px solid var(--line);
+  color: var(--mut);
+  font-size: 13px;
+}
+
 .more {
   display: flex;
   justify-content: center;
@@ -508,6 +555,14 @@
 
   .detail {
     padding-left: 20px;
+  }
+
+  .part {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .toggle {
+    display: none;
   }
 
   .dl {

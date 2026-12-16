@@ -5,9 +5,9 @@
  * wait for) with Choose, Home's card and Settings' row saying so. The design references have no screen of their own for
  * these, so each screen's parts that share the references' language are measured against the closest screen there:
  * the wizard's head, cards and foot against Bring in and Rooms and devices, Shadow's head and its Nothing was sent
- * against Shadow on day 7 (docs/design-handoff/home-migrate), the done banner against Brought in and a light card
- * against Lights (docs/design-handoff/home-dashboards). Each screen is also written to `tmp/visual/home-move-in/` to
- * look at.
+ * against Shadow on day 7 (docs/design-handoff/home-migrate), the done banner and what a copy left out against Brought
+ * in and its Not copied list, and a light card against Lights (docs/design-handoff/home-dashboards). Each screen is
+ * also written to `tmp/visual/home-move-in/` to look at.
  */
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -232,6 +232,21 @@ for (const theme of THEMES) {
       ['Check the rest', '.wz-foot .btn.lg.pri', `${DONE} [data-home-migrate-continue]`, PRIMARY],
     ]);
     await shot(page, `starts-done-${theme}`);
+    // What the copy left out, opened: each part as the reference's Not copied rows.
+    const left = `${DONE} [data-home-move-in-left-out]`;
+    const part = `${left} li[data-home-move-in-left-out-part]`;
+    await page.locator(`${left} button[aria-expanded]`).first().click();
+    await page.locator(part).first().waitFor();
+    await settle(page, 100);
+    await compare(mock, page, [
+      ['not copied', '.card:has(.nc)', left, SURFACE],
+      ['its title', '.card:has(.nc) .ch h3', `${left} h3`, [...TYPE, 'letter-spacing']],
+      ['its line', '.card:has(.nc) .ch small', `${left} h3 + small`, TYPE],
+      ['a part', '.nc', part, [...PAD, 'column-gap', 'border-top-color']],
+      ['its name', '.nc .mono', `${part} > span:first-child`, TYPE],
+      ['its reason', '.nc .why', `${part} > span:last-child`, [...TYPE, 'line-height']],
+    ]);
+    await shot(page, `starts-done-left-out-${theme}`, left);
   });
 
   test(`where each thing stands (${theme})`, async ({ page, context }) => {
@@ -419,4 +434,8 @@ test('the start screen in Dutch (light)', async ({ page }) => {
   await page.locator('[data-home-move-in-familiar]').waitFor();
   await settle(page);
   await shot(page, 'starts-done-nl');
+  await page.locator('[data-home-move-in-left-out] button[aria-expanded]').first().click();
+  await page.locator('[data-home-move-in-left-out-part]').first().waitFor();
+  await settle(page, 100);
+  await shot(page, 'starts-done-left-out-nl', '[data-home-move-in-left-out]');
 });

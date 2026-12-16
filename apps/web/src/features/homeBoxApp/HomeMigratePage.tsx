@@ -40,6 +40,7 @@ import {
   homeMigrationSpoken,
   homeMoveAiShown,
   homeMoveAiWaiting,
+  homeMoveInBringInView,
   homeMoveInSourcesView,
   homeMoveInSpoken,
   type Migration,
@@ -915,9 +916,11 @@ function BringInStep({
   const choice = fromFolder ? folder.choices.find((c) => c.key === from.key) : undefined;
   const shown = fromFolder ? folder.read.data : preview.data;
   const reading = preview.isPending || folder.read.isPending;
-  const view: HomeMigrateBringInView | null = shown
+  const asRead = shown
     ? homeMigrateBringInView(shown as Parameters<typeof homeMigrateBringInView>[0], o)
     : null;
+  // With the start screens next (2.22), dashboards aren't what stays behind in Home Assistant.
+  const view: HomeMigrateBringInView | null = asRead && onBrought ? homeMoveInBringInView(asRead, o) : asRead;
   const sources = onBrought && shown ? homeMoveInSourcesView(shown as never, o) : null;
   // What it read: the values and, from 2.22, which sources it read them from.
   const readLine =

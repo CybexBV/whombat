@@ -11,6 +11,7 @@ import {
   homeFolderStageText,
   homeMigrateBringInView,
   homeMigrateProblemText,
+  homeMoveInBringInView,
   homeMoveInSourcesView,
   homeMoveInWords,
   type Migration,
@@ -201,7 +202,8 @@ export function BringInSourcesStep({
   };
   const data = shown === 'folder' ? folder.read.data : preview.data;
   const reading = preview.isPending || folder.read.isPending;
-  const view = data && !reading ? homeMigrateBringInView(data, o) : null;
+  // The start screens come next, so dashboards aren't what stays behind in Home Assistant.
+  const view = data && !reading ? homeMoveInBringInView(homeMigrateBringInView(data, o), o) : null;
   const sources = data && !reading ? homeMoveInSourcesView(data, o) : null;
   const chosen = choiceOf(source);
   const stage = folder.stage && chosen ? homeFolderStageText(folder.stage, chosen.whombat, o.locale) : null;

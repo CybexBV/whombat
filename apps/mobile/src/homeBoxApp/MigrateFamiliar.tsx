@@ -9,9 +9,11 @@
 import {
   fillWords,
   type HomeMoveInLayout,
+  type HomeMoveInNotCopiedView,
   type HomeMoveInStartsResult,
   homeMigrateStopped,
   homeMoveAiOffer,
+  homeMoveInNotCopiedForAsk,
   homeMoveInStartsDone,
   homeMoveInStartsView,
   homeMoveInWords,
@@ -32,10 +34,20 @@ import { HomeCard, HomeCardHead, HomeLinkRow, HomeSmallButton } from '../screens
 import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
 import { tint } from '../ui/glanceColors';
-import { ArrowLeftRight, Check, LayoutGrid, ListChecks, ShieldCheck, Sparkle } from '../ui/icons';
+import {
+  ArrowLeftRight,
+  Check,
+  ChevronDown,
+  ChevronUp,
+  LayoutGrid,
+  ListChecks,
+  ShieldCheck,
+  Sparkle,
+} from '../ui/icons';
 import { Button } from '../ui/primitives';
 import { RadioCards } from '../ui/radioCards';
 import { switchColors } from '../ui/switchColors';
+import { Touchable } from '../ui/Touchable';
 import { StartCompatibility } from './MigrateStatus';
 import { MoveAsk } from './MoveQuestion';
 import { Kicker, type MoveCtx, MoveFrame, MoveTitle } from './migrateFrame';
@@ -384,8 +396,9 @@ function ToggleRow({
 }
 
 /**
- * After copying: how many, what didn't come over, and the start to open now, before any longer check. Help to make it
- * more like the old one goes from its shape alone, and Improve goes on to the AI's consent step.
+ * After copying: how many, what didn't come over (each copy folded, opened for each part and why), and the start to
+ * open now, before any longer check. Help to make it more like the old one goes from its shape and the reasons alone,
+ * and Improve goes on to the AI's consent step.
  */
 function StartsDone({
   ctx,
@@ -464,13 +477,21 @@ function StartsDone({
           ))}
         </View>
       </View>
+      {done.notCopied.length > 0 ? (
+        <HomeCard>
+          <HomeCardHead title={mw.starts.leftOut.title} sub={mw.starts.leftOut.sub} />
+          {done.notCopied.map((c) => (
+            <LeftOut key={c.dashboard} copy={c} show={mw.starts.leftOut.show} hide={mw.starts.leftOut.hide} />
+          ))}
+        </HomeCard>
+      ) : null}
       {copy ? (
         <MoveAsk
           start={{ kind: 'dashboard' }}
           layout={{
             pages: copy.out.dashboard.pages,
             madeBy: copy.out.dashboard.madeBy,
-            notCopied: copy.out.notCopied,
+            notCopied: homeMoveInNotCopiedForAsk(copy.out.notCopied),
             ...(read.data ? { missing: read.data.missing.length } : {}),
           }}
         />
@@ -498,6 +519,86 @@ function StartsDone({
         </View>
       </HomeCard>
     </MoveFrame>
+  );
+}
+
+/**
+ * One copy and what it left out, folded: its name, who sees it and how much stayed behind; opened, each part as Home
+ * Assistant names it and why. Names are the home's own data, shown as text only.
+ */
+function LeftOut({ copy, show, hide }: { copy: HomeMoveInNotCopiedView; show: string; hide: string }) {
+  const theme = useTheme();
+  const [open, setOpen] = useState(false);
+  const Chevron = open ? ChevronUp : ChevronDown;
+  return (
+    <View
+      style={{ borderTopWidth: 1, borderTopColor: theme.colors.line }}
+      testID={`home-move-in-left-out-${copy.dashboard}`}
+    >
+      <Touchable
+        onPress={() => setOpen(!open)}
+        feedback="wash"
+        accessibilityRole="button"
+        accessibilityState={{ expanded: open }}
+        accessibilityLabel={[copy.name, copy.who, copy.summary, open ? hide : show].join(', ')}
+        style={{
+          flexDirection: 'row',
+          alignItems: 'center',
+          gap: 10,
+          minHeight: 56,
+          paddingHorizontal: 16,
+          paddingVertical: 10,
+        }}
+      >
+        <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+          <Text size={14.5} weight={600} numberOfLines={1}>
+            {copy.name}
+          </Text>
+          <Text size={12.5} color={theme.colors.mut}>
+            {copy.summary}
+          </Text>
+        </View>
+        <MoveChip tone="plain" text={copy.who} />
+        <Chevron size={16} color={theme.colors.mut} />
+      </Touchable>
+      {open
+        ? copy.items.map((part, i) => (
+            <View
+              // biome-ignore lint/suspicious/noArrayIndexKey: one card may be left out twice for different reasons
+              key={`${part.what}-${i}`}
+              testID={`home-move-in-left-out-part-${part.why}`}
+              style={{
+                paddingHorizontal: 16,
+                paddingVertical: 11,
+                gap: 3,
+                borderTopWidth: 1,
+                borderTopColor: theme.colors.line,
+              }}
+            >
+              <Text size={13} mono>
+                {part.what}
+              </Text>
+              <Text size={13} lh={1.4} color={theme.colors.mut}>
+                {part.reason}
+              </Text>
+            </View>
+          ))
+        : null}
+      {open && copy.more ? (
+        <Text
+          size={13}
+          color={theme.colors.mut}
+          style={{
+            paddingHorizontal: 16,
+            paddingVertical: 11,
+            borderTopWidth: 1,
+            borderTopColor: theme.colors.line,
+          }}
+        >
+          {copy.more}
+        </Text>
+      ) : null}
+    </View>
   );
 }
 

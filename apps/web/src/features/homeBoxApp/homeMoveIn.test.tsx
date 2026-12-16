@@ -9,7 +9,7 @@ import { createMemoryHistory, createRootRoute, createRouter, RouterProvider } fr
 import { render, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useHomeOverview } from '@whombat/client/home-box/react';
-import { homeMigrateWords } from '@whombat/client/home-box-app';
+import { homeMigrateWords, homeMoveInWords } from '@whombat/client/home-box-app';
 import type { FakeMigrationScenario } from '@whombat/client/home-box-app/fake';
 import { FAKE_DASHBOARD_IDS } from '@whombat/client/home-box-app/fake';
 import { useHomeBoxQueryClient } from '@whombat/client/home-box-app/react';
@@ -27,6 +27,7 @@ import { HomeMigrateCard } from './HomeMigrateParts';
 
 const O = { locale: 'en', timeZone: 'Europe/Amsterdam' };
 const W = homeMigrateWords('en');
+const MW = homeMoveInWords('en');
 
 function services(
   as: 'owner' | 'admin' | 'member',
@@ -136,6 +137,23 @@ describe('the start screens', () => {
     expect(open.getAttribute('href')).not.toContain('/dashboards/');
     expect(document.querySelector('[data-home-move-in="starts-done"] [role="status"]')).not.toBeNull();
 
+    // What the copy left out, folded until the owner opens it: each part as Home Assistant names it, and why.
+    const left = await found('[data-home-move-in-left-out-copy]');
+    const toggle = left.querySelector('button[aria-expanded]') as HTMLButtonElement;
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    const parts = document.getElementById(toggle.getAttribute('aria-controls') ?? '');
+    expect(parts?.hidden).toBe(true);
+    expect(left.textContent).toContain(MW.starts.onlyYou);
+    await user.click(toggle);
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    expect(parts?.hidden).toBe(false);
+    const listed = left.querySelectorAll('[data-home-move-in-left-out-part]');
+    expect(listed.length).toBe(7);
+    expect(left.textContent).toContain(MW.starts.leftOut.count(7));
+    expect(left.textContent).toContain('custom:weather-radar-card');
+    await user.click(toggle);
+    expect(parts?.hidden).toBe(true);
+
     await found('[data-home-move-in-compat="off"]');
     await user.click(await enabled('[data-home-move-in-compat-on]'));
     await user.click(await enabled('[data-home-move-in-compat-yes]'));
@@ -192,6 +210,8 @@ describe('where each thing stands', () => {
     migrate('owner', 'choose', '/?status=true');
     await found('[data-home-move-in-summary]');
     await found('[data-home-move-in-row]');
+    // What it says of Home Assistant is what Bring in saw: nothing here is read from it again.
+    expect((await found('[data-home-move-in-evidence]')).textContent).toBe(MW.status.evidence);
     const all = document.querySelectorAll('[data-home-move-in-row]').length;
 
     await user.click(await found('[data-home-move-in-state="native"]'));
@@ -211,11 +231,14 @@ describe('where each thing stands', () => {
     expect(head.getAttribute('aria-expanded')).toBe('true');
     expect(document.getElementById(head.getAttribute('aria-controls') ?? '')).not.toBeNull();
 
-    // Off by default; the switch asks first, and No sends nothing.
+    // Off by default; the switch asks first, says when it asks again, and No sends nothing.
     await found('[data-home-move-in-compat="off"]');
     await user.click(await found('[data-home-move-in-compat-on]'));
-    await user.click(await enabled('[data-home-move-in-compat-yes]'));
+    const yes = await enabled('[data-home-move-in-compat-yes]');
+    expect(yes.closest('[role="dialog"]')?.textContent).toContain(MW.compatibility.renew);
+    await user.click(yes);
     await found('[data-home-move-in-compat="on"]');
+    expect((await found('[data-home-move-in-compat-renew]')).textContent).toBe(MW.compatibility.renew);
     // Pause is one press, without a question.
     await user.click(await enabled('[data-home-move-in-compat-off]'));
     await found('[data-home-move-in-compat="off"]');
@@ -392,6 +415,10 @@ describe('Bring in from a Whombat’s folder', () => {
     expect(document.querySelector('[data-home-move-in-from-files]')).toBeNull();
     await user.click(await enabled('[data-home-move-in-read]'));
     await found('[data-home-move-in-from-files] li');
+    // The start screens come next, so dashboards aren't said to stay behind in Home Assistant.
+    const left = await found('[data-home-migrate-group="left"]');
+    expect(left.textContent).toContain(MW.sources.rest);
+    expect(left.textContent).not.toContain(W.bringIn.rest);
   });
 });
 
