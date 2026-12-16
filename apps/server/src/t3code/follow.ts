@@ -61,7 +61,6 @@ import {
   t3WatchColumns,
   t3Watches,
 } from '../db/schema/index';
-import { SUBAGENT_MARK, subagentRules } from '../delegate/briefs';
 import { delegationOriginOfTask } from '../delegate/reads';
 import { agentBriefOf, promptOptionsOf } from '../domain/agent-brief';
 import { notifyForMessage } from '../domain/message-notify';
@@ -80,6 +79,7 @@ import { recordLaunchAnswered, retryCommit } from './launches';
 import { PERSON_WORDS_MARK, personWordsOfTurn, withPersonWords } from './person-words';
 import { projectIdOf, repoOfProject } from './project-repo';
 import { postJobResult } from './result';
+import { SUBAGENT_MARK, subagentRules } from './subagents';
 import { launchTitle, seenOfCall } from './threads';
 import { replyTiming, resultTiming } from './timing';
 

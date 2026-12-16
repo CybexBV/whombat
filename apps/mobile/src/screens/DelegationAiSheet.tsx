@@ -19,7 +19,7 @@ import {
 import type { CouncilProviderOption, DelegationAi, DelegationModelsResponse } from '@whombat/core';
 import { useState } from 'react';
 import { ActivityIndicator, ScrollView, View } from 'react-native';
-import { delegationAiModelRows } from '../data/delegation';
+import { delegationAiModelRows } from '../data/delegationAi';
 import { useI18n } from '../i18n';
 import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';

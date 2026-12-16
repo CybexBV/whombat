@@ -41,11 +41,11 @@ import {
   plans,
   runs,
 } from '../db/schema/index';
-import { DEFAULT_PLAN_TEXT } from '../domain/card-move';
 import { postMessage } from '../domain/messages';
 import { projectSteps } from '../domain/plan-follow';
 import {
   commandWriter,
+  DEFAULT_PLAN_TEXT,
   lockPlanRow,
   newStep,
   type PlanRow,

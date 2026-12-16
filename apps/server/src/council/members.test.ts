@@ -1,13 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import {
-  automaticSeats,
-  chatSeat,
-  chosenAi,
-  pickSeats,
-  providerOptions,
-  providersOf,
-  t3CouncilSeats,
-} from './members';
+import { providersOf } from '../t3code/providers';
+import { automaticSeats, chatSeat, pickSeats, t3CouncilSeats } from './members';
 
 /** T3 Code's `orchestrator_capabilities`, as John's 0.1.7 answers it (trimmed). */
 const CAPABILITIES = {
@@ -160,11 +153,6 @@ describe('who sits on a council', () => {
     const pick = automaticSeats(all);
     expect(pick.ok && pick.seats.map((s) => s.model)).toEqual(['claude-opus-5-5', 'gemini-4-neon']);
     expect(pick.ok && pick.seats[1]?.options).toEqual([{ id: 'thought_level', value: 'xhigh' }]);
-    // Its thought level reads as its thinking in Settings too.
-    expect(providerOptions(all).at(-1)?.models[1]).toMatchObject({
-      efforts: ['low', 'high', 'xhigh'],
-      defaultEffort: 'high',
-    });
   });
 
   it('seats GPT 6.2 Sol for Codex once T3 Code has it, wherever Codex lists it', () => {
@@ -227,47 +215,5 @@ describe('who sits on a council', () => {
     const asked = pickSeats(providers, [{ provider: 'Codex' }, { provider: 'Claude' }, { provider: 'Grok' }]);
     expect(asked.ok).toBe(true);
     expect(asked.ok && asked.notes.join(' ')).toMatch(/Grok/);
-  });
-
-  it('lists only what T3 Code can run now for Settings: models with their efforts and defaults', () => {
-    const options = providerOptions(providers);
-    expect(options.map((p) => p.id)).toEqual(['codex', 'claudeAgent', 'muse']);
-    expect(options[0]?.models[0]).toMatchObject({
-      id: 'gpt-6.1-sol',
-      label: 'GPT 6.1 Sol',
-      efforts: ['low', 'high', 'xhigh', 'max'],
-    });
-  });
-
-  it('says which models have a fast tier, and whether it is on unless chosen', () => {
-    const options = providerOptions(providers);
-    expect(options[0]?.models.map((m) => m.fast)).toEqual([true, null]);
-    expect(options[1]?.models[0]?.fast).toBe(false);
-  });
-
-  it('takes a task’s AI the person chose, with only the options they chose', () => {
-    expect(
-      chosenAi(providers, { provider: 'codex', model: 'gpt-6.1-sol', effort: 'high', fast: false }),
-    ).toEqual({
-      provider: 'codex',
-      model: 'gpt-6.1-sol',
-      modelLabel: 'GPT 6.1 Sol',
-      options: [
-        { id: 'reasoningEffort', value: 'high' },
-        { id: 'serviceTier', value: 'default' },
-      ],
-    });
-    expect(
-      chosenAi(providers, { provider: 'claudeAgent', model: 'claude-opus-5-5', effort: null, fast: true })
-        ?.options,
-    ).toEqual([{ id: 'fastMode', value: true }]);
-    expect(
-      chosenAi(providers, { provider: 'codex', model: 'gpt-6-astra', effort: null, fast: null })?.options,
-    ).toEqual([]);
-    // A model T3 Code can't run, or an effort it doesn't take: refused.
-    expect(chosenAi(providers, { provider: 'codex', model: 'gpt-5', effort: null, fast: null })).toBeNull();
-    expect(
-      chosenAi(providers, { provider: 'codex', model: 'gpt-6.1-sol', effort: 'ultra', fast: null }),
-    ).toBeNull();
   });
 });

@@ -11,7 +11,6 @@ import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { decideApproval } from '../commands/approvals';
 import { startT3Code, type T3CodeStub } from '../connections/testing/t3code-stub';
-import { councilConnection } from '../council/run';
 import {
   codeProjectThreads,
   councils,
@@ -25,6 +24,7 @@ import { buildDispatchContext } from '../runtime/context';
 import { IDS } from '../seed/test-world';
 import { PLAN_WAIT_MARKER } from '../t3code/brief';
 import { resolveProjectTitle } from '../t3code/live';
+import { managedT3Connection } from '../t3code/providers';
 import { setConnectionKeys } from '../test/connections';
 import { useTestServer } from '../test/harness';
 import { mcpClient } from '../test/mcp';
@@ -383,7 +383,7 @@ describe('a council nobody named members for', () => {
 });
 
 it('shares the project list with the picker, job and finish settings in either order', async () => {
-  const conn = await councilConnection(db(), t.burrowId);
+  const conn = await managedT3Connection(db(), t.burrowId);
   if (!conn) throw new Error('no connection');
   for (const liveFirst of [true, false]) {
     forgetConnectionReads(t.services, conn.id);

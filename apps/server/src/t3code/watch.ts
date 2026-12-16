@@ -71,7 +71,6 @@ import { githubScope } from '../managed/providers/github-adapter';
 import { projectCouncilIds } from '../projects/councils';
 import { projectsPass } from '../projects/sweep';
 import type { Services } from '../services';
-import { withoutReviewEvidence } from '../software/review-evidence';
 import { rarelyRead, webUrl } from '../things/kinds/business/common';
 import {
   callT3,
@@ -120,6 +119,7 @@ import {
 } from './progress';
 import { sameProgress } from './pull-requests';
 import { type JobReport, reportOf } from './result';
+import { withoutReviewEvidence } from './review-evidence';
 import { keepReviews } from './reviews';
 import { settleLater, T3_SETTLE_QUIET_MS } from './settle';
 import { settleQuietThreads } from './settle-quiet';

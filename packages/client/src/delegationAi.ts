@@ -1,13 +1,34 @@
 /**
- * Choosing the AI on a delegation's checklist (docs/decisions/delegate.md), shared by web and the
- * phone: the words, how a chosen AI reads (“Claude Opus 5.5 · Extra high”), and the small menu's draft — a model of
+ * Choosing the AI T3 Code runs (for `/code`, a prompt, a delegation's checklist), shared by web and the phone: the
+ * words, how a chosen AI and an effort read (“Claude Opus 5.5 · Extra high”), and the small menu's draft — a model of
  * those T3 Code runs (or the default), the efforts that model takes and its fast tier when it has one.
  */
-import type { CouncilProviderOption, DelegationAi, DelegationAiChoice } from '@whombat/core';
+import {
+  type CouncilProviderOption,
+  type DelegationAi,
+  type DelegationAiChoice,
+  EFFORT_LABELS,
+} from '@whombat/core';
 import { interpolate } from '@whombat/core/i18n';
-import { effortWord } from './councilSetups';
 import { clientTree } from './i18n/catalog';
 import { CARDS_AREA_WORDS } from './i18n/messages/chatWork/cards';
+
+/** Efforts T3 Code's models take beyond the agent's own (`EFFORT_LABELS`). */
+const MORE_EFFORTS: Record<string, string> = {
+  minimal: 'Minimal',
+  ultracode: 'Ultracode',
+  ultrathink: 'Ultrathink',
+};
+
+/** An effort in words (“Extra high”); a value nobody named yet as it is, its first letter up. */
+export function effortWord(value: string | null): string | null {
+  if (!value) return null;
+  return (
+    (EFFORT_LABELS as Record<string, string>)[value] ??
+    MORE_EFFORTS[value] ??
+    `${value[0]?.toUpperCase() ?? ''}${value.slice(1)}`
+  );
+}
 
 /** The AI menu's words on a delegation's checklist, in a locale (English when none). */
 export function delegationAiWords(locale?: string | null) {

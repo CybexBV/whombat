@@ -1,13 +1,12 @@
-import type { CouncilProviderOption, DelegationAi, DelegationCard, DelegationCardTask } from '@whombat/core';
+import type { CouncilProviderOption, DelegationAi } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
-import { delegationCardView } from './delegation';
 import {
-  DELEGATION_AI_WORDS,
   delegationAiChoice,
   delegationAiDraft,
   delegationAiLine,
   delegationAiMenu,
   delegationAiOf,
+  effortWord,
   sameDelegationAi,
   withAiModel,
 } from './delegationAi';
@@ -57,72 +56,12 @@ const SOL: DelegationAi = {
   fast: true,
 };
 
-const task = (n: number, over: Partial<DelegationCardTask> = {}): DelegationCardTask => ({
-  id: `dlt_${n}` as DelegationCardTask['id'],
-  n,
-  title: `Task ${n}`,
-  why: null,
-  picked: true,
-  after: null,
-  state: 'offered',
-  pending: null,
-  step: null,
-  program: null,
-  since: null,
-  endedAt: null,
-  url: null,
-  branch: null,
-  pr: null,
-  note: null,
-  ...over,
-});
-
-const card = (over: Partial<DelegationCard> = {}): DelegationCard => ({
-  kind: 'delegation',
-  delegationId: 'dlg_1' as DelegationCard['delegationId'],
-  title: 'Polish the Settings page',
-  project: 'Whombat',
-  stage: 'offer',
-  live: true,
-  atOnce: 3,
-  pullRequests: true,
-  ai: null,
-  tasks: [task(1, { ai: OPUS }), task(2, { ai: null }), task(3, { ai: null, picked: false })],
-  outcome: null,
-  note: null,
-  startedAt: '2026-11-05T12:00:00Z',
-  handedAt: null,
-  endedAt: null,
-  ...over,
-});
-
-describe('the AI chosen on the checklist', () => {
+describe('the AI chosen for T3 Code', () => {
   it('reads as the model, its effort, and Fast when on', () => {
     expect(delegationAiLine(OPUS)).toBe('Claude Opus 5.5 · Extra high');
     expect(delegationAiLine(SOL)).toBe('GPT 6.1 Sol · High · Fast');
     expect(delegationAiLine({ ...SOL, effort: null, fast: false })).toBe('GPT 6.1 Sol');
     expect(delegationAiLine(null)).toBeNull();
-  });
-
-  it('shows a task’s own choice, and every task’s beside Hand over', () => {
-    const none = delegationCardView(card(), 0);
-    expect(none.aiChoosable).toBe(true);
-    expect(none.tasks.map((t) => t.ai)).toEqual(['Claude Opus 5.5 · Extra high', null, null]);
-    expect(none.aiSummary).toBeNull();
-    const all = delegationCardView(card({ ai: SOL }), 0);
-    expect(all.aiSummary).toBe(DELEGATION_AI_WORDS.others('GPT 6.1 Sol · High · Fast'));
-    expect(all.aiShared).toBe(1);
-    // No ticked task chose its own: the line is the AI alone.
-    const alone = delegationCardView(card({ ai: SOL, tasks: [task(1, { ai: null })] }), 0);
-    expect(alone.aiSummary).toBe('GPT 6.1 Sol · High · Fast');
-  });
-
-  it('can’t be chosen on an older box’s card, nor once handed over', () => {
-    const { ai: _, ...older } = card();
-    expect(delegationCardView(older as DelegationCard, 0).aiChoosable).toBe(false);
-    expect(
-      delegationCardView(card({ stage: 'working', handedAt: '2026-11-05T12:01:00Z' }), 0).aiChoosable,
-    ).toBe(false);
   });
 
   it('offers the models T3 Code runs, their efforts and the fast tier where there is one', () => {
@@ -181,5 +120,14 @@ describe('the AI chosen on the checklist', () => {
     expect(delegationAiMenu(OPTIONS, delegationAiDraft(gone), gone).models[0]).toMatchObject({
       label: 'GPT 5',
     });
+  });
+});
+
+describe('an effort', () => {
+  it('reads in words, also the ones only T3 Code’s models take', () => {
+    expect(effortWord('xhigh')).toBe('Extra high');
+    expect(effortWord('ultrathink')).toBe('Ultrathink');
+    expect(effortWord('turbo')).toBe('Turbo');
+    expect(effortWord(null)).toBeNull();
   });
 });

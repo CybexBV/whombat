@@ -7,7 +7,7 @@ import { ApiError } from '@whombat/client';
 import { api, promptLine, STARTER_PROMPTS, starterPromptId } from '@whombat/core';
 import { createFixtureFetch } from '@whombat/fixtures/fetch';
 import { describe, expect, it } from 'vitest';
-import { olderWhombat } from '../data/council';
+import { olderWhombat } from '../data/olderWhombat';
 import { canRestorePrompts } from '../data/prompts';
 import { demoClient } from '../demo/session';
 import { createClock } from '../lib/time';

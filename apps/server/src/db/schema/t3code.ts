@@ -7,7 +7,7 @@
 import type { HandoffStep, T3FinishLine, T3FinishState, T3ThreadUpdate } from '@whombat/core';
 import { getTableColumns, sql } from 'drizzle-orm';
 import { boolean, index, integer, jsonb, pgTable, primaryKey, text } from 'drizzle-orm/pg-core';
-import type { ReviewEvidence } from '../../software/review-evidence';
+import type { ReviewEvidence } from '../../t3code/review-evidence';
 import { ts } from './common';
 import { catalogConnections } from './connections-catalog';
 import { conversations } from './conversations';

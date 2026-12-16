@@ -15,8 +15,8 @@ import {
   type WorkKind,
 } from '@whombat/core';
 import { PLAN_WAIT_MARKER } from '../t3code/brief';
+import { evidenceLine } from '../t3code/review-evidence';
 import { chooseReviewer, modelWords, type T3Caps } from './choose';
-import { evidenceLine } from './review-evidence';
 
 /** The line a brief carries once, when the job has reviewers: never added twice. */
 export const REVIEWERS_MARK = 'Reviewers from Settings:';

@@ -1,6 +1,5 @@
 import { hasCustomConnection } from '../connections/look';
 import { providerMode } from '../connectors/providers';
-import { councilConnection } from '../council/run';
 /**
  * The Whombat MCP server at `/mcp` (ARCHITECTURE A-07): streamable HTTP, stateless (one MCP server +
  * transport per HTTP request, JSON responses), bearer = the per-dispatch agent token (`wat_…`) the runner
@@ -83,6 +82,7 @@ import { type DispatchRow, dispatchCheckout } from '../runtime/context';
 import { dispatchScopeOf, runInDispatchScope } from '../runtime/dispatch-scope';
 import { dispatchPerson, outsidersTurn } from '../runtime/person';
 import type { Services } from '../services';
+import { managedT3Connection } from '../t3code/providers';
 import { teamReportsOffered } from '../team-reports/tool';
 import { NOT_A_THREAD_TITLE, THREAD_TITLE_TOOL_REFUSED } from '../thread-titles/commands';
 import { NOT_A_TRACKER_TURN, trackerToolsInTurn } from '../trackers/access';
@@ -259,7 +259,7 @@ function turnFacts(
   );
   const council = once(async () => {
     const agentRow = await agent();
-    return !!agentRow && !!(await councilConnection(db, agentRow.burrowId));
+    return !!agentRow && !!(await managedT3Connection(db, agentRow.burrowId));
   });
   const load: SelectionLoaders = {
     turn,

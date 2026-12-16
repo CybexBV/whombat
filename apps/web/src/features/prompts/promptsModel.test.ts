@@ -1,7 +1,7 @@
 import { defaultSlashCommands } from '@whombat/client';
 import { type Prompt, STARTER_PROMPTS } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
-import { COUNCIL_PROVIDER_OPTIONS } from '../../app/councilSetupFixtures';
+import { T3_MODEL_OPTIONS } from '../../app/t3ModelFixtures';
 import type { SkillCommand } from '../messaging/model';
 import {
   promptAiLine,
@@ -139,12 +139,12 @@ describe('the editor’s draft', () => {
   it('names the chosen AI as T3 Code does, and nothing for its default', () => {
     const line = promptAiLine(
       { provider: 'codex', model: 'gpt-6.1-sol', effort: 'high', fast: true },
-      COUNCIL_PROVIDER_OPTIONS,
+      T3_MODEL_OPTIONS,
     );
     expect(line).toContain('GPT 6.1 Sol');
     expect(line).toContain('Fast');
     expect(promptAiLine({ provider: 'x', model: 'm-1', effort: null, fast: null }, null)).toBe('m-1');
-    expect(promptAiLine(null, COUNCIL_PROVIDER_OPTIONS)).toBeNull();
+    expect(promptAiLine(null, T3_MODEL_OPTIONS)).toBeNull();
   });
 });
 

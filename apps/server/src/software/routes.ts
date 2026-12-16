@@ -4,16 +4,17 @@
  */
 import { api, type SoftwareResponse } from '@whombat/core';
 import { eq } from 'drizzle-orm';
-import { providerOptions, seatSetupOf, t3CouncilSeats } from '../council/members';
-import { councilConnection } from '../council/run';
-import { lastT3Council, t3Providers } from '../council/setups';
+import { seatSetupOf, t3CouncilSeats } from '../council/members';
+import { lastT3Council } from '../council/setups';
 import { burrows } from '../db/schema/index';
 import { forbidden, notFound } from '../lib/errors';
 import { burrowView } from '../read/views';
 import { commitAs } from '../routes/burrows';
 import { type RouteDef, route } from '../routes/define';
 import type { Services } from '../services';
+import { t3Providers } from '../t3code/capabilities';
 import { knownProjects } from '../t3code/project-repo';
+import { managedT3Connection, providerOptions } from '../t3code/providers';
 import { saveSoftware, setSoftwareOn } from './commands';
 import { missingModels, softwareSetupOf } from './setup';
 
@@ -32,7 +33,7 @@ export async function softwareView(services: Services, burrowId: string): Promis
   const [t3, sat, connection] = await Promise.all([
     t3Providers(services, burrowId),
     lastT3Council(services.db, burrowId),
-    councilConnection(services.db, burrowId),
+    managedT3Connection(services.db, burrowId),
   ]);
   const setup = softwareSetupOf(row);
   const options = t3.providers ? providerOptions(t3.providers) : null;

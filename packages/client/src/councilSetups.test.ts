@@ -1,6 +1,6 @@
 import type { CouncilProviderOption, CouncilSetup } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
-import { COUNCIL_SETUP_WORDS, councilSeatView, effortWord } from './councilSetups';
+import { COUNCIL_SETUP_WORDS, councilSeatView } from './councilSetups';
 
 const OPTIONS: CouncilProviderOption[] = [
   {
@@ -41,13 +41,6 @@ const setup = (over: Partial<CouncilSetup> = {}): CouncilSetup => ({
 });
 
 describe('councils in Settings', () => {
-  it('says efforts in words, also the ones only T3 Code’s models take', () => {
-    expect(effortWord('xhigh')).toBe('Extra high');
-    expect(effortWord('ultrathink')).toBe('Ultrathink');
-    expect(effortWord('turbo')).toBe('Turbo');
-    expect(effortWord(null)).toBeNull();
-  });
-
   it('reads a seat, and says when T3 Code can’t run it now', () => {
     const s = setup();
     expect(councilSeatView(s.seats[0] as never, OPTIONS)).toMatchObject({

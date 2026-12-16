@@ -5,7 +5,7 @@ import type { Prompt, PromptProject } from '@whombat/core';
 import { mara, PRINCIPALS } from '@whombat/fixtures';
 import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
-import { COUNCIL_PROVIDER_OPTIONS } from '../../app/councilSetupFixtures';
+import { T3_MODEL_OPTIONS } from '../../app/t3ModelFixtures';
 import { Composer, type ComposerPrompts } from '../messaging/Composer';
 import type { SkillCommand } from '../messaging/model';
 import type { PromptModelsState, PromptProjectsState } from './usePrompts';
@@ -56,7 +56,7 @@ function Harness({
   promptsAvailable = true,
   list = PROMPTS,
   projects = { projects: PROJECTS, t3: 'ready', loading: false },
-  models = { options: COUNCIL_PROVIDER_OPTIONS, t3: 'ready', loading: false },
+  models = { options: T3_MODEL_OPTIONS, t3: 'ready', loading: false },
   use = vi.fn(async () => true),
   runCustom = vi.fn(async () => true),
   onCodeOpen = vi.fn(),

@@ -20,9 +20,9 @@ import { postMessage } from '../domain/messages';
 import { indexMessage } from '../domain/search-index';
 import { loadConversationRow } from '../read/conversations';
 import { loadMessageRow, loadMessages, type MessageRow } from '../read/messages';
-import { withoutReviewEvidence } from '../software/review-evidence';
 import { stripPlanWait } from './brief';
 import { progressOf } from './progress';
+import { withoutReviewEvidence } from './review-evidence';
 
 /** What the watcher read of the run that ended: its report (null: it wrote none) and the facts beside it. */
 export interface JobReport {

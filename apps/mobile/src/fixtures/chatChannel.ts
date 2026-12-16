@@ -101,7 +101,6 @@ import { createChatRuntimeFixtures, DEMO_RAN_ON } from './chatRuntime';
 import { CODE_RESULT_MESSAGE, codeProjectPlan, codeThreads } from './code';
 import { councilPress, councilThreads } from './council';
 import {
-  DELEGATION_AI_OPTIONS,
   type DelegationFixtureStage,
   type DelegationPress,
   delegationPress,
@@ -110,6 +109,7 @@ import {
 import { DEMO_ADDRESSEE_GROUP } from './finance';
 import { jobOf } from './jobs';
 import type { LookThreadSeed } from './looks';
+import { T3_MODEL_OPTIONS } from './t3Models';
 
 /** Mara's Feedback room (CHT-03): her other room with the agent (`{type: 'dm', room: 'feedback'}`). */
 export const FEEDBACK_ROOM_ID = 'cnv_dm-mara-feedback';
@@ -1754,7 +1754,7 @@ export function createChatChannelFixtures(options: ChatChannelOptions) {
         }
         case 'delegations.models':
           // What T3 Code runs here, to choose a checklist task's AI from.
-          return json({ options: DELEGATION_AI_OPTIONS, t3: 'ready' } satisfies DelegationModelsResponse);
+          return json({ options: T3_MODEL_OPTIONS, t3: 'ready' } satisfies DelegationModelsResponse);
         case 'delegations.pick':
         case 'delegations.setAi':
         case 'delegations.start':

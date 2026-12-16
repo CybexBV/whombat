@@ -17,23 +17,11 @@ import {
   COUNCIL_MEMBERS_MAX,
   COUNCIL_PROVIDERS_MIN,
   type CouncilMark,
-  type CouncilProviderOption,
   type CouncilSeatSetup,
   type DelegationAi,
 } from '@whombat/core';
 import type { CouncilSeat } from '../db/schema/councils';
-import { list, rec, str } from '../things/words';
-
-/** A provider T3 Code can run now, with its models in its order. */
-export interface T3Provider {
-  instanceId: string;
-  name: string;
-  models: {
-    id: string;
-    label: string | null;
-    options: { id: string; values: (string | boolean)[]; default: string | boolean | null }[];
-  }[];
-}
+import { effortOption, isEffortOption, modelLabel, type T3Model, type T3Provider } from '../t3code/providers';
 
 /** How many seats Whombat's default guess has before a T3 Code council has run. */
 export const COUNCIL_SEATS_DEFAULT = 2;
@@ -58,86 +46,6 @@ const SKILL_COMPANIES: readonly string[] = ['claudeAgent', 'antigravity'];
  */
 export const T3_COUNCIL = 'T3 Code';
 
-/**
- * Whether an option is how hard a model thinks: Codex's `reasoningEffort`, Claude's and Muse's `effort`, Antigravity's
- * `thought_level`.
- */
-export const isEffortOption = (id: string) => /effort|thought_level/i.test(id);
-
-/** The providers T3 Code can run now: no constraint (switched off, not signed in, not installed) and some models. */
-export function providersOf(body: unknown): T3Provider[] {
-  return list(rec(body).providers)
-    .map(rec)
-    .flatMap((p): T3Provider[] => {
-      const instanceId = str(p.providerInstanceId);
-      if (!instanceId || instanceId.length > 40) return [];
-      if (list(p.constraints).length) return [];
-      const models = list(p.models)
-        .map(rec)
-        .flatMap((m) => {
-          const id = str(m.id);
-          if (!id || id.length > 80) return [];
-          const options = list(m.options)
-            .map(rec)
-            .flatMap((o) => {
-              const oid = str(o.id);
-              const values = list(o.values).filter(
-                (v): v is string | boolean => typeof v === 'string' || typeof v === 'boolean',
-              );
-              const def = o.default;
-              return oid
-                ? [
-                    {
-                      id: oid,
-                      values,
-                      default: typeof def === 'string' || typeof def === 'boolean' ? def : null,
-                    },
-                  ]
-                : [];
-            });
-          return [{ id, label: str(m.label)?.slice(0, 60) ?? null, options }];
-        });
-      if (!models.length) return [];
-      return [{ instanceId, name: (str(p.displayName) ?? instanceId).slice(0, 40), models }];
-    });
-}
-
-/** “gpt-6.1-sol” → “GPT 6.1 Sol”; T3 Code's own label when it gives one. */
-export function modelLabel(model: { id: string; label: string | null }): string {
-  if (model.label) return model.label;
-  const words = model.id
-    .split(/[-_\s/]+/)
-    .filter(Boolean)
-    .map((w) => (/^(gpt|ai|llm)$/i.test(w) ? w.toUpperCase() : w[0]?.toUpperCase() + w.slice(1)));
-  return words.join(' ').slice(0, 60) || model.id.slice(0, 60);
-}
-
-type T3Model = T3Provider['models'][number];
-
-/** A model's effort option: its id (“effort”, “reasoningEffort”), the values it takes and its default; null: none. */
-function effortOption(model: T3Model): { id: string; values: string[]; default: string | null } | null {
-  const option = model.options.find((o) => isEffortOption(o.id));
-  if (!option) return null;
-  const values = option.values.filter((v): v is string => typeof v === 'string');
-  return { id: option.id, values, default: typeof option.default === 'string' ? option.default : null };
-}
-
-/**
- * A model's fast tier: Codex's `serviceTier` (`priority` is fast) or a boolean option named fast (Claude's `fastMode`),
- * the values for on and off, and whether it is on unless chosen; null: it has none.
- */
-function fastOption(
-  model: T3Model,
-): { id: string; on: string | boolean; off: string | boolean; byDefault: boolean } | null {
-  const tier = model.options.find((o) => /servicetier/i.test(o.id) && o.values.includes('priority'));
-  if (tier) {
-    const off = tier.values.find((v) => v !== 'priority') ?? 'default';
-    return { id: tier.id, on: 'priority', off, byDefault: tier.default === 'priority' };
-  }
-  const flag = model.options.find((o) => /fast/i.test(o.id) && o.values.every((v) => typeof v === 'boolean'));
-  return flag ? { id: flag.id, on: true, off: false, byDefault: flag.default === true } : null;
-}
-
 /** The AI a task runs with, as the card shows it, from a task's (or a delegation's) provider, model and options. */
 export function delegationAiOf(row: {
   provider: string | null;
@@ -157,34 +65,6 @@ export function delegationAiOf(row: {
     effort: typeof effort === 'string' ? effort.slice(0, 20) : null,
     fast: tier ? tier.value === 'priority' : flag ? flag.value === true : null,
   };
-}
-
-/**
- * The person's choice of a task's AI on the checklist against what T3 Code runs now: the provider, model, its name and
- * the options to send (the effort and fast tier they chose; what they left to the model is left out). Null when T3 Code
- * can't run that model now, or the model doesn't take that effort.
- */
-export function chosenAi(
-  providers: readonly T3Provider[],
-  choice: { provider: string; model: string; effort: string | null; fast: boolean | null },
-): {
-  provider: string;
-  model: string;
-  modelLabel: string;
-  options: { id: string; value: string | boolean }[];
-} | null {
-  const p = providers.find((x) => x.instanceId === choice.provider);
-  const m = p?.models.find((x) => x.id === choice.model);
-  if (!p || !m) return null;
-  const options: { id: string; value: string | boolean }[] = [];
-  if (choice.effort !== null) {
-    const effort = effortOption(m);
-    if (!effort?.values.includes(choice.effort)) return null;
-    options.push({ id: effort.id, value: choice.effort });
-  }
-  const fast = choice.fast === null ? null : fastOption(m);
-  if (fast) options.push({ id: fast.id, value: choice.fast ? fast.on : fast.off });
-  return { provider: p.instanceId, model: m.id, modelLabel: modelLabel(m), options };
 }
 
 /** The most thinking Whombat asks for unless told: `xhigh`, else `high`, else the model's own. */
@@ -297,24 +177,6 @@ export function chatSeat(
 export function seatSetupOf(seat: CouncilSeat): CouncilSeatSetup {
   const effort = seat.options.find((o) => isEffortOption(o.id))?.value;
   return { provider: seat.provider, model: seat.model, effort: typeof effort === 'string' ? effort : null };
-}
-
-/** What T3 Code can run now, for choosing seats in Settings. */
-export function providerOptions(providers: readonly T3Provider[]): CouncilProviderOption[] {
-  return providers.map((p) => ({
-    id: p.instanceId,
-    name: p.name,
-    models: p.models.slice(0, 30).map((m) => {
-      const option = effortOption(m);
-      return {
-        id: m.id,
-        label: modelLabel(m),
-        efforts: (option?.values ?? []).slice(0, 12),
-        defaultEffort: option?.default ?? null,
-        fast: fastOption(m)?.byDefault ?? null,
-      };
-    }),
-  }));
 }
 
 export type SeatPick =

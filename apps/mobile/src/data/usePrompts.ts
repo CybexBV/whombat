@@ -10,7 +10,7 @@ import { queryHook, useApiMutation } from '@whombat/client/react';
 import { api, type Prompt } from '@whombat/core';
 import { useCallback } from 'react';
 import { useBurrowBase } from './BurrowProvider';
-import { olderWhombat } from './council';
+import { olderWhombat } from './olderWhombat';
 
 const usePromptList = queryHook(api.prompts.list);
 const usePromptProjectList = queryHook(api.prompts.projects);

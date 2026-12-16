@@ -21,11 +21,11 @@ import { loadConversationRow } from '../read/conversations';
 import { loadMessageRow } from '../read/messages';
 import { loadPrincipalRow } from '../read/principals';
 import type { Services } from '../services';
-import { reviewsPassed } from '../software/review-evidence';
 import { inspectJobPull } from './finish-github';
 import { publishHandoffs } from './handoffs';
 import { progressOf } from './progress';
 import { sameProgress } from './pull-requests';
+import { reviewsPassed } from './review-evidence';
 
 /** How long after the job ended its pull request's checks may take before it is left for the person. */
 export const PROMPT_MERGE_WAIT_MINUTES = 180;

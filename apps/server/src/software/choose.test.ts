@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { STUB_PROVIDERS } from '../connections/testing/t3code-stub';
-import { providersOf } from '../council/members';
+import { providersOf } from '../t3code/providers';
 import { blockedOf, choiceLine, chooseModel, chooseReviewer, type T3Caps } from './choose';
 import { withRules } from './handover';
 

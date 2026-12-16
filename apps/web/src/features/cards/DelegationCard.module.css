@@ -567,45 +567,6 @@
   text-overflow: ellipsis;
 }
 
-/* The menu: the reply box's AI popover, a little narrower, with its title and a footer of Cancel and Done. */
-.aiMenu {
-  width: 320px;
-}
-
-.aiTitle {
-  font: 600 14px var(--font-sans);
-  overflow-wrap: anywhere;
-}
-
-.aiOf {
-  font-weight: 400;
-  color: var(--mut);
-  font-size: 12.5px;
-}
-
-.aiDefault {
-  font-weight: 500;
-}
-
-.aiWait {
-  padding-bottom: 14px;
-}
-
-.aiFoot {
-  justify-content: flex-end;
-}
-
-/* A long list of models scrolls on its own, so the effort, Fast and Done stay in view. */
-.aiMenu {
-  overflow: hidden;
-}
-
-.aiModels {
-  flex: 0 1 auto;
-  min-height: 96px;
-  overflow-y: auto;
-}
-
 /* Under Details: which AI does each task, one row a task with its chip (docs/decisions/chat-threads-cards.md). */
 .aiRows {
   display: flex;

@@ -7,9 +7,9 @@ import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { burrowWhere, publishBurrow } from '../commands/burrows';
 import { defineCommand } from '../commit/types';
-import { councilConnection } from '../council/run';
 import { burrows } from '../db/schema/index';
 import { ApiError, forbidden } from '../lib/errors';
+import { managedT3Connection } from '../t3code/providers';
 import { namedSetup, setupHash, softwareSetupOf } from './setup';
 
 const manage = (attempt: string) => ({ keyId: 'burrow.manage' as const, attempt, where: null });
@@ -35,7 +35,7 @@ export const setSoftwareOn = defineCommand({
     personOnly(ctx.actor.kind);
     if (input.on === softwareOn(ctx.burrow))
       return { burrowId: ctx.burrow.id, eventId: null as string | null };
-    if (input.on && !(await councilConnection(tx, ctx.burrow.id)))
+    if (input.on && !(await managedT3Connection(tx, ctx.burrow.id)))
       throw new ApiError('conflict', SOFTWARE_NEEDS_T3_TEXT, { details: { code: 'not_connected' } });
     const projects = input.on;
     const [row] = await tx

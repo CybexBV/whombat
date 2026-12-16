@@ -9,10 +9,9 @@
 import { createHash } from 'node:crypto';
 import { COUNCIL_ANSWER_MAX, COUNCIL_ROUNDS_ASKED_MAX, COUNCIL_ROUNDS_MOST, newId } from '@whombat/core';
 import { and, asc, eq, gt, inArray, isNotNull, isNull, lt, lte, ne, notInArray, or, sql } from 'drizzle-orm';
-import { projectRepoOf } from '../chats/thread-repo';
 import type { CommitOptions } from '../commit/types';
 import type { CatalogConnectionRow } from '../connections/types';
-import type { Db, Tx } from '../db/client';
+import type { Db } from '../db/client';
 import {
   type CouncilMemberRow,
   type CouncilRow,
@@ -25,7 +24,9 @@ import { projectCouncilIds } from '../projects/councils';
 import { loadPrincipalRow, shortName } from '../read/principals';
 import type { Services } from '../services';
 import { readLastAnswer } from '../t3code/answer';
+import { childrenOf, type ListedChild } from '../t3code/council-threads';
 import { listPages } from '../t3code/list-pages';
+import type { T3ProjectFound } from '../t3code/project-repo';
 import { settleLater } from '../t3code/settle';
 import {
   ANSWER_REST_PAGES,
@@ -54,9 +55,7 @@ import {
   syncCouncil,
 } from './commands';
 import {
-  childrenOf,
   childState,
-  type ListedChild,
   mergeChildren,
   placeChild,
   type TimelineChild,
@@ -67,61 +66,6 @@ import { T3_COUNCIL } from './members';
 
 /** How long a task's picture link works at most (DLG-27). */
 export const UPLOAD_HOURS = 48;
-
-/** The T3 Code connection a council runs on: the first one at Manage that works now. */
-export async function councilConnection(db: Db | Tx, burrowId: string): Promise<CatalogConnectionRow | null> {
-  const [row] = await db
-    .select()
-    .from(catalogConnections)
-    .where(
-      and(
-        eq(catalogConnections.burrowId, burrowId),
-        eq(catalogConnections.catalogId, 't3code'),
-        eq(catalogConnections.status, 'active'),
-        eq(catalogConnections.access, 'manage'),
-      ),
-    )
-    .limit(1);
-  return (row as CatalogConnectionRow | undefined) ?? null;
-}
-
-export interface T3ProjectFound {
-  id: string;
-  title: string;
-  root: string;
-  /** The GitHub repository (`owner/name`) its checkout's origin is, as T3 Code knows it; null when none. */
-  repo: string | null;
-}
-
-/** The person's projects in T3 Code (title, folder and repository). */
-export async function t3Projects(
-  services: Services,
-  connection: CatalogConnectionRow,
-): Promise<T3ProjectFound[]> {
-  const projects = new Map<string, T3ProjectFound>();
-  let cursor = 0;
-  for (let page = 0; page < 50; page++) {
-    const body = rec(
-      await callT3(services, connection, 't3_project_list', { limit: 100, ...(cursor ? { cursor } : {}) }),
-    );
-    if (!Array.isArray(body.projects)) throw new Error('T3 Code returned no project list');
-    for (const p of list(body.projects).map(rec)) {
-      const id = str(p.id);
-      if (!id || p.deletedAt) continue;
-      projects.set(id, {
-        id,
-        title: str(p.title) ?? '',
-        root: str(p.workspaceRoot) ?? '',
-        repo: projectRepoOf(p),
-      });
-    }
-    const next = body.nextCursor;
-    if (next == null) return [...projects.values()];
-    if (typeof next !== 'number' || !Number.isSafeInteger(next) || next <= cursor) break;
-    cursor = next;
-  }
-  throw new Error('T3 Code did not finish listing its projects');
-}
 
 /** The project a person's words name: its id, its title or its folder (or the folder's last part). */
 export function findProject(projects: readonly T3ProjectFound[], words: string): T3ProjectFound | null {

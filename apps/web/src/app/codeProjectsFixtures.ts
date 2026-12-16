@@ -66,8 +66,8 @@ import type {
   SaveCodeProjectSettingsBody,
 } from '@whombat/core/contracts';
 import { burrow, deployApproval, mara } from '@whombat/fixtures';
-import { COUNCIL_PROVIDER_OPTIONS } from './councilSetupFixtures';
 import { ASSISTANT_NAME, DEFAULT_CHAT_ID, WHOMBAT_ID } from './oneFixtures';
+import { T3_MODEL_OPTIONS } from './t3ModelFixtures';
 
 /** The visual suite's switch (`localStorage`), as `whombat:fixture-code` is Chat's software work. */
 export const CODE_PROJECTS_FIXTURE_KEY = 'whombat:fixture-code-projects';
@@ -1339,7 +1339,7 @@ export function createCodeProjectsFixtures(options: { now?: () => number } = {})
       ownThreads: p.ownThreads,
       overrides: p.overrides,
       setup: settingsSetup(),
-      options: COUNCIL_PROVIDER_OPTIONS,
+      options: T3_MODEL_OPTIONS,
       t3: 'ready',
       // The fixture's T3 Code runs every model it offers; its own council sits as on Settings → Software development.
       missing: [],

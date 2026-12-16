@@ -242,7 +242,7 @@ Settings → Software development is the owner's choice of how coding work runs 
 the setup (`burrows.software_setup`, `SoftwareSetup` in `@whombat/core`): per kind of work (`WORK_KINDS`) a builder, its
 reviewers, whether they must agree and a fallback; the council when none is named; and the standing rules (pull first,
 full access, the usual finish line per repository). Anything left out is Default, T3 Code's own choice. `software.get`
-reads it with what T3 Code can run now (`council/setups.ts` `t3Providers`, the same cached `orchestrator_capabilities`
+reads it with what T3 Code can run now (`t3code/providers.ts` `t3Providers`, the same cached `orchestrator_capabilities`
 the picker reads), marks saved models it can't run (`missingModels`) and lists the repositories of T3 Code's projects;
 `software.save` keeps each model with T3 Code's names for it. `software.setOn` needs a working T3 Code connection;
 projects run exactly while software development is on (`projectsOn` reads `burrows.software`), and it moves
@@ -257,7 +257,7 @@ kind and a hash of the full setup. It checks the requested model and effort with
 reviewer lists for the requested kinds. The owner's Settings command checks the hash again under the write lock.
 
 The live card, prompt picker and repository defaults share the paged project list in `t3code/project-repo.ts`.
-When a provider omits models, `software/capabilities.ts` searches for missing saved choices by model id on the
+When a provider omits models, `t3code/capabilities.ts` searches for missing saved choices by model id on the
 same provider account. A council reads current providers again when it starts.
 
 While it is on, every coding job reads it (`software/choose.ts`, `software/handover.ts`). The agent's turns say so

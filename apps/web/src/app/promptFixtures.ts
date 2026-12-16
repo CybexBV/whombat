@@ -24,7 +24,7 @@ import type {
   UsePromptBody,
 } from '@whombat/core/contracts';
 import { burrow, promptPartsFixture } from '@whombat/fixtures';
-import { COUNCIL_PROVIDER_OPTIONS } from './councilSetupFixtures';
+import { T3_MODEL_OPTIONS } from './t3ModelFixtures';
 
 const B = `/api/v1/burrows/${burrow.slug}`;
 
@@ -122,7 +122,7 @@ export function createPromptFixtures(options: PromptWorldOptions = {}) {
     if (path === `${B}/delegations/models` && req.method === 'GET') {
       const res = await inner(req.clone());
       if (res.ok) return res;
-      return json({ options: COUNCIL_PROVIDER_OPTIONS, t3 });
+      return json({ options: T3_MODEL_OPTIONS, t3 });
     }
     if (!path.startsWith(`${B}/prompts`)) return null;
     if (!available) return json({ error: { code: 'unknown_op', message: 'No operation prompts' } }, 404);

@@ -12,9 +12,7 @@ import {
   type DeskFlowSeat,
   type DeskFlowWho,
 } from '@whombat/core';
-import { scoreOf, verdictOf } from '../../council/answers';
-import { roundOfTitle } from '../../council/briefs';
-import type { ListedChild } from '../../council/lead';
+import { type ListedChild, roundOfTitle, scoreOf, verdictOf } from '../../t3code/council-threads';
 import { AT_WORK } from '../../t3code/status';
 import { withDeadline } from '../../things/kinds/read';
 import { flowKey, MAKER_NAMES, seatElders, seatName, type WhombatCouncil, whoOf } from './software-sources';

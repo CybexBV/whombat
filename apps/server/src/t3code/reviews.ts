@@ -2,10 +2,10 @@ import { and, eq } from 'drizzle-orm';
 import { type T3WatchRow, t3Watches } from '../db/schema/index';
 import { dbWrite } from '../db/writes';
 import type { Services } from '../services';
-import { reviewEvidence, reviewsPassed } from '../software/review-evidence';
 import { isPlanWait } from './brief';
 import type { T3Progress } from './progress';
 import { sameProgress } from './pull-requests';
+import { reviewEvidence, reviewsPassed } from './review-evidence';
 
 /** Keep the lead's verdicts out of Chat. Check them again against GitHub at merge time. */
 export async function keepReviews(

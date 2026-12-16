@@ -1,0 +1,37 @@
+/* The AI menu T3 Code's models are chosen in (a checklist's chip, a prompt, `/code`). */
+
+/* The reply box's AI popover, a little narrower, with its title and a footer of Cancel and Done. */
+.aiMenu {
+  width: 320px;
+  /* A long list of models scrolls on its own, so the effort, Fast and Done stay in view. */
+  overflow: hidden;
+}
+
+.aiTitle {
+  font: 600 14px var(--font-sans);
+  overflow-wrap: anywhere;
+}
+
+.aiOf {
+  font-weight: 400;
+  color: var(--mut);
+  font-size: 12.5px;
+}
+
+.aiDefault {
+  font-weight: 500;
+}
+
+.aiWait {
+  padding-bottom: 14px;
+}
+
+.aiFoot {
+  justify-content: flex-end;
+}
+
+.aiModels {
+  flex: 0 1 auto;
+  min-height: 96px;
+  overflow-y: auto;
+}

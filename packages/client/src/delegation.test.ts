@@ -1,7 +1,8 @@
-import type { DelegationCard, DelegationCardTask } from '@whombat/core';
+import type { DelegationAi, DelegationCard, DelegationCardTask } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
 import { attachmentsBesideCard } from './cardDisplay';
 import { DELEGATION_WORDS, delegationCardView } from './delegation';
+import { DELEGATION_AI_WORDS } from './delegationAi';
 
 const NOW = Date.parse('2026-11-05T12:10:00Z');
 
@@ -311,5 +312,48 @@ describe('the delegation card', () => {
     const withShot = card({ stage: 'working', tasks: [task(1, { state: 'done', shots: [shot] }), task(2)] });
     expect(attachmentsBesideCard(files, withShot).map((a) => a.id)).toEqual(['att_log']);
     expect(attachmentsBesideCard(files, card())).toBe(files);
+  });
+});
+
+describe('the AI chosen on the checklist', () => {
+  const OPUS: DelegationAi = {
+    provider: 'claudeAgent',
+    model: 'claude-opus-5-5',
+    label: 'Claude Opus 5.5',
+    effort: 'xhigh',
+    fast: null,
+  };
+  const SOL: DelegationAi = {
+    provider: 'codex',
+    model: 'gpt-6.1-sol',
+    label: 'GPT 6.1 Sol',
+    effort: 'high',
+    fast: true,
+  };
+  const aiCard = (over: Partial<DelegationCard> = {}): DelegationCard =>
+    card({
+      ai: null,
+      tasks: [task(1, { ai: OPUS }), task(2, { ai: null }), task(3, { ai: null, picked: false })],
+      ...over,
+    });
+
+  it('shows a task’s own choice, and every task’s beside Hand over', () => {
+    const none = delegationCardView(aiCard(), 0);
+    expect(none.aiChoosable).toBe(true);
+    expect(none.tasks.map((t) => t.ai)).toEqual(['Claude Opus 5.5 · Extra high', null, null]);
+    expect(none.aiSummary).toBeNull();
+    const all = delegationCardView(aiCard({ ai: SOL }), 0);
+    expect(all.aiSummary).toBe(DELEGATION_AI_WORDS.others('GPT 6.1 Sol · High · Fast'));
+    expect(all.aiShared).toBe(1);
+    // No ticked task chose its own: the line is the AI alone.
+    const alone = delegationCardView(aiCard({ ai: SOL, tasks: [task(1, { ai: null })] }), 0);
+    expect(alone.aiSummary).toBe('GPT 6.1 Sol · High · Fast');
+  });
+
+  it('can’t be chosen on an older box’s card, nor once handed over', () => {
+    expect(delegationCardView(card(), 0).aiChoosable).toBe(false);
+    expect(
+      delegationCardView(aiCard({ stage: 'working', handedAt: '2026-11-05T12:01:00Z' }), 0).aiChoosable,
+    ).toBe(false);
   });
 });

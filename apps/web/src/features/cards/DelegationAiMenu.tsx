@@ -18,7 +18,7 @@ import { DELEGATION_AI_WORDS as W } from '../../i18n/clientWords';
 import rt from '../chats/runtime/ChatRuntime.module.css';
 import { Bolt } from '../chats/runtime/ChatRuntimeButton';
 import { outcomeText } from '../conversations/refusal';
-import d from './DelegationCard.module.css';
+import d from './DelegationAiMenu.module.css';
 
 /** What T3 Code runs now, asked when a menu opens (`delegations.models`). */
 const useDelegationModels = queryHook(api.delegations.models);

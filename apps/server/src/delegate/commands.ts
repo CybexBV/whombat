@@ -61,7 +61,6 @@ import { conflict, forbidden, notFound } from '../lib/errors';
 import { approvedProjectInThread } from '../projects/reads';
 import { loadConversationRow } from '../read/conversations';
 import { loadMessageRow } from '../read/messages';
-import { reviewEvidence, reviewsPassed } from '../software/review-evidence';
 import { RENEWED_SIGNIN_REFUSAL } from '../t3code/launches';
 import {
   idleT3Watches,
@@ -74,6 +73,7 @@ import {
   t3WatchReportedForThread,
   upsertT3Watch,
 } from '../t3code/reads';
+import { reviewEvidence, reviewsPassed } from '../t3code/review-evidence';
 import { overlapAfter } from './areas';
 import { FINAL_TASK, itemsOf, noteOf, saysMerged, taskBranch } from './briefs';
 import { changedOf, DELEGATION_TEXT, delegationCard, inOrder, itemNumbersOf, numbersOf } from './card';
@@ -612,7 +612,7 @@ export const pickTask = defineCommand({
   },
 });
 
-/** An AI as T3 Code takes it, checked against what it runs (`council/members.ts` `chosenAi`). */
+/** An AI as T3 Code takes it, checked against what it runs (`t3code/providers.ts` `chosenAi`). */
 const AiRow = z.object({
   provider: z.string().min(1).max(40),
   model: z.string().min(1).max(80),

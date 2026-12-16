@@ -11,8 +11,8 @@ import { api } from '@whombat/core';
 import { useMemo } from 'react';
 import { View } from 'react-native';
 import { useBurrowBase } from '../../data/BurrowProvider';
-import { councilActionProblem, olderWhombat } from '../../data/council';
 import { type CouncilSeatLine, type CouncilShown, councilPartView } from '../../data/councilSetups';
+import { olderWhombat, olderWhombatProblem } from '../../data/olderWhombat';
 import { useI18n } from '../../i18n';
 import { Text } from '../../theme/Text';
 import { useTheme } from '../../theme/theme';
@@ -45,11 +45,11 @@ export function CouncilPart({ profile }: PartProps) {
         query.error ? (
           olderWhombat(query.error) ? (
             <Section>
-              <Note>{councilActionProblem(query.error, rawLocale)}</Note>
+              <Note>{olderWhombatProblem(query.error, rawLocale)}</Note>
             </Section>
           ) : (
             <ErrorState
-              text={councilActionProblem(query.error, rawLocale)}
+              text={olderWhombatProblem(query.error, rawLocale)}
               onRetry={() => void query.refetch()}
             />
           )

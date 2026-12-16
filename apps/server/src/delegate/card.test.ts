@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import type { DelegationRow, DelegationTaskRow } from '../db/schema/delegations';
+import { SUBAGENT_MARK } from '../t3code/subagents';
 import {
   finalBrief,
   itemsOf,
   mergeBrief,
   noteOf,
-  SUBAGENT_MARK,
   saysChecks,
   saysMerged,
   taskBranch,

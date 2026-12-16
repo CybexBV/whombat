@@ -653,14 +653,6 @@ describe('the AI chosen on the checklist', () => {
     // Nothing chosen yet: the card can choose (an older box's card has no `ai` at all).
     expect((await card(id)).card.ai).toBeNull();
 
-    const models = api.delegations.models;
-    const listed = await t.api.inject({
-      method: models.method,
-      url: `${models.base}${buildPath(models.path, { burrow: 'burrow-hq' })}`,
-      headers: { cookie },
-    });
-    expect(listed.json().options[0].models[0]).toMatchObject({ id: 'gpt-6.1-sol', fast: true });
-
     const opus = { provider: 'claudeAgent', model: 'claude-opus-5-5', effort: 'xhigh', fast: null };
     expect((await press('setAi', { delegationId: id, taskId: first?.id, ai: opus })).statusCode).toBe(200);
     const sol = { provider: 'codex', model: 'gpt-6.1-sol', effort: 'high', fast: false };

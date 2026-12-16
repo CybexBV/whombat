@@ -25,12 +25,14 @@ import { chatRoomOf, isProjectChat } from '../chats/rooms';
 import { projectMemoryUpdate } from '../code-projects/memory';
 import { projectMemoryForWork } from '../code-projects/memory-context';
 import { projectThreadSay } from '../code-projects/say';
-import { councilConnection, findProject, t3Projects } from '../council/run';
+import { findProject } from '../council/run';
 import { messages, type ProjectRow } from '../db/schema/index';
 import { isThePerson } from '../domain/the-person';
 import { ApiError } from '../lib/errors';
 import type { ToolContext, ToolHandler } from '../mcp/tools';
 import { PERSONS_TURN } from '../t3code/brief';
+import { t3Projects } from '../t3code/project-repo';
+import { managedT3Connection } from '../t3code/providers';
 import { ownTurn } from '../vault/self-serve';
 import { codePromptOf } from './code';
 import { createProject, draftRoadmap, resumeProject, writeBrief } from './commands';
@@ -127,7 +129,7 @@ const projectStart: ToolHandler<'project_start'> = async (ctx, input): Promise<P
       'not_now',
       'A project starts only in the person’s own turn, or once a council they asked for has finished (after council_finish). It didn’t start: don’t say it did; tell the person it starts as soon as they reply.',
     );
-  const connection = await councilConnection(ctx.services.db, ctx.burrowId);
+  const connection = await managedT3Connection(ctx.services.db, ctx.burrowId);
   if (!connection)
     return refuse('no_t3', 'A project needs T3 Code connected at Manage: its work runs there.');
   const thread = await threadOf(ctx);
@@ -178,7 +180,7 @@ const projectStart: ToolHandler<'project_start'> = async (ctx, input): Promise<P
  */
 async function codePlace(
   ctx: ToolContext,
-  connection: NonNullable<Awaited<ReturnType<typeof councilConnection>>>,
+  connection: NonNullable<Awaited<ReturnType<typeof managedT3Connection>>>,
   code: NonNullable<Awaited<ReturnType<typeof codePromptOf>>>,
 ): Promise<
   { messageId: string; words: string; t3ProjectId: string; repo: string } | ReturnType<typeof refuse>
@@ -219,7 +221,7 @@ const projectBrief: ToolHandler<'project_brief'> = async (ctx, input): Promise<P
   if (!project || elsewhere) return refuse('not_found', 'That project isn’t here.');
   let place: { connectionId: string; t3ProjectId: string; repo: string } | undefined;
   if (input.project) {
-    const connection = await councilConnection(ctx.services.db, ctx.burrowId);
+    const connection = await managedT3Connection(ctx.services.db, ctx.burrowId);
     if (!connection) return refuse('no_t3', 'T3 Code isn’t connected at Manage.');
     const found = findProject(await t3Projects(ctx.services, connection), input.project);
     if (!found) return refuse('not_found', 'T3 Code has no project by that name: ask which one it is.');
@@ -279,7 +281,7 @@ const projectRoadmap: ToolHandler<'project_roadmap'> = async (ctx, input): Promi
     );
   let places: Record<string, { t3ProjectId: string; repo: string }> | undefined;
   if (input.milestones.some((m) => m.project)) {
-    const connection = await councilConnection(ctx.services.db, ctx.burrowId);
+    const connection = await managedT3Connection(ctx.services.db, ctx.burrowId);
     if (!connection) return refuse('no_t3', 'T3 Code isn’t connected at Manage.');
     const list = await t3Projects(ctx.services, connection);
     places = {};

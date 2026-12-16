@@ -20,25 +20,18 @@ import { projectOfChatThread } from '../projects/context';
 import { projectCouncilFor } from '../projects/councils';
 import { loadPrincipalRow } from '../read/principals';
 import { turnRuntime } from '../runtime/turn-runtime';
-import { capabilities } from '../software/capabilities';
 import { softwareFor } from '../software/choose';
 import { PERSONS_TURN } from '../t3code/brief';
+import { capabilities } from '../t3code/capabilities';
 import { personWordsFor } from '../t3code/follow';
+import { t3Projects } from '../t3code/project-repo';
+import { isEffortOption, managedT3Connection, providersOf } from '../t3code/providers';
 import { ownTurn } from '../vault/self-serve';
 import { listOf } from './card';
 import { finishCouncil, loadCouncil, noteCouncil, startCouncil } from './commands';
 import { councilContext, councilOfThread } from './context';
-import { chatSeat, isEffortOption, pickSeats, providersOf, T3_COUNCIL, t3CouncilSeats } from './members';
-import {
-  councilConnection,
-  councilDefaults,
-  findProject,
-  launchLead,
-  settleLead,
-  stopThreads,
-  t3Projects,
-  tellLead,
-} from './run';
+import { chatSeat, pickSeats, T3_COUNCIL, t3CouncilSeats } from './members';
+import { councilDefaults, findProject, launchLead, settleLead, stopThreads, tellLead } from './run';
 import { lastT3Council } from './setups';
 
 type Refusal = Extract<CouncilStartOutput, { status: 'refused' }>;
@@ -102,7 +95,7 @@ const councilStart: ToolHandler<'council_start'> = async (ctx, input) => {
   const turn = await personsTurn(ctx);
   if (!turn)
     return refuse('unavailable', 'A council is started only in a turn for the person, when they ask.');
-  const connection = await councilConnection(services.db, ctx.burrowId);
+  const connection = await managedT3Connection(services.db, ctx.burrowId);
   if (!connection)
     return refuse(
       'no_t3',
