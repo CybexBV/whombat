@@ -39,6 +39,7 @@ import (
 	"github.com/CybexBV/whombat/appliance/backup/internal/peek"
 	"github.com/CybexBV/whombat/appliance/backup/internal/state"
 	"github.com/CybexBV/whombat/appliance/backup/pkg/manifest"
+	"github.com/CybexBV/whombat/appliance/helper/pkg/metered"
 	"github.com/CybexBV/whombat/contracts/go/local"
 )
 
@@ -209,7 +210,7 @@ func (s *Server) checkpoint(w http.ResponseWriter, r *http.Request) {
 	}
 	res, err := s.Checkpoint(r.Context(), opts)
 	switch {
-	case errors.Is(err, state.ErrBusy):
+	case errors.Is(err, state.ErrBusy), errors.Is(err, metered.ErrPaused):
 		writeErr(w, http.StatusConflict, "busy", err.Error(), "")
 	case errors.Is(err, checkpoint.ErrUnprotected):
 		writeErr(w, http.StatusPreconditionFailed, "unprotected", err.Error(), "")

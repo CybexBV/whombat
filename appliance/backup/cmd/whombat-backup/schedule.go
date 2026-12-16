@@ -48,7 +48,7 @@ func drillDue(cfg *state.Config, now time.Time) bool {
 // may delete, at most once a day, the person's windows and then the space limit.
 func clearOldBackups(ctx context.Context, cfg *state.Config) {
 	d, err := state.LoadDestination(cfg)
-	if err != nil || !clearing.Due(cfg, d, time.Now()) {
+	if err != nil || d == nil || (d.Network() && cfg.Metered.Active()) || !clearing.Due(cfg, d, time.Now()) {
 		return
 	}
 	repo := cfg.Repo(d)

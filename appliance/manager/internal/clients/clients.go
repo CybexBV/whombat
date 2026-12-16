@@ -25,11 +25,13 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"sync"
 	"syscall"
 	"time"
 
 	"github.com/CybexBV/whombat/appliance/helper/pkg/atomicfile"
+	"github.com/CybexBV/whombat/appliance/helper/pkg/metered"
 	"github.com/CybexBV/whombat/appliance/helper/pkg/trust"
 	"github.com/CybexBV/whombat/appliance/manager/internal/runtimeapi"
 	"github.com/CybexBV/whombat/appliance/manager/internal/tufclient"
@@ -81,6 +83,7 @@ type Config struct {
 	Retain time.Duration
 	// CheckEvery: channel check interval when nobody pokes (default 1 h).
 	CheckEvery time.Duration
+	Metered    metered.Marker
 	Limits     clientbundle.Limits
 	// Now is the clock (default time.Now).
 	Now func() time.Time
@@ -483,6 +486,7 @@ func retryDelay(attempts int) time.Duration {
 // reconcile starts an install for every chosen provider whose selection differs from what is installed, except
 // while it is installing or being removed, and not before a failed version's back-off.
 func (m *Manager) reconcile(ctx context.Context) {
+	onMobile := m.Cfg.Metered.Active()
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	// Installs live as long as the manager, not as the caller (Check also runs inside an owner's install request).
@@ -502,7 +506,11 @@ func (m *Manager) reconcile(ctx context.Context) {
 		if ps.FailedVersion == b.Version && m.now().Before(ps.FailedAt.Add(retryDelay(ps.Attempts))) {
 			continue
 		}
-		m.startLocked(base, p, *b)
+		// A withdrawn version can roll back to a verified executable already here.
+		if onMobile && !slices.ContainsFunc(ps.Previous, func(v Version) bool { return v.Version == b.Version }) {
+			continue
+		}
+		m.startLocked(base, p, *b, true)
 	}
 }
 
@@ -557,7 +565,7 @@ func (m *Manager) Install(ctx context.Context, p Provider) (local.LocalClient, e
 	if base == nil {
 		base = context.WithoutCancel(ctx)
 	}
-	m.startLocked(base, p, *b)
+	m.startLocked(base, p, *b, false)
 	return m.clientLocked(p), nil
 }
 
@@ -598,7 +606,7 @@ func (m *Manager) Remove(ctx context.Context, p Provider) (local.LocalClient, er
 	return m.clientLocked(p), nil
 }
 
-func (m *Manager) startLocked(ctx context.Context, p Provider, b release.ClientBundle) {
+func (m *Manager) startLocked(ctx context.Context, p Provider, b release.ClientBundle, automatic bool) {
 	ps := m.st.provider(p)
 	ps.State = local.LocalClientStateInstalling
 	if ps.Installed != nil {
@@ -607,7 +615,13 @@ func (m *Manager) startLocked(ctx context.Context, p Provider, b release.ClientB
 	ps.Error = nil
 	m.progress[p] = 0
 	_ = m.saveLocked()
-	jctx, cancel := context.WithCancel(ctx)
+	var jctx context.Context
+	var cancel context.CancelFunc
+	if automatic {
+		jctx, cancel = m.Cfg.Metered.Watch(ctx)
+	} else {
+		jctx, cancel = context.WithCancel(ctx)
+	}
 	j := &job{version: b.Version, cancel: cancel, done: make(chan struct{})}
 	m.jobs[p] = j
 	m.requestPush()
@@ -626,6 +640,16 @@ func (m *Manager) finish(ctx context.Context, p Provider, b release.ClientBundle
 	delete(m.jobs, p)
 	delete(m.progress, p)
 	ps := m.st.provider(p)
+	if err != nil && context.Cause(ctx) == metered.ErrPaused {
+		// The channel check will retry. Keep the chosen provider and its last working version.
+		ps.State = local.LocalClientStateNotInstalled
+		if ps.Installed != nil {
+			ps.State = local.LocalClientStateInstalled
+		}
+		_ = m.saveLocked()
+		m.requestPush()
+		return
+	}
 	if ctx.Err() != nil && err != nil {
 		// Cancelled by a remove (or shutdown): Remove resets the state; a shutdown resumes after the restart.
 		return
@@ -721,6 +745,9 @@ func (m *Manager) install(ctx context.Context, p Provider, b release.ClientBundl
 			m.setProgress(p, 100)
 			return v, nil
 		}
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err // A cached rollback that needs a fresh download must wait too.
 	}
 	if err := clientbundle.ForceRemove(final); err != nil {
 		return nil, err
