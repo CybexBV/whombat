@@ -5,13 +5,21 @@
  * assessment or repository refuses the execution.
  */
 import { FEEDBACK_HANDOFF_NOTE_MAX, type FeedbackIntegration } from '@whombat/core';
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, desc, eq, inArray } from 'drizzle-orm';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { verifyAgentToken } from '../auth/agent-tokens';
 import { decideApproval } from '../commands/approvals';
 import { setRepoEnabled } from '../commands/burrows';
 import { deleteMessage } from '../commands/message-edits';
-import { approvals, dispatches, feedbackReports, messages } from '../db/schema/index';
+import {
+  approvals,
+  dispatches,
+  events,
+  feedbackIntegrations,
+  feedbackReports,
+  messages,
+} from '../db/schema/index';
+import { rootAnswer } from '../managed/root-socket';
 import { callTool } from '../mcp/server';
 import { assessmentInput, createIntegration, IDS, runnerProtocol, submitReport } from '../test/feedback';
 import { useTestServer } from '../test/harness';
@@ -299,5 +307,133 @@ describe('deleting a report’s message (EC-04a)', () => {
     ).toHaveLength(0);
     expect(await reportRow(report.id)).toMatchObject({ assessmentState: 'done' });
     await expect(ask(report.id)).rejects.toThrow(/message was deleted/);
+  });
+});
+
+describe('support on the root socket, as the owner (remote-help.md)', () => {
+  const root = (method: string, path: string, body: unknown = {}) =>
+    rootAnswer(t.services, method, path, body) as Promise<{ status: number; body: Record<string, unknown> }>;
+
+  async function integrationRow(id: string) {
+    const [row] = await t.services.db
+      .select()
+      .from(feedbackIntegrations)
+      .where(eq(feedbackIntegrations.id, id));
+    if (!row) throw new Error(`no integration ${id}`);
+    return row;
+  }
+
+  it('changes only the repository and “Offer to build the fix”, through the pipeline as the owner', async () => {
+    // Like Home's website: assessments only, no repository.
+    const site = await createIntegration(t, { name: 'Assess only', repoId: null });
+    const before = await integrationRow(site.id);
+    const listed = await root('GET', '/feedback/integrations');
+    expect(listed.body.integrations).toContainEqual(
+      expect.objectContaining({ id: site.id, repoId: null, repo: null, handoff: 'off', intake: 'enabled' }),
+    );
+
+    const on = await root('POST', `/feedback/integrations/${site.id}`, {
+      repoId: 'rep_billing',
+      handoff: 'on',
+    });
+    expect(on).toMatchObject({
+      status: 200,
+      body: { id: site.id, repoId: 'rep_billing', repo: 'whombat/billing', handoff: 'on', revision: 2 },
+    });
+    const after = await integrationRow(site.id);
+    expect(after.settings).toEqual({ ...before.settings, repoId: 'rep_billing', handoff: 'on' });
+    expect(after.updatedById).toBe(IDS.mara);
+    const [signed] = await t.services.db
+      .select()
+      .from(events)
+      .where(eq(events.type, 'feedback.integration_updated'))
+      .orderBy(desc(events.seq))
+      .limit(1);
+    expect(signed).toMatchObject({ actorId: IDS.mara, payload: { integrationId: site.id, handoff: 'on' } });
+
+    const off = await root('POST', `/feedback/integrations/${site.id}`, { repoId: null, handoff: 'off' });
+    expect(off).toMatchObject({ status: 200, body: { repoId: null, handoff: 'off', revision: 3 } });
+    expect((await integrationRow(site.id)).settings).toEqual(before.settings);
+  });
+
+  it('lists reports without the visitor’s name, email or words, and asks for the fix as the app does', async () => {
+    const description = 'Ada’s own words about the invoice.';
+    const report = await assessed(description);
+    const other = await assessed();
+    const listed = await root('GET', `/feedback/reports?integrationId=${integration.id}&limit=50`);
+    const shown = (listed.body.reports as { id: string }[]).find((r) => r.id === report.id);
+    expect(shown).toMatchObject({
+      reference: report.reference,
+      type: 'bug',
+      status: report.status,
+      descriptionChars: description.length,
+      assessment: { state: 'done', outcome: report.assessment?.outcome },
+      conversationId: report.conversationId,
+      rootMessageId: report.rootMessageId,
+      handoff: null,
+      canAskForFix: true,
+    });
+    const text = JSON.stringify(listed.body);
+    for (const visitor of ['Ada Visitor', 'ada@example.com', description, 'The total matches the lines.'])
+      expect(text).not.toContain(visitor);
+
+    const asked = await root('POST', `/feedback/reports/${report.id}/handoff`, {
+      note: 'Please look at rounding.',
+    });
+    expect(asked).toMatchObject({ status: 200, body: { reportId: report.id, state: 'pending' } });
+    const viaApp = await ask(other.id);
+    // The same card as the owner's own tap, but for its report.
+    const card = (row: Awaited<ReturnType<typeof approvalRow>>, of: { id: string; reference: string }) =>
+      JSON.parse(
+        JSON.stringify({
+          requesterId: row.requesterId,
+          keyId: row.keyId,
+          state: row.state,
+          conversationId: row.conversationId,
+          action: row.action,
+          command: row.command?.name,
+          title: row.title,
+          whatHappens: row.whatHappens,
+        })
+          .replaceAll(of.reference, 'FB')
+          .replaceAll(of.id, 'fbr'),
+      );
+    const viaRoot = await approvalRow(asked.body.approvalId as string);
+    expect(viaRoot.requesterId).toBe(IDS.mara);
+    expect(card(viaRoot, report)).toEqual(card(await approvalRow(viaApp.approvalId), other));
+    expect(viaRoot.actionBinding).toMatchObject({ reportId: report.id });
+    const again = await root('GET', `/feedback/reports?integrationId=${integration.id}`);
+    expect((again.body.reports as { id: string }[]).find((r) => r.id === report.id)).toMatchObject({
+      handoff: { approvalId: viaRoot.id, number: viaRoot.number, state: 'pending' },
+      canAskForFix: false,
+    });
+
+    // Support then answers the ask the owner asked it to: the owner's message asks the agent in the report's thread.
+    const before = (await banjoMentions()).length;
+    const yes = await root('POST', `/chat/approvals/${viaRoot.id}`, { decision: 'approve' });
+    expect(yes.status).toBe(200);
+    expect((await approvalRow(viaRoot.id)).execution.state).toBe('succeeded');
+    expect((await banjoMentions()).length).toBe(before + 1);
+  });
+
+  it('refuses what it can’t do, keeping the command’s own refusal', async () => {
+    const running = await submitReport(t, integration.siteId);
+    expect(await root('GET', '/feedback/integrations/fbi_nobody')).toMatchObject({ status: 404 });
+    expect(await root('POST', '/feedback/integrations/fbi_nobody', { handoff: 'on' })).toMatchObject({
+      status: 404,
+    });
+    expect(await root('GET', '/feedback/reports?integrationId=fbi_nobody')).toMatchObject({ status: 404 });
+    expect(await root('POST', '/feedback/reports/fbr_nobody/handoff')).toMatchObject({ status: 404 });
+    const change = `/feedback/integrations/${integration.id}`;
+    expect(await root('POST', change, {})).toMatchObject({ status: 400 });
+    expect(await root('POST', change, { name: 'Renamed' })).toMatchObject({ status: 400 });
+    expect(await root('POST', change, { repoId: 'rep_web' })).toMatchObject({
+      status: 400,
+      body: { error: { code: 'validation_failed', message: expect.stringContaining('switched on') } },
+    });
+    expect(await root('POST', `/feedback/reports/${running.id}/handoff`)).toMatchObject({
+      status: 409,
+      body: { error: { code: 'conflict', message: expect.stringContaining('assessed report') } },
+    });
   });
 });
