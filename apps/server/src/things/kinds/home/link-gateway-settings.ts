@@ -215,7 +215,8 @@ async function backupTab(ctx: KindCtx): Promise<ThingPageTab> {
   const f = s.failover;
   const budget = budgetOf(f);
   const offRisk = f.state === 'active';
-  const onWifi = f.enabled && f.state === 'standby' && sharesWifi(s.phone.report ?? null);
+  const onWifi =
+    f.enabled && f.state === 'standby' && f.readiness === 'checking' && sharesWifi(s.phone.report ?? null);
   const rows: ThingSetting[] = [
     {
       id: 'backup',

@@ -65,6 +65,8 @@ export const LINK_GATEWAY = splitPairs({
   'phrase.linkGateway.updateWaiting': ['Update waiting', 'Update wacht'],
   'phrase.linkGateway.installingUpdate': ['Installing update', 'Installeert update'],
   'phrase.linkGateway.noPhone': ['No phone', 'Geen telefoon'],
+  'phrase.linkGateway.noReport': ['No phone report', 'Geen gegevens van de Pixel'],
+  'phrase.linkGateway.temperature': ['{n} °C', '{n} °C'],
   'phrase.linkGateway.connecting': ['Connecting', 'Verbinden'],
   'phrase.linkGateway.noMobileNetwork': ['No mobile network', 'Geen mobiel netwerk'],
   'phrase.linkGateway.checking': ['Checking', 'Controleren'],
@@ -443,7 +445,7 @@ export const LINK_GATEWAY = splitPairs({
   ],
   'phrase.linkGateway.budgetHelp': [
     'The most mobile data the backup may use in a month. At the limit it waits until the next month.',
-    'Het meeste mobiele data dat de back-up per maand mag gebruiken. Bij de limiet wacht hij tot de volgende maand.',
+    'Hoeveel mobiele data de back-up per maand maximaal mag gebruiken. Bij de limiet wacht hij tot de volgende maand.',
   ],
   'phrase.linkGateway.budgetHint': ['It used {size} this month.', 'Hij gebruikte deze maand {size}.'],
   'phrase.linkGateway.settingsIntro': [
@@ -496,13 +498,12 @@ export const LINK_GATEWAY = splitPairs({
     'Deze Whombat kan geen telefoon via USB bereiken.',
   ],
   'phrase.linkGateway.serviceDown': [
-    'Whombat’s USB phone service isn’t answering just now. It tries again in a moment.',
-    'De USB-telefoondienst van Whombat antwoordt nu niet. Hij probeert het zo opnieuw.',
+    'Whombat’s USB phone service isn’t answering just now.',
+    'De USB-telefoondienst van Whombat antwoordt nu niet.',
   ],
-  'phrase.linkGateway.timeout': [
-    'The Pixel didn’t answer in time. Whombat tries again in a moment.',
-    'De Pixel antwoordde niet op tijd. Whombat probeert het zo opnieuw.',
-  ],
+  'phrase.linkGateway.serviceRetry': ['It tries again in a moment.', 'Hij probeert het zo opnieuw.'],
+  'phrase.linkGateway.timeout': ['The Pixel didn’t answer in time.', 'De Pixel antwoordde niet op tijd.'],
+  'phrase.linkGateway.retry': ['Whombat tries again in a moment.', 'Whombat probeert het zo opnieuw.'],
   'phrase.linkGateway.badReply': [
     'Whombat’s USB phone service gave an answer Whombat can’t read. Check for updates of this Whombat.',
     'De USB-telefoondienst van Whombat gaf een antwoord dat Whombat niet kan lezen. Zoek naar updates van deze Whombat.',
@@ -540,8 +541,12 @@ export const LINK_GATEWAY = splitPairs({
     'Whombat ziet de Pixel niet op USB. Controleer of hij is aangesloten.',
   ],
   'phrase.linkGateway.phoneUnreachable': [
-    'The Pixel is on USB but doesn’t answer. Check that Whombat over USB is on in Link Gateway.',
-    'De Pixel zit aan USB maar antwoordt niet. Controleer of Whombat over USB aan staat in Link Gateway.',
+    'The Pixel is on USB but doesn’t answer.',
+    'De Pixel zit aan USB maar antwoordt niet.',
+  ],
+  'phrase.linkGateway.checkUsb': [
+    'Check that Whombat over USB is on in Link Gateway.',
+    'Controleer of Whombat over USB aan staat in Link Gateway.',
   ],
   'phrase.linkGateway.phoneNotEnabled': [
     'Whombat over USB is off on the Pixel. Turn it on under Recovery in Link Gateway, tap Show code and give Whombat the new code.',

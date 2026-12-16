@@ -704,11 +704,12 @@ export function linkGatewayView(
           backupPanel(s.failover, null),
         ],
       }),
-      facts: [line(`USB **${USB_WORDS[s.usb.state].toLowerCase()}**`)],
-      status: {
-        status: phone?.offline ? 'offline' : 'bad',
-        badge: clip(phone?.title ?? 'Can’t reach the Pixel', 60),
-      },
+      facts: [line(`USB **${USB_WORDS[s.usb.state]}**`)],
+      // While a second reading is pending, the page has no report to call healthy.
+      status:
+        phone?.confirm === 2
+          ? { status: 'unknown', badge: 'No phone report' }
+          : { status: 'bad', badge: clip(phone?.title ?? 'Can’t reach the Pixel', 60) },
       problem: clip(phoneText(s.phone.state), 200),
       readAt: null,
     };
@@ -779,7 +780,9 @@ export function linkGatewayUnreadView(code: LinkGatewayUnreadCode): KindView {
     tabs: [],
     facts: [],
     actions: [],
-    status: { status: offline ? 'offline' : 'bad', badge: clip(n?.title ?? 'Can’t reach the Pixel', 60) },
+    status: offline
+      ? { status: 'unknown', badge: 'No phone report' }
+      : { status: 'bad', badge: clip(n?.title ?? 'Can’t reach the Pixel', 60) },
     problem: clip(unreadText(code), 200),
     readAt: null,
     suggestions: [],

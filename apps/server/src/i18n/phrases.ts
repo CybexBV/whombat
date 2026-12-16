@@ -706,8 +706,11 @@ function localizeTreeWith<T>(
       return value.map((v) => walk(v, field, inArray));
     }
     if (value && typeof value === 'object') {
-      if (field !== null && keep.has(field)) return value;
       const obj = value as Record<string, unknown>;
+      // A notice's action holds a whole button. Its nested action is still a machine identifier.
+      const noticeButton =
+        field === 'action' && typeof obj.allowed === 'boolean' && typeof obj.label === 'string';
+      if (field !== null && keep.has(field) && !(noticeButton && keep === MACHINE_FIELDS)) return value;
       // A button (it says whether it is allowed) or a choice sends its value back: never a word.
       const sends = where.sends || typeof obj.allowed === 'boolean' || 'target' in obj;
       const button =

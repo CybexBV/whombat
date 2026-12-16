@@ -9,6 +9,7 @@ import {
   BUSY_GUARD_TEXT,
   NO_HELPER_TEXT,
 } from '../../../link-gateway/words';
+import { headStatus } from '../../page';
 import { slotProblems } from '../slots';
 import type { KindView } from '../types';
 import {
@@ -353,7 +354,12 @@ describe('the Link Gateway page', () => {
     const view = linkGatewayView(away, manage, NOW);
     expect(view.notices.map((n) => [n.check, n.offline])).toEqual([['link_gateway.phone', true]]);
     expect(figures(view)).toContainEqual(['backup', 'Not ready']);
-    expect(view.status?.status).toBe('offline');
+    // The first missing reading has a neutral badge. Only a confirmed outage is offline.
+    expect(headStatus(manage.row, view, { status: 'ok' })).toEqual({
+      status: 'unknown',
+      badge: 'No phone report',
+    });
+    expect(headStatus(manage.row, view, { status: 'offline' }).status).toBe('offline');
     expect(slotProblems(view)).toEqual([]);
     expect(view.panels.map((p) => p.id)).toEqual(['now', 'setup', 'backup']);
     expect([...buttonsOf(view).values()]).toEqual([NOT_NOW, NOT_NOW, NOT_NOW]);
@@ -514,11 +520,39 @@ describe('the page in Dutch', () => {
     const o = en as Record<string, unknown>;
     const d = (nl ?? {}) as Record<string, unknown>;
     const sending = sends || typeof o.allowed === 'boolean' || 'target' in o;
-    // A notice's `action` is machine data in the view: the page says its button with the notice's line.
-    return Object.keys(o)
-      .filter((k) => k !== 'action' || typeof o[k] === 'string')
-      .flatMap((k) => english(o[k], d[k], k, `${where}.${k}`, sending));
+    return Object.keys(o).flatMap((k) => english(o[k], d[k], k, `${where}.${k}`, sending));
   }
+
+  it('translates the entire offline explanation, USB state and temperature', () => {
+    for (const code of ['unreachable', 'timeout', 'phone_unreachable'] as const) {
+      const nl = localizeTreeUncached(linkGatewayUnreadView(code), 'nl-NL');
+      const text = panel(nl, 'not-answering');
+      expect(text?.kind === 'text' && text.body).toContain(nl.problem);
+    }
+    const away = linkGatewayView(
+      { ...exampleStatus(), usb: { state: 'absent' }, phone: { state: 'absent' } },
+      manage,
+      NOW,
+    );
+    expect(localizeTreeUncached(away, 'nl-NL').facts?.[0]?.[1]?.text).toBe('Geen telefoon');
+    expect(localizeTreeUncached({ value: '26.4 °C' }, 'nl-NL').value).toBe('26,4 °C');
+  });
+
+  it('translates the notice button and keeps the command intact', () => {
+    const view = linkGatewayView(
+      status({
+        report: (r) => {
+          r.link.server = 'offline';
+        },
+      }),
+      manage,
+      NOW,
+    );
+    const nl = localizeTreeUncached(view, 'nl-NL');
+    const action = nl.notices.find((n) => n.check === 'link_gateway.calls')?.action;
+    expect(action?.action).toBe('gateway_restart');
+    expect(action?.confirm).toEqual(nl.buttons?.find((b) => b.action === 'gateway_restart')?.confirm);
+  });
 
   it('preserves device names on other pages, even if they match a Pixel control', () => {
     const page = { catalogId: 'other', panels: linkGatewayView(status(), manage, NOW).panels };
