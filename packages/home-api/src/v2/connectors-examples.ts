@@ -133,7 +133,7 @@ export const CONNECTOR_SOURCE = {
   },
 } as const;
 
-const AIR_GRADIENT_ROW = {
+export const AIR_GRADIENT_ROW = {
   id: AIR_GRADIENT_REF.id,
   version: AIR_GRADIENT_REF.version,
   title: AIR_GRADIENT_REF.title,

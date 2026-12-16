@@ -30,6 +30,7 @@ import {
   Unit,
 } from '../common.js';
 import { ConnectorRef, DeviceRow } from '../model.js';
+import { HaComponentName } from './build-reference.js';
 import { DiscoveryId } from './discovery.js';
 
 /** The minor of major 2 that brought device connectors and the builder (`builder.ts`). */
@@ -259,6 +260,8 @@ export const Build = z.object({
   problem: BuildProblem.nullable(),
   /** Set once `ready`. */
   result: BuildResult.nullable(),
+  /** From 2.21: the installed connector this build repairs (`connector-repair.ts`); absent for a new one. */
+  repairs: ConnectorId.optional(),
 });
 export type Build = z.infer<typeof Build>;
 
@@ -269,6 +272,10 @@ export type Build = z.infer<typeof Build>;
 export const ConnectorsBuildStartInput = z.strictObject({
   discovery: DiscoveryId,
   understood: z.literal(true),
+  /** From 2.21, the owner's: the public Home Assistant component the build reads as its reference (`build-reference.ts`). */
+  reference: HaComponentName.optional(),
+  /** From 2.21, the owner's: build a fix for this installed connector from this home (`connector-repair.ts`). */
+  repair: ConnectorId.optional(),
 });
 export type ConnectorsBuildStartInput = z.infer<typeof ConnectorsBuildStartInput>;
 
