@@ -2,6 +2,10 @@ import { splitPairs } from './pairs';
 
 /** The Projects place's own words: its lines, what a thread does now, what a thread or a job waits on (`code-projects/`). */
 export const CODE_PROJECTS = splitPairs({
+  'codeProjects.boardChanged': [
+    'This project changed. Check the latest version and try again.',
+    'Dit project is gewijzigd. Bekijk de nieuwste versie en probeer het opnieuw.',
+  ],
   'codeProjects.line.atWork': [
     { one: '{count} at work', other: '{count} at work' },
     { one: '{count} bezig', other: '{count} bezig' },
