@@ -21,6 +21,7 @@ import {
 import { requeueSuperseded } from './failure';
 import { outsidersWrote } from './outsiders-marks';
 import { holdsItsPlace, outsidersTurnsInFlight, placeKey } from './places';
+import { retiredTurn } from './retired';
 import { claimedSession } from './sessions';
 import { turnProviderSql } from './turn-runtime';
 
@@ -135,7 +136,12 @@ export async function claimDispatchInTx(params: ClaimTxParams): Promise<ClaimedP
           taken.delete(pair);
           continue;
         }
-        const moot = d.requeuedFor ? await requeueSuperseded(tx, d) : null;
+        // A turn of work Whombat no longer has, which a box rolled back to the release before may have queued, ends here.
+        const moot = (await retiredTurn(tx, d))
+          ? 'retired'
+          : d.requeuedFor
+            ? await requeueSuperseded(tx, d)
+            : null;
         if (moot) {
           const [cancelled] = await tx
             .update(dispatches)

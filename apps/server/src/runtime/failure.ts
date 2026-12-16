@@ -40,18 +40,19 @@ import {
 } from '@whombat/core';
 import { and, desc, eq, gt, inArray, isNull, ne, sql } from 'drizzle-orm';
 import { z } from 'zod';
-import { isChannel } from '../chats/rooms';
+import { isChannel, projectChatKeyOf } from '../chats/rooms';
 import { dispatchRuntimeFor, isBackgroundDispatch } from '../chats/thread-runtime';
 import { reopenRun } from '../commands/run-recovery';
 import { type ApplyContext, defineCommand } from '../commit/types';
 import type { Db, Tx } from '../db/client';
 import { type DispatchFailure, dispatches, messages, runs } from '../db/schema/index';
 import { newTurnFromDesk, storedOrigin } from '../desk/origin';
-import { agentBriefOf } from '../domain/agent-brief';
 import { postMessage } from '../domain/messages';
 import { standingCaps, standingIn, standingWakes } from '../domain/people-on-whombat';
 import { type Asked, askedFrom } from '../domain/wake';
 import { gatewayConnectionOf, gatewayName } from '../gateway/store';
+import { tServer } from '../i18n/catalog';
+import { burrowLocale } from '../i18n/locale';
 import { ApiError, forbidden, notFound } from '../lib/errors';
 import { iso } from '../lib/time';
 import { loadConversationRow } from '../read/conversations';
@@ -62,9 +63,7 @@ import type { DispatchRow } from './context';
 import { claudeExtraUsageText } from './failure-text';
 import { outsidersWrote } from './outsiders-marks';
 import { outsidersTurn } from './person';
-
-/** Kinds of turn whose work is gone (Projects, councils, checklists, readings of landed changes). */
-const RETIRED_TRIGGERS: ReadonlySet<string> = new Set(['council', 'delegation', 'project', 'code_kinds']);
+import { RETIRED_TRIGGERS, retiredTurn } from './retired';
 
 /**
  * Turns whose failure gets the card and Try again: not a Feedback assessment, an automation step, a search answer, a
@@ -79,19 +78,6 @@ export function retryable(row: Pick<DispatchRow, 'trigger' | 'mode' | 'onBehalfO
     !quietTurn(row.trigger) &&
     row.mode !== 'answer'
   );
-}
-
-/** The tools a `/code` prompt sent as a project asked for. Projects are gone, so such a turn isn't tried again. */
-const RETIRED_BRIEF_TOOLS = ['project_start', 'project_roadmap'];
-
-/** Whether the brief Whombat gave the turn asks for tools that are gone. */
-async function briefAsksRetired(
-  tx: Tx | Db,
-  row: Pick<DispatchRow, 'burrowId' | 'messageId' | 'agentId'>,
-): Promise<boolean> {
-  if (!row.messageId) return false;
-  const brief = await agentBriefOf(tx, row.burrowId, row.messageId, row.agentId);
-  return !!brief && RETIRED_BRIEF_TOOLS.some((tool) => brief.includes(tool));
 }
 
 /** The failure as the runner reported it, else classified from what the server has (EA-08). */
@@ -206,15 +192,18 @@ export const recordTurnFailure = defineCommand({
     let messageId: string | null = null;
     // A usage limit with a reset time: the turn carries on after it by itself (RA-32).
     // A Looks ahead check isn't carried on later: the watcher tries the event again while it still can (looks-ahead.md).
+    // A turn of work Whombat no longer has is never tried again, nor carried on.
+    const retired = await retiredTurn(tx, row);
     const requeue =
-      input.code === 'usage_limit' && resetsAt && agent && !quietTurn(row.trigger)
+      input.code === 'usage_limit' && resetsAt && agent && !quietTurn(row.trigger) && !retired
         ? await requeueAfterLimit(ctx, row, agent, new Date(resetsAt))
         : null;
     // A search answer shows its own failure on the search screen; a Looks ahead check is quiet, failed or not.
     if (row.mode !== 'answer' && !quietTurn(row.trigger)) {
       const conversation = await loadConversationRow(tx, row.conversationId);
-      if (conversation && conversation.burrowId === row.burrowId) {
-        const withCard = retryable(row);
+      // An old project chat is shown nowhere and takes no messages: its failure is only recorded.
+      if (conversation && conversation.burrowId === row.burrowId && projectChatKeyOf(conversation) === null) {
+        const withCard = retryable(row) && !retired;
         const card: TurnFailedCard = {
           kind: 'turn_failed',
           dispatchId: row.id,
@@ -295,7 +284,7 @@ async function requeueAfterLimit(
   agent: PrincipalRow,
   resetsAt: Date,
 ): Promise<string | null> {
-  if (row.requeuedFor || !retryable(row) || (await briefAsksRetired(ctx.tx, row))) return null;
+  if (row.requeuedFor || !retryable(row)) return null;
   if (Number.isNaN(resetsAt.getTime()) || resetsAt.getTime() - ctx.now.getTime() > REQUEUE_MAX_WAIT_MS)
     return null;
   if (agent.kind !== 'agent') return null;
@@ -426,6 +415,9 @@ export const retryDispatch = defineCommand({
     if (row.failure?.retryDispatchId) return { dispatchId: row.failure.retryDispatchId };
     if (row.state !== 'failed' || !row.failure)
       throw new ApiError('conflict', 'Only a reply that failed can be tried again.');
+    // Before the rest: the part of Whombat that would try it again is gone with its work.
+    if (await retiredTurn(tx, row))
+      throw new ApiError('conflict', tServer(await burrowLocale(ctx.services), 'retired.retry'));
     const source = row.messageId ? await loadMessageRow(tx, row.messageId) : null;
     if (
       !retryable(row) ||
@@ -434,11 +426,6 @@ export const retryDispatch = defineCommand({
       (source && (await outsidersWrote(tx, source.id)))
     )
       throw new ApiError('conflict', 'This one is tried again by the part of Whombat that started it.');
-    if (await briefAsksRetired(tx, row))
-      throw new ApiError(
-        'conflict',
-        'This was sent as a project, and projects are gone. Send the prompt again.',
-      );
     if (!turnFailureRetryable(row.failure.code))
       throw new ApiError(
         'conflict',

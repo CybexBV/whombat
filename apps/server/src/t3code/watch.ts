@@ -87,6 +87,7 @@ import {
 } from './progress';
 import { sameProgress } from './pull-requests';
 import { type JobReport, reportOf } from './result';
+import { forgetRetiredWatches } from './retired';
 import { withoutReviewEvidence } from './review-evidence';
 import { keepReviews } from './reviews';
 import { settleLater, T3_SETTLE_QUIET_MS } from './settle';
@@ -185,6 +186,8 @@ export class T3Watcher {
   /** How long a finished thread stays quiet before it is settled, and how often one is looked at meanwhile. */
   readonly #quietMs: number;
   readonly #lookMs: number;
+  /** Whether this watcher already forgot the watches of work Whombat no longer has (`forgetRetiredWatches`). */
+  #retiredForgotten = false;
 
   constructor(
     private readonly services: Services,
@@ -240,6 +243,18 @@ export class T3Watcher {
   async #run(): Promise<void> {
     const { db } = this.services;
     this.#answers = new Map();
+    // Watches the release before made for retired work (on a box rolled back to it and updated again) go first, once.
+    if (!this.#retiredForgotten)
+      this.#retiredForgotten = await forgetRetiredWatches(this.services).then(
+        () => true,
+        (err: unknown) => {
+          this.services.log.warn(
+            { err: err instanceof Error ? err.message : String(err) },
+            't3 watch: watches of retired work could not be forgotten',
+          );
+          return false;
+        },
+      );
     // The agent's launches that never had an answer (docs/decisions/factory.md): told once, never sent again blind.
     await sweepLaunches(this.services).catch((err: unknown) =>
       this.services.log.warn(
