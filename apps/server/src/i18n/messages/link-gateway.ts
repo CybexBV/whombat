@@ -187,6 +187,10 @@ export const LINK_GATEWAY = splitPairs({
   ],
 
   // Buttons and what they ask first.
+  'phrase.linkGateway.askFirst': [
+    'restarts, repairs and the backup internet ask first',
+    'voor herstarten, herstellen en back-upinternet vraagt Whombat eerst toestemming',
+  ],
   'phrase.linkGateway.checkForUpdates': ['Check for updates', 'Zoeken naar updates'],
   'phrase.linkGateway.restartPixel': ['Restart the Pixel', 'De Pixel herstarten'],
   'phrase.linkGateway.reconnectMobile': ['Reconnect mobile', 'Mobiel opnieuw verbinden'],
