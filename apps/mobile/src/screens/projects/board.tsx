@@ -6,7 +6,7 @@
  * keeps in mind, edited here. Every change names the board's revision: one made elsewhere meanwhile is refused, the
  * page reads again, and nothing the person typed is lost.
  */
-import { problemText } from '@whombat/client';
+import { problemText, projectQueueChanged } from '@whombat/client';
 import {
   useDecideApproval,
   useManageProject,
@@ -496,14 +496,16 @@ function QueueCard({
   const { slug } = useBurrowBase();
   const now = useNow();
   const manage = useManageProject(slug, codeProjectId);
+  const [original, setOriginal] = useState(board.queue);
   const [draft, setDraft] = useState<ProjectQueue | null>(null);
+  const changed = !!draft && projectQueueChanged(original, board.queue);
   const [saving, setSaving] = useState(false);
   const [conflict, setConflict] = useState(false);
   const words = queueWords(board.queue, assistant, now, timeZone, rawLocale);
   const oneOff = queueExpiresAt(board.queue) !== null;
   const change = (patch: Partial<ProjectQueue>) => setDraft((d) => (d ? { ...d, ...patch } : d));
   const save = async () => {
-    if (!draft || saving) return;
+    if (!draft || saving || changed) return;
     setSaving(true);
     try {
       await manage.mutateAsync({ revision: board.revision, action: 'queue', queue: queueSettings(draft) });
@@ -552,6 +554,7 @@ function QueueCard({
             accessibilityLabel={`${t('codeProjects.queue.edit')}: ${t('codeProjects.queue.title')}`}
             onPress={() => {
               setConflict(false);
+              setOriginal(board.queue);
               setDraft(queueSettings(board.queue));
             }}
           />
@@ -599,14 +602,14 @@ function QueueCard({
             value={draft.stopOnDecision}
             onChange={(stopOnDecision) => change({ stopOnDecision })}
           />
-          {oneOff ? (
+          {oneOff && draft.enabled ? (
             <Text size={12.5} lh={1.4} color={theme.colors.mut}>
               {t('codeProjects.queue.replacesOneOff')}
             </Text>
           ) : null}
-          {conflict ? (
+          {conflict || changed ? (
             <Text size={13} lh={1.4} color={theme.colors.warnText} accessibilityLiveRegion="polite">
-              {t('codeProjects.queue.conflict')}
+              {t(changed ? 'codeProjects.queue.changed' : 'codeProjects.queue.conflict')}
             </Text>
           ) : null}
           <View style={{ flexDirection: 'row', gap: 8, justifyContent: 'flex-end' }}>
@@ -620,6 +623,7 @@ function QueueCard({
             />
             <SmallButton
               label={t('codeProjects.queue.save')}
+              disabled={changed}
               primary
               busy={saving}
               onPress={() => void save()}

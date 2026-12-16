@@ -632,7 +632,7 @@ function briefingWorld(): ProjectBriefing['updates'] {
 /**
  * A change to a project's board as the box makes it, or why it refuses (409): an old revision, or an approval for a
  * plan that changed since the person saw it. A move puts the idea at its index in the lane once it is taken out;
- * leaving Next takes back its approval; Approve and queue lines it up at the end of Next; remove takes it out of the
+ * leaving Next takes back its approval; Approve and queue keeps its place if already in Next; remove takes it out of the
  * queue.
  */
 function manageBoard(
@@ -670,6 +670,11 @@ function manageBoard(
       const idea = p.ideas.find((i) => i.projectId === b.projectId);
       if (!idea?.drafted || idea.planId !== b.planId || idea.stepId !== b.stepId || idea.at !== b.expectedAt)
         return 'The plan changed since you saw it.';
+      if (board.items.some((i) => i.projectId === b.projectId && i.lane === 'next'))
+        return {
+          ...board,
+          items: board.items.map((i) => (i.projectId === b.projectId ? { ...i, queued: true } : i)),
+        };
       const next = board.items.filter((it) => it.lane === 'next' && it.projectId !== b.projectId).length;
       return { ...board, items: place(b.projectId, 'next', next, true) };
     }

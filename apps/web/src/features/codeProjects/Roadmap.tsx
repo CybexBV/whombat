@@ -4,6 +4,7 @@
  * drafted one can be approved for the queue, which puts it under Next. Moving it out of Next withdraws that approval.
  * Every change names the board's revision, so a press made on an old board is refused and the page reads it again.
  */
+import { projectQueueChanged } from '@whombat/client';
 import { useManageProject } from '@whombat/client/react';
 import type {
   CodeProjectIdea,
@@ -469,9 +470,7 @@ function QueueForm({
   const ids = useId();
   // A refresh can bring another device’s schedule or the end of a one-off while the form is open.
   const [original] = useState(queue);
-  const changed =
-    (Object.keys(original) as (keyof ProjectQueue)[]).some((key) => original[key] !== queue[key]) ||
-    original.expiresAt !== queue.expiresAt;
+  const changed = projectQueueChanged(original, queue);
   // Only the queue's own five settings go back: a one-off's end is the server's to drop.
   const [draft, setDraft] = useState<ProjectQueue>({
     enabled: queue.enabled,

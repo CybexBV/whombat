@@ -1471,6 +1471,10 @@ export function createCodeProjectsFixtures(options: { now?: () => number } = {})
           idea.at !== b.expectedAt
         )
           return problem('conflict', 'Its plan changed. Look at it again before you approve it.', 409);
+        if (board.items.some((i) => i.projectId === b.projectId && i.lane === 'next')) {
+          next.items = board.items.map((i) => (i.projectId === b.projectId ? { ...i, queued: true } : i));
+          break;
+        }
         const end = board.items.filter((i) => i.lane === 'next' && i.projectId !== b.projectId).length;
         next.items = place(board.items, { projectId: b.projectId, lane: 'next', queued: true }, end);
         break;

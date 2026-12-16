@@ -227,6 +227,33 @@ describe('one project on the phone', () => {
     }
   });
 
+  it('shows a one-off end and refuses to overwrite a schedule changed while editing', async () => {
+    let expired = false;
+    const { phone, exactly, manage } = await draw((page) => {
+      if (!page.board) throw new Error('Missing board');
+      if (expired) page.board.queue.enabled = false;
+      else page.board.queue.expiresAt = at('07:00', 1);
+    });
+    try {
+      await vi.waitFor(() => expect(phone.texts().join(' ')).toContain('tomorrow at 07:00'));
+      await exactly('Change: Queue')?.press();
+      expect(phone.texts().join(' ')).toContain('repeat every day');
+      expired = true;
+      await act(async () => {
+        await phone
+          .all('ScrollView')
+          .find((n) => n.props.refreshControl)
+          ?.props.refreshControl.props.onRefresh();
+      });
+      await phone.settle();
+      await vi.waitFor(() => expect(exactly('Save')?.disabled).toBe(true));
+      await exactly('Save')?.press();
+      expect(manage).toEqual([]);
+    } finally {
+      await phone.unmount();
+    }
+  });
+
   it('changes the queue’s hours, limit and whether it waits for decisions', async () => {
     const { phone, exactly, manage } = await draw();
     try {

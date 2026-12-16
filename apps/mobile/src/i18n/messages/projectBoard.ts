@@ -16,7 +16,7 @@ export const PROJECT_BOARD_EN = {
   'codeProjects.briefing.beta': { one: '{count} reached Beta', other: '{count} reached Beta' },
   'codeProjects.briefing.finished': { one: '{count} finished', other: '{count} finished' },
   'codeProjects.briefing.failed': { one: '{count} failed', other: '{count} failed' },
-  'codeProjects.briefing.latest': 'Latest: “{title}”',
+  'codeProjects.briefing.latest': '“{title}”',
   'codeProjects.briefing.hint': 'Opens the project',
   'codeProjects.briefing.startDecisions': {
     one: 'Start with {project}: a decision waits for you there.',
@@ -99,6 +99,8 @@ export const PROJECT_BOARD_EN = {
   'codeProjects.queue.expiresTomorrow': 'Just this once: it turns off tomorrow at {time}.',
   'codeProjects.queue.expiresDay': 'Just this once: it turns off {day} at {time}.',
   'codeProjects.queue.replacesOneOff': 'Saving here makes it repeat every day, instead of just this once.',
+  'codeProjects.queue.changed':
+    'This schedule changed while you were editing. Cancel and reopen it to see the new hours.',
   'codeProjects.queue.edit': 'Change',
   'codeProjects.queue.save': 'Save',
   'codeProjects.queue.cancel': 'Cancel',
@@ -189,7 +191,7 @@ export const PROJECT_BOARD_NL: Record<keyof typeof PROJECT_BOARD_EN, MessageValu
   'codeProjects.briefing.beta': { one: '{count} in Beta', other: '{count} in Beta' },
   'codeProjects.briefing.finished': { one: '{count} klaar', other: '{count} klaar' },
   'codeProjects.briefing.failed': { one: '{count} mislukt', other: '{count} mislukt' },
-  'codeProjects.briefing.latest': 'Laatste: “{title}”',
+  'codeProjects.briefing.latest': '“{title}”',
   'codeProjects.briefing.hint': 'Opent het project',
   'codeProjects.briefing.startDecisions': {
     one: 'Begin bij {project}: daar wacht een beslissing op je.',
@@ -275,6 +277,8 @@ export const PROJECT_BOARD_NL: Record<keyof typeof PROJECT_BOARD_EN, MessageValu
   'codeProjects.queue.expiresDay': 'Alleen deze keer: het gaat {day} om {time} uit.',
   'codeProjects.queue.replacesOneOff':
     'Sla je hier op, dan geldt het elke dag in plaats van alleen deze keer.',
+  'codeProjects.queue.changed':
+    'Het schema is tijdens het bewerken gewijzigd. Annuleer en open het opnieuw om de nieuwe tijden te zien.',
   'codeProjects.queue.edit': 'Wijzigen',
   'codeProjects.queue.save': 'Opslaan',
   'codeProjects.queue.cancel': 'Annuleren',

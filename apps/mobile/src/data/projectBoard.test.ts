@@ -197,7 +197,7 @@ describe('since the last visit', () => {
     );
     expect(view.since).toBe('Since yesterday 18:20');
     expect(view.lines.map((l) => [l.name, l.counts, l.latest, l.failed])).toEqual([
-      ['Whombat', '3 landed and 1 reached Beta', 'Latest: “Settle threads”', false],
+      ['Whombat', '3 landed and 1 reached Beta', '“Settle threads”', false],
       ['Fusebox', '1 failed', null, true],
     ]);
     expect(sinceWords(at('08:00'), SEED_NOW, TZ, 'en')).toBe('Since 08:00 today');

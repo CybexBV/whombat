@@ -28,7 +28,7 @@ export interface BriefingLine {
   name: string;
   /** “3 landed, 1 reached Beta and 1 failed”. */
   counts: string;
-  /** “Latest: “Settle finished threads””; null when the box names nothing. */
+  /** “Settle finished threads”; null when the box names nothing. */
   latest: string | null;
   failed: boolean;
   spoken: string;
@@ -269,8 +269,7 @@ export function stepHour(hour: number, by: 1 | -1): number {
 
 /** The queue's one-off end, when a chat set it up “for tonight”; the regular controls make a schedule that repeats. */
 export function queueExpiresAt(queue: ProjectQueue): string | null {
-  const q = queue as ProjectQueue & { expiresAt?: unknown };
-  return 'expiresAt' in q && typeof q.expiresAt === 'string' ? q.expiresAt : null;
+  return queue.expiresAt ?? null;
 }
 
 export interface QueueWords {
@@ -427,7 +426,7 @@ export function shipmentDays(
   locale?: string | null,
 ): ShipmentDay[] {
   const { t } = mobileTranslator(locale);
-  const sorted = [...history].sort((a, b) => b.at.localeCompare(a.at));
+  const sorted = [...history].sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
   const days: ShipmentDay[] = [];
   for (const s of sorted) {
     const key = dayKey(s.at, timeZone);
