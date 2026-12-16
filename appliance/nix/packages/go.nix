@@ -100,9 +100,19 @@ let
       { goModules = modules; };
 in
 {
+  whombat-link-gateway = mk {
+    pname = "whombat-link-gateway";
+    dirs = [
+      "helper/pkg/peercred"
+      "network/cmd/whombat-link-gateway"
+      "network/linkgateway"
+    ];
+    subPackages = [ "network/cmd/whombat-link-gateway" ];
+    description = "Paired USB phone management and appliance-only mobile backup";
+  };
   whombat-dns-fallback = mk {
     pname = "whombat-dns-fallback";
-    dirs = [ "network" ];
+    dirs = [ "network/cmd/whombat-dns-fallback" "network/internal/dnsfallback" ];
     subPackages = [ "network/cmd/whombat-dns-fallback" ];
     description = "Last-resort DNS for the appliance's physical uplinks";
     extra = {
@@ -151,7 +161,7 @@ in
   };
   whombat-backup = mk {
     pname = "whombat-backup";
-    dirs = [ "backup" ];
+    dirs = [ "backup" "helper/pkg/metered" ];
     subPackages = [
       "backup/cmd/whombat-backup"
       "backup/cmd/whombat-backup-snapd"

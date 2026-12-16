@@ -44,7 +44,7 @@ func (e *Engine) retireOffChannel(st *State) (bool, error) {
 }
 
 // blocked reports a reason activation must not start now: hold, the owner's approval (Ask before updating), another
-// maintenance lock, the owner's “When to update” (window) or the assignment's notBefore (rollout, recorded as a
+// maintenance lock, mobile backup, the owner's “When to update” (window) or the assignment's notBefore (rollout, recorded as a
 // window: noteWait). Only a candidate on its way to activation asks: a rollback to known-good and an activation
 // already under way never come here.
 func (e *Engine) blocked(st *State) (string, time.Duration) {
@@ -56,6 +56,11 @@ func (e *Engine) blocked(st *State) (string, time.Duration) {
 	}
 	if e.lockedByOther(st) != nil {
 		return "lock", e.Policy.IdleInterval
+	}
+	// An update can restart the phone service or reboot the box. Recheck at
+	// the safe boundary too, in case the backup started during the drain.
+	if e.Metered.Active() {
+		return "mobile", e.Policy.IdleInterval
 	}
 	now := e.now()
 	// Before the rollout's start the release waits for it, and then for the owner's hours when they are shut by then.
@@ -101,6 +106,8 @@ func (e *Engine) untilOf(st *State, why string) time.Time {
 
 func (e *Engine) explainWait(st *State, why string) string {
 	switch why {
+	case "mobile":
+		return "The update will wait until this Whombat stops using the phone’s mobile data."
 	case "hold":
 		if channelPaused(st, st.Candidate) {
 			return "Updates are paused for now."
@@ -291,7 +298,7 @@ func (e *Engine) atBoundary(ctx context.Context, st *State) (time.Duration, erro
 	// the hour.
 	if why, _ := e.blocked(st); why != "" {
 		if err := e.Runtime.Resume(ctx, c.DrainRequestID); err != nil {
-			e.log().Warn("resume after the window closed failed; the runtime's drain lease will expire", "err", err)
+			e.log().Warn("resume after activation was deferred failed; the runtime's drain lease will expire", "err", err)
 		}
 		return 0, nil
 	}

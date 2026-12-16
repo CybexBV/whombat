@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/CybexBV/whombat/appliance/helper/pkg/metered"
 	"github.com/CybexBV/whombat/appliance/helper/pkg/trust"
 	"github.com/CybexBV/whombat/appliance/manager/internal/clients"
 	"github.com/CybexBV/whombat/appliance/manager/internal/tufclient"
@@ -698,5 +699,37 @@ func TestClaudeSiteDown(t *testing.T) {
 	}
 	if entries, _ := os.ReadDir(w.root("claude")); len(entries) != 0 {
 		t.Fatalf("leftovers: %v", entries)
+	}
+}
+
+func TestMeteredClientsWaitForTheNextCheck(t *testing.T) {
+	w := newWorld(t)
+	ctx := t.Context()
+	path := filepath.Join(w.dir, "metered")
+	w.m.Cfg.Metered = metered.Marker(path)
+	must(t, os.WriteFile(path, nil, 0600))
+	const p = release.ClientProviderClaude
+	w.publish([]clientchannel.Built{w.claude("2.1.290", 1)})
+	_, err := w.m.Install(ctx, p)
+	must(t, err)
+	w.waitVersion(p, "2.1.290")
+	n := w.src.downloads()
+	w.publish([]clientchannel.Built{w.claude("2.1.291", 1)})
+	must(t, w.m.Check(ctx, true))
+	c := w.client(p)
+	if c.State != local.LocalClientStateInstalled || c.Latest.Version != "2.1.291" || c.Installed.Version != "2.1.290" || w.src.downloads() != n {
+		t.Fatalf("metered client %+v", c)
+	}
+	must(t, os.Remove(path))
+	must(t, w.m.Check(ctx, false))
+	w.waitVersion(p, "2.1.291")
+
+	must(t, os.WriteFile(path, nil, 0600))
+	n = w.src.downloads()
+	w.publish(nil, "claude/2.1.291")
+	must(t, w.m.Check(ctx, true))
+	w.waitVersion(p, "2.1.290")
+	if w.src.downloads() != n {
+		t.Fatal("cached rollback downloaded a client")
 	}
 }

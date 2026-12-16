@@ -236,6 +236,19 @@ a full set with the person's own passkeys (below; never a member's). The certifi
 
 ## The box on its network
 
+- **USB phone backup** is separate from the cable and Wi-Fi choices. The manager leaves the phone's USB
+  interface out of the list of wired connections. A standby phone address therefore cannot move the servers
+  or re-enable a cable. While the mobile route is carrying the box, the manager tests a repaired connection
+  through its own interface, including DNS. It checks Wi-Fi the same way before falling back to an available
+  cable. The USB link's DHCP router stays in a separate routing
+  table. With backup enabled, the local network service checks the regular path every 15 seconds. After
+  a minute of failure, a paired phone with a verified cellular path can carry the box's traffic. Explicit
+  and Tailscale routes take precedence. For other private networks the box follows the home router for
+  each address family in table 45679. Rules 5280 and 5281 check explicit routes in the main table,
+  then table 45679 before the primary default, even with a static address and metric zero.
+  Table 45679 sends IPv4 internet traffic through the phone and blocks the IPv6 internet default.
+  A conflicting default in that table stops backup. The firewall blocks forwarding to and from the phone. Three
+  minutes of stable service on the usual path ends backup. See [Link Gateway](../decisions/link-gateway.md).
 - **The box's network** (`managed/host-network.ts`, [network-move-server.md](../decisions/network-move-server.md)):
   owners join Wi-Fi and choose Wi-Fi only or the cable again through the manager's guard (`host.wifi.*`,
   `host.cable.set`), each change signed in the appliance's audit log. Before Wi-Fi only the hosts service is asked to

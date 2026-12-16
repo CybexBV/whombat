@@ -15,6 +15,7 @@ unshare --user --map-root-user --net nft list ruleset >/dev/null
 test -z "$(git ls-files '*.go' ':!:nix/packages/standins/**' | xargs gofmt -l)"
 go vet ./...
 go test -race -count=1 ./...
+go test -race -tags linkgateway_integration -count=1 -run '^TestSocketFailover$' ./network/linkgateway/daemon
 scripts/ci/fixed-hashes.sh --check
 python3 -I -m unittest discover -s scripts/ci -p 'test_fixed_hashes.py'
 (cd nix/packages/standins && go vet ./... && go test -count=1 ./...)

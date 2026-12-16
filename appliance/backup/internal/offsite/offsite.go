@@ -298,7 +298,7 @@ func Set(ctx context.Context, c *state.Config, req Request) (*Place, error) {
 		return nil, err
 	}
 	_ = os.Remove(statusPath(c)) // a new place starts afresh: nothing is copied there yet
-	_ = Enqueue(c)
+	enqueueAutomatic(c)
 	return place, nil
 }
 

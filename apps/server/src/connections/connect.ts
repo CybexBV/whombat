@@ -26,6 +26,7 @@ import {
   fieldsProblems,
   gatewayClientLabel,
   isVaultSyncConnection,
+  LINK_GATEWAY_BASE_URL,
   newId,
   ONEPASSWORD_BASE_URL,
   type OnePasswordDisconnectChoice,
@@ -60,6 +61,7 @@ import { serverLabel } from '../hosts/self';
 import { actorOf } from '../hosts/service';
 import { forbidden } from '../lib/errors';
 import { OutboundError } from '../lib/outbound';
+import * as linkGateway from '../link-gateway/connect';
 import { ok } from '../routes/define';
 import type { Services } from '../services';
 import {
@@ -71,6 +73,7 @@ import {
 import { onePasswordSyncFor } from '../vault/onepassword/sync';
 import { ONEPASSWORD_VAULT_FIXED, onePasswordTokenMissesVault } from '../vault/onepassword/words';
 import { requireBoundTo } from './bound-targets';
+import { type ChallengeBinding, openChallenge, sealChallenge } from './challenge';
 import {
   type CheckCredential,
   type CheckOutcome,
@@ -98,13 +101,7 @@ import {
   setToolTier,
 } from './commands';
 import { credentialFor } from './credentials';
-import {
-  type ConnectionSecretKind,
-  openConnectionSecret,
-  openJson,
-  sealConnectionSecret,
-  sealJson,
-} from './crypto';
+import { type ConnectionSecretKind, openConnectionSecret, sealConnectionSecret } from './crypto';
 import { connectionDestinationProblem } from './destination';
 import { connectionError, connectionFieldError, fieldProblemsError } from './errors';
 import { connectionFetch, outboundText, pinOf } from './http';
@@ -175,7 +172,9 @@ export async function requireDestination(
   urls: readonly (string | null)[],
 ): Promise<void> {
   for (const url of new Set(
-    urls.filter((u): u is string => !!u && u !== HOSTS_BASE && u !== ONEPASSWORD_BASE_URL),
+    urls.filter(
+      (u): u is string => !!u && ![HOSTS_BASE, ONEPASSWORD_BASE_URL, LINK_GATEWAY_BASE_URL].includes(u),
+    ),
   )) {
     const problem = await connectionDestinationProblem(services, url, 'save');
     if (!problem) continue;
@@ -224,6 +223,7 @@ const HOSTS_BASE = 'whombat-hosts:';
 export function requireBaseUrl(entry: CatalogEntry, fields: Record<string, string>): string {
   if (throughMac(entry) || entry.id === UPTIME_ID) return HOSTS_BASE;
   if (isVaultSyncConnection(entry)) return ONEPASSWORD_BASE_URL;
+  if (entry.check?.kind === 'link_gateway') return LINK_GATEWAY_BASE_URL; // the box's own socket, no address
   const base = resolveBaseUrl(entry, fields);
   if (base) return base;
   const urlField = fieldsFor(entry, 'token').find((f) => f.kind === 'url')?.id ?? 'url';
@@ -635,8 +635,13 @@ export async function createTokenConnection(
   const entry = connectableEntry(body.catalogId);
   if (body.signIn !== 'token' && body.signIn !== 'none')
     throw connectionError('not_supported', { catalogId: entry.id });
+  // A Link Gateway pairs and is saved in one turn of the lease: nothing else changes the lease in between.
+  const lease = linkGateway.linkGatewayLeaseOf(services, entry.id);
+  if (lease && !lease.holding())
+    return lease.exclusive(() => createTokenConnection(services, viewer, body, options));
   await requireNoOtherGateway(services, viewer, entry);
   await requireNoOtherVaultSync(services, viewer, entry);
+  await linkGateway.requireNoOtherLinkGateway(services, entry);
   let auth: TokenAuth | null = null;
   if (body.signIn === 'none') {
     if (!entry.signIn.some((m) => m.kind === 'none'))
@@ -655,6 +660,7 @@ export async function createTokenConnection(
     }
     if (!body.secret) throw connectionFieldError({ secret: 'Paste the token.' }, 'Paste the token.');
   }
+  const secretGiven = body.secret ? linkGateway.pairingCodeOf(entry, body.secret) : null;
   const kind: SignInKind = body.signIn;
   const given = cleanFields(body.fields);
   requireFields(entry, kind, given);
@@ -666,7 +672,7 @@ export async function createTokenConnection(
   // A session's two-step code (SG-09).
   const code = body.code;
   const credential =
-    auth && body.secret ? tokenCheckCredential(entry, auth, body.secret, fields, { code }) : NO_CREDENTIAL;
+    auth && secretGiven ? tokenCheckCredential(entry, auth, secretGiven, fields, { code }) : NO_CREDENTIAL;
   const outcome = await runCatalogCheck(services, {
     entry,
     signIn: kind,
@@ -675,6 +681,7 @@ export async function createTokenConnection(
     fields,
     credential,
     burrowId: viewer.burrowId,
+    ...(lease ? { pairing: { restore: null } } : {}),
   });
   requireCheckPassed(outcome);
   const selected = chooseServiceFields(entry, kind, fields, outcome);
@@ -702,7 +709,7 @@ export async function createTokenConnection(
       fields: made?.clientId ? { ...chosen, clientId: made.clientId } : chosen,
       baseUrl: base,
       auth,
-      secret: body.secret?.trim() ?? null,
+      secret: secretGiven?.trim() ?? null,
       tokens: sessionTokens(outcome),
       // A 1Password connection's row names the vault it keeps in step (from the vaults its check listed).
       externalName: isVaultSyncConnection(entry)
@@ -718,6 +725,8 @@ export async function createTokenConnection(
   } catch (err) {
     // Not saved: the key it made goes again (best effort), so none is left behind in Fusebox (AIG-03).
     if (target && made?.clientId) await removeFuseboxClient(services, target, made.clientId);
+    // Not saved: the Pixel's lease goes again, so no connection's code that isn't kept holds it.
+    if (lease && secretGiven) await lease.undoPairing(secretGiven, null);
     throw err;
   }
 }
@@ -872,88 +881,7 @@ async function removeGatewayKey(services: Services, row: CatalogConnectionRow): 
   return removed ? null : notice;
 }
 
-/* A second factor's challenge (connection-signin.md SG-06) ------------------------------------------- */
-
-/** The AAD a handed-back challenge is sealed under (SG-06). */
-const CHALLENGE_AAD = 'provision-challenge';
-/** How long a handed-back challenge opens (SG-06; UniFi's own lasts about as long). */
-export const CHALLENGE_TTL_MS = 10 * 60_000;
-/** A sealed challenge longer than this isn't handed back (the contract's bound): the next try starts fresh. */
-const CHALLENGE_SEALED_MAX = 4096;
-
-/** What a challenge belongs to: the entry, the base URL's origin and the account, lowercased (SG-06). */
-export interface ChallengeBinding {
-  entryId: string;
-  baseUrl: string;
-  account: string;
-}
-
-interface SealedChallenge {
-  entryId: string;
-  origin: string;
-  account: string;
-  value: string;
-  expiresAt: number;
-}
-
-function originOrNull(url: string): string | null {
-  try {
-    return new URL(url).origin;
-  } catch {
-    return null;
-  }
-}
-
-/**
- * The challenge a provisioner handed back, sealed for the form (custody `sealJson`, AAD `provision-challenge`) with
- * what it belongs to and an expiry of 10 minutes; null when there is none or it is too long to hand back. Useless
- * without the password, and never the password.
- */
-export function sealChallenge(
-  services: Pick<Services, 'custody' | 'clock'>,
-  bound: ChallengeBinding,
-  value: string | null,
-): string | null {
-  const origin = originOrNull(bound.baseUrl);
-  if (!value || !origin) return null;
-  const sealed = sealJson(services.custody, CHALLENGE_AAD, {
-    entryId: bound.entryId,
-    origin,
-    account: bound.account.trim().toLowerCase(),
-    value,
-    expiresAt: services.clock().getTime() + CHALLENGE_TTL_MS,
-  } satisfies SealedChallenge);
-  return sealed.length <= CHALLENGE_SEALED_MAX ? sealed : null;
-}
-
-/**
- * The challenge the form sent back, opened (SG-06): null when there is none, it doesn't open, it belongs to another
- * entry, address or account, or it expired. The sign-in then starts fresh, as before.
- */
-export function openChallenge(
-  services: Pick<Services, 'custody' | 'clock'>,
-  bound: ChallengeBinding,
-  sealed: string | null | undefined,
-): string | null {
-  if (!sealed) return null;
-  let opened: Partial<SealedChallenge>;
-  try {
-    opened = openJson<Partial<SealedChallenge>>(services.custody, CHALLENGE_AAD, sealed);
-  } catch {
-    return null;
-  }
-  if (
-    opened.entryId !== bound.entryId ||
-    opened.origin !== originOrNull(bound.baseUrl) ||
-    opened.account !== bound.account.trim().toLowerCase() ||
-    typeof opened.expiresAt !== 'number' ||
-    opened.expiresAt <= services.clock().getTime() ||
-    typeof opened.value !== 'string' ||
-    !opened.value
-  )
-    return null;
-  return opened.value;
-}
+export { CHALLENGE_TTL_MS, type ChallengeBinding, openChallenge, sealChallenge } from './challenge';
 
 /* Sign in once (CS-01…CS-09) ------------------------------------------------------------------------- */
 
@@ -1579,6 +1507,10 @@ export async function replaceConnectionSecret(
   const row = await visibleConnection(services.db, viewer, id);
   requireBoundTo(row);
   const entry = connectableEntry(row.catalogId);
+  // A Link Gateway's new code pairs and is saved in one turn of the lease (as a new connection's).
+  const lease = linkGateway.linkGatewayLeaseOf(services, row.catalogId);
+  if (lease && !lease.holding())
+    return lease.exclusive(() => replaceConnectionSecret(services, viewer, id, secret, code, extra));
   const clientMethod = row.signIn === 'client_credentials' ? clientCredentialsMethod(entry) : null;
   if (clientMethod) {
     // An OAuth client's new secret (CS-12): exchanged and checked first, then sealed with its token.
@@ -1612,7 +1544,9 @@ export async function replaceConnectionSecret(
   const kind = row.signIn as SignInKind;
   const fields = entryFields(row);
   await requireDestination(services, [row.baseUrl, resolveMcpUrl(entry, fields, kind)]);
-  const credential = tokenCheckCredential(entry, row.auth, secret, fields, { code });
+  const value = linkGateway.pairingCodeOf(entry, secret);
+  const credential = tokenCheckCredential(entry, row.auth, value, fields, { code });
+  const restore = linkGateway.linkGatewayRestoreOf(services, row);
   const outcome = await runCatalogCheck(services, {
     entry,
     signIn: kind,
@@ -1620,6 +1554,7 @@ export async function replaceConnectionSecret(
     mcpUrl: resolveMcpUrl(entry, fields, kind),
     fields,
     credential,
+    ...(lease ? { pairing: { restore } } : {}),
   });
   requireCheckPassed(outcome);
   // 1Password: a new token must see the vault the connection keeps in step (there is no choosing another here).
@@ -1646,7 +1581,7 @@ export async function replaceConnectionSecret(
         : Object.keys(filled).length
           ? { fields: { ...row.fields, ...filled } }
           : {}),
-      secretEnc: sealConnectionSecret(services.custody, row.id, 'secret', secret.trim()),
+      secretEnc: sealConnectionSecret(services.custody, row.id, 'secret', value.trim()),
       ...(sessionAuthOf(row.auth) ? sessionColumns(services, row.id, outcome, { newPassword: true }) : {}),
       credentialVersion: row.credentialVersion + 1,
       status: 'active',
@@ -1657,7 +1592,11 @@ export async function replaceConnectionSecret(
       externalName: externalNameFrom(outcome.json) ?? row.externalName,
     },
     ['secret'],
-  );
+  ).catch(async (err: unknown) => {
+    // Not saved: the new code's lease goes and the old one's comes back.
+    if (lease) await lease.undoPairing(value, restore);
+    throw err;
+  });
   await emitConnectionLifecycle(services, { type: 'credential', connectionId: row.id });
   endReplacedSession(services, row);
   return { row: await syncAndRecord(services, res.row, outcome.checks), eventId: res.eventId };
@@ -1756,6 +1695,13 @@ export async function disconnectConnection(
   vaultEntries?: OnePasswordDisconnectChoice,
 ): Promise<{ eventId: string | null; notice: string | null }> {
   const row = await visibleConnection(services.db, viewer, id);
+  // Hold the same turn as a code change through unpairing. Otherwise removal
+  // could revoke an old code and leave the replacement lease on the appliance.
+  const lease = linkGateway.linkGatewayLeaseOf(services, row.catalogId);
+  if (lease && !lease.holding())
+    return lease.exclusive(() => disconnectConnection(services, viewer, id, vaultEntries));
+  // A Link Gateway's code, read while the connection still holds it: its lease ends and the Pixel forgets it after.
+  const pairing = linkGateway.linkGatewayPairingOf(services, row);
   const remove = () =>
     services.pipeline.commit(
       removeConnection,
@@ -1782,7 +1728,10 @@ export async function disconnectConnection(
   await emitConnectionLifecycle(services, { type: 'removed', connectionId: row.id });
   services.guides.track('connection revoke', () => revokeConnectionTokens(services, row));
   // A Fusebox loses Whombat's client key (AIG-03); when it doesn't answer, the page says to remove it there by hand.
-  const notice = await removeGatewayKey(services, row);
+  // A Link Gateway's lease ends and the Pixel forgets the pairing; when it doesn't answer, the page says how by hand.
+  const notice = pairing
+    ? await linkGateway.unpairLinkGateway(services, pairing)
+    : await removeGatewayKey(services, row);
   return { eventId, notice };
 }
 

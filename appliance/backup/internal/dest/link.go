@@ -183,6 +183,9 @@ func LeaveLinkSpace(ctx context.Context, c *state.Config) (bool, error) {
 		// The owner chose a copy meanwhile.
 		return moved, os.Remove(linkCopyWanted(c))
 	}
+	if c.Metered.Active() {
+		return moved, nil // Keep the request for a later run. Backups to the box's own disk can start now.
+	}
 	_, err = offsite.Set(ctx, c, offsite.Request{Provider: offsite.ProviderLink})
 	var oe *offsite.Error
 	if err != nil && errors.As(err, &oe) && oe.Step == offsite.StepReach {

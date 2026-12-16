@@ -8,7 +8,7 @@
  * language is filled with what it captured. A string nobody listed stays English, so a missed phrase is never wrong,
  * only untranslated. Matching never touches what a page marks as machine data (ids, keys, privacy flags, links).
  */
-import { formatLocaleNumber, type MessageValue } from '@whombat/core/i18n';
+import { formatLocaleNumber, type MessageValue, tCore } from '@whombat/core/i18n';
 import { EN, isEnglish, type ServerMessageKey, serverTranslator } from './catalog';
 
 interface Pattern {
@@ -132,8 +132,9 @@ function compile(key: ServerMessageKey, template: string, counted: boolean): Pat
   source += escapeRegExp(tail);
   weight += tail.length;
   if (names.length === 0) return null;
-  // A template that is all slots would match anything.
-  if (weight < 3) return null;
+  // A template with almost no fixed text would match too much. A number
+  // followed by the hours unit is unambiguous and limited to digits.
+  if (weight < 3 && template !== '{n} h') return null;
   const literal = template.replace(SLOT, ' ').trim();
   const oneSided = template.startsWith('{') || template.endsWith('}');
   const short = literal.split(/\s+/).filter(Boolean).length < 3;
@@ -668,6 +669,15 @@ function firstColumnOf(obj: Record<string, unknown>): string | null {
   return null;
 }
 
+// The day labels from lastDays already reflect the box's time zone. Translating a
+// chart label here leaves a person or device called “Sun” elsewhere unchanged.
+const WEEKDAY_KEYS = new Map(
+  ([0, 1, 2, 3, 4, 5, 6] as const).map((day) => {
+    const key = `time.weekdayShort.${day}` as const;
+    return [tCore('en', key), key] as const;
+  }),
+);
+
 function localizeTreeWith<T>(
   phrase: (text: string, locale: string | null | undefined, options?: PhraseOptions) => string,
   tree: T,
@@ -677,10 +687,17 @@ function localizeTreeWith<T>(
   if (isEnglish(locale)) return tree;
   const keep = options.keep ?? MACHINE_FIELDS;
   const limits = options.max ?? {};
+  // Link Gateway defines every control label itself. Other connections can show names chosen by the owner.
+  const fixedControls =
+    tree !== null && typeof tree === 'object' && 'catalogId' in tree && tree.catalogId === 'link_gateway';
   const walk = (value: unknown, field: string | null, where: Where): unknown => {
     if (typeof value === 'string') {
       if (field !== null && keep.has(field)) return value;
       if (field === 'value' && where.sends) return value;
+      if (where.panel === 'chart' && field === 'labels') {
+        const key = WEEKDAY_KEYS.get(value);
+        if (key) return tCore(locale, key);
+      }
       const said = phrase(value, locale, { button: where.button });
       return fits(field, value, said, limits) ? said : value;
     }
@@ -689,8 +706,11 @@ function localizeTreeWith<T>(
       return value.map((v) => walk(v, field, inArray));
     }
     if (value && typeof value === 'object') {
-      if (field !== null && keep.has(field)) return value;
       const obj = value as Record<string, unknown>;
+      // A notice's action holds a whole button. Its nested action is still a machine identifier.
+      const noticeButton =
+        field === 'action' && typeof obj.allowed === 'boolean' && typeof obj.label === 'string';
+      if (field !== null && keep.has(field) && !(noticeButton && keep === MACHINE_FIELDS)) return value;
       // A button (it says whether it is allowed) or a choice sends its value back: never a word.
       const sends = where.sends || typeof obj.allowed === 'boolean' || 'target' in obj;
       const button =
@@ -705,7 +725,7 @@ function localizeTreeWith<T>(
         panel: isPanel ? (obj.kind as string) : where.panel,
         firstColumn: isPanel ? firstColumnOf(obj) : where.firstColumn,
       };
-      const names = ownNames(obj, field, where);
+      const names = fixedControls && where.panel === 'controls' ? NO_FIELDS : ownNames(obj, field, where);
       const out: Record<string, unknown> = {};
       for (const [k, v] of Object.entries(obj)) {
         if (names.has(k)) {

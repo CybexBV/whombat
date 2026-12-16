@@ -25,6 +25,7 @@ import { entry as hubspotEntry } from './hubspot.js';
 import { entry as imapEntry } from './imap.js';
 import { entry as immichEntry } from './immich.js';
 import { entry as jellyfinEntry } from './jellyfin.js';
+import { entry as linkGatewayEntry } from './link_gateway.js';
 import { entry as microsoftEntry } from './microsoft.js';
 import { entry as mollieEntry } from './mollie.js';
 import { entry as moneybirdEntry } from './moneybird.js';
@@ -79,6 +80,7 @@ export const ENTRIES = [
   esphomeEntry,
   victronEntry,
   victronEvcsEntry,
+  linkGatewayEntry,
   ps5Entry,
   findmyEntry,
   picnicEntry,

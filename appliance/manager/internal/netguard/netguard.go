@@ -8,16 +8,15 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"log/slog"
-	"net"
-	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"time"
 
 	"github.com/CybexBV/whombat/appliance/helper/pkg/atomicfile"
+	"github.com/CybexBV/whombat/appliance/helper/pkg/metered"
 	"github.com/CybexBV/whombat/appliance/helper/pkg/netconfig"
 	"github.com/CybexBV/whombat/appliance/helper/pkg/proto"
 )
@@ -63,6 +62,7 @@ type Guard struct {
 	StateDir      string
 	Helper        Helper
 	Check         Checker
+	Metered       metered.Marker
 	Lock          Locker
 	Now           func() time.Time
 	// Sys is the sysfs root ("" is /sys): the wired interfaces, rfkill and Wi-Fi cards without a driver.
@@ -213,9 +213,14 @@ func (g *Guard) stepWired(ctx context.Context) (time.Duration, error) {
 			return 0, g.save(st)
 		}
 		cctx, cancel := context.WithTimeout(ctx, 10*time.Second)
-		err := g.Check.Check(cctx)
+		err := g.confirmConnectionWith(cctx, func(context.Context) ([]string, error) {
+			c, err := g.candidate(st.CandidateID)
+			if err != nil {
+				return nil, err
+			}
+			return []string{c.Interface}, nil
+		})
 		cancel()
-		g.noteOnline(err == nil)
 		if err != nil {
 			return 5 * time.Second, nil
 		}
@@ -240,29 +245,71 @@ func (g *Guard) stepWired(ctx context.Context) (time.Duration, error) {
 	return time.Minute, nil
 }
 
-// DialChecker confirms connectivity by resolving and connecting to the control endpoint (TCP) —
-// what the appliance needs to stay manageable. No payload is sent.
-// ControlURL is control's base URL, or on a community box (no control, MG-136) its TUF metadata URL.
-type DialChecker struct{ ControlURL string }
+// Reaching the update service through the phone must never keep a broken
+// network change. While the metered route is active (or becomes active mid-check),
+// confirm strictly through the repaired physical primary interface(s) and fail closed.
+func (g *Guard) confirmConnection(ctx context.Context, targets ...string) error {
+	return g.confirmConnectionWith(ctx, func(context.Context) ([]string, error) {
+		return targets, nil
+	})
+}
 
-// Check implements Checker.
-func (d DialChecker) Check(ctx context.Context) error {
-	u, err := url.Parse(d.ControlURL)
-	if err != nil || u.Host == "" {
-		return fmt.Errorf("bad control URL %q", d.ControlURL)
+func (g *Guard) confirmConnectionWith(ctx context.Context, resolve func(context.Context) ([]string, error)) error {
+	wctx, stop := g.Metered.Watch(ctx)
+	if errors.Is(context.Cause(wctx), metered.ErrPaused) {
+		stop()
+		return g.confirmBound(ctx, resolve)
 	}
-	host := u.Host
-	if u.Port() == "" {
-		port := "443"
-		if u.Scheme == "http" {
-			port = "80" // a community box's own update repository may be plain HTTP (MG-136)
+	gen := g.onlineGen()
+	err := g.Check.Check(wctx)
+	sawMetered := errors.Is(context.Cause(wctx), metered.ErrPaused) || g.Metered.Active()
+	stop()
+	if sawMetered {
+		if err == nil {
+			g.noteOnlineSince(gen, true)
 		}
-		host = net.JoinHostPort(u.Hostname(), port)
+		if g.Metered.Active() {
+			return g.confirmBound(ctx, resolve)
+		}
+		// The metered route appeared and cleared during the unbound check: do not trust it.
+		return metered.ErrPaused
 	}
-	var dl net.Dialer
-	c, err := dl.DialContext(ctx, "tcp", host)
+	g.noteOnlineSince(gen, err == nil)
+	return err
+}
+
+func (g *Guard) confirmBound(ctx context.Context, resolve func(context.Context) ([]string, error)) error {
+	ic, ok := g.Check.(InterfaceChecker)
+	if !ok || resolve == nil {
+		return metered.ErrPaused
+	}
+	ifaces, err := resolve(ctx)
 	if err != nil {
 		return err
 	}
-	return c.Close()
+	var targets []string
+	for _, iface := range ifaces {
+		if g.physicalPrimary(iface) && !slices.Contains(targets, iface) {
+			targets = append(targets, iface)
+		}
+	}
+	if len(targets) == 0 {
+		return errors.New("no physical primary interface to confirm")
+	}
+	gen := g.onlineGen()
+	var lastErr error
+	for i, iface := range targets {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		tctx, cancel := splitTimeout(ctx, len(targets)-i)
+		err := ic.CheckInterface(tctx, iface)
+		cancel()
+		if err == nil {
+			g.noteOnlineSince(gen, true)
+			return nil
+		}
+		lastErr = err
+	}
+	return lastErr
 }

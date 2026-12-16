@@ -63,6 +63,7 @@ them. How the split was made: `docs.md`.
 - `box-status.md` — How it's doing: processor, memory, disk and network from the manager.
 - `box-health.md` — event overflow and subscription order, control-plane outages in the log (*in part*).
 - `hardware-support.md`, `hardware-support-server.md` — hardware report, sound server, Wi-Fi.
+- `link-gateway.md` — the USB phone connection, local controls and mobile internet backup.
 - `network-move.md`, `network-move-server.md` — Wi-Fi only, servers moving with the box, what owners hear about its network.
 - `bluetooth.md`, `bluetooth-server.md` — pairing keyboards, mice and speakers with the box.
 - `local-network.md` — the home network is open to the agent by default (*in part*).

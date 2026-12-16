@@ -250,6 +250,7 @@ export const PHRASES = splitPairs({
     { one: '{count} minute', other: '{count} minutes' },
     { one: '{count} minuut', other: '{count} minuten' },
   ],
+  'phrase.hourShort': ['{n} h', '{n} uur'],
   'phrase.minShort': ['{n} min', '{n} min'],
   'phrase.atLeast': ['at least {n}', 'minstens {n}'],
   'phrase.hours': [

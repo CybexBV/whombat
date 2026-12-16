@@ -121,6 +121,11 @@ describe('catalog integrity (CX-01, CX-50…CX-62)', () => {
         // 1Password is reached only through its own SDK: a base that is never requested, and nothing to request.
         expect(e.baseUrl, e.id).toBe('onepassword:');
         expect(e.request, e.id).toBeNull();
+      } else if (e.check?.kind === 'link_gateway') {
+        // The Link Gateway Pixel is reached only through the box's own socket: no address to give or request.
+        expect(e.baseUrl, e.id).toBe('link-gateway:');
+        expect(e.request, e.id).toBeNull();
+        expect(e.fields, e.id).toEqual([]);
       } else expect(e.baseUrl, e.id).toMatch(/^(https?:\/\/|\{url\})/);
       if (e.transport === 'mcp')
         expect(e.signIn.some((m) => m.kind === 'mcp_oauth') || e.mcpPath !== null, e.id).toBe(true);

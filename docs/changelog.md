@@ -3,6 +3,11 @@
 New things and fixes you can notice, newest first. Every Whombat on Beta gets them within the hour; Production gets
 them once they have been tried on Beta.
 
+## 17 December 2026
+
+- Connect a Pixel running Link Gateway by USB to check the phone, manage charging and let Whombat use its
+  mobile data during an internet outage.
+
 ## 16 December 2026
 
 - Set up a first light from Home, see when it last answered and find repair steps even while offline.

@@ -27,6 +27,7 @@ import (
 	"github.com/CybexBV/whombat/appliance/backup/pkg/manifest"
 	"github.com/CybexBV/whombat/appliance/backup/pkg/pgtool"
 	"github.com/CybexBV/whombat/appliance/backup/pkg/restore"
+	"github.com/CybexBV/whombat/appliance/helper/pkg/metered"
 )
 
 // Options for a drill.
@@ -46,6 +47,8 @@ type Options struct {
 	Record func(checkpointID string, at time.Time, ok bool)
 	// Locked: the caller holds the run lock already (it waited for it to take a person's request, WaitLock).
 	Locked bool
+	// Scheduled is the weekly timer only. A check the owner queued uses the same service.
+	Scheduled bool
 }
 
 // Run runs one drill.
@@ -63,6 +66,9 @@ func Run(ctx context.Context, c *state.Config, o Options) (*restore.Report, erro
 	}
 	if d == nil {
 		return nil, errors.New("no destination configured: nothing to drill")
+	}
+	if o.Scheduled && d.Network() && c.Metered.Active() {
+		return nil, metered.ErrPaused
 	}
 	key, err := manifest.LoadOrCreateKey(c.ManifestKeyPath())
 	if err != nil {
@@ -140,12 +146,21 @@ func Run(ctx context.Context, c *state.Config, o Options) (*restore.Report, erro
 	// A cache for this check only, in its own directory (removed with it): the index and trees are read from the
 	// destination once instead of by every step; manifests the box read before come from its own cache, verified
 	// again with the trusted key.
-	rep, err := restore.Run(ctx, restore.Options{
+	transfer := ctx
+	if o.Scheduled && d.Network() {
+		var stop context.CancelFunc
+		transfer, stop = c.Metered.Watch(ctx)
+		defer stop()
+	}
+	rep, err := restore.Run(transfer, restore.Options{
 		Repo: c.Repo(d), Snapshot: o.Snapshot, ManifestKey: trusted, Root: filepath.Join(dir, "root"),
 		CheckData: o.CheckData, Bins: bins, DSN: dsn, Admin: admin, Git: gitinv.Runner{Git: c.Git},
 		AuditVerify: o.AuditVerify, AuditURL: auditURL, Log: o.Log,
 		CacheDir: filepath.Join(dir, "cache"), Manifests: listing.ManifestCache(c), Trusted: trust,
 	})
+	if context.Cause(transfer) == metered.ErrPaused {
+		rep, err = nil, metered.ErrPaused // Keep the previous check and its schedule.
+	}
 	_, _ = state.UpdateStatus(c, func(s *state.Status) {
 		s.Running = nil
 		if rep == nil {

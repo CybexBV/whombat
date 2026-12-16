@@ -18,6 +18,7 @@ import {
   chatHref,
   chatRoomHref,
   chatThreadHref,
+  LINK_GATEWAY_ACTIONS,
   thingId,
 } from '@whombat/core';
 import { and, desc, eq, inArray, isNotNull, isNull, lt, notLike, or, sql } from 'drizzle-orm';
@@ -26,6 +27,8 @@ import { roomByKey } from '../chats/rooms';
 import { defineCommand } from '../commit/types';
 import type { Db, Tx } from '../db/client';
 import { changes, conversations, principals } from '../db/schema/index';
+import { burrowLocale } from '../i18n/locale';
+import { localizePhrase } from '../i18n/phrases';
 import { conflict, forbidden, notFound } from '../lib/errors';
 import { loadPrincipalRow, type PrincipalRow, toActor } from '../read/principals';
 import type { Services } from '../services';
@@ -163,6 +166,13 @@ function parseCursor(cursor: string): { at: Date; id: string } | null {
 /** Everyday switches' changes (SD-08): only the thing's own list shows them. */
 export const EVERYDAY_CHANGE_PREFIX = 'thing.control.';
 
+const gatewayActions = new Set([
+  ...LINK_GATEWAY_ACTIONS.map((action) => `thing.${action}`),
+  'thing.setting.backup',
+  'thing.setting.budget',
+  'thing.link_gateway_setting_unconfirmed',
+]);
+
 /**
  * The viewer's changes, newest first (`changes.list`, Done recently). `thing`: a `thingId` (one thing's changes, the
  * person's own and everyday switches too); without it only what an agent changed (HR-05), everyday switches left out
@@ -186,6 +196,7 @@ export async function listChanges(
       id: changes.id,
       burrowId: changes.burrowId,
       actorId: changes.actorId,
+      kind: changes.kind,
       title: changes.title,
       detail: changes.detail,
       subjectKind: changes.subjectKind,
@@ -219,6 +230,14 @@ export async function listChanges(
     .limit(limit + 1);
   const page = rows.slice(0, limit);
   const last = page[page.length - 1];
+  // Only these fixed action titles are from the Pixel phrasebook. Other
+  // entries can be names and free text written by the owner.
+  if (page.some((row) => gatewayActions.has(row.kind))) {
+    const locale = await burrowLocale({ db });
+    for (const row of page) {
+      if (gatewayActions.has(row.kind)) row.title = localizePhrase(row.title, locale);
+    }
+  }
   return {
     changes: await entries(db, viewer, page, options.now),
     before: rows.length > limit && last ? cursorOf(last) : null,

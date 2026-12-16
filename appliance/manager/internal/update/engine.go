@@ -16,6 +16,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/CybexBV/whombat/appliance/helper/pkg/metered"
 	"github.com/CybexBV/whombat/appliance/helper/pkg/proto"
 	"github.com/CybexBV/whombat/appliance/helper/pkg/trust"
 	"github.com/CybexBV/whombat/appliance/manager/internal/health"
@@ -133,6 +134,7 @@ type Engine struct {
 	Health       HealthChecker
 	Host         Host
 	Staging      Staging
+	Metered      metered.Marker
 	Checkpointer Checkpointer // nil: candidates that need a checkpoint wait with an explanation
 	// Refresh refreshes TUF metadata and the helper's mirror (called when the helper reports stale
 	// metadata); nil to rely on the daemon's periodic refresh.

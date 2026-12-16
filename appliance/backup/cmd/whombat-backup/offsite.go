@@ -9,6 +9,7 @@ import (
 
 	"github.com/CybexBV/whombat/appliance/backup/internal/offsite"
 	"github.com/CybexBV/whombat/appliance/backup/internal/state"
+	"github.com/CybexBV/whombat/appliance/helper/pkg/metered"
 )
 
 // cmdOffsite is the second place: a copy of the backups somewhere else.
@@ -66,7 +67,9 @@ func cmdOffsite(ctx context.Context, cfg *state.Config, args []string) {
 		}
 		fmt.Println("second place removed (the copies there stay)")
 	case "copy":
+		copyFn := offsite.Copy
 		if *ifDue {
+			copyFn = offsite.CopyDue
 			if due, why := offsite.Due(cfg, time.Now()); !due {
 				logf("offsite: not due: %s", why)
 				return
@@ -74,8 +77,11 @@ func cmdOffsite(ctx context.Context, cfg *state.Config, args []string) {
 				logf("offsite: due: %s", why)
 			}
 		}
-		res, err := offsite.Copy(ctx, cfg, logf)
+		res, err := copyFn(ctx, cfg, logf)
 		switch {
+		case errors.Is(err, metered.ErrPaused):
+			logf("offsite: %v", err)
+			return
 		case errors.Is(err, offsite.ErrBusy):
 			die(3, "%v", err)
 		case errors.Is(err, offsite.ErrNotSet):

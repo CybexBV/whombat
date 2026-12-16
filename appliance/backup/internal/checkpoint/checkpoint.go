@@ -45,6 +45,7 @@ import (
 	"github.com/CybexBV/whombat/appliance/backup/pkg/pgtool"
 	"github.com/CybexBV/whombat/appliance/backup/pkg/restic"
 	"github.com/CybexBV/whombat/appliance/backup/pkg/restore"
+	"github.com/CybexBV/whombat/appliance/helper/pkg/metered"
 )
 
 // Tool identifies this implementation in manifests.
@@ -143,6 +144,9 @@ func (r *Runner) Run(ctx context.Context, opts Options) (*Result, error) {
 		_, _ = state.UpdateStatus(c, nil)
 		return nil, ErrUnprotected
 	}
+	if opts.Reason == "scheduled" && d.Network() && c.Metered.Active() {
+		return nil, metered.ErrPaused
+	}
 	start := time.Now()
 	id := NewID(start)
 	_, _ = state.UpdateStatus(c, func(s *state.Status) {
@@ -152,6 +156,9 @@ func (r *Runner) Run(ctx context.Context, opts Options) (*Result, error) {
 	ok := err == nil
 	_, _ = state.UpdateStatus(c, func(s *state.Status) {
 		s.Running = nil
+		if errors.Is(err, metered.ErrPaused) {
+			return // The last real attempt still decides when the next backup is due.
+		}
 		s.LastAttemptOK = &ok
 		if err != nil {
 			s.FailedAttempts++
@@ -434,11 +441,22 @@ func (r *Runner) run(ctx context.Context, id string, d *state.Destination, opts 
 	for _, t := range taken {
 		paths = append(paths, filepath.ToSlash(filepath.Join(manifest.FilesDir, t.Name)))
 	}
-	summary, err := repo.Backup(ctx, restic.BackupOptions{Dir: staging, Paths: paths,
+	// Failover can happen during the snapshot or a long upload. Stop only the scheduled
+	// transfer. A completed upload still needs its read-back and chain entry.
+	upload := ctx
+	if opts.Reason == "scheduled" && d.Network() {
+		var stop context.CancelFunc
+		upload, stop = c.Metered.Watch(ctx)
+		defer stop()
+	}
+	summary, err := repo.Backup(upload, restic.BackupOptions{Dir: staging, Paths: paths,
 		Tags: []string{manifest.TagProduct, manifest.TagIDPrefix + id, manifest.TagMFPrefix + mfSum},
 		Host: c.ApplianceID, Time: ckTime, ExcludeFile: excludeFile, ExcludeCaches: true,
 		ReadConcurrency: c.ReadConcurrency, IgnoreInode: method == "quiesced-copy", IgnoreCtime: method == "quiesced-copy"})
 	if err != nil {
+		if context.Cause(upload) == metered.ErrPaused {
+			return nil, metered.ErrPaused
+		}
 		return nil, fail("upload", err, "upload to the destination failed: %s", dest.Explain(d, err).Error())
 	}
 
