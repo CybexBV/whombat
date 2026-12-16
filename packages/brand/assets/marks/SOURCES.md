@@ -12,7 +12,8 @@ Lucide icon stands only where nobody makes the thing (an AI gateway, an API, a w
 logo there (Apple's for a Mac and Find My, Windows' for a PC). Pterodactyl's and QNAP's navy vanished on the dark theme,
 so they are drawn in `currentColor` like CentOS's; Synology publishes its
 wordmark black, so it is too; T3 Code's logo, white letters on a black tile, is drawn as its letters alone, in
-`currentColor`. The marks and names are trademarks of their owners; showing them names the service or system and
+`currentColor`; Link's white bubble is drawn in `currentColor` too, so the glyph reads on a light tile. The marks and
+names are trademarks of their owners; showing them names the service or system and
 implies no endorsement.
 
 | File | Mark | From | Licence |
@@ -70,6 +71,7 @@ implies no endorsement.
 | `kdeneon.svg` | KDE neon | Simple Icons `kdeneon` (<https://community.kde.org/Neon>) | CC0-1.0 |
 | `kimi.svg` | Kimi | LobeHub Icons `kimi` as Fusebox's dashboard draws it (<https://github.com/lobehub/lobe-icons>), its white letter in `currentColor` | MIT (LobeHub) |
 | `kubuntu.svg` | Kubuntu | Simple Icons `kubuntu` (<https://kubuntu.org>) | CC0-1.0 |
+| `link_gateway.svg` | Link | Link's own glyph, `docs/design/icon/link-glyph.svg` in Link's repository (16 December 2026): its two interlocking bubbles on the 512-unit grid, cropped to the glyph; the green bubble in Link's `#34DA4F`, the white one (`#F4F5F7`) in `currentColor`, as Link's one-colour notification icon (`ic_link_mark.xml`) draws the same outline | Link brand |
 | `linux.svg` | Linux | Simple Icons `linux` (<https://www.linuxfoundation.org/the-linux-mark/>) | CC0-1.0 |
 | `linuxcontainers.svg` | Linux Containers | Simple Icons `linuxcontainers` (<https://github.com/lxc/linuxcontainers.org/blob/29d3299ddf8718099b6de1464570fbbadbaabecb/static/img/containers.svg>) | CC0-1.0 |
 | `linuxmint.svg` | Linux Mint | Simple Icons `linuxmint` (<https://github.com/linuxmint/brand-logo/blob/540ac3b08e987866d77a340f557f994c988ac2ae/ring-mono-green.svg>) | CC0-1.0 |
