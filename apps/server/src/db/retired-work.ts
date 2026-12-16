@@ -11,6 +11,7 @@
  */
 import { type SQL, sql } from 'drizzle-orm';
 import type { Services } from '../services';
+import { type BackfillBatch, retiredCardSearch } from './backfills';
 import { dbWrite } from './writes';
 
 /**
@@ -95,3 +96,23 @@ export async function endRetiredWork(services: Pick<Services, 'db'>): Promise<vo
   );
 }
 
+/**
+ * Writes the search entries of messages with a council's or a checklist's card again from their own words: the backfill
+ * of the update (`retired_card_search`, `db/backfills.ts`) once more over every message, for what a box rolled back to
+ * the release before indexed meanwhile. Batch after batch, each in a transaction of its own that waits for a backup's
+ * hold like every write outside the pipeline. Only entries that differ are written, so with nothing left over it
+ * changes nothing. Run once when this release starts, after `endRetiredWork`. Returns how many entries changed.
+ */
+export async function writeRetiredCardsAgain(services: Pick<Services, 'db' | 'sql'>): Promise<number> {
+  let cursor: string | null = null;
+  let processed = 0;
+  for (;;) {
+    const after: string | null = cursor;
+    const batch: BackfillBatch = await dbWrite(services.db, () =>
+      services.sql.begin((tx) => retiredCardSearch.batch(tx, after)),
+    );
+    processed += batch.processed;
+    if (batch.done) return processed;
+    cursor = batch.cursor;
+  }
+}

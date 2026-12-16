@@ -37,9 +37,10 @@ const RETIRED_CARD_BATCH = 500;
  * Messages with a card of Whombat's own council or of a checklist (`0141_retire_projects`): their search entries were
  * written with the card's title, tasks and note, which nothing shows any more, and only an edit would write them again.
  * Each entry is written again from the message's own words, as the index writes it today (`domain/search-index.ts`),
- * or taken out when the message has none.
+ * or taken out when the message has none. Every start of this release runs it once more (`db/retired-work.ts`), for
+ * what a box rolled back to the release before indexed meanwhile: it writes only entries that differ.
  */
-const retiredCardSearch: Backfill = {
+export const retiredCardSearch: Backfill = {
   async batch(tx, cursor) {
     const rows = await tx<{ id: string; text: string }[]>`
       select m.id, m.text from messages m join search_documents s on s.id = m.id
@@ -57,5 +58,9 @@ const retiredCardSearch: Backfill = {
   },
 };
 
-/** This build's backfills, by the name their migration's `compat.json` entry gives. */
+/**
+ * This build's backfills, by the name their migration's `compat.json` entry gives. A backfill stays here in every later
+ * build, working on that build's newest schema: restoring a backup made before its migration applies that migration
+ * and runs it, and the migration authority refuses a backfill it doesn't know.
+ */
 export const BACKFILLS: BackfillRegistry = { retired_card_search: retiredCardSearch };
