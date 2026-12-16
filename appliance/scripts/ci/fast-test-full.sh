@@ -36,6 +36,7 @@ fi
 test -z "$(git ls-files '*.go' ':!:nix/packages/standins/**' | xargs gofmt -l)"
 go vet ./...
 as_user go test -race -count=1 ./...
+as_user go test -race -tags linkgateway_integration -count=1 -run '^TestSocketFailover$' ./network/linkgateway/daemon
 for m in "${modules[@]}"; do
   (cd "$m" && go vet ./... && as_user go test -count=1 ./...)
 done
