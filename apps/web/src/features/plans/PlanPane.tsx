@@ -1,5 +1,5 @@
-import { appPath, isProjectPlan } from '@whombat/client';
-import { useConversation, usePlan, useSubscription, useTheAgent } from '@whombat/client/react';
+import { appPath } from '@whombat/client';
+import { useConversation, usePlan, useSubscription } from '@whombat/client/react';
 import {
   conversationLabel,
   formatClock,
@@ -21,7 +21,6 @@ import { SectionLabel } from '../../components/SectionLabel';
 import { useWebI18n } from '../../i18n/provider';
 import { useBurrowViewer } from '../runs/useBurrowViewer';
 import styles from './Plans.module.css';
-import { ProjectBody } from './ProjectPane';
 import {
   ACTION_LABEL,
   openWorkLink,
@@ -48,36 +47,27 @@ export interface PlanPaneProps {
  * actions (core `planStepActions`: Start, Mark done, Retry, Cancel, Open work); add, edit, reorder and remove (only a
  * step that never started); create or open the plan canvas; the message it was made from. A plan is the agent's own
  * work: its steps have no owner to pick and nothing is handed over (Whombat one-agent.md OA-14; app one-agent.md
- * AP-4952). A software project's roadmap shows the whole project instead (`ProjectPane.tsx`).
+ * AP-4952).
  */
 export function PlanPane({ burrow, planId, stepId, onClose }: PlanPaneProps) {
   const { t } = useWebI18n();
-  const { words: agent } = useTheAgent(burrow);
   const { data, error, refetch } = usePlan({ params: { burrow, planId } });
   const plan = data?.plan;
   useSubscription(plan ? topics.conversation(plan.conversationId) : null);
-  // A software project's roadmap shows the whole project instead of the plan editor (no due date, steps or canvas).
-  const project = plan && isProjectPlan(plan) ? plan : null;
 
   return (
-    <div className={styles.pane} data-plan-pane={project ? 'project' : 'plan'}>
+    <div className={styles.pane} data-plan-pane="plan">
       <div className={styles.paneHeader}>
         <div className={styles.paneHeading}>
-          <h2 className={styles.paneTitle}>{project ? t('panes.project') : t('panes.plan')}</h2>
-          {project ? (
-            <span className={styles.paneContext}>{t('plans.projectRunsIn', { agent: agent.name })}</span>
-          ) : (
-            plan && <PlanContext burrow={burrow} plan={plan} />
-          )}
+          <h2 className={styles.paneTitle}>{t('panes.plan')}</h2>
+          {plan && <PlanContext burrow={burrow} plan={plan} />}
         </div>
-        <IconButton label={project ? t('plans.closeProject') : t('plans.close')} onClick={onClose}>
+        <IconButton label={t('plans.close')} onClick={onClose}>
           <Icon name="close" size={16} />
         </IconButton>
       </div>
       <div className={styles.paneBody}>
-        {project ? (
-          <ProjectBody burrow={burrow} plan={project} />
-        ) : plan ? (
+        {plan ? (
           <PlanBody burrow={burrow} plan={plan} stepId={stepId} />
         ) : error ? (
           <ErrorNote

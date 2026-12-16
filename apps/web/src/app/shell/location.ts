@@ -21,8 +21,6 @@ export type ShellLocation =
   | { kind: 'vault' }
   /** Screens in the app (`/screens`, a screen's own `/screens/<id>`; desk-display.md DK-217). */
   | { kind: 'screens' }
-  /** The Projects place (`/projects`, a project's `/projects/<id>` and its settings; Whombat projects-place.md). */
-  | { kind: 'projects'; id: string | null }
   /** Files (`/files`, `/files/pr/12`, … AP-773, AP-774). */
   | { kind: 'files' }
   /** Deploys (`/deploys`, work-removal.md AP-850). */
@@ -72,11 +70,6 @@ export function parseShellLocation(pathname: string, search?: Record<string, unk
   if (section === 'finance') return { kind: 'finance' };
   // A screen's own (`/screens/<id>`) keeps Screens' row selected.
   if (section === 'screens') return extra ? { kind: 'other' } : { kind: 'screens' };
-  // A project's page and its settings select the project's row under Projects.
-  if (section === 'projects')
-    return !extra || (extra === 'settings' && !more)
-      ? { kind: 'projects', id: id || null }
-      : { kind: 'other' };
   if (extra) return { kind: 'other' };
   if (section === 'channels') return { kind: 'channel', id: id || null };
   switch (section) {
