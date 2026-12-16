@@ -279,6 +279,9 @@ clock (a restart drops it), at most 900 s. While it is held the Pixel:
   own reboots) until the guard ends.
 
 The daemon releases the guard itself before it repairs the tethering. The daemon takes the backup route down before the guard or its own lease expires.
+If a status request times out or cannot reach the phone during backup, the daemon retries once immediately
+while the previous report is fresh and the guard and lease have time to spare. A second miss, a rejected
+or invalid reply, a reboot, a lost guard or a move away from mobile data ends backup.
 Only an authenticated, recent report of a cellular tether and a successful bound internet probe qualify the phone.
 A phone sharing Wi-Fi stays in standby with readiness `checking`.
 

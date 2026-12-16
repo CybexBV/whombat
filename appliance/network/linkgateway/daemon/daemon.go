@@ -652,9 +652,17 @@ func (d *Daemon) recordPhoneStatusResult(pairingID, linkKey string, report peer.
 	}
 	// A dashboard refresh, provision or scheduled poll can each reset the
 	// next poll deadline. Apply the same safety checks to every reading.
+	d.lastReportPollAt = now
 	if d.failoverState == failoverActive {
 		rebooted := d.hasActiveLastUptime && report.UptimeS < d.activeLastUptimeS
-		if err != nil || d.activeLink.key() != linkKey || !reportQualifiesForFailover(report) || !report.Guard.Held || rebooted {
+		if (errors.Is(err, peer.ErrUnreachable) || errors.Is(err, context.DeadlineExceeded)) &&
+			d.canRetryActiveStatusLocked(now, linkKey) &&
+			d.hasFreshReportForLocked(now, pairingID, linkKey, reportStaleAge-d.peerTimeout) {
+			// Wake the poller now. Clearing the report below means a second
+			// miss cannot earn another retry.
+			d.lastReportPollAt = time.Time{}
+			d.signalWake()
+		} else if err != nil || d.activeLink.key() != linkKey || !reportQualifiesForFailover(report) || !report.Guard.Held || rebooted {
 			d.activeInvalid = true
 			d.signalWake()
 		} else {
@@ -666,7 +674,6 @@ func (d *Daemon) recordPhoneStatusResult(pairingID, linkKey string, report peer.
 			}
 		}
 	}
-	d.lastReportPollAt = now
 	d.forceStatusRefresh = false
 	if err != nil {
 		d.hasReport = false

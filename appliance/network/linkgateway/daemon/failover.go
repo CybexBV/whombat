@@ -227,10 +227,23 @@ func (d *Daemon) renewActiveGuard(ctx context.Context, secret peer.Secret, activ
 	return false, false
 }
 
+func (d *Daemon) canRetryActiveStatusLocked(now time.Time, linkKey string) bool {
+	return d.failoverState == failoverActive && !d.activeInvalid && d.activeLink.key() == linkKey &&
+		d.usb.key() == linkKey && d.guardHeld && d.guardExpiresAt.Sub(now) > GuardStopMargin+d.peerTimeout &&
+		d.lease.expiresAt.Sub(now) > LeaseStopMargin+d.peerTimeout
+}
+
 func (d *Daemon) checkActivePhoneStatus(ctx context.Context, secret peer.Secret, activeLink USBLink) (stopNow, releaseGuard bool) {
 	report, _, err := d.fetchPhoneStatus(ctx, secret, activeLink, true)
+	if err != nil && ctx.Err() == nil {
+		d.mu.Lock()
+		retry := d.lastReportPollAt.IsZero() && d.canRetryActiveStatusLocked(d.clock.Now(), activeLink.key())
+		d.mu.Unlock()
+		if retry {
+			report, _, err = d.fetchPhoneStatus(ctx, secret, activeLink, true)
+		}
+	}
 	if err != nil {
-		// Status loss, denial, bad reply or slow_down stops active failover.
 		return true, false
 	}
 	d.mu.Lock()

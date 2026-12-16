@@ -423,14 +423,15 @@ type fakePhoneClient struct {
 	actionFn  func(ctx context.Context, a peer.Action) (peer.ActionResult, error)
 	unpairErr error
 
-	statusCalls int
-	guardCalls  []int
-	actionCalls []peer.Action
-	unpairCalls int
-	closed      int
-	guardHeld   bool
-	guardUntil  time.Time
-	clock       *fakeClock
+	statusCalls    int
+	missNextStatus bool
+	guardCalls     []int
+	actionCalls    []peer.Action
+	unpairCalls    int
+	closed         int
+	guardHeld      bool
+	guardUntil     time.Time
+	clock          *fakeClock
 }
 
 func newFakePhoneClient(s peer.Secret, clk *fakeClock) *fakePhoneClient {
@@ -449,6 +450,10 @@ func (p *fakePhoneClient) Status(ctx context.Context, s peer.Secret) (peer.Repor
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.statusCalls++
+	if p.missNextStatus {
+		p.missNextStatus = false
+		return peer.Report{}, peer.ErrUnreachable
+	}
 	if p.statusErr != nil {
 		return peer.Report{}, p.statusErr
 	}

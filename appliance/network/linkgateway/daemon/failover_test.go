@@ -1047,6 +1047,56 @@ func TestConcurrentControlOpsAndLoopRace(t *testing.T) {
 	}
 }
 
+func TestActiveBackupRetriesOneMissedReport(t *testing.T) {
+	for _, dashboard := range []bool{false, true} {
+		env := newTestEnv(t)
+		activateFailoverInEnv(t, env)
+		env.clock.Advance(ReportPollInterval)
+		before := env.phone.statusCalls
+		env.phone.missNextStatus = true
+		if dashboard {
+			st, err := env.daemon.Status(t.Context(), env.secret)
+			if err != nil || st.Phone.State != "unreachable" || st.Failover.Readiness != "checking" {
+				t.Fatalf("missed dashboard reading: %+v %v", st, err)
+			}
+		}
+		env.step(t.Context())
+		if env.phone.statusCalls != before+2 || !env.backend.backupActive || !meteredExists(env.meteredPath) ||
+			env.backend.deactivateCalls != 0 || !env.phone.guardHeld {
+			t.Fatalf("dashboard=%v: %d reads, active=%v, teardowns=%d", dashboard,
+				env.phone.statusCalls-before, env.backend.backupActive, env.backend.deactivateCalls)
+		}
+	}
+}
+
+func TestActiveBackupNeverRetriesUnsafeReadings(t *testing.T) {
+	for _, fault := range []string{"wrong key", "invalid message", "stale", "guard expiring", "lease expiring"} {
+		t.Run(fault, func(t *testing.T) {
+			env := newTestEnv(t)
+			activateFailoverInEnv(t, env)
+			env.clock.Advance(ReportPollInterval)
+			before := env.phone.statusCalls
+			env.phone.statusErr = peer.ErrUnreachable
+			switch fault {
+			case "wrong key":
+				env.phone.statusErr = peer.ErrUnknownKey
+			case "invalid message":
+				env.phone.statusErr = peer.ErrBadReply
+			case "stale":
+				env.clock.Advance(reportStaleAge - ReportPollInterval + time.Second)
+			case "guard expiring":
+				env.daemon.guardExpiresAt = env.clock.Now().Add(GuardStopMargin + time.Millisecond)
+			case "lease expiring":
+				env.daemon.lease.expiresAt = env.clock.Now().Add(LeaseStopMargin + time.Millisecond)
+			}
+			env.step(t.Context())
+			if env.backend.backupActive || env.phone.statusCalls != before+1 {
+				t.Fatalf("active=%v reads=%d", env.backend.backupActive, env.phone.statusCalls-before)
+			}
+		})
+	}
+}
+
 func TestDashboardPollCannotHideLossOfMobileBackup(t *testing.T) {
 	for _, reason := range []string{"wifi", "reboot", "unreachable", "lost guard"} {
 		t.Run(reason, func(t *testing.T) {
