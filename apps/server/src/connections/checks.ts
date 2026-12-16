@@ -13,6 +13,9 @@ import {
   connectionTransport,
   fieldsFromCheck,
   jsonPathValue,
+  type LinkGatewayPhone,
+  type LinkGatewayStatus,
+  normalizeLinkGatewayPairingCode,
   ONEPASSWORD_WORDS,
   resolveCheckPath,
   type SignInKind,
@@ -24,6 +27,9 @@ import { catalogConnections } from '../db/schema/index';
 import { runMacCheck } from '../hosts/findmy-connection';
 import { hostsFor } from '../hosts/service';
 import { OutboundError, type OutboundResponse } from '../lib/outbound';
+import { LinkGatewayControlFailure } from '../link-gateway/control';
+import { linkGatewayFor } from '../link-gateway/service';
+import { LINK_GATEWAY_CODE_TEXT, pairingText, phoneText, unreadText } from '../link-gateway/words';
 import type { Services } from '../services';
 import { bindDriver } from '../trackers/drivers';
 import { OnePasswordError } from '../vault/onepassword/pool';
@@ -234,7 +240,18 @@ async function mcpCheck(
 export function checkKindFor(
   entry: CatalogEntry,
   kind: SignInKind,
-): 'request' | 'mcp' | 'reach' | 'socket' | 'driver' | 'mac' | 'onepassword' | 'uptime' | 'modbus' | null {
+):
+  | 'request'
+  | 'mcp'
+  | 'reach'
+  | 'socket'
+  | 'driver'
+  | 'mac'
+  | 'onepassword'
+  | 'uptime'
+  | 'modbus'
+  | 'link_gateway'
+  | null {
   if (socketCheckOf(entry)) return 'socket';
   if (kind === 'mcp_oauth' || (kind === 'none' && connectionTransport(entry, kind) === 'mcp')) return 'mcp';
   return entry.check?.kind ?? null;
@@ -250,6 +267,12 @@ export interface RunCheckInput {
   burrowId?: string;
   connectionId?: string;
   uptimePassAt?: Date;
+  /**
+   * A Link Gateway code typed now (a new connection, or a new code for a paired one): the check pairs with it, and a
+   * code that doesn't pair leaves no lease behind, the replaced code's (`restore`) coming back. Absent: the check of a
+   * stored connection, which only keeps its lease and looks.
+   */
+  pairing?: { restore: string | null };
 }
 
 /** Runs the entry's check once with this credential. Never throws for the service's answers. */
@@ -273,6 +296,8 @@ export async function runCatalogCheck(services: Services, input: RunCheckInput):
   if (kind === 'onepassword') return runOnePasswordCheck(services, input);
   // A device on the local network that speaks Modbus TCP (Victron): one read, no sign-in.
   if (kind === 'modbus') return runModbusCheck(services, input);
+  // The Link Gateway Pixel over USB: only through the box's own control socket, never an address.
+  if (kind === 'link_gateway') return runLinkGatewayCheck(services, input);
   // A secret of another shape may have its own request (SG-12: Mollie's access tokens); a password never does.
   const secret = credential.secret !== undefined && !credential.session ? credential.secret : undefined;
   const check = secret !== undefined ? catalogCheckFor(entry, secret) : entry.check;
@@ -383,6 +408,49 @@ async function runUptimeConnectionCheck(services: Services, input: RunCheckInput
       },
     ],
   };
+}
+
+/**
+ * The Link Gateway Pixel over USB (docs/decisions/link-gateway.md): a code typed now pairs (`pairing`), and only a
+ * Pixel that answers `ready` passes; a stored connection keeps its lease and reads how the Pixel is (`status`, which
+ * changes nothing). The answer names the phone's model, the connection's external name. A Pixel that doesn't know the
+ * code any more refuses it: the connection needs the new code.
+ */
+async function runLinkGatewayCheck(services: Services, input: RunCheckInput): Promise<CheckOutcome> {
+  const gateway = linkGatewayFor(services);
+  const secret = normalizeLinkGatewayPairingCode(input.credential.secret ?? '');
+  if (!secret) return failed(null, true, LINK_GATEWAY_CODE_TEXT);
+  const ready = (phone: LinkGatewayPhone): CheckOutcome => ({
+    ok: true,
+    refused: false,
+    status: null,
+    message: null,
+    json: phone.report ? { name: phone.report.device.model } : null,
+    checks: [{ id: 'credential', state: 'ok', message: null }],
+  });
+  if (input.pairing) {
+    const paired = await gateway.pair(secret, { restore: input.pairing.restore });
+    if (paired.ok) return ready(paired.phone);
+    const state = paired.phone?.state ?? null;
+    return failed(paired.failure ? null : 409, state === 'wrong_key', pairingText(state, paired.failure));
+  }
+  const row = await gateway.rowOfSecret(secret);
+  if (row) await gateway.keepRow(row.id);
+  let status: LinkGatewayStatus;
+  try {
+    status = await gateway.control('status', secret, {});
+  } catch (err) {
+    return failed(
+      null,
+      false,
+      unreadText(err instanceof LinkGatewayControlFailure ? err.code : 'unreachable'),
+    );
+  }
+  const state = status.phone.state;
+  if (state === 'ready') return ready(status.phone);
+  // Nothing on the cable answers: offline. The Pixel answered but refuses: an error with its reason.
+  const answered = state === 'not_enabled' || state === 'wrong_key' || state === 'slow_down';
+  return failed(answered ? 409 : null, state === 'wrong_key', phoneText(state));
 }
 
 /**

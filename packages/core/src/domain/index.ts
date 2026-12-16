@@ -82,6 +82,7 @@ export * from './hosts-settings.js';
 export * from './incidents.js';
 export * from './job-result.js';
 export * from './link-gateway.js';
+export * from './link-gateway-connection.js';
 export * from './links.js';
 export * from './local-model.js';
 export * from './look-research.js';

@@ -5,6 +5,7 @@
  * adapters are tested with stub senders.
  */
 import type { OutboundResponse } from '../../lib/outbound';
+import type { LinkGatewayLink } from '../../link-gateway/adapter';
 import type { Services } from '../../services';
 import type { ModbusLink } from '../../victron/session';
 import type { ConnectionRequest } from '../http';
@@ -47,6 +48,11 @@ export interface AdapterContext {
       options?: { what?: string; unitId?: number; deadlineMs?: number },
     ): Promise<T>;
   };
+  /**
+   * The box's Link Gateway control socket as this connection (its code, checked to be the one the call was checked
+   * on). Absent for every other connection, and where the caller has no socket (tests).
+   */
+  linkGateway?: LinkGatewayLink;
   /** The call itself, for provisioned builtins that act as the agent (the Servers tools, devices). */
   call?: AdapterCall;
 }
