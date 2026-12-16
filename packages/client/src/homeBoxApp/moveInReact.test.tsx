@@ -18,6 +18,7 @@ import { createFakeHomeApp } from './fake';
 import { createFakeMoveIn, FAKE_MOVE_IN_KEYS } from './fakeMoveIn';
 import { applyHomeLiveMessage } from './live';
 import {
+  runHomeMoveInStarts,
   useHomeMoveInCompatibility,
   useHomeMoveInStarts,
   useHomeMoveInStatus,
@@ -33,6 +34,34 @@ function wrapperOf() {
 }
 
 describe('the start screens against the made-up home', () => {
+  it('never counts or opens an empty placeholder as a familiar start', async () => {
+    const app: HomeAppApi = {
+      call: (async () => ({
+        dashboard: { id: 'hb_placeholderaaaaa', pages: [{ sections: [] }] },
+        start: null,
+        notCopied: [{ why: 'custom_card', what: 'Unknown' }],
+      })) as HomeAppApi['call'],
+    };
+    const result = await runHomeMoveInStarts(
+      app,
+      {
+        steps: [
+          {
+            kind: 'bring_in',
+            path: 'lovelace',
+            title: 'Overview',
+            for: 'yours',
+            input: { dashboard: 'lovelace', shared: false, startFor: 'me' },
+            thenStart: false,
+          },
+        ],
+      },
+      null,
+    );
+    expect(result.copied).toEqual([]);
+    expect(result.failed).toMatchObject([{ path: 'lovelace' }]);
+    expect(result.start).toBeNull();
+  });
   it('copies the household’s starts once, makes the owner’s theirs, and never copies one twice', async () => {
     const fake = createFakeHomeApp({ as: 'owner' });
     const api = homeAppApi(() => fake.connection.session());

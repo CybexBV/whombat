@@ -74,9 +74,15 @@ export async function runHomeMoveInStarts(
         continue;
       }
       const out = await api.call('dashboards.bringIn', step.input);
-      result.copied.push({ path: step.path, title: step.title, out });
       if (out.start !== undefined) result.start = out.start;
-      if (step.thenStart && out.start === null && out.dashboard.pages.some((p) => p.sections.length)) {
+      // The box can return an empty editable page when every card was skipped.
+      // Keep that result out of Open now and the list of successfully copied starts.
+      if (!out.dashboard.pages.some((page) => page.sections.length)) {
+        result.failed.push({ path: step.path, title: step.title, error: out.notCopied });
+        continue;
+      }
+      result.copied.push({ path: step.path, title: step.title, out });
+      if (step.thenStart && out.start === null) {
         const set = await api.call('dashboards.start.set', { id: out.dashboard.id });
         result.start = set.start;
       }
