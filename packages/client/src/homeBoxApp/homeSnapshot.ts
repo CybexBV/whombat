@@ -23,7 +23,7 @@ export const homeQuestionWords = (locale?: string | null) => clientTree(locale, 
 export type HomeAskStart =
   | { kind: 'energy'; period: EnergyPeriod; day: string }
   | { kind: 'device'; device: string }
-  | { kind: 'rule' | 'chat' };
+  | { kind: 'rule' };
 export interface HomeAskOption {
   id: string;
   name: string;

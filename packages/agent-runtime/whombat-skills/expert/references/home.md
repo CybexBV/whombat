@@ -249,8 +249,8 @@ the combined installer with `--keep-guests`.
 
 ## Asking a Whombat about Home
 
-A Home owner or admin with their own Whombat open in the app can choose **Ask my Whombat** on Energy or a device,
-**New with my Whombat** in Automations, or **Ask about Home** in a new private Chat. Home works without any of this.
+A Home owner or admin with their own Whombat open in the app can choose **Ask my Whombat** on Energy or a device, or
+**New with my Whombat** in Automations. Home works without any of this.
 Choose the destination and check the whole message before **Share and ask**. The private Chat keeps the message
 and its AI provider receives it. Only the preview goes there. Never ask for a password, token or device address.
 

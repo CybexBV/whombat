@@ -22,9 +22,7 @@ import { Switch, View } from 'react-native';
 import { runHop, useAllWhombats } from '../all/host';
 import { threadHop } from '../all/model';
 import { plainMenu } from '../data/nativeMenu';
-import { useIsOwner } from '../data/role';
 import { useI18n } from '../i18n';
-import { useManaged } from '../managed/context';
 import { HomeCard } from '../screens/homeBox/parts';
 import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
@@ -206,66 +204,6 @@ export function HomeAsk({ start }: { start: HomeAskStart }) {
             close={close}
             sent={sent}
           />
-        </Panel>
-      ) : null}
-    </>
-  );
-}
-
-export function AskAboutHome({ onStarted }: { onStarted: (id: string) => void }) {
-  const { rawLocale } = useI18n();
-  const w = homeQuestionWords(rawLocale);
-  const managed = useManaged();
-  const owner = useIsOwner();
-  const homes = useHomeBoxes().entries.filter((e) => e.state === 'ready');
-  const [open, show] = useState(false);
-  const [busy, working] = useState(false);
-  const [selected, select] = useState('');
-  if (!managed || !owner || !homes.length) return null;
-  const source = {
-    device: managed.applianceId,
-    name: managed.applianceName ?? managed.applianceFingerprint,
-    owner,
-    session: managed.session,
-  };
-  const entry = homes.find((e) => e.box === selected) ?? (!selected && homes.length === 1 ? homes[0] : null);
-  const close = () => show(false);
-  return (
-    <>
-      <Button label={w.about} variant="quiet" onPress={() => show(true)} />
-      {open ? (
-        <Panel title={w.about} close={close} busy={busy}>
-          <HomeCard>
-            <Picker
-              disabled={busy}
-              picker={{
-                label: w.homeBox,
-                choices: homes.map((e) => ({ id: e.box, name: e.name ?? e.fingerprint })),
-                selected: entry?.box ?? '',
-                select,
-              }}
-            />
-          </HomeCard>
-          {entry ? (
-            <WithHome key={entry.box} entry={entry}>
-              {(connection) => (
-                <Consent
-                  busy={busy}
-                  working={working}
-                  locale={rawLocale}
-                  start={{ kind: 'chat' }}
-                  sources={[source]}
-                  connection={connection}
-                  homeName={entry.name ?? entry.fingerprint}
-                  close={close}
-                  sent={(_, id) => {
-                    close();
-                    onStarted(id);
-                  }}
-                />
-              )}
-            </WithHome>
-          ) : null}
         </Panel>
       ) : null}
     </>
