@@ -160,7 +160,7 @@ export const LINK_GATEWAY = splitPairs({
   'phrase.linkGateway.stopsAt': ['Stops at {pct}', 'Stopt bij {pct}'],
   'phrase.linkGateway.chargeTo': ['Charge to', 'Laden tot'],
   'phrase.linkGateway.silentMode': ['Silent mode', 'Stille modus'],
-  'phrase.linkGateway.fewerWakeUps': ['Fewer wake-ups', 'Minder wekken'],
+  'phrase.linkGateway.fewerWakeUps': ['Fewer wakes', 'Snel in slaap'],
   'phrase.linkGateway.muteMedia': ['Mute media', 'Media stil'],
   'phrase.linkGateway.controlsHint': [
     'Each starts only while the line is idle. Link can change them too: the newest change counts.',

@@ -32,7 +32,7 @@ import type { Report } from './link-gateway-read';
 /** Link's three device switches, by their names in the contract. */
 export const SWITCH_LABELS = {
   silent: 'Silent mode',
-  reduce_wakes: 'Fewer wake-ups',
+  reduce_wakes: 'Fewer wakes',
   mute_media: 'Mute media',
 } as const;
 export type SwitchKey = keyof typeof SWITCH_LABELS;
