@@ -823,12 +823,7 @@ export function ChatView({
     const nowMs = Date.now();
     return (rootId: string) => {
       const t = roomThreads.get(rootId);
-      const line = threadWorkLine(
-        { work: t?.work ?? null },
-        threadHandoffs(handoffsHere, rootId, t?.lastAt ?? null, nowMs),
-        nowMs,
-        rawLocale,
-      );
+      const line = threadWorkLine(threadHandoffs(handoffsHere, rootId, t?.lastAt ?? null, nowMs), nowMs, rawLocale);
       // The clock and the words a screen reader hears follow the app's clock in the row: the rest decides a redraw.
       const kept = replaceEqualDeep(jobShown.current.get(rootId) ?? null, line && { ...line, spoken: '' });
       jobShown.current.set(rootId, kept);
