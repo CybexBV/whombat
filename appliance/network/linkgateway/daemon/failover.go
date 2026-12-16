@@ -239,6 +239,7 @@ func (d *Daemon) checkActivePhoneStatus(ctx context.Context, secret peer.Secret,
 }
 
 func (d *Daemon) probePrimaryActive(ctx context.Context) (recovered bool) {
+	started := d.clock.Now()
 	probeCtx, cancel := boundedContext(ctx, d.probeTimeout)
 	defer cancel()
 	err := d.backend.ProbePrimary(probeCtx)
@@ -249,7 +250,7 @@ func (d *Daemon) probePrimaryActive(ctx context.Context) (recovered bool) {
 	if d.failoverState != failoverActive {
 		return false
 	}
-	d.lastPrimaryProbeAt = now
+	d.lastPrimaryProbeAt = started
 	if err != nil {
 		d.primaryState = pathDown
 		d.primaryUpSince = time.Time{}
@@ -314,6 +315,19 @@ func (d *Daemon) stepPeriodicPoll(ctx context.Context, secret peer.Secret) {
 	}
 }
 
+func (d *Daemon) activationDueLocked(now time.Time) bool {
+	return d.failoverState == failoverStandby &&
+		d.isOptedInForActiveLeaseLocked(now) &&
+		!d.teardownPending &&
+		!d.budgetSpentLocked() &&
+		d.primaryState == pathDown &&
+		!d.primaryDownSince.IsZero() &&
+		now.Sub(d.primaryDownSince) >= FailoverDelay &&
+		d.lease.expiresAt.Sub(now) > LeaseStopMargin &&
+		(d.lastActivationTryAt.IsZero() || now.Sub(d.lastActivationTryAt) >= ActivationBackoff) &&
+		(d.lastUSBProbeFailedAt.IsZero() || now.Sub(d.lastUSBProbeFailedAt) >= USBProbeRetryCooldown)
+}
+
 func (d *Daemon) stepStandby(ctx context.Context) {
 	now := d.clock.Now()
 	d.mu.Lock()
@@ -325,51 +339,41 @@ func (d *Daemon) stepStandby(ctx context.Context) {
 		d.failoverState = failoverStandby
 		d.stateSince = now
 	}
-	lastPrimary := d.lastPrimaryProbeAt
+	// A slow probe can put the switch deadline between two regular checks.
+	// Confirm the outage at that point before spending any mobile data.
+	probeDue := d.lastPrimaryProbeAt.IsZero() || now.Sub(d.lastPrimaryProbeAt) >= PrimaryProbeInterval ||
+		d.activationDueLocked(now)
 	d.mu.Unlock()
 
-	// Check primary internet reachability every 15s.
-	if lastPrimary.IsZero() || now.Sub(lastPrimary) >= PrimaryProbeInterval {
-		probeCtx, cancel := boundedContext(ctx, d.probeTimeout)
-		err := d.backend.ProbePrimary(probeCtx)
-		cancel()
-
-		now = d.clock.Now()
-		d.mu.Lock()
-		if !d.isOptedInForActiveLeaseLocked(now) || d.failoverState != failoverStandby {
-			d.mu.Unlock()
-			return
-		}
-		d.lastPrimaryProbeAt = now
-		if err == nil {
-			d.primaryState = pathUp
-			d.primaryDownSince = time.Time{}
-			d.primaryUpSince = time.Time{}
-			d.mu.Unlock()
-			// Primary is healthy: never probe USB or spend mobile data.
-			return
-		}
-		d.primaryState = pathDown
-		d.primaryUpSince = time.Time{}
-		if d.primaryDownSince.IsZero() {
-			d.primaryDownSince = now
-		}
-		d.mu.Unlock()
+	if !probeDue {
+		return
 	}
+	started := now
+	probeCtx, cancel := boundedContext(ctx, d.probeTimeout)
+	err := d.backend.ProbePrimary(probeCtx)
+	cancel()
 
-	// Only evaluate USB activation after 60s of continuous primary failure.
 	now = d.clock.Now()
 	d.mu.Lock()
-	canTry := d.failoverState == failoverStandby &&
-		d.isOptedInForActiveLeaseLocked(now) &&
-		!d.teardownPending &&
-		!d.budgetSpentLocked() &&
-		d.primaryState == pathDown &&
-		!d.primaryDownSince.IsZero() &&
-		now.Sub(d.primaryDownSince) >= FailoverDelay &&
-		d.lease.expiresAt.Sub(now) > LeaseStopMargin &&
-		(d.lastActivationTryAt.IsZero() || now.Sub(d.lastActivationTryAt) >= ActivationBackoff) &&
-		(d.lastUSBProbeFailedAt.IsZero() || now.Sub(d.lastUSBProbeFailedAt) >= USBProbeRetryCooldown)
+	if !d.isOptedInForActiveLeaseLocked(now) || d.failoverState != failoverStandby {
+		d.mu.Unlock()
+		return
+	}
+	d.lastPrimaryProbeAt = started
+	if err == nil {
+		d.primaryState = pathUp
+		d.primaryDownSince = time.Time{}
+		d.primaryUpSince = time.Time{}
+		d.mu.Unlock()
+		// Primary is healthy: never probe USB or spend mobile data.
+		return
+	}
+	d.primaryState = pathDown
+	d.primaryUpSince = time.Time{}
+	if d.primaryDownSince.IsZero() {
+		d.primaryDownSince = now
+	}
+	canTry := d.activationDueLocked(now)
 	d.mu.Unlock()
 
 	if canTry {
@@ -383,14 +387,7 @@ func (d *Daemon) tryActivateFailover(ctx context.Context) {
 
 	now := d.clock.Now()
 	d.mu.Lock()
-	if d.failoverState != failoverStandby ||
-		!d.isOptedInForActiveLeaseLocked(now) ||
-		d.teardownPending ||
-		d.budgetSpentLocked() ||
-		d.primaryState != pathDown ||
-		d.primaryDownSince.IsZero() ||
-		now.Sub(d.primaryDownSince) < FailoverDelay ||
-		d.lease.expiresAt.Sub(now) <= LeaseStopMargin {
+	if !d.activationDueLocked(now) {
 		d.mu.Unlock()
 		return
 	}
