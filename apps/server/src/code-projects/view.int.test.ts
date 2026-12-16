@@ -159,6 +159,7 @@ describe('the Projects place', () => {
   it('lists every T3 Code project as a code project, calm before anything runs', async () => {
     const all = await read(api.codeProjects.list, {});
     expect(all.on).toBe(true);
+    expect(all.morning).toEqual({ enabled: false, hour: 8, revision: 0 });
     expect(all.t3).toBe('ready');
     expect(all.projects).toHaveLength(1);
     const [one] = all.projects;
@@ -244,6 +245,42 @@ describe('the Projects place', () => {
     expect(latest).toMatchObject({ revision: first.revision + 1, memory, queue: first.queue });
   });
 
+  it('shares a goal across views, guards a concurrent edit and lets the owner complete and clear it', async () => {
+    const ep = api.codeProjects.manage;
+    const change = (revision: number, goal: unknown) =>
+      t.api.inject({
+        method: ep.method,
+        url: ep.base + buildPath(ep.path, { burrow: 'burrow-hq', codeProjectId }),
+        headers: { cookie },
+        payload: { action: 'goal', revision, goal },
+      });
+    const first = (await read(api.codeProjects.get, { codeProjectId })).board;
+    expect(first.goal).toBeNull();
+    const goal = {
+      outcome: 'Welcome new readers',
+      success: 'A subscriber gets a welcome email',
+      due: '2000-01-01',
+      achieved: false,
+    };
+    expect((await change(first.revision, goal)).statusCode).toBe(200);
+    expect((await change(first.revision, null)).statusCode).toBe(409);
+    const all = await read(api.codeProjects.list, {});
+    expect(all.projects[0]).toMatchObject({
+      goal,
+      health: { status: 'behind', reason: 'overdue' },
+      quiet: false,
+    });
+    const page = await read(api.codeProjects.get, { codeProjectId });
+    expect(page.health).toEqual(all.projects[0].health);
+    expect(page.board).toMatchObject({ goal, memory: first.memory });
+    expect((await change(page.board.revision, { ...goal, achieved: true })).statusCode).toBe(200);
+    const done = await read(api.codeProjects.get, { codeProjectId });
+    expect(done.health.reason).not.toBe('overdue');
+    expect(done.board.goal.achieved).toBe(true);
+    expect((await change(done.board.revision, null)).statusCode).toBe(200);
+    expect((await read(api.codeProjects.list, {})).projects[0].goal).toBeNull();
+  });
+
   it('records the agent’s thread as Whombat’s and shows it as a job from Chat', async () => {
     const a = await turn();
     const res = await a.t3('t3_thread_launch', {
@@ -308,7 +345,7 @@ describe('the Projects place', () => {
     expect((await threadRecordOf(db(), connectionId, 'mcp:helper-1'))?.origin).toBe('other_agent');
 
     const all = await read(api.codeProjects.list, {});
-    expect(all.projects[0]).toMatchObject({ busy: true });
+    expect(all.projects[0]).toMatchObject({ busy: true, health: { status: 'blocked', reason: 'decision' } });
     expect(all.projects[0].needsYou).toBeGreaterThanOrEqual(1);
     expect(all.projects[0].work.map((p: Json) => p.title)).toContain('Tidy the footer');
 

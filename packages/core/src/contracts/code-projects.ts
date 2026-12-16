@@ -262,7 +262,7 @@ export const codeProjectEndpoints = {
     id: 'codeProjects.manage',
     method: 'POST',
     path: '/burrows/:burrow/code-projects/:codeProjectId/manage',
-    summary: 'Edit project memory, order ideas or approve a specific plan for the queue.',
+    summary: 'Edit a goal, memory or prerequisites, order ideas or approve a specific plan for the queue.',
     params: P,
     body: ManageProjectBody,
     response: z.object({ ok: z.literal(true) }),

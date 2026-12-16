@@ -82,3 +82,13 @@ export function effectiveQueue(queue: ProjectQueue, now: Date): ProjectQueue {
   const { expiresAt: _, ...hours } = queue;
   return { ...hours, enabled: false };
 }
+
+/** An earlier /code prompt cannot approve an order the owner chose after sending it. */
+export async function changedPromptOrder(ctx: ApplyContext, conversationId: string, projectId: string) {
+  const [row] = await ctx.tx
+    .select({ management: codeProjects.management })
+    .from(codeProjects)
+    .where(and(eq(codeProjects.burrowId, ctx.burrow.id), eq(codeProjects.chatConversationId, conversationId)))
+    .for('update');
+  return !!row?.management?.items.find((i) => i.projectId === projectId)?.dependsOn?.length;
+}

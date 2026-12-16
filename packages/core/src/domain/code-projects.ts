@@ -413,8 +413,8 @@ export const CodeProjectSummary = z.object({
   /** When anything last happened on it. */
   lastAt: Timestamp.nullable(),
   /**
-   * Nothing at work or waiting, no work on it for two days and not starred: All projects folds it under its quiet
-   * projects. Absent (an older Whombat): shown.
+   * All projects folds idle, unstarred projects after two quiet days. A current goal or a problem keeps a project
+   * visible. Absent (an older Whombat): shown.
    */
   quiet: z.boolean().optional(),
 });
