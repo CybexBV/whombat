@@ -341,7 +341,8 @@ func (c *Controller) ProbePrimary(ctx context.Context, iface string, opts ProbeO
 	if err := ValidateInterfaceName(iface); err != nil {
 		return ProbeResult{}, err
 	}
-	if _, _, _, _, _, ok := inspectPhysicalInterface(c.cfg.SysRoot, iface); !ok {
+	_, index, _, _, _, ok := inspectPhysicalInterface(c.cfg.SysRoot, iface)
+	if !ok {
 		return ProbeResult{}, fmt.Errorf("%w: %s is not a physical primary interface", ErrInvalidInterface, iface)
 	}
 	var localV4, localV6 netip.Addr
@@ -358,15 +359,30 @@ func (c *Controller) ProbePrimary(ctx context.Context, iface string, opts ProbeO
 			localV6 = addrs[0].Addr()
 		}
 	}
+	// Some home networks block external DNS. Read the primary link's
+	// own resolvers, never the default resolver on the active backup.
+	var homeDNS []netip.Addr
+	if len(opts.DNSServers) == 0 {
+		dnsCtx, cancel := context.WithTimeout(ctx, 500*time.Millisecond)
+		info, err := c.dns.DescribeLink(dnsCtx, index)
+		cancel()
+		if err == nil {
+			for _, server := range info.Servers {
+				if (server.Port == 0 || server.Port == 53) && server.Addr.IsGlobalUnicast() {
+					homeDNS = append(homeDNS, server.Addr)
+				}
+			}
+		}
+	}
 	run := func(v6 bool) ProbeResult {
 		o := opts
 		o.DNSServers = filterDNSFamily(opts.DNSServers, v6)
 		if len(o.DNSServers) == 0 {
+			backstops := c.cfg.FallbackDNS
 			if v6 {
-				o.DNSServers = slices.Clone(defaultIPv6DNS)
-			} else {
-				o.DNSServers = slices.Clone(c.cfg.FallbackDNS)
+				backstops = defaultIPv6DNS
 			}
+			o.DNSServers = append(filterDNSFamily(homeDNS, v6), backstops...)
 		}
 		local := localV4
 		if v6 {

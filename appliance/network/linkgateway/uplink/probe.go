@@ -227,7 +227,10 @@ func (p *HTTPProber) resolve(ctx context.Context, dialCfg ProbeDialConfig, host 
 		lookupNet = "ip6"
 	}
 	var lastErr error
-	for _, srv := range dnsServers {
+	for i, srv := range dnsServers {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		if !srv.IsValid() || (dialCfg.IPv4Only && !srv.Is4()) || (dialCfg.IPv6Only && !srv.Is6()) {
 			continue
 		}
@@ -246,7 +249,15 @@ func (p *HTTPProber) resolve(ctx context.Context, dialCfg ProbeDialConfig, host 
 				return p.boundDialer(dialCfg, network, 2*time.Second).DialContext(dctx, netw, serverAddr)
 			},
 		}
-		rawIPs, err := r.LookupIP(ctx, lookupNet, host)
+		// One silent DNS server must not consume the entire HTTPS deadline.
+		// Split the remaining time between resolvers and the TLS request.
+		timeout := time.Second
+		if deadline, ok := ctx.Deadline(); ok {
+			timeout = min(timeout, time.Until(deadline)/time.Duration(len(dnsServers)-i+1))
+		}
+		lookupCtx, cancel := context.WithTimeout(ctx, timeout)
+		rawIPs, err := r.LookupIP(lookupCtx, lookupNet, host)
+		cancel()
 		if err != nil {
 			lastErr = err
 			continue

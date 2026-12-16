@@ -153,3 +153,19 @@ func TestHTTPProberIndependentEndpointsRedirectsAndModes(t *testing.T) {
 		t.Fatalf("unexpected parallel probe: %+v resolved=%v ifaces=%v", parRes, resolvedHosts, boundIfaces)
 	}
 }
+
+func TestPrimaryUsesHomeDNSBeforePublicBackstops(t *testing.T) {
+	e := newTestEnv(t)
+	e.addPCINet("wlan0", 3, true, "02:00:00:00:00:03", true)
+	e.runner.setAddr("wlan0", 3, "inet", "10.100.1.2", 24)
+	home := netip.MustParseAddr("10.100.1.1")
+	e.dns.ensureLink(3).info.Servers = []DNSServer{{Addr: home}}
+	c := e.controller(t)
+	if _, err := c.ProbePrimary(t.Context(), "wlan0", ProbeOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	servers := e.prober.calls[0].opts.DNSServers
+	if len(servers) != 3 || servers[0] != home {
+		t.Fatalf("DNS servers = %v", servers)
+	}
+}
