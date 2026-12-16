@@ -29,6 +29,8 @@ import {
   ManageProjectBody,
   ProjectBoard,
   ProjectBriefing,
+  ProjectHealth,
+  ProjectMorning,
   ProjectQueue,
 } from '../domain/project-management.js';
 import { SoftwareSetupSaved } from '../domain/software.js';
@@ -43,6 +45,7 @@ const P = B.extend({ codeProjectId: CodeProjectId });
 export const CodeProjectsResponse = z.object({
   /** Software development is on: the place shows only then. */
   on: z.boolean(),
+  morning: ProjectMorning.optional(),
   briefingAvailable: z.boolean().optional(),
   t3: CodeT3State,
   /** Dusty's one line over everything; null: nothing to say. */
@@ -68,6 +71,7 @@ export const CodeProjectResponse = z.object({
     asks: z.array(CodeProjectAsk).max(40),
   }),
   work: CodeProjectWork,
+  health: ProjectHealth.optional(),
   board: ProjectBoard.optional(),
   ideas: z.array(CodeProjectIdea).max(40),
   done: z.array(CodeProjectDone).max(60),
@@ -225,6 +229,15 @@ export const codeProjectEndpoints = {
     params: B,
     body: SettleThreadsBody,
     response: SettleThreadsResponse,
+  }),
+  morning: endpoint({
+    id: 'codeProjects.morning',
+    method: 'PUT',
+    path: '/burrows/:burrow/code-projects/morning',
+    summary: 'Choose whether and when to receive a daily Projects briefing in private Chat.',
+    params: B,
+    body: ProjectMorning,
+    response: ProjectMorning,
   }),
   visit: endpoint({
     id: 'codeProjects.visit',

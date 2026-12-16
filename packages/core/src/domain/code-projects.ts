@@ -13,6 +13,7 @@ import { z } from 'zod';
 import { CodeProjectId, ConversationId, MessageId, PlanId, ProjectId, StepId } from '../ids.js';
 import { Count, IsoDate, RepoFullName, Timestamp } from './common.js';
 import { ProjectWork } from './handoff.js';
+import { ProjectGoal, ProjectHealth } from './project-management.js';
 import { SoftwareCouncil, SoftwareFinishLine, SoftwareKindSetup, WorkKind } from './software.js';
 
 /**
@@ -398,6 +399,8 @@ export type CodeWorkPeek = z.infer<typeof CodeWorkPeek>;
 
 /** A code project's card on All projects. */
 export const CodeProjectSummary = z.object({
+  goal: ProjectGoal.nullable().optional(),
+  health: ProjectHealth.optional(),
   project: CodeProjectRef,
   /** Something at work or waiting for the person: busy projects come first and show in the sidebar. */
   busy: z.boolean(),

@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { CodeProjectId, PlanId, ProjectId, StepId } from '../ids.js';
-import { Timestamp } from './common.js';
+import { IsoDate, Timestamp } from './common.js';
 
 const note = z.string().max(2000);
 export const CodeProjectMemory = z.strictObject({
@@ -27,14 +27,44 @@ export type ProjectQueue = z.infer<typeof ProjectQueue>;
 
 const lane = z.enum(['now', 'next', 'later', 'aside']);
 const revision = z.number().int().nonnegative();
+export const ProjectGoal = z.strictObject({
+  outcome: z.string().trim().min(1).max(240),
+  success: z.string().trim().max(600),
+  due: IsoDate.nullable(),
+  achieved: z.boolean(),
+});
+export type ProjectGoal = z.infer<typeof ProjectGoal>;
+
+export const ProjectMorning = z.strictObject({ revision, enabled: z.boolean(), hour });
+export type ProjectMorning = z.infer<typeof ProjectMorning>;
+
+export const ProjectHealth = z.object({
+  status: z.enum(['progressing', 'blocked', 'behind', 'quiet', 'unknown']),
+  reason: z.enum([
+    'active',
+    'shipped',
+    'decision',
+    'dependency',
+    'paused',
+    'overdue',
+    'stalled',
+    'idle',
+    'unreachable',
+  ]),
+});
+export type ProjectHealth = z.infer<typeof ProjectHealth>;
+
+const prerequisiteIds = z.array(ProjectId).max(10);
 const entry = z.object({ projectId: ProjectId, lane });
 /** Kept on the box. Consent belongs to one person and a single version of the plan. */
 export const CodeProjectManagement = z.object({
   revision,
   memory: CodeProjectMemory,
+  goal: ProjectGoal.nullable().optional(),
   queue: ProjectQueue,
   items: z.array(
     entry.extend({
+      dependsOn: prerequisiteIds.optional(),
       approval: z
         .object({
           planId: PlanId,
@@ -63,13 +93,40 @@ export const ProjectShipment = z.object({
 export type ProjectShipment = z.infer<typeof ProjectShipment>;
 
 export const ProjectBoard = CodeProjectManagement.omit({ items: true }).extend({
-  items: z.array(entry.extend({ queued: z.boolean() })).max(40),
+  items: z
+    .array(
+      entry.extend({
+        queued: z.boolean(),
+        dependencies: z
+          .array(
+            z.object({
+              projectId: ProjectId,
+              title: z.string().max(200).nullable(),
+              state: z.enum(['waiting', 'done', 'unavailable']),
+            }),
+          )
+          .max(10)
+          .optional(),
+      }),
+    )
+    .max(40),
+  dependencyOptions: z
+    .array(z.object({ projectId: ProjectId, title: z.string().max(200) }))
+    .max(100)
+    .optional(),
   signals: z.array(ProjectSignal).max(10),
   history: z.array(ProjectShipment).max(100),
 });
 export type ProjectBoard = z.infer<typeof ProjectBoard>;
 export const ManageProjectBody = z.discriminatedUnion('action', [
   z.strictObject({ revision, action: z.literal('memory'), memory: CodeProjectMemory }),
+  z.strictObject({ revision, action: z.literal('goal'), goal: ProjectGoal.nullable() }),
+  z.strictObject({
+    revision,
+    action: z.literal('dependencies'),
+    projectId: ProjectId,
+    dependsOn: prerequisiteIds,
+  }),
   z.strictObject({ revision, action: z.literal('queue'), queue: ProjectQueue }),
   z.strictObject({
     revision,

@@ -6,7 +6,13 @@
  * `unknown_op`: `missing`, and the apps show no Projects place. Works in React DOM and React Native.
  */
 import { type QueryClient, useMutation, useQueryClient } from '@tanstack/react-query';
-import type { CodeProjectId, CodeTile, ManageProjectBody, ProjectBriefing } from '@whombat/core';
+import type {
+  CodeProjectId,
+  CodeTile,
+  ManageProjectBody,
+  ProjectBriefing,
+  ProjectMorning,
+} from '@whombat/core';
 import {
   type AnswerThreadBody,
   api,
@@ -205,6 +211,16 @@ export function useCodeProjectChat(burrow: string, codeProjectId: string) {
         page ? { ...page, chat: { conversationId } } : page,
       );
     },
+  });
+}
+
+export function useSaveProjectMorning(burrow: string) {
+  const { client } = useWhombat();
+  const refresh = useRefreshCodeProjects();
+  return useMutation<ProjectMorning, Error, ProjectMorning>({
+    mutationFn: async (body) =>
+      okData(await client.request(api.codeProjects.morning, { params: { burrow }, body })),
+    onSettled: refresh,
   });
 }
 

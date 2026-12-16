@@ -593,6 +593,7 @@ const TABLE = {
   'codeProjects.chat': RECEIPT,
   'codeProjects.schedule': RECEIPT,
   'codeProjects.manage': RECEIPT,
+  'codeProjects.morning': RECEIPT,
   'codeProjects.visit': RECEIPT,
   'codeProjects.favorite': RECEIPT,
   'codeProjects.settings': READ,
