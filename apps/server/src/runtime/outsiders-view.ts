@@ -180,7 +180,7 @@ export function outsidersMessage(
   },
 ): Message {
   if (access.told) return asLine(m, OUTSIDERS_ACTIONS_LINE);
-  const card = m.card ?? m.earlierCard ?? null;
+  const card = m.card;
   if (card?.kind === 'approval')
     return asLine(
       m,
@@ -207,7 +207,6 @@ export function outsidersMessage(
     return { ...asLine(m, ''), card: report, attachments: m.attachments.map(shownFile) };
   }
   if (card) return asLine(m, outsidersCardLine(card.kind));
-  if (m.movedCard) return asLine(m, outsidersCardLine(m.movedCard.kind));
   if (m.jobResult) return asLine(m, outsidersCardLine('job_result'));
   const line = asLine(m, access.text ? m.text : 'Whombat wrote privately to the person here.');
   line.attachments = m.attachments.filter((a) => access.files?.has(a.id)).map(shownFile);

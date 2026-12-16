@@ -995,8 +995,7 @@ async function memberLocale(
   event: RealtimeEvent,
 ): Promise<string | null> {
   if (event.type !== 'message.created' && event.type !== 'message.updated') return null;
-  const { card, earlierCard } = event.message;
-  if (card?.kind !== 'approval' && earlierCard?.kind !== 'approval') return null;
+  if (event.message.card?.kind !== 'approval') return null;
   return principal.accountId ? configuredAccountLocale(services, principal.accountId) : null;
 }
 

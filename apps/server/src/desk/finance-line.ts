@@ -53,8 +53,6 @@ export function asDeskLine(m: Message, line: string): Message {
     more: null,
     attachments: [],
     reactions: [],
-    earlierCard: null,
-    movedCard: null,
     jobResult: null,
     vaultSaved: [],
     asks: false,

@@ -304,7 +304,7 @@ export function optimizedLog(services: Services, options: Limits, fill = fillFra
       if (
         (event.type === 'message.created' || event.type === 'message.updated') &&
         principal.accountId &&
-        (event.message.card?.kind === 'approval' || event.message.earlierCard?.kind === 'approval')
+        event.message.card?.kind === 'approval'
       ) {
         locale = await configuredAccountLocale(services, principal.accountId);
         if (stale()) return;
