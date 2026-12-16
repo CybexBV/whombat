@@ -257,10 +257,12 @@ function ProjectPage({
       ))}
     </>
   );
-  const doneToday = page.done.length ? (
+  // The shipping history covers deliveries, but a settled thread can close without shipping anything.
+  const done = board?.history.length ? page.done.filter((item) => item.kind === 'settled') : page.done;
+  const doneToday = done.length ? (
     <>
       <SectionHead title={t('codeProjects.section.done')} />
-      {page.done.map((d) => (
+      {done.map((d) => (
         <DoneRow
           key={`${d.kind}:${d.at}:${d.title}`}
           title={d.title}
@@ -361,9 +363,8 @@ function ProjectPage({
             <Signals signals={board.signals} assistant={assistant} onTalk={openChat} />
             {board.history.length ? (
               <Shipped history={board.history} timeZone={page.today.timeZone} onReport={openChat} />
-            ) : (
-              doneToday
-            )}
+            ) : null}
+            {doneToday}
             <Memory board={board} codeProjectId={id} assistant={assistant} reload={reload} />
           </>
         ) : (

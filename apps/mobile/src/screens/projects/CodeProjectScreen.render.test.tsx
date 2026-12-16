@@ -303,8 +303,10 @@ describe('one project on the phone', () => {
         'CodeProjectChat',
         expect.objectContaining({ fill: 'About “Make chat open faster” and “Tidy the empty states”: ' }),
       );
-      // What shipped replaces Done today, with a place to try it where there is one.
-      expect(phone.texts()).not.toContain('Done today');
+      // A settled thread stays visible, but a shipment appears only in history.
+      expect(phone.texts()).toContain('Done today');
+      expect(phone.texts()).toContain('Look at the Tailscale page');
+      expect(phone.texts().filter((text) => text === 'Projects place, step one')).toHaveLength(1);
       expect(phone.texts()).toContain('Landed 10:52, on its way to Beta');
       expect(exactly('Try it: Projects place, step one')).toBeDefined();
       expect(exactly('View changes: Backup page copy')).toBeUndefined();

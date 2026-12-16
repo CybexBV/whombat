@@ -313,7 +313,7 @@ function ProjectPage({
         )}
         <DoneToday
           // With the roadmap, Shipped lists what landed, reached Beta or finished; here only what was settled.
-          done={data.board ? data.done.filter((d) => d.kind === 'settled') : data.done}
+          done={data.board?.history.length ? data.done.filter((d) => d.kind === 'settled') : data.done}
           words={words}
           timeZone={today.timeZone}
         />
