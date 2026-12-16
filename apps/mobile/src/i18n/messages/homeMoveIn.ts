@@ -40,9 +40,9 @@ export const HOME_MOVE_IN_EN = {
   'homeMoveIn.links.status': 'What still needs Home Assistant',
   'homeMoveIn.links.statusLine': 'What works, what depends on Home Assistant and what needs a look.',
   'homeMoveIn.shadow.lead':
-    'Control is paused, so Home sends nothing to your devices and Home Assistant keeps running your home. There’s no score and nothing to wait for: take over when you’re ready.',
+    'Home listens to your devices directly. It no longer asks Home Assistant for updates. Home Assistant still runs your home. Control is paused until you take over. You can do that at any time.',
   'homeMoveIn.shadow.nothing':
-    'While Home listens, it sends nothing, and switching lights through Home Assistant waits too.',
+    'Home sends no commands while control is paused. This includes switching lights through Home Assistant.',
   'homeMoveIn.choose.shadowText':
     'Home Assistant keeps running your home. Control stays paused, so Home sends nothing. There’s no score and no waiting period.',
   'homeMoveIn.choose.takeWarn':
@@ -96,9 +96,9 @@ export const HOME_MOVE_IN_NL: Record<keyof typeof HOME_MOVE_IN_EN, MessageValue>
   'homeMoveIn.links.status': 'Wat Home Assistant nog nodig heeft',
   'homeMoveIn.links.statusLine': 'Wat werkt, wat van Home Assistant afhangt en wat je moet bekijken.',
   'homeMoveIn.shadow.lead':
-    'Bediening is gepauzeerd: Thuis stuurt niets naar je apparaten en Home Assistant blijft je huis regelen. Er is geen score en niets om op te wachten: neem over wanneer je er klaar voor bent.',
+    'Thuis luistert rechtstreeks naar je apparaten en vraagt geen gegevens op bij Home Assistant. Home Assistant blijft je huis regelen. De bediening is gepauzeerd tot je overneemt. Dat kan op elk moment.',
   'homeMoveIn.shadow.nothing':
-    'Zolang Thuis meekijkt, stuurt het niets, en lampen schakelen via Home Assistant wacht ook.',
+    'Tijdens de pauze stuurt Thuis geen opdrachten, ook niet om lampen via Home Assistant te schakelen.',
   'homeMoveIn.choose.shadowText':
     'Home Assistant blijft je huis regelen. Bediening blijft gepauzeerd, dus Thuis stuurt niets. Er is geen score en geen wachttijd.',
   'homeMoveIn.choose.takeWarn':

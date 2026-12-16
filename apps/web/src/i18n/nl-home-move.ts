@@ -43,9 +43,9 @@ export const NL_HOME_MOVE = {
   'hmi.choose.takeWarn':
     'Vanaf de eerste stap schakelt Thuis je apparaten zelf. Kijk eerst wat Home Assistant nog nodig heeft.',
   'hmi.shadow.lead':
-    'Bediening is gepauzeerd: Thuis stuurt niets naar je apparaten en Home Assistant blijft je huis regelen. Er is geen score en niets om op te wachten: neem over wanneer je er klaar voor bent.',
+    'Thuis luistert rechtstreeks naar je apparaten en vraagt geen gegevens op bij Home Assistant. Home Assistant blijft je huis regelen. De bediening is gepauzeerd tot je overneemt. Dat kan op elk moment.',
   'hmi.shadow.nothing':
-    'Zolang Thuis meekijkt, stuurt het niets, en lampen schakelen via Home Assistant wacht ook.',
+    'Tijdens de pauze stuurt Thuis geen opdrachten, ook niet om lampen via Home Assistant te schakelen.',
   'hmi.move.startLine':
     'Haal je huis binnen uit Home Assistant en neem het daarna stap voor stap over, wanneer je er klaar voor bent.',
   'hmi.move.shadowLine':

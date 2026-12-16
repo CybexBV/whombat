@@ -43,9 +43,9 @@ export const EN_HOME_MOVE = {
   'hmi.choose.takeWarn':
     'From the first step Home switches your devices itself. Look first at what still needs Home Assistant.',
   'hmi.shadow.lead':
-    'Control is paused, so Home sends nothing to your devices and Home Assistant keeps running your home. There’s no score and nothing to wait for: take over when you’re ready.',
+    'Home listens to your devices directly. It no longer asks Home Assistant for updates. Home Assistant still runs your home. Control is paused until you take over. You can do that at any time.',
   'hmi.shadow.nothing':
-    'While Home listens, it sends nothing, and switching lights through Home Assistant waits too.',
+    'Home sends no commands while control is paused. This includes switching lights through Home Assistant.',
   'hmi.move.startLine':
     'Bring your home in from Home Assistant, then take over one step at a time, whenever you’re ready.',
   'hmi.move.shadowLine':

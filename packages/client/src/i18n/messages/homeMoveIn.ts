@@ -103,7 +103,7 @@ export const HOME_MOVE_IN_WORDS = treeCatalogs(
       owner: 'Only the owner switches this.',
       ask: {
         title: 'Switch lights through Home Assistant?',
-        line: 'While the home moves, Home sends on, off and brightness for these lights to Home Assistant. Each tap goes once. If Home Assistant doesn’t confirm, Home says so and doesn’t try another way.',
+        line: 'Each tap sends one command for one light. If Home Assistant doesn’t confirm, Home says so and doesn’t try another way.',
         yes: 'Switch it on',
         no: 'Not now',
       },
@@ -154,7 +154,7 @@ export const HOME_MOVE_IN_WORDS = treeCatalogs(
       partly: { one: '1 works partly', other: '{count} work partly' },
       stops: { one: '1 stops', other: '{count} stop' },
       ready: 'Home keeps working with Home Assistant switched off.',
-      notReady: 'Before you switch Home Assistant off',
+      notReady: 'Check what’s left before switching Home Assistant off.',
       states: {
         native: 'Home’s own',
         connected: 'Through Home Assistant',
@@ -362,7 +362,7 @@ export const HOME_MOVE_IN_WORDS = treeCatalogs(
       owner: 'Alleen de eigenaar zet dit aan of uit.',
       ask: {
         title: 'Lampen via Home Assistant schakelen?',
-        line: 'Zolang het huis overgaat, stuurt Thuis aan, uit en helderheid van deze lampen naar Home Assistant. Elke tik gaat één keer. Bevestigt Home Assistant het niet, dan zegt Thuis dat en probeert het geen andere weg.',
+        line: 'Elke tik stuurt één opdracht voor één lamp. Bevestigt Home Assistant het niet, dan zegt Thuis dat en probeert het geen andere weg.',
         yes: 'Aanzetten',
         no: 'Nu niet',
       },
@@ -414,7 +414,7 @@ export const HOME_MOVE_IN_WORDS = treeCatalogs(
       partly: { one: '1 werkt deels', other: '{count} werken deels' },
       stops: { one: '1 stopt', other: '{count} stoppen' },
       ready: 'Thuis blijft werken als Home Assistant uit staat.',
-      notReady: 'Voordat je Home Assistant uitzet',
+      notReady: 'Controleer wat er nog nodig is voordat je Home Assistant uitzet.',
       states: {
         native: 'Van Thuis zelf',
         connected: 'Via Home Assistant',
