@@ -20,6 +20,7 @@ import { closeHermesHome } from './hermes-home/service';
 import { homeJobsFor } from './home/jobs';
 import { findMyBackgroundFor } from './hosts/findmy-background';
 import { startHosts } from './hosts/index';
+import { linkGatewayFor } from './link-gateway/service';
 import { emailDigestFor } from './mail/digest';
 import { type ManagedBoot, startManaged } from './managed/boot';
 import { withStandIns } from './managed/dev-standins';
@@ -185,6 +186,9 @@ if (!readOnly) {
   findMyBackgroundFor(services).start();
   // A linked 1Password vault kept in step with the Vault: a pass now, every 10 minutes and after a change.
   onePasswordSyncFor(services).start();
+  // The Link Gateway Pixel over USB (docs/decisions/link-gateway.md): its lease made again now (a restart) and renewed
+  // every two minutes while the connection is there.
+  linkGatewayFor(services).start();
   // The AI gateway (docs/decisions/ai-gateway.md AIG-11): each gateway connection read every minute, alerts to the
   // person.
   services.gateway.start();

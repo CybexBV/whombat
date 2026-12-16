@@ -800,6 +800,12 @@ export const CatalogCheck = z.discriminatedUnion('kind', [
    */
   z.object({ kind: z.literal('onepassword') }),
   /**
+   * The Link Gateway Pixel over USB (docs/decisions/link-gateway.md): the pairing code goes to the box's own control
+   * socket, which pairs with the Pixel on the cable (a new pairing), or reports how the paired Pixel is (a stored
+   * connection). Nothing is ever sent to the entry's base URL, and it has no `request`.
+   */
+  z.object({ kind: z.literal('link_gateway') }),
+  /**
    * A socket connection's check (0.97, CT-471; CM-13, CM-17): signs in on the socket, then calls `method` with `params`
    * (absent: none). `version` is where the result holds the service's version for the check line (TrueNAS
    * `system.info` → `version`); absent: a string result, else `result.version`, else what the dialect's first message
