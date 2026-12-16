@@ -66,7 +66,8 @@ function WithHome({
     : (loading ?? <Text>{homeQuestionWords(rawLocale).loading}</Text>);
 }
 
-function Picker({ picker, disabled }: { picker: HomePicker; disabled?: boolean }) {
+/** One of a Home question's choices as a picker row. */
+export function HomeQuestionPicker({ picker, disabled }: { picker: HomePicker; disabled?: boolean }) {
   const { rawLocale } = useI18n();
   const { choices, label, selected, select } = picker;
   const value = choices.find((o) => o.id === selected)?.name ?? homeQuestionWords(rawLocale).choose;
@@ -90,7 +91,7 @@ function Consent({ close, ...props }: HomeAskProps & { close: () => void }) {
       {form.title ? <Text weight={600}>{form.title}</Text> : null}
       <HomeCard>
         {form.pickers.map((p) => (
-          <Picker key={p.label} picker={p} disabled={form.busy} />
+          <HomeQuestionPicker key={p.label} picker={p} disabled={form.busy} />
         ))}
       </HomeCard>
       {form.scope ? (
@@ -141,7 +142,8 @@ function Consent({ close, ...props }: HomeAskProps & { close: () => void }) {
     </>
   );
 }
-function Panel({
+/** A Home question's sheet: it can't be swiped away while something is being sent. */
+export function HomeQuestionPanel({
   title,
   children,
   close,
@@ -164,23 +166,32 @@ function Panel({
   );
 }
 
+/** Opens the private thread a question from Home started, in the Whombat it went to; Home's pages close first. */
+export function useHomeThreadOpener() {
+  const { rawLocale } = useI18n();
+  const all = useAllWhombats();
+  return (device: string, root: string) => {
+    homePagesOver.close();
+    const hop = threadHop(root, chatWords(rawLocale).chat);
+    if (all) all.hop(device, hop);
+    else runHop(hop);
+  };
+}
+
 /** Home → one private Chat. Never use the active composer, which might belong to a channel. */
 export function HomeAsk({ start }: { start: HomeAskStart }) {
   const { rawLocale } = useI18n();
   const w = homeQuestionWords(rawLocale);
   const here = useHomeBoxScope();
   const sources = useHomeChats();
-  const all = useAllWhombats();
+  const openThread = useHomeThreadOpener();
   const [open, show] = useState(false);
   const [busy, working] = useState(false);
   if (!sources.length || here?.state.phase !== 'open' || !homeMayAsk(here.role)) return null;
   const close = () => show(false);
   const sent = (device: string, root: string) => {
     close();
-    homePagesOver.close();
-    const hop = threadHop(root, chatWords(rawLocale).chat);
-    if (all) all.hop(device, hop);
-    else runHop(hop);
+    openThread(device, root);
   };
   return (
     <>
@@ -190,7 +201,7 @@ export function HomeAsk({ start }: { start: HomeAskStart }) {
         onPress={() => show(true)}
       />
       {open ? (
-        <Panel title={w.ask} close={close} busy={busy}>
+        <HomeQuestionPanel title={w.ask} close={close} busy={busy}>
           <Text weight={600}>{here.name}</Text>
           <Consent
             busy={busy}
@@ -204,7 +215,7 @@ export function HomeAsk({ start }: { start: HomeAskStart }) {
             close={close}
             sent={sent}
           />
-        </Panel>
+        </HomeQuestionPanel>
       ) : null}
     </>
   );
@@ -225,10 +236,10 @@ export function HomeSuggestion({ thread, session }: { thread: HomeThread; sessio
       close(true);
     };
     const pending = (
-      <Panel title={w.review} close={dismiss}>
+      <HomeQuestionPanel title={w.review} close={dismiss}>
         <Text>{entry ? w.loading : w.changed}</Text>
         <Button label={w.dismiss} variant="secondary" onPress={dismiss} />
-      </Panel>
+      </HomeQuestionPanel>
     );
     return entry ? (
       <WithHome entry={entry} loading={pending}>
@@ -271,7 +282,7 @@ function Review({
   const { rawLocale } = useI18n();
   const { review, w, result, busy, confirm } = useHomeReview(offer, session, connection, rawLocale);
   return (
-    <Panel title={w.review} busy={busy} close={close}>
+    <HomeQuestionPanel title={w.review} busy={busy} close={close}>
       {result ? (
         <Text accessibilityLiveRegion="polite">{result}</Text>
       ) : review ? (
@@ -294,6 +305,6 @@ function Review({
         <Text>{w.checking}</Text>
       )}
       <Button label={result ? w.close : w.dismiss} variant="secondary" disabled={busy} onPress={close} />
-    </Panel>
+    </HomeQuestionPanel>
   );
 }
