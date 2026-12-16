@@ -8,7 +8,10 @@ import { HomeBoxV2Error, HomeHaFolderError } from '../homeBox/v2/whombat';
 import {
   type HomeFolderAnswer,
   homeBringInFolderChoices,
+  homeFolderCombinedRetry,
+  homeFolderCombinedRetryText,
   homeFolderProblemText,
+  homeFolderSameHa,
   homeFolderStageText,
 } from './bringInFolder';
 
@@ -137,5 +140,55 @@ describe('Bring in from Home Assistant’s folder', () => {
     expect(say({ code: 'import_source', source: 'zip', problem: 'no_config' })).toContain(
       'finds no Home Assistant folder',
     );
+  });
+
+  it('reads both sources in one preview only for the exact Home Assistant the Home box reads (2.22)', () => {
+    const box = { url: 'http://ha.example:8123', ha: 'ha-main' };
+    // The same id wins over the address, and another id loses whatever the address.
+    expect(homeFolderSameHa({ ha: 'ha-main', url: 'http://10.0.0.5:8123' }, box)).toBe(true);
+    expect(homeFolderSameHa({ ha: 'ha-cabin', url: 'http://ha.example:8123' }, box)).toBe(false);
+    // Without an id on either side, only the same scheme, host and port.
+    expect(homeFolderSameHa({ ha: null, url: 'http://HA.example:8123/lovelace' }, box)).toBe(true);
+    expect(homeFolderSameHa({ ha: null, url: 'https://ha.example:8123' }, box)).toBe(false);
+    expect(homeFolderSameHa({ ha: null, url: 'http://ha.example:8124' }, box)).toBe(false);
+    expect(homeFolderSameHa({ ha: 'ha-main', url: 'http://ha.example:8123' }, null)).toBe(false);
+
+    const answers = [
+      answer('hq', 'Burrow HQ', [
+        candidate('con_main', 'http://ha.example:8123', 'ha-main', ready('main-ssh')),
+        candidate('con_cabin', 'http://cabin.example:8123', 'ha-cabin', ready('cabin-ssh')),
+      ]),
+    ];
+    const both = homeBringInFolderChoices(answers, box.url, 'en', box);
+    expect(both.map((c) => [c.connection, c.combines])).toEqual([
+      ['con_main', true],
+      ['con_cabin', false],
+    ]);
+    expect(both[0]).toMatchObject({ ha: 'ha-main', url: 'http://ha.example:8123' });
+    // Below 2.22, or without a working connection, the app gives no box: every read is the folder alone.
+    expect(homeBringInFolderChoices(answers, box.url, 'en').every((c) => !c.combines)).toBe(true);
+  });
+
+  it('offers the one source that can still be read when both couldn’t', () => {
+    const error = (e: ConstructorParameters<typeof HomeBoxV2Error>[0]) => new HomeBoxV2Error(e);
+    // The folder isn't from the Home Assistant the Home box reads: its connection alone.
+    expect(
+      homeFolderCombinedRetry(error({ code: 'import_source', source: 'zip', problem: 'not_found' })),
+    ).toBe('live');
+    // The Home box can't read Home Assistant: the folder alone.
+    expect(homeFolderCombinedRetry(error({ code: 'home_assistant', problem: 'not_connected' }))).toBe(
+      'files',
+    );
+    expect(homeFolderCombinedRetry(error({ code: 'home_assistant', problem: 'unreachable' }))).toBe('files');
+    expect(
+      homeFolderCombinedRetry(error({ code: 'import_source', source: 'zip', problem: 'unreadable' })),
+    ).toBe(null);
+    expect(homeFolderCombinedRetry(new HomeHaFolderError('refused'))).toBe(null);
+    for (const locale of ['en', 'nl']) {
+      const live = homeFolderCombinedRetryText('live', locale);
+      const files = homeFolderCombinedRetryText('files', locale);
+      expect(live.button).not.toBe(files.button);
+      expect(`${live.line}${files.line}`).not.toContain('{');
+    }
   });
 });

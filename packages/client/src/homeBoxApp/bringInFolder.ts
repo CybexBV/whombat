@@ -4,12 +4,15 @@
  * `ha.candidates` (`files`); the app has it read the folder (a zip of only what Bring in opens) and hands the zip to the
  * Home box's `import.preview` from `{kind: 'zip'}`. Besides what the Home box's own connection reads, the folder holds
  * each person's own start dashboard and the gates and doors set up in YAML. The Whombat and the Home box never talk to
- * each other. Pure and shared by the web and the phone.
+ * each other. From Home API 2.22 the Home box reads its own connection to the same Home Assistant beside the zip
+ * (`combineLive`), so one Bring in has both; only for the exact Home Assistant the Home box reads. Pure and shared by
+ * the web and the phone.
  */
 import type { HaCandidates, HaFilesProblem } from '@whombat/home-api/v2';
 import { homeSetupWords } from '../homeBox/setup';
 import { HomeBoxV2Error, HomeHaFolderError, type HomeHaFolderProblem } from '../homeBox/v2/whombat';
-import { homeAppErrorText } from './api';
+import { homeAppError, homeAppErrorText } from './api';
+import { homeMoveInWords } from './moveIn';
 import { fillWords } from './words';
 
 /** One Home Assistant whose folder a Whombat of the person's reads, or would read once it can. */
@@ -26,6 +29,24 @@ export interface HomeFolderChoice {
   title: string;
   /** What it brings in and how; or why it can't now. */
   line: string;
+  /** Home Assistant's id as the Whombat reads it, and its address. */
+  ha: string | null;
+  url: string;
+  /**
+   * From 2.22: the Home box reads its own connection to this very Home Assistant beside the folder, in one preview
+   * (`combineLive`). False for another Home Assistant, a Home box below 2.22 or one without a working connection.
+   */
+  combines: boolean;
+}
+
+/**
+ * The Home box's own connection, for a preview of both sources (2.22): Home Assistant's id as the move names it
+ * (`Migration.homeAssistant.ha`) and its address; absent where the Home box can't combine (below 2.22, or no working
+ * connection).
+ */
+export interface HomeFolderBox {
+  url: string;
+  ha: string | null;
 }
 
 /** A Whombat's answer as `useHomeHaCandidates` holds it, and whether the app can have it read a folder. */
@@ -45,6 +66,29 @@ const hostOf = (url: string | null | undefined): string | null => {
   }
 };
 
+const originOf = (url: string | null | undefined): string | null => {
+  if (!url) return null;
+  try {
+    return new URL(url).origin.toLowerCase();
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * Whether a Whombat's Home Assistant is exactly the one the Home box reads: the same Home Assistant id where both know
+ * it, else the same scheme, host and port. A guess by host alone isn't enough to read the two as one.
+ */
+export function homeFolderSameHa(
+  candidate: { ha: string | null; url: string },
+  box: HomeFolderBox | null | undefined,
+): boolean {
+  if (!box) return false;
+  if (candidate.ha && box.ha) return candidate.ha === box.ha;
+  const a = originOf(candidate.url);
+  return a !== null && a === originOf(box.url);
+}
+
 /**
  * The folder choices Bring in offers: every Home Assistant a Whombat of the person's reads over SSH, those that can be
  * read now first, the one the Home box reads itself (`boxHa`, its address) before others. A Home Assistant two
@@ -54,10 +98,12 @@ export function homeBringInFolderChoices(
   answers: readonly HomeFolderAnswer[],
   boxHa: string | null,
   locale?: string | null,
+  /** The Home box's own connection where it combines both sources (2.22); null or absent where it can't. */
+  combine?: HomeFolderBox | null,
 ): HomeFolderChoice[] {
   const w = homeSetupWords(locale).bringIn;
   const box = hostOf(boxHa);
-  const rows: (HomeFolderChoice & { ha: string; same: boolean })[] = [];
+  const rows: (HomeFolderChoice & { once: string; same: boolean })[] = [];
   for (const a of answers) {
     if (!a.reads || !a.answer) continue;
     for (const c of a.answer.candidates) {
@@ -76,7 +122,10 @@ export function homeBringInFolderChoices(
           files.state === 'ready'
             ? fillWords(w.fromFolderLine, vars)
             : fillWords(w.folderCant[files.problem as HaFilesProblem] ?? w.folderCant.failed, vars),
-        ha: c.ha ?? hostOf(c.url) ?? c.url,
+        ha: c.ha,
+        url: c.url,
+        combines: homeFolderSameHa({ ha: c.ha, url: c.url }, combine),
+        once: c.ha ?? hostOf(c.url) ?? c.url,
         same: box !== null && hostOf(c.url) === box,
       });
     }
@@ -84,12 +133,35 @@ export function homeBringInFolderChoices(
   rows.sort((a, b) => Number(b.ready) - Number(a.ready) || Number(b.same) - Number(a.same));
   const seen = new Set<string>();
   const out: HomeFolderChoice[] = [];
-  for (const { ha, same: _same, ...row } of rows) {
-    if (seen.has(ha)) continue;
-    seen.add(ha);
+  for (const { once, same: _same, ...row } of rows) {
+    if (seen.has(once)) continue;
+    seen.add(once);
     out.push(row);
   }
   return out;
+}
+
+/**
+ * After a preview of both sources failed, the read that can still go: the Home box's connection alone when the folder
+ * isn't from the Home Assistant it reads (`import_source` `not_found`), the folder alone when the Home box can't read
+ * Home Assistant now (`home_assistant`). Null for anything else, which Read again tries as it was.
+ */
+export function homeFolderCombinedRetry(error: unknown): 'live' | 'files' | null {
+  const e = homeAppError(error);
+  if (e?.code === 'import_source' && e.problem === 'not_found') return 'live';
+  if (e?.code === 'home_assistant') return 'files';
+  return null;
+}
+
+/** What the page says with that retry, and its button. */
+export function homeFolderCombinedRetryText(
+  retry: 'live' | 'files',
+  locale?: string | null,
+): { line: string; button: string } {
+  const w = homeMoveInWords(locale).sources;
+  return retry === 'live'
+    ? { line: w.mismatch, button: w.liveOnly }
+    : { line: w.noConnection, button: w.filesOnly };
 }
 
 /** Where reading the folder is: the Whombat reading it, the app handing it to the Home box, the Home box reading it. */
