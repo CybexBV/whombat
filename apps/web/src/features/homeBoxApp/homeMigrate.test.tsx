@@ -109,6 +109,14 @@ describe('the wizard', () => {
     await found('[data-home-migrate-group="devices"]');
     await user.click(await enabled('[data-home-migrate-continue]'));
 
+    // At 2.22 each person's start comes first: the familiar one is copied and shown before the rest of the move.
+    await found('[data-home-move-in="starts"]');
+    await found('[data-home-move-in-copies]');
+    await user.click(await enabled('[data-home-migrate-continue]'));
+    await found('[data-home-move-in="starts-done"]');
+    await found('[data-home-move-in-open]');
+    await user.click(await enabled('[data-home-migrate-continue]'));
+
     // Home's AI may sort out the rest: step 3 of 5, skipped here.
     await found('[data-home-move-ai="start"]');
     await user.click(await enabled('[data-home-move-ai-skip]'));

@@ -68,9 +68,20 @@ import s from './HomeMigrateSort.module.css';
 
 /**
  * The AI move's step. `onNext`: on to Rooms and devices (Skip, or Continue once it decided); the page sets the move's
- * step.
+ * step. `parts`: what is ticked before the person changes it, every part unless given (Improve it with AI on the start
+ * screens ticks Home Assistant's dashboards alone).
  */
-export function SortStep({ ctx, m: mig, onNext }: { ctx: Ctx; m: Migration; onNext: () => void }) {
+export function SortStep({
+  ctx,
+  m: mig,
+  onNext,
+  parts,
+}: {
+  ctx: Ctx;
+  m: Migration;
+  onNext: () => void;
+  parts?: readonly MoveAiPart[];
+}) {
   const app = ctx.here.app;
   const ai = useHomeMoveAi(app);
   const proposals = useHomeMoveAiProposals(app, !!ai.data?.run);
@@ -93,7 +104,15 @@ export function SortStep({ ctx, m: mig, onNext }: { ctx: Ctx; m: Migration; onNe
   if (screen === 'ready' && proposals.data)
     return <Ready ctx={ctx} ai={data} all={proposals.data} onAgain={() => setAgain(true)} onNext={onNext} />;
   return (
-    <Start ctx={ctx} m={mig} ai={data} again={again} onStarted={() => setAgain(false)} onNext={onNext} />
+    <Start
+      ctx={ctx}
+      m={mig}
+      ai={data}
+      again={again}
+      onStarted={() => setAgain(false)}
+      onNext={onNext}
+      {...(parts ? { parts } : {})}
+    />
   );
 }
 
@@ -153,6 +172,7 @@ function Start({
   again,
   onStarted,
   onNext,
+  parts: first,
 }: {
   ctx: Ctx;
   m: Migration;
@@ -160,13 +180,17 @@ function Start({
   again: boolean;
   onStarted: () => void;
   onNext: () => void;
+  parts?: readonly MoveAiPart[];
 }) {
   const navigate = useNavigate();
   const toast = useToast();
   const facts = useHomeMoveAiFacts(ctx.here.app, mig);
   const start = useHomeMoveAiStart(ctx.here.app);
   const [ticked, setTicked] = useState<ReadonlySet<MoveAiPart>>(
-    () => new Set(again && ai.run ? ai.run.parts : (['answers', 'dashboards', 'automations'] as const)),
+    () =>
+      new Set(
+        again && ai.run ? ai.run.parts : (first ?? (['answers', 'dashboards', 'automations'] as const)),
+      ),
   );
   const v = homeMoveAiStartView(ai, { ...facts, after: ctx.after }, ctx.o);
   const parts = homeMoveAiParts(ticked);
