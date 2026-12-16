@@ -200,6 +200,7 @@ export * from './dashboardsReact';
 export * from './deviceSetupReact';
 export * from './discoveryReact';
 export * from './energyReact';
+export * from './everydayReact';
 export * from './handoverReact';
 export * from './healthReact';
 export * from './homeQuestionReact';

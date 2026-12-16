@@ -53,6 +53,7 @@ import { HomePauseCard, useHomeControls } from './controls';
 import { DevicesTab } from './DevicesTab';
 import { useDashboardsHere } from './dashboards/DashboardScreen';
 import { EnergyTab } from './EnergyTab';
+import { EverydayOfflinePart, EverydaySetupPart } from './Everyday';
 import { HomeDiscoverySheet } from './HomeDiscoverySheet';
 import { RoomsManageCard } from './HomeManageModals';
 import { HomeModesCards } from './HomeModesCards';
@@ -206,6 +207,7 @@ export function HomeScreen({ navigation, route }: Props) {
           {box && !inBox ? <HomeSubLine header={homeHeaderView(box, overview.data, o)} showState /> : null}
         </View>
         {inBox && !notYours ? <HomeConnectionLine here={inBox} /> : null}
+        {inBox && !notYours ? <EverydayOfflinePart here={inBox} o={o} /> : null}
         {inBox && notYours ? (
           <View style={{ gap: 16 }}>
             <PlaceState
@@ -237,6 +239,23 @@ export function HomeScreen({ navigation, route }: Props) {
               })}
             />
             {inBox ? null : <HomeUnreachableLine box={box} o={o} />}
+            {inBox && tab === (household ? 'home' : 'rooms') ? (
+              <EverydaySetupPart
+                here={inBox}
+                overview={move}
+                ctx={ctx}
+                controls={controls}
+                go={{
+                  people: () => navigation.push('HomeBoxPeople', { box: inBox.box, back: inBox.name }),
+                  discover: canDiscover ? () => setDiscoverOpen(true) : null,
+                  rooms: () => navigation.setParams({ tab: 'rooms' }),
+                  routine: rules
+                    ? () => navigation.push('HomeRuleEdit', { back: inBox.name, homeBox: inBox.box })
+                    : null,
+                }}
+                o={o}
+              />
+            ) : null}
             {tab === 'rooms' && inBox ? <HomeMigrateCard here={inBox} overview={move} /> : null}
             {tab === 'rooms' && inBox ? (
               <HomeModesCards

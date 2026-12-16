@@ -35,6 +35,7 @@ import { Camera, Check, ChevronLeft, ChevronRight, Circle, CircleAlert } from '.
 import { Button } from '../../ui/primitives';
 import { Touchable } from '../../ui/Touchable';
 import { WaitMark } from './controls';
+import { EverydayMatterGuide } from './Everyday';
 import { HomeBrandMark } from './HomeBrandMark';
 import { HomeCard, HomeSmallButton } from './parts';
 
@@ -605,14 +606,7 @@ function MatterFlow({ here, rooms, o }: { here: HomeBoxHere; rooms: readonly Roo
           />
         </>
       )}
-      <Text
-        size={13}
-        lh={1.45}
-        color={theme.colors.mut}
-        style={{ paddingTop: 10, borderTopWidth: 1, borderTopColor: theme.colors.line }}
-      >
-        {w.matter.bluetooth}
-      </Text>
+      <EverydayMatterGuide locale={o.locale} problem={p.problem ?? null} />
       {scanning ? (
         <Suspense fallback={null}>
           <QrScanner

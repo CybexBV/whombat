@@ -31,6 +31,7 @@ import { useWebI18n } from '../../i18n/provider';
 import { useHomeApi, useHomeBase, useHomeBoxHere } from '../homeBoxApp/context';
 import { HomeAsk } from '../homeBoxApp/HomeQuestion';
 import { DeviceVoiceCard, homeVoiceShown } from '../homeBoxApp/HomeVoice';
+import { EverydayDeviceNow, EverydayDeviceRepair } from './EverydayDevice';
 import { HomeBrandMark } from './HomeBrandMark';
 import { HistoryRanges, RangeHistoryCard, useHomeEnergyHere } from './HomeEnergyPeriod';
 import { HealthLine, HealthMark } from './HomeHealth';
@@ -361,6 +362,12 @@ export function DevicePageView({
         ) : view && q.data ? (
           <>
             <HealthLine health={q.data.health ?? q.data.device.health} o={o} />
+            <EverydayDeviceRepair
+              page={q.data}
+              o={o}
+              onCheckAgain={() => void q.refetch()}
+              checking={q.isFetching}
+            />
             {view.tiles.length > 0 && view.tiles.length <= 5 ? <Tiles tiles={view.tiles} /> : null}
             {view.tiles.length > 5 ? (
               <section className={styles.card}>
@@ -431,6 +438,12 @@ export function DevicePageView({
                 ))}
               </div>
             ) : null}
+            <EverydayDeviceNow
+              page={q.data}
+              history={history.data}
+              savedAt={q.dataUpdatedAt > 1 ? q.dataUpdatedAt : null}
+              o={o}
+            />
             {view.chart.length && ranged && range !== 'day' ? (
               <RangeHistoryCard app={ranged.app} values={view.chart} range={range} onRange={setRange} o={o} />
             ) : view.chart.length && history.data ? (

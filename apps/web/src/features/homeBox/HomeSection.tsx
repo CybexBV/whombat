@@ -48,6 +48,8 @@ import { useLocaleWords } from '../../i18n/words';
 import { useHomeApi, useHomeBase, useHomeBoxHere } from '../homeBoxApp/context';
 import { HomeMigrateCard, HomeMigrateShadowLine } from '../homeBoxApp/HomeMigrateParts';
 import { HomeDashboardStart, useDashboardsHere } from '../homeDashboards/HomeDashboard';
+import { EverydayOffline } from './EverydayOffline';
+import { EverydaySetupCard } from './EverydaySetup';
 import { BringInPage } from './HomeBringIn';
 import { CompareTab } from './HomeCompare';
 import { CompareSetupPage } from './HomeCompareSetup';
@@ -191,8 +193,11 @@ function Paired({
   // From Home API 2.13 the Home box's start is Home, with Routines and Activity beside it and the house's Energy on
   // top of the Energy tab (docs/design-handoff/home-everywhere/).
   const household = householdSpoken(here?.version?.major === 2 ? here.version.minor : null);
+  // On a shared Home box the manual path stands in for the line: what keeps working, and how to get back in.
   const unreachable =
-    box.link.state === 'connected' ? null : (
+    box.link.state === 'connected' ? null : here ? (
+      <EverydayOffline savedAt={box.link.since} o={o} />
+    ) : (
       <section className={styles.card} data-home-unreachable="">
         <div className={styles.notice}>
           <span className={cx(styles.st, styles.stWarn)} aria-hidden="true" />
@@ -276,6 +281,7 @@ function Paired({
         />
         <div className={styles.body}>
           {bannerFor(tab === 'rooms')}
+          {tab === 'rooms' && here ? <EverydaySetupCard o={o} /> : null}
           {tab === 'rooms' && here ? <HomeMigrateCard here={here} overview={move} /> : null}
           {tab === 'rooms' && here ? <HomeModes here={here} o={o} /> : null}
           {tab === 'rooms' ? (

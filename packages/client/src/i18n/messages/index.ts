@@ -26,6 +26,7 @@ import { HOME_DASHBOARDS_WORDS } from './homeDashboards';
 import { HOME_DEVICE_SETUP_WORDS } from './homeDeviceSetup';
 import { HOME_DISCOVERY_WORDS } from './homeDiscovery';
 import { HOME_ENERGY_WORDS } from './homeEnergy';
+import { HOME_EVERYDAY_WORDS } from './homeEveryday';
 import { HOME_HANDOVER_WORDS } from './homeHandover';
 import { HOME_HEALTH_WORDS } from './homeHealth';
 import { HOME_HOUSEHOLD_WORDS } from './homeHousehold';
@@ -106,6 +107,7 @@ const AREAS = [
   HOME_DEVICE_SETUP_WORDS,
   HOME_DISCOVERY_WORDS,
   HOME_TEACHING_WORDS,
+  HOME_EVERYDAY_WORDS,
   FINANCE_STANDING_WORDS,
   ...CHAT_WORK_AREAS,
   ...CONNECTIONS_HOSTS_AREAS,

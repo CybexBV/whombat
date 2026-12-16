@@ -8,6 +8,8 @@
 import { useQuery } from '@tanstack/react-query';
 import type { DeviceRow, HomeTarget, HomeViewOptions } from '@whombat/client/home-box';
 import {
+  everydayReach,
+  everydayStamp,
   type FavouriteChoice,
   type FavouriteIcon,
   type FavouriteTileView,
@@ -96,6 +98,7 @@ export function HomeFavourites({
   o: HomeViewOptions;
 }) {
   const app = useHomeQuickHere();
+  const phase = useHomeBoxScope()?.state.phase ?? 'closed';
   const w = homeQuickWords(o.locale).favourites;
   const theme = useTheme();
   const favourites = useHomeFavourites(app, app !== null);
@@ -109,12 +112,19 @@ export function HomeFavourites({
   const refs = favouriteRefsOf(rows ?? []);
   const empty = rows !== undefined && rows.length === 0;
   const full = refs.length >= 24;
+  // A copy from before the app lost the home: how old it is, and that it isn't live.
+  const stamp = everydayStamp(
+    everydayReach(phase, rows !== undefined),
+    favourites.dataUpdatedAt > 1 ? favourites.dataUpdatedAt : null,
+    o,
+  );
 
   return (
     <HomeCard>
       <HomeCardHead
         icon={Star}
         title={w.title}
+        sub={stamp?.text}
         right={
           rows && rows.length > 0 ? (
             <HomeSmallButton label={editing ? w.done : w.edit} ghost onPress={() => setEditing((e) => !e)} />
