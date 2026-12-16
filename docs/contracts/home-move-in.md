@@ -64,9 +64,9 @@ Assistant before they switch it off.
 - The rows are the evidence the assistant in the person's app explains decisions with, resolves gaps with (pointing at
   `import.review`, `discovery.add`, `rules.check`) and improves a brought-in dashboard with. No AI talks to the Home box
   for it, and nothing in a row is an instruction.
-- Sizes: 50 rows as the examples have them make 28,660 bytes; 20 rows with 80-character names of three-byte letters,
-  every id at its longest, 8 reasons, 4 values and both controls make 41,722 bytes, under the 60,000 of
-  `HOME_MESSAGE_MAX_BYTES`.
+- Sizes: 50 rows as the examples have them make 28,660 bytes; the size test also keeps 20 rows with 80-character
+  names of three-byte letters, long ids, 8 reasons, 4 native values, 2 dashboard references and both controls within
+  the 60,000 bytes of `HOME_MESSAGE_MAX_BYTES`.
 
 Home reads the last import and local evidence for this page. It never polls Home Assistant after Bring in. A missing
 reading means the current state is unknown, even when the import saw a light on. A tap can supply evidence from the
@@ -90,7 +90,7 @@ response to that one command.
 - Dashboard taps: the owner's app asks `migration.status` with `values` (up to 50 native or dashboard value ids of the page, the
   owner's only, `migrationStatusNeed`) and routes each tap with `moveInTapRoute`: `control` on a native value Home
   switches itself, `migration.control` with the row's key, or nowhere (shown read only, with the row's reasons). A value
-  no row names is Home's own: `control`.
+  no row names goes to Home only when it is a native value with a control.
 
 When a light has no native value, its imported tile can name a dashboard-only reference in
 `dashboardValues` (`move-<24 hex digits>.on` and optionally `.level`). The reference belongs to one physical identity.

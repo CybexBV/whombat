@@ -56,6 +56,12 @@ export const HOME_MOVE_IN_MINOR = 22;
 export const MoveInKey = z.string().regex(/^mk_[a-z2-7]{16}$/);
 export type MoveInKey = z.infer<typeof MoveInKey>;
 
+/** A reference that can only be used to ask migration.status for the current route. */
+export const MoveDashboardValue = z.string().regex(/^move-[a-f0-9]{24}\.(?:on|level)$/);
+export function isMoveDashboardValue(value: string): boolean {
+  return MoveDashboardValue.safeParse(value).success;
+}
+
 /**
  * Where a thing stands: Home reaches it itself (`native`); through Home Assistant's API, with what may be controlled
  * that way (`connected`); Home shows it through Home Assistant and can't control it from here (`read_only`); or Home
@@ -160,7 +166,7 @@ export const MoveInRow = z.object({
     .object({ device: DeviceId, values: z.array(ValueId).min(1).max(MOVE_IN_ROW_VALUES_MAX) })
     .nullable(),
   /** Dashboard-only references to an imported light. Never send these directly to control. */
-  dashboardValues: z.array(ValueId).min(1).max(2).optional(),
+  dashboardValues: z.array(MoveDashboardValue).min(1).max(2).optional(),
   /** What it reads now, read by Home itself or through Home Assistant, and when; null while nothing is known. */
   reading: z.object({ reading: Reading, from: z.enum(['home', 'home_assistant']), at: Timestamp }).nullable(),
   /** What it may be controlled with; empty for a sensor, a safety device or a control compatibility doesn't do. */

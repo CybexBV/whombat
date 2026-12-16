@@ -19,6 +19,7 @@ import {
   HOME_MOVE_IN_MINOR,
   homeJsonBytes,
   ImportPreview,
+  isMoveDashboardValue,
   MIGRATION_STATUS_PAGE_MAX,
   MIGRATION_STATUS_PAGE_MIN,
   MIGRATION_STATUS_VALUES_MAX,
@@ -189,6 +190,17 @@ describe('Home API 2.22: the familiar move-in', () => {
     expect(readCall('home_box', 'migration.status', { values: tooMany }, 22, 22).ok).toBe(false);
   });
 
+  it('distinguishes dashboard-only references from values a driver can set', () => {
+    const dashboardValues = ['move-123456789012345678901234.on', 'move-123456789012345678901234.level'];
+    expect(dashboardValues.every(isMoveDashboardValue)).toBe(true);
+    expect(isMoveDashboardValue('move-desk.on')).toBe(false);
+    const status = MOVE_IN_EXAMPLES.status.output;
+    const read = (values: string[]) =>
+      MigrationStatus.safeParse({ ...status, rows: [{ ...status.rows[0], dashboardValues: values }] });
+    expect(read(dashboardValues).success).toBe(true);
+    expect(read(['desk.on']).success).toBe(false);
+  });
+
   it('fits a full page in one message, and at least the fewest rows however long their names and ids', () => {
     const typical = Object.values(MOVE_IN_ROWS);
     const page = MigrationStatus.parse({
@@ -198,7 +210,7 @@ describe('Home API 2.22: the familiar move-in', () => {
     expect(homeJsonBytes({ ok: true, api: HOME_API, output: page })).toBeLessThan(HOME_MESSAGE_MAX_BYTES);
 
     // Names of 80 characters of three bytes each, ids at their longest, every reason and control.
-    const name = 'ä€'.repeat(40);
+    const name = '界'.repeat(80);
     const id = (c: string) => `${c}${'a'.repeat(62)}${c}`;
     const value = (i: number) => `${id(String.fromCharCode(97 + i))}.${'b'.repeat(40)}`;
     const largest = {
@@ -208,6 +220,7 @@ describe('Home API 2.22: the familiar move-in', () => {
       kind: 'ventilation',
       state: 'connected',
       reasons: MOVE_IN_REASONS.slice(0, MOVE_IN_REASONS_MAX),
+      dashboardValues: ['move-123456789012345678901234.on', 'move-123456789012345678901234.level'],
       native: { device: id('d'), values: Array.from({ length: MOVE_IN_ROW_VALUES_MAX }, (_, i) => value(i)) },
       reading: {
         reading: { kind: 'number', value: -123456.789, unit: 'kWh' },
