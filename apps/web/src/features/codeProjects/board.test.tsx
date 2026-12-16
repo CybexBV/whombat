@@ -5,7 +5,7 @@
  */
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import type { CodeProjectWork, ProjectBoard } from '@whombat/core';
+import { type CodeProjectWork, ProjectBoard } from '@whombat/core';
 import { burrow } from '@whombat/fixtures';
 import { describe, expect, it } from 'vitest';
 import { Providers } from '../../app/providers';
@@ -26,14 +26,14 @@ const lastManage = (calls: readonly RecordedCall[]) =>
   calls.filter((c) => c.path === MANAGE).at(-1)?.body as Record<string, unknown> | undefined;
 
 /** A roadmap whose queue runs once, overnight, as a chat can set it up. */
-function OneOffQueue() {
-  const board = {
-    revision: 1,
+function OneOffQueue({ changed = false }: { changed?: boolean }) {
+  const board = ProjectBoard.parse({
+    revision: changed ? 2 : 1,
     memory: { purpose: '', audience: '', priorities: '', decisions: '', ruledOut: '' },
     queue: {
       enabled: true,
       limit: 1,
-      startHour: 22,
+      startHour: changed ? 23 : 22,
       endHour: 6,
       stopOnDecision: false,
       expiresAt: '2099-01-01T05:00:00.000Z',
@@ -41,7 +41,7 @@ function OneOffQueue() {
     items: [],
     signals: [],
     history: [],
-  } as unknown as ProjectBoard;
+  });
   const work: CodeProjectWork = { dusty: [], handed: [], own: [], ownMore: 0, chat: [] };
   return (
     <Roadmap
@@ -146,6 +146,24 @@ describe('a project’s roadmap', () => {
     expect(line.textContent).toContain('one-off');
     await user.click(screen.getByRole('button', { name: 'Change' }));
     expect(screen.getByText(/replaces the one-off queue/)).toBeTruthy();
+  });
+
+  it('protects a new schedule that arrives while the form is open', async () => {
+    const user = userEvent.setup();
+    const services = fixtureServices({ codeProjects: true });
+    const form = (changed: boolean) => (
+      <Providers services={services}>
+        <OneOffQueue changed={changed} />
+      </Providers>
+    );
+    const { rerender } = render(form(false));
+    await user.click(screen.getByRole('button', { name: 'Change' }));
+    rerender(form(true));
+    expect(screen.getByRole('alert').textContent).toContain('schedule changed');
+    expect((screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement).disabled).toBe(true);
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    await user.click(screen.getByRole('button', { name: 'Change' }));
+    expect((screen.getByRole('combobox', { name: 'From' }) as HTMLSelectElement).value).toBe('23');
   });
 
   it('keeps the person’s notes when someone else saved meanwhile, and shows theirs where both changed', async () => {

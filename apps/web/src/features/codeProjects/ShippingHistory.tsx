@@ -46,7 +46,8 @@ export function ShippingHistory({
   if (!history.length) return null;
   const days = shippedByDay(history, timeZone);
   const today = dayIn(now, timeZone);
-  const yesterday = dayIn(now - 86_400_000, timeZone);
+  // Subtract a calendar day even when the local clock changed overnight.
+  const yesterday = new Date(Date.parse(today) - 86_400_000).toISOString().slice(0, 10);
   let left = all ? Number.POSITIVE_INFINITY : FIRST;
   const shown = days.flatMap((d) => {
     if (left <= 0) return [];

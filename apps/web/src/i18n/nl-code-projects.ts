@@ -232,7 +232,7 @@ export const NL_CODE_PROJECTS = {
   'cp.brief.beta': '{n} in Beta',
   'cp.brief.finished': '{n} klaar',
   'cp.brief.failed': '{n} mislukt',
-  'cp.brief.latest': 'nieuwste: “{title}”',
+  'cp.brief.latest': '“{title}”',
   'cp.brief.start.decide': {
     one: 'Begin bij {name}: er wacht een beslissing op je.',
     other: 'Begin bij {name}: er wachten {n} beslissingen op je.',
@@ -311,6 +311,8 @@ export const NL_CODE_PROJECTS = {
   'cp.queue.holds': 'Hij wacht zolang er een beslissing op je wacht.',
   'cp.queue.expires': 'Deze eenmalige wachtrij stopt vanzelf {when}.',
   'cp.queue.replacesOneOff': 'Opslaan vervangt de eenmalige wachtrij door een die elke dag terugkomt.',
+  'cp.queue.changed':
+    'Het schema is tijdens het bewerken gewijzigd. Annuleer en open het opnieuw om de nieuwe tijden te zien.',
   'cp.queue.change': 'Wijzigen',
   'cp.queue.legend': 'De wachtrij',
   'cp.queue.enabled': 'Goedgekeurde ideeën vanzelf beginnen',

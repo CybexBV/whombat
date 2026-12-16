@@ -230,7 +230,7 @@ export const EN_CODE_PROJECTS = {
   'cp.brief.beta': '{n} reached Beta',
   'cp.brief.finished': '{n} finished',
   'cp.brief.failed': '{n} failed',
-  'cp.brief.latest': 'newest: “{title}”',
+  'cp.brief.latest': '“{title}”',
   'cp.brief.start.decide': {
     one: 'Start with {name}: a decision waits for you.',
     other: 'Start with {name}: {n} decisions wait for you.',
@@ -306,6 +306,8 @@ export const EN_CODE_PROJECTS = {
   'cp.queue.holds': 'It holds while a decision waits for you.',
   'cp.queue.expires': 'This one-off queue stops by itself {when}.',
   'cp.queue.replacesOneOff': 'Saving here replaces the one-off queue with one that repeats every day.',
+  'cp.queue.changed':
+    'This schedule changed while you were editing. Cancel and reopen it to see the new hours.',
   'cp.queue.change': 'Change',
   'cp.queue.legend': 'The queue',
   'cp.queue.enabled': 'Start approved ideas by themselves',

@@ -277,7 +277,8 @@
 }
 
 .shipTitle {
-  flex: 1;
+  flex: 1 1 min(255px, calc(100% - 24px));
+  overflow-wrap: anywhere;
   min-width: 0;
 }
 
@@ -518,6 +519,14 @@
     justify-content: flex-start;
   }
 
+  .shipActs {
+    padding-inline-start: 21px;
+  }
+
+  .shipStage {
+    white-space: normal;
+  }
+
   .notes {
     grid-template-columns: 1fr;
   }
@@ -528,6 +537,7 @@
 }
 
 @media (pointer: coarse) {
+  .shipActs > *,
   .acts > *,
   .more > button,
   .formActs > *,

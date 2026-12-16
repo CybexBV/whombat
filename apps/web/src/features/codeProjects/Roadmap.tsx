@@ -385,12 +385,6 @@ function IdeaRow({
 
 /* The queue ---------------------------------------------------------------------------------------------------------- */
 
-/** The queue may carry when a one-off run of it ends (asked for in a chat, like “overnight”); a box from before doesn't. */
-function expiresAt(queue: ProjectQueue): string | null {
-  const at = (queue as { expiresAt?: unknown }).expiresAt;
-  return typeof at === 'string' ? at : null;
-}
-
 /** The queue in one sentence: off, or how many at once and when. */
 function queueSentence(queue: ProjectQueue, { t, tp }: PlaceWords): string {
   if (!queue.enabled) return t('cp.queue.off');
@@ -423,7 +417,7 @@ function QueueLine({
   const { t, locale } = words;
   const now = useNow(60_000);
   const [editing, setEditing] = useState(false);
-  const ends = expiresAt(queue);
+  const ends = queue.expiresAt;
   return (
     <>
       <p className={s.queueLine} data-queue={queue.enabled ? 'on' : 'off'}>
@@ -473,6 +467,11 @@ function QueueForm({
 }) {
   const { t } = words;
   const ids = useId();
+  // A refresh can bring another device’s schedule or the end of a one-off while the form is open.
+  const [original] = useState(queue);
+  const changed =
+    (Object.keys(original) as (keyof ProjectQueue)[]).some((key) => original[key] !== queue[key]) ||
+    original.expiresAt !== queue.expiresAt;
   // Only the queue's own five settings go back: a one-off's end is the server's to drop.
   const [draft, setDraft] = useState<ProjectQueue>({
     enabled: queue.enabled,
@@ -506,10 +505,10 @@ function QueueForm({
       data-queue-form=""
       onSubmit={(e) => {
         e.preventDefault();
-        onSave(draft);
+        if (!changed) onSave(draft);
       }}
     >
-      <fieldset disabled={saving}>
+      <fieldset disabled={saving || changed}>
         <legend className={s.legend}>{t('cp.queue.legend')}</legend>
         <ToggleRow
           label={t('cp.queue.enabled')}
@@ -544,9 +543,15 @@ function QueueForm({
       <p className={s.preview} aria-live="polite">
         {queueSentence(draft, words)}
       </p>
-      {oneOff ? <p className={s.hint}>{t('cp.queue.replacesOneOff')}</p> : null}
+      {changed ? (
+        <p className={s.hint} role="alert">
+          {t('cp.queue.changed')}
+        </p>
+      ) : oneOff && draft.enabled ? (
+        <p className={s.hint}>{t('cp.queue.replacesOneOff')}</p>
+      ) : null}
       <div className={s.formActs}>
-        <Button size="sm" variant="primary" type="submit" disabled={saving}>
+        <Button size="sm" variant="primary" type="submit" disabled={saving || changed}>
           {t('cp.queue.save')}
         </Button>
         <Button size="sm" onClick={onCancel}>
