@@ -454,6 +454,7 @@ decision gets a row in the section it belongs to.
 | HOM-273 | Warm Home session pool, encrypted start-page snapshot cache, cellular-aware route racing, and Home API 2.18 fast-start (`app_welcome.start`). (`home.md`) |
 | HOM-276 | Both new automation editors can draft a room lighting routine locally in English or Dutch, rechecking switches and presence sharing before Save. (`home.md`) |
 | HOM-277 | Whombat's own Chat has no “Ask about Home” button; a Home question starts only from a Home box's own pages. (`home.md`) |
+| HOM-278 | Copy a step automation to another room through Home API 2.20. The person picks each match, reviews the copy and saves it switched off. (`home.md`) |
 
 ## Conversations and behaviour
 

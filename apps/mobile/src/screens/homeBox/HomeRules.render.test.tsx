@@ -22,6 +22,7 @@ import {
   type TeachingPanel,
 } from '@whombat/client/home-box-app';
 import { createFakeHomeApp, type FakeHomePerson } from '@whombat/client/home-box-app/fake';
+import * as homeReact from '@whombat/client/home-box-app/react';
 import {
   PasskeyCancelled,
   type PasskeyPlatform,
@@ -31,7 +32,7 @@ import { createFixtureFetch } from '@whombat/fixtures/fetch';
 import type { ComponentProps, ReactNode } from 'react';
 import { Alert } from 'react-native';
 import { act } from 'react-test-renderer';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { BurrowProvider } from '../../data/BurrowProvider';
 import { FIXTURE_BURROW } from '../../data/config';
 import { demoHomeBox } from '../../fixtures/homeBox';
@@ -173,13 +174,17 @@ function navigationStub() {
 }
 
 /** The person's Whombat around a Home box's page, as in the app; `device` the phone's part of Whombat Home. */
-async function drawIn(here: HomeBoxHere | null, page: ReactNode, device: HomeDevice | null = null) {
+function phonePage(here: HomeBoxHere | null, page: ReactNode) {
   const inWhombat = (
     <BurrowProvider slug={FIXTURE_BURROW} mode="fixtures" clock={() => new Date()} renderState={() => null}>
       {page}
     </BurrowProvider>
   );
-  const inBox = here ? <HomeBoxHereProvider value={here}>{inWhombat}</HomeBoxHereProvider> : inWhombat;
+  return here ? <HomeBoxHereProvider value={here}>{inWhombat}</HomeBoxHereProvider> : inWhombat;
+}
+
+async function drawIn(here: HomeBoxHere | null, page: ReactNode, device: HomeDevice | null = null) {
+  const inBox = phonePage(here, page);
   const screen = await renderOnPhone(
     device ? <HomeDeviceContext.Provider value={device}>{inBox}</HomeDeviceContext.Provider> : inBox,
     { inner: createFixtureFetch() },
@@ -462,6 +467,261 @@ describe('Home’s automations on the phone', () => {
     const { screen } = await drawHome(hereFor('owner').here, 'rooms');
     expect(screen.texts()).toContain(R.scenes.title);
     expect(screen.texts()).toContain(R.scenes.wholeHome);
+    await screen.unmount();
+  });
+});
+
+describe('copying an automation to another room on the phone', () => {
+  type Reuse = ReturnType<typeof homeReact.useHomeRuleReuse>;
+  const useClosed = homeReact.useHomeRuleReuse;
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it('saves and undoes a disabled copy through the shared client and the demo Home box', async () => {
+    const { here, fake, rule } = hereFor('owner');
+    const page = await drawIn(
+      here,
+      <HomeRuleScreen
+        navigation={navigationStub() as unknown as ComponentProps<typeof HomeRuleScreen>['navigation']}
+        route={{ key: 'rule', name: 'HomeRule', params: { rule: rule('Wake-up light'), homeBox: here.box } }}
+      />,
+    );
+    const press = async (label: string) => {
+      const button = page.buttons().find((b) => b.label === label);
+      expect(button, label).toBeDefined();
+      await button?.press();
+      await page.settle();
+    };
+    await press('Copy to another room');
+    await press('New room, Choose a room');
+    vi.stubGlobal('requestAnimationFrame', (run: () => void) => run());
+    vi.stubGlobal('cancelAnimationFrame', vi.fn());
+    await press('Kitchen');
+    const radio = page
+      .all('Pressable')
+      .find((n) => n.props.accessibilityRole === 'radio' && !n.props.disabled);
+    expect(radio).toBeDefined();
+    await act(async () => {
+      radio?.props.onPress();
+    });
+    await press('Review copy');
+    expect(page.texts().join(' ')).toContain('dining table light');
+    await press('Save switched off');
+    const copy = () => fake.rules.rows().find((r) => r.name === 'Wake-up light · Kitchen');
+    expect(copy()).toMatchObject({ on: false, rooms: ['kitchen'] });
+    await press('Undo');
+    expect(copy()).toBeUndefined();
+    await page.unmount();
+  });
+
+  async function drawCopy(as: FakeHomePerson = 'owner', minor = 20, name = 'Afternoon sun') {
+    const { here, fake, rule } = hereFor(as, { minor });
+    const id = rule(name);
+    fake.rules.setCheck(id, { editable: false });
+    const navigation = navigationStub();
+    const page = (box: HomeBoxHere) =>
+      phonePage(
+        box,
+        <HomeRuleScreen
+          navigation={navigation as unknown as ComponentProps<typeof HomeRuleScreen>['navigation']}
+          route={{ key: 'rule', name: 'HomeRule', params: { rule: id, homeBox: box.box } }}
+        />,
+      );
+    // Use the hook's own localized words. No action reaches Home through this mock.
+    const actions = {
+      open: vi.fn(),
+      close: vi.fn(),
+      chooseRoom: vi.fn(),
+      setName: vi.fn(),
+      choose: vi.fn(),
+      review: vi.fn(),
+      back: vi.fn(),
+      save: vi.fn(),
+      undo: vi.fn(),
+    };
+    let state: Partial<Reuse> = {};
+    const hook = vi.spyOn(homeReact, 'useHomeRuleReuse').mockImplementation((...params) => ({
+      ...useClosed(...params),
+      ...state,
+      ...actions,
+    }));
+    const screen = await renderOnPhone(page(here), { inner: createFixtureFetch(), locale: 'nl' });
+    await screen.settle();
+    await screen.settle();
+    const show = async (patch: Partial<Reuse>) => {
+      state = { ...state, ...patch };
+      await screen.rerender(page(here));
+    };
+    const button = (label: string) => screen.buttons().find((b) => b.label === label);
+    const words = () => {
+      const first = hook.mock.results[0];
+      if (first?.type !== 'return') throw new Error('The copy button did not render');
+      return first.value.words;
+    };
+    return { screen, show, button, actions, hook, id, here, navigation, page, words };
+  }
+
+  it.each([
+    ['member', 20, 'Afternoon sun'],
+    ['admin', 19, 'Afternoon sun'],
+    ['owner', 20, 'Energy manager'],
+  ] as const)('leaves copying out for %s on 2.%i with %s', async (as, minor, name) => {
+    const { screen, hook } = await drawCopy(as, minor, name);
+    expect(screen.texts()).toContain(name);
+    expect(hook).not.toHaveBeenCalled();
+    await screen.unmount();
+  });
+
+  it('allows an admin to copy a locked step rule while connected, with no automatic choices', async () => {
+    const { screen, show, button, actions, hook, id, here, page, words } = await drawCopy('admin');
+    expect(hook).toHaveBeenCalledWith(here.app, id, 'nl');
+    const w = words();
+    await button(w.copy)?.press();
+    expect(actions.open).toHaveBeenCalledOnce();
+    await show({ phase: 'select', source: 'Afternoon sun', origin: 'Study', rooms: [] });
+    expect(screen.texts()).toContain(w.noRooms);
+    await show({ rooms: [{ room: 'hall', name: 'Hall' }] });
+    await button(`${w.room}, ${w.chooseRoom}`)?.press();
+    vi.stubGlobal('requestAnimationFrame', (run: () => void) => run());
+    vi.stubGlobal('cancelAnimationFrame', vi.fn());
+    await button('Hall')?.press();
+    expect(actions.chooseRoom).toHaveBeenCalledWith('hall');
+    await show({
+      room: 'hall',
+      name: 'Afternoon hall',
+      canReview: false,
+      slots: [
+        {
+          from: { value: 'desk', name: 'Desk' },
+          read: false,
+          write: true,
+          role: 'Lamp',
+          selected: '',
+          candidates: [{ value: 'sconce', name: 'Sconce', conflict: false }],
+        },
+        {
+          from: { value: 'floor', name: 'Floor' },
+          read: false,
+          write: true,
+          role: 'Lamp',
+          selected: '',
+          candidates: [{ value: 'spot', name: 'Spot', conflict: true }],
+        },
+        {
+          from: { value: 'sun', name: 'Sun' },
+          read: true,
+          write: false,
+          role: 'Sensor',
+          selected: '',
+          candidates: [],
+        },
+      ],
+    });
+    const name = screen.all('TextInput').find((n) => n.props.accessibilityLabel === w.name);
+    await act(async () => {
+      name?.props.onChangeText('Hall light');
+    });
+    expect(actions.setName).toHaveBeenCalledWith('Hall light');
+    expect(screen.texts()).toEqual(expect.arrayContaining([w.empty, w.conflict, 'Spot']));
+    const radios = screen.all('Pressable').filter((n) => n.props.accessibilityRole === 'radio');
+    expect(radios).toHaveLength(2);
+    expect(radios.every((n) => !n.props.accessibilityState.checked)).toBe(true);
+    expect(radios[0]?.props.disabled).toBe(false);
+    expect(radios[1]?.props.disabled).toBe(true);
+    expect(actions.choose).not.toHaveBeenCalled();
+    await act(async () => {
+      radios[0]?.props.onPress();
+    });
+    expect(actions.choose).toHaveBeenCalledWith('desk', 'sconce');
+    expect(button(w.review)?.disabled).toBe(true);
+    await button(w.cancel)?.press();
+    expect(actions.close).toHaveBeenCalledOnce();
+    await screen.rerender(page({ ...here, state: { phase: 'connecting' } }));
+    expect(button(w.cancel)).toBeUndefined();
+    expect(button(w.copy)).toBeUndefined();
+    await screen.unmount();
+  });
+
+  it('reviews each match and every indented step, then offers Undo or the copy in the same Home', async () => {
+    const { screen, show, button, actions, words, here, navigation } = await drawCopy();
+    const w = words();
+    await show({ phase: 'unavailable' });
+    await button(w.retry)?.press();
+    expect(actions.open).toHaveBeenCalledOnce();
+    await show({
+      phase: 'select',
+      source: 'Afternoon sun',
+      origin: 'Study',
+      evidence: '12 Dec',
+      name: 'Hall light',
+      rooms: [{ room: 'hall', name: 'Hall' }],
+      room: 'hall',
+      canReview: true,
+      slots: [
+        {
+          from: { value: 'sun', name: 'Sun' },
+          read: true,
+          write: false,
+          role: 'Sensor',
+          selected: 'lux',
+          candidates: [{ value: 'lux', name: 'Lux', conflict: false }],
+        },
+        {
+          from: { value: 'desk', name: 'Desk' },
+          read: false,
+          write: true,
+          role: 'Lamp',
+          selected: 'sconce',
+          candidates: [{ value: 'sconce', name: 'Sconce', conflict: false }],
+        },
+      ],
+    });
+    await button(w.review)?.press();
+    expect(actions.review).toHaveBeenCalledOnce();
+    const lines = ['At sunset', '  If dark', '    Switch on', '  If dark'];
+    await show({ phase: 'review', lines, seconds: 24, timing: '90 s', canSave: true });
+    expect(screen.texts()).toEqual(
+      expect.arrayContaining([
+        'Sun → Lux',
+        'Desk → Sconce',
+        '12 Dec',
+        lines.join('\n'),
+        '90 s',
+        w.off,
+        `${w.expires} 24s`,
+      ]),
+    );
+    expect(screen.texts()).toContain(`${w.to} · Hall`);
+    expect(screen.texts()).toContain('Hall light');
+    expect(button(w.save)?.disabled).toBe(false);
+    await button(w.save)?.press();
+    expect(actions.save).toHaveBeenCalledOnce();
+    await show({ busy: true });
+    expect(button(w.save)?.disabled).toBe(true);
+    expect(button(w.cancel)?.disabled).toBe(true);
+    await show({ busy: false, seconds: 0, canSave: false, error: 'Expired' });
+    expect(button(w.save)?.disabled).toBe(true);
+    expect(screen.texts()).toContain('Expired');
+    await button(w.back)?.press();
+    expect(actions.back).toHaveBeenCalledOnce();
+    await show({ phase: 'saved', created: 'copy', error: null });
+    expect(screen.texts()).toContain(w.saved);
+    await button(w.undo)?.press();
+    expect(actions.undo).toHaveBeenCalledOnce();
+    await show({ phase: 'undone', created: null });
+    expect(screen.texts()).toContain(w.undone);
+    expect(button(w.openCopy)).toBeUndefined();
+    await show({ phase: 'saved', created: 'copy' });
+    await button(w.openCopy)?.press();
+    expect(actions.close).toHaveBeenCalledOnce();
+    expect(navigation.push).toHaveBeenCalledWith('HomeRule', {
+      rule: 'copy',
+      back: 'Afternoon sun',
+      homeBox: here.box,
+    });
     await screen.unmount();
   });
 });
