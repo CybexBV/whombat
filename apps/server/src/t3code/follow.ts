@@ -701,7 +701,7 @@ async function watchFinishLine(
  * The arguments of an agent's call to T3 Code as they go out. A message that starts a thread or goes to one ends with
  * what the person wrote, word for word, when their own message started the turn, so the coding agents read the request
  * as it was asked (once per turn and thread). A thread the agent starts is titled “<its name> - <title>”, and its
- * message then says when to use subagents, which the thread would not start unasked (docs/decisions/delegate.md). A
+ * message then says when to use subagents, which the thread would not start unasked (docs/decisions/t3code.md). A
  * message carrying `finishLine` gets its finish-line brief once per thread, and `finishLine` is removed before T3 Code
  * sees the call.
  */

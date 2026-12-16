@@ -74,7 +74,7 @@ export const Burrow = z.object({
    */
   diggerAllTurns: z.boolean().optional(),
   /**
-   * Whether projects run (Whombat projects.md): always the same as `software`, which decides it (`projectsOn`); kept
+   * Whether projects run (Whombat archive/projects.md): always the same as `software`, which decides it (`projectsOn`); kept
    * for older apps, and set with `software.setOn`.
    */
   projects: z.boolean().optional(),
@@ -99,7 +99,7 @@ export function diggerNewChatsOn(burrow: { diggerNewChats?: boolean | null } | n
 
 /**
  * Whether Whombat runs projects: wherever software development is on, as every change to code is a project there
- * (docs/decisions/projects.md). `burrows.projects` is only kept in step for older releases.
+ * (docs/decisions/archive/projects.md). `burrows.projects` is only kept in step for older releases.
  */
 export function projectsOn(burrow: { software?: boolean | null } | null | undefined): boolean {
   return burrow?.software === true;

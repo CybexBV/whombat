@@ -1,5 +1,5 @@
 /**
- * Reading a thread's tail before a settle (docs/decisions/projects-place.md): the newest items whichever way T3 Code
+ * Reading a thread's tail before a settle (docs/decisions/t3code.md): the newest items whichever way T3 Code
  * pages a read without a position, and a plan at the thread's end. Pure: the reads are stand-ins.
  */
 import { describe, expect, it } from 'vitest';

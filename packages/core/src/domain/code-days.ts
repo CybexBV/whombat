@@ -1,5 +1,5 @@
 /**
- * Days in the person's time zone for the Projects place's numbers (Whombat docs/decisions/projects-place.md): today,
+ * Days in the person's time zone for the Projects place's numbers (Whombat docs/decisions/archive/projects-place.md): today,
  * and the week as the six days before plus today.
  */
 

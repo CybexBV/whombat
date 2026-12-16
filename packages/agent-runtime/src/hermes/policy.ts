@@ -387,7 +387,7 @@ const UPDATE_NOTE_PATTERNS = whombatToolPatterns(UPDATE_NOTE_TOOL_NAMES);
 export const THREAD_TITLE_REFUSED = 'While naming the thread you only name it: end with thread_title.';
 const THREAD_TITLE_PATTERNS = whombatToolPatterns(THREAD_TITLE_TOOL_NAMES);
 
-/** A reading of landed changes (Whombat projects-place.md) only says what they are: its one tool is code_change_kinds. */
+/** A reading of landed changes (Whombat archive/projects-place.md) only says what they are: its one tool is code_change_kinds. */
 export const CODE_KINDS_REFUSED =
   'While reading the changes you only say what each one is: end with code_change_kinds.';
 const CODE_KINDS_PATTERNS = whombatToolPatterns(CODE_KINDS_TOOL_NAMES);

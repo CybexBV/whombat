@@ -78,7 +78,7 @@ export interface PostMessageArgs {
   notifyDmPerson?: boolean;
   /**
    * Tell nobody about it, also not as a thread reply (default true): the agent's progress under a council's or a
-   * checklist's card, which shows in the thread as new without an inbox row or a push (docs/decisions/council.md).
+   * checklist's card, which shows in the thread as new without an inbox row or a push (docs/decisions/archive/council.md).
    */
   notify?: boolean;
   /**

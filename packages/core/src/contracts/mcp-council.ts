@@ -1,5 +1,5 @@
 /**
- * The council's tools for the agent (Whombat docs/decisions/council.md CNL-S04). Spread into `MCP_TOOLS` (`./mcp`);
+ * The council's tools for the agent (Whombat docs/decisions/archive/council.md CNL-S04). Spread into `MCP_TOOLS` (`./mcp`);
  * `personal: true`, and served only while a T3 Code connection manages (a council runs as T3 Code threads, CNL-03). Whombat
  * starts one lead thread in T3 Code that runs the council there (its reviewers, its rounds, the fixes), shows its
  * reviewers on the card and wakes the agent when the lead is done (trigger `council`); the agent writes what the council

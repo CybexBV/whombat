@@ -242,7 +242,7 @@ export type MessageVaultSave = z.infer<typeof MessageVaultSave>;
  * the root carries `replyCount`, `lastReplyAt` and the stacked heads (`threadParticipantIds`).
  */
 /**
- * The card a message held before it moved to the thread's end (Whombat card-moves.md CM-07): a council's or a
+ * The card a message held before it moved to the thread's end (Whombat archive/card-moves.md CM-07): a council's or a
  * checklist's, by its id. Its message now is the thread's message whose card has this kind and id.
  */
 export const MovedCard = z.object({
@@ -313,13 +313,13 @@ export const Message = z.object({
   settled: ThreadSettle.nullable().optional(),
   /**
    * The council's or checklist's card that was on this message and moved to the thread's end with its next news
-   * (Whombat card-moves.md CM-04, CM-07): the message keeps only the agent's words, and clients show a link to where the
+   * (Whombat archive/card-moves.md CM-04, CM-07): the message keeps only the agent's words, and clients show a link to where the
    * card is now. Absent or null otherwise.
    */
   movedCard: MovedCard.nullable().optional(),
   /**
    * The council's or Tasks card as it was on this message when it moved on, kept because the person wrote after it
-   * (Whombat card-moves.md): clients fold it under the message's words, read-only, with `movedCard`'s link to the
+   * (Whombat archive/card-moves.md): clients fold it under the message's words, read-only, with `movedCard`'s link to the
    * newest. Never a live card: its buttons don't show. Absent or null otherwise.
    */
   earlierCard: MessageCard.nullable().optional(),

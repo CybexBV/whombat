@@ -1,5 +1,5 @@
 /**
- * The Projects place (docs/decisions/projects-place.md): the person's T3 Code projects as code projects, every thread of
+ * The Projects place (docs/decisions/archive/projects-place.md): the person's T3 Code projects as code projects, every thread of
  * them with who started it, the threads Dusty settled, and the changes and days its numbers count.
  */
 import type {

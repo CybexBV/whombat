@@ -1,5 +1,5 @@
 /**
- * The software project a plan is the roadmap of (Whombat docs/decisions/projects.md), as the plan's card and pane show
+ * The software project a plan is the roadmap of (Whombat docs/decisions/archive/projects.md), as the plan's card and pane show
  * it: what it is for, where it works, each step with who builds and reviews it and what came out of it, and what
  * happened when. It rides on the plan (`Plan.project`), so an app that doesn't know it shows the plan as before, and a
  * Whombat from before it sends none. What is being done right now is the project's live work (`ProjectWork`), sent

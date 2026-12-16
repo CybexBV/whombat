@@ -137,7 +137,7 @@ export const T3ThreadUpdate = z.object({
    */
   goOn: z.boolean().optional(),
   /**
-   * One of the person's own threads they handed to the agent (Whombat projects-place.md): still theirs, so the agent
+   * One of the person's own threads they handed to the agent (Whombat archive/projects-place.md): still theirs, so the agent
    * writes to it only with `project_thread_say`, and Whombat posts no result message for it. Absent: not handed.
    */
   handed: z.boolean().optional(),

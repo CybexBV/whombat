@@ -3,7 +3,7 @@
  * OP-S72): **Chat**, the default DM (`task_key IS NULL`), and **Feedback**, a `dm` row with the task key `feedback`,
  * titled “Feedback” and never retitled; and the **channels** the owner makes for everyone on the Whombat
  * (members-channels.md), conversations of kind `channel`. All three are threaded: a top-level message opens
- * a thread and the agent answers in it. A **project chat** (docs/decisions/projects-place.md) is threaded too: one `dm`
+ * a thread and the agent answers in it. A **project chat** (docs/decisions/archive/projects-place.md) is threaded too: one `dm`
  * row per code project, keyed `code-project:<id>`, shown only in the Projects place, never in Chat's lists. A task chat
  * (any other key, from before Chat) stays flat. The owner's turns read them; an outsiders' turn never does (OP-17).
  */

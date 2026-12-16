@@ -187,7 +187,7 @@ export const ThreadWork = z.discriminatedUnion('kind', [
     working: Count,
     needsYou: z.boolean(),
     /**
-     * The list is offered and waits for the person's Hand over (Whombat delegate.md): `total` counts its tasks, none
+     * The list is offered and waits for the person's Hand over (Whombat archive/delegate.md): `total` counts its tasks, none
      * done or working, and `needsYou` is true, so an app from before reads it as needing the person. Absent: handed over.
      */
     offered: z.boolean().optional(),
@@ -345,7 +345,7 @@ export const ChatThread = z.object({
   questionOnly: z.boolean().optional(),
   /**
    * Work handed over from it still goes on (a T3 Code thread, a council or a delegation, Whombat t3code.md T3-27,
-   * council.md CNL-43, delegate.md DLG-31): it doesn't settle until that is over. Absent: false.
+   * archive/council.md CNL-43, archive/delegate.md DLG-31): it doesn't settle until that is over. Absent: false.
    */
   handedOver: z.boolean().optional(),
   /** 3.20: where it shows; absent: Chat. Never sent since one Chat (Whombat one-chat.md). */

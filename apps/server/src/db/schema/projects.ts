@@ -1,5 +1,5 @@
 /**
- * Projects Whombat runs through T3 Code (docs/decisions/projects.md): the project's own record, tied to the plan whose
+ * Projects Whombat runs through T3 Code (docs/decisions/archive/projects.md): the project's own record, tied to the plan whose
  * steps are its milestones, and its launches of T3 Code threads. Written only through `projects/commands.ts`; what the
  * plan shows is the plan's, what the project decided and where each milestone stands is here and nowhere else.
  */
@@ -39,7 +39,7 @@ export interface ProjectBrief {
   success?: string;
   /**
    * Who builds and reviews a stage of this project where it differs from Settings → Software development
-   * (docs/decisions/software-development.md): the interview asks only whether it should.
+   * (docs/decisions/archive/software-development.md): the interview asks only whether it should.
    */
   software?: StageModels;
   /**
@@ -313,7 +313,7 @@ export const projectLaunches = pgTable(
 export type ProjectLaunchRow = typeof projectLaunches.$inferSelect;
 
 /**
- * A milestone's pictures (docs/decisions/projects.md): what its lead sent of a screen it built or changed, before and
+ * A milestone's pictures (docs/decisions/archive/projects.md): what its lead sent of a screen it built or changed, before and
  * after, a design's mockup as an after alone, and the one picture Whombat drew of a before and after with its numbered
  * changes and the lead's note per number. They wait here, unsent, until the step's next word to the person carries
  * them (`toldAt`); the shots a drawn picture came from go then.

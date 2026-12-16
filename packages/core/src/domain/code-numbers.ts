@@ -1,5 +1,5 @@
 /**
- * Today's numbers of the Projects place, the pure part (Whombat docs/decisions/projects-place.md): the words a merge adds
+ * Today's numbers of the Projects place, the pure part (Whombat docs/decisions/archive/projects-place.md): the words a merge adds
  * to a change's title, the signals that say whether a change is a fix or a new feature, the What's new line a change
  * added, the walk down a default branch's first parents, and the sums for today and this week. Also what the quiet turn
  * that reads a change's kind is told and answers (trigger `code_kinds`).

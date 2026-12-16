@@ -333,7 +333,7 @@ export const Handoff = z.object({
 });
 export type Handoff = z.infer<typeof Handoff>;
 
-/* A project at work (Whombat docs/decisions/projects.md) ---------------------------------------------------------------- */
+/* A project at work (Whombat docs/decisions/archive/projects.md) ---------------------------------------------------------------- */
 
 /** At most this many projects of one conversation are listed beside its hand-overs. */
 export const PROJECT_WORKS_MAX = 5;

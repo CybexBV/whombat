@@ -335,7 +335,7 @@ export async function svgFileTexts(ctx: ApplyContext, rows: readonly AttachmentR
 }
 
 /**
- * Puts pictures Whombat drew onto a card's message (delegate.md DLG-27, council.md): linked to it and in its list of
+ * Puts pictures Whombat drew onto a card's message (archive/delegate.md DLG-27, archive/council.md): linked to it and in its list of
  * files, in place of the ones they replace. A read shows only the files in that list (`loadMessages`), so a link alone
  * leaves the card's pictures empty. Only uploads of the message's own conversation.
  */

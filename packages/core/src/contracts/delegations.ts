@@ -1,5 +1,5 @@
 /**
- * The delegation card's buttons for the person (Whombat docs/decisions/delegate.md): tick or untick a task on the
+ * The delegation card's buttons for the person (Whombat docs/decisions/archive/delegate.md): tick or untick a task on the
  * checklist, hand the ticked ones over, stop one task, or stop it all (also “Not now” on a checklist). Session ops too
  * (`delegations.*`); a Whombat without them answers `unknown_op`.
  */

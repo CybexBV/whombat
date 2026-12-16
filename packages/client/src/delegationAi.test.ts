@@ -5,7 +5,6 @@ import {
   delegationAiDraft,
   delegationAiLine,
   delegationAiMenu,
-  delegationAiOf,
   effortWord,
   sameDelegationAi,
   withAiModel,
@@ -103,13 +102,9 @@ describe('the AI chosen for T3 Code', () => {
     expect(delegationAiChoice(withAiModel(OPTIONS, draft, ''))).toBeNull();
     // A fast tier left to the model goes as the model's own, so the card says Fast when it runs fast.
     expect(delegationAiChoice(draft, OPTIONS)?.fast).toBe(true);
-    expect(delegationAiOf(OPTIONS, draft)?.fast).toBe(true);
   });
 
-  it('shows a choice as T3 Code names it, right away', () => {
-    const draft = withAiModel(OPTIONS, delegationAiDraft(null), 'claudeAgent/claude-opus-5-5');
-    expect(delegationAiOf(OPTIONS, { ...draft, fast: true })).toEqual({ ...OPUS, effort: null });
-    expect(delegationAiOf(OPTIONS, delegationAiDraft(null))).toBeNull();
+  it('tells two choices apart', () => {
     expect(sameDelegationAi(OPUS, { ...OPUS })).toBe(true);
     expect(sameDelegationAi(OPUS, SOL)).toBe(false);
     expect(sameDelegationAi(null, undefined)).toBe(true);

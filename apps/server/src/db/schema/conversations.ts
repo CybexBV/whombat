@@ -217,12 +217,12 @@ export const messages = pgTable(
     quiet: boolean('quiet').notNull().default(false),
     /**
      * The council's or checklist's card that was on this message and moved to the thread's end (`Message.movedCard`,
-     * docs/decisions/card-moves.md CM-07): the message keeps only the agent's words. Null otherwise.
+     * docs/decisions/archive/card-moves.md CM-07): the message keeps only the agent's words. Null otherwise.
      */
     movedCard: jsonb('moved_card').$type<MovedCard>(),
     /**
      * The card as it was on this message when it moved on, kept because the person talked after it
-     * (`Message.earlierCard`, card-moves.md): the apps fold it here, read-only. Null otherwise.
+     * (`Message.earlierCard`, archive/card-moves.md): the apps fold it here, read-only. Null otherwise.
      */
     earlierCard: jsonb('earlier_card').$type<StoredCard>(),
     /**

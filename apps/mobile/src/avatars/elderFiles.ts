@@ -1,5 +1,5 @@
 /**
- * The elders' faces, as the phone bundles them (app council-phone.md): the small round faces the job and hand-over
+ * The elders' faces, as the phone bundles them (app archive/council-phone.md): the small round faces the job and hand-over
  * views show while T3 Code's own council reviews its work. Metro needs each `require` literal.
  */
 import type { ElderName } from '@whombat/avatars';

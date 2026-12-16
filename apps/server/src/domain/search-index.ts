@@ -97,10 +97,10 @@ function cardText(card: StoredCard | null): string {
       return [card.title, card.server, card.result ?? ''].join(' ');
     case 'answer':
       return card.receipts.map((r) => `${r.source} ${r.detail}`).join(' ');
-    // A council: what it is about and the agent's words under the card (council.md CNL-42).
+    // A council: what it is about and the agent's words under the card (archive/council.md CNL-42).
     case 'council':
       return [card.title, card.note ?? ''].join(' ');
-    // A delegation: what it is for, its tasks and the agent's words under the card (delegate.md).
+    // A delegation: what it is for, its tasks and the agent's words under the card (archive/delegate.md).
     case 'delegation':
       return [card.title, ...card.tasks.map((t) => t.title), card.note ?? ''].join(' ');
     case 'digest':

@@ -1,5 +1,5 @@
 /**
- * The guard over the agent's T3 Code calls (docs/decisions/projects-place.md): every tool T3 Code serves goes through
+ * The guard over the agent's T3 Code calls (docs/decisions/t3code.md): every tool T3 Code serves goes through
  * it, and a change reaches only threads Whombat started, pull requests that lead to one, or something new.
  */
 import { catalogEntry, mcpCallReads, mcpToolHidden } from '@whombat/core';

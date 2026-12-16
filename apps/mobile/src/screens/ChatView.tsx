@@ -15,8 +15,8 @@
  * Mobile chat (MX-01…MX-08): the list follows new content only at the end or after the viewer's own send, else a
  * “New messages ↓” pill (`data/chatScroll`); Return types a new line and the draft is kept per conversation and thread
  * (`useDraft`); a link can open it at a message (`anchor`: pages load until it is there, it is scrolled to and
- * highlighted), and in a thread a message whose council or Tasks card moved to the end links to it the same way
- * (card-moves.md CM-07); day dividers and the “New” line where the viewer had read; light haptics on send and the menu.
+ * highlighted), and a question's Show link goes to its message the same way; day dividers and the “New” line where the
+ * viewer had read; light haptics on send and the menu.
  *
  * A threaded room with the agent (`threaded`: Chat or Feedback, Whombat chat-channel.md CHT-02; chat-channel.md
  * AP-2453): every top-level message is a thread the agent answers in, so the work in each thread shows under its root
@@ -823,7 +823,11 @@ export function ChatView({
     const nowMs = Date.now();
     return (rootId: string) => {
       const t = roomThreads.get(rootId);
-      const line = threadWorkLine(threadHandoffs(handoffsHere, rootId, t?.lastAt ?? null, nowMs), nowMs, rawLocale);
+      const line = threadWorkLine(
+        threadHandoffs(handoffsHere, rootId, t?.lastAt ?? null, nowMs),
+        nowMs,
+        rawLocale,
+      );
       // The clock and the words a screen reader hears follow the app's clock in the row: the rest decides a redraw.
       const kept = replaceEqualDeep(jobShown.current.get(rootId) ?? null, line && { ...line, spoken: '' });
       jobShown.current.set(rootId, kept);
@@ -1091,8 +1095,8 @@ export function ChatView({
   const anchorSource = threadRootId ? thread : history;
   const anchorReady = !!conversationId && !anchorSource.isPending && !rootOnly;
   const handledAnchor = useRef<string | null>(null);
-  // A moved card's link (card-moves.md CM-07) goes to the card's message the same way, again on every tap; a new
-  // message the screen opens at wins over it, and only the screen's own is reported done.
+  // A question's Show link goes to its message the same way, again on every tap; a new message the screen opens at
+  // wins over it, and only the screen's own is reported done.
   const [jump, setJump] = useState<{ id: string; tap: number; over: string | null } | null>(null);
   const jumping = jump !== null && jump.over === anchor;
   const target = jumping ? jump.id : anchor;

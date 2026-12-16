@@ -162,7 +162,7 @@ export const burrows = pgTable('burrows', {
   accent: text('accent').$type<BurrowAccent>(),
   /**
    * Kept equal to `software` for older apps, which read it as the projects switch: projects follow software
-   * development (docs/decisions/projects.md), and `projectsOn` reads `software`.
+   * development (docs/decisions/archive/projects.md), and `projectsOn` reads `software`.
    */
   projects: boolean('projects').notNull().default(false),
   /**

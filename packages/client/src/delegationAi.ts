@@ -9,7 +9,6 @@ import {
   type DelegationAiChoice,
   EFFORT_LABELS,
 } from '@whombat/core';
-import { interpolate } from '@whombat/core/i18n';
 import { clientTree } from './i18n/catalog';
 import { CARDS_AREA_WORDS } from './i18n/messages/chatWork/cards';
 
@@ -30,18 +29,10 @@ export function effortWord(value: string | null): string | null {
   );
 }
 
-/** The AI menu's words on a delegation's checklist, in a locale (English when none). */
+/** The AI menu's words, in a locale (English when none). */
 export function delegationAiWords(locale?: string | null) {
   const w = clientTree(locale, CARDS_AREA_WORDS).delegationAi;
   return {
-    /** A task's chip while it has no AI of its own. */
-    chipDefault: w.chipDefault,
-    taskTitle: (n: number) => interpolate(w.taskTitle, { n }),
-    allTitle: w.allTitle,
-    /** Under “AI for every task”: how many ticked tasks take it (the rest chose their own). */
-    allCount: (n: number, of: number) => interpolate(w.allCount, { n, of }),
-    /** A task's first choice: what every task gets; the card's: T3 Code's own. */
-    sameAsOthers: w.sameAsOthers,
     t3Default: w.t3Default,
     model: w.model,
     effort: w.effort,
@@ -49,15 +40,8 @@ export function delegationAiWords(locale?: string | null) {
     fastHint: w.fastHint,
     done: w.done,
     cancel: w.cancel,
-    /** The line beside Hand over when some ticked tasks chose their own: “Others: GPT 6.1 Sol · High”. */
-    others: (line: string) => interpolate(w.others, { line }),
-    /** For screen readers on the chip and on Hand over's arrow. */
-    openTask: (title: string, line: string | null) =>
-      interpolate(w.openTask, { title, line: line ?? w.defaultLower }),
-    openAll: (line: string | null) => interpolate(w.openAll, { line: line ?? w.t3Default }),
     loading: w.loading,
     t3: { not_connected: w.t3.not_connected, unreachable: w.t3.unreachable },
-    failed: w.failed,
   };
 }
 
@@ -169,22 +153,6 @@ function settled(options: readonly CouncilProviderOption[], draft: DelegationAiD
   const found = modelOf(options, draft);
   const fast = found && typeof found.model.fast === 'boolean' ? (draft.fast ?? found.model.fast) : null;
   return { ...draft, fast };
-}
-
-/** The draft as the card shows it once chosen (named as T3 Code names the model), or null for the default. */
-export function delegationAiOf(
-  options: readonly CouncilProviderOption[],
-  draft: DelegationAiDraft,
-): DelegationAi | null {
-  const found = modelOf(options, draft);
-  if (!found || !draft.provider || !draft.model) return null;
-  return {
-    provider: draft.provider,
-    model: draft.model,
-    label: found.model.label,
-    effort: draft.effort,
-    fast: settled(options, draft).fast,
-  };
 }
 
 /** Whether two chosen AIs are the same (null and absent both the default). */
