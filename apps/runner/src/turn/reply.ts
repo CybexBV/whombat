@@ -6,12 +6,6 @@
 
 import { connectWhombatMcp, type TurnEvent, type TurnUsage, type WhombatMcp } from '@whombat/agent-runtime';
 import {
-  CouncilFinishOutput,
-  CouncilOkOutput,
-  CouncilStartOutput,
-  CouncilTellOutput,
-  DelegateFinishOutput,
-  DelegateOfferOutput,
   type DispatchContext,
   MCP_POSTING_TOOLS,
   type McpToolName,
@@ -122,28 +116,6 @@ async function postFinal(ctx: DispatchContext, finalText: string, mcp: WhombatMc
 
 type PostingDeps = Pick<TurnDeps, 'connectMcp' | 'serverUrl' | 'log'>;
 const BOOKKEEPING_TOOLS = new Set(['report_done', 'set_status', 'run_log', 'run_step', 'run_files']);
-/**
- * Tools whose card is the turn's answer: the agent's words go above or under the council's or the checklist's card,
- * and anything it says besides would sit under the card, repeat it and hide the card's quick replies. Each answers
- * with its own success status (`started`, `offered`, `finished`, `ok`), read through its contract: a refusal, or an
- * outcome that isn't the tool's, is no card.
- */
-type CardOutcome = { safeParse(v: unknown): { success: boolean; data?: unknown } };
-const CARD_ANSWER_TOOLS = new Map<string, CardOutcome>([
-  ['council_start', CouncilStartOutput],
-  ['council_note', CouncilOkOutput],
-  ['council_tell', CouncilTellOutput],
-  ['council_finish', CouncilFinishOutput],
-  ['delegate_offer', DelegateOfferOutput],
-  ['delegate_finish', DelegateFinishOutput],
-]);
-
-/** Whether a card tool's result put its card in front of people. */
-function cardShown(name: string, structured: Record<string, unknown> | undefined): boolean {
-  const read = CARD_ANSWER_TOOLS.get(name)?.safeParse(structured);
-  return !!read?.success && (read.data as { status?: unknown }).status !== 'refused';
-}
-
 /** Posts a final text over the turn's own MCP connection; a failed Chat delivery fails the turn. */
 async function postFinalText(ctx: DispatchContext, deps: PostingDeps, text: string): Promise<Delivery> {
   const mcp = await (deps.connectMcp ?? ((t) => connectWhombatMcp(t)))({
@@ -181,8 +153,6 @@ export class TurnReply {
   #handedToRun = false;
   /** It made a schedule, whose card in the room says what the turn will do (and carries its buttons). */
   #scheduled = false;
-  /** A council's or a checklist's card says what the turn had to say. */
-  #answeredByCard = false;
   #posts = new Map<string, unknown>();
   /**
    * What the turn posted so far, as people read it: each answer's words and buttons, and whether it went where the
@@ -215,7 +185,7 @@ export class TurnReply {
   /** A tool call; true when the turn thinks again, which a beat should say soon. */
   toolCall(ev: Extract<TurnEvent, { type: 'tool_call' }>): boolean {
     // Wait for the result before counting a message as delivered.
-    if (MCP_POSTING_TOOLS.has(ev.name as McpToolName) || CARD_ANSWER_TOOLS.has(ev.name)) {
+    if (MCP_POSTING_TOOLS.has(ev.name as McpToolName)) {
       this.#posts.set(ev.id ?? ev.name, ev.input);
       this.thinking = false;
     } else {
@@ -233,8 +203,7 @@ export class TurnReply {
   toolResult(ev: Extract<TurnEvent, { type: 'tool_result' }>): void {
     const structured = ev.outcome?.structured;
     const status = structured?.status;
-    const card = CARD_ANSWER_TOOLS.has(ev.name);
-    const ok = ev.ok && (card ? cardShown(ev.name, structured) : status === undefined || status === 'ok');
+    const ok = ev.ok && (status === undefined || status === 'ok');
     // Without a checkout, `start_run` has the turn end with only NO_REPLY: the run shows in the thread, and its own
     // turn answers.
     if (ev.name === 'start_run' && !this.#ctx.workspace) {
@@ -254,7 +223,7 @@ export class TurnReply {
       }
       return;
     }
-    if (!card && !MCP_POSTING_TOOLS.has(ev.name as McpToolName)) return;
+    if (!MCP_POSTING_TOOLS.has(ev.name as McpToolName)) return;
     const key = ev.id ?? ev.name;
     const input = this.#posts.get(key) as
       | (Record<string, unknown> & { text?: unknown; suggestions?: unknown; more?: unknown })
@@ -265,10 +234,6 @@ export class TurnReply {
     this.#workedSincePost = false;
     const delivery = deliveryOf(true, structured);
     this.#counted(delivery);
-    if (card) {
-      this.#answeredByCard = true;
-      return;
-    }
     if (typeof input?.text === 'string')
       this.#answers.push({
         answer: shown(answerOf(input.text, input), delivery),
@@ -307,7 +272,6 @@ export class TurnReply {
       conversation.kind === 'dm' &&
       dispatch.mode === 'reply' &&
       direct &&
-      !this.#answeredByCard &&
       ((!this.posted && !this.#handedToRun && !this.#scheduled && !dispatch.postedAt) ||
         this.#workedSincePost) &&
       noAnswer(this.#finalText)
@@ -334,7 +298,6 @@ export class TurnReply {
     this.#workedSincePost = false;
     this.#handedToRun = false;
     this.#scheduled = false;
-    this.#answeredByCard = false;
     // The new request's answer is logged on its own, through a tool or as the final text.
     this.#deliveredFinal = false;
     this.posted = false;
@@ -397,7 +360,7 @@ export class TurnReply {
    * second one. The same words posted somewhere else don't answer where the person asked.
    */
   #unposted(): string | null {
-    if (this.#answeredByCard || this.#quiet) return null;
+    if (this.#quiet) return null;
     // Runs and search answers have their own completion tools and keep their delivery rules.
     if (this.#ctx.dispatch.mode !== 'reply' && this.posted) return null;
     const text = this.#finalText.trim();

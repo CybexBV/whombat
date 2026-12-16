@@ -45,7 +45,6 @@ import { grantedApprovalLine, retryLine, undoRequestLines } from './approvals';
 import { attachmentNote } from './attachments';
 import { cardNote } from './cards';
 import { codeLines, unlandedFixLines } from './code';
-import { codeKindsTurnLines } from './code-kinds';
 import { connectionLines } from './connections';
 import { defuseDelimiters } from './defuse';
 import { deskTurnLines } from './desk';
@@ -62,14 +61,11 @@ import { financeReadTurnLines } from './finance-read';
 import { ghLines } from './gh';
 import { personalLines } from './personal';
 import { planStepLines } from './plans';
-import { projectTurnLines } from './projects';
 import { threadTitleTurnLines } from './thread-title';
 import { trackerTurnLines } from './tracker';
 import { updateNoteTurnLines } from './update-note';
 import { AGENT_VOICES, replyLanguageOf, voiceCueLines, voiceLimits } from './voices';
 import {
-  councilTurnLines,
-  delegationTurnLines,
   lookTurnLines,
   notifyTurnLines,
   scheduleTurnLines,
@@ -126,9 +122,7 @@ export function replyLengthLines(ctx: DispatchContext): string[] {
       ? ' Reply in natural informal Dutch (je/jouw).'
       : '';
   // A waiting plan needs enough summary to pick an option without opening More detail: drop the 60-word/no-list cap.
-  const planWaits =
-    ctx.t3Threads?.some((t) => t.event === 'finished' && t.plan && !t.goOn) === true ||
-    ctx.council?.event === 'plan';
+  const planWaits = ctx.t3Threads?.some((t) => t.event === 'finished' && t.plan && !t.goOn) === true;
   if (planWaits) {
     return [
       `Keep this reply clear and concise in plain words (no ids, hashes, file paths or how it searched), but give ${person} enough to choose without opening More detail: briefly say what it will change (and where it finishes), list any open choices with the recommended answers (short bullets are fine), and make clear what the options do. End with a short question and 2 or 3 concrete \`REPLIES: … | …\` options, and offer the full technical detail with \`MORE:\`.${langReminder}`,
@@ -880,8 +874,9 @@ export function turnPrompt(ctx: DispatchContext, options: TurnPromptOptions = {}
   if (ctx.dispatch.trigger === 'finance_read') return joined(financeReadTurnLines(ctx));
   // A thread's title: the thread as data and how to end, nothing else (thread-titles.md).
   if (ctx.dispatch.trigger === 'thread_title') return joined(threadTitleTurnLines(ctx));
-  // A reading of landed changes: the changes as data and how to end, nothing else (projects-place.md).
-  if (ctx.dispatch.trigger === 'code_kinds') return joined(codeKindsTurnLines(ctx));
+  // Landed changes are no longer read: one queued before the update ends at once, with nothing to post.
+  if (ctx.dispatch.trigger === 'code_kinds')
+    return 'Whombat no longer reads landed changes. End without calling any tool.';
   const root = ctx.thread?.root;
   const card = root?.card;
   if (ctx.conversation.kind === 'dm' && ctx.thread && root && card?.kind === 'pill' && card.homeQuestion) {
@@ -947,11 +942,6 @@ export function turnPrompt(ctx: DispatchContext, options: TurnPromptOptions = {}
     ...notifyTurnLines(ctx),
     ...taskFinishedTurnLines(ctx),
     ...t3ThreadTurnLines(ctx, NO_REPLY),
-    ...councilTurnLines(ctx, NO_REPLY),
-    // The project this thread is (projects.md).
-    ...projectTurnLines(ctx, NO_REPLY),
-    // Tasks handed to T3 Code ended, or the person wrote where their card is (delegate.md).
-    ...delegationTurnLines(ctx, NO_REPLY),
     ...undoRequestLines(ctx),
     // Something needs a look, or the step the person let the assistant take on it (look-research.md LR-05, LR-08).
     ...lookTurnLines(ctx),
