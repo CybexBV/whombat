@@ -156,6 +156,88 @@ div.dialog {
   gap: 14px;
 }
 
+/* A connector's rows: one opens its versions, a version carries Put back, a repair's change is marked + or −. */
+.rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* Each row's own top border is the card's (first of its type); the line between rows is the item's. */
+.rows > li + li {
+  border-top: 1px solid var(--line);
+}
+
+button.open {
+  width: 100%;
+  border-right: 0;
+  border-bottom: 0;
+  border-left: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+
+.open > svg:last-child {
+  flex: none;
+  color: var(--mut);
+}
+
+.rows .value {
+  flex: none;
+  max-width: 50%;
+  white-space: normal;
+}
+
+/* A row's warning outranks the card's muted line. */
+.words > small.warn {
+  color: var(--warn-text);
+}
+
+.mark {
+  flex: none;
+  color: var(--mut);
+}
+
+.note {
+  margin: -4px 0 0;
+  color: var(--mut);
+  font-size: 13.5px;
+  line-height: 1.5;
+}
+
+.fields > .hinted {
+  display: grid;
+  flex: 1 1 100%;
+  gap: 6px;
+  min-width: 0;
+}
+
+.hint {
+  color: var(--mut);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.understand {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  color: var(--ink);
+  font-size: 14px;
+  line-height: 1.45;
+  cursor: pointer;
+}
+
+.understand input {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin: 1px 0 0;
+  accent-color: var(--brand);
+}
+
 .form:empty {
   display: none;
 }
@@ -241,6 +323,34 @@ div.dialog {
   .content button:not([role="switch"]),
   .content a {
     min-height: 44px;
+  }
+
+  .understand {
+    min-height: 44px;
+    align-items: center;
+  }
+
+  .understand input {
+    width: 22px;
+    height: 22px;
+    margin: 0;
+  }
+
+  /* A version's words take the row; its mark and Put back go below. */
+  .acted {
+    flex-wrap: wrap;
+    row-gap: 8px;
+  }
+
+  .acted > .words {
+    flex: 1 1 100%;
+  }
+
+  .acted > .value {
+    flex: 1;
+    max-width: none;
+    margin-left: 0;
+    text-align: left;
   }
 
   .fields input,
