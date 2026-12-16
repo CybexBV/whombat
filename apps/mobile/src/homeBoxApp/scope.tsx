@@ -101,7 +101,7 @@ export function HomeBoxScope({ box, children }: { box: string; children: ReactNo
 
   if (!held || !device) return null;
   return (
-    <Here held={held} entry={entry} boxes={boxes} device={device}>
+    <Here key={held.box} held={held} entry={entry} boxes={boxes} device={device}>
       {children}
     </Here>
   );
