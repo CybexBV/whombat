@@ -50,9 +50,9 @@ describe('the Search catalogue', () => {
   it('finds Settings’ pages and their detail pages, by their older names too', () => {
     expect(keys('model')).toContain('setting:ai');
     expect(keys('tailscale')).toContain('setting:network');
-    expect(keys('council')).toContain('setting:assistant:council');
-    expect(catalog().find((e) => e.key === 'setting:assistant:council')?.href).toBe(
-      '/settings?tab=assistant&part=council',
+    expect(keys('memory')).toContain('setting:assistant:memory');
+    expect(catalog().find((e) => e.key === 'setting:assistant:memory')?.href).toBe(
+      '/settings?tab=assistant&part=memory',
     );
     expect(catalog().find((e) => e.key === 'setting:network')).toMatchObject({
       title: 'Network and access',

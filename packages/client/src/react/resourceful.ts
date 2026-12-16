@@ -151,26 +151,6 @@ export function useSetDiggerNewChats(burrow: string) {
   return useWrite(api.burrows.setDiggerNewChats, (qc, data) => applyBurrow(qc, burrow, data.burrow));
 }
 
-/* Software development (Whombat software.md) ---------------------------------------------------------------------- */
-
-/** Settings → Software development: the switch, what is set, and what T3 Code can run now. */
-export const useSoftware = queryHook(api.software.get);
-
-/** Turn software development on or off; the burrow (its `software` and `projects`) and the page are read again. */
-export function useSetSoftwareOn(burrow: string) {
-  return useWrite(api.software.setOn, (qc, data) => {
-    applyBurrow(qc, burrow, data.burrow);
-    void qc.invalidateQueries({ queryKey: queryKeys.scope('software.get') });
-  });
-}
-
-/** Keep Settings → Software development; the page is read again. */
-export function useSaveSoftware() {
-  return useWrite(api.software.save, (qc) => {
-    void qc.invalidateQueries({ queryKey: queryKeys.scope('software.get') });
-  });
-}
-
 /* A model on your network (Whombat hermes-engine.md HE-32; contracts 0.124 CT-1171; app AP-5008) ---------------------- */
 
 /**

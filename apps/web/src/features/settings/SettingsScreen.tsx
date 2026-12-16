@@ -144,25 +144,12 @@ export function useSettingsHere(burrow: string, asked: SettingsPageId | null) {
         member,
         admin,
         finance,
-        software: isOwner,
       }),
       details: (page: SettingsPageId) => settingsDetailsHere(page, { looksAhead, services, member }),
       screens: screens.screens,
       member,
     }),
-    [
-      managed,
-      news,
-      screens.shown,
-      screens.screens,
-      looksAhead,
-      services,
-      people,
-      member,
-      admin,
-      finance,
-      isOwner,
-    ],
+    [managed, news, screens.shown, screens.screens, looksAhead, services, people, member, admin, finance],
   );
 }
 
