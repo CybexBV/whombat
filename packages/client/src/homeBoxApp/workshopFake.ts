@@ -14,6 +14,7 @@ import {
   type WorkshopTemplate,
 } from '@whombat/home-api/v2';
 import { MOTION_TEMPLATE, WORKSHOP_EXAMPLES } from '@whombat/home-api/v2/examples';
+import { createFakeWorkshopHelpers } from './workshopHelpersFake';
 
 type Input = RulesWorkshopInput;
 type Output = RulesWorkshopOutput;
@@ -96,6 +97,8 @@ export function createFakeWorkshop(options: FakeWorkshopOptions = {}) {
     undos.set(id, { until, undo });
     return { undo: id, undoUntil: iso(until) };
   }
+
+  const helpers = createFakeWorkshopHelpers(now, rules, ticket, refused);
 
   function dryRun(of: DryRun['of'], body: Steps, part: 'do' | 'until', on: boolean): DryRun {
     const steps = part === 'do' ? body.do : (body.until?.do ?? []);
@@ -366,11 +369,12 @@ export function createFakeWorkshop(options: FakeWorkshopOptions = {}) {
         return u.undo();
       }
       case 'helpers':
-        return structuredCloneJson(WORKSHOP_EXAMPLES.helpers.output) as unknown as Output;
+      case 'helper.save':
+      case 'helper.remove':
+      case 'helper.set':
       case 'sources':
-        return structuredCloneJson(WORKSHOP_EXAMPLES.sources.output) as unknown as Output;
-      default:
-        return refused('not_found');
+      case 'source.permissions.set':
+        return helpers(input);
     }
   }
 
