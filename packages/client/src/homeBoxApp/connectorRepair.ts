@@ -18,7 +18,7 @@ export function homeHasConnectorRepair(api: HomeApiVersion | null | undefined): 
   return !!api && api.major === 2 && api.minor >= HOME_CONNECTOR_REPAIR_MINOR;
 }
 
-/** What applying a fix does to each action: kept with its setting, new and Off, or gone. */
+/** What applying a fix does to each action: kept with its setting, new or widened and Off, or gone. */
 export interface ActionChanges {
   kept: { label: string; permission: ActionPermission }[];
   added: { label: string }[];
@@ -27,11 +27,11 @@ export interface ActionChanges {
 
 /**
  * The actions the fix brings compared with the ones running now, as the Home box applies them: an action both have
- * keeps its setting, one only the fix has starts Off, and one the fix lacks goes away.
+ * keeps its setting unless widened. New or widened actions start Off, and missing actions go away.
  */
 export function actionChanges(
   now: readonly Pick<ConnectorActionRow, 'action' | 'label' | 'permission'>[],
-  fix: readonly { action: string; label: string }[],
+  fix: readonly { action: string; label: string; widened?: boolean | undefined }[],
 ): ActionChanges {
   const running = new Map(now.map((a) => [a.action, a]));
   const next = new Set(fix.map((a) => a.action));
@@ -39,7 +39,7 @@ export function actionChanges(
   const added: ActionChanges['added'] = [];
   for (const a of fix) {
     const before = running.get(a.action);
-    if (before) kept.push({ label: a.label, permission: before.permission });
+    if (before && !a.widened) kept.push({ label: a.label, permission: before.permission });
     else added.push({ label: a.label });
   }
   const dropped = now

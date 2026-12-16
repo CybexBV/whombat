@@ -174,6 +174,15 @@ describe('everyday access', () => {
 });
 
 describe('the first ten minutes', () => {
+  it('describes the room and switch before a new home has found a lamp', () => {
+    for (const locale of ['en', 'nl'] as const) {
+      const view = everydaySetupView(setup({ locale, owner: true }));
+      for (const id of ['room', 'operate']) {
+        expect(view.steps.find((s) => s.id === id)?.line).toContain(locale === 'nl' ? 'de lamp' : 'the lamp');
+      }
+    }
+  });
+
   it('starts a new home at finding a lamp, the phone done on the phone itself', () => {
     expect(states(setup({ surface: 'phone' }))).toEqual({
       phone: 'done',

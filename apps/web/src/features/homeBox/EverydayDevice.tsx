@@ -110,7 +110,7 @@ export function EverydayNowCard({ view }: { view: EverydayNowView }) {
               {view.today.rows.map((r) => (
                 <span key={r.name ?? ''}>
                   {r.range}
-                  {r.name ? <small>{r.name}</small> : null}
+                  {r.name ? <small> {r.name}</small> : null}
                 </span>
               ))}
               {view.today.none ? <small>{view.today.none}</small> : null}

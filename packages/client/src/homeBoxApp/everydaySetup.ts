@@ -182,8 +182,14 @@ export function everydaySetupView(input: EverydaySetupInput): EverydaySetupView 
       ? lamp?.roomName
         ? fill(w.room.done, { name, room: lamp.roomName })
         : w.state.done
-      : fill(w.room.todo, { name }),
-    operate: operateDone ? fill(w.operate.done, { name }) : fill(w.operate.todo, { name }),
+      : name
+        ? fill(w.room.todo, { name })
+        : w.room.todoNoLamp,
+    operate: operateDone
+      ? fill(w.operate.done, { name })
+      : name
+        ? fill(w.operate.todo, { name })
+        : w.operate.todoNoLamp,
     routine: routineDone
       ? w.routine.done(input.rules ?? 0)
       : lamp

@@ -99,6 +99,15 @@ describe('Repairing a connector built on this Home box', () => {
       added: [{ label: 'LED ring' }],
       dropped: [{ label: 'Buzzer', permission: 'off' }],
     });
+    expect(
+      actionChanges(running.actions, [
+        { action: 'display_brightness', label: 'Display brightness', widened: true },
+      ]),
+    ).toEqual({
+      kept: [],
+      added: [{ label: 'Display brightness' }],
+      dropped: [],
+    });
     expect(homeHasConnectorRepair({ major: 2, minor: 20 })).toBe(false);
     expect(homeHasConnectorRepair({ major: 2, minor: 21 })).toBe(true);
   });
@@ -213,7 +222,7 @@ describe('Repairing a connector built on this Home box', () => {
     const sends = view(fixReady, reads).panel;
     expect(sends?.kind).toBe('permissions');
     expect(sends?.groups?.map((g) => [g.title, g.rows.map((r) => `${r.label}: ${r.value}`)])).toEqual([
-      ['New · starts Off', ['LED ring: Off']],
+      ['New or expanded · starts Off', ['LED ring: Off']],
       ['Goes away', ['Buzzer: Off']],
       ['Keeps its setting', ['Display brightness: Ask me']],
     ]);

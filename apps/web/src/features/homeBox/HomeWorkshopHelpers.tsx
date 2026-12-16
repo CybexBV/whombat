@@ -86,8 +86,10 @@ export function HomeWorkshopHelpers() {
   const choices = useEditorChoices();
   const values = useMemo(() => helperValueChoicesOf(choices), [choices]);
   // Remembered while the session is away, so a half-filled form doesn't go with a short reconnect.
-  const last = useRef<Pick<OpenSession, 'api' | 'route'> | null>(null);
-  if (here?.state.phase === 'open') last.current = { api: here.state.api, route: here.state.route };
+  const last = useRef<(Pick<OpenSession, 'api' | 'route'> & { box: string }) | null>(null);
+  if (last.current?.box !== here?.box) last.current = null;
+  if (here?.state.phase === 'open')
+    last.current = { box: here.box, api: here.state.api, route: here.state.route };
   if (
     !here ||
     !r ||

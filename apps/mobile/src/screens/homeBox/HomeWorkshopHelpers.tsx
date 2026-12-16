@@ -78,8 +78,10 @@ export function HomeWorkshopHelpers({ timeZone }: { timeZone?: string | undefine
   const choices = useHomeEditorChoices(rules);
   const values = useMemo(() => helperValueChoicesOf(choices), [choices]);
   // Remembered while the session is away, so a half-filled form doesn't go with a short reconnect.
-  const last = useRef<Pick<OpenSession, 'api' | 'route'> | null>(null);
-  if (scope?.state.phase === 'open') last.current = { api: scope.state.api, route: scope.state.route };
+  const last = useRef<(Pick<OpenSession, 'api' | 'route'> & { box: string }) | null>(null);
+  if (last.current?.box !== scope?.box) last.current = null;
+  if (scope?.state.phase === 'open')
+    last.current = { box: scope.box, api: scope.state.api, route: scope.state.route };
   if (
     !scope ||
     !rules ||

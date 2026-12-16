@@ -39,6 +39,7 @@ export const HOME_EVERYDAY_WORDS = treeCatalogs(
       },
       room: {
         title: 'Choose its room',
+        todoNoLamp: 'Which room is the lamp in?',
         todo: 'Which room is {name} in?',
         done: '{name} is in {room}.',
         pick: 'Room for {name}',
@@ -50,6 +51,7 @@ export const HOME_EVERYDAY_WORDS = treeCatalogs(
       },
       operate: {
         title: 'Switch it from here',
+        todoNoLamp: 'Switch the lamp on or off and check that it responds.',
         todo: 'Switch {name} on or off and check the lamp follows.',
         done: '{name} confirmed it switched.',
         waiting: 'Waiting for {name} to answer…',
@@ -214,6 +216,7 @@ export const HOME_EVERYDAY_WORDS = treeCatalogs(
       },
       room: {
         title: 'Kies de ruimte',
+        todoNoLamp: 'In welke ruimte staat de lamp?',
         todo: 'In welke ruimte staat {name}?',
         done: '{name} staat in {room}.',
         pick: 'Ruimte voor {name}',
@@ -225,6 +228,7 @@ export const HOME_EVERYDAY_WORDS = treeCatalogs(
       },
       operate: {
         title: 'Schakel hem van hieruit',
+        todoNoLamp: 'Zet de lamp aan of uit en kijk of hij reageert.',
         todo: 'Zet {name} aan of uit en kijk of de lamp meegaat.',
         done: '{name} heeft bevestigd dat hij schakelde.',
         waiting: 'Wachten tot {name} antwoordt…',
