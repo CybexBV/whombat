@@ -111,6 +111,7 @@ export * from './purpose.js';
 export * from './quiet.js';
 export * from './remote-help.js';
 export * from './repo.js';
+export * from './report-numbers.js';
 export * from './run.js';
 export * from './schedules.js';
 export * from './search.js';

@@ -7,7 +7,7 @@
  * keep the turn they just queued, which runs (RA-DS43); one whose agent is gone ends `cancelled`. Each schedule moves in its own transaction holding its burrow's lock, after locking its
  * row and checking it is still due, so two servers never run one twice.
  */
-import { type DispatchContext, nextScheduleRun } from '@whombat/core';
+import { type DispatchContext, nextScheduleRun, REPORT_CONTEXT_POINTS } from '@whombat/core';
 import { and, asc, eq, isNotNull, lte, or } from 'drizzle-orm';
 import type { Db } from '../db/client';
 import { agentSchedules, type dispatches } from '../db/schema/index';
@@ -186,5 +186,15 @@ export async function scheduleContextOf(
     nextAt: isoOrNull(schedule.nextAt),
     // A report's title (report-threads.md); absent for any other schedule.
     ...(schedule.reportTitle ? { report: schedule.reportTitle } : {}),
+    // What its earlier runs recorded, so the run needn't look it up.
+    ...(schedule.reportTitle && schedule.reportNumbers
+      ? {
+          recorded: {
+            bars: schedule.reportNumbers.bars,
+            line: schedule.reportNumbers.line,
+            points: schedule.reportNumbers.points.slice(-REPORT_CONTEXT_POINTS),
+          },
+        }
+      : {}),
   };
 }

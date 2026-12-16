@@ -775,4 +775,70 @@ describe('a recurring report in a thread of its own (report-threads.md)', () => 
     expect(await scheduleRow(id)).toMatchObject({ status: 'active', endsAt: null });
     await later.schedule({ action: 'cancel', scheduleId: id });
   });
+  it('keeps a run’s numbers and draws them on its card, with a finished month’s chart left in the thread', async () => {
+    const asked = await askedIn();
+    const dusty = await turn(IDS.dusty, IDS.billing, IDS.mara, asked);
+    const plain = await dusty.schedule({ action: 'create', when: DAILY, prompt: 'Sum up the backups.' });
+    const bars = { name: 'Saved that day', unit: '€' };
+    const line = { name: 'Month so far', unit: '€' };
+    // Only a report keeps numbers.
+    const refused = await dusty.schedule({
+      action: 'record',
+      scheduleId: plain.schedule?.id,
+      bars,
+      points: [{ day: '2026-11-29', bar: 1 }],
+    });
+    expect(refused.status).toBe('invalid');
+    const made = await dusty.schedule({
+      action: 'create',
+      when: DAILY,
+      prompt: 'Battery savings.',
+      report: 'Battery',
+    });
+    const id = made.schedule?.id as string;
+    const root = (await scheduleRow(id)).threadRootId as string;
+    const recorded = await dusty.schedule({
+      action: 'record',
+      scheduleId: id,
+      bars,
+      line,
+      points: [
+        { day: '2026-11-29', bar: 1.5, line: 30 },
+        { day: '2026-11-30', bar: -2.1, line: 27.9 },
+      ],
+    });
+    expect(recorded.status).toBe('ok');
+    const card = async () => {
+      const [m] = await t.services.db.select().from(messages).where(eq(messages.id, root));
+      return m as NonNullable<typeof m>;
+    };
+    const first = await card();
+    expect(first.text).toMatch(/^\*\*Battery\*\*\n/);
+    expect(first.text).toContain('30 Nov');
+    expect(first.text).toContain('```html');
+    // Drawn again in place, not edited by anyone, and nobody is told.
+    expect(first.editedAt).toBeNull();
+    // The next day starts December: November's chart stays in the thread, and the card shows December.
+    await dusty.schedule({
+      action: 'record',
+      scheduleId: id,
+      bars,
+      line,
+      points: [{ day: '2026-12-01', bar: 3, line: 3 }],
+    });
+    expect((await card()).text).toContain('1 Dec');
+    const replies = await t.services.db.select().from(messages).where(eq(messages.threadRootId, root));
+    expect(replies).toHaveLength(1);
+    expect(replies[0]).toMatchObject({ authorId: IDS.dusty, card: null });
+    expect(replies[0]?.text).toContain('November 2026');
+    // Its next run is given what was recorded.
+    const row = await scheduleRow(id);
+    expect(row.reportNumbers?.points).toHaveLength(3);
+    await schedulesFor(t.services).tick(new Date((row.nextAt?.getTime() ?? 0) + 1000));
+    const [run] = await turnsOf(id);
+    const context = await buildDispatchContext(t.services, run as NonNullable<typeof run>);
+    expect(context.schedule?.recorded?.points.at(-1)).toMatchObject({ day: '2026-12-01', bar: 3 });
+    await dusty.schedule({ action: 'cancel', scheduleId: id });
+    await dusty.schedule({ action: 'cancel', scheduleId: plain.schedule?.id });
+  });
 });

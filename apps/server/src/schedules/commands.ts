@@ -3,7 +3,8 @@
  * the agent makes one (`schedule.create`, the MCP `schedule` tool) or cancels one it may see (`schedule.cancel`); people
  * pause, resume and remove one (`schedules.pause|resume|remove`, only the person it is for, one-agent.md OA-S13);
  * Whombat ends one (`endSchedule`: a one-off ran, a repeating one ran its 90 days, its person left). A recurring report
- * gets a thread of its own, made with it (`report` on create) or later (`schedule.report`), and has no 90 days
+ * gets a thread of its own, made with it (`report` on create) or later (`schedule.report`), and has no 90 days; its
+ * runs send their numbers (`schedule.record`), which Whombat draws as the chart on its card
  * (docs/decisions/report-threads.md). Every change is one
  * signed `schedule.*` event (System) carrying ids, `when` and status, never the prompt, and republishes the room card. A
  * paused schedule's queued turn is cancelled, and so is a stopped one's (cancelled, removed, its person left); one that
@@ -13,8 +14,19 @@ import {
   AgentScheduleId,
   DispatchId,
   describeScheduleWhen,
+  mergeReportNumbers,
+  messageTextFits,
   newId,
   nextScheduleRun,
+  REPORT_RECORD_POINTS_MAX,
+  type ReportNumbers,
+  ReportPoint,
+  ReportSeries,
+  reportChartPage,
+  reportMonthFinished,
+  reportMonthWords,
+  reportSummaryLine,
+  reportWindow,
   SCHEDULE_PROMPT_MAX,
   SCHEDULE_REPORT_TITLE_MAX,
   SCHEDULES_ACTIVE_MAX,
@@ -33,8 +45,9 @@ import { z } from 'zod';
 import { channelsHiddenInTurn } from '../channels/access';
 import type { ApplyContext, TxSession } from '../commit/types';
 import { defineCommand } from '../commit/types';
-import { agentSchedules, dispatches } from '../db/schema/index';
+import { agentSchedules, dispatches, messages } from '../db/schema/index';
 import { postMessage } from '../domain/messages';
+import { indexMessage } from '../domain/search-index';
 import { putScheduleCardOn, turnReplyForCard } from '../domain/turn-post';
 import { tServer } from '../i18n/catalog';
 import { configuredAccountLocale } from '../i18n/locale';
@@ -98,6 +111,41 @@ export function reportMessageText(
     title,
     when: `${described.charAt(0).toLowerCase()}${described.slice(1)}`,
   });
+}
+
+/** A fenced page for a message. */
+const pageBlock = (page: string) => `\`\`\`html\n${page}\n\`\`\``;
+
+/**
+ * A report's card words once it has numbers (report-threads.md): its title, when it is updated, the newest day's values
+ * and the chart Whombat draws from what its runs recorded. Without numbers, as it was posted (`reportMessageText`).
+ */
+export function reportCardText(
+  title: string,
+  when: z.output<typeof ScheduleWhen>,
+  numbers: ReportNumbers | null,
+  timeZone: string,
+  now: Date,
+  locale?: string | null,
+): string {
+  const chart = numbers ? reportChartPage(numbers, { locale }) : null;
+  if (!numbers || !chart) return reportMessageText(title, when, timeZone, now, locale);
+  const described = describeScheduleWhen(when, timeZone, now, locale);
+  const head = tServer(locale, 'chat.reportCardLive', {
+    title,
+    when: `${described.charAt(0).toLowerCase()}${described.slice(1)}`,
+  });
+  const line = reportSummaryLine(numbers, locale);
+  return [head, ...(line ? [line] : []), '', pageBlock(chart)].join('\n');
+}
+
+/** A daily report's finished month: its name, its last day's values and its chart, as a reply in the report's thread. */
+function finishedMonthText(numbers: ReportNumbers, month: string, locale?: string | null): string | null {
+  const shown = reportWindow(numbers, month);
+  const chart = reportChartPage(numbers, { locale, month });
+  if (!chart || !shown.points.length) return null;
+  const line = reportSummaryLine({ ...numbers, points: shown.points }, locale);
+  return [`**${reportMonthWords(month, locale)}**`, ...(line ? [line] : []), '', pageBlock(chart)].join('\n');
 }
 
 /**
@@ -504,6 +552,113 @@ export const reportSchedule = defineCommand({
     return { status: 'ok', schedule: moved };
   },
 });
+
+export type RecordOutcome =
+  | { status: 'ok'; schedule: ScheduleRow; monthFinished: string | null }
+  | { status: 'invalid'; problems: string[] };
+
+/**
+ * A report run's numbers (report-threads.md): Whombat keeps them on the schedule and draws the report's card again with
+ * the chart, in place (`message.updated`, nobody notified, not marked edited). When a daily report's numbers start a
+ * new month, the finished month's chart stays in the thread as a reply of the agent's, telling nobody: the agent's own
+ * words about the month come after it. Only one of the agent's reports this turn may see.
+ */
+export const recordReport = defineCommand({
+  name: 'schedule.record',
+  schema: z.object({
+    dispatchId: DispatchId,
+    scheduleId: AgentScheduleId,
+    bars: ReportSeries,
+    line: ReportSeries.nullable().optional(),
+    points: z.array(ReportPoint).min(1).max(REPORT_RECORD_POINTS_MAX),
+  }),
+  async apply(tx, ctx, input): Promise<RecordOutcome> {
+    if (ctx.actor.kind !== 'agent') throw forbidden('Agents record their own reports.');
+    const turn = await turnOf(ctx, input.dispatchId);
+    if (!turn) throw notFound('Turn');
+    const row = await lockSchedule(tx, input.scheduleId);
+    const visible =
+      row &&
+      row.agentId === ctx.actor.id &&
+      row.status !== 'ended' &&
+      (row.conversationId === turn.conversationId ||
+        (turn.onBehalfOfAccountId !== null && row.forAccountId === turn.onBehalfOfAccountId)) &&
+      !(await channelsHiddenInTurn(tx, turn)).includes(row.conversationId);
+    if (!row || !visible) throw notFound('Schedule');
+    if (!row.reportTitle)
+      return {
+        status: 'invalid',
+        problems: ['Only a report keeps numbers. Make it one first: schedule with action "report".'],
+      };
+    const numbers = mergeReportNumbers(
+      row.reportNumbers,
+      { bars: input.bars, ...(input.line === undefined ? {} : { line: input.line }), points: input.points },
+      ctx.now,
+    );
+    const [saved] = await tx
+      .update(agentSchedules)
+      .set({ reportNumbers: numbers, updatedAt: ctx.now })
+      .where(eq(agentSchedules.id, row.id))
+      .returning();
+    if (!saved) throw conflict('The numbers weren’t saved.');
+    const locale = await turnCardLocale(ctx, turn);
+    const monthFinished = reportMonthFinished(row.reportNumbers, numbers);
+    const conversation = await loadConversationRow(tx, row.conversationId);
+    if (monthFinished && conversation && conversation.burrowId === ctx.burrow.id && row.threadRootId) {
+      const text = finishedMonthText(numbers, monthFinished, locale);
+      if (text && messageTextFits(text))
+        await postMessage(ctx, {
+          conversation,
+          text,
+          card: null,
+          threadRootId: row.threadRootId,
+          mentions: [],
+          dispatch: false,
+          notify: false,
+          notifyMentions: false,
+        });
+    }
+    await redrawReportCard(ctx, saved, locale);
+    await ctx.emit({
+      type: 'schedule.recorded',
+      kind: 'System',
+      text: null,
+      where: `Agent · ${ctx.actor.name}`,
+      aboutId: ctx.actor.id,
+      ref: { type: 'agent' },
+      payload: eventPayload(saved, { points: input.points.length }),
+    });
+    return { status: 'ok', schedule: saved, monthFinished };
+  },
+});
+
+/** The report's card with its numbers, in place: its text drawn again, `editedAt` kept, nobody notified. */
+async function redrawReportCard(ctx: ApplyContext, row: ScheduleRow, locale: string): Promise<void> {
+  if (!row.reportTitle || !row.messageId) return;
+  const message = await loadMessageRow(ctx.tx, row.messageId);
+  if (!message || message.deletedAt) return;
+  const text = reportCardText(
+    row.reportTitle,
+    row.when,
+    row.reportNumbers,
+    ctx.burrow.timeZone,
+    ctx.now,
+    locale,
+  );
+  if (text === message.text || !messageTextFits(text)) return;
+  const [updated] = await ctx.tx
+    .update(messages)
+    .set({ text })
+    .where(eq(messages.id, message.id))
+    .returning();
+  if (!updated) return;
+  for (const loaded of await loadMessages(ctx.tx, [updated], null))
+    ctx.publish(topics.conversation(loaded.conversationId), { type: 'message.updated', message: loaded });
+  const { services } = ctx;
+  ctx.after(async () => {
+    await indexMessage(services.db, message.id);
+  });
+}
 
 /* People's: pause, resume, remove (the Schedules tab and the card's Cancel) ---------------------- */
 

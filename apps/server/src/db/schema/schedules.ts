@@ -5,7 +5,7 @@
  * (`schedules/`) is the only writer, through the commit pipeline: the tool, the person's Pause / Resume / Remove, its
  * ticker and offboarding.
  */
-import type { ScheduleEndReason, ScheduleStatus, ScheduleWhen } from '@whombat/core';
+import type { ReportNumbers, ScheduleEndReason, ScheduleStatus, ScheduleWhen } from '@whombat/core';
 import { sql } from 'drizzle-orm';
 import { index, integer, jsonb, pgTable, text } from 'drizzle-orm/pg-core';
 import { ts } from './common';
@@ -30,6 +30,8 @@ export const agentSchedules = pgTable(
     threadRootId: text('thread_root_id'),
     /** A report's title, which names its thread in Chat; null for any other schedule. */
     reportTitle: text('report_title'),
+    /** A report's numbers, which Whombat draws as the chart on its card; null until its first `record`. */
+    reportNumbers: jsonb('report_numbers').$type<ReportNumbers>(),
     /** The person its turns are for (an account): the one the creating turn was for. */
     forAccountId: text('for_account_id').notNull(),
     /** What the agent told itself to do then (never in a signed event, RA-DC12). */
