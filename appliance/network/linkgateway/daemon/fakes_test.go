@@ -448,14 +448,15 @@ func (p *fakePhoneClient) Status(ctx context.Context, s peer.Secret) (peer.Repor
 	if err := ctx.Err(); err != nil {
 		return peer.Report{}, err
 	}
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	p.statusCalls++
+	// Allow an action to finish while a status reply is in flight.
 	if p.beforeStatus != nil {
 		if err := p.beforeStatus(ctx); err != nil {
 			return peer.Report{}, err
 		}
 	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.statusCalls++
 	if p.missNextStatus {
 		p.missNextStatus = false
 		return peer.Report{}, peer.ErrUnreachable

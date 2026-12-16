@@ -804,3 +804,33 @@ func TestDiscoveryPreparesUSBRouteBeforePeerCalls(t *testing.T) {
 		t.Fatalf("expected DiscoverUSB to prepare USB link before peer calls (calls=%d prepared=%v)", discoverCalls, prepared)
 	}
 }
+
+func TestEarlierStatusCannotConsumeRefreshAfterAction(t *testing.T) {
+	env := newTestEnv(t)
+	ctx := t.Context()
+	if _, err := env.daemon.Provision(ctx, env.secret, 600*time.Second); err != nil {
+		t.Fatal(err)
+	}
+	env.clock.Advance(ReportPollInterval)
+	env.phone.beforeStatus = func(ctx context.Context) error {
+		res, err := env.daemon.Action(ctx, env.secret, peer.Action{Action: peer.ActionUpdateCheck})
+		if err != nil || res.Outcome != peer.OutcomeAccepted {
+			t.Errorf("action: %v %v", res.Outcome, err)
+		}
+		return err
+	}
+	if _, err := env.daemon.Status(ctx, env.secret); err != nil {
+		t.Fatal(err)
+	}
+	env.phone.beforeStatus = nil
+	env.phone.report.UptimeS++
+	for range 2 {
+		st, err := env.daemon.Status(ctx, env.secret)
+		if err != nil || st.Phone.Report == nil || st.Phone.Report.UptimeS != env.phone.report.UptimeS {
+			t.Fatalf("reused a report from before the action: %v", err)
+		}
+	}
+	if env.phone.statusCalls != 3 {
+		t.Fatalf("expected provision, overlapping read and one refresh, got %d", env.phone.statusCalls)
+	}
+}

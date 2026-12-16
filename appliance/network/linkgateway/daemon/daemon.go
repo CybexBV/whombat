@@ -601,7 +601,7 @@ func (d *Daemon) fetchPhoneStatus(ctx context.Context, secret peer.Secret, usb U
 		d.mu.Unlock()
 		return peer.Report{}, time.Time{}, peer.ErrUnreachable
 	}
-	if !forceFresh && !d.forceStatusRefresh && d.hasFreshReportForLocked(now, pairingID, linkKey, ReportFreshWindow) {
+	if !forceFresh && d.statusInFlight == nil && !d.forceStatusRefresh && d.hasFreshReportForLocked(now, pairingID, linkKey, ReportFreshWindow) {
 		r := cloneReport(d.report)
 		at := d.reportAt
 		d.mu.Unlock()
@@ -617,6 +617,9 @@ func (d *Daemon) fetchPhoneStatus(ctx context.Context, secret peer.Secret, usb U
 	if call == nil {
 		opCtx, cancel := context.WithTimeout(context.Background(), d.peerTimeout)
 		call = &statusCall{done: make(chan struct{}), cancel: cancel, pairingID: pairingID, linkKey: linkKey}
+		// Consume the refresh at the start. An action acknowledged while
+		// this read is in flight still needs a newer report.
+		d.forceStatusRefresh = false
 		d.statusInFlight = call
 		go d.readPhoneStatus(opCtx, call, secret, usb)
 	}
@@ -687,7 +690,6 @@ func (d *Daemon) recordPhoneStatusResultLocked(pairingID, linkKey string, report
 			}
 		}
 	}
-	d.forceStatusRefresh = false
 	if err != nil {
 		d.hasReport = false
 		d.report = peer.Report{}
