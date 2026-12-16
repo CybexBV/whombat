@@ -397,6 +397,15 @@ describe('the backup’s use this week', () => {
     );
     expect(week?.series[0]?.values).toEqual([null, null, null, 0, 30, 30, 15]);
     expect(week?.labels).toHaveLength(7);
+    expect(localizeTreeUncached(week, 'nl-NL')?.labels).toEqual([
+      'do',
+      'vr',
+      'za',
+      'zo',
+      'ma',
+      'di',
+      'Vandaag',
+    ]);
   });
 
   it('is left out while the backup used nothing', () => {
@@ -522,6 +531,7 @@ describe('the page in Dutch', () => {
     const states: KindView[] = [
       linkGatewayView(status(), manage, NOW),
       linkGatewayView(onWifi(), manage, NOW),
+      linkGatewayView(status({ failover: { state: 'active', since_s: 5 } }), manage, NOW),
       linkGatewayView(
         status({
           report: (r) => {
@@ -601,6 +611,7 @@ describe('the page in Dutch', () => {
       const nl = localizeTreeUncached({ ...en, catalogId: 'link_gateway' }, 'nl-NL');
       expect(english(en, nl)).toEqual([]);
     }
+    expect(localizeTreeUncached({ right: 'Ended 1 h ago' }, 'nl-NL').right).toContain('1 uur');
     expect(localizeTreeUncached({ hint: WIFI_STANDBY_HINT }, 'nl-NL').hint).not.toBe(WIFI_STANDBY_HINT);
   });
 });

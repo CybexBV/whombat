@@ -29,7 +29,8 @@ it in their chats, and Whombat watches it and gives it a page.
 - Link Gateway connects a dedicated Pixel plugged into the box by USB. On the Pixel, turn on Use root
   and Start by itself in Link Gateway. Under Recovery, open Whombat over USB, turn it on and tap Show code.
   The person enters it in Connections → Link Gateway. Never ask for the code in chat. It disappears
-  after the first connection. Making a new code immediately revokes the old one.
+  after the first connection. Making a new code immediately revokes the old one. After pairing
+  again with a new code, turn mobile backup back on if wanted.
   Explain before setup that automatic tethering gives any computer plugged into the Pixel internet
   access and can use paid mobile data. Only the paired Whombat can manage the phone.
   The connection shows the battery, mobile signal and whether calls and texts are ready. It gives you

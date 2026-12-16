@@ -46,11 +46,13 @@ import {
 import { blockOf, NOT_NOW, phoneButton, STALE_S } from './link-gateway-buttons';
 import {
   BATTERY_LOW_PCT,
+  backupDuration,
   degrees,
   LINK_GATEWAY_CHECKS,
   linkGatewayNotices,
   mb,
   notReadyWhy,
+  phoneDuration,
   sharesWifi,
   unreadNotices,
   unreadTitle,
@@ -238,11 +240,7 @@ function backupNow(f: LinkGatewayFailover, r: Report | null): ThingPageItem {
     ...(tone ? { tone } : {}),
   });
   if (f.state === 'active')
-    return item(
-      'This Whombat is online through the Pixel',
-      `Its own internet has been down for ${span(f.since_s * 1000)}. The backup used ${mb(f.used_mb)} this month.`,
-      'warn',
-    );
+    return item('This Whombat is online through the Pixel', backupDuration(f), 'warn');
   if (!f.enabled)
     return item(
       'Off',
@@ -288,8 +286,8 @@ function backupPanel(f: LinkGatewayFailover, r: Report | null): ThingPagePanel {
       id: 'outage',
       icon: 'power',
       title: 'Last outage',
-      detail: `It lasted ${span(o.duration_s * 1000)} and the backup used ${mb(o.used_mb)}.`,
-      right: clip(`Ended ${span(o.ended_s_ago * 1000)} ago`, 40),
+      detail: `Whombat used the Pixel for ${phoneDuration(o.duration_s)} and sent and received ${mb(o.used_mb)}.`,
+      right: clip(`Ended ${phoneDuration(o.ended_s_ago)} ago`, 40),
     });
   }
   return {
@@ -467,7 +465,7 @@ function lastActionMeta(r: Report): string | null {
   const a = r.last_action;
   if (!a) return null;
   const end = a.state === 'running' ? 'Running' : ACTION_END_WORDS[a.outcome ?? a.state];
-  return clip(`${ACTION_TITLES[a.action]} · ${end} · Started ${span(a.age_s * 1000)} ago`, 120);
+  return clip(`${ACTION_TITLES[a.action]} · ${end} · Started ${phoneDuration(a.age_s)} ago`, 120);
 }
 
 /** Battery care and Link's three device switches, and the mobile network's and USB's repairs on the panel's head. */
@@ -649,7 +647,7 @@ export function pixelLines(s: LinkGatewayStatus, r: Report): ThingPageBar[] {
       ...(s.usb.speed_mbps ? { note: `${s.usb.speed_mbps} Mbps` } : {}),
       pct: null,
     },
-    { id: 'uptime', label: 'Running for', value: clip(span(r.uptime_s * 1000), 40), pct: null },
+    { id: 'uptime', label: 'Running for', value: clip(phoneDuration(r.uptime_s), 40), pct: null },
   ];
 }
 

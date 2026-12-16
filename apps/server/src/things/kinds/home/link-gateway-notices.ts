@@ -127,6 +127,11 @@ export const degrees = (deciC: number) => `${(deciC / 10).toFixed(1).replace(/\.
 /** An amount of MiB the way people say it: “84 MB”, “1.5 GB”. */
 export const mb = budgetText;
 
+// The daemon times the active route, including the recovery window. The outage itself starts earlier.
+export const phoneDuration = (seconds: number) => (seconds < 60 ? `${seconds} s` : span(seconds * 1000));
+export const backupDuration = (f: LinkGatewayFailover) =>
+  `Whombat has used the Pixel for ${phoneDuration(f.since_s)}. The backup used ${mb(f.used_mb)} this month.`;
+
 /** The phone line's title when the service itself gave no reading. */
 export function unreadTitle(code: LinkGatewayUnreadCode): string {
   if (code === 'no_code' || code === 'wrong_key') return PHONE_TITLES.wrong_key;
@@ -326,7 +331,7 @@ function backupNotice(f: LinkGatewayFailover, r: Report | null, phoneNoticed: bo
       id: 'link-gateway-backup-active',
       tone: 'warn',
       title: 'This Whombat is online through the Pixel',
-      detail: `Its own internet has been down for ${span(f.since_s * 1000)}. The backup used ${mb(f.used_mb)} this month.`,
+      detail: backupDuration(f),
       badge: 'Online through the Pixel',
       ignore: { lifts: 'fixed', words: 'Until its own internet is back.' },
     };

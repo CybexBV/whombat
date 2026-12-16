@@ -131,8 +131,8 @@ export const LINK_GATEWAY = splitPairs({
   'phrase.linkGateway.limitDetail': ['The limit is {size} a month.', 'De limiet is {size} per maand.'],
   'phrase.linkGateway.noLimitDetail': ['There’s no monthly limit.', 'Er is geen maandlimiet.'],
   'phrase.linkGateway.outageDetail': [
-    'It lasted {duration} and the backup used {size}.',
-    'Hij duurde {duration} en de back-up gebruikte {size}.',
+    'Whombat used the Pixel for {duration} and sent and received {size}.',
+    'Whombat gebruikte de Pixel {duration} en verstuurde en ontving daarbij {size}.',
   ],
   'phrase.linkGateway.backupWeek': ['Backup use this week', 'Back-upgebruik deze week'],
   'phrase.linkGateway.usedThisWeek': ['used this week', 'gebruikt deze week'],
@@ -341,8 +341,8 @@ export const LINK_GATEWAY = splitPairs({
     'Deze Whombat is online via de Pixel',
   ],
   'phrase.linkGateway.backupActiveDetail': [
-    'Its own internet has been down for {duration}. The backup used {size} this month.',
-    'Het eigen internet is al {duration} weg. De back-up gebruikte deze maand {size}.',
+    'Whombat has used the Pixel for {duration}. The backup used {size} this month.',
+    'Whombat gebruikt de Pixel al {duration}. De back-up gebruikte deze maand {size}.',
   ],
   'phrase.linkGateway.backupNotReady': [
     'The backup internet isn’t ready',
