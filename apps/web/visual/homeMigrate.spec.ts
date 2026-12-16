@@ -104,6 +104,8 @@ async function openMock(page: Page, screen: string, theme: Theme, extra = '') {
 async function openMigrate(page: Page, path: string, theme: Theme, migration: string) {
   await page.addInitScript((m) => {
     localStorage.setItem('whombat:fixture-homeboxes', 'owner');
+    // Match the reference's four steps and scored Shadow. homeMoveIn.spec.ts covers the current box.
+    localStorage.setItem('whombat:fixture-home-api', '2.13');
     localStorage.setItem('whombat:fixture-home-migration', m);
   }, migration);
   await openApp(page, { path, theme });

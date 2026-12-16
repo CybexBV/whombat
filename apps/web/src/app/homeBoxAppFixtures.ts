@@ -151,6 +151,16 @@ function homeEnergyFixture(): 'some' | 'none' {
   }
 }
 
+// The original four-step migration reference predates Sort it out (2.14). Only the legacy visual
+// journey asks for this version. All other fixture journeys use the current Home API.
+function fourStepMigrationFixture(): boolean {
+  try {
+    return typeof localStorage !== 'undefined' && localStorage.getItem('whombat:fixture-home-api') === '2.13';
+  } catch {
+    return false;
+  }
+}
+
 /** Where the shared Home box's move from Home Assistant stands in fixture mode. */
 export function homeMigrationFixtureScenario(): FakeMigrationScenario {
   let stored: string | null = null;
@@ -266,6 +276,7 @@ export function fixtureHomeBoxHub(
   const room = options.room ?? homeRoomFixtureScenario();
   const household = options.household ?? homeHouseholdFixtureScenario();
   const app = createFakeHomeApp({
+    ...(fourStepMigrationFixture() && { minor: 13 }),
     as: options.as,
     now,
     migration: options.migration ?? homeMigrationFixtureScenario(),
