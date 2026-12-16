@@ -20,7 +20,9 @@
  * reference exists (`not_found`), the dashboard keeps within the limits below, and each `dashboard` answer it can get
  * fits in one message (`too_big`). The limits keep a dashboard as large as a whole house's within the message ceiling
  * (`HOME_MESSAGE_MAX_BYTES`), so `dashboard` never splits an answer. Changes send `changed` with `dashboards` to the sessions that
- * may see the dashboard (a start choice, to that person's). An asker below 2.14 hears nothing of it.
+ * may see the dashboard (a start choice, to that person's). An asker below 2.14 hears nothing of it. From 2.22
+ * `ha.dashboards` says which Home Assistant dashboards people open first and Bring in can make a copy their start
+ * (`move-in.ts`).
  */
 import { z } from 'zod';
 import {
@@ -830,18 +832,58 @@ export const HaDashboard = z.object({
 });
 export type HaDashboard = z.infer<typeof HaDashboard>;
 
-export const HaDashboards = z.object({ dashboards: z.array(HaDashboard).max(HA_DASHBOARDS_MAX) });
+/**
+ * From 2.22 (`move-in.ts`): the Home Assistant dashboards people open first, so each finds their own start again.
+ * `yours`: the one the asker's own Home Assistant user opens first, by the Home Assistant person Bring in matched to
+ * them; `home`: the one Home Assistant opens first for everyone; `household`: every one someone on the Home box opens
+ * first, each once and in path order, never saying whose. Each names a dashboard `dashboards` lists: a person whose Home
+ * Assistant opens another page first (Energy, Map) has none here. `files` says whether they come from Home Assistant's
+ * folder (everyone's own choices) or only from the Home box's connection (Home Assistant's own and its user's).
+ */
+export const HaDashboardsRecommended = z.object({
+  yours: HaDashboardPath.nullable(),
+  home: HaDashboardPath.nullable(),
+  household: z.array(HaDashboardPath).max(HA_DASHBOARDS_MAX),
+  files: z.boolean(),
+});
+export type HaDashboardsRecommended = z.infer<typeof HaDashboardsRecommended>;
+
+export const HaDashboards = z.object({
+  dashboards: z.array(HaDashboard).max(HA_DASHBOARDS_MAX),
+  /**
+   * From 2.22: which of them people open first; null while the Home box knows nothing of it. Absent below 2.22
+   * (`answerForMinor`).
+   */
+  recommended: HaDashboardsRecommended.nullable().optional(),
+});
 export type HaDashboards = z.infer<typeof HaDashboards>;
+
+/**
+ * From 2.22: whose start the copy becomes as it is saved. `me`: the asker's own (as `dashboards.start.set`).
+ * `household`: a shared copy only: the start of everyone on the Home box whose Home Assistant opens that dashboard first
+ * (`HaDashboardsRecommended.household`) and who has chosen no start of their own here, the asker among them; it never
+ * says whose. Without it nobody's start changes.
+ */
+export const DASHBOARD_START_FOR = ['me', 'household'] as const;
+export const DashboardStartFor = z.enum(DASHBOARD_START_FOR);
+export type DashboardStartFor = z.infer<typeof DashboardStartFor>;
 
 /**
  * Bring in one Home Assistant dashboard: the Home box reads it (read only), translates it by fixed rules, and saves it
  * as its asker's (`madeBy: 'bring_in'`), named `name` or as Home Assistant titles it.
  */
-export const DashboardsBringInInput = z.strictObject({
-  dashboard: HaDashboardPath,
-  name: Name.optional(),
-  shared: z.boolean(),
-});
+export const DashboardsBringInInput = z
+  .strictObject({
+    dashboard: HaDashboardPath,
+    name: Name.optional(),
+    shared: z.boolean(),
+    /** From 2.22: whose start the copy becomes (`DashboardStartFor`); an asker below 2.22 can't send it (`readCall`). */
+    startFor: DashboardStartFor.optional(),
+  })
+  .refine((input) => input.startFor !== 'household' || input.shared, {
+    path: ['startFor'],
+    message: 'a household start is a shared dashboard',
+  });
 export type DashboardsBringInInput = z.infer<typeof DashboardsBringInInput>;
 
 /**
@@ -861,5 +903,7 @@ export const DashboardsBringInOutput = z.object({
   notCopied: z
     .array(z.object({ what: z.string().trim().min(1).max(120), why: DashboardNotCopiedWhy }))
     .max(DASHBOARD_NOT_COPIED_MAX),
+  /** From 2.22: the asker's own start dashboard after the call. Absent below 2.22 (`answerForMinor`). */
+  start: DashboardId.nullable().optional(),
 });
 export type DashboardsBringInOutput = z.infer<typeof DashboardsBringInOutput>;

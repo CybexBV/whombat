@@ -44,6 +44,7 @@ import {
   MOVE_AI_LIVE_EXAMPLES,
   MOVE_AI_REFUSED,
 } from './move-ai-examples.js';
+import { MOVE_IN_CALL_EXAMPLES, MOVE_IN_REFUSED } from './move-in-examples.js';
 import { PEOPLE_2_8_CALL_EXAMPLES, PEOPLE_2_8_REFUSED } from './people-2-8-examples.js';
 import {
   REMOTE_HELP_CALL_EXAMPLES,
@@ -140,6 +141,14 @@ export {
   PROPOSAL_IDS,
   PROPOSALS,
 } from './move-ai-examples.js';
+export {
+  MOVE_IN_CALL_EXAMPLES,
+  MOVE_IN_EXAMPLES,
+  MOVE_IN_KEYS,
+  MOVE_IN_OLDER_CALLS,
+  MOVE_IN_REFUSED,
+  MOVE_IN_ROWS,
+} from './move-in-examples.js';
 export {
   LIGHTS_OFF_EXAMPLES,
   MODE_STATES,
@@ -604,6 +613,7 @@ export const CALL_EXAMPLES = {
   },
   ...WORKSHOP_CALL_EXAMPLES,
   ...CONNECTOR_REPAIR_CALL_EXAMPLES,
+  ...MOVE_IN_CALL_EXAMPLES,
 } as const satisfies { [N in HomeCallName]: { input: unknown; output: unknown } };
 
 /** One of every reason a call gets no answer. */
@@ -1170,6 +1180,7 @@ export const REFUSED = [
   ...RULE_CHECK_REFUSED,
   ...WORKSHOP_REFUSED,
   ...CONNECTOR_REPAIR_REFUSED,
+  ...MOVE_IN_REFUSED,
 ] as const satisfies readonly { call: HomeCallName; input: unknown; why: string }[];
 
 /** 1.x's link `hello`, `ask` from a person and pairing start, which a 2.x side refuses. */

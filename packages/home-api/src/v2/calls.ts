@@ -19,7 +19,8 @@
  * Assistant: switching a rule on switches the automations and energy manager switches it takes over off there, and
  * switching it off or deleting it switches them on again (`rules.ts`); `migration.set` does the same for a room or the
  * energy manager at once (`migration.ts`). From 2.4 a Whombat also mints a token for a Home box in a Home Assistant its
- * connection reaches (`ha.handOver`), for its owner, and keeps nothing of it.
+ * connection reaches (`ha.handOver`), for its owner, and keeps nothing of it. From 2.22 the owner's `migration.control`
+ * switches a light through the Home box's own Home Assistant connection while compatibility is on (`move-in.ts`).
  *
  * The Home box reads Home Assistant itself, through a connection an admin gives it (`homeAssistant.set`), for Bring in
  * and Compare; no Whombat reads it for the Home box, so a home without one works the same. A zip of Home Assistant's
@@ -209,6 +210,16 @@ import {
   MoveAiStartInput,
 } from './move-ai.js';
 import {
+  HOME_MOVE_IN_MINOR,
+  MigrationCompatibilitySetInput,
+  MigrationControlInput,
+  MigrationControlOutput,
+  MigrationStatus,
+  MigrationStatusInput,
+  MoveInCompatibility,
+  migrationStatusNeed,
+} from './move-in.js';
+import {
   HOME_NOTIFY_MINOR,
   HomeNotifyNothing,
   NotifyDevicesOutput,
@@ -397,6 +408,11 @@ export const HOME_IMPORT_ZIP_MAX_BYTES = 256 * 1024 * 1024;
  * Assistant's configuration the admin's app sends after the call, as `chunk`s with the call's id, `bytes` long with this
  * `sha256`. From a zip the Home box opens only `configuration.yaml` (its `knx:` part and what that includes) and the
  * registries, never `secrets.yaml`, the login files or a `!secret`, and keeps nothing of it after the preview.
+ *
+ * From 2.22 (`move-in.ts`) a zip may say `combineLive`: Bring in reads the Home box's own connection too, and makes one
+ * preview of both: the connection's registries, states and automations, and the folder's YAML entities and the
+ * dashboards people open first. Without a working connection that is `home_assistant` `not_connected`. An asker below
+ * 2.22 can't send it (`readCall`).
  */
 export const ImportFrom = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('home_assistant') }),
@@ -404,6 +420,7 @@ export const ImportFrom = z.discriminatedUnion('kind', [
     kind: z.literal('zip'),
     bytes: z.number().int().min(22).max(HOME_IMPORT_ZIP_MAX_BYTES),
     sha256: z.string().regex(/^[0-9a-f]{64}$/),
+    combineLive: z.boolean().optional(),
   }),
 ]);
 export const ImportPreviewInput = z.object({ from: ImportFrom.default({ kind: 'home_assistant' }) });
@@ -874,6 +891,28 @@ export const HOME_CALLS = {
     ...admin,
     changes: 'home_records',
     since: MIGRATION,
+  },
+  /*
+   * From 2.22, the familiar move-in (`move-in.ts`): where each thing of the house stands, owners and admins (naming
+   * native values is the owner's); switching compatibility and controlling through it, the owner's.
+   */
+  'migration.status': {
+    ...read(MigrationStatusInput, MigrationStatus),
+    ...admin,
+    needFor: migrationStatusNeed,
+    since: HOME_MOVE_IN_MINOR,
+  },
+  'migration.compatibility': {
+    ...read(MigrationCompatibilitySetInput, MoveInCompatibility),
+    ...owner,
+    changes: 'home_records',
+    since: HOME_MOVE_IN_MINOR,
+  },
+  'migration.control': {
+    ...read(MigrationControlInput, MigrationControlOutput),
+    ...owner,
+    changes: 'devices',
+    since: HOME_MOVE_IN_MINOR,
   },
 
   /*

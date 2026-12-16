@@ -87,5 +87,11 @@ export {
  * `connectors.build.start`'s `reference`); and lets the owner repair a connector built on the Home box and roll it
  * back to a known-good version signed again (`connector-repair.ts`: `connectors.build.start`'s `repair`,
  * `connectors.repair`).
+ * 2.22 is the familiar move-in from Home Assistant (`move-in.ts`): `ha.dashboards` says which dashboards people open
+ * first and `dashboards.bringIn` can make the copy their start (`startFor`); Bring in reads the zip of Home Assistant's
+ * folder and the Home box's own connection in one preview (`combineLive`, the preview's `sources`); owners and admins
+ * see where each thing of the house stands, what keeps working without Home Assistant and what still blocks switching
+ * it off (`migration.status`); and the owner may switch lights Home can't reach itself through Home Assistant while the
+ * home moves (`migration.compatibility`, `migration.control`).
  */
-export const HOME_API: HomeApiVersion = { major: 2, minor: 21 };
+export const HOME_API: HomeApiVersion = { major: 2, minor: 22 };

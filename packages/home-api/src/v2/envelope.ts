@@ -22,6 +22,7 @@ import { HOME_DASHBOARD_LIGHTS_MINOR } from './dashboard-lights.js';
 import { HOME_DASHBOARD_PAGES_MINOR } from './dashboard-pages.js';
 import { type DashboardsSaveInput, dashboardFitsBefore216, dashboardFitsWhole } from './dashboards.js';
 import { HomeError } from './errors.js';
+import { HOME_MOVE_IN_MINOR } from './move-in.js';
 import { type HomeRole, type LinkJob, roleMay } from './people.js';
 import { HOME_RULE_CHECKS_MINOR } from './rule-checks.js';
 import {
@@ -120,6 +121,18 @@ export function readCall(
       return { ok: false, error: { code: 'invalid_input', paths: ['reference'] } };
     if (repair !== undefined && agreedMinor < HOME_CONNECTOR_REPAIR_MINOR)
       return { ok: false, error: { code: 'invalid_input', paths: ['repair'] } };
+  }
+  // Below 2.22 Bring in reads one source at a time, and a copy of a dashboard changes nobody's start.
+  if (call === 'import.preview' && agreedMinor < HOME_MOVE_IN_MINOR) {
+    const from = (parsed.data as { from?: { combineLive?: boolean } }).from;
+    if (from?.combineLive !== undefined) {
+      return { ok: false, error: { code: 'invalid_input', paths: ['from.combineLive'] } };
+    }
+  }
+  if (call === 'dashboards.bringIn' && agreedMinor < HOME_MOVE_IN_MINOR) {
+    if ((parsed.data as { startFor?: string }).startFor !== undefined) {
+      return { ok: false, error: { code: 'invalid_input', paths: ['startFor'] } };
+    }
   }
   return { ok: true, call, input: parsed.data };
 }
