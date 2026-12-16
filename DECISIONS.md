@@ -635,6 +635,7 @@ decision gets a row in the section it belongs to.
 | PPL-23 | A project the person starred always shows on All projects, never folded, after the busy ones and in the sidebar. (`projects-place.md`) |
 | PPL-24…PPL-26 | A visit to Projects brings a briefing and decisions. Each project orders its ideas and keeps editable memory from the owner’s words. (`projects-place.md`) |
 | PPL-27…PPL-29 | Project queues start only approved plans during local hours. Dusty can propose a schedule. Suggestions and delivery history come from records. (`projects-place.md`) |
+| PPL-30…PPL-33 | Each project has a goal, prerequisites and a health summary. The owner can ask for a morning briefing in private Chat. (`projects-place.md`) |
 | CM-01…CM-13 | A live council's or checklist's card moves to its thread's end with its next news. (`card-moves.md`) |
 | CTC-01…CTC-17 | Chat rows, threads and cards follow the final design. (`chat-threads-cards.md`) |
 | AGH-* | **The agent's `gh` is run by Whombat for it**; the token never reaches the agent. (`agent-gh.md`) |

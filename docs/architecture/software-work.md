@@ -203,12 +203,25 @@ Whombat with a T3 Code connection does this for its own jobs, over its own sign-
   It also checks up to twelve changed threads per connection from the newest sixty, including stopped plans. The
   refreshed list points to the projects waiting on the owner. Opening a decision reads the project and uses its
   existing Inbox and thread actions. The sidebar, prefetch and polling leave the marker alone.
+- **Morning briefings** (`code-projects/morning.ts`) are optional. The owner picks a local hour in All projects
+  (`codeProjects.morning`). The project watcher uses a daily cutoff separate from visits, and sends a summary to
+  the owner’s private Chat only when there is news or something waiting on them.
+- **Project health** (`code-projects/health.ts`) gives the overview and project page a status with a reason.
+  Both use the box’s calendar day, decisions, activity and prerequisites. The overview checks prerequisite states
+  in a single batch across projects. An unresolved goal, blocked work or overdue work stays visible even on a
+  quiet project. The display makes no prediction about how much work is left.
 - **The roadmap** (`code-projects/board.ts`, `management.ts`) places the project chat’s open ideas in the person's
   order. Started and finished projects leave the idea list. The `management` column on `code_projects` keeps the
-  order, memory, queue rules and approvals behind one revision. Edits lock the project, check that revision and
+  order, prerequisites, goal, memory, queue rules and approvals behind one revision. Edits lock the project, check that revision and
   sign the action without the content of private notes. `codeProjects.get` carries a display copy of the board,
   with queue membership checked against the current draft. Suggestions and shipping history come from local
   records (`code-projects/insights.ts`). Discussing a suggestion or reporting a problem starts in project chat.
+  An idea may depend on other ideas or active work in that chat. Editing its prerequisites withdraws queue
+  consent. Starting by hand or from the queue requires completed prerequisites. A blocked idea can wait in
+  the queue while independent work starts.
+- **Project goals** describe an outcome, optional success criteria and an optional local due date. The owner
+  chooses when the goal is met. Dusty gets the goal as quoted background for planning and approved builds.
+  It gives no authority to reorder or start work.
 - **Project memory** keeps the purpose, audience, priorities, decisions and rejected directions for one code
   project. The person can edit the document. In a project chat the agent's `project_memory_update` checks the
   owner’s words against the message that started the turn. Project context treats these notes as data.
