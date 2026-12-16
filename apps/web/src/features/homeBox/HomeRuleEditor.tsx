@@ -3,7 +3,8 @@
  * docs/decisions/home.md HOM-185, HOM-186). An automation is edited on its own page: a name, When, Only if, Do and an
  * optional Undo later, each part in plain words with pickers by room, while the Home box reads the form as it changes
  * (`rules.draft`) and answers its sentence and what it would set, or why it can't. Save confirms that draft. A scene is
- * edited in a dialog from a room's Scenes card. Only owners and admins of a Home box at 2.1 see either.
+ * edited in a dialog from a room's Scenes card. Only owners and admins of a Home box at 2.1 see either. From 2.21 an
+ * automation also picks the home's helpers and events, here on the home network or the box's own Link; a scene never.
  */
 
 import { Link, useNavigate } from '@tanstack/react-router';
@@ -53,6 +54,7 @@ import { useToast } from '../../components/Toast';
 import { useLocaleWords } from '../../i18n/words';
 import c from './HomeControls.module.css';
 import e from './HomeRuleEditor.module.css';
+import { RuleEventNote, useRuleEditorChoices, useRuleEventNotes } from './HomeRuleEditorChoices';
 import {
   type EW,
   IconAct,
@@ -89,7 +91,8 @@ export function RuleEditorPage({
   const r = useHomeRulesHere();
   const w = useLocaleWords(homeRuleEditorWords);
   const detail = useHomeRule(r?.app ?? null, rule, !!r && rule !== null);
-  const choices = useEditorChoices();
+  const { choices, values } = useRuleEditorChoices(useEditorChoices(), w);
+  const notes = useRuleEventNotes(values, rule, w);
   if (!r) return null;
   const back = rule ? homeRulePath(r.base, rule) : `${r.base}/automations`;
   const head = (title: string) => (
@@ -148,14 +151,16 @@ export function RuleEditorPage({
       <div className={styles.body}>
         {banner}
         {form ? (
-          <RuleEditor
-            key={d?.changed.at ?? 'new'}
-            initial={form}
-            rule={rule}
-            choices={choices}
-            back={back}
-            w={w}
-          />
+          <RuleEventNote.Provider value={notes}>
+            <RuleEditor
+              key={d?.changed.at ?? 'new'}
+              initial={form}
+              rule={rule}
+              choices={choices}
+              back={back}
+              w={w}
+            />
+          </RuleEventNote.Provider>
         ) : (
           <section className={styles.card}>
             <div className={styles.notice}>

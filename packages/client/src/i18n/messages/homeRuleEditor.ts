@@ -202,6 +202,8 @@ export const HOME_RULE_EDITOR_WORDS = treeCatalogs(
       pick_mode: 'Choose at least one mode.',
       title: 'Give it a title of at most 80 characters.',
       message: 'Write a message of at most 200 characters.',
+      event_hold: 'An event lasts only a moment, so it can’t wait for it to last. Set the minutes to 0.',
+      not_for_scenes: 'A scene sets devices only. An automation can set this.',
     },
     preview: {
       title: 'How the Home box reads it',
@@ -261,6 +263,33 @@ export const HOME_RULE_EDITOR_WORDS = treeCatalogs(
       },
       deleteYes: 'Delete',
       deleteFailed: 'Couldn’t delete it. Try again.',
+    },
+    workshop: {
+      helpers: 'Helpers',
+      events: 'Events',
+      someHelper: 'Helper · {word}',
+      someEvent: 'Event · {word}',
+      timer: {
+        idle: 'Stopped',
+        active: 'Running',
+        paused: 'Paused',
+        finished: 'Finished',
+      },
+      text: {
+        empty: 'Empty',
+        custom: 'Own text',
+      },
+      event: {
+        received: 'Received',
+        idle: 'Waiting',
+      },
+      note: {
+        off: 'Nobody may hear “{source}” now, so it reaches no automation.',
+        not_permitted:
+          '“{source}” reaches only the automations the owner lets hear it, and this isn’t one yet.',
+        new: 'Once it’s saved, the owner chooses whether this automation hears “{source}”.',
+        not_ready: '“{source}” can’t pass anything on right now.',
+      },
     },
   },
   {
@@ -461,6 +490,9 @@ export const HOME_RULE_EDITOR_WORDS = treeCatalogs(
       pick_mode: 'Kies minstens één modus.',
       title: 'Geef het een titel van hooguit 80 tekens.',
       message: 'Schrijf een bericht van hooguit 200 tekens.',
+      event_hold:
+        'Een gebeurtenis duurt maar even, dus hij kan niet wachten tot die blijft. Zet de minuten op 0.',
+      not_for_scenes: 'Een scène stelt alleen apparaten in. Een automatisering kan dit wel.',
     },
     preview: {
       title: 'Zo leest de Home-box hem',
@@ -521,6 +553,33 @@ export const HOME_RULE_EDITOR_WORDS = treeCatalogs(
       },
       deleteYes: 'Verwijder',
       deleteFailed: 'Kon hem niet verwijderen. Probeer het opnieuw.',
+    },
+    workshop: {
+      helpers: 'Hulpwaarden',
+      events: 'Gebeurtenissen',
+      someHelper: 'Hulpwaarde · {word}',
+      someEvent: 'Gebeurtenis · {word}',
+      timer: {
+        idle: 'Gestopt',
+        active: 'Loopt',
+        paused: 'Gepauzeerd',
+        finished: 'Afgelopen',
+      },
+      text: {
+        empty: 'Leeg',
+        custom: 'Eigen tekst',
+      },
+      event: {
+        received: 'Ontvangen',
+        idle: 'Wacht',
+      },
+      note: {
+        off: 'Niemand mag “{source}” nu horen, dus het bereikt geen automatisering.',
+        not_permitted:
+          'Alleen de automatiseringen die de eigenaar kiest horen “{source}”, en deze hoort daar nog niet bij.',
+        new: 'Als hij bewaard is, kiest de eigenaar of deze automatisering “{source}” hoort.',
+        not_ready: '“{source}” kan nu niets doorgeven.',
+      },
     },
   },
 );

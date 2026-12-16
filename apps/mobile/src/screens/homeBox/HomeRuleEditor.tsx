@@ -5,7 +5,8 @@
  * the Home box reads the form as it changes (`rules.draft`) and answers its sentence and what it would set, or why it
  * can't. Save confirms that draft. A scene is edited on a page of its own from a room's Scenes card. The form, its
  * checks and the words are `@whombat/client/home-box`'s, shared with the web; only owners and admins of a Home box at
- * 2.1 reach either page.
+ * 2.1 reach either page. From 2.21 an automation also picks the home's helpers and events, here on the home network or
+ * the box's own Link; a scene never.
  */
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import {
@@ -53,6 +54,7 @@ import { useTheme } from '../../theme/theme';
 import { FormField } from '../../ui/formField';
 import { Plus, X } from '../../ui/icons';
 import { Touchable } from '../../ui/Touchable';
+import { RuleEventNote, useRuleEditorChoices, useRuleEventNotes } from './HomeRuleEditorChoices';
 import {
   EditorPage,
   type EW,
@@ -88,7 +90,8 @@ export function HomeRuleEditScreen({ navigation, route }: RuleProps) {
   const rules = useHomeRulesHere();
   const rule = route.params?.rule ?? null;
   const detail = useHomeRule(rules?.app ?? null, rule, !!rules && rule !== null);
-  const choices = useHomeEditorChoices(rules);
+  const { choices, values } = useRuleEditorChoices(rules, useHomeEditorChoices(rules), rawLocale);
+  const notes = useRuleEventNotes(values, rule, rawLocale);
   const goBack = () => (navigation.canGoBack() ? navigation.goBack() : navigation.navigate('Tabs'));
   const d = rule ? (detail.data ?? null) : null;
   const back = route.params?.back ?? (d ? d.name : w.rule.back);
@@ -107,24 +110,26 @@ export function HomeRuleEditScreen({ navigation, route }: RuleProps) {
   const form = d ? homeRuleFormOf(d) : homeNewRuleForm();
   if (!form) return page(<Notice text={w.rule.program} />);
   return page(
-    <RuleForm
-      key={d?.changed.at ?? 'new'}
-      initial={form}
-      rule={rule}
-      choices={choices}
-      locale={rawLocale}
-      w={w}
-      onCancel={goBack}
-      onSaved={(saved) =>
-        rule
-          ? goBack()
-          : navigation.replace('HomeRule', {
-              rule: saved,
-              ...(route.params?.back !== undefined && { back: route.params.back }),
-              ...(route.params?.homeBox !== undefined && { homeBox: route.params.homeBox }),
-            })
-      }
-    />,
+    <RuleEventNote.Provider value={notes}>
+      <RuleForm
+        key={d?.changed.at ?? 'new'}
+        initial={form}
+        rule={rule}
+        choices={choices}
+        locale={rawLocale}
+        w={w}
+        onCancel={goBack}
+        onSaved={(saved) =>
+          rule
+            ? goBack()
+            : navigation.replace('HomeRule', {
+                rule: saved,
+                ...(route.params?.back !== undefined && { back: route.params.back }),
+                ...(route.params?.homeBox !== undefined && { homeBox: route.params.homeBox }),
+              })
+        }
+      />
+    </RuleEventNote.Provider>,
   );
 }
 

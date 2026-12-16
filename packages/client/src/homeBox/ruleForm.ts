@@ -7,6 +7,11 @@
  * Each part of a rule is one of a few kinds (`homeRuleKinds`): those of 2.1, and from 2.8 the home's mode, who is
  * home and phone messages. A new kind of the contract is one more entry in its list, its blank form and its two
  * mappings, and the editors offer it as one more option where the Home box speaks it.
+ *
+ * From 2.21 an automation also reads helpers (`helper.<word>`) and event sources (`event.<word>`) with the value
+ * triggers, conditions and steps it already has. They are no devices: the automation editor adds them to its choices
+ * (`ruleWorkshopChoices.ts`), the scene editor never does, nothing sets an event, and an event lasts only a moment, so
+ * a start never waits for one to last.
  */
 import {
   type ControlValue,
@@ -17,6 +22,8 @@ import {
   type ValueRange,
 } from '@whombat/home-api';
 import {
+  EVENT_DEVICE,
+  HELPER_DEVICE,
   HOME_RULES_PEOPLE_MINOR,
   type HomeCallInput,
   PLACE_MODES,
@@ -60,7 +67,20 @@ export interface HomeEditorValue {
   range: ValueRange | null;
   /** Whether a step may set it. */
   writable: boolean;
+  /**
+   * What a test reads it as, where that differs from what it can be set to: a helper's or an event's own shape (a
+   * timer reads `finished`, which nobody sets). Absent for a device's value, whose range or reading says it.
+   */
+  reads?: HomeValueReads;
 }
+
+/** What a value reads as for a test: a number in a unit, on or off, open or closed, or one of a few states. */
+export type HomeValueReads =
+  | { kind: 'number'; unit: string }
+  | { kind: 'on' }
+  | { kind: 'open' }
+  /** `said`: the words its own states read as, where they aren't a device's (a timer's, an event's). */
+  | { kind: 'state'; states: readonly string[]; said?: Readonly<Record<string, string>> };
 
 export interface HomeEditorDevice {
   id: string;
@@ -95,6 +115,27 @@ export interface HomeEditorChoices {
   person(id: string): HomeEditorPerson | null;
   device(id: string): HomeEditorDevice | null;
   value(id: string): HomeEditorValue | null;
+  /**
+   * The automation editor's own groups after the rooms (from 2.21: helpers and event sources), by the part that may
+   * use them: a start, a condition or a step. Absent from the choices the scene editor and the routine request read.
+   */
+  more?: Readonly<Record<HomeEditorUse, readonly HomeEditorRoom[]>>;
+}
+
+/** Where a value is picked: a start reads it, a condition reads it, a step sets it. */
+export type HomeEditorUse = 'when' | 'read' | 'set';
+
+/** Whether a value is a helper's (`helper.<word>`) or an event source's (`event.<word>`): never a device's. */
+export function homeHelperValue(id: string | null | undefined): boolean {
+  return !!id && id.startsWith(`${HELPER_DEVICE}.`);
+}
+export function homeEventValue(id: string | null | undefined): boolean {
+  return !!id && id.startsWith(`${EVENT_DEVICE}.`);
+}
+
+/** Whether a start may wait for its value to last (`for`): an event lasts only a moment, so never for one. */
+export function homeValueHolds(id: string | null | undefined): boolean {
+  return !homeEventValue(id);
 }
 
 type DeviceLike = Pick<DeviceRow, 'id' | 'name' | 'room' | 'roomName' | 'main' | 'more'> & {
@@ -162,10 +203,13 @@ export function homeEditorChoices(
   };
 }
 
-/** The rooms with only the values a part may use: those a test can read (`read`), or those a step may set (`set`). */
-export function homeEditorRooms(choices: HomeEditorChoices, use: 'read' | 'set'): HomeEditorRoom[] {
+/**
+ * The rooms with only the values a part may use: those a test can read (a start's `when`, a condition's `read`), or
+ * those a step may set (`set`); then the automation editor's own groups for that part, when it has them.
+ */
+export function homeEditorRooms(choices: HomeEditorChoices, use: HomeEditorUse): HomeEditorRoom[] {
   const keep = (v: HomeEditorValue) => (use === 'set' ? v.writable : homeTestsFor(v).length > 0);
-  return choices.rooms
+  const rooms = choices.rooms
     .map((r) => ({
       ...r,
       devices: r.devices
@@ -173,15 +217,18 @@ export function homeEditorRooms(choices: HomeEditorChoices, use: 'read' | 'set')
         .filter((d) => d.values.length > 0),
     }))
     .filter((r) => r.devices.length > 0);
+  return [...rooms, ...(choices.more?.[use] ?? [])];
 }
 
 /* Tests on a value ----------------------------------------------------------------------------------------------- */
 
 export type HomeTestKind = ValueTest['is'];
 
+type Readable = Pick<HomeEditorValue, 'reading' | 'range' | 'reads'>;
+
 /** The tests a value can take, from what it reads or can hold: above or below a number, on, open, someone there, a state. */
-export function homeTestsFor(value: Pick<HomeEditorValue, 'reading' | 'range'>): HomeTestKind[] {
-  const kind = value.range?.kind ?? value.reading?.kind ?? null;
+export function homeTestsFor(value: Readable): HomeTestKind[] {
+  const kind = value.reads?.kind ?? value.range?.kind ?? value.reading?.kind ?? null;
   switch (kind) {
     case 'number':
       return ['above', 'below'];
@@ -198,11 +245,20 @@ export function homeTestsFor(value: Pick<HomeEditorValue, 'reading' | 'range'>):
   }
 }
 
-/** The states a value may be in, for a state test: its range's, else the one it reads now. */
-export function homeStatesOf(value: Pick<HomeEditorValue, 'reading' | 'range'>): string[] {
+/** The states a value may be in, for a state test: what it reads as, its range's, else the one it reads now. */
+export function homeStatesOf(value: Readable): string[] {
+  if (value.reads?.kind === 'state') return [...value.reads.states];
   if (value.range?.kind === 'state') return [...value.range.states];
   if (value.reading?.kind === 'state') return [value.reading.state];
   return [];
+}
+
+/** The unit a number test is in, beside its field; empty when it has none. */
+export function homeTestUnit(value: Readable): string {
+  if (value.reads?.kind === 'number') return value.reads.unit;
+  if (value.range?.kind === 'number') return value.range.unit;
+  if (value.reading?.kind === 'number') return value.reading.unit;
+  return '';
 }
 
 /** A test's form: a number may be empty while the person types. */
@@ -211,7 +267,7 @@ export type HomeTestForm =
   | Exclude<ValueTest, { is: 'above' | 'below' }>;
 
 /** A first test for a value: the first it can take, at what it reads now. */
-export function homeBlankTest(value: Pick<HomeEditorValue, 'reading' | 'range'>): HomeTestForm | null {
+export function homeBlankTest(value: Readable): HomeTestForm | null {
   const kind = homeTestsFor(value)[0];
   return kind ? homeTestOfKind(kind, value) : null;
 }
@@ -219,7 +275,7 @@ export function homeBlankTest(value: Pick<HomeEditorValue, 'reading' | 'range'>)
 /** A test of a kind for a value, keeping a number it may already have. */
 export function homeTestOfKind(
   kind: HomeTestKind,
-  value: Pick<HomeEditorValue, 'reading' | 'range'>,
+  value: Readable,
   before?: HomeTestForm | null,
 ): HomeTestForm {
   switch (kind) {
@@ -538,7 +594,9 @@ export type HomeFormWhy =
   | 'pick_people'
   | 'pick_mode'
   | 'title'
-  | 'message';
+  | 'message'
+  | 'event_hold'
+  | 'not_for_scenes';
 
 export interface HomeFormProblem {
   at: string;
@@ -606,6 +664,11 @@ function whenInput(
       const test = testInput(w.test, w.value, at, problems, choices);
       if (w.forSeconds !== null && (!whole(w.forSeconds) || w.forSeconds < 0 || w.forSeconds > 86_400)) {
         problems.push({ at, why: 'minutes' });
+        return null;
+      }
+      // An event lasts only a moment: a start that waits for it to last would never come.
+      if (w.forSeconds && !homeValueHolds(w.value)) {
+        problems.push({ at, why: 'event_hold' });
         return null;
       }
       if (!test || !w.value) return null;
@@ -709,15 +772,27 @@ function ifInput(
   return of.every((x) => x !== null) ? { if: 'any', of: of as Exclude<RuleIf, { if: 'any' }>[] } : null;
 }
 
-/** A value a step or a scene sets, checked against the value's own range when the editor knows it. */
+/**
+ * A value a step or a scene sets, checked against the value's own range when the editor knows it. Nothing sets an
+ * event, and a scene sets only devices: a helper is set by an automation's step.
+ */
 function setInput(
   s: { device: string | null; control: string | null; value: ControlValue | null },
   at: string,
   problems: HomeFormProblem[],
   choices?: HomeEditorChoices,
+  scene = false,
 ): { device: string; control: string; value: ControlValue } | null {
   if (!s.device || !s.control) {
     problems.push({ at, why: 'pick_device' });
+    return null;
+  }
+  if (scene && (s.device === HELPER_DEVICE || s.device === EVENT_DEVICE)) {
+    problems.push({ at, why: 'not_for_scenes' });
+    return null;
+  }
+  if (s.device === EVENT_DEVICE) {
+    problems.push({ at, why: 'read_only' });
     return null;
   }
   if (s.value === null || (typeof s.value === 'number' && !Number.isFinite(s.value))) {
@@ -879,7 +954,7 @@ export function homeControlValueOf(reading: Reading | null, range: ValueRange): 
 }
 
 /** A first value for a step that sets this value: what it reads now, else on, open, the range's lowest or first state. */
-export function homeDefaultSetValue(value: Pick<HomeEditorValue, 'reading' | 'range'>): ControlValue | null {
+export function homeDefaultSetValue(value: Readable): ControlValue | null {
   const range = value.range;
   if (!range) return null;
   const now = homeControlValueOf(value.reading, range);
@@ -931,7 +1006,7 @@ export function homeSceneSetsNow(choices: HomeEditorChoices, room: string | null
     if (room !== null && r.id !== room) continue;
     for (const d of r.devices)
       for (const v of d.values) {
-        if (!v.writable || !v.range) continue;
+        if (!v.writable || !v.range || homeHelperValue(v.id) || homeEventValue(v.id)) continue;
         const value = homeControlValueOf(v.reading, v.range);
         if (value === null) continue;
         out.push({ device: d.id, control: v.word, value });
@@ -952,7 +1027,7 @@ export function homeSceneInput(
   if (form.sets.length > SCENE_SETS_MAX) problems.push({ at: 'sets', why: 'too_many' });
   const seen = new Set<string>();
   const sets = form.sets.flatMap((s, n) => {
-    const set = setInput(s, `sets.${n}`, problems, options.choices);
+    const set = setInput(s, `sets.${n}`, problems, options.choices, true);
     if (!set) return [];
     const key = `${set.device}.${set.control}`;
     if (seen.has(key)) {
