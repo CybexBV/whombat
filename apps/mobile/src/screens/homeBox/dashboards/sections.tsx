@@ -954,7 +954,11 @@ function LightsTop({
   const title = section.title ?? ctx.w.room.lights;
   return (
     <>
-      <DashLabel right={section.count ?? null}>{title}</DashLabel>
+      <DashLabel
+        right={section.lights.some((l) => viaHomeAssistant(ctx, l)) ? null : (section.count ?? null)}
+      >
+        {title}
+      </DashLabel>
       {section.all ? <AllLightsCard all={section.all} sectionKey={section.key} ctx={ctx} /> : null}
     </>
   );

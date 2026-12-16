@@ -17,6 +17,7 @@ import { useHomeDashboardAct } from './dashboardsReact';
 import { createFakeHomeApp } from './fake';
 import { createFakeMoveIn, FAKE_MOVE_IN_KEYS } from './fakeMoveIn';
 import { applyHomeLiveMessage } from './live';
+import { homeMoveInLight } from './moveInLight';
 import {
   runHomeMoveInStarts,
   useHomeMoveInCompatibility,
@@ -286,6 +287,61 @@ describe('a dashboard’s taps while the home moves', () => {
     });
     expect(sent.filter((s) => s.call === 'control')).toHaveLength(1);
     expect(sent.some((s) => s.call === 'migration.control')).toBe(false);
+  });
+
+  it('dims a dashboard-only lamp from its power row and refreshes the command evidence', async () => {
+    const ref = 'move-0123456789abcdef01234567.on';
+    const level = 'move-0123456789abcdef01234567.level';
+    const key = 'mk_hallpendantaaaaa';
+    ROWS.push(
+      MoveInRow.parse({ ...MOVE_IN_ROWS.connected, key, native: null, dashboardValues: [ref, level] }),
+    );
+    try {
+      const { app, sent } = stub(async (input) => ({
+        outcome: 'confirmed',
+        request: input.request,
+        key,
+        reading: { kind: 'number', value: 60, unit: '%' },
+        at: STATUS.checked,
+        again: false,
+      }));
+      const { wrapper } = wrapperOf();
+      const hook = renderHook(
+        () => {
+          const moveIn = useHomeMoveInTaps(app, [ref], 'owner');
+          const moved = homeMoveInLight(
+            {
+              key: ref,
+              name: 'Hall',
+              room: null,
+              on: false,
+              level: null,
+              dimmable: false,
+              dim: null,
+              switch: null,
+              state: '',
+            },
+            moveIn?.rows.get(ref),
+          );
+          return { target: moved?.light.dim, ...useHomeDashboardAct(app, undefined, moveIn) };
+        },
+        { wrapper },
+      );
+      await waitFor(() => expect(hook.result.current.target?.value).toBe(level));
+      const target = hook.result.current.target;
+      if (!target) throw new Error('missing dimmer');
+      const reads = () => sent.filter((s) => s.call === 'migration.status').length;
+      const before = reads();
+      await act(() => hook.result.current.act(ref, { kind: 'control', target, value: 60 }));
+      expect(sent.filter((s) => s.call === 'migration.control').map((s) => s.input)).toMatchObject([
+        { key, set: { control: 'brightness', percent: 60 } },
+      ]);
+      expect(sent.some((s) => s.call === 'control')).toBe(false);
+      await waitFor(() => expect(reads()).toBeGreaterThan(before));
+      hook.unmount();
+    } finally {
+      ROWS.pop();
+    }
   });
 
   it('never sends a brought-in light’s dashboard reference itself, with or without its row', async () => {

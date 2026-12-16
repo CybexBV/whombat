@@ -80,7 +80,7 @@ export function MoveInLightCard({
         </View>
       </View>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7 }} testID={`dash-move-via-${l.key}`}>
-        <BrandMark mark="homeassistant" size={13} />
+        {moved.throughHomeAssistant ? <BrandMark mark="homeassistant" size={13} /> : null}
         <Text size={12.5} lh={1.4} color={theme.colors.ink2} style={{ flex: 1 }}>
           {moved.via}
         </Text>

@@ -373,7 +373,7 @@ function Section({ section, ctx }: { section: DashSectionView; ctx: DashCtx }) {
     case 'lights':
       return (
         <>
-          {label(w.room.lights, section.count)}
+          {label(w.room.lights, section.lights.some((l) => movedLight(ctx, l)) ? null : section.count)}
           {section.all ? <AllLightsCard all={section.all} sectionKey={section.key} ctx={ctx} /> : null}
           <div className={s.lgrid}>
             {section.lights.map((l) => (

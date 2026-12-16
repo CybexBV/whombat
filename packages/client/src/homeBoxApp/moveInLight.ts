@@ -13,7 +13,7 @@ export function homeMoveInLight(
   light: DashLightView,
   row: MoveInRow | undefined,
   o: HomeViewOptions = {},
-): { light: DashLightView; via: string } | null {
+): { light: DashLightView; via: string; throughHomeAssistant: boolean } | null {
   const ref = isMoveDashboardValue(light.key);
   if (!ref && !row?.controls.some((c) => c.via === 'home_assistant')) return null;
   const w = homeMoveInWords(o.locale).status;
@@ -38,6 +38,7 @@ export function homeMoveInLight(
       dim: target,
       dimmable: !!target,
     },
+    throughHomeAssistant: route?.via === 'home_assistant',
     via: route ? w.control[route.via] : reason ? w.reasons[reason] : w.control.notNow,
   };
 }

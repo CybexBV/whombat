@@ -274,9 +274,7 @@ function Dashboard({
       const note = homeMoveInPressNote(press, o);
       if (note) showToast(note);
     }
-    // A light Home Assistant switched shows its row's last reading: read the rows again to show the confirmed one.
-    if (press.state !== 'sending' && taps?.rows.has(press.key)) taps.stale();
-  }, [press, w, o, taps]);
+  }, [press, w, o]);
   const rows = useMemo(() => dashRows(sections), [sections]);
 
   const current = page?.key ?? '';

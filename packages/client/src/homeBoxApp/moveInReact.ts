@@ -11,6 +11,7 @@ import {
   type DashboardsList,
   type HaDashboards,
   type HomeRole,
+  isMoveDashboardValue,
   MIGRATION_STATUS_PAGE_MIN,
   type MigrationControlInput,
   type MigrationControlOutput,
@@ -243,7 +244,7 @@ export interface HomeMoveInTaps {
   readonly rows: ReadonlyMap<string, MoveInRow>;
   /** How a tap setting `value` on this native value goes, once the page's rows are read. */
   route(value: string, set: ControlValue): Promise<HomeMoveInTap>;
-  /** A refusal said the rows changed (`native`, `unknown_key`): read them again for the next tap. */
+  /** Refresh local evidence and routing after a command. */
   stale(): void;
 }
 
@@ -313,7 +314,12 @@ export function useHomeMoveInTaps(
     return {
       rows: homeMoveInRowsByValue(shown),
       async route(value, set) {
-        const chunk = chunks.find((c) => c.includes(value));
+        // An imported lamp has only its power reference on the page. Its status row supplies
+        // the dimmer. Locate that page, then still require the exact level id on the fresh row.
+        const power =
+          isMoveDashboardValue(value) && value.endsWith('.level') ? value.replace(/\.level$/, '.on') : null;
+        const chunk =
+          chunks.find((c) => c.includes(value)) ?? (power && chunks.find((c) => c.includes(power)));
         // Rows unknown: a native value is Home's own, as before the move-in; a dashboard reference goes nowhere.
         if (!chunk) return homeMoveInTap(null, set, role, value);
         let status: MigrationStatus;

@@ -423,18 +423,12 @@ export function useHomeDashboardAct(
             const error = homeAppError(e);
             if (!error || error.code === 'unreachable') return 'unconfirmed';
             throw e;
+          } finally {
+            // A tap is short-lived evidence on the box, never a live dashboard reading.
+            routes?.stale();
           }
           if (out.outcome === 'unconfirmed') return 'unconfirmed';
-          if (out.outcome === 'refused') {
-            routes?.stale();
-            return { refused: out.why };
-          }
-          const fits =
-            out.reading &&
-            ((tap.set.control === 'power' && out.reading.kind === 'on') ||
-              (tap.set.control === 'brightness' && out.reading.kind === 'number'));
-          if (fits && out.reading)
-            patchDashboardReadings(qc, [{ value: target.value, reading: out.reading }]);
+          if (out.outcome === 'refused') return { refused: out.why };
           return 'done';
         }
         const to = tap.value && tap.value !== target.value ? homeMoveInTarget(tap.value) : target;
@@ -444,6 +438,10 @@ export function useHomeDashboardAct(
         const out = (await once(() =>
           current.call('control', { device: to.device, control: to.control, value, request }),
         )) as { value: string; reading: Reading | null };
+        if (isMoveDashboardValue(target.value)) {
+          routes?.stale();
+          readAgain(qc, 'dashboard');
+        }
         if (out.reading) patchDashboardReadings(qc, [{ value: out.value, reading: out.reading }]);
         return 'done';
       };
