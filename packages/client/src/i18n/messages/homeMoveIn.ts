@@ -164,7 +164,7 @@ export const HOME_MOVE_IN_WORDS = treeCatalogs(
       stateLines: {
         native: 'Home reaches it itself.',
         connected:
-          'Home knows it from Bring in. A switch can go through Home Assistant; Home doesn’t keep reading it there.',
+          'Home imported it and can switch it through Home Assistant. It doesn’t monitor changes there.',
         read_only: 'Home knows it from Bring in, but can’t switch it from here.',
         attention: 'Home can’t use it yet.',
       },
@@ -173,7 +173,7 @@ export const HOME_MOVE_IN_WORDS = treeCatalogs(
         through_home_assistant: 'Only Home Assistant reaches it.',
         cloud: 'It goes through a cloud service.',
         yaml_only: 'It’s set up in Home Assistant’s YAML.',
-        control_supported: 'Its power and brightness can go through Home Assistant.',
+        control_supported: 'Home Assistant can switch this light.',
         control_unsupported: 'Home can’t switch this through Home Assistant.',
         safety: 'It opens or secures the home, so Home never switches it through Home Assistant.',
         sensor_only: 'There’s nothing to switch.',
@@ -183,7 +183,7 @@ export const HOME_MOVE_IN_WORDS = treeCatalogs(
         no_match: 'Nothing in Home stands for it yet.',
         differs: 'Home’s reading differs from what Home Assistant last said.',
         review_open: 'A guess Bring in made about it waits for a check.',
-        native_possible: 'Home found it on the network and can reach it itself.',
+        native_possible: 'Home found it on the network. Add it to connect directly.',
         connector_possible: 'A connector could reach it.',
       },
       without: {
@@ -193,7 +193,7 @@ export const HOME_MOVE_IN_WORDS = treeCatalogs(
       },
       reading: {
         home: 'Read by Home itself {when}',
-        home_assistant: 'From Home Assistant {when}; it may have changed since',
+        home_assistant: 'From Home Assistant {when}. It may have changed since.',
         none: 'No reading yet',
       },
       control: {
@@ -424,7 +424,7 @@ export const HOME_MOVE_IN_WORDS = treeCatalogs(
       stateLines: {
         native: 'Thuis bereikt het zelf.',
         connected:
-          'Thuis kent het van het binnenhalen. Schakelen kan via Home Assistant; Thuis leest het daar niet steeds opnieuw.',
+          'Thuis heeft dit binnengehaald en kan het via Home Assistant schakelen. Thuis volgt daar geen wijzigingen.',
         read_only: 'Thuis kent het van het binnenhalen, maar kan het hier niet schakelen.',
         attention: 'Thuis kan het nog niet gebruiken.',
       },
@@ -433,7 +433,7 @@ export const HOME_MOVE_IN_WORDS = treeCatalogs(
         through_home_assistant: 'Alleen Home Assistant bereikt het.',
         cloud: 'Het gaat via een clouddienst.',
         yaml_only: 'Het is ingesteld in de YAML van Home Assistant.',
-        control_supported: 'Aan, uit en helderheid kunnen via Home Assistant.',
+        control_supported: 'Home Assistant kan deze lamp schakelen.',
         control_unsupported: 'Thuis kan dit niet via Home Assistant schakelen.',
         safety: 'Het opent of beveiligt het huis, dus Thuis schakelt het nooit via Home Assistant.',
         sensor_only: 'Er is niets te schakelen.',
@@ -444,7 +444,7 @@ export const HOME_MOVE_IN_WORDS = treeCatalogs(
         no_match: 'Er staat nog niets in Thuis voor.',
         differs: 'De meting van Thuis wijkt af van wat Home Assistant het laatst zei.',
         review_open: 'Een gok die Binnenhalen erover maakte, wacht op controle.',
-        native_possible: 'Thuis vond het op het netwerk en kan het zelf bereiken.',
+        native_possible: 'Thuis vond het op het netwerk. Voeg het toe om rechtstreeks verbinding te maken.',
         connector_possible: 'Een connector zou het kunnen bereiken.',
       },
       without: {
@@ -454,7 +454,7 @@ export const HOME_MOVE_IN_WORDS = treeCatalogs(
       },
       reading: {
         home: 'Zelf gelezen door Thuis {when}',
-        home_assistant: 'Van Home Assistant {when}; het kan sindsdien veranderd zijn',
+        home_assistant: 'Van Home Assistant {when}. Het kan sindsdien veranderd zijn.',
         none: 'Nog geen meting',
       },
       control: {

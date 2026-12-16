@@ -360,7 +360,7 @@ function Compatibility({
                 onClick={() => set.mutate(false, { onError: fail })}
                 data-home-move-in-compat-off=""
               >
-                {t('hmi.compat.pause')}
+                {t('hmi.compat.off')}
               </button>
             ) : null}
           </div>

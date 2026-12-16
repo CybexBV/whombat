@@ -33,7 +33,7 @@ export const NL_HOME_MOVE = {
   'hmi.status.reading': 'Laatst bekende meting',
   'hmi.status.controls': 'Bediening',
   'hmi.status.filters': 'Toon',
-  'hmi.compat.pause': 'Pauzeren',
+  'hmi.compat.off': 'Zet het uit',
   'hmi.light.on': 'Zet {name} aan',
   'hmi.light.off': 'Zet {name} uit',
   'hmi.choose.shadowText':

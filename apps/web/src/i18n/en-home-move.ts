@@ -33,7 +33,7 @@ export const EN_HOME_MOVE = {
   'hmi.status.reading': 'Last known reading',
   'hmi.status.controls': 'Controls',
   'hmi.status.filters': 'Show',
-  'hmi.compat.pause': 'Pause it',
+  'hmi.compat.off': 'Switch it off',
   'hmi.light.on': 'Switch {name} on',
   'hmi.light.off': 'Switch {name} off',
   'hmi.choose.shadowText':
