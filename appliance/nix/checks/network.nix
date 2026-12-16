@@ -32,6 +32,25 @@ assert
   && lib.hasInfix "meta oifgroup 45678 tcp dport 48620 drop" firewall
   && lib.hasInfix "meta oifgroup 45678 drop" firewall
   && lib.hasInfix "meta iifgroup 45678 drop" firewall;
+# The server connects over a credential-checked local socket. The network
+# service has no write access to the rest of the encrypted volume.
+assert
+  let
+    gateway = c.systemd.services.whombat-link-gateway;
+    unit = gateway.serviceConfig;
+  in
+  lib.elem "multi-user.target" gateway.wantedBy
+  && lib.elem "whombat-persist.target" gateway.requires
+  && unit.User == "root"
+  && unit.Group == "whombat"
+  && unit.RuntimeDirectoryMode == "0755"
+  && unit.RuntimeDirectoryPreserve == "yes"
+  && unit.CapabilityBoundingSet == [ "CAP_NET_ADMIN" ]
+  && unit.ProtectSystem == "strict"
+  && unit.ReadWritePaths == [ "/persist/link-gateway" ]
+  && lib.hasInfix "-server-uid ${toString c.whombat.ids.whombat}" unit.ExecStart
+  && lib.hasSuffix " -cleanup" unit.ExecStopPost
+  && !(installer.systemd.services ? whombat-link-gateway);
 # Installer and installed system share working secondary DNS, including when DHCP's server fails.
 assert lib.all
   (

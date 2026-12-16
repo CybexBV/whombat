@@ -40,6 +40,7 @@
     ./bluetooth.nix
     ./support.nix
     ./tailscale.nix
+    ./link-gateway.nix
     ./link-gateway-network.nix
   ];
 }

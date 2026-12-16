@@ -87,6 +87,7 @@
             whombat-recovery
             whombat-console
             whombat-installer-ui
+            whombat-link-gateway
             whombat-dns-fallback
             whombat-vault-wall
             ;
@@ -500,6 +501,7 @@
             whombat-recovery
             whombat-console
             whombat-installer-ui
+            whombat-link-gateway
             whombat-dns-fallback
             whombat-vault-wall
             whombat-standin-runtime

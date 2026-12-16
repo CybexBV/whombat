@@ -100,6 +100,16 @@ let
       { goModules = modules; };
 in
 {
+  whombat-link-gateway = mk {
+    pname = "whombat-link-gateway";
+    dirs = [
+      "helper/pkg/peercred"
+      "network/cmd/whombat-link-gateway"
+      "network/linkgateway"
+    ];
+    subPackages = [ "network/cmd/whombat-link-gateway" ];
+    description = "Paired USB phone management and appliance-only mobile backup";
+  };
   whombat-dns-fallback = mk {
     pname = "whombat-dns-fallback";
     dirs = [ "network/cmd/whombat-dns-fallback" "network/internal/dnsfallback" ];
