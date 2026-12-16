@@ -114,7 +114,10 @@ export async function chatRootAnswer(
     rootId,
     targetId: raw,
     conversation: conversation ?? null,
-    messages: threadMessages,
+    // Whombat's own council and the checklist cards are gone with what they stood for: the message keeps its words.
+    messages: threadMessages.map((m) =>
+      m.card?.kind === 'council' || m.card?.kind === 'delegation' ? { ...m, card: null } : m,
+    ),
     dispatches: threadDispatches,
     t3Watches: watches,
   });
