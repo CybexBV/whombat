@@ -136,6 +136,7 @@ export function MoveInSources({
           onChange={() => onPick(source)}
           data-home-move-in-source={kind}
         />
+        <span className={cx(x.mark, x.round)} aria-hidden="true" />
         <span className={m.tx}>
           <b>{title}</b>
           <small>{line}</small>
@@ -372,6 +373,9 @@ export function MoveInStarts({ ctx, onNext }: { ctx: Ctx; onNext: (improve: bool
                       onChange={() => choose({ shareYours: !choices.shareYours })}
                       data-home-move-in-share-yours=""
                     />
+                    <span className={x.mark} aria-hidden="true">
+                      {choices.shareYours ? <Icon icon={Check} size={13} /> : null}
+                    </span>
                     <span className={m.tx}>
                       <b>{t('hmi.starts.shareYours')}</b>
                       <small>{t('hmi.starts.shareYoursLine')}</small>
@@ -391,6 +395,9 @@ export function MoveInStarts({ ctx, onNext }: { ctx: Ctx; onNext: (improve: bool
                       onChange={() => choose({ household: !choices.household })}
                       data-home-move-in-household=""
                     />
+                    <span className={x.mark} aria-hidden="true">
+                      {view.household.on ? <Icon icon={Check} size={13} /> : null}
+                    </span>
                     <span className={m.tx}>
                       <b>
                         <Icon icon={Users} size={15} /> {view.household.title}
@@ -575,7 +582,7 @@ function StartsDone({
       <div className={m.body}>
         <div className={x.okbanner} role="status">
           <span className={x.tick} aria-hidden="true">
-            <Icon icon={Check} size={17} />
+            <Icon icon={Check} size={18} />
           </span>
           <div>
             <b>{done.done}</b>
