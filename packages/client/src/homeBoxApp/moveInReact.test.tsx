@@ -16,13 +16,14 @@ import type { DashAct } from './dashboardsReact';
 import { useHomeDashboardAct } from './dashboardsReact';
 import { createFakeHomeApp } from './fake';
 import { createFakeMoveIn, FAKE_MOVE_IN_KEYS } from './fakeMoveIn';
+import { applyHomeLiveMessage } from './live';
 import {
   useHomeMoveInCompatibility,
   useHomeMoveInStarts,
   useHomeMoveInStatus,
   useHomeMoveInTaps,
 } from './moveInReact';
-import { makeHomeBoxQueryClient } from './react';
+import { homeAppQueryKey, makeHomeBoxQueryClient } from './react';
 
 function wrapperOf() {
   const qc = makeHomeBoxQueryClient();
@@ -127,6 +128,19 @@ function taps(app: HomeAppApi, role: 'owner' | 'admin' = 'owner') {
     { wrapper },
   );
 }
+
+it('refreshes both tap routes and independence evidence on replacement without reading Home Assistant', () => {
+  const qc = makeHomeBoxQueryClient();
+  const routes = homeAppQueryKey('migration.status', { values: VALUES });
+  const status = homeAppQueryKey('migration.status');
+  const list = homeAppQueryKey('ha.dashboards');
+  for (const key of [routes, status, list]) qc.setQueryData(key, {});
+  applyHomeLiveMessage(qc, { kind: 'changed', what: ['devices', 'discovery'] });
+  expect(qc.getQueryState(routes)?.isInvalidated).toBe(true);
+  expect(qc.getQueryState(status)?.isInvalidated).toBe(true);
+  expect(qc.getQueryState(list)?.isInvalidated).toBe(false);
+  qc.clear();
+});
 
 describe('a dashboard’s taps while the home moves', () => {
   it('switches a light Home reaches only through Home Assistant by its key, once, and says when it isn’t confirmed', async () => {

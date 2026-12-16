@@ -109,6 +109,26 @@ export function applyHomeLiveMessage(qc: QueryClient, message: HomeLiveMessage):
           part === 'rooms' || part === 'devices' || part === 'settings',
       );
       if (home.length > 0) applyHomeBoxMessage(qc, { kind: 'changed', what: home });
+      // A replacement or connection change can arrive from another app. Refresh the local evidence
+      // and the owner's tap routes together, without asking for Home Assistant's dashboard list.
+      if (
+        !message.what.includes('migration') &&
+        message.what.some((part) =>
+          [
+            'devices',
+            'rooms',
+            'settings',
+            'connectors',
+            'discovery',
+            'health',
+            'rules',
+            'scenes',
+            'dashboards',
+            'you',
+          ].includes(part),
+        )
+      )
+        readAgain(qc, 'migration.status');
       for (const part of message.what) {
         if (part === 'settings') {
           readAgain(qc, 'place');
@@ -184,7 +204,8 @@ export function applyHomeLiveMessage(qc: QueryClient, message: HomeLiveMessage):
       return true;
     case 'zigbee_joined':
     case 'zigbee_left':
-      for (const call of ['zigbee', 'devices', 'overview', 'room'] as const) readAgain(qc, call);
+      for (const call of ['zigbee', 'devices', 'overview', 'room', 'migration.status'] as const)
+        readAgain(qc, call);
       return true;
     default:
       // Whombat's own messages (links, tunnels) never come in the sealed session.
