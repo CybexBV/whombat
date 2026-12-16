@@ -18,7 +18,8 @@ export const HOME_MOVE_IN_WORDS = treeCatalogs(
       layout: {
         title: 'How should Home look?',
         familiar: 'As in Home Assistant',
-        familiarLine: 'The same dashboards, copied as they are. Nothing new to learn.',
+        familiarLine:
+          'Keep your pages, rooms and controls in their familiar order. You’ll see what couldn’t be copied.',
         improve: 'Improve it with AI',
         improveLine:
           'Starts as in Home Assistant. Then Home’s AI suggests a better layout, and you choose what it may look at first.',
@@ -34,9 +35,9 @@ export const HOME_MOVE_IN_WORDS = treeCatalogs(
       share: {
         title: 'Also make the household’s starts',
         line: {
-          one: 'Copies 1 more dashboard that people here opened first in Home Assistant. Everyone here sees it, and it becomes the start of whoever opened it first and hasn’t picked one here.',
+          one: 'Copies 1 more dashboard that people here opened first in Home Assistant. Everyone here sees the shared copies, including yours if listed. This becomes the start of whoever opened it first and hasn’t picked one here.',
           other:
-            'Copies {count} more dashboards that people here opened first in Home Assistant. Everyone here sees them, and each becomes the start of whoever opened it first and hasn’t picked one here.',
+            'Copies {count} more dashboards that people here opened first in Home Assistant. Everyone here sees the shared copies, including yours if listed. Each becomes the start of whoever opened it first and hasn’t picked one here.',
         },
         off: 'Only your own start is copied, and only you see it.',
         nobody: 'Nobody else here opened another dashboard first.',
@@ -253,7 +254,8 @@ export const HOME_MOVE_IN_WORDS = treeCatalogs(
       layout: {
         title: 'Hoe moet Thuis eruitzien?',
         familiar: 'Zoals in Home Assistant',
-        familiarLine: 'Dezelfde dashboards, gekopieerd zoals ze zijn. Niets nieuws te leren.',
+        familiarLine:
+          'Behoud je pagina’s, ruimtes en bediening in de vertrouwde volgorde. Je ziet wat niet mee kon.',
         improve: 'Verbeteren met AI',
         improveLine:
           'Begint zoals in Home Assistant. Daarna stelt de AI van Thuis een betere indeling voor, en kies je eerst waar die naar mag kijken.',
@@ -269,9 +271,9 @@ export const HOME_MOVE_IN_WORDS = treeCatalogs(
       share: {
         title: 'Ook de starts van je huisgenoten maken',
         line: {
-          one: 'Kopieert nog 1 dashboard dat mensen hier in Home Assistant als eerste openden. Iedereen hier ziet het, en het wordt de start van wie het als eerste opende en hier nog geen start koos.',
+          one: 'Kopieert nog 1 dashboard dat mensen hier in Home Assistant als eerste openden. Iedereen hier ziet de gedeelde kopieën, ook die van jou als die erbij staat. Dit wordt de start van wie het als eerste opende en hier nog geen start koos.',
           other:
-            'Kopieert nog {count} dashboards die mensen hier in Home Assistant als eerste openden. Iedereen hier ziet ze, en elk wordt de start van wie het als eerste opende en hier nog geen start koos.',
+            'Kopieert nog {count} dashboards die mensen hier in Home Assistant als eerste openden. Iedereen hier ziet de gedeelde kopieën, ook die van jou als die erbij staat. Elk wordt de start van wie het als eerste opende en hier nog geen start koos.',
         },
         off: 'Alleen je eigen start wordt gekopieerd, en alleen jij ziet die.',
         nobody: 'Niemand anders hier opende eerst een ander dashboard.',

@@ -99,6 +99,8 @@ export type HomeMoveInLayout = (typeof HOME_MOVE_IN_LAYOUTS)[number];
 /** What the asker chose on the start screens' page. Everything shared starts off. */
 export interface HomeMoveInStartChoices {
   layout: HomeMoveInLayout;
+  /** A dashboard the person picked instead of the recommendation, or when the source has none. */
+  dashboard?: string;
   /**
    * The asker's explicit yes to copying the starts of others here as dashboards everyone sees, each the start of whoever
    * opened it first in Home Assistant and has chosen none here.
@@ -151,6 +153,7 @@ export interface HomeMoveInStartPlan {
   yours: { path: string; title: string; from: 'yours' | 'home' } | null;
   /** The asker already starts on a dashboard here, which stays. */
   keepsStart: boolean;
+  currentStart?: string;
   /** The household's starts besides the asker's that the household choice would copy. */
   household: string[];
   /** Dashboards a wall tablet could show: those no start takes and Home hasn't brought in. */
@@ -164,7 +167,7 @@ export interface HomeMoveInStartPlan {
  * whoever opened it first (`startFor: 'matched'`, with the asker's explicit yes), then the asker's own (`startFor:
  * 'me'`) when it wasn't among them, then the tablet's. Nobody's start changes where they chose one here: the Home box
  * keeps others', and the asker's own is sent only while they have none. A dashboard Home already brought in isn't copied
- * again; when it is the asker's start, that copy becomes their start if it is the only one of that name Bring in made.
+ * again; when it is the asker's start, that copy becomes their start if the box can identify a single visible copy by source path.
  */
 export function homeMoveInStartPlan(
   ha: Pick<HaDashboards, 'dashboards' | 'recommended'>,
@@ -174,20 +177,29 @@ export function homeMoveInStartPlan(
   const byPath = new Map<string, HaDashboard>(ha.dashboards.map((d) => [d.path, d]));
   const rec = ha.recommended ?? null;
   const keepsStart = mine.start !== null;
-  const yoursPath = rec?.yours ?? rec?.home ?? null;
+  const currentStart = mine.dashboards.find((d) => d.id === mine.start)?.name;
+  const yoursPath =
+    choices.dashboard && byPath.has(choices.dashboard)
+      ? choices.dashboard
+      : (rec?.yours ?? rec?.home ?? null);
   const yoursHa = yoursPath ? byPath.get(yoursPath) : undefined;
   const yours = yoursHa
-    ? { path: yoursHa.path, title: yoursHa.title, from: rec?.yours ? ('yours' as const) : ('home' as const) }
+    ? {
+        path: yoursHa.path,
+        title: yoursHa.title,
+        from: choices.dashboard || rec?.yours ? ('yours' as const) : ('home' as const),
+      }
     : null;
   const matched = [...new Set(rec?.matched ?? [])].filter((p) => byPath.has(p));
   const household = matched.filter((p) => p !== yours?.path);
   const steps: HomeMoveInStartStep[] = [];
   const skipped: HomeMoveInStartSkip[] = [];
   const taken = new Set<string>();
-  /** The one copy Bring in made of a Home Assistant dashboard, by its title; null when there is none or several. */
+  // A title can be renamed, translated or reused by a different dashboard.
   const copyOf = (d: HaDashboard) => {
-    const copies = mine.dashboards.filter((x) => x.madeBy === 'bring_in' && x.name === d.title);
-    return copies.length === 1 ? (copies[0]?.id ?? null) : null;
+    const ids = rec?.copies?.filter((c) => c.path === d.path) ?? [];
+    if (ids.length !== 1) return null;
+    return mine.dashboards.find((c) => c.id === ids[0]?.id)?.id ?? null;
   };
   const already = (d: HaDashboard, isYours: boolean): boolean => {
     if (d.broughtIn === null) return false;
@@ -210,7 +222,7 @@ export function homeMoveInStartPlan(
         for: isYours ? 'yours' : 'household',
         input: { dashboard: path, shared: true, startFor: 'matched' },
         // Home Assistant's start for everyone, for an asker it didn't match: `matched` leaves their start alone.
-        thenStart: isYours && yours?.from === 'home' && !keepsStart,
+        thenStart: isYours && (yours?.from === 'home' || !!choices.dashboard) && !keepsStart,
       });
     }
   if (copying && yours && !taken.has(yours.path)) {
@@ -246,7 +258,19 @@ export function homeMoveInStartPlan(
         thenStart: false,
       });
   }
-  return { steps, skipped, yours, keepsStart, household, tablets, ai: choices.layout === 'improve' };
+  // Apply the chosen start first, before a matched copy can fill that slot with the previous default.
+  if (choices.dashboard && yours)
+    steps.sort((a, b) => Number(b.path === yours.path) - Number(a.path === yours.path));
+  return {
+    steps,
+    skipped,
+    yours,
+    keepsStart,
+    currentStart,
+    household,
+    tablets,
+    ai: choices.layout === 'improve',
+  };
 }
 
 export interface HomeMoveInLayoutView {
@@ -310,7 +334,9 @@ export function homeMoveInStartsView(
   const yoursLine = !plan.yours
     ? null
     : plan.keepsStart
-      ? fill(w.keep, { name: plan.yours.title })
+      ? plan.currentStart
+        ? fill(w.keep, { name: plan.currentStart })
+        : w.doneKept
       : yoursStep?.kind === 'start'
         ? fill(w.alreadyStart, { name: plan.yours.title, when: homeMoveInWhen(yoursStep.when, o) })
         : yoursSkip

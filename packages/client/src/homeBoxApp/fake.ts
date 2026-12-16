@@ -10,6 +10,7 @@ import { type DevicePage, HOME_API as HOME_API_1 } from '@whombat/home-api';
 import {
   HOME_API,
   HOME_CALLS,
+  HOME_MOVE_IN_MINOR,
   type HomeCallInput,
   type HomeCallName,
   type HomeCallOutput,
@@ -49,6 +50,7 @@ import { fakeHomeBackups, fakeMaintenance, fakeRecoveryCheck } from './fakeBacku
 import { createFakeHomeDiscovery } from './fakeDiscovery';
 import { createFakeHousehold, type FakeHousehold, type FakeHouseholdScenario } from './fakeHousehold';
 import { createFakeMoveAi } from './fakeMoveAi';
+import { createFakeMoveIn } from './fakeMoveIn';
 import { createFakeHomeNotify } from './fakeNotify';
 import { createFakeHomeRemoteHelp, type FakeHomeRemoteHelp } from './fakeRemoteHelp';
 import {
@@ -378,8 +380,10 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
   };
   // The move is made after the made-up home, which already speaks while the move sets itself up.
   let moving: FakeMigration | null = null;
+  let controlPaused = startPaused;
   home.subscribeLive?.((message) => {
     if (message.kind === 'control') {
+      controlPaused = message.paused;
       const live = message as unknown as HomeLiveMessage;
       emit(moving ? moving.live(live) : live);
     } else if (message.kind === 'values' || message.kind === 'compare' || message.kind === 'box')
@@ -542,6 +546,21 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
         }),
   });
   moving = migration;
+  const moveIn = createFakeMoveIn({
+    now,
+    emit,
+    move: () => {
+      const m = migration.migration();
+      return {
+        broughtIn: migration.snapshot().broughtIn,
+        live: m.homeAssistant !== null,
+        files: false,
+        connected: m.homeAssistant !== null,
+        paused: controlPaused || m.state === 'shadow',
+        done: m.state === 'done',
+      };
+    },
+  });
 
   const refuse = (error: HomeError): never => {
     throw new HomeBoxV2Error(error);
@@ -848,13 +867,32 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
         if (!discovered.ok) return refuse(discovered.error);
         return discovered.output as HomeCallOutput<N>;
       }
+      if (reportedApi.minor >= HOME_MOVE_IN_MINOR) {
+        const status = await moveIn.answer(call, (parsed.data ?? {}) as Record<string, unknown>, {
+          role: role(),
+          name: you().name,
+        });
+        if (status) return status.ok ? (status.output as HomeCallOutput<N>) : refuse(status.error);
+      }
       const moved = migration.answer(call, (parsed.data ?? {}) as Record<string, unknown>, {
         role: role(),
         name: you().name,
       });
       if (moved) {
         const out = await moved;
-        if (!out.ok) refuse(out.error);
+        if (!out.ok) return refuse(out.error);
+        if (reportedApi.minor >= HOME_MOVE_IN_MINOR && call === 'import.preview') {
+          const from = (parsed.data as { from?: { kind: string; combineLive?: boolean } })?.from;
+          const files = from?.kind === 'zip';
+          return {
+            ...(out.output as object),
+            sources: {
+              live: !files || !!from?.combineLive,
+              files,
+              fromFiles: files ? { yamlEntities: 3, starts: true } : null,
+            },
+          } as HomeCallOutput<N>;
+        }
         // Its overview carries the devices' health too (2.8).
         return decorateHealth(call, (out as { output: unknown }).output) as HomeCallOutput<N>;
       }

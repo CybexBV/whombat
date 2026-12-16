@@ -17,6 +17,7 @@ import {
   type MigrationStatus,
   type MoveInCompatibility,
   type MoveInKey,
+  type MoveInRow,
   type MoveInState,
 } from '@whombat/home-api/v2';
 import { useCallback, useMemo, useRef, useState } from 'react';
@@ -75,7 +76,7 @@ export async function runHomeMoveInStarts(
       const out = await api.call('dashboards.bringIn', step.input);
       result.copied.push({ path: step.path, title: step.title, out });
       if (out.start !== undefined) result.start = out.start;
-      if (step.thenStart && out.start !== out.dashboard.id) {
+      if (step.thenStart && out.start === null && out.dashboard.pages.some((p) => p.sections.length)) {
         const set = await api.call('dashboards.start.set', { id: out.dashboard.id });
         result.start = set.start;
       }
@@ -233,6 +234,7 @@ export function useHomeMoveInControl(api: HomeAppApi | null) {
 
 /** How a dashboard's taps find their way while the home moves; `useHomeDashboardAct` asks it before each control. */
 export interface HomeMoveInTaps {
+  readonly rows: ReadonlyMap<string, MoveInRow>;
   /** How a tap setting `value` on this native value goes, once the page's rows are read. */
   route(value: string, set: ControlValue): Promise<HomeMoveInTap>;
   /** A refusal said the rows changed (`native`, `unknown_key`): read them again for the next tap. */
@@ -275,11 +277,14 @@ export function useHomeMoveInTaps(
     }),
     [],
   );
-  useQueries({ queries: chunks.map((chunk) => ({ ...options(chunk), enabled: active })) });
+  const rows = useQueries({
+    queries: chunks.map((chunk) => ({ ...options(chunk), enabled: active })),
+  });
   // biome-ignore lint/correctness/useExhaustiveDependencies: the chunks change only when their values do (chunksKey)
   return useMemo(() => {
     if (!active) return null;
     return {
+      rows: homeMoveInRowsByValue(rows.flatMap((r) => (r.isError ? [] : (r.data?.rows ?? [])))),
       async route(value, set) {
         const chunk = chunks.find((c) => c.includes(value));
         // Rows unknown: a native value is Home's own, as before the move-in; a dashboard reference goes nowhere.
@@ -298,5 +303,5 @@ export function useHomeMoveInTaps(
         void qc.invalidateQueries({ queryKey: STATUS_READS });
       },
     } satisfies HomeMoveInTaps;
-  }, [active, chunksKey, qc, options, role]);
+  }, [active, chunksKey, qc, options, role, rows]);
 }

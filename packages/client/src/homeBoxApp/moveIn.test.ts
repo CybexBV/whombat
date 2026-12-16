@@ -86,18 +86,26 @@ describe('the start screens', () => {
   });
 
   it('keeps a start the asker already chose here', () => {
-    const plan = homeMoveInStartPlan(ha, { dashboards: [], start: 'hb_familyaaaaaaaaaa' }, choose());
+    const plan = homeMoveInStartPlan(
+      ha,
+      {
+        dashboards: [{ id: 'hb_familyaaaaaaaaaa', name: 'My start' } as DashboardsList['dashboards'][number]],
+        start: 'hb_familyaaaaaaaaaa',
+      },
+      choose(),
+    );
     expect(plan.keepsStart).toBe(true);
     expect(plan.steps).toMatchObject([
       { kind: 'bring_in', input: { dashboard: 'dashboard-hall', shared: false } },
     ]);
     expect(plan.steps[0]?.kind === 'bring_in' && plan.steps[0].input.startFor).toBeUndefined();
-    expect(homeMoveInStartsView(plan, choose(), o).yours?.line).toContain('Hall tablet');
+    expect(homeMoveInStartsView(plan, choose(), o).yours?.line).toContain('My start');
   });
 
   it('makes an earlier copy the asker’s start rather than copying it again, when it is the only one', () => {
     const before = HaDashboards.parse({
       ...ha,
+      recommended: { ...ha.recommended, copies: [{ path: 'dashboard-hall', id: 'hb_hallaaaaaaaaaaaa' }] },
       dashboards: ha.dashboards.map((d) => ({ ...d, broughtIn: '2026-12-10T10:00:00+01:00' })),
     });
     const copy = (id: string) => ({
@@ -112,18 +120,43 @@ describe('the start screens', () => {
     });
     const once = homeMoveInStartPlan(
       before,
-      { dashboards: [copy('hb_hallaaaaaaaaaaaaa')], start: null },
+      { dashboards: [copy('hb_hallaaaaaaaaaaaa')], start: null },
       choose(),
     );
-    expect(once.steps).toMatchObject([{ kind: 'start', dashboard: 'hb_hallaaaaaaaaaaaaa' }]);
-    // Two copies of that name: Home can't tell which, so it changes nothing.
+    expect(once.steps).toMatchObject([{ kind: 'start', dashboard: 'hb_hallaaaaaaaaaaaa' }]);
+    // A rename is fine. A duplicate title without an exact source match cannot identify a start.
+    expect(
+      homeMoveInStartPlan(
+        before,
+        { dashboards: [{ ...copy('hb_hallaaaaaaaaaaaa'), name: 'Renamed' }], start: null },
+        choose(),
+      ).steps,
+    ).toHaveLength(1);
+    expect(
+      homeMoveInStartPlan(
+        ha,
+        { dashboards: [copy('hb_hallbbbbbbbbbbbb')], start: null },
+        choose({ dashboard: 'lovelace' }),
+      ).steps[0]?.kind,
+    ).not.toBe('start');
     const twice = homeMoveInStartPlan(
-      before,
-      { dashboards: [copy('hb_hallaaaaaaaaaaaaa'), copy('hb_hallbbbbbbbbbbbbb')], start: null },
+      { ...before, recommended: before.recommended && { ...before.recommended, copies: [] } },
+      { dashboards: [copy('hb_hallaaaaaaaaaaaa'), copy('hb_hallbbbbbbbbbbbb')], start: null },
       choose(),
     );
     expect(twice.steps).toEqual([]);
     expect(twice.skipped.map((s) => s.path)).toEqual(['dashboard-hall']);
+  });
+
+  it('lets a person select a private start when Home Assistant has none', () => {
+    const plan = homeMoveInStartPlan(
+      { ...ha, recommended: null },
+      none,
+      choose({ dashboard: 'dashboard-hall' }),
+    );
+    expect(plan.steps).toMatchObject([
+      { input: { dashboard: 'dashboard-hall', shared: false, startFor: 'me' } },
+    ]);
   });
 
   it('falls back on Home Assistant’s start for everyone, and makes that copy the asker’s start itself', () => {
@@ -188,10 +221,10 @@ describe('the start screens', () => {
       {
         copied: [{ path: 'dashboard-hall', title: 'Hall tablet', out }],
         failed: [{ path: 'lovelace', title: 'Overview', error: new Error('x') }],
-        start: 'hb_hallaaaaaaaaaaaaa',
+        start: 'hb_hallaaaaaaaaaaaa',
         before: null,
       },
-      { hb_hallaaaaaaaaaaaaa: 'Hall tablet' },
+      { hb_hallaaaaaaaaaaaa: 'Hall tablet' },
       o,
     );
     expect(said.lines).toHaveLength(3);
