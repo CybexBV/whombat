@@ -3,7 +3,9 @@
   "format": 1,
   "schemaBase": 76,
   "postgres": {
-    "majors": [17]
+    "majors": [
+      17
+    ]
   },
   "runtime": {
     "readsFrom": "0000_baseline",
@@ -837,6 +839,12 @@
       "readers": "0000_baseline",
       "writers": "0000_baseline",
       "note": "A new nullable column keeps when the person starred a code project. An older release never reads it and leaves it as it is."
+    },
+    "0138_project_management": {
+      "class": "expand",
+      "readers": "0000_baseline",
+      "writers": "0000_baseline",
+      "note": "Older readers and writers ignore the nullable management column and the table of Projects visits."
     }
   }
 }
