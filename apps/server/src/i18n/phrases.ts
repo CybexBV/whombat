@@ -677,6 +677,9 @@ function localizeTreeWith<T>(
   if (isEnglish(locale)) return tree;
   const keep = options.keep ?? MACHINE_FIELDS;
   const limits = options.max ?? {};
+  // Link Gateway defines every control label itself. Other connections can show names chosen by the owner.
+  const fixedControls =
+    tree !== null && typeof tree === 'object' && 'catalogId' in tree && tree.catalogId === 'link_gateway';
   const walk = (value: unknown, field: string | null, where: Where): unknown => {
     if (typeof value === 'string') {
       if (field !== null && keep.has(field)) return value;
@@ -705,7 +708,7 @@ function localizeTreeWith<T>(
         panel: isPanel ? (obj.kind as string) : where.panel,
         firstColumn: isPanel ? firstColumnOf(obj) : where.firstColumn,
       };
-      const names = ownNames(obj, field, where);
+      const names = fixedControls && where.panel === 'controls' ? NO_FIELDS : ownNames(obj, field, where);
       const out: Record<string, unknown> = {};
       for (const [k, v] of Object.entries(obj)) {
         if (names.has(k)) {

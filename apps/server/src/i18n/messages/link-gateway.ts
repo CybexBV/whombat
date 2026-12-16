@@ -167,8 +167,8 @@ export const LINK_GATEWAY = splitPairs({
     'Elk start alleen als de lijn vrij is. Link kan ze ook wijzigen: de nieuwste wijziging telt.',
   ],
   'phrase.linkGateway.controlsHelperHint': [
-    'Reconnect mobile and Repair USB need Link Gateway’s helper. Turn on Use root in Link Gateway.',
-    'Mobiel opnieuw verbinden en USB herstellen hebben het hulpprogramma van Link Gateway nodig. Zet Use root aan in Link Gateway.',
+    'Battery care and Reconnect mobile need the calls helper. Check Calls and Use root in Link Gateway.',
+    'Accuzorg en Mobiel opnieuw verbinden hebben het hulpprogramma voor bellen nodig. Controleer Calls en Use root in Link Gateway.',
   ],
   'phrase.linkGateway.controlsGuardHint': [
     'Reconnect mobile and Repair USB wait while this Whombat is online through the Pixel.',
@@ -430,8 +430,8 @@ export const LINK_GATEWAY = splitPairs({
     'Het hulpprogramma van Link Gateway draait niet',
   ],
   'phrase.linkGateway.helperDetail': [
-    'Whombat can’t restart or repair the Pixel, and USB may not come back after a restart. Turn on Use root in Link Gateway.',
-    'Whombat kan de Pixel niet herstarten of herstellen, en USB komt na een herstart misschien niet terug. Zet Use root aan in Link Gateway.',
+    'Whombat can’t change battery care or reconnect the mobile network. Check Calls and Use root in Link Gateway.',
+    'Whombat kan de accuzorg niet aanpassen of het mobiele netwerk opnieuw verbinden. Controleer Calls en Use root in Link Gateway.',
   ],
   'phrase.linkGateway.untilHelper': ['Until the helper runs again.', 'Tot het hulpprogramma weer draait.'],
 
@@ -590,6 +590,18 @@ export const LINK_GATEWAY = splitPairs({
   'phrase.linkGateway.restarting': [
     'The Pixel is restarting. Calls, texts and the USB connection are back in about a minute.',
     'De Pixel herstart. Gesprekken, sms’jes en de USB-verbinding zijn er over ongeveer een minuut weer.',
+  ],
+  'phrase.linkGateway.lineUnknown': [
+    'Whombat is waiting for the Pixel to confirm the line is idle.',
+    'Whombat wacht tot de Pixel meldt dat de lijn vrij is.',
+  ],
+  'phrase.linkGateway.rebootUptime': [
+    'The Pixel needs to be on for 30 minutes before it can restart.',
+    'De Pixel moet 30 minuten aanstaan voordat hij opnieuw kan starten.',
+  ],
+  'phrase.linkGateway.rebootBattery': [
+    'Plug the Pixel into power before restarting it.',
+    'Sluit de Pixel aan op stroom voordat je hem opnieuw start.',
   ],
   'phrase.linkGateway.busyCall': [
     'The line is busy with a call or a text. Try again when it’s idle.',

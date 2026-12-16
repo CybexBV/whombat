@@ -468,7 +468,7 @@ function helperNotice(r: Report): KindNotice | null {
     icon: 'key',
     title: 'Link Gateway’s helper isn’t running',
     detail:
-      'Whombat can’t restart or repair the Pixel, and USB may not come back after a restart. Turn on Use root in Link Gateway.',
+      'Whombat can’t change battery care or reconnect the mobile network. Check Calls and Use root in Link Gateway.',
     nature: 'you',
     check: 'link_gateway.helper',
     ignore: { lifts: 'fixed', words: 'Until the helper runs again.' },

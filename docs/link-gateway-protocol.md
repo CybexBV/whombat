@@ -200,7 +200,7 @@ field out when it can't read it.
 | `device.system_update` | `up_to_date`, `available`, `downloading`, `ready_to_install`, `unknown`. Whombat never installs one. |
 | `gateway.version` | Link Gateway's version, as in Link: `0.19.0`, optional `-suffix` of 1–8 lowercase letters and digits. |
 | `gateway.update` | `up_to_date`, `update_waiting` (downloaded, installs when idle), `update_installing`, `unknown`. |
-| `gateway.root` | Whether the Gateway's root helper runs. |
+| `gateway.root` | Whether the calls helper runs. Battery care and mobile reconnect use it. USB and device settings have separate helpers. |
 | `battery.percent` | 0–100. |
 | `battery.charge` | `charging`, `full`, `paused` (held at the care limit), `unplugged`, `unknown`. |
 | `battery.plugged` | `usb`, `ac`, `wireless`, `dock`, `none`, `unknown`. |

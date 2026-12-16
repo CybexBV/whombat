@@ -457,7 +457,7 @@ function controlsHint(s: LinkGatewayStatus): string {
   const repairs = blockOf(s, 'mobile_reconnect');
   if (repairs && repairs !== NOT_NOW)
     return s.phone.report?.gateway.root === false
-      ? 'Reconnect mobile and Repair USB need Link Gateway’s helper. Turn on Use root in Link Gateway.'
+      ? 'Battery care and Reconnect mobile need the calls helper. Check Calls and Use root in Link Gateway.'
       : 'Reconnect mobile and Repair USB wait while this Whombat is online through the Pixel.';
   return 'Each starts only while the line is idle. Link can change them too: the newest change counts.';
 }
@@ -665,6 +665,14 @@ export function linkGatewayView(
   week: TrendPanel | null = null,
 ): KindView {
   const r = s.phone.report ?? null;
+  // A standby reading is only meaningful with a current report from the paired phone.
+  if (s.failover.state !== 'active' && s.failover.readiness === 'ready') {
+    const unavailable =
+      !r || s.phone.state !== 'ready' || s.usb.state !== 'ready' || s.lease.state !== 'active';
+    if (unavailable || stale(s) || r.tether.upstream !== 'cellular' || r.tether.usb !== 'on') {
+      s = { ...s, failover: { ...s.failover, readiness: unavailable ? 'no_phone' : 'checking' } };
+    }
+  }
   const notices = linkGatewayNotices(s, who);
   // The head speaks for what Whombat watches from the start: a line of a check that starts off (roaming, the helper)
   // stays in Worth a look once the person turned it on, and the page's head says it then.
@@ -737,7 +745,7 @@ export function linkGatewayView(
             60,
           ),
         },
-    ...(fine && !old
+    ...(fine && !old && r.link.server === 'connected' && r.link.calls === 'ready' && r.link.sms === 'ready'
       ? {
           verdict: clip(
             `The Pixel is fine: calls and texts get through and the battery is at ${r.battery.percent} %.`,

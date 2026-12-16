@@ -278,7 +278,29 @@ describe('the Link Gateway page', () => {
       ]);
       expect(controls(linkGatewayView(s, manage, NOW))?.hint).not.toBe(BUSY_GUARD_TEXT);
     }
-    // Without the root helper the Pixel can't restart itself, reconnect or repair USB.
+    const unknown = all(
+      status({
+        report: (r) => {
+          r.link.line = 'unknown';
+        },
+      }),
+    );
+    expect(unknown.size).toBe(1);
+    expect(unknown.has(null)).toBe(false);
+    for (const change of [
+      (r: Report) => {
+        r.uptime_s = 1799;
+      },
+      (r: Report) => {
+        r.battery.plugged = 'none';
+        r.battery.percent = 29;
+      },
+    ]) {
+      const reboot = reasons(status({ report: change }));
+      expect(reboot.get('phone_reboot')).toBeTruthy();
+      expect(reboot.get('gateway_restart')).toBeNull();
+    }
+    // Only the two actions that share the calls helper depend on its reported state.
     const helper = reasons(
       status({
         report: (r) => {
@@ -286,9 +308,15 @@ describe('the Link Gateway page', () => {
         },
       }),
     );
-    expect([helper.get('phone_reboot'), helper.get('mobile_reconnect'), helper.get('tether_repair')]).toEqual(
-      [NO_HELPER_TEXT, NO_HELPER_TEXT, NO_HELPER_TEXT],
-    );
+    expect([helper.get('charge_limit:care'), helper.get('mobile_reconnect')]).toEqual([
+      NO_HELPER_TEXT,
+      NO_HELPER_TEXT,
+    ]);
+    expect([helper.get('phone_reboot'), helper.get('tether_repair'), helper.get('switches:silent')]).toEqual([
+      null,
+      null,
+      null,
+    ]);
     expect(helper.get('gateway_restart')).toBeNull();
     // The panel says why too, and the busy line's reason is the hint.
     const busy = linkGatewayView(
@@ -313,6 +341,7 @@ describe('the Link Gateway page', () => {
     expect([...look.values()].every((reason) => reason && reason !== BUSY_CALL_TEXT)).toBe(true);
     // A stale report says how old it is over the Pixel now.
     const old = linkGatewayView(status({ age: 200 }), manage, NOW);
+    expect(figures(old)).toContainEqual(['backup', 'Checking']);
     const now = panel(old, 'now');
     expect(now?.kind === 'list' && now.meta).toBeTruthy();
     expect([old.status?.status, old.verdict]).toEqual(['unknown', undefined]);
@@ -323,6 +352,7 @@ describe('the Link Gateway page', () => {
     const away: LinkGatewayStatus = { ...s, usb: { state: 'absent' }, phone: { state: 'absent' } };
     const view = linkGatewayView(away, manage, NOW);
     expect(view.notices.map((n) => [n.check, n.offline])).toEqual([['link_gateway.phone', true]]);
+    expect(figures(view)).toContainEqual(['backup', 'Not ready']);
     expect(view.status?.status).toBe('offline');
     expect(slotProblems(view)).toEqual([]);
     expect(view.panels.map((p) => p.id)).toEqual(['now', 'setup', 'backup']);
@@ -430,7 +460,7 @@ describe('the page in Dutch', () => {
     'Wi-Fi',
   ]);
   const named = (s: string) =>
-    SAME.has(s) || !/[a-z]{3,}/i.test(s.replace(/\b(Mbps|dBm|SINR|Example Mobile)\b/g, ''));
+    SAME.has(s) || !/[a-z]{3,}/i.test(s.replace(/\b(Mbps|dBm|SINR|min|Example Mobile)\b/g, ''));
   /** The fields people read; a button's `value` is what it sends back. */
   const WORDS = new Set([
     'title',
@@ -481,10 +511,45 @@ describe('the page in Dutch', () => {
       .flatMap((k) => english(o[k], d[k], k, `${where}.${k}`, sending));
   }
 
+  it('preserves device names on other pages, even if they match a Pixel control', () => {
+    const page = { catalogId: 'other', panels: linkGatewayView(status(), manage, NOW).panels };
+    const translated = localizeTreeUncached(page, 'nl-NL');
+    const control = translated.panels.find((p) => p.kind === 'controls');
+    expect(control?.groups[0]?.items[0]?.label).toBe('Battery care');
+  });
+
   it('says every line, figure, card and button in Dutch', () => {
     const states: KindView[] = [
       linkGatewayView(status(), manage, NOW),
       linkGatewayView(onWifi(), manage, NOW),
+      linkGatewayView(
+        status({
+          report: (r) => {
+            r.link.line = 'unknown';
+          },
+        }),
+        manage,
+        NOW,
+      ),
+      linkGatewayView(
+        status({
+          report: (r) => {
+            r.uptime_s = 120;
+          },
+        }),
+        manage,
+        NOW,
+      ),
+      linkGatewayView(
+        status({
+          report: (r) => {
+            r.battery.plugged = 'none';
+            r.battery.percent = 29;
+          },
+        }),
+        manage,
+        NOW,
+      ),
       linkGatewayView(onWifi({ primary: 'down' }), manage, NOW),
       linkGatewayView(
         status({
@@ -533,10 +598,8 @@ describe('the page in Dutch', () => {
     for (const view of states) {
       // The head's status is said with the page's head, not in the view.
       const { status: _status, ...en } = view;
-      const nl = localizeTreeUncached(en, 'nl-NL');
-      // A control's label is kept as a device names it (the phrasebook's rule for controls): left out here.
-      const words = english(en, nl).filter((w) => !/\.groups\[\d+\]\.items\[\d+\]\.label:/.test(w));
-      expect(words).toEqual([]);
+      const nl = localizeTreeUncached({ ...en, catalogId: 'link_gateway' }, 'nl-NL');
+      expect(english(en, nl)).toEqual([]);
     }
     expect(localizeTreeUncached({ hint: WIFI_STANDBY_HINT }, 'nl-NL').hint).not.toBe(WIFI_STANDBY_HINT);
   });

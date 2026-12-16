@@ -29,12 +29,8 @@ export const NOT_NOW = 'Whombat can’t reach the Pixel just now, so it can’t 
  */
 export const STALE_S = 90;
 
-/** Restarting the Pixel, airplane mode and USB tethering are Android's own switches: only the root helper may. */
-const NEEDS_HELPER: ReadonlySet<LinkGatewayActionKind> = new Set([
-  'phone_reboot',
-  'mobile_reconnect',
-  'tether_repair',
-]);
+/** gateway.root reports the calls helper. USB repair, reboot and switches use separate helpers. */
+const NEEDS_HELPER: ReadonlySet<LinkGatewayActionKind> = new Set(['charge_limit', 'mobile_reconnect']);
 
 /** Whether the Pixel takes an action now: Whombat holds the lease and the phone answers. */
 export function canAct(s: Pick<LinkGatewayStatus, 'lease' | 'phone'>): boolean {
@@ -51,9 +47,15 @@ export function blockOf(s: LinkGatewayStatus, action: LinkGatewayActionKind): st
   const age = s.phone.age_s ?? 0;
   if (age > STALE_S) return staleText(age);
   if (r.last_action?.state === 'running') return BUSY_ACTION_TEXT;
-  if (r.link.line !== 'idle' && r.link.line !== 'unknown') return BUSY_CALL_TEXT;
+  if (r.link.line === 'unknown') return 'Whombat is waiting for the Pixel to confirm the line is idle.';
+  if (r.link.line !== 'idle') return BUSY_CALL_TEXT;
   if (LINK_GATEWAY_ACTION_RULES[action].cutsMobileData && (r.guard.held || s.failover.state === 'active'))
     return BUSY_GUARD_TEXT;
+  if (action === 'phone_reboot') {
+    if (r.uptime_s < 1800) return 'The Pixel needs to be on for 30 minutes before it can restart.';
+    if (r.battery.plugged === 'none' && r.battery.percent < 30)
+      return 'Plug the Pixel into power before restarting it.';
+  }
   if (!r.gateway.root && NEEDS_HELPER.has(action)) return NO_HELPER_TEXT;
   return null;
 }
