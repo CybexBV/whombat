@@ -7,17 +7,23 @@ import { QueryClient } from '@tanstack/react-query';
 import { createMemoryHistory, createRootRoute, createRouter, RouterProvider } from '@tanstack/react-router';
 import { render, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { useHomeOverview } from '@whombat/client/home-box/react';
 import { homeMigrateWords } from '@whombat/client/home-box-app';
 import type { FakeMigrationScenario } from '@whombat/client/home-box-app/fake';
 import { useHomeBoxQueryClient } from '@whombat/client/home-box-app/react';
 import type { ReactNode } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
-import { HOME_MIGRATION_FIXTURE_KEY, HOME_SAFETY_NOW_FIXTURE_KEY } from '../../app/homeBoxAppFixtures';
+import {
+  HOME_HEALTH_FIXTURE_KEY,
+  HOME_MIGRATION_FIXTURE_KEY,
+  HOME_SAFETY_NOW_FIXTURE_KEY,
+} from '../../app/homeBoxAppFixtures';
 import { Providers } from '../../app/providers';
 import { type AppServices, createAppServices } from '../../app/services';
-import { HomeBoxProvider, useHomeBoxEntries, useHomeHub } from './context';
+import { HomeBoxProvider, useHomeBoxEntries, useHomeBoxHere, useHomeHub } from './context';
 import { HomeBoxSettingsPage } from './HomeBoxSettingsPage';
 import { HomeMigratePage } from './HomeMigratePage';
+import { HomeMigrateCard } from './HomeMigrateParts';
 
 const W = homeMigrateWords('en');
 
@@ -32,7 +38,11 @@ function services(as: 'owner' | 'admin' | 'member', migration: FakeMigrationScen
 afterEach(() => {
   localStorage.removeItem(HOME_MIGRATION_FIXTURE_KEY);
   localStorage.removeItem(HOME_SAFETY_NOW_FIXTURE_KEY);
+  localStorage.removeItem(HOME_HEALTH_FIXTURE_KEY);
 });
+
+/** A Home box from before the familiar move-in (it says Home API 2.7), where Shadow has its score and its week. */
+const older = () => localStorage.setItem(HOME_HEALTH_FIXTURE_KEY, 'legacy');
 
 function renderIn(app: AppServices, ui: ReactNode, at = '/') {
   const router = createRouter({
@@ -135,10 +145,10 @@ describe('the wizard', () => {
 
     await found('[data-home-migrate-step="choose"]');
     await user.click(await enabled('[data-home-migrate-start-shadow]'));
-    await found('[data-home-migrate-screen="shadow"]');
-    expect(document.querySelector('[data-home-migrate-tile="sent"]')?.textContent).toContain(
-      W.shadow.nothing,
-    );
+    // At 2.22 Shadow only pauses control: what proves nothing was sent, and no score to wait for.
+    await found('[data-home-migrate-screen="shadow"][data-home-migrate-shadow="paused"]');
+    await found('[data-home-migrate-sent]');
+    expect(document.querySelector('[data-home-migrate-tile]')).toBeNull();
   });
 
   it('connects Home Assistant by its address and a token for someone with no Whombat of theirs', async () => {
@@ -181,6 +191,55 @@ describe('the wizard', () => {
     );
     await found('[data-home-migrate="not-yours"]');
     expect(document.querySelector('[data-home-migrate-step]')).toBeNull();
+  });
+});
+
+describe('Shadow on an older Home box', () => {
+  it('keeps the day’s score, the week and Take over now while the seventh good day is to come', async () => {
+    older();
+    renderIn(
+      services('owner', 'shadow'),
+      <InHomeBox>
+        <HomeMigratePage />
+      </InHomeBox>,
+    );
+    await found('[data-home-migrate-screen="shadow"]');
+    await found('[data-home-migrate-tile="matched"]');
+    await found('[data-home-migrate-tile="good"]');
+    await found('[data-home-migrate-week]');
+    expect(document.querySelector('[data-home-migrate-shadow="paused"]')).toBeNull();
+    expect(document.querySelector('[data-home-migrate-take-now]')).not.toBeNull();
+    expect(document.querySelector('[data-home-migrate-ready]')).toBeNull();
+  });
+
+  it('draws the good days on Home’s card', async () => {
+    older();
+    function Card() {
+      const here = useHomeBoxHere();
+      const overview = useHomeOverview(here?.state.phase === 'open' ? here.api : null);
+      return here && overview.data ? <HomeMigrateCard here={here} overview={overview.data} /> : null;
+    }
+    renderIn(
+      services('owner', 'shadow'),
+      <InHomeBox>
+        <Card />
+      </InHomeBox>,
+    );
+    const card = await found('[data-home-migrate-card="shadow"]');
+    expect(card.querySelector('[data-home-migrate-dots]')).not.toBeNull();
+  });
+
+  it('chooses Shadow with its daily score', async () => {
+    older();
+    renderIn(
+      services('owner', 'choose'),
+      <InHomeBox>
+        <HomeMigratePage />
+      </InHomeBox>,
+    );
+    const shadow = await found('[data-home-migrate-option="shadow"]');
+    expect(shadow.textContent).toContain(W.choose.s3);
+    expect(shadow.textContent).toContain(W.choose.s4);
   });
 });
 
@@ -339,7 +398,9 @@ describe('Take over', () => {
 
     await user.click(await enabled('[data-home-migrate-everything]'));
     await user.click(await enabled('[data-home-migrate-everything-yes]'));
-    await found('[data-home-migrate-screen="shadow"]');
+    // At 2.22 back to Shadow as a pause, with Take over again at once.
+    await found('[data-home-migrate-screen="shadow"][data-home-migrate-shadow="paused"]');
+    await enabled('[data-home-migrate-take-now]');
   });
 
   it('keeps the Home Assistant it took over from: Change from Settings shows Take over instead', async () => {
@@ -362,6 +423,22 @@ describe('Take over', () => {
       </InHomeBox>,
     );
     const user = userEvent.setup();
+    await user.click(await found('[data-home-migrate-take-now]'));
+    const control = await found('[data-home-migrate-take="control"]');
+    expect((control as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('offers Take over after seven good days on an older Home box, and leaves control to the owner there too', async () => {
+    older();
+    renderIn(
+      services('admin', 'ready'),
+      <InHomeBox>
+        <HomeMigratePage />
+      </InHomeBox>,
+    );
+    const user = userEvent.setup();
+    await found('[data-home-migrate-ready]');
+    expect(document.querySelector('[data-home-migrate-take-now]')).toBeNull();
     await user.click(await found('[data-home-migrate-take]'));
     const control = await found('[data-home-migrate-take="control"]');
     expect((control as HTMLButtonElement).disabled).toBe(true);
@@ -400,6 +477,21 @@ describe('Settings', () => {
     expect(change.disabled).toBe(true);
     const why = document.getElementById(change.getAttribute('aria-describedby') ?? '');
     expect(why?.textContent).toBe(W.settings.haChangeWaits);
+  });
+
+  it('counts the good days on an older Home box', async () => {
+    older();
+    renderIn(
+      services('owner', 'shadow'),
+      <InHomeBox>
+        <HomeBoxSettingsPage />
+      </InHomeBox>,
+    );
+    await found('[data-home-box-row="migrate"] [data-home-migrate-row="shadow"]');
+    // `Shadow · 6 of 7 good days`: the row's own words around the count.
+    const strong = document.querySelector('[data-home-box-row="migrate"] b')?.textContent ?? '';
+    expect(strong.startsWith(W.settings.rowShadow.split('{')[0] ?? '')).toBe(true);
+    expect(strong).toMatch(/\d+ of 7/);
   });
 
   it('gives a member neither row', async () => {

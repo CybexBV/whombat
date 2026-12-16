@@ -1,13 +1,15 @@
 /**
  * The familiar move-in on a Home box speaking Home API 2.22: each person's start screen right after Bring in, where each
- * thing stands with the owner's compatibility switch, Bring in from a Whombat's folder, and a dashboard light Home
- * reaches only through Home Assistant. Against the fixture world's made-up Home box and Whombat
+ * thing stands with the owner's compatibility switch, Bring in from a Whombat's folder, a dashboard light Home
+ * reaches only through Home Assistant, and Shadow as only a pause (no score, nothing to wait for). Against the fixture world's made-up Home box and Whombat
  * (`@whombat/client/home-box-app/fake`), as its owner, an admin or a member.
  */
 import { QueryClient } from '@tanstack/react-query';
 import { createMemoryHistory, createRootRoute, createRouter, RouterProvider } from '@tanstack/react-router';
 import { render, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { useHomeOverview } from '@whombat/client/home-box/react';
+import { homeMigrateWords } from '@whombat/client/home-box-app';
 import type { FakeMigrationScenario } from '@whombat/client/home-box-app/fake';
 import { FAKE_DASHBOARD_IDS } from '@whombat/client/home-box-app/fake';
 import { useHomeBoxQueryClient } from '@whombat/client/home-box-app/react';
@@ -16,11 +18,15 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { HOME_DASHBOARDS_FIXTURE_KEY, HOME_MIGRATION_FIXTURE_KEY } from '../../app/homeBoxAppFixtures';
 import { Providers } from '../../app/providers';
 import { type AppServices, createAppServices } from '../../app/services';
+import { EN_HOME_MOVE } from '../../i18n/en-home-move';
 import { HomeDashboardPage } from '../homeDashboards/HomeDashboard';
 import { HomeBoxProvider, useHomeBoxEntries, useHomeBoxHere, useHomeHub } from './context';
+import { HomeBoxSettingsPage } from './HomeBoxSettingsPage';
 import { HomeMigratePage } from './HomeMigratePage';
+import { HomeMigrateCard } from './HomeMigrateParts';
 
 const O = { locale: 'en', timeZone: 'Europe/Amsterdam' };
+const W = homeMigrateWords('en');
 
 function services(
   as: 'owner' | 'admin' | 'member',
@@ -53,11 +59,23 @@ function renderIn(app: AppServices, ui: ReactNode, at = '/') {
   );
 }
 
+/** The Home box's own query client in the test that runs, to see which calls its pages read. */
+const box: { client: QueryClient | null } = { client: null };
+
+/** The Home box's calls the page has read so far, or is reading, by name; a query left switched off reads nothing. */
+function readCalls(): Set<string> {
+  const asked = (box.client?.getQueryCache().findAll() ?? []).filter(
+    (q) => q.state.dataUpdateCount + q.state.errorUpdateCount > 0 || q.state.fetchStatus !== 'idle',
+  );
+  return new Set(asked.map((q) => (q.queryKey[2] as { call?: string } | undefined)?.call ?? ''));
+}
+
 function InHomeBox({ children }: { children: ReactNode }) {
   const hub = useHomeHub();
   const entry = useHomeBoxEntries(hub)[0];
   const connection = hub && entry ? hub.connection(entry.box) : null;
   const client = useHomeBoxQueryClient(entry?.box ?? '');
+  box.client = client;
   if (!hub || !entry || !connection) return null;
   return (
     <HomeBoxProvider hub={hub} entry={entry} connection={connection} client={client}>
@@ -220,6 +238,134 @@ describe('where each thing stands', () => {
     await user.click(await found('[data-home-move-in-back]'));
     await user.click(await found('[data-home-move-in-entry-starts]'));
     await found('[data-home-move-in="starts"]');
+  });
+});
+
+describe('Shadow without a score', () => {
+  it('only pauses control: no score, nothing to wait for, Take over at once and no Compare read', async () => {
+    const user = userEvent.setup();
+    migrate('owner', 'shadow', '/');
+    const page = await found('[data-home-migrate-screen="shadow"][data-home-migrate-shadow="paused"]');
+    expect(page.textContent).toContain(EN_HOME_MOVE['hmi.shadow.lead']);
+    expect((await found('[data-home-migrate-sent]')).textContent).toContain(
+      EN_HOME_MOVE['hmi.shadow.nothing'],
+    );
+    // What still needs Home Assistant, and the start screens, stay below.
+    await found('[data-home-move-in-entry]');
+    for (const gone of ['tile', 'week', 'ready', 'explain', 'keep', 'day'])
+      expect(document.querySelector(`[data-home-migrate-${gone}]`)).toBeNull();
+    // The move itself is read; nothing that compares with Home Assistant is.
+    expect(readCalls()).toContain('migration');
+    for (const call of ['shadow.week', 'compare', 'homeAssistant']) expect(readCalls()).not.toContain(call);
+
+    // Take over's steps at once, control first and the owner's to take.
+    await user.click(await enabled('[data-home-migrate-take-now]'));
+    await found('[data-home-migrate-screen="take_over"]');
+    await enabled('[data-home-migrate-take="control"]');
+    await found('[data-home-move-in-entry]');
+    for (const call of ['shadow.week', 'compare']) expect(readCalls()).not.toContain(call);
+  });
+
+  it('says on Choose that Shadow has no score and no wait, and takes over at once from there', async () => {
+    const user = userEvent.setup();
+    migrate('owner', 'choose', '/');
+    const shadow = await found('[data-home-migrate-option="shadow"]');
+    expect(shadow.textContent).toContain(EN_HOME_MOVE['hmi.choose.shadowText']);
+    expect(shadow.textContent).toContain(EN_HOME_MOVE['hmi.choose.s3']);
+    expect(shadow.textContent).toContain(EN_HOME_MOVE['hmi.choose.s4']);
+    expect(shadow.textContent).not.toContain(W.choose.s3);
+    expect(shadow.textContent).not.toContain(W.choose.s4);
+    const take = await found('[data-home-migrate-option="take_over"]');
+    expect(take.textContent).toContain(EN_HOME_MOVE['hmi.choose.takeWarn']);
+    expect(take.textContent).not.toContain(W.choose.takeWarn);
+    await user.click(await enabled('[data-home-migrate-choose-take]'));
+    await found('[data-home-migrate-screen="take_over"]');
+    await enabled('[data-home-migrate-take="control"]');
+  });
+
+  it('keeps an admin’s Take over to the owner’s control step', async () => {
+    const user = userEvent.setup();
+    migrate('admin', 'shadow', '/');
+    await user.click(await enabled('[data-home-migrate-take-now]'));
+    const control = (await found('[data-home-migrate-take="control"]')) as HTMLButtonElement;
+    expect(control.disabled).toBe(true);
+  });
+});
+
+/** The move's card as Home's Rooms shows it. */
+function Card() {
+  const here = useHomeBoxHere();
+  const overview = useHomeOverview(here?.state.phase === 'open' ? here.api : null);
+  return here && overview.data ? <HomeMigrateCard here={here} overview={overview.data} /> : null;
+}
+
+describe('the move on Home and in Settings', () => {
+  it('draws no good days on Home’s card while Home listens, and reads no score for it', async () => {
+    renderIn(
+      services('owner', 'shadow'),
+      <InHomeBox>
+        <Card />
+      </InHomeBox>,
+    );
+    const card = await found('[data-home-migrate-card]');
+    expect(card.textContent).toContain(EN_HOME_MOVE['hmi.move.shadowLine']);
+    expect(card.querySelector('[data-home-migrate-dots]')).toBeNull();
+    expect(readCalls()).not.toContain('migration');
+  });
+
+  it('offers Take over from Home’s card once Home is ready, without the week', async () => {
+    renderIn(
+      services('owner', 'ready'),
+      <InHomeBox>
+        <Card />
+      </InHomeBox>,
+    );
+    const card = await found('[data-home-migrate-card="ready"]');
+    expect(card.textContent).toContain(EN_HOME_MOVE['hmi.move.shadowLine']);
+    expect(card.textContent).not.toContain(W.card.readyLine);
+    expect(card.querySelector('[data-home-migrate-dots]')).toBeNull();
+    expect(card.querySelector('[data-home-migrate-card-open]')?.getAttribute('href')).toContain('take=true');
+  });
+
+  it('keeps a member’s card in their own words', async () => {
+    renderIn(
+      services('member', 'shadow'),
+      <InHomeBox>
+        <Card />
+      </InHomeBox>,
+    );
+    const card = await found('[data-home-migrate-card]');
+    expect(card.textContent).toContain(W.card.shadowMember);
+    expect(card.querySelector('[data-home-migrate-card-open]')).toBeNull();
+    expect(card.querySelector('[data-home-migrate-dots]')).toBeNull();
+  });
+
+  it('says in Settings where Shadow stands without good days', async () => {
+    renderIn(
+      services('owner', 'shadow'),
+      <InHomeBox>
+        <HomeBoxSettingsPage />
+      </InHomeBox>,
+    );
+    await found('[data-home-box-row="migrate"] [data-home-migrate-row="shadow"]');
+    expect(document.querySelector('[data-home-box-row="migrate"] b')?.textContent).toBe(
+      EN_HOME_MOVE['hmi.move.rowShadow'],
+    );
+  });
+
+  it('starts the move without a week of listening, on Home’s card and in Settings', async () => {
+    renderIn(
+      services('owner', 'not_started'),
+      <InHomeBox>
+        <Card />
+        <HomeBoxSettingsPage />
+      </InHomeBox>,
+    );
+    const card = await found('[data-home-migrate-card="start"]');
+    expect(card.textContent).toContain(EN_HOME_MOVE['hmi.move.startLine']);
+    const row = await found('[data-home-box-row="migrate"]');
+    await waitFor(() => expect(row.textContent).toContain(EN_HOME_MOVE['hmi.move.startLine']));
+    expect(row.textContent).not.toContain(W.settings.rowNone);
   });
 });
 

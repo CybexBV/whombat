@@ -106,7 +106,7 @@ import { WhombatMark } from '../unified/WhombatMark';
 import { type HomeBoxHere, useHomeBoxHere } from './context';
 import m from './HomeMigrate.module.css';
 import { Chip, type Ctx, HaMark, StepsHead } from './HomeMigrateBits';
-import { ShadowScreen, TakeOverScreen } from './HomeMigrateRun';
+import { MoveInShadowScreen, ShadowScreen, TakeOverScreen } from './HomeMigrateRun';
 import { SortStep } from './HomeMigrateSort';
 import sortCss from './HomeMigrateSort.module.css';
 import {
@@ -260,7 +260,12 @@ function Migrate({ here }: { here: HomeBoxHere }) {
       {showTakeOver ? (
         <TakeOverScreen ctx={ctx} m={data} onHandedBack={() => setTakeOver(false)} />
       ) : screen === 'shadow' ? (
-        <ShadowScreen ctx={ctx} m={data} onTakeOver={() => setTakeOver(true)} onSort={toSort} />
+        // From 2.22 Shadow only pauses control: no score, no week, nothing to wait for.
+        moveIn ? (
+          <MoveInShadowScreen ctx={ctx} m={data} onTakeOver={() => setTakeOver(true)} onSort={toSort} />
+        ) : (
+          <ShadowScreen ctx={ctx} m={data} onTakeOver={() => setTakeOver(true)} onSort={toSort} />
+        )
       ) : (
         <Wizard
           ctx={ctx}
@@ -269,6 +274,7 @@ function Migrate({ here }: { here: HomeBoxHere }) {
           onSort={toSort}
           onTakeOver={() => setTakeOver(true)}
           onBrought={moveIn ? toStarts : null}
+          moveIn={moveIn}
         />
       )}
       {/* Below the screen, so the move's own pages keep their place; only once the home is brought in. */}
@@ -321,6 +327,7 @@ function Wizard({
   onSort,
   onTakeOver,
   onBrought,
+  moveIn,
 }: {
   ctx: Ctx;
   m: Migration;
@@ -329,6 +336,8 @@ function Wizard({
   onTakeOver: () => void;
   /** 2.22: after Bring in, the start screens; null on an older Home box. */
   onBrought: (() => void) | null;
+  /** The Home box speaks 2.22: Shadow has no score and nothing to wait for. */
+  moveIn: boolean;
 }) {
   switch (step) {
     case 'home_assistant':
@@ -338,7 +347,7 @@ function Wizard({
     case 'rooms':
       return <RoomsStep ctx={ctx} onSort={onSort} />;
     default:
-      return <ChooseStep ctx={ctx} m={mig} onTakeOver={onTakeOver} />;
+      return <ChooseStep ctx={ctx} m={mig} onTakeOver={onTakeOver} moveIn={moveIn} />;
   }
 }
 
@@ -1382,8 +1391,23 @@ function splitEntity(text: string, entity: string): HomeMigrateSplit {
 
 /* Step 4: Shadow or Take over ----------------------------------------------------------------------------------- */
 
-function ChooseStep({ ctx, m: mig, onTakeOver }: { ctx: Ctx; m: Migration; onTakeOver: () => void }) {
+/**
+ * Step 4. `moveIn` (2.22): Shadow is control paused with no score and no week to wait out, and Take over at once warns
+ * only that Home switches the devices from its first step, since Shadow checks nothing either.
+ */
+function ChooseStep({
+  ctx,
+  m: mig,
+  onTakeOver,
+  moveIn,
+}: {
+  ctx: Ctx;
+  m: Migration;
+  onTakeOver: () => void;
+  moveIn: boolean;
+}) {
   const { here, o, w } = ctx;
+  const { t } = useWebI18n();
   const toast = useToast();
   const set = useHomeMigrationSet(here.app);
   const automations = homeMigrateHaAutomations(mig);
@@ -1405,12 +1429,12 @@ function ChooseStep({ ctx, m: mig, onTakeOver }: { ctx: Ctx; m: Migration; onTak
             <h2>{w.choose.shadow}</h2>
             <Chip tone="plain">{w.choose.startHere}</Chip>
           </div>
-          <p>{w.choose.shadowText}</p>
+          <p>{moveIn ? t('hmi.choose.shadowText') : w.choose.shadowText}</p>
           <ul>
             {li(w.choose.s1)}
             {li(w.choose.s2(automations ?? 0))}
-            {li(w.choose.s3)}
-            {li(w.choose.s4)}
+            {li(moveIn ? t('hmi.choose.s3') : w.choose.s3)}
+            {li(moveIn ? t('hmi.choose.s4') : w.choose.s4)}
           </ul>
           <div className={m.go}>
             <button
@@ -1445,7 +1469,7 @@ function ChooseStep({ ctx, m: mig, onTakeOver }: { ctx: Ctx; m: Migration; onTak
           </ul>
           <p className={cx(m.rnote, m.rnoteWarn)}>
             <Icon icon={TriangleAlert} size={15} />
-            <span>{w.choose.takeWarn}</span>
+            <span>{moveIn ? t('hmi.choose.takeWarn') : w.choose.takeWarn}</span>
           </p>
           <div className={m.go}>
             <button

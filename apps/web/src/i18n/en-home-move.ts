@@ -1,7 +1,8 @@
 /**
  * The web app's English words for the familiar move-in from Home Assistant (Home API 2.22,
- * `docs/contracts/home-move-in.md`): where Bring in reads, the start screens' own choices, where each thing stands and a
- * temporary light on a dashboard. Part of `EN` (`en.ts`); `nl-home-move.ts` has their Dutch. The move-in's own words
+ * `docs/contracts/home-move-in.md`): where Bring in reads, the start screens' own choices, where each thing stands, a
+ * temporary light on a dashboard, and Shadow without a score or a week to wait (Choose, Shadow, the card on Home and
+ * Settings' row). Part of `EN` (`en.ts`); `nl-home-move.ts` has their Dutch. The move-in's own words
  * (layouts, reasons, compatibility, taps) are the client's (`homeMoveInWords`), shared with the phone.
  */
 export const EN_HOME_MOVE = {
@@ -35,4 +36,19 @@ export const EN_HOME_MOVE = {
   'hmi.compat.pause': 'Pause it',
   'hmi.light.on': 'Switch {name} on',
   'hmi.light.off': 'Switch {name} off',
+  'hmi.choose.shadowText':
+    'Home Assistant keeps running your home. Control stays paused, so Home sends nothing. There’s no score and no waiting period.',
+  'hmi.choose.s3': 'Take over whenever you’re ready',
+  'hmi.choose.s4': 'See at any time what still needs Home Assistant',
+  'hmi.choose.takeWarn':
+    'From the first step Home switches your devices itself. Look first at what still needs Home Assistant.',
+  'hmi.shadow.lead':
+    'Control is paused, so Home sends nothing to your devices and Home Assistant keeps running your home. There’s no score and nothing to wait for: take over when you’re ready.',
+  'hmi.shadow.nothing':
+    'While Home listens, it sends nothing, and switching lights through Home Assistant waits too.',
+  'hmi.move.startLine':
+    'Bring your home in from Home Assistant, then take over one step at a time, whenever you’re ready.',
+  'hmi.move.shadowLine':
+    'Home Assistant runs your home for now. Control is paused, so Home sends nothing. Take over whenever you’re ready.',
+  'hmi.move.rowShadow': 'Shadow · take over whenever you’re ready',
 } as const;

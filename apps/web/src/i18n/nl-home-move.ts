@@ -36,4 +36,19 @@ export const NL_HOME_MOVE = {
   'hmi.compat.pause': 'Pauzeren',
   'hmi.light.on': 'Zet {name} aan',
   'hmi.light.off': 'Zet {name} uit',
+  'hmi.choose.shadowText':
+    'Home Assistant blijft je huis regelen. Bediening blijft gepauzeerd, dus Thuis stuurt niets. Er is geen score en geen wachttijd.',
+  'hmi.choose.s3': 'Neem over wanneer je er klaar voor bent',
+  'hmi.choose.s4': 'Zie altijd wat Home Assistant nog nodig heeft',
+  'hmi.choose.takeWarn':
+    'Vanaf de eerste stap schakelt Thuis je apparaten zelf. Kijk eerst wat Home Assistant nog nodig heeft.',
+  'hmi.shadow.lead':
+    'Bediening is gepauzeerd: Thuis stuurt niets naar je apparaten en Home Assistant blijft je huis regelen. Er is geen score en niets om op te wachten: neem over wanneer je er klaar voor bent.',
+  'hmi.shadow.nothing':
+    'Zolang Thuis meekijkt, stuurt het niets, en lampen schakelen via Home Assistant wacht ook.',
+  'hmi.move.startLine':
+    'Haal je huis binnen uit Home Assistant en neem het daarna stap voor stap over, wanneer je er klaar voor bent.',
+  'hmi.move.shadowLine':
+    'Home Assistant regelt je huis voorlopig. Bediening is gepauzeerd, dus Thuis stuurt niets. Neem over wanneer je er klaar voor bent.',
+  'hmi.move.rowShadow': 'Meekijken · neem over wanneer je er klaar voor bent',
 } as const satisfies Record<keyof typeof EN_HOME_MOVE, MessageEntry>;
