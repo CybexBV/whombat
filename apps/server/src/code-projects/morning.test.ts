@@ -1,4 +1,4 @@
-import { dayOf } from '@whombat/core';
+import { dayOf, parseMessage, plainMessageText } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_PROJECT_MORNING,
@@ -325,7 +325,22 @@ describe('morning briefing merge and copy', () => {
     expect(en).toContain('Approve schema step');
     expect(en).toContain('Demo site');
     expect(en).toContain('The footer lines up');
-    expect(en).toContain('Merge PR #42');
+    expect(plainMessageText(en ?? '')).toContain('Merge PR #42');
+    const first = items[0];
+    if (!first) throw new Error('Expected the failed project');
+    const oddName = formatMorningBriefing(
+      [
+        {
+          ...first,
+          name: 'Site **test**',
+          failedTitle: '[Fix](https://example.com) @Dusty',
+        },
+      ],
+      'en',
+    );
+    const rendered = parseMessage(oddName ?? '');
+    expect(JSON.stringify(rendered)).not.toContain('"type":"link"');
+    expect(plainMessageText(oddName ?? '')).toContain('Site **test**');
     // Strips double trailing period on single-item snippets
     expect(en).not.toContain('lines up.”).');
 

@@ -45,7 +45,7 @@ import { githubScope } from '../managed/providers/github-adapter';
 import { type T3ProjectCard, t3ProjectCards } from '../projects/card';
 import { finishedOnT3 } from '../projects/reads';
 import type { Services } from '../services';
-import { buildFacts, isOwnRepository } from '../t3code/finish';
+import { isOwnRepository } from '../t3code/finish';
 import { programOf } from '../t3code/handoff';
 import { threadHandoffs } from '../t3code/handoffs';
 import { listPages } from '../t3code/list-pages';
@@ -68,6 +68,7 @@ import { projectInsights } from './insights';
 import { alsoInOf, refreshInventory, sortShownCodeProjects, t3ConnectionsOf } from './inventory';
 import { projectMorning } from './morning';
 import {
+  betaBoxOf,
   changesFromSnapshot,
   loadNumbersSnapshot,
   type NumbersSnapshot,
@@ -491,11 +492,6 @@ async function githubPullRequest(
 }
 
 /* Shared parts ---------------------------------------------------------------------------------------------------- */
-
-/** This Whombat follows Beta: Whombat's own repository then shows Beta. */
-export async function betaBoxOf(services: Services): Promise<boolean> {
-  return (await buildFacts(services).channel()) !== 'production';
-}
 
 function refOf(
   row: CodeProjectRow,

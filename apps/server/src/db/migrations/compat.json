@@ -849,6 +849,12 @@
       "readers": "0000_baseline",
       "writers": "0000_baseline",
       "note": "Older readers and writers ignore the nullable management column and the table of Projects visits."
+    },
+    "0140_project_morning": {
+      "class": "expand",
+      "readers": "0000_baseline",
+      "writers": "0000_baseline",
+      "note": "The morning Projects briefing keeps its own optional schedule. Older releases ignore it."
     }
   }
 }

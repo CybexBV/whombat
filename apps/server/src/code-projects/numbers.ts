@@ -22,6 +22,7 @@ import {
 import { and, desc, eq, gte, inArray, isNotNull, lt, or } from 'drizzle-orm';
 import { repoChanges, repoDays } from '../db/schema/index';
 import type { Services } from '../services';
+import { buildFacts } from '../t3code/finish';
 import { refreshRepoNumbers, repoNumbersAttempted, webOf } from './numbers-read';
 
 /** A repository whose numbers are counted. */
@@ -437,4 +438,9 @@ export async function tileOf(
   }
   const changes = await weekChanges(services, burrowId, unique, window);
   return formatChangesTile(tile, unique, changes, window, opts.range, opts.betaBox, web);
+}
+
+/** This Whombat follows Beta: Whombat's own repository then shows Beta. */
+export async function betaBoxOf(services: Services): Promise<boolean> {
+  return (await buildFacts(services).channel()) !== 'production';
 }

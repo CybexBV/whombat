@@ -10,6 +10,7 @@ import {
   type ProjectMorning,
   usableTimeZone,
 } from '@whombat/core';
+import { inertText } from '../feedback/render';
 import { tpServer, tServer } from '../i18n/catalog';
 import type { BriefingProjectRow, ProjectBriefingEntry } from './briefing';
 
@@ -239,17 +240,9 @@ export function mergeMorningItems(
   );
 }
 
-function cleanSnippet(raw: string | null | undefined, max = 80): string | null {
-  if (!raw) return null;
-  const flat = raw.replace(/\s+/g, ' ').trim().replace(/\.+$/, '').trim();
-  if (!flat) return null;
-  return flat.length <= max ? flat : `${flat.slice(0, max - 1).trimEnd()}…`;
-}
-
-function cleanProjectName(raw: string): string {
-  const flat = raw.replace(/\s+/g, ' ').trim();
-  if (!flat) return 'Project';
-  return flat.length <= 80 ? flat : `${flat.slice(0, 79).trimEnd()}…`;
+/** Repository titles and questions are quoted data, even when they contain links or mentions. */
+function cleanSnippet(raw: string | null | undefined): string | null {
+  return raw ? inertText(raw.trim().replace(/\.+$/, ''), 80) || null : null;
 }
 
 /**
@@ -309,8 +302,8 @@ export function formatMorningBriefing(
     if (!parts.length) continue;
     lines.push(
       tServer(locale, 'codeProjects.morning.projectLine', {
-        name: cleanProjectName(item.name),
-        summary: parts.join('; '),
+        name: inertText(item.name, 80) || 'Project',
+        summary: parts.join(' · '),
       }),
     );
   }

@@ -38,6 +38,7 @@ const OWNED_TABLES: readonly OwnedTable[] = [
   { owner: 'code-projects', symbol: 'codeProjectSettles', sql: 'code_project_settles' },
   { owner: 'code-projects', symbol: 'codeProjectTasks', sql: 'code_project_tasks' },
   { owner: 'code-projects', symbol: 'repoChanges', sql: 'repo_changes' },
+  { owner: 'code-projects', symbol: 'projectMorningSettings', sql: 'project_morning' },
   { owner: 'code-projects', symbol: 'projectVisits', sql: 'project_visits' },
   { owner: 'code-projects', symbol: 'repoDays', sql: 'repo_days' },
 

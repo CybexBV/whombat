@@ -40,8 +40,8 @@ export const CODE_PROJECTS = splitPairs({
     'Daily briefing settings changed. Check the latest version and try again.',
     'De instellingen voor de dagelijkse update zijn gewijzigd. Bekijk de nieuwste versie en probeer het opnieuw.',
   ],
-  'codeProjects.morning.intro': ['Daily Projects update:', 'Dagelijkse projectupdate:'],
-  'codeProjects.morning.projectLine': ['{name} — {summary}.', '{name} — {summary}.'],
+  'codeProjects.morning.intro': ['Daily Projects update', 'Dagelijkse projectupdate'],
+  'codeProjects.morning.projectLine': ['- **{name}** — {summary}.', '- **{name}** — {summary}.'],
   'codeProjects.morning.failedOne': ['“{title}” failed', '“{title}” is mislukt'],
   'codeProjects.morning.failed': [
     { one: '{count} job failed', other: '{count} jobs failed' },

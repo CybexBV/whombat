@@ -13,18 +13,11 @@ import { setFavorite } from './favorite';
 import { answerThread, handThread } from './hand';
 import { shownCodeProjects } from './inventory';
 import { saveProjectMorning } from './morning';
-import { tileOf } from './numbers';
+import { betaBoxOf, tileOf } from './numbers';
 import { projectSettingsOf, saveProjectSettings } from './settings';
 import { settledList, settleForPerson } from './settle-line';
 import { codeProjectRow } from './store';
-import {
-  betaBoxOf,
-  codeProjectsView,
-  codeProjectView,
-  refreshProjectDecisions,
-  repoRefOf,
-  repoRefsOf,
-} from './view';
+import { codeProjectsView, codeProjectView, refreshProjectDecisions, repoRefOf, repoRefsOf } from './view';
 
 const personOnly = (kind: string) => {
   if (kind !== 'person') throw forbidden('Only you see your projects.');

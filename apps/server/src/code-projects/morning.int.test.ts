@@ -4,8 +4,6 @@
  * via `projectsPass` into private owner Chat only (EN and NL), quiet-day skipping, dedupe under races,
  * non-consumption of `project_visits`, restart/outage no-spam behaviour, and DST spring-forward/fall-back.
  */
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { api, buildPath, newId } from '@whombat/core';
 import { and, desc, eq, sql } from 'drizzle-orm';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
@@ -73,17 +71,6 @@ async function morningMessages() {
 }
 
 beforeAll(async () => {
-  // Apply 0140_project_morning.sql if the shared migration journal has not registered it yet.
-  const [exists] = await t.services.sql<{ t: string | null }[]>`
-    select to_regclass('public.project_morning') as t`;
-  if (!exists?.t) {
-    const file = join(import.meta.dirname, '..', 'db', 'migrations', '0140_project_morning.sql');
-    const text = readFileSync(file, 'utf8');
-    for (const stmt of text.split('--> statement-breakpoint')) {
-      if (stmt.trim()) await t.services.sql.unsafe(stmt);
-    }
-  }
-
   t.services.clock = () => clockNow;
   await db().update(burrows).set({ timeZone: TEST_TZ, software: false }).where(eq(burrows.id, t.burrowId));
 

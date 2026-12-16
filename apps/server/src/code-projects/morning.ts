@@ -32,8 +32,8 @@ import {
   mergeMorningItems,
   nextMorningAt,
 } from './morning-schedule';
+import { betaBoxOf } from './numbers';
 import { whombatThreadsOf } from './origins';
-import { betaBoxOf } from './view';
 import { handoffNeedsYou } from './view-model';
 
 /** At most this many burrows are processed in a single watcher pass. */
@@ -55,9 +55,7 @@ export async function projectMorning(db: Db, burrowId: string): Promise<ProjectM
     .from(projectMorningSettings)
     .where(eq(projectMorningSettings.burrowId, burrowId))
     .limit(1);
-  return row
-    ? { enabled: row.enabled, hour: row.hour, revision: row.revision }
-    : { ...DEFAULT_PROJECT_MORNING };
+  return row ?? { ...DEFAULT_PROJECT_MORNING };
 }
 
 /** Owner-only update of daily Projects morning briefing settings with optimistic revision check (409 on stale). */
@@ -157,18 +155,7 @@ const deliverProjectMorning = defineCommand({
       .for('update');
     if (!row?.enabled) return { status: 'wait' };
 
-    const decision = evaluateMorningSchedule(
-      {
-        enabled: row.enabled,
-        hour: row.hour,
-        timeZone: row.timeZone,
-        nextAt: row.nextAt,
-        lastDay: row.lastDay,
-        lastCheckedAt: row.lastCheckedAt,
-      },
-      ctx.now,
-      ctx.burrow.timeZone,
-    );
+    const decision = evaluateMorningSchedule(row, ctx.now, ctx.burrow.timeZone);
     if (decision.action === 'wait') return { status: 'wait' };
     if (decision.action === 'reschedule') {
       await tx
@@ -199,19 +186,21 @@ const deliverProjectMorning = defineCommand({
         ? dm
         : null;
 
-    if (!activeOwner || !ownerChat) {
+    const checked = {
+      timeZone: decision.rawTimeZone,
+      nextAt: decision.nextAt,
+      lastDay: decision.day,
+      lastCheckedAt: ctx.now,
+      updatedAt: ctx.now,
+    };
+    const quiet = async () => {
       await tx
         .update(projectMorningSettings)
-        .set({
-          timeZone: decision.rawTimeZone,
-          nextAt: decision.nextAt,
-          lastDay: decision.day,
-          lastCheckedAt: ctx.now,
-          updatedAt: ctx.now,
-        })
+        .set(checked)
         .where(eq(projectMorningSettings.burrowId, burrowId));
-      return { status: 'quiet' };
-    }
+      return { status: 'quiet' as const };
+    };
+    if (!activeOwner || !ownerChat) return quiet();
 
     const snapshot = await projectBriefingSnapshot(
       tx,
@@ -225,19 +214,7 @@ const deliverProjectMorning = defineCommand({
     const items = mergeMorningItems(snapshot.projects, snapshot.updates, decisions, decision.since, ctx.now);
     const text = formatMorningBriefing(items, input.locale);
 
-    if (!text) {
-      await tx
-        .update(projectMorningSettings)
-        .set({
-          timeZone: decision.rawTimeZone,
-          nextAt: decision.nextAt,
-          lastDay: decision.day,
-          lastCheckedAt: ctx.now,
-          updatedAt: ctx.now,
-        })
-        .where(eq(projectMorningSettings.burrowId, burrowId));
-      return { status: 'quiet' };
-    }
+    if (!text) return quiet();
 
     await postMessage(ctx, {
       conversation: ownerChat,
@@ -252,14 +229,7 @@ const deliverProjectMorning = defineCommand({
 
     await tx
       .update(projectMorningSettings)
-      .set({
-        timeZone: decision.rawTimeZone,
-        nextAt: decision.nextAt,
-        lastDay: decision.day,
-        lastCheckedAt: ctx.now,
-        lastSentAt: ctx.now,
-        updatedAt: ctx.now,
-      })
+      .set({ ...checked, lastSentAt: ctx.now })
       .where(eq(projectMorningSettings.burrowId, burrowId));
     return { status: 'sent' };
   },
@@ -408,18 +378,7 @@ export async function projectMorningPass(services: Services, on: ReadonlySet<str
 
   for (const { burrow, morning } of candidates) {
     try {
-      const decision = evaluateMorningSchedule(
-        {
-          enabled: morning.enabled,
-          hour: morning.hour,
-          timeZone: morning.timeZone,
-          nextAt: morning.nextAt,
-          lastDay: morning.lastDay,
-          lastCheckedAt: morning.lastCheckedAt,
-        },
-        now,
-        burrow.timeZone,
-      );
+      const decision = evaluateMorningSchedule(morning, now, burrow.timeZone);
       if (decision.action === 'wait') continue;
       const agent = await loadAgentRow(services.db, burrow.id);
       if (!agent) continue;
