@@ -13,8 +13,9 @@ import { forbidden, notFound } from '../lib/errors';
 import { commitAs } from '../routes/burrows';
 import { type RouteDef, route } from '../routes/define';
 import type { Services } from '../services';
+import { t3Providers } from '../t3code/capabilities';
 import { knownProjects } from '../t3code/project-repo';
-import { chosenAi, managedT3Connection, t3Providers } from '../t3code/providers';
+import { chosenAi, managedT3Connection } from '../t3code/providers';
 import type { PromptLaunchAi } from './brief';
 import {
   createPrompt,

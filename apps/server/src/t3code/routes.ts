@@ -5,7 +5,8 @@
 import { api } from '@whombat/core';
 import { forbidden } from '../lib/errors';
 import { type RouteDef, route } from '../routes/define';
-import { providerOptions, t3Providers } from './providers';
+import { t3Providers } from './capabilities';
+import { providerOptions } from './providers';
 
 export const t3CodeRoutes: RouteDef[] = [
   route(api.delegations.models, async (ctx) => {

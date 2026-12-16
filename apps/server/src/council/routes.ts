@@ -9,7 +9,8 @@ import { afterPersonsStop } from '../delegate/run';
 import { conflict, forbidden } from '../lib/errors';
 import { commitAs } from '../routes/burrows';
 import { type RouteDef, route } from '../routes/define';
-import { providerOptions, t3Providers } from '../t3code/providers';
+import { t3Providers } from '../t3code/capabilities';
+import { providerOptions } from '../t3code/providers';
 import { stopByPerson } from './run';
 import { councilSetupView, resetCouncilSetup, saveCouncilSetup } from './setups';
 

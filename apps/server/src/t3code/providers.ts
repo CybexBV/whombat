@@ -1,16 +1,15 @@
 /**
  * The T3 Code connection Whombat hands work to and what it can run: the connection at Manage, its providers and models
- * from `orchestrator_capabilities`, and a person's choice of model, effort and fast tier checked against them. Used by
- * `/code` and the prompts, the job card's AI menu and every part that starts work in T3 Code.
+ * as `orchestrator_capabilities` lists them (`capabilities.ts` reads it), and a person's choice of model, effort and
+ * fast tier checked against them. Used by `/code` and the prompts, the job card's AI menu and every part that starts
+ * work in T3 Code. Reads no other service, so pure parts (a council's seats) can use it.
  */
-import type { CouncilProviderOption, CouncilSetupResponse } from '@whombat/core';
+import type { CouncilProviderOption } from '@whombat/core';
 import { and, eq } from 'drizzle-orm';
 import type { CatalogConnectionRow } from '../connections/types';
 import type { Db, Tx } from '../db/client';
 import { catalogConnections } from '../db/schema/index';
-import type { Services } from '../services';
 import { list, rec, str } from '../things/words';
-import { capabilities, type WantedModel } from './capabilities';
 
 /** The T3 Code connection Whombat hands work to: the first one at Manage that works now. */
 export async function managedT3Connection(
@@ -169,16 +168,4 @@ export function providerOptions(providers: readonly T3Provider[]): CouncilProvid
       };
     }),
   }));
-}
-
-/** What T3 Code can run now (read at most once a few minutes per connection); null when it can't be reached. */
-export async function t3Providers(
-  services: Services,
-  burrowId: string,
-  wanted?: readonly WantedModel[],
-): Promise<{ providers: T3Provider[] | null; t3: CouncilSetupResponse['t3'] }> {
-  const connection = await managedT3Connection(services.db, burrowId);
-  if (!connection) return { providers: null, t3: 'not_connected' };
-  const body = await capabilities(services, connection, wanted).catch(() => null);
-  return body ? { providers: providersOf(body), t3: 'ready' } : { providers: null, t3: 'unreachable' };
 }

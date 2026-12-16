@@ -1,9 +1,15 @@
+/**
+ * What T3 Code can run now: its `orchestrator_capabilities` (read at most once a few minutes per connection), with the
+ * models a person saved looked up when its first page leaves them out.
+ */
+import type { CouncilSetupResponse } from '@whombat/core';
 import type { CatalogConnectionRow } from '../connections/types';
 import type { Services } from '../services';
 import { loadSoftware, modelsOf } from '../software/setup';
 import { rarelyRead } from '../things/kinds/business/common';
 import { callT3 } from '../things/kinds/business/t3code';
 import { list, rec } from '../things/words';
+import { managedT3Connection, providersOf, type T3Provider } from './providers';
 
 export type WantedModel = { provider: string; model: string };
 
@@ -64,4 +70,16 @@ export async function capabilities(
   if (wanted) return includeModels(body, wanted, read);
   const software = await loadSoftware(services.db, connection.burrowId);
   return includeModels(body, software ? modelsOf(software.setup).map((m) => m.model) : [], read);
+}
+
+/** What T3 Code can run now (read at most once a few minutes per connection); null when it can't be reached. */
+export async function t3Providers(
+  services: Services,
+  burrowId: string,
+  wanted?: readonly WantedModel[],
+): Promise<{ providers: T3Provider[] | null; t3: CouncilSetupResponse['t3'] }> {
+  const connection = await managedT3Connection(services.db, burrowId);
+  if (!connection) return { providers: null, t3: 'not_connected' };
+  const body = await capabilities(services, connection, wanted).catch(() => null);
+  return body ? { providers: providersOf(body), t3: 'ready' } : { providers: null, t3: 'unreachable' };
 }

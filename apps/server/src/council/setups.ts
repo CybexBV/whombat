@@ -18,7 +18,8 @@ import type { Db, Tx } from '../db/client';
 import { type CouncilSetupRow, councilMembers, councilSetups, councils } from '../db/schema/index';
 import { ApiError, forbidden } from '../lib/errors';
 import type { Services } from '../services';
-import { isEffortOption, providerOptions, t3Providers } from '../t3code/providers';
+import { t3Providers } from '../t3code/capabilities';
+import { isEffortOption, providerOptions } from '../t3code/providers';
 import { type SatSeat, seatSetupOf, T3_COUNCIL, t3CouncilSeats } from './members';
 
 /** The name the one council's row carries (the table once held named councils). */

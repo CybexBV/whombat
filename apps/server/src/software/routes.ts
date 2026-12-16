@@ -12,8 +12,9 @@ import { burrowView } from '../read/views';
 import { commitAs } from '../routes/burrows';
 import { type RouteDef, route } from '../routes/define';
 import type { Services } from '../services';
+import { t3Providers } from '../t3code/capabilities';
 import { knownProjects } from '../t3code/project-repo';
-import { managedT3Connection, providerOptions, t3Providers } from '../t3code/providers';
+import { managedT3Connection, providerOptions } from '../t3code/providers';
 import { saveSoftware, setSoftwareOn } from './commands';
 import { missingModels, softwareSetupOf } from './setup';
 

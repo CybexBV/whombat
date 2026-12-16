@@ -7,7 +7,8 @@ import { api } from '@whombat/core';
 import { badRequest, forbidden } from '../lib/errors';
 import { commitAs } from '../routes/burrows';
 import { type RouteDef, route } from '../routes/define';
-import { chosenAi, t3Providers } from '../t3code/providers';
+import { t3Providers } from '../t3code/capabilities';
+import { chosenAi } from '../t3code/providers';
 import { pickTask, setDelegationAi, startDelegation, stopDelegation, stopTaskByPerson } from './commands';
 import { afterPersonsStop, startReady } from './run';
 
