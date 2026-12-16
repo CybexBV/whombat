@@ -4,7 +4,8 @@
  * - `scheduleTurnLines` (trigger `schedule`, `DispatchContext.schedule`): a turn it scheduled with the `schedule` tool,
  *   for the person. Such a turn can't wait for answers: it does what it can, posts what it found and asks
  *   once when it needs a person; a check that found nothing new posts nothing (`NO_REPLY`); a repeating schedule whose
- *   purpose is over is cancelled. A report posts in its own thread, its numbers as the same chart every run; a repeating
+ *   purpose is over is cancelled. A report sends its numbers and Whombat keeps the chart on its card up to date; it
+ *   writes only when something stands out, and looks into numbers that look wrong first; a repeating
  *   schedule that posts a report where it was made moves it to a thread of its own first (Whombat report-threads.md).
  * - `notifyTurnLines` (trigger `notify`, `DispatchContext.notify`): a background job of its commands said it is done
  *   (`whombat notify`); the agent sees what it did and finishes what it was for.
@@ -79,7 +80,7 @@ export function scheduleTurnLines(ctx: DispatchContext, noReply: string): string
     ...(nextAt
       ? [`When what it was for is over, end it: schedule with action "cancel" and scheduleId ${s.id}.`]
       : []),
-    ...reportLines(s, nextAt !== null),
+    ...reportLines(s, nextAt !== null, noReply),
   ];
 }
 
@@ -88,16 +89,42 @@ export function scheduleTurnLines(ctx: DispatchContext, noReply: string): string
  * same chart every time, drawn from what the earlier runs kept. Any other repeating schedule that posts a report in the
  * thread it was made in moves it to a thread of its own first, so the conversation it came from stays about itself.
  */
-function reportLines(s: NonNullable<DispatchContext['schedule']>, runsAgain: boolean): string[] {
+function reportLines(
+  s: NonNullable<DispatchContext['schedule']>,
+  runsAgain: boolean,
+  noReply: string,
+): string[] {
   if (s.when.kind === 'at') return [];
-  if (s.report)
-    return [
-      `This is your report “${defuseDelimiters(s.report)}”, in a thread of its own: your answer goes there. When it has numbers that change from run to run, put them in a chart under one or two sentences: keep each run’s numbers in a file of yours and draw the same chart from it every time with one script, so it looks alike each run (check it with page_preview the first time).`,
-    ];
+  if (s.report) return liveReportLines(s, noReply);
   // Its last run (its 90 days are up) has nothing left to move.
   if (!runsAgain) return [];
   return [
     `If this schedule posts a report the person asked to get regularly (a daily or weekly roundup), not a check or a job that belongs to this thread’s work, give it a thread of its own first: schedule with action "report", scheduleId ${s.id} and a title of a few words. Then post this run’s report there (reply_in_thread, messageId the threadRootId the answer gives), and end here with one sentence saying it has its own thread in Chat now.`,
+  ];
+}
+
+/**
+ * A report's run (Whombat report-threads.md): its card at the top of its thread is the report. The run sends its numbers
+ * with `record` and Whombat draws the chart there, so the thread gets a message only when something stands out; numbers
+ * that look wrong are looked into before it says so. These lines come after the agent's own words for the schedule and
+ * replace what those say about posting or drawing every run.
+ */
+function liveReportLines(s: NonNullable<DispatchContext['schedule']>, noReply: string): string[] {
+  const kept = s.recorded;
+  const recorded = kept?.points.length
+    ? [
+        `What your earlier runs recorded (bars “${defuseDelimiters(kept.bars.name)}”${kept.bars.unit ? ` in ${defuseDelimiters(kept.bars.unit)}` : ''}${kept.line ? `, line “${defuseDelimiters(kept.line.name)}”${kept.line.unit ? ` in ${defuseDelimiters(kept.line.unit)}` : ''}` : ''}), newest last:`,
+        kept.points.map((p) => `${p.day}: ${p.bar}${p.line == null ? '' : ` / ${p.line}`}`).join('; '),
+      ]
+    : [
+        'The card has no numbers yet. When you kept earlier runs’ numbers in a file of yours, send the days of this month (or the last few runs) from it in the same record, and stop drawing charts yourself.',
+      ];
+  return [
+    `This is your report “${defuseDelimiters(s.report ?? '')}”. Its card at the top of its thread is the report: Whombat draws its chart there and keeps it up to date from the numbers you send. This replaces any posting or chart your own words above ask for every run.`,
+    `1. Get today’s numbers and send them: schedule with action "record", scheduleId ${s.id}, bars (the number for each run, its name as the reader sees it and its unit, like “Saved that day”, “€”), an optional line (a running total, like “December so far”) and points [{day: "YYYY-MM-DD", bar, line}]. Keep the same names and units every run. Draw no chart yourself.`,
+    ...recorded,
+    '2. Look at the numbers before you decide whether to write. When they look wrong (worse than usual for a few runs, a device doing nothing, a value that can’t be right), find out why now, also when your own words above say not to look into it (looking changes nothing): read the device’s or service’s settings, state and history with your tools, and check that your own way of working the numbers out counts what it should. Then say in one to three sentences what you found and what to change, and offer to change it when you can.',
+    `3. Write in the thread only when something stands out: what you found in step 2, a record or a sharp change, a fault, or the first run of a new month (a short look back at the month that ended: its chart is already in the thread above your message). Otherwise end the turn with only ${noReply}.${kept?.points.length ? '' : ' This first time, also say in one sentence that the chart at the top of this thread now stays up to date by itself and that you’ll write here only when something stands out.'}`,
   ];
 }
 

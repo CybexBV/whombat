@@ -75,23 +75,49 @@ describe('scheduleTurnLines (RA-30)', () => {
 describe('a report’s scheduled turn (report-threads.md)', () => {
   const daily = { kind: 'cron', expr: '5 22 * * *', zone: 'Europe/Amsterdam' } as const;
 
-  it('posts in its own thread, with its numbers as the same chart every run', () => {
+  const report = {
+    id: 'sch_battery',
+    prompt: 'Work out what the battery saved today.',
+    when: daily,
+    runs: 6,
+    nextAt: '2026-12-10T21:05:00.000Z',
+    report: 'Battery savings',
+  };
+
+  it('records its numbers for the card’s chart and writes only when something stands out', () => {
     const ctx = DispatchContext.parse({
       ...scheduled(daily, 'Work out what the battery saved today.'),
-      schedule: {
-        id: 'sch_battery',
-        prompt: 'Work out what the battery saved today.',
-        when: daily,
-        runs: 6,
-        nextAt: '2026-12-10T21:05:00.000Z',
-        report: 'Battery savings',
-      },
+      schedule: report,
     });
     const text = scheduleTurnLines(ctx, 'NO_REPLY').join('\n');
     expect(text).toContain('“Battery savings”');
-    expect(text).toContain('chart');
-    expect(text).toContain('page_preview');
+    expect(text).toContain('action "record", scheduleId sch_battery');
+    expect(text).toContain('NO_REPLY');
+    expect(text).not.toContain('page_preview');
     expect(text).not.toContain('action "report"');
+    // The first run brings the numbers kept in the agent's own file and says once how the report works now.
+    expect(text).toContain('file');
+  });
+
+  it('gets what the earlier runs recorded', () => {
+    const ctx = DispatchContext.parse({
+      ...scheduled(daily, 'Work out what the battery saved today.'),
+      schedule: {
+        ...report,
+        recorded: {
+          bars: { name: 'Saved that day', unit: '€' },
+          line: { name: 'December so far', unit: '€' },
+          points: [
+            { day: '2026-12-14', bar: -2.37, line: 24.67 },
+            { day: '2026-12-15', bar: -2.1, line: 22.57 },
+          ],
+        },
+      },
+    });
+    const text = scheduleTurnLines(ctx, 'NO_REPLY').join('\n');
+    expect(text).toContain('“Saved that day”');
+    expect(text).toContain('2026-12-15: -2.1 / 22.57');
+    expect(text).not.toContain('file');
   });
 
   it('moves a repeating schedule’s report to a thread of its own, but not on its last run or once', () => {

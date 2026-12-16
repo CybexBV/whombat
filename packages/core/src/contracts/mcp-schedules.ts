@@ -12,9 +12,12 @@
  * - `report` on `create`, or action `report` (`scheduleId`, `report`) on a repeating one of the listed ones: a recurring
  *   report for the person gets a thread of its own in its room, titled `report`, where every run posts, and runs until
  *   someone stops it (Whombat report-threads.md).
+ * - `record` (`scheduleId`, `bars`, `line`, `points`) on a report: the run's numbers. Whombat keeps them and draws the
+ *   report's chart on its card, the first message of its thread, the same way every run (report-threads.md).
  */
 import { z } from 'zod';
 import { Count, Timestamp } from '../domain/common.js';
+import { REPORT_RECORD_POINTS_MAX, ReportPoint, ReportSeries } from '../domain/report-numbers.js';
 import {
   SCHEDULE_PROMPT_MAX,
   SCHEDULE_REPORT_TITLE_MAX,
@@ -24,9 +27,12 @@ import {
 import { AgentScheduleId, ConversationId, MessageId } from '../ids.js';
 import type { McpTool } from './mcp.js';
 
-export const SCHEDULE_TOOL_ACTIONS = ['create', 'list', 'cancel', 'report'] as const;
+export const SCHEDULE_TOOL_ACTIONS = ['create', 'list', 'cancel', 'report', 'record'] as const;
 
-/** What `schedule` takes: `create` needs `when` and `prompt`, `cancel` needs `scheduleId`, `report` both `scheduleId` and `report`. */
+/**
+ * What `schedule` takes: `create` needs `when` and `prompt`, `cancel` needs `scheduleId`, `report` both `scheduleId` and
+ * `report`, `record` `scheduleId`, `bars` and `points`.
+ */
 export const ScheduleToolInput = z
   .object({
     action: z.enum(SCHEDULE_TOOL_ACTIONS),
@@ -40,7 +46,7 @@ export const ScheduleToolInput = z
       .max(SCHEDULE_PROMPT_MAX)
       .optional()
       .describe('create: what to do in that turn, written to yourself, with what you need to know then'),
-    scheduleId: AgentScheduleId.optional().describe('cancel or report: which one (from list)'),
+    scheduleId: AgentScheduleId.optional().describe('cancel, report or record: which one (from list)'),
     report: z
       .string()
       .trim()
@@ -48,16 +54,39 @@ export const ScheduleToolInput = z
       .max(SCHEDULE_REPORT_TITLE_MAX)
       .optional()
       .describe('create or report: a recurring report’s title, a few words (“Battery savings”)'),
+    bars: ReportSeries.optional().describe(
+      'record: the bars, one per day: their name as the reader sees it (“Saved that day”) and unit (“€”, “kWh”, “%”)',
+    ),
+    line: ReportSeries.nullable()
+      .optional()
+      .describe(
+        'record: an optional line over the bars, such as a running total (“December so far”), and its unit',
+      ),
+    points: z
+      .array(ReportPoint)
+      .min(1)
+      .max(REPORT_RECORD_POINTS_MAX)
+      .optional()
+      .describe(
+        'record: {day: "YYYY-MM-DD", bar, line?} per day, this run’s day and any earlier day missing from the chart; a day sent again replaces it',
+      ),
   })
   .superRefine((input, ctx) => {
     if (input.action === 'create' && !input.when)
       ctx.addIssue({ code: 'custom', path: ['when'], message: 'Say when.' });
     if (input.action === 'create' && !input.prompt)
       ctx.addIssue({ code: 'custom', path: ['prompt'], message: 'Say what to do then.' });
-    if ((input.action === 'cancel' || input.action === 'report') && !input.scheduleId)
+    if (
+      (input.action === 'cancel' || input.action === 'report' || input.action === 'record') &&
+      !input.scheduleId
+    )
       ctx.addIssue({ code: 'custom', path: ['scheduleId'], message: 'Say which schedule.' });
     if (input.action === 'report' && !input.report)
       ctx.addIssue({ code: 'custom', path: ['report'], message: 'Give the report a title.' });
+    if (input.action === 'record' && !input.bars)
+      ctx.addIssue({ code: 'custom', path: ['bars'], message: 'Name the bars and their unit.' });
+    if (input.action === 'record' && !input.points)
+      ctx.addIssue({ code: 'custom', path: ['points'], message: 'Send the run’s numbers.' });
   });
 export type ScheduleToolInput = z.input<typeof ScheduleToolInput>;
 
@@ -104,7 +133,7 @@ export const SCHEDULE_MCP_TOOLS = {
     name: 'schedule',
     title: 'Schedule a turn',
     description:
-      'Schedule a turn of your own, here and for the person this turn is for: a reminder, a check later (“see whether the deploy finished in 30 minutes”), a monitor or a recurring report. action "create" with when ({kind: "at", at} once, {kind: "every", minutes} 5 or more, or {kind: "cron", expr, zone}) and prompt (what to do then, with what you will need to know); it is active at once, and its card with Cancel comes with your reply. A recurring report the person asked for (a daily or weekly roundup, not a follow-up of this thread’s work) also gets report, its title in a few words: it gets a thread of its own in this room with its card, every run posts there, and it runs until someone stops it; say in your reply that it has its own thread in Chat. action "report" with scheduleId and report makes one of your repeating schedules such a report. "list" shows yours; "cancel" ends one. A scheduled turn can’t wait for answers: it does what it can, posts what it found and asks once when it needs a person. At most 20 active; a repeating one that isn’t a report ends after 90 days.',
+      'Schedule a turn of your own, here and for the person this turn is for: a reminder, a check later (“see whether the deploy finished in 30 minutes”), a monitor or a recurring report. action "create" with when ({kind: "at", at} once, {kind: "every", minutes} 5 or more, or {kind: "cron", expr, zone}) and prompt (what to do then, with what you will need to know); it is active at once, and its card with Cancel comes with your reply. A recurring report the person asked for (a daily or weekly roundup, not a follow-up of this thread’s work) also gets report, its title in a few words: it gets a thread of its own in this room with its card, every run posts there, and it runs until someone stops it; say in your reply that it has its own thread in Chat. action "report" with scheduleId and report makes one of your repeating schedules such a report. action "record" with scheduleId, bars, line and points sends a report run’s numbers: Whombat keeps them and draws the report’s chart on its card at the top of its thread, so you draw no chart for it. "list" shows yours; "cancel" ends one. A scheduled turn can’t wait for answers: it does what it can, posts what it found and asks once when it needs a person. At most 20 active; a repeating one that isn’t a report ends after 90 days.',
     input: ScheduleToolInput,
     output: ScheduleToolOutput,
     requiredKey: null,

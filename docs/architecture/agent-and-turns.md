@@ -199,8 +199,11 @@ Automations. Code finds it by kind
   one (never on the note saying it failed); the runtime's sweep posts a card a stopped or failed turn left waiting,
   however long ago, while its schedule runs
   ([dusty-replies.md](../decisions/dusty-replies.md)). A recurring report the agent schedules (`schedule`'s `report`,
-  a title) has a thread of its own in the room, which its card starts with the title as Chat's name for it; its runs
-  post there, show their numbers as the same chart each run and go on until someone stops them. A repeating
+  a title) has a thread of its own in the room, which its card starts with the title as Chat's name for it, and goes
+  on until someone stops it. Its runs send their numbers (`schedule` action `record`, kept in
+  `agent_schedules.report_numbers`); Whombat draws the chart on the card itself (`reportChartPage` in core, the card's
+  text redrawn in place) and leaves a daily report's finished month as a reply in the thread. A run writes in the
+  thread only when something stands out, after looking into numbers that look wrong. A repeating
   schedule's run that posts a report where it was made moves it there first (`schedule` action `report`,
   [report-threads.md](../decisions/report-threads.md)).
   The runner logs each answer's shape, never its words (`reply.shape`); `apps/server/scripts/reply-shape.sql` gives
