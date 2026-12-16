@@ -192,8 +192,9 @@ func lookRunner(name, manager string) (*look.Runner, error) {
 		}
 		groups = append(groups, uint32(g))
 	}
+	// The platform says whether this is a Whombat Home box, where Look shows what it has instead of a manager's reads.
 	return look.New(look.Config{Bins: look.DefaultBins(look.SystemBin), UID: uint32(uid), GID: uint32(gid),
-		Groups: groups, Manager: managerclient.New(manager)})
+		Groups: groups, Manager: managerclient.New(manager), Platform: look.ReadPlatform(look.PlatformFile)})
 }
 
 // HostKey is the server's host key, `ssh-ed25519 <base64>` and nothing else.
