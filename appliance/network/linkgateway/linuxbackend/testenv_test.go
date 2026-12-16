@@ -266,7 +266,9 @@ func (r *fakeIPRunner) Run(ctx context.Context, _ string, args ...string) ([]byt
 			}
 			t := parseFakeRuleArgs(rest[2:])
 			for i, cur := range r.rules {
-				if cur["priority"] == t["priority"] && cur["oif"] == t["oif"] && cur["table"] == t["table"] && cur["fwmark"] == nil && cur["not"] == nil {
+				if cur["priority"] == t["priority"] && cur["oif"] == t["oif"] && cur["table"] == t["table"] &&
+					cur["suppress_prefixlen"] == t["suppress_prefixlen"] && (t["protocol"] == nil || cur["protocol"] == t["protocol"]) &&
+					cur["fwmark"] == nil && cur["not"] == nil {
 					r.rules = slices.Delete(r.rules, i, i+1)
 					return nil, nil, nil
 				}
@@ -314,6 +316,10 @@ func parseFakeRouteArgs(args []string) (rt fakeRoute, table string) {
 			table = args[i]
 		case "onlink":
 			rt.Flags = append(rt.Flags, "onlink")
+		default:
+			if rt.Dst == "" && strings.Contains(args[i], "/") {
+				rt.Dst = args[i]
+			}
 		}
 	}
 	return rt, table
@@ -332,6 +338,12 @@ func parseFakeRuleArgs(args []string) map[string]any {
 		case "lookup":
 			i++
 			m["table"] = args[i]
+		case "suppress_prefixlength":
+			i++
+			m["suppress_prefixlen"], _ = strconv.Atoi(args[i])
+		case "protocol":
+			i++
+			m["protocol"] = args[i]
 		}
 	}
 	return m

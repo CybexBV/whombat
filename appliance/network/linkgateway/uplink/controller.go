@@ -171,7 +171,7 @@ func (c *Controller) PrepareUSB(ctx context.Context, comp USBCompanion) error {
 		}
 	}
 
-	rules, err := c.routes.listIPv4Rules(ctx)
+	rules, err := c.routes.listRules(ctx, "-4")
 	if err != nil {
 		return fmt.Errorf("uplink: list ipv4 rules: %w", err)
 	}
@@ -526,7 +526,7 @@ func (c *Controller) Activate(ctx context.Context, req ActivateRequest) (Activat
 		return ActivationState{}, err
 	}
 
-	var v4Inserted, v6Inserted, dnsTouched bool
+	var v4Inserted, v6Inserted, dnsTouched, homeTouched bool
 	rollback := func() {
 		rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		defer cancel()
@@ -556,9 +556,19 @@ func (c *Controller) Activate(ctx context.Context, req ActivateRequest) (Activat
 				remaining.IPv4Route = &desiredV4
 			}
 		}
+		// The home routes go once no backup default route is left, ours or an earlier activation's. Cleanup finds
+		// them by their table and protocol, so the state needs no record of them.
+		if homeTouched && remaining.IPv4Route == nil && remaining.IPv6Route == nil {
+			_, _, _ = c.syncHomeRoutes(rctx, false, false)
+		}
 		// If saving fails, the original write-ahead record still covers the switch.
 		_ = c.saveState(remaining)
 	}
+
+	// The home networks keep the primary's router before the backup default route takes the rest. Best effort: the
+	// backup matters more than another home network, and SyncHomeRoutes tries again while the backup runs.
+	homeTouched = true
+	_, _, _ = c.syncHomeRoutes(ctx, true, desiredV6 != nil)
 
 	existingV4, err := c.routes.listDefaultRoutes(ctx, "-4", "main")
 	if err != nil {

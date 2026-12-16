@@ -390,6 +390,29 @@ func TestActivateStandbyDeactivateAndFullCleanup(t *testing.T) {
 	if !e.dns.links[10].defaultRoute || len(e.dns.links[3].info.Servers) != 1 {
 		t.Fatalf("unexpected DNS state: usb=%+v wlan0=%+v", e.dns.links[10], e.dns.links[3])
 	}
+	// Other home networks keep the Wi-Fi's router, and the periodic USB check follows a renewal with a new one.
+	homeVia := func(want string) {
+		t.Helper()
+		e.runner.mu.Lock()
+		defer e.runner.mu.Unlock()
+		routes := e.runner.v4Routes["45679"]
+		if len(routes) != 4 || routes[0].Dst != "10.0.0.0/8" || len(e.runner.v6Routes["45679"]) != 1 {
+			t.Fatalf("home routes: v4=%+v v6=%+v", routes, e.runner.v6Routes["45679"])
+		}
+		for _, r := range routes {
+			if r.Gateway != want || r.Dev != "wlan0" {
+				t.Fatalf("home route %+v, want via %s dev wlan0", r, want)
+			}
+		}
+	}
+	homeVia("10.100.1.1")
+	e.runner.mu.Lock()
+	e.runner.v4Routes["main"][0].Gateway = "10.100.1.254"
+	e.runner.mu.Unlock()
+	if u2, err := b.DiscoverUSB(t.Context()); err != nil || u2.State != daemon.USBReady {
+		t.Fatalf("DiscoverUSB while active: u=%+v err=%v", u2, err)
+	}
+	homeVia("10.100.1.254")
 
 	// DeactivateBackup returns to standby with KeepUSBRule=true while phone is plugged in.
 	if err := b.DeactivateBackup(t.Context()); err != nil {
@@ -403,6 +426,14 @@ func TestActivateStandbyDeactivateAndFullCleanup(t *testing.T) {
 	}
 	if len(e.runner.v4Routes["main"]) != 1 || e.runner.v4Routes["main"][0].Dev != "wlan0" || len(e.dns.links[3].info.Servers) != 1 {
 		t.Fatalf("primary LAN/DNS disturbed after deactivate")
+	}
+	for _, rule := range e.runner.rules {
+		if p := rule["priority"]; p == 5280 || p == 5281 {
+			t.Fatalf("home rule left in standby: %+v", e.runner.rules)
+		}
+	}
+	if len(e.runner.v4Routes["45679"]) != 0 || len(e.runner.v6Routes["45679"]) != 0 {
+		t.Fatalf("home routes left in standby: v4=%+v v6=%+v", e.runner.v4Routes["45679"], e.runner.v6Routes["45679"])
 	}
 
 	// CleanupStaleState (stopping / startup) performs FULL cleanup including removing USB oif rule.

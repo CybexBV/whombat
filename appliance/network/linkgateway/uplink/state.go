@@ -109,6 +109,7 @@ func (c *Controller) teardown(ctx context.Context, keepUSBRule bool) (CleanupRep
 	}
 
 	// 2. Remove owned IPv4 backup default route from main by exact match ONLY (never flush).
+	errsBeforeDefaults := len(errs)
 	if v4Routes, err := c.routes.listDefaultRoutes(ctx, "-4", "main"); err != nil {
 		errs = append(errs, fmt.Errorf("list ipv4 routes: %w", err))
 	} else if validState {
@@ -170,7 +171,18 @@ func (c *Controller) teardown(ctx context.Context, keepUSBRule bool) (CleanupRep
 		}
 	}
 
-	// 4. Remove stale or owned USB oif policy rules (priority 5190 oif <usb> lookup 45678).
+	// 4. Remove the home rules and routes (table 45679, rules 5280-5281), found by their protocol, once no backup
+	// default route is left: until then they keep private traffic off the phone.
+	if len(errs) == errsBeforeDefaults {
+		routes, rules, err := c.syncHomeRoutes(ctx, false, false)
+		report.RemovedHomeRoutes += routes
+		report.RemovedPolicyRules += rules
+		if err != nil {
+			errs = append(errs, err)
+		}
+	}
+
+	// 5. Remove stale or owned USB oif policy rules (priority 5190 oif <usb> lookup 45678).
 	recordedRuleIface, rulePrio, ruleTable := "", c.cfg.USBRulePriority, c.cfg.USBRouteTable
 	if validState {
 		recordedRuleIface = st.RuleInterface
@@ -188,7 +200,7 @@ func (c *Controller) teardown(ctx context.Context, keepUSBRule bool) (CleanupRep
 		}
 	}
 	keptOne := false
-	if rules, err := c.routes.listIPv4Rules(ctx); err != nil {
+	if rules, err := c.routes.listRules(ctx, "-4"); err != nil {
 		errs = append(errs, fmt.Errorf("list ipv4 rules: %w", err))
 	} else {
 		for _, r := range rules {
@@ -218,7 +230,7 @@ func (c *Controller) teardown(ctx context.Context, keepUSBRule bool) (CleanupRep
 		}
 	}
 
-	// 5. Update or remove the runtime state file.
+	// 6. Update or remove the runtime state file.
 	if len(errs) == 0 && keepIface != "" && keptOne {
 		if err := c.saveState(ActivationState{
 			RuleInterface: keepIface, RulePriority: c.cfg.USBRulePriority, RuleTable: c.cfg.USBRouteTable,

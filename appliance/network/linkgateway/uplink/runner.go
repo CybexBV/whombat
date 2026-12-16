@@ -44,12 +44,14 @@ type ipRouteJSON struct {
 // ipRuleJSON decodes `ip -4 -j rule show` entries. iproute2 reports "table" as a string and marks
 // detached oif / inverted rules with JSON null keys.
 type ipRuleJSON struct {
-	Priority    int             `json:"priority"`
-	Src         string          `json:"src"`
-	OIF         string          `json:"oif,omitempty"`
-	OIFDetached json.RawMessage `json:"oif_detached,omitempty"`
-	Table       string          `json:"table"`
-	extraKeys   bool
+	Priority          int             `json:"priority"`
+	Src               string          `json:"src"`
+	OIF               string          `json:"oif,omitempty"`
+	OIFDetached       json.RawMessage `json:"oif_detached,omitempty"`
+	Table             string          `json:"table"`
+	SuppressPrefixLen *int            `json:"suppress_prefixlen,omitempty"`
+	Protocol          string          `json:"protocol,omitempty"`
+	extraKeys         bool
 }
 
 func (r *ipRuleJSON) UnmarshalJSON(data []byte) error {
@@ -64,7 +66,7 @@ func (r *ipRuleJSON) UnmarshalJSON(data []byte) error {
 	}
 	*r = ipRuleJSON(a)
 	for k := range raw {
-		if k != "priority" && k != "src" && k != "oif" && k != "oif_detached" && k != "table" {
+		if !slices.Contains([]string{"priority", "src", "oif", "oif_detached", "table", "suppress_prefixlen", "protocol"}, k) {
 			r.extraKeys = true
 			break
 		}
@@ -76,7 +78,7 @@ func (r ipRuleJSON) isOIFDetached() bool { return len(r.OIFDetached) > 0 }
 
 func (r ipRuleJSON) matchesOwnedUSBRuleShape(priority, table int) bool {
 	return !r.extraKeys && r.Priority == priority && r.Table == strconv.Itoa(table) &&
-		r.OIF != "" && (r.Src == "" || r.Src == "all")
+		r.OIF != "" && (r.Src == "" || r.Src == "all") && r.SuppressPrefixLen == nil && r.Protocol == ""
 }
 
 type ipAddrLinkJSON struct {
@@ -113,7 +115,11 @@ func (rm routeManager) runIP(ctx context.Context, args ...string) ([]byte, error
 }
 
 func (rm routeManager) listDefaultRoutes(ctx context.Context, family, table string) ([]ipRouteJSON, error) {
-	out, err := rm.runIP(ctx, family, "-j", "route", "show", "table", table, "default")
+	return rm.listRoutes(ctx, family, table, "default")
+}
+
+func (rm routeManager) listRoutes(ctx context.Context, family, table string, selector ...string) ([]ipRouteJSON, error) {
+	out, err := rm.runIP(ctx, append([]string{family, "-j", "route", "show", "table", table}, selector...)...)
 	if err != nil {
 		if errContainsAny(err, "fib table does not exist") {
 			return nil, nil
@@ -159,8 +165,54 @@ func (rm routeManager) mutateIPv6Unreachable(ctx context.Context, verb string, r
 	return true, nil
 }
 
-func (rm routeManager) listIPv4Rules(ctx context.Context) ([]ipRuleJSON, error) {
-	out, err := rm.runIP(ctx, "-4", "-j", "rule", "show")
+func (rm routeManager) mutateHomeRoute(ctx context.Context, verb string, rt homeRoute, protocol int) (bool, error) {
+	fam := "-4"
+	if rt.Dst.Addr().Is6() {
+		fam = "-6"
+	}
+	if verb == "add" && (!rt.Gateway.IsValid() || rt.Gateway.Is6() != rt.Dst.Addr().Is6() || rt.Dev == "") {
+		return false, fmt.Errorf("%w: invalid home route via %q dev %q", ErrInvalidConfig, rt.Gateway, rt.Dev)
+	}
+	args := []string{fam, "route", verb, rt.Dst.String()}
+	if rt.Gateway.IsValid() {
+		args = append(args, "via", rt.Gateway.String())
+	}
+	if rt.Dev != "" {
+		if err := ValidateInterfaceName(rt.Dev); err != nil {
+			return false, err
+		}
+		args = append(args, "dev", rt.Dev)
+	}
+	args = append(args, "proto", strconv.Itoa(protocol))
+	if rt.Onlink {
+		args = append(args, "onlink")
+	}
+	if _, err := rm.runIP(ctx, append(args, "table", strconv.Itoa(homeRouteTable))...); err != nil {
+		if verb == "del" && isAlreadyAbsentErr(err) {
+			return false, nil
+		}
+		return false, err
+	}
+	return true, nil
+}
+
+func (rm routeManager) mutateHomeRule(ctx context.Context, verb, family string, h homeRule, protocol int) (bool, error) {
+	args := []string{family, "rule", verb, "priority", strconv.Itoa(h.priority), "lookup", h.table}
+	if h.suppressDefault {
+		args = append(args, "suppress_prefixlength", "0")
+	}
+	if _, err := rm.runIP(ctx, append(args, "protocol", strconv.Itoa(protocol))...); err != nil {
+		// The kernel refuses an identical rule, protocol included: then ours is already there.
+		if (verb == "del" && isAlreadyAbsentErr(err)) || (verb == "add" && errContainsAny(err, "file exists")) {
+			return false, nil
+		}
+		return false, err
+	}
+	return true, nil
+}
+
+func (rm routeManager) listRules(ctx context.Context, family string) ([]ipRuleJSON, error) {
+	out, err := rm.runIP(ctx, family, "-j", "rule", "show")
 	if err != nil {
 		return nil, err
 	}
