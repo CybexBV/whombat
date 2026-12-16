@@ -125,6 +125,21 @@ func readTrim(p string) string {
 
 func exists(p string) bool { _, err := os.Lstat(p); return err == nil }
 
+// A Pixel exposes Ethernet over USB even in standby. Its private address
+// keeps the phone reachable and says nothing about a cable to the router.
+func (g *Guard) pixelUSB(name string) bool {
+	device := g.sys("class", "net", name, "device")
+	driver, err := os.Readlink(filepath.Join(device, "driver"))
+	if err != nil {
+		return false
+	}
+	switch filepath.Base(driver) {
+	case "cdc_ncm", "rndis_host":
+		return strings.HasPrefix(readTrim(filepath.Join(device, "modalias")), "usb:v18D1p")
+	}
+	return false
+}
+
 // Wired lists the wired interfaces: Ethernet (type 1) with a device behind it (not a bridge, veth or tunnel) and not
 // Wi-Fi. Plugged: carrier (also while the cable is switched off, which keeps the link up without an address).
 // Connected: carrier and an address.
@@ -134,7 +149,7 @@ func (g *Guard) Wired() []protocol.HostWired {
 	for _, e := range ents {
 		n := e.Name()
 		if readTrim(g.sys("class", "net", n, "type")) != "1" || !exists(g.sys("class", "net", n, "device")) ||
-			exists(g.sys("class", "net", n, "wireless")) || exists(g.sys("class", "net", n, "phy80211")) {
+			exists(g.sys("class", "net", n, "wireless")) || exists(g.sys("class", "net", n, "phy80211")) || g.pixelUSB(n) {
 			continue
 		}
 		name := local.HostText(n, 15)

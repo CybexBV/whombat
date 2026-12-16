@@ -1,0 +1,24 @@
+# Link Gateway over USB
+
+## LGW-01 One phone attached to one Whombat
+
+The owner allows control on the phone and connects it through Whombat's Connections. Pairing is separate
+from the phone's connection to its call server. The box and phone authenticate each other on the private
+USB network. The assistant gets specific operations through the same permission checks and signed history
+as other connections. It gets no debugging access, shell, call history or message contents. A USB device
+name helps find the phone but proves no identity.
+
+## LGW-02 Mobile internet for the box alone
+
+The box checks its normal internet path every 15 seconds. After a minute of continuous failure it may use
+the paired phone if the owner enabled backup, the data budget permits it and the phone confirms a mobile
+upstream. A tether sharing the home's Wi-Fi cannot provide an independent backup. The box keeps the local
+network available, shares no route with the rest of the house and returns after three minutes of stable
+primary service. Switching runs locally without a model call or a reply from the call server.
+
+## LGW-03 Keep the phone usable
+
+An active call takes priority over maintenance. While the box depends on the phone for internet, operations
+that could cut the connection wait or return busy. The phone enforces these limits itself. A phone reporting
+stale or missing information cannot establish readiness. The app can show a missing permission or feature
+without claiming that a requested change succeeded.

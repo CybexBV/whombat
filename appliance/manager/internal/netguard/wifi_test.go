@@ -460,3 +460,21 @@ func TestWifiMissing(t *testing.T) {
 		t.Fatalf("%+v", n)
 	}
 }
+
+func TestPixelTetherIsNotACable(t *testing.T) {
+	w := newWorld(t)
+	netdev(t, w.sys, "eth0", true, false, "1")
+	dev := filepath.Join(w.sys, "devices", "pci0000:00", "x")
+	alias := filepath.Join(dev, "modalias")
+	write(t, alias, "usb:v18D1p4EEBd0601dc00dsc00dp00ic02isc0Dip00in00\n")
+	if err := os.Symlink("/sys/bus/usb/drivers/cdc_ncm", filepath.Join(dev, "driver")); err != nil {
+		t.Fatal(err)
+	}
+	if w.g.Plugged() || w.g.WiredConnected() || len(w.g.Wired()) != 0 {
+		t.Fatal("a standby USB phone made the box think it had a cable")
+	}
+	write(t, alias, "usb:v1234p5678d0100dc00dsc00dp00ic02isc0Dip00in00\n")
+	if !w.g.WiredConnected() {
+		t.Fatal("ordinary USB Ethernet adapter disappeared")
+	}
+}

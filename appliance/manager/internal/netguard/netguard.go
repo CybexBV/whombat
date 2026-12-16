@@ -63,8 +63,10 @@ type Guard struct {
 	StateDir      string
 	Helper        Helper
 	Check         Checker
-	Lock          Locker
-	Now           func() time.Time
+	// MeteredFile marks a temporary mobile route. Empty uses the appliance path.
+	MeteredFile string
+	Lock        Locker
+	Now         func() time.Time
 	// Sys is the sysfs root ("" is /sys): the wired interfaces, rfkill and Wi-Fi cards without a driver.
 	Sys string
 	// Addr returns an interface's address ("" none); nil is InterfaceAddress. Prefix returns the prefix length of that
@@ -213,9 +215,8 @@ func (g *Guard) stepWired(ctx context.Context) (time.Duration, error) {
 			return 0, g.save(st)
 		}
 		cctx, cancel := context.WithTimeout(ctx, 10*time.Second)
-		err := g.Check.Check(cctx)
+		err := g.confirmConnection(cctx)
 		cancel()
-		g.noteOnline(err == nil)
 		if err != nil {
 			return 5 * time.Second, nil
 		}
@@ -238,6 +239,24 @@ func (g *Guard) stepWired(ctx context.Context) (time.Duration, error) {
 		return 0, g.save(st)
 	}
 	return time.Minute, nil
+}
+
+// Reaching the update service through the phone must never keep a broken
+// network change. Check both ends of the dial in case the route changed.
+func (g *Guard) confirmConnection(ctx context.Context) error {
+	path := g.MeteredFile
+	if path == "" {
+		path = "/run/whombat-link-gateway/metered"
+	}
+	if exists(path) {
+		return errors.New("mobile backup in use")
+	}
+	err := g.Check.Check(ctx)
+	g.noteOnline(err == nil)
+	if exists(path) {
+		return errors.New("mobile backup in use")
+	}
+	return err
 }
 
 // DialChecker confirms connectivity by resolving and connecting to the control endpoint (TCP) —

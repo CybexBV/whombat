@@ -297,9 +297,8 @@ func (g *Guard) stepCable(ctx context.Context) (time.Duration, error) {
 			return time.Second, nil
 		}
 		cctx, cancel := context.WithTimeout(ctx, 10*time.Second)
-		err := g.Check.Check(cctx)
+		err := g.confirmConnection(cctx)
 		cancel()
-		g.noteOnline(err == nil)
 		if err != nil {
 			return 5 * time.Second, nil
 		}

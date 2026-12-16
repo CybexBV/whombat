@@ -236,6 +236,10 @@ a full set with the person's own passkeys (below; never a member's). The certifi
 
 ## The box on its network
 
+- **USB phone backup** is separate from the cable and Wi-Fi choices. The manager leaves the phone's USB
+  interface out of the list of wired connections. A standby phone address therefore cannot move the servers
+  or re-enable a cable. While the mobile route is carrying the box, reaching the update service through it
+  cannot confirm a change to the regular network. See [Link Gateway](../decisions/link-gateway.md).
 - **The box's network** (`managed/host-network.ts`, [network-move-server.md](../decisions/network-move-server.md)):
   owners join Wi-Fi and choose Wi-Fi only or the cable again through the manager's guard (`host.wifi.*`,
   `host.cable.set`), each change signed in the appliance's audit log. Before Wi-Fi only the hosts service is asked to

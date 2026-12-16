@@ -2,6 +2,8 @@ package netguard
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -63,5 +65,20 @@ func TestAQuestionAfterANetworkChangeDoesntWaitForTheOldCheck(t *testing.T) {
 	g.staleOnline(false) // a change was kept: another network now
 	if !g.CheckOnline(context.Background(), 2*time.Second) {
 		t.Fatal("the question waited for the old network's check")
+	}
+}
+
+func TestMobileRouteCannotConfirmNetworkChange(t *testing.T) {
+	c := gatedCheck{release: make(chan struct{})}
+	close(c.release)
+	g := &Guard{Check: c, MeteredFile: filepath.Join(t.TempDir(), "metered")}
+	if err := g.confirmConnection(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(g.MeteredFile, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if g.confirmConnection(t.Context()) == nil || !g.CheckOnline(t.Context(), time.Second) {
+		t.Fatal("a mobile connection only proves the box itself is online")
 	}
 }
