@@ -117,12 +117,12 @@ export const LINK_GATEWAY = splitPairs({
     'Zet het aan in de instellingen om deze Whombat online te houden via de mobiele data van de Pixel als het eigen internet uitvalt.',
   ],
   'phrase.linkGateway.wifiStandby': [
-    'The Pixel uses this home’s Wi-Fi now, which has the same internet. That’s normal: when the internet goes down, Android moves the Pixel to mobile data and the backup takes over.',
-    'De Pixel gebruikt nu de wifi van dit huis, met hetzelfde internet. Dat is normaal: als het internet uitvalt, zet Android de Pixel op mobiele data en neemt de back-up het over.',
+    'The Pixel is sharing Wi-Fi. That’s normal. During an outage, Whombat can switch only if the Pixel switches to mobile data and the connection works.',
+    'De Pixel deelt nu wifi. Dat is normaal. Bij een storing kan Whombat pas overschakelen als de Pixel mobiele data gebruikt en de verbinding werkt.',
   ],
   'phrase.linkGateway.wifiWaits': [
-    'The Pixel still uses this home’s Wi-Fi, which has the same internet. It takes over once Android moves the Pixel to mobile data.',
-    'De Pixel gebruikt nog de wifi van dit huis, met hetzelfde internet. Hij neemt het over zodra Android de Pixel op mobiele data zet.',
+    'The Pixel is still sharing Wi-Fi. Whombat needs a working mobile data connection on the Pixel before it can switch.',
+    'De Pixel deelt nog wifi. Whombat kan pas overschakelen als de Pixel een werkende mobiele dataverbinding heeft.',
   ],
   'phrase.linkGateway.stillChecking': [
     'Whombat is still checking the Pixel’s mobile data.',
@@ -160,8 +160,8 @@ export const LINK_GATEWAY = splitPairs({
   'phrase.linkGateway.stopsAt': ['Stops at {pct}', 'Stopt bij {pct}'],
   'phrase.linkGateway.chargeTo': ['Charge to', 'Laden tot'],
   'phrase.linkGateway.silentMode': ['Silent mode', 'Stille modus'],
-  'phrase.linkGateway.fewerWakeUps': ['Fewer wake-ups', 'Minder vaak wakker'],
-  'phrase.linkGateway.muteMedia': ['Mute media', 'Media dempen'],
+  'phrase.linkGateway.fewerWakeUps': ['Fewer wake-ups', 'Minder wekken'],
+  'phrase.linkGateway.muteMedia': ['Mute media', 'Media stil'],
   'phrase.linkGateway.controlsHint': [
     'Each starts only while the line is idle. Link can change them too: the newest change counts.',
     'Elk start alleen als de lijn vrij is. Link kan ze ook wijzigen: de nieuwste wijziging telt.',
@@ -459,8 +459,8 @@ export const LINK_GATEWAY = splitPairs({
     'Gekoppeld met de Pixel kan Whombat deze wijzigen.',
   ],
   'phrase.linkGateway.wifiStandbyHint': [
-    'The Pixel uses this home’s Wi-Fi now. The backup takes over once Android moves it to mobile data.',
-    'De Pixel gebruikt nu de wifi van dit huis. De back-up neemt het over zodra Android hem op mobiele data zet.',
+    'The Pixel is sharing Wi-Fi. The backup needs a working mobile data connection on the Pixel.',
+    'De Pixel deelt nu wifi. De back-up heeft een werkende mobiele dataverbinding op de Pixel nodig.',
   ],
   'phrase.linkGateway.confirmBackupOff': ['Turn off the backup internet?', 'Het back-upinternet uitzetten?'],
   'phrase.linkGateway.confirmBackupOffBody': [

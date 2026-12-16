@@ -201,7 +201,7 @@ const lastReport = (s: LinkGatewayStatus) => `Last report ${span((s.phone.age_s 
 
 /** Why the backup can't take over while the Pixel shares the home's Wi-Fi, and why that is fine. */
 export const WIFI_STANDBY_TEXT =
-  'The Pixel uses this home’s Wi-Fi now, which has the same internet. That’s normal: when the internet goes down, Android moves the Pixel to mobile data and the backup takes over.';
+  'The Pixel is sharing Wi-Fi. That’s normal. During an outage, Whombat can switch only if the Pixel switches to mobile data and the connection works.';
 /** What to check when Whombat doesn't reach the Pixel: the cable and the three switches in Link Gateway. */
 export const SETUP_CHECK_TEXT =
   'Check that the Pixel is plugged into this Whombat, that Link Gateway runs with Use root and Start by itself on, and that Whombat over USB is on under Recovery.';

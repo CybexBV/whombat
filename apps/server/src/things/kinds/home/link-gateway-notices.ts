@@ -316,7 +316,7 @@ export function notReadyWhy(f: LinkGatewayFailover, phoneNoticed: boolean): stri
 
 /** While the Pixel shares the home's Wi-Fi, the backup waits for Android to move it to mobile data. */
 const WIFI_WAITS =
-  'The Pixel still uses this home’s Wi-Fi, which has the same internet. It takes over once Android moves the Pixel to mobile data.';
+  'The Pixel is still sharing Wi-Fi. Whombat needs a working mobile data connection on the Pixel before it can switch.';
 
 function backupNotice(f: LinkGatewayFailover, r: Report | null, phoneNoticed: boolean): KindNotice | null {
   const base = { icon: 'network' as const, nature: 'you' as const, check: 'link_gateway.backup' };

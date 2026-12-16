@@ -50,7 +50,7 @@ const SETTING_HELP: Record<BackupSetting, string> = {
 };
 /** While the Pixel shares the home's Wi-Fi, the backup can't take over yet: the settings say so beside the switch. */
 export const WIFI_STANDBY_HINT =
-  'The Pixel uses this home’s Wi-Fi now. The backup takes over once Android moves it to mobile data.';
+  'The Pixel is sharing Wi-Fi. The backup needs a working mobile data connection on the Pixel.';
 
 const budgetOf = (f: Pick<LinkGatewayFailover, 'budget_mb'>): BudgetValue => f.budget_mb ?? NO_LIMIT;
 const budgetWords = (v: BudgetValue) => (v === NO_LIMIT ? 'No limit' : budgetText(v));
