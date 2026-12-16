@@ -448,12 +448,3 @@ export function emptyOverrides(): ProjectSoftwareOverrides {
 export function hasOverrides(o: ProjectSoftwareOverrides | null | undefined): boolean {
   return !!o && (Object.keys(o.kinds).length > 0 || o.council !== null || o.finishLine !== null);
 }
-
-/**
- * A code project's page in the Projects place (`/projects/<id>`), at a thread of its chat when `rootId` is given
- * (`?thread=<rootId>`, the thread's first message): where an Inbox question asked in a project chat opens.
- */
-export function codeProjectHref(id: CodeProjectId | string, rootId?: string | null): string {
-  const page = `/projects/${encodeURIComponent(id)}`;
-  return rootId ? `${page}?thread=${encodeURIComponent(rootId)}` : page;
-}
