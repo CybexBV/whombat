@@ -314,7 +314,7 @@ function sensorPage(health: Health | null = null): DevicePage {
     id: 'garden-weather.temperature',
     name: 'Temperature',
     reading: { kind: 'number', value: 4.6, unit: '°C' },
-    since: ago(6),
+    since: health?.lastSeen ?? ago(6),
     compare: 'not_compared',
     writable: false,
     range: null,
@@ -381,7 +381,7 @@ function historyStories(o: HomeViewOptions): Story[] {
       id: 'now-confirmed',
       caption: 'A lamp Mara switched, confirmed',
       node: (
-        <EverydayNowCard view={everydayNowView({ page: lampPage(set('confirmed', 12)), reach: 'live' }, o)} />
+        <EverydayNowCard view={everydayNowView({ page: lampPage(set('confirmed', 15)), reach: 'live' }, o)} />
       ),
     },
     {
@@ -406,7 +406,7 @@ function historyStories(o: HomeViewOptions): Story[] {
       node: (
         <EverydayNowCard
           view={everydayNowView(
-            { page: lampPage(set('overridden', 40)), reach: 'saved', savedAt: Date.parse(ago(25)) },
+            { page: lampPage(set('overridden', 40)), reach: 'saved', savedAt: Date.parse(ago(10)) },
             o,
           )}
         />

@@ -98,8 +98,8 @@ export function EverydayNowCard({ view }: { view: EverydayNowView }) {
           <div className={s.fact} data-home-everyday-set={view.lastSet.tone}>
             <dt>{view.lastSet.label}</dt>
             <dd>
-              <span className={s[view.lastSet.tone]}>{view.lastSet.outcome}</span>
               <small>{view.lastSet.who}</small>
+              <span className={s[view.lastSet.tone]}>{view.lastSet.outcome}</span>
             </dd>
           </div>
         )}

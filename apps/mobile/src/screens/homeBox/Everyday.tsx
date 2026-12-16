@@ -580,11 +580,11 @@ export function EverydayNowCard({ view }: { view: EverydayNowView }) {
               </Text>
             ) : (
               <>
-                <Text size={14.5} weight={600} color={tone(view.lastSet.tone)}>
-                  {view.lastSet.outcome}
-                </Text>
                 <Text size={13} color={theme.colors.mut}>
                   {view.lastSet.who}
+                </Text>
+                <Text size={14.5} weight={600} color={tone(view.lastSet.tone)}>
+                  {view.lastSet.outcome}
                 </Text>
               </>
             )}
