@@ -72,6 +72,14 @@ Read `software.get` first. With `software.save` send only the choice they named,
 A supplied list replaces that whole list, so keep the entries they want. A stale card changes nothing.
 Read again before proposing anything else.
 
+### Project queue
+Read `codeProjects.settings` for the project's `schedule`. Use `settings_change` with `codeProjects.schedule`,
+`params.codeProjectId` and `body` containing the current `revision` and the whole `queue`. Keep choices they
+didn't change. `enabled` allows starts, `limit` is one or two, `startHour` and `endHour` are local whole hours
+from 0 to 23, equal for all day. `stopOnDecision` waits when a decision needs the person. For a one-time
+request include `expiresAt` with the exact date, time and offset when starts should stop. Omit it for a repeating
+schedule. The card always asks. Only plans they individually approved for the queue can start.
+
 ### Notifications, the screen
 `settings_find` with their words, `settings_read` what it is now, `settings_change` what they asked. Name what changed.
 

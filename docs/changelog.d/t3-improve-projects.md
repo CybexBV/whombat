@@ -1,0 +1,3 @@
+- Open Projects to catch up on changes since your last visit and answer questions across your projects.
+- Each project has a roadmap, editable memory, suggestions from Dusty and a history of what shipped.
+- Queue plans you approve and choose when Dusty starts them, how many can run at once and when to wait for you.
