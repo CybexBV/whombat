@@ -1,6 +1,7 @@
 /**
  * The Projects place in the demo world (docs/decisions/projects.md): its answers match the contracts, and handing over,
- * answering, settling, starring and opening a project's chat change the world as the server does.
+ * answering, settling, starring, opening a project's chat, the morning briefing and the board's goal and dependencies
+ * change the world as the server does.
  */
 import { api, type CodeProjectId } from '@whombat/core';
 import { at } from '@whombat/fixtures';
@@ -178,6 +179,45 @@ describe('the Projects place in the demo world', () => {
       projectId: morning.projectId,
       queued: false,
     });
+  });
+
+  it('keeps the morning briefing and the goal at their revisions, and refuses a dependency that loops', async () => {
+    const client = setup();
+    const list = api.codeProjects.list.response.parse(await client.codeProjects.list({ params: { burrow } }));
+    expect(list.morning).toEqual({ revision: 0, enabled: false, hour: 8 });
+    expect(list.projects.find((p) => p.project.id === CODE_PROJECT_IDS.whombat)?.health?.status).toBe(
+      'blocked',
+    );
+    const saved = api.codeProjects.morning.response.parse(
+      await ok(
+        client.codeProjects.morning({ params: { burrow }, body: { revision: 0, enabled: true, hour: 7 } }),
+      ),
+    );
+    expect(saved).toEqual({ revision: 1, enabled: true, hour: 7 });
+    await expect(
+      client.codeProjects.morning({ params: { burrow }, body: { revision: 0, enabled: false, hour: 8 } }),
+    ).rejects.toMatchObject({ status: 409 });
+
+    const page = api.codeProjects.get.response.parse(await client.codeProjects.get({ params: whombat }));
+    const board = page.board;
+    if (!board?.goal) throw new Error('no goal');
+    // The reviewers idea waits for the morning one: the morning one can't wait for it.
+    const dependsOn = ['prj_fixture-idea-reviewers' as (typeof board.items)[number]['projectId']];
+    const morning = 'prj_fixture-idea-morning' as (typeof board.items)[number]['projectId'];
+    await expect(
+      client.codeProjects.manage({
+        params: whombat,
+        body: { revision: board.revision, action: 'dependencies', projectId: morning, dependsOn },
+      }),
+    ).rejects.toMatchObject({ status: 409 });
+    await ok(
+      client.codeProjects.manage({
+        params: whombat,
+        body: { revision: board.revision, action: 'goal', goal: { ...board.goal, achieved: true } },
+      }),
+    );
+    const after = api.codeProjects.get.response.parse(await client.codeProjects.get({ params: whombat }));
+    expect(after.board?.goal?.achieved).toBe(true);
   });
 
   it('makes a project’s chat on first use, where Mara’s message lands', async () => {

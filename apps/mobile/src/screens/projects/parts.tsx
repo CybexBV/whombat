@@ -1,8 +1,9 @@
 /**
  * The Projects place's shared pieces on the phone (docs/decisions/projects.md): a section's head with its rule, a
- * project's lettered tile, the marks of work (at work, waiting for the person, quiet, stopped), the assistant's line,
- * today's numbers as a row of tiles to swipe (each opens its list), T3 Code's state when it can't be read, a project's
- * star, and the settle line with What the assistant did and Settle quiet threads.
+ * project's lettered tile, the marks of work (at work, waiting for the person, quiet, stopped), how a project is going
+ * and why, the assistant's line, today's numbers as a row of tiles to swipe (each opens its list), T3 Code's state when
+ * it can't be read, a project's star, the settle line with What the assistant did and Settle quiet threads, and the
+ * controls the settings on these pages share (a switch, an hour, a box to tick).
  */
 import { HUMAN_INITIALS_COLOR, toneFor } from '@whombat/avatars';
 import { problemText } from '@whombat/client';
@@ -10,7 +11,7 @@ import { useFavoriteCodeProject, useSettleThreads } from '@whombat/client/react'
 import type { CodeProjectId, CodeSettleLine, CodeT3State } from '@whombat/core';
 import { formatClock } from '@whombat/core/text';
 import { type ReactNode, useEffect, useState } from 'react';
-import { ActivityIndicator, ScrollView, View } from 'react-native';
+import { ActivityIndicator, ScrollView, Switch, View } from 'react-native';
 import { WhombatAvatar } from '../../avatars/Avatars';
 import { useBurrowBase } from '../../data/BurrowProvider';
 import {
@@ -20,18 +21,24 @@ import {
   quietReason,
   settleHead,
 } from '../../data/codeProjects';
+import { hourLabel, stepHour } from '../../data/projectBoard';
+import type { HealthTone, HealthView } from '../../data/projectManagement';
 import { useTheAgentHere } from '../../data/useAgent';
 import { mixColor } from '../../homeBoxApp/parts';
 import { useI18n, useMobileT } from '../../i18n';
 import { Text } from '../../theme/Text';
 import { useTheme } from '../../theme/theme';
-import { type LucideIcon, Star } from '../../ui/icons';
+import { type LucideIcon, Square, SquareCheck, Star } from '../../ui/icons';
 import { StateMark } from '../../ui/projectCard';
+import { switchColors } from '../../ui/switchColors';
 import { Touchable } from '../../ui/Touchable';
 import { showFailure } from '../feedback';
 
 /** The page's sides, as the other tabs' lists. */
 export const PAGE_SIDE = 16;
+
+/** The box refused because what the page showed changed since it was read. */
+export const changedMeanwhile = (error: unknown) => (error as { status?: number }).status === 409;
 
 /** “AT WORK · 3” and a hairline to the edge, as the mockup's section heads. */
 export function SectionHead({ title, count, end }: { title: string; count?: number; end?: ReactNode }) {
@@ -86,6 +93,60 @@ export function WorkMark({ tone }: { tone: CodeWorkTone }) {
   return (
     <View style={{ width: 14, height: 14, alignItems: 'center', justifyContent: 'center' }}>
       <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: theme.colors.bad }} />
+    </View>
+  );
+}
+
+/** A health tone's colours: the dot's, and the word's (one that passes 4.5:1 on cards and the page). */
+function healthColors(
+  tone: HealthTone,
+  colors: ReturnType<typeof useTheme>['colors'],
+): { dot: string; text: string } {
+  switch (tone) {
+    case 'ok':
+      return { dot: colors.ok, text: colors.okText };
+    case 'warn':
+      return { dot: colors.warn, text: colors.warnText };
+    case 'bad':
+      return { dot: colors.bad, text: colors.bad };
+    default:
+      return { dot: colors.mut, text: colors.ink2 };
+  }
+}
+
+/**
+ * How a project is going and why, in one line: a small tinted pill with its dot and word (“Blocked”), then the reason
+ * (“A decision waits for you.”). Read as one sentence by a screen reader.
+ */
+export function HealthLine({ view, size = 14 }: { view: HealthView; size?: number }) {
+  const theme = useTheme();
+  const c = healthColors(view.tone, theme.colors);
+  return (
+    <View
+      accessible
+      accessibilityLabel={view.spoken}
+      testID={`code-health-${view.tone}`}
+      style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 8 }}
+    >
+      <View
+        style={{
+          flexDirection: 'row',
+          alignItems: 'center',
+          gap: 5,
+          paddingVertical: 2,
+          paddingHorizontal: 7,
+          borderRadius: 999,
+          backgroundColor: mixColor(c.dot, theme.colors.sf, 0.14),
+        }}
+      >
+        <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: c.dot }} />
+        <Text size={size - 1.5} weight={600} color={c.text} numberOfLines={1}>
+          {view.label}
+        </Text>
+      </View>
+      <Text size={size} lh={1.4} color={theme.colors.ink2} style={{ flex: 1, paddingTop: 1 }}>
+        {view.reason}
+      </Text>
     </View>
   );
 }
@@ -547,5 +608,132 @@ export function Badge({ text, filled = false }: { text: string; filled?: boolean
         {text}
       </Text>
     </View>
+  );
+}
+
+/** An hour to pick, an hour at a time round the clock, with its − and + each 44pt to press. */
+export function HourStepper({
+  label,
+  hour,
+  onChange,
+}: {
+  label: string;
+  hour: number;
+  onChange: (h: number) => void;
+}) {
+  const theme = useTheme();
+  const { t } = useMobileT();
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 44 }}>
+      <Text size={14.5} color={theme.colors.ink2} style={{ flex: 1 }}>
+        {label}
+      </Text>
+      <SmallButton
+        label="−"
+        accessibilityLabel={t('codeProjects.queue.earlier', { what: label })}
+        onPress={() => onChange(stepHour(hour, -1))}
+      />
+      <Text
+        size={15}
+        weight={600}
+        mono
+        accessibilityLabel={`${label} ${hourLabel(hour)}`}
+        style={{ width: 52, textAlign: 'center' }}
+      >
+        {hourLabel(hour)}
+      </Text>
+      <SmallButton
+        label="+"
+        accessibilityLabel={t('codeProjects.queue.later', { what: label })}
+        onPress={() => onChange(stepHour(hour, 1))}
+      />
+    </View>
+  );
+}
+
+/** A switch with its words, 44pt tall. */
+export function SwitchRow({
+  label,
+  hint,
+  value,
+  onChange,
+}: {
+  label: string;
+  hint?: string;
+  value: boolean;
+  onChange: (on: boolean) => void;
+}) {
+  const theme = useTheme();
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 44 }}>
+      <View style={{ flex: 1, gap: 2 }}>
+        <Text size={14.5} color={theme.colors.ink}>
+          {label}
+        </Text>
+        {hint ? (
+          <Text size={12.5} lh={1.35} color={theme.colors.mut}>
+            {hint}
+          </Text>
+        ) : null}
+      </View>
+      <Switch
+        style={{ minHeight: 44 }}
+        value={value}
+        onValueChange={onChange}
+        accessibilityLabel={label}
+        {...(hint ? { accessibilityHint: hint } : {})}
+        accessibilityRole="switch"
+        {...switchColors(theme, value)}
+      />
+    </View>
+  );
+}
+
+/** A box to tick, with its words and a line under them; the whole row is the target, 44pt tall. */
+export function CheckRow({
+  label,
+  sub,
+  checked,
+  disabled = false,
+  onPress,
+}: {
+  label: string;
+  sub?: string | null;
+  checked: boolean;
+  disabled?: boolean;
+  onPress: () => void;
+}) {
+  const theme = useTheme();
+  const Icon = checked ? SquareCheck : Square;
+  return (
+    <Touchable
+      onPress={onPress}
+      disabled={disabled}
+      feedback="wash"
+      ringRadius={10}
+      accessibilityRole="checkbox"
+      accessibilityLabel={sub ? `${label}, ${sub}` : label}
+      accessibilityState={{ checked, disabled }}
+      style={{
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 10,
+        minHeight: 44,
+        paddingVertical: 6,
+        opacity: disabled ? 0.5 : 1,
+      }}
+    >
+      <Icon size={18} color={checked ? theme.colors.brand : theme.colors.mut} strokeWidth={1.9} />
+      <View style={{ flex: 1, minWidth: 0 }}>
+        <Text size={14} color={theme.colors.ink} numberOfLines={2}>
+          {label}
+        </Text>
+        {sub ? (
+          <Text size={12.5} lh={1.35} color={theme.colors.mut} numberOfLines={1}>
+            {sub}
+          </Text>
+        ) : null}
+      </View>
+    </Touchable>
   );
 }

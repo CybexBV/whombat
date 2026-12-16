@@ -1,14 +1,18 @@
 /**
  * All projects on the phone (docs/decisions/projects.md): what changed since the last visit and where to start, the
- * decisions waiting across projects, the assistant's line, today's tiles (each opening its list), a card per project
- * opening its page (a quiet one folded until Show) with its star, and the settle line with its quiet threads.
+ * decisions waiting across projects, the assistant's line, a card per project opening its page (a quiet one folded
+ * until Show) with its star, how it is going and why and its goal, today's tiles (each opening its list), the morning
+ * briefing's setting, and the settle line with its quiet threads. An older Whombat's list shows none of what it can't
+ * send.
  */
 import { SEED_NOW } from '@whombat/fixtures';
 import { createFixtureFetch } from '@whombat/fixtures/fetch';
 import type { ReactNode } from 'react';
+import { act } from 'react-test-renderer';
 import { describe, expect, it, vi } from 'vitest';
 import { BurrowProvider } from '../../data/BurrowProvider';
 import { FIXTURE_BURROW } from '../../data/config';
+import { demoClient } from '../../demo/session';
 import { CODE_PROJECT_IDS } from '../../fixtures/codeProjects';
 import { renderOnPhone } from '../../test/render';
 import { ProjectsScreen } from './ProjectsScreen';
@@ -173,6 +177,106 @@ describe('All projects on the phone', () => {
       expect(requests.some((r) => r.endsWith('/visit'))).toBe(false);
       // The decisions across projects need nothing new from the box.
       expect(phone.texts()).toContain('Waiting for you · 2');
+    } finally {
+      await phone.unmount();
+    }
+  });
+
+  it('says how each project is going and why, with its goal, and leaves out what an older Whombat doesn’t send', async () => {
+    const card = (phone: Awaited<ReturnType<typeof draw>>, id: string) =>
+      String(
+        phone.all('Pressable').find((n) => n.props.testID === `code-project-${id}`)?.props.accessibilityLabel,
+      );
+    const phone = await draw();
+    try {
+      await phone.settle();
+      await vi.waitFor(() => expect(phone.texts()).toContain('Garden planner'));
+      expect(card(phone, CODE_PROJECT_IDS.whombat)).toContain('Blocked. A decision waits for you.');
+      expect(phone.texts()).toContain('Goal: Run every project from the phone · by 9 Oct');
+      // Garden planner's goal day has passed: it is behind, and its card says when it was due.
+      expect(card(phone, CODE_PROJECT_IDS.garden)).toContain('Behind. The goal’s date has passed.');
+      expect(phone.texts()).toContain('Goal: Plan the spring beds · was due 18 Sep');
+      expect(card(phone, CODE_PROJECT_IDS.fusebox)).toContain('On track. Work is moving.');
+      expect(card(phone, CODE_PROJECT_IDS.fusebox)).not.toContain('Goal');
+      // With the health on top, the counts close the card.
+      expect(phone.texts()).toContain('5 at work · 2 need you');
+      expect(phone.texts()).toContain('Morning briefing');
+    } finally {
+      await phone.unmount();
+    }
+
+    const old = await draw({
+      reply: async (url, answer) => {
+        if (!new URL(url).pathname.endsWith('/code-projects')) return answer;
+        const body = (await answer.json()) as {
+          morning?: unknown;
+          projects: { goal?: unknown; health?: unknown }[];
+        };
+        delete body.morning;
+        for (const p of body.projects) {
+          delete p.goal;
+          delete p.health;
+        }
+        return new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json' } });
+      },
+    });
+    try {
+      await old.settle();
+      await vi.waitFor(() => expect(old.texts()).toContain('Garden planner'));
+      expect(old.all('View').some((n) => String(n.props.testID).startsWith('code-health-'))).toBe(false);
+      expect(old.texts().join(' ')).not.toContain('Goal');
+      expect(old.texts()).not.toContain('Morning briefing');
+      // As before: how busy it is leads the card.
+      expect(card(old, CODE_PROJECT_IDS.whombat)).toContain('5 at work · 2 need you');
+    } finally {
+      await old.unmount();
+    }
+  });
+
+  it('turns the morning briefing on at another hour, and saves again after a change made elsewhere', async () => {
+    const sent: unknown[] = [];
+    const phone = await draw({
+      onRequest: (url, init) => {
+        if (new URL(url).pathname.endsWith('/code-projects/morning'))
+          sent.push(JSON.parse(String(init?.body)));
+      },
+    });
+    const exactly = (l: string) => phone.buttons().find((b) => b.label === l);
+    try {
+      await phone.settle();
+      await vi.waitFor(() => expect(phone.texts()).toContain('Morning briefing'));
+      expect(phone.texts()).toContain('Off');
+      await exactly('Change: Morning briefing')?.press();
+      // The hour shows once it is on.
+      expect(exactly('At an hour later')).toBeUndefined();
+      await act(async () =>
+        phone
+          .all('Switch')
+          .find((n) => n.props.accessibilityLabel === 'Send a morning briefing')
+          ?.props.onValueChange(true),
+      );
+      await exactly('At an hour later')?.press();
+
+      // Meanwhile another device turns it on at seven.
+      const web = demoClient(phone.fetch);
+      await web.codeProjects.morning({
+        params: { burrow: FIXTURE_BURROW },
+        body: { revision: 0, enabled: true, hour: 7 },
+      });
+      await exactly('Save')?.press();
+      await phone.settle();
+      expect(sent.at(-1)).toEqual({ revision: 0, enabled: true, hour: 9 });
+      await vi.waitFor(() =>
+        expect(phone.texts()).toContain(
+          'This changed elsewhere meanwhile. Your choice is still here: save again to keep it.',
+        ),
+      );
+      await vi.waitFor(() => expect(phone.texts()).toContain('Every morning at 07:00'));
+      await exactly('Save')?.press();
+      await phone.settle();
+      expect(sent.at(-1)).toEqual({ revision: 1, enabled: true, hour: 9 });
+      await vi.waitFor(() => expect(phone.texts()).toContain('Every morning at 09:00'));
+      expect(exactly('Save')).toBeUndefined();
     } finally {
       await phone.unmount();
     }

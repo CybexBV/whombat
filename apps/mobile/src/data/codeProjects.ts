@@ -317,6 +317,8 @@ export interface CodeProjectCardView {
   status: string;
   /** The status without what needs the person (“4 at work”); empty when only that is left. */
   lead: string;
+  /** “4 at work”; null when nothing is. */
+  working: string | null;
   /** “2 need you”, drawn in amber after the lead; null when nothing does. */
   needs: string | null;
   /** Whether the status names what needs the person. */
@@ -335,8 +337,8 @@ export interface CodeProjectPeekRow {
   tone: CodeWorkTone;
 }
 
-/** At most this many pieces of work show on a project's card. */
-export const PEEK_ROWS = 4;
+/** At most this many pieces of work show on a project's card: enough to recognise it, short enough to scan the list. */
+export const PEEK_ROWS = 3;
 
 /** Where a piece of work stands on its project's card, in one or two words. */
 function peekWhere(peek: CodeWorkPeek, beta: boolean, assistant: string, locale?: string | null): string {
@@ -384,6 +386,7 @@ export function projectCardView(
     tone,
     status,
     lead,
+    working: s.atWork > 0 ? t('codeProjects.card.atWork', { count: s.atWork }) : null,
     needs,
     needsYou: s.needsYou > 0,
     rows,

@@ -2,11 +2,15 @@
  * The Projects place in the demo (docs/decisions/projects.md): four made-up T3 Code projects on Mara's Whombat, as
  * `codeProjects.*` answers them, with today's numbers, Neo's own work, a thread Mara handed over that asks a question,
  * one of her own threads, a job started in Chat, two ideas, what was done today and the settle line, plus the Whombat
- * project's chat with Neo (its conversation, messages and threads). Garden planner is starred. Whombat has a board: its
- * roadmap (Neo's work now, a queued idea and one ready next, one later, one put aside), its overnight queue, what Neo
- * noticed, what shipped and what Neo keeps in mind; Fusebox has none, as on an older Whombat. Opening All projects tells
- * what changed since yesterday evening's visit. Presses change the world: hand over and take back, answer, settle,
- * star, open a chat, keep settings, and change the board (an old revision is refused, as the box does).
+ * project's chat with Neo (its conversation, messages and threads). Garden planner is starred. Each project says how it
+ * is going and why, worked out from what it holds as the box does (a decision waiting, a goal's date passed, work at
+ * hand, nothing). Whombat has a board: its goal, its roadmap (Neo's work now, a queued idea and one ready next that waits
+ * for Neo's work, one later that waits for that idea, one put aside), its overnight queue, what Neo noticed, what
+ * shipped and what Neo keeps in mind; Garden planner has a fresh board whose goal's date has passed; Fusebox and Shop
+ * have none, as on an older Whombat. The morning briefing is off at 08:00. Opening All projects tells what changed since
+ * yesterday evening's visit. Presses change the world: hand over and take back, answer, settle, star, open a chat, keep
+ * settings, the morning briefing, and change the board — the goal, what an idea waits for (never itself or a loop, and
+ * taking back its approval), the roadmap and the queue (an old revision is refused, as the box does).
  */
 import type {
   CodeChange,
@@ -30,6 +34,8 @@ import type {
   Message,
   ProjectBoard,
   ProjectBriefing,
+  ProjectHealth,
+  ProjectMorning,
   ProjectWork,
   RealtimeEvent,
 } from '@whombat/core';
@@ -59,6 +65,8 @@ export const CODE_PROJECT_IDS = {
 const WORK_ROOT = 'msg_fixture-code-work';
 /** A job Mara started with `/code` in the Whombat project's own chat. */
 export const JOB_ROOT = 'msg_fixture-code-job-empty-states';
+/** Work in Whombat that finished before today: the dark icons waited for it. */
+const ICON_SET = 'prj_fixture-icon-set';
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
@@ -343,6 +351,13 @@ function world(): ProjectState[] {
       ],
       board: {
         revision: 4,
+        goal: {
+          outcome: 'Run every project from the phone',
+          success:
+            'Mara sees how each project is going, answers its decisions and lines up what’s next without the web.',
+          due: '2026-10-09',
+          achieved: false,
+        },
         memory: {
           purpose: 'Run a household’s servers and software with one assistant.',
           audience: 'Families and small offices without an IT person.',
@@ -352,11 +367,34 @@ function world(): ProjectState[] {
         },
         queue: { enabled: true, limit: 1, startHour: 22, endHour: 7, stopOnDecision: true },
         items: [
-          { projectId: neoWork.id, lane: 'now', queued: false },
-          { projectId: 'prj_fixture-idea-dark-icons', lane: 'next', queued: true },
-          { projectId: 'prj_fixture-idea-morning', lane: 'next', queued: false },
-          { projectId: 'prj_fixture-idea-reviewers', lane: 'later', queued: false },
-          { projectId: 'prj_fixture-idea-chat-pdf', lane: 'aside', queued: false },
+          { projectId: neoWork.id, lane: 'now', queued: false, dependencies: [] },
+          {
+            projectId: 'prj_fixture-idea-dark-icons',
+            lane: 'next',
+            queued: true,
+            // It waited for the new icon set, which is done: it may start.
+            dependencies: [{ projectId: ICON_SET, title: 'Redraw the icon set', state: 'done' }],
+          },
+          {
+            projectId: 'prj_fixture-idea-morning',
+            lane: 'next',
+            queued: false,
+            // The week's numbers show in the Projects place, so this waits for Neo's work on it.
+            dependencies: [{ projectId: neoWork.id, title: neoWork.title, state: 'waiting' }],
+          },
+          {
+            projectId: 'prj_fixture-idea-reviewers',
+            lane: 'later',
+            queued: false,
+            dependencies: [
+              {
+                projectId: 'prj_fixture-idea-morning',
+                title: 'Show the week’s numbers in the morning',
+                state: 'waiting',
+              },
+            ],
+          },
+          { projectId: 'prj_fixture-idea-chat-pdf', lane: 'aside', queued: false, dependencies: [] },
         ],
         signals: [
           { kind: 'overlap', titles: ['Make chat open faster', 'Tidy the empty states'] },
@@ -463,6 +501,21 @@ function world(): ProjectState[] {
       asks: [],
       ideas: [],
       done: [],
+      // A fresh board: a goal whose day has passed, nothing lined up, the queue off.
+      board: {
+        revision: 1,
+        goal: {
+          outcome: 'Plan the spring beds',
+          success: 'Every bed has a crop and a sowing week.',
+          due: '2026-09-18',
+          achieved: false,
+        },
+        memory: { purpose: '', audience: '', priorities: '', decisions: '', ruledOut: '' },
+        queue: { enabled: false, limit: 1, startHour: 22, endHour: 7, stopOnDecision: true },
+        items: [],
+        signals: [],
+        history: [],
+      },
       chatId: null,
       ownThreads: false,
       overrides: ProjectSoftwareOverrides.parse({}),
@@ -629,37 +682,94 @@ function briefingWorld(): ProjectBriefing['updates'] {
   ];
 }
 
+type BoardItem = ProjectBoard['items'][number];
+
+/** What an idea can wait for: the project's other ideas and the assistant's work at hand, as the box offers them. */
+function dependencyOptions(p: {
+  dusty: ProjectWork[];
+  ideas: CodeProjectIdea[];
+}): ProjectBoard['dependencyOptions'] {
+  return [
+    ...p.dusty.map((w) => ({ projectId: w.id, title: w.title })),
+    ...p.ideas.map((i) => ({ projectId: i.projectId, title: i.title })),
+  ];
+}
+
+/** Whether `from` already waits for `target`, at any depth, on the board. */
+function waitsFor(board: ProjectBoard, from: string, target: string): boolean {
+  const seen = new Set<string>();
+  const queue = [from];
+  while (queue.length) {
+    const at = queue.shift() as string;
+    if (at === target) return true;
+    if (seen.has(at)) continue;
+    seen.add(at);
+    for (const d of board.items.find((it) => it.projectId === at)?.dependencies ?? [])
+      queue.push(d.projectId);
+  }
+  return false;
+}
+
 /**
- * A change to a project's board as the box makes it, or why it refuses (409): an old revision, or an approval for a
- * plan that changed since the person saw it. A move puts the idea at its index in the lane once it is taken out;
- * leaving Next takes back its approval; Approve and queue keeps its place if already in Next; remove takes it out of the
- * queue.
+ * A change to a project's board as the box makes it, or why it refuses (409): an old revision, an approval for a plan
+ * that changed since the person saw it, or a dependency on itself, on something it can't wait for, or one that closes a
+ * loop. A move puts the idea at its index in the lane once it is taken out; leaving Next takes back its approval;
+ * Approve and queue keeps its place if already in Next, also while it still waits; remove takes it out of the queue; a
+ * change to what it waits for takes back its approval.
  */
 function manageBoard(
-  p: { ideas: CodeProjectIdea[] },
+  p: { ideas: CodeProjectIdea[]; dusty: ProjectWork[] },
   board: ProjectBoard,
   b: ManageProjectBody,
 ): ProjectBoard | string {
   if (b.revision !== board.revision) return 'The project changed meanwhile.';
-  const place = (
-    projectId: string,
-    lane: ProjectBoard['items'][number]['lane'],
-    index: number,
-    queued: boolean,
-  ) => {
+  const place = (projectId: string, lane: BoardItem['lane'], index: number, queued: boolean) => {
+    const was = board.items.find((it) => it.projectId === projectId);
     const rest = board.items.filter((it) => it.projectId !== projectId);
     const inLane = rest.filter((it) => it.lane === lane);
     const before = inLane[index];
-    const item = { projectId: projectId as ProjectBoard['items'][number]['projectId'], lane, queued };
+    const item: BoardItem = {
+      ...(was ?? { dependencies: [] }),
+      projectId: projectId as BoardItem['projectId'],
+      lane,
+      queued,
+    };
     const at = before ? rest.indexOf(before) : rest.length;
     return [...rest.slice(0, at), item, ...rest.slice(at)];
   };
   switch (b.action) {
     case 'memory':
       return { ...board, memory: { ...b.memory } satisfies CodeProjectMemory };
+    case 'goal':
+      return { ...board, goal: b.goal ? { ...b.goal } : null };
     case 'queue': {
       const { enabled, limit, startHour, endHour, stopOnDecision } = b.queue;
       return { ...board, queue: { enabled, limit, startHour, endHour, stopOnDecision } };
+    }
+    case 'dependencies': {
+      const item = board.items.find((it) => it.projectId === b.projectId);
+      if (!item) return 'That idea isn’t on the roadmap.';
+      const kept = new Map((item.dependencies ?? []).map((d) => [d.projectId as string, d]));
+      const offered = new Map((dependencyOptions(p) ?? []).map((o) => [o.projectId as string, o.title]));
+      for (const id of b.dependsOn) {
+        if (id === b.projectId) return 'An idea can’t wait for itself.';
+        if (!offered.has(id) && !kept.has(id)) return 'It can’t wait for that.';
+        if (waitsFor(board, id, b.projectId)) return 'That would make them wait for each other.';
+      }
+      const dependencies = b.dependsOn.map(
+        (id) =>
+          kept.get(id) ?? {
+            projectId: id,
+            title: offered.get(id) ?? null,
+            state: 'waiting' as const,
+          },
+      );
+      return {
+        ...board,
+        items: board.items.map((it) =>
+          it.projectId === b.projectId ? { ...it, dependencies, queued: false } : it,
+        ),
+      };
     }
     case 'move': {
       const was = board.items.find((it) => it.projectId === b.projectId);
@@ -712,6 +822,8 @@ export function createCodeProjectFixtures(options: {
   /** Mara last opened All projects yesterday evening; what changed since then is the first visit's briefing. */
   let lastVisit = at('18:20', -1);
   let visited = false;
+  /** Mara's morning briefing: off, at eight, until she turns it on. */
+  let morning: ProjectMorning = { revision: 0, enabled: false, hour: 8 };
   const agentId = assistantAgent().id;
   let seq = 0;
 
@@ -824,10 +936,26 @@ export function createCodeProjectFixtures(options: {
   const ownOpen = (p: ProjectState) =>
     ownTop(p).filter((c) => c.status === 'working' || c.status === 'waiting').length;
 
+  const counts = (p: ProjectState) => ({
+    atWork: p.dusty.length + p.handed.length + ownOpen(p) + p.chat.length,
+    needsYou: p.asks.length + p.dusty.filter((d) => d.needsYou).length,
+  });
+  // How it is going, as the box works it out: a decision waiting holds it up, a goal's passed date puts it behind.
+  const health = (p: ProjectState): ProjectHealth => {
+    const { atWork, needsYou } = counts(p);
+    const goal = p.board?.goal;
+    if (needsYou > 0) return { status: 'blocked', reason: 'decision' };
+    if (goal && !goal.achieved && goal.due && goal.due < DAY) return { status: 'behind', reason: 'overdue' };
+    if (atWork > 0) return { status: 'progressing', reason: 'active' };
+    return { status: 'quiet', reason: 'idle' };
+  };
+
   const summary = (p: ProjectState): CodeProjectSummary => {
-    const atWork = p.dusty.length + p.handed.length + ownOpen(p) + p.chat.length;
-    const needsYou = p.asks.length + p.dusty.filter((d) => d.needsYou).length;
+    const { atWork, needsYou } = counts(p);
     return {
+      // A Whombat without the board knows no goal: it leaves it out.
+      ...(p.board ? { goal: p.board.goal ?? null } : {}),
+      health: health(p),
       project: p.ref,
       busy: atWork > 0 || needsYou > 0,
       line: p.line,
@@ -912,6 +1040,7 @@ export function createCodeProjectFixtures(options: {
   const rank = (s: CodeProjectSummary) => (s.busy ? 0 : s.project.favorite ? 1 : 2);
   const list = (): CodeProjectsResponse => ({
     on: true,
+    morning,
     briefingAvailable: true,
     t3: 'ready',
     line: 'Four things at work in two projects. Two questions for you.',
@@ -928,7 +1057,8 @@ export function createCodeProjectFixtures(options: {
     today: summary(p).today,
     needsYou: { inbox: [], asks: p.asks },
     work: { dusty: p.dusty, handed: p.handed, own: p.own, ownMore: 0, chat: p.chat },
-    ...(p.board ? { board: p.board } : {}),
+    health: health(p),
+    ...(p.board ? { board: { ...p.board, dependencyOptions: dependencyOptions(p) } } : {}),
     ideas: p.ideas,
     done: p.done,
     settle: settleLine(p.ref.id),
@@ -1218,6 +1348,13 @@ export function createCodeProjectFixtures(options: {
               return json({ error: { code: 'conflict', message: changed } }, 409);
             p.board = { ...changed, revision: p.board.revision + 1 };
             return json({ ok: true });
+          }
+          case 'codeProjects.morning': {
+            const b = await bodyOf<ProjectMorning>(init);
+            if (b.revision !== morning.revision)
+              return json({ error: { code: 'conflict', message: 'The briefing changed meanwhile.' } }, 409);
+            morning = { revision: morning.revision + 1, enabled: b.enabled, hour: b.hour };
+            return json(morning);
           }
           case 'codeProjects.settings':
             return p ? json(settings(p)) : missing('That project');

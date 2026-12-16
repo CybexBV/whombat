@@ -1,12 +1,13 @@
 /**
- * One project on the phone (docs/decisions/projects.md): the web's sections stacked. Its name with its star and Settings
- * (read-only here); the assistant's line; today's numbers to swipe, each opening its list;
- * Needs you (the Inbox's items for the project, and what its threads ask); At work, each card with its one button —
- * Pause or Carry on for the assistant's own work, Take back for a thread handed over, Hand to the assistant for the
- * person's own, Open in Chat for a job started there; Ideas with Talk about it and Go; Done today; the settle line; and
- * at the bottom the way into the project chat, whose `/` opens Start something. A Whombat that keeps the project's board
- * shows the roadmap instead (Now with the work at hand, Next with its queue, Later, put aside), what the assistant
- * noticed, what shipped and what it keeps in mind (`board.tsx`). Read again every 20 seconds.
+ * One project on the phone (docs/decisions/projects.md): the web's sections stacked, the most pressing first. Its name
+ * with its star and Settings (read-only here); how it is going and why, with the assistant's line; Needs you (the
+ * Inbox's items for the project, and what its threads ask); its goal; At work, each card with its one button — Pause or
+ * Carry on for the assistant's own work, Take back for a thread handed over, Hand to the assistant for the person's own,
+ * Open in Chat for a job started there; Ideas with Talk about it and Go; today's numbers to swipe, each opening its
+ * list; Done today; the settle line; and at the bottom the way into the project chat, whose `/` opens Start something.
+ * A Whombat that keeps the project's board shows its goal and the roadmap instead of At work and Ideas (Now with the
+ * work at hand, Next with its queue, Later, put aside), what the assistant noticed, what shipped and what it keeps in
+ * mind (`board.tsx`, `goal.tsx`). Read again every 20 seconds.
  */
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { ownCardsShown, problemText, projectCard } from '@whombat/client';
@@ -46,6 +47,7 @@ import {
   tilesNote,
   underRow,
 } from '../../data/codeProjects';
+import { healthView } from '../../data/projectManagement';
 import { useAgentWords, useTheAgentHere } from '../../data/useAgent';
 import { useI18n, useMobileT } from '../../i18n';
 import { backWordUnder } from '../../navigation/backWord';
@@ -62,11 +64,14 @@ import { useBottomRoom } from '../../ui/screenBottom';
 import { Touchable } from '../../ui/Touchable';
 import { showFailure } from '../feedback';
 import { NeedsYouSheet } from '../NeedsYouSheet';
-import { IdeaRow, Memory, type ReloadProject, Roadmap, Shipped, Signals } from './board';
+import { Memory, type ReloadProject, Roadmap, Shipped, Signals } from './board';
+import { GoalSection } from './goal';
+import { IdeaRow } from './idea';
 import { AskCard, InboxRow } from './needsYou';
 import {
   Badge,
   Card,
+  HealthLine,
   PAGE_SIDE,
   SectionHead,
   SettleLine,
@@ -224,6 +229,7 @@ function ProjectPage({
     threadsUnder(card.threadId, page.work.own, onTop).map((c) => underRow(c, rawLocale));
   const dot: CodeWorkTone = needsCount > 0 ? 'warn' : atWork > 0 ? 'live' : 'calm';
   const board = page.board;
+  const health = page.health ? healthView(page.health, assistant, rawLocale) : null;
   const talkIdea = (idea: CodeProjectIdea) =>
     idea.rootId ? navigation.navigate('Thread', { messageId: idea.rootId, back: name }) : openChat();
 
@@ -273,6 +279,28 @@ function ProjectPage({
     </>
   ) : null;
 
+  const todayNumbers = (
+    <>
+      <SectionHead title={t('codeProjects.section.today')} />
+      <TodayTiles
+        tiles={tiles}
+        onOpen={(tile) =>
+          navigation.navigate('CodeProjectTile', {
+            tile: tile.tile,
+            codeProjectId: id,
+            title: tile.label,
+            back: name,
+          })
+        }
+      />
+      {note ? (
+        <Text size={12.5} lh={1.4} color={theme.colors.mut} style={{ paddingTop: 8 }}>
+          {note}
+        </Text>
+      ) : null}
+    </>
+  );
+
   return (
     <>
       <ScrollView
@@ -303,33 +331,26 @@ function ProjectPage({
             }
           />
         </View>
-        <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 10, paddingTop: 10 }}>
-          <View style={{ paddingTop: 3 }}>
-            <WorkMark tone={dot} />
+        {health ? (
+          <View style={{ gap: 6, paddingTop: 10 }}>
+            <HealthLine view={health} size={15} />
+            {page.line ? (
+              <Text size={14.5} lh={1.45} color={theme.colors.ink2}>
+                {page.line}
+              </Text>
+            ) : null}
           </View>
-          <Text size={15} lh={1.45} color={theme.colors.ink2} style={{ flex: 1 }}>
-            {page.line ?? t('codeProjects.page.calm')}
-          </Text>
-        </View>
+        ) : (
+          <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 10, paddingTop: 10 }}>
+            <View style={{ paddingTop: 3 }}>
+              <WorkMark tone={dot} />
+            </View>
+            <Text size={15} lh={1.45} color={theme.colors.ink2} style={{ flex: 1 }}>
+              {page.line ?? t('codeProjects.page.calm')}
+            </Text>
+          </View>
+        )}
         <T3Notice t3={page.t3} />
-
-        <SectionHead title={t('codeProjects.section.today')} />
-        <TodayTiles
-          tiles={tiles}
-          onOpen={(tile) =>
-            navigation.navigate('CodeProjectTile', {
-              tile: tile.tile,
-              codeProjectId: id,
-              title: tile.label,
-              back: name,
-            })
-          }
-        />
-        {note ? (
-          <Text size={12.5} lh={1.4} color={theme.colors.mut} style={{ paddingTop: 8 }}>
-            {note}
-          </Text>
-        ) : null}
 
         {needsCount > 0 ? (
           <>
@@ -349,6 +370,16 @@ function ProjectPage({
           </>
         ) : null}
 
+        {board && board.goal !== undefined ? (
+          <GoalSection
+            board={board}
+            codeProjectId={id}
+            assistant={assistant}
+            timeZone={page.today.timeZone}
+            reload={reload}
+          />
+        ) : null}
+
         {board ? (
           <>
             <Roadmap
@@ -360,6 +391,7 @@ function ProjectPage({
               nowCount={atWork}
               onTalk={talkIdea}
             />
+            {todayNumbers}
             <Signals signals={board.signals} assistant={assistant} onTalk={openChat} />
             {board.history.length ? (
               <Shipped history={board.history} timeZone={page.today.timeZone} onReport={openChat} />
@@ -388,6 +420,7 @@ function ProjectPage({
                 ))}
               </>
             ) : null}
+            {todayNumbers}
             {doneToday}
           </>
         )}

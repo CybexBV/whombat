@@ -177,6 +177,8 @@ export interface RoadmapRow {
   lane: BoardLane;
   /** Approved for the queue. */
   queued: boolean;
+  /** What it waits for, with where each stands; undefined from a Whombat that doesn't keep them. */
+  dependencies: ProjectBoard['items'][number]['dependencies'];
   up: Extract<ManageProjectBody, { action: 'move' }> | null;
   down: Extract<ManageProjectBody, { action: 'move' }> | null;
 }
@@ -208,6 +210,7 @@ export function roadmap(board: ProjectBoard, ideas: readonly CodeProjectIdea[]):
         idea,
         lane,
         queued: it.queued,
+        dependencies: it.dependencies,
         up: before ? move(before.index) : null,
         down: after ? move(after.index) : null,
       });
@@ -215,7 +218,7 @@ export function roadmap(board: ProjectBoard, ideas: readonly CodeProjectIdea[]):
   }
   for (const idea of ideas) {
     if (placed.has(idea.projectId)) continue;
-    lanes.later.push({ idea, lane: 'later', queued: false, up: null, down: null });
+    lanes.later.push({ idea, lane: 'later', queued: false, dependencies: undefined, up: null, down: null });
   }
   return lanes;
 }
@@ -242,7 +245,12 @@ export function enqueueBody(board: ProjectBoard, idea: CodeProjectIdea): ManageP
   };
 }
 
-/** What an idea's row says of where it stands. */
+/** Whether everything the idea waits for is done: Go waits for that, approving it for the queue doesn't. */
+export function readyToStart(row: Pick<RoadmapRow, 'dependencies'>): boolean {
+  return (row.dependencies ?? []).every((d) => d.state === 'done');
+}
+
+/** What an idea's row says of where it stands; it never offers Go while something it waits for isn't done. */
 export function roadmapStatus(
   row: RoadmapRow,
   queueOn: boolean,
@@ -250,9 +258,21 @@ export function roadmapStatus(
   locale?: string | null,
 ): string {
   const { t } = mobileTranslator(locale);
-  if (row.queued) return t(queueOn ? 'codeProjects.idea.queued' : 'codeProjects.idea.queuedOff');
+  const ready = readyToStart(row);
+  if (row.queued)
+    return t(
+      queueOn
+        ? ready
+          ? 'codeProjects.idea.queued'
+          : 'codeProjects.idea.queuedBlocked'
+        : ready
+          ? 'codeProjects.idea.queuedOff'
+          : 'codeProjects.idea.queuedOffBlocked',
+    );
   if (!row.idea.drafted) return t('codeProjects.idea.talking', { assistant });
-  return t(row.lane === 'next' ? 'codeProjects.idea.readyNext' : 'codeProjects.idea.drafted');
+  if (row.lane === 'next')
+    return t(ready ? 'codeProjects.idea.readyNext' : 'codeProjects.idea.readyNextBlocked');
+  return t(ready ? 'codeProjects.idea.drafted' : 'codeProjects.idea.draftedBlocked');
 }
 
 /* The queue -------------------------------------------------------------------------------------------------------- */

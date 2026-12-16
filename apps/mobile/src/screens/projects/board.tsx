@@ -1,50 +1,37 @@
 /**
  * A project's board on the phone (docs/decisions/projects.md), from a Whombat that keeps one: the roadmap in lanes —
- * Now (the work at hand, then ideas there), Next with its queue, Later and Put aside — each idea with Talk about it, Go,
- * Approve and queue (or Take out of queue) and its moves; what the assistant noticed, tentatively, each to talk about
- * in the project chat; what shipped, by day, with View changes, Try it and Report a problem; and what the assistant
- * keeps in mind, edited here. Every change names the board's revision: one made elsewhere meanwhile is refused, the
- * page reads again, and nothing the person typed is lost.
+ * Now (the work at hand, then ideas there), Next with its queue, Later and Put aside — each idea a row of its own
+ * (`idea.tsx`); what the assistant noticed, tentatively, each to talk about in the project chat; what shipped, by day,
+ * with View changes, Try it and Report a problem; and what the assistant keeps in mind, edited here. Every change names
+ * the board's revision: one made elsewhere meanwhile is refused, the page reads again, and nothing the person typed or
+ * picked is lost.
  */
 import { problemText, projectQueueChanged } from '@whombat/client';
-import {
-  useDecideApproval,
-  useManageProject,
-  usePlanWrite,
-  useRefreshCodeProjects,
-} from '@whombat/client/react';
-import {
-  api,
-  type CodeProjectIdea,
-  type CodeProjectMemory,
-  type CodeProjectResponse,
-  type ManageProjectBody,
-  type ProjectBoard,
-  type ProjectQueue,
-  type ProjectShipment,
-  type ProjectSignal,
+import { useManageProject } from '@whombat/client/react';
+import type {
+  CodeProjectIdea,
+  CodeProjectMemory,
+  CodeProjectResponse,
+  ProjectBoard,
+  ProjectQueue,
+  ProjectShipment,
+  ProjectSignal,
 } from '@whombat/core';
 import { type ReactNode, useMemo, useState } from 'react';
-import { Switch, View } from 'react-native';
+import { View } from 'react-native';
 import { useBurrowBase, useNow } from '../../data/BurrowProvider';
 import {
-  type BoardLane,
-  enqueueBody,
   firstShipments,
-  hourLabel,
   MEMORY_FIELDS,
   type MemoryField,
   mergeMemory,
-  moveToLane,
   queueExpiresAt,
   queueSettings,
   queueWords,
   type RoadmapRow,
   roadmap,
-  roadmapStatus,
   shipmentDays,
   signalView,
-  stepHour,
 } from '../../data/projectBoard';
 import { useI18n, useMobileT } from '../../i18n';
 import { useOpenUrl } from '../../navigation/hooks';
@@ -55,15 +42,21 @@ import { textMetrics } from '../../theme/type';
 import { Check } from '../../ui/icons';
 import { QuietText } from '../../ui/primitives';
 import { Segmented } from '../../ui/Segmented';
-import { switchColors } from '../../ui/switchColors';
 import { showFailure } from '../feedback';
-import { Card, LineButton, SectionHead, SmallButton, WorkMark } from './parts';
+import { type BoardPress, IdeaRow } from './idea';
+import {
+  Card,
+  changedMeanwhile,
+  HourStepper,
+  LineButton,
+  SectionHead,
+  SmallButton,
+  SwitchRow,
+  WorkMark,
+} from './parts';
 
 /** Reads the project's page again and hands back what it says now. */
 export type ReloadProject = () => Promise<CodeProjectResponse | undefined>;
-
-/** The box refused because the board changed since the page read it. */
-const changedMeanwhile = (error: unknown) => (error as { status?: number }).status === 409;
 
 /**
  * Sends one change to the board and reads the page again before the next can go, so no press names a revision the box
@@ -75,236 +68,24 @@ function useBoardPress(codeProjectId: string, reload: ReloadProject) {
   const { t } = useMobileT();
   const manage = useManageProject(slug, codeProjectId);
   const [busy, setBusy] = useState<string | null>(null);
-  const press = async (key: string, body: ManageProjectBody, failed: string) => {
-    if (busy) return;
+  const press: BoardPress = async (key, body, failed) => {
+    if (busy) return false;
     setBusy(key);
     try {
       await manage.mutateAsync(body);
       await reload();
+      return true;
     } catch (error) {
       if (changedMeanwhile(error)) {
         await reload();
         showFailure(t('codeProjects.idea.changedMeanwhile'), rawLocale);
       } else showFailure(problemText(error, failed, rawLocale), rawLocale);
+      return false;
     } finally {
       setBusy(null);
     }
   };
   return { busy, press };
-}
-
-/** What an idea's row needs to show its place on the roadmap and move it. */
-interface IdeaPlan {
-  row: RoadmapRow;
-  board: ProjectBoard;
-  busy: string | null;
-  press: (key: string, body: ManageProjectBody, failed: string) => void;
-}
-
-/**
- * An idea: its title, where it stands, Talk about it, and Go once the plan is drafted. On the roadmap also Approve and
- * queue (this plan as it is now, lined up in Next) or Take out of queue, and Move: up and down in its lane, to the
- * other lane, put aside; one put aside comes back to Later.
- */
-export function IdeaRow({
-  idea,
-  assistant,
-  onTalk,
-  plan,
-}: {
-  idea: CodeProjectIdea;
-  assistant: string;
-  onTalk: () => void;
-  plan?: IdeaPlan;
-}) {
-  const theme = useTheme();
-  const { rawLocale } = useI18n();
-  const { t } = useMobileT();
-  const { slug } = useBurrowBase();
-  const refresh = useRefreshCodeProjects();
-  const decide = useDecideApproval(slug);
-  const start = usePlanWrite(api.plans.startStep);
-  const [moving, setMoving] = useState(false);
-  const going = decide.isPending || start.isPending;
-  const failed = (error?: unknown) =>
-    showFailure(problemText(error, t('codeProjects.idea.goFailed'), rawLocale), rawLocale);
-  const done = (r: { status: string }) => {
-    if (r.status !== 'ok') failed();
-    refresh();
-  };
-  // Go is the roadmap's own Go ahead: its approval when one waits, else the step that waits for it.
-  const go = () => {
-    if (idea.approvalNumber)
-      return decide.mutate(
-        { number: idea.approvalNumber, decision: 'approve' },
-        { onSuccess: done, onError: failed },
-      );
-    if (idea.planId && idea.stepId)
-      start.mutate(
-        { params: { burrow: slug, planId: idea.planId, stepId: idea.stepId }, body: {} },
-        { onSuccess: done, onError: failed },
-      );
-  };
-  const lane = plan?.row.lane;
-  const aside = lane === 'aside';
-  const canGo = !aside && idea.drafted && (!!idea.approvalNumber || (!!idea.planId && !!idea.stepId));
-  const held = !!plan?.busy;
-  const key = (what: string) => `${idea.projectId}:${what}`;
-  const send = (
-    what: string,
-    body: ManageProjectBody | null,
-    failedKey: 'manageFailed' | 'approveFailed',
-  ) => {
-    if (plan && body) plan.press(key(what), body, t(`codeProjects.idea.${failedKey}`));
-  };
-  const enqueue =
-    plan && !plan.row.queued && (lane === 'next' || lane === 'later') ? enqueueBody(plan.board, idea) : null;
-  const status = plan
-    ? roadmapStatus(plan.row, plan.board.queue.enabled, assistant, rawLocale)
-    : idea.drafted
-      ? t('codeProjects.idea.drafted')
-      : t('codeProjects.idea.talking', { assistant });
-  const to = (target: BoardLane) => (plan ? moveToLane(plan.board, plan.row, target) : null);
-  const moves: { what: string; label: string; spoken?: string; body: ManageProjectBody | null }[] = plan
-    ? [
-        ...(plan.row.up
-          ? [
-              {
-                what: 'up',
-                label: t('codeProjects.idea.up'),
-                spoken: t('codeProjects.idea.upSpoken', { title: idea.title }),
-                body: plan.row.up,
-              },
-            ]
-          : []),
-        ...(plan.row.down
-          ? [
-              {
-                what: 'down',
-                label: t('codeProjects.idea.down'),
-                spoken: t('codeProjects.idea.downSpoken', { title: idea.title }),
-                body: plan.row.down,
-              },
-            ]
-          : []),
-        ...(lane === 'next'
-          ? [{ what: 'later', label: t('codeProjects.idea.toLater'), body: to('later') }]
-          : []),
-        ...(lane === 'later'
-          ? [{ what: 'next', label: t('codeProjects.idea.toNext'), body: to('next') }]
-          : []),
-        ...(lane === 'next' || lane === 'later'
-          ? [{ what: 'aside', label: t('codeProjects.idea.putAside'), body: to('aside') }]
-          : []),
-      ]
-    : [];
-  return (
-    <View
-      testID={`code-idea-${idea.projectId}`}
-      style={{
-        marginBottom: 8,
-        paddingVertical: 12,
-        paddingHorizontal: 16,
-        borderRadius: 14,
-        borderWidth: 1,
-        borderStyle: plan?.row.queued ? 'solid' : 'dashed',
-        borderColor: theme.colors.line2,
-        gap: 8,
-      }}
-    >
-      <View style={{ flexDirection: 'row', gap: 12 }}>
-        {plan?.row.queued ? (
-          <View style={{ marginTop: 2 }}>
-            <Check size={14} color={theme.colors.okText} strokeWidth={2.4} />
-          </View>
-        ) : (
-          <View
-            style={{
-              marginTop: 5,
-              width: 9,
-              height: 9,
-              borderRadius: 5,
-              borderWidth: 1.5,
-              borderColor: theme.colors.mut,
-            }}
-          />
-        )}
-        <View style={{ flex: 1, gap: 1 }}>
-          <Text size={14.5} weight={600}>
-            {idea.title}
-          </Text>
-          <Text size={12.5} lh={1.4} color={theme.colors.mut}>
-            {status}
-          </Text>
-        </View>
-      </View>
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, justifyContent: 'flex-end' }}>
-        <SmallButton label={t('codeProjects.idea.talk')} onPress={onTalk} />
-        {aside ? (
-          <SmallButton
-            label={t('codeProjects.idea.bringBack')}
-            disabled={held}
-            busy={plan?.busy === key('back')}
-            onPress={() => send('back', to('later'), 'manageFailed')}
-          />
-        ) : null}
-        {moves.length ? (
-          <SmallButton
-            label={t('codeProjects.idea.move')}
-            accessibilityLabel={`${t('codeProjects.idea.move')}: ${idea.title}`}
-            onPress={() => setMoving((m) => !m)}
-          />
-        ) : null}
-        {plan?.row.queued ? (
-          <SmallButton
-            label={t('codeProjects.idea.unqueue')}
-            disabled={held}
-            busy={plan.busy === key('remove')}
-            onPress={() =>
-              send(
-                'remove',
-                { revision: plan.board.revision, action: 'remove', projectId: idea.projectId },
-                'manageFailed',
-              )
-            }
-          />
-        ) : null}
-        {enqueue ? (
-          <SmallButton
-            label={t('codeProjects.idea.approve')}
-            primary={!canGo}
-            disabled={held}
-            busy={plan?.busy === key('enqueue')}
-            onPress={() => send('enqueue', enqueue, 'approveFailed')}
-          />
-        ) : null}
-        {canGo ? (
-          <SmallButton label={t('codeProjects.idea.go')} primary disabled={held} busy={going} onPress={go} />
-        ) : null}
-      </View>
-      {moving && moves.length ? (
-        <View style={{ gap: 6 }}>
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, justifyContent: 'flex-end' }}>
-            {moves.map((m) => (
-              <SmallButton
-                key={m.what}
-                label={m.label}
-                accessibilityLabel={m.spoken}
-                disabled={held}
-                busy={plan?.busy === key(m.what)}
-                onPress={() => send(m.what, m.body, 'manageFailed')}
-              />
-            ))}
-          </View>
-          {plan?.row.queued && lane === 'next' ? (
-            <Text size={12.5} lh={1.4} color={theme.colors.mut} style={{ textAlign: 'right' }}>
-              {t('codeProjects.idea.revokeNote')}
-            </Text>
-          ) : null}
-        </View>
-      ) : null}
-    </View>
-  );
 }
 
 /**
@@ -338,7 +119,7 @@ export function Roadmap({
       idea={r.idea}
       assistant={assistant}
       onTalk={() => onTalk(r.idea)}
-      plan={{ row: r, board, busy, press: (k, b, f) => void press(k, b, f) }}
+      plan={{ row: r, board, busy, press }}
     />
   );
   const now = nowCount + lanes.now.length;
@@ -391,84 +172,6 @@ export function Roadmap({
         </>
       ) : null}
     </>
-  );
-}
-
-/** An hour to pick, an hour at a time round the clock. */
-function HourStepper({
-  label,
-  hour,
-  onChange,
-}: {
-  label: string;
-  hour: number;
-  onChange: (h: number) => void;
-}) {
-  const theme = useTheme();
-  const { t } = useMobileT();
-  return (
-    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 44 }}>
-      <Text size={14.5} color={theme.colors.ink2} style={{ flex: 1 }}>
-        {label}
-      </Text>
-      <SmallButton
-        label="−"
-        accessibilityLabel={t('codeProjects.queue.earlier', { what: label })}
-        onPress={() => onChange(stepHour(hour, -1))}
-      />
-      <Text
-        size={15}
-        weight={600}
-        mono
-        accessibilityLabel={`${label} ${hourLabel(hour)}`}
-        style={{ width: 52, textAlign: 'center' }}
-      >
-        {hourLabel(hour)}
-      </Text>
-      <SmallButton
-        label="+"
-        accessibilityLabel={t('codeProjects.queue.later', { what: label })}
-        onPress={() => onChange(stepHour(hour, 1))}
-      />
-    </View>
-  );
-}
-
-/** A switch with its words, 44pt tall. */
-function SwitchRow({
-  label,
-  hint,
-  value,
-  onChange,
-}: {
-  label: string;
-  hint?: string;
-  value: boolean;
-  onChange: (on: boolean) => void;
-}) {
-  const theme = useTheme();
-  return (
-    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 44 }}>
-      <View style={{ flex: 1, gap: 2 }}>
-        <Text size={14.5} color={theme.colors.ink}>
-          {label}
-        </Text>
-        {hint ? (
-          <Text size={12.5} lh={1.35} color={theme.colors.mut}>
-            {hint}
-          </Text>
-        ) : null}
-      </View>
-      <Switch
-        style={{ minHeight: 44 }}
-        value={value}
-        onValueChange={onChange}
-        accessibilityLabel={label}
-        {...(hint ? { accessibilityHint: hint } : {})}
-        accessibilityRole="switch"
-        {...switchColors(theme, value)}
-      />
-    </View>
   );
 }
 
@@ -791,7 +494,7 @@ interface MemoryEdit {
 
 /**
  * What the assistant keeps in mind about the project: what it's for, who it's for, what matters most, what was decided
- * and what was ruled out. Edit opens all five; a field the person hasn't touched follows the box while they type. On
+ * and what was ruled out, each shown once written. Edit opens all five; a field the person hasn't touched follows the box while they type. On
  * Save the edit is merged with what the box has now: changes made elsewhere to other fields are kept, and a field both
  * changed keeps the person's words with the other version shown beside it, to look at before saving again.
  */
@@ -960,13 +663,14 @@ export function Memory({
           </Text>
         ) : (
           <View style={{ gap: 10 }}>
-            {MEMORY_FIELDS.map((f) => (
+            {/* Only what is written: Edit shows the empty ones to fill in. */}
+            {MEMORY_FIELDS.filter((f) => live[f].trim()).map((f) => (
               <View key={f} style={{ gap: 2 }}>
                 <Text size={12.5} weight={500} color={theme.colors.mut}>
                   {label(f)}
                 </Text>
-                <Text size={14} lh={1.45} color={live[f].trim() ? theme.colors.ink2 : theme.colors.mut}>
-                  {live[f].trim() || t('codeProjects.memory.empty')}
+                <Text size={14} lh={1.45} color={theme.colors.ink2}>
+                  {live[f].trim()}
                 </Text>
               </View>
             ))}

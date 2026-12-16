@@ -2,30 +2,40 @@
  * All projects, the Projects tab (docs/decisions/projects.md): Places at the left and Search at the right of its top row
  * as on the other tabs, the assistant's line, what changed since the last visit and where to start (from a Whombat
  * that keeps track of visits; opening the tab is the visit), the decisions waiting across projects (`overview.tsx`),
- * today's numbers for all projects together (each opens its list), one card
- * per T3 Code project worked on lately with what is at work and what needs the person (each with its star, which keeps
- * it out of the fold), the quiet ones folded under them, and the settle line. Read again every 20 seconds
- * while it shows.
+ * then one card per T3 Code project worked on lately — how it is going and why, its goal, the first few pieces of work
+ * and how many are at work or need the person — each with its star, which keeps it out of the fold, and the quiet ones
+ * folded under them. Below the list, today's numbers for all projects together (each opens its list), the morning
+ * briefing's setting (from a Whombat that sends one) and the settle line. Read again every 20 seconds while it shows.
  */
 import { codeProjectsSplit } from '@whombat/client';
 import { useCodeProjects, useProjectBriefing } from '@whombat/client/react';
 import { useMemo, useState } from 'react';
 import { ScrollView, View } from 'react-native';
-import { useBurrowBase } from '../../data/BurrowProvider';
+import { useBurrowBase, useNowLabel } from '../../data/BurrowProvider';
 import { type CodeProjectCardView, codeTiles, projectCardView } from '../../data/codeProjects';
+import {
+  type GoalLineView,
+  goalLine,
+  type HealthView,
+  healthView,
+  todayIn,
+} from '../../data/projectManagement';
 import { useAgentWords } from '../../data/useAgent';
 import { useI18n, useMobileT } from '../../i18n';
 import { useAppNavigation } from '../../navigation/hooks';
 import { Text } from '../../theme/Text';
 import { useTheme } from '../../theme/theme';
 import { Screen } from '../../ui/headers';
+import { CircleCheck } from '../../ui/icons';
 import { ErrorState, QuietText, SkeletonRows, ThemedRefreshControl } from '../../ui/primitives';
 import { useBottomRoom } from '../../ui/screenBottom';
 import { Touchable } from '../../ui/Touchable';
 import { TabTop } from '../../ui/topRow';
+import { MorningBriefing } from './morning';
 import { Briefing, Decisions } from './overview';
 import {
   AssistantLine,
+  HealthLine,
   LineButton,
   PAGE_SIDE,
   ProjectMark,
@@ -49,11 +59,19 @@ export function ProjectsScreen() {
   const title = t('codeProjects.title');
   const theme = useTheme();
   const [quietOpen, setQuietOpen] = useState(false);
+  const timeZone = data?.today.timeZone ?? 'UTC';
+  // The box's calendar day for the goals' dates: the list redraws when it turns, not with every tick of the clock.
+  const today = useNowLabel((now) => todayIn(now, timeZone));
   const { cards, quiet } = useMemo(() => {
     const split = codeProjectsSplit(data?.projects ?? []);
-    const view = (list: typeof split.shown) => list.map((p) => projectCardView(p, words.Name, rawLocale));
+    const view = (list: typeof split.shown): ProjectCardFull[] =>
+      list.map((p) => ({
+        ...projectCardView(p, words.Name, rawLocale),
+        health: p.health ? healthView(p.health, words.Name, rawLocale) : null,
+        goal: p.goal ? goalLine(p.goal, today, rawLocale) : null,
+      }));
     return { cards: view(split.shown), quiet: view(split.quiet) };
-  }, [data?.projects, words.Name, rawLocale]);
+  }, [data?.projects, words.Name, rawLocale, today]);
   const briefing = useProjectBriefing(slug, data?.briefingAvailable === true);
   const openProjectById = (codeProjectId: string, name: string) =>
     navigation.navigate('CodeProject', { codeProjectId, title: name, back: title });
@@ -97,13 +115,6 @@ export function ProjectsScreen() {
               back={title}
               onOpen={openProjectById}
             />
-            <SectionHead title={t('codeProjects.todayAll')} />
-            <TodayTiles
-              tiles={tiles}
-              onOpen={(tile) =>
-                navigation.navigate('CodeProjectTile', { tile: tile.tile, title: tile.label, back: title })
-              }
-            />
             <SectionHead title={t('codeProjects.yourProjects')} />
             {cards.length === 0 ? (
               <QuietText>{t(quiet.length ? 'codeProjects.noneRecent' : 'codeProjects.empty')}</QuietText>
@@ -128,6 +139,14 @@ export function ProjectsScreen() {
                   <ProjectCard key={card.id} card={card} onPress={() => openProject(card)} />
                 ))
               : null}
+            <SectionHead title={t('codeProjects.todayAll')} />
+            <TodayTiles
+              tiles={tiles}
+              onOpen={(tile) =>
+                navigation.navigate('CodeProjectTile', { tile: tile.tile, title: tile.label, back: title })
+              }
+            />
+            {data.morning ? <MorningBriefing morning={data.morning} timeZone={timeZone} /> : null}
             <SettleLine settle={data.settle} assistant={words.Name} />
           </>
         )}
@@ -136,14 +155,36 @@ export function ProjectsScreen() {
   );
 }
 
+/** A project's card as the list draws it: the card's words, and how it is going and its goal where the box says. */
+interface ProjectCardFull extends CodeProjectCardView {
+  health: HealthView | null;
+  goal: GoalLineView | null;
+}
+
 /**
- * A project's card: its tile, name and repository, how busy it is, and the first few pieces of work. Its star sits over
- * the card's top-right corner rather than inside it, so pressing it doesn't open the project and a screen reader reaches
- * it on its own.
+ * A project's card: its tile, name and repository; how it is going and why (else how busy it is, from a Whombat that
+ * doesn't judge); its goal in a line; the first few pieces of work; and how many are at work and need the person. Its
+ * star sits over the card's top-right corner rather than inside it, so pressing it doesn't open the project and a screen
+ * reader reaches it on its own.
  */
-function ProjectCard({ card, onPress }: { card: CodeProjectCardView; onPress: () => void }) {
+function ProjectCard({ card, onPress }: { card: ProjectCardFull; onPress: () => void }) {
   const theme = useTheme();
   const hasStar = card.favorite !== undefined;
+  const health = card.health;
+  // With its health shown on top, the counts close the card; without, they lead it, as before.
+  const counts = health && (card.working || card.needs);
+  const spoken = health
+    ? [
+        card.name,
+        health.spoken,
+        card.goal?.text,
+        ...card.rows.map((r) => `${r.title}, ${r.where}`),
+        card.working,
+        card.needs,
+      ]
+        .filter(Boolean)
+        .join('. ')
+    : [card.spoken, card.goal?.text].filter(Boolean).join('. ');
   return (
     <View style={{ marginBottom: 10 }}>
       <Touchable
@@ -152,7 +193,7 @@ function ProjectCard({ card, onPress }: { card: CodeProjectCardView; onPress: ()
         feedback="wash"
         ringRadius={18}
         accessibilityRole="button"
-        accessibilityLabel={card.spoken}
+        accessibilityLabel={spoken}
         style={{
           paddingVertical: 14,
           paddingHorizontal: 16,
@@ -176,18 +217,43 @@ function ProjectCard({ card, onPress }: { card: CodeProjectCardView; onPress: ()
             ) : null}
           </View>
         </View>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-          <WorkMark tone={card.tone} />
-          <Text size={14} color={theme.colors.ink2} style={{ flex: 1 }}>
-            {card.lead}
-            {card.lead && card.needs ? ' · ' : ''}
-            {card.needs ? (
-              <Text size={14} weight={600} color={theme.colors.warnText}>
-                {card.needs}
-              </Text>
+        {health ? (
+          <HealthLine view={health} size={13.5} />
+        ) : (
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+            <WorkMark tone={card.tone} />
+            <Text size={14} color={theme.colors.ink2} style={{ flex: 1 }}>
+              {card.lead}
+              {card.lead && card.needs ? ' · ' : ''}
+              {card.needs ? (
+                <Text size={14} weight={600} color={theme.colors.warnText}>
+                  {card.needs}
+                </Text>
+              ) : null}
+            </Text>
+          </View>
+        )}
+        {card.goal ? (
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+            {card.goal.achieved ? (
+              <CircleCheck size={13} color={theme.colors.okText} strokeWidth={2.2} />
             ) : null}
-          </Text>
-        </View>
+            <Text
+              size={13}
+              numberOfLines={1}
+              color={
+                card.goal.late
+                  ? theme.colors.bad
+                  : card.goal.achieved
+                    ? theme.colors.okText
+                    : theme.colors.mut
+              }
+              style={{ flex: 1 }}
+            >
+              {card.goal.text}
+            </Text>
+          </View>
+        ) : null}
         {card.rows.length ? (
           <View style={{ gap: 5 }}>
             {card.rows.map((row) => (
@@ -203,7 +269,17 @@ function ProjectCard({ card, onPress }: { card: CodeProjectCardView; onPress: ()
             ))}
           </View>
         ) : null}
-        {card.more ? (
+        {counts ? (
+          <Text size={12.5} color={theme.colors.mut} style={{ paddingLeft: card.rows.length ? 22 : 0 }}>
+            {card.working ?? ''}
+            {card.working && card.needs ? ' · ' : ''}
+            {card.needs ? (
+              <Text size={12.5} weight={600} color={theme.colors.warnText}>
+                {card.needs}
+              </Text>
+            ) : null}
+          </Text>
+        ) : !health && card.more ? (
           <Text size={12.5} color={theme.colors.mut} style={{ paddingLeft: 24 }}>
             {card.more}
           </Text>
