@@ -484,6 +484,65 @@ export const LINK_GATEWAY = splitPairs({
     'Back-upinternet aan, tot {size} per maand.',
   ],
 
+  // History names the request even if its reply was lost.
+  'phrase.linkGateway.requested': ['Asked the Pixel to {what}', 'Verzoek aan de Pixel · {what}'],
+  'phrase.linkGateway.unconfirmed': [
+    'Asked the Pixel to {what} (not checked)',
+    'Nog niet bevestigd · {what}',
+  ],
+  'phrase.linkGateway.requestRestart': ['restart Link Gateway', 'Link Gateway herstarten'],
+  'phrase.linkGateway.requestReboot': ['restart the Pixel', 'telefoon herstarten'],
+  'phrase.linkGateway.requestUpdate': ['check the Pixel for updates', 'naar updates zoeken'],
+  'phrase.linkGateway.requestCare': ['change the Pixel’s battery care', 'accuzorg wijzigen'],
+  'phrase.linkGateway.requestSwitches': ['change the Pixel’s switches', 'schakelaars wijzigen'],
+  'phrase.linkGateway.requestReconnect': [
+    'reconnect the Pixel to the mobile network',
+    'mobiel opnieuw verbinden',
+  ],
+  'phrase.linkGateway.requestRepair': ['repair the Pixel’s USB connection', 'USB herstellen'],
+  'phrase.linkGateway.requestLimit': ['keep the Pixel’s battery at {pct}', 'opladen tot {pct}'],
+  'phrase.linkGateway.requestCareOff': ['turn off battery care on the Pixel', 'accuzorg uitzetten'],
+  'phrase.linkGateway.silentOn': ['turn on silent mode on the Pixel', 'stille modus aanzetten'],
+  'phrase.linkGateway.silentOff': ['turn off silent mode on the Pixel', 'stille modus uitzetten'],
+  'phrase.linkGateway.wakesOn': ['reduce wake-ups on the Pixel', 'Snel in slaap aanzetten'],
+  'phrase.linkGateway.wakesOff': ['stop limiting wake-ups on the Pixel', 'Snel in slaap uitzetten'],
+  'phrase.linkGateway.mediaOn': ['mute media on the Pixel', 'mediageluid uitzetten'],
+  'phrase.linkGateway.mediaOff': ['unmute media on the Pixel', 'mediageluid aanzetten'],
+
+  // Invalid controls and settings.
+  'phrase.linkGateway.careBoolean': ['Battery care is on or off.', 'Gebruik de schakelaar voor accuzorg.'],
+  'phrase.linkGateway.careRange': [
+    'Battery care stops between 60 and 95 %, in steps of 5.',
+    'Kies voor accuzorg een limiet van 60 tot 95 %, in stappen van 5.',
+  ],
+  'phrase.linkGateway.careSetting': [
+    'Battery care has no such setting here.',
+    'Die instelling voor accuzorg is hier niet beschikbaar.',
+  ],
+  'phrase.linkGateway.cannotDo': ['The Pixel can’t do that.', 'De Pixel kan dat niet.'],
+  'phrase.linkGateway.noSwitch': ['The Pixel has no such switch.', 'De Pixel heeft die schakelaar niet.'],
+  'phrase.linkGateway.noExtra': ['This takes nothing else.', 'Je hoeft verder niets in te vullen.'],
+  'phrase.linkGateway.silentBoolean': ['Silent mode is on or off.', 'Zet de stille modus aan of uit.'],
+  'phrase.linkGateway.wakesBoolean': ['Fewer wakes is on or off.', 'Zet Snel in slaap aan of uit.'],
+  'phrase.linkGateway.mediaBoolean': ['Mute media is on or off.', 'Zet Media stil aan of uit.'],
+  'phrase.linkGateway.backupBoolean': [
+    'The backup internet is on or off.',
+    'Gebruik de schakelaar voor back-upinternet.',
+  ],
+  'phrase.linkGateway.backupMissing': [
+    'What should backup internet be?',
+    'Wil je het back-upinternet aan of uit zetten?',
+  ],
+  'phrase.linkGateway.limitMissing': ['What should monthly limit be?', 'Wat moet de maandlimiet zijn?'],
+  'phrase.linkGateway.invalidLimit': [
+    'Link Gateway can’t set that monthly limit from here.',
+    'Link Gateway kan die maandlimiet hier niet instellen.',
+  ],
+  'phrase.linkGateway.invalidSetting': [
+    'Link Gateway has no such setting here.',
+    'Link Gateway heeft die instelling hier niet.',
+  ],
+
   // Why pairing or an action didn't work (the connect form, a button's answer).
   'phrase.linkGateway.codeText': [
     'Type the code the Pixel shows: 32 letters and numbers.',

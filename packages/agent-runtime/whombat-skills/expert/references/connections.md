@@ -44,7 +44,10 @@ it in their chats, and Whombat watches it and gives it a page.
 - Mobile backup is optional and applies only to the box. It can start after a minute without internet and
   ends after three minutes of stable service. Check the monthly limit and whether the Pixel is sharing
   mobile data. Wi-Fi standby is normal. Backup needs Android to switch to mobile data. Automatic large
-  downloads and scheduled network backups wait while the box uses mobile data.
+  downloads and scheduled network backups wait while the box uses mobile data. If a Tailscale
+  connection drops during backup, check the normal connection’s route metric. At 50 or below,
+  Tailscale can keep trying to reach peers through the failed connection. Other apps can still
+  use the Pixel.
 - Devices on the home network that speak Modbus or a local JSON API (a solar inverter, a charger) can become
   connections through a device skill you write from the manual.
 - Victron has two connections: the GX with everything behind it, and the EV Charging Station itself, which can sit

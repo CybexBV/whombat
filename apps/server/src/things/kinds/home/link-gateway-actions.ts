@@ -14,6 +14,8 @@ import {
 } from '@whombat/core';
 import { boundTarget } from '../../../connections/bound-targets';
 import { callTarget } from '../../../connections/call-target';
+import { burrowLocale } from '../../../i18n/locale';
+import { localizePhrase } from '../../../i18n/phrases';
 import { ApiError, badRequest, conflict } from '../../../lib/errors';
 import { type LinkGatewayLink, linkGatewayLink } from '../../../link-gateway/adapter';
 import { LinkGatewayControlFailure } from '../../../link-gateway/control';
@@ -132,10 +134,24 @@ function pressAction(kind: LinkGatewayActionKind): KindAction {
   };
 }
 
+/** Translate the reply at the button. The title goes into the signed record in English. */
+export function gatewayFeedback(run: KindAction): KindAction {
+  return async (ctx, input) => {
+    const locale = await burrowLocale(ctx.services);
+    try {
+      const done = await run(ctx, input);
+      return { ...done, message: localizePhrase(done.message, locale) };
+    } catch (error) {
+      if (!(error instanceof ApiError)) throw error;
+      throw new ApiError(error.code, localizePhrase(error.message, locale), error.extra);
+    }
+  };
+}
+
 export const LINK_GATEWAY_PRESS_ACTIONS: Record<string, KindAction> = Object.fromEntries(
   (Object.keys(LINK_GATEWAY_ACTION_RULES) as LinkGatewayActionKind[]).map((kind) => [
     kind,
-    pressAction(kind),
+    gatewayFeedback(pressAction(kind)),
   ]),
 );
 

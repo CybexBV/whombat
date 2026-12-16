@@ -136,7 +136,9 @@ The vectors in `testdata/vectors.json` (section 6) fix all of this byte for byte
 ### 2.5 Errors
 
 An error is plain JSON, never sealed, `{"v": 1, "error": "<code>"}`, with `retry_after_s` (1–3600) on
-`slow_down` only. It is a hint, not proof: anyone on the USB link could send one, so the daemon only shows it.
+`slow_down` only. Anyone on the USB link could send one. An error never proves the phone's identity
+or authorizes a change. The daemon reports it and respects the retry delay. During backup an error
+reply to a status request ends backup immediately. Only a transport failure can get the retry in §2.9.
 
 | HTTP | `error` | When |
 |---|---|---|

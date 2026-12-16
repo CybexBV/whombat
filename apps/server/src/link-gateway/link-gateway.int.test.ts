@@ -7,9 +7,11 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { type AnyEndpoint, api, buildPath, thingId } from '@whombat/core';
-import { and, eq, like } from 'drizzle-orm';
+import { and, asc, eq, like } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { catalogConnections, changes, principals } from '../db/schema/index';
+import { accounts, catalogConnections, changes, principals } from '../db/schema/index';
+import { listChanges } from '../home/changes';
+import { configuredBoxLocale, notifyLocaleChanged } from '../i18n/locale';
 import { IDS } from '../seed/test-world';
 import { useTestServer } from '../test/harness';
 import { mcpClient } from '../test/mcp';
@@ -162,6 +164,40 @@ describe('a Link Gateway Pixel on USB', () => {
       .from(changes)
       .where(and(eq(changes.subjectId, id), like(changes.kind, 'thing.%')));
     expect(recorded.map((r) => r.kind)).toEqual(['thing.gateway_restart']);
+  });
+
+  it('shows Dutch action feedback and history while keeping the recorded request in English', async () => {
+    const [owner] = await t.services.db
+      .select({ id: accounts.id })
+      .from(accounts)
+      .orderBy(asc(accounts.createdAt))
+      .limit(1);
+    const [viewer] = await t.services.db.select().from(principals).where(eq(principals.id, IDS.mara));
+    if (!owner || !viewer) throw new Error('missing test owner');
+    const locale = await configuredBoxLocale(t.services);
+    notifyLocaleChanged(t.services, owner.id, 'nl-NL');
+    try {
+      await expect(press('charge_limit', { target: 'limit', value: 83 })).rejects.toMatchObject({
+        code: 'bad_request',
+        message: expect.stringContaining('accuzorg'),
+      });
+      const done = await press('charge_limit', { target: 'limit', value: 85 });
+      expect(done.message).toMatch(/De Pixel/);
+      const history = await listChanges(t.services.db, viewer, {
+        thing: thingId('connection', id),
+        now: t.services.clock(),
+      });
+      const title = history.changes.find((change) => change.id === done.changeId)?.title;
+      expect(title).toContain('opladen tot 85');
+      if (!done.changeId) throw new Error('missing change');
+      const [stored] = await t.services.db
+        .select({ title: changes.title })
+        .from(changes)
+        .where(eq(changes.id, done.changeId));
+      expect(stored?.title).toContain('Asked the Pixel');
+    } finally {
+      notifyLocaleChanged(t.services, owner.id, locale);
+    }
   });
 
   it('turns the backup on and sets its limit only through its settings, which can be put back', async () => {

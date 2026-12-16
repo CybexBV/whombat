@@ -1,12 +1,14 @@
-import { type LinkGatewayStatus, ThingPagePanel } from '@whombat/core';
+import { LINK_GATEWAY_TOOLS, type LinkGatewayStatus, ThingPagePanel } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
 import type { CatalogConnectionRow } from '../../../connections/types';
 import { localizeTreeUncached } from '../../../i18n/phrases';
 import { exampleStatus } from '../../../link-gateway/testing';
 import {
+  ACTION_WORDS,
   BUSY_ACTION_TEXT,
   BUSY_CALL_TEXT,
   BUSY_GUARD_TEXT,
+  LINK_GATEWAY_CALL_WORDS,
   NO_HELPER_TEXT,
 } from '../../../link-gateway/words';
 import { headStatus } from '../../page';
@@ -127,6 +129,41 @@ describe('the Link Gateway page', () => {
     expect(view.slots?.own?.name).toBe('Pixel 9 Pro XL');
     expect(view.slots?.own?.figures.diskTotalGb).toBeGreaterThan(200);
     expect(view.slots?.machine.map((l) => l.id)).toEqual(['android', 'gateway', 'helper', 'usb', 'uptime']);
+  });
+
+  it('translates Pixel action history and invalid settings into Dutch', () => {
+    const ask = LINK_GATEWAY_CALL_WORDS.ask;
+    const phrases = [
+      ...Object.values(ACTION_WORDS),
+      ask(LINK_GATEWAY_TOOLS.chargeLimit, { care: true, limit_percent: 85 }),
+      ask(LINK_GATEWAY_TOOLS.chargeLimit, { care: false }),
+      ...['silent', 'reduce_wakes', 'mute_media'].flatMap((key) =>
+        [true, false].map((value) => ask(LINK_GATEWAY_TOOLS.switches, { [key]: value })),
+      ),
+    ];
+    for (const phrase of phrases) {
+      if (!phrase) throw new Error('missing action description');
+      for (const suffix of ['', ' (not checked)']) {
+        const { title } = localizeTreeUncached({ title: `Asked the Pixel to ${phrase}${suffix}` }, 'nl-NL');
+        expect(title).not.toContain('Asked');
+        expect(title).not.toContain(phrase);
+        expect(title).not.toContain('not checked');
+        if (phrase.includes('85')) expect(title).toContain('85');
+      }
+    }
+    for (const input of [
+      { target: 'limit', value: 83 },
+      { target: 'care', value: 1 },
+    ]) {
+      try {
+        actionOfPress('charge_limit', input, null);
+      } catch (error) {
+        const message = (error as Error).message;
+        expect(localizeTreeUncached({ message }, 'nl-NL').message).not.toBe(message);
+        continue;
+      }
+      throw new Error('expected invalid battery setting');
+    }
   });
 
   it('keeps the backup on standby without a line while the Pixel shares the home’s Wi-Fi', () => {

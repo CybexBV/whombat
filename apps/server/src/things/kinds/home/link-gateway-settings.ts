@@ -24,7 +24,7 @@ import {
   settingsTabStub,
 } from '../settings';
 import type { KindCtx } from '../types';
-import { controlError, linkOf, statusNow } from './link-gateway-actions';
+import { controlError, gatewayFeedback, linkOf, statusNow } from './link-gateway-actions';
 import { NOT_NOW } from './link-gateway-buttons';
 import { mb, sharesWifi } from './link-gateway-notices';
 import { LINK_GATEWAY_NAME, pageRead, unreadOf } from './link-gateway-read';
@@ -295,6 +295,6 @@ async function backupTab(ctx: KindCtx): Promise<ThingPageTab> {
 export const BACKUP_SETTINGS: KindSettings = {
   name: LINK_GATEWAY_NAME,
   tab: backupTab,
-  action: backupSetting,
+  action: gatewayFeedback(backupSetting),
   describe: describeBackup,
 };

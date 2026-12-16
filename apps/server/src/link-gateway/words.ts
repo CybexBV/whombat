@@ -182,10 +182,10 @@ export function backupText(enabled: boolean, budgetMb: number | null): string {
 const bool = (args: Readonly<Record<string, unknown>>, key: string) =>
   typeof args[key] === 'boolean' ? (args[key] as boolean) : undefined;
 
-const SWITCH_NAMES = {
-  silent: 'silent mode',
-  reduce_wakes: 'fewer wake-ups',
-  mute_media: 'muted media',
+const SWITCH_ACTIONS = {
+  silent: { on: 'turn on silent mode', off: 'turn off silent mode' },
+  reduce_wakes: { on: 'reduce wake-ups', off: 'stop limiting wake-ups' },
+  mute_media: { on: 'mute media', off: 'unmute media' },
 } as const;
 
 /** The approval card's words for each tool (what Whombat wants to do, and what a person should know first). */
@@ -209,10 +209,10 @@ export const LINK_GATEWAY_CALL_WORDS: CallWords = {
         : ACTION_WORDS.charge_limit;
     }
     if (action === 'switches') {
-      const changes = (Object.keys(SWITCH_NAMES) as (keyof typeof SWITCH_NAMES)[])
+      const changes = (Object.keys(SWITCH_ACTIONS) as (keyof typeof SWITCH_ACTIONS)[])
         .filter((k) => bool(args, k) !== undefined)
-        .map((k) => `${SWITCH_NAMES[k]} ${bool(args, k) ? 'on' : 'off'}`);
-      return changes.length ? `turn ${changes.join(', ')} on the Pixel` : ACTION_WORDS.switches;
+        .map((k) => SWITCH_ACTIONS[k][bool(args, k) ? 'on' : 'off']);
+      return changes.length ? `${changes.join(', ')} on the Pixel` : ACTION_WORDS.switches;
     }
     return ACTION_WORDS[action];
   },
