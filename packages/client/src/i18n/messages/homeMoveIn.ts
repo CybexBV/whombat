@@ -110,6 +110,7 @@ export const HOME_MOVE_IN_WORDS = treeCatalogs(
       unconfirmed:
         'Sent through Home Assistant, but it didn’t confirm. Check the light before you try again.',
       readOnly: '{name} is only shown here. {why}',
+      unknown: 'Home doesn’t know yet how to switch this light, so nothing was sent. Try again in a moment.',
       refused: {
         compatibility_off: 'This light goes through Home Assistant. The owner switches that on first.',
         unavailable: 'Home Assistant can’t take it now.',
@@ -344,6 +345,8 @@ export const HOME_MOVE_IN_WORDS = treeCatalogs(
       unconfirmed:
         'Verstuurd via Home Assistant, maar het bevestigde niets. Kijk naar de lamp voordat je het opnieuw probeert.',
       readOnly: '{name} wordt hier alleen getoond. {why}',
+      unknown:
+        'Thuis weet nog niet hoe het deze lamp schakelt, dus er is niets verstuurd. Probeer het zo opnieuw.',
       refused: {
         compatibility_off: 'Deze lamp gaat via Home Assistant. De eigenaar zet dat eerst aan.',
         unavailable: 'Home Assistant kan het nu niet aannemen.',

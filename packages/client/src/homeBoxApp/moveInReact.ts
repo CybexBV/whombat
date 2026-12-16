@@ -282,17 +282,17 @@ export function useHomeMoveInTaps(
     return {
       async route(value, set) {
         const chunk = chunks.find((c) => c.includes(value));
-        if (!chunk) return { call: 'control', value: null };
+        // Rows unknown: a native value is Home's own, as before the move-in; a dashboard reference goes nowhere.
+        if (!chunk) return homeMoveInTap(null, set, role, value);
         let status: MigrationStatus;
         try {
           // The rows as read, or as read again after a refusal said they changed.
           status = await qc.fetchQuery(options(chunk));
         } catch {
-          // Unknown rows: the tap is Home's own, as before the move-in, and the Home box refuses what it can't do.
-          return { call: 'control', value: null };
+          return homeMoveInTap(null, set, role, value);
         }
         const row = homeMoveInRowsByValue(status.rows).get(value);
-        return homeMoveInTap(row, set, role);
+        return homeMoveInTap(row, set, role, value);
       },
       stale() {
         void qc.invalidateQueries({ queryKey: STATUS_READS });

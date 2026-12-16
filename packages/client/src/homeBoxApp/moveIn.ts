@@ -28,6 +28,7 @@ import {
   type HomeApiVersion,
   type HomeRole,
   type ImportPreview,
+  isMoveDashboardValue,
   type MigrationControlInput,
   type MigrationControlRefusal,
   type MigrationStatus,
@@ -494,8 +495,12 @@ export function homeMoveInSet(value: ControlValue): MigrationControlInput['set']
 /**
  * How one tap goes: Home's own `control` (on `value`, the native value the row's way names when it isn't the one
  * tapped), `migration.control` with the row's key and what to set, or nowhere (`none`: shown read only, with the row's
- * reasons). A value no row names is Home's own, and so is anything on a row Home reaches itself. Only the owner taps
- * through Home Assistant; for anyone else such a light is read only.
+ * reasons; none for a light Home doesn't know how to switch yet). A native value no row names is Home's own, and so is
+ * anything on a row Home reaches itself. Only the owner taps through Home Assistant; for anyone else such a light is
+ * read only.
+ *
+ * A dashboard reference of a brought-in light (`move-….on`, `.level`) is never sent itself: it goes only by its row's
+ * route, to the row's key or its native value, and without a row nowhere.
  */
 export type HomeMoveInTap =
   | { call: 'control'; value: string | null }
@@ -506,8 +511,12 @@ export function homeMoveInTap(
   row: Pick<MoveInRow, 'key' | 'name' | 'state' | 'controls' | 'reasons'> | null | undefined,
   value: ControlValue,
   role: HomeRole | null | undefined,
+  /** The value the tap names: a native value, or a brought-in light's dashboard reference. */
+  tapped?: string,
 ): HomeMoveInTap {
-  if (!row || row.state === 'native') return { call: 'control', value: null };
+  const reference = tapped !== undefined && isMoveDashboardValue(tapped);
+  if (!row) return reference ? { call: 'none', name: '', reasons: [] } : { call: 'control', value: null };
+  if (row.state === 'native' && !reference) return { call: 'control', value: null };
   const set = homeMoveInSet(value);
   const none = { call: 'none' as const, name: row.name, reasons: row.reasons };
   if (!set) return none;
@@ -517,10 +526,14 @@ export function homeMoveInTap(
   return { call: 'migration.control', key: route.key, set };
 }
 
-/** Each native value the rows name, to its row: how a dashboard finds the row of a value it shows. */
+/**
+ * Each native value and dashboard reference the rows name, to its row: how a dashboard finds the row of a value it
+ * shows.
+ */
 export function homeMoveInRowsByValue(rows: readonly MoveInRow[]): Map<string, MoveInRow> {
   const out = new Map<string, MoveInRow>();
-  for (const row of rows) for (const v of row.native?.values ?? []) out.set(v, row);
+  for (const row of rows)
+    for (const v of [...(row.native?.values ?? []), ...(row.dashboardValues ?? [])]) out.set(v, row);
   return out;
 }
 
@@ -562,6 +575,7 @@ export function homeMoveInPressNote(
   if (press.state === 'unconfirmed') return w.tap.unconfirmed;
   if (press.state === 'refused' && 'why' in press) return w.tap.refused[press.why];
   if (press.state === 'read_only' && 'reasons' in press) {
+    if (press.reasons.length === 0) return w.tap.unknown;
     const reason = READ_ONLY_FIRST.find((r) => press.reasons.includes(r)) ?? press.reasons[0];
     return fill(w.tap.readOnly, { name: press.name, why: reason ? w.status.reasons[reason] : '' }).trim();
   }

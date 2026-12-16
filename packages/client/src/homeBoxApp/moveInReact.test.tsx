@@ -93,7 +93,9 @@ function stub(control: (input: Record<string, unknown>) => Promise<unknown>) {
       sent.push({ call, input });
       if (call === 'migration.status') {
         const asked = new Set((input.values as string[] | undefined) ?? []);
-        const rows = ROWS.filter((r) => r.native?.values.some((v) => asked.has(v)));
+        const rows = ROWS.filter((r) =>
+          [...(r.native?.values ?? []), ...(r.dashboardValues ?? [])].some((v) => asked.has(v)),
+        );
         return { ...STATUS, rows, next: null };
       }
       if (call === 'migration.control') return control(input);
@@ -197,6 +199,50 @@ describe('a dashboard’s taps while the home moves', () => {
     });
     expect(sent.filter((s) => s.call === 'control')).toHaveLength(1);
     expect(sent.some((s) => s.call === 'migration.control')).toBe(false);
+  });
+
+  it('never sends a brought-in light’s dashboard reference itself, with or without its row', async () => {
+    const ref = 'move-0123456789abcdef01234567.on';
+    ROWS.push(
+      MoveInRow.parse({
+        ...MOVE_IN_ROWS.connected,
+        key: 'mk_hallpendantaaaaa',
+        name: 'Hall pendant',
+        native: null,
+        dashboardValues: [ref],
+      }),
+    );
+    try {
+      const { app, sent } = stub(async (input) => ({
+        outcome: 'confirmed',
+        request: input.request,
+        key: input.key,
+        reading: { kind: 'on', on: true },
+        at: '2026-12-16T09:31:02+01:00',
+        again: false,
+      }));
+      const { wrapper } = wrapperOf();
+      const hook = renderHook(
+        () => {
+          const moveIn = useHomeMoveInTaps(app, [...VALUES, ref], 'owner');
+          return { moveIn, ...useHomeDashboardAct(app, undefined, moveIn) };
+        },
+        { wrapper },
+      );
+      await waitFor(() => expect(hook.result.current.moveIn).not.toBeNull());
+      await act(() => hook.result.current.act('hall', tap(ref, true)));
+      expect(hook.result.current.press).toMatchObject({ key: 'hall', state: 'done' });
+      expect(sent.filter((s) => s.call === 'migration.control').map((s) => s.input.key)).toEqual([
+        'mk_hallpendantaaaaa',
+      ]);
+      // An admin has no route: the reference goes nowhere.
+      const admin = taps(app, 'admin');
+      await act(() => admin.result.current.act('hall', tap(ref, true)));
+      expect(admin.result.current.press).toMatchObject({ state: 'read_only', reasons: [] });
+      expect(sent.some((s) => s.call === 'control')).toBe(false);
+    } finally {
+      ROWS.pop();
+    }
   });
 
   it('leaves an admin’s taps as they were: Home’s own control, no rows asked', async () => {

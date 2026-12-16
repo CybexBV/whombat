@@ -21,6 +21,7 @@ import {
   deviceOfValue,
   type HaDashboards,
   type HomeError,
+  isMoveDashboardValue,
   type LightsOffOutput,
   type LightsWhere,
   type MigrationControlOutput,
@@ -46,7 +47,7 @@ import {
   dashSpark,
 } from './dashboards';
 import { patchDashboardReadings } from './dashboardsCache';
-import { type HomeMoveInTap, homeMoveInTarget } from './moveIn';
+import { type HomeMoveInTap, homeMoveInTap, homeMoveInTarget } from './moveIn';
 import type { HomeMoveInTaps } from './moveInReact';
 import { homeAppQueryKey } from './react';
 
@@ -391,10 +392,12 @@ export function useHomeDashboardAct(
       const routes = moveInRef.current;
       const control = async (target: DashTarget, value: ControlValue): Promise<ControlWent> => {
         if (!current) throw unreachable();
+        // Without routes a brought-in light's dashboard reference is never sent: only its row's route may be.
         const tap: HomeMoveInTap = routes
           ? await routes.route(target.value, value)
-          : { call: 'control', value: null };
-        if (tap.call === 'none') return { readOnly: tap };
+          : homeMoveInTap(null, value, null, target.value);
+        if (tap.call === 'none')
+          return { readOnly: { ...tap, name: tap.name || namesRef.current?.(target.value) || '' } };
         if (tap.call === 'migration.control') {
           let out: MigrationControlOutput;
           try {
@@ -423,6 +426,8 @@ export function useHomeDashboardAct(
           return 'done';
         }
         const to = tap.value && tap.value !== target.value ? homeMoveInTarget(tap.value) : target;
+        // Never a dashboard reference: only a native value goes to Home's own control.
+        if (isMoveDashboardValue(to.value)) return { readOnly: { call: 'none', name: '', reasons: [] } };
         const request = newControlRequest();
         const out = (await once(() =>
           current.call('control', { device: to.device, control: to.control, value, request }),

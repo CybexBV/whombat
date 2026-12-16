@@ -232,6 +232,28 @@ describe('a dashboard tap during the move', () => {
     expect(homeMoveInTap(off, true, 'owner')).toMatchObject({ call: 'none' });
   });
 
+  it('sends a brought-in light’s dashboard reference nowhere itself: only its row’s key or native value', () => {
+    const ref = 'move-0123456789abcdef01234567.on';
+    const lamp = row({ ...MOVE_IN_ROWS.connected, dashboardValues: [ref] });
+    expect(homeMoveInRowsByValue([lamp]).get(ref)?.key).toBe(lamp.key);
+    expect(homeMoveInTap(lamp, true, 'owner', ref)).toMatchObject({
+      call: 'migration.control',
+      key: lamp.key,
+    });
+    // Home reaches it itself now: its native value, never the reference.
+    const own = row({ ...MOVE_IN_ROWS.native, dashboardValues: [ref] });
+    expect(homeMoveInTap(own, true, 'owner', ref)).toEqual({ call: 'control', value: 'kitchen-ceiling.on' });
+    // No row says how: nothing is sent, and the note says Home doesn't know yet.
+    expect(homeMoveInTap(undefined, true, 'owner', ref)).toEqual({ call: 'none', name: '', reasons: [] });
+    expect(homeMoveInTap(undefined, true, 'owner', 'kitchen-ceiling.on')).toEqual({
+      call: 'control',
+      value: null,
+    });
+    expect(homeMoveInPressNote({ state: 'read_only', name: '', reasons: [] }, o)).toBe(
+      homeMoveInWords('en').tap.unknown,
+    );
+  });
+
   it('finds a row by any of its values', () => {
     const by = homeMoveInRowsByValue([connected, native]);
     expect(by.get('bedroom-bedside-lamp.level')?.key).toBe(connected.key);
