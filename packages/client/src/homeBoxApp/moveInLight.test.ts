@@ -40,7 +40,8 @@ describe('one imported light on the dashboard', () => {
   });
   it('offers the owner an individual tap only when allowed, without adding it to room actions', () => {
     const shown = homeMoveInLight(light, connected);
-    expect(shown?.light.state).toMatch(/40.*last read/i);
+    expect(shown?.light.state).toMatch(/40.*from Home Assistant .+\. It may have changed since\./i);
+    expect(shown?.throughHomeAssistant).toBe(true);
     expect(shown?.light.dim?.value).toBe(`${id}.level`);
     expect(shown?.light.switch?.value).toBe(light.key);
     expect(dashLightToggle(light, true)).toBeNull();
@@ -48,6 +49,7 @@ describe('one imported light on the dashboard', () => {
       ...connected,
       controls: connected.controls.map((c) => ({ ...c, now: false })),
     });
+    expect(paused?.throughHomeAssistant).toBe(false);
     expect(paused?.light.switch).toBeNull();
     expect(paused?.light.dim).toBeNull();
   });
