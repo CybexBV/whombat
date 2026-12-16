@@ -1387,7 +1387,22 @@ export async function projectInsights(
   const now = services.clock();
   const nowMs = now.getTime();
   const row = await codeProjectRow(db, burrowId, page.project.id);
-  if (!row || row.hiddenAt) return { signals: [], history: [] };
+  // Inventory can change while the page is being assembled. Keep its known results but never guess a connection.
+  if (!row || row.hiddenAt) {
+    return buildProjectInsights({
+      page,
+      now,
+      githubWeb: webOf(services.github.adapter),
+      buildSha: buildFacts(services).buildSha,
+      changes: [],
+      finishedProjects: [],
+      openProjects: [],
+      threads: [],
+      handoffs: [],
+      openPrs: [],
+      deployments: [],
+    });
+  }
   const repo = page.project.repo ?? row.repo;
 
   const activeThreads = [...page.work.handed, ...ownTop(page.work.own, page.work.handed)];
