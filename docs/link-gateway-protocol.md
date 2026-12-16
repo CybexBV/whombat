@@ -33,7 +33,7 @@ This page is the one contract the parts are built against:
    hex characters in 8 groups of 4: `3f9a 0c47 b2e8 1d65 a4c3 9e07 d1f2 b856`. The code is shown on the Pixel's own
    screen only: never logged, copied, shared, sent to Link or put in a notification.
 2. **In Whombat**, the owner adds the Link Gateway connection and types the code into its sealed field (the Vault).
-   Whombat accepts spaces and `-` between characters and upper case, and stores the normal form: 32 lowercase hex
+   Whombat accepts spaces, tabs, line breaks and `-` between characters and upper case, nothing else, and stores the normal form: 32 lowercase hex
    characters (`normalizeLinkGatewayPairingCode`). There is no check digit: a mistyped code gives `unknown_key`
    (the Pixel has no pairing with that key), which the app shows as “the code doesn't match the one on the Pixel”.
 3. The server sends the code to the daemon (`provision`), the daemon talks to the Pixel with it, and the first
@@ -54,8 +54,8 @@ on the Pixel too (`unpair`).
   proxy, no redirect, no TLS (the boxes below are the security), no HTTP/2, no compression.
 - **HTTP/1.1, `POST` only**, two paths below, `Content-Type: application/json`. The Pixel ignores `Host`. Bodies are
   UTF-8 JSON objects without a BOM, numbers are integers, hex is lowercase, base64 is the standard alphabet with
-  padding (RFC 4648 §4). A reply is decoded strictly: an unknown field, a duplicate, trailing data, a wrong type or a
-  value outside the lists here makes it invalid.
+  padding (RFC 4648 §4). A reply is decoded strictly: an unknown or differently cased field, a duplicate, `null`,
+  trailing data, a wrong type or a value outside the lists here makes it invalid.
 - **Limits** (bytes): challenge request 256, challenge reply 256, exchange request 4096, exchange reply 12288,
   error reply 256, response headers 4096. Sealed request plaintext at most 2048, sealed reply plaintext at most 8192.
   Anything larger is invalid.
@@ -323,7 +323,7 @@ use; the other ops are changes.
 
 - **`Lease`**: `{"state": "active", "expires_in_s": 0–900}` or `{"state": "none"}`.
 - **`Phone`**: `{"state": …, "age_s"?: n, "report"?: Report}`. `state`:
-  `ready` (the last exchange opened; `report` and `age_s`, seconds since it was read, are present),
+  `ready` (the last exchange opened; `report` and `age_s`, seconds since it was read, are present then and only then),
   `no_lease` (no active lease for this secret, so the daemon doesn't talk to the Pixel),
   `absent` (no USB phone, or its USB network has no address yet),
   `unreachable` (the USB network is up but no valid answer),
@@ -346,7 +346,7 @@ use; the other ops are changes.
 ```
 
 - **`usb.state`**: `absent` (no USB network interface from a phone), `waiting` (the interface is there without an
-  address yet), `ready`. `speed_mbps` is optional (the USB link's speed).
+  address yet), `ready`. `speed_mbps` is optional (the USB link's speed, 1–1000000).
 - **`failover`** is the daemon's own, persisted (non-secret) and running without the server or Dusty:
   - `enabled` and `budget_mb` (a monthly limit in MiB, 1–1000000, or `null` for none) are the settings.
   - `state`: `off` (not enabled), `standby` (on the box's own connection), `active` (going out through the Pixel).
@@ -406,21 +406,39 @@ old, and every 30 s while a lease is active; it never runs more than one exchang
 
 ## 4. Names to rely on
 
-**TypeScript** (`packages/core/src/domain/link-gateway.ts`): `LINK_GATEWAY_PROTOCOL_VERSION`,
-`LINK_GATEWAY_USB_PORT`, `LINK_GATEWAY_PHONE_PATHS`, `LINK_GATEWAY_CONTROL_SOCKET`, `LINK_GATEWAY_CONTROL_PATHS`,
-`LINK_GATEWAY_LOOK_OPS`, `LINK_GATEWAY_LEASE`, `LINK_GATEWAY_GUARD`, `LINK_GATEWAY_LIMITS`,
-`LINK_GATEWAY_ACTION_RULES`, `normalizeLinkGatewayPairingCode`, `formatLinkGatewayPairingCode`,
-`LinkGatewaySecret`, `LinkGatewayReport`, `LinkGatewayAction`, `LinkGatewayActionResult`, `LinkGatewayPhoneRequest`,
-`LinkGatewayPhoneReply`, `LinkGatewayChallengeRequest`, `LinkGatewayChallengeReply`, `LinkGatewayExchangeRequest`,
-`LinkGatewayExchangeReply`, `LinkGatewayPhoneError`, `LinkGatewayControlRequest` (one schema per op in
-`LINK_GATEWAY_CONTROL_REQUESTS`), `LinkGatewayControlReply` (`LINK_GATEWAY_CONTROL_REPLIES`), `LinkGatewayStatus`,
-`LinkGatewayFailover`, `LinkGatewayControlError`, `LINK_GATEWAY_CONTROL_ERROR_STATUS`.
+**TypeScript**, `packages/core/src/domain/link-gateway.ts`:
 
-**Go** (`github.com/CybexBV/whombat/appliance/network/linkgateway/peer`): `Port`, `ProtocolVersion`, `Secret`,
-`ParseCode`, `Secret.Code`, `Secret.Hex`, `Secret.KeyID`, `Link`, `NewClient`, `Client.Status`, `Client.Guard`,
-`Client.Action`, `Client.Unpair`, `Client.Close`, `Report`, `Action`, `ActionResult`, `GuardState`, `PhoneError` and
-the sentinels `ErrNotEnabled`, `ErrUnknownKey`, `ErrBadBox`, `ErrStaleChallenge`, `ErrSlowDown`, `ErrRefused`,
-`ErrBadReply`, `ErrUnreachable`. The phone side of the protocol for tests is `peer/peertest` (`peertest.Phone`).
+- Constants: `LINK_GATEWAY_PROTOCOL_VERSION`, `LINK_GATEWAY_USB_PORT`, `LINK_GATEWAY_PHONE_PATHS`,
+  `LINK_GATEWAY_CONTROL_SOCKET`, `LINK_GATEWAY_CONTROL_OPS`, `LINK_GATEWAY_CONTROL_PATHS`, `LINK_GATEWAY_LOOK_OPS`,
+  `LINK_GATEWAY_LEASE`, `LINK_GATEWAY_GUARD`, `LINK_GATEWAY_REPORT`, `LINK_GATEWAY_LIMITS`,
+  `LINK_GATEWAY_CONTROL_DEADLINES_MS`, `LINK_GATEWAY_ACTIONS`, `LINK_GATEWAY_ACTION_RULES`, `LINK_GATEWAY_OUTCOMES`,
+  `LINK_GATEWAY_PHONE_ERROR_STATUS`, `LINK_GATEWAY_CONTROL_ERROR_STATUS`, and the lists of every enum
+  (`LINK_GATEWAY_RATS`, `LINK_GATEWAY_READINESS`, …).
+- The code: `normalizeLinkGatewayPairingCode`, `formatLinkGatewayPairingCode`, `LinkGatewayPairingCode` (what the
+  owner types, read as the normal form), `LinkGatewaySecret` (the normal form).
+- The phone protocol: `LinkGatewayChallengeRequest`, `LinkGatewayChallengeReply`, `LinkGatewayExchangeRequest`,
+  `LinkGatewayExchangeReply`, `LinkGatewayPhoneError`, `LinkGatewayPhoneRequest`, `LinkGatewayPhoneReply`,
+  `linkGatewayPhoneReplyFor(op)`, `LinkGatewayAction`, `LinkGatewayActionResult`, `LinkGatewayGuardState`,
+  `LinkGatewayReport`. These read strictly.
+- The control socket: `LINK_GATEWAY_CONTROL_REQUESTS[op]` (strict) and `LINK_GATEWAY_CONTROL_REPLIES[op]` (unknown
+  fields dropped), with the types `LinkGatewayControlRequest<Op>` and `LinkGatewayControlReply<Op>`;
+  `LinkGatewayStatus`, `LinkGatewayLease`, `LinkGatewayPhone`, `LinkGatewayReportView`, `LinkGatewayFailover`,
+  `LinkGatewayFailoverSettings`, `LinkGatewayControlError`.
+
+**Go**, `github.com/CybexBV/whombat/appliance/network/linkgateway/peer`:
+
+- `Port`, `ProtocolVersion`, `PathChallenge`, `PathExchange`, the `Max…` sizes, `MaxGuardS`, `DefaultTimeout`,
+  `MaxTimeout`.
+- `Secret` with `ParseCode`, `Secret.Hex`, `Secret.Code`, `Secret.KeyID`, and for the boxes `Exchange`, `ToPhone`,
+  `ToDaemon`, `Secret.Key`, `Secret.AdditionalData`, `Secret.Seal`, `Secret.Open` (`ErrNotOpened`).
+- `Link` (interface, local and peer address), `NewClient`, `Client.Status`, `Client.Guard`, `Client.Action`,
+  `Client.Unpair`, `Client.Close`.
+- The messages `Report`, `Action`, `ActionResult`, `GuardState`, `LastAction`, the envelopes, their `Validate`
+  methods, the `Action…` and `Outcome…` names and `CutsMobileData`.
+- Errors: `PhoneError` (the Pixel's own code; `errors.Is` matches it to `ErrNotEnabled`, `ErrUnknownKey`, `ErrBadBox`,
+  `ErrStaleChallenge`, `ErrSlowDown` or `ErrRefused`), `ErrBadReply`, `ErrUnreachable`, and `StateOf(err)`, the
+  control socket's `phone.state` for an error.
+- `peer/peertest`: `Phone` (`NewPhone`), the Pixel's side with its rules, and `SampleReport` for tests.
 
 ## 5. Choices
 
@@ -452,4 +470,7 @@ schemas, so both sides read the same examples. An Android test should open `vect
 ## 7. Versions
 
 `v` in every envelope and `protocol` in the report are `1`. A change that a v1 side can't read is v2: the daemon asks
-in the version it speaks and the Pixel answers in that version or with `unsupported_version`.
+in the version it speaks and the Pixel answers in that version or with `unsupported_version`. The server and the
+daemon can be one release apart (the runtime and the box's image update separately), so on the control socket a
+newer daemon may add an optional field to a reply (the server drops it); a new value in a list, or a new required
+field, is v2 there too.
