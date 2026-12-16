@@ -1,7 +1,7 @@
 /**
  * Places (docs/decisions/phone-shell-final.md, servers-connections-places.md): the button that opens it and the sheet —
  * the platform's own sheet, with Close first, the places in their order (`data/places.ts`) with Chat's, Feedback's and
- * the Inbox's counts; Projects after Feedback while it is a tab; Home after Automations while a Home box is paired; Servers (once there is a server or the hosts
+ * the Inbox's counts; Home after Automations while a Home box is paired; Servers (once there is a server or the hosts
  * service) and Connections right after the Inbox, each with the
  * worst status mark of what it holds (the red ring for something not working, the amber dot for a look) and its name
  * saying so. It scrolls at large text rather than shrinking a row. Choosing a place closes the sheet and, once it is
@@ -30,7 +30,6 @@ import { usePhoneFinance } from '../data/usePhoneFinance';
 import { usePlaceLists } from '../data/usePlaceLists';
 import { useI18n } from '../i18n';
 import { useHomeHere } from '../managed/useHomeBox';
-import { useProjectsOn } from '../navigation/barTabs';
 import { useAppNavigation } from '../navigation/hooks';
 import { useLastTab, usePaneRole } from '../navigation/panes';
 import { LIST_PAGES } from '../navigation/splitRouter';
@@ -41,7 +40,6 @@ import {
   Folder,
   House,
   Inbox,
-  LayoutGrid,
   Lock,
   type LucideIcon,
   Menu,
@@ -66,7 +64,6 @@ export const SHELL_TARGET = Platform.OS === 'ios' ? 44 : 48;
 export const PLACE_ICONS: Record<PlaceId, LucideIcon> = {
   chat: MessageCircle,
   feedback: MessageSquare,
-  projects: LayoutGrid,
   inbox: Inbox,
   servers: Server,
   connections: Plug,
@@ -296,11 +293,9 @@ function SheetRows({
   // Home while a Home box is paired; unpairing, here or elsewhere, takes it away at once.
   const home = useHomeHere().shown;
   const finance = usePhoneFinance();
-  // Projects only while it is a tab, so the sheet and the bar never disagree.
-  const projects = useProjectsOn();
   return (
     <>
-      {sheetPlaces({ ...lists.shown, feedback, projects, home, finance }).map((place) => {
+      {sheetPlaces({ ...lists.shown, feedback, home, finance }).map((place) => {
         const badge = counts[place];
         const count = badge?.count ?? 0;
         const Icon = PLACE_ICONS[place];

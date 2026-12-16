@@ -33,7 +33,6 @@ import { useAgentWords } from '../data/useAgent';
 import { usePhoneFinance } from '../data/usePhoneFinance';
 import { useI18n } from '../i18n';
 import { useHomeHere } from '../managed/useHomeBox';
-import { useProjectsOn } from '../navigation/barTabs';
 import { openHref } from '../navigation/hooks';
 import type { RootStackParamList } from '../navigation/routes';
 import { PAGE_ICONS } from '../settings/pageIcons';
@@ -108,7 +107,6 @@ function OneSearchScreen({ navigation, route }: Props) {
     [chat.threads, feedback.threads, now, timeZone],
   );
   const finance = usePhoneFinance();
-  const projects = useProjectsOn();
   const entries = useMemo(
     () =>
       searchEntries({
@@ -118,23 +116,11 @@ function OneSearchScreen({ navigation, route }: Props) {
         assistant: words.Name,
         servers,
         feedback: !!rooms.feedback,
-        projects,
         home,
         finance,
         locale: rawLocale,
       }),
-    [
-      threads,
-      overview.data?.things,
-      settings,
-      words.Name,
-      servers,
-      rooms.feedback,
-      projects,
-      home,
-      finance,
-      rawLocale,
-    ],
+    [threads, overview.data?.things, settings, words.Name, servers, rooms.feedback, home, finance, rawLocale],
   );
   const loading = !rooms.known || chat.isLoading || feedback.isLoading || overview.isLoading;
   const failed =

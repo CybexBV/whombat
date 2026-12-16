@@ -102,7 +102,6 @@ import {
 import { createChatChannelFixtures, FEEDBACK_ROOM_ID } from './chatChannel';
 import { addedTools, createConnectFixtures } from './connect';
 import { demoCatalogStatus, demoConnectionsList, demoConnectorsStatus } from './connections';
-import { type DelegationFixtureStage, delegationStageFrom } from './delegation';
 import { financeFromEnv } from './finance';
 import { createHomeRedesignFixtures } from './homeRedesign';
 import { createAgentUpdatesFixtures } from './hostsAgentUpdates';
@@ -796,10 +795,6 @@ export interface AssistantFixtureOptions {
   finance?: boolean;
   /** The sign-in cards in Chat (`chatChannel.ts`, AP-6680); default `EXPO_PUBLIC_WHOMBAT_SIGNIN=1`. */
   signIns?: boolean;
-  /** Councils in Chat (`council.ts`, council.md); default `EXPO_PUBLIC_WHOMBAT_COUNCIL=1`. */
-  councils?: boolean;
-  /** A delegation in Chat at this stage (`delegation.ts`, delegate.md); default `EXPO_PUBLIC_WHOMBAT_DELEGATION`. */
-  delegation?: DelegationFixtureStage | null;
   /** Software work in Chat's threads, with T3 Code's jobs (`code.ts`); default `EXPO_PUBLIC_WHOMBAT_CODE=1`. */
   code?: boolean;
   /**
@@ -840,14 +835,6 @@ function refused(field: 'name' | 'face', message: string): Response {
 
 async function bodyOf<T>(init: RequestInit | undefined): Promise<T> {
   return JSON.parse(String(init?.body ?? '{}')) as T;
-}
-
-/** The delegation in Chat: the stage asked for, else `EXPO_PUBLIC_WHOMBAT_DELEGATION`'s; none when neither says one. */
-function delegationOption(asked: DelegationFixtureStage | null | undefined): {
-  delegation?: DelegationFixtureStage;
-} {
-  const stage = asked === undefined ? delegationStageFrom(process.env.EXPO_PUBLIC_WHOMBAT_DELEGATION) : asked;
-  return stage ? { delegation: stage } : {};
 }
 
 export function createAssistantFixtures(options: AssistantFixtureOptions) {
@@ -1076,9 +1063,7 @@ export function createAssistantFixtures(options: AssistantFixtureOptions) {
           watches: options.watches ?? process.env.EXPO_PUBLIC_WHOMBAT_WATCHES === '1',
           finance: options.finance ?? financeFromEnv(),
           signIns: options.signIns ?? process.env.EXPO_PUBLIC_WHOMBAT_SIGNIN === '1',
-          councils: options.councils ?? process.env.EXPO_PUBLIC_WHOMBAT_COUNCIL === '1',
           code: options.code ?? ['1', 'jobs'].includes(process.env.EXPO_PUBLIC_WHOMBAT_CODE ?? ''),
-          ...delegationOption(options.delegation),
           ...(looksOn ? { threads: lookThreads(ASSISTANT_ID) } : {}),
           assistantId: ASSISTANT_ID,
           assistantName: () => assistant.name,

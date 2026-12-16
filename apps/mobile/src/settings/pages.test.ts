@@ -26,15 +26,13 @@ describe('the pages a phone shows', () => {
     expect(new Set(Object.values(PAGE_ROUTES)).size).toBe(phone.length);
   });
 
-  it('opens both owner pages even before the features are enabled', () => {
+  it('opens Finance for its owner even before it is enabled', () => {
     const here = { managed: true, news: false, screens: false, owner: true, finance: true };
-    for (const id of ['finance', 'software'] as const) {
-      expect(phonePagesHere(here)).toContain(id);
-      expect(phonePagesHere({ ...here, owner: false })).not.toContain(id);
-      expect(phonePagesHere({ ...here, managed: false })).not.toContain(id);
-      expect(pageOfRoute(PAGE_ROUTES[id])).toBe(id);
-      expect(pageAppPath(id)).toBe(`settings/${id}`);
-    }
+    expect(phonePagesHere(here)).toContain('finance');
+    expect(phonePagesHere({ ...here, owner: false })).not.toContain('finance');
+    expect(phonePagesHere({ ...here, managed: false })).not.toContain('finance');
+    expect(pageOfRoute(PAGE_ROUTES.finance)).toBe('finance');
+    expect(pageAppPath('finance')).toBe('settings/finance');
     expect(phonePagesHere({ ...here, finance: false })).not.toContain('finance');
   });
 
@@ -170,7 +168,9 @@ describe('which page a screen is', () => {
 describe('older places', () => {
   it('a page’s address on the phone, and a detail page on it', () => {
     expect(pageAppPath('network')).toBe('settings/network');
-    expect(pageAppPath('assistant', 'council')).toBe('settings/agent?part=council');
+    expect(pageAppPath('assistant', 'memory')).toBe('settings/agent?part=memory');
+    // Council's old part is gone: the assistant's page itself.
+    expect(pageAppPath('assistant', 'council')).toBe('settings/agent');
     expect(pageAppPath('assistant', 'nope')).toBe('settings/agent');
     expect(pageAppPath('ai', 'machine')).toBe('settings/advanced/ai');
     expect(pageAppPath('security', 'audit')).toBe('log');
@@ -216,6 +216,7 @@ describe('older places', () => {
       route: { name: 'Tabs', params: { screen: 'Automations' } },
     });
     expect(assistantTarget(undefined, { looksAhead: true })).toEqual({ kind: 'page' });
+    expect(assistantTarget('council', { looksAhead: true })).toEqual({ kind: 'page' });
   });
 
   it('a detail page’s old address: its page, or where it is now', () => {

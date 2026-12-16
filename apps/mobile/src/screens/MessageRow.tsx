@@ -18,7 +18,6 @@ import {
   replyFoldWords,
   setReplyOpen,
   subscribeReplyFold,
-  wordsUnderCard,
 } from '@whombat/client';
 import { type Message, memberWakesAssistant, type Principal, type Receipt } from '@whombat/core';
 import {
@@ -49,7 +48,7 @@ import {
 } from '../data/messages';
 import type { NativeMenuSpec } from '../data/nativeMenu';
 import { useIsOwner, useOwnerName, useRole } from '../data/role';
-import { loadEarlierReplies, type MovedCardLink, THREAD_PAGE_SIZE } from '../data/threadPages';
+import { loadEarlierReplies, THREAD_PAGE_SIZE } from '../data/threadPages';
 import { settleCopy } from '../data/threadSettle';
 import type { MessageFileActions } from '../data/useFiles';
 import type { ThreadWorkView } from '../data/working';
@@ -58,17 +57,15 @@ import { openHref } from '../navigation/hooks';
 import { useTheme } from '../theme/theme';
 import { MessageAttachmentsView } from '../ui/attachments';
 import { AutomationPlanCardView } from '../ui/automationPlanCard';
-import { CardDisclosure, CardStillContext } from '../ui/cardFrame';
+import { CardDisclosure } from '../ui/cardFrame';
 import {
   AuthorLine,
   CardSummaryView,
   DayDivider,
   DigestCardView,
-  EarlierCardView,
   HideCardButton,
   LoadEarlierRow,
   MessageBody,
-  MovedCardLinkView,
   ReceiptsCard,
   ReportLineView,
   RunLineView,
@@ -94,7 +91,6 @@ import {
   TurnFailedCardView,
   VaultSavedLines,
 } from '../ui/messageParts';
-import { ProjectPlanCard } from '../ui/projectPlanCard';
 import { QuickReplies } from '../ui/quickReplies';
 import { textSelectionShowing } from '../ui/rich';
 import { registerRowFocus } from '../ui/rowFocus';
@@ -102,8 +98,6 @@ import { SubjectChip } from '../ui/subjectChip';
 import { type SwipeAction, SwipeRow } from '../ui/swipeRow';
 import { LiveTaskCardView } from '../ui/taskCard';
 import { SettledMark } from '../ui/threadSettle';
-import { CouncilCard } from './CouncilCard';
-import { DelegationCard } from './DelegationCard';
 import { FinanceQuestionChatCard } from './finance/FinanceQuestionChatCard';
 import { QuestionReplies } from './questionReplies';
 
@@ -139,11 +133,7 @@ export interface RowHandlers {
   /** A Find My watch card's Cancel (findmy-watch.md). */
   cancelFindMyWatch(watchId: string): void;
   cancelThingWatch(watchId: string): void;
-  /** A council's or a delegation's Change something (council.md CNL-20): the cursor in the message's thread's reply box. */
-  replyHere(message: Message): void;
   loadEarlier(): void;
-  /** A moved card's link (card-moves.md CM-07): the thread scrolls to the message and highlights it, as an anchor. */
-  showMessage(messageId: string): void;
 }
 
 /**
@@ -234,10 +224,8 @@ export interface MessageRowProps {
    * Settled), on its replies row; null: nothing goes on.
    */
   stage?: ThreadStage | null;
-  /** Who is at work from its thread and how far along (a council, a checklist, T3 Code), under its replies. */
+  /** Who is at work from its thread and how far along (T3 Code), under its replies. */
   jobLine?: WorkLine | null;
-  /** In a thread: its council or Tasks card moved down (`movedCardLinks`); a quiet link to it under its words. */
-  movedCard?: MovedCardLink | null;
   /** Under the message, outside its long press: an ended T3 Code job's parts that stay where it finished. */
   below?: ReactNode;
   /** The assistant's newest message in Chat: its face shows what the assistant does about the next reply. */
@@ -271,7 +259,6 @@ export const MessageRow = memo(function MessageRow({
   threadNew = false,
   stage = null,
   jobLine = null,
-  movedCard = null,
   below = null,
   liveFace = null,
 }: MessageRowProps) {
@@ -431,7 +418,7 @@ export const MessageRow = memo(function MessageRow({
   };
 
   /** A message's card as the card: tapping opens what it is about (an approval, a run), its links and buttons. */
-  const summaryCard = (card: CardSummary, collapse?: () => void) => (
+  const fullCard = (card: CardSummary, collapse?: () => void) => (
     <CardSummaryView
       card={card}
       {...(!owner && card.approvalNumber !== null && card.approvalDoor?.waiting
@@ -470,17 +457,6 @@ export const MessageRow = memo(function MessageRow({
       }
     />
   );
-
-  /** A message's card; a software project's plan is its own card, the project's start and end, with Open project. */
-  const fullCard = (card: CardSummary, collapse?: () => void) =>
-    card.project ? (
-      <ProjectPlanCard
-        view={card.project}
-        onOpen={card.planId && owner ? () => on.openPlan(card.planId ?? '') : undefined}
-      />
-    ) : (
-      summaryCard(card, collapse)
-    );
 
   /**
    * A message's card by its state (AP-730): the card, the compact live card of a run at work (AP-733), or its line,
@@ -599,33 +575,6 @@ export const MessageRow = memo(function MessageRow({
     <>
       {item.receipts ? <ReceiptsCard receipts={item.receipts} onOpen={on.openReceipt} /> : null}
       {item.digest ? <DigestCardView card={item.digest} /> : null}
-      {item.council ? (
-        <CouncilCard
-          item={item.council}
-          clock={env.clock}
-          access={env.access}
-          files={env.files}
-          openUrl={on.openUrl}
-        />
-      ) : null}
-      {/* A council's thoughts and conclusion read as the message's own words, under its card (CNL-40, CNL-42). */}
-      {item.council && wordsUnderCard(item.council.card) ? (
-        <MessageBody text={wordsUnderCard(item.council.card) as string} selectable />
-      ) : null}
-      {item.delegation ? (
-        <DelegationCard
-          item={item.delegation}
-          clock={env.clock}
-          access={env.access}
-          files={env.files}
-          onChange={() => {
-            if (message) on.replyHere(message);
-          }}
-          openUrl={on.openUrl}
-        />
-      ) : null}
-      {/* A delegation's latest words, then its summary, read as the message's own words under its card (delegate.md). */}
-      {item.delegation?.card.note ? <MessageBody text={item.delegation.card.note} selectable /> : null}
       {/* A question from Finance's To do, under the assistant's words that ask it: answered in place. */}
       {item.financeQuestion ? <FinanceQuestionChatCard card={item.financeQuestion} /> : null}
       {item.guide ? <GuideCardView card={item.guide} onAct={actOnGuide} web={env.guideWeb} /> : null}
@@ -864,43 +813,6 @@ export const MessageRow = memo(function MessageRow({
           open={foldOpen}
           onPress={() => setReplyOpen(message.id, !foldOpen)}
         />
-      ) : null}
-      {/*
-       * Its card moved down the thread with its news: the words above point there (card-moves.md CM-07); where the
-       * person talked about it, the card as it was stays here, folded and read-only.
-       */}
-      {item.earlier && !item.deleted ? (
-        <EarlierCardView
-          line={movedCard?.earlierLine ?? item.earlier.line}
-          spoken={item.earlier.spoken}
-          newest={
-            movedCard ? { label: movedCard.label, onPress: () => on.showMessage(movedCard.targetId) } : null
-          }
-        >
-          <CardStillContext.Provider value={true}>
-            {item.earlier.council ? (
-              <CouncilCard
-                item={item.earlier.council}
-                clock={env.clock}
-                access={env.access}
-                files={env.files}
-                openUrl={on.openUrl}
-              />
-            ) : null}
-            {item.earlier.delegation ? (
-              <DelegationCard
-                item={item.earlier.delegation}
-                clock={env.clock}
-                access={env.access}
-                files={env.files}
-                onChange={() => {}}
-                openUrl={on.openUrl}
-              />
-            ) : null}
-          </CardStillContext.Provider>
-        </EarlierCardView>
-      ) : movedCard && !item.deleted ? (
-        <MovedCardLinkView label={movedCard.label} onPress={() => on.showMessage(movedCard.targetId)} />
       ) : null}
       {cards.length ? <View style={{ alignSelf: 'stretch', gap: 8 }}>{cards}</View> : null}
       {/* Whombat blanked a secret in it and saved it to the Vault, or used it once (VS-07, VS-11; AP-4037). */}

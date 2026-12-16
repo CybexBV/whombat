@@ -54,7 +54,7 @@ import { TalkPicker } from './TalkPicker';
 
 /**
  * `before`: what the page shows above the name, in the same scroll (its head, with Dusty); `after`: what it shows under
- * the way of talking (the rows to Memory and the Council).
+ * the way of talking (the rows to Memory and Looks ahead).
  */
 export function NameAndFacePart({
   profile,

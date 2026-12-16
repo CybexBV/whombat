@@ -16,7 +16,6 @@ import { Screen } from '../ui/headers';
 export function emptyPageWords(locale?: string): Record<Exclude<Tab, 'ChatRoom'>, string> {
   const { t } = mobileTranslator(locale);
   return {
-    Projects: t('data.emptyPage.projects'),
     NeedsYou: t('data.emptyPage.needsYou'),
     Automations: t('data.emptyPage.automations'),
     Settings: t('data.emptyPage.settings'),

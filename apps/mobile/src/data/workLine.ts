@@ -1,10 +1,8 @@
 /**
- * The work at a glance on a Chat row and a live card: the work line's bar (who answered, which tasks are done, who is
- * at work) and a live council's or checklist's ⋯, which stops it quietly. The words are the shared `@whombat/client`
- * `workLine.ts` and its council words. Pure.
+ * The work at a glance on a Chat row: the work line's bar (which steps are done, which are at work). The words are the
+ * shared `@whombat/client` `workLine.ts`. Pure.
  */
-import { councilWords, type WorkProgress } from '@whombat/client';
-import { type NativeMenuSpec, plainMenu } from './nativeMenu';
+import type { WorkProgress } from '@whombat/client';
 
 /* The work line's bar ----------------------------------------------------------------------------------------------- */
 
@@ -26,27 +24,4 @@ export function workSegments(progress: WorkProgress): WorkSegment[] {
   return Array.from({ length: total }, (_, i) =>
     i < done ? 'done' : i < done + working ? 'working' : 'todo',
   );
-}
-
-/* A live card's menu ------------------------------------------------------------------------------------------------ */
-
-/** A live card's ⋯ (a council's, a checklist's): Council settings where it has one, then Stop… (it asks first). */
-export function liveCardMenu({
-  change,
-  stop,
-  locale,
-}: {
-  change: boolean;
-  stop: boolean;
-  locale?: string;
-}): NativeMenuSpec {
-  const w = councilWords(locale);
-  return plainMenu([
-    change ? [{ id: 'change', title: w.changeCouncil, icon: 'person.2' }] : [],
-    stop ? [{ id: 'stop', title: `${w.stop}…`, icon: 'stop', destructive: true }] : [],
-  ]);
-}
-
-export function parseLiveCardPick(id: string): 'change' | 'stop' | null {
-  return id === 'change' || id === 'stop' ? id : null;
 }

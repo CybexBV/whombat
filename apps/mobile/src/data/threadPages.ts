@@ -3,9 +3,8 @@
  * “Load earlier replies” under the root asks for the page before the oldest one shown (`more.before`), as often as
  * there are more.
  * Pure: the screen keeps the newest page and the earlier ones as separate cached queries (realtime keeps each current);
- * `threadMessages` puts them together. A message whose card moved down the thread links to it (`movedCardLinks`).
+ * `threadMessages` puts them together.
  */
-import { earlierCardLine, movedCardLink } from '@whombat/client';
 import type { Message, MessagePage, ThreadView } from '@whombat/core';
 import { mobileTranslator } from '../i18n/translate';
 
@@ -70,61 +69,6 @@ export function threadPlaceholder(
         return { root, replies: [], conversationId: root.conversationId, where: '', topic: null, more: null };
     }
   return undefined;
-}
-
-/** The quiet link under a message whose card moved on: its words, and the message that holds the card now. */
-export interface MovedCardLink {
-  label: string;
-  targetId: string;
-  /** Its card as it was, folded: the line naming it within the thread (a council by its title when there are two). */
-  earlierLine?: string | null;
-}
-
-const NO_LINKS: ReadonlyMap<string, MovedCardLink> = new Map();
-
-/**
- * The links under a thread's messages whose council or Tasks card moved to its end with its news (Whombat
- * card-moves.md CM-07), by message id: “Tick what you want” above points at the card there. `messages` is the thread
- * as loaded; a card not in it gets no link.
- */
-export function movedCardLinks(
-  messages: readonly Message[],
-  locale?: string,
-): ReadonlyMap<string, MovedCardLink> {
-  let links: Map<string, MovedCardLink> | null = null;
-  for (const m of messages) {
-    const link = m.movedCard ? movedCardLink(m, messages, locale) : null;
-    if (!link) continue;
-    links ??= new Map();
-    links.set(m.id, m.earlierCard ? { ...link, earlierLine: earlierCardLine(m, messages, locale) } : link);
-  }
-  return links ?? NO_LINKS;
-}
-
-/**
- * The links again with what didn't change kept as the same objects (the map itself too when nothing did): a new message
- * doesn't give every row a new link, which would draw each row again.
- */
-export function keepSameLinks(
-  previous: ReadonlyMap<string, MovedCardLink>,
-  next: ReadonlyMap<string, MovedCardLink>,
-): ReadonlyMap<string, MovedCardLink> {
-  const same = (a: MovedCardLink | undefined, b: MovedCardLink) =>
-    !!a &&
-    a.label === b.label &&
-    a.targetId === b.targetId &&
-    (a.earlierLine ?? null) === (b.earlierLine ?? null);
-  let changed = previous.size !== next.size;
-  const kept = new Map<string, MovedCardLink>();
-  for (const [id, link] of next) {
-    const before = previous.get(id);
-    if (same(before, link)) kept.set(id, before as MovedCardLink);
-    else {
-      changed = true;
-      kept.set(id, link);
-    }
-  }
-  return changed ? kept : previous;
 }
 
 /** A thread's earlier pages (`useQueries`' `combine`) as one value that changes only when a page does (MX-09). */

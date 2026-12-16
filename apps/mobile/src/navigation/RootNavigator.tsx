@@ -3,8 +3,8 @@
  * without the tab bar, as in the mock. On a wide window (the iPhone Duo open) the same stack shows as two pages, the
  * tabs on the left and what they opened on the right, and the tabs go down the side where the system keeps its own
  * bar (`SplitStack`, docs/app/decisions/iphone-duo.md). Along the bottom of an iPhone the bar is iOS's own (`GlassTabs`,
- * native-feel.md). The bar is Chat, Inbox, Automations and Settings on every Whombat (one-layout-android.md), with
- * Projects after Chat while software development is on (`barTabs.ts`), and the app opens on Chat at every cold start.
+ * native-feel.md). The bar is Chat, Inbox, Automations and Settings on every Whombat (one-layout-android.md), and the
+ * app opens on Chat at every cold start.
  *
  * Only Chat, where the app opens, is imported up front (AP-2644); every other screen's module is required the first
  * time it shows (`getComponent`, AP-932), so the navigator's first render doesn't load ~40 screens. `typeof import(…)`
@@ -74,7 +74,6 @@ import { homeJoinAppUrl, homeLinkOf, homeOnlyStartOf } from './homeLinks';
 import { APP_ORIGINS, navigationRef, openAppUrl } from './hooks';
 import { PageBoundary } from './PageBoundary';
 import { useLastTab } from './panes';
-import { PROJECT_SCREEN_IDS } from './projectLinks';
 import {
   appScreenOfLink,
   appUrlForPath,
@@ -101,9 +100,6 @@ import { useNavigationPersistence } from './useNavigationPersistence';
 import { ViewingProvider } from './ViewingReport';
 
 const Stack = createSplitStackNavigator<RootStackParamList>();
-/** The Projects place's pages, loaded the first time one opens as the other screens are. */
-const projectPages = () =>
-  require('../screens/projects/screens') as typeof import('../screens/projects/screens');
 const Tab = createBottomTabNavigator<TabParamList>();
 const GlassTab = createGlassTabNavigator<TabParamList>();
 
@@ -151,17 +147,6 @@ function tabScreens(member: boolean): Record<TabName, ReactElement> {
   return {
     // Chat and the Inbox show every Whombat's with All Whombats on, the open Whombat's own otherwise.
     ChatRoom: <Tab.Screen key="ChatRoom" name="ChatRoom" component={ChatTab} />,
-    Projects: (
-      <Tab.Screen
-        key="Projects"
-        name="Projects"
-        getComponent={() =>
-          (
-            require('../screens/projects/ProjectsScreen') as typeof import('../screens/projects/ProjectsScreen')
-          ).ProjectsScreen
-        }
-      />
-    ),
     NeedsYou: (
       <Tab.Screen
         key="NeedsYou"
@@ -216,8 +201,7 @@ function Tabs() {
   // A member has Chat and Settings only (members-channels.md).
   const { role } = useRole();
   const screens = tabScreens(role === 'member');
-  // All Whombats keeps Chat and the Inbox, the two lists every Whombat has; the others are one Whombat's. Projects
-  // shows while the Whombat has software development on.
+  // All Whombats keeps Chat and the Inbox, the two lists every Whombat has; the others are one Whombat's.
   const all = useAllOn();
   const tabs = useBarTabs();
   const lastTab = useLastTab();
@@ -1225,13 +1209,6 @@ export function RootNavigator({ persistScope = null }: { persistScope?: string |
             }
           />
           <Stack.Screen
-            name="SettingsSoftware"
-            getComponent={() =>
-              (require('../settings/OwnerPages') as typeof import('../settings/OwnerPages'))
-                .SettingsSoftwareScreen
-            }
-          />
-          <Stack.Screen
             name="SettingsMay"
             getComponent={() =>
               (require('../settings/AssistantPages') as typeof import('../settings/AssistantPages'))
@@ -1377,22 +1354,6 @@ export function RootNavigator({ persistScope = null }: { persistScope?: string |
               (require('../screens/NeedsYouSheet') as typeof import('../screens/NeedsYouSheet'))
                 .NeedsYouItemScreen
             }
-          />
-          {/* The Projects place: a project, its chat with the assistant, its settings and the list behind a number. */}
-          <Stack.Screen
-            name="CodeProject"
-            getId={PROJECT_SCREEN_IDS.CodeProject}
-            getComponent={() => projectPages().CodeProjectScreen}
-          />
-          <Stack.Screen
-            name="CodeProjectChat"
-            getId={PROJECT_SCREEN_IDS.CodeProjectChat}
-            getComponent={() => projectPages().CodeProjectChatScreen}
-          />
-          <Stack.Screen name="CodeProjectTile" getComponent={() => projectPages().CodeProjectTileScreen} />
-          <Stack.Screen
-            name="CodeProjectSettings"
-            getComponent={() => projectPages().CodeProjectSettingsScreen}
           />
           {/* Everything I did (home-redesign-mobile.md AP-2261). */}
           <Stack.Screen

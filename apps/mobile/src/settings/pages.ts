@@ -25,7 +25,6 @@ export const PAGE_ROUTES = {
   people: 'SettingsPeople',
   assistant: 'SettingsAgent',
   ai: 'SettingsAi',
-  software: 'SettingsSoftware',
   finance: 'SettingsFinance',
   may: 'SettingsMay',
   skills: 'SettingsSkills',
@@ -109,7 +108,6 @@ export interface PhonePagesHere {
 export function phonePagesHere(here: PhonePagesHere): SettingsPageId[] {
   return settingsPagesHere({
     ...here,
-    software: here.managed && here.owner === true,
     finance: here.managed && here.owner === true && here.finance === true,
   }).filter((id) => id !== 'notifications' || here.managed);
 }
@@ -320,9 +318,7 @@ const KEY_PARAM = /^[a-z][a-z0-9._-]{0,63}$/;
 export function pageAppPath(page: SettingsPageId, part?: string, hash?: string): string {
   switch (page) {
     case 'assistant':
-      return part === 'memory' || part === 'ahead' || part === 'council'
-        ? `settings/agent?part=${part}`
-        : 'settings/agent';
+      return part === 'memory' || part === 'ahead' ? `settings/agent?part=${part}` : 'settings/agent';
     case 'ai':
       return part === 'machine' ? 'settings/advanced/ai' : 'settings/ai';
     case 'security':
@@ -377,7 +373,7 @@ export function movedPartPath(
 }
 
 /** A detail page of the assistant's, opened from a row on its page. */
-export type AssistantDetail = 'memory' | 'ahead' | 'council';
+export type AssistantDetail = 'memory' | 'ahead';
 
 /** Where an address of the assistant's page opens (`whombat://settings/agent?part=…`). */
 export type AssistantTarget =
@@ -398,8 +394,6 @@ export function assistantTarget(raw: unknown, here: { looksAhead: boolean }, key
       return { kind: 'detail', part: 'memory' };
     case 'ahead':
       return here.looksAhead ? { kind: 'detail', part: 'ahead' } : { kind: 'page' };
-    case 'council':
-      return { kind: 'detail', part: 'council' };
     case 'ai':
     case 'model':
       return { kind: 'elsewhere', route: { name: 'SettingsAi' } };

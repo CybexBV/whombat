@@ -59,9 +59,6 @@ import { assistantAgent, createAssistantFixtures } from './assistant';
 import { createAutomationFixtures } from './automations';
 import { createCapabilityFixtures } from './capabilities';
 import { createChannelFixtures } from './channels';
-import { createCodeProjectFixtures } from './codeProjects';
-import { type CouncilSetupFixtureOptions, createCouncilSetupFixtures } from './councilSetups';
-import type { DelegationFixtureStage } from './delegation';
 import { createFinancePhoneFixtures, financeFromEnv } from './finance';
 import { createParityFixtures } from './parity';
 import { createPromptFixtures, type PromptFixtureOptions } from './prompts';
@@ -108,13 +105,6 @@ export interface FixtureServerOptions {
   watches?: boolean;
   /** The sign-in cards in Chat (`chatChannel.ts`, AP-6680); default `EXPO_PUBLIC_WHOMBAT_SIGNIN=1`. */
   signIns?: boolean;
-  /** Councils in Chat (`council.ts`, council.md); default `EXPO_PUBLIC_WHOMBAT_COUNCIL=1`. */
-  councils?: boolean;
-  /**
-   * A delegation in Chat at this stage (`delegation.ts`, delegate.md); default `EXPO_PUBLIC_WHOMBAT_DELEGATION`
-   * (`offer`, `working` or `done`), none when unset; null: none.
-   */
-  delegation?: DelegationFixtureStage | null;
   /** Software work in Chat's threads, with T3 Code's jobs (`code.ts`); default `EXPO_PUBLIC_WHOMBAT_CODE=1`. */
   code?: boolean;
   /** The service pages listed on Home (`thingPages.ts`, AP-4660); default `EXPO_PUBLIC_WHOMBAT_SERVICES=1`. */
@@ -125,11 +115,6 @@ export interface FixtureServerOptions {
   webSearch?: boolean;
   /** Looks Neo looked into (`looks.ts`, AP-5925); default `EXPO_PUBLIC_WHOMBAT_LOOKS=1`. */
   looks?: boolean;
-  /**
-   * Settings → Neo → Council (`councilSetups.ts`): Mara's council with T3 Code's choices by default;
-   * `EXPO_PUBLIC_WHOMBAT_COUNCIL_SETUPS=none` starts with none saved, `not_connected` or `unreachable` without the choices.
-   */
-  councilSetups?: Omit<CouncilSetupFixtureOptions, 'now'>;
   /**
    * The person's prompts (`prompts.ts`): Whombat's starters and one of Mara's, T3 Code ready by default;
    * `EXPO_PUBLIC_WHOMBAT_PROMPTS=not_connected` or `unreachable` without its projects, `older` a Whombat from before them.
@@ -148,14 +133,6 @@ export interface FixtureServerOptions {
 function promptsFromEnv(): Omit<PromptFixtureOptions, 'now'> {
   const asked = process.env.EXPO_PUBLIC_WHOMBAT_PROMPTS;
   if (asked === 'older') return { older: true };
-  if (asked === 'not_connected' || asked === 'unreachable') return { t3: asked };
-  return {};
-}
-
-/** The council's world from `EXPO_PUBLIC_WHOMBAT_COUNCIL_SETUPS` (none, not_connected, unreachable). */
-function councilSetupsFromEnv(): Omit<CouncilSetupFixtureOptions, 'now'> {
-  const asked = process.env.EXPO_PUBLIC_WHOMBAT_COUNCIL_SETUPS;
-  if (asked === 'none') return { empty: true };
   if (asked === 'not_connected' || asked === 'unreachable') return { t3: asked };
   return {};
 }
@@ -397,10 +374,6 @@ export function createFixtureServer(options: FixtureServerOptions): FixtureServe
   const parity = createParityFixtures();
   const automations = createAutomationFixtures();
   const channels = createChannelFixtures(now);
-  const councilSetups = createCouncilSetupFixtures({
-    now,
-    ...(options.councilSetups ?? councilSetupsFromEnv()),
-  });
   const prompts = createPromptFixtures({ now, ...(options.prompts ?? promptsFromEnv()) });
 
   const assistant =
@@ -416,8 +389,6 @@ export function createFixtureServer(options: FixtureServerOptions): FixtureServe
           ...(options.watches !== undefined ? { watches: options.watches } : {}),
           ...(options.finance !== undefined ? { finance: options.finance } : {}),
           ...(options.signIns !== undefined ? { signIns: options.signIns } : {}),
-          ...(options.councils !== undefined ? { councils: options.councils } : {}),
-          ...(options.delegation !== undefined ? { delegation: options.delegation } : {}),
           ...(options.code !== undefined ? { code: options.code } : {}),
           ...(options.services !== undefined ? { services: options.services } : {}),
           ...(options.localModel !== undefined ? { localModel: options.localModel } : {}),
@@ -433,14 +404,6 @@ export function createFixtureServer(options: FixtureServerOptions): FixtureServe
   const ownKeys = assistant ? createOwnVaultKeys(now, assistantAgent().name) : null;
 
   const capabilities = createCapabilityFixtures({ now });
-
-  // The Projects place (docs/decisions/projects.md): four made-up T3 Code projects and the Whombat project's chat.
-  const codeProjects = createCodeProjectFixtures({
-    now,
-    emit: (topic, event) => realtime.emit(topic, event),
-    replyDelayMs,
-    setTimer,
-  });
 
   const finance = (options.finance ?? financeFromEnv()) ? createFinancePhoneFixtures({ now }) : null;
 
@@ -674,9 +637,6 @@ export function createFixtureServer(options: FixtureServerOptions): FixtureServe
       if (library) return library;
     }
 
-    const codeAnswer = await codeProjects.handle(id, params, init, url);
-    if (codeAnswer) return codeAnswer;
-
     const oneAnswer = assistant ? await assistant.handle(id, params, init, url) : null;
     if (oneAnswer) return oneAnswer;
 
@@ -688,9 +648,6 @@ export function createFixtureServer(options: FixtureServerOptions): FixtureServe
 
     const automationAnswer = automations.handle(id, params, init, url.toString());
     if (automationAnswer) return automationAnswer;
-
-    const councilAnswer = councilSetups.handle(id);
-    if (councilAnswer) return councilAnswer;
 
     const promptAnswer = prompts.handle(id, params, init);
     if (promptAnswer) return promptAnswer;

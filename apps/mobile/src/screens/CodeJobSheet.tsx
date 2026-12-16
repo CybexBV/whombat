@@ -77,19 +77,6 @@ export interface CodeJobSheetProps {
   threadRootId: string | null;
   onClose: () => void;
   onUsed: (used: UsePromptResponse) => void;
-  /**
-   * Start something on a project's page: T3 Code's id of the project the run goes to, chosen from the start, so the
-   * project step is passed by (Back still reaches it).
-   */
-  t3ProjectId?: string | null;
-  /** The sheet's own title and line instead of `/code`'s (“Start something”, “in Whombat · Neo runs it from here”). */
-  heading?: { title: string; subtitle: string | null } | null;
-  /** Over the prompts: the assistant's own starts (a project's Start something). */
-  starts?: ReactNode;
-  /** The project has a repository to merge into; without one there is no Merge switch and nothing merges. */
-  hasRepo?: boolean;
-  /** “Let it improve nearby code” starts off whatever the prompt saved (a project's Start something). */
-  nearbyOff?: boolean;
 }
 
 export function CodeJobSheet(props: CodeJobSheetProps) {
@@ -99,7 +86,7 @@ export function CodeJobSheet(props: CodeJobSheetProps) {
     <Sheet
       visible={props.visible}
       onClose={props.onClose}
-      label={props.heading?.title ?? w.code.title}
+      label={w.code.title}
       closeLabel={w.cancel}
       surface="sf"
       maxHeight="92%"
@@ -115,19 +102,7 @@ type Step = 'list' | 'detail' | 'project' | 'parts' | 'ai';
 /** The sheet's height, as a share of the window (`maxHeight` above). */
 const SHEET_SHARE = 0.92;
 
-function CodeJobBody({
-  visible,
-  prompts,
-  conversationId,
-  threadRootId,
-  onClose,
-  onUsed,
-  t3ProjectId = null,
-  heading = null,
-  starts = null,
-  hasRepo = true,
-  nearbyOff = false,
-}: CodeJobSheetProps) {
+function CodeJobBody({ visible, prompts, conversationId, threadRootId, onClose, onUsed }: CodeJobSheetProps) {
   const { rawLocale } = useI18n();
   const w = promptWords(rawLocale);
   const aiW = delegationAiWords(rawLocale);
@@ -147,7 +122,7 @@ function CodeJobBody({
   const [wordsOpen, setWordsOpen] = useState(false);
   const [customText, setCustomText] = useState('');
   const [projectSearch, setProjectSearch] = useState('');
-  const [selectedProjectId, setSelectedProjectId] = useState<string | null>(t3ProjectId);
+  const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
   const [aiDraft, setAiDraft] = useState<DelegationAiDraft>(() => delegationAiDraft(null));
   const [ownIt, setOwnIt] = useState(false);
   const [merge, setMerge] = useState(false);
@@ -231,10 +206,6 @@ function CodeJobBody({
     setView('detail');
   };
 
-  // A project chosen from the start (Start something on its page) passes the project step by.
-  const afterPrompt: Step =
-    t3ProjectId && selectedProjectId === t3ProjectId ? (partsOn ? 'parts' : 'ai') : 'project';
-
   /** Use on a project: a prompt that asks needs its answer first, then the run starts from the prompt's own settings. */
   const goOn = () => {
     if (!opened) return;
@@ -244,8 +215,8 @@ function CodeJobBody({
       return;
     }
     setNeed(false);
-    setOwnIt(!nearbyOff && opened.ownIt);
-    setMerge(hasRepo && promptMayMerge(opened) && opened.merge);
+    setOwnIt(opened.ownIt);
+    setMerge(promptMayMerge(opened) && opened.merge);
     setAiDraft(
       opened.ai
         ? {
@@ -256,7 +227,7 @@ function CodeJobBody({
           }
         : delegationAiDraft(null),
     );
-    setView(afterPrompt);
+    setView('project');
   };
 
   const goOnCustom = () => {
@@ -264,13 +235,12 @@ function CodeJobBody({
     setOwnIt(false);
     setMerge(false);
     setAiDraft(delegationAiDraft(null));
-    setView(afterPrompt);
+    setView('project');
   };
 
   const saved = mode === 'saved' && opened !== null;
-  // A big swing never merges by itself; nothing merges without a repository.
-  const bigSwing = saved && !promptMayMerge(opened);
-  const mayMerge = hasRepo && !bigSwing;
+  // A big swing never merges by itself.
+  const mayMerge = saved ? promptMayMerge(opened) : true;
   const hasPrompt = saved ? promptAnswerReady(opened, answer) : customText.trim().length > 0;
   const canStart = hasPrompt && selectedProject !== null && !busy;
 
@@ -338,19 +308,11 @@ function CodeJobBody({
             paddingRight: 6,
           }}
         >
-          <View style={{ flexShrink: 1 }}>
-            <Text size={19} weight={700} accessibilityRole="header" numberOfLines={1}>
-              {heading?.title ?? w.code.title}
-            </Text>
-            {heading?.subtitle ? (
-              <Text size={13} color={theme.colors.mut} numberOfLines={1}>
-                {heading.subtitle}
-              </Text>
-            ) : null}
-          </View>
+          <Text size={19} weight={700} accessibilityRole="header" numberOfLines={1} style={{ flexShrink: 1 }}>
+            {w.code.title}
+          </Text>
           <CloseButton label={w.code.close} onPress={onClose} />
         </View>
-        {starts}
         <View style={{ paddingHorizontal: 16, paddingTop: 4, paddingBottom: 10 }}>
           <ModeTabs
             mode={mode}
@@ -997,7 +959,7 @@ function CodeJobBody({
               on={merge}
               onChange={setMerge}
             />
-          ) : bigSwing && hasRepo ? (
+          ) : (
             <View
               testID="code-merge-note"
               style={{
@@ -1013,7 +975,7 @@ function CodeJobBody({
                 {w.code.bigNoMerge}
               </Text>
             </View>
-          ) : null}
+          )}
         </View>
       </SheetScrollView>
       <Footer>
