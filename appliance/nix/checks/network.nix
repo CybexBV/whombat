@@ -28,6 +28,8 @@ assert
   && !phone.dhcpV4Config.UseRoutes
   && !phone.dhcpV4Config.UseDNS
   && !phone.networkConfig.IPv6AcceptRA
+  && lib.hasInfix "meta oifgroup 45678 meta skuid 0 tcp dport 48620 accept" c.whombat.network.extraOutputRules
+  && lib.hasInfix "meta oifgroup 45678 tcp dport 48620 drop" firewall
   && lib.hasInfix "meta oifgroup 45678 drop" firewall
   && lib.hasInfix "meta iifgroup 45678 drop" firewall;
 # Installer and installed system share working secondary DNS, including when DHCP's server fails.
