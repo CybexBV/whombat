@@ -22,3 +22,15 @@ An active call takes priority over maintenance. While the box depends on the pho
 that could cut the connection wait or return busy. The phone enforces these limits itself. A phone reporting
 stale or missing information cannot establish readiness. The app can show a missing permission or feature
 without claiming that a requested change succeeded.
+
+## LGW-04 Pairing and permission to use mobile data
+
+The owner types the phone's random 128-bit code in a sealed connection field. Only the server keeps
+the credential on disk. It renews a ten-minute lease in the local network service every two minutes.
+The phone and box authenticate each exchange with fresh challenges and separate keys for each direction
+([wire format](../link-gateway-protocol.md)). The phone can revoke access independently.
+
+Backup starts off. To switch, the box must also secure the phone's promise to defer disruptive maintenance.
+It takes the route down if that promise or the lease expires. The service runs through a short server
+restart and reconnects when the server comes back. An expired lease cannot authorize continuing to spend
+the owner's mobile data.

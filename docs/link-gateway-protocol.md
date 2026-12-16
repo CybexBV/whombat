@@ -278,8 +278,9 @@ clock (a restart drops it), at most 900 s. While it is held the Pixel:
 - puts off anything it would do by itself that cuts mobile data or the USB link (airplane mode, a radio restart, its
   own reboots) until the guard ends.
 
-The daemon releases the guard itself before it repairs the tethering. Without a lease (section 3.3) the daemon can't
-renew it, so it lapses within 180 s.
+The daemon releases the guard itself before it repairs the tethering. The daemon takes the backup route down before the guard or its own lease expires.
+Only an authenticated, recent report of a cellular tether and a successful bound internet probe qualify the phone.
+A phone sharing Wi-Fi stays in standby with readiness `checking`.
 
 ### 2.10 What the Pixel must do besides
 
@@ -294,7 +295,7 @@ renew it, so it lapses within 180 s.
 
 ### 3.1 The socket
 
-`/run/whombat-link-gateway/control.sock`, a Unix stream socket, HTTP/1.1. The folder is `0750` and the socket
+`/run/whombat-link-gateway/control.sock`, a Unix stream socket, HTTP/1.1. The root-owned folder is `0755` so backup jobs can see the metered marker. The socket is
 `0660`, group of the Whombat server; the daemon also checks the caller's `SO_PEERCRED` and answers only the server's
 user. Only the server uses it (Dusty reaches it only through the server's tools, keys and approvals).
 
@@ -379,7 +380,7 @@ connection removed in Whombat, or a server that stopped, stops the Pixel managem
   it expires). With `unpair: true` it first asks the Pixel to forget the pairing with the given secret: `done`,
   `unreachable`, `refused` (the Pixel said `not_enabled`, `unknown_key` or `bad_box`), or `skipped` when not asked.
 - A call whose `secret` isn't the lease's sees no lease: `status` shows `lease.state: none` and `phone.state:
-  no_lease`; `renew` and `action` are `409 no_lease`.
+  no_lease`; `renew`, `settings` and `action` are `409 no_lease`.
 
 ### 3.4 Errors
 
@@ -391,7 +392,7 @@ connection removed in Whombat, or a server that stopped, stops the Pixel managem
 | 404 | `not_found` | Another path. |
 | 405 | `method_not_allowed` | Not `POST`. |
 | 413 | `too_large` | Body over 4096 bytes. |
-| 409 | `no_lease` | `renew` or `action` without an active lease for this secret. |
+| 409 | `no_lease` | `renew`, `settings` or `action` without an active lease for this secret. |
 | 409 | `not_enabled` | `action`: the Pixel has *Whombat over USB* off. |
 | 409 | `wrong_key` | `action`: the Pixel said `unknown_key` or `bad_box`. |
 | 429 | `slow_down` | `action`: the Pixel asked to slow down. |

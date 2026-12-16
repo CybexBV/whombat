@@ -220,7 +220,7 @@
         "appliance/harness/**",
         "appliance/console/ui/**"
       ],
-      "run": "scripts/ci/in-folder.sh appliance sh -c 'go vet \"$@\" && go test -count=1 \"$@\"' sh -- {dirs}"
+      "run": "scripts/ci/in-folder.sh appliance sh -c 'for d do p=$d/; case $p in */testdata/*) d=${p%%/testdata/*};; esac; set -- \"$@\" \"$d\"; shift; done; go vet \"$@\" && go test -count=1 \"$@\"' sh -- {dirs}"
     },
     {
       "name": "appliance-go-modules",
