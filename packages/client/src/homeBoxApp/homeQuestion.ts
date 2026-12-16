@@ -24,6 +24,8 @@ import {
 } from './homeSnapshot';
 import { fillWords } from './words';
 
+export * from './moveQuestion';
+
 export type HomeChatSource = Pick<HaWhombatSource, 'owner' | 'device' | 'name' | 'session'>;
 
 function account(session: ApplianceSession) {
@@ -39,7 +41,7 @@ function sessionKey(session: ApplianceSession) {
 }
 
 /** Read the live owner and default DM, fail closed with older servers. No outbox, search, channel or fallback. */
-async function privateChat(session: ApplianceSession) {
+export async function homePrivateChat(session: ApplianceSession) {
   const who = account(session);
   const client = createClient({ session, validateResponses: true });
   const me = await client.me.get({});
@@ -62,7 +64,7 @@ async function privateChat(session: ApplianceSession) {
     },
   };
 }
-type Chat = Awaited<ReturnType<typeof privateChat>>['chat'];
+type Chat = Awaited<ReturnType<typeof homePrivateChat>>['chat'];
 export interface HomeDestination {
   id: string;
   name: string;
@@ -74,7 +76,7 @@ export async function homeDestinations(sources: readonly HomeChatSource[]): Prom
     sources.map(async (source) => {
       if (!source.owner || !source.session) return null;
       try {
-        const { chat } = await privateChat(source.session);
+        const { chat } = await homePrivateChat(source.session);
         return { id: source.device, name: `${source.name} · ${chat.name}`, session: source.session, chat };
       } catch {
         return null;
@@ -143,7 +145,7 @@ export async function askFromHome(share: HomeShare, active: () => boolean) {
   const text = homeQuestionText(topic, question, snapshot, extra, target, locale);
   check(text && fresh(share.made));
   const [{ client, chat }, session] = await Promise.all([
-    privateChat(destination.session),
+    homePrivateChat(destination.session),
     currentHome(connection, who),
   ]);
   check(canonicalJson(chat) === canonicalJson(destination.chat));
@@ -284,7 +286,7 @@ export async function reviewHomeOffer(
   const { proposal } = offer;
   const verify = async () => {
     check(active() && fresh(made) && chat.key === sessionKey(session));
-    const { client, chat: current } = await privateChat(session);
+    const { client, chat: current } = await homePrivateChat(session);
     check(canonicalJson(current) === canonicalJson(chat));
     const [thread, home] = await Promise.all([
       client.messages.thread({ params: { burrow: chat.burrow, messageId: root }, query: { limit: 1 } }),
