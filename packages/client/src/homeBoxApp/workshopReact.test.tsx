@@ -26,12 +26,12 @@ afterEach(() => {
 });
 
 const landing = JSON.parse(JSON.stringify(LANDING_BODY)) as HomeStepsBody;
-const context = { locale: 'en', timeZone: 'Europe/Amsterdam' };
+const context = { locale: 'en', timeZone: 'Europe/Amsterdam', now: new Date('2026-12-16T14:32:00+01:00') };
 
 function setup(
   intercept?: (ask: RulesWorkshopInput, out: () => RulesWorkshopOutput) => Promise<RulesWorkshopOutput>,
 ) {
-  let clock = Date.parse('2026-12-16T14:32:00+01:00');
+  let clock = context.now.getTime();
   const fake = createFakeWorkshop({ now: () => new Date(clock) });
   let session = 1;
   const calls: RulesWorkshopInput[] = [];
