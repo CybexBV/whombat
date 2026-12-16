@@ -69,9 +69,11 @@ describe('Repairing and putting back a connector on the web', () => {
     expect(screen.queryByText('Settings')).toBeNull();
     expect(screen.getByText('LED ring')).toBeTruthy();
     const apply = screen.getByRole('button', { name: 'Apply repair' });
+    expect(apply.hasAttribute('disabled')).toBe(true);
     await user.click(apply);
     expect(run).not.toHaveBeenCalled();
     await user.click(screen.getByRole('checkbox', { name: 'I’ve checked what changes.' }));
+    expect(apply.hasAttribute('disabled')).toBe(false);
     await user.click(apply);
     expect(run).toHaveBeenCalledWith({ understood: 'yes' });
   });

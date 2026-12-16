@@ -25,7 +25,7 @@ import {
   ShieldCheck,
   Sparkles,
 } from 'lucide-react';
-import { type FormEvent, type ReactNode, useEffect, useRef } from 'react';
+import { type FormEvent, type ReactNode, useEffect, useRef, useState } from 'react';
 import { Button, ButtonLink } from '../../components/Button';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
@@ -258,6 +258,7 @@ function Steps({ steps, failed }: { steps: NonNullable<TeachingPanel['steps']>; 
 
 function TeachingForm({ panel, busy, rooms }: { panel: TeachingPanel; busy: boolean; rooms: Rooms }) {
   const { fields, room, link, primary, secondary, notice, error, understand } = panel;
+  const [checked, setChecked] = useState(false);
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!primary || primary.disabled || busy) return;
@@ -347,7 +348,14 @@ function TeachingForm({ panel, busy, rooms }: { panel: TeachingPanel; busy: bool
       ) : null}
       {understand ? (
         <label className={s.understand}>
-          <input type="checkbox" name="teach-understood" required disabled={busy || primary?.disabled} />
+          <input
+            type="checkbox"
+            name="teach-understood"
+            checked={checked}
+            onChange={(event) => setChecked(event.currentTarget.checked)}
+            required
+            disabled={busy || primary?.disabled}
+          />
           <span>{understand}</span>
         </label>
       ) : null}
@@ -362,7 +370,11 @@ function TeachingForm({ panel, busy, rooms }: { panel: TeachingPanel; busy: bool
             <Action key={action.label} action={action} busy={busy} />
           ))}
           {primary ? (
-            <Button type="submit" variant="primary" disabled={busy || primary.disabled}>
+            <Button
+              type="submit"
+              variant="primary"
+              disabled={busy || primary.disabled || (!!understand && !checked)}
+            >
               {primary.label}
             </Button>
           ) : null}
