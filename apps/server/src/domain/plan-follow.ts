@@ -26,6 +26,7 @@ import {
   approvals,
   automationRuns,
   automations,
+  burrowColumns,
   burrows as burrowsTable,
   dispatches,
   plans,
@@ -245,7 +246,7 @@ export async function reconcilePlans(services: Services): Promise<number> {
     try {
       const { result } = await services.pipeline.transact(row.burrowId, async (session) => {
         const [burrow] = await session.tx
-          .select()
+          .select(burrowColumns)
           .from(burrowsTable)
           .where(eq(burrowsTable.id, row.burrowId));
         const [plan] = await session.tx.select().from(plans).where(eq(plans.id, row.id)).for('update');
@@ -276,7 +277,7 @@ export async function followDispatch(
   try {
     await services.pipeline.transact(dispatch.burrowId, async (session) => {
       const [burrow] = await session.tx
-        .select()
+        .select(burrowColumns)
         .from(burrowsTable)
         .where(eq(burrowsTable.id, dispatch.burrowId));
       if (!burrow) return;

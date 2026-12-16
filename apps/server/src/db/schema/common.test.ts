@@ -105,27 +105,97 @@ describe('leftover columns', () => {
 
   it('no runtime source reads a table with leftovers whole', () => {
     const found: string[] = [];
-    const table = '(applianceState|t3Watches|codeProjectThreads|codeProjectSettles|burrows|messages)';
-    // Up to the table, never past another query's select: `Promise.all` lists several queries without a semicolon.
-    const sameQuery = '(?:(?!\\.select(?:Distinct)?\\()[^;])*?';
-    const checks = [
-      new RegExp(
-        `\\.select(?:Distinct)?\\(\\s*\\)${sameQuery}\\.(from|innerJoin|leftJoin|rightJoin|fullJoin)\\(${table}\\b`,
-        'g',
-      ),
-      new RegExp(`\\.(update|insert|delete)\\(${table}\\)[^;]*?\\.returning\\(\\s*\\)`, 'g'),
-      new RegExp(`select\\(\\{[^)]*?:\\s*${table}\\s*[,}]`, 'g'),
-      new RegExp(`\\.query\\.${table}\\b`, 'g'),
-    ];
     for (const path of sources(SRC)) {
       const text = readFileSync(path, 'utf8');
-      for (const check of checks)
-        for (const m of text.matchAll(check))
-          found.push(`${relative(SRC, path)}:${text.slice(0, m.index).split('\n').length}`);
+      for (const at of wholeReads(text))
+        found.push(`${relative(SRC, path)}:${text.slice(0, at).split('\n').length}`);
     }
     expect(found).toEqual([]);
   });
+
+  it('finds a whole read under another name, and a whole row next to other fields', () => {
+    const renamed = [
+      "import { burrows as burrowsTable } from '../db/schema/index';",
+      'const [burrow] = await tx.select().from(burrowsTable).where(eq(burrowsTable.id, id));',
+    ].join('\n');
+    expect(wholeReads(renamed)).toHaveLength(1);
+    const local = 'const m = messages;\nconst rows = await db.select().from(m);';
+    expect(wholeReads(local)).toHaveLength(1);
+    const nested = 'const rows = await db.select({ n: count(), row: messages }).from(messages);';
+    expect(wholeReads(nested)).toHaveLength(1);
+    const short = 'const rows = await db.select({ id: dispatches.id, messages }).from(dispatches);';
+    expect(wholeReads(short)).toHaveLength(1);
+    const columns = 'const rows = await db.select({ n: count(), id: messages.id }).from(messages);';
+    expect(wholeReads(columns)).toEqual([]);
+    expect(wholeReads('await db.select(messageColumns).from(messages);')).toEqual([]);
+  });
 });
+
+/** The tables with leftover columns, by their schema names. */
+const LEFTOVER_TABLES = [
+  'applianceState',
+  't3Watches',
+  'codeProjectThreads',
+  'codeProjectSettles',
+  'burrows',
+  'messages',
+];
+
+/**
+ * The names a source gives those tables: their own, what an import renames them to (`burrows as burrowsTable`), a
+ * namespace's (`schema.messages`) and a `const` that holds one (`const m = messages;`).
+ */
+function tableNames(text: string): string[] {
+  const names = new Set(LEFTOVER_TABLES);
+  const fromSchema = `\\s*from\\s*['"][^'"]*db/schema[^'"]*['"]`;
+  for (const m of text.matchAll(new RegExp(`\\bimport\\s*\\{([^}]*)\\}${fromSchema}`, 'g')))
+    for (const part of (m[1] ?? '').split(',')) {
+      const [name, as] = part.trim().split(/\s+as\s+/);
+      if (name && as && LEFTOVER_TABLES.includes(name)) names.add(as.trim());
+    }
+  for (const m of text.matchAll(new RegExp(`\\bimport\\s*\\*\\s*as\\s+(\\w+)${fromSchema}`, 'g')))
+    for (const table of LEFTOVER_TABLES) names.add(`${m[1]}.${table}`);
+  for (const m of text.matchAll(/\bconst\s+(\w+)\s*=\s*([\w.]+)\s*;/g))
+    if (m[1] && m[2] && names.has(m[2])) names.add(m[1]);
+  return [...names];
+}
+
+/** The text inside the parentheses that open at `open`, up to the one that closes them. */
+function argumentAt(text: string, open: number): string {
+  let depth = 0;
+  for (let i = open; i < text.length; i++) {
+    if (text[i] === '(') depth++;
+    else if (text[i] === ')' && --depth === 0) return text.slice(open + 1, i);
+  }
+  return text.slice(open + 1);
+}
+
+/** Where a source reads or returns a table with leftovers whole (offsets into `text`). */
+function wholeReads(text: string): number[] {
+  const table = `(?:${tableNames(text)
+    .map((n) => n.replace(/[.$]/g, '\\$&'))
+    .join('|')})`;
+  const at: number[] = [];
+  // Up to the table, never past another query's select: `Promise.all` lists several queries without a semicolon.
+  const sameQuery = '(?:(?!\\.select(?:Distinct)?\\()[^;])*?';
+  const checks = [
+    new RegExp(
+      `\\.select(?:Distinct)?\\(\\s*\\)${sameQuery}\\.(from|innerJoin|leftJoin|rightJoin|fullJoin)\\(${table}\\b`,
+      'g',
+    ),
+    new RegExp(`\\.(update|insert|delete)\\(${table}\\)[^;]*?\\.returning\\(\\s*\\)`, 'g'),
+    new RegExp(`\\.query\\.${table}\\b`, 'g'),
+  ];
+  for (const check of checks) for (const m of text.matchAll(check)) at.push(m.index);
+  // A field of a select that is the whole table (`row: messages`, or `{ messages }`), its parentheses counted: a
+  // field before it may call something (`n: count()`).
+  const whole = new RegExp(`(?:[{,]|:)\\s*${table}\\s*[,}]`);
+  for (const m of text.matchAll(/\bselect(?:Distinct)?\(\s*\{/g)) {
+    const open = m.index + m[0].indexOf('(');
+    if (whole.test(argumentAt(text, open))) at.push(m.index);
+  }
+  return at;
+}
 
 describe('Whombat House’s tables', () => {
   const tables = [house, houseAutomations, houseHaAutomations, houseHistory]
