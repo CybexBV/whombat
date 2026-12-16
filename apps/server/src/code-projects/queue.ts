@@ -8,6 +8,7 @@ import { burrows, catalogConnections, codeProjects, conversations } from '../db/
 import { thePerson } from '../domain/the-person';
 import { conflict } from '../lib/errors';
 import { ROADMAP_CHANGED, startQueuedRoadmap } from '../projects/approvals';
+import { finishedDependencyIds } from '../projects/dependencies';
 import { lockedOffer, queueHours, queueSlots } from '../projects/queued';
 import { asWhombat } from '../projects/save';
 import type { Services } from '../services';
@@ -90,9 +91,15 @@ const startQueued = defineCommand({
     const { queue, items } = row.management;
     if (!queueHours(queue, ctx.now, ctx.burrow.timeZone)) return;
     let slots = await queueSlots(tx, row.scope, queue.limit, queue.stopOnDecision, ctx.now);
-    for (const item of items) {
+    if (!slots) return;
+    const candidates = items.filter((item) => item.lane === 'next' && item.approval);
+    const depIds = [...new Set(candidates.flatMap((item) => item.dependsOn ?? []))];
+    const finished = await finishedDependencyIds(tx, row.scope, depIds);
+    for (const item of candidates) {
       if (!slots) break;
-      if (item.lane !== 'next' || !item.approval) continue;
+      if (!item.approval) continue;
+      // Skip blocked items without spending their approval so eligible work behind them can still start.
+      if (item.dependsOn?.some((depId) => !finished.has(depId))) continue;
       if (await startQueuedRoadmap(ctx, row.scope, item.projectId, item.approval, queue)) slots--;
     }
   },

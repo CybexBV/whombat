@@ -130,7 +130,8 @@ it('carries a specific approval from the board to the watcher and drops the runn
     return boardOf(db(), row, ideas, t.services.clock());
   };
   const initial = await current();
-  expect(initial.items).toEqual([{ projectId, lane: 'next', queued: false }]);
+  expect(initial.items).toEqual([{ projectId, lane: 'next', queued: false, dependencies: [] }]);
+  expect(initial.dependencyOptions).toEqual([{ projectId, title: 'Send a weekly note' }]);
   ok(
     await t.commit(IDS.mara, manageProject, {
       codeProjectId: b.codeProjectId,
@@ -146,7 +147,7 @@ it('carries a specific approval from the board to the watcher and drops the runn
   );
   await pass();
   const waiting = await current();
-  expect(waiting.items).toEqual([{ projectId, lane: 'next', queued: true }]);
+  expect(waiting.items).toEqual([{ projectId, lane: 'next', queued: true, dependencies: [] }]);
   expect((await read(projectId))?.state).toBe('roadmap');
   ok(
     await t.commit(IDS.mara, manageProject, {

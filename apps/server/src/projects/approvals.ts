@@ -23,6 +23,7 @@ import type { Services } from '../services';
 import { softwareSetupOf } from '../software/setup';
 import { kickPass } from '../t3code/kick';
 import { callT3 } from '../things/kinds/business/t3code';
+import { unfinishedDependencies } from './dependencies';
 import { milestoneModels } from './milestone-models';
 import { withModels } from './models';
 import { lockedOffer, type QueueScope, queueHours } from './queued';
@@ -42,6 +43,7 @@ import { timedMilestones } from './save';
 export const NOT_YOURS = 'Only the person this project is for approves its steps.';
 export const NOTHING_WAITS = 'Nothing in this project waits for your go-ahead here.';
 export const ROADMAP_CHANGED = 'The roadmap changed since it was offered: look at it again first.';
+export const DEPENDENCY_BLOCKED = 'Finish the items this depends on before starting it.';
 
 /** The words a project's lead is sent when its work is withdrawn. */
 export const STOP_AT_SAFE_POINT =
@@ -64,6 +66,20 @@ export async function projectForPlan(ctx: ApplyContext, plan: PlanRow): Promise<
  * person's Go ahead and for a change of Whombat's own that keeps what they approved.
  */
 export async function approveRoadmap(
+  ctx: ApplyContext,
+  project: ProjectRow,
+  approval: NonNullable<ProjectRow['approval']>,
+  resume: boolean,
+): Promise<
+  Pick<typeof projects.$inferInsert, 'approval' | 'state' | 'pausedWhy' | 'pausedFrom' | 'pausedAt'> & {
+    milestones: ProjectMilestone[];
+  }
+> {
+  if ((await unfinishedDependencies(ctx.tx, project)).length) throw conflict(DEPENDENCY_BLOCKED);
+  return buildApprovedRoadmap(ctx, project, approval, resume);
+}
+
+async function buildApprovedRoadmap(
   ctx: ApplyContext,
   project: ProjectRow,
   approval: NonNullable<ProjectRow['approval']>,
@@ -154,7 +170,8 @@ export async function startQueuedRoadmap(
   if (!offer || offer.fingerprint !== approval.fingerprint) return false;
   // A wait on the plan lock or starting the previous item can cross the end of tonight's window.
   if (!queueHours(queue, ctx.services.clock(), ctx.burrow.timeZone)) return false;
-  await applyGoAhead(ctx, offer.plan, offer.project, approval.stepId);
+  if ((await unfinishedDependencies(ctx.tx, offer.project)).length) return false;
+  await applyGoAhead(ctx, offer.plan, offer.project, approval.stepId, true);
   return true;
 }
 
@@ -163,6 +180,7 @@ async function applyGoAhead(
   plan: PlanRow,
   project: ProjectRow,
   stepId: string,
+  dependenciesChecked = false,
 ): Promise<{ kind: NonNullable<ProjectRow['ask']>['kind'] }> {
   const ask = project.ask;
   if (!ask || ask.stepId !== stepId) throw conflict(NOTHING_WAITS);
@@ -170,12 +188,10 @@ async function applyGoAhead(
   let milestones = project.milestones;
   if (ask.kind === 'roadmap') {
     if (!project.fingerprint || ask.fingerprint !== project.fingerprint) throw conflict(ROADMAP_CHANGED);
-    const approved = await approveRoadmap(
-      ctx,
-      project,
-      { fingerprint: project.fingerprint, at: ctx.at, by: project.personId },
-      true,
-    );
+    const roadmapApproval = { fingerprint: project.fingerprint, at: ctx.at, by: project.personId };
+    const approved = dependenciesChecked
+      ? await buildApprovedRoadmap(ctx, project, roadmapApproval, true)
+      : await approveRoadmap(ctx, project, roadmapApproval, true);
     Object.assign(set, approved);
     milestones = approved.milestones;
     await clearQueueApproval(ctx, project.conversationId, project.id);

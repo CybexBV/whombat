@@ -9,11 +9,24 @@ import { z } from 'zod';
 import { defineCommand } from '../commit/types';
 import type { Db } from '../db/client';
 import type { CodeProjectRow } from '../db/schema/index';
-import { isThePerson } from '../domain/the-person';
-import { forbidden } from '../lib/errors';
+import { isThePerson, thePerson } from '../domain/the-person';
+import { badRequest, forbidden } from '../lib/errors';
 import { iso } from '../lib/time';
+import {
+  isLiveManagementProject,
+  isOpenDependencyTarget,
+  loadBoardDependencies,
+  loadManageDependencyProjects,
+  resolveDependency,
+} from '../projects/dependencies';
 import { roadmapFingerprints } from '../projects/queued';
 import { type OpenProjectBrief, openProjectsWhere } from '../projects/reads';
+import {
+  assertValidDependencyEdit,
+  DUPLICATE_DEPENDENCY,
+  SELF_DEPENDENCY,
+  sameDependsOn,
+} from './dependencies';
 import { changeProjectMemory, effectiveQueue, emptyManagement, locked, stale, write } from './management';
 import { queueApproval } from './queue';
 
@@ -84,16 +97,34 @@ export async function boardOf(
   now: Date,
 ): Promise<Omit<ProjectBoard, 'signals' | 'history'>> {
   const { revision, memory, queue, items } = row.management ?? emptyManagement();
-  const ordered = orderedIdeas(items, ideas);
+  const goal = row.management?.goal ?? null;
+  const conversationId = row.chatConversationId;
+  const visible = conversationId ? ideas.filter((i) => i.conversationId === conversationId) : [];
+  const ordered = orderedIdeas(items, visible).slice(0, 40);
+  const ideaById = new Map(visible.map((i) => [i.projectId, i]));
   // A redraft can keep both ids. A changed fingerprint needs a new, explicit yes.
   const approved = ordered.filter((i) => i.approval).map((i) => i.projectId);
-  const fingerprints = await roadmapFingerprints(db, row.burrowId, approved);
+  const depIds = [...new Set(ordered.flatMap((i) => i.dependsOn ?? []))];
+  const [fingerprints, owner] = await Promise.all([
+    roadmapFingerprints(db, row.burrowId, approved),
+    conversationId ? thePerson(db, row.burrowId) : Promise.resolve(null),
+  ]);
+  const { dependencyOptions, resolvedById } =
+    conversationId && owner
+      ? await loadBoardDependencies(
+          db,
+          { burrowId: row.burrowId, conversationId, personId: owner.id },
+          ordered.map((i) => i.projectId),
+          depIds,
+        )
+      : { dependencyOptions: [], resolvedById: new Map() };
   return {
     revision,
     memory,
+    goal,
     queue: effectiveQueue(queue, now),
-    items: ordered.map(({ projectId, lane, approval }) => {
-      const idea = ideas.find((i) => i.projectId === projectId);
+    items: ordered.map(({ projectId, lane, approval, dependsOn }) => {
+      const idea = ideaById.get(projectId);
       return {
         projectId,
         lane,
@@ -104,8 +135,12 @@ export async function boardOf(
           idea.planId === approval.planId &&
           idea.stepId === approval.stepId &&
           fingerprints.get(projectId) === approval.fingerprint,
+        dependencies: (dependsOn ?? [])
+          .slice(0, 10)
+          .map((depId) => resolveDependency(depId, resolvedById.get(depId))),
       };
     }),
+    dependencyOptions,
   };
 }
 
@@ -119,7 +154,9 @@ export const manageProject = defineCommand({
       await changeProjectMemory(tx, ctx, id, body.revision, body.memory);
     } else {
       const { row, current } = await locked(tx, ctx, id, body.revision);
-      if (body.action === 'queue') {
+      if (body.action === 'goal') {
+        await write(tx, ctx, id, { ...current, goal: body.goal }, body.action);
+      } else if (body.action === 'queue') {
         if (
           body.queue.enabled &&
           body.queue.expiresAt &&
@@ -130,14 +167,72 @@ export const manageProject = defineCommand({
       } else {
         const conversationId = row.chatConversationId;
         if (!conversationId) return stale(ctx);
+        const scope = { burrowId: ctx.burrow.id, conversationId, personId: ctx.actor.id };
         const ideas = await visibleIdeas(tx, row);
-        const items = orderedIdeas(current.items, ideas);
-        const item = items.find((i) => i.projectId === body.projectId);
-        if (!item) return stale(ctx);
+        const visibleItems = orderedIdeas(current.items, ideas);
+        const visibleIds = new Set(visibleItems.map((i) => i.projectId));
+        const missing = current.items.filter((i) => !visibleIds.has(i.projectId));
+        const lookupIds =
+          body.action === 'dependencies'
+            ? [body.projectId, ...body.dependsOn, ...missing.map((i) => i.projectId)]
+            : missing.map((i) => i.projectId);
+        const lookup = await loadManageDependencyProjects(tx, scope, lookupIds);
+        // Preserve off-page open ideas and paused projects so truncated reads never prune live dependencies.
+        const preserved = missing.filter((i) => {
+          const project = lookup.get(i.projectId);
+          return !!project && isLiveManagementProject(project);
+        });
         let updated: Item[];
-        if (body.action === 'move') {
-          updated = moveIdea(items, item, body.lane, body.index);
+        if (body.action === 'dependencies') {
+          if (new Set(body.dependsOn).size !== body.dependsOn.length) throw badRequest(DUPLICATE_DEPENDENCY);
+          if (body.dependsOn.includes(body.projectId)) throw badRequest(SELF_DEPENDENCY);
+          const target = lookup.get(body.projectId);
+          if (
+            !target ||
+            target.endedAt !== null ||
+            (target.state !== 'interview' && target.state !== 'roadmap')
+          )
+            return stale(ctx);
+          const existing =
+            visibleItems.find((i) => i.projectId === body.projectId) ??
+            preserved.find((i) => i.projectId === body.projectId);
+          const existingDeps = new Set(existing?.dependsOn ?? []);
+          for (const depId of body.dependsOn) {
+            const dep = lookup.get(depId);
+            if (!dep) return stale(ctx);
+            if (!isOpenDependencyTarget(dep) && !existingDeps.has(depId)) return stale(ctx);
+          }
+          const liveItems = [...visibleItems, ...preserved];
+          assertValidDependencyEdit(liveItems, body.projectId, body.dependsOn);
+          const changed = !sameDependsOn(existing?.dependsOn, body.dependsOn);
+          const nextItem: Item = existing
+            ? (() => {
+                const { dependsOn: _prev, ...rest } = existing;
+                return {
+                  ...rest,
+                  approval: changed ? null : existing.approval,
+                  ...(body.dependsOn.length ? { dependsOn: [...body.dependsOn] } : {}),
+                };
+              })()
+            : {
+                projectId: body.projectId,
+                lane:
+                  target.state === 'roadmap' && target.planId && target.ask?.kind === 'roadmap'
+                    ? 'next'
+                    : 'later',
+                approval: null,
+                ...(body.dependsOn.length ? { dependsOn: [...body.dependsOn] } : {}),
+              };
+          updated = existing
+            ? liveItems.map((i) => (i === existing ? nextItem : i))
+            : [...liveItems, nextItem];
+        } else if (body.action === 'move') {
+          const item = visibleItems.find((i) => i.projectId === body.projectId);
+          if (!item) return stale(ctx);
+          updated = [...moveIdea(visibleItems, item, body.lane, body.index), ...preserved];
         } else if (body.action === 'enqueue') {
+          const item = visibleItems.find((i) => i.projectId === body.projectId);
+          if (!item) return stale(ctx);
           const approval = await queueApproval(
             tx,
             ctx.burrow.id,
@@ -148,12 +243,16 @@ export const manageProject = defineCommand({
             body.stepId,
             body.expectedAt,
           );
-          updated =
+          const nextVisible =
             item.lane === 'next'
-              ? items.map((i) => (i === item ? { ...item, approval } : i))
-              : moveIdea(items, { ...item, approval }, 'next', items.length);
+              ? visibleItems.map((i) => (i === item ? { ...item, approval } : i))
+              : moveIdea(visibleItems, { ...item, approval }, 'next', visibleItems.length);
+          updated = [...nextVisible, ...preserved];
         } else {
-          updated = items.map((i) => (i === item ? { ...item, approval: null } : i));
+          const liveItems = [...visibleItems, ...preserved];
+          const item = liveItems.find((i) => i.projectId === body.projectId);
+          if (!item) return stale(ctx);
+          updated = liveItems.map((i) => (i === item ? { ...item, approval: null } : i));
         }
         await write(tx, ctx, id, { ...current, items: updated }, body.action, body.projectId);
       }
