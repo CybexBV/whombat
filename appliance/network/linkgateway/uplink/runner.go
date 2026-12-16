@@ -129,7 +129,7 @@ func (rm routeManager) listRoutes(ctx context.Context, family, table string, sel
 	return decodeJSONSlice[ipRouteJSON](out)
 }
 
-func (rm routeManager) mutateIPv4Default(ctx context.Context, verb string, rt InstalledIPv4Route) (bool, error) {
+func (rm routeManager) mutateIPv4Default(ctx context.Context, verb string, rt InstalledIPv4Route, table string) (bool, error) {
 	if err := ValidateInterfaceName(rt.Dev); err != nil {
 		return false, err
 	}
@@ -144,7 +144,7 @@ func (rm routeManager) mutateIPv4Default(ctx context.Context, verb string, rt In
 	if rt.Onlink {
 		args = append(args, "onlink")
 	}
-	if _, err := rm.runIP(ctx, append(args, "table", "main")...); err != nil {
+	if _, err := rm.runIP(ctx, append(args, "table", table)...); err != nil {
 		if verb == "del" && isAlreadyAbsentErr(err) {
 			return false, nil
 		}

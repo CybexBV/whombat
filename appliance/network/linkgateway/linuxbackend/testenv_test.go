@@ -141,10 +141,11 @@ func (r *fakeIPRunner) countOIFRules(prio, table int) int {
 	return n
 }
 
+// hasBackupV4Route reports the backup's IPv4 default in table 45679, where it takes the traffic.
 func (r *fakeIPRunner) hasBackupV4Route(dev string) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	for _, rt := range r.v4Routes["main"] {
+	for _, rt := range r.v4Routes["45679"] {
 		if rt.Dst == "default" && rt.Dev == dev && rt.Metric == uplink.DefaultBackupRouteMetric && rt.Protocol == strconv.Itoa(uplink.DefaultRouteProtocol) {
 			return true
 		}

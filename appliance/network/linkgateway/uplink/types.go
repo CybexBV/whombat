@@ -47,6 +47,7 @@ var (
 	ErrInvalidConfig             = errors.New("uplink: invalid configuration")
 	ErrInterfaceMismatch         = errors.New("uplink: traffic samples are for different interfaces")
 	ErrLinkNotFound              = errors.New("uplink: networkd link not found")
+	ErrForeignBackupRoute        = errors.New("uplink: another default route is in the backup's routing table")
 )
 
 type AmbiguousCompanionError struct {

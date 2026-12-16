@@ -1,6 +1,7 @@
 package uplink
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -453,15 +454,8 @@ func (c *Controller) Activate(ctx context.Context, req ActivateRequest) (Activat
 	if live.LocalIP != req.Companion.LocalIP || live.Gateway != req.Companion.Gateway {
 		return ActivationState{}, ErrUSBAddressMismatch
 	}
-	if boolVal(c.cfg.EnforceNoForwarding, true) {
-		safety, err := c.CheckHostSafety(live.Interface)
-		if err != nil {
-			return ActivationState{}, fmt.Errorf("uplink: check forwarding safety: %w", err)
-		}
-		if !safety.Safe() {
-			return ActivationState{}, fmt.Errorf("%w: ipv4=%v ipv6=%v usb_ipv4=%v usb_ipv6=%v",
-				ErrForwardingEnabled, safety.IPv4Forwarding, safety.IPv6Forwarding, safety.USBIPv4Forwarding, safety.USBIPv6Forwarding)
-		}
+	if err := c.requireNoForwarding(live.Interface); err != nil {
+		return ActivationState{}, err
 	}
 
 	dnsServers, err := c.resolveBackupDNS(req.DNSServers, live.Gateway, boolVal(req.UseGatewayDNS, true))
@@ -486,6 +480,20 @@ func (c *Controller) Activate(ctx context.Context, req ActivateRequest) (Activat
 		Dev: live.Interface, Gateway: live.Gateway, PrefSrc: live.LocalIP,
 		Metric: c.cfg.BackupRouteMetric, Protocol: c.cfg.RouteProtocol, Onlink: true,
 	}
+	// Table 45679 belongs to the backup: another default route there, at a lower metric, would quietly take the
+	// traffic meant for the phone. Refuse before changing anything.
+	backupTable := strconv.Itoa(homeRouteTable)
+	existingV4, err := c.routes.listDefaultRoutes(ctx, "-4", backupTable)
+	if err != nil {
+		return ActivationState{}, fmt.Errorf("uplink: inspect ipv4 backup table: %w", err)
+	}
+	ownV4 := []InstalledIPv4Route{desiredV4}
+	if validPrev && prevState.IPv4Route != nil {
+		ownV4 = append(ownV4, *prevState.IPv4Route)
+	}
+	if err := checkForeignIPv4Defaults(existingV4, ownV4...); err != nil {
+		return ActivationState{}, err
+	}
 	var desiredV6 *InstalledIPv6Route
 	var existingV6 []ipRouteJSON
 	if boolVal(req.SuppressIPv6Default, true) {
@@ -500,8 +508,10 @@ func (c *Controller) Activate(ctx context.Context, req ActivateRequest) (Activat
 
 	if validPrev {
 		if prevState.IPv4Route != nil && *prevState.IPv4Route != desiredV4 {
-			if _, err := c.routes.mutateIPv4Default(ctx, "del", *prevState.IPv4Route); err != nil {
-				return ActivationState{}, fmt.Errorf("uplink: remove previous backup ipv4 route: %w", err)
+			for _, table := range []string{backupTable, "main"} {
+				if _, err := c.routes.mutateIPv4Default(ctx, "del", *prevState.IPv4Route, table); err != nil {
+					return ActivationState{}, fmt.Errorf("uplink: remove previous backup ipv4 route: %w", err)
+				}
 			}
 		}
 		if prevState.IPv6Route != nil && (desiredV6 == nil || *prevState.IPv6Route != *desiredV6) {
@@ -526,7 +536,7 @@ func (c *Controller) Activate(ctx context.Context, req ActivateRequest) (Activat
 		return ActivationState{}, err
 	}
 
-	var v4Inserted, v6Inserted, dnsTouched bool
+	var v4Inserted, v4MainInserted, v6Inserted, dnsTouched bool
 	rollback := func() {
 		rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		defer cancel()
@@ -552,7 +562,12 @@ func (c *Controller) Activate(ctx context.Context, req ActivateRequest) (Activat
 			}
 		}
 		if v4Inserted {
-			if _, err := c.routes.mutateIPv4Default(rctx, "del", desiredV4); err != nil {
+			if _, err := c.routes.mutateIPv4Default(rctx, "del", desiredV4, backupTable); err != nil {
+				remaining.IPv4Route = &desiredV4
+			}
+		}
+		if v4MainInserted {
+			if _, err := c.routes.mutateIPv4Default(rctx, "del", desiredV4, "main"); err != nil {
 				remaining.IPv4Route = &desiredV4
 			}
 		}
@@ -569,26 +584,33 @@ func (c *Controller) Activate(ctx context.Context, req ActivateRequest) (Activat
 	// backup matters more than another home network, and SyncHomeRoutes tries again while the backup runs.
 	_, _, _ = c.syncHomeRoutes(ctx, true, desiredV6 != nil)
 
-	// An unreachable IPv6 default in main terminates lookup even under
-	// suppress_prefixlength 0. Put it after explicit and tailnet routes,
-	// and require the rule that makes this fallback effective.
+	// Both backup defaults live in table 45679, asked after the main table's own routes and Tailscale's. In the main
+	// table a primary default with a lower metric (a static Gateway= has 0) would win, and an unreachable IPv6 default
+	// there ends the lookup even under suppress_prefixlength 0. Without its rules the backup carries nothing, so they
+	// are required.
+	families := []string{"-4"}
 	if desiredV6 != nil {
-		if err := c.ensureHomeRules(ctx, "-6"); err != nil {
+		families = append(families, "-6")
+	}
+	for _, fam := range families {
+		if err := c.ensureHomeRules(ctx, fam); err != nil {
 			rollback()
 			return ActivationState{}, err
 		}
 	}
-	existingV4, err := c.routes.listDefaultRoutes(ctx, "-4", "main")
-	if err != nil {
-		rollback()
-		return ActivationState{}, fmt.Errorf("uplink: inspect ipv4 routes: %w", err)
-	}
 	if !(validPrev && prevState.IPv4Route != nil && *prevState.IPv4Route == desiredV4 && hasMatchingIPv4(existingV4, desiredV4)) {
-		if _, err := c.routes.mutateIPv4Default(ctx, "add", desiredV4); err != nil {
+		if _, err := c.routes.mutateIPv4Default(ctx, "add", desiredV4, backupTable); err != nil {
 			rollback()
 			return ActivationState{}, fmt.Errorf("uplink: install ipv4 backup route: %w", err)
 		}
 		v4Inserted = true
+	}
+	// The same route in the main table serves only the lookups that skip our rules: Tailscale's own packets (its
+	// fwmark rule asks main). Best effort: a primary default at the same metric already holds that place.
+	if mainV4, err := c.routes.listDefaultRoutes(ctx, "-4", "main"); err == nil && !hasMatchingIPv4(mainV4, desiredV4) {
+		if _, err := c.routes.mutateIPv4Default(ctx, "add", desiredV4, "main"); err == nil {
+			v4MainInserted = true
+		}
 	}
 
 	if desiredV6 != nil && !(validPrev && prevState.IPv6Route != nil && *prevState.IPv6Route == *desiredV6 && hasMatchingIPv6(existingV6, *desiredV6)) {
@@ -630,6 +652,22 @@ func (c *Controller) Activate(ctx context.Context, req ActivateRequest) (Activat
 		return ActivationState{}, err
 	}
 	return finalState, nil
+}
+
+// requireNoForwarding refuses the backup while the box forwards packets: it would share the phone's connection.
+func (c *Controller) requireNoForwarding(usbIface string) error {
+	if !boolVal(c.cfg.EnforceNoForwarding, true) {
+		return nil
+	}
+	safety, err := c.CheckHostSafety(usbIface)
+	if err != nil {
+		return fmt.Errorf("uplink: check forwarding safety: %w", err)
+	}
+	if !safety.Safe() {
+		return fmt.Errorf("%w: ipv4=%v ipv6=%v usb_ipv4=%v usb_ipv6=%v",
+			ErrForwardingEnabled, safety.IPv4Forwarding, safety.IPv6Forwarding, safety.USBIPv4Forwarding, safety.USBIPv6Forwarding)
+	}
+	return nil
 }
 
 func (c *Controller) Deactivate(ctx context.Context, opts DeactivateOptions) error {
@@ -703,6 +741,18 @@ func filterDNSFamily(servers []netip.Addr, v6 bool) []netip.Addr {
 
 func hasMatchingIPv4(routes []ipRouteJSON, want InstalledIPv4Route) bool {
 	return slices.ContainsFunc(routes, func(r ipRouteJSON) bool { return matchesInstalledIPv4(r, want) })
+}
+
+// checkForeignIPv4Defaults refuses any default route in the backup's table other than ours.
+func checkForeignIPv4Defaults(routes []ipRouteJSON, ours ...InstalledIPv4Route) error {
+	for _, r := range routes {
+		if r.Dst != "default" || slices.ContainsFunc(ours, func(o InstalledIPv4Route) bool { return matchesInstalledIPv4(r, o) }) {
+			continue
+		}
+		return fmt.Errorf("%w: %s default via %q dev %q protocol %q metric %d in table %d",
+			ErrForeignBackupRoute, cmp.Or(r.Type, "unicast"), r.Gateway, r.Dev, r.Protocol, r.Metric, homeRouteTable)
+	}
+	return nil
 }
 
 func hasMatchingIPv6(routes []ipRouteJSON, want InstalledIPv6Route) bool {

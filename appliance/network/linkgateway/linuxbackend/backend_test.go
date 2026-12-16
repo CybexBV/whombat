@@ -7,6 +7,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -253,7 +254,7 @@ func TestRevalidationRejectsReplacedInterfaceSameNameAndAmbiguity(t *testing.T) 
 			t.Fatalf("expected ErrUSBLinkChanged, got %v", err)
 		}
 		if e.runner.hasBackupV4Route("enp198s0f3u1i1") || e.runner.hasBackupV6Route() || len(e.dns.calls) != 0 {
-			t.Fatalf("routes/DNS mutated on replaced MAC: v4=%+v v6=%+v dns=%v", e.runner.v4Routes["main"], e.runner.v6Routes["45679"], e.dns.calls)
+			t.Fatalf("routes/DNS mutated on replaced MAC: v4=%+v v6=%+v dns=%v", e.runner.v4Routes["45679"], e.runner.v6Routes["45679"], e.dns.calls)
 		}
 	})
 
@@ -382,7 +383,7 @@ func TestActivateStandbyDeactivateAndFullCleanup(t *testing.T) {
 		t.Fatalf("ActivateBackup: %v", err)
 	}
 	if !e.runner.hasBackupV4Route("enp198s0f3u1i1") || !e.runner.hasBackupV6Route() {
-		t.Fatalf("missing backup routes: v4=%+v v6=%+v", e.runner.v4Routes["main"], e.runner.v6Routes["45679"])
+		t.Fatalf("missing backup routes: v4=%+v v6=%+v", e.runner.v4Routes["45679"], e.runner.v6Routes["45679"])
 	}
 	if len(e.runner.v4Routes["main"]) != 2 || e.runner.v4Routes["main"][0].Dev != "wlan0" {
 		t.Fatalf("primary route disturbed: %+v", e.runner.v4Routes["main"])
@@ -395,7 +396,7 @@ func TestActivateStandbyDeactivateAndFullCleanup(t *testing.T) {
 		t.Helper()
 		e.runner.mu.Lock()
 		defer e.runner.mu.Unlock()
-		routes := e.runner.v4Routes["45679"]
+		routes := slices.DeleteFunc(slices.Clone(e.runner.v4Routes["45679"]), func(r fakeRoute) bool { return r.Dst == "default" })
 		if len(routes) != 4 || routes[0].Dst != "10.0.0.0/8" || len(e.runner.v6Routes["45679"]) != 2 {
 			t.Fatalf("home routes: v4=%+v v6=%+v", routes, e.runner.v6Routes["45679"])
 		}
@@ -413,13 +414,20 @@ func TestActivateStandbyDeactivateAndFullCleanup(t *testing.T) {
 		t.Fatalf("DiscoverUSB while active: u=%+v err=%v", u2, err)
 	}
 	homeVia("10.100.1.254")
+	// The same check puts back a backup default something dropped.
+	e.runner.mu.Lock()
+	e.runner.v4Routes["45679"] = slices.DeleteFunc(e.runner.v4Routes["45679"], func(r fakeRoute) bool { return r.Dst == "default" })
+	e.runner.mu.Unlock()
+	if _, err := b.DiscoverUSB(t.Context()); err != nil || !e.runner.hasBackupV4Route("enp198s0f3u1i1") {
+		t.Fatalf("lost backup default not restored: err=%v routes=%+v", err, e.runner.v4Routes["45679"])
+	}
 
 	// DeactivateBackup returns to standby with KeepUSBRule=true while phone is plugged in.
 	if err := b.DeactivateBackup(t.Context()); err != nil {
 		t.Fatalf("DeactivateBackup: %v", err)
 	}
 	if e.runner.hasBackupV4Route("enp198s0f3u1i1") || e.runner.hasBackupV6Route() || e.dns.links[10].defaultRoute {
-		t.Fatalf("standby teardown incomplete: v4=%+v v6=%+v dns=%+v", e.runner.v4Routes["main"], e.runner.v6Routes["45679"], e.dns.links[10])
+		t.Fatalf("standby teardown incomplete: v4=%+v v6=%+v dns=%+v", e.runner.v4Routes["45679"], e.runner.v6Routes["45679"], e.dns.links[10])
 	}
 	if !e.runner.hasOIFRule("enp198s0f3u1i1", 5190, 45678) {
 		t.Fatalf("expected KeepUSBRule=true in standby on live phone, rules=%+v", e.runner.rules)

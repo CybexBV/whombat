@@ -26,14 +26,17 @@
 //     ComputeTrafficDelta.
 //  5. Activation: Call Activate(ctx, ActivateRequest{Authenticated: true, ...}). Re-verifies sysfs,
 //     table-45678 DHCP route, live IP, and disabled forwarding; ensures the USB oif rule; writes
-//     write-ahead state to /run/whombat-link-gateway/uplink-state.json; exclusively adds (`ip route
-//     add`, never replace) owned metric-50 proto-242 IPv4 default (`onlink`) and optional IPv6
-//     unreachable default in table 45679 (skipped if IPv6 unavailable). Sets USB runtime DNS via org.freedesktop.network1
+//     write-ahead state to /run/whombat-link-gateway/uplink-state.json; requires rules 5280/5281, then
+//     exclusively adds (`ip route add`, never replace) owned metric-50 proto-242 IPv4 default (`onlink`)
+//     and optional IPv6 unreachable default in table 45679 (skipped if IPv6 unavailable), so any primary
+//     metric loses to them; refuses any other default there. The same IPv4 default in main is best
+//     effort, for Tailscale's own packets. Sets USB runtime DNS via org.freedesktop.network1
 //     (phone gateway when appropriate + explicit public backstops, ~. and ~whombat.com, DefaultRoute=true).
 //     Before the default routes it points the private ranges (10/8, 172.16/12, 192.168/16, 100.64/10,
 //     fc00::/7) at the primary's own router in table 45679, asked after Tailscale's rules (home.go), so
 //     other home networks stay reachable. Call SyncHomeRoutes(ctx) periodically while active to follow
-//     the primary (DHCP renewal, cable plugged or pulled, routes dropped by networkd).
+//     the primary (DHCP renewal, cable plugged or pulled, routes dropped by networkd) and to put back
+//     lost backup defaults on the same authenticated phone.
 //  6. Deactivation: Call Deactivate(ctx, opts) to revert USB DNS, delete only exact recorded routes
 //     (never flush), remove the home rules and routes once the default routes are gone, and remove the
 //     USB oif rule unless opts.KeepUSBRule is set on a live companion.

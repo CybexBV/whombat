@@ -2,10 +2,12 @@ package uplink
 
 import (
 	"cmp"
+	"encoding/json"
 	"errors"
 	"net/netip"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -140,10 +142,11 @@ func routePrefix(dst string, v6 bool) netip.Prefix {
 	return netip.PrefixFrom(a, a.BitLen())
 }
 
+// homeRoutesIn lists the private ranges of table 45679, without the backup's defaults.
 func homeRoutesIn(routes []ipRouteJSON) []string {
 	var out []string
 	for _, r := range routes {
-		if r.Type == "unreachable" {
+		if r.Dst == "default" {
 			continue
 		}
 		out = append(out, r.Dst+" via "+r.Gateway+" dev "+r.Dev)
@@ -206,7 +209,7 @@ func TestBackupKeepsHomeNetworksOnThePrimaryRouter(t *testing.T) {
 			}
 		}
 		calls := e.runner.calls
-		backup := slices.Index(calls, "-4 route add default via 10.100.10.1 dev "+testUSB+" src 10.100.10.2 metric 50 proto 242 onlink table main")
+		backup := slices.Index(calls, "-4 route add default via 10.100.10.1 dev "+testUSB+" src 10.100.10.2 metric 50 proto 242 onlink table 45679")
 		for _, want := range []string{
 			"-4 rule add priority 5280 lookup main suppress_prefixlength 0 protocol 242",
 			"-4 rule add priority 5281 lookup 45679 protocol 242",
@@ -262,6 +265,184 @@ func TestBackupKeepsHomeNetworksOnThePrimaryRouter(t *testing.T) {
 	})
 }
 
+// routingSnapshot is every table and rule the backup may touch, to compare before and after. Like the kernel's, an
+// empty table is no table.
+func (e *testEnv) routingSnapshot() string {
+	e.runner.mu.Lock()
+	defer e.runner.mu.Unlock()
+	tables := func(m map[string][]ipRouteJSON) map[string][]ipRouteJSON {
+		out := map[string][]ipRouteJSON{}
+		for k, v := range m {
+			if len(v) > 0 {
+				out[k] = v
+			}
+		}
+		return out
+	}
+	b, _ := json.Marshal([]any{tables(e.runner.v4Routes), tables(e.runner.v6Routes), e.runner.rules, e.runner.rules6})
+	return string(b)
+}
+
+func TestBackupWinsWhateverThePrimaryMetric(t *testing.T) {
+	// A static Gateway= gives the primary's default metric 0, and a primary may use the backup's own metric 50. In the
+	// main table either would keep the internet on the dead link, or refuse the backup's route.
+	wlanRouter := pick{Dev: "wlan0", Via: "10.100.0.1"}
+	phone := pick{Dev: testUSB, Via: "10.100.10.1"}
+	for _, primary := range []ipRouteJSON{
+		{Dst: "default", Gateway: "10.100.0.1", Dev: "wlan0", Protocol: "static", Metric: 0, Flags: []string{}},
+		{Dst: "default", Gateway: "10.100.0.1", Dev: "wlan0", Protocol: "static", Metric: 50, Flags: []string{}},
+		{Dst: "default", Gateway: "10.100.0.1", Dev: "wlan0", Protocol: "dhcp", PrefSrc: "10.100.0.97", Metric: 600, Flags: []string{}},
+	} {
+		t.Run(primary.Protocol+" metric "+strconv.Itoa(primary.Metric), func(t *testing.T) {
+			e := newTestEnv(t)
+			e.setHomeNetwork()
+			e.runner.v4Routes["main"][0] = primary
+			before := e.routingSnapshot()
+			c := e.controller(t)
+			if got := e.resolve("203.0.113.10", ""); got != wlanRouter {
+				t.Fatalf("standby: the internet goes %+v", got)
+			}
+
+			e.activate(t, c)
+			for _, tc := range []struct {
+				name, dst, oif string
+				want           pick
+			}{
+				{"the internet", "203.0.113.10", "", phone},
+				{"a check bound to the primary", "203.0.113.10", "wlan0", wlanRouter},
+				{"a socket bound to the phone", "203.0.113.10", testUSB, phone},
+				{"directly attached", "10.100.0.5", "", pick{Dev: "wlan0"}},
+				{"site VPN through another router", "10.200.1.1", "", pick{Dev: "wlan0", Via: "10.100.0.2"}},
+				{"another home VLAN", "10.100.20.5", "", wlanRouter},
+				{"a tailnet subnet route", "10.250.1.1", "", pick{Dev: "tailscale0"}},
+				{"IPv6 internet", "2001:db8::1", "", pick{Unreachable: true}},
+			} {
+				if got := e.resolve(tc.dst, tc.oif); got != tc.want {
+					t.Errorf("%s (%s): got %+v, want %+v", tc.name, tc.dst, got, tc.want)
+				}
+			}
+			// The main table's copy, for Tailscale's own packets, only where the kernel takes it.
+			copied := slices.ContainsFunc(e.runner.v4Routes["main"], func(r ipRouteJSON) bool { return r.Protocol == "242" })
+			if copied != (primary.Metric != 50) || !reflect.DeepEqual(e.runner.v4Routes["main"][0], primary) {
+				t.Fatalf("main table: %+v", e.runner.v4Routes["main"])
+			}
+
+			if err := c.Deactivate(t.Context(), DeactivateOptions{}); err != nil {
+				t.Fatalf("Deactivate: %v", err)
+			}
+			if after := e.routingSnapshot(); after != before {
+				t.Fatalf("teardown left changes:\nbefore %s\nafter  %s", before, after)
+			}
+			if _, err := os.Stat(e.state); !os.IsNotExist(err) || e.resolve("203.0.113.10", "") != wlanRouter {
+				t.Fatalf("after teardown: state err=%v, internet %+v", err, e.resolve("203.0.113.10", ""))
+			}
+		})
+	}
+}
+
+func TestBackupDefaultSurvivesPrimaryChangesAndLosses(t *testing.T) {
+	e := newTestEnv(t)
+	e.setHomeNetwork()
+	c := e.controller(t)
+	e.activate(t, c)
+	phone := pick{Dev: testUSB, Via: "10.100.10.1"}
+	sync := func(step string) {
+		t.Helper()
+		if err := c.SyncHomeRoutes(t.Context()); err != nil {
+			t.Fatalf("%s: SyncHomeRoutes: %v", step, err)
+		}
+		if got := e.resolve("203.0.113.10", ""); got != phone {
+			t.Fatalf("%s: the internet goes %+v", step, got)
+		}
+	}
+
+	// The Wi-Fi gets a static setup while the backup runs, then a cable with one too: both at metric 0.
+	e.runner.v4Routes["main"][0].Metric, e.runner.v4Routes["main"][0].Protocol = 0, "static"
+	sync("static Wi-Fi")
+	e.addPCINet("enp3s0", 2, false, "aa:bb:cc:dd:ee:02", true)
+	e.runner.v4Routes["main"] = append(e.runner.v4Routes["main"],
+		ipRouteJSON{Dst: "default", Gateway: "10.100.30.1", Dev: "enp3s0", Protocol: "static", Metric: 0, Flags: []string{}},
+		ipRouteJSON{Dst: "10.100.30.0/24", Dev: "enp3s0", Protocol: "kernel", PrefSrc: "10.100.30.7", Metric: 0, Flags: []string{}})
+	sync("static cable")
+	if got := e.resolve("10.100.20.5", ""); got != (pick{Dev: "enp3s0", Via: "10.100.30.1"}) {
+		t.Fatalf("home ranges should follow the cable: %+v", got)
+	}
+
+	// Something drops the backup's routes and IPv4 rules: the next sync puts them back, then only reads.
+	e.runner.v4Routes[homeTable] = nil
+	e.runner.v4Routes["main"] = slices.DeleteFunc(e.runner.v4Routes["main"], func(r ipRouteJSON) bool { return r.Protocol == "242" })
+	e.runner.rules = slices.DeleteFunc(e.runner.rules, func(r map[string]any) bool { return r["protocol"] == "242" })
+	sync("repair")
+	if e.resolve("10.100.0.5", "") != (pick{Dev: "wlan0"}) || len(homeRoutesIn(e.runner.v4Routes[homeTable])) != 4 ||
+		!slices.ContainsFunc(e.runner.v4Routes["main"], func(r ipRouteJSON) bool { return r.Protocol == "242" && r.Dev == testUSB }) {
+		t.Fatalf("after repair: rules=%+v main=%+v", e.runner.rules, e.runner.v4Routes["main"])
+	}
+	e.runner.calls = nil
+	sync("steady")
+	for _, call := range e.runner.calls {
+		if !strings.Contains(call, " show") {
+			t.Fatalf("steady sync changed something: %v", e.runner.calls)
+		}
+	}
+
+	// Another phone behind the same name never gets the route back: that takes a new authenticated activation.
+	e.runner.v4Routes[homeTable] = slices.DeleteFunc(e.runner.v4Routes[homeTable], func(r ipRouteJSON) bool { return r.Dst == "default" })
+	mustWrite(t, filepath.Join(e.sysRoot, "class/net", testUSB, "address"), "02:18:d1:99:99:99\n")
+	if err := c.SyncHomeRoutes(t.Context()); err == nil || e.resolve("203.0.113.10", "") == phone {
+		t.Fatalf("restored on another phone: err=%v", err)
+	}
+	mustWrite(t, filepath.Join(e.sysRoot, "class/net", testUSB, "address"), "02:18:d1:11:22:33\n")
+	sync("same phone again")
+
+	// A default route someone else put in the table is reported, never removed or silently outvoted.
+	foreign := ipRouteJSON{Dst: "default", Gateway: "10.100.0.9", Dev: "wlan0", Protocol: "static", Metric: 10, Flags: []string{}}
+	e.runner.v4Routes[homeTable] = append(e.runner.v4Routes[homeTable], foreign)
+	if err := c.SyncHomeRoutes(t.Context()); !errors.Is(err, ErrForeignBackupRoute) {
+		t.Fatalf("foreign default: %v", err)
+	}
+	if err := c.Deactivate(t.Context(), DeactivateOptions{}); err != nil {
+		t.Fatalf("Deactivate: %v", err)
+	}
+	if !reflect.DeepEqual(e.runner.v4Routes[homeTable], []ipRouteJSON{foreign}) || rulesAt(e.runner.rules, 5190, 5280, 5281) != 0 ||
+		slices.ContainsFunc(e.runner.v4Routes["main"], func(r ipRouteJSON) bool { return r.Protocol == "242" }) {
+		t.Fatalf("teardown: backup=%+v rules=%+v main=%+v", e.runner.v4Routes[homeTable], e.runner.rules, e.runner.v4Routes["main"])
+	}
+}
+
+func TestActivateRefusesAnotherDefaultInTheBackupTable(t *testing.T) {
+	for name, other := range map[string]ipRouteJSON{
+		"foreign, lower metric":  {Dst: "default", Gateway: "10.100.0.9", Dev: "wlan0", Protocol: "static", Metric: 10, Flags: []string{}},
+		"tampered, ours in look": {Dst: "default", Gateway: "10.100.10.99", Dev: testUSB, Protocol: "242", Metric: 50, Flags: []string{"onlink"}},
+		"unreachable":            {Type: "unreachable", Dst: "default", Protocol: "static", Metric: 1024},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newTestEnv(t)
+			e.setHomeNetwork()
+			e.runner.v4Routes[homeTable] = []ipRouteJSON{other}
+			c := e.controller(t)
+			comp, err := c.DiscoverReadyUSB(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			e.runner.calls = nil
+			if _, err := c.Activate(t.Context(), ActivateRequest{Authenticated: true, Companion: comp}); !errors.Is(err, ErrForeignBackupRoute) {
+				t.Fatalf("Activate: %v", err)
+			}
+			for _, call := range e.runner.calls {
+				if strings.Contains(call, "route add") || strings.Contains(call, "route del") || strings.Contains(call, "rule add priority 52") {
+					t.Fatalf("changed routing before refusing: %v", e.runner.calls)
+				}
+			}
+			if !reflect.DeepEqual(e.runner.v4Routes[homeTable], []ipRouteJSON{other}) || len(e.dns.calls) != 0 {
+				t.Fatalf("refusal touched state: backup=%+v dns=%v", e.runner.v4Routes[homeTable], e.dns.calls)
+			}
+			if st, _, _ := c.Status(); st.Pending || st.Active {
+				t.Fatalf("refusal recorded an activation: %+v", st)
+			}
+		})
+	}
+}
+
 func ruleEqual(a, b map[string]any) bool {
 	if len(a) != len(b) {
 		return false
@@ -296,7 +477,7 @@ func TestSyncHomeRoutesFollowsThePrimary(t *testing.T) {
 	// The Wi-Fi's DHCP lease comes back with another router.
 	e.runner.v4Routes["main"][0].Gateway = "10.100.0.254"
 	sync("renewal")
-	if got := e.resolve("10.100.20.5", ""); got != (pick{Dev: "wlan0", Via: "10.100.0.254"}) || len(e.runner.v4Routes[homeTable]) != 4 {
+	if got := e.resolve("10.100.20.5", ""); got != (pick{Dev: "wlan0", Via: "10.100.0.254"}) || len(e.runner.v4Routes[homeTable]) != 5 {
 		t.Fatalf("after renewal: %+v, table %v", got, routes(e.runner.v4Routes))
 	}
 
@@ -335,12 +516,13 @@ func TestSyncHomeRoutesFollowsThePrimary(t *testing.T) {
 	// No connected primary at all: no home routes, rather than routes into a dead link.
 	mustWrite(t, filepath.Join(e.sysRoot, "class/net/wlan0/carrier"), "0\n")
 	sync("no primary")
-	if len(e.runner.v4Routes[homeTable]) != 0 || len(e.runner.v6Routes[homeTable]) != 1 || !e.resolve("2001:db8::1", "").Unreachable {
+	if len(e.runner.v4Routes[homeTable]) != 1 || len(e.runner.v6Routes[homeTable]) != 1 || !e.resolve("2001:db8::1", "").Unreachable ||
+		e.resolve("203.0.113.10", "").Dev != testUSB {
 		t.Fatalf("routes kept on a disconnected primary: v4=%v v6=%v", routes(e.runner.v4Routes), routes(e.runner.v6Routes))
 	}
 	mustWrite(t, filepath.Join(e.sysRoot, "class/net/wlan0/carrier"), "1\n")
 	sync("back")
-	if len(e.runner.v4Routes[homeTable]) != 4 || len(e.runner.v6Routes[homeTable]) != 2 {
+	if len(e.runner.v4Routes[homeTable]) != 5 || len(e.runner.v6Routes[homeTable]) != 2 {
 		t.Fatalf("routes not back: v4=%v v6=%v", routes(e.runner.v4Routes), routes(e.runner.v6Routes))
 	}
 
@@ -355,44 +537,28 @@ func TestSyncHomeRoutesFollowsThePrimary(t *testing.T) {
 }
 
 func TestHomeRoutesFailurePaths(t *testing.T) {
-	t.Run("a missing IPv6 fallback rule stops activation", func(t *testing.T) {
-		e := newTestEnv(t)
-		e.setHomeNetwork()
-		e.runner.fail = map[string]string{"-6 rule add priority 5281": refusedByNet}
-		c := e.controller(t)
-		comp, err := c.DiscoverReadyUSB(t.Context())
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err := c.Activate(t.Context(), ActivateRequest{Authenticated: true, Companion: comp}); err == nil {
-			t.Fatal("activated without the IPv6 fallback rule")
-		}
-		if rulesAt(e.runner.rules6, 5280, 5281) != 0 || rulesAt(e.runner.rules, 5280, 5281) != 0 ||
-			len(e.runner.v6Routes[homeTable]) != 0 || len(e.runner.v4Routes[homeTable]) != 0 ||
-			e.resolve("203.0.113.8", "").Dev != "wlan0" {
-			t.Fatal("partial fallback configuration left behind")
-		}
-	})
-
-	t.Run("a refused rule leaves the table unused and the backup working", func(t *testing.T) {
-		e := newTestEnv(t)
-		e.setHomeNetwork()
-		e.runner.fail = map[string]string{"-4 rule add priority 5280": refusedByNet}
-		c := e.controller(t)
-		if st := e.activate(t, c); !st.Active {
-			t.Fatalf("backup should still activate: %+v", st)
-		}
-		if rulesAt(e.runner.rules, 5280, 5281) != 0 || len(e.runner.v4Routes[homeTable]) != 0 {
-			t.Fatalf("home table in use without the main table first: rules=%+v routes=%+v", e.runner.rules, e.runner.v4Routes[homeTable])
-		}
-		if len(e.runner.v6Routes[homeTable]) != 2 {
-			t.Fatalf("IPv6 should not depend on IPv4's rules: %+v", e.runner.v6Routes[homeTable])
-		}
-		e.runner.fail = nil
-		if err := c.SyncHomeRoutes(t.Context()); err != nil || e.resolve("10.100.20.5", "") != (pick{Dev: "wlan0", Via: "10.100.0.1"}) {
-			t.Fatalf("retry: err=%v pick=%+v", err, e.resolve("10.100.20.5", ""))
-		}
-	})
+	// The backup's defaults work only through these rules, and table 45679 must never come before the main table's
+	// own routes: any refused rule stops the activation and leaves nothing behind.
+	for _, refused := range []string{"-6 rule add priority 5281", "-4 rule add priority 5280", "-4 rule add priority 5281"} {
+		t.Run("a refused rule stops activation: "+refused, func(t *testing.T) {
+			e := newTestEnv(t)
+			e.setHomeNetwork()
+			e.runner.fail = map[string]string{refused: refusedByNet}
+			c := e.controller(t)
+			comp, err := c.DiscoverReadyUSB(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := c.Activate(t.Context(), ActivateRequest{Authenticated: true, Companion: comp}); err == nil {
+				t.Fatal("activated without the rules the backup needs")
+			}
+			if rulesAt(e.runner.rules6, 5280, 5281) != 0 || rulesAt(e.runner.rules, 5280, 5281) != 0 ||
+				len(e.runner.v6Routes[homeTable]) != 0 || len(e.runner.v4Routes[homeTable]) != 0 || len(e.runner.v4Routes["main"]) != 4 ||
+				e.resolve("203.0.113.8", "").Dev != "wlan0" || e.resolve("10.100.0.5", "").Dev != "wlan0" {
+				t.Fatalf("partial configuration left behind: rules=%+v main=%+v", e.runner.rules, e.runner.v4Routes["main"])
+			}
+		})
+	}
 
 	t.Run("a refused route is retried", func(t *testing.T) {
 		e := newTestEnv(t)
@@ -400,14 +566,14 @@ func TestHomeRoutesFailurePaths(t *testing.T) {
 		e.runner.fail = map[string]string{"-4 route add 192.168.0.0/16": refusedByNet}
 		c := e.controller(t)
 		e.activate(t, c)
-		if len(e.runner.v4Routes[homeTable]) != 3 {
+		if len(homeRoutesIn(e.runner.v4Routes[homeTable])) != 3 || e.resolve("203.0.113.8", "").Dev != testUSB {
 			t.Fatalf("other ranges should still be set: %v", homeRoutesIn(e.runner.v4Routes[homeTable]))
 		}
 		if err := c.SyncHomeRoutes(t.Context()); err == nil {
 			t.Fatal("expected the refusal back from SyncHomeRoutes")
 		}
 		e.runner.fail = nil
-		if err := c.SyncHomeRoutes(t.Context()); err != nil || len(e.runner.v4Routes[homeTable]) != 4 {
+		if err := c.SyncHomeRoutes(t.Context()); err != nil || len(homeRoutesIn(e.runner.v4Routes[homeTable])) != 4 {
 			t.Fatalf("retry: err=%v routes=%v", err, homeRoutesIn(e.runner.v4Routes[homeTable]))
 		}
 	})
@@ -447,7 +613,7 @@ func TestHomeRoutesFailurePaths(t *testing.T) {
 		}
 		e.runner.fail = nil
 		rep, err := c.CleanupStaleState(t.Context())
-		if err != nil || rep.RemovedIPv4Routes != 1 || rep.RemovedHomeRoutes != 5 || rep.RemovedPolicyRules != 4 {
+		if err != nil || rep.RemovedIPv4Routes != 2 || rep.RemovedHomeRoutes != 5 || rep.RemovedPolicyRules != 4 {
 			t.Fatalf("retry: rep=%+v err=%v", rep, err)
 		}
 		if len(e.runner.v4Routes[homeTable]) != 0 || len(e.runner.v6Routes[homeTable]) != 0 ||
@@ -495,7 +661,8 @@ func TestHomeRoutesFailurePaths(t *testing.T) {
 				mustWrite(t, e.state, "{truncated")
 			}
 			rep, err := c.CleanupStaleState(t.Context())
-			if err != nil || rep.RemovedHomeRoutes != 5 || len(e.runner.v6Routes[homeTable]) != 0 ||
+			if err != nil || rep.RemovedHomeRoutes != 5 || rep.RemovedIPv4Routes != 2 || len(e.runner.v6Routes[homeTable]) != 0 ||
+				len(e.runner.v4Routes[homeTable]) != 1 || len(e.runner.v4Routes["main"]) != 4 ||
 				!slices.Equal(homeRoutesIn(e.runner.v4Routes[homeTable]), homeRoutesIn([]ipRouteJSON{foreignRoute})) ||
 				rulesAt(e.runner.rules, 5280, 5281) != 2 || rulesAt(e.runner.rules6, 5280, 5281) != 0 {
 				t.Fatalf("%s state: rep=%+v err=%v table=%+v rules=%+v", state, rep, err, e.runner.v4Routes[homeTable], e.runner.rules)
@@ -508,7 +675,7 @@ func TestHomeRoutesFailurePaths(t *testing.T) {
 		e.setHomeNetwork()
 		e.runner.ipv6Disabled = true
 		c := e.controller(t)
-		if st := e.activate(t, c); st.IPv6Suppressed || len(e.runner.v4Routes[homeTable]) != 4 {
+		if st := e.activate(t, c); st.IPv6Suppressed || len(homeRoutesIn(e.runner.v4Routes[homeTable])) != 4 || e.resolve("203.0.113.8", "").Dev != testUSB {
 			t.Fatalf("IPv4 home routes without IPv6: st=%+v routes=%v", st, homeRoutesIn(e.runner.v4Routes[homeTable]))
 		}
 		if err := c.SyncHomeRoutes(t.Context()); err != nil {

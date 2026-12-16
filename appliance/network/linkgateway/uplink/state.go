@@ -108,19 +108,24 @@ func (c *Controller) teardown(ctx context.Context, keepUSBRule bool) (CleanupRep
 		}
 	}
 
-	// 2. Remove owned IPv4 backup default route from main by exact match ONLY (never flush).
+	// 2. Remove owned IPv4 backup default routes from table 45679 and main by exact match ONLY (never flush).
 	errsBeforeDefaults := len(errs)
-	if v4Routes, err := c.routes.listDefaultRoutes(ctx, "-4", "main"); err != nil {
-		errs = append(errs, fmt.Errorf("list ipv4 routes: %w", err))
-	} else if validState {
-		if st.IPv4Route != nil && hasMatchingIPv4(v4Routes, *st.IPv4Route) {
-			if removed, err := c.routes.mutateIPv4Default(ctx, "del", *st.IPv4Route); err != nil {
-				errs = append(errs, fmt.Errorf("remove ipv4 backup route: %w", err))
-			} else if removed {
-				report.RemovedIPv4Routes++
-			}
+	for _, table := range []string{strconv.Itoa(homeRouteTable), "main"} {
+		v4Routes, err := c.routes.listDefaultRoutes(ctx, "-4", table)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("list ipv4 routes in table %s: %w", table, err))
+			continue
 		}
-	} else {
+		if validState {
+			if st.IPv4Route != nil && hasMatchingIPv4(v4Routes, *st.IPv4Route) {
+				if removed, err := c.routes.mutateIPv4Default(ctx, "del", *st.IPv4Route, table); err != nil {
+					errs = append(errs, fmt.Errorf("remove ipv4 backup route: %w", err))
+				} else if removed {
+					report.RemovedIPv4Routes++
+				}
+			}
+			continue
+		}
 		protoStr := strconv.Itoa(c.cfg.RouteProtocol)
 		for _, r := range v4Routes {
 			if r.Dst != "default" || (r.Type != "" && r.Type != "unicast") ||
@@ -144,7 +149,7 @@ func (c *Controller) teardown(ctx context.Context, keepUSBRule bool) (CleanupRep
 			}
 			if removed, err := c.routes.mutateIPv4Default(ctx, "del", InstalledIPv4Route{
 				Dev: r.Dev, Gateway: gw, PrefSrc: prefSrc, Metric: r.Metric, Protocol: c.cfg.RouteProtocol, Onlink: true,
-			}); err != nil {
+			}, table); err != nil {
 				errs = append(errs, fmt.Errorf("remove orphaned ipv4 backup route: %w", err))
 			} else if removed {
 				report.RemovedIPv4Routes++
@@ -172,7 +177,8 @@ func (c *Controller) teardown(ctx context.Context, keepUSBRule bool) (CleanupRep
 	}
 
 	// 4. Remove the home rules and routes (table 45679, rules 5280-5281), found by their protocol, once no backup
-	// default route is left: until then they keep private traffic off the phone.
+	// default route is left: until then they keep private traffic off the phone and the main table's own routes
+	// ahead of the backup.
 	if len(errs) == errsBeforeDefaults {
 		routes, rules, err := c.syncHomeRoutes(ctx, false, false)
 		report.RemovedHomeRoutes += routes
