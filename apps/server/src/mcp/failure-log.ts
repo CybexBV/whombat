@@ -9,6 +9,7 @@ const KIND_ONLY_TOOLS: ReadonlySet<string> = new Set<string>([
   ...FINANCE_TOOL_NAMES,
   // A project's words are the person's plans.
   ...PROJECT_TOOL_NAMES,
+  'project_memory_update',
 ]);
 
 /** `financeTurn`: the call is a Finance turn's, whose every tool may hold the owner's books (`mcp/finance-turn.ts`). */

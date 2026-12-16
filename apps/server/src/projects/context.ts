@@ -13,6 +13,7 @@ import {
   withProjectOverrides,
 } from '@whombat/core';
 import { and, desc, eq, inArray, isNotNull, isNull } from 'drizzle-orm';
+import { projectMemoryForWork } from '../code-projects/memory-context';
 import { overridesByT3 } from '../code-projects/settings-overrides';
 import type { Db } from '../db/client';
 import {
@@ -23,6 +24,7 @@ import {
   projectLaunches,
   projects,
 } from '../db/schema/index';
+import { promptOptionsOf } from '../domain/agent-brief';
 import { loadSoftware } from '../software/setup';
 import { cardMilestone } from './card';
 import { workOf } from './live';
@@ -327,6 +329,30 @@ export async function projectOfTurn(
   return project
     ? projectContext(db, project, dispatch.trigger === 'project' ? dispatch.id : undefined)
     : null;
+}
+
+/** A new /code prompt names its destination even before the project has a brief. */
+export async function projectMemoryOfTurn(
+  db: Db,
+  turn: {
+    burrowId: string;
+    conversationId: string;
+    threadRootId: string | null;
+    agentId: string;
+    messageId: string | null;
+  },
+): Promise<string | null> {
+  const prompt = turn.messageId
+    ? await promptOptionsOf(db, turn.burrowId, turn.messageId, turn.agentId)
+    : null;
+  if (prompt)
+    return projectMemoryForWork(db, {
+      burrowId: turn.burrowId,
+      connectionId: prompt.connectionId,
+      t3ProjectId: prompt.projectId,
+    });
+  const project = await projectOfChatThread(db, turn.burrowId, turn.conversationId, turn.threadRootId);
+  return project ? projectMemoryForWork(db, project) : null;
 }
 
 /** The project that just ended in a thread, when this turn is the wake for its closing word. */

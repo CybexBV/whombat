@@ -28,7 +28,9 @@ import { iso } from '../lib/time';
 import { type OpenProjectBrief, openProjectsWhere } from '../projects/reads';
 import { type ConversationRow, loadConversationRow } from '../read/conversations';
 import { loadAgentRow, loadPrincipalRow, shortName } from '../read/principals';
+import type { DispatchRow } from '../runtime/context';
 import type { Services } from '../services';
+import { projectMemoryContext, projectMemorySource } from './memory-context';
 import { todayOf } from './numbers';
 import { settledCount } from './settle-line';
 import { type CodeProjectRow, codeProjectRow } from './store';
@@ -255,14 +257,14 @@ async function handedTitles(db: Db, codeProjectId: string): Promise<string[]> {
 export async function projectChatTopic(
   services: Services,
   conversation: ConversationRow,
-  opts: { now: Date; timeZone: string | null },
+  opts: { now: Date; timeZone: string | null; turn: DispatchRow; ownerTurn: boolean },
 ): Promise<string | null> {
   if (!isProjectChat(conversation)) return null;
   const db = services.db;
   const project = await codeProjectOfChat(db, conversation);
   if (!project) return null;
   const window = dayWindowOf(opts.now, opts.timeZone);
-  const [person, open, handed, today] = await Promise.all([
+  const [person, open, handed, today, memorySource] = await Promise.all([
     conversation.dmPersonId ? loadPrincipalRow(db, conversation.dmPersonId) : undefined,
     openProjectsWhere(db, project.burrowId, { t3ProjectId: project.t3ProjectId }, TOPIC_NAMES_MAX * 4),
     handedTitles(db, project.id),
@@ -283,6 +285,9 @@ export async function projectChatTopic(
         ))(),
       NUMBERS_WAIT_MS,
     ),
+    opts.ownerTurn && opts.turn.conversationId === project.chatConversationId
+      ? projectMemorySource(db, opts.turn)
+      : null,
   ]);
   const who = person ? shortName(person) : 'your person';
   const ideas = open.filter((p) => p.conversationId === conversation.id && ideaOf(p));
@@ -301,5 +306,14 @@ export async function projectChatTopic(
     ...(today ? [numbersLine(today)] : []),
     `Asked how it goes, answer from this in a few plain lines. A job, a change to its code, runs as a project in its own thread on this T3 Code project, as in Chat. An idea stays a discussion until ${who} says go: keep it as a project in its interview (project_start) so it shows under Ideas, talk it through, and draft its roadmap once it is clear; its Go ahead is theirs, and nothing is built before it.`,
   ];
+  if (opts.ownerTurn && conversation.id === project.chatConversationId) {
+    const management = memorySource ? memorySource.project.management : project.management;
+    const memory = projectMemoryContext(management);
+    if (memory) lines.push(memory);
+    if (memorySource)
+      lines.push(
+        `Project memory revision ${management?.revision ?? 0}. If the owner’s message that started this turn states something lasting about the project’s purpose, audience, priorities, decisions or what they ruled out, save the relevant phrase with project_memory_update. Use their exact words before handing off any work. Skip proposals, one-off tasks, quotes, code, attachments, secrets and anything learned from other sources. To correct an entry, give only the line they explicitly corrected. If the revision changed, leave the newer memory in place. Saving memory is separate from making or approving work.`,
+      );
+  }
   return lines.join('\n');
 }

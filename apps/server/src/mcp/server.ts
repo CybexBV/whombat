@@ -51,6 +51,7 @@ import { assessesInTurn, NOT_AN_ASSESSMENT } from '../automations/assessment';
 import { NOT_PROPOSING_ACTIONS, proposesInTurn } from '../automations/proposed-actions';
 import { HANDED_TURN_ENDED } from '../automations/turn-waits';
 import { CODE_KINDS_TOOL_REFUSED, NOT_A_KINDS_TURN } from '../code-projects/kinds';
+import { projectMemorySource } from '../code-projects/memory-context';
 import { seesActiveConnection } from '../connections/context';
 import { personalAccess, usableServices } from '../connectors/access';
 import { connectionsForAgent } from '../connectors/lookup';
@@ -380,6 +381,10 @@ function turnFacts(
     const row = await dispatch();
     return !!row && row.agentId === agentId && row.finance;
   });
+  const projectMemory = once(async () => {
+    const row = await dispatch();
+    return !!row && row.agentId === agentId && (await projectMemorySource(db, row)) !== null;
+  });
   return {
     dispatch,
     account,
@@ -401,8 +406,16 @@ function turnFacts(
       const assessing = await assessment();
       if (assessing) return assessing.map((name) => toolEntry(name));
       // The pure selection (`servedTools`, mcp/served.ts; turn-efficiency.md TE-05), then the Vault's.
-      const [selection, vaultTools] = await Promise.all([loadSelection(load), vault()]);
-      return [...servedTools(selection), ...vaultTools];
+      const [selection, vaultTools, canKeepMemory] = await Promise.all([
+        loadSelection(load),
+        vault(),
+        projectMemory(),
+      ]);
+      return [
+        ...servedTools(selection),
+        ...(canKeepMemory ? [toolEntry('project_memory_update')] : []),
+        ...vaultTools,
+      ];
     },
     /** Whether the served list has `name`, reading only what the rules need for it. */
     async serves(name: McpToolName): Promise<boolean> {
@@ -410,6 +423,7 @@ function turnFacts(
       if (topic) return (topic === 'rule' || topic === 'control') && name === 'post_card';
       const assessing = await assessment();
       if (assessing) return assessing.includes(name);
+      if (name === 'project_memory_update') return projectMemory();
       if ((VAULT_SELF_SERVE_TOOL_NAMES as readonly string[]).includes(name))
         return (await vault()).some((tool) => tool.name === name);
       return servesToolLazily(name, load);

@@ -37,7 +37,7 @@ import { browserContextFor, turnLoginsFor } from '../browser/context';
 import { changeWindowOf } from '../care/window';
 import { channelsHiddenInTurn } from '../channels/access';
 import { turnTopic } from '../chats/read';
-import { readsRoomWindow } from '../chats/rooms';
+import { chatRoomOf, readsRoomWindow } from '../chats/rooms';
 import { turnRuntimeOf } from '../chats/runtime-rules';
 import { providerModels } from '../chats/thread-runtime';
 import { projectChatTopic } from '../code-projects/chat';
@@ -81,7 +81,7 @@ import {
   turnReadsAsMember,
 } from '../members/approval-view';
 import { agentNotesText } from '../memory/notes';
-import { projectOfTurn } from '../projects/context';
+import { projectMemoryOfTurn, projectOfTurn } from '../projects/context';
 import { loadConversationRow } from '../read/conversations';
 import { hydrateMessageCandidates, loadMessage, type MessageCandidate } from '../read/messages';
 import {
@@ -666,11 +666,25 @@ export async function buildDispatchContext(
     // Chat whose it is and what the thread is about, a project chat its code project in a few lines; for the agent only.
     outside
       ? null
-      : side(
-          async () =>
-            (await projectChatTopic(services, conversation, { now, timeZone: burrowRow.timeZone })) ??
-            turnTopic(db, conversation, row.threadRootId),
-        ),
+      : side(async () => {
+          const ownerTurn =
+            !!person &&
+            person.id === conversation.dmPersonId &&
+            !row.capped &&
+            !financeTurn &&
+            (!row.askedById || row.askedById === person.id);
+          const projectChat = await projectChatTopic(services, conversation, {
+            now,
+            timeZone: burrowRow.timeZone,
+            turn: row,
+            ownerTurn,
+          });
+          if (projectChat) return projectChat;
+          const topic = await turnTopic(db, conversation, row.threadRootId);
+          const memory =
+            ownerTurn && chatRoomOf(conversation) === 'chat' ? await projectMemoryOfTurn(db, row) : null;
+          return memory ? [topic, memory].filter(Boolean).join('\n') : topic;
+        }),
     outside
       ? ({ type: 'chat', id: conversation.id } as const)
       : side(async () => linkOfConversation(db, conversation)),
