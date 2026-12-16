@@ -844,6 +844,11 @@ export const HaDashboardsRecommended = z.object({
   yours: HaDashboardPath.nullable(),
   home: HaDashboardPath.nullable(),
   matched: z.array(HaDashboardPath).max(HA_DASHBOARDS_MAX),
+  /** Unambiguous, nonempty copies the asker may open, by source path. A title alone never identifies one. */
+  copies: z
+    .array(z.object({ path: HaDashboardPath, id: DashboardId }))
+    .max(HA_DASHBOARDS_MAX)
+    .optional(),
   files: z.boolean(),
 });
 export type HaDashboardsRecommended = z.infer<typeof HaDashboardsRecommended>;

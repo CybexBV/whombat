@@ -18,6 +18,9 @@ Assistant before they switch it off.
   each once and in path order. It never says whose. Each names a dashboard the answer lists; a page that isn't a
   dashboard (Energy, Map) is none. `files` says whether the choices came from Home Assistant's folder (everyone's) or only
   from the Home box's connection (Home Assistant's own and its user's).
+- `recommended.copies` links a source path to its only visible, populated copy. The app can reuse that
+  dashboard even after a rename. Duplicate titles never decide which dashboard opens. At 2.22, `broughtIn`
+  only counts copies the person can still see.
 - `dashboards.bringIn` takes `startFor`: `me` makes the copy the asker's start, as `dashboards.start.set` would;
   `matched` (a shared copy only, else `invalid_input`) makes it the start of everyone whose Home Assistant opens it
   first and who has chosen no start here, the asker among them. The answer's `start` is the asker's own start after the
