@@ -126,6 +126,21 @@ func readTrim(p string) string {
 
 func exists(p string) bool { _, err := os.Lstat(p); return err == nil }
 
+// physicalPrimary reports whether iface is a present physical Ethernet or Wi-Fi
+// interface and not a USB-tethered phone.
+func (g *Guard) physicalPrimary(iface string) bool {
+	if !validIfaceName(iface) {
+		return false
+	}
+	d := g.sys("class", "net", iface)
+	if readTrim(filepath.Join(d, "type")) != "1" || !exists(filepath.Join(d, "device")) ||
+		exists(filepath.Join(d, "bridge")) || exists(filepath.Join(d, "tun_flags")) ||
+		netconfig.PixelUSB(d) {
+		return false
+	}
+	return true
+}
+
 // Wired lists the wired interfaces: Ethernet (type 1) with a device behind it (not a bridge, veth or tunnel) and not
 // Wi-Fi. Plugged: carrier (also while the cable is switched off, which keeps the link up without an address).
 // Connected: carrier and an address.

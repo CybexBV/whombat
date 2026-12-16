@@ -344,7 +344,9 @@ func (g *Guard) stepWifi(ctx context.Context) (time.Duration, error) {
 			return 0, g.putWifi(s)
 		}
 		cctx, cancel := context.WithTimeout(ctx, 10*time.Second)
-		err := g.confirmConnection(cctx)
+		err := g.confirmConnectionWith(cctx, func(rctx context.Context) ([]string, error) {
+			return g.wifiConfirmTargets(rctx, s)
+		})
 		cancel()
 		if err != nil {
 			return 5 * time.Second, nil
@@ -396,4 +398,37 @@ func (g *Guard) applyWifi(ctx context.Context, s *WifiState) (time.Duration, err
 	}
 	s.Phase, s.Deadline = PhaseConfirming, g.now().Add(time.Duration(s.ConfirmSec)*time.Second)
 	return time.Second, g.putWifi(s)
+}
+
+func (g *Guard) wifiConfirmTargets(ctx context.Context, s *WifiState) ([]string, error) {
+	if s.Kind == protocol.NetworkChangeKindForget {
+		targets := g.wiredConnectedNames()
+		hctx, cancel := context.WithTimeout(ctx, min(stateHelperWait, remainingTimeout(ctx)))
+		ws, err := g.wifiStatus(hctx)
+		cancel()
+		if err == nil && ws != nil && ws.Interface != "" && ws.Connected != nil &&
+			(ws.State == "connected" || ws.State == "roaming") {
+			targets = append(targets, ws.Interface)
+		}
+		if len(targets) == 0 {
+			if err != nil {
+				return nil, err
+			}
+			return nil, errors.New("no connected physical interface to confirm forget")
+		}
+		return targets, nil
+	}
+	hctx, cancel := context.WithTimeout(ctx, min(stateHelperWait, remainingTimeout(ctx)))
+	ws, err := g.wifiStatus(hctx)
+	cancel()
+	if err != nil {
+		return nil, err
+	}
+	if ws == nil || ws.Interface == "" {
+		return nil, ErrNoWifi
+	}
+	if ws.Connected == nil || (ws.State != "connected" && ws.State != "roaming") || ws.Connected.SSID != s.SSID {
+		return nil, ErrNotConnected
+	}
+	return []string{ws.Interface}, nil
 }
