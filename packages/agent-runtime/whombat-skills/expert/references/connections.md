@@ -26,6 +26,14 @@ it in their chats, and Whombat watches it and gives it a page.
   router’s or printer’s admin page) comes into your browser while the Vault may reach that address: the home network
   list in the Vault, or “Agents may reach your local network”.
 - Find My is a connection that reads the Find My app on one of their Macs, which must be one of Whombat’s servers.
+- Link Gateway connects a dedicated Pixel plugged into the box by USB. The person turns on USB tethering
+  and Whombat over USB in Link Gateway, then enters the code in Connections. Never ask for it in chat.
+  The connection shows the battery, mobile signal and whether calls and texts are ready. It gives you
+  no access to messages or call history. Phone maintenance waits for an idle line.
+- Mobile backup is optional and applies only to the box. It can start after a minute without internet and
+  ends after three minutes of stable service. Check the monthly limit and whether the Pixel is sharing
+  mobile data. If it’s sharing Wi-Fi, the cable can work while the backup is unavailable. Automatic large
+  downloads and scheduled network backups wait while the box uses mobile data.
 - Devices on the home network that speak Modbus or a local JSON API (a solar inverter, a charger) can become
   connections through a device skill you write from the manual.
 - Victron has two connections: the GX with everything behind it, and the EV Charging Station itself, which can sit

@@ -193,6 +193,13 @@ Part of [the architecture](../../ARCHITECTURE.md): how Whombat works today.
   address and credentials (`callTarget`), a service the entity's domain or features don't offer is refused, and a
   lock or alarm that needs a code is left to Home Assistant. Smart home triggers follow its entities on one live
   socket per connection (automations.md).
+- **Link Gateway** (`link_gateway`) connects one phone through the box's USB port. The owner enters the
+  code from the phone in the sealed sign-in field. The server verifies the pairing through a local socket,
+  keeps the credential in the connection and renews the network service's in-memory lease every two minutes.
+  The phone authenticates each exchange separately from its call server. Its status covers device health,
+  calls and texts being ready, and the USB tether's actual upstream. The phone enforces idle-only maintenance
+  and protects an active mobile connection. The [protocol](../link-gateway-protocol.md) limits the available
+  operations and excludes messages, phone numbers and device identifiers.
 - **Shared devices** (`@whombat/core/devices`). Whombat and Home use the same Modbus register codec, read planner
   and JSON pointer reader. Whombat groups nearby reads. Home requests only contiguous registers. The device library
   supplies Home's Shelly and HomeWizard decoders, meter timestamps and colour conversions. Home assigns the same
