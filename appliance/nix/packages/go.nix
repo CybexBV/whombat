@@ -151,7 +151,7 @@ in
   };
   whombat-backup = mk {
     pname = "whombat-backup";
-    dirs = [ "backup" ];
+    dirs = [ "backup" "helper/pkg/metered" ];
     subPackages = [
       "backup/cmd/whombat-backup"
       "backup/cmd/whombat-backup-snapd"

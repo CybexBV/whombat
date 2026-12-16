@@ -7,6 +7,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/CybexBV/whombat/appliance/helper/pkg/metered"
 )
 
 // gatedCheck answers ok once released.
@@ -71,11 +73,12 @@ func TestAQuestionAfterANetworkChangeDoesntWaitForTheOldCheck(t *testing.T) {
 func TestMobileRouteCannotConfirmNetworkChange(t *testing.T) {
 	c := gatedCheck{release: make(chan struct{})}
 	close(c.release)
-	g := &Guard{Check: c, MeteredFile: filepath.Join(t.TempDir(), "metered")}
+	path := filepath.Join(t.TempDir(), "metered")
+	g := &Guard{Check: c, Metered: metered.Marker(path)}
 	if err := g.confirmConnection(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(g.MeteredFile, nil, 0600); err != nil {
+	if err := os.WriteFile(path, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if g.confirmConnection(t.Context()) == nil || !g.CheckOnline(t.Context(), time.Second) {

@@ -14,6 +14,16 @@ Home checks its own signed update channel. Its HTTPS update permission is separa
 The two updaters keep different root formats. Both exercise rejection of the other product's public test
 root in their verifier tests. Rollback uses each installation's boot counter and known-good generation.
 
+## Transfers over mobile backup
+
+While [Link Gateway](../decisions/link-gateway.md) carries the box's internet traffic, the appliance
+marks the connection as metered in `/run/whombat-link-gateway/metered`. The update manager holds
+release downloads and automatic AI client downloads. Network backups, offsite copies and weekly
+network restore checks stay due. A pause preserves the last attempt's result and retry schedule.
+This includes network storage on the LAN, since the destination alone cannot identify its route.
+Backups to the box or an attached disk, manual backups, migration checkpoints and recovery remain
+available. The normal timers resume work after the mobile route goes away.
+
 ## Updates
 
 - **Ask before updating** (`managed/update-ask.ts`, [ask-before-updating.md](../decisions/ask-before-updating.md)):

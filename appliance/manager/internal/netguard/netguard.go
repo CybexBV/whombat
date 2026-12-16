@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/CybexBV/whombat/appliance/helper/pkg/atomicfile"
+	"github.com/CybexBV/whombat/appliance/helper/pkg/metered"
 	"github.com/CybexBV/whombat/appliance/helper/pkg/netconfig"
 	"github.com/CybexBV/whombat/appliance/helper/pkg/proto"
 )
@@ -63,10 +64,9 @@ type Guard struct {
 	StateDir      string
 	Helper        Helper
 	Check         Checker
-	// MeteredFile marks a temporary mobile route. Empty uses the appliance path.
-	MeteredFile string
-	Lock        Locker
-	Now         func() time.Time
+	Metered       metered.Marker
+	Lock          Locker
+	Now           func() time.Time
 	// Sys is the sysfs root ("" is /sys): the wired interfaces, rfkill and Wi-Fi cards without a driver.
 	Sys string
 	// Addr returns an interface's address ("" none); nil is InterfaceAddress. Prefix returns the prefix length of that
@@ -244,17 +244,13 @@ func (g *Guard) stepWired(ctx context.Context) (time.Duration, error) {
 // Reaching the update service through the phone must never keep a broken
 // network change. Check both ends of the dial in case the route changed.
 func (g *Guard) confirmConnection(ctx context.Context) error {
-	path := g.MeteredFile
-	if path == "" {
-		path = "/run/whombat-link-gateway/metered"
-	}
-	if exists(path) {
-		return errors.New("mobile backup in use")
+	if g.Metered.Active() {
+		return metered.ErrPaused
 	}
 	err := g.Check.Check(ctx)
 	g.noteOnline(err == nil)
-	if exists(path) {
-		return errors.New("mobile backup in use")
+	if g.Metered.Active() {
+		return metered.ErrPaused
 	}
 	return err
 }
