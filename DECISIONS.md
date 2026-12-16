@@ -458,6 +458,7 @@ decision gets a row in the section it belongs to.
 | HOM-279 | Owners and admins build routines on the Home box with Home API 2.21’s typed templates, helpers, event permissions and dry runs; a rule made there starts off. (`home.md`) |
 | HOM-280 | From Home API 2.21 only the owner may name the Home Assistant component a build learns from, by its name alone. (`home.md`) |
 | HOM-281 | From Home API 2.21 the owner repairs a connector built on the Home box and restores a known-good version, signed again under a higher number. (`home.md`) |
+| HOM-282 | Restore familiar Home Assistant dashboards before review and show what still needs Home Assistant. Only the owner can enable temporary light controls. (`home.md`) |
 
 ## Conversations and behaviour
 

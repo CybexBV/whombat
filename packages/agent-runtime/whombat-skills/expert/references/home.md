@@ -127,8 +127,8 @@ the combined installer with `--keep-guests`.
   switch on the device page.
 - From Home 2.1 the Home box runs automations itself: Home → Automations lists each as a plain sentence, grouped by
   whole home, several rooms and room, with its switch (owners and admins), when it last ran and why, and where it
-  stands with Home Assistant. Switching one on switches Home Assistant's own version off at the same moment; switching
-  it off hands it back. Deleting one (its page, the only thing that asks first) hands it back too.
+  stands with Home Assistant. Home asks Home Assistant to switch its own version off when Home takes over.
+  Switching it off hands it back. Deleting one (its page, the only thing that asks first) hands it back too.
   An automation's page lists what each run sent and how each went. A scene that came from Home Assistant never opens
   or closes a door, gate, lock or valve, so when an automation runs one, Home leaves that step out: from Home 2.17 the
   page says “left out” beside it with that reason, and the run reads “Partly done: Home left out the gate.”
@@ -246,15 +246,22 @@ the combined installer with `--keep-guests`.
   safety item since it was made waits instead of failing: Home shows it as a safety item and says so, the owner accepts
   it on its own, and an admin sees that it needs the owner), Rooms and devices (check each guess, move a device to its
   room), then Shadow or Take over.
-  Shadow only listens: Home reads every device and sends nothing, control rests, and each day gets a score against what
-  Home Assistant did. After seven good days in a row Home offers Take over; it never takes over by itself. Take over
-  goes in stages: control (the owner's), then automations and scenes room by room, then the energy manager. Each
-  finished step has Hand back, and Hand back everything returns Home Assistant to how it ran and Home to listening.
-  From 2.14 each rule from Home Assistant waits until Home has seen it do what Home Assistant did (its check: waiting,
-  matched, different or can't check); rules from one Home Assistant automation take over together, and only the owner
-  can take one over anyway. A rule the apps can't show in full says “Can't be changed here”: it can be switched on or
-  off or removed, not edited.
+  On current boxes Shadow pauses control and sends nothing. There is no score or waiting period. Older boxes may
+  still show a week of comparisons. Take over starts only when someone chooses it. The owner takes control first.
+  Then come automations and scenes by room, then energy. Each stage has Hand back. Check the result in Home
+  Assistant if it did not confirm the change. Two copies of a routine could still be running.
   Nothing is ever deleted in Home Assistant. Later keeps the person's place.
+
+- From Home 2.22 the person can add the configuration folder over SSH to the live import. This can recover
+  settings such as each person's usual start page. If the two sources don't match, check the selected server
+  or continue with just the live connection. Never ask anyone to paste a key or token into chat.
+- They can open a copy of their familiar dashboard before reviewing devices, ask for layout help or start fresh.
+  Restricted views stay out of shared copies. A custom card may have no equivalent. Check what the copy left out
+  before relying on it. Send details or a screenshot for help only after the person agrees.
+- When asked whether it's safe to turn Home Assistant off, check the move's list of dependencies and what still
+  needs attention. A copied tile and an old reading don't prove that a device works independently. The owner can
+  temporarily enable individual taps for supported lights through Home Assistant. These stop working if it goes
+  offline. Pause and Shadow stop those taps too. An unconfirmed tap may have worked, so check before trying again.
 
 ## Asking a Whombat about Home
 
@@ -311,8 +318,8 @@ and its AI provider receives it. Only the preview goes there. Never ask for a pa
 - “An automation didn't run” → its row's line says why: what didn't hold (“the window was open”), that control was
   paused, or that a device didn't answer. A note under it says what keeps it from working (a device gone, Home doesn't
   know where the home is for the sun, Home Assistant didn't take its version back).
-- “It won't switch on: Home Assistant's version couldn't be switched off” → Home Assistant didn't answer; it stays off
-  until it does. Try again later.
+- “It won't switch on: Home Assistant's version couldn't be switched off” → check whether Home Assistant
+  is reachable and which copy is currently on before trying again.
 - “I get no messages from the Home box” → its own Link is off (Settings says so; the owner turns it on), the phone or
   browser is off in Phone messages, the kind of message is switched off there, or the phone's own settings block
   Whombat's notifications (Open settings).
@@ -330,7 +337,7 @@ and its AI provider receives it. Only the preview goes there. Never ask for a pa
 - “A light won't switch from Home” → control is paused (the card in Home says by whom; the owner turns Control back on
   in the Home box's Settings), the Home box can't be reached, or the row says “Doesn't answer” or “Not confirmed”: the
   device didn't report back.
-- “Controls are greyed and it says Paused for Shadow” → Home is listening to Home Assistant. Take over (or the Control
+- “Controls are greyed and it says Paused for Shadow” → Home has paused control. Take over (or the Control
   switch, its first step) gives control to Home; until then Home Assistant runs the home.
 - “Home Assistant won't connect during migration” → check the URL is reachable from the Home box on the home network and
   that the long-lived access token belongs to a Home Assistant administrator account.

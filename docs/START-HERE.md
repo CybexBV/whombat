@@ -32,6 +32,7 @@ behind the code around it. `docs/decisions/README.md` says which decision file c
 | Finance (the owner's books) | [finance.md](architecture/finance.md), `finance.md` |
 | What Whombat watches, looks, incidents | [watching.md](architecture/watching.md), `watch-defaults.md`, `monitoring.md`, `look-research.md` |
 | Chat, the Inbox, Home, search, files, Feedback, shared links | [server-features.md](architecture/server-features.md), `chat-channel.md`, `inbox.md`, `needs-you-list.md`, guide [feedback.md](feedback.md) |
+| Moving from Home Assistant to Whombat Home | [Home API move](contracts/home-move-in.md), [apps](architecture/apps.md), [Home decisions](decisions/home.md) |
 | The desk screen | [box-and-sessions.md](architecture/box-and-sessions.md) (“The desk screen”), `desk-display.md` |
 | The web and phone apps, screens and copy | [apps.md](architecture/apps.md), the spec [design-handoff/README.md](design-handoff/README.md), [app/README.md](app/README.md), [apps/mobile/README.md](../apps/mobile/README.md), `docs/app/decisions/` |
 | Languages (English and Dutch) | [apps.md](architecture/apps.md) (“Languages”), `i18n.md` |
