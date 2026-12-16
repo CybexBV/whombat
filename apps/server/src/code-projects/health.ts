@@ -5,7 +5,12 @@ import { isCardStalled, isThreadStalled } from './insights';
 import type { CodeProjectRow } from './store';
 
 /** Don't fetch every project page just to find blocked ideas, or treat a long-finished idea as blocked. */
-export async function waitingProjects(db: Db, burrowId: string, rows: readonly CodeProjectRow[]) {
+export async function waitingProjects(
+  db: Db,
+  burrowId: string,
+  personId: string,
+  rows: readonly CodeProjectRow[],
+) {
   const relevant = rows.flatMap((row) =>
     (row.management?.items ?? []).flatMap((item) =>
       (item.lane === 'next' || item.lane === 'now') && item.dependsOn?.length
@@ -14,7 +19,7 @@ export async function waitingProjects(db: Db, burrowId: string, rows: readonly C
     ),
   );
   const ids = new Set(relevant.flatMap((r) => [r.idea, ...r.needs]));
-  const states = await roadmapStates(db, burrowId, [...ids]);
+  const states = await roadmapStates(db, burrowId, personId, [...ids]);
   const waiting = new Set<string>();
   for (const { id, chat, idea, needs } of relevant) {
     const current = states.get(idea);

@@ -10,7 +10,8 @@ import { defineCommand } from '../commit/types';
 import type { Db } from '../db/client';
 import type { CodeProjectRow } from '../db/schema/index';
 import { isThePerson, thePerson } from '../domain/the-person';
-import { badRequest, forbidden } from '../lib/errors';
+import { burrowLocale } from '../i18n/locale';
+import { forbidden } from '../lib/errors';
 import { iso } from '../lib/time';
 import {
   isLiveManagementProject,
@@ -21,12 +22,7 @@ import {
 } from '../projects/dependencies';
 import { roadmapFingerprints } from '../projects/queued';
 import { type OpenProjectBrief, openProjectsWhere } from '../projects/reads';
-import {
-  assertValidDependencyEdit,
-  DUPLICATE_DEPENDENCY,
-  SELF_DEPENDENCY,
-  sameDependsOn,
-} from './dependencies';
+import { assertValidDependencyEdit, sameDependsOn } from './dependencies';
 import { changeProjectMemory, effectiveQueue, emptyManagement, locked, stale, write } from './management';
 import { queueApproval } from './queue';
 
@@ -184,8 +180,6 @@ export const manageProject = defineCommand({
         });
         let updated: Item[];
         if (body.action === 'dependencies') {
-          if (new Set(body.dependsOn).size !== body.dependsOn.length) throw badRequest(DUPLICATE_DEPENDENCY);
-          if (body.dependsOn.includes(body.projectId)) throw badRequest(SELF_DEPENDENCY);
           const target = lookup.get(body.projectId);
           if (
             !target ||
@@ -203,26 +197,23 @@ export const manageProject = defineCommand({
             if (!isOpenDependencyTarget(dep) && !existingDeps.has(depId)) return stale(ctx);
           }
           const liveItems = [...visibleItems, ...preserved];
-          assertValidDependencyEdit(liveItems, body.projectId, body.dependsOn);
+          assertValidDependencyEdit(
+            liveItems,
+            body.projectId,
+            body.dependsOn,
+            await burrowLocale(ctx.services, ctx.burrow.id),
+          );
           const changed = !sameDependsOn(existing?.dependsOn, body.dependsOn);
-          const nextItem: Item = existing
-            ? (() => {
-                const { dependsOn: _prev, ...rest } = existing;
-                return {
-                  ...rest,
-                  approval: changed ? null : existing.approval,
-                  ...(body.dependsOn.length ? { dependsOn: [...body.dependsOn] } : {}),
-                };
-              })()
-            : {
-                projectId: body.projectId,
-                lane:
-                  target.state === 'roadmap' && target.planId && target.ask?.kind === 'roadmap'
-                    ? 'next'
-                    : 'later',
-                approval: null,
-                ...(body.dependsOn.length ? { dependsOn: [...body.dependsOn] } : {}),
-              };
+          const nextItem: Item = {
+            projectId: body.projectId,
+            lane:
+              existing?.lane ??
+              (target.state === 'roadmap' && target.planId && target.ask?.kind === 'roadmap'
+                ? 'next'
+                : 'later'),
+            approval: changed ? null : (existing?.approval ?? null),
+            ...(body.dependsOn.length ? { dependsOn: body.dependsOn } : {}),
+          };
           updated = existing
             ? liveItems.map((i) => (i === existing ? nextItem : i))
             : [...liveItems, nextItem];

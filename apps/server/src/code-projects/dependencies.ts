@@ -1,12 +1,9 @@
 import type { CodeProjectManagement } from '@whombat/core';
-import { and, eq, isNotNull } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import type { Tx } from '../db/client';
 import { codeProjects } from '../db/schema/index';
+import { tServer } from '../i18n/catalog';
 import { badRequest, conflict } from '../lib/errors';
-
-export const DUPLICATE_DEPENDENCY = 'List each prerequisite once.';
-export const SELF_DEPENDENCY = 'An item can’t depend on itself.';
-export const CYCLE_DEPENDENCY = 'These dependencies would form a cycle.';
 
 type ManagedDependencyItem = Pick<CodeProjectManagement['items'][number], 'projectId' | 'dependsOn'>;
 
@@ -40,15 +37,18 @@ export function assertValidDependencyEdit(
   items: readonly ManagedDependencyItem[],
   projectId: string,
   dependsOn: readonly string[],
+  locale: string | null,
 ): void {
-  if (new Set(dependsOn).size !== dependsOn.length) throw badRequest(DUPLICATE_DEPENDENCY);
-  if (dependsOn.includes(projectId)) throw badRequest(SELF_DEPENDENCY);
+  if (new Set(dependsOn).size !== dependsOn.length)
+    throw badRequest(tServer(locale, 'codeProjects.dependencies.duplicate'));
+  if (dependsOn.includes(projectId)) throw badRequest(tServer(locale, 'codeProjects.dependencies.self'));
   if (!dependsOn.length) return;
   const graph = new Map<string, readonly string[]>();
   for (const item of items) {
     if (item.projectId !== projectId && item.dependsOn?.length) graph.set(item.projectId, item.dependsOn);
   }
-  if (hasDependencyCycle(graph, projectId, dependsOn)) throw conflict(CYCLE_DEPENDENCY);
+  if (hasDependencyCycle(graph, projectId, dependsOn))
+    throw conflict(tServer(locale, 'codeProjects.dependencies.cycle'));
 }
 
 /** Reads an item’s saved prerequisites under the owning code project’s row lock. */
@@ -61,13 +61,7 @@ export async function lockedDependsOn(
   const rows = await tx
     .select({ management: codeProjects.management })
     .from(codeProjects)
-    .where(
-      and(
-        eq(codeProjects.burrowId, burrowId),
-        eq(codeProjects.chatConversationId, conversationId),
-        isNotNull(codeProjects.management),
-      ),
-    )
+    .where(and(eq(codeProjects.burrowId, burrowId), eq(codeProjects.chatConversationId, conversationId)))
     .for('update');
   const seen = new Set<string>();
   for (const row of rows) {

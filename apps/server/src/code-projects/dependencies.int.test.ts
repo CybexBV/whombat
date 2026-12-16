@@ -7,7 +7,8 @@ import { sendMessage } from '../commands/messages';
 import { startPlanStep } from '../commands/plans';
 import { defineCommand } from '../commit/types';
 import { burrows, catalogConnections, codeProjects, events, principals, projects } from '../db/schema/index';
-import { DEPENDENCY_BLOCKED, startQueuedRoadmap } from '../projects/approvals';
+import { tServer } from '../i18n/catalog';
+import { startQueuedRoadmap } from '../projects/approvals';
 import { draftRoadmap, writeBrief } from '../projects/commands';
 import { createProject } from '../projects/create';
 import { loadProject } from '../projects/record';
@@ -461,7 +462,10 @@ it('blocks manual Go ahead and queue starts until all prerequisites finish, skip
     await b.setState(prereq.projectId, state);
     await expect(
       t.commit(IDS.mara, startPlanStep, { planId: dependent.planId, stepId: dependent.stepId }),
-    ).rejects.toMatchObject({ code: 'conflict', message: DEPENDENCY_BLOCKED });
+    ).rejects.toMatchObject({
+      code: 'conflict',
+      message: tServer('en', 'codeProjects.dependencies.blocked'),
+    });
   }
   expect((await read(dependent.projectId))?.state).toBe('roadmap');
 
@@ -500,7 +504,7 @@ it('blocks manual Go ahead and queue starts until all prerequisites finish, skip
   expect((await read(dependent.projectId))?.state).toBe('roadmap');
   await expect(
     t.commit(IDS.mara, startPlanStep, { planId: dependent.planId, stepId: dependent.stepId }),
-  ).rejects.toMatchObject({ code: 'conflict', message: DEPENDENCY_BLOCKED });
+  ).rejects.toMatchObject({ code: 'conflict', message: tServer('en', 'codeProjects.dependencies.blocked') });
 
   // Finishing the second prerequisite releases Dependent so the queue starts it automatically.
   await b.setState(secondPrereq.projectId, 'finished');
@@ -551,7 +555,7 @@ it('blocks manual Go ahead and queue starts until all prerequisites finish, skip
       planId: blockedByCrossChat.planId,
       stepId: blockedByCrossChat.stepId,
     }),
-  ).rejects.toMatchObject({ code: 'conflict', message: DEPENDENCY_BLOCKED });
+  ).rejects.toMatchObject({ code: 'conflict', message: tServer('en', 'codeProjects.dependencies.blocked') });
 });
 
 it('never prunes live dependencies or misses cycles across truncated reads or paused items', async () => {
@@ -618,10 +622,10 @@ it('never prunes live dependencies or misses cycles across truncated reads or pa
   // Manual Go ahead on off-page oldest and pausedDependent stays blocked until prereq finishes!
   await expect(
     t.commit(IDS.mara, startPlanStep, { planId: oldest.planId, stepId: oldest.stepId }),
-  ).rejects.toMatchObject({ code: 'conflict', message: DEPENDENCY_BLOCKED });
+  ).rejects.toMatchObject({ code: 'conflict', message: tServer('en', 'codeProjects.dependencies.blocked') });
   await expect(
     t.commit(IDS.mara, startPlanStep, { planId: pausedDependent.planId, stepId: pausedDependent.stepId }),
-  ).rejects.toMatchObject({ code: 'conflict', message: DEPENDENCY_BLOCKED });
+  ).rejects.toMatchObject({ code: 'conflict', message: tServer('en', 'codeProjects.dependencies.blocked') });
 
   await b.setState(prereq.projectId, 'finished');
   ok(await t.commit(IDS.mara, startPlanStep, { planId: oldest.planId, stepId: oldest.stepId }));

@@ -39,7 +39,7 @@ export function briefingJobs(db: Db, burrowId: string, personId: string, since: 
 }
 
 /** One indexed lookup for all the ordered ideas with prerequisites on the overview. */
-export async function roadmapStates(db: Db, burrowId: string, ids: string[]) {
+export async function roadmapStates(db: Db, burrowId: string, personId: string, ids: string[]) {
   if (!ids.length) return new Map<string, { chat: string; state: string }>();
   const rows = await db
     .select({
@@ -48,6 +48,12 @@ export async function roadmapStates(db: Db, burrowId: string, ids: string[]) {
       state: projects.state,
     })
     .from(projects)
-    .where(and(eq(projects.burrowId, burrowId), sql`${projects.id} = any(${sql.param(ids)}::text[])`));
+    .where(
+      and(
+        eq(projects.burrowId, burrowId),
+        eq(projects.personId, personId),
+        sql`${projects.id} = any(${sql.param(ids)}::text[])`,
+      ),
+    );
   return new Map(rows.map((row) => [row.id, row]));
 }

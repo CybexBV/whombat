@@ -10,7 +10,7 @@
  * work on a branch (Merge off) stays one T3 Code job.
  */
 import { and, eq } from 'drizzle-orm';
-import { changedPromptOrder } from '../code-projects/management';
+import { lockedDependsOn } from '../code-projects/dependencies';
 import type { ApplyContext } from '../commit/types';
 import type { Db, Tx } from '../db/client';
 import { messages, type ProjectRow, projects } from '../db/schema/index';
@@ -122,7 +122,9 @@ export async function approveByPrompt(
     .where(and(eq(messages.id, messageId), eq(messages.conversationId, project.conversationId)));
   const options = await promptOptionsOf(ctx.tx, ctx.burrow.id, messageId, project.agentId);
   if (!project.fingerprint || !promptApproves(project, message ?? null, options, firstDraft)) return null;
-  if (await changedPromptOrder(ctx, project.conversationId, project.id)) return null;
+  // Advance consent predates the owner's choice to add prerequisites. Keep the draft and ask again.
+  if ((await lockedDependsOn(ctx.tx, project.burrowId, project.conversationId, project.id)).length)
+    return null;
   const approved = await approveRoadmap(
     ctx,
     project,

@@ -1,14 +1,8 @@
 import { ManageProjectBody } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
+import { tServer } from '../i18n/catalog';
 import { isLiveManagementProject, isOpenDependencyTarget, resolveDependency } from '../projects/dependencies';
-import {
-  assertValidDependencyEdit,
-  CYCLE_DEPENDENCY,
-  DUPLICATE_DEPENDENCY,
-  hasDependencyCycle,
-  SELF_DEPENDENCY,
-  sameDependsOn,
-} from './dependencies';
+import { assertValidDependencyEdit, hasDependencyCycle, sameDependsOn } from './dependencies';
 
 describe('project dependency rules', () => {
   it('compares saved dependency lists cleanly', () => {
@@ -41,11 +35,17 @@ describe('project dependency rules', () => {
       { projectId: 'prj_b', dependsOn: ['prj_c'] },
       { projectId: 'prj_c' },
     ];
-    expect(() => assertValidDependencyEdit(items, 'prj_c', ['prj_b', 'prj_b'])).toThrow(DUPLICATE_DEPENDENCY);
-    expect(() => assertValidDependencyEdit(items, 'prj_c', ['prj_c'])).toThrow(SELF_DEPENDENCY);
-    expect(() => assertValidDependencyEdit(items, 'prj_c', ['prj_a'])).toThrow(CYCLE_DEPENDENCY);
-    expect(() => assertValidDependencyEdit(items, 'prj_c', [])).not.toThrow();
-    expect(() => assertValidDependencyEdit(items, 'prj_a', ['prj_c'])).not.toThrow();
+    expect(() => assertValidDependencyEdit(items, 'prj_c', ['prj_b', 'prj_b'], 'nl')).toThrow(
+      tServer('nl', 'codeProjects.dependencies.duplicate'),
+    );
+    expect(() => assertValidDependencyEdit(items, 'prj_c', ['prj_c'], 'nl')).toThrow(
+      tServer('nl', 'codeProjects.dependencies.self'),
+    );
+    expect(() => assertValidDependencyEdit(items, 'prj_c', ['prj_a'], 'nl')).toThrow(
+      tServer('nl', 'codeProjects.dependencies.cycle'),
+    );
+    expect(() => assertValidDependencyEdit(items, 'prj_c', [], 'nl')).not.toThrow();
+    expect(() => assertValidDependencyEdit(items, 'prj_a', ['prj_c'], 'nl')).not.toThrow();
   });
 
   it('resolves dependency states and target eligibility accurately', () => {

@@ -18,6 +18,8 @@ import {
   projects,
 } from '../db/schema/index';
 import type { PlanRow } from '../domain/plans';
+import { tServer } from '../i18n/catalog';
+import { burrowLocale } from '../i18n/locale';
 import { conflict, forbidden } from '../lib/errors';
 import type { Services } from '../services';
 import { softwareSetupOf } from '../software/setup';
@@ -43,7 +45,6 @@ import { timedMilestones } from './save';
 export const NOT_YOURS = 'Only the person this project is for approves its steps.';
 export const NOTHING_WAITS = 'Nothing in this project waits for your go-ahead here.';
 export const ROADMAP_CHANGED = 'The roadmap changed since it was offered: look at it again first.';
-export const DEPENDENCY_BLOCKED = 'Finish the items this depends on before starting it.';
 
 /** The words a project's lead is sent when its work is withdrawn. */
 export const STOP_AT_SAFE_POINT =
@@ -75,7 +76,10 @@ export async function approveRoadmap(
     milestones: ProjectMilestone[];
   }
 > {
-  if ((await unfinishedDependencies(ctx.tx, project)).length) throw conflict(DEPENDENCY_BLOCKED);
+  if ((await unfinishedDependencies(ctx.tx, project)).length)
+    throw conflict(
+      tServer(await burrowLocale(ctx.services, ctx.burrow.id), 'codeProjects.dependencies.blocked'),
+    );
   return buildApprovedRoadmap(ctx, project, approval, resume);
 }
 
@@ -168,9 +172,9 @@ export async function startQueuedRoadmap(
     return false;
   const offer = await lockedOffer(ctx.tx, scope, projectId, approval.planId, approval.stepId);
   if (!offer || offer.fingerprint !== approval.fingerprint) return false;
-  // A wait on the plan lock or starting the previous item can cross the end of tonight's window.
-  if (!queueHours(queue, ctx.services.clock(), ctx.burrow.timeZone)) return false;
   if ((await unfinishedDependencies(ctx.tx, offer.project)).length) return false;
+  // Waiting for locks or starting the previous item can cross the end of tonight's window.
+  if (!queueHours(queue, ctx.services.clock(), ctx.burrow.timeZone)) return false;
   await applyGoAhead(ctx, offer.plan, offer.project, approval.stepId, true);
   return true;
 }

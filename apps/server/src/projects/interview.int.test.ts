@@ -1253,9 +1253,9 @@ describe('a /code prompt sent to be merged', () => {
       });
       expect(moved.status).toBe('ok');
       const boards = await db().select().from(codeProjects).where(eq(codeProjects.id, place.id));
-      expect(await waitingProjects(db(), t.burrowId, boards)).toContain(place.id);
+      expect(await waitingProjects(db(), t.burrowId, IDS.mara, boards)).toContain(place.id);
       await db().update(projects).set({ state: 'finished', endedAt: now }).where(eq(projects.id, before));
-      expect(await waitingProjects(db(), t.burrowId, boards)).not.toContain(place.id);
+      expect(await waitingProjects(db(), t.burrowId, IDS.mara, boards)).not.toContain(place.id);
     } finally {
       await x.close();
       await db().update(dispatches).set({ state: 'done' }).where(eq(dispatches.id, x.id));

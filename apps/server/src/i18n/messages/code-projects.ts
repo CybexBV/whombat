@@ -19,6 +19,19 @@ export const CODE_PROJECTS = splitPairs({
   ],
   'codeProjects.queue.until': ['Stop starting work on {when}.', 'Start geen werk meer vanaf {when}.'],
   'codeProjects.queue.repeat': ['Repeat every day.', 'Elke dag herhalen.'],
+  'codeProjects.dependencies.blocked': [
+    'Finish the tasks this one needs before starting it.',
+    'Rond eerst de taken af die hiervoor nodig zijn.',
+  ],
+  'codeProjects.dependencies.duplicate': ['Choose each task only once.', 'Kies elke taak maar één keer.'],
+  'codeProjects.dependencies.self': [
+    'A task can’t wait for itself.',
+    'Een taak kan niet op zichzelf wachten.',
+  ],
+  'codeProjects.dependencies.cycle': [
+    'These tasks would wait for each other. Choose a different order.',
+    'Deze taken zouden op elkaar wachten. Kies een andere volgorde.',
+  ],
   'codeProjects.boardChanged': [
     'This project changed. Check the latest version and try again.',
     'Dit project is gewijzigd. Bekijk de nieuwste versie en probeer het opnieuw.',

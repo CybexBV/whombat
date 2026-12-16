@@ -937,7 +937,7 @@ export async function codeProjectsView(
     placedNeedsYou(services, viewer, now),
     chatLastOf(db, rows),
     settleLineOf(services, burrowId, null, window),
-    waitingProjects(db, burrowId, rows),
+    waitingProjects(db, burrowId, viewer.principal.id, rows),
   ]);
   const works = new Map<string, ConnectionWork>();
   const lastWork = new Map<string, Date | null>();
