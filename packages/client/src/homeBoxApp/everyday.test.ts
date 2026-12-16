@@ -1,10 +1,16 @@
 import { DevicePage, DeviceRow } from '@whombat/home-api';
 import { HomeOverview, type HomeRole } from '@whombat/home-api/v2';
 import { describe, expect, it } from 'vitest';
+import type { HomeConnectionState } from './connection';
 import { everydayAccess, everydayReach } from './everydayAccess';
 import { everydayMatterGuideOpens, everydayMatterGuideView, everydayPhoneOf } from './everydayMatter';
 import { everydayNowView, everydayStamp } from './everydayNow';
-import { everydayOfflineView } from './everydayOffline';
+import {
+  EVERYDAY_AWAY_START,
+  everydayAway,
+  everydayAwaySavedAt,
+  everydayOfflineView,
+} from './everydayOffline';
 import { everydayAgainOf, everydayRepairView } from './everydayRepair';
 import {
   type EverydaySetupInput,
@@ -12,6 +18,7 @@ import {
   everydaySetupShown,
   everydaySetupView,
   everydaySetupWorth,
+  homeEverydayWords,
 } from './everydaySetup';
 
 const NOW = new Date('2026-12-16T14:20:00Z');
@@ -189,6 +196,8 @@ describe('the first ten minutes', () => {
     const owner = everydaySetupView(setup({ owner: true }));
     expect(owner.steps[0]).toMatchObject({ id: 'phone', state: 'now', act: { kind: 'people' } });
     expect(everydaySetupView(setup()).steps[0]?.act).toBeNull();
+    expect(owner.steps[0]?.line).toContain('send yourself an invite');
+    expect(everydaySetupView(setup()).steps[0]?.line).toContain('ask the owner for an invite');
   });
 
   it('chooses the lamp’s room right there, from the home’s rooms', () => {
@@ -455,6 +464,64 @@ describe('the manual path', () => {
     expect(member.nextTry).toContain('15:21');
   });
 
+  it('keeps the role and the end of the last session through failed tries, not while first connecting', () => {
+    const at = (iso: string) => () => new Date(iso);
+    const open = (role: HomeRole) =>
+      ({
+        phase: 'open',
+        you: { role },
+        route: 'home_network',
+        api: { major: 2, minor: 18 },
+        reach: null,
+      }) as never;
+    const closed = (since: string, why: 'unreachable' | 'removed' = 'unreachable') =>
+      ({ phase: 'closed', why, since, retryAt: null }) as HomeConnectionState;
+    const connecting: HomeConnectionState = { phase: 'connecting' };
+
+    // Still connecting the first time: nothing failed, nothing to say yet.
+    let away = everydayAway(EVERYDAY_AWAY_START, connecting);
+    expect(away).toBe(EVERYDAY_AWAY_START);
+    away = everydayAway(away, open('owner'));
+    expect(away).toEqual({ open: true, role: 'owner', failed: false, endedAt: null, failedAt: null });
+    expect(everydayAway(away, open('owner'))).toBe(away);
+
+    // The session drops: the role stays, the copy is from when it ended, however often a try fails after it.
+    away = everydayAway(away, connecting, at('2026-12-16T13:00:00Z'));
+    expect(away).toMatchObject({
+      open: false,
+      role: 'owner',
+      failed: false,
+      endedAt: '2026-12-16T13:00:00.000Z',
+    });
+    away = everydayAway(away, closed('2026-12-16T13:00:05Z'), at('2026-12-16T13:00:05Z'));
+    expect(away).toMatchObject({ role: 'owner', failed: true, failedAt: '2026-12-16T13:00:05Z' });
+    expect(everydayAwaySavedAt(away, Date.parse('2026-12-16T09:00:00Z'))).toBe('2026-12-16T13:00:00.000Z');
+    const retrying = everydayAway(away, connecting, at('2026-12-16T13:20:00Z'));
+    expect(retrying).toBe(away);
+    expect(everydayAway(retrying, closed('2026-12-16T13:20:15Z'), at('2026-12-16T13:20:15Z'))).toBe(away);
+
+    // Never open on this page: a saved start's time, else when the first try failed.
+    const cold = everydayAway(EVERYDAY_AWAY_START, closed('2026-12-16T13:40:00Z'));
+    expect(everydayAwaySavedAt(cold, Date.parse('2026-12-16T09:00:00Z'))).toBe(
+      Date.parse('2026-12-16T09:00:00Z'),
+    );
+    expect(everydayAwaySavedAt(cold)).toBe('2026-12-16T13:40:00Z');
+
+    // Open again: live, failed no more; removed: nothing of the role stays.
+    expect(everydayAway(away, open('owner'))).toEqual({
+      open: true,
+      role: 'owner',
+      failed: false,
+      endedAt: null,
+      failedAt: null,
+    });
+    expect(everydayAway(away, closed('2026-12-16T13:30:00Z', 'removed'))).toMatchObject({
+      role: null,
+      failed: false,
+    });
+    expect(everydayAway(away, { phase: 'refused', refusal: { reason: 'removed' } } as never).role).toBeNull();
+  });
+
   it('keeps a shared screen to what keeps working', () => {
     const wall = everydayOfflineView(
       { home: 'Linden Lane', surface: 'wall', role: null, savedAt: null, retryAt: null },
@@ -504,6 +571,23 @@ describe('fixing a device', () => {
     // Nothing for a shared screen.
     const wall = everydayAccess({ role: null, surface: 'wall', reach: 'live' });
     expect(everydayRepairView({ device, health: down, access: wall })).toBeNull();
+  });
+
+  it('speaks the last resort to the person: an admin asks the owner, the owner away waits for home', () => {
+    const w = homeEverydayWords('en').repair;
+    const help = (role: HomeRole, reach: 'live' | 'saved') =>
+      everydayRepairView({
+        device,
+        health: down,
+        access: everydayAccess({ role, surface: 'web', reach }),
+        role,
+      })?.help;
+    expect(help('owner', 'live')).toEqual({ text: w.help, action: w.helpAction });
+    expect(help('owner', 'saved')).toEqual({ text: w.helpLater, action: null });
+    expect(help('admin', 'live')).toEqual({ text: w.helpAdmin, action: null });
+    expect(help('member', 'live')).toEqual({ text: w.member, action: null });
+    // Without a role it stays the safe words for anyone.
+    expect(everydayRepairView({ device, health: down, access: ADMIN })?.help.text).toBe(w.member);
   });
 
   it('asks for a fresh battery and nothing more when the battery is low', () => {

@@ -26,6 +26,7 @@ import {
   type EverydaySetupView,
   type EverydayStep,
   everydayAccess,
+  everydayAwaySavedAt,
   everydayMatterGuideOpens,
   everydayMatterGuideView,
   everydayNowView,
@@ -107,12 +108,26 @@ export function EverydayButton({
   );
 }
 
+/**
+ * The person's role for the everyday cards: the session's, else the one the last open session said, so a saved copy
+ * keeps its history, checks and the owner's own advice while the phone can't reach the home.
+ */
+function everydayRole(here: HomeBoxHere) {
+  return here.role ?? here.away?.role ?? null;
+}
+
 /** The everyday cards' reach and role on the Home box open now; null on a Whombat's own Home. */
 function useEverydayHere(paused = false) {
   const here = useHomeBoxScope();
   if (!here) return null;
   const reach = here.state.phase === 'open' ? ('live' as const) : ('saved' as const);
-  return { here, reach, access: everydayAccess({ role: here.role, surface: 'phone', reach, paused }) };
+  const role = everydayRole(here);
+  return {
+    here,
+    reach,
+    role,
+    access: everydayAccess({ role, surface: 'phone', reach, paused }),
+  };
 }
 
 /* The first ten minutes ------------------------------------------------------------------------------------------ */
@@ -153,7 +168,7 @@ export function EverydaySetupPart({
   const version = here.state.phase === 'open' ? here.state.api : (here.version ?? null);
   const spoken = homeDiscoverySpoken(version);
   const access = everydayAccess({
-    role: here.role,
+    role: everydayRole(here),
     surface: 'phone',
     reach: here.state.phase === 'open' ? 'live' : 'saved',
     paused: ctx.paused,
@@ -619,6 +634,7 @@ export function EverydayRepairPart({
       device: { name: page.device.name, maker: page.device.maker, kind: page.device.kind },
       health: page.health ?? page.device.health,
       access: ours.access,
+      role: ours.role,
     },
     o.locale,
   );
@@ -705,13 +721,21 @@ export function EverydayRepairCard({
 
 /**
  * The manual path while the app can't reach the Home box: what keeps working without it, how old the page's copy is
- * and how to get back in. Under the connection line, which has Try again.
+ * and how to get back in. Under the connection line, which has Try again. It shows once a try failed and stays through
+ * the tries after it (not only between them), with the time the copy is from, which doesn't move with each try.
  */
 export function EverydayOfflinePart({ here, o }: { here: HomeBoxHere; o: HomeViewOptions }) {
   const state = here.state;
-  if (state.phase !== 'closed') return null;
+  const away = here.away;
+  if (away ? !away.failed || state.phase === 'open' : state.phase !== 'closed') return null;
   const view = everydayOfflineView(
-    { home: here.name, surface: 'phone', role: here.role, savedAt: state.since, retryAt: state.retryAt },
+    {
+      home: here.name,
+      surface: 'phone',
+      role: everydayRole(here),
+      savedAt: away ? everydayAwaySavedAt(away) : state.phase === 'closed' ? state.since : null,
+      retryAt: state.phase === 'closed' ? state.retryAt : null,
+    },
     o,
   );
   return <EverydayOfflineCard view={view} />;

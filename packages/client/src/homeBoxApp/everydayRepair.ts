@@ -5,6 +5,7 @@
  * here switches or removes anything: each step names what to do, and its action opens the page that does it.
  */
 import type { DeviceHealth, DeviceKind, Maker } from '@whombat/home-api';
+import type { HomeRole } from '@whombat/home-api/v2';
 import type { EverydayAccess } from './everydayAccess';
 import { homeEverydayWords } from './everydaySetup';
 
@@ -18,6 +19,8 @@ export interface EverydayRepairInput {
   device: { name: string; maker: Maker; kind: DeviceKind };
   health: Pick<DeviceHealth, 'state' | 'battery'> | null | undefined;
   access: Pick<EverydayAccess, 'repairChecks' | 'repairActions' | 'remoteHelp'>;
+  /** The person's role, so the last resort speaks to them: an admin asks the owner, an owner away waits for home. */
+  role?: HomeRole | null;
 }
 
 export interface EverydayRepairView {
@@ -74,6 +77,20 @@ function checksOf(maker: Maker, w: ReturnType<typeof homeEverydayWords>['repair'
   }
 }
 
+/**
+ * The last resort: remote help for the owner, live; once home is in reach again for the owner away; asking the owner
+ * for an admin; telling the owner or an admin for anyone else.
+ */
+function helpOf(
+  input: EverydayRepairInput,
+  w: ReturnType<typeof homeEverydayWords>['repair'],
+): EverydayRepairView['help'] {
+  if (input.access.remoteHelp) return { text: w.help, action: w.helpAction };
+  if (input.role === 'owner') return { text: w.helpLater, action: null };
+  if (input.role === 'admin') return { text: w.helpAdmin, action: null };
+  return { text: w.member, action: null };
+}
+
 /** The steps for a device that needs a look; null while it answers and its battery is fine. */
 export function everydayRepairView(
   input: EverydayRepairInput,
@@ -90,10 +107,7 @@ export function everydayRepairView(
       checks: [w.battery],
       again: null,
       replace: null,
-      help: {
-        text: input.access.remoteHelp ? w.help : w.member,
-        action: input.access.remoteHelp ? w.helpAction : null,
-      },
+      help: helpOf(input, w),
       checkAgain: w.checkAgain,
     };
   const kind = everydayAgainOf(input.device.maker);
@@ -107,7 +121,7 @@ export function everydayRepairView(
     checks: checksOf(input.device.maker, w),
     again,
     replace: input.access.repairActions ? w.replace : null,
-    help: input.access.remoteHelp ? { text: w.help, action: w.helpAction } : { text: w.member, action: null },
+    help: helpOf(input, w),
     checkAgain: w.checkAgain,
   };
 }

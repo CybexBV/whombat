@@ -175,7 +175,8 @@ export function everydaySetupView(input: EverydaySetupInput): EverydaySetupView 
   };
 
   const lines: Record<EverydayStepId, string> = {
-    phone: phoneDone ? w.phone.done : w.phone.todo,
+    // An invite from People is the owner's; anyone else asks the owner for one.
+    phone: phoneDone ? w.phone.done : input.owner ? w.phone.todo : w.phone.todoAsk,
     lamp: lampDone ? fill(w.lamp.done, { name: name || w.lamp.title }) : w.lamp.todo,
     room: roomDone
       ? lamp?.roomName

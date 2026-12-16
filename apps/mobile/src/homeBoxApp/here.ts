@@ -6,6 +6,7 @@
 import type { HomeBoxApi } from '@whombat/client/home-box';
 import type { HomeBoxEntry } from '@whombat/client/home-box/v2';
 import type {
+  EverydayAway,
   HomeApiVersion,
   HomeAppApi,
   HomeConnection,
@@ -36,6 +37,12 @@ export interface HomeBoxHere {
   api: HomeBoxApi;
   /** The person's role here; null until the Home box has said it. */
   role: HomeRole | null;
+  /**
+   * What the app keeps between sessions (`everydayAway`): the role the last open session said, whether a try failed
+   * since, and when that session ended. What a saved copy still shows (everyday Home's history and checks, the manual
+   * path) follows it while `role` is null. Absent where a test draws a page as if inside a Home box.
+   */
+  away?: EverydayAway;
   powers: { setUp: boolean; decide: boolean };
   /** Leaving the Home box (or being removed): it goes from the phone's own list. */
   forget(): void;

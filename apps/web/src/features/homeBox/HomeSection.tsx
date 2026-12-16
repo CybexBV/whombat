@@ -196,7 +196,7 @@ function Paired({
   // On a shared Home box the manual path stands in for the line: what keeps working, and how to get back in.
   const unreachable =
     box.link.state === 'connected' ? null : here ? (
-      <EverydayOffline savedAt={box.link.since} o={o} />
+      <EverydayOffline o={o} />
     ) : (
       <section className={styles.card} data-home-unreachable="">
         <div className={styles.notice}>

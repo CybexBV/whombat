@@ -50,7 +50,7 @@ export function EverydaySetupCard({ o }: { o: HomeViewOptions }) {
   const version = here?.version ?? null;
   const spoken = !!here && homeDiscoverySpoken(version);
   const access = everydayAccess({
-    role: here?.role ?? null,
+    role: here ? (here.role ?? here.away.role) : null,
     surface: 'web',
     reach: here?.state.phase === 'open' ? 'live' : 'saved',
     paused: ctx.paused,
@@ -263,10 +263,13 @@ function StepAct({
       return <RoomChoice act={act} room={room} />;
     case 'switch': {
       const toggle = switchOf(act.row);
+      // The lamp's name beside its switch, as on the phone: the row is the target, 44px tall like every action here.
       return toggle ? (
-        <div className={s.act} data-home-everyday-act="switch">
+        // biome-ignore lint/a11y/noLabelWithoutControl: its control is the switch inside it, a button (labelable)
+        <label className={cx(s.act, s.switchAct)} data-home-everyday-act="switch">
           <ControlSwitch view={toggle} />
-        </div>
+          <span className={s.switchName}>{act.row.name}</span>
+        </label>
       ) : null;
     }
   }

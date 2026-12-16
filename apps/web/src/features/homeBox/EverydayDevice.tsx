@@ -22,14 +22,19 @@ import { useHomeBase, useHomeBoxHere } from '../homeBoxApp/context';
 import s from './Everyday.module.css';
 import styles from './HomeSection.module.css';
 
-/** The shared Home box's reach and role, as the everyday cards read them. */
+/**
+ * The shared Home box's reach and role, as the everyday cards read them: while it can't be reached, the role the last
+ * open session said, so a saved copy keeps its history and checks.
+ */
 function useEverydayHere(paused = false) {
   const here = useHomeBoxHere();
   if (!here) return null;
   const reach = here.state.phase === 'open' ? 'live' : 'saved';
+  const role = here.role ?? here.away.role;
   return {
     reach,
-    access: everydayAccess({ role: here.role, surface: 'web', reach, paused }),
+    role,
+    access: everydayAccess({ role, surface: 'web', reach, paused }),
   } as const;
 }
 
@@ -137,6 +142,7 @@ export function EverydayDeviceRepair({
       device: { name: page.device.name, maker: page.device.maker, kind: page.device.kind },
       health: page.health ?? page.device.health,
       access: ours.access,
+      role: ours.role,
     },
     o.locale,
   );

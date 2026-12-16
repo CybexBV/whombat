@@ -4,7 +4,11 @@
  * unreachable line stood, on every page of the Home box.
  */
 import type { HomeViewOptions } from '@whombat/client/home-box';
-import { type EverydayOfflineView, everydayOfflineView } from '@whombat/client/home-box-app';
+import {
+  type EverydayOfflineView,
+  everydayAwaySavedAt,
+  everydayOfflineView,
+} from '@whombat/client/home-box-app';
 import { WifiOff } from 'lucide-react';
 import { useId } from 'react';
 import { cx } from '../../components/cx';
@@ -13,17 +17,22 @@ import { useHomeBoxHere } from '../homeBoxApp/context';
 import s from './Everyday.module.css';
 import styles from './HomeSection.module.css';
 
-/** The card for the Home box open now; null on a Whombat's own Home, which keeps its own line. */
-export function EverydayOffline({ savedAt, o }: { savedAt: string | null; o: HomeViewOptions }) {
+/**
+ * The card for the Home box open now; null on a Whombat's own Home, which keeps its own line. It shows once a try to
+ * reach the home failed, and stays through the tries after it until the session opens again: not while the app is
+ * still connecting, which the connection line says. The role and the copy's time are what the app kept of the last
+ * session (`here.away`): the closed session has no role, and its `since` moves with every failed try.
+ */
+export function EverydayOffline({ o }: { o: HomeViewOptions }) {
   const here = useHomeBoxHere();
-  if (!here) return null;
+  if (!here?.away.failed) return null;
   const state = here.state;
   const view = everydayOfflineView(
     {
       home: here.entry.name ?? '',
       surface: 'web',
-      role: here.role,
-      savedAt,
+      role: here.role ?? here.away.role,
+      savedAt: everydayAwaySavedAt(here.away, here.savedStart),
       retryAt: state.phase === 'closed' ? state.retryAt : null,
     },
     o,

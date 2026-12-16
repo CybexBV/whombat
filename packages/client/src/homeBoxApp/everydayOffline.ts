@@ -5,8 +5,73 @@
  */
 import type { HomeRole } from '@whombat/home-api/v2';
 import { type HomeViewOptions, homeClock, homeSince } from '../homeBox/when';
+import type { HomeConnectionState } from './connection';
 import type { EverydaySurface } from './everydayAccess';
 import { homeEverydayWords } from './everydaySetup';
+
+/**
+ * What the app keeps of a Home box between sessions, for what a saved copy may still show: the session's role is gone
+ * once it closes, and its `since` moves with every failed try.
+ */
+export interface EverydayAway {
+  /** The session is open now. */
+  open: boolean;
+  /** The role the Home box said in the last session that opened; null before one did, and after a refusal or removal. */
+  role: HomeRole | null;
+  /**
+   * A try failed since the session was last open (or since the app started trying): the manual path shows until it
+   * opens again, also while the next try connects. Not while the app is still connecting for the first time.
+   */
+  failed: boolean;
+  /** When the last open session ended: what the screen shows is from then. Null while open, or before one opened. */
+  endedAt: string | null;
+  /** When the first try failed since the session was last open; it doesn't move with the tries after it. */
+  failedAt: string | null;
+}
+
+export const EVERYDAY_AWAY_START: EverydayAway = {
+  open: false,
+  role: null,
+  failed: false,
+  endedAt: null,
+  failedAt: null,
+};
+
+/** The next memory for the connection's state; the same object while nothing in it changed. */
+export function everydayAway(
+  prev: EverydayAway,
+  state: HomeConnectionState,
+  now: () => Date = () => new Date(),
+): EverydayAway {
+  if (state.phase === 'open') {
+    const role = state.you.role;
+    return prev.open && prev.role === role
+      ? prev
+      : { open: true, role, failed: false, endedAt: null, failedAt: null };
+  }
+  // Turned away or removed: nothing of the role stays, and there is no way back to describe.
+  const gone = state.phase === 'refused' || (state.phase === 'closed' && state.why === 'removed');
+  const failed = !gone && (prev.failed || state.phase === 'closed');
+  const next: EverydayAway = {
+    open: false,
+    role: gone ? null : prev.role,
+    failed,
+    endedAt: prev.open ? now().toISOString() : prev.endedAt,
+    failedAt: !failed
+      ? null
+      : (prev.failedAt ?? (state.phase === 'closed' ? state.since : now().toISOString())),
+  };
+  const same = (Object.keys(next) as (keyof EverydayAway)[]).every((k) => next[k] === prev[k]);
+  return same ? prev : next;
+}
+
+/**
+ * When what the screen shows was read, as the manual path says it: when the last session ended, else when the saved
+ * start was saved (a page that hasn't opened a session yet), else when the first try failed.
+ */
+export function everydayAwaySavedAt(away: EverydayAway, savedStart?: number | null): string | number | null {
+  return away.endedAt ?? savedStart ?? away.failedAt;
+}
 
 const fill = (text: string, vars: Record<string, string | number>) =>
   text.replace(/\{(\w+)\}/g, (all, key: string) => (key in vars ? String(vars[key]) : all));

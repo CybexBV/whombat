@@ -101,7 +101,7 @@
   font-weight: 600;
 }
 
-.stepText span,
+/* The sentence under the title; the title's own words keep its size and colour. */
 .stepText p {
   margin: 0;
   color: var(--ink2);
@@ -136,6 +136,26 @@
 /* Everyday actions are at least 44px tall, as the household's. */
 .actBtn {
   min-height: 44px;
+}
+
+/* The lamp's own switch with its name beside it: the whole row is the switch's 44px target. */
+.act.switchAct {
+  flex-wrap: nowrap;
+  min-height: 44px;
+  margin-top: 4px;
+  cursor: pointer;
+}
+
+.act.switchAct > * {
+  flex: none;
+}
+
+.act.switchAct > .switchName {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 500;
 }
 
 .select {

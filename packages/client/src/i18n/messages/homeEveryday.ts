@@ -26,6 +26,8 @@ export const HOME_EVERYDAY_WORDS = treeCatalogs(
       phone: {
         title: 'Add your phone',
         todo: 'Install Whombat on your phone and add this home with the letters on the Home box, or send yourself an invite from People.',
+        todoAsk:
+          'Install Whombat on your phone and add this home with the letters on the Home box, or ask the owner for an invite.',
         done: 'Your phone is in.',
         action: 'Open People',
       },
@@ -142,6 +144,8 @@ export const HOME_EVERYDAY_WORDS = treeCatalogs(
       help: 'Still stuck? Let Whombat support look, for as long as you choose.',
       helpAction: 'Remote help',
       member: 'Still stuck? Tell the owner or an admin. They can add it again or ask Whombat support.',
+      helpAdmin: 'Still stuck? Ask the owner to let Whombat support look.',
+      helpLater: 'Still stuck? Once Whombat reaches your home again, you can let Whombat support look.',
       checkAgain: 'Check again',
       checking: 'Checking…',
       stillNot: 'Still not answering.',
@@ -195,6 +199,8 @@ export const HOME_EVERYDAY_WORDS = treeCatalogs(
       phone: {
         title: 'Voeg je telefoon toe',
         todo: 'Installeer Whombat op je telefoon en voeg dit huis toe met de letters op de Home box, of stuur jezelf een uitnodiging via Mensen.',
+        todoAsk:
+          'Installeer Whombat op je telefoon en voeg dit huis toe met de letters op de Home box, of vraag de eigenaar om een uitnodiging.',
         done: 'Je telefoon is gekoppeld.',
         action: 'Naar Mensen',
       },
@@ -316,6 +322,9 @@ export const HOME_EVERYDAY_WORDS = treeCatalogs(
       helpAction: 'Hulp op afstand',
       member:
         'Kom je er niet uit? Zeg het tegen de eigenaar of een beheerder. Die kan hem opnieuw toevoegen of Whombat-support vragen.',
+      helpAdmin: 'Kom je er niet uit? Vraag de eigenaar om Whombat-support te laten meekijken.',
+      helpLater:
+        'Kom je er niet uit? Zodra Whombat je huis weer bereikt, kun je Whombat-support laten meekijken.',
       checkAgain: 'Opnieuw kijken',
       checking: 'Aan het kijken…',
       stillNot: 'Antwoordt nog steeds niet.',
