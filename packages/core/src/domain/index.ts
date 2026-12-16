@@ -23,6 +23,7 @@ export * from './code-days.js';
 export * from './code-numbers.js';
 export * from './code-project-settings.js';
 export * from './code-projects.js';
+export * from './project-management.js';
 export * from './common.js';
 export * from './connect-ask.js';
 export * from './connection-page.js';

@@ -591,6 +591,8 @@ const TABLE = {
   'codeProjects.answer': NEVER,
   'codeProjects.settle': NEVER,
   'codeProjects.chat': RECEIPT,
+  'codeProjects.manage': RECEIPT,
+  'codeProjects.visit': RECEIPT,
   'codeProjects.favorite': RECEIPT,
   'codeProjects.settings': READ,
   'codeProjects.saveSettings': RECEIPT,

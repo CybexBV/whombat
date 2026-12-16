@@ -135,6 +135,8 @@ export const WORK_SETTINGS = {
   // The Projects place: the assistant has its own project tools; a project's settings are the owner's, as Settings'.
   'codeProjects.answer': NONE,
   'codeProjects.chat': NONE,
+  'codeProjects.manage': NONE,
+  'codeProjects.visit': NONE,
   'codeProjects.favorite': NONE,
   'codeProjects.get': NONE,
   'codeProjects.hand': NONE,

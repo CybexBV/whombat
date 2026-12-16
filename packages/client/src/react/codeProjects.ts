@@ -6,7 +6,7 @@
  * `unknown_op`: `missing`, and the apps show no Projects place. Works in React DOM and React Native.
  */
 import { type QueryClient, useMutation, useQueryClient } from '@tanstack/react-query';
-import type { CodeProjectId, CodeTile } from '@whombat/core';
+import type { CodeProjectId, CodeTile, ManageProjectBody, ProjectBriefing } from '@whombat/core';
 import {
   type AnswerThreadBody,
   api,
@@ -19,7 +19,7 @@ import {
   type SettleThreadsBody,
   type SettleThreadsResponse,
 } from '@whombat/core/contracts';
-import { useCallback } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 import { codeProjectsMissing } from '../codeProjects';
 import type { CommitResult } from '../http/types';
 import { endpointKey, endpointScope } from '../query/keys';
@@ -205,4 +205,37 @@ export function useCodeProjectChat(burrow: string, codeProjectId: string) {
       );
     },
   });
+}
+
+export function useManageProject(burrow: string, codeProjectId: string) {
+  const { client } = useWhombat();
+  const refresh = useRefreshCodeProjects();
+  return useMutation<unknown, Error, ManageProjectBody>({
+    mutationFn: async (body) =>
+      okData(
+        await client.request(api.codeProjects.manage, {
+          params: { burrow, codeProjectId: codeProjectId as CodeProjectId },
+          body,
+        }),
+      ),
+    onSettled: refresh,
+  });
+}
+
+/** Only an open overview marks a visit. Polls, remounting effects and the sidebar leave it alone. */
+export function useProjectBriefing(burrow: string, enabled: boolean) {
+  const { client } = useWhombat();
+  const visit = useMutation<ProjectBriefing, Error, string>({
+    mutationFn: async (slug) =>
+      okData(await client.request(api.codeProjects.visit, { params: { burrow: slug }, body: {} })),
+  });
+  const opened = useRef<string | null>(null);
+  const { mutate } = visit;
+  useEffect(() => {
+    if (enabled && opened.current !== burrow) {
+      opened.current = burrow;
+      mutate(burrow);
+    }
+  }, [enabled, burrow, mutate]);
+  return enabled && visit.variables === burrow ? visit.data : undefined;
 }

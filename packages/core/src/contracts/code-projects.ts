@@ -25,6 +25,7 @@ import {
 } from '../domain/code-projects.js';
 import { CouncilProviderOption, CouncilSeatSetup } from '../domain/council.js';
 import { NeedsYouItem } from '../domain/home.js';
+import { ManageProjectBody, ProjectBoard, ProjectBriefing } from '../domain/project-management.js';
 import { SoftwareSetupSaved } from '../domain/software.js';
 import { CodeProjectId, ConversationId, EventId } from '../ids.js';
 import { BurrowParam, endpoint } from './endpoint.js';
@@ -37,6 +38,7 @@ const P = B.extend({ codeProjectId: CodeProjectId });
 export const CodeProjectsResponse = z.object({
   /** Software development is on: the place shows only then. */
   on: z.boolean(),
+  briefingAvailable: z.boolean().optional(),
   t3: CodeT3State,
   /** Dusty's one line over everything; null: nothing to say. */
   line: z.string().max(400).nullable(),
@@ -61,6 +63,7 @@ export const CodeProjectResponse = z.object({
     asks: z.array(CodeProjectAsk).max(40),
   }),
   work: CodeProjectWork,
+  board: ProjectBoard.optional(),
   ideas: z.array(CodeProjectIdea).max(40),
   done: z.array(CodeProjectDone).max(60),
   settle: CodeSettleLine,
@@ -216,6 +219,24 @@ export const codeProjectEndpoints = {
     params: B,
     body: SettleThreadsBody,
     response: SettleThreadsResponse,
+  }),
+  visit: endpoint({
+    id: 'codeProjects.visit',
+    method: 'POST',
+    path: '/burrows/:burrow/code-projects/visit',
+    summary: 'Open Projects and see what changed since the previous visit.',
+    params: B,
+    body: z.strictObject({}),
+    response: ProjectBriefing,
+  }),
+  manage: endpoint({
+    id: 'codeProjects.manage',
+    method: 'POST',
+    path: '/burrows/:burrow/code-projects/:codeProjectId/manage',
+    summary: 'Edit project memory, order ideas or approve a specific plan for the queue.',
+    params: P,
+    body: ManageProjectBody,
+    response: z.object({ ok: z.literal(true) }),
   }),
   favorite: endpoint({
     id: 'codeProjects.favorite',
