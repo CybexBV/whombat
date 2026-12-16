@@ -236,7 +236,9 @@ export function useProjectBriefing(burrow: string, enabled: boolean) {
   const opened = useRef<string | null>(null);
   const { mutate } = visit;
   useEffect(() => {
-    if (enabled && opened.current !== burrow) {
+    if (!enabled) {
+      opened.current = null;
+    } else if (opened.current !== burrow) {
       opened.current = burrow;
       mutate(burrow);
     }
