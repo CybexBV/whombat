@@ -255,6 +255,14 @@ describe('release notes', () => {
     expect(md).not.toContain('## Clients');
   });
 
+  it('asks for a backup checkpoint only before a migration that narrows who may write', () => {
+    const migration = (cls: string) => ({ tag: '0049_x', version: 50, class: cls, readers: 49, writers: 49 });
+    for (const cls of ['expand', 'backfill'])
+      expect(notes({ migrations: [migration(cls)] }).summary).not.toContain('checkpoint');
+    for (const cls of ['contract', 'incompatible'])
+      expect(notes({ migrations: [migration(cls)] }).summary).toContain('checkpoint');
+  });
+
   it('builds the record control keeps, with the gates by digest', () => {
     const dir = tmp();
     const n = notes();
