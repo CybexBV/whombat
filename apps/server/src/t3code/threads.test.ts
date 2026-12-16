@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { rec } from '../things/words';
 import {
   approvalKey,
   asksKey,
@@ -112,6 +113,44 @@ describe('reading what a thread did since the last read', () => {
     const got = await readThread(t.read, 'mcp:thread-7', null, 0);
     expect(positions(got.body)).toEqual([596, 597, 598, 599]);
     expect(got.readTo).toBe(599);
+  });
+
+  it('lists the open pull requests its pages only counted, while the job has none', async () => {
+    const pr = {
+      repository: 'acme/web',
+      number: 48,
+      url: 'https://github.com/acme/web/pull/48',
+      state: 'open',
+    };
+    // As T3 Code answers: the newest page lists open pull requests, a read from a position only counts them.
+    const t = timeline(30);
+    const reads: Record<string, unknown>[] = [];
+    const counted = async (args: Record<string, unknown>) => {
+      reads.push(args);
+      const page = rec(await t.read(args));
+      const head = args.afterPosition === undefined;
+      return {
+        ...page,
+        thread: { ...rec(page.thread), pullRequestCount: 1, ...(head ? { pullRequests: [pr] } : {}) },
+      };
+    };
+    const got = await readThread(counted, 'mcp:thread-7', 29, 30, { pullRequests: true });
+    expect(rec(got.body.thread).pullRequests).toEqual([pr]);
+    expect(got.latest).toBe(got.body);
+    expect(reads.at(-1)).toMatchObject({ threadId: 'mcp:thread-7', limit: 1 });
+    expect(reads.at(-1)).not.toHaveProperty('afterPosition');
+    // A job that has its pull request reads only its pages.
+    reads.length = 0;
+    const plain = await readThread(counted, 'mcp:thread-7', 29, 30);
+    expect(rec(plain.body.thread).pullRequests).toBeUndefined();
+    expect(reads.every((r) => r.afterPosition !== undefined)).toBe(true);
+    // A failed read of the newest page leaves them out for the next pass.
+    const failing = async (args: Record<string, unknown>) => {
+      if (args.afterPosition === undefined) throw new Error('unreachable');
+      return counted(args);
+    };
+    const later = await readThread(failing, 'mcp:thread-7', 29, 30, { pullRequests: true });
+    expect(rec(later.body.thread).pullRequests).toBeUndefined();
   });
 
   it('keeps each item once when pages overlap', () => {

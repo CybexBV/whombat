@@ -135,6 +135,14 @@ export function itemsArgs(threadId: string, after: number | null): Record<string
   };
 }
 
+/**
+ * `t3_thread_read`'s arguments for the thread as its newest page shows it. T3 Code lists a thread's open pull requests
+ * only in a read of its newest items; a read from a position gets just their count.
+ */
+export function headArgs(threadId: string): Record<string, unknown> {
+  return { threadId, view: 'activity', limit: 1, runLimit: 1, maxCharsPerItem: 1 };
+}
+
 /** One page as T3 Code answered it: where the next one starts (`nextPosition`) and whether there is one (`hasMore`). */
 export function pageOf(body: unknown, after: number | null): { next: number | null; more: boolean } {
   const r = rec(body);
@@ -188,9 +196,21 @@ const itemCountOf = (body: unknown) => {
  * Reads what a thread did since the last read (`readTo`, `items`: as the watch kept them), page after page
  * (`afterPosition` = `nextPosition`), at most `ITEMS_PAGES` a pass so one pass can't run long: what is left is read on
  * the next. Its state then comes from one more read of its latest items. A job's first read that finds more history
- * than a pass reads starts at its latest items: what came before was work handed over earlier.
+ * than a pass reads starts at its latest items: what came before was work handed over earlier. With `pullRequests`, the
+ * thread's open pull requests are read too when its pages only counted them (`withPullRequests`).
  */
 export async function readThread(
+  read: (args: Record<string, unknown>) => Promise<unknown>,
+  threadId: string,
+  readTo: number | null,
+  items: number,
+  opts: { pullRequests?: boolean } = {},
+): Promise<ThreadRead> {
+  const got = await readPages(read, threadId, readTo, items);
+  return opts.pullRequests ? withPullRequests(read, threadId, got) : got;
+}
+
+async function readPages(
   read: (args: Record<string, unknown>) => Promise<unknown>,
   threadId: string,
   readTo: number | null,
@@ -226,6 +246,24 @@ export async function readThread(
     readTo: after,
     backlog: true,
   };
+}
+
+/**
+ * The read with the thread's open pull requests listed, when it has some its pages only counted: one read of its newest
+ * page. A failed read leaves them out; the next pass reads them again.
+ */
+async function withPullRequests(
+  read: (args: Record<string, unknown>) => Promise<unknown>,
+  threadId: string,
+  got: ThreadRead,
+): Promise<ThreadRead> {
+  const thread = rec(got.body.thread);
+  const count = thread.pullRequestCount;
+  if (Array.isArray(thread.pullRequests) || typeof count !== 'number' || count <= 0) return got;
+  const listed = rec(rec(await read(headArgs(threadId)).catch(() => null)).thread).pullRequests;
+  if (!Array.isArray(listed)) return got;
+  const body = { ...got.body, thread: { ...thread, pullRequests: listed } };
+  return { ...got, body, latest: got.latest === got.body ? body : got.latest };
 }
 
 /**
