@@ -22,11 +22,13 @@ import { setConnectionKeys } from '../test/connections';
 import { useTestServer } from '../test/harness';
 import { mcpClient } from '../test/mcp';
 import { accountOf, agentTokenFor, sessionFor } from '../test/tokens';
+import { forgetConnectionReads } from '../things/kinds/read';
 import { useVaultNetForTests } from '../vault/net';
 import { GUARD_WORDS, t3CallRefusal } from './guard';
 import { PULL_FIRST_MARK } from './launch-rules';
 import { recordLaunchOrigin } from './origins';
 import { backfillThreadOrigins } from './origins-backfill';
+import { knownProjects } from './project-repo';
 import { recordThreadOrigin, threadRecordOf } from './store';
 
 const t = useTestServer({ seed: true, listen: true });
@@ -377,6 +379,41 @@ describe('the guard on the agent’s T3 Code calls', () => {
     });
     expect(await launch('feat/invoice-pdf')).toBe(GUARD_WORDS.branch);
     expect(await launch('look/faster-page')).toBeNull();
+  });
+
+  it('reads a number alone in the repository T3 Code lists for the thread’s project now', async () => {
+    const [row] = await db().select().from(catalogConnections).where(eq(catalogConnections.id, connectionId));
+    const entry = catalogEntry('t3code');
+    const thread = t3.threads.get(launched);
+    const project = t3.knobs.projects.find((p) => p.id === 'mcp:project-1');
+    if (!row || !entry || !thread || !project) throw new Error('t3code');
+    const refusal = () =>
+      t3CallRefusal(
+        t.services,
+        row,
+        entry,
+        'pull_request_merge',
+        { threadId: launched, number: 482, expectedHeadSha: 'e9f114' },
+        false,
+        { dispatch: { trigger: 'automation', askedById: null, capped: false }, reportTurn: false },
+      );
+    // Whombat's thread works on #482's branch in a worktree of its own.
+    Object.assign(thread, {
+      worktreePath: '/srv/demo/.t3/worktrees/feat-invoice-pdf',
+      branch: 'feat/invoice-pdf',
+    });
+    await db()
+      .update(t3Watches)
+      .set({ progress: { branch: 'feat/invoice-pdf' }, prs: [] })
+      .where(eq(t3Watches.threadId, launched));
+    const identity = project.repositoryIdentity;
+    project.repositoryIdentity = { displayName: 'whombat/billing' };
+    expect(await refusal()).toBeNull();
+    // The minute's kept list still says whombat/billing; T3 Code now says the project is another repository.
+    forgetConnectionReads(t.services, connectionId);
+    await knownProjects(t.services, row);
+    project.repositoryIdentity = identity;
+    expect(await refusal()).toBe(GUARD_WORDS.pullRequest);
   });
 
   it('leaves a thread the agent only sent to the person’s when it fills in old records', async () => {

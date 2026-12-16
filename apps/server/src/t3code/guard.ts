@@ -30,7 +30,7 @@ import type { Services } from '../services';
 import { callT3 } from '../things/kinds/business/t3code';
 import { listPages } from './list-pages';
 import { whombatThreadsOf } from './origins';
-import { repoOfProject, type T3ProjectFound, t3Projects } from './project-repo';
+import { type T3ProjectFound, t3Projects } from './project-repo';
 import { mirroredPullRequestBranch, threadsOnBranch } from './pull-requests';
 import { personsAsk } from './settle-thread';
 import { isWhombatTask, threadRecordOf } from './store';
@@ -556,15 +556,16 @@ async function rootIsFree(target: RootTarget, reads: GuardReads): Promise<boolea
   if (!target.projectId) return false;
   // A project T3 Code doesn't list (another machine's, or gone) has no list of its threads here to go by.
   if (!(await reads.projectListed(target.projectId))) return false;
+  // Without the folder T3 Code says the project has, Whombat can't tell where the thread would start, nor a thread
+  // there from one in a worktree of its own.
+  const folder = await reads.folderOf(target.projectId);
+  if (folder === null) return false;
   const threads = await reads.openThreadsOf(target.projectId);
   if (!threads) return false;
   const others: string[] = [];
   for (const threadId of threads)
     if ((await reads.ownerOf(threadId))?.origin !== 'whombat') others.push(threadId);
   if (!others.length) return true;
-  // Without the folder, a thread there can't be told from one in a worktree of its own.
-  const folder = await reads.folderOf(target.projectId);
-  if (folder === null) return false;
   for (let i = 0; i < others.length; i += PLACE_READS_AT_ONCE) {
     const places = await Promise.all(others.slice(i, i + PLACE_READS_AT_ONCE).map((id) => reads.placeOf(id)));
     const inFolder = (p: ThreadPlace | null) => !p?.worktreePath || bare(p.worktreePath) === bare(folder);
@@ -654,6 +655,14 @@ export async function t3CallRefusal(
     const projects = await listed;
     return projects ? (projects.find((p) => p.id === projectId) ?? false) : null;
   };
+  // The repository of the project a thread Whombat recorded is in, from the same fresh list: a pull request's number
+  // alone means something only there. Unknown, gone or unread: null, and the guard refuses.
+  const repoOfThread = async (threadId: string) => {
+    const record = await threadRecordOf(services.db, connection.id, threadId);
+    if (!record?.t3ProjectId) return null;
+    const project = await projectOf(record.t3ProjectId);
+    return project ? project.repo || null : null;
+  };
   const whombatPlaces = async (projectId: string): Promise<ThreadPlace[]> => {
     const ids = await whombatThreadIds(projectId);
     const places = await Promise.all(ids.map((id) => placeOf(services, connection, id)));
@@ -665,8 +674,7 @@ export async function t3CallRefusal(
       return row ? { origin: row.origin } : null;
     },
     headOf: async (target) => {
-      const repo =
-        target.repo ?? (target.inThread ? await repoOfThread(services, connection, target.inThread) : null);
+      const repo = target.repo ?? (target.inThread ? await repoOfThread(target.inThread) : null);
       // A number means something only within its repository.
       if (!repo || !target.number) return null;
       const number = target.number;
@@ -710,7 +718,11 @@ export async function t3CallRefusal(
       const any = await anyThreadOf(services, connection, target.projectId);
       return any ? branchListed(services, connection, any, target.branch) : null;
     },
-    branchOnGitHub: (target) => branchOnGitHub(services, connection, target.projectId, target.branch),
+    branchOnGitHub: async (target) => {
+      // The repository from the same fresh list; a project T3 Code doesn't list, or a list it can't give, can't be told.
+      const project = await projectOf(target.projectId);
+      return project ? branchOnGitHub(services, connection.burrowId, project.repo, target.branch) : null;
+    },
     taskIsWhombats: (taskId) => isWhombatTask(services.db, connection.id, taskId),
     projectListed: async (projectId) => !!(await projectOf(projectId)),
     ownEnvironment: async () => {
@@ -722,21 +734,6 @@ export async function t3CallRefusal(
     },
     personsTurn: () => personsAsk(services, turn),
   });
-}
-
-/**
- * The repository of the T3 Code project a thread Whombat recorded is in, as T3 Code knows it; null when Whombat doesn't
- * know the thread's project, the project has none, or T3 Code can't say.
- */
-async function repoOfThread(
-  services: Services,
-  connection: CatalogConnectionRow,
-  threadId: string,
-): Promise<string | null> {
-  const record = await threadRecordOf(services.db, connection.id, threadId);
-  if (!record?.t3ProjectId) return null;
-  const projectId = record.t3ProjectId;
-  return (await repoOfProject(services, connection, projectId).catch(() => '')) || null;
 }
 
 /** Whombat's newest threads of a project whose worktrees and branches a launch is held against. */
@@ -851,16 +848,15 @@ async function branchListed(
  */
 async function branchOnGitHub(
   services: Services,
-  connection: CatalogConnectionRow,
-  projectId: string,
+  burrowId: string,
+  repo: string | null,
   branch: string,
 ): Promise<boolean | null> {
+  if (!repo) return false;
+  const adapter = services.github.adapter;
+  if (!adapter) return null;
   try {
-    const repo = await repoOfProject(services, connection, projectId);
-    if (!repo) return false;
-    const adapter = services.github.adapter;
-    if (!adapter) return null;
-    return await githubScope.run({ burrowId: connection.burrowId }, () => adapter.branchExists(repo, branch));
+    return await githubScope.run({ burrowId }, () => adapter.branchExists(repo, branch));
   } catch (err) {
     if (err instanceof GitHubError && err.status === 404) return false;
     return null;

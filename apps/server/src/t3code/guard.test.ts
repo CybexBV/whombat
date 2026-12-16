@@ -227,6 +227,7 @@ const OPEN_THREADS: Record<string, string[]> = {
   'project-folder': ['thread-in-folder'],
   'project-lost': ['thread-unread'],
   'project-no-folder': [YOURS],
+  'project-mine-no-folder': ['thread-whombat-root'],
   [ELSEWHERE_PROJECT]: [],
 };
 
@@ -251,7 +252,7 @@ const reads: GuardReads = {
   openThreadsOf: async (projectId) => OPEN_THREADS[projectId] ?? null,
   placeOf: async (threadId) => PLACES[threadId] ?? null,
   folderOf: async (projectId) =>
-    projectId === 'project-folder' ? '/srv/folder' : projectId === 'project-no-folder' ? null : '/srv/site',
+    projectId === 'project-folder' ? '/srv/folder' : projectId.endsWith('no-folder') ? null : '/srv/site',
   taskIsWhombats: async (taskId) => taskId === WHOMBATS_TASK,
   projectListed: async (projectId) => projectId !== ELSEWHERE_PROJECT,
   ownEnvironment: async () => HERE,
@@ -617,13 +618,14 @@ describe('a launch', () => {
     ).toBeNull();
     expect(await decide('t3_thread_launch', inRoot('project-mine'))).toBeNull();
     // A person's thread without a worktree, or in the folder itself; a thread or list that can't be read; a folder T3
-    // Code can't say, even with the person's thread in a worktree of its own; a project T3 Code doesn't list here,
-    // whose list here is empty; no project.
+    // Code can't say, even with the person's thread in a worktree of its own or only Whombat's threads open; a project
+    // T3 Code doesn't list here, whose list here is empty; no project.
     for (const projectId of [
       'project-root',
       'project-folder',
       'project-lost',
       'project-no-folder',
+      'project-mine-no-folder',
       'project-unlisted',
       ELSEWHERE_PROJECT,
       null,
