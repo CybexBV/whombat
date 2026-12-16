@@ -364,6 +364,7 @@ function Dependencies({
   const editable = plan.board.dependencyOptions !== undefined;
   // What the person ticked, until saved: kept through a change made elsewhere meanwhile.
   const [picked, setPicked] = useState<string[] | null>(null);
+  const [editingRevision, setEditingRevision] = useState<number | null>(null);
   const current = dependsOn(plan.board, id);
   const choices = picked ? dependencyChoices(plan.board, id, picked, rawLocale) : [];
   const changed = !!picked && !sameIds(picked, current);
@@ -371,7 +372,10 @@ function Dependencies({
   const held = !!plan.busy;
   const save = async () => {
     if (!picked || !changed) return;
-    if (await send('deps', dependenciesBody(plan.board, id, picked), 'manageFailed')) setPicked(null);
+    const body = dependenciesBody(plan.board, id, picked);
+    if (await send('deps', { ...body, revision: editingRevision ?? body.revision }, 'manageFailed'))
+      setPicked(null);
+    setEditingRevision(null);
   };
   const toggle = (projectId: string) =>
     setPicked((p) =>
@@ -396,7 +400,10 @@ function Dependencies({
             label={t('codeProjects.deps.change')}
             accessibilityLabel={t('codeProjects.deps.changeSpoken', { title: idea.title })}
             disabled={held}
-            onPress={() => setPicked(current)}
+            onPress={() => {
+              setEditingRevision(plan.board.revision);
+              setPicked(current);
+            }}
           />
         ) : null}
       </View>

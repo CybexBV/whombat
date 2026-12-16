@@ -298,6 +298,10 @@ describe('one project on the phone', () => {
       // A new date starts two weeks out, day first.
       expect(field('Goal date')?.props.value).toBe('07-10-2026');
       await act(async () => field('What should it achieve?')?.props.onChangeText('Ship the phone place'));
+      await act(async () => field('Goal date')?.props.onChangeText('31-09-2026'));
+      await act(async () => field('Goal date')?.props.onBlur?.({}));
+      expect(exactly('Save')?.disabled).toBe(true);
+      expect(field('Goal date')?.props.value).toBe('31-09-2026');
       await act(async () => field('Goal date')?.props.onChangeText('31-10-2026'));
       await act(async () => field('Goal date')?.props.onBlur?.({}));
       await exactly('Save')?.press();

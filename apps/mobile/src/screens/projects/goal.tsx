@@ -59,6 +59,7 @@ export function GoalSection({
   const goal = board.goal ?? null;
   // The goal the edit started from, and the person's words, until saved.
   const [edit, setEdit] = useState<{ base: ProjectGoal | null; draft: GoalDraft } | null>(null);
+  const [invalidDate, setInvalidDate] = useState(false);
   const [saving, setSaving] = useState(false);
   const [conflict, setConflict] = useState(false);
   const [pressing, setPressing] = useState<'achieve' | 'clear' | null>(null);
@@ -71,7 +72,13 @@ export function GoalSection({
   };
 
   const save = async () => {
-    if (!edit || saving) return;
+    if (!edit || saving || invalidDate) return;
+    // A background refresh can advance the revision while the editor is open.
+    if (!sameGoal(goal, edit.base)) {
+      setEdit({ ...edit, base: goal });
+      setConflict(true);
+      return;
+    }
     const next = goalFromDraft(edit.draft, goal?.achieved ?? false);
     if (!next) return;
     setSaving(true);
@@ -127,6 +134,7 @@ export function GoalSection({
     ]);
 
   const open = () => {
+    setInvalidDate(false);
     setConflict(false);
     setEdit({ base: goal, draft: goalDraft(goal) });
   };
@@ -209,8 +217,15 @@ export function GoalSection({
                     hint={t('codeProjects.goal.dateHint')}
                     value={edit.draft.due}
                     onChange={(due) => change({ due })}
+                    onValidityChange={(valid) => setInvalidDate(!valid)}
                   />
-                  <LineButton label={t('codeProjects.goal.noDate')} onPress={() => change({ due: null })} />
+                  <LineButton
+                    label={t('codeProjects.goal.noDate')}
+                    onPress={() => {
+                      setInvalidDate(false);
+                      change({ due: null });
+                    }}
+                  />
                 </View>
               ) : (
                 <View style={{ flexDirection: 'row' }}>
@@ -221,7 +236,11 @@ export function GoalSection({
                   />
                 </View>
               )}
-              {edit.draft.due && Platform.OS !== 'ios' ? (
+              {invalidDate ? (
+                <Text size={13} color={theme.colors.bad} accessibilityLiveRegion="polite">
+                  {t('codeProjects.goal.invalidDate')}
+                </Text>
+              ) : edit.draft.due && Platform.OS !== 'ios' ? (
                 <Text size={12} lh={1.35} color={theme.colors.mut}>
                   {t('codeProjects.goal.dateHint')}
                 </Text>
@@ -231,7 +250,7 @@ export function GoalSection({
               {goal ? (
                 <SmallButton
                   label={t('codeProjects.goal.clear')}
-                  disabled={saving}
+                  disabled={saving || !sameGoal(edit.base, goal)}
                   busy={pressing === 'clear'}
                   onPress={clear}
                 />
@@ -248,7 +267,7 @@ export function GoalSection({
               <SmallButton
                 label={t('codeProjects.goal.save')}
                 primary
-                disabled={!edit.draft.outcome.trim()}
+                disabled={invalidDate || !edit.draft.outcome.trim()}
                 busy={saving}
                 onPress={() => void save()}
               />

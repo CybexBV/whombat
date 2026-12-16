@@ -1,6 +1,6 @@
 /**
- * A day to pick, as a small field like the `HH:MM` one (`ClockField`): day first (`30-01-2027`), 44dp tall, kept when it
- * rests (blur or submit); a day that doesn't exist (“31-02-2027”) or an empty field is put back. The value is the plain
+ * A day to pick, as a small field like the `HH:MM` one (`ClockField`): day first (`30-01-2027`), 44dp tall, kept as typed
+ * until it is a real date. An invalid day must never silently save the previous date. The value is the plain
  * date `YYYY-MM-DD`. iPhone draws iOS's own date picker instead (`DateField.ios.tsx`).
  */
 import { useState } from 'react';
@@ -14,6 +14,7 @@ export function DateField({
   hint,
   value,
   onChange,
+  onValidityChange,
   disabled,
 }: {
   /** What VoiceOver and TalkBack call the field. */
@@ -22,20 +23,24 @@ export function DateField({
   hint?: string;
   value: string;
   onChange: (date: string) => void;
+  onValidityChange?: (valid: boolean) => void;
   disabled?: boolean;
 }) {
   const theme = useTheme();
   const [draft, setDraft] = useState<string | null>(null);
-  const commit = () => {
-    if (draft === null) return;
-    const date = parseDueInput(draft);
+  const change = (text: string) => {
+    setDraft(text);
+    const date = parseDueInput(text);
+    onValidityChange?.(!!date);
     if (date && date !== value) onChange(date);
-    setDraft(null);
+  };
+  const commit = () => {
+    if (draft && parseDueInput(draft)) setDraft(null);
   };
   return (
     <TextInput
       value={draft ?? dueInputText(value)}
-      onChangeText={setDraft}
+      onChangeText={change}
       onBlur={commit}
       onSubmitEditing={commit}
       editable={!disabled}

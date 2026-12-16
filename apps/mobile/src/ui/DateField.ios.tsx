@@ -34,6 +34,7 @@ export function DateField({
   hint?: string;
   value: string;
   onChange: (date: string) => void;
+  onValidityChange?: (valid: boolean) => void;
   disabled?: boolean;
 }) {
   const theme = useTheme();

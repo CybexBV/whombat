@@ -188,7 +188,7 @@ export function dueInputText(due: string | null): string {
 
 /**
  * What the person typed in the date field: day first (`30-1-2027`, with `-`, `/` or `.`) or `2027-01-30`. Empty is no
- * date (null); a date that doesn't exist is undefined, so the field puts back what it had.
+ * date (null); a date that doesn't exist is undefined, so the person can correct it before saving.
  */
 export function parseDueInput(text: string): string | null | undefined {
   const s = text.trim();
@@ -245,8 +245,10 @@ function edges(board: ProjectBoard): Map<string, string[]> {
 
 /** Whether making `projectId` wait for `candidate` closes a loop: the candidate already waits for it, at any depth. */
 export function wouldLoop(board: ProjectBoard, projectId: string, candidate: string): boolean {
-  if (candidate === projectId) return true;
-  const graph = edges(board);
+  return reaches(edges(board), projectId, candidate);
+}
+
+function reaches(graph: Map<string, string[]>, projectId: string, candidate: string): boolean {
   const seen = new Set<string>();
   const queue = [candidate];
   while (queue.length) {
@@ -284,6 +286,7 @@ export function dependencyChoices(
   const current = board.items.find((it) => it.projectId === projectId)?.dependencies ?? [];
   const state = new Map(current.map((d) => [d.projectId as string, d.state]));
   const picked = new Set(chosen);
+  const graph = edges(board);
   const offered = (board.dependencyOptions ?? []).filter((o) => o.projectId !== projectId);
   const ids = new Set(offered.map((o) => o.projectId as string));
   const kept = current
@@ -298,7 +301,7 @@ export function dependencyChoices(
     (o) => ({
       ...o,
       chosen: picked.has(o.projectId),
-      loops: wouldLoop(board, projectId, o.projectId),
+      loops: reaches(graph, projectId, o.projectId),
       state: state.get(o.projectId) ?? null,
     }),
   );
