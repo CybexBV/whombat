@@ -170,6 +170,30 @@ func checkHostSafety(procRoot, usbIface string) (HostSafetyStatus, error) {
 	if st.IPv6Forwarding, err = readFlag("sys/net/ipv6/conf/all/forwarding", false); err != nil {
 		return HostSafetyStatus{}, err
 	}
+	// A LAN interface can forward its ingress to the phone even when the
+	// global and USB flags are both off. Check every other ingress too.
+	for _, family := range []string{"ipv4", "ipv6"} {
+		dir := filepath.Join("sys/net", family, "conf")
+		entries, err := os.ReadDir(filepath.Join(procRoot, dir))
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return HostSafetyStatus{}, err
+		}
+		for _, entry := range entries {
+			switch entry.Name() {
+			case "all", "default", "lo", usbIface:
+				continue
+			}
+			on, err := readFlag(filepath.Join(dir, entry.Name(), "forwarding"), false)
+			if err != nil {
+				return HostSafetyStatus{}, err
+			}
+			if family == "ipv4" {
+				st.IPv4Forwarding = st.IPv4Forwarding || on
+			} else {
+				st.IPv6Forwarding = st.IPv6Forwarding || on
+			}
+		}
+	}
 	if usbIface != "" {
 		if st.USBIPv4Forwarding, err = readFlag(filepath.Join("sys/net/ipv4/conf", usbIface, "forwarding"), false); err != nil {
 			return HostSafetyStatus{}, err

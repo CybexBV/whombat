@@ -620,6 +620,14 @@ func TestSampleTrafficAndCheckHostSafety(t *testing.T) {
 	if st, err := c.CheckHostSafety("usb0"); err != nil || !st.Safe() {
 		t.Fatalf("expected safe host, got %+v err=%v", st, err)
 	}
+	// A LAN interface can forward its own ingress even with global forwarding off.
+	for _, v4 := range []bool{true, false} {
+		e.setInterfaceForwarding("wlan0", v4, !v4)
+		if err := c.requireNoForwarding("usb0"); !errors.Is(err, ErrForwardingEnabled) {
+			t.Fatalf("LAN forwarding with safe USB: IPv4=%v, got %v", v4, err)
+		}
+	}
+	e.setInterfaceForwarding("wlan0", false, false)
 	e.setInterfaceForwarding("usb0", true, false)
 	if st, err := c.CheckHostSafety("usb0"); err != nil || st.Safe() || !st.USBIPv4Forwarding {
 		t.Fatalf("expected unsafe usb forwarding, got %+v err=%v", st, err)
