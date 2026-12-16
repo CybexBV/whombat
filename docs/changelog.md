@@ -5,6 +5,9 @@ them once they have been tried on Beta.
 
 ## 16 December 2026
 
+- Projects, the Software development settings, Whombat’s own council and task checklists are gone. /code, your saved
+  prompts and handing work to T3 Code stay as they were. Work handed to T3 Code no longer uses the builder, reviewers
+  and finish steps saved in Software development: it runs with T3 Code’s own settings.
 - Copy a Home automation to another room on your phone or the web, choose its sensors and controls, and check what it will do before you switch it on.
 - Chat no longer shows an “Ask about Home” button. You can still ask your Whombat from a Home box’s own pages.
 - A recurring report keeps one chart at the top of its thread that updates itself, and the assistant writes there
