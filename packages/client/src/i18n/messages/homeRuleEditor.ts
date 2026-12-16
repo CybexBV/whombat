@@ -555,9 +555,9 @@ export const HOME_RULE_EDITOR_WORDS = treeCatalogs(
       deleteFailed: 'Kon hem niet verwijderen. Probeer het opnieuw.',
     },
     workshop: {
-      helpers: 'Hulpwaarden',
+      helpers: 'Helpers',
       events: 'Gebeurtenissen',
-      someHelper: 'Hulpwaarde · {word}',
+      someHelper: 'Helper · {word}',
       someEvent: 'Gebeurtenis · {word}',
       timer: {
         idle: 'Gestopt',
