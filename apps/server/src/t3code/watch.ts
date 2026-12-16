@@ -45,6 +45,7 @@ import {
 } from '@whombat/core';
 import { and, asc, eq, gt, isNull, lt, sql } from 'drizzle-orm';
 import type { CatalogConnectionRow } from '../connections/types';
+import { endRetiredWork } from '../db/retired-work';
 import { catalogConnections, type T3WatchRow, t3WatchColumns, t3Watches } from '../db/schema/index';
 import { dbWrite } from '../db/writes';
 import { githubScope } from '../managed/providers/github-adapter';
@@ -87,7 +88,6 @@ import {
 } from './progress';
 import { sameProgress } from './pull-requests';
 import { type JobReport, reportOf } from './result';
-import { forgetRetiredWatches } from './retired';
 import { withoutReviewEvidence } from './review-evidence';
 import { keepReviews } from './reviews';
 import { settleLater, T3_SETTLE_QUIET_MS } from './settle';
@@ -186,8 +186,11 @@ export class T3Watcher {
   /** How long a finished thread stays quiet before it is settled, and how often one is looked at meanwhile. */
   readonly #quietMs: number;
   readonly #lookMs: number;
-  /** Whether this watcher already forgot the watches of work Whombat no longer has (`forgetRetiredWatches`). */
-  #retiredForgotten = false;
+  /**
+   * Whether this process already ended what work Whombat no longer has left (`endRetiredWork`). Until it has, no watch
+   * is read: a council's or a checklist's thread could still tell its result in Chat.
+   */
+  #retiredEnded = false;
 
   constructor(
     private readonly services: Services,
@@ -225,7 +228,7 @@ export class T3Watcher {
       { first: 'tick' },
     );
     const fast = setInterval(() => {
-      if (this.#holds) void pollViewedWatches(this.services, (row) => this.check(row));
+      if (this.#holds && this.#retiredEnded) void pollViewedWatches(this.services, (row) => this.check(row));
     }, T3_ACTIVE_WATCH_EVERY_MS);
     fast.unref?.();
     return () => {
@@ -243,18 +246,21 @@ export class T3Watcher {
   async #run(): Promise<void> {
     const { db } = this.services;
     this.#answers = new Map();
-    // Watches the release before made for retired work (on a box rolled back to it and updated again) go first, once.
-    if (!this.#retiredForgotten)
-      this.#retiredForgotten = await forgetRetiredWatches(this.services).then(
+    // What the release before made for retired work (on a box rolled back to it and updated again) ends first, once;
+    // when it can't, this pass reads nothing and the next one tries again.
+    if (!this.#retiredEnded) {
+      this.#retiredEnded = await endRetiredWork(this.services).then(
         () => true,
         (err: unknown) => {
           this.services.log.warn(
             { err: err instanceof Error ? err.message : String(err) },
-            't3 watch: watches of retired work could not be forgotten',
+            't3 watch: what retired work left could not be ended',
           );
           return false;
         },
       );
+      if (!this.#retiredEnded) return;
+    }
     // The agent's launches that never had an answer (docs/decisions/factory.md): told once, never sent again blind.
     await sweepLaunches(this.services).catch((err: unknown) =>
       this.services.log.warn(

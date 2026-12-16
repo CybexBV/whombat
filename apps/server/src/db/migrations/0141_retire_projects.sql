@@ -3,12 +3,14 @@
 -- writes what is left exactly as it did, so going back to it is safe, and it finds that work ended: nothing of it
 -- starts again there.
 --
--- A wake for T3 Code threads that only retired work watched would wake the agent for nothing: cancel it first, while
--- the watches still say whose it is. A wake that also serves a surviving watch stays.
+-- A wake for T3 Code threads that only retired work watched would wake the agent for nothing. It ends first, while the
+-- watches still say whose it is, and so do its Try again and the turn it carried on as after a usage limit: their
+-- chain is followed back to the wake. A wake that also serves a surviving watch stays. A failed one is marked, so that
+-- once its watches are gone a Try again still knows it as retired work's (`runtime/retired.ts`); the start of every
+-- later run does the same for what a box rolled back to the release before made (`db/retired-work.ts`).
 UPDATE "dispatches" d
-SET "state" = 'cancelled', "cancel_reason" = 'cancelled', "error" = 'retired', "finished_at" = now(), "lease_expires_at" = NULL
-WHERE d."state" IN ('queued', 'claimed', 'running')
-  AND d."trigger" = 't3_thread'
+SET "error" = 'retired'
+WHERE d."state" = 'failed'
   AND EXISTS (SELECT 1 FROM "t3_watches" w WHERE w."dispatch_id" = d."id")
   AND NOT EXISTS (
     SELECT 1 FROM "t3_watches" w
@@ -19,6 +21,32 @@ WHERE d."state" IN ('queued', 'claimed', 'running')
       AND NOT EXISTS (
         SELECT 1 FROM "conversations" c WHERE c."id" = w."conversation_id" AND c."task_key" LIKE 'code-project:%'
       )
+  );
+--> statement-breakpoint
+UPDATE "dispatches" d
+SET "state" = 'cancelled', "cancel_reason" = 'cancelled', "error" = 'retired', "finished_at" = now(), "lease_expires_at" = NULL
+WHERE d."state" IN ('queued', 'claimed', 'running')
+  AND EXISTS (
+    WITH RECURSIVE chain ("id", "retry_of_id", "error", "depth") AS (
+      SELECT d."id", d."retry_of_id", d."error", 0
+      UNION ALL
+      SELECT p."id", p."retry_of_id", p."error", chain."depth" + 1
+      FROM "dispatches" p JOIN chain ON p."id" = chain."retry_of_id"
+      WHERE chain."depth" < 20
+    )
+    SELECT 1 WHERE CASE
+      WHEN EXISTS (SELECT 1 FROM "t3_watches" w JOIN chain ON w."dispatch_id" = chain."id")
+        THEN NOT EXISTS (
+          SELECT 1 FROM "t3_watches" w JOIN chain ON w."dispatch_id" = chain."id"
+          WHERE w."council_id" IS NULL
+            AND w."delegation_task_id" IS NULL
+            AND w."handed" = false
+            AND NOT EXISTS (
+              SELECT 1 FROM "conversations" c WHERE c."id" = w."conversation_id" AND c."task_key" LIKE 'code-project:%'
+            )
+        )
+      ELSE EXISTS (SELECT 1 FROM chain WHERE chain."error" = 'retired')
+    END
   );
 --> statement-breakpoint
 -- Turns that came only from retired work: their own kinds of turn and every Try again of one (a retry's own kind is
