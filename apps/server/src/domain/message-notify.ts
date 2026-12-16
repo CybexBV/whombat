@@ -237,11 +237,11 @@ export async function notifyForMessage(services: Services, input: NotifyForMessa
 /** What each member told about a message with an approval card reads instead of its words; empty otherwise. */
 async function memberCardWords(
   services: Services,
-  message: { card: StoredCard | null; earlierCard?: StoredCard | null },
+  message: { card: StoredCard | null },
   ownerId: string,
   planned: readonly { principalId: string }[],
 ): Promise<Map<string, string>> {
-  const card = message.card?.kind === 'approval' ? message.card : message.earlierCard;
+  const card = message.card;
   const others = planned.filter((p) => p.principalId !== ownerId).map((p) => p.principalId);
   if (card?.kind !== 'approval' || !others.length) return new Map();
   const [row] = await services.db.select().from(approvals).where(eq(approvals.id, card.approvalId));

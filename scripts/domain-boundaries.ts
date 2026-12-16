@@ -10,20 +10,9 @@ interface OwnedTable {
  * their SQL tables directly.
  */
 const OWNED_TABLES: readonly OwnedTable[] = [
-  // Software work. Tables of parts Whombat no longer has (projects, its own council, checklists, the Projects place)
-  // keep their old owner, whose folder is gone, so nothing reads or writes them until they are dropped.
-  { owner: 'projects', symbol: 'projects', sql: 'projects' },
-  { owner: 'projects', symbol: 'projectLaunches', sql: 'project_launches' },
-  { owner: 'projects', symbol: 'projectShots', sql: 'project_shots' },
+  // Software work
   { owner: 't3code', symbol: 't3Watches', sql: 't3_watches' },
   { owner: 't3code', symbol: 't3Launches', sql: 't3_launches' },
-  { owner: 'council', symbol: 'councils', sql: 'councils' },
-  { owner: 'council', symbol: 'councilMembers', sql: 'council_members' },
-  { owner: 'council', symbol: 'councilShots', sql: 'council_shots' },
-  { owner: 'council', symbol: 'councilSetups', sql: 'council_setups' },
-  { owner: 'delegate', symbol: 'delegations', sql: 'delegations' },
-  { owner: 'delegate', symbol: 'delegationTasks', sql: 'delegation_tasks' },
-  { owner: 'delegate', symbol: 'delegationShots', sql: 'delegation_shots' },
   { owner: 'prompts', symbol: 'prompts', sql: 'prompts' },
   { owner: 'prompts', symbol: 'promptParts', sql: 'prompt_parts' },
   { owner: 'trackers', symbol: 'trackerCursors', sql: 'tracker_cursors' },
@@ -34,14 +23,9 @@ const OWNED_TABLES: readonly OwnedTable[] = [
   { owner: 'trackers', symbol: 'trackerReplies', sql: 'tracker_replies' },
   { owner: 'trackers', symbol: 'featureRequests', sql: 'feature_requests' },
   { owner: 'deployments', symbol: 'deployments', sql: 'deployments' },
-  { owner: 'code-projects', symbol: 'codeProjects', sql: 'code_projects' },
   { owner: 't3code', symbol: 'codeProjectThreads', sql: 'code_project_threads' },
   { owner: 't3code', symbol: 'codeProjectSettles', sql: 'code_project_settles' },
   { owner: 't3code', symbol: 'codeProjectTasks', sql: 'code_project_tasks' },
-  { owner: 'code-projects', symbol: 'repoChanges', sql: 'repo_changes' },
-  { owner: 'code-projects', symbol: 'projectMorningSettings', sql: 'project_morning' },
-  { owner: 'code-projects', symbol: 'projectVisits', sql: 'project_visits' },
-  { owner: 'code-projects', symbol: 'repoDays', sql: 'repo_days' },
 
   // Monitoring
   { owner: 'incidents', symbol: 'incidents', sql: 'incidents' },

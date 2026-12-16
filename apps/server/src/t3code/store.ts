@@ -6,12 +6,7 @@
 import type { CodeSettleWhy, CodeThreadOrigin } from '@whombat/core';
 import { and, eq, sql } from 'drizzle-orm';
 import type { Db, Tx } from '../db/client';
-import {
-  codeProjectSettles,
-  codeProjectTasks,
-  codeProjectThreadColumns,
-  codeProjectThreads,
-} from '../db/schema/index';
+import { codeProjectSettles, codeProjectTasks, codeProjectThreads } from '../db/schema/index';
 import { dbWrite } from '../db/writes';
 
 export type { CodeProjectThreadRow } from '../db/schema/code-projects';
@@ -108,7 +103,7 @@ export async function isWhombatTask(db: Db | Tx, connectionId: string, taskId: s
 /** The record of a thread, or null when Whombat never recorded it. */
 export async function threadRecordOf(db: Db | Tx, connectionId: string, threadId: string) {
   const [row] = await db
-    .select(codeProjectThreadColumns)
+    .select()
     .from(codeProjectThreads)
     .where(and(eq(codeProjectThreads.connectionId, connectionId), eq(codeProjectThreads.threadId, threadId)))
     .limit(1);

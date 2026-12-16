@@ -1,9 +1,8 @@
 /**
- * The leftovers of `appliance_state`, `t3_watches`, `code_project_threads`, `code_project_settles`, `burrows` and
- * `messages` (docs/decisions/tidy-dead-code.md) are never named in SQL: the runtime reads and returns those rows through
- * their column sets and inserts leave the leftovers out, so a later release can drop them and a box rolled back to this
- * one still works. Whombat House's tables are left the same way:
- * nothing outside the schema names them. Pure: it builds the SQL without a database and reads the sources.
+ * The leftover of `appliance_state` (docs/decisions/tidy-dead-code.md) is never named in SQL: the runtime reads and
+ * returns those rows through their column set and inserts leave the leftover out, so a later release can drop it and a
+ * box rolled back to this one still works. Whombat House's tables are left the same way: nothing outside the schema
+ * names them. Pure: it builds the SQL without a database and reads the sources.
  */
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
@@ -16,20 +15,7 @@ import * as houseAutomations from './house-automations';
 import * as houseHaAutomations from './house-ha-automations';
 import * as houseHistory from './house-history';
 import * as schema from './index';
-import {
-  applianceState,
-  applianceStateColumns,
-  burrowColumns,
-  burrows,
-  codeProjectSettleColumns,
-  codeProjectSettles,
-  codeProjectThreadColumns,
-  codeProjectThreads,
-  messageColumns,
-  messages,
-  t3WatchColumns,
-  t3Watches,
-} from './index';
+import { applianceState, applianceStateColumns } from './index';
 
 const db = drizzle.mock({ schema });
 const SRC = join(__dirname, '..', '..');
@@ -42,59 +28,6 @@ describe('leftover columns', () => {
     expect(sql).toContain('"');
     expect(sql).not.toMatch(LEFTOVERS);
     expect(Object.keys(applianceStateColumns)).toContain('claimDeviceId');
-    expect(Object.keys(t3WatchColumns)).toContain('progress');
-  });
-
-  it('the T3 Code watches and thread records name none of what Projects, councils and checklists kept', () => {
-    const watch = db.select(t3WatchColumns).from(t3Watches).toSQL().sql;
-    expect(watch).toContain('"progress"');
-    expect(watch).not.toMatch(/"(council_id|delegation_task_id|handed)"/);
-    const thread = db.select(codeProjectThreadColumns).from(codeProjectThreads).toSQL().sql;
-    expect(thread).toContain('"origin"');
-    expect(thread).not.toMatch(
-      /"(code_project_id|state|handed_at|handed_by|handed_how|taken_back_at|sends|work_kind|quiet_reason|quiet_since|settle_look_at)"/,
-    );
-    const settle = db.select(codeProjectSettleColumns).from(codeProjectSettles).toSQL().sql;
-    expect(settle).toContain('"why"');
-    expect(settle).not.toContain('"code_project_id"');
-    const insert = db
-      .insert(t3Watches)
-      .values({
-        burrowId: 'brw_1',
-        connectionId: 'cnc_1',
-        threadId: 'thread-1',
-        title: 'A job',
-        conversationId: 'cnv_1',
-        agentId: 'prn_1',
-        armedAt: new Date(0),
-      })
-      .toSQL().sql;
-    expect(insert).toContain('"thread_id"');
-    expect(insert).not.toMatch(/"(council_id|delegation_task_id|handed)"/);
-  });
-
-  it('a Whombat and a message name none of what the switches and the council’s cards kept', () => {
-    const burrow = db.select(burrowColumns).from(burrows).toSQL().sql;
-    expect(burrow).toContain('"time_zone"');
-    expect(burrow).not.toMatch(/"(projects|software|software_setup)"/);
-    const message = db.select(messageColumns).from(messages).toSQL().sql;
-    expect(message).toContain('"job_result"');
-    expect(message).not.toMatch(/"(moved_card|earlier_card)"/);
-    const insert = db
-      .insert(messages)
-      .values({
-        id: 'msg_1',
-        burrowId: 'brw_1',
-        conversationId: 'cnv_1',
-        authorId: 'prn_1',
-        createdAt: new Date(0),
-        text: 'Hi',
-      })
-      .toSQL().sql;
-    expect(insert).toContain('"text"');
-    expect(insert).not.toMatch(/"(moved_card|earlier_card)"/);
-    const burrowInsert = db.insert(burrows).values({ id: 'brw_1', name: 'Home', slug: 'home' }).toSQL().sql;
-    expect(burrowInsert).not.toMatch(/"(projects|software|software_setup)"/);
   });
 
   it('inserts leave the leftover out', () => {
@@ -116,40 +49,36 @@ describe('leftover columns', () => {
 
   it('finds a whole read under another name, and a whole row next to other fields', () => {
     const renamed = [
-      "import { burrows as burrowsTable } from '../db/schema/index';",
-      'const [burrow] = await tx.select().from(burrowsTable).where(eq(burrowsTable.id, id));',
+      "import { applianceState as stateTable } from '../db/schema/index';",
+      'const [state] = await tx.select().from(stateTable).where(eq(stateTable.id, 1));',
     ].join('\n');
     expect(wholeReads(renamed)).toHaveLength(1);
     // Inside `db/`, the schema is `./schema/index` or `./schema`; inside `db/schema`, a sibling file.
-    const inDb = "import { messages as m } from './schema/index';\nconst rows = await db.select().from(m);";
+    const inDb =
+      "import { applianceState as a } from './schema/index';\nconst rows = await db.select().from(a);";
     expect(wholeReads(inDb)).toHaveLength(1);
-    const inDbBare = "import { burrows as b } from './schema';\nconst rows = await db.select().from(b);";
+    const inDbBare =
+      "import { applianceState as a } from './schema';\nconst rows = await db.select().from(a);";
     expect(wholeReads(inDbBare)).toHaveLength(1);
     const sibling =
-      "import { messages as m } from './conversations';\nconst rows = await db.select().from(m);";
+      "import { applianceState as a } from './managed';\nconst rows = await db.select().from(a);";
     expect(wholeReads(sibling, true)).toHaveLength(1);
     expect(wholeReads(sibling)).toEqual([]);
-    const local = 'const m = messages;\nconst rows = await db.select().from(m);';
+    const local = 'const a = applianceState;\nconst rows = await db.select().from(a);';
     expect(wholeReads(local)).toHaveLength(1);
-    const nested = 'const rows = await db.select({ n: count(), row: messages }).from(messages);';
+    const nested = 'const rows = await db.select({ n: count(), row: applianceState }).from(applianceState);';
     expect(wholeReads(nested)).toHaveLength(1);
-    const short = 'const rows = await db.select({ id: dispatches.id, messages }).from(dispatches);';
+    const short = 'const rows = await db.select({ id: dispatches.id, applianceState }).from(dispatches);';
     expect(wholeReads(short)).toHaveLength(1);
-    const columns = 'const rows = await db.select({ n: count(), id: messages.id }).from(messages);';
+    const columns =
+      'const rows = await db.select({ n: count(), id: applianceState.id }).from(applianceState);';
     expect(wholeReads(columns)).toEqual([]);
-    expect(wholeReads('await db.select(messageColumns).from(messages);')).toEqual([]);
+    expect(wholeReads('await db.select(applianceStateColumns).from(applianceState);')).toEqual([]);
   });
 });
 
 /** The tables with leftover columns, by their schema names. */
-const LEFTOVER_TABLES = [
-  'applianceState',
-  't3Watches',
-  'codeProjectThreads',
-  'codeProjectSettles',
-  'burrows',
-  'messages',
-];
+const LEFTOVER_TABLES = ['applianceState'];
 
 /**
  * The names a source gives those tables: their own, what an import renames them to (`burrows as burrowsTable`), a

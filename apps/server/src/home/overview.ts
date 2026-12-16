@@ -126,8 +126,7 @@ interface Sourced {
 /**
  * The pending approvals the viewer may decide (the rule of `decidablePendingCount`), newest first, those they put off
  * last so the cut never takes one that counts. A retired agent's requests are left out: retiring withdraws them, and
- * one an older binary left pending asks for something nobody will do. So is one asked in an old project chat, which
- * no app shows any more.
+ * one an older binary left pending asks for something nobody will do.
  */
 async function decidableApprovals(db: Db, burrowId: string, viewer: PrincipalRow, marked: readonly string[]) {
   if (viewer.kind !== 'person') return [];
@@ -157,8 +156,6 @@ async function decidableApprovals(db: Db, burrowId: string, viewer: PrincipalRow
                 then a.what_happens end as own_lines
       from approvals a
      where a.burrow_id = ${burrowId} and a.state = 'pending'
-       and not exists (select 1 from conversations c where c.id = a.conversation_id
-                         and c.task_key like 'code-project:%')
      order by ${sql.join([...markedLast(sql`a.number::text`, marked), sql`a.created_at desc`], sql`, `)}
      limit ${NEEDS_YOU_LIST_MAX}`);
 }

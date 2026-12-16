@@ -10,13 +10,12 @@ import {
   type ChatSummary,
   type ChatSummaryRoom,
   type ChatThread,
-  CODE_PROJECT_ROOM_PREFIX,
   cardTitle,
   type StoredCard,
   threadPreview,
   withoutDrawnBlocks,
 } from '@whombat/core';
-import { and, count, desc, eq, inArray, isNotNull, isNull, notLike, or, type SQL, sql } from 'drizzle-orm';
+import { and, count, desc, eq, inArray, isNotNull, isNull, or, type SQL, sql } from 'drizzle-orm';
 import type { Db } from '../db/client';
 import { approvals, conversations, messages, principals } from '../db/schema/index';
 import { repoIconKey, storedRepoIcons } from '../github/repo-icons';
@@ -124,8 +123,6 @@ export async function chatRowsOf(
         options.rooms && !options.archived
           ? or(isNull(conversations.taskKey), eq(conversations.taskKey, FEEDBACK_ROOM_KEY))
           : undefined,
-        // An old project chat stays out of every list, an older app's included.
-        or(isNull(conversations.taskKey), notLike(conversations.taskKey, `${CODE_PROJECT_ROOM_PREFIX}%`)),
         options.subject ? eq(conversations.chatSubjectKind, options.subject.kind) : undefined,
         options.subject?.id ? eq(conversations.chatSubjectId, options.subject.id) : undefined,
       ),

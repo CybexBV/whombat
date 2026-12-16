@@ -441,7 +441,6 @@ describe('what a member’s devices are sent of an approval card', () => {
           task('Waiting for checks'),
         ],
       },
-      earlierCard: { kind: 'delegation', title: 'Fix the tests', tasks: [task('Changing secret.ts')] },
     } as unknown as Message;
     const council = {
       id: 'msg_2',
@@ -470,7 +469,7 @@ describe('what a member’s devices are sent of an approval card', () => {
     expect(JSON.stringify(shown)).not.toContain('secret');
     const [d, c, r] = shown;
     // The message keeps its words; the card it stood for is gone.
-    expect(d).toMatchObject({ text: 'Handing these over.', card: null, earlierCard: null });
+    expect(d).toMatchObject({ text: 'Handing these over.', card: null });
     expect(c).toMatchObject({ text: 'The council looks at it.', card: null });
     expect(r).toMatchObject({ text: 'All tests pass now.', jobResult: { url: null, tests: 'passed' } });
     const plain = { id: 'msg_4', text: 'Hello', card: null } as unknown as Message;

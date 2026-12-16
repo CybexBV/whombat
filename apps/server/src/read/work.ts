@@ -413,9 +413,6 @@ export async function decidablePendingCount(
         select e.c from jsonb_array_elements(a.conditions) with ordinality as e(c, i)
          where e.c ->> 'kind' = 'person_approves' order by e.i limit 1) pc on true
      where a.burrow_id = ${burrowId} and a.state = 'pending'
-       -- An old project chat is shown nowhere: what was asked there waits for nobody.
-       and not exists (select 1 from conversations c where c.id = a.conversation_id
-                         and c.task_key like 'code-project:%')
        and case
              when (pc.c ->> 'private') = 'true' then coalesce(pc.c -> 'approverIds' @> jsonb_build_array(${viewer.id}::text), false)
              else true

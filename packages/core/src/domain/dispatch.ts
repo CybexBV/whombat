@@ -72,15 +72,13 @@ export const DispatchTrigger = z.enum([
    */
   't3_thread',
   /**
-   * Members of a council the agent leads answered, or its builder finished (Whombat archive/council.md CNL-41): in the council's
-   * thread, for its person, with `DispatchContext.council`; answers coming in while the turn is still queued join it.
-   * Server and runner only: clients see it as `notify` (`summaryTrigger`).
+   * A turn of Whombat's own council (Whombat archive/council.md), which is gone. Old rows keep it; the claim ends such a
+   * turn and it gets no Try again. Clients see it as `notify` (`summaryTrigger`).
    */
   'council',
   /**
-   * Tasks the agent handed to T3 Code ended (Whombat archive/delegate.md): in the delegation's thread, for its person, with
-   * `DispatchContext.delegation`; tasks ending while the turn is still queued join it. Server and runner only: clients
-   * see it as `notify` (`summaryTrigger`).
+   * A turn of a checklist of tasks handed to T3 Code (Whombat archive/delegate.md), which is gone. Old rows keep it; the
+   * claim ends such a turn and it gets no Try again. Clients see it as `notify` (`summaryTrigger`).
    */
   'delegation',
   /**
@@ -110,25 +108,22 @@ export const DispatchTrigger = z.enum([
    */
   'thread_title',
   /**
-   * Whombat has the assistant read whether changes that landed on a repository are fixes or new features (Whombat
-   * archive/projects-place.md), with `DispatchContext.codeKinds`: the changes as data. It runs on the provider's smallest model,
-   * writes nothing in a chat and ends with `code_change_kinds`, its only tool. Server and runner only: clients see it as
-   * `notify` (`summaryTrigger`).
+   * A quiet reading of whether changes that landed on a repository were fixes or new features (Whombat
+   * archive/projects-place.md), which is gone. Old rows keep it; the claim ends such a turn. Clients see it as `notify`
+   * (`summaryTrigger`).
    */
   'code_kinds',
   /**
-   * A project Whombat runs woke its agent (Whombat archive/projects.md): a step landed or failed, or it stalled. In the
-   * project's thread, for its person, with `DispatchContext.project` and its `event`. Server and runner only: clients see
-   * it as `notify` (`summaryTrigger`).
+   * A project's wake of its agent (Whombat archive/projects.md), which is gone. Old rows keep it; the claim ends such a
+   * turn and it gets no Try again. Clients see it as `notify` (`summaryTrigger`).
    */
   'project',
 ]);
 export type DispatchTrigger = z.infer<typeof DispatchTrigger>;
 
 /**
- * Whombat's quiet turns: a Looks ahead check, an update note, a Finance document reading pass, a thread's title and the
- * reading of changes' kinds. Nobody waits for
- * them and nothing shows them at work; they never take in a person's message nor join another turn, resume no session,
+ * Whombat's quiet turns: a Looks ahead check, an update note, a Finance document reading pass, a thread's title, and an
+ * old reading of changes' kinds that the claim ends. Nobody waits for them and nothing shows them at work; they never take in a person's message nor join another turn, resume no session,
  * get no failure card or Try again, and use only their own tools.
  */
 export const QUIET_TRIGGERS = [

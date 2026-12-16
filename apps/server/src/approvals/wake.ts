@@ -9,7 +9,7 @@
 import type { Approval } from '@whombat/core';
 import { and, eq, inArray } from 'drizzle-orm';
 import { z } from 'zod';
-import { projectChatKeyOf, threadedRoom } from '../chats/rooms';
+import { threadedRoom } from '../chats/rooms';
 import { defineCommand } from '../commit/types';
 import type { Db } from '../db/client';
 import { approvals, dispatches, messages, runs } from '../db/schema/index';
@@ -23,9 +23,6 @@ export const wakeForApproval = defineCommand({
   async apply(tx, ctx, input): Promise<{ dispatchId: string; created: boolean } | null> {
     const [row] = await tx.select().from(approvals).where(eq(approvals.id, input.approvalId));
     if (!row || row.burrowId !== ctx.burrow.id || row.state !== 'approved') return null;
-    // Asked in an old project chat: projects are gone, so nobody carries on there.
-    const room = await loadConversationRow(tx, row.conversationId);
-    if (room && projectChatKeyOf(room) !== null) return null;
     const live = await liveTurnForApproval(ctx, row.id, row.requesterId);
     if (live) return { dispatchId: live, created: false };
     // The card's thread: the thread it was posted in, else a new one under it.

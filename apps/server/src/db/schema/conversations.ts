@@ -15,13 +15,12 @@ import type {
   MessageMore,
   MessageProvenance,
   MessageVaultSave,
-  MovedCard,
   NotifyLevel,
   RanOn,
   StoredCard,
   ThreadSettledHow,
 } from '@whombat/core';
-import { sql } from 'drizzle-orm';
+import { getTableColumns, sql } from 'drizzle-orm';
 import {
   bigint,
   boolean,
@@ -34,7 +33,7 @@ import {
   text,
   uniqueIndex,
 } from 'drizzle-orm/pg-core';
-import { ts, withoutLeftovers } from './common';
+import { ts } from './common';
 import { principals } from './principals';
 import { burrows } from './tenancy';
 
@@ -215,10 +214,6 @@ export const messages = pgTable(
      * such requests is in no list of Chat; what the agent says there is.
      */
     quiet: boolean('quiet').notNull().default(false),
-    /** Leftover of the council's and checklist's cards, which are gone: nothing reads or writes it. */
-    movedCard: jsonb('moved_card').$type<MovedCard>(),
-    /** Leftover of the council's and checklist's cards, which are gone: nothing reads or writes it. */
-    earlierCard: jsonb('earlier_card').$type<StoredCard>(),
     /**
      * The message is the result of a job handed to T3 Code (`Message.jobResult`, docs/decisions/t3code.md, migration
      * 0003): its text is T3 Code's report and this the facts and the person's answers. Null on every other message.
@@ -285,9 +280,8 @@ export const messages = pgTable(
   ],
 );
 
-/** Every column of `messages` but the leftovers of the council's and checklist's cards. */
-export const MESSAGE_LEFTOVERS = ['movedCard', 'earlierCard'] as const;
-export const messageColumns = withoutLeftovers(messages, MESSAGE_LEFTOVERS);
+/** Every column of `messages`: whole rows are read and returned with these. */
+export const messageColumns = getTableColumns(messages);
 
 /**
  * Per-viewer read marker of one thread of the person's Chat or Feedback room (docs/decisions/thread-unread.md): messages

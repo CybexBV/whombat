@@ -862,6 +862,13 @@
       "writers": "0000_baseline",
       "backfill": "retired_card_search",
       "note": "Data only, once: cancels the turns and deletes the T3 Code watches that only Projects, councils and checklists left, gives handed threads back, withdraws open projects and their chats' asks, stops councils and checklists, and closes projects' plans; its backfill writes the search entries of messages with a council's or a checklist's card again from their own words. No schema change: the release before reads and writes what is left as it did, and starts none of that work again."
+    },
+    "0142_drop_projects": {
+      "class": "backfill",
+      "readers": "0141_retire_projects",
+      "writers": "0141_retire_projects",
+      "backfill": "retired_card_search_again",
+      "note": "Drops what Projects, Software development, Whombat's council and checklists left (docs/decisions/tidy-dead-code.md TDC-08): the tables projects, project_launches, project_shots, councils, council_members, council_shots, council_setups, delegations, delegation_tasks, delegation_shots, code_projects, repo_changes, repo_days, project_visits and project_morning, the columns burrows.{projects,software,software_setup}, messages.{moved_card,earlier_card}, t3_watches.{council_id,delegation_task_id,handed}, code_project_settles.code_project_id and what code_project_threads kept for the Projects place, and the project chats with what was said in them. First it ends the retired work a box rolled back from 0141 made meanwhile; its backfill writes old council and checklist cards' search entries again once. Floors at 0141: every release since reads and writes none of it, so a rollback to one stays read-write; a release from before reads these tables and is refused rather than started. No checkpoint: nothing that may run on the database uses what goes (TDC-06)."
     }
   }
 }

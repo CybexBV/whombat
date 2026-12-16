@@ -9,7 +9,7 @@
 import { T3_THREAD_ID_MAX } from '@whombat/core';
 import { and, desc, eq, inArray } from 'drizzle-orm';
 import type { Db, Tx } from '../db/client';
-import { codeProjectThreadColumns, codeProjectThreads } from '../db/schema/index';
+import { codeProjectThreads } from '../db/schema/index';
 import type { Services } from '../services';
 import { type CodeProjectThreadRow, recordThreadOrigin, recordWhombatTask } from './store';
 
@@ -140,7 +140,7 @@ export async function whombatThreadsOf(
 ): Promise<CodeProjectThreadRow[]> {
   if (!t3ProjectIds.length) return [];
   return db
-    .select(codeProjectThreadColumns)
+    .select()
     .from(codeProjectThreads)
     .where(
       and(

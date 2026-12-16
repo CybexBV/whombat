@@ -28,7 +28,6 @@ import {
 import { Canvas, CanvasCommentThread } from '../domain/canvas.js';
 import { HomeProposal, PostableCard } from '../domain/cards.js';
 import { CareStepId } from '../domain/care-plan.js';
-import { CodeKindsInput } from '../domain/code-numbers.js';
 import { DiffStat, FileChange, JsonObject } from '../domain/common.js';
 import { ConnectorProvider, type ConnectorService } from '../domain/connectors.js';
 import { ConversationKind } from '../domain/conversation.js';
@@ -1010,17 +1009,6 @@ export const MCP_TOOLS = {
       'Only when Whombat asks you to title a thread, once, at the end: two to six plain words that say what the thread is about, in the language it is written in. Set unclear when its first message doesn’t say what it is about yet.',
     input: ThreadTitleInput,
     output: commitOutcome({ kept: z.boolean() }),
-    requiredKey: null,
-    readOnly: false,
-    personal: true,
-  }),
-  code_change_kinds: tool({
-    name: 'code_change_kinds',
-    title: 'Say what each change is',
-    description:
-      'Only when Whombat asks you to read changes that landed on a repository, once, at the end: for each change, fix (it repairs something that was broken), feature (people can do or see something new) or other (anything else: tidying, tests, docs, tools, version bumps).',
-    input: CodeKindsInput,
-    output: commitOutcome({ kept: z.number().int().nonnegative() }),
     requiredKey: null,
     readOnly: false,
     personal: true,

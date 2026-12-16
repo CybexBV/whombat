@@ -1,11 +1,5 @@
-import {
-  CODE_PROJECT_ROOM_PREFIX,
-  type Conversation,
-  type ConversationSummary,
-  conversationLink,
-  notifyLevelOf,
-} from '@whombat/core';
-import { and, eq, inArray, isNull, notLike, or, sql } from 'drizzle-orm';
+import { type Conversation, type ConversationSummary, conversationLink, notifyLevelOf } from '@whombat/core';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import { channelAudience } from '../channels/access';
 import { roomByKey } from '../chats/rooms';
 import { isThreadedUnreadRoom, unreadThreadCounts, unreadThreadCountsForReaders } from '../chats/unread';
@@ -70,20 +64,12 @@ export async function inBurrow(db: Db, burrowId: string, conversationId: string)
   return !!row;
 }
 
-/**
- * The burrow's conversation ids: what the person and the agent may read. Old project chats stay hidden: Projects are
- * gone, and their rooms are kept only as history.
- */
+/** The burrow's conversation ids: what the person and the agent may read. */
 export async function burrowConversationIds(db: Db, burrowId: string): Promise<string[]> {
   const rows = await db
     .select({ id: conversations.id })
     .from(conversations)
-    .where(
-      and(
-        eq(conversations.burrowId, burrowId),
-        or(isNull(conversations.taskKey), notLike(conversations.taskKey, `${CODE_PROJECT_ROOM_PREFIX}%`)),
-      ),
-    );
+    .where(eq(conversations.burrowId, burrowId));
   return rows.map((r) => r.id);
 }
 

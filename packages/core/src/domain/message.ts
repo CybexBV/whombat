@@ -241,16 +241,6 @@ export type MessageVaultSave = z.infer<typeof MessageVaultSave>;
  * A message as clients see it. A thread is the set of messages with `threadRootId = root.id`;
  * the root carries `replyCount`, `lastReplyAt` and the stacked heads (`threadParticipantIds`).
  */
-/**
- * The card a message held before it moved to the thread's end (Whombat archive/card-moves.md CM-07): a council's or a
- * checklist's, by its id. Its message now is the thread's message whose card has this kind and id.
- */
-export const MovedCard = z.object({
-  kind: z.enum(['council', 'delegation']),
-  id: z.string().min(1).max(64),
-});
-export type MovedCard = z.infer<typeof MovedCard>;
-
 export const Message = z.object({
   id: MessageId,
   conversationId: ConversationId,
@@ -311,18 +301,6 @@ export const Message = z.object({
    * Feedback only, where the room folds it into one line. Absent or null otherwise.
    */
   settled: ThreadSettle.nullable().optional(),
-  /**
-   * The council's or checklist's card that was on this message and moved to the thread's end with its next news
-   * (Whombat archive/card-moves.md CM-04, CM-07): the message keeps only the agent's words, and clients show a link to where the
-   * card is now. Absent or null otherwise.
-   */
-  movedCard: MovedCard.nullable().optional(),
-  /**
-   * The council's or Tasks card as it was on this message when it moved on, kept because the person wrote after it
-   * (Whombat archive/card-moves.md): clients fold it under the message's words, read-only, with `movedCard`'s link to the
-   * newest. Never a live card: its buttons don't show. Absent or null otherwise.
-   */
-  earlierCard: MessageCard.nullable().optional(),
   /**
    * The message is the result of a job handed to T3 Code (Whombat t3code.md T3-55): its text is T3 Code's report as it
    * wrote it, posted by Whombat in the assistant's name, and this carries the facts and the person's answers

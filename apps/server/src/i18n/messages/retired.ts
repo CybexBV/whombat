@@ -1,6 +1,6 @@
 /**
  * What older apps and old work hear about the parts Whombat no longer has: Projects, Software development, Whombat's
- * own council and checklists (`routes/retired.ts`, `runtime/failure.ts`, `commands/approvals.ts`).
+ * own council and checklists (`routes/retired.ts`, `runtime/failure.ts`).
  */
 import { splitPairs } from './pairs';
 
@@ -27,10 +27,5 @@ export const RETIRED = splitPairs({
   'retired.retry': [
     'This old job came from a part of Whombat that’s gone, so it can’t run again. Ask again if you still need it.',
     'Deze oude taak kwam uit een deel van Whombat dat er niet meer is, dus hij kan niet opnieuw. Vraag het opnieuw als je het nog nodig hebt.',
-  ],
-  // A yes to something asked in an old project chat.
-  'retired.approve': [
-    'This was asked in an old project, and projects are gone, so it can’t run any more. Answer No to clear it.',
-    'Dit werd gevraagd in een oud project, en projecten zijn er niet meer, dus het kan niet meer. Kies Nee om het weg te halen.',
   ],
 });

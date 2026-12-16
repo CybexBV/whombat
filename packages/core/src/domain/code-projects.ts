@@ -219,8 +219,8 @@ const DustyDidThread = {
 
 /**
  * One thing Dusty did today with a thread, for What Dusty did: settled it (not the person's own picks: why and who
- * started it), sent a handed thread one of its fixed messages, an option or the person's words (`intent`, a
- * `ProjectThreadIntent`: `go_on`, `fix_checks`, `finish`, `anything_unpushed`, `option`, `person_words`), took a thread
+ * started it), sent a handed thread one of its fixed messages, an option or the person's words (`intent`: `go_on`,
+ * `fix_checks`, `finish`, `anything_unpushed`, `option`, `person_words`), took a thread
  * over (`how`: the person handed it, or the own-threads switch after two quiet hours), or the person took one back.
  */
 export const CodeDustyDid = z.discriminatedUnion('kind', [
@@ -447,27 +447,4 @@ export function emptyOverrides(): ProjectSoftwareOverrides {
 /** Whether a project has any choice of its own. */
 export function hasOverrides(o: ProjectSoftwareOverrides | null | undefined): boolean {
   return !!o && (Object.keys(o.kinds).length > 0 || o.council !== null || o.finishLine !== null);
-}
-
-/** The project chat's room key (`taskKey`): one chat with Dusty per code project. */
-export function codeProjectRoomKey(id: CodeProjectId | string): string {
-  return `${CODE_PROJECT_ROOM_PREFIX}${id}`;
-}
-
-/** What every project chat's room key starts with: Chat's lists leave those rooms out by it. */
-export const CODE_PROJECT_ROOM_PREFIX = 'code-project:';
-
-/** The code project a room key names, or null. */
-export function codeProjectOfRoomKey(key: string | null | undefined): string | null {
-  const m = /^code-project:(cdp_[A-Za-z0-9_-]{1,64})$/.exec(key ?? '');
-  return m ? (m[1] ?? null) : null;
-}
-
-/**
- * A code project's page in the Projects place (`/projects/<id>`), at a thread of its chat when `rootId` is given
- * (`?thread=<rootId>`, the thread's first message): where an Inbox question asked in a project chat opens.
- */
-export function codeProjectHref(id: CodeProjectId | string, rootId?: string | null): string {
-  const page = `/projects/${encodeURIComponent(id)}`;
-  return rootId ? `${page}?thread=${encodeURIComponent(rootId)}` : page;
 }

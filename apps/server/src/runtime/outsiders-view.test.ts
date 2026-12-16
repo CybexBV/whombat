@@ -56,25 +56,16 @@ describe('what an outsiders’ turn reads of a message', () => {
     }
   });
 
-  it('reads a card kept from before it moved, one that moved on, and a job’s result as a line too', () => {
-    const earlier = outsidersMessage(message({ earlierCard: cardOf('council') }), {});
-    expect(earlier.text).toBe(outsidersCardLine('council'));
-    const moved = outsidersMessage(message({ movedCard: { kind: 'delegation', id: 'dlg_1' } }), {});
-    expect(moved.text).toBe(outsidersCardLine('delegation'));
+  it('reads a job’s result as a line too', () => {
     const job = outsidersMessage(message({ jobResult: { handoffId: SECRET } as never }), {});
     expect(job.text).toBe(outsidersCardLine('job_result'));
-    for (const read of [earlier, moved, job]) {
-      expect(JSON.stringify(read)).not.toContain(SECRET);
-      expect(read.earlierCard ?? read.movedCard ?? read.jobResult ?? null).toBeNull();
-    }
+    expect(JSON.stringify(job)).not.toContain(SECRET);
+    expect(job.jobResult ?? null).toBeNull();
   });
 
   it('keeps an approval card’s answer and a step’s report as their own lines', () => {
     const approval = { kind: 'approval', approval: { state: 'approved', title: SECRET } } as never;
     expect(outsidersMessage(message({ card: approval }), { own: true }).text).toBe(
-      OUTSIDERS_CARD_LINE.approved,
-    );
-    expect(outsidersMessage(message({ earlierCard: approval }), { own: true }).text).toBe(
       OUTSIDERS_CARD_LINE.approved,
     );
     expect(outsidersMessage(message(), { told: true }).text).toBe(OUTSIDERS_ACTIONS_LINE);

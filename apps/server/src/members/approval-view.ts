@@ -202,8 +202,7 @@ export function t3ThreadForMember(t: T3ThreadUpdate): T3ThreadUpdate {
 
 /** Whether a member's copy of the message differs from the owner's (`messageForMember`). */
 export const differsForMember = (message: Message): boolean =>
-  !!message.jobResult ||
-  [message.card?.kind, message.earlierCard?.kind].some((k) => !!k && MEMBER_CARDS.has(k));
+  !!message.jobResult || (!!message.card && MEMBER_CARDS.has(message.card.kind));
 
 /**
  * What a member reads in place of the words an approval card was posted with (“I need your yes before I run …” names
@@ -220,19 +219,13 @@ export function memberCardText(approval: Approval, locale?: string | null): stri
  */
 export function messageForMember(message: Message, locale?: string | null): Message {
   if (!differsForMember(message)) return message;
-  const approval =
-    message.card?.kind === 'approval'
-      ? message.card.approval
-      : message.earlierCard?.kind === 'approval'
-        ? message.earlierCard.approval
-        : null;
+  const approval = message.card?.kind === 'approval' ? message.card.approval : null;
   return {
     ...message,
     ...(approval
       ? { text: message.deletedAt ? message.text : memberCardText(approval, locale), more: null }
       : {}),
     card: cardForMember(message.card),
-    ...(message.earlierCard !== undefined ? { earlierCard: cardForMember(message.earlierCard) } : {}),
     ...(message.jobResult ? { jobResult: { ...message.jobResult, url: null } } : {}),
   };
 }

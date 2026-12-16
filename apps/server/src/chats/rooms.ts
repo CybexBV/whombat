@@ -3,11 +3,10 @@
  * OP-S72): **Chat**, the default DM (`task_key IS NULL`), and **Feedback**, a `dm` row with the task key `feedback`,
  * titled “Feedback” and never retitled; and the **channels** the owner makes for everyone on the Whombat
  * (members-channels.md), conversations of kind `channel`. All three are threaded: a top-level message opens
- * a thread and the agent answers in it. An old **project chat** (a `dm` keyed `code-project:<id>`) is kept but shown
- * nowhere, and nothing new is posted there. A task chat (any other key, from before Chat) stays flat. The owner's turns
+ * a thread and the agent answers in it. A task chat (any other key, from before Chat) stays flat. The owner's turns
  * read them; an outsiders' turn never does.
  */
-import { type ChatRoom, codeProjectOfRoomKey, type DispatchTrigger, quietTurn } from '@whombat/core';
+import { type ChatRoom, type DispatchTrigger, quietTurn } from '@whombat/core';
 import { and, eq } from 'drizzle-orm';
 import type { Db, Tx } from '../db/client';
 import { conversations } from '../db/schema/index';
@@ -33,14 +32,6 @@ export function roomByKey(row: Pick<ConversationRow, 'kind' | 'taskKey'>): ChatR
   if (row.kind !== 'dm') return null;
   if (row.taskKey === null) return 'chat';
   return row.taskKey === FEEDBACK_ROOM_KEY ? 'feedback' : null;
-}
-
-/**
- * The code project whose old chat a row is by its key alone (a `dm` keyed `code-project:<id>`), or null. Projects are
- * gone: no app lists such a chat and nothing is posted there.
- */
-export function projectChatKeyOf(row: Pick<ConversationRow, 'kind' | 'taskKey'>): string | null {
-  return row.kind === 'dm' ? codeProjectOfRoomKey(row.taskKey) : null;
 }
 
 /** Whether a row is threaded by its key alone: Chat or Feedback. */

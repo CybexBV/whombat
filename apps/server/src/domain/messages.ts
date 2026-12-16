@@ -20,7 +20,7 @@ import {
 } from '@whombat/core';
 import { and, desc, eq, inArray, isNull, ne, or, sql } from 'drizzle-orm';
 import { ranOnForPost } from '../chats/ran-on';
-import { isChannel, projectChatKeyOf, threadedRoom } from '../chats/rooms';
+import { isChannel, threadedRoom } from '../chats/rooms';
 import { threadOpenedByMessage } from '../chats/settle';
 import { recordNewChatThreadEngine } from '../chats/thread-engine';
 import { moveThreadReadMark } from '../chats/unread';
@@ -179,8 +179,6 @@ export async function postMessage(ctx: ApplyContext, args: PostMessageArgs): Pro
   if (conv.burrowId !== burrow.id) throw notFound('Conversation');
   // A deleted channel is seen by nobody: nothing is posted there any more.
   if (conv.channelDeletedAt) throw notFound('Channel');
-  // An old project chat is listed nowhere and nothing works in it any more: nothing is posted there either.
-  if (projectChatKeyOf(conv) !== null) throw notFound('Chat');
   // A retired agent's DM stays readable but closed (essentials-people.md EP-05).
   // An agent's links to paths on its own machine lead nowhere for readers: kept as their words (messaging.md MS-L01).
   const typed = actor.kind === 'agent' ? unlinkLocalPaths(args.text.trim()) : args.text.trim();

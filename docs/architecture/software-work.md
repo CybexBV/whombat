@@ -147,20 +147,17 @@ Whombat with a T3 Code connection does this for its own jobs, over its own sign-
   thread live first (`settleCheck`: nothing at work or waiting; a T3 Code that can't be asked refuses), then settles it
   in T3 Code and keeps a record (`code_project_settles`). The agent settles a thread Whombat didn't start only in a
   turn the person's own message started; Whombat never settles the person's threads by itself.
-- **Retired parts** ([t3code.md](../decisions/t3code.md) T3-78…T3-80): Whombat builds nothing itself and has no
-  projects, Software development settings, council or checklists of its own. Their session operations keep their names
-  and answer an empty or off shape, or refuse a write (`routes/retired.ts`); old council and checklist cards and moved
-  card copies are dropped when messages are read, on the root socket and in Search; project chats (`code-project:…`)
-  stay out of Chat, Home, Inbox and Search and take no new messages, and an ask left in one counts nowhere and wakes
-  nothing; a project's roadmap shows as a closed plan card. Migration `0141` ends their work once, and its backfill
-  (`retired_card_search`, `db/backfills.ts`) writes the Search entries of old council and checklist cards again from
-  the message's own words. For a box rolled back and updated again, the claim ends any turn of that work
-  (`runtime/retired.ts`, a retry followed back to its first turn), a turn's reads of its watches leave retired ones
-  out, and the watcher's first pass ends the wakes of such watches and their retries, deletes the watches and closes
-  project roadmaps in one step (`db/retired-work.ts`). It reads no watch until that has succeeded, and its housekeeping
-  job fails until then, so maintenance shows a stall; after it, the backfill's batches run once more over every
-  message, once per process. Their tables and columns stay unread (`withoutLeftovers` column sets,
-  `db/schema/common.ts`) until a later release drops them.
+- **Retired parts** ([t3code.md](../decisions/t3code.md) T3-78…T3-80,
+  [tidy-dead-code.md](../decisions/tidy-dead-code.md) TDC-08): Whombat builds nothing itself and has no projects,
+  Software development settings, council or checklists of its own, and no tables for them. Their session operations
+  keep their names and answer an empty or off shape, or refuse a write (`routes/retired.ts`); old council and checklist
+  cards are dropped when messages are read, on the root socket and in Search. Migration `0142` deleted the project
+  chats with what was said in them; the turns, asks and plans that came from them stay, ended, and show nowhere, since
+  every list reads only the Whombat's conversations. The backfill `retired_card_search` (`db/backfills.ts`, registered
+  by `0141` and again by `0142` as `retired_card_search_again`) writes the Search entries of old council and checklist
+  cards from the message's own words. Old rows keep their triggers: the claim ends any turn of that work at once
+  (`runtime/retired.ts`, a retry followed back to its first turn), also a turn in a conversation that is gone, and such
+  a turn gets no Try again.
 - **Root-socket reads** (`t3code/root-reads.ts`): read-only thread inspection for the runtime's root socket
   (`managed/root-socket.ts`, `managed/chat-root.ts`) stays inside the module that owns `t3_watches`.
 

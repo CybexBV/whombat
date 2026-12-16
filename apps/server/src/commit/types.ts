@@ -15,12 +15,12 @@ import type {
 } from '@whombat/core';
 import type { z } from 'zod';
 import type { Db, Tx } from '../db/client';
-import type { BURROW_LEFTOVERS, burrows } from '../db/schema/index';
+import type { burrows } from '../db/schema/index';
 import type { ActorInfo } from '../read/principals';
 import type { Services } from '../services';
 
-/** A Whombat's row as the runtime reads it: every column but the leftovers. */
-export type BurrowRow = Omit<typeof burrows.$inferSelect, (typeof BURROW_LEFTOVERS)[number]>;
+/** A Whombat's row as the runtime reads it. */
+export type BurrowRow = typeof burrows.$inferSelect;
 
 /** Approval details a command supplies for its `ask` outcome (defaults are derived from `attempt`). */
 export interface ApprovalDraft {
