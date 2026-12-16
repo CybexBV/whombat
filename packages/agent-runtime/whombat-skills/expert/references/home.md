@@ -132,6 +132,11 @@ the combined installer with `--keep-guests`.
   An automation's page lists what each run sent and how each went. A scene that came from Home Assistant never opens
   or closes a door, gate, lock or valve, so when an automation runs one, Home leaves that step out: from Home 2.17 the
   page says “left out” beside it with that reason, and the run reads “Partly done: Home left out the gate.”
+- On Home 2.21, owners and admins can open Automations to make reusable templates and helpers, including
+  timers and weekly schedules. Check a routine to see what would change and who could get a message.
+  A check sends nothing. A routine made from a template starts off. Review the devices before switching
+  it on. An undo is available for 30 minutes while the saved change still stands. Only the owner can
+  choose which routines hear an event and which fields they can read.
 - Owners and admins make and change automations themselves: New automation on Automations, or Edit on one (its row or
   its page). The editor has When, Only if, Do and an optional Undo later; values are picked by room, and the Home box's
   own sentence shows as they change. Save keeps it; a new one starts off until they switch it on. The Home box's own
@@ -220,6 +225,10 @@ the combined installer with `--keep-guests`.
   If Claude is unavailable, check the sign-in and the plan. Home checks Claude against its signed Home update
   before running it. If the file does not match, check for a Home update. There is no separate Claude update.
   Never ask for a code or API key in chat. The owner enters it in Home.
+  On Home 2.21 an owner who knows the matching Home Assistant integration can name it when teaching a
+  device. If a device Home learned stops working after an update, open Settings → Learning devices.
+  Review the proposed repair and its permissions, or restore a version that worked. Check fresh readings
+  before trying a control. Only the owner can apply a repair or restore a version.
 - Migrate from Home Assistant (from Home 2.4, owners and admins only): one guided page in four steps (five from 2.14). First pick the
   Home Assistant: the page lists each Home Assistant that a Home Assistant connection on one of the person's own
   Whombats reaches (the Whombats the app is signed in to; on the phone the open one, and the others with All Whombats
