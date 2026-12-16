@@ -1,7 +1,7 @@
 // Package look is the Look level of remote help (Whombat RH-02): a fixed list of read-only commands with a fixed
 // argument grammar, run on fixed binaries as the unprivileged user whombat-support-look (never through a shell), plus
-// reads from the manager. Everything a support person types is a command name and words this grammar accepts, or it
-// is refused.
+// reads from the manager (on a Whombat Home box, which has none, what the box shows the Look user: home.go). Everything a
+// support person types is a command name and words this grammar accepts, or it is refused.
 package look
 
 import (
