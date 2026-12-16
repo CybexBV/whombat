@@ -161,31 +161,39 @@ it('previews optional readings and waits for a destination and consent before op
   expect(second.messages[0]).toContain(w.values);
 });
 
-it('starts in private Chat and requires review and confirmation before operating the chosen device', async () => {
+it('asks from a device page and requires review and confirmation in private Chat before operating it', async () => {
   const user = userEvent.setup({ delay: null });
   const { services, hub, home } = await homeServices();
   const assistant = destination('Mine');
+  // The review is bound to the Whombat session the question went through: this page's own.
+  hub.assistantSources = () => [{ ...assistant.source, session: services.session }];
+  hub.openWhombat = vi.fn();
   const normal = services.session.call.bind(services.session);
   vi.spyOn(services.session, 'call').mockImplementation((ep, input, options) =>
     ['me.get', 'chats.list', 'chats.start', 'messages.thread'].includes(ep.id)
       ? assistant.source.session.call(ep, input, options)
       : normal(ep, input, options),
   );
-  Object.assign(services, { managed: { applianceId: 'mine', applianceName: 'Mine' } });
   const calls = vi.spyOn(home, 'call');
   const writes = () => calls.mock.calls.filter(([call]) => call === 'control');
-  const app = renderApp('/chat?new=1', services);
-  await user.click(await screen.findByRole('button', { name: w.about }));
+  // Chat opens this Whombat's session first, as when the person has their Whombat open beside Home.
+  const app = renderApp('/chat', services);
+  await waitFor(() => expect(services.session.state().status).toBe('open'));
+  act(() => app.history.push(`${homeBoxPath(hub.app.box)}/devices/kitchen-ceiling`));
+  await user.click(await screen.findByRole('button', { name: w.ask }));
   const dialog = within(await screen.findByRole('dialog'));
-  await user.selectOptions(await dialog.findByRole('combobox', { name: w.topic }), 'control');
-  await dialog.findByRole('option', { name: /Ceiling/ });
-  await user.selectOptions(dialog.getByRole('combobox', { name: w.device }), 'kitchen-ceiling');
+  await dialog.findByRole('option', { name: /Mine/ });
+  await user.selectOptions(dialog.getByRole('combobox', { name: w.destination }), 'Mine');
+  await user.selectOptions(dialog.getByRole('combobox', { name: w.topic }), 'control');
   await user.selectOptions(await dialog.findByRole('combobox', { name: w.target }), 'kitchen-ceiling.on');
   await user.type(dialog.getByRole('textbox', { name: w.question }), 'Turn it off.');
   await user.click(dialog.getByRole('button', { name: w.send }));
-  await waitFor(() => expect(app.location()).toBe('/chat?thread=msg_home'));
+  await waitFor(() =>
+    expect(hub.openWhombat).toHaveBeenCalledWith('Mine', chatThreadHref('chat', 'msg_home')),
+  );
   expect(assistant.messages).toHaveLength(1);
   expect(writes()).toHaveLength(0);
+  act(() => app.history.push(chatThreadHref('chat', 'msg_home')));
   await user.click(await screen.findByRole('button', { name: w.review }));
   const review = within(await screen.findByRole('dialog'));
   expect(await review.findByText(/Ceiling/)).toBeTruthy();

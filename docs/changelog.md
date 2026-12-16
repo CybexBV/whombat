@@ -5,6 +5,7 @@ them once they have been tried on Beta.
 
 ## 16 December 2026
 
+- Chat no longer shows an “Ask about Home” button. You can still ask your Whombat from a Home box’s own pages.
 - See which projects are moving and what’s holding the others up. Set a goal for each project and choose which
   tasks need to finish before another can start.
 - Turn on a morning briefing in Projects to hear what changed and what needs you in your private Chat.

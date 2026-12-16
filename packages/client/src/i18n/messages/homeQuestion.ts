@@ -5,9 +5,7 @@ export const HOME_QUESTION_WORDS = treeCatalogs(
   {
     ask: 'Ask my Whombat',
     newRule: 'New with my Whombat',
-    about: 'Ask about Home',
     topic: 'Help with',
-    homeBox: 'Home',
     destination: 'Private Chat',
     choose: 'Choose…',
     topics: {
@@ -72,9 +70,7 @@ export const HOME_QUESTION_WORDS = treeCatalogs(
   {
     ask: 'Vraag mijn Whombat',
     newRule: 'Nieuw met mijn Whombat',
-    about: 'Vraag over Home',
     topic: 'Hulp bij',
-    homeBox: 'Home',
     destination: 'Privéchat',
     choose: 'Kies…',
     topics: {

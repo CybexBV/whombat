@@ -453,6 +453,7 @@ decision gets a row in the section it belongs to.
 | HOM-272 | From Home API 2.17 a rule run names a step a scene from Home Assistant may not set (`not_for_scenes`), and the apps say why; an app at 2.16 hears it as read only. (`home.md`) |
 | HOM-273 | Warm Home session pool, encrypted start-page snapshot cache, cellular-aware route racing, and Home API 2.18 fast-start (`app_welcome.start`). (`home.md`) |
 | HOM-276 | Both new automation editors can draft a room lighting routine locally in English or Dutch, rechecking switches and presence sharing before Save. (`home.md`) |
+| HOM-277 | Whombat's own Chat has no “Ask about Home” button; a Home question starts only from a Home box's own pages. (`home.md`) |
 
 ## Conversations and behaviour
 

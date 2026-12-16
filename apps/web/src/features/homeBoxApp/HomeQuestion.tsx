@@ -16,7 +16,6 @@ import {
   useHomeAsk,
   useHomeReview,
 } from '@whombat/client/home-box-app/react';
-import { useMyRole } from '@whombat/client/react';
 import { chatThreadHref } from '@whombat/core';
 import { useState, useSyncExternalStore } from 'react';
 import { useAppServices } from '../../app/providers';
@@ -200,71 +199,6 @@ function HomeButton({ here, start }: { here: HomeBoxHere; start: HomeAskStart })
             }}
           />
         ) : null}
-      </Modal>
-    </>
-  );
-}
-
-/** New private Chat only. The destination is pinned to this Whombat. */
-export function AskAboutHome({ burrow, onStarted }: { burrow: string; onStarted: (id: string) => void }) {
-  const { tag } = useWebI18n();
-  const { managed, client } = useAppServices();
-  const role = useMyRole(burrow);
-  const hub = useHomeHub();
-  const homes = useHomeBoxEntries(hub).filter((e) => e.state === 'ready');
-  const [open, show] = useState(false);
-  const [busy, working] = useState(false);
-  const [selected, select] = useState('');
-  if (!hub || !managed || !homes.length || !role.known || role.role !== 'owner') return null;
-  const w = homeQuestionWords(tag);
-  const source: HomeChatSource = {
-    device: managed.applianceId,
-    session: client.session,
-    owner: true,
-    name: managed.applianceName ?? w.destination,
-  };
-  const entry = homes.find((e) => e.box === selected) ?? (!selected && homes.length === 1 ? homes[0] : null);
-  const connection = open && entry ? hub.connection(entry.box) : null;
-  return (
-    <>
-      <Button size="sm" variant="secondary" onClick={() => show(true)}>
-        {w.about}
-      </Button>
-      <Modal
-        open={open}
-        onOpenChange={(value) => {
-          if (!busy) show(value);
-        }}
-      >
-        <ModalTitle>{w.about}</ModalTitle>
-        <div className={ds.stack}>
-          <Picker
-            disabled={busy}
-            picker={{
-              label: w.homeBox,
-              choices: homes.map((e) => ({ id: e.box, name: e.name ?? e.fingerprint })),
-              selected: entry?.box ?? '',
-              select,
-            }}
-          />
-          {entry && connection ? (
-            <Consent
-              busy={busy}
-              working={working}
-              key={entry.box}
-              locale={tag}
-              homeName={entry.name ?? entry.fingerprint}
-              sources={[source]}
-              connection={connection}
-              start={{ kind: 'chat' }}
-              close={() => show(false)}
-              sent={(_, id) => {
-                show(false);
-                onStarted(id);
-              }}
-            />
-          ) : null}
-        </div>
       </Modal>
     </>
   );

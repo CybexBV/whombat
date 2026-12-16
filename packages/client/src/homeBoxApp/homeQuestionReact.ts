@@ -87,7 +87,7 @@ export function useHomeAsk({
   working,
 }: HomeAskProps) {
   const w = homeQuestionWords(locale);
-  const [topic, choose] = useState<HomeTopic>(start.kind === 'chat' ? 'energy' : start.kind);
+  const [topic, choose] = useState<HomeTopic>(start.kind);
   const prompt = (kind: HomeTopic) => (kind === 'energy' || kind === 'device' ? w.prompt[kind] : '');
   const [question, write] = useState(prompt(topic));
   const [extra, include] = useState(false);
@@ -172,12 +172,7 @@ export function useHomeAsk({
   const action = topic === 'rule' || topic === 'control';
   const target = usePick(w.target, view?.targets ?? [], true);
   const selected = action ? view?.targets.find((t) => t.id === target.selected) : undefined;
-  const topics: HomeTopic[] =
-    start.kind === 'chat'
-      ? ['energy', 'device', 'control', 'rule']
-      : start.kind === 'device'
-        ? ['device', 'control']
-        : [start.kind];
+  const topics: HomeTopic[] = start.kind === 'device' ? ['device', 'control'] : [start.kind];
   const pickTopic: HomePicker = {
     label: w.topic,
     choices: topics.map((id) => ({ id, name: w.topics[id] })),
