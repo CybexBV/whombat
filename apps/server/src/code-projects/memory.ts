@@ -1,4 +1,4 @@
-import { CodeProjectMemory, MCP_TOOLS } from '@whombat/core';
+import { blankCode, CodeProjectMemory, MCP_TOOLS } from '@whombat/core';
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { defineCommand } from '../commit/types';
@@ -13,15 +13,15 @@ const toolInput = MCP_TOOLS.project_memory_update.input;
 
 /** Only text outside Markdown quote and code blocks can supply a memory entry. */
 function hasDirectQuote(text: string, quote: string): boolean {
-  let fence: string | null = null;
-  for (const line of text.split(/\r?\n/)) {
-    const marker = /^ {0,3}(`{3,}|~{3,})/.exec(line)?.[1];
-    if (marker) {
-      if (!fence) fence = marker;
-      else if (marker.startsWith(fence) && line.trim() === marker) fence = null;
-      continue;
+  if (/[\r\n]/.test(quote)) return false;
+  const prose = blankCode(text);
+  // Compare at the same offset so the spaces masking a code span cannot supply part of a quote.
+  for (const match of text.matchAll(/^[^\r\n]+/gm)) {
+    const line = match[0];
+    if (/^(?: {4}|\t|\s*>)/.test(line)) continue;
+    for (let i = line.indexOf(quote); i >= 0; i = line.indexOf(quote, i + 1)) {
+      if (prose.startsWith(quote, match.index + i)) return true;
     }
-    if (!fence && !/^(?: {4}|\t|\s*>)/.test(line) && line.includes(quote)) return true;
   }
   return false;
 }

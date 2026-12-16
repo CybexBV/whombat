@@ -144,7 +144,7 @@ export interface MentionCorrection {
  * still point into `text`. Fenced code blocks; a code span as the Markdown renderer reads it (a run
  * of backticks up to the next same run on that line, backticks inside included).
  */
-function blankCode(text: string): string {
+export function blankCode(text: string): string {
   const fenced = text.replace(
     /^ {0,3}(`{3,}|~{3,})[^\n]*\n[\s\S]*?(?:^ {0,3}\1[^\S\n]*$|(?![\s\S]))/gm,
     (block) => block.replace(/[^\n]/g, ' '),

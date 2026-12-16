@@ -301,7 +301,7 @@ describe('the project chat', () => {
     const posted = ok(
       await t.commit(IDS.mara, sendMessage, {
         conversationId: chatId,
-        text: `${quote}\n\n> ${ignored}`,
+        text: `${quote}\n\n> ${ignored}\n\nExample: \`use sample data\`\n\n~~~\ncode example\n~~~`,
       }),
     );
     const topic = (await buildDispatchContext(t.services, await turnOf(posted.id))).conversation.topic;
@@ -319,9 +319,11 @@ describe('the project chat', () => {
         { revision: 3, field: 'audience', quote, ...fields },
         auth.dispatch,
       );
-    expect((await remember({ quote: ignored })).structuredContent).toMatchObject({
-      error: { code: 'bad_request' },
-    });
+    for (const excerpt of [ignored, 'use sample data', 'code example']) {
+      expect((await remember({ quote: excerpt })).structuredContent).toMatchObject({
+        error: { code: 'bad_request' },
+      });
+    }
     expect(
       (await remember({ quote: 'An external report says commercial landlords use Fusebox.' }))
         .structuredContent,
