@@ -278,16 +278,9 @@ a full set with the person's own passkeys (below; never a member's). The certifi
   (a new Finance business, a business's addresses and whether its address decides, the mail folders Finance reads),
   saved as the person through the commit pipeline; the screens' Software page, put on the box's screen and given
   its build feed through the desk's own operations as the person (`desk/software-root.ts`); mirrored tracker findings
-  (`GET /trackers/findings`, read through `trackers/root-reads.ts` and `connections/store.ts`); confirming an already-landed
-  project step (`POST /projects/<id>/landed`, loading open projects through `projects/root-reads.ts` and verifying
-  through `projects/landed.ts`), choosing a reviewer for unfinished stages still on Default at the owner's request
-  (`POST /projects/<id>/default-reviewer`, checked against T3 Code, saved through the owner's commit pipeline),
-  reading the saved models and filling empty reviewer lists for the kinds of work the owner requests
-  (`GET` and `POST /software/reviewers?burrowId=…`, through the same save as Software development),
-  read-only chat thread
+  (`GET /trackers/findings`, read through `trackers/root-reads.ts` and `connections/store.ts`); read-only chat thread
   inspection (`GET /chat/threads/<msgId>`, `managed/chat-root.ts`) returning one thread's messages, dispatches and
-  linked project, plan, launches, T3 Code watches and councils (read through `projects/root-reads.ts`,
-  `t3code/root-reads.ts` and `council/root-reads.ts`); and an agent's ask read or answered as the person when they asked support to
+  linked plan, launches and T3 Code watches (read through `t3code/root-reads.ts`); and an agent's ask read or answered as the person when they asked support to
   (`/chat/approvals/<id>`, `managed/approval-root.ts`: “Yes, now” or “No” through the commit pipeline).
 - **The desk screen** (`apps/server/src/desk/`) is the box's own display: a glance, the person's asks, talking to the agent. The glance is
   the calm glance: the runtime gathers what's true (Home's asks and looks, the work, the fleet, the connections'
@@ -349,8 +342,8 @@ a full set with the person's own passkeys (below; never a member's). The certifi
   The *Software* widget (`desk/widgets/software.ts`, [software-page.md](../decisions/software-page.md)) draws software
   being made as live flows, one page on its own: the makers' output from Fusebox's request log and from its usage
   ledger's collected records (Antigravity, Claude Code and Codex transcripts, read a few pages at a time and said a
-  minute late), counted per minute in the runtime's memory; T3 Code's threads at work and one council (Whombat's own, or
-  a T3 lead thread whose helpers name their round, or say “council”), from its threads at work and its 60 latest, each
+  minute late), counted per minute in the runtime's memory; T3 Code's threads at work and its councils (a T3 Code
+  lead thread whose helpers name their round, or say “council”, read by `t3code/council-threads.ts`), from its threads at work and its 60 latest, each
   list read 20 threads a page (`t3code/list-pages.ts`) so a reviewer that answered keeps its seat; and a build feed (`DeskBuildFeed`) read through an API connection
   the widget names. The feed says where each change is on its way (`changes`: checked, joining main, in a release, out),
   the day's numbers (`today`) and last night's full check (`night`); the runtime names each change after the T3 Code

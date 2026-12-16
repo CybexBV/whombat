@@ -59,7 +59,7 @@ agent-net is the proxy for the agent's commands. More: [Processes, layout and da
 | Digger, Whombat's agent engine: pod, protocol, loop, sessions, Claude client, timing | [digger.md](docs/architecture/digger.md) |
 | The agent's commands, the sandbox and the browser; the box's way out, what is open to the internet, outbound requests | [sandbox-and-network.md](docs/architecture/sandbox-and-network.md) |
 | Automations: made by talking, recipes, triggers, mail and smart home triggers, runs, report trackers | [automations.md](docs/architecture/automations.md) |
-| The person's prompts, GitHub, the council, delegations and one Chat | [software-work.md](docs/architecture/software-work.md) |
+| The person's prompts, GitHub, software work handed to T3 Code and one Chat | [software-work.md](docs/architecture/software-work.md) |
 | Connections: the catalog, signing in, setting up from the chat, found on the network, accounts, websites; the Vault | [connections.md](docs/architecture/connections.md) |
 | Servers through the hosts service, care plans, app updates, quiet hours for changes | [servers.md](docs/architecture/servers.md) |
 | Finance, the owner's books: the switch and owner only, settings, the archive of originals, the journal and its guards | [finance.md](docs/architecture/finance.md) |
