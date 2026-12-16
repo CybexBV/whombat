@@ -419,7 +419,7 @@ describe('what a member’s devices are sent of an approval card', () => {
     expect(event.projects?.[0]).toMatchObject({ title: 'Whombat Home stage two', label: 'Waiting for repo' });
   });
 
-  it('shows a member delegated tasks, a council and a job’s result without T3 Code pages, files or its words', () => {
+  it('drops old checklist and council cards for a member, and shows a job’s result without its T3 Code page', () => {
     const task = (step: string, said?: string) => ({
       id: 'dlt_1',
       n: 1,
@@ -469,14 +469,9 @@ describe('what a member’s devices are sent of an approval card', () => {
     const shown = [delegation, council, result].map((m) => messageForMember(m));
     expect(JSON.stringify(shown)).not.toContain('secret');
     const [d, c, r] = shown;
-    if (d?.card?.kind !== 'delegation' || c?.card?.kind !== 'council') throw new Error('cards changed kind');
-    expect(d.card.tasks.map((t) => t.step)).toEqual(['Changing a file', 'Waiting for checks']);
-    expect(d.card.tasks.map((t) => t.url)).toEqual([null, null]);
-    expect(d).toMatchObject({ text: 'Handing these over.', card: { title: 'Fix the tests' } });
-    expect(c.card.members.map((m) => [m.step, m.url])).toEqual([
-      ['Changing a file', null],
-      [null, null],
-    ]);
+    // The message keeps its words; the card it stood for is gone.
+    expect(d).toMatchObject({ text: 'Handing these over.', card: null, earlierCard: null });
+    expect(c).toMatchObject({ text: 'The council looks at it.', card: null });
     expect(r).toMatchObject({ text: 'All tests pass now.', jobResult: { url: null, tests: 'passed' } });
     const plain = { id: 'msg_4', text: 'Hello', card: null } as unknown as Message;
     expect(messageForMember(plain)).toBe(plain);
