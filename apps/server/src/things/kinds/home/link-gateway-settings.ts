@@ -106,7 +106,7 @@ const backupSetting: KindAction = async (ctx, input) => {
     throw conflict(`${label} was changed again since, so Whombat won’t put it back.`);
   if (sameValue(old, value))
     return {
-      message: `${label} is already ${settingWords(target, old).toLowerCase()}.`,
+      message: `${label} is already set to “${settingWords(target, old)}”.`,
       title: `${label} on the Pixel`,
       unchanged: true,
     };
@@ -120,8 +120,9 @@ const backupSetting: KindAction = async (ctx, input) => {
   } catch (err) {
     if (err instanceof LinkGatewayControlFailure && err.mayHaveActed)
       return {
-        message: `Asked for ${label.toLowerCase()} ${settingWords(target, value).toLowerCase()}, but Whombat couldn’t check whether it took.`,
+        message: `Whombat couldn’t check whether the ${label.toLowerCase()} changed to “${settingWords(target, value)}”.`,
         title: `Asked to set ${label.toLowerCase()} to ${settingWords(target, value)} (not checked)`,
+        changeKind: 'link_gateway_setting_unconfirmed',
         uncertain: true,
       };
     throw controlError(err);
@@ -130,7 +131,7 @@ const backupSetting: KindAction = async (ctx, input) => {
   if (!sameValue(now, value))
     throw new ApiError(
       'unavailable',
-      `The change didn’t take. ${label} is still ${settingWords(target, now).toLowerCase()}.`,
+      `The change didn’t take. ${label} is still set to “${settingWords(target, now)}”.`,
     );
   return {
     message: backupText(saved.enabled, saved.budget_mb),

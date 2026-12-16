@@ -175,6 +175,7 @@ describe('a Link Gateway Pixel on USB', () => {
     const [viewer] = await t.services.db.select().from(principals).where(eq(principals.id, IDS.mara));
     if (!owner || !viewer) throw new Error('missing test owner');
     const locale = await configuredBoxLocale(t.services);
+    const previous = fake.failover;
     notifyLocaleChanged(t.services, owner.id, 'nl-NL');
     try {
       await expect(press('charge_limit', { target: 'limit', value: 83 })).rejects.toMatchObject({
@@ -183,12 +184,20 @@ describe('a Link Gateway Pixel on USB', () => {
       });
       const done = await press('charge_limit', { target: 'limit', value: 85 });
       expect(done.message).toMatch(/De Pixel/);
+      const enabled = await press('setting', { target: 'backup', value: true });
+      const limit = await press('setting', { target: 'budget', value: 2048 });
+      const repeated = await press('setting', { target: 'budget', value: 2048 });
+      expect(repeated.message).toContain('maandlimiet');
+      expect(repeated.message).toContain('2 GB');
       const history = await listChanges(t.services.db, viewer, {
         thing: thingId('connection', id),
         now: t.services.clock(),
       });
       const title = history.changes.find((change) => change.id === done.changeId)?.title;
       expect(title).toContain('opladen tot 85');
+      const titleOf = (id: string | undefined) => history.changes.find((change) => change.id === id)?.title;
+      expect(titleOf(enabled.changeId)).toMatch(/back-upinternet.*aan/i);
+      expect(titleOf(limit.changeId)).toMatch(/maandlimiet.*geen limiet.*2 GB/i);
       if (!done.changeId) throw new Error('missing change');
       const [stored] = await t.services.db
         .select({ title: changes.title })
@@ -196,6 +205,7 @@ describe('a Link Gateway Pixel on USB', () => {
         .where(eq(changes.id, done.changeId));
       expect(stored?.title).toContain('Asked the Pixel');
     } finally {
+      fake.failover = previous;
       notifyLocaleChanged(t.services, owner.id, locale);
     }
   });

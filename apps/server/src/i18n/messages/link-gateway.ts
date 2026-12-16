@@ -484,7 +484,62 @@ export const LINK_GATEWAY = splitPairs({
     'Back-upinternet aan, tot {size} per maand.',
   ],
 
+  'phrase.linkGateway.backupChangedAgain': [
+    'Backup internet was changed again since, so Whombat won’t put it back.',
+    'Het back-upinternet is daarna weer gewijzigd. Daarom zet Whombat het niet terug.',
+  ],
+  'phrase.linkGateway.budgetChangedAgain': [
+    'Monthly limit was changed again since, so Whombat won’t put it back.',
+    'De maandlimiet is daarna weer gewijzigd. Daarom zet Whombat die niet terug.',
+  ],
+  'phrase.linkGateway.backupAlready': [
+    'Backup internet is already set to “{what}”.',
+    'Het back-upinternet staat al op “{what}”.',
+  ],
+  'phrase.linkGateway.budgetAlready': [
+    'Monthly limit is already set to “{what}”.',
+    'De maandlimiet staat al op “{what}”.',
+  ],
+  'phrase.linkGateway.backupUnknown': [
+    'Whombat couldn’t check whether the backup internet changed to “{what}”.',
+    'Whombat kon niet controleren of het back-upinternet nu op “{what}” staat.',
+  ],
+  'phrase.linkGateway.budgetUnknown': [
+    'Whombat couldn’t check whether the monthly limit changed to “{what}”.',
+    'Whombat kon niet controleren of de maandlimiet nu op “{what}” staat.',
+  ],
+  'phrase.linkGateway.backupUnchanged': [
+    'The change didn’t take. Backup internet is still set to “{what}”.',
+    'De wijziging is niet gelukt. Het back-upinternet staat nog op “{what}”.',
+  ],
+  'phrase.linkGateway.budgetUnchanged': [
+    'The change didn’t take. Monthly limit is still set to “{what}”.',
+    'De wijziging is niet gelukt. De maandlimiet staat nog op “{what}”.',
+  ],
+
   // History names the request even if its reply was lost.
+  'phrase.linkGateway.backupEnabled': ['Changed backup internet from Off to On', 'Back-upinternet aangezet'],
+  'phrase.linkGateway.backupDisabled': ['Changed backup internet from On to Off', 'Back-upinternet uitgezet'],
+  'phrase.linkGateway.budgetChanged': [
+    'Changed monthly limit from {used} to {size}',
+    'Maandlimiet gewijzigd van {used} naar {size}',
+  ],
+  'phrase.linkGateway.budgetAdded': [
+    'Changed monthly limit from No limit to {size}',
+    'Maandlimiet gewijzigd van geen limiet naar {size}',
+  ],
+  'phrase.linkGateway.budgetRemoved': [
+    'Changed monthly limit from {size} to No limit',
+    'Maandlimiet gewijzigd van {size} naar geen limiet',
+  ],
+  'phrase.linkGateway.backupPending': [
+    'Asked to set backup internet to {what} (not checked)',
+    'Gevraagd om het back-upinternet op “{what}” te zetten · Nog niet bevestigd',
+  ],
+  'phrase.linkGateway.budgetPending': [
+    'Asked to set monthly limit to {what} (not checked)',
+    'Gevraagd om de maandlimiet op “{what}” te zetten · Nog niet bevestigd',
+  ],
   'phrase.linkGateway.requested': ['Asked the Pixel to {what}', 'Verzoek aan de Pixel · {what}'],
   'phrase.linkGateway.unconfirmed': [
     'Asked the Pixel to {what} (not checked)',

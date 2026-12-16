@@ -166,7 +166,12 @@ function parseCursor(cursor: string): { at: Date; id: string } | null {
 /** Everyday switches' changes (SD-08): only the thing's own list shows them. */
 export const EVERYDAY_CHANGE_PREFIX = 'thing.control.';
 
-const gatewayActions = new Set(LINK_GATEWAY_ACTIONS.map((action) => `thing.${action}`));
+const gatewayActions = new Set([
+  ...LINK_GATEWAY_ACTIONS.map((action) => `thing.${action}`),
+  'thing.setting.backup',
+  'thing.setting.budget',
+  'thing.link_gateway_setting_unconfirmed',
+]);
 
 /**
  * The viewer's changes, newest first (`changes.list`, Done recently). `thing`: a `thingId` (one thing's changes, the
