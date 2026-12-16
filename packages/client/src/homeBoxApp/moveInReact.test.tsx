@@ -172,6 +172,35 @@ it('refreshes both tap routes and independence evidence on replacement without r
 });
 
 describe('a dashboard’s taps while the home moves', () => {
+  it('ages out the last command response on an open dashboard without asking again', async () => {
+    let calls = 0;
+    const row = MoveInRow.parse(MOVE_IN_ROWS.connected);
+    const checked = Date.parse(STATUS.checked);
+    const app: HomeAppApi = {
+      call: (async () => {
+        calls++;
+        return {
+          ...STATUS,
+          rows: [
+            {
+              ...row,
+              reading: {
+                from: 'home_assistant',
+                at: new Date(checked - 59_600).toISOString(),
+                reading: { kind: 'on', on: true },
+              },
+            },
+          ],
+        };
+      }) as HomeAppApi['call'],
+    };
+    const hook = taps(app);
+    const reading = () => hook.result.current.moveIn?.rows.get('bedroom-bedside-lamp.on')?.reading;
+    await waitFor(() => expect(reading()?.reading).toEqual({ kind: 'on', on: true }));
+    await waitFor(() => expect(reading()).toBeNull());
+    expect(calls).toBe(1);
+    hook.unmount();
+  });
   it('switches a light Home reaches only through Home Assistant by its key, once, and says when it isn’t confirmed', async () => {
     const { app, sent } = stub(async (input) => ({
       outcome: 'unconfirmed',

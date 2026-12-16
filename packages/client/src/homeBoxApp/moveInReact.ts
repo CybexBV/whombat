@@ -20,7 +20,7 @@ import {
   type MoveInRow,
   type MoveInState,
 } from '@whombat/home-api/v2';
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { newControlRequest } from '../homeBox/control';
 import { HomeBoxV2Error } from '../homeBox/v2/whombat';
 import { QUERY_ROOT } from '../query/keys';
@@ -286,11 +286,32 @@ export function useHomeMoveInTaps(
   const rows = useQueries({
     queries: chunks.map((chunk) => ({ ...options(chunk), enabled: active })),
   });
+  // Age a tap response out on an open page too. The box supplies both timestamps, so a phone whose
+  // clock differs still sees the same interval. Expiry never fetches a fresh reading.
+  const [, refresh] = useState(0);
+  let expiry = Infinity;
+  const now = Date.now();
+  const shown = rows.flatMap(({ data, dataUpdatedAt, isError }) => {
+    if (!data || isError) return [];
+    return data.rows.map((row) => {
+      if (row.reading?.from !== 'home_assistant') return row;
+      const age = Math.max(0, Date.parse(data.checked) - Date.parse(row.reading.at));
+      const until = dataUpdatedAt + 60_000 - age;
+      if (until <= now) return { ...row, reading: null };
+      expiry = Math.min(expiry, until);
+      return row;
+    });
+  });
+  useEffect(() => {
+    if (!active || !Number.isFinite(expiry)) return;
+    const timer = setTimeout(() => refresh((n) => n + 1), Math.max(0, expiry - Date.now()));
+    return () => clearTimeout(timer);
+  }, [active, expiry]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: the chunks change only when their values do (chunksKey)
   return useMemo(() => {
     if (!active) return null;
     return {
-      rows: homeMoveInRowsByValue(rows.flatMap((r) => (r.isError ? [] : (r.data?.rows ?? [])))),
+      rows: homeMoveInRowsByValue(shown),
       async route(value, set) {
         const chunk = chunks.find((c) => c.includes(value));
         // Rows unknown: a native value is Home's own, as before the move-in; a dashboard reference goes nowhere.
@@ -309,5 +330,5 @@ export function useHomeMoveInTaps(
         void qc.invalidateQueries({ queryKey: STATUS_READS });
       },
     } satisfies HomeMoveInTaps;
-  }, [active, chunksKey, qc, options, role, rows]);
+  }, [active, chunksKey, qc, options, role, shown]);
 }
