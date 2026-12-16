@@ -47,6 +47,7 @@ import { Modal, ModalTitle } from '../../components/Modal';
 import { useToast } from '../../components/Toast';
 import type { HomeBoxHere } from '../homeBoxApp/context';
 import { HaMark } from '../homeBoxApp/HomeMigrateBits';
+import { MoveAsk } from '../homeBoxApp/MoveQuestion';
 import { Aic } from './dashParts';
 import s from './HomeDashboards.module.css';
 import ms from './HomeDashboardsManage.module.css';
@@ -515,6 +516,11 @@ function BringInDone({
             {w.manage.title}
           </Link>
           <span className={s.spacer} />
+          {/* 2.22, the owner and admins with a Chat: help making the copy more like the old one. */}
+          <MoveAsk
+            start={{ kind: 'dashboard' }}
+            layout={{ pages: out.dashboard.pages, madeBy: out.dashboard.madeBy, notCopied: out.notCopied }}
+          />
           {isStart ? (
             <span className={ms.chipOk} data-dash-brought-start="">
               <Icon icon={Star} size={13} />

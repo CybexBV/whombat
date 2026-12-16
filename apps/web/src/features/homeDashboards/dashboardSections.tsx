@@ -24,11 +24,14 @@ import {
   homeModesSpoken,
   homeModesWords,
   homeModeView,
+  homeMoveInLight,
+  homeMoveInWords,
   type PlaceMode,
 } from '@whombat/client/home-box-app';
 import {
   type DashAct,
   type DashPress,
+  type HomeMoveInTaps,
   useHomeDashboardSparks,
   useHomeMode,
   useHomeModeSet,
@@ -62,6 +65,7 @@ import { useRowMenu } from '../../app/shell/ContextMenu';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { Modal, ModalDescription, ModalTitle } from '../../components/Modal';
+import { useWebI18n } from '../../i18n/provider';
 import { ChargerSection, EnergySection } from './dashboardEnergy';
 import {
   Aic,
@@ -90,6 +94,36 @@ export interface DashCtx {
   /** Reads a page ahead, before it opens (from Home API 2.15). */
   prefetch?: (page: string) => void;
   homeLights: { on: number; of: number } | null;
+  /**
+   * While the home moves from Home Assistant (2.22, the owner's): the rows of this page's lights, so a light Home
+   * reaches only through Home Assistant shows how a tap goes. Null for anyone else and older Home boxes.
+   */
+  moveIn?: HomeMoveInTaps | null;
+}
+
+/**
+ * The values a page's lights name (their own, their switch's and their brightness's): what the owner's app asks the
+ * move-in's rows for (`useHomeMoveInTaps`).
+ */
+export function dashLightValues(sections: readonly DashSectionView[]): string[] {
+  const out = new Set<string>();
+  const add = (l: DashLightView) => {
+    out.add(l.key);
+    if (l.switch) out.add(l.switch.value);
+    if (l.dim) out.add(l.dim.value);
+  };
+  for (const section of sections) {
+    if (section.kind === 'lights') {
+      for (const l of section.lights) add(l);
+      for (const l of section.all?.lights ?? []) add(l);
+    } else if (section.kind === 'all_lights') for (const l of section.lights) add(l);
+  }
+  return [...out].sort();
+}
+
+/** The light as the move shows it while Home reaches it only through Home Assistant; null for one Home reaches itself. */
+function movedLight(ctx: DashCtx, l: DashLightView) {
+  return homeMoveInLight(l, ctx.moveIn?.rows.get(l.key), ctx.o);
 }
 
 const CHIP_ICONS: Record<DashChipIcon, LucideIcon> = {
@@ -574,7 +608,10 @@ function switchLight(ctx: DashCtx, l: DashLightView, next: boolean) {
   if (set) ctx.act(l.key, { kind: 'control', ...set });
 }
 
-function LightCard({ light: l, ctx }: { light: DashLightView; ctx: DashCtx }) {
+function LightCard({ light, ctx }: { light: DashLightView; ctx: DashCtx }) {
+  const moved = movedLight(ctx, light);
+  if (moved) return <MovedLightCard light={moved.light} via={moved.via} ctx={ctx} />;
+  const l = light;
   const label = l.room ? `${l.name}, ${l.room}` : l.name;
   return (
     <div className={cx(s.lcard, l.on && s.lit)} data-dash-light={l.key}>
@@ -604,6 +641,67 @@ function LightCard({ light: l, ctx }: { light: DashLightView; ctx: DashCtx }) {
   );
 }
 
+/**
+ * A light Home reaches only through Home Assistant while the home moves: its last reading and where a tap goes, On and
+ * Off as two buttons (nobody watches Home Assistant, so the card never takes its state for a fact to toggle from), and
+ * brightness where its row allows it. Each tap is sent once; how it went comes back as the page's note.
+ */
+function MovedLightCard({ light: l, via, ctx }: { light: DashLightView; via: string; ctx: DashCtx }) {
+  const { t, tag } = useWebI18n();
+  const mw = useMemo(() => homeMoveInWords(tag), [tag]);
+  const label = l.room ? `${l.name}, ${l.room}` : l.name;
+  const lit = l.on === true;
+  const busy = ctx.press?.key === l.key && ctx.press.state === 'sending';
+  const target = l.switch;
+  return (
+    <div className={cx(s.lcard, lit && s.lit)} data-dash-light={l.key} data-dash-light-moved="">
+      <div className={s.lhead}>
+        <Aic icon={Lightbulb} size="sm" off={!lit} accent={lit ? 'chart2' : undefined} />
+        <span className={s.tx}>
+          <b>{l.name}</b>
+          <small>{l.room ? `${l.room} · ${l.state}` : l.state}</small>
+          <small className={s.lvia} data-dash-light-via="">
+            {via}
+          </small>
+        </span>
+      </div>
+      {target ? (
+        <div className={s.lonoff}>
+          <button
+            type="button"
+            className={cx(s.btn, s.btnSm)}
+            disabled={busy}
+            aria-label={t('hmi.light.on', { name: label })}
+            onClick={() => ctx.act(l.key, { kind: 'control', target, value: true })}
+            data-dash-light-on=""
+          >
+            {mw.compatibility.on}
+          </button>
+          <button
+            type="button"
+            className={cx(s.btn, s.btnSm)}
+            disabled={busy}
+            aria-label={t('hmi.light.off', { name: label })}
+            onClick={() => ctx.act(l.key, { kind: 'control', target, value: false })}
+            data-dash-light-off=""
+          >
+            {mw.compatibility.off}
+          </button>
+        </div>
+      ) : null}
+      {l.dimmable && l.dim ? (
+        <DashDimmer
+          level={l.level ?? 0}
+          on={l.level !== null}
+          label={ctx.w.room.brightness.replace('{name}', label)}
+          disabled={busy}
+          onSet={(level) => l.dim && ctx.act(l.key, { kind: 'control', target: l.dim, value: level })}
+        />
+      ) : null}
+    </div>
+  );
+}
+
 function AllLightsCard({
   all,
   sectionKey,
@@ -615,8 +713,11 @@ function AllLightsCard({
 }) {
   const w = ctx.w.room;
   const key = `all:${sectionKey}`;
-  const switches = all.lights.filter((l) => dashLightToggle(l, true) !== null);
-  const dims = all.lights.flatMap((l) => (l.dim ? [l.dim] : []));
+  // A light that goes through Home Assistant while the home moves is switched on its own card only: All lights never
+  // sends a batch of commands through Home Assistant.
+  const own = all.lights.filter((l) => movedLight(ctx, l) === null);
+  const switches = own.filter((l) => dashLightToggle(l, true) !== null);
+  const dims = own.flatMap((l) => (l.dim ? [l.dim] : []));
   const on = all.on > 0;
   return (
     <div className={cx(s.allrow, on && s.lit)}>
