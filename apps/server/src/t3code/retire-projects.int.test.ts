@@ -8,7 +8,7 @@
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { IDLE_EXECUTION, RetryDispatchResponse } from '@whombat/core';
+import { IDLE_EXECUTION, RetryDispatchResponse, T3ThreadUpdate } from '@whombat/core';
 import { and, eq, inArray } from 'drizzle-orm';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { z } from 'zod';
@@ -52,6 +52,8 @@ import { OLD_PROJECT_BRIEF } from '../runtime/retired';
 import { IDS, TEST_BURROW_ID } from '../seed/test-world';
 import { useTestServer } from '../test/harness';
 import { accountOf, sessionFor } from '../test/tokens';
+import { dispatchWaitsOnPlan, t3ThreadsOf } from './follow';
+import { t3HandoffsOf } from './handoffs';
 import { T3Watcher } from './watch';
 
 const t = useTestServer({ seed: true, app: true });
@@ -171,6 +173,41 @@ const turnOf = async (id: string) => (await db().select().from(dispatches).where
 
 const watchedThreads = async () =>
   (await db().select({ threadId: t3Watches.threadId }).from(t3Watches)).map((r) => r.threadId).sort();
+
+/** A card of Whombat's own council or of a checklist, as the release before wrote it. */
+const card = (kind: string, title: string) => ({ kind, title, note: 'Three agreed.', tasks: [] }) as never;
+
+/** A message of Dusty's in Mara's chat, with `card`. */
+async function cardMessage(id: string, text: string, withCard: unknown) {
+  await db()
+    .insert(messages)
+    .values({
+      id,
+      text,
+      card: withCard as never,
+      burrowId: t.burrowId,
+      conversationId: IDS.dmDusty,
+      authorId: IDS.dusty,
+      createdAt: new Date(),
+    });
+}
+
+/** The search entry of message `id`, with `text`. */
+const entry = (id: string, text: string) => ({
+  id,
+  burrowId: t.burrowId,
+  type: 'MESSAGE' as const,
+  conversationId: IDS.dmDusty,
+  authorId: IDS.dusty,
+  text,
+  link: { type: 'message', conversationId: IDS.dmDusty, messageId: id } as never,
+  createdAt: new Date(),
+});
+
+const entryText = async (id: string) =>
+  (
+    await db().select({ text: searchDocuments.text }).from(searchDocuments).where(eq(searchDocuments.id, id))
+  )[0]?.text;
 
 const step = (id: string, state: 'done' | 'active' | 'queued', stateLabel: string) => ({
   id,
@@ -461,6 +498,16 @@ describe('after the update', () => {
       .set({ state: 'done' })
       .where(eq(dispatches.id, RetryDispatchResponse.parse(keptRetry.json()).dispatchId));
     await db().delete(t3Watches).where(eq(t3Watches.threadId, 'mcp:kept-wake'));
+
+    // An ordinary turn whose error reads as the mark the start-up leaves: the mark counts only in a chain that began as a
+    // wake, so it is tried again, and the start-up leaves that try queued.
+    const ordinary = await failed(null, { error: 'retired' });
+    const ordinaryRetry = await retry(ordinary);
+    expect(ordinaryRetry.statusCode, ordinaryRetry.body).toBe(200);
+    const ordinaryAgain = RetryDispatchResponse.parse(ordinaryRetry.json()).dispatchId;
+    await endRetiredWork(t.services);
+    expect(await stateOf(ordinaryAgain)).toBe('queued');
+    await db().update(dispatches).set({ state: 'done' }).where(eq(dispatches.id, ordinaryAgain));
 
     // A /code job, and a prompt of the person's own that only names project tools, are tried again.
     for (const brief of ['Hand this to T3 Code with t3_thread_launch.', OWN_WORDS]) {
@@ -757,49 +804,63 @@ describe('after the update', () => {
     await db().delete(t3Watches).where(eq(t3Watches.threadId, 'mcp:long-ago'));
   });
 
-  it('writes the search entries of old council and checklist cards again from their messages’ own words', async () => {
-    const card = (kind: string, title: string) =>
-      ({ kind, title, note: 'Three agreed.', tasks: [] }) as never;
+  it('tells a turn nothing of retired work’s threads before the start’s clean-up, also when a kept one woke it too', async () => {
+    const told = (threadId: string, plan: boolean) =>
+      T3ThreadUpdate.parse({
+        connection: 't3',
+        threadId,
+        title: `Dusty - ${threadId}`,
+        event: 'finished',
+        status: 'completed',
+        answer: 'Done.',
+        requestId: null,
+        questions: [],
+        approval: null,
+        url: null,
+        plan,
+        at: new Date().toISOString(),
+      });
+    // One wake both a council's thread, whose plan waits, and an ordinary hand-over asked for.
+    const wake = await turn({ trigger: 't3_thread' });
+    await watch('mcp:council-mixed', { dispatchId: wake, told: told('mcp:council-mixed', true) });
+    await ofCouncil('mcp:council-mixed');
+    await watch('mcp:kept-mixed', { dispatchId: wake, told: told('mcp:kept-mixed', false) });
+    const row = await turnOf(wake);
+    if (!row) throw new Error('no turn');
+    expect((await t3ThreadsOf(db(), row))?.map((r) => r.threadId)).toEqual(['mcp:kept-mixed']);
+    expect(await dispatchWaitsOnPlan(db(), row)).toBe(false);
+    const handoffs = (await t3HandoffsOf(db(), row, false))?.map((h) => h.threadId) ?? [];
+    expect(handoffs).toContain('mcp:kept-mixed');
+    expect(handoffs).not.toContain('mcp:council-mixed');
+    await db().update(dispatches).set({ state: 'done' }).where(eq(dispatches.id, wake));
     await db()
-      .insert(messages)
-      .values(
-        [
-          {
-            id: 'msg_council_words',
-            text: 'The **council** agreed.',
-            card: card('council', 'Review the buttons'),
-          },
-          { id: 'msg_council_bare', text: '', card: card('delegation', 'Tidy the footer') },
-          { id: 'msg_plain_words', text: 'Lunch at noon.', card: null },
-        ].map((m) => ({
-          ...m,
-          burrowId: t.burrowId,
-          conversationId: IDS.dmDusty,
-          authorId: IDS.dusty,
-          createdAt: new Date(),
-        })),
-      );
-    const entry = (id: string, text: string) => ({
-      id,
-      burrowId: t.burrowId,
-      type: 'MESSAGE' as const,
-      conversationId: IDS.dmDusty,
-      authorId: IDS.dusty,
-      text,
-      link: { type: 'message', conversationId: IDS.dmDusty, messageId: id } as never,
-      createdAt: new Date(),
-    });
+      .delete(t3Watches)
+      .where(inArray(t3Watches.threadId, ['mcp:council-mixed', 'mcp:kept-mixed']));
+  });
+
+  it('writes the search entries of old council and checklist cards again from their messages’ own words', async () => {
+    await cardMessage('msg_council_bare', '', card('delegation', 'Tidy the footer'));
+    await cardMessage('msg_council_words', 'The **council** agreed.', card('council', 'Review the buttons'));
+    await cardMessage('msg_plain_words', 'Lunch at noon.', null);
+    const old = 'The council agreed. Review the buttons Three agreed.';
     await db()
       .insert(searchDocuments)
       .values([
-        entry('msg_council_words', 'The council agreed. Review the buttons Three agreed.'),
+        entry('msg_council_words', old),
         entry('msg_council_bare', 'Tidy the footer Three agreed.'),
         entry('msg_plain_words', 'Lunch at noon.'),
       ]);
     const backfill = BACKFILLS.retired_card_search;
     if (!backfill) throw new Error('no backfill');
-    const batch = await t.services.sql.begin((tx) => backfill.batch(tx, null));
-    expect(batch).toMatchObject({ processed: 2, done: true });
+    const batch = (cursor: string | null) => t.services.sql.begin((tx) => backfill.batch(tx, cursor));
+    // A run that stopped after a message goes on after it.
+    expect(await batch('msg_council_bare')).toMatchObject({
+      cursor: 'msg_council_words',
+      processed: 1,
+      done: true,
+    });
+    expect(await entryText('msg_council_bare')).toBe('Tidy the footer Three agreed.');
+    expect(await batch(null)).toMatchObject({ processed: 1, done: true });
     const entries = await db()
       .select({ id: searchDocuments.id, text: searchDocuments.text })
       .from(searchDocuments)
@@ -808,6 +869,58 @@ describe('after the update', () => {
       { id: 'msg_council_words', text: 'The council agreed.' },
       { id: 'msg_plain_words', text: 'Lunch at noon.' },
     ]);
+    // Again: nothing left to write.
+    expect(await batch(null)).toMatchObject({ processed: 0, done: true });
+  });
+
+  it('fails its housekeeping job until what retired work left has ended, then writes old cards’ entries again once', async () => {
+    // A council's card indexed with its words again, as a box rolled back to the release before does.
+    const stale = 'Agreed. Review the menu Three agreed.';
+    await cardMessage('msg_council_again', 'Agreed.', card('council', 'Review the menu'));
+    await db().insert(searchDocuments).values(entry('msg_council_again', stale));
+    // The connection is away meanwhile, so the passes ask T3 Code nothing.
+    await db()
+      .update(catalogConnections)
+      .set({ status: 'needs_reauth' })
+      .where(eq(catalogConnections.id, CONNECTION));
+    let job: (() => Promise<unknown>) | null = null;
+    const housekeeping = {
+      add: (_name: string, _every: number, run: () => Promise<unknown>) => {
+        job = run;
+        return () => {};
+      },
+    };
+    const tick = () => (job ?? (() => Promise.reject(new Error('no job'))))();
+    const watcher = new T3Watcher({ ...t.services, housekeeping } as unknown as typeof t.services);
+    const stop = watcher.start();
+    const pool = db();
+    const transaction = pool.transaction;
+    try {
+      pool.transaction = (() => Promise.reject(new Error('the database is away'))) as never;
+      try {
+        await expect(tick()).rejects.toThrow();
+      } finally {
+        pool.transaction = transaction;
+      }
+      expect(await entryText('msg_council_again')).toBe(stale);
+      await tick();
+      await watcher.pass();
+      expect(await entryText('msg_council_again')).toBe('Agreed.');
+      // Once in a process: the passes after it leave search as it is.
+      await db()
+        .update(searchDocuments)
+        .set({ text: stale })
+        .where(eq(searchDocuments.id, 'msg_council_again'));
+      await tick();
+      await watcher.pass();
+      expect(await entryText('msg_council_again')).toBe(stale);
+    } finally {
+      stop();
+      await db()
+        .update(catalogConnections)
+        .set({ status: 'active' })
+        .where(eq(catalogConnections.id, CONNECTION));
+    }
   });
 
   it('leaves a database the release before can still read and write (rollback)', async () => {

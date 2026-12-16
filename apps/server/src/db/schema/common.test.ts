@@ -104,10 +104,11 @@ describe('leftover columns', () => {
   });
 
   it('no runtime source reads a table with leftovers whole', () => {
+    const schemaDir = join(SRC, 'db', 'schema');
     const found: string[] = [];
     for (const path of sources(SRC)) {
       const text = readFileSync(path, 'utf8');
-      for (const at of wholeReads(text))
+      for (const at of wholeReads(text, path.startsWith(schemaDir)))
         found.push(`${relative(SRC, path)}:${text.slice(0, at).split('\n').length}`);
     }
     expect(found).toEqual([]);
@@ -119,6 +120,15 @@ describe('leftover columns', () => {
       'const [burrow] = await tx.select().from(burrowsTable).where(eq(burrowsTable.id, id));',
     ].join('\n');
     expect(wholeReads(renamed)).toHaveLength(1);
+    // Inside `db/`, the schema is `./schema/index` or `./schema`; inside `db/schema`, a sibling file.
+    const inDb = "import { messages as m } from './schema/index';\nconst rows = await db.select().from(m);";
+    expect(wholeReads(inDb)).toHaveLength(1);
+    const inDbBare = "import { burrows as b } from './schema';\nconst rows = await db.select().from(b);";
+    expect(wholeReads(inDbBare)).toHaveLength(1);
+    const sibling =
+      "import { messages as m } from './conversations';\nconst rows = await db.select().from(m);";
+    expect(wholeReads(sibling, true)).toHaveLength(1);
+    expect(wholeReads(sibling)).toEqual([]);
     const local = 'const m = messages;\nconst rows = await db.select().from(m);';
     expect(wholeReads(local)).toHaveLength(1);
     const nested = 'const rows = await db.select({ n: count(), row: messages }).from(messages);';
@@ -143,11 +153,14 @@ const LEFTOVER_TABLES = [
 
 /**
  * The names a source gives those tables: their own, what an import renames them to (`burrows as burrowsTable`), a
- * namespace's (`schema.messages`) and a `const` that holds one (`const m = messages;`).
+ * namespace's (`schema.messages`) and a `const` that holds one (`const m = messages;`). The schema is a module whose
+ * path has a `schema` folder or file (`../db/schema/index`, `./schema` from `db/`), and for a file inside the schema
+ * (`inSchema`) also a sibling (`./conversations`).
  */
-function tableNames(text: string): string[] {
+function tableNames(text: string, inSchema: boolean): string[] {
   const names = new Set(LEFTOVER_TABLES);
-  const fromSchema = `\\s*from\\s*['"][^'"]*db/schema[^'"]*['"]`;
+  const spec = `(?:[^'"]*/schema(?:/[^'"]*)?${inSchema ? '|\\./[\\w-]+' : ''})`;
+  const fromSchema = `\\s*from\\s*['"]${spec}['"]`;
   for (const m of text.matchAll(new RegExp(`\\bimport\\s*\\{([^}]*)\\}${fromSchema}`, 'g')))
     for (const part of (m[1] ?? '').split(',')) {
       const [name, as] = part.trim().split(/\s+as\s+/);
@@ -170,9 +183,9 @@ function argumentAt(text: string, open: number): string {
   return text.slice(open + 1);
 }
 
-/** Where a source reads or returns a table with leftovers whole (offsets into `text`). */
-function wholeReads(text: string): number[] {
-  const table = `(?:${tableNames(text)
+/** Where a source reads or returns a table with leftovers whole (offsets into `text`); `inSchema`: see `tableNames`. */
+function wholeReads(text: string, inSchema = false): number[] {
+  const table = `(?:${tableNames(text, inSchema)
     .map((n) => n.replace(/[.$]/g, '\\$&'))
     .join('|')})`;
   const at: number[] = [];
