@@ -123,6 +123,30 @@ describe('a Link Gateway Pixel on USB', () => {
     }
   });
 
+  it('asks before Dusty can reboot the Pixel or spend mobile data', async () => {
+    const d = await agentTokenFor(t.services, t.burrowId, IDS.dusty, IDS.billing, {
+      onBehalfOfAccountId: await accountOf(t.services, IDS.mara),
+    });
+    const mcp = await mcpClient(t.baseUrl, d.token);
+    try {
+      for (const [tool, args] of [
+        ['link_gateway_reboot', {}],
+        ['link_gateway_backup', { enabled: true, budget_mb: 1024 }],
+      ] as const) {
+        const res = await mcp.client.callTool({
+          name: 'connection_call',
+          arguments: { connection: 'link-gateway', tool, arguments: args },
+        });
+        expect(res.structuredContent).toMatchObject({ status: 'pending_approval' });
+        expect(JSON.stringify(res)).not.toContain(CODE);
+      }
+      expect(ops()).not.toContain('settings');
+      expect(ops()).not.toContain('action');
+    } finally {
+      await mcp.close();
+    }
+  });
+
   it('runs a fixed action from the page, and records nothing the Pixel refused', async () => {
     const done = await press('gateway_restart');
     expect(done.message).toBeTruthy();
@@ -155,6 +179,18 @@ describe('a Link Gateway Pixel on USB', () => {
     expect(res.status, JSON.stringify(res.body)).toBeGreaterThanOrEqual(400);
     expect(fake.lease).toBe(CODE);
     expect(ops()).toEqual(['provision', 'forget', 'provision']);
+  });
+
+  it('keeps the existing backup permission when rechecking the same code offline', async () => {
+    fake.phone = 'unreachable';
+    try {
+      const res = await rest(api.connections.setSecret, { connectionId: id }, { secret: TYPED });
+      expect(res.status).toBeGreaterThanOrEqual(400);
+      expect(ops()).not.toContain('forget');
+      expect(fake.lease).toBe(CODE);
+    } finally {
+      fake.phone = 'ready';
+    }
   });
 
   it('ends the pairing on the Pixel when it is removed, and says so when the Pixel didn’t answer', async () => {

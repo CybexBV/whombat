@@ -172,5 +172,13 @@ export async function linkGatewayControl<Op extends LinkGatewayControlOp>(
   }
   const refusal = LinkGatewayControlError.safeParse(json);
   if (!refusal.success) throw new LinkGatewayControlFailure('bad_reply', answer.status, null, changes);
-  throw new LinkGatewayControlFailure(refusal.data.error, answer.status, refusal.data.retry_after_s ?? null);
+  // The daemon cannot tell a missing phone from an action whose reply was lost.
+  // Never encourage a retry of a change that may already have run.
+  const uncertain = op === 'action' && answer.status === 503;
+  throw new LinkGatewayControlFailure(
+    refusal.data.error,
+    answer.status,
+    refusal.data.retry_after_s ?? null,
+    uncertain,
+  );
 }

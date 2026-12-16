@@ -74,6 +74,15 @@ describe('the control socket client', () => {
     expect((await failure(linkGatewayControl(fake.socketPath, 'status', CODE, {}))).code).toBe('bad_reply');
   });
 
+  it('treats a lost phone reply after dispatch as an unknown outcome', async () => {
+    fake.raw.action = { status: 503, body: JSON.stringify({ error: 'phone_unreachable' }) };
+    const err = await failure(
+      linkGatewayControl(fake.socketPath, 'action', CODE, { action: { action: 'phone_reboot' } }),
+    );
+    expect([err.code, err.mayHaveActed]).toEqual(['phone_unreachable', true]);
+    expect(fake.calls).toHaveLength(1);
+  });
+
   it('tells a missing socket from one that doesn’t answer in time', async () => {
     expect((await failure(linkGatewayControl(null, 'status', CODE, {}))).code).toBe('no_socket');
     expect((await failure(linkGatewayControl(`${fake.socketPath}.gone`, 'status', CODE, {}))).code).toBe(

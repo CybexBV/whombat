@@ -1695,6 +1695,11 @@ export async function disconnectConnection(
   vaultEntries?: OnePasswordDisconnectChoice,
 ): Promise<{ eventId: string | null; notice: string | null }> {
   const row = await visibleConnection(services.db, viewer, id);
+  // Hold the same turn as a code change through unpairing. Otherwise removal
+  // could revoke an old code and leave the replacement lease on the appliance.
+  const lease = linkGateway.linkGatewayLeaseOf(services, row.catalogId);
+  if (lease && !lease.holding())
+    return lease.exclusive(() => disconnectConnection(services, viewer, id, vaultEntries));
   // A Link Gateway's code, read while the connection still holds it: its lease ends and the Pixel forgets it after.
   const pairing = linkGateway.linkGatewayPairingOf(services, row);
   const remove = () =>

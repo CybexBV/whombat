@@ -158,13 +158,16 @@ export class LinkGatewayService {
   }
 
   async #undoPairing(secret: string, restore: string | null): Promise<void> {
+    // Rechecking the same code has not replaced the lease. Forgetting it would
+    // also revoke the owner's existing permission to use mobile data.
+    if (restore === secret) return;
     await this.control('forget', secret, {}).catch((err: unknown) =>
       this.services.log.warn(
         { code: failureCode(err) },
         'link gateway: a lease that didn’t pair couldn’t be ended',
       ),
     );
-    if (restore && restore !== secret)
+    if (restore)
       await this.control('provision', restore, { ttl_s: LINK_GATEWAY_LEASE.defaultTtlS }).catch(
         (err: unknown) =>
           this.services.log.warn(
