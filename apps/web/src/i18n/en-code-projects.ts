@@ -255,6 +255,7 @@ export const EN_CODE_PROJECTS = {
   'cp.decide.none': 'Nothing waits here any more.',
   'cp.decide.why.handed':
     '“{work}” is on hold until you answer. Left alone, it stays on hold: {assistant} won’t answer for you.',
+  'cp.decide.why.inbox': '{assistant}’s work here waits for your answer. Left alone, it stays paused.',
   'cp.decide.why.own': 'Your thread is paused in T3 Code until you answer. Left alone, it stays paused.',
   'cp.decide.why.approval':
     '“{work}” can’t go on until you approve it in T3 Code. Left alone, nothing changes there.',
@@ -276,6 +277,7 @@ export const EN_CODE_PROJECTS = {
   'cp.road.queuedOff': 'Approved · it starts once the queue is on, or when you press Go',
   'cp.road.approve': 'Approve and queue',
   'cp.road.approved': 'Approved. It waits under Next and starts by itself.',
+  'cp.road.approvedOff': 'Approved. It waits under Next until the queue is on, or until you press Go.',
   'cp.road.unqueue': 'Cancel approval',
   'cp.road.unqueued': 'Approval cancelled. It stays under Next until you approve it again.',
   'cp.road.more': 'More',

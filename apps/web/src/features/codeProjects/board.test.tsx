@@ -268,6 +268,11 @@ describe('All projects', () => {
     expect(ask.getByRole('link', { name: 'Open in T3 Code to approve' })).toBeTruthy();
     expect(ask.queryByRole('button', { name: /approve/i })).toBeNull();
     expect(ask.getByText(/can’t go on until you approve it in T3 Code/)).toBeTruthy();
+
+    // The assistant's own question comes as Inbox shows it, with what it holds up.
+    await user.click(decisions.getByRole('button', { name: 'Show what waits for you in Fusebox' }));
+    expect(await screen.findByText(/work here waits for your answer/)).toBeTruthy();
+    expect(screen.getByText('Which payment page first?')).toBeTruthy();
   });
 
   it('shows no briefing on a Whombat that can’t say', async () => {

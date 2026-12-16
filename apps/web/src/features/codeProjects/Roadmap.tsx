@@ -117,7 +117,7 @@ export function Roadmap({
           stepId: idea.stepId,
           expectedAt: idea.at,
         },
-        t('cp.road.approved'),
+        board.queue.enabled ? t('cp.road.approved') : t('cp.road.approvedOff'),
       );
     },
     onUnqueue: (idea: CodeProjectIdea) =>

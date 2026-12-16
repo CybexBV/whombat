@@ -54,6 +54,7 @@ export function NeedsYouSection({
       aria-label={head ? undefined : words.t('cp.needs.title', { n })}
     >
       {head ? <SectionHead id="cp-needs-you">{words.t('cp.needs.title', { n })}</SectionHead> : null}
+      {explain && inbox.length ? <p className={styles.why}>{words.t('cp.decide.why.inbox')}</p> : null}
       {inbox.length ? <InboxRows burrow={burrow} items={inbox} words={words} /> : null}
       {asks.map((ask) => (
         <AskCard

@@ -257,6 +257,8 @@ export const NL_CODE_PROJECTS = {
   'cp.decide.none': 'Hier wacht niets meer.',
   'cp.decide.why.handed':
     '“{work}” ligt stil tot je antwoordt. Laat je het liggen, dan blijft het stil: {assistant} antwoordt niet voor je.',
+  'cp.decide.why.inbox':
+    'Het werk van {assistant} hier wacht op je antwoord. Laat je het liggen, dan blijft het stil.',
   'cp.decide.why.own':
     'Je gesprek staat in T3 Code stil tot je antwoordt. Laat je het liggen, dan blijft het stil.',
   'cp.decide.why.approval':
@@ -279,6 +281,8 @@ export const NL_CODE_PROJECTS = {
   'cp.road.queuedOff': 'Goedgekeurd · het begint zodra de wachtrij aan staat, of als je op Ga drukt',
   'cp.road.approve': 'Goedkeuren en in de wachtrij',
   'cp.road.approved': 'Goedgekeurd. Het wacht onder Hierna en begint vanzelf.',
+  'cp.road.approvedOff':
+    'Goedgekeurd. Het wacht onder Hierna tot de wachtrij aan staat, of tot je op Ga drukt.',
   'cp.road.unqueue': 'Goedkeuring intrekken',
   'cp.road.unqueued': 'Goedkeuring ingetrokken. Het blijft onder Hierna tot je het weer goedkeurt.',
   'cp.road.more': 'Meer',
