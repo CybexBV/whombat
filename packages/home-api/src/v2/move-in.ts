@@ -234,6 +234,8 @@ export type MoveInCursor = z.infer<typeof MoveInCursor>;
  * stand for, so the app knows how a dashboard's tap on each goes. A value no row names is Home's own: `control`.
  */
 export const MigrationStatusInput = z.strictObject({
+  /** Refresh one selected thing before sharing its evidence, even outside the first page. */
+  key: MoveInKey.optional(),
   state: MoveInState.optional(),
   room: RoomId.optional(),
   values: z.array(ValueId).min(1).max(MIGRATION_STATUS_VALUES_MAX).optional(),

@@ -126,13 +126,14 @@ export function useMoveAsk({
   const ready = read?.session === session ? read : null;
 
   const needsRows = topic === 'gap';
+  const selectedKey = start.kind === 'gap' ? start.key : undefined;
   const [rows, setRows] = useState<{ session: HomeAppSession; rows: MoveInRow[] } | null>(null);
   const [rowsFailed, setRowsFailed] = useState(false);
   useEffect(() => {
     let live = true;
     setRowsFailed(false);
     if (!session || !needsRows) return;
-    void moveGapRows(session).then(
+    void moveGapRows(session, selectedKey).then(
       (list) => {
         if (live) setRows({ session, rows: list });
       },
@@ -143,7 +144,7 @@ export function useMoveAsk({
     return () => {
       live = false;
     };
-  }, [session, needsRows]);
+  }, [session, needsRows, selectedKey]);
   const gapRows = rows?.session === session ? rows.rows : null;
   const choices = useMemo(() => (gapRows ?? []).map((r) => moveRowChoice(r, locale)), [gapRows, locale]);
   const thing = usePick(m.thing, choices, false, start.kind === 'gap' ? (start.key ?? '') : '');

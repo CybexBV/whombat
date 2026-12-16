@@ -303,6 +303,14 @@ describe('a question about the move', () => {
     expect(asked).toHaveLength(4);
   });
 
+  it('reads the selected thing directly beyond the first hundred results', async () => {
+    const { session } = createFakeHomeApp();
+    const read = vi.spyOn(session, 'call').mockResolvedValue({ ...status, rows: [rows.connected] } as never);
+    expect(await moveGapRows(session, rows.connected.key)).toEqual([rows.connected]);
+    expect(read).toHaveBeenCalledWith('migration.status', { key: rows.connected.key, limit: 1 });
+    expect(await moveGapRows(session, rows.attention.key)).toEqual([]);
+  });
+
   it('stops if a page of things repeats', async () => {
     const { session } = createFakeHomeApp();
     const read = vi

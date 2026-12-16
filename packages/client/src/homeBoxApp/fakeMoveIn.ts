@@ -201,18 +201,21 @@ export function createFakeMoveIn(options: FakeMoveInOptions): FakeMoveIn {
         ['home_assistant_needed', totals.withoutHomeAssistant.stops + totals.withoutHomeAssistant.partly],
         ['attention', totals.byState.attention],
         ['review_open', totals.review.guesses],
-        ['routines_in_home_assistant', totals.routines.homeAssistant],
+        ['routines_in_home_assistant', totals.routines.homeAssistant + totals.routines.stay],
         ['routines_to_check', totals.routines.toCheck],
       ] as const
     )
       .filter(([, n]) => n > 0)
       .map(([blocker, n]) => ({ blocker, count: n }));
     let chosen = ordered(all);
+    if (input.key) chosen = chosen.filter((r) => r.key === input.key);
     if (input.state) chosen = chosen.filter((r) => r.state === input.state);
     if (input.room) chosen = chosen.filter((r) => r.room?.room === input.room);
     if (input.values) {
       const asked = new Set(input.values);
-      chosen = chosen.filter((r) => r.native?.values.some((v) => asked.has(v)));
+      chosen = chosen.filter((r) =>
+        [...(r.native?.values ?? []), ...(r.dashboardValues ?? [])].some((v) => asked.has(v)),
+      );
     }
     const from = input.after ? Number(input.after.slice(1)) || 0 : 0;
     const limit = Math.min(input.limit, MIGRATION_STATUS_PAGE_MAX);

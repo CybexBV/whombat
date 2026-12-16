@@ -91,6 +91,12 @@ describe('Home API 2.22: the familiar move-in', () => {
         need: 'admin',
       });
     }
+    const chosen = { key: MOVE_IN_ROWS.connected.key };
+    expect(migrationStatusNeed(chosen)).toBe('admin');
+    expect(askerRefusal('migration.status', person('member'), chosen)).toEqual({
+      code: 'not_allowed',
+      need: 'admin',
+    });
     const byValues = MOVE_IN_EXAMPLES.statusByValues.input;
     expect(migrationStatusNeed(byValues)).toBe('owner');
     expect(askerRefusal('migration.status', person('admin'), byValues)).toEqual({

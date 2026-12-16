@@ -69,7 +69,13 @@ export async function moveStatusRead(session: HomeAppSession): Promise<Migration
 }
 
 /** Rows that aren't Home's own, in the order the picker shows them; read only while the person picks one. */
-export async function moveGapRows(session: HomeAppSession): Promise<MoveInRow[]> {
+export async function moveGapRows(session: HomeAppSession, selected?: MoveInKey): Promise<MoveInRow[]> {
+  // A row's Ask button may be on the last page of a large home. Never substitute a different thing.
+  if (selected) {
+    const { rows } = await session.call('migration.status', { key: selected, limit: 1 });
+    const row = rows[0];
+    return row?.key === selected && GAP_STATES.includes(row.state) ? [row] : [];
+  }
   const rows: MoveInRow[] = [];
   const seen = new Set<string>();
   for (const state of GAP_STATES) {
