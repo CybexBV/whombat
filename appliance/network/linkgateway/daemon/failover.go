@@ -135,8 +135,7 @@ func (d *Daemon) stepActive(ctx context.Context, secret peer.Secret) {
 			_ = d.stopFailover(ctx, secret, true, activeLink, false, false)
 			return
 		}
-		budgetHit := d.sampleActiveTraffic(ctx, activeLink)
-		if budgetHit {
+		if d.sampleActiveTraffic(ctx, activeLink) {
 			_ = d.stopFailover(ctx, secret, true, activeLink, true, false)
 			return
 		}
@@ -547,14 +546,7 @@ func (d *Daemon) tryActivateFailover(ctx context.Context) {
 		return
 	}
 
-	// 5. Write the metered marker BEFORE changing any route or DNS.
-	if err := createMeteredMarker(d.meteredPath); err != nil {
-		d.logger.Printf("create metered marker before failover: %v", err)
-		releaseGuardBestEffort()
-		return
-	}
-
-	// 6. Snapshot USB byte counters right at activation so pre-failover local
+	// 5. Snapshot USB byte counters right at activation so pre-failover local
 	// control traffic is never charged against the monthly mobile data budget.
 	var base trafficBaseline
 	sampleCtx, sampleCancel := boundedContext(actCtx, min(2*time.Second, d.switchTimeout))
@@ -562,6 +554,22 @@ func (d *Daemon) tryActivateFailover(ctx context.Context) {
 		base = trafficBaseline{valid: true, linkKey: usb.key(), sample: sample}
 	}
 	sampleCancel()
+
+	// Never open a capped connection without a baseline and durable usage.
+	d.mu.Lock()
+	capped := d.persisted.BudgetMB != nil
+	d.mu.Unlock()
+	if capped && (!base.valid || d.persistCurrentState() != nil) {
+		releaseGuardBestEffort()
+		return
+	}
+
+	// 6. Write the metered marker BEFORE changing any route or DNS.
+	if err := createMeteredMarker(d.meteredPath); err != nil {
+		d.logger.Printf("create metered marker before failover: %v", err)
+		releaseGuardBestEffort()
+		return
+	}
 
 	// 7. Activate the Whombat-only backup route and DNS.
 	switchCtx, switchCancel := boundedContext(actCtx, d.switchTimeout)
@@ -733,8 +741,8 @@ func (d *Daemon) stopFailover(
 // sampleActiveTraffic reads USB byte counters during active failover, excludes
 // local phone control counters when provided, handles counter resets and UTC
 // month rollover, persists usage on MiB milestones, and reports whether the
-// monthly budget cap has been reached.
-func (d *Daemon) sampleActiveTraffic(ctx context.Context, link USBLink) (budgetReached bool) {
+// monthly cap has been reached or can no longer be enforced.
+func (d *Daemon) sampleActiveTraffic(ctx context.Context, link USBLink) (mustStop bool) {
 	sampleCtx, cancel := boundedContext(ctx, min(2*time.Second, d.switchTimeout))
 	sample, err := d.backend.SampleTraffic(sampleCtx, link.Link)
 	cancel()
@@ -746,12 +754,12 @@ func (d *Daemon) sampleActiveTraffic(ctx context.Context, link USBLink) (budgetR
 	d.lastTrafficSampleAt = now
 	rolled := d.rolloverMonthLocked(nowUTC)
 	if err != nil {
-		budgetReached = d.budgetSpentLocked()
+		mustStop = d.persisted.BudgetMB != nil
 		d.mu.Unlock()
 		if rolled {
 			_ = d.persistCurrentState()
 		}
-		return budgetReached
+		return mustStop
 	}
 
 	linkKey := link.key()
@@ -773,15 +781,17 @@ func (d *Daemon) sampleActiveTraffic(ctx context.Context, link USBLink) (budgetR
 	}
 	curMB := bytesToMiB(d.persisted.UsedBytes)
 	shouldPersist := rolled || curMB > d.persistedMonthUsedMB
-	budgetReached = d.budgetSpentLocked()
+	capped := d.persisted.BudgetMB != nil
+	mustStop = d.budgetSpentLocked()
 	d.mu.Unlock()
 
 	if shouldPersist {
 		if pErr := d.persistCurrentState(); pErr != nil {
 			d.logger.Printf("persist mobile usage: %v", pErr)
+			mustStop = mustStop || capped
 		}
 	}
-	return budgetReached
+	return mustStop
 }
 
 func (d *Daemon) nextWait() (time.Duration, bool) {

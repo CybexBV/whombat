@@ -463,7 +463,11 @@ func (d *Daemon) Settings(ctx context.Context, secret peer.Secret, cfg control.F
 		d.persistMu.Unlock()
 		return control.Failover{}, control.ErrNoLease
 	}
-	d.persisted = cand
+	// A traffic sample or outage may have landed during the disk write.
+	// Only the settings belong to this transaction.
+	d.persisted.Enabled = cand.Enabled
+	d.persisted.AuthorizedPairingID = cand.AuthorizedPairingID
+	d.persisted.BudgetMB = cand.BudgetMB
 	d.persistedMonthUsedMB = bytesToMiB(cand.UsedBytes)
 
 	stopNow := !cand.Enabled || d.budgetSpentLocked()
