@@ -6,12 +6,6 @@ them once they have been tried on Beta.
 ## 16 December 2026
 
 - Chat no longer shows an “Ask about Home” button. You can still ask your Whombat from a Home box’s own pages.
-- See which projects are moving and what’s holding the others up. Set a goal for each project and choose which
-  tasks need to finish before another can start.
-- Turn on a morning briefing in Projects to hear what changed and what needs you in your private Chat.
-- Open Projects to catch up on changes since your last visit and answer questions across your projects.
-- Each project has a roadmap, editable memory, suggestions from Dusty and a history of what shipped.
-- Queue plans you approve and choose when Dusty starts them, how many can run at once and when to wait for you.
 - A recurring report keeps one chart at the top of its thread that updates itself, and the assistant writes there
   only when something stands out, after looking into numbers that look wrong.
 
