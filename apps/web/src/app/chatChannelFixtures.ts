@@ -27,10 +27,8 @@
  * TF-12), pve-01's backup done with warnings, pve-02's that didn't work, and the-falcon's updates still running. Its
  * times count back from when the world was made: the ask 62 minutes before, the-falcon's clock from 2 min 14 s before.
  *
- * With `council` four threads hold a council each (`councilFixtures.ts`), whose Go ahead and Stop change its card here.
- *
- * With `code` five threads hold software work (`codeFixtures.ts`): a council, a checklist and T3 Code's jobs, each with
- * its work line on its row and, for T3 Code's, the job's stage track and parts in the thread.
+ * With `code` threads hold software work (`codeFixtures.ts`): T3 Code's jobs, each with its work line on its row and
+ * the job's stage track and parts in the thread.
  *
  * The Feedback room is the feedback chat layer's (`feedbackChatFixtures.ts`), outside this one. Without `chatChannel`
  * nothing here answers: the task chats stay as they were.
@@ -51,7 +49,6 @@ import {
   connectHereAsk,
   connectHereCard,
   connectHereLocked,
-  type DelegationAiChoice,
   GuideCard,
   GuideVaultAsk,
   type Handoff,
@@ -64,22 +61,11 @@ import {
   type TaskCard,
   type ThreadSettle,
   type ThreadTitle,
-  type ThreadWork,
   taskCardLine,
 } from '@whombat/core';
 import { vaultAskCard, vaultAskLockedLabel } from '@whombat/core/vault';
 import { burrow, deployApproval, jobQueueFixture, mara } from '@whombat/fixtures';
-import { CODE_CHECKS_THREAD, codeWorld, projectGoAhead } from './codeFixtures';
-import { COUNCIL_SHOT_ID, councilShotBytes, councilThreads, pressCouncil } from './councilFixtures';
-import {
-  chooseDelegationAi,
-  DELEGATION_SHOT_ID,
-  type DelegationFixture,
-  type DelegationPress,
-  delegationShotBytes,
-  delegationThreads,
-  pressDelegation,
-} from './delegationFixtures';
+import { CODE_CHECKS_THREAD, codeWorld } from './codeFixtures';
 import { financeAssistantWorld } from './financeFixtureAssistant';
 import { FIRST_DAY_ROOT_ID, type FirstDayFixture, firstDayWelcome } from './firstDayFixtures';
 import { ASSISTANT_NAME, DEFAULT_CHAT_ID, WHOMBAT_ID } from './oneFixtures';
@@ -237,18 +223,7 @@ export function createChatChannelFixtures(
      * over six minutes ago, in this state. Off, nothing was handed over, as the mock draws it.
      */
     handoff?: HandoffState | null;
-    /**
-     * Councils (Whombat council.md CNL-40…CNL-44, CNL-60, `councilFixtures.ts`): four threads with a council each, live at
-     * research, building with its checklist waiting under it, building with its tasks at work, and the final card with
-     * its picture. Off, none.
-     */
-    council?: boolean;
-    /**
-     * Delegations (Whombat delegate.md, `delegationFixtures.ts`): threads in which the assistant offers coding tasks to
-     * hand to T3 Code, the checklist, at work or ended (`all`: the three). Off, none.
-     */
-    delegation?: DelegationFixture | null;
-    /** Software work (`codeFixtures.ts`): five threads with a council, a checklist or a T3 Code job. Off, none. */
+    /** Software work (`codeFixtures.ts`): threads with a T3 Code job. Off, none. */
     code?: boolean;
     /** The assistant going through Finance's To do, saving the answers given (`financeFixtureAssistant.ts`). */
     financeAssistant?: boolean;
@@ -481,23 +456,12 @@ export function createChatChannelFixtures(
     ];
   if (options.handoff) messages = [...messages, ...handoffThread()];
   if (options.tasks) messages = [...messages, ...taskThread()];
-  if (options.council) messages = [...messages, ...councilThreads({ made, person, bot, message })];
   if (options.financeAssistant) messages = [...messages, ...financeAssistantWorld({ at, message })];
-  if (options.delegation)
-    messages = [...messages, ...delegationThreads({ made, person, bot, message, which: options.delegation })];
-  // Software work: its threads, their councils' and checklists' progress, and T3 Code's hand-overs.
+  // Software work: its threads and T3 Code's hand-overs.
   const queue = jobQueueFixture();
   const code = options.code
     ? codeWorld({ made, person, bot, message, conversationId: DEFAULT_CHAT_ID })
-    : {
-        messages: [],
-        work: new Map<string, ThreadWork>(),
-        handoffs: [],
-        projects: [],
-        plans: [],
-        settled: [],
-        repos: new Map(),
-      };
+    : { messages: [], handoffs: [], settled: [], repos: new Map() };
   messages = [...messages, ...code.messages];
 
   /** Mara's bug that Neo handed to T3 Code six minutes ago (AP-6616). */
@@ -1042,19 +1006,10 @@ export function createChatChannelFixtures(
   let clearedAt: number | null = null;
   const shown = () => top().filter((m) => clearedAt === null || Date.parse(m.createdAt) > clearedAt);
 
-  /**
-   * Whether work handed over from a thread goes on (DLG-31): T3 Code on Neo's hand-over, a council that is live, or a
-   * delegation at work. Such a thread doesn't settle.
-   */
+  /** Whether work handed over from a thread goes on: T3 Code on Neo's hand-over. Such a thread doesn't settle. */
   function handedOver(rootId: string): boolean {
     if (rootId === T3_THREAD && options.handoff && options.handoff !== 'ended') return true;
-    if (code.handoffs.some((h) => h.rootId === rootId && h.state !== 'ended')) return true;
-    return messages.some(
-      (m) =>
-        (m.id === rootId || m.threadRootId === rootId) &&
-        ((m.card?.kind === 'council' && m.card.live) ||
-          (m.card?.kind === 'delegation' && m.card.live && m.card.stage === 'working')),
-    );
+    return code.handoffs.some((h) => h.rootId === rootId && h.state !== 'ended');
   }
 
   /** The thread's newest reply with words or files (`ChatThread.last`), as the server sends it. */
@@ -1085,62 +1040,11 @@ export function createChatChannelFixtures(
       settled: settled.get(m.id) ?? null,
       waiting: waiting(m.id),
       handedOver: handedOver(m.id),
-      work: code.work.get(m.id) ?? workOf(m.id),
       ...(code.repos.has(m.id) ? { repo: code.repos.get(m.id) } : {}),
       ...(titles.has(m.id) ? { title: titles.get(m.id) } : {}),
     };
   }
 
-  /**
-   * A live council's or checklist's progress, as the server reads it: a council at work first (a council's own list
-   * says so on its line), then the thread's newest list at work or offered.
-   */
-  function workOf(rootId: string): ThreadWork | null {
-    const all = messages
-      .filter((m) => m.id === rootId || m.threadRootId === rootId)
-      .map((m) => m.card)
-      .reverse();
-    const cards = [
-      ...all.filter((c) => c?.kind === 'council' && c.live),
-      ...all.filter((c) => c?.kind !== 'council'),
-    ];
-    for (const card of cards) {
-      if (card?.kind === 'council' && card.live)
-        return {
-          kind: 'council',
-          stage: card.stage,
-          answered: card.members.filter((x) => x.state !== 'working').length,
-          of: card.members.length,
-          members: card.members.map((x) => ({
-            mark: x.mark,
-            letter: x.name.charAt(0).toUpperCase() || '?',
-            working: x.state === 'working',
-          })),
-          since: card.startedAt,
-        };
-      if (card?.kind === 'delegation' && card.live && card.stage === 'offer')
-        return {
-          kind: 'tasks',
-          done: 0,
-          total: card.tasks.filter((x) => x.state === 'offered').length,
-          working: 0,
-          needsYou: true,
-          offered: true,
-          since: card.startedAt,
-        };
-      if (card?.kind === 'delegation' && card.live && card.stage === 'working')
-        return {
-          kind: 'tasks',
-          // As the server counts: what a thread doing several tasks said it finished is done, and it works as one.
-          done: card.tasks.filter((x) => x.state === 'done' || (x.state === 'working' && x.reported)).length,
-          total: card.tasks.filter((x) => x.state !== 'skipped').length,
-          working: new Set(card.tasks.filter((x) => x.state === 'working').map((x) => x.url ?? x.id)).size,
-          needsYou: card.tasks.some((x) => x.pending !== null),
-          since: card.handedAt ?? card.startedAt,
-        };
-    }
-    return null;
-  }
   function threads(): ChatThread[] {
     return top()
       .map(threadOf)
@@ -1317,20 +1221,7 @@ export function createChatChannelFixtures(
       });
     }
     if (route === `GET /conversations/${conversation.id}/handoffs`)
-      return json({ conversationId: conversation.id, handoffs: handoffs(), projects: code.projects });
-    // The software projects' plans (their cards and panes), and Go ahead on a roadmap that waits for it.
-    const projectPlan = /^\/plans\/([^/]+)(?:\/steps\/([^/]+)\/start)?$/.exec(rest);
-    const plan = projectPlan
-      ? code.plans.find((p) => p.id === decodeURIComponent(projectPlan[1] ?? ''))
-      : null;
-    if (plan && req.method === 'GET' && !projectPlan?.[2]) return json({ plan });
-    if (plan && req.method === 'POST' && projectPlan?.[2]) {
-      const stepId = decodeURIComponent(projectPlan[2]);
-      if (!plan.steps.some((s) => s.id === stepId && s.state === 'gate'))
-        return json({ error: { code: 'conflict', message: 'Nothing waits for your go-ahead here.' } }, 409);
-      projectGoAhead(plan, stepId, new Date(clock()).toISOString());
-      return json({ plan, dispatchId: null, messageId: null, automationRunNumber: null });
-    }
+      return json({ conversationId: conversation.id, handoffs: handoffs() });
     const queued = new RegExp(`^/conversations/${conversation.id}/handoffs/([^/]+)/queue/([^/]+)$`).exec(
       rest,
     );
@@ -1379,32 +1270,6 @@ export function createChatChannelFixtures(
         queued: h.queued ?? [],
         total: h.itemCount ?? items.length,
       });
-    }
-    // A project's Pause or Carry on: paused and still, or back at work (a carried-on project's reviewer goes on).
-    if (route === `POST /conversations/${conversation.id}/projects/control`) {
-      const payload = await body<{ projectId?: string; action?: string }>(req);
-      const at = code.projects.findIndex((x) => x.id === payload.projectId);
-      const was = code.projects[at];
-      if (!was) return json({ error: { code: 'not_found', message: 'That project has ended.' } }, 404);
-      if ((payload.action === 'pause') !== (was.state === 'running'))
-        return json({ error: { code: 'conflict', message: 'It had changed meanwhile.' } }, 409);
-      code.projects[at] =
-        payload.action === 'pause'
-          ? {
-              ...was,
-              state: 'paused',
-              live: false,
-              label: null,
-              activity: null,
-              activityAt: null,
-              tasks: [],
-              helpers: [],
-              phase: null,
-              pausedAt: new Date().toISOString(),
-              control: 'carryOn',
-            }
-          : { ...was, state: 'running', needsYou: false, waiting: null, pausedAt: null, control: 'pause' };
-      return json({ conversationId: conversation.id, handoffs: handoffs(), projects: code.projects });
     }
     // A job's question answered, message sent, stopped, queue updated or model switched.
     if (
@@ -1479,7 +1344,7 @@ export function createChatChannelFixtures(
           .join(' · ');
         code.handoffs[at] = { ...was, program: program || was.program };
       }
-      return json({ conversationId: conversation.id, handoffs: handoffs(), projects: code.projects });
+      return json({ conversationId: conversation.id, handoffs: handoffs() });
     }
     if (route === 'GET /chats/unread') {
       if ((url.searchParams.get('room') ?? 'chat') !== 'chat') return null;
@@ -1597,101 +1462,9 @@ export function createChatChannelFixtures(
       return m ? json({ message: m }) : null;
     }
 
-    // The pictures of what changed, as the server serves an attachment: the final council card's, the working task's.
-    if (options.council && route === `GET /attachments/${COUNCIL_SHOT_ID}`)
-      return new Response(new Blob([councilShotBytes() as BlobPart], { type: 'image/png' }), {
-        headers: { 'content-type': 'image/png' },
-      });
-    if (options.delegation && route === `GET /attachments/${DELEGATION_SHOT_ID}`)
-      return new Response(new Blob([delegationShotBytes() as BlobPart], { type: 'image/png' }), {
-        headers: { 'content-type': 'image/png' },
-      });
-    // A council's Stop (council.md CNL-43, CNL-60): the card ends as the server's would, and its checklist with it.
-    if (route === 'POST /councils/stop' && options.council) {
-      const { councilId } = await body<{ councilId: string }>(req);
-      const at = messages.findIndex((m) => m.card?.kind === 'council' && m.card.councilId === councilId);
-      const found = at >= 0 ? messages[at] : undefined;
-      const card = found?.card;
-      if (!found || card?.kind !== 'council')
-        return json({ error: { code: 'not_found', message: 'That council isn’t here any more.' } }, 404);
-      const next = pressCouncil(card, clock());
-      if (!next)
-        return json({ error: { code: 'conflict', message: 'The council doesn’t wait for that now.' } }, 409);
-      const root = found.threadRootId ?? found.id;
-      messages = messages.map((m, i) => {
-        if (i === at) return { ...m, card: next as MessageCard };
-        // Its plan's tasks stop too.
-        const stopped =
-          m.card?.kind === 'delegation' && m.card.council && (m.threadRootId ?? m.id) === root
-            ? pressDelegation(m.card, { op: 'stop' }, clock())
-            : null;
-        return stopped ? { ...m, card: stopped as MessageCard } : m;
-      });
-      return json({ councilId, stage: next.stage });
-    }
-
-    // The AI chosen on a checklist or live T3 Code job, from the council's fixture models.
-    if (route === 'GET /delegations/models' && (options.delegation || options.council || options.code))
+    // The AI chosen for a live T3 Code job, from the fixture models.
+    if (route === 'GET /delegations/models' && options.code)
       return json({ options: T3_MODEL_OPTIONS, t3: 'ready' });
-    if (route === 'POST /delegations/ai' && (options.delegation || options.council)) {
-      const sent = await body<{ delegationId: string; taskId?: string; ai: DelegationAiChoice | null }>(req);
-      const at = messages.findIndex(
-        (m) => m.card?.kind === 'delegation' && m.card.delegationId === sent.delegationId,
-      );
-      const card = at >= 0 ? messages[at]?.card : undefined;
-      if (card?.kind !== 'delegation')
-        return json({ error: { code: 'not_found', message: 'That list isn’t here any more.' } }, 404);
-      const next = chooseDelegationAi(card, sent, T3_MODEL_OPTIONS);
-      if (!next)
-        return json({ error: { code: 'conflict', message: 'The list doesn’t wait for that now.' } }, 409);
-      messages = messages.map((m, i) => (i === at ? { ...m, card: next as MessageCard } : m));
-      return json({ delegationId: sent.delegationId, stage: next.stage });
-    }
-
-    // A delegation's buttons (delegate.md): tick, Hand over, Stop this task, Stop; the card changes as the server's would.
-    const delegationOp = (
-      {
-        'POST /delegations/pick': 'pick',
-        'POST /delegations/start': 'start',
-        'POST /delegations/stop-task': 'stopTask',
-        'POST /delegations/stop': 'stop',
-      } as Record<string, DelegationPress['op']>
-    )[route];
-    if (delegationOp && (options.delegation || options.council)) {
-      const sent = await body<{
-        delegationId: string;
-        taskId?: string;
-        picked?: boolean;
-      }>(req);
-      const at = messages.findIndex(
-        (m) => m.card?.kind === 'delegation' && m.card.delegationId === sent.delegationId,
-      );
-      const found = at >= 0 ? messages[at] : undefined;
-      const card = found?.card;
-      if (!found || card?.kind !== 'delegation')
-        return json({ error: { code: 'not_found', message: 'That list isn’t here any more.' } }, 404);
-      const press = {
-        op: delegationOp,
-        taskId: sent.taskId ?? '',
-        picked: sent.picked ?? false,
-      } as DelegationPress;
-      const next = pressDelegation(card, press, clock());
-      if (!next)
-        return json({ error: { code: 'conflict', message: 'The list doesn’t wait for that now.' } }, 409);
-      // A council's checklist put aside or stopped before it was handed over ends the council as Stopped (CNL-60).
-      const ends = card.council && card.stage === 'offer' && next.stage === 'stopped';
-      const root = found.threadRootId ?? found.id;
-      messages = messages.map((m, i) => {
-        if (i === at) return { ...m, card: next as MessageCard };
-        const council =
-          ends && m.card?.kind === 'council' && (m.threadRootId ?? m.id) === root
-            ? pressCouncil(m.card, clock())
-            : null;
-        return council ? { ...m, card: council as MessageCard } : m;
-      });
-      return json({ delegationId: sent.delegationId, stage: next.stage });
-    }
-
     const decide = new RegExp(`^/approvals/${ZFS_APPROVAL}(/decide)?$`).exec(rest);
     if (decide) {
       if (req.method === 'GET' && !decide[1]) return json({ approval, eventId: null });

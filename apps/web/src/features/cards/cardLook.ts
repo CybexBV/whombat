@@ -18,13 +18,3 @@ export const CardTimeZoneContext = createContext<string>('Europe/Amsterdam');
 export function useCardTimeZone(): string {
   return useContext(CardTimeZoneContext);
 }
-
-/**
- * A card shown as it was earlier on a message (card-moves.md): its status says so, and its buttons, menu and
- * Details don't show; the thread also makes it inert, so nothing in it acts on the live card.
- */
-export const CardStillContext = createContext(false);
-
-export function useCardStill(): boolean {
-  return useContext(CardStillContext);
-}

@@ -3,7 +3,6 @@ import { useAgentLook } from '@whombat/avatars/look-context';
 import { WhombatAvatar } from '@whombat/avatars/react';
 import {
   agentLookBackground,
-  attachmentsBesideCard,
   isAutomationPrincipal,
   lastReplyLabel,
   T3_CODE_NAME,
@@ -14,7 +13,6 @@ import {
   threadRowLabel,
   threadStageWord,
   type WorkLine as WorkLineData,
-  wordsUnderCard,
 } from '@whombat/client';
 import {
   formatClock,
@@ -124,8 +122,7 @@ export interface MessageRowProps {
   /** The assistant's name, for “Neo is working”. */
   assistant?: string | undefined;
   /**
-   * What goes on from its thread (`threadWorkLine`): a council, a checklist or T3 Code, under the reply row in place of
-   * “Handed over”.
+   * What goes on from its thread (`threadWorkLine`): T3 Code at work, under the reply row in place of “Handed over”.
    */
   workLine?: WorkLineData | null;
   /** The viewer's own message: their face and the time, no name (docs/decisions/chat-threads-cards.md). */
@@ -337,7 +334,6 @@ export function MessageRow({
   // RR-05): the standard header and the files don't show beside it.
   const report = !!card && message.card?.kind === 'report';
   const text = card && textFoldsIntoCard(message.text, message.card) ? '' : message.text;
-  const underCard = wordsUnderCard(message.card);
   const clock = formatClock(message.createdAt, timeZone);
   // Chat and Feedback: every first message has its reply row, so each one opens its thread and says where it stands.
   const rootRow = threaded && !message.threadRootId;
@@ -487,17 +483,8 @@ export function MessageRow({
                 {card}
               </div>
             )}
-            {/* A council's thoughts and conclusion read as the message's own words, under its card. */}
-            {card && !editor && underCard && (
-              <MessageText text={underCard} className={cx(styles.body, chat && styles.chatBody)} />
-            )}
             {!report && (
-              <MessageAttachments
-                attachments={
-                  card ? attachmentsBesideCard(message.attachments, message.card) : message.attachments
-                }
-                conversationId={message.conversationId}
-              />
+              <MessageAttachments attachments={message.attachments} conversationId={message.conversationId} />
             )}
             <ReactionPills reactions={message.reactions} lookup={lookup} onToggle={onReact} />
             <RanOnNotes message={message} />

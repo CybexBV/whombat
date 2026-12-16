@@ -378,7 +378,6 @@ export function JobCard({
           title={JOB_WORDS.model.title}
           anchor={modelAnchor}
           onClose={() => setModelAnchor(null)}
-          onChosen={() => {}}
           onPick={(choice) => {
             void handleConfigure(choice);
           }}

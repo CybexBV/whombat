@@ -7,11 +7,8 @@ import {
   avatarCopy,
   backupFileText,
   cardFrameWords,
-  councilSetupWords,
-  councilWords,
   decisionActionHints,
   delegationAiWords,
-  delegationWords,
   featureCardText,
   findMyWatchWords,
   gatewayText,
@@ -24,7 +21,6 @@ import {
   lookPlanWords,
   looksAheadText,
   memoryText,
-  movedCardWords,
   onePasswordAppText,
   promptWords,
   quietToasts,
@@ -43,10 +39,7 @@ export const AUTOMATION_PAGE_TEXT = /*#__PURE__*/ liveText(automationPageText);
 export const AUTOMATION_WAITING_TEXT = /*#__PURE__*/ liveText(automationWaitingText);
 export const AVATAR_COPY = /*#__PURE__*/ liveText(avatarCopy);
 export const CARD_FRAME_WORDS = /*#__PURE__*/ liveText(cardFrameWords);
-export const COUNCIL_SETUP_WORDS = /*#__PURE__*/ liveText(councilSetupWords);
-export const COUNCIL_WORDS = /*#__PURE__*/ liveText(councilWords);
 export const DELEGATION_AI_WORDS = /*#__PURE__*/ liveText(delegationAiWords);
-export const DELEGATION_WORDS = /*#__PURE__*/ liveText(delegationWords);
 export const FEATURE_CARD_TEXT = /*#__PURE__*/ liveText(featureCardText);
 export const FIND_MY_WATCH_WORDS = /*#__PURE__*/ liveText(findMyWatchWords);
 export const GATEWAY_TEXT = /*#__PURE__*/ liveText(gatewayText);
@@ -59,7 +52,6 @@ export const LOCAL_MODEL_TEXT = /*#__PURE__*/ liveText(localModelText);
 export const LOOKS_AHEAD_TEXT = /*#__PURE__*/ liveText(looksAheadText);
 export const LOOK_PLAN_WORDS = /*#__PURE__*/ liveText(lookPlanWords);
 export const MEMORY_TEXT = /*#__PURE__*/ liveText(memoryText);
-export const MOVED_CARD_WORDS = /*#__PURE__*/ liveText(movedCardWords);
 export const ONEPASSWORD_APP_TEXT = /*#__PURE__*/ liveText(onePasswordAppText);
 export const PROMPT_WORDS = /*#__PURE__*/ liveText(promptWords);
 export const QUIET_TOASTS = /*#__PURE__*/ liveText(quietToasts);

@@ -49,9 +49,7 @@
  *   /home/bring-in  /home/compare/setup
  *                                   Bring in from Home Assistant, Set up Compare (owners)
  *   /vault                          ?entry=<vlt_…> (an open entry; AP-671, was /settings?tab=vault)
- *   /projects                       All projects (Whombat projects-place.md), while software development is on
- *   /projects/:id                   one project (`cdp_…`) with its chat ?thread=<msgId> ?start=1 (Start something);
- *                                   /projects/:id/settings its settings drawer over it
+ *   /projects  /projects/:id        → /chat: the Projects place's old addresses (software work is Chat's)
  *   /files                          the conversations with files (files-space.md AP-773)
  *   /files/dm/chat|feedback  /files/direct/:id  /files/pr/:number[?repo=]
  *                                   one conversation's Files, ?folder=A/B (AP-774)
@@ -66,7 +64,7 @@
  *                                   (the agent's link, AgentLink)
  *   /settings                       the list of Settings' pages (docs/decisions/settings-pages.md) · ?tab=<page> one
  *                                   page (Profile beside the list on a wide screen) · &part=<detail> a detail page
- *                                   (Memory, Council, Running…) · ?tab=screens [&part=lock|night|talk] [&screen=] ·
+ *                                   (Memory, Running…) · ?tab=screens [&part=lock|night|talk] [&screen=] ·
  *                                   ?tab=may [&key=] · ?tab=backups [&finish=restore|&restore=again] ·
  *                                   ?tab=advanced&part=spend Usage; every older address redirects
  *                                   (`settingsRedirect`)
@@ -112,7 +110,6 @@ import {
 } from '@whombat/client';
 import type { FinanceView } from '@whombat/client/finance';
 import { api } from '@whombat/core/contracts';
-import { codeProjectRoutes } from '../features/codeProjects/routes';
 import { validateFeedbackIntegrationSearch, validateFeedbackNewSearch } from '../features/feedback/search';
 import { type FinanceSearch, guardFinanceTab, validateFinanceSearch } from '../features/finance/search';
 import { homeBoxRoutes, homeJoinRoute } from '../features/homeBoxApp/routes';
@@ -1084,7 +1081,20 @@ const screenRoute = createRoute({
   }),
 });
 
-const codeProjectPageRoutes = codeProjectRoutes(() => burrowRoute);
+/**
+ * The Projects place's old addresses (`/projects`, a project's page and its settings), in older pushes and bookmarks: the
+ * place is gone and software work is in Chat, so they open Chat.
+ */
+const projectsRetiredRoutes = ['projects', 'projects/$id', 'projects/$id/settings'].map((path) =>
+  createRoute({
+    getParentRoute: () => burrowRoute,
+    path,
+    beforeLoad: () => {
+      throw redirect({ href: '/chat', replace: true });
+    },
+    component: () => null,
+  }),
+);
 
 /** Files (docs/decisions/files-space.md AP-773, AP-774): the Chat's files, then another conversation's. */
 const filesRoute = createRoute({
@@ -1427,7 +1437,7 @@ export const routeTree = rootRoute.addChildren([
     vaultRoute,
     screensRoute,
     screenRoute,
-    ...codeProjectPageRoutes,
+    ...projectsRetiredRoutes,
     filesRoute,
     filesDmRoute,
     filesDirectRoute,

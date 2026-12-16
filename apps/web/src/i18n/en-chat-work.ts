@@ -9,11 +9,6 @@ export const EN_CHAT_WORK = {
   'panes.plan': 'Plan',
   'panes.plans': 'Plans',
   'panes.pinned': 'Pinned',
-  // A software project's pane (its plan, shown as the whole project).
-  'panes.project': 'Project',
-  'plans.closeProject': 'Close project',
-  'plans.projectRunsIn': '{agent} runs it in T3 Code',
-  'plans.projectStep': 'Step {n} · {title}',
   // Canvases
   'canvases.title': 'Canvases',
   'canvases.count': { one: '{n} canvas in {burrow}.', other: '{n} canvases in {burrow}.' },
@@ -43,7 +38,6 @@ export const EN_CHAT_WORK = {
   'cards.deployLine': 'Deploy: {service} to {environment}',
   'cards.tests': 'Tests',
   'cards.changes': 'Changes',
-  'cards.project': 'Project',
   'cards.live': 'Live',
   'cards.run': 'Run #{number}: {title}',
   'cards.whatRunDid': 'What run #{number} did',

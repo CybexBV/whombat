@@ -1,4 +1,4 @@
-import { type ChatThread, HANDOFF_ANSWER_MAX, type Handoff } from '@whombat/core';
+import { HANDOFF_ANSWER_MAX, type Handoff } from '@whombat/core';
 import { type JobFixtureState, jobFixture, jobSteps } from '@whombat/fixtures';
 import { describe, expect, it } from 'vitest';
 import { handoffLine, threadHandoffs } from './handoff';
@@ -41,19 +41,6 @@ const job = (state: JobFixtureState, over: Partial<Handoff> = {}): Handoff => ({
   program: 'Claude · claude-opus-5-5',
   url: 'http://thetitan:3773/env/mcp%3At',
   ...jobFixture(state, NOW),
-  ...over,
-});
-
-const thread = (over: Partial<ChatThread> = {}): ChatThread => ({
-  conversationId: 'cnv_chat' as never,
-  room: 'chat',
-  rootId: 'msg_root' as never,
-  authorId: 'prn_mara' as never,
-  text: 'The backup page is empty',
-  createdAt: new Date(NOW - 30 * 60_000).toISOString(),
-  replyCount: 2,
-  lastAt: new Date(NOW - 20 * 60_000).toISOString(),
-  working: false,
   ...over,
 });
 
@@ -222,25 +209,24 @@ describe('notifications', () => {
 
 describe('the work line says the step T3 Code is on', () => {
   it('says its latest step, never the furthest stage it reached', () => {
-    const line = threadWorkLine(thread(), [job('tests')], NOW);
+    const line = threadWorkLine([job('tests')], NOW);
     expect(line).toMatchObject({ who: 'T3 Code', text: 'running the tests', tone: 'live' });
-    expect(line?.progress).toEqual({ kind: 'sweep' });
+    expect(line?.moving).toBe(true);
     // Back at changing the code after the tests: the step says so, whatever stage the box reached.
     const back = threadWorkLine(
-      thread(),
       [job('tests', { steps: [{ text: 'Changing the code', detail: null, done: false }] })],
       NOW,
     );
     expect(back?.text).toBe('changing the code');
-    expect(threadWorkLine(thread(), [job('fixing')], NOW)?.text).toBe('fixing a failed check');
-    const checks = threadWorkLine(thread(), [job('checks')], NOW);
-    expect(checks).toMatchObject({ text: 'waiting for the checks on #48', tone: 'calm', progress: null });
-    expect(threadWorkLine(thread(), [job('needs_ok')], NOW)).toMatchObject({
+    expect(threadWorkLine([job('fixing')], NOW)?.text).toBe('fixing a failed check');
+    const checks = threadWorkLine([job('checks')], NOW);
+    expect(checks).toMatchObject({ text: 'waiting for the checks on #48', tone: 'calm', moving: false });
+    expect(threadWorkLine([job('needs_ok')], NOW)).toMatchObject({
       text: 'needs your OK',
       tone: 'warn',
     });
     // No step yet: working on it.
-    expect(threadWorkLine(thread(), [job('reading', { steps: [] })], NOW)?.text).toBe('working on it');
+    expect(threadWorkLine([job('reading', { steps: [] })], NOW)?.text).toBe('working on it');
   });
 
   it('keeps an ended job out of a thread’s rows after half an hour', () => {

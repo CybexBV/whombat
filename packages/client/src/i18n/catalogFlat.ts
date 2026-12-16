@@ -73,7 +73,6 @@ export const CLIENT_EN = {
   'settings.agent.memory': 'Memory',
   'settings.agent.may': 'What {Name} may do',
   'settings.agent.ahead': 'Looks ahead',
-  'settings.agent.council': 'Council',
   'settings.partsLabel': 'Parts of {group}',
   'settings.theme.title': 'Theme',
   'settings.theme.light': 'Light',
@@ -107,17 +106,13 @@ export const CLIENT_EN = {
   'settings.page.people.terms':
     'people members invite invitation colleagues family team channels access remove',
   'settings.page.assistant.title': '{Name}',
-  'settings.page.assistant.line': 'Name and look, way of talking, memory, council',
+  'settings.page.assistant.line': 'Name and look, way of talking, memory',
   'settings.page.assistant.terms':
-    'assistant agent name face character voice way of talking style memory notes looks ahead council',
+    'assistant agent name face character voice way of talking style memory notes looks ahead',
   'settings.page.ai.title': 'AI and model',
   'settings.page.ai.line': 'Sign-in, model and effort, web search',
   'settings.page.ai.terms':
     'ai sign-in claude chatgpt model effort ai programs gateway custom model web search brave usage cost spend advanced whombat engine digger',
-  'settings.page.software.title': 'Software development',
-  'settings.page.software.line': 'Which AI builds and reviews code in T3 Code, projects, rules',
-  'settings.page.software.terms':
-    'software development coding code t3 code builder reviewers review fallback council projects roadmap repository finish line pull request land beta full access pull',
   'settings.page.may.title': 'What {Name} may do',
   'settings.page.may.line': 'Permissions, keys, your home network',
   'settings.page.may.terms':
@@ -176,8 +171,6 @@ export const CLIENT_EN = {
   'settings.detail.memory.line': 'What {Name} remembers about you, and its notes',
   'settings.detail.ahead.title': 'Looks ahead',
   'settings.detail.ahead.line': 'What {Name} checks on your calendar and mail',
-  'settings.detail.council.title': 'Council',
-  'settings.detail.council.line': 'Which AIs {Name} asks to check big work',
   'settings.detail.machine.title': 'AI on this Whombat',
   'settings.detail.machine.line': 'The AI programs, the AI gateway and a custom AI model',
   'settings.detail.running.title': 'Running',
@@ -1213,7 +1206,6 @@ export const CLIENT_NL: Record<ClientMessageKey, MessageValue> = {
   'settings.agent.memory': 'Geheugen',
   'settings.agent.may': 'Wat {Name} mag doen',
   'settings.agent.ahead': 'Vooruitkijken',
-  'settings.agent.council': 'Raad',
   'settings.partsLabel': 'Onderdelen van {group}',
   'settings.theme.title': 'Thema',
   'settings.theme.light': 'Licht',
@@ -1248,17 +1240,13 @@ export const CLIENT_NL: Record<ClientMessageKey, MessageValue> = {
   'settings.page.people.terms':
     'mensen leden uitnodigen uitnodiging collega’s familie team kanalen toegang weghalen',
   'settings.page.assistant.title': '{Name}',
-  'settings.page.assistant.line': 'Naam en uiterlijk, manier van praten, geheugen, raad',
+  'settings.page.assistant.line': 'Naam en uiterlijk, manier van praten, geheugen',
   'settings.page.assistant.terms':
-    'assistent agent naam gezicht karakter stem manier van praten stijl geheugen notities vooruitkijken raad',
+    'assistent agent naam gezicht karakter stem manier van praten stijl geheugen notities vooruitkijken',
   'settings.page.ai.title': 'AI en model',
   'settings.page.ai.line': 'Inloggen, model en inspanning, zoeken op internet',
   'settings.page.ai.terms':
     'ai inloggen claude chatgpt model inspanning ai-programma’s gateway eigen model zoeken brave gebruik kosten geavanceerd whombat engine digger',
-  'settings.page.software.title': 'Softwareontwikkeling',
-  'settings.page.software.line': 'Welke AI code bouwt en nakijkt in T3 Code, projecten, regels',
-  'settings.page.software.terms':
-    'softwareontwikkeling programmeren code t3 code bouwer nakijkers nakijken invaller raad projecten roadmap repository eindstreep pull request landen beta volledige toegang software development',
   'settings.page.may.title': 'Wat {Name} mag doen',
   'settings.page.may.line': 'Rechten, sleutels, je thuisnetwerk',
   'settings.page.may.terms':
@@ -1319,8 +1307,6 @@ export const CLIENT_NL: Record<ClientMessageKey, MessageValue> = {
   'settings.detail.memory.line': 'Wat {Name} over je onthoudt, en de notities',
   'settings.detail.ahead.title': 'Vooruitkijken',
   'settings.detail.ahead.line': 'Wat {Name} in je agenda en mail controleert',
-  'settings.detail.council.title': 'Raad',
-  'settings.detail.council.line': 'Welke AI’s {Name} grote klussen laat nakijken',
   'settings.detail.machine.title': 'AI op deze Whombat',
   'settings.detail.machine.line': 'De AI-programma’s, de AI-gateway en een eigen AI-model',
   'settings.detail.running.title': 'Actief',

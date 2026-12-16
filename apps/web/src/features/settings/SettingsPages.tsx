@@ -5,7 +5,7 @@
  * - **Look and language**: the theme and moving faces on this device, and the language.
  * - **Sign-in and security**: your phones and computers and your passkeys (on a box), the Phone app, and under More
  *   options the audit log with the signing keys.
- * - **{Name}**: its name and face, then Memory, Looks ahead (where the Whombat has it) and the Council.
+ * - **{Name}**: its name and face, then Memory and Looks ahead (where the Whombat has it).
  * - **AI and model**: the AI sign-in, the model and effort, Usage, and under More options the AI on this Whombat.
  * - **What {Name} may do**: every permission, the keys, the local network.
  * - **Skills and prompts**, **Connections**, **Shared links** (a box's) and **News and weather**.
@@ -56,7 +56,6 @@ const AssistantProfile = lazyPart(settingsChunks.agent, 'AssistantProfile');
 const AiParts = lazyPart(settingsChunks.agent, 'AiParts');
 const MayPart = lazyPart(settingsChunks.agent, 'MayPart');
 const AgentDetail = lazyPart(settingsChunks.agent, 'AgentDetail');
-const SoftwarePage = lazyPart(settingsChunks.software, 'SoftwarePage');
 const SkillsPage = lazyPart(settingsChunks.skills, 'SkillsPage');
 const ConnectionsTab = lazyPart(settingsChunks.connections, 'ConnectionsTab');
 const SharedLinks = lazyPart(settingsChunks.links, 'SharedLinks');
@@ -145,14 +144,11 @@ export function SettingsPageBody(props: SettingsPageBodyProps): ReactNode {
           <DetailCard label={words.Name}>
             {row('memory')}
             {row('ahead')}
-            {row('council')}
           </DetailCard>
         </PartBody>
       );
     case 'ai':
       return <AiPage burrow={burrow} title={pageWords.ai.title} machine={row('machine')} />;
-    case 'software':
-      return <SoftwarePage burrow={burrow} />;
     case 'may':
       return (
         <PartBody>

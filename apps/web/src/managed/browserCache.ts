@@ -90,7 +90,6 @@ export const PERSISTED_WEB_ENDPOINTS: ReadonlySet<string> = new Set([
   'channels.list',
   'home.overview',
   'hosts.status',
-  'codeProjects.list',
 ]);
 
 const POLICY = savedReadPolicy(PERSISTED_WEB_ENDPOINTS);

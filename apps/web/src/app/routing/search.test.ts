@@ -229,7 +229,7 @@ describe('Settings as one list of pages and its older addresses (settings-pages.
     [{ tab: 'agent', part: 'memory' }, '', page('assistant', { part: 'memory' })],
     [{ tab: 'agent', part: 'notes' }, '', page('assistant', { part: 'memory' })],
     [{ tab: 'agent', part: 'ahead' }, '', page('assistant', { part: 'ahead' })],
-    [{ tab: 'agent', part: 'council' }, '', page('assistant', { part: 'council' })],
+    [{ tab: 'agent', part: 'council' }, '', page('assistant')],
     [{ tab: 'agent', part: 'may' }, '', page('may')],
     [{ tab: 'agent', part: 'may', key: 'deploy' }, '', page('may', { key: 'deploy' })],
     [{ tab: 'agent', part: 'may' }, 'local-network', page('may', {}, 'local-network')],
@@ -334,7 +334,7 @@ describe('Settings as one list of pages and its older addresses (settings-pages.
     expect(settingsRedirect({}, 'passkeys')).toBeNull();
     expect(settingsRedirect({ tab: 'profile' })).toBeNull();
     expect(settingsRedirect({ tab: 'security' }, 'passkeys')).toBeNull();
-    expect(settingsRedirect({ tab: 'assistant', part: 'council' })).toBeNull();
+    expect(settingsRedirect({ tab: 'assistant', part: 'memory' })).toBeNull();
     expect(settingsRedirect({ tab: 'ai' })).toBeNull();
     expect(settingsRedirect({ tab: 'ai', part: 'machine' }, 'clients')).toBeNull();
     expect(settingsRedirect({ tab: 'may', key: 'deploy' })).toBeNull();
