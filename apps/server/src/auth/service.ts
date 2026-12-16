@@ -4,7 +4,7 @@
  */
 import type { Account, Membership } from '@whombat/core';
 import { and, asc, eq } from 'drizzle-orm';
-import { type accounts, burrows, principals } from '../db/schema/index';
+import { type accounts, burrowColumns, burrows, principals } from '../db/schema/index';
 import { iso } from '../lib/time';
 import type { Services } from '../services';
 
@@ -31,7 +31,7 @@ export async function memberships(
   withRole = true,
 ): Promise<Membership[]> {
   const rows = await services.db
-    .select({ principal: principals, burrow: burrows })
+    .select({ principal: principals, burrow: burrowColumns })
     .from(principals)
     .innerJoin(burrows, eq(burrows.id, principals.burrowId))
     .where(and(eq(principals.accountId, accountId), eq(principals.kind, 'person')))

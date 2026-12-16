@@ -38,7 +38,7 @@
 import { type DispatchTrigger, TURN_INJECT_MAX, type TurnInjection } from '@whombat/core';
 import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, or } from 'drizzle-orm';
 import type { Db, Tx } from '../db/client';
-import { dispatches, messages, principals } from '../db/schema/index';
+import { dispatches, messageColumns, messages, principals } from '../db/schema/index';
 import { turnFromDesk } from '../desk/origin';
 import { isDeskQuestion } from '../desk/talk-mark';
 import { ownTurnMessages } from '../domain/agent-brief';
@@ -341,7 +341,7 @@ export class FollowUps {
     // a member, whose words never go into a turn somebody else asked for).
     if (turn.askedById ? first.authorId !== turn.askedById : first.member !== null) return null;
     const rows = await db
-      .select()
+      .select(messageColumns)
       .from(messages)
       .where(
         and(

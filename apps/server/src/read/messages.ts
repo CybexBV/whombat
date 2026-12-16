@@ -23,6 +23,8 @@ import {
   dispatches,
   feedbackIntegrations,
   feedbackReports,
+  type MESSAGE_LEFTOVERS,
+  messageColumns,
   messages,
   plans as plansTable,
   principals,
@@ -42,7 +44,8 @@ import { featureRequestCards } from '../trackers/feature-views';
 import { groupRows } from './group';
 import { loadApprovals, loadPlans, loadRunsByIds } from './work';
 
-export type MessageRow = typeof messages.$inferSelect;
+/** A message's row as the runtime reads it: every column but the leftovers. */
+export type MessageRow = Omit<typeof messages.$inferSelect, (typeof MESSAGE_LEFTOVERS)[number]>;
 
 /**
  * A cleared Chat or Feedback room's top level (chat-clear.md CHC-03, `conversations.room_cleared_at`): only messages
@@ -405,7 +408,7 @@ function settledField(row: MessageRow): { settled?: ThreadSettle } {
 }
 
 export async function loadMessageRow(db: Db, id: string): Promise<MessageRow | undefined> {
-  const [row] = await db.select().from(messages).where(eq(messages.id, id));
+  const [row] = await db.select(messageColumns).from(messages).where(eq(messages.id, id));
   return row;
 }
 

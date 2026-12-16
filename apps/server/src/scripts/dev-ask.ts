@@ -10,7 +10,7 @@ import { and, asc, eq, gt, isNull } from 'drizzle-orm';
 import { sendMessage } from '../commands/messages';
 import { loadConfig, loadDotEnv } from '../config';
 import { createDb } from '../db/client';
-import { accounts, burrows, conversations, messages, principals } from '../db/schema/index';
+import { accounts, burrowColumns, burrows, conversations, messages, principals } from '../db/schema/index';
 import { createServices, silentLogger } from '../services';
 
 loadDotEnv();
@@ -26,7 +26,11 @@ const WAIT_MS = Number(process.env.DEV_ASK_WAIT_MS ?? 120_000);
 const { sql } = createDb(config.DATABASE_URL, { max: 2 });
 const services = createServices({ config, sql, log: silentLogger });
 try {
-  const [burrow] = await services.db.select().from(burrows).orderBy(asc(burrows.createdAt)).limit(1);
+  const [burrow] = await services.db
+    .select(burrowColumns)
+    .from(burrows)
+    .orderBy(asc(burrows.createdAt))
+    .limit(1);
   if (!burrow) throw new Error('This Whombat has no burrow yet: run `pnpm db:seed` (the mock world) first.');
   const [person] = await services.db
     .select({ id: principals.id, name: principals.name })

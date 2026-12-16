@@ -31,7 +31,7 @@ import {
 } from '@whombat/core';
 import { and, desc, eq, gte, isNotNull, isNull } from 'drizzle-orm';
 import { changeWindowOf } from '../care/window';
-import { burrows, restoreTestServers, restoreTests } from '../db/schema/index';
+import { burrowColumns, burrows, restoreTestServers, restoreTests } from '../db/schema/index';
 import { HostsError, HostsUnavailable } from '../hosts/client';
 import {
   arr,
@@ -201,7 +201,7 @@ export class RestoreTests {
         this.services.log.warn({ err: String(err), test: t.id }, 'restore tests: a step failed'),
       );
 
-    const [burrow] = await db.select().from(burrows).where(eq(burrows.id, burrowId));
+    const [burrow] = await db.select(burrowColumns).from(burrows).where(eq(burrows.id, burrowId));
     if (burrow) {
       const window = changeWindowOf(burrow);
       const now = this.services.clock();

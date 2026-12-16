@@ -29,7 +29,7 @@ import {
   setWebSearch,
 } from '../commands/web-search';
 import type { CommandDef } from '../commit/types';
-import { burrows, repos } from '../db/schema/index';
+import { burrowColumns, burrows, repos } from '../db/schema/index';
 import { localRepoCreateInfo } from '../github/local-repos';
 import { ApiError, conflict, notFound, unauthorized } from '../lib/errors';
 import { testLocalModel } from '../local-model/check';
@@ -57,7 +57,10 @@ export async function commitAs<S extends z.ZodType, R>(
 }
 
 async function reloadBurrow(ctx: HandlerContext<AnyEndpoint>) {
-  const [row] = await ctx.services.db.select().from(burrows).where(eq(burrows.id, ctx.access.burrow.id));
+  const [row] = await ctx.services.db
+    .select(burrowColumns)
+    .from(burrows)
+    .where(eq(burrows.id, ctx.access.burrow.id));
   if (!row) throw notFound('Whombat');
   return row;
 }
@@ -91,7 +94,7 @@ export const burrowRoutes = [
       ...(body.purpose !== undefined && { purpose: body.purpose }),
       ...(body.accent !== undefined && { accent: body.accent }),
     });
-    const [burrow] = await services.db.select().from(burrows).where(eq(burrows.id, burrowId));
+    const [burrow] = await services.db.select(burrowColumns).from(burrows).where(eq(burrows.id, burrowId));
     const me = await loadPrincipalRow(services.db, principalId);
     if (!burrow || !me) throw notFound('Whombat');
     return {

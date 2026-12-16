@@ -36,6 +36,7 @@ import type { CatalogConnectionRow } from '../connections/types';
 import {
   attachments,
   catalogConnections,
+  messageColumns,
   messages,
   type T3WatchRow,
   t3WatchColumns,
@@ -870,7 +871,11 @@ export const jobAnswered = defineCommand({
   }),
   async apply(tx, ctx, input) {
     if (ctx.actor.kind !== 'person') throw forbidden('Only you can answer a job’s report.');
-    const [row] = await tx.select().from(messages).where(eq(messages.id, input.messageId)).for('update');
+    const [row] = await tx
+      .select(messageColumns)
+      .from(messages)
+      .where(eq(messages.id, input.messageId))
+      .for('update');
     if (!row || row.burrowId !== ctx.burrow.id || row.deletedAt || !row.jobResult) throw notFound('Message');
     const sends = [
       ...row.jobResult.sends,
@@ -880,7 +885,7 @@ export const jobAnswered = defineCommand({
       .update(messages)
       .set({ jobResult: { ...row.jobResult, sends } })
       .where(eq(messages.id, row.id))
-      .returning();
+      .returning(messageColumns);
     const watched = await rearm(ctx, input.connectionId, input.threadId, true);
     if (!watched.length) throw conflict('This job is no longer followed. Open it in T3 Code.');
     for (const message of await loadMessages(tx, updated ? [updated] : [], null))

@@ -45,7 +45,7 @@ import { dispatchRuntimeFor, isBackgroundDispatch } from '../chats/thread-runtim
 import { reopenRun } from '../commands/run-recovery';
 import { type ApplyContext, defineCommand } from '../commit/types';
 import type { Db, Tx } from '../db/client';
-import { type DispatchFailure, dispatches, messages, runs } from '../db/schema/index';
+import { type DispatchFailure, dispatches, messageColumns, messages, runs } from '../db/schema/index';
 import { newTurnFromDesk, storedOrigin } from '../desk/origin';
 import { postMessage } from '../domain/messages';
 import { standingCaps, standingIn, standingWakes } from '../domain/people-on-whombat';
@@ -584,14 +584,18 @@ async function queueRetry(
 /** The failure message's card says “Tried again” (the stored card is patched; `message.updated`). */
 async function markCardRetried(ctx: ApplyContext, failure: DispatchFailure, conversationId: string) {
   if (!failure.messageId) return;
-  const [row] = await ctx.tx.select().from(messages).where(eq(messages.id, failure.messageId));
+  const [row] = await ctx.tx.select(messageColumns).from(messages).where(eq(messages.id, failure.messageId));
   if (row?.card?.kind !== 'turn_failed') return;
   const card: TurnFailedCard = {
     ...row.card,
     retriedAt: failure.retriedAt,
     retryDispatchId: failure.retryDispatchId,
   };
-  const [updated] = await ctx.tx.update(messages).set({ card }).where(eq(messages.id, row.id)).returning();
+  const [updated] = await ctx.tx
+    .update(messages)
+    .set({ card })
+    .where(eq(messages.id, row.id))
+    .returning(messageColumns);
   if (!updated) return;
   const [message] = await loadMessages(ctx.tx, [updated], null);
   if (message) ctx.publish(topics.conversation(conversationId), { type: 'message.updated', message });

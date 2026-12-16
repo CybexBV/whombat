@@ -8,7 +8,14 @@
 import { and, desc, eq, gt, inArray, isNull, ne, or, type SQL, sql } from 'drizzle-orm';
 import { removeLoneMessage } from '../../commands/message-edits';
 import type { ApplyContext } from '../../commit/types';
-import { automationRunSteps, automationRuns, dispatches, messages, principals } from '../../db/schema/index';
+import {
+  automationRunSteps,
+  automationRuns,
+  dispatches,
+  messageColumns,
+  messages,
+  principals,
+} from '../../db/schema/index';
 import type { MessageRow } from '../../read/messages';
 import { type AutomationRunRow, type AutomationStepRow, publishRun } from '../store';
 
@@ -37,7 +44,7 @@ export async function removeQuietRequest(
   const id = row.promptMessageId;
   if (!id) return false;
   const tx = ctx.tx;
-  const [request] = await tx.select().from(messages).where(eq(messages.id, id)).for('update');
+  const [request] = await tx.select(messageColumns).from(messages).where(eq(messages.id, id)).for('update');
   if (!request || request.deletedAt || !request.quiet || request.burrowId !== run.burrowId) return false;
   const filesDone = o.runEnded === true || (!o.retry && row.idx === run.definition.steps.length - 1);
   if (request.attachmentIds.length > 0 && !filesDone) return false;
@@ -79,10 +86,10 @@ async function sweepQuietThread(
   mayDropFiles: string | null,
 ): Promise<boolean> {
   const tx = ctx.tx;
-  const [root] = await tx.select().from(messages).where(eq(messages.id, rootId)).for('update');
+  const [root] = await tx.select(messageColumns).from(messages).where(eq(messages.id, rootId)).for('update');
   if (!root || root.deletedAt || !root.quiet || root.burrowId !== run.burrowId) return false;
   const replies = await tx
-    .select()
+    .select(messageColumns)
     .from(messages)
     .where(and(eq(messages.threadRootId, rootId), isNull(messages.deletedAt)))
     .orderBy(desc(messages.ord))

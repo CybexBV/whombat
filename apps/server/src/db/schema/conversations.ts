@@ -34,7 +34,7 @@ import {
   text,
   uniqueIndex,
 } from 'drizzle-orm/pg-core';
-import { ts } from './common';
+import { ts, withoutLeftovers } from './common';
 import { principals } from './principals';
 import { burrows } from './tenancy';
 
@@ -215,15 +215,9 @@ export const messages = pgTable(
      * such requests is in no list of Chat; what the agent says there is.
      */
     quiet: boolean('quiet').notNull().default(false),
-    /**
-     * The council's or checklist's card that was on this message and moved to the thread's end (`Message.movedCard`,
-     * docs/decisions/archive/card-moves.md CM-07): the message keeps only the agent's words. Null otherwise.
-     */
+    /** Leftover of the council's and checklist's cards, which are gone: nothing reads or writes it. */
     movedCard: jsonb('moved_card').$type<MovedCard>(),
-    /**
-     * The card as it was on this message when it moved on, kept because the person talked after it
-     * (`Message.earlierCard`, archive/card-moves.md): the apps fold it here, read-only. Null otherwise.
-     */
+    /** Leftover of the council's and checklist's cards, which are gone: nothing reads or writes it. */
     earlierCard: jsonb('earlier_card').$type<StoredCard>(),
     /**
      * The message is the result of a job handed to T3 Code (`Message.jobResult`, docs/decisions/t3code.md, migration
@@ -290,6 +284,10 @@ export const messages = pgTable(
     ),
   ],
 );
+
+/** Every column of `messages` but the leftovers of the council's and checklist's cards. */
+export const MESSAGE_LEFTOVERS = ['movedCard', 'earlierCard'] as const;
+export const messageColumns = withoutLeftovers(messages, MESSAGE_LEFTOVERS);
 
 /**
  * Per-viewer read marker of one thread of the person's Chat or Feedback room (docs/decisions/thread-unread.md): messages

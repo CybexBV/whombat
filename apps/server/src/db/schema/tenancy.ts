@@ -16,7 +16,7 @@ import type {
 } from '@whombat/core';
 import { sql } from 'drizzle-orm';
 import { boolean, integer, jsonb, pgTable, text } from 'drizzle-orm/pg-core';
-import { ts } from './common';
+import { ts, withoutLeftovers } from './common';
 
 export interface OnboardingProgress {
   /** The step: 0 name, 1 set up your AI, 2 meet your agent (one-person.md OP-S03; one-agent.md OA-13). */
@@ -167,6 +167,10 @@ export const burrows = pgTable('burrows', {
   /** Leftover of Settings → Software development, which is gone: nothing reads or writes it. */
   softwareSetup: jsonb('software_setup').$type<SoftwareSetupSaved>(),
 });
+
+/** Every column of `burrows` but the leftovers of the software development and projects switches. */
+export const BURROW_LEFTOVERS = ['projects', 'software', 'softwareSetup'] as const;
+export const burrowColumns = withoutLeftovers(burrows, BURROW_LEFTOVERS);
 
 /** `burrows.agent_notes` (HE-S120): the text, when it last changed and by whom (a principal id). */
 export interface StoredAgentNotes {

@@ -12,7 +12,13 @@
 import { FEEDBACK_THING_ID, GITHUB_THING_ID, parseThingId, type ThingSummary } from '@whombat/core';
 import { and, eq, inArray } from 'drizzle-orm';
 import type { BurrowRow } from '../commit/types';
-import { connections as accountRows, burrows, catalogConnections, deviceSkills } from '../db/schema/index';
+import {
+  connections as accountRows,
+  burrowColumns,
+  burrows,
+  catalogConnections,
+  deviceSkills,
+} from '../db/schema/index';
 import { type DeskFleet, deskFleet, deskLooks, lookLinesOf } from '../desk/glance';
 import type { DeskLook } from '../desk/shapes';
 import { DEVICE_FRESH_MS } from '../devices/home';
@@ -51,7 +57,7 @@ export async function readLiveLooks(
   burrowId: string,
   now: Date,
 ): Promise<LiveLooks | null> {
-  const [burrow] = await services.db.select().from(burrows).where(eq(burrows.id, burrowId));
+  const [burrow] = await services.db.select(burrowColumns).from(burrows).where(eq(burrows.id, burrowId));
   const person = await thePerson(services.db, burrowId);
   if (!burrow || !person) return null;
   const viewer: HomeViewer = { burrow, principal: person };

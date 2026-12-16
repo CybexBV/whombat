@@ -1,7 +1,8 @@
 /**
- * The leftovers of `appliance_state`, `t3_watches` and `delegations` (docs/decisions/tidy-dead-code.md) are never named in SQL: the
- * runtime reads and returns those rows through their column sets and inserts leave the leftovers out, so a later
- * release can drop them and a box rolled back to this one still works. Whombat House's tables are left the same way:
+ * The leftovers of `appliance_state`, `t3_watches`, `code_project_threads`, `code_project_settles`, `burrows` and
+ * `messages` (docs/decisions/tidy-dead-code.md) are never named in SQL: the runtime reads and returns those rows through
+ * their column sets and inserts leave the leftovers out, so a later release can drop them and a box rolled back to this
+ * one still works. Whombat House's tables are left the same way:
  * nothing outside the schema names them. Pure: it builds the SQL without a database and reads the sources.
  */
 import { readdirSync, readFileSync } from 'node:fs';
@@ -18,10 +19,14 @@ import * as schema from './index';
 import {
   applianceState,
   applianceStateColumns,
+  burrowColumns,
+  burrows,
   codeProjectSettleColumns,
   codeProjectSettles,
   codeProjectThreadColumns,
   codeProjectThreads,
+  messageColumns,
+  messages,
   t3WatchColumns,
   t3Watches,
 } from './index';
@@ -68,18 +73,44 @@ describe('leftover columns', () => {
     expect(insert).not.toMatch(/"(council_id|delegation_task_id|handed)"/);
   });
 
+  it('a Whombat and a message name none of what the switches and the council’s cards kept', () => {
+    const burrow = db.select(burrowColumns).from(burrows).toSQL().sql;
+    expect(burrow).toContain('"time_zone"');
+    expect(burrow).not.toMatch(/"(projects|software|software_setup)"/);
+    const message = db.select(messageColumns).from(messages).toSQL().sql;
+    expect(message).toContain('"job_result"');
+    expect(message).not.toMatch(/"(moved_card|earlier_card)"/);
+    const insert = db
+      .insert(messages)
+      .values({
+        id: 'msg_1',
+        burrowId: 'brw_1',
+        conversationId: 'cnv_1',
+        authorId: 'prn_1',
+        createdAt: new Date(0),
+        text: 'Hi',
+      })
+      .toSQL().sql;
+    expect(insert).toContain('"text"');
+    expect(insert).not.toMatch(/"(moved_card|earlier_card)"/);
+    const burrowInsert = db.insert(burrows).values({ id: 'brw_1', name: 'Home', slug: 'home' }).toSQL().sql;
+    expect(burrowInsert).not.toMatch(/"(projects|software|software_setup)"/);
+  });
+
   it('inserts leave the leftover out', () => {
     const appliance = db.insert(applianceState).values({ id: 1 }).onConflictDoNothing().toSQL().sql;
     expect(appliance).toContain('"claim_device_id"');
     expect(appliance).not.toMatch(LEFTOVERS);
   });
 
-  it('no runtime source reads applianceState whole', () => {
+  it('no runtime source reads a table with leftovers whole', () => {
     const found: string[] = [];
-    const table = '(applianceState)';
+    const table = '(applianceState|t3Watches|codeProjectThreads|codeProjectSettles|burrows|messages)';
+    // Up to the table, never past another query's select: `Promise.all` lists several queries without a semicolon.
+    const sameQuery = '(?:(?!\\.select(?:Distinct)?\\()[^;])*?';
     const checks = [
       new RegExp(
-        `\\.select\\(\\s*\\)[^;]*?\\.(from|innerJoin|leftJoin|rightJoin|fullJoin)\\(${table}\\b`,
+        `\\.select(?:Distinct)?\\(\\s*\\)${sameQuery}\\.(from|innerJoin|leftJoin|rightJoin|fullJoin)\\(${table}\\b`,
         'g',
       ),
       new RegExp(`\\.(update|insert|delete)\\(${table}\\)[^;]*?\\.returning\\(\\s*\\)`, 'g'),

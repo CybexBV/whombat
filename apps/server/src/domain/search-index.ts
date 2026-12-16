@@ -30,6 +30,7 @@ import {
   automations,
   canvases,
   events,
+  messageColumns,
   messages,
   plans,
   prCommits,
@@ -245,7 +246,7 @@ export async function catchUpMessageEntries(db: Db): Promise<void> {
 
 /** Indexes the message as it reads now; what it read, or null when there is nothing to index it in. */
 async function indexMessageAsRead(db: Db, messageId: string): Promise<IndexedParts | null> {
-  const [row] = await db.select().from(messages).where(eq(messages.id, messageId));
+  const [row] = await db.select(messageColumns).from(messages).where(eq(messages.id, messageId));
   if (!row) return null;
   if (unsearchable(row) || folded(row.card)) {
     // Also drops a document indexed before this rule existed.

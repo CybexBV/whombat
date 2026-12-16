@@ -27,7 +27,7 @@ import { moveThreadReadMark } from '../chats/unread';
 import { settleAgentStatus } from '../commands/agent-status';
 import { answerRun, runsAwaitingAnswer } from '../commands/run-answers';
 import type { ApplyContext } from '../commit/types';
-import { conversations, messages, principals } from '../db/schema/index';
+import { conversations, messageColumns, messages, principals } from '../db/schema/index';
 import { errorForLog, isFatalTransactionError } from '../lib/db-errors';
 import { badRequest, conflict, notFound } from '../lib/errors';
 import { type ConversationRow, personUnreadCounts } from '../read/conversations';
@@ -314,7 +314,7 @@ export async function postMessage(ctx: ApplyContext, args: PostMessageArgs): Pro
   });
 
   const rows = await tx
-    .select()
+    .select(messageColumns)
     .from(messages)
     .where(rootId ? sql`${messages.id} in (${id}, ${rootId})` : eq(messages.id, id));
   const loaded = await loadMessages(tx, rows, null);

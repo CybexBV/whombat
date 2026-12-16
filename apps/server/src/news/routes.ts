@@ -16,7 +16,7 @@ import {
   newsBrowse,
 } from '@whombat/core';
 import { eq } from 'drizzle-orm';
-import { burrows } from '../db/schema/index';
+import { burrowColumns, burrows } from '../db/schema/index';
 import { notFound } from '../lib/errors';
 import { placeOfBurrow } from '../place/store';
 import { commitAs } from '../routes/burrows';
@@ -29,7 +29,10 @@ import { newsFor } from './reader';
 import { newsSourcesView } from './view';
 
 async function burrowRow(ctx: Pick<HandlerContext<AnyEndpoint>, 'services' | 'access'>) {
-  const [row] = await ctx.services.db.select().from(burrows).where(eq(burrows.id, ctx.access.burrow.id));
+  const [row] = await ctx.services.db
+    .select(burrowColumns)
+    .from(burrows)
+    .where(eq(burrows.id, ctx.access.burrow.id));
   if (!row) throw notFound('Whombat');
   return row;
 }

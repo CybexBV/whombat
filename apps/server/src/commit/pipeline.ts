@@ -41,7 +41,7 @@ import {
   unmanagedAppendCount,
 } from '../audit/events';
 import type { Tx } from '../db/client';
-import { approvals, burrows, principals } from '../db/schema/index';
+import { approvals, burrowColumns, burrows, principals } from '../db/schema/index';
 import { dbWrite } from '../db/writes';
 import { isFatalTransactionError } from '../lib/db-errors';
 import { forbidden, notFound, validationError } from '../lib/errors';
@@ -327,7 +327,7 @@ class Session implements TxSession {
 }
 
 export async function loadBurrowRow(db: Services['db'] | Tx, id: string): Promise<BurrowRow | undefined> {
-  const [row] = await db.select().from(burrows).where(eq(burrows.id, id));
+  const [row] = await db.select(burrowColumns).from(burrows).where(eq(burrows.id, id));
   return row;
 }
 

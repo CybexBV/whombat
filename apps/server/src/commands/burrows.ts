@@ -36,12 +36,13 @@ import { and, asc, eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { reconcileGatewayClient } from '../clients/service';
 import { applyContext } from '../commit/pipeline';
-import type { ApplyContext } from '../commit/types';
+import type { ApplyContext, BurrowRow } from '../commit/types';
 import { defineCommand } from '../commit/types';
 import { managedAppOrigin } from '../config';
 import type { Tx } from '../db/client';
 import {
   accounts,
+  burrowColumns,
   burrows,
   deskDisplay,
   ONBOARDING_LAST_STEP,
@@ -100,7 +101,7 @@ export function personFromAccount(account: { name: string; title: string; email:
 /** `burrow.updated` with the burrow as clients see it, its AI gateway included (AIG-05). */
 export async function publishBurrow(
   ctx: ApplyContext,
-  row: typeof burrows.$inferSelect,
+  row: BurrowRow,
   eventId: string | null,
 ): Promise<void> {
   ctx.publish(
@@ -168,7 +169,7 @@ export async function createBurrow(
         createdAt: now,
       })
       .onConflictDoNothing()
-      .returning();
+      .returning(burrowColumns);
     if (!row) throw new ApiError('slug_taken', `${burrowWhere(services, slug)} is taken.`);
     const principalId = await insertPerson(session, {
       burrowId,
@@ -239,7 +240,11 @@ async function rename(ctx: ApplyContext, input: z.output<typeof renameOrZone>) {
     texts.push(`Set this Whombat’s time zone to ${input.timeZone}`);
   }
   if (texts.length === 0) return;
-  const [row] = await ctx.tx.update(burrows).set(set).where(eq(burrows.id, ctx.burrow.id)).returning();
+  const [row] = await ctx.tx
+    .update(burrows)
+    .set(set)
+    .where(eq(burrows.id, ctx.burrow.id))
+    .returning(burrowColumns);
   const event = await ctx.emit({
     type: set.name ? 'burrow.renamed' : 'burrow.updated',
     kind: 'System',
@@ -302,7 +307,7 @@ export const setAgentsReachLan = defineCommand({
       .update(burrows)
       .set({ agentsReachLan: input.agentsReachLan })
       .where(eq(burrows.id, ctx.burrow.id))
-      .returning();
+      .returning(burrowColumns);
     const event = await ctx.emit({
       type: 'burrow.agents_lan_changed',
       kind: 'Keys',
@@ -361,7 +366,7 @@ export const setBurrowPurpose = defineCommand({
         ...(lanChanged ? { agentsReachLan: nextLan } : {}),
       })
       .where(eq(burrows.id, ctx.burrow.id))
-      .returning();
+      .returning(burrowColumns);
     if (row) ctx.burrow = row;
     if (lanChanged) {
       await ctx.emit({
@@ -433,7 +438,7 @@ export const setAiGateway = defineCommand({
       .update(burrows)
       .set({ aiGateway: { connectionId: connection.id, ...next } })
       .where(eq(burrows.id, ctx.burrow.id))
-      .returning();
+      .returning(burrowColumns);
     const name = gatewayName(connection);
     let eventId: string | null = null;
     for (const provider of changed) {
@@ -484,7 +489,7 @@ export const setDiggerNewChats = defineCommand({
       .update(burrows)
       .set({ diggerNewChats: input.diggerNewChats })
       .where(eq(burrows.id, ctx.burrow.id))
-      .returning();
+      .returning(burrowColumns);
     const event = await ctx.emit({
       type: 'burrow.digger_new_chats_changed',
       kind: 'System',
@@ -517,7 +522,7 @@ export const setDiggerAllTurns = defineCommand({
       .update(burrows)
       .set({ diggerAllTurns: input.diggerAllTurns })
       .where(eq(burrows.id, ctx.burrow.id))
-      .returning();
+      .returning(burrowColumns);
     const event = await ctx.emit({
       type: 'burrow.digger_all_turns_changed',
       kind: 'System',
@@ -575,7 +580,7 @@ export const setLocalModel = defineCommand({
         localModelKeyEnc: next.key ? sealLocalModelKey(ctx.services.custody, ctx.burrow.id, next.key) : null,
       })
       .where(eq(burrows.id, ctx.burrow.id))
-      .returning();
+      .returning(burrowColumns);
     const event = await ctx.emit({
       type: 'burrow.local_model_changed',
       kind: 'Keys',
@@ -639,7 +644,7 @@ export const recordLocalModelCheck = defineCommand({
       .where(
         and(eq(burrows.id, ctx.burrow.id), sql`${burrows.localModel}->>'updatedAt' = ${input.updatedAt}`),
       )
-      .returning();
+      .returning(burrowColumns);
     if (!row) return { kept: false };
     ctx.burrow = row;
     await publishBurrow(ctx, row, null);
@@ -664,7 +669,7 @@ export const clearLocalModel = defineCommand({
       .update(burrows)
       .set({ localModel: null, localModelKeyEnc: null })
       .where(eq(burrows.id, ctx.burrow.id))
-      .returning();
+      .returning(burrowColumns);
     const event = await ctx.emit({
       type: 'burrow.local_model_changed',
       kind: 'Keys',

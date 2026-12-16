@@ -18,7 +18,7 @@ import type {
 import { and, asc, eq } from 'drizzle-orm';
 import type { z } from 'zod';
 import { type Looker, looksFor } from '../backups/look/service';
-import { burrows, principals } from '../db/schema/index';
+import { burrowColumns, burrows, principals } from '../db/schema/index';
 import { ApiError } from '../lib/errors';
 import { LIST, port } from './backup';
 import type { SessionOpContext } from './dispatcher';
@@ -28,7 +28,7 @@ import { requirePerson } from './trust';
 async function looker(c: SessionOpContext): Promise<Looker> {
   const { account } = requirePerson(c.principal);
   const [row] = await c.services.db
-    .select({ person: principals, burrow: burrows })
+    .select({ person: principals, burrow: burrowColumns })
     .from(principals)
     .innerJoin(burrows, eq(burrows.id, principals.burrowId))
     .where(and(eq(principals.accountId, account.id), eq(principals.kind, 'person')))

@@ -20,9 +20,11 @@ import { type BackupOffsite, type BackupServiceStatus, offsitePlaceName } from '
 import { and, desc, eq, isNotNull } from 'drizzle-orm';
 import { placesNow } from '../backup-places/places';
 import { changeWindowOf } from '../care/window';
+import type { BurrowRow } from '../commit/types';
 import { connectionsByCatalog } from '../connections/store';
 import {
   applianceEvents,
+  burrowColumns,
   burrows,
   restoreTestServers,
   restoreTests,
@@ -63,7 +65,7 @@ export const DATA_KINDS: ReadonlySet<string> = new Set([
 const AWAY_TYPES = new Set(['pbs', 'nfs', 'cifs', 'cephfs', 'rbd', 'glusterfs', 'iscsi', 'iscsidirect']);
 
 type TestRow = typeof restoreTests.$inferSelect;
-type Burrow = typeof burrows.$inferSelect;
+type Burrow = BurrowRow;
 
 /** A finished test as people read it. */
 export function testResult(r: TestRow): RestoreTestResult | null {
@@ -504,7 +506,7 @@ async function whombatRow(services: Services, unread: string[], name: string): P
 export async function buildProtectedView(services: Services, burrowId: string): Promise<ProtectedView> {
   const db = services.db;
   const now = services.clock();
-  const [burrow] = await db.select().from(burrows).where(eq(burrows.id, burrowId));
+  const [burrow] = await db.select(burrowColumns).from(burrows).where(eq(burrows.id, burrowId));
   const unread: string[] = [];
   const rows: ProtectedRow[] = [];
   const own = await whombatRow(services, unread, 'Whombat');

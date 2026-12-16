@@ -18,7 +18,7 @@ import { and, eq, isNull } from 'drizzle-orm';
 import { z } from 'zod';
 import { type ApplyContext, defineCommand, type TxSession } from '../commit/types';
 import type { Tx } from '../db/client';
-import { attachments, messages, principals } from '../db/schema/index';
+import { attachments, messageColumns, messages, principals } from '../db/schema/index';
 import { thePerson } from '../domain/the-person';
 import { badRequest, conflict, forbidden, notFound } from '../lib/errors';
 import { loadConversationRow } from '../read/conversations';
@@ -102,7 +102,7 @@ async function uploaderKindOf(tx: Tx, uploadedById: string): Promise<string | nu
 
 /** A message's file changed in Files: its message again for the room (`Attachment.inFiles`, FS-14). */
 async function publishFileMessage(ctx: ApplyContext, messageId: string, eventId: string | null) {
-  const [row] = await ctx.tx.select().from(messages).where(eq(messages.id, messageId));
+  const [row] = await ctx.tx.select(messageColumns).from(messages).where(eq(messages.id, messageId));
   if (!row || row.deletedAt) return;
   const [message] = await loadMessages(ctx.tx, [row], null);
   if (message)

@@ -30,7 +30,7 @@ import { channelAudience, channelViewer, seesChannel } from '../channels/access'
 import { settleAgentStatus } from '../commands/agent-status';
 import { type ApplyContext, defineCommand } from '../commit/types';
 import type { Db, Tx } from '../db/client';
-import { accounts, conversations, messages, principals } from '../db/schema/index';
+import { accounts, conversations, messageColumns, messages, principals } from '../db/schema/index';
 import { publishUnread, unreadKey } from '../domain/messages';
 import { thePerson } from '../domain/the-person';
 import { publishHomeChanged } from '../home/notify';
@@ -189,7 +189,7 @@ function publishSettledByPerson(
 
 /** The thread's first message as the room shows it now, to whoever has the room open. */
 async function publishRoot(ctx: ApplyContext, conversationId: string, rootId: string, eventId: string) {
-  const rows = await ctx.tx.select().from(messages).where(eq(messages.id, rootId));
+  const rows = await ctx.tx.select(messageColumns).from(messages).where(eq(messages.id, rootId));
   const [message] = await loadMessages(ctx.tx, rows, null);
   if (message)
     ctx.publish(topics.conversation(conversationId), { type: 'message.updated', message }, { eventId });
@@ -312,7 +312,11 @@ export const settleThread = defineCommand({
   async apply(tx, ctx, input) {
     // The agent has no way to settle: settling is the person's tidying, or the automatic round's.
     if (ctx.actor.kind !== 'person') throw forbidden(NOT_YOURS);
-    const [root] = await tx.select().from(messages).where(eq(messages.id, input.rootId)).for('update');
+    const [root] = await tx
+      .select(messageColumns)
+      .from(messages)
+      .where(eq(messages.id, input.rootId))
+      .for('update');
     const conv =
       root && !root.threadRootId && !root.deletedAt
         ? await loadConversationRow(tx, root.conversationId)

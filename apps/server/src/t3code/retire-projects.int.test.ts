@@ -13,6 +13,7 @@ import { and, eq, inArray } from 'drizzle-orm';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { decideApproval } from '../commands/approvals';
+import { updateBurrow } from '../commands/burrows';
 import { defineCommand } from '../commit/types';
 import { evaluateSchema, resolveCompat } from '../db/compat';
 import { MIGRATIONS_FOLDER, readMigrations, readSchemaState } from '../db/migrate';
@@ -37,12 +38,13 @@ import { postMessage } from '../domain/messages';
 import { ApiError } from '../lib/errors';
 import { chatRootAnswer } from '../managed/chat-root';
 import { loadConversationRow } from '../read/conversations';
+import { loadMessageRow, loadMessages } from '../read/messages';
 import { decidablePendingCount } from '../read/work';
 import { retiredRoutes } from '../routes/retired';
 import { dispatchScopeOf, runInDispatchScope } from '../runtime/dispatch-scope';
 import { recordTurnFailure } from '../runtime/failure';
 import { OLD_PROJECT_BRIEF } from '../runtime/retired';
-import { IDS } from '../seed/test-world';
+import { IDS, TEST_BURROW_ID } from '../seed/test-world';
 import { useTestServer } from '../test/harness';
 import { accountOf, sessionFor } from '../test/tokens';
 import { forgetRetiredWatches } from './retired';
@@ -567,5 +569,24 @@ describe('after the update', () => {
     const releaseBefore = resolveCompat(manifest, before);
     const check = evaluateSchema(await readSchemaState(t.services.sql), releaseBefore);
     expect(check).toMatchObject({ verdict: 'newer_compatible', access: 'read-write' });
+  });
+
+  it('keeps working once a later release drops the columns Projects and the council’s cards left', async () => {
+    await t.services.sql.unsafe(
+      'alter table messages drop column moved_card, drop column earlier_card; ' +
+        'alter table burrows drop column projects, drop column software, drop column software_setup',
+    );
+    const id = await briefedMessage('Is the backup done?', 'Answer from the backup page.');
+    const row = await loadMessageRow(db(), id);
+    expect(row?.text).toBe('Is the backup done?');
+    const [read] = await loadMessages(db(), row ? [row] : [], IDS.mara);
+    expect(read?.id).toBe(id);
+    const renamed = await t.commit(IDS.mara, updateBurrow, { name: 'Attic' });
+    expect(renamed.status).toBe('ok');
+    const [burrow] = await db()
+      .select({ name: burrows.name })
+      .from(burrows)
+      .where(eq(burrows.id, TEST_BURROW_ID));
+    expect(burrow?.name).toBe('Attic');
   });
 });

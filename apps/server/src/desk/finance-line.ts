@@ -9,7 +9,7 @@
 import type { Message } from '@whombat/core';
 import { desc, eq, type SQL } from 'drizzle-orm';
 import type { Db } from '../db/client';
-import { messages } from '../db/schema/index';
+import { messageColumns, messages } from '../db/schema/index';
 import { assistantCalled } from '../home/assistant-name';
 import { tServer } from '../i18n/catalog';
 import { burrowLocale } from '../i18n/locale';
@@ -67,7 +67,7 @@ export function asDeskLine(m: Message, line: string): Message {
  */
 export async function deskRows(db: Db, where: SQL | undefined, limit: number) {
   const read = await db
-    .select({ row: messages, finance: financeMarked })
+    .select({ row: messageColumns, finance: financeMarked })
     .from(messages)
     .where(where)
     .orderBy(desc(messages.createdAt), desc(messages.ord))

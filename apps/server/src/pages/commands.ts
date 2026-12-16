@@ -9,7 +9,7 @@ import { and, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { defineCommand } from '../commit/types';
 import type { Db } from '../db/client';
-import { attachments, messages } from '../db/schema/index';
+import { attachments, messageColumns, messages } from '../db/schema/index';
 import { linkAttachments } from '../files/commands';
 import { publishFilesChanged } from '../files/space-commands';
 import { badRequest, notFound } from '../lib/errors';
@@ -25,7 +25,7 @@ export async function replaceableSet(
   attachmentId: string,
 ): Promise<boolean> {
   const [row] = await db
-    .select({ attachment: attachments, message: messages })
+    .select({ attachment: attachments, message: messageColumns })
     .from(attachments)
     .innerJoin(messages, eq(messages.id, attachments.messageId))
     .where(eq(attachments.id, attachmentId));
@@ -56,7 +56,7 @@ export const replacePageSet = defineCommand({
     )
       throw badRequest(NOT_YOUR_SET);
     const [message] = await tx
-      .select()
+      .select(messageColumns)
       .from(messages)
       .where(and(eq(messages.id, old.messageId), eq(messages.burrowId, ctx.burrow.id)))
       .for('update');
@@ -80,7 +80,7 @@ export const replacePageSet = defineCommand({
       .update(messages)
       .set({ attachmentIds: message.attachmentIds.map((id) => (id === old.id ? fresh.id : id)) })
       .where(eq(messages.id, message.id))
-      .returning();
+      .returning(messageColumns);
     if (!updated) throw notFound('Message');
     // Saved to Files by the person: it stays there, with the Finance mark its message gave it; else it goes.
     await markFinanceFiles(tx, [message.id]);

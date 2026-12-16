@@ -16,6 +16,7 @@ import {
   canvases,
   chatThreadRuntimes,
   conversations,
+  messageColumns as liveMessageColumns,
   messages,
   principals,
   reactions,
@@ -27,7 +28,7 @@ import type { CategoryOut, CollectOut, CollectScope } from './scope';
 
 const rec = (v: BackupMessagesLine) => v as BackupMessagesLine & { type: string } & Record<string, unknown>;
 
-const { finance: financeColumn, ...messageColumns } = getTableColumns(messages);
+const { finance: financeColumn, ...messageColumns } = liveMessageColumns;
 const { finance: _fileMark, ...fileColumns } = getTableColumns(attachments);
 /** An attachment's columns but its Finance mark, which a backup made before files kept one doesn't have. */
 export const attachmentColumns = fileColumns;
