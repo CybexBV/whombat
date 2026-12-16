@@ -460,6 +460,7 @@ function SwitchRow({
         ) : null}
       </View>
       <Switch
+        style={{ minHeight: 44 }}
         value={value}
         onValueChange={onChange}
         accessibilityLabel={label}

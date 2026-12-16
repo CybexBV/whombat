@@ -20,6 +20,7 @@ The AI programs, Digger (on Beta), the AI gateway and a custom AI model (an Open
 Software development through T3 Code: on or off (on, every change to code runs as a project), which AI builds and reviews each kind of coding work at which effort, the council when none is named, and the rules every coding job keeps.
 
 - Change a project’s own models, council and finish line — `codeProjects.saveSettings` · change, always asks
+- Set hours and parallel limits for approved work in a project queue — `codeProjects.schedule` · change, always asks
 - Read a project’s own models, council and finish line — `codeProjects.settings` · read
 - Read which AI builds and reviews each kind of coding work — `software.get` · read
 - Change which AI builds and reviews each kind of coding work — `software.save` · change, always asks
