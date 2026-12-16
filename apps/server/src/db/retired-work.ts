@@ -34,20 +34,22 @@ export const RETRIES_MAX = 20;
 /**
  * Whether the turn `d` (`dispatches` under that name), or the turn its Try again or its carrying on after a usage limit
  * goes back to, only told of retired work: the watches that asked for any turn of that chain are all retired ones, or,
- * with none left, a turn of the chain was marked as retired work's when they went.
+ * with none left, the chain began as a wake and a turn of it was marked as retired work's when they went. The mark
+ * counts only there, where it is written: another turn's error may read the same.
  */
 const retiredChain = sql`exists (
-  with recursive chain (id, retry_of_id, error, depth) as (
-    select d.id, d.retry_of_id, d.error, 0
+  with recursive chain (id, retry_of_id, trigger, error, depth) as (
+    select d.id, d.retry_of_id, d.trigger, d.error, 0
     union all
-    select p.id, p.retry_of_id, p.error, chain.depth + 1
+    select p.id, p.retry_of_id, p.trigger, p.error, chain.depth + 1
     from dispatches p join chain on p.id = chain.retry_of_id
     where chain.depth < ${RETRIES_MAX}
   )
   select 1 where case
     when exists (select 1 from t3_watches w join chain on w.dispatch_id = chain.id)
       then not exists (select 1 from t3_watches w join chain on w.dispatch_id = chain.id where not ${retiredWatch(watchRow)})
-    else exists (select 1 from chain where chain.error = 'retired')
+    else (select chain.trigger from chain order by chain.depth desc limit 1) = 't3_thread'
+      and exists (select 1 from chain where chain.error = 'retired')
   end)`;
 
 /**
@@ -92,3 +94,4 @@ export async function endRetiredWork(services: Pick<Services, 'db'>): Promise<vo
     }),
   );
 }
+

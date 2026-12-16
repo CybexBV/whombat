@@ -63,7 +63,8 @@ async function chainOf(db: Db | Tx, row: Link): Promise<Link[]> {
  * Whether a turn belongs to work Whombat no longer has. A Try again or a carried-on turn counts as the turn it goes back
  * to: of a retired kind, in a project's chat, a `/code` prompt sent as a project, or a wake only watches of retired work
  * asked for. Once those watches are gone, the failed wake they asked for keeps the mark the start-up left on it
- * (`error` `retired`, `db/retired-work.ts`); a wake a kept watch asks for runs, whatever its chain was.
+ * (`error` `retired`, `db/retired-work.ts`); a wake a kept watch asks for runs, whatever its chain was. The mark counts
+ * only in a chain that began as such a wake, the one place it is written: another turn's error may read the same.
  */
 export async function retiredTurn(db: Db | Tx, row: TurnRow): Promise<boolean> {
   const chain = await chainOf(db, row);
@@ -79,5 +80,6 @@ export async function retiredTurn(db: Db | Tx, row: TurnRow): Promise<boolean> {
   }
   const wakes = chain.filter((t) => t.trigger === 't3_thread').map((t) => t.id);
   const watched = await watchesOnlyRetired(db, wakes);
-  return watched ?? chain.some((t) => t.error === 'retired');
+  if (watched !== null) return watched;
+  return chain.at(-1)?.trigger === 't3_thread' && chain.some((t) => t.error === 'retired');
 }

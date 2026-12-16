@@ -27,10 +27,10 @@ UPDATE "dispatches" d
 SET "state" = 'cancelled', "cancel_reason" = 'cancelled', "error" = 'retired', "finished_at" = now(), "lease_expires_at" = NULL
 WHERE d."state" IN ('queued', 'claimed', 'running')
   AND EXISTS (
-    WITH RECURSIVE chain ("id", "retry_of_id", "error", "depth") AS (
-      SELECT d."id", d."retry_of_id", d."error", 0
+    WITH RECURSIVE chain ("id", "retry_of_id", "trigger", "error", "depth") AS (
+      SELECT d."id", d."retry_of_id", d."trigger", d."error", 0
       UNION ALL
-      SELECT p."id", p."retry_of_id", p."error", chain."depth" + 1
+      SELECT p."id", p."retry_of_id", p."trigger", p."error", chain."depth" + 1
       FROM "dispatches" p JOIN chain ON p."id" = chain."retry_of_id"
       WHERE chain."depth" < 20
     )
@@ -45,7 +45,8 @@ WHERE d."state" IN ('queued', 'claimed', 'running')
               SELECT 1 FROM "conversations" c WHERE c."id" = w."conversation_id" AND c."task_key" LIKE 'code-project:%'
             )
         )
-      ELSE EXISTS (SELECT 1 FROM chain WHERE chain."error" = 'retired')
+      ELSE (SELECT chain."trigger" FROM chain ORDER BY chain."depth" DESC LIMIT 1) = 't3_thread'
+        AND EXISTS (SELECT 1 FROM chain WHERE chain."error" = 'retired')
     END
   );
 --> statement-breakpoint
