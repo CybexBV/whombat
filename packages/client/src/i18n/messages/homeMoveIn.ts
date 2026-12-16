@@ -77,7 +77,7 @@ export const HOME_MOVE_IN_WORDS = treeCatalogs(
       starts: 'It also found the dashboards people open first.',
       combine: 'Also reads the Home box’s own connection, so this is one Bring in of both.',
       mismatch:
-        'This folder isn’t from the Home Assistant the Home box reads. Read the Home box’s connection alone instead?',
+        'Home couldn’t read the folder or verify that it belongs to this Home Assistant. Use only the connection?',
       noConnection:
         'The Home box can’t read Home Assistant now. Read the folder alone instead, or connect Home Assistant first.',
       liveOnly: 'Read the connection alone',
@@ -313,7 +313,7 @@ export const HOME_MOVE_IN_WORDS = treeCatalogs(
       starts: 'Ook vond het de dashboards die mensen als eerste openen.',
       combine: 'Leest ook de eigen koppeling van de Home-box, zodat dit één keer binnenhalen uit beide is.',
       mismatch:
-        'Deze map is niet van de Home Assistant die de Home-box leest. In plaats daarvan alleen de koppeling van de Home-box lezen?',
+        'Thuis kon de map niet lezen of niet controleren of die bij deze Home Assistant hoort. Alleen de koppeling gebruiken?',
       noConnection:
         'De Home-box kan Home Assistant nu niet lezen. Lees in plaats daarvan alleen de map, of koppel Home Assistant eerst.',
       liveOnly: 'Alleen de koppeling lezen',

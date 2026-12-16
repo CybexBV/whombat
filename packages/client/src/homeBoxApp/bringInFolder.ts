@@ -69,7 +69,10 @@ const hostOf = (url: string | null | undefined): string | null => {
 const originOf = (url: string | null | undefined): string | null => {
   if (!url) return null;
   try {
-    return new URL(url).origin.toLowerCase();
+    const endpoint = new URL(url);
+    if (!['http:', 'https:'].includes(endpoint.protocol) || endpoint.username || endpoint.password)
+      return null;
+    return endpoint.origin.toLowerCase();
   } catch {
     return null;
   }
@@ -143,12 +146,17 @@ export function homeBringInFolderChoices(
 
 /**
  * After a preview of both sources failed, the read that can still go: the Home box's connection alone when the folder
- * isn't from the Home Assistant it reads (`import_source` `not_found`), the folder alone when the Home box can't read
+ * cannot be read or verified, the folder alone when the Home box can't read
  * Home Assistant now (`home_assistant`). Null for anything else, which Read again tries as it was.
  */
 export function homeFolderCombinedRetry(error: unknown): 'live' | 'files' | null {
   const e = homeAppError(error);
-  if (e?.code === 'import_source' && e.problem === 'not_found') return 'live';
+  if (
+    error instanceof HomeHaFolderError ||
+    (e?.code === 'import_source' && e.source === 'zip') ||
+    e?.code === 'too_big'
+  )
+    return 'live';
   if (e?.code === 'home_assistant') return 'files';
   return null;
 }

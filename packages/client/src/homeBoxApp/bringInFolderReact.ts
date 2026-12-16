@@ -72,13 +72,16 @@ export function useHomeBringInFolder(
       running.current?.abort();
       const run = new AbortController();
       running.current = run;
-      setReadBoth(false);
+      const both = combines === true;
+      setReadBoth(both);
       const { signal } = run;
       // Only the read under way says where it is.
       const say = (next: HomeFolderStage) => {
         if (!signal.aborted) setStage(next);
       };
       try {
+        if (both && !choices.find((c) => c.device === device && c.connection === connection)?.combines)
+          throw new HomeHaFolderError('no_server');
         const whombat = readers.find((w) => w.device === device);
         if (!whombat?.folder) throw new HomeHaFolderError('no_server');
         if (!app?.callWithBytes)
@@ -87,12 +90,7 @@ export function useHomeBringInFolder(
         const zip = await whombat.folder(connection, signal);
         if (signal.aborted) throw new HomeHaFolderError('failed');
         say({ step: 'sending', sent: 0 });
-        // Both sources only for the exact Home Assistant the Home box reads, and only where the choice says so.
-        const both =
-          combines === true &&
-          !!choices.find((c) => c.device === device && c.connection === connection)?.combines;
-        setReadBoth(both);
-        return (await app.callWithBytes(
+        const result = (await app.callWithBytes(
           'import.preview',
           {
             from: {
@@ -109,6 +107,9 @@ export function useHomeBringInFolder(
             ),
           signal,
         )) as ImportPreview;
+        // A downgraded or changed endpoint must never turn a combined preview into a silent folder-only one.
+        if (both && !(result.sources?.live && result.sources.files)) throw new HomeHaFolderError('failed');
+        return result;
       } finally {
         if (running.current === run) {
           running.current = null;

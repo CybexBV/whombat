@@ -182,8 +182,11 @@ describe('Bring in from Home Assistant’s folder', () => {
     expect(homeFolderCombinedRetry(error({ code: 'home_assistant', problem: 'unreachable' }))).toBe('files');
     expect(
       homeFolderCombinedRetry(error({ code: 'import_source', source: 'zip', problem: 'unreadable' })),
-    ).toBe(null);
-    expect(homeFolderCombinedRetry(new HomeHaFolderError('refused'))).toBe(null);
+    ).toBe('live');
+    expect(homeFolderCombinedRetry(new HomeHaFolderError('refused'))).toBe('live');
+    expect(homeFolderCombinedRetry(error({ code: 'unreachable', since: new Date().toISOString() }))).toBe(
+      null,
+    );
     for (const locale of ['en', 'nl']) {
       const live = homeFolderCombinedRetryText('live', locale);
       const files = homeFolderCombinedRetryText('files', locale);
