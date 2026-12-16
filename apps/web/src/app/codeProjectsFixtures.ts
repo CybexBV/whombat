@@ -12,8 +12,12 @@
  *   waits for her go-ahead; and three calm ones (Website; Shop, quiet for days, which All projects folds; and Notes,
  *   as quiet but starred, so it stays in view).
  *
- * Handing over, taking back, answering, settling, Pause and Carry on, Go, a star and the project's settings change the
- * world in memory as the server does. Times count back from when the world was made, so they are mostly earlier today.
+ * Whombat also has a roadmap (its ideas in Next, Later and put aside, the overnight queue), two things worth a look,
+ * what shipped over the last days and what the assistant keeps in mind; Fusebox has none, as on a Whombat from before
+ * the roadmap. Opening All projects tells what changed since the visit the night before.
+ *
+ * Handing over, taking back, answering, settling, Pause and Carry on, Go, a star, the project's settings and every
+ * change to the roadmap, the queue and the notes change the world in memory as the server does. Times count back from when the world was made, so they are mostly earlier today.
  *
  * i18n-ignore-file: the fixture world's own story, like packages/fixtures.
  */
@@ -37,8 +41,11 @@ import type {
   CodeToday,
   CodeWorkPeek,
   ConversationDetail,
+  ManageProjectBody,
   Message,
   NeedsYouItem,
+  ProjectBoard,
+  ProjectBriefing,
   ProjectSoftwareOverrides,
   ProjectWork,
   SoftwareSetup,
@@ -146,6 +153,8 @@ interface ProjectState {
   ownThreads: boolean;
   overrides: ProjectSoftwareOverrides;
   lastAt: string | null;
+  /** The roadmap, queue and notes; absent: a Whombat from before them. */
+  board?: ProjectBoard;
 }
 
 const opus = {
@@ -579,6 +588,18 @@ export function createCodeProjectsFixtures(options: { now?: () => number } = {})
         rootId: 'msg_cp-w-idea-models' as CodeProjectIdea['rootId'],
         at: ago(30),
       },
+      {
+        projectId: 'prj_cp-desk-dark' as CodeProjectIdea['projectId'],
+        title: 'A dark look for the desk screen',
+        state: 'interview',
+        drafted: false,
+        planId: null,
+        stepId: null,
+        approvalNumber: null,
+        conversationId: CP_WHOMBAT_CHAT as CodeProjectIdea['conversationId'],
+        rootId: 'msg_cp-w-idea-desk' as CodeProjectIdea['rootId'],
+        at: ago(2900),
+      },
     ],
     done: [
       {
@@ -628,6 +649,71 @@ export function createCodeProjectsFixtures(options: { now?: () => number } = {})
       finishLine: 'beta',
     },
     lastAt: ago(2),
+    board: {
+      revision: 7,
+      memory: {
+        purpose:
+          'One box at home that looks after your servers, services and accounts, with an assistant you talk to.',
+        audience: 'Mara and the people she invites. Most of them aren’t developers.',
+        priorities: 'Projects first, then how fast the phone app opens.',
+        decisions: 'Words on screen follow the mockups exactly.',
+        ruledOut: '',
+      },
+      queue: { enabled: true, limit: 1, startHour: 22, endHour: 6, stopOnDecision: true },
+      items: [
+        { projectId: 'prj_cp-weekly' as CodeProjectIdea['projectId'], lane: 'next', queued: false },
+        { projectId: 'prj_cp-models' as CodeProjectIdea['projectId'], lane: 'later', queued: false },
+        { projectId: 'prj_cp-desk-dark' as CodeProjectIdea['projectId'], lane: 'aside', queued: false },
+      ],
+      signals: [
+        { kind: 'overlap', titles: ['make chat open faster', 'The backup page is empty after a restore'] },
+        { kind: 'stalled', titles: ['fix android double push'] },
+      ],
+      history: [
+        {
+          title: 'Inbox remembers your filter',
+          at: ago(12),
+          url: `${GH}/whombat/commit/f3a7c11`,
+          stage: 'waiting_beta',
+          tryUrl: null,
+        },
+        {
+          title: 'Home apps: the safety line stays after a reload',
+          at: ago(41),
+          url: `${GH}/whombat/commit/a1c9e02`,
+          stage: 'beta',
+          tryUrl: 'https://app.example.com/home',
+        },
+        {
+          title: 'Project display redesign',
+          at: ago(118),
+          url: `${GH}/whombat/commit/c2e8a90`,
+          stage: 'beta',
+          tryUrl: 'https://app.example.com/projects',
+        },
+        {
+          title: 'Software page back to the old design',
+          at: ago(262),
+          url: `${GH}/whombat/commit/e4f0d27`,
+          stage: 'beta',
+          tryUrl: null,
+        },
+        {
+          title: 'Chat opens at the last message you read',
+          at: ago(1500),
+          url: `${GH}/whombat/pull/228`,
+          stage: 'finished',
+          tryUrl: null,
+        },
+        {
+          title: 'Settled threads count once a day',
+          at: ago(1620),
+          url: null,
+          stage: 'landed',
+          tryUrl: null,
+        },
+      ],
+    },
   };
 
   /* The others ------------------------------------------------------------------------------------------------- */
@@ -1087,6 +1173,7 @@ export function createCodeProjectsFixtures(options: { now?: () => number } = {})
     const asks = busy.reduce((n, s) => n + s.needsYou, 0);
     return {
       on: true,
+      briefingAvailable: true,
       t3: 'ready',
       line: `${words(things)} things at work in ${words(busy.length).toLowerCase()} projects. ${
         asks ? `${words(asks)} questions for you.` : 'Nothing needs you.'
@@ -1128,6 +1215,7 @@ export function createCodeProjectsFixtures(options: { now?: () => number } = {})
         ownMore: p.ownMore,
         chat: p.chatWork,
       },
+      ...(p.board ? { board: p.board } : {}),
       ideas: p.ideas,
       done: p.done,
       settle: p.settle,
@@ -1288,6 +1376,12 @@ export function createCodeProjectsFixtures(options: { now?: () => number } = {})
       const idea = p.ideas.find((i) => i.approvalNumber === number);
       if (!idea) continue;
       p.ideas = p.ideas.filter((i) => i !== idea);
+      if (p.board)
+        p.board = {
+          ...p.board,
+          revision: p.board.revision + 1,
+          items: p.board.items.filter((i) => i.projectId !== idea.projectId),
+        };
       p.dusty = [
         ...p.dusty,
         {
@@ -1310,6 +1404,85 @@ export function createCodeProjectsFixtures(options: { now?: () => number } = {})
     return null;
   }
 
+  /** What changed since the visit before: last night, by the world's clock. */
+  function visit(): Response {
+    const update = (id: string, over: Partial<ProjectBriefing['updates'][number]>) => ({
+      codeProjectId: id as ProjectBriefing['updates'][number]['codeProjectId'],
+      landed: 0,
+      beta: 0,
+      finished: 0,
+      failed: 0,
+      title: null,
+      ...over,
+    });
+    return json({
+      since: ago(14 * 60),
+      at: new Date(clock()).toISOString(),
+      updates: [
+        update(CP_WHOMBAT, {
+          landed: 7,
+          beta: 3,
+          finished: 1,
+          failed: 1,
+          title: 'Inbox remembers your filter',
+        }),
+        update(CP_FUSEBOX, { landed: 2, title: 'Order emails show the delivery day' }),
+        update(CP_DESK, {}),
+      ],
+    } satisfies ProjectBriefing);
+  }
+
+  /** A change to the roadmap, the queue or the notes, refused when it was made on an older board. */
+  function manage(p: ProjectState, b: ManageProjectBody): Response {
+    const board = p.board;
+    if (!board) return problem('not_found', 'This project has no roadmap.', 404);
+    if (b.revision !== board.revision)
+      return problem('conflict', 'The roadmap changed meanwhile. Read it again.', 409);
+    const next: ProjectBoard = { ...board, revision: board.revision + 1 };
+    const place = (items: ProjectBoard['items'], entry: ProjectBoard['items'][number], index: number) => {
+      const rest = items.filter((i) => i.projectId !== entry.projectId);
+      const lane = rest.filter((i) => i.lane === entry.lane);
+      const before = lane[Math.min(index, lane.length)];
+      const last = lane[lane.length - 1];
+      const at = before ? rest.indexOf(before) : last ? rest.indexOf(last) + 1 : rest.length;
+      rest.splice(at, 0, entry);
+      return rest;
+    };
+    switch (b.action) {
+      case 'memory':
+        next.memory = b.memory;
+        break;
+      case 'queue':
+        next.queue = b.queue;
+        break;
+      case 'move': {
+        const was = board.items.find((i) => i.projectId === b.projectId);
+        // Out of Next, an approval for the queue is withdrawn.
+        const queued = b.lane === 'next' && (was?.queued ?? false);
+        next.items = place(board.items, { projectId: b.projectId, lane: b.lane, queued }, b.index);
+        break;
+      }
+      case 'enqueue': {
+        const idea = p.ideas.find((i) => i.projectId === b.projectId);
+        if (
+          !idea?.drafted ||
+          idea.planId !== b.planId ||
+          idea.stepId !== b.stepId ||
+          idea.at !== b.expectedAt
+        )
+          return problem('conflict', 'Its plan changed. Look at it again before you approve it.', 409);
+        const end = board.items.filter((i) => i.lane === 'next' && i.projectId !== b.projectId).length;
+        next.items = place(board.items, { projectId: b.projectId, lane: 'next', queued: true }, end);
+        break;
+      }
+      case 'remove':
+        next.items = board.items.map((i) => (i.projectId === b.projectId ? { ...i, queued: false } : i));
+        break;
+    }
+    p.board = next;
+    return json({ ok: true });
+  }
+
   async function handle(req: Request): Promise<Response | null> {
     const url = new URL(req.url, 'http://fixtures.local');
     const path = url.pathname.startsWith(API) ? url.pathname.slice(API.length) : url.pathname;
@@ -1324,13 +1497,15 @@ export function createCodeProjectsFixtures(options: { now?: () => number } = {})
       const range = url.searchParams.get('range') === 'week' ? 'week' : 'today';
       return json(tile(tileRoute[1] as CodeTile, url.searchParams.get('codeProjectId'), range));
     }
+    if (rest === '/code-projects/visit' && m === 'POST') return visit();
     if (rest === '/code-projects/settle' && m === 'POST') {
       const b = await body<{ threads: { threadId: string }[] }>(req);
       return settle(b.threads ?? []);
     }
-    const one = /^\/code-projects\/(cdp_[A-Za-z0-9_-]+)(\/hand|\/answer|\/chat|\/settings|\/favorite)?$/.exec(
-      rest,
-    );
+    const one =
+      /^\/code-projects\/(cdp_[A-Za-z0-9_-]+)(\/hand|\/answer|\/chat|\/settings|\/favorite|\/manage)?$/.exec(
+        rest,
+      );
     if (one) {
       const p = byId(one[1] as string);
       if (!p) return problem('not_found', 'This project isn’t in T3 Code any more.', 404);
@@ -1352,6 +1527,7 @@ export function createCodeProjectsFixtures(options: { now?: () => number } = {})
         }
         return json({ conversationId: p.chat });
       }
+      if (part === '/manage' && m === 'POST') return manage(p, await body<ManageProjectBody>(req));
       if (part === '/favorite' && m === 'PUT') {
         const b = await body<{ favorite: boolean }>(req);
         p.ref = { ...p.ref, favorite: b.favorite };

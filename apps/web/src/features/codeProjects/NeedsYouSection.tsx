@@ -28,6 +28,10 @@ export interface NeedsYouSectionProps {
   onTalk: (text: string) => void;
   onHand: (thread: Pick<CodeThreadCard, 'threadId' | 'title'>, handed: boolean) => Promise<void>;
   handing: string | null;
+  /** Its own section head (“Needs you · 2”); off where a list around it already names it. */
+  head?: boolean;
+  /** Say what each question holds up and what happens if it is left (the decisions on All projects). */
+  explain?: boolean;
 }
 
 export function NeedsYouSection({
@@ -39,12 +43,17 @@ export function NeedsYouSection({
   onTalk,
   onHand,
   handing,
+  head = true,
+  explain = false,
 }: NeedsYouSectionProps) {
   const n = inbox.length + asks.length;
   if (n === 0) return null;
   return (
-    <section aria-labelledby="cp-needs-you">
-      <SectionHead id="cp-needs-you">{words.t('cp.needs.title', { n })}</SectionHead>
+    <section
+      aria-labelledby={head ? 'cp-needs-you' : undefined}
+      aria-label={head ? undefined : words.t('cp.needs.title', { n })}
+    >
+      {head ? <SectionHead id="cp-needs-you">{words.t('cp.needs.title', { n })}</SectionHead> : null}
       {inbox.length ? <InboxRows burrow={burrow} items={inbox} words={words} /> : null}
       {asks.map((ask) => (
         <AskCard
@@ -56,6 +65,7 @@ export function NeedsYouSection({
           onTalk={onTalk}
           onHand={onHand}
           handing={handing === ask.threadId}
+          explain={explain}
         />
       ))}
     </section>
@@ -120,6 +130,7 @@ function AskCard({
   onTalk,
   onHand,
   handing,
+  explain,
 }: {
   burrow: string;
   codeProjectId: string;
@@ -128,6 +139,7 @@ function AskCard({
   onTalk: (text: string) => void;
   onHand: (thread: Pick<CodeThreadCard, 'threadId' | 'title'>, handed: boolean) => Promise<void>;
   handing: boolean;
+  explain: boolean;
 }) {
   const { t } = words;
   const toast = useToast();
@@ -243,9 +255,16 @@ function AskCard({
             : t('cp.ask.fromOwn', { work: ask.threadTitle })}
         </div>
         <div className={styles.q}>{ask.text}</div>
+        {explain ? <div className={styles.s}>{askStakes(ask, mine, words)}</div> : null}
         {note ? <div className={styles.s}>{note}</div> : null}
         <div className={styles.acts}>{acts}</div>
       </div>
     </div>
   );
+}
+
+/** What an answer unblocks and what leaving it means, from what it is and whose thread asks. */
+export function askStakes(ask: CodeProjectAsk, mine: boolean, { t }: PlaceWords): string {
+  if (ask.kind !== 'question') return t('cp.decide.why.approval', { work: ask.threadTitle });
+  return mine ? t('cp.decide.why.handed', { work: ask.threadTitle }) : t('cp.decide.why.own');
 }

@@ -1,10 +1,11 @@
 /**
- * All projects (Whombat docs/decisions/projects-place.md): the assistant's line, today's numbers for every project
+ * All projects (Whombat docs/decisions/projects-place.md): the assistant's line, the decisions waiting across projects,
+ * what changed since the last visit and where to start, today's numbers for every project
  * together (each with this week's), one card per T3 Code project worked on lately — what is at work and what needs the
  * person, or its calm line — with the quiet ones folded under them, and the settle line. Read again every 20 seconds while it is open.
  */
 import { codeProjectDot, codeProjectsSplit } from '@whombat/client';
-import { useCodeProjects } from '@whombat/client/react';
+import { useCodeProjects, useProjectBriefing } from '@whombat/client/react';
 import type { CodeProjectSummary, CodeT3State, CodeWorkPeek } from '@whombat/core';
 import { useEffect, useState } from 'react';
 import { useOptionalAppServices } from '../../app/providers';
@@ -14,7 +15,9 @@ import { cx } from '../../components/cx';
 import { ErrorNote, SkeletonRows } from '../../components/ListState';
 import { AppLink } from '../files/AppLink';
 import { useBurrowContext } from '../messaging/useRoom';
+import { Briefing } from './Briefing';
 import styles from './CodeProjectsScreen.module.css';
+import { Decisions } from './Decisions';
 import { Dot } from './Dot';
 import { countWord } from './model';
 import place from './Place.module.css';
@@ -28,6 +31,8 @@ export function CodeProjectsScreen({ burrow }: { burrow: string }) {
   const { t } = w;
   const list = useCodeProjects(burrow, { live: true });
   const { timeZone } = useBurrowContext(burrow);
+  // Opening All projects is a visit: the briefing says what changed since the one before. An older Whombat can't say.
+  const briefing = useProjectBriefing(burrow, list.data?.briefingAvailable === true);
   const openTiming = useOptionalAppServices()?.openTiming;
   useEffect(() => {
     if (list.data) openTiming?.mark('content');
@@ -63,6 +68,13 @@ export function CodeProjectsScreen({ burrow }: { burrow: string }) {
         <div className={styles.gap} />
       )}
       <T3Note state={data.t3} words={w} />
+      <Decisions burrow={burrow} projects={data.projects} words={w} />
+      <Briefing
+        briefing={briefing}
+        projects={data.projects}
+        words={w}
+        timeZone={data.today.timeZone || timeZone}
+      />
       <SectionHead>{t('cp.all.today')}</SectionHead>
       <TodayTiles burrow={burrow} today={data.today} />
       <SectionHead>{t('cp.all.yours')}</SectionHead>

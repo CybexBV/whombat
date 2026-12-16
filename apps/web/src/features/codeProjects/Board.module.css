@@ -1,0 +1,538 @@
+/*
+ * The Projects place's roadmap, what is worth a look, what shipped and the project's notes, and on All projects the
+ * decisions and the briefing. Calm by default: one line each, the rest a press away.
+ */
+
+/* The roadmap's lanes. */
+.lane + .lane {
+  margin-top: 14px;
+}
+
+.laneHead {
+  margin: 0 0 6px;
+  color: var(--ink2);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.items {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.item {
+  margin-bottom: 8px;
+  padding: 12px 16px;
+  border: 1px dashed var(--line2);
+  border-radius: var(--radius-panel);
+}
+
+.queued {
+  border-style: solid;
+  border-color: color-mix(in srgb, var(--ok) 45%, var(--line2));
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.bulb {
+  flex: none;
+  width: 9px;
+  height: 9px;
+  box-sizing: border-box;
+  border: 1.5px solid var(--mut);
+  border-radius: 50%;
+}
+
+.bulbQueued {
+  border-color: var(--ok);
+  background: var(--ok);
+}
+
+.text {
+  flex: 1;
+  min-width: 0;
+}
+
+.title {
+  color: var(--ink);
+  font-size: 14.5px;
+  font-weight: 600;
+}
+
+.meta {
+  color: var(--mut);
+  font-size: 12.5px;
+}
+
+.acts {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.more {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 10px 0 0 21px;
+}
+
+.moreNote {
+  flex-basis: 100%;
+  margin: 0;
+  color: var(--mut);
+  font-size: 12.5px;
+}
+
+/* What is at work, one line each, in Now. */
+.work {
+  margin: 0 0 8px;
+  padding: 0;
+  list-style: none;
+}
+
+.work li {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 5px 0;
+  border-bottom: 1px solid var(--line);
+  color: var(--ink2);
+  font-size: 14px;
+}
+
+.workTitle {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.workWord {
+  margin-left: auto;
+  color: var(--mut);
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+
+.asideHead {
+  margin-top: 8px;
+  color: var(--mut);
+}
+
+.calm {
+  margin: 0 0 8px;
+  color: var(--mut);
+  font-size: 13.5px;
+}
+
+/* The queue's line and its form. */
+.queueLine {
+  margin: 0 0 12px;
+  color: var(--ink2);
+  font-size: 13.5px;
+}
+
+.form {
+  margin: 0 0 16px;
+  padding: 14px 16px;
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-card);
+  background: var(--sf);
+}
+
+.form fieldset {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.legend {
+  margin-bottom: 6px;
+  padding: 0;
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.field {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+  color: var(--ink2);
+  font-size: 13.5px;
+}
+
+.fieldLabel {
+  min-width: 140px;
+}
+
+.hours {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.select {
+  min-height: 32px;
+  padding: 4px 8px;
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-button);
+  background: var(--bg);
+  color: var(--ink);
+  font: inherit;
+  font-size: 13.5px;
+}
+
+.hint {
+  flex-basis: 100%;
+  margin: 0;
+  color: var(--mut);
+  font-size: 12.5px;
+}
+
+.preview {
+  margin: 10px 0 0;
+  color: var(--ink2);
+  font-size: 13px;
+}
+
+.formActs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+/* Worth a look: tentative, so a softer card than a question. */
+.signal {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  margin-bottom: 8px;
+  padding: 12px 16px;
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-panel);
+  background: var(--sf);
+}
+
+.signalMark {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  margin-top: 7px;
+  border-radius: 50%;
+  background: var(--status-waiting);
+}
+
+.signalText {
+  color: var(--ink);
+  font-size: 14px;
+}
+
+.intro {
+  margin: 0 0 8px;
+  color: var(--mut);
+  font-size: 13.5px;
+}
+
+/* What shipped, by day. */
+.day {
+  margin: 12px 0 4px;
+  color: var(--mut);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.ship {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ship li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  padding: 7px 0;
+  border-bottom: 1px solid var(--line);
+  color: var(--ink2);
+  font-size: 14px;
+}
+
+.ok {
+  color: var(--ok);
+}
+
+.shipTitle {
+  flex: 1;
+  min-width: 0;
+}
+
+.shipStage {
+  color: var(--mut);
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+
+.shipActs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 12px;
+  font-size: 12.5px;
+}
+
+.showAll {
+  margin: 8px 0 0;
+  color: var(--mut);
+  font-size: 13.5px;
+}
+
+/* The project's notes. */
+.notes {
+  display: grid;
+  grid-template-columns: minmax(120px, 180px) 1fr;
+  gap: 6px 16px;
+  max-width: 760px;
+  margin: 0;
+}
+
+.noteRow {
+  display: contents;
+}
+
+.notes dt {
+  color: var(--mut);
+  font-size: 13px;
+}
+
+.notes dd {
+  margin: 0;
+  color: var(--ink2);
+  font-size: 14px;
+  white-space: pre-wrap;
+}
+
+.unset {
+  color: var(--mut);
+}
+
+.notesActs {
+  margin-top: 10px;
+}
+
+.noteField {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+}
+
+.noteField:first-of-type {
+  border-top: 0;
+}
+
+.noteLabel {
+  color: var(--ink);
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.textarea {
+  min-height: 56px;
+  padding: 8px 10px;
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-button);
+  background: var(--bg);
+  color: var(--ink);
+  font: inherit;
+  font-size: 13.5px;
+  resize: vertical;
+}
+
+.textarea::placeholder {
+  color: var(--mut);
+}
+
+.conflictField .textarea {
+  border-color: var(--warn);
+}
+
+.theirs {
+  padding: 8px 10px;
+  border-left: 3px solid var(--warn);
+  background: color-mix(in srgb, var(--warn) 8%, var(--sf));
+  color: var(--ink2);
+  font-size: 13px;
+}
+
+.theirsText {
+  margin: 2px 0 6px;
+  white-space: pre-wrap;
+}
+
+.banner {
+  margin: 0 0 10px;
+  padding: 8px 12px;
+  border: 1px solid color-mix(in srgb, var(--warn) 45%, transparent);
+  border-radius: var(--radius-panel);
+  background: color-mix(in srgb, var(--warn) 8%, var(--sf));
+  color: var(--ink2);
+  font-size: 13.5px;
+}
+
+/* All projects: decisions for the person, by project. */
+.decisions {
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--sf);
+}
+
+.decision + .decision {
+  border-top: 1px solid var(--line);
+}
+
+.decisionHead {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px;
+}
+
+.decisionName {
+  flex: 1;
+  min-width: 0;
+  color: var(--ink);
+  font-size: 14.5px;
+  font-weight: 600;
+}
+
+.decisionCount {
+  margin-left: 8px;
+  color: var(--mut);
+  font-size: 13px;
+  font-weight: 400;
+}
+
+.decisionBody {
+  padding: 0 14px 14px;
+}
+
+.openLink {
+  margin: 10px 0 0;
+  font-size: 13.5px;
+}
+
+.advice {
+  margin: 0 0 10px;
+  color: var(--ink2);
+  font-size: 13.5px;
+}
+
+/* All projects: since the last visit. */
+.briefCalm {
+  margin: 18px 0 0;
+  color: var(--mut);
+  font-size: 13.5px;
+}
+
+.brief {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.brief li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--line);
+  font-size: 14px;
+}
+
+.briefName {
+  color: var(--ink);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.briefName:hover {
+  text-decoration: underline;
+}
+
+.briefCounts {
+  color: var(--ink2);
+}
+
+.failed {
+  color: var(--warn-text);
+  font-weight: 600;
+}
+
+.start {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 8px;
+  color: var(--ink);
+  font-size: 14.5px;
+}
+
+@media (max-width: 720px) {
+  .row {
+    flex-wrap: wrap;
+  }
+
+  /* The words take the line; the buttons wrap under them. */
+  .row > .text {
+    flex-basis: calc(100% - 21px);
+  }
+
+  .signal {
+    flex-wrap: wrap;
+  }
+
+  .signal > .text {
+    flex-basis: calc(100% - 20px);
+  }
+
+  .acts {
+    justify-content: flex-start;
+  }
+
+  .notes {
+    grid-template-columns: 1fr;
+  }
+
+  .noteRow + .noteRow dt {
+    margin-top: 6px;
+  }
+}
+
+@media (pointer: coarse) {
+  .acts > *,
+  .more > button,
+  .formActs > *,
+  .select,
+  .decisionHead > button {
+    min-height: 44px;
+  }
+}
