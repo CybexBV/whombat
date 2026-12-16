@@ -27,7 +27,8 @@ import { type HomeBoxHere, useHomeBoxEntries, useHomeBoxHere, useHomeHub } from 
 import home from './HomePeoplePage.module.css';
 import s from './HomeQuestion.module.css';
 
-function Picker({ picker, disabled }: { picker: HomePicker; disabled?: boolean }) {
+/** One of a Home question's choices as a labelled select. */
+export function HomeQuestionPicker({ picker, disabled }: { picker: HomePicker; disabled?: boolean }) {
   const { tag } = useWebI18n();
   const { choices, label, selected, select } = picker;
   return (
@@ -58,7 +59,7 @@ function Consent({ close, ...props }: HomeAskProps & { close: () => void }) {
       {form.title ? <strong>{form.title}</strong> : null}
       <div className={s.pickers}>
         {form.pickers.map((p) => (
-          <Picker key={p.label} picker={p} disabled={form.busy} />
+          <HomeQuestionPicker key={p.label} picker={p} disabled={form.busy} />
         ))}
       </div>
       {form.scope ? <div className={ds.muted}>{form.scope}</div> : null}
@@ -130,14 +131,14 @@ export function HomeAsk({ start }: { start: HomeAskStart }) {
     <HomeButton here={here} start={start} />
   ) : null;
 }
-function HomeButton({ here, start }: { here: HomeBoxHere; start: HomeAskStart }) {
-  const [open, show] = useState(false);
-  const [busy, working] = useState(false);
-  const { tag } = useWebI18n();
+/**
+ * The private Chats a question from Home may go to, read while the page shows the entry, and how the thread it started
+ * opens: in this page's own Chat on a Whombat's own page, else in that Whombat.
+ */
+export function useHomeAskChats(here: HomeBoxHere) {
   const navigate = useNavigate();
   const { managed, session, queries, queryClient } = useAppServices();
-  const { hub, entry, connection } = here;
-  const w = homeQuestionWords(tag);
+  const { hub } = here;
   // A Whombat's own page has the same router for Home and Chat and no pool. Read its own cache
   // here, never put a Whombat's identity into the Home page's separate query cache.
   const local = managed?.page?.kind === 'box' && !managed.unified ? managed : null;
@@ -157,6 +158,20 @@ function HomeButton({ here, start }: { here: HomeBoxHere; start: HomeAskStart })
   const stamp = () =>
     JSON.stringify(sources().map((s) => [s.device, s.name, s.owner, s.session?.state().status]));
   useSyncExternalStore(hub.subscribe, stamp, stamp);
+  const openThread = (device: string, id: string) => {
+    if (local) void navigate({ to: '/chat', search: { thread: id } } as never);
+    else hub.openWhombat(device, chatThreadHref('chat', id));
+  };
+  return { sources, openThread };
+}
+
+function HomeButton({ here, start }: { here: HomeBoxHere; start: HomeAskStart }) {
+  const [open, show] = useState(false);
+  const [busy, working] = useState(false);
+  const { tag } = useWebI18n();
+  const { hub, entry, connection } = here;
+  const w = homeQuestionWords(tag);
+  const { sources, openThread } = useHomeAskChats(here);
   if (!sources().length && !open) return null;
   const name = entry.name ?? entry.fingerprint;
   return (
@@ -194,8 +209,7 @@ function HomeButton({ here, start }: { here: HomeBoxHere; start: HomeAskStart })
             close={() => show(false)}
             sent={(device, id) => {
               show(false);
-              if (local) void navigate({ to: '/chat', search: { thread: id } } as never);
-              else hub.openWhombat(device, chatThreadHref('chat', id));
+              openThread(device, id);
             }}
           />
         ) : null}
