@@ -19,15 +19,7 @@ import { dispatchPerson } from './person';
 const THEIR_WORDS: ReadonlySet<DispatchTrigger> = new Set(['dm', 'mention', 'retry']);
 /** A yes or no on a card in a thread they wrote in: their earlier words there say the language. */
 const TAPPED: ReadonlySet<DispatchTrigger> = new Set(['approval_granted', 'approval_declined']);
-const FOLLOW_UP: ReadonlySet<DispatchTrigger> = new Set([
-  'schedule',
-  'notify',
-  'task_finished',
-  't3_thread',
-  'council',
-  'delegation',
-  'project',
-]);
+const FOLLOW_UP: ReadonlySet<DispatchTrigger> = new Set(['schedule', 'notify', 'task_finished', 't3_thread']);
 /** “More detail” on a reply: the reply it opens says the language. */
 const EXPAND: DispatchTrigger = 'expand';
 /** How many of their earlier messages are read, newest first. */
