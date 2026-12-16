@@ -5,6 +5,10 @@ them once they have been tried on Beta.
 
 ## 16 December 2026
 
+- Set up a first light from Home, see when it last answered and find repair steps even while offline.
+- Turn a Home automation into a template, choose devices for another room and check what would happen before switching it on.
+- Make timers and weekly schedules in Automations and choose which routines can use events.
+- If a device Home learned stops working after an update, the owner can review a repair or bring back a version that worked.
 - Work handed to T3 Code shows its pull request again, with its checks and whether it merged.
 - Projects, the Software development settings, Whombat’s own council and task checklists are gone. /code, your saved
   prompts and handing work to T3 Code stay as they were. Work handed to T3 Code no longer uses the builder, reviewers
