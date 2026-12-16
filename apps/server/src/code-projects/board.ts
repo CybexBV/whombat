@@ -11,13 +11,32 @@ import type { Db } from '../db/client';
 import type { CodeProjectRow } from '../db/schema/index';
 import { isThePerson } from '../domain/the-person';
 import { forbidden } from '../lib/errors';
+import { iso } from '../lib/time';
 import { roadmapFingerprints } from '../projects/queued';
-import { openProjectsWhere } from '../projects/reads';
-import { ideaOf } from './chat';
+import { type OpenProjectBrief, openProjectsWhere } from '../projects/reads';
 import { changeProjectMemory, effectiveQueue, emptyManagement, locked, stale, write } from './management';
 import { queueApproval } from './queue';
 
 type Item = CodeProjectManagement['items'][number];
+
+/** An open project of the project chat as its Ideas list shows it, or null when it is past being an idea. */
+export function ideaOf(p: OpenProjectBrief): CodeProjectIdea | null {
+  if (p.state !== 'interview' && p.state !== 'roadmap') return null;
+  // Go is the roadmap's own Go ahead: there is one to give only while the drafted roadmap waits for it.
+  const waits = p.state === 'roadmap' && p.planId && p.ask?.kind === 'roadmap' ? p.ask : null;
+  return {
+    projectId: p.id,
+    title: p.title.slice(0, 200),
+    state: p.state,
+    drafted: waits !== null,
+    planId: p.planId,
+    stepId: waits?.stepId ?? null,
+    approvalNumber: null,
+    conversationId: p.conversationId,
+    rootId: p.threadRootId,
+    at: iso(p.updatedAt),
+  };
+}
 
 export async function visibleIdeas(db: Db, row: CodeProjectRow) {
   if (!row.chatConversationId) return [];

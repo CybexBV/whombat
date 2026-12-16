@@ -182,18 +182,25 @@ describe('the Projects place', () => {
     const now = t.services.clock();
     const githubRepoId = 235511;
     await db().update(codeProjects).set({ githubRepoId }).where(eq(codeProjects.id, codeProjectId));
+    const change = { burrowId: t.burrowId, githubRepoId, repo: 'acme/site', readAt: now };
     await db()
       .insert(repoChanges)
-      .values({
-        burrowId: t.burrowId,
-        githubRepoId,
-        repo: 'acme/site',
-        sha: 'abc',
-        title: 'fix: align',
-        whatsNew: 'The footer lines up.',
-        landedAt: new Date(now.getTime() - 2000),
-        readAt: now,
-      });
+      .values([
+        {
+          ...change,
+          sha: 'abc1234',
+          title: 'fix: align',
+          whatsNew: 'The footer lines up.',
+          landedAt: new Date(now.getTime() - 2000),
+        },
+        {
+          ...change,
+          sha: 'def5678',
+          title: 'Show the menu',
+          prNumber: 23,
+          landedAt: new Date(now.getTime() - 3 * 86400000),
+        },
+      ]);
     try {
       expect(await db().select().from(projectVisits)).toHaveLength(0);
       const first = await visit();
@@ -204,6 +211,12 @@ describe('the Projects place', () => {
       const second = await visit();
       expect(second.since).toBe(first.at);
       expect(second.updates).toEqual([]);
+      // History keeps earlier days and their source even after the briefing has been read.
+      const page = await read(api.codeProjects.get, { codeProjectId });
+      expect(page.board.history).toMatchObject([
+        { stage: 'landed', url: expect.stringContaining('/acme/site/commit/abc1234') },
+        { stage: 'landed', url: expect.stringContaining('/acme/site/pull/23') },
+      ]);
     } finally {
       await db().delete(repoChanges).where(eq(repoChanges.githubRepoId, githubRepoId));
       await db().update(codeProjects).set({ githubRepoId: null }).where(eq(codeProjects.id, codeProjectId));

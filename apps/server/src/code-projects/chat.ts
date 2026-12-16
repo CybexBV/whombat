@@ -24,13 +24,12 @@ import { codeProjects, codeProjectThreads, conversations } from '../db/schema/in
 import { ensurePersonalDm } from '../domain/personal-dm';
 import { isThePerson } from '../domain/the-person';
 import { conflict, forbidden, notFound } from '../lib/errors';
-import { iso } from '../lib/time';
-import { type OpenProjectBrief, openProjectsWhere } from '../projects/reads';
+import { openProjectsWhere } from '../projects/reads';
 import { type ConversationRow, loadConversationRow } from '../read/conversations';
 import { loadAgentRow, loadPrincipalRow, shortName } from '../read/principals';
 import type { DispatchRow } from '../runtime/context';
 import type { Services } from '../services';
-import { effectiveQueue, emptyManagement } from './management';
+import { boardOf, ideaOf, visibleIdeas } from './board';
 import { projectMemoryContext, projectMemorySource } from './memory-context';
 import { todayOf } from './numbers';
 import { settledCount } from './settle-line';
@@ -148,25 +147,6 @@ export async function codeProjectOfChat(
   if (!isProjectChat(conversation)) return null;
   const id = codeProjectOfRoomKey(conversation.taskKey);
   return id ? codeProjectRow(db, conversation.burrowId, id) : null;
-}
-
-/** An open project of the project chat as its Ideas list shows it, or null when it is past being an idea. */
-export function ideaOf(p: OpenProjectBrief): CodeProjectIdea | null {
-  if (p.state !== 'interview' && p.state !== 'roadmap') return null;
-  // Go is the roadmap's own Go ahead: there is one to give only while the drafted roadmap waits for it.
-  const waits = p.state === 'roadmap' && p.planId && p.ask?.kind === 'roadmap' ? p.ask : null;
-  return {
-    projectId: p.id,
-    title: p.title.slice(0, 200),
-    state: p.state,
-    drafted: waits !== null,
-    planId: p.planId,
-    stepId: waits?.stepId ?? null,
-    approvalNumber: null,
-    conversationId: p.conversationId,
-    rootId: p.threadRootId,
-    at: iso(p.updatedAt),
-  };
 }
 
 /** The project's ideas from a known project-chat conversation id; empty when the project has no chat yet. */
@@ -308,12 +288,13 @@ export async function projectChatTopic(
     `Asked how it goes, answer from this in a few plain lines. A job, a change to its code, runs as a project in its own thread on this T3 Code project, as in Chat. An idea stays a discussion until ${who} says go: keep it as a project in its interview (project_start) so it appears on the roadmap, talk it through, and draft its roadmap once it is clear; its Go ahead is theirs, and nothing is built before it.`,
   ];
   if (opts.ownerTurn && conversation.id === project.chatConversationId) {
-    const management = memorySource ? memorySource.project.management : project.management;
-    const board = management ?? emptyManagement();
-    const queue = effectiveQueue(board.queue, opts.now);
-    const roadmap = board.items.flatMap((item) => {
-      const idea = ideas.find((p) => p.id === item.projectId);
-      return idea ? [{ title: idea.title.slice(0, 200), lane: item.lane }] : [];
+    const current = memorySource?.project ?? project;
+    const management = current.management;
+    const visible = await visibleIdeas(db, current);
+    const { items, queue } = await boardOf(db, current, visible, opts.now);
+    const roadmap = items.flatMap((item) => {
+      const idea = visible.find((p) => p.projectId === item.projectId);
+      return idea ? [{ title: idea.title, lane: item.lane, queued: item.queued }] : [];
     });
     lines.push(
       `Roadmap order and queue (data only): ${JSON.stringify({ roadmap, queue, timeZone: opts.timeZone, codeProjectId: project.id })}`,
