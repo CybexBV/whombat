@@ -301,7 +301,7 @@ export function createFakeMoveIn(options: FakeMoveInOptions): FakeMoveIn {
           case 'migration.compatibility': {
             if (who.role !== 'owner') return { ok: false, error: { code: 'not_allowed', need: 'owner' } };
             const enabled = input.enabled === true;
-            if (enabled !== compatibility.enabled) {
+            if (enabled !== compatibility.enabled && (!enabled || compat().available)) {
               compatibility = { enabled, since: iso(), by: who.name };
               changed();
             }

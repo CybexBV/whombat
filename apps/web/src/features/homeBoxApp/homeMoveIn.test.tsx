@@ -136,6 +136,10 @@ describe('the start screens', () => {
     expect(open.getAttribute('href')).not.toContain('/dashboards/');
     expect(document.querySelector('[data-home-move-in="starts-done"] [role="status"]')).not.toBeNull();
 
+    await found('[data-home-move-in-compat="off"]');
+    await user.click(await enabled('[data-home-move-in-compat-on]'));
+    await user.click(await enabled('[data-home-move-in-compat-yes]'));
+    await found('[data-home-move-in-compat="on"]');
     // The rest of the move comes after: Home's AI, nothing ticked away.
     await user.click(await enabled('[data-home-migrate-continue]'));
     await found('[data-home-move-ai="start"]');
@@ -185,7 +189,7 @@ describe('the start screens', () => {
 describe('where each thing stands', () => {
   it('filters the rows, opens one’s reasons, and switches compatibility on only after the owner’s yes', async () => {
     const user = userEvent.setup();
-    migrate('owner', 'shadow', '/?status=true');
+    migrate('owner', 'choose', '/?status=true');
     await found('[data-home-move-in-summary]');
     await found('[data-home-move-in-row]');
     const all = document.querySelectorAll('[data-home-move-in-row]').length;
@@ -215,6 +219,12 @@ describe('where each thing stands', () => {
     // Pause is one press, without a question.
     await user.click(await enabled('[data-home-move-in-compat-off]'));
     await found('[data-home-move-in-compat="off"]');
+  });
+
+  it('offers no way to enable compatibility in read-only Shadow', async () => {
+    migrate('owner', 'shadow', '/?status=true');
+    await found('[data-home-move-in-compat-why="paused"]');
+    expect(document.querySelector('[data-home-move-in-compat-on]')).toBeNull();
   });
 
   it('shows an admin where compatibility stands, without the owner’s switch', async () => {

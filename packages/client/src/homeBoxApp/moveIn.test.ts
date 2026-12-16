@@ -369,6 +369,11 @@ describe('where each thing stands', () => {
     const off = { ...c, enabled: false };
     expect(homeMoveInCompatibilityView(off, 'owner', o).mayTurnOn).toBe(true);
     expect(homeMoveInCompatibilityView(off, 'admin', o).mayTurnOn).toBe(false);
+    for (const why of ['paused', 'not_connected', 'refused', 'unreachable', 'not_brought_in'] as const) {
+      expect(homeMoveInCompatibilityView({ ...off, available: false, why }, 'owner', o).mayTurnOn).toBe(
+        false,
+      );
+    }
     const ended = { ...off, available: false, why: 'ended' as const };
     expect(homeMoveInCompatibilityView(ended, 'owner', o)).toMatchObject({
       mayTurnOn: false,

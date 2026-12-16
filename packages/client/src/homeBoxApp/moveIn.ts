@@ -501,7 +501,7 @@ export function homeMoveInCompatibilityView(
           : w.offLine,
     why: why ? w.why[why] : null,
     whyCode: why,
-    mayTurnOn: owner && !c.enabled && why !== 'ended' && why !== 'not_brought_in',
+    mayTurnOn: owner && !c.enabled && c.available,
     mayTurnOff: owner && c.enabled,
     ownerNote: owner ? null : w.owner,
     ask: { title: w.ask.title, line: w.ask.line, yes: w.ask.yes, no: w.ask.no },
@@ -827,6 +827,7 @@ export function homeMoveInStatusView(
   const rows = pages.flatMap((p) => p.rows);
   // A row that moved to another page between two reads is shown once.
   const unique = [...new Map(rows.map((r) => [r.key, r])).values()];
+  const compatibility = homeMoveInCompatibilityView(last.compatibility, role, o);
   return {
     title: w.title,
     lead: w.lead,
@@ -861,8 +862,13 @@ export function homeMoveInStatusView(
       stay: count(t.routines.stay),
     }),
     review: fill(w.toReview, { guesses: count(t.review.guesses), suggestions: count(t.review.suggestions) }),
-    compatibility: homeMoveInCompatibilityView(last.compatibility, role, o),
-    rows: unique.map((r) => homeMoveInRowView(r, role, o)),
+    compatibility,
+    rows: unique.map((r) => {
+      const row = homeMoveInRowView(r, role, o);
+      if (!compatibility.mayTurnOn)
+        row.actions = row.actions.filter((a) => a.action.kind !== 'compatibility');
+      return row;
+    }),
     filters: [null, ...MOVE_IN_STATES].map((s) => ({
       state: s,
       label: s ? w.filters[s] : w.filters.all,

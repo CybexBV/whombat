@@ -429,5 +429,13 @@ describe('the made-up Home box’s move-in', () => {
     );
     expect(byValue.rows.map((r) => r.key)).toEqual([FAKE_MOVE_IN_KEYS.bedroomLamp]);
     expect(byValue.rows[0]?.controls.every((c) => !c.now)).toBe(true);
+    await ask('migration.compatibility', { enabled: false }, owner);
+    expect(
+      out('migration.compatibility', await ask('migration.compatibility', { enabled: true }, owner)),
+    ).toMatchObject({
+      enabled: false,
+      available: false,
+      why: 'paused',
+    });
   });
 });
