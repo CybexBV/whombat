@@ -148,6 +148,7 @@ export async function askMoveFromHome(share: MoveShare, active: () => boolean): 
       reply.data.message.attachments.some((a) => a.id === picture);
     return { root: message.id, picture: ok ? 'sent' : 'failed' };
   } catch {
+    await unused();
     return { root: message.id, picture: 'failed' };
   }
 }

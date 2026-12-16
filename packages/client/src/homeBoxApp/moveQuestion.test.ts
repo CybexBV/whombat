@@ -108,7 +108,7 @@ function chatBox() {
       card: null,
       ...over,
     });
-  const failUpload = { now: false };
+  const failUpload = { now: false, reply: false };
   const call = vi.fn(async (ep: { id: string }, input: { body: Record<string, unknown> }) => {
     switch (ep.id) {
       case 'me.get':
@@ -161,6 +161,7 @@ function chatBox() {
         };
       }
       case 'messages.send':
+        if (failUpload.reply) throw new Error('lost');
         return {
           status: 201,
           body: {
@@ -332,6 +333,23 @@ describe('a question about the move', () => {
     expect(result).toEqual({ root: 'msg_root', picture: 'failed' });
     expect(ids(call)).toContain('uploads.discard');
     expect(ids(call)).not.toContain('messages.send');
+  });
+
+  it('discards the screenshot reservation on a failed reply and keeps the accepted question', async () => {
+    const { share, call, failUpload } = await setup();
+    failUpload.reply = true;
+    const screenshot = {
+      type: 'image/jpeg',
+      size: 1200,
+      preview: 'blob:local',
+      read: async (_offset: number, length: number) => new Uint8Array(length),
+    };
+    expect(await askMoveFromHome({ ...share, screenshot }, () => true)).toEqual({
+      root: 'msg_root',
+      picture: 'failed',
+    });
+    expect(ids(call).slice(-2)).toEqual(['messages.send', 'uploads.discard']);
+    expect(ids(call).filter((id) => id === 'chats.start')).toHaveLength(1);
   });
 
   it('sends one advice-only thread with the reviewed text, and the screenshot as the person’s reply in it', async () => {
