@@ -11,6 +11,7 @@ import { roadmapFingerprints } from '../projects/queued';
 import { loadProject } from '../projects/record';
 import { IDS } from '../seed/test-world';
 import { useTestServer } from '../test/harness';
+import { boardOf, manageProject, visibleIdeas } from './board';
 import { openProjectChat } from './chat';
 import { emptyManagement } from './management';
 import { projectQueuesPass, queueApproval } from './queue';
@@ -108,6 +109,49 @@ async function board() {
       .where(eq(codeProjects.id, codeProjectId));
   return { codeProjectId, conversationId, draft, approve, save };
 }
+
+it('carries a specific approval from the board to the watcher and drops the running idea', async () => {
+  const b = await board();
+  const { projectId, planId, stepId, at } = await b.draft('Send a weekly note');
+  const current = async () => {
+    const row = await codeProjectRow(db(), t.burrowId, b.codeProjectId);
+    if (!row) throw new Error('Missing code project');
+    const ideas = await visibleIdeas(db(), row);
+    return boardOf(db(), row, ideas, t.services.clock());
+  };
+  const initial = await current();
+  expect(initial.items).toEqual([{ projectId, lane: 'next', queued: false }]);
+  ok(
+    await t.commit(IDS.mara, manageProject, {
+      codeProjectId: b.codeProjectId,
+      body: {
+        action: 'enqueue',
+        revision: initial.revision,
+        projectId,
+        planId,
+        stepId,
+        expectedAt: at,
+      },
+    }),
+  );
+  await pass();
+  const waiting = await current();
+  expect(waiting.items).toEqual([{ projectId, lane: 'next', queued: true }]);
+  expect((await read(projectId))?.state).toBe('roadmap');
+  ok(
+    await t.commit(IDS.mara, manageProject, {
+      codeProjectId: b.codeProjectId,
+      body: {
+        action: 'queue',
+        revision: waiting.revision,
+        queue: { ...waiting.queue, enabled: true },
+      },
+    }),
+  );
+  await pass();
+  expect((await read(projectId))?.state).toBe('running');
+  expect((await current()).items).toEqual([]);
+});
 
 it('starts only approved Next items in order, even when two watchers race, and spends the yes once', async () => {
   const b = await board();

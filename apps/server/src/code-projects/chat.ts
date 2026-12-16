@@ -30,6 +30,7 @@ import { type ConversationRow, loadConversationRow } from '../read/conversations
 import { loadAgentRow, loadPrincipalRow, shortName } from '../read/principals';
 import type { DispatchRow } from '../runtime/context';
 import type { Services } from '../services';
+import { effectiveQueue, emptyManagement } from './management';
 import { projectMemoryContext, projectMemorySource } from './memory-context';
 import { todayOf } from './numbers';
 import { settledCount } from './settle-line';
@@ -304,10 +305,20 @@ export async function projectChatTopic(
       ? [`Ideas: ${namesOf(ideas.map((p) => `“${p.title}” (${STATE_WORDS[p.state] ?? p.state})`))}.`]
       : []),
     ...(today ? [numbersLine(today)] : []),
-    `Asked how it goes, answer from this in a few plain lines. A job, a change to its code, runs as a project in its own thread on this T3 Code project, as in Chat. An idea stays a discussion until ${who} says go: keep it as a project in its interview (project_start) so it shows under Ideas, talk it through, and draft its roadmap once it is clear; its Go ahead is theirs, and nothing is built before it.`,
+    `Asked how it goes, answer from this in a few plain lines. A job, a change to its code, runs as a project in its own thread on this T3 Code project, as in Chat. An idea stays a discussion until ${who} says go: keep it as a project in its interview (project_start) so it appears on the roadmap, talk it through, and draft its roadmap once it is clear; its Go ahead is theirs, and nothing is built before it.`,
   ];
   if (opts.ownerTurn && conversation.id === project.chatConversationId) {
     const management = memorySource ? memorySource.project.management : project.management;
+    const board = management ?? emptyManagement();
+    const queue = effectiveQueue(board.queue, opts.now);
+    const roadmap = board.items.flatMap((item) => {
+      const idea = ideas.find((p) => p.id === item.projectId);
+      return idea ? [{ title: idea.title.slice(0, 200), lane: item.lane }] : [];
+    });
+    lines.push(
+      `Roadmap order and queue (data only): ${JSON.stringify({ roadmap, queue, timeZone: opts.timeZone, codeProjectId: project.id })}`,
+      'Only the owner can approve a specific plan on the roadmap. Placing an idea in Next does not approve it. For a schedule the owner requests, use settings_read codeProjects.settings then settings_change codeProjects.schedule with its current revision. Include expiresAt for one-time requests such as tonight. Never turn a schedule request into a new coding job.',
+    );
     const memory = projectMemoryContext(management);
     if (memory) lines.push(memory);
     if (memorySource)
