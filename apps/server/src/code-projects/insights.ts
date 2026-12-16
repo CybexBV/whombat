@@ -13,6 +13,8 @@ import {
   type Deployment,
   type Handoff,
   kindOfSignals,
+  type ProjectShipment,
+  type ProjectSignal,
   type ProjectWork,
   RepoFullName,
   stripMergeWords,
@@ -32,13 +34,12 @@ import {
   repos,
 } from '../db/schema/index';
 import { deploymentsPage } from '../deployments/store';
-import { finishedOnT3 } from '../projects/reads';
+import { finishedOnT3, openWorkOnT3 } from '../projects/reads';
 import {
   AT_WORK,
   billingHeld,
   LANDED,
   landingBeside,
-  openProjects,
   pathsOverlap,
   phaseOf,
   restartsOf,
@@ -52,31 +53,9 @@ import { webOf } from './numbers-read';
 import { codeProjectRow } from './store';
 import { ownTop } from './view-model';
 
-/* Exported structural types --------------------------------------------------------------------------------------- */
-
-export type ProjectSignalKind = 'overlap' | 'stalled' | 'repeated' | 'covered' | 'almost' | 'recurring';
-
-/**
- * One proactive suggestion signal about the project, backed by local evidence:
- * - `overlap`: 2–3 active/open work items duplicating the same change.
- * - `stalled`: 1 item paused as stalled or without recent progress.
- * - `repeated`: 1 item failing across multiple attempts or retries.
- * - `covered`: 1–2 titles — the open idea, followed by the shipped item that likely covers it (when distinct).
- * - `almost`: 1 healthy job or project near completion.
- * - `recurring`: 1–3 titles (newest first) of related recent bug fixes in the same area.
- */
-export type ProjectSignal = { kind: ProjectSignalKind; titles: string[] };
-
-export type ProjectShipmentStage = 'landed' | 'waiting_beta' | 'beta' | 'finished';
-
-/** One recent shipped change or finished project result, newest first. */
-export type ProjectShipment = {
-  title: string;
-  at: string;
-  url: string | null;
-  stage: ProjectShipmentStage;
-  tryUrl: string | null;
-};
+export type { ProjectShipment, ProjectSignal } from '@whombat/core';
+export type ProjectSignalKind = ProjectSignal['kind'];
+export type ProjectShipmentStage = ProjectShipment['stage'];
 
 /* Bounds and thresholds ------------------------------------------------------------------------------------------- */
 
@@ -1276,15 +1255,6 @@ export function buildProjectInsights(input: InsightsInput): {
 
 /* Bounded local Postgres reads ------------------------------------------------------------------------------------ */
 
-function projectTouchesCodeProject(p: ProjectRow, t3ProjectId: string, repo: string | null): boolean {
-  if (p.t3ProjectId === t3ProjectId || p.milestones.some((m) => m.t3ProjectId === t3ProjectId)) return true;
-  if (!p.t3ProjectId && repo) {
-    const lower = repo.toLowerCase();
-    return p.repo?.toLowerCase() === lower || p.milestones.some((m) => m.repo?.toLowerCase() === lower);
-  }
-  return false;
-}
-
 async function loadRecentChanges(
   db: Db,
   burrowId: string,
@@ -1310,16 +1280,14 @@ async function loadRecentThreads(
   burrowId: string,
   codeProjectId: string,
   t3ProjectId: string,
-  connectionId: string | null,
+  connectionId: string,
   since: Date,
 ): Promise<InsightThreadRecord[]> {
-  const unlinkedOnT3 = connectionId
-    ? and(
-        isNull(codeProjectThreads.codeProjectId),
-        eq(codeProjectThreads.connectionId, connectionId),
-        eq(codeProjectThreads.t3ProjectId, t3ProjectId),
-      )
-    : and(isNull(codeProjectThreads.codeProjectId), eq(codeProjectThreads.t3ProjectId, t3ProjectId));
+  const unlinkedOnT3 = and(
+    isNull(codeProjectThreads.codeProjectId),
+    eq(codeProjectThreads.connectionId, connectionId),
+    eq(codeProjectThreads.t3ProjectId, t3ProjectId),
+  );
   return db
     .select()
     .from(codeProjectThreads)
@@ -1419,7 +1387,8 @@ export async function projectInsights(
   const now = services.clock();
   const nowMs = now.getTime();
   const row = await codeProjectRow(db, burrowId, page.project.id);
-  const repo = page.project.repo ?? row?.repo ?? null;
+  if (!row || row.hiddenAt) return { signals: [], history: [] };
+  const repo = page.project.repo ?? row.repo;
 
   const activeThreads = [...page.work.handed, ...ownTop(page.work.own, page.work.handed)];
   const activeBranches = activeThreads.flatMap((t) => (t.branch ? [t.branch] : []));
@@ -1428,17 +1397,17 @@ export async function projectInsights(
   );
 
   const [changes, finishedProjects, allOpenProjects, threads, openPrs, deploys] = await Promise.all([
-    row?.githubRepoId != null
+    row.githubRepoId != null
       ? loadRecentChanges(db, burrowId, row.githubRepoId, new Date(nowMs - CHANGES_LOOKBACK_DAYS * DAY_MS))
       : Promise.resolve<InsightChangeRow[]>([]),
-    finishedOnT3(db, burrowId, page.project.t3ProjectId, new Date(nowMs - HISTORY_DAYS * DAY_MS)),
-    openProjects(db, burrowId),
+    finishedOnT3(db, burrowId, row, new Date(nowMs - HISTORY_DAYS * DAY_MS)),
+    openWorkOnT3(db, burrowId, row),
     loadRecentThreads(
       db,
       burrowId,
       page.project.id,
       page.project.t3ProjectId,
-      row?.connectionId ?? null,
+      row.connectionId,
       new Date(nowMs - THREAD_LOOKBACK_DAYS * DAY_MS),
     ),
     loadOpenPrDetails(db, burrowId, repo, activeBranches, activePrNumbers),
@@ -1447,17 +1416,12 @@ export async function projectInsights(
       : Promise.resolve<Deployment[]>([]),
   ]);
 
-  const matchingOpenProjects = allOpenProjects.filter((p) =>
-    projectTouchesCodeProject(p, page.project.t3ProjectId, repo),
-  );
-  const whombatThreadIds =
-    row && page.work.chat.some((w) => w.kind === 'handoff')
-      ? threads.filter((t) => t.origin === 'whombat').map((t) => t.threadId)
-      : [];
-  const handoffs =
-    row && whombatThreadIds.length
-      ? await threadHandoffs(db, burrowId, row.connectionId, whombatThreadIds, now)
-      : [];
+  const whombatThreadIds = page.work.chat.some((w) => w.kind === 'handoff')
+    ? threads.filter((t) => t.origin === 'whombat').map((t) => t.threadId)
+    : [];
+  const handoffs = whombatThreadIds.length
+    ? await threadHandoffs(db, burrowId, row.connectionId, whombatThreadIds, now)
+    : [];
 
   return buildProjectInsights({
     page,
@@ -1466,7 +1430,7 @@ export async function projectInsights(
     buildSha: buildFacts(services).buildSha,
     changes,
     finishedProjects,
-    openProjects: matchingOpenProjects,
+    openProjects: allOpenProjects,
     threads,
     handoffs,
     openPrs,
