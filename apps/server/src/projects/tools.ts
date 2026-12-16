@@ -21,6 +21,7 @@ import {
   type ProjectStartOutput,
 } from '@whombat/core';
 import { eq } from 'drizzle-orm';
+import { chatRoomOf, isProjectChat } from '../chats/rooms';
 import { projectMemoryUpdate } from '../code-projects/memory';
 import { projectMemoryForWork } from '../code-projects/memory-context';
 import { projectThreadSay } from '../code-projects/say';
@@ -203,7 +204,8 @@ async function codePlace(
 }
 
 const projectBrief: ToolHandler<'project_brief'> = async (ctx, input): Promise<ProjectBriefOutput> => {
-  if (!(await startersTurn(ctx)))
+  const turn = await startersTurn(ctx);
+  if (!turn)
     return refuse(
       'not_now',
       'The brief is written in the person’s own turns, or once a council they asked for has finished.',
@@ -238,6 +240,9 @@ const projectBrief: ToolHandler<'project_brief'> = async (ctx, input): Promise<P
   // The interview can use the memory as soon as the project has a destination in this thread.
   const memory =
     place &&
+    turn.conversation.dmPersonId === turn.person.id &&
+    (chatRoomOf(turn.conversation) === 'chat' || isProjectChat(turn.conversation)) &&
+    (!ctx.dispatch.askedById || ctx.dispatch.askedById === turn.person.id) &&
     project.conversationId === ctx.dispatch.conversationId &&
     project.threadRootId === ctx.dispatch.threadRootId
       ? await projectMemoryForWork(ctx.services.db, { burrowId: ctx.burrowId, ...place })
