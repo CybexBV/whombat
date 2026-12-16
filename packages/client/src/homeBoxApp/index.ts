@@ -117,4 +117,6 @@ export * from './startCache';
 export * from './status';
 export type { HomeTeaching, TeachingAction, TeachingPanel } from './teaching';
 export * from './words';
+export * from './workshop';
 export * from './workshopHelpers';
+export { HOME_WORKSHOP_WORDS, type HomeWorkshopWords, homeWorkshopWords } from './workshopWords';

@@ -30,6 +30,7 @@ import { Info, Plus, Search, X } from '../../ui/icons';
 import { Touchable } from '../../ui/Touchable';
 import { hitSlopFor } from '../../ui/touchTarget';
 import { HomeWorkshopTemplates, homeWorkshopHere } from './HomeWorkshop';
+import { HomeWorkshopHelpers } from './HomeWorkshopHelpers';
 import { HomeCard, HomeHeading, HomeQuietLine, HomeSmallButton } from './parts';
 import { HomeEditorButton, HomeRuleNote, HomeRuleRow, HomeSwitchOverCard } from './rules';
 import { type HomeRulesHere, type HomeRulesNavigation, useHomeRulesKit } from './rulesHere';
@@ -141,6 +142,7 @@ export function AutomationsTab({
       ))}
       {workshop ? (
         <HomeWorkshopTemplates
+          helpers={<HomeWorkshopHelpers />}
           key={workshop.key}
           at={workshop}
           onOpenRule={(rule) => navigation.push('HomeRule', { rule, back, homeBox })}

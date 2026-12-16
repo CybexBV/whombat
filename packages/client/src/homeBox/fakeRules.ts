@@ -60,6 +60,12 @@ export interface FakeHomeRules {
    * over, and the Home Assistant automation it takes over with others.
    */
   setCheck(rule: string, fields: Pick<RuleRow, 'editable' | 'check' | 'group'>): void;
+  /** The rules as the routine workshop (Home API 2.21) reads and makes them: a made rule is switched off. */
+  workshop: {
+    get(rule: string): { name: string; on: boolean; body: RuleBody } | null;
+    create(name: string, body: Extract<RuleBody, { kind: 'steps' }>): string;
+    remove(rule: string): void;
+  };
 }
 
 export interface FakeHomeRulesOptions {
@@ -1450,6 +1456,41 @@ export function createFakeHomeRules(options: FakeHomeRulesOptions): FakeHomeRule
     setCheck(rule, fields) {
       const r = rules.get(rule);
       if (r) rules.set(rule, { ...r, ...fields });
+    },
+    workshop: {
+      get(rule) {
+        const r = rules.get(rule);
+        return r ? { name: r.name, on: r.on, body: r.body } : null;
+      },
+      create(name, body) {
+        const stamp = { by: owner, at: iso(0) };
+        const rule = countedId('hr', name || 'rule', ++counted);
+        rules.set(rule, {
+          rule,
+          name,
+          says: ruleSays(body, new Map(), scenes, personName),
+          body,
+          rooms: [],
+          sets: [],
+          takesOver: [],
+          on: false,
+          kind: 'steps',
+          lastRun: null,
+          problem: null,
+          made: stamp,
+          changed: stamp,
+          settings: [],
+          runs: [],
+        } as RuleDetail);
+        runsOf.set(rule, []);
+        emit({ kind: 'changed', what: ['rules'] } as HomeLiveMessage);
+        return rule;
+      },
+      remove(rule) {
+        rules.delete(rule);
+        runsOf.delete(rule);
+        emit({ kind: 'changed', what: ['rules'] } as HomeLiveMessage);
+      },
     },
   };
 }

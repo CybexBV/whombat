@@ -95,6 +95,7 @@ import styles from './HomeSection.module.css';
 import { CheckNeededHere, TakeOverChecks } from './HomeTakeOver';
 import t from './HomeTakeOver.module.css';
 import { HomeWorkshopArea, RuleSkipped, RuleWorkshop, RunDeliveries, useWorkshopHere } from './HomeWorkshop';
+import { HomeWorkshopHelpers } from './HomeWorkshopHelpers';
 import { useHomeControls } from './homeControls';
 import {
   BackLink,
@@ -494,7 +495,7 @@ export function AutomationsTab({ w }: { w: Words }) {
           </div>
         </section>
       ))}
-      <HomeWorkshopArea />
+      <HomeWorkshopArea helpers={<HomeWorkshopHelpers />} />
       <ShadowLine text={homeRulesClosing(r.role, null, r.home, r.o)} icon={Info} />
     </>
   );
