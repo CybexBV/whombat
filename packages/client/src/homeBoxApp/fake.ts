@@ -546,6 +546,8 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
         }),
   });
   moving = migration;
+  const previewSources = new Map<string, { live: boolean; files: boolean }>();
+  let committedSources: { live: boolean; files: boolean } | undefined;
   const moveIn = createFakeMoveIn({
     now,
     emit,
@@ -553,8 +555,8 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
       const m = migration.migration();
       return {
         broughtIn: migration.snapshot().broughtIn,
-        live: m.homeAssistant !== null,
-        files: false,
+        live: committedSources?.live ?? m.homeAssistant !== null,
+        files: committedSources?.files ?? false,
         connected: m.homeAssistant !== null,
         paused: controlPaused || m.state === 'shadow',
         done: m.state === 'done',
@@ -884,14 +886,21 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
         if (reportedApi.minor >= HOME_MOVE_IN_MINOR && call === 'import.preview') {
           const from = (parsed.data as { from?: { kind: string; combineLive?: boolean } })?.from;
           const files = from?.kind === 'zip';
+          const live = !files || !!from?.combineLive;
+          previewSources.set((out.output as { preview: string }).preview, { live, files });
           return {
             ...(out.output as object),
             sources: {
-              live: !files || !!from?.combineLive,
+              live,
               files,
               fromFiles: files ? { yamlEntities: 3, starts: true } : null,
             },
           } as HomeCallOutput<N>;
+        }
+        if (call === 'import.commit') {
+          const id = (parsed.data as { preview: string }).preview;
+          committedSources = previewSources.get(id);
+          previewSources.clear();
         }
         // Its overview carries the devices' health too (2.8).
         return decorateHealth(call, (out as { output: unknown }).output) as HomeCallOutput<N>;

@@ -585,6 +585,10 @@ const READ_ONLY_FIRST: readonly MoveInReason[] = [
   'yaml_only',
 ];
 
+export function moveInReadOnlyReason(reasons: readonly MoveInReason[]) {
+  return READ_ONLY_FIRST.find((r) => reasons.includes(r)) ?? reasons[0];
+}
+
 /**
  * The note a tap that didn't simply go leaves (a toast): sent through Home Assistant without its confirmation, refused
  * and why, or only shown here and why. Null for any other press.
@@ -602,7 +606,7 @@ export function homeMoveInPressNote(
   if (press.state === 'refused' && 'why' in press) return w.tap.refused[press.why];
   if (press.state === 'read_only' && 'reasons' in press) {
     if (press.reasons.length === 0) return w.tap.unknown;
-    const reason = READ_ONLY_FIRST.find((r) => press.reasons.includes(r)) ?? press.reasons[0];
+    const reason = moveInReadOnlyReason(press.reasons);
     return fill(w.tap.readOnly, { name: press.name, why: reason ? w.status.reasons[reason] : '' }).trim();
   }
   return null;

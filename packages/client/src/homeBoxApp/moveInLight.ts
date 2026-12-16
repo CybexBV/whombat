@@ -1,7 +1,7 @@
 import { isMoveDashboardValue, type MoveInRow } from '@whombat/home-api/v2';
 import type { HomeViewOptions } from '../homeBox/when';
 import type { DashLightView } from './dashboards';
-import { homeMoveInRowView, homeMoveInTarget, homeMoveInWords } from './moveIn';
+import { homeMoveInRowView, homeMoveInTarget, homeMoveInWords, moveInReadOnlyReason } from './moveIn';
 
 /**
  * Resolve an individual imported light for display. Only the owner's filtered migration.status query supplies
@@ -19,6 +19,7 @@ export function homeMoveInLight(
   const w = homeMoveInWords(o.locale).status;
   const bound = row && (ref ? row.dashboardValues : row.native?.values)?.includes(light.key) ? row : null;
   const shown = bound ? homeMoveInRowView(bound, 'owner', o) : null;
+  const reason = bound && moveInReadOnlyReason(bound.reasons);
   const reading = bound?.reading?.reading;
   const level = reading?.kind === 'number' && reading.unit === '%' ? Math.round(reading.value) : null;
   const on = reading?.kind === 'on' ? reading.on : level !== null && level > 0;
@@ -37,6 +38,6 @@ export function homeMoveInLight(
       dim: target,
       dimmable: !!target,
     },
-    via: route ? w.control[route.via] : (shown?.reasons[0] ?? w.control.notNow),
+    via: route ? w.control[route.via] : reason ? w.reasons[reason] : w.control.notNow,
   };
 }

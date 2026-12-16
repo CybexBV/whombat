@@ -23,6 +23,7 @@ import {
   type DashClimateView,
   type DashLightView,
   type DashSectionView,
+  dashAllLights,
   dashChargerView,
   dashEnergyHours,
   dashEnergyView,
@@ -907,14 +908,16 @@ function AllLightsCard({
   const key = `all:${sectionKey}`;
   // Home's own lights only: one reached through Home Assistant is switched on its own card, one tap at a time.
   const own = all.lights.filter((l) => !viaHomeAssistant(ctx, l));
+  if (!own.length) return null;
+  const group = dashAllLights(own, ctx.o);
   const switches = own.filter((l) => dashLightToggle(l, true) !== null);
   const dims = own.flatMap((l) => (l.dim ? [l.dim] : []));
-  const on = all.on > 0;
+  const on = group.on > 0;
   return (
     <DashCard lit={on} style={{ padding: 14, gap: 4 }}>
       <LightHead
         name={w.all}
-        sub={all.sub}
+        sub={group.sub}
         on={on}
         label={w.all}
         disabled={ctx.still || switches.length === 0}
@@ -927,7 +930,7 @@ function AllLightsCard({
       />
       {dims.length > 0 ? (
         <DashDimmer
-          level={all.level ?? 0}
+          level={group.level ?? 0}
           on={on}
           label={w.brightness.replace('{name}', w.all)}
           disabled={ctx.still}

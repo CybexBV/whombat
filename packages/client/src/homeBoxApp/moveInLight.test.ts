@@ -30,6 +30,14 @@ describe('one imported light on the dashboard', () => {
     expect(homeMoveInLight(light, { ...connected, dashboardValues: undefined })?.light.dim).toBeNull();
     expect(homeMoveInLight({ ...light, key: 'native.on' }, undefined)).toBeNull();
   });
+  it('explains why switching is unavailable before identifying the route', () => {
+    const off = homeMoveInLight(light, {
+      ...connected,
+      controls: [],
+      reasons: ['through_home_assistant', 'compatibility_off'],
+    });
+    expect(off?.via).toMatch(/off/i);
+  });
   it('offers the owner an individual tap only when allowed, without adding it to room actions', () => {
     const shown = homeMoveInLight(light, connected);
     expect(shown?.light.state).toMatch(/40.*last read/i);

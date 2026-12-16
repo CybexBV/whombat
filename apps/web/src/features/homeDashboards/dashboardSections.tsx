@@ -18,6 +18,7 @@ import {
   type DashClimateView,
   type DashLightView,
   type DashSectionView,
+  dashAllLights,
   dashLightToggle,
   type HomeAppApi,
   type HomeDashboardWords,
@@ -716,16 +717,18 @@ function AllLightsCard({
   // A light that goes through Home Assistant while the home moves is switched on its own card only: All lights never
   // sends a batch of commands through Home Assistant.
   const own = all.lights.filter((l) => movedLight(ctx, l) === null);
+  if (!own.length) return null;
+  const group = dashAllLights(own, ctx.o);
   const switches = own.filter((l) => dashLightToggle(l, true) !== null);
   const dims = own.flatMap((l) => (l.dim ? [l.dim] : []));
-  const on = all.on > 0;
+  const on = group.on > 0;
   return (
     <div className={cx(s.allrow, on && s.lit)}>
       <div className={s.lhead}>
         <Aic icon={Lightbulb} size="sm" off={!on} accent={on ? 'chart2' : undefined} />
         <span className={s.tx}>
           <b>{w.all}</b>
-          <small>{all.sub}</small>
+          <small>{group.sub}</small>
         </span>
         <DashSwitch
           on={on}
@@ -742,7 +745,7 @@ function AllLightsCard({
       </div>
       {dims.length > 0 ? (
         <DashDimmer
-          level={all.level ?? 0}
+          level={group.level ?? 0}
           on={on}
           label={w.brightness.replace('{name}', w.all)}
           onSet={(level) =>

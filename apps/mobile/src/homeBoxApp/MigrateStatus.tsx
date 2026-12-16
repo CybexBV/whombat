@@ -10,6 +10,7 @@ import {
   type HomeMoveInAction,
   type HomeMoveInRowView,
   homeMigrateProblemText,
+  homeMoveInCompatibilityView,
   homeMoveInStatusView,
   homeMoveInStops,
   homeMoveInWords,
@@ -48,6 +49,25 @@ const OWN_ACTIONS = new Set<HomeMoveInAction['kind']>([
   'replace',
   'connector',
 ]);
+
+export function StartCompatibility({ ctx }: { ctx: MoveCtx }) {
+  const { here, o } = ctx;
+  const status = useHomeMoveInStatus(here.app, {}, here.role === 'owner');
+  const compat = useHomeMoveInCompatibility(here.app);
+  const [asking, setAsking] = useState(false);
+  const current = status.data?.pages[0]?.compatibility;
+  if (!current || here.role !== 'owner' || (!current.available && !current.enabled)) return null;
+  return (
+    <Compatibility
+      view={homeMoveInCompatibilityView(current, here.role, o)}
+      asking={asking}
+      busy={compat.isPending}
+      problem={compat.isError ? homeMigrateProblemText(compat.error, o) : null}
+      onAsk={setAsking}
+      onSet={(on) => compat.mutate(on, { onSuccess: () => setAsking(false) })}
+    />
+  );
+}
 
 export function StatusScreen({
   ctx,

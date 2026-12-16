@@ -34,6 +34,7 @@ import { ArrowLeftRight, Check, LayoutGrid, ListChecks, ShieldCheck, Sparkle } f
 import { Button } from '../ui/primitives';
 import { RadioCards } from '../ui/radioCards';
 import { switchColors } from '../ui/switchColors';
+import { StartCompatibility } from './MigrateStatus';
 import { MoveAsk } from './MoveQuestion';
 import { Kicker, type MoveCtx, MoveFrame, MoveTitle } from './migrateFrame';
 import { MoveChip } from './migrateParts';
@@ -472,6 +473,7 @@ function StartsDone({
           }}
         />
       ) : null}
+      {openId ? <StartCompatibility ctx={ctx} /> : null}
       {ai ? (
         <HomeCard>
           <View style={{ padding: 16, gap: 12 }} testID="home-move-in-improve">

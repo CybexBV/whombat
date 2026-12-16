@@ -8,6 +8,7 @@
 
 import {
   type DashboardView,
+  dashAllLights,
   dashPage,
   dashSections,
   homeAppApi,
@@ -177,7 +178,7 @@ describe.each<Theme>(['light', 'dark'])('A light through Home Assistant on a das
     try {
       // Off until the owner switches it on: shown with how it goes, its two buttons greyed.
       await until(screen, () => ids(screen).includes(`dash-move-via-${LAMP}`));
-      expect(screen.texts()).toContain(MW.status.reasons.through_home_assistant);
+      expect(screen.texts()).toContain(MW.status.reasons.compatibility_off);
       expect(button(screen, `dash-move-on-${LAMP}`)?.props.disabled).toBe(true);
       expect(button(screen, `dash-move-off-${LAMP}`)?.props.disabled).toBe(true);
       // Home's own lamp keeps its card.
@@ -308,6 +309,9 @@ describe('All lights while the home moves', () => {
     const sections = dashSections({ view, page, homeLights: null, o });
     const screen = await renderOnPhone(<DashSections sections={sections} ctx={ctx} />);
     expect(ids(screen)).toContain('dash-move-via-hall-dimmer.on-2');
+    const section = sections[0];
+    if (section?.kind !== 'lights') throw new Error('no lights');
+    expect(screen.texts()).toContain(dashAllLights(section.lights.slice(0, 1), o).sub);
     const all = screen.all('Pressable').find((n) => n.props.accessibilityLabel === W.room.all);
     if (!all) throw new Error('no All lights');
     await act(async () => all.props.onPress?.({}));

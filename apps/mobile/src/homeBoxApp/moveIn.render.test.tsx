@@ -253,6 +253,9 @@ describe.each<Theme>(['light', 'dark'])('The familiar move-in on the phone, %s',
       await until(screen, () => screen.buttons().some((b) => /^Bring in \d+ devices?$/.test(b.label)));
       await press(screen, (l) => /^Bring in \d+ devices?$/.test(l));
 
+      expect(await fake.session.call('migration.status', {})).toMatchObject({
+        broughtIn: { live: true, files: true },
+      });
       // Straight on to the start screens, before rooms and devices are checked: familiar is recommended.
       await until(screen, () => screen.texts().includes(MW.starts.layout.title));
       expect(fake.migration.migration().state).not.toBe('bring_in');
@@ -286,6 +289,7 @@ describe.each<Theme>(['light', 'dark'])('The familiar move-in on the phone, %s',
         screen.buttons().some((b) => b.label.startsWith('Open ') && b.label.endsWith(' now')),
       );
       expect(hasId(screen, 'home-move-in-starts-done')).toBe(true);
+      await until(screen, () => hasId(screen, 'home-move-in-compatibility'));
       nav.navigate.mockClear();
       await press(screen, (l) => l.startsWith('Open ') && l.endsWith(' now'));
       expect(nav.navigate).toHaveBeenCalledWith(
