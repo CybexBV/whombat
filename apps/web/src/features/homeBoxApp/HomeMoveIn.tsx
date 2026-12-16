@@ -38,6 +38,7 @@ import type { HomeBoxHere } from './context';
 import m from './HomeMigrate.module.css';
 import { Chip, type Ctx, StepsHead } from './HomeMigrateBits';
 import x from './HomeMoveIn.module.css';
+import { StartCompatibility } from './HomeMoveInStatus';
 import { MoveAsk } from './MoveQuestion';
 
 /* Where Bring in reads ------------------------------------------------------------------------------------------- */
@@ -631,6 +632,12 @@ function StartsDone({
             <p className={x.note}>{t('hmi.starts.openNowLine')}</p>
           </section>
         ) : null}
+        {!shown && start ? (
+          <Link to={here.base as never} className={cx(m.btn, m.sm, m.pri)} data-home-move-in-open={start}>
+            {t('hmi.starts.openNow')}
+          </Link>
+        ) : null}
+        {shown || start ? <StartCompatibility ctx={ctx} /> : null}
         {improve ? (
           <p className={m.rnote} data-home-move-in-ai-next="">
             <Icon icon={Sparkle} size={15} />

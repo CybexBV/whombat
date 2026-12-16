@@ -12,6 +12,7 @@ import {
   type HomeMoveInRowView,
   type HomeMoveInStatusView,
   homeAppErrorText,
+  homeMoveInCompatibilityView,
   homeMoveInStatusView,
   homeMoveInWords,
 } from '@whombat/client/home-box-app';
@@ -259,6 +260,22 @@ function Readiness({ view, onAct }: { view: HomeMoveInStatusView; onAct: (a: Hom
         </div>
       ))}
     </section>
+  );
+}
+
+// Offer the same explicit opt-in beside the newly copied start, before technical review.
+export function StartCompatibility({ ctx }: { ctx: Ctx }) {
+  const [asking, setAsking] = useState(false);
+  const status = useHomeMoveInStatus(ctx.here.app, {}, ctx.here.role === 'owner');
+  const current = status.data?.pages[0]?.compatibility;
+  if (!current || ctx.here.role !== 'owner' || (!current.available && !current.enabled)) return null;
+  return (
+    <Compatibility
+      ctx={ctx}
+      view={homeMoveInCompatibilityView(current, ctx.here.role, ctx.o)}
+      asking={asking}
+      onAsk={setAsking}
+    />
   );
 }
 
