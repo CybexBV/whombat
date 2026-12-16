@@ -305,6 +305,7 @@ function Migrate({
   if (screen === 'shadow')
     return moveIn ? (
       <MoveInShadowScreen
+        shadow={data.shadow}
         ctx={ctx}
         onTakeOver={() => setTakeOver(true)}
         onSort={() => onSort(true)}
@@ -972,7 +973,11 @@ function RoomsStep({ ctx, onSort, links }: { ctx: MoveCtx; onSort: () => void; l
       </HomeCard>
       {match ? (
         <HomeCard>
-          <HomeCardHead icon={GitCompareArrows} title={w.rooms.match} sub={w.rooms.matchSub} />
+          <HomeCardHead
+            icon={GitCompareArrows}
+            title={w.rooms.match}
+            sub={here.state.phase === 'open' && homeMoveInSpoken(here.state.api) ? null : w.rooms.matchSub}
+          />
           <View
             style={{
               flexDirection: 'row',
@@ -1226,7 +1231,7 @@ function ChooseStep({
         >
           <TriangleAlert size={15} color={theme.colors.warnText} strokeWidth={2} style={{ marginTop: 3 }} />
           <Text size={14} lh={1.5} color={theme.colors.ink2} style={{ flex: 1 }}>
-            {w.choose.takeWarn}
+            {moveIn ? t('homeMoveIn.choose.takeWarn') : w.choose.takeWarn}
           </Text>
         </View>
         <Button

@@ -17,6 +17,7 @@ import {
   homeMigrateHandBackRows,
   homeMigrateProblemText,
   homeMigrateShadowView,
+  homeMigrateStopped,
   homeMigrateTakeOverView,
   homeMoveAiOffer,
   type Migration,
@@ -322,11 +323,7 @@ export function MoveInShadowScreen({
   const ai = useHomeMoveAi(here.app, !!ctx.sort);
   const proposals = useHomeMoveAiProposals(here.app, !!ctx.sort && ai.data?.state === 'ready');
   const offer = ctx.sort ? homeMoveAiOffer(ai.data, proposals.data, o) : null;
-  // The tries the pause stopped, in the move's own words: the sentence after the older line it shares.
-  const proof = homeMigrateShadowView(mig, null, null, o)?.nothingSent ?? '';
-  const stopped = proof.startsWith(w.shadow.nothingSentLine)
-    ? proof.slice(w.shadow.nothingSentLine.length).trim()
-    : '';
+  const stopped = homeMigrateStopped(mig.shadow, o);
   return (
     <div data-home-migrate-screen="shadow" data-home-migrate-shadow="paused">
       <p className={m.kick}>

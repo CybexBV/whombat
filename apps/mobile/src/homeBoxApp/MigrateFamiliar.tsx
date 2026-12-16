@@ -10,10 +10,12 @@ import {
   fillWords,
   type HomeMoveInLayout,
   type HomeMoveInStartsResult,
+  homeMigrateStopped,
   homeMoveAiOffer,
   homeMoveInStartsDone,
   homeMoveInStartsView,
   homeMoveInWords,
+  type Migration,
 } from '@whombat/client/home-box-app';
 import {
   useHomeDashboard,
@@ -530,12 +532,14 @@ export function MoveInLinks({ onStarts, onStatus }: { onStarts: () => void; onSt
  */
 export function MoveInShadowScreen({
   ctx,
+  shadow,
   onTakeOver,
   onSort,
   onStarts,
   onStatus,
 }: {
   ctx: MoveCtx;
+  shadow: Migration['shadow'];
   onTakeOver: () => void;
   onSort: () => void;
   onStarts: () => void;
@@ -543,6 +547,7 @@ export function MoveInShadowScreen({
 }) {
   const { here, o, w } = ctx;
   const theme = useTheme();
+  const stopped = homeMigrateStopped(shadow, o);
   const { t } = useMobileT();
   const ai = useHomeMoveAi(here.app, !!ctx.sort);
   const proposals = useHomeMoveAiProposals(here.app, !!ctx.sort && ai.data?.state === 'ready');
@@ -601,6 +606,7 @@ export function MoveInShadowScreen({
             </Text>
             <Text size={14} lh={1.5} color={theme.colors.ink2}>
               {t('homeMoveIn.shadow.nothing')}
+              {stopped ? ` ${stopped}` : ''}
             </Text>
           </View>
         </View>

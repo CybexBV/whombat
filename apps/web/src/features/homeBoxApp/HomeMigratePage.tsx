@@ -115,6 +115,7 @@ import {
   type MoveInSource,
   MoveInSources,
   MoveInStarts,
+  sameSource,
   useMoveInFolder,
 } from './HomeMoveIn';
 import x from './HomeMoveIn.module.css';
@@ -170,6 +171,10 @@ function Migrate({ here }: { here: HomeBoxHere }) {
   const sort = can && spoken && homeMoveAiShown(here.version, here.role);
   // Take over chosen on step 4, now in Shadow, or on Home's card: its steps show before control is Home's.
   const [takeOver, setTakeOver] = useState(search.take === true);
+  // A readiness action changes the query on this already mounted route.
+  useEffect(() => {
+    if (search.take) setTakeOver(true);
+  }, [search.take]);
   const later = () => void navigate({ to: here.base as never });
   const ctx: Ctx = { here, home, o, w, later, sort };
   const picked = () =>
@@ -932,7 +937,7 @@ function BringInStep({
           },
         );
   const bring = () => {
-    if (!shown) return;
+    if (!shown || !sameSource(pick, from)) return;
     if (!view?.submit) return next();
     commit.mutate(shown.preview as Parameters<typeof commit.mutate>[0], {
       onSuccess: next,
@@ -1051,6 +1056,7 @@ function BringInStep({
         }
         note={view ? (view.submit ? view.until : view.nothingNew) : null}
         busy={commit.isPending || set.isPending}
+        disabled={!sameSource(pick, from)}
         {...(again ? { onBack: again.back } : {})}
       />
     </div>
@@ -1296,7 +1302,7 @@ function RoomsStep({ ctx, onSort, onDone }: { ctx: Ctx; onSort: () => void; onDo
                   </span>
                   <div>
                     <h3>{w.rooms.match}</h3>
-                    <small>{w.rooms.matchSub}</small>
+                    {homeMoveInSpoken(here.version) ? null : <small>{w.rooms.matchSub}</small>}
                   </div>
                 </div>
                 <div className={m.mstat}>

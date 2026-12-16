@@ -45,6 +45,8 @@ export const HOME_MOVE_IN_EN = {
     'While Home listens, it sends nothing, and switching lights through Home Assistant waits too.',
   'homeMoveIn.choose.shadowText':
     'Home Assistant keeps running your home. Control stays paused, so Home sends nothing. There’s no score and no waiting period.',
+  'homeMoveIn.choose.takeWarn':
+    'From the first step Home switches your devices itself. Look first at what still needs Home Assistant.',
   'homeMoveIn.choose.s3': 'Take over whenever you’re ready',
   'homeMoveIn.choose.s4': 'See at any time what still needs Home Assistant',
   'homeMoveIn.status.reading': 'Reading where everything stands…',
@@ -99,6 +101,8 @@ export const HOME_MOVE_IN_NL: Record<keyof typeof HOME_MOVE_IN_EN, MessageValue>
     'Zolang Thuis meekijkt, stuurt het niets, en lampen schakelen via Home Assistant wacht ook.',
   'homeMoveIn.choose.shadowText':
     'Home Assistant blijft je huis regelen. Bediening blijft gepauzeerd, dus Thuis stuurt niets. Er is geen score en geen wachttijd.',
+  'homeMoveIn.choose.takeWarn':
+    'Vanaf de eerste stap schakelt Thuis je apparaten zelf. Kijk eerst wat Home Assistant nog nodig heeft.',
   'homeMoveIn.choose.s3': 'Neem over wanneer je er klaar voor bent',
   'homeMoveIn.choose.s4': 'Zie altijd wat Home Assistant nog nodig heeft',
   'homeMoveIn.status.reading': 'Lezen hoe alles ervoor staat…',

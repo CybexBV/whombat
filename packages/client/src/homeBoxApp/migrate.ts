@@ -752,6 +752,13 @@ function weekday(day: string, o: HomeViewOptions): string {
   return `${wd} ${date.getUTCDate()}`;
 }
 
+export function homeMigrateStopped(shadow: Migration['shadow'], o: HomeViewOptions = {}): string | null {
+  const refused = shadow?.refused;
+  return refused && refused.count > 0
+    ? words(o).shadow.refused(refused.count, { who: refusedWho(refused.latest, o) })
+    : null;
+}
+
 function refusedWho(
   latest: NonNullable<Migration['shadow']>['refused']['latest'],
   o: HomeViewOptions,
@@ -885,10 +892,7 @@ export function homeMigrateShadowView(
     days: week ? homeMigrateDaysView(week, o) : [],
     ready: offer && from && to ? { title: w.ready, line: fill(w.readyLine, { from, to }) } : null,
     takeNow: !offer,
-    nothingSent:
-      s.refused.count > 0
-        ? `${w.nothingSentLine} ${w.refused(s.refused.count, { who: refusedWho(s.refused.latest, o) })}`
-        : w.nothingSentLine,
+    nothingSent: [w.nothingSentLine, homeMigrateStopped(s, o)].filter(Boolean).join(' '),
     haState: conn
       ? {
           tone: conn.state === 'ok' ? 'ok' : 'warn',
