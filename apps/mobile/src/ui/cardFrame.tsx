@@ -1,12 +1,12 @@
 /**
  * The one layout of a card in a thread on the phone (docs/decisions/chat-threads-cards.md), drawn from the shared head
  * (`cardFrame.ts` in `@whombat/client`) so the web says the same: a status line (a mark, the status word, what kind of
- * card, its time), a plain title, a result in words, one sentence, what always shows (a checklist, a run's bar), the main
+ * card, its time), a plain title, a result in words, one sentence, what always shows (a run's bar), the main
  * button and at most two others in a fixed place, then the long part folded under “Show more” (it opens the same card in
  * place) and every technical word under one Details.
  */
-import { type CardFrame, type CardMark, cardFrameWords, movedCardWords } from '@whombat/client';
-import { createContext, type ReactNode, useContext, useState } from 'react';
+import { type CardFrame, type CardMark, cardFrameWords } from '@whombat/client';
+import { type ReactNode, useState } from 'react';
 import { Platform, View } from 'react-native';
 import Svg, { Circle, Path, Rect } from 'react-native-svg';
 import type { CardHeadModel } from '../data/messages';
@@ -91,31 +91,8 @@ function wordColor(theme: ReturnType<typeof useTheme>, mark: CardMark): string {
 }
 
 /** “● Waiting for you · Tasks         11:21”. */
-/**
- * A card shown as it was earlier on a message (Whombat card-moves.md): its status says so, and its buttons,
- * Details and quiet actions don't show; the row also takes touches and screen readers away from it, so nothing in it
- * acts on the live card.
- */
-export const CardStillContext = createContext(false);
-
 export function CardStatusLine({ head }: { head: CardHead }) {
-  const { rawLocale } = useI18n();
-  const movedCardWordsHere = movedCardWords(rawLocale);
   const theme = useTheme();
-  if (useContext(CardStillContext))
-    return (
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-        <Text size={12.5} weight={500} color={theme.colors.ink2} style={{ flexShrink: 1 }}>
-          {movedCardWordsHere.earlierWord}
-          <Text size={12.5} color={theme.colors.mut}>{` · ${head.kind}`}</Text>
-        </Text>
-        {head.time ? (
-          <Text size={11.5} mono color={theme.colors.mut} style={{ marginLeft: 'auto' }}>
-            {head.time}
-          </Text>
-        ) : null}
-      </View>
-    );
   return (
     <View
       accessible
@@ -236,18 +213,6 @@ export function CardDisclosure({
   );
 }
 
-/** A short heading inside a card's Details (“The answers”, “The plan”). */
-export function CardSection({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <View style={{ gap: 6 }}>
-      <Text size={14} weight={600} accessibilityRole="header">
-        {title}
-      </Text>
-      {children}
-    </View>
-  );
-}
-
 /** Words that may hold markdown: rendered, never with raw `**`. */
 export function CardRich({
   text,
@@ -274,34 +239,23 @@ export function CardRich({
   );
 }
 
-export function CardFrameView({
+/** The frame every card in the one layout shares (`SummaryFrame` fills it for a plan or a run). */
+function CardFrameView({
   head,
   callout = null,
   children,
-  buttons: ownButtons,
+  buttons,
   fold,
-  details: ownDetailsPart,
-  detailsOpen,
-  detailsToggle = true,
-  onDetailsOpen,
-  footer: ownFooter,
-  corner: ownCorner = null,
+  details,
+  corner = null,
   loud = false,
-  underTitle = null,
-  endAction: ownEndAction = null,
 }: {
   head: CardHead;
-  /** Right under the title (a council's five steps). */
-  underTitle?: ReactNode;
-  /**
-   * A quiet action at the bottom right, level with Details (a live card's Stop): rare, so never the first thing to tap.
-   */
-  endAction?: ReactNode;
   /** Beside the status line, at its end (a card opened from its line: “Hide card”). */
   corner?: ReactNode;
   /** The step a plan names (“Current step” · its title), shown where the card is open. */
   callout?: { label: string; text: string } | null;
-  /** What always shows under the sentence (a checklist, a run's bar, the tasks at work). */
+  /** What always shows under the sentence (a run's bar). */
   children?: ReactNode;
   /** The buttons in their fixed place (`CardButtons`). */
   buttons?: ReactNode;
@@ -309,52 +263,24 @@ export function CardFrameView({
   fold?: ReactNode;
   /** Every technical word, under one Details. */
   details?: ReactNode;
-  /** Details' state when the card's main button opens it (“Read the answers”); else its own. */
-  detailsOpen?: boolean;
-  /** False: the main button is Details' only way open and shut (a finished council's “Read the answers”). */
-  detailsToggle?: boolean;
-  onDetailsOpen?: (open: boolean) => void;
-  /** A quiet line under the buttons. */
-  footer?: ReactNode;
   /** It waits for the person: a stronger frame. */
   loud?: boolean;
 }) {
   const { rawLocale } = useI18n();
   const cardFrameWordsHere = cardFrameWords(rawLocale);
   const theme = useTheme();
-  // The card as it was earlier: what it said, without anything to press.
-  const still = useContext(CardStillContext);
-  const buttons = still ? null : ownButtons;
-  const details = still ? null : ownDetailsPart;
-  const footer = still ? null : ownFooter;
-  const endAction = still ? null : ownEndAction;
-  const corner = still ? null : ownCorner;
   const [unfolded, setUnfolded] = useState(false);
-  const [ownDetails, setOwnDetails] = useState(false);
-  const showDetails = detailsOpen ?? ownDetails;
-  const toggleDetails = () => {
-    const next = !showDetails;
-    if (onDetailsOpen) onDetailsOpen(next);
-    else setOwnDetails(next);
-  };
-  const disclosure =
-    details && detailsToggle ? (
-      <CardDisclosure label={cardFrameWordsHere.details} open={showDetails} onPress={toggleDetails} />
-    ) : null;
-  const detailsPart =
-    details || endAction ? (
-      <View style={{ gap: 8 }}>
-        {endAction ? (
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-            <View style={{ flex: 1 }}>{disclosure}</View>
-            {endAction}
-          </View>
-        ) : (
-          disclosure
-        )}
-        {details && showDetails ? <View style={{ gap: 12 }}>{details}</View> : null}
-      </View>
-    ) : null;
+  const [showDetails, setShowDetails] = useState(false);
+  const detailsPart = details ? (
+    <View style={{ gap: 8 }}>
+      <CardDisclosure
+        label={cardFrameWordsHere.details}
+        open={showDetails}
+        onPress={() => setShowDetails((o) => !o)}
+      />
+      {showDetails ? <View style={{ gap: 12 }}>{details}</View> : null}
+    </View>
+  ) : null;
   const foldable = fold !== undefined && fold !== null && fold !== false;
   return (
     <View
@@ -362,10 +288,9 @@ export function CardFrameView({
         alignSelf: 'stretch',
         gap: 10,
         borderRadius: theme.radii.card,
-        borderWidth: loud && !still ? 1.5 : 1,
-        borderStyle: still ? 'dashed' : 'solid',
-        borderColor: loud && !still ? theme.colors.warn : theme.colors.line,
-        backgroundColor: still ? 'transparent' : theme.colors.sf,
+        borderWidth: loud ? 1.5 : 1,
+        borderColor: loud ? theme.colors.warn : theme.colors.line,
+        backgroundColor: theme.colors.sf,
         paddingVertical: 14,
         paddingHorizontal: 16,
       }}
@@ -384,12 +309,6 @@ export function CardFrameView({
         <Text size={18} weight={600} lh={1.3} tracking={-0.01} accessibilityRole="header">
           {head.title}
         </Text>
-        {head.changed ? (
-          <Text size={13.5} lh={1.4} color={theme.colors.ink2}>
-            {head.changed}
-          </Text>
-        ) : null}
-        {underTitle}
         {head.headline ? (
           <Text size={16} weight={600} lh={1.35}>
             {head.headline}
@@ -399,10 +318,7 @@ export function CardFrameView({
       </View>
       {children}
       {buttons}
-      {footer}
-      {foldable && still ? (
-        <View style={{ gap: 12 }}>{fold}</View>
-      ) : foldable ? (
+      {foldable ? (
         <View style={{ gap: 10 }}>
           <CardDisclosure
             label={unfolded ? cardFrameWordsHere.showLess : cardFrameWordsHere.showMore}

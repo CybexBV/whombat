@@ -5,7 +5,6 @@
 import type { Message, MessageCard, Run } from '@whombat/core';
 import { approval, dusty, mara, run } from '@whombat/fixtures';
 import { describe, expect, it } from 'vitest';
-import { codeProjectPlan } from '../fixtures/code';
 import { worldContext } from '../test/world';
 import { cardSummary, chatItems, settledLine } from './messages';
 
@@ -155,27 +154,5 @@ describe('what a run did, inside it (AP-732)', () => {
       ['m3', true],
       ['m4', true],
     ]);
-  });
-});
-
-describe('a software project’s plan in the chat (projects.md)', () => {
-  // Every step done: a plain plan settles into its line, a project's stays its own card, its start and its end.
-  const project = codeProjectPlan(Date.parse('2026-09-23T09:00:00.000Z'), 'bur_burrow-hq', 'cnv_dm-dusty');
-  const done = { ...project, steps: project.steps.map((x) => ({ ...x, state: 'done' as const })) };
-  const { project: _, ...plain } = done;
-
-  it('stays the project’s card, never the plan card’s live head', () => {
-    const [item] = chatItems([msg('m1', { kind: 'plan', plan: done })], ctx, { authors: true });
-    expect(item?.display).toBe('full');
-    expect(item?.card?.project?.title).toBe(project.title);
-    expect(item?.card?.planId).toBe(project.id);
-    expect(item?.card?.head).toBeUndefined();
-  });
-
-  it('leaves a plan without its project as it was', () => {
-    const [item] = chatItems([msg('m1', { kind: 'plan', plan: plain })], ctx, { authors: true });
-    expect(item?.display).toBe('line');
-    expect(item?.card?.project).toBeUndefined();
-    expect(item?.card?.head).toBeTruthy();
   });
 });

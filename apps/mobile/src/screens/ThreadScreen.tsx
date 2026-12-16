@@ -12,9 +12,7 @@
  *
  * A thread whose work the agent handed to T3 Code shows that job (docs/app/decisions/job-view.md): the stage track
  * folded under the header, and at the thread's end the job's parts (the receipt, a question's options, the plan, the
- * changes, the checks, the field that steers it). An ended job keeps its receipt while the Whombat still lists it. A
- * software project Whombat runs from the thread is pinned under the header instead (`ProjectWorkBar`), so the chat with
- * the assistant goes on with nothing between its last message and the reply box.
+ * changes, the checks, the field that steers it). An ended job keeps its receipt while the Whombat still lists it.
  */
 
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
@@ -25,7 +23,6 @@ import {
   jobPartsAfter,
   roomOfConversation,
   rootTitle,
-  threadProjects,
 } from '@whombat/client';
 import {
   useChannels,
@@ -33,7 +30,6 @@ import {
   useChatRooms,
   useChatThreads,
   useHandoffs,
-  useProjectWorks,
   useThread,
   useTyping,
 } from '@whombat/client/react';
@@ -69,7 +65,6 @@ import {
 } from '../ui/headers';
 import { JobPanel } from '../ui/job';
 import { ErrorState, SkeletonRows } from '../ui/primitives';
-import { ProjectWorkBar, useProjectPress } from '../ui/projectCard';
 import { SubjectChip } from '../ui/subjectChip';
 import { SettleButton, SettledThreadLine, ShareThreadButton } from '../ui/threadSettle';
 import { useWhombatName } from '../ui/whombatButton';
@@ -131,7 +126,7 @@ export function ThreadScreen({ route, navigation }: Props) {
         working: !!listed?.working || typing.length > 0,
         waiting: !!listed?.waiting,
         questionOnly: !!listed?.questionOnly,
-        // A council or a delegation at work from here too, as the server says (delegate.md).
+        // Work handed over from here that the server still counts as going on.
         handedOver: handedOver || !!listed?.handedOver,
       })
     : null;
@@ -169,18 +164,7 @@ export function ThreadScreen({ route, navigation }: Props) {
       ) : null,
     [jobHandoff, conversationId, slug, agent?.name, rawLocale],
   );
-  // A project Whombat runs from here: pinned under the header while it runs or is paused (projects.md), so nothing sits
-  // between the chat and the reply box.
-  const projects = useProjectWorks(slug, room ? conversationId : null);
-  // By the thread's root, as the web does: a thread opened from one of its replies shows its project too.
-  const projectsHere = useMemo(() => threadProjects(projects, rootId), [projects, rootId]);
-  // The cards' Pause and Carry on: the Whombat offers them only to the person the project is for.
-  const projectPress = useProjectPress(slug, conversationId);
   const threadWord = tMobile('screens2.thread.thread');
-  const openPlan = useCallback(
-    (planId: string) => navigation.navigate('Plan', { planId, back: threadWord }),
-    [navigation, threadWord],
-  );
   // Once the chat went on after the job ended, its parts stay where it finished (job-view.md AP-8945).
   const jobPanelAfter = useCallback(
     (rows: readonly { id: string; at: string }[]) =>
@@ -243,20 +227,6 @@ export function ThreadScreen({ route, navigation }: Props) {
           when={settledWhen(settled, now, timeZone, rawLocale)}
           onOpenAgain={() => settle({ rootId, room }, false)}
         />
-      ) : null}
-      {projectsHere.length ? (
-        <View testID="thread-projects" style={{ paddingHorizontal: 12, paddingTop: 8, gap: 8 }}>
-          {projectsHere.map((p) => (
-            <ProjectWorkBar
-              key={p.id}
-              work={p}
-              agent={agent?.name ?? null}
-              onOpenPlan={openPlan}
-              onPress={owner ? projectPress.press : null}
-              pressing={projectPress.pressing === p.id}
-            />
-          ))}
-        </View>
       ) : null}
       <ChatView
         conversationId={query.data.conversationId}

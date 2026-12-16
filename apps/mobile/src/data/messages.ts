@@ -12,7 +12,6 @@ import {
   approvalLine,
   assessmentLine,
   assessmentVerdict,
-  attachmentsBesideCard,
   type CardDisplay,
   type CardFrame,
   type CardMark,
@@ -22,23 +21,18 @@ import {
   decidedLine,
   decisionActionHints,
   deploySettledLine,
-  earlierCardLine,
-  earlierCardText,
   featureRequestLine,
   findMyWatchLine,
   foldIntoRuns,
   followsJobReport,
-  isProjectPlan,
   type LookPlanCardView,
   lastReplyLabel,
   lookPlanCardView,
   lookPlanLine,
   lookThreadHref,
-  type ProjectPlanCardView,
   planFocus,
   planFrame,
   planLine,
-  projectPlanCard,
   type ReportLine,
   type RunChips,
   type RunLineText,
@@ -125,8 +119,6 @@ import {
 import { mobileTranslator } from '../i18n/translate';
 import { type PlanCardView, planCardView, planDisplay, planSettledLine } from './automationPlan';
 import { type RanOnView, ranOnView } from './chatRuntime';
-import { type CouncilItem, councilItem } from './council';
-import { type DelegationItem, delegationItem } from './delegation';
 import { type FeatureRequestCardView, featureDeciderName, featureRequestItem } from './featureRequest';
 import { approvalContext, type ViewContext } from './people';
 import { type ReactionPill, reactionPills } from './reactions';
@@ -176,11 +168,6 @@ export interface CardSummary {
   /** A one-time Find My watch that still watches (findmy-watch.md): its Cancel. */
   findMyWatch?: { watchId: string } | null;
   thingWatch?: { watchId: string } | null;
-  /**
-   * A software project's plan (projects.md): its own card, the project's start and end, with Open project; never the
-   * plan card's live head.
-   */
-  project?: ProjectPlanCardView | null;
 }
 
 /** A card's head in the one layout, with its time in the person's zone and what folds under it. */
@@ -401,16 +388,6 @@ export function reportSummary(card: ReportCard, locale?: string): CardSummary {
   };
 }
 
-/** A card as it was on a message before it moved on: its folded line, and the card to open read-only. */
-export interface EarlierItem {
-  /** “Tasks · earlier version · 5 tasks”. */
-  line: string;
-  /** The copy read out for screen readers (`earlierCardText`). */
-  spoken: string | null;
-  council: CouncilItem | null;
-  delegation: DelegationItem | null;
-}
-
 export interface ChatItem {
   id: string;
   /**
@@ -466,31 +443,13 @@ export interface ChatItem {
    */
   featureRequest: FeatureRequestCardView | null;
   /**
-   * A council the agent leads (Whombat council.md CNL-40, CNL-42): always the whole card — live while its members work
-   * (their marks, states and scores, Go ahead on the plan, Stop), final under the agent's conclusion (the scores, the
-   * plan, the pictures of what changed). The message's words are the agent's latest thoughts, above it. Null on every
-   * other message.
-   */
-  council: CouncilItem | null;
-  /**
-   * Tasks the agent offers to hand to T3 Code (Whombat delegate.md): always the whole card — the checklist with Hand
-   * over while it waits for the person, then each task's progress until all of them ended. The message's words are the
-   * agent's intro, above it; its latest words show under it. Null on every other message.
-   */
-  delegation: DelegationItem | null;
-  /**
    * A question from Finance's To do the assistant asks the owner (Whombat finance.md, “The assistant”): drawn whole,
    * read live from To do by its key, with the documents it is about (`FinanceQuestionChatCard`). Null on every other
    * message.
    */
   financeQuestion: FinanceQuestionCard | null;
-  /**
-   * Its council or Tasks card as it was here, kept because the person talked after it (Whombat card-moves.md):
-   * one folded line that opens it read-only, with the link to the newest. Absent or null otherwise.
-   */
-  earlier?: EarlierItem | null;
   card: CardSummary | null;
-  /** Files on the message (docs/decisions/bp-attachments.md), without the ones a council card shows as its pictures. */
+  /** Files on the message (docs/decisions/bp-attachments.md). */
   attachments: Attachment[];
   /** Optimistic copy that has not reached the server yet. */
   sending: boolean;
@@ -593,33 +552,6 @@ export function flattenPages(pages: readonly MessagePage[] | undefined): Message
   return out;
 }
 
-/** The card as it was on this message, folded; null when it keeps none. */
-function earlierItem(m: Message, ctx: ViewContext): EarlierItem | null {
-  const card = m.earlierCard;
-  const line = earlierCardLine(m, [], ctx.locale);
-  if (!card || !line) return null;
-  const now = ctx.now.getTime();
-  return {
-    line,
-    spoken: earlierCardText(m, ctx.locale),
-    // A copy doesn't tick: nothing on it is at work now.
-    council: card.kind === 'council' ? { ...councilItem(card, [], now, ctx.locale), ticking: false } : null,
-    delegation:
-      card.kind === 'delegation'
-        ? {
-            ...delegationItem(
-              card,
-              [],
-              now,
-              ctx.people.agent?.name ?? ctx.people.name(m.authorId),
-              ctx.locale,
-            ),
-            ticking: false,
-          }
-        : null,
-  };
-}
-
 export function cardSummary(card: MessageCard | null, ctx: ViewContext): CardSummary | null {
   if (!card) return null;
   const { locale } = ctx;
@@ -627,17 +559,6 @@ export function cardSummary(card: MessageCard | null, ctx: ViewContext): CardSum
   const base = { kind: card.kind, tone: null, approvalNumber: null } as const;
   switch (card.kind) {
     case 'plan': {
-      if (isProjectPlan(card.plan)) {
-        const project = projectPlanCard(card.plan, ctx.locale);
-        return {
-          ...base,
-          label: project.kind,
-          title: project.title,
-          detail: project.goal,
-          planId: card.plan.id,
-          project,
-        };
-      }
       // Cancelled steps don't count (WS-02).
       const { done, total } = planProgress(card.plan);
       return {
@@ -861,7 +782,7 @@ export function cardSummary(card: MessageCard | null, ctx: ViewContext): CardSum
     // Shown whole (`ChatItem.lookPlan`, `ChatItem.featureRequest`).
     case 'look_plan':
     case 'feature_request':
-    // Shown whole (`ChatItem.council`, `ChatItem.delegation`).
+    // Retired cards (Whombat's own council, the Tasks checklist): the message's words alone.
     case 'council':
     case 'delegation':
     // Shown whole (`ChatItem.financeQuestion`).
@@ -1065,8 +986,6 @@ export function chatItems(
         automationPlan: null,
         lookPlan: null,
         featureRequest: null,
-        council: null,
-        delegation: null,
         financeQuestion: null,
         card: null,
         attachments: [],
@@ -1126,23 +1045,9 @@ export function chatItems(
           : null,
       lookPlan: m.card?.kind === 'look_plan' ? lookPlanItem(m.card, ctx.locale) : null,
       featureRequest: featureRequestItem(m.card, ctx.people, ctx.locale),
-      council:
-        m.card?.kind === 'council' ? councilItem(m.card, m.attachments, ctx.now.getTime(), ctx.locale) : null,
-      // A question a task asks the assistant reads “Asked Dusty”: the assistant is the card's author.
-      delegation:
-        m.card?.kind === 'delegation'
-          ? delegationItem(
-              m.card,
-              m.attachments,
-              ctx.now.getTime(),
-              ctx.people.agent?.name ?? ctx.people.name(m.authorId),
-              ctx.locale,
-            )
-          : null,
       financeQuestion: m.card?.kind === 'finance_question' ? m.card : null,
-      earlier: earlierItem(m, ctx),
       card: cardSummary(m.card, ctx),
-      attachments: ownAttachments(m),
+      attachments: m.attachments,
       sending: m.id.startsWith('msg_local-'),
       replies,
       replyHeads,
@@ -1165,22 +1070,9 @@ export function chatItems(
   }
 }
 
-/**
- * A message's files for its own row: a council's pictures and a delegation task's show in the card, not
- * a second time.
- */
-function ownAttachments(m: Message): Attachment[] {
-  return attachmentsBesideCard(m.attachments, m.card) as Attachment[];
-}
-
-/**
- * How a message's card shows here: a report is whole in its thread (RR-07), a project's plan always as its card, a plan
- * by its own rule.
- */
+/** How a message's card shows here: a report is whole in its thread (RR-07), a plan by its own rule. */
 function cardDisplayHere(card: MessageCard, inThread: boolean): CardDisplay {
   if (card.kind === 'report' && inThread) return 'full';
-  // A project's card marks its start and its end: it stays a card once its steps are done.
-  if (card.kind === 'plan' && isProjectPlan(card.plan)) return 'full';
   if (card.kind === 'automation_plan') return planDisplay(card);
   return cardDisplay(card);
 }

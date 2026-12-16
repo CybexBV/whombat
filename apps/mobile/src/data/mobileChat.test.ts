@@ -7,7 +7,6 @@ import { defaultCrypto } from '@libp2p/noise/crypto';
 import type { DeployCard, Message, ThreadView } from '@whombat/core';
 import { DM_DUSTY_MESSAGES, dusty, mara, SEED_NOW } from '@whombat/fixtures';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { DELEGATION_ID, delegationThread } from '../fixtures/delegation';
 import { appUrlForPath, routeForLink, urlTarget } from '../navigation/routes';
 import { deferred } from '../test/deferred';
 import { worldContext } from '../test/world';
@@ -32,7 +31,7 @@ import {
   setShareFileCleaner,
   wipeShares,
 } from './shareInbox';
-import { keepSameLinks, movedCardLinks, THREAD_PAGE_SIZE, threadMessages, threadQuery } from './threadPages';
+import { THREAD_PAGE_SIZE, threadMessages, threadQuery } from './threadPages';
 import { offersStop, stopConfirm } from './turns';
 
 const ctx = worldContext();
@@ -192,47 +191,6 @@ describe('opening at a message (MX-03)', () => {
       conversationId: 'cnv_1',
       anchor: 'msg_9',
     });
-  });
-});
-
-describe('a moved card’s link in a thread (card-moves.md CM-07)', () => {
-  const card = delegationThread(SEED_NOW.getTime(), 'working').reply.card;
-  const intro = msg('msg_intro', {
-    authorId: dusty.id,
-    threadRootId: 'msg_root' as Message['threadRootId'],
-    movedCard: { kind: 'delegation', id: DELEGATION_ID },
-  });
-  const moved = msg('msg_card', {
-    authorId: dusty.id,
-    threadRootId: 'msg_root' as Message['threadRootId'],
-    card,
-  });
-  const thread = [msg('msg_root'), intro, msg('msg_reply'), moved];
-
-  it('goes from the message the card left to the message that holds it now, which the anchor then finds', () => {
-    const links = movedCardLinks(thread);
-    expect([...links.keys()]).toEqual(['msg_intro']);
-    const link = links.get('msg_intro');
-    expect(link?.targetId).toBe('msg_card');
-    expect(link?.label).toContain('Tasks');
-    const items = chatItems(thread, ctx, { authors: true });
-    expect(
-      anchorStep({ anchor: link?.targetId ?? '', items, hasMore: false, loading: false, pagesLoaded: 1 }),
-    ).toMatchObject({ kind: 'show', id: 'msg_card' });
-  });
-
-  it('draws nothing when the card is not in the thread as loaded, or is another kind of card', () => {
-    expect(movedCardLinks([msg('msg_root'), intro]).size).toBe(0);
-    const other = msg('msg_other', { movedCard: { kind: 'council', id: DELEGATION_ID } });
-    expect(movedCardLinks([other, moved]).size).toBe(0);
-  });
-
-  it('keeps the same links when a new message changes nothing about them', () => {
-    const first = movedCardLinks(thread);
-    const again = keepSameLinks(first, movedCardLinks([...thread, msg('msg_new')]));
-    expect(again).toBe(first);
-    const fewer = keepSameLinks(first, movedCardLinks([msg('msg_root')]));
-    expect(fewer.size).toBe(0);
   });
 });
 

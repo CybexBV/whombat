@@ -28,9 +28,8 @@
  * `chats.renameThread` keeps the name Mara gives one (`thread.titled` to her) and `chats.retitleThread` answers that
  * the title still fits.
  *
- * With `code` (`EXPO_PUBLIC_WHOMBAT_CODE=1`) Mara's software work (`code.ts`) is in Chat's threads too: their rows'
- * work line (a council's round, a checklist's tasks) and `conversations.handoffs`, what T3 Code does for them, which
- * the job view in their threads draws. `chats.place`, which an older app may still call, answers the thread as it is.
+ * With `code` (`EXPO_PUBLIC_WHOMBAT_CODE=1`) Mara's software work (`code.ts`) is in Chat's threads too, with
+ * `conversations.handoffs`, what T3 Code does for them, which the job view in their threads draws. `chats.place`, which an older app may still call, answers the thread as it is.
  * With `watches` (`EXPO_PUBLIC_WHOMBAT_WATCHES=1`, findmy-watch.md) two one-time Find My watches are in Chat, each in a
  * thread of Mara's ask: Noor Visser leaving Keizersgracht, still watching with Cancel (`connections.findMyWatchCancel`
  * turns it cancelled on its message, `message.updated`), and Ruben Dekker arriving at Home, which happened. Made-up
@@ -56,7 +55,6 @@ import {
   type Conversation,
   type ConversationDetail,
   type ConversationSummary,
-  type DelegationAiChoice,
   type DelegationModelsResponse,
   type DeviceSkillCard,
   type FeatureDecisionChoice,
@@ -72,16 +70,13 @@ import {
   type JobAnswersBody,
   type LocalModelView,
   type Message,
-  type Plan,
   type Preferences,
-  type ProjectWork,
   type RealtimeEvent,
   signedReply,
   type TaskCard,
   type ThingWatchView,
   type ThreadSettle,
   type ThreadTitle,
-  type ThreadWork,
   taskCardLine,
   thingWatchStartText,
   VAULT_BLANKED,
@@ -90,7 +85,6 @@ import { groupEntryKey } from '@whombat/core/finance';
 import { vaultAskCard, vaultAskLockedLabel } from '@whombat/core/vault';
 import {
   at,
-  BURROW_ID,
   deployApproval,
   JOB_RESULT_REPORT,
   jobQueueFixture,
@@ -98,14 +92,7 @@ import {
   mara,
 } from '@whombat/fixtures';
 import { createChatRuntimeFixtures, DEMO_RAN_ON } from './chatRuntime';
-import { CODE_RESULT_MESSAGE, codeProjectPlan, codeThreads } from './code';
-import { councilPress, councilThreads } from './council';
-import {
-  type DelegationFixtureStage,
-  type DelegationPress,
-  delegationPress,
-  delegationThread,
-} from './delegation';
+import { CODE_RESULT_MESSAGE, codeThreads } from './code';
 import { DEMO_ADDRESSEE_GROUP } from './finance';
 import { jobOf } from './jobs';
 import type { LookThreadSeed } from './looks';
@@ -182,16 +169,6 @@ export interface ChatChannelOptions {
    * github.com sent a code after its login was saved. Off by default.
    */
   signIns?: boolean;
-  /**
-   * Councils Neo leads (council.md; `council.ts`): a review at work, a plan being built (its tasks on a checklist under
-   * it), and one done with its scores and a picture. Off by default.
-   */
-  councils?: boolean;
-  /**
-   * A delegation Neo offers (delegate.md; `delegation.ts`) at this stage: the checklist waiting for Mara, the tasks at
-   * work, or ended. None by default.
-   */
-  delegation?: DelegationFixtureStage;
   /** Mara's software work in Chat's threads, one in each state of its row (`code.ts`); off by default. */
   code?: boolean;
   /** Also a job in every state of the job view (`code.ts`, job-view.md); default `EXPO_PUBLIC_WHOMBAT_CODE=jobs`. */
@@ -355,15 +332,9 @@ export function createChatChannelFixtures(options: ChatChannelOptions) {
   /** Whether pve-02's yes is still to come (the approval in its thread). */
   let zfsPending = true;
   const meTopic = `me:${mara.id}`;
-  /** A council or checklist going on from a thread, as its row says it. */
-  const works = new Map<string, ThreadWork>();
   /** What Neo handed to T3 Code from Chat's threads. */
   const handoffs: Handoff[] = [];
   const queue = jobQueueFixture();
-  /** The software projects Neo runs from Chat's threads, each one's live card. */
-  const projects: ProjectWork[] = [];
-  /** Their plans, as the Whombat sends them with their project: the card in the thread and the project's screen. */
-  const projectPlans = new Map<string, Plan>();
   /** The repository a thread's work is in (software work), for its row's icon. */
   const repos = new Map<string, ChatThreadRepo>();
 
@@ -588,8 +559,6 @@ export function createChatChannelFixtures(options: ChatChannelOptions) {
   if (options.watches) watchThreads();
   if (options.finance) financeThread();
   if (options.signIns) signInThreads();
-  if (options.councils) councilThreadsIn();
-  if (options.delegation) delegationThreadIn(options.delegation);
   if (options.code) codeThreadsIn();
   for (const t of options.threads ?? []) {
     thread(chat, msg(t.id, chatId, t.authorId, t.at, t.text, { subject: t.subject }), t.replies);
@@ -647,25 +616,6 @@ export function createChatChannelFixtures(options: ChatChannelOptions) {
     );
   }
 
-  /** The councils' threads (`council.ts`), as of now. */
-  function councilThreadsIn() {
-    const made = now().getTime();
-    const ago = (minutes: number) => new Date(made - minutes * 60_000).toISOString();
-    for (const t of councilThreads(made)) {
-      const root = msg(t.id, chatId, mara.id, ago(t.at), t.text);
-      thread(
-        chat,
-        root,
-        t.replies.map(([who, minutes, text, extra]) => [
-          who === 'mara' ? mara.id : assistantId,
-          ago(minutes),
-          text,
-          extra ? { card: extra.card, attachments: extra.attachments ?? [] } : {},
-        ]),
-      );
-    }
-  }
-
   /** Mara's software work (`code.ts`), as of now: its threads, their work and hand-overs. */
   function codeThreadsIn() {
     const made = now().getTime();
@@ -686,14 +636,7 @@ export function createChatChannelFixtures(options: ChatChannelOptions) {
               ],
             ]
           : [];
-      // A project's plan is its card in the thread, under Neo's first answer.
-      const plan = t.project?.planId ? codeProjectPlan(made, BURROW_ID, chatId) : null;
-      if (plan) projectPlans.set(plan.id, plan);
-      const planCard: [string, string, string, Partial<Message>][] = plan
-        ? [[assistantId, ago(t.at - 1), '', { card: { kind: 'plan', plan } }]]
-        : [];
       thread(chat, msg(t.id, chatId, mara.id, ago(t.at), t.text), [
-        ...planCard,
         ...t.replies.map(([who, minutes, text]): [string, string, string] => [
           who === 'mara' ? mara.id : assistantId,
           ago(minutes),
@@ -701,18 +644,8 @@ export function createChatChannelFixtures(options: ChatChannelOptions) {
         ]),
         ...result,
       ]);
-      if (t.work) works.set(t.id, { ...t.work, since: ago(t.work.since) } as ThreadWork);
       if (t.settled !== undefined) settled.set(t.id, { at: ago(t.settled), how: 'person' });
       if (t.repo) repos.set(t.id, t.repo);
-      if (t.project)
-        projects.push({
-          ...t.project,
-          conversationId: chatId,
-          rootId: t.id as ProjectWork['rootId'],
-          agentId: assistantId as ProjectWork['agentId'],
-          activityAt: t.project.activityAt === null ? null : ago(t.project.activityAt),
-          thread: t.project.thread ? { ...t.project.thread, since: ago(t.project.thread.since) } : null,
-        });
       if (t.unread) readCount.set(t.id, 1 + t.replies.length + result.length - t.unread);
       if (t.handoff)
         handoffs.push({
@@ -742,16 +675,6 @@ export function createChatChannelFixtures(options: ChatChannelOptions) {
           ...(t.handoff.job ? jobOf(t.handoff.job, made, t.handoff.since, t.handoff.pr ?? null) : {}),
         });
     }
-  }
-
-  /** The delegation's thread (`delegation.ts`), as of now. */
-  function delegationThreadIn(stage: DelegationFixtureStage) {
-    const made = now().getTime();
-    const ago = (minutes: number) => new Date(made - minutes * 60_000).toISOString();
-    const t = delegationThread(made, stage);
-    thread(chat, msg(t.id, chatId, mara.id, ago(t.at), t.text), [
-      [assistantId, ago(t.reply.at), t.reply.text, { card: t.reply.card, attachments: t.reply.attachments }],
-    ]);
   }
 
   /**
@@ -1004,16 +927,6 @@ export function createChatChannelFixtures(options: ChatChannelOptions) {
       settled: settled.get(root.id) ?? null,
     };
   };
-  /**
-   * Work handed over from the thread goes on (delegate.md): a council at work, or a delegation's tasks handed over
-   * and not over yet. It doesn't settle until that ends.
-   */
-  const handedOverIn = (room: RoomState, rootId: string) =>
-    (room.replies.get(rootId) ?? []).some(
-      (m) =>
-        (m.card?.kind === 'council' && m.card.live) ||
-        (m.card?.kind === 'delegation' && m.card.live && m.card.stage !== 'offer'),
-    );
   /** Something in the thread waits for Mara (CHS-03): pve-02's yes, the heat pump's choice, the feature request. */
   const waitingIn = (rootId: string) =>
     (rootId === CHAT_ROOTS.memory && zfsPending) ||
@@ -1098,9 +1011,7 @@ export function createChatChannelFixtures(options: ChatChannelOptions) {
       waiting: waitingIn(root.id),
       ...(last ? { last } : {}),
       ...(repos.has(root.id) ? { repo: repos.get(root.id) } : {}),
-      handedOver:
-        handedOverIn(room, root.id) || handoffs.some((h) => h.rootId === root.id && h.state !== 'ended'),
-      ...(room.room === 'chat' ? { work: works.get(root.id) ?? null } : {}),
+      handedOver: handoffs.some((h) => h.rootId === root.id && h.state !== 'ended'),
       ...(titles.has(root.id) ? { title: titles.get(root.id) } : {}),
     };
   };
@@ -1147,9 +1058,7 @@ export function createChatChannelFixtures(options: ChatChannelOptions) {
     });
   /** Why a thread can't settle now, in the server's words (CHS-03); null when it can. */
   const refusal = (rootId: string): string | null => {
-    const room = roomOfRoot(rootId);
-    if (working.has(rootId) || (room && handedOverIn(room, rootId)))
-      return `${options.assistantName()} is still working on this.`;
+    if (working.has(rootId)) return `${options.assistantName()} is still working on this.`;
     if (waitingIn(rootId)) return 'This thread waits for your answer.';
     return null;
   };
@@ -1313,11 +1222,7 @@ export function createChatChannelFixtures(options: ChatChannelOptions) {
         }
         case 'conversations.handoffs': {
           if (params.conversationId !== chatId) return null;
-          return json({ conversationId: chatId, handoffs, projects });
-        }
-        case 'plans.get': {
-          const plan = projectPlans.get(params.planId ?? '');
-          return plan ? json({ plan }) : null;
+          return json({ conversationId: chatId, handoffs });
         }
         case 'conversations.handoffQueueItem': {
           if (params.conversationId !== chatId) return null;
@@ -1363,46 +1268,6 @@ export function createChatChannelFixtures(options: ChatChannelOptions) {
             queued: h.queued ?? [],
             total: h.itemCount ?? items.length,
           });
-        }
-        // A project's Pause or Carry on: paused and still, or back at work.
-        case 'conversations.projectControl': {
-          if (params.conversationId !== chatId) return null;
-          const body = await bodyOf<{ projectId?: string; action?: string }>(init);
-          const at = projects.findIndex((x) => x.id === body.projectId);
-          const was = projects[at];
-          if (!was) return notFound('That project has ended.');
-          if ((body.action === 'pause') !== (was.state === 'running'))
-            return json({ error: { code: 'conflict', message: 'It had changed meanwhile.' } }, 409);
-          projects[at] =
-            body.action === 'pause'
-              ? {
-                  ...was,
-                  state: 'paused',
-                  live: false,
-                  label: null,
-                  activity: null,
-                  activityAt: null,
-                  tasks: [],
-                  helpers: [],
-                  phase: null,
-                  pausedAt: new Date().toISOString(),
-                  control: 'carryOn',
-                }
-              : {
-                  ...was,
-                  state: 'running',
-                  needsYou: false,
-                  waiting: null,
-                  pausedAt: null,
-                  control: 'pause',
-                };
-          emit(`conv:${chatId}`, {
-            type: 'conversation.handoffs',
-            conversationId: chatId,
-            handoffs,
-            projects,
-          });
-          return json({ conversationId: chatId, handoffs, projects });
         }
         // A job's question answered, message sent, stopped, queue updated or model switched.
         case 'conversations.handoffAnswer':
@@ -1485,9 +1350,8 @@ export function createChatChannelFixtures(options: ChatChannelOptions) {
             type: 'conversation.handoffs',
             conversationId: chatId,
             handoffs,
-            projects,
           });
-          return json({ conversationId: chatId, handoffs, projects });
+          return json({ conversationId: chatId, handoffs });
         }
         case 'chats.settle': {
           const rootId = params.rootId ?? '';
@@ -1730,85 +1594,9 @@ export function createChatChannelFixtures(options: ChatChannelOptions) {
           }
           return null;
         }
-        case 'councils.stop': {
-          // A council's Stop: its card changes on its message, as the server re-sends it (council.md).
-          const body = await bodyOf<{ councilId: string }>(init);
-          for (const [rootId, list] of chat.replies) {
-            const at = list.findIndex(
-              (m) => m.card?.kind === 'council' && m.card.councilId === body.councilId,
-            );
-            const found = list[at];
-            if (found?.card?.kind !== 'council') continue;
-            const pressed = councilPress(found.card, now().toISOString());
-            if (!('card' in pressed))
-              return json({ error: { code: 'conflict', message: pressed.message } }, pressed.status);
-            const next: Message = { ...found, card: pressed.card };
-            chat.replies.set(
-              rootId,
-              list.map((m, i) => (i === at ? next : m)),
-            );
-            emit(topic(chat), { type: 'message.updated', message: next });
-            return json({ councilId: pressed.card.councilId, stage: pressed.card.stage });
-          }
-          return notFound('No such council');
-        }
         case 'delegations.models':
-          // What T3 Code runs here, to choose a checklist task's AI from.
+          // What T3 Code runs here, to choose the AI `/code` and a prompt run on.
           return json({ options: T3_MODEL_OPTIONS, t3: 'ready' } satisfies DelegationModelsResponse);
-        case 'delegations.pick':
-        case 'delegations.setAi':
-        case 'delegations.start':
-        case 'delegations.stopTask':
-        case 'delegations.stop': {
-          // The delegation card's buttons: its card changes on its message, as the server re-sends it (delegate.md).
-          const body = await bodyOf<{
-            delegationId: string;
-            taskId?: string;
-            picked?: boolean;
-            ai?: DelegationAiChoice | null;
-          }>(init);
-          const press: DelegationPress =
-            id === 'delegations.pick'
-              ? { op: 'pick', taskId: body.taskId ?? '', picked: body.picked === true }
-              : id === 'delegations.setAi'
-                ? { op: 'setAi', taskId: body.taskId ?? null, ai: body.ai ?? null }
-                : id === 'delegations.stopTask'
-                  ? { op: 'stopTask', taskId: body.taskId ?? '' }
-                  : id === 'delegations.start'
-                    ? { op: 'start' }
-                    : { op: 'stop' };
-          for (const [rootId, list] of chat.replies) {
-            const at = list.findIndex(
-              (m) => m.card?.kind === 'delegation' && m.card.delegationId === body.delegationId,
-            );
-            const found = list[at];
-            if (found?.card?.kind !== 'delegation') continue;
-            const pressed = delegationPress(found.card, press, now().toISOString());
-            if (!('card' in pressed))
-              return json(
-                {
-                  error: {
-                    code:
-                      pressed.status === 404
-                        ? 'not_found'
-                        : pressed.status === 400
-                          ? 'validation_failed'
-                          : 'conflict',
-                    message: pressed.message,
-                  },
-                },
-                pressed.status,
-              );
-            const next: Message = { ...found, card: pressed.card };
-            chat.replies.set(
-              rootId,
-              list.map((m, i) => (i === at ? next : m)),
-            );
-            emit(topic(chat), { type: 'message.updated', message: next });
-            return json(pressed.response);
-          }
-          return notFound('No such delegation');
-        }
         case 'approvals.get':
           if (Number(params.number) !== ZFS_APPROVAL) return null;
           return json({ approval: zfs('pending'), eventId: null });

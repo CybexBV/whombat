@@ -2,8 +2,8 @@
  * A prompt being kept or changed (Whombat docs/decisions/prompts.md; app prompts-phone.md): its Title, its Description
  * (one line, with its hint) and its words (Prompt, many lines, all to core's limits), “For a repository” with its hint
  * and, on one that is, “Ask before it runs” (a question, with its hint), “Let it improve nearby code” and “Merge into
- * main when it’s done” (never on a big swing) with their hints and the AI its T3 Code thread runs on (the delegation
- * checklist's AI sheet, “T3 Code’s default” when none); Cancel and Save under it, as the council's editor has them, and Remove (asked first) on one
+ * main when it’s done” (never on a big swing) with their hints and the AI its T3 Code thread runs on (the AI sheet,
+ * “T3 Code’s default” when none); Cancel and Save under it, and Remove (asked first) on one
  * that is kept already. It opens from Settings → You → Prompts, or from Save as prompt in a message's menu with the
  * message's words and a title from their first line; that one goes back to the chat once saved, with “Saved to your
  * prompts”. Why it couldn't be saved shows over Save. Leaving with changes not saved asks first.

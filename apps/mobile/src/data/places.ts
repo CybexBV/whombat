@@ -1,10 +1,9 @@
 /**
  * Places (docs/decisions/phone-shell-final.md, servers-connections-places.md): the one list of where the app goes —
- * Chat, Feedback, Projects, Inbox, Servers, Connections, Automations, Home, Finance, Files, Vault, Settings. Feedback
- * shows once its room exists (it was a button beside Chat's title); Projects while software development is on and the
- * box has the Projects place; Home only while a Home box is paired (docs/decisions/home.md), a page pushed over the
- * tabs, never a tab of its own; Finance for its owner while it is on (docs/decisions/finance.md).
- * Chat, Projects, the Inbox, Automations and Settings are the bar's tabs; Servers and Connections are list screens (each a list
+ * Chat, Feedback, Inbox, Servers, Connections, Automations, Home, Finance, Files, Vault, Settings. Feedback shows once
+ * its room exists (it was a button beside Chat's title); Home only while a Home box is paired (docs/decisions/home.md),
+ * a page pushed over the tabs, never a tab of its own; Finance for its owner while it is on (docs/decisions/finance.md).
+ * Chat, the Inbox, Automations and Settings are the bar's tabs; Servers and Connections are list screens (each a list
  * beside the picked page from the two-page width) and where servers and connections live; Files and Vault are pages
  * pushed over the tabs. Search is the magnifier at the top of each tab and Usage a page of Settings, so neither is
  * listed. Servers shows once there is a server or the hosts service runs; Connections always, so a new person adds their
@@ -35,7 +34,6 @@ import { type PhoneGlyph, phoneThingGlyph } from './thingLook';
 export type PlaceId =
   | 'chat'
   | 'feedback'
-  | 'projects'
   | 'inbox'
   | 'servers'
   | 'connections'
@@ -50,7 +48,6 @@ export type PlaceId =
 export const PLACES: readonly PlaceId[] = [
   'chat',
   'feedback',
-  'projects',
   'inbox',
   'servers',
   'connections',
@@ -68,7 +65,6 @@ export function placeWords(locale?: string): Record<PlaceId, string> {
   return {
     chat: t('places.chat'),
     feedback: t('places.feedback'),
-    projects: t('places.projects'),
     inbox: t('places.inbox'),
     servers: t('places.servers'),
     connections: t('places.connections'),
@@ -99,7 +95,6 @@ export function placeLine(place: PlaceId, assistant: string, locale?: string): s
 /** The tab a place is, for the places that are tabs. */
 export const PLACE_TABS: Partial<Record<PlaceId, Tab>> = {
   chat: 'ChatRoom',
-  projects: 'Projects',
   inbox: 'NeedsYou',
   automations: 'Automations',
   settings: 'Settings',
@@ -156,12 +151,6 @@ export function placeOfScreen(name: string | undefined): PlaceId | null {
       return 'chat';
     case 'Feedback':
       return 'feedback';
-    case 'Projects':
-    case 'CodeProject':
-    case 'CodeProjectChat':
-    case 'CodeProjectTile':
-    case 'CodeProjectSettings':
-      return 'projects';
     case 'NeedsYou':
       return 'inbox';
     case 'Automations':
@@ -337,22 +326,16 @@ export function placeLists(input: {
 
 /**
  * The places the sheet lists: every place, Servers only when there is a server or the hosts service runs, Feedback once
- * its room exists, Projects while it is a tab (software development on, a box that has the place), Home only while a
- * Home box is paired (docs/decisions/home.md), and Finance for its owner while it is on (on a Whombat that answers the
- * phone's questions).
+ * its room exists, Home only while a Home box is paired (docs/decisions/home.md), and Finance for its owner while it is
+ * on (on a Whombat that answers the phone's questions).
  */
 export function sheetPlaces(
-  shown: Record<ThingPlace, boolean> & {
-    feedback?: boolean;
-    projects?: boolean;
-    home?: boolean;
-    finance?: boolean;
-  },
+  shown: Record<ThingPlace, boolean> & { feedback?: boolean; home?: boolean; finance?: boolean },
 ): PlaceId[] {
   return PLACES.filter((p) =>
     p === 'servers' || p === 'connections'
       ? shown[p]
-      : p === 'feedback' || p === 'projects' || p === 'home' || p === 'finance'
+      : p === 'feedback' || p === 'home' || p === 'finance'
         ? !!shown[p]
         : true,
   );
