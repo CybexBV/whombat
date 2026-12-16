@@ -243,6 +243,7 @@ func TestStrictJSON(t *testing.T) {
 		`{"op":"status","op":"unpair"}`,
 		`{"op":"guard","hold_s":5,"hold_s":900}`,
 		`{"Op":"status"}`,
+		"{\"op\":\"\xff\"}",
 		`{"op":"status"} {"op":"unpair"}`,
 		`{"op":"status"}x`,
 		`[{"op":"status"}]`,

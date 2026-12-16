@@ -8,6 +8,7 @@ import (
 	"io"
 	"reflect"
 	"strings"
+	"unicode/utf8"
 )
 
 // maxDepth bounds how deep a message may nest; the deepest valid one has 3
@@ -19,6 +20,10 @@ const maxDepth = 8
 // duplicate, no null, no trailing data, and every field without omitempty
 // present. encoding/json alone accepts all of those quietly.
 func decodeStrict(data []byte, v any) error {
+	// encoding/json silently replaces invalid bytes inside strings.
+	if !utf8.Valid(data) {
+		return errors.New("invalid UTF-8 in the message")
+	}
 	if err := checkTokens(data); err != nil {
 		return err
 	}
