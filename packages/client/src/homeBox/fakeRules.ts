@@ -35,6 +35,8 @@ import {
   type ValueTest,
 } from '@whombat/home-api/v2';
 
+import { fakeRoomCopy } from './fakeRoomCopy';
+
 type RuleDraftInput = HomeCallInput<'rules.draft'>;
 type SceneDraftInput = HomeCallInput<'scenes.draft'>;
 
@@ -102,6 +104,7 @@ const RULE_CALLS = [
   'rules.save',
   'rules.switch',
   'rules.check',
+  'rules.reuse',
   'rules.delete',
   'scenes',
   'scenes.draft',
@@ -1202,6 +1205,18 @@ export function createFakeHomeRules(options: FakeHomeRulesOptions): FakeHomeRule
     return { ok: true, output: { scene: scene.scene, request, outcome, values, at, again: false } };
   };
 
+  const roomCopy = fakeRoomCopy(
+    rules.get(id16('hr', 'wakeuplight')),
+    rules,
+    now,
+    (prefix) => countedId(prefix, 'wake', ++counted),
+    (rule, removed) => {
+      if (removed) runsOf.delete(rule);
+      else runsOf.set(rule, []);
+      emit({ kind: 'changed', what: ['rules'] });
+    },
+  );
+
   const answer = async (
     call: string,
     input: Record<string, unknown>,
@@ -1220,6 +1235,10 @@ export function createFakeHomeRules(options: FakeHomeRulesOptions): FakeHomeRule
         const r = rules.get(input.rule as string);
         if (!r) return refuse({ code: 'not_found', what: 'rule' } as HomeError);
         return { ok: true, output: r };
+      }
+      case 'rules.reuse': {
+        if (!may(who) || who.screen) return refuse({ code: 'not_allowed', need: 'admin' });
+        return roomCopy(input as HomeCallInput<'rules.reuse'>, who.name);
       }
       case 'rules.runs': {
         const r = rules.get(input.rule as string);

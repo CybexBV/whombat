@@ -1,0 +1,427 @@
+/*
+ * Copy to another room, inline on an automation's page: the button, then a card with the room, the name, every sensor
+ * and control chosen by hand, and the review with its countdown. The card, buttons and notes are the Home section's
+ * (HomeSection.module.css, HomeRules.module.css); the fields are the rule editor's. Tokens only.
+ */
+
+.reuse {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.panel {
+  align-self: stretch;
+}
+
+.head {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 16px 20px 0;
+}
+
+.headText {
+  flex: 1;
+  min-width: 0;
+}
+
+.headText h3 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.headText h3:focus {
+  outline: none;
+}
+
+.headText h3:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+.headText small {
+  display: block;
+  margin-top: 2px;
+  color: var(--mut);
+  font-size: 13px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.close {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  margin: -4px -8px 0 0;
+  border: 0;
+  border-radius: var(--radius-button);
+  background: transparent;
+  color: var(--mut);
+  cursor: pointer;
+}
+
+.close:hover {
+  background: var(--sf2);
+  color: var(--ink);
+}
+
+.close:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 1px;
+}
+
+.close:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+
+.panel > :global(p[role="alert"]) {
+  margin: 12px 20px 0;
+}
+
+.body {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 14px 20px 18px;
+}
+
+.intro {
+  margin: 0;
+  color: var(--ink2);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.quiet {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 14px 20px 0;
+  color: var(--ink2);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.body .quiet {
+  padding: 0;
+}
+
+.done {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 12px 16px;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.label {
+  color: var(--ink2);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.input,
+.select {
+  height: 38px;
+  min-width: 0;
+  max-width: 100%;
+  padding: 0 10px;
+  border: 1px solid var(--line2);
+  border-radius: 9px;
+  background: var(--bg);
+  color: var(--ink);
+  font: inherit;
+  font-size: 14px;
+}
+
+.input:focus-visible,
+.select:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 1px;
+}
+
+.sub {
+  margin: 0 0 8px;
+  color: var(--mut);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.slots {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.slots .sub {
+  margin-bottom: 0;
+}
+
+.slot {
+  min-width: 0;
+  margin: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-button);
+}
+
+.slot[data-chosen="no"] {
+  border-style: dashed;
+}
+
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+  padding: 0 4px;
+}
+
+.from {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.legend small {
+  color: var(--mut);
+  font-size: 12.5px;
+}
+
+.hint {
+  margin: 2px 0 8px;
+  color: var(--mut);
+  font-size: 13px;
+}
+
+.options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.option {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  padding: 6px 12px 6px 10px;
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-button);
+  background: var(--bg);
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.option:hover {
+  border-color: var(--ink2);
+}
+
+.option:has(input:checked) {
+  border-color: var(--brand);
+  background: var(--sel);
+}
+
+.option:has(input:focus-visible) {
+  outline: 2px solid var(--brand);
+  outline-offset: 1px;
+}
+
+.option:has(input:disabled) {
+  cursor: not-allowed;
+}
+
+.option input {
+  margin: 0;
+  accent-color: var(--brand);
+}
+
+.optionName {
+  overflow-wrap: anywhere;
+}
+
+.conflicted {
+  border-color: color-mix(in srgb, var(--warn) 55%, var(--line2));
+}
+
+.conflict {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--warn-text);
+  font-size: 12.5px;
+}
+
+.acts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.panel > .acts {
+  padding: 14px 20px 18px;
+}
+
+.summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 10px 16px;
+  margin: 0;
+}
+
+.summary dt {
+  color: var(--mut);
+  font-size: 12.5px;
+}
+
+.summary dd {
+  margin: 2px 0 0;
+  font-size: 14.5px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.map {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+
+.map th {
+  padding: 0 10px 6px 0;
+  color: var(--mut);
+  font-size: 12.5px;
+  font-weight: 500;
+  text-align: left;
+}
+
+.map td {
+  padding: 8px 10px 8px 0;
+  border-top: 1px solid var(--line);
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+
+.to {
+  display: inline-flex;
+  align-items: flex-start;
+  gap: 6px;
+  font-weight: 600;
+}
+
+.to svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--mut);
+}
+
+.evidence {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: var(--radius-button);
+  background: var(--sf2);
+  color: var(--ink2);
+  font-size: 13.5px;
+  line-height: 1.5;
+}
+
+.lines {
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-button);
+  background: var(--sf);
+  font-size: 14px;
+  line-height: 1.55;
+}
+
+/* Each line keeps its indentation: it says which step sits under which. */
+.line {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  tab-size: 2;
+}
+
+.timing {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+  margin: 0;
+  color: var(--ink2);
+  font-size: 13.5px;
+}
+
+.timer {
+  font: 500 13px var(--font-mono);
+  color: var(--mut);
+  font-variant-numeric: tabular-nums;
+}
+
+.timerLow {
+  color: var(--warn-text);
+}
+
+@media (max-width: 720px) {
+  .head {
+    padding: 14px 16px 0;
+  }
+
+  .body {
+    padding: 12px 16px 16px;
+  }
+
+  .quiet {
+    padding: 12px 16px 0;
+  }
+
+  .panel > .acts {
+    padding: 12px 16px 16px;
+  }
+
+  .panel > :global(p[role="alert"]) {
+    margin: 12px 16px 0;
+  }
+
+  .close {
+    width: 44px;
+    height: 44px;
+    margin: -10px -12px 0 0;
+  }
+
+  .input,
+  .select {
+    height: 44px;
+    font-size: 16px;
+  }
+
+  .option {
+    min-height: 44px;
+    flex: 1 1 100%;
+  }
+
+  .acts > * {
+    min-height: 44px;
+  }
+}

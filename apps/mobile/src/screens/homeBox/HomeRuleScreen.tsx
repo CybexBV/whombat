@@ -18,14 +18,14 @@ import {
   homeRulesAssistantAsk,
   homeRulesWords,
 } from '@whombat/client/home-box';
-import { type HomeRole, homeAppError } from '@whombat/client/home-box-app';
+import { HOME_RULE_REUSE_MINOR, type HomeRole, homeAppError } from '@whombat/client/home-box-app';
 import {
   useHomeRule,
   useHomeRuleDelete,
   useHomeRuleRuns,
   useHomeRules,
 } from '@whombat/client/home-box-app/react';
-import { type ReactNode, useState } from 'react';
+import { type ReactNode, useRef, useState } from 'react';
 import { Alert, ScrollView, View } from 'react-native';
 import { useI18n } from '../../i18n';
 import { useHomeHere, useHomeLive } from '../../managed/useHomeBox';
@@ -38,6 +38,7 @@ import { ThemedRefreshControl } from '../../ui/primitives';
 import { useBottomRoom } from '../../ui/screenBottom';
 import { Touchable } from '../../ui/Touchable';
 import { HomePauseCard, useHomeControls, WaitMark } from './controls';
+import { HomeRuleReuse } from './HomeRuleReuse';
 import { HOME_SIDE, HomeCard, HomeCardHead, HomeDot, HomeReading, useHomeOptions } from './parts';
 import { HomeAssistantButton, HomeEditorButton, HomeRuleNote, HomeRuleSwitch, HomeRunLine } from './rules';
 import { useHomeRulesHere, useHomeRulesKit } from './rulesHere';
@@ -51,6 +52,7 @@ export function HomeRuleScreen({ navigation, route }: Props) {
   const w = homeRulesWords(rawLocale);
   const theme = useTheme();
   const bottomRoom = useBottomRoom();
+  const scroll = useRef<ScrollView>(null);
   const o = useHomeOptions();
   const here = useHomeHere();
   useHomeLive(here);
@@ -94,6 +96,9 @@ export function HomeRuleScreen({ navigation, route }: Props) {
     <Screen>
       <BackBar label={route.params.back ?? w.page.back} onPress={goBack} />
       <ScrollView
+        ref={scroll}
+        keyboardShouldPersistTaps="handled"
+        automaticallyAdjustKeyboardInsets
         style={{ flex: 1 }}
         contentContainerStyle={{
           paddingHorizontal: HOME_SIDE,
@@ -148,6 +153,25 @@ export function HomeRuleScreen({ navigation, route }: Props) {
                   : {})}
               />
             }
+            reuse={
+              rules.may &&
+              rules.scope.state.phase === 'open' &&
+              rules.scope.state.route !== 'whombat' &&
+              rules.minor >= HOME_RULE_REUSE_MINOR &&
+              rules.app.reviewSession &&
+              data.body.kind === 'steps' ? (
+                <HomeRuleReuse
+                  key={`${rules.scope.box}:${rules.scope.state.you.person}:${rule}`}
+                  app={rules.app}
+                  rule={rule}
+                  locale={rawLocale}
+                  scroll={scroll}
+                  onOpen={(created) =>
+                    navigation.push('HomeRule', { rule: created, back: data.name, homeBox: rules.scope.box })
+                  }
+                />
+              ) : null
+            }
             onEdit={() =>
               void kit.asking.ask(
                 homeRulesAssistantAsk({ kind: 'rule', name: data.name }, rules.home, o),
@@ -180,6 +204,7 @@ function RulePage({
   loadingAll,
   onShowAll,
   pauseCard,
+  reuse,
   onEdit,
   onChange,
   onTakeOver,
@@ -199,6 +224,7 @@ function RulePage({
   loadingAll: boolean;
   onShowAll: () => void;
   pauseCard: ReactNode;
+  reuse: ReactNode;
   onEdit: () => void;
   /** The app's own editor; a program of the Home box's own has none. */
   onChange: () => void;
@@ -371,6 +397,7 @@ function RulePage({
         </Touchable>
       ) : null}
 
+      {reuse}
       <HomeCard>
         <HomeCardHead icon={Clock} title={w.page.lately} sub={w.page.latelySub} />
         {shownRuns.length === 0 ? (

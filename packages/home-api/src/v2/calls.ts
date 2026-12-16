@@ -273,6 +273,7 @@ import {
   RuleDecisionsInput,
 } from './reports.js';
 import { HOME_RULE_CHECKS_MINOR, RuleCheckDetail, RulesCheckInput } from './rule-checks.js';
+import { HOME_RULE_REUSE_MINOR, RuleReuseInput, RuleReuseOutput } from './rule-reuse.js';
 import {
   HOME_RULES_MINOR,
   RuleDeleteOutput,
@@ -1226,6 +1227,12 @@ export const HOME_CALLS = {
     ...admin,
     changes: 'rules',
     since: MOVE_AI,
+  },
+  'rules.reuse': {
+    ...read(RuleReuseInput, RuleReuseOutput),
+    ...admin,
+    changes: 'rules',
+    since: HOME_RULE_REUSE_MINOR,
   },
   'rules.check': { ...read(RulesCheckInput, RuleCheckDetail), ...admin, since: RULE_CHECKS },
 } as const satisfies Record<string, HomeCallSpec>;

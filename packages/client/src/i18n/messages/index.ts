@@ -37,6 +37,7 @@ import { HOME_QUICK_WORDS } from './homeQuickAccess';
 import { HOME_RECOVERY_WORDS } from './homeRecovery';
 import { HOME_ROOM_WORDS } from './homeRoom';
 import { HOME_RULE_EDITOR_WORDS } from './homeRuleEditor';
+import { HOME_RULE_REUSE_WORDS } from './homeRuleReuse';
 import { HOME_SETUP_WORDS } from './homeSetup';
 import { HOME_TEACHING_WORDS } from './homeTeaching';
 import { HOST_MANAGED_AREAS } from './hostManaged';
@@ -88,6 +89,7 @@ const AREAS = [
   HOME_RULES_WORDS,
   HOME_HEALTH_WORDS,
   HOME_RULE_EDITOR_WORDS,
+  HOME_RULE_REUSE_WORDS,
   HOME_SETUP_WORDS,
   HOME_MIGRATE_WORDS,
   HOME_ENERGY_WORDS,
