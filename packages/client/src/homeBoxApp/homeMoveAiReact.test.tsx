@@ -10,7 +10,7 @@ import { PROPOSALS } from '@whombat/home-api/v2/examples';
 import { createElement, type ReactNode } from 'react';
 import { describe, expect, it } from 'vitest';
 import type { HomeAppApi } from './api';
-import { useHomeMoveAiProposals } from './moveAiReact';
+import { useHomeMoveAiProposals } from './homeMoveAiReact';
 import { makeHomeBoxQueryClient } from './react';
 
 const counts = { proposed: 0, accepted: 0, declined: 0, stale: 0, safe: 0 };

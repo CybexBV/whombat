@@ -12,6 +12,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { type HomeAppApi, homeAppApi } from './api';
 import { createFakeHomeApp } from './fake';
 import {
+  useHomeMigration,
   useHomeMoveBringIn,
   useHomeMoveFavourites,
   useHomeMoveReach,
@@ -19,7 +20,6 @@ import {
   useHomeMoveTakeOver,
 } from './homeMoveReact';
 import { homeMoveRunsHome } from './homeMoveTakeOver';
-import { useHomeMigration } from './migrateReact';
 import { makeHomeBoxQueryClient } from './react';
 
 function wrapperOf() {

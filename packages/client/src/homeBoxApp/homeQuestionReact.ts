@@ -27,7 +27,6 @@ import {
 import { useHomeConnectionState } from './react';
 
 export type { HomePicker } from './homeQuestionPickers';
-export * from './moveQuestionReact';
 
 export interface HomeAskProps {
   start: HomeAskStart;

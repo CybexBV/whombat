@@ -45,7 +45,7 @@ import {
 import {
   homeDiscoverySpoken,
   homeDiscoveryWords,
-  homeMigratePausedRow,
+  homeMovePausedRow,
   type ShellyGeneration,
 } from '@whombat/client/home-box-app';
 import { Plus, X } from 'lucide-react';
@@ -95,7 +95,7 @@ export function ControlRow({
   // Paused for Shadow says so: turning control on there is the first step of Take over.
   const shadow =
     pause.data?.paused && pause.data.reason === 'shadow'
-      ? homeMigratePausedRow(pause.data, me, { locale: currentLocale() })
+      ? homeMovePausedRow(pause.data, { locale: currentLocale() })
       : null;
   return (
     <div

@@ -9,6 +9,7 @@ import {
   type FavouriteRow,
   HA_TOKEN_NAME_PREFIX,
   type HaCandidate,
+  type HaCandidates,
   HOME_CLEAR_IMPORT_MINOR,
   type HomeApiVersion,
   type HomeRole,
@@ -25,8 +26,31 @@ import { clientTree } from '../i18n/catalog';
 import { HOME_BOX_WORDS } from '../i18n/messages/homeBox';
 import { HOME_MOVE_WORDS } from '../i18n/messages/homeMove';
 import { HOME_SETUP_WORDS } from '../i18n/messages/homeSetup';
-import type { HomeMigrateSplit, HomeMigrateVia, HomeMigrateWhombatAnswer } from './migrate';
 import { fillWords } from './words';
+
+/** A sentence cut around one `{hole}`, so a page can set what goes in it apart (an address in mono). */
+export interface HomeMigrateSplit {
+  before: string;
+  hole: string;
+  after: string;
+}
+
+/** What one of the person's Whombats said when asked which Home Assistants it reaches. */
+export interface HomeMigrateWhombatAnswer {
+  device: string;
+  name: string;
+  /** Its answer; null while it is asked, or when it couldn't answer. */
+  answer: HaCandidates | null;
+  testing: boolean;
+}
+
+/** A Home Assistant reached through a Whombat: which connection there leads to it. */
+export interface HomeMigrateVia {
+  device: string;
+  whombat: string;
+  connection: string;
+  works: boolean;
+}
 
 /** The move's words in the page's language, read when shown. */
 export function homeMoveWords(locale?: string | null) {

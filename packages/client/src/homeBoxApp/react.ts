@@ -195,7 +195,6 @@ export function useHomeUpdatesChannelSet(api: HomeAppApi | null) {
 }
 export * from './assistanceReact';
 export * from './backupRecoveryReact';
-export * from './bringInFolderReact';
 export * from './dashboardsReact';
 export * from './deviceSetupReact';
 export * from './discoveryReact';
@@ -203,13 +202,11 @@ export * from './energyReact';
 export * from './everydayReact';
 export * from './handoverReact';
 export * from './healthReact';
+export * from './homeMoveAiReact';
 export * from './homeMoveReact';
 export * from './homeQuestionReact';
 export * from './householdReact';
-export * from './migrateReact';
 export * from './modesReact';
-export * from './moveAiReact';
-export * from './moveInReact';
 export * from './notifyReact';
 export * from './passkeyReact';
 export * from './quickAccessReact';

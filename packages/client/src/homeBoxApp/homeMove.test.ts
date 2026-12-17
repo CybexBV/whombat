@@ -9,6 +9,7 @@ import { HOME_MOVE_WORDS } from '../i18n/messages/homeMove';
 import { homeAppApi } from './api';
 import { createFakeHomeApp } from './fake';
 import {
+  type HomeMigrateWhombatAnswer,
   homeMoveBringInView,
   homeMoveBroughtInView,
   homeMoveConnectView,
@@ -37,7 +38,6 @@ import {
   homeMoveTakeRows,
   homeMoveTakeSteps,
 } from './homeMoveTakeOver';
-import type { HomeMigrateWhombatAnswer } from './migrate';
 
 const o = { locale: 'en', timeZone: 'Europe/Amsterdam' };
 const HOME = 'Linden Lane';

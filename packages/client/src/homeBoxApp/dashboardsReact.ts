@@ -24,9 +24,6 @@ import {
   isMoveDashboardValue,
   type LightsOffOutput,
   type LightsWhere,
-  type MigrationControlOutput,
-  type MigrationControlRefusal,
-  type MoveInReason,
 } from '@whombat/home-api/v2';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { HomeBoxApi } from '../homeBox/api';
@@ -47,8 +44,6 @@ import {
   dashSpark,
 } from './dashboards';
 import { patchDashboardReadings } from './dashboardsCache';
-import { type HomeMoveInTap, homeMoveInTap, homeMoveInTarget } from './moveIn';
-import type { HomeMoveInTaps } from './moveInReact';
 import { homeAppQueryKey } from './react';
 
 const unreachable = () => new HomeBoxV2Error({ code: 'unreachable', since: new Date().toISOString() });
@@ -313,15 +308,8 @@ export type DashPress =
   | { key: string; state: 'done'; lightsOff?: LightsOffOutput; scene?: DashSceneMissed }
   | { key: string; state: 'paused' }
   | { key: string; state: 'failed'; error: HomeError | null }
-  /**
-   * From 2.22: sent through Home Assistant, and it didn't confirm in time, or its answer was lost: nobody knows, so the
-   * person checks the light (`homeMoveInPressNote`). It isn't sent again.
-   */
-  | { key: string; state: 'unconfirmed' }
-  /** From 2.22: nothing was sent through Home Assistant, and why. */
-  | { key: string; state: 'refused'; why: MigrationControlRefusal }
-  /** From 2.22: nothing was sent: the light is only shown here, and its row's reasons say why. */
-  | { key: string; state: 'read_only'; name: string; reasons: readonly MoveInReason[] };
+  /** Nothing was sent: a light brought in from Home Assistant's dashboards (`move-…`) is only shown here. */
+  | { key: string; state: 'read_only'; name: string };
 
 /** What one tap does. */
 export type DashAct =
@@ -335,37 +323,23 @@ export type DashAct =
 /** How long “done” stays on a scene's button. */
 const DONE_MS = 2000;
 
-/** How one control of a tap went: done, or one of the move-in's answers (2.22). */
-type ControlWent =
-  | 'done'
-  | 'unconfirmed'
-  | { refused: MigrationControlRefusal }
-  | { readOnly: Extract<HomeMoveInTap, { call: 'none' }> };
+/** How one control of a tap went: done, or not sent because the light is only shown (its name). */
+type ControlWent = 'done' | { readOnly: string };
 
 /**
  * Taps on a dashboard: a control, several at once, a scene or All lights off. The answer's readings go into every
  * dashboard read in the cache; a lost answer of Home's own `control` is asked once more with the same request id, so
  * nothing is sent twice. `names` names the values the page shows (`dashValueNames`), for the note of a scene that didn't
- * all go; a value it doesn't name is named by its device's page.
- *
- * `moveIn` (the owner's, at 2.22: `useHomeMoveInTaps`) routes each control: Home's own `control`, `migration.control`
- * with the row's key for a light Home reaches only through Home Assistant, or nothing for one only shown here
- * (`read_only`). A command through Home Assistant goes once with its own request id: `unconfirmed` and a lost answer
- * both say so (`unconfirmed`), a refusal says why (`refused`), and none of them is sent again or another way.
+ * all go; a value it doesn't name is named by its device's page. A light brought in from Home Assistant's dashboards
+ * (`move-…`) is never sent: it is only shown (`read_only`).
  */
-export function useHomeDashboardAct(
-  api: HomeAppApi | null,
-  names?: (value: string) => string | null,
-  moveIn?: HomeMoveInTaps | null,
-) {
+export function useHomeDashboardAct(api: HomeAppApi | null, names?: (value: string) => string | null) {
   const qc = useQueryClient();
   const [press, setPress] = useState<DashPress | null>(null);
   const apiRef = useRef(api);
   apiRef.current = api;
   const namesRef = useRef(names);
   namesRef.current = names;
-  const moveInRef = useRef(moveIn);
-  moveInRef.current = moveIn;
   const mounted = useRef(true);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => {
@@ -389,59 +363,13 @@ export function useHomeDashboardAct(
           return send();
         }
       };
-      const routes = moveInRef.current;
       const control = async (target: DashTarget, value: ControlValue): Promise<ControlWent> => {
         if (!current) throw unreachable();
-        // Without routes a brought-in light's dashboard reference is never sent: only its row's route may be.
-        const tap: HomeMoveInTap = routes
-          ? await routes.route(target.value, value)
-          : homeMoveInTap(null, value, null, target.value);
-        if (tap.call === 'none')
-          return { readOnly: { ...tap, name: tap.name || namesRef.current?.(target.value) || '' } };
-        // A group tap may only use native controls, even if a stale target now has a compatibility route.
-        if (
-          what.kind === 'controls' &&
-          (tap.call === 'migration.control' || isMoveDashboardValue(target.value))
-        )
-          return {
-            readOnly: {
-              call: 'none',
-              name: namesRef.current?.(target.value) || '',
-              reasons: ['control_unsupported'],
-            },
-          };
-        if (tap.call === 'migration.control') {
-          let out: MigrationControlOutput;
-          try {
-            out = await current.call('migration.control', {
-              key: tap.key,
-              set: tap.set,
-              request: newControlRequest(),
-            });
-          } catch (e) {
-            // The answer was lost: it may have gone. Said so, never sent again or another way.
-            const error = homeAppError(e);
-            if (!error || error.code === 'unreachable') return 'unconfirmed';
-            throw e;
-          } finally {
-            // A tap is short-lived evidence on the box, never a live dashboard reading.
-            routes?.stale();
-          }
-          if (out.outcome === 'unconfirmed') return 'unconfirmed';
-          if (out.outcome === 'refused') return { refused: out.why };
-          return 'done';
-        }
-        const to = tap.value && tap.value !== target.value ? homeMoveInTarget(tap.value) : target;
-        // Never a dashboard reference: only a native value goes to Home's own control.
-        if (isMoveDashboardValue(to.value)) return { readOnly: { call: 'none', name: '', reasons: [] } };
+        if (isMoveDashboardValue(target.value)) return { readOnly: namesRef.current?.(target.value) || '' };
         const request = newControlRequest();
         const out = (await once(() =>
-          current.call('control', { device: to.device, control: to.control, value, request }),
+          current.call('control', { device: target.device, control: target.control, value, request }),
         )) as { value: string; reading: Reading | null };
-        if (isMoveDashboardValue(target.value)) {
-          routes?.stale();
-          readAgain(qc, 'dashboard');
-        }
         if (out.reading) patchDashboardReadings(qc, [{ value: out.value, reading: out.reading }]);
         return 'done';
       };
@@ -454,7 +382,9 @@ export function useHomeDashboardAct(
           const results = await Promise.allSettled(what.targets.map((t) => control(t.target, t.value)));
           const failed = results.find((r): r is PromiseRejectedResult => r.status === 'rejected');
           if (failed) throw failed.reason;
-          went = worstWent(results.map((r) => (r as PromiseFulfilledResult<ControlWent>).value));
+          went =
+            results.map((r) => (r as PromiseFulfilledResult<ControlWent>).value).find((x) => x !== 'done') ??
+            'done';
         } else if (what.kind === 'scene') {
           if (!current) throw unreachable();
           const request = newControlRequest();
@@ -477,15 +407,7 @@ export function useHomeDashboardAct(
         if (what.kind === 'scene' || what.kind === 'lightsOff') readAgain(qc, 'dashboard');
         if (!mounted.current) return;
         if (went !== 'done') {
-          setPress(
-            went === 'unconfirmed'
-              ? { key, state: 'unconfirmed' }
-              : 'refused' in went
-                ? went.refused === 'paused'
-                  ? { key, state: 'paused' }
-                  : { key, state: 'refused', why: went.refused }
-                : { key, state: 'read_only', name: went.readOnly.name, reasons: went.readOnly.reasons },
-          );
+          setPress({ key, state: 'read_only', name: went.readOnly });
           return;
         }
         setPress({ key, state: 'done', ...(lightsOff ? { lightsOff } : {}), ...(scene ? { scene } : {}) });
@@ -504,16 +426,6 @@ export function useHomeDashboardAct(
   );
   const clear = useCallback(() => setPress(null), []);
   return { press, act, clear };
-}
-
-/** Of several controls at once, the one the press says: a refusal, then a light only shown, then no confirmation. */
-function worstWent(all: readonly ControlWent[]): ControlWent {
-  return (
-    all.find((w) => typeof w === 'object' && 'refused' in w) ??
-    all.find((w) => typeof w === 'object' && 'readOnly' in w) ??
-    all.find((w) => w === 'unconfirmed') ??
-    'done'
-  );
 }
 
 /**

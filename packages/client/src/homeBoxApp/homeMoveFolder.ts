@@ -1,5 +1,5 @@
 /**
- * Bring in from Home Assistant's folder through the person's own Whombat (Home API 2.19, session minor 138;
+ * Bring in reads Home Assistant's folder through the person's own Whombat (Home API 2.19, session minor 138;
  * docs/decisions/home.md HOM-275). A Whombat whose Vault holds an SSH server at a Home Assistant's address says so on
  * `ha.candidates` (`files`); the app has it read the folder (a zip of only what Bring in opens) and hands the zip to the
  * Home box's `import.preview` from `{kind: 'zip'}`. Besides what the Home box's own connection reads, the folder holds
@@ -10,9 +10,8 @@
  */
 import type { HaCandidates, HaFilesProblem } from '@whombat/home-api/v2';
 import { homeSetupWords } from '../homeBox/setup';
-import { HomeBoxV2Error, HomeHaFolderError, type HomeHaFolderProblem } from '../homeBox/v2/whombat';
-import { homeAppError, homeAppErrorText } from './api';
-import { homeMoveInWords } from './moveIn';
+import { HomeHaFolderError } from '../homeBox/v2/whombat';
+import { homeAppError } from './api';
 import { fillWords } from './words';
 
 /** One Home Assistant whose folder a Whombat of the person's reads, or would read once it can. */
@@ -161,54 +160,8 @@ export function homeFolderCombinedRetry(error: unknown): 'live' | 'files' | null
   return null;
 }
 
-/** What the page says with that retry, and its button. */
-export function homeFolderCombinedRetryText(
-  retry: 'live' | 'files',
-  locale?: string | null,
-): { line: string; button: string } {
-  const w = homeMoveInWords(locale).sources;
-  return retry === 'live'
-    ? { line: w.mismatch, button: w.liveOnly }
-    : { line: w.noConnection, button: w.filesOnly };
-}
-
 /** Where reading the folder is: the Whombat reading it, the app handing it to the Home box, the Home box reading it. */
 export type HomeFolderStage =
   | { step: 'reading' }
   | { step: 'sending'; sent: number }
   | { step: 'previewing' };
-
-/** What the button says while it goes. */
-export function homeFolderStageText(stage: HomeFolderStage, whombat: string, locale?: string | null): string {
-  const w = homeSetupWords(locale).bringIn;
-  if (stage.step === 'reading') return fillWords(w.folderReading, { whombat });
-  if (stage.step === 'sending')
-    return fillWords(w.folderSending, {
-      percent: String(Math.round(Math.min(1, Math.max(0, stage.sent)) * 100)),
-    });
-  return w.reading;
-}
-
-/** Why reading the folder didn't work: the Whombat's reason, or the Home box's (its refusal of the zip in these words). */
-export function homeFolderProblemText(
-  error: unknown,
-  choice: Pick<HomeFolderChoice, 'whombat' | 'server'>,
-  locale?: string | null,
-): string {
-  const w = homeSetupWords(locale).bringIn;
-  const vars = { whombat: choice.whombat, server: choice.server };
-  if (error instanceof HomeHaFolderError)
-    return fillWords(
-      (w.folderCant as Record<HomeHaFolderProblem, string>)[error.problem] ?? w.folderCant.failed,
-      vars,
-    );
-  if (error instanceof HomeBoxV2Error) {
-    const e = error.error;
-    if (e.code === 'too_big' || (e.code === 'import_source' && e.problem === 'too_big'))
-      return fillWords(w.folderCant.too_big, vars);
-    if (e.code === 'import_source' && e.problem === 'no_config')
-      return fillWords(w.folderCant.no_folder, vars);
-    if (e.code === 'import_source') return fillWords(w.folderBoxUnreadable, vars);
-  }
-  return homeAppErrorText(error, { locale: locale ?? null });
-}

@@ -5,7 +5,7 @@
 import type { HomeBoxApi } from '@whombat/client/home-box';
 import { homeBoxErrorText, homeControlSettingView } from '@whombat/client/home-box';
 import { useHomePause, useHomePauseSet } from '@whombat/client/home-box/react';
-import { homeMigratePausedRow } from '@whombat/client/home-box-app';
+import { homeMovePausedRow } from '@whombat/client/home-box-app';
 import { useState } from 'react';
 import { Switch, View } from 'react-native';
 import { useBurrowBase } from '../data/BurrowProvider';
@@ -50,7 +50,7 @@ export function ControlPart({
   const view = homeControlSettingView(pause.data, me, { locale: rawLocale, now: clock(), timeZone, rules });
   const shadow =
     pause.data?.paused && pause.data.reason === 'shadow'
-      ? homeMigratePausedRow(pause.data, me, { locale: rawLocale, now: clock(), timeZone })
+      ? homeMovePausedRow(pause.data, { locale: rawLocale, now: clock(), timeZone })
       : null;
   // While the change goes, the switch stands where it was put.
   const on = pauseSet.isPending && typeof pauseSet.variables === 'boolean' ? !pauseSet.variables : view.on;

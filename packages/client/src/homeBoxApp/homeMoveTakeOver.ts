@@ -5,6 +5,8 @@
  * Pure and shared by the web and the phone; the run itself is `homeMoveReact.ts`'s.
  */
 import {
+  HOME_MOVE_AI_MINOR,
+  type HomeApiVersion,
   type Migration,
   type MoveAi,
   type Proposal,
@@ -605,6 +607,14 @@ export function homeMoveStillView(
     startOver: { label: w.startOver, line: w.startOverLine },
     more: (count) => w.more(count),
   };
+}
+
+/**
+ * Whether a Home box has Home's AI for the move (Home API 2.14): its suggestions, and the rules they hold back from Take
+ * over, which a rule's page says.
+ */
+export function homeMoveAiSpoken(api: Pick<HomeApiVersion, 'major' | 'minor'> | null | undefined): boolean {
+  return !!api && api.major === 2 && api.minor >= HOME_MOVE_AI_MINOR;
 }
 
 /** Home's AI on the page: the offer to start, the run going, how it ended, or its suggestions' head. */

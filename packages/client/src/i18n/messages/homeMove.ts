@@ -364,6 +364,9 @@ export const HOME_MOVE_WORDS = treeCatalogs(
       doneNoteNone: 'Home Assistant stays as a fallback. Remove it yourself once you don’t need it.',
       old: '{home} updates itself first.',
       readsNote: 'Until you take over, it only reads them.',
+      paused: 'Paused until you take over',
+      pausedText:
+        'since {when}, when your home was brought in. Home only reads your devices. Turning this on is the first step of Take over.',
     },
     old: {
       title: '{home} updates first',
@@ -744,6 +747,9 @@ export const HOME_MOVE_WORDS = treeCatalogs(
       doneNoteNone: 'Home Assistant blijft als vangnet. Haal het zelf weg als je het niet meer nodig hebt.',
       old: '{home} werkt zich eerst bij.',
       readsNote: 'Tot je overneemt, leest het ze alleen.',
+      paused: 'Gepauzeerd tot je overneemt',
+      pausedText:
+        'sinds {when}, toen je huis werd binnengehaald. Thuis leest je apparaten alleen. Zet je dit aan, dan is dat de eerste stap van overnemen.',
     },
     old: {
       title: '{home} werkt zich eerst bij',

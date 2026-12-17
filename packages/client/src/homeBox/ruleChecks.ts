@@ -22,7 +22,9 @@ import {
   type RuleComparison,
   type RuleRow,
 } from '@whombat/home-api/v2';
-import { fillWords, homeMigrateWords } from '../homeBoxApp/words';
+import { fillWords } from '../homeBoxApp/words';
+import { clientTree } from '../i18n/catalog';
+import { HOME_MOVE_WORDS } from '../i18n/messages/homeMove';
 import { homeRuleNeedsLook, homeRulesMayChange, homeRulesWords } from './rules';
 import { formatHomeCount } from './views';
 import { type HomeViewOptions, homeClock, homeSince } from './when';
@@ -360,7 +362,7 @@ export function homeTakeOverView(
     },
     sections,
     rules: new Set(rows.map((r) => r.rule.rule)),
-    kick: homeMigrateWords(o.locale).kick,
+    kick: clientTree(o.locale, HOME_MOVE_WORDS).kick,
     title: w.title,
     lead: w.lead,
     rule: w.rule,

@@ -9,11 +9,8 @@ import {
   type HomeFolderAnswer,
   homeBringInFolderChoices,
   homeFolderCombinedRetry,
-  homeFolderCombinedRetryText,
-  homeFolderProblemText,
   homeFolderSameHa,
-  homeFolderStageText,
-} from './bringInFolder';
+} from './homeMoveFolder';
 
 const CHECKED = '2026-12-15T09:00:00.000Z';
 
@@ -107,41 +104,6 @@ describe('Bring in from Home Assistant’s folder', () => {
     expect(cant?.line).not.toContain('{');
   });
 
-  it('says where reading is, and why it didn’t work', () => {
-    expect(homeFolderStageText({ step: 'reading' }, 'Burrow HQ', 'en')).toBe(
-      'Burrow HQ is reading Home Assistant’s folder…',
-    );
-    expect(homeFolderStageText({ step: 'sending', sent: 0.426 }, 'Burrow HQ', 'en')).toBe(
-      'Giving it to the Home box… 43 %',
-    );
-    expect(homeFolderStageText({ step: 'sending', sent: 7 }, 'Burrow HQ', 'en')).toContain('100 %');
-    expect(homeFolderStageText({ step: 'previewing' }, 'Burrow HQ', 'en')).not.toContain('{');
-
-    const choice = { whombat: 'Burrow HQ', server: 'main-ssh' };
-    expect(homeFolderProblemText(new HomeHaFolderError('refused'), choice, 'en')).toBe(
-      'main-ssh doesn’t take Burrow HQ’s SSH key.',
-    );
-    expect(homeFolderProblemText(new HomeHaFolderError('too_big'), choice, 'en')).toBe(
-      'Home Assistant’s folder is too big to bring in this way.',
-    );
-    // The Home box's own refusal of the zip is said as any Home box refusal.
-    const boxSays = homeFolderProblemText(
-      new HomeBoxV2Error({ code: 'import_source', source: 'zip', problem: 'unreadable' }),
-      choice,
-      'en',
-    );
-    expect(boxSays).toBe('The Home box couldn’t open what Burrow HQ read. Try again.');
-    const say = (error: ConstructorParameters<typeof HomeBoxV2Error>[0]) =>
-      homeFolderProblemText(new HomeBoxV2Error(error), choice, 'en');
-    expect(say({ code: 'import_source', source: 'zip', problem: 'too_big' })).toBe(
-      'Home Assistant’s folder is too big to bring in this way.',
-    );
-    expect(say({ code: 'too_big' })).toBe('Home Assistant’s folder is too big to bring in this way.');
-    expect(say({ code: 'import_source', source: 'zip', problem: 'no_config' })).toContain(
-      'finds no Home Assistant folder',
-    );
-  });
-
   it('reads both sources in one preview only for the exact Home Assistant the Home box reads (2.22)', () => {
     const box = { url: 'http://ha.example:8123', ha: 'ha-main' };
     // The same id wins over the address, and another id loses whatever the address.
@@ -187,11 +149,5 @@ describe('Bring in from Home Assistant’s folder', () => {
     expect(homeFolderCombinedRetry(error({ code: 'unreachable', since: new Date().toISOString() }))).toBe(
       null,
     );
-    for (const locale of ['en', 'nl']) {
-      const live = homeFolderCombinedRetryText('live', locale);
-      const files = homeFolderCombinedRetryText('files', locale);
-      expect(live.button).not.toBe(files.button);
-      expect(`${live.line}${files.line}`).not.toContain('{');
-    }
   });
 });

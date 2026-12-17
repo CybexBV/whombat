@@ -4,6 +4,7 @@
  * and shared by the web and the phone.
  */
 import type { HomeRole, Migration, MigrationCard, TakeOverState } from '@whombat/home-api/v2';
+import { homeMoment } from '../homeBox/views';
 import type { HomeViewOptions } from '../homeBox/when';
 import {
   homeMoveFill as fill,
@@ -317,4 +318,19 @@ export function homeMoveOldView(home: string, box: HomeMoveOldBox | null, o: Hom
 /** The member's line: only an owner or admin moves the home over. */
 export function homeMoveMemberLine(home: string, o: HomeViewOptions = {}): string {
   return fill(words(o).member, { home });
+}
+
+/**
+ * Settings' Control while it rests until Take over: “Paused until you take over”, since when, and that switching it on
+ * is Take over's first step.
+ */
+export function homeMovePausedRow(
+  pause: { since: string | null },
+  o: HomeViewOptions = {},
+): { strong: string; text: string } {
+  const w = words(o).settings;
+  return {
+    strong: w.paused,
+    text: fill(w.pausedText, { when: pause.since ? homeMoment(pause.since, o) : '' }),
+  };
 }
