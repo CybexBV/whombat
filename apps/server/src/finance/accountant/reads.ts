@@ -64,6 +64,16 @@ export async function accountantList(
     .sort((a, b) => b - a)
     .slice(0, 100);
   const inYear = (year: number | null) => fy === undefined || year === fy;
+  const filesByGroup = new Map<string, (typeof files)[number][]>();
+  for (const f of files) {
+    if (!f.row.groupId) continue;
+    let list = filesByGroup.get(f.row.groupId);
+    if (!list) {
+      list = [];
+      filesByGroup.set(f.row.groupId, list);
+    }
+    list.push(f);
+  }
   const shown: FinanceAccountantGroup[] = groups
     .filter((g) => inYear(g.fiscalYear))
     .sort((a, b) =>
@@ -78,10 +88,7 @@ export async function accountantList(
       periodKey: g.periodKey,
       fiscalYear: g.fiscalYear,
       mainFileId: g.mainFileId as FinanceAccountantGroup['mainFileId'],
-      files: files
-        .filter((f) => f.row.groupId === g.id)
-        .slice(0, 200)
-        .map(toAccountantFile),
+      files: (filesByGroup.get(g.id) ?? []).slice(0, 200).map(toAccountantFile),
     }));
   const loose = files
     .filter(
