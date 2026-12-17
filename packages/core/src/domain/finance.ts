@@ -60,6 +60,7 @@ import {
 } from './finance-types.js';
 
 export * from './finance-accountant.js';
+export * from './finance-accountant-ai.js';
 export * from './finance-ai-reading.js';
 export * from './finance-comparison.js';
 export * from './finance-icp-kor.js';
