@@ -46,7 +46,8 @@ books and never pays, files or writes anywhere else.
   the books per business and period (VAT, year-end and opening balances, corporate tax, dividend) and lists the
   differences in To do, each with at most one button the owner presses. It books, files and changes nothing by itself.
   The VAT boxes it reads from a return are marked “to check”. A file that names another business’s numbers waits in
-  none until the owner places it.
+  none until the owner places it. Papers of the owner’s own income tax keep nothing read and go only in an
+  eenmanszaak; AI reads none of them.
 - To do also lists tax, KVK and handover dates and sales invoices past their due date. Finance’s figures never go into
   your memory notes.
 - Questions with one answer for many come as one card in To do: a business’s receipts, a party’s payments, and a
