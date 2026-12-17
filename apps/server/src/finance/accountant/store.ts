@@ -283,11 +283,11 @@ export async function applyRead(
 /**
  * Clears what was read from a file found to be a person's own (their income tax, a paper of it, or a file the owner
  * made private), whoever found it: the owner, AI or a later read. Its page text goes unless a dossier of the same
- * original reads it; its numbers go but whether a citizen service number was in it; its facts, AI's explanation and its
- * place in a filing go; a mark the owner made on a finding that rested on it goes, since it keeps the figures that
- * finding showed; and an AI reading of it still waiting or running ends. Its original stays in the archive. What it is
- * (`private_person`, income tax) is the caller's to set, and keeps it from any model from then on
- * (`accountantFileWantsAi`).
+ * original reads it; its numbers go but whether a citizen service number was in it; its facts, AI's explanation, its
+ * period key, filing reference, stamp and place in a filing go (keeping its period dates and fiscal year); a mark the
+ * owner made on a finding that rested on it goes, since it keeps the figures that finding showed; and an AI reading of
+ * it still waiting or running ends. Its original stays in the archive. What it is (`private_person`, income tax) is
+ * the caller's to set, and keeps it from any model from then on (`accountantFileWantsAi`).
  *
  * Call it before the caller changes the row, so the findings that rested on the file are found as they were; the
  * caller sets the version and regroups.
@@ -331,6 +331,9 @@ export async function forgetPersonalRead(tx: Tx, ctx: ApplyContext, file: Accoun
       explanation: null,
       groupId: null,
       supersededBy: null,
+      periodKey: null,
+      reference: null,
+      stampedAt: null,
       aiRequestedAt: null,
       ...(file.readState === 'waits_for_ai' ? { readState: 'unread' as const } : {}),
       updatedAt: ctx.now,

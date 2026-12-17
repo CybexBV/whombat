@@ -26,11 +26,20 @@ import type {
   AccountantTopic,
   FinanceAccountantFinding,
 } from '../domain/finance-accountant.js';
-import { accountantNewestFirst, accountantStampKey } from './accountant-groups.js';
-import { VAT_RETURN_CONCEPTS } from './accountant-taxonomy.js';
+import { accountantNewestFirst, accountantStampKey, accountantVatKey } from './accountant-groups.js';
+import { passesElevenCheck, VAT_RETURN_CONCEPTS } from './accountant-taxonomy.js';
 import { normalizeIban } from './fields.js';
-import { addMinor, currencyExponent } from './money.js';
-import { addMonths, daysInMonth, fiscalYearRange, isCalendarDate, monthOf, periodRange } from './periods.js';
+import { addMinor, currencyExponent, sumMinor } from './money.js';
+import {
+  addDays,
+  addMonths,
+  daysInMonth,
+  fiscalYearOf,
+  fiscalYearRange,
+  isCalendarDate,
+  monthOf,
+  periodRange,
+} from './periods.js';
 import { DUTCH_DIVIDEND_TAX_IBANS, readDividendTaxMonth } from './sure-answers.js';
 import { rubricColumns } from './vat-nl.js';
 
@@ -693,11 +702,11 @@ export function accountantCorporateTaxFindings(
   ];
 }
 
-/** A bank line as dividend-tax matching reads it (outgoing payments to the tax office's dividend tax accounts). */
+/** A bank line as dividend-tax matching reads it (payments to or returned from the tax office's dividend tax accounts). */
 export interface AccountantDividendBankLine {
   id: string;
   bookingDate: FinanceDate;
-  /** Signed minor units: negative is money out. */
+  /** Signed minor units: negative is money out, positive is money returned. */
   amount: number;
   currency: string;
   counterpartyIban: string | null;
@@ -705,37 +714,100 @@ export interface AccountantDividendBankLine {
   endToEndId?: string | null | undefined;
 }
 
-/** Outgoing dividend tax payments recognised in the bank for one month, summed in the books' currency. */
+/** Net dividend tax payments recognised in the bank for one month, summed in the books' currency. */
 export interface AccountantDividendMonthPayments {
   paid: number;
   lineIds: string[];
 }
 
+/**
+ * Grace days after a dividend tax return's due day before raising `dividend_tax_unpaid` or an underpayment
+ * `dividend_tax_paid_differs`: a due day on a weekend or Dutch holiday moves to the next working day, and a bank
+ * transfer takes a day to settle.
+ */
+export const DIVIDEND_TAX_GRACE_DAYS = 5;
+
 const DIVIDEND_TAX_IBAN_SET: ReadonlySet<string> = new Set(DUTCH_DIVIDEND_TAX_IBANS);
+const DIVIDEND_RETURN_REF = /(?<![A-Z0-9])(\d{9})DIB(\d{8})(?![A-Z0-9])/gi;
 
 /**
- * Sums outgoing dividend tax payments to the tax office's dividend tax accounts in `currency` by the month each
- * line's return number names (`readDividendTaxMonth`). Incoming lines, lines in another currency, lines to other
- * accounts, or lines whose words don't name a dividend month are ignored.
+ * A business's known 9-digit RSINs derived from its Dutch VAT numbers, for checking dividend tax payment references.
+ * A sole trader's VAT tax number holds the owner's citizen service number rather than an RSIN, and under a VAT fiscal
+ * unity `vatId` may carry the unity's RSIN rather than the legal entity's own.
+ */
+export function dividendTaxBusinessRsins(business: {
+  formKind: string | null;
+  vatFiling?: string | null | undefined;
+  vatId: string | null;
+  vatTaxNumber?: string | null | undefined;
+}): Set<string> {
+  const out = new Set<string>();
+  if (business.formKind === 'eenmanszaak') return out;
+  const unity = business.vatFiling === 'unity';
+  const unityKey = unity && business.vatId ? accountantVatKey(business.vatId) : null;
+  const candidates = [unity ? null : business.vatId, business.vatTaxNumber ?? null];
+  for (const raw of candidates) {
+    if (!raw) continue;
+    const key = accountantVatKey(raw);
+    if (unityKey !== null && key === unityKey) continue;
+    const m = /^NL(\d{9})B\d{2}$/.exec(key);
+    if (m?.[1] && passesElevenCheck(m[1])) out.add(m[1]);
+  }
+  return out;
+}
+
+/**
+ * The month and 9-digit RSINs carried by valid dividend tax return numbers in `text` on `day`. Delegates month
+ * resolution to `readDividendTaxMonth` so payment matching stays aligned with quick answers.
+ */
+function readDividendTaxRef(text: string, day: FinanceDate): { month: PeriodKey; rsins: Set<string> } | null {
+  const month = readDividendTaxMonth(text, day);
+  if (!month) return null;
+  const rsins = new Set<string>();
+  for (const m of text.matchAll(DIVIDEND_RETURN_REF)) {
+    const rsin = m[1] as string;
+    const rest = m[2] as string;
+    const digital = /^(\d{2})(0[1-9]|1[0-2])1\d{3}$/.exec(rest);
+    const paper = /^(20\d{2})(0[1-9]|1[0-2])\d{2}$/.exec(rest);
+    const reads = [digital ? `20${digital[1]}-${digital[2]}` : null, paper ? `${paper[1]}-${paper[2]}` : null]
+      .filter((x): x is string => x !== null && `${x}-01` <= day)
+      .filter((x) => x >= addMonths(monthOf(day), -60));
+    if (new Set(reads).size === 1 && reads[0] === month) rsins.add(rsin);
+  }
+  return rsins.size > 0 ? { month, rsins } : null;
+}
+
+/**
+ * Sums net dividend tax payments to the tax office's dividend tax accounts in `currency` by the month each line's
+ * return number names (`readDividendTaxMonth`): outgoing lines add to `paid`, incoming lines (returned or bounced
+ * payments from the same accounts naming the same month) subtract from `paid`. When `rsins` is non-empty, only lines
+ * whose return number's 9-digit RSIN matches one of them count. Zero-amount lines, lines in another currency, lines
+ * to other accounts, or lines whose words don't name a dividend month are ignored.
  */
 export function dividendTaxPaymentsByMonth(
   lines: readonly AccountantDividendBankLine[],
   currency: string,
+  rsins?: ReadonlySet<string> | readonly string[] | null,
 ): Map<PeriodKey, AccountantDividendMonthPayments> {
   const want = currency.toUpperCase();
+  const allowedRsins = rsins
+    ? new Set([...rsins].map((r) => r.trim()).filter((r) => /^\d{9}$/.test(r)))
+    : null;
+  const checkRsin = allowedRsins !== null && allowedRsins.size > 0;
   const byMonth = new Map<PeriodKey, AccountantDividendMonthPayments>();
   for (const line of lines) {
-    if (line.amount >= 0) continue;
+    if (line.amount === 0) continue;
     if (line.currency.toUpperCase() !== want) continue;
     const iban = normalizeIban(line.counterpartyIban);
     if (!iban || !DIVIDEND_TAX_IBAN_SET.has(iban)) continue;
     const text = [line.description, line.endToEndId ?? ''].join(' ');
-    const month = readDividendTaxMonth(text, line.bookingDate);
-    if (!month) continue;
-    const entry = byMonth.get(month) ?? { paid: 0, lineIds: [] };
+    const ref = readDividendTaxRef(text, line.bookingDate);
+    if (!ref) continue;
+    if (checkRsin && ![...ref.rsins].every((r) => allowedRsins.has(r))) continue;
+    const entry = byMonth.get(ref.month) ?? { paid: 0, lineIds: [] };
     entry.paid = addMinor(entry.paid, -line.amount);
     entry.lineIds.push(line.id);
-    byMonth.set(month, entry);
+    byMonth.set(ref.month, entry);
   }
   return byMonth;
 }
@@ -771,24 +843,30 @@ export function accountantDividendTaxPeriod(
   return null;
 }
 
-/** What the business's bank holds for the month a dividend was made available. */
-export interface AccountantDividendBank {
-  /** Sum of outgoing dividend tax payments recognised in the bank for that month (whole cents, books' currency). */
+/** What the business's bank holds for one month of dividend tax returns. */
+export interface AccountantDividendBankMonth {
+  /** Net dividend tax paid in the bank for that month (whole cents, books' currency). */
   paid: number;
-  /** The matching bank lines, in display order. */
+  /** The matching waiting bank lines to link in the Bank tab, in display order. */
   lineIds: readonly string[];
   /**
-   * Whether the business's bank feed covers the payment window (`day` through `dueDay`): only then does finding no
-   * payment mean none was made (`dividend_tax_unpaid`).
+   * Whether the business's bank feed covers the payment window (earliest made-available day through the month's
+   * latest due day plus grace): only then does net `paid <= 0` mean none was made (`dividend_tax_unpaid`).
    */
   covered: boolean;
-  /** Today's calendar day (`YYYY-MM-DD`): `dividend_tax_unpaid` waits until `today` is past the due day. */
+}
+
+export interface AccountantDividendBankOptions {
+  currency: string;
+  /** Today's calendar day (`YYYY-MM-DD`). */
   today: FinanceDate;
-  /**
-   * Combined dividend tax owed across all taxable returns of this business in the same month, when more than one
-   * shares the month (bank payment references identify year and month, not a single return).
-   */
-  monthTax?: number | undefined;
+  /** The month the business's fiscal year starts in (1–12, default 1), for `fiscalYear` on each month's finding. */
+  fiscalYearStartMonth?: number | undefined;
+  /** Supplies what the bank shows for each taxable month and its payment window. */
+  bankForMonth: (
+    month: PeriodKey,
+    window: { from: FinanceDate; dueDay: FinanceDate; graceUntil: FinanceDate },
+  ) => AccountantDividendBankMonth;
 }
 
 export interface AccountantDividendBooks {
@@ -797,8 +875,6 @@ export interface AccountantDividendBooks {
   /** Whether the checklist can take the answer (a BV whose checklist for that year is open). */
   canAnswer: boolean;
   currency: string;
-  /** What the bank shows for the return's month, when comparing dividend tax against the bank. */
-  bank?: AccountantDividendBank | null | undefined;
 }
 
 /**
@@ -823,9 +899,7 @@ export function accountantDividend(
 
 /**
  * A dividend tax return against the year-end checklist (`dividend_answer_missing`, `dividend_differs`, each offering
- * to save the return's day and amount as the answer) and, when `books.bank` is given, its dividend tax against the
- * dividend tax payments recognised in the bank (`dividend_tax_unpaid` once past due with bank coverage, and
- * `dividend_tax_paid_differs` when paid differs in whole cents). Exempt returns (`div.tax` = 0) expect no payment.
+ * to save the return's day and amount as the answer).
  */
 export function accountantDividendFindings(
   administrationId: string,
@@ -834,75 +908,134 @@ export function accountantDividendFindings(
 ): FinanceAccountantFinding[] {
   const main = group.files.find((f) => f.id === group.mainFileId);
   if (!main) return [];
-  const { amount, tax, day } = accountantDividend(group, books.currency);
+  const { amount, day } = accountantDividend(group, books.currency);
+  if (amount === null) return [];
   const base: Base = { administrationId, group, currency: books.currency };
-  const out: FinanceAccountantFinding[] = [];
-
-  if (amount !== null) {
-    const key = day ?? String(group.fiscalYear ?? group.groupKey);
-    const answer = books.answer;
-    const suggestion = books.canAnswer && day ? 'save_dividend_answer' : null;
-    const ours = answer?.dividend === true ? answer.amount : null;
-    const rows: AccountantFindingRow[] = [
-      { key: 'div.dividend', ours, theirs: amount, difference: diff(ours, amount) },
+  const key = day ?? String(group.fiscalYear ?? group.groupKey);
+  const answer = books.answer;
+  const suggestion = books.canAnswer && day ? 'save_dividend_answer' : null;
+  const ours = answer?.dividend === true ? answer.amount : null;
+  const rows: AccountantFindingRow[] = [
+    { key: 'div.dividend', ours, theirs: amount, difference: diff(ours, amount) },
+  ];
+  if (answer?.dividend !== true || answer.amount === null) {
+    return [
+      finding(base, 'dividend_answer_missing', key, { ours, theirs: amount }, rows, [main.id], suggestion, [
+        day,
+      ]),
     ];
-    if (answer?.dividend !== true || answer.amount === null) {
-      out.push(
-        finding(base, 'dividend_answer_missing', key, { ours, theirs: amount }, rows, [main.id], suggestion, [
-          day,
-        ]),
-      );
-    } else if (answer.amount !== amount || (day !== null && answer.date !== day)) {
-      out.push(
-        finding(base, 'dividend_differs', key, { ours, theirs: amount }, rows, [main.id], suggestion, [
-          day,
-          answer.date,
-        ]),
-      );
-    }
   }
+  if (answer.amount !== amount || (day !== null && answer.date !== day)) {
+    return [
+      finding(base, 'dividend_differs', key, { ours, theirs: amount }, rows, [main.id], suggestion, [
+        day,
+        answer.date,
+      ]),
+    ];
+  }
+  return [];
+}
 
-  if (books.bank && tax !== null && tax > 0) {
+/**
+ * Compares a business's dividend tax return groups against dividend tax payments recognised in the bank, one finding
+ * per made-available month (bank references identify the month, not an individual return):
+ * - keyed by month (`dividend_tax_unpaid:YYYY-MM`, `dividend_tax_paid_differs:YYYY-MM`) with `period` set to that
+ *   month's `{ from, to }` and `fileIds` carrying every taxable return in that month;
+ * - exempt returns (`div.tax` = 0), returns without a made-available month, or tax in another currency expect none;
+ * - `dividend_tax_unpaid` waits until `DIVIDEND_TAX_GRACE_DAYS` after the month's latest due day with bank coverage;
+ * - `dividend_tax_paid_differs` raises at once on overpayment (`paid > expected`), and on underpayment
+ *   (`0 < paid < expected`) only after the month's latest due day plus grace.
+ */
+export function accountantDividendBankFindings(
+  administrationId: string,
+  groups: readonly AccountantFindingGroup[],
+  options: AccountantDividendBankOptions,
+): FinanceAccountantFinding[] {
+  interface MonthReturn {
+    groupId: string;
+    fileId: string;
+    tax: number;
+    day: FinanceDate;
+    dueDay: FinanceDate;
+  }
+  const byMonth = new Map<PeriodKey, MonthReturn[]>();
+  for (const group of groups) {
+    const main = group.files.find((f) => f.id === group.mainFileId);
+    if (!main) continue;
+    const { tax } = accountantDividend(group, options.currency);
+    if (tax === null || tax <= 0) continue;
     const win = accountantDividendTaxPeriod(group);
-    if (win) {
-      const bank = books.bank;
-      const hasPayment = bank.lineIds.length > 0 || bank.paid !== 0;
-      if (!hasPayment) {
-        if (bank.today > win.dueDay && bank.covered) {
-          out.push(
-            finding(
-              base,
-              'dividend_tax_unpaid',
-              win.day,
-              { ours: 0, theirs: tax },
-              [{ key: 'div.tax', ours: 0, theirs: tax, difference: -tax }],
-              [main.id],
-              null,
-              [win.day],
-            ),
-          );
-        }
-      } else {
-        const expected = bank.monthTax ?? tax;
-        if (bank.paid !== expected) {
-          out.push(
-            finding(
-              base,
-              'dividend_tax_paid_differs',
-              win.day,
-              { ours: bank.paid, theirs: expected },
-              [{ key: 'div.tax', ours: bank.paid, theirs: expected, difference: bank.paid - expected }],
-              [main.id],
-              null,
-              [win.day],
-              bank.lineIds,
-            ),
-          );
-        }
-      }
+    if (!win) continue;
+    let list = byMonth.get(win.month);
+    if (!list) {
+      list = [];
+      byMonth.set(win.month, list);
     }
+    list.push({ groupId: group.id, fileId: main.id, tax, day: win.day, dueDay: win.dueDay });
   }
 
+  const out: FinanceAccountantFinding[] = [];
+  const startMonth = options.fiscalYearStartMonth ?? 1;
+  for (const month of [...byMonth.keys()].sort()) {
+    const entries = [...(byMonth.get(month) ?? [])].sort((a, b) =>
+      a.day < b.day ? -1 : a.day > b.day ? 1 : a.fileId < b.fileId ? -1 : a.fileId > b.fileId ? 1 : 0,
+    );
+    const first = entries[0];
+    if (!first) continue;
+    const expected = sumMinor(entries.map((e) => e.tax));
+    const earliestDay = first.day;
+    const latestDueDay = entries.reduce((latest, e) => (e.dueDay > latest ? e.dueDay : latest), first.dueDay);
+    const graceUntil = addDays(latestDueDay, DIVIDEND_TAX_GRACE_DAYS);
+    const bank = options.bankForMonth(month, {
+      from: earliestDay,
+      dueDay: latestDueDay,
+      graceUntil,
+    });
+    const pastGrace = options.today > graceUntil;
+    const fileIds = entries.map((e) => e.fileId);
+    const days = entries.map((e) => e.day);
+    const singleGroupId = entries.length === 1 ? first.groupId : null;
+    const monthGroup: AccountantFindingGroup = {
+      id: singleGroupId ?? '',
+      groupKey: `dividend_tax:${month}`,
+      topic: 'dividend_tax',
+      period: periodRange(month),
+      periodKey: null,
+      fiscalYear: fiscalYearOf(`${month}-01`, startMonth),
+      mainFileId: null,
+      files: [],
+    };
+    const base: Base = { administrationId, group: monthGroup, currency: options.currency };
+
+    if (bank.paid <= 0) {
+      if (pastGrace && bank.covered) {
+        const made = finding(
+          base,
+          'dividend_tax_unpaid',
+          month,
+          { ours: 0, theirs: expected },
+          [{ key: 'div.tax', ours: 0, theirs: expected, difference: -expected }],
+          fileIds,
+          null,
+          days,
+        );
+        out.push(singleGroupId !== null ? made : { ...made, groupId: null });
+      }
+    } else if (bank.paid > expected || (bank.paid < expected && pastGrace)) {
+      const made = finding(
+        base,
+        'dividend_tax_paid_differs',
+        month,
+        { ours: bank.paid, theirs: expected },
+        [{ key: 'div.tax', ours: bank.paid, theirs: expected, difference: bank.paid - expected }],
+        fileIds,
+        null,
+        days,
+        bank.lineIds,
+      );
+      out.push(singleGroupId !== null ? made : { ...made, groupId: null });
+    }
+  }
   return out;
 }
 
