@@ -343,6 +343,23 @@ describe('the stand-in Home box', () => {
     expect(RulesFlowsOutput.safeParse(out).success).toBe(true);
   });
 
+  it.each([
+    ['en', 'Current reading', 'Target'],
+    ['nl', 'Huidige waarde', 'Doelwaarde'],
+  ])(
+    'does not present a current reading as the value just before a delayed step (%s)',
+    (locale, now, target) => {
+      const fake = createFakeFlows({ now: () => NOW, reading: () => false });
+      const result = fake.answer({ action: 'dry_run', of: { of: 'rule', rule: FAKE_FLOW_REFS.bath } });
+      if (result.status !== 'dry_run') throw new Error('dry run');
+      const view = homeFlowDryRunView(result.dryRun, null, { locale });
+      const later = view.rows.find((row, i) => row.state === 'later' && result.dryRun.steps[i]?.change);
+      expect(later?.detail).toContain(now);
+      expect(later?.detail).toContain(target);
+      expect(later?.detail).not.toContain('→');
+    },
+  );
+
   it('tries a flow without sending anything, each script step named in its script', () => {
     const { fake, lookup, bath } = world();
     const out = fake.answer({ action: 'dry_run', of: { of: 'rule', rule: FAKE_FLOW_REFS.bath } });
