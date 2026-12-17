@@ -1,11 +1,13 @@
 /**
  * Migrate from Home Assistant outside its own pages (Home API 2.23; `docs/design-handoff/home-migrate/`): the card on
- * Rooms in each state and the row in the Home box's Settings (Rooms' closing line while Home only reads is
- * `useHomeMoveReadsNote`'s). Kept apart from the move's pages, so Rooms and Settings don't load them.
+ * Rooms in each state, the line on the Automations tab and the row in the Home box's Settings (Rooms' closing line
+ * while Home only reads is `useHomeMoveReadsNote`'s). Kept apart from the move's pages, so Rooms, Automations and
+ * Settings don't load them.
  */
 
 import { Link } from '@tanstack/react-router';
 import { BrandMark } from '@whombat/brand/react';
+import type { HomeRulesMoveLineView } from '@whombat/client/home-box';
 import {
   type HomeOverview,
   homeBoxName,
@@ -134,6 +136,49 @@ export function HomeMigrateCard({
         >
           <Icon icon={X} size={16} />
         </button>
+      ) : null}
+    </section>
+  );
+}
+
+/**
+ * The Automations tab's line while Home Assistant still runs an automation Home brought in, or one needs a look: where
+ * they stand, and Open into the move for owners and admins, which takes everything over in its own order. A Home box
+ * below 2.23 gets the move's page that it updates itself first.
+ */
+export function HomeMigrateRulesLine({ base, view }: { base: string; view: HomeRulesMoveLineView }) {
+  const parts = [
+    ['taken', p.d],
+    ['look', p.l],
+    ['still', undefined],
+    ['both', p.n],
+  ] as const;
+  return (
+    <section className={cx(sec.card, p.mig)} data-home-migrate-rules="">
+      <span className={p.ic} aria-hidden="true">
+        <BrandMark mark="homeassistant" size={18} />
+      </span>
+      <div className={p.tx}>
+        <b>{view.title}</b>
+        <small>
+          {view.line}
+          {view.look ? <span className={sec.warnText}> {view.look}</span> : null}
+        </small>
+        <div
+          className={cx(p.bar, p.parts)}
+          role="img"
+          aria-label={view.barLabel}
+          data-home-migrate-rules-bar=""
+        >
+          {parts.map(([key, cls]) =>
+            view.counts[key] ? <i key={key} className={cls} style={{ flex: view.counts[key] }} /> : null,
+          )}
+        </div>
+      </div>
+      {view.open ? (
+        <Link to={`${base}/migrate` as never} className={p.btn} data-home-migrate-rules-open="">
+          {view.open}
+        </Link>
       ) : null}
     </section>
   );

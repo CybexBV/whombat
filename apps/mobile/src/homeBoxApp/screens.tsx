@@ -1,7 +1,7 @@
 /**
  * A Home box's pages in the phone's navigator (docs/decisions/home.md): its Home page (today's Home screens, inside the
- * Home box's scope), a room, a device, an automation and the switch-over and Set up Compare opened from there (each
- * with `homeBox`, so they stay that Home box's), its settings and People, the owner's Control handover, Optional help
+ * Home box's scope), a room, a device, an automation and Set up Compare opened from there (each with `homeBox`, so
+ * they stay that Home box's), its settings and People, the owner's Control handover, Optional help
  * for one light, Migrate from Home Assistant, and Add a Whombat Home. Each page holds the Home box's one session while it shows (`held.ts`).
  */
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
@@ -18,7 +18,6 @@ import {
 } from '../screens/homeBox/HomeRuleEditor';
 import { HomeRuleScreen as Rule } from '../screens/homeBox/HomeRuleScreen';
 import { HomeScreen } from '../screens/homeBox/HomeScreen';
-import { HomeSwitchOverScreen as SwitchOver } from '../screens/homeBox/HomeSwitchOverScreen';
 import { HouseholdAssistancePage } from '../screens/homeBox/HouseholdAssistance';
 import { HouseholdHandoverPage } from '../screens/homeBox/HouseholdHandover';
 import { HomeBoxAddPage } from './AddPage';
@@ -117,6 +116,20 @@ export function HomeBringInScreen({ route, navigation }: ScreenProps<'HomeBringI
   return null;
 }
 
+/**
+ * The old switch-over page's address: the move takes Home Assistant's automations over, so a Home box's opens the move;
+ * anywhere else, Home.
+ */
+export function HomeSwitchOverScreen({ route, navigation }: ScreenProps<'HomeSwitchOver'>) {
+  const box = route.params?.homeBox;
+  const back = route.params?.back;
+  useEffect(() => {
+    if (box) navigation.replace('HomeBoxMigrate', { box, ...(back !== undefined && { back }) });
+    else navigation.replace('Home');
+  }, [navigation, box, back]);
+  return null;
+}
+
 export function HomeBoxAddScreen({ route, navigation }: ScreenProps<'HomeBoxAdd'>) {
   const { me } = useBurrowBase();
   return (
@@ -154,4 +167,3 @@ export const HomeMappingScreen = inHomeBox(Mapping);
 export const HomeRuleScreen = inHomeBox(Rule);
 export const HomeRuleEditScreen = inHomeBox(RuleEdit);
 export const HomeSceneEditScreen = inHomeBox(SceneEdit);
-export const HomeSwitchOverScreen = inHomeBox(SwitchOver);

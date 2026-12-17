@@ -405,7 +405,6 @@ decision gets a row in the section it belongs to.
 | HOM-135 | The move is the Home box's page `/homebox/<key>/migrate` and keeps its step; Change picks another Home Assistant only while nothing is taken over. (`home.md`) |
 | HOM-136 | The move starts by itself once, on the first open after an owner or admin pairs, when a Whombat reaches a working Home Assistant. (`home.md`) |
 | HOM-137 | Each finished Take over step shows Hand back; control's is Hand back everything. An open room shows its pairs. (`home.md`) |
-| HOM-138 | The switch-over page groups each section by room: Whole home, Several rooms, then each room in Rooms' order. (`home.md`) |
 | HOM-139 | Your one passkey (the Whombats' own) opens your Home boxes too; each Home box keeps its key and list and checks every touch itself. (`home.md`) |
 | HOM-140 | A passkey is one of the 16 ways in; the devices it let in are listed under it, don't count, at most 32 a person. (`home.md`) |
 | HOM-141 | A passkey signs a device in with one touch at the account or at home without the internet; neither needs control. (`home.md`) |

@@ -16,7 +16,7 @@ import {
   homeRulesMayChange,
   homeRulesPeopleSpoken,
   homeRulesSpoken,
-  homeSwitchOverView,
+  homeRulesStanding,
 } from '@whombat/client/home-box';
 import { useHomeOverview } from '@whombat/client/home-box/react';
 import type { HomeAppApi, HomeRole, You } from '@whombat/client/home-box-app';
@@ -47,7 +47,7 @@ export interface HomeRulesHere {
   role: HomeRole | null;
   /** The minor of Home API 2 it speaks: from 8 its rules also take its mode, presence and messages. */
   minor: number;
-  /** Owners and admins switch, delete and switch over. */
+  /** Owners and admins switch and delete. */
   may: boolean;
   /** The home's name, as the closing lines say it. */
   home: string;
@@ -245,5 +245,5 @@ export function useHomeRulesKit(rules: HomeRulesHere | null, o: HomeViewOptions)
 export function useHomeStillInHa(rules: HomeRulesHere | null): { stillInHa: boolean } | null {
   const all = useHomeRules(rules?.app ?? null, { enabled: rules !== null });
   if (!rules) return null;
-  return { stillInHa: all.data ? homeSwitchOverView(all.data.rules).counts.still > 0 : true };
+  return { stillInHa: all.data ? homeRulesStanding(all.data.rules).counts.still > 0 : true };
 }

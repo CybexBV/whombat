@@ -11,8 +11,10 @@ import { PEOPLE } from '@whombat/home-api/v2/examples';
 import { describe, expect, it } from 'vitest';
 import { homeAppApi, homeAppError } from '../homeBoxApp/api';
 import { createFakeHomeApp } from '../homeBoxApp/fake';
+import { homeMoveWords } from '../homeBoxApp/homeMove';
 import { applyHomeLiveMessage } from '../homeBoxApp/live';
 import type { HomeRulesAll } from '../homeBoxApp/rulesCache';
+import { HOME_RULES_WORDS } from '../i18n/messages/homeBoxRules';
 import { QUERY_ROOT } from '../query/keys';
 import { homeLastSetText, homePauseCardView } from './control';
 import {
@@ -25,14 +27,14 @@ import {
   homeRulesAssistantAsk,
   homeRulesAssistantWay,
   homeRulesClosing,
+  homeRulesMoveLine,
   homeRulesSpoken,
+  homeRulesStanding,
   homeRulesTabView,
   homeRulesWords,
   homeRunLine,
   homeRunWhen,
   homeSceneLine,
-  homeSwitchOverCard,
-  homeSwitchOverView,
 } from './rules';
 import { homeSectionNote, homeTabsView } from './views';
 
@@ -256,56 +258,34 @@ describe('the Automations tab', () => {
     }
   });
 
-  it('keeps the switch-over card while Home Assistant still runs one or one needs a look', async () => {
+  it('keeps the move’s line while Home Assistant still runs one or one needs a look, with Open for who runs the move', async () => {
     const { rules } = await world();
-    const card = homeSwitchOverCard(rules, o);
-    expect(card?.look).not.toBeNull();
+    const total = rules.reduce((n, r) => n + r.takesOver.length, 0);
+    const standing = homeRulesStanding(rules);
+    expect(standing.total).toBe(total);
+    expect(Object.values(standing.counts).reduce((a, b) => a + b, 0)).toBe(total);
+    for (const locale of ['en', 'nl'] as const) {
+      const line = homeRulesMoveLine(rules, { ...o, locale, role: 'owner' });
+      // The move's own name and Open, never a word of its own.
+      expect(line?.title).toBe(homeMoveWords(locale).kick);
+      expect(line?.open).toBe(homeMoveWords(locale).open);
+      expect(line?.look).not.toBeNull();
+      expect(line?.counts).toEqual(standing.counts);
+      expect(line?.barLabel).toContain(String(standing.counts.taken));
+      const card = Object.entries(HOME_RULES_WORDS[locale]).filter(([key]) => key.startsWith('homeRules.card.'));
+      expect(card.length).toBeGreaterThan(0);
+      expect(JSON.stringify(card)).not.toMatch(/switch-over|overstap/i);
+    }
+    expect(homeRulesMoveLine(rules, { ...o, role: 'admin' })?.open).not.toBeNull();
+    // A member reads where it stands; the move isn't theirs to open.
+    expect(homeRulesMoveLine(rules, { ...o, role: 'member' })?.open).toBeNull();
     const done = rules.map((r) => ({
       ...r,
       on: true,
       problem: null,
       takesOver: r.takesOver.map((c) => ({ ...c, state: 'off' as const })),
     }));
-    expect(homeSwitchOverCard(done, o)).toBeNull();
-  });
-});
-
-describe('the switch-over page', () => {
-  it('puts each Home Assistant automation in one section, with a button only for owners and admins', async () => {
-    const { rules } = await world();
-    const view = homeSwitchOverView(rules, { ...o, role: 'owner' });
-    const total = rules.reduce((n, r) => n + r.takesOver.length, 0);
-    expect(view.total).toBe(total);
-    expect(Object.values(view.counts).reduce((a, b) => a + b, 0)).toBe(total);
-    expect(view.sections.map((s) => s.section)).toEqual(['look', 'still', 'taken', 'both']);
-    const still = view.sections.find((s) => s.section === 'still');
-    expect(still?.rows.every((r) => r.action?.on === true)).toBe(true);
-    const taken = view.sections.find((s) => s.section === 'taken');
-    expect(taken?.rows.every((r) => r.action?.on === false)).toBe(true);
-    expect(view.barLabel).toContain(String(view.counts.taken));
-    const member = homeSwitchOverView(rules, { ...o, role: 'member' });
-    expect(member.sections.flatMap((s) => s.rows).every((r) => r.action === null)).toBe(true);
-  });
-
-  it('groups each section by room: the whole home, several rooms, then each room in Rooms’ order', async () => {
-    const { rules, names, rooms } = await world();
-    const roomOrder = rooms.map((r) => r.id);
-    const view = homeSwitchOverView(rules, { ...o, names, role: 'owner', roomOrder });
-    for (const section of view.sections) {
-      expect(section.groups.flatMap((g) => g.rows)).toHaveLength(section.rows.length);
-      for (const g of section.groups) {
-        const roomsOf = g.rows.map((r) => r.rule.rooms);
-        if (g.key === 'home') expect(roomsOf.every((x) => x.length === 0)).toBe(true);
-        else if (g.key === 'several') expect(roomsOf.every((x) => x.length > 1)).toBe(true);
-        else {
-          expect(roomsOf.every((x) => x.length === 1 && x[0] === g.key)).toBe(true);
-          expect(g.title).toBe(names.room(g.key));
-        }
-      }
-      const single = section.groups.filter((g) => g.key !== 'home' && g.key !== 'several').map((g) => g.key);
-      expect(single).toEqual([...single].sort((a, b) => roomOrder.indexOf(a) - roomOrder.indexOf(b)));
-    }
-    expect(view.sections.some((s) => s.groups.length > 1)).toBe(true);
+    expect(homeRulesMoveLine(done, { ...o, role: 'owner' })).toBeNull();
   });
 });
 

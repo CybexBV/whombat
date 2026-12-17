@@ -1,8 +1,10 @@
 /**
  * Migrate from Home Assistant on the phone outside its own page (Home API 2.23; `docs/design-handoff/home-migrate/`):
- * the card on Home's Rooms in each state and the row in the Home box's Settings (Rooms' closing line while Home only
- * reads is `useHomeMoveReadsNote`'s). Kept apart from the move's pages, so Rooms and Settings don't load them.
+ * the card on Home's Rooms in each state, the line on the Automations tab and the row in the Home box's Settings (Rooms'
+ * closing line while Home only reads is `useHomeMoveReadsNote`'s). Kept apart from the move's pages, so Rooms,
+ * Automations and Settings don't load them.
  */
+import type { HomeRulesMoveLineView, HomeRulesStand } from '@whombat/client/home-box';
 import {
   type HomeOverview,
   homeMoveCardView,
@@ -218,6 +220,111 @@ function MoveCardHere({ here, card }: { here: HomeBoxHere; card: NonNullable<Hom
             variant={view.button.primary ? 'primary' : 'secondary'}
             accessibilityLabel={`${view.button.label}: ${view.title}`}
             onPress={() => navigation.navigate('HomeBoxMigrate', { box: here.box, back: here.name })}
+          />
+        ) : null}
+      </View>
+    </HomeCard>
+  );
+}
+
+/** The Automations line's bar: Home runs, needs a look, Home Assistant runs, neither; each as wide as its count. */
+function StandingBar({ counts, label }: { counts: Record<HomeRulesStand, number>; label: string }) {
+  const theme = useTheme();
+  const parts: { key: HomeRulesStand; fill: string; edge: boolean }[] = [
+    { key: 'taken', fill: theme.colors.ok, edge: false },
+    { key: 'look', fill: theme.colors.warn, edge: false },
+    { key: 'still', fill: theme.colors.line2, edge: false },
+    { key: 'both', fill: 'transparent', edge: true },
+  ];
+  return (
+    <View
+      accessible
+      accessibilityRole="image"
+      accessibilityLabel={label}
+      testID="home-move-rules-bar"
+      style={{ flexDirection: 'row', gap: 3, height: 5, marginTop: 6 }}
+    >
+      {parts
+        .filter((p) => counts[p.key] > 0)
+        .map((p) => (
+          <View
+            key={p.key}
+            style={{
+              flex: counts[p.key],
+              minWidth: 8,
+              height: '100%',
+              borderRadius: 999,
+              backgroundColor: p.fill,
+              borderWidth: p.edge ? 1.5 : 0,
+              borderColor: theme.colors.line2,
+            }}
+          />
+        ))}
+    </View>
+  );
+}
+
+/**
+ * The Automations tab's line while Home Assistant still runs an automation Home brought in, or one needs a look: where
+ * they stand, and Open into the move for owners and admins, which takes everything over in its own order. A Home box
+ * below 2.23 gets the move's page that it updates itself first.
+ */
+export function HomeMoveRulesLine({
+  box,
+  back,
+  view,
+}: {
+  box: string;
+  /** What the move's Back says: the tab's own name. */
+  back: string;
+  view: HomeRulesMoveLineView;
+}) {
+  const theme = useTheme();
+  const navigation = useAppNavigation();
+  return (
+    <HomeCard>
+      <View testID="home-move-rules" style={{ padding: 14, gap: 12 }}>
+        <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 12 }}>
+          <View
+            accessibilityElementsHidden
+            importantForAccessibility="no-hide-descendants"
+            style={{
+              width: 36,
+              height: 36,
+              borderRadius: 10,
+              alignItems: 'center',
+              justifyContent: 'center',
+              backgroundColor: theme.colors.sf2,
+            }}
+          >
+            <HaMark size={18} />
+          </View>
+          <View style={{ flex: 1, gap: 3 }}>
+            <View
+              accessible
+              accessibilityLabel={[view.title, view.line, view.look].filter(Boolean).join(' ')}
+            >
+              <Text size={15} weight={600}>
+                {view.title}
+              </Text>
+              <Text size={13.5} lh={1.45} color={theme.colors.ink2} style={{ marginTop: 3 }}>
+                {view.line}
+                {view.look ? (
+                  <Text size={13.5} lh={1.45} color={theme.colors.warnText}>
+                    {` ${view.look}`}
+                  </Text>
+                ) : null}
+              </Text>
+            </View>
+            <StandingBar counts={view.counts} label={view.barLabel} />
+          </View>
+        </View>
+        {view.open ? (
+          <Button
+            label={view.open}
+            variant="secondary"
+            accessibilityLabel={`${view.open}: ${view.title}`}
+            onPress={() => navigation.navigate('HomeBoxMigrate', { box, back })}
           />
         ) : null}
       </View>

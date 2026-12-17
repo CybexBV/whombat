@@ -1,7 +1,7 @@
 /*
  * A shared Home box's automations and scenes (Home API 2.1), as docs/design-handoff/home-automations/index.html draws
- * them: the Automations tab's switch-over card, tools and rows; an automation's page; the switch-over page; the scene
- * buttons in a room and on Rooms. The cards, rows and quiet lines are the Home section's own (HomeSection.module.css);
+ * them: the Automations tab's tools and rows; an automation's page; the scene buttons in a room and on Rooms (the
+ * move's line on the tab is the move's own, HomeMigrateParts.module.css). The cards, rows and quiet lines are the Home section's own (HomeSection.module.css);
  * the switch and the waiting mark are the controls' (HomeControls.module.css). Tokens only.
  */
 
@@ -47,82 +47,6 @@
   align-items: center;
   gap: 8px;
   margin-left: auto;
-}
-
-/* The switch-over card on the tab. */
-.sov {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  padding: 16px 20px;
-  color: inherit;
-  text-decoration: none;
-}
-
-.sov:hover {
-  background: var(--sel);
-}
-
-.sovText {
-  flex: 1;
-  min-width: 0;
-}
-
-.sovText b {
-  display: block;
-  font-size: 15px;
-  font-weight: 700;
-}
-
-.sovText small {
-  display: block;
-  margin-top: 2px;
-  color: var(--ink2);
-  font-size: 13.5px;
-  line-height: 1.45;
-}
-
-.go {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  color: var(--brand);
-  font-size: 14px;
-  font-weight: 600;
-  white-space: nowrap;
-}
-
-/* The bar: what Home runs, what needs a look, what Home Assistant still runs, what is off in both. */
-.prog {
-  display: flex;
-  gap: 3px;
-  max-width: 560px;
-  height: 8px;
-  margin-top: 10px;
-}
-
-.prog i {
-  display: block;
-  min-width: 8px;
-  height: 100%;
-  border-radius: var(--radius-pill);
-}
-
-.done {
-  background: var(--ok);
-}
-
-.look {
-  background: var(--warn);
-}
-
-.ha {
-  background: var(--line2);
-}
-
-.both {
-  background: transparent;
-  box-shadow: inset 0 0 0 1.5px var(--line2);
 }
 
 /* The tab's tools: find, All · On · Off, New with the assistant. */
@@ -341,7 +265,6 @@
 
 .scene:focus-visible,
 .name:focus-visible,
-.sov:focus-visible,
 .hv a:focus-visible {
   outline: 2px solid var(--brand);
   outline-offset: 2px;
@@ -530,83 +453,9 @@
   white-space: nowrap;
 }
 
-/* The switch-over page. */
-.sovTop {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  gap: 10px 28px;
-  padding: 18px 20px;
-}
-
-.sovFigure {
-  font: 500 34px var(--font-mono);
-  letter-spacing: -0.02em;
-  line-height: 1;
-}
-
-.sovFigure small {
-  margin-left: 6px;
-  color: var(--mut);
-  font-size: 16px;
-  letter-spacing: 0;
-}
-
-.sovLabel {
-  margin-top: 6px;
-  color: var(--ink2);
-  font-size: 14px;
-}
-
-.bar {
-  flex: 1 1 360px;
-  min-width: 0;
-}
-
-.bar .prog {
-  max-width: none;
-  height: 10px;
-  margin: 0 0 10px;
-}
-
-.key {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 16px;
-  color: var(--ink2);
-  font-size: 13px;
-}
-
-.key span {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-}
-
-.key i {
-  display: inline-block;
-  width: 10px;
-  height: 10px;
-  border-radius: 3px;
-}
-
 .icWarn {
   background: color-mix(in srgb, var(--warn) 9%, transparent);
   color: var(--warn-text);
-}
-
-/* The switch-over's rows by room, under each section's head. */
-.sovRoom {
-  padding: 12px 20px 4px;
-  border-top: 1px solid var(--line);
-  color: var(--mut);
-  font: 500 10.5px var(--font-mono);
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-}
-
-.sovRoom + .hrow {
-  border-top: 0;
 }
 
 .hrow {
@@ -645,13 +494,6 @@
   text-underline-offset: 3px;
 }
 
-.act {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding-top: 2px;
-}
-
 .srOnly {
   position: absolute;
   width: 1px;
@@ -663,15 +505,6 @@
 
 /* At the design's phone width: the switch beside the name, Edit with the assistant under the lines, 44px to touch. */
 @media (max-width: 720px) {
-  .sov {
-    flex-wrap: wrap;
-    padding: 14px 16px;
-  }
-
-  .go {
-    display: none;
-  }
-
   .tools > * {
     flex: 1 1 100%;
     margin: 0;
@@ -740,13 +573,5 @@
 
   .hrow {
     padding: 13px 16px;
-  }
-
-  .act {
-    flex-basis: 100%;
-  }
-
-  .act > * {
-    flex: 1;
   }
 }

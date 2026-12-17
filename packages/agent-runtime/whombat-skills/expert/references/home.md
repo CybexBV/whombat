@@ -280,8 +280,8 @@ and its AI provider receives it. Only the preview goes there. Never ask for a pa
 - The Home box's own pages: the name menu → its row; People for invites, joins, roles and removing; Settings for its
   name, key, own Link, updates, Home Assistant migration and remote help.
 - The move: Home's Rooms card, or the Home box's Settings (owners and admins): the Migrate from Home Assistant row
-  (where the move stands, Open goes back in). Home → Automations → switch-over shows what Home Assistant still runs,
-  room by room.
+  (where the move stands, Open goes back in). While Home Assistant still runs automations Home brought in, Home →
+  Automations shows how many, with Open into the move.
 - Dashboards: Home's dashboard name opens the others and Manage dashboards; ⋯ has Rooms and devices, Manage dashboards
   and Settings; the pencil edits the dashboard when the person may change it. Manage dashboards has New dashboard, and
   per row Make it my start, Open and ⋯ (Rename, Share with everyone or Only me, Delete).

@@ -2,7 +2,7 @@
  * The pieces of Whombat Home's automations and scenes on the phone (Home API 2.1;
  * docs/design-handoff/home-automations/, the iPhone app's pictures): an automation's row (its name opening its page,
  * the switch beside it, the Home box's sentence, its last run with its mark, where it stands with Home Assistant, Edit
- * with the assistant under the lines and what keeps it from working in amber), the switch-over card and bar, the
+ * with the assistant under the lines and what keeps it from working in amber), the
  * Scenes card with its buttons and the line a press leaves, and a room's Automations here. Words and lines come from
  * `@whombat/client/home-box`'s views; colours only from the theme.
  */
@@ -11,8 +11,6 @@ import {
   type HomeRuleRowView,
   type HomeRunMark,
   type HomeSceneLineView,
-  type HomeSwitchOverCardView,
-  type HomeSwitchOverSection,
   type HomeViewOptions,
   homeRuleEditable,
   homeRuleEditorWords,
@@ -52,7 +50,7 @@ import {
 import { Touchable } from '../../ui/Touchable';
 import { hitSlopFor } from '../../ui/touchTarget';
 import { WaitMark, warnWash } from './controls';
-import { HomeCard, HomeCardHead, HomeIconTile } from './parts';
+import { HomeCard, HomeCardHead } from './parts';
 import type { RuleRow } from './rulesTypes';
 
 /* The switch --------------------------------------------------------------------------------------------------- */
@@ -462,136 +460,6 @@ export function HomeRuleRow({
         </View>
       ) : null}
     </View>
-  );
-}
-
-/* The switch-over ---------------------------------------------------------------------------------------------- */
-
-/** The bar of what Home runs, what needs a look, what Home Assistant still runs and what neither runs. */
-export function HomeSwitchOverBar({
-  counts,
-  label,
-  height = 8,
-}: {
-  counts: Record<HomeSwitchOverSection, number>;
-  label: string;
-  height?: number;
-}) {
-  const theme = useTheme();
-  const parts: { key: HomeSwitchOverSection; fill: string; edge: boolean }[] = [
-    { key: 'taken', fill: theme.colors.ok, edge: false },
-    { key: 'look', fill: theme.colors.warn, edge: false },
-    { key: 'still', fill: theme.colors.line2, edge: false },
-    { key: 'both', fill: 'transparent', edge: true },
-  ];
-  return (
-    <View
-      accessible
-      accessibilityRole="image"
-      accessibilityLabel={label}
-      style={{ flexDirection: 'row', gap: 3, height }}
-    >
-      {parts
-        .filter((p) => counts[p.key] > 0)
-        .map((p) => (
-          <View
-            key={p.key}
-            style={{
-              flex: counts[p.key],
-              minWidth: 8,
-              height: '100%',
-              borderRadius: 999,
-              backgroundColor: p.fill,
-              borderWidth: p.edge ? 1.5 : 0,
-              borderColor: theme.colors.line2,
-            }}
-          />
-        ))}
-    </View>
-  );
-}
-
-/** The key under the switch-over page's bar: a swatch and its words. */
-export function HomeSwitchOverKey({ items }: { items: { key: HomeSwitchOverSection; text: string }[] }) {
-  const theme = useTheme();
-  const fill: Record<HomeSwitchOverSection, string> = {
-    taken: theme.colors.ok,
-    look: theme.colors.warn,
-    still: theme.colors.line2,
-    both: 'transparent',
-  };
-  return (
-    <View style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: 16, rowGap: 4 }}>
-      {items.map((item) => (
-        <View key={item.key} style={{ flexDirection: 'row', alignItems: 'center', gap: 7 }}>
-          <View
-            style={{
-              width: 10,
-              height: 10,
-              borderRadius: 3,
-              backgroundColor: fill[item.key],
-              borderWidth: item.key === 'both' ? 1.5 : 0,
-              borderColor: theme.colors.line2,
-            }}
-          />
-          <Text size={13} color={theme.colors.ink2}>
-            {item.text}
-          </Text>
-        </View>
-      ))}
-    </View>
-  );
-}
-
-/** The Automations tab's card while Home Assistant still runs something Home brought in: it opens the switch-over. */
-export function HomeSwitchOverCard({
-  card,
-  counts,
-  barLabel,
-  title,
-  onPress,
-}: {
-  card: HomeSwitchOverCardView;
-  counts: Record<HomeSwitchOverSection, number>;
-  barLabel: string;
-  title: string;
-  onPress: () => void;
-}) {
-  const theme = useTheme();
-  return (
-    <HomeCard>
-      <Touchable
-        accessibilityRole="button"
-        accessibilityLabel={[title, card.line, card.look].filter(Boolean).join(' ')}
-        feedback="wash"
-        onPress={onPress}
-        style={{
-          flexDirection: 'row',
-          alignItems: 'center',
-          gap: 14,
-          paddingVertical: 14,
-          paddingHorizontal: 16,
-        }}
-      >
-        <HomeIconTile icon={ArrowRightLeft} />
-        <View style={{ flex: 1, minWidth: 0 }}>
-          <Text size={15} weight={700}>
-            {title}
-          </Text>
-          <Text size={13.5} lh={1.45} color={theme.colors.ink2} style={{ marginTop: 2 }}>
-            {card.line}
-            {card.look ? (
-              <Text size={13.5} lh={1.45} color={theme.colors.warnText}>
-                {` ${card.look}`}
-              </Text>
-            ) : null}
-          </Text>
-          <View style={{ marginTop: 10 }}>
-            <HomeSwitchOverBar counts={counts} label={barLabel} />
-          </View>
-        </View>
-      </Touchable>
-    </HomeCard>
   );
 }
 

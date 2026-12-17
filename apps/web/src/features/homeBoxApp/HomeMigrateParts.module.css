@@ -1,6 +1,7 @@
 /*
- * Migrate from Home Assistant outside its own pages (docs/design-handoff/home-migrate/): the card on Rooms and the row
- * in the Home box's Settings. Apart from the move's own styles, so Rooms and Settings don't load those.
+ * Migrate from Home Assistant outside its own pages (docs/design-handoff/home-migrate/): the card on Rooms, the line on
+ * the Automations tab and the row in the Home box's Settings. Apart from the move's own styles, so those pages don't
+ * load them.
  */
 
 .mig {
@@ -78,6 +79,16 @@
 
 .bar i.b {
   background: var(--mut);
+}
+
+/* The Automations line's bar: Home runs, needs a look, Home Assistant runs, neither; each as wide as its count. */
+.parts i {
+  min-width: 8px;
+}
+
+.bar i.n {
+  background: none;
+  box-shadow: inset 0 0 0 1.5px var(--line2);
 }
 
 .btn {

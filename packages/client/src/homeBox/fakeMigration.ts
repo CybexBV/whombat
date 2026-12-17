@@ -5,7 +5,7 @@
  * connection (`homeAssistant`, `homeAssistant.set`), and adds 2.4's words to the made-up home's older answers: the
  * overview's card, the pause's reason, a shadow day's score, Bring in's automations, and the tries Shadow's pause
  * refused. Shadow really pauses the made-up home's control, and Take over really switches the made-up rules (whose
- * Home Assistant counterparts go off), so the pages and the switch-over page agree with the move. Like a real Home box,
+ * Home Assistant counterparts go off), so the pages and the Automations tab agree with the move. Like a real Home box,
  * which stops reading Home Assistant after Bring in, Shadow keeps no score and is ready as soon as it starts; with
  * `scored` it answers as an older Home box, with a daily score and seven good days to wait for.
  */

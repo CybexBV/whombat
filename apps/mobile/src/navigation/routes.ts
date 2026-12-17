@@ -273,14 +273,15 @@ export type RootStackParamList = DashParams & {
   HomeRoom: { room: string; back?: string; homeBox?: string };
   HomeDevice: { device: string; back?: string; homeBox?: string };
   /**
-   * A Home box's automation (Home API 2.1): its sentence, what it did lately, what it takes over and sets; and the
-   * switch-over from Home Assistant. Only a Home box's own (`homeBox`).
+   * A Home box's automation (Home API 2.1): its sentence, what it did lately, what it takes over and sets. Only a Home
+   * box's own (`homeBox`).
    */
   HomeRule: { rule: string; back?: string; homeBox?: string };
   /** Making (no `rule`) or changing an automation of a Home box (2.1, owners and admins). */
   HomeRuleEdit: { rule?: string; back?: string; homeBox?: string } | undefined;
   /** Making (no `scene`) or changing a scene of a Home box; `room` null for the whole home's. */
   HomeSceneEdit: { scene?: string; room: string | null; roomName?: string; back?: string; homeBox?: string };
+  /** The old switch-over page's address: a Home box's opens the move. */
   HomeSwitchOver: { back?: string; homeBox?: string } | undefined;
   /**
    * Owners' pages of Whombat Home, pushed over Home or Settings: Set up Compare (which Home Assistant value each is

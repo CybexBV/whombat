@@ -2,8 +2,8 @@ import { treeCatalogs } from '../tree';
 
 /**
  * Whombat Home's automations and scenes (Home API 2.1; docs/decisions/home.md, the design in
- * docs/design-handoff/home-automations/): the Automations tab, an automation's page, the switch-over from Home
- * Assistant, scene buttons in rooms and on Rooms, and the Scenes widget on screens. Inside, a Home automation is a
+ * docs/design-handoff/home-automations/): the Automations tab with its line of the move while Home Assistant still runs
+ * some, an automation's page, scene buttons in rooms and on Rooms, and the Scenes widget on screens. Inside, a Home automation is a
  * rule; people only ever read “automation” (Dutch “automatisering”).
  */
 export const HOME_RULES_WORDS = treeCatalogs(
@@ -37,14 +37,13 @@ export const HOME_RULES_WORDS = treeCatalogs(
       retry: 'Try again',
     },
     card: {
-      title: 'Switch-over from Home Assistant',
       line: {
         one: 'Home runs {taken} of the 1 automation it brought in. Home Assistant still runs {still}.',
         other:
           'Home runs {taken} of the {count} automations it brought in. Home Assistant still runs {still}.',
       },
       look: { one: '1 needs a look.', other: '{count} need a look.' },
-      open: 'Open',
+      barLabel: '{taken} taken over, {look} need a look, {still} still in Home Assistant, {both} off in both',
     },
     run: {
       ran: 'Ran {when}: {why}.',
@@ -228,42 +227,6 @@ export const HOME_RULES_WORDS = treeCatalogs(
       loadError: 'Couldn’t read this automation. Try again.',
       gone: 'This automation isn’t there any more.',
     },
-    switchOver: {
-      title: 'Switch-over from Home Assistant',
-      sub: 'One automation at a time',
-      answers: 'Home Assistant answers',
-      unreachable: 'Can’t reach Home Assistant · as of {time}',
-      runBy: 'run by Home now',
-      of: 'of {count}',
-      keyTaken: 'Home runs {count}',
-      keyLook: 'Needs a look {count}',
-      keyStill: 'Home Assistant still runs {count}',
-      keyBoth: 'Off in both {count}',
-      barLabel: '{taken} taken over, {look} need a look, {still} still in Home Assistant, {both} off in both',
-      explain:
-        'Switch Home’s version on and Home asks Home Assistant to switch its own off. Switch it off again and Home asks Home Assistant to switch its own back on.',
-      look: 'Needs a look',
-      lookSub: 'Home handed it back, and Home Assistant hasn’t taken it yet',
-      still: 'Home Assistant still runs these',
-      stillSub: 'Switch one over when you’re ready',
-      stillSubMember: 'Owners and admins switch them over',
-      taken: 'Home runs these',
-      takenSub: 'Off in Home Assistant',
-      both: 'Off in both',
-      bothSub: 'Neither runs it',
-      onThere: 'On in Home Assistant',
-      offSince: 'Off in Home Assistant since {day}, switched for {name}',
-      offThere: 'Off in Home Assistant',
-      offToo: 'Off in Home Assistant too',
-      unknownThere: 'Not read from Home Assistant',
-      homesVersion: 'Home’s version:',
-      switchOver: 'Take over',
-      handBack: 'Hand back',
-      switchOn: 'Switch on',
-      notBrought:
-        'Automations for devices Home doesn’t control, such as Zigbee lights, weren’t brought in. Home Assistant keeps running them.',
-      none: 'Home didn’t bring in any automations from Home Assistant.',
-    },
     scenes: {
       title: 'Scenes',
       sub: 'Set a few things in one go',
@@ -435,14 +398,14 @@ export const HOME_RULES_WORDS = treeCatalogs(
       retry: 'Opnieuw proberen',
     },
     card: {
-      title: 'Overstap van Home Assistant',
       line: {
         one: 'Thuis draait {taken} van de 1 automatisering die het overnam. Home Assistant draait er nog {still}.',
         other:
           'Thuis draait {taken} van de {count} automatiseringen die het overnam. Home Assistant draait er nog {still}.',
       },
       look: { one: '1 heeft aandacht nodig.', other: '{count} hebben aandacht nodig.' },
-      open: 'Openen',
+      barLabel:
+        '{taken} overgenomen, {look} aandacht nodig, {still} nog in Home Assistant, {both} in beide uit',
     },
     run: {
       ran: 'Liep {when}: {why}.',
@@ -628,43 +591,6 @@ export const HOME_RULES_WORDS = treeCatalogs(
       cancel: 'Annuleren',
       loadError: 'Kon deze automatisering niet lezen. Probeer het opnieuw.',
       gone: 'Deze automatisering is er niet meer.',
-    },
-    switchOver: {
-      title: 'Overstap van Home Assistant',
-      sub: 'Eén automatisering tegelijk',
-      answers: 'Home Assistant antwoordt',
-      unreachable: 'Home Assistant niet bereikbaar · stand van {time}',
-      runBy: 'draait nu in Thuis',
-      of: 'van {count}',
-      keyTaken: 'Thuis draait {count}',
-      keyLook: 'Aandacht nodig {count}',
-      keyStill: 'Home Assistant draait nog {count}',
-      keyBoth: 'In beide uit {count}',
-      barLabel:
-        '{taken} overgenomen, {look} aandacht nodig, {still} nog in Home Assistant, {both} in beide uit',
-      explain:
-        'Zet je de versie van Thuis aan, dan vraagt Thuis Home Assistant de zijne uit te zetten. Zet je hem weer uit, dan vraagt Thuis Home Assistant de zijne weer aan te zetten.',
-      look: 'Aandacht nodig',
-      lookSub: 'Thuis gaf hem terug, en Home Assistant nam hem nog niet over',
-      still: 'Home Assistant draait deze nog',
-      stillSub: 'Neem er een over als je zover bent',
-      stillSubMember: 'Eigenaren en beheerders nemen ze over',
-      taken: 'Thuis draait deze',
-      takenSub: 'Uit in Home Assistant',
-      both: 'In beide uit',
-      bothSub: 'Geen van beide draait hem',
-      onThere: 'Aan in Home Assistant',
-      offSince: 'Uit in Home Assistant sinds {day}, gezet voor {name}',
-      offThere: 'Uit in Home Assistant',
-      offToo: 'Ook uit in Home Assistant',
-      unknownThere: 'Niet gelezen uit Home Assistant',
-      homesVersion: 'Versie van Thuis:',
-      switchOver: 'Overnemen',
-      handBack: 'Teruggeven',
-      switchOn: 'Aanzetten',
-      notBrought:
-        'Automatiseringen voor apparaten die Thuis niet bedient, zoals Zigbee-lampen, zijn niet overgenomen. Home Assistant blijft ze draaien.',
-      none: 'Thuis nam geen automatiseringen over van Home Assistant.',
     },
     scenes: {
       title: 'Scènes',

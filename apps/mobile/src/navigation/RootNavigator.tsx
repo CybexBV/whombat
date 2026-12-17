@@ -757,7 +757,7 @@ export function RootNavigator({ persistScope = null }: { persistScope?: string |
                 .FinanceFilesScreen
             }
           />
-          {/* Whombat Home's section (home.md): its place, a room and a device of the Home box, a Home box's automation and switch-over, and owners' Bring in and Set up Compare. */}
+          {/* Whombat Home's section (home.md): its place, a room and a device of the Home box, a Home box's automation, the old addresses of the switch-over and Bring in, and owners' Set up Compare. */}
           <Stack.Screen
             name="Home"
             getComponent={() =>

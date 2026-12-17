@@ -7,7 +7,7 @@
  * switches, a room's rows, a device's page and Energy carry controls (docs/design-handoff/home-controls/), and while an
  * owner has paused control every page starts with a card that says so. A Home box at 1.1 only watches: no controls and
  * the old words. A shared Home box at Home API 2.1 runs automations and scenes by itself: an Automations tab, an
- * automation's page, the switch-over from Home Assistant and scene buttons (docs/design-handoff/home-automations/). From
+ * automation's page and scene buttons (docs/design-handoff/home-automations/). From
  * Home API 2.13 its start is Home, beside Routines and Activity, with Rooms at its own address and the house's part of
  * Energy above the Energy tab (docs/design-handoff/home-everywhere/). Every answer is the Home request's (`homeBox.call`), kept only in memory; the live message
  * (`homeBox.message`) changes a value on screen the moment it arrives, and unpairing takes the place and all it read
@@ -59,7 +59,7 @@ import { HomeModes } from './HomeModes';
 import { useHomeQuickHere } from './HomeQuick';
 import { RoomPageView, RoomsTab } from './HomeRooms';
 import { RuleEditorPage } from './HomeRuleEditor';
-import { AutomationsTab, HomeRulesProvider, RulePage, SwitchOverPage, useHomeRulesSpoken } from './HomeRules';
+import { AutomationsTab, HomeRulesProvider, RulePage, useHomeRulesSpoken } from './HomeRules';
 import styles from './HomeSection.module.css';
 import { HouseholdActivity } from './HouseholdActivity';
 import { HouseholdEnergy } from './HouseholdEnergy';
@@ -243,7 +243,6 @@ function Paired({
     page = spoken ? <RulePage rule={view.rule} w={w} banner={banner} /> : <ToStart />;
   else if (view.kind === 'ruleEdit')
     page = spoken ? <RuleEditorPage rule={view.rule} w={w} banner={banner} /> : <ToStart />;
-  else if (view.kind === 'switchOver') page = spoken ? <SwitchOverPage w={w} banner={banner} /> : <ToStart />;
   else if (view.kind === 'household')
     page = !household ? (
       <ToStart />

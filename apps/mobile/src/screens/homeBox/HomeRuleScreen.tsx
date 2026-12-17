@@ -225,7 +225,9 @@ export function HomeRuleScreen({ navigation, route }: Props) {
               )
             }
             onChange={() => navigation.push('HomeRuleEdit', { rule, back: data.name, ...boxParam })}
-            onTakeOver={() => navigation.push('HomeSwitchOver', { back: data.name, ...boxParam })}
+            onMove={() => {
+              if (rules) navigation.navigate('HomeBoxMigrate', { box: rules.scope.box, back: data.name });
+            }}
             onDevice={(device) => navigation.push('HomeDevice', { device, back: data.name, ...boxParam })}
             onDelete={askDelete}
             deleting={remove.isPending}
@@ -256,7 +258,7 @@ function RulePage({
   runExtra,
   onEdit,
   onChange,
-  onTakeOver,
+  onMove,
   onDevice,
   onDelete,
   deleting,
@@ -285,8 +287,8 @@ function RulePage({
   onEdit: () => void;
   /** The app's own editor; a program of the Home box's own has none. */
   onChange: () => void;
-  /** Take over, where the rule's check stands among the others. */
-  onTakeOver: () => void;
+  /** The move, which takes the automations over: the check line opens it. */
+  onMove: () => void;
   onDevice: (device: string) => void;
   onDelete: (view: { deleteAsk: string }) => void;
   deleting: boolean;
@@ -443,7 +445,7 @@ function RulePage({
           accessibilityRole="link"
           feedback="fade"
           ringRadius={6}
-          onPress={onTakeOver}
+          onPress={onMove}
           testID="home-rule-check"
           style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 10 }}
         >
