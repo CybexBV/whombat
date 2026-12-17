@@ -12,6 +12,7 @@
 import { stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { api, type FinanceAccountantBatchStored, type FinanceAccountantFinding, newId } from '@whombat/core';
+import { emptyInvoiceFields } from '@whombat/core/finance';
 import { FINANCE_ACCOUNTANT_MINOR } from '@whombat/protocol/session';
 import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -21,12 +22,14 @@ import {
   burrows,
   financeAccountantFacts,
   financeAccountantFiles,
+  financeAccountantFindingMarks,
   financeAccounts,
   financeAdministrations,
   financeDocumentPages,
   financeDocumentSources,
   financeDocuments,
   financeDossierDocuments,
+  financeDossiers,
   financeEntries,
   financeLines,
   financeReferenceVat,
@@ -1448,6 +1451,123 @@ describe('the accountant’s documents', () => {
         topic: 'other',
       });
     });
+  });
+
+  it('keeps nothing read from a file the owner says is a person’s income tax, but its original', async () => {
+    const vat = 'NL000077755B01';
+    const biz = (await business('Cleared', vat, '00077755')).id;
+    const Q1 = { from: '2025-01-01', to: '2025-03-31' };
+    const print = (numbers: ReturnType<typeof ids>, tag: string) =>
+      fakeFile(
+        {
+          kind: 'vat_return',
+          topic: 'vat',
+          role: 'copy',
+          readSource: 'text',
+          sure: true,
+          period: Q1,
+          identifiers: numbers,
+          facts: [euros('vat.1a.base', 500_000), euros('vat.1a.vat', 105_000), euros('vat.5g.vat', 105_000)],
+          pages: ['Aangifte 1e kwartaal 2025', 'Rubriek 1a 5.000 1.050'],
+        },
+        tag,
+      );
+    const pagesOf = (documentId: string) =>
+      t.services.db
+        .select()
+        .from(financeDocumentPages)
+        .where(eq(financeDocumentPages.documentId, documentId));
+    const factsOfFile = (fileId: string) =>
+      t.services.db.select().from(financeAccountantFacts).where(eq(financeAccountantFacts.fileId, fileId));
+    const markOf = (adminId: string, key: string) =>
+      t.services.db
+        .select()
+        .from(financeAccountantFindingMarks)
+        .where(
+          and(eq(financeAccountantFindingMarks.adminId, adminId), eq(financeAccountantFindingMarks.key, key)),
+        );
+
+    // Read as a VAT return of a BV, with its pages, numbers and figures, and a finding the owner put away.
+    const documentId = await upload('aangifte-q1-print.pdf', print(ids({ vat, kvk: '00077755' }), 'q1'), biz);
+    const file = await fileOf(documentId);
+    expect(file).toMatchObject({ adminId: biz, kind: 'vat_return' });
+    expect(file.groupId).not.toBeNull();
+    expect(await pagesOf(documentId)).toHaveLength(2);
+    expect((await factsOfFile(file.id)).length).toBeGreaterThan(0);
+    const rested = must(
+      (await list(biz)).findings.find((f) => f.fileIds.includes(file.id)),
+      'finding',
+    );
+    expect((await press(rested, 'dismiss')).statusCode).toBe(200);
+    expect(await markOf(biz, rested.key)).toHaveLength(1);
+    await t.services.db
+      .update(financeAccountantFiles)
+      .set({ explanation: 'A VAT return of the first quarter.' })
+      .where(eq(financeAccountantFiles.id, file.id));
+
+    const said = await act(file.id, (await fileOf(documentId)).version, {
+      type: 'describe',
+      kind: 'income_tax_return',
+    });
+    expect(said.statusCode, said.body).toBe(200);
+    const cleared = await fileOf(documentId);
+    expect(cleared).toMatchObject({
+      adminId: null,
+      kind: 'income_tax_return',
+      topic: 'income_tax',
+      groupId: null,
+      supersededBy: null,
+      explanation: null,
+      aiRequestedAt: null,
+      identifiers: { vatNumbers: [], rsins: [], kvks: [], names: [], privatePerson: false },
+    });
+    expect(cleared.problems).toContainEqual({ code: 'private_person', at: null });
+    expect(await factsOfFile(file.id)).toEqual([]);
+    expect(await pagesOf(documentId)).toEqual([]);
+    expect(await markOf(biz, rested.key)).toEqual([]);
+    expect((await list(biz)).findings.filter((f) => f.fileIds.includes(file.id))).toEqual([]);
+    // The original stays in the archive, untouched.
+    const [doc] = await t.services.db
+      .select()
+      .from(financeDocuments)
+      .where(eq(financeDocuments.id, documentId));
+    expect(doc).toMatchObject({ textExtracted: false });
+    expect(await financeArchive(t.services).open(must(doc, 'document').path)).not.toBeNull();
+
+    // The same in an eenmanszaak, where it stays: never read with AI, and its numbers gone too. A dossier of the same
+    // original (the bytes came in as a document too) keeps the pages it reads.
+    const shared = await upload(
+      'aangifte-q1-studio.pdf',
+      print(ids({ vat: STUDIO_VAT }), 'q1-studio'),
+      studio,
+    );
+    const now = new Date(`${TODAY}T10:00:00Z`);
+    const dossierId = newId('financeDossier');
+    await t.services.db.insert(financeDossiers).values({
+      id: dossierId,
+      burrowId: TEST_BURROW_ID,
+      adminId: studio,
+      kind: 'other',
+      status: 'not_invoice',
+      fields: emptyInvoiceFields(),
+      createdAt: now,
+      updatedAt: now,
+    });
+    await t.services.db
+      .insert(financeDossierDocuments)
+      .values({ burrowId: TEST_BURROW_ID, dossierId, documentId: shared, role: 'original', createdAt: now });
+    const own = await fileOf(shared);
+    const ownSaid = await act(own.id, own.version, { type: 'describe', kind: 'income_tax_return' });
+    expect(ownSaid.statusCode, ownSaid.body).toBe(200);
+    expect(await fileOf(shared)).toMatchObject({
+      adminId: studio,
+      identifiers: { vatNumbers: [], privatePerson: false },
+    });
+    expect(await factsOfFile(own.id)).toEqual([]);
+    expect(await pagesOf(shared)).toHaveLength(2);
+    const asked = await act(own.id, ownSaid.json().file.version, { type: 'read_with_ai' });
+    expect(asked.statusCode).toBe(409);
+    expect(asked.json().error.details).toMatchObject({ code: 'not_ready', reason: 'private' });
   });
 
   it('joins a later status of a delivery to the filing its first answer joined', async () => {

@@ -20,23 +20,29 @@ import {
   newId,
 } from '@whombat/core';
 import { type AccountantBusiness, accountantIsPersonal, accountantPlacement } from '@whombat/core/finance';
-import { and, eq, inArray, isNull, lt, notInArray, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull, isNull, lt, notInArray, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { ApplyContext } from '../../commit/types';
 import type { Tx } from '../../db/client';
 import {
+  dispatches,
   financeAccountantFacts,
   financeAccountantFiles,
+  financeAccountantFindingMarks,
   financeAdministrations,
   financeDocumentPages,
   financeDocuments,
+  financeDossierDocuments,
 } from '../../db/schema/index';
 import type { Services } from '../../services';
 import { financeArchive } from '../archive';
+import { dayIn } from '../dates';
 import { emitFinanceHook } from '../hooks';
 import { loggedError } from '../log';
 import { financeCommand, financeEnabled, publishFinanceChanged } from '../module';
 import { financePrincipal } from '../principal';
+import { accountantReadThread, stopAccountantFileReads } from './ai/consent';
+import { accountantFindingsOf } from './findings';
 import type { AccountantRead } from './formats/index';
 import { regroupAccountant } from './group';
 import { accountantReaders } from './readers';
@@ -233,7 +239,7 @@ function pageInsertRows(
  */
 export async function applyRead(
   tx: Tx,
-  ctx: Pick<ApplyContext, 'burrow' | 'now' | 'background' | 'services'>,
+  ctx: ApplyContext,
   row: AccountantFileRow,
   read: AccountantRead,
   chosen: string | null,
@@ -242,6 +248,8 @@ export async function applyRead(
   ownersChoice = false,
 ): Promise<string | null> {
   const resolved = resolveReadFields(read, chosen, box, ownersChoice);
+  // Read again and found a person's own: what an earlier read or AI kept of it goes too.
+  if (resolved.personal) await forgetPersonalRead(tx, ctx, row);
   await tx
     .update(financeAccountantFiles)
     .set({
@@ -268,6 +276,117 @@ export async function applyRead(
   if (resolved.readState === 'waits_for_ai')
     emitFinanceHook(ctx, 'accountantFileWaitsForAi', { burrowId: ctx.burrow.id, fileId: row.id });
   return resolved.adminId;
+}
+
+/**
+ * Clears what was read from a file found to be a person's own (their income tax, a paper of it, or a file the owner
+ * made private), whoever found it: the owner, AI or a later read. Its page text goes unless a dossier of the same
+ * original reads it; its numbers go but whether a citizen service number was in it; its facts, AI's explanation and its
+ * place in a filing go; a mark the owner made on a finding that rested on it goes, since it keeps the figures that
+ * finding showed; and an AI reading of it still waiting or running ends. Its original stays in the archive. What it is
+ * (`private_person`, income tax) is the caller's to set, and keeps it from any model from then on
+ * (`accountantFileWantsAi`).
+ *
+ * Call it before the caller changes the row, so the findings that rested on the file are found as they were; the
+ * caller sets the version and regroups.
+ */
+export async function forgetPersonalRead(tx: Tx, ctx: ApplyContext, file: AccountantFileRow): Promise<void> {
+  const rested = await findingsRestingOn(tx, ctx, file);
+  await stopAccountantFileReads(tx, ctx, file.id);
+  // The runner empties a read's engine profile when it ends; the pointer to that session goes too.
+  await tx
+    .update(dispatches)
+    .set({ providerSessionId: null })
+    .where(
+      and(
+        eq(dispatches.burrowId, ctx.burrow.id),
+        eq(dispatches.trigger, 'finance_read'),
+        eq(dispatches.threadRootId, accountantReadThread(file.id)),
+        isNotNull(dispatches.providerSessionId),
+      ),
+    );
+  await tx.delete(financeAccountantFacts).where(eq(financeAccountantFacts.fileId, file.id));
+  await dropUnusedPages(tx, ctx, [file.documentId]);
+  if (file.adminId && rested.length > 0)
+    await tx
+      .delete(financeAccountantFindingMarks)
+      .where(
+        and(
+          eq(financeAccountantFindingMarks.adminId, file.adminId),
+          inArray(financeAccountantFindingMarks.key, rested),
+        ),
+      );
+  await tx
+    .update(financeAccountantFiles)
+    .set({
+      identifiers: {
+        vatNumbers: [],
+        rsins: [],
+        kvks: [],
+        names: [],
+        privatePerson: file.identifiers.privatePerson,
+      },
+      explanation: null,
+      groupId: null,
+      supersededBy: null,
+      aiRequestedAt: null,
+      ...(file.readState === 'waits_for_ai' ? { readState: 'unread' as const } : {}),
+      updatedAt: ctx.now,
+    })
+    .where(eq(financeAccountantFiles.id, file.id));
+}
+
+/** The keys of the findings of a file's business that rest on the file now. */
+async function findingsRestingOn(tx: Tx, ctx: ApplyContext, file: AccountantFileRow): Promise<string[]> {
+  if (!file.adminId || file.removedAt || file.privateAt) return [];
+  // Only a file in a filing, or one waiting for its period, is any finding's.
+  if (file.groupId === null && !file.problems.some((p) => p.code === 'ambiguous_period')) return [];
+  const [admin] = await tx
+    .select()
+    .from(financeAdministrations)
+    .where(
+      and(eq(financeAdministrations.id, file.adminId), eq(financeAdministrations.burrowId, ctx.burrow.id)),
+    );
+  if (!admin) return [];
+  const findings = await accountantFindingsOf(tx, admin, { today: dayIn(ctx.now, ctx.burrow.timeZone) });
+  return findings.filter((f) => f.fileIds.includes(file.id)).map((f) => f.key);
+}
+
+/**
+ * Removes the page text of originals nothing else reads: a dossier of the same original (an invoice or a mail read
+ * from the same bytes) keeps its pages. One read as a dossier later has its text read again, as it isn't marked read.
+ */
+export async function dropUnusedPages(
+  tx: Tx,
+  ctx: Pick<ApplyContext, 'burrow' | 'now'>,
+  documentIds: readonly string[],
+): Promise<void> {
+  if (documentIds.length === 0) return;
+  const held = new Set(
+    (
+      await tx
+        .selectDistinct({ documentId: financeDossierDocuments.documentId })
+        .from(financeDossierDocuments)
+        .where(inArray(financeDossierDocuments.documentId, [...documentIds]))
+    ).map((r) => r.documentId),
+  );
+  const unused = documentIds.filter((id) => !held.has(id));
+  if (unused.length === 0) return;
+  await tx
+    .delete(financeDocumentPages)
+    .where(
+      and(eq(financeDocumentPages.burrowId, ctx.burrow.id), inArray(financeDocumentPages.documentId, unused)),
+    );
+  await tx
+    .update(financeDocuments)
+    .set({ textExtracted: false, updatedAt: ctx.now })
+    .where(
+      and(
+        eq(financeDocuments.burrowId, ctx.burrow.id),
+        inArray(financeDocuments.id, unused),
+        eq(financeDocuments.textExtracted, true),
+      ),
+    );
 }
 
 /** A file's page texts for its document, unless its document has them already (read as a dossier's, say). */
@@ -324,6 +443,7 @@ export async function storeAccountantBatchFiles(
   const factRows: (typeof financeAccountantFacts.$inferInsert)[] = [];
   const pageRows: (typeof financeDocumentPages.$inferInsert)[] = [];
   const extractedDocs = new Map<string, number>();
+  const personalDocs: string[] = [];
   const waitingForAi: string[] = [];
 
   for (const item of items) {
@@ -346,7 +466,8 @@ export async function storeAccountantBatchFiles(
     if (resolved.facts.length > 0) {
       factRows.push(...factInsertRows(ctx.burrow.id, fileId, resolved.facts, ctx.now));
     }
-    if (!resolved.personal && item.read.pages) {
+    if (resolved.personal) personalDocs.push(item.documentId);
+    else if (item.read.pages) {
       pageRows.push(...pageInsertRows(ctx.burrow.id, item.documentId, item.read.pages, ctx.now));
       extractedDocs.set(item.documentId, Math.min(item.read.pages.length, PAGES_MAX));
     }
@@ -355,6 +476,8 @@ export async function storeAccountantBatchFiles(
 
   if (fileRows.length === 0) return 0;
   await tx.insert(financeAccountantFiles).values(fileRows);
+  // A person's own original keeps no text, also none an earlier file of the same bytes left.
+  await dropUnusedPages(tx, ctx, personalDocs);
   for (let i = 0; i < factRows.length; i += 500) {
     await tx.insert(financeAccountantFacts).values(factRows.slice(i, i + 500));
   }

@@ -35,7 +35,6 @@ import { z } from 'zod';
 import type { ApplyContext } from '../../commit/types';
 import type { Tx } from '../../db/client';
 import {
-  financeAccountantFacts,
   financeAccountantFiles,
   financeAccountantFindingMarks,
   financeAdministrations,
@@ -63,7 +62,7 @@ import { liveAccountantReads, stopAccountantFileReads } from './ai/commands';
 import { accountantFindingsOf, findingGroupOf } from './findings';
 import { regroupAccountant } from './group';
 import { accountantFileOf, aiReadingOn, isOwnPersonFile, isPrivateFile, toAccountantFile } from './rows';
-import { readAccountantUpload } from './store';
+import { forgetPersonalRead, readAccountantUpload } from './store';
 
 async function administration(tx: Tx, burrowId: string, id: string): Promise<AdministrationRow> {
   const [row] = await tx
@@ -166,8 +165,8 @@ export const financeAccountantFileAct = financeCommand({
         // Taken for a person's own by its kind alone, and the owner says it isn't: nothing was kept of it, so it is
         // read again as what the owner says it is. One the owner made private stays so until they put it in a business.
         reread = !ownPerson && !row.privateAt && row.problems.some((p) => p.code === 'private_person');
-        if (ownPerson)
-          await tx.delete(financeAccountantFacts).where(eq(financeAccountantFacts.fileId, row.id));
+        // Said to be a person's income tax (or a paper of it): nothing read from it stays, and no model gets it.
+        if (ownPerson) await forgetPersonalRead(tx, ctx, row);
         await tx
           .update(financeAccountantFiles)
           .set({
@@ -261,7 +260,8 @@ export const financeAccountantFileAct = financeCommand({
         break;
       }
       case 'private': {
-        await tx.delete(financeAccountantFacts).where(eq(financeAccountantFacts.fileId, row.id));
+        // Nothing read from it stays; put back in a business, it is read again there.
+        await forgetPersonalRead(tx, ctx, row);
         await tx
           .update(financeAccountantFiles)
           .set({
