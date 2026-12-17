@@ -666,7 +666,8 @@ describe('Home’s AI on What still needs Home Assistant', () => {
   it('shows every rule of an automation and the answers, and counts and accepts only those', () => {
     const shown = homeMoveAiShown(m, proposals);
     expect(shown.rules.get(hall)?.map((x) => x.id)).toEqual([rule.id, 'hm_aaaaaaaaaaaaaaaaaaaaaaaa2']);
-    expect(shown.all.map((x) => x.kind)).toEqual(['rule', 'rule', 'rule', 'answer']);
+    // Answers go first: each rule is checked against what they change.
+    expect(shown.all.map((x) => x.kind)).toEqual(['answer', 'rule', 'rule', 'rule']);
     const view = homeMoveStillView(m, null, null, proposals, 'owner', null, o);
     expect(view.ha.rows[0]?.suggestions.map((s) => s.id)).toEqual([rule.id, 'hm_aaaaaaaaaaaaaaaaaaaaaaaa2']);
     expect(view.ha.rows[2]).toMatchObject({ suggestions: [], stays: expect.stringContaining('doorbell') });
@@ -676,7 +677,7 @@ describe('Home’s AI on What still needs Home Assistant', () => {
       kind: 'head',
       line: '4 suggestions · nothing changes until you accept',
       acceptAll: 'Accept all safe ones (3)',
-      safe: [rule.id, 'hm_aaaaaaaaaaaaaaaaaaaaaaaa2', PROPOSALS.answer.id],
+      safe: [PROPOSALS.answer.id, rule.id, 'hm_aaaaaaaaaaaaaaaaaaaaaaaa2'],
     });
   });
 
