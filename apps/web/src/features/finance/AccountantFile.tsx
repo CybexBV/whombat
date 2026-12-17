@@ -5,7 +5,7 @@
  * filing, what Finance found, and the owner's answers about it. Every answer carries the version the owner saw, so two
  * screens never overwrite each other unseen. A VAT box figure says “To check” while Whombat infers which box it is.
  */
-import { ACCOUNTANT_ROLE_ORDER, canReadWithAi, factInferred, isOwnPapers } from '@whombat/client/finance';
+import { ACCOUNTANT_ROLE_ORDER, canReadWithAi, factToCheck, isOwnPapers } from '@whombat/client/finance';
 import {
   useFinanceAccountantFile,
   useFinanceAccountantFileAct,
@@ -235,7 +235,7 @@ export function AccountantFilePage({
           <Details file={file} admin={admin} fmt={fmt} />
           <Related file={file} related={related} fmt={fmt} onOpenFile={onOpenFile} />
         </div>
-        <Facts file={file} facts={facts} fmt={fmt} />
+        <Facts facts={facts} fmt={fmt} />
       </div>
       {dialog === 'assign' ? (
         <AssignDialog
@@ -415,15 +415,7 @@ function Related({
 }
 
 /** Every figure taken from the file, with where it stands in it. */
-function Facts({
-  file,
-  facts,
-  fmt,
-}: {
-  file: FinanceAccountantFile;
-  facts: readonly AccountantFact[];
-  fmt: FinanceFormat;
-}) {
+function Facts({ facts, fmt }: { facts: readonly AccountantFact[]; fmt: FinanceFormat }) {
   const { t, tp } = fmt;
   const words = accountantFormat(fmt);
   return (
@@ -454,7 +446,7 @@ function Facts({
                   <td className={cx(fin.code, fin.codeInk)}>{factCode(fact.key)}</td>
                   <td className={fin.nm}>
                     {factName(fact.key, words)}
-                    {factInferred(fact.key) && file.readSource !== 'owner' ? <ToCheck fmt={fmt} /> : null}
+                    {factToCheck(fact) ? <ToCheck fmt={fmt} /> : null}
                   </td>
                   <td className={cx(fin.num, css.factValue)}>{factValue(fact.value, words)}</td>
                   <td>

@@ -27,6 +27,7 @@ import {
   entryAddable,
   entryName,
   factInferred,
+  factToCheck,
   financeAccountantOn,
   findingActBody,
   findingInferred,
@@ -182,6 +183,20 @@ describe('findings', () => {
     expect(factInferred('annual.equity')).toBe(false);
     expect(findingInferred({ rows: [{ key: 'vat.5b.vat', ours: 1, theirs: 2, difference: -1 }] })).toBe(true);
     expect(findingInferred({ rows: [{ key: 'vpb.tax', ours: 1, theirs: 2, difference: -1 }] })).toBe(false);
+  });
+
+  it('says to check a VAT box by where the figure came from, not by who described the file', () => {
+    // A filing the owner described keeps its filing's figures: their boxes are still Whombat's reading.
+    expect(
+      factToCheck({ key: 'vat.1a.vat', evidence: { source: 'xbrl', concept: 'c', context: null } }),
+    ).toBe(true);
+    expect(factToCheck({ key: 'vat.1a.vat', evidence: { source: 'ai', page: 1, quote: '€ 1,00' } })).toBe(
+      true,
+    );
+    expect(factToCheck({ key: 'vat.1a.vat', evidence: { source: 'owner' } })).toBe(false);
+    expect(factToCheck({ key: 'vpb.tax', evidence: { source: 'xbrl', concept: 'c', context: null } })).toBe(
+      false,
+    );
   });
 });
 

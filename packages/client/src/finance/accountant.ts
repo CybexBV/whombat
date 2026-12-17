@@ -10,6 +10,7 @@
 import {
   type AccountantBatchEntry,
   type AccountantBatchFolder,
+  type AccountantFact,
   type AccountantFileRole,
   type AccountantTopic,
   FINANCE_ACCOUNTANT_ZIP_MAX_BYTES,
@@ -157,6 +158,15 @@ export function isVatBoxKey(key: string): boolean {
 /** Whether a fact's box was worked out by Whombat rather than published, and so is shown as one to check. */
 export function factInferred(key: string): boolean {
   return ACCOUNTANT_VAT_BOXES_INFERRED && isVatBoxKey(key);
+}
+
+/**
+ * Whether a fact on a file's page says “To check”: a VAT box Whombat worked out from the return's labels. It goes by
+ * where the fact itself came from, not by what the file is: a filing the owner described keeps its filing's figures,
+ * whose boxes are still Whombat's reading, and only a figure the owner gave is theirs.
+ */
+export function factToCheck(fact: Pick<AccountantFact, 'key' | 'evidence'>): boolean {
+  return factInferred(fact.key) && fact.evidence.source !== 'owner';
 }
 
 /** Whether a finding compares VAT boxes Whombat worked out itself (shown beside its figures). */
