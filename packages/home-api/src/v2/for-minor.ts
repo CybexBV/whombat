@@ -51,7 +51,8 @@
  * online account and maintenance review calls are unknown to it. From 2.37 an asker at 2.36 or below hears no rule
  * row's `burst` (`without237`); `equipment.review` is unknown to it. From 2.38 an asker at 2.37 or below hears a scene
  * without its media steps, no scene of media steps only and no press's media outcomes (`media-scene-for-minor.ts`);
- * the Home box refuses its edit of such a scene and applies only the values it can show. Below 2.40 an account
+ * the Home box refuses its edit of such a scene and applies only the values it can show. Below 2.39 a camera row
+ * has no live view and `cameras.live` is unknown. Below 2.40 an account
  * provider's sign-in remains `not_offered` and the owner cannot call `online.signIn`.
  */
 
@@ -60,6 +61,7 @@ import { MAKERS_BEFORE_2_8, UNITS_BEFORE_2_8 } from '../common.js';
 import type { HomeApiVersion } from '../version.js';
 import { HOME_BUILD_CANCEL_MINOR, HOME_CLIENT_CHECK_MINOR } from './builder.js';
 import type { HomeCallName, HomeCallOutput } from './calls.js';
+import { HOME_CAMERA_LIVE_MINOR, withoutCameraLive } from './camera-live.js';
 import { HOME_CAMERAS_MINOR } from './cameras.js';
 import { HOME_CONNECTOR_REPAIR_MINOR } from './connector-repair.js';
 import { type Build, HOME_CONNECTORS_MINOR } from './connectors.js';
@@ -1048,7 +1050,8 @@ export function answerForMinor<N extends HomeCallName>(
     minor < HOME_ONLINE_SIGN_IN_MINOR && call === 'online'
       ? (onlineWithoutSignIn(given as HomeCallOutput<'online'>) as HomeCallOutput<N>)
       : given;
-  const before238 = minor < HOME_MEDIA_SCENE_MINOR ? withoutSceneMedia(call, before240) : before240;
+  const before239 = minor < HOME_CAMERA_LIVE_MINOR ? withoutCameraLive(call, before240) : before240;
+  const before238 = minor < HOME_MEDIA_SCENE_MINOR ? withoutSceneMedia(call, before239) : before239;
   const before237 = minor < HOME_EQUIPMENT_MINOR ? without237(call, before238) : before238;
   const before235 = minor < HOME_MEDIA_MINOR ? withoutMediaParts(call, before237) : before237;
   const before232 = minor < HOME_LIGHTING_MINOR ? withoutLightingParts(call, before235) : before235;

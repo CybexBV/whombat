@@ -20,6 +20,7 @@ import {
 import { ALARM_CALL_EXAMPLES, ALARM_REFUSED } from './alarm-examples.js';
 import { APP_SENSOR_CALL_EXAMPLES, APP_SENSOR_REFUSED } from './app-sensors-examples.js';
 import type { HomeCallName } from './calls.js';
+import { CAMERA_LIVE_CALL_EXAMPLES, CAMERA_LIVE_REFUSED } from './camera-live-examples.js';
 import { CAMERA_CALL_EXAMPLES, CAMERAS_REFUSED } from './cameras-examples.js';
 import { CHANNEL_SETUP_CALL_EXAMPLES, CHANNEL_SETUP_REFUSED } from './channel-setup-examples.js';
 import { CONNECTOR_REPAIR_CALL_EXAMPLES, CONNECTOR_REPAIR_REFUSED } from './connector-repair-examples.js';
@@ -94,6 +95,7 @@ export {
   APP_SENSOR_REFS,
   APP_SENSOR_REFUSED,
 } from './app-sensors-examples.js';
+export * from './camera-live-examples.js';
 export {
   CAMERA_CALL_EXAMPLES,
   CAMERA_GRANTS,
@@ -798,6 +800,7 @@ export const CALL_EXAMPLES = {
   ...RULES_HELPERS_CALL_EXAMPLES,
   ...INCIDENT_ALERT_CALL_EXAMPLES,
   ...CAMERA_CALL_EXAMPLES,
+  ...CAMERA_LIVE_CALL_EXAMPLES,
   ...LIGHTING_CALL_EXAMPLES,
   ...WORKFLOW_CALL_EXAMPLES,
   ...ALARM_CALL_EXAMPLES,
@@ -1395,6 +1398,7 @@ export const REFUSED = [
   ...RULES_HELPERS_REFUSED,
   ...INCIDENT_ALERTS_REFUSED,
   ...CAMERAS_REFUSED,
+  ...CAMERA_LIVE_REFUSED,
   ...LIGHTING_REFUSED,
   ...WORKFLOWS_REFUSED,
   ...ALARM_REFUSED,

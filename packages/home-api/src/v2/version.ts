@@ -209,6 +209,10 @@ export {
  * A person confirms any step that needs it against the exact review. Older apps and shared screens apply the
  * scene's values only. An older app cannot edit away media steps or add such a scene to a rule.
  *
+ * 2.39 lets a person with a stream grant open a live camera view on the home network (`cameras.live`).
+ * Only the app session that opened it can read its JPEG frames in 32 KiB pages. Each view holds one frame
+ * and ends on expiry, inactivity, lost access or a change of role. Older apps see no `CameraRow.liveView`.
+ *
  * 2.40 lets an owner on the home network sign in to a configured provider for an existing read-only account
  * (`online.signIn`). The owner sees a short code and the provider’s configured page. Older apps still see
  * `not_offered`, and the account's credentials stay with the drivers.
