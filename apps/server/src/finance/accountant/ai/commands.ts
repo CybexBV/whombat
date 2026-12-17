@@ -386,7 +386,7 @@ export const financeAccountantAiApply = defineCommand({
           kind: 'income_tax_return',
           topic: 'income_tax',
           // A person's own papers stay only in an eenmanszaak, as when the rules find them.
-          ...(admin.formKind === 'eenmanszaak' ? {} : { adminId: null }),
+          ...(admin.formKind === 'eenmanszaak' ? {} : { adminId: null, placedAt: null }),
           role: applied.role ?? file.role,
           readSource: 'ai',
           readState: stateAfterNoRead(file),

@@ -2865,7 +2865,8 @@ assistant tools (FIN-3100…3111).
   what was read in one place (`forgetPersonalRead`): its page text unless a dossier of the same original reads it (the
   original is then marked unread, so a later dossier reads it again), its numbers but whether a citizen service number
   was in it, its facts, AI's explanation, its place in a filing, the owner's marks on findings that rested on it, and
-  any AI reading still waiting or running. The original stays in the archive; put back in a business, the file is read
+  any AI reading still waiting or running (in an eenmanszaak it joins that business's income tax filing again, with
+  nothing read). The original stays in the archive; put back in a business, the file is read
   again from it. Making a file private keeps the mark its reader found; only the owner's own mark (`private_person` at
   `owner`) leaves every business open.
 - **A ZIP's review.** Read once in the background, centrally (`reviewZipOnDisk`): an encrypted, nested, linked,
