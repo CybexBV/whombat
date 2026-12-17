@@ -48,6 +48,24 @@ it('starts a new home empty, adds only what its owner adds and copies a routine 
     });
     expect((await s.call('scenes', {})).scenes).toEqual([]);
 
+    // No sample groups, templates, helpers or event sources from the populated home.
+    expect(await s.call('groups', { action: 'groups', limit: 5 })).toMatchObject({
+      status: 'groups',
+      rows: [],
+    });
+    expect(await s.call('rules.helpers', { action: 'helpers' })).toMatchObject({
+      status: 'helpers',
+      helpers: [],
+    });
+    expect(await s.call('rules.workshop', { action: 'templates' })).toMatchObject({
+      status: 'templates',
+      templates: [],
+    });
+    expect(await s.call('rules.workshop', { action: 'sources' })).toMatchObject({
+      status: 'sources',
+      sources: [],
+    });
+
     // Her own phone joins by the invite People made for her, once.
     const me = await s.call('me', {});
     expect(me.ways.map((w) => w.kind)).toEqual(['browser']);

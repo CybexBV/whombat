@@ -156,15 +156,15 @@ export function createFakeWorkshopHelpers(
   ) => { undo: string; undoUntil: string },
   emit: (message: HomeLiveMessage) => void,
   hasImport: () => boolean = () => true,
+  seeded = true,
 ) {
   const refused = (why: Extract<RulesHelpersOutput, { status: 'refused' }>['why']) =>
     ({ status: 'refused', why, usedBy: [] }) satisfies RulesHelpersOutput;
   const helpers = new Map<string, Held>();
   const revisions = new Map<string, number>();
-  for (const example of [
-    ...WORKSHOP_EXAMPLES.helpers.output.helpers,
-    ...RULES_HELPERS_EXAMPLES.helpers.output.helpers,
-  ]) {
+  for (const example of seeded
+    ? [...WORKSHOP_EXAMPLES.helpers.output.helpers, ...RULES_HELPERS_EXAMPLES.helpers.output.helpers]
+    : []) {
     const row = HelperRow.parse({ imported: null, ...example });
     if (row.imported) continue;
     // Start the example's running timer on the demo clock, whatever day the demo opens.
@@ -173,10 +173,10 @@ export function createFakeWorkshopHelpers(
     helpers.set(row.helper, { row });
     revisions.set(row.helper, row.revision);
   }
-  const sources = WORKSHOP_EXAMPLES.sources.output.sources.map((s) => EventSourceRow.parse(s));
+  const sources = seeded ? WORKSHOP_EXAMPLES.sources.output.sources.map((s) => EventSourceRow.parse(s)) : [];
   const names = new Map<string, string>();
   for (const s of sources) for (const r of s.rules) names.set(r.rule, r.name);
-  for (const r of WORKSHOP_EXAMPLES['helper.remove'].output.usedBy) names.set(r.rule, r.name);
+  if (seeded) for (const r of WORKSHOP_EXAMPLES['helper.remove'].output.usedBy) names.set(r.rule, r.name);
   const ruleName = (id: string) => rules.get(id)?.name ?? names.get(id);
   // The standalone helper tests have no box or seeded rules.
   const cameras = cameraSources(now().getTime());

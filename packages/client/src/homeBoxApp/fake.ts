@@ -437,7 +437,7 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
     home,
     () => controlPaused || moving?.migration().state === 'shadow',
     emit,
-    options.manyPushCandidates,
+    { many: options.manyPushCandidates },
   );
   home.subscribeLive?.((message) => {
     if (message.kind === 'control') {

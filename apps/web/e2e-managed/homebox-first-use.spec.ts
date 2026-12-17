@@ -81,14 +81,11 @@ async function switchOn(page: Page, rule: string) {
   await expect(toggle).toHaveAttribute('aria-checked', 'false');
   await toggle.click();
   const sheet = page.locator(`[data-home-operation-sheet="${rule}"]`);
-  await expect(
-    sheet.or(page.locator(`[data-home-rule-switch="${rule}"][aria-checked="true"]`)),
-  ).toBeVisible();
-  if (await sheet.isVisible()) {
-    const go = sheet.locator('[data-home-operation-switch]');
-    await expect(go).toBeEnabled({ timeout: 20_000 });
-    await go.click();
-  }
+  await expect(sheet).toBeVisible();
+  await expect(toggle).toHaveAttribute('aria-checked', 'false');
+  const go = sheet.locator('[data-home-operation-switch]');
+  await expect(go).toBeEnabled({ timeout: 20_000 });
+  await go.click();
   await expect(toggle).toHaveAttribute('aria-checked', 'true', { timeout: 20_000 });
 }
 

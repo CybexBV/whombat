@@ -39,6 +39,8 @@ export interface FakeWorkshopRules {
 }
 
 export interface FakeWorkshopOptions {
+  /** A home being set up has no saved templates, helpers or sources. */
+  seeded?: boolean;
   now?: () => Date;
   emit?: (message: HomeLiveMessage) => void;
   hasImport?: () => boolean;
@@ -94,15 +96,19 @@ export function createFakeWorkshop(options: FakeWorkshopOptions = {}) {
   const now = options.now ?? (() => new Date());
   const rules = options.rules ?? memoryRules();
   const by = options.by ?? 'Mara Okafor';
-  const templates = new Map<string, WorkshopTemplate>([
-    [
-      MOTION_TEMPLATE.template,
-      structuredCloneJson({
-        ...MOTION_TEMPLATE,
-        hold: OCCUPANCY_TEMPLATE_HOLD,
-      }) as unknown as WorkshopTemplate,
-    ],
-  ]);
+  const templates = new Map<string, WorkshopTemplate>(
+    options.seeded === false
+      ? []
+      : [
+          [
+            MOTION_TEMPLATE.template,
+            structuredCloneJson({
+              ...MOTION_TEMPLATE,
+              hold: OCCUPANCY_TEMPLATE_HOLD,
+            }) as unknown as WorkshopTemplate,
+          ],
+        ],
+  );
   const reviews = new Map<
     string,
     {
@@ -135,6 +141,7 @@ export function createFakeWorkshop(options: FakeWorkshopOptions = {}) {
     ticket,
     (message) => options.emit?.(message),
     options.hasImport,
+    options.seeded,
   );
 
   function dryRun(of: DryRun['of'], body: Steps, part: 'do' | 'until', on: boolean): DryRun {

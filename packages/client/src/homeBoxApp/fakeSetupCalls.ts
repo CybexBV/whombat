@@ -44,10 +44,19 @@ export function createDemoSetup(
   home: FakeHomeBox,
   paused: () => boolean,
   emit: (message: HomeLiveMessage, allowed: (route: HomeRoute) => boolean) => void,
-  many?: boolean,
+  options: { many?: boolean | undefined; seeded?: boolean } = {},
 ) {
-  const setup = createDemoChannelSetup(now, (message) => emit(message, channelSetupRouteAllowed), many);
-  const groups = createDemoGroups(now, (message) => emit(message, groupsRouteAllowed), setup.channels);
+  const setup = createDemoChannelSetup(
+    now,
+    (message) => emit(message, channelSetupRouteAllowed),
+    options.many,
+  );
+  const groups = createDemoGroups(
+    now,
+    (message) => emit(message, groupsRouteAllowed),
+    setup.channels,
+    options.seeded,
+  );
   const actions = createDemoGroupActions(
     now,
     (message) => emit(message, groupActionsRouteAllowed),

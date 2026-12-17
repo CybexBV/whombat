@@ -320,8 +320,9 @@ export function createDemoGroups(
   now: () => string,
   emit: (message: HomeLiveMessage) => void,
   channels: (input: DeviceChannelsInput, owner: Owner) => DeviceChannelsOutput,
+  seeded = true,
 ) {
-  const groups = seed();
+  const groups = seeded ? seed() : new Map<string, Group>();
   // The examples give the initial target order, including each member’s request index.
   for (const g of groups.values()) recount(g, false);
   let revision: number = GROUPS_SUMMARY.revision;

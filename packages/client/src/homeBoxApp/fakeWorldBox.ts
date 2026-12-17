@@ -341,6 +341,7 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
     made,
     () => controlPaused || moving?.migration().state === 'shadow',
     (message, allowed) => live((conn) => roleOf(conn.person) === 'owner' && allowed(conn.route), message),
+    { seeded: !home.newHome },
   );
   made.subscribeLive?.((message) => {
     if (message.kind === 'changed') live(() => true, { kind: 'changed', what: message.what });
@@ -397,6 +398,7 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
     changed: (what) => live(() => true, { kind: 'changed', what: [what] }),
   });
   const workshop = createFakeWorkshop({
+    seeded: !home.newHome,
     by: home.people.find((p) => p.role === 'owner')?.name,
     hasImport: () => !!moving?.snapshot().broughtIn,
     now,
