@@ -20,7 +20,6 @@ import {
   type HomeMigrateIcon,
   type HomeMigratePickRow,
   type HomeMigratePickView,
-  type HomeMigrateSplit,
   type HomeMigrateWords,
   homeBoxName,
   homeClearImportMayRun,
@@ -102,7 +101,18 @@ import { WhombatMark } from '../unified/WhombatMark';
 import { type HomeBoxHere, useHomeBoxHere } from './context';
 import { ClearImport } from './HomeClearImport';
 import m from './HomeMigrate.module.css';
-import { Chip, type Ctx, Frame, HaMark, RestartConfirm, StepsHead, WizFoot } from './HomeMigrateBits';
+import {
+  Chip,
+  type Ctx,
+  Frame,
+  HaMark,
+  homeWhere,
+  RestartConfirm,
+  Split,
+  StepsHead,
+  splitEntity,
+  WizFoot,
+} from './HomeMigrateBits';
 import { MoveInShadowScreen, ShadowScreen, TakeOverScreen } from './HomeMigrateRun';
 import { SortStep } from './HomeMigrateSort';
 import sortCss from './HomeMigrateSort.module.css';
@@ -131,17 +141,6 @@ const ICONS: Record<HomeMigrateIcon, LucideIcon> = {
   ear: Ear,
   check: Check,
 };
-
-/** A sentence with one part set apart in mono (an address). */
-function Split({ s }: { s: HomeMigrateSplit }) {
-  return (
-    <>
-      {s.before}
-      {s.hole ? <span className={m.mono}>{s.hole}</span> : null}
-      {s.after}
-    </>
-  );
-}
 
 export function HomeMigratePage() {
   const here = useHomeBoxHere();
@@ -1314,19 +1313,6 @@ function RoomsStep({
       />
     </div>
   );
-}
-
-/** `KNX 1/3/2`, `Shelly Plug S · 10.100.20.64`: where a device is, as Devices says it. */
-function homeWhere(maker: string, where: string): string {
-  const name = maker === 'knx' ? 'KNX' : maker.charAt(0).toUpperCase() + maker.slice(1);
-  if (where.toLowerCase().startsWith(name.toLowerCase())) return where;
-  return `${name} ${where}`;
-}
-
-function splitEntity(text: string, entity: string): HomeMigrateSplit {
-  const at = text.indexOf('{entity}');
-  if (at < 0) return { before: text, hole: '', after: '' };
-  return { before: text.slice(0, at), hole: entity, after: text.slice(at + 8) };
 }
 
 /* Step 4: Shadow or Take over ----------------------------------------------------------------------------------- */

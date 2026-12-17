@@ -6,6 +6,7 @@ import { BrandMark } from '@whombat/brand/react';
 import type { HomeViewOptions } from '@whombat/client/home-box';
 import {
   type HomeMigrateFlowStep,
+  type HomeMigrateSplit,
   type HomeMigrateWords,
   homeMigratePrevStep,
   homeMigrateProblemText,
@@ -267,4 +268,28 @@ export function RestartConfirm({
       </div>
     </div>
   );
+}
+
+/** A sentence with one part set apart in mono (an address). */
+export function Split({ s }: { s: HomeMigrateSplit }) {
+  return (
+    <>
+      {s.before}
+      {s.hole ? <span className={m.mono}>{s.hole}</span> : null}
+      {s.after}
+    </>
+  );
+}
+
+/** `KNX 1/3/2`, `Shelly Plug S · 10.100.20.64`: where a device is, as Devices says it. */
+export function homeWhere(maker: string, where: string): string {
+  const name = maker === 'knx' ? 'KNX' : maker.charAt(0).toUpperCase() + maker.slice(1);
+  if (where.toLowerCase().startsWith(name.toLowerCase())) return where;
+  return `${name} ${where}`;
+}
+
+export function splitEntity(text: string, entity: string): HomeMigrateSplit {
+  const at = text.indexOf('{entity}');
+  if (at < 0) return { before: text, hole: '', after: '' };
+  return { before: text.slice(0, at), hole: entity, after: text.slice(at + 8) };
 }
