@@ -120,6 +120,20 @@ vi.mock('../managed/ui', async () => {
 });
 // The person's other Whombats: none here.
 vi.mock('../all/host', () => ({ useAllSnapshots: () => [], useAllWhombats: () => null }));
+// The made-up Whombat can offer only the Home Assistants it can't use (`world.noneWorks`).
+const world = vi.hoisted(() => ({ noneWorks: false }));
+vi.mock('@whombat/client/home-box-app/fake', async (load) => {
+  const fake = await load<typeof import('@whombat/client/home-box-app/fake')>();
+  return {
+    ...fake,
+    fakeWhombatHomeCall: (...args: Parameters<typeof fake.fakeWhombatHomeCall>) => {
+      const answer = fake.fakeWhombatHomeCall(...args);
+      if (!world.noneWorks || args[1] !== 'ha.candidates' || !answer.ok) return answer;
+      const { candidates } = answer.output as { candidates: { test: { state: string } }[] };
+      return { ok: true, output: { candidates: candidates.filter((c) => c.test.state !== 'works') } };
+    },
+  };
+});
 
 const W = homeMoveWords('en');
 const HOME_WHOMBAT = { device: 'home-whombat', name: 'Home Whombat' };
@@ -312,6 +326,23 @@ describe('Connect and Bring in on the phone', () => {
     await screen.unmount();
   }, 30_000);
 
+  it('lists the Home Assistants none of which can be used, with Test again, the address and no Continue', async () => {
+    world.noneWorks = true;
+    try {
+      const screen = await drawMove(hereFor('owner', 'not_started'));
+      await until(screen, () => has(screen, 'home-move-ha-cant_use'));
+      expect(has(screen, 'home-move-ha-works')).toBe(false);
+      expect(screen.texts()).toContain(W.connect.leadCant);
+      expect(screen.texts().some((t) => t.startsWith(W.connect.notAdmin.split('{')[0] ?? ''))).toBe(true);
+      expect(screen.buttons().some((b) => b.label === W.connect.testAgain)).toBe(true);
+      expect(screen.buttons().some((b) => b.label === W.connect.manualNone)).toBe(true);
+      expect(screen.buttons().some((b) => b.label === W.continue)).toBe(false);
+      await screen.unmount();
+    } finally {
+      world.noneWorks = false;
+    }
+  });
+
   it('connects Home Assistant by its address and a token on a phone with no Whombat of the person’s', async () => {
     const moving = hereFor('admin', 'not_started');
     const screen = await drawMove(moving, {}, { noWhombat: true });
@@ -349,6 +380,16 @@ describe('Connect and Bring in on the phone', () => {
     await screen.unmount();
   });
 
+  it('reads, rather than say the Home box updates first, while its version isn’t known yet', async () => {
+    const moving = hereFor('owner', 'shadow');
+    // The role is remembered from before; the session that says the Home API hasn't opened yet.
+    const here: HomeBoxHere = { ...moving.here, state: { phase: 'connecting' }, version: null };
+    const screen = await drawMove({ ...moving, here });
+    await until(screen, () => has(screen, 'home-move-reading'));
+    expect(has(screen, 'home-move-old')).toBe(false);
+    await screen.unmount();
+  });
+
   it('says a Home box below Home API 2.23 updates itself first', async () => {
     const screen = await drawMove(hereFor('owner', 'shadow', 22));
     await until(screen, () => has(screen, 'home-move-old'));
@@ -380,6 +421,43 @@ describe('Take over on the phone', () => {
     expect(screen.buttons().some((b) => b.label === W.takeOver.take)).toBe(false);
     await screen.unmount();
   });
+
+  it('gives an admin the owner’s line instead of Try again on a room that needs a look', async () => {
+    const screen = await drawMove(hereFor('admin', 'taking_over'));
+    await until(screen, () => hasPrefix(screen, 'home-move-take-') && has(screen, 'home-move-owner-only'));
+    await until(screen, () =>
+      HOST_TYPES.some((type) =>
+        screen.all(type).some((n) => /^home-move-take-.+-look$/.test(String(n.props.testID))),
+      ),
+    );
+    expect(screen.buttons().some((b) => b.label.startsWith(W.tryAgain))).toBe(false);
+    expect(screen.buttons().some((b) => b.label === W.takeOver.take)).toBe(false);
+    await screen.unmount();
+  });
+
+  it('takes a room handed back over again with Take over the rest', async () => {
+    const moving = hereFor('owner', 'done');
+    const screen = await drawMove(moving);
+    await until(screen, () => screen.buttons().some((b) => b.label.startsWith(`${W.takeOver.handBack}: `)));
+    await press(screen, (l) => l.startsWith(`${W.takeOver.handBack}: `));
+    await until(screen, () => has(screen, 'home-move-rest'));
+    expect(screen.texts()).toContain(W.takeOver.notHomes(1));
+    await press(screen, W.takeOver.rest);
+    // It goes over again, and Home runs it all once more.
+    await until(screen, () => has(screen, 'home-move-runs') && !has(screen, 'home-move-rest'), 10_000);
+    expect(moving.fake.migration.migration().takeOver?.rooms.state).toBe('taken');
+    await screen.unmount();
+  }, 30_000);
+
+  it('gives an admin who handed a room back the owner’s line, not Take over the rest', async () => {
+    const screen = await drawMove(hereFor('admin', 'done'));
+    await until(screen, () => screen.buttons().some((b) => b.label.startsWith(`${W.takeOver.handBack}: `)));
+    await press(screen, (l) => l.startsWith(`${W.takeOver.handBack}: `));
+    await until(screen, () => has(screen, 'home-move-rest'));
+    expect(has(screen, 'home-move-owner-only')).toBe(true);
+    expect(screen.buttons().some((b) => b.label === W.takeOver.rest)).toBe(false);
+    await screen.unmount();
+  }, 30_000);
 
   it('hands a room back, then hands everything back after asking once', async () => {
     const moving = hereFor('owner', 'done');

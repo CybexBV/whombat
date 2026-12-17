@@ -1,15 +1,17 @@
 /**
  * Step 3 of Migrate from Home Assistant on the phone: Take over, one button. Control first, then each room's routines,
  * then the energy manager, each row saying how it went; a row that needs a look doesn't undo the others, and the button
- * becomes Take over the rest. Once Home runs the home, each room has Hand back, and Hand back everything asks once, in
- * a sheet. An admin reads that control is the owner's.
+ * becomes Take over the rest. Once Home runs the home, each room has Hand back, Take over the rest takes back what
+ * isn't Home's now, and Hand back everything asks once, in a sheet. An admin reads that control is the owner's, in
+ * place of every Take over.
  */
 import {
   type HomeMoveTakeRow,
   homeMoveHandBackView,
   homeMoveHead,
-  homeMoveRunsHome,
+  homeMoveRunsRest,
   homeMoveRunsView,
+  homeMoveShowsRuns,
   homeMoveTakeButton,
   homeMoveTakeOverView,
   homeMoveTakeRows,
@@ -34,8 +36,8 @@ type Rules = NonNullable<ReturnType<typeof useHomeRules>['data']>['rules'];
 export function TakeOverScreen({ ctx }: { ctx: MoveCtx }) {
   const take = useHomeMoveTakeOver(ctx.here.app);
   const rules = useHomeRules(ctx.here.app).data?.rules ?? [];
-  // Hand back everything empties the run's marks: what shows next is the Home box's own word.
-  if (homeMoveRunsHome(ctx.m) && !take.running) return <Runs ctx={ctx} take={take} rules={rules} />;
+  // While a run goes, or a row of it needs a look, Take over's own rows show it; else the Home box's word decides.
+  if (homeMoveShowsRuns(ctx.m, take.marks, take.running)) return <Runs ctx={ctx} take={take} rules={rules} />;
   return <Take ctx={ctx} take={take} rules={rules} />;
 }
 
@@ -65,21 +67,7 @@ function Take({ ctx, take, rules }: { ctx: MoveCtx; take: TakeOver; rules: Rules
             </Text>
           ) : null}
           {view.onlyOwner ? (
-            <View
-              testID="home-move-owner-only"
-              style={{
-                flexDirection: 'row',
-                alignItems: 'center',
-                justifyContent: 'center',
-                gap: 8,
-                minHeight: 44,
-              }}
-            >
-              <Lock size={16} color={theme.colors.mut} strokeWidth={1.75} />
-              <Text size={13.5} weight={600} lh={1.45} color={theme.colors.ink2} style={{ flexShrink: 1 }}>
-                {view.onlyOwner}
-              </Text>
-            </View>
+            <OwnerOnly text={view.onlyOwner} />
           ) : (
             <Button label={button.label} size="lg" busy={button.busy} onPress={() => void take.run()} />
           )}
@@ -97,7 +85,7 @@ function Take({ ctx, take, rules }: { ctx: MoveCtx; take: TakeOver; rules: Rules
             open={open === r.key}
             onOpen={() => setOpen((k) => (k === r.key ? null : r.key))}
             below={
-              r.show === 'look' && r.retry && !take.running ? (
+              r.show === 'look' && r.retry && !take.running && !view.onlyOwner ? (
                 <Button
                   label={w.tryAgain}
                   variant="secondary"
@@ -117,6 +105,22 @@ function Take({ ctx, take, rules }: { ctx: MoveCtx; take: TakeOver; rules: Rules
         </MoveCard>
       ) : null}
     </MoveFrame>
+  );
+}
+
+/** In place of a Take over button, for an admin: only the owner takes control over. */
+function OwnerOnly({ text }: { text: string }) {
+  const theme = useTheme();
+  return (
+    <View
+      testID="home-move-owner-only"
+      style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, minHeight: 44 }}
+    >
+      <Lock size={16} color={theme.colors.mut} strokeWidth={1.75} />
+      <Text size={13.5} weight={600} lh={1.45} color={theme.colors.ink2} style={{ flexShrink: 1 }}>
+        {text}
+      </Text>
+    </View>
   );
 }
 
@@ -295,6 +299,7 @@ function Runs({ ctx, take, rules }: { ctx: MoveCtx; take: TakeOver; rules: Rules
   const reach = useHomeMoveReach(here.app).data;
   const view = homeMoveRunsView(mig, home, (reach?.devices ?? 0) + (reach?.cloud ?? 0), o);
   const rows = homeMoveTakeRows(mig, rules, take.marks, 'runs', o);
+  const rest = homeMoveRunsRest(rows, ctx.role, ctx.owner, o);
   return (
     <MoveFrame w={w} bar={{ back: ctx.from, onBack: ctx.later, later: null }} testID="home-move-runs">
       <MoveHead kick={w.kick} title={view.title} sub={view.sub} />
@@ -321,6 +326,20 @@ function Runs({ ctx, take, rules }: { ctx: MoveCtx; take: TakeOver; rules: Rules
           />
         ))}
       </MoveCard>
+      {rest ? (
+        <HomeCard>
+          <View style={{ padding: 16, gap: 14 }} testID="home-move-rest">
+            <Text size={14} lh={1.5} color={theme.colors.ink2}>
+              {rest.line}
+            </Text>
+            {rest.take ? (
+              <Button label={rest.take} onPress={() => void take.run()} />
+            ) : rest.onlyOwner ? (
+              <OwnerOnly text={rest.onlyOwner} />
+            ) : null}
+          </View>
+        </HomeCard>
+      ) : null}
       <HomeCard>
         <View style={{ padding: 16, gap: 14 }} testID="home-move-still">
           <View style={{ flexDirection: 'row', gap: 12 }}>

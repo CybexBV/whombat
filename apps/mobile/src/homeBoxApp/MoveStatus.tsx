@@ -556,16 +556,12 @@ function Guessed({ ctx, answers }: { ctx: MoveCtx; answers: Proposal[] }) {
 function StartOver({ ctx, onClose }: { ctx: MoveCtx; onClose: () => void }) {
   const { here, home, o, w } = ctx;
   const theme = useTheme();
-  const [sure, setSure] = useState(false);
   const s = useHomeMoveStartOver(here.app, () => {
     toasts.show(w.startOver.done);
     ctx.go({});
   });
+  const { sure, setSure } = s;
   const r = s.result;
-  // Every new preview (the numbers changed) needs a new yes.
-  useEffect(() => {
-    if (r) setSure(false);
-  }, [r]);
   const view = r ? homeMoveStartOverView(r, o) : null;
   const problem = s.stale
     ? w.startOver.stale
@@ -679,7 +675,7 @@ function StartOver({ ctx, onClose }: { ctx: MoveCtx; onClose: () => void }) {
               accessibilityLabel={`${w.startOver.submit}: ${w.startOver.title}`}
               onPress={s.clear}
             />
-          ) : r && r.state !== 'empty' ? (
+          ) : s.canRetry ? (
             <Button label={w.tryAgain} size="lg" icon={RefreshCw} disabled={s.looking} onPress={s.again} />
           ) : null}
           <Button label={w.cancel} variant="secondary" size="lg" disabled={s.clearing} onPress={onClose} />

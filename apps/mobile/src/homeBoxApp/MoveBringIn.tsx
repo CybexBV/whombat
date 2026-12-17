@@ -255,6 +255,7 @@ export function BroughtInScreen({ ctx }: { ctx: MoveCtx }) {
       return d ? homeWhereFrom(d, o.locale) : null;
     },
     before: (item) => before[item] ?? null,
+    state: mig.state,
   });
   const fav = favourites ? homeMoveFavouritesLine(favourites.before, favourites.after, o) : null;
   const rooms = useMemo(
@@ -336,7 +337,7 @@ export function BroughtInScreen({ ctx }: { ctx: MoveCtx }) {
           ) : null}
         </View>
       </MoveCard>
-      <MoveQuiet icon={Eye} text={view.quiet} />
+      {view.quiet ? <MoveQuiet icon={Eye} text={view.quiet} /> : null}
     </MoveFrame>
   );
 }

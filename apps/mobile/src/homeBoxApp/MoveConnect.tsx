@@ -1,8 +1,9 @@
 /**
  * Step 1 of Migrate from Home Assistant on the phone: Connect. The Home Assistants the person's own Whombats reach, each
- * tested as the page opens; when exactly one works Home chooses it by itself, else the person picks. Continue has that
- * Whombat make the Home box a token of its own. Without a Whombat that reaches one, or when the person would rather,
- * they give the Home box an address and a token themselves.
+ * tested as the page opens; when exactly one works Home chooses it by itself, else the person picks. One that can't be
+ * used stays in sight, faded, with why and what to do. Continue has that Whombat make the Home box a token of its own.
+ * Without a Whombat that reaches one that works, or when the person would rather, they give the Home box an address
+ * and a token themselves.
  */
 import {
   type HomeMoveConnectRow,
@@ -92,6 +93,9 @@ function FromWhombats({
   const chosen = works.find((r) => r.key === picked) ?? works.find((r) => r.key === view.first) ?? null;
   const solo = view.rows.length === 1;
   const none = view.none && !asking;
+  // Home Assistants reached, but none can be used: each says why; nothing to pick, nothing to continue with.
+  const cant = view.cant && !asking;
+  const plain = solo || cant;
   const token = homeMoveTokenLine(home, o);
   const busy = handOver.isPending || set.isPending;
 
@@ -130,7 +134,7 @@ function FromWhombats({
       bar={connectBar(ctx)}
       testID="home-move-connect"
       foot={
-        none ? null : (
+        none || cant ? null : (
           <Button
             label={handOver.isPending ? w.connect.making : w.continue}
             size="lg"
@@ -173,14 +177,15 @@ function FromWhombats({
               </View>
             ) : (
               <View
-                accessibilityRole={solo ? undefined : 'radiogroup'}
-                accessibilityLabel={solo ? undefined : view.list}
+                accessibilityRole={plain ? undefined : 'radiogroup'}
+                accessibilityLabel={plain ? undefined : view.list}
               >
-                {view.rows.map((r) => (
+                {view.rows.map((r, i) => (
                   <Candidate
                     key={r.key}
                     row={r}
-                    solo={solo}
+                    first={i === 0}
+                    solo={plain}
                     checked={chosen?.key === r.key}
                     testing={asking}
                     testingLabel={view.testingLabel}
@@ -207,7 +212,9 @@ function FromWhombats({
                 </Text>
               </View>
             ) : null}
-            {!solo && view.rows.length > 0 ? <NotHere view={view} again={again} asking={asking} /> : null}
+            {(!solo || cant) && view.rows.length > 0 ? (
+              <NotHere view={view} again={again} asking={asking} />
+            ) : null}
           </HomeCard>
           <MoveLink
             label={view.manual}
@@ -215,7 +222,7 @@ function FromWhombats({
             onPress={() => ctx.go({ step: 'connect', manual: true })}
             testID="home-move-manual"
           />
-          <WhatContinue label={token.label} line={token.line} />
+          {cant ? null : <WhatContinue label={token.label} line={token.line} />}
         </>
       )}
       {problem ? <MoveNote warn icon={TriangleAlert} text={problem} /> : null}
@@ -264,9 +271,13 @@ function NotHere({ view, again, asking }: { view: HomeMoveConnectView; again: ()
   );
 }
 
-/** One Home Assistant as a Whombat reaches it, tested. A radio when there are several to pick from. */
+/**
+ * One Home Assistant as a Whombat reaches it, tested. A radio when there are several to pick from; a plain row when it
+ * is the only one, or when none can be used.
+ */
 function Candidate({
   row,
+  first = true,
   solo,
   checked,
   testing,
@@ -274,6 +285,7 @@ function Candidate({
   onPick,
 }: {
   row: HomeMoveConnectRow;
+  first?: boolean;
   solo: boolean;
   checked: boolean;
   testing: boolean;
@@ -312,10 +324,22 @@ function Candidate({
       <View
         testID={`home-move-ha-${row.state}`}
         accessible
-        accessibilityLabel={[row.name, `${row.at.before}${row.at.hole}${row.at.after}`, row.through, row.chip]
+        accessibilityLabel={[
+          row.name,
+          `${row.at.before}${row.at.hole}${row.at.after}`,
+          row.through,
+          row.chip,
+          ok ? null : row.line,
+        ]
           .filter(Boolean)
           .join(', ')}
-        style={{ paddingHorizontal: 16, paddingVertical: 14, gap: 12 }}
+        style={{
+          paddingHorizontal: 16,
+          paddingVertical: 14,
+          gap: 12,
+          borderTopWidth: first ? 0 : 1,
+          borderTopColor: theme.colors.line,
+        }}
       >
         <View style={{ flexDirection: 'row', gap: 14 }}>
           <View

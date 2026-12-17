@@ -108,6 +108,15 @@ function Move({
         </HomeCard>
       </MoveFrame>
     );
+  // The Home API the box speaks comes with its session: an old box's page only once it is known to be old.
+  if (!version)
+    return (
+      <MoveFrame w={w} bar={bar} testID="home-move-reading">
+        <MoveHead kick={w.kick} title={here.name} />
+        {open ? null : <HomeConnectionLine here={here} />}
+        <MoveReading text="" />
+      </MoveFrame>
+    );
   if (!spoken) return <OldBox here={here} o={o} back={from} leave={later} />;
   if (!migration.data)
     return (
