@@ -50,6 +50,7 @@ import { accountantFindingsForAdmins, accountantFindingsOf } from './findings';
 import {
   buildDigipoortAanleverResponse,
   buildDigipoortStatussenResponse,
+  buildMinimalMsg,
   SYNTHETIC_ENTITIES,
 } from './fixtures';
 import { readAccountantFile } from './formats/index';
@@ -1013,6 +1014,8 @@ describe('the accountant’s documents', () => {
 
     // Minutes held the next spring adopt 2025's accounts: they are grouped by their own day, and still count.
     expect(holdingSingle.some((f) => f.key === 'annual_not_adopted:2025')).toBe(true);
+    // 2024 ended before the books start: its closing is compared with the opening, its adoption isn't asked for.
+    expect(holdingSingle.some((f) => f.key === 'annual_not_adopted:2024')).toBe(false);
     await upload(
       'notulen-ava.pdf',
       fakeFile(
@@ -1036,7 +1039,6 @@ describe('the accountant’s documents', () => {
     );
     const adopted = await accountantFindingsOf(t.services.db, holdingAdmin, { today: TODAY });
     expect(adopted.some((f) => f.key === 'annual_not_adopted:2025')).toBe(false);
-    expect(adopted.some((f) => f.key === 'annual_not_adopted:2024')).toBe(true);
     const adopted2025 = await accountantFindingsOf(t.services.db, holdingAdmin, {
       today: TODAY,
       fiscalYear: 2025,
@@ -1300,6 +1302,38 @@ describe('the accountant’s documents', () => {
       expect(after.problems.map((p) => p.code)).not.toContain('private_person');
       const assigned = await act(after.id, after.version, { type: 'assign', administrationId: holding });
       expect(assigned.statusCode, assigned.body).toBe(200);
+    });
+  });
+
+  it('keeps a mail about a person’s income tax out of a BV until the owner says what it is', async () => {
+    const mail = buildMinimalMsg({
+      subject: 'Aangifte inkomstenbelasting 2025',
+      body: `Hoi Mara,\n\nHierbij je aangifte inkomstenbelasting 2025, met ${HOLDING_VAT} erbij.\n\naccountant@example.com`,
+    });
+    await withReaders({ readFile: readAccountantFile }, async () => {
+      const file = await fileOf(await upload('aangifte-ib.msg', mail));
+      expect(file).toMatchObject({
+        adminId: null,
+        kind: 'correspondence',
+        identifiers: { privatePerson: false },
+      });
+      expect(file.problems.map((p) => p.code)).toContain('private_person');
+      const facts = await t.services.db
+        .select()
+        .from(financeAccountantFacts)
+        .where(eq(financeAccountantFacts.fileId, file.id));
+      expect(facts).toEqual([]);
+      expect(
+        (await act(file.id, file.version, { type: 'assign', administrationId: holding })).statusCode,
+      ).toBe(400);
+
+      // The owner says it is a mail of the business: it is read again as one, and its numbers place it.
+      const said = await act(file.id, file.version, { type: 'describe', kind: 'correspondence' });
+      expect(said.statusCode, said.body).toBe(200);
+      await t.services.background.settle();
+      const read = await fileOf(file.documentId);
+      expect(read).toMatchObject({ adminId: holding, kind: 'correspondence', readState: 'read' });
+      expect(read.problems.map((p) => p.code)).not.toContain('private_person');
     });
   });
 

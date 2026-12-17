@@ -174,6 +174,20 @@ describe('which business', () => {
     expect(
       accountantPlacement(ids({ vatNumbers: ['NL111222333B01'], kvks: ['87654321'] }), 'fad_holding', both),
     ).toEqual({ administrationId: null, problem: 'other_business' });
+    // A fiscal unity's shared VAT number says nothing of whose it is: another trade-register number holds it, also
+    // when the box doesn't know that number as the other business's.
+    const unity = 'NL999888777B01';
+    const a = { ...holding, vatIds: [...holding.vatIds, unity] };
+    const b = { ...studio, kvk: null, vatIds: [...studio.vatIds, unity] };
+    expect(
+      accountantPlacement(ids({ vatNumbers: [unity], kvks: ['87654321'] }), 'fad_holding', [a, b]),
+    ).toEqual({ administrationId: null, problem: 'unknown_business' });
+    expect(
+      accountantPlacement(ids({ vatNumbers: [unity, 'NL111222333B01'], kvks: ['99999999'] }), 'fad_holding', [
+        a,
+        b,
+      ]),
+    ).toEqual({ administrationId: 'fad_holding', problem: null });
   });
 
   it('suggests a folder’s business by what most of its files name, and none on a tie', () => {
@@ -261,6 +275,35 @@ describe('versions', () => {
     const corr = file('corr', { kind: 'vat_correction' as const });
     expect(accountantVersions('vat', [corr]).mainFileId).toBe('corr');
     expect(accountantVersions('vat', [corr, file('ret')]).mainFileId).toBe('ret');
+  });
+
+  it('leads the annual accounts with a filed form before a print of the other form', () => {
+    const published = file('published', { kind: 'annual_accounts_public' as const, readSource: 'ixbrl' });
+    const full = file('full', {
+      kind: 'annual_accounts' as const,
+      role: 'copy' as const,
+      readSource: 'text',
+      addedAt: '2026-11-05T00:00:00.000Z',
+    });
+    const both = accountantVersions('annual_accounts', [full, published]);
+    expect(both.mainFileId).toBe('published');
+    // Each form keeps its own versions: the print isn't replaced by the other form.
+    expect(both.outcomes.get('full')).toEqual({ supersededBy: null, problem: null });
+    // The owner may still make the print current.
+    const chosen = { ...full, madeCurrentAt: '2026-11-06T00:00:00.000Z' };
+    expect(accountantVersions('annual_accounts', [chosen, published]).mainFileId).toBe('full');
+    // Two filed forms: the full accounts lead.
+    const filedFull = { ...full, role: 'main' as const, readSource: 'xbrl' as const };
+    expect(accountantVersions('annual_accounts', [published, filedFull]).mainFileId).toBe('full');
+    // Prints only: the full accounts' print leads.
+    const publishedPrint = { ...published, role: 'copy' as const, readSource: 'text' as const };
+    expect(accountantVersions('annual_accounts', [publishedPrint, full]).mainFileId).toBe('full');
+  });
+
+  it('leads a VAT period with its return’s print before a filed correction, another filing', () => {
+    const print = file('print', { role: 'copy' as const, readSource: 'text' });
+    const corr = file('corr', { kind: 'vat_correction' as const, readSource: 'xbrl' });
+    expect(accountantVersions('vat', [corr, print]).mainFileId).toBe('print');
   });
 
   it('keeps what grouping says of a file within the problems a file keeps', () => {

@@ -23,6 +23,7 @@ import {
   batchCounts,
   batchDecideBody,
   batchOver,
+  businessesFor,
   canReadWithAi,
   entryAddable,
   entryName,
@@ -242,6 +243,18 @@ describe('the documents per year', () => {
     expect(
       isOwnPapers(file('a', { administrationId: null, problems: [{ code: 'private_person', at: null }] })),
     ).toBe(true);
+  });
+
+  it('offers a person’s own papers only an eenmanszaak to go in', () => {
+    const admins = [
+      { id: 'fad_bv', formKind: 'bv' as const },
+      { id: 'fad_ez', formKind: 'eenmanszaak' as const },
+      { id: 'fad_new', formKind: null },
+    ];
+    const own = file('a', { administrationId: null, problems: [{ code: 'private_person', at: null }] });
+    expect(businessesFor(own, admins).map((a) => a.id)).toEqual(['fad_ez']);
+    expect(businessesFor(own, admins.slice(0, 1))).toEqual([]);
+    expect(businessesFor(file('b', { administrationId: null }), admins)).toHaveLength(3);
   });
 });
 

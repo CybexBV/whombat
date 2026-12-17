@@ -629,6 +629,7 @@ export async function accountantFindingsForAdmins(
                 ? (openingsMap.get(`${admin.id}:${addDays(to, 1)}:${next.to}`) ?? null)
                 : null,
             adoptedInMinutes: accountantMinutesAdopt(minutesByAdmin.get(admin.id) ?? [], g.fiscalYear),
+            endedBeforeBooks: to < admin.startDate,
             currency: admin.baseCurrency,
           };
           found.push(...accountantAnnualFindings(admin.id, group, books));

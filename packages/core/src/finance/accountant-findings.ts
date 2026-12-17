@@ -26,7 +26,7 @@ import type {
   AccountantTopic,
   FinanceAccountantFinding,
 } from '../domain/finance-accountant.js';
-import { accountantNewestFirst } from './accountant-groups.js';
+import { accountantNewestFirst, accountantStampKey } from './accountant-groups.js';
 import { VAT_RETURN_CONCEPTS } from './accountant-taxonomy.js';
 import { fiscalYearRange, periodRange } from './periods.js';
 import { rubricColumns } from './vat-nl.js';
@@ -264,19 +264,26 @@ function receiptsOf(group: AccountantFindingGroup) {
 }
 
 /**
- * A refusal the gateway gave after its latest acceptance in a group, or null. With a correction in the group the
- * return's acceptance doesn't answer for the correction, whose own receipt may be the refused one.
+ * A refusal the gateway gave after every acceptance in a group, or null. With a correction in the group the return's
+ * acceptance doesn't answer for the correction, whose own receipt may be the refused one.
  */
 export function accountantRefusalAfterAcceptance(
   group: AccountantFindingGroup,
 ): { day: string | null; fileId: string } | null {
   const read = receiptsOf(group);
-  const answers = read.filter((r) => r.status === 'accepted' || r.status === 'refused');
-  if (!answers.some((r) => r.status === 'accepted')) return null;
-  // Later by the time each answer says, else by when it was added: where it was read from makes no answer later.
-  const [latest] = accountantNewestFirst(answers.map((r) => ({ ...r.file, readSource: null })));
-  const found = answers.find((r) => r.file.id === latest?.id);
-  return found?.status === 'refused' ? { day: found.day, fileId: found.file.id } : null;
+  const accepted = read.filter((r) => r.status === 'accepted');
+  const times = accepted.flatMap((r) => accountantStampKey(r.file.stampedAt) ?? []);
+  // Only the time an answer says makes it later: an answer without one, or at the same time, isn't. When an
+  // acceptance has no time, no refusal is known to come after it.
+  if (accepted.length === 0 || times.length < accepted.length) return null;
+  const last = times.reduce((a, b) => (b > a ? b : a));
+  const later = read.filter((r) => {
+    const at = accountantStampKey(r.file.stampedAt);
+    return r.status === 'refused' && at !== null && at > last;
+  });
+  const [latest] = accountantNewestFirst(later.map((r) => ({ ...r.file, readSource: null })));
+  const found = later.find((r) => r.file.id === latest?.id);
+  return found ? { day: found.day, fileId: found.file.id } : null;
 }
 
 /**
@@ -305,14 +312,6 @@ export function accountantReceipt(group: AccountantFindingGroup): {
     : null;
 }
 
-/**
- * What a VAT period's documents show against the books: the boxes that differ (`vat_differs`), the accountant's return
- * not yet the figures Reports compares with (`vat_reference_missing`, offering to make it so), an accepted filing not
- * marked filed (`vat_not_marked_filed`, offering to mark it), a correction (`vat_correction`), a refusal with nothing
- * accepted, or a correction's refusal after the return was accepted (`vat_rejected`), and a return without a receipt
- * or a receipt without its return. `books` is null when the
- * books can't hold a Dutch return (not in euros): then only what the documents show among themselves.
- */
 /** The boxes a filed return has a concept for: only these are 0 when it leaves them out (5c–5f never are). */
 const FILED_BOXES: ReadonlySet<string> = new Set(
   Object.values(VAT_RETURN_CONCEPTS).map((c) => `${c.rubric}.${c.column}`),
@@ -323,6 +322,14 @@ function omitted(filed: boolean, rubric: VatRubric, column: 'base' | 'vat'): num
   return filed && FILED_BOXES.has(`${rubric}.${column}`) ? 0 : null;
 }
 
+/**
+ * What a VAT period's documents show against the books: the boxes that differ (`vat_differs`), the accountant's return
+ * not yet the figures Reports compares with (`vat_reference_missing`, offering to make it so), an accepted filing not
+ * marked filed (`vat_not_marked_filed`, offering to mark it), a correction (`vat_correction`), a refusal with nothing
+ * accepted, or a correction's refusal after the return was accepted (`vat_rejected`), and a return without a receipt
+ * or a receipt without its return. `books` is null when the
+ * books can't hold a Dutch return (not in euros): then only what the documents show among themselves.
+ */
 export function accountantVatFindings(
   administrationId: string,
   group: AccountantFindingGroup,
@@ -499,6 +506,8 @@ export interface AccountantAnnualBooks {
    * they were held, so the server finds them (`accountantMinutesAdopt`).
    */
   adoptedInMinutes?: boolean;
+  /** Whether the year ended before the books start: its adoption was before Whombat's time, so it isn't asked for. */
+  endedBeforeBooks?: boolean;
   currency: string;
 }
 
@@ -534,7 +543,7 @@ function totalsRows(
 /**
  * What a year's annual accounts show against the books: totals that differ at the year's end (`annual_differs`), an
  * opening of the next year that isn't what the accounts closed with (`opening_differs`), and accounts without the day
- * they were adopted (`annual_not_adopted`).
+ * they were adopted (`annual_not_adopted`, not for a year that ended before the books start).
  */
 export function accountantAnnualFindings(
   administrationId: string,
@@ -559,7 +568,7 @@ export function accountantAnnualFindings(
   const adopted =
     books.adoptedInMinutes === true ||
     group.files.some((f) => dayOf(f, 'annual.adopted_on') !== null || f.kind === 'minutes');
-  if (main.kind === 'annual_accounts' && !adopted)
+  if (main.kind === 'annual_accounts' && !adopted && !books.endedBeforeBooks)
     out.push(finding(base, 'annual_not_adopted', fy, { ours: null, theirs: null }, [], [main.id], null));
   return out;
 }

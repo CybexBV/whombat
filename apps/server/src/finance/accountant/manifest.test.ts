@@ -4,7 +4,9 @@
  */
 import { describe, expect, it } from 'vitest';
 import { manifestOf } from './batches';
+import { buildMinimalMsg } from './fixtures';
 import { emptyRead } from './formats/common';
+import { readAccountantMsg } from './formats/msg';
 
 const file = (path: string, n: number) => ({
   path,
@@ -69,5 +71,28 @@ describe('a ZIP review’s folders', () => {
       { adminHint: null, zipName: 'alpha.zip' },
     );
     expect(m.folders.map((f) => f.key)).toEqual(['Alpha BV/']);
+  });
+});
+
+describe('a ZIP review’s own papers', () => {
+  it('leaves out a mail about a person’s income tax, though it is read as a mail', () => {
+    const mail = buildMinimalMsg({
+      subject: 'Aangifte inkomstenbelasting 2025',
+      body: 'Hoi Mara,\n\nHierbij je aangifte inkomstenbelasting 2025 om te bekijken.\n\naccountant@example.com',
+    });
+    const read = readAccountantMsg(mail, 'aangifte.msg');
+    expect(read).toMatchObject({ kind: 'correspondence', identifiers: { privatePerson: false } });
+    const m = manifestOf(
+      {
+        ok: true,
+        entries: [{ path: 'Export/Prive/aangifte.msg', size: mail.length, sha256: '1'.repeat(64), read }],
+        skipped: [],
+      },
+      [],
+      new Set(),
+      { adminHint: 'fad_holding', zipName: 'export.zip' },
+    );
+    expect(m.entries[0]?.include).toBe(false);
+    expect(m.folders[0]).toMatchObject({ privatePerson: true, include: false, administrationId: null });
   });
 });

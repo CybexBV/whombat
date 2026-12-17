@@ -109,6 +109,12 @@ const PRIMARY: Readonly<Record<AccountantTopic, readonly AccountantDocKind[]>> =
   other: [],
 };
 
+/**
+ * Topics whose filing comes in more than one form, each a kind of its own: the full annual accounts and the version
+ * published at the trade register are the same accounts. A VAT correction is another filing than its return.
+ */
+const ONE_FILING_IN_FORMS: ReadonlySet<AccountantTopic> = new Set(['annual_accounts']);
+
 /** Whether a kind is personal: a person's own income tax, never read for a business or with AI. */
 export function accountantKindIsPrivate(kind: AccountantDocKind): boolean {
   return kind === 'income_tax_return';
@@ -309,18 +315,25 @@ export function accountantBusinessOf(
 /**
  * Whether a file's numbers say it isn't this business's: it names a number of a kind the business has, and none of
  * them is the business's. A file without numbers, or with numbers of a kind the business has none of, doesn't. A
- * trade-register number nobody's is doesn't either when the business's VAT number or RSIN is in the file: an
- * accountant's letterhead carries the firm's own. Another business on the box named by any number is the caller's to
- * find (`accountantPlacement`).
+ * trade-register number of another doesn't either when a VAT number or RSIN of this business alone is in the file:
+ * an accountant's letterhead carries the firm's own. A VAT number of a fiscal unity, which the other `businesses`
+ * share, doesn't say whose the file is, so there the trade-register number still decides. Another business on the
+ * box named by any number is the caller's to find (`accountantPlacement`).
  */
-export function accountantContradicts(ids: AccountantIdentifiers, business: AccountantBusiness): boolean {
+export function accountantContradicts(
+  ids: AccountantIdentifiers,
+  business: AccountantBusiness,
+  businesses: readonly AccountantBusiness[],
+): boolean {
   const keys = keysOf(business);
   const vats = ids.vatNumbers.map(accountantVatKey);
-  const byVat = vats.some((v) => keys.vat.has(v));
-  const byRsin = ids.rsins.some((r) => keys.rsin.has(r));
-  if (vats.length > 0 && keys.vat.size > 0 && !byVat) return true;
-  if (ids.rsins.length > 0 && keys.rsin.size > 0 && !byRsin) return true;
-  if (byVat || byRsin) return false;
+  if (vats.length > 0 && keys.vat.size > 0 && !vats.some((v) => keys.vat.has(v))) return true;
+  if (ids.rsins.length > 0 && keys.rsin.size > 0 && !ids.rsins.some((r) => keys.rsin.has(r))) return true;
+  const others = businesses.filter((b) => b.id !== business.id).map(keysOf);
+  const alone =
+    vats.some((v) => keys.vat.has(v) && !others.some((o) => o.vat.has(v))) ||
+    ids.rsins.some((r) => keys.rsin.has(r) && !others.some((o) => o.rsin.has(r)));
+  if (alone) return false;
   return ids.kvks.length > 0 && keys.kvk.size > 0 && !ids.kvks.some((k) => keys.kvk.has(k));
 }
 
@@ -356,13 +369,13 @@ export function accountantPlacement(
         (b) => b.id !== chosen && [...numbersNaming(ids, b)].some((n) => !mine.has(n)),
       );
       if (elsewhere) return { administrationId: null, problem: 'other_business' };
-      if (business && accountantContradicts(ids, business))
+      if (business && accountantContradicts(ids, business, businesses))
         return { administrationId: null, problem: 'unknown_business' };
       return { administrationId: chosen, problem: null };
     }
     if (named.size > 0) return { administrationId: null, problem: 'other_business' };
     const business = businesses.find((b) => b.id === chosen);
-    if (business && accountantContradicts(ids, business))
+    if (business && accountantContradicts(ids, business, businesses))
       return { administrationId: null, problem: 'unknown_business' };
     return { administrationId: chosen, problem: null };
   }
@@ -502,7 +515,7 @@ export interface AccountantVersionOutcome {
  * the same filing by their reference (`same_filing`), kept beside it. A filing known only from its prints has them as
  * its versions; beside a version of its own a print stays a copy, unless the owner made it current. Files that aren't
  * a filing (approvals, receipts) are left as they are. The group's main file is the current version of its topic's
- * filing.
+ * filing; of the annual accounts' two forms a filed one before a print of the other, unless the owner chose the print.
  */
 export function accountantVersions<
   T extends AccountantVersionFacts & { role: AccountantFileRole; topic?: AccountantTopic },
@@ -536,6 +549,25 @@ export function accountantVersions<
         problem: f.reference && f.reference === newest.reference ? 'same_filing' : 'superseded',
       });
   }
-  const mainFileId = PRIMARY[topic].map((k) => current.get(k)).find((id) => id !== undefined) ?? null;
-  return { mainFileId, outcomes };
+  const byId = new Map(files.map((f) => [f.id, f]));
+  const currents = PRIMARY[topic].flatMap((k) => {
+    const f = byId.get(current.get(k) ?? '');
+    return f ? [f] : [];
+  });
+  if (ONE_FILING_IN_FORMS.has(topic)) {
+    // Of one filing's forms the owner's choice leads, else a filed one, else one of its own, before a print of
+    // another form: a PDF of the full accounts doesn't lead the published accounts' filed XBRL.
+    const rank = (f: T) =>
+      f.madeCurrentAt
+        ? 0
+        : f.readSource && FILED_SOURCES.has(f.readSource)
+          ? 1
+          : accountantIsFiling(f)
+            ? 2
+            : 3;
+    currents.sort(
+      (a, b) => rank(a) - rank(b) || (b.madeCurrentAt ?? '').localeCompare(a.madeCurrentAt ?? ''),
+    );
+  }
+  return { mainFileId: currents[0]?.id ?? null, outcomes };
 }

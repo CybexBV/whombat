@@ -42,9 +42,26 @@ export function periodOfRow(
   return row.periodFrom && row.periodTo ? { from: row.periodFrom, to: row.periodTo } : null;
 }
 
+/**
+ * Whether a file is a person's own by what it is: a citizen service number in it, an income tax return, or words of
+ * one in a file of another kind (an Outlook mail about it), which its reader marks `private_person`. It goes only in
+ * an eenmanszaak. A file the owner made private is theirs to put back in any business, so its mark doesn't count here.
+ */
+export function isOwnPersonFile(
+  row: Pick<AccountantFileRow, 'kind' | 'identifiers' | 'privateAt' | 'problems'>,
+): boolean {
+  return (
+    row.identifiers.privatePerson ||
+    accountantKindIsPrivate(row.kind) ||
+    (row.privateAt === null && row.problems.some((p) => p.code === 'private_person'))
+  );
+}
+
 /** Whether a file is a person's own: never read for a business, never with AI, no facts kept. */
-export function isPrivateFile(row: Pick<AccountantFileRow, 'kind' | 'identifiers' | 'privateAt'>): boolean {
-  return row.privateAt !== null || row.identifiers.privatePerson || accountantKindIsPrivate(row.kind);
+export function isPrivateFile(
+  row: Pick<AccountantFileRow, 'kind' | 'identifiers' | 'privateAt' | 'problems'>,
+): boolean {
+  return row.privateAt !== null || isOwnPersonFile(row);
 }
 
 /** The files `where` picks, oldest first, each with its original's type and size and its fact count. */
