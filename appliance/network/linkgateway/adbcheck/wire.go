@@ -2,24 +2,40 @@ package adbcheck
 
 import (
 	"encoding/binary"
+	"errors"
 	"io"
 	"net"
+	"os"
+	"time"
 )
 
 const (
 	version    = 0x01000001
 	maxPayload = 4096
+	maxPackets = 64
 )
 
 type client struct {
-	conn  net.Conn
-	local uint32
+	conn         net.Conn
+	local        uint32
+	closedRemote uint32
 }
 
 type packet struct {
 	command    string
 	arg0, arg1 uint32
 	data       []byte
+}
+
+// The USB interface can retain a partial reply after the previous client
+// disconnected. Before our first CNXN nothing on the wire is ours. Discard
+// only a bounded amount and require the input to go quiet before signing.
+func (c *client) clearPending() bool {
+	if err := c.conn.SetReadDeadline(time.Now().Add(100 * time.Millisecond)); err != nil {
+		return false
+	}
+	_, err := io.CopyN(io.Discard, c.conn, 64<<10)
+	return errors.Is(err, os.ErrDeadlineExceeded) && c.conn.SetReadDeadline(time.Time{}) == nil
 }
 
 func checksum(data []byte) uint32 {
@@ -73,12 +89,21 @@ func (c *client) run(cmd command) (string, bool) {
 		return "", false
 	}
 	p, ok := c.receive()
+	// Android can repeat the last CLSE before acknowledging the next OPEN.
+	// Each late ACK can prompt another close. Ignore only empty repeats
+	// for the exact stream we just closed, never a reply to this OPEN.
+	for repeats := 0; ok && p.command == "CLSE"; repeats++ {
+		if repeats >= maxPackets || c.closedRemote == 0 || p.arg0 != c.closedRemote || p.arg1 != c.local-1 || len(p.data) != 0 {
+			return "", false
+		}
+		p, ok = c.receive()
+	}
 	if !ok || p.command != "OKAY" || p.arg0 == 0 || p.arg1 != c.local || len(p.data) != 0 {
 		return "", false
 	}
 	remote := p.arg0
 	var stream []byte
-	for range 64 {
+	for range maxPackets {
 		p, ok := c.receive()
 		if !ok || p.arg0 != remote || p.arg1 != c.local {
 			return "", false
@@ -93,6 +118,7 @@ func (c *client) run(cmd command) (string, bool) {
 			if len(p.data) != 0 || !c.send("CLSE", c.local, remote, nil) {
 				return "", false
 			}
+			c.closedRemote = remote
 			return shellOutput(stream)
 		default:
 			return "", false
