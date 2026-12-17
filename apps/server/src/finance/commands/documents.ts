@@ -17,6 +17,8 @@ import { z } from 'zod';
 import type { Tx } from '../../db/client';
 import { financeAdministrations, financeUploads } from '../../db/schema/index';
 import { badRequest, conflict, notFound } from '../../lib/errors';
+import { FINANCE_ACCOUNTANT_COMMANDS } from '../accountant/all';
+import { addAccountantUpload } from '../accountant/store';
 import { storeDocument } from '../archive';
 import { financeNameCounterpartyAgain } from '../counterparty-names';
 import { financeSetAsideBeforeStart } from '../documents/before-start';
@@ -113,6 +115,9 @@ export const financeStoreUpload = financeCommand({
       .for('update');
     if (!row || row.personId !== ctx.actor.id) throw notFound('Upload');
     if (row.status === 'stored') throw conflict('That document is stored already.');
+    // A ZIP of the accountant's documents is held for review, never archived itself.
+    if (row.purpose === 'accountant_zip')
+      throw badRequest('A ZIP from the accountant is reviewed before anything is kept.');
     // Staging a large file takes time; a reservation that ran out meanwhile is swept, so it can't be stored now.
     if (row.expiresAt.getTime() < ctx.now.getTime())
       throw financeError('upload_mismatch', 'That upload waited too long. Start it again.');
@@ -132,6 +137,9 @@ export const financeStoreUpload = financeCommand({
       .set({ status: 'stored', documentId: document.id, storedAt: ctx.now })
       .where(eq(financeUploads.id, row.id))
       .returning();
+    // One of the accountant's documents: read among the business's accountant's documents, never into a dossier.
+    if (row.purpose === 'accountant')
+      await addAccountantUpload(tx, ctx, { documentId: document.id, name: row.name, adminId: row.adminId });
     publishFinanceChanged(ctx, ownerId, row.adminId, ['documents']);
     return { upload: upload ?? row, document, duplicate };
   },
@@ -150,4 +158,5 @@ export const FINANCE_DOCUMENT_COMMANDS = [
   financeSameSupplier,
   financeAnswerGroup,
   financeSetAsideBeforeStart,
+  ...FINANCE_ACCOUNTANT_COMMANDS,
 ];

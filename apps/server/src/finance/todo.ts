@@ -15,6 +15,7 @@
 import type {
   DossierStatus,
   FieldCheck,
+  FinanceAccountantFinding,
   FinanceBankLine,
   FinanceDeadlineReminder,
   FinanceDossierSummary,
@@ -83,6 +84,7 @@ import {
   financeProposals,
   financeQuestions,
 } from '../db/schema/index';
+import { accountantTodo, withAccountantPlaces } from './accountant/todo';
 import { computeBankLineNotes } from './bank/notes';
 import { ownAccountIbansMap, ownBankAccounts } from './bank/own-accounts';
 import { loadOwnTransferSnapshot, type OwnTransferSnapshot } from './bank/own-transfers';
@@ -797,7 +799,8 @@ export async function financeTodo(
           }
         : {}),
     };
-    const placed = placeTodo(placeFacts);
+    const accountant = await accountantTodo(snapshot, burrowId, query, protocolMinor, todayDay);
+    const placed = withAccountantPlaces(placeTodo(placeFacts), accountant.places);
     const inScope = (adminId: string | null) =>
       query.staging ? adminId === null : query.administrationId ? adminId === query.administrationId : true;
     const inScopeSorted = (items: TodoPlace[]) => items.filter((i) => inScope(i.administrationId));
@@ -1004,6 +1007,7 @@ export async function financeTodo(
         readyDraftOf,
         onePaymentRow,
         today: todayDay,
+        accountantFindings: accountant.findings,
       }),
       !focused && forms && !query.staging
         ? buildTodoStrips(snapshot, burrowId, scoped, draftFacts, rolesReady, protocolMinor)
@@ -1177,6 +1181,7 @@ async function fill(
     onePaymentRow: boolean;
     /** The box's today, which a payroll answer's room is read against. */
     today: string;
+    accountantFindings: ReadonlyMap<string, FinanceAccountantFinding>;
   },
 ): Promise<FinanceTodoItem[]> {
   const { gathered, drafts, toBookViews, ownIbansByAdmin, protocolMinor, guards } = ctx;
@@ -1473,6 +1478,7 @@ async function fill(
         ? { whoFrom: whoFrom.get(place.dossierId) }
         : {}),
       ...(place.paymentsHere ? { paymentsHere: place.paymentsHere } : {}),
+      ...(place.kind === 'accountant' ? { accountantFinding: ctx.accountantFindings.get(place.key) } : {}),
       ...(payer && payerLine
         ? { paidFrom: { administrationId: payer.administrationId, bankLine: payerLine } }
         : {}),

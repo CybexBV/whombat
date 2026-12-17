@@ -1,0 +1,167 @@
+import { describe, expect, it } from 'vitest';
+import type { AccountantIdentifiers } from '../domain/finance-accountant';
+import {
+  type AccountantBusiness,
+  accountantBusinessOf,
+  accountantFolderBusiness,
+  accountantGroupKey,
+  accountantNewestFirst,
+  accountantPlacement,
+  accountantVatPeriodKey,
+  accountantVersions,
+} from './accountant-groups';
+
+const ids = (over: Partial<AccountantIdentifiers> = {}): AccountantIdentifiers => ({
+  vatNumbers: [],
+  rsins: [],
+  kvks: [],
+  names: [],
+  privatePerson: false,
+  ...over,
+});
+
+// Made-up numbers that pass the eleven check: RSIN 111222333 and 123456782.
+const holding: AccountantBusiness = {
+  id: 'fad_holding',
+  vatIds: ['NL111222333B01'],
+  kvk: '12345678',
+  names: ['Voorbeeld Holding B.V.'],
+};
+const studio: AccountantBusiness = {
+  id: 'fad_studio',
+  vatIds: ['NL 1234.56782 B01'],
+  kvk: '87654321',
+  names: ['Studio Voorbeeld'],
+};
+const both = [holding, studio];
+
+describe('accountantVatPeriodKey', () => {
+  const quarterly = () => 'quarter' as const;
+  it('is the business’s own period only when the dates are one of its periods', () => {
+    expect(accountantVatPeriodKey({ from: '2026-07-01', to: '2026-09-30' }, quarterly)).toBe('2026-Q3');
+    expect(accountantVatPeriodKey({ from: '2026-07-01', to: '2026-07-31' }, quarterly)).toBeNull();
+    expect(accountantVatPeriodKey({ from: '2026-07-01', to: '2026-07-31' }, () => 'month')).toBe('2026-07');
+    expect(accountantVatPeriodKey({ from: '2026-01-01', to: '2026-12-31' }, () => 'year')).toBe('2026');
+  });
+
+  it('refuses a period across a change of cadence', () => {
+    const changed = (day: string) => (day < '2026-08-01' ? 'quarter' : 'month');
+    expect(accountantVatPeriodKey({ from: '2026-07-01', to: '2026-09-30' }, changed)).toBeNull();
+  });
+});
+
+describe('accountantGroupKey', () => {
+  it('names a filing by its topic and period or year', () => {
+    const vat = { topic: 'vat' as const, period: null, periodKey: '2026-Q3', fiscalYear: 2026 };
+    expect(accountantGroupKey(vat)).toBe('vat:2026-Q3');
+    expect(accountantGroupKey({ ...vat, periodKey: null })).toBeNull();
+    expect(
+      accountantGroupKey({ topic: 'annual_accounts', period: null, periodKey: null, fiscalYear: 2025 }),
+    ).toBe('annual_accounts:2025');
+    expect(
+      accountantGroupKey({
+        topic: 'dividend_tax',
+        period: { from: '2026-05-01', to: '2026-05-01' },
+        periodKey: null,
+        fiscalYear: 2026,
+      }),
+    ).toBe('dividend_tax:2026-05-01');
+    expect(
+      accountantGroupKey({ topic: 'other', period: null, periodKey: null, fiscalYear: null }),
+    ).toBeNull();
+  });
+});
+
+describe('which business', () => {
+  it('names a business by its VAT number, its RSIN or its trade-register number', () => {
+    expect(accountantBusinessOf(ids({ vatNumbers: ['NL123456782B01'] }), both)).toEqual({
+      administrationId: 'fad_studio',
+      by: 'vat',
+    });
+    expect(accountantBusinessOf(ids({ rsins: ['111222333'] }), both)).toEqual({
+      administrationId: 'fad_holding',
+      by: 'rsin',
+    });
+    expect(accountantBusinessOf(ids({ kvks: ['87654321'] }), both)?.by).toBe('kvk');
+  });
+
+  it('takes a name only when no number names anything, and never two businesses', () => {
+    expect(accountantBusinessOf(ids({ names: ['STUDIO voorbeeld'] }), both)?.administrationId).toBe(
+      'fad_studio',
+    );
+    expect(accountantBusinessOf(ids({ names: ['Someone Else'] }), both)).toBeNull();
+    expect(
+      accountantBusinessOf(ids({ vatNumbers: ['NL111222333B01'], kvks: ['87654321'] }), both),
+    ).toBeNull();
+  });
+
+  it('places a file in the chosen business unless its numbers say otherwise', () => {
+    expect(accountantPlacement(ids(), 'fad_holding', both)).toEqual({
+      administrationId: 'fad_holding',
+      problem: null,
+    });
+    expect(accountantPlacement(ids({ kvks: ['12345678'] }), 'fad_holding', both).administrationId).toBe(
+      'fad_holding',
+    );
+    // Another business's numbers: held for the owner, never compared in either.
+    expect(accountantPlacement(ids({ vatNumbers: ['NL123456782B01'] }), 'fad_holding', both)).toEqual({
+      administrationId: null,
+      problem: 'other_business',
+    });
+    // Numbers of nobody on the box that contradict the chosen business: held too.
+    expect(accountantPlacement(ids({ kvks: ['11111111'] }), 'fad_holding', both)).toEqual({
+      administrationId: null,
+      problem: 'unknown_business',
+    });
+    expect(accountantPlacement(ids({ rsins: ['111222333'] }), null, both).administrationId).toBe(
+      'fad_holding',
+    );
+    expect(accountantPlacement(ids(), null, both).problem).toBe('unknown_business');
+  });
+
+  it('suggests a folder’s business by what most of its files name, and none on a tie', () => {
+    const named = [ids({ kvks: ['12345678'] }), ids({ vatNumbers: ['NL111222333B01'] }), ids()];
+    expect(accountantFolderBusiness(named, both)).toEqual({ administrationId: 'fad_holding', by: 'vat' });
+    expect(
+      accountantFolderBusiness([ids({ kvks: ['12345678'] }), ids({ kvks: ['87654321'] })], both),
+    ).toBeNull();
+    expect(accountantFolderBusiness([ids({ names: ['Studio Voorbeeld'] })], both)?.by).toBe('name');
+    expect(accountantFolderBusiness([ids({ privatePerson: true })], both)).toBeNull();
+  });
+});
+
+describe('versions', () => {
+  const file = (id: string, over: Record<string, unknown> = {}) => ({
+    id,
+    kind: 'vat_return' as const,
+    role: 'main' as const,
+    reference: null as string | null,
+    stampedAt: null as string | null,
+    addedAt: '2026-11-01T10:00:00.000Z',
+    ...over,
+  });
+
+  it('puts the newest first: the owner’s choice, then the file’s own time, then the later added', () => {
+    const a = file('a', { stampedAt: '2026-10-15T10:00:00Z' });
+    const b = file('b', { stampedAt: '20261016090000' });
+    const c = file('c', { addedAt: '2026-11-02T10:00:00.000Z' });
+    expect(accountantNewestFirst([a, b, c]).map((f) => f.id)).toEqual(['b', 'a', 'c']);
+    const chosen = { ...a, madeCurrentAt: '2026-11-03T10:00:00.000Z' };
+    expect(accountantNewestFirst([chosen, b, c])[0]?.id).toBe('a');
+    expect(
+      accountantNewestFirst([file('x'), file('y', { addedAt: '2026-11-05T00:00:00.000Z' })])[0]?.id,
+    ).toBe('y');
+  });
+
+  it('keeps one current return per period, the others superseded or the same filing beside it', () => {
+    const old = file('old', { stampedAt: '2026-10-01', reference: 'REF-1' });
+    const again = file('again', { stampedAt: '2026-10-02', reference: 'REF-2' });
+    const twin = file('twin', { stampedAt: '2026-09-30', reference: 'REF-2' });
+    const copy = file('copy', { role: 'copy' as const });
+    const { mainFileId, outcomes } = accountantVersions('vat', [old, again, twin, copy]);
+    expect(mainFileId).toBe('again');
+    expect(outcomes.get('old')).toEqual({ supersededBy: 'again', problem: 'superseded' });
+    expect(outcomes.get('twin')).toEqual({ supersededBy: 'again', problem: 'same_filing' });
+    expect(outcomes.get('copy')).toEqual({ supersededBy: null, problem: null });
+  });
+});

@@ -1,0 +1,228 @@
+/**
+ * Grouping a business's accountant's documents into filings (docs/architecture/finance.md, “The accountant's
+ * documents”), inside a command after anything about them changed: each live file goes to the group its topic and
+ * period name (`accountantGroupKey`), a receipt without a period to the filing whose reference it answers, a VAT file
+ * whose period isn't one of the business's own waits loose (`ambiguous_period`), and within a group one version of each
+ * filing is current while the others stay visible beside it (`superseded`, `same_filing`). Groups left empty go.
+ */
+import { type AccountantFileProblem, type AccountantTopic, newId } from '@whombat/core';
+import {
+  accountantFiscalYear,
+  accountantGroupKey,
+  accountantVatPeriodKey,
+  accountantVersions,
+  fiscalYearOf,
+  periodRange,
+} from '@whombat/core/finance';
+import { and, eq, inArray, isNull, notInArray, or, sql } from 'drizzle-orm';
+import type { ApplyContext } from '../../commit/types';
+import type { Tx } from '../../db/client';
+import {
+  financeAccountantFacts,
+  financeAccountantFiles,
+  financeAccountantGroups,
+  financeAdministrations,
+} from '../../db/schema/index';
+import { vatCadence } from '../vat-filing/movement';
+import { type AccountantFileRow, periodOfRow } from './rows';
+
+/** What grouping sets on a file itself; the rest of a file's problems stay as they were. */
+const GROUPING_PROBLEMS: ReadonlySet<string> = new Set(['ambiguous_period', 'superseded', 'same_filing']);
+
+/** The files of a business that take part: in it, not removed, not made private. */
+export function liveIn(adminId: string) {
+  return and(
+    eq(financeAccountantFiles.adminId, adminId),
+    isNull(financeAccountantFiles.removedAt),
+    isNull(financeAccountantFiles.privateAt),
+  );
+}
+
+interface Planned {
+  row: AccountantFileRow;
+  key: string | null;
+  topic: AccountantTopic;
+  periodKey: string | null;
+  fiscalYear: number | null;
+  ambiguous: boolean;
+}
+
+const sameProblems = (a: readonly AccountantFileProblem[], b: readonly AccountantFileProblem[]) =>
+  JSON.stringify(a) === JSON.stringify(b);
+
+/** Groups the live files of one business again; returns how many files changed. */
+export async function regroupAccountant(
+  tx: Tx,
+  ctx: Pick<ApplyContext, 'burrow' | 'now'>,
+  adminId: string,
+): Promise<number> {
+  const [admin] = await tx
+    .select()
+    .from(financeAdministrations)
+    .where(and(eq(financeAdministrations.id, adminId), eq(financeAdministrations.burrowId, ctx.burrow.id)));
+  if (!admin) return 0;
+  const groups = await tx
+    .select()
+    .from(financeAccountantGroups)
+    .where(eq(financeAccountantGroups.adminId, admin.id));
+  // A file that left the business (moved, removed, made private) leaves its group first.
+  if (groups.length > 0)
+    await tx
+      .update(financeAccountantFiles)
+      .set({ groupId: null, supersededBy: null, updatedAt: ctx.now })
+      .where(
+        and(
+          inArray(
+            financeAccountantFiles.groupId,
+            groups.map((g) => g.id),
+          ),
+          or(
+            sql`${financeAccountantFiles.adminId} is distinct from ${admin.id}`,
+            sql`${financeAccountantFiles.removedAt} is not null`,
+            sql`${financeAccountantFiles.privateAt} is not null`,
+          ),
+        ),
+      );
+  const rows = await tx.select().from(financeAccountantFiles).where(liveIn(admin.id));
+  const cadenceOn = await vatCadence(tx, admin);
+
+  const planned: Planned[] = rows.map((row) => {
+    const period = periodOfRow(row);
+    const vat = row.topic === 'vat';
+    const periodKey = vat && period ? accountantVatPeriodKey(period, cadenceOn) : null;
+    const fiscalYear =
+      vat && periodKey
+        ? fiscalYearOf(periodRange(periodKey).from, admin.fiscalYearStartMonth)
+        : accountantFiscalYear({ fiscalYear: row.fiscalYear, period }, admin.fiscalYearStartMonth);
+    const reading = row.readState === 'reading' || row.readState === 'refused';
+    const key = reading ? null : accountantGroupKey({ topic: row.topic, period, periodKey, fiscalYear });
+    return {
+      row,
+      key,
+      topic: row.topic,
+      periodKey,
+      fiscalYear,
+      ambiguous: vat && period !== null && !periodKey,
+    };
+  });
+
+  // A receipt or approval without a period of its own joins the filing whose reference it answers.
+  const loose = planned.filter((p) => p.key === null && !p.ambiguous && p.row.readState !== 'reading');
+  if (loose.length > 0) {
+    const answers = await tx
+      .select({ fileId: financeAccountantFacts.fileId, text: financeAccountantFacts.text })
+      .from(financeAccountantFacts)
+      .where(
+        and(
+          inArray(
+            financeAccountantFacts.fileId,
+            loose.map((p) => p.row.id),
+          ),
+          eq(financeAccountantFacts.key, 'submission.answers'),
+        ),
+      );
+    const byReference = new Map(
+      planned.flatMap((p) => (p.key && p.row.reference ? [[p.row.reference, p] as const] : [])),
+    );
+    for (const a of answers) {
+      const owner = a.text ? byReference.get(a.text) : undefined;
+      const mine = loose.find((p) => p.row.id === a.fileId);
+      if (!owner || !mine) continue;
+      mine.key = owner.key;
+      mine.topic = owner.topic;
+      mine.periodKey = owner.periodKey;
+      mine.fiscalYear = owner.fiscalYear;
+    }
+  }
+
+  const byKey = new Map<string, Planned[]>();
+  for (const p of planned) if (p.key) byKey.set(p.key, [...(byKey.get(p.key) ?? []), p]);
+  const existing = new Map(groups.map((g) => [g.groupKey, g]));
+  const groupIdOf = new Map<string, string>();
+  const outcomeOf = new Map<string, { supersededBy: string | null; problem: string | null }>();
+  for (const [key, members] of byKey) {
+    const topic = key.slice(0, key.indexOf(':')) as AccountantTopic;
+    const { mainFileId, outcomes } = accountantVersions(
+      topic,
+      members.map((m) => ({
+        id: m.row.id,
+        kind: m.row.kind,
+        role: m.row.role,
+        reference: m.row.reference,
+        stampedAt: m.row.stampedAt,
+        addedAt: m.row.addedAt.toISOString(),
+        madeCurrentAt: m.row.madeCurrentAt?.toISOString() ?? null,
+      })),
+    );
+    for (const [id, o] of outcomes) outcomeOf.set(id, o);
+    const lead = members.find((m) => m.row.id === mainFileId) ?? members[0];
+    const period = lead ? periodOfRow(lead.row) : null;
+    const values = {
+      topic,
+      periodFrom: lead?.periodKey ? periodRange(lead.periodKey).from : (period?.from ?? null),
+      periodTo: lead?.periodKey ? periodRange(lead.periodKey).to : (period?.to ?? null),
+      periodKey: lead?.periodKey ?? null,
+      fiscalYear: lead?.fiscalYear ?? null,
+      mainFileId,
+      updatedAt: ctx.now,
+    };
+    const had = existing.get(key);
+    if (had) {
+      await tx.update(financeAccountantGroups).set(values).where(eq(financeAccountantGroups.id, had.id));
+      groupIdOf.set(key, had.id);
+    } else {
+      const id = newId('financeAccountantGroup');
+      await tx.insert(financeAccountantGroups).values({
+        id,
+        burrowId: ctx.burrow.id,
+        adminId: admin.id,
+        groupKey: key,
+        createdAt: ctx.now,
+        ...values,
+      });
+      groupIdOf.set(key, id);
+    }
+  }
+
+  let changed = 0;
+  for (const p of planned) {
+    const groupId = p.key ? (groupIdOf.get(p.key) ?? null) : null;
+    const outcome = outcomeOf.get(p.row.id);
+    const problems: AccountantFileProblem[] = [
+      ...p.row.problems.filter((x) => !GROUPING_PROBLEMS.has(x.code)),
+      ...(p.ambiguous ? [{ code: 'ambiguous_period' as const, at: null }] : []),
+      ...(outcome?.problem ? [{ code: outcome.problem as 'superseded' | 'same_filing', at: null }] : []),
+    ];
+    const next = {
+      groupId,
+      topic: p.topic,
+      periodKey: p.periodKey,
+      fiscalYear: p.fiscalYear,
+      supersededBy: outcome?.supersededBy ?? null,
+      problems,
+    };
+    const same =
+      p.row.groupId === next.groupId &&
+      p.row.topic === next.topic &&
+      p.row.periodKey === next.periodKey &&
+      p.row.fiscalYear === next.fiscalYear &&
+      p.row.supersededBy === next.supersededBy &&
+      sameProblems(p.row.problems, problems);
+    if (same) continue;
+    changed++;
+    await tx
+      .update(financeAccountantFiles)
+      .set({ ...next, version: sql`${financeAccountantFiles.version} + 1`, updatedAt: ctx.now })
+      .where(eq(financeAccountantFiles.id, p.row.id));
+  }
+  const kept = [...groupIdOf.values()];
+  await tx
+    .delete(financeAccountantGroups)
+    .where(
+      and(
+        eq(financeAccountantGroups.adminId, admin.id),
+        ...(kept.length > 0 ? [notInArray(financeAccountantGroups.id, kept)] : []),
+      ),
+    );
+  return changed;
+}
