@@ -127,9 +127,12 @@ interface Binding {
   readonly accountId: string;
   /** The device that pressed, when the caller knew it: only its session redeems. */
   readonly endpointId: string | null;
+  /** The live transport that requested access, assigned by the server, never by the client. */
+  readonly connectionSession: string | null;
 }
 
 interface Grant {
+  readonly recorded?: () => boolean;
   readonly binding: Binding;
   phase: 'arming' | 'waiting' | 'redeemed' | 'closed';
   browser: BrowserSocket | null;
@@ -221,7 +224,7 @@ function sameSession(
  * Why the browser can't start now, from a fresh reading; null when it can. Fails closed: a missing or old reading, a
  * line that isn't idle (a call, a text waiting), the backup in use or its guard held each refuse.
  */
-export function linkGatewayBrowserBlock(s: LinkGatewayStatus): string | null {
+export function linkGatewayBrowserBlock(s: LinkGatewayStatus, claimed = false): string | null {
   const t = LINK_GATEWAY_BROWSER_TEXT;
   if (s.lease.state !== 'active' || !s.adb) return t.blocked;
   if (s.failover.state === 'active') return t.backup;
@@ -230,7 +233,8 @@ export function linkGatewayBrowserBlock(s: LinkGatewayStatus): string | null {
   if (s.phone.age_s > LINK_GATEWAY_REPORT.freshS) return t.stale;
   if (report.guard.held) return t.backup;
   if (report.link.line !== 'idle') return t.notIdle;
-  if (s.adb.session !== 'closed') return t.busy;
+  if (report.last_action?.state === 'running' || report.gateway.update === 'update_installing') return t.busy;
+  if (!claimed && s.adb.session !== 'closed') return t.busy;
   return null;
 }
 
@@ -256,6 +260,7 @@ export interface LinkGatewayBrowserPress {
   pressedBy?: ConnectionViewer;
   /** The pressing device's endpoint, when the caller knows it: then only that device's session redeems. */
   endpointId?: string | null;
+  recorded?: () => boolean;
 }
 
 export interface LinkGatewayBrowserArmed<T> {
@@ -310,7 +315,9 @@ export async function armLinkGatewayBrowser<T>(
       principalId: viewer.principal.id,
       accountId: viewer.accountId,
       endpointId: press.endpointId ?? null,
+      connectionSession: viewer.sessionId ?? null,
     }),
+    ...(press.recorded ? { recorded: press.recorded } : {}),
     phase: 'arming',
     browser: null,
     expiresAt: 0,
@@ -325,6 +332,7 @@ export async function armLinkGatewayBrowser<T>(
       !isLinkGatewayRow(stored) ||
       stored.burrowId !== viewer.burrowId ||
       stored.status === 'needs_reauth' ||
+      stored.access !== 'manage' ||
       callTarget(stored) !== grant.binding.callTarget
     )
       throw conflict(t.blocked);
@@ -406,6 +414,8 @@ export async function openLinkGatewayBrowserConsole(
   const grant = store?.current;
   if (!store || !grant || grant.phase !== 'waiting' || !sameHex(grant.binding.target, target))
     throw refused();
+  // A client knows its own token before the audit transaction finishes.
+  if (grant.recorded && !grant.recorded()) throw refused();
   // Taken before anything waits: a second open of the same ticket finds nothing.
   grant.phase = 'redeemed';
   if (grant.timer) clearTimeout(grant.timer);
@@ -415,6 +425,7 @@ export async function openLinkGatewayBrowserConsole(
   try {
     const live = () => Date.now() < grant.expiresAt && Date.now() < grant.endsAt;
     if (!live()) throw refused();
+    if (b.connectionSession !== null && ctx.sessionId !== b.connectionSession) throw refused();
     if (!sameSession(ctx.principal, person, b, burrowId)) throw refused();
     const gateway = linkGatewayFor(services);
     if (gateway !== b.gateway || gateway.socketPath !== b.controlSocket) throw refused();
@@ -427,6 +438,7 @@ export async function openLinkGatewayBrowserConsole(
       !isLinkGatewayRow(row) ||
       row.burrowId !== b.burrowId ||
       row.status === 'needs_reauth' ||
+      row.access !== 'manage' ||
       callTarget(row) !== b.callTarget
     )
       throw refused();
@@ -440,8 +452,8 @@ export async function openLinkGatewayBrowserConsole(
       throw refused();
     }
     if (status.lease.state !== 'active') throw refused();
-    if (status.failover.state === 'active' || status.phone.report?.guard.held)
-      throw conflict(LINK_GATEWAY_BROWSER_TEXT.backup);
+    // The local stream itself has claimed the session by this point.
+    if (linkGatewayBrowserBlock(status, true)) throw refused();
     if (!live()) throw refused();
     if (browser.socket.destroyed || grant.phase !== 'redeemed')
       throw new ApiError('unavailable', LINK_GATEWAY_BROWSER_TEXT.closed, {

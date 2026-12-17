@@ -79,6 +79,8 @@ export interface KindActionCtx {
  * everyday switch kept out of Done recently (SD-08).
  */
 export interface KindActionResult {
+  /** Release a pending one-use capability only once the audit record has committed. */
+  onRecorded?: () => void;
   message: string;
   title: string;
   everyday?: boolean;

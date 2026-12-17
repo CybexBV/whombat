@@ -47,6 +47,7 @@ import {
 } from './link-gateway-actions';
 import { ADB_ACTIONS, adbOwner, adbPanels, OWNER_ONLY } from './link-gateway-adb';
 import { blockOf, NOT_NOW, phoneButton, STALE_S } from './link-gateway-buttons';
+import { MANAGEMENT_ACTIONS } from './link-gateway-management';
 import {
   BATTERY_LOW_PCT,
   backupDuration,
@@ -809,10 +810,10 @@ function glanceKpis(view: KindView): ThingPageKpi[] {
 export const LINK_GATEWAY_KIND: KindModule = {
   checks: LINK_GATEWAY_CHECKS,
   asksFirst: 'restarts, repairs and the backup internet ask first',
-  actions: { ...LINK_GATEWAY_PRESS_ACTIONS, ...ADB_ACTIONS },
+  actions: { ...LINK_GATEWAY_PRESS_ACTIONS, ...ADB_ACTIONS, ...MANAGEMENT_ACTIONS },
   settings: BACKUP_SETTINGS,
   describe: async (ctx, action, input) =>
-    Object.hasOwn(ADB_ACTIONS, action)
+    Object.hasOwn(ADB_ACTIONS, action) || Object.hasOwn(MANAGEMENT_ACTIONS, action)
       ? { title: 'USB debugging', lines: [], refused: OWNER_ONLY }
       : describeAction(ctx, action, input),
   prefetch: (services, row) => pageRead(services, row),

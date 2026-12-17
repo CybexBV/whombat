@@ -12,6 +12,7 @@ import { CreateConnectionBody, LINK_GATEWAY_CATALOG_ID } from '@whombat/core';
 import { ConsoleMessageDecoder, encodeConsoleMessages } from '@whombat/protocol/console';
 import { eq, sql } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { callTarget } from '../connections/call-target';
 import { createConnection } from '../connections/connect';
 import type { ConnectionViewer } from '../connections/store';
 import type { CatalogConnectionRow } from '../connections/types';
@@ -191,6 +192,49 @@ afterEach(async () => {
 afterAll(() => closeLinkGatewayBrowser(services()));
 
 describe('the owner’s browser ADB session', () => {
+  it('binds a signed browser action to its opening session, even across two sessions of the same owner', async () => {
+    const other = await m.client(await m.enroll(IDS.mara));
+    for (const client of [other, owner]) {
+      const { token, target } = newToken();
+      await daemonArms().arm(CODE);
+      fake.raw.adb = {
+        status: 200,
+        body: JSON.stringify({ adb: { ...fake.adb, session: 'waiting', remaining_s: 60 } }),
+      };
+      const request = await owner.request('things.action', {
+        params: { burrow: 'burrow-hq', thing: `connection:${row.id}` },
+        body: { action: 'adb_browser', target, pixelPairing: callTarget(row) },
+      });
+      expect(request).toMatchObject({ t: 'result', output: { changeId: expect.any(String) } });
+      expect(JSON.stringify(request)).not.toContain(token);
+      const { stream, answer } = await client.open(spec(`pixel-${target}`, token));
+      if (client === owner) {
+        expect(answer).toMatchObject({ t: 'opened', meta: { protocol: 'adb' } });
+        client.frame({ type: 'reset', streamId: stream, code: STREAM_RESET.cancelled });
+      } else {
+        expect(answer).toMatchObject({ t: 'error', code: 'stream_refused' });
+      }
+      await gone(windows.at(-1) as Window);
+      await until(() => !linkGatewayBrowserBusy(services()));
+    }
+  });
+
+  it('won’t pass bytes if a browser tries its token before the signed record commits', async () => {
+    const { token, target } = newToken();
+    const daemon = daemonArms();
+    let recorded = false;
+    const grant = await armLinkGatewayBrowser(
+      { ...press(mara), recorded: () => recorded },
+      target,
+      daemon.arm,
+    );
+    const ticket = spec(grant.sessionId, token);
+    expect((await owner.open(ticket)).answer).toMatchObject({ t: 'error', code: 'stream_refused' });
+    expect(windows.at(-1)?.up).toEqual([]);
+    recorded = true;
+    expect((await owner.open(ticket)).answer).toMatchObject({ t: 'opened' });
+  });
+
   it('opens once for the owner, carries raw ADB both ways and never touches the CLI socket', async () => {
     const { token, target, armed, daemon, window } = await arm();
     expect(armed).toEqual({

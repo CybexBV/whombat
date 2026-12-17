@@ -257,6 +257,7 @@ async function executeThingAction(
     { burrowId: viewer.burrowId, actorId: viewer.principal.id },
   );
   const changeId = result.status === 'ok' ? result.result.changeId : undefined;
+  if (changeId && !uncertain) done.onRecorded?.();
   return {
     outcome: {
       message: done.message.slice(0, 200),

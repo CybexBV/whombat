@@ -11,6 +11,7 @@ import {
   api,
   buildPath,
   LINK_GATEWAY_ADB_ACTIONS,
+  LINK_GATEWAY_MANAGEMENT_ACTIONS,
   type LinkGatewayAdb,
   thingId,
 } from '@whombat/core';
@@ -227,7 +228,7 @@ describe('a Link Gateway Pixel on USB', () => {
     const thing = thingId('connection', id);
     const viewer = { accountId: person.accountId, burrowId: t.burrowId, principal: person };
     fake.adb = checked;
-    for (const op of LINK_GATEWAY_ADB_ACTIONS) {
+    for (const op of [...LINK_GATEWAY_ADB_ACTIONS, ...LINK_GATEWAY_MANAGEMENT_ACTIONS]) {
       const action = `adb_${op}`;
       const ask = await askThingAction(t.services, t.burrowId, 'things.action', {
         params: { thing },
@@ -247,6 +248,10 @@ describe('a Link Gateway Pixel on USB', () => {
     await expect(
       runThingAction(t.services, { ...viewer, accountId: 'other' }, thing, { action: 'adb_open' }),
     ).rejects.toMatchObject({ code: 'not_allowed' });
+    await expect(press('adb_browser', { target: 'b'.repeat(64) })).rejects.toMatchObject({
+      code: 'conflict',
+    });
+    await expect(press('adb_recovery_on', { value: true })).rejects.toMatchObject({ code: 'bad_request' });
     await expect(press('adb_shell')).rejects.toMatchObject({ code: 'bad_request' });
     await expect(press('adb_check', { target: 'shell' })).rejects.toMatchObject({ code: 'bad_request' });
     await expect(press('adb_start', { value: 'shell' })).rejects.toMatchObject({ code: 'bad_request' });
