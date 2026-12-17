@@ -46,7 +46,8 @@ From 2.40 a person's row may also list live view's own qualities (`liveView`: `l
 their stream grant opens the camera now, they came by the home network and the camera's source gives live frames in
 those qualities. An app offers live view only by this list (`cameraLiveQualities`). It never infers it from `stream`
 or `snapshot`: a camera may give an RTSPS stream or a snapshot and no live frames. A row without live view has no
-`liveView`, never an empty one.
+`liveView`, never an empty one. A live-only camera can have `stream` in `media` with an empty RTSPS list.
+Removing `liveView` for an earlier app also removes that permission from the row unless RTSPS is available.
 
 A screen gets each row copied field by field with empty `media`, `snapshot` and `stream` and no `liveView`
 (`camerasAnswerFor`). A field a later minor adds to a row never reaches a shared screen.

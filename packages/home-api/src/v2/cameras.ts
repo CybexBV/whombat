@@ -155,10 +155,9 @@ export const CameraRow = z
     (c) => c.media.includes('snapshot') === c.snapshot.length > 0,
     'snapshot qualities only with a grant',
   )
-  .refine((c) => c.media.includes('stream') === c.stream.length > 0, 'stream qualities only with a grant')
   .refine(
-    (c) => c.liveView === undefined || c.media.includes('stream'),
-    'live view only with a stream grant',
+    (c) => c.media.includes('stream') === (c.stream.length > 0 || !!c.liveView?.length),
+    'stream or live-view qualities only with a stream grant',
   );
 export type CameraRow = z.infer<typeof CameraRow>;
 

@@ -195,6 +195,25 @@ describe('Home API 2.40: live view', () => {
     expect(cameraLiveQualities(Number.NaN, 'home_network', row)).toEqual([]);
   });
 
+  it('offers live pictures without a stream URL, with no dangling grant on older apps', () => {
+    const row = CameraRow.parse({
+      ...SAAR_LIVE_CAMERAS[0],
+      media: ['stream'],
+      snapshot: [],
+      stream: [],
+      liveView: ['low'],
+    });
+    expect(cameraLiveQualities(HOME_CAMERA_LIVE_MINOR, 'home_network', row)).toEqual(['low']);
+    const old = cameraRowWithoutLive(row);
+    expect(old).toMatchObject({ media: [], stream: [] });
+    expect(old).not.toHaveProperty('liveView');
+    expect(CameraRow.safeParse(old).success).toBe(true);
+    expect(CameraRow.safeParse({ ...old, media: ['stream'] }).success).toBe(false);
+    expect(CameraRow.safeParse({ ...row, media: [] }).success).toBe(false);
+    const both = CameraRow.parse({ ...row, media: ['snapshot', 'stream'], snapshot: ['standard'] });
+    expect(cameraRowWithoutLive(both)).toMatchObject({ media: ['snapshot'], snapshot: ['standard'] });
+  });
+
   it('keeps live view off a shared screen and away from an assistant', () => {
     const answer = CamerasOutput.parse({ cameras: SAAR_LIVE_CAMERAS, next: null });
     expect(camerasAnswerFor(person('member'), answer)).toBe(answer);

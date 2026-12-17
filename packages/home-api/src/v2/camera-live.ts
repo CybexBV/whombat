@@ -335,6 +335,8 @@ export function cameraLiveQualities(
 export function cameraRowWithoutLive(row: CameraRow): CameraRow {
   if (!Object.hasOwn(row, 'liveView')) return row;
   const { liveView: _liveView, ...rest } = row;
+  // A live-only camera gives the older app no stream it can open. Keep any snapshot grant.
+  if (!rest.stream.length) return { ...rest, media: rest.media.filter((op) => op !== 'stream') };
   return rest;
 }
 
