@@ -16,6 +16,7 @@ import { Text } from '../../theme/Text';
 import { useTheme } from '../../theme/theme';
 import { CircleAlert, CircleCheck } from '../../ui/icons';
 import { HomeAlarmHere } from './HomeAlarm';
+import { HomeWorkflowsCardHere } from './HomeWorkflows';
 import { HouseholdCamerasHere } from './HouseholdCameras';
 import { HouseholdMediaHere } from './HouseholdMedia';
 import { type HouseholdBase, useHousehold } from './householdHere';
@@ -62,6 +63,7 @@ export function HouseholdHomeTab({ base }: { base: HouseholdBase }) {
           <HouseholdCamerasHere o={base.o} />
           <HomeAlarmHere o={base.o} onSetup={() => base.go({ kind: 'place', place: 'settings' })} />
           <HouseholdMediaHere o={base.o} rooms={input?.rooms} />
+          <HomeWorkflowsCardHere o={base.o} />
           <HouseholdCard title={w.home.upNext}>
             {view.upNext.length ? (
               <HouseholdRows rows={view.upNext} onOpen={base.go} />
@@ -82,11 +84,12 @@ export function HouseholdHomeTab({ base }: { base: HouseholdBase }) {
           </HouseholdCard>
         </>
       ) : (
-        // Cameras, players and the alarm need no rooms or plans: a home with only a doorbell still shows it.
+        // Keep the independent cards available even before rooms or plans exist.
         <>
           <HomeAlarmHere o={base.o} onSetup={() => base.go({ kind: 'place', place: 'settings' })} />
           <HouseholdCamerasHere o={base.o} />
           <HouseholdMediaHere o={base.o} rooms={input?.rooms} />
+          <HomeWorkflowsCardHere o={base.o} />
         </>
       )}
     </View>

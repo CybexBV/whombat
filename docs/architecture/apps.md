@@ -671,6 +671,13 @@ opened: neither app has a player that shows it inside, so the row says so. Camer
 by person with Revoke, and Give access with nothing chosen for them (person, camera, what they may see, 1 to 90 days),
 sent once at the revision seen; a refusal or a lost answer reads the list again and nothing is sent again by itself.
 
+**Climate, water and charging** opens from Home on web and phone (`HomeWorkflows`, Home API 2.33).
+The shared `workflowsReact.ts` hooks validate each page and keep pending requests separate by family.
+Each status and control describes simulated equipment. The owner can preview a draft and save it switched
+off. Starting a rehearsal requires the reviewed digest. Members can ask for individual controls and the box
+checks each grant. Stopping all watering is available to everyone. Reviewing charging payment requests
+has its own owner page and never initiates a payment.
+
 From 2.34 Home has the **Alarm**, a rehearsal that is never connected to anything, and the owner's Settings **Alarm
 setup** (`alarm` and its requests, `alarm.setup` and its preview, save and operation; web `HomeAlarm.tsx` and
 `HomeAlarmSetup.tsx`, phone `screens/homeBox/HomeAlarm.tsx` and `homeBoxApp/HomeAlarmSetupPart.tsx`, words in

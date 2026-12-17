@@ -205,6 +205,11 @@ export const HomeHandoverScreen = lazyRouteComponent(
   () => import('../../features/homeBox/HouseholdHandover'),
   'HomeHandoverPage',
 );
+/** Climate, water and charging on a shared Home box, from Home API 2.33: a rehearsal on simulated equipment. */
+export const HomeWorkflowsScreen = lazyRouteComponent(
+  () => import('../../features/homeBox/HomeWorkflows'),
+  'HomeWorkflowsPage',
+);
 export const HomeMigrateScreen = lazyRouteComponent(
   () => import('../../features/homeBoxApp/HomeMigratePage'),
   'HomeMigratePage',

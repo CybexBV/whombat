@@ -14,6 +14,7 @@ import { Icon } from '../../components/Icon';
 import { useHomeBase } from '../homeBoxApp/context';
 import { EverydaySetupCard } from './EverydaySetup';
 import { HomeAlarmHere } from './HomeAlarm';
+import { HomeWorkflowsCardHere } from './HomeWorkflows';
 import s from './Household.module.css';
 import { HouseholdCamerasHere } from './HouseholdCameras';
 import { HouseholdDriveway } from './HouseholdDriveway';
@@ -75,6 +76,7 @@ export function HouseholdHome({ o, fallback }: { o: HomeViewOptions; fallback: R
           <HomeAlarmHere o={o} />
           <HouseholdCamerasHere o={o} />
           <HouseholdMediaHere o={o} rooms={read.input?.rooms} />
+          <HomeWorkflowsCardHere o={o} />
         </>
       ) : (
         <>
@@ -129,6 +131,7 @@ export function HouseholdHome({ o, fallback }: { o: HomeViewOptions; fallback: R
               </Card>
               <HouseholdCamerasHere o={o} />
               <HouseholdMediaHere o={o} rooms={read.input?.rooms} />
+              <HomeWorkflowsCardHere o={o} />
             </div>
             <div className={s.column}>
               <HomeAlarmHere o={o} />

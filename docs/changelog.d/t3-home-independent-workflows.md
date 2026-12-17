@@ -28,3 +28,5 @@
 - Households can rehearse an alarm and review each person's permissions. Sirens, locks and gates stay disconnected.
 - Control players and screens from Home. Owners and admins can review which actions a routine may take
   and choose how long that permission lasts.
+- Rehearse heating, watering and charging with simulated equipment. Owners can preview a setup, save it
+  switched off and decide who may use each control. Reviewing a charging request never sends money.

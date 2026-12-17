@@ -4,7 +4,7 @@
  * and a device's page, an automation's page (`automations/<rule>`) and the switch-over from Home Assistant
  * (`automations/switch-over`), an incident alert opened from its notification (`alerts/<ref>`, from Home API 2.30),
  * Bring in, Set up Compare, People, its settings and the owner's handover rehearsal
- * under them (`settings/handover`), optional help under Routines (`routines/help`, the saved routine at
+ * under them (`settings/handover`), climate, water and charging (`workflows`, from Home API 2.33), optional help under Routines (`routines/help`, the saved routine at
  * `routines/help/routine`, a new one at `routines/help/new`), the move from Home Assistant
  * (`migrate`), the owner's channels and local MQTT and ESPHome devices (`channels`, from Home API 2.25), the wall
  * screen (`wall`) and the dashboards (`dashboards`, `dashboards/bring-in`, `dashboards/<id>` and
@@ -27,6 +27,7 @@ import {
   HomePeopleScreen,
   HomeSectionScreen,
   HomeWallScreen,
+  HomeWorkflowsScreen,
   withScreens,
 } from '../../app/routing/lazyScreens';
 import { useSearchUpdate } from '../../app/routing/navigation';
@@ -172,6 +173,19 @@ export function homeBoxRoutes<P extends AnyRoute>(parent: () => P) {
     path: 'settings/handover',
     component: withScreens([HomeHandoverScreen], function HomeBoxHandoverRoute() {
       return <HomeHandoverScreen />;
+    }),
+  });
+
+  // Climate, water and charging (2.33), one family at a time; the page itself says when this Home box has none.
+  const workflows = createRoute({
+    getParentRoute: () => shell,
+    path: 'workflows',
+    validateSearch: (search: Record<string, unknown>): { kind?: 'climate' | 'water' | 'charging' } =>
+      search.kind === 'climate' || search.kind === 'water' || search.kind === 'charging'
+        ? { kind: search.kind }
+        : {},
+    component: withScreens([HomeWorkflowsScreen], function HomeBoxWorkflowsRoute() {
+      return <HomeWorkflowsScreen />;
     }),
   });
 
@@ -365,6 +379,7 @@ export function homeBoxRoutes<P extends AnyRoute>(parent: () => P) {
     settings,
     alert,
     handover,
+    workflows,
     help,
     helpRoutine,
     helpNew,

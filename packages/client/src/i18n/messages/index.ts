@@ -59,6 +59,7 @@ import { HOME_RULE_EDITOR_WORDS } from './homeRuleEditor';
 import { HOME_RULE_REUSE_WORDS } from './homeRuleReuse';
 import { HOME_SETUP_WORDS } from './homeSetup';
 import { HOME_TEACHING_WORDS } from './homeTeaching';
+import { HOME_WORKFLOWS_WORDS } from './homeWorkflows';
 import { HOST_MANAGED_AREAS } from './hostManaged';
 import { HOST_OPTION_WORDS } from './hostOptions';
 import { LINK_OFFER_WORDS } from './linkOffer';
@@ -137,6 +138,7 @@ const AREAS = [
   HOME_MAINTENANCE_REVIEW_WORDS,
   HOME_ALARM_WORDS,
   HOME_MEDIA_WORDS,
+  HOME_WORKFLOWS_WORDS,
   HOME_OPERATION_WORDS,
   HOME_QUESTION_WORDS,
   HOME_RECOVERY_WORDS,

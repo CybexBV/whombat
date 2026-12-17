@@ -20,6 +20,7 @@ import {
 import { HomeRuleScreen as Rule } from '../screens/homeBox/HomeRuleScreen';
 import { HomeScreen } from '../screens/homeBox/HomeScreen';
 import { HomeSwitchOverScreen as SwitchOver } from '../screens/homeBox/HomeSwitchOverScreen';
+import { HomeWorkflowsPage } from '../screens/homeBox/HomeWorkflows';
 import { HouseholdAssistancePage } from '../screens/homeBox/HouseholdAssistance';
 import { HouseholdHandoverPage } from '../screens/homeBox/HouseholdHandover';
 import { HomeBoxAddPage } from './AddPage';
@@ -80,6 +81,20 @@ export function HomeBoxHandoverScreen({ route }: ScreenProps<'HomeBoxHandover'>)
       <HouseholdHandoverPage
         box={route.params.box}
         {...(route.params.back !== undefined && { back: route.params.back })}
+      />
+    </HomeBoxScope>
+  );
+}
+
+/** Climate, water and charging (Home API 2.33): rehearsal only, on simulated equipment. */
+export function HomeBoxWorkflowsScreen({ route }: ScreenProps<'HomeBoxWorkflows'>) {
+  const { box, kind, back } = route.params;
+  return (
+    <HomeBoxScope box={box}>
+      <HomeWorkflowsPage
+        box={box}
+        {...(kind !== undefined && { kind })}
+        {...(back !== undefined && { back })}
       />
     </HomeBoxScope>
   );

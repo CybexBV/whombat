@@ -39,5 +39,6 @@ export * from './routineRequestReact';
 export * from './ruleReuseReact';
 export * from './rulesReact';
 export { useHomeTeaching } from './teachingReact';
+export * from './workflowsReact';
 export { useHomeWorkshopHelpers } from './workshopHelpersReact';
 export * from './workshopReact';

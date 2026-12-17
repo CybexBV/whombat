@@ -1,0 +1,436 @@
+/*
+ * Climate, water and charging (Home API 2.33) on top of the household parts (Household.module.css): the rehearsal stamp
+ * beside the way back, the three families, a row's controls under it, the owner's typed setup form, its dry run and the
+ * grant and payment forms. Tokens only. The page measures its own width like the household pages: the phone's layout
+ * below 728px of page, one column of fields below 520px.
+ */
+
+.scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.page {
+  box-sizing: border-box;
+  max-width: var(--max-run);
+  padding: 24px 40px 48px;
+}
+
+.breadcrumb {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 9px;
+  min-height: 44px;
+  margin-bottom: 12px;
+}
+
+.breadcrumb .back {
+  flex-direction: row;
+}
+
+.rehearsalStamp {
+  margin-left: auto;
+}
+
+.lead {
+  margin: -14px 0 18px;
+  max-width: 64ch;
+}
+
+/* The families --------------------------------------------------------------------------------------------------- */
+
+.families {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  min-width: 0;
+  margin: 0 0 18px;
+  padding: 0;
+  border: 0;
+}
+
+.family {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+  min-height: 44px;
+  padding: 14px 18px;
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-panel);
+  background: var(--sf);
+  color: var(--ink);
+  font: 600 1rem / 1.3 var(--font-sans);
+  overflow-wrap: anywhere;
+  text-align: left;
+  cursor: pointer;
+}
+
+.family:hover {
+  background: var(--sel);
+}
+
+.family[aria-pressed="true"] {
+  border-color: var(--btn);
+  background: var(--btn);
+  color: var(--btnfg);
+}
+
+.family:focus-visible,
+.choiceButton:focus-visible {
+  outline: 3px solid var(--brand);
+  outline-offset: 3px;
+}
+
+.familyWords {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.familyState {
+  color: var(--mut);
+  font-size: 0.903rem;
+  font-weight: 500;
+}
+
+.family[aria-pressed="true"] .familyState {
+  color: inherit;
+}
+
+/* Facts, tags and a row's controls ----------------------------------------------------------------------------- */
+
+.facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 4px 0 14px;
+  padding: 0;
+  list-style: none;
+}
+
+.tags {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.item {
+  padding: 0 0 12px;
+}
+
+.item + .item {
+  border-top: 1px solid var(--line);
+}
+
+.item > :first-child {
+  padding-bottom: 6px;
+}
+
+.controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 9px;
+  padding-left: 53px;
+}
+
+.flush {
+  padding-left: 0;
+}
+
+.subhead {
+  margin: 18px 0 4px;
+  font-size: 1rem;
+  font-weight: 700;
+}
+
+.line {
+  margin: 6px 0 12px;
+}
+
+.note {
+  margin: 4px 0 12px;
+  color: var(--mut);
+  font-size: 0.903rem;
+}
+
+.problem {
+  margin: 4px 0 0;
+  color: var(--warn-text);
+  font-size: 0.903rem;
+  font-weight: 500;
+}
+
+.amount {
+  flex: none;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.cardGap {
+  margin-bottom: 18px;
+}
+
+/* Choices: a legend over rows of radio buttons or check boxes, each a whole 44px target. ------------------------ */
+
+.fields {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  margin: 0 0 14px;
+  padding: 0;
+  border: 0;
+}
+
+.legend {
+  padding: 0;
+  margin-bottom: 4px;
+  font-weight: 700;
+}
+
+.option {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  min-height: 44px;
+  padding: 10px 0;
+  cursor: pointer;
+}
+
+.option + .option {
+  border-top: 1px solid var(--line);
+}
+
+/* Sized by the text, so larger text keeps each control as big as its words and beside their first line. */
+.option input {
+  flex: none;
+  width: 1.2em;
+  height: 1.2em;
+  margin: 0.125em 0 0;
+  accent-color: var(--brand);
+}
+
+.option input:focus-visible {
+  outline: 3px solid var(--brand);
+  outline-offset: 3px;
+}
+
+.inline {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 18px;
+}
+
+.inline .option + .option {
+  border-top: 0;
+}
+
+.segments {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0 0 12px;
+}
+
+.choiceButton {
+  min-height: 44px;
+  padding: 8px 14px;
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-pill);
+  background: var(--sf);
+  color: var(--ink);
+  font: 600 0.94rem / 1.3 var(--font-sans);
+  cursor: pointer;
+}
+
+.choiceButton[aria-pressed="true"] {
+  border-color: var(--btn);
+  background: var(--btn);
+  color: var(--btnfg);
+}
+
+/* The setup form ------------------------------------------------------------------------------------------------ */
+
+/* The item's form sits in a sheet, outside the page's container: it measures its own width. */
+.form {
+  container: workflowForm / inline-size;
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+:global([data-theme="dark"]) .form {
+  color-scheme: dark;
+}
+
+.field {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr);
+  align-items: start;
+  gap: 4px 12px;
+  margin: 8px 0;
+}
+
+.field > label {
+  padding-top: 12px;
+  font-weight: 600;
+}
+
+.field input,
+.field select {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: 48px;
+  padding: 9px 12px;
+  border: 1px solid var(--mut);
+  border-radius: var(--radius-button);
+  background: var(--sf);
+  color: var(--ink);
+  font: 500 1rem / 1.4 var(--font-sans);
+}
+
+.field input:focus-visible,
+.field select:focus-visible {
+  outline: 3px solid var(--brand);
+  outline-offset: 3px;
+}
+
+.field input[aria-invalid="true"],
+.field select[aria-invalid="true"] {
+  border-color: var(--warn-text);
+}
+
+.fieldMore {
+  grid-column: 2;
+  min-width: 0;
+}
+
+.fieldMore .note,
+.fieldMore .problem {
+  margin: 0;
+}
+
+.fixed {
+  padding-top: 12px;
+}
+
+.group {
+  min-width: 0;
+  margin: 10px 0;
+  padding: 12px 14px 6px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-panel);
+}
+
+.group > .legend {
+  padding: 0 4px;
+}
+
+.rowHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 9px;
+}
+
+/* The draft's sections ------------------------------------------------------------------------------------------ */
+
+.section {
+  padding: 12px 0;
+}
+
+.section + .section {
+  border-top: 1px solid var(--line);
+}
+
+.sectionHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 9px;
+  min-height: 44px;
+}
+
+.sectionTitle {
+  font-size: 1rem;
+  font-weight: 700;
+}
+
+.setupItem {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 9px;
+  min-height: 48px;
+  padding: 6px 0 6px 14px;
+  border-left: 3px solid var(--line2);
+  margin: 6px 0;
+}
+
+.list {
+  display: grid;
+  gap: 8px;
+  margin: 6px 0 14px;
+  padding: 0;
+  list-style: none;
+}
+
+.list li {
+  display: grid;
+  gap: 2px;
+}
+
+.wide {
+  max-width: min(720px, 100%);
+}
+
+@container household (max-width: 728px) {
+  .families {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@container household (max-width: 520px) {
+  .controls {
+    padding-left: 0;
+  }
+
+  .field {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .field > label {
+    padding-top: 0;
+  }
+
+  .fieldMore {
+    grid-column: 1;
+  }
+}
+
+@media (max-width: 720px) {
+  .page {
+    padding: 10px 16px 32px;
+  }
+}
+
+@container workflowForm (max-width: 520px) {
+  .field {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .field > label {
+    padding-top: 0;
+  }
+
+  .fieldMore {
+    grid-column: 1;
+  }
+}

@@ -352,6 +352,10 @@ the combined installer with `--keep-guests`.
 - Home shows camera events under **Around the house**. A doorbell ring doesn't give picture access. The owner
   chooses a person, a camera and a time limit in Settings → **Camera access**. A snapshot needs that person's
   permission and the home network or the box's own Link. Neither app plays live video here.
+- **Climate, water and charging** on Home runs on simulated equipment. The owner can try a draft,
+  save it switched off, start the reviewed rehearsal and give a member specific controls for a limited time.
+  The box checks the grant when a member asks. Anyone can stop all watering. Reviewing a charging request
+  doesn't make a payment or start a charger.
 - **Alarm** is a disconnected rehearsal. A lock or gate request is recorded and held back. No alarm request
   sounds a siren or alerts anyone. Ask the owner to open Settings → **Alarm setup** on the home network or
   the box's own Link to review zones and individual permissions. A save starts switched off. Even the owner
