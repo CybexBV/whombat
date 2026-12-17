@@ -1,12 +1,12 @@
 /**
  * Finance → Reports (Whombat finance.md): four top-level views of the business the header picked — Profit and loss,
  * VAT return, Open invoices (money coming in and bills to pay), and *For your accountant* (Accountant's list, Account
- * totals, All bookings, With your accountant, and Opgaaf ICP only when the business sells to EU businesses). Every
- * existing `?report=…` address keeps working. The accountant package download is a visible button in the toolbar; CSV
+ * totals, All bookings, With your accountant, Opgaaf ICP only when the business sells to EU businesses, and From your
+ * accountant when the box reads the accountant's documents). Every existing `?report=…` address keeps working. The accountant package download is a visible button in the toolbar; CSV
  * stays in `⋯`.
  */
 
-import { financeRefusal } from '@whombat/client/finance';
+import { financeAccountantOn, financeRefusal } from '@whombat/client/finance';
 import {
   useFinanceAllOpenItems,
   useFinanceChange,
@@ -49,6 +49,7 @@ import type { z } from 'zod';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { saveBlob } from '../../lib/saveBlob';
+import { AccountantDocuments } from './AccountantDocuments';
 import { AccountantReport } from './AccountantReport';
 import ans from './BankAnswerModal.module.css';
 import pg from './FinancePages.module.css';
@@ -123,7 +124,7 @@ export function listRange(
   return { from, to: day && from <= day && day < to ? day : to };
 }
 
-const ACCOUNTANT_SUBVIEWS = ['accountant', 'trial', 'bookings', 'compare', 'icp'] as const;
+const ACCOUNTANT_SUBVIEWS = ['accountant', 'trial', 'bookings', 'compare', 'icp', 'from_accountant'] as const;
 type AccountantSubview = (typeof ACCOUNTANT_SUBVIEWS)[number];
 const isAccountantSubview = (r: FinanceReport): r is AccountantSubview =>
   (ACCOUNTANT_SUBVIEWS as readonly string[]).includes(r);
@@ -144,8 +145,12 @@ export function ReportsTab({ burrow, admins, admin: chosen, search, onSearch }: 
   const packageOn = protocolAtLeast(protocol, FINANCE_PERIOD_PACKAGE_MINOR);
   const icpOn = protocolAtLeast(protocol, FINANCE_ICP_MINOR);
   const moneyPictureOn = protocolAtLeast(protocol, FINANCE_MONEY_PICTURE_MINOR);
+  const accountantDocsOn = financeAccountantOn(protocol);
   const report: FinanceReport =
-    search.report && (answersOn || search.report !== 'accountant') && (icpOn || search.report !== 'icp')
+    search.report &&
+    (answersOn || search.report !== 'accountant') &&
+    (icpOn || search.report !== 'icp') &&
+    (accountantDocsOn || search.report !== 'from_accountant')
       ? search.report
       : 'profit_loss';
   const accountantDefault: FinanceReport = answersOn ? 'accountant' : 'trial';
@@ -167,7 +172,10 @@ export function ReportsTab({ burrow, admins, admin: chosen, search, onSearch }: 
       adminFigures?.hasEuB2bSales === true ||
       (!moneyPictureOn && adminFigures?.hasEuB2bSales === undefined));
   const accountantTabs: AccountantSubview[] = ACCOUNTANT_SUBVIEWS.filter(
-    (r) => (r !== 'accountant' || answersOn) && (r !== 'icp' || showIcp),
+    (r) =>
+      (r !== 'accountant' || answersOn) &&
+      (r !== 'icp' || showIcp) &&
+      (r !== 'from_accountant' || accountantDocsOn),
   );
   const topViews: {
     id: 'profit_loss' | 'vat' | 'open' | 'accountant_group';
@@ -317,6 +325,9 @@ export function ReportsTab({ burrow, admins, admin: chosen, search, onSearch }: 
       account: undefined,
       period: (r === 'bookings') === (report === 'bookings') ? search.period : undefined,
       vatYear: undefined,
+      year: undefined,
+      file: undefined,
+      batch: undefined,
     });
 
   const exportCsv = async () => {
@@ -381,7 +392,7 @@ export function ReportsTab({ burrow, admins, admin: chosen, search, onSearch }: 
           />
         </span>
         <span className={ans.reportRight}>
-          {report === 'bookings' ? null : report === 'open' ? (
+          {report === 'bookings' || report === 'from_accountant' ? null : report === 'open' ? (
             <PlainSelect
               label={t('fin.rep.period')}
               value={day}
@@ -402,7 +413,7 @@ export function ReportsTab({ burrow, admins, admin: chosen, search, onSearch }: 
               }
             />
           )}
-          {packageOn ? (
+          {packageOn && report !== 'from_accountant' ? (
             <button
               type="button"
               className={cx(fin.btn, rt.pkgBtn)}
@@ -510,6 +521,15 @@ export function ReportsTab({ burrow, admins, admin: chosen, search, onSearch }: 
           onSearch={onSearch}
           inside
         />
+      ) : report === 'from_accountant' ? (
+        <AccountantDocuments
+          burrow={burrow}
+          admins={admins}
+          admin={admin}
+          search={search}
+          onSearch={onSearch}
+          fmt={fmt}
+        />
       ) : report === 'accountant' ? (
         // The year-end checklist sits around the list, from a box that has it: above once To do asks for it.
         protocolAtLeast(protocol, FINANCE_YEAR_END_MINOR) ? (
@@ -536,6 +556,7 @@ const CSV_NAMES: Record<FinanceReport, z.infer<typeof CsvReports> | null> = {
   bookings: null,
   compare: 'comparison',
   accountant: 'accountant',
+  from_accountant: null,
 };
 
 function Trial({

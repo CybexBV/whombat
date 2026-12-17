@@ -65,7 +65,13 @@ export const financeDropEarlyReceipt = financeCommand({
         .where(eq(financeDocumentSources.id, mine.id));
     // The same file also came another way (picked again from To do, sent up twice, by mail): its receipt is that
     // way's, and stays. This upload no longer counts, so a later drop of the other one isn't held up by it.
-    if (sources.some((s) => s.id !== mine.id && s.sourceRef[DROPPED_UPLOAD] !== true)) {
+    // An accountant's original carries the dropped mark only for older releases' sake: it still keeps the file.
+    if (
+      sources.some(
+        (s) =>
+          s.id !== mine.id && (s.sourceRef[DROPPED_UPLOAD] !== true || s.sourceRef.purpose === 'accountant'),
+      )
+    ) {
       await markDropped();
       return { dropped: false };
     }

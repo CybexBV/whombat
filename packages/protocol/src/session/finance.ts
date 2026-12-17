@@ -76,6 +76,9 @@ export const FINANCE_CHANGE_OPS = [
   'finance.dossiersReadWithAi',
   'finance.receiptDropEarly',
   'finance.setupDismiss',
+  'finance.accountantFileAct',
+  'finance.accountantFindingAct',
+  'finance.accountantBatchDecide',
 ] as const satisfies readonly FinanceOpName[];
 
 /** Finance's secret ops: every change (see the header). */
@@ -126,6 +129,10 @@ export const FINANCE_EXPORT_READ_OPS = [
   'finance.bankRules',
   'finance.bankRuleBooked',
   'finance.missingInvoices',
+  'finance.accountant',
+  'finance.accountantHeld',
+  'finance.accountantFile',
+  'finance.accountantBatch',
 ] as const satisfies readonly FinanceOpName[];
 
 /** Whether an op is one of Finance's. */

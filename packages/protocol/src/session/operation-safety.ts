@@ -1093,6 +1093,14 @@ const TABLE = {
   // The year-end checklist (session minor 44): reading it is safe; saving is the owner's own words, never resent.
   'finance.yearEnd': READ,
   'finance.yearEndSave': NEVER,
+  // The accountant's documents (FINANCE_ACCOUNTANT_MINOR): reading is safe; every answer and press is the owner's own.
+  'finance.accountant': READ,
+  'finance.accountantHeld': READ,
+  'finance.accountantFile': READ,
+  'finance.accountantBatch': READ,
+  'finance.accountantFileAct': NEVER,
+  'finance.accountantFindingAct': NEVER,
+  'finance.accountantBatchDecide': DESTRUCTIVE_NEVER,
   'finance.reportsIcp': READ,
   'finance.reportsThresholds': READ,
   'finance.differencesExplain': NEVER,

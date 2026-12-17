@@ -212,6 +212,12 @@ export const ID_PREFIXES = {
   financeVatFiling: 'fvf',
   /** A provisional tax assessment the owner entered, for *Set aside*. */
   financeTaxAssessment: 'fta',
+  /** A document from the owner's accountant (a return, annual accounts, minutes, a filing receipt) in one business. */
+  financeAccountantFile: 'faf',
+  /** The accountant's documents about one filing or event (a period's VAT return with its receipt and approval). */
+  financeAccountantGroup: 'fag',
+  /** A ZIP of the accountant's documents waiting for the owner's review before anything of it is kept. */
+  financeAccountantBatch: 'fab',
 } as const;
 
 export type IdKind = keyof typeof ID_PREFIXES;

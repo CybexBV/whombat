@@ -83,6 +83,7 @@ import { HOUSE_NUMBER_MAX } from '../finance/address.js';
 import { CHART_TEMPLATE_IDS } from '../finance/chart-template.js';
 import { idSchema } from '../ids.js';
 import { BurrowParam, endpoint, limitQuery, QueryBool } from './endpoint.js';
+import { financeAccountantEndpoints } from './finance-accountant.js';
 import { financeAiReadingEndpoints } from './finance-ai-reading.js';
 import { FinanceBankAnswerBody, financeAnswerEndpoints } from './finance-answers.js';
 import { FinanceBankLinesList, FinanceBankLinesQuery } from './finance-bank-lines.js';
@@ -1475,6 +1476,8 @@ export const financeEndpoints = {
   ...financeWhichBusinessEndpoints,
   // Setting aside documents dated before a business's first day in one tap (session minor 94).
   ...financeBeforeStartEndpoints,
+  // The accountant's documents (session minor FINANCE_ACCOUNTANT_MINOR).
+  ...financeAccountantEndpoints,
 } as const;
 
 /** Every Finance op name, for the tables that list them. */

@@ -21,11 +21,14 @@
  *   made before dated VAT schemes;
  * - the ECB's reference rates for invoices in another currency, every hour when one is due and soon after booking
  *   found a document waiting for one;
- * - imports that were running when the server stopped, which go on from their next chunk.
+ * - imports that were running when the server stopped, which go on from their next chunk;
+ * - AI reading of the accountant's files that wait for it, in the businesses that read with AI (every minute, and
+ *   when a file says it waits).
  * Each part checks the switch itself, so a box with Finance off reads and drafts nothing. Returns what stops the
  * listeners and rounds, for tests.
  */
 import type { Services } from '../services';
+import { startAccountantAiReading } from './accountant/ai';
 import { listenForAiReadDossiers, tidyFinanceAiReads } from './ai-reading/watch';
 import { onFinanceDocumentStored } from './archive';
 import { closeOwnAccountQuestions } from './bank/own-accounts';
@@ -126,6 +129,7 @@ export function startFinance(services: Services, deps: ReadDeps = {}): () => voi
     financeBankLinkReaderFor(services).start(),
     listenForBookedItems(),
     listenForAiReadDossiers(),
+    startAccountantAiReading(services),
   ];
   void draftStrandedDossiers(services)
     .then((n) => n && services.log.info({ dossiers: n }, 'finance drafts ready dossiers a restart left'))

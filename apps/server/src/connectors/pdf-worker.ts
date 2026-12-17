@@ -112,18 +112,45 @@ class Matrix2D {
   }
 }
 
+export interface PdfPoolWorkerData {
+  role: typeof PDF_WORKER_ROLE;
+  pool: true;
+}
+
+export interface PdfPoolRequest {
+  id: number;
+  bytes: Uint8Array;
+  maxPages: number;
+  maxChars: number;
+}
+
+export type PdfPoolResponse = { ready: true } | { id: number; reply: PdfReply };
+
+type PdfJs = typeof import('pdfjs-dist/legacy/build/pdf.mjs');
+let pdfjsReady: Promise<PdfJs> | null = null;
+
+function loadPdfJs(): Promise<PdfJs> {
+  if (!pdfjsReady) {
+    const dom = globalThis as { DOMMatrix?: unknown };
+    dom.DOMMatrix ??= Matrix2D;
+    pdfjsReady = (async () => {
+      const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs');
+      // The parser runs here, in this thread: PDF.js looks for it on `globalThis` before it would start a worker of its own.
+      const g = globalThis as { pdfjsWorker?: unknown };
+      // @ts-expect-error The worker build ships without types; only its module object is handed over.
+      g.pdfjsWorker ??= await import('pdfjs-dist/legacy/build/pdf.worker.mjs');
+      return pdfjs;
+    })();
+  }
+  return pdfjsReady;
+}
+
 /**
  * The text of a PDF: its pages in order, a blank line between them, cut at `maxChars` or after `maxPages`; and the
  * same text page by page, for readers that say on which page they found something.
  */
 export async function pdfText(bytes: Uint8Array, maxPages: number, maxChars: number): Promise<PdfReply> {
-  const dom = globalThis as { DOMMatrix?: unknown };
-  dom.DOMMatrix ??= Matrix2D;
-  const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs');
-  // The parser runs here, in this thread: PDF.js looks for it on `globalThis` before it would start a worker of its own.
-  const g = globalThis as { pdfjsWorker?: unknown };
-  // @ts-expect-error The worker build ships without types; only its module object is handed over.
-  g.pdfjsWorker ??= await import('pdfjs-dist/legacy/build/pdf.worker.mjs');
+  const pdfjs = await loadPdfJs();
   const task = pdfjs.getDocument({
     data: bytes,
     // Nothing from outside the file (fonts, forms' scripts), and no drawing: only its text is read.
@@ -251,9 +278,20 @@ if (!isMainThread && parentPort && (workerData as Partial<PdfJob> | null)?.role 
   // PDF.js says what it can't do (fonts, a canvas it has no use for here) on the console: nothing a person needs.
   console.log = () => {};
   console.warn = () => {};
-  const job = workerData as PdfJob;
-  pdfText(job.bytes, job.maxPages, job.maxChars).then(
-    (reply) => port.postMessage(reply),
-    () => port.postMessage({ ok: false, why: 'broken' } satisfies PdfReply),
-  );
+  const data = workerData as Partial<PdfJob & PdfPoolWorkerData>;
+  if (data.pool) {
+    port.on('message', (req: PdfPoolRequest) => {
+      pdfText(req.bytes, req.maxPages, req.maxChars).then(
+        (reply) => port.postMessage({ id: req.id, reply } satisfies PdfPoolResponse),
+        () => port.postMessage({ id: req.id, reply: { ok: false, why: 'broken' } } satisfies PdfPoolResponse),
+      );
+    });
+    port.postMessage({ ready: true } satisfies PdfPoolResponse);
+  } else {
+    const job = workerData as PdfJob;
+    pdfText(job.bytes, job.maxPages, job.maxChars).then(
+      (reply) => port.postMessage(reply),
+      () => port.postMessage({ ok: false, why: 'broken' } satisfies PdfReply),
+    );
+  }
 }

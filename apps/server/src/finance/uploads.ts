@@ -2,7 +2,8 @@
  * A finance document over the session (docs/architecture/finance.md): the bytes of a reserved upload
  * (`finance.documentsUpload`) come as an `upload` stream to `{type: 'finance-document', uploadId}` into a partial file
  * beside the archive; at the end they are staged into the archive outside any transaction, checked against the size
- * (and the sha256, when one was given) and stored by `finance_store_upload`. An archived original goes back out as a
+ * (and the sha256, when one was given) and stored by `finance_store_upload`; a ZIP of the accountant's documents is
+ * held apart for the owner's review instead (`accountant/batches.ts`). An archived original goes back out as a
  * `download` stream of `{type: 'finance-document', documentId}`. Both are the owner's, while Finance is on.
  */
 import { createReadStream } from 'node:fs';
@@ -15,6 +16,7 @@ import { financeDocuments, sessionUploads } from '../db/schema/index';
 import { dbWrite } from '../db/writes';
 import { conflict, notFound } from '../lib/errors';
 import type { Services } from '../services';
+import { completeAccountantZip } from './accountant/batches';
 import { financeArchive, financeDir, toFinanceDocument } from './archive';
 import { financeStoreUpload, liveUpload } from './commands/documents';
 import { financeError, financeOwner, requireFinanceOn } from './module';
@@ -25,8 +27,11 @@ function partialDir(services: Pick<Services, 'config'>): string {
   return join(financeDir(services.config), '.partial');
 }
 
-/** The session upload's target (see the header): checked, with the partial file it fills. */
-export async function financeUploadTarget(
+/**
+ * The session upload's target (see the header): checked, with the partial file it fills. What `complete` gives is the
+ * stored document, or for a ZIP of the accountant's documents the review it became (`Out`, for callers that know).
+ */
+export async function financeUploadTarget<Out = FinanceDocumentStored>(
   services: Services,
   access: BurrowAccess,
   uploadId: string,
@@ -35,7 +40,7 @@ export async function financeUploadTarget(
   key: string;
   size: number;
   path: string;
-  complete: (sha256: string | undefined) => Promise<FinanceDocumentStored>;
+  complete: (sha256: string | undefined) => Promise<Out>;
 }> {
   await financeOwner(services.db, access);
   await requireFinanceOn(services.db, access.burrow.id);
@@ -55,7 +60,17 @@ export async function financeUploadTarget(
     key: row.id,
     size: row.size,
     path,
-    complete: (sha256) => completeFinanceUpload(services, access, row.id, path, sha256),
+    complete: async (sha256) =>
+      (row.purpose === 'accountant_zip'
+        ? await completeAccountantZip(
+            services,
+            access,
+            await liveUpload(services.db, access.burrow.id, access.principal.id, row.id, services.clock()),
+            path,
+            sha256,
+            () => startOver(services, row.id, path),
+          )
+        : await completeFinanceUpload(services, access, row.id, path, sha256)) as Out,
   };
 }
 
