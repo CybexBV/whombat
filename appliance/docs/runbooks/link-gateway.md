@@ -96,6 +96,18 @@ phone service is down. Check its version and whether the service is running. A b
 blocks a launch. Afterward verify that Link reports calls and texts ready and the trunk registered.
 A running service by itself proves none of those. Do not retry an uncertain start without checking.
 
+Automatic recovery is a separate choice. Run a successful check first. With recovery enabled,
+the box gives the Gateway three minutes to return by itself. A busy line, mobile backup, a debugging
+session or recent maintenance can delay recovery. If Android has forgotten the box's approval, run
+a check yourself and compare the fingerprint again. If recovery needs attention, inspect the last
+attempt and service status before trying a manual start. The box stops after three failed attempts.
+A healthy half hour resets the count.
+
+Battery, memory, storage and USB trends use regular Gateway readings. CPU use, CPU and port
+temperatures and battery capacity loss depend on Android reporting them during a USB check.
+Missing samples leave gaps. An interruption in USB readiness can have several causes, including
+an Android restart, a tethering change or a cable fault.
+
 ### One computer session
 
 Use only a trusted Linux computer with Android platform-tools, Python 3 and the Whombat support client

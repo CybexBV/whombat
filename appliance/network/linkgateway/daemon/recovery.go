@@ -124,7 +124,7 @@ func (d *Daemon) noteMaintenanceLocked(now time.Time, action string) {
 // Calls and texts either work or were switched off on purpose, and the
 // Gateway can use audio. A phone after a restart may need its first unlock.
 func gatewayWorks(r peer.Report) bool {
-	route := func(s string) bool { return s == "ready" || s == "off" }
+	route := func(s string) bool { return s == "off" || s == "ready" && r.Link.Server == "connected" }
 	return route(r.Link.Calls) && route(r.Link.SMS) && r.Link.Audio == "ready"
 }
 
@@ -530,10 +530,8 @@ func (d *Daemon) recoveryViewLocked(now time.Time) *control.ADBRecovery {
 	case r.run != nil:
 	case !a.identity.Authorized || r.halted:
 		state = "attention"
-	case state == "watching" && (r.paused || a.session != nil || d.actionInFlight || a.identity.Suspended ||
-		!r.downSince.IsZero() && now.Before(r.maintenanceUntil) ||
-		d.phoneState == "wrong_key" || d.phoneState == "not_enabled" ||
-		d.activating || d.guardHeld || d.teardownPending || d.failoverState == failoverActive):
+	case state == "watching" && (r.paused || d.recoveryBlockedLocked(now) ||
+		!r.downSince.IsZero() && now.Before(r.maintenanceUntil)):
 		state = "paused"
 	}
 	v.State = state

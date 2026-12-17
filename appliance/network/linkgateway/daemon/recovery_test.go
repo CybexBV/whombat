@@ -291,6 +291,22 @@ func TestRecoveryLostDebuggingConnection(t *testing.T) {
 	}
 }
 
+func TestRecoveryShowsBusyLine(t *testing.T) {
+	e, _ := recoveryEnv(t)
+	for _, line := range []string{"texting", "ringing", "call", "unknown"} {
+		e.phoneReport(func(r *peer.Report) { r.Link.Line = line })
+		e.tick(ReportPollInterval)
+		if r := e.recovery(); r.State != "paused" || r.Attempts != 0 {
+			t.Fatal(line, r)
+		}
+	}
+	e.phoneReport(func(r *peer.Report) { r.Link.Line = "idle" })
+	e.tick(ReportPollInterval)
+	if r := e.recovery(); r.State != "watching" {
+		t.Fatal(r)
+	}
+}
+
 func TestRecoveryStandsAside(t *testing.T) {
 	for _, why := range []string{"call", "launch_call", "backup", "action", "session", "browser", "refused", "deliberately_off"} {
 		t.Run(why, func(t *testing.T) {
@@ -488,7 +504,12 @@ func TestRecoveryWatchesAPhoneRestart(t *testing.T) {
 	if r := e.recovery(); r.State != "attention" {
 		t.Fatal("texts never came back and nobody was told", r)
 	}
-	e.phoneReport(func(r *peer.Report) { r.UptimeS = 600; r.Link.SMS = "ready" })
+	e.phoneReport(func(r *peer.Report) { r.UptimeS = 600; r.Link.SMS = "ready"; r.Link.Server = "offline" })
+	e.tick(ReportPollInterval)
+	if r := e.recovery(); r.State != "attention" {
+		t.Fatal("Link is still offline", r)
+	}
+	e.phoneReport(func(r *peer.Report) { r.Link.Server = "connected" })
 	e.tick(ReportPollInterval)
 	if r := e.recovery(); r.State != "watching" || r.Attempts != 0 {
 		t.Fatal(r)

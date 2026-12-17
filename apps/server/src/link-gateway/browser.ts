@@ -220,21 +220,36 @@ function sameSession(
 
 /* What the Pixel says ---------------------------------------------------------------------------------------------- */
 
-/**
- * Why the browser can't start now, from a fresh reading; null when it can. Fails closed: a missing or old reading, a
- * line that isn't idle (a call, a text waiting), the backup in use or its guard held each refuse.
- */
+/** Recovery when the Gateway cannot report. The daemon expires these readings in a minute
+ * and checks the pinned phone and every modem again before admitting a browser. */
+export function stoppedGateway(s: LinkGatewayStatus): boolean {
+  const { phone, adb } = s;
+  return (
+    s.lease.state === 'active' &&
+    s.failover.state !== 'active' &&
+    (phone.state === 'unreachable' || phone.state === 'absent') &&
+    !phone.report &&
+    adb?.enabled === true &&
+    adb.state === 'ready' &&
+    !!adb.version &&
+    adb.running === false &&
+    adb.idle === true
+  );
+}
+
+/** Require a fresh idle reading, from the Gateway or from Android for a stopped Gateway. */
 export function linkGatewayBrowserBlock(s: LinkGatewayStatus, claimed = false): string | null {
   const t = LINK_GATEWAY_BROWSER_TEXT;
   if (s.lease.state !== 'active' || !s.adb) return t.blocked;
   if (s.failover.state === 'active') return t.backup;
+  if (!claimed && s.adb.session !== 'closed') return t.busy;
+  if (stoppedGateway(s)) return null;
   const report = s.phone.report;
   if (s.phone.state !== 'ready' || !report || s.phone.age_s === undefined) return t.stale;
   if (s.phone.age_s > LINK_GATEWAY_REPORT.freshS) return t.stale;
   if (report.guard.held) return t.backup;
   if (report.link.line !== 'idle') return t.notIdle;
   if (report.last_action?.state === 'running' || report.gateway.update === 'update_installing') return t.busy;
-  if (!claimed && s.adb.session !== 'closed') return t.busy;
   return null;
 }
 

@@ -913,6 +913,7 @@ export const PixelManagement = z.object({
   pairing: z.string().regex(/^[a-f0-9]{64}$/),
   manage: z.boolean(),
   idle: z.boolean(),
+  offlineRecovery: z.boolean().optional(),
   backup: z.boolean(),
   root: z.boolean().optional(),
   adb: LinkGatewayAdb,

@@ -79,6 +79,30 @@
     },
     {
       "kind": "request",
+      "op": "adb",
+      "message": {
+        "action": "browser",
+        "secret": "3f9a0c47b2e81d65a4c39e07d1f2b856"
+      }
+    },
+    {
+      "kind": "request",
+      "op": "adb",
+      "message": {
+        "action": "recovery_on",
+        "secret": "3f9a0c47b2e81d65a4c39e07d1f2b856"
+      }
+    },
+    {
+      "kind": "request",
+      "op": "adb",
+      "message": {
+        "action": "recovery_off",
+        "secret": "3f9a0c47b2e81d65a4c39e07d1f2b856"
+      }
+    },
+    {
+      "kind": "request",
       "op": "action",
       "message": {
         "action": {
@@ -377,6 +401,42 @@
           "session": "closed",
           "state": "ready",
           "version": "0.20.1"
+        }
+      }
+    },
+    {
+      "kind": "reply",
+      "op": "adb",
+      "message": {
+        "adb": {
+          "diagnostics": {
+            "boot": {
+              "keyguard_locked": true,
+              "user_unlocked": true
+            },
+            "complete": false,
+            "network": {
+              "wifi": {
+                "rssi_dbm": -62,
+                "state": "connected"
+              }
+            },
+            "system": {
+              "battery": {
+                "temp_deci_c": 277
+              }
+            }
+          },
+          "enabled": true,
+          "recovery": {
+            "attempts": 1,
+            "enabled": true,
+            "last_attempt_s": 32,
+            "state": "recovered"
+          },
+          "remaining_s": 0,
+          "session": "closed",
+          "state": "ready"
         }
       }
     },

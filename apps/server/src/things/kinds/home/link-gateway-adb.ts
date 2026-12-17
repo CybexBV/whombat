@@ -16,6 +16,7 @@ import { ownerOnlyError } from '../../../domain/people-on-whombat';
 import { thePerson } from '../../../domain/the-person';
 import { badRequest, conflict } from '../../../lib/errors';
 import { LinkGatewayControlFailure } from '../../../link-gateway/control';
+import { androidPoints } from '../../../link-gateway/history';
 import { linkGatewayFor, linkGatewaySecretOf } from '../../../link-gateway/service';
 import { actingAgentId } from '../../../managed/acting-assistant';
 import type { Services } from '../../../services';
@@ -159,7 +160,10 @@ function press(action: LinkGatewayAdbAction): KindAction {
     if (!secret) throw conflict(BLOCKED);
     try {
       const { adb } = await linkGatewayFor(services).control('adb', secret, { action });
-      return feedback(action, adb);
+      const result = feedback(action, adb);
+      if (action === 'check' && !adb.result && adb.diagnostics)
+        result.androidPoints = androidPoints(adb.diagnostics);
+      return result;
     } catch (error) {
       if (error instanceof LinkGatewayControlFailure && error.mayHaveActed)
         return { title: HISTORY[action], message: UNCONFIRMED, uncertain: true };

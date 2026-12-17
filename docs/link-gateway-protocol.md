@@ -439,7 +439,7 @@ never contacts Android over ADB. Ordinary Gateway pairing and mobile backup work
 | `start` | Check again and open Gateway with its launcher intent if installed, stopped and idle. |
 | `disable` | Cancel access and remove the local key. Forgetting the connection also removes its key. |
 | `open` | Allow one root connection on `/run/whombat-link-gateway/adb.sock` for 60 seconds. The computer uses its own Android authorization. |
-| `browser` | Allow one connection by the server UID to `/run/whombat-link-gateway/browser.sock`. Android authenticates the browser independently. |
+| `browser` | Allow one connection within 15 seconds by the server UID to `/run/whombat-link-gateway/browser.sock`. Android authenticates the browser independently. |
 | `recovery_on` | Allow automatic attempts to open a stopped Gateway with the checks key for this pairing. |
 | `recovery_off` | Stop automatic recovery. Leave the checks key and manual checks available. |
 | `close` | Cancel waiting or connected access immediately. |
@@ -458,6 +458,15 @@ units, limits and allowed values. Partial readings omit unknown values. In parti
 describes availability of user storage since boot, while `keyguard_locked` describes the screen now.
 No Android dump, terminal output, subscriber identity, network name or app inventory is part of a check.
 
+Automatic recovery starts off. It needs a fresh authenticated report and Android’s approval of the
+box’s key before the owner can enable it. After three minutes of silence the box checks Android
+and only opens a stopped Gateway if every modem is idle. An unplugged phone or busy line waits two
+minutes without counting an attempt. A failed attempt delays the next by five minutes times the
+attempt count. After three attempts, a lost approval or an unconfirmed launch it needs attention.
+The count resets after 30 healthy minutes. Recovery waits ten minutes after disruptive maintenance.
+It checks calls, texts and audio for up to three minutes after opening Gateway and five minutes
+after detecting a phone restart. An intentionally disabled call or text service may remain off.
+
 The worker accepts a root connection on a private Unix socket, sends the 64-byte lowercase hex device
 hash, then relays Android USB frames. The daemon checks the hash against the phone previously seen on
 the authenticated USB network. The hash selects the device. Android authorization remains mandatory.
@@ -474,7 +483,10 @@ stamp and a `target` of SHA-256 over the UTF-8 token, encoded in lowercase hex. 
 the owner and the paired connection, asks the daemon for `browser` and connects immediately. It waits
 for the same one-byte acknowledgment as the computer path. The browser has 30 seconds to open a
 console stream on that connection with `sessionId` equal to `pixel-` followed by the digest, and the token.
-The server verifies the token and rechecks the owner and connection before passing bytes. The ticket
+The server verifies the token and rechecks the owner, live session, pairing and lease before passing
+bytes. It requires a committed request record and an idle line with no backup in use. When Gateway
+is silent, an Android check under a minute old must show it installed, stopped and idle. The daemon
+also checks the selected phone and line again before granting access. The ticket
 works once. Console messages carry chunks of the Android byte stream, each prefixed by a four-byte
 big-endian length. Frame boundaries carry no Android meaning. Close, expiry and cancellation end the
 transport. Keep the token, stream data and keys out of history and logs.

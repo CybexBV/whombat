@@ -307,6 +307,8 @@ describe('a Link Gateway Pixel on USB', () => {
         expect(page.body.pixel).toMatchObject({
           pairing: expect.stringMatching(/^[a-f0-9]{64}$/),
           manage: true,
+          offlineRecovery: true,
+          idle: false,
           adb: { state: 'ready' },
         });
         expect(JSON.stringify(page.body.pixel)).not.toContain(CODE);
@@ -331,6 +333,42 @@ describe('a Link Gateway Pixel on USB', () => {
     expect(records.map((r) => r.id).sort()).toEqual(changesMade.sort());
     expect(records.every((r) => r.personId === IDS.mara && !r.agentId)).toBe(true);
     expect(JSON.stringify(records)).not.toContain(CODE);
+  });
+
+  it('keeps the fixed chart readings from a manual check, even between health passes', async () => {
+    const diagnostics = {
+      complete: false,
+      system: { cpu: { usage_percent: 28 } },
+      hardware: { thermal: { usb_port_deci_c: 283 } },
+    };
+    fake.raw.adb = { status: 200, body: JSON.stringify({ adb: { ...checked, diagnostics } }) };
+    const reply = await press('adb_check');
+    if (!reply.changeId) throw new Error('Missing signed check');
+    const points = await readPoints(t.services.db, id, ['cpu_pct', 'usb_temp_c'], t.services.clock());
+    expect(points.get('cpu_pct')?.at(-1)?.value).toBe(28);
+    expect(points.get('usb_temp_c')?.at(-1)?.value).toBe(28.3);
+    const [record] = await t.services.db.select().from(changes).where(eq(changes.id, reply.changeId));
+    expect(JSON.stringify(record)).not.toContain('usb_port_deci_c');
+  });
+
+  it('records owner recovery choices only after the daemon accepts them', async () => {
+    fake.adb = checked;
+    const thing = thingId('connection', id);
+    for (const enabled of [true, false]) {
+      const action = enabled ? 'recovery_on' : 'recovery_off';
+      const adb = { ...checked, recovery: { enabled, state: enabled ? 'watching' : 'paused', attempts: 0 } };
+      fake.raw.adb = { status: 200, body: JSON.stringify({ adb: { ...adb, result: 'blocked' } }) };
+      await expect(press(`adb_${action}`)).rejects.toMatchObject({ code: 'conflict' });
+      fake.raw.adb = { status: 200, body: JSON.stringify({ adb }) };
+      const response = await rest(api.things.action, { thing }, { action: `adb_${action}` });
+      expect(response.status).toBe(202);
+      expect(fake.calls.at(-1)).toMatchObject({ op: 'adb', body: { action }, leased: true });
+      const [record] = await t.services.db
+        .select()
+        .from(changes)
+        .where(eq(changes.id, response.body.changeId));
+      expect(record).toMatchObject({ kind: `thing.adb_${action}`, personId: IDS.mara, agentId: null });
+    }
   });
 
   it('refuses stale presses during backup or without an idle line, but can always close', async () => {

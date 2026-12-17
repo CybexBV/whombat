@@ -502,8 +502,8 @@ export type LinkGatewayManagementAction = (typeof LINK_GATEWAY_MANAGEMENT_ACTION
 export const LinkGatewayRecovery = z.object({
   enabled: z.boolean(),
   state: z.enum(['watching', 'checking', 'starting', 'verifying', 'recovered', 'attention', 'paused']),
-  attempts: int(0, 2147483647),
-  last_attempt_s: int(0, Number.MAX_SAFE_INTEGER).optional(),
+  attempts: int(0, 100),
+  last_attempt_s: int(0, 2147483647).optional(),
 });
 export type LinkGatewayRecovery = z.infer<typeof LinkGatewayRecovery>;
 
@@ -529,6 +529,8 @@ export const LinkGatewayAdb = z
       .enum(['started', 'already_running', 'not_idle', 'not_installed', 'unconfirmed', 'blocked'])
       .optional(),
   })
+  .refine((a) => !a.recovery || a.enabled, { path: ['recovery'] })
+  .refine((a) => !a.diagnostics || (a.enabled && a.state === 'ready'), { path: ['diagnostics'] })
   .refine((a) => a.session === 'connected' || a.remaining_s <= (a.session === 'waiting' ? 60 : 0), {
     message: 'A closed session has no time left and a waiting one has at most a minute',
     path: ['remaining_s'],

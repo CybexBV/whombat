@@ -33,7 +33,7 @@ function ownerAction(action: LinkGatewayManagementAction): KindAction {
     const gateway = linkGatewayFor(services);
     try {
       if (action === 'browser') {
-        if (!pressedBy?.sessionId) throw conflict(DECLINED);
+        if (!pressedBy?.sessionId || !input.pixelPairing) throw conflict(DECLINED);
         let recorded = false;
         await armLinkGatewayBrowser({ ...ctx, recorded: () => recorded }, input.target, async (secret) => {
           const { adb } = await gateway.control('adb', secret, { action });

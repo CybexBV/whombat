@@ -192,6 +192,16 @@ afterEach(async () => {
 afterAll(() => closeLinkGatewayBrowser(services()));
 
 describe('the owner’s browser ADB session', () => {
+  it('requires the page pairing stamp even in the live owner session', async () => {
+    const { target } = newToken();
+    const result = await owner.request('things.action', {
+      params: { burrow: 'burrow-hq', thing: `connection:${row.id}` },
+      body: { action: 'adb_browser', target },
+    });
+    expect(result).toMatchObject({ t: 'error', code: 'conflict' });
+    expect(fake.calls.some((c) => c.op === 'adb')).toBe(false);
+  });
+
   it('binds a signed browser action to its opening session, even across two sessions of the same owner', async () => {
     const other = await m.client(await m.enroll(IDS.mara));
     for (const client of [other, owner]) {

@@ -1,5 +1,11 @@
 /** Numeric observations for the connection health pass. No phone text, identifiers or action records. */
-import { LINK_GATEWAY_REPORT, type LinkGatewayReport, type LinkGatewayStatus } from '@whombat/core';
+import {
+  LINK_GATEWAY_REPORT,
+  type LinkGatewayDiagnostics,
+  type LinkGatewayReport,
+  type LinkGatewayStatus,
+} from '@whombat/core';
+import { z } from 'zod';
 import { HEALTH_POINT_MS } from '../things/points';
 import { onRange, type PageRange, RANGE_MS, type RawPoint } from '../things/series';
 
@@ -32,13 +38,35 @@ function currentDiagnostics(status: LinkGatewayStatus | null, report: LinkGatewa
   return Math.abs(uptime - report.uptime_s) <= MAX_AGE_S ? d : null;
 }
 
+// A manual check can expire before the next health pass. Keep just these readings
+// with its signed change, in the same time series as the regular samples.
+export const AndroidPoints = z.strictObject({
+  cpu_pct: z.number().min(0).max(100).nullable(),
+  cpu_temp_c: z.number().min(-50).max(150).nullable(),
+  usb_temp_c: z.number().min(-50).max(150).nullable(),
+  battery_wear_pct: z.number().min(0).max(100).nullable(),
+});
+export type AndroidPoints = z.infer<typeof AndroidPoints>;
+
+export function androidPoints(diagnostics: LinkGatewayDiagnostics | null | undefined): AndroidPoints {
+  const thermal = diagnostics?.hardware?.thermal;
+  // A phone's charge level or cycle count alone cannot establish loss of capacity.
+  const retainedCapacityPct = diagnostics?.system?.battery?.capacity_percent;
+  return {
+    battery_wear_pct:
+      retainedCapacityPct !== undefined && retainedCapacityPct > 0 && retainedCapacityPct <= 100
+        ? 100 - retainedCapacityPct
+        : null,
+    cpu_pct: diagnostics?.system?.cpu?.usage_percent ?? null,
+    cpu_temp_c: thermal?.cpu_deci_c === undefined ? null : thermal.cpu_deci_c / 10,
+    usb_temp_c: thermal?.usb_port_deci_c === undefined ? null : thermal.usb_port_deci_c / 10,
+  };
+}
+
 export function linkGatewayPoints(status: LinkGatewayStatus | null) {
   const r = currentReport(status);
   const b = r?.battery;
   const diagnostics = currentDiagnostics(status, r);
-  const thermal = diagnostics?.hardware?.thermal;
-  // A phone's charge level or cycle count alone cannot establish loss of capacity.
-  const retainedCapacityPct = diagnostics?.system?.battery?.capacity_percent;
   // The box can still tell whether USB has an address when Gateway isn't answering.
   const usb = status?.lease.state === 'active' && status.lease.expires_in_s > 0 ? status.usb : null;
   return {
@@ -47,13 +75,7 @@ export function linkGatewayPoints(status: LinkGatewayStatus | null) {
     battery_cycles: b?.cycles ?? diagnostics?.system?.battery?.cycles ?? null,
     battery_charging_pct: !b || b.charge === 'unknown' ? null : b.charge === 'charging' ? 100 : 0,
     battery_fault_pct: !b || b.health === 'unknown' ? null : b.health === 'good' ? 0 : 100,
-    battery_wear_pct:
-      b && retainedCapacityPct !== undefined && retainedCapacityPct > 0 && retainedCapacityPct <= 100
-        ? 100 - retainedCapacityPct
-        : null,
-    cpu_pct: diagnostics?.system?.cpu?.usage_percent ?? null,
-    cpu_temp_c: thermal?.cpu_deci_c === undefined ? null : thermal.cpu_deci_c / 10,
-    usb_temp_c: thermal?.usb_port_deci_c === undefined ? null : thermal.usb_port_deci_c / 10,
+    ...androidPoints(diagnostics),
     memory_available_mb: r && r.memory.total_mb > 0 ? r.memory.available_mb : null,
     storage_free_mb: r && r.storage.total_mb > 0 ? r.storage.free_mb : null,
     usb_ready_pct: !usb ? null : usb.state === 'ready' ? 100 : 0,

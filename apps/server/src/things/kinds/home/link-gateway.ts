@@ -17,6 +17,7 @@ import type {
 } from '@whombat/core';
 import { LINK_GATEWAY_REPORT, linkGatewayCopyState } from '@whombat/core';
 import { callTarget } from '../../../connections/call-target';
+import { stoppedGateway } from '../../../link-gateway/browser';
 import { linkGatewayPoints } from '../../../link-gateway/history';
 import { phoneText, unreadText } from '../../../link-gateway/words';
 import { readPoints } from '../../points';
@@ -836,6 +837,9 @@ export const LINK_GATEWAY_KIND: KindModule = {
       const settings = current ? linkGatewayCopyState(read.value) : null;
       view.pixel = {
         pairing: callTarget(row),
+        ...(!read.refreshing && stoppedGateway(read.value) && adb.session === 'closed'
+          ? { offlineRecovery: true }
+          : {}),
         manage: row.access === 'manage',
         idle:
           !backup &&

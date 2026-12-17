@@ -346,7 +346,9 @@ func buildControlMessages(t *testing.T) msgFile {
 	ok("request", "forget", 0, secret)
 	ok("request", "forget", 0, with("unpair", true))
 	ok("request", "status", 0, secret)
-	ok("request", "adb", 0, with("action", "check"))
+	for _, action := range []string{"check", "browser", "recovery_on", "recovery_off"} {
+		ok("request", "adb", 0, with("action", action))
+	}
 	ok("request", "action", 0, with("action", map[string]any{"action": "gateway_restart"}))
 	ok("request", "action", 0, with("action", map[string]any{"action": "charge_limit", "care": true, "limit_percent": 80}))
 	ok("request", "action", 0, with("action", map[string]any{"action": "switches", "mute_media": true}))
@@ -361,6 +363,16 @@ func buildControlMessages(t *testing.T) msgFile {
 	ok("reply", "forget", 0, map[string]any{"lease": none, "unpair": "skipped"})
 	ok("reply", "status", 0, full)
 	ok("reply", "adb", 0, map[string]any{"adb": map[string]any{"enabled": true, "state": "ready", "version": "0.20.1", "running": true, "idle": true, "session": "closed", "remaining_s": 0}})
+	ok("reply", "adb", 0, map[string]any{"adb": map[string]any{
+		"enabled": true, "state": "ready", "session": "closed", "remaining_s": 0,
+		"recovery": map[string]any{"enabled": true, "state": "recovered", "attempts": 1, "last_attempt_s": 32},
+		"diagnostics": map[string]any{
+			"complete": false,
+			"boot":     map[string]any{"user_unlocked": true, "keyguard_locked": true},
+			"system":   map[string]any{"battery": map[string]any{"temp_deci_c": 277}},
+			"network":  map[string]any{"wifi": map[string]any{"state": "connected", "rssi_dbm": -62}},
+		},
+	}})
 	ok("reply", "status", 0, status(none, map[string]any{"state": "absent"}, map[string]any{"state": "no_lease"}, off))
 	ok("reply", "status", 0, status(active, map[string]any{"state": "ready"}, ready, onBackup))
 	ok("reply", "status", 0, status(active, map[string]any{"state": "waiting"}, map[string]any{"state": "unreachable"},

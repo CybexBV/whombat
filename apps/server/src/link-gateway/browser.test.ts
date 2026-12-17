@@ -77,6 +77,38 @@ describe('the fresh reading', () => {
     expect(linkGatewayBrowserBlock(ok())).toBeNull();
   });
 
+  it('only accepts silence with a recent affirmative Android check for the stopped Gateway', () => {
+    const s = ok();
+    const adb = {
+      enabled: true,
+      state: 'ready',
+      session: 'closed',
+      remaining_s: 0,
+      version: '0.21.0',
+      running: false,
+      idle: true,
+    } as const;
+    for (const state of ['unreachable', 'absent'] as const) {
+      const silent = { ...s, phone: { state }, adb };
+      expect(linkGatewayBrowserBlock(silent)).toBeNull();
+      for (const override of [
+        { idle: false },
+        { idle: undefined },
+        { running: true },
+        { enabled: false },
+        { version: undefined },
+        { state: 'unauthorized' as const },
+      ]) {
+        expect(linkGatewayBrowserBlock({ ...silent, adb: { ...adb, ...override } })).toBe(t.stale);
+      }
+      const claimed = { ...silent, adb: { ...adb, session: 'connected' as const } };
+      expect(linkGatewayBrowserBlock(claimed)).toBe(t.busy);
+      expect(linkGatewayBrowserBlock(claimed, true)).toBeNull();
+    }
+    for (const state of ['not_enabled', 'slow_down', 'wrong_key'] as const)
+      expect(linkGatewayBrowserBlock({ ...s, phone: { state }, adb })).toBe(t.stale);
+  });
+
   it.each<[string, (s: LinkGatewayStatus) => LinkGatewayStatus, string]>([
     ['no lease', (s) => ({ ...s, lease: { state: 'none' } }), t.blocked],
     ['no ADB on the daemon', ({ adb: _, ...s }) => s as LinkGatewayStatus, t.blocked],
