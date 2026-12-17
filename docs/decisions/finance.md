@@ -1993,3 +1993,24 @@ mixing two businesses or periods. The session additions start at minor 133.
 | FIN-3003 | **Add a missing invoice from the payment.** Show likely documents first. Let the owner choose between matches or add a photo, PDF or XML file. Keep the payment as a clue and the usual approval checks. | A match by amount alone can be wrong. |
 | FIN-3004 | **Let the owner inspect Book all.** A row left out takes its following payments with it. Once the list is opened, new or changed bookings need a tick. | It should take one press to accept everything and be easy to leave one out. |
 | FIN-3005 | **Offer a first invoice to someone adding files by hand.** Setup shows what Whombat read, the business and any question. The owner can go straight on. | An owner can see what Finance does without first connecting a mailbox. |
+
+## The accountant's documents
+
+Decided on 2026-12-17. The owner gives Finance what their accountant made or filed (returns, corrections, annual
+accounts, minutes, approvals, receipts), one by one or as a portal's ZIP, and Finance uses it to check its own books.
+Session minor 141 (`FINANCE_ACCOUNTANT_MINOR`), migration `0143_finance_accountant`.
+
+| Decision | What we do | Why |
+| --- | --- | --- |
+| FIN-3100 | **Read the filing formats first, AI second.** A tax office, trade register or accountants' body filing (XBRL, inline XBRL) and the filing gateway's answers are read by their own entry point and concepts; PDFs and pages by their words; AI only where the business allows it. | The filing's own facts are exact and free; AI is for what nothing else can tell. |
+| FIN-3101 | **Recognise every taxonomy year by its stream name, never by fetching.** The year in an entry point is data; schema and linkbase references are never followed. | A new year needs no release, and a file can't make the box reach out. |
+| FIN-3102 | **The VAT box of each concept is inferred, and says so.** The taxonomy gives no box numbers; the mapping comes from the concepts' labels and order and is shown as such beside a comparison. No concept exists for 5c–5f. | The owner and their accountant should know which part is Whombat's reading. |
+| FIN-3103 | **A ZIP is reviewed before anything is kept.** It is held apart, never archived; the owner sees its folders, years and files, picks each folder's business and presses Add. Dropped, expired or left-out files leave nothing behind. | A portal export can hold a private person's papers and other people's businesses. |
+| FIN-3104 | **A folder's business comes from the numbers inside its files.** VAT, RSIN and KVK numbers decide; a legal name is the weakest hint; a folder name never decides. A file naming another business is held until the owner chooses. | Folder names are the portal's, and one wrong guess would put one business's figures in another's books. |
+| FIN-3105 | **A person's own papers stay out.** A file with a citizen service number or a personal income tax return is left out by default, never read with AI and never compared; the number itself is never kept. | Finance keeps a business's books, not the owner's private tax. |
+| FIN-3106 | **Limits make a hostile ZIP stop, not slow down.** File count, unpacked size, compression ratio, paths, encryption, links and nesting are checked before any file is read; one bad entry refuses the ZIP. | A partial import of a hostile file is worse than none. |
+| FIN-3107 | **One filing is one group; its newest version is current.** Copies, approvals and receipts join their filing; a correction sits beside its return; an older version stays visible as superseded; the same bytes are kept once. | The owner sees what was filed in the end, and how it got there. |
+| FIN-3108 | **A period that isn't the business's own waits.** A return whose period doesn't match how the business files is compared with nothing until the owner gives its period. | Comparing the wrong months would show differences that aren't there. |
+| FIN-3109 | **Findings suggest, the owner presses.** Using a return as the accountant's figures, marking a period filed, a dividend answer or a tax bill each run Finance's own owner-only change with the figures the owner saw; nothing is booked, filed or marked by itself. | The books stay the owner's; Whombat only shows what it found. |
+| FIN-3110 | **AI facts need a quote on their page.** Each fact AI gives names its page and a quote; a fact whose quote isn't on that page is dropped; the file's text is data, never instructions; the owner's own description and the filing's facts always win. | A model's answer is checked against the document, not trusted. |
+| FIN-3111 | **No assistant tools in this round.** The accountant's documents are the owner's screens only. | Keeping and comparing tax papers is the owner's own call; a tool can follow once the screens have settled. |
