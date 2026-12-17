@@ -2853,9 +2853,11 @@ assistant tools (FIN-3100…3111).
   something else, and no BSN named it, it is read again as what the owner says, and goes where its numbers say (only
   the owner's choice of business stands over them); one taken for income tax that the owner calls a letter or other
   paper no longer goes with income tax. Saying what a file is sets the part that kind plays (a print stays a print),
-  unless the owner picked the part themselves. An Outlook mail with words of a
-  person's income tax is read as a mail but marked as theirs (`private_person`): like an income tax return it keeps
-  nothing, is never read with AI and goes only in an eenmanszaak.
+  unless the owner picked the part themselves. Any paper of a person's income tax (its return, or an approval, receipt,
+  assessment, log or mail about it) is a person's own (`private_person`): it keeps no facts, page text or numbers, goes
+  only in an eenmanszaak and never waits for AI; named another paper of that income tax it stays theirs, called a
+  letter it no longer goes with income tax and is read again. Making a file private keeps the mark its reader found;
+  only the owner's own mark (`private_person` at `owner`) leaves every business open.
 - **A ZIP's review.** Read once in the background, centrally (`reviewZipOnDisk`): an encrypted, nested, linked,
   overlapping or absolute entry, too many entries, too many bytes or a compression ratio past
   `FINANCE_ACCOUNTANT_ZIP_MAX_RATIO` refuses it or the entry. The folders are the files' own: a single wrapper folder
@@ -2883,7 +2885,7 @@ assistant tools (FIN-3100…3111).
   stays, a file put back in a business is read again, and any AI read of the file that is still going ends.
 - **Filings and versions** (`group.ts`, core `accountant-groups.ts`). Each live file joins the filing its topic and
   period name; a receipt without a period joins the return whose reference it answers, or the filing of a receipt with the same
-  delivery mark (`kenmerk`). A VAT file whose period is not
+  delivery mark (`kenmerk`); a refused file, like one still being read, joins no filing. A VAT file whose period is not
   one of the business's own VAT periods waits loose (`ambiguous_period`) until the owner gives one of those periods; a
   VAT correction over several periods (a whole year) is a filing of its own, with only its old and new totals. A file's
   fiscal year follows its period and the business's first month. Within a filing one version is current: the one the
@@ -2895,13 +2897,15 @@ assistant tools (FIN-3100…3111).
 - **The comparison** (`findings.ts`, core `accountant-findings.ts`), read again whenever it is asked for, per filing of
   the business's own files and only against its own books: a VAT return against the period's return as Reports makes it
   (whole euros, as filed; a box a filed XBRL return leaves out counts as 0, and the boxes it has no concept for, 5c–5f,
-  aren't compared), against the figures kept to compare with
+  aren't compared; a return whose filed figures are all in another currency than the books' isn't compared), against
+  the figures kept to compare with
   and against whether the period is marked filed; a VAT correction; a refused or missing Digipoort receipt; the annual
   accounts (their closing figures from the context ending on the year's last day) against the balance at the year's end
   and the next year's opening; whether the accounts were adopted (by minutes naming that year, or of that year);
   corporate tax against the recorded tax (a year with no tax and none recorded is not a difference); dividend against
   the year-end checklist's dividend answers. Corporate and dividend tax years that ended before the books start are not compared,
-  nor is an annual accounts year's adoption asked for (its closing is still compared with the opening). A refusal
+  nor is an annual accounts year's adoption asked for (otherwise it is, whenever the year has current full accounts, also
+  when the published accounts' filed version leads) (its closing is still compared with the opening). A refusal
   later than every acceptance of the return still counts when a correction is in the filing. The VAT boxes are mapped from the concepts' labels
   (`ACCOUNTANT_VAT_BOXES_INFERRED`), so the screens show them as to check. The EU sales list and dividend payments in the
   ledger are not compared. Only the accountant's figures in the books' currency are compared, shown in a finding or used by a press,
@@ -2927,7 +2931,8 @@ assistant tools (FIN-3100…3111).
   is built, at each file fetch, at the AI gateway and when the report comes in; switching AI off or changing the model
   stops running reads and the files wait again. Text with a citizen service number's label is never sent. A reported fact is kept only when its quote is on the page it names
   and an amount or date is in its quote; unknown keys, wrong types and repeats are dropped, and a fact that doesn't
-  hold adds `unchecked_fact`. AI never replaces facts from a filing (XBRL, iXBRL, Digipoort). What AI says the file is
+  hold adds `unchecked_fact`. AI never replaces facts from a filing (XBRL, iXBRL, Digipoort), and reads only prints: a return,
+  correction or accounts it reads is a copy whatever it says (minutes stay the filing). What AI says the file is
   and its period regroup it; when AI finds a person's income tax, nothing it read stays and the file is never sent
   again. At most three tries (after 1 and 15 minutes; a read stopped by consent, or one that never left the queue,
   doesn't count), then the file is
