@@ -1,0 +1,68 @@
+/**
+ * The accountant's documents have no separate mock (docs/design-handoff/finance follows for the look). Check the
+ * list, one file's page, a ZIP's review and their To do rows fit the page in both themes, with the fixture's seeded
+ * documents (`whombat:fixture-finance-accountant`).
+ */
+import { expect, openApp, settle, THEMES, test } from './support/harness';
+
+const REPORTS = '/finance/reports?admin=fad_fxholding&report=from_accountant';
+
+for (const theme of THEMES) {
+  test(`Finance shows the accountant's documents (${theme})`, async ({ page }) => {
+    await page.addInitScript(() => {
+      localStorage.setItem('whombat:fixture-finance', 'seeded');
+      localStorage.setItem('whombat:fixture-finance-accountant', '1');
+      localStorage.setItem(
+        'whombat:finance:accountant-zips:burrow-hq',
+        JSON.stringify([{ id: 'fab_fxportal', name: 'portaal-export-2026.zip' }]),
+      );
+    });
+    const fits = async (selector: string) => {
+      const node = page.locator(selector).first();
+      await expect(node).toBeVisible({ timeout: 20000 });
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth - innerWidth),
+      ).toBeLessThanOrEqual(0);
+    };
+    // The page scrolls inside the app: a shot shows the part `at` brings into view, else the top.
+    const shot = async (name: string, at?: string) => {
+      await page.evaluate(() => {
+        for (const node of document.querySelectorAll('*')) if (node.scrollTop) node.scrollTop = 0;
+      });
+      if (at) await page.locator(at).first().scrollIntoViewIfNeeded();
+      await settle(page);
+      await page.screenshot({ path: `../../tmp/visual/finance-accountant-${name}-${theme}.png` });
+    };
+
+    await openApp(page, { path: REPORTS, theme });
+    await fits('[data-accountant-findings]');
+    await expect(page.locator('[data-accountant-zip-waits]')).toBeVisible();
+    await expect(page.locator('[data-accountant-held]')).toBeVisible();
+    await page.locator('[data-accountant-toggle="fag_fxvatq1"]').click();
+    await page.locator('[data-accountant-finding^="vat_differs"] [data-finding-details]').click();
+    await shot('list');
+    await shot('findings', '[data-finding-rows]');
+    await shot('years', '[data-accountant-files="fag_fxvatq1"]');
+
+    await page.locator('[data-accountant-open="faf_fxvatq1"]').click();
+    await fits('[data-accountant-facts]');
+    await expect(page.locator('[data-inferred]').first()).toBeVisible();
+    await shot('file');
+
+    await page.goto(`${REPORTS}&batch=fab_fxportal`);
+    await fits('[data-batch-folder]');
+    await page.locator('[data-batch-files="Voorbeeld Holding BV/"]').click();
+    await page.locator('[data-batch-files="Prive/"]').click();
+    await shot('batch');
+    await shot('batch-files', '[data-batch-private]');
+
+    await page.goto('/finance/todo');
+    await fits('[data-todo-action="accountant_apply"]');
+    await shot('todo', '[data-todo-action="accountant_apply"]');
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(REPORTS);
+    await fits('[data-accountant-findings]');
+    await shot('list-390');
+  });
+}

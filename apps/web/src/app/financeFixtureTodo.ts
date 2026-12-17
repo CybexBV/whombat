@@ -38,6 +38,7 @@ import {
   vatReturnAppliesForPeriod,
   vatSchemeForRange,
 } from '@whombat/core/finance';
+import { fixtureAccountantTodo } from './financeFixtureAccountant';
 import { fixtureCanAnswer } from './financeFixtureAnswers';
 import { type FixtureBankLinks, fixtureTodoLinks } from './financeFixtureBankLink';
 import type { FixtureDeadlinesStore } from './financeFixtureDeadlines';
@@ -471,10 +472,12 @@ export function todoAnswer(
   const excludedBeforeStart = new Set(
     beforeStart.flatMap((g) => fixtureBeforeStartDossiers(world, g.administrationId).map((d) => d.id)),
   );
+  // The accountant's findings wait beside everything, not beside a return's period.
   const itemsIn = (shows?: (place: TodoPlace) => boolean) =>
-    todoItems(world, today, deadlines, onlyFilter !== 'bank', excludedBeforeStart, shows).filter(
-      (i) => (!only || i.administrationId === only) && (!staging || i.administrationId === null),
-    );
+    [
+      ...todoItems(world, today, deadlines, onlyFilter !== 'bank', excludedBeforeStart, shows),
+      ...(shows ? [] : fixtureAccountantTodo(world)),
+    ].filter((i) => (!only || i.administrationId === only) && (!staging || i.administrationId === null));
   const scoped = itemsIn();
   // Beside the filter to a period, a payment waits under its invoice only when the period holds the invoice.
   const scopedIn = (p: string) => itemsIn(fixtureInPeriod(world, p));
