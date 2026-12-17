@@ -390,7 +390,6 @@ decision gets a row in the section it belongs to.
 | HOM-119 | With no Whombat the web opens a Home box at `/homebox/<key>` by its own address, and account rows for a Home box open there. (`home.md`) |
 | HOM-120 | An invite opens on the web without a Whombat; a new browser of someone already on the Home box signs in with their passkey instead. (`home.md`) |
 | HOM-121 | The web's Home box settings show the own Link's code and open the account's Link page for it. (`home.md`) |
-| HOM-122 | The move from Home Assistant follows `docs/design-handoff/home-migrate/`: pick, Bring in, rooms, then Shadow or Take over in steps, each handed back. (`home.md`) |
 | HOM-123 | The move from Home Assistant is Home API 2.4 and session minor 125, additive; an asker at 2.3 hears none of it. (`home.md`) |
 | HOM-124 | Whombat mints the Home box its own Home Assistant token (`ha.handOver`), hands it once to the person's app and keeps nothing. (`home.md`) |
 | HOM-125 | Owners and admins run the move, Shadow and Hand back included; taking control over needs the owner. (`home.md`) |
@@ -459,9 +458,10 @@ decision gets a row in the section it belongs to.
 | HOM-279 | Owners and admins build routines on the Home box with Home API 2.21’s typed templates, helpers, event permissions and dry runs; a rule made there starts off. (`home.md`) |
 | HOM-280 | From Home API 2.21 only the owner may name the Home Assistant component a build learns from, by its name alone. (`home.md`) |
 | HOM-281 | From Home API 2.21 the owner repairs a connector built on the Home box and restores a known-good version, signed again under a higher number. (`home.md`) |
-| HOM-282 | Restore familiar Home Assistant dashboards before review and show what still needs Home Assistant. Only the owner can enable temporary light controls. (`home.md`) |
 | HOM-283 | When the Home box needs no good days, the move shows no score or check, offers Take over at once and says why a held rule waits. (`home.md`) |
 | HOM-284 | From Home API 2.23 only the owner can clear a Home Assistant import after a preview. Restart onboarding keeps the import. (`home.md`) |
+| HOM-286 | The move from Home Assistant is Connect, Bring in and Take over (`docs/design-handoff/home-migrate/`); one Take over, each room handed back. (`home.md`) |
+| HOM-287 | Home’s dashboards follow Home’s own Rooms look (`docs/design-handoff/home-dashboards/`); the move copies no dashboard, only favourites. (`home.md`) |
 
 ## Conversations and behaviour
 
