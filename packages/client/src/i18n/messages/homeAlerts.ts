@@ -27,8 +27,8 @@ export const HOME_ALERTS_WORDS = treeCatalogs(
       answers: 'Your answer',
       acknowledge: 'Got it',
       sending: 'Sending…',
-      sent: 'Sent: {action}.',
-      sentAgain: 'Sent: {action}. Your home already had it.',
+      sent: 'You answered: {action}.',
+      sentAgain: 'You answered: {action}. Your home already had it.',
       lost: 'Your answer may not have arrived. Send it again: your home takes it only once.',
       sendAgain: 'Send again',
       refused: {
@@ -104,7 +104,7 @@ export const HOME_ALERTS_WORDS = treeCatalogs(
       loading: 'Melding openen…',
       status: {
         open: 'Wacht op een antwoord.',
-        answered: 'Iemand heeft dit al beantwoord.',
+        answered: 'Iemand heeft dit beantwoord.',
         resolved: 'Dit is voorbij. Er hoeft niets meer te gebeuren.',
         updated: 'Er is een nieuwere update hierover. Open het nieuwste bericht om te antwoorden.',
         expired: 'Antwoorden kan niet meer.',
@@ -116,8 +116,8 @@ export const HOME_ALERTS_WORDS = treeCatalogs(
       answers: 'Je antwoord',
       acknowledge: 'Gezien',
       sending: 'Versturen…',
-      sent: 'Verstuurd: {action}.',
-      sentAgain: 'Verstuurd: {action}. Je huis had het al.',
+      sent: 'Je hebt geantwoord: {action}.',
+      sentAgain: 'Je hebt geantwoord: {action}. Je huis had het al.',
       lost: 'Je antwoord is misschien niet aangekomen. Stuur het opnieuw: je huis neemt het maar één keer aan.',
       sendAgain: 'Opnieuw sturen',
       refused: {

@@ -269,6 +269,39 @@ export function homeAlertReplyLine(
   }
 }
 
+/** What an alert's page says about an answer given on it, beside where the alert stands. */
+export interface HomeAlertOutcome {
+  /** Whether the page still says where the alert stands (`statusLine`). */
+  statusShown: boolean;
+  /** What became of the answer given on this page, naming it as it showed; null when there is nothing to say. */
+  line: string | null;
+  /** Whether Send again is offered: the answer may not have arrived and can still be given. */
+  sendAgain: boolean;
+}
+
+/**
+ * What the page shows of an answer given on it. `offered` holds the answers the alert offered when it was given, as an
+ * answered alert offers none. A lost answer that can no longer be given (answered elsewhere, closed) says only where the
+ * alert stands. Once this page's answer was taken, “Someone has answered this” would read as somebody else's answer, so
+ * the page says only “You answered: …” until something newer happens to the alert (resolved, a newer update).
+ */
+export function homeAlertOutcome(
+  view: Pick<HomeAlertView, 'status' | 'answers'> | null,
+  state: HomeAlertReplyState,
+  offered: readonly { id: string; label: string }[],
+  o: HomeViewOptions = {},
+): HomeAlertOutcome {
+  const given = state.status === 'idle' ? undefined : offered.find((x) => x.id === state.action);
+  const sendAgain = state.status === 'lost' && (view?.answers.length ?? 0) > 0;
+  const line =
+    !given || state.status === 'sending' || (state.status === 'lost' && !sendAgain)
+      ? null
+      : homeAlertReplyLine(state, homeAlertAnswerLabel(given, o), o);
+  const ownAnswer = line !== null && state.status === 'answered';
+  const statusShown = !(ownAnswer && (view?.status === 'open' || view?.status === 'answered'));
+  return { statusShown, line, sendAgain };
+}
+
 /* Quiet hours ---------------------------------------------------------------------------------------------------- */
 
 /** The quiet hours offered when the person turns them on: ten at night until seven. */

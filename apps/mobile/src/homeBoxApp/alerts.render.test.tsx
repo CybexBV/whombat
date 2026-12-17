@@ -2,8 +2,8 @@
  * Incident alerts on the phone (Home API 2.30), light and dark, English and Dutch, against a stand-in Home box with an
  * invented home's answers: an alert opened by its ref shows what it said and its answers; one press sends one answer
  * and a lost one goes again only on Send again, as the same answer; what became of it names the answer in the phone's
- * language after the answered alert offers none, and only in the session it was given in; an older Home box is never
- * asked and nothing is
+ * language after the answered alert offers none, as the one line about it, and only in the session it was given in; a
+ * screen reader's focus lands on that line; an older Home box is never asked and nothing is
  * sent while the Home box can't be reached. Presence inputs ask yes or no and can't be allowed without sharing. Quiet
  * hours turn on with a window in this phone's time zone. A tap is handed only to the Home box it came from, opens once
  * in the session it was tapped in, and a late answer opens nothing after that session ends or the pages close.
@@ -29,6 +29,20 @@ import { holdHomePhoneTap, homePushRoute, takeHomePhoneTap } from './notify';
 import { HomePresenceInputsPart } from './PresenceInputsPart';
 import { useHomePhoneTaps } from './scope';
 
+// A screen reader that is on, and where it was asked to put its focus.
+const reader = vi.hoisted(() => ({ on: false, focused: [] as unknown[] }));
+vi.mock('react-native', async (original) => {
+  const native = await original<typeof import('react-native')>();
+  return {
+    ...native,
+    findNodeHandle: (node: unknown) => node ?? null,
+    AccessibilityInfo: {
+      ...native.AccessibilityInfo,
+      isScreenReaderEnabled: async () => reader.on,
+      setAccessibilityFocus: (node: unknown) => reader.focused.push(node),
+    },
+  };
+});
 vi.mock('../ui/haptics', () => ({ haptic: vi.fn() }));
 vi.mock('@react-navigation/native', () => ({ useIsFocused: () => true }));
 vi.mock('../ui/BrandMark', () => ({ BrandMark: () => null }));
@@ -157,7 +171,14 @@ function ThemeProbe() {
   return null;
 }
 
-async function draw(theme: Theme, page: ReactNode, here: HomeBoxHere, qc = makeHomeBoxQueryClient()) {
+async function draw(
+  theme: Theme,
+  page: ReactNode,
+  here: HomeBoxHere,
+  qc = makeHomeBoxQueryClient(),
+  /** A ref holds what was drawn, so a test can tell where a screen reader's focus went. */
+  refs = false,
+) {
   drawnIn.dark = null;
   const store = memoryStore({ [STORAGE_KEYS.theme]: theme });
   const tree = (at: HomeBoxHere) => (
@@ -168,7 +189,10 @@ async function draw(theme: Theme, page: ReactNode, here: HomeBoxHere, qc = makeH
       </HomeBoxHereContext.Provider>
     </ThemeProvider>
   );
-  const screen = await renderOnPhone(tree(here));
+  const screen = await renderOnPhone(
+    tree(here),
+    refs ? { nodeMock: (element) => ({ props: element.props }) } : {},
+  );
   await until(screen, () => drawnIn.dark === (theme === 'dark'));
   /** Draws the page again in another Home box state, as after its session changed. */
   const redraw = async (at: HomeBoxHere) => {
@@ -207,6 +231,8 @@ async function press(screen: Drawn, label: string) {
 
 beforeEach(() => {
   locale.current = 'en';
+  reader.on = false;
+  reader.focused.length = 0;
 });
 
 describe.each<Theme>(['light', 'dark'])('an alert on the phone, %s', (theme) => {
@@ -235,6 +261,11 @@ describe.each<Theme>(['light', 'dark'])('an alert on the phone, %s', (theme) => 
       const answered = screen.texts().join(' | ');
       expect(answered).toContain('Turn the heater on');
       expect(answered).not.toContain('heater_on');
+      // It is the one line about the answer: nothing says that somebody (else) answered.
+      expect(hasId(screen, 'home-alert-status')).toBe(false);
+      expect(answered).not.toContain(W.alert.status.answered);
+      // Without a screen reader nothing moves.
+      expect(reader.focused).toEqual([]);
     } finally {
       await screen.unmount();
     }
@@ -260,6 +291,44 @@ describe.each<Theme>(['light', 'dark'])('an alert on the phone, %s', (theme) => 
         { ref: REF, action: 'heater_on' },
         { ref: REF, action: 'heater_on' },
       ]);
+    } finally {
+      await screen.unmount();
+    }
+  });
+});
+
+describe('an alert answered with a screen reader', () => {
+  it('puts its focus on what became of the answer once it comes back', async () => {
+    reader.on = true;
+    const box = homeBox({
+      'notify.alert.open': (_i, n) =>
+        n === 1
+          ? { status: 'alert', alert: greenhouse() }
+          : { status: 'alert', alert: greenhouse({ actions: [], answered: true }) },
+      'notify.alert.reply': (_i, n) => {
+        if (n === 1) throw new Error('session dropped');
+        return ANSWERED;
+      },
+    });
+    const screen = await draw('dark', <HomeAlertPage alertRef={REF} />, hereOf(box.app), undefined, true);
+    try {
+      await until(screen, () => !!button(screen, 'Turn the heater on'));
+      await press(screen, 'Turn the heater on');
+      await until(screen, () => hasId(screen, 'home-alert-reply-lost'));
+      await vi.waitFor(() => expect(reader.focused).toHaveLength(1));
+      const lost = reader.focused[0] as { props: Record<string, unknown> };
+      expect(lost.props.testID).toBe('home-alert-outcome');
+      expect(lost.props.accessible).toBe(true);
+      // Heard where the focus lands; as a live region too, TalkBack would say it twice.
+      expect(lost.props.accessibilityLiveRegion).toBeUndefined();
+      // Send again stays a button of its own, next to the line.
+      expect(button(screen, W.alert.sendAgain)).toBeTruthy();
+      await press(screen, W.alert.sendAgain);
+      await until(screen, () => hasId(screen, 'home-alert-answered'));
+      await vi.waitFor(() => expect(reader.focused).toHaveLength(2));
+      expect((reader.focused[1] as { props: Record<string, unknown> }).props.testID).toBe(
+        'home-alert-outcome',
+      );
     } finally {
       await screen.unmount();
     }

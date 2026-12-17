@@ -25,6 +25,8 @@ const w = homeHouseholdWords('en');
 const W = homeBoxAppWords('en');
 const T = homeBoxWords('en');
 const BASE = homeBoxPath(FAKE_HOME_BOX.key);
+/** An alert opened from its notification: a page of its own, under none of the places. */
+const ALERT = `${BASE}/alerts/R3Ar5nL9iNPp8YhRj8fC_2`;
 // The living room's lights in the made-up home: a shared screen never names them.
 const LIGHT_NAMES = ['Reading lamp', 'Ceiling light', 'Desk lamp'];
 // What changes something on Home; a preview or a read sends none of these.
@@ -134,6 +136,16 @@ describe('Whombat Home on a Home box at 2.13', () => {
     await waitForEl('[data-household-tabs]');
     await waitFor(() => expect(current('[data-household-tab]')).toEqual(['rooms']));
     expect(current('[data-nav]')).toEqual(['rooms']);
+  });
+
+  it('marks no place current on an alert, in the sidebar or the phone tabs', async () => {
+    open('ready', ALERT, 'owner');
+    await waitForEl('[data-home-alert]');
+    await waitForEl('[data-household-tabs]');
+    expect(document.querySelectorAll('[data-nav]').length).toBeGreaterThan(0);
+    expect(
+      document.querySelectorAll('[data-nav][aria-current],[data-household-tab][aria-current]'),
+    ).toHaveLength(0);
   });
 
   it.each(['automations', 'automations/new', 'automations/hr_livingsunaaaaaaa'])(
@@ -391,6 +403,13 @@ describe('a Home box below 2.13', () => {
     expect(document.querySelector('[data-household-place]')).toBeNull();
     expect(document.querySelector('[data-household-tabs]')).toBeNull();
     first.unmount();
+
+    // An alert is none of its places either: Home isn't current there.
+    const alert = open(null, ALERT);
+    await waitForEl('[data-home-alert]');
+    expect(document.querySelectorAll('[data-nav]').length).toBeGreaterThan(0);
+    expect(document.querySelectorAll('[data-nav][aria-current]')).toHaveLength(0);
+    alert.unmount();
 
     // Routines has no page there: it goes to the start.
     const routines = open(null, `${BASE}/routines`);

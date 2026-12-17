@@ -1,4 +1,27 @@
-/* An incident alert opened from its notification: the home it came from, what it says and the answers it offers. */
+/*
+ * An incident alert opened from its notification: the home it came from, what it says and the answers it offers. The
+ * column is People's, but in rem, so the reader's text size reaches every word on it (the title too).
+ */
+
+.page {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 26px;
+  max-width: 880px;
+  padding: 28px 40px 48px;
+  font-size: 0.9375rem;
+  line-height: 1.45;
+}
+
+.title {
+  margin: 0;
+  font-size: 2.25rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.15;
+  overflow-wrap: break-word;
+}
 
 .from {
   margin: 0 0 6px;
@@ -34,4 +57,37 @@
   font-size: 0.8125rem;
   font-weight: 600;
   color: var(--mut);
+}
+
+/* What became of an answer: one block, so the focus can land on it once the pressed button is gone. */
+.outcome {
+  border-radius: var(--radius-card);
+}
+
+/* Where the page puts the focus (the answer's line, the title after Try again): a ring only when the keyboard led
+   there, as on the buttons. */
+.target:focus {
+  outline: 0;
+}
+
+.target:focus-visible {
+  outline: 3px solid var(--brand);
+  outline-offset: 3px;
+}
+
+@media (max-width: 720px) {
+  .page {
+    gap: 22px;
+    padding: 18px 16px 32px;
+  }
+
+  .title {
+    font-size: 1.75rem;
+  }
+}
+
+@media (max-width: 720px), (pointer: coarse) {
+  .page :is(button, a[href]) {
+    min-height: 44px;
+  }
 }

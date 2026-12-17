@@ -5,15 +5,25 @@
  * linked to them, in the Home box's Settings. The design references have no screen of their own for these, so the
  * screens are written to `tmp/visual/home-alerts/` to look at, and checked for width, 44px targets on the phone, focus
  * rings and names. Once answered, the alert offers no answers, and what became of the answer still names it as it
- * showed, in the page's language, never by its id. On a phone the household's tabs stay at the bottom of the window,
- * however short the page. The answers also work from the keyboard alone.
+ * showed, in the page's language, never by its id, as the one line about it (“You answered: …”, never also that
+ * someone answered). An alert is none of the household's places: neither the sidebar nor the tabs mark one current. On
+ * a phone the household's tabs stay at the bottom of the window, however short the page. The answers also work from
+ * the keyboard alone, and the focus lands on what became of the answer, with a ring.
+ *
+ * Where it goes wrong, each written to look at: an answer that got no reply and is sent again, one the Home box answered
+ * with an error, the Home box out of reach (before and after the alert opened), answers closed, an alert that isn't
+ * theirs here, and one that couldn't open until Try again. At twice the text size the alert's words grow and still fit
+ * a phone, also with Send again. The made-up Home box fails a call through its session, as the unit tests do.
  *
  * The demo owner already shares presence. Enable quiet hours in that session and review each input separately.
  */
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import type { Page } from '@playwright/test';
 import { fillWords, homeAlertsWords } from '@whombat/client/home-box-app';
+import { FROZEN_NOW } from '@whombat/visual-tools';
 import { expect, HEIGHT, OUT, openApp, settle, THEMES, type Theme, test } from './support/harness';
+import { expectTextGrows } from './support/largeText';
 
 const BOX = '12D3KooWQ9bS5mVd4yTtKX3hZJvnU6b1mRk8pEwzFq2cN7oAxGhL';
 const SHOTS = resolve(OUT, 'home-alerts');
@@ -21,7 +31,12 @@ const PHONE = 390;
 
 const CHECK_WINDOW = 'I’ll check';
 const ALERT = `/homebox/${BOX}/alerts/R3Ar5nL9iNPp8YhRj8fC_2`;
+/** A well-formed ref the made-up Home box never sent this person. */
+const OTHER_ALERT = `/homebox/${BOX}/alerts/T8kQw2ZxLmN4pRv6sYb1_9`;
+const ROOMS = `/homebox/${BOX}/rooms`;
 const SETTINGS = `/homebox/${BOX}/settings`;
+/** The window alert's answers close 30 minutes after it was sent, as the page opened. */
+const AFTER_CLOSE = new Date(FROZEN_NOW.getTime() + 31 * 60_000);
 
 const LANGS = ['en', 'nl'] as const;
 type Lang = (typeof LANGS)[number];
@@ -69,6 +84,95 @@ async function openAlert(page: Page, theme: Theme, lang: Lang, width = 1440) {
   await expect(page.locator('[data-home-alert]')).toHaveAttribute('data-home-alert-status', 'open');
   await page.locator('[data-home-alert-answers]').waitFor();
   await settle(page);
+}
+
+/** Goes to `path` inside the open app, as a tapped notification does, without loading the page again. */
+async function goTo(page: Page, path: string) {
+  await page.evaluate((to) => {
+    history.pushState({}, '', to);
+    dispatchEvent(new PopStateEvent('popstate', { state: history.state }));
+  }, path);
+}
+
+/**
+ * Opens Rooms first, so the made-up Home box can be changed (`before`) before the alert's page asks it anything, then
+ * goes to the alert.
+ */
+async function openAlertAfter(
+  page: Page,
+  view: { theme: Theme; lang: Lang; width: number },
+  before: () => Promise<void>,
+  path = ALERT,
+) {
+  await open(page, ROOMS, view.theme, view.lang, view.width);
+  await page.waitForFunction(() => {
+    const hub = window.__WHOMBAT__?.services.homeBoxes as unknown as {
+      app?: { connection: { state(): { phase: string } } };
+    } | null;
+    return hub?.app?.connection.state().phase === 'open';
+  });
+  await before();
+  await goTo(page, path);
+  await page.locator('[data-home-alert]').waitFor();
+}
+
+type Fault = 'dropped' | 'busy' | 'not_allowed';
+
+/**
+ * The made-up Home box's next `call` fails once: `dropped` as a session that lost the reply (it may have arrived),
+ * `busy` and `not_allowed` as the Home box's own error answers. The Home box's error is the one its session throws for
+ * input it can't read, so the page tells them apart as it does a real one.
+ */
+async function failNext(page: Page, call: 'notify.alert.open' | 'notify.alert.reply', fault: Fault) {
+  await page.evaluate(
+    async ({ call, fault }) => {
+      type Call = (name: string, input: unknown) => Promise<unknown>;
+      const hub = window.__WHOMBAT__?.services.homeBoxes as unknown as { app: { session: { call: Call } } };
+      const session = hub.app.session;
+      const real: Call = session.call.bind(session);
+      const HomeError = (await real('notify.alert.reply', {}).then(
+        () => null,
+        (error: unknown) => (error as object).constructor,
+      )) as (new (error: unknown) => Error) | null;
+      if (!HomeError) throw new Error('the made-up Home box took input it should refuse');
+      let armed = true;
+      session.call = async (name, input) => {
+        if (!armed || name !== call) return real(name, input);
+        armed = false;
+        if (fault === 'dropped') throw new Error('session dropped');
+        throw new HomeError(fault === 'busy' ? { code: 'busy' } : { code: 'not_allowed', need: 'owner' });
+      };
+    },
+    { call, fault },
+  );
+}
+
+/** Takes the made-up Home box out of reach. */
+async function unreachable(page: Page) {
+  await page.evaluate(() => {
+    const hub = window.__WHOMBAT__?.services.homeBoxes as unknown as {
+      app: { setReachable(on: boolean): void };
+    };
+    hub.app.setReachable(false);
+  });
+}
+
+/** An alert is none of the household's places: no link in the sidebar or the tabs says it is the current page. */
+async function noPlaceCurrent(page: Page) {
+  await expect(page.locator('[data-nav][aria-current], [data-household-tab][aria-current]')).toHaveCount(0);
+}
+
+/** The focus is on what became of the answer, with a ring when the keyboard led there. */
+async function focusOnOutcome(page: Page, ring: boolean) {
+  const outcome = page.locator('[data-home-alert-outcome]');
+  await expect(outcome).toBeFocused();
+  if (!ring) return;
+  const drawn = await outcome.evaluate((el) => {
+    const cs = getComputedStyle(el);
+    return { style: cs.outlineStyle, width: Number.parseFloat(cs.outlineWidth) };
+  });
+  expect(drawn.style, 'a ring around what became of the answer').not.toBe('none');
+  expect(drawn.width).toBeGreaterThanOrEqual(2);
 }
 
 async function shot(page: Page, name: string, at?: string) {
@@ -123,14 +227,16 @@ async function tabsAtBottom(page: Page, root?: string) {
 
 /**
  * Once answered the Home box offers no answers any more, and what became of the answer still names it as it showed:
- * the rule's own words, or acknowledge in the page's language. Never an answer's id.
+ * the rule's own words, or acknowledge in the page's language. Never an answer's id, and never also that someone
+ * answered: the answer given here is the one line about it.
  */
-async function answeredWith(page: Page, label: string) {
+async function answeredWith(page: Page, w: ReturnType<typeof wordsOf>, label: string) {
   const alert = page.locator('[data-home-alert]');
   await expect(alert).not.toHaveAttribute('data-home-alert-status', 'open');
   await expect(page.locator('[data-home-alert-answers]')).toHaveCount(0);
   await expect(page.locator('[data-household-notice="alert-reply-answered"]')).toContainText(label);
   await expect(alert).not.toContainText(/checking|acknowledge/i);
+  await expect(alert).not.toContainText(w.alert.status.answered);
 }
 
 /** The window alert answered with one of its answers, once: the answers go and what became of it shows. */
@@ -144,7 +250,8 @@ async function answerWindowAlert(
   await expect(answers).toBeVisible();
   await expect(answers.getByRole('button')).toHaveText([w.alert.acknowledge, CHECK_WINDOW]);
   await answers.getByRole('button', { name: answer, exact: true }).click();
-  await answeredWith(page, answer);
+  await answeredWith(page, w, answer);
+  await focusOnOutcome(page, false);
   await shot(page, `${name}-answered`, '[data-household-notice="alert-reply-answered"]');
 }
 
@@ -158,6 +265,7 @@ for (const theme of THEMES) {
         await openAlert(page, theme, lang);
         await expect(page.locator('[data-household-card="alert"]')).toContainText(w.alert.urgent);
         await expect(page.locator('[data-household-row="alert-status"]')).toContainText(w.alert.status.open);
+        await noPlaceCurrent(page);
         await shot(page, `alert-${theme}-${lang}`);
         await answerWindowAlert(page, w, `alert-${theme}-${lang}`);
         await fitsWidth(page, '[data-home-alert]', 'the alert');
@@ -169,6 +277,7 @@ for (const theme of THEMES) {
         await fitsWidth(page, '[data-home-alert]', 'the alert');
         await bigTargets(page, '[data-home-alert-answers]');
         await tabsAtBottom(page, '[data-home-alert]');
+        await noPlaceCurrent(page);
         await shot(page, `alert-phone-${theme}-${lang}`);
         // Acknowledged here, and the window checked on the wide screen and from the keyboard: both answers named.
         await answerWindowAlert(page, w, `alert-phone-${theme}-${lang}`, w.alert.acknowledge);
@@ -243,10 +352,175 @@ for (const view of KEYBOARD) {
       expect(ring.style).not.toBe('none');
       expect(ring.width).toBeGreaterThanOrEqual(2);
       await page.keyboard.press('Enter');
-      await answeredWith(page, CHECK_WINDOW);
-      await expect(page.locator('[data-household-said]')).toContainText(CHECK_WINDOW);
+      await answeredWith(page, w, CHECK_WINDOW);
+      // The pressed button went: the focus is on what became of the answer, heard there.
+      await focusOnOutcome(page, true);
       if (view.width === PHONE) await tabsAtBottom(page, '[data-home-alert]');
       await shot(page, `alert-keys-${view.width}-${view.theme}-${view.lang}`);
+    });
+  });
+}
+
+/** The failures on a desktop and a phone, in both languages and themes between them. */
+const FAILURES = [
+  { width: 1440, theme: 'light', lang: 'en' },
+  { width: PHONE, theme: 'dark', lang: 'nl' },
+  { width: PHONE, theme: 'light', lang: 'en' },
+  { width: 1440, theme: 'dark', lang: 'nl' },
+] as const satisfies readonly { width: number; theme: Theme; lang: Lang }[];
+
+const nameOf = (view: (typeof FAILURES)[number]) => `${view.width}-${view.theme}-${view.lang}`;
+
+/** The alert as it shows after a failure: it fits, its buttons are 44px targets on a phone, the tabs stay down. */
+async function stillFits(page: Page, view: (typeof FAILURES)[number], where: string) {
+  await fitsWidth(page, '[data-home-alert]', where);
+  if (view.width !== PHONE) return;
+  await bigTargets(page, '[data-home-alert]');
+  await tabsAtBottom(page);
+}
+
+for (const view of FAILURES) {
+  test.describe(`in a ${BROWSER[view.lang]} browser`, () => {
+    test.use({ locale: BROWSER[view.lang] });
+
+    test(`an answer that got no reply, sent again (${nameOf(view)})`, async ({ page }) => {
+      const w = wordsOf(view.lang);
+      await openAlert(page, view.theme, view.lang, view.width);
+      await failNext(page, 'notify.alert.reply', 'dropped');
+      await page.getByRole('button', { name: w.alert.acknowledge, exact: true }).click();
+      const lost = page.locator('[data-household-notice="alert-reply-lost"]');
+      await expect(lost).toBeVisible();
+      // The answers are still offered and say where the alert stands; the line says to send it again.
+      await expect(page.locator('[data-home-alert-answers]')).toBeVisible();
+      await expect(page.locator('[data-household-row="alert-status"]')).toContainText(w.alert.status.open);
+      await focusOnOutcome(page, false);
+      await stillFits(page, view, 'a lost answer');
+      await settle(page, 100);
+      await shot(page, `alert-lost-${nameOf(view)}`, '[data-home-alert-outcome]');
+      await lost.getByRole('button', { name: w.alert.sendAgain }).click();
+      await answeredWith(page, w, w.alert.acknowledge);
+      await focusOnOutcome(page, false);
+      await settle(page, 100);
+      await shot(page, `alert-lost-sent-${nameOf(view)}`, '[data-home-alert-outcome]');
+    });
+
+    test(`an answer the Home box answered with an error (${nameOf(view)})`, async ({ page }) => {
+      const w = wordsOf(view.lang);
+      await openAlert(page, view.theme, view.lang, view.width);
+      await failNext(page, 'notify.alert.reply', 'not_allowed');
+      await page.getByRole('button', { name: w.alert.acknowledge, exact: true }).click();
+      await expect(page.locator('[data-household-notice="alert-reply-failed"]')).toBeVisible();
+      // Nothing was taken: the answers are still offered, and Send again isn't (that is for a lost answer).
+      await expect(page.locator('[data-home-alert-answers] button')).toHaveCount(2);
+      await expect(page.getByRole('button', { name: w.alert.sendAgain })).toHaveCount(0);
+      await focusOnOutcome(page, false);
+      await stillFits(page, view, 'a failed answer');
+      await settle(page, 100);
+      await shot(page, `alert-failed-${nameOf(view)}`, '[data-home-alert-outcome]');
+    });
+
+    test(`while the Home box can't be reached (${nameOf(view)})`, async ({ page }) => {
+      const w = wordsOf(view.lang);
+      // Before it opened: it opens once the Home box is back.
+      await openAlertAfter(page, view, () => unreachable(page));
+      await expect(page.locator('[data-household-notice="alert-offline"]')).toBeVisible();
+      await expect(page.locator('[data-household-card="alert"]')).toHaveCount(0);
+      await stillFits(page, view, 'offline before it opened');
+      await settle(page, 100);
+      await shot(page, `alert-offline-unopened-${nameOf(view)}`);
+      // After it opened: it shows, and nothing can be answered.
+      await openAlert(page, view.theme, view.lang, view.width);
+      await unreachable(page);
+      await expect(page.locator('[data-household-notice="alert-offline"]')).toBeVisible();
+      const answers = page.locator('[data-home-alert-answers] button');
+      await expect(answers).toHaveCount(2);
+      for (const button of await answers.all()) await expect(button).toBeDisabled();
+      await expect(page.locator('[data-household-card="alert"]')).toContainText(w.alert.urgent);
+      await stillFits(page, view, 'offline after it opened');
+      await settle(page, 100);
+      await shot(page, `alert-offline-${nameOf(view)}`);
+    });
+
+    test(`answers closed, not theirs here, and opened on Try again (${nameOf(view)})`, async ({ page }) => {
+      const w = wordsOf(view.lang);
+      // Answers closed: where it stands and when, and nothing to press.
+      await openAlertAfter(page, view, () => page.clock.setFixedTime(AFTER_CLOSE));
+      await expect(page.locator('[data-home-alert]')).toHaveAttribute('data-home-alert-status', 'expired');
+      await expect(page.locator('[data-household-row="alert-status"]')).toContainText(w.alert.status.expired);
+      await expect(page.locator('[data-home-alert] button')).toHaveCount(0);
+      await noPlaceCurrent(page);
+      await stillFits(page, view, 'answers closed');
+      await settle(page, 100);
+      await shot(page, `alert-closed-${nameOf(view)}`);
+
+      // An alert the Home box doesn't have for them here.
+      await open(page, OTHER_ALERT, view.theme, view.lang, view.width);
+      await expect(page.locator('[data-household-card="alert-unknown"]')).toBeVisible();
+      await expect(page.locator('[data-household-card="alert-unknown"]')).toContainText(w.alert.unknownLine);
+      await stillFits(page, view, 'not theirs here');
+      await settle(page, 100);
+      await shot(page, `alert-unknown-${nameOf(view)}`);
+
+      // It couldn't open: Try again, from the keyboard, opens it and starts the focus at its title.
+      await openAlertAfter(page, view, () => failNext(page, 'notify.alert.open', 'busy'));
+      const failed = page.locator('[data-household-notice="alert-failed"]');
+      await expect(failed).toBeVisible();
+      await stillFits(page, view, 'it couldn’t open');
+      await settle(page, 100);
+      await shot(page, `alert-load-failed-${nameOf(view)}`);
+      await failed.getByRole('button', { name: w.alert.tryAgain }).focus();
+      await page.keyboard.press('Enter');
+      await expect(page.locator('[data-home-alert]')).toHaveAttribute('data-home-alert-status', 'open');
+      await expect(page.getByRole('heading', { level: 1 })).toBeFocused();
+      await settle(page, 100);
+      await shot(page, `alert-load-again-${nameOf(view)}`);
+    });
+  });
+}
+
+/** The alert's words, by what a person calls them. */
+const ALERT_GROWS = {
+  title: '[data-home-alert] h1',
+  home: '[data-home-alert] header p',
+  says: '[data-home-alert-says]',
+  'where it stands': '[data-household-row="alert-status"] strong',
+  'when answers close': '[data-household-row="alert-status"] small',
+  'Your answer': '[data-home-alert-answers] legend',
+  'an answer': '[data-home-alert-answers] button',
+};
+
+for (const theme of THEMES) {
+  const lang: Lang = theme === 'light' ? 'en' : 'nl';
+  test.describe(`in a ${BROWSER[lang]} browser`, () => {
+    test.use({ locale: BROWSER[lang] });
+
+    test(`an alert at twice the text size on a phone (${theme}, ${lang})`, async ({ page }) => {
+      const w = wordsOf(lang);
+      const where = `the alert, large text, ${theme}, ${lang}`;
+      await openAlert(page, theme, lang, PHONE);
+      const sizes = await expectTextGrows(page, ALERT_GROWS, where);
+      mkdirSync(SHOTS, { recursive: true });
+      writeFileSync(resolve(SHOTS, `alert-large-sizes-${theme}-${lang}.txt`), `${sizes.join('\n')}\n`);
+      await fitsWidth(page, '[data-home-alert]', where);
+      await bigTargets(page, '[data-home-alert-answers]');
+      await tabsAtBottom(page);
+      await shot(page, `alert-large-${theme}-${lang}`);
+      await shot(page, `alert-large-answers-${theme}-${lang}`, '[data-home-alert-answers]');
+      // An answer that got no reply: its line and Send again grow and fit too.
+      await failNext(page, 'notify.alert.reply', 'dropped');
+      await page.getByRole('button', { name: CHECK_WINDOW, exact: true }).click();
+      const lost = page.locator('[data-household-notice="alert-reply-lost"]');
+      await expect(lost).toBeVisible();
+      const line = await lost.evaluate((el) => Number.parseFloat(getComputedStyle(el).fontSize));
+      expect(line, 'the lost answer’s words at twice the text size').toBeGreaterThanOrEqual(28);
+      await fitsWidth(page, '[data-home-alert]', `${where}, lost`);
+      await bigTargets(page, '[data-home-alert-outcome]');
+      await tabsAtBottom(page);
+      await shot(page, `alert-large-lost-${theme}-${lang}`, '[data-home-alert-outcome]');
+      await lost.getByRole('button', { name: w.alert.sendAgain }).click();
+      await answeredWith(page, w, CHECK_WINDOW);
+      await fitsWidth(page, '[data-home-alert]', `${where}, answered`);
+      await shot(page, `alert-large-answered-${theme}-${lang}`, '[data-home-alert-outcome]');
     });
   });
 }

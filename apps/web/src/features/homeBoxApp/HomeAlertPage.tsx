@@ -6,16 +6,21 @@
  * The answers go away at their close by this browser's clock as well as the Home box's, and while the Home box can't be
  * reached nothing can be sent. An answer that got no reply waits for Send again, which sends the same answer for the
  * same alert; the Home box takes it once. What became of an answer names it as it showed, in the page's language, even
- * after the answered alert offers no answers any more. The page belongs to one Home box and one alert: another box's
- * page starts afresh and never answers this one.
+ * after the answered alert offers no answers any more, and once taken it is the one line about the answer: “You
+ * answered: …”, not also “Someone has answered this”. When an answer comes back the focus goes to that line (the
+ * pressed button is gone or was disabled), where it is heard; when the person moved the focus elsewhere meanwhile it
+ * stays there and the line is said instead. The page belongs to one Home box and one alert: another box's page starts
+ * afresh and never answers this one.
  */
 import { useParams } from '@tanstack/react-router';
 import {
   fillWords,
   type HomeAlertAnswer,
+  type HomeAlertReplyState,
   type HomeAlertView,
   type HomeOpenedAlert,
   homeAlertAnswerLabel,
+  homeAlertOutcome,
   homeAlertReplyLine,
   homeAlertsWords,
   homeAlertView,
@@ -25,7 +30,8 @@ import {
 } from '@whombat/client/home-box-app';
 import { useHomeAlert, useHomeAlertReply } from '@whombat/client/home-box-app/react';
 import { BellRing, CircleAlert, CircleCheck, Clock, Info, Siren, WifiOff } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { cx } from '../../components/cx';
 import { useWebI18n } from '../../i18n/provider';
 import { Announcer, Button, Card, Notice, Row, Tag, useAnnouncer } from '../homeBox/householdParts';
 import type { HomeBoxHere } from './context';
@@ -56,6 +62,9 @@ function useClosingClock(closesInMs: number | null): number {
   return now;
 }
 
+/** Where the focus goes once something on the page went: what became of an answer, or the alert's title. */
+type FocusTo = 'outcome' | 'title';
+
 export function HomeAlertScreen({ here, alertRef }: { here: HomeBoxHere; alertRef: string }) {
   const { tag } = useWebI18n();
   const w = useMemo(() => homeAlertsWords(tag).alert, [tag]);
@@ -70,6 +79,10 @@ export function HomeAlertScreen({ here, alertRef }: { here: HomeBoxHere; alertRe
   // The answers this alert offered when one was given here. Once answered the Home box offers none, yet what became of
   // the answer still names it. Only that reply reads them: a reply in another session starts idle and is given afresh.
   const [offered, setOffered] = useState<OpenedAlert['actions']>([]);
+  const [focusTo, setFocusTo] = useState<{ to: FocusTo; n: number } | null>(null);
+  const pageRef = useRef<HTMLDivElement>(null);
+  const titleRef = useRef<HTMLHeadingElement>(null);
+  const outcomeRef = useRef<HTMLDivElement>(null);
   const now = useClosingClock(closesInMs);
   const opened: HomeOpenedAlert | null =
     read.data?.status === 'alert' ? { box: here.box, ref: alertRef, alert: read.data.alert } : null;
@@ -77,30 +90,58 @@ export function HomeAlertScreen({ here, alertRef }: { here: HomeBoxHere; alertRe
     ? homeAlertView(opened.alert, { locale: tag, now: new Date(now) })
     : null;
   useEffect(() => setClosesInMs(view?.closesInMs ?? null), [view?.closesInMs]);
+  // After the page drew what happened: the line about the answer, else (an answer that can no longer be given) the
+  // title, from which the alert reads in order.
+  useEffect(() => {
+    if (!focusTo) return;
+    (focusTo.to === 'outcome' ? (outcomeRef.current ?? titleRef.current) : titleRef.current)?.focus();
+  }, [focusTo]);
+  const focusSoon = (to: FocusTo) => setFocusTo((was) => ({ to, n: (was?.n ?? 0) + 1 }));
+  /** Whether the focus is still on this alert, or went nowhere because the pressed button went or was disabled. */
+  const focusHere = () => {
+    const at = document.activeElement;
+    return !at || at === document.body || !!pageRef.current?.contains(at);
+  };
 
   const st = reply.state;
-  const given = st.status === 'idle' ? undefined : offered.find((x) => x.id === st.action);
-  // A lost answer that can no longer be given (answered elsewhere, closed) says only where the alert stands.
-  const lostShown = st.status === 'lost' && (view?.answers.length ?? 0) > 0;
-  const replyLine =
-    !given || st.status === 'sending' || (st.status === 'lost' && !lostShown)
-      ? null
-      : homeAlertReplyLine(st, homeAlertAnswerLabel(given, { locale: tag }), { locale: tag });
+  const outcome = homeAlertOutcome(view, st, offered, { locale: tag });
+  /** What came back for an answer is heard where the focus lands, or said when the person is elsewhere. */
+  const settled = (done: HomeAlertReplyState, actions: OpenedAlert['actions']) => {
+    if (done.status === 'idle' || done.status === 'sending') return;
+    if (focusHere()) return focusSoon('outcome');
+    const given = actions.find((x) => x.id === done.action);
+    const line = given
+      ? homeAlertReplyLine(done, homeAlertAnswerLabel(given, { locale: tag }), { locale: tag })
+      : null;
+    if (line) say(line);
+  };
   const answer = async (x: HomeAlertAnswer) => {
     if (!opened) return;
-    setOffered(opened.alert.actions);
-    const done = await reply.send(opened, x.id);
-    const line = homeAlertReplyLine(done, x.label, { locale: tag });
-    if (line && done.status !== 'idle') say(line);
+    const actions = opened.alert.actions;
+    setOffered(actions);
+    settled(await reply.send(opened, x.id), actions);
+  };
+  const sendAgain = async () => settled(await reply.retry(opened), offered);
+  const tryAgain = async () => {
+    const out = await read.refetch();
+    // The notice with Try again goes once the alert reads: the focus starts again at its title.
+    if (out.isSuccess && focusHere()) focusSoon('title');
   };
   const canAnswer = connected && !reply.sending;
 
   return (
     <div className={s.scroll}>
-      <div className={s.page} data-home-alert="" data-home-alert-status={view?.status ?? 'none'}>
+      <div
+        ref={pageRef}
+        className={a.page}
+        data-home-alert=""
+        data-home-alert-status={view?.status ?? 'none'}
+      >
         <header>
           <p className={a.from}>{home}</p>
-          <h1 className={s.title}>{view?.title ?? w.title}</h1>
+          <h1 ref={titleRef} tabIndex={-1} className={cx(a.title, a.target)}>
+            {view?.title ?? w.title}
+          </h1>
         </header>
         {older ? (
           <Notice icon={Info} data="alert-older" role="status">
@@ -124,12 +165,14 @@ export function HomeAlertScreen({ here, alertRef }: { here: HomeBoxHere; alertRe
             <p className={a.says} data-home-alert-says="">
               {view.says}
             </p>
-            <Row
-              icon={view.status === 'open' ? BellRing : view.status === 'resolved' ? CircleCheck : Clock}
-              title={view.statusLine}
-              detail={view.closes ?? undefined}
-              data="alert-status"
-            />
+            {outcome.statusShown ? (
+              <Row
+                icon={view.status === 'open' ? BellRing : view.status === 'resolved' ? CircleCheck : Clock}
+                title={view.statusLine}
+                detail={view.closes ?? undefined}
+                data="alert-status"
+              />
+            ) : null}
             {view.answers.length > 0 ? (
               <fieldset className={a.answers} data-home-alert-answers="">
                 <legend className={a.legend}>{w.answers}</legend>
@@ -145,20 +188,27 @@ export function HomeAlertScreen({ here, alertRef }: { here: HomeBoxHere; alertRe
                 ))}
               </fieldset>
             ) : null}
-            {replyLine ? (
-              <Notice
-                icon={st.status === 'answered' ? CircleCheck : st.status === 'lost' ? Siren : CircleAlert}
-                data={`alert-reply-${st.status}`}
-                action={
-                  lostShown ? (
-                    <Button onClick={() => void reply.retry(opened)} disabled={!canAnswer}>
-                      {w.sendAgain}
-                    </Button>
-                  ) : undefined
-                }
+            {outcome.line ? (
+              <div
+                ref={outcomeRef}
+                tabIndex={-1}
+                className={cx(a.outcome, a.target)}
+                data-home-alert-outcome=""
               >
-                {replyLine}
-              </Notice>
+                <Notice
+                  icon={st.status === 'answered' ? CircleCheck : st.status === 'lost' ? Siren : CircleAlert}
+                  data={`alert-reply-${st.status}`}
+                  action={
+                    outcome.sendAgain ? (
+                      <Button onClick={() => void sendAgain()} disabled={!canAnswer}>
+                        {w.sendAgain}
+                      </Button>
+                    ) : undefined
+                  }
+                >
+                  {outcome.line}
+                </Notice>
+              </div>
             ) : null}
           </Card>
         ) : read.isError ? (
@@ -167,7 +217,7 @@ export function HomeAlertScreen({ here, alertRef }: { here: HomeBoxHere; alertRe
             data="alert-failed"
             role="alert"
             action={
-              <Button onClick={() => void read.refetch()} disabled={!connected}>
+              <Button onClick={() => void tryAgain()} disabled={!connected}>
                 {w.tryAgain}
               </Button>
             }

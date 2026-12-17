@@ -3,8 +3,9 @@
  * Incident alerts on the web (Home API 2.30), against a stand-in Home box that answers with the contract's own
  * examples: an alert opened by its ref shows what it said, whether it is urgent and its answers until they close; one
  * press sends one answer and a lost one goes again only on Send again; what became of it names the answer in the page's
- * language after the answered alert offers none, and only in the session it was given in; a refusal says why; an alert
- * past its close, one
+ * language after the answered alert offers none, as the one line about it, and only in the session it was given in; the
+ * focus goes to that line, or stays where the person moved it and the line is said; a refusal says why; an alert past
+ * its close, one
  * for nobody here, an older Home box and a closed session each send nothing. Quiet hours turn on with a window in this
  * browser's time zone, are checked before they go and name a zone the Home box doesn't know. Presence inputs ask yes
  * or no, can't be allowed without sharing, and read again after a refusal. A tapped alert opens once in the session
@@ -181,6 +182,58 @@ describe('an alert opened on the web', () => {
     const done = await found('[data-household-notice="alert-reply-answered"]');
     expect(done.textContent).toContain('Close the valve');
     expect(page().textContent).not.toContain('close_valve');
+    // It is the one line about the answer: nothing says that somebody (else) answered.
+    expect(page().querySelector('[data-household-row="alert-status"]')).toBeNull();
+    expect(page().textContent).not.toContain(W.alert.status.answered);
+  });
+
+  it('puts the focus on what became of the answer once the pressed button goes', async () => {
+    const box = homeBox({
+      'notify.alert.open': (_i, n) =>
+        n === 1
+          ? { status: 'alert', alert: cellar() }
+          : { status: 'alert', alert: cellar({ actions: [], answered: true }) },
+      'notify.alert.reply': () => ANSWERED,
+    });
+    show(<HomeAlertScreen here={hereOf(box.app)} alertRef={REF} />);
+    const pressed = await waitFor(() => screen.getByRole('button', { name: 'Close the valve' }));
+    pressed.focus();
+    fireEvent.click(pressed);
+    await waitFor(() => expect(page().dataset.homeAlertStatus).toBe('answered'));
+    const outcome = await found('[data-home-alert-outcome]');
+    await waitFor(() => expect(document.activeElement).toBe(outcome));
+    expect(outcome.textContent).toContain('Close the valve');
+    // Heard where the focus landed, so not said once more.
+    expect(document.querySelector('[data-household-said]')?.textContent).toBe('');
+  });
+
+  it('leaves the focus where the person moved it meanwhile, and says what became of the answer', async () => {
+    let reply: (out: unknown) => void = () => {};
+    const box = homeBox({
+      'notify.alert.open': () => ({ status: 'alert', alert: cellar() }),
+      'notify.alert.reply': () =>
+        new Promise((resolve) => {
+          reply = resolve;
+        }),
+    });
+    show(
+      <>
+        <button type="button">Elsewhere</button>
+        <HomeAlertScreen here={hereOf(box.app)} alertRef={REF} />
+      </>,
+    );
+    const pressed = await waitFor(() => screen.getByRole('button', { name: 'Close the valve' }));
+    pressed.focus();
+    fireEvent.click(pressed);
+    await waitFor(() => expect(box.of('notify.alert.reply')).toHaveLength(1));
+    const elsewhere = screen.getByRole('button', { name: 'Elsewhere' });
+    elsewhere.focus();
+    await act(async () => reply(ANSWERED));
+    await found('[data-home-alert-outcome]');
+    await waitFor(() =>
+      expect(document.querySelector('[data-household-said]')?.textContent).toContain('Close the valve'),
+    );
+    expect(document.activeElement).toBe(elsewhere);
   });
 
   it('names an answer only in the session it was given in', async () => {
@@ -233,9 +286,17 @@ describe('an alert opened on the web', () => {
     fireEvent.click(await waitFor(() => screen.getByRole('button', { name: 'Close the valve' })));
     const lost = await found('[data-household-notice="alert-reply-lost"]');
     expect(box.of('notify.alert.reply')).toHaveLength(1);
-    fireEvent.click(within(lost).getByRole('button', { name: W.alert.sendAgain }));
+    // The focus is on the line that says so, with Send again next to it.
+    const outcome = await found('[data-home-alert-outcome]');
+    await waitFor(() => expect(document.activeElement).toBe(outcome));
+    const again = within(lost).getByRole('button', { name: W.alert.sendAgain });
+    again.focus();
+    fireEvent.click(again);
     const done = await found('[data-household-notice="alert-reply-answered"]');
     expect(done.textContent).toContain('Close the valve');
+    await waitFor(() =>
+      expect(document.activeElement).toBe(document.querySelector('[data-home-alert-outcome]')),
+    );
     expect(box.of('notify.alert.reply').map((s) => s.input)).toEqual([
       { ref: REF, action: 'close_valve' },
       { ref: REF, action: 'close_valve' },
@@ -252,6 +313,24 @@ describe('an alert opened on the web', () => {
     const refused = await found('[data-household-notice="alert-reply-refused"]');
     expect(refused.textContent).toBe(W.alert.refused.already_answered);
     await waitFor(() => expect(box.of('notify.alert.open')).toHaveLength(2));
+  });
+
+  it('opens on Try again after it couldn’t, with the focus on its title', async () => {
+    const box = homeBox({
+      'notify.alert.open': (_i, n) => {
+        if (n === 1) throw new HomeBoxV2Error({ code: 'busy' } as never);
+        return { status: 'alert', alert: cellar() };
+      },
+    });
+    show(<HomeAlertScreen here={hereOf(box.app)} alertRef={REF} />);
+    const failed = await found('[data-household-notice="alert-failed"]');
+    const tryAgain = within(failed).getByRole('button', { name: W.alert.tryAgain });
+    tryAgain.focus();
+    fireEvent.click(tryAgain);
+    await found('[data-household-card="alert"]');
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole('heading', { level: 1, name: cellar().title })),
+    );
   });
 
   it('offers no answer once it closed by this browser’s clock', async () => {
