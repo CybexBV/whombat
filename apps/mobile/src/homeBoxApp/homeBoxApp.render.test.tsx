@@ -443,7 +443,10 @@ describe('Whombat Home on the phone', () => {
     const calls = vi.spyOn(target.app, 'call');
     const replacement = await settings(target);
     await replacement.button(b.restore).press();
-    const archive = replacement.buttons().find((item) => item.label.includes(' · '));
+    // Settings also has alarm actions such as “Change · House”. Choose the newest of the three backups.
+    const archives = replacement.buttons().filter((item) => item.label.endsWith(' · 214 MB'));
+    expect(archives).toHaveLength(3);
+    const archive = archives[0];
     if (!archive) throw new Error('missing backup');
     await archive.press();
     await replacement.button(w.pick).press();

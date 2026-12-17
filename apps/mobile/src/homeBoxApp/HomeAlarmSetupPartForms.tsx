@@ -31,7 +31,7 @@ import { tint } from '../ui/glanceColors';
 import { TriangleAlert, Unplug } from '../ui/icons';
 import { Button } from '../ui/primitives';
 import type { HomeAlarmPlace } from './alarmHere';
-import { Pill, Tick } from './MigrateLedger';
+import { Pill, Tick } from './HomeChoices';
 import { MoveChip } from './migrateParts';
 
 type O = { locale: string };

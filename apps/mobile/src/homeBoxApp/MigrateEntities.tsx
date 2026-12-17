@@ -59,7 +59,7 @@ import {
 } from '../ui/icons';
 import { Button } from '../ui/primitives';
 import { Touchable } from '../ui/Touchable';
-import { Pill, Tick } from './MigrateLedger';
+import { Pill, Tick } from './HomeChoices';
 import type { MoveCtx } from './migrateFrame';
 import { MoveChip } from './migrateParts';
 

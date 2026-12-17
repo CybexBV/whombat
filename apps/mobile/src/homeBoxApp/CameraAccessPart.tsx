@@ -41,8 +41,8 @@ import { tint } from '../ui/glanceColors';
 import { ShieldCheck, TriangleAlert } from '../ui/icons';
 import { Button } from '../ui/primitives';
 import { type HomeCamerasPlace, useHomeCamerasPlace } from './camerasHere';
+import { Pill, Tick } from './HomeChoices';
 import type { HomeBoxHere } from './here';
-import { Pill, Tick } from './MigrateLedger';
 import { MoveChip } from './migrateParts';
 
 type O = { locale: string };

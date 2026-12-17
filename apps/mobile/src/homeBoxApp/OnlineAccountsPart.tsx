@@ -60,8 +60,8 @@ import {
 import { Button } from '../ui/primitives';
 import { switchColors } from '../ui/switchColors';
 import { useHomeCamerasPlace } from './camerasHere';
+import { Pill, Tick } from './HomeChoices';
 import type { HomeBoxHere } from './here';
-import { Pill, Tick } from './MigrateLedger';
 import { MoveChip } from './migrateParts';
 
 type O = { locale: string };

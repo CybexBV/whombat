@@ -38,7 +38,7 @@ import {
   Reading,
   WholeField,
 } from './HomeAlarmSetupPartForms';
-import { Pill, Tick } from './MigrateLedger';
+import { Pill, Tick } from './HomeChoices';
 
 type O = { locale: string };
 

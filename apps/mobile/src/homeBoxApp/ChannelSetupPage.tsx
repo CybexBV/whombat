@@ -46,8 +46,8 @@ import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
 import { Cable, ChevronDown, ChevronUp } from '../ui/icons';
 import { Touchable } from '../ui/Touchable';
+import { Pill } from './HomeChoices';
 import { useHomeBoxScope } from './here';
-import { Pill } from './MigrateLedger';
 import { MoveChip } from './migrateParts';
 import { PushSetup } from './PushSetupParts';
 import {

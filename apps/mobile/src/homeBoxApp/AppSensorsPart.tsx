@@ -46,8 +46,8 @@ import { tint } from '../ui/glanceColors';
 import { ShieldCheck, Smartphone, TriangleAlert } from '../ui/icons';
 import { Button } from '../ui/primitives';
 import { homeVersionOf, useAppInFront, useHalfMinuteClock } from './appSensorsHere';
+import { Pill, Tick } from './HomeChoices';
 import type { HomeBoxHere } from './here';
-import { Pill, Tick } from './MigrateLedger';
 import { MoveChip } from './migrateParts';
 
 type Words = ReturnType<typeof homeAppSensorsWords>;

@@ -68,8 +68,8 @@ import {
   WholeField,
   ZoneForm,
 } from './HomeAlarmSetupPartForms';
+import { Pill, Tick } from './HomeChoices';
 import type { HomeBoxHere } from './here';
-import { Pill, Tick } from './MigrateLedger';
 import { MoveChip } from './migrateParts';
 
 type O = { locale: string };
