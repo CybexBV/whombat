@@ -3,7 +3,7 @@
  *
  * Security and privacy invariants enforced here:
  * - No dynamic third-party downloads: callers supply `serverBytes` (or load from same-origin
- *   `/scrcpy/scrcpy-server-v3.3.4`), verified by SHA-256 before pushing to the device.
+ *   bundled asset), verified by SHA-256 before pushing to the device.
  * - `audio: false`, `clipboardAutosync: false`, `stayAwake: false`, `cleanup: true`, and
  *   `tunnelForward: true` are hardcoded and cannot be overridden.
  * - No screen recording, snapshots, clipboard forwarding, or PIN/keyguard bypasses exist.
@@ -33,7 +33,7 @@ import {
 
 export const SCRCPY_SERVER_VERSION = '3.3.4';
 export const SCRCPY_SERVER_SHA256 = '8588238c9a5a00aa542906b6ec7e6d5541d9ffb9b5d0f6e1bc0e365e2303079e';
-export const SCRCPY_SERVER_ASSET_PATH = '/scrcpy/scrcpy-server-v3.3.4';
+export const SCRCPY_SERVER_ASSET_PATH = new URL('../vendor/scrcpy/server-3.3.4.bin', import.meta.url).href;
 export const SCRCPY_DEVICE_SERVER_PATH = '/data/local/tmp/scrcpy-server.jar';
 export const SCRCPY_MAX_SERVER_BYTES = 2 * 1024 * 1024;
 export const DEFAULT_SCRCPY_START_TIMEOUT_MS = 15_000;
@@ -106,9 +106,6 @@ export interface StartPixelScreenOptions {
   readonly canvas: HTMLCanvasElement;
   /** Caller-supplied `scrcpy-server` binary bytes (verified by SHA-256 before pushing to device). */
   readonly serverBytes: Uint8Array;
-  readonly serverVersion?: string;
-  readonly serverSha256?: string;
-  readonly deviceServerPath?: string;
   /** Enable touch/scroll/key input control (default true). */
   readonly control?: boolean;
   /** Wake the display on start to show the lock screen if off; never unlocks keyguard (default true). */
@@ -192,7 +189,8 @@ export async function verifyScrcpyServerBytes(
   }
 
   const cryptoImpl = assertSecureCryptoContext(options.env);
-  const digestBuffer = await cryptoImpl.subtle.digest('SHA-256', copyToArrayBuffer(bytes));
+  const snapshot = copyToArrayBuffer(bytes);
+  const digestBuffer = await cryptoImpl.subtle.digest('SHA-256', snapshot);
   const actual = formatLowerHex(new Uint8Array(digestBuffer));
   if (actual !== expected) {
     throw new PixelTransportError(
@@ -200,7 +198,7 @@ export async function verifyScrcpyServerBytes(
       `scrcpy-server SHA-256 mismatch (expected ${expected.slice(0, 12)}..., got ${actual.slice(0, 12)}...).`,
     );
   }
-  return { bytes, sha256: actual };
+  return { bytes: new Uint8Array(snapshot), sha256: actual };
 }
 
 /**
@@ -635,14 +633,13 @@ export async function startPixelScreen(
 
   options.onStateChange?.('starting');
 
-  await verifyScrcpyServerBytes(options.serverBytes, {
-    expectedSha256: options.serverSha256,
+  const verified = await verifyScrcpyServerBytes(options.serverBytes, {
     env: options.env,
   });
 
   const startTimeoutMs = options.startTimeoutMs ?? DEFAULT_SCRCPY_START_TIMEOUT_MS;
-  const deviceServerPath = options.deviceServerPath ?? SCRCPY_DEVICE_SERVER_PATH;
-  const serverVersion = options.serverVersion ?? SCRCPY_SERVER_VERSION;
+  const deviceServerPath = SCRCPY_DEVICE_SERVER_PATH;
+  const serverVersion = SCRCPY_SERVER_VERSION;
   const runtime = options.runtime ?? defaultScrcpyRuntime;
 
   const maxSize = options.maxSize === 0 ? 0 : clampInt(options.maxSize ?? DEFAULT_SCRCPY_MAX_SIZE, 320, 2560);
@@ -700,7 +697,7 @@ export async function startPixelScreen(
 
   try {
     await Promise.race([
-      runtime.pushServer(adbSession.adb, bytesToChunkedStream(options.serverBytes), deviceServerPath),
+      runtime.pushServer(adbSession.adb, bytesToChunkedStream(verified.bytes), deviceServerPath),
       startGate,
     ]);
 

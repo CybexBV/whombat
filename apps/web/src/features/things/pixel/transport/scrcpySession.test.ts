@@ -1,4 +1,6 @@
 import { webcrypto } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { AdbScrcpyExitedError, type AdbScrcpyOptions3_3_3 } from '@yume-chan/adb-scrcpy';
 import { type ScrcpyMediaStreamPacket, ScrcpyVideoCodecId } from '@yume-chan/scrcpy';
 import { ReadableStream } from '@yume-chan/stream-extra';
@@ -102,6 +104,13 @@ function makeFakeAdbSession() {
   return session;
 }
 
+async function bundledServer() {
+  const file = await readFile(
+    join(import.meta.dirname, '../vendor/scrcpy', `server-${SCRCPY_SERVER_VERSION}.bin`),
+  );
+  return Uint8Array.from(file);
+}
+
 describe('scrcpy-server verification and same-origin loader', () => {
   it('verifies SHA-256 and refuses cross-origin URLs, hash mismatches, and oversized assets', async () => {
     const env = makeFakeWebCodecsEnv();
@@ -150,8 +159,7 @@ describe('startPixelScreen', () => {
     const env = makeFakeWebCodecsEnv();
     const { canvas, drawImage, clearRect } = makeCanvas();
     const adbSession = makeFakeAdbSession();
-    const fakeServerBytes = new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8]);
-    const fakeSha = await sha256Hex(fakeServerBytes);
+    const serverBytes = await bundledServer();
 
     let capturedOptions: AdbScrcpyOptions3_3_3<true> | null = null;
     let pushedBytes = 0;
@@ -238,8 +246,8 @@ describe('startPixelScreen', () => {
     const states: string[] = [];
     const screen = await startPixelScreen(adbSession as unknown as PixelAdbSession, {
       canvas,
-      serverBytes: fakeServerBytes,
-      serverSha256: fakeSha,
+      serverBytes,
+
       env,
       runtime,
       onStateChange: (s) => states.push(s),
@@ -252,7 +260,7 @@ describe('startPixelScreen', () => {
       },
     });
 
-    expect(pushedBytes).toBe(fakeServerBytes.byteLength);
+    expect(pushedBytes).toBe(serverBytes.byteLength);
     if (!capturedOptions) throw new Error('expected capturedOptions');
     const opts: AdbScrcpyOptions3_3_3<true> = capturedOptions;
     expect(opts.version).toBe(SCRCPY_SERVER_VERSION);
@@ -287,15 +295,15 @@ describe('startPixelScreen', () => {
     const env = makeFakeWebCodecsEnv();
     const { canvas } = makeCanvas();
     const adbSession = makeFakeAdbSession();
-    const fakeServerBytes = new Uint8Array([9, 8, 7, 6]);
-    const fakeSha = await sha256Hex(fakeServerBytes);
+    const serverBytes = await bundledServer();
+    const tampered = serverBytes.slice();
+    tampered[0] = 0;
 
     const pushSpy = vi.fn(async () => {});
     await expect(
       startPixelScreen(adbSession as unknown as PixelAdbSession, {
         canvas,
-        serverBytes: fakeServerBytes,
-        serverSha256: 'f'.repeat(64),
+        serverBytes: tampered,
         env,
         runtime: { pushServer: pushSpy, start: vi.fn() },
       }),
@@ -306,8 +314,8 @@ describe('startPixelScreen', () => {
     await expect(
       startPixelScreen(adbSession as unknown as PixelAdbSession, {
         canvas,
-        serverBytes: fakeServerBytes,
-        serverSha256: fakeSha,
+        serverBytes,
+
         env,
         runtime: {
           pushServer: async () => {},
@@ -322,8 +330,8 @@ describe('startPixelScreen', () => {
     await expect(
       startPixelScreen(adbSession as unknown as PixelAdbSession, {
         canvas,
-        serverBytes: fakeServerBytes,
-        serverSha256: fakeSha,
+        serverBytes,
+
         startTimeoutMs: 30,
         env,
         runtime: {
