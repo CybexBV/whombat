@@ -11,11 +11,12 @@
  * themes, the players card is drawn as Around the house is, and focus goes to the sheet's title, to an “Ask me”
  * question's yes, and back to the row that opened the sheet. Every state is also saved to `tmp/visual/home-media/`.
  */
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import type { Locator, Page } from '@playwright/test';
 import { homeMediaWords } from '@whombat/client/home-box';
 import { expect, OUT, settle, THEMES, type Theme, test } from './support/harness';
+import { expectTextGrows, type TextPicks } from './support/largeText';
 
 const SHOTS = resolve(OUT, 'home-media');
 mkdirSync(SHOTS, { recursive: true });
@@ -300,6 +301,40 @@ test('at twice the text size everything still fits on a phone', async ({ page })
     await shot(page, `rule-large-${theme}`);
   }
 });
+
+/**
+ * An automation's player review at twice the text size: its card head, steps, grant and form are drawn by Home's shared
+ * card, note and button pieces, which must grow with the reader's text as the players' own words do.
+ */
+const REVIEW_GROWS: TextPicks = {
+  "the card's title": `${REVIEW} h3`,
+  'the line under it': `${REVIEW} h3 + small`,
+  'Read again': '[data-home-media-again]',
+  "a step's place": `${REVIEW} [data-home-media-step] > span:first-child`,
+  "a step's action": `${REVIEW} [data-home-media-step] > span:nth-child(2)`,
+  'what the steps reach': `${REVIEW} [data-home-media-steps] + p`,
+  "the grant's state": '[data-home-media-grant] > span',
+  'how long': '[data-home-media-days] legend',
+  'a length': '[data-home-media-days] label > span',
+  'the grant note': '[data-home-media-days] p',
+  Grant: '[data-home-media-grant-send]',
+  Revoke: '[data-home-media-revoke]',
+};
+
+for (const lang of LANGS) {
+  test(`an automation's players review grows with the reader's text size and still fits a phone (${lang})`, async ({
+    page,
+  }) => {
+    for (const theme of THEMES) {
+      const where = `review, large text, ${theme}, ${lang}`;
+      await openHarness(page, 'rule', theme, lang, 390);
+      const sizes = await expectTextGrows(page, REVIEW_GROWS, where);
+      writeFileSync(resolve(SHOTS, `rule-large-text-sizes-${theme}-${lang}.txt`), `${sizes.join('\n')}\n`);
+      expectClean(await inspect(page, REVIEW, true), where);
+      await shot(page, `rule-grown-${theme}-${lang}`);
+    }
+  });
+}
 
 test('through a Whombat it still sends once, away nothing is asked, and 2.34 shows no players', async ({
   page,

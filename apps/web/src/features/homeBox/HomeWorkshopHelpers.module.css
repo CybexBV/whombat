@@ -24,7 +24,7 @@
   border-radius: var(--radius-card);
   background: var(--sf);
   color: var(--ink2);
-  font-size: 14px;
+  font-size: 0.875rem;
   line-height: 1.45;
 }
 
@@ -50,7 +50,7 @@
 .barText small {
   display: block;
   color: var(--mut);
-  font-size: 12.5px;
+  font-size: 0.78125rem;
 }
 
 .close {
@@ -83,7 +83,7 @@
   gap: 8px;
   margin: 0;
   color: var(--ink2);
-  font-size: 14px;
+  font-size: 0.875rem;
   line-height: 1.5;
 }
 
@@ -122,7 +122,7 @@
 }
 
 .used {
-  font-size: 12.5px;
+  font-size: 0.78125rem;
 }
 
 .now {
@@ -134,7 +134,7 @@
 
 /* A short reading stays on one line; a line of text wraps in its own column instead of squeezing the name. */
 .reading {
-  font: 500 14px var(--font-mono);
+  font: 500 0.875rem var(--font-mono);
   font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
 }
@@ -170,12 +170,12 @@
 }
 
 .handInput {
-  height: 32px;
+  min-height: 32px;
   width: 128px;
 }
 
 .handText {
-  height: 32px;
+  min-height: 32px;
   width: 220px;
 }
 
@@ -209,7 +209,7 @@
 .confirm p {
   margin: 0;
   color: var(--ink);
-  font-size: 14px;
+  font-size: 0.875rem;
   line-height: 1.5;
 }
 
@@ -244,7 +244,7 @@
 
 .formTitle {
   margin: 0;
-  font-size: 15px;
+  font-size: 0.9375rem;
   font-weight: 600;
 }
 
@@ -261,7 +261,7 @@
 .formKind {
   margin: 0;
   color: var(--ink2);
-  font-size: 13.5px;
+  font-size: 0.84375rem;
   line-height: 1.5;
 }
 
@@ -309,7 +309,7 @@
 
 .kind small {
   color: var(--mut);
-  font-size: 12.5px;
+  font-size: 0.78125rem;
   line-height: 1.4;
 }
 
@@ -324,7 +324,7 @@
 }
 
 .kindName {
-  font-size: 14px;
+  font-size: 0.875rem;
   font-weight: 600;
 }
 
@@ -365,7 +365,7 @@
   align-items: center;
   gap: 8px;
   color: var(--ink2);
-  font-size: 13px;
+  font-size: 0.8125rem;
   font-weight: 600;
 }
 
@@ -386,7 +386,7 @@
   gap: 7px;
   margin-left: auto;
   color: var(--ink2);
-  font-size: 13px;
+  font-size: 0.8125rem;
   white-space: nowrap;
 }
 
@@ -403,7 +403,7 @@
   padding: 0;
   list-style: none;
   color: var(--ink);
-  font-size: 14px;
+  font-size: 0.875rem;
   line-height: 1.45;
 }
 
@@ -413,8 +413,8 @@
   border: 1px solid var(--line2);
   border-radius: var(--radius-pill);
   color: var(--mut);
-  font-size: 12px;
-  line-height: 20px;
+  font-size: 0.75rem;
+  line-height: 1.25rem;
 }
 
 .tagOn {
@@ -468,7 +468,7 @@
 
 .summaryAt {
   color: var(--mut);
-  font-size: 12.5px;
+  font-size: 0.78125rem;
 }
 
 .outcomeChip {
@@ -487,7 +487,7 @@
 .why {
   margin: 0;
   color: var(--ink2);
-  font-size: 14px;
+  font-size: 0.875rem;
   line-height: 1.5;
 }
 

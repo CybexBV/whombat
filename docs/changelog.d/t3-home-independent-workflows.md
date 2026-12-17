@@ -36,3 +36,4 @@
   commands, review its effects and save it switched off. You can undo a save for 30 minutes.
 - In the flow editor, long choices wrap so you can read the full name with larger text.
   On the move page, “Refresh list” checks the automations already on your Home box.
+- Home review screens follow your browser’s text size. After you stop watering, Hide dismisses the result.

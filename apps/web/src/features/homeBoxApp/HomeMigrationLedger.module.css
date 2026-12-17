@@ -20,17 +20,17 @@
 .problem {
   margin: 0;
   color: var(--warn-text);
-  font-size: 13.5px;
+  font-size: 0.84375rem;
 }
 
 .select {
-  height: 32px;
+  min-height: 32px;
   padding: 0 10px;
   border: 1px solid var(--line2);
   border-radius: var(--radius-button-small);
   background: var(--sf);
   color: var(--ink);
-  font: 500 13.5px var(--font-sans);
+  font: 500 0.84375rem var(--font-sans);
 }
 
 .select:focus-visible {
@@ -53,7 +53,7 @@
   padding: 12px 20px 14px;
   border-top: 1px solid var(--line);
   color: var(--mut);
-  font-size: 13.5px;
+  font-size: 0.84375rem;
 }
 
 .cardFoot > :last-child {
@@ -74,14 +74,14 @@
 }
 
 .big b {
-  font-size: 22px;
+  font-size: 1.375rem;
   font-weight: 700;
   letter-spacing: -0.01em;
 }
 
 .big span {
   color: var(--mut);
-  font-size: 14px;
+  font-size: 0.875rem;
 }
 
 .state {
@@ -114,12 +114,12 @@
 }
 
 .state b {
-  font: 500 20px var(--font-mono);
+  font: 500 1.25rem var(--font-mono);
 }
 
 .state span {
   color: var(--mut);
-  font-size: 12.5px;
+  font-size: 0.78125rem;
 }
 
 .keeps {
@@ -131,13 +131,13 @@
 }
 
 .filter {
-  height: 30px;
+  min-height: 30px;
   padding: 0 12px;
   border: 1px solid var(--line2);
   border-radius: var(--radius-pill);
   background: none;
   color: var(--ink2);
-  font: 500 13px var(--font-sans);
+  font: 500 0.8125rem var(--font-sans);
   cursor: pointer;
 }
 
@@ -173,7 +173,7 @@
 
 .rowHead b {
   display: block;
-  font-size: 14.5px;
+  font-size: 0.90625rem;
   font-weight: 600;
 }
 
@@ -181,7 +181,7 @@
   display: block;
   margin-top: 1px;
   color: var(--mut);
-  font-size: 13px;
+  font-size: 0.8125rem;
   line-height: 1.45;
 }
 
@@ -201,7 +201,7 @@
   grid-template-columns: 140px minmax(0, 1fr);
   gap: 6px 16px;
   margin: 0;
-  font-size: 13.5px;
+  font-size: 0.84375rem;
   line-height: 1.5;
 }
 
@@ -281,7 +281,7 @@
 .small {
   margin: 0;
   color: var(--mut);
-  font-size: 13px;
+  font-size: 0.8125rem;
   line-height: 1.5;
 }
 
@@ -305,7 +305,7 @@
   gap: 4px;
   padding: 0 20px 16px;
   color: var(--ink2);
-  font-size: 13.5px;
+  font-size: 0.84375rem;
   line-height: 1.5;
 }
 
@@ -358,7 +358,7 @@
   margin: 0;
   padding: 14px 20px 12px;
   color: var(--ink2);
-  font-size: 14px;
+  font-size: 0.875rem;
   line-height: 1.55;
 }
 
@@ -369,12 +369,12 @@
 
 .nextLabel {
   color: var(--mut);
-  font-size: 13.5px;
+  font-size: 0.84375rem;
 }
 
 .nextText {
   color: var(--ink2);
-  font-size: 13.5px;
+  font-size: 0.84375rem;
   line-height: 1.5;
 }
 
@@ -394,7 +394,7 @@
   gap: 8px;
   min-height: 32px;
   color: var(--ink2);
-  font-size: 13.5px;
+  font-size: 0.84375rem;
   cursor: pointer;
 }
 
@@ -420,7 +420,7 @@
   border: 1px solid var(--line2);
   border-radius: var(--radius-pill);
   color: var(--ink2);
-  font-size: 12.5px;
+  font-size: 0.78125rem;
   font-weight: 500;
 }
 
@@ -433,7 +433,7 @@
 
 .add h4 {
   margin: 0;
-  font-size: 15px;
+  font-size: 0.9375rem;
   font-weight: 700;
 }
 
@@ -520,7 +520,7 @@
     border: 0;
     border-radius: var(--radius-button-small);
     color: var(--ink2);
-    font-size: 14px;
+    font-size: 0.875rem;
     line-height: 1.25;
     text-align: center;
     white-space: normal;

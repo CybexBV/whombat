@@ -39,7 +39,7 @@
     border: 0;
     border-radius: var(--radius-button-small);
     color: var(--ink2);
-    font-size: 14px;
+    font-size: 0.875rem;
     line-height: 1.25;
     text-align: center;
     white-space: normal;

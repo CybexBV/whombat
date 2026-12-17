@@ -6,7 +6,7 @@
 
 .title {
   margin: 0;
-  font-size: 16.5px;
+  font-size: 1.03125rem;
   font-weight: 700;
   letter-spacing: -0.01em;
 }
@@ -15,7 +15,7 @@
   margin: 0;
   padding: 0 20px 14px;
   color: var(--ink2);
-  font-size: 13.5px;
+  font-size: 0.84375rem;
   line-height: 1.5;
 }
 
@@ -25,7 +25,7 @@
   margin: 0;
   padding: 0 20px 16px;
   color: var(--ink2);
-  font-size: 13.5px;
+  font-size: 0.84375rem;
   line-height: 1.5;
   list-style: none;
 }
@@ -36,7 +36,7 @@
 }
 
 .count {
-  font: 500 13px var(--font-mono);
+  font: 500 0.8125rem var(--font-mono);
 }
 
 .job {
@@ -62,7 +62,7 @@
 
 .jobName b {
   display: block;
-  font-size: 14.5px;
+  font-size: 0.90625rem;
   font-weight: 600;
   overflow-wrap: anywhere;
 }
@@ -71,20 +71,20 @@
   display: block;
   margin-top: 1px;
   color: var(--mut);
-  font-size: 13px;
+  font-size: 0.8125rem;
 }
 
 .line {
   margin: 0;
   color: var(--ink2);
-  font-size: 13.5px;
+  font-size: 0.84375rem;
   line-height: 1.5;
 }
 
 .state {
   margin: 0;
   color: var(--mut);
-  font-size: 13px;
+  font-size: 0.8125rem;
   line-height: 1.45;
 }
 
@@ -117,13 +117,13 @@
   display: grid;
   gap: 2px;
   min-width: 0;
-  font-size: 13px;
+  font-size: 0.8125rem;
   line-height: 1.45;
 }
 
 .stepWhere {
   color: var(--ink);
-  font: 500 12.5px var(--font-mono);
+  font: 500 0.78125rem var(--font-mono);
   overflow-wrap: anywhere;
 }
 

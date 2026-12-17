@@ -26,7 +26,7 @@
 
 .title {
   margin: 0;
-  font-size: 21px;
+  font-size: 1.3125rem;
   font-weight: 700;
   letter-spacing: -0.01em;
 }
@@ -34,7 +34,7 @@
 .lead {
   margin: 6px 0 0;
   color: var(--ink2);
-  font-size: 14.5px;
+  font-size: 0.90625rem;
   line-height: 1.55;
 }
 
@@ -54,7 +54,7 @@
 .partTitle {
   margin: 0;
   color: var(--mut);
-  font: 500 10.5px var(--font-mono);
+  font: 500 0.65625rem var(--font-mono);
   letter-spacing: 0.06em;
   text-transform: uppercase;
 }
@@ -99,7 +99,7 @@
 
 .peer > summary small {
   color: var(--mut);
-  font-size: 12.5px;
+  font-size: 0.78125rem;
 }
 
 .peer > summary > svg:last-child:not(:first-child) {
@@ -134,7 +134,7 @@
 
 .footHint {
   color: var(--mut);
-  font-size: 13.5px;
+  font-size: 0.84375rem;
 }
 
 .acts {
@@ -145,10 +145,10 @@
 }
 
 .lg {
-  height: 44px;
+  min-height: 44px;
   padding: 0 20px;
   border-radius: var(--radius-button-large);
-  font-size: 15px;
+  font-size: 0.9375rem;
 }
 
 .pri {
@@ -178,7 +178,7 @@
   border-radius: var(--radius-button);
   background: color-mix(in srgb, var(--warn) 9%, transparent);
   color: var(--ink);
-  font-size: 13.5px;
+  font-size: 0.84375rem;
   line-height: 1.45;
 }
 
@@ -202,7 +202,7 @@
 .counts {
   margin: 0;
   color: var(--ink2);
-  font-size: 13.5px;
+  font-size: 0.84375rem;
 }
 
 .verdict {
@@ -214,7 +214,7 @@
   border-radius: var(--radius-button);
   background: var(--sf2);
   color: var(--ink);
-  font-size: 13.5px;
+  font-size: 0.84375rem;
   line-height: 1.45;
 }
 
@@ -251,13 +251,13 @@
 .grant p {
   margin: 0;
   color: var(--ink2);
-  font-size: 13.5px;
+  font-size: 0.84375rem;
   line-height: 1.45;
 }
 
 .grantTitle {
   color: var(--mut);
-  font: 500 10.5px var(--font-mono);
+  font: 500 0.65625rem var(--font-mono);
   letter-spacing: 0.06em;
   text-transform: uppercase;
 }
@@ -272,7 +272,7 @@
   padding: 10px 12px;
   border-radius: var(--radius-button);
   background: color-mix(in srgb, var(--warn) 9%, transparent);
-  font-size: 13.5px;
+  font-size: 0.84375rem;
 }
 
 .partial ul {
@@ -285,7 +285,7 @@
 
 .partial small {
   color: var(--mut);
-  font-size: 12.5px;
+  font-size: 0.78125rem;
 }
 
 /* Each step, in order. */
@@ -323,7 +323,7 @@
 .n {
   padding-top: 3px;
   color: var(--mut);
-  font: 500 12px var(--font-mono);
+  font: 500 0.75rem var(--font-mono);
   font-variant-numeric: tabular-nums;
   text-align: right;
 }
@@ -345,25 +345,25 @@
 }
 
 .tx b {
-  font-size: 14px;
+  font-size: 0.875rem;
   font-weight: 600;
   overflow-wrap: anywhere;
 }
 
 .tx small {
   color: var(--mut);
-  font-size: 12.5px;
+  font-size: 0.78125rem;
   line-height: 1.4;
 }
 
 .tx small.guard {
   color: var(--brand);
-  font-size: 12px;
+  font-size: 0.75rem;
   font-weight: 500;
 }
 
 .tx small.place {
-  font: 400 11.5px var(--font-mono);
+  font: 400 0.71875rem var(--font-mono);
 }
 
 .issue {
@@ -371,7 +371,7 @@
   align-items: flex-start;
   gap: 6px;
   margin: 4px 0 0;
-  font-size: 13px;
+  font-size: 0.8125rem;
   line-height: 1.45;
 }
 
@@ -381,7 +381,7 @@
 }
 
 .issue b {
-  font-size: 13px;
+  font-size: 0.8125rem;
   font-weight: 600;
 }
 
@@ -402,7 +402,7 @@
   gap: 8px;
   margin: 0;
   color: var(--mut);
-  font-size: 13.5px;
+  font-size: 0.84375rem;
 }
 
 .state {
@@ -413,7 +413,7 @@
   padding: 10px 12px;
   border-radius: var(--radius-button);
   background: color-mix(in srgb, var(--warn) 9%, transparent);
-  font-size: 13.5px;
+  font-size: 0.84375rem;
 }
 
 .state > svg {
@@ -431,7 +431,7 @@
   gap: 8px;
   margin: 0;
   color: var(--ink2);
-  font-size: 13px;
+  font-size: 0.8125rem;
 }
 
 .warnLine {
@@ -473,7 +473,7 @@
   gap: 6px;
   padding: 12px 20px 14px;
   border-top: 1px solid var(--line);
-  font-size: 13.5px;
+  font-size: 0.84375rem;
 }
 
 .importNote ul {
@@ -509,7 +509,7 @@
 
 .tallies small {
   color: var(--mut);
-  font: 500 10.5px var(--font-mono);
+  font: 500 0.65625rem var(--font-mono);
   letter-spacing: 0.06em;
   text-transform: uppercase;
 }
@@ -526,11 +526,11 @@
   display: flex;
   justify-content: space-between;
   gap: 12px;
-  font-size: 13.5px;
+  font-size: 0.84375rem;
 }
 
 .tallies li b {
-  font: 500 13px var(--font-mono);
+  font: 500 0.8125rem var(--font-mono);
   font-variant-numeric: tabular-nums;
 }
 
@@ -555,14 +555,14 @@
 }
 
 .gap b {
-  font-size: 14px;
+  font-size: 0.875rem;
   font-weight: 600;
   overflow-wrap: anywhere;
 }
 
 .gap small {
   color: var(--mut);
-  font-size: 12.5px;
+  font-size: 0.78125rem;
 }
 
 .mono {

@@ -1,11 +1,12 @@
 /**
  * Climate, water and charging on the phone (Home API 2.33), drawn in the light and the dark theme over a stand-in Home
- * box for Fern Yard, an invented home: nothing below 2.33 and nothing asked; the page always says it rehearses; a member
- * through a Whombat gets only Stop all watering, sent at once and once; a member at home gets only the zone controls
- * their own grant opens now, beside every configured zone by its saved name; the owner gets no running control while the
- * rehearsal is off and a review instead; a lost control is asked again only on Ask again, with the same request; a
- * withheld payment request can only be cancelled; Home's card lists the three families. Dutch too. Words come from the
- * catalog, so these check facts (buttons, what was sent), not sentences.
+ * box for Fern Yard, an invented home: nothing below 2.33 and nothing asked; the page always says it rehearses; a
+ * member through a Whombat gets only Stop all watering, sent at once and once, its notice put away with Hide (a refused
+ * one is cancelled); a member at home gets only the zone controls their own grant opens now, beside every configured
+ * zone by its saved name; the owner gets no running control while the rehearsal is off and a review instead; a lost
+ * control is asked again only on Ask again, with the same request; a withheld payment request can only be cancelled;
+ * Home's card lists the three families. Dutch too. Words come from the catalog, so these check facts (buttons, what was
+ * sent), not sentences.
  */
 import { QueryClientProvider } from '@tanstack/react-query';
 import type { HomeViewOptions } from '@whombat/client/home-box';
@@ -102,7 +103,11 @@ const WITHHELD = {
 
 function homeBox(
   setup: 'none' | 'off' | 'on',
-  { lostControl = false, items }: { lostControl?: boolean; items?: unknown[] } = {},
+  {
+    lostControl = false,
+    refuseControl = false,
+    items,
+  }: { lostControl?: boolean; refuseControl?: boolean; items?: unknown[] } = {},
 ) {
   const sent: { call: string; input: Input }[] = [];
   let controls = 0;
@@ -128,6 +133,7 @@ function homeBox(
       if (call === 'workflows.control') {
         controls += 1;
         if (lostControl && controls === 1) throw new Error('the line dropped');
+        if (refuseControl) return { status: 'refused', why: 'queue_full', revision: 7 };
         return {
           status: 'done',
           action: input.action,
@@ -255,6 +261,43 @@ describe.each<Theme>(['light', 'dark'])('climate, water and charging on the phon
       expect(Object.keys(controls[0]?.input ?? {}).sort()).toEqual(['action', 'request']);
       // No sheet asked for a length or a confirmation.
       expect(pressable(screen, W.control.send)).toBeUndefined();
+    } finally {
+      await screen.unmount();
+    }
+  });
+
+  it('puts a carried-out control’s notice away with Hide, never offering to cancel what was done', async () => {
+    const { app, sent } = homeBox('on');
+    const screen = await draw(
+      theme,
+      <HomeWorkflows place={placeOf(app, { route: 'whombat' })} o={O} kind="water" onKind={() => {}} />,
+    );
+    try {
+      await until(screen, () => pressable(screen, W.control.action.stopAll) !== undefined);
+      await press(screen, W.control.action.stopAll);
+      await until(screen, () => pressable(screen, W.hide) !== undefined);
+      expect(pressable(screen, W.control.cancel)).toBeUndefined();
+      await press(screen, W.hide);
+      await until(screen, () => pressable(screen, W.hide) === undefined);
+      expect(sent.filter((s) => s.call === 'workflows.control')).toHaveLength(1);
+    } finally {
+      await screen.unmount();
+    }
+  });
+
+  it('still lets a refused control’s notice be cancelled, as nothing was carried out', async () => {
+    const { app } = homeBox('on', { refuseControl: true });
+    const screen = await draw(
+      theme,
+      <HomeWorkflows place={placeOf(app, { route: 'whombat' })} o={O} kind="water" onKind={() => {}} />,
+    );
+    try {
+      await until(screen, () => pressable(screen, W.control.action.stopAll) !== undefined);
+      await press(screen, W.control.action.stopAll);
+      await until(screen, () => pressable(screen, W.control.cancel) !== undefined);
+      expect(pressable(screen, W.hide)).toBeUndefined();
+      await press(screen, W.control.cancel);
+      await until(screen, () => pressable(screen, W.control.cancel) === undefined);
     } finally {
       await screen.unmount();
     }

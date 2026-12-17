@@ -200,6 +200,15 @@
     outline: 2px solid var(--brand);
     outline-offset: -2px;
   }
+
+  /*
+   * The app's toasts (a live region beside the page, 28px up from the bottom) show above these tabs, not over them,
+   * while the tabs are on the page: the tab bar's 65px (5px, a 54px tab, 5px and its line) and 12px of air. Only where
+   * Home's tabs are.
+   */
+  :global(:has(> * [data-household-tabs]) > [role="status"][aria-live="polite"]) {
+    bottom: calc(77px + env(safe-area-inset-bottom, 0px));
+  }
 }
 
 @media (max-width: 370px) {

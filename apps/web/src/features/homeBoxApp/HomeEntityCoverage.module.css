@@ -10,7 +10,7 @@
 
 .mono {
   color: var(--ink2);
-  font: 500 13px var(--font-mono);
+  font: 500 0.8125rem var(--font-mono);
   white-space: nowrap;
 }
 
@@ -44,7 +44,7 @@
   padding: 14px 20px;
   border-bottom: 1px solid var(--line);
   color: var(--ink2);
-  font-size: 13px;
+  font-size: 0.8125rem;
   line-height: 1.45;
 }
 
@@ -60,7 +60,7 @@
   justify-content: space-between;
   gap: 4px 12px;
   color: var(--ink);
-  font-size: 14px;
+  font-size: 0.875rem;
 }
 
 .trackHead b {
@@ -129,14 +129,14 @@
   padding: 16px 20px 18px;
   border-top: 1px solid var(--line);
   color: var(--ink2);
-  font-size: 13.5px;
+  font-size: 0.84375rem;
   line-height: 1.5;
 }
 
 .preview h4 {
   margin: 0;
   color: var(--ink);
-  font-size: 15px;
+  font-size: 0.9375rem;
   font-weight: 700;
 }
 

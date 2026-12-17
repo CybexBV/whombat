@@ -11,13 +11,14 @@
  * It needs the fixture world's Home box to answer `rules.operations` for its owner as a Home box at 2.28 does: reviews of
  * its automations, scenes and drafts, and the gaps the last Bring in kept.
  */
-import { existsSync } from 'node:fs';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { Page } from '@playwright/test';
 import { homeOperationWords } from '@whombat/client/home-box-app';
 import { REPO_ROOT } from '@whombat/visual-tools';
 import { expect, OUT, openApp, settle, THEMES, type Theme, test } from './support/harness';
+import { expectTextGrows, type TextPicks } from './support/largeText';
 
 const MOCK = resolve(REPO_ROOT, 'docs/design-handoff/home-automations/index.html');
 const BOX = '12D3KooWQ9bS5mVd4yTtKX3hZJvnU6b1mRk8pEwzFq2cN7oAxGhL';
@@ -241,5 +242,31 @@ for (const theme of THEMES) {
     expect(box?.height ?? 0).toBeGreaterThanOrEqual(44);
     await settle(page);
     await shot(page, `switch-phone-${theme}`);
+  });
+}
+
+/**
+ * The switch-on review on a phone at twice the text size: its lead, each step with its number and place, and the
+ * sheet's large buttons must grow with the reader's text and stay on the screen.
+ */
+const SHEET_GROWS: TextPicks = {
+  'the lead': `${SHEET} > div:first-child > p`,
+  "a step's number": `${SHEET} [data-home-operation-rows] li > span:first-child`,
+  'a step': `${SHEET} [data-home-operation-rows] li b`,
+  "a step's words under it": `${SHEET} [data-home-operation-rows] li small`,
+  Cancel: '[data-home-operation-cancel]',
+  'Switch on': '[data-home-operation-switch]',
+};
+
+for (const theme of THEMES) {
+  test(`the review grows with the reader’s text size on a phone (${theme})`, async ({ page }) => {
+    const where = `review, large text, ${theme}`;
+    await openOwner(page, '/automations', theme, 'nl', PHONE);
+    await openReview(page);
+    const sizes = await expectTextGrows(page, SHEET_GROWS, where);
+    mkdirSync(SHOTS, { recursive: true });
+    writeFileSync(resolve(SHOTS, `large-text-sizes-${theme}.txt`), `${sizes.join('\n')}\n`);
+    await fitsWidth(page, SHEET, where);
+    await shot(page, `switch-phone-grown-${theme}`);
   });
 }

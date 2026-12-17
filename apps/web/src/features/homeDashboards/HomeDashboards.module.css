@@ -19,7 +19,7 @@
   container: dash / inline-size;
   color: var(--ink);
   font-family: var(--font-sans);
-  font-size: 15px;
+  font-size: 0.9375rem;
   line-height: 1.45;
 }
 
@@ -62,14 +62,16 @@
   align-items: center;
   justify-content: center;
   gap: 7px;
-  height: 38px;
+  min-height: 38px;
   padding: 0 14px;
   border: 1px solid var(--line2);
   border-radius: var(--radius-button);
   background: none;
   color: var(--ink);
-  font: 600 14px var(--font-sans);
-  white-space: nowrap;
+  font: 600 0.875rem var(--font-sans);
+  min-width: fit-content;
+  max-width: 100%;
+  text-align: center;
   cursor: pointer;
 }
 
@@ -78,17 +80,17 @@
 }
 
 .btnSm {
-  height: 32px;
+  min-height: 32px;
   padding: 0 11px;
   border-radius: var(--radius-button-small);
-  font-size: 13.5px;
+  font-size: 0.84375rem;
 }
 
 .btnLg {
-  height: 44px;
+  min-height: 44px;
   padding: 0 20px;
   border-radius: var(--radius-button-large);
-  font-size: 15px;
+  font-size: 0.9375rem;
 }
 
 .btnPri {
@@ -219,7 +221,7 @@
   border: 0;
   background: none;
   color: var(--mut);
-  font: 400 14px var(--font-sans);
+  font: 400 0.875rem var(--font-sans);
   cursor: pointer;
 }
 
@@ -232,14 +234,14 @@
 
 .title {
   margin: 0;
-  font-size: 36px;
+  font-size: 2.25rem;
   font-weight: 700;
   letter-spacing: -0.02em;
   line-height: 1.15;
 }
 
 .titleSmall {
-  font-size: 28px;
+  font-size: 1.75rem;
 }
 
 /* The dashboard's name opens its menu: the other dashboards and Manage dashboards. */
@@ -278,7 +280,7 @@
   gap: 4px 14px;
   margin: 6px 0 0;
   color: var(--mut);
-  font-size: 15px;
+  font-size: 0.9375rem;
 }
 
 .mode {
@@ -313,7 +315,7 @@
   padding: 10px 0 11px;
   border-bottom: 2px solid transparent;
   color: var(--ink2);
-  font-size: 14.5px;
+  font-size: 0.90625rem;
   white-space: nowrap;
 }
 
@@ -326,7 +328,7 @@
 .n {
   margin-left: 4px;
   color: var(--chart2);
-  font: 400 11px var(--font-mono);
+  font: 400 0.6875rem var(--font-mono);
 }
 
 .body {
@@ -341,7 +343,7 @@
   gap: 10px;
   margin: 0;
   color: var(--mut);
-  font-size: 13.5px;
+  font-size: 0.84375rem;
   line-height: 1.5;
 }
 
@@ -351,7 +353,7 @@
 
 .label {
   color: var(--mut);
-  font: 500 10.5px var(--font-mono);
+  font: 500 0.65625rem var(--font-mono);
   letter-spacing: 0.06em;
   text-transform: uppercase;
 }
@@ -371,14 +373,14 @@
 
 .hd h2 {
   margin: 0;
-  font-size: 19px;
+  font-size: 1.1875rem;
   font-weight: 700;
   letter-spacing: -0.01em;
 }
 
 .hd > span {
   color: var(--mut);
-  font-size: 13.5px;
+  font-size: 0.84375rem;
 }
 
 .hd > .end {
@@ -427,7 +429,7 @@ a.tile:hover {
 
 .v {
   margin: 5px 0 2px;
-  font: 500 22px var(--font-mono);
+  font: 500 1.375rem var(--font-mono);
   font-variant-numeric: tabular-nums;
   letter-spacing: -0.02em;
   white-space: nowrap;
@@ -436,14 +438,14 @@ a.tile:hover {
 .v small {
   margin-left: 2px;
   color: var(--mut);
-  font-size: 14px;
+  font-size: 0.875rem;
   letter-spacing: 0;
 }
 
 .ts {
   display: block;
   color: var(--mut);
-  font-size: 12.5px;
+  font-size: 0.78125rem;
   line-height: 1.45;
 }
 
@@ -486,13 +488,13 @@ a.room:hover {
 
 .room h3 {
   margin: 0;
-  font-size: 16.5px;
+  font-size: 1.03125rem;
   font-weight: 700;
   letter-spacing: -0.01em;
 }
 
 .temp {
-  font: 500 21px var(--font-mono);
+  font: 500 1.3125rem var(--font-mono);
   letter-spacing: -0.02em;
   white-space: nowrap;
 }
@@ -502,7 +504,7 @@ a.room:hover {
   flex-wrap: wrap;
   gap: 6px 14px;
   color: var(--mut);
-  font-size: 13px;
+  font-size: 0.8125rem;
 }
 
 .lr .facts {
@@ -573,7 +575,7 @@ a.room:hover {
 
 .ch h3 {
   margin: 0;
-  font-size: 16.5px;
+  font-size: 1.03125rem;
   font-weight: 700;
   letter-spacing: -0.01em;
 }
@@ -582,7 +584,7 @@ a.room:hover {
   display: block;
   margin-top: 1px;
   color: var(--mut);
-  font-size: 13px;
+  font-size: 0.8125rem;
 }
 
 .chEnd {
@@ -646,7 +648,7 @@ a.lr:hover {
 
 .tx b {
   display: block;
-  font-size: 14.5px;
+  font-size: 0.90625rem;
   font-weight: 600;
 }
 
@@ -654,13 +656,13 @@ a.lr:hover {
   display: block;
   margin-top: 1px;
   color: var(--mut);
-  font-size: 13px;
+  font-size: 0.8125rem;
   line-height: 1.45;
 }
 
 .val {
   margin-left: auto;
-  font: 500 14px var(--font-mono);
+  font: 500 0.875rem var(--font-mono);
   font-variant-numeric: tabular-nums;
   text-align: right;
   white-space: nowrap;
@@ -670,7 +672,7 @@ a.lr:hover {
   display: block;
   margin-top: 2px;
   color: var(--mut);
-  font: 400 12px var(--font-sans);
+  font: 400 0.75rem var(--font-sans);
 }
 
 .off {
@@ -825,7 +827,7 @@ a.lr:hover {
   display: inline-flex;
   justify-content: center;
   min-width: 76px;
-  font: 500 14px var(--font-mono);
+  font: 500 0.875rem var(--font-mono);
   font-variant-numeric: tabular-nums;
 }
 
@@ -839,14 +841,16 @@ a.lr:hover {
 }
 
 .choices button {
-  height: 30px;
+  min-height: 30px;
   padding: 0 11px;
   border: 0;
   border-radius: var(--radius-small);
   background: none;
   color: var(--ink2);
-  font: 500 13.5px var(--font-sans);
-  white-space: nowrap;
+  font: 500 0.84375rem var(--font-sans);
+  min-width: fit-content;
+  max-width: 100%;
+  text-align: center;
   cursor: pointer;
 }
 
@@ -868,7 +872,7 @@ a.lr:hover {
   align-items: center;
   gap: 7px;
   color: var(--ink2);
-  font-size: 13.5px;
+  font-size: 0.84375rem;
   white-space: nowrap;
 }
 
@@ -903,14 +907,16 @@ a.lr:hover {
   align-items: center;
   justify-content: center;
   gap: 8px;
-  height: 40px;
+  min-height: 40px;
   padding: 0 16px;
   border: 1px solid var(--line2);
   border-radius: var(--radius-button);
   background: var(--sf);
   color: var(--ink);
-  font: 600 14px var(--font-sans);
-  white-space: nowrap;
+  font: 600 0.875rem var(--font-sans);
+  min-width: fit-content;
+  max-width: 100%;
+  text-align: center;
   cursor: pointer;
 }
 
@@ -936,7 +942,7 @@ a.lr:hover {
   gap: 7px;
   margin: 10px 0 0;
   color: var(--warn-text);
-  font-size: 13px;
+  font-size: 0.8125rem;
   line-height: 1.45;
 }
 
@@ -947,14 +953,14 @@ a.lr:hover {
 
 .offline {
   color: var(--warn-text);
-  font-size: 13px;
+  font-size: 0.8125rem;
 }
 
 .note {
   margin: 0;
   padding: 16px 20px;
   color: var(--ink2);
-  font-size: 14.5px;
+  font-size: 0.90625rem;
   line-height: 1.55;
 }
 
@@ -975,7 +981,7 @@ a.lr:hover {
 
 .ask h2 {
   margin: 0;
-  font-size: 19px;
+  font-size: 1.1875rem;
   font-weight: 700;
   letter-spacing: -0.01em;
 }
@@ -983,7 +989,7 @@ a.lr:hover {
 .ask p {
   margin: 0;
   color: var(--ink2);
-  font-size: 14.5px;
+  font-size: 0.90625rem;
   line-height: 1.5;
 }
 
@@ -1009,16 +1015,16 @@ a.lr:hover {
   }
 
   .title {
-    font-size: 28px;
+    font-size: 1.75rem;
   }
 
   .titleSmall {
-    font-size: 24px;
+    font-size: 1.5rem;
   }
 
   .sub {
     gap: 2px 12px;
-    font-size: 14px;
+    font-size: 0.875rem;
   }
 
   .back {
@@ -1036,7 +1042,7 @@ a.lr:hover {
 
   .btn,
   .btnSm {
-    height: 44px;
+    min-height: 44px;
   }
 
   .btnIcon,
@@ -1064,7 +1070,7 @@ a.lr:hover {
     padding: 0 6px;
     border: 0;
     border-radius: var(--radius-button-small);
-    font-size: 14px;
+    font-size: 0.875rem;
   }
 
   .tab[aria-current="page"] {
@@ -1105,7 +1111,7 @@ a.lr:hover {
   }
 
   .tile .v {
-    font-size: 19px;
+    font-size: 1.1875rem;
   }
 
   .rooms {
@@ -1183,12 +1189,12 @@ a.lr:hover {
   }
 
   .choices button {
-    height: 38px;
+    min-height: 38px;
   }
 
   .scene {
     flex: 1 1 calc(50% - 4px);
-    height: 44px;
+    min-height: 44px;
   }
 
   .note {

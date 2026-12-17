@@ -7,7 +7,7 @@
 .page {
   max-width: 1120px;
   padding: 28px 40px 48px;
-  font-size: 15px;
+  font-size: 0.9375rem;
   line-height: 1.45;
 }
 .ptop {
@@ -17,7 +17,7 @@
   flex-wrap: wrap;
 }
 .ptop h1 {
-  font-size: 36px;
+  font-size: 2.25rem;
   font-weight: 700;
   letter-spacing: -0.02em;
   line-height: 1.15;
@@ -30,7 +30,7 @@
 }
 .sub {
   margin: 6px 0 0;
-  font-size: 15px;
+  font-size: 0.9375rem;
   color: var(--mut);
 }
 .dlRow {
@@ -45,7 +45,7 @@
   border-top: 0;
 }
 .dlRow b {
-  font-size: 15px;
+  font-size: 0.9375rem;
   font-weight: 600;
   display: inline-flex;
   align-items: center;
@@ -54,7 +54,7 @@
 }
 .dlRow small {
   display: block;
-  font-size: 13px;
+  font-size: 0.8125rem;
   color: var(--mut);
   margin-top: 2px;
 }
@@ -70,12 +70,14 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  height: 24px;
+  min-height: 24px;
   padding: 0 10px 0 8px;
   border-radius: 999px;
-  font-size: 12.5px;
+  font-size: 0.78125rem;
   font-weight: 600;
-  white-space: nowrap;
+  min-width: fit-content;
+  max-width: 100%;
+  text-align: center;
   color: var(--ok-text);
   background: var(--ok-bg);
 }
@@ -94,13 +96,13 @@
   color: var(--btnfg);
 }
 .field {
-  height: 40px;
+  min-height: 40px;
   padding: 0 12px;
   border-radius: 10px;
   border: 1px solid var(--line2);
   background: var(--bg);
   font: inherit;
-  font-size: 14.5px;
+  font-size: 0.90625rem;
   color: var(--ink);
   width: 100%;
   min-width: 0;
@@ -120,10 +122,10 @@
 .segc button {
   border: 0;
   background: none;
-  height: 32px;
+  min-height: 32px;
   padding: 0 12px;
   border-radius: 8px;
-  font-size: 13.5px;
+  font-size: 0.84375rem;
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -140,12 +142,12 @@
   gap: 16px;
 }
 .dialog h2 {
-  font-size: 20px;
+  font-size: 1.25rem;
   font-weight: 700;
 }
 .dialog p {
   color: var(--ink2);
-  font-size: 14.5px;
+  font-size: 0.90625rem;
   line-height: 1.5;
 }
 .dialogActs {
@@ -155,7 +157,7 @@
 }
 .error {
   color: var(--warn-text);
-  font-size: 13.5px;
+  font-size: 0.84375rem;
 }
 
 /* Edit mode. */
@@ -180,12 +182,12 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  height: 40px;
+  min-height: 40px;
   padding: 0 6px 0 4px;
   border-radius: 12px;
   border: 1px solid var(--line2);
   background: var(--sf);
-  font-size: 14px;
+  font-size: 0.875rem;
 }
 .epage[aria-current] {
   border-color: var(--ink2);
@@ -198,7 +200,7 @@
   gap: 6px;
   border: 0;
   background: none;
-  height: 34px;
+  min-height: 34px;
   padding: 0 4px;
   font: inherit;
   color: inherit;
@@ -254,7 +256,7 @@
   border-radius: var(--radius-tag);
   background: var(--sf2);
   color: var(--mut);
-  font: 500 10px var(--font-mono);
+  font: 500 0.625rem var(--font-mono);
   letter-spacing: 0.06em;
   text-transform: uppercase;
 }
@@ -263,25 +265,25 @@
   align-items: center;
   justify-content: center;
   gap: 7px;
-  height: 40px;
+  min-height: 40px;
   padding: 0 14px;
   border-radius: 12px;
   border: 1.5px dashed var(--line2);
   background: none;
-  font-size: 14px;
+  font-size: 0.875rem;
   font-weight: 600;
   color: var(--ink2);
   cursor: pointer;
 }
 .eitems .eadd {
-  height: 34px;
-  font-size: 13px;
+  min-height: 34px;
+  font-size: 0.8125rem;
   padding: 0 10px;
   border-radius: 10px;
 }
 .eaddWide {
   width: 100%;
-  height: 56px;
+  min-height: 56px;
   border-radius: 16px;
   margin-top: 12px;
 }
@@ -301,7 +303,7 @@
   padding: 11px 12px;
   border: 1px solid var(--line);
   border-radius: 12px;
-  font: 500 10.5px var(--font-mono);
+  font: 500 0.65625rem var(--font-mono);
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--mut);
@@ -310,12 +312,12 @@
 .ttl {
   flex: 1;
   min-width: 0;
-  height: 34px;
+  min-height: 34px;
   padding: 0 10px;
   border-radius: 9px;
   border: 1px solid var(--line);
   font: inherit;
-  font-size: 14px;
+  font-size: 0.875rem;
   font-weight: 600;
   background: none;
   color: var(--ink);
@@ -353,11 +355,11 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  height: 34px;
+  min-height: 34px;
   padding: 0 2px 0 4px;
   border-radius: 10px;
   background: var(--sf2);
-  font-size: 13.5px;
+  font-size: 0.84375rem;
 }
 .eitem .x {
   width: 24px;
@@ -379,7 +381,7 @@
   padding: 14px 16px 10px;
 }
 .phd b {
-  font-size: 16.5px;
+  font-size: 1.03125rem;
 }
 .phd > .pspacer + * {
   flex: none;
@@ -405,10 +407,10 @@
   color: var(--ink2);
 }
 .kindBtn b {
-  font-size: 14px;
+  font-size: 0.875rem;
 }
 .kindBtn small {
-  font-size: 12px;
+  font-size: 0.75rem;
   color: var(--mut);
   line-height: 1.35;
 }
@@ -417,7 +419,7 @@
   overflow: auto;
 }
 .vh {
-  font: 500 10.5px var(--font-mono);
+  font: 500 0.65625rem var(--font-mono);
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--mut);
@@ -441,16 +443,16 @@
 }
 .vrow b {
   display: block;
-  font-size: 14px;
+  font-size: 0.875rem;
   font-weight: 600;
 }
 .vrow small {
   display: block;
-  font-size: 12.5px;
+  font-size: 0.78125rem;
   color: var(--mut);
 }
 .vrow .vval {
-  font-size: 13px;
+  font-size: 0.8125rem;
 }
 .pback {
   padding: 0 4px;
@@ -460,13 +462,13 @@
 }
 .ptitle {
   display: block;
-  font-size: 16.5px;
+  font-size: 1.03125rem;
 }
 .pfind {
   display: flex;
   align-items: center;
   gap: 8px;
-  height: 40px;
+  min-height: 40px;
   margin-top: 10px;
   padding: 0 12px;
   border-radius: 10px;
@@ -483,7 +485,7 @@
   border: 0;
   background: none;
   font: inherit;
-  font-size: 14px;
+  font-size: 0.875rem;
   color: var(--ink);
   outline: none;
 }
@@ -493,7 +495,7 @@
   gap: 10px;
   margin-top: 10px;
   align-items: center;
-  font-size: 13.5px;
+  font-size: 0.84375rem;
   color: var(--ink2);
 }
 .pmax {
@@ -535,7 +537,7 @@
     padding: 18px 16px 32px;
   }
   .ptop h1 {
-    font-size: 28px;
+    font-size: 1.75rem;
   }
   .dlRow {
     flex-wrap: wrap;
@@ -545,10 +547,10 @@
     width: 100%;
   }
   .field {
-    height: 44px;
+    min-height: 44px;
   }
   .segc button {
-    height: 38px;
+    min-height: 38px;
   }
   .elayout {
     grid-template-columns: minmax(0, 1fr);
@@ -559,13 +561,13 @@
   .ttl {
     order: 3;
     flex-basis: 100%;
-    height: 44px;
+    min-height: 44px;
   }
   .ehActs button {
     width: 44px;
     height: 44px;
   }
   .eitems .eadd {
-    height: 44px;
+    min-height: 44px;
   }
 }

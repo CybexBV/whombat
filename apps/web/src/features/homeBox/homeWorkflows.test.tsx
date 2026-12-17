@@ -2,10 +2,10 @@
 /**
  * Climate, water and charging on the web (Home API 2.33), against a stand-in Home box for Fern Yard, an invented home:
  * nothing below 2.33; the page always says it rehearses; a member through a Whombat gets only Stop all watering, sent
- * at once and once; a member at home gets only the zone controls their own grant opens now, beside every configured zone
- * by its saved name; the owner gets running controls only while the rehearsal runs, picks a length in a sheet, and a lost
- * answer is asked again only when they press Ask again, with the same request; a withheld payment request can only be
- * cancelled; Home's card lists the three families.
+ * at once and once, its notice put away with Hide (a refused one is cancelled); a member at home gets only the zone
+ * controls their own grant opens now, beside every configured zone by its saved name; the owner gets running controls
+ * only while the rehearsal runs, picks a length in a sheet, and a lost answer is asked again only when they press Ask
+ * again, with the same request; a withheld payment request can only be cancelled; Home's card lists the three families.
  */
 import { QueryClientProvider } from '@tanstack/react-query';
 import { createMemoryHistory, createRootRoute, createRouter, RouterProvider } from '@tanstack/react-router';
@@ -88,7 +88,11 @@ const WITHHELD = {
 
 function homeBox(
   setup: 'none' | 'off' | 'on',
-  { lostControl = false, items }: { lostControl?: boolean; items?: unknown[] } = {},
+  {
+    lostControl = false,
+    refuseControl = false,
+    items,
+  }: { lostControl?: boolean; refuseControl?: boolean; items?: unknown[] } = {},
 ) {
   const sent: { call: string; input: Input }[] = [];
   let controls = 0;
@@ -114,6 +118,7 @@ function homeBox(
       if (call === 'workflows.control') {
         controls += 1;
         if (lostControl && controls === 1) throw new Error('the line dropped');
+        if (refuseControl) return { status: 'refused', why: 'queue_full', revision: 7 };
         return {
           status: 'done',
           action: input.action,
@@ -186,6 +191,41 @@ describe('climate, water and charging on the web', () => {
     const [control] = sent.filter((s) => s.call === 'workflows.control');
     expect(Object.keys(control?.input ?? {}).sort()).toEqual(['action', 'request']);
     expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('puts a carried-out control’s notice away with Hide, never offering to cancel what was done', async () => {
+    const { app, sent } = homeBox('on');
+    const { container } = show(
+      <HomeWorkflows place={placeOf(app, { route: 'whombat' })} o={O} kind="water" onKind={() => {}} />,
+    );
+    fireEvent.click(await screen.findByRole('button', { name: W.control.action.stopAll }));
+    await waitFor(() =>
+      expect(container.querySelector('[data-household-notice="control-done"]')).not.toBeNull(),
+    );
+    const notice = container.querySelector<HTMLElement>(
+      '[data-household-notice="control-done"]',
+    ) as HTMLElement;
+    expect(within(notice).queryByRole('button', { name: W.control.cancel })).toBeNull();
+    fireEvent.click(within(notice).getByRole('button', { name: W.hide }));
+    await waitFor(() => expect(container.querySelector('[data-household-notice^="control-"]')).toBeNull());
+    expect(sent.filter((s) => s.call === 'workflows.control')).toHaveLength(1);
+  });
+
+  it('still lets a refused control’s notice be cancelled, as nothing was carried out', async () => {
+    const { app } = homeBox('on', { refuseControl: true });
+    const { container } = show(
+      <HomeWorkflows place={placeOf(app, { route: 'whombat' })} o={O} kind="water" onKind={() => {}} />,
+    );
+    fireEvent.click(await screen.findByRole('button', { name: W.control.action.stopAll }));
+    await waitFor(() =>
+      expect(container.querySelector('[data-household-notice="control-refused"]')).not.toBeNull(),
+    );
+    const notice = container.querySelector<HTMLElement>(
+      '[data-household-notice="control-refused"]',
+    ) as HTMLElement;
+    expect(within(notice).queryByRole('button', { name: W.hide })).toBeNull();
+    fireEvent.click(within(notice).getByRole('button', { name: W.control.cancel }));
+    await waitFor(() => expect(container.querySelector('[data-household-notice^="control-"]')).toBeNull());
   });
 
   it('gives a member at home only what their own grant opens, beside every zone by its saved name', async () => {

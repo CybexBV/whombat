@@ -25,13 +25,13 @@
   display: inline-flex;
   align-items: center;
   gap: 10px;
-  font-size: 14px;
+  font-size: 0.875rem;
   font-weight: 600;
   color: var(--ink2);
 }
 
 .problem {
-  font-size: 13.5px;
+  font-size: 0.84375rem;
   color: var(--bad);
 }
 
@@ -40,6 +40,6 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 10px;
-  font-size: 13.5px;
+  font-size: 0.84375rem;
   color: var(--mut);
 }

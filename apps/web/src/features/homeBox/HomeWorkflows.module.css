@@ -415,6 +415,13 @@
   }
 }
 
+/* Enlarged text on a narrow screen (as Household's rows): a grant's words take the row and its button goes under them. */
+@container household (max-width: 16em) {
+  .controls > span {
+    flex-basis: 100%;
+  }
+}
+
 @media (max-width: 720px) {
   .page {
     padding: 10px 16px 32px;

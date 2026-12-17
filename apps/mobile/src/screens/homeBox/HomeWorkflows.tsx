@@ -666,7 +666,11 @@ function ControlsCard({
             action={
               control.state.status === 'lost'
                 ? { label: w.control.askAgain, onPress: () => void control.askAgain() }
-                : { label: w.control.cancel, onPress: control.dismiss }
+                : // A control that was carried out can't be called off: its notice is only put away.
+                  {
+                    label: control.state.status === 'done' ? w.hide : w.control.cancel,
+                    onPress: control.dismiss,
+                  }
             }
           />
           {control.state.status === 'lost' ? (

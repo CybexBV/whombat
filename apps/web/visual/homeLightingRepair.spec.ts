@@ -11,11 +11,12 @@
  * themes, the keyboard reaches every step and the repair's review starts at its heading. Every state is also saved to
  * `tmp/visual/home-lighting-repair/` to look at.
  */
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import type { Page } from '@playwright/test';
 import { homeLightingWords } from '@whombat/client/home-box-app';
 import { expect, OUT, settle, THEMES, type Theme, test } from './support/harness';
+import { expectTextGrows, type TextPicks } from './support/largeText';
 
 const SHOTS = resolve(OUT, 'home-lighting-repair');
 mkdirSync(SHOTS, { recursive: true });
@@ -246,6 +247,40 @@ test('the page at 400 % zoom (320 wide) keeps every part on the screen', async (
     await expect(page.locator(CARD)).toHaveAttribute('data-home-lighting', 'routine');
     expectClean(await inspect(page, `${CARD}, ${IMPORTS}`, true), `320, ${theme}`);
     await shot(page, `zoom-${theme}`);
+  }
+});
+
+/**
+ * The lighting check at twice the text size: Home's shared card head, its facts and problems, the choice of a sensor,
+ * the routine to compare with and the buttons must grow with the reader's text and stay on a phone.
+ */
+const ROUTINE_GROWS: TextPicks = {
+  "the card's title": `${CARD} h3`,
+  'the line under it': `${CARD} h3 + small`,
+  "a fact's name": `${CARD} [data-home-lighting-fact] dt`,
+  'a fact': `${CARD} [data-home-lighting-fact] dd`,
+  "a problem's place": `${CARD} [data-home-lighting-problem] small`,
+  "a problem's title": `${CARD} [data-home-lighting-problem] b`,
+  "a problem's reason": `${CARD} [data-home-lighting-problem] > p`,
+  'what to choose': `${CARD} [data-home-lighting-choose] legend`,
+  'a sensor to choose': `${CARD} [data-home-lighting-choose] label > span`,
+  Check: '[data-home-lighting-check]',
+  'what to compare with': 'label:has(> [data-home-lighting-other]) > span',
+  'the routine to compare': '[data-home-lighting-other]',
+  Compare: '[data-home-lighting-compare-go]',
+};
+
+test("the lighting check grows with the reader's text size and still fits a phone", async ({ page }) => {
+  for (const theme of THEMES) {
+    for (const lang of LANGS) {
+      const where = `routine, large text, ${theme}, ${lang}`;
+      await openHarness(page, 'routine', theme, lang, 390);
+      await expect(page.locator(CARD)).toHaveAttribute('data-home-lighting', 'routine');
+      const sizes = await expectTextGrows(page, ROUTINE_GROWS, where);
+      writeFileSync(resolve(SHOTS, `large-text-sizes-${theme}-${lang}.txt`), `${sizes.join('\n')}\n`);
+      expectClean(await inspect(page, CARD, true), where);
+      await shot(page, `routine-grown-${theme}-${lang}`);
+    }
   }
 });
 

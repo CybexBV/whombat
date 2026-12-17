@@ -33,7 +33,7 @@
   gap: 8px;
   margin: 0;
   color: var(--ink2);
-  font-size: 14px;
+  font-size: 0.875rem;
   line-height: 1.5;
 }
 
@@ -53,7 +53,7 @@
   gap: 8px;
   margin: 0;
   color: var(--ink);
-  font-size: 14px;
+  font-size: 0.875rem;
   line-height: 1.5;
 }
 
@@ -70,7 +70,7 @@
 
 .kind {
   margin: 0;
-  font-size: 14.5px;
+  font-size: 0.90625rem;
   line-height: 1.45;
 }
 
@@ -83,13 +83,13 @@
 
 .fact dt {
   color: var(--mut);
-  font-size: 12.5px;
+  font-size: 0.78125rem;
   line-height: 1.45;
 }
 
 .fact dd {
   margin: 2px 0 0;
-  font-size: 14px;
+  font-size: 0.875rem;
   line-height: 1.45;
   overflow-wrap: anywhere;
 }
@@ -106,7 +106,7 @@
   gap: 6px;
   margin: 0;
   color: var(--mut);
-  font-size: 12px;
+  font-size: 0.75rem;
   font-weight: 600;
   letter-spacing: 0.04em;
   text-transform: uppercase;
@@ -163,11 +163,11 @@
 
 .pHead small {
   color: var(--mut);
-  font-size: 12.5px;
+  font-size: 0.78125rem;
 }
 
 .pHead b {
-  font-size: 14.5px;
+  font-size: 0.90625rem;
   font-weight: 600;
   overflow-wrap: anywhere;
 }
@@ -180,7 +180,7 @@
   align-items: flex-start;
   gap: 6px;
   margin: 0;
-  font-size: 13.5px;
+  font-size: 0.84375rem;
   line-height: 1.5;
 }
 
@@ -217,7 +217,7 @@
 .legend {
   padding: 0 4px;
   color: var(--ink2);
-  font-size: 13px;
+  font-size: 0.8125rem;
   font-weight: 600;
 }
 
@@ -237,7 +237,7 @@
   border: 1px solid var(--line2);
   border-radius: var(--radius-button);
   background: var(--sf);
-  font-size: 14px;
+  font-size: 0.875rem;
   cursor: pointer;
 }
 
@@ -288,7 +288,7 @@
 
 .repairTitle {
   margin: 0;
-  font-size: 15px;
+  font-size: 0.9375rem;
   font-weight: 600;
   line-height: 1.4;
 }
@@ -317,7 +317,7 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 4px 8px;
-  font-size: 14px;
+  font-size: 0.875rem;
   line-height: 1.45;
   overflow-wrap: anywhere;
 }
@@ -333,7 +333,7 @@
   border-radius: var(--radius-button);
   background: var(--sf2);
   color: var(--ink);
-  font-size: 13.5px;
+  font-size: 0.84375rem;
   font-weight: 600;
   line-height: 1.5;
 }
@@ -373,12 +373,12 @@
 
 .label {
   color: var(--ink2);
-  font-size: 13px;
+  font-size: 0.8125rem;
   font-weight: 600;
 }
 
 .select {
-  height: 38px;
+  min-height: 38px;
   min-width: 0;
   max-width: 100%;
   padding: 0 10px;
@@ -387,7 +387,7 @@
   background: var(--bg);
   color: var(--ink);
   font: inherit;
-  font-size: 14px;
+  font-size: 0.875rem;
 }
 
 .select:focus-visible {
@@ -402,7 +402,7 @@
   gap: 4px 10px;
   margin: 0;
   color: var(--ink);
-  font-size: 14px;
+  font-size: 0.875rem;
   line-height: 1.5;
 }
 
@@ -415,7 +415,7 @@
   background: none;
   color: var(--brand);
   font: inherit;
-  font-size: 13.5px;
+  font-size: 0.84375rem;
   cursor: pointer;
 }
 
@@ -443,7 +443,7 @@
   border-radius: var(--radius-pill);
   background: var(--sf2);
   color: var(--ink2);
-  font-size: 12.5px;
+  font-size: 0.78125rem;
   line-height: 1.5;
 }
 
@@ -462,8 +462,8 @@
   }
 
   .select {
-    height: 44px;
-    font-size: 16px;
+    min-height: 44px;
+    font-size: 1rem;
   }
 
   .acts > :global(button),

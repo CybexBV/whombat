@@ -819,7 +819,10 @@ function ControlsCard({
                 <Button onClick={control.check}>{w.control.check}</Button>
               </span>
             ) : (
-              <Button onClick={control.dismiss}>{w.control.cancel}</Button>
+              // A control that was carried out can't be called off: its notice is only put away.
+              <Button onClick={control.dismiss}>
+                {control.state.status === 'done' ? w.hide : w.control.cancel}
+              </Button>
             )
           }
         >

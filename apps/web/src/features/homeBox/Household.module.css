@@ -877,6 +877,40 @@
   }
 }
 
+/*
+ * Enlarged text on a narrow screen: the household is less than sixteen of its own letters' ems wide, as a phone is only
+ * with large text. A row's words then take the whole width under its mark and what ends it, a notice's words go under
+ * its picture, and a long word breaks where its language hyphenates it (where the browser can) before it breaks at an
+ * arbitrary letter.
+ */
+@container household (max-width: 16em) {
+  .root > * {
+    hyphens: auto;
+  }
+
+  .row {
+    flex-wrap: wrap;
+  }
+
+  .row > .flex {
+    order: 1;
+    flex-basis: 100%;
+  }
+
+  /* What ends a row stays after its words, in reading order; a link's chevron stays up beside its mark. */
+  .row > .flex ~ :not(.chevron) {
+    order: 2;
+  }
+
+  .row > .chevron {
+    margin-left: auto;
+  }
+
+  .notice > .flex {
+    flex-basis: 100%;
+  }
+}
+
 @media (max-width: 760px) {
   .overlay {
     place-items: end stretch;

@@ -11,11 +11,12 @@
  * as the helpers card's; a counter's buttons and field as Edit and a number's field). Every state is also saved to
  * `tmp/visual/home-helpers/` to look at.
  */
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import type { Locator, Page } from '@playwright/test';
 import { homeWorkshopHelpersWords } from '@whombat/client/home-box-app';
 import { expect, OUT, settle, THEMES, type Theme, test } from './support/harness';
+import { expectTextGrows, type TextPicks } from './support/largeText';
 
 const SHOTS = resolve(OUT, 'home-helpers');
 mkdirSync(SHOTS, { recursive: true });
@@ -315,6 +316,43 @@ for (const theme of THEMES) {
     });
   }
 }
+
+/**
+ * A new number's form at twice the text size: Home's shared form pieces (a legend, the kinds to pick, a field's label,
+ * a typed value, a list to choose from and Save) and a helper's row must grow with the reader's text and stay on a
+ * phone.
+ */
+const FORM = '[data-home-helper-form="new"]';
+const FORM_GROWS: TextPicks = {
+  "the form's title": `${FORM} h4`,
+  'what kind': `${FORM} fieldset legend`,
+  "a kind's name": `${FORM} label:has(> [data-home-helper-kind]) > span`,
+  "a kind's line": `${FORM} label:has(> [data-home-helper-kind]) > small`,
+  "a field's label": `${FORM} label[for$="-min"]`,
+  'a value typed': `${FORM} [data-home-helper-field="min"]`,
+  'a unit to choose': `${FORM} [data-home-helper-field="unit"]`,
+  Save: `${FORM} button[type="submit"]`,
+  "a helper's reading": `${HELPERS} [data-home-helper-reading]`,
+};
+
+test("a new number's form grows with the reader's text size and still fits a phone", async ({ page }) => {
+  for (const theme of THEMES) {
+    for (const lang of LANGS) {
+      const where = `form, large text, ${theme}, ${lang}`;
+      await openHarness(page, 'helpers', theme, lang, 390);
+      await page.locator('[data-home-helper-new]').click();
+      const form = page.locator(FORM);
+      await form.locator('[data-home-helper-kind="number"]').check({ force: true });
+      await expect(form.locator('[data-home-helper-field="unit"]')).toHaveCount(1);
+      await settle(page, 100);
+      const sizes = await expectTextGrows(page, FORM_GROWS, where);
+      writeFileSync(resolve(SHOTS, `large-text-sizes-${theme}-${lang}.txt`), `${sizes.join('\n')}\n`);
+      expectClean(await inspect(page, FORM, true), where);
+      await form.evaluate((el) => el.scrollIntoView({ block: 'start' }));
+      await shot(page, `form-grown-${theme}-${lang}`);
+    }
+  }
+});
 
 test('an admin manages helpers and sees Bring in as the owner does', async ({ page }) => {
   for (const width of WIDTHS) {

@@ -62,6 +62,31 @@ async function fits(page: Page, where: string) {
   expect(over, `${where} is wider than the screen`).toBeLessThanOrEqual(1);
 }
 
+/** On a phone, nothing floating over the page (a toast) covers the household's tabs at its foot. */
+async function clearOfTabs(page: Page, where: string) {
+  const over = await page.evaluate(() => {
+    const tabs = document.querySelector('[data-household-tabs]');
+    const t = tabs?.getBoundingClientRect();
+    if (!tabs || !t || t.height < 1) return [];
+    return [...document.querySelectorAll<HTMLElement>('body *')]
+      .filter((el) => !el.contains(tabs) && !tabs.contains(el) && getComputedStyle(el).position === 'fixed')
+      .filter((el) => (el.textContent ?? '').trim() !== '')
+      .filter((el) => {
+        const r = el.getBoundingClientRect();
+        return (
+          r.width > 1 &&
+          r.height > 1 &&
+          r.bottom > t.top + 0.5 &&
+          r.top < t.bottom &&
+          r.left < t.right &&
+          r.right > t.left
+        );
+      })
+      .map((el) => (el.textContent ?? '').trim().slice(0, 48));
+  });
+  expect(over, `${where}: nothing covers the household's tabs`).toEqual([]);
+}
+
 async function shot(page: Page, name: string) {
   await page.screenshot({
     path: test.info().outputPath(`${name}.png`),
@@ -397,6 +422,7 @@ for (const v of VARIANTS) {
       await expect(lines).not.toContainText(/colour bulb/i);
       await expect(reuse.locator('[data-home-rule-reuse-timer]')).toBeVisible();
       await fits(page, 'the copy’s review');
+      await clearOfTabs(page, 'the copy’s review');
       await shot(page, 'reuse-review');
       await reuse.locator('[data-home-rule-reuse-save]').click();
 
