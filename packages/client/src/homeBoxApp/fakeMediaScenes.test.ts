@@ -45,6 +45,7 @@ function home(o: { paused?: boolean } = {}) {
     },
   });
   const media = createDemoMedia({
+    seedMediaScenes: true,
     now: () => now().toISOString(),
     role: (id) => (id === 'mara' ? 'owner' : id === 'teo' ? 'member' : undefined),
     rule: (id) => rules.workshop.get(id)?.body,

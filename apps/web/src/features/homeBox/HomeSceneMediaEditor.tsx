@@ -119,7 +119,11 @@ export function SceneMediaStepsEditor({
         </div>
       </div>
       <p className={cx(e.hint, sm.where)}>
-        {sceneRoom ? fillWords(w.editor.inRoom, { room: roomName ?? sceneRoom }) : w.editor.wholeHome}
+        {sceneRoom
+          ? fillWords(w.editor.inRoom, {
+              room: roomName ?? roomOf(sceneRoom, media, choices) ?? w.editor.savedRoom,
+            })
+          : w.editor.wholeHome}
       </p>
       {steps.length === 0 ? <p className={e.none}>{w.editor.none}</p> : null}
       {access.edit ? (
@@ -132,7 +136,9 @@ export function SceneMediaStepsEditor({
                   <b className={sm.stepTitle}>{fillWords(w.editor.step, { n: String(i + 1) })}</b>
                   {step.room ? (
                     <span className={e.hint}>
-                      {fillWords(w.editor.pinned, { room: roomOf(step.room, media, choices) })}
+                      {fillWords(w.editor.pinned, {
+                        room: roomOf(step.room, media, choices) ?? w.editor.savedRoom,
+                      })}
                     </span>
                   ) : null}
                   <span className={e.acts}>
@@ -191,7 +197,9 @@ export function SceneMediaStepsEditor({
             ) : (
               <span className={e.hint}>
                 {sceneRoom
-                  ? fillWords(w.editor.noPlayersRoom, { room: roomName ?? sceneRoom })
+                  ? fillWords(w.editor.noPlayersRoom, {
+                      room: roomName ?? roomOf(sceneRoom, media, choices) ?? w.editor.savedRoom,
+                    })
                   : w.editor.noPlayers}
               </span>
             )
@@ -212,11 +220,11 @@ function stepProblem(problems: readonly HomeFormProblem[], i: number): HomeScene
   return homeFormProblemsAt(problems, `media.${i}`).find((p) => p.media)?.media ?? null;
 }
 
-function roomOf(room: string, media: HomeMediaChoices | null, choices: HomeEditorChoices): string {
+function roomOf(room: string, media: HomeMediaChoices | null, choices: HomeEditorChoices): string | null {
   return (
     media?.players.find((p) => p.room === room)?.roomName ??
     choices.rooms.find((r) => r.id === room)?.name ??
-    room
+    null
   );
 }
 

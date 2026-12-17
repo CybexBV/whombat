@@ -413,13 +413,13 @@ function mediaSceneSeeds(): {
       room: null,
       sets: [{ device: 'living-reading-lamp', control: 'on', value: false }],
       steps: [
-        { player: 'attic-projector', act: { kind: 'display_power', on: true }, room: 'attic' },
+        { player: 'attic-projector', act: { kind: 'display_power', on: true }, room: 'study' },
         {
           player: 'attic-screen',
           act: { kind: 'screen_power', move: 'deploy', positionPct: 100 },
-          room: 'attic',
+          room: 'study',
         },
-        { player: 'attic-projector', act: { kind: 'select_source', source: 'hdmi-1' }, room: 'attic' },
+        { player: 'attic-projector', act: { kind: 'select_source', source: 'hdmi-1' }, room: 'study' },
       ],
     },
     {

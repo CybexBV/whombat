@@ -155,7 +155,7 @@ export function SceneMediaCard({
   const roomOf = (room: string) =>
     media?.players.find((p) => p.room === room)?.roomName ??
     choices.rooms.find((r) => r.id === room)?.name ??
-    room;
+    w.savedRoom;
   const at = (i: number, next: HomeSceneMediaStepForm) => onChange(steps.map((s, n) => (n === i ? next : s)));
   const listProblems = problems.filter((p) => p.at === 'media');
   return (

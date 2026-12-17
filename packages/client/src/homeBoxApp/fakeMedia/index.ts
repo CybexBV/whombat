@@ -33,6 +33,7 @@ export function isMediaCall(call: HomeCallName): call is Call {
 }
 
 export function createDemoMedia(box: {
+  seedMediaScenes?: boolean;
   now(): string;
   role(id: string): HomeRole | undefined;
   rule(id: string): RuleBody | undefined;
@@ -42,7 +43,7 @@ export function createDemoMedia(box: {
   pause(): 'paused' | 'restoring' | null;
   changed(what: 'devices' | 'rules' | 'migration'): void;
 }) {
-  const players = createPlayers(box.now);
+  const players = createPlayers(box.now, box.seedMediaScenes);
   // A scene's player steps (2.40), kept as the scenes save them, reviewed and granted as a rule's.
   const keptScenes = new Map<string, FakeSceneKept>();
   const reviews = createReviews(players, { ...box, sceneSteps: (id) => keptScenes.get(id) });

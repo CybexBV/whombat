@@ -231,6 +231,7 @@ describe('a scene’s player steps in its editor', () => {
     const players = () =>
       [...editor.querySelectorAll<HTMLSelectElement>('[data-home-scene-media-player]')].map((s) => s.value);
     expect(players()).toEqual(['attic-projector', 'attic-screen', 'attic-projector']);
+    expect(steps[0]?.textContent).toContain(fillWords(M.editor.pinned, { room: 'Study' }));
     // Saved steps without a grant wait for it; owners open the review from here.
     expect(editor.querySelector('[data-home-scene-media-waits]')).toBeTruthy();
     const review = await waitForEl('[data-home-scene-media-review]', editor);

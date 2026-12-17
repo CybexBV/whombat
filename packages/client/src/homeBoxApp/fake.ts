@@ -613,6 +613,7 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
     },
   });
   const media = createDemoMedia({
+    seedMediaScenes: options.seedMediaScenes ?? false,
     now: () => now().toISOString(),
     role: (id) => people.find((p) => p.person === id)?.role,
     rule: (id) => rules.workshop.get(id)?.body,
