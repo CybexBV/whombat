@@ -208,13 +208,14 @@ function under(pathname: string, href: string): boolean {
 }
 
 /**
- * Which place a page of a Home box at Home API 2.13 belongs to: Home is the start alone, People and Settings are their
- * own, and every other page (a room, a device, Devices, Automations, Compare, the move from Home Assistant) is Rooms'.
+ * Which place a page of a Home box at Home API 2.13 belongs to: Home is the start, the dashboards and the move from Home
+ * Assistant, People and Settings are their own, and every other page (a room, a device, Devices, Automations, Compare)
+ * is Rooms'.
  */
 function householdPlaceOf(pathname: string, base: string): Place['id'] {
   const path = pathname.replace(/\/+$/, '');
   // A dashboard is Home's own place, whichever one is open.
-  if (path === base || under(path, `${base}/dashboards`)) return 'home';
+  if (path === base || under(path, `${base}/dashboards`) || under(path, `${base}/migrate`)) return 'home';
   for (const id of ['routines', 'energy', 'activity', 'people', 'settings'] as const)
     if (under(path, `${base}/${id}`)) return id;
   return 'rooms';
@@ -260,6 +261,8 @@ function HomeBoxSidebar({
               <Link
                 key={row.id}
                 to={row.href as never}
+                // The place is this page's choice: left to the router, Home (the box's own path) is current everywhere.
+                activeOptions={{ exact: true }}
                 className={cx(
                   side.navRow,
                   on && side.on,
@@ -291,6 +294,7 @@ function HouseholdTabs({ base, pathname }: { base: string; pathname: string }) {
         <Link
           key={place.id}
           to={place.href as never}
+          activeOptions={{ exact: true }}
           className={styles.tab}
           aria-current={place.id === current ? 'page' : undefined}
           data-household-tab={place.id}
