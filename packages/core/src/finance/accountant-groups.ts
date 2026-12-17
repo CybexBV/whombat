@@ -143,18 +143,25 @@ export interface AccountantGroupFacts {
   /** The business's own VAT period (only for VAT). */
   periodKey: PeriodKey | null;
   fiscalYear: number | null;
+  /** What it is: a VAT correction may cover several of the business's periods. */
+  kind?: AccountantDocKind;
 }
 
 /**
  * The filing a file belongs to within its business (`vat:2026-Q3`, `annual_accounts:2025`, `dividend_tax:2026-05-01`),
  * or null when nothing places it yet: a VAT file whose period isn't one of the business's own, a file without a
- * period or a year. A correction shares its return's key, so it sits beside the return it corrects.
+ * period or a year. A correction of one period shares its return's key, so it sits beside the return it corrects; one
+ * over several periods has a key of its own.
  */
 export function accountantGroupKey(file: AccountantGroupFacts): string | null {
   const year = file.fiscalYear;
   switch (file.topic) {
     case 'vat':
-      return file.periodKey ? `vat:${file.periodKey}` : null;
+      if (file.periodKey) return `vat:${file.periodKey}`;
+      // A correction over several periods (a whole year, say) is a filing of its own, compared with no one period.
+      return file.kind === 'vat_correction' && file.period
+        ? `vat:${file.period.from}..${file.period.to}`
+        : null;
     case 'icp':
       return file.period ? `icp:${file.period.from}` : null;
     case 'dividend_tax':
@@ -195,6 +202,8 @@ export interface AccountantBusiness {
   kvk: string | null;
   /** Its legal name, short name, trade names and former names. */
   names: readonly string[];
+  /** A sole trader: its VAT tax number holds the owner's citizen service number, never an RSIN to match on. */
+  soleTrader?: boolean;
 }
 
 export type AccountantMatchedBy = 'vat' | 'rsin' | 'kvk' | 'name';
@@ -235,7 +244,7 @@ function keysOf(business: AccountantBusiness): BusinessKeys {
   const vat = new Set(
     business.vatIds.flatMap((v) => (v ? [accountantVatKey(v)] : [])).filter((v) => v.length > 0),
   );
-  const rsin = new Set([...vat].flatMap((v) => rsinOf(v) ?? []));
+  const rsin = new Set(business.soleTrader ? [] : [...vat].flatMap((v) => rsinOf(v) ?? []));
   const kvk = new Set(business.kvk && /^\d{8}$/.test(business.kvk.trim()) ? [business.kvk.trim()] : []);
   const names = new Set(business.names.map(nameKey).filter((n) => n.length > 2));
   return { vat, rsin, kvk, names };

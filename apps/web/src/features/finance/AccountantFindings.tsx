@@ -230,7 +230,9 @@ function FindingRows({ finding, fmt }: { finding: FinanceAccountantFinding; fmt:
         <thead>
           <tr>
             <th colSpan={2}>{t('fin.acd.col.figure')}</th>
-            <th className={fin.num}>{t('fin.cmp.col.ours')}</th>
+            <th className={fin.num}>
+              {t(finding.kind === 'vat_reference_missing' ? 'fin.acd.col.kept' : 'fin.cmp.col.ours')}
+            </th>
             <th className={fin.num}>{t('fin.cmp.col.theirs')}</th>
             <th className={fin.num}>{t('fin.cmp.col.diff')}</th>
           </tr>

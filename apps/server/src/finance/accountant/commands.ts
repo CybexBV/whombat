@@ -23,6 +23,7 @@ import {
   accountantRoleOf,
   accountantTopicOf,
   accountantVatBoxes,
+  accountantVatPeriodKey,
   fiscalYearOf,
   fiscalYearRange,
   yearEndWindow,
@@ -53,6 +54,7 @@ import {
 } from '../module';
 import { yearEndFormOf } from '../reports/year-end';
 import { financeTaxAssessmentSet, financeVatFile } from '../vat-filing/commands';
+import { vatCadence } from '../vat-filing/movement';
 import { filingFacts } from '../vat-filing/view';
 import type { AdministrationRow } from '../views';
 import { accountantFindingsOf, findingGroupOf } from './findings';
@@ -138,6 +140,9 @@ export const financeAccountantFileAct = financeCommand({
         const admin = row.adminId ? await administration(tx, ctx.burrow.id, row.adminId) : null;
         // A person's own income tax stays only in an eenmanszaak, and keeps nothing read from it.
         const stays = !ownPerson || admin?.formKind === 'eenmanszaak';
+        // Taken for a person's own by its kind alone, and the owner says it isn't: nothing was kept of it, so it is
+        // read again as what the owner says it is.
+        reread = !ownPerson && row.problems.some((p) => p.code === 'private_person');
         if (ownPerson)
           await tx.delete(financeAccountantFacts).where(eq(financeAccountantFacts.fileId, row.id));
         await tx
@@ -148,8 +153,9 @@ export const financeAccountantFileAct = financeCommand({
             topic: accountantTopicOf(action.kind) ?? 'other',
             role: action.role ?? accountantRoleOf(action.kind),
             readSource: 'owner',
-            readState: row.readState === 'refused' ? 'refused' : 'read',
+            readState: reread ? 'reading' : row.readState === 'refused' ? 'refused' : 'read',
             ...(stays ? {} : { adminId: null, groupId: null, supersededBy: null }),
+            ...(reread ? { problems: without(row.problems, new Set(['private_person'])) } : {}),
             ...(ownPerson
               ? {
                   aiRequestedAt: null,
@@ -166,6 +172,13 @@ export const financeAccountantFileAct = financeCommand({
       case 'set_period': {
         if (action.period.to < action.period.from) throw badRequest('The period ends before it starts.');
         const admin = row.adminId ? await administration(tx, ctx.burrow.id, row.adminId) : null;
+        // A VAT return is compared with one of the business's own periods: another span would compare the wrong months.
+        if (
+          admin &&
+          row.kind === 'vat_return' &&
+          !accountantVatPeriodKey(action.period, await vatCadence(tx, admin))
+        )
+          throw badRequest('Choose one of the business’s own VAT periods.');
         await tx
           .update(financeAccountantFiles)
           .set({

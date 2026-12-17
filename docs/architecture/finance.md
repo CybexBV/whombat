@@ -2845,8 +2845,10 @@ assistant tools (FIN-3100…3111).
   attachments) and the portal's own JSON index (recognised as `export_index`, never relied on). Facts carry where they
   stand: concept and context, Digipoort element, or page and quote. The XML parser refuses a DOCTYPE and entities, iXBRL
   with scripts, `base` or outside references is `unsafe`, and every reader is bounded in bytes, elements, pages and
-  time. A private person's file (an income tax return, or a BSN anywhere in it) keeps no facts, no page text and no
-  BSN, and can only go in an eenmanszaak.
+  time. A private person's file (an income tax return, or a citizen service number's label anywhere in it, however
+  the number is laid out) keeps no facts, no page text and no BSN, and can only go in an eenmanszaak; an eenmanszaak's
+  VAT tax number is never matched as an RSIN, since it holds the owner's BSN. When the owner says such a file is
+  something else, and no BSN named it, it is read again as what the owner says.
 - **A ZIP's review.** Read once in the background, centrally (`reviewZipOnDisk`): an encrypted, nested, linked,
   overlapping or absolute entry, too many entries, too many bytes or a compression ratio past
   `FINANCE_ACCOUNTANT_ZIP_MAX_RATIO` refuses it or the entry. Each top folder gets the business its files' numbers name
@@ -2863,7 +2865,8 @@ assistant tools (FIN-3100…3111).
   owner's own choice (assign, private) stays, and a file put back in a business is read again.
 - **Filings and versions** (`group.ts`, core `accountant-groups.ts`). Each live file joins the filing its topic and
   period name; a receipt without a period joins the return whose reference it answers. A VAT file whose period is not
-  one of the business's own VAT periods waits loose (`ambiguous_period`). Within a filing one version is current
+  one of the business's own VAT periods waits loose (`ambiguous_period`) until the owner gives one of those periods; a
+  VAT correction over several periods (a whole year) is a filing of its own, with only its old and new totals. Within a filing one version is current
   (the newest made, or the one the owner made current); the others stay visible as `superseded` or `same_filing`. The
   same bytes are kept once (`same_content`).
 - **The comparison** (`findings.ts`, core `accountant-findings.ts`), read again whenever it is asked for, per filing of
@@ -2871,27 +2874,29 @@ assistant tools (FIN-3100…3111).
   (whole euros, as filed), against the figures kept to compare with and against whether the period is marked filed; a
   VAT correction; a refused or missing Digipoort receipt; the annual accounts against the balance at the year's end and
   the next year's opening; whether the accounts were adopted; corporate tax against the recorded tax; dividend against
-  the year-end checklist's dividend answers. The VAT boxes are mapped from the concepts' labels
+  the year-end checklist's dividend answers. Corporate tax years that ended before the books start are not compared. The VAT boxes are mapped from the concepts' labels
   (`ACCOUNTANT_VAT_BOXES_INFERRED`), so the screens show them as to check. The EU sales list and dividend payments in the
   ledger are not compared.
 - **Findings and presses.** Each open finding is a To do row of kind `accountant` (key `a:<business>:<finding>`, only for
   apps from `FINANCE_ACCOUNTANT_MINOR`; it counts in To do's totals but stays out of a VAT period's review and the
   subsets). A finding offers at most one press, which runs through Finance's own change with that change's checks and
   only for the figures the owner saw: use the accountant's VAT figures to compare with (`finance.referenceSetVat`,
-  replacing figures typed before), mark the return filed by the accountant, save the dividend answer, or add the tax
+  replacing figures typed before, which the finding says and labels as kept to compare), mark the return filed by the accountant, save the dividend answer, or add the tax
   assessment. Dismissed findings stay away until their figures move (`finance_accountant_finding_marks`).
 - **AI** (`accountant/ai/`, core `accountant-ai.ts`). A file the rules could not tell waits (`waits_for_ai`) in a
-  business whose AI reading is on and is read at once (`accountantFileWaitsForAi`, and a one-minute round for the rest);
+  business whose AI reading is on and is read at once (`accountantFileWaitsForAi`, and a one-minute round for the rest),
+  at most three of a box's files at a time;
   the owner's Read with AI asks again. It is never sent when it has no business, is a person's own, private, removed
   or described by the owner. Each read is a quiet `finance_read` turn tied to its file by its thread id (`msg_` and the
   file id's body); it sees only the file's text and its business's name, legal form, VAT cadence and fiscal-year
   start, and its only tool is `finance_accountant_report`. Consent is checked when the read starts, when its context
   is built, at each file fetch, at the AI gateway and when the report comes in; switching AI off or changing the model
-  stops running reads and the files wait again. A reported fact is kept only when its quote is on the page it names
+  stops running reads and the files wait again. Text with a citizen service number's label is never sent. A reported fact is kept only when its quote is on the page it names
   and an amount or date is in its quote; unknown keys, wrong types and repeats are dropped, and a fact that doesn't
   hold adds `unchecked_fact`. AI never replaces facts from a filing (XBRL, iXBRL, Digipoort). What AI says the file is
   and its period regroup it; when AI finds a person's income tax, nothing it read stays and the file is never sent
-  again. At most three tries (after 1 and 15 minutes; a read stopped by consent doesn't count), then the file is
+  again. At most three tries (after 1 and 15 minutes; a read stopped by consent, or one that never left the queue,
+  doesn't count), then the file is
   `unread` with a problem. Log events carry ids, counts and models, never the file's words.
 - **Events.** Changes publish Finance's `documents` and `reports` areas.
 - **Screens** (`AccountantDocuments.tsx`, `AccountantFile.tsx`, `AccountantBatch.tsx`, `AccountantFindings.tsx`,

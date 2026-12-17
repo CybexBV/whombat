@@ -26,6 +26,29 @@ import { accountantFileWantsAi, LIVE_TURN_STATES } from './consent';
 
 /** Files started per round, so a box with many waiting starts them over a few rounds. */
 const FILES_PER_ROUND = 20;
+/**
+ * Readings of the accountant's files going at once in one box: a ZIP's Add can leave hundreds waiting, and they go to
+ * the model a few at a time so none waits in a queue past its time and the box's other reading isn't held up.
+ */
+const LIVE_PER_BOX = 3;
+
+async function liveReadsOf(services: Services, burrowId: string): Promise<number> {
+  const [row] = await services.db
+    .select({ n: sql<number>`count(*)`.mapWith(Number) })
+    .from(dispatches)
+    .where(
+      and(
+        eq(dispatches.burrowId, burrowId),
+        eq(dispatches.trigger, 'finance_read'),
+        sql`exists (select 1 from ${financeAccountantFiles} where ${financeAccountantFiles.id} = 'faf_' || substr(${dispatches.threadRootId}, 5))`,
+        sql`${dispatches.state} in (${sql.join(
+          LIVE_TURN_STATES.map((s) => sql`${s}`),
+          sql`, `,
+        )})`,
+      ),
+    );
+  return row?.n ?? 0;
+}
 
 /** How often the round runs: often enough that a retry after its backoff isn't kept waiting long. */
 export const ACCOUNTANT_AI_ROUND_MS = 60_000;
@@ -42,6 +65,8 @@ export async function maybeStartAccountantAiRead(
   if (!(await financeEnabled(services.db, burrowId))) return { started: false };
   // A release that doesn't know these reads would take a waiting one for an ordinary turn: none waits until it does.
   if (!(await services.financeGate.accountantReadingReady())) return { started: false };
+  // Enough going already: the minute round starts this one when one of them ends.
+  if ((await liveReadsOf(services, burrowId)) >= LIVE_PER_BOX) return { started: false };
   const [row] = await services.db
     .select({ file: financeAccountantFiles, aiReading: financeAdministrations.aiReading })
     .from(financeAccountantFiles)

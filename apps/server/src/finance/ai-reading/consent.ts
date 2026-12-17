@@ -484,7 +484,7 @@ export async function cancelReadTurns(
   tx: Tx,
   ctx: ApplyContext,
   dispatchIds: readonly string[],
-  error: 'stopped' | 'timed_out' = 'stopped',
+  error: 'stopped' | 'timed_out' | 'waited' = 'stopped',
 ): Promise<(typeof dispatches.$inferSelect)[]> {
   if (dispatchIds.length === 0) return [];
   const stopped = await tx

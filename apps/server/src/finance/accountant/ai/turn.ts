@@ -8,6 +8,7 @@
  * - Every step asks the owner's consent as it is then (`accountantReadRefusal`), and again once the text is loaded,
  *   right before it goes out.
  */
+
 import { createHash } from 'node:crypto';
 import {
   type AttachmentRef,
@@ -15,6 +16,7 @@ import {
   type FinanceReadDispatchContext,
   newId,
 } from '@whombat/core';
+import { extractAccountantIdentifiersFromText } from '@whombat/core/finance';
 import { and, asc, eq } from 'drizzle-orm';
 import type { Db, Tx } from '../../../db/client';
 import { financeAdministrations, financeDocumentPages, financeDocuments } from '../../../db/schema/index';
@@ -42,7 +44,7 @@ type TurnRow = Pick<DispatchRow, 'id' | 'burrowId' | 'trigger' | 'threadRootId' 
 /** A page mark of the read's own written into a file's words could make the model name the wrong page: it is put out. */
 const PAGE_MARK = /^[ \t]*-{2,}[ \t]*page[ \t]+\d+[ \t]*-{2,}[ \t]*$/gim;
 
-/** A file's text as its read gives it, page by page and bounded; null when it has none. */
+/** A file's text as its read gives it, page by page and bounded; null when it has none, or names a citizen service number. */
 export async function accountantFileText(
   db: Db | Tx,
   documentId: string,
@@ -52,6 +54,8 @@ export async function accountantFileText(
     .from(financeDocumentPages)
     .where(eq(financeDocumentPages.documentId, documentId))
     .orderBy(asc(financeDocumentPages.page));
+  // A citizen service number never goes to a model, whatever the file was taken for: such text has nothing to send.
+  if (extractAccountantIdentifiersFromText(pages.map((p) => p.text)).privatePerson) return null;
   return financeReadText(
     pages.map((p) => ({ page: p.page, text: p.text.replace(PAGE_MARK, '(page mark)') })),
   );

@@ -779,8 +779,15 @@ export function guessAccountantPeriod(
 const VAT_RE = /\bNL(?:[ \t.]?\d){9}[ \t.]?B[ \t.]?\d{2}\b/gi;
 const KVK_RE =
   /\b(?:k\.?v\.?k\.?|kamer\s+van\s+koophandel|handelsregister)(?:[ \t-]*(?:nummer|nr\.?|no\.?|inschrijving|inschrijfnummer))?[ \t:#-]*(\d(?:[ \t.]?\d){7})(?!\d)/gi;
+/**
+ * A citizen service number's label, then the number within a short stretch: other words (“/ fiscaal nummer”), a colon
+ * or a line break may sit between them, as on tax letters and forms.
+ */
 const BSN_RE =
-  /\b(?:b\.?s\.?n\.?|burgerservicenummer|sofi[ \t-]?nummer)(?:[ \t-]*(?:nummer|nr\.?|no\.?))?[ \t:/#-]*(\d(?:[ \t.]?\d){8})(?!\d)/gi;
+  /\b(?:b\.?s\.?n\.?|burgerservicenummer|burger[ \t-]?service[ \t-]?nummer|sofi[ \t-]?nummer)(?:[^\d]{0,60}?)(\d(?:[ \t.]?\d){8})(?!\d)/gi;
+/** A citizen service number's label alone: a page with one is a person's own, whatever follows it. */
+const BSN_LABEL_RE =
+  /\b(?:b\.?s\.?n\b|burgerservicenummer|burger[ \t-]?service[ \t-]?nummer|sofi[ \t-]?nummer)/i;
 const RSIN_RE =
   /\b(?:rsin|fiscaal[ \t-]?nummer|rechtspersonen\s+en\s+samenwerkingsverbanden\s+informatienummer)(?:[ \t-]*(?:nummer|nr\.?|no\.?))?[ \t:#-]*(\d(?:[ \t.]?\d){8})(?!\d)/gi;
 
@@ -798,7 +805,9 @@ export function extractAccountantIdentifiersFromText(pages: readonly string[]): 
   for (const page of pages) {
     if (!page) continue;
 
-    // Detect BSN first so a line like "BSN / fiscaal nummer: 111222333" is never stored as an RSIN.
+    // Detect BSN first so a line like "BSN / fiscaal nummer: 111222333" is never stored as an RSIN. A label alone is
+    // enough: the number may be laid out where no pattern finds it, and a business's own papers don't carry one.
+    if (BSN_LABEL_RE.test(page)) privatePerson = true;
     BSN_RE.lastIndex = 0;
     for (let m = BSN_RE.exec(page); m !== null; m = BSN_RE.exec(page)) {
       const digits = (m[1] as string).replace(/[\s.]/g, '');

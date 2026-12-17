@@ -284,4 +284,16 @@ describe('extractAccountantIdentifiersFromText', () => {
     expect(ids.rsins).toEqual([]);
     expect(JSON.stringify(ids)).not.toContain('111222333');
   });
+
+  it.each([
+    'Voorlopige aanslag 2026\nBurgerservicenummer / fiscaal nummer: 111222333',
+    'Aanslag\nBSN/fiscaal nummer 111222333',
+    'Aanslag\nBurgerservicenummer\n111222333',
+    'Uw burgerservicenummer staat op de achterkant.',
+  ])('marks a page with a BSN as a person’s own, however it is laid out: %#', (page) => {
+    const ids = extractAccountantIdentifiersFromText([page]);
+    expect(ids.privatePerson).toBe(true);
+    expect(ids.rsins).toEqual([]);
+    expect(JSON.stringify(ids)).not.toContain('111222333');
+  });
 });

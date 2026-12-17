@@ -153,18 +153,26 @@ export async function accountantBusinesses(db: Reader, burrowId: string): Promis
   const short = new Map(
     (
       await db
-        .select({ id: financeAdministrations.id, name: financeAdministrations.name })
+        .select({
+          id: financeAdministrations.id,
+          name: financeAdministrations.name,
+          formKind: financeAdministrations.formKind,
+        })
         .from(financeAdministrations)
         .where(eq(financeAdministrations.burrowId, burrowId))
-    ).map((a) => [a.id, a.name]),
+    ).map((a) => [a.id, a]),
   );
   return admins.map((a) => ({
     id: a.id,
     vatIds: [a.vatId, a.vatTaxNumber, ...(a.earlierVatIds ?? []).map((e) => e.vatId)].map((v) => v ?? null),
     kvk: a.registrationId,
-    names: [a.legalName, short.get(a.id) ?? '', ...a.tradeNames, ...a.formerNames.map((f) => f.name)].filter(
-      (n) => n.length > 0,
-    ),
+    soleTrader: short.get(a.id)?.formKind === 'eenmanszaak',
+    names: [
+      a.legalName,
+      short.get(a.id)?.name ?? '',
+      ...a.tradeNames,
+      ...a.formerNames.map((f) => f.name),
+    ].filter((n) => n.length > 0),
   }));
 }
 

@@ -95,14 +95,16 @@ export async function regroupAccountant(
         ? fiscalYearOf(periodRange(periodKey).from, admin.fiscalYearStartMonth)
         : accountantFiscalYear({ fiscalYear: row.fiscalYear, period }, admin.fiscalYearStartMonth);
     const reading = row.readState === 'reading' || row.readState === 'refused';
-    const key = reading ? null : accountantGroupKey({ topic: row.topic, period, periodKey, fiscalYear });
+    const key = reading
+      ? null
+      : accountantGroupKey({ topic: row.topic, period, periodKey, fiscalYear, kind: row.kind });
     return {
       row,
       key,
       topic: row.topic,
       periodKey,
       fiscalYear,
-      ambiguous: vat && period !== null && !periodKey,
+      ambiguous: vat && period !== null && !periodKey && row.kind !== 'vat_correction',
     };
   });
 

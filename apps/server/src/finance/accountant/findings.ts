@@ -610,6 +610,8 @@ export async function accountantFindingsForAdmins(
           found.push(...accountantAnnualFindings(admin.id, group, books));
         } else if (g.topic === 'corporate_tax' && g.fiscalYear !== null) {
           const { from, to } = fiscalYearRange(g.fiscalYear, admin.fiscalYearStartMonth);
+          // A year that ended before the books start has nothing in them to compare with, nor a tax bill to keep aside.
+          if (to < admin.startDate) continue;
           const totals = admin.startDate <= to ? (totalsMap.get(`${admin.id}:${to}`) ?? null) : null;
           found.push(
             ...accountantCorporateTaxFindings(admin.id, group, {

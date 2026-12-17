@@ -120,7 +120,10 @@ async function turnsOfAsk(tx: Tx, ctx: ApplyContext, file: AccountantFileRow) {
       ),
     )
     .orderBy(desc(dispatches.createdAt));
-  const attempts = all.filter((t) => !(t.state === 'cancelled' && t.error === 'stopped'));
+  // Ended by consent, or never reached the model before its wait ran out: neither says the model can't read it.
+  const attempts = all.filter(
+    (t) => !(t.state === 'cancelled' && (t.error === 'stopped' || t.error === 'waited')),
+  );
   return { all, attempts };
 }
 
@@ -551,12 +554,13 @@ export const financeAccountantAiTidy = defineCommand({
         ),
       );
     const timedOut: string[] = [];
+    const waited: string[] = [];
     const stopped: string[] = [];
     const now = ctx.now.getTime();
     for (const { turn, file } of live) {
       const since = turn.state === 'queued' ? turn.createdAt : (turn.claimedAt ?? turn.createdAt);
       const limit = turn.state === 'queued' ? FINANCE_AI_READ_QUEUED_MAX_MS : FINANCE_AI_READ_MAX_MS;
-      if (now - since.getTime() > limit) timedOut.push(turn.id);
+      if (now - since.getTime() > limit) (turn.state === 'queued' ? waited : timedOut).push(turn.id);
       else {
         const provider = turn.runtime?.provider;
         const model = turn.runtime?.model;
@@ -567,6 +571,7 @@ export const financeAccountantAiTidy = defineCommand({
     }
     const ended = [
       ...(await cancelReadTurns(tx, ctx, timedOut, 'timed_out')),
+      ...(await cancelReadTurns(tx, ctx, waited, 'waited')),
       ...(await cancelReadTurns(tx, ctx, stopped)),
     ];
     const fileOf = new Map(live.map((l) => [l.turn.id, l.file.id]));
@@ -579,7 +584,7 @@ export const financeAccountantAiTidy = defineCommand({
         payload: {
           fileId: fileOf.get(turn.id) ?? null,
           dispatchId: turn.id,
-          problem: turn.error === 'timed_out' ? 'timed_out' : 'stopped',
+          problem: turn.error === 'timed_out' || turn.error === 'waited' ? 'timed_out' : 'stopped',
         },
       });
     return { tidied: ended.length };

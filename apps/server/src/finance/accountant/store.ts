@@ -517,7 +517,12 @@ export const financeAccountantStoreRead = financeCommand({
     // Read meanwhile by another round, or removed: nothing to do.
     if (row?.readState !== 'reading' || row.removedAt) return { stored: false };
     const box = await readContext(tx, ctx.burrow.id);
-    const adminId = await applyRead(tx, ctx, row, input.read, row.adminId, box, input.ownersChoice === true);
+    // What the owner said a file is stands over what the rules read: its facts are still read, as that kind.
+    const read: AccountantRead =
+      row.readSource === 'owner'
+        ? { ...input.read, kind: row.kind, topic: row.topic, role: row.role, readSource: 'owner', sure: true }
+        : input.read;
+    const adminId = await applyRead(tx, ctx, row, read, row.adminId, box, input.ownersChoice === true);
     for (const id of new Set([row.adminId, adminId])) if (id) await regroupAccountant(tx, ctx, id);
     await ctx.emit({
       type: 'finance.accountant_file_read',

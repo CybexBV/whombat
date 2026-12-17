@@ -74,6 +74,8 @@ export const EN_FINANCE_ACCOUNTANT = {
   'fin.acd.ours': 'In your books {amount}',
   'fin.acd.theirs': 'Your accountant {amount}',
   'fin.acd.diff': 'Difference {amount}',
+  'fin.acd.kept': 'Kept to compare {amount}',
+  'fin.acd.col.kept': 'Kept to compare',
   'fin.acd.find.vat_differs': 'VAT {period} differs from your accountant’s return',
   'fin.acd.find.vat_reference_missing': 'Your accountant’s VAT return {period} isn’t used to compare yet',
   'fin.acd.find.vat_not_marked_filed': 'VAT {period} was filed but isn’t marked as filed',
@@ -90,8 +92,9 @@ export const EN_FINANCE_ACCOUNTANT = {
   'fin.acd.find.ambiguous_period': 'Which period is this return for?',
   'fin.acd.find.business_unclear': 'Which business are these documents for?',
   'fin.acd.why.vat_differs':
-    'The boxes below don’t match. Using their return makes it the figures Reports compares your books with.',
-  'fin.acd.why.vat_reference_missing': 'Use it so Reports compares your books with it.',
+    'The boxes below don’t match. Using their return puts its figures in place of any kept to compare with.',
+  'fin.acd.why.vat_reference_missing':
+    'Using it puts their figures in place of any kept to compare with, also ones you typed.',
   'fin.acd.why.vat_not_marked_filed': 'The tax office took it. Mark the period as filed so your books know.',
   'fin.acd.why.vat_correction': 'Their correction changed what was owed for that period.',
   'fin.acd.why.vat_rejected':

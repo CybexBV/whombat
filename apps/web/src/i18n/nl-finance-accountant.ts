@@ -78,6 +78,8 @@ export const NL_FINANCE_ACCOUNTANT = {
   'fin.acd.ours': 'In je boeken {amount}',
   'fin.acd.theirs': 'Je accountant {amount}',
   'fin.acd.diff': 'Verschil {amount}',
+  'fin.acd.kept': 'Bewaard om te vergelijken {amount}',
+  'fin.acd.col.kept': 'Bewaard om te vergelijken',
   'fin.acd.find.vat_differs': 'Btw {period} wijkt af van de aangifte van je accountant',
   'fin.acd.find.vat_reference_missing':
     'De btw-aangifte {period} van je accountant wordt nog niet vergeleken',
@@ -96,8 +98,9 @@ export const NL_FINANCE_ACCOUNTANT = {
   'fin.acd.find.ambiguous_period': 'Over welke periode gaat deze aangifte?',
   'fin.acd.find.business_unclear': 'Bij welk bedrijf horen deze documenten?',
   'fin.acd.why.vat_differs':
-    'De vakken hieronder kloppen niet. Gebruik je hun aangifte, dan vergelijkt Rapporten je boeken daarmee.',
-  'fin.acd.why.vat_reference_missing': 'Gebruik hem, dan vergelijkt Rapporten je boeken ermee.',
+    'De vakken hieronder kloppen niet. Gebruik je hun aangifte, dan komen de bedragen daaruit in de plaats van wat je bewaarde om te vergelijken.',
+  'fin.acd.why.vat_reference_missing':
+    'Gebruik je hem, dan komen hun bedragen in de plaats van wat je bewaarde om te vergelijken, ook wat je zelf invulde.',
   'fin.acd.why.vat_not_marked_filed':
     'De Belastingdienst heeft hem ontvangen. Markeer de periode als ingediend, dan weten je boeken het.',
   'fin.acd.why.vat_correction': 'Hun suppletie veranderde wat je over die periode moest betalen.',

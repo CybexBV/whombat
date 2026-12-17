@@ -11,8 +11,8 @@ import {
   type AccountantReadState,
   newId,
 } from '@whombat/core';
-import { and, eq } from 'drizzle-orm';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { and, eq, inArray } from 'drizzle-orm';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { issueDispatchToken } from '../../../auth/agent-tokens';
 import {
   dispatches,
@@ -29,7 +29,7 @@ import { mcpClient } from '../../../test/mcp';
 import { addPersonalAgent } from '../../../test/personal';
 import { sessionFor } from '../../../test/tokens';
 import { onFinanceHook } from '../../hooks';
-import { accountantReadThread } from './consent';
+import { accountantReadThread, LIVE_TURN_STATES } from './consent';
 import { accountantReadAttachment } from './turn';
 import { maybeStartAccountantAiRead } from './watch';
 
@@ -273,6 +273,31 @@ const MINUTES = [
 ];
 
 describe('AI reading of the accountant’s files', () => {
+  // Each case starts from a box with no reading going: a box reads only a few of these files at once.
+  beforeEach(async () => {
+    await db()
+      .update(dispatches)
+      .set({ state: 'cancelled', error: 'stopped' })
+      .where(
+        and(
+          eq(dispatches.burrowId, TEST_BURROW_ID),
+          eq(dispatches.trigger, 'finance_read'),
+          inArray(dispatches.state, [...LIVE_TURN_STATES]),
+        ),
+      );
+  });
+
+  it('reads only a few of a box’s files at once, the rest after', async () => {
+    const files = await Promise.all(
+      [1, 2, 3, 4].map((n) => addFile({ adminId: onId, name: `notulen-${n}.pdf`, pages: MINUTES })),
+    );
+    const [a, b, c, fourth] = files.map((f) => f.fileId);
+    for (const id of [a, b, c]) await started(must(id, 'file'));
+    expect(await maybeStartAccountantAiRead(t.services, TEST_BURROW_ID, must(fourth, 'file'))).toEqual({
+      started: false,
+    });
+  });
+
   it('never reads a file of a business with AI reading off, or a person’s own papers', async () => {
     const off = await addFile({ adminId: offId, name: 'beta-notulen.pdf', pages: MINUTES });
     const own = await addFile({

@@ -71,12 +71,15 @@ export function findingWhy(
 
 /** The figures of a finding's main row, as far as it has them: in your books, your accountant's, the difference. */
 export function findingFigures(
-  finding: Pick<FinanceAccountantFinding, 'ours' | 'theirs' | 'difference' | 'currency'>,
+  finding: Pick<FinanceAccountantFinding, 'ours' | 'theirs' | 'difference' | 'currency'> &
+    Partial<Pick<FinanceAccountantFinding, 'kind'>>,
   fmt: AccountantWordFormat,
 ): string {
   const m = (n: number) => fmt.money(n, finding.currency ?? 'EUR');
+  // A return not used to compare yet sets their figures beside the ones kept to compare with, not the books'.
+  const oursKey = finding.kind === 'vat_reference_missing' ? 'fin.acd.kept' : 'fin.acd.ours';
   return [
-    finding.ours !== null ? fmt.t('fin.acd.ours', { amount: m(finding.ours) }) : null,
+    finding.ours !== null ? fmt.t(oursKey, { amount: m(finding.ours) }) : null,
     finding.theirs !== null ? fmt.t('fin.acd.theirs', { amount: m(finding.theirs) }) : null,
     finding.difference ? fmt.t('fin.acd.diff', { amount: m(finding.difference) }) : null,
   ]

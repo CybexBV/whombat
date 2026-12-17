@@ -61,6 +61,15 @@ describe('findings', () => {
     );
     expect(findingFigures({ ours: null, theirs: null, difference: null, currency: null }, fmt)).toBe('');
   });
+
+  it('names the figures kept to compare with, not the books, for a return not used yet', () => {
+    const kept = findingFigures(
+      { kind: 'vat_reference_missing', ours: 100, theirs: 145, difference: -45, currency: 'EUR' },
+      fmt,
+    );
+    expect(kept).toContain('fin.acd.kept');
+    expect(kept).not.toContain('fin.acd.ours');
+  });
 });
 
 describe('figures', () => {

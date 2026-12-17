@@ -415,8 +415,9 @@ export function applyAccountantAiReport(input: AccountantAiApplyInput): Accounta
   const period = keptPeriod(report.period);
   const filed = kind === 'vat_return' || kind === 'vat_correction';
   const periodKey = filed && period ? accountantPeriodKey(period, input.vatPeriodOn(period.from)) : null;
-  // A VAT return whose period isn't one of the business's own waits for the owner before it is compared.
-  if (filed && period && !periodKey) problems.push({ code: 'ambiguous_period', at: null });
+  // A VAT return whose period isn't one of the business's own waits for the owner before it is compared; a correction
+  // may cover several periods and is a filing of its own.
+  if (kind === 'vat_return' && period && !periodKey) problems.push({ code: 'ambiguous_period', at: null });
 
   return {
     unreadable: false,

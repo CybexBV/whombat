@@ -3,6 +3,7 @@
  * the buttons that answer it in the row, and the page its title and Open lead to. Worked out from one `finance.todo`
  * item, apart from the screen so it is tested on its own. Pure: the words come from the formatter it is given.
  */
+import { findingInferred } from '@whombat/client/finance';
 import { groupSuggestion, invoiceAsks } from '@whombat/client/finance/payments';
 import type {
   BankAnswerChoice,
@@ -630,7 +631,10 @@ export function todoRow(item: FinanceTodoItem, ctx: TodoContext): TodoRow {
       group: item.group,
       chip: 'accountant',
       title: findingTitle(f, words),
-      line: [figures, admin(f.administrationId)?.name].filter(Boolean).join(' · '),
+      // VAT boxes Whombat placed by their labels say so here too, before the owner presses.
+      line: [figures, findingInferred(f) ? t('fin.acd.toCheck') : null, admin(f.administrationId)?.name]
+        .filter(Boolean)
+        .join(' · '),
       amount: amountOf(item),
       actions: [...answers, ...openAction],
       target: open,
