@@ -34,7 +34,10 @@
  * refuses its save over a dashboard that holds what 2.15 can't say (`dashboardSaveRefusalForMinor`). From 2.17 an
  * asker at 2.16 or below hears a step of a run that a scene from Home Assistant may not set as refused `read_only`,
  * never `not_for_scenes`. From 2.22 an asker at 2.21 or below hears no `recommended` on `ha.dashboards`, no `sources` on
- * Bring in's preview and no `start` on `dashboards.bringIn`'s answer.
+ * Bring in's preview and no `start` on `dashboards.bringIn`'s answer. From 2.28 an asker at 2.27 or below hears no
+ * `accepted` on `rules.save`, `rules.switch` or `scenes.save`, no `operations` on Bring in's preview or commit, and no
+ * `operation` on an error (`errorForMinor`): a save or switch an operation refuses reaches it as `invalid_input`,
+ * `not_controllable` or `expired`, as it did before 2.28.
  */
 
 import { HISTORY_POINTS_MAX } from '../calls.js';
@@ -63,6 +66,7 @@ import { HOME_MIGRATION_MINOR } from './migration.js';
 import { HOME_MOVE_AI_MINOR, type MoveAiDecided } from './move-ai.js';
 import { HOME_MOVE_AI_OUTCOMES_MINOR } from './move-ai-outcomes.js';
 import { HOME_MOVE_IN_MINOR } from './move-in.js';
+import { HOME_OPERATION_REVIEWS_MINOR } from './operation-reviews.js';
 import type { HomeRole } from './people.js';
 import { HOME_PERSONAL_DASHBOARDS_MINOR } from './personal-dashboards.js';
 import { HOME_REMOTE_HELP_MINOR } from './remote-help.js';
@@ -955,13 +959,38 @@ function without222<N extends HomeCallName>(call: N, given: HomeCallOutput<N>): 
   }
 }
 
+/**
+ * A copy without what 2.28 added to older calls' answers: the grant a save or switch stored (`accepted`) and the
+ * operations Bring in counted (`operations`).
+ */
+function without228<N extends HomeCallName>(call: N, given: HomeCallOutput<N>): HomeCallOutput<N> {
+  switch (call) {
+    case 'rules.save':
+    case 'rules.switch':
+    case 'scenes.save': {
+      const { accepted: _accepted, ...out } = given as HomeCallOutput<
+        'rules.save' | 'rules.switch' | 'scenes.save'
+      >;
+      return out as HomeCallOutput<N>;
+    }
+    case 'import.preview':
+    case 'import.commit': {
+      const { operations: _operations, ...out } = given as HomeCallOutput<'import.preview' | 'import.commit'>;
+      return out as HomeCallOutput<N>;
+    }
+    default:
+      return given;
+  }
+}
+
 /** An answer's output as an asker at `minor` of major 2 may hear it. New calls are gated by readCall before dispatch. */
 export function answerForMinor<N extends HomeCallName>(
   call: N,
   given: HomeCallOutput<N>,
   minor: number,
 ): HomeCallOutput<N> {
-  const before222 = minor < HOME_MOVE_IN_MINOR ? without222(call, given) : given;
+  const before228 = minor < HOME_OPERATION_REVIEWS_MINOR ? without228(call, given) : given;
+  const before222 = minor < HOME_MOVE_IN_MINOR ? without222(call, before228) : before228;
   const before221 = minor < HOME_CONNECTOR_REPAIR_MINOR ? without221(call, before222) : before222;
   const before217 = minor < HOME_RUN_NOT_FOR_SCENES_MINOR ? without217(call, before221) : before221;
   const before216 = minor < HOME_2_16_MINOR ? without216(call, before217, minor) : before217;
@@ -1040,15 +1069,25 @@ export function dashboardSaveRefusalForMinor(
 /**
  * An error as an asker at `minor` of major 2 may hear it. 2.14's words come from 2.14's calls, except two that answer
  * older ones (`rule_not_editable` from `rules.draft`, `check_needed` from `rules.switch`): an older asker hears those as
- * `unsupported_version`, the Home box's own version, so its app says to update and changes nothing.
+ * `unsupported_version`, the Home box's own version, so its app says to update and changes nothing. Below 2.28 an error
+ * has no `operation`: the same error without why.
  */
 export function errorForMinor(error: HomeError, minor: number, homeBox: HomeApiVersion): HomeError {
-  if (minor >= HOME_2_14_MINOR) return error;
+  const fitted = minor < HOME_OPERATION_REVIEWS_MINOR ? withoutOperation(error) : error;
+  if (minor >= HOME_2_14_MINOR) return fitted;
   const new214 =
-    ERRORS_2_14.has(error.code) ||
-    (error.code === 'not_found' && NOT_FOUND_2_14.has(error.what)) ||
-    (error.code === 'full' && error.what === 'dashboards');
-  return new214 ? { code: 'unsupported_version', homeBox, whoMustUpdate: 'whombat' } : error;
+    ERRORS_2_14.has(fitted.code) ||
+    (fitted.code === 'not_found' && NOT_FOUND_2_14.has(fitted.what)) ||
+    (fitted.code === 'full' && fitted.what === 'dashboards');
+  return new214 ? { code: 'unsupported_version', homeBox, whoMustUpdate: 'whombat' } : fitted;
+}
+
+function withoutOperation(error: HomeError): HomeError {
+  if (error.code !== 'invalid_input' && error.code !== 'not_controllable' && error.code !== 'expired')
+    return error;
+  if (error.operation === undefined) return error;
+  const { operation: _operation, ...older } = error;
+  return older;
 }
 
 /** A live message as an asker at `minor` of major 2 may hear it; null when it shouldn't hear it at all. */

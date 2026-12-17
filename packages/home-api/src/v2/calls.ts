@@ -246,6 +246,17 @@ import {
   NotifyUnregisterInput,
   NotifyUnregisterOutput,
 } from './notify.js';
+import {
+  HOME_OPERATION_REVIEWS_MINOR,
+  ImportCommitted,
+  RuleSaveOutput,
+  RuleSaveReviewedInput,
+  RuleSwitchOutput,
+  RuleSwitchReviewedInput,
+  RulesOperationsInput,
+  RulesOperationsOutput,
+  SceneSaveOutput,
+} from './operation-reviews.js';
 import { HomeOverview } from './overview.js';
 import {
   HOME_PASSKEY_MINOR,
@@ -315,11 +326,8 @@ import {
   RuleDetail,
   RuleDraft,
   RuleDraftInput,
-  RuleRow,
   RuleRuns,
   RuleRunsInput,
-  RuleSaveInput,
-  RuleSwitchInput,
   RulesInput,
   RulesList,
   rulesSwitchNeed,
@@ -328,7 +336,6 @@ import {
   SceneDeleteOutput,
   SceneDraft,
   SceneDraftInput,
-  SceneRow,
   ScenesInput,
   ScenesList,
 } from './rules.js';
@@ -697,8 +704,9 @@ export const HOME_CALLS = {
     changes: 'home_records',
   },
   'import.preview': { ...read(ImportPreviewInput, ImportPreview), ...admin },
+  /** From 2.28 the answer counts the operations Bring in left in Home Assistant and its partial scenes. */
   'import.commit': {
-    ...read(z.object({ preview: PreviewId }), z.object({ added: Count, rooms: Count })),
+    ...read(z.object({ preview: PreviewId }), ImportCommitted),
     ...admin,
     changes: 'home_records',
   },
@@ -849,10 +857,14 @@ export const HOME_CALLS = {
   rule: { ...home(z.object({ rule: RuleId }), RuleDetail), since: RULES },
   'rules.runs': { ...home(RuleRunsInput, RuleRuns), since: RULES },
   'rules.draft': { ...home(RuleDraftInput, RuleDraft), ...admin, changes: 'home_records', since: RULES },
-  'rules.save': { ...read(RuleSaveInput, RuleDetail), ...admin, changes: 'rules', since: RULES },
-  /** From 2.14 the owner's with `anyway` (taking over without a matched check, `rule-checks.ts`). */
+  /** From 2.28 with the review the person saw (`reviewed`), answering the grant it stored (`operation-reviews.ts`). */
+  'rules.save': { ...read(RuleSaveReviewedInput, RuleSaveOutput), ...admin, changes: 'rules', since: RULES },
+  /**
+   * From 2.14 the owner's with `anyway` (taking over without a matched check, `rule-checks.ts`). From 2.28 switching on
+   * names the review the person saw and answers the grant it stored.
+   */
   'rules.switch': {
-    ...read(RuleSwitchInput, RuleRow),
+    ...read(RuleSwitchReviewedInput, RuleSwitchOutput),
     ...admin,
     needFor: rulesSwitchNeed,
     changes: 'rules',
@@ -866,7 +878,12 @@ export const HOME_CALLS = {
   },
   scenes: { ...home(ScenesInput, ScenesList), since: RULES },
   'scenes.draft': { ...home(SceneDraftInput, SceneDraft), ...admin, changes: 'home_records', since: RULES },
-  'scenes.save': { ...read(RuleSaveInput, SceneRow), ...admin, changes: 'rules', since: RULES },
+  'scenes.save': {
+    ...read(RuleSaveReviewedInput, SceneSaveOutput),
+    ...admin,
+    changes: 'rules',
+    since: RULES,
+  },
   'scenes.delete': {
     ...read(z.strictObject({ scene: SceneId }), SceneDeleteOutput),
     ...admin,
@@ -1384,6 +1401,16 @@ export const HOME_CALLS = {
     ...read(AppSensorsInput, AppSensorsOutput),
     changes: 'people',
     since: HOME_APP_SENSORS_MINOR,
+  },
+  /*
+   * From 2.28, operation reviews (`operation-reviews.ts`): the ordered effects of a rule, a scene or a draft before it
+   * is switched on or saved, and the calls Bring in found Home has no exact operation for. Owners and admins, who save
+   * and switch, by any route of their own session.
+   */
+  'rules.operations': {
+    ...read(RulesOperationsInput, RulesOperationsOutput),
+    ...admin,
+    since: HOME_OPERATION_REVIEWS_MINOR,
   },
 } as const satisfies Record<string, HomeCallSpec>;
 

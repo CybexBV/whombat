@@ -104,6 +104,7 @@ export * from './move-ai.js';
 export * from './move-ai-outcomes.js';
 export * from './move-in.js';
 export * from './notify.js';
+export * from './operation-reviews.js';
 export * from './passkeys.js';
 export * from './people.js';
 export * from './personal-dashboards.js';

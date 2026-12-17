@@ -311,6 +311,14 @@ export type Compare = z.infer<typeof Compare>;
 
 /* Bring in from Home Assistant ------------------------------------------------------------------------------------ */
 
+/**
+ * From Home API 2.28, what Bring in counts of operations: the calls Home has no exact operation for (`gaps`; the list
+ * is `rules.operations`' `gaps` view), the calls it couldn't look at past its bounds (`skipped`), and the scenes it made
+ * only in part (`partialScenes`), which no rule may run until a person changes their steps. Counts only.
+ */
+export const ImportOperationCounts = z.strictObject({ gaps: Count, skipped: Count, partialScenes: Count });
+export type ImportOperationCounts = z.infer<typeof ImportOperationCounts>;
+
 export const ImportPreview = z.object({
   preview: PreviewId,
   readAt: Timestamp,
@@ -375,6 +383,8 @@ export const ImportPreview = z.object({
       fromFiles: z.object({ yamlEntities: Count, starts: z.boolean() }).nullable(),
     })
     .optional(),
+  /** From Home API 2.28, the operations Bring in would leave in Home Assistant and its partial scenes. Absent below 2.28. */
+  operations: ImportOperationCounts.optional(),
 });
 export type ImportPreview = z.infer<typeof ImportPreview>;
 

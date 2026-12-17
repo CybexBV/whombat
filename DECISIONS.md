@@ -466,6 +466,7 @@ decision gets a row in the section it belongs to.
 | HOM-286 | From Home API 2.25 only the owner, at home or on the box’s own Link, reviews channels, picks a tied writer and sets up MQTT and ESPHome, each change after a preview. (`home.md`) |
 | HOM-287 | From Home API 2.26 only the owner, at home or on the box’s own Link, approves group changes and makes local groups after a preview; nothing broadens a switched-on rule. (`home.md`) |
 | HOM-288 | From Home API 2.27 owners and admins count entity coverage; only the owner at home sees entries or moves the baseline. People bind their own phone’s battery for a set term. (`home.md`) |
+| HOM-289 | From Home API 2.28 owners and admins review a rule’s or scene’s ordered effects before it is switched on or saved; a save or switch refuses a changed review or a partial scene. (`home.md`) |
 
 ## Conversations and behaviour
 

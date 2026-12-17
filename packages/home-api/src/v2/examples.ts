@@ -50,6 +50,7 @@ import {
   MOVE_AI_REFUSED,
 } from './move-ai-examples.js';
 import { MOVE_IN_CALL_EXAMPLES, MOVE_IN_REFUSED } from './move-in-examples.js';
+import { OPERATION_CALL_EXAMPLES, OPERATION_REFUSED } from './operation-reviews-examples.js';
 import { PEOPLE_2_8_CALL_EXAMPLES, PEOPLE_2_8_REFUSED } from './people-2-8-examples.js';
 import {
   REMOTE_HELP_CALL_EXAMPLES,
@@ -208,6 +209,21 @@ export {
   MOVE_IN_REFUSED,
   MOVE_IN_ROWS,
 } from './move-in-examples.js';
+export {
+  OPERATION_ACCEPTED,
+  OPERATION_CALL_EXAMPLES,
+  OPERATION_DRAFT_REVIEW,
+  OPERATION_EFFECTS,
+  OPERATION_GAPS,
+  OPERATION_GRANT,
+  OPERATION_REFS,
+  OPERATION_REFUSALS,
+  OPERATION_REFUSED,
+  OPERATION_REVIEW_EXAMPLES,
+  OPERATION_REVIEW_FIRST,
+  OPERATION_REVIEW_REST,
+  OPERATION_SCENE_REVIEW,
+} from './operation-reviews-examples.js';
 export {
   LIGHTS_OFF_EXAMPLES,
   MODE_STATES,
@@ -678,6 +694,7 @@ export const CALL_EXAMPLES = {
   ...GROUP_CALL_EXAMPLES,
   ...ENTITY_COVERAGE_CALL_EXAMPLES,
   ...APP_SENSOR_CALL_EXAMPLES,
+  ...OPERATION_CALL_EXAMPLES,
   'migration.clearImport': {
     input: {},
     output: {
@@ -1263,6 +1280,7 @@ export const REFUSED = [
   ...GROUPS_REFUSED,
   ...ENTITY_COVERAGE_REFUSED,
   ...APP_SENSOR_REFUSED,
+  ...OPERATION_REFUSED,
 ] as const satisfies readonly { call: HomeCallName; input: unknown; why: string }[];
 
 /** 1.x's link `hello`, `ask` from a person and pairing start, which a 2.x side refuses. */

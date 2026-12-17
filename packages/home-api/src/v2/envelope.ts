@@ -23,6 +23,7 @@ import { HOME_DASHBOARD_PAGES_MINOR } from './dashboard-pages.js';
 import { type DashboardsSaveInput, dashboardFitsBefore216, dashboardFitsWhole } from './dashboards.js';
 import { HomeError } from './errors.js';
 import { HOME_MOVE_IN_MINOR } from './move-in.js';
+import { HOME_OPERATION_REVIEWS_MINOR } from './operation-reviews.js';
 import { type HomeRole, type LinkJob, roleMay } from './people.js';
 import { HOME_RULE_CHECKS_MINOR } from './rule-checks.js';
 import {
@@ -133,6 +134,14 @@ export function readCall(
     if ((parsed.data as { startFor?: string }).startFor !== undefined) {
       return { ok: false, error: { code: 'invalid_input', paths: ['startFor'] } };
     }
+  }
+  // Below 2.28 nobody saw a review, so a save or switch can't name one.
+  if (
+    (call === 'rules.save' || call === 'scenes.save' || call === 'rules.switch') &&
+    agreedMinor < HOME_OPERATION_REVIEWS_MINOR &&
+    (parsed.data as { reviewed?: string }).reviewed !== undefined
+  ) {
+    return { ok: false, error: { code: 'invalid_input', paths: ['reviewed'] } };
   }
   return { ok: true, call, input: parsed.data };
 }

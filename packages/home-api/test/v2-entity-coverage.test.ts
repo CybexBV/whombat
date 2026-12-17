@@ -80,7 +80,8 @@ const ownerOnly = [
 describe('Home API 2.27: entity coverage', () => {
   it('is a minor after channel setup, and its call is migration.entities', () => {
     expect(HOME_ENTITY_COVERAGE_MINOR).toBeGreaterThan(HOME_CHANNEL_SETUP_MINOR);
-    expect(HOME_API).toEqual({ major: 2, minor: HOME_ENTITY_COVERAGE_MINOR });
+    expect(HOME_API.major).toBe(2);
+    expect(HOME_API.minor).toBeGreaterThanOrEqual(HOME_ENTITY_COVERAGE_MINOR);
     expect(HOME_CALL_NAMES.filter((n) => HOME_CALLS[n].since === HOME_ENTITY_COVERAGE_MINOR).sort()).toEqual([
       'app.sensors',
       CALL,

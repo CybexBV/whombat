@@ -115,5 +115,13 @@ export {
  * and freezes or accepts the next baseline after a preview, on the home network or the box's own Link
  * (`entity-coverage.ts`: `migration.entities`). Each person binds their own phone to report its battery level and
  * whether it is charging, for themselves or the household, for a term they choose (`app-sensors.ts`: `app.sensors`).
+ *
+ * 2.28 is operation reviews (`operation-reviews.ts`: `rules.operations`). Owners and admins read the complete ordered
+ * effects of a rule, a scene or a draft of either before they switch it on or save it: every write with its operation,
+ * each scene expanded in place, waits, nested branches and scripts with their guards, and branches that do nothing as
+ * quiet effects, with each problem and whether a save or switch refuses it. A save or switch names the review it saw
+ * (`reviewed`) and answers the operation grant it stored (`accepted`); one whose effects changed since, or can't run as
+ * written, answers its older error with `operation` saying why. Bring in's preview and commit count the calls Home has
+ * no exact operation for and its partial scenes, and the call pages through those calls by the ledger's references.
  */
-export const HOME_API: HomeApiVersion = { major: 2, minor: 27 };
+export const HOME_API: HomeApiVersion = { major: 2, minor: 28 };
