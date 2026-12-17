@@ -7,6 +7,7 @@ import { groupSuggestion, invoiceAsks } from '@whombat/client/finance/payments';
 import type {
   BankAnswerChoice,
   DeadlineKind,
+  FinanceAccountantFinding,
   FinanceAdministration,
   FinanceBankLine,
   FinanceDossierSummary,
@@ -29,6 +30,7 @@ import {
   rubricColumns,
   suspenseAnswerFor,
 } from '@whombat/core/finance';
+import { findingFigures, findingTitle } from './accountantWords';
 import { copyQuestion } from './copyModel';
 import { deadlinePeriodLabel } from './format';
 import {
@@ -123,6 +125,9 @@ export type TodoAction =
   | { kind: 'own_transfer'; bankLineId: string; expectedDraft: { id: string; version: number } | null }
   | { kind: 'ignore'; bankLineId: string }
   | { kind: 'deadline_done'; administrationId: string; deadlineKind: DeadlineKind; period: PeriodKey }
+  /** A finding of the accountant's documents: its suggestion applied, or put away, with the figures To do showed. */
+  | { kind: 'accountant_apply'; finding: FinanceAccountantFinding }
+  | { kind: 'accountant_dismiss'; finding: FinanceAccountantFinding }
   /** The Bank tab's own: change a payment's draft by hand. */
   | { kind: 'edit_draft'; proposal: FinanceProposal }
   /** The Bank tab's own: put a payment that was left out back. */
@@ -148,7 +153,13 @@ const FIRST_KINDS: readonly TodoAction['kind'][] = [
   'book',
 ];
 /** Answers that put something aside: never the main button while the row can be opened instead. */
-const QUIET_KINDS: ReadonlySet<TodoAction['kind']> = new Set(['not_invoice', 'private', 'ignore', 'reject']);
+const QUIET_KINDS: ReadonlySet<TodoAction['kind']> = new Set([
+  'not_invoice',
+  'private',
+  'ignore',
+  'reject',
+  'accountant_dismiss',
+]);
 
 /**
  * A row's one main button (the likeliest answer) and the rest, for its ⋯ menu, with *Open* last. The likeliest: a
@@ -366,7 +377,7 @@ const KIND_CHIP: Record<FinanceDossierSummary['kind'], TodoChip> = {
 export function todoChip(item: FinanceTodoItem): TodoChip {
   if (item.kind === 'overdue_invoice' || item.overdueInvoice) return 'invoice';
   if (item.kind === 'deadline' || item.deadline) return 'deadline';
-  if (item.difference) return 'accountant';
+  if (item.difference || item.accountantFinding) return 'accountant';
   if (item.itemAsk) return item.itemAsk.documentKind === 'receipt' ? 'receipt' : 'invoice';
   if (item.dossier) return KIND_CHIP[item.dossier.kind] ?? 'document';
   if (item.bankLine) return 'bank';
@@ -414,6 +425,18 @@ function target(item: FinanceTodoItem): TodoTarget | null {
       tab: 'reports',
       search: { admin: item.difference.administrationId, report: 'compare', period: item.difference.period },
     };
+  // A finding opens the document it stands on, else the business's documents from its accountant.
+  if (item.accountantFinding) {
+    const fileId = item.accountantFinding.fileIds[0];
+    return {
+      tab: 'reports',
+      search: {
+        admin: item.accountantFinding.administrationId,
+        report: 'from_accountant',
+        ...(fileId ? { file: fileId } : {}),
+      },
+    };
+  }
   if (item.proposal)
     return { tab: 'reports', search: { admin: item.proposal.administrationId, report: 'bookings' } };
   return null;
@@ -423,6 +446,10 @@ function amountOf(item: FinanceTodoItem): TodoRow['amount'] {
   if (item.deadline) return null;
   if (item.overdueInvoice) return { cents: item.overdueInvoice.open, currency: item.overdueInvoice.currency };
   if (item.difference) return { cents: item.difference.ours - item.difference.theirs, currency: 'EUR' };
+  if (item.accountantFinding)
+    return item.accountantFinding.difference
+      ? { cents: item.accountantFinding.difference, currency: item.accountantFinding.currency }
+      : null;
   if (item.itemAsk) return { cents: item.itemAsk.open, currency: item.itemAsk.currency };
   if (item.dossier && item.dossier.totalGross !== null)
     return { cents: item.dossier.totalGross, currency: item.dossier.currency };
@@ -573,6 +600,39 @@ export function todoRow(item: FinanceTodoItem, ctx: TodoContext): TodoRow {
       line: parts.join(' · '),
       amount: { cents: inv.open, currency: inv.currency },
       actions: openAction,
+      target: open,
+    };
+  }
+
+  if (item.kind === 'accountant' && item.accountantFinding) {
+    const f = item.accountantFinding;
+    const words = {
+      t,
+      tp: plural,
+      money: ctx.money,
+      period: ctx.period,
+      day: ctx.dayShort,
+      dayShort: ctx.dayShort,
+    };
+    // The books' figure and the accountant's; the difference is the row's amount.
+    const figures = findingFigures({ ...f, difference: null }, words);
+    const answers: TodoAction[] =
+      f.state !== 'open'
+        ? []
+        : f.suggestion
+          ? [
+              { kind: 'accountant_apply', finding: f },
+              { kind: 'accountant_dismiss', finding: f },
+            ]
+          : [{ kind: 'accountant_dismiss', finding: f }];
+    return {
+      key: item.key,
+      group: item.group,
+      chip: 'accountant',
+      title: findingTitle(f, words),
+      line: [figures, admin(f.administrationId)?.name].filter(Boolean).join(' · '),
+      amount: amountOf(item),
+      actions: [...answers, ...openAction],
       target: open,
     };
   }

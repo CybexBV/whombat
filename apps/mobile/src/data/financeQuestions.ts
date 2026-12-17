@@ -239,6 +239,8 @@ const enc = encodeURIComponent;
 export function itemWebPath(item: FinanceTodoItem): string {
   const dossierId = item.dossier?.id ?? item.itemAsk?.dossierId ?? item.overdueInvoice?.dossierId ?? null;
   if (dossierId) return `/finance/documents/${enc(dossierId)}`;
+  const found = item.accountantFinding;
+  if (found) return `/finance/reports?admin=${enc(found.administrationId)}&report=from_accountant`;
   const admin = item.administrationId ?? item.bankLine?.administrationId ?? null;
   if (item.bankLine && admin) return `/finance/bank?admin=${enc(admin)}`;
   return admin ? `/finance/todo?admin=${enc(admin)}` : '/finance/todo';
@@ -881,7 +883,7 @@ function itemKicker(item: FinanceTodoItem, locale?: string | null): string {
   const { t } = mobileTranslator(locale);
   if (item.group === 'ready') return t('finance.kind.ready');
   if (item.deadline) return t('finance.kind.deadline');
-  if (item.difference) return t('finance.kind.accountant');
+  if (item.difference || item.accountantFinding) return t('finance.kind.accountant');
   if (item.itemAsk)
     return t(item.itemAsk.documentKind === 'receipt' ? 'finance.kind.receipt' : 'finance.kind.invoice');
   if (item.dossier)
@@ -902,6 +904,7 @@ function webQuestion(item: FinanceTodoItem, locale?: string | null): string {
   if (item.deadline) return t('finance.web.deadline');
   if (item.overdueInvoice) return t('finance.web.overdue');
   if (item.difference) return t('finance.web.difference');
+  if (item.accountantFinding) return t('finance.web.accountant');
   if (item.question?.reason === 'possible_duplicate') return t('finance.web.duplicate');
   if (item.question?.reason === 'unreadable' || item.dossier?.status === 'error')
     return t('finance.web.unreadable');
@@ -925,6 +928,7 @@ function itemTitle(item: FinanceTodoItem, locale?: string | null): string {
       party: cardShopName(item.bankLine) ?? party(item.bankLine, t('finance.q.someone')),
     });
   if (item.deadline) return t(`finance.deadline.${item.deadline.kind}`);
+  if (item.accountantFinding) return t('finance.q.accountant');
   return item.proposal?.description ?? t('finance.q.unnamed');
 }
 
@@ -936,6 +940,8 @@ function itemAmount(item: FinanceTodoItem, locale?: string | null): string | nul
   if (item.dossier && item.dossier.totalGross !== null)
     return m(item.dossier.totalGross, item.dossier.currency);
   if (item.bankLine) return m(item.bankLine.amount, item.bankLine.currency);
+  if (item.accountantFinding?.difference)
+    return m(item.accountantFinding.difference, item.accountantFinding.currency);
   if (item.proposal)
     return m(
       item.proposal.lines.reduce((n, l) => n + l.debit, 0),
