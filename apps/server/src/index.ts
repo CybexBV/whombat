@@ -20,6 +20,7 @@ import { closeHermesHome } from './hermes-home/service';
 import { homeJobsFor } from './home/jobs';
 import { findMyBackgroundFor } from './hosts/findmy-background';
 import { startHosts } from './hosts/index';
+import { closeLinkGatewayBrowser } from './link-gateway/browser';
 import { linkGatewayFor } from './link-gateway/service';
 import { emailDigestFor } from './mail/digest';
 import { type ManagedBoot, startManaged } from './managed/boot';
@@ -109,6 +110,7 @@ const shutdown = async (signal: string) => {
   app.log.info({ signal }, 'shutting down');
   stopWatchdog();
   stopT3Watcher();
+  closeLinkGatewayBrowser(services);
   await notify?.stopping();
   await managed?.close();
   await services.mailTriggers.stop();

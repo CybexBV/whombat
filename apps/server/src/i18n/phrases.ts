@@ -523,6 +523,7 @@ const MACHINE_FIELDS = new Set([
   'path',
   'image',
   'version',
+  'pixel', // Owner control data, including the pairing stamp and Android readings.
   'account',
   'email',
   'address',
@@ -696,6 +697,9 @@ function localizeTreeWith<T>(
     if (typeof value === 'string') {
       if (field !== null && keep.has(field)) return value;
       if (field === 'value' && where.sends) return value;
+      // A standalone chart figure has no surrounding phrase to format the number for us.
+      if (fixedControls && where.panel === 'chart' && field === 'value' && /^\d+\.\d+(?: GB)?$/.test(value))
+        return numberIn(value, locale ?? '');
       if (where.panel === 'chart' && field === 'labels') {
         const key = WEEKDAY_KEYS.get(value);
         if (key) return tCore(locale, key);

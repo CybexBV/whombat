@@ -3,6 +3,7 @@
  * Whombat holds the Pixel's lease, each change is read back from what the service saved, and each can be put back.
  */
 import {
+  LINK_GATEWAY_BUDGET_CHOICES,
   LINK_GATEWAY_TOOLS,
   type LinkGatewayFailover,
   type ThingPageTab,
@@ -24,7 +25,7 @@ import {
   settingsTabStub,
 } from '../settings';
 import type { KindCtx } from '../types';
-import { controlError, gatewayFeedback, linkOf, statusNow } from './link-gateway-actions';
+import { controlError, gatewayFeedback, linkOf, restoreStatus, statusNow } from './link-gateway-actions';
 import { NOT_NOW } from './link-gateway-buttons';
 import { mb, sharesWifi } from './link-gateway-notices';
 import { LINK_GATEWAY_NAME, pageRead, unreadOf } from './link-gateway-read';
@@ -32,7 +33,7 @@ import { button } from './shapes';
 
 type BackupSetting = 'backup' | 'budget';
 /** The monthly limits offered, in MiB; “none” is no limit. */
-const BUDGETS = [512, 1024, 2048, 5120, 10240, 20480] as const;
+const BUDGETS = LINK_GATEWAY_BUDGET_CHOICES;
 const NO_LIMIT = 'none';
 type BudgetValue = number | typeof NO_LIMIT;
 
@@ -96,7 +97,10 @@ function settingTarget(input: KindActionInput): BackupSetting {
 const backupSetting: KindAction = async (ctx, input) => {
   const target = settingTarget(input);
   const link = linkOf(ctx);
-  const before = await statusNow(link);
+  const before =
+    input.pixelPairing === undefined
+      ? await statusNow(link)
+      : await restoreStatus(ctx, link, 'setting', input);
   if (before.lease.state !== 'active') throw conflict(NOT_PAIRED_TEXT);
   const f = before.failover;
   const old = target === 'backup' ? f.enabled : budgetOf(f);

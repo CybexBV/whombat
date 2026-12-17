@@ -397,6 +397,11 @@ export const ThingParam = z.string().min(3).max(220);
  * `value: !on`, a stepper its new figure). The server checks all three against what the page offers.
  */
 export const ThingActionBody = z.object({
+  /** Stop a Pixel operation if the pairing changed since the owner reviewed it. */
+  pixelPairing: z
+    .string()
+    .regex(/^[a-f0-9]{64}$/)
+    .optional(),
   action: ThingPageKey,
   target: z.string().min(1).max(200).optional(),
   value: ThingButtonValue.optional(),

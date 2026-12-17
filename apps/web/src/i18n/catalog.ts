@@ -6,10 +6,12 @@
  */
 import { EN_BOOT } from './en';
 import { EN_FINANCE } from './en-finance';
+import { EN_PIXEL } from './en-pixel';
 import { EN_SERVERS } from './en-servers';
 import { NL as NL_BOOT } from './nl';
 import { NL_FINANCE } from './nl-finance';
+import { NL_PIXEL } from './nl-pixel';
 import { NL_SERVERS } from './nl-servers';
 
-export const EN = { ...EN_BOOT, ...EN_SERVERS, ...EN_FINANCE } as const;
-export const NL = { ...NL_BOOT, ...NL_SERVERS, ...NL_FINANCE } as const;
+export const EN = { ...EN_BOOT, ...EN_SERVERS, ...EN_FINANCE, ...EN_PIXEL } as const;
+export const NL = { ...NL_BOOT, ...NL_SERVERS, ...NL_FINANCE, ...NL_PIXEL } as const;

@@ -96,6 +96,20 @@ phone service is down. Check its version and whether the service is running. A b
 blocks a launch. Afterward verify that Link reports calls and texts ready and the trunk registered.
 A running service by itself proves none of those. Do not retry an uncertain start without checking.
 
+Automatic recovery is a separate choice. Run a successful check first. With recovery enabled,
+the box gives the Gateway three minutes to return by itself. A busy line, mobile backup, a debugging
+session or recent maintenance can delay recovery. If Android has forgotten the box's approval, run
+a check yourself and compare the fingerprint again. If recovery needs attention, inspect the last
+attempt and service status before trying a manual start. The box stops after three failed attempts.
+A healthy half hour resets the count. Changing the connection to Look only closes remote access
+and turns off automatic recovery. If the box cannot reach its USB service when you change access,
+it tries again as it renews the lease. Verify that recovery is off when the service returns.
+
+Battery, memory, storage and USB trends use regular Gateway readings. CPU use, CPU and port
+temperatures and battery capacity loss depend on Android reporting them during a USB check.
+Missing samples leave gaps. An interruption in USB readiness can have several causes, including
+an Android restart, a tethering change or a cable fault.
+
 ### One computer session
 
 Use only a trusted Linux computer with Android platform-tools, Python 3 and the Whombat support client
@@ -113,3 +127,63 @@ and accepts one local connection. The box exposes no TCP port. Use `exit` to fin
 session from the dashboard. One command consumes the opening. The connection ends within ten minutes
 and can end earlier if the lease expires or the phone or network changes. Applications installed or
 changes made during the session remain. Never paste an Android key or unlock code into a conversation.
+
+## Owner management in a browser
+
+Use a current Chromium browser in a secure context on the owner's device. The owner needs Manage.
+Keep the Pixel nearby when setting up a new browser. Confirm Android's debugging prompt only when
+the fingerprint matches the one on the owner's screen. The browser has its own key. Approval of the
+box's key for checks does not approve the browser, and clearing browser data may require new approval.
+
+1. Check that the normal line is idle and that mobile backup is inactive. If the Pixel is showing an
+   Android approval prompt, check the fingerprint on the trusted browser before accepting.
+2. Open one remote session from the Link Gateway connection. The box takes only one USB debugging
+   connection at a time. Close the computer session first if it is in use. A ticket expires in 30 seconds.
+   Each connection lasts at most ten minutes and can end sooner when the phone or lease changes.
+3. For an unavailable screen, check browser video support, key approval and the lock screen. Android
+   can hide secure windows. Never ask for a PIN in chat. After a reboot, user storage and text messages
+   may still be waiting for the first unlock even when calls are working.
+4. For app maintenance, review the package, version and effect on service. Select one signed release
+   APK up to 200 MiB. Gateway repair accepts the same version or newer with the pinned release signer.
+   Other updates need a newer build of an installed user app with the same signer. Split packages and
+   signing key changes are unsupported. Each review lasts up to five minutes and works once.
+   If Gateway is offline, first use Check to confirm it has stopped and the line is idle. Only Gateway
+   repair is available in that session. A disconnect during an install leaves its result uncertain.
+   Check the installed version, service, calls, messages and USB link before trying again.
+5. For an Android update, arrange a maintenance window and ensure somebody can unlock the Pixel and
+   recover root access if needed. A system update can disable the calls helper. Confirm the installed
+   build and security patch after restart, then check USB, calls and messages again.
+6. Close the session when done. Forgetting the browser key cancels an open session or a pending
+   approval in that browser. The owner can revoke debugging approvals in Android. Never put a
+   pairing code, a private key, the browser ticket or screen or file contents in a support log.
+
+The file tools use only `Download/Whombat` on the Pixel. Choose a simple filename with letters,
+digits, spaces or punctuation such as a dash. The folder holds up to 100 visible files for transfer,
+each up to 25 MiB. Subfolders, links and overwrites are refused. If the screen locks or the line
+becomes busy before an upload finishes, check the folder before trying again. A cable pull can leave
+an incomplete hidden file. The file browser skips those files.
+
+The Android update check needs external power, a working USB connection, at least 50% battery and
+4 GiB free. Battery care may pause charging while the phone is plugged in. The calendar reminder
+downloads to the owner’s browser. It never schedules an installation or a reboot. Android decides
+which updates it offers.
+
+Network tests contact fixed Google or Cloudflare addresses only when the owner asks. A failed
+ping can mean a network filters those packets. Check the phone’s ordinary connectivity status
+before concluding it is offline.
+
+## Copying Pixel settings
+
+The owner can save a small JSON file from a fresh phone reading without opening full ADB.
+It holds battery care, supported sound and screen switches and the monthly mobile data limit.
+It cannot transfer the pairing, grant access, or turn on backup internet or automatic recovery.
+
+Close any browser or computer debugging session before restoring. Wait for the phone to be idle
+and for backup internet to be off or on standby. If fixed checks are enabled, use Check first.
+Review the changes, especially removal of a data limit. Home checks each choice against the paired
+phone again before sending it. If a restore stops partway through, read the current settings and
+review the remaining changes. Earlier changes may already be in effect.
+
+The status page and signed history do not contain a screen recording. To investigate a connection
+problem, check only the state and time remaining, whether the box is using mobile data, and whether
+the local debugging worker has a client. Never connect another consumer to an in-use worker.

@@ -43,3 +43,17 @@ func TestMatchPhone(t *testing.T) {
 		}
 	}
 }
+
+// The browser socket is the server's alone. Without its UID, or outside the
+// root daemon, nothing binds.
+func TestBrowserSocketNeedsTheServer(t *testing.T) {
+	for _, u := range []debugUSB{{}, {serverUID: 951}} {
+		if os.Geteuid() == 0 && u.serverUID != 0 {
+			continue
+		}
+		if l, err := u.ListenBrowser(); err == nil {
+			l.Close()
+			t.Fatal("bound the browser socket", u.serverUID)
+		}
+	}
+}

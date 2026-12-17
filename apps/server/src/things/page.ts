@@ -507,6 +507,7 @@ export async function connectionPage(
     ...(problem ? { problem: clip(problem, 200) } : {}),
     ...(partOf ? { partOf } : {}),
     ...(copy ? { settingsCopy: copy.view } : {}),
+    ...(view?.pixel ? { pixel: view.pixel } : {}),
     ...rangeFields(range, slotted && !followsRange(tabs[0]?.panels ?? []) ? [range] : kind?.ranges),
     ...(view ? { refreshS: refreshOf(view) } : {}),
     ...held.fields,

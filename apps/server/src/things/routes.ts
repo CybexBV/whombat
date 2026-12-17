@@ -50,7 +50,7 @@ export const thingRoutes: RouteDef[] = [
     if (ctx.access.principal.kind !== 'person') throw forbidden('Only you can use a page’s actions.');
     return runThingAction(
       ctx.services,
-      await viewerOf(ctx),
+      { ...(await viewerOf(ctx)), ...(ctx.sessionId ? { sessionId: ctx.sessionId } : {}) },
       thingParam(ctx.params.thing),
       ctx.body,
       ctx.access.burrow.timeZone,

@@ -11,14 +11,17 @@ import {
   api,
   buildPath,
   LINK_GATEWAY_ADB_ACTIONS,
+  LINK_GATEWAY_MANAGEMENT_ACTIONS,
   type LinkGatewayAdb,
   thingId,
 } from '@whombat/core';
 import { and, asc, eq, like } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { signingOnlyAs } from '../connections/bound-targets';
+import { ConnectionChangedError, callTarget } from '../connections/call-target';
 import { accounts, catalogConnections, changes, principals } from '../db/schema/index';
 import { listChanges } from '../home/changes';
+import { checkConnectionHealth } from '../home/health';
 import { configuredBoxLocale, notifyLocaleChanged } from '../i18n/locale';
 import { forAssistant } from '../managed/acting-assistant';
 import { rootAnswer } from '../managed/root-socket';
@@ -27,6 +30,8 @@ import { useTestServer } from '../test/harness';
 import { mcpClient } from '../test/mcp';
 import { accountOf, agentTokenFor, sessionFor } from '../test/tokens';
 import { askThingAction, runThingAction } from '../things/actions';
+import { readPoints } from '../things/points';
+import { linkGatewayLink } from './adapter';
 import { linkGatewayFor } from './service';
 import { exampleStatus, type FakeLinkGateway, startFakeLinkGateway } from './testing';
 
@@ -134,6 +139,24 @@ describe('a Link Gateway Pixel on USB', () => {
     expect(JSON.stringify(row)).not.toContain(CODE);
   });
 
+  it('records an observed USB interruption even on a failed health check, and no loss without a reading', async () => {
+    const [row] = await t.services.db.select().from(catalogConnections).where(eq(catalogConnections.id, id));
+    if (!row) throw new Error('Missing paired phone');
+    const now = t.services.clock();
+    const before = new Date(now.getTime() - 300000);
+    const status = exampleStatus();
+    fake.raw.status = {
+      status: 200,
+      body: JSON.stringify({ ...status, usb: { state: 'absent' }, phone: { state: 'unreachable' } }),
+    };
+    await checkConnectionHealth(t.services, row, before);
+    fake.raw.status = { status: 503, body: JSON.stringify({ error: 'unavailable' }) };
+    await checkConnectionHealth(t.services, row, now);
+    const points = await readPoints(t.services.db, row.id, ['usb_ready_pct', 'battery_pct'], now);
+    expect(points.get('usb_ready_pct')).toEqual([{ at: before, value: 0 }]);
+    expect(points.get('battery_pct')).toEqual([{ at: before, value: null }]);
+  });
+
   it('takes one phone per Whombat', async () => {
     const res = await connect(CODE);
     expect(res.status).toBe(409);
@@ -227,7 +250,7 @@ describe('a Link Gateway Pixel on USB', () => {
     const thing = thingId('connection', id);
     const viewer = { accountId: person.accountId, burrowId: t.burrowId, principal: person };
     fake.adb = checked;
-    for (const op of LINK_GATEWAY_ADB_ACTIONS) {
+    for (const op of [...LINK_GATEWAY_ADB_ACTIONS, ...LINK_GATEWAY_MANAGEMENT_ACTIONS]) {
       const action = `adb_${op}`;
       const ask = await askThingAction(t.services, t.burrowId, 'things.action', {
         params: { thing },
@@ -247,10 +270,47 @@ describe('a Link Gateway Pixel on USB', () => {
     await expect(
       runThingAction(t.services, { ...viewer, accountId: 'other' }, thing, { action: 'adb_open' }),
     ).rejects.toMatchObject({ code: 'not_allowed' });
+    await expect(press('adb_browser', { target: 'b'.repeat(64) })).rejects.toMatchObject({
+      code: 'conflict',
+    });
+    await expect(press('adb_recovery_on', { value: true })).rejects.toMatchObject({ code: 'bad_request' });
     await expect(press('adb_shell')).rejects.toMatchObject({ code: 'bad_request' });
     await expect(press('adb_check', { target: 'shell' })).rejects.toMatchObject({ code: 'bad_request' });
     await expect(press('adb_start', { value: 'shell' })).rejects.toMatchObject({ code: 'bad_request' });
     expect(ops()).toEqual([]);
+  });
+
+  it('rechecks the owner and live phone for each reviewed settings change', async () => {
+    const thing = thingId('connection', id);
+    fake.adb = off;
+    const page = await rest(api.things.page, { thing });
+    const pixelPairing = page.body.pixel.pairing;
+    const change = { action: 'switches', target: 'mute_media', value: true, pixelPairing };
+    const apply = (body: object) => rest(api.things.action, { thing }, body);
+    const [person] = await t.services.db.select().from(principals).where(eq(principals.id, IDS.mara));
+    if (!person?.accountId) throw new Error('no owner');
+    const principal = { ...person, memberRole: 'admin' as const, memberAccess: 'work' as const };
+    await expect(
+      runThingAction(
+        t.services,
+        { accountId: person.accountId, burrowId: t.burrowId, principal },
+        thing,
+        change,
+      ),
+    ).rejects.toMatchObject({ code: 'not_allowed' });
+    fake.adb = { ...off, session: 'connected', remaining_s: 60 };
+    expect((await apply(change)).status).toBe(409);
+    expect((await apply({ action: 'setting', target: 'budget', value: 512, pixelPairing })).status).toBe(409);
+    fake.adb = off;
+    expect((await apply({ action: 'setting', target: 'backup', value: true, pixelPairing })).status).toBe(
+      409,
+    );
+    fake.phone = 'unreachable';
+    expect((await apply(change)).status).toBe(409);
+    expect(ops().filter((op) => op === 'action' || op === 'settings')).toEqual([]);
+    fake.phone = 'ready';
+    expect((await apply(change)).status).toBe(202);
+    expect(ops().filter((op) => op === 'action')).toHaveLength(1);
   });
 
   it('checks, requests a start while offline and separately opens and closes one computer session', async () => {
@@ -279,8 +339,26 @@ describe('a Link Gateway Pixel on USB', () => {
         const page = await rest(api.things.page, { thing });
         expect(page.status).toBe(200);
         expect(JSON.stringify(page.body)).toContain('adb_start');
+        expect(page.body.pixel).toMatchObject({
+          pairing: expect.stringMatching(/^[a-f0-9]{64}$/),
+          manage: true,
+          offlineRecovery: true,
+          idle: false,
+          adb: { state: 'ready' },
+        });
+        expect(JSON.stringify(page.body.pixel)).not.toContain(CODE);
+        const mismatched = await rest(
+          api.things.action,
+          { thing },
+          {
+            action: 'adb_check',
+            pixelPairing: '0'.repeat(64),
+          },
+        );
+        expect(mismatched.status).toBe(409);
         const delegated = await forAssistant(IDS.dusty, () => rest(api.things.page, { thing }));
         expect(JSON.stringify(delegated.body)).not.toContain('adb_start');
+        expect(delegated.body.pixel).toBeUndefined();
       }
     }
     const records = await t.services.db
@@ -290,6 +368,75 @@ describe('a Link Gateway Pixel on USB', () => {
     expect(records.map((r) => r.id).sort()).toEqual(changesMade.sort());
     expect(records.every((r) => r.personId === IDS.mara && !r.agentId)).toBe(true);
     expect(JSON.stringify(records)).not.toContain(CODE);
+  });
+
+  it('ends full access and automatic recovery on Look only, retrying a refused change after restart', async () => {
+    fake.adb = { ...checked, recovery: { enabled: true, state: 'watching', attempts: 0 } };
+    const [row] = await t.services.db.select().from(catalogConnections).where(eq(catalogConnections.id, id));
+    if (!row) throw new Error('Missing paired phone');
+    const pending = linkGatewayLink(t.services, row, callTarget(row));
+    const mode = (access: 'read' | 'manage') =>
+      rest(api.connections.update, { connectionId: id }, { access });
+    const commands = () => fake.calls.filter((c) => c.op === 'adb').map((c) => c.body.action);
+    try {
+      expect((await mode('read')).status).toBe(200);
+      expect(commands()).toEqual(['close', 'recovery_off']);
+      await expect(press('adb_recovery_on')).rejects.toMatchObject({ code: 'forbidden' });
+      // A settings restore may have read the connection before the owner changed its access.
+      await expect(
+        pending.control('settings', { failover: { enabled: false, budget_mb: 512 } }),
+      ).rejects.toBeInstanceOf(ConnectionChangedError);
+      expect(ops()).not.toContain('settings');
+      fake.calls.length = 0;
+      // The daemon may have restarted with its earlier settings.
+      fake.lease = null;
+      // A repeated reply with recovery still on must not count as success.
+      expect(await linkGatewayFor(t.services).keep()).toBe('unavailable');
+      expect(commands()).toEqual(['close', 'recovery_off']);
+      expect(fake.lease).toBe(CODE);
+      fake.adb = { ...checked, recovery: { enabled: false, state: 'paused', attempts: 0 } };
+      fake.calls.length = 0;
+      expect(await linkGatewayFor(t.services).keep()).toBe('renewed');
+      expect(commands()).toEqual(['close']);
+    } finally {
+      expect((await mode('manage')).status).toBe(200);
+    }
+  });
+
+  it('keeps the fixed chart readings from a manual check, even between health passes', async () => {
+    const diagnostics = {
+      complete: false,
+      system: { cpu: { usage_percent: 28 } },
+      hardware: { thermal: { usb_port_deci_c: 283 } },
+    };
+    fake.raw.adb = { status: 200, body: JSON.stringify({ adb: { ...checked, diagnostics } }) };
+    const reply = await press('adb_check');
+    if (!reply.changeId) throw new Error('Missing signed check');
+    const points = await readPoints(t.services.db, id, ['cpu_pct', 'usb_temp_c'], t.services.clock());
+    expect(points.get('cpu_pct')?.at(-1)?.value).toBe(28);
+    expect(points.get('usb_temp_c')?.at(-1)?.value).toBe(28.3);
+    const [record] = await t.services.db.select().from(changes).where(eq(changes.id, reply.changeId));
+    expect(JSON.stringify(record)).not.toContain('usb_port_deci_c');
+  });
+
+  it('records owner recovery choices only after the daemon accepts them', async () => {
+    fake.adb = checked;
+    const thing = thingId('connection', id);
+    for (const enabled of [true, false]) {
+      const action = enabled ? 'recovery_on' : 'recovery_off';
+      const adb = { ...checked, recovery: { enabled, state: enabled ? 'watching' : 'paused', attempts: 0 } };
+      fake.raw.adb = { status: 200, body: JSON.stringify({ adb: { ...adb, result: 'blocked' } }) };
+      await expect(press(`adb_${action}`)).rejects.toMatchObject({ code: 'conflict' });
+      fake.raw.adb = { status: 200, body: JSON.stringify({ adb }) };
+      const response = await rest(api.things.action, { thing }, { action: `adb_${action}` });
+      expect(response.status).toBe(202);
+      expect(fake.calls.at(-1)).toMatchObject({ op: 'adb', body: { action }, leased: true });
+      const [record] = await t.services.db
+        .select()
+        .from(changes)
+        .where(eq(changes.id, response.body.changeId));
+      expect(record).toMatchObject({ kind: `thing.adb_${action}`, personId: IDS.mara, agentId: null });
+    }
   });
 
   it('refuses stale presses during backup or without an idle line, but can always close', async () => {

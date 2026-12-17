@@ -367,6 +367,8 @@ func (d *Daemon) shutdown() {
 	activeLink := d.activeLink
 	d.mu.Unlock()
 	defer clear(secret[:])
+	// A canceled recovery attempt ends within its USB exchange.
+	d.debug.runs.Wait()
 
 	if needStop {
 		_ = d.stopFailover(shutdownCtx, secret, hasSecret, activeLink, true, true)

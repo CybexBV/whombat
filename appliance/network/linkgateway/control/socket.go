@@ -26,14 +26,21 @@ type Server struct {
 // Listen requires the daemon's root:whombat identity and an existing runtime
 // directory. The socket inherits the daemon's group without needing CAP_CHOWN.
 func Listen(path string, whombatUID uint32) (*Server, error) {
+	if err := daemonIdentity(whombatUID); err != nil {
+		return nil, err
+	}
+	return listen(path, whombatUID)
+}
+
+func daemonIdentity(whombatUID uint32) error {
 	if whombatUID == 0 || os.Geteuid() != 0 {
-		return nil, errors.New("linkgateway: expected a root daemon and a non-root server")
+		return errors.New("linkgateway: expected a root daemon and a non-root server")
 	}
 	group, err := user.LookupGroup("whombat")
 	if err != nil || group.Gid != strconv.Itoa(os.Getegid()) {
-		return nil, errors.New("linkgateway: expected daemon group whombat")
+		return errors.New("linkgateway: expected daemon group whombat")
 	}
-	return listen(path, whombatUID)
+	return nil
 }
 
 func listen(path string, uid uint32) (*Server, error) {
@@ -153,6 +160,20 @@ func ListenDebug(path string) (net.Listener, error) {
 	}
 	if err = os.Chmod(path, 0600); err != nil {
 		server.Close()
+		return nil, err
+	}
+	return authorizedListener{server}, nil
+}
+
+// ListenBrowser binds only while the owner's browser is about to attach to
+// the Pixel. Only the Whombat server's own user passes the kernel credential
+// check; it relays the stream inside the owner's encrypted session.
+func ListenBrowser(path string, whombatUID uint32) (net.Listener, error) {
+	if err := daemonIdentity(whombatUID); err != nil {
+		return nil, err
+	}
+	server, err := listen(path, whombatUID)
+	if err != nil {
 		return nil, err
 	}
 	return authorizedListener{server}, nil

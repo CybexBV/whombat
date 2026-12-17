@@ -1396,6 +1396,10 @@ async function updateConnectionRow(
   if (!what.length) return { row, eventId: null };
   if (entry.id === UPTIME_ID && set.label !== undefined) set.glanceAt = null;
   const res = await applyChanges(services, viewer, row, set, what);
+  if (set.access === 'read') {
+    // Limit the appliance immediately. Lease upkeep retries if it is down.
+    await linkGateway.linkGatewayLeaseOf(services, row.catalogId)?.keepRow(row.id);
+  }
   if (!fieldsChanged) {
     if (set.access !== undefined)
       await emitConnectionLifecycle(services, { type: 'tiers', connectionId: row.id });

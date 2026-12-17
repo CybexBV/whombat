@@ -476,6 +476,7 @@ export async function runApiHandler(
   input: { params: unknown; query?: unknown; body?: unknown },
   protocolMinor?: number,
   precheckedAccess?: BurrowAccess,
+  sessionId?: string,
 ): Promise<{ body: unknown; raw: Raw | null }> {
   const ep = def.endpoint;
   if (ep.auth === 'runner') throw new Error(`${ep.id} requires the runner's HTTP listener`);
@@ -498,6 +499,7 @@ export async function runApiHandler(
     access,
     services,
     protocolMinor,
+    ...(sessionId ? { sessionId } : {}),
   });
   if (result instanceof Raw) return { body: result.body, raw: result };
   if (services.config.NODE_ENV !== 'production') {
@@ -1230,6 +1232,7 @@ export class SessionDispatcher {
         parsed.data as { params: unknown; query?: unknown; body?: unknown },
         precheckedAccess,
         memberGuarded,
+        session?.sessionId,
       );
       return { type: 'result', kind: 'ok', output: out.body, replayed: false };
     } catch (err) {
@@ -1329,6 +1332,7 @@ export class SessionDispatcher {
     input: { params: unknown; query?: unknown; body?: unknown },
     precheckedAccess?: BurrowAccess,
     memberGuarded = false,
+    sessionId?: string,
   ): Promise<{ body: unknown; raw: Raw | null }> {
     checkChannel(spec, principal);
     if (!memberGuarded && isMemberSession(principal))
@@ -1351,6 +1355,7 @@ export class SessionDispatcher {
       input,
       minor,
       precheckedAccess,
+      sessionId,
     );
     if (out.raw) return out;
     const hostAnswer = hostAnswerFor(ep.id, out.body, minor);
