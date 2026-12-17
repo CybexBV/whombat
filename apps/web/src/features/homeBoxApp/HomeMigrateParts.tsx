@@ -14,6 +14,7 @@ import {
   homeMoveMayRun,
   homeMoveReadsNote,
   homeMoveSettingsRow,
+  homeMoveSourcesNote,
   homeMoveSpoken,
   homeMoveWords,
 } from '@whombat/client/home-box-app';
@@ -151,6 +152,18 @@ export function HomeMigrateReadsLine({
   const owner = people.data?.people.find((x) => x.role === 'owner')?.name ?? null;
   const text = spoken ? homeMoveReadsNote(state, here.role, owner, { locale: tag }) : null;
   return text ? <ShadowLine text={text} icon={Eye} /> : null;
+}
+
+/**
+ * Settings' “What it reads” on a Home box at 2.23: whether the move speaks there (then the Home box switches unless
+ * Home only reads until Take over), and the line for that.
+ */
+export function useHomeMoveSourcesNote(here: HomeBoxHere): { spoken: boolean; note: string | null } {
+  const { tag } = useWebI18n();
+  const spoken = homeMoveSpoken(here.version);
+  const can = homeMoveMayRun(here.role) && here.state.phase === 'open';
+  const migration = useHomeMigration(here.app, can && spoken);
+  return { spoken, note: spoken ? homeMoveSourcesNote(migration.data?.state, { locale: tag }) : null };
 }
 
 /** Settings' row for owners and admins: where the move stands, and the way back into it. */

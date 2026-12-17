@@ -60,7 +60,7 @@ import { RemoteHelpPanel } from '../settings/RemoteHelpSection';
 import { type HomeBoxHere, useHomeBoxEntries, useHomeBoxHere, useHomeFrameSwitch } from './context';
 import { openAccountPage, useHomeFrameAccount } from './frameAccount';
 import { HomeBackupsRow } from './HomeBackupsRow';
-import { HomeMigrateSettingsRows } from './HomeMigrateParts';
+import { HomeMigrateSettingsRows, useHomeMoveSourcesNote } from './HomeMigrateParts';
 import { HomeNotifySection } from './HomeNotifyParts';
 import s from './HomePeoplePage.module.css';
 import { canRenameHome, HomeRenameButton } from './HomeRename';
@@ -93,7 +93,9 @@ function Settings({ here }: { here: HomeBoxHere }) {
   // The Home box's own rows are an admin's: a member never asks for them.
   const settings = useHomeBoxSettings(here.api, powers.setUp && here.state.phase === 'open');
   const teaching = useHomeTeaching(here.app, here.state, tag, powers.setUp);
-  const rows = settings.data ? homeBoxSettingsRows(settings.data, { locale: tag }) : null;
+  // From 2.23 the move says what Home does with the devices: it switches them, or only reads them until Take over.
+  const move = useHomeMoveSourcesNote(here);
+  const rows = settings.data ? homeBoxSettingsRows(settings.data, { locale: tag }, move.spoken) : null;
   const version = settings.data?.homeBox.version ?? null;
   const key = shortKey(here.entry.fingerprint);
   const titleId = useId();
@@ -149,7 +151,7 @@ function Settings({ here }: { here: HomeBoxHere }) {
             {powers.setUp && rows && settings.data ? (
               <>
                 <PlaceSettingsRow here={here} />
-                <SourcesRow reads={rows.reads} readsNote={rows.readsNote} />
+                <SourcesRow reads={rows.reads} readsNote={move.note ?? rows.readsNote} />
                 {/* The owner chooses the channel (2.2); everyone else reads which it is. */}
                 {powers.decide && here.state.phase === 'open' && homeUpdateChannelSpoken(here.state.api) ? (
                   <UpdatesChannelRow here={here} rows={rows} label={b.updates} />

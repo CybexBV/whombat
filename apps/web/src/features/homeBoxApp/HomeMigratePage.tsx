@@ -6,7 +6,8 @@
  */
 
 import { useNavigate, useSearch } from '@tanstack/react-router';
-import type { HomeViewOptions } from '@whombat/client/home-box';
+import { type HomeViewOptions, homeBoxWords } from '@whombat/client/home-box';
+import { useHomeBoxSettings } from '@whombat/client/home-box/react';
 import {
   homeBoxName,
   homeDiscoverySpoken,
@@ -24,6 +25,7 @@ import { useMemo } from 'react';
 import { Icon } from '../../components/Icon';
 import { useToast } from '../../components/Toast';
 import { useWebI18n } from '../../i18n/provider';
+import hb from '../homeBox/HomeBox.module.css';
 import { type HomeBoxHere, useHomeBoxHere } from './context';
 import m from './HomeMigrate.module.css';
 import { Foot, Frame, Kick, type MoveCtx, type MoveSearch, Quiet, Spin } from './HomeMigrateBits';
@@ -67,7 +69,7 @@ function Migrate({ here }: { here: HomeBoxHere }) {
         </p>
       </Frame>
     );
-  if (!spoken) return <OldBox home={home} o={o} back={later} />;
+  if (!spoken) return <OldBox here={here} home={home} o={o} back={later} />;
   if (!migration.data)
     return (
       <Frame page="reading">
@@ -127,9 +129,35 @@ function screenOf(mig: Migration, search: MoveSearch): ReturnType<typeof homeMov
   return homeMoveScreen(mig);
 }
 
-/** A Home box below 2.23: it updates itself first, and nothing needs doing. */
-function OldBox({ home, o, back }: { home: string; o: HomeViewOptions; back: () => void }) {
-  const v = homeMoveOldView(home, null, o);
+/**
+ * A Home box below 2.23: it updates itself first, and nothing needs doing. Its settings (owners and admins) add the
+ * Whombat Home it runs and the update it takes.
+ */
+function OldBox({
+  here,
+  home,
+  o,
+  back,
+}: {
+  here: HomeBoxHere;
+  home: string;
+  o: HomeViewOptions;
+  back: () => void;
+}) {
+  const settings = useHomeBoxSettings(here.api, here.state.phase === 'open').data;
+  const u = settings?.updates;
+  const v = homeMoveOldView(
+    home,
+    settings
+      ? {
+          version: settings.homeBox.version ?? null,
+          key: here.entry.fingerprint.split('-').slice(0, 3).join(' '),
+          ready: u?.state === 'available' && u.available ? u.available : null,
+        }
+      : null,
+    o,
+  );
+  const b = homeBoxWords(o.locale).box;
   const w = homeMoveWords(o.locale);
   return (
     <Frame page="old">
@@ -146,9 +174,22 @@ function OldBox({ home, o, back }: { home: string; o: HomeViewOptions; back: () 
             </span>
             <span>
               <b>{home}</b>
-              <small>{v.soon}</small>
+              <small>{v.about}</small>
             </span>
           </div>
+          {v.updates ? (
+            <dl className={hb.rows}>
+              <div className={hb.row} data-home-migrate-old-updates="">
+                <dt className={hb.rowLabel}>{v.updates.label}</dt>
+                <dd className={hb.rowText}>
+                  {v.updates.line}
+                  <small className={hb.rowSmall}>
+                    {u?.channel === 'beta' ? b.updatesFromBeta : b.updatesFromStable}
+                  </small>
+                </dd>
+              </div>
+            </dl>
+          ) : null}
         </section>
         <Quiet icon={Info}>{v.nothing}</Quiet>
       </div>
