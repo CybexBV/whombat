@@ -101,6 +101,8 @@ func TestDispatch(t *testing.T) {
 		{forget, prefix + `,"unpair":true}`, request{unpair: true}, 8},
 		{status, onlyCode, request{}, 8},
 		{adb, prefix + `,"action":"open"}`, request{debug: "open"}, 10},
+		{adb, prefix + `,"action":"browser"}`, request{debug: "browser"}, 10},
+		{adb, prefix + `,"action":"recovery_on"}`, request{debug: "recovery_on"}, 10},
 		{action, prefix + `,"action":{"action":"switches","silent":false,"reduce_wakes":true}}`, request{action: peer.Action{Action: "switches", Silent: new(false), ReduceWakes: new(true)}}, 8},
 		{settings, prefix + `,"failover":{"enabled":false,"budget_mb":null}}`, request{}, 2},
 		{settings, prefix + `,"failover":{"enabled":true,"budget_mb":1.0}}`, request{settings: FailoverSettings{Enabled: true, BudgetMB: new(1)}}, 2},

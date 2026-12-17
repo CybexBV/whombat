@@ -1,20 +1,37 @@
 package control
 
-import "regexp"
+import (
+	"math"
+	"regexp"
+)
 
 // ADBStatus is a snapshot of an explicit owner check. No command output,
 // device identifier, host key or session credential crosses this socket.
 type ADBStatus struct {
-	Enabled     bool   `json:"enabled"`
-	State       string `json:"state"`
-	Version     string `json:"version,omitempty"`
-	Running     *bool  `json:"running,omitempty"`
-	Idle        *bool  `json:"idle,omitempty"`
-	Session     string `json:"session"`
-	RemainingS  int    `json:"remaining_s"`
-	Fingerprint string `json:"fingerprint,omitempty"`
-	Result      string `json:"result,omitempty"`
+	Enabled     bool         `json:"enabled"`
+	State       string       `json:"state"`
+	Version     string       `json:"version,omitempty"`
+	Running     *bool        `json:"running,omitempty"`
+	Idle        *bool        `json:"idle,omitempty"`
+	Session     string       `json:"session"`
+	RemainingS  int          `json:"remaining_s"`
+	Fingerprint string       `json:"fingerprint,omitempty"`
+	Result      string       `json:"result,omitempty"`
+	Recovery    *ADBRecovery `json:"recovery,omitempty"`
 }
+
+// ADBRecovery is the daemon's own automatic Gateway recovery. It is present
+// exactly when checks are enabled for the lease's pairing. Enabled is the
+// owner's saved choice; State is what the daemon is doing about it now.
+type ADBRecovery struct {
+	Enabled      bool   `json:"enabled"`
+	State        string `json:"state"`
+	Attempts     int    `json:"attempts"`
+	LastAttemptS *int   `json:"last_attempt_s,omitempty"`
+}
+
+// RecoveryStates lists every recovery state, in the order of an attempt.
+var RecoveryStates = []string{"watching", "checking", "starting", "verifying", "recovered", "attention", "paused"}
 
 type adbReply struct {
 	ADB ADBStatus `json:"adb"`
@@ -39,6 +56,9 @@ func (a ADBStatus) valid() bool {
 	if a.Fingerprint != "" && !adbFingerprint.MatchString(a.Fingerprint) || a.Version != "" && !adbVersion.MatchString(a.Version) {
 		return false
 	}
+	if a.Recovery != nil && (!a.Enabled || !a.Recovery.valid()) {
+		return false
+	}
 	switch a.Session {
 	case "closed":
 		return a.RemainingS == 0
@@ -48,4 +68,13 @@ func (a ADBStatus) valid() bool {
 		return a.RemainingS >= 0 && a.RemainingS <= 600
 	}
 	return false
+}
+
+func (r ADBRecovery) valid() bool {
+	known := false
+	for _, s := range RecoveryStates {
+		known = known || s == r.State
+	}
+	return known && r.Attempts >= 0 && r.Attempts <= 100 &&
+		(r.LastAttemptS == nil || *r.LastAttemptS >= 0 && *r.LastAttemptS <= math.MaxInt32)
 }

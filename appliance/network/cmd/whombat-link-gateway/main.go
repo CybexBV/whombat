@@ -157,7 +157,7 @@ func run(ctx context.Context, args []string, deps runtimeDeps) error {
 
 	d, err := daemon.New(daemon.Config{
 		StateDir:        stateDir,
-		DebugUSB:        debugUSB{},
+		DebugUSB:        debugUSB{serverUID: uint32(serverUID)},
 		MeteredPath:     deps.meteredPath,
 		Backend:         backend,
 		Clock:           deps.clock,
