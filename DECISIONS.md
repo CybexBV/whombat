@@ -479,6 +479,8 @@ decision gets a row in the section it belongs to.
 | HOM-298 | From Home API 2.34 each person sees the local alarm by role and acts only by their own grants; the owner sets it up at home, and it only rehearses, outputs disconnected. (`home.md`) |
 | HOM-299 | From Home API 2.35 people use approved media players once; routine media steps need a reviewed grant; the owner keeps read-only online accounts and confirms maintenance. (`home.md`) |
 | HOM-300 | From Home API 2.36 owners and admins make flows and reusable scripts within the rule engine’s limits, reviewed in full, saved off with an undo and never editable by older apps. (`home.md`) |
+| HOM-301 | From Home API 2.37 only the owner on the home network can approve a missing equipment pin in Energy after reviewing the device and its allowed writes. (`home.md`) |
+| HOM-302 | From Home API 2.37 an automation over the command limit shows which part needs fewer steps or a wait, and Home refuses the run before sending anything. (`home.md`) |
 
 ## Conversations and behaviour
 

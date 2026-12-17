@@ -102,6 +102,10 @@ the combined installer with `--keep-guests`.
   Decline, Edit it into their own routine, or Save turned off, which ends the permission. A saved routine stays off until
   they turn it on in its own confirmation. Stop using my choices clears the report and any suggestion. Do it yourself
   (the room's controls, Make a routine) always works without help. Shared screens never show any of it.
+- From Home 2.37 an owner on the home network can open **Energy** to review missing permission for a
+  Victron GX, car charger or ventilation unit. Read the identity from the unit and enter it in the app.
+  Never ask for a serial number in chat. Check each allowed action and its limits before confirming
+  within five minutes. Confirmation sends no command. A stored or revoked approval needs support to change it.
 - A Victron car charger must be in Manual mode for Home to change the current. Home blocks commands when
   it cannot check the status, or when the charger reports welded contacts or an earth fault.
 - Energy, from Home 2.8: Day, Week, Month and Year with previous and next show what came from and went to the grid,
@@ -343,6 +347,9 @@ the combined installer with `--keep-guests`.
 - On Home, open **Players and screens** to see what the player can do. If a press gets no answer, check the
   equipment before pressing again. The app won't repeat it. Owners and admins can review a routine's player
   actions, grant them for a chosen time on the home network or the box's own Link, and revoke them anywhere.
+- From Home 2.37 **Automations** shows when a routine would send too many commands together.
+  Home refuses that run before sending anything. An owner or admin can switch the routine off,
+  remove steps or add a wait, then review the change before switching it on.
 - On Home 2.36, owners and admins can open **Flows** and **Scripts** on Automations. Try a flow to see
   what would happen without sending anything. Review its effects, save it switched off and turn it on
   separately. Changing a script leaves saved flows on the copy they used. Edit each flow to use the new

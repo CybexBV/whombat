@@ -748,6 +748,12 @@ A flow keeps each script as reviewed. Changing a script leaves those copies alon
 the flow and reviews it again. A save leaves the flow switched off. A live rules change refreshes both
 lists. The editors close when the person, role, session or box changes.
 
+From 2.37 **Energy** uses `equipment.review` in the owner's session on the home network. Only a missing
+pin offers choices. The preview names the model, allowed writes and bounds. Confirmation repeats those choices
+with a single-use token in the same session within five minutes. The driver checks the device again before use.
+The Automations list and detail read `burst` from the saved rule to explain which commands need spacing.
+Home refuses to start an oversized run. The owner or admin can switch it off and review an edit.
+
 The owner can review **Online accounts** in Settings on the home network or the Home box's own Link
 (`onlineAccountsReact.ts`, web `HomeOnlineAccounts.tsx`, phone `OnlineAccountsPart.tsx`). The session and route
 bound what can be read. The page shows consent, unused scopes, quota, provider failures and appliance freshness.

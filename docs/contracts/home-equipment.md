@@ -39,8 +39,9 @@ The owner never replaces, widens or ends a stored pin or a preserved endpoint.
 
 A missing device lists its choices: the built-in profiles its maker's driver accepts, each with the exact model ids it
 takes, the identity fields a pin must carry (the model always, the serial and firmware where the device reports them)
-and its default writes. Writes a profile keeps off are never offered. No register, unit, scale, bound, address or port
-is ever entered.
+and the default writes the device can take at its observed registers. A Victron GX may offer fewer writes than
+the model supports if Home has only seen some of its registers respond. No register, unit, scale, bound, address
+or port is ever entered.
 
 ## Preview and confirm
 
