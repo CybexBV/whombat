@@ -325,20 +325,22 @@ describe('the drop (0142)', () => {
 
     // Floors at 0141: the release before (0141) reads and writes the database; the one before 0141 is refused.
     const manifest = () => JSON.parse(readFileSync(join(MIGRATIONS_FOLDER, 'compat.json'), 'utf8'));
-    const binaryWithout = (tags: string[]) => {
+    // The release before `tag`: it knows none of the migrations from `tag` on, later ones included.
+    const binaryBefore = (tag: string) => {
       const m = manifest();
-      for (const tag of tags) delete m.migrations[tag];
+      const later = all.slice(at(tag)).map((x) => x.tag);
+      for (const t of later) delete m.migrations[t];
       return resolveCompat(
         m,
-        all.filter((x) => !tags.includes(x.tag)),
+        all.filter((x) => !later.includes(x.tag)),
       );
     };
     const state = await readSchemaState(sql);
-    expect(evaluateSchema(state, binaryWithout([DROP]))).toMatchObject({
+    expect(evaluateSchema(state, binaryBefore(DROP))).toMatchObject({
       verdict: 'newer_compatible',
       access: 'read-write',
     });
-    expect(evaluateSchema(state, binaryWithout([DROP, RETIRE]))).toMatchObject({ access: 'none' });
+    expect(evaluateSchema(state, binaryBefore(RETIRE))).toMatchObject({ access: 'none' });
   });
 
   it('restores a backup from before 0141 across both migrations, its backfills run after them', async () => {
