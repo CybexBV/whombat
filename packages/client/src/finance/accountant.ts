@@ -51,9 +51,15 @@ const ZIP_TYPES: ReadonlySet<string> = new Set([
   'application/x-zip-compressed',
 ]);
 
-/** Whether a file is a portal's ZIP: by its name or its declared type (the box checks the bytes). */
+/**
+ * Whether a file is a portal's ZIP: by its name, or by its declared type only when its name has no extension (the box
+ * checks the bytes). A report package (`.xbri`) is a ZIP too, but one document: a browser may still call it a ZIP.
+ */
 export function isAccountantZip(file: { name: string; type?: string | undefined }): boolean {
-  return /\.zip$/i.test(file.name.trim()) || ZIP_TYPES.has((file.type ?? '').toLowerCase());
+  const name = file.name.trim();
+  const extension = /\.([^./\\]+)$/.exec(name)?.[1];
+  if (extension !== undefined) return extension.toLowerCase() === 'zip';
+  return ZIP_TYPES.has((file.type ?? '').toLowerCase());
 }
 
 /** A ZIP is held apart for the owner's review (`accountant_zip`); anything else is one of the documents (`accountant`). */

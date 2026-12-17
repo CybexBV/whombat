@@ -122,6 +122,13 @@ describe('adding files', () => {
       'accountant_zip',
     );
     expect(accountantUploadPurpose({ name: 'btw-q3.xbrl', type: 'application/xml' })).toBe('accountant');
+    // A report package is one document, whatever type the browser gives it.
+    expect(accountantUploadPurpose({ name: 'jaarrekening.xbri', type: 'application/zip' })).toBe(
+      'accountant',
+    );
+    expect(accountantUploadMax({ name: 'jaarrekening.xbri', type: 'application/zip' })).toBe(
+      FINANCE_DOCUMENT_MAX_BYTES,
+    );
     expect(accountantUploadMax({ name: 'a.zip' })).toBe(FINANCE_ACCOUNTANT_ZIP_MAX_BYTES);
     expect(accountantUploadMax({ name: 'a.pdf' })).toBe(FINANCE_DOCUMENT_MAX_BYTES);
   });
