@@ -137,7 +137,12 @@ function resolveReadFields(
   box: ReadContext,
   ownersChoice: boolean,
 ) {
-  const personal = read.identifiers.privatePerson || accountantKindIsPrivate(read.kind);
+  // A reader marks words of a person's income tax in a file of another kind too (an Outlook mail about it). The
+  // owner's word on what a file is took that mark off before here, unless a citizen service number named it.
+  const personal =
+    read.identifiers.privatePerson ||
+    accountantKindIsPrivate(read.kind) ||
+    read.problems.some((p) => p.code === 'private_person');
   const placed = personal
     ? chosen && box.soleTraders.has(chosen)
       ? { administrationId: chosen, problem: null }

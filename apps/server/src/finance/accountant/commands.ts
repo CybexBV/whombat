@@ -61,7 +61,7 @@ import type { AdministrationRow } from '../views';
 import { liveAccountantReads, stopAccountantFileReads } from './ai/commands';
 import { accountantFindingsOf, findingGroupOf } from './findings';
 import { regroupAccountant } from './group';
-import { accountantFileOf, aiReadingOn, isPrivateFile, toAccountantFile } from './rows';
+import { accountantFileOf, aiReadingOn, isOwnPersonFile, isPrivateFile, toAccountantFile } from './rows';
 import { readAccountantUpload } from './store';
 
 async function administration(tx: Tx, burrowId: string, id: string): Promise<AdministrationRow> {
@@ -120,7 +120,7 @@ export const financeAccountantFileAct = financeCommand({
       case 'assign': {
         const to = action.administrationId;
         const admin = to ? await administration(tx, ctx.burrow.id, to) : null;
-        const ownPerson = row.identifiers.privatePerson || accountantKindIsPrivate(row.kind);
+        const ownPerson = isOwnPersonFile(row);
         // A person's own file is read for no business; an eenmanszaak is the person's own business.
         if (admin && ownPerson && admin.formKind !== 'eenmanszaak')
           throw badRequest('A person’s own file can only go in an eenmanszaak.');

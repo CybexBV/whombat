@@ -327,9 +327,14 @@ function yearOf(read: Pick<AccountantRead, 'fiscalYear' | 'period'>): number | n
 
 const NOT_ADDED: ReadonlySet<string> = new Set(['unsafe', 'too_large']);
 
-/** A file of a person's own: kept out of a business's review unless the owner takes it in one by one. */
-const personalEntry = (e: Pick<AccountantBatchEntry, 'kind' | 'identifiers'>) =>
-  e.identifiers.privatePerson || accountantKindIsPrivate(e.kind);
+/**
+ * A file of a person's own: kept out of a business's review unless the owner takes it in one by one. Its reader marks
+ * words of a person's income tax in a file of another kind too (an Outlook mail about it).
+ */
+const personalEntry = (e: Pick<AccountantBatchEntry, 'kind' | 'identifiers' | 'problems'>) =>
+  e.identifiers.privatePerson ||
+  accountantKindIsPrivate(e.kind) ||
+  e.problems.some((p) => p.code === 'private_person');
 
 /** How many of a folder's files would be held from its chosen business by their own numbers. */
 function conflictsIn(
