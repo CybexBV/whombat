@@ -73,6 +73,7 @@ import {
 } from '../setup.js';
 import { HomeApiVersion } from '../version.js';
 import { HomeWidgetRef, HomeWidgetView } from '../widgets.js';
+import { AppSensorsInput, AppSensorsOutput, HOME_APP_SENSORS_MINOR } from './app-sensors.js';
 import { HOME_PASSKEY_RP_IDS, PasskeyRegistration } from './app-session.js';
 import { connectorsBuildStartNeed } from './build-reference.js';
 import {
@@ -170,6 +171,12 @@ import {
   HomeHistory,
   HomeHistoryInput,
 } from './energy.js';
+import {
+  HOME_ENTITY_COVERAGE_MINOR,
+  MigrationEntitiesInput,
+  MigrationEntitiesOutput,
+  migrationEntitiesNeed,
+} from './entity-coverage.js';
 import {
   FavouritesOutput,
   FavouritesSetInput,
@@ -1360,6 +1367,23 @@ export const HOME_CALLS = {
     ...owner,
     changes: 'rules',
     since: HOME_GROUPS_MINOR,
+  },
+  /*
+   * From 2.27, entity coverage (`entity-coverage.ts`): the summary and the queue for owners and admins by any route; an
+   * entry's details and the baseline the owner's, on the home network or the box's own Link. And app sensors
+   * (`app-sensors.ts`): each person binds their own phone, reports from it and reads what people share.
+   */
+  'migration.entities': {
+    ...read(MigrationEntitiesInput, MigrationEntitiesOutput),
+    ...admin,
+    needFor: migrationEntitiesNeed,
+    changes: 'home_records',
+    since: HOME_ENTITY_COVERAGE_MINOR,
+  },
+  'app.sensors': {
+    ...read(AppSensorsInput, AppSensorsOutput),
+    changes: 'people',
+    since: HOME_APP_SENSORS_MINOR,
   },
 } as const satisfies Record<string, HomeCallSpec>;
 

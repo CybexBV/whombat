@@ -108,5 +108,12 @@ export {
  * Assistant group, aggregate and area selection Bring in used, with members added, removed and moved and the writes no
  * owner reviewed yet, approved at the version seen after a preview, never broadening a switched-on rule; and local
  * groups of lights and other outputs the owner makes, changes and removes without Home Assistant.
+ *
+ * 2.27 is entity coverage and app sensors. Owners and admins read the inventory's own score apart from the ledger's:
+ * every entry of the frozen Home Assistant inventory measured by its reads, events, writes and freshness, with the
+ * parallel tracks, what is unsupported by kind and the queue of what is left; the owner alone reads an entry's details
+ * and freezes or accepts the next baseline after a preview, on the home network or the box's own Link
+ * (`entity-coverage.ts`: `migration.entities`). Each person binds their own phone to report its battery level and
+ * whether it is charging, for themselves or the household, for a term they choose (`app-sensors.ts`: `app.sensors`).
  */
-export const HOME_API: HomeApiVersion = { major: 2, minor: 26 };
+export const HOME_API: HomeApiVersion = { major: 2, minor: 27 };

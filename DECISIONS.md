@@ -465,6 +465,7 @@ decision gets a row in the section it belongs to.
 | HOM-285 | From Home API 2.24 owners and admins read the migration ledger. Only the owner adds or chooses essential tasks or accepts a changed source, at the revision seen. (`home.md`) |
 | HOM-286 | From Home API 2.25 only the owner, at home or on the box’s own Link, reviews channels, picks a tied writer and sets up MQTT and ESPHome, each change after a preview. (`home.md`) |
 | HOM-287 | From Home API 2.26 only the owner, at home or on the box’s own Link, approves group changes and makes local groups after a preview; nothing broadens a switched-on rule. (`home.md`) |
+| HOM-288 | From Home API 2.27 owners and admins count entity coverage; only the owner at home sees entries or moves the baseline. People bind their own phone’s battery for a set term. (`home.md`) |
 
 ## Conversations and behaviour
 

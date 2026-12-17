@@ -68,6 +68,7 @@ export {
   ZigbeeChannel,
 } from '../setup.js';
 export * from '../widgets.js';
+export * from './app-sensors.js';
 export * from './app-session.js';
 export * from './build-reference.js';
 export * from './builder.js';
@@ -82,6 +83,7 @@ export * from './device-channels.js';
 export * from './device-setup.js';
 export * from './discovery.js';
 export * from './energy.js';
+export * from './entity-coverage.js';
 export * from './envelope.js';
 export * from './errors.js';
 export * from './fast-start.js';

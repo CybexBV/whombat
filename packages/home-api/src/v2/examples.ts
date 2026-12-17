@@ -17,6 +17,7 @@ import {
   LINK_EXAMPLES as LINK_1,
   RECOVERY_CODE,
 } from '../examples.js';
+import { APP_SENSOR_CALL_EXAMPLES, APP_SENSOR_REFUSED } from './app-sensors-examples.js';
 import type { HomeCallName } from './calls.js';
 import { CHANNEL_SETUP_CALL_EXAMPLES, CHANNEL_SETUP_REFUSED } from './channel-setup-examples.js';
 import { CONNECTOR_REPAIR_CALL_EXAMPLES, CONNECTOR_REPAIR_REFUSED } from './connector-repair-examples.js';
@@ -35,6 +36,7 @@ import {
 } from './device-setup-examples.js';
 import { DISCOVERY_CALL_EXAMPLES } from './discovery-examples.js';
 import { ENERGY_CALL_EXAMPLES, ENERGY_REFUSED } from './energy-examples.js';
+import { ENTITY_COVERAGE_CALL_EXAMPLES, ENTITY_COVERAGE_REFUSED } from './entity-coverage-examples.js';
 import type { HomeErrorCode } from './errors.js';
 import { GROUP_CALL_EXAMPLES, GROUPS_REFUSED } from './groups-examples.js';
 import { HEALTH_CALL_EXAMPLES, HEALTH_REFUSED } from './health-examples.js';
@@ -61,6 +63,13 @@ import { TARGET_CALL_EXAMPLES } from './target-examples.js';
 import { VOICE_CALL_EXAMPLES, VOICE_REFUSED } from './voice-examples.js';
 
 export { HA_SUMMARY_EXAMPLE, RECOVERY_CODE, WIDGET_EXAMPLES } from '../examples.js';
+export {
+  APP_SENSOR_CALL_EXAMPLES,
+  APP_SENSOR_EXAMPLES,
+  APP_SENSOR_MARA,
+  APP_SENSOR_REFS,
+  APP_SENSOR_REFUSED,
+} from './app-sensors-examples.js';
 export {
   CHANNEL_EXAMPLES,
   CHANNEL_REFS,
@@ -131,6 +140,21 @@ export {
   ENERGY_SOURCES_EXAMPLE,
   ENERGY_TARIFF_EXAMPLE,
 } from './energy-examples.js';
+export {
+  ENTITY_BUCKETS,
+  ENTITY_COVERAGE_CALL_EXAMPLES,
+  ENTITY_COVERAGE_REFUSED,
+  ENTITY_EARLIER,
+  ENTITY_EXAMPLES,
+  ENTITY_REFS,
+  ENTITY_ROWS,
+  ENTITY_SCORE,
+  ENTITY_SUMMARY,
+  ENTITY_SUMMARY_ACCEPTED,
+  ENTITY_SUMMARY_FRESH,
+  ENTITY_SUMMARY_UNFROZEN,
+  ENTITY_TOKENS,
+} from './entity-coverage-examples.js';
 export {
   GROUP_CALL_EXAMPLES,
   GROUP_EXAMPLES,
@@ -652,6 +676,8 @@ export const CALL_EXAMPLES = {
   ...MIGRATION_LEDGER_CALL_EXAMPLES,
   ...CHANNEL_SETUP_CALL_EXAMPLES,
   ...GROUP_CALL_EXAMPLES,
+  ...ENTITY_COVERAGE_CALL_EXAMPLES,
+  ...APP_SENSOR_CALL_EXAMPLES,
   'migration.clearImport': {
     input: {},
     output: {
@@ -1235,6 +1261,8 @@ export const REFUSED = [
   ...MIGRATION_LEDGER_REFUSED,
   ...CHANNEL_SETUP_REFUSED,
   ...GROUPS_REFUSED,
+  ...ENTITY_COVERAGE_REFUSED,
+  ...APP_SENSOR_REFUSED,
 ] as const satisfies readonly { call: HomeCallName; input: unknown; why: string }[];
 
 /** 1.x's link `hello`, `ask` from a person and pairing start, which a 2.x side refuses. */

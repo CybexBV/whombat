@@ -224,3 +224,58 @@ now), so 2.25 adds no error code and no live message: changes reach the owner as
 
 The app keeps a preview's token for its own Home box and call only: `setupConfirmInput` gives the confirmation to send
 while it holds, or nothing.
+
+## Entity coverage and app sensors on Home API 2.27
+
+The contracts are `migration.entities` in `v2/entity-coverage.ts` and `app.sensors` in `v2/app-sensors.ts`, with
+examples in `v2/entity-coverage-examples.ts` and `v2/app-sensors-examples.ts`. Below 2.27 both are `unknown_call` and no
+older answer changes; `migration.ledger` and `migration.status` stay as they are. A linked Whombat's screen or assistant
+never asks them. Refusals are answers of the calls (`refused`), so 2.27 adds no error code and no live message.
+
+### What each Home Assistant entry needs: `migration.entities`
+
+- Owners and admins read the `summary` and the `queue` by any route. The Home box's own coverage service works them
+  out; the call only carries them. Both are counts: the frozen baseline's `score` (with `earlier`, the baseline before,
+  beside it), `current` (the entries as they are now, with how many changed or aren't in the baseline), seven `tracks`
+  (essential, telemetry, settings, app sensors, templates, broker fields, cloud fields), `unsupported` and the queue's
+  buckets. `unsupported` keeps hardware, accounts, field types and services only Home Assistant has apart, each by
+  platform or field type and why (a unit, a device class, a domain, a helper). The queue puts essential dependencies
+  first, then safety, then the routines still waiting, then what dashboards and independent routines use.
+- An entry is independent only when every read, event, write and freshness check it needs passed against the Home
+  box's own signed, version-bound independent observation. A compatibility control, a stale reading, an unavailable
+  API or an empty widget earns nothing. Needed is `entityIndependentNeeded` (95%, rounded up). `entityPercentBp` gives
+  a percentage only when the inventory and the baseline were read whole; the schemas refuse a percentage, a credit or a
+  count that doesn't add up otherwise. `migrationEntitiesView` says what an app shows, and `percentBp` there is null
+  until it is whole.
+- Only the owner, on the home network or the box's own Link (`migrationEntitiesRouteAllowed`), reads `entries` (pages
+  of up to 40, at least 12 while more are left; filter by stage, tier, track, family, gap, unsupported, changed or
+  essential) and one `entry`'s detail. A row names the entry by the Home box's random reference (`ec_…`) and a name a
+  person gave it, never a Home Assistant entity, unique or device id, an address, a topic, a formula or a raw unit.
+- Only the owner moves the baseline: `baseline.preview` with `accept` `{kind: 'freeze'}` (the whole inventory) or
+  `{kind: 'changes', entries}` (up to 32 changed entries, each at the version seen), at the revision seen. The preview
+  says what the baseline gains, loses and restarts, and whether the inventory was whole; its token holds for five
+  minutes, once, for that owner, change and revision. `baseline.confirm` names the token and a request id. The Home box
+  checks a preview in the order `entityBaselinePreviewCheck` gives (`stale`, `no_inventory`, `empty`, `not_changed`,
+  `no_baseline`, `unknown_ref`, `version_changed`) and a confirmation in the order `entityBaselineConfirmCheck` gives
+  (the same request again is `again`; then `request_reused`, `unknown_confirm`, `expired`, `stale`).
+  `entityBaselineConfirmInput` gives the confirmation to send while the app's preview holds, or nothing.
+- No action records evidence, raises a stage, binds a value or hands control over. Changes reach owners and admins as
+  `changed` with `migration`.
+
+### A person's own phone: `app.sensors`
+
+- Each person, in their own session, binds only the phone they ask from (a way in of kind `phone`; anything else is
+  `not_phone`): `bind` with a request id, the `sensors` they pick (`battery_level`, `battery_charging`), the `audience`
+  (`self` or `household`) and the term in `days` (1, 7, 30 or 90), all chosen explicitly. A binding names no person and
+  no phone, so nobody binds for someone else and consent never carries to another phone. Binding again replaces that
+  phone's binding with no readings. `appSensorBindCheck` gives the order.
+- `report` comes only from the phone that made the binding (any other is `unknown_ref`), while it holds (`ended`), of the
+  sensors it grants (`not_granted`). A reading from the future, older than 30 minutes, not newer than the one kept, or
+  the same value within a minute is ignored (`appSensorReportCheck`, `appSensorReadingCheck`). `appSensorReportInput`
+  builds what a phone sends.
+- `mine` lists the person's own bindings, one per phone; `household` lists what people share with everyone, active
+  bindings only, with no way in or binding reference. `revoke` ends one of the person's bindings at once
+  (`appSensorRevokeCheck`). Revoking, the term running out, or removing the phone or the person clears its readings.
+- No coordinates, zones, network names, addresses, carriers or names a phone makes up: the strict schemas refuse them.
+  Presence stays `presence.report`'s, and rules don't read app sensors in 2.27. A binding made, replaced, revoked or
+  ended reaches the person's own sessions as `changed` with `you`, and when shared, everyone as `changed` with `people`.
