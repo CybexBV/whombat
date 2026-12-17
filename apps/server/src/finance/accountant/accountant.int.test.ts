@@ -12,7 +12,7 @@
 import { stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { api, type FinanceAccountantBatchStored, type FinanceAccountantFinding, newId } from '@whombat/core';
-import { FINANCE_ACCOUNTANT_MINOR } from '@whombat/protocol/session';
+import { FINANCE_ACCOUNTANT_DIVIDEND_MINOR, FINANCE_ACCOUNTANT_MINOR } from '@whombat/protocol/session';
 import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { addTestMember } from '../../channels/testing';
@@ -23,6 +23,10 @@ import {
   financeAccountantFiles,
   financeAccounts,
   financeAdministrations,
+  financeBankLines,
+  financeBankLinkAccounts,
+  financeBankLinks,
+  financeBankStatements,
   financeDocumentPages,
   financeDocumentSources,
   financeDocuments,
@@ -212,11 +216,11 @@ function must<T>(value: T | null | undefined, label = 'value'): T {
 const act = (fileId: string, version: number, action: Record<string, unknown>, who = owner) =>
   call('POST', `/accountant/files/${fileId}`, { expectedVersion: version, action }, who);
 
-const todo = (minor: number) =>
+const todo = (minor: number, administrationId = holding) =>
   financeTodo(
     t.services.db,
     TEST_BURROW_ID,
-    { administrationId: holding, limit: 100 } as Parameters<typeof financeTodo>[2],
+    { administrationId, limit: 100 } as Parameters<typeof financeTodo>[2],
     minor,
     true,
     TODAY,
@@ -1572,5 +1576,431 @@ describe('the accountant’s documents', () => {
       .from(financeReferenceVat)
       .where(and(eq(financeReferenceVat.adminId, made.id), eq(financeReferenceVat.periodKey, '2025-Q3')));
     expect(kept.find((r) => r.rubric === '5g')).toMatchObject({ vat: 210_000 });
+  });
+
+  it('compares dividend tax against outgoing bank lines to the dividend tax account, checks coverage, and gates by session minor', async () => {
+    const rsin = '123456782';
+    const vat = `NL${rsin}B01`;
+    const biz = (await business('Dividend Bank', vat, '00077755')).id;
+    const named = { vatNumbers: [vat], rsins: [rsin], kvks: [], names: [], privatePerson: false };
+    const now = new Date(`${TODAY}T10:00:00Z`);
+
+    const makeIban = (account: number) => {
+      const bban = `INGB${String(account).padStart(10, '0')}`;
+      const digits = `${bban}NL00`.replace(/[A-Z]/g, (c) => String(c.charCodeAt(0) - 55));
+      return `NL${String(98n - (BigInt(digits) % 97n)).padStart(2, '0')}${bban}`;
+    };
+
+    const addBankAccount = async (adminId: string, accountNo: number) => {
+      const iban = makeIban(accountNo);
+      const res = await call('PUT', `/administrations/${adminId}/bank-accounts`, {
+        iban,
+        name: 'Checking',
+        currency: 'EUR',
+        accountCode: '1100',
+      });
+      expect(res.statusCode, res.body).toBe(200);
+      return { id: (res.json().bankAccount as { id: string }).id, iban };
+    };
+
+    const addStatement = async (
+      adminId: string,
+      bankAccountId: string,
+      fromDate: string,
+      toDate: string,
+      openingBalance: number,
+      closingBalance: number,
+    ) => {
+      const docId = newId('financeDocument');
+      const digest = sha256(Buffer.from(`${adminId}:${bankAccountId}:${fromDate}:${toDate}`));
+      await t.services.db.insert(financeDocuments).values({
+        id: docId,
+        burrowId: TEST_BURROW_ID,
+        sha256: digest,
+        size: 64,
+        mediaType: 'application/xml',
+        originalName: `stmt-${fromDate}.xml`,
+        path: `sha256/${digest.slice(0, 2)}/${digest.slice(2, 4)}/${digest}`,
+        firstSource: 'upload',
+        receivedAt: now,
+        createdAt: now,
+        updatedAt: now,
+      });
+      const stmtId = newId('financeStatement');
+      await t.services.db.insert(financeBankStatements).values({
+        id: stmtId,
+        burrowId: TEST_BURROW_ID,
+        adminId,
+        bankAccountId,
+        documentId: docId,
+        statementRef: stmtId,
+        fromDate,
+        toDate,
+        openingBalance,
+        closingBalance,
+        currency: 'EUR',
+        createdAt: now,
+      });
+      return stmtId;
+    };
+
+    const addBankLine = async (
+      adminId: string,
+      bankAccountId: string,
+      statementId: string,
+      over: {
+        bookingDate: string;
+        amount: number;
+        description: string;
+        status?: 'new' | 'proposed' | 'booked' | 'ignored';
+        counterpartyIban?: string;
+        currency?: string;
+      },
+    ) => {
+      const id = newId('financeBankLine');
+      await t.services.db.insert(financeBankLines).values({
+        id,
+        burrowId: TEST_BURROW_ID,
+        statementId,
+        bankAccountId,
+        adminId,
+        bookingDate: over.bookingDate,
+        amount: over.amount,
+        currency: over.currency ?? 'EUR',
+        counterpartyName: 'Belastingdienst',
+        counterpartyIban: over.counterpartyIban ?? 'NL04RABO0200181890',
+        description: over.description,
+        lineHash: sha256(Buffer.from(`${id}:${over.bookingDate}:${over.amount}`)),
+        status: over.status ?? 'new',
+        createdAt: now,
+        updatedAt: now,
+      });
+      return id;
+    };
+
+    const [mara] = await t.services.db
+      .select({ accountId: principals.accountId })
+      .from(principals)
+      .where(eq(principals.id, IDS.mara));
+    const [account] = await t.services.db
+      .select()
+      .from(authAccounts)
+      .where(eq(authAccounts.id, mara?.accountId ?? ''));
+    const runRoute = (
+      id: 'finance.accountant' | 'finance.accountantFile' | 'finance.accountantFindingAct',
+      req: { params?: Record<string, string>; query?: Record<string, unknown>; body?: unknown },
+      minor: number,
+    ) => {
+      const def = ROUTES.find((r) => r.endpoint.id === id);
+      if (!def) throw new Error(`missing route ${id}`);
+      return runApiHandler(
+        t.services,
+        def,
+        id,
+        account ?? null,
+        { params: { burrow: 'burrow-hq', ...req.params }, query: req.query, body: req.body },
+        minor,
+      );
+    };
+
+    // Upload a dividend tax return made available 2026-01-15 (due 2026-02-15; TODAY is 2026-03-15, past due).
+    const divDoc = await upload(
+      'div-2026-01.xbrl',
+      fakeFile(
+        {
+          kind: 'dividend_tax_return',
+          topic: 'dividend_tax',
+          role: 'main',
+          readSource: 'xbrl',
+          sure: true,
+          period: { from: '2026-01-15', to: '2026-01-15' },
+          identifiers: named,
+          facts: [
+            euros('div.dividend', 4_000_000),
+            euros('div.tax', 600_000),
+            {
+              key: 'div.made_available_on',
+              value: { type: 'date', date: '2026-01-15' },
+              evidence: { source: 'xbrl', concept: 'DividendMadeAvailableDate', context: null },
+            },
+          ],
+        },
+        'div-jan',
+      ),
+      biz,
+    );
+    const divFile = await fileOf(divDoc);
+
+    // Also upload a return not yet due (made available 2026-03-01, due 2026-04-01) and an exempt return (tax 0).
+    await upload(
+      'div-2026-03.xbrl',
+      fakeFile(
+        {
+          kind: 'dividend_tax_return',
+          topic: 'dividend_tax',
+          role: 'main',
+          readSource: 'xbrl',
+          sure: true,
+          period: { from: '2026-03-01', to: '2026-03-01' },
+          identifiers: named,
+          facts: [
+            euros('div.dividend', 1_000_000),
+            euros('div.tax', 150_000),
+            {
+              key: 'div.made_available_on',
+              value: { type: 'date', date: '2026-03-01' },
+              evidence: { source: 'xbrl', concept: 'DividendMadeAvailableDate', context: null },
+            },
+          ],
+        },
+        'div-mar',
+      ),
+      biz,
+    );
+    await upload(
+      'div-2026-01-exempt.xbrl',
+      fakeFile(
+        {
+          kind: 'dividend_tax_return',
+          topic: 'dividend_tax',
+          role: 'main',
+          readSource: 'xbrl',
+          sure: true,
+          period: { from: '2026-01-20', to: '2026-01-20' },
+          identifiers: named,
+          facts: [
+            euros('div.dividend', 2_000_000),
+            euros('div.exempt', 2_000_000),
+            euros('div.tax', 0),
+            {
+              key: 'div.made_available_on',
+              value: { type: 'date', date: '2026-01-20' },
+              evidence: { source: 'xbrl', concept: 'DividendMadeAvailableDate', context: null },
+            },
+          ],
+        },
+        'div-exempt',
+      ),
+      biz,
+    );
+
+    // 1. No bank statements yet: don't accuse.
+    expect(await findingOf(biz, 'dividend_tax_unpaid:2026-01-15')).toBeUndefined();
+
+    // 2. Bank statements stop at 2026-01-31 (before due day 2026-02-15): still don't accuse.
+    const bank = await addBankAccount(biz, 8_100_001);
+    const janStmt = await addStatement(biz, bank.id, '2026-01-01', '2026-01-31', 10_000_000, 10_000_000);
+    expect(await findingOf(biz, 'dividend_tax_unpaid:2026-01-15')).toBeUndefined();
+
+    // 3. Bank statements cover through 2026-03-15: past-due Jan return raises dividend_tax_unpaid;
+    //    not-yet-due March return and exempt return raise nothing.
+    const febMarStmt = await addStatement(biz, bank.id, '2026-02-01', '2026-03-15', 10_000_000, 10_000_000);
+    const unpaid = must(await findingOf(biz, 'dividend_tax_unpaid:2026-01-15'), 'dividend_tax_unpaid');
+    expect(unpaid).toMatchObject({
+      kind: 'dividend_tax_unpaid',
+      ours: 0,
+      theirs: 600_000,
+      difference: -600_000,
+      rows: [{ key: 'div.tax', ours: 0, theirs: 600_000, difference: -600_000 }],
+      fileIds: [divFile.id],
+      suggestion: null,
+      state: 'open',
+    });
+    expect(unpaid.bankLineIds).toBeUndefined();
+    expect(await findingOf(biz, 'dividend_tax_unpaid:2026-03-01')).toBeUndefined();
+    expect(await findingOf(biz, 'dividend_tax_unpaid:2026-01-20')).toBeUndefined();
+
+    // Gating: apps below FINANCE_ACCOUNTANT_DIVIDEND_MINOR don't see the new finding in list, file view, To do or counts.
+    const oldList = (
+      await runRoute(
+        'finance.accountant',
+        { query: { administrationId: biz } },
+        FINANCE_ACCOUNTANT_DIVIDEND_MINOR - 1,
+      )
+    ).body as { findings: FinanceAccountantFinding[] };
+    const newList = (
+      await runRoute(
+        'finance.accountant',
+        { query: { administrationId: biz } },
+        FINANCE_ACCOUNTANT_DIVIDEND_MINOR,
+      )
+    ).body as { findings: FinanceAccountantFinding[] };
+    expect(oldList.findings.some((f) => f.kind === 'dividend_tax_unpaid')).toBe(false);
+    expect(newList.findings.some((f) => f.kind === 'dividend_tax_unpaid')).toBe(true);
+
+    const oldFile = (
+      await runRoute(
+        'finance.accountantFile',
+        { params: { fileId: divFile.id } },
+        FINANCE_ACCOUNTANT_DIVIDEND_MINOR - 1,
+      )
+    ).body as { findings: FinanceAccountantFinding[] };
+    const newFile = (
+      await runRoute(
+        'finance.accountantFile',
+        { params: { fileId: divFile.id } },
+        FINANCE_ACCOUNTANT_DIVIDEND_MINOR,
+      )
+    ).body as { findings: FinanceAccountantFinding[] };
+    expect(oldFile.findings.some((f) => f.kind === 'dividend_tax_unpaid')).toBe(false);
+    expect(newFile.findings.some((f) => f.kind === 'dividend_tax_unpaid')).toBe(true);
+
+    await expect(
+      runRoute(
+        'finance.accountantFindingAct',
+        {
+          body: {
+            administrationId: biz,
+            key: unpaid.key,
+            action: 'dismiss',
+            expected: { ours: unpaid.ours, theirs: unpaid.theirs, digest: unpaid.digest },
+          },
+        },
+        FINANCE_ACCOUNTANT_DIVIDEND_MINOR - 1,
+      ),
+    ).rejects.toMatchObject({ code: 'not_found' });
+
+    const oldTodo = await todo(FINANCE_ACCOUNTANT_DIVIDEND_MINOR - 1, biz);
+    const newTodo = await todo(FINANCE_ACCOUNTANT_DIVIDEND_MINOR, biz);
+    const todoKey = `a:${biz}:dividend_tax_unpaid:2026-01-15`;
+    expect(oldTodo.items.some((i) => i.key === todoKey)).toBe(false);
+    expect(newTodo.items.some((i) => i.key === todoKey)).toBe(true);
+    expect(oldTodo.counts.look).toBe(newTodo.counts.look - 1);
+
+    // 4. An unbooked outgoing payment to NL04RABO0200181890 for a different amount switches it to dividend_tax_paid_differs.
+    const line1 = await addBankLine(biz, bank.id, janStmt, {
+      bookingDate: '2026-01-25',
+      amount: -500_000,
+      description: `Belastingdienst ${rsin}DIB26011001`,
+      status: 'new',
+    });
+    expect(await findingOf(biz, 'dividend_tax_unpaid:2026-01-15')).toBeUndefined();
+    const differs = must(
+      await findingOf(biz, 'dividend_tax_paid_differs:2026-01-15'),
+      'dividend_tax_paid_differs',
+    );
+    expect(differs).toMatchObject({
+      kind: 'dividend_tax_paid_differs',
+      ours: 500_000,
+      theirs: 600_000,
+      difference: -100_000,
+      rows: [{ key: 'div.tax', ours: 500_000, theirs: 600_000, difference: -100_000 }],
+      fileIds: [divFile.id],
+      bankLineIds: [line1],
+      suggestion: null,
+    });
+    const oldListDiff = (
+      await runRoute(
+        'finance.accountant',
+        { query: { administrationId: biz } },
+        FINANCE_ACCOUNTANT_DIVIDEND_MINOR - 1,
+      )
+    ).body as { findings: FinanceAccountantFinding[] };
+    expect(oldListDiff.findings.some((f) => f.kind === 'dividend_tax_paid_differs')).toBe(false);
+    expect(oldListDiff.findings.every((f) => f.bankLineIds === undefined)).toBe(true);
+    const oldTodoDiff = await todo(FINANCE_ACCOUNTANT_DIVIDEND_MINOR - 1, biz);
+    const newTodoDiff = await todo(FINANCE_ACCOUNTANT_DIVIDEND_MINOR, biz);
+    const diffTodoKey = `a:${biz}:dividend_tax_paid_differs:2026-01-15`;
+    expect(oldTodoDiff.items.some((i) => i.key === diffTodoKey)).toBe(false);
+    expect(newTodoDiff.items.find((i) => i.key === diffTodoKey)?.accountantFinding?.bankLineIds).toEqual([
+      line1,
+    ]);
+    expect(oldTodoDiff.counts.look).toBe(newTodoDiff.counts.look - 1);
+
+    // Dismissing holds until the paid amount moves; an ignored bank line doesn't move it.
+    expect((await press(differs, 'dismiss')).json().finding.state).toBe('dismissed');
+    await addBankLine(biz, bank.id, febMarStmt, {
+      bookingDate: '2026-02-05',
+      amount: -100_000,
+      description: `${rsin}DIB26011002`,
+      status: 'ignored',
+    });
+    expect((await findingOf(biz, 'dividend_tax_paid_differs:2026-01-15'))?.state).toBe('dismissed');
+
+    // A second (booked) payment brings the total to €5,500: digest moves, so the finding reopens with both line ids.
+    const line2 = await addBankLine(biz, bank.id, febMarStmt, {
+      bookingDate: '2026-02-10',
+      amount: -50_000,
+      description: `${rsin}DIB26011003`,
+      status: 'booked',
+    });
+    expect(await findingOf(biz, 'dividend_tax_paid_differs:2026-01-15')).toMatchObject({
+      ours: 550_000,
+      theirs: 600_000,
+      difference: -50_000,
+      bankLineIds: [line1, line2],
+      state: 'open',
+    });
+
+    // A third payment brings the total to the exact €6,000: both findings clear.
+    await addBankLine(biz, bank.id, febMarStmt, {
+      bookingDate: '2026-02-12',
+      amount: -50_000,
+      description: `${rsin}DIB26011004`,
+      status: 'booked',
+    });
+    expect(await findingOf(biz, 'dividend_tax_paid_differs:2026-01-15')).toBeUndefined();
+    expect(await findingOf(biz, 'dividend_tax_unpaid:2026-01-15')).toBeUndefined();
+
+    // 5. Coverage via the bank link alone (no stored statements, quiet days proved through 2026-02-28).
+    const linkVat = 'NL000077766B01';
+    const linkedBiz = (await business('Dividend Linked', linkVat, '00077766')).id;
+    const linkedBank = await addBankAccount(linkedBiz, 8_100_002);
+    await upload(
+      'div-linked-2026-01.xbrl',
+      fakeFile(
+        {
+          kind: 'dividend_tax_return',
+          topic: 'dividend_tax',
+          role: 'main',
+          readSource: 'xbrl',
+          sure: true,
+          period: { from: '2026-01-15', to: '2026-01-15' },
+          identifiers: ids({ vat: linkVat }),
+          facts: [
+            euros('div.tax', 300_000),
+            {
+              key: 'div.made_available_on',
+              value: { type: 'date', date: '2026-01-15' },
+              evidence: { source: 'xbrl', concept: 'DividendMadeAvailableDate', context: null },
+            },
+          ],
+        },
+        'div-linked',
+      ),
+      linkedBiz,
+    );
+    expect(await findingOf(linkedBiz, 'dividend_tax_unpaid:2026-01-15')).toBeUndefined();
+    const linkId = newId('financeBankLink');
+    await t.services.db.insert(financeBankLinks).values({
+      id: linkId,
+      burrowId: TEST_BURROW_ID,
+      provider: 'ponto',
+      clientIdEnc: 'enc-id',
+      clientSecretEnc: 'enc-secret',
+      clientIdEnd: '0000',
+      createdAt: now,
+      updatedAt: now,
+    });
+    await t.services.db.insert(financeBankLinkAccounts).values({
+      linkId,
+      burrowId: TEST_BURROW_ID,
+      providerAccountId: 'prov_div_1',
+      iban: linkedBank.iban,
+      name: 'Checking',
+      currency: 'EUR',
+      status: 'current',
+      startDay: '2026-01-01',
+      startClosing: 5_000_000,
+      through: '2026-02-28',
+      createdAt: now,
+      updatedAt: now,
+    });
+    expect(await findingOf(linkedBiz, 'dividend_tax_unpaid:2026-01-15')).toMatchObject({
+      kind: 'dividend_tax_unpaid',
+      ours: 0,
+      theirs: 300_000,
+      difference: -300_000,
+    });
   });
 });
