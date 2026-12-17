@@ -675,6 +675,9 @@ function EditSection({
       {selected ? (
         <div className={ms.settings}>
           <WidgetSettings
+            canTap={
+              sec.kind === 'tile' && !!editor.input.view.values.find((v) => v.value === sec.value)?.control
+            }
             e={e}
             sec={sec}
             rooms={(editor.overview.data?.floors ?? []).flatMap((f) => f.rooms)}
@@ -947,12 +950,14 @@ function LayoutPanel({
 
 /** The settings of a 2.39 widget: a clock's format, a tile's look and tap, an alert's limits, a power filter's. */
 function WidgetSettings({
+  canTap,
   e,
   sec,
   rooms,
   set,
 }: {
   e: HomeDashboardWords['edit'];
+  canTap: boolean;
   sec: DashboardSection;
   rooms: readonly { id: string; name: string }[];
   set: (set: Extract<DashEdit, { type: 'sectionSet' }>['set']) => void;
@@ -1005,10 +1010,10 @@ function WidgetSettings({
             <span className={s.label}>{e.tap}</span>
             <select
               className={ms.field}
-              value={sec.tap ?? 'control'}
+              value={canTap ? (sec.tap ?? 'control') : 'details'}
               onChange={(ev) => set({ tap: ev.target.value as (typeof DASH_TILE_TAPS)[number] })}
             >
-              {DASH_TILE_TAPS.map((x) => (
+              {DASH_TILE_TAPS.filter((x) => canTap || x === 'details').map((x) => (
                 <option key={x} value={x}>
                   {e.taps[x]}
                 </option>

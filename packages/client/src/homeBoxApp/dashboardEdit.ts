@@ -968,7 +968,7 @@ function itemsAdded(
         ...f,
         ...(s.icon ? { icon: s.icon } : {}),
         ...(s.tone ? { tone: s.tone } : {}),
-        ...(s.tap ? { tap: s.tap } : {}),
+        ...(s.tap && f.tap !== 'details' ? { tap: s.tap } : {}),
       });
     }
     case 'statistics':
@@ -1340,7 +1340,15 @@ export function dashSectionOf(
       const v = oncePerChannel(values)[0];
       if (!v) return null;
       if (v.deviceKind === 'light') names[v.device] = v.deviceName;
-      return { section: { kind, value: v.value, icon: dashTileIconOf(v) }, names };
+      return {
+        section: {
+          kind,
+          value: v.value,
+          icon: dashTileIconOf(v),
+          ...(!v.writable ? { tap: 'details' as const } : {}),
+        },
+        names,
+      };
     }
     case 'statistics': {
       const v = values[0];

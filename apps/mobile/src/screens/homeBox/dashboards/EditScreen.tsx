@@ -776,6 +776,9 @@ function EditSection({
       {selected ? (
         <View style={{ gap: 10 }}>
           <WidgetSettings
+            canTap={
+              sec.kind === 'tile' && !!editor.input.view.values.find((v) => v.value === sec.value)?.control
+            }
             e={e}
             sec={sec}
             rooms={(editor.overview.data?.floors ?? []).flatMap((f) => f.rooms)}

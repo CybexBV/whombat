@@ -245,12 +245,14 @@ export function LayoutPanel({
 
 /** The settings of a 2.39 widget: a clock's format, a tile's look and tap, an alert's limits, a power filter's. */
 export function WidgetSettings({
+  canTap,
   e,
   sec,
   rooms,
   set,
 }: {
   e: HomeDashboardWords['edit'];
+  canTap: boolean;
   sec: DashboardSection;
   rooms: readonly { id: string; name: string }[];
   set: (set: Extract<DashEdit, { type: 'sectionSet' }>['set']) => void;
@@ -290,8 +292,11 @@ export function WidgetSettings({
           />
           <MenuRow
             label={e.tap}
-            value={sec.tap ?? 'control'}
-            choices={DASH_TILE_TAPS.map((x) => ({ id: x, title: e.taps[x] }))}
+            value={canTap ? (sec.tap ?? 'control') : 'details'}
+            choices={DASH_TILE_TAPS.filter((x) => canTap || x === 'details').map((x) => ({
+              id: x,
+              title: e.taps[x],
+            }))}
             onPick={(tap) => set({ tap })}
           />
         </View>

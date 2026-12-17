@@ -28,6 +28,7 @@ export function useVisibleDashboardSections(
   const [checkedAt, setCheckedAt] = useState(() => new Date());
   useEffect(() => {
     if (!timed) return;
+    setCheckedAt(new Date());
     const id = setInterval(() => setCheckedAt(new Date()), 30_000);
     return () => clearInterval(id);
   }, [timed]);

@@ -222,6 +222,11 @@ describe('the 2.39 layout in the editor', () => {
     expect(dashEdit(draft, { type: 'sectionSet', index: 0, set: { watts: 5 } })).toBe(draft);
     const other = dashSectionOf('tile', { values: [window] });
     if (!other) throw new Error('no tile');
+    const control = withSections([{ kind: 'tile', value: lamp.value, tap: 'control' }]);
+    expect(page(dashEdit(control, { type: 'itemsAdd', section: 0, from: other.section }))[0]).toMatchObject({
+      value: window.value,
+      tap: 'details',
+    });
     const swapped = dashEdit(draft, { type: 'itemsAdd', section: 0, from: other.section });
     expect(page(swapped)[0]).toEqual({
       kind: 'tile',
