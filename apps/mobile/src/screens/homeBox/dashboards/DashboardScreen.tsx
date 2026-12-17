@@ -15,6 +15,7 @@ import {
   type DashboardView,
   type DashSectionView,
   dashBar,
+  dashboardClockBand,
   dashboardDateLine,
   dashboardLightingBand,
   dashboardSnapshot,
@@ -250,11 +251,20 @@ function Dashboard({
     [sections],
   );
   const onFirst = page !== null && page.key === first?.key;
-  const lifted = rooms && (onFirst || page?.bar) ? dashboardLightingBand(sections) : null;
+  const clock = onFirst || page?.bar ? dashboardClockBand(sections) : null;
+  const lifted = clock ?? (rooms && (onFirst || page?.bar) ? dashboardLightingBand(sections) : null);
   const openRoom = (room: string) =>
     navigation.push('HomeRoom', { room, back: page?.title || view.dashboard.name, homeBox: here.box });
   const widgetRooms = useMemo(() => dashboardWidgetRooms(view, rooms), [view, rooms]);
+  const mayChange = dashMayChange({ shared: view.dashboard.shared, mine: view.mine }, here.role);
   const ctx: DashCtx = {
+    homeLightsOn: lightsOn,
+    ...(mayChange
+      ? {
+          configureWidget: () =>
+            navigation.push('HomeBoxDashboardEdit', { box: here.box, dashboard: id, page: page?.key }),
+        }
+      : {}),
     widgetRooms,
     view,
     o,
@@ -308,7 +318,6 @@ function Dashboard({
     if (!ready) return;
     for (const key of barKeys.split(' ')) if (key && key !== current) prefetch(key);
   }, [ready, barKeys, current, prefetch]);
-  const mayChange = dashMayChange({ shared: view.dashboard.shared, mine: view.mine }, here.role);
 
   return (
     <Screen>
@@ -358,7 +367,12 @@ function Dashboard({
                     <DashboardName here={here} view={view} o={o} navigation={navigation} />
                     {!greeting ? (
                       <Text size={13} color={theme.colors.mut}>
-                        {w.top.home} · {dashboardDateLine(o)}
+                        {w.top.home}
+                        {clock
+                          ? o.timeZone
+                            ? ` · ${o.timeZone.split('/').at(-1)?.replaceAll('_', ' ')}`
+                            : ''
+                          : ` · ${dashboardDateLine(o)}`}
                       </Text>
                     ) : null}
                   </View>

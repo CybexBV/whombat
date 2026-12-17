@@ -497,7 +497,7 @@ describe('the phone editor', () => {
         .all('View')
         .some((n) => n.props.testID === 'dashboard-preview' && n.props.pointerEvents === 'none'),
     ).toBe(true);
-    await tap(W.edit.resume);
+    await tap(W.edit.backToEdit);
     expect(call.mock.calls.map(([name]) => name)).not.toContain('control');
     expect(call.mock.calls.map(([name]) => name)).not.toContain('dashboards.save');
   });
@@ -589,7 +589,7 @@ describe('the phone editor', () => {
     await type(1, 'Garden');
     await screen
       .buttons()
-      .find((b) => b.label === W.edit.down)
+      .find((b) => b.label === W.edit.laterShort)
       ?.press();
     expect(shown()).toEqual(['Garden', 'Kitchen']);
     await screen
@@ -622,9 +622,15 @@ describe('the phone editor', () => {
     );
     await until(screen, () => hasButton(screen, W.edit.done));
     const always = `${W.edit.showWhen}: ${W.edit.when.always}`;
-    const sections = (await read()).dashboard.pages[0]?.sections.length ?? 0;
-    // Every widget has its own, each shown while editing.
-    expect(screen.buttons().filter((b) => b.label === always)).toHaveLength(sections);
+    // From Home API 2.39 each widget's Show when is in its layout, opened from its size.
+    const layoutFor = W.edit.layoutFor.split('{name}')[0] ?? '';
+    expect(screen.buttons().filter((b) => b.label === always)).toHaveLength(0);
+    await screen
+      .buttons()
+      .find((b) => b.label.startsWith(layoutFor))
+      ?.press();
+    await screen.settle();
+    expect(screen.buttons().filter((b) => b.label === always)).toHaveLength(1);
     await screen
       .buttons()
       .find((b) => b.label === always)

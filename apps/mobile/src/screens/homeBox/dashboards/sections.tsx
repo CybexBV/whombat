@@ -21,8 +21,10 @@ import {
   type DashSectionView,
   type DashSwitchView,
   type DashTileView,
+  dashboardSectionWidth,
   dashChargerView,
   dashEnergyView,
+  dashLayoutWords,
   dashLightSummary,
   dashLightsOffNote,
   dashLightToggle,
@@ -76,7 +78,11 @@ import { HomeCard, HomeCardHead, HomeHeading } from '../parts';
 import { RoomDial, RoomWindow, TemperatureChoice } from '../RoomCards';
 import { ChartWidgets } from './ChartWidgets';
 import { ComfortWidgets } from './ComfortWidgets';
+import { ControlWidgets } from './ControlWidgets';
+import { DashboardClock } from './DashboardClock';
 import { EverydayWidgets } from './EverydayWidgets';
+import { HouseholdWidgets } from './HouseholdWidgets';
+import { InsightWidgets } from './InsightWidgets';
 import { LightsHero, type RoomActions, RoomGroups } from './luminous';
 import { MediaWidgets } from './MediaWidgets';
 import { OutdoorWidgets } from './OutdoorWidgets';
@@ -96,6 +102,8 @@ import { RoutineWidgets } from './RoutineWidgets';
 
 /** Everything a section needs besides its own view. */
 export interface DashCtx {
+  configureWidget?: () => void;
+  homeLightsOn?: number | undefined;
   widgetRooms?: readonly { room: string; name: string }[];
   view: DashboardView;
   o: HomeViewOptions;
@@ -139,7 +147,8 @@ type EverySection = Extract<DashSectionView, { kind: 'all_lights' }>;
  * with the same card, so no gap comes between them.
  */
 export type DashRow =
-  | { key: string; kind: 'section'; section: DashSectionView; open: false }
+  | { key: string; kind: 'pair'; section: DashSectionView; other: DashSectionView | null; open: false }
+  | { key: string; kind: 'section'; section: DashSectionView; open: false; customise?: boolean }
   | { key: string; kind: 'lightsTop'; section: LightsSection; open: boolean }
   | { key: string; kind: 'everyTop'; section: EverySection; open: boolean }
   | {
@@ -154,7 +163,29 @@ export type DashRow =
     };
 
 export function dashRows(sections: readonly DashSectionView[]): DashRow[] {
-  return sections.flatMap((section): DashRow[] => {
+  let paired = -1;
+  return sections.flatMap((section, index): DashRow[] => {
+    if (paired === index) return [];
+    const next = sections[index + 1];
+    if (
+      section.kind === 'widget' &&
+      section.widget.kind === 'heading' &&
+      next?.kind === 'widget' &&
+      next.widget.kind === 'tile'
+    )
+      return [{ key: section.key, kind: 'section', section, open: false, customise: true }];
+    if (
+      section.kind === 'widget' &&
+      section.widget.kind === 'tile' &&
+      dashboardSectionWidth(section) === 'small'
+    ) {
+      const other =
+        next?.kind === 'widget' && next.widget.kind === 'tile' && dashboardSectionWidth(next) === 'small'
+          ? next
+          : null;
+      if (other) paired = index + 1;
+      return [{ key: section.key, kind: 'pair', section, other, open: false }];
+    }
     // The date line is drawn under the title, not among the sections.
     if (section.kind === 'greeting') return [];
     const lights = (list: readonly DashLightView[], withRoom: boolean, afterHead: boolean) =>
@@ -218,7 +249,34 @@ function CardPart({
 /** One row of a page. */
 export function DashRowView({ row, ctx }: { row: DashRow; ctx: DashCtx }) {
   switch (row.kind) {
+    case 'pair':
+      return (
+        <View style={{ flexDirection: 'row', gap: 10 }}>
+          <View style={{ flex: 1 }}>
+            <Section section={row.section} ctx={ctx} />
+          </View>
+          <View style={{ flex: 1 }}>{row.other ? <Section section={row.other} ctx={ctx} /> : null}</View>
+        </View>
+      );
     case 'section':
+      if (row.customise && ctx.configureWidget)
+        return (
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+            <View style={{ flex: 1 }}>
+              <Section section={row.section} ctx={ctx} />
+            </View>
+            <Touchable
+              accessibilityRole="button"
+              feedback="fade"
+              onPress={ctx.configureWidget}
+              hitSlop={{ top: 12, bottom: 12, left: 5, right: 5 }}
+            >
+              <Text size={14} weight={600}>
+                {dashLayoutWords(ctx.o.locale).customise}
+              </Text>
+            </Touchable>
+          </View>
+        );
       return <Section section={row.section} ctx={ctx} />;
     case 'lightsTop':
       return (
@@ -324,6 +382,26 @@ function Section({ section, ctx }: { section: DashSectionView; ctx: DashCtx }) {
     case 'widget': {
       const { widget } = section;
       switch (widget.kind) {
+        case 'heading':
+          return (
+            <Text size={16} weight={600} accessibilityRole="header">
+              {widget.title}
+            </Text>
+          );
+        case 'clock':
+          return <DashboardClock widget={widget} ctx={ctx} />;
+        case 'tile':
+        case 'alerts':
+        case 'power_filter':
+          return <ControlWidgets widget={widget} ctx={ctx} />;
+        case 'calendar':
+        case 'list':
+        case 'timers':
+          return <HouseholdWidgets widget={widget} ctx={ctx} />;
+        case 'timeline':
+        case 'statistics':
+        case 'distribution':
+          return <InsightWidgets widget={widget} ctx={ctx} />;
         case 'open_now':
         case 'favourites':
         case 'health':

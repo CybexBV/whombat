@@ -12,6 +12,7 @@ import {
   dashLayoutWords,
   dashManageRows,
   homeAppError,
+  homeDashboardLayoutSpoken,
   homeDashboardWidgetsSpoken,
   homeDashboardWords,
 } from '@whombat/client/home-box-app';
@@ -86,8 +87,8 @@ export function DashboardsManagePage({
     showToast(homeAppError(e)?.code === 'full' ? dashFullText(shared, api, o) : m.failed);
   const failed = failedAs(false);
   const edit = (id: string) => navigation.push('HomeBoxDashboardEdit', { box: here.box, dashboard: id });
-  const createLayout = () =>
-    layout.mutate(undefined, {
+  const createLayout = (style?: 'everyday') =>
+    layout.mutate(style, {
       onSuccess: (d) =>
         navigation.push('HomeBoxDashboard', { box: here.box, dashboard: d.id, back: m.title }),
       onError: failed,
@@ -97,6 +98,15 @@ export function DashboardsManagePage({
       onSuccess: (d) => edit(d.id),
       onError: failed,
     });
+  const share = (id: string, shared: boolean) => {
+    const run = () => change.mutate({ id, shared }, { onError: failedAs(shared) });
+    if (!homeDashboardLayoutSpoken(api)) return run();
+    const label = shared ? m.makeShared : m.makePersonal;
+    Alert.alert(label, dashLayoutWords(o.locale).changeAudience, [
+      { text: w.edit.cancel, style: 'cancel' },
+      { text: label, onPress: run },
+    ]);
+  };
   const askDelete = (id: string, name: string) =>
     Alert.alert(fill(m.deleteTitle, { name }), m.deleteText, [
       { text: m.deleteKeep, style: 'cancel' },
@@ -120,10 +130,19 @@ export function DashboardsManagePage({
         <Text size={14.5} lh={1.45} color={theme.colors.mut} style={{ marginTop: -4 }}>
           {m.sub}
         </Text>
+        {homeDashboardLayoutSpoken(api) ? (
+          <Button
+            label={dashLayoutWords(o.locale).everydayCreate}
+            onPress={() => createLayout('everyday')}
+            busy={layout.isPending}
+            disabled={save.isPending}
+            variant="secondary"
+          />
+        ) : null}
         {homeDashboardWidgetsSpoken(api) ? (
           <Button
             label={dashLayoutWords(o.locale).create}
-            onPress={createLayout}
+            onPress={() => createLayout()}
             busy={layout.isPending}
             disabled={save.isPending}
             variant="secondary"
@@ -206,11 +225,7 @@ export function DashboardsManagePage({
                               {
                                 id: 'share',
                                 title: r.shared ? m.makePersonal : m.makeShared,
-                                onPick: () =>
-                                  change.mutate(
-                                    { id: r.id, shared: !r.shared },
-                                    { onError: failedAs(!r.shared) },
-                                  ),
+                                onPick: () => share(r.id, !r.shared),
                               },
                             ]
                           : []),
