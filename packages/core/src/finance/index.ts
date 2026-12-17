@@ -5,6 +5,7 @@
  * `../domain/finance.ts`.
  */
 export * from './accountant-taxonomy.js';
+export * from './accountant-words.js';
 export * from './address.js';
 export * from './ai-reading.js';
 export * from './answer-batch.js';
