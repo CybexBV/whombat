@@ -169,6 +169,30 @@ describe('the start dashboard on the phone', () => {
     expect(off).toBeDefined();
   });
 
+  it('opens Edit on the page it shows', async () => {
+    const here = hereFor('owner', 'family');
+    const navigation = navigationStub();
+    const screen = await drawIn(
+      here,
+      <HomeBoxStart
+        navigation={navigation as unknown as Nav}
+        page="lights"
+        tab={undefined}
+        fallback={<Text>{WAS_HOME}</Text>}
+      />,
+    );
+    await until(screen, () => hasButton(screen, W.top.edit));
+    await screen
+      .buttons()
+      .find((b) => b.label === W.top.edit)
+      ?.press();
+    expect(navigation.push).toHaveBeenCalledWith('HomeBoxDashboardEdit', {
+      box: here.box,
+      dashboard: FAKE_DASHBOARD_IDS.family,
+      page: 'lights',
+    });
+  });
+
   it('shows a member the shared dashboard without the pencil', async () => {
     const screen = await drawStart(hereFor('member', 'family'));
     await until(screen, () => hasButton(screen, W.top.menuLabel));

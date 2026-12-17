@@ -262,6 +262,7 @@ function Dashboard({
         o={o}
         navigation={navigation}
         edit={mayChange && tabPage}
+        page={current}
         backTo={
           // A dashboard pushed over another screen (a room card, a page row, the menu) goes back to it; on the start
           // dashboard a pushed page goes back to the first page.
@@ -477,6 +478,7 @@ function NavRow({
   o,
   navigation,
   edit,
+  page,
   backTo,
 }: {
   here: HomeBoxHere;
@@ -484,6 +486,8 @@ function NavRow({
   o: HomeViewOptions;
   navigation: Nav;
   edit: boolean;
+  /** The page shown, so Edit opens on it. */
+  page: string;
   backTo: { label: string; go: () => void } | null;
 }) {
   const theme = useTheme();
@@ -494,7 +498,9 @@ function NavRow({
       {edit ? (
         <Touchable
           accessibilityLabel={w.top.edit}
-          onPress={() => navigation.push('HomeBoxDashboardEdit', { box: here.box, dashboard: id })}
+          onPress={() =>
+            navigation.push('HomeBoxDashboardEdit', { box: here.box, dashboard: id, page: page || undefined })
+          }
           feedback="wash"
           ringRadius={22}
           style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }}
