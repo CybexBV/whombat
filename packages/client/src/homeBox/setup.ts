@@ -13,14 +13,11 @@ import {
   type Compare,
   type CompareDay,
   defaultBrandForMaker,
-  GithubRepoName,
   HaEntityId,
   type HomeBackups,
   type HomeBoxSettings,
   HomeNetworkAddress,
   type HomeSources,
-  type ImportFrom,
-  type ImportPreview,
   type Maker,
   type Mapping,
   type PairedBox,
@@ -35,7 +32,6 @@ import {
 } from '@whombat/home-api';
 import type { z } from 'zod';
 import { clientTree } from '../i18n/catalog';
-import { HOME_BOX_WORDS } from '../i18n/messages/homeBox';
 import { HOME_SETUP_WORDS } from '../i18n/messages/homeSetup';
 import { formatHomeBytes, formatHomeMaker, formatHomeNumber } from './format';
 import {
@@ -56,7 +52,6 @@ const fill = (text: string, vars: Record<string, string | number>) =>
   text.replace(/\{(\w+)\}/g, (all, key: string) => (key in vars ? String(vars[key]) : all));
 
 const words = (o: HomeViewOptions) => clientTree(o.locale, HOME_SETUP_WORDS);
-const boxWords = (o: HomeViewOptions) => clientTree(o.locale, HOME_BOX_WORDS);
 
 /** `Thursday 10 December`: a day of the home's own calendar (noon UTC, so the weekday is the day's in any zone). */
 function longDay(day: string, o: HomeViewOptions): string {
@@ -379,200 +374,6 @@ export function homeRecoveryReady(value: string): z.infer<typeof RecoveryCode> |
   return parsed.success ? parsed.data : null;
 }
 
-/* Bring in ------------------------------------------------------------------------------------------------------ */
-
-export type HomeImportKind = ImportFrom['kind'];
-
-/** Bring in's “From” as the form holds it. */
-export interface HomeImportDraft {
-  kind: HomeImportKind | null;
-  repo: string;
-  ref: string;
-  /** The upload's id once the zip is sent. */
-  upload: string | null;
-}
-
-/** This Home Assistant is chosen at first when this Whombat has a connection to one; otherwise the owner picks. */
-export function homeImportDraft(hasHomeAssistant: boolean): HomeImportDraft {
-  return { kind: hasHomeAssistant ? 'home_assistant' : null, repo: '', ref: '', upload: null };
-}
-
-/** `owner/name` from what was typed or pasted: a repository's address and a trailing `.git` are fine. */
-export function homeRepoInput(typed: string): string {
-  return typed
-    .trim()
-    .replace(/^(?:https?:\/\/)?(?:www\.)?github\.com\//i, '')
-    .replace(/\.git$/i, '')
-    .replace(/\/+$/, '');
-}
-
-/** Whether a chosen file is a zip, by its name. */
-export function homeZipChosen(name: string): boolean {
-  return /\.zip$/i.test(name.trim());
-}
-
-export function homeImportCheck(
-  draft: HomeImportDraft,
-  o: HomeViewOptions = {},
-): { from: ImportFrom | null; problems: { repo?: string; ref?: string } } {
-  const w = words(o).bringIn;
-  switch (draft.kind) {
-    case 'home_assistant':
-      return { from: { kind: 'home_assistant' }, problems: {} };
-    case 'upload':
-      return { from: draft.upload ? { kind: 'upload', upload: draft.upload } : null, problems: {} };
-    case 'github': {
-      const problems: { repo?: string; ref?: string } = {};
-      const repo = homeRepoInput(draft.repo);
-      const ref = draft.ref.trim();
-      if (!GithubRepoName.safeParse(repo).success) problems.repo = w.badRepo;
-      if (ref && !/^[A-Za-z0-9._/-]{1,200}$/.test(ref)) problems.ref = w.badBranch;
-      if (problems.repo || problems.ref) return { from: null, problems };
-      return { from: { kind: 'github', repo, ...(ref ? { ref } : {}) }, problems };
-    }
-    default:
-      return { from: null, problems: {} };
-  }
-}
-
-export interface HomeImportColumnView {
-  key: 'knx' | 'shelly' | 'modbus';
-  label: string;
-  count: string;
-  lines: string[];
-  /** KNX: the interface it listens through, in mono. */
-  note: string | null;
-}
-
-export interface HomeImportPreviewView {
-  /** `4 floors, 15 rooms, 145 devices`. */
-  title: string;
-  /** `Read from Home Assistant at 10:12 · 312 values in all`. */
-  sub: string;
-  columns: HomeImportColumnView[];
-  needsLook: { title: string; line: string }[];
-  leftOut: { title: string; line: string | null }[];
-  /** `Bring in 145 devices`; null when nothing is new. */
-  submit: string | null;
-  nothingNew: string;
-  afterNote: string;
-  /** `Bring this in before 10:42, or read it again.` */
-  until: string;
-}
-
-export function homeImportPreviewView(
-  p: ImportPreview,
-  /** Where it was read: 1.x's sources, or Home Assistant's folder through a Whombat (Home API 2.19). */
-  from: ImportFrom | { kind: 'folder' },
-  /** `switching`: the Home box switches (1.2), so Home Assistant's automations keep running beside it. */
-  o: HomeViewOptions & { switching?: boolean } = {},
-): HomeImportPreviewView {
-  const w = words(o).bringIn;
-  const kinds = boxWords(o).kindNouns;
-  const time = homeSince(p.readAt, o);
-  const source =
-    from.kind === 'github'
-      ? fill(w.readFromGithub, { repo: from.repo, time })
-      : from.kind === 'upload'
-        ? fill(w.readFromUpload, { time })
-        : from.kind === 'folder'
-          ? fill(w.readFromFolder, { time })
-          : fill(w.readFromHa, { time });
-  const kindLines = (maker: Maker, perLine: number): string[] => {
-    const m = p.makers.find((x) => x.maker === maker);
-    if (!m) return [];
-    const parts = m.kinds.map((k) => `${formatHomeCount(k.count, o.locale)} ${kinds[k.kind](k.count)}`);
-    const lines: string[] = [];
-    for (let i = 0; i < parts.length; i += perLine) lines.push(parts.slice(i, i + perLine).join(' · '));
-    return lines;
-  };
-  const columns: HomeImportColumnView[] = [];
-  const knx = p.makers.find((m) => m.maker === 'knx');
-  if (knx)
-    columns.push({
-      key: 'knx',
-      label: formatHomeMaker('knx', o.locale),
-      count: formatHomeCount(knx.devices, o.locale),
-      lines: kindLines('knx', 2),
-      note: p.knxInterface ? fill(w.knxThrough, { address: p.knxInterface }) : null,
-    });
-  const shelly = p.makers.find((m) => m.maker === 'shelly');
-  if (shelly)
-    columns.push({
-      key: 'shelly',
-      label: formatHomeMaker('shelly', o.locale),
-      count: formatHomeCount(shelly.devices, o.locale),
-      lines: kindLines('shelly', 1),
-      note: null,
-    });
-  const modbus = p.makers.filter((m) => (HOME_MODBUS_MAKERS as readonly string[]).includes(m.maker));
-  if (modbus.length)
-    columns.push({
-      key: 'modbus',
-      label: w.modbus,
-      count: formatHomeCount(
-        modbus.reduce((n, m) => n + m.devices, 0),
-        o.locale,
-      ),
-      lines: modbus.map((m) =>
-        fill(w.modbusRow, {
-          name: words(o).sources.makers[m.maker as HomeModbusMaker],
-          values: w.modbusValues(m.values),
-        }),
-      ),
-      note: null,
-    });
-  const needsLook = p.needsLook.map((n) =>
-    n.look === 'no_room'
-      ? { title: w.noRoom(n.devices), line: w.noRoomLine }
-      : {
-          title: w.addressTwice(n.addresses.length),
-          line: fill(w.addressTwiceLine, {
-            names: homeList(n.names, o.locale),
-            addresses: homeList(n.addresses, o.locale),
-          }),
-        },
-  );
-  const leftOut: HomeImportPreviewView['leftOut'] = [];
-  const count = (what: string) => p.leftOut.find((l) => l.what === what)?.count ?? 0;
-  if (count('zigbee')) leftOut.push({ title: w.zigbee(count('zigbee')), line: null });
-  if (count('cloud')) leftOut.push({ title: w.cloud(count('cloud')), line: w.cloudLine });
-  const autos = [
-    count('automations') ? w.automations(count('automations')) : null,
-    count('scenes') ? w.scenes(count('scenes')) : null,
-  ].filter((x): x is string => x !== null);
-  if (autos.length)
-    leftOut.push({
-      title: autos.join(', '),
-      line: o.switching ? w.automationsLineSwitching : w.automationsLine,
-    });
-  if (count('other')) leftOut.push({ title: w.other(count('other')), line: null });
-  return {
-    title: fill(w.previewTitle, {
-      floors: w.floors(p.floors),
-      rooms: w.rooms(p.rooms),
-      devices: w.devices(p.devices),
-    }),
-    sub: `${source} · ${w.values(p.values)}`,
-    columns,
-    needsLook,
-    leftOut,
-    submit: p.adds > 0 ? w.submit(p.adds) : null,
-    nothingNew: w.nothingNew,
-    afterNote: w.afterNote,
-    until: fill(w.until, { time: homeSince(p.until, o) }),
-  };
-}
-
-/** `145 devices brought in, in 15 rooms.` */
-export function homeImportDoneText(
-  result: { added: number; rooms: number },
-  o: HomeViewOptions = {},
-): string {
-  const w = words(o).bringIn;
-  return fill(w.done, { devices: w.devices(result.added), rooms: w.rooms(result.rooms) });
-}
-
 /* Compare: an earlier day's report ------------------------------------------------------------------------------ */
 
 /** A day of the week drawn can be opened for its report: today and the days gone, never one still to come. */
@@ -708,7 +509,7 @@ export function homeMappingCounts(
 /* The shadow week ------------------------------------------------------------------------------------------------ */
 
 /** `70 s`, `12 min`, or `no gap`. */
-export function homeGapText(seconds: number, o: HomeViewOptions = {}): string {
+function homeGapText(seconds: number, o: HomeViewOptions = {}): string {
   const w = words(o).shadow;
   if (seconds <= 0) return w.noGap;
   if (seconds < 60) return fill(w.gapSeconds, { seconds });
