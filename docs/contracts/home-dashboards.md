@@ -61,8 +61,25 @@ below 2.15, exactly 2.14; below 2.16, exactly 2.15.
   `invalid_input` or, when a page's answer wouldn't fit one message (to an app at 2.15 too, with the lights' other
   halves), `too_big`.
 - `ha.dashboards` and `dashboards.bringIn` are the owner's and admins': Home reads one Home Assistant dashboard,
-  translates it by fixed rules, saves it and says in `notCopied` what it left out and why.
+  translates it by fixed rules, saves it and says in `notCopied` what it left out and why. The apps no longer offer
+  them (HOM-287): Home's dashboards are its own, and an old link to Bring in a dashboard opens Manage dashboards.
 - Live: `changed` with `dashboards`.
+
+## How the apps draw a dashboard
+
+- The apps draw every dashboard in Whombat Home's own look (HOM-287, `docs/design-handoff/home-dashboards/`), as
+  Home's Rooms and room pages are drawn: the dashboard's name is the title, and a `greeting` section is the quiet
+  line under it (the date, outside and wind, and the mode as a button), never a greeting phrase. The pages with
+  `bar` are tabs: underlined at desktop width, a segmented row on a phone, with a page of lights carrying how many
+  are on. Every other page opens pushed, with Back to the first page.
+- Section titles are drawn as written, in sentence case. Chips are a band of Home's tiles, each All off an outline
+  button above them; rooms are Home's room cards (the name, the temperature and up to five of Rooms' facts) or rows;
+  people are compact rows; the other kinds are a room page's cards of rows, each with its value and its control.
+  A light that is on shows only in the chart orange; there is no glow, gradient or colour per page.
+- A page's `accent`, `icon` and `subtitle` stay stored and are saved as they came, but aren't drawn, and the editors
+  no longer offer them.
+- A light named by a placeholder an earlier copy from Home Assistant left (`move-<hex>`) counts as missing and isn't
+  drawn. The apps ask no “more familiar” question on a dashboard.
 
 ## The AI move
 
