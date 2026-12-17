@@ -48,6 +48,8 @@ import { ThingImageRef, Timestamp } from './common.js';
 import { HomeHref, ThingKind, ThingStatus } from './home.js';
 import { HostSeriesRange } from './hosts.js';
 import { ThingUptime } from './incidents.js';
+import { LinkGatewayAdb } from './link-gateway.js';
+import { LinkGatewayCopyState } from './link-gateway-copy.js';
 import { LookResearch } from './look-research.js';
 import {
   KeptQuiet,
@@ -905,6 +907,19 @@ export const ThingPageAction = z.object({
 });
 export type ThingPageAction = z.infer<typeof ThingPageAction>;
 
+/** Owner-only controls. The pairing stamp binds a reviewed action to this connection.
+ * The file export contains only settings.copy, never this envelope. */
+export const PixelManagement = z.object({
+  pairing: z.string().regex(/^[a-f0-9]{64}$/),
+  manage: z.boolean(),
+  idle: z.boolean(),
+  backup: z.boolean(),
+  root: z.boolean().optional(),
+  adb: LinkGatewayAdb,
+  settings: LinkGatewayCopyState.optional(),
+});
+export type PixelManagement = z.infer<typeof PixelManagement>;
+
 /** A connection's or device's page (`things.page`). */
 export const ThingPage = z.object({
   /** The thingId: `connection:con_…`, `device:con_…`, `device:dvp_…`. */
@@ -993,6 +1008,7 @@ export const ThingPage = z.object({
    * Manager. Absent for every other kind and from an older Whombat.
    */
   settingsCopy: SettingsCopyView.optional(),
+  pixel: PixelManagement.optional(),
 });
 export type ThingPage = z.infer<typeof ThingPage>;
 

@@ -15,6 +15,9 @@ import type {
   ThingPagePanel,
   ThingTone,
 } from '@whombat/core';
+import { LINK_GATEWAY_REPORT, linkGatewayCopyState } from '@whombat/core';
+import { callTarget } from '../../../connections/call-target';
+import { linkGatewayPoints } from '../../../link-gateway/history';
 import { phoneText, unreadText } from '../../../link-gateway/words';
 import { readPoints } from '../../points';
 import type { RawPoint } from '../../series';
@@ -821,7 +824,30 @@ export const LINK_GATEWAY_KIND: KindModule = {
     if (!read.ok) return { ...linkGatewayUnreadView(unreadOf(read.error)), refreshing: read.refreshing };
     const week = points ? backupWeek(points.get(BACKUP_POINT) ?? [], now, timeZone) : null;
     const owner = !!read.value.adb && (await adbOwner(services, viewer));
-    return { ...linkGatewayView(read.value, { row }, now, week, owner), refreshing: read.refreshing };
+    const view = linkGatewayView(read.value, { row }, now, week, owner);
+    const { adb, phone, failover } = read.value;
+    if (owner && adb && read.value.lease.state === 'active') {
+      const current =
+        !read.refreshing && (phone.age_s ?? Infinity) <= LINK_GATEWAY_REPORT.freshS
+          ? phone.report
+          : undefined;
+      const backup = failover.state === 'active' || phone.report?.guard.held === true;
+      const settings = current ? linkGatewayCopyState(read.value) : null;
+      view.pixel = {
+        pairing: callTarget(row),
+        manage: row.access === 'manage',
+        idle:
+          !backup &&
+          current?.link.line === 'idle' &&
+          current.last_action?.state !== 'running' &&
+          current.gateway.update !== 'update_installing',
+        backup,
+        ...(current ? { root: current.gateway.root } : {}),
+        adb,
+        ...(settings ? { settings } : {}),
+      };
+    }
+    return { ...view, refreshing: read.refreshing };
   },
   seen: async (services, row, now) => {
     // Fresh for the health pass, and shared with an open page.
@@ -838,11 +864,10 @@ export const LINK_GATEWAY_KIND: KindModule = {
     const view = read.ok
       ? linkGatewayView(read.value, { row }, now)
       : linkGatewayUnreadView(unreadOf(read.error));
-    const battery = read.ok ? read.value.phone.report?.battery.percent : undefined;
     return {
       glance: seenFromView({ kpis: glanceKpis(view), notices: view.notices }, { figures: 3 }),
       points: {
-        battery_pct: battery ?? null,
+        ...linkGatewayPoints(read.ok ? read.value : null),
         [BACKUP_POINT]: read.ok ? read.value.failover.used_mb : null,
       },
       notices: view.notices,

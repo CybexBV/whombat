@@ -5,6 +5,7 @@
  * `appliance/network/linkgateway/peer`; both check the same examples in its `testdata/`.
  */
 import { z } from 'zod';
+import { LinkGatewayDiagnostics } from './link-gateway-diagnostics.js';
 
 export const LINK_GATEWAY_PROTOCOL_VERSION = 1;
 
@@ -495,6 +496,17 @@ export type LinkGatewayFailoverSettings = z.infer<typeof LinkGatewayFailoverSett
 export const LINK_GATEWAY_ADB_ACTIONS = ['enable', 'disable', 'check', 'start', 'open', 'close'] as const;
 export type LinkGatewayAdbAction = (typeof LINK_GATEWAY_ADB_ACTIONS)[number];
 
+export const LINK_GATEWAY_MANAGEMENT_ACTIONS = ['browser', 'recovery_on', 'recovery_off'] as const;
+export type LinkGatewayManagementAction = (typeof LINK_GATEWAY_MANAGEMENT_ACTIONS)[number];
+
+export const LinkGatewayRecovery = z.object({
+  enabled: z.boolean(),
+  state: z.enum(['watching', 'checking', 'starting', 'verifying', 'recovered', 'attention', 'paused']),
+  attempts: int(0, 2147483647),
+  last_attempt_s: int(0, Number.MAX_SAFE_INTEGER).optional(),
+});
+export type LinkGatewayRecovery = z.infer<typeof LinkGatewayRecovery>;
+
 export const LinkGatewayAdb = z
   .object({
     enabled: z.boolean(),
@@ -507,6 +519,8 @@ export const LinkGatewayAdb = z
     idle: z.boolean().optional(),
     session: z.enum(['closed', 'waiting', 'connected']),
     remaining_s: int(0, 600),
+    recovery: LinkGatewayRecovery.optional(),
+    diagnostics: LinkGatewayDiagnostics.optional(),
     fingerprint: z
       .string()
       .regex(/^(?:[0-9A-F]{2}:){15}[0-9A-F]{2}$/)
@@ -530,7 +544,10 @@ export const LINK_GATEWAY_CONTROL_REQUESTS = {
   status: z.strictObject({ secret: LinkGatewaySecret }),
   action: z.strictObject({ secret: LinkGatewaySecret, action: LinkGatewayAction }),
   settings: z.strictObject({ secret: LinkGatewaySecret, failover: LinkGatewayFailoverSettings }),
-  adb: z.strictObject({ secret: LinkGatewaySecret, action: z.enum(LINK_GATEWAY_ADB_ACTIONS) }),
+  adb: z.strictObject({
+    secret: LinkGatewaySecret,
+    action: z.enum([...LINK_GATEWAY_ADB_ACTIONS, ...LINK_GATEWAY_MANAGEMENT_ACTIONS]),
+  }),
 } as const satisfies Record<LinkGatewayControlOp, z.ZodType>;
 export type LinkGatewayControlRequest<Op extends LinkGatewayControlOp> = z.infer<
   (typeof LINK_GATEWAY_CONTROL_REQUESTS)[Op]

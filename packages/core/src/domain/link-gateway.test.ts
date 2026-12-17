@@ -175,6 +175,34 @@ describe('the box’s USB debugging status', () => {
     running: false,
     idle: true,
   };
+  it('keeps bounded Android readings without identifiers, logs or network names', () => {
+    const safe = {
+      complete: false,
+      boot: { user_unlocked: true, keyguard_locked: true },
+      network: { wifi: { rssi_dbm: -57 } },
+    };
+    const diagnostics = {
+      ...safe,
+      serial: 'private',
+      log: 'private',
+      network: { wifi: { ...safe.network.wifi, ssid: 'private' } },
+    };
+    expect(LinkGatewayAdb.parse({ ...sample, diagnostics }).diagnostics).toEqual(safe);
+  });
+
+  it.each([
+    { update: { security_patch: 'private' } },
+    { gateway: { permissions: { missing_required: ['unknown'] } } },
+    { network: { wifi: { rssi_dbm: 1 } } },
+    { hardware: { sim_slots_ready: 2, sim_slots_present: 1 } },
+    { system: { storage: { free_mb: 200, total_mb: 100 } } },
+    { recovery: { status: 'healthy', can_start: true, recommended_action: 'shell' } },
+  ])('refuses invalid Android diagnostics %o', (facts) => {
+    expect(LinkGatewayAdb.safeParse({ ...sample, diagnostics: { complete: true, ...facts } }).success).toBe(
+      false,
+    );
+  });
+
   it('only carries the fixed readings and public fingerprint', () => {
     expect(LinkGatewayAdb.parse({ ...sample, serial: 'private', output: 'private' })).toEqual(sample);
     expect(LinkGatewayPhoneRequest.safeParse({ op: 'adb', action: 'open' }).success).toBe(false);
@@ -186,6 +214,9 @@ describe('the box’s USB debugging status', () => {
     { fingerprint: sample.fingerprint.slice(3) },
     { result: 'success' },
     { running: 'yes' },
+    { recovery: { enabled: true, state: 'starting', attempts: -1 } },
+    { recovery: { enabled: false, state: 'script', attempts: 0 } },
+    { recovery: { enabled: true, state: 'watching', attempts: 0, last_attempt_s: -1 } },
     { remaining_s: -1 },
     { remaining_s: 0.1 },
     { remaining_s: 601 },

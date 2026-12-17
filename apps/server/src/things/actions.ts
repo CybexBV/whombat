@@ -45,6 +45,7 @@ import { displayName } from './part-of';
 
 /** What a button sends (contracts CT-1006). */
 export interface ThingActionInput extends KindActionInput {
+  pixelPairing?: string;
   action: string;
 }
 
@@ -182,6 +183,11 @@ async function executeThingAction(
   // Where it goes and as whom: the connection as it was checked here, or where a yes the assistant asked for was bound
   // to (the settings change that runs it binds that first). Every request the action signs is signed only there.
   const checked = callTarget(row);
+  if (
+    input.pixelPairing !== undefined &&
+    (row.catalogId !== 'link_gateway' || input.pixelPairing !== checked)
+  )
+    throw conflict(changedJustNowText(row.label));
   const bound = boundTarget(row.id);
   const changedText = () =>
     destination !== undefined ? changedSinceChangeText(row.label) : changedJustNowText(row.label);

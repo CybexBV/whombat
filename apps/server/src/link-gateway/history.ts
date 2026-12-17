@@ -5,19 +5,6 @@ import { onRange, type PageRange, RANGE_MS, type RawPoint } from '../things/seri
 
 type Points = ReadonlyMap<string, readonly RawPoint[]>;
 
-// Only the fixed readings used here. Older versions of the USB service omit diagnostics.
-type HistoryStatus = LinkGatewayStatus & {
-  adb?: LinkGatewayStatus['adb'] & {
-    diagnostics?: {
-      boot?: { uptime_s?: number; user_unlocked?: boolean };
-      system?: {
-        cpu?: { usage_percent?: number };
-        battery?: { cycles?: number; capacity_percent?: number };
-      };
-      hardware?: { thermal?: { cpu_deci_c?: number; usb_port_deci_c?: number } };
-    };
-  };
-};
 const DAY = RANGE_MS['24h'];
 const MAX_GAP = HEALTH_POINT_MS * 1.5;
 const MAX_AGE_S = LINK_GATEWAY_REPORT.pollEveryS + LINK_GATEWAY_REPORT.freshS;
@@ -37,7 +24,7 @@ function currentReport(status: LinkGatewayStatus | null) {
 
 // The USB service may still have the last Android check from before a restart. Compare both
 // clocks before using it, especially before saying user storage was unlocked since this boot.
-function currentDiagnostics(status: HistoryStatus | null, report: LinkGatewayReport | null) {
+function currentDiagnostics(status: LinkGatewayStatus | null, report: LinkGatewayReport | null) {
   const adb = status?.adb;
   const d = adb?.diagnostics;
   const uptime = d?.boot?.uptime_s;
@@ -45,7 +32,7 @@ function currentDiagnostics(status: HistoryStatus | null, report: LinkGatewayRep
   return Math.abs(uptime - report.uptime_s) <= MAX_AGE_S ? d : null;
 }
 
-export function linkGatewayPoints(status: HistoryStatus | null) {
+export function linkGatewayPoints(status: LinkGatewayStatus | null) {
   const r = currentReport(status);
   const b = r?.battery;
   const diagnostics = currentDiagnostics(status, r);
@@ -179,7 +166,7 @@ function route(link: LinkGatewayReport['link'], state: LinkGatewayReport['link']
  * The latest boot within a day. Distinguish an observed restart from first seeing an already
  * running phone. First unlock is Android's user-unlocked reading, never the state of the screen.
  */
-export function linkGatewayRestart(points: Points, status: HistoryStatus | null, now: Date) {
+export function linkGatewayRestart(points: Points, status: LinkGatewayStatus | null, now: Date) {
   const r = currentReport(status);
   const age = status?.phone.age_s;
   if (!r || age === undefined || (r.uptime_s + age) * 1000 > DAY) return null;

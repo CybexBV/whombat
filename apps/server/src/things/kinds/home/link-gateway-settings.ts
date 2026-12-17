@@ -3,6 +3,7 @@
  * Whombat holds the Pixel's lease, each change is read back from what the service saved, and each can be put back.
  */
 import {
+  LINK_GATEWAY_BUDGET_CHOICES,
   LINK_GATEWAY_TOOLS,
   type LinkGatewayFailover,
   type ThingPageTab,
@@ -32,7 +33,7 @@ import { button } from './shapes';
 
 type BackupSetting = 'backup' | 'budget';
 /** The monthly limits offered, in MiB; “none” is no limit. */
-const BUDGETS = [512, 1024, 2048, 5120, 10240, 20480] as const;
+const BUDGETS = LINK_GATEWAY_BUDGET_CHOICES;
 const NO_LIMIT = 'none';
 type BudgetValue = number | typeof NO_LIMIT;
 

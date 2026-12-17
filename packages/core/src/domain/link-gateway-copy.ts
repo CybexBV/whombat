@@ -64,6 +64,7 @@ export function linkGatewayCopyState(status: LinkGatewayStatus): LinkGatewayCopy
       r.link.line === 'idle' &&
       (!adb?.enabled || (adb.state === 'ready' && adb.idle === true && adb.session === 'closed')) &&
       r.last_action?.state !== 'running' &&
+      r.gateway.update !== 'update_installing' &&
       r.guard.held === false &&
       (failover.state === 'off' || failover.state === 'standby'),
     canSetCare: r.gateway.root,

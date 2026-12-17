@@ -279,8 +279,24 @@ describe('a Link Gateway Pixel on USB', () => {
         const page = await rest(api.things.page, { thing });
         expect(page.status).toBe(200);
         expect(JSON.stringify(page.body)).toContain('adb_start');
+        expect(page.body.pixel).toMatchObject({
+          pairing: expect.stringMatching(/^[a-f0-9]{64}$/),
+          manage: true,
+          adb: { state: 'ready' },
+        });
+        expect(JSON.stringify(page.body.pixel)).not.toContain(CODE);
+        const mismatched = await rest(
+          api.things.action,
+          { thing },
+          {
+            action: 'adb_check',
+            pixelPairing: '0'.repeat(64),
+          },
+        );
+        expect(mismatched.status).toBe(409);
         const delegated = await forAssistant(IDS.dusty, () => rest(api.things.page, { thing }));
         expect(JSON.stringify(delegated.body)).not.toContain('adb_start');
+        expect(delegated.body.pixel).toBeUndefined();
       }
     }
     const records = await t.services.db

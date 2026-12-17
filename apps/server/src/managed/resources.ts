@@ -79,6 +79,8 @@ export interface OpenedStream {
 }
 
 export interface StreamContext {
+  /** Internal connection identity shared with requests from this same live session. */
+  sessionId?: string;
   services: Services;
   principal: SessionPrincipal;
   stream: SessionStream;
