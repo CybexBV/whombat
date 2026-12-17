@@ -1496,6 +1496,39 @@ describe('the accountant’s documents', () => {
     });
   });
 
+  it('joins no refused file to the filing its answer names', async () => {
+    const vat = 'NL000077744B01';
+    const biz = (await business('Refused', vat, '00077744')).id;
+    const filing = await fileOf(
+      await upload('aangifte-rf.xbrl', vatReturn({ vat, reference: 'OB-RF-1' }), biz),
+    );
+    const answer = (refused: boolean, tag: string) =>
+      fakeFile(
+        {
+          kind: 'submission_receipt',
+          topic: 'other',
+          role: 'evidence',
+          sure: true,
+          reference: `DG-RF-${tag}`,
+          identifiers: ids({ vat }),
+          submission: {
+            status: 'accepted',
+            code: '500',
+            at: '2025-10-20T09:00:00Z',
+            reference: `DG-RF-${tag}`,
+            answers: 'OB-RF-1',
+            about: null,
+          },
+          problems: refused ? [{ code: 'unsafe', at: null }] : [],
+        },
+        tag,
+      );
+    const kept = await fileOf(await upload('antwoord-rf.xml', answer(false, 'ok'), biz));
+    expect(kept.groupId).toBe((await fileOf(filing.documentId)).groupId);
+    const refused = await fileOf(await upload('antwoord-rf-2.xml', answer(true, 'bad'), biz));
+    expect(refused).toMatchObject({ readState: 'refused', groupId: null });
+  });
+
   it('asks no dividend answer for a year that ended before the books start', async () => {
     const vat = 'NL000077733B01';
     const biz = (await business('Early', vat, '00077733')).id;

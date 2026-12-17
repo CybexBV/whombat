@@ -107,8 +107,11 @@ export async function regroupAccountant(
     };
   });
 
-  // A receipt or approval without a period of its own joins the filing whose reference it answers.
-  const loose = planned.filter((p) => p.key === null && !p.ambiguous && p.row.readState !== 'reading');
+  // A receipt or approval without a period of its own joins the filing whose reference it answers. A file still being
+  // read, or refused, joins nothing.
+  const loose = planned.filter(
+    (p) => p.key === null && !p.ambiguous && p.row.readState !== 'reading' && p.row.readState !== 'refused',
+  );
   if (loose.length > 0) {
     const answers = await tx
       .select({ fileId: financeAccountantFacts.fileId, text: financeAccountantFacts.text })
