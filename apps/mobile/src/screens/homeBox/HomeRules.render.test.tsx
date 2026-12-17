@@ -15,6 +15,7 @@ import {
   homeBoxStatus,
   homeConnectionView,
   homeDiscoveryWords,
+  homeOperationWords,
   homePowers,
   homeQuestionWords,
   homeSessionApi,
@@ -43,6 +44,11 @@ import { HomeChatHost } from '../../homeBoxApp/questionHost';
 import { memoryHomeIdentityStore } from '../../homeBoxApp/stores';
 import { ManagedContext, type ManagedContextValue } from '../../managed/context';
 import { openSignInPage } from '../../managed/openSignInPage';
+import {
+  type OperationReviewsOptions,
+  operationsAnswer,
+  reviewDigest,
+} from '../../test/homeOperationReviews';
 import { renderOnPhone } from '../../test/render';
 import { HomeRoomScreen } from './HomeRoomScreen';
 import { HomeRuleEditScreen, HomeSceneEditScreen } from './HomeRuleEditor';
@@ -110,15 +116,20 @@ vi.mock('./TabsFade', () => ({ TabsFade: () => null, TABS_FADE: 22 }));
 vi.mock('../../all/host', () => ({ useAllSnapshots: () => [], useAllWhombats: () => null }));
 
 const R = homeRulesWords('en');
+const OW = homeOperationWords('en');
 const E = homeRuleEditorWords('en');
 const W = homeBoxWords('en');
 const HOME_WHOMBAT = { device: 'home-whombat', name: 'Home Whombat' };
 
 /**
  * The made-up shared Home box as its pages see it. `minor` says another Home API 2.x; `hold` keeps the Home box's
- * answer to a switch back until the test lets it through.
+ * answer to a switch back until the test lets it through; `reviews` shapes what it answers `rules.operations` with
+ * (2.28). Every call asked is kept in `asked`.
  */
-function hereFor(as: FakeHomePerson, options: { minor?: number; hold?: boolean } = {}) {
+function hereFor(
+  as: FakeHomePerson,
+  options: { minor?: number; hold?: boolean; reviews?: OperationReviewsOptions } = {},
+) {
   const fake = createFakeHomeApp({ as, via: HOME_WHOMBAT });
   const entry = fake.entry();
   const opened = fake.connection.state();
@@ -129,12 +140,39 @@ function hereFor(as: FakeHomePerson, options: { minor?: number; hold?: boolean }
   const name = homeBoxName(entry);
   const base = homeAppApi(() => fake.session);
   const held: (() => void)[] = [];
+  const asked: { call: string; input: Record<string, unknown> }[] = [];
+  const digests = new Map<string, string>();
+  const reviewed = (of: Parameters<typeof reviewDigest>[0]) => {
+    const digest = digests.get(reviewDigest(of));
+    if (!digest) throw Error('missing demo review');
+    return digest;
+  };
   const app: HomeAppApi = {
     ...base,
-    call: ((call, input) =>
-      options.hold && call === 'rules.switch'
+    call: ((call, input) => {
+      asked.push({ call, input: input as Record<string, unknown> });
+      if (call === 'rules.operations') {
+        const fixture = operationsAnswer(input as Record<string, unknown>, options.reviews);
+        if (!fixture.review || options.reviews?.together || !fixture.review.accepts)
+          return Promise.resolve(fixture);
+        const of = fixture.review.of;
+        return base.call('rules.operations', { view: 'review', of, limit: 1 }).then((actual) => {
+          if (actual.status !== 'review') throw Error('missing demo review');
+          digests.set(reviewDigest(of), actual.review.digest);
+          return {
+            ...fixture,
+            review: {
+              ...fixture.review,
+              digest: actual.review.digest,
+              next: fixture.review?.next ? { ...fixture.review.next, digest: actual.review.digest } : null,
+            },
+          };
+        });
+      }
+      return options.hold && call === 'rules.switch'
         ? new Promise((resolve, reject) => held.push(() => void base.call(call, input).then(resolve, reject)))
-        : base.call(call, input)) as HomeAppApi['call'],
+        : base.call(call, input);
+    }) as HomeAppApi['call'],
   };
   const here: HomeBoxHere = {
     box: fake.box,
@@ -160,7 +198,8 @@ function hereFor(as: FakeHomePerson, options: { minor?: number; hold?: boolean }
     if (!row) throw new Error(`no automation ${named}`);
     return row.rule;
   };
-  return { here, fake, release, rule };
+  const sent = (call: string) => asked.filter((a) => a.call === call).map((a) => a.input);
+  return { here, fake, release, rule, sent, reviewed };
 }
 
 function navigationStub() {
@@ -228,6 +267,14 @@ const tabLabels = (screen: Drawn) =>
     .map((n) => String(n.props.accessibilityLabel));
 const switches = (screen: Drawn) =>
   screen.all('Pressable').filter((n) => n.props.accessibilityRole === 'switch');
+/** Switch on in the review a switch on opens (2.28), once every step was read. */
+async function switchOnReviewed(screen: Drawn, label: string = OW.sheet.switchOn) {
+  const go = () => screen.buttons().find((b) => b.label === label);
+  await until(() => go()?.disabled === false);
+  expect(go()?.disabled).toBe(false);
+  await go()?.press();
+  await screen.settle();
+}
 
 describe('Home’s automations on the phone', () => {
   it('offers help only with an open Whombat and Home access, and waits for consent', async () => {
@@ -418,6 +465,7 @@ describe('Home’s automations on the phone', () => {
       .buttons()
       .find((b) => b.label === R.check.take)
       ?.press();
+    await switchOnReviewed(screen);
     await until(() => fake.rules.rows().find((r) => r.rule === blinds)?.on === true);
     expect(fake.rules.rows().find((r) => r.rule === blinds)?.on).toBe(true);
 
@@ -433,6 +481,7 @@ describe('Home’s automations on the phone', () => {
         .find((c) => c.text === R.check.anyway)
         ?.onPress?.();
     });
+    await switchOnReviewed(screen);
     await until(() => fake.rules.rows().find((r) => r.rule === night)?.on === true);
     expect(fake.rules.rows().find((r) => r.rule === night)?.on).toBe(true);
     ask.mockRestore();
@@ -770,7 +819,7 @@ describe('copying an automation to another room on the phone', () => {
 
 describe('making and changing automations and scenes on the phone', () => {
   it('opens the editor from the tab, and saves a change the Home box has read', async () => {
-    const { here, fake, rule } = hereFor('owner');
+    const { here, fake, rule, sent, reviewed } = hereFor('owner');
     const tab = await drawHome(here, 'automations');
     await tab.screen
       .buttons()
@@ -806,6 +855,9 @@ describe('making and changing automations and scenes on the phone', () => {
     await save()?.press();
     await screen.settle();
     expect(fake.rules.rows().find((r) => r.rule === id)?.name).toBe('Good night, all');
+    // The save names the review of the draft it saved (2.28).
+    const [saved] = sent('rules.save');
+    expect(saved?.reviewed).toBe(reviewed({ of: 'draft', draft: saved?.draft as string }));
     expect(navigation.goBack).toHaveBeenCalled();
     await screen.unmount();
   });
@@ -861,6 +913,210 @@ describe('making and changing automations and scenes on the phone', () => {
     const scenes = (await here.app.call('scenes', { room: 'kitchen' })).scenes;
     expect(scenes.some((x) => x.name === 'Late')).toBe(true);
     expect(navigation.goBack).toHaveBeenCalled();
+    await screen.unmount();
+  });
+});
+
+describe('what an automation sends, on the phone (Home API 2.28)', () => {
+  const buttonOf = (screen: Drawn, label: string) => screen.buttons().find((b) => b.label === label);
+
+  it('opens the review on switch on, reads every page, and names it', async () => {
+    const { here, fake, rule, sent, reviewed } = hereFor('owner', { reviews: { limit: 2 } });
+    const night = rule('Good night');
+    const { screen } = await drawHome(here, 'automations');
+    const sw = () => switches(screen).find((n) => String(n.props.accessibilityLabel).includes('Good night'));
+    await act(async () => {
+      sw()?.props.onPress?.({});
+    });
+    // Nothing is sent before the person saw what it does.
+    expect(sent('rules.switch')).toHaveLength(0);
+    await until(() => buttonOf(screen, OW.sheet.switchOn)?.disabled === false);
+    const pages = sent('rules.operations').map((a) => (a.page as { from: number } | undefined)?.from ?? 0);
+    expect(pages).toEqual([0, 2]);
+    expect(screen.all('View').some((n) => n.props.testID === 'home-operation-summary-ok')).toBe(true);
+    await switchOnReviewed(screen);
+    await until(() => fake.rules.rows().find((r) => r.rule === night)?.on === true);
+    expect(sent('rules.switch')[0]).toMatchObject({
+      rule: night,
+      on: true,
+      reviewed: reviewed({ of: 'rule', rule: night }),
+    });
+    await screen.unmount();
+  });
+
+  it('reviews every automation that switches on with it, and names each', async () => {
+    const probe = hereFor('owner');
+    const night = probe.rule('Good night');
+    const blinds = probe.rule('Blinds closed at night');
+    const { here, sent } = hereFor('owner', { reviews: { together: { [night]: [blinds] } } });
+    const { screen } = await drawHome(here, 'automations');
+    await act(async () => {
+      switches(screen)
+        .find((n) => String(n.props.accessibilityLabel).includes('Good night'))
+        ?.props.onPress?.({});
+    });
+    const all = OW.sheet.switchOnAll(2);
+    await until(() => buttonOf(screen, all)?.disabled === false);
+    expect(screen.all('Pressable').some((n) => n.props.testID === `home-operation-peer-${blinds}`)).toBe(
+      true,
+    );
+    await switchOnReviewed(screen, all);
+    expect(sent('rules.switch')[0]).toMatchObject({
+      rule: night,
+      reviewed: reviewDigest({ of: 'rule', rule: night }),
+      together: [{ rule: blinds, reviewed: reviewDigest({ of: 'rule', rule: blinds }) }],
+    });
+    await screen.unmount();
+  });
+
+  it('keeps Switch on shut when Home wouldn’t accept it, and Cancel sends nothing', async () => {
+    const probe = hereFor('owner');
+    const night = probe.rule('Good night');
+    const { here, sent } = hereFor('owner', { reviews: { blocked: [night] } });
+    const { screen } = await drawHome(here, 'automations');
+    await act(async () => {
+      switches(screen)
+        .find((n) => String(n.props.accessibilityLabel).includes('Good night'))
+        ?.props.onPress?.({});
+    });
+    await until(() => screen.all('View').some((n) => n.props.testID === 'home-operation-summary-bad'));
+    expect(screen.all('View').some((n) => n.props.testID === 'home-operation-issue-blocks')).toBe(true);
+    expect(buttonOf(screen, OW.sheet.switchOn)?.disabled).toBe(true);
+    await buttonOf(screen, OW.sheet.cancel)?.press();
+    await screen.settle();
+    expect(buttonOf(screen, OW.sheet.switchOn)).toBeUndefined();
+    expect(sent('rules.switch')).toHaveLength(0);
+    await screen.unmount();
+  });
+
+  it('switches at once and asks nothing on a Home box below 2.28', async () => {
+    const { here, fake, rule, sent } = hereFor('owner', { minor: 27 });
+    const night = rule('Good night');
+    const { screen } = await drawHome(here, 'automations');
+    await act(async () => {
+      switches(screen)
+        .find((n) => String(n.props.accessibilityLabel).includes('Good night'))
+        ?.props.onPress?.({});
+    });
+    await until(() => fake.rules.rows().find((r) => r.rule === night)?.on === true);
+    expect(sent('rules.operations')).toHaveLength(0);
+    expect(sent('rules.switch')[0]?.reviewed).toBeUndefined();
+    await screen.unmount();
+  });
+
+  it('keeps Save shut while Home wouldn’t accept the draft', async () => {
+    const { here, rule, sent } = hereFor('owner', { reviews: { blockDrafts: true } });
+    const id = rule('Good night');
+    const navigation = navigationStub();
+    const screen = await drawIn(
+      here,
+      <HomeRuleEditScreen
+        navigation={navigation as unknown as ComponentProps<typeof HomeRuleEditScreen>['navigation']}
+        route={{ key: 'edit', name: 'HomeRuleEdit', params: { rule: id, homeBox: here.box } }}
+      />,
+    );
+    await until(() => screen.all('View').some((n) => n.props.testID === 'home-draft-operations-ready'));
+    const save = buttonOf(screen, E.save.save);
+    expect(save?.disabled).toBe(true);
+    // Even pressed, it sends nothing.
+    await save?.press();
+    await screen.settle();
+    expect(sent('rules.save')).toHaveLength(0);
+    await screen.unmount();
+  });
+
+  it('shows an automation’s approval on its page and approves it again', async () => {
+    const probe = hereFor('owner');
+    const sun = probe.rule('Afternoon sun');
+    const { here, fake, sent, reviewed } = hereFor('owner');
+    const navigation = navigationStub();
+    const screen = await drawIn(
+      here,
+      <HomeRuleScreen
+        navigation={navigation as unknown as ComponentProps<typeof HomeRuleScreen>['navigation']}
+        route={{ key: 'rule', name: 'HomeRule', params: { rule: sun } }}
+      />,
+    );
+    await until(() => !!buttonOf(screen, OW.card.approveAgain));
+    expect(sent('rules.operations')[0]).toMatchObject({ of: { of: 'rule', rule: sun }, limit: 1 });
+    await buttonOf(screen, OW.card.show)?.press();
+    await until(() => screen.all('View').some((n) => n.props.testID === 'home-operation-rows'));
+    await buttonOf(screen, OW.card.approveAgain)?.press();
+    await switchOnReviewed(screen, OW.sheet.approve);
+    expect(sent('rules.switch')[0]).toMatchObject({
+      rule: sun,
+      on: true,
+      reviewed: reviewed({ of: 'rule', rule: sun }),
+    });
+    expect(fake.rules.rows().find((r) => r.rule === sun)?.on).toBe(true);
+    await screen.unmount();
+  });
+
+  it('pages through what Bring in left with Home Assistant on the switch-over', async () => {
+    const at = '2026-12-17T08:00:00+01:00';
+    const gap = (n: number) =>
+      ({
+        source: 'automation',
+        original: null,
+        part: null,
+        at: `actions[${n}]`,
+        family: 'device',
+        domain: 'light',
+        service: 'turn_on',
+        code: 'not_exact_option',
+        option: 'transition',
+      }) as const;
+    const tally = {
+      codes: [{ code: 'not_exact_option', count: 3 }],
+      families: [{ family: 'device', count: 3 }],
+    };
+    const gaps = [
+      {
+        catalogue: 1,
+        at,
+        total: 3,
+        skipped: 0,
+        ...tally,
+        from: 0,
+        gaps: [gap(0), gap(1)],
+        next: { at, from: 2 },
+      },
+      { catalogue: 1, at, total: 3, skipped: 0, ...tally, from: 2, gaps: [gap(2)], next: null },
+    ] as unknown as OperationReviewsOptions['gaps'];
+    const { here, sent } = hereFor('owner', { reviews: { gaps } });
+    const navigation = navigationStub();
+    const screen = await drawIn(
+      here,
+      <HomeSwitchOverScreen
+        navigation={navigation as unknown as ComponentProps<typeof HomeSwitchOverScreen>['navigation']}
+        route={{ key: 'over', name: 'HomeSwitchOver', params: { back: R.tab.label } }}
+      />,
+    );
+    const rows = () => screen.all('View').find((n) => n.props.testID === 'home-import-gap-rows');
+    await until(() => !!buttonOf(screen, OW.gaps.more));
+    await buttonOf(screen, OW.gaps.more)?.press();
+    await until(() => !buttonOf(screen, OW.gaps.more));
+    expect(rows()).toBeTruthy();
+    const pages = sent('rules.operations').filter((a) => a.view === 'gaps');
+    expect(pages.map((g) => (g.page as { from: number } | undefined)?.from ?? 0)).toEqual([0, 2]);
+    await screen.unmount();
+  });
+
+  it('asks a member nothing about what automations send', async () => {
+    const probe = hereFor('member');
+    const sun = probe.rule('Afternoon sun');
+    const { here, sent } = hereFor('member');
+    const navigation = navigationStub();
+    const screen = await drawIn(
+      here,
+      <HomeRuleScreen
+        navigation={navigation as unknown as ComponentProps<typeof HomeRuleScreen>['navigation']}
+        route={{ key: 'rule', name: 'HomeRule', params: { rule: sun } }}
+      />,
+    );
+    await until(() => screen.texts().includes('Afternoon sun'));
+    expect(buttonOf(screen, OW.card.show)).toBeUndefined();
+    expect(sent('rules.operations')).toHaveLength(0);
     await screen.unmount();
   });
 });

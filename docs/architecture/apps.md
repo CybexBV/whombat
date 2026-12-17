@@ -438,6 +438,16 @@ HOM-254): the take-over page (web `HomeTakeOver.tsx`, phone `screens/homeBox/tak
 with its last comparison from `rules.check`, takes a group over together, and turns `check_needed` into the owner's
 “Take over anyway” (`rules.switch` with `anyway`); a rule with `editable: false` shows “Can't be changed here” and no
 Edit. Their views are `homeBox/ruleChecks.ts`.
+From Home API 2.28 owners and admins see what an automation or scene sends before it acts
+([home-operation-reviews.md](../contracts/home-operation-reviews.md)): switching one on opens a review (web
+`HomeOperationReview.tsx` `SwitchReviewHere`, phone `screens/homeBox/operationReview.tsx` `HomeSwitchReviewSheet`, kept by
+each page with the switch) that reads every page of `rules.operations` for it and for every rule it switches with
+(`together`), and Switch on sends `rules.switch` with `reviewed` and each other rule's digest; switching off acts at once.
+A refusal with `operation` stays in the review and reads it again; one held only for its check takes it over anyway
+with the digest just reviewed. Both editors read their draft's review as it settles, keep Save shut until Home would
+accept it, and send `reviewed` with the save; an automation's page shows its approval and Approve again; Bring in's
+preview and commit count the calls Home has no operation for, and the take-over page pages through them
+(`view: 'gaps'`). Reads, views and words: `homeBoxApp/operationReview.ts`, `operationReviewReact.ts`; members never ask.
 From Home API 2.8 Rooms starts with the person's favourites (web `features/homeBox/HomeQuick.tsx`, phone
 `screens/homeBox/QuickAccess.tsx`): tiles that act in one tap and an edit mode over `favourites.set`, with “All lights
 off” (`lights.off`) for the home, each floor and each room; the tile's action, the list's order, what can be added and

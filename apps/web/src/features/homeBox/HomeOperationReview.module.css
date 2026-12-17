@@ -1,0 +1,592 @@
+/*
+ * What an automation or scene sends (Home API 2.28): the automation pages' cards, rows, notes and dialogs
+ * (HomeSection, HomeRules, HomeTakeOver), in Whombat's tokens only, the same in light and dark.
+ */
+
+/* The sheet a switch on opens. */
+.dlg {
+  display: flex;
+  flex-direction: column;
+  max-height: min(88vh, 860px);
+  border-radius: var(--radius-card-large);
+  background: var(--sf);
+  overflow: hidden;
+}
+
+.sheet {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.head {
+  padding: 24px 24px 14px;
+  border-bottom: 1px solid var(--line);
+}
+
+.title {
+  margin: 0;
+  font-size: 21px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+.lead {
+  margin: 6px 0 0;
+  color: var(--ink2);
+  font-size: 14.5px;
+  line-height: 1.55;
+}
+
+.scroll {
+  display: grid;
+  gap: 14px;
+  min-height: 0;
+  padding: 16px 24px;
+  overflow-y: auto;
+}
+
+.part {
+  display: grid;
+  gap: 10px;
+}
+
+.partTitle {
+  margin: 0;
+  color: var(--mut);
+  font: 500 10.5px var(--font-mono);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.peer {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--sf);
+}
+
+.peer > summary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 8px 14px;
+  border-radius: var(--radius-card);
+  cursor: pointer;
+  list-style: none;
+}
+
+.peer > summary::-webkit-details-marker {
+  display: none;
+}
+
+.peer > summary > svg:first-child {
+  flex: none;
+  color: var(--mut);
+  transform: rotate(-90deg);
+  transition: transform 0.15s ease;
+}
+
+.peer[open] > summary > svg:first-child {
+  transform: none;
+}
+
+.peer > summary > span {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+}
+
+.peer > summary small {
+  color: var(--mut);
+  font-size: 12.5px;
+}
+
+.peer > summary > svg:last-child:not(:first-child) {
+  flex: none;
+  color: var(--warn-text);
+}
+
+.peer > summary:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
+.peer > .body,
+.peer > .state,
+.peer > .reading {
+  margin: 0 14px 14px;
+}
+
+.foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 16px;
+  padding: 14px 24px 20px;
+  border-top: 1px solid var(--line);
+}
+
+.footNote {
+  flex: 1 1 240px;
+  min-width: 0;
+}
+
+.footHint {
+  color: var(--mut);
+  font-size: 13.5px;
+}
+
+.acts {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.lg {
+  height: 44px;
+  padding: 0 20px;
+  border-radius: var(--radius-button-large);
+  font-size: 15px;
+}
+
+.pri {
+  border-color: var(--btn);
+  background: var(--btn);
+  color: var(--btnfg);
+}
+
+.pri:hover {
+  background: color-mix(in srgb, var(--btn) 88%, var(--btnfg));
+}
+
+.pri:disabled {
+  opacity: 0.5;
+}
+
+.pri:disabled:hover {
+  background: var(--btn);
+}
+
+.refused {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0;
+  padding: 8px 11px;
+  border-radius: var(--radius-button);
+  background: color-mix(in srgb, var(--warn) 9%, transparent);
+  color: var(--ink);
+  font-size: 13.5px;
+  line-height: 1.45;
+}
+
+.refused svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--warn-text);
+}
+
+/* What a review says first. */
+.body {
+  display: grid;
+  gap: 12px;
+}
+
+.summary {
+  display: grid;
+  gap: 8px;
+}
+
+.counts {
+  margin: 0;
+  color: var(--ink2);
+  font-size: 13.5px;
+}
+
+.verdict {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0;
+  padding: 8px 11px;
+  border-radius: var(--radius-button);
+  background: var(--sf2);
+  color: var(--ink);
+  font-size: 13.5px;
+  line-height: 1.45;
+}
+
+.verdict svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--ink2);
+}
+
+.verdictOk {
+  background: color-mix(in srgb, var(--ok) 9%, transparent);
+}
+
+.verdictOk svg {
+  color: var(--ok-text);
+}
+
+.verdictBad {
+  background: color-mix(in srgb, var(--warn) 9%, transparent);
+}
+
+.verdictBad svg {
+  color: var(--warn-text);
+}
+
+.grant {
+  display: grid;
+  gap: 3px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-button);
+}
+
+.grant p {
+  margin: 0;
+  color: var(--ink2);
+  font-size: 13.5px;
+  line-height: 1.45;
+}
+
+.grantTitle {
+  color: var(--mut);
+  font: 500 10.5px var(--font-mono);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.grant p.grantChanged {
+  color: var(--warn-text);
+}
+
+.partial {
+  display: grid;
+  gap: 4px;
+  padding: 10px 12px;
+  border-radius: var(--radius-button);
+  background: color-mix(in srgb, var(--warn) 9%, transparent);
+  font-size: 13.5px;
+}
+
+.partial ul {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding-left: 18px;
+  color: var(--ink2);
+}
+
+.partial small {
+  color: var(--mut);
+  font-size: 12.5px;
+}
+
+/* Each step, in order. */
+.rows {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  list-style: none;
+  overflow: hidden;
+}
+
+.row {
+  display: grid;
+  grid-template-columns: 26px 26px minmax(0, 1fr);
+  align-items: start;
+  gap: 4px 8px;
+  padding: 10px 14px;
+  border-top: 1px solid var(--line);
+}
+
+.row:first-child {
+  border-top: 0;
+}
+
+.rowBad {
+  background: color-mix(in srgb, var(--warn) 6%, transparent);
+}
+
+.rowWarn {
+  background: color-mix(in srgb, var(--chart2) 5%, transparent);
+}
+
+.n {
+  padding-top: 3px;
+  color: var(--mut);
+  font: 500 12px var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.ic {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: var(--radius-small);
+  background: var(--sf2);
+  color: var(--ink2);
+}
+
+.tx {
+  display: grid;
+  gap: 1px;
+  min-width: 0;
+}
+
+.tx b {
+  font-size: 14px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.tx small {
+  color: var(--mut);
+  font-size: 12.5px;
+  line-height: 1.4;
+}
+
+.tx small.guard {
+  color: var(--brand);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.tx small.place {
+  font: 400 11.5px var(--font-mono);
+}
+
+.issue {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 4px 0 0;
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.issue svg {
+  flex: none;
+  margin-top: 2px;
+}
+
+.issue b {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.issueBad svg,
+.issueBad b {
+  color: var(--warn-text);
+}
+
+.issueWarn svg,
+.issueWarn b {
+  color: var(--ink2);
+}
+
+/* Reading, and why nothing shows. */
+.reading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  color: var(--mut);
+  font-size: 13.5px;
+}
+
+.state {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 10px 12px;
+  border-radius: var(--radius-button);
+  background: color-mix(in srgb, var(--warn) 9%, transparent);
+  font-size: 13.5px;
+}
+
+.state > svg {
+  flex: none;
+  color: var(--warn-text);
+}
+
+.state > span {
+  flex: 1 1 200px;
+}
+
+.note {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  color: var(--ink2);
+  font-size: 13px;
+}
+
+.warnLine {
+  color: var(--warn-text);
+}
+
+/* The cards on an automation's page and in the editors. */
+.chEnd {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.icWarn {
+  background: color-mix(in srgb, var(--warn) 12%, transparent);
+  color: var(--warn-text);
+}
+
+.cardBody {
+  display: grid;
+  gap: 12px;
+  padding: 0 20px 18px;
+}
+
+.cardBody:empty {
+  display: none;
+}
+
+.draft .rows {
+  max-height: 420px;
+  overflow-y: auto;
+}
+
+/* Bring in. */
+.importNote {
+  display: grid;
+  gap: 6px;
+  padding: 12px 20px 14px;
+  border-top: 1px solid var(--line);
+  font-size: 13.5px;
+}
+
+.importNote ul {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.importNote li {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  color: var(--ink2);
+}
+
+.importNote li svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--ok-text);
+}
+
+.importNote li.warnLine svg {
+  color: var(--warn-text);
+}
+
+.tallies {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 12px;
+}
+
+.tallies small {
+  color: var(--mut);
+  font: 500 10.5px var(--font-mono);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.tallies ul {
+  display: grid;
+  gap: 2px;
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.tallies li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 13.5px;
+}
+
+.tallies li b {
+  font: 500 13px var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.gaps {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  list-style: none;
+}
+
+.gap {
+  display: grid;
+  gap: 1px;
+  padding: 10px 14px;
+  border-top: 1px solid var(--line);
+}
+
+.gap:first-child {
+  border-top: 0;
+}
+
+.gap b {
+  font-size: 14px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.gap small {
+  color: var(--mut);
+  font-size: 12.5px;
+}
+
+.mono {
+  font-family: var(--font-mono);
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 600px) {
+  .head,
+  .scroll,
+  .foot {
+    padding-right: 16px;
+    padding-left: 16px;
+  }
+
+  .acts {
+    width: 100%;
+  }
+
+  .acts > button {
+    flex: 1;
+  }
+
+  .cardBody {
+    padding: 0 14px 14px;
+  }
+}

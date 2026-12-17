@@ -11,6 +11,7 @@ import {
 } from '@whombat/client/home-box';
 import { useHomeRules, useHomeScenes } from '@whombat/client/home-box-app/react';
 import { View } from 'react-native';
+import { HomeSwitchReviewSheet } from './operationReview';
 import { HomeRoomRulesCard, HomeRuleNote, HomeScenesCard } from './rules';
 import { type HomeRulesHere, type HomeRulesNavigation, useHomeRulesKit } from './rulesHere';
 import type { RuleRow } from './rulesTypes';
@@ -118,6 +119,7 @@ export function HomeRoomRulesHere({
   if (here.length === 0) return null;
   return (
     <View style={{ gap: 10 }}>
+      <HomeSwitchReviewSheet rules={rules} kit={kit} />
       {switching.error ? <HomeRuleNote text={w.note.failed} /> : null}
       {asking.failed ? <HomeRuleNote text={w.agent.failed} /> : null}
       <HomeRoomRulesCard

@@ -132,6 +132,13 @@ the combined installer with `--keep-guests`.
   An automation's page lists what each run sent and how each went. A scene that came from Home Assistant never opens
   or closes a door, gate, lock or valve, so when an automation runs one, Home leaves that step out: from Home 2.17 the
   page says “left out” beside it with that reason, and the run reads “Partly done: Home left out the gate.”
+- From Home 2.28, switching an automation on (owners and admins) first shows every step it sends, in order and under
+  the choices it depends on, what Home checks for each, and why a step can't run as written; it also shows each
+  automation that switches on with it. Switch on approves exactly what was shown. If something changed meanwhile, Home
+  refuses, nothing changes, and the review reads it again. Switching off still acts at once. The editors show what a
+  draft would send above Save, and Save waits until Home would accept it. An automation's page shows its approval and
+  offers Approve again when its terms changed. After Bring in, the switch-over page lists the calls Home Assistant
+  still runs because Home has no exact operation for them.
 - On Home 2.21, owners and admins can open Automations to make reusable templates and helpers, including
   timers and weekly schedules; Templates and helpers, beside New automation, goes straight to them. Check a routine to see what would change and who could get a message.
   A check sends nothing. A routine made from a template starts off. Review the devices before switching

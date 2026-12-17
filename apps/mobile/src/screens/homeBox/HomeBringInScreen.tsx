@@ -55,6 +55,7 @@ import { PlacesButton } from '../../ui/places';
 import { Button } from '../../ui/primitives';
 import { RadioCards } from '../../ui/radioCards';
 import { useBottomRoom } from '../../ui/screenBottom';
+import { HomeImportOperationsNote } from './operationReview';
 import {
   HOME_SIDE,
   HomeCard,
@@ -281,6 +282,7 @@ export function HomeBringInScreen({ navigation, route }: Props) {
                     ))}
                   </HomeCard>
                 ) : null}
+                <HomeImportOperationsNote answer={shown} locale={rawLocale} />
                 <HomeCard>
                   <View style={{ padding: 16, gap: 10 }}>
                     <ErrorLine text={problem} />

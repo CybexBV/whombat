@@ -50,6 +50,8 @@ import {
   homeAppError,
   homeBoxName,
   homeMoveAiSpoken,
+  homeOperationReviewsMay,
+  homeOperationReviewsSpoken,
 } from '@whombat/client/home-box-app';
 import {
   type HomeRuleSwitching,
@@ -96,6 +98,12 @@ import { useHomeApi, useHomeBoxHere } from '../homeBoxApp/context';
 import { HomeAsk } from '../homeBoxApp/HomeQuestion';
 import c from './HomeControls.module.css';
 import { HomeGroups } from './HomeGroups';
+import {
+  homeOperationReviewsHere,
+  ImportGapsCard,
+  RuleOperationsCard,
+  SwitchReviewHere,
+} from './HomeOperationReview';
 import { SceneEditorDialog } from './HomeRuleEditor';
 import { homeRuleReuseShown, RuleReuse } from './HomeRuleReuse';
 import x from './HomeRules.module.css';
@@ -188,9 +196,13 @@ export function HomeRulesProvider({
   useEffect(() => {
     if (eager) setDemanded(true);
   }, [eager]);
-  const switching = useHomeRuleSwitch(app);
+  // From 2.28 switching on shows what it sends first, to the owners and admins who switch.
+  const reviews = !!here && homeOperationReviewsSpoken(here.version) && homeOperationReviewsMay(here.role);
+  const switching = useHomeRuleSwitch(app, { reviews });
   const canFetch =
-    spoken && (eager || demanded || switching.checkNeeded !== null) && here?.state.phase !== 'connecting';
+    spoken &&
+    (eager || demanded || switching.checkNeeded !== null || switching.review !== null) &&
+    here?.state.phase !== 'connecting';
   const devices = useHomeDeviceNames(homeBox, canFetch);
   const rules = useHomeRules(app, { enabled: canFetch });
   const home = here ? homeBoxName(here.entry) : '';
@@ -232,6 +244,7 @@ export function HomeRulesProvider({
       <RulesContext.Provider value={value}>
         {children}
         {value && homeRuleChecksSpoken(here?.version) ? <CheckNeededHere r={value} /> : null}
+        {value && reviews ? <SwitchReviewHere r={value} /> : null}
       </RulesContext.Provider>
     </RulesDemandContext.Provider>
   );
@@ -800,6 +813,9 @@ export function RulePage({ rule, w, banner }: { rule: string; w: Words; banner: 
                 onOpenRule={(created) => void navigate({ to: homeRulePath(r.base, created) } as never)}
               />
             ) : null}
+            {r.may && homeOperationReviewsHere(r) ? (
+              <RuleOperationsCard key={`operations:${d.rule}`} r={r} rule={d.rule} on={d.on} />
+            ) : null}
             {workshop ? (
               <RuleWorkshop
                 key={`workshop:${workshop.box}:${d.rule}`}
@@ -1127,6 +1143,7 @@ export function SwitchOverPage({ w, banner }: { w: Words; banner: ReactNode }) {
               </section>
             ))}
             <ShadowLine text={s.notBrought} icon={Info} />
+            {r.may ? <ImportGapsCard r={r} /> : null}
           </>
         ) : null}
       </div>

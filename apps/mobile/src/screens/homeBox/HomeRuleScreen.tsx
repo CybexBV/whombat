@@ -46,9 +46,10 @@ import { Touchable } from '../../ui/Touchable';
 import { HomePauseCard, useHomeControls, WaitMark } from './controls';
 import { HomeRuleReuse } from './HomeRuleReuse';
 import { HomeRuleSkipped, HomeRuleWorkshop, HomeRunDeliveries, homeWorkshopHere } from './HomeWorkshop';
+import { HomeRuleOperationsCard, HomeSwitchReviewSheet } from './operationReview';
 import { HOME_SIDE, HomeCard, HomeCardHead, HomeDot, HomeReading, useHomeOptions } from './parts';
 import { HomeAssistantButton, HomeEditorButton, HomeRuleNote, HomeRuleSwitch, HomeRunLine } from './rules';
-import { useHomeRulesHere, useHomeRulesKit } from './rulesHere';
+import { homeOperationReviewsHere, useHomeRulesHere, useHomeRulesKit } from './rulesHere';
 import type { RuleDetail, RuleRow, RuleRun } from './rulesTypes';
 import { HomeRuleLocked, HomeRuleLockFoot, useHomeCheckNeeded } from './takeOver';
 
@@ -171,6 +172,17 @@ export function HomeRuleScreen({ navigation, route }: Props) {
                   : {})}
               />
             }
+            operations={
+              rules.may && homeOperationReviewsHere(rules) ? (
+                <HomeRuleOperationsCard
+                  key={`operations:${rule}`}
+                  rules={rules}
+                  kit={kit}
+                  rule={rule}
+                  on={data.on}
+                />
+              ) : null
+            }
             reuse={
               rules.may &&
               rules.scope.state.phase === 'open' &&
@@ -233,6 +245,7 @@ export function HomeRuleScreen({ navigation, route }: Props) {
           />
         )}
       </ScrollView>
+      <HomeSwitchReviewSheet rules={rules} kit={kit} />
     </Screen>
   );
 }
@@ -250,6 +263,7 @@ function RulePage({
   loadingAll,
   onShowAll,
   pauseCard,
+  operations,
   reuse,
   workshop,
   skipped,
@@ -275,6 +289,8 @@ function RulePage({
   loadingAll: boolean;
   onShowAll: () => void;
   pauseCard: ReactNode;
+  /** What it sends and the approval it holds (Home API 2.28). */
+  operations?: ReactNode;
   reuse: ReactNode;
   /** Check what it would do and Make a template (Home API 2.21). */
   workshop?: ReactNode;
@@ -454,6 +470,7 @@ function RulePage({
         </Touchable>
       ) : null}
 
+      {operations}
       {reuse}
       {workshop}
       <HomeCard>

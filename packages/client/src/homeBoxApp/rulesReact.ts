@@ -30,6 +30,7 @@ import {
 import { HomeBoxV2Error } from '../homeBox/v2/whombat';
 import { QUERY_ROOT } from '../query/keys';
 import { type HomeAppApi, homeAppError } from './api';
+import type { HomeRuleReviewed } from './operationReview';
 import { homeAppQueryKey } from './react';
 import { dropHomeRule, type HomeRulesAll, patchHomeRule } from './rulesCache';
 
@@ -154,6 +155,16 @@ export interface HomeRuleCheckNeeded {
   state: Extract<HomeError, { code: 'check_needed' }>['state'];
 }
 
+/**
+ * From 2.28, a switch on waiting for the person to look at what the rule and every rule that switches with it send
+ * (`rules.operations`). `approve`: the rule is on already and its approval is given again.
+ */
+export interface HomeRuleSwitchReview {
+  rule: string;
+  anyway: boolean;
+  approve: boolean;
+}
+
 export interface HomeRuleSwitching {
   /** The rules whose switch waits for the Home box, and which way. */
   pending: ReadonlyMap<string, 'on' | 'off'>;
@@ -165,31 +176,65 @@ export interface HomeRuleSwitching {
   checkNeeded: HomeRuleCheckNeeded | null;
   /**
    * Switches a rule (from 2.14 with its whole group). `anyway`: the owner takes it over before its check is done; only
-   * said to a Home box at 2.14 or later.
+   * said to a Home box at 2.14 or later. From 2.28 switching on first shows what it sends (`review`).
    */
   set(rule: string, on: boolean, anyway?: boolean): Promise<void>;
   /** Forgets the refusal until the check matches (the person kept checking, or took it over anyway). */
   clearCheckNeeded(): void;
+  /** From 2.28: the switch on the person is looking at; null when none waits. */
+  review: HomeRuleSwitchReview | null;
+  /** From 2.28: looks at what an automation that is on sends, to approve it again. */
+  approve(rule: string): void;
+  /**
+   * From 2.28: switches the rule under review on, naming what the person saw (its digest and each other rule's). The
+   * review closes once it switched; a refusal stays with it (the Home box's error, with why) so the person sees it.
+   */
+  confirm(reviewed: HomeRuleReviewed): Promise<HomeError | null>;
+  /** From 2.28: closes the review without switching anything. */
+  cancelReview(): void;
+}
+
+export interface HomeRuleSwitchOptions {
+  /** The Home box takes reviews (2.28 or later, `homeOperationReviewsSpoken`): switching on shows them first. */
+  reviews?: boolean;
 }
 
 /**
- * The automation's switch: acts at once both ways, without asking. On switches Home Assistant's version off first; when
- * Home Assistant refuses, the switch goes back off with its note. Off hands it back.
+ * The automation's switch: off acts at once; on acts at once below 2.28 and, from 2.28, once the person saw what it
+ * sends. On switches Home Assistant's version off first; when Home Assistant refuses, the switch goes back off with its
+ * note. Off hands it back.
  */
-export function useHomeRuleSwitch(api: HomeAppApi | null): HomeRuleSwitching {
+export function useHomeRuleSwitch(
+  api: HomeAppApi | null,
+  options: HomeRuleSwitchOptions = {},
+): HomeRuleSwitching {
   const qc = useQueryClient();
   const [pending, setPending] = useState<ReadonlyMap<string, 'on' | 'off'>>(new Map());
   const [failed, setFailed] = useState<ReadonlySet<string>>(new Set());
   const [error, setError] = useState<HomeError | null>(null);
   const [checkNeeded, setCheckNeeded] = useState<HomeRuleCheckNeeded | null>(null);
+  const [review, setReview] = useState<HomeRuleSwitchReview | null>(null);
   const apiRef = useRef(api);
   apiRef.current = api;
-  const set = useCallback(
-    async (rule: string, on: boolean, anyway = false) => {
+  const reviews = options.reviews ?? false;
+  const reviewsRef = useRef(reviews);
+  reviewsRef.current = reviews;
+  const reviewRef = useRef(review);
+  reviewRef.current = review;
+  // A reviewed switch on the Home box held back only for its check: Switch on anyway names what the person just saw.
+  const heldForCheck = useRef<{ rule: string; reviewed: HomeRuleReviewed } | null>(null);
+  const send = useCallback(
+    async (
+      rule: string,
+      on: boolean,
+      anyway: boolean,
+      reviewed: HomeRuleReviewed | null,
+    ): Promise<HomeError | null> => {
       const current = apiRef.current;
       if (!current) {
-        setError({ code: 'unreachable', since: new Date().toISOString() });
-        return;
+        const err: HomeError = { code: 'unreachable', since: new Date().toISOString() };
+        setError(err);
+        return err;
       }
       setError(null);
       setCheckNeeded(null);
@@ -205,14 +250,21 @@ export function useHomeRuleSwitch(api: HomeAppApi | null): HomeRuleSwitching {
           rule,
           on,
           ...(anyway ? { anyway: true } : {}),
+          ...(reviewed ? { reviewed: reviewed.reviewed } : {}),
+          ...(reviewed?.together?.length ? { together: [...reviewed.together] } : {}),
         })) as RuleRow;
         patchHomeRule(qc, row);
+        return null;
       } catch (e) {
-        const err = homeAppError(e);
-        if (err?.code === 'home_assistant') setFailed((f) => new Set(f).add(rule));
-        else if (err?.code === 'check_needed')
+        const err = homeAppError(e) ?? { code: 'unreachable', since: new Date().toISOString() };
+        // A refusal of what the person reviewed stays with the review, which says why and reads again.
+        if (reviewed && homeOperationRefused(err)) return err;
+        if (err.code === 'home_assistant') setFailed((f) => new Set(f).add(rule));
+        else if (err.code === 'check_needed') {
           setCheckNeeded({ asked: rule, rule: err.rule, state: err.state });
-        else setError(err ?? { code: 'unreachable', since: new Date().toISOString() });
+          if (reviewed) heldForCheck.current = { rule, reviewed };
+        } else setError(err);
+        return err;
       } finally {
         setPending((p) => {
           const next = new Map(p);
@@ -226,8 +278,66 @@ export function useHomeRuleSwitch(api: HomeAppApi | null): HomeRuleSwitching {
     },
     [qc],
   );
-  const clearCheckNeeded = useCallback(() => setCheckNeeded(null), []);
-  return { pending, failed, error, checkNeeded, set, clearCheckNeeded };
+  const set = useCallback(
+    async (rule: string, on: boolean, anyway = false) => {
+      const held = heldForCheck.current;
+      heldForCheck.current = null;
+      if (on && reviewsRef.current && anyway && held?.rule === rule) {
+        // The Home box checks the digest again: what changed since opens the review once more.
+        const err = await send(rule, true, true, held.reviewed);
+        if (err && homeOperationRefused(err)) setReview({ rule, anyway: true, approve: false });
+        return;
+      }
+      if (on && reviewsRef.current) {
+        setError(null);
+        setCheckNeeded(null);
+        setReview({ rule, anyway, approve: false });
+        return;
+      }
+      await send(rule, on, anyway, null);
+    },
+    [send],
+  );
+  const approve = useCallback((rule: string) => {
+    if (!reviewsRef.current) return;
+    setError(null);
+    setReview({ rule, anyway: false, approve: true });
+  }, []);
+  const confirm = useCallback(
+    async (reviewed: HomeRuleReviewed) => {
+      const asked = reviewRef.current;
+      if (!asked) return null;
+      const err = await send(asked.rule, true, asked.anyway, reviewed);
+      // Closed when it switched, and when the refusal belongs elsewhere (a check, Home Assistant, the session).
+      if (!err || !homeOperationRefused(err)) setReview((r) => (r === asked ? null : r));
+      return err;
+    },
+    [send],
+  );
+  const cancelReview = useCallback(() => setReview(null), []);
+  const clearCheckNeeded = useCallback(() => {
+    heldForCheck.current = null;
+    setCheckNeeded(null);
+  }, []);
+  return {
+    pending,
+    failed,
+    error,
+    checkNeeded,
+    set,
+    clearCheckNeeded,
+    review,
+    approve,
+    confirm,
+    cancelReview,
+  };
+}
+
+/** A refusal of what was reviewed: the Home box said why beside the error (2.28), or the review changed. */
+function homeOperationRefused(error: HomeError): boolean {
+  if (error.code !== 'invalid_input' && error.code !== 'not_controllable' && error.code !== 'expired')
+    return false;
+  return error.operation !== undefined || error.code === 'expired';
 }
 
 /** Deleting a rule: the one thing about automations that asks first (the screen asks; this deletes). */
@@ -431,13 +541,24 @@ export function useHomeRuleWorkshopValues(
   );
 }
 
+/**
+ * What a save sends: the draft, and from 2.28 the digest of its review when the person saw it whole (only to a Home box
+ * that takes reviews, `homeOperationReviewsSpoken`).
+ */
+export type HomeDraftSave = string | { draft: string; reviewed?: string | null };
+
+function saveInput(input: HomeDraftSave): { draft: string; reviewed?: string } {
+  if (typeof input === 'string') return { draft: input };
+  return input.reviewed ? { draft: input.draft, reviewed: input.reviewed } : { draft: input.draft };
+}
+
 /** Saving a draft the person sees: a new rule arrives off, a changed one keeps its switch. */
 export function useHomeRuleSave(api: HomeAppApi | null) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async (draft: string) => {
+    mutationFn: async (input: HomeDraftSave) => {
       if (!api) throw unreachable();
-      return (await api.call('rules.save', { draft })) as RuleDetail;
+      return (await api.call('rules.save', saveInput(input))) as HomeCallOutput<'rules.save'>;
     },
     onSuccess: (detail) => {
       qc.setQueryData(homeAppQueryKey('rule', { rule: detail.rule }), detail);
@@ -457,9 +578,9 @@ function scenesChanged(qc: ReturnType<typeof useQueryClient>) {
 export function useHomeSceneSave(api: HomeAppApi | null) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async (draft: string) => {
+    mutationFn: async (input: HomeDraftSave) => {
       if (!api) throw unreachable();
-      return (await api.call('scenes.save', { draft })) as SceneRow;
+      return (await api.call('scenes.save', saveInput(input))) as HomeCallOutput<'scenes.save'>;
     },
     onSuccess: () => scenesChanged(qc),
   });

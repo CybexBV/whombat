@@ -43,10 +43,12 @@ import {
   homeAppError,
   homeGroupStepsForm,
   homeGroupStepsNote,
+  homeOperationLookAgain,
 } from '@whombat/client/home-box-app';
 import {
   useHomeDraft,
   useHomeGroupStepsTaken,
+  useHomeOperationReview,
   useHomeRule,
   useHomeRuleSave,
   useHomeSceneDelete,
@@ -62,6 +64,13 @@ import { useToast } from '../../components/Toast';
 import { useLocaleWords } from '../../i18n/words';
 import { useHomeBoxHere } from '../homeBoxApp/context';
 import c from './HomeControls.module.css';
+import {
+  DraftOperationsCard,
+  homeOperationReviewsHere,
+  saveRefusalText,
+  useDraftOperationReview,
+  useOperationNames,
+} from './HomeOperationReview';
 import e from './HomeRuleEditor.module.css';
 import { RuleEventNote, useRuleEditorChoices, useRuleEventNotes } from './HomeRuleEditorChoices';
 import {
@@ -228,6 +237,10 @@ function RuleEditor({
     },
   );
   const nameId = useId();
+  const readyDraft = draft.state === 'ready' ? draft.draft.draft : null;
+  // From 2.28 Save waits until what the draft would send has been read whole and nothing stops it.
+  const ops = useDraftOperationReview(r, readyDraft);
+  const names = useOperationNames(r);
   if (!r) return null;
   const problems = result.ok ? [] : result.problems;
   // The name asks only once the person has typed one or everything else is filled in.
@@ -454,24 +467,27 @@ function RuleEditor({
           choices={choices}
           w={w}
         />
+        {ops.spoken ? <DraftOperationsCard r={r} state={ops.review} again={ops.again} /> : null}
         <div className={e.saveBar}>
           <button
             type="button"
             className={cx(styles.btn, x.pri)}
-            disabled={!ready || save.isPending || ask.blocked}
+            disabled={!ready || save.isPending || ask.blocked || ops.blocked}
             aria-busy={save.isPending || undefined}
             onClick={() => {
               if (!ready) return;
               void ask.save(() =>
-                save.mutate(ready.draft, {
+                save.mutate(ops.spoken ? { draft: ready.draft, reviewed: ops.reviewed } : ready.draft, {
                   onSuccess: (saved) => {
                     toast.show(rule ? w.save.savedChange : w.save.savedNew);
                     void navigate({ to: homeRulePath(r.base, saved.rule) } as never);
                   },
                   onError: (err) => {
                     ask.failed();
+                    if (homeOperationLookAgain(homeAppError(err))) ops.again();
                     toast.show(
-                      homeAppError(err) ? homeDraftRefusal(homeAppError(err), choices, w) : w.save.failed,
+                      saveRefusalText(r, names, err) ??
+                        (homeAppError(err) ? homeDraftRefusal(homeAppError(err), choices, w) : w.save.failed),
                     );
                   },
                 }),
@@ -653,6 +669,15 @@ function SceneEditor({
   const save = useHomeSceneSave(r?.app ?? null);
   const remove = useHomeSceneDelete(r?.app ?? null);
   const nameId = useId();
+  const readyDraft = draft.state === 'ready' ? draft.draft.draft : null;
+  // From 2.28 Save waits until what the scene would send has been read whole and nothing stops it.
+  const ops = useDraftOperationReview(r, readyDraft);
+  const names = useOperationNames(r);
+  const savedOf = useMemo(() => (scene ? { of: 'scene' as const, scene: scene.scene } : null), [scene]);
+  const held = useHomeOperationReview(r?.app ?? null, homeOperationReviewsHere(r) ? savedOf : null, {
+    firstPageOnly: true,
+    limit: 1,
+  });
   const sets = useMemo(() => {
     const all = homeEditorRooms(choices, 'set');
     return room === null ? all : all.filter((g) => g.id === room);
@@ -769,6 +794,9 @@ function SceneEditor({
             </span>
           )}
         </div>
+        {ops.spoken && r ? (
+          <DraftOperationsCard r={r} state={ops.review} again={ops.again} scene held={held.review} />
+        ) : null}
       </div>
       {asking && scene ? (
         <div className={e.dialogActs} role="alertdialog" aria-label={w.scene.delete}>
@@ -802,19 +830,22 @@ function SceneEditor({
           <button
             type="button"
             className={cx(styles.btn, x.pri)}
-            disabled={!ready || save.isPending}
+            disabled={!ready || save.isPending || ops.blocked}
             aria-busy={save.isPending || undefined}
             onClick={() => {
-              if (!ready) return;
-              save.mutate(ready.draft, {
+              if (!ready || !r) return;
+              save.mutate(ops.spoken ? { draft: ready.draft, reviewed: ops.reviewed } : ready.draft, {
                 onSuccess: () => {
                   toast.show(w.save.savedScene);
                   onClose();
                 },
-                onError: (err) =>
+                onError: (err) => {
+                  if (homeOperationLookAgain(homeAppError(err))) ops.again();
                   toast.show(
-                    homeAppError(err) ? homeDraftRefusal(homeAppError(err), choices, w) : w.save.failed,
-                  ),
+                    saveRefusalText(r, names, err) ??
+                      (homeAppError(err) ? homeDraftRefusal(homeAppError(err), choices, w) : w.save.failed),
+                  );
+                },
               });
             }}
             data-home-scene-save=""

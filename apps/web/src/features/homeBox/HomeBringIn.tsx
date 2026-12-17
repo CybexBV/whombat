@@ -41,6 +41,7 @@ import {
   useHomeBoxHere,
   useHomeBurrow,
 } from '../homeBoxApp/context';
+import { ImportOperationsNote } from './HomeOperationReview';
 import styles from './HomeSection.module.css';
 import s from './HomeSetup.module.css';
 import { BackLink, ShadowLine, type Words } from './homeParts';
@@ -219,6 +220,7 @@ function BringIn({ o }: { o: HomeViewOptions }) {
               ))}
             </div>
           ) : null}
+          <ImportOperationsNote answer={shown} locale={o.locale ?? null} />
         </section>
         {view.needsLook.length || view.leftOut.length ? (
           <div className={styles.two}>

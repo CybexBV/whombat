@@ -10,8 +10,13 @@ import { homeBoxWords, homeRuleEditorWords, homeRulesWords } from '@whombat/clie
 import { homeBoxPath } from '@whombat/client/home-box-app';
 import { FAKE_HOME_BOX } from '@whombat/client/home-box-app/fake';
 import { burrow } from '@whombat/fixtures';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import type { fixtureHomeBoxHub } from '../../app/homeBoxAppFixtures';
+import {
+  answerOperationReviews,
+  type OperationReviewsOptions,
+  reviewDigest,
+} from '../../test/homeOperationReviews';
 import { fixtureServices, renderApp } from '../../test/renderApp';
 
 const W = homeBoxWords('en');
@@ -27,23 +32,36 @@ const waitForEl = (selector: string) =>
     return found as HTMLElement;
   });
 
-function open(as: 'owner' | 'member', path: string, options: { fromWhombat?: boolean } = {}) {
+function open(
+  as: 'owner' | 'member',
+  path: string,
+  options: { fromWhombat?: boolean; reviews?: OperationReviewsOptions } = {},
+) {
   const services = fixtureServices({ homeBoxes: as });
   // As after the person opened their Whombat: it remembers which one is open, whose assistant they ask.
   services.burrowMemory.set(options.fromWhombat ? burrow.slug : null);
-  const app = renderApp(path, services);
   const hub = services.homeBoxes as Hub;
+  // At 2.28 a switch on and a save show what the automation sends first.
+  const { asked } = answerOperationReviews(hub, options.reviews);
+  const app = renderApp(path, services);
   const rule = (name: string) => {
     const found = hub.app.rules.rows().find((r) => r.name === name);
     if (!found) throw new Error(`no automation ${name}`);
     return found.rule;
   };
-  return { ...app, hub, rule };
+  const sent = (call: string) => asked.filter((a) => a.call === call).map((a) => a.input);
+  return { ...app, hub, rule, sent };
+}
+
+/** Switch on in the review a switch on opens, once every step was read. */
+async function switchOnReviewed(user: ReturnType<typeof userEvent.setup>) {
+  await waitForEl('[data-home-operation-sheet]');
+  await user.click(await waitForEl('[data-home-operation-switch]:enabled'));
 }
 
 describe('Automations on a shared Home box', () => {
   it('reviews a room request and saves it switched off on the web', async () => {
-    const { hub } = open('owner', BASE + '/automations/new');
+    const { hub, sent } = open('owner', BASE + '/automations/new');
     const { request } = homeRuleEditorWords('en');
     const user = userEvent.setup();
     const field = await screen.findByLabelText(request.label);
@@ -56,6 +74,9 @@ describe('Automations on a shared Home box', () => {
     await waitFor(() =>
       expect(hub.app.rules.rows().find((r) => r.name === 'Kitchen lights off')?.on).toBe(false),
     );
+    // The save names the review of the draft it saved.
+    const [saved] = sent('rules.save');
+    expect(saved?.reviewed).toBe(reviewDigest({ of: 'draft', draft: saved?.draft as string }));
   });
 
   it('is a tab between Energy and Compare at Home API 2.1', async () => {
@@ -94,23 +115,23 @@ describe('Automations on a shared Home box', () => {
 
   it('waits for the Home box when switched, then shows its answer', async () => {
     const user = userEvent.setup();
-    const { hub, rule } = open('owner', `${BASE}/automations`);
-    const id = rule('Good night');
-    const sw = await waitForEl(`[data-home-rule-switch="${id}"]`);
-    expect(sw.getAttribute('aria-checked')).toBe('false');
-
     // Hold the Home box's answer to the switch, so the waiting can be seen.
     let release = () => {};
     const held = new Promise<void>((resolve) => {
       release = resolve;
     });
-    const answer = hub.app.rules.answer.bind(hub.app.rules);
-    const spy = vi.spyOn(hub.app.rules, 'answer').mockImplementation((call, input, who) => {
-      if (call !== 'rules.switch') return answer(call, input, who);
-      return held.then(() => answer(call, input, who) as Promise<never>);
+    const { hub, rule, sent } = open('owner', `${BASE}/automations`, {
+      reviews: { hold: { call: 'rules.switch', until: held } },
     });
+    const id = rule('Good night');
+    const sw = await waitForEl(`[data-home-rule-switch="${id}"]`);
+    expect(sw.getAttribute('aria-checked')).toBe('false');
 
     await user.click(sw);
+    // Nothing is sent before the person saw what it does.
+    await waitForEl(`[data-home-operation-sheet="${id}"]`);
+    expect(sent('rules.switch')).toHaveLength(0);
+    await switchOnReviewed(user);
     await waitFor(() => expect(sw.getAttribute('aria-busy')).toBe('true'));
     expect(sw.getAttribute('aria-checked')).toBe('true');
     const row = sw.closest('[data-home-rule]') as HTMLElement;
@@ -120,7 +141,12 @@ describe('Automations on a shared Home box', () => {
     await waitFor(() => expect(sw.getAttribute('aria-busy')).toBeNull());
     expect(sw.getAttribute('aria-checked')).toBe('true');
     expect(hub.app.rules.rows().find((r) => r.rule === id)?.on).toBe(true);
-    spy.mockRestore();
+    expect(sent('rules.switch')[0]).toMatchObject({
+      rule: id,
+      on: true,
+      reviewed: reviewDigest({ of: 'rule', rule: id }),
+    });
+    await waitFor(() => expect(document.querySelector('[data-home-operation-sheet]')).toBeNull());
   });
 
   it('stays off with its note when Home Assistant doesn’t answer', async () => {
@@ -130,6 +156,7 @@ describe('Automations on a shared Home box', () => {
     const sw = await waitForEl(`[data-home-rule-switch="${id}"]`);
     hub.app.rules.setHaAnswers(false);
     await user.click(sw);
+    await switchOnReviewed(user);
     const row = sw.closest('[data-home-rule]') as HTMLElement;
     await waitFor(() =>
       expect(row.querySelector('[data-home-rule-note]')?.textContent).toBe(R.note.notTaken),
@@ -151,26 +178,42 @@ describe('Automations on a shared Home box', () => {
     expect(checking.querySelector(`[data-home-takeover-rule="${night}"]`)).toBeTruthy();
     const ready = await waitForEl('[data-home-takeover-section="ready"]');
     await user.click(ready.querySelector('[data-home-takeover-act="take"]') as HTMLElement);
+    await switchOnReviewed(user);
     await waitFor(() => expect(hub.app.rules.rows().find((r) => r.rule === blinds)?.on).toBe(true));
+    await waitFor(() => expect(document.querySelector('[data-home-operation-sheet]')).toBeNull());
 
     await user.click(checking.querySelector('[data-home-takeover-act="anyway"]') as HTMLElement);
     const ask = await screen.findByRole('dialog');
     await user.click(within(ask).getByRole('button', { name: R.check.anyway }));
+    await switchOnReviewed(user);
     await waitFor(() => expect(hub.app.rules.rows().find((r) => r.rule === night)?.on).toBe(true));
   });
 
   it('asks the owner first when a switch is refused until the check is done', async () => {
     const user = userEvent.setup();
-    const { hub, rule } = open('owner', `${BASE}/automations`);
+    const { hub, rule, sent } = open('owner', `${BASE}/automations`);
     const night = rule('Good night');
     hub.app.rules.setCheck(night, {
       check: { state: 'waiting', matched: 0, differed: 0, since: '2026-12-07T00:00:00+01:00' },
     });
     await user.click(await waitForEl(`[data-home-rule-switch="${night}"]`));
-    const ask = await screen.findByRole('dialog');
+    await switchOnReviewed(user);
+    const ask = await waitForEl('[data-home-takeover-ask]');
     await user.click(within(ask).getByRole('button', { name: R.check.dlgKeep }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(hub.app.rules.rows().find((r) => r.rule === night)?.on).toBe(false);
+
+    // Taken over anyway right after its review: the switch names what was just reviewed, without asking twice.
+    await user.click(await waitForEl(`[data-home-rule-switch="${night}"]`));
+    await switchOnReviewed(user);
+    const again = await waitForEl('[data-home-takeover-ask]');
+    await user.click(within(again).getByRole('button', { name: R.check.anyway }));
+    await waitFor(() => expect(hub.app.rules.rows().find((r) => r.rule === night)?.on).toBe(true));
+    expect(document.querySelector('[data-home-operation-sheet]')).toBeNull();
+    expect(sent('rules.switch').at(-1)).toMatchObject({
+      anyway: true,
+      reviewed: reviewDigest({ of: 'rule', rule: night }),
+    });
   });
 
   it('says a rule the app can’t show in full can’t be changed here, and offers no Edit', async () => {

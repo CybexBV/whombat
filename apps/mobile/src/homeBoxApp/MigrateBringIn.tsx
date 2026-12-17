@@ -26,6 +26,7 @@ import { View } from 'react-native';
 import { toasts } from '../data/toast';
 import { useMobileT } from '../i18n';
 import { ErrorLine } from '../managed/ui';
+import { HomeImportOperationsNote } from '../screens/homeBox/operationReview';
 import { HomeCard, HomeSmallButton } from '../screens/homeBox/parts';
 import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
@@ -122,6 +123,7 @@ export function BringInStep({ ctx, onSort }: { ctx: MoveCtx; onSort: () => void 
               </View>
             </View>
             <PreviewGroups view={view} />
+            <HomeImportOperationsNote answer={preview.data} locale={o.locale ?? null} inset />
           </>
         ) : (
           <View style={{ padding: 16, gap: 12 }}>
@@ -331,6 +333,7 @@ export function BringInSourcesStep({
                 </View>
               </View>
               <PreviewGroups view={view} />
+              <HomeImportOperationsNote answer={data} locale={o.locale ?? null} inset />
             </>
           ) : (
             <View style={{ padding: 16, gap: 12 }}>

@@ -33,10 +33,16 @@ import {
   homeSceneInput,
   homeSceneSetsNow,
 } from '@whombat/client/home-box';
-import { homeAppError, homeGroupStepsForm, homeGroupStepsNote } from '@whombat/client/home-box-app';
+import {
+  homeAppError,
+  homeGroupStepsForm,
+  homeGroupStepsNote,
+  homeOperationLookAgain,
+} from '@whombat/client/home-box-app';
 import {
   useHomeDraft,
   useHomeGroupStepsTaken,
+  useHomeOperationReview,
   useHomeRule,
   useHomeRuleSave,
   useHomeSceneDelete,
@@ -75,9 +81,15 @@ import {
   ValueChoice,
   WhenRows,
 } from './HomeRuleEditorParts';
+import {
+  HomeDraftOperationsCard,
+  saveRefusalText,
+  useDraftOperationReview,
+  useOperationNames,
+} from './operationReview';
 import { HomeCard, HomeCardHead, HomeReading } from './parts';
 import { HomeEditorButton } from './rules';
-import { useHomeEditorChoices, useHomeRulesHere } from './rulesHere';
+import { homeOperationReviewsHere, useHomeEditorChoices, useHomeRulesHere } from './rulesHere';
 
 /* The automation page ------------------------------------------------------------------------------------------ */
 
@@ -180,6 +192,9 @@ function RuleForm({
   const shown = named ? problems : problems.filter((p) => p.at !== 'name' || problems.length === 1);
   const set = (patch: Partial<HomeRuleForm>) => setForm((f) => ({ ...f, ...patch }));
   const ready = draft.state === 'ready' ? draft.draft : null;
+  // From 2.28 Save waits until what the draft would send has been read whole and nothing stops it.
+  const ops = useDraftOperationReview(r, ready?.draft ?? null);
+  const names = useOperationNames(r);
   const until = form.until;
   return (
     <>
@@ -357,21 +372,28 @@ function RuleForm({
         choices={choices}
         w={w}
       />
+      {ops.spoken && r ? (
+        <HomeDraftOperationsCard rules={r} state={ops.review} again={ops.again} locale={locale} />
+      ) : null}
       <SaveBar
-        ready={!!ready && !ask.blocked}
+        ready={!!ready && !ask.blocked && !ops.blocked}
         saving={save.isPending}
         failed={failed}
         onCancel={onCancel}
         onSave={() => {
-          if (!ready) return;
+          if (!ready || ops.blocked) return;
           setFailed(null);
           void ask.save(() =>
-            save.mutate(ready.draft, {
+            save.mutate(ops.spoken ? { draft: ready.draft, reviewed: ops.reviewed } : ready.draft, {
               onSuccess: (saved) => onSaved(saved.rule),
               onError: (err) => {
                 ask.failed();
                 const e = homeAppError(err);
-                setFailed(e ? homeDraftRefusal(e, choices, w) : w.save.failed);
+                if (homeOperationLookAgain(e)) ops.again();
+                setFailed(
+                  saveRefusalText(names, locale, err) ??
+                    (e ? homeDraftRefusal(e, choices, w) : w.save.failed),
+                );
               },
             }),
           );
@@ -451,6 +473,14 @@ function SceneForm({
   }, [choices, room]);
   const problems = result.ok ? [] : result.problems;
   const ready = draft.state === 'ready' ? draft.draft : null;
+  // From 2.28 Save waits until what the scene would send has been read whole and nothing stops it.
+  const ops = useDraftOperationReview(r, ready?.draft ?? null);
+  const names = useOperationNames(r);
+  const savedOf = useMemo(() => (scene ? { of: 'scene' as const, scene: scene.scene } : null), [scene]);
+  const held = useHomeOperationReview(r?.app ?? null, homeOperationReviewsHere(r) ? savedOf : null, {
+    firstPageOnly: true,
+    limit: 1,
+  });
   const setAt = (i: number, next: HomeSceneSetForm) =>
     setForm((f) => ({ ...f, sets: replace(f.sets, i, next) }));
   const askDelete = () => {
@@ -565,19 +595,32 @@ function SceneForm({
           w={w}
         />
       ) : null}
+      {ops.spoken && r ? (
+        <HomeDraftOperationsCard
+          rules={r}
+          state={ops.review}
+          again={ops.again}
+          scene
+          held={held.review}
+          locale={locale}
+        />
+      ) : null}
       <SaveBar
-        ready={!!ready}
+        ready={!!ready && !ops.blocked}
         saving={save.isPending}
         failed={failed}
         onCancel={onDone}
         onSave={() => {
-          if (!ready) return;
+          if (!ready || ops.blocked) return;
           setFailed(null);
-          save.mutate(ready.draft, {
+          save.mutate(ops.spoken ? { draft: ready.draft, reviewed: ops.reviewed } : ready.draft, {
             onSuccess: onDone,
             onError: (err) => {
               const e = homeAppError(err);
-              setFailed(e ? homeDraftRefusal(e, choices, w) : w.save.failed);
+              if (homeOperationLookAgain(e)) ops.again();
+              setFailed(
+                saveRefusalText(names, locale, err) ?? (e ? homeDraftRefusal(e, choices, w) : w.save.failed),
+              );
             },
           });
         }}

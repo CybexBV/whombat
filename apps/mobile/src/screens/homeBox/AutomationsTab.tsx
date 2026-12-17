@@ -33,6 +33,7 @@ import { hitSlopFor } from '../../ui/touchTarget';
 import { HomeGroups } from './HomeGroups';
 import { HomeWorkshopTemplates, homeWorkshopHere } from './HomeWorkshop';
 import { HomeWorkshopHelpers } from './HomeWorkshopHelpers';
+import { HomeSwitchReviewSheet } from './operationReview';
 import { HomeCard, HomeHeading, HomeQuietLine, HomeSmallButton } from './parts';
 import { HomeEditorButton, HomeRuleNote, HomeRuleRow, HomeSwitchOverCard } from './rules';
 import { type HomeRulesHere, type HomeRulesNavigation, useHomeRulesKit } from './rulesHere';
@@ -91,6 +92,7 @@ export function AutomationsTab({
 
   return (
     <>
+      <HomeSwitchReviewSheet rules={rules} kit={kit} />
       {card ? (
         <HomeSwitchOverCard
           card={card}

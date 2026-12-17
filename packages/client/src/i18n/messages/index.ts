@@ -42,6 +42,7 @@ import { HOME_MIGRATE_WORDS } from './homeMigrate';
 import { HOME_MODES_WORDS } from './homeModes';
 import { HOME_MOVE_IN_WORDS } from './homeMoveIn';
 import { HOME_NOTIFY_WORDS } from './homeNotify';
+import { HOME_OPERATION_WORDS } from './homeOperations';
 import { HOME_PUSH_WORDS } from './homePushSetup';
 import { HOME_QUESTION_WORDS } from './homeQuestion';
 import { HOME_QUICK_WORDS } from './homeQuickAccess';
@@ -122,6 +123,7 @@ const AREAS = [
   HOME_PUSH_WORDS,
   HOME_ENTITIES_WORDS,
   HOME_APP_SENSORS_WORDS,
+  HOME_OPERATION_WORDS,
   HOME_QUESTION_WORDS,
   HOME_RECOVERY_WORDS,
   HOME_DEVICE_SETUP_WORDS,

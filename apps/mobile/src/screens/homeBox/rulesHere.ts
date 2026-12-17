@@ -19,7 +19,13 @@ import {
   homeSwitchOverView,
 } from '@whombat/client/home-box';
 import { useHomeOverview } from '@whombat/client/home-box/react';
-import type { HomeAppApi, HomeRole, You } from '@whombat/client/home-box-app';
+import {
+  type HomeAppApi,
+  type HomeRole,
+  homeOperationReviewsMay,
+  homeOperationReviewsSpoken,
+  type You,
+} from '@whombat/client/home-box-app';
 import {
   homeAppQueryKey,
   useHomeMe as useHomeBoxMe,
@@ -70,6 +76,18 @@ export function useHomeRulesHere(): HomeRulesHere | null {
     may: homeRulesMayChange(scope.role),
     home: scope.name,
   };
+}
+
+/**
+ * Whether switching an automation on, saving one and Bring in show what it sends first (Home API 2.28): to owners and
+ * admins, who switch and save; a member's app never asks.
+ */
+export function homeOperationReviewsHere(rules: Pick<HomeRulesHere, 'minor' | 'role'> | null): boolean {
+  return (
+    !!rules &&
+    homeOperationReviewsSpoken({ major: 2, minor: rules.minor }) &&
+    homeOperationReviewsMay(rules.role)
+  );
 }
 
 /** The most device pages the names read: 200 a page, the most a Home box keeps. */
@@ -224,7 +242,8 @@ export function useHomeRulesKit(rules: HomeRulesHere | null, o: HomeViewOptions)
   const { names, roomOrder } = useHomeRuleNames(rules);
   const me = useHomeRulesMe(rules);
   const assistant = useHomeRulesAssistant(rules, me);
-  const switching = useHomeRuleSwitch(rules?.app ?? null);
+  // From 2.28 a switch on waits for its review: each screen with the switch keeps `HomeSwitchReviewSheet` for it.
+  const switching = useHomeRuleSwitch(rules?.app ?? null, { reviews: homeOperationReviewsHere(rules) });
   const asking = useHomeRulesAsk(assistant);
   const words = assistant ? homeAssistantWords(assistant.name, o.locale) : null;
   const options: HomeRuleRowOptions = {

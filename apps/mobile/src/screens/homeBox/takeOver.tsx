@@ -31,6 +31,7 @@ import { useTheme } from '../../theme/theme';
 import { tint } from '../../ui/glanceColors';
 import { Check, Clock, Info, Layers, Lock, type LucideIcon, TriangleAlert } from '../../ui/icons';
 import { Button } from '../../ui/primitives';
+import { whenSheetDown } from '../../ui/sheet';
 import { HomeCard, HomeCardHead } from './parts';
 
 type Row = HomeTakeOverRow['rule'];
@@ -58,8 +59,9 @@ export function askTakeOverAnyway(
     {
       text: ask.anyway,
       onPress: () => {
-        onKeep?.();
+        // Switched before the ask is forgotten, so a switch held back only for its check keeps what was reviewed.
         if (first) void switching.set(first, true, true);
+        onKeep?.();
       },
     },
   ]);
@@ -87,19 +89,27 @@ export function useHomeCheckNeeded(
   latest.current = { switching, all, role: rules?.role, o, holding };
   // The owner's ask waits for the suggestions while they are read, so it says why the rule waits.
   const ready = holding !== null;
+  // A switch refused from its review (2.28): the ask waits for the review's sheet to go down, which iOS needs.
+  const reviewed = useRef(false);
+  if (switching.review) reviewed.current = true;
   useEffect(() => {
     if (!need || said.current === need || !ready) return;
     said.current = need;
-    const { switching: s, all: rows, role: who, o: opts, holding: held } = latest.current;
-    const row = rows?.find((r) => r.rule === need.asked);
-    if (who !== 'owner') {
-      toasts.show(homeTakeOverOwnerOnly(row, opts));
-      s.clearCheckNeeded();
-      return;
-    }
-    if (!row) return s.clearCheckNeeded();
-    const group = row.group ? (rows ?? []).filter((r) => r.group === row.group) : [row];
-    askTakeOverAnyway(group, s, { ...opts, holding: held }, s.clearCheckNeeded);
+    const ask = () => {
+      const { switching: s, all: rows, role: who, o: opts, holding: held } = latest.current;
+      const row = rows?.find((r) => r.rule === need.asked);
+      if (who !== 'owner') {
+        toasts.show(homeTakeOverOwnerOnly(row, opts));
+        s.clearCheckNeeded();
+        return;
+      }
+      if (!row) return s.clearCheckNeeded();
+      const group = row.group ? (rows ?? []).filter((r) => r.group === row.group) : [row];
+      askTakeOverAnyway(group, s, { ...opts, holding: held }, s.clearCheckNeeded);
+    };
+    if (!reviewed.current) return ask();
+    reviewed.current = false;
+    return whenSheetDown(ask);
   }, [need, ready]);
 }
 

@@ -11,3 +11,5 @@
   automation steps.
 - On the Automations tab, you can count up or down, set numbers without a unit and review helpers brought
   in from Home Assistant.
+- Before saving or switching on an automation or scene, you can review each action, including what happens
+  in a branch or a linked scene. Bring in shows which actions still need attention.

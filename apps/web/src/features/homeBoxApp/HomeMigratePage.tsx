@@ -97,6 +97,7 @@ import { Input } from '../../components/Input';
 import { useToast } from '../../components/Toast';
 import { useWebI18n } from '../../i18n/provider';
 import hb from '../homeBox/HomeBox.module.css';
+import { ImportOperationsNote } from '../homeBox/HomeOperationReview';
 import { WhombatMark } from '../unified/WhombatMark';
 import { type HomeBoxHere, useHomeBoxHere } from './context';
 import { ClearImport } from './HomeClearImport';
@@ -929,6 +930,7 @@ function BringInStep({
                   ))}
                 </div>
               ))}
+              <ImportOperationsNote answer={shown} locale={o.locale ?? null} />
             </>
           ) : (
             <div className={cx(m.lr, m.lrFirst)}>
