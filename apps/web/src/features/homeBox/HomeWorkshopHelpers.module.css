@@ -103,6 +103,8 @@
 
 .row {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
   gap: 8px;
   padding: 12px 20px 14px;
   border-top: 1px solid var(--line);
@@ -154,7 +156,9 @@
 /* Edit and Remove stay together at the right; what is set by hand wraps in the room left of them. */
 .rowEdit {
   display: inline-flex;
-  flex: none;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  max-width: 100%;
   align-items: center;
   gap: 6px 8px;
   margin-left: auto;
@@ -549,6 +553,8 @@
     width: 44px;
   }
 
+  .handInput,
+  .handText,
   .check {
     min-height: 44px;
   }

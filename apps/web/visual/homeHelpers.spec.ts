@@ -348,6 +348,7 @@ test("a new number's form grows with the reader's text size and still fits a pho
       const sizes = await expectTextGrows(page, FORM_GROWS, where);
       writeFileSync(resolve(SHOTS, `large-text-sizes-${theme}-${lang}.txt`), `${sizes.join('\n')}\n`);
       expectClean(await inspect(page, FORM, true), where);
+      expectClean(await inspect(page, `${HELPERS} [data-home-helper]`, true), where);
       await form.evaluate((el) => el.scrollIntoView({ block: 'start' }));
       await shot(page, `form-grown-${theme}-${lang}`);
     }
