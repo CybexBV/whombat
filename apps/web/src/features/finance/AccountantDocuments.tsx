@@ -106,6 +106,13 @@ function AccountantList({
   const { forget } = zips;
   const forgetZip = useCallback((id: string) => forget(id), [forget]);
   const data = list.data;
+  // The box's open reviews, so a ZIP sent from another device shows too; this device's own come first.
+  const waitingZips = [
+    ...zips.zips,
+    ...(data?.reviews ?? [])
+      .filter((r) => !zips.zips.some((z) => z.id === r.id))
+      .map((r) => ({ id: r.id, name: r.name })),
+  ];
   const years = data ? accountantYears(data) : [];
   const files = data ? accountantFiles(data) : [];
   const yearChoices = [
@@ -146,7 +153,7 @@ function AccountantList({
         }}
       />
       <div className={css.notes}>
-        {zips.zips.map((zip) => (
+        {waitingZips.map((zip) => (
           <WaitingZipNote
             key={zip.id}
             burrow={burrow}

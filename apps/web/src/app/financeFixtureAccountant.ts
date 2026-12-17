@@ -711,6 +711,11 @@ function listOf(store: Store, administrationId: string, fiscalYear: number | nul
       (x) => x.administrationId === null && !x.problems.some((pr) => pr.code === 'private_person'),
     ).length,
     aiReading: store.aiOn(administrationId),
+    reviews: store.batches
+      .filter((b) => b.status === 'reading' || b.status === 'review' || b.status === 'adding')
+      .map((b) => ({ id: b.id, name: b.name, status: b.status, expiresAt: b.expiresAt }))
+      .reverse()
+      .slice(0, 20),
   };
 }
 

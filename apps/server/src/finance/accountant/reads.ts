@@ -10,9 +10,13 @@ import type {
   FinanceAccountantGroup,
   FinanceAccountantList,
 } from '@whombat/core';
-import { and, eq, isNull, or, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, or, sql } from 'drizzle-orm';
 import type { Db } from '../../db/client';
-import { financeAccountantFiles, financeAccountantGroups } from '../../db/schema/index';
+import {
+  financeAccountantBatches,
+  financeAccountantFiles,
+  financeAccountantGroups,
+} from '../../db/schema/index';
 import { notFound } from '../../lib/errors';
 import { administrationOf } from '../reads';
 import { accountantBatchOf, toAccountantBatch } from './batches';
@@ -39,7 +43,7 @@ export async function accountantList(
 ): Promise<FinanceAccountantList> {
   const admin = await administrationOf(db, burrowId, query.administrationId);
   const fy = query.fiscalYear;
-  const [files, groups, findings, [held]] = await Promise.all([
+  const [files, groups, findings, [held], reviews] = await Promise.all([
     loadAccountantFiles(db, and(inBurrow(burrowId), liveIn(admin.id))),
     db.select().from(financeAccountantGroups).where(eq(financeAccountantGroups.adminId, admin.id)),
     accountantFindingsOf(db, admin, { today, fiscalYear: fy }),
@@ -54,6 +58,22 @@ export async function accountantList(
           isNull(financeAccountantFiles.privateAt),
         ),
       ),
+    db
+      .select({
+        id: financeAccountantBatches.id,
+        name: financeAccountantBatches.name,
+        status: financeAccountantBatches.status,
+        expiresAt: financeAccountantBatches.expiresAt,
+      })
+      .from(financeAccountantBatches)
+      .where(
+        and(
+          eq(financeAccountantBatches.burrowId, burrowId),
+          inArray(financeAccountantBatches.status, ['reading', 'review', 'adding']),
+        ),
+      )
+      .orderBy(desc(financeAccountantBatches.madeAt))
+      .limit(20),
   ]);
   const years = [
     ...new Set([
@@ -97,6 +117,12 @@ export async function accountantList(
     years,
     heldElsewhere: held?.n ?? 0,
     aiReading: aiReadingOn(admin.aiReading),
+    reviews: reviews.map((r) => ({
+      id: r.id as FinanceAccountantBatch['id'],
+      name: r.name.slice(0, 255),
+      status: r.status,
+      expiresAt: r.expiresAt.toISOString(),
+    })),
   };
 }
 

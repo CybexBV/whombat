@@ -441,6 +441,8 @@ describe('the accountant’s documents', () => {
       .from(financeAccountantFiles)
       .where(eq(financeAccountantFiles.batchId, batchId));
     expect(before).toEqual([]);
+    // Any device finds the review from any business's list.
+    expect((await list(studio)).reviews.map((r) => r.id)).toEqual([batchId]);
 
     // The owner puts the Studio folder in Holding: its file names Studio's number, so it is held instead.
     const saved = await call('POST', `/accountant/batches/${batchId}`, {
@@ -469,6 +471,7 @@ describe('the accountant’s documents', () => {
     ).batch;
     expect(after.status).toBe('added');
     expect(after.counts.added).toBe(3);
+    expect((await list(holding)).reviews).toEqual([]);
     const files = await t.services.db
       .select()
       .from(financeAccountantFiles)

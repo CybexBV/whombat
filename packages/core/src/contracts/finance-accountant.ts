@@ -57,6 +57,10 @@ export const FinanceAccountantList = z.object({
   heldElsewhere: z.number().int().min(0),
   /** Whether AI may read this business's documents (its own setting): what `waits_for_ai` and `unread` mean. */
   aiReading: z.boolean(),
+  /** The box's ZIPs still being read, reviewed or added, newest first, so any device can open their review. */
+  reviews: z
+    .array(FinanceAccountantBatch.pick({ id: true, name: true, status: true, expiresAt: true }))
+    .max(20),
 });
 export type FinanceAccountantList = z.infer<typeof FinanceAccountantList>;
 
