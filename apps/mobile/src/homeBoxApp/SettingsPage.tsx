@@ -89,7 +89,7 @@ export function HomeBoxSettingsPage({ back }: { back?: string }) {
           <OwnLinkPart here={here} />
         </Card>
       ) : here.powers.setUp && here.state.phase === 'open' ? (
-        <HomeMoveSettingsRow here={here} back={w.title} card />
+        <HomeMoveSettingsRow here={here} back={w.title} card={(row) => <Card>{row}</Card>} />
       ) : null}
       <UpdatesPart here={here} />
       {here.powers.decide && here.state.phase === 'open' && homeMaintenanceSpoken(here.state.api) ? (

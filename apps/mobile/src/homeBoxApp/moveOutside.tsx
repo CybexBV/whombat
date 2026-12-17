@@ -17,7 +17,6 @@ import { type ReactNode, useEffect, useState } from 'react';
 import { View } from 'react-native';
 import { useI18n } from '../i18n';
 import type { KeyValueStore } from '../lib/kv';
-import { Card } from '../managed/ui';
 import { useAppNavigation } from '../navigation/hooks';
 import { HomeCard, HomeSmallButton } from '../screens/homeBox/parts';
 import { Text } from '../theme/Text';
@@ -272,13 +271,13 @@ function SettingsRow({
 export function HomeMoveSettingsRow({
   here,
   back,
-  card = false,
+  card,
 }: {
   here: HomeBoxHere;
   /** What the move's Back says: Settings' own title. */
   back: string;
-  /** In a card of its own (an admin's Settings, which has no Control card to share). */
-  card?: boolean;
+  /** Puts the row in a card of its own (an admin's Settings, which has no Control card to share), only when it shows. */
+  card?: (row: ReactNode) => ReactNode;
 }) {
   const { rawLocale } = useI18n();
   const theme = useTheme();
@@ -291,7 +290,7 @@ export function HomeMoveSettingsRow({
   if (!row) return null;
   const line = (
     <SettingsRow
-      first={card}
+      first={card !== undefined}
       title={row.title}
       testID={`home-move-row-${migration.data?.state ?? 'old'}`}
       action={
@@ -319,5 +318,5 @@ export function HomeMoveSettingsRow({
       ) : null}
     </SettingsRow>
   );
-  return card ? <Card>{line}</Card> : line;
+  return card ? card(line) : line;
 }
