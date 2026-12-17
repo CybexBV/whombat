@@ -36,6 +36,7 @@ import {
 import { DISCOVERY_CALL_EXAMPLES } from './discovery-examples.js';
 import { ENERGY_CALL_EXAMPLES, ENERGY_REFUSED } from './energy-examples.js';
 import type { HomeErrorCode } from './errors.js';
+import { GROUP_CALL_EXAMPLES, GROUPS_REFUSED } from './groups-examples.js';
 import { HEALTH_CALL_EXAMPLES, HEALTH_REFUSED } from './health-examples.js';
 import type { HomeLiveKind } from './live.js';
 import { MIGRATION_CALL_EXAMPLES, MIGRATION_NOTIFY, MIGRATION_REFUSED } from './migration-examples.js';
@@ -130,6 +131,16 @@ export {
   ENERGY_SOURCES_EXAMPLE,
   ENERGY_TARIFF_EXAMPLE,
 } from './energy-examples.js';
+export {
+  GROUP_CALL_EXAMPLES,
+  GROUP_EXAMPLES,
+  GROUP_MEMBERS,
+  GROUP_REFS,
+  GROUP_ROWS,
+  GROUP_TOKENS,
+  GROUPS_REFUSED,
+  GROUPS_SUMMARY,
+} from './groups-examples.js';
 export {
   HEALTH_BATTERY_LOW_EXAMPLE,
   HEALTH_COUNTS_EXAMPLE,
@@ -640,6 +651,7 @@ export const CALL_EXAMPLES = {
   ...MOVE_IN_CALL_EXAMPLES,
   ...MIGRATION_LEDGER_CALL_EXAMPLES,
   ...CHANNEL_SETUP_CALL_EXAMPLES,
+  ...GROUP_CALL_EXAMPLES,
   'migration.clearImport': {
     input: {},
     output: {
@@ -1222,6 +1234,7 @@ export const REFUSED = [
   ...MOVE_IN_REFUSED,
   ...MIGRATION_LEDGER_REFUSED,
   ...CHANNEL_SETUP_REFUSED,
+  ...GROUPS_REFUSED,
 ] as const satisfies readonly { call: HomeCallName; input: unknown; why: string }[];
 
 /** 1.x's link `hello`, `ask` from a person and pairing start, which a 2.x side refuses. */

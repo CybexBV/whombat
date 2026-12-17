@@ -104,5 +104,9 @@ export {
  * `devices.channels`); and local MQTT and encrypted ESPHome devices through connections and keys the operator
  * provisioned, with exactly what was found, the capacity after a change before it is saved, and keys set, rotated and
  * revoked (`push-setup.ts`: `push.setup`).
+ * 2.26 is groups, the owner's alone on the home network or the box's own Link (`groups.ts`: `groups`): every Home
+ * Assistant group, aggregate and area selection Bring in used, with members added, removed and moved and the writes no
+ * owner reviewed yet, approved at the version seen after a preview, never broadening a switched-on rule; and local
+ * groups of lights and other outputs the owner makes, changes and removes without Home Assistant.
  */
-export const HOME_API: HomeApiVersion = { major: 2, minor: 25 };
+export const HOME_API: HomeApiVersion = { major: 2, minor: 26 };

@@ -176,6 +176,7 @@ import {
   HOME_FAVOURITES_MINOR,
   HomeFavouritesNothing,
 } from './favourites.js';
+import { GroupsInput, GroupsOutput, HOME_GROUPS_MINOR } from './groups.js';
 import { HealthInput, HealthList, HOME_HEALTH_MINOR } from './health.js';
 import { JoinApproval } from './join.js';
 import {
@@ -1349,6 +1350,16 @@ export const HOME_CALLS = {
     ...owner,
     changes: 'devices',
     since: HOME_CHANNEL_SETUP_MINOR,
+  },
+  /*
+   * From 2.26, groups (`groups.ts`): imported groups, aggregates and area selections with their changes reviewed, and
+   * the owner's own local groups of outputs. The owner's alone, reads too, on the home network or the box's own Link.
+   */
+  groups: {
+    ...read(GroupsInput, GroupsOutput),
+    ...owner,
+    changes: 'rules',
+    since: HOME_GROUPS_MINOR,
   },
 } as const satisfies Record<string, HomeCallSpec>;
 

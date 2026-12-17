@@ -90,7 +90,8 @@ const json = JSON.stringify({ CHANNEL_EXAMPLES, PUSH_EXAMPLES });
 describe('Home API 2.25: channel review and local push setup', () => {
   it('is 2.25, after the ledger, and brings exactly two calls', () => {
     expect(HOME_CHANNEL_SETUP_MINOR).toBe(HOME_MIGRATION_LEDGER_MINOR + 1);
-    expect(HOME_API).toEqual({ major: 2, minor: HOME_CHANNEL_SETUP_MINOR });
+    expect(HOME_API.major).toBe(2);
+    expect(HOME_API.minor).toBeGreaterThanOrEqual(HOME_CHANNEL_SETUP_MINOR);
     expect(HOME_CALL_NAMES.filter((n) => HOME_CALLS[n].since === HOME_CHANNEL_SETUP_MINOR).sort()).toEqual([
       ...CALLS,
     ]);
