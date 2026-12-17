@@ -1,16 +1,17 @@
 /**
  * Step 3 of Migrate from Home Assistant: Take over, one button. Control first, then each room's routines, then the
  * energy manager, each row saying how it went; a row that needs a look doesn't undo the others, and the button becomes
- * Take over the rest. Once Home runs the home, each room has Hand back, and Hand back everything asks once. An admin
- * reads that control is the owner's.
+ * Take over the rest. Once Home runs the home, each room has Hand back, Take over the rest takes back what isn't Home's
+ * now, and Hand back everything asks once. An admin reads that control is the owner's, in place of every Take over.
  */
 
 import {
   type HomeMoveTakeRow,
   homeMoveHandBackView,
   homeMoveHead,
-  homeMoveRunsHome,
+  homeMoveRunsRest,
   homeMoveRunsView,
+  homeMoveShowsRuns,
   homeMoveTakeButton,
   homeMoveTakeOverView,
   homeMoveTakeRows,
@@ -47,8 +48,8 @@ import d from './HomeMigrateDialog.module.css';
 export function TakeOverScreen({ ctx }: { ctx: MoveCtx }) {
   const take = useHomeMoveTakeOver(ctx.here.app);
   const rules = useHomeRules(ctx.here.app).data?.rules ?? [];
-  // Hand back everything empties the run's marks: what shows next is the Home box's own word.
-  if (homeMoveRunsHome(ctx.m) && !take.running) return <Runs ctx={ctx} take={take} rules={rules} />;
+  // While a run goes, or a row of it needs a look, Take over's own rows show it; else the Home box's word decides.
+  if (homeMoveShowsRuns(ctx.m, take.marks, take.running)) return <Runs ctx={ctx} take={take} rules={rules} />;
   return <Take ctx={ctx} take={take} rules={rules} />;
 }
 
@@ -88,7 +89,7 @@ function Take({ ctx, take, rules }: { ctx: MoveCtx; take: TakeOver; rules: Rules
               open={open === r.key}
               onOpen={() => setOpen((k) => (k === r.key ? null : r.key))}
               act={
-                r.show === 'look' && r.retry && !take.running ? (
+                r.show === 'look' && r.retry && !take.running && !view.onlyOwner ? (
                   <button
                     type="button"
                     className={cx(m.btn, m.sm)}
@@ -228,6 +229,7 @@ function Runs({ ctx, take, rules }: { ctx: MoveCtx; take: TakeOver; rules: Rules
   const reach = useHomeMoveReach(here.app).data;
   const view = homeMoveRunsView(mig, home, (reach?.devices ?? 0) + (reach?.cloud ?? 0), o);
   const rows = homeMoveTakeRows(mig, rules, take.marks, 'runs', o);
+  const rest = homeMoveRunsRest(rows, ctx.role, ctx.owner, o);
   return (
     <div data-home-migrate-step="runs">
       <Head kick={w.kick} title={view.title} sub={view.sub} />
@@ -263,6 +265,25 @@ function Runs({ ctx, take, rules }: { ctx: MoveCtx; take: TakeOver; rules: Rules
             />
           ))}
         </Card>
+        {rest ? (
+          <section className={cx(m.card, m.endrow)} data-home-migrate-card="rest">
+            <div className={m.tx}>
+              <p>{rest.line}</p>
+            </div>
+            {rest.take ? (
+              <button
+                type="button"
+                className={cx(m.btn, m.pri)}
+                onClick={() => void take.run()}
+                data-home-migrate-take-rest=""
+              >
+                {rest.take}
+              </button>
+            ) : rest.onlyOwner ? (
+              <OwnerOnly text={rest.onlyOwner} />
+            ) : null}
+          </section>
+        ) : null}
         <section className={cx(m.card, m.endrow)} data-home-migrate-card="still">
           <span className={m.ic}>
             <HaMark size={20} />

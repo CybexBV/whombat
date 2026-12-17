@@ -19,7 +19,7 @@ import {
 } from '@whombat/client/home-box-app';
 import { useHomeHaCandidates, useHomeMigration, useHomePeople } from '@whombat/client/home-box-app/react';
 import { Check, Eye, TriangleAlert, X } from 'lucide-react';
-import { useState, useSyncExternalStore } from 'react';
+import { useState } from 'react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { useWebI18n } from '../../i18n/provider';
@@ -27,6 +27,7 @@ import hb from '../homeBox/HomeBox.module.css';
 import sec from '../homeBox/HomeSection.module.css';
 import type { HomeBoxHere } from './context';
 import p from './HomeMigrateParts.module.css';
+import { useMoveWhombats } from './moveWhombats';
 
 /** Where this device remembers that the person closed the card after Take over, per Home box. */
 const closedKey = (box: string) => `whombat.homeMove.doneClosed.${box}`;
@@ -56,8 +57,8 @@ export function HomeMigrateCard({
   const owner = people.data?.people.find((x) => x.role === 'owner')?.name ?? null;
   // Before the move starts, the card shows only while a Whombat of the person's reaches a Home Assistant that works.
   const starting = runs && card?.state === 'not_started';
-  const hub = here.hub;
-  const whombats = useSyncExternalStore(hub.subscribe, hub.haWhombats, hub.haWhombats);
+  // Kept open while the card asks them, as the move's own pages do.
+  const { whombats } = useMoveWhombats(here, starting);
   const candidates = useHomeHaCandidates(starting ? whombats : [], starting);
   const reaches = starting
     ? (homeMoveConnectView(candidates.answers, homeBoxName(here.entry), { locale: tag }).rows.find(
@@ -72,9 +73,12 @@ export function HomeMigrateCard({
     { locale: tag },
   );
   if (!view) return null;
-  if (view.closable && closed && closed === (mig?.done ?? card.state)) return null;
+  // Closed for the move's own end once it has loaded (an owner's or admin's), else for where the card stands: a close
+  // before that would come back once it loads.
+  const at = mig?.done ?? (runs && !mig ? null : card.state);
+  if (view.closable && at !== null && closed === at) return null;
   const close = () => {
-    const at = mig?.done ?? card.state;
+    if (at === null) return;
     try {
       globalThis.localStorage?.setItem(closedKey(here.box), at);
     } catch {
@@ -120,7 +124,7 @@ export function HomeMigrateCard({
           {view.button.label}
         </Link>
       ) : null}
-      {view.closable ? (
+      {view.closable && at !== null ? (
         <button
           type="button"
           className={p.x}

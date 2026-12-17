@@ -460,7 +460,6 @@ function StartOver({ ctx, onClose }: { ctx: MoveCtx; onClose: () => void }) {
   const { here, home, o, w } = ctx;
   const toast = useToast();
   const id = useId();
-  const [sure, setSure] = useState(false);
   const s = useHomeMoveStartOver(here.app, () => {
     toast.show(w.startOver.done);
     ctx.go({}, true);
@@ -513,8 +512,8 @@ function StartOver({ ctx, onClose }: { ctx: MoveCtx; onClose: () => void }) {
             <input
               id={`${id}-sure`}
               type="checkbox"
-              checked={sure}
-              onChange={(e) => setSure(e.target.checked)}
+              checked={s.sure}
+              onChange={(e) => s.setSure(e.target.checked)}
               data-home-migrate-start-over-sure=""
             />
             <span>{view.understand}</span>
@@ -529,7 +528,7 @@ function StartOver({ ctx, onClose }: { ctx: MoveCtx; onClose: () => void }) {
           <button
             type="button"
             className={cx(m.btn, m.lg, m.pri, s.clearing && m.busy)}
-            disabled={!sure || s.clearing}
+            disabled={!s.sure || s.clearing}
             aria-busy={s.clearing || undefined}
             onClick={s.clear}
             data-home-migrate-start-over-confirm=""
@@ -537,8 +536,14 @@ function StartOver({ ctx, onClose }: { ctx: MoveCtx; onClose: () => void }) {
             {s.clearing ? <Spin /> : null}
             {w.startOver.submit}
           </button>
-        ) : r && r.state !== 'empty' ? (
-          <button type="button" className={cx(m.btn, m.lg)} onClick={s.again} disabled={s.looking}>
+        ) : s.canRetry ? (
+          <button
+            type="button"
+            className={cx(m.btn, m.lg)}
+            onClick={s.again}
+            disabled={s.looking}
+            data-home-migrate-start-over-again=""
+          >
             <Icon icon={RefreshCw} size={16} />
             {w.tryAgain}
           </button>

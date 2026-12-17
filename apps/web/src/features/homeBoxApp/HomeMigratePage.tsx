@@ -59,7 +59,21 @@ function Migrate({ here }: { here: HomeBoxHere }) {
   const people = useHomePeople(here.app, can && spoken);
   const owner = people.data?.people.find((p) => p.role === 'owner')?.name ?? null;
   const later = () => void navigate({ to: here.base as never });
+  const reading = (
+    <Frame page="reading">
+      <Kick text={w.kick} />
+      {migration.isError ? (
+        <Quiet icon={Info}>{w.failed}</Quiet>
+      ) : (
+        <p className={m.quiet} role="status">
+          <Spin />
+        </p>
+      )}
+    </Frame>
+  );
 
+  // Who the person is and which Home API the box speaks come with the session: until then, nothing but reading.
+  if (!here.role || !here.version) return reading;
   if (!can)
     return (
       <Frame page="member">
@@ -70,19 +84,7 @@ function Migrate({ here }: { here: HomeBoxHere }) {
       </Frame>
     );
   if (!spoken) return <OldBox here={here} home={home} o={o} back={later} />;
-  if (!migration.data)
-    return (
-      <Frame page="reading">
-        <Kick text={w.kick} />
-        {migration.isError ? (
-          <Quiet icon={Info}>{w.failed}</Quiet>
-        ) : (
-          <p className={m.quiet} role="status">
-            <Spin />
-          </p>
-        )}
-      </Frame>
-    );
+  if (!migration.data) return reading;
 
   const mig = migration.data;
   const ctx: MoveCtx = {

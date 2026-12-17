@@ -1,8 +1,9 @@
 /**
  * Step 1 of Migrate from Home Assistant: Connect. The Home Assistants the person's own Whombats reach, each tested as
- * the page opens; when exactly one works Home chooses it by itself, else the person picks. Continue has that Whombat
- * make the Home box a token of its own. Without a Whombat that reaches one, or when the person would rather, they give
- * the Home box an address and a token themselves.
+ * the page opens; when exactly one works Home chooses it by itself, else the person picks. One that can't be used stays
+ * in sight, greyed, with why and what to do. Continue has that Whombat make the Home box a token of its own. Without a
+ * Whombat that reaches one that works, or when the person would rather, they give the Home box an address and a token
+ * themselves.
  */
 
 import {
@@ -89,6 +90,9 @@ function FromWhombats({
   const chosen = works.find((r) => r.key === picked) ?? works.find((r) => r.key === view.first) ?? null;
   const solo = view.rows.length === 1;
   const none = view.none && !asking;
+  // Home Assistants reached, but none can be used: each says why; nothing to pick, nothing to continue with.
+  const cant = view.cant && !asking;
+  const plain = solo || cant;
   const token = homeMoveTokenLine(home, o);
   const busy = handOver.isPending || set.isPending;
 
@@ -173,14 +177,14 @@ function FromWhombats({
                       key={r.key}
                       row={r}
                       first={i === 0}
-                      solo={solo}
+                      solo={plain}
                       checked={chosen?.key === r.key}
                       testing={asking}
                       testingLabel={view.testingLabel}
                       onPick={() => setPicked(r.key)}
                     />
                   ));
-                  if (solo) return list;
+                  if (plain) return list;
                   return (
                     <div ref={listRef} role="radiogroup" aria-label={view.list} onKeyDown={onKey}>
                       {list}
@@ -194,7 +198,9 @@ function FromWhombats({
                   <span>{chosen.folder}</span>
                 </div>
               ) : null}
-              {!solo && view.rows.length > 0 ? <NotHere view={view} again={again} asking={asking} /> : null}
+              {(!solo || cant) && view.rows.length > 0 ? (
+                <NotHere view={view} again={again} asking={asking} />
+              ) : null}
             </section>
             <div className={m.linkrow}>
               <button
@@ -207,12 +213,14 @@ function FromWhombats({
                 <Icon icon={ChevronRight} size={16} />
               </button>
             </div>
-            <p className={c.what}>
-              <Icon icon={KeyRound} size={17} />
-              <span>
-                <b>{token.label}</b> {token.line}
-              </span>
-            </p>
+            {cant ? null : (
+              <p className={c.what}>
+                <Icon icon={KeyRound} size={17} />
+                <span>
+                  <b>{token.label}</b> {token.line}
+                </span>
+              </p>
+            )}
           </>
         )}
         {problem ? (
@@ -224,7 +232,7 @@ function FromWhombats({
       <Foot
         ctx={ctx}
         primary={
-          none ? null : (
+          none || cant ? null : (
             <Primary busy={busy} disabled={!chosen || asking} onClick={go} testid="connect">
               {handOver.isPending ? w.connect.making : w.continue}
             </Primary>
@@ -302,7 +310,7 @@ function Candidate({
       };
   return (
     <div
-      className={cx(c.pk, first && c.first, solo && c.solo)}
+      className={cx(c.pk, first && c.first, solo && c.solo, !ok && c.off)}
       data-home-migrate-ha={row.key}
       data-home-migrate-ha-state={row.state}
       {...radio}

@@ -6,14 +6,15 @@
  */
 import { QueryClient } from '@tanstack/react-query';
 import { createMemoryHistory, createRootRoute, createRouter, RouterProvider } from '@tanstack/react-router';
-import { render, waitFor } from '@testing-library/react';
+import { act, render, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useHomeOverview } from '@whombat/client/home-box/react';
+import type { HomeConnection } from '@whombat/client/home-box-app';
 import { homeMoveFill, homeMoveWords } from '@whombat/client/home-box-app';
 import type { FakeMigrationScenario } from '@whombat/client/home-box-app/fake';
 import { useHomeBoxQueryClient } from '@whombat/client/home-box-app/react';
-import type { ReactNode } from 'react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { type ReactNode, useState } from 'react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { HOME_MIGRATION_FIXTURE_KEY } from '../../app/homeBoxAppFixtures';
 import { Providers } from '../../app/providers';
 import { type AppServices, createAppServices } from '../../app/services';
@@ -24,6 +25,21 @@ import { HomeMigrateCard } from './HomeMigrateParts';
 
 const W = homeMoveWords('en');
 
+// The made-up Whombat can offer only the Home Assistants it can't use (`world.noneWorks`).
+const world = vi.hoisted(() => ({ noneWorks: false }));
+vi.mock('@whombat/client/home-box-app/fake', async (load) => {
+  const fake = await load<typeof import('@whombat/client/home-box-app/fake')>();
+  return {
+    ...fake,
+    fakeWhombatHomeCall: (...args: Parameters<typeof fake.fakeWhombatHomeCall>) => {
+      const answer = fake.fakeWhombatHomeCall(...args);
+      if (!world.noneWorks || args[1] !== 'ha.candidates' || !answer.ok) return answer;
+      const { candidates } = answer.output as { candidates: { test: { state: string } }[] };
+      return { ok: true, output: { candidates: candidates.filter((c) => c.test.state !== 'works') } };
+    },
+  };
+});
+
 function services(as: 'owner' | 'admin' | 'member', migration: FakeMigrationScenario): AppServices {
   localStorage.setItem(HOME_MIGRATION_FIXTURE_KEY, migration);
   return createAppServices({
@@ -33,6 +49,7 @@ function services(as: 'owner' | 'admin' | 'member', migration: FakeMigrationScen
 }
 
 afterEach(() => {
+  world.noneWorks = false;
   localStorage.removeItem(HOME_MIGRATION_FIXTURE_KEY);
   localStorage.removeItem('whombat:fixture-home-api');
 });
@@ -50,10 +67,15 @@ function renderIn(app: AppServices, ui: ReactNode, at = '/') {
   );
 }
 
-function InHomeBox({ children }: { children: ReactNode }) {
+/**
+ * The page in the made-up Home box. `opening`: its session is still opening as the page first draws, and opens when
+ * the test calls what it is handed.
+ */
+function InHomeBox({ children, opening }: { children: ReactNode; opening?: (open: () => void) => void }) {
   const hub = useHomeHub();
   const entry = useHomeBoxEntries(hub)[0];
-  const connection = hub && entry ? hub.connection(entry.box) : null;
+  const open = hub && entry ? hub.connection(entry.box) : null;
+  const [connection] = useState(() => (open && opening ? stillOpening(open, opening) : open));
   const client = useHomeBoxQueryClient(entry?.box ?? '');
   if (!hub || !entry || !connection) return null;
   return (
@@ -61,6 +83,35 @@ function InHomeBox({ children }: { children: ReactNode }) {
       {children}
     </HomeBoxProvider>
   );
+}
+
+/** A session that says it is still opening until `opening`'s function is called. */
+function stillOpening(connection: HomeConnection, opening: (open: () => void) => void): HomeConnection {
+  let open = false;
+  // One answer while it opens, as a store's snapshot must be.
+  const connecting = { phase: 'connecting' } as const;
+  const heard = new Set<() => void>();
+  opening(() => {
+    open = true;
+    for (const listener of heard) listener();
+  });
+  return new Proxy(connection, {
+    get(target, key) {
+      if (key === 'state') return () => (open ? target.state() : connecting);
+      if (key === 'session') return () => (open ? target.session() : null);
+      if (key === 'subscribe')
+        return (listener: () => void) => {
+          heard.add(listener);
+          const off = target.subscribe(listener);
+          return () => {
+            heard.delete(listener);
+            off();
+          };
+        };
+      const value = Reflect.get(target, key);
+      return typeof value === 'function' ? value.bind(target) : value;
+    },
+  });
 }
 
 const page = (as: 'owner' | 'admin' | 'member', migration: FakeMigrationScenario, at = '/') =>
@@ -128,6 +179,20 @@ describe('Connect and Bring in', () => {
     await found('[data-home-migrate-step="take_over"]');
   });
 
+  it('lists the Home Assistants none of which can be used, with Test again, the address and no Continue', async () => {
+    world.noneWorks = true;
+    page('owner', 'not_started');
+    await found('[data-home-migrate-step="connect"]');
+    const cant = await found('[data-home-migrate-ha-state="cant_use"]');
+    // Each says why; none can be chosen, and nothing goes on from here.
+    expect(cant.textContent).toContain(W.connect.notAdmin.split('{')[0]);
+    expect(document.querySelector('[data-home-migrate-ha-state="works"]')).toBeNull();
+    expect(shown(W.connect.leadCant)).toBe(true);
+    await found('[data-home-migrate-test-again]');
+    await found('[data-home-migrate-manual]');
+    expect(document.querySelector('[data-home-migrate-primary="connect"]')).toBeNull();
+  });
+
   it('moves a guessed device to another room, and says who moved it', async () => {
     const user = userEvent.setup();
     page('owner', 'shadow', '/?step=brought_in');
@@ -162,6 +227,34 @@ describe('Connect and Bring in', () => {
     await user.click(await enabled('[data-home-migrate-primary="connect"]'));
     await waitFor(() => expect(shown(W.manual.badUrl)).toBe(true));
     expect(document.querySelector('[data-home-migrate-ha-url]')?.getAttribute('aria-invalid')).toBe('true');
+  });
+
+  it('shows no member or old-box page while the session opens', async () => {
+    // Every page the move draws until Take over shows, while its session opens a moment after the page.
+    const pages = new Set<string>();
+    const look = () => {
+      for (const el of document.querySelectorAll('[data-home-migrate-page]'))
+        pages.add(el.getAttribute('data-home-migrate-page') ?? '');
+    };
+    const watch = new MutationObserver(look);
+    watch.observe(document.body, { childList: true, subtree: true, attributes: true });
+    let opens: (() => void) | null = null;
+    try {
+      renderIn(
+        services('owner', 'shadow'),
+        <InHomeBox opening={(open) => (opens = open)}>
+          <HomeMigratePage />
+        </InHomeBox>,
+      );
+      await found('[data-home-migrate-page="reading"]');
+      look();
+      act(() => opens?.());
+      await found('[data-home-migrate-step="take_over"]');
+    } finally {
+      watch.disconnect();
+    }
+    expect(pages.has('member')).toBe(false);
+    expect(pages.has('old')).toBe(false);
   });
 
   it('tells a member the move is an owner’s or admin’s', async () => {
@@ -204,6 +297,47 @@ describe('Take over', () => {
     page('admin', 'shadow');
     await found('[data-home-migrate-owner-only]');
     expect(document.querySelector('[data-home-migrate-primary="take-over"]')).toBeNull();
+  });
+
+  it('gives an admin the owner’s line instead of Try again on a room that needs a look', async () => {
+    page('admin', 'taking_over');
+    await found('[data-home-migrate-take-show="look"]');
+    await found('[data-home-migrate-owner-only]');
+    expect(document.querySelector('[data-home-migrate-retry]')).toBeNull();
+    expect(document.querySelector('[data-home-migrate-primary="take-over"]')).toBeNull();
+  });
+
+  it('takes a room handed back over again with Take over the rest', async () => {
+    const user = userEvent.setup();
+    page('owner', 'done');
+    await found('[data-home-migrate-step="runs"]');
+    const back = await enabled('[data-home-migrate-hand-back]');
+    const key = back.getAttribute('data-home-migrate-hand-back') as string;
+    await user.click(back);
+    const rest = await found('[data-home-migrate-card="rest"]');
+    expect(rest.textContent).toContain(W.takeOver.notHomes(1));
+    await user.click(await enabled('[data-home-migrate-take-rest]'));
+    // It goes over again, and Home runs it all once more.
+    await waitFor(
+      () =>
+        expect(
+          document
+            .querySelector(`[data-home-migrate-step="runs"] [data-home-migrate-take="${key}"]`)
+            ?.getAttribute('data-home-migrate-take-show'),
+        ).toBe('runs'),
+      { timeout: 10_000 },
+    );
+    expect(document.querySelector('[data-home-migrate-card="rest"]')).toBeNull();
+  });
+
+  it('gives an admin who handed a room back the owner’s line, not Take over the rest', async () => {
+    const user = userEvent.setup();
+    page('admin', 'done');
+    await found('[data-home-migrate-step="runs"]');
+    await user.click(await enabled('[data-home-migrate-hand-back]'));
+    const rest = await found('[data-home-migrate-card="rest"]');
+    expect(rest.querySelector('[data-home-migrate-owner-only]')).not.toBeNull();
+    expect(document.querySelector('[data-home-migrate-take-rest]')).toBeNull();
   });
 
   it('hands a room back, then hands everything back after asking once', async () => {
@@ -283,6 +417,34 @@ describe('Rooms and Settings', () => {
     const card = await found('[data-home-migrate-card="reads"]');
     expect(card.textContent).toContain(W.card.reads);
     expect(card.querySelector('[data-home-migrate-card-open]')?.textContent).toBe(W.goOn);
+  });
+
+  it('keeps the person’s Whombats open while the card asks them, before the move starts', async () => {
+    let held = 0;
+    const counted = new WeakSet<object>();
+    function Count() {
+      const hub = useHomeHub();
+      if (hub && !counted.has(hub)) {
+        counted.add(hub);
+        const hold = hub.holdWhombats.bind(hub);
+        hub.holdWhombats = () => {
+          held++;
+          hold();
+        };
+      }
+      return null;
+    }
+    renderIn(
+      services('owner', 'not_started'),
+      <>
+        <Count />
+        <InHomeBox>
+          <Card />
+        </InHomeBox>
+      </>,
+    );
+    await found('[data-home-migrate-card="start"]');
+    expect(held).toBeGreaterThan(0);
   });
 
   it('gives a member the card without its button', async () => {

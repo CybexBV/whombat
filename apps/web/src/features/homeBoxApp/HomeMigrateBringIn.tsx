@@ -246,6 +246,7 @@ export function BroughtInScreen({ ctx }: { ctx: MoveCtx }) {
       return d ? homeWhereFrom(d, o.locale) : null;
     },
     before: (item) => before[item] ?? null,
+    state: mig.state,
   });
   const fav = favourites ? homeMoveFavouritesLine(favourites.before, favourites.after, o) : null;
   const rooms = useMemo(
@@ -317,11 +318,12 @@ export function BroughtInScreen({ ctx }: { ctx: MoveCtx }) {
             </>
           ) : null}
         </Card>
-        <Quiet icon={Eye}>{view.quiet}</Quiet>
+        {view.quiet ? <Quiet icon={Eye}>{view.quiet}</Quiet> : null}
       </div>
       <Foot
         ctx={ctx}
-        back={() => ctx.go({ step: 'bring_in' })}
+        // Back is the step before, Connect, as on the phone: Bring in's first page would only read again.
+        back={() => ctx.go({ step: 'connect' })}
         primary={
           <Primary busy={set.isPending} onClick={next} testid="brought-in">
             {w.continue}
@@ -350,7 +352,9 @@ function Guess({
   const { here, w } = ctx;
   const id = useId();
   const [open, setOpen] = useState(false);
-  const [to, setTo] = useState(g.room ?? '');
+  const [picked, setTo] = useState(g.room ?? '');
+  // A device in no room: the picker shows the first room, and Move goes there unless another is picked.
+  const to = picked || (rooms[0]?.rooms[0]?.id ?? '');
   const place = useHomeDevicePlace(here.app);
   const check = useHomeReviewCheck(here.app);
   const sm = cx(m.btn, m.sm);

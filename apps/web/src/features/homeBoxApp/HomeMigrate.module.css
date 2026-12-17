@@ -978,6 +978,22 @@
   font-size: 14px;
 }
 
+/* Home runs it, for an admin: in place of Take over the rest, that control is the owner's. */
+.endrow .note.owner {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  color: var(--ink2);
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.endrow .note.owner svg {
+  flex: none;
+  color: var(--mut);
+}
+
 /* What still needs Home Assistant: one row a thing, its reason, at most one action; the AI's suggestions in place. */
 
 .sr {

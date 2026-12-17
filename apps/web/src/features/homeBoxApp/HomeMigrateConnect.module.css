@@ -36,7 +36,9 @@
 }
 
 .pk[aria-disabled="true"] .nm,
-.pk[aria-disabled="true"] .halogo {
+.pk[aria-disabled="true"] .halogo,
+.pk.off .nm,
+.pk.off .halogo {
   opacity: 0.6;
 }
 

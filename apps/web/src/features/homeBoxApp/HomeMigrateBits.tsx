@@ -12,7 +12,6 @@ import type {
   HomeMoveWords,
   Migration,
 } from '@whombat/client/home-box-app';
-import type { HomeMigrateWhombat } from '@whombat/client/home-box-app/react';
 import {
   Cable,
   Check,
@@ -32,7 +31,7 @@ import {
   TriangleAlert,
   Zap,
 } from 'lucide-react';
-import { type ReactNode, useEffect, useRef, useSyncExternalStore } from 'react';
+import { type ReactNode, useEffect, useRef } from 'react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import type { HomeBoxHere } from './context';
@@ -60,25 +59,7 @@ export interface MoveCtx {
   fail: (error: unknown) => void;
 }
 
-/** How often a page asks the app to keep its sessions with the person's Whombats open while it reads through them. */
-const HOLD_WHOMBATS_MS = 20_000;
-
-/** The person's Whombats that answer the move's own calls, kept open while a page needs them. */
-export function useMoveWhombats(
-  here: HomeBoxHere,
-  enabled = true,
-): { whombats: readonly HomeMigrateWhombat[]; looking: boolean } {
-  const hub = here.hub;
-  const whombats = useSyncExternalStore(hub.subscribe, hub.haWhombats, hub.haWhombats);
-  const looking = useSyncExternalStore(hub.subscribe, hub.haLooking, hub.haLooking);
-  useEffect(() => {
-    if (!enabled) return;
-    hub.holdWhombats();
-    const timer = setInterval(() => hub.holdWhombats(), HOLD_WHOMBATS_MS);
-    return () => clearInterval(timer);
-  }, [hub, enabled]);
-  return { whombats, looking };
-}
+export { useMoveWhombats } from './moveWhombats';
 
 /** The Home Assistant mark, in its maker's blue. */
 export function HaMark({ size }: { size: number }) {
