@@ -2856,8 +2856,16 @@ assistant tools (FIN-3100…3111).
   unless the owner picked the part themselves. Any paper of a person's income tax (its return, or an approval, receipt,
   assessment, log or mail about it) is a person's own (`private_person`): it keeps no facts, page text or numbers, goes
   only in an eenmanszaak and never waits for AI; named another paper of that income tax it stays theirs, called a
-  letter it no longer goes with income tax and is read again. Making a file private keeps the mark its reader found;
-  only the owner's own mark (`private_person` at `owner`) leaves every business open.
+  letter it no longer goes with income tax and is read again. Words of a person's income tax decide over VAT named
+  only by a label or in passing (an eenmanszaak's “Btw-nummer”); a VAT return's own form (its boxes) stays a VAT return
+  unless it also names an income tax return, and a paper about both goes with income tax. Once a file is a person's own
+  (the owner says it is income tax or a paper of it, or makes it private; AI or a later read finds it), Finance clears
+  what was read in one place (`forgetPersonalRead`): its page text unless a dossier of the same original reads it (the
+  original is then marked unread, so a later dossier reads it again), its numbers but whether a citizen service number
+  was in it, its facts, AI's explanation, its place in a filing, the owner's marks on findings that rested on it, and
+  any AI reading still waiting or running. The original stays in the archive; put back in a business, the file is read
+  again from it. Making a file private keeps the mark its reader found; only the owner's own mark (`private_person` at
+  `owner`) leaves every business open.
 - **A ZIP's review.** Read once in the background, centrally (`reviewZipOnDisk`): an encrypted, nested, linked,
   overlapping or absolute entry, too many entries, too many bytes or a compression ratio past
   `FINANCE_ACCOUNTANT_ZIP_MAX_RATIO` refuses it or the entry. The folders are the files' own: a single wrapper folder
@@ -2907,8 +2915,13 @@ assistant tools (FIN-3100…3111).
   nor is an annual accounts year's adoption asked for (otherwise it is, whenever the year has current full accounts, also
   when the published accounts' filed version leads) (its closing is still compared with the opening). A refusal
   later than every acceptance of the return still counts when a correction is in the filing. The VAT boxes are mapped from the concepts' labels
-  (`ACCOUNTANT_VAT_BOXES_INFERRED`), so the screens show them as to check. The EU sales list and dividend payments in the
-  ledger are not compared. Only the accountant's figures in the books' currency are compared, shown in a finding or used by a press,
+  (`ACCOUNTANT_VAT_BOXES_INFERRED`), so the screens show them as to check. A dividend tax return's tax is compared in whole cents with the
+  business's outgoing bank lines to the tax office's dividend tax accounts whose return number names that month, booked
+  or not (an exempt return expects none): once the payment was due (one calendar month after the made-available day) and
+  the business's bank accounts cover that window without gaps, none found is `dividend_tax_unpaid`, another sum
+  `dividend_tax_paid_differs` (with the lines, `bankLineIds`); neither offers a press, and apps below
+  `FINANCE_ACCOUNTANT_DIVIDEND_MINOR` get neither. The EU sales list and the dividend paid to shareholders (the chart
+  has no dividend account) are not compared. Only the accountant's figures in the books' currency are compared, shown in a finding or used by a press,
   and a press reads them again that way. A difference is the books' figure minus the accountant's, as in With your accountant.
 - **Findings and presses.** Each open finding is a To do row of kind `accountant` (key `a:<business>:<finding>`, only for
   apps from `FINANCE_ACCOUNTANT_MINOR`; it counts in To do's totals but stays out of a VAT period's review and the

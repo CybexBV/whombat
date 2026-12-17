@@ -47,7 +47,9 @@ books and never pays, files or writes anywhere else.
   differences in To do, each with at most one button the owner presses. It books, files and changes nothing by itself.
   The VAT boxes it reads from a return are marked “to check”. A file that names another business’s numbers waits in
   none until the owner places it. Papers of the owner’s own income tax keep nothing read and go only in an
-  eenmanszaak; AI reads none of them.
+  eenmanszaak; AI reads none of them, and Finance forgets what it read of a file once it turns out to be one.
+  A dividend tax return is checked against the dividend tax paid from the bank for its month (the dividend paid to
+  shareholders isn’t compared).
 - To do also lists tax, KVK and handover dates and sales invoices past their due date. Finance’s figures never go into
   your memory notes.
 - Questions with one answer for many come as one card in To do: a business’s receipts, a party’s payments, and a
