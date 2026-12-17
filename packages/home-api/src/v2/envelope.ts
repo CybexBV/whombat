@@ -186,7 +186,7 @@ export function readCall(
     const at = sceneMediaInputAt(call, parsed.data);
     if (at !== null) return { ok: false, error: { code: 'invalid_input', paths: [at] } };
   }
-  // Below 2.42 nobody saw what a water zone's feedback measures, so none may come in.
+  // Below 2.43 nobody saw what a water zone's feedback measures, so none may come in.
   if (agreedMinor < HOME_WATER_FLOW_MINOR) {
     const at = waterFlowInputAt(call, parsed.data);
     if (at !== null) return { ok: false, error: { code: 'invalid_input', paths: [at] } };

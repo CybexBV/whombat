@@ -43,7 +43,7 @@ export function createDemoMedia(box: {
   changed(what: 'devices' | 'rules' | 'migration'): void;
 }) {
   const players = createPlayers(box.now);
-  // A scene's player steps (2.39), kept as the scenes save them, reviewed and granted as a rule's.
+  // A scene's player steps (2.40), kept as the scenes save them, reviewed and granted as a rule's.
   const keptScenes = new Map<string, FakeSceneKept>();
   const reviews = createReviews(players, { ...box, sceneSteps: (id) => keptScenes.get(id) });
   const scenes = createSceneMedia(players, reviews, keptScenes, () => box.pause());
@@ -91,7 +91,7 @@ export function createDemoMedia(box: {
     refresh: reviews.refresh,
     resetImport: maintenance.reset,
     room: (player: string) => players.get(player)?.room,
-    /** The scenes' player steps (2.39), for the scenes of `createFakeHomeRules` (`sceneMedia`). */
+    /** The scenes' player steps (2.40), for the scenes of `createFakeHomeRules` (`sceneMedia`). */
     scenes,
   };
 }

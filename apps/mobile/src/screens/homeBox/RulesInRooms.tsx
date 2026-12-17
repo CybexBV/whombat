@@ -20,7 +20,7 @@ import type { RuleRow } from './rulesTypes';
 
 /**
  * A room's scenes, or the whole home's (`room: null`), as the card under the tiles. The room's page brings its scene
- * buttons along (`scenes`); otherwise they are read. From 2.39 the scenes' rows are read too, so a button with player
+ * buttons along (`scenes`); otherwise they are read. From 2.40 the scenes' rows are read too, so a button with player
  * steps says so and its press asks with the steps it shows. Edit with the assistant asks about these scenes.
  */
 export function HomeScenesHere({

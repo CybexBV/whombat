@@ -349,7 +349,7 @@ the combined installer with `--keep-guests`.
   as home. Accepting an alert for delivery doesn't mean it reached the phone. A reply can expire.
 - Home shows camera events under **Around the house**. A doorbell ring doesn't give picture access. The owner
   chooses a person, a camera and a time limit in Settings → **Camera access**. A snapshot needs that person's
-  permission and the home network or the box's own Link. From Home 2.40, a camera that
+  permission and the home network or the box's own Link. From Home 2.41, a camera that
   offers live view can show it in the app on the home network with a stream grant. A snapshot grant alone
   won’t open live view. A shared screen can’t show either picture.
 - **Climate, water and charging** on Home runs on simulated equipment. The owner can try a draft,
@@ -357,7 +357,7 @@ the combined installer with `--keep-guests`.
   Members see idle watering zones by name. Their controls disappear when the grant ends or the setup
   changes. The box checks the grant again on use. Anyone can stop all watering. Reviewing a charging request
   doesn't make a payment or start a charger.
-  From Home 2.42 the owner can choose what a watering zone's switch measures. Choose water flow for
+  From Home 2.43 the owner can choose what a watering zone's switch measures. Choose water flow for
   a flow switch and valve position for a switch that detects an open valve. On a pumped supply the
   rehearsal checks the valve before it starts the pump and looks for flow afterwards.
 - **Alarm** is a disconnected rehearsal. A lock or gate request is recorded and held back. No alarm request
@@ -368,7 +368,7 @@ the combined installer with `--keep-guests`.
 - On Home, open **Players and screens** to see what the player can do. If a press gets no answer, check the
   equipment before pressing again. The app won't repeat it. Owners and admins can review a routine's player
   actions, grant them for a chosen time on the home network or the box's own Link, and revoke them anywhere.
-  From Home 2.39, a scene can have player actions too. Review and grant those for the scene itself. A
+  From Home 2.40, a scene can have player actions too. Review and grant those for the scene itself. A
   room scene can use only players in that room. A shared screen can still set the lights, but it skips
   player actions. Check each result before trying again.
 - From Home 2.37 **Automations** shows when a routine would send too many commands together.

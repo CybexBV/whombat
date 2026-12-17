@@ -5,7 +5,7 @@
  * one is cancelled); a member at home gets only the zone controls their own grant opens now, beside every configured
  * zone by its saved name; the owner gets no running control while the rehearsal is off and a review instead; a lost
  * control is asked again only on Ask again, with the same request; a withheld payment request can only be cancelled;
- * Home's card lists the three families. From 2.42 the owner says whether a zone's feedback is the valve's position or a
+ * Home's card lists the three families. From 2.43 the owner says whether a zone's feedback is the valve's position or a
  * flow switch, each choice with its words; below it a flow switch can't be edited. Dutch too. Words come from the catalog, so these check facts (buttons, what was
  * sent), not sentences.
  */
@@ -395,12 +395,12 @@ describe.each<Theme>(['light', 'dark'])('climate, water and charging on the phon
     }
   });
 
-  it('lets the owner say a zone’s feedback is a flow switch from 2.42, each choice with its own words', async () => {
+  it('lets the owner say a zone’s feedback is a flow switch from 2.43, each choice with its own words', async () => {
     const { app, sent } = homeBox('off', { zones: [FLOW_BEDS] });
     const screen = await draw(
       theme,
       <HomeWorkflows
-        place={placeOf(app, { role: 'owner', minor: 42 })}
+        place={placeOf(app, { role: 'owner', minor: 43 })}
         o={O}
         kind="water"
         onKind={() => {}}
@@ -437,12 +437,12 @@ describe.each<Theme>(['light', 'dark'])('climate, water and charging on the phon
     }
   });
 
-  it('never offers a zone measured by flow to a form below 2.42, so it can’t be saved as a position', async () => {
+  it('never offers a zone measured by flow to a form below 2.43, so it can’t be saved as a position', async () => {
     const { app, sent } = homeBox('off', { zones: [FLOW_BEDS] });
     const screen = await draw(
       theme,
       <HomeWorkflows
-        place={placeOf(app, { role: 'owner', minor: 41 })}
+        place={placeOf(app, { role: 'owner', minor: 42 })}
         o={O}
         kind="water"
         onKind={() => {}}

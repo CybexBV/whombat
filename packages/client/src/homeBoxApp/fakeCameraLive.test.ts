@@ -1,5 +1,5 @@
 /**
- * The made-up Home box's live view (Home API 2.40) keeps to the contract, driven by the apps' own state machine: whole,
+ * The made-up Home box's live view (Home API 2.41) keeps to the contract, driven by the apps' own state machine: whole,
  * different JPEG frames in 32 KiB pages within each quality's size, each matching its SHA-256; a view only for its own
  * session, on the home network, with the person's own stream grant; its time, its idle end, a frame's hold, one read at
  * a time, the budget and four views a session. Each fault ends as the apps must take it. Every picture is invented.

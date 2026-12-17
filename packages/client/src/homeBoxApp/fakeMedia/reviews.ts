@@ -20,7 +20,7 @@ type Lookup = {
   now(): string;
   rule(id: string): RuleBody | undefined;
   scene(id: string): boolean;
-  /** From 2.39: a scene's room, how many values it sets and its player steps, as the scenes keep them. */
+  /** From 2.40: a scene's room, how many values it sets and its player steps, as the scenes keep them. */
   sceneSteps?(
     id: string,
   ): { room: string | null; sets: number; steps: readonly SceneMediaStep[] } | undefined;

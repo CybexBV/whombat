@@ -226,11 +226,11 @@ describe('scenes', () => {
     expect(!twice.ok && twice.problems.at(-1)?.why).toBe('twice');
   });
 
-  // From 2.39 a scene may hold player steps: an edit keeps them exactly, whatever else it changes.
+  // From 2.40 a scene may hold player steps: an edit keeps them exactly, whatever else it changes.
   it('keeps a scene’s player steps when it is renamed', () => {
     const form = homeSceneFormOf(FILM_NIGHT_SCENE as never, null);
     expect(form.media?.length).toBe(FILM_NIGHT_STEPS.length);
-    const input = homeSceneInput({ ...form, name: 'Cinema' }, { minor: 39 });
+    const input = homeSceneInput({ ...form, name: 'Cinema' }, { minor: 40 });
     if (!input.ok) throw new Error('form refused');
     expect(input.input.name).toBe('Cinema');
     expect(input.input.media).toEqual(FILM_NIGHT_STEPS);
@@ -239,28 +239,28 @@ describe('scenes', () => {
 
   it('takes a scene of player steps only, and still asks for something to do', () => {
     const radio = homeSceneFormOf(MORNING_RADIO_SCENE as never, null);
-    const input = homeSceneInput(radio, { minor: 39 });
+    const input = homeSceneInput(radio, { minor: 40 });
     expect(input.ok && input.input.sets).toEqual([]);
     expect(input.ok && input.input.media?.length).toBe(2);
-    const empty = homeSceneInput({ ...radio, media: [] }, { minor: 39 });
+    const empty = homeSceneInput({ ...radio, media: [] }, { minor: 40 });
     expect(!empty.ok && empty.problems.map((p) => p.why)).toEqual(['need_do']);
     // A scene without steps sends no `media` at all.
     const lamp = homeSceneInput(
       { name: 'Lamp', room: null, sets: FILM_NIGHT_SCENE.sets as never },
-      { minor: 39 },
+      { minor: 40 },
     );
     expect(lamp.ok && 'media' in lamp.input).toBe(false);
   });
 
-  it('refuses player steps for a Home box below 2.39, and a step pinned to another room', () => {
+  it('refuses player steps for a Home box below 2.40, and a step pinned to another room', () => {
     const form = {
       ...homeSceneFormOf(null, 'attic'),
       name: 'Film',
       media: homeSceneMediaFormOf(FILM_NIGHT_STEPS as never),
     };
-    const older = homeSceneInput(form, { minor: 38 });
+    const older = homeSceneInput(form, { minor: 39 });
     expect(!older.ok && older.problems).toEqual([{ at: 'media', why: 'newer_home', media: 'newer_home' }]);
-    const den = homeSceneInput({ ...form, room: 'den' }, { minor: 39 });
+    const den = homeSceneInput({ ...form, room: 'den' }, { minor: 40 });
     expect(!den.ok && den.problems[0]).toMatchObject({ at: 'media.0', media: 'wrong_room' });
     expect(!den.ok && homeFormProblemText(den.problems[0] as never, w)).toBeTruthy();
   });

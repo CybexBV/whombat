@@ -6,7 +6,7 @@
  * controls their own grant opens now, beside every configured zone by its saved name; the owner gets running controls
  * only while the rehearsal runs, picks a length in a sheet, and a lost answer is asked again only when they press Ask
  * again, with the same request; a withheld payment request can only be cancelled; Home's card lists the three families.
- * From 2.42 the owner says whether a zone's feedback is the valve's position or a flow switch, with words for each.
+ * From 2.43 the owner says whether a zone's feedback is the valve's position or a flow switch, with words for each.
  */
 import { QueryClientProvider } from '@tanstack/react-query';
 import { createMemoryHistory, createRootRoute, createRouter, RouterProvider } from '@tanstack/react-router';
@@ -314,11 +314,11 @@ describe('climate, water and charging on the web', () => {
     expect(screen.getByRole('heading', { name: W.setup.title })).toBeTruthy();
   });
 
-  it('lets the owner say a zone’s feedback is a flow switch from 2.42, each choice with its own words', async () => {
+  it('lets the owner say a zone’s feedback is a flow switch from 2.43, each choice with its own words', async () => {
     const { app, sent } = homeBox('off', { zones: [FLOW_BEDS] });
     show(
       <HomeWorkflows
-        place={placeOf(app, { role: 'owner', minor: 42 })}
+        place={placeOf(app, { role: 'owner', minor: 43 })}
         o={O}
         kind="water"
         onKind={() => {}}
@@ -355,11 +355,11 @@ describe('climate, water and charging on the web', () => {
     });
   });
 
-  it('never offers a zone measured by flow to a form below 2.42, so it can’t be saved as a position', async () => {
+  it('never offers a zone measured by flow to a form below 2.43, so it can’t be saved as a position', async () => {
     const { app, sent } = homeBox('off', { zones: [FLOW_BEDS] });
     show(
       <HomeWorkflows
-        place={placeOf(app, { role: 'owner', minor: 41 })}
+        place={placeOf(app, { role: 'owner', minor: 42 })}
         o={O}
         kind="water"
         onKind={() => {}}

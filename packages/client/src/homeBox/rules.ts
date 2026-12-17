@@ -32,7 +32,7 @@ import { homeInSeason, homeMonthAt, homeMonths, homeWholeDay } from './lightStep
 import { homeMediaSceneWords, homeSceneMediaMissed, type SceneMediaOutcome } from './mediaScene';
 import { type HomeViewOptions, homeClock, homeDayKey } from './when';
 
-// A scene's player steps (2.39) are read beside its buttons, editor and press, through the same entry.
+// A scene's player steps (2.40) are read beside its buttons, editor and press, through the same entry.
 export * from './mediaScene';
 // A rule's burst (2.37) is read beside its row and page, through the same entry as every other rule view.
 export * from './ruleBurst';
@@ -1088,7 +1088,7 @@ export function homeRuleSettingsLine(
 export interface HomeSceneOutcome {
   outcome: 'confirmed' | 'on_its_way' | 'partly';
   values: { value: string; outcome: 'confirmed' | 'on_its_way' | 'not_confirmed' | 'refused' }[];
-  /** From 2.39: how each player step went, in order (`scenes.apply`'s `media`). */
+  /** From 2.40: how each player step went, in order (`scenes.apply`'s `media`). */
   media?: readonly Pick<SceneMediaOutcome, 'index' | 'player' | 'status' | 'why' | 'uncertain'>[];
 }
 
@@ -1105,7 +1105,7 @@ export const HOME_SCENE_SET_MS = 5_000;
 /**
  * The line under a room's scene buttons after a press, and the note a dashboard's scene button leaves. A press that
  * went partly says what the Home box didn't set (it refused or left out those values) apart from what didn't report
- * back, by name, and one where nothing was set says so. From 2.39 it says which players' steps didn't go and which may
+ * back, by name, and one where nothing was set says so. From 2.40 it says which players' steps didn't go and which may
  * have acted, by name, with the reason they share when it is one a person can act on (they ask first, they wait for
  * approval, they aren't connected, control is off). `nameOf` names a value (else its device's name) and, where
  * `player` doesn't, a player by its key; `most` names at most that many of each, the rest counted.

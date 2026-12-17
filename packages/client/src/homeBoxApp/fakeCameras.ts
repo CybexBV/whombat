@@ -29,7 +29,7 @@ export function isCameraCall(call: HomeCallName): call is CameraCallName {
   return Object.hasOwn(CAMERA_CALL_SPECS, call);
 }
 
-/** Live view (2.40) is a call of its own: it answers later, once the camera took a picture. */
+/** Live view (2.41) is a call of its own: it answers later, once the camera took a picture. */
 export function isCameraLiveCall(call: HomeCallName): call is 'cameras.live' {
   return call === 'cameras.live';
 }

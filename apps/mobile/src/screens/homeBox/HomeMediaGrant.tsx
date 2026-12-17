@@ -4,7 +4,7 @@
  * the grant an owner or admin gives it. A grant names the review the person read: when the steps changed since, Home
  * refuses it and the review is read again, never granted in its place. How long it lasts is the person's own choice;
  * nothing is chosen for them. Granting works on the home network or the box's own Link; revoking works from anywhere.
- * Each press is sent once; an answer that never came is said as unknown and the review is read again. From 2.39 a
+ * Each press is sent once; an answer that never came is said as unknown and the review is read again. From 2.40 a
  * scene's player steps are reviewed and granted the same way (`{ scene }`), from the scene's editor.
  */
 import { type HomeViewOptions, homeMediaNames, homeMediaWords } from '@whombat/client/home-box';
@@ -89,7 +89,7 @@ export function HomeRuleMedia({
 
 /**
  * A scene's player and screen steps as the Home box reviews them now, with the grant an owner or admin gives them
- * (2.39), under the scene's editor once it is saved. Mount it keyed by the Home box, the person and the scene.
+ * (2.40), under the scene's editor once it is saved. Mount it keyed by the Home box, the person and the scene.
  */
 export function HomeSceneMediaReview({
   rules,
@@ -149,7 +149,7 @@ export function HomeMediaReviewCard({
   const w = useMemo(() => homeMediaWords(o.locale), [o.locale]);
   const read = useHomeMediaReview(app, subject, true);
   const change = useHomeMediaGrant(app, { box, subject, session });
-  // An automation's review, or from 2.39 a scene's, whose player steps follow its values.
+  // An automation's review, or from 2.40 a scene's, whose player steps follow its values.
   const about = homeMediaReviewSubjectWords(subject, o);
   const [days, setDays] = useState<HomeMediaGrantDays | undefined>(undefined);
   const [revoking, setRevoking] = useState(false);

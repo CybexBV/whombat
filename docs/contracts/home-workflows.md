@@ -12,7 +12,7 @@ switch live effects on or move money. The code is in `@whombat/home-api/v2`, wit
   `workflows.grants` (`v2/workflows-controls.ts`), `workflows.payments` (`v2/workflows-payments.ts`).
 - Roles, routes and what an app offers (`v2/workflows-calls.ts`), and examples in a made-up home
   (`v2/workflows-examples.ts`).
-- From 2.42, a water zone whose feedback is a flow switch and what an older app may do with it
+- From 2.43, a water zone whose feedback is a flow switch and what an older app may do with it
   (`v2/workflows-water-flow.ts`, “Flow switches” below).
 
 Refusals are answers of the calls, so 2.33 adds no error code and no live message. Below 2.33 the five calls are
@@ -138,11 +138,11 @@ and no amount. Home has no payment connection (`connection: 'none'`). The owner 
 `settled_outside_home` or `cancelled`; a withheld one can only be cancelled (`paymentCloseCheck`). Closing sends
 nothing anywhere. Refusals: `route`, `stale`, `unknown_request`, `already_closed`, `withheld`, `ledger_unreadable`.
 
-## Flow switches (2.42)
+## Flow switches (2.43)
 
-From Home API 2.42 (`HOME_WATER_FLOW_MINOR`) a water zone's own feedback says what it measures. Left out, it is the
+From Home API 2.43 (`HOME_WATER_FLOW_MINOR`) a water zone's own feedback says what it measures. Left out, it is the
 valve's position, as before. `feedback.measures: 'flow'` says it is a flow switch, which sees water only once it flows.
-2.42 adds no call, error code or live message; it adds this one optional word to a zone's `feedback`.
+2.43 adds no call, error code or live message; it adds this one optional word to a zone's `feedback`.
 
 - Only `flow` is written. A position is said by leaving `measures` out, so a setup that never names it keeps its digest
   (`measures: 'position'` is refused).
@@ -158,7 +158,7 @@ An app offers the choice in the zone's feedback, each option with a line on what
 
 ### Older apps
 
-An app below 2.42 would show a flow switch as a position switch and could save it back as one, which never proves a
+An app below 2.43 would show a flow switch as a position switch and could save it back as one, which never proves a
 start with a pump. So it may not edit a water setup that holds one:
 
 - It can't send `measures` (`waterFlowInputAt`): `readCall` answers `invalid_input` at `put.item.feedback.measures`.
@@ -168,11 +168,11 @@ start with a pump. So it may not edit a water setup that holds one:
 - No `read` page that holds such a zone reaches it (`waterFlowAnswerRefusal`, the last check of an answer).
 - Status, inputs, controls, grants and stopping all watering carry no `measures` and work as before.
 
-An app at 2.42 talking to an older Home box offers no choice and edits no zone that holds the word
+An app at 2.43 talking to an older Home box offers no choice and edits no zone that holds the word
 (`homeWorkflowItemEditable`).
 
 ## Older apps
 
 - Below 2.33 the five calls are `unknown_call`, and `workflowsView` offers nothing (`older`).
 - An older Home box answers none of them, whatever the app's minor, so an app shows nothing it can't change.
-- Below 2.42 an app can't edit a water setup that holds a flow switch (“Flow switches” above).
+- Below 2.43 an app can't edit a water setup that holds a flow switch (“Flow switches” above).

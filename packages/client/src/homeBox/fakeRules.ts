@@ -6,7 +6,7 @@
  * hands it back too, and pressing a scene sends each of its values as `control` does, so the pause holds and the rows
  * follow. Everything is relative to the fake's clock, so “Ran at 13:05” reads the same in every run of a test.
  *
- * From 2.39 a scene may also hold player steps: the scenes keep them here, and the made-up players (`sceneMedia`)
+ * From 2.40 a scene may also hold player steps: the scenes keep them here, and the made-up players (`sceneMedia`)
  * check, show and run them, so a press runs its values and then its steps, each within the scene's grant.
  */
 import {
@@ -137,7 +137,7 @@ export interface FakeHomeRulesOptions {
    */
   seeded?: boolean;
   /**
-   * The made-up players' side of scenes' player steps (2.39): it checks, shows and runs them. Read when first needed,
+   * The made-up players' side of scenes' player steps (2.40): it checks, shows and runs them. Read when first needed,
    * since the players are made after the scenes. Without it a scene keeps no player steps and a draft with some is
    * refused.
    */
@@ -389,7 +389,7 @@ function sceneSays(sets: SceneDraftInput['sets'], pages: Pages): string {
   return sentence(said).slice(0, 600);
 }
 
-/** A scene's sentence with its player steps (2.39) after its values. */
+/** A scene's sentence with its player steps (2.40) after its values. */
 function sceneMediaSays(said: string, steps: number): string {
   if (!steps) return said;
   const tail = steps === 1 ? 'one player step' : `${steps} player steps`;
@@ -609,7 +609,7 @@ export function createFakeHomeRules(options: FakeHomeRulesOptions): FakeHomeRule
         .map((r) => r.rule),
     });
   }
-  // Each scene's player steps (2.39), kept here and handed to the players' side once it is there.
+  // Each scene's player steps (2.40), kept here and handed to the players' side once it is there.
   const sceneSteps = new Map<string, SceneMediaStep[]>();
   for (const s of seeded && options.seedMediaScenes ? mediaSceneSeeds() : []) {
     const scene = id16('hs', s.key);
@@ -1353,7 +1353,7 @@ export function createFakeHomeRules(options: FakeHomeRulesOptions): FakeHomeRule
           const refusal = ruleEditRefusal(body, agreed, { major: 2, minor });
           if (refusal) return Promise.resolve(refuse(refusal));
         }
-        // An app below 2.39 never saw a scene's player steps, so it can't newly add a scene that has them.
+        // An app below 2.40 never saw a scene's player steps, so it can't newly add a scene that has them.
         const refusal = sceneMediaDraftRefusal(proposed ?? input, stored?.body, withSteps(), agreed, {
           major: 2,
           minor,

@@ -1,5 +1,5 @@
 /*
- * Cameras on Home and camera access in Settings (Home API 2.31 and 2.40), drawn as the household cards around them
+ * Cameras on Home and camera access in Settings (Home API 2.31 and 2.41), drawn as the household cards around them
  * (Household.module.css, docs/design-handoff/home-everywhere/home.css): the snapshot's and live view's frames inside the
  * reference's sheet, the owner's people as groups of rows, and the grant form's choices as the sheet's choice rows.
  * Tokens only.

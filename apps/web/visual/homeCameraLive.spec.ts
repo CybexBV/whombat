@@ -1,5 +1,5 @@
 /**
- * Live view of a camera on Home (Home API 2.40), drawn by the cameras harness (`/visual/homeCameras.html`, area `live`:
+ * Live view of a camera on Home (Home API 2.41), drawn by the cameras harness (`/visual/homeCameras.html`, area `live`:
  * Hearth Court, an invented home, over the made-up Home box's live view, whose frames are invented drawings) in light
  * and dark, English and Dutch, at 390 (a phone) and 1440 (a desktop), and at twice the text size at 390 and 320: Live
  * view with Snapshot under Gate bell's words, the live sheet drawing frames, stopped and watched again in the other

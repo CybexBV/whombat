@@ -1,7 +1,7 @@
 import { treeCatalogs } from '../tree';
 
 /**
- * The owner signs an online account in with its provider (Home API 2.41, `online.signIn`,
+ * The owner signs an online account in with its provider (Home API 2.42, `online.signIn`,
  * `docs/contracts/home-online-services.md`): a short code the owner types on the provider's own page, checked only when
  * the owner asks, at home on the home network. `{provider}` is the provider's name, `{label}` the owner's name for the
  * account.

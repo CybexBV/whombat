@@ -1454,9 +1454,9 @@ export const HOME_CALLS = {
     changes: 'devices',
     since: HOME_EQUIPMENT_MINOR,
   },
-  /** From 2.40, a person's own live camera view on the home network. */
+  /** From 2.41, a person's own live camera view on the home network. */
   ...CAMERA_LIVE_CALL_SPECS,
-  /** From 2.41, the owner's sign-in of an online account, on the home network only (`online-sign-in.ts`). */
+  /** From 2.42, the owner's sign-in of an online account, on the home network only (`online-sign-in.ts`). */
   ...ONLINE_SIGN_IN_CALL_SPECS,
 } as const satisfies Record<string, HomeCallSpec>;
 

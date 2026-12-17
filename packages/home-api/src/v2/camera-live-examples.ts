@@ -1,5 +1,5 @@
 /**
- * Examples of Home API 2.40 in the made-up home of `cameras-examples.ts` (Willow Lane, invented): Saar, on the home
+ * Examples of Home API 2.41 in the made-up home of `cameras-examples.ts` (Willow Lane, invented): Saar, on the home
  * network, watches the front door live in low quality for five minutes. Her row lists live view's own qualities, which
  * are not her stream's. The frames are invented bytes with a JPEG's first and last markers, not pictures: the first
  * 40,000 bytes in two pages, the second 1,200 bytes in one. `examples.ts` puts these with the rest.
@@ -14,7 +14,7 @@ export const CAMERA_LIVE_REFS = {
   otherSession: 'lv_YW5vdGhlci1zZXNzaW9uMg',
 } as const;
 
-/** What Saar sees from 2.40: the front door with live view in low and medium (her stream: low only), the gate none. */
+/** What Saar sees from 2.41: the front door with live view in low and medium (her stream: low only), the gate none. */
 export const SAAR_LIVE_CAMERAS = [
   { ...SAAR_CAMERAS[0], liveView: ['low', 'medium'] },
   SAAR_CAMERAS[1],

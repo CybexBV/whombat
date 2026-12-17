@@ -1,5 +1,5 @@
 /**
- * Live view of a camera in the apps (Home API 2.40, `docs/contracts/home-cameras.md`): where it opens, what a frame must
+ * Live view of a camera in the apps (Home API 2.41, `docs/contracts/home-cameras.md`): where it opens, what a frame must
  * be before it is drawn, and what the app says about it. Pure and shared by the web and the phone;
  * `cameraLiveReact.ts` watches, one read at a time, with the contract's state machine.
  *
@@ -118,7 +118,7 @@ export function homeCameraLiveUntil(until: number, o: HomeViewOptions): string {
 
 /**
  * The one line a camera card says about live view where it doesn't open, or null: the first row whose stream grant
- * doesn't open it here says why (off the home network, a Home box below 2.40, or a camera that sends no frames).
+ * doesn't open it here says why (off the home network, a Home box below 2.41, or a camera that sends no frames).
  */
 export function homeCameraStreamNotice(
   rows: readonly Pick<HomeCameraRowView, 'stream'>[],
@@ -140,7 +140,7 @@ export function homeCameraStreamNotice(
   return { why: row.stream, text };
 }
 
-/** What a grant of live view gives, beside its choice in the owner's form: in the app from 2.40, else after an update. */
+/** What a grant of live view gives, beside its choice in the owner's form: in the app from 2.41, else after an update. */
 export function homeCameraGrantStreamText(access: HomeCamerasAccess, o: HomeViewOptions): string {
   const w = homeCamerasWords(o.locale).access.streamLine;
   return access.view === 'shown' && access.liveSpoken ? w.live : w.older;

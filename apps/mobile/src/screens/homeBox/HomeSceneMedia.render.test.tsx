@@ -1,5 +1,5 @@
 /**
- * A scene's player and screen steps on the phone (Home API 2.39), drawn over the made-up Home box with its rehearsed
+ * A scene's player and screen steps on the phone (Home API 2.40), drawn over the made-up Home box with its rehearsed
  * media scenes (`seedMediaScenes`): Film night's steps ask the owner first (the attic screen is Ask me), and no grant
  * covers them yet. Each phone entry point asks with a real sheet before it sends a yes, sends the digest shown only
  * after Yes, cancels with nothing sent, shows steps again that changed while asking, drops the question when the
@@ -222,7 +222,7 @@ async function drawScenes(
   return { ...drawn, card };
 }
 
-describe('pressing a scene with player steps on the phone (Home API 2.39)', () => {
+describe('pressing a scene with player steps on the phone (Home API 2.40)', () => {
   it('says the button uses players and asks first, and Cancel sends nothing', async () => {
     const home = homeFor('owner');
     const { screen } = await drawScenes(home, { theme: 'dark' });
@@ -329,7 +329,7 @@ describe('pressing a scene with player steps on the phone (Home API 2.39)', () =
   });
 
   it('asks nothing of an older Home box, which never hears of the steps', async () => {
-    const home = homeFor('owner', 38);
+    const home = homeFor('owner', 39);
     const { screen } = await drawScenes(home);
     const film = button(screen, 'Film night');
     expect(film).toBeDefined();
@@ -379,7 +379,7 @@ describe('pressing a scene with player steps on the phone (Home API 2.39)', () =
   });
 });
 
-describe('a scene’s player steps in the phone’s editor (Home API 2.39)', () => {
+describe('a scene’s player steps in the phone’s editor (Home API 2.40)', () => {
   function navigationStub() {
     return {
       canGoBack: () => true,
@@ -439,7 +439,7 @@ describe('a scene’s player steps in the phone’s editor (Home API 2.39)', () 
   });
 
   it('offers no player steps to an older Home box', async () => {
-    const home = homeFor('owner', 38);
+    const home = homeFor('owner', 39);
     const kitchen = (await home.scenes()).find((s) => s.room !== null);
     if (!kitchen) throw new Error('no room scene');
     const { screen } = await drawEditor(home, kitchen.scene, kitchen.room);

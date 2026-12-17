@@ -207,7 +207,7 @@ function createLedger(start: number) {
 /**
  * The dispatcher checks the negotiated minor, schema, current role and personal session before entering here, and asks
  * `refusal` before `answer`. `flowZones`: the garden's flow switches are held as such (`measures: 'flow'`), as a Home
- * box at 2.42 or later holds them; left out, as the valve's position.
+ * box at 2.43 or later holds them; left out, as the valve's position.
  */
 export function createDemoWorkflows(
   clock: () => number,
@@ -271,7 +271,7 @@ export function createDemoWorkflows(
     }
   }
   /**
-   * What an asker below 2.42 hears instead of an answer: `unsupported_version` for a water setup it can't edit without
+   * What an asker below 2.43 hears instead of an answer: `unsupported_version` for a water setup it can't edit without
    * losing what a zone measures, as the Home box answers it. Null when the call goes on to `answer`.
    */
   function refusal(

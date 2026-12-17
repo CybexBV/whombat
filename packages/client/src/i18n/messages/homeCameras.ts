@@ -1,7 +1,7 @@
 import { treeCatalogs } from '../tree';
 
 /**
- * Cameras and doorbells on a Home box (Home API 2.31 and 2.40, `docs/contracts/home-cameras.md`): what each camera is
+ * Cameras and doorbells on a Home box (Home API 2.31 and 2.41, `docs/contracts/home-cameras.md`): what each camera is
  * doing on Home, a person's own snapshot and live view behind the owner's grant, where live view opens and why it
  * stopped, and the owner's grants of snapshots and live view to each person for a number of days.
  */

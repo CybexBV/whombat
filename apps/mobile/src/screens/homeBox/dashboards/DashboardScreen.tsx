@@ -5,7 +5,7 @@
  * others and Manage dashboards, then the date line and the mode, then underlined tabs. Every other page is
  * pushed: Back to the first page, named after it, its title and its line. There is no floating bar. From Home API 2.15
  * each page is read on its own (HOM-267): the tabs' pages are read ahead, and a page as a finger presses its link;
- * until a page's answer comes, the frame stays and only its sections wait. From 2.39 a scene's button whose player steps
+ * until a page's answer comes, the frame stays and only its sections wait. From 2.40 a scene's button whose player steps
  * ask the person asks first (`HomeSceneMedia.tsx`), and one with player steps says so.
  */
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
@@ -234,7 +234,7 @@ function Dashboard({
   );
   const place = useHomeScenePlace();
   const { press, act, ask, answer } = useHomeDashboardAct(here.app, names, place.options);
-  // From 2.39 the scenes' rows say which buttons also use players and screens, and hold what a press asks about.
+  // From 2.40 the scenes' rows say which buttons also use players and screens, and hold what a press asks about.
   const sceneButtons = place.spoken && sections.some((s) => s.kind === 'scenes');
   const scenes = useHomeScenes(here.app, undefined, sceneButtons);
   const sceneRows = useHomeSceneRowsById(scenes.data);

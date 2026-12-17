@@ -1095,7 +1095,7 @@ export function RulePage({ rule, w, banner }: { rule: string; w: Words; banner: 
  * A room's scene buttons (its page's `scenes`), or the whole home's on Rooms (`room` null): pressing one sets it, the
  * button waits with a spinner, and a line under the buttons says how it went. While control is paused the buttons
  * grey. Without scenes there is no card, except for an owner or admin with an assistant here, who may ask for some.
- * From 2.39 a scene may also play on players and screens: its button says so to screen readers, a press whose steps ask
+ * From 2.40 a scene may also play on players and screens: its button says so to screen readers, a press whose steps ask
  * this person asks first, and the line names the players whose steps didn't go, with each step's outcome below it.
  */
 export function ScenesCard({
@@ -1120,7 +1120,7 @@ export function ScenesCard({
   // Owners and admins change the scenes here: Edit scenes turns the buttons into their editors, New scene adds one.
   const [editing, setEditing] = useState(false);
   const [open, setOpen] = useState<{ scene: string | null } | null>(null);
-  // From 2.39 the rows say which scenes play on players and screens and which ask first, so everyone reads them.
+  // From 2.40 the rows say which scenes play on players and screens and which ask first, so everyone reads them.
   const rows = useHomeScenes(r?.app ?? null, room, !!r && (spoken || (r.may && (editing || open !== null))));
   const listId = useId();
   const shown = useMemo(() => {

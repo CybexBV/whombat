@@ -7,7 +7,7 @@
  * to simulated and water has no mode.
  *
  * A form is drawn for the minor agreed with the Home box: what a water zone's feedback measures (a flow switch) only
- * from 2.42. Below it, a zone that says so is never put in a form, so it can't be saved back as a position switch.
+ * from 2.43. Below it, a zone that says so is never put in a form, so it can't be saved back as a position switch.
  *
  * Pure and shared; `workflowsReact.ts` puts the built item into the draft the Home box holds.
  */
@@ -403,7 +403,7 @@ const waterWhen: HomeWorkflowField = {
 };
 
 /**
- * A water zone's own feedback. From 2.42 it says what it measures: the valve's position (left out of the item) or the
+ * A water zone's own feedback. From 2.43 it says what it measures: the valve's position (left out of the item) or the
  * water's flow, a flow switch that on a pumped supply shows water only once the pump runs.
  */
 const zoneFeedback = (flow: boolean): HomeWorkflowField =>
@@ -435,7 +435,7 @@ const waterZone = (flow: boolean): readonly HomeWorkflowField[] => [
   int('maxDailyS', WL.zoneDailyS),
   int('manualHoldS', WL.manualHoldS),
 ];
-/** A zone's form below 2.42: its feedback is the valve's position, and the form has no word for anything else. */
+/** A zone's form below 2.43: its feedback is the valve's position, and the form has no word for anything else. */
 const WATER_ZONE_BEFORE_FLOW = waterZone(false);
 
 const WATER_FIELDS: Readonly<Record<string, readonly HomeWorkflowField[]>> = {
@@ -651,7 +651,7 @@ export function homeWorkflowFields(
 
 /**
  * Whether an item may be edited in a form drawn at the minor agreed with the Home box: not a water zone that says what
- * its feedback measures below 2.42, whose form would drop the word and save it back as a position switch.
+ * its feedback measures below 2.43, whose form would drop the word and save it back as a position switch.
  */
 export function homeWorkflowItemEditable(
   kind: WorkflowKind,

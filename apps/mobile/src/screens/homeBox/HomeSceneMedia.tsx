@@ -1,5 +1,5 @@
 /**
- * A scene's player and screen steps wherever the phone presses a scene (Home API 2.39, `docs/contracts/home-media.md`
+ * A scene's player and screen steps wherever the phone presses a scene (Home API 2.40, `docs/contracts/home-media.md`
  * “Media in scenes”): a room's scenes, a dashboard's, and the favourites in Rooms and on a dashboard. Here are the
  * question a press asks first when steps ask the person, how each step of a press went, the words a scene's button adds
  * for screen readers, and which Home box, person, role and route a question belongs to. The words and checks are
@@ -59,7 +59,7 @@ const FOCUS_AFTER_MS = 350;
 /**
  * The options every scene press on the phone passes to the shared hooks: the minor agreed with the open Home box (or
  * the last known while it reconnects), the box, and who is in which session (person, role, route). A change of any of
- * them drops an open question. `spoken`: the Home box keeps player steps in scenes (2.39).
+ * them drops an open question. `spoken`: the Home box keeps player steps in scenes (2.40).
  */
 export function useHomeScenePlace(): {
   options: HomeScenePressOptions;
@@ -109,7 +109,7 @@ export function useHomeSceneRowsById(
 
 /**
  * What a scene's button says to a screen reader: its name, then that it also uses players and screens, asks first or
- * waits for approval. Below 2.39 (or without player steps) only its name.
+ * waits for approval. Below 2.40 (or without player steps) only its name.
  */
 export function homeSceneButtonLabel(
   name: string,
@@ -121,7 +121,7 @@ export function homeSceneButtonLabel(
   return badge?.label ? `${name}, ${badge.label}` : name;
 }
 
-/** Whether a scene's button draws the players' mark: it has player steps the person can know of (2.39). */
+/** Whether a scene's button draws the players' mark: it has player steps the person can know of (2.40). */
 export function homeSceneHasMedia(
   row: Pick<HomeSceneRow, 'media'> | null | undefined,
   spoken: boolean,

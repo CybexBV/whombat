@@ -1,5 +1,5 @@
 /**
- * A stand-in Home box for the owner's online accounts and their sign-in (Home API 2.35 and 2.41), for tests and the
+ * A stand-in Home box for the owner's online accounts and their sign-in (Home API 2.35 and 2.42), for tests and the
  * visual harness: `online`, `online.set` and `online.signIn` over account rows it keeps in memory, the stand-in
  * provider (`fakeOnlineProvider.ts`) and the Home box's side of the sign-in (`fakeOnlineSignIn.ts`). Who asks, at which
  * minor and by which route is set on it (`as`), as a session would say. Every call is kept in `calls`.
@@ -44,7 +44,7 @@ export interface FakeOnlineHomeOptions {
   providers?: readonly Omit<ProviderRow, 'signIn'>[];
   /** The operator's sign-in settings: Home Connect's by default; `[]` offers none. */
   settings?: readonly unknown[];
-  /** Who asks: the owner on the home network at 2.41 unless told otherwise. */
+  /** Who asks: the owner on the home network at 2.42 unless told otherwise. */
   person?: string;
   role?: HomeRole;
   route?: HomeRoute;

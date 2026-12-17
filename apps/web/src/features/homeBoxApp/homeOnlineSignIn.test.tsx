@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * Signing an online account in from Settings on the web (Home API 2.41), over the stand-in Home box and provider for
+ * Signing an online account in from Settings on the web (Home API 2.42), over the stand-in Home box and provider for
  * Birch Row, an invented home: the owner at home sees Sign in only for a provider the Home box offers; the sheet shows
  * the allowed page as words with a link the owner opens, and the code spelled out for a screen reader; nothing is
  * checked until the owner presses Check now, and not before the Home box allows; signing in closes the sheet and reads
@@ -28,7 +28,7 @@ const S = homeOnlineSignInWords('en');
 const NS = homeOnlineSignInWords('nl');
 const START = Date.parse('2026-12-17T19:15:00Z');
 type Version = NonNullable<HomeBoxHere['version']>;
-const V41 = { major: 2, minor: 41 } as Version;
+const V42 = { major: 2, minor: 42 } as Version;
 
 /* Birch Row, an invented home: the kitchen's account, waiting for a sign-in. */
 const KITCHEN: OnlineAccountRow = {
@@ -63,7 +63,7 @@ afterEach(() => {
 
 function hereOf(
   box: ReturnType<typeof createFakeOnlineHome>,
-  { route = 'home_network', version = V41 }: { route?: 'home_network' | 'own_link'; version?: Version } = {},
+  { route = 'home_network', version = V42 }: { route?: 'home_network' | 'own_link'; version?: Version } = {},
 ): HomeBoxHere {
   box.as({ route, minor: version.minor });
   return {

@@ -1,5 +1,5 @@
 /**
- * Scenes that play on players and screens (Home API 2.39), drawn by the harness (`/visual/homeMediaScenes.html`: the
+ * Scenes that play on players and screens (Home API 2.40), drawn by the harness (`/visual/homeMediaScenes.html`: the
  * whole web app over the made-up Home box with Film night and Morning radio, invented players and people) in light and
  * dark, English and Dutch, at 320 and 390 (phones) and 1440 (a desktop), and at twice the text size.
  *
@@ -9,7 +9,7 @@
  * - Without these steps sends the scene without a yes; the line says which players didn't go and each step follows
  *   with its outcome, also in a room's dusk header, under the favourites and on a dashboard.
  * - The editor shows the steps in order with their notes and the review, at every width.
- * - A Home box at 2.38 shows no mark and never asks.
+ * - A Home box at 2.39 shows no mark and never asks.
  *
  * There are no baselines: these check what a picture can't promise by itself. Nothing is wider than the screen, no
  * control's words spill out of it, text keeps WCAG AA contrast in both themes, and the words grow with the reader's
@@ -60,7 +60,7 @@ async function shot(page: Page, name: string) {
   await page.screenshot({ path: resolve(SHOTS, `${name}.png`), fullPage: true, animations: 'disabled' });
 }
 
-/** A scene's button once the scenes are read: with its mark at 2.39 (`marked`), without below. */
+/** A scene's button once the scenes are read: with its mark at 2.40 (`marked`), without below. */
 function sceneButton(page: Page, scope: string, scene: string, marked = true): Locator {
   return page.locator(`${scope} [data-home-scene="${scene}"]${marked ? '[aria-describedby]' : ''}`).first();
 }
@@ -382,7 +382,7 @@ test('a member presses and answers the same question, and changes no steps', asy
   }
 });
 
-test('a Home box at 2.38 shows no mark and never asks', async ({ page }) => {
+test('a Home box at 2.39 shows no mark and never asks', async ({ page }) => {
   const { film } = await openHarness(page, 'older', 'light', 'en', 390);
   const button = sceneButton(page, '[data-home-scenes="home"]', film, false);
   await button.waitFor();

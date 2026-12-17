@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /**
- * Live view on the web (Home API 2.40), over the made-up Home box's live view for Hearth Court, an invented home whose
- * pictures are invented drawings: Live view only where the person's row lists it, at home, from 2.40; checked frames
+ * Live view on the web (Home API 2.41), over the made-up Home box's live view for Hearth Court, an invented home whose
+ * pictures are invented drawings: Live view only where the person's row lists it, at home, from 2.41; checked frames
  * drawn on a canvas from memory, never an address of any kind; Stop, Close and a hidden tab each stop the view, tell
  * Home and wipe the frame, and only Watch again opens a new one; a spoiled frame never shows; and every other place says
  * why live view doesn't open, the owner's form included.
@@ -67,7 +67,7 @@ function homeBox(rows: readonly CameraRow[] = [GATE]) {
   return { app, live, sent, of };
 }
 
-function placeOf(app: HomeAppApi, { minor = 40, route = 'home_network', role = 'member' } = {}) {
+function placeOf(app: HomeAppApi, { minor = 41, route = 'home_network', role = 'member' } = {}) {
   return {
     app,
     box: 'hb_hearth',
@@ -218,10 +218,10 @@ describe('live view on the web', () => {
     expect(drawn.frames).toBe(0);
   });
 
-  it('offers no Live view below 2.40, away from home or for a camera without frames, and says why', async () => {
+  it('offers no Live view below 2.41, away from home or for a camera without frames, and says why', async () => {
     const cases = [
-      { rows: [GATE], place: { minor: 39 }, says: W.stream.unavailable },
-      { rows: [GATE], place: { minor: 39, route: 'whombat' }, says: W.stream.older },
+      { rows: [GATE], place: { minor: 40 }, says: W.stream.unavailable },
+      { rows: [GATE], place: { minor: 40, route: 'whombat' }, says: W.stream.older },
       { rows: [GATE], place: { route: 'whombat' }, says: W.stream.away },
       { rows: [NO_FRAMES], place: {}, says: W.stream.noFrames },
     ];
@@ -239,8 +239,8 @@ describe('live view on the web', () => {
 
   it('tells the owner what a grant of live view gives, as the Home box speaks', async () => {
     for (const [minor, line] of [
-      [40, W.access.streamLine.live],
-      [39, W.access.streamLine.older],
+      [41, W.access.streamLine.live],
+      [40, W.access.streamLine.older],
     ] as const) {
       const home = homeBox();
       show(<HouseholdCameraAccess place={placeOf(home.app, { minor, role: 'owner' })} o={O} />);

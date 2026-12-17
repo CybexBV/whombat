@@ -1,11 +1,11 @@
 /**
- * Players and screens in scenes (Home API 2.39, `docs/contracts/home-media.md` “Media in scenes”) in the apps: who sees
+ * Players and screens in scenes (Home API 2.40, `docs/contracts/home-media.md` “Media in scenes”) in the apps: who sees
  * and edits a scene's player steps, the editor's form of them (read from the scene and written back exactly), what a
  * person may pick for a room's or the whole home's scene, what keeps the steps from being drafted, whether a press asks
  * first, and how each step of a press went. Pure: the web, the phone and their tests share it; `mediaScenesReact.ts`
  * presses and asks.
  *
- * - Only a Home box at 2.39 or later hears of a scene's player steps. Below it the apps offer none, never send `media`
+ * - Only a Home box at 2.40 or later hears of a scene's player steps. Below it the apps offer none, never send `media`
  *   or `confirm`, and a scene is its values (`homeSceneMediaAccess`, `homeMediaScenesSpoken`).
  * - A step pins its player's room. A room's scene offers only that room's players and never lets players of other rooms
  *   join; a whole home's scene pins each step to the room its player is in when it's chosen.
@@ -73,13 +73,13 @@ const fill = (text: string, vars: Record<string, string | number>) =>
 
 /* Who sees what -------------------------------------------------------------------------------------------------- */
 
-/** Whether a Home box speaking this minor of Home API 2 keeps player steps in scenes (2.39). */
+/** Whether a Home box speaking this minor of Home API 2 keeps player steps in scenes (2.40). */
 export function homeMediaScenesSpoken(minor: number | null | undefined): boolean {
   return typeof minor === 'number' && Number.isSafeInteger(minor) && minor >= HOME_MEDIA_SCENE_MINOR;
 }
 
 export type HomeSceneMediaAccess =
-  /** Below 2.39, or the minor isn't known yet: no player steps anywhere, no `media`, no `confirm`. */
+  /** Below 2.40, or the minor isn't known yet: no player steps anywhere, no `media`, no `confirm`. */
   | { view: 'older' }
   /** Everyone sees a scene's player steps and how a press went; owners and admins put them in scenes (`edit`). */
   | { view: 'shown'; edit: boolean };
@@ -220,7 +220,7 @@ export interface HomeSceneMediaProblem {
 export interface HomeSceneMediaContext {
   /** The scene's room; null for the whole home's scene. */
   sceneRoom: string | null;
-  /** The Home box's minor, when known: below 2.39 any step is refused here (`newer_home`). */
+  /** The Home box's minor, when known: below 2.40 any step is refused here (`newer_home`). */
   minor?: number | null;
   /** The players Home lists to the person now; without them only the steps' own shape is checked. */
   choices?: HomeMediaChoices | null;
@@ -328,7 +328,7 @@ export function homeSceneMediaBadge(
 
 /**
  * The notes under a scene with player steps on its page or in its editor after saving: that the steps wait for
- * approval (with Review for owners and admins at 2.39), and which automations apply the scene, since they run its
+ * approval (with Review for owners and admins at 2.40), and which automations apply the scene, since they run its
  * steps too. Null fields say nothing.
  */
 export interface HomeSceneMediaNotes {
@@ -360,7 +360,7 @@ export function homeSceneMediaNotes(
 
 /**
  * How a press goes: at once (`press`, never with a yes), or after asking the person about the steps that ask them
- * (`ask`), whose yes names `digest`. Below 2.39, without player steps, or from a phone's home-screen widget, a press
+ * (`ask`), whose yes names `digest`. Below 2.40, without player steps, or from a phone's home-screen widget, a press
  * never asks and never says yes.
  */
 export type HomeScenePressPlan =
@@ -378,7 +378,7 @@ export function homeScenePressPlan(
 }
 
 /**
- * `scenes.apply`'s input for one press: `confirm` only with the person's yes, only to a Home box at 2.39 or later, and
+ * `scenes.apply`'s input for one press: `confirm` only with the person's yes, only to a Home box at 2.40 or later, and
  * only as the digest they were shown.
  */
 export function homeSceneApplyInput(

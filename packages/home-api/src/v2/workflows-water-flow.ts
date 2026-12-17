@@ -1,5 +1,5 @@
 /**
- * Home API 2.42: a water zone whose feedback is a flow switch (`feedback.measures: 'flow'`).
+ * Home API 2.43: a water zone whose feedback is a flow switch (`feedback.measures: 'flow'`).
  *
  * A zone's own feedback measures the valve's position unless it says `flow`. A flow switch on a supply with a pump
  * shows water only once the pump runs, while the pump waits for the zone's feedback: measured as a position, every run
@@ -10,7 +10,7 @@
  * that never names it keeps its digest. Interlocks, hard limits, measured stops and the live block are the same either
  * way, and the choice never makes anything act on real equipment.
  *
- * An asker below 2.42 can't say it, so it may not edit a setup that holds it: it would show such a zone as a position
+ * An asker below 2.43 can't say it, so it may not edit a setup that holds it: it would show such a zone as a position
  * switch and could save it back as one, which can never prove a start.
  * - It never sends `measures` (`waterFlowInputAt`): refused `invalid_input` at that path.
  * - While the saved water setup holds a zone measured by flow, it can only throw its draft away; while only the draft
@@ -24,7 +24,7 @@ import type { HomeCallName } from './calls.js';
 import type { WorkflowsSetupInput } from './workflows-setup.js';
 
 /** The minor of major 2 that lets a water zone's feedback be a flow switch. */
-export const HOME_WATER_FLOW_MINOR = 42;
+export const HOME_WATER_FLOW_MINOR = 43;
 
 /**
  * What a zone's own feedback measures, as an app offers the choice: the valve's position (left out of the item) or the
@@ -52,7 +52,7 @@ export function waterZoneMeasures(zone: unknown): WaterZoneMeasures | null {
 
 /**
  * Whether a water setup item (`{ section, item }`) is a zone whose feedback says what it measures. Any word there counts,
- * not only `flow`: an asker below 2.42 can say none of them.
+ * not only `flow`: an asker below 2.43 can say none of them.
  */
 export function waterItemUsesFlow(entry: unknown): boolean {
   if (!isObject(entry) || entry.section !== 'zone' || !isObject(entry.item)) return false;
@@ -67,8 +67,8 @@ export function waterItemsUseFlow(items: Iterable<unknown>): boolean {
 }
 
 /**
- * Where an input holds what only 2.42 sends: a water zone's `measures`, in a setup's `put`. Null when it holds none. An
- * asker below 2.42 sending one is refused there (`invalid_input`).
+ * Where an input holds what only 2.43 sends: a water zone's `measures`, in a setup's `put`. Null when it holds none. An
+ * asker below 2.43 sending one is refused there (`invalid_input`).
  */
 export function waterFlowInputAt(call: HomeCallName, input: unknown): string | null {
   if (call !== 'workflows.setup' || !isObject(input) || input.kind !== 'water' || input.action !== 'put')
@@ -90,7 +90,7 @@ const refusal = (homeBox: HomeApiVersion): WaterFlowRefusal => ({
 });
 
 /**
- * What the Home box answers an asker below 2.42 before it acts on `workflows.setup` for water, or null to go on.
+ * What the Home box answers an asker below 2.43 before it acts on `workflows.setup` for water, or null to go on.
  * `saved`: the saved water setup holds a zone measured by flow; `draft`: the owner's open water draft does.
  *
  * Throwing the draft away (`discard`) is always open. While the saved setup holds one, nothing else is: opening from it
@@ -113,7 +113,7 @@ export function waterFlowSetupRefusal(
 
 /**
  * The last check of what the Home box answers: a `workflows.setup` page of water items that holds a zone measured by
- * flow never reaches an asker below 2.42, whose schema can't read it and whose form would drop the word; it hears
+ * flow never reaches an asker below 2.43, whose schema can't read it and whose form would drop the word; it hears
  * `unsupported_version` instead. Null for everything else.
  */
 export function waterFlowAnswerRefusal(

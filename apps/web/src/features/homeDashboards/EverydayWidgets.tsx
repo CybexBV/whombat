@@ -198,7 +198,7 @@ function Favourites({ title, ctx }: { title: string; ctx: DashCtx }) {
   const words = dashEverydayWords(ctx.o.locale);
   const w = words.favourites;
   const favourites = useHomeFavourites(ctx.app);
-  // From 2.39 a scene's tile whose player steps ask the person asks first; a preview's tiles are off anyway.
+  // From 2.40 a scene's tile whose player steps ask the person asks first; a preview's tiles are off anyway.
   const { press, act, ask, answer } = useHomeFavouriteAct(ctx.app, useHomeScenePressOptions());
   const names = useSceneMediaNames(ask !== null);
   const [managing, setManaging] = useState(false);
@@ -278,7 +278,7 @@ function FavouriteTile({
   off: boolean;
   ctx: DashCtx;
   onAct: () => void;
-  /** From 2.39, a scene's row: its mark says it plays on players and screens, and whether it asks first. */
+  /** From 2.40, a scene's row: its mark says it plays on players and screens, and whether it asks first. */
   scene?: Pick<HomeSceneRow, 'media'> | null | undefined;
 }) {
   const base = useHomeBase();

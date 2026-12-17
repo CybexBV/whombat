@@ -367,7 +367,7 @@ it('lists every configured item with only the asker’s own open grant, voided w
   expect(items('charging', robin).drive?.mine).toBeNull();
 });
 
-it('holds the garden’s flow switches as such from 2.42, and keeps an older app from editing them', () => {
+it('holds the garden’s flow switches as such from 2.43, and keeps an older app from editing them', () => {
   const time = Date.UTC(2033, 2, 7, 9);
   const owner = 'hp_fernownerabcdefg';
   const find = () => ({ name: 'Sam', role: 'owner' as HomeRole });
@@ -383,7 +383,7 @@ it('holds the garden’s flow switches as such from 2.42, and keeps an older app
     ask(demo, { kind: 'water', action: 'read', section: 'zone' }, minor);
   const UPDATE = { code: 'unsupported_version', whoMustUpdate: 'whombat' };
 
-  // A box that speaks 2.42 holds them measured by flow, there and back through a draft.
+  // A box that speaks 2.43 holds them measured by flow, there and back through a draft.
   expect(ask(flow, { kind: 'water', action: 'open', from: 'saved' })).toMatchObject({ status: 'draft' });
   const read = zones(flow);
   if (!('status' in read) || read.status !== 'items') throw Error('items');
@@ -402,15 +402,15 @@ it('holds the garden’s flow switches as such from 2.42, and keeps an older app
     { kind: 'water', action: 'read', section: 'zone' },
     { kind: 'water', action: 'preview', draft: 2 },
   ])
-    expect(ask(flow, input, 41), input.action).toMatchObject(UPDATE);
-  expect(ask(flow, { kind: 'water', action: 'discard', draft: 2 }, 41)).toMatchObject({
+    expect(ask(flow, input, 42), input.action).toMatchObject(UPDATE);
+  expect(ask(flow, { kind: 'water', action: 'discard', draft: 2 }, 42)).toMatchObject({
     status: 'discarded',
   });
-  expect(ask(flow, { kind: 'climate', action: 'open', from: 'saved' }, 41)).toMatchObject({
+  expect(ask(flow, { kind: 'climate', action: 'open', from: 'saved' }, 42)).toMatchObject({
     status: 'draft',
   });
 
-  // A box below 2.42 holds them as the valve's position, and an older app edits them as before.
+  // A box below 2.43 holds them as the valve's position, and an older app edits them as before.
   expect(ask(older, { kind: 'water', action: 'open', from: 'saved' }, 33)).toMatchObject({ status: 'draft' });
   const plain = zones(older, 33);
   if (!('status' in plain) || plain.status !== 'items') throw Error('items');

@@ -668,7 +668,7 @@ function EveryLightOn({
 /* Scenes ------------------------------------------------------------------------------------------------------- */
 
 /**
- * Buttons for scenes; one that went partly keeps a warn border, and the line under the buttons says what. From 2.39 each
+ * Buttons for scenes; one that went partly keeps a warn border, and the line under the buttons says what. From 2.40 each
  * of its player steps follows with how it went.
  */
 function Scenes({ section, ctx }: { section: Extract<DashSectionView, { kind: 'scenes' }>; ctx: DashCtx }) {

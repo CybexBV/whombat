@@ -49,11 +49,11 @@
  * below hears a rule's steps without its media steps, a list left empty as one wait of a second and an until of media
  * steps only as none (`media-for-minor.ts`); such a rule says `editable: false` and can't be saved over, and the media,
  * online account and maintenance review calls are unknown to it. From 2.37 an asker at 2.36 or below hears no rule
- * row's `burst` (`without237`); `equipment.review` is unknown to it. From 2.39 an asker at 2.38 or below hears a scene
+ * row's `burst` (`without237`); `equipment.review` is unknown to it. From 2.40 an asker at 2.39 or below hears a scene
  * without its media steps, no scene of media steps only and no press's media outcomes (`media-scene-for-minor.ts`);
- * the Home box refuses its edit of such a scene and applies only the values it can show. Below 2.40 a camera row
- * has no live view and `cameras.live` is unknown. Below 2.41 an account
- * provider's sign-in remains `not_offered` and the owner cannot call `online.signIn`. Below 2.42 a water setup
+ * the Home box refuses its edit of such a scene and applies only the values it can show. Below 2.41 a camera row
+ * has no live view and `cameras.live` is unknown. Below 2.42 an account
+ * provider's sign-in remains `not_offered` and the owner cannot call `online.signIn`. Below 2.43 a water setup
  * page with a flow switch is refused (`waterFlowSetupRefusal`, `waterFlowAnswerRefusal`). An older app would
  * otherwise let a person save the flow switch as a valve position switch.
  */
@@ -1070,13 +1070,13 @@ export function answerForMinor<N extends HomeCallName>(
   given: HomeCallOutput<N>,
   minor: number,
 ): HomeCallOutput<N> {
-  const before241 =
+  const before242 =
     minor < HOME_ONLINE_SIGN_IN_MINOR && call === 'online'
       ? (onlineWithoutSignIn(given as HomeCallOutput<'online'>) as HomeCallOutput<N>)
       : given;
-  const before240 = minor < HOME_CAMERA_LIVE_MINOR ? withoutCameraLive(call, before241) : before241;
-  const before239 = minor < HOME_MEDIA_SCENE_MINOR ? withoutSceneMedia(call, before240) : before240;
-  const before238 = minor < HOME_DASHBOARD_WIDGETS_MINOR ? without238(call, before239) : before239;
+  const before241 = minor < HOME_CAMERA_LIVE_MINOR ? withoutCameraLive(call, before242) : before242;
+  const before240 = minor < HOME_MEDIA_SCENE_MINOR ? withoutSceneMedia(call, before241) : before241;
+  const before238 = minor < HOME_DASHBOARD_WIDGETS_MINOR ? without238(call, before240) : before240;
   const before237 = minor < HOME_EQUIPMENT_MINOR ? without237(call, before238) : before238;
   const before235 = minor < HOME_MEDIA_MINOR ? withoutMediaParts(call, before237) : before237;
   const before232 = minor < HOME_LIGHTING_MINOR ? withoutLightingParts(call, before235) : before235;

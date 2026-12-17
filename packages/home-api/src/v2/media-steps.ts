@@ -9,7 +9,7 @@
  * to be in: when the player has moved since, the step refuses (`wrong_room`, `room_changed`) instead of acting
  * elsewhere. A step acts only with an owner's or admin's grant for that rule (`media.review`, `media.grant`); without
  * one, or with one that no longer covers it, the step refuses (`no_grant`) and the rule's other steps run as usual.
- * Below 2.35 a rule's media steps are left out and the rule can't be saved over (`media-for-minor.ts`). From 2.39 a
+ * Below 2.35 a rule's media steps are left out and the rule can't be saved over (`media-for-minor.ts`). From 2.40 a
  * scene holds media steps of the same parts, each pinning its room (`media-scene.ts`).
  */
 import { z } from 'zod';
@@ -118,7 +118,7 @@ export const MediaAct = z.discriminatedUnion('kind', [
 export type MediaAct = z.infer<typeof MediaAct>;
 
 /**
- * Why an action wasn't sent (`media.act`, a routine's step, from 2.39 a scene's step), or what went wrong after it was.
+ * Why an action wasn't sent (`media.act`, a routine's step, from 2.40 a scene's step), or what went wrong after it was.
  * Before sending: control is paused (`paused`) or a backup is being restored (`restoring`); no such player
  * (`unknown_player`); the operator's approval of it ended or was withdrawn (`not_approved`); it is in another room than
  * the one named (`wrong_room`) or moved since it was set up or granted (`room_changed`); the asker may not

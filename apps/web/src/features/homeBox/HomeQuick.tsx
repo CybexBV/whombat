@@ -117,7 +117,7 @@ export function FavouriteTile({
   edit?:
     | { earlier: (() => void) | null; later: (() => void) | null; remove: (() => void) | null }
     | undefined;
-  /** From 2.39, a scene's row: its mark says it plays on players and screens, and whether it asks first. */
+  /** From 2.40, a scene's row: its mark says it plays on players and screens, and whether it asks first. */
   scene?: Pick<HomeSceneRow, 'media'> | null | undefined;
 }) {
   const w = useLocaleWords(homeQuickWords).favourites;
@@ -232,7 +232,7 @@ export function FavouriteTile({
 /* Favourites ----------------------------------------------------------------------------------------------------- */
 
 /**
- * The person's favourites at the top of Home; nothing below Home API 2.8. From 2.39 a scene's tile whose player steps
+ * The person's favourites at the top of Home; nothing below Home API 2.8. From 2.40 a scene's tile whose player steps
  * ask the person asks first, and one whose steps didn't all go says which under the tiles.
  */
 export function FavouritesCard({ roomNames }: { roomNames: ReadonlyMap<string, string> }) {

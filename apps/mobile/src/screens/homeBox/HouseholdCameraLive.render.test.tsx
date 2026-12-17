@@ -1,7 +1,7 @@
 /**
- * Live view on the phone (Home API 2.40), in the light and the dark theme, over the made-up Home box's live view for
+ * Live view on the phone (Home API 2.41), in the light and the dark theme, over the made-up Home box's live view for
  * Hearth Court, an invented home whose pictures are invented drawings: Live view only where the person's row lists it,
- * at home, from 2.40; checked frames from an inline address the picture view never caches; Stop, Close, the app
+ * at home, from 2.41; checked frames from an inline address the picture view never caches; Stop, Close, the app
  * leaving the front and another screen on top each stop the view, tell Home and drop the frame, and only Watch again
  * opens a new one; a spoiled frame never shows; every other place says why live view doesn't open. Dutch too.
  */
@@ -128,7 +128,7 @@ function homeBox(rows: readonly CameraRow[] = [GATE]) {
   return { api, live, of };
 }
 
-function placeOf(api: HomeAppApi, { minor = 40, route = 'home_network', role = 'member' } = {}) {
+function placeOf(api: HomeAppApi, { minor = 41, route = 'home_network', role = 'member' } = {}) {
   return {
     app: api,
     box: 'hb_hearth',
@@ -306,10 +306,10 @@ describe('live view on the phone stops and says why', () => {
     }
   });
 
-  it('offers no Live view below 2.40, away from home or for a camera without frames, and says why', async () => {
+  it('offers no Live view below 2.41, away from home or for a camera without frames, and says why', async () => {
     const cases = [
-      { rows: [GATE], place: { minor: 39 }, says: W.stream.unavailable },
-      { rows: [GATE], place: { minor: 39, route: 'whombat' }, says: W.stream.older },
+      { rows: [GATE], place: { minor: 40 }, says: W.stream.unavailable },
+      { rows: [GATE], place: { minor: 40, route: 'whombat' }, says: W.stream.older },
       { rows: [GATE], place: { route: 'whombat' }, says: W.stream.away },
       { rows: [NO_FRAMES], place: {}, says: W.stream.noFrames },
     ];

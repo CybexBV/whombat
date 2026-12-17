@@ -720,7 +720,7 @@ views `homeBoxApp/cameras.ts`, reads and changes `camerasReact.ts`). The list is
 a camera the person's own grant opens, on the home network or the box's own Link. Its pieces are asked one at a time
 and the picture shows only when they came in order with the size and SHA-256 Home named and it starts as a JPEG; it
 lives in the hook's memory alone (a revoked blob address on the web, an uncached inline one on the phone) and goes on
-Close, after two minutes, when the grant goes, the session changes or another Home box opens. For live view (2.40), the app checks
+Close, after two minutes, when the grant goes, the session changes or another Home box opens. For live view (2.41), the app checks
 the camera's offered qualities and the person's stream grant. It opens a view on the home network in that
 session only. Each read of `cameras.live` brings at most one page of one JPEG. The app checks the complete
 frame before showing it and drops it on close or loss of access. Neither app receives a camera address for
@@ -733,7 +733,7 @@ The shared `workflowsReact.ts` hooks validate each page and keep pending request
 Each status and control describes simulated equipment. The owner can preview a draft and save it switched
 off. Starting a rehearsal requires the reviewed digest. Members can ask for individual controls and the box
 checks each grant. Stopping all watering is available to everyone. Reviewing charging payment requests
-has its own owner page and never initiates a payment. From 2.42 a water zone's feedback can measure flow
+has its own owner page and never initiates a payment. From 2.43 a water zone's feedback can measure flow
 or valve position. The editor sends `measures: 'flow'` only for a flow switch. Older apps cannot edit a
 setup containing one. They can still show status and stop all watering.
 
@@ -772,7 +772,7 @@ home network or the box's own Link; a refusal for changed steps reads the review
 Revoking asks first and works from anywhere. A media step keeps exactly what it says, also for a player Home no longer
 lists, and pins its room in a routine only when the person asks for it.
 
-From 2.39 a scene can have up to eight player steps, each tied to its room. A scene that belongs to a room
+From 2.40 a scene can have up to eight player steps, each tied to its room. A scene that belongs to a room
 can only reach players there. The owner or an admin reviews and grants the scene's player steps separately.
 A person's press also needs their own rights. For Ask me, the confirmation carries the digest of the steps
 the person saw. The result lists how each step went. Shared screens and older apps can apply only the
@@ -793,7 +793,7 @@ Home refuses to start an oversized run. The owner or admin can switch it off and
 The owner can review **Online accounts** in Settings on the home network or the Home box's own Link
 (`onlineAccountsReact.ts`, web `HomeOnlineAccounts.tsx`, phone `OnlineAccountsPart.tsx`). The session and route
 bound what can be read. The page shows consent, unused scopes, quota, provider failures and appliance freshness.
-Only the owner's own session on the home network can offer provider sign-in (2.41). The operator must
+Only the owner's own session on the home network can offer provider sign-in (2.42). The operator must
 configure the provider, and the box must allow the connection. The standard box keeps it off. A start
 of `online.signIn` names the account, its revision and the read permissions shown. The owner types the
 short code on the provider's page, then asks Home to check. The app never gets a token or a device code.

@@ -1,5 +1,5 @@
 /**
- * Signing an online account in from Settings on the phone (Home API 2.41), in the light and the dark theme, over the
+ * Signing an online account in from Settings on the phone (Home API 2.42), in the light and the dark theme, over the
  * stand-in Home box and provider for Birch Row, an invented home: the owner at home sees Sign in only for a provider the
  * Home box offers; the form shows the allowed page as words with a button that opens it only when pressed, and the code
  * spelled out for a screen reader; nothing is checked until the owner presses Check now, and not before the Home box
@@ -100,7 +100,7 @@ function hereOf(
   route: 'home_network' | 'own_link' = 'home_network',
 ) {
   box.as({ route });
-  const version = { major: 2, minor: 41 };
+  const version = { major: 2, minor: 42 };
   return {
     box: 'box-a',
     name: 'Birch Row',

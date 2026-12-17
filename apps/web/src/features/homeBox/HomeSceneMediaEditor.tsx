@@ -1,13 +1,13 @@
 /**
- * A scene's player and screen steps in the web's scene editor (Home API 2.39, `docs/contracts/home-media.md` “Media in
+ * A scene's player and screen steps in the web's scene editor (Home API 2.40, `docs/contracts/home-media.md` “Media in
  * scenes”), and what the editor says of them once saved: whether they wait for an owner's or admin's approval, which
  * automations run them too, and the review and grant (`HomeMediaReviewCard` with `{ scene }`). The form keeps each step
  * exactly as the scene has it; what a person may pick, the order, the limits and every word are `@whombat/client`'s.
  *
- * - Only owners and admins of a Home box at 2.39 put steps in a scene; anyone else reads them with a note who can.
+ * - Only owners and admins of a Home box at 2.40 put steps in a scene; anyone else reads them with a note who can.
  * - A room's scene offers only that room's players and never lets players of other rooms join; the whole home's pins
  *   each step to the room its player is in when it's chosen.
- * - A Home box at 2.35 to 2.38 has players but scenes can't use them yet: the editor says it needs an update.
+ * - A Home box at 2.35 to 2.39 has players but scenes can't use them yet: the editor says it needs an update.
  */
 
 import {
@@ -63,7 +63,7 @@ import { useHomeCamerasPlace } from './HouseholdCameras';
 
 /**
  * The editor's Players and screens: each step with its player, what it does and the room it is pinned to, moved up or
- * down and removed, up to eight. Nothing at all below 2.35; at 2.35 to 2.38 only that the Home box needs an update.
+ * down and removed, up to eight. Nothing at all below 2.35; at 2.35 to 2.39 only that the Home box needs an update.
  */
 export function SceneMediaStepsEditor({
   form,

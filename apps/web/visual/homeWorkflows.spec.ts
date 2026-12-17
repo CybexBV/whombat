@@ -4,8 +4,8 @@
  * and at twice the text size: the owner's water with its gaps, queue, run and fault, a control's sheet; a member through
  * a Whombat; a member at home with only the zone controls given to them, among every zone by its saved name; climate;
  * charging with its controls for members and payment requests; the owner's setup draft, one item's
- * form and the dry run; a zone whose own feedback is a flow switch, its form at 2.42 and its row at 2.41 (Home API
- * 2.42); Home's card; the session away and a Home box at 2.32.
+ * form and the dry run; a zone whose own feedback is a flow switch, its form at 2.43 and its row at 2.42 (Home API
+ * 2.43); Home's card; the session away and a Home box at 2.32.
  *
  * There are no baselines: these check what a picture can't promise by itself. The page says it rehearses at the top,
  * nothing is wider than the screen, no control's words spill out of it, every control is a 44px target on a phone, text
@@ -355,7 +355,7 @@ for (const theme of THEMES) {
       }
     });
 
-    test(`a zone's flow switch: its form at 2.42, and its row at 2.41 (${theme}, ${lang})`, async ({
+    test(`a zone's flow switch: its form at 2.43, and its row at 2.42 (${theme}, ${lang})`, async ({
       page,
     }) => {
       const w = wordsOf(lang);
@@ -411,7 +411,7 @@ for (const theme of THEMES) {
         await expect(sheet).toHaveCount(0);
         await expect(edit).toBeFocused();
 
-        // Agreed at 2.41 the lawn can't be said as a flow switch: no form for it, only Remove and why.
+        // Agreed at 2.42 the lawn can't be said as a flow switch: no form for it, only Remove and why.
         card = await openDraft(page, 'older-flow', theme, lang, width);
         const zones = card.locator('[data-workflows-section="zone"]');
         await expect(zones.getByText(w.setup.newerBox, { exact: true })).toHaveCount(1);
@@ -423,7 +423,7 @@ for (const theme of THEMES) {
           card.getByRole('button', { name: fillWords(w.setup.removeOf, { item: LAWN }), exact: true }),
         ).toBeEnabled();
         await settle(page, 150);
-        expectClean(await inspect(page, SETUP, phone), `${where}, the draft at 2.41`);
+        expectClean(await inspect(page, SETUP, phone), `${where}, the draft at 2.42`);
         await shot(page, `flow-older-${width}-${theme}-${lang}`);
 
         // The veg patch's feedback is its valve's position: its form is there, without the choice.

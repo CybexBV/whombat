@@ -110,7 +110,7 @@ export interface DashCtx {
   /** Control is paused or the Home box can't be reached: controls are greyed. */
   still: boolean;
   /**
-   * From Home API 2.39, the scenes' rows by id, so a scene's button with player steps says so; absent below it or until
+   * From Home API 2.40, the scenes' rows by id, so a scene's button with player steps says so; absent below it or until
    * they are read.
    */
   sceneRows?: ReadonlyMap<string, HomeSceneRow> | null;

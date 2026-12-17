@@ -1,5 +1,5 @@
 /**
- * Signing an online account in, as the apps decide it (Home API 2.41): only the owner at 2.41 on the home network, for
+ * Signing an online account in, as the apps decide it (Home API 2.42): only the owner at 2.42 on the home network, for
  * a provider the Home box offers, is shown a Sign in button; consent that ended or the box-wide switch off say why not;
  * a start's code is taken only when it answers that start, for that account and provider, on a page the contract allows,
  * and never held past the contract's longest time; and the words carry the account and the provider.
@@ -26,8 +26,8 @@ type Page = Extract<OnlineOutput, { status: 'accounts' }>;
 const PAGE = ONLINE_WITH_SIGN_IN as unknown as Page;
 const ROW = PAGE.accounts[0] as OnlineAccountRow;
 const NOW = Date.parse('2026-12-17T20:15:00+01:00');
-const V41 = { major: 2, minor: 41 };
-const OWNER = { version: V41, role: 'owner', route: 'home_network' } as const;
+const V42 = { major: 2, minor: 42 };
+const OWNER = { version: V42, role: 'owner', route: 'home_network' } as const;
 const W = homeOnlineSignInWords('en');
 const NW = homeOnlineSignInWords('nl');
 const START = ONLINE_SIGN_IN_EXAMPLES.start;
@@ -39,14 +39,14 @@ const notOffered = (page: Page): Page => ({
 });
 
 describe('where signing in stands', () => {
-  it('is offered only where `online` says `device`, at 2.41', () => {
+  it('is offered only where `online` says `device`, at 2.42', () => {
     expect(homeOnlineSignInPlace(PAGE, OWNER)).toBe('offered');
-    expect(homeOnlineSignInPlace(PAGE, { ...OWNER, version: { major: 2, minor: 40 } })).toBe('older');
+    expect(homeOnlineSignInPlace(PAGE, { ...OWNER, version: { major: 2, minor: 41 } })).toBe('older');
     expect(homeOnlineSignInPlace(notOffered(PAGE), { ...OWNER, route: 'own_link' })).toBe('away');
     expect(homeOnlineSignInPlace(notOffered(PAGE), OWNER)).toBe('missing');
   });
 
-  it('the page says so, with 2.35’s words below 2.41 and none where it is offered', () => {
+  it('the page says so, with 2.35’s words below 2.42 and none where it is offered', () => {
     expect(homeOnlineSignInNotice('offered')).toBeNull();
     expect(homeOnlineSignInNotice('older')?.title).toBe(homeOnlineWords('en').signIn.title);
     expect(homeOnlineSignInNotice('away')).toEqual(W.notice.away);
@@ -83,7 +83,7 @@ describe('an account’s Sign in button', () => {
     ['an admin', { ...OWNER, role: 'admin' as const }],
     ['through the box’s own Link', { ...OWNER, route: 'own_link' as const }],
     ['through a Whombat', { ...OWNER, route: 'whombat' as const }],
-    ['below 2.41', { ...OWNER, version: { major: 2, minor: 40 } }],
+    ['below 2.42', { ...OWNER, version: { major: 2, minor: 41 } }],
     ['without a session', { ...OWNER, route: null }],
   ])('is never shown to %s', (_, asker) => {
     expect(homeOnlineSignInOffer(PAGE, ROW, asker, NOW)).toEqual({ offer: 'none' });

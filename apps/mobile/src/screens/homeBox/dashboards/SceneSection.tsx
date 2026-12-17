@@ -17,7 +17,7 @@ import type { DashCtx } from './sections';
 import { WarnLine } from './WarnLine';
 /**
  * Buttons for scenes, two to a row; one that went partly keeps a warn border, and the line under them says what. From
- * 2.39 a button with player steps carries a small speaker and says so, and the line lists each step's outcome.
+ * 2.40 a button with player steps carries a small speaker and says so, and the line lists each step's outcome.
  */
 export function Scenes({
   section,

@@ -11,8 +11,8 @@
  * watering); `grant` a member on the home network who may water and hold the beds (and pause the drive's charger);
  * `climate` and `charging` the owner on those families (charging with its payment requests); `setup` the
  * owner with water saved but switched off, whose draft can be opened, edited, checked and saved; `card` Home's card;
- * `offline` the session away; `older` a Home box at 2.32. `flow` is `setup` at 2.42, where the lawn's own feedback is a
- * flow switch (`measures: 'flow'`) its form can change; `older-flow` the same setup agreed at 2.41, which can't say what
+ * `offline` the session away; `older` a Home box at 2.32. `flow` is `setup` at 2.43, where the lawn's own feedback is a
+ * flow switch (`measures: 'flow'`) its form can change; `older-flow` the same setup agreed at 2.42, which can't say what
  * a zone measures, so the lawn is not edited there.
  */
 import { QueryClientProvider } from '@tanstack/react-query';
@@ -55,8 +55,8 @@ const AREAS: Record<
   card: { minor: 33, role: 'member', route: 'home_network', connected: true, kind: 'water' },
   offline: { minor: 33, role: 'owner', route: 'home_network', connected: false, kind: 'water' },
   older: { minor: 32, role: 'owner', route: 'home_network', connected: true, kind: 'water' },
-  flow: { minor: 42, role: 'owner', route: 'home_network', connected: true, kind: 'water' },
-  'older-flow': { minor: 41, role: 'owner', route: 'home_network', connected: true, kind: 'water' },
+  flow: { minor: 43, role: 'owner', route: 'home_network', connected: true, kind: 'water' },
+  'older-flow': { minor: 42, role: 'owner', route: 'home_network', connected: true, kind: 'water' },
 };
 const here = AREAS[area] ?? (AREAS.owner as (typeof AREAS)[string]);
 const FLOW = area === 'flow' || area === 'older-flow';
@@ -68,7 +68,7 @@ interface Entry {
 }
 
 /**
- * Fern Yard's water setup with the lawn's own feedback a flow switch (Home API 2.42), as the saved setup holds it: a
+ * Fern Yard's water setup with the lawn's own feedback a flow switch (Home API 2.43), as the saved setup holds it: a
  * draft opened from it says so for the lawn until a form puts the lawn back, which then says for itself what it measures.
  */
 function withFlowLawn(app: HomeAppApi): HomeAppApi {

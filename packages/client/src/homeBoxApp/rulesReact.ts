@@ -2,7 +2,7 @@
  * A shared Home box's automations and scenes in React (Home API 2.1; docs/decisions/home.md): the Automations tab reads
  * every page of `rules` so its groups and counts are whole, a rule's page reads the rule and what its runs sent, the
  * switch acts at once and says it is busy until the Home box answers, and a scene button presses with its own request
- * id. The Home box's live messages (`changed` rules or scenes, `rule_ran`) keep these current (`live.ts`). From 2.39 a
+ * id. The Home box's live messages (`changed` rules or scenes, `rule_ran`) keep these current (`live.ts`). From 2.40 a
  * press of a scene whose player steps ask the person asks first (`mediaScenesReact.ts`).
  */
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -363,7 +363,7 @@ export type HomeScenePress =
       scene: string;
       state: 'done';
       output: HomeCallOutput<'scenes.apply'>;
-      /** From 2.39: the scene's player steps as the press had them, to say each step's outcome. */
+      /** From 2.40: the scene's player steps as the press had them, to say each step's outcome. */
       steps?: readonly SceneMediaStep[];
     }
   | { scene: string; state: 'paused' }
@@ -373,10 +373,10 @@ export type HomeScenePress =
  * Pressing a scene: `scenes.apply` with a new request id, sent once more with the same id (and the same yes) after a
  * lost answer (the Home box then sends nothing again and answers as before). The last press is kept until the next.
  *
- * From 2.39 (`options.minor`), a press of a scene whose player steps ask the person opens `ask` first; `answer` sends
+ * From 2.40 (`options.minor`), a press of a scene whose player steps ask the person opens `ask` first; `answer` sends
  * it with their yes, without those steps, or not at all. Pass the scene's row (`apply({ scene, name, row })`) so the
  * question shows what the button shows; a bare id reads the row from the cache. Without `options` a press never asks
- * and never says yes, as below 2.39.
+ * and never says yes, as below 2.40.
  */
 export function useHomeSceneApply(api: HomeAppApi | null, options?: HomeScenePressOptions) {
   const qc = useQueryClient();
@@ -437,9 +437,9 @@ export function useHomeSceneApply(api: HomeAppApi | null, options?: HomeScenePre
     press,
     apply,
     clear,
-    /** From 2.39: the question open before a press; null while none is. */
+    /** From 2.40: the question open before a press; null while none is. */
     ask: asking.ask,
-    /** From 2.39: the person's answer to `ask`. */
+    /** From 2.40: the person's answer to `ask`. */
     answer: asking.answer as (a: HomeSceneAnswer) => Promise<void>,
   };
 }
@@ -611,7 +611,7 @@ export function useHomeRuleSave(api: HomeAppApi | null) {
 }
 
 /**
- * What a scene change reads again: the scenes, the rooms' buttons, the automations that apply them, and from 2.39 the
+ * What a scene change reads again: the scenes, the rooms' buttons, the automations that apply them, and from 2.40 the
  * reviews of player steps, since changed steps are reviewed again.
  */
 function scenesChanged(qc: ReturnType<typeof useQueryClient>) {

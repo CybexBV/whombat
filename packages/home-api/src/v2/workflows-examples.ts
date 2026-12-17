@@ -100,7 +100,7 @@ export const BEDS_ZONE = {
 } as const;
 
 /**
- * The beds as the well's pump needs them (Home API 2.42): their feedback is a flow switch, which shows water only once
+ * The beds as the well's pump needs them (Home API 2.43): their feedback is a flow switch, which shows water only once
  * the pump runs, so the Home box proves the opening by the valve's own reading and then waits for water.
  */
 export const BEDS_FLOW_ZONE = {

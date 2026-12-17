@@ -6,7 +6,7 @@
  * until whose steps were all media as no until. None of this changes what the Home box keeps or does: such a rule says
  * `editable: false` (`ruleEditableForMinor`, which also covers rows without a body) and an edit is refused
  * (`ruleEditRefusal`), so an older app never saves over a media step. An older asker can't send one (`mediaPartAt`,
- * `readCall`); the media calls themselves are unknown to it. A scene's media steps (2.39) are already gone from what
+ * `readCall`); the media calls themselves are unknown to it. A scene's media steps (2.40) are already gone from what
  * such an asker hears (`media-scene-for-minor.ts`), and its inputs can't carry one (`sceneMediaInputAt`).
  */
 import type { HomeCallName, HomeCallOutput } from './calls.js';

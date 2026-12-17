@@ -1,6 +1,6 @@
 /**
  * Home media scenes harness (dev only, served by Vite at `/visual/homeMediaScenes.html`). The whole web app (`App`, its
- * router, shell and providers) over the made-up Home box with scenes that play on players and screens (Home API 2.39,
+ * router, shell and providers) over the made-up Home box with scenes that play on players and screens (Home API 2.40,
  * `createFakeHomeApp({ seedMediaScenes: true })`): Film night sets a lamp and then turns the attic projector on, lowers
  * the screen and picks an input, its screen step asking first; Morning radio tunes the study speaker only. Invented
  * home, players and people: no real device, account or service.
@@ -9,7 +9,7 @@
  *
  * Areas: `home` (an owner's Home: the whole home's scenes and both scenes among the favourites, nothing granted yet),
  * `granted` (the same with Film night's steps granted), `study` (the study's page with Morning radio), `dashboard` (a
- * dashboard page with both scenes' buttons), `member` (a member's Home) and `older` (a Home box at 2.38: Film night
+ * dashboard page with both scenes' buttons), `member` (a member's Home) and `older` (a Home box at 2.39: Film night
  * without its player steps among the favourites, and no Morning radio, whose steps are all it has). The spec presses,
  * answers and opens the editor itself, as a person would.
  */
@@ -54,7 +54,7 @@ const SETUP: Record<string, Setup> = {
   study: { as: 'owner', path: () => `${BASE}/rooms/study` },
   dashboard: { as: 'owner', dashboard: true, path: (id) => `${BASE}/dashboards/${id ?? ''}` },
   member: { as: 'member', favourites: true, path: () => BASE },
-  older: { as: 'owner', minor: 38, favourites: true, path: () => BASE },
+  older: { as: 'owner', minor: 39, favourites: true, path: () => BASE },
 };
 
 async function start() {

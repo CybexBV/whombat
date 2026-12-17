@@ -657,7 +657,7 @@ describe('scenes', () => {
     );
   });
 
-  // From 2.39 a press also says which of its player steps didn't go, by the player's name, and never as set.
+  // From 2.40 a press also says which of its player steps didn't go, by the player's name, and never as set.
   const player = (key: string) =>
     ({ 'attic-screen': 'Attic screen', 'den-speaker': 'Den speaker' })[key] ?? null;
   const step = (

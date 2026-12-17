@@ -1,6 +1,6 @@
 /**
- * Live view in the apps (Home API 2.40), pure: offered only where the person's row lists it on the home network of a
- * Home box at 2.40, never because of a stream or a snapshot; what a card says where it doesn't open; a frame drawn only
+ * Live view in the apps (Home API 2.41), pure: offered only where the person's row lists it on the home network of a
+ * Home box at 2.41, never because of a stream or a snapshot; what a card says where it doesn't open; a frame drawn only
  * when its size, start and SHA-256 hold; and words for every way a view stops, in English and Dutch. Hearth Court and
  * its bytes are invented.
  */
@@ -48,53 +48,53 @@ const GATE: CameraRow = {
 const { liveView: _none, ...NO_FRAMES } = GATE;
 
 describe('where live view opens', () => {
-  it('opens on the home network of a Home box at 2.40, while connected', () => {
-    expect(at(40, 'home_network')).toMatchObject({ liveSpoken: true, live: true });
-    expect(at(40, 'own_link')).toMatchObject({ liveSpoken: true, live: false, snapshot: true });
-    expect(at(40, 'whombat')).toMatchObject({ liveSpoken: true, live: false });
-    expect(at(40, 'home_network', false)).toMatchObject({ live: false });
-    expect(at(39, 'home_network')).toMatchObject({ liveSpoken: false, live: false });
+  it('opens on the home network of a Home box at 2.41, while connected', () => {
+    expect(at(41, 'home_network')).toMatchObject({ liveSpoken: true, live: true });
+    expect(at(41, 'own_link')).toMatchObject({ liveSpoken: true, live: false, snapshot: true });
+    expect(at(41, 'whombat')).toMatchObject({ liveSpoken: true, live: false });
+    expect(at(41, 'home_network', false)).toMatchObject({ live: false });
+    expect(at(40, 'home_network')).toMatchObject({ liveSpoken: false, live: false });
   });
 
   it('offers the row’s own live-view qualities, never its stream’s or snapshot’s', () => {
-    const v = homeCameraRowView(GATE, at(40, 'home_network'), NOW, o);
+    const v = homeCameraRowView(GATE, at(41, 'home_network'), NOW, o);
     expect(v).toMatchObject({ stream: 'live', live: ['low', 'medium'] });
     expect(v.live).not.toContain('high');
-    expect(homeCameraRowView({ ...GATE, stream: [] }, at(40, 'home_network'), NOW, o)).toMatchObject({
+    expect(homeCameraRowView({ ...GATE, stream: [] }, at(41, 'home_network'), NOW, o)).toMatchObject({
       stream: 'live',
       live: ['low', 'medium'],
     });
-    expect(homeCameraRowView(NO_FRAMES, at(40, 'home_network'), NOW, o)).toMatchObject({
+    expect(homeCameraRowView(NO_FRAMES, at(41, 'home_network'), NOW, o)).toMatchObject({
       stream: 'no_frames',
       live: [],
     });
     // No stream grant, no live view, whatever the row says.
     const snapshotOnly: CameraRow = { ...NO_FRAMES, media: ['snapshot'], stream: [] };
-    expect(homeCameraRowView(snapshotOnly, at(40, 'home_network'), NOW, o)).toMatchObject({
+    expect(homeCameraRowView(snapshotOnly, at(41, 'home_network'), NOW, o)).toMatchObject({
       stream: null,
       live: [],
     });
   });
 
-  it('never offers it away from home, offline or from a Home box below 2.40, and says why', () => {
-    for (const access of [at(40, 'own_link'), at(40, 'whombat'), at(40, 'home_network', false)])
+  it('never offers it away from home, offline or from a Home box below 2.41, and says why', () => {
+    for (const access of [at(41, 'own_link'), at(41, 'whombat'), at(41, 'home_network', false)])
       expect(homeCameraRowView(GATE, access, NOW, o)).toMatchObject({ stream: 'away', live: [] });
-    expect(homeCameraRowView(GATE, at(39, 'home_network'), NOW, o)).toMatchObject({
+    expect(homeCameraRowView(GATE, at(40, 'home_network'), NOW, o)).toMatchObject({
       stream: 'unavailable',
       live: [],
     });
     const w = homeCamerasWords('en').stream;
     const notice = (row: CameraRow, access: ReturnType<typeof at>) =>
       homeCameraStreamNotice([homeCameraRowView(row, access, NOW, o)], access, o)?.text ?? null;
-    expect(notice(GATE, at(40, 'home_network'))).toBeNull();
-    expect(notice(NO_FRAMES, at(40, 'home_network'))).toBe(w.noFrames);
-    expect(notice(GATE, at(40, 'whombat'))).toBe(w.away);
-    expect(notice(GATE, at(39, 'home_network'))).toBe(w.unavailable);
-    expect(notice(GATE, at(39, 'whombat'))).toBe(w.older);
-    expect(homeCameraGrantStreamText(at(40, 'own_link'), o)).toBe(
+    expect(notice(GATE, at(41, 'home_network'))).toBeNull();
+    expect(notice(NO_FRAMES, at(41, 'home_network'))).toBe(w.noFrames);
+    expect(notice(GATE, at(41, 'whombat'))).toBe(w.away);
+    expect(notice(GATE, at(40, 'home_network'))).toBe(w.unavailable);
+    expect(notice(GATE, at(40, 'whombat'))).toBe(w.older);
+    expect(homeCameraGrantStreamText(at(41, 'own_link'), o)).toBe(
       homeCamerasWords('en').access.streamLine.live,
     );
-    expect(homeCameraGrantStreamText(at(39, 'own_link'), nl)).toBe(
+    expect(homeCameraGrantStreamText(at(40, 'own_link'), nl)).toBe(
       homeCamerasWords('nl').access.streamLine.older,
     );
   });

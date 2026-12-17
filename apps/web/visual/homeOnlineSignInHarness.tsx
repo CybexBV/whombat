@@ -1,6 +1,6 @@
 /**
  * Online sign-in harness (dev only, served by Vite at `/visual/homeOnlineSignIn.html`). Draws the owner's online
- * accounts of Settings (`features/homeBoxApp/HomeOnlineAccounts.tsx`) at Home API 2.41, with the sign-in sheet
+ * accounts of Settings (`features/homeBoxApp/HomeOnlineAccounts.tsx`) at Home API 2.42, with the sign-in sheet
  * (`HomeOnlineSignIn.tsx`), in the app's providers and styles, over the stand-in Home box and provider of
  * `@whombat/client/home-box-app/fake` for Birch Row, an invented home: no real provider, account or address behind it.
  *
@@ -154,7 +154,7 @@ function Area() {
     };
   }, [box]);
   const here = useMemo(() => {
-    const version = { major: 2, minor: 41 };
+    const version = { major: 2, minor: 42 };
     return {
       box: 'hb_birchrow',
       base: '/homebox/hb_birchrow',

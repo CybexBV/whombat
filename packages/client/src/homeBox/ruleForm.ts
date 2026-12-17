@@ -26,7 +26,7 @@
  * From 2.35 a step may act on a local media player or display (`media`, `mediaSteps.ts`): the operator's player, one
  * action and maybe the room it expects the player in, each kept exactly. Only a Home box at 2.35 is offered one, and it
  * acts only with an owner's or admin's grant, given on the automation's page.
- * From 2.39 a scene may hold player steps (`media`, `mediaScene.ts`), which its form keeps exactly, so no edit drops one.
+ * From 2.40 a scene may hold player steps (`media`, `mediaScene.ts`), which its form keeps exactly, so no edit drops one.
  */
 import {
   type ControlValue,
@@ -811,7 +811,7 @@ export type HomeFormWhy =
 export interface HomeFormProblem {
   at: string;
   why: HomeFormWhy;
-  /** 2.39, at a scene's player step (`media.<n>`): its own reason (`homeSceneMediaProblemText`); `why` the nearest. */
+  /** 2.40, at a scene's player step (`media.<n>`): its own reason (`homeSceneMediaProblemText`); `why` the nearest. */
   media?: HomeSceneMediaWhy;
 }
 
@@ -1400,7 +1400,7 @@ export interface HomeSceneForm {
   /** Its room, where it is a button; null for the whole home. */
   room: string | null;
   sets: HomeSceneSetForm[];
-  /** 2.39: its player steps exactly as the scene has them; build the form with `homeSceneFormOf` to keep them. */
+  /** 2.40: its player steps exactly as the scene has them; build the form with `homeSceneFormOf` to keep them. */
   media?: HomeSceneMediaStepForm[];
 }
 
@@ -1435,7 +1435,7 @@ export function homeSceneSetsNow(choices: HomeEditorChoices, room: string | null
 }
 
 /**
- * The form as `scenes.draft` takes it, or what keeps it from being drafted. Its player steps (2.39) go exactly as the
+ * The form as `scenes.draft` takes it, or what keeps it from being drafted. Its player steps (2.40) go exactly as the
  * form has them, checked against `media` (else `choices.media`) and refused for a Home box whose `minor` is older.
  */
 export function homeSceneInput(

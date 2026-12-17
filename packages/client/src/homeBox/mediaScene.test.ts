@@ -1,5 +1,5 @@
 /**
- * Players and screens in scenes (Home API 2.39) in the apps: who sees and edits the steps, the form that keeps them
+ * Players and screens in scenes (Home API 2.40) in the apps: who sees and edits the steps, the form that keeps them
  * exactly, what a room's scene may pick, what keeps steps from being drafted, when a press asks first and sends its yes,
  * and how each step of a press is told. Juniper Court and its players are the contract's invented examples.
  */
@@ -62,14 +62,14 @@ const names = homeMediaNames(ROWS, MEDIA_PAGE.groups, (id) => ROOMS[id] ?? null)
 const film = FILM_NIGHT_STEPS as unknown as SceneMediaStep[];
 
 describe('who sees and edits a scene’s player steps', () => {
-  it('shows them from 2.39 only, and lets only owners and admins edit them', () => {
-    expect(homeSceneMediaAccess(38, 'owner')).toEqual({ view: 'older' });
+  it('shows them from 2.40 only, and lets only owners and admins edit them', () => {
+    expect(homeSceneMediaAccess(39, 'owner')).toEqual({ view: 'older' });
     expect(homeSceneMediaAccess(null, 'owner')).toEqual({ view: 'older' });
-    expect(homeSceneMediaAccess(39, 'member')).toEqual({ view: 'shown', edit: false });
-    expect(homeSceneMediaAccess(39, 'admin')).toEqual({ view: 'shown', edit: true });
-    expect(homeSceneMediaAccess(39, 'owner')).toEqual({ view: 'shown', edit: true });
+    expect(homeSceneMediaAccess(40, 'member')).toEqual({ view: 'shown', edit: false });
+    expect(homeSceneMediaAccess(40, 'admin')).toEqual({ view: 'shown', edit: true });
+    expect(homeSceneMediaAccess(40, 'owner')).toEqual({ view: 'shown', edit: true });
     // A role not known yet counts as a member's.
-    expect(homeSceneMediaAccess(39, null)).toEqual({ view: 'shown', edit: false });
+    expect(homeSceneMediaAccess(40, null)).toEqual({ view: 'shown', edit: false });
   });
 });
 
@@ -77,11 +77,11 @@ describe('the form of a scene’s player steps', () => {
   it('keeps every step exactly as the scene has it, in order', () => {
     const form = homeSceneMediaFormOf(FILM_NIGHT_SCENE.media as never);
     expect(form.map((s) => s.player)).toEqual(film.map((s) => s.player));
-    const out = homeSceneMediaInput(form, { sceneRoom: 'attic', minor: 39, choices });
+    const out = homeSceneMediaInput(form, { sceneRoom: 'attic', minor: 40, choices });
     expect(out.problems).toEqual([]);
     expect(out.media).toEqual(film);
     // No steps: `media` stays out, as a scene without player steps.
-    expect(homeSceneMediaInput([], { sceneRoom: 'attic', minor: 39 })).toEqual({
+    expect(homeSceneMediaInput([], { sceneRoom: 'attic', minor: 40 })).toEqual({
       media: undefined,
       problems: [],
     });
@@ -139,14 +139,14 @@ describe('what keeps a scene’s player steps from being drafted', () => {
     return form;
   };
 
-  it('refuses every step below 2.39', () => {
-    const out = homeSceneMediaInput(homeSceneMediaFormOf(film), { sceneRoom: 'attic', minor: 38 });
+  it('refuses every step below 2.40', () => {
+    const out = homeSceneMediaInput(homeSceneMediaFormOf(film), { sceneRoom: 'attic', minor: 39 });
     expect(out).toEqual({ media: undefined, problems: [{ at: 'media', why: 'newer_home' }] });
   });
 
   it('says which step and why', () => {
     const at = (form: HomeSceneMediaStepForm[], sceneRoom: string | null) =>
-      homeSceneMediaInput(form, { sceneRoom, minor: 39, choices }).problems;
+      homeSceneMediaInput(form, { sceneRoom, minor: 40, choices }).problems;
     expect(at([{ player: null, act: null, room: 'attic' }], 'attic')).toEqual([
       { at: 'media.0', why: 'pick_player' },
     ]);
@@ -184,26 +184,26 @@ describe('what keeps a scene’s player steps from being drafted', () => {
 });
 
 describe('a press of a scene with player steps', () => {
-  it('asks first only from 2.39, only when steps ask, and never from the home-screen widget', () => {
-    const plan = homeScenePressPlan(FILM_NIGHT_SCENE as never, { minor: 39 });
+  it('asks first only from 2.40, only when steps ask, and never from the home-screen widget', () => {
+    const plan = homeScenePressPlan(FILM_NIGHT_SCENE as never, { minor: 40 });
     expect(plan).toMatchObject({ kind: 'ask', digest: FILM_NIGHT_SCENE.media.digest, asks: [1] });
-    expect(homeScenePressPlan(FILM_NIGHT_SCENE as never, { minor: 38 })).toEqual({ kind: 'press' });
-    expect(homeScenePressPlan(FILM_NIGHT_SCENE as never, { minor: 39, widget: true })).toEqual({
+    expect(homeScenePressPlan(FILM_NIGHT_SCENE as never, { minor: 39 })).toEqual({ kind: 'press' });
+    expect(homeScenePressPlan(FILM_NIGHT_SCENE as never, { minor: 40, widget: true })).toEqual({
       kind: 'press',
     });
-    expect(homeScenePressPlan(MORNING_RADIO_SCENE as never, { minor: 39 })).toEqual({ kind: 'press' });
-    expect(homeScenePressPlan(null, { minor: 39 })).toEqual({ kind: 'press' });
+    expect(homeScenePressPlan(MORNING_RADIO_SCENE as never, { minor: 40 })).toEqual({ kind: 'press' });
+    expect(homeScenePressPlan(null, { minor: 40 })).toEqual({ kind: 'press' });
   });
 
-  it('sends the yes only with a digest and only to a Home box at 2.39', () => {
+  it('sends the yes only with a digest and only to a Home box at 2.40', () => {
     const digest = FILM_NIGHT_SCENE.media.digest;
-    expect(homeSceneApplyInput('hs_x', 'r1', digest, 39)).toEqual({
+    expect(homeSceneApplyInput('hs_x', 'r1', digest, 40)).toEqual({
       scene: 'hs_x',
       request: 'r1',
       confirm: digest,
     });
-    expect(homeSceneApplyInput('hs_x', 'r1', null, 39)).toEqual({ scene: 'hs_x', request: 'r1' });
-    expect(homeSceneApplyInput('hs_x', 'r1', digest, 38)).toEqual({ scene: 'hs_x', request: 'r1' });
+    expect(homeSceneApplyInput('hs_x', 'r1', null, 40)).toEqual({ scene: 'hs_x', request: 'r1' });
+    expect(homeSceneApplyInput('hs_x', 'r1', digest, 39)).toEqual({ scene: 'hs_x', request: 'r1' });
     expect(homeSceneApplyInput('hs_x', 'r1', digest, undefined)).toEqual({ scene: 'hs_x', request: 'r1' });
   });
 
@@ -292,18 +292,18 @@ describe('what a scene says of its player steps', () => {
   it('notes waiting steps and the automations that run them, Review for owners and admins only', () => {
     const waiting = homeSceneMediaNotes(
       { ...(MORNING_RADIO_SCENE as never as { media: never }), usedBy: ['hr_morningaaaaaaaaaa'] },
-      { minor: 39, role: 'member' },
+      { minor: 40, role: 'member' },
     );
     expect(waiting.waits).toBeTruthy();
     expect(waiting.granted).toBeNull();
     expect(waiting.usedBy).toBeTruthy();
     expect(waiting.review).toBe(false);
-    expect(homeSceneMediaNotes(FILM_NIGHT_SCENE as never, { minor: 39, role: 'owner' })).toMatchObject({
+    expect(homeSceneMediaNotes(FILM_NIGHT_SCENE as never, { minor: 40, role: 'owner' })).toMatchObject({
       waits: null,
       review: true,
       usedBy: null,
     });
-    expect(homeSceneMediaNotes(FILM_NIGHT_SCENE as never, { minor: 38, role: 'owner' })).toEqual({
+    expect(homeSceneMediaNotes(FILM_NIGHT_SCENE as never, { minor: 39, role: 'owner' })).toEqual({
       waits: null,
       granted: null,
       usedBy: null,

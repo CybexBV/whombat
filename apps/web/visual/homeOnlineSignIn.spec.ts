@@ -1,5 +1,5 @@
 /**
- * Signing an online account in from Settings (Home API 2.41), drawn by the harness (`/visual/homeOnlineSignIn.html`:
+ * Signing an online account in from Settings (Home API 2.42), drawn by the harness (`/visual/homeOnlineSignIn.html`:
  * Birch Row, an invented home over the stand-in Home box and provider, with no real provider, account or address
  * behind it) in light and dark, English and Dutch, at 390 (a phone) and 1440 (a desktop), and at twice the text size:
  * the accounts with Sign in where the Home box offers it, the sheet before a code, the code with the provider's page,

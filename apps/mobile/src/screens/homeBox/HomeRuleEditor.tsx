@@ -8,7 +8,7 @@
  * 2.1 reach either page. From 2.21 an automation also picks the home's helpers and events, here on the home network or
  * the box's own Link; a scene never. From 2.32 a time window may last the whole day and hold only in some months, and a
  * light's step may fade and keep a lowest level, where the Home box and that light take them (`rules.lighting`'s
- * options); a rule that has them keeps them exactly. From 2.39 a scene may also hold up to eight player and screen steps,
+ * options); a rule that has them keeps them exactly. From 2.40 a scene may also hold up to eight player and screen steps,
  * kept exactly as the scene has them; once saved, the page says whether they wait for approval and offers owners and
  * admins their review and grant (`HomeSceneMediaEditor.tsx`).
  */
@@ -503,7 +503,7 @@ function SceneForm({
   const [form, setForm] = useState<HomeSceneForm>(() => homeSceneFormOf(scene, room));
   const [failed, setFailed] = useState<string | null>(null);
   const [said, setSaid] = useState<string | null>(null);
-  // Who sees and changes player steps (2.39): below it the form never holds or sends one.
+  // Who sees and changes player steps (2.40): below it the form never holds or sends one.
   const access = homeSceneMediaAccess(r?.minor, r?.role);
   const result = homeSceneInput(form, {
     scene: scene?.scene ?? null,

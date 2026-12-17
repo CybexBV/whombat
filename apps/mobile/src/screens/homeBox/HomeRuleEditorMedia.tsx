@@ -3,7 +3,7 @@
  * acts only in the room it is in. An existing step keeps exactly what it says, even for a player Home doesn't list now
  * or an action it no longer offers: the step is shown as it is, said under it, and never changed by opening it. An
  * input, a station or a remote key is never chosen for the person. Checks and words are `@whombat/client/home-box`'s.
- * A scene's player steps (2.39, `HomeSceneMediaEditor.tsx`) use the same rows for what a step does.
+ * A scene's player steps (2.40, `HomeSceneMediaEditor.tsx`) use the same rows for what a step does.
  */
 import {
   type HomeDoForm,

@@ -1,5 +1,5 @@
 /**
- * Signing an online account in from Settings on the web (Home API 2.41, `online.signIn`): a sheet that asks the Home
+ * Signing an online account in from Settings on the web (Home API 2.42, `online.signIn`): a sheet that asks the Home
  * box for a short code, shows the provider's page and the code, and checks only when the owner presses Check now.
  *
  * The page is the one the contract allows for the provider, shown as words, with a link the owner opens themselves;

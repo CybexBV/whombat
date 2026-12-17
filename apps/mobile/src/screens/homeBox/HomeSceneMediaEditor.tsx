@@ -1,5 +1,5 @@
 /**
- * A scene's player and screen steps in the phone's scene editor (Home API 2.39, `docs/contracts/home-media.md` “Media
+ * A scene's player and screen steps in the phone's scene editor (Home API 2.40, `docs/contracts/home-media.md` “Media
  * in scenes”), and what the editor says of them once the scene is saved. The form keeps each step exactly as the scene
  * has it; a step pins its player's room; a room's scene offers only that room's players and never lets other rooms join;
  * at most eight steps, in an order the person sets. Checks and words are `@whombat/client/home-box`'s, shared with the
@@ -122,7 +122,7 @@ function StepAct({
 
 /**
  * The scene editor's Players and screens card: the steps in order, each with its player, what it does and the room it
- * is pinned to, moved up or down or removed; Add a player or screen while fewer than eight. Shown only from 2.39 (the
+ * is pinned to, moved up or down or removed; Add a player or screen while fewer than eight. Shown only from 2.40 (the
  * caller checks `homeSceneMediaAccess`); members, who don't change steps, read them only.
  */
 export function SceneMediaCard({

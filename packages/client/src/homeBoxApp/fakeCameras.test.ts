@@ -123,7 +123,7 @@ it('links the workshop to a disabled local rule and rechecks its permission on a
   expect(await owner.call('cameras.access', {})).toMatchObject({ grants: [] });
 });
 
-it('lists live view only with the stream grant at home from 2.40, and sends it only while the grant holds', async () => {
+it('lists live view only with the stream grant at home from 2.41, and sends it only while the grant holds', async () => {
   const { session } = createFakeHomeApp({ route: 'home_network' });
   const { person } = await session.call('me', {});
   expect((await session.call('cameras', {})).cameras[0]).not.toHaveProperty('liveView');
@@ -151,8 +151,8 @@ it('lists live view only with the stream grant at home from 2.40, and sends it o
   });
   expect(await session.call('cameras.live', live)).toEqual({ status: 'refused', why: 'no_grant' });
 
-  // An app at 2.39 hears its stream grant as before, without live view, and the call is unknown to it.
-  const older = createFakeHomeApp({ route: 'home_network', minor: 39 }).session;
+  // An app at 2.40 hears its stream grant as before, without live view, and the call is unknown to it.
+  const older = createFakeHomeApp({ route: 'home_network', minor: 40 }).session;
   const mine = (await older.call('me', {})).person;
   await older.call('cameras.access.set', { ...door, person: mine, revision: 1, days: 1, ops: ['stream'] });
   const row = (await older.call('cameras', {})).cameras[0];

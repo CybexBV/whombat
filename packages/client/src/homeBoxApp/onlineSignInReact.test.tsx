@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /**
- * Signing an online account in, in React (Home API 2.41), over the stand-in Home box and provider: nothing is asked
- * but by the owner at home on a 2.41 Home box; the code shows only from the start that asked for it, at the revision
+ * Signing an online account in, in React (Home API 2.42), over the stand-in Home box and provider: nothing is asked
+ * but by the owner at home on a 2.42 Home box; the code shows only from the start that asked for it, at the revision
  * seen, and goes when the session, the route or the Home box changes, when it runs out and when it is cancelled;
  * nothing is checked, retried or sent again by itself; a lost answer is said and nothing more is sent; signing in reads
  * the accounts again.
@@ -71,7 +71,7 @@ function setup(over: { before?: (call: string) => void | Promise<void> } = {}) {
 const options = (over: Partial<HomeOnlineSignInOptions> = {}): HomeOnlineSignInOptions => ({
   box: 'box-a',
   session: SESSION,
-  version: { major: 2, minor: 41 },
+  version: { major: 2, minor: 42 },
   role: 'owner',
   route: 'home_network',
   revision: `${'0'.repeat(31)}1`,
@@ -99,7 +99,7 @@ describe('who may sign in', () => {
     ['an admin', { role: 'admin' }],
     ['through the box’s own Link', { route: 'own_link' as HomeRoute }],
     ['through a Whombat', { route: 'whombat' as HomeRoute }],
-    ['below 2.41', { version: { major: 2, minor: 40 } }],
+    ['below 2.42', { version: { major: 2, minor: 41 } }],
     ['without a session', { session: null }],
     ['before the accounts were read', { revision: null }],
   ])('asks nothing for %s', async (_, over) => {

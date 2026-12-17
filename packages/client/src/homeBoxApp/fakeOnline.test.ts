@@ -1,5 +1,5 @@
 /**
- * The stand-in Home box's `online.signIn` and its stand-in provider keep to Home API 2.41
+ * The stand-in Home box's `online.signIn` and its stand-in provider keep to Home API 2.42
  * (`docs/contracts/home-online-services.md`): off unless configured; refusals in the contract's order; one handle, used
  * once, for the owner who started it; the provider asked only for a start or a check that is due; every answer in the
  * contract's shape; and no answer carrying the device code, nor a check's the user code or the page.
@@ -82,7 +82,7 @@ describe('the stand-in Home box offers a sign-in only where the contract does', 
     expect(box.provider.asked().authorize).toBe(0);
   });
 
-  it('says `device` only at 2.41 or later on the home network', async () => {
+  it('says `device` only at 2.42 or later on the home network', async () => {
     const { box, read } = home();
     expect((await read()).providers[0]?.signIn).toBe('device');
     box.as({ route: 'own_link' });

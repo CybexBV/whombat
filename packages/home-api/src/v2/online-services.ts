@@ -20,11 +20,11 @@
  *   state, never its old state again.
  * - **No secrets.** No answer carries a token, a client secret, a sign-in code, a provider's address or a vendor's
  *   appliance id: an account is `oa_…` and an appliance `oap_…`, references the Home box made. The one exception, from
- *   2.41, is a sign-in's start (`online-sign-in.ts`), which answers once the short code the owner types and the
+ *   2.42, is a sign-in's start (`online-sign-in.ts`), which answers once the short code the owner types and the
  *   provider's public page to type it on; never a device code, a token or a client id.
  * - **Sign-in.** A Home box of 2.35 has no way for the owner to sign an account in: it answers each provider's sign-in
  *   as `not_offered`, and an account switched on without one says `needs_sign_in`. Nothing pretends to be signed in.
- *   From 2.41 the owner may sign an account in on the home network (`online-sign-in.ts`: `online.signIn`), only with a
+ *   From 2.42 the owner may sign an account in on the home network (`online-sign-in.ts`: `online.signIn`), only with a
  *   provider whose sign-in the operator configured; every other provider, route and older app still hears
  *   `not_offered` (`onlineSignInOffer`, `onlineWithoutSignIn`).
  *
@@ -224,7 +224,7 @@ export type OnlineAccountRow = z.infer<typeof OnlineAccountRow>;
 
 /**
  * How the owner signs an account in with a provider here and now: not at all (`not_offered`, all 2.35 knows), or from
- * 2.41 by the provider's device authorization (`device`, `online-sign-in.ts`), only on the home network and only with a
+ * 2.42 by the provider's device authorization (`device`, `online-sign-in.ts`), only on the home network and only with a
  * provider whose sign-in the operator configured.
  */
 export const ONLINE_SIGN_IN = ['not_offered', 'device'] as const;

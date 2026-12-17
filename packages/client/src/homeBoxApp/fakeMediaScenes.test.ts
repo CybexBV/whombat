@@ -1,7 +1,7 @@
 /**
- * The made-up Home box's scenes with player steps (Home API 2.39) keep to the contract: steps are checked when drafted
+ * The made-up Home box's scenes with player steps (Home API 2.40) keep to the contract: steps are checked when drafted
  * and kept when saved, each person reads whether steps ask them and whether the grant covers them, a press runs values
- * and then steps once each, only a yes that names today's digest lets an Ask me step act, an app below 2.39 never sees
+ * and then steps once each, only a yes that names today's digest lets an Ask me step act, an app below 2.40 never sees
  * or changes a step, and a deleted scene takes its grant with it. The household and its players are invented.
  */
 import {
@@ -23,9 +23,9 @@ const FILM = id16('hs', 'filmnight');
 const RADIO = id16('hs', 'morningradio');
 
 type Who = { role: 'owner' | 'admin' | 'member'; name: string; person: string; minor: number };
-const OWNER: Who = { role: 'owner', name: 'Mara Okafor', person: 'mara', minor: 39 };
-const MEMBER: Who = { role: 'member', name: 'Teo Okafor', person: 'teo', minor: 39 };
-const OLDER: Who = { ...OWNER, minor: 38 };
+const OWNER: Who = { role: 'owner', name: 'Mara Okafor', person: 'mara', minor: 40 };
+const MEMBER: Who = { role: 'member', name: 'Teo Okafor', person: 'teo', minor: 40 };
+const OLDER: Who = { ...OWNER, minor: 39 };
 
 /** The made-up home's scenes and players, wired as the fake Home boxes wire them. */
 function home(o: { paused?: boolean } = {}) {
@@ -110,11 +110,11 @@ describe('a scene’s player steps on the made-up Home box', () => {
       const { session } = createFakeHomeApp({ seedMediaScenes, minor });
       return (await session.call('scenes', { limit: 100 })).scenes;
     };
-    expect((await read(false, 39)).some((s) => s.scene === FILM)).toBe(false);
-    const scenes = await read(true, 39);
+    expect((await read(false, 40)).some((s) => s.scene === FILM)).toBe(false);
+    const scenes = await read(true, 40);
     expect(scenes.find((s) => s.scene === FILM)?.media?.asks).toEqual([1]);
     expect(scenes.find((s) => s.scene === RADIO)?.media?.steps.length).toBeGreaterThan(0);
-    const older = await read(true, 38);
+    const older = await read(true, 39);
     expect(older.find((s) => s.scene === FILM)?.media).toBeUndefined();
     expect(older.some((s) => s.scene === RADIO)).toBe(false);
   });
@@ -218,7 +218,7 @@ describe('a scene’s player steps on the made-up Home box', () => {
     ).toMatchObject({ code: 'not_allowed' });
   });
 
-  it('keeps an app below 2.39 from seeing, pressing or changing a scene’s steps', async () => {
+  it('keeps an app below 2.40 from seeing, pressing or changing a scene’s steps', async () => {
     const h = home();
     const list = ScenesList.parse(await h.call('scenes', {}, OLDER));
     expect(list.scenes.map((s) => s.scene)).not.toContain(RADIO);

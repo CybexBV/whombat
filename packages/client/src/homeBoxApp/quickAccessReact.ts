@@ -1,7 +1,7 @@
 /**
  * Quick everyday access in React (Home API 2.8; docs/decisions/home.md): the person's favourites, saving their order,
  * one tap on a tile, and “All lights off”. A tile shows what the device reports: the answer to a tap and the Home box's
- * live values go into the favourites' read, never what was asked. Works in React DOM and React Native. From 2.39 a
+ * live values go into the favourites' read, never what was asked. Works in React DOM and React Native. From 2.40 a
  * scene's tile whose player steps ask the person asks first, as every scene button does (`mediaScenesReact.ts`).
  */
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -71,7 +71,7 @@ export type HomeFavouritePress =
   | { key: string; state: 'sending' }
   | { key: string; state: 'applied' }
   /**
-   * From 2.39: a scene whose player steps didn't all go. It stays until the next tap: `homeSceneLine` says it with the
+   * From 2.40: a scene whose player steps didn't all go. It stays until the next tap: `homeSceneLine` says it with the
    * players' `names`, `homeSceneMediaOutcomes` each step with `steps`.
    */
   | {
@@ -89,9 +89,9 @@ const APPLIED_MS = 2500;
 
 /**
  * One tap on a favourite: a light, switch or blind is set with its own request id (sent once more with the same id when
- * the answer was lost on the way), a scene is applied. Opening a device is the screen's. From 2.39 (`options.minor`) a
+ * the answer was lost on the way), a scene is applied. Opening a device is the screen's. From 2.40 (`options.minor`) a
  * scene whose player steps ask the person opens `ask` first; `answer` sends it with their yes, without those steps, or
- * not at all. Without `options` a tap never asks and never says yes, as below 2.39.
+ * not at all. Without `options` a tap never asks and never says yes, as below 2.40.
  */
 export function useHomeFavouriteAct(api: HomeAppApi | null, options?: HomeScenePressOptions) {
   const qc = useQueryClient();
@@ -194,9 +194,9 @@ export function useHomeFavouriteAct(api: HomeAppApi | null, options?: HomeSceneP
     press,
     act,
     clear,
-    /** From 2.39: the question open before a scene's tap; null while none is. */
+    /** From 2.40: the question open before a scene's tap; null while none is. */
     ask: asking.ask,
-    /** From 2.39: the person's answer to `ask`. */
+    /** From 2.40: the person's answer to `ask`. */
     answer: asking.answer as (a: HomeSceneAnswer) => Promise<void>,
   };
 }

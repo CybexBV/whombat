@@ -28,7 +28,7 @@
  *   nothing is stored. A grant holds the operations and players reviewed, each pinned to its room, identity and volume
  *   ceiling, for 1 to 365 days or until revoked. A step outside it, or a player that moved or was replaced, refuses at
  *   its run (`no_grant`, `room_changed`, `identity_changed`) and the rule's other steps run as usual. Revoking takes
- *   effect at once, by any route of the person (`media.revoke`). From 2.39 a scene's media steps act under the scene's
+ *   effect at once, by any route of the person (`media.revoke`). From 2.40 a scene's media steps act under the scene's
  *   grant the same way (`media-scene.ts`): its review reads them in order, and a person's yes at a press stands in for
  *   Ask me, so an Ask me player is no problem of a scene's review.
  *
@@ -416,7 +416,7 @@ export type MediaReviewInput = z.infer<typeof MediaReviewInput>;
 /**
  * The review of a rule's or scene's media steps now. `blocks`: a grant is refused, for a step's problem or because
  * the steps together reach more than `MEDIA_FAN_OUT_MAX` players (`fanOut`). A subject without media steps has an
- * empty review, which grants nothing. From 2.39 a scene's steps are reviewed as a rule's are, at their places among
+ * empty review, which grants nothing. From 2.40 a scene's steps are reviewed as a rule's are, at their places among
  * its steps; in a room's scene, a step that would reach a player of another room has the problem `wrong_room`.
  */
 export const MediaReviewOutput = z.discriminatedUnion('status', [

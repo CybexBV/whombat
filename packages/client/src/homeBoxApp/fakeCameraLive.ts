@@ -1,5 +1,5 @@
 /**
- * Live view as a made-up Home box answers it (Home API 2.40, `cameras.live`), for the demo Home box, tests and the
+ * Live view as a made-up Home box answers it (Home API 2.41, `cameras.live`), for the demo Home box, tests and the
  * visual harness: a camera that takes a new picture every `everyMs`, cycling through the invented drawings of
  * `fakeCameraFrames.ts`, sent as the contract says. A view belongs to the session that opened it; it ends at its time,
  * after 10 seconds without a read, when the person's stream grant no longer opens it, or when the camera drops. A read

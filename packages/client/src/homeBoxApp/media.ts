@@ -606,7 +606,7 @@ export function homeMediaGrantLine(
 }
 
 /**
- * An automation's or, from 2.39, a scene's media review as its card draws it, for an asker with `access`, at `now`. A
+ * An automation's or, from 2.40, a scene's media review as its card draws it, for an asker with `access`, at `now`. A
  * scene's player steps follow its values, so each is said by its order among them (“Player step 2”).
  */
 export function homeMediaReviewView(
@@ -693,7 +693,7 @@ export type HomeMediaGrantChange =
   | { status: 'failed'; kind: 'grant' | 'revoke'; error: unknown };
 
 /**
- * The review card's words that name what it reviews: an automation's, or from 2.39 a scene's (`{ scene }`), whose
+ * The review card's words that name what it reviews: an automation's, or from 2.40 a scene's (`{ scene }`), whose
  * player steps follow its values.
  */
 export function homeMediaReviewSubjectWords(
@@ -707,7 +707,7 @@ export function homeMediaReviewSubjectWords(
 
 /**
  * What came of a grant or a revoke, in words; null while nothing was asked or it is on its way. `subject` names a
- * scene's (2.39) where a refusal says what it is about.
+ * scene's (2.40) where a refusal says what it is about.
  */
 export function homeMediaGrantChangeText(
   state: HomeMediaGrantChange,

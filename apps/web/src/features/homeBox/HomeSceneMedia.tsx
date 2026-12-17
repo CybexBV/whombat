@@ -1,5 +1,5 @@
 /**
- * Scenes with player and screen steps on the web (Home API 2.39, `docs/contracts/home-media.md` “Media in scenes”): the
+ * Scenes with player and screen steps on the web (Home API 2.40, `docs/contracts/home-media.md` “Media in scenes”): the
  * question a press asks first, how each step of a press went, and what a scene's button says of its steps to screen
  * readers. Every scene button on the web uses these: a room's and the whole home's (`HomeRules.tsx`), a favourite on
  * Home (`HomeQuick.tsx`) and on a dashboard (`EverydayWidgets.tsx`), and a dashboard's scenes (`dashboardSections.tsx`).
@@ -47,7 +47,7 @@ import m from './HomeSceneMedia.module.css';
 /* Who presses ---------------------------------------------------------------------------------------------------- */
 
 /**
- * What a scene press needs of the open Home box: the minor its session speaks (a press asks only from 2.39), the box,
+ * What a scene press needs of the open Home box: the minor its session speaks (a press asks only from 2.40), the box,
  * and who is in which session (person, role and route), so another person, role or route drops an open question and
  * its yes. While the session isn't open nothing asks: the minor is the last one heard and the session is gone.
  */
@@ -116,8 +116,8 @@ export function SceneMediaMark({
 }
 
 /**
- * From 2.39, a scene's row by its id as the scenes' list has it, for the mark on a favourite's or a dashboard's button
- * (`enabled` while one shows a scene). Null below 2.39 and until the list is read.
+ * From 2.40, a scene's row by its id as the scenes' list has it, for the mark on a favourite's or a dashboard's button
+ * (`enabled` while one shows a scene). Null below 2.40 and until the list is read.
  */
 export function useSceneMediaRows(
   app: HomeAppApi | null,

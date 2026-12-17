@@ -4,7 +4,7 @@
  * with the revision it was edited from, deleting, choosing a start, and what a tap on a dashboard does. A tap is sent
  * once with its own request id (once more with the same id when the answer was lost), and the answer's reading goes
  * straight into every dashboard read; the Home box's live values keep them current after. Works in React DOM and React
- * Native. From 2.39 a scene's button whose player steps ask the person asks first, as every scene button does
+ * Native. From 2.40 a scene's button whose player steps ask the person asks first, as every scene button does
  * (`mediaScenesReact.ts`).
  */
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -291,7 +291,7 @@ export type DashPress =
       state: 'done';
       lightsOff?: LightsOffOutput;
       scene?: DashSceneMissed;
-      /** From 2.39: the scene's player steps as the press had them, to say each step's outcome. */
+      /** From 2.40: the scene's player steps as the press had them, to say each step's outcome. */
       steps?: readonly SceneMediaStep[];
     }
   | { key: string; state: 'paused' }
@@ -319,9 +319,9 @@ type ControlWent = 'done' | { readOnly: string };
  * dashboard read in the cache; a lost answer of Home's own `control` is asked once more with the same request id, so
  * nothing is sent twice. `names` names the values the page shows (`dashValueNames`), for the note of a scene that didn't
  * all go; a value it doesn't name is named by its device's page. A light brought in from Home Assistant's dashboards
- * (`move-…`) is never sent: it is only shown (`read_only`). From 2.39 (`options.minor`) a scene whose player steps ask
+ * (`move-…`) is never sent: it is only shown (`read_only`). From 2.40 (`options.minor`) a scene whose player steps ask
  * the person opens `ask` first; `answer` sends it with their yes, without those steps, or not at all. Without `options`
- * a tap never asks and never says yes, as below 2.39.
+ * a tap never asks and never says yes, as below 2.40.
  */
 export function useHomeDashboardAct(
   api: HomeAppApi | null,
@@ -451,9 +451,9 @@ export function useHomeDashboardAct(
     press,
     act,
     clear,
-    /** From 2.39: the question open before a scene's press; null while none is. */
+    /** From 2.40: the question open before a scene's press; null while none is. */
     ask: asking.ask,
-    /** From 2.39: the person's answer to `ask`. */
+    /** From 2.40: the person's answer to `ask`. */
     answer: asking.answer as (a: HomeSceneAnswer) => Promise<void>,
   };
 }

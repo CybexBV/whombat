@@ -61,7 +61,7 @@ const source = (id: string) => ({
   minOffS: 180,
   maxStartsPerHour: 4,
 });
-// Each bed's feedback is a flow switch on the well's pump. A Home box at 2.42 or later says so (`measures: 'flow'`);
+// Each bed's feedback is a flow switch on the well's pump. A Home box at 2.43 or later says so (`measures: 'flow'`);
 // an older one can only hold it as the valve's position.
 const bed = (id: string, name: string, flow: boolean) => ({
   ...BEDS_ZONE,

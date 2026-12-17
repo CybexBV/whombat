@@ -1,6 +1,6 @@
 /**
  * Cameras on Home on the web (Home API 2.31, `docs/contracts/home-cameras.md`): each camera's row with what goes on now
- * and its last event, and for a person whose own grant opens it, Snapshot and, from 2.40 on the home network, Live
+ * and its last event, and for a person whose own grant opens it, Snapshot and, from 2.41 on the home network, Live
  * view. The picture shows in the household sheet only once Home's pieces came in order with the size and SHA-256 it
  * named, from memory alone (a blob URL revoked as soon as the picture goes): never saved, dragged, copied or put in
  * history. It goes when the sheet closes, after two minutes, when the person's access ends, the session changes or

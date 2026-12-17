@@ -2,7 +2,7 @@
  * The owner's online accounts in a Home box's Settings on the phone (Home API 2.35, `online`, `online.set`): the
  * box-wide switch, each account with what it may read, its consent, its last failure, its reads today and its
  * appliances, and the owner's changes: switch an account on or off, renew its consent for a length they pick, revoke it,
- * forget a revoked one, and add one with nothing chosen for them. It only ever reads. From Home API 2.41 the owner signs
+ * forget a revoked one, and add one with nothing chosen for them. It only ever reads. From Home API 2.42 the owner signs
  * an account in at home, where the Home box offers its provider's sign-in (`OnlineSignInPart.tsx`); elsewhere, and on an
  * older Home box, the part says plainly why it can't.
  *

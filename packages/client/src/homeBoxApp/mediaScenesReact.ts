@@ -1,10 +1,10 @@
 /**
- * Pressing a scene with player steps in React (Home API 2.39, `docs/contracts/home-media.md` “Media in scenes”): the
+ * Pressing a scene with player steps in React (Home API 2.40, `docs/contracts/home-media.md` “Media in scenes”): the
  * question a press asks first when steps of the scene ask this person (Ask me), shared by every scene button (a room's
  * scenes, a dashboard's, a favourite and quick access). Works in React DOM and React Native; `mediaScene.ts` says it in
  * words.
  *
- * - A press asks only at 2.39 or later and only when the scene's row says steps ask (`asks`). The row is the one the
+ * - A press asks only at 2.40 or later and only when the scene's row says steps ask (`asks`). The row is the one the
  *   page shows, else the freshest in the Home box's cache, else read once for the press.
  * - Yes sends `confirm`: the digest of the steps the person was shown, for that press only. Without these steps presses
  *   without `confirm`, so those steps refuse and the rest goes on. Cancel sends nothing.
@@ -103,7 +103,7 @@ export function homeScenePressRead(qc: QueryClient, output: { media?: unknown })
 /* Asking first --------------------------------------------------------------------------------------------------- */
 
 export interface HomeScenePressOptions {
-  /** The minor of Home API 2 agreed with the Home box; below 2.39, or unknown, a press never asks or says yes. */
+  /** The minor of Home API 2 agreed with the Home box; below 2.40, or unknown, a press never asks or says yes. */
   minor: number | null | undefined;
   /** The open Home box: another one drops an open question. */
   box?: string | null;

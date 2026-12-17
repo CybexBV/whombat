@@ -1,7 +1,7 @@
 import { treeCatalogs } from '../tree';
 
 /**
- * Players and screens in a Home box's scenes (Home API 2.39, `docs/contracts/home-media.md` “Media in scenes”): the
+ * Players and screens in a Home box's scenes (Home API 2.40, `docs/contracts/home-media.md` “Media in scenes”): the
  * scene editor's player steps, what keeps one from being saved, the notes after saving (its grant, the automations that
  * apply it), a press that asks first, and how each step of a press went. Every step is sent once: nothing here ever says
  * it will try again. The player actions themselves are said with `homeMedia`'s words.

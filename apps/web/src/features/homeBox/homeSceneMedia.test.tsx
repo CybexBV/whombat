@@ -1,8 +1,8 @@
 /**
- * Scenes that play on players and screens (Home API 2.39) on the web, against the made-up Home box with Film night and
+ * Scenes that play on players and screens (Home API 2.40) on the web, against the made-up Home box with Film night and
  * Morning radio seeded: a press whose steps ask the person opens a real dialog (focus on Cancel, Escape sends nothing),
  * Without sends no yes, a yes names the steps shown and changed steps are shown again first, the line and each step's
- * outcome follow a press that went partly, favourites and dashboards ask the same way, and an app at 2.38 never asks.
+ * outcome follow a press that went partly, favourites and dashboards ask the same way, and an app at 2.39 never asks.
  * The scene editor shows the steps in order, sends them with the draft and, saved, stays open on what they need next.
  * Facts, not long text: the words come from the shared catalog, so rewording doesn't mean editing these.
  */
@@ -160,10 +160,10 @@ describe('a scene that plays on players and screens', () => {
     );
   });
 
-  it('never asks or says yes on a Home box at 2.38, where scenes have no player steps', async () => {
+  it('never asks or says yes on a Home box at 2.39, where scenes have no player steps', async () => {
     const user = userEvent.setup();
     // Kept among the favourites as the harness keeps them: the scenes this older Home box lists, Film night alone.
-    const { ids, sent } = await open(() => BASE, { minor: 38, ready: (h) => favouriteSceneMedia(h.app) });
+    const { ids, sent } = await open(() => BASE, { minor: 39, ready: (h) => favouriteSceneMedia(h.app) });
     expect(ids.radio).toBe('');
     const card = await waitForEl('[data-home-scenes="home"]');
     const film = await waitForEl(`[data-home-scene="${ids.film}"]`, card);

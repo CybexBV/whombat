@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * Live view in React (Home API 2.40), over the made-up Home box's live view: one read in flight, frames shown only once
+ * Live view in React (Home API 2.41), over the made-up Home box's live view: one read in flight, frames shown only once
  * checked and only in memory, the view ref never in what the screens get; Stop, the page out of sight, the row losing
  * live view and the page going each close the view at Home, while a changed session or another Home box drop it
  * without a word; a spoiled frame never shows, a lost answer stops it and nothing opens again by itself; an old frame

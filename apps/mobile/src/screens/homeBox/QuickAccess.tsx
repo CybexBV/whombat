@@ -2,7 +2,7 @@
  * Quick everyday access on the phone, for a Home box at Home API 2.8 (docs/decisions/home.md): the person's favourites
  * at the top of Rooms, two across, each acting in one tap and showing what the device reports; Edit to move, remove
  * and add them (from a sheet with the scenes and devices); and “All lights off” for the home (asked once first), a
- * floor or a room, with the line that says how it went. Nothing shows below 2.8. From 2.39 a scene's tile with player
+ * floor or a room, with the line that says how it went. Nothing shows below 2.8. From 2.40 a scene's tile with player
  * steps says so to screen readers, asks first when steps ask the person, and says which steps didn't go until the next
  * tap (`HomeSceneMedia.tsx`).
  */
@@ -120,7 +120,7 @@ export function HomeFavourites({
   const [adding, setAdding] = useState(false);
   const rows = favourites.data?.items;
   const tiles = useMemo(() => (rows ?? []).map((r) => favouriteTile(r, o.locale)), [rows, o.locale]);
-  // From 2.39 the scenes' rows say which tiles also use players and screens, and hold what a press asks about.
+  // From 2.40 the scenes' rows say which tiles also use players and screens, and hold what a press asks about.
   const sceneTiles = place.spoken && tiles.some((t) => t.action.kind === 'scene');
   const scenes = useHomeScenes(app, undefined, app !== null && sceneTiles);
   const sceneRows = useHomeSceneRowsById(scenes.data);
@@ -272,9 +272,9 @@ function FavouriteTile({
   press: HomeFavouritePress | null;
   paused: boolean;
   w: ReturnType<typeof homeQuickWords>['favourites'];
-  /** What a screen reader hears before the state: its label, and from 2.39 a scene's player steps' words. */
+  /** What a screen reader hears before the state: its label, and from 2.40 a scene's player steps' words. */
   spoken?: string;
-  /** From 2.39: which of the scene's players didn't go, until the next tap. */
+  /** From 2.40: which of the scene's players didn't go, until the next tap. */
   partly?: string | null;
   onAct: (tile: FavouriteTileView) => void;
   edit: { earlier: (() => void) | null; later: (() => void) | null; remove: () => void } | null;

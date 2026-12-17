@@ -1,9 +1,9 @@
 /**
- * The owner signs an online account in with its provider in the apps (Home API 2.41, `online.signIn`,
+ * The owner signs an online account in with its provider in the apps (Home API 2.42, `online.signIn`,
  * `docs/contracts/home-online-services.md`): who is offered it and where, what the page says when it isn't, and the
  * sign-in itself as words. Pure and shared by the web and the phone; `onlineSignInReact.ts` starts, checks and cancels.
  *
- * Only the owner, at 2.41 or later, on the home network, for a provider the Home box offers (`signIn: 'device'`), ever
+ * Only the owner, at 2.42 or later, on the home network, for a provider the Home box offers (`signIn: 'device'`), ever
  * sees a Sign in button. The start's answer is the only one with the short code and the provider's page; the apps take
  * it only when it belongs to the start they sent (`onlineSignInAnswers`), names this account and its scopes, and names a
  * page the contract allows for that provider (`onlineVerificationAllowed`). Anything else is dropped with its code.
@@ -61,7 +61,7 @@ const providerName = (provider: OnlineProvider, o: HomeViewOptions) =>
 
 /* Who is offered it, and where ----------------------------------------------------------------------------------- */
 
-/** Whether a Home box can sign accounts in at all: Home API 2.41 or later. */
+/** Whether a Home box can sign accounts in at all: Home API 2.42 or later. */
 export function homeOnlineSignInSpoken(
   api: Pick<HomeApiVersion, 'major' | 'minor'> | null | undefined,
 ): boolean {
@@ -77,7 +77,7 @@ export interface HomeOnlineSignInAsker {
 
 type AccountsPage = Extract<OnlineOutput, { status: 'accounts' }>;
 
-/** How the page stands on signing in: offered here, only at home, not set up, or (below 2.41) not there yet. */
+/** How the page stands on signing in: offered here, only at home, not set up, or (below 2.42) not there yet. */
 export type HomeOnlineSignInPlace = 'older' | 'offered' | 'away' | 'missing';
 
 /** Where the page stands on signing in, for this asker, from the providers `online` answered. */
@@ -87,7 +87,7 @@ export function homeOnlineSignInPlace(
 ): HomeOnlineSignInPlace {
   if (!homeOnlineSignInSpoken(asker.version)) return 'older';
   if (page.providers.some((p) => p.signIn === 'device')) return 'offered';
-  // Through the box's own Link a 2.41 Home box says `not_offered` for every provider: it may be offered at home.
+  // Through the box's own Link a 2.42 Home box says `not_offered` for every provider: it may be offered at home.
   return asker.route && onlineSignInRouteAllowed(asker.route) ? 'missing' : 'away';
 }
 

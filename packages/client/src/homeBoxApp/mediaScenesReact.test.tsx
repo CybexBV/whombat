@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 /**
- * Pressing a scene whose player steps ask the person first (Home API 2.39), from a room's scenes, a favourite and a
+ * Pressing a scene whose player steps ask the person first (Home API 2.40), from a room's scenes, a favourite and a
  * dashboard: only a yes sends the digest shown, once, for that press; without sends no yes; cancel sends nothing;
  * steps that changed while asking are shown again; another session drops the question; a lost answer is sent again
- * with the same request and yes; below 2.39 nothing asks. Film night and Juniper Court are the contract's examples.
+ * with the same request and yes; below 2.40 nothing asks. Film night and Juniper Court are the contract's examples.
  */
 import { QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, renderHook } from '@testing-library/react';
@@ -35,7 +35,7 @@ const OTHER_DIGEST = '0123456789abcdef0123456789abcdef';
 
 type Sent = { scene: string; request: string; confirm?: string };
 
-/** A Home box at 2.39 with Film night, answering each press as the contract's example. */
+/** A Home box at 2.40 with Film night, answering each press as the contract's example. */
 function box(o: { lose?: number } = {}) {
   const sent: Sent[] = [];
   let lose = o.lose ?? 0;
@@ -71,13 +71,13 @@ function box(o: { lose?: number } = {}) {
   };
 }
 
-const AT_38: HomeScenePressOptions = { minor: 39, box: 'box-a', session: 'mara:owner:local' };
+const AT_40: HomeScenePressOptions = { minor: 40, box: 'box-a', session: 'mara:owner:local' };
 const row = FILM_NIGHT_SCENE as unknown as SceneRow;
 
 describe('a scene button whose steps ask first', () => {
   it('asks, and sends the digest shown only with a yes and only for that press', async () => {
     const h = box();
-    const hook = renderHook(() => useHomeSceneApply(h.app, AT_38), { wrapper: h.wrapper });
+    const hook = renderHook(() => useHomeSceneApply(h.app, AT_40), { wrapper: h.wrapper });
     await act(() => hook.result.current.apply({ scene: FILM, name: 'Film night', row }));
     expect(h.sent).toEqual([]);
     expect(hook.result.current.ask).toMatchObject({ scene: FILM, digest: DIGEST, asks: [1], changed: false });
@@ -98,7 +98,7 @@ describe('a scene button whose steps ask first', () => {
 
   it('presses without a yes when the person leaves those steps out, and sends nothing on cancel', async () => {
     const h = box();
-    const hook = renderHook(() => useHomeSceneApply(h.app, AT_38), { wrapper: h.wrapper });
+    const hook = renderHook(() => useHomeSceneApply(h.app, AT_40), { wrapper: h.wrapper });
     await act(() => hook.result.current.apply({ scene: FILM, row }));
     await act(() => hook.result.current.answer('cancel'));
     expect(hook.result.current.ask).toBeNull();
@@ -117,7 +117,7 @@ describe('a scene button whose steps ask first', () => {
     const h = box();
     const key = homeAppQueryKey('scenes', { room: '*' });
     h.qc.setQueryData(key, [row]);
-    const hook = renderHook(() => useHomeSceneApply(h.app, AT_38), { wrapper: h.wrapper });
+    const hook = renderHook(() => useHomeSceneApply(h.app, AT_40), { wrapper: h.wrapper });
     // A bare id: the row comes from the cache.
     await act(() => hook.result.current.apply(FILM));
     expect(hook.result.current.ask?.digest).toBe(DIGEST);
@@ -133,11 +133,11 @@ describe('a scene button whose steps ask first', () => {
     const h = box();
     const hook = renderHook((o: HomeScenePressOptions) => useHomeSceneApply(h.app, o), {
       wrapper: h.wrapper,
-      initialProps: AT_38,
+      initialProps: AT_40,
     });
     await act(() => hook.result.current.apply({ scene: FILM, row }));
     expect(hook.result.current.ask).not.toBeNull();
-    hook.rerender({ ...AT_38, session: 'mara:member:local' });
+    hook.rerender({ ...AT_40, session: 'mara:member:local' });
     expect(hook.result.current.ask).toBeNull();
     await act(() => hook.result.current.answer('yes'));
     expect(h.sent).toEqual([]);
@@ -151,7 +151,7 @@ describe('a scene button whose steps ask first', () => {
 
   it('sends a lost answer once more with the same request and yes', async () => {
     const h = box({ lose: 1 });
-    const hook = renderHook(() => useHomeSceneApply(h.app, AT_38), { wrapper: h.wrapper });
+    const hook = renderHook(() => useHomeSceneApply(h.app, AT_40), { wrapper: h.wrapper });
     await act(() => hook.result.current.apply({ scene: FILM, row }));
     await act(() => hook.result.current.answer('yes'));
     expect(h.sent).toHaveLength(2);
@@ -160,8 +160,8 @@ describe('a scene button whose steps ask first', () => {
     expect(hook.result.current.press).toMatchObject({ state: 'done' });
   });
 
-  it('never asks nor says yes below 2.39, or without the agreed minor', async () => {
-    for (const options of [{ ...AT_38, minor: 38 }, undefined]) {
+  it('never asks nor says yes below 2.40, or without the agreed minor', async () => {
+    for (const options of [{ ...AT_40, minor: 39 }, undefined]) {
       const h = box();
       const hook = renderHook(() => useHomeSceneApply(h.app, options), { wrapper: h.wrapper });
       await act(() => hook.result.current.apply({ scene: FILM, row }));
@@ -176,7 +176,7 @@ describe('a favourite and a dashboard’s scene button', () => {
   it('ask first as a room’s button does, and say which players didn’t go', async () => {
     const h = box();
     h.qc.setQueryData(homeAppQueryKey('scenes', { room: '*' }), [row]);
-    const fav = renderHook(() => useHomeFavouriteAct(h.app, AT_38), { wrapper: h.wrapper });
+    const fav = renderHook(() => useHomeFavouriteAct(h.app, AT_40), { wrapper: h.wrapper });
     await act(() => fav.result.current.act({ key: 'fav-film', action: { kind: 'scene', scene: FILM } }));
     expect(fav.result.current.ask).toMatchObject({ key: 'fav-film', digest: DIGEST });
     await act(() => fav.result.current.answer('without'));
@@ -186,7 +186,7 @@ describe('a favourite and a dashboard’s scene button', () => {
     const names = (fav.result.current.press as { names: Record<string, string> }).names;
     expect(names['attic-screen']).toBe('Attic screen');
 
-    const dash = renderHook(() => useHomeDashboardAct(h.app, undefined, AT_38), { wrapper: h.wrapper });
+    const dash = renderHook(() => useHomeDashboardAct(h.app, undefined, AT_40), { wrapper: h.wrapper });
     await act(() =>
       dash.result.current.act(`scene:${FILM}`, { kind: 'scene', scene: FILM, name: 'Film night' }),
     );

@@ -912,7 +912,7 @@ describe('setup forms', () => {
 });
 
 describe('what a water zone’s feedback measures', () => {
-  const FLOW = 42;
+  const FLOW = 43;
   const zone = {
     id: 'beds',
     name: 'Beds',
@@ -931,7 +931,7 @@ describe('what a water zone’s feedback measures', () => {
     return group?.kind === 'group' ? group.fields.map((f) => f.key) : [];
   };
 
-  it('is a choice with words of its own from 2.42, and no field below it', () => {
+  it('is a choice with words of its own from 2.43, and no field below it', () => {
     expect(feedbackKeys(FLOW)).toEqual(['measures', 'valueId', 'reading', 'maxAgeS']);
     expect(feedbackKeys()).toEqual(feedbackKeys(FLOW));
     expect(feedbackKeys(FLOW - 1)).toEqual(['valueId', 'reading', 'maxAgeS']);
@@ -978,14 +978,14 @@ describe('what a water zone’s feedback measures', () => {
     });
   });
 
-  it('never puts a zone measured by flow in a form below 2.42, so it can’t go back as a position switch', () => {
+  it('never puts a zone measured by flow in a form below 2.43, so it can’t go back as a position switch', () => {
     const older = { minor: FLOW - 1 };
     expect(homeWorkflowItemEditable('water', 'zone', flowZone, older)).toBe(false);
     expect(homeWorkflowFormOf('water', 'zone', flowZone, older)).toBeNull();
     expect(homeWorkflowItemEditable('water', 'zone', zone, older)).toBe(true);
     expect(homeWorkflowItemEditable('water', 'zone', flowZone, { minor: FLOW })).toBe(true);
     expect(homeWorkflowItemEditable('water', 'supply', flowZone, older)).toBe(true);
-    // Below 2.42 a form makes a position switch only, as the older Home box takes it.
+    // Below 2.43 a form makes a position switch only, as the older Home box takes it.
     const form = homeWorkflowFormOf('water', 'zone', zone, older);
     expect(homeWorkflowFormBuild('water', 'zone', form ?? {}, older)).toEqual({
       ok: true,

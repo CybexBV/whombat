@@ -1,17 +1,17 @@
-# Home API 2.35 and 2.41: online accounts, signing in and the maintenance review
+# Home API 2.35 and 2.42: online accounts, signing in and the maintenance review
 
 Home API 2.35 lets the owner keep a Home box's online accounts, read only, and lets owners and admins read the
-maintenance jobs Bring in found, judged by what a resident would notice. Home API 2.41 lets the owner sign an account
+maintenance jobs Bring in found, judged by what a resident would notice. Home API 2.42 lets the owner sign an account
 in with its provider, at home, where the operator configured that provider's sign-in. The code is in
 `@whombat/home-api/v2`:
 
 - `online` and `online.set` (`v2/online-services.ts`).
-- `online.signIn` (`v2/online-sign-in.ts`), from 2.41.
+- `online.signIn` (`v2/online-sign-in.ts`), from 2.42.
 - `migration.maintenance` and `migration.maintenance.confirm` (`v2/maintenance-review.ts`).
 - Examples in a made-up home are in `v2/media-examples.ts` and `v2/online-sign-in-examples.ts`.
 
 Refusals are answers of the calls, so neither minor adds an error code or a live message. Below 2.35 the four calls of
-2.35 are `unknown_call`; below 2.41 `online.signIn` is.
+2.35 are `unknown_call`; below 2.42 `online.signIn` is.
 
 ## Who may ask what
 
@@ -31,7 +31,7 @@ read or changed. `onlineView`, `onlineSignInView` and `maintenanceView` say the 
 
 An account is one sign-in of the owner with one provider (`home_connect` in 2.35), known by a reference the Home box
 made (`oa_…`). No answer carries a token, a client id or secret, a provider's device code, a provider's address or a
-vendor's appliance id, and no input takes one. The one exception is a 2.41 sign-in's start answer, below: the short
+vendor's appliance id, and no input takes one. The one exception is a 2.42 sign-in's start answer, below: the short
 code the owner types and the provider's public page to type it on.
 
 `online` answers the box-wide switch (`on`), the accounts, the providers with the scopes a Home box of 2.35 asks for
@@ -65,7 +65,7 @@ and its transport reaches only the provider's documented reads and token refresh
 `signIn: 'not_offered'`, an account switched on without a sign-in says `needs_sign_in`, and nothing claims to be
 signed in.
 
-## Signing an account in (2.41)
+## Signing an account in (2.42)
 
 `online.signIn` signs one account in with its provider by the provider's device authorization (the OAuth 2.0 device
 flow, RFC 8628, as Home Connect documents it). The owner reads a short code on their phone, types it on the provider's
@@ -76,8 +76,8 @@ own page, and says yes there. The secret stays with the drivers.
 documented host, under the path of its documented OAuth endpoints, with one plain last segment and no port, user,
 query or fragment (`ONLINE_VERIFICATION_PAGES`: for Home Connect, `https://api.home-connect.com/security/oauth/…`).
 With no setting, the default, and with a setting that isn't exactly allowed or two that disagree, the provider's
-sign-in isn't offered. `online` then says `signIn: 'device'` for that provider, but only to an app at 2.41 or later on
-the home network (`onlineSignInOffer`). Through the box's own Link, and to every app below 2.41, it stays
+sign-in isn't offered. `online` then says `signIn: 'device'` for that provider, but only to an app at 2.42 or later on
+the home network (`onlineSignInOffer`). Through the box's own Link, and to every app below 2.42, it stays
 `not_offered` (`onlineWithoutSignIn` for the answers the box makes at its own minor).
 
 **Start.** `{ action: 'start', revision, account, scopes }` names an existing account, the revision of `online` the

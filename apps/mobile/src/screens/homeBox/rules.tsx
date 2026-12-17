@@ -4,7 +4,7 @@
  * the switch beside it, the Home box's sentence, its last run with its mark, where it stands with Home Assistant, Edit
  * with the assistant under the lines and what keeps it from working in amber), the
  * Scenes card with its buttons and the line a press leaves, and a room's Automations here. Words and lines come from
- * `@whombat/client/home-box`'s views; colours only from the theme. From Home API 2.39 a scene with player steps says so
+ * `@whombat/client/home-box`'s views; colours only from the theme. From Home API 2.40 a scene with player steps says so
  * to screen readers, asks first when steps ask the person (`HomeSceneMedia.tsx`), and lists each step's outcome.
  */
 import {
@@ -517,7 +517,7 @@ export function HomeRuleRow({
 
 /**
  * The line under the buttons for the last press; null while it goes or once it has cleared. `player` names a player
- * whose step didn't go (2.39).
+ * whose step didn't go (2.40).
  */
 export function homeScenePressLine(
   press: HomeScenePress | null,
@@ -531,7 +531,7 @@ export function homeScenePressLine(
 }
 
 /**
- * A scene's button: its name, a spinner while it goes, a tick once set, a triangle when only partly, and from 2.39 a
+ * A scene's button: its name, a spinner while it goes, a tick once set, a triangle when only partly, and from 2.40 a
  * small speaker when it also uses players and screens (which its spoken words say).
  */
 function SceneButton({
@@ -549,7 +549,7 @@ function SceneButton({
   onPress: () => void;
   /** Read instead of the name: “Edit Dinner” while the scenes are being edited, or its player steps' words. */
   spoken?: string;
-  /** It has player steps (2.39). */
+  /** It has player steps (2.40). */
   media?: boolean;
   /** On a room's dusk header: the dusk's glass buttons, three to a line. */
   dusk?: boolean;
@@ -634,7 +634,7 @@ export function HomeScenesCard({
   app: HomeAppApi;
   scenes: readonly { scene: string; name: string }[];
   /**
-   * From 2.39, the scenes' rows as `scenes` reads them: a button with player steps says so, and its press asks first
+   * From 2.40, the scenes' rows as `scenes` reads them: a button with player steps says so, and its press asks first
    * with the steps it shows. Without them a press reads the row it needs.
    */
   rows?: ReadonlyMap<string, HomeSceneRow> | null;
@@ -672,7 +672,7 @@ export function HomeScenesCard({
     press && pressed
       ? homeScenePressLine(press, pressed.name, { ...o, names, player: mediaNames.player })
       : null;
-  // Each player step of the press (2.39), in order, while its line shows.
+  // Each player step of the press (2.40), in order, while its line shows.
   const steps =
     line && ran?.length && press?.state === 'done'
       ? homeSceneMediaOutcomes(ran, press.steps, mediaNames, o)

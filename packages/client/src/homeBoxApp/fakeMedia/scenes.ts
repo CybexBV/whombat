@@ -1,5 +1,5 @@
 /**
- * The demo household's scenes' player steps (Home API 2.39): kept beside each scene, checked as the Home box checks a
+ * The demo household's scenes' player steps (Home API 2.40): kept beside each scene, checked as the Home box checks a
  * draft, said to each person with the steps that ask them and whether the scene's grant covers them, and run once per
  * press in order, each through `media.act`'s checks under the scene's grant. A player answers at once here, so no step
  * waits for a readback; nothing is queued, retried or sent later.
@@ -20,7 +20,7 @@ import type { createReviews } from './reviews';
 type Players = ReturnType<typeof createPlayers>;
 type Reviews = ReturnType<typeof createReviews>;
 
-/** Who presses: a person in an app at 2.39 or later, with their role now, or a rule that applies the scene. */
+/** Who presses: a person in an app at 2.40 or later, with their role now, or a rule that applies the scene. */
 export type FakeSceneApplier = { by: 'person'; person: string; role: HomeRole } | { by: 'rule' };
 
 /** A scene as its player steps need it: its room, how many values it sets, and the steps in order. */

@@ -1,5 +1,5 @@
 /**
- * The owner signs an online account in, in React (Home API 2.41, `online.signIn`): one sign-in at a time, started,
+ * The owner signs an online account in, in React (Home API 2.42, `online.signIn`): one sign-in at a time, started,
  * checked and cancelled only when the owner presses for it. Works in React DOM and React Native; `onlineSignIn.ts` turns
  * what it holds into words.
  *
@@ -90,7 +90,7 @@ function answerLost(error: unknown): boolean {
   return error.code === 'unreachable' || error.code === 'tunnel' || error.code === 'busy';
 }
 
-/** Whether the asker may sign in here at all: the owner, at 2.41 or later, connected on the home network. */
+/** Whether the asker may sign in here at all: the owner, at 2.42 or later, connected on the home network. */
 function askerMay(o: HomeOnlineSignInOptions): boolean {
   return (
     homeOnlineSignInSpoken(o.version) &&

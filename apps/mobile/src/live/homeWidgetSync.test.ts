@@ -485,7 +485,7 @@ describe('a tap on the widget', () => {
   });
 
   it('sets a scene once, never says yes for it, and never calls a partial press set', async () => {
-    const box = fakeConnection(39);
+    const box = fakeConnection(40);
     box.open();
     const answer = (media: readonly { status: string; why: string | null; uncertain: boolean }[]) => ({
       scene: 'scn_film',

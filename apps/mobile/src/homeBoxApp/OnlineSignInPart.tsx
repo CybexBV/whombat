@@ -1,5 +1,5 @@
 /**
- * Signing an online account in from Settings on the phone (Home API 2.41, `online.signIn`), open under the account's
+ * Signing an online account in from Settings on the phone (Home API 2.42, `online.signIn`), open under the account's
  * row: ask the Home box for a short code, then the provider's page and the code, checked only when the owner presses
  * Check now.
  *

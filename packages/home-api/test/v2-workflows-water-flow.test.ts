@@ -29,9 +29,9 @@ const flowPut = {
 } as const;
 const UPDATE = { code: 'unsupported_version', homeBox: BOX, whoMustUpdate: 'whombat' } as const;
 
-describe('Home API 2.42: a water zone measured by a flow switch', () => {
-  it('is minor 42, after the online sign-in', () => {
-    expect(HOME_WATER_FLOW_MINOR).toBe(42);
+describe('Home API 2.43: a water zone measured by a flow switch', () => {
+  it('is minor 43, after the online sign-in', () => {
+    expect(HOME_WATER_FLOW_MINOR).toBe(43);
     expect(HOME_WATER_FLOW_MINOR).toBeGreaterThan(HOME_ONLINE_SIGN_IN_MINOR);
     expect(HOME_API.minor).toBeGreaterThanOrEqual(HOME_WATER_FLOW_MINOR);
     expect(waterFlowSpoken(AT)).toBe(true);
@@ -70,7 +70,7 @@ describe('Home API 2.42: a water zone measured by a flow switch', () => {
     expect(WaterZone.safeParse({ ...BEDS_ZONE, measures: 'flow' }).success).toBe(false);
   });
 
-  it('takes it in a put and a page of the draft at 2.42', () => {
+  it('takes it in a put and a page of the draft at 2.43', () => {
     expect(readCall('home_box', 'workflows.setup', flowPut, AT, AT)).toMatchObject({ ok: true });
     expect(
       WorkflowsSetupOutput.safeParse({

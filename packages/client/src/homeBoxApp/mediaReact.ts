@@ -227,7 +227,7 @@ export function useHomeMediaReview(api: HomeAppApi | null, subject: MediaSubject
 
 /**
  * Granting a review seen, for some days or until revoked, and revoking: one at a time, each once. Every outcome reads
- * the review again; a refusal or a lost answer is said and nothing is sent again by itself. A scene's grant (2.39) also
+ * the review again; a refusal or a lost answer is said and nothing is sent again by itself. A scene's grant (2.40) also
  * reads the scenes again, whose rows say whether their player steps are granted. Another Home box, subject or session
  * (`session`: who is in which session, with their role and route) forgets what was said, and a late answer is dropped.
  */

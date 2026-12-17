@@ -1,5 +1,5 @@
 /**
- * A made-up Home box whose scenes play on players and screens (Home API 2.39), for the web's tests and its visual
+ * A made-up Home box whose scenes play on players and screens (Home API 2.40), for the web's tests and its visual
  * harness only: the fake world's Home box with Film night and Morning radio seeded (`seedMediaScenes`), as one person,
  * at one minor, opened standalone. Nothing here is reached by the app's own pages; fixture mode's shared Home box
  * (`app/homeBoxAppFixtures.ts`) stays as it is.
@@ -90,7 +90,7 @@ export function sceneMediaHub(options: SceneMediaFakeOptions = {}): HomeBoxHub &
 }
 
 /**
- * The seeded scenes' ids, as the made-up Home box keeps them; `''` for one it doesn't list. Below 2.39 it lists Film
+ * The seeded scenes' ids, as the made-up Home box keeps them; `''` for one it doesn't list. Below 2.40 it lists Film
  * night without its player steps and no Morning radio, whose steps are all it has.
  */
 export async function sceneMediaIds(app: FakeHomeApp): Promise<{ film: string; radio: string }> {

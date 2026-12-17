@@ -101,9 +101,9 @@ const DEVICE_AUTHORIZATION = {
   interval: 5,
 } as const;
 
-describe('Home API 2.41: signing an online account in', () => {
-  it('is 2.41, after online accounts, and brings exactly one call', () => {
-    expect(HOME_ONLINE_SIGN_IN_MINOR).toBe(41);
+describe('Home API 2.42: signing an online account in', () => {
+  it('is 2.42, after online accounts, and brings exactly one call', () => {
+    expect(HOME_ONLINE_SIGN_IN_MINOR).toBe(42);
     expect(HOME_ONLINE_SIGN_IN_MINOR).toBeGreaterThan(HOME_ONLINE_SERVICES_MINOR);
     expect(HOME_API.minor).toBeGreaterThanOrEqual(AT);
     expect(HOME_CALL_NAMES.filter((n) => HOME_CALLS[n].since === AT)).toEqual([...ONLINE_SIGN_IN_CALL_NAMES]);
@@ -281,7 +281,7 @@ describe('Home API 2.41: signing an online account in', () => {
   });
 });
 
-describe('Home API 2.41: off unless the operator configured it', () => {
+describe('Home API 2.42: off unless the operator configured it', () => {
   it('offers no provider’s sign-in by default', () => {
     for (const configured of [
       undefined,
@@ -324,7 +324,7 @@ describe('Home API 2.41: off unless the operator configured it', () => {
     );
   });
 
-  it('says `device` only at 2.41, on the home network, with the setting', () => {
+  it('says `device` only at 2.42, on the home network, with the setting', () => {
     expect(onlineSignInOffer('home_connect', SETTINGS, { minor: AT, route: 'home_network' })).toBe('device');
     expect(onlineSignInOffer('home_connect', SETTINGS, { minor: BEFORE, route: 'home_network' })).toBe(
       'not_offered',
@@ -335,7 +335,7 @@ describe('Home API 2.41: off unless the operator configured it', () => {
     expect(OnlineOutput.parse(ONLINE_WITH_SIGN_IN)).toEqual(ONLINE_WITH_SIGN_IN);
   });
 
-  it('keeps `not_offered` for an app below 2.41, and changes no older call’s answer', () => {
+  it('keeps `not_offered` for an app below 2.42, and changes no older call’s answer', () => {
     const withSignIn = homeAnswerOutput('online', ONLINE_WITH_SIGN_IN);
     const older = answerForMinor('online', withSignIn, BEFORE);
     expect(older.status === 'accounts' && older.providers.map((p) => p.signIn)).toEqual(['not_offered']);
@@ -353,7 +353,7 @@ describe('Home API 2.41: off unless the operator configured it', () => {
   });
 });
 
-describe('Home API 2.41: what a start is checked against, in order', () => {
+describe('Home API 2.42: what a start is checked against, in order', () => {
   const refuse = (why: string) => ({ do: 'refuse', why });
 
   it('starts for exactly the account’s read scopes, with the operator’s setting', () => {
@@ -392,7 +392,7 @@ describe('Home API 2.41: what a start is checked against, in order', () => {
   });
 });
 
-describe('Home API 2.41: one handle, used once', () => {
+describe('Home API 2.42: one handle, used once', () => {
   it('knows a handle only for the owner who started it', () => {
     expect(onlineSignInHandleCheck(CHECK, HELD)).toEqual({ do: 'ask' });
     for (const box of [
@@ -437,7 +437,7 @@ describe('Home API 2.41: one handle, used once', () => {
   });
 });
 
-describe('Home API 2.41: the provider’s answers, in Home’s words', () => {
+describe('Home API 2.42: the provider’s answers, in Home’s words', () => {
   const at = NOW + 10_000;
   const after = (answer: OnlineTokenAnswer, pending = PENDING) => onlineSignInAfterAsk(answer, pending, at);
 
@@ -519,7 +519,7 @@ describe('Home API 2.41: the provider’s answers, in Home’s words', () => {
   });
 });
 
-describe('Home API 2.41: what of the provider’s device authorization the owner sees', () => {
+describe('Home API 2.42: what of the provider’s device authorization the owner sees', () => {
   it('the user code and the configured page, never the device code or the complete address', () => {
     const shown = onlineSignInShown(DEVICE_AUTHORIZATION, ONLINE_SIGN_IN_SETTING, NOW);
     expect(shown).toEqual({
@@ -688,7 +688,7 @@ const handleOf = (out: OnlineSignInOutput) => {
   return out.handle;
 };
 
-describe('Home API 2.41: a sign-in from start to end', () => {
+describe('Home API 2.42: a sign-in from start to end', () => {
   it('asks the provider once per check the owner makes, never sooner, and signs in once', () => {
     const box = signInBox();
     const handle = handleOf(box.ask(IVO, box.start()));

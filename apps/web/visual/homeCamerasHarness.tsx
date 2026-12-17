@@ -12,8 +12,8 @@
  *
  * `home` is a member on the home network at 2.31, `relay` the same through a Whombat (no snapshots), `offline` the
  * session away, `older` a Home box at 2.30 (no cameras) and `settings` the owner's camera access. `live` is a member on
- * the home network at 2.40 (Live view on Gate bell), `live-away` the same through a Whombat and `live-settings` the
- * owner's camera access at 2.40.
+ * the home network at 2.41 (Live view on Gate bell), `live-away` the same through a Whombat and `live-settings` the
+ * owner's camera access at 2.41.
  */
 import { QueryClientProvider } from '@tanstack/react-query';
 import { createMemoryHistory, createRootRoute, createRouter, RouterProvider } from '@tanstack/react-router';
@@ -184,10 +184,10 @@ async function drawnPicture(quality: string): Promise<Uint8Array> {
   return new Uint8Array(await blob.arrayBuffer());
 }
 
-/** The cameras whose source sends frames, and in which qualities: Home lists them from 2.40, on the home network. */
+/** The cameras whose source sends frames, and in which qualities: Home lists them from 2.41, on the home network. */
 const LIVE_VIEW: Record<string, readonly CameraLiveQuality[]> = { 'gate-bell': ['low', 'medium'] };
 const rowsAt = (minor: number, route: HomeRoute): CameraRow[] =>
-  minor >= 40 && route === 'home_network'
+  minor >= 41 && route === 'home_network'
     ? CAMERAS.map((c) => {
         const liveView = LIVE_VIEW[c.camera];
         return liveView && c.media.includes('stream') ? { ...c, stream: [], liveView: [...liveView] } : c;
@@ -294,9 +294,9 @@ const SETUP: Record<string, { minor: number; role: HomeRole; route: HomeRoute; c
   offline: { minor: 31, role: 'member', route: 'home_network', connected: false },
   older: { minor: 30, role: 'member', route: 'home_network', connected: true },
   settings: { minor: 31, role: 'owner', route: 'home_network', connected: true },
-  live: { minor: 40, role: 'member', route: 'home_network', connected: true },
-  'live-away': { minor: 40, role: 'member', route: 'whombat', connected: true },
-  'live-settings': { minor: 40, role: 'owner', route: 'home_network', connected: true },
+  live: { minor: 41, role: 'member', route: 'home_network', connected: true },
+  'live-away': { minor: 41, role: 'member', route: 'whombat', connected: true },
+  'live-settings': { minor: 41, role: 'owner', route: 'home_network', connected: true },
 };
 const setup = SETUP[area] ?? (SETUP.home as (typeof SETUP)[string]);
 

@@ -1,5 +1,5 @@
 /**
- * The Home box's side of `online.signIn` (Home API 2.41) for the demo Home box, tests and the visual harness, over the
+ * The Home box's side of `online.signIn` (Home API 2.42) for the demo Home box, tests and the visual harness, over the
  * stand-in provider (`fakeOnlineProvider.ts`). It makes the contract's own checks in the contract's order
  * (`onlineSignInStartCheck`, `onlineSignInHandleCheck`), reads the provider's answers as a Home box's drivers must
  * (`onlineSignInShown`, `onlineSignInAfterAsk`), keeps one sign-in at a time in memory for the owner who started it,
@@ -238,7 +238,7 @@ export function createFakeOnlineSignIn(box: FakeOnlineSignInBox) {
   }
 
   return {
-    /** `online.signIn` for `person` by `route`, after the session's own checks (owner, Home API 2.41). */
+    /** `online.signIn` for `person` by `route`, after the session's own checks (owner, Home API 2.42). */
     answer(input: OnlineSignInInput, person: string, route: HomeRoute): OnlineSignInOutput {
       return input.action === 'start' ? start(input, person, route) : onHandle(input, person, route);
     },

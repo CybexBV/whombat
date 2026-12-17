@@ -8,7 +8,7 @@
  * - Device health lists devices that stopped responding, then low batteries, each opening its device.
  *
  * Taps that set something stay greyed while control is paused or the Home box can't be reached (`ctx.still`). From Home
- * API 2.39 a scene's tile with player steps says so to screen readers, asks first when steps ask the person, and says
+ * API 2.40 a scene's tile with player steps says so to screen readers, asks first when steps ask the person, and says
  * which steps didn't go until the next tap (`HomeSceneMedia.tsx`).
  */
 
@@ -349,7 +349,7 @@ function Favourites({ title, ctx }: { title: string; ctx: DashCtx }) {
   const rows = favourites.data?.items;
   const tiles = useMemo(() => dashFavouriteTiles(rows ?? [], ctx.o), [rows, ctx.o]);
   const openDevice = useOpenDevice(ctx);
-  // From 2.39 the scenes' rows say which tiles also use players and screens, and hold what a press asks about.
+  // From 2.40 the scenes' rows say which tiles also use players and screens, and hold what a press asks about.
   const scenes = useHomeScenes(ctx.app, undefined, place.spoken && tiles.some((t) => t.scene));
   const sceneRows = useHomeSceneRowsById(scenes.data);
   const mediaNames = useHomeSceneMediaNames(press?.state === 'partly');
@@ -427,9 +427,9 @@ function FavouriteTile({
   press: HomeFavouritePress | null;
   still: boolean;
   ctx: DashCtx;
-  /** What a screen reader hears: its label, and from 2.39 a scene's player steps' words. */
+  /** What a screen reader hears: its label, and from 2.40 a scene's player steps' words. */
   spoken?: string;
-  /** From 2.39: which of the scene's players didn't go, until the next tap. */
+  /** From 2.40: which of the scene's players didn't go, until the next tap. */
   partly?: string | null;
   onPress: () => void;
 }) {

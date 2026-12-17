@@ -236,7 +236,7 @@ function GrantSheet({
   onClose: () => void;
 }) {
   const w = useMemo(() => homeCamerasWords(o.locale), [o.locale]);
-  // What live view gives depends on whether the Home box sends it (2.40).
+  // What live view gives depends on whether the Home box sends it (2.41).
   const streamLine = homeCameraGrantStreamText(homeCamerasAccess(place.version, place), o);
   const people = useHomePeople(place.app, true);
   const options = useMemo(() => homeCameraGrantPeople(people.data, o), [people.data, o]);

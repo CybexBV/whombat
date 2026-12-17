@@ -1,5 +1,5 @@
 /**
- * Live view in React (Home API 2.40, `docs/contracts/home-cameras.md`): one camera at a time, read with the contract's
+ * Live view in React (Home API 2.41, `docs/contracts/home-cameras.md`): one camera at a time, read with the contract's
  * state machine (`cameraLiveBegin`, `cameraLiveAnswer`, `cameraLiveStop`), so there is never more than one read in
  * flight and every answer that doesn't fit stops the view. Works in React DOM and React Native; `cameraLive.ts` checks
  * frames and words what happened.
@@ -71,7 +71,7 @@ export interface HomeCameraLiveOptions {
   box: string;
   /** Who is in which session now (person, role and route of the open session); null while none is open. */
   session: string | null;
-  /** Live view may open now (`HomeCamerasAccess.live`): 2.40 or later, connected on the home network. */
+  /** Live view may open now (`HomeCamerasAccess.live`): 2.41 or later, connected on the home network. */
   allowed: boolean;
   /** The page shows and the app is in front; false stops the view at once. */
   shown: boolean;

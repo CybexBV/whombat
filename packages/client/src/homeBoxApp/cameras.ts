@@ -7,7 +7,7 @@
  * Nothing here keeps a picture: a snapshot's bytes live only in the page's memory (`camerasReact.ts`), never in the
  * query cache, storage, a log or history. A picture is shown only when every piece came in order, its size is the one
  * Home named and its SHA-256 matches; anything else spoils it whole. A stream's RTSPS address is never opened: it works
- * only in a player, and handing it to another app would give a bearer secret away. From 2.40 live view is the Home
+ * only in a player, and handing it to another app would give a bearer secret away. From 2.41 live view is the Home
  * box's own JPEG frames inside the app (`cameraLive.ts`), offered only where a row lists it (`CameraRow.liveView`).
  */
 
@@ -94,7 +94,7 @@ export type HomeCamerasAccess =
       /** The person is the owner, so Settings shows camera access (read-only while it can't be changed). */
       owner: boolean;
       connected: boolean;
-      /** The Home box speaks live view (2.40). */
+      /** The Home box speaks live view (2.41). */
       liveSpoken: boolean;
       /** Live view may open now: the Home box speaks it and the session is open on the home network. */
       live: boolean;
@@ -138,7 +138,7 @@ export function homeCameraKey(c: { readonly source: string; readonly camera: str
 /**
  * Live view in the app: `null` when the person's grants don't open it; `live` when it opens here now, in the row's
  * `live` qualities; `away` off the home network (or offline), where it never opens; `unavailable` on the home network
- * of a Home box below 2.40, which sends no frames yet; `no_frames` from 2.40 for a camera whose source sends none. The
+ * of a Home box below 2.41, which sends no frames yet; `no_frames` from 2.41 for a camera whose source sends none. The
  * app never opens an RTSPS stream it can't show.
  */
 export type HomeCameraStreamOffer = 'live' | 'away' | 'unavailable' | 'no_frames' | null;

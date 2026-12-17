@@ -3,7 +3,7 @@
  * queue, runs, faults and history. Bounds are the Home box's own hard limits.
  *
  * Supplies have an optional meter and pump; zones a valve output and measured feedback (the valve's position, or from
- * 2.42 a flow switch: `workflows-water-flow.ts`); programs run zones from a queue, one zone per supply at a time. A run counts as running only once its feedback, the meter or the pump's power
+ * 2.43 a flow switch: `workflows-water-flow.ts`); programs run zones from a queue, one zone per supply at a time. A run counts as running only once its feedback, the meter or the pump's power
  * confirms it, and a stop counts only when measured. A missed program slot is recorded, never replayed. The system's
  * mode is not an item: a save leaves it `off`, switching on puts it in rehearsal on simulated equipment, and nothing
  * here can make it act on real valves or pumps.
@@ -100,7 +100,7 @@ export type WaterSupply = z.infer<typeof WaterSupply>;
 
 /**
  * A zone's own measured feedback: another value than its output. It measures the valve's position unless it says
- * `measures: 'flow'` (Home API 2.42): a flow switch, which on a supply with a pump shows water only once the pump runs.
+ * `measures: 'flow'` (Home API 2.43): a flow switch, which on a supply with a pump shows water only once the pump runs.
  * Left out, it is the valve's position, so a setup that never names it reads, saves and digests as before.
  */
 export const WaterZoneFeedback = z.strictObject({

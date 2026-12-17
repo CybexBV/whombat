@@ -1,5 +1,5 @@
 /**
- * Live view of a camera on the phone (Home API 2.40, `docs/contracts/home-cameras.md`): the Home box's own JPEG frames
+ * Live view of a camera on the phone (Home API 2.41, `docs/contracts/home-cameras.md`): the Home box's own JPEG frames
  * in the household sheet, one camera at a time, from `useHomeCameraLive` (`@whombat/client/home-box-app`). Each checked
  * frame shows from memory alone, as an inline address the picture view never caches, and goes the moment the view
  * stops. The view stops when the person stops it or closes the sheet, the app leaves the front or another screen

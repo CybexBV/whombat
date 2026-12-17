@@ -119,22 +119,22 @@ function opened(): CameraLiveStep {
 const last = (steps: readonly CameraLiveStep[]) => steps.at(-1) as CameraLiveStep;
 const closeAsked = { action: 'close', view: VIEW };
 
-describe('Home API 2.40: live view', () => {
-  it('is minor 40, and below it the call is unknown and rows carry no live view', () => {
-    expect(HOME_CAMERA_LIVE_MINOR).toBe(40);
+describe('Home API 2.41: live view', () => {
+  it('is minor 41, and below it the call is unknown and rows carry no live view', () => {
+    expect(HOME_CAMERA_LIVE_MINOR).toBe(41);
     expect(HOME_CAMERA_LIVE_MINOR).toBeGreaterThan(HOME_CAMERAS_MINOR);
     expect(HOME_API.minor).toBeGreaterThanOrEqual(HOME_CAMERA_LIVE_MINOR);
     expect(HOME_CALLS['cameras.live'].since).toBe(HOME_CAMERA_LIVE_MINOR);
     const { input } = CAMERA_LIVE_CALL_EXAMPLES['cameras.live'];
-    expect(readCall('home_box', 'cameras.live', input, 39, HOME_API.minor)).toEqual({
+    expect(readCall('home_box', 'cameras.live', input, 40, HOME_API.minor)).toEqual({
       ok: false,
       error: { code: 'unknown_call', call: 'cameras.live' },
     });
-    expect(readCall('home_box', 'cameras.live', input, HOME_API.minor, 39).ok).toBe(false);
-    expect(readCall('home_box', 'cameras.live', input, 40, 40).ok).toBe(true);
-    expect(readCall('whombat', 'cameras.live', input, 40, 40).ok).toBe(false);
+    expect(readCall('home_box', 'cameras.live', input, HOME_API.minor, 40).ok).toBe(false);
+    expect(readCall('home_box', 'cameras.live', input, 41, 41).ok).toBe(true);
+    expect(readCall('whombat', 'cameras.live', input, 41, 41).ok).toBe(false);
     for (const { input: step } of FRONT_DOOR_LIVE_RUN)
-      expect(readCall('home_box', 'cameras.live', step, 40, 40).ok, step.action).toBe(true);
+      expect(readCall('home_box', 'cameras.live', step, 41, 41).ok, step.action).toBe(true);
   });
 
   it('is each person’s own, never a screen’s or an assistant’s', () => {
@@ -177,12 +177,12 @@ describe('Home API 2.40: live view', () => {
     for (const liveView of [[], ['low', 'low'], ['high'], ['standard'], 'low'])
       expect(CameraRow.safeParse({ ...front, liveView }).success, JSON.stringify(liveView)).toBe(false);
     expect(CamerasOutput.safeParse({ cameras: SAAR_LIVE_CAMERAS, next: null }).success).toBe(true);
-    // What the app offers is the row's own list, on the home network, from 2.40.
+    // What the app offers is the row's own list, on the home network, from 2.41.
     const row = CameraRow.parse(front);
-    expect(cameraLiveQualities(40, 'home_network', row)).toEqual(['low', 'medium']);
-    expect(cameraLiveQualities(39, 'home_network', row)).toEqual([]);
-    expect(cameraLiveQualities(40, 'own_link', row)).toEqual([]);
-    expect(cameraLiveQualities(40, 'whombat', row)).toEqual([]);
+    expect(cameraLiveQualities(41, 'home_network', row)).toEqual(['low', 'medium']);
+    expect(cameraLiveQualities(40, 'home_network', row)).toEqual([]);
+    expect(cameraLiveQualities(41, 'own_link', row)).toEqual([]);
+    expect(cameraLiveQualities(41, 'whombat', row)).toEqual([]);
     // A stream (RTSPS) and snapshots alone open no live view.
     const streamOnly = CameraRow.parse({
       ...SAAR_CAMERAS[0],
@@ -190,8 +190,8 @@ describe('Home API 2.40: live view', () => {
       snapshot: ['standard', 'high'],
     });
     expect(streamOnly.liveView).toBeUndefined();
-    expect(cameraLiveQualities(40, 'home_network', streamOnly)).toEqual([]);
-    expect(cameraLiveQualities(40, 'home_network', { media: [], liveView: ['low'] })).toEqual([]);
+    expect(cameraLiveQualities(41, 'home_network', streamOnly)).toEqual([]);
+    expect(cameraLiveQualities(41, 'home_network', { media: [], liveView: ['low'] })).toEqual([]);
     expect(cameraLiveQualities(Number.NaN, 'home_network', row)).toEqual([]);
   });
 
@@ -230,9 +230,9 @@ describe('Home API 2.40: live view', () => {
     for (const secret of ['liveView', 'medium', VIEW, 'rtsps']) expect(text, secret).not.toContain(secret);
   });
 
-  it('tells an asker below 2.40 nothing of live view, and leaves other answers alone', () => {
+  it('tells an asker below 2.41 nothing of live view, and leaves other answers alone', () => {
     const answer = CamerasOutput.parse({ cameras: SAAR_LIVE_CAMERAS, next: 'p2' });
-    for (const minor of [HOME_CAMERAS_MINOR, 37, 39]) {
+    for (const minor of [HOME_CAMERAS_MINOR, 37, 40]) {
       const older = answerForMinor('cameras', answer, minor);
       expect(
         older.cameras.some((c) => Object.hasOwn(c, 'liveView')),
@@ -242,7 +242,7 @@ describe('Home API 2.40: live view', () => {
       expect(older.cameras.map((c) => c.camera)).toEqual(['front-door', 'gate']);
       expect(CamerasOutput.safeParse(older).success).toBe(true);
     }
-    expect(answerForMinor('cameras', answer, 40)).toEqual(answer);
+    expect(answerForMinor('cameras', answer, 41)).toEqual(answer);
     const stripped = withoutCameraLive('cameras', answer);
     expect(stripped.cameras[0]).toEqual(CameraRow.parse(SAAR_CAMERAS[0]));
     expect(stripped.cameras[1]).toBe(answer.cameras[1]);
@@ -370,7 +370,7 @@ describe('Home API 2.40: live view', () => {
   });
 });
 
-describe('Home API 2.40: the Home box’s side of a view', () => {
+describe('Home API 2.41: the Home box’s side of a view', () => {
   it('reads the next frame, a page of the frame held, or nothing', () => {
     expect(cameraLiveReadIs(0, { frame: 1, page: 0 })).toBe('next');
     expect(cameraLiveReadIs(0, { frame: 1, page: 1 })).toBe('stale');
@@ -401,7 +401,7 @@ describe('Home API 2.40: the Home box’s side of a view', () => {
   });
 });
 
-describe('Home API 2.40: an app’s view, one read at a time', () => {
+describe('Home API 2.41: an app’s view, one read at a time', () => {
   it('opens, joins each frame from its pages in order and asks the next', () => {
     const begin = cameraLiveBegin(OPEN.input);
     expect(begin.ask).toEqual(OPEN.input);

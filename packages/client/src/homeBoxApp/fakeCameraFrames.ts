@@ -1,5 +1,5 @@
 /**
- * The pictures a made-up doorbell camera sends in live view (Home API 2.40), for the demo Home box, tests and the visual
+ * The pictures a made-up doorbell camera sends in live view (Home API 2.41), for the demo Home box, tests and the visual
  * harness. Each is an invented 192 × 144 drawing of a garden path, a gate and a porch, made from flat shapes and
  * encoded as a baseline JPEG: no camera, person or real picture anywhere. A visitor with a parcel walks from the gate
  * to the porch and leaves the parcel by the door, so frame after frame differs as a camera's would.

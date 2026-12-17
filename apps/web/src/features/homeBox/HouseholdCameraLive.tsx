@@ -1,5 +1,5 @@
 /**
- * Live view of a camera on the web (Home API 2.40, `docs/contracts/home-cameras.md`): the Home box's own JPEG frames in
+ * Live view of a camera on the web (Home API 2.41, `docs/contracts/home-cameras.md`): the Home box's own JPEG frames in
  * the household sheet, one camera at a time, from `useHomeCameraLive` (`@whombat/client/home-box-app`). Each checked
  * frame is drawn on a canvas from memory alone: no address of any kind, nothing to save, drag, copy or put in history,
  * and the last frame is wiped the moment the view stops. The view stops when the person stops it or closes the sheet,
