@@ -2832,12 +2832,13 @@ portal. Finance reads them to check the books against them: it keeps them apart 
 (they never become dossiers or invoices), and it changes, posts or files nothing by itself. Owner only, with no
 assistant tools (FIN-3100…3111).
 
-- **Upload.** Reports → With your accountant → Documents from your accountant (and its button in Settings → For your
-  accountant). A file goes up with upload purpose `accountant`; its original is archived (sha256, once) and gets a
+- **Upload.** Reports → For your accountant → From your accountant (and its button, Documents from your accountant,
+  in Settings → Finance → For your accountant). A file goes up with upload purpose `accountant`; its original is archived (sha256, once) and gets a
   `finance_accountant_files` row in the business it was added in, `reading` until Finance has read it in the
   background (`finance_accountant_store_read`, Finance's own signer). A ZIP goes up with purpose `accountant_zip` (up
   to `FINANCE_ACCOUNTANT_ZIP_MAX_BYTES`) and is never archived itself: it waits in Finance's `.partial/accountant/`
-  folder, which backups leave out, for the owner's review (`finance_accountant_batches`).
+  folder, which backups leave out, for the owner's review (`finance_accountant_batches`). The list read names the box's
+  open reviews (`reviews`), so a ZIP sent from one device can be reviewed on another.
 - **Reading.** Deterministic readers first (`formats/`): NT XBRL filings recognised by their entry point
   (`accountantEntrypoint`), KvK Inline XBRL (alone or as a report package), Digipoort messages and status answers,
   PDFs (text through the PDF worker), HTML pages (scripts and styles dropped), Outlook `.msg` mail (its text, not its
@@ -2893,6 +2894,14 @@ assistant tools (FIN-3100…3111).
   again. At most three tries (after 1 and 15 minutes; a read stopped by consent doesn't count), then the file is
   `unread` with a problem. Log events carry ids, counts and models, never the file's words.
 - **Events.** Changes publish Finance's `documents` and `reports` areas.
+- **Screens** (`AccountantDocuments.tsx`, `AccountantFile.tsx`, `AccountantBatch.tsx`, `AccountantFindings.tsx`,
+  `AccountantUpload.tsx`, `AccountantParts.tsx`, the words' rules in `accountantWords.ts`; the client's model and hooks in
+  `packages/client/src/finance/accountant.ts` and `accountantReact.ts`). The list shows a business's filings by year,
+  files waiting for a business or for AI, open ZIP reviews and the findings with their press; a file's page shows its
+  facts with where each stands (VAT boxes marked to check) and the owner's actions; a ZIP's page is its review. Findings
+  also show in To do with their press first. The phone shows a finding as a To do question that opens the web page.
+  The fixture world's part is `financeFixtureAccountant.ts`, behind its own switch
+  (`whombat:fixture-finance-accountant`), with words in `en-finance-accountant.ts` and its `nl-` twin.
 
 ## To do and the overview
 
