@@ -519,6 +519,10 @@ export interface HomeMoveSuggestion {
   declineOnly: boolean;
   /** The line once decided, or gone stale. */
   done: string | null;
+  /** Take over, once a routine is accepted: the owner's, as Take over is; null otherwise. */
+  takeOver: string | null;
+  /** For an admin, once a routine is accepted: that only the owner can take over. */
+  onlyOwner: string | null;
 }
 
 export function homeMoveSuggestion(
@@ -541,6 +545,7 @@ export function homeMoveSuggestion(
       : p.kind === 'rule'
         ? { text: w.routineNote, warn: false }
         : null;
+  const routine = p.state === 'accepted' && p.kind === 'rule';
   const done =
     p.state === 'accepted'
       ? p.kind === 'rule'
@@ -560,6 +565,9 @@ export function homeMoveSuggestion(
     note,
     declineOnly: p.safety && admin,
     done,
+    takeOver: routine && !admin ? words(o).steps.takeOver : null,
+    onlyOwner:
+      routine && admin ? fill(words(o).takeOver.onlyOwner, { owner: owner ?? words(o).theOwner }) : null,
   } satisfies HomeMoveSuggestion;
 }
 

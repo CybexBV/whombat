@@ -562,6 +562,38 @@ describe('Take over', () => {
       o,
     );
     expect(safety.note?.text).toBe('Only the owner can accept this.');
+    // An accepted routine waits for Take over, which is the owner's: an admin reads who, without the button.
+    const routine = (role: 'owner' | 'admin', locale: 'en' | 'nl' = 'en') =>
+      homeMoveSuggestion(
+        {
+          id: 'p2',
+          kind: 'rule',
+          says: 'x',
+          safety: false,
+          confidence: 'high',
+          state: 'accepted',
+        } as unknown as Parameters<typeof homeMoveSuggestion>[0],
+        role,
+        'Mara Okafor',
+        { locale },
+      );
+    expect(routine('owner')).toMatchObject({ takeOver: 'Take over', onlyOwner: null });
+    expect(routine('admin')).toMatchObject({
+      takeOver: null,
+      onlyOwner: 'Only Mara Okafor can take over: control is the owner’s.',
+    });
+    expect(routine('admin', 'nl').onlyOwner).toMatch(/^Alleen Mara Okafor kan overnemen/);
+    // An accepted answer has nothing to take over.
+    const answer = {
+      id: 'p3',
+      kind: 'answer',
+      says: 'x',
+      safety: false,
+      confidence: 'high',
+      state: 'accepted',
+    };
+    expect(homeMoveSuggestion(answer as never, 'owner', null, o).takeOver).toBeNull();
+    expect(homeMoveSuggestion(answer as never, 'admin', null, o).onlyOwner).toBeNull();
   });
   it('says what still needs Home Assistant in a line', () => {
     expect(homeMoveStillLine(8, 2, 14, o)).toBe(

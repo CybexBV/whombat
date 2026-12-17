@@ -365,11 +365,12 @@ function Suggestion({ ctx, s }: { ctx: MoveCtx; s: HomeMoveSuggestion }) {
                 <Icon icon={Check} size={14} />
                 {s.done}
               </span>
-              {s.kind === 'rule' ? (
+              {s.takeOver ? (
                 <button type="button" className={cx(m.btn, m.sm)} onClick={() => ctx.go({})}>
-                  {w.steps.takeOver}
+                  {s.takeOver}
                 </button>
               ) : null}
+              {s.onlyOwner ? <small data-home-migrate-suggestion-owner="">{s.onlyOwner}</small> : null}
             </>
           ) : (
             <small>{s.done}</small>

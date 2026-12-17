@@ -465,13 +465,18 @@ function Suggestion({ ctx, s }: { ctx: MoveCtx; s: HomeMoveSuggestion }) {
                 {s.done}
               </Text>
             </View>
-            {s.kind === 'rule' ? (
+            {s.takeOver ? (
               <Button
-                label={w.steps.takeOver}
+                label={s.takeOver}
                 variant="secondary"
                 onPress={() => ctx.go({})}
                 style={{ alignSelf: 'flex-start', paddingHorizontal: 14 }}
               />
+            ) : null}
+            {s.onlyOwner ? (
+              <Text size={12.5} color={theme.colors.mut} testID="home-move-suggestion-owner">
+                {s.onlyOwner}
+              </Text>
             ) : null}
           </View>
         ) : (
