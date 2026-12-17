@@ -324,7 +324,7 @@ decision gets a row in the section it belongs to.
 | FIN-3003…FIN-3005 | Add invoices from payments or setup and inspect Book all to leave a draft and its payments for later. (`finance.md`) |
 | FIN-3100…FIN-3102 | The accountant's filings are read by their own entry point and concepts, never fetched; the VAT box of each concept is inferred and says so. (`finance.md`) |
 | FIN-3103…FIN-3106 | A ZIP is reviewed before anything is kept; numbers inside decide the business; a person's own papers stay out; limits stop a hostile ZIP. (`finance.md`) |
-| FIN-3107…FIN-3111 | One filing is one group with its newest version current; odd periods wait; findings only suggest; AI facts need a quote on their page. (`finance.md`) |
+| FIN-3107…FIN-3111 | One filing is one group, its filed format or else newest version current; odd periods wait; findings only suggest; AI facts need a quote on their page. (`finance.md`) |
 | FIN-3112…FIN-3113 | AI reads an unclear accountant's file by itself where the business allows it; using their VAT figures replaces what was there, and says so. (`finance.md`) |
 | FIN-2940…FIN-2943 | The phone draws the assistant's Finance question in Chat live from To do, with To do's buttons and its documents, each opening; gone from To do, “Answered”. (`finance.md`) |
 | HRM-01 | Whombat House is gone: its service, screens, contracts, data and pushes; Home Assistant stays a connection like any other. (`house-removed.md`) |
