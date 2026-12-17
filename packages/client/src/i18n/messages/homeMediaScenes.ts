@@ -176,12 +176,12 @@ export const HOME_MEDIA_SCENE_WORDS = treeCatalogs(
       may_have_acted: 'Misschien uitgevoerd: {why}',
     },
     line: {
-      partly: '{scene} staat deels klaar: {players} deed niet mee.',
+      partly: '{scene} staat deels klaar. Niet gelukt op {players}.',
       notSet: '{scene} staat niet klaar: geen van de stappen is gelukt.',
       unsure:
-        '{scene} staat deels klaar: {players} is misschien uitgevoerd. Kijk eerst voor je opnieuw drukt.',
-      alsoNot: '{players} deed niet mee.',
-      alsoUnsure: '{players} is misschien uitgevoerd. Kijk eerst voor je opnieuw drukt.',
+        '{scene} staat deels klaar. Mogelijk al uitgevoerd op {players}. Kijk eerst voor je opnieuw drukt.',
+      alsoNot: 'Niet gelukt op {players}.',
+      alsoUnsure: 'Mogelijk al uitgevoerd op {players}. Kijk eerst voor je opnieuw drukt.',
       waits: 'De spelerstappen wachten op toestemming van een eigenaar of beheerder.',
       asked: 'Die stappen vragen het je eerst.',
       offline: 'Niet verbonden.',
