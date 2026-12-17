@@ -6,6 +6,8 @@
  * and Start over, a member's and an old Home box's page, the card on Rooms and the row in Settings. Words come from
  * the shared tree.
  */
+
+import { HomeBoxV2Error } from '@whombat/client/home-box/v2';
 import {
   type HomeOverview,
   homeAppApi,
@@ -201,14 +203,16 @@ function inWhombat(page: ReactNode) {
 
 /**
  * The made-up shared Home box as its pages see it, and the phone that reaches it through Home Whombat (the demo
- * world's way: that Whombat reaches a Home Assistant that works). `minor`: the Home API minor it speaks.
+ * world's way: that Whombat reaches a Home Assistant that works). `minor`: the Home API minor it speaks; `moveAiMs`:
+ * how long Home's AI looks.
  */
-function hereFor(as: FakeHomePerson, migration?: FakeMigrationScenario, minor?: number) {
+function hereFor(as: FakeHomePerson, migration?: FakeMigrationScenario, minor?: number, moveAiMs?: number) {
   const fake = createFakeHomeApp({
     as,
     via: HOME_WHOMBAT,
     ...(migration && { migration }),
     ...(minor !== undefined && { minor }),
+    ...(moveAiMs !== undefined && { moveAiMs }),
   });
   const entry = fake.entry();
   const state = fake.connection.state();
@@ -508,6 +512,39 @@ describe('What still needs Home Assistant on the phone', () => {
     await until(screen, () => has(screen, 'home-move-ai-head') || has(screen, 'home-move-ai-none'), 12_000);
     await screen.unmount();
   }, 20_000);
+
+  it('counts and accepts only the suggestions it shows, after saying it couldn’t read them', async () => {
+    const moving = hereFor('owner', 'done', undefined, 1);
+    const real = moving.here.app;
+    const decided: unknown[] = [];
+    let unread = 1;
+    // The first read of the suggestions fails; the made-up run also makes rules for automations the page doesn't list.
+    moving.here.app = {
+      ...real,
+      call: ((call: string, input: unknown) => {
+        if (call === 'move.ai.proposals' && unread-- > 0)
+          return Promise.reject(new HomeBoxV2Error({ code: 'unreachable', since: new Date().toISOString() }));
+        if (call === 'move.ai.decide') decided.push(input);
+        return real.call(call as never, input as never);
+      }) as typeof real.call,
+    };
+    const screen = await drawMove(moving, { status: true });
+    await until(screen, () => has(screen, 'home-move-ai-offer'));
+    await press(screen, W.start);
+    await until(screen, () => has(screen, 'home-move-ai-unread'), 12_000);
+    expect(screen.texts()).toContain(W.ai.unread);
+    expect(has(screen, 'home-move-ai-none')).toBe(false);
+    await press(screen, W.tryAgain);
+    await until(screen, () => has(screen, 'home-move-ai-head'));
+    // Only the answer to Home's guess shows: the rules for automations not listed aren't counted or accepted.
+    expect(screen.texts()).toContain('1 suggestion · nothing changes until you accept');
+    await press(screen, 'Accept all safe ones (1)');
+    await until(screen, () => decided.length > 0);
+    expect(decided[0]).toEqual({ accept: [expect.any(String)], decline: [] });
+    const left = (await real.call('move.ai.proposals', {})) as { items: { kind: string; state: string }[] };
+    expect(left.items.filter((p) => p.kind === 'rule').every((p) => p.state === 'proposed')).toBe(true);
+    await screen.unmount();
+  }, 30_000);
 
   it('gives an admin no Start over', async () => {
     const screen = await drawMove(hereFor('admin', 'done'), { status: true });

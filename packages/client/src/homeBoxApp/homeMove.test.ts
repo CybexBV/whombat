@@ -3,7 +3,16 @@
  * Assistant that works by itself, Bring in says what comes in and what stays, Take over's rows and button follow the
  * run, and the card on Rooms and the Settings row follow the move. Against the made-up home.
  */
-import type { FavouriteRow, HaCandidates, ImportPreview, Migration, RuleRow } from '@whombat/home-api/v2';
+import type {
+  FavouriteRow,
+  HaCandidates,
+  ImportPreview,
+  Migration,
+  MoveAi,
+  Proposal,
+  RuleRow,
+} from '@whombat/home-api/v2';
+import { MOVE_AI_READY, PROPOSALS } from '@whombat/home-api/v2/examples';
 import { describe, expect, it } from 'vitest';
 import { HOME_MOVE_WORDS } from '../i18n/messages/homeMove';
 import { homeAppApi } from './api';
@@ -30,12 +39,15 @@ import {
   homeMoveSourcesNote,
 } from './homeMoveCard';
 import {
+  homeMoveAiShown,
+  homeMoveAiView,
   homeMoveHandBackView,
   homeMoveRunsHome,
   homeMoveRunsRest,
   homeMoveRunsView,
   homeMoveShowsRuns,
   homeMoveStillLine,
+  homeMoveStillView,
   homeMoveSuggestion,
   homeMoveTakeButton,
   homeMoveTakeOverView,
@@ -607,6 +619,70 @@ describe('Take over', () => {
     expect(homeMoveStillLine(8, 2, 14, { locale: 'nl' })).toBe(
       'Daar draaien nog 8 automatiseringen en 2 scènes, en 14 apparaten bereikt alleen hij.',
     );
+  });
+});
+
+describe('Home’s AI on What still needs Home Assistant', () => {
+  const p = (key: keyof typeof PROPOSALS, over: Record<string, unknown> = {}) =>
+    ({ ...PROPOSALS[key], ...over }) as unknown as Proposal;
+  const rule = PROPOSALS.rule;
+  const hall = 'automation.hall_motion_light';
+  const m = {
+    takeOver: {
+      rooms: {
+        stay: [
+          { entity: hall, name: 'Hall: night light' },
+          { entity: 'automation.living_room_blinds_wind', name: 'Living room: blinds in the wind' },
+          { entity: 'automation.doorbell_notify', name: 'Doorbell: notify' },
+        ],
+      },
+    },
+  } as unknown as Migration;
+  const proposals = [
+    p('answer'),
+    // An earlier run's dashboard, and a rule for nothing listed: the page shows neither.
+    p('dashboard'),
+    p('rule', {
+      id: 'hm_aaaaaaaaaaaaaaaaaaaaaaaa1',
+      payload: { ...rule.payload, takesOver: ['automation.gone'] },
+    }),
+    p('rule'),
+    // A second rule for the same automation stays beside the first.
+    p('rule', { id: 'hm_aaaaaaaaaaaaaaaaaaaaaaaa2', confidence: 'medium' }),
+    p('safety'),
+    p('stays'),
+  ];
+  const ai = MOVE_AI_READY as unknown as MoveAi;
+
+  it('shows every rule of an automation and the answers, and counts and accepts only those', () => {
+    const shown = homeMoveAiShown(m, proposals);
+    expect(shown.rules.get(hall)?.map((x) => x.id)).toEqual([rule.id, 'hm_aaaaaaaaaaaaaaaaaaaaaaaa2']);
+    expect(shown.all.map((x) => x.kind)).toEqual(['rule', 'rule', 'rule', 'answer']);
+    const view = homeMoveStillView(m, null, null, proposals, 'owner', null, o);
+    expect(view.ha.rows[0]?.suggestions.map((s) => s.id)).toEqual([rule.id, 'hm_aaaaaaaaaaaaaaaaaaaaaaaa2']);
+    expect(view.ha.rows[2]).toMatchObject({ suggestions: [], stays: expect.stringContaining('doorbell') });
+    // Notes aren't suggestions; the safety one is decided on its own.
+    const head = homeMoveAiView(ai, shown.all, null, o);
+    expect(head).toMatchObject({
+      kind: 'head',
+      line: '4 suggestions · nothing changes until you accept',
+      acceptAll: 'Accept all safe ones (3)',
+      safe: [rule.id, 'hm_aaaaaaaaaaaaaaaaaaaaaaaa2', PROPOSALS.answer.id],
+    });
+  });
+
+  it('says the AI had nothing to suggest only once its suggestions are read, and none but notes', () => {
+    expect(homeMoveAiView(ai, homeMoveAiShown(m, [p('stays'), p('dashboard')]).all, null, o)).toEqual({
+      kind: 'none',
+      line: W.ai.none,
+    });
+    expect(homeMoveAiView(ai, 'reading', null, o)).toBeNull();
+    expect(homeMoveAiView(ai, 'failed', null, o)).toEqual({
+      kind: 'unread',
+      line: W.ai.unread,
+      again: W.tryAgain,
+    });
+    expect(homeMoveAiView(ai, 'failed', null, { locale: 'nl' })).toMatchObject({ again: 'Opnieuw proberen' });
   });
 });
 

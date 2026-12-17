@@ -389,7 +389,15 @@ describe('What still needs Home Assistant', () => {
     expect(offer.textContent).toContain(W.still.ai);
     await user.click(offer.querySelector('button') as HTMLElement);
     await found('[data-home-migrate-ai="working"]');
-    await found('[data-home-migrate-ai="head"], [data-home-migrate-ai="none"]', 12_000);
+    const head = await found('[data-home-migrate-ai="head"]', 12_000);
+    // Only the answer to Home's guess shows: the made-up run's rules for automations not listed aren't counted or
+    // accepted, and the note on what stays isn't a suggestion.
+    expect(head.textContent).toContain('1 suggestion ·');
+    const all = await enabled('[data-home-migrate-accept-all]');
+    expect(all.textContent).toBe('Accept all safe ones (1)');
+    await user.click(all);
+    await waitFor(() => expect(document.querySelector('[data-home-migrate-accept-all]')).toBeNull());
+    expect(document.querySelector('[data-home-migrate-guessed]')?.textContent).toContain(W.ai.accepted);
   }, 20_000);
 
   it('gives an admin no Start over', async () => {

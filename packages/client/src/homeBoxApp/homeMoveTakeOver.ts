@@ -589,8 +589,9 @@ export interface HomeMoveStillRow {
   kind: 'automation' | 'scene';
   /** `automation`, or the room and the kind. */
   where: string;
-  /** The AI's suggestion for it, or what it says of why it stays. */
-  suggestion: HomeMoveSuggestion | null;
+  /** The AI's suggestions for it: every rule that takes it over, the first row each names. */
+  suggestions: HomeMoveSuggestion[];
+  /** What the AI says of why it stays. */
   stays: string | null;
 }
 
@@ -620,8 +621,41 @@ export interface HomeMoveReach {
   connector: boolean;
 }
 
+/** Home's AI's suggestions as the page shows them; nothing else is counted or taken by Accept all. */
+export interface HomeMoveAiShown {
+  /** Each rule under the first row of what Home Assistant still runs that it takes over, by that row's entity. */
+  rules: Map<string, Proposal[]>;
+  /** The answers to Home's guesses, under Where Home guessed. */
+  answers: Proposal[];
+  /** Every one the page shows, each once: what a person can accept or decline there. */
+  all: Proposal[];
+}
+
 /**
- * What still needs Home Assistant: what it still runs (with Home's AI's suggestion for each, once it looked) and what
+ * The AI's suggestions the page shows: the rules for what Home Assistant still runs, and the answers to Home's guesses.
+ * What stays is a note beside its row, not a suggestion. A rule for nothing listed, or a dashboard (an earlier run's, or
+ * one an older app asked for), isn't shown, so it is neither counted nor accepted with Accept all.
+ */
+export function homeMoveAiShown(
+  m: Pick<Migration, 'takeOver'>,
+  proposals: readonly Proposal[],
+): HomeMoveAiShown {
+  const order = (m.takeOver?.rooms.stay ?? []).map((s) => s.entity);
+  const rules = new Map<string, Proposal[]>();
+  for (const p of proposals) {
+    if (p.kind !== 'rule') continue;
+    const at = order.find((e) => p.payload.takesOver.includes(e));
+    if (!at) continue;
+    const under = rules.get(at);
+    if (under) under.push(p);
+    else rules.set(at, [p]);
+  }
+  const answers = proposals.filter((p) => p.kind === 'answer');
+  return { rules, answers, all: [...order.flatMap((e) => rules.get(e) ?? []), ...answers] };
+}
+
+/**
+ * What still needs Home Assistant: what it still runs (with Home's AI's suggestions for each, once it looked) and what
  * only it reaches. `proposals` are the AI's, null without a run.
  */
 export function homeMoveStillView(
@@ -636,26 +670,23 @@ export function homeMoveStillView(
   const all = words(o);
   const w = all.still;
   const stay = m.takeOver?.rooms.stay ?? [];
-  const byEntity = new Map<string, Proposal>();
-  const byName = new Map<string, Proposal>();
+  const shown = homeMoveAiShown(m, proposals ?? []);
+  const notes = new Map<string, Proposal>();
   for (const p of proposals ?? []) {
-    if (p.kind === 'rule') for (const e of p.payload.takesOver) byEntity.set(e, p);
-    if (p.kind === 'stays') {
-      byName.set(p.payload.automation, p);
-      byEntity.set(p.payload.automation, p);
-    }
+    // What stays names its automation by its name or its entity.
+    if (p.kind === 'stays' && !notes.has(p.payload.automation)) notes.set(p.payload.automation, p);
   }
   const rows = stay.map((s): HomeMoveStillRow => {
     const kind = s.entity.startsWith('scene.') ? 'scene' : 'automation';
-    const p = byEntity.get(s.entity) ?? byName.get(s.name) ?? null;
+    const note = notes.get(s.entity) ?? notes.get(s.name) ?? null;
     return {
       key: s.entity,
       entity: s.entity,
       name: s.name,
       kind,
       where: kind === 'scene' ? w.scene : w.automation,
-      suggestion: p && p.kind === 'rule' ? homeMoveSuggestion(p, role, owner, o) : null,
-      stays: p && p.kind === 'stays' ? fill(all.ai.stays, { reason: p.payload.reason }) : null,
+      suggestions: (shown.rules.get(s.entity) ?? []).map((p) => homeMoveSuggestion(p, role, owner, o)),
+      stays: note && note.kind === 'stays' ? fill(all.ai.stays, { reason: note.payload.reason }) : null,
     };
   });
   const automations = stay.filter((s) => s.entity.startsWith('automation.')).length;
@@ -715,15 +746,25 @@ export type HomeMoveAiView =
   | { kind: 'working'; title: string; line: string; stop: string | null }
   | { kind: 'failed'; title: string; line: string; start: string | null }
   | { kind: 'none'; line: string }
-  | { kind: 'head'; title: string; line: string; acceptAll: string | null };
+  | { kind: 'unread'; line: string; again: string }
+  | {
+      kind: 'head';
+      title: string;
+      line: string;
+      acceptAll: string | null;
+      /** What Accept all safe ones accepts: the safe ones of those the page shows, by id. */
+      safe: string[];
+    };
 
 /**
  * Home's AI, offered only where it is set up on the Home box (`can.start`) or has run: the offer, the run under way,
- * its failure, or its suggestions with Accept all safe ones.
+ * its failure, or its suggestions with Accept all safe ones. `shown` are the suggestions the page shows
+ * (`homeMoveAiShown`), `reading` while they are read and `failed` when they couldn't be: nothing then, or a line with
+ * Try again, never that the AI had nothing to suggest.
  */
 export function homeMoveAiView(
   ai: MoveAi | null | undefined,
-  proposals: { items: readonly Proposal[]; safe: number; total: number } | null,
+  shown: readonly Proposal[] | 'reading' | 'failed' | null,
   owner: string | null,
   o: HomeViewOptions = {},
 ): HomeMoveAiView | null {
@@ -750,12 +791,16 @@ export function homeMoveAiView(
   if (ai.state === 'failed')
     return { kind: 'failed', title: all.still.ai, line: w.failed, start: ai.can.start ? all.start : null };
   if (ai.state === 'ready' && ai.run) {
-    if (!proposals || proposals.total === 0) return { kind: 'none', line: w.none };
+    if (shown === 'reading' || shown === null) return null;
+    if (shown === 'failed') return { kind: 'unread', line: w.unread, again: all.tryAgain };
+    if (shown.length === 0) return { kind: 'none', line: w.none };
+    const safe = shown.filter((p) => proposalSafeForBulk(p)).map((p) => p.id);
     return {
       kind: 'head',
       title: fill(w.head, { time: homeClock(ai.run.ended ?? ai.run.started, o) }),
-      line: fill(w.headSub, { suggestions: all.count.suggestions(proposals.total) }),
-      acceptAll: proposals.safe > 0 ? fill(w.acceptAll, { n: proposals.safe }) : null,
+      line: fill(w.headSub, { suggestions: all.count.suggestions(shown.length) }),
+      acceptAll: safe.length > 0 ? fill(w.acceptAll, { n: safe.length }) : null,
+      safe,
     };
   }
   return offer();
@@ -765,16 +810,6 @@ export function homeMoveAiView(
 export function homeMoveAiReadyNotice(o: HomeViewOptions = {}): { text: string; open: string } {
   const w = words(o).ai;
   return { text: w.ready, open: w.readyOpen };
-}
-
-/** The AI's suggestions that aren't about what stays: answers to Home's guesses, and rules for nothing listed. */
-export function homeMoveAiAnswers(proposals: readonly Proposal[]): Proposal[] {
-  return proposals.filter((p) => p.kind === 'answer');
-}
-
-/** How many suggestions Accept all safe ones takes among these. */
-export function homeMoveAiSafe(proposals: readonly Proposal[]): number {
-  return proposals.filter((p) => proposalSafeForBulk(p)).length;
 }
 
 /** `Where Home guessed`: its sub with how many guesses the AI would change. */

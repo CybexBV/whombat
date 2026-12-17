@@ -149,14 +149,24 @@ const DECIDED_READS = [
 
 /**
  * Accept or decline suggestions. Each answered one changes state in the list at once; the Home box's answer says which
- * were applied, declined or had gone stale.
+ * were applied, declined or had gone stale, and which wait as safety items now. Several accepts at once (Accept all
+ * safe ones) decide nothing when one of them became a safety item since the list was read: those wait for the owner's
+ * own call, and the rest go again without them.
  */
 export function useHomeMoveAiDecide(api: HomeAppApi | null) {
   const qc = useQueryClient();
   return useMutation<MoveAiDecided, unknown, HomeCallInput<'move.ai.decide'>>({
-    mutationFn: (input) => {
+    mutationFn: async (input) => {
       if (!api) throw unreachable();
-      return api.call('move.ai.decide', input) as Promise<MoveAiDecided>;
+      const out = (await api.call('move.ai.decide', input)) as MoveAiDecided;
+      const waits = new Set(out.safety ?? []);
+      const rest = input.accept.filter((id) => !waits.has(id));
+      const decided = out.applied.length + out.declined.length + out.stale.length > 0;
+      // Only several accepts that decided nothing because some of them wait go again, once, without those.
+      if (decided || rest.length === input.accept.length || (rest.length === 0 && input.decline.length === 0))
+        return out;
+      const again = (await api.call('move.ai.decide', { ...input, accept: rest })) as MoveAiDecided;
+      return { ...again, safety: [...new Set([...waits, ...(again.safety ?? [])])] };
     },
     // A refusal (a safety suggestion with anything else, or one gone meanwhile) reads the list again as it is.
     onError: () => readMoveAgain(qc),
@@ -165,6 +175,8 @@ export function useHomeMoveAiDecide(api: HomeAppApi | null) {
       for (const id of out.applied) state.set(id, 'accepted');
       for (const id of out.declined) state.set(id, 'declined');
       for (const id of out.stale) state.set(id, 'stale');
+      // A safety item now stays proposed, as the Home box lists it from now on: the owner's, on a call of its own.
+      const safety = new Set(out.safety ?? []);
       qc.setQueriesData<HomeMoveAiAll>(
         { queryKey: [QUERY_ROOT, 'homeBox', { call: 'move.ai.proposals' }] },
         (old) =>
@@ -173,7 +185,8 @@ export function useHomeMoveAiDecide(api: HomeAppApi | null) {
                 ...old,
                 items: old.items.map((p) => {
                   const next = state.get(p.id);
-                  return next ? ({ ...p, state: next } as Proposal) : p;
+                  if (next) return { ...p, state: next } as Proposal;
+                  return safety.has(p.id) && !p.safety ? ({ ...p, safety: true } as Proposal) : p;
                 }),
               }
             : old,

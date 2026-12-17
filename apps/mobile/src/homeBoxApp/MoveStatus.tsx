@@ -9,8 +9,7 @@ import { useHomeDevices } from '@whombat/client/home-box/react';
 import {
   type HomeMoveSuggestion,
   homeDiscoverySpoken,
-  homeMoveAiAnswers,
-  homeMoveAiSafe,
+  homeMoveAiShown,
   homeMoveAiView,
   homeMoveFill,
   homeMoveGuessedHead,
@@ -83,7 +82,8 @@ export function StatusScreen({ ctx }: { ctx: MoveCtx }) {
   const reach = useHomeMoveReach(here.app).data ?? null;
   const broughtIn = useHomeMoveBroughtIn(here.app).data ?? null;
   const ai = useHomeMoveAi(here.app).data ?? null;
-  const proposals = useHomeMoveAiProposals(here.app, ai?.state === 'ready').data ?? null;
+  const ready = ai?.state === 'ready';
+  const proposals = useHomeMoveAiProposals(here.app, ready);
   const running = ai?.state === 'running';
   useEffect(() => {
     if (!running) return;
@@ -93,37 +93,39 @@ export function StatusScreen({ ctx }: { ctx: MoveCtx }) {
     );
     return () => clearInterval(timer);
   }, [running, qc]);
-  const items = proposals?.items ?? [];
-  const view = homeMoveStillView(
-    mig,
-    reach,
-    broughtIn,
-    ai?.state === 'ready' ? items : null,
-    ctx.role,
-    ctx.owner,
-    o,
-  );
+  const items = ready ? (proposals.data?.items ?? []) : [];
+  const shown = homeMoveAiShown(mig, items);
+  const view = homeMoveStillView(mig, reach, broughtIn, ready ? items : null, ctx.role, ctx.owner, o);
+  // Until the suggestions are read nothing is said of them; a failed read says so, with Try again.
   const aiView = homeMoveAiView(
     ai,
-    ai?.state === 'ready' ? { items, safe: homeMoveAiSafe(items), total: items.length } : null,
+    !ready ? null : proposals.data ? shown.all : proposals.isError ? 'failed' : 'reading',
     ctx.owner,
     o,
   );
-  const answers = ai?.state === 'ready' ? homeMoveAiAnswers(items) : [];
+  const answers = shown.answers;
   const [all, setAll] = useState(false);
   const [startOver, setStartOver] = useState(false);
   const [discover, setDiscover] = useState(false);
   const canDiscover = here.powers.setUp && here.state.phase === 'open' && homeDiscoverySpoken(here.state.api);
-  const shown = all ? view.ha.rows : view.ha.rows.slice(0, FIRST_ROWS);
-  const more = view.ha.rows.length - shown.length;
+  const rows = all ? view.ha.rows : view.ha.rows.slice(0, FIRST_ROWS);
+  const more = view.ha.rows.length - rows.length;
 
   return (
     <MoveFrame w={w} bar={{ back: w.back, onBack: () => ctx.go({}), later: null }} testID="home-move-status">
       <MoveHead kick={w.kick} title={view.title} sub={view.sub} lead={view.lead} />
-      {aiView ? <Ai ctx={ctx} view={aiView} run={ai?.run?.id ?? null} /> : null}
+      {aiView ? (
+        <Ai
+          ctx={ctx}
+          view={aiView}
+          run={ai?.run?.id ?? null}
+          reread={() => void proposals.refetch()}
+          rereading={proposals.isFetching}
+        />
+      ) : null}
       <MoveCard icon="ha" title={view.ha.title} sub={view.ha.sub || null} testID="home-move-still-runs">
         {view.ha.none ? <StillRow icon={Check} first text={view.ha.none} /> : null}
-        {shown.map((r, i) => (
+        {rows.map((r, i) => (
           <StillRow
             key={r.key}
             icon={r.kind === 'scene' ? Sparkles : Zap}
@@ -133,7 +135,13 @@ export function StatusScreen({ ctx }: { ctx: MoveCtx }) {
             ai={r.stays}
             testID={`home-move-still-${r.entity}`}
           >
-            {r.suggestion ? <Suggestion ctx={ctx} s={r.suggestion} /> : null}
+            {r.suggestions.length ? (
+              <View style={{ gap: 8 }}>
+                {r.suggestions.map((s) => (
+                  <Suggestion key={s.id} ctx={ctx} s={s} />
+                ))}
+              </View>
+            ) : null}
           </StillRow>
         ))}
         {more > 0 ? (
@@ -304,15 +312,22 @@ function StillRow({
   );
 }
 
-/** Home's AI on the page: the offer, the run going, how it ended, or its suggestions' head with Accept all safe ones. */
+/**
+ * Home's AI on the page: the offer, the run going, how it ended, its suggestions' head with Accept all safe ones, or
+ * that they couldn't be read, with Try again (`reread`).
+ */
 function Ai({
   ctx,
   view,
   run,
+  reread,
+  rereading,
 }: {
   ctx: MoveCtx;
   view: NonNullable<ReturnType<typeof homeMoveAiView>>;
   run: string | null;
+  reread: () => void;
+  rereading: boolean;
 }) {
   const { here, w } = ctx;
   const theme = useTheme();
@@ -405,6 +420,13 @@ function Ai({
           <MoveNote icon={Sparkles} text={view.line} />
         </View>
       );
+    case 'unread':
+      return (
+        <View style={{ gap: 10 }} testID="home-move-ai-unread">
+          <MoveNote warn icon={TriangleAlert} text={view.line} />
+          <Button label={view.again} variant="secondary" icon={RefreshCw} busy={rereading} onPress={reread} />
+        </View>
+      );
     case 'head':
       return offer(
         false,
@@ -417,9 +439,8 @@ function Ai({
             label={view.acceptAll}
             icon={Check}
             busy={decide.isPending}
-            onPress={() =>
-              decide.mutate({ accept: [], acceptAllSafe: true, decline: [] }, { onError: ctx.fail })
-            }
+            // The safe ones the page shows, by id: never one it doesn't.
+            onPress={() => decide.mutate({ accept: view.safe, decline: [] }, { onError: ctx.fail })}
           />
         ) : null,
       );
