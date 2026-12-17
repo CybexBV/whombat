@@ -40,7 +40,8 @@
  * `not_controllable` or `expired`, as it did before 2.28. From 2.30 an asker at 2.29 or below hears an incident alert as
  * its plain message, no `alert_answer` trigger, a run an answer started as a program's (`alert_answered`), the nearest
  * older reason for a run's message and no duplicate, and no quiet hours (`incident-for-minor.ts`); such a rule says
- * `editable: false` and can't be saved over.
+ * `editable: false` and can't be saved over. From 2.31 an asker at 2.30 or below reads the workshop's event sources
+ * without camera rows (`withoutCameraSources`); the camera calls themselves are unknown to it.
  */
 
 import { HISTORY_POINTS_MAX } from '../calls.js';
@@ -48,6 +49,7 @@ import { MAKERS_BEFORE_2_8, UNITS_BEFORE_2_8 } from '../common.js';
 import type { HomeApiVersion } from '../version.js';
 import { HOME_BUILD_CANCEL_MINOR, HOME_CLIENT_CHECK_MINOR } from './builder.js';
 import type { HomeCallName, HomeCallOutput } from './calls.js';
+import { HOME_CAMERAS_MINOR } from './cameras.js';
 import { HOME_CONNECTOR_REPAIR_MINOR } from './connector-repair.js';
 import { type Build, HOME_CONNECTORS_MINOR } from './connectors.js';
 import { DASHBOARD_PAGE_LIGHTS_MAX_2_15, HOME_DASHBOARD_LIGHTS_MINOR } from './dashboard-lights.js';
@@ -87,6 +89,7 @@ import {
 } from './rules.js';
 import { HOME_RUN_NOT_FOR_SCENES_MINOR } from './run-not-for-scenes.js';
 import { HOME_TARGETS_MINOR } from './targets.js';
+import { withoutCameraSources } from './workshop-cameras.js';
 
 const CHANGED_212 = new Set<string>(CHANGED_WHAT_2_12);
 const CHANGED_213 = new Set<string>(CHANGED_WHAT_2_13);
@@ -994,7 +997,8 @@ export function answerForMinor<N extends HomeCallName>(
   given: HomeCallOutput<N>,
   minor: number,
 ): HomeCallOutput<N> {
-  const before230 = minor < HOME_INCIDENT_ALERTS_MINOR ? withoutIncidentParts(call, given) : given;
+  const before231 = minor < HOME_CAMERAS_MINOR ? withoutCameraSources(call, given) : given;
+  const before230 = minor < HOME_INCIDENT_ALERTS_MINOR ? withoutIncidentParts(call, before231) : before231;
   const before228 = minor < HOME_OPERATION_REVIEWS_MINOR ? without228(call, before230) : before230;
   const before222 = minor < HOME_MOVE_IN_MINOR ? without222(call, before228) : before228;
   const before221 = minor < HOME_CONNECTOR_REPAIR_MINOR ? without221(call, before222) : before222;

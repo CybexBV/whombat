@@ -19,6 +19,7 @@ import {
 } from '../examples.js';
 import { APP_SENSOR_CALL_EXAMPLES, APP_SENSOR_REFUSED } from './app-sensors-examples.js';
 import type { HomeCallName } from './calls.js';
+import { CAMERA_CALL_EXAMPLES, CAMERAS_REFUSED } from './cameras-examples.js';
 import { CHANNEL_SETUP_CALL_EXAMPLES, CHANNEL_SETUP_REFUSED } from './channel-setup-examples.js';
 import { CONNECTOR_REPAIR_CALL_EXAMPLES, CONNECTOR_REPAIR_REFUSED } from './connector-repair-examples.js';
 import {
@@ -74,6 +75,18 @@ export {
   APP_SENSOR_REFS,
   APP_SENSOR_REFUSED,
 } from './app-sensors-examples.js';
+export {
+  CAMERA_CALL_EXAMPLES,
+  CAMERA_GRANTS,
+  CAMERA_PEOPLE,
+  CAMERA_REFS,
+  CAMERA_STREAM_URL,
+  CAMERAS_REFUSED,
+  FRONT_DOOR_PIECES,
+  FRONT_DOOR_RING_SOURCE,
+  FRONT_DOOR_SNAPSHOT,
+  SAAR_CAMERAS,
+} from './cameras-examples.js';
 export {
   CHANNEL_EXAMPLES,
   CHANNEL_REFS,
@@ -736,6 +749,7 @@ export const CALL_EXAMPLES = {
   ...GROUP_ACTION_CALL_EXAMPLES,
   ...RULES_HELPERS_CALL_EXAMPLES,
   ...INCIDENT_ALERT_CALL_EXAMPLES,
+  ...CAMERA_CALL_EXAMPLES,
   'migration.clearImport': {
     input: {},
     output: {
@@ -1325,6 +1339,7 @@ export const REFUSED = [
   ...GROUP_ACTIONS_REFUSED,
   ...RULES_HELPERS_REFUSED,
   ...INCIDENT_ALERTS_REFUSED,
+  ...CAMERAS_REFUSED,
 ] as const satisfies readonly { call: HomeCallName; input: unknown; why: string }[];
 
 /** 1.x's link `hello`, `ask` from a person and pairing start, which a 2.x side refuses. */

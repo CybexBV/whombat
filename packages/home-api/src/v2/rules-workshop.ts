@@ -59,6 +59,7 @@ import {
 } from './rules.js';
 import { fitsHomePage } from './targets.js';
 import type { HomeRoute } from './tunnel.js';
+import { cameraFieldsHold } from './workshop-cameras.js';
 
 /** The minor of major 2 that brought the routine workshop. */
 export const HOME_RULES_WORKSHOP_MINOR = 21;
@@ -339,15 +340,18 @@ export type PayloadField = z.infer<typeof PayloadField>;
 const RuleRef = z.strictObject({ rule: RuleId, name: Name });
 
 /**
- * A provisioned source. Rules hear it through its `value`: a webhook's or an MQTT message's reads state `received` for
- * the moment its rules run and `idle` otherwise; a calendar's reads on while one of its events is going on. A field
- * rules may read (`exposed`) has a value of its own holding the last accepted event's field. `state`: whether it can
- * deliver now (`not_ready`: its listener, broker or feed isn't there; `off`: nobody may hear it).
+ * A provisioned source. Rules hear it through its `value`: a webhook's, an MQTT message's or (from 2.31) a camera
+ * row's reads state `received` for the moment its rules run and `idle` otherwise; a calendar's reads on while one of
+ * its events is going on. A field rules may read (`exposed`) has a value of its own holding the last accepted event's
+ * field. `state`: whether it can deliver now (`not_ready`: its listener, broker, feed or camera isn't there, or the
+ * camera can't report what the row takes; `off`: nobody may hear it). A camera row's fields are choices named `kind`,
+ * `area` or `zone` (`cameraFieldsHold`); it never carries a picture, a stream or the event's own id. Below 2.31 camera
+ * rows aren't listed (`withoutCameraSources`).
  */
 export const EventSourceRow = z
   .strictObject({
     source: EventSourceId,
-    kind: z.enum(['webhook', 'mqtt', 'calendar']),
+    kind: z.enum(['webhook', 'mqtt', 'calendar', 'camera']),
     name: Name,
     value: EventValueId,
     state: z.enum(['ready', 'not_ready', 'off']),
@@ -365,7 +369,8 @@ export const EventSourceRow = z
     revision: WorkshopRevision,
   })
   .refine((s) => s.kind === 'webhook' || s.methods.length === 0, 'methods are a webhook’s')
-  .refine((s) => s.kind !== 'calendar' || s.fields.length === 0, 'a calendar has no payload');
+  .refine((s) => s.kind !== 'calendar' || s.fields.length === 0, 'a calendar has no payload')
+  .refine((s) => s.kind !== 'camera' || cameraFieldsHold(s.fields.map((f) => f.field)), 'a camera’s fields');
 export type EventSourceRow = z.infer<typeof EventSourceRow>;
 
 /* Templates ------------------------------------------------------------------------------------------------------ */

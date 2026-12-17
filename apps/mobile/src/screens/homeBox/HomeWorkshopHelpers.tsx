@@ -24,6 +24,7 @@ import {
   type RulesHelperSetTo,
 } from '@whombat/client/home-box-app';
 import { useHomeWorkshopHelpers } from '@whombat/client/home-box-app/react';
+import Camera from 'lucide-react-native/icons/camera';
 import Hash from 'lucide-react-native/icons/hash';
 import Import from 'lucide-react-native/icons/import';
 import RadioTower from 'lucide-react-native/icons/radio-tower';
@@ -74,6 +75,7 @@ const KIND_ICONS: Record<HelperView['kind'], LucideIcon> = {
   counter: Tally5,
 };
 const SOURCE_ICONS: Record<SourceView['row']['kind'], LucideIcon> = {
+  camera: Camera,
   webhook: Webhook,
   mqtt: RadioTower,
   calendar: CalendarDays,

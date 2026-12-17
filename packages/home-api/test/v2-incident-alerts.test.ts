@@ -70,7 +70,8 @@ function issues(
 describe('Home API 2.30: incident alerts', () => {
   it('is 2.30 and brings exactly the alert and presence input calls', () => {
     expect(HOME_INCIDENT_ALERTS_MINOR).toBe(30);
-    expect(HOME_API).toEqual({ major: 2, minor: 30 });
+    expect(HOME_API.major).toBe(2);
+    expect(HOME_API.minor).toBeGreaterThanOrEqual(HOME_INCIDENT_ALERTS_MINOR);
     expect(HOME_CALL_NAMES.filter((n) => HOME_CALLS[n].since === 30).sort()).toEqual([...NEW_CALLS].sort());
     expect(incidentAlertsOffered(29)).toBe(false);
     expect(incidentAlertsOffered(30)).toBe(true);

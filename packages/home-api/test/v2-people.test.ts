@@ -52,7 +52,7 @@ describe('people and roles', () => {
     expect(open.sort()).toEqual(['join.find', 'tunnel.close', 'tunnel.open', 'tunnel.send']);
   });
 
-  it('keeps people, invites, joins, jobs, recovery, the Home box’s own Link, remote help, the builder, sharing, the move’s compatibility, channels, local push setup, groups and their actions to the owner', () => {
+  it('keeps people, invites, joins, jobs, recovery, the Home box’s own Link, remote help, the builder, sharing, the move’s compatibility, channels, local push setup, groups and their actions, and camera grants to the owner', () => {
     const ownerOnly = homeBoxCalls.filter((n) => HOME_CALLS[n].need === 'owner').sort();
     expect(ownerOnly).toEqual(
       [
@@ -65,6 +65,9 @@ describe('people and roles', () => {
         'builder.signin.status',
         'builder.signin.submit',
         'builder.signout',
+        'cameras.access',
+        'cameras.access.revoke',
+        'cameras.access.set',
         'connectors.share.preview',
         'connectors.share.send',
         'devices.channels',
@@ -122,8 +125,8 @@ describe('people and roles', () => {
     }
   });
 
-  it('lets a Whombat’s screen only read and control widgets, apply scenes and switch lights off, and only with the screens job', () => {
-    const screenCalls: HomeCallName[] = ['widget', 'control', 'scenes.apply', 'lights.off'];
+  it('lets a Whombat’s screen only read and control widgets, apply scenes, switch lights off and list cameras, and only with the screens job', () => {
+    const screenCalls: HomeCallName[] = ['widget', 'control', 'scenes.apply', 'lights.off', 'cameras'];
     for (const name of screenCalls) {
       expect(askerRefusal(name, { who: 'screen', jobs: ['screens'] })).toBeNull();
       expect(askerRefusal(name, { who: 'screen', jobs: [] })).toEqual({ code: 'job_off', job: 'screens' });

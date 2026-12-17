@@ -140,5 +140,13 @@ export {
  * (`notify.settings`' `quiet`). Each person says yes or no to the local presence inputs bound to them, by an opaque ref
  * at the revision they saw (`presence-inputs.ts`: `presence.inputs`, `presence.inputs.set`). Below 2.30 a rule with an
  * incident part or trigger reads as its plain message and can't be saved over.
+ *
+ * 2.31 is cameras and doorbells (`cameras.ts`). Everyone lists what each camera is doing, and a linked Whombat's screen
+ * the same without media (`cameras`). A person sees a snapshot, in pieces of 32 KiB up to 2 MiB, or a stream session
+ * on the home network, only with the owner's grant for them and that camera, which ends after 1 to 90 days and on any
+ * change of their role (`cameras.snapshot`, `cameras.stream.open`, `cameras.stream.close`); never through a Whombat.
+ * The owner grants and revokes at the revision seen (`cameras.access`, `.set`, `.revoke`). The workshop lists the
+ * operator's camera rows as event sources (`EventSourceRow` `kind: 'camera'`, `workshop-cameras.ts`), whose listeners
+ * the owner chooses; below 2.31 they aren't listed.
  */
-export const HOME_API: HomeApiVersion = { major: 2, minor: 30 };
+export const HOME_API: HomeApiVersion = { major: 2, minor: 31 };

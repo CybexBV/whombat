@@ -84,6 +84,7 @@ import {
   BuilderSigninSubmitInput,
   BuilderStatus,
 } from './builder.js';
+import { CAMERA_CALL_SPECS } from './cameras.js';
 import { ClearImportInput, ClearImportResult, HOME_CLEAR_IMPORT_MINOR } from './clear-import.js';
 import {
   ConnectorsRepairInput,
@@ -1470,6 +1471,8 @@ export const HOME_CALLS = {
     changes: 'people',
     since: HOME_PRESENCE_INPUTS_MINOR,
   },
+  /** From 2.31, cameras (`cameras.ts`): event state for people and screens, media per person by the owner's grant. */
+  ...CAMERA_CALL_SPECS,
 } as const satisfies Record<string, HomeCallSpec>;
 
 export type HomeCallName = keyof typeof HOME_CALLS;
