@@ -16,7 +16,7 @@ import {
 import { useHomeAssistantConnection, useHomeMigration } from '@whombat/client/home-box-app/react';
 import { type ReactNode, useMemo } from 'react';
 import { View } from 'react-native';
-import { useI18n, useMobileT } from '../i18n';
+import { useI18n } from '../i18n';
 import { Card } from '../managed/ui';
 import { useAppNavigation } from '../navigation/hooks';
 import { HomeSmallButton } from '../screens/homeBox/parts';
@@ -87,7 +87,6 @@ export function HomeMigrateSettingsRows({
   const navigation = useAppNavigation();
   const w = useMemo(() => homeMigrateWords(rawLocale), [rawLocale]);
   const can = useMayMigrate(here);
-  const { t } = useMobileT();
   const scoreless = here.state.phase === 'open' && homeMoveInSpoken(here.state.api);
   const migration = useHomeMigration(here.app, can);
   const conn = useHomeAssistantConnection(here.app, can);
@@ -95,17 +94,12 @@ export function HomeMigrateSettingsRows({
   const o = { locale: rawLocale };
   const bringIn = homeSetupWords(rawLocale).bringIn;
   const ha = homeMigrateHaRow(migration.data, conn.data ?? null, here.name, o);
-  const scored = homeMigrateSettingsRow(migration.data, {
+  // At 2.22 Shadow counts no good days: where it stands, and that Take over waits on nobody.
+  const row = homeMigrateSettingsRow(migration.data, {
     ...o,
     matched: scoreless ? null : (migration.data.shadow?.today?.matched ?? null),
+    scoreless,
   });
-  // At 2.22 Shadow counts no good days: where it stands, and that Take over waits on nobody.
-  const row =
-    scoreless && migration.data.state === 'shadow'
-      ? { ...scored, strong: t('homeMoveIn.move.rowShadow') }
-      : scoreless && migration.data.state === 'not_started'
-        ? { ...scored, text: t('homeMoveIn.move.startLine') }
-        : scored;
   const started = migration.data.state !== 'not_started';
   // The owner's alone, even before the move starts again: an import may outlive the move's progress.
   const clearable =

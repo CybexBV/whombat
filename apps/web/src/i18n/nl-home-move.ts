@@ -46,9 +46,4 @@ export const NL_HOME_MOVE = {
     'Thuis luistert rechtstreeks naar je apparaten en vraagt geen gegevens op bij Home Assistant. Home Assistant blijft je huis regelen. De bediening is gepauzeerd tot je overneemt. Dat kan op elk moment.',
   'hmi.shadow.nothing':
     'Tijdens de pauze stuurt Thuis geen opdrachten, ook niet om lampen via Home Assistant te schakelen.',
-  'hmi.move.startLine':
-    'Haal je huis binnen uit Home Assistant en neem het daarna stap voor stap over, wanneer je er klaar voor bent.',
-  'hmi.move.shadowLine':
-    'Home Assistant regelt je huis voorlopig. Bediening is gepauzeerd, dus Thuis stuurt niets. Neem over wanneer je er klaar voor bent.',
-  'hmi.move.rowShadow': 'Meekijken · neem over wanneer je er klaar voor bent',
 } as const satisfies Record<keyof typeof EN_HOME_MOVE, MessageEntry>;

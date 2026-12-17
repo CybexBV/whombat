@@ -28,7 +28,9 @@ const MARA: FakeMigrationWho = { role: 'owner', name: 'Mara Okafor' };
 const INES: FakeMigrationWho = { role: 'admin', name: 'Ines Rahman' };
 const TEO: FakeMigrationWho = { role: 'member', name: 'Teo Lindqvist' };
 
-function world(input: { scenario?: FakeMigrationScenario; snapshot?: FakeMigrationSnapshot } = {}) {
+function world(
+  input: { scenario?: FakeMigrationScenario; snapshot?: FakeMigrationSnapshot; scored?: boolean } = {},
+) {
   const home = createFakeHomeBox({
     world: 'paired',
     now,
@@ -112,8 +114,21 @@ describe('the made-up move from Home Assistant', () => {
     expect((await world({ scenario: 'bring_in' }).read('migration')).takeOver).toBeNull();
     expect((await world({ scenario: 'not_started' }).read('homeAssistant')).connection).toBeNull();
 
-    const shadow = await world({ scenario: 'shadow' }).read('migration');
-    expect(shadow.homeAssistant).toMatchObject({ url: FAKE_HOME_ASSISTANT.url, through: 'Burrow HQ' });
+    // As a Home box that reads Home Assistant only for Bring in: no score, nothing to wait for, ready at once.
+    const now = await world({ scenario: 'shadow' }).read('migration');
+    expect(now.homeAssistant).toMatchObject({ url: FAKE_HOME_ASSISTANT.url, through: 'Burrow HQ' });
+    expect(now.shadow).toMatchObject({
+      by: INES.name,
+      needs: 0,
+      ready: now.shadow?.since,
+      today: null,
+      homeAssistant: null,
+      sent: 0,
+      refused: { count: 3 },
+    });
+
+    // As an older Home box: today's score and the seven good days it needs.
+    const shadow = await world({ scenario: 'shadow', scored: true }).read('migration');
     expect(shadow.shadow).toMatchObject({
       by: INES.name,
       goodDays: 6,
@@ -125,7 +140,7 @@ describe('the made-up move from Home Assistant', () => {
     });
     expect(shadow.shadow?.homeAssistant?.on).toBe(shadow.shadow?.homeAssistant?.automations);
     expect(shadow.shadow?.refused.latest.filter((r) => r.by.name === TEO.name)).toHaveLength(2);
-    expect((await world({ scenario: 'ready' }).read('migration')).shadow?.ready).not.toBeNull();
+    expect((await world({ scenario: 'ready', scored: true }).read('migration')).shadow?.ready).not.toBeNull();
 
     const taking = await world({ scenario: 'taking_over' }).read('migration');
     const groups = taking.takeOver?.rooms.groups ?? [];
@@ -198,7 +213,7 @@ describe('the made-up move from Home Assistant', () => {
   });
 
   it('pauses control for Shadow, refuses a control and counts it, and sends nothing', async () => {
-    const w = world({ scenario: 'choose' });
+    const w = world({ scenario: 'choose', scored: true });
     const m = await w.step({ do: 'shadow' }, INES);
     expect(m.shadow).toMatchObject({ by: INES.name, goodDays: 0, sent: 0, refused: { count: 0 } });
     expect(await w.read('pause')).toMatchObject({ paused: true, by: INES.name, reason: 'shadow' });
@@ -289,8 +304,17 @@ describe('the made-up move from Home Assistant', () => {
     expect(m.takeOver?.rooms.groups.find((g) => g.group === 'kitchen')?.state).toBe('taken');
   });
 
+  it('starts Shadow ready at once, and back there after Hand back everything', async () => {
+    const w = world({ scenario: 'choose' });
+    const m = await w.step({ do: 'shadow' }, INES);
+    expect(m.shadow).toMatchObject({ needs: 0, ready: NOW.toISOString(), today: null, homeAssistant: null });
+    const done = world({ scenario: 'done' });
+    const back = await done.step(handBack({ stage: 'everything' }), INES);
+    expect(back.shadow).toMatchObject({ needs: 0, ready: NOW.toISOString() });
+  });
+
   it('hands a room back, and everything back to Shadow', async () => {
-    const w = world({ scenario: 'done' });
+    const w = world({ scenario: 'done', scored: true });
     const before = await w.read('migration');
     const kitchen = before.takeOver?.rooms.groups.find((g) => g.group === 'kitchen');
     let m = await w.step(handBack({ stage: 'room', group: 'kitchen' }), INES);
@@ -324,6 +348,12 @@ describe('the made-up move from Home Assistant', () => {
 
     const shadow = world({ scenario: 'shadow' });
     expect((await shadow.read('overview', {}, TEO)).migration?.shadow).toEqual({
+      goodDays: 0,
+      needs: 0,
+      ready: true,
+    });
+    const scored = world({ scenario: 'shadow', scored: true });
+    expect((await scored.read('overview', {}, TEO)).migration?.shadow).toEqual({
       goodDays: 6,
       needs: 7,
       ready: false,

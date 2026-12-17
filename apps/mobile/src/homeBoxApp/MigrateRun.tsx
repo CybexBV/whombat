@@ -1,7 +1,8 @@
 /**
- * The move from Home Assistant on the phone once the home is in (docs/decisions/home.md): Shadow as it goes, with the
- * day's score, the week and what differed; and Take over's three steps, each with Hand back, a room opened to show what
- * goes over, and Hand back everything in a sheet that asks once. The words are the shared views', as on the web.
+ * The move from Home Assistant on the phone once the home is in (docs/decisions/home.md): Shadow as it goes on an older
+ * Home box, with the day's score, the week and what differed; and Take over's three steps, each with Hand back, a room
+ * opened to show what goes over and the rules a hold keeps back, and Hand back everything in a sheet that asks once. The
+ * words are the shared views', as on the web.
  */
 import { homeDifferenceView } from '@whombat/client/home-box';
 import { useHomeCompare, useHomeCompareMarkRight, useHomeShadowWeek } from '@whombat/client/home-box/react';
@@ -23,6 +24,7 @@ import {
   useHomeAssistantConnection,
   useHomeMigrationSet,
   useHomeMoveAi,
+  useHomeMoveAiHolding,
   useHomeMoveAiProposals,
   useHomeRules,
 } from '@whombat/client/home-box-app/react';
@@ -420,7 +422,14 @@ export function TakeOverScreen({
   // A room opens to show its pairs; the first room ready to take over is open to begin with, as the design shows.
   const [opened, setOpened] = useState<string | null | undefined>(undefined);
   const rules = useHomeRules(here.app);
-  const view = homeMigrateTakeOverView(mig, home, { ...o, role: here.role });
+  // What the AI move holds back: a Home box without checks keeps those rules off when it takes their room over.
+  const holding = useHomeMoveAiHolding(here.app, !!ctx.sort);
+  const view = homeMigrateTakeOverView(mig, home, {
+    ...o,
+    role: here.role,
+    rules: rules.data?.rules ?? null,
+    holding,
+  });
   if (!view)
     return (
       <MoveFrame ctx={ctx} onBack={ctx.leave}>

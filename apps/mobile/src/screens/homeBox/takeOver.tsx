@@ -2,8 +2,9 @@
  * Take over with each rule's check on the phone, from Home API 2.14 (docs/decisions/home.md; the iPhone pictures in
  * docs/design-handoff/home-dashboards/, `takeover-app`, `anyway-app` and `rule-app`): the meter, each rule with its
  * chips and the last time it differed, rules from one Home Assistant automation that take over together, what Take over
- * anyway asks first (the owner's alone), and a rule the app can't change. Words and views are
- * `@whombat/client/home-box`'s; colours only from the theme.
+ * anyway asks first (the owner's alone), and a rule the app can't change. A Home box that no longer reads Home
+ * Assistant checks nothing: it refuses a take over only while a hold keeps the rule back, and the ask says which. Words
+ * and views are `@whombat/client/home-box`'s; colours only from the theme.
  */
 import {
   type HomeRuleCheckChip,
@@ -13,10 +14,15 @@ import {
   type HomeTakeOverView,
   type HomeViewOptions,
   homeRuleCheckView,
-  homeRulesWords,
   homeTakeOverAsk,
+  homeTakeOverOwnerOnly,
 } from '@whombat/client/home-box';
-import { type HomeRuleSwitching, useHomeRuleCheck } from '@whombat/client/home-box-app/react';
+import { type HomeAppApi, homeMoveAiSpoken } from '@whombat/client/home-box-app';
+import {
+  type HomeRuleSwitching,
+  useHomeMoveAiHolding,
+  useHomeRuleCheck,
+} from '@whombat/client/home-box-app/react';
 import { type ReactNode, useEffect, useRef } from 'react';
 import { Alert, View } from 'react-native';
 import { toasts } from '../../data/toast';
@@ -42,7 +48,7 @@ const SECTION_ICONS = { ready: Check, checking: Clock, cant: Info } as const;
 export function askTakeOverAnyway(
   rows: readonly Row[],
   switching: Pick<HomeRuleSwitching, 'set'>,
-  o: HomeViewOptions,
+  o: HomeViewOptions & { holding?: ReadonlySet<string> | null },
   onKeep?: () => void,
 ) {
   const ask = homeTakeOverAsk(rows, o);
@@ -60,33 +66,41 @@ export function askTakeOverAnyway(
 }
 
 /**
- * A switch on refused until the rule's check is done (`check_needed`): the owner is asked whether to take it over
- * anyway; anyone else hears that only the owner can.
+ * A switch on refused until the rule's check is done (`check_needed`), or on a Home box without checks while a hold
+ * keeps it back: the owner is asked whether to take it over anyway; anyone else hears that only the owner can.
  */
 export function useHomeCheckNeeded(
   switching: HomeRuleSwitching,
   all: readonly Row[] | undefined,
-  role: string | null | undefined,
+  rules: { role: string | null; app: HomeAppApi; minor: number } | null | undefined,
   o: HomeViewOptions,
 ) {
   const need = switching.checkNeeded;
+  const asked = need ? all?.find((r) => r.rule === need.asked) : undefined;
+  // Without a check the rule waits on a hold: the AI move's suggestion for it says which.
+  const holding = useHomeMoveAiHolding(
+    rules?.app ?? null,
+    !!asked && !asked.check && rules?.role === 'owner' && homeMoveAiSpoken({ major: 2, minor: rules.minor }),
+  );
   const said = useRef(need);
-  const latest = useRef({ switching, all, role, o });
-  latest.current = { switching, all, role, o };
+  const latest = useRef({ switching, all, role: rules?.role, o, holding });
+  latest.current = { switching, all, role: rules?.role, o, holding };
+  // The owner's ask waits for the suggestions while they are read, so it says why the rule waits.
+  const ready = holding !== null;
   useEffect(() => {
-    if (!need || said.current === need) return;
+    if (!need || said.current === need || !ready) return;
     said.current = need;
-    const { switching: s, all: rows, role: who, o: opts } = latest.current;
+    const { switching: s, all: rows, role: who, o: opts, holding: held } = latest.current;
+    const row = rows?.find((r) => r.rule === need.asked);
     if (who !== 'owner') {
-      toasts.show(homeRulesWords(opts.locale).check.ownerOnly);
+      toasts.show(homeTakeOverOwnerOnly(row, opts));
       s.clearCheckNeeded();
       return;
     }
-    const asked = rows?.find((r) => r.rule === need.asked);
-    if (!asked) return s.clearCheckNeeded();
-    const group = asked.group ? (rows ?? []).filter((r) => r.group === asked.group) : [asked];
-    askTakeOverAnyway(group, s, opts, s.clearCheckNeeded);
-  }, [need]);
+    if (!row) return s.clearCheckNeeded();
+    const group = row.group ? (rows ?? []).filter((r) => r.group === row.group) : [row];
+    askTakeOverAnyway(group, s, { ...opts, holding: held }, s.clearCheckNeeded);
+  }, [need, ready]);
 }
 
 function CheckChip({ chip }: { chip: HomeRuleCheckChip }) {

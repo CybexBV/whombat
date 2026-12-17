@@ -1,8 +1,8 @@
 /**
  * Moving a Whombat Home box from Home Assistant (docs/decisions/home.md), in the hosted app against the fake world: the
  * Home box runs in the page, answers at its own address and keeps the move, and Mara's Whombat reaches the made-up Home
- * Assistant (Linden Lane), so the journey runs the apps' own code from Add a box through the four steps, Shadow, Take
- * over and Hand back.
+ * Assistant (Linden Lane), so the journey runs the apps' own code from Add a box through the four steps, Shadow (ready
+ * at once, as a Home box that reads Home Assistant only for Bring in), Take over and Hand back.
  */
 import { expect, type Page, test } from '@playwright/test';
 import { claimFresh, claimHomeByLink, fake, fresh, homeBox, signIn } from './support';
@@ -74,23 +74,17 @@ test('the owner moves from Home Assistant: four steps, Shadow, Take over a room,
     await expect(page.locator('[data-home-migrate-step="choose"]')).toBeVisible({ timeout: 20_000 });
   });
 
-  await test.step('step 4: Start Shadow, and Home listens', async () => {
+  await test.step('step 4: Start Shadow: Home listens, with nothing to wait for', async () => {
     await page.locator('[data-home-migrate-start-shadow]').click();
-    const shadow = page.locator('[data-home-migrate-screen="shadow"]');
+    const shadow = page.locator('[data-home-migrate-screen="shadow"][data-home-migrate-shadow="paused"]');
     await expect(shadow).toBeVisible({ timeout: 20_000 });
-    await expect(shadow.locator('[data-home-migrate-day="today"]')).toBeVisible({ timeout: 20_000 });
-    await expect(shadow.locator('[data-home-migrate-ready]')).toHaveCount(0);
+    await expect(shadow.locator('[data-home-migrate-free]')).toBeVisible();
+    await expect(shadow.locator('[data-home-migrate-day], [data-home-migrate-ready]')).toHaveCount(0);
     expect(await moveState(page)).toBe('shadow');
   });
 
-  await test.step('after seven good days Home offers to take over', async () => {
-    await homeBox(page, 'goodDays', 7);
-    const ready = page.locator('[data-home-migrate-ready]');
-    await expect(ready).toBeVisible({ timeout: 20_000 });
-    // The week is read again on the next load: the good days the fake added at once show there.
-    await page.reload();
-    await expect(page.locator('[data-home-migrate-day="good"]')).toHaveCount(7, { timeout: 30_000 });
-    await ready.locator('[data-home-migrate-take]').click();
+  await test.step('Home doesn’t need Home Assistant to take over: Take over now, at once', async () => {
+    await page.locator('[data-home-migrate-take-now]').click();
     await expect(page.locator('[data-home-migrate-screen="take_over"]')).toBeVisible({ timeout: 20_000 });
   });
 
@@ -129,10 +123,11 @@ test('the owner moves from Home Assistant: four steps, Shadow, Take over a room,
     await expect(page.locator('[data-home-box-row="home-assistant"]')).toContainText('Linden Lane');
     await expect(row.locator('[data-home-migrate-row]')).toHaveAttribute('data-home-migrate-row', 'shadow');
     await page.goto(`/homebox/${key}`);
-    const card = page.locator('[data-home-migrate-card="shadow"]');
+    // Shadow is ready the moment it starts again: the card offers Take over.
+    const card = page.locator('[data-home-migrate-card="ready"]');
     await expect(card).toBeVisible({ timeout: 30_000 });
     await card.locator('[data-home-migrate-card-open]').click();
-    await expect(page.locator('[data-home-migrate-screen="shadow"]')).toBeVisible({ timeout: 20_000 });
+    await expect(page.locator('[data-home-migrate-screen="take_over"]')).toBeVisible({ timeout: 20_000 });
   });
 });
 

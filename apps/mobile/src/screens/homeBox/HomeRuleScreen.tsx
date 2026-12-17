@@ -18,8 +18,14 @@ import {
   homeRulesAssistantAsk,
   homeRulesWords,
 } from '@whombat/client/home-box';
-import { HOME_RULE_REUSE_MINOR, type HomeRole, homeAppError } from '@whombat/client/home-box-app';
 import {
+  HOME_RULE_REUSE_MINOR,
+  type HomeRole,
+  homeAppError,
+  homeMoveAiSpoken,
+} from '@whombat/client/home-box-app';
+import {
+  useHomeMoveAiHolding,
   useHomeRule,
   useHomeRuleDelete,
   useHomeRuleRuns,
@@ -66,11 +72,18 @@ export function HomeRuleScreen({ navigation, route }: Props) {
   const kit = useHomeRulesKit(rules, o);
   // The rules list is read already: a refused take over asks about the rule's whole group.
   const list = useHomeRules(app, { enabled: rules !== null });
-  useHomeCheckNeeded(
-    kit.switching,
-    list.data?.rules ?? (detail.data ? [detail.data] : undefined),
-    rules?.role,
-    o,
+  useHomeCheckNeeded(kit.switching, list.data?.rules ?? (detail.data ? [detail.data] : undefined), rules, o);
+  // A Home box without checks says a rule waits only for what holds it: the AI move's suggestion for it.
+  const d = detail.data;
+  const holding = useHomeMoveAiHolding(
+    app,
+    !!rules &&
+      !!d &&
+      rules.may &&
+      !d.on &&
+      !d.check &&
+      d.takesOver.length > 0 &&
+      homeMoveAiSpoken({ major: 2, minor: rules.minor }),
   );
   const { card } = useHomeControls(here, o);
   const remove = useHomeRuleDelete(app);
@@ -135,6 +148,7 @@ export function HomeRuleScreen({ navigation, route }: Props) {
         ) : (
           <RulePage
             detail={data}
+            holding={holding}
             title={title}
             kit={kit}
             may={rules.may}
@@ -225,6 +239,7 @@ export function HomeRuleScreen({ navigation, route }: Props) {
 
 function RulePage({
   detail,
+  holding,
   title,
   kit,
   may,
@@ -248,6 +263,8 @@ function RulePage({
   deleteFailed,
 }: {
   detail: RuleDetail;
+  /** The automations the AI move holds back, for a rule without a check. */
+  holding: ReadonlySet<string> | null;
   title: string;
   kit: ReturnType<typeof useHomeRulesKit>;
   may: boolean;
@@ -299,7 +316,7 @@ function RulePage({
   const onWord = detail.on ? w.page.on : w.page.off;
   const program = detail.body.kind === 'program';
   const lock = homeRuleLockView(detail, o);
-  const checkLine = homeRuleCheckLine(detail, o);
+  const checkLine = homeRuleCheckLine(detail, { ...o, holding });
 
   return (
     <>

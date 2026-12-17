@@ -271,6 +271,7 @@ export const HOME_MIGRATE_WORDS = treeCatalogs(
       readyLine:
         'From {from} to {to}, Home read your home just as Home Assistant did. It can take over now, one step at a time.',
       keep: 'Keep listening',
+      free: 'Home doesn’t need Home Assistant to take over.',
     },
     takeOver: {
       h1: 'Taking over from Home Assistant',
@@ -295,7 +296,7 @@ export const HOME_MIGRATE_WORDS = treeCatalogs(
       rooms: {
         title: 'Automations and scenes, room by room',
         count: '{n} of {of} taken over',
-        text: 'Taking a room over switches Home Assistant’s automations there off and Home’s on at the same moment, so the two never both run. Handing it back does the opposite.',
+        text: 'Taking a room over switches Home’s automations there on and asks Home Assistant to switch its own off. Handing it back does the opposite.',
         wait: 'Opens once control is Home’s.',
         wholeHome: 'Whole home',
         ready: '{what} ready',
@@ -314,6 +315,17 @@ export const HOME_MIGRATE_WORDS = treeCatalogs(
           not_found: 'Home Assistant doesn’t have “{entity}” any more, so Home couldn’t switch it off.',
         },
         notTaken: 'Home handed “{entity}” back, but Home Assistant didn’t answer. Home keeps trying.',
+        held: {
+          suggestion: {
+            one: '1 waits for a suggestion from Home’s AI',
+            other: '{count} wait for a suggestion from Home’s AI',
+          },
+          deleted_part: {
+            one: '1 waits because part of it was deleted',
+            other: '{count} wait because part of them was deleted',
+          },
+        },
+        heldAnyway: 'You can take it over anyway on its automation’s page.',
         switching: 'Switching Home Assistant’s automations off…',
         handing: 'Switching Home Assistant’s automations back on…',
         nothing: 'Home Assistant runs no automations here.',
@@ -329,10 +341,10 @@ export const HOME_MIGRATE_WORDS = treeCatalogs(
       },
       energy: {
         title: 'The energy manager',
-        text: 'Opens once every room is taken over. Taking it over switches Home Assistant’s energy manager off and Home’s on.',
-        open: 'Ready when you are. Taking it over switches Home Assistant’s energy manager off and Home’s on.',
+        text: 'Opens once every room is taken over. Taking it over switches Home’s energy manager on and asks Home Assistant to switch its own off.',
+        open: 'Ready when you are. Taking it over switches Home’s energy manager on and asks Home Assistant to switch its own off.',
         textDone:
-          'Home’s energy manager runs since {when}. Home Assistant’s is off; handing it back switches it on again as it was.',
+          'Home’s energy manager runs since {when}. Handing it back asks Home Assistant to switch its own on again as it was.',
         look: 'Home Assistant didn’t switch its energy manager off yet. Home keeps trying.',
       },
       everything: 'Hand back everything',
@@ -354,6 +366,10 @@ export const HOME_MIGRATE_WORDS = treeCatalogs(
         'Bring your home in from Home Assistant, let Home listen for a week, then take over step by step.',
       startLineVia:
         '{whombat} reaches your Home Assistant. Bring your home in from it, let Home listen for a week, then take over step by step.',
+      startLineNow:
+        'Bring your home in from Home Assistant, then take over one step at a time, whenever you’re ready.',
+      startLineViaNow:
+        '{whombat} reaches your Home Assistant. Bring your home in from it, then take over one step at a time, whenever you’re ready.',
       left: 'Migrate from Home Assistant: you stopped at {step}',
       leftLine: {
         one: 'Everything up to there is kept. 1 guess is left to check.',
@@ -364,6 +380,8 @@ export const HOME_MIGRATE_WORDS = treeCatalogs(
       shadow: 'Shadow: Home is listening',
       shadowLine:
         'Home Assistant runs your home for now. Home reads every device and sends nothing, so the controls rest. {progress}.',
+      shadowLineNow:
+        'Home Assistant runs your home for now. Control is paused, so Home sends nothing. Take over whenever you’re ready.',
       goodDays: '{n} of {of} good days',
       matchedToday: '{pct} matched today',
       shadowMember:
@@ -391,7 +409,10 @@ export const HOME_MIGRATE_WORDS = treeCatalogs(
         'Bring your home in from Home Assistant, let Home listen for a week, then take over step by step.',
       rowLeft: 'You stopped at {step}',
       rowLeftNote: 'Everything up to there is kept.',
+      rowNoneNow:
+        'Bring your home in from Home Assistant, then take over one step at a time, whenever you’re ready.',
       rowShadow: 'Shadow · {progress}',
+      rowShadowNow: 'Shadow · take over whenever you’re ready',
       rowShadowNote: 'Home Assistant runs your home; Home listens and sends nothing.',
       rowReady: 'Shadow · {count} good days in a row: ready to take over',
       rowTaking: 'Taking over · control and {taken} of {of} rooms',
@@ -908,6 +929,7 @@ export const HOME_MIGRATE_WORDS = treeCatalogs(
       readyLine:
         'Van {from} tot en met {to} las Thuis je huis net zoals Home Assistant. Het kan nu overnemen, stap voor stap.',
       keep: 'Blijf meekijken',
+      free: 'Thuis heeft Home Assistant niet nodig om over te nemen.',
     },
     takeOver: {
       h1: 'Overnemen van Home Assistant',
@@ -932,7 +954,7 @@ export const HOME_MIGRATE_WORDS = treeCatalogs(
       rooms: {
         title: 'Automatiseringen en scènes, ruimte voor ruimte',
         count: '{n} van {of} overgenomen',
-        text: 'Neem je een ruimte over, dan gaan de automatiseringen van Home Assistant daar uit en die van Thuis aan, op hetzelfde moment, zodat ze nooit allebei draaien. Teruggeven doet het omgekeerde.',
+        text: 'Neem je een ruimte over, dan zet Thuis zijn automatiseringen daar aan en vraagt het Home Assistant de zijne uit te zetten. Teruggeven doet het omgekeerde.',
         wait: 'Gaat open zodra de bediening van Thuis is.',
         wholeHome: 'Hele huis',
         ready: '{what} klaar',
@@ -952,6 +974,17 @@ export const HOME_MIGRATE_WORDS = treeCatalogs(
         },
         notTaken:
           'Thuis gaf “{entity}” terug, maar Home Assistant antwoordde niet. Thuis blijft het proberen.',
+        held: {
+          suggestion: {
+            one: '1 wacht op een voorstel van de AI van Thuis',
+            other: '{count} wachten op een voorstel van de AI van Thuis',
+          },
+          deleted_part: {
+            one: '1 wacht omdat een deel ervan is verwijderd',
+            other: '{count} wachten omdat een deel ervan is verwijderd',
+          },
+        },
+        heldAnyway: 'Je kunt hem toch overnemen op de pagina van de automatisering.',
         switching: 'Automatiseringen van Home Assistant uitzetten…',
         handing: 'Automatiseringen van Home Assistant weer aanzetten…',
         nothing: 'Home Assistant draait hier geen automatiseringen.',
@@ -968,10 +1001,10 @@ export const HOME_MIGRATE_WORDS = treeCatalogs(
       },
       energy: {
         title: 'De energiemanager',
-        text: 'Gaat open zodra elke ruimte is overgenomen. Overnemen zet de energiemanager van Home Assistant uit en die van Thuis aan.',
-        open: 'Klaar wanneer jij het bent. Overnemen zet de energiemanager van Home Assistant uit en die van Thuis aan.',
+        text: 'Gaat open zodra elke ruimte is overgenomen. Overnemen zet de energiemanager van Thuis aan en vraagt Home Assistant de zijne uit te zetten.',
+        open: 'Klaar wanneer jij het bent. Overnemen zet de energiemanager van Thuis aan en vraagt Home Assistant de zijne uit te zetten.',
         textDone:
-          'De energiemanager van Thuis draait sinds {when}. Die van Home Assistant staat uit; teruggeven zet hem weer aan zoals hij was.',
+          'De energiemanager van Thuis draait sinds {when}. Teruggeven vraagt Home Assistant de zijne weer aan te zetten zoals hij was.',
         look: 'Home Assistant zette zijn energiemanager nog niet uit. Thuis blijft het proberen.',
       },
       everything: 'Alles teruggeven',
@@ -993,6 +1026,10 @@ export const HOME_MIGRATE_WORDS = treeCatalogs(
         'Haal je huis binnen uit Home Assistant, laat Thuis een week meekijken, en neem het daarna stap voor stap over.',
       startLineVia:
         '{whombat} bereikt je Home Assistant. Haal je huis daaruit binnen, laat Thuis een week meekijken, en neem het daarna stap voor stap over.',
+      startLineNow:
+        'Haal je huis binnen uit Home Assistant en neem het daarna stap voor stap over, wanneer je er klaar voor bent.',
+      startLineViaNow:
+        '{whombat} bereikt je Home Assistant. Haal je huis daaruit binnen en neem het daarna stap voor stap over, wanneer je er klaar voor bent.',
       left: 'Overzetten van Home Assistant: je stopte bij {step}',
       leftLine: {
         one: 'Alles tot daar is bewaard. Er is nog 1 gok om na te kijken.',
@@ -1003,6 +1040,8 @@ export const HOME_MIGRATE_WORDS = treeCatalogs(
       shadow: 'Meekijken: Thuis kijkt mee',
       shadowLine:
         'Home Assistant regelt je huis voorlopig. Thuis leest elk apparaat en stuurt niets, dus de bediening rust. {progress}.',
+      shadowLineNow:
+        'Home Assistant regelt je huis voorlopig. Bediening is gepauzeerd, dus Thuis stuurt niets. Neem over wanneer je er klaar voor bent.',
       goodDays: '{n} van {of} goede dagen',
       matchedToday: 'vandaag {pct} gelijk',
       shadowMember:
@@ -1030,7 +1069,10 @@ export const HOME_MIGRATE_WORDS = treeCatalogs(
         'Haal je huis binnen uit Home Assistant, laat Thuis een week meekijken, en neem het daarna stap voor stap over.',
       rowLeft: 'Je stopte bij {step}',
       rowLeftNote: 'Alles tot daar is bewaard.',
+      rowNoneNow:
+        'Haal je huis binnen uit Home Assistant en neem het daarna stap voor stap over, wanneer je er klaar voor bent.',
       rowShadow: 'Meekijken · {progress}',
+      rowShadowNow: 'Meekijken · neem over wanneer je er klaar voor bent',
       rowShadowNote: 'Home Assistant regelt je huis; Thuis kijkt mee en stuurt niets.',
       rowReady: 'Meekijken · {count} goede dagen op rij: klaar om over te nemen',
       rowTaking: 'Overnemen · bediening en {taken} van {of} ruimtes',

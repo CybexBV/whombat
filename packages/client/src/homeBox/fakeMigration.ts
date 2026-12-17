@@ -5,7 +5,9 @@
  * connection (`homeAssistant`, `homeAssistant.set`), and adds 2.4's words to the made-up home's older answers: the
  * overview's card, the pause's reason, a shadow day's score, Bring in's automations, and the tries Shadow's pause
  * refused. Shadow really pauses the made-up home's control, and Take over really switches the made-up rules (whose
- * Home Assistant counterparts go off), so the pages and the switch-over page agree with the move.
+ * Home Assistant counterparts go off), so the pages and the switch-over page agree with the move. Like a real Home box,
+ * which stops reading Home Assistant after Bring in, Shadow keeps no score and is ready as soon as it starts; with
+ * `scored` it answers as an older Home box, with a daily score and seven good days to wait for.
  */
 import { HOME_API as HOME_API_1 } from '@whombat/home-api';
 import {
@@ -175,6 +177,11 @@ export interface FakeMigrationOptions {
   connection?: { url: string; checked: string } | null;
   /** Called after every change, to keep the snapshot. */
   onChange?: () => void;
+  /**
+   * Answer as an older Home box that still reads Home Assistant in Shadow: today's score, the good days and the seven it
+   * needs, and Home Assistant's automations. Without it Shadow has nothing to wait for (`needs` 0, ready at once).
+   */
+  scored?: boolean;
 }
 
 export interface FakeMigration {
@@ -299,6 +306,7 @@ export function createFakeMigration(options: FakeMigrationOptions): FakeMigratio
   const iso = (ms = 0) => new Date(now().getTime() + ms).toISOString();
   const admin = options.admin ?? options.owner;
   const through = options.through ?? 'Home Whombat';
+  const scored = options.scored === true;
   let s: Kept = emptySnapshot(options.connection ?? null);
 
   /* The made-up home and its rules ------------------------------------------------------------------------------- */
@@ -452,18 +460,32 @@ export function createFakeMigration(options: FakeMigrationOptions): FakeMigratio
       homeAssistant: s.homeAssistant ? { ...s.homeAssistant } : null,
       shadow:
         s.phase === 'shadow' && s.shadow
-          ? {
-              since: s.shadow.since,
-              by: s.shadow.by,
-              today: { matched: scoreOf(toExplain), toExplain },
-              goodDays: s.shadow.goodDays,
-              needs: MIGRATION_GOOD_DAYS,
-              ready: s.shadow.ready,
-              keepListening: s.shadow.keepListening,
-              sent: 0,
-              refused: structuredClone(s.shadow.refused),
-              homeAssistant: { automations: totals.automations, on: totals.on },
-            }
+          ? scored
+            ? {
+                since: s.shadow.since,
+                by: s.shadow.by,
+                today: { matched: scoreOf(toExplain), toExplain },
+                goodDays: s.shadow.goodDays,
+                needs: MIGRATION_GOOD_DAYS,
+                ready: s.shadow.ready,
+                keepListening: s.shadow.keepListening,
+                sent: 0,
+                refused: structuredClone(s.shadow.refused),
+                homeAssistant: { automations: totals.automations, on: totals.on },
+              }
+            : {
+                // Nothing compared, nothing to wait for: ready the moment Shadow began.
+                since: s.shadow.since,
+                by: s.shadow.by,
+                today: null,
+                goodDays: 0,
+                needs: 0,
+                ready: s.shadow.since,
+                keepListening: s.shadow.keepListening,
+                sent: 0,
+                refused: structuredClone(s.shadow.refused),
+                homeAssistant: null,
+              }
           : null,
       takeOver: takeOver(),
       done: s.done,

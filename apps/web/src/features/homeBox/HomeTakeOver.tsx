@@ -3,7 +3,8 @@
  * docs/design-handoff/home-dashboards/, screens `takeover` and `anyway`): how many rules wait and how their checks
  * stand, each rule with its chips and the last time it differed, rules from one Home Assistant automation that take
  * over together, and what Take over anyway asks first (the owner's alone). The Home box refuses a switch on before the
- * check is done (`check_needed`): the owner is asked the same, an admin hears it is the owner's.
+ * check is done (`check_needed`): the owner is asked the same, an admin hears it is the owner's. A Home box that no
+ * longer reads Home Assistant checks nothing, and refuses only while a hold keeps the rule back: the ask says which.
  */
 
 import { Link } from '@tanstack/react-router';
@@ -15,8 +16,10 @@ import {
   homeRuleCheckView,
   homeRulesWords,
   homeTakeOverAsk,
+  homeTakeOverOwnerOnly,
 } from '@whombat/client/home-box';
-import { useHomeRuleCheck } from '@whombat/client/home-box-app/react';
+import { homeMoveAiSpoken } from '@whombat/client/home-box-app';
+import { useHomeMoveAiHolding, useHomeRuleCheck } from '@whombat/client/home-box-app/react';
 import { Check, Clock, Info, Layers, type LucideIcon, TriangleAlert } from 'lucide-react';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { cx } from '../../components/cx';
@@ -183,7 +186,10 @@ export function AnywayAsk({
   rows: readonly RuleRow[] | null;
   onClose: () => void;
 }) {
-  const ask = rows ? homeTakeOverAsk(rows, r.o) : null;
+  // Without a check the rule waits on a hold: the AI move's suggestion for it, or a deleted part.
+  const held = !!rows && rows.length > 0 && rows.every((row) => !row.check);
+  const holding = useHomeMoveAiHolding(r.app, held && homeMoveAiSpoken({ major: 2, minor: r.minor }));
+  const ask = rows ? homeTakeOverAsk(rows, { ...r.o, holding }) : null;
   return (
     <Modal open={!!rows} onOpenChange={(open) => !open && onClose()} padded={false} className={t.dlg}>
       {ask && rows ? (
@@ -276,13 +282,14 @@ export function TakeOverChecks({ r, view }: { r: HomeRulesHere; view: HomeTakeOv
  * whether to take it over anyway; anyone else hears that only the owner can.
  */
 export function CheckNeededHere({ r }: { r: HomeRulesHere }) {
-  const rw = useLocaleWords(homeRulesWords);
   const toast = useToast();
   const need = r.switching.checkNeeded;
   const owner = r.role === 'owner';
   const said = useRef(need);
   const { clearCheckNeeded } = r.switching;
-  const ownerOnly = rw.check.ownerOnly;
+  const all = r.rules.data?.rules ?? [];
+  const asked = need ? all.find((row) => row.rule === need.asked) : undefined;
+  const ownerOnly = homeTakeOverOwnerOnly(asked, r.o);
   const show = toast.show;
   useEffect(() => {
     if (!need || owner || said.current === need) return;
@@ -290,8 +297,6 @@ export function CheckNeededHere({ r }: { r: HomeRulesHere }) {
     show(ownerOnly);
     clearCheckNeeded();
   }, [need, owner, ownerOnly, show, clearCheckNeeded]);
-  const all = r.rules.data?.rules ?? [];
-  const asked = need ? all.find((row) => row.rule === need.asked) : undefined;
   const rows =
     need && owner && asked ? (asked.group ? all.filter((row) => row.group === asked.group) : [asked]) : null;
   return <AnywayAsk r={r} rows={rows} onClose={clearCheckNeeded} />;

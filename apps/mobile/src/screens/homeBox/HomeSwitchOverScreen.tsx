@@ -84,7 +84,7 @@ export function HomeSwitchOverScreen({ navigation, route }: Props) {
   });
   const homeBox = route.params?.homeBox;
   const goBack = () => (navigation.canGoBack() ? navigation.goBack() : navigation.navigate('Tabs'));
-  useHomeCheckNeeded(kit.switching, all.data?.rules, rules?.role, o);
+  useHomeCheckNeeded(kit.switching, all.data?.rules, rules, o);
   // From 2.14 a rule takes over only once its check matched: those still checked come first, with their checks.
   const take =
     all.data && rules && homeRuleChecksSpoken({ major: 2, minor: rules.minor })

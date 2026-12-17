@@ -204,7 +204,7 @@ export const HOME_RULES_WORDS = treeCatalogs(
       offSince: 'Off in Home Assistant since {day}, switched for {name}.',
       onThere: 'On in Home Assistant.',
       offThere: 'Off in Home Assistant.',
-      unknownThere: 'Can’t read Home Assistant now.',
+      unknownThere: 'Not read from Home Assistant.',
       takesOverFoot: 'Switch this off and Home Assistant’s comes back on.',
       sets: 'What it sets',
       setsSub: 'Always within each device’s range',
@@ -241,7 +241,7 @@ export const HOME_RULES_WORDS = treeCatalogs(
       keyBoth: 'Off in both {count}',
       barLabel: '{taken} taken over, {look} need a look, {still} still in Home Assistant, {both} off in both',
       explain:
-        'Switch Home’s version on and Home Assistant’s goes off at the same moment, so the two never both run. Switch it off again and Home Assistant’s comes back on.',
+        'Switch Home’s version on and Home asks Home Assistant to switch its own off. Switch it off again and Home asks Home Assistant to switch its own back on.',
       look: 'Needs a look',
       lookSub: 'Home handed it back, and Home Assistant hasn’t taken it yet',
       still: 'Home Assistant still runs these',
@@ -255,7 +255,7 @@ export const HOME_RULES_WORDS = treeCatalogs(
       offSince: 'Off in Home Assistant since {day}, switched for {name}',
       offThere: 'Off in Home Assistant',
       offToo: 'Off in Home Assistant too',
-      unknownThere: 'Can’t read Home Assistant now',
+      unknownThere: 'Not read from Home Assistant',
       homesVersion: 'Home’s version:',
       switchOver: 'Take over',
       handBack: 'Hand back',
@@ -363,6 +363,14 @@ export const HOME_RULES_WORDS = treeCatalogs(
         other: 'Home Assistant’s “{automation}” goes off, and Home’s {count} automations run from now on.',
       },
       dlgKeep: 'Keep checking',
+      dlgHeldTitle: 'Take over while it waits?',
+      dlgHeld: {
+        suggestion: '“{name}” waits for a suggestion from Home’s AI that nobody accepted yet.',
+        deleted_part:
+          '“{name}” waits because an automation made from the same Home Assistant automation was deleted, so Home’s version may not do everything that one does.',
+      },
+      dlgHeldKeep: 'Keep waiting',
+      ownerOnlyHeld: 'Only the owner can take it over while it waits.',
       line: {
         matched: {
           one: 'Ready to take over · matched once',
@@ -378,6 +386,7 @@ export const HOME_RULES_WORDS = treeCatalogs(
           other: 'Being checked before it takes over · different {count} times',
         },
         unsupported: 'Home can’t check this one before it takes over',
+        held: 'Waits to take over: Home’s AI has a suggestion for it that nobody accepted yet',
       },
     },
     lock: {
@@ -596,7 +605,7 @@ export const HOME_RULES_WORDS = treeCatalogs(
       offSince: 'Uit in Home Assistant sinds {day}, gezet voor {name}.',
       onThere: 'Aan in Home Assistant.',
       offThere: 'Uit in Home Assistant.',
-      unknownThere: 'Kan Home Assistant nu niet lezen.',
+      unknownThere: 'Niet gelezen uit Home Assistant.',
       takesOverFoot: 'Zet je deze uit, dan gaat die van Home Assistant weer aan.',
       sets: 'Wat hij instelt',
       setsSub: 'Altijd binnen het bereik van elk apparaat',
@@ -634,7 +643,7 @@ export const HOME_RULES_WORDS = treeCatalogs(
       barLabel:
         '{taken} overgenomen, {look} aandacht nodig, {still} nog in Home Assistant, {both} in beide uit',
       explain:
-        'Zet je de versie van Thuis aan, dan gaat die van Home Assistant op hetzelfde moment uit, zodat ze nooit allebei draaien. Zet je hem weer uit, dan gaat die van Home Assistant weer aan.',
+        'Zet je de versie van Thuis aan, dan vraagt Thuis Home Assistant de zijne uit te zetten. Zet je hem weer uit, dan vraagt Thuis Home Assistant de zijne weer aan te zetten.',
       look: 'Aandacht nodig',
       lookSub: 'Thuis gaf hem terug, en Home Assistant nam hem nog niet over',
       still: 'Home Assistant draait deze nog',
@@ -648,7 +657,7 @@ export const HOME_RULES_WORDS = treeCatalogs(
       offSince: 'Uit in Home Assistant sinds {day}, gezet voor {name}',
       offThere: 'Uit in Home Assistant',
       offToo: 'Ook uit in Home Assistant',
-      unknownThere: 'Kan Home Assistant nu niet lezen',
+      unknownThere: 'Niet gelezen uit Home Assistant',
       homesVersion: 'Versie van Thuis:',
       switchOver: 'Overnemen',
       handBack: 'Teruggeven',
@@ -759,6 +768,14 @@ export const HOME_RULES_WORDS = treeCatalogs(
           '“{automation}” van Home Assistant gaat uit, en de {count} automatiseringen van Thuis draaien vanaf nu.',
       },
       dlgKeep: 'Blijven controleren',
+      dlgHeldTitle: 'Overnemen terwijl hij wacht?',
+      dlgHeld: {
+        suggestion: '“{name}” wacht op een voorstel van de AI van Thuis dat nog niemand accepteerde.',
+        deleted_part:
+          '“{name}” wacht omdat een automatisering uit dezelfde automatisering van Home Assistant is verwijderd, dus de versie van Thuis doet misschien niet alles wat die doet.',
+      },
+      dlgHeldKeep: 'Blijf wachten',
+      ownerOnlyHeld: 'Alleen de eigenaar kan hem overnemen terwijl hij wacht.',
       line: {
         matched: {
           one: 'Klaar om over te nemen · 1 keer gelijk',
@@ -774,6 +791,7 @@ export const HOME_RULES_WORDS = treeCatalogs(
           other: 'Wordt gecontroleerd voor hij overneemt · {count} keer anders',
         },
         unsupported: 'Deze kan Thuis niet controleren voor hij overneemt',
+        held: 'Wacht met overnemen: de AI van Thuis heeft er een voorstel voor dat nog niemand accepteerde',
       },
     },
     lock: {
