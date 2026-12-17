@@ -195,6 +195,14 @@ export function homeMoveReadsNote(
   return role === 'owner' ? w.reads : fill(w.readsOther, { owner: owner ?? '' });
 }
 
+/** Settings' “What it reads” while Home only reads until Take over; null otherwise. */
+export function homeMoveSourcesNote(
+  state: Migration['state'] | null | undefined,
+  o: HomeViewOptions = {},
+): string | null {
+  return state === 'shadow' ? words(o).settings.readsNote : null;
+}
+
 export interface HomeMoveSettingsRow {
   title: string;
   /** The row's words, bold where the design has them bold, and its smaller line. */
@@ -273,16 +281,34 @@ export function homeMoveSettingsRow(
   }
 }
 
-/** The page for a Home box below 2.23: it updates itself first, and nothing needs doing. */
-export function homeMoveOldView(home: string, version: string | null, o: HomeViewOptions = {}) {
+/** The Home box as its Settings show it: the Whombat Home it runs, its key, and the newer one ready for it. */
+export interface HomeMoveOldBox {
+  version: string | null;
+  /** `NHZRP 4ZBFM 2NR2L`: the part of the key people compare. */
+  key: string;
+  ready: string | null;
+}
+
+/**
+ * The page for a Home box below 2.23: it updates itself first, and nothing needs doing. With the Home box's settings
+ * (owners and admins) it shows the Whombat Home it runs and the update it takes.
+ */
+export function homeMoveOldView(home: string, box: HomeMoveOldBox | null, o: HomeViewOptions = {}) {
   const all = words(o);
   const w = all.old;
   return {
     kick: all.kick,
     title: fill(w.title, { home }),
     line: w.line,
-    version: version ? fill(w.version, { version }) : null,
-    soon: w.soon,
+    /** Under the home's name: its Whombat Home and key, or that it updates by itself. */
+    about: box
+      ? box.version
+        ? fill(w.about, { version: box.version, key: box.key })
+        : fill(w.aboutNoVersion, { key: box.key })
+      : w.soon,
+    updates: box
+      ? { label: w.updates, line: box.ready ? fill(w.ready, { version: box.ready }) : w.soon }
+      : null,
     nothing: w.nothing,
     back: all.back,
   };

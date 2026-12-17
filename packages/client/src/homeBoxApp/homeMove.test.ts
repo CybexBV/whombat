@@ -22,7 +22,12 @@ import {
   homeMoveUrlOk,
   homeMoveWords,
 } from './homeMove';
-import { homeMoveCardView, homeMoveReadsNote, homeMoveSettingsRow } from './homeMoveCard';
+import {
+  homeMoveCardView,
+  homeMoveReadsNote,
+  homeMoveSettingsRow,
+  homeMoveSourcesNote,
+} from './homeMoveCard';
 import {
   homeMoveHandBackView,
   homeMoveRunsHome,
@@ -378,6 +383,9 @@ describe('the card on Rooms and the Settings row', () => {
     expect(homeMoveReadsNote('shadow', 'admin', 'Mara Okafor', o)).toBe(
       'Home only reads for now: it sends nothing to your devices. Home Assistant runs your home until Mara Okafor takes over.',
     );
+    // Settings' “What it reads” says so too, and says nothing of it once Home switches.
+    expect(homeMoveSourcesNote('shadow', o)).toBe('Until you take over, it only reads them.');
+    expect(homeMoveSourcesNote('done', o)).toBeNull();
     expect(homeMoveSettingsRow(m, 'owner', HOME, true, o)).toMatchObject({
       text: 'Brought in · take over next',
       button: { label: 'Open' },
