@@ -1,6 +1,12 @@
 import type { DashboardValue } from '@whombat/home-api/v2';
 import { describe, expect, it } from 'vitest';
-import { dashboardContacts, dashboardPlaying, visibleOnDashboard } from './dashboardVisibility';
+import {
+  dashboardAny,
+  dashboardContacts,
+  dashboardGroups,
+  dashboardPlaying,
+  visibleOnDashboard,
+} from './dashboardVisibility';
 
 const contact: DashboardValue = {
   value: 'gate.open',
@@ -29,10 +35,33 @@ describe('dashboard visibility', () => {
     expect(dashboardPlaying([stopped], true)).toBeNull();
     expect(dashboardPlaying([{ ...stopped, fresh: false }], false)).toBeNull();
     expect(dashboardPlaying([{ ...stopped, playback: 'playing' }], true)).toBe(true);
-    const facts = { lights_on: false, health: true, playing: null, contact: false };
+    const facts = {
+      alerts: null,
+      power: false,
+      tile_on: false,
+      lights_on: false,
+      health: true,
+      playing: null,
+      contact: false,
+    };
     for (const showWhen of ['playing', 'health', undefined] as const)
       expect(visibleOnDashboard({ showWhen }, facts)).toBe(true);
     for (const showWhen of ['contact', 'lights_on'] as const)
       expect(visibleOnDashboard({ showWhen }, facts)).toBe(false);
   });
+});
+
+it('shows uncertain or missing groups and removes orphan headings', () => {
+  expect(dashboardAny([false, false])).toBe(false);
+  expect(dashboardAny([null, false])).toBeNull();
+  expect(dashboardAny([])).toBeNull();
+  expect(dashboardAny([true, null])).toBe(true);
+  const heading = {
+    kind: 'widget',
+    key: 'h',
+    title: 'Hall',
+    widget: { kind: 'heading', title: 'Hall' },
+  } as const;
+  const note = { kind: 'note', key: 'n', title: null, text: 'Hi' } as const;
+  expect(dashboardGroups([heading, note, heading])).toEqual([heading, note]);
 });

@@ -34,6 +34,7 @@ import {
   type DashboardView,
   DashboardViewInput,
   dashboardFitsBefore216,
+  dashboardNeedsLayout,
   dashboardNeedsWidgets,
   dashboardPageRefs,
   dashboardPagesBefore216,
@@ -41,6 +42,7 @@ import {
   deviceOfValue,
   type HaDashboard,
   HOME_API,
+  HOME_DASHBOARD_LAYOUT_MINOR,
   HOME_DASHBOARD_LIGHTS_MINOR,
   HOME_DASHBOARD_PAGES_MINOR,
   HOME_DASHBOARD_WIDGETS_MINOR,
@@ -545,6 +547,7 @@ export function createFakeHomeDashboards(options: FakeHomeDashboardsOptions): Fa
   const makerOf = (m: 'owner' | 'admin') => (m === 'owner' ? options.owner : options.admin);
   const minor = options.minor ?? HOME_API.minor;
   /** Below 2.15 a dashboard is answered whole; below 2.16 its lights by their values and 16 dashboards in all. */
+  const layout = minor >= HOME_DASHBOARD_LAYOUT_MINOR;
   const widgets = minor >= HOME_DASHBOARD_WIDGETS_MINOR;
   const whole = minor < HOME_DASHBOARD_PAGES_MINOR;
   const lightsAsRows = minor >= HOME_DASHBOARD_LIGHTS_MINOR;
@@ -739,6 +742,7 @@ export function createFakeHomeDashboards(options: FakeHomeDashboardsOptions): Fa
           ...valueRow(dp, x),
           ...(widgets
             ? {
+                ...(layout && x.since ? { changed: x.since } : {}),
                 ...(observed ? { observed } : {}),
                 fresh: x.reading !== null && state !== 'unknown' && state !== 'not_responding',
               }
@@ -1040,7 +1044,10 @@ export function createFakeHomeDashboards(options: FakeHomeDashboardsOptions): Fa
           });
         const { dashboard, revision } = parsed.data;
         // A Home box below 2.16 has no “All off” chip and keeps 48 lights a page.
-        if (!widgets && dashboardNeedsWidgets(dashboard.pages))
+        if (
+          (!layout && dashboardNeedsLayout(dashboard.pages)) ||
+          (!widgets && dashboardNeedsWidgets(dashboard.pages))
+        )
           return refuse({ code: 'invalid_input', paths: ['dashboard.pages'] });
         if (!lightsAsRows && !dashboardFitsBefore216(dashboard.pages))
           return refuse({ code: 'invalid_input', paths: ['dashboard.pages'] });

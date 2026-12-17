@@ -32,7 +32,7 @@ import type { HomeViewOptions } from '../homeBox/when';
 import { QUERY_ROOT } from '../query/keys';
 import { type HomeAppApi, homeAppError } from './api';
 import { dashPickValues } from './dashboardEdit';
-import { dashboardWidgetLayout } from './dashboardLayout';
+import { dashboardEverydayLayout, dashboardWidgetLayout } from './dashboardLayout';
 import {
   DASH_SCENE_NOTE_NAMES,
   type DashSceneMissed,
@@ -41,6 +41,7 @@ import {
   dashSpark,
 } from './dashboards';
 import { patchDashboardReadings } from './dashboardsCache';
+import { dashboardClockText } from './dashboardWidgets';
 import { homeAppQueryKey } from './reactBase';
 
 const unreachable = () => new HomeBoxV2Error({ code: 'unreachable', since: new Date().toISOString() });
@@ -110,7 +111,17 @@ export function useHomeDashboard(
     refetchInterval: (query) => {
       const current = query.state.data;
       const page = current?.dashboard.pages.find((p) => p.key === current.page);
-      if (page?.sections.some((s) => s.kind === 'open_now')) return 30_000;
+      if (
+        page?.sections.some(
+          (s) =>
+            s.kind === 'open_now' ||
+            s.kind === 'alerts' ||
+            s.kind === 'power_filter' ||
+            s.kind === 'distribution' ||
+            s.kind === 'tile',
+        )
+      )
+        return 30_000;
       if (page?.sections.some((s) => s.kind === 'weather')) return 300_000;
       return false;
     },
@@ -189,7 +200,7 @@ export function homeDashboardConflict(error: unknown): number | null {
 export function useDashboardLayout(here: { app: HomeAppApi; api: HomeBoxApi }, locale?: string | null) {
   const save = useHomeDashboardSave(here.app);
   return useMutation({
-    mutationFn: async () => {
+    mutationFn: async (style: undefined | 'everyday') => {
       const rows: DeviceRow[] = [];
       let after: string | undefined;
       do {
@@ -197,7 +208,12 @@ export function useDashboardLayout(here: { app: HomeAppApi; api: HomeBoxApi }, l
         rows.push(...out.rows);
         after = out.next ?? undefined;
       } while (after && rows.length < 1600);
-      return save.mutateAsync({ dashboard: dashboardWidgetLayout(dashPickValues(rows), locale) });
+      return save.mutateAsync({
+        dashboard: (style === 'everyday' ? dashboardEverydayLayout : dashboardWidgetLayout)(
+          dashPickValues(rows),
+          locale,
+        ),
+      });
     },
   });
 }
@@ -233,7 +249,9 @@ export function useHomeDashboardChange(api: HomeAppApi | null) {
         revision: d.revision,
       })) as Dashboard;
     },
-    onSettled: () => {
+    onSettled: (_result, _error, vars) => {
+      if (vars.shared !== undefined)
+        qc.removeQueries({ queryKey: homeAppQueryKey('dashboard.planner', { dashboard: vars.id }) });
       readAgain(qc, 'dashboards');
       readAgain(qc, 'dashboard');
     },
@@ -247,7 +265,10 @@ export function useHomeDashboardDelete(api: HomeAppApi | null) {
       if (!api) throw unreachable();
       return api.call('dashboards.delete', { id });
     },
-    onSettled: () => readAgain(qc, 'dashboards'),
+    onSettled: (_result, _error, id) => {
+      qc.removeQueries({ queryKey: homeAppQueryKey('dashboard.planner', { dashboard: id }) });
+      readAgain(qc, 'dashboards');
+    },
   });
 }
 
@@ -494,4 +515,22 @@ export function useHomeDashboardSparks(
 /** Kept outside the hook: a combine function that stays the same lets the reads' result stay the same too. */
 function historiesOf<T>(results: readonly { data?: T }[]): (T | undefined)[] {
   return results.map((r) => r.data);
+}
+
+/** Refresh at the next minute, also after the screen or browser resumes from sleep. */
+export function useDashboardClock(o: HomeViewOptions, defaultHour12 = false) {
+  const [hour12, set] = useState(defaultHour12);
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout>;
+    function tick() {
+      const date = new Date();
+      setNow(date);
+      timer = setTimeout(tick, 60000 - (date.getTime() % 60000));
+    }
+    tick();
+    return () => clearTimeout(timer);
+  }, []);
+  useEffect(() => set(defaultHour12), [defaultHour12]);
+  return { ...dashboardClockText(now, o, hour12), hour12, toggle: () => set((v) => !v) };
 }

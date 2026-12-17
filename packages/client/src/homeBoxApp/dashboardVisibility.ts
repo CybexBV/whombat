@@ -59,3 +59,18 @@ export function dashboardLightingBand(visible: readonly import('./dashboards').D
     ? first
     : null;
 }
+
+/** Only a complete set of negative answers can hide another widget. */
+export function dashboardAny(states: readonly (boolean | null)[]): boolean | null {
+  if (states.includes(true)) return true;
+  return states.length && !states.includes(null) ? false : null;
+}
+
+/** A heading describes the visible rows below it and disappears with the last one. */
+export function dashboardGroups(sections: import('./dashboards').DashSectionView[]) {
+  return sections.filter((s, j) => {
+    if (s.kind !== 'widget' || s.widget.kind !== 'heading') return true;
+    const next = sections[j + 1];
+    return !!next && !(next.kind === 'widget' && next.widget.kind === 'heading');
+  });
+}

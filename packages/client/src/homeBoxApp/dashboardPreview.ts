@@ -8,6 +8,7 @@ import {
   type DashPickValue,
   dashAirSlot,
   dashEdit,
+  dashIsLayoutKind,
   dashIsWidgetKind,
   dashItems,
   dashPickFound,
@@ -205,7 +206,22 @@ function examplePicks(
       return [];
     }
     case 'colour_light':
+    case 'tile':
       return matches.slice(0, 1);
+    case 'statistics':
+      // A temperature reads best as a day's low, average and high.
+      return [...matches]
+        .sort((a, b) => Number(dashPickUnit(b) === '°C') - Number(dashPickUnit(a) === '°C'))
+        .slice(0, 1);
+    case 'alerts': {
+      // A contact or two and a humidity reading, as the alerts a household sets first.
+      const humidity = matches.find((v) => dashAirSlot(v) === 'humidity');
+      const contacts = matches.filter((v) => dashAirSlot(v) !== 'humidity').slice(0, 2);
+      return [...contacts, ...(humidity ? [humidity] : [])];
+    }
+    case 'power_filter':
+    case 'distribution':
+      return matches.slice(0, 4);
     case 'gauge':
       return [...matches]
         .sort((a, b) => Number(dashPickUnit(b) === '%') - Number(dashPickUnit(a) === '%'))
@@ -217,7 +233,8 @@ function examplePicks(
 
 /**
  * Short examples from this home, never silently picked for the person. A device search also narrows the examples.
- * `widgets`: the Home box keeps the 2.38 kinds; without it each is listed as `newer`, with no example.
+ * `widgets`: the Home box keeps the 2.38 kinds; without it each is listed as `newer`, with no example. `layout` the
+ * same for the 2.39 kinds.
  */
 export function dashboardLibrary(
   input: DashPageInput,
@@ -225,6 +242,7 @@ export function dashboardLibrary(
   w: HomeDashboardWords,
   query: string,
   widgets = true,
+  layout = true,
 ): { kind: DashboardSection['kind']; section: ReturnType<typeof previewSection>; newer?: true }[] {
   const { view, page } = input;
   return DASH_KINDS.flatMap((kind) => {
@@ -251,7 +269,8 @@ export function dashboardLibrary(
                 0)
     )
       return [];
-    if (!widgets && dashIsWidgetKind(kind)) return [{ kind, section: undefined, newer: true as const }];
+    if ((!widgets && dashIsWidgetKind(kind)) || (!layout && dashIsLayoutKind(kind)))
+      return [{ kind, section: undefined, newer: true as const }];
     if (kind === 'climate')
       matches.sort(
         (a, b) =>
@@ -265,7 +284,7 @@ export function dashboardLibrary(
       scenes,
       pages,
       lightsOn: kind === 'chips' && !find,
-      text: w.edit.exampleNote,
+      text: kind === 'heading' ? w.edit.exampleHeading : w.edit.exampleNote,
     });
     const section = made ? previewSection(input, made.section) : undefined;
     return [{ kind, section }];
