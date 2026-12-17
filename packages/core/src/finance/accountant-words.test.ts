@@ -535,3 +535,12 @@ describe('extractAccountantIdentifiersFromText', () => {
     expect(JSON.stringify(ids)).not.toContain('111222333');
   });
 });
+
+describe('a paper no rule names', () => {
+  it('is a person’s income tax when it speaks of it', () => {
+    expect(
+      classifyAccountantText(['Correctie inkomstenbelasting 2024\nGeachte heer,'], 'brief.pdf').topic,
+    ).toBe('income_tax');
+    expect(classifyAccountantText(['Geachte heer, hierbij de stukken.'], 'brief.pdf').topic).toBe('other');
+  });
+});

@@ -697,9 +697,11 @@ export function classifyAccountantText(pages: readonly string[], name: string): 
     };
   }
 
+  // A paper no rule named that still speaks of a person's income tax (a correction of it, a note about it) is theirs.
+  const incomeTax = hasAnyPhrase(withoutCorporateIncomeTax(padded), INCOME_TAX_WORDS);
   return {
     kind: 'other',
-    topic: 'other',
+    topic: incomeTax ? 'income_tax' : 'other',
     role: 'attachment',
     sure: false,
     period,
