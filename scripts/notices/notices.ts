@@ -64,6 +64,11 @@ const T3_COPYRIGHT = 'Copyright (c) 2026 T3 Tools Inc.';
 /** Code in `vendor/` folders: every one in the tree must be listed. */
 const VENDORED: { dir: string; what: string; licence: string }[] = [
   {
+    dir: 'apps/web/src/features/things/pixel/vendor/scrcpy',
+    what: 'Genymobile [scrcpy-server v3.3.4](https://github.com/Genymobile/scrcpy/releases/tag/v3.3.4), unmodified. SHA-256 `8588238c9a5a00aa542906b6ec7e6d5541d9ffb9b5d0f6e1bc0e365e2303079e`. The owner’s browser verifies it before sending it to the Pixel.',
+    licence: 'Apache-2.0, Genymobile, Inc. (see LICENSE in that directory)',
+  },
+  {
     dir: 'appliance/harness/vendor/whombat-contracts',
     what: 'One release of this repository’s own contracts, as the archives `pnpm contracts:release` writes (its `RELEASE.json` names the release and its commit): the appliance’s test harness installs them',
     licence: 'AGPL-3.0-only (ours)',
