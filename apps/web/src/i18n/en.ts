@@ -12,6 +12,7 @@ import { EN_CHAT_WORK } from './en-chat-work';
 import type { EN_FINANCE } from './en-finance';
 import { EN_HOME_MOVE } from './en-home-move';
 import { EN_MEMBERS } from './en-members';
+import type { EN_PIXEL } from './en-pixel';
 import type { EN_SERVERS } from './en-servers';
 import { EN_VAULT } from './en-vault';
 
@@ -3080,4 +3081,4 @@ export const EN_BOOT = {
 } as const satisfies MessageCatalog;
 
 /** Every key of the web app's words: the page's own and those of its parts. */
-export type WebCatalog = typeof EN_BOOT & typeof EN_FINANCE & typeof EN_SERVERS;
+export type WebCatalog = typeof EN_BOOT & typeof EN_FINANCE & typeof EN_SERVERS & typeof EN_PIXEL;
