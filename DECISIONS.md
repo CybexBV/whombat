@@ -326,6 +326,7 @@ decision gets a row in the section it belongs to.
 | FIN-3103…FIN-3106 | A ZIP is reviewed before anything is kept; numbers inside decide the business; a person's own papers stay out; limits stop a hostile ZIP. (`finance.md`) |
 | FIN-3107…FIN-3111 | One filing is one group, its filed format or else newest version current; odd periods wait; findings only suggest; AI facts need a quote on their page. (`finance.md`) |
 | FIN-3112…FIN-3113 | AI reads an unclear accountant's file by itself where the business allows it; using their VAT figures replaces what was there, and says so. (`finance.md`) |
+| FIN-3114…FIN-3115 | Income tax words beat a VAT label and a person's papers are cleared of what was read; dividend tax is compared with bank payments. (`finance.md`) |
 | FIN-2940…FIN-2943 | The phone draws the assistant's Finance question in Chat live from To do, with To do's buttons and its documents, each opening; gone from To do, “Answered”. (`finance.md`) |
 | HRM-01 | Whombat House is gone: its service, screens, contracts, data and pushes; Home Assistant stays a connection like any other. (`house-removed.md`) |
 | HRM-02…HRM-09 | What House left that may still arrive stays readable and is refused or ignored: its backup category and schemas, checkpoint source, topic, upload target, refs and ids. (`house-removed.md`) |

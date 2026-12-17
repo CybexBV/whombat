@@ -133,6 +133,8 @@ receipt* and To do's questions one at a time (The phone). Everything else on the
   `0143_finance_accountant` adds the accountant's documents (`schema/finance-accountant.ts`): ZIP reviews
   (`finance_accountant_batches`), filings (`finance_accountant_groups`), files (`finance_accountant_files`), their facts
   (`finance_accountant_facts`) and the findings the owner put away (`finance_accountant_finding_marks`), expand-only.
+  `0144_finance_accountant_placed` adds a nullable `finance_accountant_files.placed_at` (when the owner put the file in
+  a business), expand-only at the floors of 0143.
 - The Inbox words: `apps/server/src/i18n/messages/finance.ts`, in English and Dutch.
 - The client: `packages/client/src/finance/` (`@whombat/client/finance`): who sees Finance, a hook for every read and
   change, uploads, originals and the CSV export.
@@ -2856,8 +2858,21 @@ assistant tools (FIN-3100…3111).
   unless the owner picked the part themselves. Any paper of a person's income tax (its return, or an approval, receipt,
   assessment, log or mail about it) is a person's own (`private_person`): it keeps no facts, page text or numbers, goes
   only in an eenmanszaak and never waits for AI; named another paper of that income tax it stays theirs, called a
-  letter it no longer goes with income tax and is read again. Making a file private keeps the mark its reader found;
-  only the owner's own mark (`private_person` at `owner`) leaves every business open.
+  letter it no longer goes with income tax and is read again. Words of a person's income tax decide over VAT named only by a label or in passing (an eenmanszaak's
+  “Btw-nummer”): the VAT words are then set aside and the other returns' words decide, so a corporate or dividend tax
+  paper stays that, with income tax after them; a bare “btw” names VAT only when no other filing is named, and a paper
+  no rule names that speaks of income tax is a person's own. A VAT return's own form (its boxes) stays a VAT return
+  unless something only income tax has stands in it too (box 1 or 3, the national insurance premiums, taxable income,
+  a citizen service number's label); its own wording near the top stays VAT unless an income tax filing is named near
+  the top as well, as in a letter or approval about both returns, which goes with income tax. Once a file is a person's own
+  (the owner says it is income tax or a paper of it, or makes it private; AI or a later read finds it), Finance clears
+  what was read in one place (`forgetPersonalRead`): its page text unless a dossier of the same original reads it (the
+  original is then marked unread, so a later dossier reads it again), its numbers but whether a citizen service number
+  was in it, its period key, reference and stamp (its period and year stay), its facts, AI's explanation, its place in a filing, the owner's marks on findings that rested on it, and
+  any AI reading still waiting or running (in an eenmanszaak it joins that business's income tax filing again, with
+  nothing read). The original stays in the archive; put back in a business, the file is read
+  again from it. Making a file private keeps the mark its reader found; only the owner's own mark (`private_person` at
+  `owner`) leaves every business open.
 - **A ZIP's review.** Read once in the background, centrally (`reviewZipOnDisk`): an encrypted, nested, linked,
   overlapping or absolute entry, too many entries, too many bytes or a compression ratio past
   `FINANCE_ACCOUNTANT_ZIP_MAX_RATIO` refuses it or the entry. The folders are the files' own: a single wrapper folder
@@ -2882,7 +2897,8 @@ assistant tools (FIN-3100…3111).
   marked private themselves, `private_person` at `owner`, any business). A trade-register number nobody
   on the box has doesn't hold a file whose VAT number or RSIN names the chosen business alone (an accountant's
   letterhead carries the firm's own); a VAT number a fiscal unity shares doesn't waive it. The owner's own choice (assign, private)
-  stays, a file put back in a business is read again, and any AI read of the file that is still going ends.
+  stays (an assign records `placed_at`, so a read after a restart keeps that business, except that a person's own
+  papers still leave a BV; private, remove or no business clears it), a file put back in a business is read again, and any AI read of the file that is still going ends.
 - **Filings and versions** (`group.ts`, core `accountant-groups.ts`). Each live file joins the filing its topic and
   period name; a receipt without a period joins the return whose reference it answers, or the filing of a receipt with the same
   delivery mark (`kenmerk`); a refused file, like one still being read, joins no filing. A VAT file whose period is not
@@ -2907,8 +2923,16 @@ assistant tools (FIN-3100…3111).
   nor is an annual accounts year's adoption asked for (otherwise it is, whenever the year has current full accounts, also
   when the published accounts' filed version leads) (its closing is still compared with the opening). A refusal
   later than every acceptance of the return still counts when a correction is in the filing. The VAT boxes are mapped from the concepts' labels
-  (`ACCOUNTANT_VAT_BOXES_INFERRED`), so the screens show them as to check. The EU sales list and dividend payments in the
-  ledger are not compared. Only the accountant's figures in the books' currency are compared, shown in a finding or used by a press,
+  (`ACCOUNTANT_VAT_BOXES_INFERRED`), so the screens show them as to check. Dividend tax is compared with the bank per month the dividend
+  was made available: the tax of all the business's dividend tax returns of that month (whatever year they're filed
+  under) against its bank lines with the tax office's dividend tax accounts (spaces, dots and dashes ignored) whose
+  return number names that month and the business's RSIN, booked or not, a payment returned from those accounts taken
+  off (an exempt return expects none). One finding per month, carrying all its returns and the month as its period:
+  nothing paid five days past the month's latest due day (one calendar month after the made-available day), with the
+  bank covering that window without gaps, is `dividend_tax_unpaid`; too little paid by then, or too much at once, is
+  `dividend_tax_paid_differs` (with the lines that still wait in the Bank tab, `bankLineIds`; booked ones count but
+  aren't linked). Neither offers a press, and apps below `FINANCE_ACCOUNTANT_DIVIDEND_MINOR` get neither. The EU sales
+  list and the dividend paid to shareholders (the chart has no dividend account) are not compared. Only the accountant's figures in the books' currency are compared, shown in a finding or used by a press,
   and a press reads them again that way. A difference is the books' figure minus the accountant's, as in With your accountant.
 - **Findings and presses.** Each open finding is a To do row of kind `accountant` (key `a:<business>:<finding>`, only for
   apps from `FINANCE_ACCOUNTANT_MINOR`; it counts in To do's totals but stays out of a VAT period's review and the
@@ -2943,7 +2967,8 @@ assistant tools (FIN-3100…3111).
   `packages/client/src/finance/accountant.ts` and `accountantReact.ts`). The list shows a business's filings by year,
   files waiting for a business or for AI, open ZIP reviews and the findings with their press; a file's page shows its
   facts with where each stands (VAT boxes marked to check) and the owner's actions; a ZIP's page is its review. Findings
-  also show in To do with their press first, except taking the accountant's VAT figures, which replaces the kept ones:
+  also show in To do with their press first (a finding that names bank lines offers “Show the payment” beside “Show the
+  document”, opening the Bank tab on its first payment; To do keeps Open for the return and the payment in its menu), except taking the accountant's VAT figures, which replaces the kept ones:
   To do opens its document for that. The phone shows a finding as a To do question that opens the web page.
   The fixture world's part is `financeFixtureAccountant.ts`, behind its own switch
   (`whombat:fixture-finance-accountant`), with words in `en-finance-accountant.ts` and its `nl-` twin.

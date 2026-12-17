@@ -5,6 +5,9 @@ them once they have been tried on Beta.
 
 ## 17 December 2026
 
+- Finance checks your dividend tax return against the dividend tax you paid from the bank, and treats your
+  accountant's papers about your own income tax as your own, even when they show a VAT number: nothing read from them
+  is kept, AI never reads them, and only a sole proprietorship can hold them.
 - Moving your home from Home Assistant is three steps: connect, bring it in, and take over with one button. You can
   hand any room back.
 - Whombat Home's dashboards look like the rest of Home, and bringing a home in no longer copies Home Assistant's

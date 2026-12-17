@@ -82,6 +82,8 @@ export const NL_FINANCE_ACCOUNTANT = {
   'fin.acd.diff': 'Verschil {amount}',
   'fin.acd.kept': 'Bewaard om te vergelijken {amount}',
   'fin.acd.col.kept': 'Bewaard om te vergelijken',
+  'fin.acd.paid': 'Betaald vanaf je bank {amount}',
+  'fin.acd.col.paid': 'Bank',
   'fin.acd.find.vat_differs': 'Btw {period} wijkt af van de aangifte van je accountant',
   'fin.acd.find.vat_reference_missing':
     'De btw-aangifte {period} van je accountant wordt nog niet vergeleken',
@@ -97,6 +99,8 @@ export const NL_FINANCE_ACCOUNTANT = {
   'fin.acd.find.dividend_differs':
     'Dividendbelasting {period} wijkt af van je antwoord bij de jaarafsluiting',
   'fin.acd.find.dividend_answer_missing': 'Het dividend {period} staat niet in je jaarafsluiting',
+  'fin.acd.find.dividend_tax_unpaid': 'Geen betaling gevonden voor dividendbelasting {period}',
+  'fin.acd.find.dividend_tax_paid_differs': 'Je betaalde een ander bedrag voor dividendbelasting {period}',
   'fin.acd.find.ambiguous_period': 'Over welke periode gaat deze aangifte?',
   'fin.acd.find.business_unclear': 'Bij welk bedrijf horen deze documenten?',
   'fin.acd.why.vat_differs':
@@ -119,6 +123,10 @@ export const NL_FINANCE_ACCOUNTANT = {
   'fin.acd.why.corporate_tax_differs': 'Voeg hem toe als aanslag, dan telt Opzij voor belasting hem mee.',
   'fin.acd.why.dividend_differs': 'Kijk het dividend na in je jaarafsluiting.',
   'fin.acd.why.dividend_answer_missing': 'Sla het op in je jaarafsluiting.',
+  'fin.acd.why.dividend_tax_unpaid':
+    'Die moest een maand na het uitbetalen van het dividend betaald zijn, maar je bank laat geen betaling zien. Betaal de belasting, of vraag het je accountant.',
+  'fin.acd.why.dividend_tax_paid_differs':
+    'Wat er die maand van je bank afging, klopt niet met de dividendbelasting die je accountant uitrekende. Vraag je accountant wat juist is.',
   'fin.acd.why.ambiguous_period':
     'De maanden zijn niet een van je btw-periodes. Geef de periode op de pagina van het document.',
   'fin.acd.why.business_unclear': 'Kies het bedrijf op de pagina van het document.',
@@ -131,6 +139,7 @@ export const NL_FINANCE_ACCOUNTANT = {
   'fin.acd.done': 'Klaar',
   'fin.acd.awayChip': 'Weggelegd',
   'fin.acd.showDoc': 'Document tonen',
+  'fin.acd.showPayment': 'Betaling tonen',
   'fin.acd.details': 'Details',
   'fin.acd.hideDetails': 'Details verbergen',
   'fin.acd.col.figure': 'Cijfer',

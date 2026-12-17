@@ -150,6 +150,8 @@ export const financeAccountantFiles = pgTable(
     aiAttempts: integer('ai_attempts').notNull().default(0),
     /** When the owner said this version of its filing is the current one (over a newer one). */
     madeCurrentAt: ts('made_current_at'),
+    /** When the owner placed this file in its business themselves, so a later read keeps their choice. */
+    placedAt: ts('placed_at'),
     privateAt: ts('private_at'),
     removedAt: ts('removed_at'),
     version: integer('version').notNull().default(1),

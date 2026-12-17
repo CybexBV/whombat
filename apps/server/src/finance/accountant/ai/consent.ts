@@ -17,10 +17,12 @@ import {
   idBody,
   sameAiRoute,
 } from '@whombat/core';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
+import type { ApplyContext } from '../../../commit/types';
 import type { Db, Tx } from '../../../db/client';
-import { financeAccountantFiles, financeAdministrations } from '../../../db/schema/index';
+import { dispatches, financeAccountantFiles, financeAdministrations } from '../../../db/schema/index';
 import type { DispatchRow } from '../../../runtime/context';
+import { cancelReadTurns } from '../../ai-reading/consent';
 import { financeEnabled } from '../../module';
 
 export type AccountantFileRow = typeof financeAccountantFiles.$inferSelect;
@@ -129,4 +131,30 @@ export async function accountantReadRefusal(
   if (!consent.where) return 'route_changed';
   if (!route) return 'provider_not_ready';
   return sameAiRoute(consent.where, route) ? null : 'route_changed';
+}
+
+/** The readings of one file still queued or running. */
+export async function liveAccountantReads(tx: Tx, burrowId: string, fileId: string): Promise<string[]> {
+  const live = await tx
+    .select({ id: dispatches.id })
+    .from(dispatches)
+    .where(
+      and(
+        eq(dispatches.burrowId, burrowId),
+        eq(dispatches.trigger, 'finance_read'),
+        eq(dispatches.threadRootId, accountantReadThread(fileId)),
+        inArray(dispatches.state, [...LIVE_TURN_STATES]),
+      ),
+    );
+  return live.map((d) => d.id);
+}
+
+/**
+ * Stops the readings of one file still queued or running, when the owner moves it, says what it is, makes it a
+ * person's own or removes it: a read started for one business never reports into another, nor into a file that left.
+ * Returns how many.
+ */
+export async function stopAccountantFileReads(tx: Tx, ctx: ApplyContext, fileId: string): Promise<number> {
+  const stopped = await cancelReadTurns(tx, ctx, await liveAccountantReads(tx, ctx.burrow.id, fileId));
+  return stopped.length;
 }

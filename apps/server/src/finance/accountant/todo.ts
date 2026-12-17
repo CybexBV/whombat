@@ -48,7 +48,7 @@ export async function accountantTodo(
       ),
     );
   if (admins.length === 0) return NONE;
-  const byAdmin = await accountantFindingsForAdmins(db, admins, { today });
+  const byAdmin = await accountantFindingsForAdmins(db, admins, { today, protocolMinor });
   const places: TodoPlace[] = [];
   const findings = new Map<string, FinanceAccountantFinding>();
   for (const admin of admins) {
