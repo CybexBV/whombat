@@ -577,4 +577,45 @@ describe('a Link Gateway Pixel on USB', () => {
     expect((await usbConnect()).status).toBe(409);
     expect(ops().filter((op) => op === 'pair')).toHaveLength(1);
   });
+
+  it('limits support to the signed recovery switch on a checked Pixel and verifies the result', async () => {
+    const enable = (body: unknown = { enabled: true }) =>
+      rootAnswer(t.services, 'POST', '/link-gateway/recovery', body);
+    await expect(enable({ enabled: true, action: 'open' })).rejects.toMatchObject({ code: 'bad_request' });
+    fake.adb = off;
+    await expect(enable()).rejects.toMatchObject({ code: 'conflict' });
+    const paused = { enabled: false, state: 'paused', attempts: 0 } as const;
+    fake.adb = { ...off, enabled: true, state: 'unknown', recovery: paused };
+    await expect(enable()).rejects.toMatchObject({ code: 'conflict' });
+    expect(fake.calls.filter((c) => c.op === 'adb').map((c) => c.body)).toEqual([{ action: 'check' }]);
+    fake.adb = { ...checked, recovery: paused };
+    const watching = { enabled: true, state: 'watching', attempts: 0 } as const;
+    fake.raw.adb = { status: 200, body: JSON.stringify({ adb: { ...checked, recovery: watching } }) };
+    await expect(enable()).rejects.toMatchObject({ code: 'conflict' });
+    expect(fake.calls.filter((c) => c.op === 'adb').at(-1)?.body).toEqual({ action: 'recovery_on' });
+    // Let the next check and setting take effect so a subsequent status sees each change.
+    fake.adb = { ...off, enabled: true, state: 'unknown', recovery: paused };
+    fake.raw = {
+      get adb() {
+        fake.adb = { ...checked, recovery: fake.calls.at(-1)?.body.action === 'check' ? paused : watching };
+        return { status: 200, body: JSON.stringify({ adb: fake.adb }) };
+      },
+    };
+    fake.calls.length = 0;
+    const result = await enable();
+    expect(result.body).toMatchObject({ recovery: watching, changeId: expect.any(String) });
+    expect(fake.calls.filter((c) => c.op === 'adb').map((c) => c.body.action)).toEqual([
+      'check',
+      'recovery_on',
+    ]);
+    const [record] = await t.services.db
+      .select()
+      .from(changes)
+      .where(eq(changes.id, (result.body as Json).changeId));
+    expect(record).toMatchObject({ kind: 'thing.adb_recovery_on', personId: IDS.mara, agentId: null });
+    fake.calls.length = 0;
+    expect((await enable()).body).toEqual({ recovery: watching });
+    expect((await help('GET')).body).toMatchObject({ recovery: watching });
+    expect(ops()).not.toContain('adb');
+  });
 });
