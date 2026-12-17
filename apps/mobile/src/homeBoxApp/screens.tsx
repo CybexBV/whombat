@@ -1,15 +1,14 @@
 /**
  * A Home box's pages in the phone's navigator (docs/decisions/home.md): its Home page (today's Home screens, inside the
- * Home box's scope), a room, a device, an automation and the switch-over, Bring in and Set up Compare opened from there
- * (each with `homeBox`, so they stay that Home box's), its settings and People, its channels and local devices, the owner's Control handover, Optional
- * help for one light, the move from Home Assistant, and Add a Whombat Home. Each page holds the Home box's one session while it shows (`held.ts`).
+ * Home box's scope), a room, a device, an automation and Set up Compare opened from there (each with `homeBox`, so
+ * they stay that Home box's), its settings and People, the owner's Control handover, Optional help
+ * for one light, Migrate from Home Assistant, and Add a Whombat Home. Each page holds the Home box's one session while it shows (`held.ts`).
  */
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
-import type { ComponentProps, ComponentType } from 'react';
+import { type ComponentProps, type ComponentType, useEffect } from 'react';
 import { useBurrowBase } from '../data/BurrowProvider';
 import type { RootStackParamList } from '../navigation/routes';
 import { HomeBoxStart } from '../screens/homeBox/dashboards/DashboardScreen';
-import { HomeBringInScreen as BringIn } from '../screens/homeBox/HomeBringInScreen';
 import { HomeDeviceScreen as Device } from '../screens/homeBox/HomeDeviceScreen';
 import { HomeMappingScreen as Mapping } from '../screens/homeBox/HomeMappingScreen';
 import { HomeRoomScreen as Room } from '../screens/homeBox/HomeRoomScreen';
@@ -19,14 +18,13 @@ import {
 } from '../screens/homeBox/HomeRuleEditor';
 import { HomeRuleScreen as Rule } from '../screens/homeBox/HomeRuleScreen';
 import { HomeScreen } from '../screens/homeBox/HomeScreen';
-import { HomeSwitchOverScreen as SwitchOver } from '../screens/homeBox/HomeSwitchOverScreen';
 import { HomeWorkflowsPage } from '../screens/homeBox/HomeWorkflows';
 import { HouseholdAssistancePage } from '../screens/homeBox/HouseholdAssistance';
 import { HouseholdHandoverPage } from '../screens/homeBox/HouseholdHandover';
 import { HomeBoxAddPage } from './AddPage';
 import { HomeAlertPage } from './AlertPage';
 import { ChannelSetupPage } from './ChannelSetupPage';
-import { HomeBoxMigratePage } from './MigratePage';
+import { HomeBoxMovePage, type MoveGo } from './MovePage';
 import { HomeBoxPeoplePage } from './PeoplePage';
 import { HomeBoxSettingsPage } from './SettingsPage';
 import { HomeBoxScope } from './scope';
@@ -114,20 +112,20 @@ export function HomeBoxAssistanceScreen({ route }: ScreenProps<'HomeBoxAssistanc
   );
 }
 
-/** The move from Home Assistant: where it was left, Shadow, or Take over. */
+/** Migrate from Home Assistant: where the move stands, or the step, page or way of connecting the address names. */
 export function HomeBoxMigrateScreen({ route, navigation }: ScreenProps<'HomeBoxMigrate'>) {
-  const { box, back, take, pick, sort, show } = route.params;
+  const { box, back, step, status, manual } = route.params;
+  const at: MoveGo = {
+    ...(step === 'connect' || step === 'bring_in' || step === 'brought_in' ? { step } : {}),
+    ...(status === true && { status: true }),
+    ...(manual === true && { manual: true }),
+  };
   return (
     <HomeBoxScope box={box}>
-      <HomeBoxMigratePage
+      <HomeBoxMovePage
         {...(back !== undefined && { back })}
-        take={take === true}
-        pick={pick === true}
-        sort={sort === true}
-        show={show === 'starts' || show === 'status' || show === 'restart' || show === 'clear' ? show : null}
-        onPicked={() => navigation.setParams({ pick: false })}
-        onSort={(open) => navigation.setParams({ sort: open })}
-        onShow={(next) => navigation.setParams({ show: next ?? undefined })}
+        at={at}
+        onGo={(to) => navigation.setParams({ step: to.step, status: to.status, manual: to.manual })}
       />
     </HomeBoxScope>
   );
@@ -147,17 +145,38 @@ export function HomeBoxChannelsScreen({ route, navigation }: ScreenProps<'HomeBo
   );
 }
 
+/** Bring in's old address: Bring in is a step of the move, so a Home box's opens the move; anywhere else, Home. */
+export function HomeBringInScreen({ route, navigation }: ScreenProps<'HomeBringIn'>) {
+  const box = route.params?.homeBox;
+  const back = route.params?.back;
+  useEffect(() => {
+    if (box) navigation.replace('HomeBoxMigrate', { box, ...(back !== undefined && { back }) });
+    else navigation.replace('Home');
+  }, [navigation, box, back]);
+  return null;
+}
+
+/**
+ * The old switch-over page's address: the move takes Home Assistant's automations over, so a Home box's opens the move;
+ * anywhere else, Home.
+ */
+export function HomeSwitchOverScreen({ route, navigation }: ScreenProps<'HomeSwitchOver'>) {
+  const box = route.params?.homeBox;
+  const back = route.params?.back;
+  useEffect(() => {
+    if (box) navigation.replace('HomeBoxMigrate', { box, ...(back !== undefined && { back }) });
+    else navigation.replace('Home');
+  }, [navigation, box, back]);
+  return null;
+}
+
 export function HomeBoxAddScreen({ route, navigation }: ScreenProps<'HomeBoxAdd'>) {
   const { me } = useBurrowBase();
   return (
     <HomeBoxAddPage
       {...(route.params?.invite !== undefined && { invite: route.params.invite })}
       defaultName={me.name}
-      onOpen={(box, migrate) => {
-        navigation.replace('HomeBox', { box });
-        // A Whombat of the person's reaches a Home Assistant that works: Open goes on into the move from it.
-        if (migrate) navigation.push('HomeBoxMigrate', { box });
-      }}
+      onOpen={(box) => navigation.replace('HomeBox', { box })}
     />
   );
 }
@@ -180,9 +199,7 @@ function inHomeBox<P extends { route: { params?: object } }>(Screen: ComponentTy
 
 export const HomeRoomScreen = inHomeBox(Room);
 export const HomeDeviceScreen = inHomeBox(Device);
-export const HomeBringInScreen = inHomeBox(BringIn);
 export const HomeMappingScreen = inHomeBox(Mapping);
 export const HomeRuleScreen = inHomeBox(Rule);
 export const HomeRuleEditScreen = inHomeBox(RuleEdit);
 export const HomeSceneEditScreen = inHomeBox(SceneEdit);
-export const HomeSwitchOverScreen = inHomeBox(SwitchOver);

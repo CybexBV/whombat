@@ -23,7 +23,7 @@ import { tint } from '../ui/glanceColors';
 import { History, RefreshCw, TriangleAlert } from '../ui/icons';
 import { Button } from '../ui/primitives';
 import type { HomeBoxHere } from './here';
-import { MoveChip } from './migrateParts';
+import { MoveChip } from './moveParts';
 
 /** What every part of the screen is given. */
 export interface SetupCtx {

@@ -1,262 +1,139 @@
 /**
- * The pieces a Home dashboard is drawn with in the phone app: the dashboard icons, the accent's colour, the icon tile,
- * a section's label, a card, the switch, the dimmer and today's line. Sizes follow the mock's phone layout: every
- * control a finger touches is at least 44 tall.
+ * The pieces a Home dashboard is drawn with in the phone app, in Whombat Home's own look (HOM-287): a band of tiles, a
+ * room's facts, the switch, the slider, a square button of 44 (a blind's ▲ ■ ▼, a set point's − +), today's line, the
+ * quiet line and the menu. Cards, card heads, rows and headings are Home's own (`../parts`). A light that is on shows
+ * only in the chart orange; there is no per-page colour. Every control a finger touches is at least 44 tall.
  */
-import type { DashAccentToken, DashboardIcon, DashSpark } from '@whombat/client/home-box-app';
-import type { LucideIcon } from 'lucide-react-native';
-import Armchair from 'lucide-react-native/icons/armchair';
-import Baby from 'lucide-react-native/icons/baby';
-import Bath from 'lucide-react-native/icons/bath';
-import BatteryMedium from 'lucide-react-native/icons/battery-medium';
-import Bed from 'lucide-react-native/icons/bed';
-import Blinds from 'lucide-react-native/icons/blinds';
-import Briefcase from 'lucide-react-native/icons/briefcase';
-import Camera from 'lucide-react-native/icons/camera';
-import Car from 'lucide-react-native/icons/car';
-import CarFront from 'lucide-react-native/icons/car-front';
-import ChefHat from 'lucide-react-native/icons/chef-hat';
-import Clapperboard from 'lucide-react-native/icons/clapperboard';
-import Cpu from 'lucide-react-native/icons/cpu';
-import DoorOpen from 'lucide-react-native/icons/door-open';
-import Droplet from 'lucide-react-native/icons/droplet';
-import Droplets from 'lucide-react-native/icons/droplets';
-import Dumbbell from 'lucide-react-native/icons/dumbbell';
-import EvCharger from 'lucide-react-native/icons/ev-charger';
-import Fan from 'lucide-react-native/icons/fan';
-import Fence from 'lucide-react-native/icons/fence';
-import Flame from 'lucide-react-native/icons/flame';
-import Flower2 from 'lucide-react-native/icons/flower-2';
-import Footprints from 'lucide-react-native/icons/footprints';
-import Gamepad2 from 'lucide-react-native/icons/gamepad-2';
-import House from 'lucide-react-native/icons/house';
-import Lamp from 'lucide-react-native/icons/lamp';
-import LampDesk from 'lucide-react-native/icons/lamp-desk';
-import Lightbulb from 'lucide-react-native/icons/lightbulb';
-import Lock from 'lucide-react-native/icons/lock';
-import Monitor from 'lucide-react-native/icons/monitor';
-import Moon from 'lucide-react-native/icons/moon';
-import Package from 'lucide-react-native/icons/package';
-import Plug from 'lucide-react-native/icons/plug';
-import Shield from 'lucide-react-native/icons/shield';
-import ShowerHead from 'lucide-react-native/icons/shower-head';
-import Snowflake from 'lucide-react-native/icons/snowflake';
-import Sofa from 'lucide-react-native/icons/sofa';
-import SolarPanel from 'lucide-react-native/icons/solar-panel';
-import Spotlight from 'lucide-react-native/icons/spotlight';
-import Sprout from 'lucide-react-native/icons/sprout';
-import Sun from 'lucide-react-native/icons/sun';
-import Tent from 'lucide-react-native/icons/tent';
-import Thermometer from 'lucide-react-native/icons/thermometer';
-import Toilet from 'lucide-react-native/icons/toilet';
-import TreePine from 'lucide-react-native/icons/tree-pine';
-import Trees from 'lucide-react-native/icons/trees';
-import Users from 'lucide-react-native/icons/users';
-import Utensils from 'lucide-react-native/icons/utensils';
-import Warehouse from 'lucide-react-native/icons/warehouse';
-import WashingMachine from 'lucide-react-native/icons/washing-machine';
-import Waves from 'lucide-react-native/icons/waves-horizontal';
-import Wrench from 'lucide-react-native/icons/wrench';
-import Zap from 'lucide-react-native/icons/zap';
+import type { HomeFactView } from '@whombat/client/home-box';
+import type { DashSpark, DashTileView } from '@whombat/client/home-box-app';
 import { type ReactNode, useMemo, useRef, useState } from 'react';
 import { PanResponder, type StyleProp, View, type ViewStyle } from 'react-native';
 import Svg, { Line, Path } from 'react-native-svg';
 import type { NativeMenuItem } from '../../../data/nativeMenu';
 import { Text } from '../../../theme/Text';
 import { useTheme } from '../../../theme/theme';
-import { tint } from '../../../ui/glanceColors';
+import type { LucideIcon } from '../../../ui/icons';
 import { hasNativeMenu, MenuSheet, NativeMenu } from '../../../ui/nativeMenu';
 import { Touchable } from '../../../ui/Touchable';
 import { hitSlopFor } from '../../../ui/touchTarget';
-
-export const DASH_ICONS: Record<DashboardIcon, LucideIcon> = {
-  home: House,
-  sofa: Sofa,
-  kitchen: ChefHat,
-  dining: Utensils,
-  bed: Bed,
-  kids: Baby,
-  bath: Bath,
-  shower: ShowerHead,
-  toilet: Toilet,
-  office: Briefcase,
-  desk: Monitor,
-  stairs: Footprints,
-  hall: DoorOpen,
-  door: DoorOpen,
-  gate: Fence,
-  garage: Warehouse,
-  carport: CarFront,
-  car: Car,
-  charger: EvCharger,
-  pool: Waves,
-  gym: Dumbbell,
-  cinema: Clapperboard,
-  game: Gamepad2,
-  laundry: WashingMachine,
-  storage: Package,
-  tools: Wrench,
-  technical: Cpu,
-  garden: Flower2,
-  tree: TreePine,
-  greenhouse: Sprout,
-  shed: Tent,
-  horse: Fence,
-  outdoor: Trees,
-  terrace: Armchair,
-  sun: Sun,
-  moon: Moon,
-  bolt: Zap,
-  battery: BatteryMedium,
-  plug: Plug,
-  solar: SolarPanel,
-  thermometer: Thermometer,
-  flame: Flame,
-  snowflake: Snowflake,
-  fan: Fan,
-  water: Droplets,
-  drop: Droplet,
-  light: Lightbulb,
-  lamp: Lamp,
-  spot: Spotlight,
-  strip: LampDesk,
-  blinds: Blinds,
-  curtain: Blinds,
-  lock: Lock,
-  shield: Shield,
-  camera: Camera,
-  people: Users,
-};
+import { HOME_FACT_ICONS, HomeCard } from '../parts';
 
 /** The page side of the mock's phone layout. */
 export const DASH_SIDE = 16;
 
-/** An accent as a colour: the chart colours, cyan as blue and green mixed, rose as `bad`. */
-export function useAccent(): (accent: DashAccentToken) => string {
-  const theme = useTheme();
-  return (accent) => {
-    switch (accent) {
-      case 'chart1':
-      case 'chart2':
-      case 'chart3':
-      case 'chart4':
-        return theme.chart[accent];
-      case 'cyan':
-        return mix(theme.chart.chart1, theme.chart.chart3);
-      case 'bad':
-        return theme.colors.bad;
-      default:
-        return theme.colors.ink2;
-    }
-  };
+/** What a tile says aloud: its label, its figure with its unit, and its small line. */
+function tileSpoken(t: DashTileView): string {
+  return [t.label, [t.figure, t.unit].filter(Boolean).join(' '), t.sub].filter(Boolean).join(', ');
 }
 
-/** Two `#rrggbb` colours half and half; anything else keeps the first. */
-function mix(a: string, b: string): string {
-  const hex = /^#([0-9a-f]{6})$/i;
-  const ma = hex.exec(a);
-  const mb = hex.exec(b);
-  if (!ma?.[1] || !mb?.[1]) return a;
-  const pa = Number.parseInt(ma[1], 16);
-  const pb = Number.parseInt(mb[1], 16);
-  const ch = (shift: number) => Math.round((((pa >> shift) & 255) + ((pb >> shift) & 255)) / 2);
-  return `#${[16, 8, 0].map((s) => ch(s).toString(16).padStart(2, '0')).join('')}`;
-}
-
-/** The icon tile: the accent on its own wash, or quiet on `sf2` (`off`). */
-export function Aic({
-  icon: Icon,
-  color,
-  off = false,
-  size = 36,
-  iconSize,
+/**
+ * A band of tiles in one card, as Home's Rooms has them: two across with hairlines between them, an odd last one across
+ * the whole width. The label in mono capitals, the figure in mono with a small unit, one quiet line. A tile with a page
+ * opens it.
+ */
+export function DashTiles({
+  tiles,
+  icons = {},
+  below,
+  onOpen,
 }: {
-  icon: LucideIcon;
-  color?: string;
-  off?: boolean;
-  size?: number;
-  iconSize?: number;
+  tiles: readonly DashTileView[];
+  /** A small icon before a tile's label, by the tile's key (Energy's sun). */
+  icons?: Partial<Record<string, LucideIcon>>;
+  /** What a tile has under its figure (a reading's line of today). */
+  below?: (tile: DashTileView) => ReactNode;
+  onOpen?: (page: string) => void;
 }) {
   const theme = useTheme();
-  const c = color ?? theme.colors.ink2;
+  const rows: DashTileView[][] = [];
+  for (let i = 0; i < tiles.length; i += 2) rows.push(tiles.slice(i, i + 2));
   return (
-    <View
-      accessibilityElementsHidden
-      importantForAccessibility="no-hide-descendants"
-      style={{
-        width: size,
-        height: size,
-        borderRadius: size >= 44 ? 14 : 10,
-        alignItems: 'center',
-        justifyContent: 'center',
-        backgroundColor: off ? theme.colors.sf2 : tint(c, 0.14),
-      }}
-    >
-      <Icon size={iconSize ?? Math.round(size / 2)} color={off ? theme.colors.ink2 : c} strokeWidth={1.75} />
-    </View>
+    <HomeCard>
+      {rows.map((row, r) => (
+        <View
+          key={row.map((t) => t.key).join('|')}
+          style={{ flexDirection: 'row', borderTopWidth: r === 0 ? 0 : 1, borderTopColor: theme.colors.line }}
+        >
+          {row.map((tile, c) => {
+            const TileIcon = icons[tile.key];
+            const inner = (
+              <>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+                  {TileIcon ? <TileIcon size={12} color={theme.colors.mut} strokeWidth={1.75} /> : null}
+                  <Text size={10.5} weight={500} mono uppercase tracking={0.06} color={theme.colors.mut}>
+                    {tile.label}
+                  </Text>
+                </View>
+                <Text size={19} weight={500} mono tracking={-0.02} style={{ marginTop: 5, marginBottom: 2 }}>
+                  {tile.figure}
+                  {tile.unit ? (
+                    <Text size={14} mono color={theme.colors.mut}>
+                      {tile.unit}
+                    </Text>
+                  ) : null}
+                </Text>
+                {tile.sub ? (
+                  <Text size={12.5} lh={1.45} color={theme.colors.mut}>
+                    {tile.sub}
+                  </Text>
+                ) : null}
+                {below?.(tile) ?? null}
+              </>
+            );
+            const style = {
+              flex: 1,
+              minWidth: 0,
+              paddingTop: 12,
+              paddingHorizontal: 14,
+              paddingBottom: 13,
+              borderLeftWidth: c === 0 ? 0 : 1,
+              borderLeftColor: theme.colors.line,
+            };
+            const page = tile.page;
+            return page && onOpen ? (
+              <Touchable
+                key={tile.key}
+                accessibilityRole="link"
+                accessibilityLabel={tileSpoken(tile)}
+                feedback="wash"
+                onPress={() => onOpen(page)}
+                style={{ ...style, minHeight: 44 }}
+              >
+                {inner}
+              </Touchable>
+            ) : (
+              <View key={tile.key} accessible accessibilityLabel={tileSpoken(tile)} style={style}>
+                {inner}
+              </View>
+            );
+          })}
+        </View>
+      ))}
+    </HomeCard>
   );
 }
 
-/** A section's label in the mono face, with what stands at its right. */
-export function DashLabel({ children, right }: { children: string; right?: string | null }) {
+/** A room's facts as Rooms draws them, each with its small icon; a light that is on has its bulb in the chart orange. */
+export function DashFacts({ facts }: { facts: readonly HomeFactView[] }) {
   const theme = useTheme();
+  if (facts.length === 0) return null;
   return (
-    <View
-      style={{
-        flexDirection: 'row',
-        alignItems: 'center',
-        marginTop: 12,
-        marginBottom: 2,
-        paddingHorizontal: 2,
-      }}
-    >
-      <Text
-        size={10.5}
-        weight={500}
-        mono
-        uppercase
-        tracking={0.14}
-        color={theme.colors.mut}
-        accessibilityRole="header"
-        style={{ flex: 1 }}
-      >
-        {children}
-      </Text>
-      {right ? (
-        <Text size={10.5} weight={500} mono uppercase tracking={0.14} color={theme.colors.mut}>
-          {right}
-        </Text>
-      ) : null}
-    </View>
-  );
-}
-
-/** A card: `sf` with its hairline, or lit (the lit orange's wash and line) for a light that is on. */
-export function DashCard({
-  children,
-  lit = false,
-  style,
-}: {
-  children: ReactNode;
-  lit?: boolean;
-  style?: StyleProp<ViewStyle>;
-}) {
-  const theme = useTheme();
-  const l = theme.chart.chart2;
-  return (
-    <View
-      style={[
-        {
-          backgroundColor: lit ? tint(l, 0.08) : theme.colors.sf,
-          borderWidth: 1,
-          borderColor: lit ? tint(l, 0.45) : theme.colors.line,
-          borderRadius: 16,
-          overflow: 'hidden',
-        },
-        style,
-      ]}
-    >
-      {children}
+    <View style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: 14, rowGap: 5 }}>
+      {facts.map((f) => {
+        const Icon = HOME_FACT_ICONS[f.icon];
+        const iconColor =
+          f.tone === 'on' ? theme.chart.chart2 : f.tone === 'warn' ? theme.colors.warnText : theme.colors.mut;
+        const textColor =
+          f.tone === 'warn' ? theme.colors.warnText : f.tone === 'em' ? theme.colors.ink : theme.colors.ink2;
+        return (
+          <View key={f.key} style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+            <Icon size={14} color={iconColor} strokeWidth={1.75} />
+            <Text size={13} weight={f.tone === 'em' ? 500 : 400} color={textColor}>
+              {f.text}
+            </Text>
+          </View>
+        );
+      })}
     </View>
   );
 }
@@ -265,7 +142,7 @@ const SWITCH_W = 48;
 const SWITCH_H = 30;
 const KNOB = 24;
 
-/** The mock's switch: the lit orange for a light, the app's green for anything else. */
+/** A switch: the chart orange for a light, the app's green for anything else. */
 export function DashSwitch({
   on,
   label,
@@ -314,32 +191,47 @@ export function DashSwitch({
   );
 }
 
-const DIM_H = 44;
-const DIM_KNOB = 26;
+const SLIDER_H = 44;
+const SLIDER_KNOB = 26;
 
-/** A dimmer, 0–100, on its own line under a light: sent once when let go; a screen reader moves it by tens. */
-export function DashDimmer({
-  level,
-  on,
+/**
+ * A slider on its own line under its row, as a room page has it: a light's brightness 0–100 in the chart orange, or a
+ * plain one (the charger's current). Sent once when let go; a screen reader moves it by a tenth of the way.
+ */
+export function DashSlider({
+  value,
+  min = 0,
+  max = 100,
+  step = 1,
   label,
+  valueText,
+  lit = true,
   disabled = false,
   onSet,
 }: {
-  level: number;
-  on: boolean;
+  value: number;
+  min?: number;
+  max?: number;
+  step?: number;
   label: string;
+  /** Spoken: `80 %`, `16 A`. */
+  valueText: (v: number) => string;
+  lit?: boolean;
   disabled?: boolean;
-  onSet: (level: number) => void;
+  onSet: (value: number) => void;
 }) {
   const theme = useTheme();
   const [width, setWidth] = useState(0);
   const [drag, setDrag] = useState<number | null>(null);
   const start = useRef(0);
-  const latest = useRef({ width, onSet, disabled });
-  latest.current = { width, onSet, disabled };
+  const span = Math.max(step, max - min);
+  const snap = (v: number) => Math.min(max, Math.max(min, Math.round((v - min) / step) * step + min));
+  const latest = useRef({ width, onSet, disabled, snap, min, span });
+  latest.current = { width, onSet, disabled, snap, min, span };
   const at = (x: number) => {
-    const w = latest.current.width || 1;
-    return Math.round((Math.min(w, Math.max(0, x)) / w) * 100);
+    const l = latest.current;
+    const w = l.width || 1;
+    return l.snap(l.min + (Math.min(w, Math.max(0, x)) / w) * l.span);
   };
   // biome-ignore lint/correctness/useExhaustiveDependencies: made once; what it reads it reads through refs
   const responder = useMemo(
@@ -361,24 +253,26 @@ export function DashDimmer({
       }),
     [],
   );
-  const shown = drag ?? (on ? level : 0);
-  const accent = on ? theme.chart.chart2 : theme.colors.line2;
+  const shown = drag ?? snap(value);
+  const pct = ((shown - min) / span) * 100;
+  const color = lit ? theme.chart.chart2 : theme.colors.ink2;
+  const tenth = Math.max(step, Math.round(span / 10 / step) * step);
   return (
     <View
       {...responder.panHandlers}
       accessible
       accessibilityRole="adjustable"
       accessibilityLabel={label}
-      accessibilityValue={{ min: 0, max: 100, now: shown }}
+      accessibilityValue={{ min, max, now: shown, text: valueText(shown) }}
       accessibilityState={{ disabled }}
       accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
       onAccessibilityAction={(e) => {
         if (disabled) return;
-        const by = e.nativeEvent.actionName === 'increment' ? 10 : -10;
-        onSet(Math.max(0, Math.min(100, shown + by)));
+        onSet(snap(shown + (e.nativeEvent.actionName === 'increment' ? tenth : -tenth)));
       }}
       onLayout={(e) => setWidth(e.nativeEvent.layout.width)}
-      style={{ height: DIM_H, justifyContent: 'center', opacity: disabled ? 0.4 : 1 }}
+      style={{ height: SLIDER_H, justifyContent: 'center', opacity: disabled ? 0.4 : 1 }}
+      testID="dash-slider"
     >
       <View
         pointerEvents="none"
@@ -390,8 +284,8 @@ export function DashDimmer({
             left: 0,
             top: 0,
             bottom: 0,
-            width: `${shown}%`,
-            backgroundColor: accent,
+            width: `${pct}%`,
+            backgroundColor: color,
           }}
         />
       </View>
@@ -399,14 +293,14 @@ export function DashDimmer({
         pointerEvents="none"
         style={{
           position: 'absolute',
-          top: (DIM_H - DIM_KNOB) / 2,
-          left: (shown / 100) * width - DIM_KNOB / 2,
-          width: DIM_KNOB,
-          height: DIM_KNOB,
-          borderRadius: DIM_KNOB / 2,
-          borderWidth: 1,
-          borderColor: theme.colors.line2,
-          backgroundColor: theme.colors.knob,
+          top: (SLIDER_H - SLIDER_KNOB) / 2,
+          left: (pct / 100) * width - SLIDER_KNOB / 2,
+          width: SLIDER_KNOB,
+          height: SLIDER_KNOB,
+          borderRadius: SLIDER_KNOB / 2,
+          borderWidth: 2,
+          borderColor: color,
+          backgroundColor: theme.colors.sf,
         }}
       />
     </View>
@@ -414,12 +308,12 @@ export function DashDimmer({
 }
 
 const SPARK_W = 240;
-const SPARK_H = 40;
+const SPARK_H = 32;
 
 /** Today's line: the day so far with a soft fill under it, the rest of the day dotted. */
 export function DashSparkLine({ spark, color }: { spark: DashSpark; color: string }) {
   const theme = useTheme();
-  const pts = spark.points.map(([x, y]) => [x * SPARK_W, SPARK_H - 4 - y * (SPARK_H - 12)] as const);
+  const pts = spark.points.map(([x, y]) => [x * SPARK_W, SPARK_H - 3 - y * (SPARK_H - 8)] as const);
   const first = pts[0];
   const last = pts[pts.length - 1];
   if (!first || !last) return null;
@@ -436,9 +330,16 @@ export function DashSparkLine({ spark, color }: { spark: DashSpark; color: strin
       <Path
         d={`${d} L${last[0].toFixed(1)} ${SPARK_H} L${first[0].toFixed(1)} ${SPARK_H} Z`}
         fill={color}
-        opacity={0.13}
+        opacity={0.1}
       />
-      <Path d={d} fill="none" stroke={color} strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" />
+      <Path
+        d={d}
+        fill="none"
+        stroke={color}
+        strokeWidth={1.75}
+        strokeLinejoin="round"
+        strokeLinecap="round"
+      />
       <Line
         x1={last[0]}
         y1={SPARK_H - 1}
@@ -451,8 +352,8 @@ export function DashSparkLine({ spark, color }: { spark: DashSpark; color: strin
   );
 }
 
-/** A round button of 44: a blind's ▲ ■ ▼, a set point's − +. */
-export function RoundButton({
+/** A square button of 44 with its hairline: a blind's ▲ ■ ▼. */
+export function SquareButton({
   label,
   disabled = false,
   onPress,
@@ -470,11 +371,11 @@ export function RoundButton({
       disabled={disabled}
       onPress={onPress}
       feedback="wash"
-      ringRadius={22}
+      ringRadius={10}
       style={{
         width: 44,
         height: 44,
-        borderRadius: 22,
+        borderRadius: 10,
         borderWidth: 1,
         borderColor: theme.colors.line2,
         alignItems: 'center',
@@ -483,6 +384,57 @@ export function RoundButton({
       }}
     >
       {children}
+    </Touchable>
+  );
+}
+
+/** An outline button with its icon, 44 tall (All off, All lights off). */
+export function DashButton({
+  icon: Icon,
+  label,
+  accessibilityLabel,
+  busy = false,
+  disabled = false,
+  onPress,
+  testID,
+}: {
+  icon: LucideIcon;
+  label: string;
+  accessibilityLabel?: string;
+  busy?: boolean;
+  disabled?: boolean;
+  onPress: () => void;
+  testID?: string;
+}) {
+  const theme = useTheme();
+  return (
+    <Touchable
+      accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel ?? label}
+      accessibilityState={{ busy, disabled }}
+      disabled={disabled}
+      onPress={onPress}
+      feedback="wash"
+      ringRadius={10}
+      style={{
+        minHeight: 44,
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'center',
+        gap: 7,
+        paddingHorizontal: 13,
+        borderRadius: 10,
+        borderWidth: 1,
+        borderColor: theme.colors.line2,
+        backgroundColor: theme.colors.sf,
+        opacity: disabled ? 0.5 : 1,
+      }}
+      testID={testID}
+    >
+      <Icon size={16} color={theme.colors.ink2} strokeWidth={1.75} />
+      <Text size={13.5} weight={600} numberOfLines={1}>
+        {label}
+      </Text>
     </Touchable>
   );
 }

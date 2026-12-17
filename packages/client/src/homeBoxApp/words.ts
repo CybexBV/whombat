@@ -4,7 +4,6 @@
  */
 import { clientTree } from '../i18n/catalog';
 import { HOME_BOX_APP_WORDS } from '../i18n/messages/homeBoxApp';
-import { HOME_MIGRATE_WORDS } from '../i18n/messages/homeMigrate';
 import { HOME_NOTIFY_WORDS } from '../i18n/messages/homeNotify';
 import { HOME_RECOVERY_WORDS } from '../i18n/messages/homeRecovery';
 
@@ -13,13 +12,6 @@ export function homeBoxAppWords(locale?: string | null) {
 }
 
 export type HomeBoxAppWords = ReturnType<typeof homeBoxAppWords>;
-
-/** The move from Home Assistant's words: the wizard, Shadow, Take over, the card on Home and the Settings rows. */
-export function homeMigrateWords(locale?: string | null) {
-  return clientTree(locale, HOME_MIGRATE_WORDS);
-}
-
-export type HomeMigrateWords = ReturnType<typeof homeMigrateWords>;
 
 /** Phone messages' words: the person's section in the Home box's Settings (Home API 2.8). */
 export function homeNotifyWords(locale?: string | null) {

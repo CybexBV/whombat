@@ -35,6 +35,8 @@ import {
   type PeerIdString,
 } from '@whombat/client/home-box-app';
 import type { HomeMigrateWhombat } from '@whombat/client/home-box-app/react';
+import type { ApplianceSession } from '@whombat/client/session';
+import type { WhombatPoolSnapshot } from '@whombat/client/unified';
 import type { WebSocketLike } from '@whombat/secure-channel';
 import { disableHomeWebPush } from './homeNotify';
 import { claimWarmWebHomeConnection, dropWarmWebHome } from './warmPool';
@@ -82,7 +84,10 @@ export interface HomeBoxHub {
   haWhombats(): readonly HomeMigrateWhombat[];
   /** Destinations for a question the person chooses to share with their private Chat. */
   assistantSources?(): readonly HaWhombatSource[];
-  /** Whether the app is still opening its session with a Whombat the person may own, so `haWhombats` may grow. */
+  /**
+   * Whether `haWhombats` may still grow: the app doesn't know the person's Whombats yet, or is still opening its
+   * session with one they may own (`haWhombatConnecting`).
+   */
   haLooking(): boolean;
   /** Opens the app's sessions with the person's own Whombats for a while, so the move can ask them. */
   holdWhombats(): void;
@@ -112,11 +117,28 @@ export interface HomeBoxHubOptions {
   whombats?: () => readonly HaWhombatSource[];
   /** Told when `whombats()` changes (a session opened or closed). */
   subscribeWhombats?: (listener: () => void) => () => void;
+  /** Whether the app knows the person's Whombats yet (false while it is still starting its sessions with them). */
+  whombatsKnown?: () => boolean;
   /** Opens the app's sessions with the person's own Whombats for a while. */
   holdWhombats?: () => void;
   /** Opens a WebSocket to a Home box's own address (`wss://<host>/<channel>`); the browser's own unless a test's. */
   ownAddressSocket?: (url: string) => WebSocketLike;
   now?: () => Date;
+}
+
+/**
+ * Whether the move may ask a Whombat in a moment, so it waits for it (`HaWhombatSource.connecting`): nobody said it is
+ * someone else's, and this tab is still opening its session with it, hasn't one open while the summary (maybe another
+ * tab's) says it is open, or doesn't know yet whose it is. `session` is this tab's own session with it, if any.
+ */
+export function haWhombatConnecting(
+  summary: Pick<WhombatPoolSnapshot, 'status' | 'viewerRole'>,
+  session: Pick<ApplianceSession, 'state'> | null,
+): boolean {
+  if (summary.viewerRole === 'member') return false;
+  const here = session?.state().status ?? null;
+  if (here === 'idle' || here === 'connecting' || summary.status === 'connecting') return true;
+  return summary.status === 'open' && (here !== 'open' || summary.viewerRole === null);
 }
 
 /** Interval between keepalive pings on idle browser Home sessions (stays well below relay idle timeouts). */
@@ -314,7 +336,8 @@ export function createHomeBoxHub(options: HomeBoxHubOptions): HomeBoxHub {
     openWhombat: (device, path) => options.openWhombat(device, path),
     haWhombats,
     assistantSources: () => (options.whombats?.() ?? []).filter((w) => w.owner || w.connecting),
-    haLooking: () => (options.whombats?.() ?? []).some((w) => w.connecting === true),
+    haLooking: () =>
+      options.whombatsKnown?.() === false || (options.whombats?.() ?? []).some((w) => w.connecting === true),
     holdWhombats: () => options.holdWhombats?.(),
   };
   return hub;

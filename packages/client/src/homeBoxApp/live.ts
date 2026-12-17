@@ -176,7 +176,6 @@ export function applyHomeLiveMessage(qc: QueryClient, message: HomeLiveMessage):
         if (part === 'dashboards' || part === 'people') readAgain(qc, 'dashboards');
         if (part === 'dashboards' || part === 'rooms' || part === 'devices' || part === 'scenes')
           readAgain(qc, 'dashboard');
-        if (part === 'dashboards') readAgain(qc, 'ha.dashboards');
         if (part === 'notify') for (const call of NOTIFY_CALLS) readAgain(qc, call);
         // An open alert (2.30): answered on another device, or the person no longer bound to it.
         if (part === 'notify' || part === 'you') readAgain(qc, 'notify.alert.open');

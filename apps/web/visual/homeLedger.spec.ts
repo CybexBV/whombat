@@ -1,12 +1,13 @@
 /**
  * The move's ledger (Home API 2.24) in fixture mode, light and dark, English and Dutch, at 1440×900 and at a phone's
- * width: where each thing stands switched to Home Assistant's automations one by one, the summary with its score and
- * stages, every row opened with its reasons, what it does, its proposed values and its next steps, the essential tasks
- * with the owner's choice saved and a task added, a changed automation accepted, and the groups. The design references
- * have no screen of their own for it, so its cards are measured against the closest screen there, Rooms and devices
- * (docs/design-handoff/home-migrate), as where each thing stands is; on a phone its parts sit two by two like the
- * references' phone tabs, every one in view. The parts, the rows, the owner's choices and the switch back to the things
- * of the house also work from the keyboard alone. Each screen is also written to `tmp/visual/home-ledger/` to look at.
+ * width: the Automations tab of What still needs Home Assistant, the home taken over, Home Assistant's automations one
+ * by one: the summary with its score and stages, every row opened with its reasons, what it does, its proposed values
+ * and its next steps, the essential tasks with the owner's choice saved and a task added, a changed automation
+ * accepted, and the groups. The design references have no screen of their own for it, so its cards are measured
+ * against the screen it sits in, What still needs Home Assistant (docs/design-handoff/home-migrate); on a phone its
+ * parts and the page's tabs sit two by two like the references' phone tabs, every one in view. The parts, the rows,
+ * the owner's choices and the tabs back to what still needs Home Assistant also work from the keyboard alone. Each
+ * screen is also written to `tmp/visual/home-ledger/` to look at.
  *
  * It needs the fixture world's Home box to answer `migration.ledger` for the shared Home box's owner, from the
  * contract's example home (`LEDGER_REFS` in `@whombat/home-api`).
@@ -23,7 +24,7 @@ const MIGRATE_MOCK = resolve(REPO_ROOT, 'docs/design-handoff/home-migrate/index.
 const BOX = '12D3KooWQ9bS5mVd4yTtKX3hZJvnU6b1mRk8pEwzFq2cN7oAxGhL';
 const MIGRATE = `/homebox/${BOX}/migrate`;
 const SHOTS = resolve(OUT, 'home-ledger');
-const PAGE = '[data-home-move-in="ledger"]';
+const PAGE = '[data-home-migrate-step="status"]';
 const LEDGER = '[data-home-ledger="ledger"]';
 const SUMMARY = '[data-home-ledger-summary]';
 const PHONE = 390;
@@ -99,11 +100,11 @@ async function openMock(page: Page, screen: string, theme: Theme) {
   await page.evaluate(() => document.fonts.ready);
 }
 
-/** The fixture app as the shared Home box's owner, with the move at Choose and the automations shown. */
+/** The fixture app as the shared Home box's owner, the home taken over, with the automations' tab open. */
 async function openLedger(page: Page, theme: Theme, lang: Lang, width = 1440) {
   await page.addInitScript(() => {
     localStorage.setItem('whombat:fixture-homeboxes', 'owner');
-    localStorage.setItem('whombat:fixture-home-migration', 'choose');
+    localStorage.setItem('whombat:fixture-home-migration', 'done');
     localStorage.setItem('whombat:fixture-home-dashboards', 'none');
   });
   await openApp(page, { path: `${MIGRATE}?status=true&ledger=true&lang=${lang}`, theme, width });
@@ -122,7 +123,7 @@ async function shot(page: Page, name: string, at?: string) {
   await page.screenshot({ path: resolve(SHOTS, `${name}.png`) });
 }
 
-/** Nothing on the page, the switch and the ledger included, is wider than the window. */
+/** Nothing on the page, its tabs and the ledger included, is wider than the window. */
 async function fitsWidth(page: Page, where: string) {
   const spill = await page.evaluate((root) => {
     const max = document.documentElement.clientWidth;
@@ -188,20 +189,24 @@ async function compatibilityNeverIndependent(page: Page, w: Words) {
   ).toContainText(w.via.compatibility);
 }
 
-/** Back to the things of the house and to the automations again, each by its visible label, as a pointer would. */
+/** A tab of What still needs Home Assistant itself, apart from the ledger's parts (whose first is also Automations). */
+const pageTab = (page: Page, w: Words, name: string) =>
+  page.getByRole('tablist', { name: w.views.label }).getByRole('tab', { name, exact: true });
+
+/** Back to what still needs Home Assistant and to the automations again, each by its tab, as a pointer would. */
 async function switchBothWays(page: Page, w: Words) {
-  const things = page.getByRole('radio', { name: w.views.things });
-  const automations = page.getByRole('radio', { name: w.views.automations });
-  await expect(automations).toBeChecked();
-  await page.locator('label', { has: things }).click();
-  await expect(page.locator('[data-home-move-in="status"]')).toBeVisible();
-  await expect(page.locator('[data-home-move-in-view="things"]')).toBeVisible();
-  await expect(things).toBeChecked();
+  const things = pageTab(page, w, w.views.things);
+  const automations = pageTab(page, w, w.views.automations);
+  await expect(automations).toHaveAttribute('aria-selected', 'true');
+  await things.click();
+  await expect(page.locator('[data-home-migrate-part="things"]')).toBeVisible();
+  await expect(page.locator('[data-home-migrate-still]')).toBeVisible();
+  await expect(things).toHaveAttribute('aria-selected', 'true');
   await expect(page.locator(LEDGER)).toHaveCount(0);
   await expect(page).not.toHaveURL(/ledger=true/);
-  await page.locator('label', { has: automations }).click();
+  await automations.click();
   await expect(page.locator(LEDGER)).toBeVisible();
-  await expect(automations).toBeChecked();
+  await expect(automations).toHaveAttribute('aria-selected', 'true');
   await expect(page).toHaveURL(/ledger=true/);
 }
 
@@ -212,9 +217,10 @@ for (const theme of THEMES) {
     test(`Home Assistant's automations one by one (${theme}, ${lang})`, async ({ page, context }) => {
       const w = wordsOf(lang);
       const rooms = await context.newPage();
-      await openMock(rooms, 'rooms', theme);
+      await openMock(rooms, 'status', theme);
       await openLedger(page, theme, lang);
-      await expect(page.locator('[data-home-move-in-view="automations"]')).toBeVisible();
+      await expect(page.locator('[data-home-migrate-part="automations"]')).toBeVisible();
+      await expect(pageTab(page, w, w.views.automations)).toHaveAttribute('aria-selected', 'true');
       await compare(rooms, page, [
         ['card', 'section.card', SUMMARY, SURFACE],
         ['card head', '.card .ch', `${SUMMARY} > div:first-child`, [...PAD, 'column-gap']],
@@ -286,10 +292,17 @@ for (const theme of THEMES) {
     test(`the ledger at a phone's width (${theme}, ${lang})`, async ({ page }) => {
       const w = wordsOf(lang);
       await openLedger(page, theme, lang, PHONE);
-      // Every part is there, in view and big enough to tap: none hidden, none scrolled away.
+      // Every part and every tab of the page is there, in view and big enough to tap: none hidden, none scrolled away.
       await expect(page.locator(LEDGER).getByRole('tab')).toHaveCount(4);
-      for (const name of [w.sections.originals, w.sections.tasks, w.sections.changes, w.sections.groups]) {
-        const t = tabOf(page, name);
+      const tabs = [w.sections.originals, w.sections.tasks, w.sections.changes, w.sections.groups].map(
+        (name) => ({
+          name,
+          t: tabOf(page, name),
+        }),
+      );
+      for (const name of [w.views.things, w.views.automations])
+        tabs.push({ name, t: pageTab(page, w, name) });
+      for (const { name, t } of tabs) {
         await expect(t).toBeVisible();
         const box = await t.boundingBox();
         expect(box, name).not.toBeNull();
@@ -394,16 +407,17 @@ for (const view of KEYBOARD) {
       '[data-home-ledger-saved]',
     );
 
-    // The arrows move the switch to the things of the house and back.
-    const automations = page.getByRole('radio', { name: w.views.automations });
-    const things = page.getByRole('radio', { name: w.views.things });
+    // The arrows move the page's tabs to what still needs Home Assistant and back.
+    const automations = pageTab(page, w, w.views.automations);
+    const things = pageTab(page, w, w.views.things);
     await automations.focus();
     await page.keyboard.press('ArrowLeft');
-    await expect(page.locator('[data-home-move-in="status"]')).toBeVisible();
-    await expect(things).toBeChecked();
-    await things.focus();
+    await expect(page.locator('[data-home-migrate-still]')).toBeVisible();
+    await expect(things).toBeFocused();
+    await expect(things).toHaveAttribute('aria-selected', 'true');
     await page.keyboard.press('ArrowRight');
     await expect(page.locator(LEDGER)).toBeVisible();
-    await expect(automations).toBeChecked();
+    await expect(automations).toBeFocused();
+    await expect(automations).toHaveAttribute('aria-selected', 'true');
   });
 }

@@ -1,19 +1,17 @@
 /**
  * A shared Home box's addresses (docs/decisions/home.md): `/homebox/<key>` (Home from Home API 2.13, Rooms below it),
- * `/homebox/<key>/<tab>` (Rooms at `rooms` from 2.13), Routines and Activity (2.13), a room's
- * and a device's page, an automation's page (`automations/<rule>`) and the switch-over from Home Assistant
- * (`automations/switch-over`), an incident alert opened from its notification (`alerts/<ref>`, from Home API 2.30),
- * Bring in, Set up Compare, People, its settings and the owner's handover rehearsal
- * under them (`settings/handover`), climate, water and charging (`workflows`, from Home API 2.33), optional help under Routines (`routines/help`, the saved routine at
- * `routines/help/routine`, a new one at `routines/help/new`), the move from Home Assistant
- * (`migrate`), the owner's channels and local MQTT and ESPHome devices (`channels`, from Home API 2.25), the wall
- * screen (`wall`) and the dashboards (`dashboards`, `dashboards/bring-in`, `dashboards/<id>` and
- * its editor at `dashboards/<id>/edit`, from Home API 2.14). They sit beside the Whombat's pages, not in
- * them: a Home box has a frame and a menu of its own, and anyone on it may open it, whatever their role on the Whombat
+ * `/homebox/<key>/<tab>` (Rooms at `rooms` from 2.13), Routines and Activity (2.13), a room's and a device's page, an
+ * automation's page (`automations/<rule>`), incident alerts, channels, workflows, Set up Compare, People, its settings and the owner's handover rehearsal
+ * under them (`settings/handover`), optional help under Routines (`routines/help`, the saved routine at
+ * `routines/help/routine`, a new one at `routines/help/new`), the move from Home Assistant (`migrate`, where the old
+ * `bring-in`, `dashboards/bring-in` and `automations/switch-over` lead), the wall screen (`wall`) and the dashboards
+ * (`dashboards`, `dashboards/<id>` and its editor at `dashboards/<id>/edit`, from Home API 2.14). They sit beside the
+ * Whombat's pages, not in them: a Home box has a frame and a menu of its own, and anyone on it may open it, whatever their role on the Whombat
  * that carries the session. The Home pages are Whombat Home's own screens, reading the Home box through its session.
  */
-import { type AnyRoute, createRoute, notFound, useSearch } from '@tanstack/react-router';
+import { type AnyRoute, createRoute, notFound, redirect, useSearch } from '@tanstack/react-router';
 import { HOME_TABS } from '@whombat/client/home-box/api';
+import { homeBoxPath } from '@whombat/client/home-box-app';
 import {
   HomeAlertScreen,
   HomeAssistanceScreen,
@@ -34,6 +32,7 @@ import { useSearchUpdate } from '../../app/routing/navigation';
 import type { HomeSearch, HomeView } from '../homeBox/homeParts';
 import { homeTabOf, validateHomeSearch } from '../homeBox/search';
 import { useHomeBurrow } from './context';
+import { moveSearchOf } from './HomeMigrateSearch';
 
 function HomeBoxPage({ view }: { view: HomeView }) {
   const burrow = useHomeBurrow();
@@ -189,36 +188,10 @@ export function homeBoxRoutes<P extends AnyRoute>(parent: () => P) {
     }),
   });
 
-  const moveFlags = [
-    'take',
-    'pick',
-    'sort',
-    'starts',
-    'status',
-    'bring',
-    'review',
-    'improve',
-    'restart',
-    'clear',
-    'ledger',
-    'entities',
-    'maintenance',
-  ] as const;
   const migrate = createRoute({
     getParentRoute: () => shell,
     path: 'migrate',
-    // `take`: straight to Take over's steps (Take over on Home's card or in Settings); `pick`: another Home Assistant.
-    // From Home API 2.22: `starts` the start screens, `status` where each thing stands, and from there `bring` and
-    // `review` (Bring in and its guesses again); `improve` Home's AI with Home Assistant's dashboards alone ticked.
-    // `restart` opens the confirmation. The URL alone never starts a new move. `clear` (2.23, the owner's) previews
-    // clearing the Home Assistant import; only its confirmation clears. `ledger` (2.24, with `status`) shows Home
-    // Assistant's automations one by one, `entities` (2.27, with `status`) its entries by what each needs, `maintenance`
-    // (2.35, with `status`) its maintenance jobs.
-    validateSearch: (search: Record<string, unknown>) => {
-      const out: Partial<Record<(typeof moveFlags)[number], true>> = {};
-      for (const key of moveFlags) if (search[key]) out[key] = true;
-      return out;
-    },
+    validateSearch: moveSearchOf,
     component: withScreens([HomeMigrateScreen], function HomeBoxMigrateRoute() {
       return <HomeMigrateScreen />;
     }),
@@ -233,12 +206,14 @@ export function homeBoxRoutes<P extends AnyRoute>(parent: () => P) {
     }),
   });
 
+  // Bring in is a step of Migrate from Home Assistant: an old link to it opens the move.
   const bringIn = createRoute({
     getParentRoute: () => shell,
     path: 'bring-in',
-    component: withScreens([HomeSectionScreen], function HomeBoxBringInRoute() {
-      return <HomeBoxPage view={{ kind: 'bringIn' }} />;
-    }),
+    beforeLoad: ({ params }) => {
+      const { box } = params as { box: string };
+      throw redirect({ href: homeBoxPath(box, '/migrate'), replace: true });
+    },
   });
 
   const discover = createRoute({
@@ -276,12 +251,14 @@ export function homeBoxRoutes<P extends AnyRoute>(parent: () => P) {
     }),
   });
 
+  // How Home looks is no step of the move any more: an old link to it opens the dashboards.
   const dashboardsBringIn = createRoute({
     getParentRoute: () => shell,
     path: 'dashboards/bring-in',
-    component: withScreens([HomeDashboardsScreen], function HomeBoxDashboardsBringInRoute() {
-      return <HomeDashboardsScreen view={{ kind: 'bringIn' }} />;
-    }),
+    beforeLoad: ({ params }) => {
+      const { box } = params as { box: string };
+      throw redirect({ href: homeBoxPath(box, '/dashboards'), replace: true });
+    },
   });
 
   const dashboard = createRoute({
@@ -334,13 +311,15 @@ export function homeBoxRoutes<P extends AnyRoute>(parent: () => P) {
     }),
   });
 
-  // The static path wins over `automations/$rule`, and a rule's id (`hr_…`) is never `switch-over`.
+  // The move takes Home Assistant's automations over: the old switch-over page's link opens it. The static path wins
+  // over `automations/$rule`, and a rule's id (`hr_…`) is never `switch-over`.
   const switchOver = createRoute({
     getParentRoute: () => shell,
     path: 'automations/switch-over',
-    component: withScreens([HomeSectionScreen], function HomeBoxSwitchOverRoute() {
-      return <HomeBoxPage view={{ kind: 'switchOver' }} />;
-    }),
+    beforeLoad: ({ params }) => {
+      const { box } = params as { box: string };
+      throw redirect({ href: homeBoxPath(box, '/migrate'), replace: true });
+    },
   });
 
   // A new automation's editor: a static path, so `new` is never taken for a rule's id.

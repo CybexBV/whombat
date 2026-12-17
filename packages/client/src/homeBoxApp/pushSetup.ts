@@ -42,7 +42,7 @@ import {
   homeSetupCheckedText,
   homeSetupExpiresText,
 } from './deviceChannels';
-import { homeMoveInWhen } from './moveIn';
+import { homeMoveInWhen } from './homeMove';
 import { fillWords } from './words';
 
 // The contract's shapes the screens draw, so an app needs no dependency of its own on the contract.

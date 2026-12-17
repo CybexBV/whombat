@@ -215,7 +215,9 @@ function FlowsCard({
           accessibilityRole="header"
           accessibilityLabel={[w.card.title, w.card.sub].join('. ')}
         >
-          <HomeCardHead icon={Workflow} title={w.card.title} sub={w.card.sub} />
+          <View importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
+            <HomeCardHead icon={Workflow} title={w.card.title} sub={w.card.sub} />
+          </View>
         </View>
         <View testID="home-flows-card">
           {!change ? <Quiet text={w.card.readOnly} /> : null}

@@ -77,7 +77,7 @@ import {
 } from './HomeAlarmSetupPartPlace';
 import { Pill, Tick } from './HomeChoices';
 import type { HomeBoxHere } from './here';
-import { MoveChip } from './migrateParts';
+import { MoveChip } from './moveParts';
 
 type O = { locale: string };
 

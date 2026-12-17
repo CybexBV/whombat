@@ -282,9 +282,12 @@ describe('What Bring in left with Home Assistant', () => {
     { catalogue: 1, at, total: 3, skipped: 0, ...tally, from: 2, gaps: [gap(2)], next: null },
   ] as ImportOperationGaps[];
 
-  it('pages through the calls Bring in left with Home Assistant on the switch-over', async () => {
+  it('pages through the calls Bring in left with Home Assistant on Automations', async () => {
     const user = userEvent.setup();
-    const page = open('owner', `${BASE}/automations/switch-over`, { gaps: pages });
+    const page = open('owner', `${BASE}/automations`, { gaps: pages });
+    const show = await waitForEl('[data-home-import-review]');
+    expect(page.sent('rules.operations')).toHaveLength(0);
+    await user.click(show);
     const card = await waitForEl('[data-home-import-gaps="ready"]');
     await waitFor(() => expect(card.querySelectorAll('[data-home-import-gap-rows] > li')).toHaveLength(2));
     await user.click(within(card).getByRole('button', { name: OW.gaps.more }));
@@ -295,7 +298,8 @@ describe('What Bring in left with Home Assistant', () => {
   });
 
   it('says when no Bring in kept a list', async () => {
-    open('owner', `${BASE}/automations/switch-over`, { gaps: null });
+    open('owner', `${BASE}/automations`, { gaps: null });
+    await userEvent.click(await waitForEl('[data-home-import-review]'));
     await waitForEl('[data-home-import-gaps="none"]');
   });
 });

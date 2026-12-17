@@ -1,9 +1,9 @@
 /**
- * The move's ledger on the phone (Home API 2.24, `migration.ledger`): Home Assistant's automations one by one, inside
- * what still needs Home Assistant. The versioned summary with the score of the fixed list and the one before it, then
+ * The move's ledger on the phone (Home API 2.24, `migration.ledger`): Home Assistant's automations one by one, a tab of
+ * What still needs Home Assistant. The versioned summary with the score of the fixed list and the one before it, then
  * four parts: every automation (filters, a page at a time, details read when opened), the household's essential tasks,
- * changed automations for the owner to accept, and the groups that move together. Next steps go back to the move's
- * own steps (`onAction`); nothing here switches a rule, a device or who runs the home. Owners choose only on their own
+ * changed automations for the owner to accept, and the groups that move together. Next steps open pages that exist
+ * today (`LedgerActs`); nothing here switches a rule, a device or who runs the home. Owners choose only on their own
  * routes, connected and with a list read in the last two minutes; everyone else reads.
  */
 import {
@@ -12,7 +12,6 @@ import {
   type HomeLedgerChange,
   type HomeLedgerFilter,
   type HomeLedgerNextView,
-  type HomeMoveInAction,
   homeLedgerAcceptChange,
   homeLedgerDetailView,
   homeLedgerEssentialChange,
@@ -59,8 +58,7 @@ import { ChevronDown, ChevronUp, History, ListChecks, RefreshCw, TriangleAlert }
 import { Button } from '../ui/primitives';
 import { Touchable } from '../ui/Touchable';
 import { Pill, Tick } from './HomeChoices';
-import type { MoveCtx } from './migrateFrame';
-import { MoveChip } from './migrateParts';
+import { MoveChip, type MoveCtx } from './moveParts';
 
 type Section = 'originals' | 'tasks' | 'changes' | 'groups';
 type Words = ReturnType<typeof homeLedgerWords>;
@@ -76,11 +74,52 @@ type Pages = {
   refetch: () => void;
 };
 
-/** Where a next step leads on the phone: the move's own steps (`onAction`), Sort it out, or a part of this page. */
+/**
+ * Where a row's next step leads on the phone, each to a page that exists today. A step whose page isn't given here is
+ * not offered: the person never gets a button that leads nowhere.
+ */
 export interface LedgerActs {
-  onAction: (a: HomeMoveInAction) => void;
-  /** Sort it out, where the AI move is a step of the move. */
-  onSort?: () => void;
+  /** Bring in again: Home reads Home Assistant again and adds what is new. */
+  bringIn?: () => void;
+  /** Brought in, with Home's guesses in place and Change beside each. */
+  guesses?: () => void;
+  /** Open the owner’s channel review for this Home box. */
+  channels?: () => void;
+  /** Add a device Home found on the network. */
+  addDevice?: () => void;
+  /** The Home box's routines, where one is built or checked. */
+  routines?: () => void;
+  /** Home's AI's suggestions, where What still needs Home Assistant shows them. */
+  suggestions?: () => void;
+}
+
+/** What pressing a next step does here, or null where it leads nowhere here (`show` opens a part of this page). */
+export function ledgerNextPress(
+  action: HomeLedgerNextView['action'],
+  acts: LedgerActs,
+  show: (section: 'tasks' | 'changes') => void,
+): (() => void) | null {
+  switch (action) {
+    case 'bring_in_again':
+      return acts.bringIn ?? null;
+    case 'review_guess':
+      return acts.guesses ?? null;
+    case 'bind_channel':
+      return acts.channels ?? null;
+    case 'add_device':
+      return acts.addDevice ?? null;
+    case 'build_routine':
+    case 'check_rule':
+      return acts.routines ?? null;
+    case 'review_suggestion':
+      return acts.suggestions ?? null;
+    case 'review_change':
+      return () => show('changes');
+    case 'choose_essential':
+      return () => show('tasks');
+    default:
+      return null;
+  }
 }
 
 /** The API a Home box speaks: from its open session, else as last known. */
@@ -177,28 +216,7 @@ function Body({
   const change = useHomeLedgerChange(here.app, here.box);
   const readOnly = homeLedgerReadOnlyText(access, o);
   const s = view.score;
-  const onNext = (n: HomeLedgerNextView) => {
-    switch (n.action) {
-      case 'bring_in_again':
-        return acts.onAction({ kind: 'bring_in' });
-      case 'review_guess':
-      case 'bind_channel':
-        return acts.onAction({ kind: 'review' });
-      case 'add_device':
-        return acts.onAction({ kind: 'connector' });
-      case 'build_routine':
-      case 'check_rule':
-        return acts.onAction({ kind: 'check' });
-      case 'review_suggestion':
-        return acts.onSort?.();
-      case 'review_change':
-        return setSection('changes');
-      case 'choose_essential':
-        return setSection('tasks');
-      default:
-        return undefined;
-    }
-  };
+  const onNext = (n: HomeLedgerNextView) => ledgerNextPress(n.action, acts, setSection);
   const onStage = (stage: LedgerStage) => {
     setFilter((f) => (f.stage === stage ? { ...f, stage: undefined } : { ...f, stage }));
     setSection('originals');
@@ -359,15 +377,7 @@ function Body({
         ))}
       </ScrollView>
       {section === 'originals' ? (
-        <Originals
-          ctx={ctx}
-          access={access}
-          filter={filter}
-          onFilter={setFilter}
-          onNext={onNext}
-          acts={acts}
-          lw={lw}
-        />
+        <Originals ctx={ctx} access={access} filter={filter} onFilter={setFilter} onNext={onNext} lw={lw} />
       ) : section === 'tasks' ? (
         <Tasks ctx={ctx} access={access} change={change} lw={lw} />
       ) : section === 'changes' ? (
@@ -465,15 +475,13 @@ function Originals({
   filter,
   onFilter,
   onNext,
-  acts,
   lw,
 }: {
   ctx: MoveCtx;
   access: Ledger;
   filter: HomeLedgerFilter;
   onFilter: (f: HomeLedgerFilter) => void;
-  onNext: (n: HomeLedgerNextView) => void;
-  acts: LedgerActs;
+  onNext: (n: HomeLedgerNextView) => (() => void) | null;
   lw: Words;
 }) {
   const { here, o } = ctx;
@@ -559,7 +567,6 @@ function Originals({
             open={opened === row.ref}
             onToggle={() => setOpened(opened === row.ref ? null : row.ref)}
             onNext={onNext}
-            acts={acts}
             lw={lw}
           />
         ))}
@@ -586,15 +593,14 @@ function Row({
   open,
   onToggle,
   onNext,
-  acts,
   lw,
 }: {
   ctx: MoveCtx;
   row: LedgerOriginal;
   open: boolean;
   onToggle: () => void;
-  onNext: (n: HomeLedgerNextView) => void;
-  acts: LedgerActs;
+  /** The press for a next step, or null where it leads nowhere here: then it isn't offered. */
+  onNext: (n: HomeLedgerNextView) => (() => void) | null;
   lw: Words;
 }) {
   const { here, o } = ctx;
@@ -604,6 +610,12 @@ function Row({
   const parts = detail.data?.original.ref === row.ref ? detail.data.parts : null;
   const r = useMemo(() => homeLedgerRowView(row, here.role, { ...o, parts }), [row, here.role, o, parts]);
   const d = useMemo(() => (detail.data ? homeLedgerDetailView(detail.data, o) : null), [detail.data, o]);
+  // A step that opens a page is offered only where that page is at hand; the owner's and the outside ones are words.
+  const next = r.next.flatMap((n): { n: HomeLedgerNextView; press: (() => void) | null }[] => {
+    if (n.kind !== 'open') return [{ n, press: null }];
+    const press = onNext(n);
+    return press ? [{ n, press }] : [];
+  });
   const Chevron = open ? ChevronUp : ChevronDown;
   const line = (text: string, key?: string, color = theme.colors.ink2) => (
     <Text key={key ?? text} size={13} lh={1.45} color={color}>
@@ -726,18 +738,16 @@ function Row({
               {d.bindingsMore ? line(d.bindingsMore, 'bindings-more', theme.colors.mut) : null}
             </>
           ) : null}
-          {r.next.length > 0 ? label(lw.row.next) : null}
+          {next.length > 0 ? label(lw.row.next) : null}
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 2 }}>
-            {r.next.map((n) =>
-              n.kind === 'open' ? (
-                n.action === 'review_suggestion' && !acts.onSort ? null : (
-                  <HomeSmallButton
-                    key={n.action}
-                    label={n.label}
-                    accessibilityLabel={`${n.label}: ${r.name}`}
-                    onPress={() => onNext(n)}
-                  />
-                )
+            {next.map(({ n, press }) =>
+              press ? (
+                <HomeSmallButton
+                  key={n.action}
+                  label={n.label}
+                  accessibilityLabel={`${n.label}: ${r.name}`}
+                  onPress={press}
+                />
               ) : (
                 <Text
                   key={n.action}

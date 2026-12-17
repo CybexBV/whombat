@@ -1,22 +1,20 @@
 /**
  * A shared Home box's automations and scenes on the web (Home API 2.1; the design in
- * docs/design-handoff/home-automations/): the Automations tab with its switch-over card, its groups and each
- * automation as a sentence with its last run, where it stands with Home Assistant and its switch; an automation's own
- * page; the switch-over page; a room's automations; and the Scenes card in a room and on Rooms. Everything here reads
- * the Home box over the person's own session (`useHomeBoxHere().app`), so a Whombat's own Home (Home API 1) never
- * shows any of it.
+ * docs/design-handoff/home-automations/): the Automations tab with the move's line while Home Assistant still runs
+ * some, its groups and each automation as a sentence with its last run, where it stands with Home Assistant and its
+ * switch; an automation's own page; a room's automations; and the Scenes card in a room and on Rooms. Everything here
+ * reads the Home box over the person's own session (`useHomeBoxHere().app`), so a Whombat's own Home (Home API 1)
+ * never shows any of it.
  */
 
 import { useQueries, useQuery } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
-import { BrandMark } from '@whombat/brand/react';
 import {
   type HomeBoxApi,
   type HomeRuleNames,
   type HomeRulePageRunView,
   type HomeRulesShow,
   type HomeRunMark,
-  type HomeSwitchOverView,
   type HomeViewOptions,
   homeRoomRulesCount,
   homeRuleCheckLine,
@@ -32,21 +30,18 @@ import {
   homeRuleSettingsLine,
   homeRulesClosing,
   homeRulesMayChange,
+  homeRulesMoveLine,
   homeRulesSpoken,
+  homeRulesStanding,
   homeRulesTabView,
   homeRulesWords,
   homeSceneLine,
-  homeSince,
-  homeSwitchOverCard,
-  homeSwitchOverView,
-  homeTakeOverView,
   NO_RULE_NAMES,
   type Overview,
 } from '@whombat/client/home-box';
 import { homeBoxQueryKey } from '@whombat/client/home-box/react';
 import {
   fillWords,
-  type HomeAppApi,
   homeAppError,
   homeBoxName,
   homeFlowsShown,
@@ -54,11 +49,11 @@ import {
   homeMoveAiSpoken,
   homeOperationReviewsMay,
   homeOperationReviewsSpoken,
+  homeOperationWords,
 } from '@whombat/client/home-box-app';
 import {
   type HomeRuleSwitching,
   type HomeRulesAll,
-  homeAppQueryKey,
   useHomeMoveAiHolding,
   useHomeRule,
   useHomeRuleDelete,
@@ -75,7 +70,6 @@ import {
   ChevronRight,
   CircleMinus,
   Clock,
-  Cloud,
   Info,
   Lock,
   type LucideIcon,
@@ -99,6 +93,7 @@ import { useToast } from '../../components/Toast';
 import { useWebI18n } from '../../i18n/provider';
 import { useLocaleWords } from '../../i18n/words';
 import { useHomeApi, useHomeBoxHere } from '../homeBoxApp/context';
+import { HomeMigrateRulesLine } from '../homeBoxApp/HomeMigrateParts';
 import { HomeAsk } from '../homeBoxApp/HomeQuestion';
 import c from './HomeControls.module.css';
 import { HomeFlowsArea } from './HomeFlows';
@@ -115,7 +110,7 @@ import { SceneEditorDialog } from './HomeRuleEditor';
 import { homeRuleReuseShown, RuleReuse } from './HomeRuleReuse';
 import x from './HomeRules.module.css';
 import styles from './HomeSection.module.css';
-import { CheckNeededHere, TakeOverChecks } from './HomeTakeOver';
+import { CheckNeededHere } from './HomeTakeOver';
 import t from './HomeTakeOver.module.css';
 import {
   HomeWorkshopArea,
@@ -133,15 +128,12 @@ import {
   HomeLink,
   homeRuleEditPath,
   homeRulePath,
-  homeSwitchOverPath,
   Problem,
   ShadowLine,
   Template,
   type Words,
 } from './homeParts';
 import { type HomeRulesHere, RulesContext, RulesDemandContext, useHomeRulesHere } from './homeRulesContext';
-
-type RulesWords = ReturnType<typeof homeRulesWords>;
 
 const NO_DEVICES: never[] = [];
 
@@ -177,7 +169,7 @@ function useHomeDeviceNames(api: HomeBoxApi, enabled: boolean) {
 
 /**
  * Holds what the automation screens share while a shared Home box's pages are open: every automation (so the groups,
- * the counts and the switch-over are whole), the names their lines use, the switch's waiting and refusals (so a switch
+ * the counts and the move's line are whole), the names their lines use, the switch's waiting and refusals (so a switch
  * still waits when the page changes) and the person's assistant, if they have one here.
  */
 export function HomeRulesProvider({
@@ -266,7 +258,7 @@ export function useHomeSectionNoteRules(): { stillInHa: boolean } | undefined {
   const r = useHomeRulesHere();
   if (!r) return undefined;
   const all = r.rules.data?.rules;
-  return { stillInHa: all ? homeSwitchOverView(all).counts.still > 0 : true };
+  return { stillInHa: all ? homeRulesStanding(all).counts.still > 0 : true };
 }
 
 /* Small parts ---------------------------------------------------------------------------------------------------- */
@@ -403,29 +395,14 @@ function RuleRow({ row, first }: { row: HomeRulesAll['rules'][number]; first: bo
 
 /* The tab -------------------------------------------------------------------------------------------------------- */
 
-/** The bar of the switch-over: Home runs, needs a look, Home Assistant still runs, off in both; its figures its label. */
-function SwitchOverBar({ view }: { view: HomeSwitchOverView }) {
-  const parts = [
-    ['taken', x.done],
-    ['look', x.look],
-    ['still', x.ha],
-    ['both', x.both],
-  ] as const;
-  return (
-    <div className={x.prog} role="img" aria-label={view.barLabel} data-home-switchover-bar="">
-      {parts.map(([key, cls]) =>
-        view.counts[key] ? <i key={key} className={cls} style={{ flex: view.counts[key] }} /> : null,
-      )}
-    </div>
-  );
-}
-
 export function AutomationsTab({ w }: { w: Words }) {
   const r = useHomeRulesHere();
   const here = useHomeBoxHere();
   const rw = useLocaleWords(homeRulesWords);
   const ew = useLocaleWords(homeRuleEditorWords);
   const fw = useLocaleWords(homeFlowsWords);
+  const ow = useLocaleWords(homeOperationWords);
+  const [importsOpen, setImportsOpen] = useState(false);
   const [find, setFind] = useState('');
   const [show, setShow] = useState<HomeRulesShow>('all');
   if (!r) return null;
@@ -433,7 +410,7 @@ export function AutomationsTab({ w }: { w: Words }) {
     return <Problem w={w} text={rw.tab.loadError} onRetry={() => void r.rules.refetch()} />;
   const all = r.rules.data?.rules;
   if (!all) return null;
-  const card = homeSwitchOverCard(all, r.o);
+  const move = homeRulesMoveLine(all, { ...r.o, role: r.role });
   const view = homeRulesTabView(all, { ...r.o, show, find, roomOrder: r.roomOrder });
   // Flows and Scripts show for this person exactly as their cards decide it; the way to them follows the same rule.
   const flows =
@@ -450,29 +427,7 @@ export function AutomationsTab({ w }: { w: Words }) {
   });
   return (
     <>
-      {card ? (
-        <Link
-          to={homeSwitchOverPath(r.base) as never}
-          className={cx(styles.card, x.sov)}
-          data-home-switchover-card=""
-        >
-          <span className={styles.ic} aria-hidden="true">
-            <Icon icon={ArrowLeftRight} size={18} />
-          </span>
-          <span className={x.sovText}>
-            <b>{rw.card.title}</b>
-            <small>
-              {card.line}
-              {card.look ? <span className={styles.warnText}> {card.look}</span> : null}
-            </small>
-            <SwitchOverBar view={homeSwitchOverView(all, r.o)} />
-          </span>
-          <span className={x.go}>
-            {rw.card.open}
-            <Icon icon={ChevronRight} size={16} />
-          </span>
-        </Link>
-      ) : null}
+      {move ? <HomeMigrateRulesLine base={r.base} view={move} /> : null}
       <div className={x.tools}>
         <label className={x.search}>
           <Icon icon={Search} size={16} />
@@ -551,6 +506,25 @@ export function AutomationsTab({ w }: { w: Words }) {
         <section id={FLOWS_ANCHOR} tabIndex={-1} aria-label={fw.card.jump} className={x.flowsPlace}>
           <HomeFlowsArea />
         </section>
+      ) : null}
+      {r.may && homeOperationReviewsHere(r) ? (
+        <>
+          <button
+            type="button"
+            className={cx(styles.btn, styles.ghost, ws.jump)}
+            data-home-import-review=""
+            aria-expanded={importsOpen}
+            onClick={() => setImportsOpen(!importsOpen)}
+          >
+            {ow.gaps.title}
+          </button>
+          {importsOpen ? (
+            <>
+              <ImportGapsCard r={r} />
+              <SwitchOverLighting r={r} />
+            </>
+          ) : null}
+        </>
       ) : null}
       <ShadowLine text={homeRulesClosing(r.role, null, r.home, r.o)} icon={Info} />
     </>
@@ -841,7 +815,7 @@ export function RulePage({ rule, w, banner }: { rule: string; w: Words; banner: 
             {checkLine ? (
               <p className={styles.shadow} data-home-rule-check="">
                 <Icon icon={Clock} size={18} />
-                <Link to={homeSwitchOverPath(r.base) as never} className={t.checkLink}>
+                <Link to={`${r.base}/migrate` as never} className={t.checkLink}>
                   {checkLine}
                 </Link>
               </p>
@@ -1050,185 +1024,6 @@ export function RulePage({ rule, w, banner }: { rule: string; w: Words; banner: 
         ) : null}
       </div>
     </>
-  );
-}
-
-/* The switch-over page ------------------------------------------------------------------------------------------- */
-
-const SECTION_ICONS: Record<HomeSwitchOverView['sections'][number]['section'], LucideIcon> = {
-  look: TriangleAlert,
-  still: Cloud,
-  taken: Check,
-  both: CircleMinus,
-};
-
-/** Whether Home Assistant answers the Home box now: an admin's read, so only owners and admins see it. */
-function HaAnswers({ app, rw, o }: { app: HomeAppApi; rw: RulesWords; o: HomeViewOptions }) {
-  const q = useQuery({
-    queryKey: homeAppQueryKey('homeAssistant'),
-    queryFn: () => app.call('homeAssistant', {}),
-    staleTime: 30_000,
-    retry: false,
-  });
-  const conn = q.data?.connection;
-  if (!conn) return null;
-  const ok = conn.state === 'ok';
-  return (
-    <span className={styles.live} data-home-ha-answers={ok ? 'yes' : 'no'}>
-      <span className={cx(styles.st, ok ? styles.stOk : styles.stWarn)} aria-hidden="true" />
-      {ok
-        ? rw.switchOver.answers
-        : fillWords(rw.switchOver.unreachable, { time: homeSince(conn.checked, o) })}
-    </span>
-  );
-}
-
-export function SwitchOverPage({ w, banner }: { w: Words; banner: ReactNode }) {
-  const r = useHomeRulesHere();
-  const rw = useLocaleWords(homeRulesWords);
-  if (!r) return null;
-  const all = r.rules.data?.rules;
-  // From 2.14 a rule takes over only once its check matched: those still checked come first, with their checks.
-  const take =
-    all && homeRuleChecksSpoken({ major: 2, minor: r.minor })
-      ? homeTakeOverView(all, { ...r.o, role: r.role })
-      : null;
-  const checking = take && take.rules.size > 0 ? take : null;
-  const rest = all && checking ? all.filter((row) => !checking.rules.has(row.rule)) : all;
-  const view = rest ? homeSwitchOverView(rest, { ...r.o, role: r.role, roomOrder: r.roomOrder }) : null;
-  const s = rw.switchOver;
-  return (
-    <div className={checking ? t.movePage : undefined}>
-      <BackLink target={{ kind: 'tab', tab: 'automations' }} label={rw.page.back} />
-      {checking ? (
-        <p className={t.kick}>
-          <BrandMark mark="homeassistant" size={14} />
-          {checking.kick}
-        </p>
-      ) : null}
-      <div className={styles.top}>
-        <h1 className={cx(styles.title, !checking && styles.titleSmall)}>
-          {checking ? checking.title : s.title}
-        </h1>
-      </div>
-      <p className={cx(styles.sub, checking && t.moveLead)}>
-        <span>{checking ? checking.lead : s.sub}</span>
-        {r.may ? <HaAnswers app={r.app} rw={rw} o={r.o} /> : null}
-      </p>
-      <div className={styles.body}>
-        {banner}
-        {r.rules.isError ? (
-          <Problem w={w} text={rw.tab.loadError} onRetry={() => void r.rules.refetch()} />
-        ) : view && view.total === 0 && !checking ? (
-          <section className={styles.card}>
-            <div className={styles.notice}>
-              <span>{s.none}</span>
-            </div>
-          </section>
-        ) : view ? (
-          <>
-            {checking ? <TakeOverChecks r={r} view={checking} /> : null}
-            {checking ? null : (
-              <section className={styles.card}>
-                <div className={x.sovTop}>
-                  <div>
-                    <div className={x.sovFigure}>
-                      {view.counts.taken}
-                      <small>{fillWords(s.of, { count: String(view.total) })}</small>
-                    </div>
-                    <div className={x.sovLabel}>{s.runBy}</div>
-                  </div>
-                  <div className={x.bar}>
-                    <SwitchOverBar view={view} />
-                    <div className={x.key} aria-hidden="true">
-                      <span>
-                        <i className={x.done} />
-                        {fillWords(s.keyTaken, { count: String(view.counts.taken) })}
-                      </span>
-                      <span>
-                        <i className={x.look} />
-                        {fillWords(s.keyLook, { count: String(view.counts.look) })}
-                      </span>
-                      <span>
-                        <i className={x.ha} />
-                        {fillWords(s.keyStill, { count: String(view.counts.still) })}
-                      </span>
-                      <span>
-                        <i className={x.both} />
-                        {fillWords(s.keyBoth, { count: String(view.counts.both) })}
-                      </span>
-                    </div>
-                  </div>
-                </div>
-              </section>
-            )}
-            <ShadowLine text={checking ? checking.foot : s.explain} icon={checking ? ArrowLeftRight : Info} />
-            {view.sections.map((sec) => (
-              <section key={sec.section} className={styles.card} data-home-switchover-section={sec.section}>
-                <CardHead
-                  icon={SECTION_ICONS[sec.section]}
-                  title={`${sec.title} · ${sec.rows.length}`}
-                  sub={sec.sub}
-                  warn={sec.section === 'look'}
-                />
-                {sec.groups.map((g) => (
-                  <div key={g.key} data-home-switchover-room={g.key}>
-                    <div className={x.sovRoom}>{g.title}</div>
-                    {g.rows.map((row) => {
-                      const pending = r.switching.pending.get(row.rule.rule) ?? null;
-                      const note = sec.section === 'look' ? homeRuleProblemNote(row.rule, r.o) : null;
-                      return (
-                        <div
-                          key={row.entity}
-                          className={cx(styles.lr, x.hrow)}
-                          data-home-switchover-row={row.entity}
-                        >
-                          <div className={styles.tx}>
-                            <b>{row.name}</b>
-                            <small>
-                              <span className={x.mono}>{row.entity}</span> · {row.state}
-                            </small>
-                            <p className={x.hv}>
-                              {s.homesVersion}{' '}
-                              <Link to={homeRulePath(r.base, row.rule.rule) as never}>{row.rule.name}</Link>.{' '}
-                              {row.rule.says}
-                            </p>
-                          </div>
-                          {row.action ? (
-                            <div className={x.act}>
-                              <button
-                                type="button"
-                                className={cx(styles.btn, styles.small, !row.action.on && styles.ghost)}
-                                disabled={pending !== null}
-                                aria-busy={pending !== null || undefined}
-                                onClick={() => void r.switching.set(row.rule.rule, row.action?.on ?? false)}
-                                data-home-switchover-act={row.action.on ? 'on' : 'off'}
-                              >
-                                {pending ? <i className={c.spin} aria-hidden="true" /> : null}
-                                {row.action.label}
-                              </button>
-                            </div>
-                          ) : null}
-                          {note ? (
-                            <p className={x.note}>
-                              <Icon icon={TriangleAlert} size={15} />
-                              <span>{note}</span>
-                            </p>
-                          ) : null}
-                        </div>
-                      );
-                    })}
-                  </div>
-                ))}
-              </section>
-            ))}
-            <ShadowLine text={s.notBrought} icon={Info} />
-            {r.may ? <ImportGapsCard r={r} /> : null}
-            {r.may ? <SwitchOverLighting r={r} /> : null}
-          </>
-        ) : null}
-      </div>
-    </div>
   );
 }
 

@@ -1,8 +1,9 @@
 /**
  * Online accounts and maintenance review harness (dev only, served by Vite at `/visual/homeOnlineMaintenance.html`).
  * Draws the owner's online accounts of Settings (`features/homeBoxApp/HomeOnlineAccounts.tsx`) and the maintenance
- * review of where the move stands (`HomeMaintenanceReview.tsx`) with the app's providers and styles, over a stand-in
- * Home box for Birch Row, an invented home: no provider, no account, no sign-in and no Home Assistant behind it.
+ * review, a tab of What still needs Home Assistant (`HomeMaintenanceReview.tsx`), in the move's page and tokens with
+ * the app's providers and styles, over a stand-in Home box for Birch Row, an invented home: no provider, no account,
+ * no sign-in and no Home Assistant behind it.
  *
  *   /visual/homeOnlineMaintenance.html?area=online&theme=dark&lang=nl
  *
@@ -13,13 +14,12 @@
  */
 import { QueryClientProvider } from '@tanstack/react-query';
 import { createMemoryHistory, createRootRoute, createRouter, RouterProvider } from '@tanstack/react-router';
-import {
-  type HomeAppApi,
-  type HomeRole,
-  type HomeRoute,
-  homeMigrateWords,
-  type MaintenanceRow,
-  type OnlineAccountRow,
+import type {
+  HomeAppApi,
+  HomeRole,
+  HomeRoute,
+  MaintenanceRow,
+  OnlineAccountRow,
 } from '@whombat/client/home-box-app';
 import { makeHomeBoxQueryClient } from '@whombat/client/home-box-app/react';
 import { StrictMode, useMemo, useState } from 'react';
@@ -333,10 +333,7 @@ function Area() {
         : { phase: 'closed', why: 'unreachable', since: new Date().toISOString(), retryAt: null },
     } as unknown as HomeBoxHere;
   }, [app]);
-  const ctx = useMemo(
-    () => ({ here, home: 'Birch Row', o, w: homeMigrateWords(tag), later: () => {} }),
-    [here, o, tag],
-  );
+  const ctx = useMemo(() => ({ here, o }), [here, o]);
   const online = area.startsWith('online') || area === 'older';
   return (
     <QueryClientProvider client={client}>
@@ -347,7 +344,7 @@ function Area() {
           </div>
         ) : null}
         {!online || area === 'older' ? (
-          <div className={migrate.page}>
+          <div className={`${migrate.page} ${migrate.tokens}`}>
             <MaintenanceReview ctx={ctx} />
           </div>
         ) : null}

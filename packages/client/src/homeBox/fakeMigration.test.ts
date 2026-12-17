@@ -190,6 +190,26 @@ describe('the made-up move from Home Assistant', () => {
     expect((await taking.read('migration')).state).toBe('taking_over');
   });
 
+  it('previews the same devices and rooms it found, and brings those counts in', async () => {
+    const w = world({ scenario: 'bring_in' });
+    const found = w.move.found();
+    const p = await w.read('import.preview', { from: { kind: 'home_assistant' } });
+    expect(p).toMatchObject({ devices: found.devices, rooms: found.rooms, adds: found.devices });
+    const both = await w.read('import.preview', {
+      from: { kind: 'zip', bytes: 22, sha256: 'a'.repeat(64), combineLive: true },
+    });
+    expect(both).toMatchObject({ devices: p.devices, rooms: p.rooms, makers: p.makers });
+    expect(p.makers.reduce((sum, maker) => sum + maker.devices, 0)).toBe(p.devices);
+    expect(p.makers.reduce((sum, maker) => sum + maker.values, 0)).toBe(p.values);
+    for (const maker of p.makers)
+      expect(maker.kinds.reduce((sum, kind) => sum + kind.count, 0)).toBe(maker.devices);
+    expect(await w.read('import.commit', { preview: p.preview })).toMatchObject({
+      added: found.devices,
+      rooms: found.rooms,
+    });
+    expect((await w.read('import.preview', { from: { kind: 'home_assistant' } })).adds).toBe(0);
+  });
+
   it('walks the wizard’s steps, and each step is idempotent', async () => {
     const w = world();
     await w.read(

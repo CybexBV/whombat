@@ -19,10 +19,10 @@ import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { useWebI18n } from '../../i18n/provider';
 import type { HomeBoxHere } from './context';
+import x from './HomeChannelRows.module.css';
 import c from './HomeChannelSetup.module.css';
 import m from './HomeMigrate.module.css';
 import { Chip } from './HomeMigrateBits';
-import x from './HomeMoveIn.module.css';
 
 /** What every part of the page is given. */
 export interface SetupCtx {
@@ -58,8 +58,8 @@ export function SetupGate({ ctx, setup, name }: { ctx: SetupCtx; setup: Setup; n
   if (setup.error)
     return (
       <section className={m.card} data-home-setup={name} data-home-setup-access="failed">
-        <div className={cx(m.lr, m.lrFirst)}>
-          <span className={cx(m.tx, m.problem)} role="alert">
+        <div className={cx(m.lr, m.first)}>
+          <span className={cx(m.tx, x.problem)} role="alert">
             {homeAppErrorText(setup.error, o)}
           </span>
           <button type="button" className={cx(m.btn, m.sm)} onClick={setup.readAgain}>
@@ -71,8 +71,9 @@ export function SetupGate({ ctx, setup, name }: { ctx: SetupCtx; setup: Setup; n
   if (setup.loading)
     return (
       <section className={m.card} data-home-setup={name} data-home-setup-access="loading">
-        <div className={cx(m.lr, m.lrFirst)}>
-          <Chip tone="plain" busy>
+        <div className={cx(m.lr, m.first)}>
+          <Chip tone="plain">
+            <span aria-hidden="true" className={m.spin} />
             {cw.access.loading}
           </Chip>
         </div>
@@ -81,7 +82,7 @@ export function SetupGate({ ctx, setup, name }: { ctx: SetupCtx; setup: Setup; n
   const why = access.view === 'older' ? 'older' : access.why;
   return (
     <section className={m.card} data-home-setup={name} data-home-setup-access={why}>
-      <div className={cx(m.lr, m.lrFirst)}>
+      <div className={cx(m.lr, m.first)}>
         <span className={m.tx} role="status">
           {homeSetupNoneText(access, o)}
         </span>
@@ -110,7 +111,7 @@ export function AccessNote({
   const { o, cw } = ctx;
   const readOnly = homeSetupReadOnlyText(access, o);
   return (
-    <div className={cx(m.rnote, c.accessNote, access.readOnly ? m.rnoteWarn : undefined)}>
+    <div className={cx(m.rnote, c.accessNote, access.readOnly ? m.warn : undefined)}>
       <Icon icon={History} size={15} />
       <span className={c.access}>
         {readOnly ? (
@@ -163,7 +164,8 @@ export function ListFoot({
   if (pages.loading)
     return (
       <div className={m.lr}>
-        <Chip tone="plain" busy>
+        <Chip tone="plain">
+          <span aria-hidden="true" className={m.spin} />
           {t('common.loading')}
         </Chip>
       </div>
@@ -172,7 +174,7 @@ export function ListFoot({
     <>
       {pages.error ? (
         <div className={m.lr}>
-          <span className={cx(m.tx, m.problem)} role="alert">
+          <span className={cx(m.tx, x.problem)} role="alert">
             {homeAppErrorText(pages.error, o)}
           </span>
           <button type="button" className={cx(m.btn, m.sm)} onClick={pages.refetch}>
@@ -257,7 +259,7 @@ export function PreviewPanel({
       </div>
       {children}
       {lapsed ? (
-        <p className={cx(m.rnote, m.rnoteWarn)} role="status" data-home-setup-lapsed={lapsed}>
+        <p className={cx(m.rnote, m.warn)} role="status" data-home-setup-lapsed={lapsed}>
           <Icon icon={TriangleAlert} size={15} />
           <span>{lapsed === 'expired' ? cw.preview.expired : cw.preview.moved}</span>
         </p>
@@ -295,7 +297,8 @@ export function PreviewPanel({
 export function Previewing({ ctx, className }: { ctx: SetupCtx; className?: string }) {
   return (
     <div className={cx(c.preview, className)} data-home-setup-previewing="">
-      <Chip tone="plain" busy>
+      <Chip tone="plain">
+        <span aria-hidden="true" className={m.spin} />
         {ctx.cw.preview.checking}
       </Chip>
     </div>
@@ -335,7 +338,7 @@ export function ChangeNote({
       );
     case 'lost':
       return (
-        <p className={cx(m.rnote, m.rnoteWarn, className)} role="alert" data-home-setup-lost="">
+        <p className={cx(m.rnote, m.warn, className)} role="alert" data-home-setup-lost="">
           <Icon icon={TriangleAlert} size={15} />
           <span className={c.grow}>{cw.outcome.lost}</span>
           <button type="button" className={cx(m.btn, m.sm)} onClick={onRetry} data-home-setup-try-again="">
@@ -345,21 +348,21 @@ export function ChangeNote({
       );
     case 'unknown':
       return (
-        <p className={cx(m.rnote, m.rnoteWarn, className)} role="alert" data-home-setup-unknown="">
+        <p className={cx(m.rnote, m.warn, className)} role="alert" data-home-setup-unknown="">
           <Icon icon={TriangleAlert} size={15} />
           <span>{cw.outcome.unknown}</span>
         </p>
       );
     case 'refused':
       return (
-        <p className={cx(m.rnote, m.rnoteWarn, className)} role="alert" data-home-setup-refused={flow.why}>
+        <p className={cx(m.rnote, m.warn, className)} role="alert" data-home-setup-refused={flow.why}>
           <Icon icon={TriangleAlert} size={15} />
           <span>{refused}</span>
         </p>
       );
     case 'failed':
       return (
-        <p className={cx(m.rnote, m.rnoteWarn, className)} role="alert" data-home-setup-failed={flow.at}>
+        <p className={cx(m.rnote, m.warn, className)} role="alert" data-home-setup-failed={flow.at}>
           <Icon icon={TriangleAlert} size={15} />
           <span>{flow.at === 'confirm' ? cw.outcome.failed : homeAppErrorText(flow.error, o)}</span>
         </p>

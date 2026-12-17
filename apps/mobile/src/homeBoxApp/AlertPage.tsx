@@ -27,7 +27,7 @@ import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
 import { Button } from '../ui/primitives';
 import { useHomeBoxScope } from './here';
-import { MoveChip } from './migrateParts';
+import { MoveChip } from './moveParts';
 
 /** Moves the page on when the answers close, so they go away on time. */
 function useClosingClock(closesInMs: number | null): number {

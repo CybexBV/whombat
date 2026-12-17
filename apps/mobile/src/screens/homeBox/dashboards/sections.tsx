@@ -1,94 +1,86 @@
 /**
- * A Home dashboard's sections in the phone app, each kind as the mock draws it at phone width: the greeting with the
- * mode chip, chips with All off, people, room tiles two a row (or rows), page rows, readings with today's line, lights with All
- * lights, every light on with All lights off, scenes, blinds ▲ ■ ▼, climate with its set point and modes, switches,
- * energy, the charger and a note. Controls send through the dashboard's tap hook and stay greyed while control is
- * paused. A page is drawn as rows (`dashRows`) for a list that draws only what is on screen: a page may list 96 lights.
- * While the home moves from Home Assistant (2.22) a light Home reaches only through it has its own card: how it goes,
- * its last reading (never a guess from a missing one), On and Off as two buttons and brightness where it may; it is
- * never part of All lights, so no room's tap sends a batch through Home Assistant.
+ * A Home dashboard's sections in the phone app, in Whombat Home's own look (docs/design-handoff/home-dashboards/,
+ * HOM-287): figures as a band of Home's tiles with All off above them at the right, people as compact rows, rooms as
+ * Rooms' room cards or rows, and the rest as a room page's cards of rows with each value and its control (a slider on
+ * its own line under its light, ▲ ■ ▼ for a blind, the set point under its thermostat). Controls send through the
+ * dashboard's tap hook and stay greyed while control is paused. A page is drawn as rows (`dashRows`) for a list that
+ * draws only what is on screen: a page may list 96 lights, so a lights card is a row for its head and a row per light.
  */
 
-import { useQuery } from '@tanstack/react-query';
 import { initialsFor, toneFor } from '@whombat/avatars';
-import type { HomeViewOptions } from '@whombat/client/home-box';
-import { homeDay } from '@whombat/client/home-box';
+import { type HomeViewOptions, homeBoxWords, homeDay } from '@whombat/client/home-box';
 import type { HomeBoxApi } from '@whombat/client/home-box/api';
-import { homeBoxQueryKey, useHomeDevice, useHomeEnergy } from '@whombat/client/home-box/react';
+import { useHomeDevice, useHomeEnergy, useHomeHistory } from '@whombat/client/home-box/react';
 import {
+  type DashAllOffView,
   type DashBlindView,
   type DashboardView,
-  type DashChipIcon,
-  type DashChipView,
   type DashClimateView,
   type DashLightView,
+  type DashRoomCardView,
   type DashSectionView,
-  dashAllLights,
+  type DashSwitchView,
+  type DashTileView,
   dashChargerView,
-  dashEnergyHours,
   dashEnergyView,
+  dashLightsOffNote,
   dashLightToggle,
+  dashSceneNote,
   type HomeAppApi,
   type HomeDashboardWords,
   homeModesSpoken,
   homeModesWords,
   homeModeView,
-  homeMoveInLight,
-  type PlaceMode,
 } from '@whombat/client/home-box-app';
 import {
   type DashAct,
   type DashPress,
-  type HomeMoveInTaps,
   useHomeDashboardSparks,
   useHomeMode,
   useHomeModeSet,
   useHomePresence,
 } from '@whombat/client/home-box-app/react';
-import Flame from 'lucide-react-native/icons/flame';
-import Snowflake from 'lucide-react-native/icons/snowflake';
+import List from 'lucide-react-native/icons/list';
 import { type ReactNode, useMemo } from 'react';
-import { Alert, View, type ViewStyle } from 'react-native';
+import { Alert, View } from 'react-native';
 import { HumanAvatar } from '../../../avatars/Avatars';
+import { type HomeChartLine, homeChartPlan } from '../../../data/homeSection';
+import { useMobileT } from '../../../i18n';
 import { Text } from '../../../theme/Text';
 import { useTheme } from '../../../theme/theme';
-import { tint } from '../../../ui/glanceColors';
 import {
-  BatteryMedium,
+  Blinds,
+  Car,
   ChevronDown,
   ChevronRight,
   ChevronUp,
   DoorOpen,
-  Droplet,
-  House,
+  FileText,
   Lightbulb,
-  type LucideIcon,
-  Luggage,
+  LightbulbOff,
   Minus,
-  Moon,
   Plug,
   Plus,
-  Power,
   Sparkles,
   Sun,
   Thermometer,
-  Wind,
-  Zap,
+  TriangleAlert,
+  Users,
 } from '../../../ui/icons';
 import { Touchable } from '../../../ui/Touchable';
-import { MoveInLightCard } from './moveInLight';
+import { hitSlopFor } from '../../../ui/touchTarget';
+import { HomeDayChart, HomeLegend, homeDayOf } from '../HomeChart';
+import { HomeCard, HomeCardHead, HomeHeading } from '../parts';
 import {
-  Aic,
-  DASH_ICONS,
-  DashCard,
-  DashDimmer,
-  DashLabel,
+  DashButton,
+  DashFacts,
   DashMenu,
   DashQuiet,
+  DashSlider,
   DashSparkLine,
   DashSwitch,
-  RoundButton,
-  useAccent,
+  DashTiles,
+  SquareButton,
 } from './parts';
 
 /** Everything a section needs besides its own view. */
@@ -106,141 +98,236 @@ export interface DashCtx {
   prefetch?: (page: string) => void;
   /** Control is paused or the Home box can't be reached: controls are greyed. */
   still: boolean;
-  /** The Home box speaks the familiar move-in (Home API 2.22): its lights reached through Home Assistant are drawn so. */
-  moveIn?: boolean;
-  /** The owner's routes of this page's taps while the home moves (`useHomeMoveInTaps`); null for anyone else. */
-  taps?: HomeMoveInTaps | null;
 }
 
-const CHIP_ICONS: Record<DashChipIcon, LucideIcon> = {
-  bolt: Zap,
-  light: Lightbulb,
-  wind: Wind,
-  thermometer: Thermometer,
-  drop: Droplet,
-  battery: BatteryMedium,
-  sun: Sun,
-  plug: Plug,
-  power: Power,
-};
-const MODE_ICONS: Record<PlaceMode, LucideIcon> = {
-  home: House,
-  away: DoorOpen,
-  night: Moon,
-  holiday: Luggage,
-};
-const CLIMATE_ICONS = { flame: Flame, snowflake: Snowflake, power: Power } as const;
+/** The space between a page's sections. */
+export const DASH_ROW_GAP = 16;
+
+type LightsSection = Extract<DashSectionView, { kind: 'lights' }>;
+type EverySection = Extract<DashSectionView, { kind: 'all_lights' }>;
 
 /**
- * A page as rows for a list: a section is one row, except that each light card of a lights section and of the lights
- * on now is a row of its own, so a long page draws only the cards on screen.
+ * A page as rows for a list: a section is one row, except that a lights card (a section's or the lights on now) is a
+ * row for its head and a row per light, so a long page draws only the lights on screen. `open`: the next row goes on
+ * with the same card, so no gap comes between them.
  */
 export type DashRow =
-  | { key: string; kind: 'section'; section: DashSectionView }
-  | { key: string; kind: 'lightsTop'; section: Extract<DashSectionView, { kind: 'lights' }> }
-  | { key: string; kind: 'everyTop'; section: Extract<DashSectionView, { kind: 'all_lights' }> }
-  | { key: string; kind: 'light'; light: DashLightView };
+  | { key: string; kind: 'section'; section: DashSectionView; open: false }
+  | { key: string; kind: 'lightsTop'; section: LightsSection; open: boolean }
+  | { key: string; kind: 'everyTop'; section: EverySection; open: boolean }
+  | {
+      key: string;
+      kind: 'light';
+      light: DashLightView;
+      /** Its room under its name (the lights on now, from all over the home). */
+      withRoom: boolean;
+      /** Straight under the card's head: no line above it. */
+      first: boolean;
+      open: boolean;
+    };
 
 export function dashRows(sections: readonly DashSectionView[]): DashRow[] {
   return sections.flatMap((section): DashRow[] => {
-    const lights = (list: readonly DashLightView[]) =>
-      list.map((light): DashRow => ({ key: `${section.key}:${light.key}`, kind: 'light', light }));
+    // The date line is drawn under the title, not among the sections.
+    if (section.kind === 'greeting') return [];
+    const lights = (list: readonly DashLightView[], withRoom: boolean, afterHead: boolean) =>
+      list.map(
+        (light, i): DashRow => ({
+          key: `${section.key}:${light.key}`,
+          kind: 'light',
+          light,
+          withRoom,
+          first: afterHead && i === 0,
+          open: i < list.length - 1,
+        }),
+      );
     if (section.kind === 'lights')
-      return [{ key: `${section.key}:top`, kind: 'lightsTop', section }, ...lights(section.lights)];
+      return [
+        { key: `${section.key}:top`, kind: 'lightsTop', section, open: section.lights.length > 0 },
+        ...lights(section.lights, false, !section.all),
+      ];
     if (section.kind === 'all_lights')
-      return [{ key: `${section.key}:top`, kind: 'everyTop', section }, ...lights(section.lights)];
-    return [{ key: section.key, kind: 'section', section }];
+      return [
+        { key: `${section.key}:top`, kind: 'everyTop', section, open: section.lights.length > 0 },
+        ...lights(section.lights, true, true),
+      ];
+    return [{ key: section.key, kind: 'section', section, open: false }];
   });
 }
 
-/** One row of a page, its parts 10 apart as the page has them. */
-export function DashRowView({ row, ctx }: { row: DashRow; ctx: DashCtx }) {
+/** A piece of a card drawn over several rows of the list: its top with the head, its rows, its bottom. */
+function CardPart({
+  top = false,
+  bottom = false,
+  children,
+}: {
+  top?: boolean;
+  bottom?: boolean;
+  children: ReactNode;
+}) {
+  const theme = useTheme();
+  const r = (on: boolean) => (on ? 16 : 0);
   return (
-    <View style={{ gap: 10 }}>
-      {row.kind === 'section' ? (
-        <Section section={row.section} ctx={ctx} />
-      ) : row.kind === 'lightsTop' ? (
-        <LightsTop section={row.section} ctx={ctx} />
-      ) : row.kind === 'everyTop' ? (
-        <EveryLightOn lights={row.section.lights} title={row.section.title} ctx={ctx} />
-      ) : (
-        <LightCard light={row.light} ctx={ctx} />
-      )}
+    <View
+      style={{
+        backgroundColor: theme.colors.sf,
+        borderColor: theme.colors.line,
+        borderLeftWidth: 1,
+        borderRightWidth: 1,
+        borderTopWidth: top ? 1 : 0,
+        borderBottomWidth: bottom ? 1 : 0,
+        borderTopLeftRadius: r(top),
+        borderTopRightRadius: r(top),
+        borderBottomLeftRadius: r(bottom),
+        borderBottomRightRadius: r(bottom),
+        overflow: 'hidden',
+      }}
+    >
+      {children}
     </View>
   );
 }
 
+/** One row of a page. */
+export function DashRowView({ row, ctx }: { row: DashRow; ctx: DashCtx }) {
+  switch (row.kind) {
+    case 'section':
+      return <Section section={row.section} ctx={ctx} />;
+    case 'lightsTop':
+      return (
+        <CardPart top bottom={!row.open}>
+          <LightsTop section={row.section} ctx={ctx} />
+        </CardPart>
+      );
+    case 'everyTop':
+      return (
+        <CardPart top bottom={!row.open}>
+          <EveryLightOnTop section={row.section} ctx={ctx} />
+        </CardPart>
+      );
+    case 'light':
+      return (
+        <CardPart bottom={!row.open}>
+          <LightRow light={row.light} withRoom={row.withRoom} first={row.first} ctx={ctx} />
+        </CardPart>
+      );
+  }
+}
+
+/** A page's sections without a list (a short page, a test). */
 export function DashSections({ sections, ctx }: { sections: readonly DashSectionView[]; ctx: DashCtx }) {
+  const rows = dashRows(sections);
   return (
-    <View style={{ gap: 10 }}>
-      {dashRows(sections).map((row) => (
-        <DashRowView key={row.key} row={row} ctx={ctx} />
+    <View>
+      {rows.map((row, i) => (
+        <View key={row.key} style={{ marginTop: i > 0 && !rows[i - 1]?.open ? DASH_ROW_GAP : 0 }}>
+          <DashRowView row={row} ctx={ctx} />
+        </View>
       ))}
     </View>
   );
 }
 
+/* Rows in cards ------------------------------------------------------------------------------------------------ */
+
 /**
- * An “All off” chip: it asks first with the count (a chip on a start page is easy to touch and may reach every light),
- * then switches its place's lights off. Busy while that runs; the page says what didn't go.
+ * A row with a value and its control, as a room page has them: the name (and a small line), the value in mono (and a
+ * small line under it), then a switch or ▲ ■ ▼; a slider or a set point goes on its own line under it.
  */
-function AllOffChip({
-  chip,
-  off,
-  ctx,
-  style,
+function DevRow({
+  name,
+  line,
+  value,
+  valueSub,
+  off = false,
+  ctl,
+  below,
+  first = false,
+  testID,
 }: {
-  chip: DashChipView;
-  off: NonNullable<DashChipView['off']>;
-  ctx: DashCtx;
-  style: ViewStyle;
+  name: string;
+  line?: string | null;
+  value?: string | null;
+  valueSub?: string | null;
+  off?: boolean;
+  ctl?: ReactNode;
+  below?: ReactNode;
+  first?: boolean;
+  testID?: string;
 }) {
   const theme = useTheme();
-  const busy = ctx.press?.key === off.press && ctx.press.state === 'sending';
   return (
-    <Touchable
-      accessibilityRole="button"
-      accessibilityLabel={chip.spoken}
-      accessibilityState={{ busy }}
-      disabled={busy || ctx.still}
-      onPress={() =>
-        Alert.alert(off.ask.title, off.ask.text, [
-          { text: off.ask.no, style: 'cancel' },
-          { text: off.ask.yes, onPress: () => ctx.act(off.press, { kind: 'lightsOff', where: off.where }) },
-        ])
-      }
-      feedback="wash"
-      ringRadius={12}
-      style={[style, (busy || ctx.still) && { opacity: 0.6 }]}
-      testID={`dash-lights-off-${off.press}`}
+    <View
+      style={{
+        minHeight: 56,
+        justifyContent: 'center',
+        gap: 4,
+        paddingVertical: 10,
+        paddingHorizontal: 16,
+        borderTopWidth: first ? 0 : 1,
+        borderTopColor: theme.colors.line,
+      }}
+      testID={testID}
     >
-      <Power size={15} color={theme.chart.chart2} strokeWidth={1.75} />
-      {chip.label ? (
-        // A floor's or a room's chip names its place under “All off”: a third of a phone is too narrow for both on one line.
-        <View style={{ flexShrink: 1, minWidth: 0 }}>
-          <Text size={13.5} weight={500} mono numberOfLines={1}>
-            {chip.figure}
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+        <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
+          <Text size={14.5} weight={600} lh={1.35}>
+            {name}
           </Text>
-          <Text
-            size={11.5}
-            color={theme.colors.mut}
-            numberOfLines={1}
-            testID={`dash-lights-off-place-${off.press}`}
-          >
-            {chip.label}
-          </Text>
+          {line ? (
+            <Text size={13} color={theme.colors.mut} numberOfLines={1}>
+              {line}
+            </Text>
+          ) : null}
         </View>
-      ) : (
-        <Text size={13.5} weight={500} mono numberOfLines={1}>
-          {chip.figure}
-        </Text>
-      )}
-    </Touchable>
+        {value ? (
+          <View style={{ alignItems: 'flex-end', flexShrink: 1, maxWidth: '50%' }}>
+            <Text
+              size={14}
+              weight={off ? 400 : 500}
+              mono
+              color={off ? theme.colors.mut : theme.colors.ink}
+              style={{ textAlign: 'right' }}
+            >
+              {value}
+            </Text>
+            {valueSub ? (
+              <Text size={12} color={theme.colors.mut} style={{ marginTop: 2, textAlign: 'right' }}>
+                {valueSub}
+              </Text>
+            ) : null}
+          </View>
+        ) : null}
+        {ctl ?? null}
+      </View>
+      {below ?? null}
+    </View>
   );
 }
 
-/** The spacers a short last row of chips takes, at most two. */
-const ROW_GAPS = ['gap-1', 'gap-2'] as const;
+/** A line in the warning's text colour with its triangle: what didn't go. */
+function WarnLine({ text, pad = false }: { text: string; pad?: boolean }) {
+  const theme = useTheme();
+  return (
+    <View
+      accessibilityLiveRegion="polite"
+      style={{
+        flexDirection: 'row',
+        alignItems: 'flex-start',
+        gap: 8,
+        paddingHorizontal: pad ? 16 : 0,
+        paddingBottom: pad ? 12 : 0,
+      }}
+    >
+      <View style={{ marginTop: 2 }}>
+        <TriangleAlert size={15} color={theme.colors.warnText} strokeWidth={1.75} />
+      </View>
+      <Text size={13} lh={1.45} color={theme.colors.warnText} style={{ flex: 1 }}>
+        {text}
+      </Text>
+    </View>
+  );
+}
 
 /** A pressable that opens a page, or plain content when it has none. */
 function PageTap({
@@ -269,7 +356,6 @@ function PageTap({
       onPressIn={() => ctx.prefetch?.(page)}
       onPress={() => ctx.open(page)}
       feedback="wash"
-      ringRadius={16}
       style={style}
     >
       {children}
@@ -277,300 +363,106 @@ function PageTap({
   );
 }
 
+/* The sections ------------------------------------------------------------------------------------------------- */
+
 function Section({ section, ctx }: { section: DashSectionView; ctx: DashCtx }) {
   const theme = useTheme();
-  const lit = theme.chart.chart2;
   const { w } = ctx;
-  const label = (fallback: string | null, right?: string | null) => {
-    const title = section.title ?? fallback;
-    return title ? <DashLabel right={right ?? null}>{title}</DashLabel> : null;
-  };
   switch (section.kind) {
     case 'greeting':
-      return <Greeting hello={section.hello} when={section.when} mode={section.mode} ctx={ctx} />;
-    case 'chips': {
-      const chipStyle = (lit_: boolean) => ({
-        flex: 1,
-        minHeight: 44,
-        flexDirection: 'row' as const,
-        alignItems: 'center' as const,
-        justifyContent: 'center' as const,
-        gap: 6,
-        paddingHorizontal: 8,
-        borderRadius: 12,
-        borderWidth: 1,
-        borderColor: lit_ ? tint(lit, 0.45) : theme.colors.line,
-        backgroundColor: lit_ ? tint(lit, 0.08) : theme.colors.sf,
-      });
-      // Three to a row, as the mock has them; a short last row keeps the same widths.
-      const rows: (typeof section.chips)[] = [];
-      for (let i = 0; i < section.chips.length; i += 3) rows.push(section.chips.slice(i, i + 3));
-      return (
-        <>
-          {label(null)}
-          {rows.map((row) => (
-            <View key={row.map((c) => c.key).join(' ')} style={{ flexDirection: 'row', gap: 8 }}>
-              {row.map((c) =>
-                c.off ? (
-                  <AllOffChip key={c.key} chip={c} off={c.off} ctx={ctx} style={chipStyle(false)} />
-                ) : (
-                  <PageTap key={c.key} ctx={ctx} page={c.page} label={c.spoken} style={chipStyle(c.lit)}>
-                    {(() => {
-                      const Icon = CHIP_ICONS[c.icon];
-                      return (
-                        <Icon
-                          size={15}
-                          color={c.lit ? lit : c.icon === 'bolt' ? theme.chart.chart1 : theme.colors.ink2}
-                          strokeWidth={1.75}
-                        />
-                      );
-                    })()}
-                    <Text size={13.5} weight={500} mono numberOfLines={1}>
-                      {c.unit ? `${c.figure} ${c.unit}` : c.figure}
-                    </Text>
-                  </PageTap>
-                ),
-              )}
-              {/* A short last row keeps its chips a third wide, as the rows above: its spacers take a chip's padding
-                  and border too, which a chip keeps whatever its share of the row. */}
-              {rows.length > 1
-                ? ROW_GAPS.slice(0, 3 - row.length).map((gap) => (
-                    <View
-                      key={gap}
-                      style={{ flex: 1, paddingHorizontal: 8, borderWidth: 1, borderColor: 'transparent' }}
-                    />
-                  ))
-                : null}
-            </View>
-          ))}
-        </>
-      );
-    }
+    case 'lights':
+    case 'all_lights':
+      // The date line is drawn under the title; lights are rows of their own (`dashRows`).
+      return null;
+    case 'chips':
+      return <Figures section={section} ctx={ctx} />;
     case 'people':
       return <People ctx={ctx} title={section.title} />;
     case 'rooms':
       return (
-        <>
-          {label(null)}
+        <View style={{ gap: 10 }}>
+          {section.title ? <HomeHeading title={section.title} count={section.count} /> : null}
           {section.style === 'tiles' ? (
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
-              {section.tiles.map((t) => (
-                <PageTap
-                  key={t.room}
-                  ctx={ctx}
-                  page={t.page}
-                  label={t.spoken}
-                  style={{
-                    // Two to a row down to a 320 px phone: a basis that leaves room for the gap, grown to fill the row.
-                    width: '40%',
-                    flexGrow: 1,
-                    maxWidth: '50%',
-                    padding: 14,
-                    gap: 6,
-                    borderRadius: 16,
-                    borderWidth: 1,
-                    borderColor: t.lit ? tint(lit, 0.45) : theme.colors.line,
-                    backgroundColor: t.lit ? tint(lit, 0.08) : theme.colors.sf,
-                  }}
-                >
-                  <View style={{ flexDirection: 'row', alignItems: 'flex-start' }}>
-                    <Aic icon={DASH_ICONS[t.icon]} size={32} off={!t.lit} color={t.lit ? lit : undefined} />
-                    {t.lightsOn > 0 ? (
-                      <View
-                        style={{
-                          marginLeft: 'auto',
-                          flexDirection: 'row',
-                          alignItems: 'center',
-                          gap: 3,
-                          paddingHorizontal: 8,
-                          height: 24,
-                          borderRadius: 12,
-                          backgroundColor: tint(lit, 0.14),
-                        }}
-                      >
-                        <Lightbulb size={13} color={lit} strokeWidth={1.75} />
-                        <Text size={12.5} weight={600} color={lit}>
-                          {String(t.lightsOn)}
-                        </Text>
-                      </View>
-                    ) : null}
-                  </View>
-                  <Text size={15} weight={600} numberOfLines={1} style={{ marginTop: 10 }}>
-                    {t.name}
-                  </Text>
-                  {(t.temperature ?? t.humidity) ? (
-                    <Text size={17} weight={600} mono>
-                      {(t.temperature ?? t.humidity)?.figure}
-                      <Text size={11} mono color={theme.colors.mut}>
-                        {(t.temperature ?? t.humidity)?.unit ?? ''}
-                        {t.temperature && t.humidity ? ` · ${t.humidity.text}` : ''}
-                      </Text>
-                    </Text>
-                  ) : null}
-                  {t.status ? (
-                    <Text size={12.5} color={theme.colors.mut} numberOfLines={1}>
-                      {t.status}
-                    </Text>
-                  ) : null}
-                </PageTap>
-              ))}
-            </View>
+            section.rooms.map((r) => <RoomCard key={r.room} room={r} ctx={ctx} />)
           ) : (
-            <DashCard>
-              {section.tiles.map((t, i) => (
-                <PageRow
-                  key={t.room}
-                  ctx={ctx}
-                  page={t.page}
-                  first={i === 0}
-                  icon={DASH_ICONS[t.icon]}
-                  title={t.name}
-                  status={t.lit ? w.rooms.lightsOn(t.lightsOn) : (t.temperature?.text ?? t.status)}
-                  lit={t.lit}
-                  label={t.spoken}
-                />
+            <HomeCard>
+              {section.rooms.map((r, i) => (
+                <RoomRow key={r.room} room={r} first={i === 0} ctx={ctx} />
               ))}
-            </DashCard>
+            </HomeCard>
           )}
-        </>
+        </View>
       );
     case 'pages':
       return (
-        <>
-          {label(null)}
-          <DashCard>
-            {section.rows.map((r, i) => (
-              <PageRow
-                key={r.page}
-                ctx={ctx}
-                page={r.page}
-                first={i === 0}
-                icon={DASH_ICONS[r.icon]}
-                title={r.title}
-                status={r.status}
-                lit={r.lit}
-              />
-            ))}
-          </DashCard>
-        </>
+        <HomeCard>
+          {section.title ? <HomeCardHead icon={List} title={section.title} /> : null}
+          {section.rows.map((r, i) => (
+            <PageTap
+              key={r.page}
+              ctx={ctx}
+              page={r.page}
+              label={[r.title, r.status].filter(Boolean).join(', ')}
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 12,
+                minHeight: 56,
+                paddingVertical: 10,
+                paddingHorizontal: 16,
+                borderTopWidth: i === 0 ? 0 : 1,
+                borderTopColor: theme.colors.line,
+              }}
+            >
+              <Text size={14.5} weight={600} numberOfLines={1} style={{ flex: 1 }}>
+                {r.title}
+              </Text>
+              {r.status ? (
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5, flexShrink: 1 }}>
+                  {r.lit ? <Lightbulb size={15} color={theme.chart.chart2} strokeWidth={1.75} /> : null}
+                  <Text size={14} weight={500} mono numberOfLines={1}>
+                    {r.status}
+                  </Text>
+                </View>
+              ) : null}
+              <ChevronRight size={16} color={theme.colors.mut} />
+            </PageTap>
+          ))}
+        </HomeCard>
       );
     case 'readings':
       return (
-        <>
-          {label(w.room.readings)}
+        <View style={{ gap: 10 }}>
+          {section.title ? <HomeHeading title={section.title} /> : null}
           <Readings items={section.items} ctx={ctx} />
-        </>
+        </View>
       );
-    case 'lights':
-    case 'all_lights':
-      // Drawn as rows of their own (`dashRows`).
-      return null;
     case 'scenes':
-      return (
-        <>
-          {label(null)}
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-            {section.scenes.map((x) => {
-              const key = `scene:${x.scene}`;
-              // Lit once it is all set; one that went partly says so in its note instead.
-              const done = ctx.press?.key === key && ctx.press.state === 'done' && !ctx.press.scene;
-              return (
-                <Touchable
-                  key={x.scene}
-                  accessibilityLabel={x.name}
-                  accessibilityState={{ busy: ctx.press?.key === key && ctx.press.state === 'sending' }}
-                  disabled={ctx.still}
-                  onPress={() => ctx.act(key, { kind: 'scene', scene: x.scene, name: x.name })}
-                  feedback="wash"
-                  ringRadius={14}
-                  style={{
-                    width: '28%',
-                    flexGrow: 1,
-                    minHeight: 62,
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    gap: 6,
-                    borderRadius: 14,
-                    borderWidth: 1,
-                    borderColor: done ? tint(lit, 0.45) : theme.colors.line,
-                    backgroundColor: done ? tint(lit, 0.08) : theme.colors.sf,
-                    opacity: ctx.still ? 0.5 : 1,
-                  }}
-                >
-                  <Sparkles size={18} color={done ? lit : theme.colors.ink2} strokeWidth={1.75} />
-                  <Text size={13} weight={600} numberOfLines={1}>
-                    {x.name}
-                  </Text>
-                </Touchable>
-              );
-            })}
-          </View>
-        </>
-      );
+      return <Scenes section={section} ctx={ctx} />;
     case 'blinds':
       return (
-        <>
-          {label(w.room.blinds)}
-          {section.blinds.map((b) => (
-            <Blind key={b.key} blind={b} ctx={ctx} />
+        <HomeCard>
+          <HomeCardHead icon={Blinds} title={section.title ?? w.room.blinds} sub={section.sub} />
+          {section.blinds.map((b, i) => (
+            <Blind key={b.key} blind={b} first={i === 0} ctx={ctx} />
           ))}
-        </>
+        </HomeCard>
       );
     case 'climate':
       return (
-        <>
-          {label(w.room.climate)}
+        <HomeCard>
+          <HomeCardHead icon={Thermometer} title={section.title ?? w.room.climate} />
           <Climate climate={section.climate} sectionKey={section.key} ctx={ctx} />
-        </>
+        </HomeCard>
       );
     case 'switches':
       return (
-        <>
-          {label(null)}
-          {section.items.map((it) => {
-            const color =
-              it.tone === 'ok'
-                ? theme.colors.okText
-                : it.tone === 'warn'
-                  ? theme.colors.warnText
-                  : theme.colors.mut;
-            return (
-              <DashCard key={it.key}>
-                <View
-                  style={{ flexDirection: 'row', alignItems: 'center', gap: 12, padding: 12, minHeight: 64 }}
-                >
-                  <Aic
-                    icon={DASH_ICONS[it.icon]}
-                    size={36}
-                    off={it.tone === 'quiet'}
-                    color={
-                      it.tone === 'ok' ? theme.colors.ok : it.tone === 'warn' ? theme.colors.warn : undefined
-                    }
-                  />
-                  <View style={{ flex: 1, minWidth: 0 }}>
-                    <Text size={15} weight={600} numberOfLines={1}>
-                      {it.name}
-                    </Text>
-                    <Text size={13} color={color}>
-                      {it.state}
-                    </Text>
-                  </View>
-                  {it.control ? (
-                    <DashSwitch
-                      on={it.control.on}
-                      label={it.name}
-                      disabled={ctx.still}
-                      onChange={(next) =>
-                        it.control &&
-                        ctx.act(it.key, { kind: 'control', target: it.control.target, value: next })
-                      }
-                    />
-                  ) : null}
-                </View>
-              </DashCard>
-            );
-          })}
-        </>
+        <HomeCard>
+          {section.title ? <HomeCardHead icon={DoorOpen} title={section.title} /> : null}
+          {section.items.map((it, i) => (
+            <SwitchRow key={it.key} item={it} first={i === 0} ctx={ctx} />
+          ))}
+        </HomeCard>
       );
     case 'energy':
       return <EnergySection title={section.title} ctx={ctx} />;
@@ -578,94 +470,132 @@ function Section({ section, ctx }: { section: DashSectionView; ctx: DashCtx }) {
       return <ChargerSection title={section.title} ctx={ctx} />;
     case 'note':
       return (
-        <>
-          {label(null)}
-          <DashCard style={{ padding: 16 }}>
-            <Text size={14.5} lh={1.5} color={theme.colors.ink2}>
-              {section.text}
-            </Text>
-          </DashCard>
-        </>
+        <HomeCard>
+          {section.title ? <HomeCardHead icon={FileText} title={section.title} /> : null}
+          <Text
+            size={14.5}
+            lh={1.5}
+            color={theme.colors.ink2}
+            style={{ paddingHorizontal: 16, paddingTop: section.title ? 0 : 14, paddingBottom: 16 }}
+          >
+            {section.text}
+          </Text>
+        </HomeCard>
       );
   }
 }
 
-function PageRow({
-  ctx,
-  page,
-  first,
-  icon,
-  title,
-  status,
-  lit,
-  label,
-}: {
-  ctx: DashCtx;
-  page: string | null;
-  first: boolean;
-  icon: LucideIcon;
-  title: string;
-  status: string | null;
-  lit: boolean;
-  label?: string;
-}) {
-  const theme = useTheme();
+/* Figures and All off ------------------------------------------------------------------------------------------ */
+
+/** A band of figures, with its title and All off above it at the right. */
+function Figures({ section, ctx }: { section: Extract<DashSectionView, { kind: 'chips' }>; ctx: DashCtx }) {
   return (
-    <PageTap
-      ctx={ctx}
-      page={page}
-      {...(label !== undefined && { label })}
-      style={{
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 12,
-        minHeight: 56,
-        paddingHorizontal: 14,
-        borderTopWidth: first ? 0 : 1,
-        borderTopColor: theme.colors.line,
-      }}
-    >
-      <Aic icon={icon} size={34} off />
-      <Text size={15} weight={600} numberOfLines={1} style={{ flex: 1 }}>
-        {title}
-      </Text>
-      {status ? (
-        <Text size={13.5} color={lit ? theme.chart.chart2 : theme.colors.mut} numberOfLines={1}>
-          {status}
-        </Text>
+    <View style={{ gap: 10 }}>
+      {section.title || section.offs.length > 0 ? (
+        <View
+          style={{
+            flexDirection: 'row',
+            flexWrap: 'wrap',
+            alignItems: 'center',
+            justifyContent: 'flex-end',
+            gap: 8,
+          }}
+        >
+          {section.title ? (
+            <View style={{ flexGrow: 1, flexShrink: 1 }}>
+              <HomeHeading title={section.title} />
+            </View>
+          ) : null}
+          {section.offs.map((off) => (
+            <AllOff key={off.key} off={off} ctx={ctx} />
+          ))}
+        </View>
       ) : null}
-      {page ? <ChevronRight size={16} color={theme.colors.mut} /> : null}
-    </PageTap>
-  );
-}
-
-/* The greeting and the mode chip ------------------------------------------------------------------------------- */
-
-function Greeting({ hello, when, mode, ctx }: { hello: string; when: string; mode: boolean; ctx: DashCtx }) {
-  const theme = useTheme();
-  return (
-    <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 12, marginBottom: 4 }}>
-      <View style={{ flex: 1, minWidth: 0 }}>
-        <Text size={28} weight={700} tracking={-0.02} accessibilityRole="header">
-          {hello}
-        </Text>
-        <Text size={14} lh={1.4} color={theme.colors.mut} style={{ marginTop: 4 }}>
-          {when}
-        </Text>
-      </View>
-      {mode ? <ModeChip ctx={ctx} /> : null}
+      {section.tiles.length > 0 ? <DashTiles tiles={section.tiles} onOpen={ctx.open} /> : null}
     </View>
   );
 }
 
-function ModeChip({ ctx }: { ctx: DashCtx }) {
+/**
+ * All off: an outline button that asks first with the count (it may reach every light in the home), then switches its
+ * place's lights off. Busy while that runs; the lights that didn't go are named beside it.
+ */
+function AllOff({ off, ctx }: { off: DashAllOffView; ctx: DashCtx }) {
+  const theme = useTheme();
+  const press = ctx.press?.key === off.off.press ? ctx.press : null;
+  const busy = press?.state === 'sending';
+  const failed =
+    press?.state === 'done' && press.lightsOff ? dashLightsOffNote(press.lightsOff, ctx.o) : null;
+  const ask = off.off.ask;
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flexShrink: 1 }}>
+      <DashButton
+        icon={LightbulbOff}
+        label={off.label}
+        accessibilityLabel={off.spoken}
+        busy={busy}
+        disabled={busy || ctx.still}
+        onPress={() =>
+          Alert.alert(ask.title, ask.text, [
+            { text: ask.no, style: 'cancel' },
+            {
+              text: ask.yes,
+              onPress: () => ctx.act(off.off.press, { kind: 'lightsOff', where: off.off.where }),
+            },
+          ])
+        }
+        testID={`dash-lights-off-${off.off.press}`}
+      />
+      {failed ? (
+        <Text
+          size={13}
+          lh={1.4}
+          color={theme.colors.warnText}
+          accessibilityLiveRegion="polite"
+          style={{ flexShrink: 1 }}
+        >
+          {failed}
+        </Text>
+      ) : null}
+    </View>
+  );
+}
+
+/* The date line and the mode ----------------------------------------------------------------------------------- */
+
+/** The quiet line under the dashboard's name: the date, outside and wind; then the mode, which opens its menu. */
+export function DashDateLine({
+  section,
+  ctx,
+}: {
+  section: Extract<DashSectionView, { kind: 'greeting' }>;
+  ctx: Pick<DashCtx, 'app' | 'o' | 'w'>;
+}) {
+  const theme = useTheme();
+  return (
+    <View>
+      {section.parts.length > 0 ? (
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: 14 }} testID="dash-date">
+          {section.parts.map((p) => (
+            <Text key={p} size={14} lh={1.45} color={theme.colors.mut}>
+              {p}
+            </Text>
+          ))}
+        </View>
+      ) : null}
+      {section.mode ? <ModeButton ctx={ctx} /> : null}
+    </View>
+  );
+}
+
+/** “Mode: Home ⌄”: Home's mode as a quiet button that opens the mode menu; nothing on a Home box without modes. */
+function ModeButton({ ctx }: { ctx: Pick<DashCtx, 'app' | 'o' | 'w'> }) {
   const theme = useTheme();
   const spoken = homeModesSpoken({ major: 2, minor: 14 });
   const mode = useHomeMode(ctx.app, spoken);
   const set = useHomeModeSet(ctx.app);
   if (!mode.data) return null;
   const view = homeModeView(mode.data, { ...ctx.o, person: null });
-  const Icon = MODE_ICONS[view.mode];
   return (
     <DashMenu
       label={ctx.w.greeting.modeLabel.replace('{mode}', view.label)}
@@ -676,29 +606,17 @@ function ModeChip({ ctx }: { ctx: DashCtx }) {
         checked: x.mode === view.mode,
         onPick: () => set.mutate({ mode: x.mode }),
       }))}
-      style={{
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 6,
-        height: 44,
-        paddingHorizontal: 14,
-        borderRadius: 22,
-        borderWidth: 1,
-        borderColor: theme.colors.line2,
-      }}
+      style={{ alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 44 }}
     >
-      <Icon size={16} color={theme.colors.ink2} strokeWidth={1.75} />
-      <Text size={14} weight={600}>
-        {view.label}
+      <Text size={14} color={theme.colors.mut}>
+        {ctx.w.greeting.mode.replace('{mode}', view.label)}
       </Text>
+      <ChevronDown size={15} color={theme.colors.mut} />
     </DashMenu>
   );
 }
 
-/* People --------------------------------------------------------------------------------------------------------- */
-
-/** How many people share a row; a household with more goes on in a second row of the same widths. */
-const PEOPLE_PER_ROW = 4;
+/* People and rooms ----------------------------------------------------------------------------------------------- */
 
 function People({ ctx, title }: { ctx: DashCtx; title: string | null }) {
   const theme = useTheme();
@@ -706,68 +624,117 @@ function People({ ctx, title }: { ctx: DashCtx; title: string | null }) {
   const people = presence.data?.people ?? [];
   if (people.length === 0) return null;
   const w = ctx.w.people;
-  const rows: (typeof people)[] = [];
-  for (let at = 0; at < people.length; at += PEOPLE_PER_ROW) rows.push(people.slice(at, at + PEOPLE_PER_ROW));
-  const columns = Math.min(people.length, PEOPLE_PER_ROW);
+  const home = people.filter((p) => p.state === 'home').length;
   return (
-    <>
-      {title ? <DashLabel>{title}</DashLabel> : null}
-      <View style={{ gap: 8 }} accessibilityLabel={title ?? w.label}>
-        {rows.map((row) => (
-          <View key={row[0]?.person} style={{ flexDirection: 'row', gap: 8 }}>
-            {row.map((p) => {
-              const home = p.state === 'home';
-              const first = p.name.split(' ')[0] ?? p.name;
-              return (
-                <View
-                  key={p.person}
-                  accessible
-                  accessibilityLabel={`${p.name}, ${home ? w.home : w.away}`}
-                  style={{
-                    flex: 1,
-                    alignItems: 'center',
-                    paddingVertical: 12,
-                    borderRadius: 14,
-                    borderWidth: 1,
-                    borderColor: theme.colors.line,
-                    backgroundColor: theme.colors.sf,
-                    opacity: home ? 1 : 0.75,
-                  }}
-                >
-                  <View>
-                    <HumanAvatar initials={initialsFor(p.name)} tone={toneFor(p.person)} size={38} />
-                    <View
-                      style={{
-                        position: 'absolute',
-                        right: -1,
-                        bottom: -1,
-                        width: 12,
-                        height: 12,
-                        borderRadius: 6,
-                        borderWidth: 2,
-                        borderColor: theme.colors.sf,
-                        backgroundColor: home ? theme.colors.ok : theme.colors.mut,
-                      }}
-                    />
-                  </View>
-                  <Text size={14} weight={600} numberOfLines={1} style={{ marginTop: 6 }}>
-                    {first}
-                  </Text>
-                  <Text size={12.5} color={theme.colors.mut}>
-                    {home ? w.home : w.away}
-                  </Text>
-                </View>
-              );
-            })}
-            {/* The last row keeps the first row's widths. */}
-            {Array.from({ length: columns - row.length }, (_, k) => (
-              // biome-ignore lint/suspicious/noArrayIndexKey: empty places, all alike; only their number counts
-              <View key={k} style={{ flex: 1 }} />
-            ))}
+    <HomeCard>
+      <HomeCardHead
+        icon={Users}
+        title={title ?? w.label}
+        sub={w.count.replace('{n}', String(home)).replace('{all}', String(people.length))}
+      />
+      {people.map((p, i) => {
+        const here = p.state === 'home';
+        const first = p.name.split(' ')[0] ?? p.name;
+        return (
+          <View
+            key={p.person}
+            accessible
+            accessibilityLabel={`${p.name}, ${here ? w.home : w.away}`}
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 12,
+              minHeight: 48,
+              paddingVertical: 8,
+              paddingHorizontal: 16,
+              borderTopWidth: i === 0 ? 0 : 1,
+              borderTopColor: theme.colors.line,
+            }}
+          >
+            <HumanAvatar initials={initialsFor(p.name)} tone={toneFor(p.person)} size={30} />
+            <Text size={14.5} weight={600} numberOfLines={1} style={{ flex: 1 }}>
+              {first}
+            </Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7 }}>
+              <View
+                style={{
+                  width: 8,
+                  height: 8,
+                  borderRadius: 4,
+                  borderWidth: here ? 0 : 1.5,
+                  borderColor: theme.colors.mut,
+                  backgroundColor: here ? theme.colors.ok : 'transparent',
+                }}
+              />
+              <Text size={13.5} color={here ? theme.colors.ink2 : theme.colors.mut}>
+                {here ? w.home : w.away}
+              </Text>
+            </View>
           </View>
-        ))}
+        );
+      })}
+    </HomeCard>
+  );
+}
+
+/** A room as Rooms' room card: its name and temperature, then what stands out there; it opens the room's page. */
+function RoomCard({ room: r, ctx }: { room: DashRoomCardView; ctx: DashCtx }) {
+  return (
+    <HomeCard>
+      <PageTap
+        ctx={ctx}
+        page={r.page}
+        label={r.spoken}
+        style={{ minHeight: 56, paddingVertical: 14, paddingHorizontal: 16, gap: 8 }}
+      >
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }} testID={`dash-room-${r.room}`}>
+          <Text size={16.5} weight={700} tracking={-0.01} numberOfLines={1} style={{ flex: 1 }}>
+            {r.name}
+          </Text>
+          {r.temperature ? (
+            <Text size={19} weight={500} mono tracking={-0.02}>
+              {r.temperature}
+            </Text>
+          ) : null}
+        </View>
+        <DashFacts facts={r.facts} />
+      </PageTap>
+    </HomeCard>
+  );
+}
+
+/** A room as a row: its name with its facts under it, its temperature and a chevron. */
+function RoomRow({ room: r, first, ctx }: { room: DashRoomCardView; first: boolean; ctx: DashCtx }) {
+  const theme = useTheme();
+  return (
+    <PageTap
+      ctx={ctx}
+      page={r.page}
+      label={r.spoken}
+      style={{
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 12,
+        minHeight: 56,
+        paddingVertical: 10,
+        paddingHorizontal: 16,
+        borderTopWidth: first ? 0 : 1,
+        borderTopColor: theme.colors.line,
+      }}
+    >
+      <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
+        <Text size={14.5} weight={600} numberOfLines={1}>
+          {r.name}
+        </Text>
+        <DashFacts facts={r.facts} />
       </View>
-    </>
+      {r.temperature ? (
+        <Text size={14} weight={500} mono>
+          {r.temperature}
+        </Text>
+      ) : null}
+      {r.page ? <ChevronRight size={16} color={theme.colors.mut} /> : null}
+    </PageTap>
   );
 }
 
@@ -783,36 +750,34 @@ function Readings({
   const theme = useTheme();
   const charted = useMemo(() => items.filter((i) => i.chart).map((i) => i.value), [items]);
   const sparks = useHomeDashboardSparks(ctx.api, charted, ctx.o);
+  const tiles = useMemo(
+    () =>
+      items.map(
+        (it): DashTileView => ({
+          key: it.value,
+          label: it.label,
+          figure: it.figure.figure,
+          unit: it.figure.unit,
+          sub: null,
+          spoken: `${it.label} ${it.figure.text}`,
+          page: null,
+        }),
+      ),
+    [items],
+  );
   return (
-    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-      {items.map((it) => {
-        const spark = it.chart ? sparks.get(it.value) : undefined;
+    <DashTiles
+      tiles={tiles}
+      below={(t) => {
+        if (!charted.includes(t.key)) return null;
+        const spark = sparks.get(t.key);
         return (
-          <DashCard key={it.value} style={{ width: '28%', flexGrow: 1, padding: 12, gap: 4 }}>
-            <Text
-              size={10}
-              weight={500}
-              mono
-              uppercase
-              tracking={0.1}
-              color={theme.colors.mut}
-              numberOfLines={1}
-            >
-              {it.label}
-            </Text>
-            <Text size={19} weight={600} mono accessibilityLabel={`${it.label} ${it.figure.text}`}>
-              {it.figure.figure}
-              {it.figure.unit ? (
-                <Text size={11} mono color={theme.colors.mut}>
-                  {it.figure.unit}
-                </Text>
-              ) : null}
-            </Text>
-            {spark ? <DashSparkLine spark={spark} color={theme.chart[it.tone]} /> : null}
-          </DashCard>
+          <View style={{ height: 32, marginTop: 6 }}>
+            {spark ? <DashSparkLine spark={spark} color={theme.chart.chart1} /> : null}
+          </View>
         );
-      })}
-    </View>
+      }}
+    />
   );
 }
 
@@ -823,198 +788,216 @@ function switchLight(ctx: DashCtx, l: DashLightView, next: boolean) {
   if (set) ctx.act(l.key, { kind: 'control', ...set });
 }
 
-function LightHead({
-  name,
-  sub,
-  on,
-  label,
-  disabled,
-  onSwitch,
-}: {
-  name: string;
-  sub: string;
-  on: boolean;
-  label: string;
-  disabled: boolean;
-  onSwitch: (next: boolean) => void;
-}) {
-  const theme = useTheme();
-  return (
-    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-      <Aic icon={Lightbulb} size={34} off={!on} color={on ? theme.chart.chart2 : undefined} />
-      <View style={{ flex: 1, minWidth: 0 }}>
-        <Text size={15} weight={600} numberOfLines={1}>
-          {name}
-        </Text>
-        <Text size={13} color={theme.colors.mut} numberOfLines={1}>
-          {sub}
-        </Text>
-      </View>
-      <DashSwitch on={on} lit label={label} disabled={disabled} onChange={onSwitch} />
-    </View>
-  );
-}
+const percentText = (v: number) => `${v} %`;
 
-/**
- * A light that only Home Assistant reaches while the home moves, or one the dashboard names by its brought-in reference:
- * never part of a group's tap (All lights), so a room's switch can't send a batch through Home Assistant.
- */
-function viaHomeAssistant(ctx: DashCtx, l: DashLightView): boolean {
-  return !!ctx.moveIn && homeMoveInLight(l, ctx.taps?.rows.get(l.key), ctx.o) !== null;
-}
-
-function LightCard({ light, ctx }: { light: DashLightView; ctx: DashCtx }) {
-  const moved = ctx.moveIn ? homeMoveInLight(light, ctx.taps?.rows.get(light.key), ctx.o) : null;
-  if (moved)
-    return <MoveInLightCard moved={moved} known={!!ctx.taps?.rows.get(light.key)?.reading} ctx={ctx} />;
-  return <HomeLightCard light={light} ctx={ctx} />;
-}
-
-function HomeLightCard({ light: l, ctx }: { light: DashLightView; ctx: DashCtx }) {
-  const label = l.room ? `${l.name}, ${l.room}` : l.name;
-  return (
-    <DashCard lit={l.on} style={{ padding: 14, gap: 4 }}>
-      <LightHead
-        name={l.name}
-        sub={l.room ? `${l.room} · ${l.state}` : l.state}
-        on={l.on}
-        label={label}
-        disabled={ctx.still || (!l.switch && !l.dim)}
-        onSwitch={(next) => switchLight(ctx, l, next)}
-      />
-      {l.dimmable && l.dim ? (
-        <DashDimmer
-          level={l.level ?? 0}
-          on={l.on}
-          label={ctx.w.room.brightness.replace('{name}', label)}
-          disabled={ctx.still}
-          onSet={(level) => l.dim && ctx.act(l.key, { kind: 'control', target: l.dim, value: level })}
-        />
-      ) : null}
-    </DashCard>
-  );
-}
-
-function AllLightsCard({
-  all,
-  sectionKey,
+function LightRow({
+  light: l,
+  withRoom,
+  first,
   ctx,
 }: {
-  all: NonNullable<Extract<DashSectionView, { kind: 'lights' }>['all']>;
-  sectionKey: string;
+  light: DashLightView;
+  withRoom: boolean;
+  first: boolean;
   ctx: DashCtx;
 }) {
-  const w = ctx.w.room;
-  const key = `all:${sectionKey}`;
-  // Home's own lights only: one reached through Home Assistant is switched on its own card, one tap at a time.
-  const own = all.lights.filter((l) => !viaHomeAssistant(ctx, l));
-  if (!own.length) return null;
-  const group = dashAllLights(own, ctx.o);
-  const switches = own.filter((l) => dashLightToggle(l, true) !== null);
-  const dims = own.flatMap((l) => (l.dim ? [l.dim] : []));
-  const on = group.on > 0;
+  const label = l.room ? `${l.name}, ${l.room}` : l.name;
   return (
-    <DashCard lit={on} style={{ padding: 14, gap: 4 }}>
-      <LightHead
-        name={w.all}
-        sub={group.sub}
-        on={on}
-        label={w.all}
-        disabled={ctx.still || switches.length === 0}
-        onSwitch={(next) =>
-          ctx.act(key, {
-            kind: 'controls',
-            targets: switches.flatMap((l) => dashLightToggle(l, next) ?? []),
-          })
-        }
+    <DevRow
+      first={first}
+      name={l.name}
+      line={withRoom ? l.room : null}
+      value={l.state}
+      off={!l.on}
+      testID={`dash-light-${l.key}`}
+      ctl={
+        <DashSwitch
+          on={l.on}
+          lit
+          label={label}
+          disabled={ctx.still || (!l.switch && !l.dim)}
+          onChange={(next) => switchLight(ctx, l, next)}
+        />
+      }
+      below={
+        l.dimmable && l.dim ? (
+          <DashSlider
+            value={l.on ? (l.level ?? 0) : 0}
+            label={ctx.w.room.brightness.replace('{name}', label)}
+            valueText={percentText}
+            disabled={ctx.still}
+            onSet={(level) => l.dim && ctx.act(l.key, { kind: 'control', target: l.dim, value: level })}
+          />
+        ) : null
+      }
+    />
+  );
+}
+
+/** A lights card's head and its All lights row; its lights are rows of their own. */
+function LightsTop({ section, ctx }: { section: LightsSection; ctx: DashCtx }) {
+  const w = ctx.w.room;
+  const all = section.all;
+  const key = `all:${section.key}`;
+  const switches = all ? all.lights.filter((l) => dashLightToggle(l, true) !== null) : [];
+  const dims = all ? all.lights.flatMap((l) => (l.dim ? [l.dim] : [])) : [];
+  const on = (all?.on ?? 0) > 0;
+  return (
+    <>
+      <HomeCardHead
+        icon={Lightbulb}
+        lit={section.lit}
+        title={section.title ?? w.lights}
+        sub={section.count}
       />
-      {dims.length > 0 ? (
-        <DashDimmer
-          level={group.level ?? 0}
-          on={on}
-          label={w.brightness.replace('{name}', w.all)}
-          disabled={ctx.still}
-          onSet={(level) =>
-            ctx.act(key, { kind: 'controls', targets: dims.map((t) => ({ target: t, value: level })) })
+      {all ? (
+        <DevRow
+          first
+          name={w.all}
+          value={all.value}
+          valueSub={all.sub}
+          off={!on}
+          testID={`dash-all-lights-${section.key}`}
+          ctl={
+            <DashSwitch
+              on={on}
+              lit
+              label={w.all}
+              disabled={ctx.still || switches.length === 0}
+              onChange={(next) =>
+                ctx.act(key, {
+                  kind: 'controls',
+                  targets: switches.flatMap((l) => dashLightToggle(l, next) ?? []),
+                })
+              }
+            />
+          }
+          below={
+            dims.length > 0 ? (
+              <DashSlider
+                value={on ? (all.level ?? 0) : 0}
+                label={w.brightness.replace('{name}', w.all)}
+                valueText={percentText}
+                disabled={ctx.still}
+                onSet={(level) =>
+                  ctx.act(key, { kind: 'controls', targets: dims.map((t) => ({ target: t, value: level })) })
+                }
+              />
+            ) : null
           }
         />
       ) : null}
-    </DashCard>
-  );
-}
-
-/** A lights section's label and its All lights card; its lights are rows of their own. */
-function LightsTop({
-  section,
-  ctx,
-}: {
-  section: Extract<DashSectionView, { kind: 'lights' }>;
-  ctx: DashCtx;
-}) {
-  const title = section.title ?? ctx.w.room.lights;
-  return (
-    <>
-      <DashLabel
-        right={section.lights.some((l) => viaHomeAssistant(ctx, l)) ? null : (section.count ?? null)}
-      >
-        {title}
-      </DashLabel>
-      {section.all ? <AllLightsCard all={section.all} sectionKey={section.key} ctx={ctx} /> : null}
     </>
   );
 }
 
-/** The lights on now: All lights off, then the label or that none is on; the cards are rows of their own. */
-function EveryLightOn({
-  lights,
-  title,
-  ctx,
-}: {
-  lights: DashLightView[];
-  title: string | null;
-  ctx: DashCtx;
-}) {
+/** The lights on now: the card's head with All lights off, what didn't go, or that every light is off. */
+function EveryLightOnTop({ section, ctx }: { section: EverySection; ctx: DashCtx }) {
   const theme = useTheme();
   const w = ctx.w.allLights;
   const key = 'lights-off:home';
+  const press = ctx.press?.key === key ? ctx.press : null;
+  const busy = press?.state === 'sending';
+  const failed =
+    press?.state === 'done' && press.lightsOff ? dashLightsOffNote(press.lightsOff, ctx.o) : null;
+  const lit = section.lights.length > 0;
   return (
     <>
-      {title ? <DashLabel>{title}</DashLabel> : null}
-      <Touchable
-        accessibilityLabel={w.allOff}
-        accessibilityState={{ busy: ctx.press?.key === key && ctx.press.state === 'sending' }}
-        disabled={ctx.still || lights.length === 0}
-        onPress={() => ctx.act(key, { kind: 'lightsOff', where: { home: true } })}
-        feedback="fade"
-        ringRadius={14}
-        style={{
-          height: 52,
-          borderRadius: 14,
-          flexDirection: 'row',
-          alignItems: 'center',
-          justifyContent: 'center',
-          gap: 8,
-          backgroundColor: theme.colors.btn,
-          opacity: ctx.still || lights.length === 0 ? 0.45 : 1,
-        }}
-      >
-        <Power size={18} color={theme.colors.btnfg} />
-        <Text size={15} weight={600} color={theme.colors.btnfg}>
-          {w.allOff}
+      <HomeCardHead
+        icon={Lightbulb}
+        lit={lit}
+        title={section.title ?? w.title}
+        sub={section.sub}
+        right={
+          <DashButton
+            icon={LightbulbOff}
+            label={w.allOff}
+            busy={busy}
+            disabled={ctx.still || !lit || busy}
+            onPress={() => ctx.act(key, { kind: 'lightsOff', where: { home: true } })}
+            testID="dash-all-off"
+          />
+        }
+      />
+      {failed ? <WarnLine text={failed} pad /> : null}
+      {lit ? null : (
+        <Text
+          size={14}
+          lh={1.45}
+          color={theme.colors.mut}
+          style={{ paddingHorizontal: 16, paddingBottom: 16 }}
+        >
+          {w.noneOn}
         </Text>
-      </Touchable>
-      {lights.length > 0 ? (
-        <DashLabel>{w.onNow.replace('{n}', String(lights.length))}</DashLabel>
-      ) : (
-        <DashQuiet text={w.noneOn} />
       )}
     </>
   );
 }
 
-/* Blinds and climate ------------------------------------------------------------------------------------------- */
+/* Scenes ------------------------------------------------------------------------------------------------------- */
 
-function Blind({ blind: b, ctx }: { blind: DashBlindView; ctx: DashCtx }) {
+/** Buttons for scenes, two to a row; one that went partly keeps a warn border, and the line under them says what. */
+function Scenes({ section, ctx }: { section: Extract<DashSectionView, { kind: 'scenes' }>; ctx: DashCtx }) {
+  const theme = useTheme();
+  const title = section.title ?? ctx.w.room.scenes;
+  const press = ctx.press?.key.startsWith('scene:') ? ctx.press : null;
+  const partly = press?.state === 'done' && press.scene ? press : null;
+  const note = partly?.scene ? dashSceneNote(partly.scene, ctx.o) : null;
+  const mine = partly !== null && section.scenes.some((x) => `scene:${x.scene}` === partly.key);
+  return (
+    <HomeCard>
+      <HomeCardHead icon={Sparkles} title={title} />
+      <View style={{ paddingHorizontal: 16, paddingBottom: 16, gap: 10 }}>
+        <View accessibilityLabel={title} style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+          {section.scenes.map((x) => {
+            const key = `scene:${x.scene}`;
+            const part = mine && partly?.key === key;
+            return (
+              <Touchable
+                key={x.scene}
+                accessibilityRole="button"
+                accessibilityLabel={x.name}
+                accessibilityState={{
+                  busy: ctx.press?.key === key && ctx.press.state === 'sending',
+                  disabled: ctx.still,
+                }}
+                disabled={ctx.still}
+                onPress={() => ctx.act(key, { kind: 'scene', scene: x.scene, name: x.name })}
+                feedback="wash"
+                ringRadius={10}
+                style={{
+                  flexBasis: '40%',
+                  flexGrow: 1,
+                  minHeight: 44,
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: 6,
+                  paddingHorizontal: 10,
+                  borderRadius: 10,
+                  borderWidth: 1,
+                  borderColor: part ? theme.colors.warn : theme.colors.line2,
+                  opacity: ctx.still ? 0.5 : 1,
+                }}
+                testID={`dash-scene-${x.scene}`}
+              >
+                {part ? <TriangleAlert size={16} color={theme.colors.warnText} strokeWidth={1.75} /> : null}
+                <Text size={14} weight={600} numberOfLines={1}>
+                  {x.name}
+                </Text>
+              </Touchable>
+            );
+          })}
+        </View>
+        {mine && note ? <WarnLine text={note} /> : null}
+      </View>
+    </HomeCard>
+  );
+}
+
+/* Blinds, climate and switches --------------------------------------------------------------------------------- */
+
+function Blind({ blind: b, first, ctx }: { blind: DashBlindView; first: boolean; ctx: DashCtx }) {
   const theme = useTheme();
   const w = ctx.w.room;
   const move = (dir: 'up' | 'down') => {
@@ -1022,33 +1005,39 @@ function Blind({ blind: b, ctx }: { blind: DashBlindView; ctx: DashCtx }) {
     const value = b.kind === 'closed' ? (dir === 'up' ? 0 : 100) : b.kind === 'move' ? dir : dir === 'up';
     ctx.act(b.key, { kind: 'control', target: b.target, value });
   };
+  const moves = !ctx.still && !!b.target && !!b.kind;
   return (
-    <DashCard>
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, padding: 12 }}>
-        <Aic icon={DASH_ICONS.blinds} size={34} off />
-        <View style={{ flex: 1, minWidth: 0 }}>
-          <Text size={15} weight={600} numberOfLines={2}>
-            {b.name}
-          </Text>
-          <Text size={13} color={theme.colors.mut}>
-            {b.state}
-          </Text>
+    <DevRow
+      first={first}
+      name={b.name}
+      value={b.state}
+      testID={`dash-blind-${b.key}`}
+      ctl={
+        <View accessibilityLabel={b.name} style={{ flexDirection: 'row', gap: 6 }}>
+          <SquareButton label={w.up} disabled={!moves} onPress={() => move('up')}>
+            <ChevronUp size={18} color={theme.colors.ink} />
+          </SquareButton>
+          <SquareButton
+            label={w.stop}
+            disabled={ctx.still || !b.stop}
+            onPress={() => b.stop && ctx.act(b.key, { kind: 'control', target: b.stop, value: 'stop' })}
+          >
+            <View
+              style={{
+                width: 10,
+                height: 10,
+                borderRadius: 2,
+                borderWidth: 1.5,
+                borderColor: theme.colors.ink,
+              }}
+            />
+          </SquareButton>
+          <SquareButton label={w.down} disabled={!moves} onPress={() => move('down')}>
+            <ChevronDown size={18} color={theme.colors.ink} />
+          </SquareButton>
         </View>
-        <RoundButton label={w.up} disabled={ctx.still || !b.target || !b.kind} onPress={() => move('up')}>
-          <ChevronUp size={18} color={theme.colors.ink} />
-        </RoundButton>
-        <RoundButton
-          label={w.stop}
-          disabled={ctx.still || !b.stop}
-          onPress={() => b.stop && ctx.act(b.key, { kind: 'control', target: b.stop, value: 'stop' })}
-        >
-          <View style={{ width: 10, height: 10, borderRadius: 2, backgroundColor: theme.colors.ink }} />
-        </RoundButton>
-        <RoundButton label={w.down} disabled={ctx.still || !b.target || !b.kind} onPress={() => move('down')}>
-          <ChevronDown size={18} color={theme.colors.ink} />
-        </RoundButton>
-      </View>
-    </DashCard>
+      }
+    />
   );
 }
 
@@ -1069,386 +1058,348 @@ function Climate({
     const next = Math.round(Math.min(sp.max, Math.max(sp.min, sp.value + by * sp.step)) * 100) / 100;
     if (next !== sp.value) ctx.act(`${sectionKey}:set`, { kind: 'control', target: sp.target, value: next });
   };
+  const stepButton = (label: string, disabled: boolean, by: number, icon: ReactNode) => (
+    <Touchable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityState={{ disabled }}
+      disabled={disabled}
+      onPress={() => step(by)}
+      feedback="wash"
+      ringRadius={10}
+      style={{
+        width: 44,
+        height: 44,
+        alignItems: 'center',
+        justifyContent: 'center',
+        opacity: disabled ? 0.4 : 1,
+      }}
+    >
+      {icon}
+    </Touchable>
+  );
   return (
-    <DashCard style={{ padding: 18, gap: 12 }}>
-      <View>
-        <Text size={10.5} weight={500} mono uppercase tracking={0.12} color={theme.colors.mut}>
-          {w.inside}
-        </Text>
-        {c.temperature ? (
-          <Text size={36} weight={600} mono style={{ marginTop: 6 }}>
-            {c.temperature.figure}
-            {c.temperature.unit ? (
-              <Text size={16} mono color={theme.colors.mut}>
-                {c.temperature.unit}
-              </Text>
-            ) : null}
-          </Text>
-        ) : null}
-        {c.meta ? (
-          <Text size={13.5} color={theme.colors.mut}>
-            {c.meta}
-          </Text>
-        ) : null}
-      </View>
-      {sp ? (
-        <View
-          accessibilityLabel={sp.name}
-          style={{
-            alignSelf: 'flex-start',
-            flexDirection: 'row',
-            alignItems: 'center',
-            gap: 10,
-            paddingHorizontal: 4,
-            borderRadius: 26,
-            borderWidth: 1,
-            borderColor: theme.colors.line2,
-          }}
-        >
-          <Touchable
-            accessibilityLabel={w.setLower}
-            disabled={ctx.still || sp.value <= sp.min}
-            onPress={() => step(-1)}
-            feedback="wash"
-            ringRadius={22}
-            style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }}
-          >
-            <Minus size={18} color={theme.colors.ink} />
-          </Touchable>
-          <Text
-            size={16}
-            weight={600}
-            mono
-            color={c.heating ? theme.chart.chart2 : theme.colors.ink}
-            accessibilityLiveRegion="polite"
-          >
-            {sp.text}
-          </Text>
-          <Touchable
-            accessibilityLabel={w.setHigher}
-            disabled={ctx.still || sp.value >= sp.max}
-            onPress={() => step(1)}
-            feedback="wash"
-            ringRadius={22}
-            style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }}
-          >
-            <Plus size={18} color={theme.colors.ink} />
-          </Touchable>
-        </View>
-      ) : null}
-      {c.modes && c.mode ? (
-        <View
-          accessibilityLabel={w.climate}
-          style={{
-            flexDirection: 'row',
-            padding: 4,
-            gap: 4,
-            borderRadius: 14,
-            backgroundColor: theme.colors.sf2,
-          }}
-        >
-          {c.modes.map((m) => {
-            const Icon = m.icon ? CLIMATE_ICONS[m.icon] : null;
-            return (
-              <Touchable
-                key={m.word}
-                accessibilityRole="button"
-                accessibilityLabel={m.label}
-                accessibilityState={{ selected: m.on, disabled: ctx.still }}
-                disabled={ctx.still}
-                onPress={() =>
-                  !m.on &&
-                  c.mode &&
-                  ctx.act(`${sectionKey}:mode`, { kind: 'control', target: c.mode, value: m.word })
-                }
-                feedback="wash"
-                ringRadius={10}
-                style={{
-                  flex: 1,
-                  height: 44,
-                  flexDirection: 'row',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  gap: 6,
-                  borderRadius: 10,
-                  backgroundColor: m.on ? theme.colors.sf : 'transparent',
-                }}
+    <>
+      <DevRow
+        first
+        name={c.name}
+        value={c.temperature?.text ?? null}
+        valueSub={c.meta}
+        below={
+          sp ? (
+            <View
+              accessibilityLabel={sp.name}
+              style={{
+                alignSelf: 'flex-start',
+                flexDirection: 'row',
+                alignItems: 'center',
+                marginTop: 6,
+                borderRadius: 10,
+                borderWidth: 1,
+                borderColor: theme.colors.line2,
+              }}
+            >
+              {stepButton(
+                w.setLower,
+                ctx.still || sp.value <= sp.min,
+                -1,
+                <Minus size={18} color={theme.colors.ink} />,
+              )}
+              <Text
+                size={14}
+                weight={500}
+                mono
+                accessibilityLiveRegion="polite"
+                style={{ minWidth: 76, textAlign: 'center' }}
               >
-                {Icon ? (
-                  <Icon
-                    size={16}
-                    color={m.on && m.icon === 'flame' ? theme.chart.chart2 : theme.colors.ink2}
-                  />
-                ) : null}
-                <Text
-                  size={14}
-                  weight={m.on ? 600 : 500}
-                  color={m.on && m.icon === 'flame' ? theme.chart.chart2 : theme.colors.ink}
+                {sp.text}
+              </Text>
+              {stepButton(
+                w.setHigher,
+                ctx.still || sp.value >= sp.max,
+                1,
+                <Plus size={18} color={theme.colors.ink} />,
+              )}
+            </View>
+          ) : null
+        }
+      />
+      {c.modes && c.mode ? (
+        <DevRow
+          name={w.mode}
+          ctl={
+            <View
+              accessibilityRole="radiogroup"
+              accessibilityLabel={w.mode}
+              style={{
+                flexDirection: 'row',
+                gap: 2,
+                padding: 3,
+                borderRadius: 10,
+                borderWidth: 1,
+                borderColor: theme.colors.line2,
+              }}
+            >
+              {c.modes.map((m) => (
+                <Touchable
+                  key={m.word}
+                  accessibilityRole="radio"
+                  accessibilityLabel={m.label}
+                  accessibilityState={{ checked: m.on, disabled: ctx.still }}
+                  disabled={ctx.still}
+                  onPress={() =>
+                    !m.on &&
+                    c.mode &&
+                    ctx.act(`${sectionKey}:mode`, { kind: 'control', target: c.mode, value: m.word })
+                  }
+                  feedback="wash"
+                  ringRadius={7}
+                  hitSlop={hitSlopFor(38)}
+                  style={{
+                    height: 38,
+                    paddingHorizontal: 11,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    borderRadius: 7,
+                    backgroundColor: m.on ? theme.colors.btn : 'transparent',
+                    opacity: ctx.still ? 0.5 : 1,
+                  }}
                 >
-                  {m.label}
-                </Text>
-              </Touchable>
-            );
-          })}
-        </View>
+                  <Text
+                    size={13.5}
+                    weight={m.on ? 600 : 500}
+                    color={m.on ? theme.colors.btnfg : theme.colors.ink2}
+                    numberOfLines={1}
+                  >
+                    {m.label}
+                  </Text>
+                </Touchable>
+              ))}
+            </View>
+          }
+        />
       ) : null}
-    </DashCard>
+    </>
+  );
+}
+
+function SwitchRow({ item: it, first, ctx }: { item: DashSwitchView; first: boolean; ctx: DashCtx }) {
+  return (
+    <DevRow
+      first={first}
+      name={it.name}
+      line={it.room}
+      value={it.state}
+      testID={`dash-switch-${it.key}`}
+      ctl={
+        it.control ? (
+          <DashSwitch
+            on={it.control.on}
+            label={it.name}
+            disabled={ctx.still}
+            onChange={(next) =>
+              it.control && ctx.act(it.key, { kind: 'control', target: it.control.target, value: next })
+            }
+          />
+        ) : null
+      }
+    />
   );
 }
 
 /* Energy and the charger --------------------------------------------------------------------------------------- */
 
-const TILE_ICONS = { sun: Sun, grid: Zap, battery: BatteryMedium, house: House } as const;
-
-function EnergySection({ title, ctx }: { title: string | null; ctx: DashCtx }) {
+/** A card with a title, a quiet line and what it shows (a chart): Home's Energy tab's chart cards. */
+function ChartCard({ title, sub, children }: { title: string; sub?: string | null; children: ReactNode }) {
   const theme = useTheme();
-  const accent = useAccent();
-  const { o } = ctx;
-  const w = ctx.w.energy;
-  const energy = useHomeEnergy(ctx.api);
-  const e = energy.data;
-  const view = useMemo(() => (e ? dashEnergyView(e, o) : null), [e, o]);
-  const charted = useMemo(() => view?.charted ?? [], [view]);
-  const sparks = useHomeDashboardSparks(ctx.api, charted, o);
-  const day = homeDay(o);
-  const dayRead = useQuery({
-    queryKey: homeBoxQueryKey('history', { values: charted, day }),
-    queryFn: () => ctx.api.call('history', { values: charted, day }),
-    enabled: charted.length > 0,
-    staleTime: 60_000,
-    retry: false,
-  });
-  if (!e || !view) return null;
-  if (view.none) return <DashQuiet text={w.none} />;
-  const hours = dashEnergyHours(e, dayRead.data, o);
   return (
-    <>
-      {title ? <DashLabel>{title}</DashLabel> : null}
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
-        {view.tiles.map((t) => {
-          const Icon = TILE_ICONS[t.key];
-          const color = accent(t.accent);
-          const line = t.spark ? sparks.get(t.spark) : undefined;
-          return (
-            <DashCard key={t.key} style={{ width: '40%', flexGrow: 1, maxWidth: '50%', padding: 14, gap: 4 }}>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                <Icon size={15} color={color} strokeWidth={1.75} />
-                <Text size={10.5} weight={500} mono uppercase tracking={0.12} color={theme.colors.mut}>
-                  {t.label}
-                </Text>
-              </View>
-              <Text size={21} weight={600} mono>
-                {t.figure.figure}
-                {t.figure.unit ? (
-                  <Text size={12} mono color={theme.colors.mut}>
-                    {t.figure.unit}
-                  </Text>
-                ) : null}
-              </Text>
-              <Text size={12.5} lh={1.35} color={theme.colors.ink2}>
-                {t.sub}
-              </Text>
-              <View style={{ height: 40 }}>{line ? <DashSparkLine spark={line} color={color} /> : null}</View>
-            </DashCard>
-          );
-        })}
-      </View>
-      {hours ? (
-        <>
-          <DashLabel>{w.day}</DashLabel>
-          <DashCard style={{ padding: 16, gap: 12 }}>
-            <View style={{ flexDirection: 'row', gap: 14, flexWrap: 'wrap' }}>
-              <Legend color={theme.colors.line2} text={w.use} />
-              <Legend color={theme.chart.chart2} text={w.sunPart} />
-              <Legend color={theme.colors.line} text={w.later} />
-            </View>
-            <View
-              accessibilityElementsHidden
-              importantForAccessibility="no-hide-descendants"
-              style={{ height: 110, flexDirection: 'row', alignItems: 'flex-end', gap: 3 }}
-            >
-              {hours.map((h, hour) => (
-                <View
-                  // biome-ignore lint/suspicious/noArrayIndexKey: the hours of the day are the keys
-                  key={hour}
-                  style={{
-                    flex: 1,
-                    height: h.later ? 2 : `${Math.max(2, h.height * 100)}%`,
-                    borderRadius: 2,
-                    backgroundColor: h.later ? theme.colors.line : theme.colors.line2,
-                    justifyContent: 'flex-end',
-                    overflow: 'hidden',
-                  }}
-                >
-                  {h.later ? null : (
-                    <View style={{ height: `${h.sun * 100}%`, backgroundColor: theme.chart.chart2 }} />
-                  )}
-                </View>
-              ))}
-            </View>
-            <View style={{ flexDirection: 'row' }}>
-              {['00', '06', '12', '18'].map((at) => (
-                <Text key={at} size={11} mono color={theme.colors.mut} style={{ flex: 1 }}>
-                  {at}
-                </Text>
-              ))}
-            </View>
-          </DashCard>
-        </>
-      ) : null}
-      {view.battery ? (
-        <DashCard style={{ padding: 16, gap: 14 }}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-            <Aic icon={BatteryMedium} size={36} color={theme.chart.chart3} />
-            <View>
-              <Text size={16} weight={700}>
-                {w.battery}
-              </Text>
-              <Text size={13} color={theme.colors.mut}>
-                {view.battery.sub}
-              </Text>
-            </View>
-          </View>
-          <View
-            style={{ height: 10, borderRadius: 5, backgroundColor: theme.colors.line, overflow: 'hidden' }}
-          >
-            <View
-              style={{ width: `${view.battery.percent}%`, height: 10, backgroundColor: theme.chart.chart3 }}
-            />
-          </View>
-        </DashCard>
-      ) : null}
-      {view.measured.length > 0 ? (
-        <DashCard>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, padding: 16 }}>
-            <Aic icon={Plug} size={36} off />
-            <Text size={16} weight={700}>
-              {w.measured}
+    <HomeCard>
+      <View style={{ padding: 16, gap: 10 }}>
+        <View style={{ gap: 2 }}>
+          <Text size={16.5} weight={700} accessibilityRole="header">
+            {title}
+          </Text>
+          {sub ? (
+            <Text size={13} lh={1.45} color={theme.colors.mut}>
+              {sub}
             </Text>
-          </View>
-          {view.measured.map((p) => (
-            <View
-              key={p.device}
-              style={{
-                flexDirection: 'row',
-                alignItems: 'center',
-                gap: 12,
-                minHeight: 60,
-                paddingHorizontal: 16,
-                borderTopWidth: 1,
-                borderTopColor: theme.colors.line,
-              }}
-            >
-              <Aic icon={Plug} size={34} off />
-              <View style={{ flex: 1, minWidth: 0 }}>
-                <Text size={15} weight={600} numberOfLines={1}>
-                  {p.name}
-                </Text>
-                {p.room ? (
-                  <Text size={13} color={theme.colors.mut}>
-                    {p.room}
-                  </Text>
-                ) : null}
-              </View>
-              <Text size={14} weight={600} mono>
-                {p.watts}
-              </Text>
-            </View>
-          ))}
-        </DashCard>
-      ) : null}
-    </>
+          ) : null}
+        </View>
+        {children}
+      </View>
+    </HomeCard>
   );
 }
 
-function Legend({ color, text }: { color: string; text: string }) {
-  const theme = useTheme();
+/** Energy as Home's Energy tab has it: the tiles of now, today's chart of using and sun, the battery today, the plugs. */
+function EnergySection({ title, ctx }: { title: string | null; ctx: DashCtx }) {
+  const { o } = ctx;
+  const { t } = useMobileT();
+  const w = ctx.w.energy;
+  const hw = homeBoxWords(o.locale);
+  const energy = useHomeEnergy(ctx.api);
+  const e = energy.data;
+  const day = homeDay(o);
+  const flowIds = e ? [e.chart.using, e.chart.sun].filter((v): v is string => v !== null) : [];
+  const flows = useHomeHistory(ctx.api, flowIds.length ? { values: flowIds, day } : null);
+  const battery = useHomeHistory(ctx.api, e?.chart.battery ? { values: [e.chart.battery], day } : null);
+  if (!e) return null;
+  const view = dashEnergyView(e, o);
+  if (view.none)
+    return (
+      <View style={{ gap: 10 }}>
+        {title ? <HomeHeading title={title} /> : null}
+        <DashQuiet text={w.none} />
+      </View>
+    );
+  // Sun's wash under Using's line, as the Energy tab draws them.
+  const flowLines: HomeChartLine[] = (flows.data?.series ?? [])
+    .map(
+      (s): HomeChartLine =>
+        s.value === e.chart.sun
+          ? { key: 'sun', name: hw.energy.legendSun, values: [...s.home], swatch: 'chart2', area: true }
+          : { key: 'using', name: hw.energy.legendUsing, values: [...s.home], swatch: 'chart1' },
+    )
+    .sort((a, b) => (a.key === 'sun' ? -1 : b.key === 'sun' ? 1 : 0));
+  const batterySeries = battery.data?.series[0];
   return (
-    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-      <View style={{ width: 10, height: 10, borderRadius: 2, backgroundColor: color }} />
-      <Text size={12.5} color={theme.colors.ink2}>
-        {text}
-      </Text>
+    <View style={{ gap: 10 }}>
+      {title ? <HomeHeading title={title} /> : null}
+      <DashTiles tiles={view.tiles} icons={{ sun: Sun }} />
+      {view.chart.using || view.chart.sun ? (
+        <ChartCard title={hw.energy.chartTitle}>
+          <HomeLegend
+            items={[
+              { key: 'using', label: hw.energy.legendUsing, swatch: 'chart1' },
+              { key: 'sun', label: hw.energy.legendSun, swatch: 'chart2' },
+            ]}
+          />
+          {flows.data && flowLines.length ? (
+            <HomeDayChart
+              plan={homeChartPlan(flowLines, flows.data.series[0]?.unit ?? 'W', o.locale)}
+              {...homeDayOf(flows.data)}
+              nowWord={hw.device.now}
+              bothWord={t('home.chartBoth')}
+              label={hw.energy.chartTitle}
+            />
+          ) : (
+            <View style={{ height: 200 }} />
+          )}
+        </ChartCard>
+      ) : null}
+      {view.chart.battery ? (
+        <ChartCard title={hw.energy.batteryDay} sub={view.batteryLowest}>
+          {battery.data && batterySeries ? (
+            <HomeDayChart
+              plan={homeChartPlan(
+                [
+                  {
+                    key: 'battery',
+                    name: hw.energy.battery,
+                    values: [...batterySeries.home],
+                    swatch: 'chart3',
+                    area: true,
+                  },
+                ],
+                batterySeries.unit,
+                o.locale,
+              )}
+              {...homeDayOf(battery.data)}
+              nowWord={hw.device.now}
+              bothWord={t('home.chartBoth')}
+              label={hw.energy.batteryDay}
+              height={160}
+            />
+          ) : (
+            <View style={{ height: 160 }} />
+          )}
+        </ChartCard>
+      ) : null}
+      {view.measured.length > 0 ? (
+        <HomeCard>
+          <HomeCardHead icon={Plug} title={w.measured} sub={view.measuredSub} />
+          {view.measured.map((p, i) => (
+            <DevRow key={p.device} first={i === 0} name={p.name} line={p.room} value={p.watts} off={p.off} />
+          ))}
+        </HomeCard>
+      ) : null}
     </View>
   );
 }
 
+/** The car charger: its tiles, then its card with Charging and the current it may draw. */
 function ChargerSection({ title, ctx }: { title: string | null; ctx: DashCtx }) {
-  const theme = useTheme();
   const w = ctx.w.charger;
   const energy = useHomeEnergy(ctx.api);
   const charger = energy.data?.charger ?? null;
   const device = useHomeDevice(ctx.api, charger?.device ?? null, charger !== null);
   if (!energy.data) return null;
-  if (!charger) return <DashQuiet text={w.none} />;
+  if (!charger)
+    return (
+      <View style={{ gap: 10 }}>
+        {title ? <HomeHeading title={title} /> : null}
+        <DashQuiet text={w.none} />
+      </View>
+    );
   const c = dashChargerView(charger, device.data?.values ?? [], ctx.o);
-  const charging = c.charging;
+  const { charging, current } = c;
+  const room = device.data?.device.roomName ?? null;
   return (
-    <>
-      {title ? <DashLabel>{title}</DashLabel> : null}
-      <DashCard style={{ padding: 18, gap: 10 }}>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-          <Plug size={14} color={theme.colors.mut} />
-          <Text size={10.5} weight={500} mono uppercase tracking={0.12} color={theme.colors.mut}>
-            {c.state}
-          </Text>
-        </View>
-        <Text size={40} weight={600} mono>
-          {c.now.figure}
-          <Text size={16} mono color={theme.colors.mut}>
-            {c.now.unit ?? ''}
-          </Text>
-        </Text>
-        <View style={{ height: 10, borderRadius: 5, backgroundColor: theme.colors.line, overflow: 'hidden' }}>
-          <View style={{ width: `${c.bar * 100}%`, height: 10, backgroundColor: theme.chart.chart3 }} />
-        </View>
-        <View style={{ flexDirection: 'row', gap: 20, marginTop: 4 }}>
-          {c.last ? (
-            <View>
-              <Text size={15} weight={600} mono>
-                {c.last.kwh}
-              </Text>
-              <Text size={12.5} color={theme.colors.mut}>
-                {c.last.line}
-              </Text>
-            </View>
+    <View style={{ gap: 10 }}>
+      {title ? <HomeHeading title={title} /> : null}
+      <DashTiles tiles={c.tiles} />
+      {charging || current ? (
+        <HomeCard>
+          <HomeCardHead icon={Car} title={w.title} sub={[c.state, room].filter(Boolean).join(' · ')} />
+          {charging ? (
+            <DevRow
+              first
+              name={w.charging}
+              line={c.carIn ? null : w.chargingSub}
+              ctl={
+                <DashSwitch
+                  on={charging.on}
+                  label={w.charging}
+                  disabled={ctx.still || !c.carIn}
+                  onChange={(next) =>
+                    ctx.act(`charger:${charging.target.value}`, {
+                      kind: 'control',
+                      target: charging.target,
+                      value: next,
+                    })
+                  }
+                />
+              }
+            />
           ) : null}
-          {c.current ? (
-            <View>
-              <Text size={15} weight={600} mono>
-                {c.current}
-              </Text>
-              <Text size={12.5} color={theme.colors.mut}>
-                {w.current}
-              </Text>
-            </View>
+          {current ? (
+            <DevRow
+              first={!charging}
+              name={w.current}
+              value={current.text}
+              below={
+                <DashSlider
+                  value={current.value}
+                  min={current.min}
+                  max={current.max}
+                  step={current.step}
+                  lit={false}
+                  label={w.current}
+                  valueText={(v) => `${v} A`}
+                  disabled={ctx.still}
+                  onSet={(v) =>
+                    ctx.act(`charger:${current.target.value}`, {
+                      kind: 'control',
+                      target: current.target,
+                      value: v,
+                    })
+                  }
+                />
+              }
+            />
           ) : null}
-        </View>
-      </DashCard>
-      {charging ? (
-        <>
-          <DashLabel>{w.controls}</DashLabel>
-          <DashCard>
-            <View style={{ flexDirection: 'row', alignItems: 'center', padding: 14, minHeight: 60 }}>
-              <Text size={15} weight={600} style={{ flex: 1 }}>
-                {w.charging}
-              </Text>
-              <DashSwitch
-                on={charging.on}
-                label={w.charging}
-                disabled={ctx.still || !c.carIn}
-                onChange={(next) =>
-                  ctx.act(`charger:${charging.target.value}`, {
-                    kind: 'control',
-                    target: charging.target,
-                    value: next,
-                  })
-                }
-              />
-            </View>
-          </DashCard>
-        </>
+        </HomeCard>
       ) : null}
-    </>
+    </View>
   );
 }

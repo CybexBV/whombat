@@ -4,7 +4,7 @@
  * once, a held routine with its next steps, a value opened with its hardware and routines; then MQTT and ESPHome: each
  * family's budget, a ready device ticked at Ask me, previewed against the budget and confirmed once, a device whose
  * identity is unclear never offered, and a node's key changed by name through a preview. The design references have no
- * screen of their own for it, so its cards are measured against the closest screen there, Rooms and devices
+ * screen of their own for it, so its cards are measured against the closest screen there, What still needs Home Assistant
  * (docs/design-handoff/home-migrate), as the move's ledger is. No preview token, key, address or topic ever shows. The
  * parts, the choices and the confirmations also work from the keyboard alone. Each screen is also written to
  * `tmp/visual/home-channels/` to look at.
@@ -104,7 +104,7 @@ async function compare(mock: Page, app: Page, probes: readonly Probe[]) {
 async function openMock(page: Page, theme: Theme) {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.emulateMedia({ colorScheme: theme });
-  await page.goto(`${pathToFileURL(MIGRATE_MOCK).href}?screen=rooms&theme=${theme}&shot=1`);
+  await page.goto(`${pathToFileURL(MIGRATE_MOCK).href}?screen=status&theme=${theme}&shot=1`);
   await page.evaluate(() => document.fonts.ready);
 }
 
@@ -221,10 +221,10 @@ for (const theme of THEMES) {
   for (const lang of LANGS) {
     test(`channels and local devices (${theme}, ${lang})`, async ({ page, context }) => {
       const w = wordsOf(lang);
-      const rooms = await context.newPage();
-      await openMock(rooms, theme);
+      const statusPage = await context.newPage();
+      await openMock(statusPage, theme);
       await openChannels(page, theme, lang);
-      await compare(rooms, page, [
+      await compare(statusPage, page, [
         ['card', 'section.card', '[data-home-channels-summary]', SURFACE],
         ['card head', '.card .ch', '[data-home-channels-summary] > div:first-child', [...PAD, 'column-gap']],
         [

@@ -60,8 +60,7 @@ import {
 import { Button } from '../ui/primitives';
 import { Touchable } from '../ui/Touchable';
 import { Pill, Tick } from './HomeChoices';
-import type { MoveCtx } from './migrateFrame';
-import { MoveChip } from './migrateParts';
+import { MoveChip, type MoveCtx } from './moveParts';
 
 type Section = 'queue' | 'entries' | 'changes';
 type Words = ReturnType<typeof homeEntitiesWords>;

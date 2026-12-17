@@ -48,7 +48,7 @@ import { Cable, ChevronDown, ChevronUp } from '../ui/icons';
 import { Touchable } from '../ui/Touchable';
 import { Pill } from './HomeChoices';
 import { useHomeBoxScope } from './here';
-import { MoveChip } from './migrateParts';
+import { MoveChip } from './moveParts';
 import { PushSetup } from './PushSetupParts';
 import {
   AccessNote,

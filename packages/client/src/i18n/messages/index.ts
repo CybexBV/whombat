@@ -45,9 +45,8 @@ import { HOME_LEDGER_WORDS } from './homeLedger';
 import { HOME_LIGHTING_REPAIR_WORDS } from './homeLightingRepair';
 import { HOME_MAINTENANCE_REVIEW_WORDS } from './homeMaintenanceReview';
 import { HOME_MEDIA_WORDS } from './homeMedia';
-import { HOME_MIGRATE_WORDS } from './homeMigrate';
 import { HOME_MODES_WORDS } from './homeModes';
-import { HOME_MOVE_IN_WORDS } from './homeMoveIn';
+import { HOME_MOVE_WORDS } from './homeMove';
 import { HOME_NOTIFY_WORDS } from './homeNotify';
 import { HOME_ONLINE_WORDS } from './homeOnline';
 import { HOME_OPERATION_WORDS } from './homeOperations';
@@ -116,7 +115,6 @@ const AREAS = [
   HOME_WORKSHOP_HELPERS_WORDS,
   HOME_FLOWS_WORDS,
   HOME_SETUP_WORDS,
-  HOME_MIGRATE_WORDS,
   HOME_ENERGY_WORDS,
   HOME_MODES_WORDS,
   HOME_QUICK_WORDS,
@@ -127,7 +125,6 @@ const AREAS = [
   HOME_ASSISTANCE_WORDS,
   HOME_NOTIFY_WORDS,
   HOME_ALERTS_WORDS,
-  HOME_MOVE_IN_WORDS,
   HOME_LEDGER_WORDS,
   HOME_GROUPS_WORDS,
   HOME_GROUP_ACTIONS_WORDS,
@@ -142,6 +139,7 @@ const AREAS = [
   HOME_MEDIA_WORDS,
   HOME_WORKFLOWS_WORDS,
   HOME_OPERATION_WORDS,
+  HOME_MOVE_WORDS,
   HOME_QUESTION_WORDS,
   HOME_RECOVERY_WORDS,
   HOME_DEVICE_SETUP_WORDS,

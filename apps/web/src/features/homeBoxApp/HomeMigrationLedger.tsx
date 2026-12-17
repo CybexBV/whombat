@@ -1,10 +1,10 @@
 /**
- * The move's ledger on the web (Home API 2.24, `migration.ledger`): Home Assistant's automations one by one, inside
- * where the move stands. The versioned summary with the score of the fixed list and the one before it, then four parts:
- * every automation (filters, a page at a time, details read when opened), the household's essential tasks, changed
- * automations for the owner to accept, and the groups that move together. Next steps open pages that already exist;
- * nothing here switches a rule, a device or who runs the home. Owners choose only on their own routes, connected and
- * with a list read in the last two minutes; everyone else reads.
+ * The move's ledger on the web (Home API 2.24, `migration.ledger`): Home Assistant's automations one by one, a tab of
+ * What still needs Home Assistant. The versioned summary with the score of the fixed list and the one before it, then
+ * four parts: every automation (filters, a page at a time, details read when opened), the household's essential tasks,
+ * changed automations for the owner to accept, and the groups that move together. Next steps open pages that already
+ * exist; nothing here switches a rule, a device or who runs the home. Owners choose only on their own routes, connected
+ * and with a list read in the last two minutes; everyone else reads.
  */
 import { useNavigate } from '@tanstack/react-router';
 import {
@@ -16,6 +16,7 @@ import {
   type HomeLedgerRowView,
   type HomeLedgerSummaryView,
   homeAppErrorText,
+  homeChannelSetupOffered,
   homeLedgerAcceptChange,
   homeLedgerDetailView,
   homeLedgerEssentialChange,
@@ -57,11 +58,17 @@ import { Tabs } from '../../components/Tabs';
 import { useWebI18n } from '../../i18n/provider';
 import hb from '../homeBox/HomeBox.module.css';
 import m from './HomeMigrate.module.css';
-import { Chip, type Ctx } from './HomeMigrateBits';
+import { Chip, type MoveCtx } from './HomeMigrateBits';
 import l from './HomeMigrationLedger.module.css';
-import x from './HomeMoveIn.module.css';
 
 type Section = 'originals' | 'tasks' | 'changes' | 'groups';
+
+/**
+ * What the ledger has to hand on What still needs Home Assistant: the Home box, the words' options, the move's own
+ * pages (`go`), and whether Home's AI has looked on this Home box, so a suggestion has somewhere to be reviewed.
+ */
+export type LedgerCtx = Pick<MoveCtx, 'here' | 'o' | 'go'> & { ai: boolean };
+type Ctx = LedgerCtx;
 type Words = ReturnType<typeof homeLedgerWords>;
 type Change = ReturnType<typeof useHomeLedgerChange>;
 type Ledger = Extract<HomeLedgerAccess, { view: 'ledger' }>;
@@ -76,27 +83,30 @@ function routeOf(ctx: Ctx) {
   return ctx.here.state.phase === 'open' ? ctx.here.state.route : null;
 }
 
-/** Where a next step leads: the move's own steps and pages, or a part of this page. */
+/**
+ * Where a next step leads: the move's own pages (Bring in, its guesses in place, Take over, the AI's suggestions beside
+ * what still runs in Home Assistant), the Home box's other pages, or a part of this page.
+ */
 function useLedgerAct(ctx: Ctx, onSection: (s: Section) => void) {
   const navigate = useNavigate();
   const base = ctx.here.base;
-  const migrate = (search: Record<string, true>) =>
-    void navigate({ to: `${base}/migrate` as never, search: search as never });
   return (n: HomeLedgerNextView) => {
     switch (n.action) {
       case 'bring_in_again':
-        return migrate({ bring: true });
+        return ctx.go({ step: 'bring_in' });
       case 'review_guess':
+        return ctx.go({ step: 'brought_in' });
       case 'bind_channel':
-        return migrate({ review: true });
+        return void navigate({ to: `${base}/channels` as never });
       case 'review_suggestion':
-        return migrate({ sort: true });
+        return ctx.go({ status: true });
       case 'add_device':
         return void navigate({ to: `${base}/discover` as never });
       case 'build_routine':
         return void navigate({ to: `${base}/automations/new` as never });
       case 'check_rule':
-        return void navigate({ to: `${base}/automations/switch-over` as never });
+        // Take over lists each room's automations beside their routines: the move opens on it once Bring in is done.
+        return ctx.go({});
       case 'review_change':
         return onSection('changes');
       case 'choose_essential':
@@ -129,7 +139,7 @@ export function MigrationLedger({
   if (access.view === 'unavailable' && !ledger.loading && !ledger.error)
     return (
       <section className={m.card} data-home-ledger="unavailable">
-        <div className={cx(m.lr, m.lrFirst)}>
+        <div className={cx(m.lr, m.first)}>
           <span className={m.tx} role="status">
             {homeLedgerUnavailableText(access.why, o)}
           </span>
@@ -144,10 +154,10 @@ export function MigrationLedger({
   if (access.view !== 'ledger')
     return (
       <section className={m.card} data-home-ledger={ledger.error ? 'failed' : 'loading'}>
-        <div className={cx(m.lr, m.lrFirst)}>
+        <div className={cx(m.lr, m.first)}>
           {ledger.error ? (
             <>
-              <span className={cx(m.tx, m.problem)} role="alert">
+              <span className={cx(m.tx, l.problem)} role="alert">
                 {homeAppErrorText(ledger.error, o)}
               </span>
               <button type="button" className={cx(m.btn, m.sm)} onClick={ledger.readAgain}>
@@ -217,7 +227,7 @@ function LedgerBody({
         className={cx(
           m.rnote,
           l.accessNote,
-          access.readOnly === 'offline' || access.readOnly === 'stale' ? m.rnoteWarn : undefined,
+          access.readOnly === 'offline' || access.readOnly === 'stale' ? m.warn : undefined,
         )}
       >
         <Icon icon={History} size={15} />
@@ -293,7 +303,7 @@ function Summary({
   return (
     <section className={m.card} data-home-ledger-summary="">
       <div className={m.ch}>
-        <span className={cx(m.ic, s?.met ? m.icOk : undefined)} aria-hidden="true">
+        <span className={cx(m.ic, s?.met ? m.ok : undefined)} aria-hidden="true">
           <Icon icon={ListChecks} size={18} />
         </span>
         <div>
@@ -301,11 +311,11 @@ function Summary({
           <small>{view.lead}</small>
         </div>
       </div>
-      <div className={x.summary}>
+      <div className={l.summary}>
         {s ? (
           <>
-            <div className={x.big}>
-              <b className={s.met ? x.keeps : undefined} data-home-ledger-score={s.independent}>
+            <div className={l.big}>
+              <b className={s.met ? l.keeps : undefined} data-home-ledger-score={s.independent}>
                 {s.headline}
               </b>
               <span>
@@ -316,7 +326,7 @@ function Summary({
               </span>
             </div>
             {/* The numbers are written beside it; the bar only shows them, with a mark where the target is. */}
-            <div className={cx(x.meter, l.meter)} aria-hidden="true">
+            <div className={l.meter} aria-hidden="true">
               <i style={{ width: `${s.share}%` }} />
               <span className={l.needed} style={{ left: `${s.neededShare}%` }} />
             </div>
@@ -331,10 +341,7 @@ function Summary({
           </p>
         )}
         {view.earlier ? (
-          <p
-            className={cx(m.rnote, view.earlier.failed ? m.rnoteWarn : undefined)}
-            data-home-ledger-earlier=""
-          >
+          <p className={cx(m.rnote, view.earlier.failed ? m.warn : undefined)} data-home-ledger-earlier="">
             <Icon icon={view.earlier.failed ? TriangleAlert : History} size={15} />
             <span>
               <b className={l.earlierTitle}>{view.earlier.title}</b> {view.earlier.line}
@@ -347,12 +354,12 @@ function Summary({
           <button
             key={st.stage}
             type="button"
-            className={x.state}
+            className={l.state}
             aria-pressed={filter.stage === st.stage}
             onClick={() => onStage(st.stage)}
             data-home-ledger-stage={st.stage}
           >
-            <b className={st.stage === 'independent' ? x.keeps : undefined}>{st.countText}</b>
+            <b className={st.stage === 'independent' ? l.keeps : undefined}>{st.countText}</b>
             <span>{st.label}</span>
           </button>
         ))}
@@ -397,7 +404,7 @@ function Originals({
       <fieldset className={l.filters} aria-label={lw.filters.legend}>
         <button
           type="button"
-          className={x.filter}
+          className={l.filter}
           aria-pressed={!filtered}
           onClick={() => onFilter({})}
           data-home-ledger-filter="all"
@@ -406,7 +413,7 @@ function Originals({
         </button>
         <button
           type="button"
-          className={x.filter}
+          className={l.filter}
           aria-pressed={!!filter.essential}
           onClick={() => toggle('essential')}
           data-home-ledger-filter="essential"
@@ -415,7 +422,7 @@ function Originals({
         </button>
         <button
           type="button"
-          className={x.filter}
+          className={l.filter}
           aria-pressed={!!filter.changed}
           onClick={() => toggle('changed')}
           data-home-ledger-filter="changed"
@@ -423,9 +430,9 @@ function Originals({
           {lw.filters.changed}
         </button>
         <label className={l.pick}>
-          <span className={x.srOnly}>{lw.filters.reason}</span>
+          <span className={l.srOnly}>{lw.filters.reason}</span>
           <select
-            className={m.select}
+            className={l.select}
             value={filter.reason ?? ''}
             onChange={(e) =>
               onFilter({ ...filter, reason: (e.target.value || undefined) as LedgerReasonCode | undefined })
@@ -442,9 +449,9 @@ function Originals({
         </label>
         {groups.items.length > 0 || filter.group ? (
           <label className={l.pick}>
-            <span className={x.srOnly}>{lw.filters.group}</span>
+            <span className={l.srOnly}>{lw.filters.group}</span>
             <select
-              className={m.select}
+              className={l.select}
               value={filter.group ?? ''}
               onChange={(e) =>
                 onFilter({ ...filter, group: (e.target.value || undefined) as LedgerGroupRef | undefined })
@@ -542,7 +549,7 @@ function ListFoot({
     <>
       {failed ? (
         <div className={m.lr}>
-          <span className={cx(m.tx, m.problem)} role="alert">
+          <span className={cx(m.tx, l.problem)} role="alert">
             {failed}
           </span>
           <button type="button" className={cx(m.btn, m.sm)} onClick={pages.refetch}>
@@ -558,7 +565,7 @@ function ListFoot({
         </div>
       ) : null}
       {pages.hasMore ? (
-        <div className={x.more}>
+        <div className={l.more}>
           <button
             type="button"
             className={cx(m.btn, m.sm)}
@@ -598,10 +605,10 @@ function LedgerRow({
   const id = `ledger-${row.ref}`;
   const sub = [r.controller, r.essential, r.changed].filter(Boolean).join(' · ');
   return (
-    <div className={x.row} data-home-ledger-row={row.ref} data-home-ledger-row-stage={r.stage}>
+    <div className={l.row} data-home-ledger-row={row.ref} data-home-ledger-row-stage={r.stage}>
       <button
         type="button"
-        className={x.rowHead}
+        className={l.rowHead}
         aria-expanded={open}
         aria-controls={id}
         aria-label={`${r.name}, ${r.stageLabel}, ${open ? lw.row.hide : lw.row.details}`}
@@ -615,8 +622,8 @@ function LedgerRow({
         <Icon icon={open ? ChevronUp : ChevronDown} size={16} />
       </button>
       {open ? (
-        <div className={x.detail} id={id}>
-          <dl className={x.dl}>
+        <div className={l.detail} id={id}>
+          <dl className={l.dl}>
             <dt>{lw.row.stage}</dt>
             <dd>{r.stageLine}</dd>
             <dt>{lw.row.runs}</dt>
@@ -653,7 +660,7 @@ function LedgerRow({
                   <ul>
                     {r.effects.map((e) => (
                       <li key={e.key} data-home-ledger-effect={e.effect} data-home-ledger-via={e.via}>
-                        {e.label} · <span className={e.via === 'home' ? x.keeps : x.partly}>{e.viaText}</span>
+                        {e.label} · <span className={e.via === 'home' ? l.keeps : l.partly}>{e.viaText}</span>
                         {e.counts || e.writers ? (
                           <span className={l.mut}>
                             {' '}
@@ -675,7 +682,7 @@ function LedgerRow({
           {r.next.length > 0 ? (
             <div className={l.next}>
               <span className={l.nextLabel}>{lw.row.next}</span>
-              <div className={x.acts}>
+              <div className={l.acts}>
                 {r.next.map((n) => (
                   <NextStep key={n.action} n={n} ctx={ctx} onAct={onAct} />
                 ))}
@@ -697,8 +704,13 @@ function NextStep({
   ctx: Ctx;
   onAct: (n: HomeLedgerNextView) => void;
 }) {
-  // Sort it out opens only where the AI move is a step of the move.
-  if (n.kind === 'open' && !(n.action === 'review_suggestion' && !ctx.sort))
+  // The AI's suggestions sit beside what still runs in Home Assistant, once Home's AI has looked on this Home box.
+  if (
+    n.action === 'bind_channel' &&
+    (ctx.here.state.phase !== 'open' || !homeChannelSetupOffered(ctx.here.state.api, ctx.here.role))
+  )
+    return null;
+  if (n.kind === 'open' && !(n.action === 'review_suggestion' && !ctx.ai))
     return (
       <button
         type="button"
@@ -739,7 +751,7 @@ function Detail({
   if (offline && !d) return <p className={l.small}>{lw.detail.offline}</p>;
   if (detail.isError && !d)
     return (
-      <p className={cx(l.small, m.problem)} role="alert">
+      <p className={cx(l.small, l.problem)} role="alert">
         {detail.error instanceof HomeLedgerRefused
           ? homeLedgerRefusalText(detail.error.why, o)
           : lw.detail.failed}
@@ -752,7 +764,7 @@ function Detail({
       </Chip>
     );
   return (
-    <dl className={x.dl} data-home-ledger-detail="">
+    <dl className={l.dl} data-home-ledger-detail="">
       {d.parts.length > 0 ? (
         <>
           <dt>{lw.detail.parts}</dt>
@@ -777,7 +789,7 @@ function Detail({
             {d.bindings.map((b) => (
               <li key={b.key} data-home-ledger-binding={b.match}>
                 <span className={m.mono}>{b.value}</span> · {b.use} ·{' '}
-                <span className={b.match === 'exact' ? undefined : x.partly}>{b.matchText}</span>
+                <span className={b.match === 'exact' ? undefined : l.partly}>{b.matchText}</span>
                 <span className={l.mut}> · {b.state}</span>
               </li>
             ))}
@@ -827,7 +839,7 @@ function ChangeNote({
     );
   if (s.status === 'lost')
     return (
-      <p className={cx(m.rnote, m.rnoteWarn, l.inset)} role="alert" data-home-ledger-lost="">
+      <p className={cx(m.rnote, m.warn, l.inset)} role="alert" data-home-ledger-lost="">
         <Icon icon={TriangleAlert} size={15} />
         <span className={l.grow}>{lw.lost}</span>
         <button
@@ -842,7 +854,7 @@ function ChangeNote({
     );
   return (
     <p
-      className={cx(m.rnote, m.rnoteWarn, l.inset)}
+      className={cx(m.rnote, m.warn, l.inset)}
       role="alert"
       data-home-ledger-refused={s.status === 'refused' ? s.why : 'failed'}
     >
@@ -908,13 +920,13 @@ function Tasks({ ctx, access, change, lw }: { ctx: Ctx; access: Ledger; change: 
         tryAgain={t('common.tryAgain')}
       />
       {pending.chosen > 0 ? (
-        <div className={x.cardFoot}>
+        <div className={l.cardFoot}>
           <span>
             {pending.tooMany
               ? fillWords(lw.tasks.tooMany, { max: String(MIGRATION_LEDGER_CHOICES_MAX) })
               : lw.tasks.saveNote}
           </span>
-          <div className={x.acts}>
+          <div className={l.acts}>
             <button type="button" className={cx(m.btn, m.sm)} onClick={() => setDraft(new Map())}>
               {lw.tasks.cancel}
             </button>
@@ -935,7 +947,7 @@ function Tasks({ ctx, access, change, lw }: { ctx: Ctx; access: Ledger; change: 
         adding ? (
           <AddTask access={access} change={change} rows={rows} lw={lw} onClose={() => setAdding(false)} />
         ) : (
-          <div className={x.cardFoot}>
+          <div className={l.cardFoot}>
             <span>{lw.tasks.add.lead}</span>
             <button
               type="button"
@@ -1082,7 +1094,7 @@ function AddTask({
         </label>
         <select
           id={`${ids}-kind`}
-          className={m.select}
+          className={l.select}
           value={kind}
           disabled={lost}
           onChange={(e) => setKind(e.target.value as LedgerTask['kind'])}
@@ -1127,12 +1139,12 @@ function AddTask({
         ) : null}
       </fieldset>
       {problem ? (
-        <p className={m.problem} id={`${ids}-problem`} role="alert">
+        <p className={l.problem} id={`${ids}-problem`} role="alert">
           {problem}
         </p>
       ) : null}
       <p className={l.small}>{lw.tasks.add.note}</p>
-      <div className={x.acts}>
+      <div className={l.acts}>
         <button type="button" className={cx(m.btn, m.sm)} onClick={onClose} disabled={change.sending}>
           {lw.tasks.add.cancel}
         </button>
@@ -1218,7 +1230,7 @@ function Changes({ ctx, access, change, lw }: { ctx: Ctx; access: Ledger; change
         tryAgain={t('common.tryAgain')}
       />
       {count > 0 && accept ? (
-        <div className={x.cardFoot}>
+        <div className={l.cardFoot}>
           <span>{lw.tasks.saveNote}</span>
           <button
             type="button"

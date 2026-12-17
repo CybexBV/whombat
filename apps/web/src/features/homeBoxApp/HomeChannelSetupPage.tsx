@@ -15,10 +15,10 @@ import { SegmentedControl } from '../../components/SegmentedControl';
 import { useWebI18n } from '../../i18n/provider';
 import { type HomeBoxHere, useHomeBoxHere } from './context';
 import { ChannelReview } from './HomeChannelReview';
+import x from './HomeChannelRows.module.css';
 import type { SetupCtx } from './HomeChannelSetupBits';
 import m from './HomeMigrate.module.css';
 import { Frame } from './HomeMigrateBits';
-import x from './HomeMoveIn.module.css';
 import { PushSetup } from './HomePushSetup';
 
 type View = 'channels' | 'push';
@@ -51,15 +51,15 @@ function ChannelSetup({ here }: { here: HomeBoxHere }) {
     });
   const back = () => void navigate({ to: `${here.base}/devices` as never });
   return (
-    <Frame>
+    <Frame page="channels">
       <div data-home-channel-setup={view}>
         <p className={m.kick}>
           <Icon icon={Cable} size={14} />
           {homeBoxName(here.entry)}
         </p>
-        <div className={m.top}>
-          <h1 className={m.title}>{cw.title}</h1>
-          <div className={m.acts}>
+        <div className={m.ptop}>
+          <h1>{cw.title}</h1>
+          <div className={x.acts}>
             <button type="button" className={cx(m.btn, m.sm)} onClick={back} data-home-channel-setup-back="">
               <Icon icon={ChevronLeft} size={15} />
               {cw.back}

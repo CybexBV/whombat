@@ -63,7 +63,7 @@ import { type HomeBoxHere, useHomeBoxEntries, useHomeBoxHere, useHomeFrameSwitch
 import { openAccountPage, useHomeFrameAccount } from './frameAccount';
 import { HomeAppSensorsCard, homeAppSensorsShown } from './HomeAppSensors';
 import { HomeBackupsRow } from './HomeBackupsRow';
-import { HomeMigrateSettingsRows } from './HomeMigrateParts';
+import { HomeMigrateSettingsRows, useHomeMoveSourcesNote } from './HomeMigrateParts';
 import { HomeNotifySection } from './HomeNotifyParts';
 import { HomeOnlineAccountsCard, homeOnlineAccountsShown } from './HomeOnlineAccounts';
 import s from './HomePeoplePage.module.css';
@@ -98,7 +98,9 @@ function Settings({ here }: { here: HomeBoxHere }) {
   // The Home box's own rows are an admin's: a member never asks for them.
   const settings = useHomeBoxSettings(here.api, powers.setUp && here.state.phase === 'open');
   const teaching = useHomeTeaching(here.app, here.state, tag, powers.setUp);
-  const rows = settings.data ? homeBoxSettingsRows(settings.data, { locale: tag }) : null;
+  // From 2.23 the move says what Home does with the devices: it switches them, or only reads them until Take over.
+  const move = useHomeMoveSourcesNote(here);
+  const rows = settings.data ? homeBoxSettingsRows(settings.data, { locale: tag }, move.spoken) : null;
   const version = settings.data?.homeBox.version ?? null;
   const key = shortKey(here.entry.fingerprint);
   const titleId = useId();
@@ -148,7 +150,7 @@ function Settings({ here }: { here: HomeBoxHere }) {
                 rules={homeRulesSpoken(here.state.api)}
               />
             ) : null}
-            {/* The move from Home Assistant, for owners and admins: which one, and where it stands. */}
+            {/* Migrate from Home Assistant, for owners and admins: where it stands, and the way back into it. */}
             {powers.setUp && here.state.phase === 'open' ? <HomeMigrateSettingsRows here={here} /> : null}
             {role && roleView ? (
               <div className={hb.row} data-home-box-row="you">
@@ -165,7 +167,7 @@ function Settings({ here }: { here: HomeBoxHere }) {
             {powers.setUp && rows && settings.data ? (
               <>
                 <PlaceSettingsRow here={here} />
-                <SourcesRow reads={rows.reads} readsNote={rows.readsNote} />
+                <SourcesRow reads={rows.reads} readsNote={move.note ?? rows.readsNote} />
                 {/* The owner chooses the channel (2.2); everyone else reads which it is. */}
                 {powers.decide && here.state.phase === 'open' && homeUpdateChannelSpoken(here.state.api) ? (
                   <UpdatesChannelRow here={here} rows={rows} label={b.updates} />

@@ -1,42 +1,36 @@
 /**
- * A Home dashboard in the phone app. Home opens on the person's start dashboard when they chose one (else Home as it
- * was); its nav row has the dashboard's name with a menu of the others and Manage dashboards, the pencil for who may
- * change it, and ⋯ with Rooms and devices, Manage dashboards and Settings. Every other page has Back to the first
- * page, named after it. The pages with `bar` float as a pill bar at the bottom, 14 from the sides. From Home API 2.15
- * each page is read on its own (HOM-267): the bar's pages are read ahead, and a page as a finger presses its link;
- * until a page's answer comes, the frame stays and only its sections wait. While the home moves from Home Assistant
- * (Home API 2.22) the owner's taps on a light Home can't reach itself go through Home Assistant by its row's route, each
- * once, and what came of one that didn't simply go is said; below 2.22 the page is as it was.
+ * A Home dashboard in the phone app, in Whombat Home's own look (HOM-287). Home opens on the person's start dashboard
+ * when they chose one (else Home as it was). On a tab page the nav row has the pencil for who may change it and ⋯ with
+ * Rooms and devices, Manage dashboards and Settings; under it the dashboard's name is the title, with a menu of the
+ * others and Manage dashboards, then the date line and the mode, then the tabs as a segmented row. Every other page is
+ * pushed: Back to the first page, named after it, its title and its line. There is no floating bar. From Home API 2.15
+ * each page is read on its own (HOM-267): the tabs' pages are read ahead, and a page as a finger presses its link;
+ * until a page's answer comes, the frame stays and only its sections wait.
  */
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import type { HomeViewOptions } from '@whombat/client/home-box';
 import { useHomeOverview } from '@whombat/client/home-box/react';
 import {
+  type DashBarItem,
   type DashboardView,
-  type DashLightView,
-  type DashSectionView,
   dashBar,
+  dashGreeting,
   dashHead,
-  dashLightsOffNote,
   dashMayChange,
   dashPage,
   dashResolves,
-  dashSceneNote,
   dashSections,
   dashValueNames,
   homeBoxAppWords,
   homeDashboardPagesSpoken,
   homeDashboardsSpoken,
   homeDashboardWords,
-  homeMoveInPressNote,
-  homeMoveInSpoken,
 } from '@whombat/client/home-box-app';
 import {
   useHomeDashboard,
   useHomeDashboardAct,
   useHomeDashboardPrefetch,
   useHomeDashboards,
-  useHomeMoveInTaps,
 } from '@whombat/client/home-box-app/react';
 import { type ReactNode, useCallback, useEffect, useMemo, useRef } from 'react';
 import { FlatList, View } from 'react-native';
@@ -44,39 +38,24 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { showToast } from '../../../data/toast';
 import type { HomeBoxHere } from '../../../homeBoxApp/here';
 import { useHomeBoxScope } from '../../../homeBoxApp/here';
-import { MoveAsk } from '../../../homeBoxApp/MoveQuestion';
 import type { RootStackParamList } from '../../../navigation/routes';
 import { Text } from '../../../theme/Text';
 import { useTheme } from '../../../theme/theme';
-import { tint } from '../../../ui/glanceColors';
 import { BackBar, Screen } from '../../../ui/headers';
 import { ChevronDown, Ellipsis, Pencil } from '../../../ui/icons';
 import { Button } from '../../../ui/primitives';
 import { Touchable } from '../../../ui/Touchable';
 import { useHomeOptions } from '../parts';
-import { Aic, DASH_ICONS, DASH_SIDE, DashMenu, DashQuiet, useAccent } from './parts';
-import { type DashCtx, type DashRow, DashRowView, dashRows } from './sections';
+import { DASH_SIDE, DashMenu, DashQuiet } from './parts';
+import { DASH_ROW_GAP, type DashCtx, DashDateLine, type DashRow, DashRowView, dashRows } from './sections';
 
 type Nav = NativeStackScreenProps<RootStackParamList, 'HomeBox'>['navigation'];
 
+/** The space between a page's rows: none inside a card that goes on over the next row. */
+const RowGap = ({ leadingItem }: { leadingItem?: DashRow }) =>
+  leadingItem?.open ? null : <View style={{ height: DASH_ROW_GAP }} />;
+
 /** The Home box these pages are about, when it speaks Home API 2.14; null elsewhere. */
-
-/** The space between a page's rows, as between its sections. */
-const RowGap = () => <View style={{ height: 10 }} />;
-
-/** Every value the page's lights name (each light's own, its switch's and its level's), for their move-in routes. */
-function pageLightValues(sections: readonly DashSectionView[]): string[] {
-  const out = new Set<string>();
-  const add = (l: DashLightView) => {
-    for (const v of [l.key, l.switch?.value, l.dim?.value]) if (v) out.add(v);
-  };
-  for (const s of sections) {
-    if (s.kind === 'lights') for (const l of [...s.lights, ...(s.all?.lights ?? [])]) add(l);
-    if (s.kind === 'all_lights') for (const l of s.lights) add(l);
-  }
-  return [...out];
-}
-
 export function useDashboardsHere(): HomeBoxHere | null {
   const here = useHomeBoxScope();
   if (!here || here.view.notYours) return null;
@@ -198,15 +177,19 @@ function Dashboard({
   back?: string;
 }) {
   const theme = useTheme();
-  const accent = useAccent();
   const insets = useSafeAreaInsets();
   const w = homeDashboardWords(o.locale);
   const overview = useHomeOverview(here.api);
-  const lightsOn = overview.data?.tiles.lights.on;
-  const lightsOf = overview.data?.tiles.lights.of;
+  const lights = overview.data?.tiles.lights;
+  const lightsOn = lights?.on;
+  const lightsOf = lights?.of;
+  const lightsRooms = lights?.rooms;
   const homeLights = useMemo(
-    () => (lightsOn !== undefined && lightsOf !== undefined ? { on: lightsOn, of: lightsOf } : null),
-    [lightsOn, lightsOf],
+    () =>
+      lightsOn !== undefined && lightsOf !== undefined
+        ? { on: lightsOn, of: lightsOf, ...(lightsRooms !== undefined ? { rooms: lightsRooms } : {}) }
+        : null,
+    [lightsOn, lightsOf, lightsRooms],
   );
   const names = useMemo(() => dashValueNames(view), [view]);
   const page = dashPage(view, pageKey);
@@ -214,17 +197,12 @@ function Dashboard({
   const id = view.dashboard.id;
   // The page's own answer, or another page's standing in while it comes: then only the frame is drawn.
   const ready = dashResolves(view, pageKey);
+  const rooms = overview.data ?? null;
   const sections = useMemo(
-    () => (page && ready ? dashSections({ view, page, homeLights, o }) : []),
-    [view, page, ready, homeLights, o],
+    () => (page && ready ? dashSections({ view, page, homeLights, overview: rooms, o }) : []),
+    [view, page, ready, homeLights, rooms, o],
   );
-  // While the home moves from Home Assistant (2.22): the routes of the owner's taps on this page's lights, read for the
-  // lights it shows. Anyone else's taps, and every tap below 2.22, are Home's own as before.
-  const apiVersion = here.state.phase === 'open' ? here.state.api : (here.version ?? null);
-  const moveIn = homeMoveInSpoken(apiVersion);
-  const lightValues = useMemo(() => (moveIn ? pageLightValues(sections) : []), [moveIn, sections]);
-  const taps = useHomeMoveInTaps(here.app, lightValues, here.role, moveIn && here.state.phase === 'open');
-  const { press, act } = useHomeDashboardAct(here.app, names, taps);
+  const { press, act } = useHomeDashboardAct(here.app, names);
   const readAhead = useHomeDashboardPrefetch(here.app, id, paged);
   const firstKey = first?.key;
   const prefetch = useCallback(
@@ -232,7 +210,7 @@ function Dashboard({
     [readAhead, firstKey],
   );
 
-  // A page of this dashboard: the bar's pages change in place; the others open over this one, with Back to it.
+  // A page of this dashboard: the tabs change in place; the others open over this one, with Back to it.
   const setPage = (key: string) =>
     navigation.setParams({ page: key === first?.key ? undefined : key } as never);
   const open = (key: string) => {
@@ -250,44 +228,31 @@ function Dashboard({
     open,
     prefetch,
     still: here.state.phase !== 'open',
-    moveIn,
-    taps,
   };
 
-  // A tap that didn't go says so once.
+  // A tap that didn't go says so once. What All off and a scene left undone is said beside their buttons.
   const told = useRef<typeof press>(null);
   useEffect(() => {
     if (!press || press === told.current) return;
     told.current = press;
     if (press.state === 'paused') showToast(w.page.paused);
     else if (press.state === 'failed') showToast(w.page.failedAct);
-    else if (press.state === 'done' && press.lightsOff) {
-      // All off went, but a light or two didn't switch off: name them.
-      const note = dashLightsOffNote(press.lightsOff, o);
-      if (note) showToast(note);
-    } else if (press.state === 'done' && press.scene) {
-      // The scene went partly: what wasn't set and what didn't report back, by name.
-      const note = dashSceneNote(press.scene, o);
-      if (note) showToast(note);
-    } else {
-      // Through Home Assistant without its confirmation, refused and why, or only shown here and why (2.22).
-      const note = homeMoveInPressNote(press, o);
-      if (note) showToast(note);
-    }
-  }, [press, w, o]);
+  }, [press, w]);
   const rows = useMemo(() => dashRows(sections), [sections]);
 
   const current = page?.key ?? '';
   const bar = dashBar(view, current, homeLights);
   const head = page ? dashHead(view, page, homeLights, o) : null;
-  const showBar = bar.length > 1;
-  const onFirst = !page || head?.first === true;
-  // The bar's other pages, read ahead once this one is here, so a tap on the bar opens at once.
+  const greeting = dashGreeting(sections);
+  // The first page and the tabs are drawn under the dashboard's name; every other page is pushed.
+  const tabPage = !head || head.tab;
+  // The tabs' other pages, read ahead once this one is here, so a tap on a tab opens at once.
   const barKeys = bar.map((b) => b.key).join(' ');
   useEffect(() => {
     if (!ready) return;
     for (const key of barKeys.split(' ')) if (key && key !== current) prefetch(key);
   }, [ready, barKeys, current, prefetch]);
+  const mayChange = dashMayChange({ shared: view.dashboard.shared, mine: view.mine }, here.role);
 
   return (
     <Screen>
@@ -296,20 +261,20 @@ function Dashboard({
         view={view}
         o={o}
         navigation={navigation}
+        edit={mayChange && tabPage}
+        page={current}
         backTo={
-          // A dashboard pushed over another screen (a room tile, a page row, the menu) goes back to it, whatever page
-          // its bar moved to; the start dashboard goes back to its first page.
-          !asStart
-            ? back !== undefined || !onFirst
-              ? {
-                  label: back || head?.back || w.top.back,
-                  // Opened from a link with nothing under it: its first page.
-                  go: () => (navigation.canGoBack() ? navigation.goBack() : setPage(first?.key ?? '')),
-                }
+          // A dashboard pushed over another screen (a room card, a page row, the menu) goes back to it; on the start
+          // dashboard a pushed page goes back to the first page.
+          !asStart && (back !== undefined || !tabPage)
+            ? {
+                label: back || head?.back || w.top.back,
+                // Opened from a link with nothing under it: its first page.
+                go: () => (navigation.canGoBack() ? navigation.goBack() : setPage(first?.key ?? '')),
+              }
+            : asStart && !tabPage
+              ? { label: head?.back || w.top.back, go: () => setPage(first?.key ?? '') }
               : null
-            : onFirst
-              ? null
-              : { label: head?.back ?? w.top.back, go: () => setPage(first?.key ?? '') }
         }
       />
       {/* A page may list up to 96 lights: a list draws only the rows on screen. */}
@@ -317,8 +282,8 @@ function Dashboard({
         style={{ flex: 1 }}
         contentContainerStyle={{
           paddingHorizontal: DASH_SIDE,
-          paddingTop: 6,
-          paddingBottom: (showBar ? 96 : 28) + insets.bottom,
+          paddingTop: tabPage ? 0 : 6,
+          paddingBottom: 28 + insets.bottom,
         }}
         data={page && ready ? rows : []}
         keyExtractor={(row) => row.key}
@@ -328,56 +293,39 @@ function Dashboard({
         renderItem={({ item }) => <DashRowView row={item} ctx={ctx} />}
         ItemSeparatorComponent={RowGap}
         ListHeaderComponent={
-          head && !head.first ? (
-            <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 12, marginBottom: 4 }}>
-              <View style={{ flex: 1, minWidth: 0 }}>
-                <Text size={28} weight={700} tracking={-0.02} accessibilityRole="header">
-                  {head.title}
-                </Text>
-                {head.line ? (
-                  <Text size={14} color={theme.colors.mut} style={{ marginTop: 4 }}>
-                    {head.line}
-                  </Text>
-                ) : null}
-              </View>
-              <View>
-                <Aic icon={DASH_ICONS[head.icon]} size={52} iconSize={24} color={accent(head.accent)} />
-                {head.lit ? (
-                  <View
-                    style={{
-                      position: 'absolute',
-                      right: -2,
-                      top: -2,
-                      width: 10,
-                      height: 10,
-                      borderRadius: 5,
-                      borderWidth: 2,
-                      borderColor: theme.colors.bg,
-                      backgroundColor: theme.chart.chart2,
-                    }}
-                  />
-                ) : null}
-              </View>
+          tabPage ? (
+            <View>
+              <DashboardName here={here} view={view} o={o} navigation={navigation} />
+              {greeting ? <DashDateLine section={greeting} ctx={ctx} /> : null}
+              {bar.length > 1 ? (
+                <Tabs
+                  bar={bar}
+                  label={w.top.pagesLabel}
+                  lightsOn={(n) => w.rooms.lightsOn(n)}
+                  onPressIn={prefetch}
+                  onPress={setPage}
+                />
+              ) : null}
+            </View>
+          ) : head ? (
+            <View style={{ gap: 4 }}>
+              <Text size={28} weight={700} tracking={-0.02} accessibilityRole="header">
+                {head.title}
+              </Text>
+              {head.line.length > 0 ? (
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: 14 }}>
+                  {head.line.map((part) => (
+                    <Text key={part} size={14} lh={1.45} color={theme.colors.mut}>
+                      {part}
+                    </Text>
+                  ))}
+                </View>
+              ) : null}
+              {greeting ? <DashDateLine section={greeting} ctx={ctx} /> : null}
             </View>
           ) : null
         }
-        ListHeaderComponentStyle={head && !head.first ? { marginBottom: 10 } : undefined}
-        ListFooterComponent={
-          // A dashboard brought in from Home Assistant: help to make it more like the old one, from its shape alone
-          // (owners and admins with their own Whombat's Chat, from 2.22), below its first page.
-          moveIn && onFirst && ready && view.dashboard.madeBy === 'bring_in' ? (
-            <View style={{ marginTop: 16 }} testID="dash-move-help">
-              <MoveAsk
-                start={{ kind: 'dashboard' }}
-                layout={{
-                  pages: view.dashboard.pages,
-                  madeBy: view.dashboard.madeBy,
-                  missing: view.missing.length,
-                }}
-              />
-            </View>
-          ) : null
-        }
+        ListHeaderComponentStyle={{ marginBottom: 18 }}
         ListEmptyComponent={
           !page ? (
             <View style={{ gap: 12 }}>
@@ -391,171 +339,168 @@ function Dashboard({
           )
         }
       />
-      {showBar ? (
-        <View
-          accessibilityRole="tablist"
-          accessibilityLabel={w.top.pagesLabel}
-          style={{
-            position: 'absolute',
-            left: 14,
-            right: 14,
-            bottom: Math.max(14, insets.bottom),
-            flexDirection: 'row',
-            padding: 6,
-            gap: 4,
-            borderRadius: 24,
-            borderWidth: 1,
-            borderColor: theme.colors.line2,
-            backgroundColor: theme.colors.sf,
-            shadowColor: '#000',
-            shadowOpacity: 0.18,
-            shadowRadius: 18,
-            shadowOffset: { width: 0, height: 8 },
-            elevation: 8,
-          }}
-        >
-          {bar.map((b) => {
-            const Icon = DASH_ICONS[b.icon];
-            const color = b.current ? accent(b.accent) : theme.colors.ink2;
-            return (
-              <Touchable
-                key={b.key}
-                accessibilityRole="tab"
-                accessibilityLabel={b.count ? `${b.title}, ${w.chips.lights(b.count)}` : b.title}
-                accessibilityState={{ selected: b.current }}
-                onPressIn={() => prefetch(b.key)}
-                onPress={() => setPage(b.key)}
-                feedback="wash"
-                ringRadius={18}
-                style={{
-                  flex: 1,
-                  minHeight: 52,
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  gap: 3,
-                  borderRadius: 18,
-                  backgroundColor: b.current ? tint(accent(b.accent), 0.14) : 'transparent',
-                }}
-              >
-                <View>
-                  <Icon size={20} color={color} strokeWidth={1.75} />
-                  {b.count ? (
-                    <View
-                      style={{
-                        position: 'absolute',
-                        top: -6,
-                        right: -12,
-                        minWidth: 18,
-                        height: 18,
-                        paddingHorizontal: 4,
-                        borderRadius: 9,
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        backgroundColor: theme.chart.chart2,
-                      }}
-                    >
-                      <Text size={11} weight={700} color={theme.colors.btnfg}>
-                        {String(b.count)}
-                      </Text>
-                    </View>
-                  ) : null}
-                </View>
-                <Text size={11.5} weight={b.current ? 600 : 500} color={color} numberOfLines={1}>
-                  {b.title}
-                </Text>
-              </Touchable>
-            );
-          })}
-        </View>
-      ) : null}
     </Screen>
   );
 }
 
-/** The nav row: the name with its menu, the pencil and ⋯ on the first page; Back to it on the others. */
+/** The dashboard's name as the title: it opens a menu of the other dashboards and Manage dashboards. */
+function DashboardName({
+  here,
+  view,
+  o,
+  navigation,
+}: {
+  here: HomeBoxHere;
+  view: DashboardView;
+  o: HomeViewOptions;
+  navigation: Nav;
+}) {
+  const theme = useTheme();
+  const w = homeDashboardWords(o.locale);
+  const list = useHomeDashboards(here.app);
+  const others = (list.data?.dashboards ?? []).filter((d) => d.id !== view.dashboard.id);
+  return (
+    <DashMenu
+      label={view.dashboard.name}
+      title={w.top.menuLabel}
+      items={[
+        ...others.map((d) => ({
+          id: d.id,
+          title: d.name,
+          onPick: () =>
+            navigation.push('HomeBoxDashboard', {
+              box: here.box,
+              dashboard: d.id,
+              back: view.dashboard.name,
+            }),
+        })),
+        {
+          id: 'manage',
+          title: w.top.manage,
+          separated: others.length > 0,
+          onPick: () => navigation.push('HomeBoxDashboards', { box: here.box, back: view.dashboard.name }),
+        },
+      ]}
+      style={{ alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 44 }}
+    >
+      <Text size={28} weight={700} tracking={-0.02} accessibilityRole="header" numberOfLines={1}>
+        {view.dashboard.name}
+      </Text>
+      <ChevronDown size={22} color={theme.colors.mut} />
+    </DashMenu>
+  );
+}
+
+/** The tabs as Home's segmented row: the current one raised on the surface, a page of lights with its count. */
+/** The current tab's lift, as Home's segmented row draws it (kept out of the JSX: the touch-target audit reads sizes there). */
+const CURRENT_TAB_SHADOW = {
+  shadowColor: '#000',
+  shadowOpacity: 0.08,
+  shadowRadius: 3,
+  shadowOffset: { width: 0, height: 1 },
+  elevation: 1,
+} as const;
+
+function Tabs({
+  bar,
+  label,
+  lightsOn,
+  onPressIn,
+  onPress,
+}: {
+  bar: readonly DashBarItem[];
+  label: string;
+  lightsOn: (n: number) => string;
+  onPressIn: (key: string) => void;
+  onPress: (key: string) => void;
+}) {
+  const theme = useTheme();
+  return (
+    <View
+      accessibilityRole="tablist"
+      accessibilityLabel={label}
+      style={{
+        flexDirection: 'row',
+        gap: 2,
+        padding: 3,
+        marginTop: 12,
+        borderRadius: 12,
+        backgroundColor: theme.colors.sf2,
+      }}
+    >
+      {bar.map((b) => (
+        <Touchable
+          key={b.key}
+          accessibilityRole="tab"
+          accessibilityLabel={b.count ? `${b.title}, ${lightsOn(b.count)}` : b.title}
+          accessibilityState={{ selected: b.current }}
+          onPressIn={() => onPressIn(b.key)}
+          onPress={() => onPress(b.key)}
+          feedback="wash"
+          ringRadius={9}
+          style={{
+            flex: 1,
+            minHeight: 44,
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: 5,
+            paddingHorizontal: 6,
+            borderRadius: 9,
+            backgroundColor: b.current ? theme.colors.sf : 'transparent',
+            ...(b.current && CURRENT_TAB_SHADOW),
+          }}
+          testID={`dash-tab-${b.key}`}
+        >
+          <Text
+            size={14}
+            weight={b.current ? 600 : 500}
+            color={b.current ? theme.colors.ink : theme.colors.ink2}
+            numberOfLines={1}
+          >
+            {b.title}
+          </Text>
+          {b.count ? (
+            <Text size={11} mono color={theme.chart.chart2}>
+              {String(b.count)}
+            </Text>
+          ) : null}
+        </Touchable>
+      ))}
+    </View>
+  );
+}
+
+/** The nav row: the pencil (on a tab page, for who may change it) and ⋯; Back on a pushed page. */
 function NavRow({
   here,
   view,
   o,
   navigation,
+  edit,
+  page,
   backTo,
 }: {
   here: HomeBoxHere;
   view: DashboardView;
   o: HomeViewOptions;
   navigation: Nav;
+  edit: boolean;
+  /** The page shown, so Edit opens on it. */
+  page: string;
   backTo: { label: string; go: () => void } | null;
 }) {
   const theme = useTheme();
   const w = homeDashboardWords(o.locale);
-  const list = useHomeDashboards(here.app);
   const id = view.dashboard.id;
-  const others = (list.data?.dashboards ?? []).filter((d) => d.id !== id);
-  const manage = () => navigation.push('HomeBoxDashboards', { box: here.box, back: view.dashboard.name });
-  const mayChange = dashMayChange({ shared: view.dashboard.shared, mine: view.mine }, here.role);
-  const more = (
-    <DashMenu
-      label={w.top.menuLabel}
-      title={view.dashboard.name}
-      items={[
-        {
-          id: 'rooms',
-          title: w.top.roomsDevices,
-          onPick: () =>
-            navigation.push('HomeBox', { box: here.box, tab: 'rooms', back: view.dashboard.name }),
-        },
-        { id: 'manage', title: w.top.manage, onPick: manage },
-        {
-          id: 'settings',
-          title: homeBoxAppWords(o.locale).session.settings,
-          separated: true,
-          onPick: () => navigation.push('HomeBoxSettings', { box: here.box, back: view.dashboard.name }),
-        },
-      ]}
-      style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }}
-    >
-      <Ellipsis size={22} color={theme.colors.ink2} />
-    </DashMenu>
-  );
-  if (backTo) return <BackBar label={backTo.label} onPress={backTo.go} right={more} />;
-  return (
-    <View
-      style={{
-        height: 52,
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 4,
-        paddingHorizontal: DASH_SIDE - 8,
-      }}
-    >
-      <DashMenu
-        label={view.dashboard.name}
-        title={w.top.menuLabel}
-        items={[
-          ...others.map((d) => ({
-            id: d.id,
-            title: d.name,
-            onPick: () =>
-              navigation.push('HomeBoxDashboard', {
-                box: here.box,
-                dashboard: d.id,
-                back: view.dashboard.name,
-              }),
-          })),
-          { id: 'manage', title: w.top.manage, separated: others.length > 0, onPick: manage },
-        ]}
-        style={{ flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 44, paddingHorizontal: 8 }}
-      >
-        <Text size={17} weight={600}>
-          {view.dashboard.name}
-        </Text>
-        <ChevronDown size={16} color={theme.colors.mut} />
-      </DashMenu>
-      <View style={{ flex: 1 }} />
-      {mayChange ? (
+  const right = (
+    <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+      {edit ? (
         <Touchable
           accessibilityLabel={w.top.edit}
-          onPress={() => navigation.push('HomeBoxDashboardEdit', { box: here.box, dashboard: id })}
+          onPress={() =>
+            navigation.push('HomeBoxDashboardEdit', { box: here.box, dashboard: id, page: page || undefined })
+          }
           feedback="wash"
           ringRadius={22}
           style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }}
@@ -563,7 +508,46 @@ function NavRow({
           <Pencil size={20} color={theme.colors.ink2} />
         </Touchable>
       ) : null}
-      {more}
+      <DashMenu
+        label={w.top.menuLabel}
+        title={view.dashboard.name}
+        items={[
+          {
+            id: 'rooms',
+            title: w.top.roomsDevices,
+            onPick: () =>
+              navigation.push('HomeBox', { box: here.box, tab: 'rooms', back: view.dashboard.name }),
+          },
+          {
+            id: 'manage',
+            title: w.top.manage,
+            onPick: () => navigation.push('HomeBoxDashboards', { box: here.box, back: view.dashboard.name }),
+          },
+          {
+            id: 'settings',
+            title: homeBoxAppWords(o.locale).session.settings,
+            separated: true,
+            onPick: () => navigation.push('HomeBoxSettings', { box: here.box, back: view.dashboard.name }),
+          },
+        ]}
+        style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }}
+      >
+        <Ellipsis size={22} color={theme.colors.ink2} />
+      </DashMenu>
+    </View>
+  );
+  if (backTo) return <BackBar label={backTo.label} onPress={backTo.go} right={right} />;
+  return (
+    <View
+      style={{
+        height: 52,
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'flex-end',
+        paddingHorizontal: DASH_SIDE - 8,
+      }}
+    >
+      {right}
     </View>
   );
 }

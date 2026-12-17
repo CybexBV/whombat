@@ -1,0 +1,54 @@
+/*
+ * The tabs of What still needs Home Assistant (HomeMigrateStatus.tsx): the page itself, then Home Assistant's
+ * automations, entries and maintenance jobs where the Home box and the person's role give them. Under the head, in the
+ * page's 960px column, as the shared tabs draw them; below 720px a soft track two by two, as the move's ledger draws
+ * its parts on a phone, so every tab stays in view in either language and each is a 44px target. The tab list's role
+ * outranks the shared tabs' own layout whatever order the styles load in. Tokens only.
+ */
+
+.parts[role="tablist"] {
+  flex-wrap: wrap;
+  margin: 22px 0 0;
+  padding: 0;
+}
+
+.parts > .part:first-child {
+  margin-left: 0;
+}
+
+@media (max-width: 719px) {
+  .parts[role="tablist"] {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 4px;
+    margin: 18px 0 0;
+    padding: 3px;
+    border-bottom: 0;
+    border-radius: var(--radius-button-large);
+    background: var(--sf2);
+  }
+
+  .parts > .part {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 0;
+    min-height: 44px;
+    margin: 0;
+    padding: 4px 10px;
+    border: 0;
+    border-radius: var(--radius-button-small);
+    color: var(--ink2);
+    font-size: 14px;
+    line-height: 1.25;
+    text-align: center;
+    white-space: normal;
+  }
+
+  .parts > .part[aria-selected="true"] {
+    background: var(--sf);
+    color: var(--ink);
+    font-weight: 600;
+    box-shadow: var(--shadow-segment-lift);
+  }
+}

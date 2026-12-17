@@ -50,7 +50,7 @@ import { formatHomeCount, homeList } from '../homeBox/views';
 import type { HomeViewOptions } from '../homeBox/when';
 import { clientTree } from '../i18n/catalog';
 import { HOME_LEDGER_WORDS } from '../i18n/messages/homeLedger';
-import { homeMoveInWhen } from './moveIn';
+import { homeMoveInWhen } from './homeMove';
 import { fillWords } from './words';
 
 // The contract's shapes the screens draw, so an app needs no dependency of its own on the contract.

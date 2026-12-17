@@ -24,8 +24,6 @@ import {
 } from './homeSnapshot';
 import { fillWords } from './words';
 
-export * from './moveQuestion';
-
 export type HomeChatSource = Pick<HaWhombatSource, 'owner' | 'device' | 'name' | 'session'>;
 
 function account(session: ApplianceSession) {

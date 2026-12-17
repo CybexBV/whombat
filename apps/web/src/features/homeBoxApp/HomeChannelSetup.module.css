@@ -1,6 +1,6 @@
 /*
  * Channels and local devices on the web (Home API 2.25), in the language of where each thing stands
- * (HomeMoveIn.module.css) and the move's ledger: cards of rows, mono counts, green for what Home switches, warn-text for
+ * (HomeChannelRows.module.css) and the move's ledger: cards of rows, mono counts, green for what Home switches, warn-text for
  * what waits for the owner, nothing red. A preview is a quiet inset in `sf2` under what it is about. Tokens only.
  */
 

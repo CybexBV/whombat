@@ -30,9 +30,9 @@ export const HOME_ENTITIES_WORDS = treeCatalogs(
     },
     access: {
       loading: 'Working out the coverage…',
-      unavailable: 'Entity coverage isn’t available right now.',
+      unavailable: 'Home can’t show the entries right now.',
       future: 'This answer couldn’t be shown. Check the time on this device, then read it again.',
-      member: 'Only an owner or admin reads entity coverage.',
+      member: 'Only an owner or admin can see how many entries work on Home.',
       readAgain: 'Read again',
       offline: 'Offline. This is what Home said {when}.',
       stale: 'Read {when}. Read it again before choosing.',

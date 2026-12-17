@@ -36,7 +36,7 @@ import { homeList } from '../homeBox/views';
 import type { HomeViewOptions } from '../homeBox/when';
 import { clientTree } from '../i18n/catalog';
 import { HOME_APP_SENSORS_WORDS } from '../i18n/messages/homeAppSensors';
-import { homeMoveInWhen } from './moveIn';
+import { homeMoveInWhen } from './homeMove';
 import { fillWords } from './words';
 
 export type {

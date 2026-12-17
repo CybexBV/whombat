@@ -1,9 +1,9 @@
 /**
- * The maintenance review on the web (Home API 2.35, `migration.maintenance`), inside where the move stands: the jobs
- * Bring in found in Home Assistant, judged by what a resident would notice if they stopped. Its totals account for every
- * automation and script brought in, a job that is off in Home Assistant still counts, and each job shows its steps with
- * the reason Home gives for each. Owners and admins read it; only the owner confirms, on the home network or the box's
- * own Link, at the revision they read. Confirming changes nothing else.
+ * The maintenance review on the web (Home API 2.35, `migration.maintenance`), a tab of What still needs Home Assistant:
+ * the jobs Bring in found in Home Assistant, judged by what a resident would notice if they stopped. Its totals account
+ * for every automation and script brought in, a job that is off in Home Assistant still counts, and each job shows its
+ * steps with the reason Home gives for each. Owners and admins read it; only the owner confirms, on the home network or
+ * the box's own Link, at the revision they read. Confirming changes nothing else.
  *
  * Nothing is sent again by itself: a refusal or a lost answer reads the review again and says so, and the owner presses
  * again against what they now see.
@@ -36,16 +36,19 @@ import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import r from './HomeMaintenanceReview.module.css';
 import m from './HomeMigrate.module.css';
-import { Chip, type Ctx } from './HomeMigrateBits';
+import { Chip, type MoveCtx } from './HomeMigrateBits';
 import l from './HomeMigrationLedger.module.css';
+
+/** What the part has to hand on What still needs Home Assistant: the Home box and the words' options. */
+type Ctx = Pick<MoveCtx, 'here' | 'o'>;
 
 /** The route of the session open now; null while it isn't. */
 function routeOf(ctx: Ctx) {
   return ctx.here.state.phase === 'open' ? ctx.here.state.route : null;
 }
 
-/** Whether where the move stands offers the review: a Home box from 2.35, to its owner and admins. */
-export function maintenanceReviewShown(ctx: Pick<Ctx, 'here'>): boolean {
+/** Whether What still needs Home Assistant offers the review: a Home box from 2.35, to its owner and admins. */
+export function maintenanceReviewShown(ctx: { here: Pick<Ctx['here'], 'version' | 'role'> }): boolean {
   return (
     homeMaintenanceReviewAccess(ctx.here.version, {
       role: ctx.here.role,
@@ -109,14 +112,14 @@ export function MaintenanceReview({ ctx }: { ctx: Ctx }) {
       !connected && !review.none ? 'offline' : review.error ? 'failed' : review.none ? 'none' : 'loading';
     return (
       <section className={m.card} data-home-maintenance={state}>
-        <div className={cx(m.lr, m.lrFirst)}>
+        <div className={cx(m.lr, m.first)}>
           {state === 'offline' ? (
             <span className={m.tx} role="status">
               {w.access.offline}
             </span>
           ) : state === 'failed' ? (
             <>
-              <span className={cx(m.tx, m.problem)} role="alert">
+              <span className={cx(m.tx, l.problem)} role="alert">
                 {homeMaintenanceErrorText(review.error, o)}
               </span>
               {readAgain}
@@ -130,7 +133,7 @@ export function MaintenanceReview({ ctx }: { ctx: Ctx }) {
             </>
           ) : review.changing ? (
             <>
-              <span className={cx(m.tx, m.problem)} role="status" data-home-maintenance-changing="">
+              <span className={cx(m.tx, l.problem)} role="status" data-home-maintenance-changing="">
                 {w.access.restarted}
               </span>
               {readAgain}
@@ -184,7 +187,7 @@ export function MaintenanceReview({ ctx }: { ctx: Ctx }) {
         className={cx(
           m.rnote,
           l.accessNote,
-          access.why === 'route' || access.why === 'offline' ? m.rnoteWarn : undefined,
+          access.why === 'route' || access.why === 'offline' ? m.warn : undefined,
         )}
       >
         <Icon icon={History} size={15} />
@@ -205,7 +208,7 @@ export function MaintenanceReview({ ctx }: { ctx: Ctx }) {
       ) : null}
       {outcome ? (
         <p
-          className={cx(m.rnote, outcome.alert && m.rnoteWarn, r.notice)}
+          className={cx(m.rnote, outcome.alert && m.warn, r.notice)}
           role={outcome.alert ? 'alert' : 'status'}
           data-home-maintenance-outcome-said={confirm.state.status}
         >
@@ -276,7 +279,7 @@ function Job({
   const action = v.confirmed ? w.act.withdraw : w.act.confirm;
   return (
     <article
-      className={cx(r.job, first && m.lrFirst)}
+      className={cx(r.job, first && m.first)}
       data-home-maintenance-row={v.ref}
       data-home-maintenance-row-outcome={v.outcome}
       aria-labelledby={`${stepsId}-name`}

@@ -3,7 +3,7 @@
 The contract is `rules.operations` in `@whombat/home-api/v2` (`v2/operation-reviews.ts`), with examples in
 `v2/operation-reviews-examples.ts`, and three additions to older calls: `reviewed` on `rules.save`, `scenes.save` and
 `rules.switch`, `accepted` in their answers, and `operations` counts on Bring in's preview and commit. The decision is
-HOM-289 in `docs/decisions/home.md`.
+HOM-292 in `docs/decisions/home.md`.
 
 The call is for owners and admins, who save and switch rules, in their own session by any route, as they save and
 switch. A linked Whombat's screen or assistant never asks it. Below 2.28 it is `unknown_call`. Refusals of the call are

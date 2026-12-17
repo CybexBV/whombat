@@ -2,19 +2,19 @@
  * Home's dashboards (Home API 2.14; docs/decisions/home.md HOM-252, docs/design-handoff/home-dashboards/): what each
  * page and section of a dashboard shows, from the Home box's `dashboard` answer kept current by live readings. Pure and
  * shared, so the web and the phone draw one dashboard the same way; the apps only lay it out. A reference that is gone
- * (`missing`, or a value the answer doesn't carry) is skipped, never drawn half. From 2.15 an answer resolves one page
- * (HOM-267): `dashResolves` says whether the one at hand is the page's.
+ * (`missing`, or a value the answer doesn't carry) is skipped, never drawn half, and so is a placeholder light an earlier
+ * copy from Home Assistant left (`move-<hex>`). From 2.15 an answer resolves one page (HOM-267): `dashResolves` says
+ * whether the one at hand is the page's. A dashboard is drawn in Whombat Home's own look (HOM-287): the date line under
+ * the title, tabs, bands of tiles, sentence-case headings, Rooms' room cards and the room page's cards of rows.
  */
 import { formatLocaleOf } from '@whombat/core/i18n';
-import type { Reading } from '@whombat/home-api';
+import type { Overview, Reading, RoomFact } from '@whombat/home-api';
 import {
   DASHBOARD_PAGE_LIGHTS_MAX,
   DASHBOARD_PAGE_LIGHTS_MAX_2_15,
   DASHBOARD_PAGES_MAX,
   DASHBOARD_WHOLE_PAGES_MAX,
-  type DashboardAccent,
   type DashboardChip,
-  type DashboardIcon,
   type DashboardLight,
   type DashboardPage,
   type DashboardSection,
@@ -32,14 +32,17 @@ import {
   HOME_PERSONAL_DASHBOARDS_MAX,
   type HomeApiVersion,
   type HomeRole,
+  isMoveDashboardValue,
   type LightsOffOutput,
   type LightsWhere,
 } from '@whombat/home-api/v2';
 import { formatHomeNumber, formatHomeReading, formatHomeStateWord } from '../homeBox/format';
 import { type HomeSceneOutcome, homeSceneLine } from '../homeBox/rules';
+import { type HomeFactView, roomFactView } from '../homeBox/views';
 import type { HomeViewOptions } from '../homeBox/when';
 import { formatHomePercent } from '../homeBox/when';
 import { clientTree } from '../i18n/catalog';
+import { HOME_BOX_WORDS } from '../i18n/messages/homeBox';
 import { HOME_DASHBOARDS_WORDS } from '../i18n/messages/homeDashboards';
 
 /** Whether a Home box keeps dashboards: Home API 2.14 on. */
@@ -128,53 +131,14 @@ function split(figure: string, unit: string | null): DashFigure {
   return { figure, unit, text: unit ? `${figure} ${unit}` : figure };
 }
 
-/** A page's accent as the token the apps colour it with (decision 6): cyan is blue and green mixed, rose is `bad`. */
-export type DashAccentToken = 'chart1' | 'chart2' | 'chart3' | 'chart4' | 'cyan' | 'bad' | 'ink2';
-export function dashAccentToken(accent: DashboardAccent): DashAccentToken {
-  switch (accent) {
-    case 'blue':
-      return 'chart1';
-    case 'amber':
-      return 'chart2';
-    case 'green':
-      return 'chart3';
-    case 'violet':
-      return 'chart4';
-    case 'cyan':
-      return 'cyan';
-    case 'rose':
-      return 'bad';
-    case 'neutral':
-      return 'ink2';
-  }
-}
+/* The date line -------------------------------------------------------------------------------------------------- */
 
-/* The greeting --------------------------------------------------------------------------------------------------- */
-
-/** The hour of the home's clock (0–23). */
-function homeHour(o: HomeViewOptions): number {
-  const parts = new Intl.DateTimeFormat('en-GB', {
-    hour: '2-digit',
-    hour12: false,
-    ...(o.timeZone ? { timeZone: o.timeZone } : {}),
-  }).formatToParts(o.now ?? new Date());
-  const hour = Number(parts.find((p) => p.type === 'hour')?.value ?? '12');
-  return hour === 24 ? 0 : hour;
-}
-
-/** “Good morning” 05:00–12:00, “Good afternoon” 12:00–18:00, “Good evening” otherwise, by the home's clock. */
-export function dashHello(o: HomeViewOptions): string {
-  const w = homeDashboardWords(o.locale).greeting;
-  const h = homeHour(o);
-  return h >= 5 && h < 12 ? w.morning : h >= 12 && h < 18 ? w.afternoon : w.evening;
-}
-
-/** The short date the greeting starts its line with: “Sat 12 December”, Dutch “za 12 december”. */
+/** The date the line under a dashboard's title starts with: “Saturday 12 December”, Dutch “zaterdag 12 december”. */
 export function dashDate(o: HomeViewOptions): string {
   const at = o.now ?? new Date();
   const tz = o.timeZone ? { timeZone: o.timeZone } : {};
   const loc = formatLocaleOf(o.locale);
-  const weekday = new Intl.DateTimeFormat(loc, { weekday: 'short', ...tz }).format(at).replace(/\.$/, '');
+  const weekday = new Intl.DateTimeFormat(loc, { weekday: 'long', ...tz }).format(at);
   const day = new Intl.DateTimeFormat(loc, { day: 'numeric', month: 'long', ...tz }).format(at);
   return `${weekday} ${day}`;
 }
@@ -316,7 +280,8 @@ export function dashLight(
   o: HomeViewOptions,
   withRoom = false,
 ): DashLightView | null {
-  if (goneValue(view, valueId)) return null;
+  // A placeholder light an earlier copy from Home Assistant left (`move-<hex>`) counts as missing (decision 32).
+  if (goneValue(view, valueId) || isMoveDashboardValue(valueId)) return null;
   const row =
     view.lights.find((l) => dashLightRowCarries(l) && l.value === valueId) ??
     view.lights.find((l) => dashLightRowCarries(l) && l.level?.value === valueId);
@@ -481,83 +446,86 @@ export interface DashAllLightsView {
   all: number;
   /** The average level of the lights on that dim; null when none dims or none is on. */
   level: number | null;
+  /** The row's value: the average level (“90 %”), else On or Off. */
+  value: string;
+  /** “2 of 6 on”, small under the value. */
   sub: string;
   lights: DashLightView[];
 }
 
 export function dashAllLights(lights: readonly DashLightView[], o: HomeViewOptions): DashAllLightsView {
-  const w = homeDashboardWords(o.locale).room;
+  const w = homeDashboardWords(o.locale);
   const on = lights.filter((l) => l.on);
   const dimmed = on.filter((l) => l.dimmable && l.level !== null);
   const level =
     dimmed.length > 0 ? Math.round(dimmed.reduce((n, l) => n + (l.level ?? 0), 0) / dimmed.length) : null;
-  const sub =
-    level !== null
-      ? fill(w.allSub, { on: on.length, all: lights.length, p: formatHomePercent(level, o.locale) })
-      : fill(w.allSubOff, { on: on.length, all: lights.length });
-  return { on: on.length, all: lights.length, level, sub, lights: [...lights] };
+  return {
+    on: on.length,
+    all: lights.length,
+    level,
+    value: level !== null ? formatHomePercent(level, o.locale) : on.length > 0 ? w.values.on : w.values.off,
+    sub: fill(w.room.allSub, { on: on.length, all: lights.length }),
+    lights: [...lights],
+  };
 }
 
 /* Sections ------------------------------------------------------------------------------------------------------- */
 
-export type DashChipIcon =
-  | 'bolt'
-  | 'light'
-  | 'wind'
-  | 'thermometer'
-  | 'drop'
-  | 'battery'
-  | 'sun'
-  | 'plug'
-  | 'power';
-
 /**
- * An “All off” chip (Home API 2.16): where it switches the lights off, how many are on there now, and what it asks
- * before it does. The chip shows only while one is on.
+ * An “All off” button (Home API 2.16): where it switches the lights off, how many are on there now, and what it asks
+ * before it does. It shows only while one is on.
  */
 export interface DashLightsOffView {
   where: LightsWhere;
   /** How many are on in the whole place; null while the home's count isn't known, and then it asks without a number. */
   on: number | null;
-  /** The press's key, one per place: every chip of the place is busy while its lights go off. */
+  /** The press's key, one per place: every All off of the place is busy while its lights go off. */
   press: string;
   ask: { title: string; text: string; yes: string; no: string };
 }
 
-export interface DashChipView {
+/**
+ * One figure of a band of tiles (decision 8), as Home's Rooms has them: the label in mono capitals, the figure with a
+ * small unit, and one quiet line (“of 52 · 5 rooms”, a value's device and room). A tile with a `page` opens it.
+ */
+export interface DashTileView {
   key: string;
-  icon: DashChipIcon;
+  label: string;
   figure: string;
   unit: string | null;
-  /** Shown after the figure at desktop width (decision 8). */
-  label: string | null;
-  /** Spoken: the figure with its label. */
+  sub: string | null;
+  /** Spoken: the label and the figure. */
   spoken: string;
-  lit: boolean;
   page: string | null;
-  /** An “All off” chip: a button that asks first; null for a chip that shows a figure. */
-  off: DashLightsOffView | null;
 }
 
-export interface DashRoomTileView {
+/** All off at the end of a figures band's heading (decision 9): “All off”, or “All off · {place}” for a floor or room. */
+export interface DashAllOffView {
+  key: string;
+  label: string;
+  spoken: string;
+  off: DashLightsOffView;
+}
+
+/**
+ * A room as Home's room card (decision 12): its name, its temperature, and up to five of Rooms' own facts (its lights
+ * from the answer, kept current live; blinds, humidity, someone here, power and what stands out from the overview).
+ */
+export interface DashRoomCardView {
   room: string;
   name: string;
-  icon: DashboardIcon;
   page: string | null;
-  temperature: DashFigure | null;
-  humidity: DashFigure | null;
-  status: string | null;
-  lightsOn: number;
-  lit: boolean;
+  /** `21.4 °C`; null without one. */
+  temperature: string | null;
+  facts: HomeFactView[];
   spoken: string;
 }
 
 export interface DashPageRowView {
   page: string;
   title: string;
-  icon: DashboardIcon;
   status: string | null;
-  /** The status counts lights on: it is drawn in the lit orange. */
+  /** The status counts lights on: a bulb in the chart orange goes before it. */
   lit: boolean;
 }
 
@@ -565,15 +533,16 @@ export interface DashReadingView {
   value: string;
   label: string;
   figure: DashFigure;
+  /** Today's line under the figure, in `chart1` (decision 17). */
   chart: boolean;
-  /** Today's line's colour (decision 14): `chart2` for temperatures, `chart1` for humidity, `chart3` otherwise. */
-  tone: 'chart1' | 'chart2' | 'chart3';
 }
 
 export interface DashBlindView {
   key: string;
   name: string;
   state: string;
+  /** All the way open, as “1 of 2 open” counts it. */
+  open: boolean;
   target: DashTarget | null;
   /** How the blind's value moves it: a closed percentage (0 open, 100 closed), open as true, or `up` and `down`. */
   kind: 'closed' | 'open' | 'move' | null;
@@ -582,6 +551,8 @@ export interface DashBlindView {
 }
 
 export interface DashClimateView {
+  /** The thermostat row's name: the temperature's device. */
+  name: string;
   temperature: DashFigure | null;
   meta: string | null;
   setpoint: {
@@ -594,19 +565,16 @@ export interface DashClimateView {
     name: string;
   } | null;
   /** The thermostat's modes as choices; null without a `mode`. */
-  modes: { word: string; label: string; icon: 'flame' | 'snowflake' | 'power' | null; on: boolean }[] | null;
+  modes: { word: string; label: string; on: boolean }[] | null;
   mode: DashTarget | null;
-  /** The set point is drawn in the lit orange while it heats. */
-  heating: boolean;
 }
 
 export interface DashSwitchView {
   key: string;
   name: string;
-  icon: DashboardIcon;
+  /** Its room's name, under the name; null when the answer doesn't name it. */
+  room: string | null;
   state: string;
-  /** The icon tile and the state in the app's status colours (decision 12). */
-  tone: 'ok' | 'warn' | 'quiet';
   control: { target: DashTarget; on: boolean; range: 'on' | 'open' } | null;
 }
 
@@ -617,28 +585,40 @@ interface SectionBase {
 }
 
 export type DashSectionView =
-  | (SectionBase & { kind: 'greeting'; hello: string; when: string; mode: boolean })
-  | (SectionBase & { kind: 'chips'; chips: DashChipView[] })
+  /** The date line under the title (decision 6): the date, outside and wind, and the mode as a quiet button. */
+  | (SectionBase & { kind: 'greeting'; parts: string[]; mode: boolean })
+  | (SectionBase & { kind: 'chips'; tiles: DashTileView[]; offs: DashAllOffView[] })
   | (SectionBase & { kind: 'people' })
-  | (SectionBase & { kind: 'rooms'; style: 'tiles' | 'rows'; tiles: DashRoomTileView[] })
+  | (SectionBase & { kind: 'rooms'; style: 'tiles' | 'rows'; count: string; rooms: DashRoomCardView[] })
   | (SectionBase & { kind: 'pages'; rows: DashPageRowView[] })
   | (SectionBase & { kind: 'readings'; items: DashReadingView[] })
-  | (SectionBase & { kind: 'lights'; all: DashAllLightsView | null; lights: DashLightView[]; count: string })
-  | (SectionBase & { kind: 'all_lights'; lights: DashLightView[] })
+  | (SectionBase & {
+      kind: 'lights';
+      all: DashAllLightsView | null;
+      lights: DashLightView[];
+      /** “2 of 6 on”. */
+      count: string;
+      lit: boolean;
+    })
+  | (SectionBase & { kind: 'all_lights'; lights: DashLightView[]; sub: string | null })
   | (SectionBase & { kind: 'scenes'; scenes: { scene: string; name: string }[] })
-  | (SectionBase & { kind: 'blinds'; blinds: DashBlindView[] })
+  | (SectionBase & { kind: 'blinds'; blinds: DashBlindView[]; sub: string })
   | (SectionBase & { kind: 'climate'; climate: DashClimateView })
   | (SectionBase & { kind: 'switches'; items: DashSwitchView[] })
   | (SectionBase & { kind: 'energy' })
   | (SectionBase & { kind: 'charger' })
   | (SectionBase & { kind: 'note'; text: string });
 
-/** What a page draws besides the answer: the home's lights now (the overview's), the clock and the language. */
+/** What a page draws besides the answer: the home's lights now and its rooms (the overview's), the clock, the language. */
 export interface DashPageInput {
   view: DashboardView;
   page: DashboardPage;
-  /** How many lights are on in the home, and how many there are; null while unknown. */
-  homeLights: { on: number; of: number } | null;
+  /**
+   * How many lights are on in the home, how many there are and in how many rooms they are on; null while unknown.
+   */
+  homeLights: { on: number; of: number; rooms?: number } | null;
+  /** The overview's rooms, for Rooms' own facts on a room card; without it a card has what the answer carries. */
+  overview?: Pick<Overview, 'floors'> | null;
   o: HomeViewOptions;
 }
 
@@ -647,58 +627,8 @@ function valueIn(view: DashboardView, id: string | undefined): DashboardValue | 
   return view.values.find((v) => v.value === id) ?? null;
 }
 
-function chipIcon(v: DashboardValue): DashChipIcon {
-  const r = v.reading;
-  if (r?.kind === 'number') {
-    if (r.unit === 'W' || r.unit === 'kWh')
-      return v.deviceKind === 'energy' && /sun|solar|pv/i.test(v.value) ? 'sun' : 'bolt';
-    if (r.unit === 'm/s') return 'wind';
-    if (r.unit === '°C') return 'thermometer';
-    if (r.unit === '%') return v.deviceKind === 'energy' ? 'battery' : 'drop';
-  }
-  if (v.deviceKind === 'light') return 'light';
-  return 'plug';
-}
-
-/** A device kind's icon on a switch row or a value. */
-export function dashValueIcon(
-  v: Pick<DashboardValue, 'deviceKind' | 'reading' | 'name' | 'deviceName'>,
-): DashboardIcon {
-  const words = `${v.deviceName} ${v.name}`.toLowerCase();
-  if (/lock|slot/.test(words)) return 'lock';
-  if (/gate|hek/.test(words)) return 'gate';
-  if (/garage/.test(words)) return 'garage';
-  switch (v.deviceKind) {
-    case 'light':
-      return 'light';
-    case 'blind':
-      return 'blinds';
-    case 'climate':
-      return 'thermometer';
-    case 'contact':
-      return 'door';
-    case 'power':
-      return 'plug';
-    case 'energy':
-      return 'bolt';
-    case 'ventilation':
-      return 'fan';
-    case 'charger':
-      return 'charger';
-    case 'valve':
-      return 'water';
-    default:
-      return 'home';
-  }
-}
-
-function readingTone(v: DashboardValue): DashReadingView['tone'] {
-  if (v.reading?.kind === 'number') {
-    if (v.reading.unit === '°C') return 'chart2';
-    if (v.reading.unit === '%' && v.deviceKind !== 'energy') return 'chart1';
-  }
-  return 'chart3';
-}
+const roomName = (view: DashboardView, room: string | null): string | null =>
+  room === null ? null : (view.rooms.find((r) => r.room === room)?.name ?? null);
 
 /** A blind's state in words: Open, Closed, “20 % closed”. */
 function blindState(v: DashboardValue, o: HomeViewOptions): string {
@@ -713,6 +643,11 @@ function blindState(v: DashboardValue, o: HomeViewOptions): string {
   return dashFigure(r, o.locale).text;
 }
 
+function blindOpen(v: DashboardValue): boolean {
+  const r = v.reading;
+  return (r?.kind === 'number' && r.value <= 0) || (r?.kind === 'open' && r.open);
+}
+
 function switchView(
   view: DashboardView,
   id: string,
@@ -724,12 +659,8 @@ function switchView(
   const w = homeDashboardWords(o.locale).values;
   const r = v.reading;
   let state = dashFigure(r, o.locale).text;
-  let tone: DashSwitchView['tone'] = 'quiet';
-  if (r?.kind === 'open') tone = r.open ? 'warn' : 'quiet';
-  else if (r?.kind === 'state' && (r.state === 'locked' || r.state === 'unlocked')) {
+  if (r?.kind === 'state' && (r.state === 'locked' || r.state === 'unlocked'))
     state = r.state === 'locked' ? w.locked : w.unlocked;
-    tone = r.state === 'locked' ? 'ok' : 'warn';
-  } else if (r?.kind === 'on') tone = r.on ? 'ok' : 'quiet';
   const range = v.control?.range.kind;
   const target = targetOf(v);
   const control =
@@ -747,22 +678,11 @@ function switchView(
       (v.name === v.deviceName || /^(on|state|open)$/i.test(v.name)
         ? v.deviceName
         : `${v.deviceName} · ${v.name}`),
-    icon: dashValueIcon(v),
+    room: roomName(view, v.room),
     state,
-    tone,
     control,
   };
 }
-
-const CLIMATE_MODE_ICONS: Record<string, 'flame' | 'snowflake' | 'power'> = {
-  heat: 'flame',
-  heating: 'flame',
-  comfort: 'flame',
-  cool: 'snowflake',
-  cooling: 'snowflake',
-  off: 'power',
-  frost: 'power',
-};
 
 function climateView(
   view: DashboardView,
@@ -792,8 +712,8 @@ function climateView(
         : state === 'off'
           ? w.climOff
           : formatHomeStateWord(state, o.locale);
-  const heating = modeNow === null || /heat|comfort/.test(modeNow);
   return {
+    name: temp?.deviceName ?? '',
     temperature: temp ? dashFigure(temp.reading, o.locale) : null,
     meta: meta.length > 0 ? meta.join(' · ').replace(/^./, (c) => c.toLocaleUpperCase()) : null,
     setpoint:
@@ -809,15 +729,79 @@ function climateView(
           }
         : null,
     modes: modeRange
-      ? modeRange.states.map((state) => ({
-          word: state,
-          label: word(state),
-          icon: CLIMATE_MODE_ICONS[state] ?? null,
-          on: state === modeNow,
-        }))
+      ? modeRange.states.map((state) => ({ word: state, label: word(state), on: state === modeNow }))
       : null,
     mode: mode ? targetOf(mode) : null,
-    heating,
+  };
+}
+
+/** A reading run on after a name (“Front door closed”): numbers as they are, words in lower case. */
+function afterName(v: DashboardValue, o: HomeViewOptions): string {
+  const text = dashFigure(v.reading, o.locale).text;
+  return v.reading?.kind === 'number' ? text : text.replace(/^./, (c) => c.toLocaleLowerCase());
+}
+
+/** A tile's own status value as one of the card's facts, by what it reads. */
+function statusFact(v: DashboardValue, o: HomeViewOptions): HomeFactView {
+  const r = v.reading;
+  if (r?.kind === 'presence' && r.present) return roomFactView({ fact: 'someone_here', since: '' }, o);
+  const icon: HomeFactView['icon'] =
+    r?.kind === 'open'
+      ? 'contact'
+      : r?.kind === 'presence'
+        ? 'someone'
+        : r?.kind === 'number' && r.unit === 'W'
+          ? 'power'
+          : v.deviceKind === 'blind'
+            ? 'blinds'
+            : 'value';
+  return {
+    key: `out-${v.value}`,
+    icon,
+    text: `${v.deviceName} ${afterName(v, o)}`,
+    tone: r?.kind === 'open' && r.open ? 'em' : null,
+  };
+}
+
+/** The most facts a room card shows, as Rooms has them. */
+const ROOM_FACTS_MAX = 5;
+
+function roomCard(
+  input: DashPageInput,
+  t: Extract<DashboardSection, { kind: 'rooms' }>['rooms'][number],
+  room: DashboardView['rooms'][number],
+  page: string | null,
+  overviewRoom: { temperature: number | null; facts: readonly RoomFact[] } | undefined,
+): DashRoomCardView {
+  const { view, o } = input;
+  const temperature = valueIn(view, t.temperature);
+  const humidity = valueIn(view, t.humidity);
+  const status = valueIn(view, t.status);
+  // The room's lights come from the answer, kept current live; Rooms' other facts from the overview.
+  const facts: HomeFactView[] = [];
+  if (room.lightsTotal > 0)
+    facts.push(roomFactView({ fact: 'lights', on: room.lightsOn, of: room.lightsTotal }, o));
+  for (const f of overviewRoom?.facts ?? []) if (f.fact !== 'lights') facts.push(roomFactView(f, o));
+  if (humidity?.reading?.kind === 'number' && !facts.some((f) => f.icon === 'humidity'))
+    facts.push(roomFactView({ fact: 'humidity', percent: humidity.reading.value }, o));
+  if (status?.reading && !facts.some((f) => f.key === `out-${status.value}`)) {
+    const fact = statusFact(status, o);
+    if (!facts.some((f) => f.key === fact.key || (fact.icon === 'someone' && f.icon === 'someone')))
+      facts.push(fact);
+  }
+  const temp = temperature
+    ? dashFigure(temperature.reading, o.locale).text
+    : overviewRoom?.temperature != null
+      ? dashFigure({ kind: 'number', value: overviewRoom.temperature, unit: '°C' }, o.locale).text
+      : null;
+  const shown = facts.slice(0, ROOM_FACTS_MAX);
+  return {
+    room: t.room,
+    name: room.name,
+    page,
+    temperature: temp,
+    facts: shown,
+    spoken: [room.name, temp, ...shown.map((f) => f.text)].filter(Boolean).join(', '),
   };
 }
 
@@ -827,6 +811,9 @@ export function dashSections(input: DashPageInput): DashSectionView[] {
   const w = homeDashboardWords(o.locale);
   const pages = new Map(view.dashboard.pages.map((p) => [p.key, p]));
   const roomOf = new Map(view.rooms.map((r) => [r.room, r]));
+  const overviewRooms = new Map(
+    (input.overview?.floors ?? []).flatMap((f) => f.rooms.map((r) => [r.id, r] as const)),
+  );
   const out: DashSectionView[] = [];
   page.sections.forEach((s, i) => {
     const base = { key: `${i}-${s.kind}`, title: s.title ?? null };
@@ -834,38 +821,44 @@ export function dashSections(input: DashPageInput): DashSectionView[] {
       case 'greeting': {
         const temp = valueIn(view, s.temperature);
         const wind = valueIn(view, s.wind);
-        const when = [
+        const parts = [
           dashDate(o),
           temp?.reading ? fill(w.greeting.outside, { temp: dashFigure(temp.reading, o.locale).text }) : null,
           wind?.reading ? fill(w.greeting.wind, { wind: dashFigure(wind.reading, o.locale).text }) : null,
-        ]
-          .filter((x): x is string => x !== null)
-          .join(' · ');
-        out.push({ ...base, kind: 'greeting', hello: dashHello(o), when, mode: s.mode });
+        ].filter((x): x is string => x !== null);
+        out.push({ ...base, kind: 'greeting', parts, mode: s.mode });
         return;
       }
       case 'chips': {
-        const chips: DashChipView[] = [];
+        const tiles: DashTileView[] = [];
+        const offs: DashAllOffView[] = [];
         s.chips.forEach((c, j) => {
           if (c.kind === 'lights_off') {
-            const off = offChip(input, c, j);
-            if (off) chips.push(off);
+            const off = allOff(input, c, j);
+            if (off) offs.push(off);
             return;
           }
           const link = c.page && pages.has(c.page) ? c.page : null;
           if (c.kind === 'lights_on') {
-            const n = input.homeLights?.on ?? view.lights.filter((l) => l.on).length;
-            const text = w.chips.lights(n);
-            chips.push({
+            const n =
+              input.homeLights?.on ??
+              view.lights.filter((l) => l.on && !isMoveDashboardValue(l.value)).length;
+            const of = input.homeLights?.of ?? null;
+            const rooms = input.homeLights?.rooms;
+            const figure = formatHomeNumber(n, 0, o.locale);
+            tiles.push({
               key: `${j}-lights`,
-              icon: 'light',
-              figure: text,
+              label: w.chips.lightsOn,
+              figure,
               unit: null,
-              label: null,
-              spoken: text,
-              lit: n > 0,
+              sub:
+                of === null
+                  ? null
+                  : n > 0 && rooms !== undefined
+                    ? w.chips.lightsSub(rooms, { count: rooms, of })
+                    : fill(w.chips.lightsOf, { of }),
+              spoken: `${w.chips.lightsOn}: ${figure}`,
               page: link,
-              off: null,
             });
             return;
           }
@@ -873,58 +866,38 @@ export function dashSections(input: DashPageInput): DashSectionView[] {
           if (!v) return;
           const f = dashFigure(v.reading, o.locale);
           const label = c.label ?? v.name;
-          chips.push({
+          tiles.push({
             key: `${j}-${c.value}`,
-            icon: chipIcon(v),
+            label,
             figure: f.figure,
             unit: f.unit,
-            label,
-            spoken: `${f.text} ${label}`,
-            lit: false,
+            sub: [v.deviceName, roomName(view, v.room)].filter(Boolean).join(' · ') || null,
+            spoken: `${label}: ${f.text}`,
             page: link,
-            off: null,
           });
         });
-        if (chips.length > 0) out.push({ ...base, kind: 'chips', chips });
+        if (tiles.length > 0 || offs.length > 0) out.push({ ...base, kind: 'chips', tiles, offs });
         return;
       }
       case 'people':
         out.push({ ...base, kind: 'people' });
         return;
       case 'rooms': {
-        const tiles: DashRoomTileView[] = [];
+        const rooms: DashRoomCardView[] = [];
         for (const t of s.rooms) {
           const room = roomOf.get(t.room);
           if (!room) continue;
           const linked = t.page ? pages.get(t.page) : undefined;
-          const ownPage = view.dashboard.pages.find((p) => p.room === t.room);
-          const temperature = valueIn(view, t.temperature);
-          const humidity = valueIn(view, t.humidity);
-          const status = valueIn(view, t.status);
-          const tf = temperature ? dashFigure(temperature.reading, o.locale) : null;
-          const hf = humidity ? dashFigure(humidity.reading, o.locale) : null;
-          const spoken = [
-            room.name,
-            tf?.text,
-            hf?.text,
-            room.lightsOn > 0 ? w.rooms.lightsOn(room.lightsOn) : null,
-          ]
-            .filter(Boolean)
-            .join(', ');
-          tiles.push({
-            room: t.room,
-            name: room.name,
-            icon: linked?.icon ?? ownPage?.icon ?? 'home',
-            page: linked ? linked.key : null,
-            temperature: tf,
-            humidity: hf,
-            status: status ? dashFigure(status.reading, o.locale).text : null,
-            lightsOn: room.lightsOn,
-            lit: room.lightsOn > 0,
-            spoken,
-          });
+          rooms.push(roomCard(input, t, room, linked ? linked.key : null, overviewRooms.get(t.room)));
         }
-        if (tiles.length > 0) out.push({ ...base, kind: 'rooms', style: s.style, tiles });
+        if (rooms.length > 0)
+          out.push({
+            ...base,
+            kind: 'rooms',
+            style: s.style,
+            count: clientTree(o.locale, HOME_BOX_WORDS).tiles.floorRooms(rooms.length),
+            rooms,
+          });
         return;
       }
       case 'pages': {
@@ -938,7 +911,6 @@ export function dashSections(input: DashPageInput): DashSectionView[] {
           rows.push({
             page: p.key,
             title: p.title,
-            icon: p.icon,
             status: status
               ? dashFigure(status.reading, o.locale).text
               : lit && room
@@ -960,7 +932,6 @@ export function dashSections(input: DashPageInput): DashSectionView[] {
             label: it.label ?? v.name,
             figure: dashFigure(v.reading, o.locale),
             chart: it.chart && v.reading?.kind === 'number',
-            tone: readingTone(v),
           });
         }
         if (items.length > 0) out.push({ ...base, kind: 'readings', items });
@@ -977,12 +948,14 @@ export function dashSections(input: DashPageInput): DashSectionView[] {
         }
         if (lights.length === 0) return;
         const all = s.all ? dashAllLights(lights, o) : null;
+        const on = lights.filter((l) => l.on).length;
         out.push({
           ...base,
           kind: 'lights',
           all,
           lights,
-          count: fill(w.rooms.ofLights, { on: lights.filter((l) => l.on).length, all: lights.length }),
+          count: fill(w.room.lightsSub, { on, all: lights.length }),
+          lit: on > 0,
         });
         return;
       }
@@ -991,7 +964,13 @@ export function dashSections(input: DashPageInput): DashSectionView[] {
           .filter((l) => l.on)
           .map((l) => dashLight(view, l.value, o, true))
           .filter((l): l is DashLightView => l !== null);
-        out.push({ ...base, kind: 'all_lights', lights });
+        const home = input.homeLights;
+        out.push({
+          ...base,
+          kind: 'all_lights',
+          lights,
+          sub: home ? fill(w.allLights.sub, { on: home.on, all: home.of }) : null,
+        });
         return;
       }
       case 'scenes': {
@@ -1023,6 +1002,7 @@ export function dashSections(input: DashPageInput): DashSectionView[] {
             key: v.value,
             name: several ? `${v.deviceName} · ${v.name}` : v.deviceName,
             state: blindState(v, o),
+            open: blindOpen(v),
             target: targetOf(v),
             kind:
               range?.kind === 'number'
@@ -1035,7 +1015,13 @@ export function dashSections(input: DashPageInput): DashSectionView[] {
             stop: stopValue ? targetOf(stopValue) : null,
           });
         }
-        if (blinds.length > 0) out.push({ ...base, kind: 'blinds', blinds });
+        if (blinds.length > 0)
+          out.push({
+            ...base,
+            kind: 'blinds',
+            blinds,
+            sub: fill(w.room.someOpen, { open: blinds.filter((b) => b.open).length, all: blinds.length }),
+          });
         return;
       }
       case 'climate': {
@@ -1062,22 +1048,73 @@ export function dashSections(input: DashPageInput): DashSectionView[] {
   return out;
 }
 
-/** Where an “All off” chip switches lights off, as a key: `home`, `floor:<id>`, `room:<id>`. */
+/** The date line of a page: its first `greeting` section, drawn under the title rather than among the sections. */
+export function dashGreeting(
+  sections: readonly DashSectionView[],
+): Extract<DashSectionView, { kind: 'greeting' }> | null {
+  for (const s of sections) if (s.kind === 'greeting') return s;
+  return null;
+}
+
+/** Sections drawn as a card of their own; when two or more follow each other they flow in two columns (decision 15). */
+const CARD_KINDS: ReadonlySet<DashSectionView['kind']> = new Set([
+  'people',
+  'pages',
+  'lights',
+  'all_lights',
+  'blinds',
+  'climate',
+  'switches',
+  'note',
+]);
+
+/**
+ * How a page lays its sections out at desktop width: bands, rooms and scenes across the whole width, and cards that
+ * follow each other in two balanced columns, as Home's room page has its cards. A card alone spans the width. The date
+ * line isn't among them: it is drawn under the title.
+ */
+export type DashBlock =
+  | { kind: 'one'; key: string; section: DashSectionView }
+  | { kind: 'cards'; key: string; sections: DashSectionView[] };
+
+export function dashBlocks(sections: readonly DashSectionView[]): DashBlock[] {
+  const out: DashBlock[] = [];
+  let run: DashSectionView[] = [];
+  const flush = () => {
+    const first = run[0];
+    if (first && run.length === 1) out.push({ kind: 'one', key: first.key, section: first });
+    else if (first) out.push({ kind: 'cards', key: first.key, sections: run });
+    run = [];
+  };
+  for (const s of sections) {
+    if (s.kind === 'greeting') continue;
+    if (CARD_KINDS.has(s.kind)) {
+      run.push(s);
+      continue;
+    }
+    flush();
+    out.push({ kind: 'one', key: s.key, section: s });
+  }
+  flush();
+  return out;
+}
+
+/** Where an “All off” button switches lights off, as a key: `home`, `floor:<id>`, `room:<id>`. */
 export function dashLightsOffKey(where: LightsWhere): string {
   return 'home' in where ? 'home' : 'floor' in where ? `floor:${where.floor}` : `room:${where.room}`;
 }
 
 /**
- * An “All off” chip as the page draws it, or null while nothing is on in its place or the place is gone. `lights.off`
+ * An “All off” as the page draws it, or null while nothing is on in its place or the place is gone. `lights.off`
  * switches the whole place, so its count is the whole place's: the home's lights on from the overview (`homeLights`), a
  * floor's from the answer's `floors`, a room's from its `rooms`. The page's own lights are only some of the home's:
- * without the overview the chip shows while one of them is on, and asks without a number.
+ * without the overview it shows while one of them is on, and asks without a number.
  */
-function offChip(
+function allOff(
   input: DashPageInput,
   c: Extract<DashboardChip, { kind: 'lights_off' }>,
   j: number,
-): DashChipView | null {
+): DashAllOffView | null {
   const { view, o } = input;
   const w = homeDashboardWords(o.locale);
   const where = dashboardLightsOffWhere(c);
@@ -1095,17 +1132,12 @@ function offChip(
     on = room.lightsOn;
     place = room.name;
   }
-  if (on === null ? !view.lights.some((l) => l.on) : on <= 0) return null;
-  const label = w.chips.allOff;
+  if (on === null ? !view.lights.some((l) => l.on && !isMoveDashboardValue(l.value)) : on <= 0) return null;
+  const label = place ? fill(w.chips.allOffPlace, { place }) : w.chips.allOff;
   return {
     key: `${j}-off`,
-    icon: 'power',
-    figure: label,
-    unit: null,
-    label: place,
-    spoken: [place ? `${label}, ${place}` : label, ...(on === null ? [] : [w.rooms.lightsOn(on)])].join('. '),
-    lit: false,
-    page: null,
+    label,
+    spoken: [label, ...(on === null ? [] : [w.rooms.lightsOn(on)])].join('. '),
     off: {
       where,
       on,
@@ -1119,7 +1151,6 @@ function offChip(
     },
   };
 }
-
 /**
  * What an “All off” press says when lights stayed on: how many didn't switch off, with the first names. Null when all
  * went off, or were off already.
@@ -1208,15 +1239,19 @@ export function dashResolves(view: DashboardView, key: string | null | undefined
   return view.page === (dashPage(view, key) ?? view.dashboard.pages[0])?.key;
 }
 
-/** A page's head: its title, its line (a room's floor and “2 of 6 lights”, or its subtitle) and whether a light is on. */
+/**
+ * A page's head. The first page and the tabs (the pages with `bar`) stand under the dashboard's own name with its tabs;
+ * every other page is pushed: Back to the first page (named after it), its title and its line. Its line is a room's
+ * floor and its lights on, or how many lights are on for a page of every light. A page's `icon`, `accent` and
+ * `subtitle` stay stored but aren't drawn (HOM-287).
+ */
 export interface DashHeadView {
   title: string;
-  line: string | null;
-  icon: DashboardIcon;
-  accent: DashAccentToken;
-  /** A room's page with a light on carries a small lit dot on its icon. */
-  lit: boolean;
-  /** The first page has no head of its own; every other page goes back to it, named after it. */
+  /** The quiet line under a pushed page's title, in parts; empty without one. */
+  line: string[];
+  /** Drawn under the dashboard's name with the tabs: the first page, and a tab when there are tabs. */
+  tab: boolean;
+  /** The first page: every other page goes back to it, named after it. */
   first: boolean;
   back: string;
 }
@@ -1229,33 +1264,32 @@ export function dashHead(
 ): DashHeadView {
   const w = homeDashboardWords(o.locale);
   const first = view.dashboard.pages[0];
+  const isFirst = first?.key === page.key;
+  const tabs = view.dashboard.pages.filter((p) => p.bar).length > 1;
   const room = page.room ? view.rooms.find((r) => r.room === page.room) : undefined;
   const allLights = page.sections.some((s) => s.kind === 'all_lights');
-  let line: string | null = page.subtitle ?? null;
-  if (room)
-    line = [room.floor, fill(w.rooms.ofLights, { on: room.lightsOn, all: room.lightsTotal })]
-      .filter(Boolean)
-      .join(' · ');
-  else if (allLights && homeLights) line = fill(w.allLights.sub, { on: homeLights.on, all: homeLights.of });
+  const line: string[] = room
+    ? [room.floor, fill(w.rooms.ofLights, { on: room.lightsOn, all: room.lightsTotal })].filter(
+        (x): x is string => x !== null,
+      )
+    : allLights && homeLights
+      ? [fill(w.allLights.sub, { on: homeLights.on, all: homeLights.of })]
+      : [];
   return {
     title: page.title,
     line,
-    icon: page.icon,
-    accent: dashAccentToken(page.accent),
-    lit: room !== undefined && room.lightsOn > 0,
-    first: first?.key === page.key,
+    tab: isFirst || (tabs && page.bar),
+    first: isFirst,
     back: first?.title ?? '',
   };
 }
 
-/** One page in the bar (the phone's floating bar, the desktop's pill row). */
+/** One of the dashboard's tabs: Home's underlined tabs at desktop width, its segmented row on a phone. */
 export interface DashBarItem {
   key: string;
   title: string;
-  icon: DashboardIcon;
-  accent: DashAccentToken;
   current: boolean;
-  /** Lights on, for a page about lights (decision 3). */
+  /** Lights on, for a page about lights (decision 3): drawn in mono in the chart orange. */
   count: number | null;
 }
 
@@ -1269,19 +1303,17 @@ export function dashBar(
     .filter((p) => p.bar)
     .map((p) => {
       const lights = p.sections.some((s) => s.kind === 'all_lights');
-      const n = homeLights?.on ?? view.lights.filter((l) => l.on).length;
+      const n = homeLights?.on ?? view.lights.filter((l) => l.on && !isMoveDashboardValue(l.value)).length;
       return {
         key: p.key,
         title: p.title,
-        icon: p.icon,
-        accent: dashAccentToken(p.accent),
         current: p.key === current,
         count: lights && n > 0 ? n : null,
       };
     });
 }
 
-/** Who may change a dashboard (decision 21): a shared one the owner and admins, a personal one its maker. */
+/** Who may change a dashboard (decision 31): a shared one the owner and admins, a personal one its maker. */
 export function dashMayChange(
   d: Pick<DashboardSummary, 'shared' | 'mine'>,
   role: HomeRole | null | undefined,
@@ -1302,7 +1334,10 @@ export interface DashManageRow {
   shared: boolean;
 }
 
-/** The list's rows (decision 21), in the Home box's order: shared ones first, then by name. */
+/**
+ * The list's rows (decision 27), in the Home box's order: shared ones first, then by name. Who made it is the person
+ * who keeps it; `madeBy` stays stored but isn't drawn.
+ */
 export function dashManageRows(
   list: DashboardsList,
   people: ReadonlyMap<string, string>,
@@ -1312,17 +1347,13 @@ export function dashManageRows(
   const w = homeDashboardWords(o.locale).manage;
   return list.dashboards.map((d) => {
     const who = people.get(d.maker) ?? '';
-    const by =
-      d.madeBy === 'ai'
-        ? w.byAi
-        : who
-          ? fill(d.madeBy === 'bring_in' ? w.byBringIn : w.byPerson, { who })
-          : null;
     return {
       id: d.id,
       name: d.name,
       start: list.start === d.id,
-      meta: [d.shared ? w.shared : w.personal, by, w.pages(d.pages)].filter(Boolean).join(' · '),
+      meta: [d.shared ? w.shared : w.personal, who ? fill(w.byPerson, { who }) : null, w.pages(d.pages)]
+        .filter(Boolean)
+        .join(' · '),
       mayChange: dashMayChange(d, role),
       shared: d.shared,
     };

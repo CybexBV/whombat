@@ -394,7 +394,6 @@ decision gets a row in the section it belongs to.
 | HOM-119 | With no Whombat the web opens a Home box at `/homebox/<key>` by its own address, and account rows for a Home box open there. (`home.md`) |
 | HOM-120 | An invite opens on the web without a Whombat; a new browser of someone already on the Home box signs in with their passkey instead. (`home.md`) |
 | HOM-121 | The web's Home box settings show the own Link's code and open the account's Link page for it. (`home.md`) |
-| HOM-122 | The move from Home Assistant follows `docs/design-handoff/home-migrate/`: pick, Bring in, rooms, then Shadow or Take over in steps, each handed back. (`home.md`) |
 | HOM-123 | The move from Home Assistant is Home API 2.4 and session minor 125, additive; an asker at 2.3 hears none of it. (`home.md`) |
 | HOM-124 | Whombat mints the Home box its own Home Assistant token (`ha.handOver`), hands it once to the person's app and keeps nothing. (`home.md`) |
 | HOM-125 | Owners and admins run the move, Shadow and Hand back included; taking control over needs the owner. (`home.md`) |
@@ -410,7 +409,6 @@ decision gets a row in the section it belongs to.
 | HOM-135 | The move is the Home box's page `/homebox/<key>/migrate` and keeps its step; Change picks another Home Assistant only while nothing is taken over. (`home.md`) |
 | HOM-136 | The move starts by itself once, on the first open after an owner or admin pairs, when a Whombat reaches a working Home Assistant. (`home.md`) |
 | HOM-137 | Each finished Take over step shows Hand back; control's is Hand back everything. An open room shows its pairs. (`home.md`) |
-| HOM-138 | The switch-over page groups each section by room: Whole home, Several rooms, then each room in Rooms' order. (`home.md`) |
 | HOM-139 | Your one passkey (the Whombats' own) opens your Home boxes too; each Home box keeps its key and list and checks every touch itself. (`home.md`) |
 | HOM-140 | A passkey is one of the 16 ways in; the devices it let in are listed under it, don't count, at most 32 a person. (`home.md`) |
 | HOM-141 | A passkey signs a device in with one touch at the account or at home without the internet; neither needs control. (`home.md`) |
@@ -463,22 +461,23 @@ decision gets a row in the section it belongs to.
 | HOM-279 | Owners and admins build routines on the Home box with Home API 2.21’s typed templates, helpers, event permissions and dry runs; a rule made there starts off. (`home.md`) |
 | HOM-280 | From Home API 2.21 only the owner may name the Home Assistant component a build learns from, by its name alone. (`home.md`) |
 | HOM-281 | From Home API 2.21 the owner repairs a connector built on the Home box and restores a known-good version, signed again under a higher number. (`home.md`) |
-| HOM-282 | Restore familiar Home Assistant dashboards before review and show what still needs Home Assistant. Only the owner can enable temporary light controls. (`home.md`) |
 | HOM-283 | When the Home box needs no good days, the move shows no score or check, offers Take over at once and says why a held rule waits. (`home.md`) |
 | HOM-284 | From Home API 2.23 only the owner can clear a Home Assistant import after a preview. Restart onboarding keeps the import. (`home.md`) |
-| HOM-285 | From Home API 2.24 owners and admins read the migration ledger. Only the owner adds or chooses essential tasks or accepts a changed source, at the revision seen. (`home.md`) |
-| HOM-286 | From Home API 2.25 only the owner, at home or on the box’s own Link, reviews channels, picks a tied writer and sets up MQTT and ESPHome, each change after a preview. (`home.md`) |
-| HOM-287 | From Home API 2.26 only the owner, at home or on the box’s own Link, approves group changes and makes local groups after a preview; nothing broadens a switched-on rule. (`home.md`) |
-| HOM-288 | From Home API 2.27 owners and admins count entity coverage; only the owner at home sees entries or moves the baseline. People bind their own phone’s battery for a set term. (`home.md`) |
-| HOM-289 | From Home API 2.28 owners and admins review a rule’s or scene’s ordered effects before it is switched on or saved; a save or switch refuses a changed review or a partial scene. (`home.md`) |
-| HOM-290 | From Home API 2.29 only the owner, at home or on the box’s own Link, runs a group action once after a preview or turns it into fixed steps; admins keep counters. (`home.md`) |
-| HOM-291 | From Home API 2.30 rules send incident alerts with roles, quiet hours and expiring answers; each person opens, answers and consents in their own session only. (`home.md`) |
-| HOM-292 | From Home API 2.31 everyone sees camera state; only a person the owner granted sees snapshots or streams, never via a Whombat, a screen or an assistant. (`home.md`) |
-| HOM-293 | From Home API 2.32 rules keep seasons and exact light fades and floors; owners and admins repair lighting routines one for one into drafts saved only with a named review. (`home.md`) |
-| HOM-294 | From Home API 2.33 the owner sets climate, water and charging up at home, saved off and switched on by digest; members act on granted items; nothing is live or paid. (`home.md`) |
-| HOM-295 | From Home API 2.34 each person sees the local alarm by role and acts only by their own grants; the owner sets it up at home, and it only rehearses, outputs disconnected. (`home.md`) |
-| HOM-296 | From Home API 2.35 people use approved media players once; routine media steps need a reviewed grant; the owner keeps read-only online accounts and confirms maintenance. (`home.md`) |
-| HOM-297 | From Home API 2.36 owners and admins make flows and reusable scripts within the rule engine’s limits, reviewed in full, saved off with an undo and never editable by older apps. (`home.md`) |
+| HOM-286 | The move from Home Assistant is Connect, Bring in and Take over (`docs/design-handoff/home-migrate/`); one Take over, each room handed back. (`home.md`) |
+| HOM-287 | Home’s dashboards follow Home’s own Rooms look (`docs/design-handoff/home-dashboards/`); the move copies no dashboard, only favourites. (`home.md`) |
+| HOM-288 | From Home API 2.24 owners and admins read the migration ledger. Only the owner adds or chooses essential tasks or accepts a changed source, at the revision seen. (`home.md`) |
+| HOM-289 | From Home API 2.25 only the owner, at home or on the box’s own Link, reviews channels, picks a tied writer and sets up MQTT and ESPHome, each change after a preview. (`home.md`) |
+| HOM-290 | From Home API 2.26 only the owner, at home or on the box’s own Link, approves group changes and makes local groups after a preview; nothing broadens a switched-on rule. (`home.md`) |
+| HOM-291 | From Home API 2.27 owners and admins count entity coverage; only the owner at home sees entries or moves the baseline. People bind their own phone’s battery for a set term. (`home.md`) |
+| HOM-292 | From Home API 2.28 owners and admins review a rule’s or scene’s ordered effects before it is switched on or saved; a save or switch refuses a changed review or a partial scene. (`home.md`) |
+| HOM-293 | From Home API 2.29 only the owner, at home or on the box’s own Link, runs a group action once after a preview or turns it into fixed steps; admins keep counters. (`home.md`) |
+| HOM-294 | From Home API 2.30 rules send incident alerts with roles, quiet hours and expiring answers; each person opens, answers and consents in their own session only. (`home.md`) |
+| HOM-295 | From Home API 2.31 everyone sees camera state; only a person the owner granted sees snapshots or streams, never via a Whombat, a screen or an assistant. (`home.md`) |
+| HOM-296 | From Home API 2.32 rules keep seasons and exact light fades and floors; owners and admins repair lighting routines one for one into drafts saved only with a named review. (`home.md`) |
+| HOM-297 | From Home API 2.33 the owner sets climate, water and charging up at home, saved off and switched on by digest; members act on granted items; nothing is live or paid. (`home.md`) |
+| HOM-298 | From Home API 2.34 each person sees the local alarm by role and acts only by their own grants; the owner sets it up at home, and it only rehearses, outputs disconnected. (`home.md`) |
+| HOM-299 | From Home API 2.35 people use approved media players once; routine media steps need a reviewed grant; the owner keeps read-only online accounts and confirms maintenance. (`home.md`) |
+| HOM-300 | From Home API 2.36 owners and admins make flows and reusable scripts within the rule engine’s limits, reviewed in full, saved off with an undo and never editable by older apps. (`home.md`) |
 
 ## Conversations and behaviour
 

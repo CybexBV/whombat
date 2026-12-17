@@ -25,8 +25,9 @@ Assistant before they switch it off.
   `matched` (a shared copy only, else `invalid_input`) makes it the start of everyone whose Home Assistant opens it
   first and who has chosen no start here, the asker among them. The answer's `start` is the asker's own start after the
   call; it never says whose else changed. At 2.22, omitting `startFor` leaves starts alone. Older apps keep their automatic selection for people without a start.
-- The app recreates the start screens in one pass: bring in each `matched` path as shared with `startFor:
-  'matched'`, then `yours` (personal or shared) with `startFor: 'me'` when it wasn't among them.
+- Apps before 2.23's three-step move recreated the start screens in one pass: each `matched` path brought in as
+  shared with `startFor: 'matched'`, then `yours` (personal or shared) with `startFor: 'me'` when it wasn't among them.
+  The web's move from 2.23 copies no start screens (below).
 
 ## One Bring in from both sources
 
@@ -119,6 +120,28 @@ route's row key or native value. Never send a dashboard reference to `control` o
 - `answerForMinor` leaves out `recommended`, the preview's `sources` and Bring in's `start` below 2.22. The new calls
   are `unknown_call` below 2.22.
 
+## The apps' move on Home API 2.23
+
+The web and the phone app move a home over in the same three steps, Connect, Bring in and Take over
+(`docs/design-handoff/home-migrate/`), with the same calls and words (`@whombat/client/home-box-app`'s `homeMove*`).
+They need 2.23: below it the move says the Home box updates itself first and offers nothing else.
+
+- Connect tests each Home Assistant the person's Whombats reach (`ha.candidates`) and chooses the only one that works;
+  an address and an administrator's token is the fallback, the same `homeAssistant.set`.
+- Bring in is one page from `import.preview`, with Home Assistant's folder (`combineLive`) whenever a Whombat reaches
+  it, else the connection alone. A preview that went stale is read again quietly and shown before `import.commit`; there
+  is no deadline. Home's guesses count as right, each with Change. The person's `favourites` are read before and after
+  the commit for one line about them. Right after the commit the app sends `migration.set` `shadow` unless Take over
+  has started, so Home only reads until Take over; the app never offers that pause as a choice.
+- Take over sends `migration.set` `take_over` step by step: control (the owner's alone), each room group, then the
+  energy manager. A failed step leaves the others as they are; `control_first` stops every later step and
+  `rooms_first` keeps the energy manager waiting. The button then takes over the rest. Afterwards each room has Hand
+  back, and Hand back everything (`hand_back` `everything`) asks once.
+- What still needs Home Assistant lists what it still runs and what only it reaches, with Home's AI (`move.ai.*`) only
+  where it is set up. Its Start over is `migration.clearImport` (below); on `hand_back` the app hands everything back
+  first and asks for a new preview.
+- Neither app's move calls `migration.compatibility` or `migration.control`.
+
 ## Clearing an import on Home API 2.23
 
 Only the owner in a person session may call `migration.clearImport`. An empty input asks for counts of
@@ -133,7 +156,7 @@ in retained Home items, or `empty` when nothing was imported. None of these clea
 the import and move progress are gone, including edits to imported items, imported device history,
 dashboard copies and their starts, reviews, AI move suggestions and temporary light permission. The box
 keeps separate Home items, its Home Assistant connection, audit records and any pause. It sends nothing
-to Home Assistant. The apps refresh Home data and return to setup. Older boxes keep the existing flow.
+to Home Assistant. The apps refresh Home data and return to the move's first step, Connect.
 
 ## The migration ledger on Home API 2.24
 

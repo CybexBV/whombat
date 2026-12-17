@@ -567,7 +567,7 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
   };
   // Zigbee, Hue, Matter and voice assistants (2.8) on the made-up home, its joined devices arriving over time.
   const deviceSetup = home.homeState ? createFakeDeviceSetup({ home: home.homeState, now, emit }) : null;
-  // Sort it out (Home API 2.14): the AI move's suggestions, from the contract's examples.
+  // The AI move's suggestions (Home API 2.14), from the contract's examples.
   const moveAi = createFakeMoveAi({
     now,
     emit,

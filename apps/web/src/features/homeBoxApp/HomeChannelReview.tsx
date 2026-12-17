@@ -37,6 +37,7 @@ import { useId, useMemo, useState } from 'react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { Tabs } from '../../components/Tabs';
+import x from './HomeChannelRows.module.css';
 import c from './HomeChannelSetup.module.css';
 import {
   AccessNote,
@@ -52,7 +53,6 @@ import {
 } from './HomeChannelSetupBits';
 import m from './HomeMigrate.module.css';
 import { Chip } from './HomeMigrateBits';
-import x from './HomeMoveIn.module.css';
 
 type Section = 'ties' | 'approvals' | 'values';
 type Access = Shown<ChannelSummary>;

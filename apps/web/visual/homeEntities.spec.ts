@@ -1,13 +1,13 @@
 /**
  * Entity coverage (Home API 2.27) and phone battery sharing in fixture mode, light and dark, English and Dutch, at
- * 1440×900 and at a phone's width: where each thing stands switched to Home Assistant's entries by what each needs, the
- * summary with its exact percentage and the list before, the tracks, what Home can't support kept apart by kind, the
- * work left, every entry opened with its checks, a changed entry taken into the next fixed list with one confirmation,
- * and the battery card in Settings that starts nothing from a browser. The design references have no screen of their
- * own for these, so their cards are measured against the closest screen there, Rooms and devices
- * (docs/design-handoff/home-migrate), as where each thing stands is; on a phone the parts sit side by side, every one
- * in view. The parts, the rows, the owner's choices and the switch back to the things of the house also work from the
- * keyboard alone. Each screen is also written to `tmp/visual/home-entities/` to look at.
+ * 1440×900 and at a phone's width: the Entries tab of What still needs Home Assistant, Home Assistant's entries by
+ * what each needs, the summary with its exact percentage and the list before, the tracks, what Home can't support kept
+ * apart by kind, the work left, every entry opened with its checks, a changed entry taken into the next fixed list with
+ * one confirmation, and the battery card in Settings that starts nothing from a browser. The design references have no
+ * screen of their own for these, so their cards are measured against the screen they sit in, What still needs Home
+ * Assistant (docs/design-handoff/home-migrate); on a phone the parts sit side by side and the page's tabs two by two,
+ * every one in view. The parts, the rows, the owner's choices and the page's tabs also work from the keyboard alone.
+ * Each screen is also written to `tmp/visual/home-entities/` to look at.
  *
  * It needs the fixture world's Home box to answer `migration.entities` and `app.sensors` for the shared Home box's
  * owner, from the eight-entry demo inventory (`ENTITY_REFS` and `APP_SENSOR_REFS` in `@whombat/home-api`).
@@ -25,7 +25,7 @@ const BOX = '12D3KooWQ9bS5mVd4yTtKX3hZJvnU6b1mRk8pEwzFq2cN7oAxGhL';
 const MIGRATE = `/homebox/${BOX}/migrate`;
 const SETTINGS = `/homebox/${BOX}/settings`;
 const SHOTS = resolve(OUT, 'home-entities');
-const PAGE = '[data-home-move-in="entities"]';
+const PAGE = '[data-home-migrate-step="status"]';
 const COVERAGE = '[data-home-entities="coverage"]';
 const SUMMARY = '[data-home-entities-summary]';
 const PHONE = 390;
@@ -106,12 +106,12 @@ async function openMock(page: Page, screen: string, theme: Theme) {
 async function asOwner(page: Page) {
   await page.addInitScript(() => {
     localStorage.setItem('whombat:fixture-homeboxes', 'owner');
-    localStorage.setItem('whombat:fixture-home-migration', 'choose');
+    localStorage.setItem('whombat:fixture-home-migration', 'done');
     localStorage.setItem('whombat:fixture-home-dashboards', 'none');
   });
 }
 
-/** The fixture app as the shared Home box's owner, with the move at Choose and the entries shown. */
+/** The fixture app as the shared Home box's owner, the home taken over, with the entries' tab open. */
 async function openEntities(page: Page, theme: Theme, lang: Lang, width = 1440) {
   await asOwner(page);
   await openApp(page, { path: `${MIGRATE}?status=true&entities=true&lang=${lang}`, theme, width });
@@ -181,24 +181,30 @@ async function scoreHolds(page: Page, lang: Lang, w: Words) {
   await expect(page.locator(SUMMARY)).not.toContainText(w.score.met);
 }
 
-/** Back to the things of the house and to the entries again, each by its visible label. */
+/** A tab of What still needs Home Assistant itself, apart from the coverage's own parts. */
+const pageTab = (page: Page, lang: Lang, name: string) =>
+  page
+    .getByRole('tablist', { name: homeLedgerWords(localeOf(lang)).views.label })
+    .getByRole('tab', { name, exact: true });
+
+/** To what still needs Home Assistant, to the automations and to the entries again, each by its tab. */
 async function switchAround(page: Page, lang: Lang, w: Words) {
   const lw = homeLedgerWords(localeOf(lang));
-  const things = page.getByRole('radio', { name: lw.views.things });
-  const automations = page.getByRole('radio', { name: lw.views.automations });
-  const entries = page.getByRole('radio', { name: w.view });
-  await expect(entries).toBeChecked();
-  await page.locator('label', { has: things }).click();
-  await expect(page.locator('[data-home-move-in="status"]')).toBeVisible();
-  await expect(things).toBeChecked();
+  const things = pageTab(page, lang, lw.views.things);
+  const automations = pageTab(page, lang, lw.views.automations);
+  const entries = pageTab(page, lang, w.view);
+  await expect(entries).toHaveAttribute('aria-selected', 'true');
+  await things.click();
+  await expect(page.locator('[data-home-migrate-still]')).toBeVisible();
+  await expect(things).toHaveAttribute('aria-selected', 'true');
   await expect(page.locator(COVERAGE)).toHaveCount(0);
   await expect(page).not.toHaveURL(/entities=true/);
-  await page.locator('label', { has: automations }).click();
-  await expect(page.locator('[data-home-move-in="ledger"]')).toBeVisible();
+  await automations.click();
+  await expect(page.locator('[data-home-ledger="ledger"]')).toBeVisible();
   await expect(page).toHaveURL(/ledger=true/);
-  await page.locator('label', { has: entries }).click();
+  await entries.click();
   await expect(page.locator(COVERAGE)).toBeVisible();
-  await expect(entries).toBeChecked();
+  await expect(entries).toHaveAttribute('aria-selected', 'true');
   await expect(page).toHaveURL(/entities=true/);
   await expect(page).not.toHaveURL(/ledger=true/);
 }
@@ -210,9 +216,10 @@ for (const theme of THEMES) {
     test(`Home Assistant's entries by what each needs (${theme}, ${lang})`, async ({ page, context }) => {
       const w = wordsOf(lang);
       const rooms = await context.newPage();
-      await openMock(rooms, 'rooms', theme);
+      await openMock(rooms, 'status', theme);
       await openEntities(page, theme, lang);
-      await expect(page.locator('[data-home-move-in-view="entries"]')).toBeVisible();
+      await expect(page.locator('[data-home-migrate-part="entries"]')).toBeVisible();
+      await expect(pageTab(page, lang, w.view)).toHaveAttribute('aria-selected', 'true');
       await compare(rooms, page, [
         ['card', 'section.card', SUMMARY, SURFACE],
         ['card head', '.card .ch', `${SUMMARY} > div:first-child`, [...PAD, 'column-gap']],
@@ -269,8 +276,15 @@ for (const theme of THEMES) {
       const w = wordsOf(lang);
       await openEntities(page, theme, lang, PHONE);
       await expect(page.locator(COVERAGE).getByRole('tab')).toHaveCount(3);
-      for (const name of [w.sections.queue, w.sections.entries, w.sections.changes]) {
-        const t = tabOf(page, name);
+      // The coverage's parts and the page's own tabs alike.
+      const lw = homeLedgerWords(localeOf(lang));
+      const tabs = [w.sections.queue, w.sections.entries, w.sections.changes].map((name) => ({
+        name,
+        t: tabOf(page, name),
+      }));
+      for (const name of [lw.views.things, lw.views.automations, w.view])
+        tabs.push({ name, t: pageTab(page, lang, name) });
+      for (const { name, t } of tabs) {
         await expect(t).toBeVisible();
         const box = await t.boundingBox();
         expect(box, name).not.toBeNull();
@@ -385,16 +399,17 @@ for (const view of KEYBOARD) {
       '[data-home-entities-saved]',
     );
 
-    // The arrows move the switch to the automations and back.
+    // The arrows move the page's tabs to the automations and back.
     const lw = homeLedgerWords(localeOf(view.lang));
-    const entries = page.getByRole('radio', { name: w.view });
-    const automations = page.getByRole('radio', { name: lw.views.automations });
+    const entries = pageTab(page, view.lang, w.view);
+    const automations = pageTab(page, view.lang, lw.views.automations);
     await entries.focus();
     await page.keyboard.press('ArrowLeft');
-    await expect(automations).toBeChecked();
-    await automations.focus();
+    await expect(automations).toBeFocused();
+    await expect(automations).toHaveAttribute('aria-selected', 'true');
     await page.keyboard.press('ArrowRight');
     await expect(page.locator(COVERAGE)).toBeVisible();
-    await expect(entries).toBeChecked();
+    await expect(entries).toBeFocused();
+    await expect(entries).toHaveAttribute('aria-selected', 'true');
   });
 }

@@ -23,8 +23,10 @@ import {
   homeDashboardWords,
   homeDiscoverySpoken,
   homeHouseholdWords,
+  homeMoveSpoken,
   householdSpoken,
 } from '@whombat/client/home-box-app';
+import { useHomeMoveReadsNote } from '@whombat/client/home-box-app/react';
 import { QUERY_ROOT } from '@whombat/client/query';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { type LayoutChangeEvent, ScrollView, View } from 'react-native';
@@ -32,7 +34,7 @@ import { type HomeHouseholdTab, homeHouseholdTabOf, homeTabOf } from '../../data
 import { HomeConnectionLine } from '../../homeBoxApp/ConnectionLine';
 import { useHomeDevice } from '../../homeBoxApp/device';
 import { useHomeBoxScope } from '../../homeBoxApp/here';
-import { HomeMigrateCard, HomeMigrateShadowLine } from '../../homeBoxApp/migrateParts';
+import { HomeMoveCard } from '../../homeBoxApp/moveOutside';
 import { HomePasskeySignInPart } from '../../homeBoxApp/PasskeyPart';
 import { useI18n, useMobileT } from '../../i18n';
 import { useHomeHere, useHomeLive, useHomeMaySetUp } from '../../managed/useHomeBox';
@@ -110,7 +112,12 @@ export function HomeScreen({ navigation, route }: Props) {
   // A Home box's own page at 2.13 starts with the household's places; older ones and a Whombat's Home keep today's.
   const pilotHere = useRoomPilotHere();
   const household = inBox !== null && !notYours && householdSpoken(pilotHere.minor);
-  const tabs = homeTabsOf(overview.data, { ...o, rules: rules !== null }, household);
+  // From Home API 2.23 the move has no Compare: Home only reads until Take over.
+  const compare =
+    !inBox || !homeMoveSpoken(inBox.version ?? (inBox.state.phase === 'open' ? inBox.state.api : null));
+  const tabs = homeTabsOf(overview.data, { ...o, rules: rules !== null }, household).filter(
+    (t) => compare || t.id !== 'compare',
+  );
   const asked = household ? homeHouseholdTabOf(route.params?.tab) : homeTabOf(route.params?.tab);
   const tab: HomeHouseholdTab = tabs.some((x) => x.id === asked) ? asked : household ? 'home' : 'rooms';
   // Another tab opens at its top, as a page of its own would, however it was chosen (the row, a link in a tab, a
@@ -122,10 +129,18 @@ export function HomeScreen({ navigation, route }: Props) {
     shownTab.current = tab;
     page.current?.scrollTo({ y: 0, animated: false });
   }, [tab]);
-  // A Home box from 2.4 says where the move from Home Assistant stands; while Home listens, its card stands for the
-  // pause on Rooms (Shadow is control paused).
+  // A Home box says where the move from Home Assistant stands; while Home only reads until Take over, its card stands
+  // for the pause on Rooms (control rests until then).
   const move = inBox ? (overview.data as HomeOverview | undefined) : undefined;
   const listening = tab === 'rooms' && move?.migration?.state === 'shadow' && move.pause?.reason === 'shadow';
+  // While Home only reads until Take over (2.23), the move's line closes Rooms.
+  const reads = useHomeMoveReadsNote(
+    inBox?.app ?? null,
+    inBox ? (inBox.version ?? (inBox.state.phase === 'open' ? inBox.state.api : null)) : null,
+    inBox?.role,
+    move?.migration?.state,
+    o,
+  );
   const [refreshing, setRefreshing] = useState(false);
   const [discoverOpen, setDiscoverOpen] = useState(false);
   const canDiscover =
@@ -279,7 +294,7 @@ export function HomeScreen({ navigation, route }: Props) {
                 o={o}
               />
             ) : null}
-            {tab === 'rooms' && inBox ? <HomeMigrateCard here={inBox} overview={move} /> : null}
+            {tab === 'rooms' && inBox ? <HomeMoveCard here={inBox} overview={move} /> : null}
             {tab === 'rooms' && inBox ? (
               <HomeModesCards
                 here={inBox}
@@ -288,65 +303,58 @@ export function HomeScreen({ navigation, route }: Props) {
               />
             ) : null}
             {tab === 'rooms' ? (
-              <>
-                <RoomsTab
-                  overview={overview}
-                  open={open}
-                  onBringIn={
-                    owner
-                      ? () => navigation.push('HomeBringIn', { back: w.section.backToRooms, ...boxParam })
-                      : undefined
-                  }
-                  dashboards={
-                    dashboardsHere
-                      ? {
-                          title: homeDashboardWords(rawLocale).top.manage,
-                          open: () =>
-                            navigation.push('HomeBoxDashboards', {
-                              box: dashboardsHere.box,
-                              back: w.section.backToRooms,
-                            }),
-                        }
-                      : null
-                  }
-                  manage={
-                    canDiscover && inBox ? (
-                      <RoomsManageCard
-                        here={inBox}
-                        floors={overviewFloors}
-                        empty={isHomeEmpty}
-                        onDiscover={() => setDiscoverOpen(true)}
-                      />
-                    ) : null
-                  }
-                  switching={ctx.switching}
-                  rules={stillInHa}
-                  favourites={
-                    <HomeFavourites
-                      open={open}
-                      paused={ctx.paused || !ctx.reachable}
-                      roomNames={roomNames}
-                      o={o}
+              <RoomsTab
+                overview={overview}
+                open={open}
+                dashboards={
+                  dashboardsHere
+                    ? {
+                        title: homeDashboardWords(rawLocale).top.manage,
+                        open: () =>
+                          navigation.push('HomeBoxDashboards', {
+                            box: dashboardsHere.box,
+                            back: w.section.backToRooms,
+                          }),
+                      }
+                    : null
+                }
+                manage={
+                  canDiscover && inBox ? (
+                    <RoomsManageCard
+                      here={inBox}
+                      floors={overviewFloors}
+                      empty={isHomeEmpty}
+                      onDiscover={() => setDiscoverOpen(true)}
                     />
-                  }
-                  floorEnd={(floor) => <HomeLightsOff where={{ floor: floor.id }} name={floor.name} o={o} />}
-                  scenes={
-                    rules ? (
-                      <HomeScenesHere
-                        rules={rules}
-                        room={null}
-                        roomName={null}
-                        paused={ctx.paused}
-                        o={o}
-                        navigation={navigation}
-                        back={rules.home}
-                      />
-                    ) : null
-                  }
-                  o={o}
-                />
-                {inBox ? <HomeMigrateShadowLine overview={move} /> : null}
-              </>
+                  ) : null
+                }
+                switching={ctx.switching}
+                rules={stillInHa}
+                reads={reads}
+                favourites={
+                  <HomeFavourites
+                    open={open}
+                    paused={ctx.paused || !ctx.reachable}
+                    roomNames={roomNames}
+                    o={o}
+                  />
+                }
+                floorEnd={(floor) => <HomeLightsOff where={{ floor: floor.id }} name={floor.name} o={o} />}
+                scenes={
+                  rules ? (
+                    <HomeScenesHere
+                      rules={rules}
+                      room={null}
+                      roomName={null}
+                      paused={ctx.paused}
+                      o={o}
+                      navigation={navigation}
+                      back={rules.home}
+                    />
+                  ) : null
+                }
+                o={o}
+              />
             ) : base && tab === 'home' ? (
               <HouseholdHomeTab base={base} />
             ) : base && tab === 'routines' ? (
@@ -406,9 +414,7 @@ export function HomeScreen({ navigation, route }: Props) {
           here={inBox}
           o={o}
           onBringIn={
-            owner
-              ? () => navigation.push('HomeBringIn', { back: w.section.backToRooms, ...boxParam })
-              : undefined
+            owner ? () => navigation.push('HomeBoxMigrate', { box: inBox.box, back: inBox.name }) : undefined
           }
           onPush={setUp(true)}
         />

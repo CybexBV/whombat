@@ -48,7 +48,7 @@ import { useTheme } from '../theme/theme';
 import { Plug } from '../ui/icons';
 import { Button } from '../ui/primitives';
 import { Pill, Tick } from './HomeChoices';
-import { MoveChip } from './migrateParts';
+import { MoveChip } from './moveParts';
 import {
   AccessNote,
   ChangeLine,

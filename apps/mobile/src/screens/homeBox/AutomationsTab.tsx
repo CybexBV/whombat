@@ -1,6 +1,6 @@
 /**
  * Home → Automations on the phone, for a Home box that runs them (Home API 2.1; docs/design-handoff/home-automations/
- * NOTES.md 2–7, `automations-app`): the switch-over card while Home Assistant still runs something Home brought in,
+ * NOTES.md 2–7, `automations-app`): the move's line while Home Assistant still runs something Home brought in,
  * Find, All · On · Off with their counts, New with the assistant for owners and admins who have one here, then the
  * automations in groups (Whole home, Several rooms, each room in Rooms' order), Templates and helpers, Flows and
  * Scripts, and the closing line. With many automations those cards are far down, so beside New automation a way goes
@@ -13,17 +13,17 @@ import {
   homeRuleEditorWords,
   homeRulesAssistantAsk,
   homeRulesClosing,
+  homeRulesMoveLine,
   homeRulesTabView,
   homeRulesWords,
-  homeSwitchOverCard,
-  homeSwitchOverView,
 } from '@whombat/client/home-box';
-import { homeFlowsWords, homeWorkshopWords } from '@whombat/client/home-box-app';
+import { homeFlowsWords, homeOperationWords, homeWorkshopWords } from '@whombat/client/home-box-app';
 import { useHomeRules } from '@whombat/client/home-box-app/react';
 import { useRef, useState } from 'react';
 import { AccessibilityInfo, View } from 'react-native';
 import { homeFill } from '../../data/homeSection';
 import { HomeAsk } from '../../homeBoxApp/HomeQuestion';
+import { HomeMoveRulesLine } from '../../homeBoxApp/moveOutside';
 import { useMobileT } from '../../i18n';
 import { Text } from '../../theme/Text';
 import { TextInput } from '../../theme/TextInput';
@@ -34,12 +34,18 @@ import { Touchable } from '../../ui/Touchable';
 import { hitSlopFor } from '../../ui/touchTarget';
 import { HomeFlowsArea, homeFlowsHere } from './HomeFlows';
 import { HomeGroups } from './HomeGroups';
+import { HomeLightingImportsCard } from './HomeLightingRepair';
 import { HomeWorkshopTemplates, homeWorkshopHere } from './HomeWorkshop';
 import { HomeWorkshopHelpers } from './HomeWorkshopHelpers';
-import { HomeSwitchReviewSheet } from './operationReview';
+import { HomeImportGapsCard, HomeSwitchReviewSheet } from './operationReview';
 import { HomeCard, HomeHeading, HomeQuietLine, HomeSmallButton } from './parts';
-import { HomeEditorButton, HomeRuleNote, HomeRuleRow, HomeSwitchOverCard } from './rules';
-import { type HomeRulesHere, type HomeRulesNavigation, useHomeRulesKit } from './rulesHere';
+import { HomeEditorButton, HomeRuleNote, HomeRuleRow } from './rules';
+import {
+  type HomeRulesHere,
+  type HomeRulesNavigation,
+  homeOperationReviewsHere,
+  useHomeRulesKit,
+} from './rulesHere';
 import type { RuleRow } from './rulesTypes';
 import { useHomeCheckNeeded } from './takeOver';
 
@@ -53,7 +59,7 @@ export function AutomationsTab({
   rules: HomeRulesHere;
   o: HomeViewOptions;
   navigation: HomeRulesNavigation;
-  /** The Home box whose pages these are: an automation's page and the switch-over stay its. */
+  /** The Home box whose pages these are: an automation's page and the move stay its. */
   homeBox: string;
   /** Scrolls the page to this height in it; the tab's parts sit straight in the page's scroll. */
   scrollTo?: (y: number) => void;
@@ -64,6 +70,7 @@ export function AutomationsTab({
   const all = useHomeRules(rules.app);
   const [show, setShow] = useState<HomeRulesShow>('all');
   const [find, setFind] = useState('');
+  const [importsOpen, setImportsOpen] = useState(false);
   // Where Templates and helpers, and Flows and Scripts, start in the page, for the ways in beside New automation.
   const workshopAt = useRef<number | null>(null);
   const flowsHeading = useRef<View>(null);
@@ -73,7 +80,6 @@ export function AutomationsTab({
   useHomeCheckNeeded(switching, all.data?.rules, rules, o);
   const back = w.tab.label;
   const onOpen = (rule: RuleRow) => navigation.push('HomeRule', { rule: rule.rule, back, homeBox });
-  const onSwitchOver = () => navigation.push('HomeSwitchOver', { back, homeBox });
 
   if (!all.data)
     return all.isError ? (
@@ -89,8 +95,7 @@ export function AutomationsTab({
 
   const list = all.data.rules;
   const view = homeRulesTabView(list, { ...o, names, show, find, roomOrder });
-  const card = homeSwitchOverCard(list, o);
-  const over = homeSwitchOverView(list, o);
+  const move = homeRulesMoveLine(list, { ...o, role: rules.role });
   const ask = (about: Parameters<typeof homeRulesAssistantAsk>[0]) =>
     void asking.ask(homeRulesAssistantAsk(about, rules.home, o), back, navigation);
   const workshop = homeWorkshopHere(rules, o, names);
@@ -103,15 +108,7 @@ export function AutomationsTab({
   return (
     <>
       <HomeSwitchReviewSheet rules={rules} kit={kit} />
-      {card ? (
-        <HomeSwitchOverCard
-          card={card}
-          counts={over.counts}
-          barLabel={over.barLabel}
-          title={w.card.title}
-          onPress={onSwitchOver}
-        />
-      ) : null}
+      {move ? <HomeMoveRulesLine box={homeBox} back={back} view={move} /> : null}
       <FindField value={find} onChange={setFind} placeholder={w.tab.find} />
       <ShowSwitch
         label={w.tab.show}
@@ -204,7 +201,9 @@ export function AutomationsTab({
                   timeZone={o.timeZone}
                   onOpenRule={(rule) => navigation.push('HomeRule', { rule, back, homeBox })}
                   onOpenDevice={(device) => navigation.push('HomeDevice', { device, back, homeBox })}
-                  onBringIn={() => navigation.push('HomeBringIn', { back, homeBox })}
+                  onBringIn={() =>
+                    navigation.push('HomeBoxMigrate', { back, box: homeBox, step: 'bring_in' })
+                  }
                   {...(rules.may && {
                     onStartRule: () => navigation.push('HomeRuleEdit', { back, homeBox }),
                   })}
@@ -226,6 +225,28 @@ export function AutomationsTab({
         >
           <HomeFlowsArea key={flows.key} at={flows} heading={flowsHeading} />
         </View>
+      ) : null}
+      {rules.may && homeOperationReviewsHere(rules) ? (
+        <HomeEditorButton
+          icon={Layers}
+          label={homeOperationWords(o.locale).gaps.title}
+          pressed={importsOpen}
+          onPress={() => setImportsOpen(!importsOpen)}
+        />
+      ) : null}
+      {importsOpen && rules.may && homeOperationReviewsHere(rules) ? (
+        <>
+          <HomeImportGapsCard rules={rules} locale={o.locale ?? null} />
+          <HomeLightingImportsCard
+            key={JSON.stringify([
+              rules.scope.box,
+              rules.scope.state.phase === 'open' && rules.scope.state.you.person,
+            ])}
+            rules={rules}
+            o={o}
+            onOpenRule={(rule) => navigation.push('HomeRule', { rule, back, homeBox })}
+          />
+        </>
       ) : null}
       <HomeQuietLine
         icon={Info}

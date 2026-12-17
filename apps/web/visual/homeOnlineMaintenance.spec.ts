@@ -1,10 +1,10 @@
 /**
- * The owner's online accounts in Settings and the maintenance review where the move stands (Home API 2.35), drawn by
- * the harness (`/visual/homeOnlineMaintenance.html`: Birch Row, an invented home over a stand-in Home box, with no
- * provider, account or Home Assistant behind it) in light and dark, English and Dutch, at 390 (a phone) and 1440 (a
- * desktop), and at twice the text size: the accounts with the plain word that the Home box can't sign in yet, the Add
- * and Revoke sheets, the review's totals and jobs with a job's steps open, and the routes, roles and older Home box
- * where nothing is shown or asked.
+ * The owner's online accounts in Settings and the maintenance review, a tab of What still needs Home Assistant (Home
+ * API 2.35), drawn by the harness (`/visual/homeOnlineMaintenance.html`: Birch Row, an invented home over a stand-in
+ * Home box, with no provider, account or Home Assistant behind it) in light and dark, English and Dutch, at 390 (a
+ * phone) and 1440 (a desktop), and at twice the text size: the accounts with the plain word that the Home box can't
+ * sign in yet, the Add and Revoke sheets, the review's totals and jobs with a job's steps open, and the routes, roles
+ * and older Home box where nothing is shown or asked.
  *
  * There are no baselines: these check what a picture can't promise by itself. Nothing is wider than the screen, no
  * control's words spill out of it, every control is a 44px target on a phone, text keeps WCAG AA contrast in both

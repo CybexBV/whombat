@@ -62,7 +62,7 @@ import { switchColors } from '../ui/switchColors';
 import { useHomeCamerasPlace } from './camerasHere';
 import { Pill, Tick } from './HomeChoices';
 import type { HomeBoxHere } from './here';
-import { MoveChip } from './migrateParts';
+import { MoveChip } from './moveParts';
 
 type O = { locale: string };
 type Said = { alert: boolean; text: string };

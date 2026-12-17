@@ -33,7 +33,7 @@ import { Button } from '../ui/primitives';
 import type { HomeAlarmPlace } from './alarmHere';
 import { Landing, useFormPlace } from './HomeAlarmSetupPartPlace';
 import { Pill, Tick } from './HomeChoices';
-import { MoveChip } from './migrateParts';
+import { MoveChip } from './moveParts';
 
 type O = { locale: string };
 

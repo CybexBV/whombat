@@ -290,7 +290,7 @@ export function DiscoveryPage({
                   {ha.model ? ` · ${ha.model}` : ''})
                 </p>
               </div>
-              <Link to={`${base}/bring-in` as never} className={hs.btn}>
+              <Link to={`${base}/migrate` as never} className={hs.btn}>
                 {dw.haBannerAction}
               </Link>
             </div>

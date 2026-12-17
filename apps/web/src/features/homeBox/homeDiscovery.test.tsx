@@ -27,6 +27,8 @@ describe('Home API 2.5 discovery, vendor marks, and direct home management', () 
 
     await waitForEl('[data-home-discovery-ha]');
     expect(screen.getByText(DW.haBannerTitle)).toBeTruthy();
+    // Its button opens Migrate from Home Assistant.
+    expect(screen.getByText(DW.haBannerAction).closest('a')?.getAttribute('href')).toBe(`${BASE}/migrate`);
 
     // Vendor groups render with offline SVG marks (Shelly, Victron) and fallback (KNX).
     const shellyGroup = await waitForEl('[data-home-discovery-group="shelly"]');

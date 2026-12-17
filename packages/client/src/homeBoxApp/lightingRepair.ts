@@ -33,7 +33,7 @@ import { formatHomeCount, homeList } from '../homeBox/views';
 import { formatHomePercent, type HomeViewOptions } from '../homeBox/when';
 import { clientTree } from '../i18n/catalog';
 import { HOME_LIGHTING_REPAIR_WORDS } from '../i18n/messages/homeLightingRepair';
-import { homeMoveInWhen } from './moveIn';
+import { homeMoveInWhen } from './homeMove';
 import { type HomeOperationNames, homeOperationRefusalText, homeOperationTime } from './operationReview';
 import { fillWords } from './words';
 

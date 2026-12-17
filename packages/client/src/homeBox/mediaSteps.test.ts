@@ -7,10 +7,12 @@
 import type { MediaPlayerRow, Proposal, RuleBody } from '@whombat/home-api/v2';
 import { PROPOSALS } from '@whombat/home-api/v2/examples';
 import { describe, expect, it } from 'vitest';
-import { homeProposalDoes, NO_MOVE_AI_NAMES } from '../homeBoxApp/moveAiDoes';
+import { NO_MOVE_EFFECT_NAMES } from '../homeBoxApp/homeMoveEffects';
+import { homeMoveSuggestion } from '../homeBoxApp/homeMoveTakeOver';
 import { homeWorkshopDoText } from '../homeBoxApp/workshop';
 import {
   homeBlankMediaAct,
+  homeMediaActText,
   homeMediaChoices,
   homeMediaKindsFor,
   homeMediaMoved,
@@ -273,15 +275,34 @@ describe('a media step in words', () => {
   it('says a suggestion of the AI acts only with an owner’s or admin’s grant, and the workshop says the step', () => {
     const rule = PROPOSALS.rule as unknown as Extract<Proposal, { kind: 'rule' }>;
     const proposal = { ...rule, payload: { ...rule.payload, body: MOVIE } } as Proposal;
-    const then = homeProposalDoes(
-      proposal,
-      { ...NO_MOVE_AI_NAMES, media: names },
-      { locale: 'en' },
-    )?.rows.find((r) => r.key === 'then')?.text;
+    // What both apps show of the suggestion: the AI's sentence, then every media step as Home would send it.
+    const s = homeMoveSuggestion(proposal, 'owner', null, {
+      locale: 'en',
+      names: { ...NO_MOVE_EFFECT_NAMES, media: names },
+    });
+    expect(s.says.startsWith(rule.says)).toBe(true);
+    const then = s.does ?? '';
     expect(then).toContain('Loft screen');
     expect(then).toContain('15%');
+    expect(then).toContain('Lounge');
+    // Members as the step has them: one Home lists by name, one it doesn't by the operator's key.
+    expect(then).toContain('porch-speaker');
+    expect(then).toContain('loft-sub');
+    // The undo's position, exactly.
+    expect(then).toContain(
+      homeMediaActText('loft-screen', { kind: 'screen_power', move: 'retract', positionPct: 10 }, names),
+    );
     const grant = homeMediaWords('en').step.grant.replace('{text}', '').trim();
-    expect(then).toContain(grant);
+    // Each of the four media steps (three, and one in the undo) says it needs a grant; none says one was given.
+    expect(then.split(grant).length - 1).toBe(4);
+    expect(then).not.toMatch(/\bgranted\b/i);
+    expect(s.says).toContain(then);
+    // Without the players' names, each step names the operator's keys, still with its grant.
+    const plain = homeMoveSuggestion(proposal, 'admin', 'Mara Okafor', { locale: 'nl' }).does ?? '';
+    expect(plain).toContain('loft-screen');
+    expect(plain).toContain('lounge-speaker');
+    expect(plain).not.toContain('Loft screen');
+    expect(plain).toContain(homeMediaWords('nl').step.grant.replace('{text}', '').trim());
     const said = homeWorkshopDoText(MOVIE.kind === 'steps' ? (MOVIE.do[3] as never) : (null as never), {
       locale: 'en',
       media: names,

@@ -12,7 +12,7 @@ export type HomeBoxPage = 'home' | 'settings' | 'people';
 
 /**
  * A Home box's dashboards (Home API 2.14): Manage dashboards, one dashboard on a page of it (`page`; its first without
- * one), its editor, and bringing one in from Home Assistant. Its channels and local devices (Home API 2.25), on
+ * one) and its editor. Its channels and local devices (Home API 2.25), on
  * local devices with `push`; its climate, water and charging (Home API 2.33), on one family with `kind`. `back` is the
  * “‹ …” label.
  */
@@ -20,16 +20,14 @@ export type DashParams = {
   HomeBoxDashboards: { box: string; back?: string };
   HomeBoxDashboard: { box: string; dashboard: string; page?: string; back?: string };
   HomeBoxDashboardEdit: { box: string; dashboard: string; page?: string };
-  HomeBoxDashboardBringIn: { box: string; back?: string };
   HomeBoxChannels: { box: string; push?: boolean; back?: string };
   /** Climate, water and charging (Home API 2.33): rehearsal only, on simulated equipment. */
   HomeBoxWorkflows: { box: string; kind?: 'climate' | 'water' | 'charging'; back?: string };
 };
 
-/** Where those open from a link; Bring in before a dashboard's id, which would take its word. */
+/** Where those open from a link. */
 export const DASH_LINKS = {
   HomeBoxDashboards: 'homebox/:box/dashboards',
-  HomeBoxDashboardBringIn: 'homebox/:box/dashboards/bring-in',
   HomeBoxDashboard: 'homebox/:box/dashboards/:dashboard',
   HomeBoxDashboardEdit: 'homebox/:box/dashboards/:dashboard/edit',
   HomeBoxChannels: {

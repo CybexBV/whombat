@@ -10,7 +10,7 @@ The code is in `@whombat/home-api/v2`:
   (`v2/flows-call.ts`).
 - Examples in a made-up home are in `v2/flows-examples.ts`.
 
-The decision is HOM-297 in `docs/decisions/home.md`. A flow is an ordinary rule: it is reviewed by `rules.operations`,
+The decision is HOM-300 in `docs/decisions/home.md`. A flow is an ordinary rule: it is reviewed by `rules.operations`,
 switched on by `rules.switch` and removed by `rules.delete`, as any rule. 2.36 adds no error code and no live message.
 Refusals of `rules.flows` are its answers.
 

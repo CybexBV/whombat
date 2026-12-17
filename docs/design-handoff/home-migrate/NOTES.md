@@ -1,137 +1,158 @@
 # Whombat Home · migrate from Home Assistant · design mocks
 
-`index.html` is the visual and copy reference for moving a home from Home Assistant to Whombat Home in one guided flow
-(`docs/decisions/home.md` HOM-122): pick the Home Assistant one of your Whombats reaches, Bring in, check rooms and
-guesses, choose Shadow or Take over, then follow Shadow's daily match score or Take over's steps, each with Hand back.
-It ties together what Home and Whombat have today: Bring in (`import.preview`, `import.commit`), the matching values for
-Compare (`compare.mapping`, `compare.map`), the shadow week (`shadow.week`), control's pause (`pause.set`) and the
-switch-over one automation at a time (`rules.switch` with `takesOver`, HOM-99). It is one standalone file in the form
-of the automations' mock (`../home-automations/`): Whombat's tokens inlined as light and dark variables, a mock bar
-(screen, theme, width 1440, 390 or the iPhone app, English or Dutch, Shadow on day 7 or after seven good days, Take
-over room by room or done, an owner, an admin or a member looking) and numbered notes under the frame. Open it in a
-browser; an address such as `index.html?screen=shadow&theme=dark&width=native&lang=nl&day=ready` opens one state
-directly (`&shot=1` hides the mock's own chrome).
+`index.html` is the visual and copy reference for moving a home from Home Assistant to Whombat Home in three steps:
+**Connect**, **Bring in**, **Take over**. Connect chooses the Home Assistant by itself when exactly one works; Bring in
+is one page, before and after; Take over is one button that runs control, each room and the energy manager in order.
+Afterwards each room has Hand back, and a page says what still needs Home Assistant. This mock replaces the earlier
+flow drawn here (four steps with a rooms step, Shadow or Take over, the shadow week and its daily score):
+`docs/decisions/home.md` HOM-286 points here.
+
+It is one standalone file in the form of the other Home mocks: Whombat's tokens inlined as light and dark variables, a
+mock bar (screen, theme, width 1440, 390 or the iPhone app, English or Dutch) and short notes under the frame. Open it
+in a browser; an address such as `index.html?screen=takeover&theme=dark&width=native&lang=nl` opens one screen directly
+(`&shot=1` hides the mock's own chrome). Who looks depends on the screen: `takeover-admin` is Ines Rahman, an admin;
+`home-member` is Teo Lindqvist, a member; every other screen is Mara Okafor, the owner.
 
 The frame is the Home box's own (`../home-box/`). Everything that isn't about the move (the frame, the Home header, the
 tiles, the rooms' cards, the other Settings rows) is as built today. The world is the Home box mock's: Linden Lane,
-owned by Mara Okafor, whose Whombats are Burrow HQ (which carries Linden Lane) and Riverside; Ines Rahman, an admin
-from her phone only; Teo Lindqvist, a member. The flow runs on Saturday 5 December 2026 from 10:12; Shadow is drawn on
-Saturday 12 December at 14:32 (six good days, the seventh running) and on Sunday 13 December (seven good days); Take
-over on Wednesday 16 December (control since Monday 14 December, 09:12) and done on Friday 18 December, 20:15. Names,
-addresses, entity ids and figures are stand-ins. The mock translates the rooms and devices in its Dutch view, as a
-Dutch home would name them; they are the person's data and never translated by the app. Home Assistant's automation
-names stay as Home Assistant has them.
+owned by Mara Okafor, whose Whombats are Burrow HQ (which carries Linden Lane) and Riverside. The move runs on Saturday
+5 December 2026 from 10:12 (read at 10:13, brought in at 10:16); Take over runs on Monday 14 December from 09:12 and is
+done at 09:31. Names, addresses, automation ids and figures are stand-ins. The mock translates the rooms and devices in
+its Dutch view, as a Dutch home would name them; they are the person's data and never translated by the app. Home
+Assistant's automation names stay as Home Assistant has them.
 
 ## Pictures
 
-In `pictures/`, taken with Playwright's Chromium from `index.html?…&shot=1` at 1440 × 900 (390 × 844 for the phone),
-a longer screen taken whole. Retake them with `node render.mjs` (`PLAYWRIGHT=<path to playwright's index.mjs>` when it
-isn't installed here; a Whombat checkout with its packages has one).
+In `pictures/`, taken with Playwright's Chromium from `index.html?…&shot=1` at 1440 × 900 (390 × 844 for the phone and
+the app), a longer screen taken whole. Retake them with `node render.mjs` (`PLAYWRIGHT=<path to playwright's
+index.mjs>` when it isn't installed here; a Whombat checkout with its packages has one).
 
-- Desktop, both themes (`<screen>-desktop-<theme>.png`): `pick` (step 1), `bringin` (step 2), `rooms` (step 3),
-  `choose` (step 4), `shadow` (day 7 running), `shadow-ready` (seven good days), `takeover` (control taken, rooms on
-  their way), `takeover-done`, `handback` (Hand back everything), `home` (Rooms while Home listens), `home-member`,
-  `settings` (the two new rows), `states` (each row, day, step and card in each state: a sheet for building, not a
-  page of the app).
-- The iPhone app, both themes (`<screen>-app-<theme>.png`): `pick`, `bringin`, `rooms`, `choose`, `shadow`,
-  `takeover`, `handback`, `home`, `settings`.
-- Dutch, light: every desktop screen (`<screen>-desktop-nl.png`, `shadow-ready-desktop-nl.png`) and the app's `pick`,
-  `choose`, `shadow` and `takeover` (`<screen>-app-nl.png`).
-- The web app at phone width (the Places bar; the steps' Back and Later under the step's button): `pick`, `bringin`,
-  `rooms`, `choose` and `takeover` (`<screen>-phone-light.png`), and `shadow-phone-dark.png`.
+- Desktop, both themes (`<screen>-desktop-<theme>.png`): `connect` (one works, chosen by itself), `connect-manual`
+  (address and token), `bringin` (before), `bringin-done` (after, guesses in place), `takeover` (the owner),
+  `takeover-admin` (an admin: one line instead of the button), `takeover-running` (7 of 13, one row needs a look),
+  `takeover-done` (Home runs it, Hand back on each row), `handback` (Hand back everything asks), `status` (what still
+  needs Home Assistant), `status-ai` (with the AI's suggestions), `startover` (Start over asks), `home` (Rooms with the
+  card), `home-member`, `settings` (the one row), `old-box` (the box updates first), `states` (each row, step and card
+  in each state: a sheet for building, not a page of the app).
+- The iPhone app, both themes (`<screen>-app-<theme>.png`): `connect`, `bringin`, `bringin-done`, `takeover`,
+  `takeover-done`, `status`.
+- The web app at phone width, light (the Places bar; the step's Back and Later under its button): `connect`,
+  `bringin`, `takeover` (`<screen>-phone-light.png`).
+- Dutch, desktop, light: `connect`, `bringin`, `takeover`, `status` (`<screen>-desktop-nl.png`).
 
 ## Decisions taken in this mock
 
 | # | Decision |
 | --- | --- |
-| 1 | **Where.** The wizard is a page of the Home box's own pages (`/homebox/<key>/migrate` on the web, a pushed page in the phone app), inside its frame (`../home-box/`): Home stays the current place in the sidebar, as it is a Home matter. Each step page has a small Home Assistant kicker (“Migrate from Home Assistant”, with Home Assistant's own mark, MK-04), its title, one lead sentence and the four steps (a stepper on the desktop; “Step 2 of 4 · Bring in” and four bars on a phone). Its foot has Back, Later and the step's one primary button. On a phone the foot stays at the bottom with the step's button full width: in the phone app Back (to the previous step, by name) and Later are in the app's bar at the top; on the web at phone width, which has only the Places bar, they sit in a row under the step's button (Back at the left, Later at the right). The progress pages (Shadow, Take over) have no stepper: the four steps are done. |
-| 2 | **When it starts.** Right after a Home box joins, when one of the owner's Whombats linked to it has a Home Assistant connection that passes its test: Add a box's last screen (“You’re the owner of Linden Lane.”) says “Burrow HQ reaches a Home Assistant. Open Linden Lane to bring your home in from it.”, and Open goes straight into step 1. Later from Settings → Migrate from Home Assistant, and from the card on Home (“Not started”, `states`), which owners and admins see while a Whombat of theirs reaches a Home Assistant. Leaving keeps your place: the card and the row say where you stopped (“Go on”). A Home box that no Whombat of the owner's carries (HOM-117) offers no move: its Home Assistant row says none yet. |
-| 3 | **Who.** Owners and admins run the whole wizard, Shadow's pause and taking control over included: setting the home up is what admins do (“Sets the home up”). The Control switch in Settings stays the owner's alone (HOM-32), as built. Members see the card on Home without Open, the Shadow note under Rooms, and no new Settings rows. |
-| 4 | **Step 1: one Home Assistant, tested live.** The list has each Home Assistant that a Home Assistant connection on any of the owner's Whombats linked to this Home box reaches, once per Home Assistant (by its address and its own id): “Through Burrow HQ, and Riverside too” when two reach it. Each is tested as the page opens (“Testing…”), from the Whombat that reaches it: it answers, the connection is a Home Assistant administrator's (Bring in reads the setup, which needs one), and its KNX integration is set up (Home starts from the KNX setup). A row that passes says “Works” and what it found; one that doesn't is greyed with why and what to do (`states`: not an administrator, doesn't answer, token turned away, no KNX). The one that works is picked by itself when it is the only one. “Not in the list?” points to Connections, with Test again. One Home Assistant per Home box. |
-| 5 | **The token.** Continue makes the chosen Whombat mint a new long-lived token in that Home Assistant over its connection, named “Whombat Home · Linden Lane”, as Whombat's provisioner already mints its own (`auth/long_lived_access_token`), and hands it to the person's app, which gives it to the Home box with `homeAssistant.set` in the person's sealed session (HOM-67). The Whombat's own token is never copied, so removing the Whombat's connection doesn't cut the Home box off, and the person can remove the Home box's token in Home Assistant by its name. That token is all the wizard adds in Home Assistant until Take over; the page says so (“What Continue does”). |
-| 6 | **Step 2: Bring in, with automations and scenes counted.** The page is Bring in's preview as built (makers, Needs a look, Left out, “Bring this in before {time}, or read it again.”), with a section for automations and scenes: how many Home Assistant has, how many Home wrote its own version of (they stay off), how many scenes became buttons, and how many automations and scenes stay in Home Assistant because Home doesn't do what they do (messages, music, Hue, weather). The button names what comes in (“Bring in 145 devices”). |
-| 7 | **Step 3: rooms and guesses.** The rooms by floor with their device counts, a “1 guessed” chip on a room holding a guess, and the guesses to check, one row each with Home's reason in a sentence: by room number, by name, a sensor's kind (KNX datapoint type), a room's floor, and two Home Assistant rooms made one (Keep as one / Keep apart). Right and Change; a checked guess says who checked it and when. Guesses nobody checks stay as they are, and Continue never waits for them. Below, the values Compare will match: matched by Bring in, by a guess (Use it, or Use 12 suggestions), not compared. |
-| 8 | **Step 4: Shadow or Take over, both open.** Two cards side by side (one above the other on a phone). Shadow is marked “Start here” and has the primary button: Home Assistant keeps running the house, control is paused so Home sends nothing, Home Assistant's automations keep running, a score every day, and Home offers to take over after seven good days. Take over lists its three steps and says plainly that without Shadow nobody has checked yet that Home reads each device as Home Assistant does; its button is the outline one. The foot says nothing in Home Assistant is ever deleted. |
-| 9 | **Shadow is a pause with a reason.** Start Shadow pauses control with the reason Shadow (`pause.set`, a new `reason`), so the Home box refuses every command from any app, screen or rule (as paused control does today), Home's own automations stay off, and the shadow week runs (it is `superseded` only while control is on, HOM-32). Turning control on, from Settings or Take over, ends Shadow: it is Take over's first step. |
-| 10 | **Shadow's page.** Four tiles: Matched today (the day's score so far, with “1 to explain”), Good days in a row (“6 of 7”), Sent to your devices (“Nothing”, since Shadow began: the proof that Shadow is listen-only), Home Assistant (its automations on, untouched). Then the shadow week, one cell a day with its score, a bar from 95 % to 100 % and its state (Good, Good · 1 explained, to explain, too little read, a gap too long, today so far); a day opens its Compare report. Then what to explain today, each with Home is right and Open (Compare's own), the tries the pause refused this week, and Home Assistant's own line. Take over now stays at the top, outlined: beside the title on the desktop, full width under the line below the title on a phone. |
-| 11 | **The daily match score and a good day.** The score is the share of the day's compared readings that matched Home Assistant's, or differed where the person said Home is right. A good day is the shadow week's clean day as today (every difference explained, at least 95 % of the day read, no gap over 10 minutes; `SHADOW_WEEK`), so seven good days in a row is the shadow week passed. The score has one decimal (99.4 %) and is never rounded up to 100 % while a reading differed. |
-| 12 | **After seven good days Home offers, never acts.** The Shadow page gets a green banner (“Seven good days in a row”) with Take over and Keep listening; the card on Home and the Settings row say “ready to take over”; the owner and admins get one notice through their Whombat's `notify` job. Keep listening hides the banner; Shadow carries on. Nothing moves without a person's Take over. |
-| 13 | **Take over in three steps, strictly in order.** 1 Control: control goes on (the pause ends). 2 Automations and scenes, room by room: a “Whole home” row first, then each room with Home Assistant automations Home has its own version of; Bedroom 2 and Bedroom 3 share a row when one automation runs both. 3 The energy manager: waiting (“Opens once every room is taken over”), then Take over switches Home Assistant's energy manager off and Home's on. A step opens once the one before is done. Rooms where Home Assistant runs nothing are named in one line under the list, with the automations that stay in Home Assistant. |
-| 14 | **A room's Take over and Hand back act at once.** Taking a room over is `rules.switch` on each of that room's rules: Home Assistant's counterpart off and Home's on at the same moment, as the switch-over page does (HOM-99), so it doesn't ask. A room shows its pairs when open (Home Assistant's name and entity, “goes off in Home Assistant”, and Home's sentence) and what stays in Home Assistant. States: ready, switching, taken (Home runs n automations and m scenes · since …), handing back, needs a look (Home Assistant didn't switch one off: Try again, Hand back), handed back but not taken yet (Home keeps trying), nothing to take over. |
-| 15 | **Hand back at every step; only Hand back everything asks.** Each done step and each taken room has Hand back. Hand back everything asks once, listing what goes back, and then hands back the rooms, then the energy manager, then pauses control with the reason Shadow: Home goes back to listening, and the shadow week starts again. Handing back control alone (step 1's Hand back) is Hand back everything, as a room can't stay taken over while Home sends nothing. |
-| 16 | **Nothing in Home Assistant is ever deleted.** Home only switches off the Home Assistant automations it took over, and switches them on again on Hand back. Done says Home runs the house since …, that Home Assistant still runs the automations Home can't do and stays as a fallback until the person removes it themselves. The Settings row stays after Done and reopens the steps with their Hand back. |
-| 17 | **On Home: one card while the move runs.** Above the tiles on Rooms: Not started (owners and admins), Left at a step, Shadow (with seven small bars, one a good day), Ready to take over, Taking over. Members see Shadow's and Taking over's card in their own words, without Open. While Shadow runs, the controls rest as paused control does today, and the note under Rooms says Home only watches. |
-| 18 | **Settings: two new rows.** After Control, for owners and admins: Home Assistant (its name and address, through which Whombat, that Home reads it with a token of its own, “Answers · checked {time}”, Change) and Migrate from Home Assistant (where the move stands, Open; Start before it starts). Control, paused for Shadow, is amber and says that turning it on is Take over's first step. Change on the Home Assistant row reopens step 1 while nothing is taken over; during Take over it waits until everything is handed back. |
-| 19 | **The words.** The doer is Home (“Home is listening”, Dutch *Thuis*), as Home's words are today; the house is its name (Linden Lane). Shadow is the mode's name (Dutch *Meekijken*, as What it reads already says “Alleen meekijken”), Take over and Hand back the switch-over page's (*Overnemen*, *Teruggeven*); the flow is “Migrate from Home Assistant” (*Overzetten van Home Assistant*). No “migration”, “entity” or “integration” in a sentence a person reads, except Home Assistant's own words (its KNX integration, an administrator). |
+| 1 | **Where.** The steps are a page of the Home box's own pages (`/homebox/<key>/migrate` on the web, a pushed page in the phone app), inside its frame: Home stays the current place in the sidebar. Each step page has a small kicker (“Migrate from Home Assistant”, with Home Assistant's own mark), its title, one lead sentence and the three steps (a stepper on the desktop; “Step 2 of 3 · Bring in” and three bars on a phone). Its foot has Back, Later and the step's one primary button. On a phone the step's button is full width at the bottom: in the app Back (named after the step before) and Later sit in the app's bar at the top; on the web at phone width they sit in a row under the button. Home runs it and What still needs Home Assistant have no stepper: the steps are done. |
+| 2 | **When it starts.** From the card on Rooms (“Not started”, shown while a Whombat of the person's reaches a working Home Assistant) and from Settings → Migrate from Home Assistant. Leaving keeps your place: the card and the row say where you stopped, with Go on. |
+| 3 | **Who.** Owners and admins run Connect and Bring in, change Home's guesses and use the AI's suggestions. Take over and Start over are the owner's alone, as control is (HOM-32): an admin sees the Take over page with one line instead of the button (“Only Mara Okafor can take over: control is the owner's.”) and no Start over row. A room's Hand back is an admin's too (`migration.set` asks the owner only for control). The AI's safety suggestions are the owner's alone. Members see the card on Rooms and the note under it in their own words, without Open; a member who follows a link to a move page reads one line (“Only an owner or admin moves Linden Lane over from Home Assistant.”). |
+| 4 | **Connect chooses by itself.** The page tests each Home Assistant the person's Whombats reach as it opens (`ha.candidates`). When exactly one works it is chosen, with no radio, and the lead says so (“Home found one Home Assistant that works, and chose it.”). With several, each has a radio and the lead asks to pick; one that can't be used is greyed with why and what to do (not an administrator's connection, doesn't answer, token turned away). With none, the lead says none and the address and token form is one tap away. “Not in the list?” points to Connections, with Test again. |
+| 5 | **The configuration folder is read by itself.** When the chosen Whombat also reaches Home Assistant's configuration folder, one line says so (“Burrow HQ also reaches its configuration folder, so Home reads that too.”) and Bring in reads both: no chooser, no upload. When no Whombat reaches it, there is no line, and Bring in says it read Home Assistant only. |
+| 6 | **The token.** Continue has the chosen Whombat make a token of Home's own in Home Assistant, named “Whombat Home · Linden Lane” (`ha.handOver`), which the person's app gives to the Home box. The page says what Continue does: Home gets a token of its own and changes nothing else in Home Assistant. |
+| 7 | **The address and token form is the fallback.** “Enter an address and token instead” opens a form with the address and a long-lived access token from an administrator, with where to make one; Continue checks both on the Home box (`homeAssistant.set`) and keeps the token there only. Its errors sit under the field they belong to: not an address, doesn't answer, token turned away, not an administrator. “Pick one your Whombats reach” goes back to the list. |
+| 8 | **Bring in is one page, before.** As the step opens Home reads (“Reading your Home Assistant…”, no button yet), then shows what comes in and what stays: rooms by floor with their device counts, devices by maker, what needs a look (Home sorts it out by itself, and you can change it after), the routines (how many automations become Home routines, switched off until Take over, how many scenes become buttons, how many automations and scenes stay in Home Assistant, and why) and what is left out (Zigbee, cloud services, dashboards, history and add-ons). The sub line says when it was read, and what the folder added. The button names what comes in (“Bring in 145 devices”). A read too old when pressed is read again and shown; nothing is brought in unseen. |
+| 9 | **Bring in, after: guesses in place.** “Brought in” shows the same rooms with each of Home's guesses under the room it concerns, in a sentence with its reason and Change: a device's room (by room number or name), a sensor's kind, a room's floor, two rooms made one (Change offers Keep apart). A guess counts as right unless you change it; nobody has to check them, and Continue never waits. A changed guess says who changed it and when. |
+| 10 | **Favourites, one line.** After Bring in a line says where the person's favourites came from: “Your favourites come from your Home Assistant start page: 9 lights and 3 scenes.”, or “You had favourites already, so they stay as they are.” No line when the start page had no lights or scenes. Dashboards are not copied. |
+| 11 | **Home only reads until Take over.** Bring in sets the move to only reading by itself (`migration.set` `shadow`): control is paused, Home's routines are saved off and Home Assistant keeps running the house. After Bring in Home reads nothing more from Home Assistant (HOM-279). The card on Rooms (“Home only reads for now”), the note under Rooms and Settings' Control row (“Paused until you take over”) say so. |
+| 12 | **Take over is one button, owner only.** The page lists, in order: Control, each room group (a “Whole home” row first; Bedroom 2 and Bedroom 3 share a row when one automation runs both), then the energy manager. A room's row opens to show its pairs: Home Assistant's automation or scene, its id, “goes off in Home Assistant”, and Home's routine or button. Below, what stays in Home Assistant. One button runs it all (`migration.set` `take_over` with control, each room, then energy). |
+| 13 | **Rows while it runs.** Each row says how it went: Waiting, Switching…, Done, or Needs a look with its reason (Home Assistant didn't answer, turned Home away, or no longer has the automation) and Try again for that row. The others go on. The button reads “Taking over… 7 of 13”; there is no Back or Later while it runs, and one line asks to keep the page open (leaving stops after the row it is on). If control can't switch on, nothing else runs (`control_first`). The energy manager waits until every room is Home's (`rooms_first`). |
+| 14 | **A failure turns the button into “Take over the rest”.** After the run, with a row that needs a look, the foot says “1 needs a look. What went over stays Home's.” and the button reads Take over the rest. The same when the page opens again part way. |
+| 15 | **After: Home runs it, with Hand back.** “Home runs Linden Lane · since Monday 14 December, 09:31 · Home Assistant stays as a fallback”. Each room and the energy manager has Hand back, which acts at once (`migration.set` `hand_back`): Home Assistant's automations there go back on and Home's go off. Control has no Hand back of its own. A row handing back says Handing back…; a handed-back row says Home Assistant runs it again and can be taken over again from Take over; when Home Assistant didn't answer, the row says so and Home keeps trying. |
+| 16 | **Hand back everything asks once.** It lists what goes back (the rooms, the energy manager, control) and then Home only reads again, as after Bring in. Nothing in Home Assistant is ever deleted. |
+| 17 | **What still needs Home Assistant.** One page, from Home runs it, the card and the Settings row: what still runs in Home Assistant (each automation or scene with its room and why: music, a Zigbee device, a template, the weather), and what only Home Assistant reaches (Zigbee devices with Add a connector, cloud services). It says it is as Bring in saw it (`migration.status`), as Home reads Home Assistant no more. At its foot Bring in again (it reads again and adds what is new) and, for the owner, Start over. |
+| 18 | **Home's AI, only when set up.** When the box's AI is set up and allowed, the page offers “Let Home's AI look at these” with who signed it in, what it reads and never reads, and about how long. Otherwise nothing about it shows. It runs on its own (`move.ai.start`, parts `answers` and `automations` only); you can leave the page. Each suggestion sits under its automation or guess with how sure it is (Sure, Fairly sure, Not sure, Safety), Accept and Decline. “Accept all safe ones” takes Sure and Fairly sure; Not sure and Safety are decided one by one, and Safety is the owner's alone. An accepted routine is saved off: Take over switches it on and Home Assistant's off. |
+| 19 | **Start over.** For the owner, Start over replaces Restart onboarding and Clear import. It asks once, with the counts of what goes (devices, rooms, floors, routines, scenes, and copied dashboards when an earlier move made some), what else goes (changes, reading history, the AI's suggestions), what stays (Home's token, everything added to Home by hand), and a check box that unlocks the button (`migration.clearImport`, preview then confirm with its `confirm`). When Home runs part of the home, it hands everything back first, and says so in the dialog. Its states: the numbers changed since you looked (read again), busy, in use by things added by hand, nothing brought in (no row then), done (a note, then Connect). |
+| 20 | **On Rooms: one card while the move runs.** Above the tiles: Not started (owners and admins, while a Whombat of theirs reaches a working Home Assistant), Left at a step (Go on), Home only reads for now (Go on; members without it), Taking over · 7 of 13 (one small bar a step), Taken over but 1 needs a look, and Home runs Linden Lane (until closed on this device). The Compare tab is hidden: after Bring in there is nothing to compare with (HOM-279). |
+| 21 | **Settings: one row.** “Migrate from Home Assistant”, for owners and admins, says where the move stands (Bring your home in… with Start; You stopped at …; Brought in · take over next; Taking over · 7 of 13; Done on 14 December: Home runs your home), with Open. It stays after Done. There is no separate Home Assistant row: Connect is where it is changed. Control, paused until you take over, is amber and says that turning it on is the first step of Take over. |
+| 22 | **Old boxes.** A box below Home API 2.23 shows no card on Rooms, and its Settings row says “Linden Lane updates itself first.” A move page opened on it says the same, with the update that is ready and “You don't need to do anything. Come back here after the update.” |
+| 23 | **The words.** The doer is Home (Dutch *Thuis*); the house is its name. The only special words are Migrate from Home Assistant (*Overzetten van Home Assistant*), Bring in (*Binnenhalen*), Take over (*Overnemen*) and Hand back (*Teruggeven*). Home Assistant has automations; Home has routines. Never in a sentence a person reads: Shadow, listening as a mode, move-in, onboarding, start screens, compatibility, switch-over, Sort it out, import, entity. |
+| 24 | **What is gone.** The rooms-and-guesses step (its guesses now sit in place after Bring in), the choice between Shadow and Take over, the shadow week with its daily score and seven good days, the Compare matching values, the separate Home Assistant row in Settings, Restart onboarding and Clear import (now Start over), and the folder chooser and upload. |
 
 ## The words
 
-Every line the mock draws is in `index.html`'s word table (`W`), English and Dutch side by side, following
-`docs/decisions/i18n.md` (informal “je”); the mock's Words switch shows either. They go into the client's catalogs
-(`packages/client/src/i18n/messages/`) with the frontend's change. The words a person meets most:
+Dutch is informal (*je*), as everywhere in Whombat. The table has the main words; `index.html`'s `W` has every line.
 
 | English | Dutch |
 | --- | --- |
 | Migrate from Home Assistant | Overzetten van Home Assistant |
-| Home Assistant · Bring in · Rooms and devices · Shadow or Take over | Home Assistant · Binnenhalen · Ruimtes en apparaten · Meekijken of overnemen |
-| Step {n} of 4 · Later · Back · Continue | Stap {n} van 4 · Later · Terug · Verder |
+| Connect · Bring in · Take over · Step {n} of 3 | Verbinden · Binnenhalen · Overnemen · Stap {n} van 3 |
+| Later · Back · Continue · Change · Try again · Go on | Later · Terug · Verder · Wijzigen · Opnieuw proberen · Verdergaan |
 | Which Home Assistant runs {home}? | Welke Home Assistant regelt {home} nu? |
+| Home found one Home Assistant that works, and chose it. | Thuis vond één Home Assistant die werkt, en koos hem. |
 | Works · Can’t use it · Testing… · Test again | Werkt · Niet te gebruiken · Testen… · Opnieuw testen |
-| Through {whombat} · Through {whombat}, and {other} too | Via {whombat} · Via {whombat}, en ook via {other} |
+| Through {whombat} · {whombat} also reaches its configuration folder, so Home reads that too. | Via {whombat} · {whombat} bereikt ook de configuratiemap, dus Thuis leest die ook. |
+| Enter an address and token instead · Long-lived access token | Zelf een adres en token invullen · Langlevend toegangstoken |
 | What Continue does | Wat Verder doet |
-| Bring in your home · Bring in {n} devices | Haal je huis binnen · {n} apparaten binnenhalen |
-| Automations and scenes · {n} automations and {m} scenes stay in Home Assistant | Automatiseringen en scènes · {n} automatiseringen en {m} scènes blijven in Home Assistant |
-| Check rooms and devices · Guesses to check · Right · Change · Checked · Keep as one · Keep apart | Kijk ruimtes en apparaten na · Gokken om na te kijken · Klopt · Wijzigen · Nagekeken · Eén ruimte houden · Apart houden |
-| Shadow first, or take over? · Start here | Eerst meekijken, of overnemen? · Begin hier |
-| Shadow · Start Shadow · Take over | Meekijken · Begin met meekijken · Overnemen |
-| Home is listening · Matched today · Good days in a row · {n} of 7 · Sent to your devices · Nothing | Thuis kijkt mee · Vandaag gelijk · Goede dagen op rij · {n} van 7 · Naar je apparaten gestuurd · Niets |
-| The shadow week · Good · 1 explained · Today, so far · To explain today · Home is right | De schaduwweek · Goed · 1 verklaard · Vandaag, tot nu toe · Vandaag te verklaren · Thuis heeft gelijk |
-| Seven good days in a row · Keep listening | Zeven goede dagen op rij · Blijf meekijken |
-| Taking over from Home Assistant · Step {n} · Done · Waiting | Overnemen van Home Assistant · Stap {n} · Klaar · Wacht |
-| Control · Automations and scenes, room by room · The energy manager | Bediening · Automatiseringen en scènes, ruimte voor ruimte · De energiemanager |
-| {n} of 11 taken over · Hand back · Try again · Hand back everything | {n} van 11 overgenomen · Teruggeven · Opnieuw proberen · Alles teruggeven |
-| Hand everything back to Home Assistant? · Paused again | Alles teruggeven aan Home Assistant? · Weer gepauzeerd |
-| Home runs {home} | Thuis regelt {home} |
-| Shadow: Home is listening · Home is ready to take over | Meekijken: Thuis kijkt mee · Thuis is klaar om over te nemen |
-| Paused for Shadow · Answers · checked {time} | Gepauzeerd voor meekijken · Antwoordt · gecontroleerd om {time} |
+| Bring in your home · Bring in {n} devices · Brought in | Haal je huis binnen · {n} apparaten binnenhalen · Binnengehaald |
+| Needs a look · Left out for now | Even naar kijken · Voorlopig weggelaten |
+| {n} automations become Home routines, switched off until you take over | {n} automatiseringen worden routines van Thuis, die uit staan tot je overneemt |
+| {n} automations and {m} scenes stay in Home Assistant | {n} automatiseringen en {m} scènes blijven in Home Assistant |
+| Rooms and Home’s guesses · a guess counts as right unless you change it | Ruimtes en de gokken van Thuis · een gok telt als goed tot je hem wijzigt |
+| Your favourites come from your Home Assistant start page | Je favorieten komen van je startpagina in Home Assistant |
+| Let Home run {home} · What Home takes over | Laat Thuis {home} regelen · Wat Thuis overneemt |
+| Control · Whole home · The energy manager | Bediening · Hele huis · De energiemanager |
+| Waiting · Switching… · Done · Needs a look | Wacht · Omzetten… · Klaar · Even naar kijken |
+| Taking over… {n} of {m} · Take over the rest | Overnemen… {n} van {m} · De rest overnemen |
+| Only {owner} can take over: control is the owner’s. | Alleen {owner} kan overnemen: de bediening is van de eigenaar. |
+| Home runs {home} · Home Assistant stays as a fallback | Thuis regelt {home} · Home Assistant blijft als vangnet |
+| Hand back · Handing back… · Hand back everything | Teruggeven · Teruggeven… · Alles teruggeven |
+| Hand everything back to Home Assistant? | Alles teruggeven aan Home Assistant? |
+| What still needs Home Assistant | Wat nog Home Assistant nodig heeft |
+| Still runs in Home Assistant · Only Home Assistant reaches | Draait nog in Home Assistant · Alleen Home Assistant bereikt |
+| Let Home’s AI look at these · Accept all safe ones ({n}) | Laat de AI van Thuis hiernaar kijken · Alle veilige accepteren ({n}) |
+| Sure · Fairly sure · Not sure · Safety · Accept · Decline | Zeker · Vrij zeker · Niet zeker · Veiligheid · Accepteren · Afwijzen |
+| Bring in again · Start over · Start over? | Opnieuw binnenhalen · Opnieuw beginnen · Opnieuw beginnen? |
+| Home only reads for now | Thuis leest voorlopig alleen |
+| Paused until you take over | Gepauzeerd tot je overneemt |
+| {home} updates itself first. | {home} werkt zich eerst bij. |
+
+The built Dutch “Wat Home Assistant nog nodig heeft” says what Home Assistant still needs; the page means what still
+needs Home Assistant, so it is “Wat nog Home Assistant nodig heeft”.
 
 Lines that change:
 
 | Where | Old | New |
 | --- | --- | --- |
-| Add a box's last screen, as the owner | You’re the owner of {home}. You find it in the name menu, under Your homes. | … with one line more when a Whombat of the owner's reaches a working Home Assistant: “{whombat} reaches a Home Assistant. Open {home} to bring your home in from it.” and Open {home} going into step 1. |
-| Settings → Control, paused for Shadow | {who} paused it at {time}. … | Paused for Shadow since {day}, {time}, by {who}. Home sends nothing while it listens. Turning this on takes control over from Home Assistant: the first step of Take over. |
+| Settings → Control, while Home only reads | {who} paused it at {time}. … | Paused until you take over since {day}, {time}, when your home was brought in. Home only reads your devices. Turning this on is the first step of Take over. |
+| Settings → What it reads | KNX (listening only) · Shadow mode: it sends nothing to them. | KNX, 22 Shellys, the Victron GX, the car charger and the ventilation · Until you take over, it only reads them. |
+| Rooms, the note under the rooms | (Shadow's note) | Home only reads for now: it sends nothing to your devices. Home Assistant runs your home until you take over. |
 
-What’s new, for the frontend's branch: “Whombat Home: move your home over from Home Assistant in one guided flow. Bring
-it in, let Home listen for a week with a score every day, then take over one step at a time and hand any step back.”
+## What the frontend needs
 
-## What the frontend needs beyond Home API 2.3
+Nothing new from the Home API. The flow uses Home API 2.23 and the Whombat session as they are:
 
-- **Whombat (session protocol, a new minor):** list the Home Assistant connections on this Whombat with their live test
-  (answers, administrator, KNX found, rooms and devices, Home Assistant's own id and version), and mint a token named
-  for the Home box in one of them, returned once to the person's app only. Changes to the Home box's own provisioner
-  stay additive (`apps/server/src/connections/provision/homeassistant.ts` mints Whombat's own today).
-- **Home API 2.4, additive:** `migration` and `migration.set` (where the move stands: step, mode Shadow or Take over,
-  Keep listening, when each step was done, its Home Assistant); Take over's steps (`migration.takeOver`,
-  `migration.handBack` for control, a room, the energy manager or everything, each idempotent and in order); a pause
-  `reason` (`shadow`); `ShadowDay` gets `matched` and `readings` for the score; `PauseState` gets the refused tries
-  since Shadow began and by whom; `import.preview` counts automations and scenes (brought in, made off, staying in Home
-  Assistant) and `import.commit` saves Home's versions off with their `takesOver`; the guesses as review items with an
-  answer call (`import.review`, right or changed); `rules` grouped by room for Take over. An asker at 2.3 hears a pause
-  with no reason and none of the rest (`for-minor.ts`).
-- **The Home box:** the shadow week runs while the pause's reason is Shadow; a room's Take over and Hand back go
-  through the rules' switch path (HOM-99), the energy manager's through its own; Hand back everything in the order of 15.
-- **Notices:** “Home is ready to take over” once, through the link's `notify` job, to owners and admins.
+- **Connect:** `ha.candidates` and `ha.handOver` in `homeBox.call` through the person's Whombat session (the list with
+  each test, and the token made for the Home box); `homeAssistant.set` for the address and token form.
+- **The folder:** `homeBox.haFiles` (the Whombat reads the configuration folder and sends a zip), then
+  `import.preview` with `{ kind: 'zip', combineLive: true }`; without the folder, `import.preview` of the live Home
+  Assistant alone.
+- **Bring in:** `import.preview` and `import.commit`; afterwards `import.review`, `import.review.check` and
+  `devices.place` for the guesses in place and their Change; `favourites` for the favourites line.
+- **The move:** `migration` and `migration.set`. `shadow` is sent by the app itself right after `import.commit`
+  succeeds, with no button and no word for it; `take_over` with `control`, then `room` for each group, then `energy`; `hand_back` with `room`, `energy` or `everything`. The problems the frontend shows in words:
+  `control_first`, `rooms_first`, `hand_back_first`, `not_in_shadow`, `not_brought_in`.
+- **What still needs Home Assistant:** `migration.status`.
+- **The AI:** `move.ai`, `move.ai.start` and `move.ai.decide`, with the parts `answers` and `automations` only (not
+  `dashboards`). Offered only when `move.ai` says the box's AI is set up and allowed.
+- **Start over:** `migration.clearImport` (preview, then confirm with the preview's `confirm`; its states `preview`,
+  `cleared`, `hand_back`, `busy`, `in_use`, `empty`). When it answers `hand_back`, the frontend first sends
+  `migration.set` `hand_back` `everything`, then previews again.
+- **Old boxes:** a box that answers below 2.23 gets no card on Rooms and the “updates itself first” row and page.
+
+What’s new, for the frontend's branch: “Whombat Home: move your home over from Home Assistant in three steps. Connect
+picks your Home Assistant by itself, Bring in shows everything on one page, and Take over is one button. Hand back any
+room whenever you like.”
 
 ## For the person to look at in particular
 
-- Admins may run the whole move, Shadow's pause and taking control over included, though the Control switch in
-  Settings stays the owner's (3).
-- Shadow is control paused with a reason, so in Shadow nobody can use the controls on Home, the screens or the phones,
-  members included; the card on Home says why (9, 17).
-- A new token in Home Assistant named for the Home box is the one thing the wizard adds there, minted by the Whombat
-  that reaches it (5).
-- A room's Take over and Hand back act at once; only Hand back everything asks, and it puts Home back in Shadow (14,
-  15).
-- Both Shadow and Take over are offered at step 4, with Shadow marked “Start here” and Take over warning that nothing
-  has been checked yet (8).
+- Start over hands everything back to Home Assistant first when Home runs part of the home, without a second
+  question: the dialog says so, and its one check box covers both (19).
+- Admins can run Connect and Bring in and hand a room back, but Take over and Start over are the owner's alone; an
+  admin sees one line instead of the button (3).
+- A control step that fails stops everything else, and the energy manager waits for every room; one row that needs a
+  look doesn't stop the other rooms (13).
+- After Take over, the move's card on Rooms can be closed on each device; the Settings row stays (20, 21).
+- The Compare tab is hidden, and the Settings row for Home Assistant is gone: Connect is where it is changed (20, 21).
+- The AI's safety suggestions are the owner's alone, and never in Accept all (18).
+- An older box shows no card on Rooms; its Settings row says it updates itself first (22).

@@ -1,273 +1,88 @@
 /**
- * Small parts the move from Home Assistant's page and its Shadow and Take over screens share: the Home Assistant mark,
- * a state chip, and what every step is given.
+ * Small parts Migrate from Home Assistant's pages share (docs/design-handoff/home-migrate/): the Home Assistant mark,
+ * the head with its stepper, the foot with Back and Later beside the step's one button, cards of rows, chips, notes
+ * and the dialog. The dashboards' pages use the mark too.
  */
 import { BrandMark } from '@whombat/brand/react';
 import type { HomeViewOptions } from '@whombat/client/home-box';
-import {
-  type HomeMigrateFlowStep,
-  type HomeMigrateSplit,
-  type HomeMigrateWords,
-  homeMigratePrevStep,
-  homeMigrateProblemText,
-  homeMigrateStepsView,
-  homeMoveInWords,
-  type MigrationStep,
+import type {
+  HomeMigrateSplit,
+  HomeMoveHead,
+  HomeMoveIcon,
+  HomeMoveWords,
+  Migration,
 } from '@whombat/client/home-box-app';
-import { useHomeMigrationSet, type useHomeMoveRestart } from '@whombat/client/home-box-app/react';
-import { Check, ChevronLeft, TriangleAlert } from 'lucide-react';
-import type { ReactNode } from 'react';
+import {
+  Cable,
+  Check,
+  ChevronLeft,
+  CircleHelp,
+  CircleMinus,
+  Eye,
+  GitMerge,
+  Home as HomeIcon,
+  Layers,
+  Lightbulb,
+  Lock,
+  type LucideIcon,
+  Sparkles,
+  Star,
+  Thermometer,
+  TriangleAlert,
+  Zap,
+} from 'lucide-react';
+import { type ReactNode, useEffect, useRef } from 'react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
-import { useToast } from '../../components/Toast';
 import type { HomeBoxHere } from './context';
 import m from './HomeMigrate.module.css';
+import type { MoveSearch } from './HomeMigrateSearch';
+
+export type { MoveSearch } from './HomeMigrateSearch';
+
+/** What every page of the move has to hand. */
+export interface MoveCtx {
+  here: HomeBoxHere;
+  home: string;
+  o: HomeViewOptions;
+  w: HomeMoveWords;
+  m: Migration;
+  /** The owner's name, for an admin's lines. */
+  owner: string | null;
+  role: 'owner' | 'admin';
+  go: (search: MoveSearch, replace?: boolean) => void;
+  later: () => void;
+  fail: (error: unknown) => void;
+}
+
+export { useMoveWhombats } from './moveWhombats';
 
 /** The Home Assistant mark, in its maker's blue. */
 export function HaMark({ size }: { size: number }) {
   return <BrandMark mark="homeassistant" size={size} />;
 }
 
-/** A state, as the reference draws it: works, a warning, or plain. */
-export function Chip({
-  tone,
-  children,
-  busy = false,
-}: {
-  tone: 'ok' | 'warn' | 'plain';
-  children: ReactNode;
-  busy?: boolean;
-}) {
-  return (
-    <span
-      className={cx(
-        m.chip,
-        tone === 'ok' && m.chipOk,
-        tone === 'warn' && m.chipWarn,
-        tone === 'plain' && m.chipPlain,
-      )}
-    >
-      {busy ? <span className={m.spin} aria-hidden="true" /> : null}
-      {tone === 'ok' ? <span className={cx(m.st, m.stOk)} aria-hidden="true" /> : null}
-      {tone === 'warn' ? <Icon icon={TriangleAlert} size={14} /> : null}
-      {children}
-    </span>
-  );
-}
+const ICONS: Record<Exclude<HomeMoveIcon, 'ha'>, LucideIcon> = {
+  home: HomeIcon,
+  cable: Cable,
+  help: CircleHelp,
+  alert: TriangleAlert,
+  zap: Zap,
+  sparkles: Sparkles,
+  dash: CircleMinus,
+  star: Star,
+  eye: Eye,
+  check: Check,
+  bulb: Lightbulb,
+  merge: GitMerge,
+  layers: Layers,
+  thermo: Thermometer,
+};
 
-/** What every step and screen of the move is given. */
-export interface Ctx {
-  here: HomeBoxHere;
-  home: string;
-  o: HomeViewOptions;
-  w: HomeMigrateWords;
-  later: () => void;
-  /** The AI move is a step of the move here (owners and admins, Home API 2.14): five steps, Sort it out third. */
-  sort?: boolean;
-  /** The move is past Sort it out's place (Shadow, or choosing): it shows without the stepper and leads back. */
-  after?: boolean;
-}
-
-/** A step's head: the kicker, its title, the line under it, and the stepper (on a phone, “Step 2 of 4” over bars). */
-export function StepsHead({
-  ctx,
-  step,
-  title,
-  lead,
-  sub,
-  titleClass,
-}: {
-  ctx: Ctx;
-  step: HomeMigrateFlowStep;
-  title: string;
-  lead?: string | null;
-  sub?: string | null;
-  titleClass?: string;
-}) {
-  const v = homeMigrateStepsView(step, ctx.o, !!ctx.sort);
-  return (
-    <>
-      <p className={m.kick}>
-        <HaMark size={14} />
-        {v.kick}
-      </p>
-      <div className={m.top}>
-        <h1 className={cx(m.title, titleClass)}>{title}</h1>
-      </div>
-      {lead ? <p className={m.lead}>{lead}</p> : null}
-      {sub ? <p className={m.sub}>{sub}</p> : null}
-      {ctx.after ? null : <Stepper ctx={ctx} v={v} />}
-    </>
-  );
-}
-
-function Stepper({ ctx, v }: { ctx: Ctx; v: ReturnType<typeof homeMigrateStepsView> }) {
-  return (
-    <>
-      <ol className={cx(m.stepper, ctx.sort && m.stepper5)} aria-label={v.kick}>
-        {v.steps.map((s) => (
-          <li
-            key={s.step}
-            className={cx(s.state === 'done' && m.stepDone)}
-            aria-current={s.state === 'now' ? 'step' : undefined}
-          >
-            <i aria-hidden="true">{s.state === 'done' ? <Icon icon={Check} size={14} /> : s.n}</i>
-            <span>{s.label}</span>
-          </li>
-        ))}
-      </ol>
-      <div className={m.pstep}>
-        <small>
-          {v.stepOf} · <b>{v.now}</b>
-        </small>
-        <div className={m.bars} aria-hidden="true">
-          {v.steps.map((s) => (
-            <i key={s.step} className={cx(s.state === 'done' && m.barDone, s.state === 'now' && m.barNow)} />
-          ))}
-        </div>
-      </div>
-    </>
-  );
-}
-
-/** The foot of a step: Back, a note, Later and the step's own button; on a phone the button first. */
-export function WizFoot({
-  ctx,
-  step,
-  primary,
-  note,
-  busy = false,
-  disabled = false,
-  onBack,
-}: {
-  ctx: Ctx;
-  step: MigrationStep;
-  primary: { label: string; onClick: () => void } | null;
-  note?: string | null;
-  busy?: boolean;
-  disabled?: boolean;
-  /** Back goes elsewhere than the Home box's step before: Rooms and devices back to Sort it out. */
-  onBack?: () => void;
-}) {
-  const set = useHomeMigrationSet(ctx.here.app);
-  const toast = useToast();
-  const prev = homeMigratePrevStep(step);
-  const back = onBack
-    ? onBack
-    : prev
-      ? () =>
-          set.mutate(
-            { do: 'step', step: prev },
-            { onError: (e) => toast.show(homeMigrateProblemText(e, ctx.o)) },
-          )
-      : null;
-  const backBtn = (wide: boolean) =>
-    back ? (
-      <button
-        type="button"
-        className={cx(m.btn, wide ? m.lg : m.ghost)}
-        onClick={back}
-        disabled={set.isPending}
-        data-home-migrate-back=""
-      >
-        <Icon icon={ChevronLeft} size={16} />
-        {ctx.w.back}
-      </button>
-    ) : null;
-  const laterBtn = (wide: boolean) => (
-    <button
-      type="button"
-      className={cx(m.btn, m.ghost, wide && m.lg)}
-      onClick={ctx.later}
-      title={ctx.w.laterNote}
-      data-home-migrate-later=""
-    >
-      {ctx.w.later}
-    </button>
-  );
-  return (
-    <div className={m.foot}>
-      <span className={m.footWide}>{backBtn(true)}</span>
-      {note ? <span className={m.footNote}>{note}</span> : null}
-      <span className={cx(m.spacer, m.footWide)} />
-      <span className={m.footWide}>{laterBtn(true)}</span>
-      {primary ? (
-        <button
-          type="button"
-          className={cx(m.btn, m.lg, m.pri)}
-          onClick={primary.onClick}
-          disabled={busy || disabled}
-          aria-busy={busy || undefined}
-          data-home-migrate-continue=""
-        >
-          {primary.label}
-        </button>
-      ) : null}
-      <div className={m.frow}>
-        {backBtn(false)}
-        <span className={m.spacer} />
-        {laterBtn(false)}
-      </div>
-    </div>
-  );
-}
-
-export function Frame({ children, wide = false }: { children: ReactNode; wide?: boolean }) {
-  return (
-    <div className={m.scroll}>
-      <div className={cx(m.page, wide && m.wide)} data-home-migrate-page="">
-        {children}
-      </div>
-    </div>
-  );
-}
-
-export function RestartConfirm({
-  ctx,
-  flow,
-  cancel,
-}: {
-  ctx: Ctx;
-  flow: ReturnType<typeof useHomeMoveRestart>;
-  cancel: () => void;
-}) {
-  const words = homeMoveInWords(ctx.o.locale).restart;
-  return (
-    <div data-home-migrate-restart-confirm="">
-      <p className={m.kick}>
-        <HaMark size={14} />
-        {ctx.w.kick}
-      </p>
-      <h1 className={m.title}>{words.title}</h1>
-      <p className={m.lead}>{words.body}</p>
-      <div className={m.body}>
-        <section className={cx(m.card, m.notice)}>
-          <strong>{flow.canPick ? words.pick : words.locked}</strong>
-          <p className={m.sub}>{words.note}</p>
-        </section>
-        <div className={m.acts}>
-          <button
-            type="button"
-            className={cx(m.btn, m.lg)}
-            disabled={flow.pending}
-            onClick={cancel}
-            data-home-restart-cancel=""
-          >
-            {words.cancel}
-          </button>
-          <button
-            type="button"
-            className={cx(m.btn, m.lg, m.pri)}
-            disabled={flow.pending}
-            onClick={flow.begin}
-            data-home-restart-begin=""
-          >
-            {words.confirm}
-          </button>
-        </div>
-      </div>
-    </div>
-  );
+/** One of the move's glyphs, or the Home Assistant mark. */
+export function MoveIcon({ icon, size }: { icon: HomeMoveIcon; size: number }) {
+  if (icon === 'ha') return <HaMark size={size} />;
+  return <Icon icon={ICONS[icon]} size={size} />;
 }
 
 /** A sentence with one part set apart in mono (an address). */
@@ -281,15 +96,345 @@ export function Split({ s }: { s: HomeMigrateSplit }) {
   );
 }
 
-/** `KNX 1/3/2`, `Shelly Plug S · 10.100.20.64`: where a device is, as Devices says it. */
-export function homeWhere(maker: string, where: string): string {
-  const name = maker === 'knx' ? 'KNX' : maker.charAt(0).toUpperCase() + maker.slice(1);
-  if (where.toLowerCase().startsWith(name.toLowerCase())) return where;
-  return `${name} ${where}`;
+/** The move's page in the Home box's frame: a 960px column. */
+export function Frame({ children, page }: { children: ReactNode; page: string }) {
+  return (
+    <div className={m.scroll}>
+      <div className={cx(m.page, m.tokens)} data-home-migrate-page={page}>
+        {children}
+      </div>
+    </div>
+  );
 }
 
-export function splitEntity(text: string, entity: string): HomeMigrateSplit {
-  const at = text.indexOf('{entity}');
-  if (at < 0) return { before: text, hole: '', after: '' };
-  return { before: text.slice(0, at), hole: entity, after: text.slice(at + 8) };
+export function Kick({ text }: { text: string }) {
+  return (
+    <p className={m.kick}>
+      <HaMark size={14} />
+      {text}
+    </p>
+  );
+}
+
+/** A page's head: the kicker, its title, the lines under it, and on a step the stepper (on a phone, bars). */
+export function Head({
+  head,
+  kick,
+  title,
+  sub,
+  lead,
+}: {
+  head?: HomeMoveHead | null;
+  kick: string;
+  title: string;
+  sub?: ReactNode;
+  lead?: ReactNode;
+}) {
+  return (
+    <>
+      <Kick text={kick} />
+      <div className={m.ptop}>
+        <h1>{title}</h1>
+      </div>
+      {sub ? <p className={m.sub}>{sub}</p> : null}
+      {lead ? <p className={m.lead}>{lead}</p> : null}
+      {head ? (
+        <>
+          <ol className={m.stepper} aria-label={kick}>
+            {head.steps.map((s) => (
+              <li
+                key={s.n}
+                className={cx(s.state === 'done' && m.done)}
+                aria-current={s.state === 'current' ? 'step' : undefined}
+              >
+                <i>{s.state === 'done' ? <Icon icon={Check} size={14} /> : s.n}</i>
+                <span>{s.label}</span>
+              </li>
+            ))}
+          </ol>
+          <div className={m.pstep}>
+            <small>
+              {head.stepOf} · <b>{head.stepName}</b>
+            </small>
+            <div className={m.bars} aria-hidden="true">
+              {head.steps.map((s) => (
+                <i key={s.n} className={cx(s.state === 'done' && m.done, s.state === 'current' && m.cur)} />
+              ))}
+            </div>
+          </div>
+        </>
+      ) : null}
+    </>
+  );
+}
+
+/**
+ * The foot: Back, a note, Later and the step's one button (or, for an admin, the line that only the owner can). On a
+ * phone the button comes first, with Back and Later in a row under it.
+ */
+export function Foot({
+  ctx,
+  back,
+  later = true,
+  note,
+  primary,
+}: {
+  ctx: Pick<MoveCtx, 'w' | 'later'>;
+  back?: (() => void) | null;
+  later?: boolean;
+  note?: ReactNode;
+  primary?: ReactNode;
+}) {
+  const { w } = ctx;
+  return (
+    <div className={m.foot} data-home-migrate-foot="">
+      {note ? <span className={m.note}>{note}</span> : null}
+      {primary ? <span className={m.primary}>{primary}</span> : null}
+      {back || later ? (
+        <div className={m.frow}>
+          {back ? (
+            <button type="button" className={cx(m.btn, m.back)} onClick={back} data-home-migrate-back="">
+              <Icon icon={ChevronLeft} size={16} />
+              {w.back}
+            </button>
+          ) : null}
+          <span className={m.sp} />
+          {later ? (
+            <button
+              type="button"
+              className={cx(m.btn, m.lg, m.ghost, m.later)}
+              onClick={ctx.later}
+              data-home-migrate-later=""
+            >
+              {w.later}
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+/** In place of the step's button, for an admin: only the owner takes control over. */
+export function OwnerOnly({ text }: { text: string }) {
+  return (
+    <span className={cx(m.note, m.owner)} data-home-migrate-owner-only="">
+      <Icon icon={Lock} size={16} />
+      {text}
+    </span>
+  );
+}
+
+/** The step's one button, dark; with a spinner while it goes. */
+export function Primary({
+  children,
+  busy = false,
+  disabled = false,
+  onClick,
+  testid,
+}: {
+  children: ReactNode;
+  busy?: boolean;
+  disabled?: boolean;
+  onClick: () => void;
+  testid?: string;
+}) {
+  return (
+    <button
+      type="button"
+      className={cx(m.btn, m.lg, m.pri, busy && m.busy)}
+      disabled={busy || disabled}
+      aria-busy={busy || undefined}
+      onClick={onClick}
+      data-home-migrate-primary={testid ?? ''}
+    >
+      {busy ? <Spin /> : null}
+      {children}
+    </button>
+  );
+}
+
+export function Spin() {
+  return <span className={m.spin} aria-hidden="true" />;
+}
+
+/** A card with its head: an icon in a tile, the title and the line under it. */
+export function Card({
+  icon,
+  tone,
+  title,
+  sub,
+  children,
+  end = true,
+  label,
+  className,
+  testid,
+}: {
+  icon: ReactNode;
+  tone?: 'ok' | 'warn' | 'ai' | null;
+  title: string;
+  sub?: ReactNode;
+  children?: ReactNode;
+  end?: boolean;
+  label?: string;
+  className?: string;
+  testid?: string;
+}) {
+  return (
+    <section
+      className={cx(m.card, className)}
+      aria-label={label ?? title}
+      data-home-migrate-card={testid ?? ''}
+    >
+      <div className={m.ch}>
+        <span className={cx(m.ic, tone === 'ok' && m.ok, tone === 'warn' && m.warn, tone === 'ai' && m.ai)}>
+          {icon}
+        </span>
+        <div>
+          <h3>{title}</h3>
+          {sub ? <small>{sub}</small> : null}
+        </div>
+      </div>
+      {children}
+      {end ? <div className={m.cardEnd} /> : null}
+    </section>
+  );
+}
+
+/** A row of a card: an optional glyph in a tile, its words, and a count at the right. */
+export function Row({
+  icon,
+  tone,
+  title,
+  line,
+  count,
+  first = false,
+  quiet = false,
+  testid,
+}: {
+  icon?: HomeMoveIcon | null;
+  tone?: 'ok' | 'warn' | null;
+  title: ReactNode;
+  line?: ReactNode;
+  count?: string | null;
+  first?: boolean;
+  quiet?: boolean;
+  testid?: string;
+}) {
+  return (
+    <div className={cx(m.lr, first && m.first, quiet && m.sub2)} data-home-migrate-row={testid ?? ''}>
+      {icon ? (
+        <span className={cx(m.gl, tone === 'ok' && m.ok, tone === 'warn' && m.warn)}>
+          <MoveIcon icon={icon} size={16} />
+        </span>
+      ) : null}
+      <div className={m.tx}>
+        <b>{title}</b>
+        {line ? <small>{line}</small> : null}
+      </div>
+      {count ? <span className={m.n}>{count}</span> : null}
+    </div>
+  );
+}
+
+/** A state, as the reference draws it: works, a warning, or plain; `busy` while something is read. */
+export function Chip({
+  tone,
+  children,
+  icon,
+  busy = false,
+}: {
+  tone: 'ok' | 'warn' | 'plain';
+  children: ReactNode;
+  icon?: LucideIcon;
+  busy?: boolean;
+}) {
+  return (
+    <span
+      className={cx(m.chipSt, tone === 'ok' && m.ok, tone === 'warn' && m.warn, tone === 'plain' && m.plain)}
+    >
+      {busy ? <Spin /> : null}
+      {tone === 'ok' && !icon ? <span className={m.st} aria-hidden="true" /> : null}
+      {tone === 'warn' && !icon ? <Icon icon={TriangleAlert} size={14} /> : null}
+      {icon ? <Icon icon={icon} size={14} /> : null}
+      {children}
+    </span>
+  );
+}
+
+/** A note in a tinted box: amber for what needs a look. */
+export function Note({
+  warn = false,
+  icon,
+  children,
+}: {
+  warn?: boolean;
+  icon: LucideIcon;
+  children: ReactNode;
+}) {
+  return (
+    <p className={cx(m.rnote, warn && m.warn)} role={warn ? 'alert' : undefined}>
+      <Icon icon={icon} size={15} />
+      <span>{children}</span>
+    </p>
+  );
+}
+
+/** A quiet line with its glyph. */
+export function Quiet({ icon, children }: { icon: LucideIcon; children: ReactNode }) {
+  return (
+    <p className={m.quiet}>
+      <Icon icon={icon} size={18} />
+      <span>{children}</span>
+    </p>
+  );
+}
+
+/** A dialog over the page that asks once; Escape and the scrim close it. On a phone it is a sheet from the bottom. */
+export function Dialog({
+  title,
+  children,
+  onClose,
+  testid,
+}: {
+  title: string;
+  children: ReactNode;
+  onClose: () => void;
+  testid: string;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const before = document.activeElement as HTMLElement | null;
+    ref.current?.querySelector<HTMLElement>('button, input')?.focus();
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('keydown', onKey);
+      before?.focus?.();
+    };
+  }, [onClose]);
+  return (
+    // biome-ignore lint/a11y/noStaticElementInteractions: the scrim closes the dialog; Escape does the same
+    // biome-ignore lint/a11y/useKeyWithClickEvents: Escape closes it, as the effect above listens
+    <div
+      className={cx(m.scrim, m.tokens)}
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div
+        ref={ref}
+        className={m.dlg}
+        role="alertdialog"
+        aria-modal="true"
+        aria-label={title}
+        data-home-migrate-dialog={testid}
+      >
+        <h2>{title}</h2>
+        {children}
+      </div>
+    </div>
+  );
 }

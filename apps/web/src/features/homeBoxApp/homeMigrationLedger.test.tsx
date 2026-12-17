@@ -4,26 +4,35 @@
  * contract's made-up home: the owner chooses only on the home network, connected and current; an admin, a Whombat's
  * relay and an offline phone only read; a member and an older Home box are never asked; something done through Home
  * Assistant never shows as on Home alone; a lost change goes again with the same request; and switching Home boxes
- * forgets the other one's choices. The switch, the parts and the owner's choices read in Dutch as well.
+ * forgets the other one's choices; its next steps open today's pages of the move. On What still needs Home Assistant it
+ * is a tab of its own, kept in the address and reached by keyboard. The tabs, the parts and the owner's choices read in
+ * Dutch as well.
  */
 import { QueryClientProvider } from '@tanstack/react-query';
-import { createMemoryHistory, createRootRoute, createRouter, RouterProvider } from '@tanstack/react-router';
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRouter,
+  RouterProvider,
+  useNavigate,
+} from '@tanstack/react-router';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import {
   type HomeAppApi,
   homeLedgerWords,
-  homeMigrateWords,
+  homeMoveWords,
   type LedgerOriginal,
   type LedgerSummary,
   type LedgerTask,
+  type Migration,
 } from '@whombat/client/home-box-app';
 import { makeHomeBoxQueryClient } from '@whombat/client/home-box-app/react';
 import type { ReactNode } from 'react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { HomeBoxHere } from './context';
-import type { Ctx } from './HomeMigrateBits';
-import { MigrationLedger } from './HomeMigrationLedger';
-import { MoveInStatus } from './HomeMoveInStatus';
+import type { MoveCtx, MoveSearch } from './HomeMigrateBits';
+import { StatusScreen } from './HomeMigrateStatus';
+import { type LedgerCtx, MigrationLedger } from './HomeMigrationLedger';
 
 const LW = homeLedgerWords('en');
 type Version = NonNullable<HomeBoxHere['version']>;
@@ -327,14 +336,44 @@ function hereOf(
   } as unknown as HomeBoxHere;
 }
 
-const ctxOf = (here: HomeBoxHere): Ctx => ({
+const ctxOf = (here: HomeBoxHere, go: LedgerCtx['go'] = () => {}): LedgerCtx => ({
   here,
-  home: 'Linden Lane',
   o: O,
-  w: homeMigrateWords('en'),
-  later: () => {},
-  sort: true,
+  go,
+  ai: true,
 });
+
+/** A move whose home was brought in: What still needs Home Assistant reads nothing of it here. */
+const BROUGHT_IN = {
+  state: 'done',
+  step: null,
+  started: null,
+  homeAssistant: null,
+  shadow: null,
+  takeOver: null,
+  done: null,
+} as unknown as Migration;
+
+/** What still needs Home Assistant, as the move opens it, with its tabs kept in this router's address. */
+function Status({ here, locale = 'en' }: { here: HomeBoxHere; locale?: string }) {
+  const navigate = useNavigate();
+  const ctx: MoveCtx = {
+    here,
+    home: 'Linden Lane',
+    o: { ...O, locale },
+    w: homeMoveWords(locale),
+    m: BROUGHT_IN,
+    owner: 'Mara Okafor',
+    role: here.role === 'owner' ? 'owner' : 'admin',
+    go: (search, replace = false) => void navigate({ to: '/', search: search as never, replace }),
+    later: () => {},
+    fail: () => {},
+  };
+  return <StatusScreen ctx={ctx} />;
+}
+
+/** The page's own tabs, apart from the ledger's parts (whose first is also called Automations). */
+const pageTabs = (words = LW) => within(screen.getByRole('tablist', { name: words.views.label }));
 
 function show(ui: ReactNode, qc = makeHomeBoxQueryClient(), at = '/') {
   const router = createRouter({
@@ -422,7 +461,18 @@ describe('the summary and the automations', () => {
     );
     // Its next steps are pages that already exist, opened by the person; none switches anything here.
     expect(wake.querySelector('[data-home-ledger-next="add_device"]')).toBeTruthy();
-    expect(wake.querySelector('[data-home-ledger-next="bind_channel"]')).toBeTruthy();
+    // On 2.24 channel review does not exist yet.
+    expect(wake.querySelector('[data-home-ledger-next="bind_channel"]')).toBeNull();
+  });
+
+  it('opens the current home’s channels to match a value, separately from import guesses', async () => {
+    const { app } = homeBox();
+    const here = hereOf(app, { version: { major: 2, minor: 25 } as Version });
+    const { router } = show(<MigrationLedger ctx={ctxOf(here)} />);
+    const wake = await found<HTMLElement>(`[data-home-ledger-row="${REF.wake}"]`, await ledger());
+    fireEvent.click(within(wake).getByRole('button', { expanded: false }));
+    fireEvent.click(await found('[data-home-ledger-next="bind_channel"]', wake));
+    await waitFor(() => expect(router.state.location.pathname).toBe(`${here.base}/channels`));
   });
 
   it('reads one automation’s parts and proposed values when it is opened', async () => {
@@ -476,6 +526,36 @@ describe('the summary and the automations', () => {
     );
     expect(page.querySelector('[data-home-ledger-clear]')).toBeNull();
     expect(page.querySelector(`[data-home-ledger-row="${REF.door}"]`)).toBeTruthy();
+  });
+});
+
+describe('next steps', () => {
+  it('opens today’s pages of the move, and a suggestion only once Home’s AI looked', async () => {
+    const next: LedgerOriginal['next'] = [
+      'bring_in_again',
+      'review_guess',
+      'review_suggestion',
+      'check_rule',
+    ];
+    for (const ai of [true, false]) {
+      const { app } = homeBox({ originals: () => pageOf([{ ...ROWS.wake, next }]) });
+      const go = vi.fn<(search: MoveSearch, replace?: boolean) => void>();
+      const view = show(<MigrationLedger ctx={{ ...ctxOf(hereOf(app), go), ai }} />);
+      const wake = await found<HTMLElement>(`[data-home-ledger-row="${REF.wake}"]`, await ledger());
+      fireEvent.click(within(wake).getByRole('button', { expanded: false }));
+      const step = (action: string) =>
+        wake.querySelector<HTMLButtonElement>(`[data-home-ledger-next="${action}"]`);
+      await waitFor(() => expect(step('bring_in_again')).toBeTruthy());
+      step('bring_in_again')?.click();
+      step('review_guess')?.click();
+      step('check_rule')?.click();
+      expect(go.mock.calls.map((c) => c[0])).toEqual([{ step: 'bring_in' }, { step: 'brought_in' }, {}]);
+      if (ai) {
+        step('review_suggestion')?.click();
+        expect(go).toHaveBeenLastCalledWith({ status: true });
+      } else expect(step('review_suggestion')).toBeNull();
+      view.unmount();
+    }
   });
 });
 
@@ -629,39 +709,40 @@ describe('switching Home boxes', () => {
   });
 });
 
-describe('where each thing stands', () => {
-  it('switches to the automations and back, kept in the address', async () => {
+describe('on What still needs Home Assistant', () => {
+  it('opens the automations from the address, and switches by click and keyboard, kept in the address', async () => {
     const { app } = homeBox();
-    const at = '/?status=true&ledger=true';
-    const view = show(<MoveInStatus ctx={ctxOf(hereOf(app))} onBack={() => {}} />, undefined, at);
+    const view = show(<Status here={hereOf(app)} />, undefined, '/?status=true&ledger=true');
     await ledger();
-    fireEvent.click(screen.getByRole('radio', { name: LW.views.things }));
+    const tabs = pageTabs();
+    expect(tabs.getByRole('tab', { name: LW.views.automations }).getAttribute('aria-selected')).toBe('true');
+    expect(document.querySelector('[data-home-migrate-panel]')?.getAttribute('data-home-migrate-panel')).toBe(
+      'automations',
+    );
+    fireEvent.click(tabs.getByRole('tab', { name: LW.views.things }));
     await waitFor(() => expect(view.router.state.location.search).toEqual({ status: true }));
-    await found('[data-home-move-in-view="things"]');
+    await found('[data-home-migrate-still]');
     expect(document.querySelector('[data-home-ledger="ledger"]')).toBeNull();
-    fireEvent.click(screen.getByRole('radio', { name: LW.views.automations }));
+    const things = tabs.getByRole('tab', { name: LW.views.things });
+    things.focus();
+    fireEvent.keyDown(things, { key: 'ArrowRight' });
     await waitFor(() => expect(view.router.state.location.search).toEqual({ status: true, ledger: true }));
     await ledger();
   });
 
-  it('names the switch and every part in Dutch, and the owner saves a choice there too', async () => {
+  it('names the tabs and every part in Dutch, and the owner saves a choice there too', async () => {
     const NL = homeLedgerWords('nl-NL');
     const { app, sent } = homeBox();
-    const ctx: Ctx = {
-      ...ctxOf(hereOf(app)),
-      o: { ...O, locale: 'nl-NL' },
-      w: homeMigrateWords('nl-NL'),
-    };
-    show(<MoveInStatus ctx={ctx} onBack={() => {}} />, undefined, '/?status=true&ledger=true');
+    show(<Status here={hereOf(app)} locale="nl-NL" />, undefined, '/?status=true&ledger=true');
     await ledger();
-    expect((screen.getByRole('radio', { name: NL.views.automations }) as HTMLInputElement).checked).toBe(
-      true,
-    );
-    expect(screen.getByRole('radio', { name: NL.views.things })).toBeTruthy();
+    const tabs = pageTabs(NL);
+    expect(tabs.getByRole('tab', { name: NL.views.automations }).getAttribute('aria-selected')).toBe('true');
+    expect(tabs.getByRole('tab', { name: NL.views.things })).toBeTruthy();
+    const parts = within(screen.getByRole('tablist', { name: NL.sections.label }));
     for (const name of [NL.sections.originals, NL.sections.tasks, NL.sections.changes, NL.sections.groups])
-      expect(tab(name)).toBeTruthy();
+      expect(parts.getByRole('tab', { name: new RegExp(name) })).toBeTruthy();
     expect(screen.queryByRole('tab', { name: new RegExp(LW.sections.tasks) })).toBeNull();
-    fireEvent.click(tab(NL.sections.tasks));
+    fireEvent.click(parts.getByRole('tab', { name: new RegExp(NL.sections.tasks) }));
     fireEvent.click(await found<HTMLInputElement>(`[data-home-ledger-essential="${REF.kitchen}"]`));
     const save = await found<HTMLButtonElement>('[data-home-ledger-save]');
     expect(save.textContent).toBe(NL.tasks.save(1, { count: '1' }));
@@ -675,14 +756,14 @@ describe('where each thing stands', () => {
   it('offers a member or an older Home box no automations, even from the address', async () => {
     for (const over of [{ role: 'member' as const }, { version: { major: 2, minor: 23 } as Version }]) {
       const { app, sent } = homeBox();
-      const view = show(
-        <MoveInStatus ctx={ctxOf(hereOf(app, over))} onBack={() => {}} />,
-        undefined,
-        '/?ledger=true',
-      );
-      await waitFor(() => expect(view.router.state.location.search).toEqual({ ledger: true }));
-      expect(document.querySelector('[data-home-move-in-view]')).toBeNull();
-      expect(document.querySelector('[data-home-move-in="ledger"]')).toBeNull();
+      const view = show(<Status here={hereOf(app, over)} />, undefined, '/?status=true&ledger=true');
+      await found('[data-home-migrate-still]');
+      expect(view.router.state.location.search).toEqual({ status: true, ledger: true });
+      expect(
+        document.querySelector('[data-home-migrate-step="status"]')?.getAttribute('data-home-migrate-part'),
+      ).toBe('things');
+      expect(screen.queryByRole('tablist')).toBeNull();
+      expect(document.querySelector('[data-home-ledger]')).toBeNull();
       expect(sent).toEqual([]);
       view.unmount();
     }

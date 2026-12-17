@@ -5,7 +5,7 @@
  * connection (`homeAssistant`, `homeAssistant.set`), and adds 2.4's words to the made-up home's older answers: the
  * overview's card, the pause's reason, a shadow day's score, Bring in's automations, and the tries Shadow's pause
  * refused. Shadow really pauses the made-up home's control, and Take over really switches the made-up rules (whose
- * Home Assistant counterparts go off), so the pages and the switch-over page agree with the move. Like a real Home box,
+ * Home Assistant counterparts go off), so the pages and the Automations tab agree with the move. Like a real Home box,
  * which stops reading Home Assistant after Bring in, Shadow keeps no score and is ready as soon as it starts; with
  * `scored` it answers as an older Home box, with a daily score and seven good days to wait for.
  */
@@ -543,8 +543,9 @@ export function createFakeMigration(options: FakeMigrationOptions): FakeMigratio
 
   /**
    * `migration.clearImport`: a preview with a confirmation, then the clearing. Home's control must be handed back first;
-   * a confirmation from before any change previews again. The move starts over with the Home box's connection kept and
-   * the pause as it is; the made-up home's devices stay, as Home's own.
+   * a confirmation from before any change previews again. The move starts over with the Home box's connection and the
+   * Home Assistant it moves from kept, as the Home box keeps them, and the pause as it is; the made-up home's devices
+   * stay, as Home's own.
    */
   const clearImport = (input: Record<string, unknown>): FakeMigrationAnswer => {
     const token = (revision + 1).toString(16).padStart(64, '0');
@@ -568,7 +569,7 @@ export function createFakeMigration(options: FakeMigrationOptions): FakeMigratio
     ledger.clear();
     rules.importOperations('clear');
     entities.clear();
-    s = emptySnapshot(s.connection);
+    s = { ...emptySnapshot(s.connection), homeAssistant: s.homeAssistant };
     touched(['migration', 'rules', 'devices', 'rooms', 'settings']);
     return answer('cleared');
   };
@@ -899,7 +900,10 @@ export function createFakeMigration(options: FakeMigrationOptions): FakeMigratio
         return res.ok ? { ok: true, output: shadowWeek(res.output as never) } : res;
       }
       case 'import.preview': {
-        const res = await call1(call, input);
+        // The session has checked the zip. In a combined read the same live home supplies the inventory.
+        const from = input.from as { kind?: string; combineLive?: boolean } | undefined;
+        const live = from?.kind === 'zip' && from.combineLive;
+        const res = await call1(call, live ? { from: { kind: 'home_assistant' } } : input);
         if (!res.ok) return res;
         const totals = haTotals();
         const energy = energyRule();

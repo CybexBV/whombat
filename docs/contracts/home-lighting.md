@@ -11,7 +11,7 @@ repairs one into a draft and says what Bring in did with Home Assistant's occupa
 - What an older app hears and may send (`v2/lighting-for-minor.ts`).
 - Examples in a made-up home are in `v2/lighting-examples.ts`.
 
-The decision is HOM-293 in `docs/decisions/home.md`. 2.32 extends existing rule parts instead of adding new kinds, so
+The decision is HOM-296 in `docs/decisions/home.md`. 2.32 extends existing rule parts instead of adding new kinds, so
 an app that reads rules keeps reading them. It adds no error code and no live message. Refusals of `rules.lighting`
 are its answers.
 

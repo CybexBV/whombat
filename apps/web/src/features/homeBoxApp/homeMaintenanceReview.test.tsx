@@ -4,24 +4,33 @@
  * and its confirmation for a made-up home, Birch Row: an older Home box and a member are never asked; an admin and a
  * Whombat's relay read every job but confirm none; the owner at home confirms once at the revision read; a refusal or a
  * lost answer reads the review again and sends nothing again; a job off in Home Assistant is still accounted for; the
- * next page is read on Show more; and the move's page switches to the review and keeps it in the address.
+ * next page is read on Show more; and What still needs Home Assistant opens the review as a tab of its own, kept in the
+ * address and reached by keyboard.
  */
 import { QueryClientProvider } from '@tanstack/react-query';
-import { createMemoryHistory, createRootRoute, createRouter, RouterProvider } from '@tanstack/react-router';
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRouter,
+  RouterProvider,
+  useNavigate,
+} from '@tanstack/react-router';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import {
   fillWords,
   type HomeAppApi,
+  homeLedgerWords,
   homeMaintenanceReviewWords,
-  homeMigrateWords,
+  homeMoveWords,
+  type Migration,
 } from '@whombat/client/home-box-app';
 import { makeHomeBoxQueryClient } from '@whombat/client/home-box-app/react';
 import type { ReactNode } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { HomeBoxHere } from './context';
 import { MaintenanceReview, maintenanceReviewShown } from './HomeMaintenanceReview';
-import type { Ctx } from './HomeMigrateBits';
-import { MoveInStatus } from './HomeMoveInStatus';
+import type { MoveCtx } from './HomeMigrateBits';
+import { StatusScreen } from './HomeMigrateStatus';
 
 const W = homeMaintenanceReviewWords('en');
 const NW = homeMaintenanceReviewWords('nl');
@@ -207,14 +216,24 @@ function hereOf(
   } as unknown as HomeBoxHere;
 }
 
-const ctxOf = (here: HomeBoxHere, locale = 'en'): Ctx => ({
-  here,
-  home: 'Birch Row',
-  o: { ...O, locale },
-  w: homeMigrateWords(locale),
-  later: () => {},
-  sort: true,
-});
+const ctxOf = (here: HomeBoxHere, locale = 'en') => ({ here, o: { ...O, locale } });
+
+/** What still needs Home Assistant, as the move opens it once the home was brought in, its tabs in this address. */
+function Status({ here }: { here: HomeBoxHere }) {
+  const navigate = useNavigate();
+  const ctx: MoveCtx = {
+    ...ctxOf(here),
+    home: 'Birch Row',
+    w: homeMoveWords('en'),
+    m: { state: 'done', step: null, takeOver: null } as unknown as Migration,
+    owner: null,
+    role: here.role === 'owner' ? 'owner' : 'admin',
+    go: (search, replace = false) => void navigate({ to: '/', search: search as never, replace }),
+    later: () => {},
+    fail: () => {},
+  };
+  return <StatusScreen ctx={ctx} />;
+}
 
 function show(ui: ReactNode, qc = makeHomeBoxQueryClient(), at = '/') {
   const router = createRouter({
@@ -414,18 +433,36 @@ describe('the owner’s confirmation', () => {
   });
 });
 
-describe('on the move’s page', () => {
-  it('switches to the maintenance jobs, kept in the address', async () => {
+describe('on What still needs Home Assistant', () => {
+  it('opens the review as a tab of its own, kept in the address, and leaves it by keyboard', async () => {
     const { app } = homeBox();
     const { router } = show(
-      <MoveInStatus ctx={ctxOf(hereOf(app))} onBack={() => {}} />,
+      <Status here={hereOf(app)} />,
       makeHomeBoxQueryClient(),
       '/?status=true&maintenance=true',
     );
-    await found('[data-home-move-in="maintenance"]');
-    const maintenance = screen.getByRole('radio', { name: W.view });
-    expect((maintenance as HTMLInputElement).checked).toBe(true);
-    expect(router.state.location.search).toMatchObject({ maintenance: true });
     await job(REFS.prune);
+    const tabs = within(screen.getByRole('tablist', { name: homeLedgerWords('en').views.label }));
+    expect(tabs.getAllByRole('tab')).toHaveLength(4);
+    const review = tabs.getByRole('tab', { name: W.view });
+    expect(review.getAttribute('aria-selected')).toBe('true');
+    expect(router.state.location.search).toEqual({ status: true, maintenance: true });
+    review.focus();
+    fireEvent.keyDown(review, { key: 'Home' });
+    await waitFor(() => expect(router.state.location.search).toEqual({ status: true }));
+    await found('[data-home-migrate-still]');
+    expect(document.querySelector('[data-home-maintenance]')).toBeNull();
+  });
+
+  it('offers no review below 2.35, even from the address, and asks nothing', async () => {
+    const { app, reads } = homeBox();
+    show(
+      <Status here={hereOf(app, { version: V34 })} />,
+      makeHomeBoxQueryClient(),
+      '/?status=true&maintenance=true',
+    );
+    await found('[data-home-migrate-still]');
+    expect(screen.queryByRole('tab', { name: W.view })).toBeNull();
+    expect(reads).toEqual([]);
   });
 });

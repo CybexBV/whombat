@@ -4,20 +4,32 @@
  * made-up home, Elm Court: an older Home box and a member are never asked; an admin and a Whombat's relay see the
  * summary and the queue but no entry; the owner at home opens entries and moves the fixed list with one confirmation,
  * and a lost one goes again with the same request; a list not read whole shows no percentage; what Home can't support
- * is kept apart by kind; something Home Assistant still switches never shows as on Home alone; and the move's page
- * switches to the entries and back. The parts read in Dutch as well.
+ * is kept apart by kind; something Home Assistant still switches never shows as on Home alone; and What still needs
+ * Home Assistant opens the entries as a tab of its own, kept in the address. The parts read in Dutch as well.
  */
 import { QueryClientProvider } from '@tanstack/react-query';
-import { createMemoryHistory, createRootRoute, createRouter, RouterProvider } from '@tanstack/react-router';
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRouter,
+  RouterProvider,
+  useNavigate,
+} from '@tanstack/react-router';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { type HomeAppApi, homeEntitiesWords, homeMigrateWords } from '@whombat/client/home-box-app';
+import {
+  type HomeAppApi,
+  homeEntitiesWords,
+  homeLedgerWords,
+  homeMoveWords,
+  type Migration,
+} from '@whombat/client/home-box-app';
 import { makeHomeBoxQueryClient } from '@whombat/client/home-box-app/react';
 import type { ReactNode } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { HomeBoxHere } from './context';
 import { EntityCoverage } from './HomeEntityCoverage';
-import type { Ctx } from './HomeMigrateBits';
-import { MoveInStatus } from './HomeMoveInStatus';
+import type { MoveCtx } from './HomeMigrateBits';
+import { StatusScreen } from './HomeMigrateStatus';
 
 const EW = homeEntitiesWords('en');
 const NW = homeEntitiesWords('nl');
@@ -478,14 +490,24 @@ function hereOf(
   } as unknown as HomeBoxHere;
 }
 
-const ctxOf = (here: HomeBoxHere, locale = 'en'): Ctx => ({
-  here,
-  home: 'Linden Lane',
-  o: { ...O, locale },
-  w: homeMigrateWords(locale),
-  later: () => {},
-  sort: true,
-});
+const ctxOf = (here: HomeBoxHere, locale = 'en') => ({ here, o: { ...O, locale } });
+
+/** What still needs Home Assistant, as the move opens it once the home was brought in, its tabs in this address. */
+function Status({ here }: { here: HomeBoxHere }) {
+  const navigate = useNavigate();
+  const ctx: MoveCtx = {
+    ...ctxOf(here),
+    home: 'Elm Court',
+    w: homeMoveWords('en'),
+    m: { state: 'done', step: null, takeOver: null } as unknown as Migration,
+    owner: null,
+    role: here.role === 'owner' ? 'owner' : 'admin',
+    go: (search, replace = false) => void navigate({ to: '/', search: search as never, replace }),
+    later: () => {},
+    fail: () => {},
+  };
+  return <StatusScreen ctx={ctx} />;
+}
 
 function show(ui: ReactNode, qc = makeHomeBoxQueryClient(), at = '/') {
   const router = createRouter({
@@ -725,21 +747,35 @@ describe('the owner’s entries', () => {
   });
 });
 
-describe('on the move’s page', () => {
-  it('switches between the things, the automations and the entries, kept in the address', async () => {
+describe('on What still needs Home Assistant', () => {
+  it('opens the entries as a tab beside the page and the automations, kept in the address', async () => {
     const { app } = homeBox();
-    const here = hereOf(app);
     const { router } = show(
-      <MoveInStatus ctx={ctxOf(here)} onBack={() => {}} />,
+      <Status here={hereOf(app)} />,
       makeHomeBoxQueryClient(),
       '/?status=true&entities=true',
     );
-    await found('[data-home-move-in="entities"]');
-    const radios = screen.getAllByRole('radio');
-    expect(radios).toHaveLength(3);
-    const entries = screen.getByRole('radio', { name: EW.view });
-    expect((entries as HTMLInputElement).checked).toBe(true);
-    expect(router.state.location.search).toMatchObject({ entities: true });
+    await coverage();
+    const tabs = within(screen.getByRole('tablist', { name: homeLedgerWords('en').views.label }));
+    expect(tabs.getAllByRole('tab')).toHaveLength(3);
+    expect(tabs.getByRole('tab', { name: EW.view }).getAttribute('aria-selected')).toBe('true');
+    expect(router.state.location.search).toEqual({ status: true, entities: true });
+  });
+
+  it('offers no entries below 2.27 or to a member, even from the address, and asks nothing', async () => {
+    for (const over of [{ version: { major: 2, minor: 26 } as Version }, { role: 'member' as const }]) {
+      const { app, sent } = homeBox();
+      const view = show(
+        <Status here={hereOf(app, over)} />,
+        makeHomeBoxQueryClient(),
+        '/?status=true&entities=true',
+      );
+      await found('[data-home-migrate-still]');
+      expect(screen.queryByRole('tab', { name: EW.view })).toBeNull();
+      expect(document.querySelector('[data-home-entities]')).toBeNull();
+      expect(sent).toEqual([]);
+      view.unmount();
+    }
   });
 
   it('speaks Dutch, with the Dutch decimal mark', async () => {

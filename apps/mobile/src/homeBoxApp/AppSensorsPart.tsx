@@ -48,7 +48,7 @@ import { Button } from '../ui/primitives';
 import { homeVersionOf, useAppInFront, useHalfMinuteClock } from './appSensorsHere';
 import { Pill, Tick } from './HomeChoices';
 import type { HomeBoxHere } from './here';
-import { MoveChip } from './migrateParts';
+import { MoveChip } from './moveParts';
 
 type Words = ReturnType<typeof homeAppSensorsWords>;
 

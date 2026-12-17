@@ -1,18 +1,18 @@
 /**
  * The move's ledger on the phone (Home API 2.24), drawn in the light and the dark theme over a stand-in Home box that
  * answers `migration.ledger` for a made-up home: the score and the stages, a row done through Home Assistant never as
- * on Home alone, next steps that go back to the move's own steps, the owner's choices only on the home network, an
- * admin and a Whombat's relay only reading, and a lost new task tried again with the same request.
+ * on Home alone, next steps that open pages that exist today and none that leads nowhere, the owner's choices only on
+ * the home network, an admin and a Whombat's relay only reading, and a lost new task tried again with the same request.
  */
 import { QueryClientProvider } from '@tanstack/react-query';
 import {
   type HomeAppApi,
-  type HomeMoveInAction,
   homeLedgerWords,
-  homeMigrateWords,
+  homeMoveWords,
   type LedgerOriginal,
   type LedgerSummary,
   type LedgerTask,
+  type Migration,
 } from '@whombat/client/home-box-app';
 import { makeHomeBoxQueryClient } from '@whombat/client/home-box-app/react';
 import type { ReactNode } from 'react';
@@ -22,8 +22,8 @@ import { memoryStore, STORAGE_KEYS } from '../lib/kv';
 import { renderOnPhone } from '../test/render';
 import { ThemeProvider, useTheme } from '../theme/theme';
 import type { HomeBoxHere } from './here';
-import { LedgerBody, ledgerOffered } from './MigrateLedger';
-import type { MoveCtx } from './migrateFrame';
+import { type LedgerActs, LedgerBody, ledgerNextPress, ledgerOffered } from './MigrateLedger';
+import type { MoveCtx } from './moveParts';
 
 vi.mock('@react-navigation/native', () => ({ useIsFocused: () => true }));
 vi.mock('../ui/haptics', () => ({ haptic: vi.fn() }));
@@ -66,6 +66,17 @@ const LW = homeLedgerWords('en');
 type Drawn = Awaited<ReturnType<typeof renderOnPhone>>;
 type Theme = 'light' | 'dark';
 type Version = NonNullable<HomeBoxHere['version']>;
+
+/** Where the move stands is the page's: the bodies read only the Home box and the options. */
+const MOVE: Migration = {
+  state: 'shadow',
+  step: null,
+  started: null,
+  homeAssistant: null,
+  shadow: null,
+  takeOver: null,
+  done: null,
+};
 
 /* A made-up home's ledger: ten automations, three on the page, two tasks. */
 
@@ -284,9 +295,14 @@ function ctxOf(
     here,
     home: 'Linden Lane',
     o: { locale: 'en', timeZone: 'Europe/Amsterdam' },
-    w: homeMigrateWords('en'),
-    back: 'Home',
-    leave: () => {},
+    w: homeMoveWords('en'),
+    m: MOVE,
+    owner: 'Mara Okafor',
+    role: role === 'owner' ? 'owner' : 'admin',
+    go: () => {},
+    later: () => {},
+    from: 'Home',
+    fail: () => {},
   };
 }
 
@@ -364,10 +380,7 @@ describe('who is offered the ledger', () => {
 
   it('never asks an older Home box', async () => {
     const { app, sent } = homeBox();
-    const screen = await draw(
-      'light',
-      <LedgerBody ctx={ctxOf(app, { minor: 23 })} acts={{ onAction: () => {} }} />,
-    );
+    const screen = await draw('light', <LedgerBody ctx={ctxOf(app, { minor: 23 })} acts={{}} />);
     try {
       await screen.settle();
       expect(ids(screen).some((id) => id.startsWith('home-ledger'))).toBe(false);
@@ -378,13 +391,68 @@ describe('who is offered the ledger', () => {
   });
 });
 
+describe('where a next step leads', () => {
+  const pressed: string[] = [];
+  const acts: LedgerActs = {
+    bringIn: () => pressed.push('bring in'),
+    guesses: () => pressed.push('guesses'),
+    channels: () => pressed.push('channels'),
+    addDevice: () => pressed.push('add device'),
+    routines: () => pressed.push('routines'),
+    suggestions: () => pressed.push('suggestions'),
+  };
+
+  it('opens the page each step names, and the owner’s parts of this page', () => {
+    pressed.length = 0;
+    const shown: string[] = [];
+    const press = (action: Parameters<typeof ledgerNextPress>[0]) =>
+      ledgerNextPress(action, acts, (section) => shown.push(section))?.();
+    for (const action of [
+      'bring_in_again',
+      'review_guess',
+      'bind_channel',
+      'add_device',
+      'build_routine',
+      'check_rule',
+      'review_suggestion',
+    ] as const)
+      press(action);
+    expect(pressed).toEqual([
+      'bring in',
+      'guesses',
+      'channels',
+      'add device',
+      'routines',
+      'routines',
+      'suggestions',
+    ]);
+    press('review_change');
+    press('choose_essential');
+    expect(shown).toEqual(['changes', 'tasks']);
+  });
+
+  it('offers nothing for a step whose page isn’t at hand, or that is done outside the app', () => {
+    for (const action of [
+      'bring_in_again',
+      'review_guess',
+      'bind_channel',
+      'add_device',
+      'build_routine',
+      'review_suggestion',
+    ] as const)
+      expect(ledgerNextPress(action, {}, () => {})).toBeNull();
+    for (const action of ['record_trial', 'keep_in_home_assistant'] as const)
+      expect(ledgerNextPress(action, acts, () => {})).toBeNull();
+  });
+});
+
 describe.each<Theme>(['light', 'dark'])('the ledger on the phone, %s', (theme) => {
-  it('shows the score and never a row through Home Assistant as on Home alone; next steps go to the move', async () => {
+  it('shows the score and never a row through Home Assistant as on Home alone; a next step opens its page', async () => {
     const { app } = homeBox();
-    const actions: HomeMoveInAction[] = [];
+    const actions: string[] = [];
     const screen = await draw(
       theme,
-      <LedgerBody ctx={ctxOf(app)} acts={{ onAction: (a) => actions.push(a) }} />,
+      <LedgerBody ctx={ctxOf(app)} acts={{ addDevice: () => actions.push('add device') }} />,
     );
     try {
       await until(screen, () => hasId(screen, `home-ledger-row-${REF.wake}`));
@@ -397,7 +465,21 @@ describe.each<Theme>(['light', 'dark'])('the ledger on the phone, %s', (theme) =
       expect(detail).toContain(LW.stages.drafted);
       expect(hasId(screen, 'home-ledger-next-text-record_trial')).toBe(true);
       await press(screen, 'button', `${LW.next.add_device}: Wake-up lamp`);
-      expect(actions).toEqual([{ kind: 'connector' }]);
+      expect(actions).toEqual(['add device']);
+    } finally {
+      await screen.unmount();
+    }
+  });
+
+  it('shows no button for a next step whose page isn’t at hand, and keeps the words for one done outside', async () => {
+    const { app } = homeBox();
+    const screen = await draw(theme, <LedgerBody ctx={ctxOf(app)} acts={{}} />);
+    try {
+      await until(screen, () => hasId(screen, `home-ledger-row-${REF.wake}`));
+      await press(screen, 'button', (l) => l.startsWith('Wake-up lamp'));
+      await until(screen, () => hasId(screen, 'home-ledger-effect-level-compatibility'));
+      expect(hasId(screen, 'home-ledger-next-text-record_trial')).toBe(true);
+      expect(screen.buttons().some((b) => b.label === `${LW.next.add_device}: Wake-up lamp`)).toBe(false);
     } finally {
       await screen.unmount();
     }
@@ -405,7 +487,7 @@ describe.each<Theme>(['light', 'dark'])('the ledger on the phone, %s', (theme) =
 
   it('lets the owner on the home network choose an essential task, saved once', async () => {
     const { app, sent } = homeBox();
-    const screen = await draw(theme, <LedgerBody ctx={ctxOf(app)} acts={{ onAction: () => {} }} />);
+    const screen = await draw(theme, <LedgerBody ctx={ctxOf(app)} acts={{}} />);
     try {
       await until(screen, () => hasId(screen, 'home-ledger-section-tasks'));
       await press(screen, 'tab', (l) => l.startsWith(LW.sections.tasks));
@@ -424,7 +506,7 @@ describe.each<Theme>(['light', 'dark'])('the ledger on the phone, %s', (theme) =
   it('only shows an admin and an owner through a Whombat the ledger, without choices', async () => {
     for (const asker of [{ role: 'admin' as const }, { route: 'whombat' as const }]) {
       const { app } = homeBox();
-      const screen = await draw(theme, <LedgerBody ctx={ctxOf(app, asker)} acts={{ onAction: () => {} }} />);
+      const screen = await draw(theme, <LedgerBody ctx={ctxOf(app, asker)} acts={{}} />);
       try {
         await until(screen, () => hasId(screen, 'home-ledger-checked'));
         expect(screen.texts().join(' | ')).toContain(asker.route ? LW.access.relay : LW.access.admin);
@@ -448,7 +530,7 @@ describe.each<Theme>(['light', 'dark'])('the ledger on the phone, %s', (theme) =
         return { status: 'saved', request: input.request, again: true, task: ADDED, summary: fresh(6) };
       },
     });
-    const screen = await draw(theme, <LedgerBody ctx={ctxOf(app)} acts={{ onAction: () => {} }} />);
+    const screen = await draw(theme, <LedgerBody ctx={ctxOf(app)} acts={{}} />);
     try {
       await until(screen, () => hasId(screen, 'home-ledger-section-tasks'));
       await press(screen, 'tab', (l) => l.startsWith(LW.sections.tasks));

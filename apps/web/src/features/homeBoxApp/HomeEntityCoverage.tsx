@@ -1,10 +1,10 @@
 /**
  * Entity coverage of the move on the web (Home API 2.27, `migration.entities`): Home Assistant's entries by what each
- * needs, inside where the move stands. The summary with the fixed list's score worked out from its counts (an exact
- * percentage, none for a list not read whole) and the one before it, the parallel tracks, what Home can't support kept
- * apart by kind, then the work left in order and, for the owner on the household's own routes, every entry a page at a
- * time with its checks read when opened, and the next fixed list previewed and confirmed once. Nothing here records
- * proof, links a value, switches a device or hands control over.
+ * needs, a tab of What still needs Home Assistant. The summary with the fixed list's score worked out from its counts
+ * (an exact percentage, none for a list not read whole) and the one before it, the parallel tracks, what Home can't
+ * support kept apart by kind, then the work left in order and, for the owner on the household's own routes, every entry
+ * a page at a time with its checks read when opened, and the next fixed list previewed and confirmed once. Nothing here
+ * records proof, links a value, switches a device or hands control over.
  */
 import {
   type EntityBaselineAccept,
@@ -47,14 +47,16 @@ import { Tabs } from '../../components/Tabs';
 import { useWebI18n } from '../../i18n/provider';
 import e from './HomeEntityCoverage.module.css';
 import m from './HomeMigrate.module.css';
-import { Chip, type Ctx } from './HomeMigrateBits';
+import { Chip, type MoveCtx } from './HomeMigrateBits';
 import l from './HomeMigrationLedger.module.css';
-import x from './HomeMoveIn.module.css';
 
 type Section = 'queue' | 'entries' | 'changes';
 type Words = ReturnType<typeof homeEntitiesWords>;
 type Coverage = Extract<HomeEntitiesAccess, { view: 'coverage' }>;
 type Baseline = ReturnType<typeof useHomeEntityBaseline>;
+
+/** What the part has to hand on What still needs Home Assistant: the Home box and the words' options. */
+type Ctx = Pick<MoveCtx, 'here' | 'o'>;
 
 /** The route of the session open now; null while it isn't. */
 function routeOf(ctx: Ctx) {
@@ -77,7 +79,7 @@ export function EntityCoverage({ ctx }: { ctx: Ctx }) {
   if (access.view === 'unavailable' && !coverage.loading && !coverage.error)
     return (
       <section className={m.card} data-home-entities="unavailable">
-        <div className={cx(m.lr, m.lrFirst)}>
+        <div className={cx(m.lr, m.first)}>
           <span className={m.tx} role="status">
             {homeEntitiesUnavailableText(access.why, o)}
           </span>
@@ -92,10 +94,10 @@ export function EntityCoverage({ ctx }: { ctx: Ctx }) {
   if (access.view !== 'coverage')
     return (
       <section className={m.card} data-home-entities={coverage.error ? 'failed' : 'loading'}>
-        <div className={cx(m.lr, m.lrFirst)}>
+        <div className={cx(m.lr, m.first)}>
           {coverage.error ? (
             <>
-              <span className={cx(m.tx, m.problem)} role="alert">
+              <span className={cx(m.tx, l.problem)} role="alert">
                 {homeAppErrorText(coverage.error, o)}
               </span>
               <button type="button" className={cx(m.btn, m.sm)} onClick={coverage.readAgain}>
@@ -161,7 +163,7 @@ function CoverageBody({
         className={cx(
           m.rnote,
           l.accessNote,
-          access.readOnly === 'offline' || access.readOnly === 'stale' ? m.rnoteWarn : undefined,
+          access.readOnly === 'offline' || access.readOnly === 'stale' ? m.warn : undefined,
         )}
       >
         <Icon icon={History} size={15} />
@@ -237,7 +239,7 @@ function Summary({
   return (
     <section className={m.card} data-home-entities-summary="">
       <div className={m.ch}>
-        <span className={cx(m.ic, s?.met ? m.icOk : undefined)} aria-hidden="true">
+        <span className={cx(m.ic, s?.met ? m.ok : undefined)} aria-hidden="true">
           <Icon icon={Gauge} size={18} />
         </span>
         <div>
@@ -245,11 +247,11 @@ function Summary({
           <small>{view.lead}</small>
         </div>
       </div>
-      <div className={x.summary}>
+      <div className={l.summary}>
         {s ? (
           <>
-            <div className={x.big}>
-              <b className={s.met ? x.keeps : undefined} data-home-entities-score={s.independent}>
+            <div className={l.big}>
+              <b className={s.met ? l.keeps : undefined} data-home-entities-score={s.independent}>
                 {s.headline}
               </b>
               <span data-home-entities-percent={s.percent ? '' : 'none'}>{s.percentLine}</span>
@@ -259,7 +261,7 @@ function Summary({
             </div>
             {/* The numbers are written beside it; the bar only shows them, with a mark where the target is. */}
             {s.share !== null && s.neededShare !== null ? (
-              <div className={cx(x.meter, l.meter)} aria-hidden="true">
+              <div className={l.meter} aria-hidden="true">
                 <i style={{ width: `${s.share}%` }} />
                 <span className={l.needed} style={{ left: `${s.neededShare}%` }} />
               </div>
@@ -289,7 +291,7 @@ function Summary({
           </p>
         ) : null}
         {view.observer ? (
-          <p className={cx(m.rnote, m.rnoteWarn)} data-home-entities-observer="">
+          <p className={cx(m.rnote, m.warn)} data-home-entities-observer="">
             <Icon icon={TriangleAlert} size={15} />
             <span>{view.observer}</span>
           </p>
@@ -301,17 +303,17 @@ function Summary({
             <button
               key={st.stage}
               type="button"
-              className={x.state}
+              className={l.state}
               aria-pressed={filter.stage === st.stage}
               onClick={() => onStage(st.stage)}
               data-home-entities-stage={st.stage}
             >
-              <b className={st.stage === 'independent' ? x.keeps : undefined}>{st.countText}</b>
+              <b className={st.stage === 'independent' ? l.keeps : undefined}>{st.countText}</b>
               <span>{st.label}</span>
             </button>
           ) : (
-            <span key={st.stage} className={cx(x.state, e.stageStill)} data-home-entities-stage={st.stage}>
-              <b className={st.stage === 'independent' ? x.keeps : undefined}>{st.countText}</b>
+            <span key={st.stage} className={cx(l.state, e.stageStill)} data-home-entities-stage={st.stage}>
+              <b className={st.stage === 'independent' ? l.keeps : undefined}>{st.countText}</b>
               <span>{st.label}</span>
             </span>
           ),
@@ -351,7 +353,7 @@ function Tracks({ view, ew }: { view: HomeEntitiesSummaryView; ew: Words }) {
               <b>{t.name}</b>
               <span className={e.mono}>{t.line}</span>
             </span>
-            <span className={cx(x.meter, e.trackMeter)} aria-hidden="true">
+            <span className={cx(l.meter, e.trackMeter)} aria-hidden="true">
               <i style={{ width: `${t.share ?? 0}%` }} />
             </span>
             {t.extra ? <small>{t.extra}</small> : null}
@@ -370,7 +372,7 @@ function Unsupported({ view, ew }: { view: HomeEntitiesSummaryView; ew: Words })
   return (
     <section className={m.card} data-home-entities-unsupported={u.any}>
       <div className={m.ch}>
-        <span className={cx(m.ic, u.any > 0 ? undefined : m.icOk)} aria-hidden="true">
+        <span className={cx(m.ic, u.any > 0 ? undefined : m.ok)} aria-hidden="true">
           <Icon icon={TriangleAlert} size={18} />
         </span>
         <div>
@@ -456,7 +458,7 @@ function ListFoot({
     <>
       {failed ? (
         <div className={m.lr}>
-          <span className={cx(m.tx, m.problem)} role="alert">
+          <span className={cx(m.tx, l.problem)} role="alert">
             {failed}
           </span>
           <button type="button" className={cx(m.btn, m.sm)} onClick={pages.refetch}>
@@ -472,7 +474,7 @@ function ListFoot({
         </div>
       ) : null}
       {pages.hasMore ? (
-        <div className={x.more}>
+        <div className={l.more}>
           <button
             type="button"
             className={cx(m.btn, m.sm)}
@@ -514,9 +516,9 @@ function Pick<T extends string>({
 }) {
   return (
     <label className={l.pick}>
-      <span className={x.srOnly}>{label}</span>
+      <span className={l.srOnly}>{label}</span>
       <select
-        className={m.select}
+        className={l.select}
         value={value ?? ''}
         onChange={(ev) => onChange((ev.target.value || undefined) as T | undefined)}
         data-home-entities-filter={name}
@@ -644,7 +646,7 @@ function Entries({
       <fieldset className={l.filters} aria-label={ew.filters.legend}>
         <button
           type="button"
-          className={x.filter}
+          className={l.filter}
           aria-pressed={!filtered}
           onClick={() => onFilter({})}
           data-home-entities-filter="all"
@@ -653,7 +655,7 @@ function Entries({
         </button>
         <button
           type="button"
-          className={x.filter}
+          className={l.filter}
           aria-pressed={!!filter.essential}
           onClick={() => toggle('essential')}
           data-home-entities-filter="essential"
@@ -662,7 +664,7 @@ function Entries({
         </button>
         <button
           type="button"
-          className={x.filter}
+          className={l.filter}
           aria-pressed={!!filter.changed}
           onClick={() => toggle('changed')}
           data-home-entities-filter="changed"
@@ -746,14 +748,14 @@ function EntryRow({ ctx, row, ew }: { ctx: Ctx; row: EntityRow; ew: Words }) {
   const id = `entity-${row.entry}`;
   return (
     <div
-      className={x.row}
+      className={l.row}
       data-home-entities-row={row.entry}
       data-home-entities-row-stage={r.stage}
       data-home-entities-row-counts={r.counts ? 'yes' : 'no'}
     >
       <button
         type="button"
-        className={x.rowHead}
+        className={l.rowHead}
         aria-expanded={open}
         aria-controls={id}
         aria-label={`${r.name}, ${r.stageLabel}, ${open ? ew.row.hide : ew.row.details}`}
@@ -767,8 +769,8 @@ function EntryRow({ ctx, row, ew }: { ctx: Ctx; row: EntityRow; ew: Words }) {
         <Icon icon={open ? ChevronUp : ChevronDown} size={16} />
       </button>
       {open ? (
-        <div className={x.detail} id={id}>
-          <dl className={x.dl}>
+        <div className={l.detail} id={id}>
+          <dl className={l.dl}>
             <dt>{ew.stagesLegend}</dt>
             <dd>{r.stageLine}</dd>
             <dt>{ew.row.why}</dt>
@@ -793,7 +795,7 @@ function EntryRow({ ctx, row, ew }: { ctx: Ctx; row: EntityRow; ew: Words }) {
             <dd>
               <ul>
                 {r.needs.map((n) => (
-                  <li key={n.cls} className={n.done ? x.keeps : undefined} data-home-entities-need={n.cls}>
+                  <li key={n.cls} className={n.done ? l.keeps : undefined} data-home-entities-need={n.cls}>
                     {n.line}
                   </li>
                 ))}
@@ -842,7 +844,7 @@ function Detail({ ctx, entry, offline, ew }: { ctx: Ctx; entry: string; offline:
   if (offline && !d) return <p className={l.small}>{ew.detail.offline}</p>;
   if (detail.isError && !d)
     return (
-      <p className={cx(l.small, m.problem)} role="alert">
+      <p className={cx(l.small, l.problem)} role="alert">
         {detail.error instanceof HomeEntitiesRefused
           ? homeEntityRefusalText(detail.error.why, o)
           : ew.detail.failed}
@@ -968,7 +970,7 @@ function Changes({
       {base.state.status === 'preview' || base.state.status === 'confirming' ? (
         <Preview ctx={ctx} base={base} may={access.accept} ew={ew} />
       ) : (
-        <div className={x.cardFoot}>
+        <div className={l.cardFoot}>
           <span aria-live="polite">
             {choice.tooMany
               ? ew.baseline.tooMany
@@ -976,7 +978,7 @@ function Changes({
                 ? ew.baseline.picked(choice.picked, { count: String(choice.picked) })
                 : null}
           </span>
-          <span className={x.acts}>
+          <span className={l.acts}>
             {view.hasBaseline ? (
               <button
                 type="button"
@@ -1027,19 +1029,19 @@ function Preview({ ctx, base, may, ew }: { ctx: Ctx; base: Baseline; may: boolea
           <li key={line}>{line}</li>
         ))}
       </ul>
-      <p className={cx(l.small, v.whole ? undefined : m.problem)} data-home-entities-preview-whole={v.whole}>
+      <p className={cx(l.small, v.whole ? undefined : l.problem)} data-home-entities-preview-whole={v.whole}>
         {v.wholeLine}
       </p>
       {v.keeps ? <p className={l.small}>{v.keeps}</p> : null}
       {lapsed ? (
-        <p className={cx(m.rnote, m.rnoteWarn)} role="status" data-home-entities-lapsed={lapsed}>
+        <p className={cx(m.rnote, m.warn)} role="status" data-home-entities-lapsed={lapsed}>
           <Icon icon={TriangleAlert} size={15} />
           <span>{lapsed === 'expired' ? ew.baseline.expired : ew.refused.stale}</span>
         </p>
       ) : (
         <p className={l.small}>{v.holds}</p>
       )}
-      <div className={x.acts}>
+      <div className={l.acts}>
         <button type="button" className={cx(m.btn, m.sm)} onClick={base.cancel} disabled={base.sending}>
           {ew.baseline.cancel}
         </button>
@@ -1079,7 +1081,7 @@ function BaselineNote({ ctx, base, ew }: { ctx: Ctx; base: Baseline; ew: Words }
   }
   if (s.status === 'refused' || s.status === 'failed' || s.status === 'unknown')
     return (
-      <p className={cx(m.rnote, m.rnoteWarn, l.inset)} role="alert" data-home-entities-refused={s.status}>
+      <p className={cx(m.rnote, m.warn, l.inset)} role="alert" data-home-entities-refused={s.status}>
         <Icon icon={TriangleAlert} size={15} />
         <span>
           {s.status === 'refused'
@@ -1092,7 +1094,7 @@ function BaselineNote({ ctx, base, ew }: { ctx: Ctx; base: Baseline; ew: Words }
     );
   if (s.status === 'lost')
     return (
-      <div className={cx(m.rnote, m.rnoteWarn, l.inset)} role="alert" data-home-entities-lost="">
+      <div className={cx(m.rnote, m.warn, l.inset)} role="alert" data-home-entities-lost="">
         <Icon icon={TriangleAlert} size={15} />
         <span>{ew.baseline.lost}</span>
         <button

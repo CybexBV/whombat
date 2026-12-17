@@ -4,7 +4,7 @@
  * sends, with every automation that switches on with it; Switch on names what was seen, and Escape sends nothing. An
  * automation's page shows its approval in a card measured against the automations reference's cards
  * (docs/design-handoff/home-automations, which has no screen of its own for reviews); the editor shows what its draft
- * sends above Save; the switch-over says what Bring in left with Home Assistant. The switch, the sheet and its buttons
+ * sends above Save; Automations says what Bring in left with Home Assistant. The switch, the sheet and its buttons
  * work from the keyboard alone, and nothing is wider than the window. Each screen is also written to
  * `tmp/visual/home-operations/` to look at.
  *
@@ -184,7 +184,11 @@ for (const theme of THEMES) {
       context,
     }) => {
       await openOwner(page, '/automations', theme, lang);
-      const { rule } = await anOffSwitch(page);
+      // A flow has its own editor. Follow a rule that offers the ordinary step editor.
+      const edit = page.locator('[data-home-rule-on="false"] [data-home-rule-edit]').first();
+      await expect(edit).toBeVisible();
+      const rule = await edit.getAttribute('data-home-rule-edit');
+      if (!rule) throw new Error('Missing rule on the edit link');
       const reference = await context.newPage();
       await openMock(reference, theme);
       await openOwner(page, `/automations/${encodeURIComponent(rule)}`, theme, lang);
@@ -216,10 +220,9 @@ for (const theme of THEMES) {
       await shot(page, `editor-${theme}-${lang}`, '[data-home-draft-operations]');
     });
 
-    test(`the switch-over says what Bring in left with Home Assistant (${theme}, ${lang})`, async ({
-      page,
-    }) => {
-      await openOwner(page, '/automations/switch-over', theme, lang);
+    test(`Automations says what Bring in left with Home Assistant (${theme}, ${lang})`, async ({ page }) => {
+      await openOwner(page, '/automations', theme, lang);
+      await page.getByRole('button', { name: wordsOf(lang).gaps.title }).click();
       const gaps = page.locator('[data-home-import-gaps]');
       await gaps.waitFor();
       await expect(gaps).not.toHaveAttribute('data-home-import-gaps', 'failed');

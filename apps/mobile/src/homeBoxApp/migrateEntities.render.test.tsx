@@ -7,7 +7,12 @@
  * with its decimal comma.
  */
 import { QueryClientProvider } from '@tanstack/react-query';
-import { type HomeAppApi, homeEntitiesWords, homeMigrateWords } from '@whombat/client/home-box-app';
+import {
+  type HomeAppApi,
+  homeEntitiesWords,
+  homeMoveWords,
+  type Migration,
+} from '@whombat/client/home-box-app';
 import { makeHomeBoxQueryClient } from '@whombat/client/home-box-app/react';
 import type { ReactNode } from 'react';
 import { act } from 'react-test-renderer';
@@ -17,7 +22,7 @@ import { renderOnPhone } from '../test/render';
 import { ThemeProvider, useTheme } from '../theme/theme';
 import type { HomeBoxHere } from './here';
 import { EntitiesBody, entitiesOffered } from './MigrateEntities';
-import type { MoveCtx } from './migrateFrame';
+import type { MoveCtx } from './moveParts';
 
 vi.mock('@react-navigation/native', () => ({ useIsFocused: () => true }));
 vi.mock('../ui/haptics', () => ({ haptic: vi.fn() }));
@@ -53,6 +58,17 @@ const NW = homeEntitiesWords('nl');
 type Drawn = Awaited<ReturnType<typeof renderOnPhone>>;
 type Theme = 'light' | 'dark';
 type Version = NonNullable<HomeBoxHere['version']>;
+
+/** Where the move stands is the page's: the bodies read only the Home box and the options. */
+const MOVE: Migration = {
+  state: 'shadow',
+  step: null,
+  started: null,
+  homeAssistant: null,
+  shadow: null,
+  takeOver: null,
+  done: null,
+};
 
 /* Elm Court: 20 entries in its second fixed list, 4 on Home alone (20.00 %), 19 needed. */
 
@@ -467,9 +483,14 @@ function ctxOf(
     here,
     home: 'Elm Court',
     o: { locale, timeZone: 'Europe/Amsterdam' },
-    w: homeMigrateWords(locale),
-    back: 'Home',
-    leave: () => {},
+    w: homeMoveWords(locale),
+    m: MOVE,
+    owner: 'Mara Okafor',
+    role: role === 'owner' ? 'owner' : 'admin',
+    go: () => {},
+    later: () => {},
+    from: 'Home',
+    fail: () => {},
   };
 }
 

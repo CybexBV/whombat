@@ -39,7 +39,7 @@ export const HOME_LEDGER_WORDS = treeCatalogs(
       met: 'Target met',
       metLine: 'Enough automations run on Home alone and every essential task passed.',
       notMet: 'Not there yet',
-      baseline: 'Fixed list, version {version}, since {when}',
+      baseline: 'Fixed list, version {version}, made {when}',
       earlier: 'The list before (version {version}, fixed {when})',
       earlierLine: '{independent} of {total} on Home alone · {essentials}',
       earlierFailed: {
@@ -438,7 +438,7 @@ export const HOME_LEDGER_WORDS = treeCatalogs(
       met: 'Doel gehaald',
       metLine: 'Genoeg automatiseringen draaien alleen op Thuis en elke onmisbare taak is geslaagd.',
       notMet: 'Nog niet zo ver',
-      baseline: 'Vaste lijst, versie {version}, sinds {when}',
+      baseline: 'Vaste lijst, versie {version}, gemaakt {when}',
       earlier: 'De lijst ervoor (versie {version}, vastgelegd {when})',
       earlierLine: '{independent} van {total} alleen op Thuis · {essentials}',
       earlierFailed: {

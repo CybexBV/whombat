@@ -1,8 +1,8 @@
 /**
  * Whombat Home's automations and scenes as the apps show them (Home API 2.1; the design in
  * `docs/design-handoff/home-automations/`): a rule's row with its sentence, its last run and why, where it stands with
- * Home Assistant and what keeps it from working; the Automations tab's groups and counts; the switch-over page; a
- * rule's page; and the line under a room's scene buttons. Pure: the web, the phone and the screens read the same
+ * Home Assistant and what keeps it from working; the Automations tab's groups and counts, and its line of the move
+ * while Home Assistant still runs some; a rule's page; and the line under a room's scene buttons. Pure: the web, the phone and the screens read the same
  * words. Inside, an automation is a rule; people only read “automation”.
  */
 import { formatLocaleList, formatLocaleOf } from '@whombat/core/i18n';
@@ -26,6 +26,7 @@ import {
 import { clientTree } from '../i18n/catalog';
 import { HOME_BOX_WORDS } from '../i18n/messages/homeBox';
 import { HOME_RULES_WORDS } from '../i18n/messages/homeBoxRules';
+import { HOME_MOVE_WORDS } from '../i18n/messages/homeMove';
 import { formatHomeNumber, formatHomeReading } from './format';
 import { homeInSeason, homeMonthAt, homeMonths, homeWholeDay } from './lightSteps';
 import { type HomeViewOptions, homeClock, homeDayKey } from './when';
@@ -630,7 +631,7 @@ export function homeRuleProblemNote(
   }
 }
 
-/** Whether a rule needs a look on the switch-over: Home handed it back and Home Assistant hasn't taken it yet. */
+/** Whether a rule needs a look: Home handed it back and Home Assistant hasn't taken it yet. */
 export function homeRuleNeedsLook(row: Pick<RuleRow, 'problem'>): boolean {
   return row.problem?.problem === 'counterpart';
 }
@@ -752,169 +753,72 @@ export function homeRulesClosing(
   return `${w.closing} ${w.closingEditor}`;
 }
 
-/* The switch-over ------------------------------------------------------------------------------------------------ */
+/* Where the automations Home brought in stand -------------------------------------------------------------------- */
 
-export type HomeSwitchOverSection = 'look' | 'still' | 'taken' | 'both';
+/**
+ * Where a Home Assistant automation Home brought in stands: Home runs it, it needs a look, Home Assistant still runs
+ * it, or neither does.
+ */
+export type HomeRulesStand = 'taken' | 'look' | 'still' | 'both';
 
-export interface HomeSwitchOverRow {
-  /** One per Home Assistant counterpart. */
-  entity: string;
-  name: string;
-  /** Where it stands there, in a few words. */
-  state: string;
-  section: HomeSwitchOverSection;
-  rule: RuleRow;
-  /** What its button does: switch the automation on (Take over, Switch on) or off (Hand back); none in Needs a look. */
-  action: { label: string; on: boolean } | null;
-}
-
-/** A section's rows of one room: the whole home, several rooms, or one room, as the Automations tab groups them. */
-export interface HomeSwitchOverGroup {
-  key: string;
-  title: string;
-  rows: HomeSwitchOverRow[];
-}
-
-export interface HomeSwitchOverView {
-  /** How many counterparts Home brought in, and how many Home runs. */
-  total: number;
-  counts: Record<HomeSwitchOverSection, number>;
-  sections: {
-    section: HomeSwitchOverSection;
-    title: string;
-    sub: string;
-    rows: HomeSwitchOverRow[];
-    groups: HomeSwitchOverGroup[];
-  }[];
-  /** The bar's figures as its label. */
-  barLabel: string;
-}
-
-function sectionOf(row: RuleRow, state: 'on' | 'off' | 'unknown'): HomeSwitchOverSection {
+function standOf(row: RuleRow, state: 'on' | 'off' | 'unknown'): HomeRulesStand {
   if (homeRuleNeedsLook(row)) return 'look';
   if (row.on) return state === 'on' ? 'still' : 'taken';
   return state === 'off' ? 'both' : 'still';
 }
 
-/**
- * A section's rows by room, as the Automations tab groups automations: Whole home, Several rooms, then each room in
- * Rooms' order.
- */
-function switchOverGroups(
-  rows: readonly HomeSwitchOverRow[],
-  o: HomeRulesOptions & { roomOrder?: readonly string[] },
-): HomeSwitchOverGroup[] {
-  const w = homeRulesWords(o.locale).tab;
-  const names = o.names ?? NO_RULE_NAMES;
-  const order = o.roomOrder ?? [];
-  const groups: HomeSwitchOverGroup[] = [];
-  const home = rows.filter((r) => r.rule.rooms.length === 0);
-  if (home.length) groups.push({ key: 'home', title: w.wholeHome, rows: home });
-  const several = rows.filter((r) => r.rule.rooms.length > 1);
-  if (several.length) groups.push({ key: 'several', title: w.severalRooms, rows: several });
-  const single = rows.filter((r) => r.rule.rooms.length === 1);
-  const roomIds = [...new Set(single.map((r) => r.rule.rooms[0] as string))].sort((a, b) => {
-    const ia = order.indexOf(a);
-    const ib = order.indexOf(b);
-    return (ia < 0 ? 1e6 : ia) - (ib < 0 ? 1e6 : ib) || a.localeCompare(b);
-  });
-  for (const room of roomIds)
-    groups.push({
-      key: room,
-      title: names.room(room) ?? room,
-      rows: single.filter((r) => r.rule.rooms[0] === room),
-    });
-  return groups;
+/** How many Home Assistant automations Home brought in (one per counterpart), and where they stand. */
+export function homeRulesStanding(rules: readonly RuleRow[]): {
+  total: number;
+  counts: Record<HomeRulesStand, number>;
+} {
+  const counts: Record<HomeRulesStand, number> = { taken: 0, look: 0, still: 0, both: 0 };
+  let total = 0;
+  for (const rule of rules)
+    for (const c of rule.takesOver) {
+      counts[standOf(rule, c.state)] += 1;
+      total += 1;
+    }
+  return { total, counts };
+}
+
+export interface HomeRulesMoveLineView {
+  /** The move's own name: Migrate from Home Assistant. */
+  title: string;
+  line: string;
+  /** “1 needs a look.”; null when none does. */
+  look: string | null;
+  counts: Record<HomeRulesStand, number>;
+  /** The bar's figures as its label. */
+  barLabel: string;
+  /** Open, into the move; null for a member, whose move it isn't. */
+  open: string | null;
 }
 
 /**
- * The switch-over page, from the rules list alone: one row per Home Assistant automation Home brought in, each section
- * grouped by room.
+ * The Automations tab's line of the move while Home Assistant still runs an automation Home brought in, or one needs
+ * a look; null once neither. Open goes to the move, which takes everything over in its order.
  */
-export function homeSwitchOverView(
+export function homeRulesMoveLine(
   rules: readonly RuleRow[],
-  o: HomeRulesOptions & { role?: HomeRole | null; roomOrder?: readonly string[] } = {},
-): HomeSwitchOverView {
-  const w = homeRulesWords(o.locale).switchOver;
-  const may = homeRulesMayChange(o.role);
-  const rows: HomeSwitchOverRow[] = [];
-  for (const rule of rules)
-    for (const c of rule.takesOver) {
-      const section = sectionOf(rule, c.state);
-      const state =
-        c.state === 'unknown'
-          ? w.unknownThere
-          : c.state === 'on'
-            ? w.onThere
-            : section === 'both'
-              ? w.offToo
-              : c.switched?.to === 'off'
-                ? fill(w.offSince, { day: dayText(c.switched.at, o), name: whoName(c.switched.by, o) })
-                : w.offThere;
-      const action: HomeSwitchOverRow['action'] =
-        !may || section === 'look'
-          ? null
-          : section === 'still'
-            ? rule.on
-              ? null
-              : { label: w.switchOver, on: true }
-            : section === 'taken'
-              ? { label: w.handBack, on: false }
-              : { label: w.switchOn, on: true };
-      rows.push({ entity: c.entity, name: c.name, state, section, rule, action });
-    }
-  const counts = { look: 0, still: 0, taken: 0, both: 0 } as Record<HomeSwitchOverSection, number>;
-  for (const r of rows) counts[r.section] += 1;
-  const byName = (a: HomeSwitchOverRow, b: HomeSwitchOverRow) =>
-    a.name.localeCompare(b.name, formatLocaleOf(o.locale));
-  const titles: Record<HomeSwitchOverSection, [string, string]> = {
-    look: [w.look, w.lookSub],
-    still: [w.still, may ? w.stillSub : w.stillSubMember],
-    taken: [w.taken, w.takenSub],
-    both: [w.both, w.bothSub],
-  };
-  const sections = (['look', 'still', 'taken', 'both'] as const)
-    .map((section) => {
-      const these = rows.filter((r) => r.section === section).sort(byName);
-      return {
-        section,
-        title: titles[section][0],
-        sub: titles[section][1],
-        rows: these,
-        groups: switchOverGroups(these, o),
-      };
-    })
-    .filter((s) => s.rows.length > 0);
+  o: HomeViewOptions & { role?: HomeRole | null } = {},
+): HomeRulesMoveLineView | null {
+  const { total, counts } = homeRulesStanding(rules);
+  if (total === 0 || (counts.still === 0 && counts.look === 0)) return null;
+  const w = homeRulesWords(o.locale).card;
+  const move = clientTree(o.locale, HOME_MOVE_WORDS);
   return {
-    total: rows.length,
+    title: move.kick,
+    line: w.line(total, { taken: String(counts.taken), still: String(counts.still) }),
+    look: counts.look ? w.look(counts.look) : null,
     counts,
-    sections,
     barLabel: fill(w.barLabel, {
       taken: String(counts.taken),
       look: String(counts.look),
       still: String(counts.still),
       both: String(counts.both),
     }),
-  };
-}
-
-export interface HomeSwitchOverCardView {
-  line: string;
-  /** “1 needs a look.”; null when none does. */
-  look: string | null;
-}
-
-/** The tab's card while Home Assistant still runs something Home brought in, or one needs a look; null once neither. */
-export function homeSwitchOverCard(
-  rules: readonly RuleRow[],
-  o: HomeViewOptions = {},
-): HomeSwitchOverCardView | null {
-  const view = homeSwitchOverView(rules, { ...o, role: 'owner' });
-  if (view.total === 0 || (view.counts.still === 0 && view.counts.look === 0)) return null;
-  const w = homeRulesWords(o.locale).card;
-  return {
-    line: w.line(view.total, { taken: String(view.counts.taken), still: String(view.counts.still) }),
-    look: view.counts.look ? w.look(view.counts.look) : null,
+    open: homeRulesMayChange(o.role) ? move.open : null,
   };
 }
 

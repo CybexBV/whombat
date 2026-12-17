@@ -38,8 +38,7 @@ import { useTheme } from '../theme/theme';
 import { tint } from '../ui/glanceColors';
 import { ChevronDown, ChevronUp, History, Wrench } from '../ui/icons';
 import { Button } from '../ui/primitives';
-import type { MoveCtx } from './migrateFrame';
-import { MoveChip } from './migrateParts';
+import { MoveChip, type MoveCtx } from './moveParts';
 
 function versionOf(ctx: MoveCtx) {
   const s = ctx.here.state;

@@ -3,14 +3,16 @@
  * that answers `migration.maintenance` and its confirmation for a made-up home, Birch Row: an older Home box and a
  * member are never asked; an admin and a Whombat's relay read every job but confirm none; the owner at home confirms
  * once at the revision read; a lost answer reads the review again and sends nothing again; a job off in Home Assistant
- * is still accounted for and each step says why; and where the move stands opens on the review. Dutch too.
+ * is still accounted for and each step says why. Dutch too. Its tab on What still needs Home Assistant is
+ * `homeMove.render.test.tsx`'s.
  */
 import { QueryClientProvider } from '@tanstack/react-query';
 import {
   fillWords,
   type HomeAppApi,
   homeMaintenanceReviewWords,
-  homeMigrateWords,
+  homeMoveWords,
+  type Migration,
 } from '@whombat/client/home-box-app';
 import { makeHomeBoxQueryClient } from '@whombat/client/home-box-app/react';
 import type { ReactNode } from 'react';
@@ -21,8 +23,7 @@ import { renderOnPhone } from '../test/render';
 import { ThemeProvider, useTheme } from '../theme/theme';
 import type { HomeBoxHere } from './here';
 import { MaintenanceBody, maintenanceOffered } from './MigrateMaintenance';
-import { StatusScreen } from './MigrateStatus';
-import type { MoveCtx } from './migrateFrame';
+import type { MoveCtx } from './moveParts';
 
 vi.mock('@react-navigation/native', () => ({ useIsFocused: () => true }));
 vi.mock('../ui/haptics', () => ({ haptic: vi.fn() }));
@@ -58,6 +59,17 @@ const NW = homeMaintenanceReviewWords('nl');
 type Drawn = Awaited<ReturnType<typeof renderOnPhone>>;
 type Theme = 'light' | 'dark';
 type Version = NonNullable<HomeBoxHere['version']>;
+
+/** Where the move stands is the page's: the bodies read only the Home box and the options. */
+const MOVE: Migration = {
+  state: 'shadow',
+  step: null,
+  started: null,
+  homeAssistant: null,
+  shadow: null,
+  takeOver: null,
+  done: null,
+};
 
 /* Birch Row: 12 automations and scripts brought in, 3 of them maintenance. */
 
@@ -207,9 +219,14 @@ function ctxOf(
     here,
     home: 'Birch Row',
     o: { locale, timeZone: 'Europe/Amsterdam' },
-    w: homeMigrateWords(locale),
-    back: 'Home',
-    leave: () => {},
+    w: homeMoveWords(locale),
+    m: MOVE,
+    owner: 'Mara Okafor',
+    role: role === 'owner' ? 'owner' : 'admin',
+    go: () => {},
+    later: () => {},
+    from: 'Home',
+    fail: () => {},
   };
 }
 
@@ -370,22 +387,7 @@ describe.each<Theme>(['light', 'dark'])('the maintenance review on the phone, %s
   });
 });
 
-describe('where the move stands, and in Dutch', () => {
-  it('opens on the maintenance jobs', async () => {
-    const { app } = homeBox();
-    const screen = await draw(
-      'light',
-      <StatusScreen ctx={ctxOf(app)} backLabel="Home" onBack={() => {}} onAction={() => {}} maintenance />,
-    );
-    try {
-      await ready(screen);
-      const pill = roles(screen, 'radio').find((n) => n.props.testID === 'home-move-in-view-maintenance');
-      expect(pill?.props.accessibilityState?.checked).toBe(true);
-    } finally {
-      await screen.unmount();
-    }
-  });
-
+describe('the maintenance review in Dutch', () => {
   it('reads in Dutch', async () => {
     const { app } = homeBox();
     const screen = await draw('light', <MaintenanceBody ctx={ctxOf(app, { locale: 'nl' })} />);

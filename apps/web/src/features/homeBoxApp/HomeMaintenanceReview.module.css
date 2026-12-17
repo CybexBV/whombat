@@ -1,7 +1,7 @@
 /*
- * The maintenance review on the web (Home API 2.35), inside where the move stands: cards of rows in the move's own
- * language (HomeMigrate.module.css), a job's steps folded behind Steps. Nothing red: what waits for the owner is
- * warn-text, what was confirmed ok-text. Tokens only.
+ * The maintenance review on the web (Home API 2.35), a tab of What still needs Home Assistant: cards of rows in the
+ * move's own language (HomeMigrate.module.css), a job's steps folded behind Steps. Nothing red: what waits for the
+ * owner is warn-text, what was confirmed ok-text. Tokens only.
  */
 
 .title {

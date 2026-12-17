@@ -885,7 +885,7 @@ function NextStep({
       return (
         <Link
           to={`${card.base}/migrate` as never}
-          search={{ bring: true } as never}
+          search={{ step: 'bring_in' } as never}
           className={cls}
           data-home-group-next={n.action}
         >

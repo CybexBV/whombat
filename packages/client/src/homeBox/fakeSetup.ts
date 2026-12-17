@@ -342,6 +342,31 @@ export function buildFakeImportPreview(
     ],
     adds: setup.broughtIn ? 0 : example.adds,
   } as unknown as ImportPreview;
+  // A connected home and its configuration folder describe the same inventory that Connect found.
+  // A separate repository or uploaded archive keeps its own example above.
+  if (from.kind === 'home_assistant') {
+    const makers = new Map<string, ImportPreview['makers'][number]>();
+    for (const d of home.devices) {
+      const row: ImportPreview['makers'][number] = makers.get(d.maker) ?? {
+        maker: d.maker,
+        devices: 0,
+        values: 0,
+        kinds: [],
+      };
+      row.devices++;
+      row.values += d.values.length;
+      const kind = row.kinds.find((k) => k.kind === d.kind);
+      if (kind) kind.count++;
+      else row.kinds.push({ kind: d.kind, count: 1 });
+      makers.set(d.maker, row);
+    }
+    preview.makers = [...makers.values()];
+    preview.devices = home.devices.length;
+    preview.values = preview.makers.reduce((sum, maker) => sum + maker.values, 0);
+    preview.rooms = home.rooms.length;
+    preview.floors = home.floors.length;
+    preview.adds = setup.broughtIn ? 0 : preview.devices;
+  }
   setup.previews.set(preview.preview, preview);
   return preview;
 }

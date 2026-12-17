@@ -2,12 +2,12 @@
  * Home (docs/decisions/home.md; Whombat Home's design reference): the home as the Home box reads it, for everyone on
  * this Whombat while a Home box is paired. Rooms (five tiles, each floor's rooms as cards, the devices without a room),
  * Devices (filters by maker and what differs, a table), Energy (the Victron GX, the car charger, the Shellys) and
- * Compare (the week against Home Assistant, an earlier day's report, the shadow week), then a room's page and a
- * device's, and for owners Bring in from Home Assistant and Set up Compare. From Home API 1.2, while the Home box
+ * Compare (the week against Home Assistant, an earlier day's report; not from Home API 2.23), then a room's page and
+ * a device's, and for owners Set up Compare (Bring in is a step of Migrate from Home Assistant). From Home API 1.2, while the Home box
  * switches, a room's rows, a device's page and Energy carry controls (docs/design-handoff/home-controls/), and while an
  * owner has paused control every page starts with a card that says so. A Home box at 1.1 only watches: no controls and
  * the old words. A shared Home box at Home API 2.1 runs automations and scenes by itself: an Automations tab, an
- * automation's page, the switch-over from Home Assistant and scene buttons (docs/design-handoff/home-automations/). From
+ * automation's page and scene buttons (docs/design-handoff/home-automations/). From
  * Home API 2.13 its start is Home, beside Routines and Activity, with Rooms at its own address and the house's part of
  * Energy above the Energy tab (docs/design-handoff/home-everywhere/). Every answer is the Home request's (`homeBox.call`), kept only in memory; the live message
  * (`homeBox.message`) changes a value on screen the moment it arrives, and unpairing takes the place and all it read
@@ -21,7 +21,6 @@ import {
   homeBoxWords,
   homeHeaderView,
   homePauseCardView,
-  homeSetupWords,
   homeSince,
   homeTabsView,
   type Overview,
@@ -33,6 +32,7 @@ import {
   homeDashboardWords,
   homeDiscoverySpoken,
   homeHouseholdWords,
+  homeMoveSpoken,
   homePowers,
   homeQuickWords,
   householdSpoken,
@@ -46,11 +46,10 @@ import { Icon } from '../../components/Icon';
 import { useWebI18n } from '../../i18n/provider';
 import { useLocaleWords } from '../../i18n/words';
 import { useHomeApi, useHomeBase, useHomeBoxHere } from '../homeBoxApp/context';
-import { HomeMigrateCard, HomeMigrateShadowLine } from '../homeBoxApp/HomeMigrateParts';
+import { HomeMigrateCard } from '../homeBoxApp/HomeMigrateParts';
 import { HomeDashboardStart, useDashboardsHere } from '../homeDashboards/HomeDashboard';
 import { EverydayOffline } from './EverydayOffline';
 import { EverydaySetupCard } from './EverydaySetup';
-import { BringInPage } from './HomeBringIn';
 import { CompareTab } from './HomeCompare';
 import { CompareSetupPage } from './HomeCompareSetup';
 import { DevicePageView, DevicesTab } from './HomeDevices';
@@ -60,7 +59,7 @@ import { HomeModes } from './HomeModes';
 import { useHomeQuickHere } from './HomeQuick';
 import { RoomPageView, RoomsTab } from './HomeRooms';
 import { RuleEditorPage } from './HomeRuleEditor';
-import { AutomationsTab, HomeRulesProvider, RulePage, SwitchOverPage, useHomeRulesSpoken } from './HomeRules';
+import { AutomationsTab, HomeRulesProvider, RulePage, useHomeRulesSpoken } from './HomeRules';
 import styles from './HomeSection.module.css';
 import { HouseholdActivity } from './HouseholdActivity';
 import { HouseholdEnergy } from './HouseholdEnergy';
@@ -237,7 +236,6 @@ function Paired({
     );
   else if (view.kind === 'device')
     page = <DevicePageView device={view.device} box={box} o={o} w={w} banner={banner} />;
-  else if (view.kind === 'bringIn') page = <BringInPage owner={owner} o={o} w={w} banner={banner} />;
   else if (view.kind === 'discover') page = <DiscoveryPage owner={owner} o={o} w={w} banner={banner} />;
   else if (view.kind === 'compareSetup')
     page = <CompareSetupPage owner={owner} o={o} w={w} banner={banner} />;
@@ -245,7 +243,6 @@ function Paired({
     page = spoken ? <RulePage rule={view.rule} w={w} banner={banner} /> : <ToStart />;
   else if (view.kind === 'ruleEdit')
     page = spoken ? <RuleEditorPage rule={view.rule} w={w} banner={banner} /> : <ToStart />;
-  else if (view.kind === 'switchOver') page = spoken ? <SwitchOverPage w={w} banner={banner} /> : <ToStart />;
   else if (view.kind === 'household')
     page = !household ? (
       <ToStart />
@@ -262,6 +259,8 @@ function Paired({
   else if (view.tab === 'rooms' && !household) page = <ToStart />;
   else if (view.tab === 'energy' && household)
     page = <HouseholdEnergy o={o} existing={<EnergyTab o={o} w={w} />} fallback={tabPage('energy')} />;
+  // From Home API 2.23 the move has no Compare: Home only reads until Take over.
+  else if (view.tab === 'compare' && here && homeMoveSpoken(here.version)) page = <ToStart />;
   else page = tabPage(view.tab);
 
   /** A tab's page; `start`: it stands for the Home box's start, so its title stays the home's. */
@@ -292,10 +291,7 @@ function Paired({
                 onRetry={() => void overview.refetch()}
               />
             ) : overview.data ? (
-              <>
-                <RoomsTab overview={overview.data} o={o} />
-                <HomeMigrateShadowLine overview={move} />
-              </>
+              <RoomsTab overview={overview.data} o={o} />
             ) : null
           ) : tab === 'devices' ? (
             <DevicesTab
@@ -366,12 +362,13 @@ function HomeHead({
   const navigate = useNavigate();
   const menu = useRowMenu();
   const base = useHomeBase();
-  const setup = useLocaleWords(homeSetupWords);
   const dashWords = useLocaleWords(homeDashboardWords);
   // From Home API 2.14, Manage dashboards: the way into them for someone without a start dashboard.
   const dashboards = useDashboardsHere() !== null;
   const head = homeHeaderView(box, overview, o);
-  const tabs = homeTabsView(overview, { ...o, rules });
+  const here = useHomeBoxHere();
+  const compare = !here || !homeMoveSpoken(here.version);
+  const tabs = homeTabsView(overview, { ...o, rules }).filter((t) => compare || t.id !== 'compare');
   const quick = useHomeQuickHere();
   const quickWords = useLocaleWords(homeQuickWords);
   return (
@@ -411,10 +408,6 @@ function HomeHead({
                             },
                           ]
                         : []),
-                      {
-                        label: setup.bringIn.menu,
-                        onSelect: () => void navigate({ to: `${base}/bring-in` } as never),
-                      },
                       {
                         label: w.section.settingsLink,
                         onSelect: () => void navigate({ to: `${base}/settings` } as never),

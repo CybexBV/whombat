@@ -45,6 +45,7 @@ import { useEffect, useId, useMemo, useState } from 'react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { Tabs } from '../../components/Tabs';
+import x from './HomeChannelRows.module.css';
 import c from './HomeChannelSetup.module.css';
 import {
   AccessNote,
@@ -60,7 +61,6 @@ import {
 } from './HomeChannelSetupBits';
 import m from './HomeMigrate.module.css';
 import { Chip } from './HomeMigrateBits';
-import x from './HomeMoveIn.module.css';
 
 type Section = 'found' | 'added' | 'connections';
 type Access = Shown<PushSummary>;
@@ -408,7 +408,7 @@ function Found({
               data-home-push-candidate={cand.candidate}
               data-home-push-candidate-status={cand.status}
             >
-              <div className={cx(m.lr, m.lrFirst)}>
+              <div className={cx(m.lr, m.first)}>
                 <span className={m.tx}>
                   <b>{v.name}</b>
                   <small>
@@ -599,7 +599,7 @@ function EndpointRow({
       {open ? (
         <div className={x.detail} id={id}>
           {v.repair ? (
-            <p className={cx(m.rnote, v.stopped ? m.rnoteWarn : undefined)} data-home-push-repair={e.status}>
+            <p className={cx(m.rnote, v.stopped ? m.warn : undefined)} data-home-push-repair={e.status}>
               <span>{v.repair}</span>
             </p>
           ) : null}
@@ -775,7 +775,7 @@ function NodeRow({
             </label>
             <select
               id={pickId}
-              className={m.select}
+              className={x.select}
               value={chosen}
               onChange={(e) => setKey(e.target.value)}
               data-home-push-key-pick={node.node}
