@@ -86,10 +86,14 @@ export const HOME_MEDIA_SCENE_WORDS = treeCatalogs(
     },
     line: {
       partly: '{scene} is partly set: {players} didn’t go.',
+      partlyNoNames: '{scene} is partly set: some player steps didn’t go.',
       notSet: '{scene} isn’t set: none of its steps went.',
       unsure: '{scene} is partly set: {players} may have acted. Check before you press again.',
+      unsureNoNames: '{scene} is partly set: some player steps may have acted. Check before you press again.',
       alsoNot: '{players} didn’t go.',
+      alsoNotNoNames: 'Some player steps didn’t go.',
       alsoUnsure: '{players} may have acted. Check before you press again.',
+      alsoUnsureNoNames: 'Some player steps may have acted. Check before you press again.',
       waits: 'Its player steps wait for an owner’s or admin’s approval.',
       asked: 'Those steps ask you first.',
       offline: 'Not connected.',
@@ -177,11 +181,17 @@ export const HOME_MEDIA_SCENE_WORDS = treeCatalogs(
     },
     line: {
       partly: '{scene} staat deels klaar. Niet gelukt op {players}.',
+      partlyNoNames: '{scene} staat deels klaar. Niet alle spelerstappen zijn gelukt.',
       notSet: '{scene} staat niet klaar: geen van de stappen is gelukt.',
       unsure:
         '{scene} staat deels klaar. Mogelijk al uitgevoerd op {players}. Kijk eerst voor je opnieuw drukt.',
+      unsureNoNames:
+        '{scene} staat deels klaar. Sommige spelerstappen zijn mogelijk al uitgevoerd. Kijk eerst voor je opnieuw drukt.',
       alsoNot: 'Niet gelukt op {players}.',
+      alsoNotNoNames: 'Niet alle spelerstappen zijn gelukt.',
       alsoUnsure: 'Mogelijk al uitgevoerd op {players}. Kijk eerst voor je opnieuw drukt.',
+      alsoUnsureNoNames:
+        'Sommige spelerstappen zijn mogelijk al uitgevoerd. Kijk eerst voor je opnieuw drukt.',
       waits: 'De spelerstappen wachten op toestemming van een eigenaar of beheerder.',
       asked: 'Die stappen vragen het je eerst.',
       offline: 'Niet verbonden.',

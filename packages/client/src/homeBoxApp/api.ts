@@ -138,7 +138,7 @@ export function homeAppError(error: unknown): HomeError | null {
   return null;
 }
 
-/** Who may do a thing, as the refusal names them: “Only the owner can do this.” */
+/** Who may do a thing, in a few words: “the owner”, “admins and the owner”. */
 export function homeRoleThe(role: HomeRole, locale?: string | null): string {
   return homeBoxAppWords(locale).roles.the[role];
 }
@@ -191,7 +191,8 @@ export function homeAppErrorText(
     case 'only_owner':
       return w.onlyOwner;
     case 'not_allowed':
-      return fillWords(w.notAllowed, { role: homeRoleThe(e.need, options.locale) });
+      // One sentence per role, so the verb agrees with who may: in Dutch “de eigenaar kan”, “beheerders … kunnen”.
+      return w.notAllowed[e.need] ?? w.failed;
     case 'job_off':
       return w.jobOff;
     case 'not_linked':

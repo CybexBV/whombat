@@ -524,9 +524,9 @@ export function homeWidgetDoneText(
 /**
  * A scene is set only when the Home box said so. Anything else says it went partly or not at all, in the words a
  * scene's press uses in the app but without names: the line is a passing toast, and the widget knows no device or
- * player by name (a key is no name). Of the reasons a step didn't go it says only what the person can act on: the
- * widget never says yes, so steps that ask first don't run from it, and steps waiting for approval wait. A step that
- * may have acted says to check before pressing again.
+ * player by name (a key is no name). What its values did comes first, then its player steps. Of the reasons a step
+ * didn't go it says only what the person can act on: the widget never says yes, so steps that ask first don't run from
+ * it, and steps waiting for approval wait. A step that may have acted says to check before pressing again.
  */
 function homeWidgetSceneText(scene: string, answer: HomeWidgetAnswer | null, locale?: string | null): string {
   const { t } = mobileTranslator(locale);
@@ -538,36 +538,41 @@ function homeWidgetSceneText(scene: string, answer: HomeWidgetAnswer | null, loc
   const media = Array.isArray(answer?.media) ? answer.media : [];
   const missed = homeSceneMediaMissed(media);
   const valuesNot = values.some((v) => v.outcome === 'refused');
-  const stepsNot = missed.notDone.length > 0;
   const late = values.some((v) => v.outcome === 'not_confirmed');
+  const stepsNot = missed.notDone.length > 0;
   const unsure = missed.unsure.length > 0;
+  const stepsWent = media.some((m) => m.status === 'confirmed' || m.status === 'sent');
   const nothingWent =
-    values.length + media.length > 0 &&
-    values.every((v) => v.outcome === 'refused') &&
-    media.every((m) => m.status === 'refused' || (m.status === 'failed' && !m.uncertain));
-  const some = words.someOfIt;
-  let head: string;
-  if (nothingWent) head = fillWords(values.length ? words.notSetNoNames : line.notSet, { scene });
-  else if ((valuesNot || stepsNot) && late) head = fillWords(words.partlyBothNoNames, { scene });
-  else if (valuesNot) head = fillWords(words.partlyNotSetNoNames, { scene });
-  else if (stepsNot) head = fillWords(line.partly, { scene, players: some });
-  else if (unsure && !late) head = fillWords(line.unsure, { scene, players: some });
-  // Late, or partly without saying what: never “set”.
-  else head = fillWords(words.partlyNoNames, { scene });
-  const toldUnsure = unsure && (valuesNot || stepsNot || late);
+    values.length + media.length > 0 && values.every((v) => v.outcome === 'refused') && !stepsWent && !unsure;
   const reason =
     stepsNot && missed.shared === 'needs_confirm'
       ? t('homeWidget.done.asks')
       : stepsNot && missed.shared === 'no_grant'
         ? line.waits
         : null;
-  return [head, toldUnsure ? fillWords(line.alsoUnsure, { players: capital(some) }) : null, reason]
-    .filter((part): part is string => !!part)
-    .join(' ');
+  const say = (text: string) => fillWords(text, { scene });
+  const alsoUnsure = unsure ? line.alsoUnsureNoNames : null;
+  let parts: (string | null)[];
+  if (nothingWent) parts = [say(values.length ? words.notSetNoNames : line.notSet), reason];
+  else if (valuesNot || late)
+    parts = [
+      say(
+        valuesNot && late
+          ? words.partlyBothNoNames
+          : valuesNot
+            ? words.partlyNotSetNoNames
+            : words.partlyNoNames,
+      ),
+      stepsNot ? line.alsoNotNoNames : null,
+      reason,
+      alsoUnsure,
+    ];
+  else if (stepsNot) parts = [say(line.partlyNoNames), reason, alsoUnsure];
+  else if (unsure) parts = [say(line.unsureNoNames)];
+  // Partly without saying what: never “set”.
+  else parts = [say(words.partlyNoNames)];
+  return parts.filter((part): part is string => !!part).join(' ');
 }
-
-/** A sentence's first letter, made a capital. */
-const capital = (text: string) => text.charAt(0).toLocaleUpperCase() + text.slice(1);
 
 /**
  * The favourites with the readings a `values` live message brought; the same array when none of them changed, so an

@@ -722,9 +722,147 @@ describe('scenes', () => {
     expect(line.text).toContain(nl.notSet.replace('{scene}', 'Ochtendradio'));
     expect(line.text).toContain(nl.waits);
   });
+
+  /** Each sentence of a line opens with a capital, and nothing is left unfilled. */
+  const sentences = (text: string) => {
+    expect(text).not.toMatch(/[{}]/);
+    const each = text.split(/(?<=[.!?]) /);
+    for (const sentence of each) expect(sentence).toMatch(/^\p{Lu}/u);
+    return each;
+  };
+
+  it('keeps a player’s name as written inside a sentence, and opens each sentence with a capital', () => {
+    const named = (key: string) => ({ 'den-speaker': 'iPad', 'attic-screen': 'Attic screen' })[key] ?? null;
+    const media = [
+      step('den-speaker', 'refused', 'offline'),
+      step('attic-screen', 'failed', 'timeout', true),
+    ];
+    for (const values of [SET, [{ value: 'garage-door.on', outcome: 'refused' as const }, ...SET]]) {
+      const press = { outcome: 'partly' as const, values, media };
+      const en = homeSceneLine('Film night', press, { ...o, names, player: named }).text;
+      const nl = homeSceneLine('Filmavond', press, { ...o, locale: 'nl', names, player: named }).text;
+      const enLine = homeMediaSceneWords('en').line;
+      const nlLine = homeMediaSceneWords('nl').line;
+      sentences(en);
+      sentences(nl);
+      // English opens a sentence with “the …”; Dutch says the players inside its sentences, as a name reads there.
+      expect(en).toContain(enLine.alsoUnsure.replace('{players}', 'The attic screen'));
+      expect(nl).toContain(nlLine.alsoUnsure.replace('{players}', 'attic screen'));
+      expect(nl).toContain('iPad');
+      expect(nl).not.toMatch(/IPad|Attic screen/);
+      expect(en).not.toContain('IPad');
+    }
+  });
+
+  it('never says a player by its key: one without a name is counted, and with none named says “some player steps”', () => {
+    const media = [
+      step('den-speaker', 'refused', 'offline'),
+      step('hall-radio', 'refused', 'offline'),
+      step('porch-tv', 'failed', 'timeout', true),
+    ];
+    const keys = /den-speaker|hall-radio|porch-tv|garage-door|shed-door/;
+    for (const locale of ['en', 'nl']) {
+      const line = homeMediaSceneWords(locale).line;
+      const some = homeSceneLine(
+        'Film night',
+        { outcome: 'partly', values: SET, media },
+        { ...o, locale, player },
+      );
+      expect(some.text).not.toMatch(keys);
+      expect(some.text).toContain(line.more.replace('{count}', '1'));
+      expect(some.text).toContain(line.alsoUnsureNoNames);
+      const none = homeSceneLine('Film night', { outcome: 'partly', values: SET, media }, { ...o, locale });
+      expect(none.text).not.toMatch(keys);
+      expect(sentences(none.text)[0]).toBe(
+        line.partlyNoNames.replace('{scene}', 'Film night').split(/(?<=\.) /)[0],
+      );
+      expect(none.text).toContain(line.offline);
+      expect(none.text).toContain(line.alsoUnsureNoNames);
+      // After values that weren't set, the players' sentences follow without names too.
+      const after = homeSceneLine(
+        'Film night',
+        { outcome: 'partly', values: [{ value: 'shed-door.on', outcome: 'refused' }, ...SET], media },
+        { ...o, locale },
+      );
+      expect(after.text).not.toMatch(keys);
+      expect(after.text).toContain(`${line.alsoNotNoNames} ${line.offline} ${line.alsoUnsureNoNames}`);
+      if (locale === 'nl')
+        for (const text of [some.text, none.text, after.text]) expect(text).not.toMatch(/op een deel/i);
+    }
+  });
+
+  it('says a press is partly set when none of its values were set but a player step went or may have acted', () => {
+    const refused = [{ value: 'garage-door.on', outcome: 'refused' as const }];
+    for (const locale of ['en', 'nl']) {
+      const scenes = homeRulesWords(locale).scenes;
+      const notSet = homeSceneLine(
+        'Film night',
+        { outcome: 'partly', values: refused },
+        { ...o, locale, names },
+      );
+      expect(notSet.text).toBe(
+        scenes.notSet.replace('{scene}', 'Film night').replace('{devices}', notSetName(locale)),
+      );
+      for (const media of [
+        [step('den-speaker', 'confirmed', null)],
+        [step('den-speaker', 'sent', null)],
+        [step('den-speaker', 'failed', 'timeout', true)],
+      ]) {
+        const line = homeSceneLine(
+          'Film night',
+          { outcome: 'partly', values: refused, media },
+          { ...o, locale, names, player },
+        );
+        expect(
+          line.text.startsWith(
+            scenes.partlyNotSet.replace('{scene}', 'Film night').replace('{devices}', notSetName(locale)),
+          ),
+        ).toBe(true);
+        sentences(line.text);
+      }
+    }
+  });
+
+  it('says every mix of values and player steps in whole sentences, in English and Dutch', () => {
+    const named = (key: string) => ({ 'den-speaker': 'iPad', 'attic-screen': 'Attic screen' })[key] ?? null;
+    const valueMixes: HomeSceneOutcome['values'][] = [
+      SET,
+      [{ value: 'garage-door.on', outcome: 'refused' }, ...SET],
+      [{ value: 'kitchen-cupboards.level', outcome: 'not_confirmed' }, ...SET],
+      [
+        { value: 'garage-door.on', outcome: 'refused' },
+        { value: 'shed-door.on', outcome: 'not_confirmed' },
+      ],
+      [{ value: 'shed-door.on', outcome: 'refused' }],
+    ];
+    const mediaMixes: NonNullable<HomeSceneOutcome['media']>[] = [
+      [step('den-speaker', 'refused', 'no_grant')],
+      [step('porch-tv', 'refused', 'needs_confirm')],
+      [step('attic-screen', 'failed', 'timeout', true)],
+      [step('porch-tv', 'failed', 'timeout', true)],
+      [step('den-speaker', 'refused', 'offline'), step('attic-screen', 'failed', 'timeout', true)],
+      [step('porch-tv', 'refused', 'permission_off'), step('den-speaker', 'confirmed', null)],
+    ];
+    for (const locale of ['en', 'nl'])
+      for (const values of valueMixes)
+        for (const media of mediaMixes) {
+          const text = homeSceneLine(
+            'Film night',
+            { outcome: 'partly', values, media },
+            { ...o, locale, names, player: named },
+          ).text;
+          sentences(text);
+          expect(text).not.toMatch(/porch-tv|den-speaker|attic-screen|shed-door|garage-door|IPad/);
+          expect(text).not.toMatch(/\b(op|on) (een deel|some of it)\b/i);
+          expect(text).not.toMatch(/\p{Ll} (Een deel|Some of it)/u);
+        }
+  });
 });
 
 const SET = [{ value: 'kitchen-ceiling.level', outcome: 'confirmed' as const }];
+
+/** The garage door inside a sentence, as the scene line names it. */
+const notSetName = (locale: string) => (locale === 'nl' ? 'garage door' : 'the garage door');
 
 describe('Edit with the assistant', () => {
   it('uses a Whombat of the person’s with the Assistant job, the one carrying the session first', async () => {

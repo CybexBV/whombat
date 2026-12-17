@@ -1164,7 +1164,8 @@ export function homeSceneLine(
   let text: string;
   if (!notSet.any)
     text = lateList ? fill(w.partly, { scene, devices: lateList }) : fill(w.partlyNoNames, { scene });
-  else if (result.values.every((v) => v.outcome === 'refused'))
+  // A press whose player steps went (or may have acted) is partly set, even with none of its values set.
+  else if (result.values.every((v) => v.outcome === 'refused') && !media.some(stepWent))
     text = notSetList ? fill(w.notSet, { scene, devices: notSetList }) : fill(w.notSetNoNames, { scene });
   else if (!late.any)
     text = notSetList
@@ -1182,7 +1183,8 @@ export function homeSceneLine(
 
 /**
  * What a press's player steps add to its line, or null when they all went: `alone` when every value went (the whole
- * line), `after` to follow what the values say.
+ * line), `after` to follow what the values say. Players are said by name, the first `most` named and the rest counted; a player without a name is counted,
+ * never said by its key, and when none has a name the line says “some player steps”.
  */
 function sceneMediaLine(
   scene: string,
@@ -1197,8 +1199,10 @@ function sceneMediaLine(
   if (!missed.notDone.length && !missed.unsure.length) return null;
   const w = homeMediaSceneWords(o.locale).line;
   const named = (keys: readonly string[]) => {
-    const most = Math.max(1, o.most ?? keys.length);
-    const shown = keys.slice(0, most).map((k) => o.the(o.name(k) ?? k));
+    const known = keys.map((k) => o.name(k)).filter((n): n is string => !!n);
+    if (!known.length) return null;
+    const most = Math.max(1, o.most ?? known.length);
+    const shown = known.slice(0, most).map((n) => o.the(n));
     const more = keys.length - shown.length;
     return formatLocaleList(more > 0 ? [...shown, fill(w.more, { count: String(more) })] : shown, o.locale);
   };
@@ -1212,32 +1216,37 @@ function sceneMediaLine(
           : missed.shared === 'permission_off'
             ? w.off
             : null;
+  // A sentence that opens with the players opens with a capital; a scene's or player's name inside one keeps its case.
+  const say = (text: string, players: string | null) => {
+    const said = fill(text, { scene, players: players ?? '' });
+    return text.startsWith('{players}') ? capital(said) : said;
+  };
   const notDone = missed.notDone.length ? named(missed.notDone) : null;
   const unsure = missed.unsure.length ? named(missed.unsure) : null;
   const tail = (parts: (string | null)[]) => parts.filter((p): p is string => !!p).join(' ');
+  const alsoNot = missed.notDone.length ? say(notDone ? w.alsoNot : w.alsoNotNoNames, notDone) : null;
+  const alsoUnsure = missed.unsure.length ? say(unsure ? w.alsoUnsure : w.alsoUnsureNoNames, unsure) : null;
+  const media = result.media ?? [];
   const nothingWent =
     result.values.every((v) => v.outcome === 'refused') &&
-    (result.media ?? []).every((m) => m.status === 'refused' || m.status === 'failed') &&
-    !unsure;
+    media.every((m) => m.status === 'refused' || m.status === 'failed') &&
+    !missed.unsure.length;
   let alone: string;
   if (nothingWent) alone = tail([fill(w.notSet, { scene }), reason]);
-  else if (notDone)
-    alone = tail([
-      fill(w.partly, { scene, players: notDone }),
-      reason,
-      unsure ? fill(w.alsoUnsure, { players: unsure }) : null,
-    ]);
-  else alone = fill(w.unsure, { scene, players: unsure ?? '' });
-  const after = tail([
-    notDone ? fill(w.alsoNot, { players: capital(notDone) }) : null,
-    notDone ? reason : null,
-    unsure ? fill(w.alsoUnsure, { players: capital(unsure) }) : null,
-  ]);
+  else if (missed.notDone.length)
+    alone = tail([say(notDone ? w.partly : w.partlyNoNames, notDone), reason, alsoUnsure]);
+  else alone = say(unsure ? w.unsure : w.unsureNoNames, unsure);
+  const after = tail([alsoNot, missed.notDone.length ? reason : null, alsoUnsure]);
   return { alone, after };
 }
 
-/** A sentence's first letter, made a capital. */
-const capital = (text: string) => text.charAt(0).toLocaleUpperCase() + text.slice(1);
+/** Whether a player step went, or may have acted. */
+const stepWent = (m: Pick<SceneMediaOutcome, 'status' | 'uncertain'>) =>
+  m.status === 'confirmed' || m.status === 'sent' || (m.status === 'failed' && m.uncertain);
+
+/** A sentence's first letter, made a capital, unless it opens with a name written that way (“iPad”). */
+const capital = (text: string) =>
+  /^\p{Ll}\p{Lu}/u.test(text) ? text : text.charAt(0).toLocaleUpperCase() + text.slice(1);
 
 interface SceneMissed {
   /** Whether any value went this way (and isn't told already). */

@@ -308,6 +308,67 @@ describe('what a scene’s tap says', () => {
       ).not.toContain(check(locale));
     }
   });
+
+  it('says partial, unsure and waiting steps in whole sentences without names, in English and Dutch', () => {
+    const fill = (text: string) => text.replace('{scene}', 'Evening');
+    for (const locale of ['en-GB', 'nl-NL']) {
+      const line = homeMediaSceneWords(locale).line;
+      const lines = {
+        notDone: said(
+          { outcome: 'partly', values: [value('confirmed')], media: [step(0, 'refused', 'offline')] },
+          locale,
+        ),
+        unsure: said(
+          { outcome: 'partly', values: [value('confirmed')], media: [step(0, 'failed', 'timeout', true)] },
+          locale,
+        ),
+        both: said(
+          {
+            outcome: 'partly',
+            values: [value('confirmed')],
+            media: [step(0, 'refused', 'no_grant'), step(1, 'failed', 'timeout', true)],
+          },
+          locale,
+        ),
+        afterValues: said(
+          {
+            outcome: 'partly',
+            values: [value('refused'), value('confirmed')],
+            media: [step(0, 'refused', 'no_grant')],
+          },
+          locale,
+        ),
+        afterLate: said(
+          {
+            outcome: 'partly',
+            values: [value('not_confirmed')],
+            media: [step(0, 'refused', 'needs_confirm'), step(1, 'failed', 'timeout', true)],
+          },
+          locale,
+        ),
+        stepWent: said(
+          { outcome: 'partly', values: [value('refused')], media: [step(0, 'confirmed')] },
+          locale,
+        ),
+        noneWent: said({ outcome: 'partly', values: [], media: [step(0, 'refused', 'no_grant')] }, locale),
+      };
+      expect(lines.notDone).toBe(fill(line.partlyNoNames));
+      expect(lines.unsure).toBe(fill(line.unsureNoNames));
+      expect(lines.both).toBe(`${fill(line.partlyNoNames)} ${line.waits} ${line.alsoUnsureNoNames}`);
+      expect(lines.afterValues).toContain(`${line.alsoNotNoNames} ${line.waits}`);
+      expect(lines.afterLate).toContain(line.alsoNotNoNames);
+      expect(lines.afterLate).toContain(line.alsoUnsureNoNames);
+      // A player step that went makes the scene partly set, never “not set”.
+      expect(lines.stepWent).not.toBe(said({ outcome: 'partly', values: [value('refused')] }, locale));
+      expect(lines.noneWent).toBe(`${fill(line.notSet)} ${line.waits}`);
+      for (const text of Object.values(lines)) {
+        plain(text);
+        expect(text).not.toMatch(/[{}]/);
+        expect(text).not.toMatch(/\b(op|on) (een deel|some of it)\b/i);
+        for (const sentence of text.split(/(?<=[.!?]) /)) expect(sentence).toMatch(/^\p{Lu}/u);
+      }
+    }
+  });
 });
 
 describe('live readings', () => {

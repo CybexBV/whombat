@@ -5,7 +5,7 @@ import { HomeBoxError } from '../homeBox/index';
 import { type HomeBoxEntry, homeBoxEntries, type OwnHomeBox } from '../homeBox/v2/boxes';
 import { HomeBoxV2Error } from '../homeBox/v2/whombat';
 import { QUERY_ROOT } from '../query/keys';
-import { homeAppApi, homeAppError, homeSessionApi } from './api';
+import { homeAppApi, homeAppError, homeAppErrorText, homeSessionApi } from './api';
 import { createFakeHomeApp } from './fake';
 import { applyHomeLiveEvent } from './live';
 import { homeBoxOfPath, homeBoxOpens, homeBoxPath, homeSwitchRows } from './menu';
@@ -227,6 +227,20 @@ describe('the connection in a line', () => {
 
   it('words every refusal in the person’s language', () => {
     expect(homeAppError(new HomeBoxV2Error({ code: 'wrong_letters' }))).toEqual({ code: 'wrong_letters' });
+  });
+
+  it('names who may do a thing, with a verb that agrees in Dutch', () => {
+    const refusal = (need: 'owner' | 'admin' | 'member', locale: string) =>
+      homeAppErrorText(new HomeBoxV2Error({ code: 'not_allowed', need }), { locale });
+    for (const locale of ['en', 'nl'])
+      for (const need of ['owner', 'admin', 'member'] as const) {
+        expect(refusal(need, locale)).toContain(homeBoxAppWords(locale).roles.the[need]);
+        expect(refusal(need, locale)).not.toMatch(/[{}]/);
+      }
+    // One owner can; admins and the owner, or the people on a home, can together.
+    expect(refusal('owner', 'nl')).toMatch(/\beigenaar kan\b/);
+    expect(refusal('admin', 'nl')).toMatch(/\beigenaar kunnen\b/);
+    expect(refusal('member', 'nl')).toMatch(/\bkunnen\b/);
   });
 });
 
