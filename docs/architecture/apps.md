@@ -553,13 +553,16 @@ Home box (a Whombat's own Home has no Bring in any more).
 Home's AI (Home API 2.14, HOM-253) works on What still needs Home Assistant in both apps, only where it is set up. It
 starts `move.ai.start` after the disclosure, follows the run through the `move_ai` live message, then reads every page
 of `move.ai.proposals` (following `next` to its end, at most 50 pages) and sends `move.ai.decide`, a safety suggestion
-on a call of its own; Accept all safe takes only the safe ones. Its reads are `homeBoxApp/homeMoveAiReact.ts`. A rule
-the Home box holds back from Take over shows why, inferred from Home's AI suggestions not yet accepted
-(`homeMoveAiHolding` in `homeBox/ruleChecks.ts`), or else a deleted part, and the owner can take it over anyway. A run
-that ends elsewhere in the app shows a notice that opens What still needs Home Assistant (web `HomeMoveAiDone.tsx`,
-phone `moveAiDone.tsx`). The made-up Home box's run is `homeBoxApp/fakeMoveAi.ts`; web fixture mode's
-`whombat:fixture-home-safety-now` = `on` makes its hall motion rule a safety item now, which it lists as one once a
-decision said so, as a Home box does.
+on a call of its own. The page shows, counts and accepts only the rules for what Home Assistant still runs and the
+answers to Home's guesses (`homeMoveAiShown`); a note on what stays isn't counted. Accept all safe ones sends the safe
+ones of those by id; one that became a safety item since waits for the owner, and the rest go again without it. Until
+the suggestions are read the page says nothing of them, and a failed read says so with Try again. Its reads are
+`homeBoxApp/homeMoveAiReact.ts`. A rule the Home box holds back from Take over shows why, inferred from Home's AI
+suggestions not yet accepted (`homeMoveAiHolding` in `homeBox/ruleChecks.ts`), or else a deleted part, and the owner can
+take it over anyway. A run that ends elsewhere in the app shows a notice that opens What still needs Home Assistant (web
+`HomeMoveAiDone.tsx`, phone `moveAiDone.tsx`). The made-up Home box's run is `homeBoxApp/fakeMoveAi.ts`; web fixture
+mode's `whombat:fixture-home-safety-now` = `on` makes its hall motion rule a safety item now, which it lists as one once
+a decision said so, as a Home box does.
 Outside the page (web `HomeMigrateParts.tsx`, phone `moveOutside.tsx`) are the card on Rooms (the overview's
 `migration`), Rooms' closing line while Home only reads (`useHomeMoveReadsNote`, which `homeSectionNote` puts first),
 Settings' one Migrate from Home Assistant row, Add a box's line, and the first open after pairing, which goes on to the
