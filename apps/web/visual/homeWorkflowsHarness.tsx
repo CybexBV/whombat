@@ -11,11 +11,13 @@
  * watering); `grant` a member on the home network who may water and hold the beds (and pause the drive's charger);
  * `climate` and `charging` the owner on those families (charging with its payment requests); `setup` the
  * owner with water saved but switched off, whose draft can be opened, edited, checked and saved; `card` Home's card;
- * `offline` the session away; `older` a Home box at 2.32.
+ * `offline` the session away; `older` a Home box at 2.32. `flow` is `setup` at 2.43, where the lawn's own feedback is a
+ * flow switch (`measures: 'flow'`) its form can change; `older-flow` the same setup agreed at 2.42, which can't say what
+ * a zone measures, so the lawn is not edited there.
  */
 import { QueryClientProvider } from '@tanstack/react-query';
 import { createMemoryHistory, createRootRoute, createRouter, RouterProvider } from '@tanstack/react-router';
-import type { HomeRole, HomeRoute, WorkflowKind } from '@whombat/client/home-box-app';
+import type { HomeAppApi, HomeRole, HomeRoute, WorkflowKind } from '@whombat/client/home-box-app';
 import { makeHomeBoxQueryClient } from '@whombat/client/home-box-app/react';
 import { StrictMode, useMemo, useState } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -53,12 +55,49 @@ const AREAS: Record<
   card: { minor: 33, role: 'member', route: 'home_network', connected: true, kind: 'water' },
   offline: { minor: 33, role: 'owner', route: 'home_network', connected: false, kind: 'water' },
   older: { minor: 32, role: 'owner', route: 'home_network', connected: true, kind: 'water' },
+  flow: { minor: 43, role: 'owner', route: 'home_network', connected: true, kind: 'water' },
+  'older-flow': { minor: 42, role: 'owner', route: 'home_network', connected: true, kind: 'water' },
 };
 const here = AREAS[area] ?? (AREAS.owner as (typeof AREAS)[string]);
+const FLOW = area === 'flow' || area === 'older-flow';
+
+type Call = (name: string, input: Record<string, unknown>) => Promise<unknown>;
+interface Entry {
+  readonly section: string;
+  readonly item: { readonly id?: string; readonly feedback?: Record<string, unknown> | null };
+}
+
+/**
+ * Fern Yard's water setup with the lawn's own feedback a flow switch (Home API 2.43), as the saved setup holds it: a
+ * draft opened from it says so for the lawn until a form puts the lawn back, which then says for itself what it measures.
+ */
+function withFlowLawn(app: HomeAppApi): HomeAppApi {
+  let flow = new Set<string>();
+  const call: Call = async (name, input) => {
+    const out = await (app.call as unknown as Call)(name, input);
+    if (name !== 'workflows.setup' || input.kind !== 'water') return out;
+    const answer = out as { status?: string; items?: readonly Entry[] };
+    if (input.action === 'open' && answer.status === 'draft')
+      flow = new Set(input.from === 'saved' ? ['lawn'] : []);
+    const put = input.put as Entry | undefined;
+    if (input.action === 'put' && answer.status === 'draft' && put?.section === 'zone' && put.item.id)
+      flow.delete(put.item.id);
+    if (input.action !== 'read' || answer.status !== 'items' || !answer.items) return out;
+    return {
+      ...answer,
+      items: answer.items.map((it) =>
+        it.section === 'zone' && it.item.id && flow.has(it.item.id) && it.item.feedback
+          ? { ...it, item: { ...it.item, feedback: { ...it.item.feedback, measures: 'flow' } } }
+          : it,
+      ),
+    };
+  };
+  return { call: call as HomeAppApi['call'] };
+}
 
 function Area() {
   const { tag } = useWebI18n();
-  const [app] = useState(() => fernYard(area));
+  const [app] = useState(() => (FLOW ? withFlowLawn(fernYard('setup')) : fernYard(area)));
   const [client] = useState(() => makeHomeBoxQueryClient());
   const [kind, setKind] = useState<WorkflowKind>(here.kind);
   const o = useMemo(() => ({ locale: tag, timeZone: 'Europe/Amsterdam' }), [tag]);

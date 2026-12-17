@@ -29,8 +29,11 @@ import { HOME_RULES_WORDS } from '../i18n/messages/homeBoxRules';
 import { HOME_MOVE_WORDS } from '../i18n/messages/homeMove';
 import { formatHomeNumber, formatHomeReading } from './format';
 import { homeInSeason, homeMonthAt, homeMonths, homeWholeDay } from './lightSteps';
+import { homeMediaSceneWords, homeSceneMediaMissed, type SceneMediaOutcome } from './mediaScene';
 import { type HomeViewOptions, homeClock, homeDayKey } from './when';
 
+// A scene's player steps (2.40) are read beside its buttons, editor and press, through the same entry.
+export * from './mediaScene';
 // A rule's burst (2.37) is read beside its row and page, through the same entry as every other rule view.
 export * from './ruleBurst';
 
@@ -1085,6 +1088,8 @@ export function homeRuleSettingsLine(
 export interface HomeSceneOutcome {
   outcome: 'confirmed' | 'on_its_way' | 'partly';
   values: { value: string; outcome: 'confirmed' | 'on_its_way' | 'not_confirmed' | 'refused' }[];
+  /** From 2.40: how each player step went, in order (`scenes.apply`'s `media`). */
+  media?: readonly Pick<SceneMediaOutcome, 'index' | 'player' | 'status' | 'why' | 'uncertain'>[];
 }
 
 export interface HomeSceneLineView {
@@ -1100,23 +1105,33 @@ export const HOME_SCENE_SET_MS = 5_000;
 /**
  * The line under a room's scene buttons after a press, and the note a dashboard's scene button leaves. A press that
  * went partly says what the Home box didn't set (it refused or left out those values) apart from what didn't report
- * back, by name, and one where nothing was set says so. `nameOf` names a value (else its device's name); `most` names
- * at most that many of each, the rest counted.
+ * back, by name, and one where nothing was set says so. From 2.40 it says which players' steps didn't go and which may
+ * have acted, by name, with the reason they share when it is one a person can act on (they ask first, they wait for
+ * approval, they aren't connected, control is off). `nameOf` names a value (else its device's name) and, where
+ * `player` doesn't, a player by its key; `most` names at most that many of each, the rest counted.
  */
 export function homeSceneLine(
   scene: string,
   result: HomeSceneOutcome | { paused: true } | { failed: true },
-  o: HomeRulesOptions & { nameOf?: (value: string) => string | null; most?: number } = {},
+  o: HomeRulesOptions & {
+    nameOf?: (value: string) => string | null;
+    player?: (player: string) => string | null;
+    most?: number;
+  } = {},
 ): HomeSceneLineView {
   const w = homeRulesWords(o.locale).scenes;
   if ('paused' in result) return { text: w.paused, warn: false, clearAfterMs: HOME_SCENE_SET_MS };
   if ('failed' in result) return { text: fill(w.failed, { scene }), warn: true, clearAfterMs: null };
   const names = o.names ?? NO_RULE_NAMES;
+  const media = result.media ?? [];
   if (result.outcome === 'confirmed')
     return { text: fill(w.set, { scene }), warn: false, clearAfterMs: HOME_SCENE_SET_MS };
   if (result.outcome === 'on_its_way') {
     const moving = result.values.filter((v) => v.outcome === 'on_its_way');
-    const blinds = moving.every((v) => /blind|position|closed/i.test(v.value));
+    const blinds =
+      moving.length > 0 &&
+      moving.every((v) => /blind|position|closed/i.test(v.value)) &&
+      !media.some((m) => m.status === 'sent');
     return {
       text: fill(blinds ? w.onItsWay : w.onItsWayOther, { scene }),
       warn: false,
@@ -1137,12 +1152,20 @@ export function homeSceneLine(
     const more = missed.names.length - shown.length + missed.unnamed.size;
     return formatLocaleList(more > 0 ? [...shown, fill(w.more, { count: String(more) })] : shown, o.locale);
   };
+  const players = sceneMediaLine(scene, result, {
+    ...o,
+    name: (player) => o.player?.(player) ?? o.nameOf?.(player) ?? null,
+    the: (name) => fill(run.theDevice, { device: inline(name) }),
+  });
+  const valuesWent = !notSet.any && !late.any;
+  if (players && valuesWent) return { text: players.alone, warn: true, clearAfterMs: null };
   const notSetList = list(notSet);
   const lateList = list(late);
   let text: string;
   if (!notSet.any)
     text = lateList ? fill(w.partly, { scene, devices: lateList }) : fill(w.partlyNoNames, { scene });
-  else if (result.values.every((v) => v.outcome === 'refused'))
+  // A press whose player steps went (or may have acted) is partly set, even with none of its values set.
+  else if (result.values.every((v) => v.outcome === 'refused') && !media.some(stepWent))
     text = notSetList ? fill(w.notSet, { scene, devices: notSetList }) : fill(w.notSetNoNames, { scene });
   else if (!late.any)
     text = notSetList
@@ -1155,8 +1178,75 @@ export function homeSceneLine(
       notSet: notSetList ?? w.someOfIt,
       late: lateList ?? w.someOfIt,
     });
-  return { text, warn: true, clearAfterMs: null };
+  return { text: players ? `${text} ${players.after}` : text, warn: true, clearAfterMs: null };
 }
+
+/**
+ * What a press's player steps add to its line, or null when they all went: `alone` when every value went (the whole
+ * line), `after` to follow what the values say. Players are said by name, the first `most` named and the rest counted; a player without a name is counted,
+ * never said by its key, and when none has a name the line says “some player steps”.
+ */
+function sceneMediaLine(
+  scene: string,
+  result: HomeSceneOutcome,
+  o: HomeViewOptions & {
+    name: (player: string) => string | null;
+    the: (name: string) => string;
+    most?: number;
+  },
+): { alone: string; after: string } | null {
+  const missed = homeSceneMediaMissed(result.media);
+  if (!missed.notDone.length && !missed.unsure.length) return null;
+  const w = homeMediaSceneWords(o.locale).line;
+  const named = (keys: readonly string[]) => {
+    const known = keys.map((k) => o.name(k)).filter((n): n is string => !!n);
+    if (!known.length) return null;
+    const most = Math.max(1, o.most ?? known.length);
+    const shown = known.slice(0, most).map((n) => o.the(n));
+    const more = keys.length - shown.length;
+    return formatLocaleList(more > 0 ? [...shown, fill(w.more, { count: String(more) })] : shown, o.locale);
+  };
+  const reason =
+    missed.shared === 'needs_confirm'
+      ? w.asked
+      : missed.shared === 'no_grant'
+        ? w.waits
+        : missed.shared === 'offline'
+          ? w.offline
+          : missed.shared === 'permission_off'
+            ? w.off
+            : null;
+  // A sentence that opens with the players opens with a capital; a scene's or player's name inside one keeps its case.
+  const say = (text: string, players: string | null) => {
+    const said = fill(text, { scene, players: players ?? '' });
+    return text.startsWith('{players}') ? capital(said) : said;
+  };
+  const notDone = missed.notDone.length ? named(missed.notDone) : null;
+  const unsure = missed.unsure.length ? named(missed.unsure) : null;
+  const tail = (parts: (string | null)[]) => parts.filter((p): p is string => !!p).join(' ');
+  const alsoNot = missed.notDone.length ? say(notDone ? w.alsoNot : w.alsoNotNoNames, notDone) : null;
+  const alsoUnsure = missed.unsure.length ? say(unsure ? w.alsoUnsure : w.alsoUnsureNoNames, unsure) : null;
+  const media = result.media ?? [];
+  const nothingWent =
+    result.values.every((v) => v.outcome === 'refused') &&
+    media.every((m) => m.status === 'refused' || m.status === 'failed') &&
+    !missed.unsure.length;
+  let alone: string;
+  if (nothingWent) alone = tail([fill(w.notSet, { scene }), reason]);
+  else if (missed.notDone.length)
+    alone = tail([say(notDone ? w.partly : w.partlyNoNames, notDone), reason, alsoUnsure]);
+  else alone = say(unsure ? w.unsure : w.unsureNoNames, unsure);
+  const after = tail([alsoNot, missed.notDone.length ? reason : null, alsoUnsure]);
+  return { alone, after };
+}
+
+/** Whether a player step went, or may have acted. */
+const stepWent = (m: Pick<SceneMediaOutcome, 'status' | 'uncertain'>) =>
+  m.status === 'confirmed' || m.status === 'sent' || (m.status === 'failed' && m.uncertain);
+
+/** A sentence's first letter, made a capital, unless it opens with a name written that way (“iPad”). */
+const capital = (text: string) =>
+  /^\p{Ll}\p{Lu}/u.test(text) ? text : text.charAt(0).toLocaleUpperCase() + text.slice(1);
 
 interface SceneMissed {
   /** Whether any value went this way (and isn't told already). */

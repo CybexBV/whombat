@@ -474,6 +474,12 @@
   overflow-y: auto;
 }
 
+/* The scene editor already scrolls its body or, on a short screen, the entire dialog. */
+[data-home-scene-editor] .draft .rows {
+  max-height: none;
+  overflow: visible;
+}
+
 /* Bring in. */
 .importNote {
   display: grid;

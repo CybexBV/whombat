@@ -202,7 +202,7 @@ export function Whole({
 }
 
 /** `Whole` around a picker of the automation editor, which draws its own select: its chosen words are read from it. */
-function WholePicker({ children, wide }: { children: ReactNode; wide: boolean }) {
+export function WholePicker({ children, wide }: { children: ReactNode; wide: boolean }) {
   const box = useRef<HTMLSpanElement>(null);
   const [text, setText] = useState('');
   // After every render, as the picker may show another choice or other words; the same words render nothing more.

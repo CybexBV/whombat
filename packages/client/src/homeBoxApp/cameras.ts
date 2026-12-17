@@ -1,14 +1,14 @@
 /**
  * Cameras and doorbells in the apps (Home API 2.31, `docs/contracts/home-cameras.md`): who sees what on which route,
  * each camera's row as Home and its cards draw it, a person's own snapshot joined from its pieces and checked before it
- * shows, why live view doesn't open in the app, and the owner's grants by person with the choice of a new one. Pure and
- * shared by the web and the phone; `camerasReact.ts` reads and asks.
+ * shows, where live view opens and why it doesn't, and the owner's grants by person with the choice of a new one. Pure
+ * and shared by the web and the phone; `camerasReact.ts` reads and asks, `cameraLive.ts` watches live.
  *
  * Nothing here keeps a picture: a snapshot's bytes live only in the page's memory (`camerasReact.ts`), never in the
  * query cache, storage, a log or history. A picture is shown only when every piece came in order, its size is the one
- * Home named and its SHA-256 matches; anything else spoils it whole. Live view is never opened: its address works only
- * in a player, and neither app has one that plays it inside the app, so offering it would hand a bearer secret to
- * another app or claim a stream that can't show.
+ * Home named and its SHA-256 matches; anything else spoils it whole. A stream's RTSPS address is never opened: it works
+ * only in a player, and handing it to another app would give a bearer secret away. From 2.41 live view is the Home
+ * box's own JPEG frames inside the app (`cameraLive.ts`), offered only where a row lists it (`CameraRow.liveView`).
  */
 
 import { sha256 } from '@noble/hashes/sha2.js';
@@ -21,16 +21,19 @@ import {
   type CameraAccessSetInput,
   type CameraEventKind,
   type CameraGrantRow,
+  type CameraLiveQuality,
   type CameraMediaOp,
   type CameraRow,
   type CameraSnapshotPiece,
   type CameraSnapshotQuality,
   type CameraSnapshotRefusal,
   cameraGrantOpens,
+  cameraLiveQualities,
   cameraSnapshotNext,
   cameraSnapshotPieceBytes,
   cameraSnapshotPieceCount,
   camerasView,
+  HOME_CAMERA_LIVE_MINOR,
   HOME_CAMERAS_MINOR,
   type HomeApiVersion,
   type HomeCallOutput,
@@ -91,6 +94,13 @@ export type HomeCamerasAccess =
       /** The person is the owner, so Settings shows camera access (read-only while it can't be changed). */
       owner: boolean;
       connected: boolean;
+      /** The Home box speaks live view (2.41). */
+      liveSpoken: boolean;
+      /** Live view may open now: the Home box speaks it and the session is open on the home network. */
+      live: boolean;
+      /** The minor agreed, and the route as Home sees it (a Whombat's while the session isn't open). */
+      minor: number;
+      route: HomeRoute;
     };
 
 /**
@@ -106,7 +116,16 @@ export function homeCamerasAccess(
   const route: HomeRoute = asker.connected && asker.route ? asker.route : 'whombat';
   const seen = camerasView(minor, { role, route });
   if (seen.view === 'older') return { view: 'older' };
-  return { ...seen, owner: role === 'owner', connected: asker.connected };
+  const liveSpoken = minor >= HOME_CAMERA_LIVE_MINOR;
+  return {
+    ...seen,
+    owner: role === 'owner',
+    connected: asker.connected,
+    liveSpoken,
+    live: liveSpoken && asker.connected && seen.stream,
+    minor,
+    route,
+  };
 }
 
 /* A camera's row ------------------------------------------------------------------------------------------------ */
@@ -117,11 +136,12 @@ export function homeCameraKey(c: { readonly source: string; readonly camera: str
 }
 
 /**
- * Live view in the app: `null` when the person's grants don't open it; `away` off the home network, where the stream's
- * address doesn't work; `unavailable` where it would work, since neither app has a player that shows it inside the
- * app. The app never opens a session it can't show.
+ * Live view in the app: `null` when the person's grants don't open it; `live` when it opens here now, in the row's
+ * `live` qualities; `away` off the home network (or offline), where it never opens; `unavailable` on the home network
+ * of a Home box below 2.41, which sends no frames yet; `no_frames` from 2.41 for a camera whose source sends none. The
+ * app never opens an RTSPS stream it can't show.
  */
-export type HomeCameraStreamOffer = 'away' | 'unavailable' | null;
+export type HomeCameraStreamOffer = 'live' | 'away' | 'unavailable' | 'no_frames' | null;
 
 export interface HomeCameraRowView {
   key: string;
@@ -140,6 +160,8 @@ export interface HomeCameraRowView {
   /** Why the person's grant can't open a snapshot here: through a Whombat or offline. */
   snapshotAway: boolean;
   stream: HomeCameraStreamOffer;
+  /** The live-view qualities the person may watch it in now, as Home listed them; empty when they can't. */
+  live: readonly CameraLiveQuality[];
 }
 
 function eventWhen(at: string, now: number, w: HomeCamerasWords, kind: string, o: HomeViewOptions): string {
@@ -181,6 +203,17 @@ export function homeCameraRowView(
   const last = row.last ? eventWhen(row.last.at, now, w, w.kinds[row.last.kind], o) : w.row.never;
   const shown = access.view === 'shown';
   const granted = row.media.includes('snapshot');
+  const live = shown && access.live ? cameraLiveQualities(access.minor, access.route, row) : [];
+  const streamed = row.media.includes('stream');
+  const stream: HomeCameraStreamOffer = !streamed
+    ? null
+    : live.length
+      ? 'live'
+      : !shown || !access.stream || !access.connected
+        ? 'away'
+        : access.liveSpoken
+          ? 'no_frames'
+          : 'unavailable';
   return {
     key: homeCameraKey(row),
     source: row.source,
@@ -192,7 +225,8 @@ export function homeCameraRowView(
     detail: `${lead} · ${last}`,
     snapshot: shown && access.snapshot && granted ? row.snapshot : [],
     snapshotAway: granted && !(shown && access.snapshot),
-    stream: !row.media.includes('stream') ? null : shown && access.stream ? 'unavailable' : 'away',
+    stream,
+    live,
   };
 }
 

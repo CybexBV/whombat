@@ -4,16 +4,18 @@
  * and at twice the text size: the owner's water with its gaps, queue, run and fault, a control's sheet; a member through
  * a Whombat; a member at home with only the zone controls given to them, among every zone by its saved name; climate;
  * charging with its controls for members and payment requests; the owner's setup draft, one item's
- * form and the dry run; Home's card; the session away and a Home box at 2.32.
+ * form and the dry run; a zone whose own feedback is a flow switch, its form at 2.43 and its row at 2.42 (Home API
+ * 2.43); Home's card; the session away and a Home box at 2.32.
  *
  * There are no baselines: these check what a picture can't promise by itself. The page says it rehearses at the top,
  * nothing is wider than the screen, no control's words spill out of it, every control is a 44px target on a phone, text
- * keeps WCAG AA contrast in both themes, and focus goes to a sheet's title and back to the button that opened it. Every
- * state is also saved to `tmp/visual/home-workflows/` to look at.
+ * keeps WCAG AA contrast in both themes, focus goes to a sheet's title and back to the button that opened it, and a
+ * zone's chosen feedback shows its words whole at twice the text size. Every state is also saved to
+ * `tmp/visual/home-workflows/` to look at.
  */
 import { mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { fillWords, homeWorkflowsWords } from '@whombat/client/home-box-app';
 import { expect, OUT, settle, THEMES, type Theme, test } from './support/harness';
 
@@ -23,11 +25,24 @@ mkdirSync(SHOTS, { recursive: true });
 const LANGS = ['en', 'nl'] as const;
 type Lang = (typeof LANGS)[number];
 const WIDTHS = [390, 1440] as const;
-type Area = 'owner' | 'member' | 'grant' | 'climate' | 'charging' | 'setup' | 'card' | 'offline' | 'older';
+type Area =
+  | 'owner'
+  | 'member'
+  | 'grant'
+  | 'climate'
+  | 'charging'
+  | 'setup'
+  | 'card'
+  | 'offline'
+  | 'older'
+  | 'flow'
+  | 'older-flow';
 const AREA = '[data-home-workflows-area]';
 const CONTROL = '[data-household-sheet="workflows-control"]';
 const ITEM = '[data-household-sheet="workflows-item"]';
 const SETUP = '[data-household-card="workflows-setup"]';
+/** Fern Yard's zone whose own feedback is a flow switch in the `flow` areas. */
+const LAWN = 'Lawn by the long hedge';
 
 const wordsOf = (lang: Lang) => homeWorkflowsWords(lang === 'nl' ? 'nl-NL' : 'en');
 
@@ -44,6 +59,53 @@ async function openHarness(page: Page, area: Area, theme: Theme, lang: Lang, wid
       .first()
       .waitFor();
   await settle(page);
+}
+
+/** The owner's water setup, switched off, with a draft opened from the saved setup and its zones listed. */
+async function openDraft(page: Page, area: Area, theme: Theme, lang: Lang, width: number, big = false) {
+  const w = wordsOf(lang);
+  await openHarness(page, area, theme, lang, width, big);
+  const card = page.locator(SETUP);
+  await card.getByRole('button', { name: w.show, exact: true }).click();
+  await card.getByRole('button', { name: w.setup.start.saved, exact: true }).click();
+  await card.locator('[data-workflows-section="zone"]').waitFor();
+  return card;
+}
+
+async function showMeasurement(field: Locator) {
+  await field.evaluate((el) => el.parentElement?.scrollIntoView({ block: 'center', behavior: 'instant' }));
+  await expect(field).toBeInViewport({ ratio: 1 });
+  await expect(field.locator('..')).toBeInViewport({ ratio: 0.95 });
+  const actions = field.page().locator(`${ITEM} > :last-child button`);
+  await expect(actions).toHaveCount(2);
+  for (const action of await actions.all()) await expect(action).toBeInViewport({ ratio: 1 });
+}
+
+/**
+ * How wide a select must be to show its chosen option's words whole, beside how wide it is. A select's own box always
+ * holds its words, cut off or not, so a hidden copy beside it, with only that option and as wide as its content, says
+ * what the words need: the same font, padding and arrow.
+ */
+async function chosenWidth(select: Locator) {
+  return select.evaluate((el: HTMLSelectElement) => {
+    const words = el.selectedOptions[0]?.text ?? '';
+    const copy = el.cloneNode(false) as HTMLSelectElement;
+    for (const attr of ['id', 'aria-describedby', 'aria-invalid']) copy.removeAttribute(attr);
+    copy.setAttribute('aria-hidden', 'true');
+    copy.tabIndex = -1;
+    copy.append(new Option(words));
+    Object.assign(copy.style, {
+      position: 'absolute',
+      visibility: 'hidden',
+      width: 'max-content',
+      minWidth: '0',
+      maxWidth: 'none',
+    });
+    el.after(copy);
+    const needs = copy.getBoundingClientRect().width;
+    copy.remove();
+    return { words, needs, has: el.getBoundingClientRect().width };
+  });
 }
 
 async function shot(page: Page, name: string) {
@@ -292,6 +354,92 @@ for (const theme of THEMES) {
         await shot(page, `preview-${width}-${theme}-${lang}`);
       }
     });
+
+    test(`a zone's flow switch: its form at 2.43, and its row at 2.42 (${theme}, ${lang})`, async ({
+      page,
+    }) => {
+      const w = wordsOf(lang);
+      const flow = w.choiceHint.zoneMeasures.flow;
+      const position = w.choiceHint.zoneMeasures.position;
+      for (const width of WIDTHS) {
+        const phone = width < 720;
+        const where = `flow at ${width}, ${theme}, ${lang}`;
+        let card = await openDraft(page, 'flow', theme, lang, width);
+        const edit = card.getByRole('button', {
+          name: fillWords(w.setup.editOf, { item: LAWN }),
+          exact: true,
+        });
+
+        // The lawn's own feedback is a flow switch: its form says so, chosen, with what that does under it.
+        await edit.click();
+        const sheet = page.locator(ITEM);
+        await expect(sheet.locator('h2')).toBeFocused();
+        const measures = sheet.getByRole('combobox', { name: w.field.measures, exact: true });
+        await expect(measures).toHaveValue('flow');
+        await expect(measures.locator('option:checked')).toHaveText(w.choice.zoneMeasures.flow);
+        await expect(measures.locator('option')).toHaveText([
+          w.choice.zoneMeasures.position,
+          w.choice.zoneMeasures.flow,
+        ]);
+        await expect(measures).toHaveAccessibleDescription(flow);
+        await expect(sheet.getByText(flow, { exact: true })).toBeVisible();
+        await showMeasurement(measures);
+        await settle(page, 150);
+        expectClean(await inspect(page, ITEM, phone), `${where}, the lawn's form`);
+        await shot(page, `flow-${width}-${theme}-${lang}`);
+
+        // The valve's position instead: its own words take the flow switch's place.
+        await measures.selectOption('position');
+        await expect(measures).toHaveValue('position');
+        await expect(measures.locator('option:checked')).toHaveText(w.choice.zoneMeasures.position);
+        await expect(measures).toHaveAccessibleDescription(position);
+        await expect(sheet.getByText(position, { exact: true })).toBeVisible();
+        await expect(sheet.getByText(flow, { exact: true })).toHaveCount(0);
+        await showMeasurement(measures);
+        await settle(page, 150);
+        expectClean(await inspect(page, ITEM, phone), `${where}, the lawn's form at the valve's position`);
+        await shot(page, `flow-position-${width}-${theme}-${lang}`);
+
+        // Cancel puts nothing in the draft: focus goes back to Edit, and the lawn is still a flow switch.
+        await sheet.getByRole('button', { name: w.setup.form.cancel, exact: true }).click();
+        await expect(sheet).toHaveCount(0);
+        await expect(edit).toBeFocused();
+        await edit.click();
+        await expect(measures).toHaveValue('flow');
+        await expect(measures).toHaveAccessibleDescription(flow);
+        await page.keyboard.press('Escape');
+        await expect(sheet).toHaveCount(0);
+        await expect(edit).toBeFocused();
+
+        // Agreed at 2.42 the lawn can't be said as a flow switch: no form for it, only Remove and why.
+        card = await openDraft(page, 'older-flow', theme, lang, width);
+        const zones = card.locator('[data-workflows-section="zone"]');
+        await expect(zones.getByText(w.setup.newerBox, { exact: true })).toHaveCount(1);
+        await expect(zones.getByText(w.setup.newerBox, { exact: true })).toBeVisible();
+        await expect(
+          card.getByRole('button', { name: fillWords(w.setup.editOf, { item: LAWN }), exact: true }),
+        ).toHaveCount(0);
+        await expect(
+          card.getByRole('button', { name: fillWords(w.setup.removeOf, { item: LAWN }), exact: true }),
+        ).toBeEnabled();
+        await settle(page, 150);
+        expectClean(await inspect(page, SETUP, phone), `${where}, the draft at 2.42`);
+        await shot(page, `flow-older-${width}-${theme}-${lang}`);
+
+        // The veg patch's feedback is its valve's position: its form is there, without the choice.
+        const veg = card.getByRole('button', {
+          name: fillWords(w.setup.editOf, { item: 'Veg patch' }),
+          exact: true,
+        });
+        await veg.click();
+        await expect(sheet.locator('h2')).toBeFocused();
+        await expect(sheet.getByRole('combobox', { name: w.field.reading, exact: true })).toBeVisible();
+        await expect(sheet.getByRole('combobox', { name: w.field.measures, exact: true })).toHaveCount(0);
+        await page.keyboard.press('Escape');
+        await expect(sheet).toHaveCount(0);
+        await expect(veg).toBeFocused();
+      }
+    });
   }
 }
 
@@ -318,6 +466,41 @@ test('at twice the text size everything still fits on a phone', async ({ page })
     await settle(page, 150);
     expectClean(await inspect(page, ITEM, true), `a zone's form, large text, ${theme}`);
     await shot(page, `item-large-${theme}`);
+
+    // A flow switch's long Dutch words wrap inside the form.
+    const flow = await openDraft(page, 'flow', theme, 'nl', 390, true);
+    await flow.getByRole('button', { name: fillWords(w.setup.editOf, { item: LAWN }), exact: true }).click();
+    await page.locator(`${ITEM} h2`).waitFor();
+    await expect(page.locator(ITEM).getByText(w.choiceHint.zoneMeasures.flow, { exact: true })).toBeVisible();
+    await showMeasurement(page.locator(ITEM).getByRole('combobox', { name: w.field.measures, exact: true }));
+    await settle(page, 150);
+    expectClean(await inspect(page, ITEM, true), `the lawn's flow switch, large text, ${theme}`);
+    await shot(page, `flow-large-${theme}`);
+  }
+});
+
+test("at twice the text size a zone's chosen feedback shows its words whole on a phone", async ({ page }) => {
+  for (const lang of LANGS) {
+    const w = wordsOf(lang);
+    const card = await openDraft(page, 'flow', 'light', lang, 390, true);
+    await card.getByRole('button', { name: fillWords(w.setup.editOf, { item: LAWN }), exact: true }).click();
+    const sheet = page.locator(ITEM);
+    await expect(sheet.locator('h2')).toBeFocused();
+    const measures = sheet.getByRole('combobox', { name: w.field.measures, exact: true });
+    await expect(measures).toHaveValue('flow');
+    for (const option of ['flow', 'position'] as const) {
+      await measures.selectOption(option);
+      await expect(measures.locator('option:checked')).toHaveText(w.choice.zoneMeasures[option]);
+      await expect(measures).toHaveAccessibleDescription(w.choiceHint.zoneMeasures[option]);
+      await showMeasurement(measures);
+      await settle(page, 150);
+      const { words, needs, has } = await chosenWidth(measures);
+      const said = `${lang}, ${option}: “${words}” needs ${Math.ceil(needs)}px of the select's ${Math.floor(has)}px`;
+      expect.soft(needs, said).toBeLessThanOrEqual(has + 0.5);
+      await shot(page, `measures-large-${option}-${lang}`);
+    }
+    await page.keyboard.press('Escape');
+    await expect(sheet).toHaveCount(0);
   }
 });
 

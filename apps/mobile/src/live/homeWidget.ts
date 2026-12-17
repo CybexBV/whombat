@@ -15,8 +15,19 @@
  * so another app or a web page can open a Home box's page but can never make a tap do anything. What a tap does is read
  * from the saved snapshot, never from the link.
  */
-import { formatHomeReading } from '@whombat/client/home-box';
-import { homeHouseholdWords, householdSpoken, sharedScreenView } from '@whombat/client/home-box-app';
+import {
+  formatHomeReading,
+  type HomeSceneOutcome,
+  homeMediaSceneWords,
+  homeRulesWords,
+  homeSceneMediaMissed,
+} from '@whombat/client/home-box';
+import {
+  fillWords,
+  homeHouseholdWords,
+  householdSpoken,
+  sharedScreenView,
+} from '@whombat/client/home-box-app';
 import { mobileTranslator } from '../i18n/translate';
 
 /** The Home API minor that brings favourites and lights off; an older Home box gets no widget. */
@@ -491,10 +502,13 @@ export function homeWidgetCall(
   }
 }
 
+/** What a tap's call answered, as far as its line reads it: the lights that stayed on, or how a scene went. */
+export type HomeWidgetAnswer = { failed?: readonly unknown[] } & Partial<HomeSceneOutcome>;
+
 /** What the app says once a tap is done, in plain words. */
 export function homeWidgetDoneText(
   tile: HomeWidgetTile,
-  answer: { failed?: readonly unknown[] } | null,
+  answer: HomeWidgetAnswer | null,
   locale?: string | null,
 ): string {
   const { t, tp } = mobileTranslator(locale);
@@ -503,8 +517,61 @@ export function homeWidgetDoneText(
     const failed = answer?.failed?.length ?? 0;
     return failed > 0 ? tp('homeWidget.done.lightsFailed', failed) : t('homeWidget.done.lightsOff');
   }
-  if (act.call === 'scenes.apply') return t('homeWidget.done.scene', { name: tile.name });
+  if (act.call === 'scenes.apply') return homeWidgetSceneText(tile.name, answer, locale);
   return t(`homeWidget.done.${act.to}`, { name: tile.name });
+}
+
+/**
+ * A scene is set only when the Home box said so. Anything else says it went partly or not at all, in the words a
+ * scene's press uses in the app but without names: the line is a passing toast, and the widget knows no device or
+ * player by name (a key is no name). What its values did comes first, then its player steps. Of the reasons a step
+ * didn't go it says only what the person can act on: the widget never says yes, so steps that ask first don't run from
+ * it, and steps waiting for approval wait. A step that may have acted says to check before pressing again.
+ */
+function homeWidgetSceneText(scene: string, answer: HomeWidgetAnswer | null, locale?: string | null): string {
+  const { t } = mobileTranslator(locale);
+  if (answer?.outcome === 'confirmed' || answer?.outcome === 'on_its_way')
+    return t('homeWidget.done.scene', { name: scene });
+  const words = homeRulesWords(locale).scenes;
+  const line = homeMediaSceneWords(locale).line;
+  const values = Array.isArray(answer?.values) ? answer.values : [];
+  const media = Array.isArray(answer?.media) ? answer.media : [];
+  const missed = homeSceneMediaMissed(media);
+  const valuesNot = values.some((v) => v.outcome === 'refused');
+  const late = values.some((v) => v.outcome === 'not_confirmed');
+  const stepsNot = missed.notDone.length > 0;
+  const unsure = missed.unsure.length > 0;
+  const stepsWent = media.some((m) => m.status === 'confirmed' || m.status === 'sent');
+  const nothingWent =
+    values.length + media.length > 0 && values.every((v) => v.outcome === 'refused') && !stepsWent && !unsure;
+  const reason =
+    stepsNot && missed.shared === 'needs_confirm'
+      ? t('homeWidget.done.asks')
+      : stepsNot && missed.shared === 'no_grant'
+        ? line.waits
+        : null;
+  const say = (text: string) => fillWords(text, { scene });
+  const alsoUnsure = unsure ? line.alsoUnsureNoNames : null;
+  let parts: (string | null)[];
+  if (nothingWent) parts = [say(values.length ? words.notSetNoNames : line.notSet), reason];
+  else if (valuesNot || late)
+    parts = [
+      say(
+        valuesNot && late
+          ? words.partlyBothNoNames
+          : valuesNot
+            ? words.partlyNotSetNoNames
+            : words.partlyNoNames,
+      ),
+      stepsNot ? line.alsoNotNoNames : null,
+      reason,
+      alsoUnsure,
+    ];
+  else if (stepsNot) parts = [say(line.partlyNoNames), reason, alsoUnsure];
+  else if (unsure) parts = [say(line.unsureNoNames)];
+  // Partly without saying what: never “set”.
+  else parts = [say(words.partlyNoNames)];
+  return parts.filter((part): part is string => !!part).join(' ');
 }
 
 /**

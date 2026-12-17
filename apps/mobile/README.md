@@ -118,6 +118,11 @@ inbox, the mobile mock's approval moment (Approve → APPROVED · DEPLOYING with
 this world) that "think" for 1.6 s and arrive as realtime events. Nothing leaves the phone, and there is nothing to
 sign out of.
 
+For a first-use rehearsal, set both `EXPO_PUBLIC_WHOMBAT_MODE=fixtures` and `EXPO_PUBLIC_WHOMBAT_HOME=new`
+when starting Metro. Open **Birch Row** in the Home switcher. The demo phone claims an empty home with rooms
+and can find a lamp, a door sensor and a plug there. Restarting the app resets the rehearsal. The normal demo
+home, **Linden Lane**, stays available.
+
 ## A Whombat (cloud sign-in, end-to-end sessions)
 
 The app (AP-27…AP-32): sign-in by magic link (the link opens the app), the appliance list, claim (scan or type the card), the recovery kit,

@@ -5,7 +5,8 @@
  * others and Manage dashboards, then the date line and the mode, then underlined tabs. Every other page is
  * pushed: Back to the first page, named after it, its title and its line. There is no floating bar. From Home API 2.15
  * each page is read on its own (HOM-267): the tabs' pages are read ahead, and a page as a finger presses its link;
- * until a page's answer comes, the frame stays and only its sections wait.
+ * until a page's answer comes, the frame stays and only its sections wait. From 2.40 a scene's button whose player steps
+ * ask the person asks first (`HomeSceneMedia.tsx`), and one with player steps says so.
  */
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import type { HomeViewOptions } from '@whombat/client/home-box';
@@ -37,6 +38,7 @@ import {
   useHomeDashboardAct,
   useHomeDashboardPrefetch,
   useHomeDashboards,
+  useHomeScenes,
   useVisibleDashboardSections,
 } from '@whombat/client/home-box-app/react';
 import { type ReactNode, useCallback, useEffect, useMemo, useRef } from 'react';
@@ -53,6 +55,7 @@ import { ChevronDown, Ellipsis, Pencil } from '../../../ui/icons';
 import { Button } from '../../../ui/primitives';
 import { Touchable } from '../../../ui/Touchable';
 import { WhombatLogo } from '../../../ui/WhombatLogo';
+import { HomeSceneAskSheet, useHomeScenePlace, useHomeSceneRowsById } from '../HomeSceneMedia';
 import { useHomeOptions } from '../parts';
 import { luminousColors } from './luminous';
 import { DASH_SIDE, DashMenu, DashQuiet } from './parts';
@@ -230,7 +233,12 @@ function Dashboard({
     here.app,
     here.state,
   );
-  const { press, act } = useHomeDashboardAct(here.app, names);
+  const place = useHomeScenePlace();
+  const { press, act, ask, answer } = useHomeDashboardAct(here.app, names, place.options);
+  // From 2.40 the scenes' rows say which buttons also use players and screens, and hold what a press asks about.
+  const sceneButtons = place.spoken && sections.some((s) => s.kind === 'scenes');
+  const scenes = useHomeScenes(here.app, undefined, sceneButtons);
+  const sceneRows = useHomeSceneRowsById(scenes.data);
   const readAhead = useHomeDashboardPrefetch(here.app, id, paged);
   const firstKey = first?.key;
   const prefetch = useCallback(
@@ -281,6 +289,7 @@ function Dashboard({
       overview.isError ||
       rooms?.mode !== 'switching' ||
       !!rooms.pause?.paused,
+    ...(sceneButtons && scenes.data ? { sceneRows } : {}),
     ...((onFirst || lifted) && rooms
       ? {
           luminous: {
@@ -428,6 +437,7 @@ function Dashboard({
           )
         }
       />
+      <HomeSceneAskSheet ask={ask} answer={answer} o={o} />
     </Screen>
   );
 }

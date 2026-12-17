@@ -47,7 +47,7 @@ import {
   useHomeDeviceChanges,
 } from '@whombat/client/home-box-app/react';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
-import { AccessibilityInfo, Platform, View } from 'react-native';
+import { AccessibilityInfo, Platform, useWindowDimensions, View } from 'react-native';
 import { type HomeBoxHere, useHomeBoxScope } from '../../homeBoxApp/here';
 import { Text } from '../../theme/Text';
 import { useTheme } from '../../theme/theme';
@@ -59,6 +59,18 @@ import { HomeCard, HomeCardHead } from './parts';
 
 /** The phone's target for everything here (docs/design-handoff/home-everywhere/: 48 on phones). */
 const TARGET = 48;
+/** How far the app's text grows with the phone's text size (`Text`'s cap): the step's number grows as far. */
+const LARGEST_TEXT = 1.6;
+
+/** Words that appear on screen as they change, said on an iPhone too: TalkBack reads the live region on its own. */
+export function useSaidOnIphone(text: string | null | undefined) {
+  const was = useRef(text);
+  useEffect(() => {
+    const before = was.current;
+    was.current = text;
+    if (Platform.OS === 'ios' && text && text !== before) AccessibilityInfo.announceForAccessibility(text);
+  }, [text]);
+}
 
 /** A button of the everyday cards: 48 tall, bordered, or filled in the brand colour for the step to do now. */
 export function EverydayButton({
@@ -144,8 +156,10 @@ export interface EverydayGo {
 export interface EverydayRoomSave {
   save: (device: string, room: string) => void;
   saving: boolean;
-  /** Saved, or why not, said politely. */
+  /** Saved, or why not. */
   said: string | null;
+  /** `said` is why it wasn't saved: an alert in the warning's colour, not a quiet line. */
+  failed?: boolean;
 }
 
 /** The steps on the Home box open now, while they help: nothing for a home already set up, or once hidden. */
@@ -208,6 +222,7 @@ export function EverydaySetupPart({
         said: changes.update.isError
           ? homeAppErrorText(changes.update.error, { locale: o.locale ?? null })
           : saved,
+        failed: changes.update.isError,
         save: (device, room) => {
           setSaved(null);
           changes.update.mutate({ device, room }, { onSuccess: () => setSaved(w.room.saved) });
@@ -306,6 +321,13 @@ function SetupStep({
   const done = step.state === 'done';
   const now = step.state === 'now';
   const wash = warnWash(theme);
+  // The number's circle grows with the phone's text size, as the number in it does, and the actions line up under
+  // the title beside it.
+  const { fontScale } = useWindowDimensions();
+  const badge = Math.round(28 * Math.min(Math.max(fontScale, 1), LARGEST_TEXT));
+  const indent = badge + 12;
+  // What the lamp said after its switch, on an iPhone too (TalkBack reads the note's live region).
+  useSaidOnIphone(step.note?.text);
   // A step done here loses its control (the room's chips, the lamp's switch): say the step's new line once, so a screen
   // reader hears it was ticked (TalkBack through the live region below, VoiceOver here).
   const said = `${step.spoken}. ${step.line}`;
@@ -335,9 +357,9 @@ function SetupStep({
       >
         <View
           style={{
-            width: 28,
-            height: 28,
-            borderRadius: 14,
+            width: badge,
+            height: badge,
+            borderRadius: badge / 2,
             alignItems: 'center',
             justifyContent: 'center',
             backgroundColor: done ? tint(theme.colors.ok, 0.14) : now ? theme.colors.btn : theme.colors.sf2,
@@ -370,7 +392,7 @@ function SetupStep({
         </View>
       </View>
       {step.act ? (
-        <View style={{ paddingLeft: 40 }}>
+        <View style={{ paddingLeft: indent }}>
           <StepAct act={step.act} primary={now} go={go} switchOf={switchOf} controls={controls} room={room} />
         </View>
       ) : null}
@@ -378,7 +400,7 @@ function SetupStep({
         <View
           accessibilityLiveRegion="polite"
           style={{
-            marginLeft: 40,
+            marginLeft: indent,
             padding: 10,
             borderRadius: 10,
             backgroundColor: step.note.warn ? wash.bg : theme.colors.sf2,
@@ -449,6 +471,8 @@ function RoomPick({
 }) {
   const theme = useTheme();
   const [picked, setPicked] = useState('');
+  // Saved, or why not: on an iPhone too, as TalkBack reads the line's live region.
+  useSaidOnIphone(room.said);
   return (
     <View style={{ gap: 10 }}>
       <View accessibilityRole="radiogroup" accessibilityLabel={act.pick} style={{ gap: 6 }}>
@@ -494,7 +518,12 @@ function RoomPick({
         onPress={() => room.save(act.device, picked)}
       />
       {room.said ? (
-        <Text size={13} color={theme.colors.mut} accessibilityLiveRegion="polite">
+        <Text
+          size={13}
+          color={room.failed ? theme.colors.warnText : theme.colors.mut}
+          accessibilityRole={room.failed ? 'alert' : 'text'}
+          accessibilityLiveRegion={room.failed ? 'assertive' : 'polite'}
+        >
           {room.said}
         </Text>
       ) : null}

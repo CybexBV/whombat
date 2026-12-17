@@ -87,6 +87,7 @@ import {
   BuilderStatus,
 } from './builder.js';
 import { type HomeCallSpec, read, whombat } from './call-spec.js';
+import { CAMERA_LIVE_CALL_SPECS } from './camera-live.js';
 import { CAMERA_CALL_SPECS } from './cameras.js';
 import { ClearImportInput, ClearImportResult, HOME_CLEAR_IMPORT_MINOR } from './clear-import.js';
 import {
@@ -269,6 +270,7 @@ import {
   NotifyUnregisterOutput,
 } from './notify.js';
 import { ONLINE_CALL_SPECS } from './online-services.js';
+import { ONLINE_SIGN_IN_CALL_SPECS } from './online-sign-in.js';
 import {
   HOME_OPERATION_REVIEWS_MINOR,
   ImportCommitted,
@@ -1467,6 +1469,10 @@ export const HOME_CALLS = {
     changes: 'home_records',
     since: HOME_DASHBOARD_PLANNER_MINOR,
   },
+  /** From 2.41, a person's own live camera view on the home network. */
+  ...CAMERA_LIVE_CALL_SPECS,
+  /** From 2.42, the owner's sign-in of an online account, on the home network only (`online-sign-in.ts`). */
+  ...ONLINE_SIGN_IN_CALL_SPECS,
 } as const satisfies Record<string, HomeCallSpec>;
 
 export type HomeCallName = keyof typeof HOME_CALLS;

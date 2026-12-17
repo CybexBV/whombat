@@ -49,6 +49,17 @@
   margin-left: auto;
 }
 
+/*
+ * Edit scenes and New scene: on their own line under the title on a phone, and under each other at its end where
+ * their words outgrow it (a narrow phone, Dutch, a larger text size), never past the card's edge.
+ */
+.sceneTools {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  min-width: 0;
+  max-width: 100%;
+}
+
 /* The tab's tools: find, All · On · Off, New with the assistant. */
 .tools {
   display: flex;

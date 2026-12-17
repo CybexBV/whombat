@@ -19,10 +19,14 @@
  *   is recent enough to stand for now (`fresh`). An appliance the provider can't reach is `connected: false` with no
  *   state, never its old state again.
  * - **No secrets.** No answer carries a token, a client secret, a sign-in code, a provider's address or a vendor's
- *   appliance id: an account is `oa_…` and an appliance `oap_…`, references the Home box made.
- * - **Sign-in is not offered.** A Home box of 2.35 has no way for the owner to sign an account in: it answers each
- *   provider's sign-in as `not_offered`, and an account switched on without one says `needs_sign_in`. Nothing pretends
- *   to be signed in. A later minor adds a sign-in when the box can complete one on its own.
+ *   appliance id: an account is `oa_…` and an appliance `oap_…`, references the Home box made. The one exception, from
+ *   2.42, is a sign-in's start (`online-sign-in.ts`), which answers once the short code the owner types and the
+ *   provider's public page to type it on; never a device code, a token or a client id.
+ * - **Sign-in.** A Home box of 2.35 has no way for the owner to sign an account in: it answers each provider's sign-in
+ *   as `not_offered`, and an account switched on without one says `needs_sign_in`. Nothing pretends to be signed in.
+ *   From 2.42 the owner may sign an account in on the home network (`online-sign-in.ts`: `online.signIn`), only with a
+ *   provider whose sign-in the operator configured; every other provider, route and older app still hears
+ *   `not_offered` (`onlineSignInOffer`, `onlineWithoutSignIn`).
  *
  * Only the owner reads or changes accounts, on the home network or the box's own Link, never through a Whombat, a
  * linked screen or an assistant. Every change names the revision the owner saw; a change since is refused (`stale`)
@@ -218,8 +222,14 @@ export const OnlineAccountRow = z
   .refine((a) => a.status !== 'active' || a.signedIn !== null, 'active only when signed in');
 export type OnlineAccountRow = z.infer<typeof OnlineAccountRow>;
 
-/** How an owner signs an account in with a provider: a Home box of 2.35 offers none. */
-export const ONLINE_SIGN_IN = ['not_offered'] as const;
+/**
+ * How the owner signs an account in with a provider here and now: not at all (`not_offered`, all 2.35 knows), or from
+ * 2.42 by the provider's device authorization (`device`, `online-sign-in.ts`), only on the home network and only with a
+ * provider whose sign-in the operator configured.
+ */
+export const ONLINE_SIGN_IN = ['not_offered', 'device'] as const;
+export const OnlineSignIn = z.enum(ONLINE_SIGN_IN);
+export type OnlineSignIn = z.infer<typeof OnlineSignIn>;
 
 export const OnlineInput = z.strictObject({});
 export type OnlineInput = z.infer<typeof OnlineInput>;
@@ -237,7 +247,7 @@ export const OnlineOutput = z.discriminatedUnion('status', [
           z.strictObject({
             provider: OnlineProvider,
             offered: Scopes.min(1),
-            signIn: z.enum(ONLINE_SIGN_IN),
+            signIn: OnlineSignIn,
           }),
         )
         .max(ONLINE_PROVIDERS.length),

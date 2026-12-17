@@ -31,6 +31,7 @@ import {
   homeEditorRooms,
   homeFormProblemsAt,
   homeIncidentAlertsSpoken,
+  homeMediaWords,
   homeNewRuleForm,
   homeRuleEditable,
   homeRuleEditorWords,
@@ -38,6 +39,7 @@ import {
   homeRuleInput,
   homeSceneFormOf,
   homeSceneInput,
+  homeSceneMediaAccess,
   homeSceneSetsNow,
   type HomeSceneRow as SceneRow,
 } from '@whombat/client/home-box';
@@ -60,7 +62,7 @@ import {
   useRoutineRequest,
 } from '@whombat/client/home-box-app/react';
 import { ChevronLeft, Plus, TriangleAlert, X } from 'lucide-react';
-import { type ReactNode, useId, useMemo, useState } from 'react';
+import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { Modal, ModalTitle } from '../../components/Modal';
@@ -68,6 +70,7 @@ import { useToast } from '../../components/Toast';
 import { useLocaleWords } from '../../i18n/words';
 import { useHomeBoxHere } from '../homeBoxApp/context';
 import c from './HomeControls.module.css';
+import { WholePicker } from './HomeFlowFields';
 import {
   DraftOperationsCard,
   homeOperationReviewsHere,
@@ -95,7 +98,9 @@ import {
   ValuePicker,
   WhenFields,
 } from './HomeRuleEditorFields';
+import { EditorChoiceWrapper } from './HomeRuleEditorInputs';
 import x from './HomeRules.module.css';
+import { SceneMediaNotes, SceneMediaStepsEditor } from './HomeSceneMediaEditor';
 import styles from './HomeSection.module.css';
 import { homeRulePath, Problem, type Words } from './homeParts';
 import { useHomeRulesHere } from './homeRulesContext';
@@ -681,7 +686,20 @@ function SceneEditor({
   const locale = r?.o.locale ?? null;
   const [form, setForm] = useState<HomeSceneForm>(() => homeSceneFormOf(scene, room));
   const [asking, setAsking] = useState(false);
-  const result = homeSceneInput(form, { scene: scene?.scene ?? null, choices });
+  // A scene saved with player steps stays open on what they need next: approval, and who applies them.
+  const [saved, setSaved] = useState<SceneRow | null>(null);
+  // Save goes away with the form: focus moves to Close, so a keyboard stays inside the dialog.
+  const done = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (saved?.media) done.current?.focus();
+  }, [saved]);
+  const mediaAccess = homeSceneMediaAccess(r?.minor ?? null, r?.role ?? null);
+  const result = homeSceneInput(form, {
+    scene: scene?.scene ?? null,
+    choices,
+    minor: r?.minor ?? null,
+    media: choices.media ?? null,
+  });
   const draft = useHomeDraft(r?.app ?? null, 'scenes.draft', result.ok ? result.input : null);
   const save = useHomeSceneSave(r?.app ?? null);
   const remove = useHomeSceneDelete(r?.app ?? null);
@@ -703,15 +721,42 @@ function SceneEditor({
   const ready = draft.state === 'ready' ? draft.draft : null;
   const setAt = (i: number, next: HomeSceneSetForm) =>
     setForm((f) => ({ ...f, sets: replace(f.sets, i, next) }));
+  const o = r?.o ?? {};
+  if (saved?.media)
+    return (
+      <div className={e.dialog} data-home-scene-editor={saved.scene} data-home-scene-saved="">
+        <div className={e.dialogHead} data-home-scene-editor-head="">
+          <small>{room ? fillWords(w.scene.room, { room: roomName ?? '' }) : w.scene.home}</small>
+          <ModalTitle asChild>
+            <h2>{fillWords(w.scene.editTitle, { name: saved.name })}</h2>
+          </ModalTitle>
+        </div>
+        <div className={e.dialogBody} data-home-scene-editor-body="">
+          <p className={e.dialogSays}>{w.save.savedScene}</p>
+          <SceneMediaNotes row={saved} minor={r?.minor ?? null} role={r?.role ?? null} o={o} />
+        </div>
+        <div className={e.dialogActs} data-home-scene-editor-acts="">
+          <button
+            ref={done}
+            type="button"
+            className={cx(styles.btn, x.pri)}
+            onClick={onClose}
+            data-home-scene-done=""
+          >
+            {homeMediaWords(locale).control.close}
+          </button>
+        </div>
+      </div>
+    );
   return (
     <div className={e.dialog} data-home-scene-editor={scene?.scene ?? 'new'}>
-      <div className={e.dialogHead}>
+      <div className={e.dialogHead} data-home-scene-editor-head="">
         <small>{room ? fillWords(w.scene.room, { room: roomName ?? '' }) : w.scene.home}</small>
         <ModalTitle asChild>
           <h2>{scene ? fillWords(w.scene.editTitle, { name: scene.name }) : w.scene.newTitle}</h2>
         </ModalTitle>
       </div>
-      <div className={e.dialogBody}>
+      <div className={cx(e.dialogBody, e.dialogForm)} data-home-scene-editor-body="">
         <label className={e.dialogField} htmlFor={nameId}>
           {w.scene.name}
           <input
@@ -724,7 +769,7 @@ function SceneEditor({
             data-home-scene-name=""
           />
         </label>
-        <section className={styles.card}>
+        <section className={styles.card} data-home-scene-sets="">
           <div className={styles.ch}>
             <div className={styles.chText}>
               <h3>{w.scene.sets}</h3>
@@ -732,45 +777,47 @@ function SceneEditor({
             </div>
           </div>
           {form.sets.length === 0 ? <p className={e.none}>{w.scene.none}</p> : null}
-          {form.sets.map((s, i) => {
-            const id = s.device && s.control ? `${s.device}.${s.control}` : null;
-            const v = id ? choices.value(id) : null;
-            return (
-              // biome-ignore lint/suspicious/noArrayIndexKey: a value set has no id until it is chosen.
-              <div key={i} className={e.part}>
-                <div className={e.partHead}>
-                  <span className={e.fields}>
-                    <ValuePicker
-                      value={id}
-                      onChange={(nv) =>
-                        setAt(i, { device: nv.device, control: nv.word, value: homeDefaultSetValue(nv) })
-                      }
-                      rooms={sets}
-                      choices={choices}
-                      placeholder={w.part.pickDevice}
-                      label={w.part.device}
-                      w={w}
-                    />
-                    <SetValue
-                      value={v}
-                      set={s.value}
-                      onChange={(value) => setAt(i, { ...s, value })}
-                      w={w}
-                      locale={locale}
-                    />
-                  </span>
-                  <span className={e.acts}>
-                    <IconAct
-                      icon={X}
-                      label={w.rule.remove}
-                      onClick={() => setForm((f) => ({ ...f, sets: f.sets.filter((_, n) => n !== i) }))}
-                    />
-                  </span>
+          <EditorChoiceWrapper.Provider value={WholePicker}>
+            {form.sets.map((s, i) => {
+              const id = s.device && s.control ? `${s.device}.${s.control}` : null;
+              const v = id ? choices.value(id) : null;
+              return (
+                // biome-ignore lint/suspicious/noArrayIndexKey: a value set has no id until it is chosen.
+                <div key={i} className={e.part}>
+                  <div className={e.partHead}>
+                    <span className={e.fields}>
+                      <ValuePicker
+                        value={id}
+                        onChange={(nv) =>
+                          setAt(i, { device: nv.device, control: nv.word, value: homeDefaultSetValue(nv) })
+                        }
+                        rooms={sets}
+                        choices={choices}
+                        placeholder={w.part.pickDevice}
+                        label={w.part.device}
+                        w={w}
+                      />
+                      <SetValue
+                        value={v}
+                        set={s.value}
+                        onChange={(value) => setAt(i, { ...s, value })}
+                        w={w}
+                        locale={locale}
+                      />
+                    </span>
+                    <span className={e.acts}>
+                      <IconAct
+                        icon={X}
+                        label={w.rule.remove}
+                        onClick={() => setForm((f) => ({ ...f, sets: f.sets.filter((_, n) => n !== i) }))}
+                      />
+                    </span>
+                  </div>
+                  <Problems problems={homeFormProblemsAt(problems, `sets.${i}`)} w={w} />
                 </div>
-                <Problems problems={homeFormProblemsAt(problems, `sets.${i}`)} w={w} />
-              </div>
-            );
-          })}
+              );
+            })}
+          </EditorChoiceWrapper.Provider>
           <div className={e.foot}>
             {form.sets.length < HOME_RULE_LIMITS.sets ? (
               <button
@@ -794,6 +841,21 @@ function SceneEditor({
             </button>
           </div>
         </section>
+        <EditorChoiceWrapper.Provider value={WholePicker}>
+          <SceneMediaStepsEditor
+            form={form}
+            setForm={setForm}
+            problems={problems}
+            choices={choices}
+            access={mediaAccess}
+            minor={r?.minor ?? null}
+            roomName={roomName}
+            o={o}
+          />
+        </EditorChoiceWrapper.Provider>
+        {scene?.media ? (
+          <SceneMediaNotes row={scene} minor={r?.minor ?? null} role={r?.role ?? null} o={o} />
+        ) : null}
         <div aria-live="polite">
           {!result.ok ? null : draft.state === 'refused' ? (
             <p className={e.refused} role="alert">
@@ -816,7 +878,12 @@ function SceneEditor({
         ) : null}
       </div>
       {asking && scene ? (
-        <div className={e.dialogActs} role="alertdialog" aria-label={w.scene.delete}>
+        <div
+          className={e.dialogActs}
+          role="alertdialog"
+          aria-label={w.scene.delete}
+          data-home-scene-editor-acts=""
+        >
           <span>
             {scene.usedBy.length
               ? w.scene.deleteAskUsed(scene.usedBy.length, { name: scene.name })
@@ -843,7 +910,7 @@ function SceneEditor({
           </span>
         </div>
       ) : (
-        <div className={e.dialogActs}>
+        <div className={e.dialogActs} data-home-scene-editor-acts="">
           <button
             type="button"
             className={cx(styles.btn, x.pri)}
@@ -852,9 +919,10 @@ function SceneEditor({
             onClick={() => {
               if (!ready || !r) return;
               save.mutate(ops.spoken ? { draft: ready.draft, reviewed: ops.reviewed } : ready.draft, {
-                onSuccess: () => {
+                onSuccess: (out) => {
                   toast.show(w.save.savedScene);
-                  onClose();
+                  if (out.media) setSaved(out);
+                  else onClose();
                 },
                 onError: (err) => {
                   if (homeOperationLookAgain(homeAppError(err))) ops.again();

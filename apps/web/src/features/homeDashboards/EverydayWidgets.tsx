@@ -13,7 +13,7 @@
 
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import type { DeviceRow } from '@whombat/client/home-box';
+import type { DeviceRow, HomeSceneRow } from '@whombat/client/home-box';
 import { homeBoxQueryKey, useHomeDevice } from '@whombat/client/home-box/react';
 import {
   DASH_HEALTH_CARD_ROWS,
@@ -71,10 +71,19 @@ import {
   WifiOff,
   X,
 } from 'lucide-react';
-import { type ReactNode, useMemo, useState } from 'react';
+import { type ReactNode, useId, useMemo, useState } from 'react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { Modal, ModalTitle } from '../../components/Modal';
+import {
+  SceneAskDialog,
+  SceneMediaMark,
+  ScenePartlyNote,
+  scenePartlyShort,
+  useHomeScenePressOptions,
+  useSceneMediaNames,
+  useSceneMediaRows,
+} from '../homeBox/HomeSceneMedia';
 import { useHomeBase } from '../homeBoxApp/context';
 import type { DashCtx } from './dashboardSections';
 import e from './EverydayWidgets.module.css';
@@ -189,10 +198,16 @@ function Favourites({ title, ctx }: { title: string; ctx: DashCtx }) {
   const words = dashEverydayWords(ctx.o.locale);
   const w = words.favourites;
   const favourites = useHomeFavourites(ctx.app);
-  const { press, act } = useHomeFavouriteAct(ctx.app);
+  // From 2.40 a scene's tile whose player steps ask the person asks first; a preview's tiles are off anyway.
+  const { press, act, ask, answer } = useHomeFavouriteAct(ctx.app, useHomeScenePressOptions());
+  const names = useSceneMediaNames(ask !== null);
   const [managing, setManaging] = useState(false);
   const rows = favourites.data?.items;
   const tiles = useMemo(() => dashFavouriteTiles(rows ?? [], ctx.o), [rows, ctx.o]);
+  const sceneRow = useSceneMediaRows(
+    ctx.app,
+    tiles.some((t) => t.action.kind === 'scene'),
+  );
   const off = ctx.canSwitch === false;
   return (
     <Card
@@ -227,10 +242,24 @@ function Favourites({ title, ctx }: { title: string; ctx: DashCtx }) {
       ) : (
         <div className={e.tiles}>
           {tiles.map((t) => (
-            <FavouriteTile key={t.key} tile={t} press={press} off={off} ctx={ctx} onAct={() => void act(t)} />
+            <FavouriteTile
+              key={t.key}
+              tile={t}
+              press={press}
+              off={off}
+              ctx={ctx}
+              onAct={() => void act({ ...t, name: t.title })}
+              scene={t.action.kind === 'scene' ? sceneRow(t.action.scene) : null}
+            />
           ))}
         </div>
       )}
+      <ScenePartlyNote
+        name={tiles.find((t) => t.key === press?.key)?.title ?? ''}
+        partly={press?.state === 'partly' ? press : null}
+        o={ctx.o}
+      />
+      <SceneAskDialog ask={ask} answer={answer} names={names} o={ctx.o} />
       {managing ? <ManageFavourites ctx={ctx} close={() => setManaging(false)} /> : null}
     </Card>
   );
@@ -242,28 +271,35 @@ function FavouriteTile({
   off,
   ctx,
   onAct,
+  scene,
 }: {
   tile: DashFavouriteTile;
   press: HomeFavouritePress | null;
   off: boolean;
   ctx: DashCtx;
   onAct: () => void;
+  /** From 2.40, a scene's row: its mark says it plays on players and screens, and whether it asks first. */
+  scene?: Pick<HomeSceneRow, 'media'> | null | undefined;
 }) {
   const base = useHomeBase();
   const q = homeQuickWords(ctx.o.locale).favourites;
+  const markId = useId();
   const mine = press?.key === tile.key ? press : null;
   const busy = mine?.state === 'sending';
-  const warn = mine?.state === 'paused' || mine?.state === 'failed';
+  const warn = mine?.state === 'paused' || mine?.state === 'failed' || mine?.state === 'partly';
+  const marked = !warn && !!scene?.media;
   const sub =
     mine?.state === 'sending'
       ? q.sending
       : mine?.state === 'applied'
         ? q.applied
-        : mine?.state === 'paused'
-          ? q.paused
-          : mine?.state === 'failed'
-            ? q.failed
-            : tile.sub;
+        : mine?.state === 'partly'
+          ? scenePartlyShort(mine, ctx.o)
+          : mine?.state === 'paused'
+            ? q.paused
+            : mine?.state === 'failed'
+              ? q.failed
+              : tile.sub;
   const inner = (
     <>
       <span className={e.pair}>
@@ -280,6 +316,7 @@ function FavouriteTile({
         <b>{tile.title}</b>
         <small className={cx(warn && e.warn)}>
           {warn ? <Icon icon={TriangleAlert} size={13} /> : null}
+          {marked ? <SceneMediaMark id={markId} row={scene} o={ctx.o} /> : null}
           {sub}
         </small>
       </span>
@@ -302,6 +339,7 @@ function FavouriteTile({
       type="button"
       className={className}
       aria-label={tile.label}
+      aria-describedby={marked ? markId : undefined}
       aria-pressed={tile.switch ? tile.on : undefined}
       aria-busy={busy || undefined}
       disabled={off}

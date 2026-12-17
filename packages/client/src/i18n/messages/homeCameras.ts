@@ -1,9 +1,9 @@
 import { treeCatalogs } from '../tree';
 
 /**
- * Cameras and doorbells on a Home box (Home API 2.31, `docs/contracts/home-cameras.md`): what each camera is doing on
- * Home, a person's own snapshot behind the owner's grant, why live view doesn't open in the app, and the owner's
- * grants of snapshots and live view to each person for a number of days.
+ * Cameras and doorbells on a Home box (Home API 2.31 and 2.41, `docs/contracts/home-cameras.md`): what each camera is
+ * doing on Home, a person's own snapshot and live view behind the owner's grant, where live view opens and why it
+ * stopped, and the owner's grants of snapshots and live view to each person for a number of days.
  */
 export const HOME_CAMERAS_WORDS = treeCatalogs(
   'homeCameras',
@@ -85,9 +85,51 @@ export const HOME_CAMERAS_WORDS = treeCatalogs(
     },
     stream: {
       label: 'Live view',
-      unavailable: 'Live view isn’t available in this app yet. Snapshots work here.',
-      // Off the home network snapshots may not work either, so this line promises nothing about them.
-      away: 'Live view isn’t available in this app yet.',
+      unavailable: 'Live view opens here once this Home box is updated. Snapshots work here.',
+      // Off the home network snapshots may not work either, so these lines promise nothing about them.
+      away: 'Live view opens on your home network.',
+      older: 'Live view opens in the app once this Home box is updated.',
+      noFrames: 'Not every camera sends live view to the app.',
+    },
+    live: {
+      watch: 'Live view',
+      watchOf: 'Live view · {name}',
+      title: '{name}',
+      quality: 'Quality',
+      low: 'Low',
+      medium: 'Medium',
+      opening: 'Connecting to the camera…',
+      waiting: 'Waiting for a new picture…',
+      on: 'Live until {time}',
+      frameAt: 'Picture from {time}',
+      alt: 'Live view of {name}',
+      stop: 'Stop',
+      again: 'Watch again',
+      close: 'Close',
+      private:
+        'Only you see this, and only while this window is open. Nothing is saved on this device or in history.',
+      stopped: {
+        closed: 'Live view stopped.',
+        hidden: 'Live view stopped because you left this page. Watch again to see the camera now.',
+        session: 'Live view stopped because the connection to Home changed.',
+        revoked: 'Live view stopped because your access to this camera ended.',
+        lost: 'No answer came from Home, so live view stopped.',
+        time: 'This live view’s time is up. Watch again to keep watching.',
+        timeout: 'No new picture came from the camera, so live view stopped.',
+        invalid: 'Home sent something that didn’t fit, so live view stopped.',
+        spoiled: 'A picture didn’t match what Home sent, so it wasn’t shown and live view stopped.',
+        unknown_view: 'Home no longer had this live view. Watch again to start it again.',
+        route: 'Live view opens on your home network.',
+        no_grant: 'The owner hasn’t given you live view of this camera.',
+        expired: 'Your access to this camera has ended.',
+        role_changed: 'Your role changed, so the owner needs to give you access again.',
+        unknown_camera: 'Home no longer lists this camera.',
+        not_supported: 'This camera doesn’t send live view at that quality.',
+        not_live: 'The camera system isn’t connected right now.',
+        busy: 'The camera is busy, or you’re watching too many cameras at once. Try again in a moment.',
+        failed: 'The camera didn’t send a whole picture.',
+        budget: 'That’s {count} live views this minute. Wait a moment before the next one.',
+      },
     },
     access: {
       title: 'Camera access',
@@ -110,6 +152,10 @@ export const HOME_CAMERAS_WORDS = treeCatalogs(
         snapshot: 'Snapshots',
         stream: 'Live view',
         both: 'Snapshots and live view',
+      },
+      streamLine: {
+        live: 'In the app, on your home network, for cameras that send it.',
+        older: 'In the app once this Home box is updated.',
       },
       until: 'Until {date}',
       roleChanged: 'Paused: their role changed. Give access again to restore it.',
@@ -223,8 +269,51 @@ export const HOME_CAMERAS_WORDS = treeCatalogs(
     },
     stream: {
       label: 'Livebeeld',
-      unavailable: 'Livebeeld kan nog niet in deze app. Momentopnames werken hier wel.',
-      away: 'Livebeeld kan nog niet in deze app.',
+      unavailable: 'Livebeeld opent hier zodra deze Home-box is bijgewerkt. Momentopnames werken hier wel.',
+      away: 'Livebeeld opent op je thuisnetwerk.',
+      older: 'Livebeeld opent in de app zodra deze Home-box is bijgewerkt.',
+      noFrames: 'Niet elke camera stuurt livebeeld naar de app.',
+    },
+    live: {
+      watch: 'Livebeeld',
+      watchOf: 'Livebeeld · {name}',
+      title: '{name}',
+      quality: 'Kwaliteit',
+      low: 'Laag',
+      medium: 'Middel',
+      opening: 'Verbinden met de camera…',
+      waiting: 'Wachten op een nieuw beeld…',
+      on: 'Live tot {time}',
+      frameAt: 'Beeld van {time}',
+      alt: 'Livebeeld van {name}',
+      stop: 'Stoppen',
+      again: 'Opnieuw kijken',
+      close: 'Sluiten',
+      private:
+        'Alleen jij ziet dit, en alleen zolang dit venster open is. Er wordt niets op dit apparaat of in de geschiedenis bewaard.',
+      stopped: {
+        closed: 'Livebeeld gestopt.',
+        hidden: 'Livebeeld is gestopt omdat je deze pagina verliet. Kijk opnieuw om de camera nu te zien.',
+        session: 'Livebeeld is gestopt omdat de verbinding met Home is veranderd.',
+        revoked: 'Livebeeld is gestopt omdat je toegang tot deze camera is gestopt.',
+        lost: 'Er kwam geen antwoord van Home, dus livebeeld is gestopt.',
+        time: 'De tijd van dit livebeeld is om. Kijk opnieuw om verder te kijken.',
+        timeout: 'Er kwam geen nieuw beeld van de camera, dus livebeeld is gestopt.',
+        invalid: 'Home stuurde iets wat niet klopte, dus livebeeld is gestopt.',
+        spoiled:
+          'Een beeld kwam niet overeen met wat Home stuurde, dus het wordt niet getoond en livebeeld is gestopt.',
+        unknown_view: 'Home had dit livebeeld niet meer. Kijk opnieuw om het weer te starten.',
+        route: 'Livebeeld opent op je thuisnetwerk.',
+        no_grant: 'De eigenaar heeft je geen livebeeld van deze camera gegeven.',
+        expired: 'Je toegang tot deze camera is gestopt.',
+        role_changed: 'Je rol is veranderd, dus de eigenaar moet je opnieuw toegang geven.',
+        unknown_camera: 'Home kent deze camera niet meer.',
+        not_supported: 'Deze camera stuurt geen livebeeld in die kwaliteit.',
+        not_live: 'Het camerasysteem is nu niet verbonden.',
+        busy: 'De camera is bezig, of je kijkt naar te veel camera’s tegelijk. Probeer het zo opnieuw.',
+        failed: 'De camera stuurde geen heel beeld.',
+        budget: 'Dat is {count} keer livebeeld deze minuut. Wacht even voor de volgende.',
+      },
     },
     access: {
       title: 'Toegang tot camera’s',
@@ -247,6 +336,10 @@ export const HOME_CAMERAS_WORDS = treeCatalogs(
         snapshot: 'Momentopnames',
         stream: 'Livebeeld',
         both: 'Momentopnames en livebeeld',
+      },
+      streamLine: {
+        live: 'In de app, op je thuisnetwerk, voor camera’s die het sturen.',
+        older: 'In de app zodra deze Home-box is bijgewerkt.',
       },
       until: 'Tot {date}',
       roleChanged: 'Gepauzeerd: hun rol is veranderd. Geef opnieuw toegang om het te herstellen.',

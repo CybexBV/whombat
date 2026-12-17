@@ -23,12 +23,15 @@ import { fillWords } from '@whombat/client/home-box-app';
 import { useId } from 'react';
 import { cx } from '../../components/cx';
 import e from './HomeRuleEditor.module.css';
-import { NumberField } from './HomeRuleEditorInputs';
+import { EditorSelect, NumberField } from './HomeRuleEditorInputs';
 
 type MW = ReturnType<typeof homeMediaWords>;
 
 /** A list of keys the player offers, with the step's own first when the player no longer lists it. */
-function withOwn<T extends { key: string; name: string }>(list: readonly T[], own: string | null): T[] {
+export function withOwn<T extends { key: string; name: string }>(
+  list: readonly T[],
+  own: string | null,
+): T[] {
   if (!own || list.some((it) => it.key === own)) return [...list];
   return [{ key: own, name: own } as T, ...list];
 }
@@ -142,7 +145,8 @@ export function MediaStepFields({
   );
 }
 
-function ActFields({
+/** What a step's action takes (a volume, an input, a station, a key, a move); a scene's step uses it too. */
+export function ActFields({
   act,
   onChange,
   player,
@@ -172,15 +176,14 @@ function ActFields({
     case 'step_volume':
       return (
         <>
-          <select
-            className={e.select}
+          <EditorSelect
             aria-label={w.editor.kind.step_volume}
             value={act.direction}
             onChange={(ev) => onChange({ ...act, direction: ev.target.value === 'down' ? 'down' : 'up' })}
           >
             <option value="up">{w.editor.up}</option>
             <option value="down">{w.editor.down}</option>
-          </select>
+          </EditorSelect>
           <span className={e.word}>{w.editor.step}</span>
           <NumberField
             label={w.editor.step}
@@ -194,27 +197,25 @@ function ActFields({
       );
     case 'set_mute':
       return (
-        <select
-          className={e.select}
+        <EditorSelect
           aria-label={w.editor.kind.set_mute}
           value={act.muted ? 'muted' : 'unmuted'}
           onChange={(ev) => onChange({ ...act, muted: ev.target.value === 'muted' })}
         >
           <option value="muted">{w.editor.muted}</option>
           <option value="unmuted">{w.editor.unmuted}</option>
-        </select>
+        </EditorSelect>
       );
     case 'display_power':
       return (
-        <select
-          className={e.select}
+        <EditorSelect
           aria-label={w.editor.kind.display_power}
           value={act.on ? 'on' : 'off'}
           onChange={(ev) => onChange({ ...act, on: ev.target.value === 'on' })}
         >
           <option value="on">{w.editor.on}</option>
           <option value="off">{w.editor.off}</option>
-        </select>
+        </EditorSelect>
       );
     case 'select_source':
       return (
@@ -259,8 +260,7 @@ function ActFields({
     case 'screen_power':
       return (
         <>
-          <select
-            className={e.select}
+          <EditorSelect
             aria-label={w.editor.move}
             value={act.move}
             onChange={(ev) => {
@@ -272,7 +272,7 @@ function ActFields({
             <option value="deploy">{w.control.deploy}</option>
             <option value="retract">{w.control.retract}</option>
             <option value="stop">{w.control.stopMove}</option>
-          </select>
+          </EditorSelect>
           {act.move !== 'stop' ? (
             <>
               <label className={e.check}>
@@ -332,7 +332,7 @@ function ActFields({
   }
 }
 
-function KeySelect({
+export function KeySelect({
   label,
   placeholder,
   value,
@@ -346,8 +346,8 @@ function KeySelect({
   onChange: (key: string) => void;
 }) {
   return (
-    <select
-      className={cx(e.select, e.wide)}
+    <EditorSelect
+      wide
       aria-label={label}
       value={value ?? ''}
       aria-invalid={!value || undefined}
@@ -361,7 +361,7 @@ function KeySelect({
           {o.name}
         </option>
       ))}
-    </select>
+    </EditorSelect>
   );
 }
 

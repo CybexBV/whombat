@@ -293,11 +293,17 @@
   opacity: 0.45;
 }
 
-/* The scene editor, in a dialog: its head and actions stay, what is between scrolls. */
+/*
+ * The scene editor, in a dialog: its head and actions stay, what is between scrolls. What is between gives up height
+ * when a larger text size makes the head and actions taller, so the dialog never scrolls as a whole and keeps its
+ * padding above the head and below the actions. On a short screen the whole editor scrolls instead (below).
+ */
 .dialog {
-  display: grid;
+  display: flex;
+  flex-direction: column;
   gap: 16px;
   min-width: 0;
+  min-height: 0;
 }
 
 .dialogField {
@@ -313,6 +319,7 @@
 }
 .dialogHead {
   display: grid;
+  flex: none;
   gap: 4px;
 }
 
@@ -329,11 +336,21 @@
 
 .dialogBody {
   display: grid;
+  flex: 0 1 auto;
   gap: 14px;
+  min-height: 0;
   max-height: min(60vh, 600px);
   margin: 0 -4px;
   padding: 0 4px 2px;
   overflow-y: auto;
+}
+
+/*
+ * The form's body keeps a few lines whatever the text size: where the title and buttons leave less, the dialog scrolls
+ * as a whole rather than hide the form in a sliver. The form is always taller than this, so it adds no room of its own.
+ */
+.dialogForm {
+  min-height: 6rem;
 }
 
 .sceneSets {
@@ -352,6 +369,7 @@
 
 .dialogActs {
   display: flex;
+  flex: none;
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
@@ -359,6 +377,21 @@
 
 .dialogActs .end {
   margin-left: auto;
+}
+
+/*
+ * A short screen (a phone on its side, a small window, a larger default text size) leaves too little room between a
+ * head and actions that stay: there the whole editor scrolls in its dialog, from the title to Delete, in one piece.
+ */
+@media (max-height: 32em) {
+  .dialog {
+    flex-shrink: 0;
+  }
+
+  .dialogBody {
+    max-height: none;
+    overflow: visible;
+  }
 }
 
 @media (max-width: 1080px) {
@@ -413,6 +446,17 @@
   .partHead > .acts {
     grid-row: 1;
     grid-column: 2;
+  }
+
+  /* A scene has three action buttons beside each player step. Let them move to a new line
+     before they cover the title or squeeze a device name into a few letters. */
+  .dialog .partHead {
+    display: flex;
+    overflow-wrap: anywhere;
+  }
+
+  .dialog .partHead > .fields {
+    flex-basis: 6rem;
   }
 }
 

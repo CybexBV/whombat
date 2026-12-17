@@ -5,12 +5,14 @@
  */
 import {
   type HomeViewOptions,
+  homeMediaScenesSpoken,
   homeRoomRulesCount,
   homeRulesAssistantAsk,
   homeRulesWords,
 } from '@whombat/client/home-box';
 import { useHomeRules, useHomeScenes } from '@whombat/client/home-box-app/react';
 import { View } from 'react-native';
+import { useHomeSceneRowsById } from './HomeSceneMedia';
 import { HomeSwitchReviewSheet } from './operationReview';
 import { HomeRoomRulesCard, HomeRuleNote, HomeScenesCard } from './rules';
 import { type HomeRulesHere, type HomeRulesNavigation, useHomeRulesKit } from './rulesHere';
@@ -18,7 +20,8 @@ import type { RuleRow } from './rulesTypes';
 
 /**
  * A room's scenes, or the whole home's (`room: null`), as the card under the tiles. The room's page brings its scene
- * buttons along (`scenes`); otherwise they are read. Edit with the assistant asks about these scenes.
+ * buttons along (`scenes`); otherwise they are read. From 2.40 the scenes' rows are read too, so a button with player
+ * steps says so and its press asks with the steps it shows. Edit with the assistant asks about these scenes.
  */
 export function HomeScenesHere({
   rules,
@@ -45,8 +48,9 @@ export function HomeScenesHere({
   back: string;
 }) {
   const w = homeRulesWords(o.locale);
-  const read = useHomeScenes(rules.app, room, !scenes);
+  const read = useHomeScenes(rules.app, room, !scenes || homeMediaScenesSpoken(rules.minor));
   const shown = scenes ?? read.data ?? null;
+  const rows = useHomeSceneRowsById(read.data);
   const kit = useHomeRulesKit(rules, o);
   const { assistant, words, asking } = kit;
   if (!shown) return null;
@@ -62,6 +66,7 @@ export function HomeScenesHere({
       <HomeScenesCard
         app={rules.app}
         scenes={shown}
+        rows={rows}
         sub={room ? w.scenes.sub : w.scenes.wholeHome}
         paused={paused}
         look={look}

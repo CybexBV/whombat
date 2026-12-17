@@ -1,6 +1,9 @@
 import {
+  HOME_API,
+  type HomeApiVersion,
   type HomeCallInput,
   type HomeCallName,
+  type HomeError,
   type HomeRole,
   type HomeRoute,
   PaymentRequestRow,
@@ -14,7 +17,10 @@ import {
   type WorkflowsInput,
   type WorkflowsPaymentsInput,
   type WorkflowsPaymentsOutput,
+  WorkflowsSetupInput,
   type WorkflowsSummary,
+  waterFlowSetupRefusal,
+  waterItemsUseFlow,
   workflowControlKind,
   workflowGap,
   workflowRouteAllowed,
@@ -30,8 +36,8 @@ export function isWorkflowCall(call: HomeCallName): call is WorkflowCallName {
 }
 type Request = { [C in WorkflowCallName]: { call: C; input: HomeCallInput<C> } }[WorkflowCallName];
 
-function seed(now: number, nl: boolean) {
-  const initial = fixtures(nl);
+function seed(now: number, nl: boolean, flow: boolean) {
+  const initial = fixtures(nl, { flow });
   function family(kind: WorkflowKind): Family {
     const items = initial[kind];
     return {
@@ -198,12 +204,24 @@ function createLedger(start: number) {
   };
 }
 
-/** The dispatcher checks the negotiated minor, schema, current role and personal session before entering here. */
-export function createDemoWorkflows(clock: () => number, find: (id: string) => Person | undefined) {
+/**
+ * The dispatcher checks the negotiated minor, schema, current role and personal session before entering here, and asks
+ * `refusal` before `answer`. `flowZones`: the garden's flow switches are held as such (`measures: 'flow'`), as a Home
+ * box at 2.43 or later holds them; left out, as the valve's position.
+ */
+export function createDemoWorkflows(
+  clock: () => number,
+  find: (id: string) => Person | undefined,
+  o: { flowZones?: boolean } = {},
+) {
   const controls = createControls(find);
   const setup = createSetup(controls.replace);
   const payments = createLedger(clock());
   let families: ReturnType<typeof seed> | undefined;
+  const state = (now: number, lang: 'en' | 'nl') => {
+    families ??= seed(now, lang === 'nl', o.flowZones === true);
+    return families;
+  };
   function refresh() {
     const now = clock();
     controls.refresh(now);
@@ -227,7 +245,7 @@ export function createDemoWorkflows(clock: () => number, find: (id: string) => P
     const now = clock();
     const allowed = workflowRouteAllowed(call, route, input);
     const request = { call, input } as Request;
-    families ??= seed(now, lang === 'nl');
+    families = state(now, lang);
     refresh();
     if (request.call === 'workflows' && request.input.kind === 'water') controls.advance(families.water, now);
     switch (request.call) {
@@ -252,5 +270,30 @@ export function createDemoWorkflows(clock: () => number, find: (id: string) => P
         return payments(request.input, person, allowed, now);
     }
   }
-  return { answer, refresh };
+  /**
+   * What an asker below 2.43 hears instead of an answer: `unsupported_version` for a water setup it can't edit without
+   * losing what a zone measures, as the Home box answers it. Null when the call goes on to `answer`.
+   */
+  function refusal(
+    call: WorkflowCallName,
+    input: unknown,
+    person: string,
+    minor: number,
+    lang: 'en' | 'nl' = 'en',
+    homeBox: HomeApiVersion = HOME_API,
+  ): HomeError | null {
+    if (call !== 'workflows.setup') return null;
+    const read = WorkflowsSetupInput.safeParse(input);
+    if (!read.success || read.data.kind !== 'water') return null;
+    const now = clock();
+    const water = state(now, lang).water;
+    const box = {
+      saved:
+        waterItemsUseFlow(water.items) ||
+        (read.data.action === 'undo' && waterItemsUseFlow(setup.undoItems(water, read.data, person, now))),
+      draft: waterItemsUseFlow(setup.draftOf(person, 'water', now) ?? []),
+    };
+    return waterFlowSetupRefusal(read.data, minor, box, homeBox);
+  }
+  return { answer, refresh, refusal };
 }

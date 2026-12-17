@@ -6,6 +6,7 @@
  * controls their own grant opens now, beside every configured zone by its saved name; the owner gets running controls
  * only while the rehearsal runs, picks a length in a sheet, and a lost answer is asked again only when they press Ask
  * again, with the same request; a withheld payment request can only be cancelled; Home's card lists the three families.
+ * From 2.43 the owner says whether a zone's feedback is the valve's position or a flow switch, with words for each.
  */
 import { QueryClientProvider } from '@tanstack/react-query';
 import { createMemoryHistory, createRootRoute, createRouter, RouterProvider } from '@tanstack/react-router';
@@ -86,13 +87,26 @@ const WITHHELD = {
   closedBy: null,
 };
 
+/** The beds' zone as the owner's draft holds it: its feedback a flow switch on the well's pump. */
+const FLOW_BEDS = {
+  id: 'beds',
+  name: 'Beds by the shed',
+  supplyId: 'well',
+  output: { deviceId: 'beds-valve', valueId: 'beds-valve.on', operation: 'switch' },
+  feedback: { valueId: 'beds-flow.on', reading: 'on', maxAgeS: 60, measures: 'flow' },
+  maxRunS: 1200,
+  maxDailyS: 2400,
+  manualHoldS: 3600,
+};
+
 function homeBox(
   setup: 'none' | 'off' | 'on',
   {
     lostControl = false,
     refuseControl = false,
     items,
-  }: { lostControl?: boolean; refuseControl?: boolean; items?: unknown[] } = {},
+    zones,
+  }: { lostControl?: boolean; refuseControl?: boolean; items?: unknown[]; zones?: unknown[] } = {},
 ) {
   const sent: { call: string; input: Input }[] = [];
   let controls = 0;
@@ -129,6 +143,27 @@ function homeBox(
           entry: null,
           until: null,
         };
+      }
+      // A water draft already open on Home, holding `zones`; a put makes the next version.
+      if (call === 'workflows.setup' && zones && input.kind === 'water') {
+        if (input.action === 'read')
+          return {
+            status: 'items',
+            kind: 'water',
+            draft: 3,
+            items: input.section === 'zone' ? zones.map((item) => ({ section: 'zone', item })) : [],
+            next: null,
+          };
+        if (input.action === 'put')
+          return {
+            status: 'draft',
+            kind: 'water',
+            draft: 4,
+            base: { revision: 7, digest: DIGEST },
+            changed: new Date().toISOString(),
+            counts: [{ section: 'zone', items: zones.length }],
+            replaced: false,
+          };
       }
       if (call === 'workflows.setup') return { status: 'refused', why: 'no_draft', revision: 7, issues: [] };
       if (call === 'workflows.grants') return { status: 'grants', revision: 3, grants: [], next: null };
@@ -277,6 +312,67 @@ describe('climate, water and charging on the web', () => {
     await screen.findByRole('button', { name: W.control.action.stopAll });
     expect(screen.queryByRole('button', { name: new RegExp(`^${W.control.action.run}`) })).toBeNull();
     expect(screen.getByRole('heading', { name: W.setup.title })).toBeTruthy();
+  });
+
+  it('lets the owner say a zone’s feedback is a flow switch from 2.43, each choice with its own words', async () => {
+    const { app, sent } = homeBox('off', { zones: [FLOW_BEDS] });
+    show(
+      <HomeWorkflows
+        place={placeOf(app, { role: 'owner', minor: 43 })}
+        o={O}
+        kind="water"
+        onKind={() => {}}
+      />,
+    );
+    const card = (await screen.findByRole('heading', { name: W.setup.title })).closest(
+      'section',
+    ) as HTMLElement;
+    fireEvent.click(within(card).getByRole('button', { name: W.show }));
+    fireEvent.click(await within(card).findByRole('button', { name: `${W.setup.edit} · Beds by the shed` }));
+    const sheet = await screen.findByRole('dialog');
+    const measures = within(sheet).getByLabelText(W.field.measures) as HTMLSelectElement;
+    expect(measures.value).toBe('flow');
+    expect([...measures.options].map((o) => o.text)).toEqual([
+      W.choice.zoneMeasures.position,
+      W.choice.zoneMeasures.flow,
+    ]);
+    // The words for the choice made say what Home does with it, and the select is described by them.
+    const said = within(sheet).getByText(W.choiceHint.zoneMeasures.flow);
+    expect(measures.getAttribute('aria-describedby')).toBe(said.parentElement?.id);
+    fireEvent.change(measures, { target: { value: 'position' } });
+    expect(within(sheet).getByText(W.choiceHint.zoneMeasures.position)).toBeTruthy();
+    fireEvent.change(measures, { target: { value: 'flow' } });
+    fireEvent.click(within(sheet).getByRole('button', { name: W.setup.form.put }));
+    await waitFor(() =>
+      expect(sent.filter((s) => s.call === 'workflows.setup' && s.input.action === 'put')).toHaveLength(1),
+    );
+    const [put] = sent.filter((s) => s.call === 'workflows.setup' && s.input.action === 'put');
+    expect(put?.input).toEqual({
+      kind: 'water',
+      action: 'put',
+      draft: 3,
+      put: { section: 'zone', item: FLOW_BEDS },
+    });
+  });
+
+  it('never offers a zone measured by flow to a form below 2.43, so it can’t be saved as a position', async () => {
+    const { app, sent } = homeBox('off', { zones: [FLOW_BEDS] });
+    show(
+      <HomeWorkflows
+        place={placeOf(app, { role: 'owner', minor: 42 })}
+        o={O}
+        kind="water"
+        onKind={() => {}}
+      />,
+    );
+    const card = (await screen.findByRole('heading', { name: W.setup.title })).closest(
+      'section',
+    ) as HTMLElement;
+    fireEvent.click(within(card).getByRole('button', { name: W.show }));
+    expect(await within(card).findByText(W.setup.newerBox)).toBeTruthy();
+    expect(within(card).queryByRole('button', { name: `${W.setup.edit} · Beds by the shed` })).toBeNull();
+    expect(within(card).getByRole('button', { name: `${W.setup.remove} · Beds by the shed` })).toBeTruthy();
+    expect(sent.some((s) => s.input.action === 'put')).toBe(false);
   });
 
   it('asks a lost control again only when asked, with the same request', async () => {

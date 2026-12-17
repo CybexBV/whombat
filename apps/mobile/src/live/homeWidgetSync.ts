@@ -17,6 +17,7 @@ import { homeAppErrorText, RoomReadError, readSharedTargets } from '@whombat/cli
 import { mobileTranslator } from '../i18n/translate';
 import {
   HOME_WIDGET_SHARED_REF,
+  type HomeWidgetAnswer,
   type HomeWidgetFavourite,
   type HomeWidgetReading,
   type HomeWidgetSharedRead,
@@ -451,7 +452,7 @@ export async function runHomeWidgetTap(
     }
     const { call, input } = homeWidgetCall(tile.act, deps.request());
     try {
-      const answer = (await session.call(call, input)) as { failed?: readonly unknown[] } | null;
+      const answer = (await session.call(call, input)) as HomeWidgetAnswer | null;
       deps.say(homeWidgetDoneText(tile, answer, locale));
       return 'done';
     } catch (error) {

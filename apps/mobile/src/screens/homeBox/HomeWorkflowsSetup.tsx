@@ -21,11 +21,13 @@ import {
   homeWorkflowFields,
   homeWorkflowFormBuild,
   homeWorkflowFormGet,
+  homeWorkflowFormMinor,
   homeWorkflowFormOf,
   homeWorkflowFormSet,
   homeWorkflowFormStart,
   homeWorkflowGroupStart,
   homeWorkflowIdLabel,
+  homeWorkflowItemEditable,
   homeWorkflowItemId,
   homeWorkflowItemName,
   homeWorkflowPreviewView,
@@ -73,6 +75,12 @@ function choiceLabel(w: HomeWorkflowsWords, set: string, option: string): string
   const words = (w.choice as Readonly<Record<string, Readonly<Record<string, string>>>>)[set];
   const key = option === 'mm/h' ? 'mmh' : option;
   return words?.[key] ?? option;
+}
+
+/** What an option of an explained choice does, or null. */
+function choiceHint(w: HomeWorkflowsWords, set: string, option: string): string | null {
+  const words = (w.choiceHint as Readonly<Record<string, Readonly<Record<string, string>>>>)[set];
+  return words?.[option] ?? null;
 }
 
 function problemText(
@@ -209,6 +217,8 @@ export function HomeWorkflowsSetup({
   onOpen: (open: boolean) => void;
 }) {
   const may = access.view === 'shown' && access.setup;
+  // Forms are drawn for the minor agreed with the Home box, so they hold only what it can take.
+  const minor = homeWorkflowFormMinor(place.version);
   const [editing, setEditing] = useState<{ section: HomeWorkflowSection; index: number | null } | null>(null);
   const [now, setNow] = useState(() => Date.now());
   // Opening the card looks for a draft already open on Home: reading changes nothing.
@@ -338,6 +348,7 @@ export function HomeWorkflowsSetup({
                       section={section}
                       items={setup.items[section] ?? null}
                       count={setup.draft?.counts[section] ?? null}
+                      minor={minor}
                       busy={busy}
                       onEdit={(index) => setEditing({ section, index })}
                       onRemove={(item) => {
@@ -415,6 +426,7 @@ export function HomeWorkflowsSetup({
             : null
         }
         setup={setup}
+        minor={minor}
         o={o}
         onClose={() => setEditing(null)}
       />
@@ -428,6 +440,7 @@ function SectionBlock({
   section,
   items,
   count,
+  minor,
   busy,
   onEdit,
   onRemove,
@@ -437,6 +450,7 @@ function SectionBlock({
   section: HomeWorkflowSection;
   items: readonly HomeWorkflowSetupItem[] | null;
   count: number | null;
+  minor: number;
   busy: boolean;
   onEdit: (index: number | null) => void;
   onRemove: (item: unknown) => void;
@@ -483,6 +497,7 @@ function SectionBlock({
         ? items.map((it, n) => {
             const title = itemTitle(w, section, it.item, n);
             const id = homeWorkflowItemId(it.item);
+            const editable = homeWorkflowItemEditable(kind, section, it.item, { minor });
             return (
               <View
                 key={id ?? n}
@@ -494,15 +509,24 @@ function SectionBlock({
                   paddingVertical: 6,
                 }}
               >
-                <Text size={15} lh={1.4} style={{ flex: 1, flexBasis: 140, minWidth: 0 }}>
-                  {title}
-                </Text>
-                <HouseholdButton
-                  label={w.setup.edit}
-                  spoken={fillWords(w.setup.editOf, { item: title })}
-                  disabled={busy}
-                  onPress={() => onEdit(n)}
-                />
+                <View style={{ flex: 1, flexBasis: 140, minWidth: 0 }}>
+                  <Text size={15} lh={1.4}>
+                    {title}
+                  </Text>
+                  {editable ? null : (
+                    <Text size={14} lh={1.4} color={theme.colors.mut}>
+                      {w.setup.newerBox}
+                    </Text>
+                  )}
+                </View>
+                {editable ? (
+                  <HouseholdButton
+                    label={w.setup.edit}
+                    spoken={fillWords(w.setup.editOf, { item: title })}
+                    disabled={busy}
+                    onPress={() => onEdit(n)}
+                  />
+                ) : null}
                 {id ? (
                   <HouseholdButton
                     label={w.setup.remove}
@@ -615,6 +639,7 @@ function ItemSheet({
   editing,
   item,
   setup,
+  minor,
   o,
   onClose,
 }: {
@@ -623,25 +648,28 @@ function ItemSheet({
   editing: { section: HomeWorkflowSection; index: number | null } | null;
   item: unknown;
   setup: Setup;
+  minor: number;
   o: HomeViewOptions;
   onClose: () => void;
 }) {
   const shown = useShownSheet(editing);
   const [form, setForm] = useState<HomeWorkflowFormValue>({});
+  // An item this form can't hold whole is never put back with a part left out.
+  const [whole, setWhole] = useState(true);
   const [problems, setProblems] = useState<readonly HomeWorkflowFormProblem[]>([]);
   // A new sheet starts from the item it edits, or from the section's empty item.
   // biome-ignore lint/correctness/useExhaustiveDependencies: only when another item is opened
   useEffect(() => {
     if (!editing) return;
-    setForm(
-      item
-        ? homeWorkflowFormOf(kind, editing.section, item)
-        : homeWorkflowFormStart(kind, editing.section, o),
-    );
+    const start = item
+      ? homeWorkflowFormOf(kind, editing.section, item, { minor })
+      : homeWorkflowFormStart(kind, editing.section, { timeZone: o.timeZone, minor });
+    setForm(start ?? {});
+    setWhole(start !== null);
     setProblems([]);
   }, [editing]);
   const section = shown?.section ?? null;
-  const fields = section ? homeWorkflowFields(kind, section) : [];
+  const fields = section && whole ? homeWorkflowFields(kind, section, { minor }) : [];
   const sections = w.setup.sections as Readonly<Record<string, string>>;
   const name = section ? (sections[section] ?? section) : '';
   const title =
@@ -649,8 +677,8 @@ function ItemSheet({
       ? fillWords(w.setup.addTo, { section: name })
       : fillWords(w.setup.editOf, { item: itemTitle(w, name, item, shown.index) });
   const put = async () => {
-    if (!section) return;
-    const built = homeWorkflowFormBuild(kind, section, form);
+    if (!section || !whole) return;
+    const built = homeWorkflowFormBuild(kind, section, form, { minor });
     if (!built.ok) {
       setProblems(built.problems);
       announce(w.setup.form.problems);
@@ -660,7 +688,7 @@ function ItemSheet({
     const next = await setup.put(built.put);
     if (next.status === 'done') onClose();
   };
-  const whole = problems.filter((p) => p.path === '');
+  const itemProblems = problems.filter((p) => p.path === '');
   const refused = setup.note.status === 'refused' && setup.note.step === 'putting' ? setup.note : null;
   return (
     <HouseholdSheet
@@ -677,6 +705,7 @@ function ItemSheet({
             label={setup.busy ? w.setup.form.putting : w.setup.form.put}
             kind="primary"
             busy={setup.busy}
+            disabled={!whole}
             onPress={() => void put()}
             grow
           />
@@ -686,10 +715,11 @@ function ItemSheet({
       {section ? (
         <View style={{ gap: 12 }} testID="workflows-item-form">
           {problems.length ? <NoteLine text={w.setup.form.problems} warn /> : null}
-          {whole.map((p) => (
+          {itemProblems.map((p) => (
             <NoteLine key={`${p.code}|${p.hint ?? ''}`} text={problemText(w, p, o.locale)} warn />
           ))}
           {refused ? <NoteLine text={w.setup.refused[refused.why]} warn /> : null}
+          {whole ? null : <NoteLine text={w.setup.newerBox} />}
           <Fields
             w={w}
             fields={fields}
@@ -805,6 +835,7 @@ function FieldView({
               key={opt}
               kind="radio"
               label={choiceLabel(w, field.set, opt)}
+              detail={field.explain ? choiceHint(w, field.set, opt) : null}
               checked={value === opt}
               first={i === 0}
               onPress={() => onSet(here, opt)}

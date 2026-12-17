@@ -1,0 +1,205 @@
+/*
+ * Signing an online account in (Home API 2.42), in the household sheet (Household.module.css): three numbered steps,
+ * the provider's page as words that break only where a reader can tell the address goes on, and the code big and
+ * spaced on one line so it reads across a room. Tokens only; nothing is fetched or drawn from an address.
+ */
+
+/*
+ * The sheet's steps, measured as a container: the code sizes itself to its width, and with large text on a narrow
+ * screen (less than sixteen of its own letters' ems wide, as in the household) the steps take the whole width.
+ */
+.flow {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  container: sign-in / inline-size;
+}
+
+/*
+ * The sheet's buttons stay in reach on a short screen and at large text: the sheet scrolls its steps under a button bar
+ * pinned to its foot, as the phone design's approval detail keeps its buttons. The bar takes over the sheet's bottom
+ * padding so it sits on the sheet's edge, and a part that scrolls into view (a focused link) stops above the bar.
+ */
+[role="dialog"][data-household-sheet="online-sign-in"] {
+  padding-bottom: 0;
+  scroll-padding-bottom: calc(5rem + 48px);
+}
+
+/* The sheet's button bar comes right after the steps. */
+.flow + div {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  padding-bottom: 26px;
+  background: var(--sf);
+}
+
+/* What the sign-in asks for and promises: one fact a line, each with its bullet. */
+.facts {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  padding-inline-start: 1.15em;
+  list-style: disc;
+  color: var(--mut);
+  font-size: 0.903rem;
+}
+
+/* A problem the sheet reports (an alert: the provider is busy, the owner said no, the session changed) reads as one. */
+.flow > [role="alert"] {
+  border-color: color-mix(in srgb, var(--warn) 32%, var(--line));
+  background: color-mix(in srgb, var(--warn) 8%, var(--sf));
+}
+
+.flow > [role="alert"] > svg {
+  color: var(--warn-text);
+}
+
+.steps {
+  display: grid;
+  gap: 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: step;
+}
+
+.step {
+  position: relative;
+  display: grid;
+  justify-items: start;
+  gap: 6px;
+  min-width: 0;
+  /* Room for the number, which grows with the text. */
+  padding-inline-start: calc(1.85em + 12px);
+  counter-increment: step;
+}
+
+/* The step's number, drawn in words' colours: decorative, as the list already says its order. */
+.step::before {
+  content: counter(step);
+  position: absolute;
+  inset-inline-start: 0;
+  top: 0;
+  display: grid;
+  place-items: center;
+  width: 1.85em;
+  height: 1.85em;
+  border: 1px solid var(--line2);
+  border-radius: 50%;
+  color: var(--ink2);
+  font: 600 0.8125rem / 1 var(--font-sans);
+}
+
+.stepTitle {
+  font-weight: 600;
+}
+
+/*
+ * The address breaks only between the pieces the sheet marks (after a slash, before a hyphen), with its lines balanced
+ * so a wide sheet splits it after the host. A piece wider than the whole line still breaks rather than leave the sheet.
+ */
+.page {
+  max-width: 100%;
+  color: var(--ink2);
+  font: 400 0.875rem / 1.45 var(--font-mono);
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+  user-select: text;
+}
+
+/* A hyphen and the letter after it: no line ends right after the hyphen. */
+.joined {
+  white-space: nowrap;
+}
+
+.open {
+  max-width: 100%;
+}
+
+/*
+ * The code on one line: as big as the text setting asks (--code-size), or smaller only when its letters wouldn't fit
+ * the step's width beside its number, the box's padding and border. Each letter takes DM Mono's 0.6em, its 0.12em
+ * spacing and a pixel for a screen that rounds letters to whole pixels. DM Mono is bundled at 400 and 500 only, so the
+ * code is 500: a heavier weight would be drawn as a fake bold.
+ */
+.code {
+  --code-size: 1.75rem;
+  max-width: 100%;
+  padding: 10px 16px;
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-card);
+  background: var(--sf2);
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-weight: 500;
+  font-size: min(
+    var(--code-size),
+    (100cqi - 1.85em - 12px - 34px - var(--code-letters, 9) * 1px) /
+    (var(--code-letters, 9) * 0.72)
+  );
+  line-height: 1.2;
+  letter-spacing: 0.12em;
+  white-space: nowrap;
+}
+
+.hint {
+  color: var(--mut);
+  font-size: 0.903rem;
+}
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+.blocked {
+  margin: 0;
+  color: var(--mut);
+  font-size: 0.903rem;
+}
+
+/* The sheet sits outside the household's container, so a narrow screen is the window's width. */
+@media (max-width: 520px) {
+  .code {
+    --code-size: 1.5rem;
+  }
+}
+
+/* On a phone the sheet keeps the home indicator's room below its buttons, as Household's sheet does. */
+@media (max-width: 760px) {
+  .flow + div {
+    padding-bottom: max(24px, env(safe-area-inset-bottom));
+  }
+}
+
+/*
+ * Large text on a narrow screen: each step's number stays beside its title and what follows takes the whole width, so
+ * the address keeps longer lines and the code keeps its full size.
+ */
+@container sign-in (max-width: 16em) {
+  .step {
+    padding-inline-start: 0;
+  }
+
+  .stepTitle {
+    padding-inline-start: calc(1.85em + 12px);
+  }
+
+  .code {
+    padding-inline: 12px;
+    font-size: min(
+      var(--code-size),
+      (100cqi - 26px - var(--code-letters, 9) * 1px) /
+      (var(--code-letters, 9) * 0.72)
+    );
+  }
+}

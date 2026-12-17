@@ -4,7 +4,8 @@
  * the grant an owner or admin gives it. A grant names the review the person read: when the steps changed since, Home
  * refuses it and the review is read again, never granted in its place. How long it lasts is the person's own choice;
  * nothing is chosen for them. Granting works on the home network or the box's own Link; revoking works from anywhere.
- * Each press is sent once; an answer that never came is said as unknown and the review is read again.
+ * Each press is sent once; an answer that never came is said as unknown and the review is read again. From 2.40 a
+ * scene's player steps are reviewed and granted the same way (`{ scene }`), from the scene's editor.
  */
 import { type HomeViewOptions, homeMediaNames, homeMediaWords } from '@whombat/client/home-box';
 import {
@@ -17,6 +18,7 @@ import {
   homeMediaAccess,
   homeMediaDaysText,
   homeMediaGrantChangeText,
+  homeMediaReviewSubjectWords,
   homeMediaReviewView,
   type MediaSubject,
 } from '@whombat/client/home-box-app';
@@ -75,6 +77,7 @@ export function HomeRuleMedia({
     <HomeMediaReviewCard
       app={rules.app}
       box={place.box}
+      session={place.session}
       subject={subject}
       access={access}
       body={body ?? null}
@@ -84,9 +87,48 @@ export function HomeRuleMedia({
   );
 }
 
+/**
+ * A scene's player and screen steps as the Home box reviews them now, with the grant an owner or admin gives them
+ * (2.40), under the scene's editor once it is saved. Mount it keyed by the Home box, the person and the scene.
+ */
+export function HomeSceneMediaReview({
+  rules,
+  scene,
+  names,
+  o,
+}: {
+  rules: HomeRulesHere;
+  scene: string;
+  names: ReturnType<typeof homeMediaNames>;
+  o: HomeViewOptions;
+}) {
+  const place = useHomeCamerasPlace(rules.scope);
+  const version = { major: 2, minor: rules.minor };
+  const access = homeMediaAccess(version, {
+    role: rules.role,
+    route: place?.route ?? null,
+    connected: place?.connected ?? false,
+  });
+  const subject = useMemo((): MediaSubject => ({ scene }), [scene]);
+  if (!place || access.view !== 'shown' || !access.review) return null;
+  return (
+    <HomeMediaReviewCard
+      app={rules.app}
+      box={place.box}
+      session={place.session}
+      subject={subject}
+      access={access}
+      body={null}
+      names={names}
+      o={o}
+    />
+  );
+}
+
 export function HomeMediaReviewCard({
   app,
   box,
+  session = null,
   subject,
   access,
   body,
@@ -95,6 +137,8 @@ export function HomeMediaReviewCard({
 }: {
   app: HomeAppApi;
   box: string;
+  /** Who is in which session (person, role, route): another forgets what a grant or revoke said. */
+  session?: string | null;
   subject: MediaSubject;
   access: HomeMediaAccess;
   body: RuleBody | null;
@@ -104,7 +148,9 @@ export function HomeMediaReviewCard({
   const theme = useTheme();
   const w = useMemo(() => homeMediaWords(o.locale), [o.locale]);
   const read = useHomeMediaReview(app, subject, true);
-  const change = useHomeMediaGrant(app, { box, subject });
+  const change = useHomeMediaGrant(app, { box, subject, session });
+  // An automation's review, or from 2.40 a scene's, whose player steps follow its values.
+  const about = homeMediaReviewSubjectWords(subject, o);
   const [days, setDays] = useState<HomeMediaGrantDays | undefined>(undefined);
   const [revoking, setRevoking] = useState(false);
   const [now, setNow] = useState(() => Date.now());
@@ -120,7 +166,7 @@ export function HomeMediaReviewCard({
   // Steps that changed are checked again: the length chosen for the earlier ones isn't carried over.
   // biome-ignore lint/correctness/useExhaustiveDependencies: only the review read matters here
   useEffect(() => setDays(undefined), [digest]);
-  const said = homeMediaGrantChangeText(change.state, o);
+  const said = homeMediaGrantChangeText(change.state, o, subject);
   const sayText = said?.text ?? null;
   // Live regions reach TalkBack; VoiceOver hears the outcome once.
   useEffect(() => {
@@ -138,7 +184,7 @@ export function HomeMediaReviewCard({
           icon={Speaker}
           warn={!!view && (view.blocks || view.grant.tone !== 'ok')}
           title={w.review.title}
-          sub={w.review.sub}
+          sub={about.sub}
           right={
             <HomeSmallButton ghost label={w.readAgain} disabled={busy} onPress={() => void read.refetch()} />
           }
@@ -152,7 +198,7 @@ export function HomeMediaReviewCard({
           {read.error && !data ? (
             <Line icon={TriangleAlert} tone="bad" text={homeAppErrorText(read.error, o)} live />
           ) : null}
-          {data?.status === 'refused' ? <Line icon={Info} tone="plain" text={w.review.gone} /> : null}
+          {data?.status === 'refused' ? <Line icon={Info} tone="plain" text={about.gone} /> : null}
           {said ? (
             <Line
               icon={said.tone === 'ok' ? Info : TriangleAlert}
@@ -204,7 +250,7 @@ export function HomeMediaReviewCard({
                   ))}
                 </View>
               ) : (
-                <Line icon={Info} tone="plain" text={w.review.none} />
+                <Line icon={Info} tone="plain" text={about.none} />
               )}
               {view.fanOut ? (
                 <Line icon={Info} tone={view.blocks ? 'warn' : 'plain'} text={view.fanOut} />

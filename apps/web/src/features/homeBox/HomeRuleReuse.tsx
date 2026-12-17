@@ -10,7 +10,7 @@
 import { HOME_RULE_REUSE_MINOR, type HomeAppApi } from '@whombat/client/home-box-app';
 import { useHomeRuleReuse } from '@whombat/client/home-box-app/react';
 import { ArrowRight, Copy, TriangleAlert, Undo2, X } from 'lucide-react';
-import { useEffect, useId, useRef } from 'react';
+import { type RefObject, useEffect, useId, useRef, useState } from 'react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import c from './HomeControls.module.css';
@@ -20,6 +20,15 @@ import styles from './HomeSection.module.css';
 
 type Reuse = ReturnType<typeof useHomeRuleReuse>;
 type Slot = Reuse['slots'][number];
+
+/** Seconds left at which the review's countdown turns to the warning's tone and says so once. */
+const REVIEW_LOW_SECONDS = 10;
+
+/** What a screen reader hears once the room's choices are read: what to match there, or that nothing matches. */
+function matchesOf(reuse: Pick<Reuse, 'room' | 'slots'>): 'some' | 'none' | null {
+  if (!reuse.room || reuse.slots.length === 0) return null;
+  return reuse.slots.every((slot) => slot.candidates.length === 0) ? 'none' : 'some';
+}
 
 /**
  * Whether the automation's page offers Copy to another room: an owner or admin, in a live session with a Home box
@@ -53,17 +62,19 @@ export function RuleReuse({
   const id = useId();
   const trigger = useRef<HTMLButtonElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
+  const outcome = useRef<HTMLParagraphElement>(null);
   const { phase } = reuse;
   const open = phase !== 'closed';
 
-  // Each step starts at its heading, so a screen reader hears where it is; closing goes back to the button.
+  // Each step starts at its heading, so a screen reader hears where it is; a saved or undone copy starts at what
+  // happened, so the outcome is the first thing heard. Closing goes back to the button.
   const was = useRef(phase);
   useEffect(() => {
     const before = was.current;
     was.current = phase;
     if (before === phase) return;
     if (phase === 'closed') trigger.current?.focus();
-    else heading.current?.focus();
+    else (outcome.current ?? heading.current)?.focus();
   }, [phase]);
 
   // Leaving the page cancels a copy that wasn't saved, as Close does.
@@ -135,12 +146,17 @@ export function RuleReuse({
             </button>
           </div>
           {reuse.error ? (
-            <p className={x.note} role="alert" data-home-rule-reuse-error="">
+            // A review that ran out is said by the review's own countdown region, so it isn't heard twice.
+            <p
+              className={cx(x.note, s.error)}
+              role={phase === 'review' && reuse.error === w.expired ? undefined : 'alert'}
+              data-home-rule-reuse-error=""
+            >
               <Icon icon={TriangleAlert} size={15} />
               <span>{reuse.error}</span>
             </p>
           ) : null}
-          <Step reuse={reuse} id={id} onOpenRule={onOpenRule} />
+          <Step reuse={reuse} id={id} onOpenRule={onOpenRule} outcome={outcome} />
         </section>
       ) : null}
     </div>
@@ -148,7 +164,18 @@ export function RuleReuse({
 }
 
 /** What the panel shows in each phase. */
-function Step({ reuse, id, onOpenRule }: { reuse: Reuse; id: string; onOpenRule: (rule: string) => void }) {
+function Step({
+  reuse,
+  id,
+  onOpenRule,
+  outcome,
+}: {
+  reuse: Reuse;
+  id: string;
+  onOpenRule: (rule: string) => void;
+  /** The saved or undone line, which takes the focus when it shows. */
+  outcome: RefObject<HTMLParagraphElement | null>;
+}) {
   const w = reuse.words;
   switch (reuse.phase) {
     case 'loading':
@@ -187,7 +214,12 @@ function Step({ reuse, id, onOpenRule }: { reuse: Reuse; id: string; onOpenRule:
     case 'saved':
       return (
         <>
-          <p className={cx(s.quiet, s.done)} role="status" data-home-rule-reuse-saved="">
+          <p
+            ref={outcome}
+            tabIndex={-1}
+            className={cx(s.quiet, s.done, s.outcome)}
+            data-home-rule-reuse-saved=""
+          >
             {w.saved}
           </p>
           {/* What the Home box holds, read back: said as it arrives, and a copy that differs as an alert. */}
@@ -246,7 +278,7 @@ function Step({ reuse, id, onOpenRule }: { reuse: Reuse; id: string; onOpenRule:
     case 'undone':
       return (
         <>
-          <p className={s.quiet} role="status" data-home-rule-reuse-undone="">
+          <p ref={outcome} tabIndex={-1} className={cx(s.quiet, s.outcome)} data-home-rule-reuse-undone="">
             {w.undone}
           </p>
           <div className={s.acts}>
@@ -275,11 +307,12 @@ function Choose({ reuse, id }: { reuse: Reuse; id: string }) {
         <div className={s.fields}>
           <label className={s.field} htmlFor={`${id}-room`}>
             <span className={s.label}>{w.room}</span>
+            {/* Stays usable while a room's choices load: a field that turns off under the focus drops it, and arrow
+             keys on a closed list change the room at each press. A later choice simply replaces the earlier one. */}
             <select
               id={`${id}-room`}
               className={s.select}
               value={reuse.room}
-              disabled={reuse.busy}
               onChange={(e) => reuse.chooseRoom(e.target.value)}
               data-home-rule-reuse-room=""
             >
@@ -308,6 +341,10 @@ function Choose({ reuse, id }: { reuse: Reuse; id: string }) {
           </label>
         </div>
       )}
+      {/* Choosing a room reads its choices below the field: said once they are there, or that nothing matches. */}
+      <p className={s.srOnly} role="status" data-home-rule-reuse-matches={matchesOf(reuse) ?? ''}>
+        {matchesOf(reuse) === 'none' ? w.empty : matchesOf(reuse) === 'some' ? w.chooseTarget : ''}
+      </p>
       {reuse.room && reuse.slots.length ? (
         <div className={s.slots}>
           <h4 className={s.sub}>{w.targets}</h4>
@@ -389,6 +426,15 @@ function Review({ reuse, id }: { reuse: Reuse; id: string }) {
   const w = reuse.words;
   const room = reuse.rooms.find((r) => r.room === reuse.room)?.name ?? reuse.room;
   const expired = reuse.seconds <= 0;
+  const low = !expired && reuse.seconds <= REVIEW_LOW_SECONDS;
+  // The countdown is said once when it runs low and once when it has run out, never every second; the timer itself
+  // stays quiet. Run out is the hook's to say: it doesn't while a save is under way.
+  const [warned, setWarned] = useState<number | null>(null);
+  useEffect(() => {
+    if (low && warned === null) setWarned(reuse.seconds);
+  }, [low, warned, reuse.seconds]);
+  const ranOut = reuse.error !== null && reuse.error === w.expired;
+  const said = ranOut ? w.expired : warned === null ? '' : `${w.expires} ${warned}s`;
   return (
     <div className={s.body}>
       <dl className={s.summary}>
@@ -451,13 +497,21 @@ function Review({ reuse, id }: { reuse: Reuse; id: string }) {
       <p className={s.timing}>
         {reuse.timing ? <span>{reuse.timing}</span> : null}
         <span
+          id={`${id}-timer`}
           role="timer"
-          className={cx(s.timer, (expired || reuse.seconds <= 10) && s.timerLow)}
+          className={cx(s.timer, (expired || low) && s.timerLow)}
           data-home-rule-reuse-timer=""
         >
           {`${w.expires} ${Math.max(0, reuse.seconds)}s`}
         </span>
       </p>
+      <span
+        className={s.srOnly}
+        role="status"
+        data-home-rule-reuse-expiring={ranOut ? 'expired' : warned === null ? '' : 'yes'}
+      >
+        {said}
+      </span>
       <p className={s.quiet}>{w.off}</p>
       <div className={s.acts}>
         <button
@@ -466,6 +520,7 @@ function Review({ reuse, id }: { reuse: Reuse; id: string }) {
           onClick={reuse.save}
           disabled={!reuse.canSave || reuse.busy || expired}
           aria-busy={reuse.busy || undefined}
+          aria-describedby={`${id}-timer`}
           data-home-rule-reuse-save=""
         >
           {reuse.busy ? <i className={c.spin} aria-hidden="true" /> : null}

@@ -49,7 +49,13 @@
  * below hears a rule's steps without its media steps, a list left empty as one wait of a second and an until of media
  * steps only as none (`media-for-minor.ts`); such a rule says `editable: false` and can't be saved over, and the media,
  * online account and maintenance review calls are unknown to it. From 2.37 an asker at 2.36 or below hears no rule
- * row's `burst` (`without237`); `equipment.review` is unknown to it.
+ * row's `burst` (`without237`); `equipment.review` is unknown to it. From 2.40 an asker at 2.39 or below hears a scene
+ * without its media steps, no scene of media steps only and no press's media outcomes (`media-scene-for-minor.ts`);
+ * the Home box refuses its edit of such a scene and applies only the values it can show. Below 2.41 a camera row
+ * has no live view and `cameras.live` is unknown. Below 2.42 an account
+ * provider's sign-in remains `not_offered` and the owner cannot call `online.signIn`. Below 2.43 a water setup
+ * page with a flow switch is refused (`waterFlowSetupRefusal`, `waterFlowAnswerRefusal`). An older app would
+ * otherwise let a person save the flow switch as a valve position switch.
  */
 
 import { HISTORY_POINTS_MAX } from '../calls.js';
@@ -57,6 +63,7 @@ import { MAKERS_BEFORE_2_8, UNITS_BEFORE_2_8 } from '../common.js';
 import type { HomeApiVersion } from '../version.js';
 import { HOME_BUILD_CANCEL_MINOR, HOME_CLIENT_CHECK_MINOR } from './builder.js';
 import type { HomeCallName, HomeCallOutput } from './calls.js';
+import { HOME_CAMERA_LIVE_MINOR, withoutCameraLive } from './camera-live.js';
 import { HOME_CAMERAS_MINOR } from './cameras.js';
 import { HOME_CONNECTOR_REPAIR_MINOR } from './connector-repair.js';
 import { type Build, HOME_CONNECTORS_MINOR } from './connectors.js';
@@ -89,11 +96,14 @@ import {
 } from './lighting-for-minor.js';
 import { CHANGED_WHAT_2_12, CHANGED_WHAT_2_13, type HomeLiveMessage } from './live.js';
 import { withoutMediaParts } from './media-for-minor.js';
+import { HOME_MEDIA_SCENE_MINOR } from './media-scene.js';
+import { withoutSceneMedia } from './media-scene-for-minor.js';
 import { HOME_MEDIA_MINOR } from './media-steps.js';
 import { HOME_MIGRATION_MINOR } from './migration.js';
 import { HOME_MOVE_AI_MINOR, type MoveAiDecided } from './move-ai.js';
 import { HOME_MOVE_AI_OUTCOMES_MINOR } from './move-ai-outcomes.js';
 import { HOME_MOVE_IN_MINOR } from './move-in.js';
+import { HOME_ONLINE_SIGN_IN_MINOR, onlineWithoutSignIn } from './online-sign-in.js';
 import { HOME_OPERATION_REVIEWS_MINOR } from './operation-reviews.js';
 import type { HomeRole } from './people.js';
 import { HOME_PERSONAL_DASHBOARDS_MINOR } from './personal-dashboards.js';
@@ -1012,7 +1022,6 @@ function without228<N extends HomeCallName>(call: N, given: HomeCallOutput<N>): 
   }
 }
 
-/** An answer's output as an asker at `minor` of major 2 may hear it. New calls are gated by readCall before dispatch. */
 /** A rule row without what 2.37 added (`burst`): the same object when it has none. */
 function rowWithout237<R>(row: R): R {
   if (typeof row !== 'object' || row === null || !('burst' in row)) return row;
@@ -1057,21 +1066,28 @@ function without238<N extends HomeCallName>(call: N, given: HomeCallOutput<N>): 
   return given;
 }
 
+/** An answer's output as an asker at `minor` of major 2 may hear it. New calls are gated by readCall before dispatch. */
 export function answerForMinor<N extends HomeCallName>(
   call: N,
   given: HomeCallOutput<N>,
   minor: number,
 ): HomeCallOutput<N> {
-  let before239 = given;
+  const before242 =
+    minor < HOME_ONLINE_SIGN_IN_MINOR && call === 'online'
+      ? (onlineWithoutSignIn(given as HomeCallOutput<'online'>) as HomeCallOutput<N>)
+      : given;
+  const before241 = minor < HOME_CAMERA_LIVE_MINOR ? withoutCameraLive(call, before242) : before242;
+  const before240 = minor < HOME_MEDIA_SCENE_MINOR ? withoutSceneMedia(call, before241) : before241;
+  let before239 = before240;
   if (minor < HOME_DASHBOARD_LAYOUT_MINOR) {
     if (call === 'dashboard') {
-      const view = given as HomeCallOutput<'dashboard'>;
+      const view = before240 as HomeCallOutput<'dashboard'>;
       before239 = {
         ...view,
         values: view.values.map(({ changed: _changed, ...v }) => v),
       } as HomeCallOutput<N>;
     } else if (call === 'move.ai.proposals') {
-      const out = given as HomeCallOutput<'move.ai.proposals'>;
+      const out = before240 as HomeCallOutput<'move.ai.proposals'>;
       before239 = {
         ...out,
         items: out.items.filter(

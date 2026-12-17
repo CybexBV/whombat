@@ -117,6 +117,8 @@ export const HOME_CALL_TIMEOUT_MS: Partial<Record<HomeCallName, number>> = {
   // Home allows two minutes to download and check Claude before the first sign-in.
   'builder.signin.start': 125_000,
   'lights.off': 60_000,
+  // A scene can spend up to a minute waiting for its players.
+  'scenes.apply': 75_000,
   // Home gives an archive transfer up to half an hour before it opens and applies the backup.
   'backup.restore': 31 * 60_000,
   // Bring in from a zip of Home Assistant's folder: the Home box opens up to 64 MiB of it after the last chunk.

@@ -9,7 +9,7 @@ import { ChargerSection, EnergySection } from './EnergySections';
  */
 
 import { initialsFor, toneFor } from '@whombat/avatars';
-import { type HomeViewOptions, homeBoxWords } from '@whombat/client/home-box';
+import { type HomeSceneRow, type HomeViewOptions, homeBoxWords } from '@whombat/client/home-box';
 import type { HomeBoxApi } from '@whombat/client/home-box/api';
 import {
   type DashAllOffView,
@@ -27,7 +27,6 @@ import {
   dashLightsOffNote,
   dashLightToggle,
   dashOffAction,
-  dashSceneNote,
   type HomeAppApi,
   type HomeDashboardWords,
   homeModesSpoken,
@@ -59,9 +58,7 @@ import {
   LightbulbOff,
   Minus,
   Plus,
-  Sparkles,
   Thermometer,
-  TriangleAlert,
   Users,
 } from '../../../ui/icons';
 import { Touchable } from '../../../ui/Touchable';
@@ -90,6 +87,8 @@ import {
   SquareButton,
 } from './parts';
 import { RoutineWidgets } from './RoutineWidgets';
+import { Scenes } from './SceneSection';
+import { WarnLine } from './WarnLine';
 
 /** Everything a section needs besides its own view. */
 export interface DashCtx {
@@ -109,6 +108,11 @@ export interface DashCtx {
   prefetch?: (page: string) => void;
   /** Control is paused or the Home box can't be reached: controls are greyed. */
   still: boolean;
+  /**
+   * From Home API 2.40, the scenes' rows by id, so a scene's button with player steps says so; absent below it or until
+   * they are read.
+   */
+  sceneRows?: ReadonlyMap<string, HomeSceneRow> | null;
   /**
    * The dashboard's first page in the default dashboard's look (Pulse Luminous): the lights figure as the hero, rooms as
    * tiles by group. Absent on other pages, which keep Home's room cards.
@@ -305,30 +309,6 @@ export function DashSections({ sections, ctx }: { sections: readonly DashSection
 }
 
 /* Rows in cards ------------------------------------------------------------------------------------------------ */
-
-/** A line in the warning's text colour with its triangle: what didn't go. */
-function WarnLine({ text, pad = false }: { text: string; pad?: boolean }) {
-  const theme = useTheme();
-  return (
-    <View
-      accessibilityLiveRegion="polite"
-      style={{
-        flexDirection: 'row',
-        alignItems: 'flex-start',
-        gap: 8,
-        paddingHorizontal: pad ? 16 : 0,
-        paddingBottom: pad ? 12 : 0,
-      }}
-    >
-      <View style={{ marginTop: 2 }}>
-        <TriangleAlert size={15} color={theme.colors.warnText} strokeWidth={1.75} />
-      </View>
-      <Text size={13} lh={1.45} color={theme.colors.warnText} style={{ flex: 1 }}>
-        {text}
-      </Text>
-    </View>
-  );
-}
 
 /** A pressable that opens a page, or plain content when it has none. */
 function PageTap({
@@ -1059,67 +1039,6 @@ function EveryLightOnTop({ section, ctx }: { section: EverySection; ctx: DashCtx
         </Text>
       )}
     </>
-  );
-}
-
-/* Scenes ------------------------------------------------------------------------------------------------------- */
-
-/** Buttons for scenes, two to a row; one that went partly keeps a warn border, and the line under them says what. */
-function Scenes({ section, ctx }: { section: Extract<DashSectionView, { kind: 'scenes' }>; ctx: DashCtx }) {
-  const theme = useTheme();
-  const title = section.title ?? ctx.w.room.scenes;
-  const press = ctx.press?.key.startsWith('scene:') ? ctx.press : null;
-  const partly = press?.state === 'done' && press.scene ? press : null;
-  const note = partly?.scene ? dashSceneNote(partly.scene, ctx.o) : null;
-  const mine = partly !== null && section.scenes.some((x) => `scene:${x.scene}` === partly.key);
-  return (
-    <HomeCard>
-      <HomeCardHead icon={Sparkles} title={title} />
-      <View style={{ paddingHorizontal: 16, paddingBottom: 16, gap: 10 }}>
-        <View accessibilityLabel={title} style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-          {section.scenes.map((x) => {
-            const key = `scene:${x.scene}`;
-            const part = mine && partly?.key === key;
-            return (
-              <Touchable
-                key={x.scene}
-                accessibilityRole="button"
-                accessibilityLabel={x.name}
-                accessibilityState={{
-                  busy: ctx.press?.key === key && ctx.press.state === 'sending',
-                  disabled: ctx.still,
-                }}
-                disabled={ctx.still}
-                onPress={() => ctx.act(key, { kind: 'scene', scene: x.scene, name: x.name })}
-                feedback="wash"
-                ringRadius={10}
-                style={{
-                  flexBasis: '40%',
-                  flexGrow: 1,
-                  minHeight: 44,
-                  flexDirection: 'row',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  gap: 6,
-                  paddingHorizontal: 10,
-                  borderRadius: 10,
-                  borderWidth: 1,
-                  borderColor: part ? theme.colors.warn : theme.colors.line2,
-                  opacity: ctx.still ? 0.5 : 1,
-                }}
-                testID={`dash-scene-${x.scene}`}
-              >
-                {part ? <TriangleAlert size={16} color={theme.colors.warnText} strokeWidth={1.75} /> : null}
-                <Text size={14} weight={600} numberOfLines={1}>
-                  {x.name}
-                </Text>
-              </Touchable>
-            );
-          })}
-        </View>
-        {mine && note ? <WarnLine text={note} /> : null}
-      </View>
-    </HomeCard>
   );
 }
 

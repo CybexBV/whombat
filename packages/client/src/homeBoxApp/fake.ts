@@ -10,6 +10,7 @@ import { type DevicePage, HOME_API as HOME_API_1 } from '@whombat/home-api';
 import {
   AppSensorsInput,
   answerForMinor,
+  type CameraLiveInput,
   HOME_API,
   HOME_APP_SENSORS_MINOR,
   HOME_CALLS,
@@ -36,6 +37,7 @@ import {
   type PersonRow,
   readCall,
   TargetsPage,
+  waterFlowSpoken,
   type You,
 } from '@whombat/home-api/v2';
 import {
@@ -69,7 +71,7 @@ import type { HomeConnection, HomeConnectionState } from './connection';
 import { createDemoAlarm, isAlarmCall } from './fakeAlarm';
 import { createDemoAppSensors } from './fakeAppSensors';
 import { fakeHomeBackups, fakeMaintenance, fakeRecoveryCheck } from './fakeBackups';
-import { createDemoCameras, isCameraCall } from './fakeCameras';
+import { createDemoCameras, isCameraCall, isCameraLiveCall } from './fakeCameras';
 import { createFakeHomeDiscovery } from './fakeDiscovery';
 import { createDemoEquipment, isEquipmentCall } from './fakeEquipmentReview';
 import { createFakeHousehold, type FakeHousehold, type FakeHouseholdScenario } from './fakeHousehold';
@@ -179,6 +181,8 @@ export interface FakeHomeAppOptions {
   dashboards?: 'none' | 'family' | 'many';
   /** A Home box at 2.14: it says it speaks 2.14 and answers a dashboard whole, every page at once. */
   wholeDashboards?: boolean;
+  /** Add the two player scenes for editor and press rehearsals. */
+  seedMediaScenes?: boolean;
   /** The Home API minor of major 2 the Home box says it speaks and answers as; the newest by default. */
   minor?: number;
   /**
@@ -404,6 +408,7 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
   const workflows = createDemoWorkflows(
     () => now().getTime(),
     (id) => people.find((p) => p.person === id),
+    { flowZones: waterFlowSpoken(reportedApi.minor) },
   );
   const alarm = createDemoAlarm(
     () => now().getTime(),
@@ -585,6 +590,8 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
       (await dashboards.saveFromAi(dashboard, { person: youPerson, role: role() }))?.id ?? null,
   });
   const rules: FakeHomeRules = createFakeHomeRules({
+    sceneMedia: () => media.scenes,
+    seedMediaScenes: options.seedMediaScenes ?? false,
     mediaRoom: (player) => media.room(player),
     resetMaintenance: () => media.resetImport(),
     now,
@@ -606,6 +613,7 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
     },
   });
   const media = createDemoMedia({
+    seedMediaScenes: options.seedMediaScenes ?? false,
     now: () => now().toISOString(),
     role: (id) => people.find((p) => p.person === id)?.role,
     rule: (id) => rules.workshop.get(id)?.body,
@@ -1015,6 +1023,7 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
         isWorkflowCall(call) ||
         isAlarmCall(call) ||
         isCameraCall(call) ||
+        isCameraLiveCall(call) ||
         isEquipmentCall(call) ||
         call.startsWith('notify.') ||
         call.startsWith('presence') ||
@@ -1068,20 +1077,36 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
           call,
           media.answer(call, parsed.data, youPerson, role(), route),
         ) as HomeCallOutput<N>;
-      if (isWorkflowCall(call))
+      if (isWorkflowCall(call)) {
+        const refused = workflows.refusal(
+          call,
+          parsed.data,
+          youPerson,
+          reportedApi.minor,
+          options.lang,
+          reportedApi,
+        );
+        if (refused) refuse(refused);
         return homeAnswerOutput(
           call,
           workflows.answer(call, parsed.data, youPerson, role(), route, options.lang),
         ) as HomeCallOutput<N>;
+      }
       if (isAlarmCall(call))
         return homeAnswerOutput(
           call,
           alarm.answer(call, parsed.data, { person: youPerson, role: role() }, route),
         ) as HomeCallOutput<N>;
-      if (isCameraCall(call))
+      if (isCameraLiveCall(call))
         return homeAnswerOutput(
           call,
-          cameras.answer(call, parsed.data, session, youPerson, route),
+          await cameras.live(parsed.data as CameraLiveInput, session, youPerson, route),
+        ) as HomeCallOutput<N>;
+      if (isCameraCall(call))
+        return answerForMinor(
+          call,
+          homeAnswerOutput(call, cameras.answer(call, parsed.data, session, youPerson, route)),
+          reportedApi.minor,
         ) as HomeCallOutput<N>;
       if (isEquipmentCall(call))
         return homeAnswerOutput(
@@ -1501,6 +1526,12 @@ export {
   isFakeAssistanceScenario,
 } from './fakeAssistance';
 export {
+  createDemoCameraLive,
+  DEMO_CAMERA_LIVE_FAULTS,
+  type DemoCameraLive,
+  type DemoCameraLiveFault,
+} from './fakeCameraLive';
+export {
   createDemoEquipment,
   FAKE_EQUIPMENT_PROFILES,
   FAKE_EQUIPMENT_START,
@@ -1524,6 +1555,19 @@ export {
   type FakeHouseholdScenario,
   isFakeHouseholdScenario,
 } from './fakeHousehold';
+export { createFakeOnlineHome, FAKE_ONLINE_SIGN_IN_SETTING, type FakeOnlineHome } from './fakeOnlineHome';
+export {
+  createFakeOnlineProvider,
+  FAKE_HOME_CONNECT_PAGE,
+  type FakeOnlineProvider,
+  type FakeOnlineProviderFault,
+} from './fakeOnlineProvider';
+export {
+  createFakeOnlineSignIn,
+  type FakeOnlineSignIn,
+  type FakeOnlineSignInAccounts,
+  fakeOnlineSignInAccountsOf,
+} from './fakeOnlineSignIn';
 export {
   FAKE_PILOT_ROOM,
   FAKE_ROOM_SCENARIOS,

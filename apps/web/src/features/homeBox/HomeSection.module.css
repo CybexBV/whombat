@@ -135,16 +135,13 @@
   cursor: pointer;
 }
 
-.btn:hover {
+/* Leave disabled buttons in their own colours, including light text on a primary button. */
+.btn:hover:where(:not(:disabled)) {
   background: var(--sel);
 }
 
 .btn:disabled {
   cursor: default;
-}
-
-.btn:disabled:hover {
-  background: none;
 }
 
 .small {
@@ -478,6 +475,7 @@ a.lr:hover,
 /* Rooms: each floor with its rooms as cards. */
 .floor {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
   gap: 10px;
   margin: 14px 2px -4px;
@@ -485,6 +483,7 @@ a.lr:hover,
 
 .floor h2 {
   margin: 0;
+  overflow-wrap: anywhere;
   font-size: 1.1875rem;
   font-weight: 700;
   letter-spacing: -0.01em;

@@ -20,6 +20,7 @@ import {
 import { ALARM_CALL_EXAMPLES, ALARM_REFUSED } from './alarm-examples.js';
 import { APP_SENSOR_CALL_EXAMPLES, APP_SENSOR_REFUSED } from './app-sensors-examples.js';
 import type { HomeCallName } from './calls.js';
+import { CAMERA_LIVE_CALL_EXAMPLES, CAMERA_LIVE_REFUSED } from './camera-live-examples.js';
 import { CAMERA_CALL_EXAMPLES, CAMERAS_REFUSED } from './cameras-examples.js';
 import { CHANNEL_SETUP_CALL_EXAMPLES, CHANNEL_SETUP_REFUSED } from './channel-setup-examples.js';
 import { CONNECTOR_REPAIR_CALL_EXAMPLES, CONNECTOR_REPAIR_REFUSED } from './connector-repair-examples.js';
@@ -59,6 +60,7 @@ import {
   MOVE_AI_REFUSED,
 } from './move-ai-examples.js';
 import { MOVE_IN_CALL_EXAMPLES, MOVE_IN_REFUSED } from './move-in-examples.js';
+import { ONLINE_SIGN_IN_CALL_EXAMPLES, ONLINE_SIGN_IN_REFUSED } from './online-sign-in-examples.js';
 import { OPERATION_CALL_EXAMPLES, OPERATION_REFUSED } from './operation-reviews-examples.js';
 import { PEOPLE_2_8_CALL_EXAMPLES, PEOPLE_2_8_REFUSED } from './people-2-8-examples.js';
 import {
@@ -94,6 +96,7 @@ export {
   APP_SENSOR_REFS,
   APP_SENSOR_REFUSED,
 } from './app-sensors-examples.js';
+export * from './camera-live-examples.js';
 export {
   CAMERA_CALL_EXAMPLES,
   CAMERA_GRANTS,
@@ -238,6 +241,7 @@ export {
 } from './incident-alerts-examples.js';
 export * from './lighting-examples.js';
 export * from './media-examples.js';
+export * from './media-scene-examples.js';
 export {
   HA_CONNECTIONS,
   MIGRATION_CARDS,
@@ -273,6 +277,7 @@ export {
   MOVE_IN_REFUSED,
   MOVE_IN_ROWS,
 } from './move-in-examples.js';
+export * from './online-sign-in-examples.js';
 export {
   OPERATION_ACCEPTED,
   OPERATION_CALL_EXAMPLES,
@@ -342,6 +347,7 @@ export {
 export * from './target-examples.js';
 export { VOICE_LIVE, VOICE_STATES } from './voice-examples.js';
 export {
+  BEDS_FLOW_ZONE,
   BEDS_ZONE,
   CHARGERS,
   CLIMATE_HOLDS,
@@ -797,6 +803,7 @@ export const CALL_EXAMPLES = {
   ...RULES_HELPERS_CALL_EXAMPLES,
   ...INCIDENT_ALERT_CALL_EXAMPLES,
   ...CAMERA_CALL_EXAMPLES,
+  ...CAMERA_LIVE_CALL_EXAMPLES,
   ...LIGHTING_CALL_EXAMPLES,
   ...WORKFLOW_CALL_EXAMPLES,
   ...ALARM_CALL_EXAMPLES,
@@ -804,6 +811,7 @@ export const CALL_EXAMPLES = {
   ...FLOW_CALL_EXAMPLES,
   ...EQUIPMENT_CALL_EXAMPLES,
   ...DASHBOARD_PLANNER_CALL_EXAMPLES,
+  ...ONLINE_SIGN_IN_CALL_EXAMPLES,
   'migration.clearImport': {
     input: {},
     output: {
@@ -1394,6 +1402,7 @@ export const REFUSED = [
   ...RULES_HELPERS_REFUSED,
   ...INCIDENT_ALERTS_REFUSED,
   ...CAMERAS_REFUSED,
+  ...CAMERA_LIVE_REFUSED,
   ...LIGHTING_REFUSED,
   ...WORKFLOWS_REFUSED,
   ...ALARM_REFUSED,
@@ -1401,6 +1410,7 @@ export const REFUSED = [
   ...FLOWS_REFUSED,
   ...EQUIPMENT_REVIEW_REFUSED,
   ...DASHBOARD_PLANNER_REFUSED,
+  ...ONLINE_SIGN_IN_REFUSED,
 ] as const satisfies readonly { call: HomeCallName; input: unknown; why: string }[];
 
 /** 1.x's link `hello`, `ask` from a person and pairing start, which a 2.x side refuses. */

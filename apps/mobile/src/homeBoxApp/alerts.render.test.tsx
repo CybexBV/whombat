@@ -1,16 +1,24 @@
 /**
  * Incident alerts on the phone (Home API 2.30), light and dark, English and Dutch, against a stand-in Home box with an
  * invented home's answers: an alert opened by its ref shows what it said and its answers; one press sends one answer
- * and a lost one goes again only on Send again, as the same answer; an older Home box is never asked and nothing is
+ * and a lost one goes again only on Send again, as the same answer; what became of it names the answer in the phone's
+ * language after the answered alert offers none, as the one line about it, and only in the session it was given in; a
+ * screen reader's focus lands on that line; an older Home box is never asked and nothing is
  * sent while the Home box can't be reached. Presence inputs ask yes or no and can't be allowed without sharing. Quiet
- * hours turn on with a window in this phone's time zone. A tap is handed only to the Home box it came from.
+ * hours turn on with a window in this phone's time zone. A tap is handed only to the Home box it came from, opens once
+ * in the session it was tapped in, and a late answer opens nothing after that session ends or the pages close.
  */
 import { QueryClientProvider } from '@tanstack/react-query';
-import { type HomeAppApi, homeAlertsWords, type OpenedAlert } from '@whombat/client/home-box-app';
+import {
+  type HomeAppApi,
+  type HomeConnection,
+  homeAlertsWords,
+  type OpenedAlert,
+} from '@whombat/client/home-box-app';
 import { makeHomeBoxQueryClient, seedHomeAlert } from '@whombat/client/home-box-app/react';
-import type { ReactNode } from 'react';
-import { act } from 'react-test-renderer';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { type ReactNode, StrictMode } from 'react';
+import { act, create, type ReactTestRenderer } from 'react-test-renderer';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { memoryStore, STORAGE_KEYS } from '../lib/kv';
 import { renderOnPhone } from '../test/render';
 import { ThemeProvider, useTheme } from '../theme/theme';
@@ -19,7 +27,22 @@ import { type HomeBoxHere, HomeBoxHereContext } from './here';
 import { HomeNotifyPart } from './NotifyPart';
 import { holdHomePhoneTap, homePushRoute, takeHomePhoneTap } from './notify';
 import { HomePresenceInputsPart } from './PresenceInputsPart';
+import { useHomePhoneTaps } from './scope';
 
+// A screen reader that is on, and where it was asked to put its focus.
+const reader = vi.hoisted(() => ({ on: false, focused: [] as unknown[] }));
+vi.mock('react-native', async (original) => {
+  const native = await original<typeof import('react-native')>();
+  return {
+    ...native,
+    findNodeHandle: (node: unknown) => node ?? null,
+    AccessibilityInfo: {
+      ...native.AccessibilityInfo,
+      isScreenReaderEnabled: async () => reader.on,
+      setAccessibilityFocus: (node: unknown) => reader.focused.push(node),
+    },
+  };
+});
 vi.mock('../ui/haptics', () => ({ haptic: vi.fn() }));
 vi.mock('@react-navigation/native', () => ({ useIsFocused: () => true }));
 vi.mock('../ui/BrandMark', () => ({ BrandMark: () => null }));
@@ -30,8 +53,15 @@ vi.mock('../ui/place', () => ({ PlaceState: () => null }));
 vi.mock('expo-document-picker', () => ({ getDocumentAsync: vi.fn() }));
 vi.mock('../managed/expoFiles', () => ({ expoFileApi: {} }));
 vi.mock('../all/host', () => ({ useAllSnapshots: () => [], useAllWhombats: () => null }));
+/** Where a tapped notification sent the phone. Each draw gets a new navigation, as an unsettled navigator may hand out. */
+const routed = vi.hoisted(() => [] as unknown[][]);
 vi.mock('../navigation/hooks', () => ({
-  useAppNavigation: () => ({ navigate: vi.fn(), goBack: vi.fn(), push: vi.fn(), canGoBack: () => true }),
+  useAppNavigation: () => ({
+    navigate: (...to: unknown[]) => void routed.push(to),
+    goBack: vi.fn(),
+    push: vi.fn(),
+    canGoBack: () => true,
+  }),
 }));
 vi.mock('../i18n', () => ({
   useI18n: () => ({ rawLocale: locale.current }),
@@ -141,18 +171,35 @@ function ThemeProbe() {
   return null;
 }
 
-async function draw(theme: Theme, page: ReactNode, here: HomeBoxHere, qc = makeHomeBoxQueryClient()) {
+async function draw(
+  theme: Theme,
+  page: ReactNode,
+  here: HomeBoxHere,
+  qc = makeHomeBoxQueryClient(),
+  /** A ref holds what was drawn, so a test can tell where a screen reader's focus went. */
+  refs = false,
+) {
   drawnIn.dark = null;
-  const screen = await renderOnPhone(
-    <ThemeProvider store={memoryStore({ [STORAGE_KEYS.theme]: theme })}>
+  const store = memoryStore({ [STORAGE_KEYS.theme]: theme });
+  const tree = (at: HomeBoxHere) => (
+    <ThemeProvider store={store}>
       <ThemeProbe />
-      <HomeBoxHereContext.Provider value={here}>
+      <HomeBoxHereContext.Provider value={at}>
         <QueryClientProvider client={qc}>{page}</QueryClientProvider>
       </HomeBoxHereContext.Provider>
-    </ThemeProvider>,
+    </ThemeProvider>
+  );
+  const screen = await renderOnPhone(
+    tree(here),
+    refs ? { nodeMock: (element) => ({ props: element.props }) } : {},
   );
   await until(screen, () => drawnIn.dark === (theme === 'dark'));
-  return screen;
+  /** Draws the page again in another Home box state, as after its session changed. */
+  const redraw = async (at: HomeBoxHere) => {
+    await screen.rerender(tree(at));
+    await screen.settle();
+  };
+  return { ...screen, redraw };
 }
 
 async function until(screen: Drawn, check: () => boolean, ms = 4000) {
@@ -184,6 +231,8 @@ async function press(screen: Drawn, label: string) {
 
 beforeEach(() => {
   locale.current = 'en';
+  reader.on = false;
+  reader.focused.length = 0;
 });
 
 describe.each<Theme>(['light', 'dark'])('an alert on the phone, %s', (theme) => {
@@ -207,6 +256,16 @@ describe.each<Theme>(['light', 'dark'])('an alert on the phone, %s', (theme) => 
       await until(screen, () => hasId(screen, 'home-alert-answered'));
       expect(box.of('notify.alert.reply').map((s) => s.input)).toEqual([{ ref: REF, action: 'heater_on' }]);
       expect(button(screen, 'Turn the heater on')).toBeUndefined();
+      // The answered alert offers no answers any more: what became of it still names the answer, never its id.
+      expect(hasId(screen, 'home-alert-reply-answered')).toBe(true);
+      const answered = screen.texts().join(' | ');
+      expect(answered).toContain('Turn the heater on');
+      expect(answered).not.toContain('heater_on');
+      // It is the one line about the answer: nothing says that somebody (else) answered.
+      expect(hasId(screen, 'home-alert-status')).toBe(false);
+      expect(answered).not.toContain(W.alert.status.answered);
+      // Without a screen reader nothing moves.
+      expect(reader.focused).toEqual([]);
     } finally {
       await screen.unmount();
     }
@@ -232,6 +291,44 @@ describe.each<Theme>(['light', 'dark'])('an alert on the phone, %s', (theme) => 
         { ref: REF, action: 'heater_on' },
         { ref: REF, action: 'heater_on' },
       ]);
+    } finally {
+      await screen.unmount();
+    }
+  });
+});
+
+describe('an alert answered with a screen reader', () => {
+  it('puts its focus on what became of the answer once it comes back', async () => {
+    reader.on = true;
+    const box = homeBox({
+      'notify.alert.open': (_i, n) =>
+        n === 1
+          ? { status: 'alert', alert: greenhouse() }
+          : { status: 'alert', alert: greenhouse({ actions: [], answered: true }) },
+      'notify.alert.reply': (_i, n) => {
+        if (n === 1) throw new Error('session dropped');
+        return ANSWERED;
+      },
+    });
+    const screen = await draw('dark', <HomeAlertPage alertRef={REF} />, hereOf(box.app), undefined, true);
+    try {
+      await until(screen, () => !!button(screen, 'Turn the heater on'));
+      await press(screen, 'Turn the heater on');
+      await until(screen, () => hasId(screen, 'home-alert-reply-lost'));
+      await vi.waitFor(() => expect(reader.focused).toHaveLength(1));
+      const lost = reader.focused[0] as { props: Record<string, unknown> };
+      expect(lost.props.testID).toBe('home-alert-outcome');
+      expect(lost.props.accessible).toBe(true);
+      // Heard where the focus lands; as a live region too, TalkBack would say it twice.
+      expect(lost.props.accessibilityLiveRegion).toBeUndefined();
+      // Send again stays a button of its own, next to the line.
+      expect(button(screen, W.alert.sendAgain)).toBeTruthy();
+      await press(screen, W.alert.sendAgain);
+      await until(screen, () => hasId(screen, 'home-alert-answered'));
+      await vi.waitFor(() => expect(reader.focused).toHaveLength(2));
+      expect((reader.focused[1] as { props: Record<string, unknown> }).props.testID).toBe(
+        'home-alert-outcome',
+      );
     } finally {
       await screen.unmount();
     }
@@ -269,13 +366,67 @@ describe('when an alert can’t be answered', () => {
     }
   });
 
-  it('says acknowledge in Dutch', async () => {
-    locale.current = 'nl';
-    const box = homeBox({ 'notify.alert.open': () => ({ status: 'alert', alert: greenhouse() }) });
+  it('names an answer only in the session it was given in', async () => {
+    let session = {};
+    let answered: string | null = null;
+    const box = homeBox({
+      'notify.alert.open': () => ({
+        status: 'alert',
+        alert: answered ? greenhouse({ actions: [], answered: true }) : greenhouse(),
+      }),
+      'notify.alert.reply': (input) => {
+        answered = String(input.action);
+        return { ...ANSWERED, action: answered };
+      },
+    });
+    box.app.reviewSession = () => {
+      const asked = session;
+      return () => session === asked;
+    };
+    const screen = await draw('light', <HomeAlertPage alertRef={REF} />, hereOf(box.app));
+    try {
+      await until(screen, () => !!button(screen, 'Turn the heater on'));
+      await press(screen, 'Turn the heater on');
+      await until(screen, () => hasId(screen, 'home-alert-answered'));
+      expect(screen.texts().join(' | ')).toContain('Turn the heater on');
+      // Another session opens on this page (a drop, or someone else signing in) and the alert is open in it again.
+      session = {};
+      answered = null;
+      await screen.redraw(hereOf(box.app));
+      await until(screen, () => box.of('notify.alert.open').length === 3 && hasId(screen, 'home-alert-open'));
+      expect(ids(screen).filter((id) => id.startsWith('home-alert-reply'))).toEqual([]);
+      await press(screen, W.alert.acknowledge);
+      await until(screen, () => hasId(screen, 'home-alert-answered'));
+      const text = screen.texts().join(' | ');
+      expect(text).toContain(W.alert.acknowledge);
+      expect(text).not.toContain('Turn the heater on');
+      expect(box.of('notify.alert.reply').map((s) => s.input.action)).toEqual(['heater_on', 'acknowledge']);
+    } finally {
+      await screen.unmount();
+    }
+  });
+
+  it.each(['en', 'nl'])('says acknowledge in the phone’s language, also once answered (%s)', async (lang) => {
+    locale.current = lang;
+    const words = lang === 'nl' ? NW : W;
+    const box = homeBox({
+      'notify.alert.open': (_i, n) =>
+        n === 1
+          ? { status: 'alert', alert: greenhouse() }
+          : { status: 'alert', alert: greenhouse({ actions: [], answered: true }) },
+      'notify.alert.reply': () => ({ ...ANSWERED, action: 'acknowledge' }),
+    });
     const screen = await draw('dark', <HomeAlertPage alertRef={REF} />, hereOf(box.app));
     try {
-      await until(screen, () => !!button(screen, NW.alert.acknowledge));
-      expect(screen.texts().join(' | ')).toContain(NW.alert.urgent);
+      await until(screen, () => !!button(screen, words.alert.acknowledge));
+      expect(screen.texts().join(' | ')).toContain(words.alert.urgent);
+      await press(screen, words.alert.acknowledge);
+      await until(screen, () => hasId(screen, 'home-alert-answered'));
+      const line = screen.texts().find((x) => x.includes(words.alert.acknowledge)) ?? '';
+      expect(hasId(screen, 'home-alert-reply-answered')).toBe(true);
+      expect(line).toContain(words.alert.acknowledge);
+      // Neither the rule's own English word nor the answer's id.
+      expect(screen.texts().join(' | ')).not.toMatch(/acknowledge/i);
     } finally {
       await screen.unmount();
     }
@@ -353,6 +504,151 @@ describe('quiet hours on the phone', () => {
 });
 
 describe('a tapped notification on the phone', () => {
+  const shown = new Set<ReactTestRenderer>();
+  beforeEach(() => {
+    routed.length = 0;
+    takeHomePhoneTap('box-a');
+  });
+  afterEach(async () => {
+    for (const renderer of shown) await act(async () => renderer.unmount());
+    shown.clear();
+  });
+
+  /** A Home box whose opening of the alert waits until `release`, with its sealed sessions one after another. */
+  function heldOpening(box = 'box-a') {
+    let release = () => {};
+    const waiting = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const home = homeBox({
+      'notify.alert.open': async () => {
+        await waiting;
+        return { status: 'alert', alert: greenhouse() };
+      },
+    });
+    let session: object | null = { box };
+    // As the app's own API: an answer counts only in the session it was asked in.
+    home.app.reviewSession = () => {
+      const asked = session;
+      return asked ? () => session === asked : null;
+    };
+    const held = {
+      box,
+      connection: { session: () => session } as unknown as HomeConnection,
+      queryClient: makeHomeBoxQueryClient(),
+    };
+    return {
+      ...home,
+      held,
+      release,
+      /** The open session's state, new on each draw. */
+      open: () => ({ api: { major: 2, minor: 30 } as Version }),
+      /** The sealed session ends and another opens, as after a drop or another person signing in. */
+      reconnect: () => {
+        session = { box };
+      },
+    };
+  }
+
+  type Opening = ReturnType<typeof heldOpening>;
+  function Taps({ of }: { of: Opening }) {
+    useHomePhoneTaps(of.held, of.app, of.open());
+    return null;
+  }
+
+  async function taps(of: Opening, { strict = false } = {}) {
+    const node = (o: Opening) =>
+      strict ? (
+        <StrictMode>
+          <Taps of={o} />
+        </StrictMode>
+      ) : (
+        <Taps of={o} />
+      );
+    let drawn: ReactTestRenderer | null = null;
+    await act(async () => {
+      drawn = create(node(of));
+    });
+    const renderer = drawn as unknown as ReactTestRenderer;
+    shown.add(renderer);
+    return {
+      redraw: (o: Opening) => act(async () => renderer.update(node(o))),
+      close: async () => {
+        shown.delete(renderer);
+        await act(async () => renderer.unmount());
+      },
+    };
+  }
+
+  /** Lets a released answer run all the way through. */
+  const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+  const asked = async (of: Opening) => {
+    for (let i = 0; i < 20 && of.of('notify.alert.open').length === 0; i++) await settle();
+    expect(of.of('notify.alert.open')).toHaveLength(1);
+  };
+  /** What the alert's page would find already opened. */
+  const seeded = (of: Opening) =>
+    of.held.queryClient
+      .getQueryCache()
+      .getAll()
+      .filter((q) => q.state.data !== undefined)
+      .map((q) => q.state.data);
+
+  it('opens once, though React runs it twice and the screen draws again while it opens', async () => {
+    const box = heldOpening();
+    holdHomePhoneTap({ box: 'box-a', kind: 'run', ref: REF });
+    const drawn = await taps(box, { strict: true });
+    await asked(box);
+    await drawn.redraw(box);
+    await drawn.redraw(box);
+    box.release();
+    await settle();
+    await drawn.redraw(box);
+    await settle();
+    expect(routed).toEqual([['HomeAlert', { box: 'box-a', ref: REF }]]);
+    expect(seeded(box)).toMatchObject([{ status: 'alert', alert: { incident: INCIDENT, revision: 2 } }]);
+    expect(box.of('notify.alert.open').map((s) => s.input)).toEqual([{ ref: REF }]);
+  });
+
+  it('opens nothing when its session ended before the answer came, even before the screen draws again', async () => {
+    const box = heldOpening();
+    holdHomePhoneTap({ box: 'box-a', kind: 'run', ref: REF });
+    const drawn = await taps(box);
+    await asked(box);
+    box.reconnect();
+    box.release();
+    await settle();
+    await drawn.redraw(box);
+    await settle();
+    expect(routed).toEqual([]);
+    expect(seeded(box)).toEqual([]);
+    expect(box.of('notify.alert.open')).toHaveLength(1);
+  });
+
+  it('opens nothing after its pages closed, or moved to another Home box', async () => {
+    const left = heldOpening();
+    holdHomePhoneTap({ box: 'box-a', kind: 'run', ref: REF });
+    const first = await taps(left);
+    await asked(left);
+    await first.close();
+    left.release();
+    await settle();
+    expect(routed).toEqual([]);
+    expect(seeded(left)).toEqual([]);
+
+    const moved = heldOpening();
+    const other = heldOpening('box-b');
+    holdHomePhoneTap({ box: 'box-a', kind: 'run', ref: REF });
+    const second = await taps(moved);
+    await asked(moved);
+    await second.redraw(other);
+    moved.release();
+    await settle();
+    expect(routed).toEqual([]);
+    expect(seeded(moved)).toEqual([]);
+    expect(other.sent).toEqual([]);
+  });
+
   it('is handed with its ref only to the Home box it came from, and opens the alert’s page', () => {
     holdHomePhoneTap({ box: 'box-a', kind: 'run', ref: REF });
     expect(takeHomePhoneTap('box-b')).toBeNull();

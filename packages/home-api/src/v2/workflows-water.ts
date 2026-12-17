@@ -2,8 +2,8 @@
  * Home API 2.33, water: the items of a water setup, as the Home box's water workflows take them, and the rows of its
  * queue, runs, faults and history. Bounds are the Home box's own hard limits.
  *
- * Supplies have an optional meter and pump; zones a valve output and measured feedback; programs run zones from a
- * queue, one zone per supply at a time. A run counts as running only once its feedback, the meter or the pump's power
+ * Supplies have an optional meter and pump; zones a valve output and measured feedback (the valve's position, or from
+ * 2.43 a flow switch: `workflows-water-flow.ts`); programs run zones from a queue, one zone per supply at a time. A run counts as running only once its feedback, the meter or the pump's power
  * confirms it, and a stop counts only when measured. A missed program slot is recorded, never replayed. The system's
  * mode is not an item: a save leaves it `off`, switching on puts it in rehearsal on simulated equipment, and nothing
  * here can make it act on real valves or pumps.
@@ -98,14 +98,26 @@ export const WaterSupply = z.strictObject({
 });
 export type WaterSupply = z.infer<typeof WaterSupply>;
 
+/**
+ * A zone's own measured feedback: another value than its output. It measures the valve's position unless it says
+ * `measures: 'flow'` (Home API 2.43): a flow switch, which on a supply with a pump shows water only once the pump runs.
+ * Left out, it is the valve's position, so a setup that never names it reads, saves and digests as before.
+ */
+export const WaterZoneFeedback = z.strictObject({
+  valueId: ValueId,
+  reading: z.enum(['on', 'open']),
+  maxAgeS: Age,
+  measures: z.literal('flow').optional(),
+});
+export type WaterZoneFeedback = z.infer<typeof WaterZoneFeedback>;
+
 export const WaterZone = z
   .strictObject({
     id: WaterItemId,
     name: WaterName,
     supplyId: WaterItemId,
     output: WaterOutput,
-    /** The zone's own measured position or flow switch: another value than its output. */
-    feedback: z.strictObject({ valueId: ValueId, reading: z.enum(['on', 'open']), maxAgeS: Age }).nullable(),
+    feedback: WaterZoneFeedback.nullable(),
     maxRunS: whole(L.zoneRunS),
     maxDailyS: whole(L.zoneDailyS),
     /** How long a person's own change of the valve holds automatic watering off. */

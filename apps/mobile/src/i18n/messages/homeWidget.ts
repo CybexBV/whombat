@@ -20,6 +20,7 @@ export const HOME_WIDGET_EN = {
   'homeWidget.done.open': '{name} is open.',
   'homeWidget.done.closed': '{name} is closed.',
   'homeWidget.done.scene': '{name} is set.',
+  'homeWidget.done.asks': 'Steps that ask you first don’t run from the widget.',
   'homeWidget.done.lightsOff': 'All lights are off.',
   'homeWidget.done.lightsFailed': {
     one: '1 light didn’t switch off.',
@@ -45,6 +46,7 @@ export const HOME_WIDGET_NL: Record<keyof typeof HOME_WIDGET_EN, MessageValue> =
   'homeWidget.done.open': '{name} staat open.',
   'homeWidget.done.closed': '{name} is dicht.',
   'homeWidget.done.scene': '{name} staat klaar.',
+  'homeWidget.done.asks': 'Stappen die het je eerst vragen, doen niet mee vanuit de widget.',
   'homeWidget.done.lightsOff': 'Alle lampen zijn uit.',
   'homeWidget.done.lightsFailed': {
     one: '1 lamp ging niet uit.',

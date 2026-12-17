@@ -5,21 +5,25 @@
  *
  * The answers go away at their close by this phone's clock as well as the Home box's, and while the Home box can't be
  * reached nothing can be sent. An answer that got no reply waits for Send again, which sends the same answer for the
- * same alert; the Home box takes it once. The page belongs to one Home box and one alert (`HomeAlertScreen` keys it):
- * another box's page starts afresh and never answers this one.
+ * same alert; the Home box takes it once. What became of an answer names it as it showed, in the page's language, even
+ * after the answered alert offers no answers any more, and once taken it is the one line about the answer: “You
+ * answered: …”, not also “Someone has answered this”. With a screen reader on, its focus goes to that line when the
+ * answer comes back (the pressed button goes or was disabled), and the line is heard there. The page belongs to one
+ * Home box and one alert (`HomeAlertScreen` keys it): another box's page starts afresh and never answers this one.
  */
 import {
   fillWords,
   type HomeAlertView,
   type HomeOpenedAlert,
-  homeAlertReplyLine,
+  homeAlertOutcome,
   homeAlertsWords,
   homeAlertView,
   homeIncidentAlertsSpoken,
+  type OpenedAlert,
 } from '@whombat/client/home-box-app';
 import { useHomeAlert, useHomeAlertReply } from '@whombat/client/home-box-app/react';
-import { useEffect, useMemo, useState } from 'react';
-import { View } from 'react-native';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { AccessibilityInfo, findNodeHandle, View } from 'react-native';
 import { useI18n } from '../i18n';
 import { Card, ErrorLine } from '../managed/ui';
 import { SettingsPage } from '../settings/SettingsPages';
@@ -28,6 +32,9 @@ import { useTheme } from '../theme/theme';
 import { Button } from '../ui/primitives';
 import { useHomeBoxScope } from './here';
 import { MoveChip } from './moveParts';
+
+/** How long the page takes to draw what came back before a screen reader's focus can land on it. */
+const FOCUS_AFTER_MS = 300;
 
 /** Moves the page on when the answers close, so they go away on time. */
 function useClosingClock(closesInMs: number | null): number {
@@ -55,6 +62,12 @@ export function HomeAlertPage({ alertRef }: { alertRef: string }) {
   const read = useHomeAlert(here?.app ?? null, alertRef, !!here && connected && !older);
   const reply = useHomeAlertReply(here?.app ?? null, here?.box ?? '', alertRef);
   const [closesInMs, setClosesInMs] = useState<number | null>(null);
+  // The answers this alert offered when one was given here. Once answered the Home box offers none, yet what became of
+  // the answer still names it. Only that reply reads them: a reply in another session starts idle and is given afresh.
+  const [offered, setOffered] = useState<OpenedAlert['actions']>([]);
+  // Each answer that came back asks once for the screen reader's focus on what became of it.
+  const [settledAt, setSettledAt] = useState(0);
+  const outcomeRef = useRef<View>(null);
   const now = useClosingClock(closesInMs);
   const opened: HomeOpenedAlert | null =
     here && read.data?.status === 'alert' ? { box: here.box, ref: alertRef, alert: read.data.alert } : null;
@@ -62,20 +75,36 @@ export function HomeAlertPage({ alertRef }: { alertRef: string }) {
     ? homeAlertView(opened.alert, { locale: rawLocale, now: new Date(now) })
     : null;
   useEffect(() => setClosesInMs(view?.closesInMs ?? null), [view?.closesInMs]);
+  useEffect(() => {
+    if (!settledAt) return;
+    let alive = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    void AccessibilityInfo.isScreenReaderEnabled().then((on) => {
+      if (!on || !alive) return;
+      timer = setTimeout(() => {
+        const node = findNodeHandle(outcomeRef.current);
+        if (node) AccessibilityInfo.setAccessibilityFocus(node);
+      }, FOCUS_AFTER_MS);
+    });
+    return () => {
+      alive = false;
+      if (timer) clearTimeout(timer);
+    };
+  }, [settledAt]);
   if (!here) return null;
 
   const home = here.name;
-  const labelOf = (id: string) =>
-    view?.answers.find((x) => x.id === id)?.label ??
-    opened?.alert.actions.find((x) => x.id === id)?.label ??
-    id;
   const st = reply.state;
-  // A lost answer that can no longer be given (answered elsewhere, closed) says only where the alert stands.
-  const lostShown = st.status === 'lost' && (view?.answers.length ?? 0) > 0;
-  const replyLine =
-    st.status === 'idle' || st.status === 'sending' || (st.status === 'lost' && !lostShown)
-      ? null
-      : homeAlertReplyLine(st, labelOf(st.action), { locale: rawLocale });
+  const outcome = homeAlertOutcome(view, st, offered, { locale: rawLocale });
+  const settled = (done: { status: string }) => {
+    if (done.status !== 'idle') setSettledAt((n) => n + 1);
+  };
+  const answer = async (id: string) => {
+    if (!opened) return;
+    setOffered(opened.alert.actions);
+    settled(await reply.send(opened, id));
+  };
+  const sendAgain = async () => settled(await reply.retry(opened));
   const canAnswer = connected && !reply.sending;
 
   return (
@@ -108,16 +137,18 @@ export function HomeAlertPage({ alertRef }: { alertRef: string }) {
             <Text size={17} lh={1.5} testID="home-alert-says">
               {view.says}
             </Text>
-            <View style={{ gap: 3 }} accessibilityLiveRegion="polite">
-              <Text size={15} weight={600} lh={1.4}>
-                {view.statusLine}
-              </Text>
-              {view.closes ? (
-                <Text size={13} lh={1.4} color={theme.colors.mut}>
-                  {view.closes}
+            {outcome.statusShown ? (
+              <View style={{ gap: 3 }} accessibilityLiveRegion="polite" testID="home-alert-status">
+                <Text size={15} weight={600} lh={1.4}>
+                  {view.statusLine}
                 </Text>
-              ) : null}
-            </View>
+                {view.closes ? (
+                  <Text size={13} lh={1.4} color={theme.colors.mut}>
+                    {view.closes}
+                  </Text>
+                ) : null}
+              </View>
+            ) : null}
           </View>
           {view.answers.length > 0 ? (
             <View style={{ borderTopWidth: 1, borderTopColor: theme.colors.line, padding: 16, gap: 10 }}>
@@ -133,29 +164,33 @@ export function HomeAlertPage({ alertRef }: { alertRef: string }) {
                   disabled={!canAnswer}
                   busy={st.status === 'sending' && st.action === x.id}
                   wrap
-                  onPress={() => void reply.send(opened, x.id)}
+                  onPress={() => void answer(x.id)}
                 />
               ))}
             </View>
           ) : null}
-          {replyLine ? (
+          {outcome.line ? (
             <View
               style={{ paddingHorizontal: 16, paddingBottom: 16, gap: 10 }}
               testID={`home-alert-reply-${st.status}`}
             >
-              {st.status === 'answered' ? (
-                <Text size={14} lh={1.45} color={theme.colors.ink2} accessibilityLiveRegion="polite">
-                  {replyLine}
+              {/* The screen reader's focus lands here when an answer comes back and it is heard there, so it is no
+               live region as well: TalkBack would say it twice. */}
+              <View ref={outcomeRef} accessible testID="home-alert-outcome">
+                <Text
+                  size={14}
+                  lh={1.45}
+                  color={st.status === 'answered' ? theme.colors.ink2 : theme.colors.bad}
+                >
+                  {outcome.line}
                 </Text>
-              ) : (
-                <ErrorLine text={replyLine} />
-              )}
-              {lostShown ? (
+              </View>
+              {outcome.sendAgain ? (
                 <Button
                   label={w.sendAgain}
                   variant="secondary"
                   disabled={!canAnswer}
-                  onPress={() => void reply.retry(opened)}
+                  onPress={() => void sendAgain()}
                 />
               ) : null}
             </View>

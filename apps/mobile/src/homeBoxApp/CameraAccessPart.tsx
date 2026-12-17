@@ -19,6 +19,7 @@ import {
   homeCameraGrantChoice,
   homeCameraGrantMissingText,
   homeCameraGrantPeople,
+  homeCameraGrantStreamText,
   homeCameraGrantsByPerson,
   homeCameraKey,
   homeCamerasAccess,
@@ -334,7 +335,7 @@ function GrantForm({
         >
           {op === 'stream' ? (
             <Text size={12.5} lh={1.4} color={theme.colors.mut}>
-              {w.stream.unavailable}
+              {homeCameraGrantStreamText(homeCamerasAccess(place.version, place), o)}
             </Text>
           ) : null}
         </Tick>

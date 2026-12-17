@@ -2,7 +2,8 @@
   position: relative;
   display: flex;
   height: var(--shell-height, 100vh);
-  overflow: hidden;
+  /* The page inside scrolls. A focus change must never scroll the frame and lift the tabs. */
+  overflow: clip;
   background: var(--bg);
   color: var(--ink);
 }

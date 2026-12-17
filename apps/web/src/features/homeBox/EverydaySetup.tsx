@@ -88,6 +88,7 @@ export function EverydaySetupCard({ o }: { o: HomeViewOptions }) {
         said: changes.update.isError
           ? homeAppErrorText(changes.update.error, { locale: o.locale ?? null })
           : saved,
+        failed: changes.update.isError,
         save: (device, room) => {
           setSaved(null);
           changes.update.mutate({ device, room }, { onSuccess: () => setSaved(w.room.saved) });
@@ -101,8 +102,10 @@ export function EverydaySetupCard({ o }: { o: HomeViewOptions }) {
 export interface EverydayRoomSave {
   save: (device: string, room: string) => void;
   saving: boolean;
-  /** Saved, or why not, said politely. */
+  /** Saved, or why not. */
   said: string | null;
+  /** `said` is why it wasn't saved: an alert in the warning's tone, not a quiet line. */
+  failed?: boolean;
 }
 
 /** The card itself, from its view: what the page and a test draw alike. */
@@ -152,7 +155,8 @@ export function EverydaySetupSteps({
         >
           <div className={s.fill} style={{ width: `${percent}%` }} />
         </div>
-        <span>{view.progress}</span>
+        {/* The bar says it already, as its value. */}
+        <span aria-hidden="true">{view.progress}</span>
       </div>
       <ol className={s.steps}>
         {view.steps.map((step) => (
@@ -217,8 +221,13 @@ function Step({
         {step.stateLabel}
       </span>
       {step.act ? <StepAct act={step.act} base={base} switchOf={switchOf} room={room} /> : null}
+      {/* What the lamp said after its switch, read as it arrives: a region that is there before the line comes, since
+       one that arrives with its words isn't read everywhere. The line on screen is the same words. */}
+      <span className={s.srOnly} role="status" data-home-everyday-note={step.note?.warn ? 'warn' : ''}>
+        {step.note?.text ?? ''}
+      </span>
       {step.note ? (
-        <p className={cx(s.note, step.note.warn && s.noteWarn)} role="status">
+        <p className={cx(s.note, step.note.warn && s.noteWarn)} aria-hidden="true">
           {step.note.text}
         </p>
       ) : null}
@@ -327,8 +336,13 @@ function RoomChoice({
         {act.save}
       </button>
       <span className={s.quiet} role="status">
-        {room.said ?? ''}
+        {room.failed ? '' : (room.said ?? '')}
       </span>
+      {room.failed && room.said ? (
+        <span className={cx(s.quiet, s.quietWarn)} role="alert" data-home-everyday-room-failed="">
+          {room.said}
+        </span>
+      ) : null}
     </form>
   );
 }

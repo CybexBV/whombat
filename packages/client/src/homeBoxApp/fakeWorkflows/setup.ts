@@ -75,7 +75,30 @@ export function createSetup(replace: (state: Family, items: Item[], now: number)
   const pending = new Map<string, Pending>();
   const tickets = new Map<string, Ticket>();
   const receipts = new Map<string, Receipt>();
-  return (
+  /** The items of a person's open draft of a family, or null when none is open or it ran out. */
+  const draftOf = (person: string, kind: WorkflowKind, now: number): readonly Item[] | null => {
+    const draft = drafts.get(`${person}/${kind}`);
+    return draft && now < draft.changed + WORKFLOW_DRAFT_DAYS * 86400000 ? draft.items : null;
+  };
+  // Only a valid undo may reveal anything about a previous setup to the version check.
+  const undoItems = (
+    state: Family,
+    input: Extract<WorkflowsSetupInput, { action: 'undo' }>,
+    person: string,
+    now: number,
+  ): readonly Item[] => {
+    const ticket = tickets.get(input.undo);
+    if (!ticket || ticket.kind !== state.kind) return [];
+    const check = workflowUndoCheck(input, {
+      now,
+      person,
+      revision: state.revision,
+      ticket,
+      enabled: state.enabled,
+    });
+    return check.do === 'undo' ? ticket.previous : [];
+  };
+  const answer = (
     state: Family,
     input: WorkflowsSetupInput,
     person: string,
@@ -252,4 +275,5 @@ export function createSetup(replace: (state: Family, items: Item[], now: number)
     }
     return result;
   };
+  return Object.assign(answer, { draftOf, undoItems });
 }

@@ -35,6 +35,7 @@ import { HOME_INCIDENT_ALERTS_MINOR } from './incident-steps.js';
 import { HOME_LIGHTING_MINOR } from './light-steps.js';
 import { lightingInputAt } from './lighting-for-minor.js';
 import { mediaPartAt } from './media-for-minor.js';
+import { HOME_MEDIA_SCENE_MINOR, sceneMediaInputAt } from './media-scene.js';
 import { HOME_MEDIA_MINOR } from './media-steps.js';
 import { HOME_MOVE_IN_MINOR } from './move-in.js';
 import { HOME_OPERATION_REVIEWS_MINOR } from './operation-reviews.js';
@@ -49,6 +50,7 @@ import {
   sceneSetsUse28,
 } from './rules.js';
 import { SharedTargetsInput } from './targets.js';
+import { HOME_WATER_FLOW_MINOR, waterFlowInputAt } from './workflows-water-flow.js';
 
 export { HOME_CALL_NAME_RE, HomeCallNameText } from '../envelope.js';
 
@@ -188,6 +190,15 @@ export function readCall(
   if (agreedMinor < HOME_MEDIA_MINOR) {
     const at = mediaPartAt(parsed.data);
     if (at !== null) return { ok: false, error: { code: 'invalid_input', paths: [at.slice(0, 120)] } };
+  }
+  if (agreedMinor < HOME_MEDIA_SCENE_MINOR) {
+    const at = sceneMediaInputAt(call, parsed.data);
+    if (at !== null) return { ok: false, error: { code: 'invalid_input', paths: [at] } };
+  }
+  // Below 2.43 nobody saw what a water zone's feedback measures, so none may come in.
+  if (agreedMinor < HOME_WATER_FLOW_MINOR) {
+    const at = waterFlowInputAt(call, parsed.data);
+    if (at !== null) return { ok: false, error: { code: 'invalid_input', paths: [at] } };
   }
   return { ok: true, call, input: parsed.data };
 }

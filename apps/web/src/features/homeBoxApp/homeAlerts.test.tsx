@@ -2,10 +2,14 @@
 /**
  * Incident alerts on the web (Home API 2.30), against a stand-in Home box that answers with the contract's own
  * examples: an alert opened by its ref shows what it said, whether it is urgent and its answers until they close; one
- * press sends one answer and a lost one goes again only on Send again; a refusal says why; an alert past its close, one
+ * press sends one answer and a lost one goes again only on Send again; what became of it names the answer in the page's
+ * language after the answered alert offers none, as the one line about it, and only in the session it was given in; the
+ * focus goes to that line, or stays where the person moved it and the line is said; a refusal says why; an alert past
+ * its close, one
  * for nobody here, an older Home box and a closed session each send nothing. Quiet hours turn on with a window in this
  * browser's time zone, are checked before they go and name a zone the Home box doesn't know. Presence inputs ask yes
- * or no, can't be allowed without sharing, and read again after a refusal.
+ * or no, can't be allowed without sharing, and read again after a refusal. A tapped alert opens once in the session
+ * it was tapped in, and a late answer opens nothing after that session ends or the pages move on.
  */
 import { QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -13,18 +17,28 @@ import { HomeBoxV2Error } from '@whombat/client/home-box/v2';
 import {
   type HomeAppApi,
   homeAlertsWords,
+  homeBoxPath,
   type OpenedAlert,
   type PresenceInputsOutput,
 } from '@whombat/client/home-box-app';
 import { makeHomeBoxQueryClient, seedHomeAlert } from '@whombat/client/home-box-app/react';
-import type { ReactNode } from 'react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { type ReactNode, StrictMode } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ToastProvider } from '../../components/Toast';
 import { WebI18nProvider } from '../../i18n/provider';
 import type { HomeBoxHere } from './context';
 import { HomeAlertScreen } from './HomeAlertPage';
+import { HomeNotifyBackground } from './HomeNotifyParts';
 import { HomePresenceInputsCard } from './HomePresenceInputs';
 import { HomeQuietHoursRows } from './HomeQuietHours';
+import { holdHomePushTap, takeHomePushTap } from './homeNotify';
+
+/** Where a tapped message sent the page. The router hands out a new navigate on each draw, as an unsettled one may. */
+const routed = vi.hoisted(() => [] as unknown[]);
+vi.mock('@tanstack/react-router', async (original) => ({
+  ...(await original<typeof import('@tanstack/react-router')>()),
+  useNavigate: () => async (to: unknown) => void routed.push(to),
+}));
 
 const W = homeAlertsWords('en');
 /** An invented home's alert about its boiler room, and the inputs bound to one of its people. */
@@ -116,7 +130,21 @@ function show(
       <ToastProvider>{node}</ToastProvider>
     </QueryClientProvider>
   );
-  return render(locale ? <WebI18nProvider initialLocale={locale}>{inner}</WebI18nProvider> : inner);
+  const wrap = (inner: ReactNode) =>
+    locale ? <WebI18nProvider initialLocale={locale}>{inner}</WebI18nProvider> : inner;
+  const view = render(wrap(inner));
+  return {
+    ...view,
+    /** Draws `next` in the same query client, as the page draws again after its session changed. */
+    redraw: (next: ReactNode) =>
+      view.rerender(
+        wrap(
+          <QueryClientProvider client={qc}>
+            <ToastProvider>{next}</ToastProvider>
+          </QueryClientProvider>,
+        ),
+      ),
+  };
 }
 
 async function found(selector: string): Promise<HTMLElement> {
@@ -150,6 +178,101 @@ describe('an alert opened on the web', () => {
     expect(box.of('notify.alert.reply').map((s) => s.input)).toEqual([{ ref: REF, action: 'close_valve' }]);
     await waitFor(() => expect(page().dataset.homeAlertStatus).toBe('answered'));
     expect(within(page()).queryByRole('button', { name: 'Close the valve' })).toBeNull();
+    // The answered alert offers no answers any more: what became of it still names the answer, never its id.
+    const done = await found('[data-household-notice="alert-reply-answered"]');
+    expect(done.getAttribute('data-notice-tone')).toBe('plain');
+    expect(done.textContent).toContain('Close the valve');
+    expect(page().textContent).not.toContain('close_valve');
+    // It is the one line about the answer: nothing says that somebody (else) answered.
+    expect(page().querySelector('[data-household-row="alert-status"]')).toBeNull();
+    expect(page().textContent).not.toContain(W.alert.status.answered);
+  });
+
+  it('puts the focus on what became of the answer once the pressed button goes', async () => {
+    const box = homeBox({
+      'notify.alert.open': (_i, n) =>
+        n === 1
+          ? { status: 'alert', alert: cellar() }
+          : { status: 'alert', alert: cellar({ actions: [], answered: true }) },
+      'notify.alert.reply': () => ANSWERED,
+    });
+    show(<HomeAlertScreen here={hereOf(box.app)} alertRef={REF} />);
+    const pressed = await waitFor(() => screen.getByRole('button', { name: 'Close the valve' }));
+    pressed.focus();
+    fireEvent.click(pressed);
+    await waitFor(() => expect(page().dataset.homeAlertStatus).toBe('answered'));
+    const outcome = await found('[data-home-alert-outcome]');
+    await waitFor(() => expect(document.activeElement).toBe(outcome));
+    expect(outcome.textContent).toContain('Close the valve');
+    // Heard where the focus landed, so not said once more.
+    expect(document.querySelector('[data-household-said]')?.textContent).toBe('');
+  });
+
+  it('leaves the focus where the person moved it meanwhile, and says what became of the answer', async () => {
+    let reply: (out: unknown) => void = () => {};
+    const box = homeBox({
+      'notify.alert.open': () => ({ status: 'alert', alert: cellar() }),
+      'notify.alert.reply': () =>
+        new Promise((resolve) => {
+          reply = resolve;
+        }),
+    });
+    show(
+      <>
+        <button type="button">Elsewhere</button>
+        <HomeAlertScreen here={hereOf(box.app)} alertRef={REF} />
+      </>,
+    );
+    const pressed = await waitFor(() => screen.getByRole('button', { name: 'Close the valve' }));
+    pressed.focus();
+    fireEvent.click(pressed);
+    await waitFor(() => expect(box.of('notify.alert.reply')).toHaveLength(1));
+    const elsewhere = screen.getByRole('button', { name: 'Elsewhere' });
+    elsewhere.focus();
+    await act(async () => reply(ANSWERED));
+    await found('[data-home-alert-outcome]');
+    await waitFor(() =>
+      expect(document.querySelector('[data-household-said]')?.textContent).toContain('Close the valve'),
+    );
+    expect(document.activeElement).toBe(elsewhere);
+  });
+
+  it('names an answer only in the session it was given in', async () => {
+    let session = {};
+    let answered: string | null = null;
+    const box = homeBox({
+      'notify.alert.open': () => ({
+        status: 'alert',
+        alert: answered ? cellar({ actions: [], answered: true }) : cellar(),
+      }),
+      'notify.alert.reply': (input) => {
+        answered = String(input.action);
+        return { ...ANSWERED, action: answered };
+      },
+    });
+    box.app.reviewSession = () => {
+      const asked = session;
+      return () => session === asked;
+    };
+    const view = show(<HomeAlertScreen here={hereOf(box.app)} alertRef={REF} />);
+    fireEvent.click(await waitFor(() => screen.getByRole('button', { name: 'Close the valve' })));
+    await waitFor(() => expect(page().dataset.homeAlertStatus).toBe('answered'));
+    expect((await found('[data-household-notice="alert-reply-answered"]')).textContent).toContain(
+      'Close the valve',
+    );
+    // Another session opens on this page (a drop, or someone else signing in here) and the alert is open in it again.
+    session = {};
+    answered = null;
+    view.redraw(<HomeAlertScreen here={hereOf(box.app)} alertRef={REF} />);
+    await waitFor(() => expect(box.of('notify.alert.open')).toHaveLength(3));
+    await waitFor(() => screen.getByRole('button', { name: 'Close the valve' }));
+    expect(document.querySelector('[data-household-notice^="alert-reply"]')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: W.alert.acknowledge }));
+    await waitFor(() => expect(page().dataset.homeAlertStatus).toBe('answered'));
+    const line = (await found('[data-household-notice="alert-reply-answered"]')).textContent;
+    expect(line).toContain(W.alert.acknowledge);
+    expect(line).not.toContain('Close the valve');
+    expect(box.of('notify.alert.reply').map((s) => s.input.action)).toEqual(['close_valve', 'acknowledge']);
   });
 
   it('sends a lost answer again only on Send again, and the Home box takes it once', async () => {
@@ -163,10 +286,20 @@ describe('an alert opened on the web', () => {
     show(<HomeAlertScreen here={hereOf(box.app)} alertRef={REF} />);
     fireEvent.click(await waitFor(() => screen.getByRole('button', { name: 'Close the valve' })));
     const lost = await found('[data-household-notice="alert-reply-lost"]');
+    expect(lost.getAttribute('data-notice-tone')).toBe('bad');
     expect(box.of('notify.alert.reply')).toHaveLength(1);
-    fireEvent.click(within(lost).getByRole('button', { name: W.alert.sendAgain }));
+    // The focus is on the line that says so, with Send again next to it.
+    const outcome = await found('[data-home-alert-outcome]');
+    await waitFor(() => expect(document.activeElement).toBe(outcome));
+    const again = within(lost).getByRole('button', { name: W.alert.sendAgain });
+    again.focus();
+    fireEvent.click(again);
     const done = await found('[data-household-notice="alert-reply-answered"]');
+    expect(done.getAttribute('data-notice-tone')).toBe('plain');
     expect(done.textContent).toContain('Close the valve');
+    await waitFor(() =>
+      expect(document.activeElement).toBe(document.querySelector('[data-home-alert-outcome]')),
+    );
     expect(box.of('notify.alert.reply').map((s) => s.input)).toEqual([
       { ref: REF, action: 'close_valve' },
       { ref: REF, action: 'close_valve' },
@@ -181,8 +314,28 @@ describe('an alert opened on the web', () => {
     show(<HomeAlertScreen here={hereOf(box.app)} alertRef={REF} />);
     fireEvent.click(await waitFor(() => screen.getByRole('button', { name: 'Close the valve' })));
     const refused = await found('[data-household-notice="alert-reply-refused"]');
+    expect(refused.getAttribute('data-notice-tone')).toBe('bad');
     expect(refused.textContent).toBe(W.alert.refused.already_answered);
     await waitFor(() => expect(box.of('notify.alert.open')).toHaveLength(2));
+  });
+
+  it('opens on Try again after it couldn’t, with the focus on its title', async () => {
+    const box = homeBox({
+      'notify.alert.open': (_i, n) => {
+        if (n === 1) throw new HomeBoxV2Error({ code: 'busy' } as never);
+        return { status: 'alert', alert: cellar() };
+      },
+    });
+    show(<HomeAlertScreen here={hereOf(box.app)} alertRef={REF} />);
+    const failed = await found('[data-household-notice="alert-failed"]');
+    expect(failed.getAttribute('data-notice-tone')).toBe('bad');
+    const tryAgain = within(failed).getByRole('button', { name: W.alert.tryAgain });
+    tryAgain.focus();
+    fireEvent.click(tryAgain);
+    await found('[data-household-card="alert"]');
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole('heading', { level: 1, name: cellar().title })),
+    );
   });
 
   it('offers no answer once it closed by this browser’s clock', async () => {
@@ -227,13 +380,28 @@ describe('an alert opened on the web', () => {
     expect(offline.sent).toEqual([]);
   });
 
-  it('says acknowledge in Dutch', async () => {
-    const box = homeBox({ 'notify.alert.open': () => ({ status: 'alert', alert: cellar() }) });
-    show(<HomeAlertScreen here={hereOf(box.app)} alertRef={REF} />, { locale: 'nl-NL' });
-    const nl = homeAlertsWords('nl');
-    await waitFor(() => screen.getByRole('button', { name: nl.alert.acknowledge }));
-    expect(page().textContent).toContain(nl.alert.urgent);
-  });
+  it.each(['en', 'nl-NL'])(
+    'says acknowledge in the page’s language, also once answered (%s)',
+    async (locale) => {
+      const words = homeAlertsWords(locale);
+      const box = homeBox({
+        'notify.alert.open': (_i, n) =>
+          n === 1
+            ? { status: 'alert', alert: cellar() }
+            : { status: 'alert', alert: cellar({ actions: [], answered: true }) },
+        'notify.alert.reply': () => ({ ...ANSWERED, action: 'acknowledge' }),
+      });
+      show(<HomeAlertScreen here={hereOf(box.app)} alertRef={REF} />, { locale });
+      const acknowledge = await waitFor(() => screen.getByRole('button', { name: words.alert.acknowledge }));
+      expect(page().textContent).toContain(words.alert.urgent);
+      fireEvent.click(acknowledge);
+      await waitFor(() => expect(page().dataset.homeAlertStatus).toBe('answered'));
+      const done = (await found('[data-household-notice="alert-reply-answered"]')).textContent;
+      expect(done).toContain(words.alert.acknowledge);
+      // Neither the rule's own English word nor the answer's id.
+      expect(done).not.toMatch(/acknowledge/i);
+    },
+  );
 });
 
 describe('quiet hours on the web', () => {
@@ -354,5 +522,128 @@ describe('presence inputs on the web', () => {
     await act(async () => {});
     expect(container.querySelector('[data-household-card="presence-inputs"]')).toBeNull();
     expect(older.sent).toEqual([]);
+  });
+});
+
+describe('a tapped alert on the web', () => {
+  beforeEach(() => {
+    routed.length = 0;
+    takeHomePushTap('box-a');
+  });
+
+  /** A Home box whose opening of the alert waits until `release`, with its sealed sessions one after another. */
+  function heldOpening(box = 'box-a') {
+    let release = () => {};
+    const waiting = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const home = homeBox({
+      'notify.alert.open': async () => {
+        await waiting;
+        return { status: 'alert', alert: cellar() };
+      },
+    });
+    let session: object | null = { box };
+    // As the app's own API: an answer counts only in the session it was asked in.
+    home.app.reviewSession = () => {
+      const asked = session;
+      return asked ? () => session === asked : null;
+    };
+    const connection = { session: () => session };
+    const here = (): HomeBoxHere =>
+      ({
+        box,
+        base: homeBoxPath(box),
+        app: home.app,
+        connection,
+        state: { phase: 'open', route: 'home_network', api: V30, you: null, reach: null },
+        version: V30,
+      }) as unknown as HomeBoxHere;
+    return {
+      ...home,
+      release,
+      here,
+      /** The sealed session ends and another opens, as after a drop or another person signing in. */
+      reconnect: () => {
+        session = { box };
+      },
+    };
+  }
+
+  function background(here: HomeBoxHere, qc = makeHomeBoxQueryClient()) {
+    const node = (h: HomeBoxHere) => (
+      <StrictMode>
+        <QueryClientProvider client={qc}>
+          <HomeNotifyBackground here={h} />
+        </QueryClientProvider>
+      </StrictMode>
+    );
+    const view = render(node(here));
+    return { qc, view, redraw: (h: HomeBoxHere) => view.rerender(node(h)) };
+  }
+
+  /** Lets a released answer run all the way through. */
+  const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+  /** What the alert's page would find already opened. */
+  const seeded = (qc: ReturnType<typeof makeHomeBoxQueryClient>) =>
+    qc
+      .getQueryCache()
+      .getAll()
+      .filter((q) => q.state.data !== undefined)
+      .map((q) => q.state.data);
+
+  it('opens once, though React runs it twice and the pages draw again while it opens', async () => {
+    const box = heldOpening();
+    holdHomePushTap({ box: 'box-a', kind: 'run', ref: REF });
+    const { qc, redraw } = background(box.here());
+    await waitFor(() => expect(box.of('notify.alert.open')).toHaveLength(1));
+    redraw(box.here());
+    redraw(box.here());
+    box.release();
+    await waitFor(() => expect(routed).toEqual([{ to: homeBoxPath('box-a', `/alerts/${REF}`) }]));
+    await settle();
+    redraw(box.here());
+    expect(routed).toHaveLength(1);
+    expect(box.of('notify.alert.open').map((s) => s.input)).toEqual([{ ref: REF }]);
+    expect(seeded(qc)).toMatchObject([{ status: 'alert', alert: { incident: INCIDENT, revision: 1 } }]);
+  });
+
+  it('opens nothing when its session ended before the answer came, even before the pages draw again', async () => {
+    const box = heldOpening();
+    holdHomePushTap({ box: 'box-a', kind: 'run', ref: REF });
+    const { qc, redraw } = background(box.here());
+    await waitFor(() => expect(box.of('notify.alert.open')).toHaveLength(1));
+    box.reconnect();
+    box.release();
+    await settle();
+    redraw(box.here());
+    await settle();
+    expect(routed).toEqual([]);
+    expect(seeded(qc)).toEqual([]);
+    expect(box.of('notify.alert.open')).toHaveLength(1);
+  });
+
+  it('opens nothing after the pages left, or moved to another Home box', async () => {
+    const left = heldOpening();
+    holdHomePushTap({ box: 'box-a', kind: 'run', ref: REF });
+    const first = background(left.here());
+    await waitFor(() => expect(left.of('notify.alert.open')).toHaveLength(1));
+    first.view.unmount();
+    left.release();
+    await settle();
+    expect(routed).toEqual([]);
+    expect(seeded(first.qc)).toEqual([]);
+
+    const moved = heldOpening();
+    const other = heldOpening('box-b');
+    holdHomePushTap({ box: 'box-a', kind: 'run', ref: REF });
+    const second = background(moved.here());
+    await waitFor(() => expect(moved.of('notify.alert.open')).toHaveLength(1));
+    second.redraw(other.here());
+    moved.release();
+    await settle();
+    expect(routed).toEqual([]);
+    expect(seeded(second.qc)).toEqual([]);
+    expect(other.sent).toEqual([]);
   });
 });

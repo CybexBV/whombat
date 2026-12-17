@@ -263,6 +263,22 @@
   color: var(--brand);
 }
 
+.notice[data-notice-tone="bad"] {
+  border-color: var(--bad);
+}
+
+.notice[data-notice-tone="bad"] > svg {
+  color: var(--bad);
+}
+
+.notice[data-notice-tone="warn"] {
+  border-color: var(--warn);
+}
+
+.notice[data-notice-tone="warn"] > svg {
+  color: var(--warn-text);
+}
+
 .notice .flex {
   flex-basis: 160px;
 }
@@ -597,6 +613,25 @@
   font-size: 0.97rem;
   line-height: 1.45;
   overflow-wrap: anywhere;
+}
+
+/* Long forms scroll above their buttons. Leave room inside the scroller for focus rings. */
+.pinnedSheet {
+  display: flex;
+  flex-direction: column;
+}
+
+.sheetBody {
+  min-height: 5rem;
+  margin: -6px -6px 0;
+  padding: 6px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scroll-padding: 6px;
+}
+
+.pinnedSheet .sheetActions {
+  flex: none;
 }
 
 .sheet:focus {

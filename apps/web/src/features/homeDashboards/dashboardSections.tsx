@@ -60,10 +60,17 @@ import {
   TriangleAlert,
   Users,
 } from 'lucide-react';
-import { type CSSProperties, type ReactNode, useMemo, useRef } from 'react';
+import { type CSSProperties, type ReactNode, useId, useMemo, useRef } from 'react';
 import { useRowMenu } from '../../app/shell/ContextMenu';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
+import {
+  SceneMediaMark,
+  SceneMediaOutcomes,
+  sceneMarkId,
+  useSceneMediaNames,
+  useSceneMediaRows,
+} from '../homeBox/HomeSceneMedia';
 import { RoomDial, RoomWindow, TemperatureChoice } from '../homeBox/RoomCards';
 import { ChartWidgets } from './ChartWidgets';
 import { ComfortWidgets } from './ComfortWidgets';
@@ -714,13 +721,20 @@ function EveryLightOn({
 
 /* Scenes ------------------------------------------------------------------------------------------------------- */
 
-/** Buttons for scenes; one that went partly keeps a warn border, and the line under the buttons says what. */
+/**
+ * Buttons for scenes; one that went partly keeps a warn border, and the line under the buttons says what. From 2.40 each
+ * of its player steps follows with how it went.
+ */
 function Scenes({ section, ctx }: { section: Extract<DashSectionView, { kind: 'scenes' }>; ctx: DashCtx }) {
   const title = section.title ?? ctx.w.room.scenes;
   const press = ctx.press?.key.startsWith('scene:') ? ctx.press : null;
   const partly = press?.state === 'done' && press.scene ? press : null;
   const note = partly?.scene ? dashSceneNote(partly.scene, ctx.o) : null;
   const mine = partly && section.scenes.some((x) => `scene:${x.scene}` === partly.key);
+  const media = mine ? (partly?.scene?.output.media ?? null) : null;
+  const names = useSceneMediaNames(!!media?.length, partly?.scene?.names ?? null);
+  const sceneRow = useSceneMediaRows(ctx.app, section.scenes.length > 0);
+  const listId = useId();
   return (
     <section className={s.card}>
       <CardHead icon={Sparkles} title={title} />
@@ -730,17 +744,21 @@ function Scenes({ section, ctx }: { section: Extract<DashSectionView, { kind: 's
           {section.scenes.map((x) => {
             const key = `scene:${x.scene}`;
             const part = mine && partly?.key === key;
+            const row = sceneRow(x.scene);
+            const markId = sceneMarkId(listId, x.scene);
             return (
               <button
                 key={x.scene}
                 type="button"
                 className={cx(s.scene, part && s.part)}
                 aria-busy={ctx.press?.key === key && ctx.press.state === 'sending'}
+                aria-describedby={row?.media ? markId : undefined}
                 onClick={() => ctx.act(key, { kind: 'scene', scene: x.scene, name: x.name })}
                 data-dash-scene={x.scene}
               >
                 {part ? <Icon icon={TriangleAlert} size={16} /> : null}
                 {x.name}
+                {row?.media ? <SceneMediaMark id={markId} row={row} o={ctx.o} /> : null}
               </button>
             );
           })}
@@ -753,6 +771,9 @@ function Scenes({ section, ctx }: { section: Extract<DashSectionView, { kind: 's
             </p>
           ) : null}
         </div>
+        {mine && note ? (
+          <SceneMediaOutcomes media={media} steps={partly?.steps} names={names} o={ctx.o} />
+        ) : null}
       </div>
     </section>
   );

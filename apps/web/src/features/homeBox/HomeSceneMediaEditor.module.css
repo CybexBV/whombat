@@ -1,0 +1,106 @@
+/*
+ * A scene's player and screen steps in its editor (HomeSceneMediaEditor.tsx): the steps, the notes after saving and the
+ * way to the review. The editor's own parts, fields and buttons come from HomeRuleEditor.module.css; this adds only what
+ * a scene's steps need. Tokens only; sizes in rem so the words grow with the reader's text size.
+ */
+
+.card {
+  min-width: 0;
+}
+
+.where {
+  padding: 0 20px 8px;
+}
+
+.list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/*
+ * A step's rows keep to the editor's width: the one column may be narrower than a select's longest choice, so at a
+ * larger text size a select narrows (its list still opens in full) instead of pushing the row past the screen.
+ */
+.fields {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.stepTitle {
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.pad {
+  padding: 0 20px 12px;
+}
+
+/* For someone who may not change them: the steps in words, in order. */
+.read {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding-left: calc(20px + 1.2em);
+  color: var(--ink2);
+  font-size: 0.875rem;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.older {
+  margin: 0;
+}
+
+/* After saving: approval, the automations that apply it, and Review. */
+.notes {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.note {
+  margin: 0;
+}
+
+.okNote {
+  background: color-mix(in srgb, var(--ok) 10%, transparent);
+}
+
+.okNote svg {
+  color: var(--ok);
+}
+
+.quietNote {
+  background: var(--sf);
+}
+
+.quietNote svg {
+  color: var(--mut);
+}
+
+.review {
+  justify-self: start;
+}
+
+/* A phone: the move and remove buttons and Review are 44px to touch. */
+@media (max-width: 560px) {
+  .where,
+  .pad {
+    padding-left: 14px;
+    padding-right: 14px;
+  }
+
+  .read {
+    padding-left: calc(14px + 1.2em);
+  }
+
+  .list [data-home-scene-media-step] button,
+  .review {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .list select {
+    min-height: 44px;
+  }
+}

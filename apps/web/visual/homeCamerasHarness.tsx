@@ -3,24 +3,35 @@
  * (`features/homeBox/HouseholdCameras.tsx`) beside the Around the house card it sits under, and the owner's camera
  * access of Settings (`HouseholdCameraAccess.tsx`), with the app's providers and styles over a stand-in Home box for
  * Hearth Court, an invented home. Its snapshot is a picture this page draws itself (sky, hedge and a gate), made into
- * JPEG bytes and sent in 32 KiB pieces with their size and SHA-256 as Home sends them: no real camera or picture.
+ * JPEG bytes and sent in 32 KiB pieces with their size and SHA-256 as Home sends them: no real camera or picture. Its
+ * live view is the made-up Home box's (`createDemoCameraLive`): invented drawings, checked and paced as Home sends them.
  *
- *   /visual/homeCameras.html?area=home&theme=dark&lang=nl     one area: home, relay, offline, older, settings
+ *   /visual/homeCameras.html?area=home&theme=dark&lang=nl     one area: home, relay, offline, older, settings, live,
+ *                                                             live-away, live-settings
+ *   /visual/homeCameras.html?area=live&fault=spoil            live view with one of the made-up Home box's faults
  *
  * `home` is a member on the home network at 2.31, `relay` the same through a Whombat (no snapshots), `offline` the
- * session away, `older` a Home box at 2.30 (no cameras) and `settings` the owner's camera access.
+ * session away, `older` a Home box at 2.30 (no cameras) and `settings` the owner's camera access. `live` is a member on
+ * the home network at 2.41 (Live view on Gate bell), `live-away` the same through a Whombat and `live-settings` the
+ * owner's camera access at 2.41.
  */
 import { QueryClientProvider } from '@tanstack/react-query';
 import { createMemoryHistory, createRootRoute, createRouter, RouterProvider } from '@tanstack/react-router';
 import { base64 } from '@whombat/client';
 import {
   type CameraGrantRow,
+  type CameraLiveQuality,
   type CameraRow,
   type HomeAppApi,
   type HomeRole,
   type HomeRoute,
   homeHouseholdWords,
 } from '@whombat/client/home-box-app';
+import {
+  createDemoCameraLive,
+  DEMO_CAMERA_LIVE_FAULTS,
+  type DemoCameraLiveFault,
+} from '@whombat/client/home-box-app/fake';
 import { makeHomeBoxQueryClient } from '@whombat/client/home-box-app/react';
 import { Armchair, LampFloor } from 'lucide-react';
 import { StrictMode, useMemo, useState } from 'react';
@@ -40,6 +51,9 @@ import { useWebI18n } from '../src/i18n/provider';
 const params = new URLSearchParams(window.location.search);
 const theme = params.get('theme') === 'dark' ? 'dark' : 'light';
 const area = params.get('area') ?? 'home';
+const fault = DEMO_CAMERA_LIVE_FAULTS.find((f) => f === params.get('fault')) as
+  | DemoCameraLiveFault
+  | undefined;
 writeStoredTheme(theme);
 applyTheme(theme);
 
@@ -170,6 +184,16 @@ async function drawnPicture(quality: string): Promise<Uint8Array> {
   return new Uint8Array(await blob.arrayBuffer());
 }
 
+/** The cameras whose source sends frames, and in which qualities: Home lists them from 2.41, on the home network. */
+const LIVE_VIEW: Record<string, readonly CameraLiveQuality[]> = { 'gate-bell': ['low', 'medium'] };
+const rowsAt = (minor: number, route: HomeRoute): CameraRow[] =>
+  minor >= 41 && route === 'home_network'
+    ? CAMERAS.map((c) => {
+        const liveView = LIVE_VIEW[c.camera];
+        return liveView && c.media.includes('stream') ? { ...c, stream: [], liveView: [...liveView] } : c;
+      })
+    : CAMERAS;
+
 const PIECE = 32 * 1024;
 const hex = (bytes: ArrayBuffer) =>
   [...new Uint8Array(bytes)].map((b) => b.toString(16).padStart(2, '0')).join('');
@@ -178,10 +202,24 @@ function standIn(): HomeAppApi {
   let revision = 7;
   let grants = [...GRANTS];
   let taking: { bytes: Uint8Array; sha: string; head: Record<string, unknown> } | null = null;
+  const session = {};
+  const live = createDemoCameraLive({
+    now: () => Date.now(),
+    source: {
+      grant: () => ({ opens: true, until: Date.now() + 86_400_000 }),
+      camera: ({ camera }) => {
+        const row = CAMERAS.find((c) => c.camera === camera);
+        return row && { live: row.live, connected: row.connected, liveView: LIVE_VIEW[camera] ?? [] };
+      },
+    },
+  });
+  if (fault) live.fault(fault);
   const call = async (name: string, input: Record<string, unknown>) => {
     switch (name) {
       case 'cameras':
-        return { cameras: CAMERAS, next: null };
+        return { cameras: rowsAt(setup.minor, setup.route), next: null };
+      case 'cameras.live':
+        return live.answer(input as never, session, 'hp_wilhearthcourtaa', setup.route);
       case 'people':
         return PEOPLE;
       case 'cameras.access':
@@ -256,6 +294,9 @@ const SETUP: Record<string, { minor: number; role: HomeRole; route: HomeRoute; c
   offline: { minor: 31, role: 'member', route: 'home_network', connected: false },
   older: { minor: 30, role: 'member', route: 'home_network', connected: true },
   settings: { minor: 31, role: 'owner', route: 'home_network', connected: true },
+  live: { minor: 41, role: 'member', route: 'home_network', connected: true },
+  'live-away': { minor: 41, role: 'member', route: 'whombat', connected: true },
+  'live-settings': { minor: 41, role: 'owner', route: 'home_network', connected: true },
 };
 const setup = SETUP[area] ?? (SETUP.home as (typeof SETUP)[string]);
 
@@ -279,7 +320,7 @@ function Area() {
   return (
     <QueryClientProvider client={client}>
       <div className={page.scroll} data-home-cameras-area={area}>
-        {area === 'settings' ? (
+        {area === 'settings' || area === 'live-settings' ? (
           <div className={`${settings.page} ${settings.pageWide}`}>
             <HouseholdCameraAccess place={place} o={o} />
           </div>

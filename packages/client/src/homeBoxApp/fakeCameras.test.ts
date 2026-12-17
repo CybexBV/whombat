@@ -122,3 +122,41 @@ it('links the workshop to a disabled local rule and rechecks its permission on a
   });
   expect(await owner.call('cameras.access', {})).toMatchObject({ grants: [] });
 });
+
+it('lists live view only with the stream grant at home from 2.41, and sends it only while the grant holds', async () => {
+  const { session } = createFakeHomeApp({ route: 'home_network' });
+  const { person } = await session.call('me', {});
+  expect((await session.call('cameras', {})).cameras[0]).not.toHaveProperty('liveView');
+  const grant = await session.call('cameras.access.set', {
+    ...door,
+    person,
+    revision: 1,
+    days: 1,
+    ops: ['stream'],
+  });
+  if (grant.status !== 'granted') throw Error(grant.why);
+  expect((await session.call('cameras', {})).cameras[0]?.liveView).toEqual(['low', 'medium']);
+  const live = { action: 'open', ...door, quality: 'medium', seconds: 60 } as const;
+  const opened = await session.call('cameras.live', live);
+  if (opened.status !== 'open') throw Error(opened.status);
+  const read = { action: 'read', view: opened.view, frame: 1 } as const;
+  expect(await session.call('cameras.live', { ...read, page: 0 })).toMatchObject({
+    status: 'page',
+    pages: 3,
+  });
+  await session.call('cameras.access.revoke', { revision: grant.revision, grant: grant.grant.grant });
+  expect(await session.call('cameras.live', { ...read, page: 1 })).toEqual({
+    status: 'ended',
+    why: 'no_grant',
+  });
+  expect(await session.call('cameras.live', live)).toEqual({ status: 'refused', why: 'no_grant' });
+
+  // An app at 2.40 hears its stream grant as before, without live view, and the call is unknown to it.
+  const older = createFakeHomeApp({ route: 'home_network', minor: 40 }).session;
+  const mine = (await older.call('me', {})).person;
+  await older.call('cameras.access.set', { ...door, person: mine, revision: 1, days: 1, ops: ['stream'] });
+  const row = (await older.call('cameras', {})).cameras[0];
+  expect(row?.media).toEqual(['stream']);
+  expect(row).not.toHaveProperty('liveView');
+  await expect(older.call('cameras.live', live)).rejects.toMatchObject({ code: 'unknown_call' });
+});

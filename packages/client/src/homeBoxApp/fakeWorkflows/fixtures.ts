@@ -61,14 +61,21 @@ const source = (id: string) => ({
   minOffS: 180,
   maxStartsPerHour: 4,
 });
-const bed = (id: string, name: string) => ({
+// Each bed's feedback is a flow switch on the well's pump. A Home box at 2.43 or later says so (`measures: 'flow'`);
+// an older one can only hold it as the valve's position.
+const bed = (id: string, name: string, flow: boolean) => ({
   ...BEDS_ZONE,
   id,
   name,
   output: { ...BEDS_ZONE.output, deviceId: `${id}-valve`, valueId: `${id}-valve.on` },
-  feedback: { ...BEDS_ZONE.feedback, valueId: `${id}-flow.on` },
+  feedback: {
+    ...BEDS_ZONE.feedback,
+    valueId: `${id}-flow.on`,
+    ...(flow ? { measures: 'flow' as const } : {}),
+  },
 });
-export function fixtures(nl: boolean): Record<WorkflowKind, Item[]> {
+export function fixtures(nl: boolean, o: { flow?: boolean } = {}): Record<WorkflowKind, Item[]> {
+  const flow = o.flow === true;
   const equipment = [
     LIVING_VALVE,
     valve('bedroom-valve'),
@@ -154,9 +161,9 @@ export function fixtures(nl: boolean): Record<WorkflowKind, Item[]> {
     water: [
       { section: 'supply', item: { ...WELL_SUPPLY, name: nl ? 'Waterput' : 'Well' } },
       ...[
-        bed('beds', nl ? 'Bloembedden' : 'Flower beds'),
-        bed('lawn', nl ? 'Gazon' : 'Lawn'),
-        bed('herbs', nl ? 'Kruidentuin' : 'Herbs'),
+        bed('beds', nl ? 'Bloembedden' : 'Flower beds', flow),
+        bed('lawn', nl ? 'Gazon' : 'Lawn', flow),
+        bed('herbs', nl ? 'Kruidentuin' : 'Herbs', flow),
       ].map((item) => ({ section: 'zone', item })),
       {
         section: 'program',

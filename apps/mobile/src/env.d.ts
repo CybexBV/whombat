@@ -48,6 +48,11 @@ declare namespace NodeJS {
      * web-search.md): Settings → AI's Web search section is on.
      */
     EXPO_PUBLIC_WHOMBAT_WEB_SEARCH?: string;
+    /**
+     * `new`: the demo phone also has a Home box nobody has set up yet, claimed by the phone and reached on a made-up
+     * home network, for a household's first use from an empty home (`fixtures/homeBoxApp.ts`, `demoFreshHome`).
+     */
+    EXPO_PUBLIC_WHOMBAT_HOME?: string;
     /** `1` lets release builds talk plain HTTP (local servers). */
     EXPO_PUBLIC_ALLOW_INSECURE_HTTP?: string;
     /** control's origin (default `https://api.whombat.com`). */

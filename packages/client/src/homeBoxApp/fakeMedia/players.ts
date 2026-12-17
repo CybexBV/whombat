@@ -14,7 +14,7 @@ import {
 } from '@whombat/home-api/v2';
 import { MEDIA_KEYS as keys, MEDIA_PAGE } from '@whombat/home-api/v2/examples';
 
-function catalogue(now: string) {
+function catalogue(now: string, cinemaRoom: string) {
   const [speaker, screen, study] = MEDIA_PAGE.players;
   const display = {
     ...speaker,
@@ -42,7 +42,7 @@ function catalogue(now: string) {
     ...MEDIA_PAGE,
     players: [
       { ...speaker, observed: now, last: null },
-      { ...screen, observed: now, fresh: true },
+      { ...screen, room: cinemaRoom, observed: now, fresh: true },
       { ...study, observed: now },
       {
         ...speaker,
@@ -66,7 +66,7 @@ function catalogue(now: string) {
         player: keys.atticProjector,
         device: keys.atticProjector,
         name: 'Attic projector',
-        room: 'attic',
+        room: cinemaRoom,
         kind: 'projector',
         via: 'pjlink',
         lampHours: 412,
@@ -86,8 +86,9 @@ function catalogue(now: string) {
 }
 
 type Target = Pick<MediaActInput, 'player' | 'act' | 'room'>;
-export function createPlayers(now: () => string) {
-  const page = catalogue(now());
+export function createPlayers(now: () => string, seedMediaScenes = false) {
+  // The contract examples have an attic room. In the scene rehearsal it is a floor containing the study.
+  const page = catalogue(now(), seedMediaScenes ? 'study' : 'attic');
   const players = new Map(page.players.map((p) => [p.player, p]));
   const groups = new Map(page.groups?.map((g) => [g.group, g]));
   const requests = new Map<string, MediaActOutput>();
@@ -245,6 +246,7 @@ export function createPlayers(now: () => string) {
     person: string,
     role: HomeRole,
     pause: 'paused' | 'restoring' | null,
+    by: 'person' | 'scene' = 'person',
   ): MediaActOutput {
     const { player, request, act } = input;
     const key = JSON.stringify([person, request]);
@@ -274,7 +276,7 @@ export function createPlayers(now: () => string) {
     if (p)
       p.last = {
         at: now(),
-        by: 'person',
+        by,
         act: act.kind,
         outcome: answer.status,
         uncertain: answer.status === 'failed' && answer.uncertain,
@@ -283,5 +285,5 @@ export function createPlayers(now: () => string) {
     requests.set(key, answer);
     return answer;
   }
-  return { list, get, act, review };
+  return { list, get, act, review, inspect };
 }

@@ -1,15 +1,20 @@
 import {
+  HOME_WATER_FLOW_MINOR,
   type HomeCallInput,
   type HomeCallName,
   type HomeRole,
   homeAnswerOutput,
+  type WaterSetupItem,
   WORKFLOW_KINDS,
   WORKFLOW_STATUS_PARTS,
   type WorkflowCallName,
   WorkflowsInput,
   WorkflowsSummary,
+  waterZoneMeasures,
 } from '@whombat/home-api/v2';
 import {
+  BEDS_FLOW_ZONE,
+  BEDS_ZONE,
   LIVING_VALVE,
   WORKFLOW_CALL_EXAMPLES,
   WORKFLOW_REFS,
@@ -362,4 +367,88 @@ it('lists every configured item with only the asker’s own open grant, voided w
   expect(items('charging', robin).drive?.mine?.ops).toEqual(['pause']);
   people.set(robin, { name: 'Robin', role: 'admin' });
   expect(items('charging', robin).drive?.mine).toBeNull();
+});
+
+it('holds the garden’s flow switches as such from 2.43, and keeps an older app from editing them', () => {
+  const time = Date.UTC(2033, 2, 7, 9);
+  const owner = 'hp_fernownerabcdefg';
+  const find = () => ({ name: 'Sam', role: 'owner' as HomeRole });
+  const flow = createDemoWorkflows(() => time, find, { flowZones: true });
+  const older = createDemoWorkflows(() => time, find);
+  const ask = (demo: typeof flow, input: unknown, minor = HOME_WATER_FLOW_MINOR) =>
+    demo.refusal('workflows.setup', input, owner, minor) ??
+    homeAnswerOutput(
+      'workflows.setup',
+      demo.answer('workflows.setup', input, owner, 'owner', 'home_network'),
+    );
+  const zones = (demo: typeof flow, minor = HOME_WATER_FLOW_MINOR) =>
+    ask(demo, { kind: 'water', action: 'read', section: 'zone' }, minor);
+  const UPDATE = { code: 'unsupported_version', whoMustUpdate: 'whombat' };
+
+  // A box that speaks 2.43 holds them measured by flow, there and back through a draft.
+  expect(ask(flow, { kind: 'water', action: 'open', from: 'saved' })).toMatchObject({ status: 'draft' });
+  const read = zones(flow);
+  if (!('status' in read) || read.status !== 'items') throw Error('items');
+  expect(read.items.map((i) => waterZoneMeasures(i.item))).toEqual(['flow', 'flow', 'flow']);
+  const beds = read.items[0] as Extract<WaterSetupItem, { section: 'zone' }>;
+  const put = ask(flow, { kind: 'water', action: 'put', draft: 1, put: beds });
+  expect(put).toMatchObject({ status: 'draft', draft: 2 });
+  const again = zones(flow);
+  if (!('status' in again) || again.status !== 'items') throw Error('items');
+  expect(again.items[0]).toEqual(beds);
+
+  // An older app hears none of it and changes none of it; it may only throw the draft away.
+  for (const input of [
+    { kind: 'water', action: 'open', from: 'saved' },
+    { kind: 'water', action: 'open', from: 'empty' },
+    { kind: 'water', action: 'read', section: 'zone' },
+    { kind: 'water', action: 'preview', draft: 2 },
+  ])
+    expect(ask(flow, input, 42), input.action).toMatchObject(UPDATE);
+  expect(ask(flow, { kind: 'water', action: 'discard', draft: 2 }, 42)).toMatchObject({
+    status: 'discarded',
+  });
+  expect(ask(flow, { kind: 'climate', action: 'open', from: 'saved' }, 42)).toMatchObject({
+    status: 'draft',
+  });
+
+  // A box below 2.43 holds them as the valve's position, and an older app edits them as before.
+  expect(ask(older, { kind: 'water', action: 'open', from: 'saved' }, 33)).toMatchObject({ status: 'draft' });
+  const plain = zones(older, 33);
+  if (!('status' in plain) || plain.status !== 'items') throw Error('items');
+  expect(plain.items.map((i) => waterZoneMeasures(i.item))).toEqual(['position', 'position', 'position']);
+});
+
+it('keeps an undo that would restore a flow switch for an editor that understands it', () => {
+  const owner = 'hp_fernownerabcdefg';
+  const demo = createDemoWorkflows(
+    () => Date.UTC(2033, 2, 7, 9),
+    () => ({ name: 'Sam', role: 'owner' as HomeRole }),
+  );
+  const setup = (input: object) =>
+    homeAnswerOutput(
+      'workflows.setup',
+      demo.answer('workflows.setup', { kind: 'water', ...input }, owner, 'owner', 'home_network'),
+    );
+  const save = (item: typeof BEDS_ZONE | typeof BEDS_FLOW_ZONE, request: string) => {
+    const draft = setup({ action: 'open', from: 'saved' });
+    if (draft.status !== 'draft') throw Error(draft.status);
+    const changed = setup({ action: 'put', draft: draft.draft, put: { section: 'zone', item } });
+    if (changed.status !== 'draft') throw Error(changed.status);
+    const preview = setup({ action: 'preview', draft: changed.draft });
+    if (preview.status !== 'preview' || !preview.confirm) throw Error(JSON.stringify(preview));
+    const saved = setup({ action: 'save', request, confirm: preview.confirm });
+    if (saved.status !== 'saved') throw Error(saved.status);
+    return saved;
+  };
+  save(BEDS_FLOW_ZONE, 'save-flow-switch');
+  const current = save(BEDS_ZONE, 'save-valve-position');
+  const undo = { action: 'undo', revision: current.revision, undo: current.undo };
+  expect(
+    demo.refusal('workflows.setup', { kind: 'water', ...undo }, owner, HOME_WATER_FLOW_MINOR - 1),
+  ).toMatchObject({
+    code: 'unsupported_version',
+    whoMustUpdate: 'whombat',
+  });
+  expect(setup(undo)).toMatchObject({ status: 'undone', enabled: false });
 });

@@ -207,12 +207,19 @@ function under(pathname: string, href: string): boolean {
   return pathname === href || pathname.startsWith(`${href}/`);
 }
 
+/** An alert opened from its notification: a page of its own that belongs to none of the places. */
+function placeless(pathname: string, base: string): boolean {
+  return under(pathname.replace(/\/+$/, ''), `${base}/alerts`);
+}
+
 /**
  * Which place a page of a Home box at Home API 2.13 belongs to: Home is the start, the dashboards and the move from Home
- * Assistant. Automations and their editors open from Routines. Rooms includes devices and Compare.
+ * Assistant. Automations and their editors open from Routines. Rooms includes devices and Compare. An alert belongs to
+ * none (null), so no place says it is the current page.
  */
-function householdPlaceOf(pathname: string, base: string): Place['id'] {
+function householdPlaceOf(pathname: string, base: string): Place['id'] | null {
   const path = pathname.replace(/\/+$/, '');
+  if (placeless(path, base)) return null;
   // A dashboard is Home's own place, whichever one is open.
   if (path === base || under(path, `${base}/dashboards`) || under(path, `${base}/migrate`)) return 'home';
   if (under(path, `${base}/automations`)) return 'routines';
@@ -241,7 +248,7 @@ function HomeBoxSidebar({
     { id: 'people', href: `${base}/people`, label: w.nav.people, icon: Users },
     { id: 'settings', href: `${base}/settings`, label: w.nav.settings, icon: Settings },
   ];
-  const elsewhere = places.some((p) => under(pathname, p.href));
+  const elsewhere = places.some((p) => under(pathname, p.href)) || placeless(pathname, base);
   const current = household ? householdPlaceOf(pathname, base) : null;
   const rows: Place[] = household
     ? [...householdPlaces(base, tag), ...places]
@@ -252,7 +259,7 @@ function HomeBoxSidebar({
       <div className={side.lists}>
         <nav className={side.nav} aria-label={w.nav.label}>
           {rows.map((row) => {
-            const on = current
+            const on = household
               ? row.id === current
               : row.id === 'home'
                 ? !elsewhere

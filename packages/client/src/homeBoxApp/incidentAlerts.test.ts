@@ -18,6 +18,7 @@ import { describe, expect, it } from 'vitest';
 import { HomeBoxV2Error } from '../homeBox/v2/whombat';
 import type { HomeAppApi } from './api';
 import {
+  homeAlertOutcome,
   homeAlertReplyFor,
   homeAlertReplyLine,
   homeAlertReplyState,
@@ -207,6 +208,57 @@ describe('answering', () => {
     expect(lines.size).toBe(7);
     expect(homeAlertReplyLine({ status: 'lost', action: 'acknowledge' }, 'x')).toBe(EN.alert.lost);
     expect(homeAlertReplyLine({ status: 'idle' }, 'x')).toBeNull();
+  });
+
+  it('says an answer taken from this page once, instead of that someone answered', () => {
+    const offered = cellar.actions;
+    const taken = { status: 'answered', action: 'acknowledge', again: false } as const;
+    const answered = homeAlertView({ ...cellar, actions: [], answered: true }, { now: BEFORE, locale: 'nl' });
+    const mine = homeAlertOutcome(answered, taken, offered, { locale: 'nl' });
+    expect(mine).toMatchObject({ statusShown: false, sendAgain: false });
+    expect(mine.line).toContain(NL.alert.acknowledge);
+    // Taken while the page still showed it open: the waiting line goes as well.
+    expect(homeAlertOutcome(homeAlertView(cellar, { now: BEFORE }), taken, offered).statusShown).toBe(false);
+    // Something newer happened to it since: that still shows, beside the answer.
+    const resolved = { ...cellar, actions: [], state: 'resolved' as const };
+    expect(homeAlertOutcome(homeAlertView(resolved, { now: BEFORE }), taken, offered).statusShown).toBe(true);
+    // The stand-alone status stays until a more specific refusal explains who answered first.
+    expect(homeAlertOutcome(answered, { status: 'idle' }, offered)).toEqual({
+      statusShown: true,
+      line: null,
+      sendAgain: false,
+    });
+    const refused = { status: 'refused', action: 'close_valve', why: 'already_answered' } as const;
+    expect(homeAlertOutcome(answered, refused, offered)).toMatchObject({
+      statusShown: false,
+      line: EN.alert.refused.already_answered,
+    });
+    expect(homeAlertOutcome(homeAlertView(resolved, { now: BEFORE }), refused, offered).statusShown).toBe(
+      true,
+    );
+  });
+
+  it('does not ask someone to correct an answer picked from the supplied buttons', () => {
+    const error = new HomeBoxV2Error({ code: 'invalid_input', paths: ['action'] });
+    for (const [locale, w] of [
+      ['en', EN],
+      ['nl', NL],
+    ] as const) {
+      expect(homeAlertReplyLine({ status: 'failed', action: 'acknowledge', error }, 'x', { locale })).toBe(
+        w.alert.answerFailed,
+      );
+    }
+  });
+
+  it('offers Send again only while a lost answer can still be given', () => {
+    const lost = { status: 'lost', action: 'close_valve' } as const;
+    expect(homeAlertOutcome(homeAlertView(cellar, { now: BEFORE }), lost, cellar.actions)).toEqual({
+      statusShown: true,
+      line: EN.alert.lost,
+      sendAgain: true,
+    });
+    const closed = homeAlertOutcome(homeAlertView(cellar, { now: AFTER }), lost, cellar.actions);
+    expect(closed).toEqual({ statusShown: true, line: null, sendAgain: false });
   });
 });
 

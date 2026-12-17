@@ -504,15 +504,17 @@ export function Notice({
   action,
   data,
   role,
+  tone,
 }: {
   icon: LucideIcon;
   children: ReactNode;
   action?: ReactNode;
   data?: string;
   role?: 'alert' | 'status';
+  tone?: 'plain' | 'warn' | 'bad';
 }) {
   return (
-    <div className={s.notice} data-household-notice={data} role={role}>
+    <div className={s.notice} data-household-notice={data} data-notice-tone={tone} role={role}>
       <Icon icon={icon} size={20} />
       <span className={s.flex}>{children}</span>
       {action}
@@ -658,6 +660,7 @@ export function Sheet({
   returnTo,
   step,
   wall = false,
+  pinActions = false,
   data,
 }: {
   open: boolean;
@@ -668,6 +671,7 @@ export function Sheet({
   returnTo?: RefObject<HTMLElement | null>;
   step?: string;
   wall?: boolean;
+  pinActions?: boolean;
   data?: string;
 }) {
   const opener = useRef<HTMLElement | null>(null);
@@ -676,12 +680,20 @@ export function Sheet({
   useEffect(() => {
     if (open && step) titleRef.current?.focus();
   }, [step]);
+  const body = (
+    <>
+      <Dialog.Title ref={titleRef} tabIndex={-1} className={s.sheetTitle}>
+        {title}
+      </Dialog.Title>
+      {children}
+    </>
+  );
   return (
     <Dialog.Root open={open} onOpenChange={(next) => (next ? null : onClose())}>
       <Dialog.Portal>
         <Dialog.Overlay className={s.overlay} {...(wall ? { 'data-theme': 'dark' } : {})}>
           <Dialog.Content
-            className={cx(s.sheet, wall && s.wallSheet)}
+            className={cx(s.sheet, wall && s.wallSheet, pinActions && s.pinnedSheet)}
             aria-describedby={undefined}
             data-household-sheet={data}
             onOpenAutoFocus={(event) => {
@@ -696,10 +708,7 @@ export function Sheet({
               opener.current = null;
             }}
           >
-            <Dialog.Title ref={titleRef} tabIndex={-1} className={s.sheetTitle}>
-              {title}
-            </Dialog.Title>
-            {children}
+            {pinActions ? <div className={s.sheetBody}>{body}</div> : body}
             <div className={cx(s.actions, s.sheetActions)}>{actions}</div>
           </Dialog.Content>
         </Dialog.Overlay>

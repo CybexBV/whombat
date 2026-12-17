@@ -307,21 +307,36 @@ function useBrowserHere(here: HomeBoxHere) {
  */
 export function HomeNotifyBackground({ here }: { here: HomeBoxHere }) {
   const navigate = useNavigate();
-  const open = here.state.phase === 'open';
   const qc = useQueryClient();
+  const { app, box, connection } = here;
   const api = here.state.phase === 'open' ? here.state.api : null;
-  const given = useRef<unknown>(null);
+  const session = api ? connection.session() : null;
+  const latest = useRef({ navigate, qc });
+  latest.current = { navigate, qc };
+  // The session the subscription and the tap were given in, and whether these pages still show it. React running the
+  // effect again for that session (Strict Mode, or new props) keeps it, so the tap is taken and opened only once.
+  const given = useRef<{ session: object; box: string; shown: boolean } | null>(null);
   useEffect(() => {
-    if (!open || given.current === here.connection.session()) return;
-    given.current = here.connection.session();
-    void refreshHomeWebPush(here.app, here.box).catch(() => {});
-    const tap = takeHomePushTap(here.box);
-    if (!tap) return;
-    // From 2.30 an automation's message may be an incident alert: opened once here, and its page reads what it said.
-    void resolveHomePushTap(here.app, tap, api).then(({ place, opened }) => {
-      if (place.to === 'alert') seedHomeAlert(qc, place.ref, opened);
-      void navigate({ to: homeBoxPath(here.box, homePushRest(place)) } as never);
-    });
-  }, [open, api, here.app, here.box, here.connection, navigate, qc]);
+    if (!session || connection.session() !== session) return;
+    const known = given.current;
+    const mine = known?.session === session && known.box === box ? known : { session, box, shown: true };
+    mine.shown = true;
+    if (mine !== known) {
+      given.current = mine;
+      void refreshHomeWebPush(app, box).catch(() => {});
+      const tap = takeHomePushTap(box);
+      // From 2.30 an automation's message may be an incident alert: opened once here, and its page reads what it said.
+      if (tap)
+        void resolveHomePushTap(app, tap, api).then(({ place, opened }) => {
+          // A late answer opens nothing once the person left these pages or the session it was asked in ended.
+          if (!mine.shown || connection.session() !== session) return;
+          if (place.to === 'alert') seedHomeAlert(latest.current.qc, place.ref, opened);
+          void latest.current.navigate({ to: homeBoxPath(box, homePushRest(place)) } as never);
+        });
+    }
+    return () => {
+      mine.shown = false;
+    };
+  }, [session, api, app, box, connection]);
   return null;
 }

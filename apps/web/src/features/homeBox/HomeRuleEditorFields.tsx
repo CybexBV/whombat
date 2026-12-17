@@ -67,7 +67,9 @@ import {
   WhoPicker,
 } from './HomeRuleEditorInputs';
 import { MediaStepFields } from './HomeRuleEditorMedia';
+import { SceneStepMediaHint } from './HomeSceneMedia';
 import styles from './HomeSection.module.css';
+import { useHomeRulesHere } from './homeRulesContext';
 
 export {
   type EW,
@@ -643,6 +645,7 @@ export function DoFields({
   locale: string | null;
 }) {
   const sets = useMemo(() => homeEditorRooms(choices, 'set'), [choices]);
+  const app = useHomeRulesHere()?.app ?? null;
   switch (step.do) {
     case 'set': {
       const id = step.device && step.control ? `${step.device}.${step.control}` : null;
@@ -674,22 +677,27 @@ export function DoFields({
     }
     case 'scene':
       return choices.scenes.length ? (
-        <EditorSelect
-          wide
-          aria-label={w.part.scene}
-          value={step.scene ?? ''}
-          aria-invalid={!step.scene || undefined}
-          onChange={(ev) => onChange({ do: 'scene', scene: ev.target.value })}
-        >
-          <option value="" disabled>
-            {w.part.pickScene}
-          </option>
-          {choices.scenes.map((s) => (
-            <option key={s.scene} value={s.scene}>
-              {s.name}
+        <>
+          <EditorSelect
+            wide
+            aria-label={w.part.scene}
+            value={step.scene ?? ''}
+            aria-invalid={!step.scene || undefined}
+            onChange={(ev) => onChange({ do: 'scene', scene: ev.target.value })}
+          >
+            <option value="" disabled>
+              {w.part.pickScene}
             </option>
-          ))}
-        </EditorSelect>
+            {choices.scenes.map((s) => (
+              <option key={s.scene} value={s.scene}>
+                {s.name}
+              </option>
+            ))}
+          </EditorSelect>
+          {step.scene ? (
+            <SceneStepMediaHint app={app} scene={step.scene} o={{ locale }} className={e.hint} />
+          ) : null}
+        </>
       ) : (
         <span className={e.hint}>{w.part.noScenes}</span>
       );

@@ -8,7 +8,9 @@
  * 2.1 reach either page. From 2.21 an automation also picks the home's helpers and events, here on the home network or
  * the box's own Link; a scene never. From 2.32 a time window may last the whole day and hold only in some months, and a
  * light's step may fade and keep a lowest level, where the Home box and that light take them (`rules.lighting`'s
- * options); a rule that has them keeps them exactly.
+ * options); a rule that has them keeps them exactly. From 2.40 a scene may also hold up to eight player and screen steps,
+ * kept exactly as the scene has them; once saved, the page says whether they wait for approval and offers owners and
+ * admins their review and grant (`HomeSceneMediaEditor.tsx`).
  */
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import {
@@ -27,6 +29,7 @@ import {
   homeEditorRooms,
   homeFormProblemsAt,
   homeIncidentAlertsSpoken,
+  homeMediaSceneWords,
   homeNewRuleForm,
   homeRuleEditable,
   homeRuleEditorWords,
@@ -34,6 +37,7 @@ import {
   homeRuleInput,
   homeSceneFormOf,
   homeSceneInput,
+  homeSceneMediaAccess,
   homeSceneSetsNow,
 } from '@whombat/client/home-box';
 import {
@@ -87,6 +91,7 @@ import {
   ValueChoice,
   WhenRows,
 } from './HomeRuleEditorParts';
+import { SceneMediaCard, SceneMediaSaved } from './HomeSceneMediaEditor';
 import {
   HomeDraftOperationsCard,
   saveRefusalText,
@@ -434,7 +439,19 @@ export function HomeSceneEditScreen({ navigation, route }: SceneProps) {
   const scenes = useHomeScenes(rules?.app ?? null, room, !!rules && sceneId !== null);
   const choices = useHomeEditorChoices(rules);
   const goBack = () => (navigation.canGoBack() ? navigation.goBack() : navigation.navigate('Tabs'));
-  const scene = sceneId ? (scenes.data?.find((s) => s.scene === sceneId) ?? null) : null;
+  // A scene saved with player steps stays on its page, with its notes and review, as the saved row until it is read.
+  const [saved, setSaved] = useState<HomeSceneRow | null>(null);
+  const scene = sceneId
+    ? (scenes.data?.find((s) => s.scene === sceneId) ?? (saved?.scene === sceneId ? saved : null))
+    : null;
+  // The form stays the one the person filled in when a new scene's page turns into the saved scene's.
+  const [formKey] = useState(() => sceneId ?? 'new');
+  const access = homeSceneMediaAccess(rules?.minor, rules?.role);
+  const onSaved = (row: HomeSceneRow) => {
+    if (!row.media || access.view !== 'shown') return goBack();
+    setSaved(row);
+    if (row.scene !== sceneId) navigation.setParams({ scene: row.scene });
+  };
   const title = scene ? homeFill(w.scene.editTitle, { name: scene.name }) : w.scene.newTitle;
   const kicker = room ? homeFill(w.scene.room, { room: roomName ?? '' }) : w.scene.home;
   const page = (children: ReactNode) => (
@@ -448,13 +465,15 @@ export function HomeSceneEditScreen({ navigation, route }: SceneProps) {
     return page(<HomeReading failed={scenes.isError} onRetry={() => void scenes.refetch()} />);
   return page(
     <SceneForm
-      key={scene?.scene ?? 'new'}
+      key={formKey}
       scene={scene}
       room={room}
+      roomName={roomName ?? null}
       choices={choices}
       locale={rawLocale}
       w={w}
       onDone={goBack}
+      onSaved={onSaved}
     />,
   );
 }
@@ -462,23 +481,36 @@ export function HomeSceneEditScreen({ navigation, route }: SceneProps) {
 function SceneForm({
   scene,
   room,
+  roomName,
   choices,
   locale,
   w,
   onDone,
+  onSaved,
 }: {
   scene: HomeSceneRow | null;
   room: string | null;
+  roomName: string | null;
   choices: HomeEditorChoices;
   locale: string | null;
   w: EW;
   onDone: () => void;
+  /** Saved: a scene with player steps stays for its notes and review; any other goes back. */
+  onSaved: (row: HomeSceneRow) => void;
 }) {
   const theme = useTheme();
   const r = useHomeRulesHere();
   const [form, setForm] = useState<HomeSceneForm>(() => homeSceneFormOf(scene, room));
   const [failed, setFailed] = useState<string | null>(null);
-  const result = homeSceneInput(form, { scene: scene?.scene ?? null, choices });
+  const [said, setSaid] = useState<string | null>(null);
+  // Who sees and changes player steps (2.40): below it the form never holds or sends one.
+  const access = homeSceneMediaAccess(r?.minor, r?.role);
+  const result = homeSceneInput(form, {
+    scene: scene?.scene ?? null,
+    choices,
+    minor: r?.minor ?? null,
+    media: choices.media ?? null,
+  });
   const draft = useHomeDraft(r?.app ?? null, 'scenes.draft', result.ok ? result.input : null);
   const save = useHomeSceneSave(r?.app ?? null);
   const remove = useHomeSceneDelete(r?.app ?? null);
@@ -600,6 +632,23 @@ function SceneForm({
           />
         </View>
       </HomeCard>
+      {access.view === 'shown' ? (
+        <SceneMediaCard
+          steps={form.media ?? []}
+          onChange={(media) => {
+            setSaid(null);
+            setForm((f) => ({ ...f, media }));
+          }}
+          sceneRoom={room}
+          roomName={roomName}
+          choices={choices}
+          access={access}
+          problems={problems}
+          locale={locale}
+        />
+      ) : choices.media?.players.length ? (
+        <Hint text={homeMediaSceneWords(locale).editor.older} />
+      ) : null}
       {result.ok ? (
         <Preview
           draft={draft}
@@ -628,8 +677,12 @@ function SceneForm({
         onSave={() => {
           if (!ready || ops.blocked) return;
           setFailed(null);
+          setSaid(null);
           save.mutate(ops.spoken ? { draft: ready.draft, reviewed: ops.reviewed } : ready.draft, {
-            onSuccess: onDone,
+            onSuccess: (row) => {
+              if (row.media) setSaid(w.save.savedScene);
+              onSaved(row);
+            },
             onError: (err) => {
               const e = homeAppError(err);
               if (homeOperationLookAgain(e)) ops.again();
@@ -641,6 +694,18 @@ function SceneForm({
         }}
         w={w}
       />
+      {said ? (
+        <Text
+          size={14}
+          weight={600}
+          color={theme.colors.okText}
+          accessibilityLiveRegion="polite"
+          testID="home-scene-saved"
+        >
+          {said}
+        </Text>
+      ) : null}
+      {scene?.media && r ? <SceneMediaSaved rules={r} row={scene} locale={locale} /> : null}
       {scene ? (
         <View style={{ alignItems: 'flex-start' }}>
           <Touchable

@@ -477,6 +477,7 @@ export const HOME_WORKFLOWS_EN = {
     addTo: 'Add to {section}',
     reading: 'Reading the draft…',
     empty: 'Nothing here yet.',
+    newerBox: 'Update the Home box to change this here.',
     form: {
       put: 'Put in draft',
       putting: 'Putting in draft…',
@@ -677,6 +678,7 @@ export const HOME_WORKFLOWS_EN = {
     minRestS: 'Rests at least (s)',
     supplyId: 'Supply (id)',
     feedback: 'Feedback of its own',
+    measures: 'What it measures',
     reading: 'Reading',
     maxRunS: 'One run at most (s)',
     maxDailyS: 'A day at most (s)',
@@ -761,10 +763,17 @@ export const HOME_WORKFLOWS_EN = {
     alertRole: { member: 'Members and up', admin: 'Admins and the owner', owner: 'Only the owner' },
     operation: { switch: 'Switch: on is open or running', valve: 'Valve: 100 % or 0 %' },
     zoneReading: { on: 'On while water flows', open: 'Open while water flows' },
+    zoneMeasures: { position: 'Valve position', flow: 'Water flow' },
     rainReading: { on: 'On while it rains', open: 'Open while it rains', mmh: 'Rain in mm/h' },
     whenUnknown: { skip: 'Skip watering', water: 'Water anyway' },
     rehearsal: { record: 'Only record them', send: 'Send them, marked as a rehearsal' },
     quiet: { respect: 'Respect quiet hours', break_through: 'Break through quiet hours' },
+  },
+  choiceHint: {
+    zoneMeasures: {
+      position: 'It shows whether the valve is open. Home waits for it before it starts a pump.',
+      flow: 'A flow switch sees water only once it flows. With a pump, Home checks the valve’s own reading first, then starts the pump and waits for water. A stop needs both off.',
+    },
   },
   hint: {
     heating: 'Frost protection is at least 1 °C below comfort, and too warm at least 1 °C above it.',

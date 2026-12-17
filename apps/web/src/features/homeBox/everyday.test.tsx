@@ -109,19 +109,31 @@ function setupInput(role: 'admin' | 'member', over: Partial<EverydaySetupInput> 
   };
 }
 
-function drawSetup(role: 'admin' | 'member', save = vi.fn(), over: Partial<EverydaySetupInput> = {}) {
+function drawSetup(
+  role: 'admin' | 'member',
+  save = vi.fn(),
+  over: Partial<EverydaySetupInput> = {},
+  said: { said: string | null; failed: boolean } = { said: null, failed: false },
+) {
   inRouter(
     <EverydaySetupSteps
       view={everydaySetupView(setupInput(role, over))}
       base="/homebox/abc"
       onHide={() => {}}
       switchOf={() => null}
-      room={{ save, saving: false, said: null }}
+      room={{ save, saving: false, ...said }}
       hideLabel={W.setup.hide}
     />,
   );
   return save;
 }
+
+const stepOf = (name: string) =>
+  waitFor(() => {
+    const el = document.querySelector(`[data-home-everyday-step="${name}"]`);
+    if (!el) throw new Error(`no ${name} step yet`);
+    return el as HTMLElement;
+  });
 
 describe('the first ten minutes on the web', () => {
   it('lets an admin choose the lamp’s room right here and sends exactly that', async () => {
@@ -144,6 +156,43 @@ describe('the first ten minutes on the web', () => {
       'done',
     );
     expect(screen.getByRole('progressbar').getAttribute('aria-valuenow')).toBe('2');
+    // The words beside the bar say what its value says: a screen reader hears it once.
+    expect(screen.getByRole('progressbar').nextElementSibling?.getAttribute('aria-hidden')).toBe('true');
+  });
+
+  it('says a room that was saved politely, and one that wasn’t as an alert in the warning’s tone', async () => {
+    drawSetup('admin', vi.fn(), {}, { said: 'Saved in Living room.', failed: false });
+    const step = await stepOf('room');
+    expect(step.querySelector('[role="status"]:not([data-home-everyday-note])')?.textContent).toContain(
+      'Living room',
+    );
+    expect(step.querySelector('[role="alert"]')).toBeNull();
+  });
+
+  it('turns a room that couldn’t be saved into an alert, and leaves the polite line empty', async () => {
+    drawSetup('admin', vi.fn(), {}, { said: 'The Home box didn’t answer.', failed: true });
+    const step = await stepOf('room');
+    const alert = step.querySelector('[data-home-everyday-room-failed]');
+    expect(alert?.getAttribute('role')).toBe('alert');
+    expect(alert?.textContent).toContain('didn’t answer');
+    expect(step.querySelector('[role="status"]:not([data-home-everyday-note])')?.textContent).toBe('');
+  });
+
+  it('keeps a region for each step’s note before its words come, and hides the copy on screen from it', async () => {
+    const lit = lamp({ room: 'living', roomName: 'Living room' });
+    drawSetup('admin', vi.fn(), { devices: [lit] });
+    const operate = await stepOf('operate');
+    const said = operate.querySelector('[data-home-everyday-note]');
+    expect(said?.getAttribute('role')).toBe('status');
+    // Every step has one, said or not: a region that arrives with its words isn't read everywhere.
+    expect(document.querySelectorAll('[data-home-everyday-note]').length).toBe(
+      document.querySelectorAll('[data-home-everyday-step]').length,
+    );
+    for (const note of document.querySelectorAll('[data-home-everyday-step] p[aria-hidden="true"]')) {
+      expect(
+        note.closest('[data-home-everyday-step]')?.querySelector('[data-home-everyday-note]')?.textContent,
+      ).toBe(note.textContent);
+    }
   });
 
   it('links the lamp’s routine that is saved but off to its page, and a new one to the editor', async () => {

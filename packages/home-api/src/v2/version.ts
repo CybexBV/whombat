@@ -204,7 +204,25 @@ export {
  * stay allowed, previewed and then confirmed with the same request and a single-use token; a stored or preserved pin
  * stays the operator's (`equipment-review.ts`: `equipment.review`). A rule row says why one run can't be sent whole
  * within the routines' rate limits (`rule-burst.ts`: `RuleRow.burst`); below 2.37 it isn't sent.
+ *
  * 2.38 adds dashboard widgets, conditional display, measured freshness and a household forecast.
  * 2.39 adds adjustable dashboard layouts, controls, charts and per-dashboard household organisers.
+ *
+ * 2.40 lets a scene act on players in order, within a reviewed grant and the permissions of whoever presses it.
+ * A person confirms any step that needs it against the exact review. Older apps and shared screens apply the
+ * scene's values only. An older app cannot edit away media steps or add such a scene to a rule.
+ *
+ * 2.41 lets a person with a stream grant open a live camera view on the home network (`cameras.live`).
+ * Only the app session that opened it can read its JPEG frames in 32 KiB pages. Each view holds one frame
+ * and ends on expiry, inactivity, lost access or a change of role. Older apps see no `CameraRow.liveView`.
+ *
+ * 2.42 lets an owner on the home network sign in to a configured provider for an existing read-only account
+ * (`online.signIn`). The owner sees a short code and the provider’s configured page. Older apps still see
+ * `not_offered`, and the account's credentials stay with the drivers.
+ *
+ * 2.43 lets a water zone's feedback be a flow switch (`workflows-water-flow.ts`: `measures: 'flow'`): on a pumped
+ * supply the Home box proves the opening by the valve's own reading, starts the pump, then waits for water. Left out,
+ * it is the valve's position. An older app never sends it, never reads such a zone and can't edit a water setup that
+ * holds one (`unsupported_version`).
  */
-export const HOME_API: HomeApiVersion = { major: 2, minor: 39 };
+export const HOME_API: HomeApiVersion = { major: 2, minor: 43 };

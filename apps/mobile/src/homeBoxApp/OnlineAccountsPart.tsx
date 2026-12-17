@@ -2,8 +2,9 @@
  * The owner's online accounts in a Home box's Settings on the phone (Home API 2.35, `online`, `online.set`): the
  * box-wide switch, each account with what it may read, its consent, its last failure, its reads today and its
  * appliances, and the owner's changes: switch an account on or off, renew its consent for a length they pick, revoke it,
- * forget a revoked one, and add one with nothing chosen for them. It only ever reads, and it says plainly that this
- * Home box can't sign in to an account yet.
+ * forget a revoked one, and add one with nothing chosen for them. It only ever reads. From Home API 2.42 the owner signs
+ * an account in at home, where the Home box offers its provider's sign-in (`OnlineSignInPart.tsx`); elsewhere, and on an
+ * older Home box, the part says plainly why it can't.
  *
  * Only the owner sees the part, and the accounts only on the home network or the box's own Link; elsewhere it says why
  * and asks nothing. Every change names the revision the owner saw: a refusal or a lost answer reads the accounts again,
@@ -20,6 +21,8 @@ import {
   type HomeOnlineDays,
   type HomeOnlineDraft,
   type HomeOnlineMissing,
+  type HomeOnlineSignInOffer,
+  type HomeOnlineSignInPlace,
   type HomeOnlineView,
   type HomeOnlineWords,
   homeOnlineAwayText,
@@ -29,6 +32,12 @@ import {
   homeOnlineErrorText,
   homeOnlineMissingText,
   homeOnlineRefusalText,
+  homeOnlineSignInNotice,
+  homeOnlineSignInOffer,
+  homeOnlineSignInPlace,
+  homeOnlineSignInSaidText,
+  homeOnlineSignInStatusLine,
+  homeOnlineSignInWords,
   homeOnlineSpoken,
   homeOnlineView,
   homeOnlineWords,
@@ -36,17 +45,18 @@ import {
 } from '@whombat/client/home-box-app';
 import {
   type HomeOnlineChangeState,
+  type HomeOnlineSignInFor,
   useHomeOnline,
   useHomeOnlineChange,
+  useHomeOnlineSignIn,
 } from '@whombat/client/home-box-app/react';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Switch, View } from 'react-native';
 import { useI18n } from '../i18n';
 import { Card, ErrorLine } from '../managed/ui';
 import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
 import { FormField } from '../ui/formField';
-import { tint } from '../ui/glanceColors';
 import {
   CircleAlert,
   CircleCheck,
@@ -63,10 +73,15 @@ import { useHomeCamerasPlace } from './camerasHere';
 import { Pill, Tick } from './HomeChoices';
 import type { HomeBoxHere } from './here';
 import { MoveChip } from './moveParts';
+import { type HomeOnlineSignInFlow, OnlineSignInForm } from './OnlineSignInPart';
+import { Note } from './onlineParts';
 
 type O = { locale: string };
 type Said = { alert: boolean; text: string };
-type Open = { kind: 'add' } | { kind: 'renew' | 'revoke'; account: string };
+type Open =
+  | { kind: 'add' }
+  | { kind: 'renew' | 'revoke'; account: string }
+  | { kind: 'signIn'; account: string; for: HomeOnlineSignInFor };
 
 /** Whether Settings has the part: a Home box from 2.35, for its owner. */
 export function homeOnlineAccountsPartShown(here: Pick<HomeBoxHere, 'version' | 'role'>): boolean {
@@ -90,8 +105,42 @@ export function HomeOnlineAccountsPart({ here }: { here: HomeBoxHere }) {
   const [open, setOpen] = useState<Open | null>(null);
   const page = online.data?.status === 'accounts' ? online.data : null;
   const view = useMemo(() => (page ? homeOnlineView(page, online.now, o) : null), [page, online.now, o]);
+  const sw = useMemo(() => homeOnlineSignInWords(rawLocale), [rawLocale]);
+  // A sign-in belongs to this session: the open state is a new one for each session, and a new one drops its code.
+  const openState = here.state.phase === 'open' ? here.state : null;
+  const asker = { version: place?.version ?? null, role: place?.role ?? null, route: place?.route ?? null };
+  const flow = useHomeOnlineSignIn(place?.app ?? null, {
+    box: place?.box ?? '',
+    session: openState,
+    ...asker,
+    revision: view?.revision ?? null,
+  });
+  const signPlace: HomeOnlineSignInPlace = page ? homeOnlineSignInPlace(page, asker) : 'older';
+  const offers = new Map<string, HomeOnlineSignInOffer>();
+  for (const r of page?.accounts ?? [])
+    if (page) offers.set(r.account, homeOnlineSignInOffer(page, r, asker, online.now, o));
+  const signedIn = flow.state.step === 'signed_in';
+  // Signed in: the form closes, and the part says so.
+  useEffect(() => {
+    if (signedIn) setOpen((now) => (now?.kind === 'signIn' ? null : now));
+  }, [signedIn]);
+  // The accounts going out of sight close a form with them.
+  useEffect(() => {
+    if (view === null) setOpen(null);
+  }, [view]);
   const { access } = online;
   if (!place || access.view === 'older' || access.view === 'hidden') return null;
+  const signFor = flow.state.for;
+  const signSaid =
+    open?.kind !== 'signIn' && signFor
+      ? flow.state.step === 'signed_in'
+        ? homeOnlineSignInSaidText({ kind: 'signed_in' }, signFor, flow.now, o)
+        : flow.state.step === 'ready' && flow.state.said
+          ? homeOnlineSignInSaidText(flow.state.said, signFor, flow.now, o)
+          : null
+      : null;
+  const notice =
+    !view || (signPlace === 'older' && !view.signInMissing) ? null : homeOnlineSignInNotice(signPlace, o);
   const said = changeText(change.state, online.now, o);
   // Changes wait while one is sent or the accounts are read, so each names the revision as it is now.
   const busy = change.sending || online.reading || view === null;
@@ -99,6 +148,7 @@ export function HomeOnlineAccountsPart({ here }: { here: HomeBoxHere }) {
     view ? change.send(next, view.revision) : Promise.resolve<HomeOnlineChangeState>({ status: 'idle' });
   const close = () => {
     change.dismiss();
+    if (flow.state.step === 'ready') flow.dismiss();
     setOpen(null);
   };
   // A form closes once its change went through, or when nobody knows: the part shows the accounts as they are now.
@@ -129,8 +179,27 @@ export function HomeOnlineAccountsPart({ here }: { here: HomeBoxHere }) {
         ) : !view ? (
           <MoveChip tone="plain" text={w.access.loading} busy />
         ) : null}
-        {view?.signInMissing ? (
-          <Note icon={KeyRound} testID="online-sign-in">{`${w.signIn.title}. ${w.signIn.line}`}</Note>
+        {notice ? (
+          <Note
+            icon={KeyRound}
+            testID={signPlace === 'older' ? 'online-sign-in' : `online-sign-in-${signPlace}`}
+          >
+            {`${notice.title}. ${notice.line}`}
+          </Note>
+        ) : null}
+        {signSaid ? (
+          <View
+            accessibilityRole={signSaid.alert ? 'alert' : undefined}
+            accessibilityLiveRegion="polite"
+            testID="online-sign-in-outcome"
+          >
+            <Note
+              icon={signSaid.alert ? TriangleAlert : CircleCheck}
+              tone={signSaid.alert ? 'warn' : undefined}
+            >
+              {signSaid.text}
+            </Note>
+          </View>
         ) : null}
         {said && !open ? (
           <View
@@ -157,11 +226,16 @@ export function HomeOnlineAccountsPart({ here }: { here: HomeBoxHere }) {
           onSend={sendFrom}
           onOpen={(next) => {
             change.dismiss();
+            if (flow.state.step === 'ready' || flow.state.step === 'signed_in') flow.dismiss();
             setOpen(next);
           }}
           onClose={close}
           reading={online.reading}
           onReadAgain={online.readAgain}
+          place={signPlace}
+          offers={offers}
+          flow={flow}
+          signWords={sw}
         />
       ) : null}
       <View style={{ paddingHorizontal: 16, paddingBottom: 16 }}>
@@ -211,6 +285,10 @@ function Accounts({
   onClose,
   reading,
   onReadAgain,
+  place,
+  offers,
+  flow,
+  signWords,
 }: {
   view: HomeOnlineView;
   w: HomeOnlineWords;
@@ -225,6 +303,10 @@ function Accounts({
   onClose: () => void;
   reading: boolean;
   onReadAgain: () => void;
+  place: HomeOnlineSignInPlace;
+  offers: ReadonlyMap<string, HomeOnlineSignInOffer>;
+  flow: HomeOnlineSignInFlow;
+  signWords: ReturnType<typeof homeOnlineSignInWords>;
 }) {
   const theme = useTheme();
   const line = { borderTopWidth: 1, borderTopColor: theme.colors.line } as const;
@@ -271,68 +353,121 @@ function Accounts({
           </Text>
         </View>
       ) : null}
-      {view.accounts.map((a) => (
-        <View key={a.account} style={[{ padding: 16, gap: 8 }, line]} testID={`online-account-${a.account}`}>
-          <Account a={a} w={w} />
-          {open?.kind === 'renew' && open.account === a.account ? (
-            <RenewForm a={a} w={w} o={o} busy={busy} said={said} onSend={onSend} onClose={onClose} />
-          ) : open?.kind === 'revoke' && open.account === a.account ? (
-            <RevokeForm a={a} w={w} busy={busy} said={said} onSend={onSend} onClose={onClose} />
-          ) : (
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 4 }}>
-              {a.may.on || a.may.off ? (
-                <Button
-                  label={
-                    sending?.kind === 'enable' && sending.account === a.account
-                      ? w.act.sending
-                      : a.may.on
-                        ? w.act.on
-                        : w.act.off
-                  }
-                  accessibilityLabel={fillWords(w.act.of, {
-                    action: a.may.on ? w.act.on : w.act.off,
-                    label: a.label,
-                  })}
-                  variant="secondary"
-                  disabled={busy}
-                  onPress={() =>
-                    onChange({ kind: 'enable', account: a.account, label: a.label, on: a.may.on })
-                  }
-                />
-              ) : null}
-              {a.may.renew ? (
-                <Button
-                  label={w.act.renew}
-                  accessibilityLabel={fillWords(w.act.of, { action: w.act.renew, label: a.label })}
-                  variant="secondary"
-                  disabled={busy}
-                  onPress={() => onOpen({ kind: 'renew', account: a.account })}
-                />
-              ) : null}
-              {a.may.revoke ? (
-                <Button
-                  label={w.act.revoke}
-                  accessibilityLabel={fillWords(w.act.of, { action: w.act.revoke, label: a.label })}
-                  variant="secondary"
-                  disabled={busy}
-                  onPress={() => onOpen({ kind: 'revoke', account: a.account })}
-                />
-              ) : null}
-              {a.may.forget ? (
-                <Button
-                  label={
-                    sending?.kind === 'forget' && sending.account === a.account ? w.act.sending : w.act.forget
-                  }
-                  accessibilityLabel={fillWords(w.act.of, { action: w.act.forget, label: a.label })}
-                  variant="secondary"
-                  disabled={busy}
-                  onPress={() => onChange({ kind: 'forget', account: a.account, label: a.label })}
-                />
-              ) : null}
-            </View>
-          )}
-        </View>
-      ))}
+      {view.accounts.map((a) => {
+        const offer: HomeOnlineSignInOffer = offers.get(a.account) ?? { offer: 'none' };
+        return (
+          <View
+            key={a.account}
+            style={[{ padding: 16, gap: 8 }, line]}
+            testID={`online-account-${a.account}`}
+          >
+            <Account
+              a={a}
+              w={w}
+              statusLine={homeOnlineSignInStatusLine(a.status, place, o) ?? a.statusLine}
+            />
+            {offer.offer === 'blocked' ? (
+              <Text
+                size={13}
+                lh={1.4}
+                color={theme.colors.mut}
+                testID={`online-sign-in-blocked-${offer.why}`}
+              >
+                {offer.text}
+              </Text>
+            ) : null}
+            {open?.kind === 'signIn' && open.account === a.account ? (
+              <OnlineSignInForm
+                account={open.for}
+                flow={flow}
+                w={signWords}
+                o={o}
+                reading={reading}
+                onClose={onClose}
+              />
+            ) : open?.kind === 'renew' && open.account === a.account ? (
+              <RenewForm a={a} w={w} o={o} busy={busy} said={said} onSend={onSend} onClose={onClose} />
+            ) : open?.kind === 'revoke' && open.account === a.account ? (
+              <RevokeForm a={a} w={w} busy={busy} said={said} onSend={onSend} onClose={onClose} />
+            ) : (
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 4 }}>
+                {offer.offer === 'shown' ? (
+                  <Button
+                    label={offer.label}
+                    icon={KeyRound}
+                    accessibilityLabel={fillWords(w.act.of, { action: offer.label, label: a.label })}
+                    variant={offer.again ? 'secondary' : 'primary'}
+                    disabled={busy || open?.kind === 'signIn'}
+                    onPress={() =>
+                      onOpen({
+                        kind: 'signIn',
+                        account: a.account,
+                        for: {
+                          account: a.account,
+                          provider: offer.provider,
+                          label: a.label,
+                          scopes: offer.scopes,
+                        },
+                      })
+                    }
+                  />
+                ) : null}
+                {a.may.on || a.may.off ? (
+                  <Button
+                    label={
+                      sending?.kind === 'enable' && sending.account === a.account
+                        ? w.act.sending
+                        : a.may.on
+                          ? w.act.on
+                          : w.act.off
+                    }
+                    accessibilityLabel={fillWords(w.act.of, {
+                      action: a.may.on ? w.act.on : w.act.off,
+                      label: a.label,
+                    })}
+                    variant="secondary"
+                    disabled={busy}
+                    onPress={() =>
+                      onChange({ kind: 'enable', account: a.account, label: a.label, on: a.may.on })
+                    }
+                  />
+                ) : null}
+                {a.may.renew ? (
+                  <Button
+                    label={w.act.renew}
+                    accessibilityLabel={fillWords(w.act.of, { action: w.act.renew, label: a.label })}
+                    variant="secondary"
+                    disabled={busy}
+                    onPress={() => onOpen({ kind: 'renew', account: a.account })}
+                  />
+                ) : null}
+                {a.may.revoke ? (
+                  <Button
+                    label={w.act.revoke}
+                    accessibilityLabel={fillWords(w.act.of, { action: w.act.revoke, label: a.label })}
+                    variant="secondary"
+                    disabled={busy}
+                    onPress={() => onOpen({ kind: 'revoke', account: a.account })}
+                  />
+                ) : null}
+                {a.may.forget ? (
+                  <Button
+                    label={
+                      sending?.kind === 'forget' && sending.account === a.account
+                        ? w.act.sending
+                        : w.act.forget
+                    }
+                    accessibilityLabel={fillWords(w.act.of, { action: w.act.forget, label: a.label })}
+                    variant="secondary"
+                    disabled={busy}
+                    onPress={() => onChange({ kind: 'forget', account: a.account, label: a.label })}
+                  />
+                ) : null}
+              </View>
+            )}
+          </View>
+        );
+      })}
       {view.full ? (
         <View style={[{ padding: 16 }, line]}>
           <Text size={13.5} lh={1.45} color={theme.colors.mut} testID="online-full">
@@ -368,7 +503,7 @@ const MARK: Record<HomeOnlineAccountView['tone'], LucideIcon> = {
 };
 
 /** One account: its status first, then what it may read, until when, what went wrong, its reads and appliances. */
-function Account({ a, w }: { a: HomeOnlineAccountView; w: HomeOnlineWords }) {
+function Account({ a, w, statusLine }: { a: HomeOnlineAccountView; w: HomeOnlineWords; statusLine: string }) {
   const theme = useTheme();
   const Mark = MARK[a.tone];
   const toneColor =
@@ -398,7 +533,7 @@ function Account({ a, w }: { a: HomeOnlineAccountView; w: HomeOnlineWords }) {
           </Text>
         </View>
       </View>
-      {fact(a.statusLine)}
+      {fact(statusLine, `online-status-line-${a.status}`)}
       {fact(a.asked)}
       {fact(a.granted)}
       {a.unused ? fact(a.unused, 'online-unused') : null}
@@ -716,42 +851,5 @@ function Legend({ children }: { children: string }) {
     <Text size={13} weight={600} color={theme.colors.ink} accessibilityRole="header" style={{ marginTop: 6 }}>
       {children}
     </Text>
-  );
-}
-
-function Note({
-  children,
-  icon: Glyph,
-  tone,
-  testID,
-}: {
-  children: string;
-  icon: LucideIcon;
-  tone?: 'warn';
-  testID?: string;
-}) {
-  const theme = useTheme();
-  const warn = tone === 'warn';
-  return (
-    <View
-      testID={testID}
-      style={{
-        flexDirection: 'row',
-        gap: 10,
-        padding: 12,
-        borderRadius: 12,
-        backgroundColor: warn ? tint(theme.colors.warn, 0.1) : theme.colors.sf2,
-      }}
-    >
-      <Glyph
-        size={16}
-        color={warn ? theme.colors.warnText : theme.colors.mut}
-        strokeWidth={1.75}
-        style={{ marginTop: 1 }}
-      />
-      <Text size={13.5} lh={1.45} color={theme.colors.ink2} style={{ flex: 1 }}>
-        {children}
-      </Text>
-    </View>
   );
 }
