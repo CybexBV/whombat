@@ -1,53 +1,35 @@
-/**
- * Edit mode in the phone app, in Whombat Home's own look (HOM-287): the card “Editing Family” with Cancel and Done, the
- * pages as chips (a tab with its Tab tag), the chosen page's sections as blocks with their kind, ↑ ↓ and remove, the
- * title as a field, and their items as chips with × and + Add.
- * A grip opens Move earlier and Move later. Add a section opens “What kind?” as a page of its own, then the kind's
- * picker. Done saves the whole dashboard once with the revision it was opened at; when someone else saved meanwhile
- * the app says so and opens their version.
- */
+/* Edit Home's own widgets in place. The library and picker share the dashboard's cards. */
+
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { useQuery } from '@tanstack/react-query';
-import type { DeviceRow, HomeViewOptions } from '@whombat/client/home-box';
-import { homeBoxQueryKey, useHomeOverview } from '@whombat/client/home-box/react';
+import type { HomeViewOptions } from '@whombat/client/home-box';
 import {
-  DASH_KINDS,
-  type DashboardLightsPlace,
   type DashboardSectionKind,
   type DashboardView,
   type DashDraft,
   type DashEdit,
-  type DashPickValue,
   dashCanAddItems,
-  dashDraftOf,
   dashDraftSave,
-  dashEdit,
   dashFigure,
   dashItems,
-  dashKindMax,
-  dashPickFound,
-  dashPickGroups,
   dashPickKind,
-  dashPickValues,
-  dashSectionOf,
   type HomeDashboardWords,
   homeAppError,
   homeDashboardPagesSpoken,
   homeDashboardWords,
 } from '@whombat/client/home-box-app';
 import {
+  type DashboardEditor,
   homeDashboardConflict,
+  LIGHTS_ON,
+  useDashboardEditor,
+  useDashPicker,
   useDashTitleField,
   useHomeDashboardEditing,
-  useHomeDashboardPageNames,
   useHomeDashboardSave,
-  useHomeScenes,
 } from '@whombat/client/home-box-app/react';
-import ChartLine from 'lucide-react-native/icons/chart-line';
 import GripVertical from 'lucide-react-native/icons/grip-vertical';
-import List from 'lucide-react-native/icons/list';
 import Trash from 'lucide-react-native/icons/trash';
-import { useEffect, useMemo, useReducer, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { showToast } from '../../../data/toast';
@@ -59,60 +41,28 @@ import { useTheme } from '../../../theme/theme';
 import { FormField } from '../../../ui/formField';
 import { Screen } from '../../../ui/headers';
 import {
-  Blinds,
-  Car,
   Check,
   ChevronDown,
   ChevronLeft,
   ChevronUp,
-  DoorOpen,
-  FileText,
-  Gauge,
-  House,
-  Lightbulb,
-  LightbulbOff,
   type LucideIcon,
   Pencil,
   Plus,
   Search,
-  Sparkles,
-  Sun,
-  Thermometer,
-  Users,
   X,
-  Zap,
 } from '../../../ui/icons';
 import { Button } from '../../../ui/primitives';
 import { Touchable } from '../../../ui/Touchable';
 import { hitSlopFor } from '../../../ui/touchTarget';
 import { HomeCard, HomeCardHead, HomeHeading, useHomeOptions } from '../parts';
+import { PagePreview, WidgetLibrary, WidgetPreview } from './DashboardPreview';
 import { DASH_SIDE, DashMenu, DashQuiet, DashSwitch } from './parts';
+import { useWidgetDrag, WidgetGrip } from './WidgetDrag';
 
 type Nav = NativeStackScreenProps<RootStackParamList, 'HomeBox'>['navigation'];
 
 const fill = (text: string, vars: Record<string, string | number>) =>
   text.replace(/\{(\w+)\}/g, (all, key: string) => (key in vars ? String(vars[key]) : all));
-
-/** Each kind's icon, as the sections draw their cards' heads. */
-const KIND_ICONS: Record<DashboardSectionKind, LucideIcon> = {
-  greeting: Sun,
-  chips: Gauge,
-  people: Users,
-  rooms: House,
-  pages: List,
-  readings: ChartLine,
-  lights: Lightbulb,
-  all_lights: LightbulbOff,
-  scenes: Sparkles,
-  blinds: Blinds,
-  climate: Thermometer,
-  switches: DoorOpen,
-  energy: Zap,
-  charger: Car,
-  note: FileText,
-};
-
-type Made = NonNullable<ReturnType<typeof dashSectionOf>>;
 
 export function DashboardEditPage({
   here,
@@ -182,23 +132,24 @@ function Editor({
   const theme = useTheme();
   const insets = useSafeAreaInsets();
   const e = w.edit;
-  const start = Math.max(
-    0,
-    view.dashboard.pages.findIndex((p) => p.key === pageKey),
+  const editor = useDashboardEditor(
+    here,
+    view,
+    pageKey,
+    here.state.phase === 'open' ? here.state.api : null,
+    o,
   );
-  const [draft, edit] = useReducer(dashEdit, undefined, () =>
-    dashDraftOf(view, start, here.state.phase === 'open' ? here.state.api : null),
-  );
-  const [adding, setAdding] = useState<DashboardSectionKind | 'kinds' | null>(null);
-  const [into, setInto] = useState<number | null>(null);
+  const { draft, edit, adding, preview } = editor;
+  const move = useWidgetDrag(editor);
+  const scroll = useRef<ScrollView>(null);
+  const reveal = useRef<number | null>(null);
+  const { into, input } = editor;
+  useEffect(() => {
+    if (adding) reveal.current = into ?? input.page.sections.length;
+  }, [adding, into, input.page.sections.length]);
+  const [pageTitle, setPageTitle] = useDashTitleField(input.page.title);
   const save = useHomeDashboardSave(here.app);
   const page = draft.pages[draft.page];
-  // The names on the page being edited, from its own answer (Home API 2.15), for its item chips.
-  const names = useHomeDashboardPageNames(here.app, view, page?.key);
-  useEffect(() => {
-    if (names) edit({ type: 'names', names });
-  }, [names]);
-
   const done = () => {
     setProblem(null);
     save.mutate(dashDraftSave(draft), {
@@ -221,40 +172,35 @@ function Editor({
     });
   };
 
+  if (preview)
+    return (
+      <Screen>
+        <PagePreview editor={editor} />
+      </Screen>
+    );
   if (adding)
     return (
       <Screen>
-        <AddPage
-          here={here}
-          draft={draft}
-          adding={adding}
-          w={w}
-          o={o}
-          onKind={(k) => {
-            if (dashPickKind(k) === null) {
-              const made = dashSectionOf(k, {});
-              if (made) edit({ type: 'sectionAdd', section: made.section, names: made.names });
-              setAdding(null);
-            } else setAdding(k);
-          }}
-          onBack={() => {
-            setInto(null);
-            setAdding('kinds');
-          }}
-          onClose={() => setAdding(null)}
-          onAdd={(made) => {
-            if (into !== null)
-              edit({ type: 'itemsAdd', section: into, from: made.section, names: made.names });
-            else edit({ type: 'sectionAdd', section: made.section, names: made.names });
-            setAdding(null);
-          }}
-        />
+        {adding === 'kinds' ? (
+          <WidgetLibrary editor={editor} />
+        ) : (
+          <Picker key={adding} editor={editor} kind={adding} />
+        )}
       </Screen>
     );
-
   return (
     <Screen>
       <ScrollView
+        ref={scroll}
+        onContentSizeChange={() => {
+          const index = reveal.current;
+          if (index === null || index !== editor.selected) return;
+          const row = move.bounds.current.get(index);
+          if (!row) return;
+          reveal.current = null;
+          scroll.current?.scrollTo({ y: Math.max(0, row.y - 10), animated: false });
+        }}
+        scrollEnabled={!move.drag}
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={{ padding: DASH_SIDE, paddingBottom: 32 + insets.bottom, gap: 10 }}
       >
@@ -274,6 +220,14 @@ function Editor({
             />
           </View>
         </HomeCard>
+        <View style={{ flexDirection: 'row', gap: 8 }}>
+          <EditBarButton label={e.undo} disabled={!editor.canUndo} onPress={() => edit({ type: 'undo' })} />
+          <EditBarButton label={e.preview} onPress={() => editor.setPreview(true)} />
+        </View>
+        <DashedButton label={e.addSection} wide onPress={() => editor.browse()} />
+        <Text size={13.5} color={theme.colors.mut}>
+          {e.hint}
+        </Text>
         {problem ? (
           <Text size={14} lh={1.45} color={theme.colors.bad} accessibilityLiveRegion="polite">
             {problem}
@@ -341,8 +295,13 @@ function Editor({
             <FormField
               key={`${page.key}-title`}
               label={e.pageTitle}
-              value={page.title}
-              onChangeText={(title) => edit({ type: 'pageTitle', index: draft.page, title })}
+              value={pageTitle}
+              onChangeText={setPageTitle}
+              onEndEditing={(ev) => {
+                const title = ev.nativeEvent.text.trim();
+                setPageTitle(title || page.title);
+                if (title && title !== page.title) edit({ type: 'pageTitle', index: draft.page, title });
+              }}
               maxLength={80}
             />
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 44 }}>
@@ -368,20 +327,14 @@ function Editor({
                 count={page.sections.length}
                 w={w}
                 edit={edit}
-                onAddItems={() => {
-                  setInto(i);
-                  setAdding(sec.kind);
-                }}
+                editor={editor}
+                move={move}
+                onAddItems={() => editor.browse(i)}
               />
             ))}
-            <DashedButton
-              label={e.addSection}
-              wide
-              onPress={() => {
-                setInto(null);
-                setAdding('kinds');
-              }}
-            />
+            {page.sections.length ? (
+              <DashedButton label={e.addSection} wide onPress={() => editor.browse()} />
+            ) : null}
           </>
         ) : null}
       </ScrollView>
@@ -551,6 +504,8 @@ function Grip({
 }
 
 function EditSection({
+  editor,
+  move,
   draft,
   index,
   count,
@@ -563,6 +518,8 @@ function EditSection({
   count: number;
   w: HomeDashboardWords;
   edit: (a: DashEdit) => void;
+  editor: DashboardEditor;
+  move: ReturnType<typeof useWidgetDrag>;
   onAddItems: () => void;
 }) {
   const theme = useTheme();
@@ -572,6 +529,17 @@ function EditSection({
   if (!sec) return null;
   const items = dashItems(draft, sec, e.lightsOn, { item: e.offItem, home: w.chips.home });
   const kind = w.kinds[sec.kind].name;
+  const selected = editor.selected === index;
+  const setOption = (option: string | boolean) => edit({ type: 'sectionOptions', index, option });
+  const section = editor.sections.find((x) => x.key === `${index}-${sec.kind}`);
+  const toggle =
+    sec.kind === 'lights'
+      ? { on: sec.all, label: e.allRow }
+      : sec.kind === 'readings'
+        ? { on: sec.items.every((item) => item.chart), label: e.chart }
+        : sec.kind === 'greeting'
+          ? { on: sec.mode, label: e.showMode }
+          : null;
   const square = (label: string, Icon: LucideIcon, disabled: boolean, onPress: () => void) => (
     <Touchable
       accessibilityLabel={label}
@@ -595,24 +563,19 @@ function EditSection({
   );
   return (
     <View
+      onLayout={({ nativeEvent }) => move.bounds.current.set(index, nativeEvent.layout)}
       style={{
         borderRadius: 16,
         borderWidth: 1,
-        borderColor: theme.colors.line2,
+        opacity: move.drag?.from === index ? 0.55 : 1,
+        borderColor: move.drag?.to === index || selected ? theme.colors.brand : theme.colors.line2,
         backgroundColor: theme.colors.sf,
         padding: 10,
         gap: 10,
       }}
     >
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-        <Grip
-          label={e.drag}
-          name={sec.title ?? kind}
-          w={w}
-          first={index === 0}
-          last={index === count - 1}
-          move={(by) => edit({ type: 'sectionMove', index, by })}
-        />
+        <WidgetGrip index={index} move={move} />
         <View style={{ flex: 1, minWidth: 0, alignItems: 'flex-start' }}>
           <Tag text={kind} />
         </View>
@@ -627,7 +590,10 @@ function EditSection({
         value={title}
         maxLength={40}
         onChangeText={setTitle}
-        onEndEditing={(ev) => edit({ type: 'sectionTitle', index, title: ev.nativeEvent.text })}
+        onEndEditing={(ev) => {
+          if (ev.nativeEvent.text.trim() !== (sec.title ?? ''))
+            edit({ type: 'sectionTitle', index, title: ev.nativeEvent.text });
+        }}
         style={{
           height: 44,
           paddingHorizontal: 12,
@@ -639,7 +605,38 @@ function EditSection({
           color: theme.colors.ink,
         }}
       />
-      {items.length > 0 ? (
+      <Touchable
+        accessibilityLabel={fill(e.editWidget, { name: sec.title ?? kind })}
+        accessibilityState={{ expanded: selected }}
+        onPress={() => editor.select(selected ? null : index)}
+        ringRadius={12}
+      >
+        <WidgetPreview editor={editor} section={section} />
+      </Touchable>
+      {selected ? (
+        <View style={{ gap: 10 }}>
+          {toggle ? (
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 44 }}>
+              <DashSwitch on={toggle.on} label={toggle.label} onChange={setOption} />
+              <Text size={14}>{toggle.label}</Text>
+            </View>
+          ) : null}
+          {sec.kind === 'rooms' ? (
+            <View style={{ flexDirection: 'row', gap: 8 }}>
+              {(['tiles', 'rows'] as const).map((x) => (
+                <Button
+                  key={x}
+                  label={e.style[x]}
+                  variant={sec.style === x ? 'primary' : 'secondary'}
+                  onPress={() => setOption(x)}
+                />
+              ))}
+            </View>
+          ) : null}
+          {sec.kind === 'note' ? <NoteText text={sec.text} label={e.pick.note} save={setOption} /> : null}
+        </View>
+      ) : null}
+      {selected && (items.length > 0 || dashCanAddItems(sec)) ? (
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
           {items.map((it, j) => (
             <View
@@ -675,86 +672,30 @@ function EditSection({
   );
 }
 
-/* What kind, and the kind's picker -------------------------------------------------------------------------------- */
-
-function AddPage({
-  here,
-  draft,
-  adding,
-  w,
-  o,
-  onKind,
-  onBack,
-  onClose,
-  onAdd,
-}: {
-  here: HomeBoxHere;
-  draft: DashDraft;
-  adding: DashboardSectionKind | 'kinds';
-  w: HomeDashboardWords;
-  o: HomeViewOptions;
-  onKind: (k: DashboardSectionKind) => void;
-  onBack: () => void;
-  onClose: () => void;
-  onAdd: (made: Made) => void;
-}) {
+function NoteText({ text, label, save }: { text: string; label: string; save: (value: string) => void }) {
+  const [value, setValue] = useDashTitleField(text);
   const theme = useTheme();
-  const e = w.edit;
-  if (adding === 'kinds')
-    return (
-      <ScrollView contentContainerStyle={{ padding: DASH_SIDE, gap: 12 }}>
-        <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-          <Text size={20} weight={700} accessibilityRole="header" style={{ flex: 1 }}>
-            {e.whatKind}
-          </Text>
-          <CloseButton label={e.close} onPress={onClose} />
-        </View>
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-          {DASH_KINDS.map((k) => {
-            const Icon = KIND_ICONS[k];
-            return (
-              <Touchable
-                key={k}
-                accessibilityLabel={`${w.kinds[k].name}. ${w.kinds[k].line}`}
-                onPress={() => onKind(k)}
-                feedback="wash"
-                ringRadius={12}
-                style={{
-                  width: '48.5%',
-                  flexGrow: 1,
-                  maxWidth: '50%',
-                  gap: 6,
-                  padding: 12,
-                  borderRadius: 12,
-                  borderWidth: 1,
-                  borderColor: theme.colors.line,
-                  backgroundColor: theme.colors.sf,
-                }}
-              >
-                <Icon size={18} color={theme.colors.ink2} />
-                <Text size={14.5} weight={600}>
-                  {w.kinds[k].name}
-                </Text>
-                <Text size={12.5} lh={1.35} color={theme.colors.mut}>
-                  {w.kinds[k].line}
-                </Text>
-              </Touchable>
-            );
-          })}
-        </View>
-      </ScrollView>
-    );
   return (
-    <Picker
-      key={adding}
-      here={here}
-      draft={draft}
-      kind={adding}
-      w={w}
-      o={o}
-      onBack={onBack}
-      onClose={onClose}
-      onAdd={onAdd}
+    <TextInput
+      multiline
+      accessibilityLabel={label}
+      value={value}
+      maxLength={280}
+      onChangeText={setValue}
+      onEndEditing={(ev) => {
+        const next = ev.nativeEvent.text.trim();
+        setValue(next || text);
+        if (next && next !== text) save(next);
+      }}
+      style={{
+        minHeight: 80,
+        padding: 12,
+        fontSize: 15,
+        color: theme.colors.ink,
+        borderColor: theme.colors.line2,
+        borderWidth: 1,
+        borderRadius: 10,
+      }}
     />
   );
 }
@@ -773,11 +714,6 @@ function CloseButton({ label, onPress }: { label: string; onPress: () => void })
     </Touchable>
   );
 }
-
-const LIGHTS_ON = 'lights_on';
-
-/** One of the chips picker's All off rows: the whole home (`where` null), a floor or a room. */
-type OffRow = { key: string; where: DashboardLightsPlace | null; name: string; line: string | null };
 
 function pickTitle(kind: DashboardSectionKind, e: HomeDashboardWords['edit']): string {
   switch (kind) {
@@ -803,139 +739,43 @@ function pickTitle(kind: DashboardSectionKind, e: HomeDashboardWords['edit']): s
   }
 }
 
-function Picker({
-  here,
-  draft,
-  kind,
-  w,
-  o,
-  onBack,
-  onClose,
-  onAdd,
-}: {
-  here: HomeBoxHere;
-  draft: DashDraft;
-  kind: DashboardSectionKind;
-  w: HomeDashboardWords;
-  o: HomeViewOptions;
-  onBack: () => void;
-  onClose: () => void;
-  onAdd: (made: Made) => void;
-}) {
+function Picker({ editor, kind }: { editor: DashboardEditor; kind: DashboardSectionKind }) {
+  const {
+    w,
+    input: { o },
+    close: onClose,
+    add: onAdd,
+  } = editor;
+  const onBack = () => editor.browse();
   const theme = useTheme();
   const insets = useSafeAreaInsets();
   const e = w.edit;
-  const pick = dashPickKind(kind);
-  const max = dashKindMax(kind, draft);
-  // Chips offer All off for the whole home, a floor or a room, on a Home box that has it.
-  const offering = kind === 'chips' && draft.allOff;
-  const devices = useQuery({
-    queryKey: homeBoxQueryKey('devices', { all: true }),
-    queryFn: async () => {
-      const rows: DeviceRow[] = [];
-      let after: string | undefined;
-      for (let n = 0; n < 8; n++) {
-        const out = await here.api.call('devices', { limit: 200, ...(after ? { after } : {}) });
-        rows.push(...out.rows);
-        if (!out.next) break;
-        after = out.next;
-      }
-      return { rows };
-    },
-    enabled: pick === 'values',
-  });
-  const overview = useHomeOverview(here.api, pick === 'rooms' || offering);
-  const scenes = useHomeScenes(here.app, undefined, pick === 'scenes');
-  const [find, setFind] = useState('');
-  const [picked, setPicked] = useState<string[]>([]);
-  const [chart, setChart] = useState(true);
-  const [all, setAll] = useState(true);
-  const [style, setStyle] = useState<'tiles' | 'rows'>('tiles');
-  const [text, setText] = useState('');
-  const values: DashPickValue[] = useMemo(() => dashPickValues(devices.data?.rows ?? []), [devices.data]);
-  const toggle = (key: string) =>
-    setPicked((p) => (p.includes(key) ? p.filter((k) => k !== key) : p.length >= max ? p : [...p, key]));
-  const rooms = (overview.data?.floors ?? []).flatMap((f) =>
-    f.rooms.map((r) => ({ room: r.id, name: r.name })),
-  );
-  const offs: OffRow[] = offering
-    ? [
-        { key: 'off:home', where: null, name: w.chips.home, line: null },
-        ...(overview.data?.floors ?? []).map((f) => ({
-          key: `off:floor:${f.id}`,
-          where: { floor: f.id },
-          name: f.name,
-          line: e.offFloor,
-        })),
-        ...(overview.data?.floors ?? []).flatMap((f) =>
-          f.rooms.map((r) => ({
-            key: `off:room:${r.id}`,
-            where: { room: r.id },
-            name: r.name,
-            line: f.name,
-          })),
-        ),
-      ]
-    : [];
-  const sceneList = (scenes.data ?? []).map((x) => ({ scene: x.scene, name: x.name }));
-  const pageList = draft.pages
-    .filter((_, i) => i !== draft.page)
-    .map((p) => ({ key: p.key, title: p.title }));
-  const groups = pick === 'values' ? dashPickGroups(kind, values, find, e.noRoom) : [];
-  // Find goes by Lights on and All off too; one picked and hidden by it stays picked.
-  const lightsOnShown = kind === 'chips' && dashPickFound(find, e.lightsOn);
-  const offsShown = offs.filter((r) => dashPickFound(find, e.allOff, r.name, r.line));
-
-  const made = ((): Made | null => {
-    switch (pick) {
-      case 'values': {
-        const chosen = picked.flatMap((k) => values.find((v) => v.value === k) ?? []);
-        const devicesPicked = new Set(chosen.map((v) => v.device));
-        return dashSectionOf(kind, {
-          values: chosen,
-          deviceValues: values.filter((v) => devicesPicked.has(v.device)),
-          chart,
-          all,
-          lightsOn: picked.includes(LIGHTS_ON),
-          offs: offs.filter((r) => picked.includes(r.key)).map(({ where, name }) => ({ where, name })),
-        });
-      }
-      case 'rooms':
-        return dashSectionOf(kind, {
-          rooms: picked.map((room) => {
-            const pageOf = draft.pages.find((p) => p.room === room)?.key;
-            return {
-              room,
-              name: rooms.find((r) => r.room === room)?.name ?? room,
-              ...(pageOf ? { page: pageOf } : {}),
-            };
-          }),
-          style,
-        });
-      case 'scenes':
-        return dashSectionOf(kind, {
-          scenes: picked.map((scene) => ({
-            scene,
-            name: sceneList.find((x) => x.scene === scene)?.name ?? scene,
-          })),
-        });
-      case 'pages':
-        return dashSectionOf(kind, { pages: picked });
-      default:
-        return dashSectionOf(kind, { text });
-    }
-  })();
-  const loading =
-    (pick === 'values' && devices.isPending) ||
-    ((pick === 'rooms' || offering) && overview.isPending) ||
-    (pick === 'scenes' && scenes.isPending);
-  const empty =
-    !loading &&
-    ((pick === 'values' && groups.length === 0 && !lightsOnShown && offsShown.length === 0) ||
-      (pick === 'rooms' && rooms.length === 0) ||
-      (pick === 'scenes' && sceneList.length === 0) ||
-      (pick === 'pages' && pageList.length === 0));
-
+  const {
+    pick,
+    max,
+    find,
+    setFind,
+    picked,
+    chart,
+    setChart,
+    all,
+    setAll,
+    style,
+    setStyle,
+    text,
+    setText,
+    toggle,
+    rooms,
+    sceneList,
+    pageList,
+    groups,
+    lightsOnShown,
+    offsShown,
+    made,
+    loading,
+    empty,
+    sample,
+  } = useDashPicker(editor, kind);
   const row = (key: string, name: string, line: string | null, val: string | null) => {
     const on = picked.includes(key);
     return (
@@ -1071,6 +911,11 @@ function Picker({
         ) : null}
       </View>
       <ScrollView style={{ flex: 1 }} keyboardShouldPersistTaps="handled">
+        {sample ? (
+          <View style={{ padding: DASH_SIDE }}>
+            <WidgetPreview editor={editor} section={sample} compact />
+          </View>
+        ) : null}
         {loading ? <DashQuiet text={e.loading} /> : null}
         {lightsOnShown ? row(LIGHTS_ON, e.lightsOn, null, null) : null}
         {offsShown.length > 0

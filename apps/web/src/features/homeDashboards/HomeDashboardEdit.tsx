@@ -1,115 +1,56 @@
-/**
- * Edit mode: the dashboard as its editor, under a card “Editing Family” with Cancel and Done. Pages are chips; the
- * chosen page's sections are blocks with their kind, title, ↑ ↓ and remove, their items chips with ×; pages, sections
- * and items move by their grips. “What kind?” waits beside the editor on a wide screen and opens over it on a phone,
- * then the kind's picker. Done saves the whole dashboard once with the revision it was opened at, so a save never
- * overwrites someone else's: the editor says so and opens their version.
- */
-import { useQuery } from '@tanstack/react-query';
+/* Edit the dashboard in place. Live cards are inert while editing, including in the picker. */
+
 import { Link, useNavigate } from '@tanstack/react-router';
-import type { DeviceRow, HomeViewOptions } from '@whombat/client/home-box';
-import { homeBoxQueryKey, useHomeOverview } from '@whombat/client/home-box/react';
-import type { DashboardLightsPlace, DashboardSectionKind, DashboardView } from '@whombat/client/home-box-app';
+import type { HomeViewOptions } from '@whombat/client/home-box';
+import type { DashboardSectionKind, DashboardView } from '@whombat/client/home-box-app';
 import {
-  DASH_KINDS,
   type DashDraft,
   type DashEdit,
   type DashPickKind,
-  type DashPickValue,
   dashCanAddItems,
-  dashDraftOf,
   dashDraftSave,
-  dashEdit,
   dashFigure,
   dashItems,
-  dashKindMax,
-  dashPickFound,
-  dashPickGroups,
-  dashPickKind,
-  dashPickValues,
-  dashSectionOf,
   type HomeDashboardWords,
   homeAppError,
   homeDashboardPagesSpoken,
   homeDashboardWords,
 } from '@whombat/client/home-box-app';
 import {
+  type DashboardEditor,
   homeDashboardConflict,
+  LIGHTS_ON,
+  useDashboardEditor,
+  useDashPicker,
   useDashTitleField,
   useHomeDashboardEditing,
-  useHomeDashboardPageNames,
   useHomeDashboardSave,
-  useHomeScenes,
 } from '@whombat/client/home-box-app/react';
 import {
-  Blinds,
-  Car,
-  ChartLine,
   Check,
   ChevronDown,
   ChevronLeft,
   ChevronUp,
-  DoorOpen,
-  FileText,
-  Gauge,
   GripVertical,
-  House,
-  Lightbulb,
-  LightbulbOff,
-  List,
-  type LucideIcon,
   Pencil,
   Plus,
   Search,
-  Sparkles,
-  Sun,
-  Thermometer,
   Trash2,
-  Users,
   X,
-  Zap,
 } from 'lucide-react';
-import { type DragEvent, useEffect, useMemo, useReducer, useState } from 'react';
+import { type DragEvent, useEffect, useRef, useState } from 'react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { useToast } from '../../components/Toast';
-import { type HomeBoxHere, useHomeApi } from '../homeBoxApp/context';
+import type { HomeBoxHere } from '../homeBoxApp/context';
+import { WidgetLibrary, WidgetPreview } from './DashboardPreview';
 import { CardHead, DashSwitch, Heading } from './dashParts';
+import { Dashboard } from './HomeDashboard';
 import s from './HomeDashboards.module.css';
 import ms from './HomeDashboardsManage.module.css';
 
 const fill = (text: string, vars: Record<string, string | number>) =>
   text.replace(/\{(\w+)\}/g, (all, key: string) => (key in vars ? String(vars[key]) : all));
-
-/** Each kind's icon, as the mock's “What kind?” has it and as the dashboard draws its card. */
-const KIND_ICONS: Record<DashboardSectionKind, LucideIcon> = {
-  greeting: Sun,
-  chips: Gauge,
-  people: Users,
-  rooms: House,
-  pages: List,
-  readings: ChartLine,
-  lights: Lightbulb,
-  all_lights: LightbulbOff,
-  scenes: Sparkles,
-  blinds: Blinds,
-  climate: Thermometer,
-  switches: DoorOpen,
-  energy: Zap,
-  charger: Car,
-  note: FileText,
-};
-
-type Draft = { draft: DashDraft; changed: boolean };
-type Action = DashEdit | { type: 'reset'; draft: DashDraft };
-
-function reduce(state: Draft, a: Action): Draft {
-  if (a.type === 'reset') return { draft: a.draft, changed: false };
-  const next = dashEdit(state.draft, a);
-  // Opening a page, or its names coming in, isn't an edit of the person's.
-  const theirs = a.type !== 'page' && a.type !== 'names';
-  return next === state.draft ? state : { draft: next, changed: state.changed || theirs };
-}
 
 export function HomeDashboardEdit({
   here,
@@ -209,11 +150,6 @@ function dropOn(list: string, index: number, move: (from: number, to: number) =>
   };
 }
 
-function steps(from: number, to: number, step: (at: number, by: -1 | 1) => void) {
-  const by = to > from ? 1 : -1;
-  for (let at = from; at !== to; at += by) step(at, by);
-}
-
 function Editor({
   here,
   view,
@@ -235,30 +171,40 @@ function Editor({
   reopen: (revision: number) => void;
 }) {
   const e = w.edit;
-  const start = Math.max(
-    0,
-    view.dashboard.pages.findIndex((p) => p.key === pageKey),
+  const editor = useDashboardEditor(
+    here,
+    view,
+    pageKey,
+    here.state.phase === 'open' ? here.state.api : here.version,
+    o,
   );
-  const [{ draft }, edit] = useReducer(reduce, undefined, () => ({
-    draft: dashDraftOf(view, start, here.state.phase === 'open' ? here.state.api : here.version),
-    changed: false,
-  }));
-  const [adding, setAdding] = useState<DashboardSectionKind | 'kinds' | null>(null);
-  // The section “+ Add” picks more items for; null for a new section.
-  const [into, setInto] = useState<number | null>(null);
-  // “What kind?” waits beside the editor until its × puts it away; Add a section brings it back.
+  const { draft, edit, adding, preview } = editor;
   const [shut, setShut] = useState(false);
+  const layout = useRef<HTMLDivElement>(null);
+  const previous = useRef(adding);
+  const count = editor.input.page.sections.length;
+  const previousCount = useRef(count);
+  useEffect(() => {
+    const opened = previous.current;
+    previous.current = adding;
+    const inserted = count > previousCount.current;
+    previousCount.current = count;
+    if (adding === 'kinds') {
+      layout.current?.querySelector<HTMLInputElement>('[type="search"]')?.focus();
+    } else if (adding) {
+      layout.current?.querySelector('[data-dash-picker]')?.scrollIntoView?.({ block: 'nearest' });
+    } else if (opened || inserted) {
+      layout.current
+        ?.querySelector('[data-widget-preview] > [aria-expanded="true"]')
+        ?.closest('[data-dash-edit-section]')
+        ?.scrollIntoView?.({ block: 'nearest' });
+    }
+  }, [adding, count]);
   const save = useHomeDashboardSave(here.app);
   const toast = useToast();
   const navigate = useNavigate();
   const back = `${here.base}/dashboards/${view.dashboard.id}`;
   const page = draft.pages[draft.page];
-  // The names on the page being edited, from its own answer (Home API 2.15), for its item chips.
-  const names = useHomeDashboardPageNames(here.app, view, page?.key);
-  useEffect(() => {
-    if (names) edit({ type: 'names', names });
-  }, [names]);
-
   const done = () => {
     setProblem(null);
     save.mutate(dashDraftSave(draft), {
@@ -286,11 +232,33 @@ function Editor({
       },
     });
   };
-  const movePage = (from: number, to: number) =>
-    steps(from, to, (index, by) => edit({ type: 'pageMove', index, by }));
-  const moveSection = (from: number, to: number) =>
-    steps(from, to, (index, by) => edit({ type: 'sectionMove', index, by }));
-
+  const movePage = (from: number, to: number) => edit({ type: 'move', list: 'pages', from, to });
+  const moveSection = (from: number, to: number) => edit({ type: 'move', list: 'sections', from, to });
+  function openLibrary() {
+    setShut(false);
+    editor.browse();
+  }
+  if (preview)
+    return (
+      <div className={s.root}>
+        <div className={ms.previewBar}>
+          <button type="button" className={cx(s.btn, s.btnPri)} onClick={() => editor.setPreview(false)}>
+            {e.resume}
+          </button>
+        </div>
+        <div inert aria-hidden="true" data-dash-preview="">
+          <Dashboard
+            here={here}
+            view={editor.input.view}
+            pageKey={editor.input.page.key}
+            o={o}
+            asStart={false}
+            paged={false}
+            preview
+          />
+        </div>
+      </div>
+    );
   return (
     <div className={s.root} data-dash-editor={view.dashboard.id}>
       <div className={cx(s.dash, s.dashEdit)}>
@@ -322,8 +290,33 @@ function Editor({
             {problem}
           </p>
         ) : null}
-        <div className={ms.elayout}>
-          <div className={cx(adding !== null && s.editorAside)}>
+        <div className={ms.toolbar}>
+          <button type="button" className={cx(s.btn, s.btnSm)} onClick={openLibrary}>
+            <Icon icon={Plus} size={15} />
+            {e.addSection}
+          </button>
+          <button
+            type="button"
+            className={cx(s.btn, s.btnSm)}
+            disabled={!editor.canUndo}
+            onClick={() => edit({ type: 'undo' })}
+          >
+            {e.undo}
+          </button>
+          <button
+            type="button"
+            className={cx(s.btn, s.btnSm)}
+            onClick={() => {
+              editor.close();
+              editor.setPreview(true);
+            }}
+          >
+            {e.preview}
+          </button>
+          <small>{e.hint}</small>
+        </div>
+        <div ref={layout} className={cx(ms.elayout, adding === null && shut && ms.wide)}>
+          <div className={cx(adding !== null && ms.editorAside)}>
             <Heading>{e.pages}</Heading>
             <div className={ms.epages}>
               {draft.pages.map((p, i) => (
@@ -370,7 +363,7 @@ function Editor({
                     <input
                       className={ms.field}
                       defaultValue={page.title}
-                      key={`${page.key}-title`}
+                      key={`${page.key}-${page.title}`}
                       maxLength={80}
                       onBlur={(ev) => edit({ type: 'pageTitle', index: draft.page, title: ev.target.value })}
                     />
@@ -396,20 +389,14 @@ function Editor({
                     w={w}
                     edit={edit}
                     moveSection={moveSection}
-                    onAddItems={() => {
-                      setInto(i);
-                      setAdding(sec.kind);
-                    }}
+                    editor={editor}
+                    onAddItems={() => editor.browse(i)}
                   />
                 ))}
                 <button
                   type="button"
                   className={cx(ms.eadd, ms.eaddWide)}
-                  onClick={() => {
-                    setInto(null);
-                    setShut(false);
-                    setAdding('kinds');
-                  }}
+                  onClick={openLibrary}
                   aria-expanded={adding !== null}
                   data-dash-add-section=""
                 >
@@ -419,34 +406,14 @@ function Editor({
               </>
             ) : null}
           </div>
-          {adding === null && shut ? null : (
-            <AddPanel
-              here={here}
-              draft={draft}
-              adding={adding ?? 'kinds'}
-              idle={adding === null}
-              w={w}
-              o={o}
-              onKind={(k) => {
-                if (dashPickKind(k) === null) {
-                  const made = dashSectionOf(k, {});
-                  if (made) edit({ type: 'sectionAdd', section: made.section, names: made.names });
-                  setAdding(null);
-                } else setAdding(k);
-              }}
-              onBack={() => {
-                setInto(null);
-                setAdding('kinds');
-              }}
+          {adding === null && shut ? null : adding && adding !== 'kinds' ? (
+            <Picker key={`${adding}-${editor.into}`} editor={editor} kind={adding} />
+          ) : (
+            <WidgetLibrary
+              editor={editor}
               onClose={() => {
-                setAdding(null);
+                editor.close();
                 setShut(true);
-              }}
-              onAdd={(made) => {
-                if (into !== null)
-                  edit({ type: 'itemsAdd', section: into, from: made.section, names: made.names });
-                else edit({ type: 'sectionAdd', section: made.section, names: made.names });
-                setAdding(null);
               }}
             />
           )}
@@ -457,6 +424,7 @@ function Editor({
 }
 
 function EditSection({
+  editor,
   draft,
   index,
   count,
@@ -471,6 +439,7 @@ function EditSection({
   w: HomeDashboardWords;
   edit: (a: DashEdit) => void;
   moveSection: (from: number, to: number) => void;
+  editor: DashboardEditor;
   onAddItems: () => void;
 }) {
   const e = w.edit;
@@ -479,10 +448,24 @@ function EditSection({
   if (!sec) return null;
   const items = dashItems(draft, sec, e.lightsOn, { item: e.offItem, home: w.chips.home });
   const kind = w.kinds[sec.kind].name;
-  const moveItem = (from: number, to: number) =>
-    steps(from, to, (item, by) => edit({ type: 'itemMove', section: index, item, by }));
+  const moveItem = (from: number, to: number) => editor.edit({ type: 'move', list: index, from, to });
+  const selected = editor.selected === index;
+  const setOption = (option: string | boolean) => edit({ type: 'sectionOptions', index, option });
+  const section = editor.sections.find((x) => x.key === `${index}-${sec.kind}`);
+  const toggle =
+    sec.kind === 'lights'
+      ? { on: sec.all, label: e.allRow }
+      : sec.kind === 'readings'
+        ? { on: sec.items.every((item) => item.chart), label: e.chart }
+        : sec.kind === 'greeting'
+          ? { on: sec.mode, label: e.showMode }
+          : null;
   return (
-    <div className={ms.esec} data-dash-edit-section={sec.kind} {...dropOn('sections', index, moveSection)}>
+    <div
+      className={cx(ms.esec, selected && ms.selected)}
+      data-dash-edit-section={sec.kind}
+      {...dropOn('sections', index, moveSection)}
+    >
       <div className={ms.eh}>
         <Grip list="sections" index={index} count={count} label={e.drag} move={moveSection} />
         <span className={ms.kind}>{kind}</span>
@@ -493,7 +476,10 @@ function EditSection({
           value={title}
           maxLength={40}
           onChange={(ev) => setTitle(ev.target.value)}
-          onBlur={(ev) => edit({ type: 'sectionTitle', index, title: ev.target.value })}
+          onBlur={(ev) => {
+            if (ev.target.value.trim() !== (sec.title ?? ''))
+              edit({ type: 'sectionTitle', index, title: ev.target.value });
+          }}
         />
         <span className={ms.ehActs}>
           <button
@@ -517,7 +503,52 @@ function EditSection({
           </button>
         </span>
       </div>
-      {items.length > 0 ? (
+      <WidgetPreview
+        editor={editor}
+        section={section}
+        label={fill(e.editWidget, { name: sec.title ?? kind })}
+        expanded={selected}
+        onSelect={() => {
+          editor.close();
+          editor.select(selected ? null : index);
+        }}
+      />
+      {selected ? (
+        <div className={ms.settings}>
+          {toggle ? (
+            <div className={ms.option}>
+              <DashSwitch label={toggle.label} on={toggle.on} onChange={setOption} />
+              {toggle.label}
+            </div>
+          ) : null}
+          {sec.kind === 'rooms' ? (
+            <div className={ms.segc}>
+              {(['tiles', 'rows'] as const).map((x) => (
+                <button type="button" key={x} aria-pressed={sec.style === x} onClick={() => setOption(x)}>
+                  {e.style[x]}
+                </button>
+              ))}
+            </div>
+          ) : null}
+          {sec.kind === 'note' ? (
+            <textarea
+              className={ms.ptext}
+              key={sec.text}
+              aria-label={e.pick.note}
+              defaultValue={sec.text}
+              maxLength={280}
+              onBlur={(ev) => {
+                if (ev.target.value.trim() && ev.target.value.trim() !== sec.text) setOption(ev.target.value);
+                else ev.target.value = sec.text;
+              }}
+            />
+          ) : null}
+          <button type="button" className={cx(s.btn, s.btnSm)} onClick={() => editor.select(null)}>
+            {e.close}
+          </button>
+        </div>
+      ) : null}
+      {selected && (items.length > 0 || dashCanAddItems(sec)) ? (
         <div className={ms.eitems}>
           {items.map((it, j) => (
             <span key={it.key} className={ms.eitem} {...dropOn(`items-${index}`, j, moveItem)}>
@@ -545,94 +576,6 @@ function EditSection({
   );
 }
 
-/** Every device of the home, for the picker (the automations' read, shared). */
-function useAllDevices(enabled: boolean) {
-  const api = useHomeApi();
-  return useQuery({
-    queryKey: homeBoxQueryKey('devices', { all: true }),
-    queryFn: async () => {
-      const rows: DeviceRow[] = [];
-      let after: string | undefined;
-      for (let page = 0; page < 8; page++) {
-        const out = await api.call('devices', { limit: 200, ...(after ? { after } : {}) });
-        rows.push(...out.rows);
-        if (!out.next) break;
-        after = out.next;
-      }
-      return { rows };
-    },
-    enabled,
-  });
-}
-
-function AddPanel({
-  here,
-  draft,
-  adding,
-  idle,
-  w,
-  o,
-  onKind,
-  onBack,
-  onClose,
-  onAdd,
-}: {
-  here: HomeBoxHere;
-  draft: DashDraft;
-  adding: DashboardSectionKind | 'kinds';
-  /** Nothing asked for yet: the kinds wait beside the editor on a wide screen and stay out of the way on a phone. */
-  idle: boolean;
-  w: HomeDashboardWords;
-  o: HomeViewOptions;
-  onKind: (k: DashboardSectionKind) => void;
-  onBack: () => void;
-  onClose: () => void;
-  onAdd: (made: Made) => void;
-}) {
-  const e = w.edit;
-  if (adding === 'kinds')
-    return (
-      <aside className={cx(ms.panel, idle && s.panelIdle)} aria-label={e.whatKind} data-dash-kinds="">
-        <div className={ms.phd}>
-          <b>{e.whatKind}</b>
-          <span className={cx(s.spacer, ms.pspacer)} />
-          <button
-            type="button"
-            className={cx(s.btn, s.btnSm, s.btnIcon)}
-            aria-label={e.close}
-            onClick={onClose}
-          >
-            <Icon icon={X} size={16} />
-          </button>
-        </div>
-        <div className={ms.kinds}>
-          {DASH_KINDS.map((k) => (
-            <button key={k} type="button" className={ms.kindBtn} onClick={() => onKind(k)} data-dash-kind={k}>
-              <Icon icon={KIND_ICONS[k]} size={18} />
-              <b>{w.kinds[k].name}</b>
-              <small>{w.kinds[k].line}</small>
-            </button>
-          ))}
-        </div>
-      </aside>
-    );
-  return (
-    <Picker
-      key={adding}
-      here={here}
-      draft={draft}
-      kind={adding}
-      w={w}
-      o={o}
-      onBack={onBack}
-      onClose={onClose}
-      onAdd={onAdd}
-    />
-  );
-}
-
-type Made = NonNullable<ReturnType<typeof dashSectionOf>>;
-
 function pickTitle(kind: DashboardSectionKind, pick: DashPickKind, e: HomeDashboardWords['edit']): string {
   switch (kind) {
     case 'climate':
@@ -655,124 +598,41 @@ function pickTitle(kind: DashboardSectionKind, pick: DashPickKind, e: HomeDashbo
   }
 }
 
-function Picker({
-  here,
-  draft,
-  kind,
-  w,
-  o,
-  onBack,
-  onClose,
-  onAdd,
-}: {
-  here: HomeBoxHere;
-  draft: DashDraft;
-  kind: DashboardSectionKind;
-  w: HomeDashboardWords;
-  o: HomeViewOptions;
-  onBack: () => void;
-  onClose: () => void;
-  onAdd: (made: Made) => void;
-}) {
+function Picker({ editor, kind }: { editor: DashboardEditor; kind: DashboardSectionKind }) {
+  const {
+    w,
+    input: { o },
+    close: onClose,
+    add: onAdd,
+  } = editor;
+  const onBack = () => editor.browse();
   const e = w.edit;
-  const pick = dashPickKind(kind);
-  const max = dashKindMax(kind, draft);
-  const devices = useAllDevices(pick === 'values');
-  const api = useHomeApi();
-  // Chips offer All off for the whole home, a floor or a room, on a Home box that has it.
-  const offering = kind === 'chips' && draft.allOff;
-  const overview = useHomeOverview(api, pick === 'rooms' || offering);
-  const scenes = useHomeScenes(here.app, undefined, pick === 'scenes');
-  const [find, setFind] = useState('');
-  const [picked, setPicked] = useState<string[]>([]);
-  const [chart, setChart] = useState(true);
-  const [all, setAll] = useState(true);
-  const [style, setStyle] = useState<'tiles' | 'rows'>('tiles');
-  const [text, setText] = useState('');
-  const values: DashPickValue[] = useMemo(() => dashPickValues(devices.data?.rows ?? []), [devices.data]);
-  const toggle = (key: string) =>
-    setPicked((p) => (p.includes(key) ? p.filter((k) => k !== key) : p.length >= max ? p : [...p, key]));
-
-  const rooms = (overview.data?.floors ?? []).flatMap((f) =>
-    f.rooms.map((r) => ({ room: r.id, name: r.name })),
-  );
-  const offs: OffRow[] = offering
-    ? [
-        { key: 'off:home', where: null, name: w.chips.home, line: null },
-        ...(overview.data?.floors ?? []).map((f) => ({
-          key: `off:floor:${f.id}`,
-          where: { floor: f.id },
-          name: f.name,
-          line: e.offFloor,
-        })),
-        ...(overview.data?.floors ?? []).flatMap((f) =>
-          f.rooms.map((r) => ({
-            key: `off:room:${r.id}`,
-            where: { room: r.id },
-            name: r.name,
-            line: f.name,
-          })),
-        ),
-      ]
-    : [];
-  const sceneList = (scenes.data ?? []).map((x) => ({ scene: x.scene, name: x.name }));
-  const pageList = draft.pages
-    .filter((_, i) => i !== draft.page)
-    .map((p) => ({ key: p.key, title: p.title }));
-  const groups = pick === 'values' ? dashPickGroups(kind, values, find, e.noRoom) : [];
-  // Find goes by Lights on and All off too; one picked and hidden by it stays picked.
-  const lightsOnShown = kind === 'chips' && dashPickFound(find, e.lightsOn);
-  const offsShown = offs.filter((r) => dashPickFound(find, e.allOff, r.name, r.line));
-
-  const made = ((): Made | null => {
-    switch (pick) {
-      case 'values': {
-        const chosen = picked.flatMap((k) => values.find((v) => v.value === k) ?? []);
-        const devicesPicked = new Set(chosen.map((v) => v.device));
-        return dashSectionOf(kind, {
-          values: chosen,
-          deviceValues: values.filter((v) => devicesPicked.has(v.device)),
-          chart,
-          all,
-          lightsOn: picked.includes(LIGHTS_ON),
-          offs: offs.filter((r) => picked.includes(r.key)).map(({ where, name }) => ({ where, name })),
-        });
-      }
-      case 'rooms':
-        return dashSectionOf(kind, {
-          rooms: picked.map((room) => {
-            const pageOf = draft.pages.find((p) => p.room === room)?.key;
-            return {
-              room,
-              name: rooms.find((r) => r.room === room)?.name ?? room,
-              ...(pageOf ? { page: pageOf } : {}),
-            };
-          }),
-          style,
-        });
-      case 'scenes':
-        return dashSectionOf(kind, {
-          scenes: picked.map((scene) => ({
-            scene,
-            name: sceneList.find((x) => x.scene === scene)?.name ?? scene,
-          })),
-        });
-      case 'pages':
-        return dashSectionOf(kind, { pages: picked });
-      default:
-        return dashSectionOf(kind, { text });
-    }
-  })();
-  const loading =
-    (pick === 'values' && devices.isPending) ||
-    ((pick === 'rooms' || offering) && overview.isPending) ||
-    (pick === 'scenes' && scenes.isPending);
-  const empty =
-    !loading &&
-    ((pick === 'values' && groups.length === 0 && !lightsOnShown && offsShown.length === 0) ||
-      (pick === 'rooms' && rooms.length === 0) ||
-      (pick === 'scenes' && sceneList.length === 0) ||
-      (pick === 'pages' && pageList.length === 0));
+  const {
+    pick,
+    max,
+    find,
+    setFind,
+    picked,
+    chart,
+    setChart,
+    all,
+    setAll,
+    style,
+    setStyle,
+    text,
+    setText,
+    toggle,
+    rooms,
+    sceneList,
+    pageList,
+    groups,
+    lightsOnShown,
+    offsShown,
+    made,
+    loading,
+    empty,
+    sample,
+  } = useDashPicker(editor, kind);
   const title = pickTitle(kind, pick, e);
 
   const row = (key: string, name: string, line: string | null, val: string | null) => {
@@ -859,6 +719,11 @@ function Picker({
         ) : null}
       </div>
       <div className={ms.vlist}>
+        {sample ? (
+          <div className={ms.pbody}>
+            <WidgetPreview editor={editor} section={sample} compact />
+          </div>
+        ) : null}
         {loading ? <p className={ms.vh}>{e.loading}</p> : null}
         {lightsOnShown ? row(LIGHTS_ON, e.lightsOn, null, null) : null}
         {offsShown.length > 0 ? (
@@ -906,9 +771,3 @@ function Picker({
     </aside>
   );
 }
-
-/** The chips picker's row for the lights-on count, which isn't a value. */
-const LIGHTS_ON = 'lights_on';
-
-/** One of the chips picker's All off rows: the whole home (`where` null), a floor or a room. */
-type OffRow = { key: string; where: DashboardLightsPlace | null; name: string; line: string | null };

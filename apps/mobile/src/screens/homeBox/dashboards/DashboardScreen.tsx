@@ -417,7 +417,7 @@ function DashboardName({
 }
 
 /** Underlined tabs stay reachable at large text sizes and on small phones. */
-function Tabs({
+export function Tabs({
   bar,
   label,
   lightsOn,

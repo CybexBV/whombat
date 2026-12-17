@@ -80,6 +80,7 @@ export * from './connection';
 export * from './dashboardEdit';
 export * from './dashboardEnergy';
 export * from './dashboardHome';
+export * from './dashboardPreview';
 export * from './dashboards';
 export * from './dashboardsCache';
 export * from './deviceChannels';

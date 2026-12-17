@@ -31,7 +31,6 @@ import { homeDay } from '../homeBox/views';
 import type { HomeViewOptions } from '../homeBox/when';
 import { QUERY_ROOT } from '../query/keys';
 import { type HomeAppApi, homeAppError } from './api';
-import { dashNames } from './dashboardEdit';
 import {
   DASH_SCENE_NOTE_NAMES,
   type DashSceneMissed,
@@ -135,29 +134,6 @@ export function useHomeDashboardPrefetch(api: HomeAppApi | null, id: string, pag
     },
     [api, id, paged, qc],
   );
-}
-
-/**
- * The names of what a page of the dashboard shows, from that page's own answer, for an editor's item chips: from Home
- * API 2.15 the answer an editor opened with names only its own page's. Null until the page is read, below 2.15 (the
- * opening answer named every page's) and for a page the dashboard doesn't have yet.
- */
-export function useHomeDashboardPageNames(
-  api: HomeAppApi | null,
-  view: DashboardView,
-  key: string | undefined,
-): Record<string, string> | null {
-  const paged = view.page !== undefined;
-  const pages = view.dashboard.pages;
-  const stored = pages.some((p) => p.key === key);
-  const read = useHomeDashboard(
-    api,
-    view.dashboard.id,
-    paged && stored,
-    paged ? { page: key === pages[0]?.key ? null : (key ?? null) } : null,
-  );
-  const answer = paged && stored ? read.data : undefined;
-  return useMemo(() => (answer ? dashNames(answer) : null), [answer]);
 }
 
 /**

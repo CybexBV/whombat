@@ -210,13 +210,14 @@ export function HomeDashboardPage({
   return <Dashboard here={here} view={view} pageKey={pageKey} o={o} asStart={asStart} paged={paged} />;
 }
 
-function Dashboard({
+export function Dashboard({
   here,
   view,
   pageKey,
   o,
   asStart,
   paged,
+  preview = false,
 }: {
   here: HomeBoxHere;
   view: DashboardView;
@@ -225,6 +226,7 @@ function Dashboard({
   asStart: boolean;
   /** Each page is read on its own (Home API 2.15). */
   paged: boolean;
+  preview?: boolean;
 }) {
   const w = homeDashboardWords(o.locale);
   const api = useHomeApi();
@@ -278,7 +280,7 @@ function Dashboard({
     w,
     app: here.app,
     api,
-    act,
+    act: preview ? () => {} : act,
     press,
     link,
     homeLights,
