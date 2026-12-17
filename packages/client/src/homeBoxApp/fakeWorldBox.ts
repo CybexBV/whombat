@@ -16,6 +16,8 @@ import {
   AppFrame,
   askerRefusal,
   CLAIM_JOBS,
+  channelSetupRouteAllowed,
+  DeviceChannelsInput,
   type GivenRole,
   HOME_API,
   HOME_APP_PROLOGUE,
@@ -45,6 +47,7 @@ import {
   PAIR_LETTERS_LENGTH,
   PAIR_TRIES_BEFORE_WAIT,
   type PeerIdString,
+  PushSetupInput,
   pairWaitSeconds,
   readCall,
   type SceneRow,
@@ -72,6 +75,7 @@ import { deriveHomeJoinConfirmTags, joinHomeBoxOverPipe } from '../homeBox/v2/jo
 import type { HomeSealedPipe } from '../homeBox/v2/session';
 import { decodeBase64, encodeBase64 } from '../homeBox/v2/tunnel-pipe';
 import { fakeHomeBackups, fakeMaintenance, fakeRecoveryCheck } from './fakeBackups';
+import { createDemoChannelSetup } from './fakeChannelSetup';
 import { createFakeHomeDiscovery } from './fakeDiscovery';
 import { createFakeMoveAi } from './fakeMoveAi';
 import { createFakeMoveIn } from './fakeMoveIn';
@@ -226,14 +230,9 @@ export interface FakeWorldHomeBox {
   /**
    * A channel reached it: the letters (through a Whombat on its network, at its own address, or a made-up person's
    * phone), or a person's sealed app session. `from` says whose app: the app under test or a control's; `route` how it
-   * came (through a Whombat that links it, or its own address), which the session's welcome says.
+   * came (on the home network, through a Whombat, or at its own address), which the session's welcome says.
    */
-  accept(
-    channel: 'letters' | 'app',
-    stream: ByteStream,
-    from?: 'app' | 'other',
-    route?: Extract<HomeRoute, 'whombat' | 'own_link'>,
-  ): void;
+  accept(channel: 'letters' | 'app', stream: ByteStream, from?: 'app' | 'other', route?: HomeRoute): void;
   /** Whether it answers at its own address now: its own Link is on and it is in reach. */
   answers(): boolean;
   /** Its own Link goes on (Whombat's account service added its code): it answers at `FAKE_WORLD_HOME_HOST`. */
@@ -338,6 +337,9 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
       if (to(conn)) void sendApp(conn, { t: 'live', seq: conn.liveSeq++, message }).catch(() => {});
   };
   const roleOf = (person: string) => home.people.find((p) => p.person === person)?.role ?? null;
+  const setup = createDemoChannelSetup(iso, (message) =>
+    live((conn) => roleOf(conn.person) === 'owner' && channelSetupRouteAllowed(conn.route), message),
+  );
   /** Tells the open pages what to read again: everyone the people, the owner joins and invites, a person themselves. */
   const changed = (what: {
     people?: boolean;
@@ -867,6 +869,17 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
     const person = home.people.find((p) => p.person === who.person);
     if (!person) return { ok: false, error: { code: 'removed' } };
     switch (call) {
+      case 'devices.channels':
+      case 'push.setup':
+        if (!channelSetupRouteAllowed(who.route))
+          return { ok: false, error: { code: 'not_allowed', need: 'owner' } };
+        return {
+          ok: true,
+          output:
+            call === 'devices.channels'
+              ? setup.channels(DeviceChannelsInput.parse(input), person)
+              : setup.push(PushSetupInput.parse(input), person),
+        };
       case 'me':
         return { ok: true, output: me(who.way) };
       case 'me.rename':

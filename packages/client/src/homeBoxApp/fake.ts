@@ -8,8 +8,11 @@
 import { sha256Hex } from '@whombat/core/audit';
 import { type DevicePage, HOME_API as HOME_API_1 } from '@whombat/home-api';
 import {
+  channelSetupRouteAllowed,
+  DeviceChannelsInput,
   HOME_API,
   HOME_CALLS,
+  HOME_CHANNEL_SETUP_MINOR,
   HOME_MIGRATION_LEDGER_MINOR,
   HOME_MOVE_IN_MINOR,
   type HomeCallInput,
@@ -18,12 +21,14 @@ import {
   type HomeError,
   type HomeLiveMessage,
   type HomeRole,
+  homeAnswerOutput,
   type InviteRow,
   type JoinRow,
   type LinkedBox,
   type LinkJob,
   type OwnWayIn,
   type PersonRow,
+  PushSetupInput,
   TargetsPage,
   type You,
 } from '@whombat/home-api/v2';
@@ -48,6 +53,7 @@ import type { HomeAppSession, HomeLiveEvent, HomeSessionState } from '../homeBox
 import { HomeBoxV2Error } from '../homeBox/v2/whombat';
 import type { HomeConnection, HomeConnectionState } from './connection';
 import { fakeHomeBackups, fakeMaintenance, fakeRecoveryCheck } from './fakeBackups';
+import { createDemoChannelSetup } from './fakeChannelSetup';
 import { createFakeHomeDiscovery } from './fakeDiscovery';
 import { createFakeHousehold, type FakeHousehold, type FakeHouseholdScenario } from './fakeHousehold';
 import { createFakeMoveAi } from './fakeMoveAi';
@@ -110,6 +116,8 @@ export const FAKE_HOME_LETTERS = 'KXQMTR';
 export const FAKE_HOME_OWN_HOST = 'linden.whombat.app';
 
 export interface FakeHomeAppOptions {
+  /** More discoveries than will fit in each family's budget. */
+  manyPushCandidates?: boolean;
   /** Whose app this is. */
   as?: FakeHomePerson;
   now?: () => Date;
@@ -380,6 +388,7 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
     const event: HomeLiveEvent = { type: 'message', seq: seq++, message };
     for (const l of [...liveListeners]) l(event);
   };
+  const setup = createDemoChannelSetup(() => iso(now()), emit, options.manyPushCandidates);
   // The move is made after the made-up home, which already speaks while the move sets itself up.
   let moving: FakeMigration | null = null;
   let controlPaused = startPaused;
@@ -835,6 +844,11 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
     async call<N extends HomeCallName>(call: N, input: HomeCallInput<N>): Promise<HomeCallOutput<N>> {
       if (!reachable) refuse({ code: 'unreachable', since: iso(now()) });
       const spec = HOME_CALLS[call];
+      if (
+        (call === 'devices.channels' || call === 'push.setup') &&
+        reportedApi.minor < HOME_CHANNEL_SETUP_MINOR
+      )
+        refuse({ code: 'unknown_call', call });
       if (call === 'migration.ledger' && reportedApi.minor < HOME_MIGRATION_LEDGER_MINOR)
         refuse({ code: 'unknown_call', call });
       if (spec?.answeredBy !== 'home_box') refuse({ code: 'unknown_call', call });
@@ -846,6 +860,16 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
         spec as { needFor?: (i: unknown) => HomeRole }
       ).needFor;
       if (needFor) need(needFor(parsed.data));
+      if (call === 'devices.channels' || call === 'push.setup') {
+        const owner = people.find((p) => p.person === youPerson);
+        if (!owner) return refuse({ code: 'removed' });
+        if (!channelSetupRouteAllowed(route)) return refuse({ code: 'not_allowed', need: 'owner' });
+        const output =
+          call === 'devices.channels'
+            ? setup.channels(DeviceChannelsInput.parse(parsed.data), owner)
+            : setup.push(PushSetupInput.parse(parsed.data), owner);
+        return homeAnswerOutput(call, output) as HomeCallOutput<N>;
+      }
       const own = await answerPeople(call, (parsed.data ?? {}) as Record<string, unknown>);
       if (own !== undefined) return own as HomeCallOutput<N>;
       const helped = remoteHelp.answer(call, (parsed.data ?? {}) as Record<string, unknown>, {

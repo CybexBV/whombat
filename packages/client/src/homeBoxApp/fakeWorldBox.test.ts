@@ -4,8 +4,9 @@ import {
   HOME_LINK_CHUNK_BYTES,
   MigrationLedgerInput,
   type PeerIdString,
+  PushSetupInput,
 } from '@whombat/home-api/v2';
-import { LEDGER_EXAMPLES } from '@whombat/home-api/v2/examples';
+import { CHANNEL_EXAMPLES, LEDGER_EXAMPLES, PUSH_EXAMPLES } from '@whombat/home-api/v2/examples';
 import {
   fingerprint,
   generateIdentity,
@@ -63,7 +64,7 @@ function letters(box: FakeWorldHomeBox, from: 'app' | 'other' = 'app') {
 async function session(
   box: FakeWorldHomeBox,
   identity: Awaited<ReturnType<typeof generateIdentity>>,
-  route: 'whombat' | 'own_link' = 'whombat',
+  route: 'whombat' | 'own_link' | 'home_network' = 'whombat',
 ) {
   const [mine, theirs] = memoryByteStreamPair();
   box.accept('app', theirs, 'app', route);
@@ -353,6 +354,50 @@ describe('the fake world’s move from Home Assistant', () => {
     ).rejects.toMatchObject({ error: { code: 'unreachable' } });
     expect((await s.call('me', {})).ways).toHaveLength(2);
     await s.close();
+  });
+
+  it('keeps setup in direct owner sessions across reconnects and refuses even retries through a relay', async () => {
+    const { box } = await start('fresh');
+    const app = await generateIdentity();
+    await joinHomeBoxOverPipe({
+      pipe: letters(box),
+      appIdentity: app,
+      letters: FAKE_WORLD_HOME_LETTERS,
+      name: 'New owner',
+      joiner: { kind: 'browser', device: 'Firefox' },
+    });
+    box.linkOn();
+    const direct = await session(box, app, 'home_network');
+    const channels = 'devices.channels';
+    const setup = 'push.setup';
+    const choice = await direct.call(channels, CHANNEL_EXAMPLES.writerPreview.input);
+    if (choice.status !== 'preview') throw new Error(choice.status);
+    const writer = { ...CHANNEL_EXAMPLES.writerConfirm.input, confirm: choice.confirm };
+    expect(await direct.call(channels, writer)).toMatchObject({
+      status: 'saved',
+      again: false,
+      tie: { chosen: { by: 'New owner' } },
+    });
+    const add = await direct.call(setup, PushSetupInput.parse(PUSH_EXAMPLES.addPreview.input));
+    if (add.status !== 'preview' || !add.confirm) throw new Error(add.status);
+    const save = { action: 'confirm', confirm: add.confirm, request: 'request_add_1' } as const;
+    await direct.close();
+
+    const relay = await session(box, app);
+    const denied = { error: { code: 'not_allowed', need: 'owner' } };
+    await expect(relay.call(channels, { action: 'summary' })).rejects.toMatchObject(denied);
+    await expect(relay.call(setup, { action: 'summary' })).rejects.toMatchObject(denied);
+    await expect(relay.call(channels, writer)).rejects.toMatchObject(denied);
+    await expect(relay.call(setup, save)).rejects.toMatchObject(denied);
+    await relay.close();
+
+    const link = await session(box, app, 'own_link');
+    expect(await link.call(channels, writer)).toMatchObject({ status: 'saved', again: true });
+    expect(await link.call(setup, save)).toMatchObject({ status: 'saved', again: false });
+    await link.close();
+    const back = await session(box, app);
+    await expect(back.call(setup, save)).rejects.toMatchObject(denied);
+    await back.close();
   });
 
   it('checks the route of each sealed session before a ledger change or retry', async () => {
