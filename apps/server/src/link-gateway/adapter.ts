@@ -16,7 +16,8 @@ import {
   linkGatewayBackupFor,
 } from '@whombat/core';
 import type { Adapter, AdapterContext, AdapterTool } from '../connections/adapters/types';
-import { keepStoredTarget } from '../connections/http';
+import { ConnectionChangedError, keepTarget } from '../connections/call-target';
+import { currentRow } from '../connections/http';
 import {
   type CallOutput,
   ConnectionArgumentError,
@@ -51,7 +52,11 @@ export function linkGatewayLink(
 ): LinkGatewayLink {
   return {
     async control(op, body) {
-      await keepStoredTarget(services, row.id, target);
+      const current = await currentRow(services, row.id);
+      keepTarget(current, target, row.id);
+      // The pairing stays the same when the owner switches to Look only during a read.
+      if (op !== 'status' && (current?.access !== 'manage' || current.status === 'needs_reauth'))
+        throw new ConnectionChangedError(row.id);
       const secret = linkGatewaySecretOf(services, row);
       if (!secret) throw new ConnectionAuthError('This connection has no pairing code yet.');
       return linkGatewayFor(services).control(op, secret, body);

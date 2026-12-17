@@ -18,6 +18,7 @@ import {
 import { and, asc, eq, like } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { signingOnlyAs } from '../connections/bound-targets';
+import { ConnectionChangedError, callTarget } from '../connections/call-target';
 import { accounts, catalogConnections, changes, principals } from '../db/schema/index';
 import { listChanges } from '../home/changes';
 import { checkConnectionHealth } from '../home/health';
@@ -30,6 +31,7 @@ import { mcpClient } from '../test/mcp';
 import { accountOf, agentTokenFor, sessionFor } from '../test/tokens';
 import { askThingAction, runThingAction } from '../things/actions';
 import { readPoints } from '../things/points';
+import { linkGatewayLink } from './adapter';
 import { linkGatewayFor } from './service';
 import { exampleStatus, type FakeLinkGateway, startFakeLinkGateway } from './testing';
 
@@ -370,6 +372,9 @@ describe('a Link Gateway Pixel on USB', () => {
 
   it('ends full access and automatic recovery on Look only, retrying a refused change after restart', async () => {
     fake.adb = { ...checked, recovery: { enabled: true, state: 'watching', attempts: 0 } };
+    const [row] = await t.services.db.select().from(catalogConnections).where(eq(catalogConnections.id, id));
+    if (!row) throw new Error('Missing paired phone');
+    const pending = linkGatewayLink(t.services, row, callTarget(row));
     const mode = (access: 'read' | 'manage') =>
       rest(api.connections.update, { connectionId: id }, { access });
     const commands = () => fake.calls.filter((c) => c.op === 'adb').map((c) => c.body.action);
@@ -377,6 +382,11 @@ describe('a Link Gateway Pixel on USB', () => {
       expect((await mode('read')).status).toBe(200);
       expect(commands()).toEqual(['close', 'recovery_off']);
       await expect(press('adb_recovery_on')).rejects.toMatchObject({ code: 'forbidden' });
+      // A settings restore may have read the connection before the owner changed its access.
+      await expect(
+        pending.control('settings', { failover: { enabled: false, budget_mb: 512 } }),
+      ).rejects.toBeInstanceOf(ConnectionChangedError);
+      expect(ops()).not.toContain('settings');
       fake.calls.length = 0;
       // The daemon may have restarted with its earlier settings.
       fake.lease = null;
