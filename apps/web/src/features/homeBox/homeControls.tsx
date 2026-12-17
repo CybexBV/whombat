@@ -312,6 +312,10 @@ export function ControlSlider({ view }: { view: HomeSliderView }) {
 /** Minus and plus around a set point: each tap one step, within the range; the figure waits grey until reported. */
 export function ControlStepper({ view }: { view: HomeStepperView }) {
   const { act } = useHomeControls();
+  return <Stepper view={view} onStep={(by) => act.step(view.target, view.want ?? view.now, by)} />;
+}
+
+export function Stepper({ view, onStep }: { view: HomeStepperView; onStep: (by: -1 | 1) => void }) {
   const whyId = useId();
   const shown = view.want ?? view.now;
   const { min, max } = view.range;
@@ -330,7 +334,7 @@ export function ControlStepper({ view }: { view: HomeStepperView }) {
         type="button"
         aria-label={view.lowerLabel}
         disabled={view.disabled || shown <= min}
-        onClick={() => act.step(view.target, shown, -1)}
+        onClick={() => onStep(-1)}
       >
         −
       </button>
@@ -342,7 +346,7 @@ export function ControlStepper({ view }: { view: HomeStepperView }) {
         type="button"
         aria-label={view.raiseLabel}
         disabled={view.disabled || shown >= max}
-        onClick={() => act.step(view.target, shown, 1)}
+        onClick={() => onStep(1)}
       >
         +
       </button>
