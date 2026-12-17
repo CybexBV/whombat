@@ -51,7 +51,7 @@ import {
 import { dbWrite } from '../../db/writes';
 import { badRequest, conflict, notFound } from '../../lib/errors';
 import type { Services } from '../../services';
-import { financeArchive, financeDir, storeDocument } from '../archive';
+import { financeArchive, financeDir, storeDocuments } from '../archive';
 import type { FinanceUploadRow } from '../commands/documents';
 import { loggedError } from '../log';
 import { financeCommand, financeEnabled, financeError, publishFinanceChanged, staleError } from '../module';
@@ -60,7 +60,7 @@ import type { AccountantRead, AccountantZipEntry, AccountantZipReview } from './
 import { regroupAccountant } from './group';
 import { accountantReaders } from './readers';
 import { accountantBusinesses } from './rows';
-import { applyRead, newAccountantFile, readContext, unreadable } from './store';
+import { readContext, storeAccountantBatchFiles, unreadable } from './store';
 
 export type AccountantBatchRow = typeof financeAccountantBatches.$inferSelect;
 
@@ -400,7 +400,14 @@ export function manifestOf(
   // The reader refuses a ZIP with more files; this keeps the review inside what the apps read even so.
   entries.splice(FINANCE_ACCOUNTANT_ZIP_MAX_ENTRIES);
   const byFolder = new Map<string, AccountantBatchEntry[]>();
-  for (const e of entries) byFolder.set(e.folderKey, [...(byFolder.get(e.folderKey) ?? []), e]);
+  for (const e of entries) {
+    let list = byFolder.get(e.folderKey);
+    if (!list) {
+      list = [];
+      byFolder.set(e.folderKey, list);
+    }
+    list.push(e);
+  }
   const keys = [...byFolder.keys()].sort().slice(0, 200);
   const businessFolders = keys.filter((k) =>
     (byFolder.get(k) ?? []).some((e) => e.sha256 && !personalEntry(e)),
@@ -640,12 +647,17 @@ async function choose(
   }
   if (body.folders?.length) {
     const businesses = await accountantBusinesses(tx, burrowId);
+    const byFolder = new Map<string, AccountantBatchEntry[]>();
+    for (const e of entries) {
+      let list = byFolder.get(e.folderKey);
+      if (!list) {
+        list = [];
+        byFolder.set(e.folderKey, list);
+      }
+      list.push(e);
+    }
     for (const folder of folders)
-      folder.conflicts = conflictsIn(
-        entries.filter((e) => e.folderKey === folder.key),
-        folder.administrationId,
-        businesses,
-      );
+      folder.conflicts = conflictsIn(byFolder.get(folder.key) ?? [], folder.administrationId, businesses);
   }
   return { folders, entries };
 }
@@ -656,6 +668,8 @@ async function choose(
 
 /** Files one command stores: a restart loses at most one step's reading, and no transaction holds hundreds of files. */
 const STEP = 20;
+/** Raw byte budget per parallel staging chunk so peak memory stays bounded even when a ZIP holds multi-MB PDFs. */
+const STEP_BYTES = 16 * 1024 * 1024;
 
 interface StoredFile {
   path: string;
@@ -664,6 +678,14 @@ interface StoredFile {
   mediaType: string;
   adminId: string;
   read: AccountantRead;
+}
+
+interface PendingExtract {
+  path: string;
+  name: string;
+  bytes: Buffer;
+  adminId: string;
+  sha256: string;
 }
 
 /** Adds a ZIP's chosen files to their businesses (see the header), as Finance's signer, then ends the review. */
@@ -684,11 +706,64 @@ export async function addBatch(services: Services, burrowId: string, batchId: st
     const actorId = await financePrincipal.ensure(services, burrowId);
     const archive = financeArchive(services);
     const readers = accountantReaders();
-    let step: StoredFile[] = [];
+    let pending: PendingExtract[] = [];
+    let pendingBytes = 0;
+
     const flush = async () => {
-      if (step.length === 0) return;
-      const files = step;
-      step = [];
+      if (pending.length === 0) return;
+      const chunk = pending;
+      pending = [];
+      pendingBytes = 0;
+
+      // Stage the chunk in parallel so OS journal commits coalesce across files while keeping full fsync durability.
+      const stagedList = await Promise.all(
+        chunk.map(async (item) => {
+          try {
+            const staged = await archive.stage([item.bytes], item.name);
+            // The ZIP's file must be the one the owner reviewed.
+            if (staged.staged.sha256 !== item.sha256) {
+              await archive.discard(staged);
+              return null;
+            }
+            return { item, staged };
+          } catch (err) {
+            services.log.warn(
+              { err: loggedError(err), batchId },
+              'finance: a file of an accountant’s ZIP not kept',
+            );
+            return null;
+          }
+        }),
+      );
+
+      const files: StoredFile[] = [];
+      for (const entry of stagedList) {
+        if (!entry) continue;
+        const { item, staged } = entry;
+        let read: AccountantRead;
+        try {
+          read = await readers.readFile({
+            name: item.name,
+            bytes: item.bytes,
+            mediaType: staged.mediaType,
+          });
+        } catch (err) {
+          services.log.warn(
+            { err: loggedError(err), batchId },
+            'finance: an accountant’s file could not be read',
+          );
+          read = unreadable();
+        }
+        files.push({
+          path: item.path,
+          name: item.name,
+          staged: { token: staged.staged.token, size: staged.staged.size, sha256: staged.staged.sha256 },
+          mediaType: staged.mediaType,
+          adminId: item.adminId,
+          read,
+        });
+      }
+      if (files.length === 0) return;
       try {
         await services.pipeline.commit(
           financeAccountantBatchStore,
@@ -697,49 +772,26 @@ export async function addBatch(services: Services, burrowId: string, batchId: st
         );
       } finally {
         // Bytes stored are in the archive now; bytes not stored are dropped.
-        for (const f of files)
-          await archive.discard({ staged: f.staged, mediaType: f.mediaType, name: f.name });
+        await Promise.all(
+          files.map((f) => archive.discard({ staged: f.staged, mediaType: f.mediaType, name: f.name })),
+        );
       }
     };
+
     if (plan.size > 0)
       for await (const file of readers.zipFiles(batchPath(services, batchId), new Set(plan.keys()))) {
         const planned = plan.get(file.path);
         if (!planned) continue;
         const name = file.path.split('/').pop() ?? file.path;
-        let staged: Awaited<ReturnType<typeof archive.stage>>;
-        try {
-          staged = await archive.stage([file.bytes], name);
-        } catch (err) {
-          services.log.warn(
-            { err: loggedError(err), batchId },
-            'finance: a file of an accountant’s ZIP not kept',
-          );
-          continue;
-        }
-        // The ZIP's file must be the one the owner reviewed.
-        if (staged.staged.sha256 !== planned.sha256) {
-          await archive.discard(staged);
-          continue;
-        }
-        let read: AccountantRead;
-        try {
-          read = await readers.readFile({ name, bytes: file.bytes, mediaType: staged.mediaType });
-        } catch (err) {
-          services.log.warn(
-            { err: loggedError(err), batchId },
-            'finance: an accountant’s file could not be read',
-          );
-          read = unreadable();
-        }
-        step.push({
+        pending.push({
           path: file.path,
           name,
-          staged: { token: staged.staged.token, size: staged.staged.size, sha256: staged.staged.sha256 },
-          mediaType: staged.mediaType,
+          bytes: file.bytes,
           adminId: planned.adminId,
-          read,
+          sha256: planned.sha256,
         });
-        if (step.length >= STEP) await flush();
+        pendingBytes += file.bytes.length;
+        if (pending.length >= STEP || pendingBytes >= STEP_BYTES) await flush();
       }
     await flush();
     await services.pipeline.commit(financeAccountantBatchFinish, { batchId }, { burrowId, actorId });
@@ -765,22 +817,33 @@ export const financeAccountantBatchStore = financeCommand({
       )
       .for('update');
     if (row?.status !== 'adding') return { stored: 0 };
+    if (input.files.length === 0) return { stored: 0 };
     const box = await readContext(tx, ctx.burrow.id);
-    let stored = 0;
-    for (const f of input.files) {
-      const { document } = await storeDocumentOf(tx, ctx, f, row.id);
-      const file = await newAccountantFile(tx, ctx, {
-        documentId: document.id,
+    const docs = await storeDocuments(
+      tx,
+      ctx,
+      input.files.map((f) => ({
+        staged: { staged: f.staged, mediaType: f.mediaType, name: f.name },
+        source: {
+          kind: 'upload' as const,
+          ref: { batchId: row.id, path: f.path, purpose: 'accountant', administrationId: f.adminId },
+        },
+      })),
+    );
+    const stored = await storeAccountantBatchFiles(
+      tx,
+      ctx,
+      input.files.map((f, i) => ({
+        documentId: (docs[i] as { document: { id: string } }).document.id,
         name: f.name,
         adminId: f.adminId,
         batchId: row.id,
         path: f.path,
         addedBy: input.addedBy,
-      });
-      if (!file) continue;
-      await applyRead(tx, ctx, file, f.read, f.adminId, box);
-      stored++;
-    }
+        read: f.read,
+      })),
+      box,
+    );
     await tx
       .update(financeAccountantBatches)
       .set({ added: row.added + stored, updatedAt: ctx.now })
@@ -788,15 +851,6 @@ export const financeAccountantBatchStore = financeCommand({
     return { stored };
   },
 });
-
-async function storeDocumentOf(tx: Tx, ctx: ApplyContext, f: StoredFile, batchId: string) {
-  return storeDocument(
-    tx,
-    ctx,
-    { staged: f.staged, mediaType: f.mediaType, name: f.name },
-    { kind: 'upload', ref: { batchId, path: f.path, purpose: 'accountant', administrationId: f.adminId } },
-  );
-}
 
 export const financeAccountantBatchFinish = financeCommand({
   name: 'finance_accountant_batch_finish',
