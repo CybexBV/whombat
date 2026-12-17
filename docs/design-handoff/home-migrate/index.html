@@ -490,11 +490,6 @@
   .app[data-phone] .sheet { grid-template-columns: minmax(0, 1fr); }
   .app[data-phone] .sheet > .cap { padding: 12px 16px 0; }
   .app[data-phone] .sheet > .padx { padding: 10px 16px 12px; }
-  .joined { display: grid; justify-items: start; gap: 8px; max-width: 460px; padding: 20px 22px; border: 1px solid var(--line); border-radius: 16px; background: var(--sf); }
-  .joined .tick { width: 36px; height: 36px; border-radius: 50%; background: var(--ok-bg); color: var(--ok-text); display: grid; place-items: center; }
-  .joined b { font-size: 17px; }
-  .joined p { margin: 0; font-size: 14px; color: var(--ink2); line-height: 1.5; }
-  .joined .acts { margin: 6px 0 0 auto; }
 </style>
 </head>
 <body>
@@ -872,10 +867,6 @@ const W = {
   'x.rowDone': ['Done on 14 December: Home runs your home', 'Klaar op 14 december: Thuis regelt je huis'],
   'x.rowDoneNote': ['8 automations and 2 scenes still run in Home Assistant. Remove Home Assistant yourself once you don’t need it.', 'In Home Assistant draaien nog 8 automatiseringen en 2 scènes. Haal Home Assistant zelf weg als je het niet meer nodig hebt.'],
   'x.rowOld': ['{home} updates itself first.', '{home} werkt zich eerst bij.'],
-  'x.joinedOwner': ['You’re the owner of {home}.', 'Je bent de eigenaar van {home}.'],
-  'x.joinedFind': ['You find it in the name menu, under Your homes.', 'Je vindt het in het naammenu, onder Je huizen.'],
-  'x.joinedHa': ['{whombat} reaches a Home Assistant. Open {home} to bring your home in from it.', '{whombat} bereikt een Home Assistant. Open {home} om je huis daaruit binnen te halen.'],
-  'x.openHome': ['Open {home}', '{home} openen'],
 
   // An older Home box.
   'old.h1': ['{home} updates first', '{home} werkt zich eerst bij'],
@@ -1495,7 +1486,6 @@ function states() {
       line(D('Done', 'Klaar'), D('The row stays: it opens Home runs it, with Hand back', 'De rij blijft: hij opent Thuis regelt het, met Teruggeven'), migRow('done')),
       line(D('An older Home box', 'Een oudere Home-box'), D('Below Home API 2.23; no card on Rooms', 'Onder Home API 2.23; geen kaart op Ruimtes'), migRow('old')),
     ].join(''))}
-    ${sec(D('Right after joining', 'Meteen na het meedoen'), `<div class="sheet first"><div class="cap"><b>${D('Joined, as the owner', 'Meegedaan, als eigenaar')}</b>${D('Add a box’s last screen (../home-box/), with one line more', 'Het laatste scherm van Een box toevoegen (../home-box/), met één regel erbij')}</div><div class="padx"><div class="joined"><span class="tick">${icon('check', 18)}</span><b>${t('x.joinedOwner')}</b><p>${t('x.joinedFind')}</p><p>${t('x.joinedHa')}</p><div class="acts"><button class="btn">${t('close')}</button><button class="btn pri">${t('x.openHome', { home: HOME })}</button></div></div></div></div>`)}
     ${sec(D('A member on a move page', 'Een lid op een pagina van de verhuizing'), line(D('Through a link', 'Via een link'), '', pad(`<p class="lead" style="margin:0">${t('member')}</p>`), true))}
     </div></div>`;
 }
