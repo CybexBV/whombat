@@ -16,6 +16,7 @@ import {
   type JsonObject,
 } from '@whombat/core';
 import {
+  accountantCorporateTax,
   accountantDividend,
   accountantIsFiling,
   accountantIsPrint,
@@ -343,7 +344,9 @@ async function applySuggestion(
   switch (finding.suggestion) {
     case 'use_reference_vat': {
       if (!group.periodKey) throw badRequest('This finding has nothing to apply.');
-      const { boxes } = accountantVatBoxes(group);
+      // Only figures in the books' currency: one in another currency never goes into its figures.
+      const { boxes } = accountantVatBoxes(group, admin.baseCurrency);
+      if (boxes.size === 0) throw badRequest('This finding has nothing to apply.');
       // The accountant's return becomes the figures Reports compares with: it replaces what was typed for the period.
       await financeOwnWork(
         financeSetReferenceVat,
@@ -393,7 +396,7 @@ async function applySuggestion(
       return;
     }
     case 'save_dividend_answer': {
-      const { amount, day } = accountantDividend(group);
+      const { amount, day } = accountantDividend(group, admin.baseCurrency);
       if (amount === null || amount < 0 || !day) throw badRequest('This finding has nothing to apply.');
       const fiscalYear = fiscalYearOf(day, admin.fiscalYearStartMonth);
       const [row] = await tx
@@ -418,14 +421,16 @@ async function applySuggestion(
       return;
     }
     case 'add_tax_assessment': {
-      if (finding.fiscalYear === null || finding.theirs === null || finding.theirs < 0)
+      // The return's own tax, read again in the books' currency: a tax in another currency is never recorded.
+      const tax = accountantCorporateTax(group, admin.baseCurrency);
+      if (finding.fiscalYear === null || tax === null || tax < 0 || tax !== finding.theirs)
         throw badRequest('This finding has nothing to apply.');
       const { from, to } = fiscalYearRange(finding.fiscalYear, admin.fiscalYearStartMonth);
       await financeOwnWork(
         financeTaxAssessmentSet,
         tx,
         ctx,
-        { administrationId: admin.id, kind: 'vpb', from, to, amount: finding.theirs },
+        { administrationId: admin.id, kind: 'vpb', from, to, amount: tax },
         finance,
       );
       return;

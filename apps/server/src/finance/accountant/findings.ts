@@ -437,7 +437,7 @@ export async function accountantFindingsForAdmins(
       let dividendFy: number | null = null;
       if (g.topic === 'vat') {
         // A return or correction known only from its print is compared too.
-        const { main, correction } = accountantVatBoxes(group);
+        const { main, correction } = accountantVatBoxes(group, admin.baseCurrency);
         const hasFiling = Boolean(main || correction);
         if (
           hasFiling &&
@@ -478,7 +478,7 @@ export async function accountantFindingsForAdmins(
         }
       } else if (g.topic === 'dividend_tax') {
         const main = group.files.find((f) => f.id === group.mainFileId);
-        const { amount, day } = accountantDividend(group);
+        const { amount, day } = accountantDividend(group, admin.baseCurrency);
         dividendFy = day ? fiscalYearOf(day, admin.fiscalYearStartMonth) : g.fiscalYear;
         // A year that ended before the books start has no checklist to answer in, as corporate tax isn't compared then.
         if (
