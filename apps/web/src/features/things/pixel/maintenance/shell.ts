@@ -7,6 +7,7 @@
 
 import type { Adb, AdbBanner, AdbSync } from '@yume-chan/adb';
 import type { ReadableStream } from '@yume-chan/stream-extra';
+import { closeProcess, withAdbHandle } from '../adbHandle';
 import { isPixelTransportError, type PixelAdbSession, type PixelAdbSessionState } from '../transport';
 import { isPixelMaintenanceError, PixelMaintenanceError } from './errors';
 
@@ -331,76 +332,43 @@ export async function runBoundedCommand(
   try {
     const shellProtocol = session.adb.subprocess.shellProtocol;
     if (shellProtocol) {
-      const proc = await shellProtocol.spawn([command], scoped.controller.signal);
-      let overflowed = false;
-      const killProc = () => {
-        void boundedAwait(() => proc.kill());
-      };
-
-      const onAbort = () => {
-        killProc();
-      };
-      scoped.controller.signal.addEventListener('abort', onAbort, { once: true });
-
-      try {
-        const writeStdin = async () => {
-          if (options.stdinText === undefined) return;
-          const writer = proc.stdin.getWriter();
-          try {
-            await writer.write(new TextEncoder().encode(options.stdinText));
-            await writer.close();
-          } finally {
+      return await withAdbHandle(
+        scoped.controller.signal,
+        () => shellProtocol.spawn([command]),
+        closeProcess,
+        async (proc) => {
+          const writeStdin = async () => {
+            if (options.stdinText === undefined) return;
+            const writer = proc.stdin.getWriter();
             try {
-              writer.releaseLock();
-            } catch {
-              // Ignore release after close/abort.
+              await writer.write(new TextEncoder().encode(options.stdinText));
+              scoped.controller.signal.throwIfAborted();
+              await writer.close();
+            } finally {
+              try {
+                writer.releaseLock();
+              } catch {
+                // Ignore release after close/abort.
+              }
             }
-          }
-        };
+          };
 
-        const [stdoutRes, stderrRes, exitResult] = await Promise.all([
-          readStreamBounded(proc.stdout, maxStdoutBytes, scoped.controller.signal, () => {
-            overflowed = true;
-            killProc();
-          }),
-          drainStderrBounded(proc.stderr, maxStderrBytes, scoped.controller.signal),
-          Promise.all([
-            writeStdin().catch((err) => {
-              if (!scoped.controller.signal.aborted && !overflowed) {
-                throw err;
-              }
+          const [stdoutRes, stderrRes, exitResult] = await Promise.all([
+            readStreamBounded(proc.stdout, maxStdoutBytes, scoped.controller.signal, () => {
+              scoped.controller.abort(new PixelMaintenanceError('output_limit_exceeded'));
             }),
-            proc.exited.catch((err) => {
-              if (scoped.controller.signal.aborted || overflowed) {
-                return null;
-              }
-              throw err;
-            }),
-          ]),
-        ]);
-
-        if (overflowed || stdoutRes.overflowed) {
-          throw new PixelMaintenanceError('output_limit_exceeded');
-        }
-        if (scoped.timedOut()) {
-          throw new PixelMaintenanceError('timeout');
-        }
-        if (scoped.controller.signal.aborted) {
-          throw new PixelMaintenanceError('aborted');
-        }
-
-        const exitCode = typeof exitResult[1] === 'number' ? exitResult[1] : null;
-        return {
-          stdout: decoder.decode(stdoutRes.bytes),
-          exitCode,
-          stderrPermissionDenied: stderrRes.permissionDenied,
-        };
-      } finally {
-        scoped.controller.signal.removeEventListener('abort', onAbort);
-        if (scoped.controller.signal.aborted || overflowed) {
-          await boundedAwait(() => proc.kill());
-        }
-      }
+            drainStderrBounded(proc.stderr, maxStderrBytes, scoped.controller.signal),
+            proc.exited,
+            writeStdin(),
+          ]);
+          const exitCode = typeof exitResult === 'number' ? exitResult : null;
+          return {
+            stdout: decoder.decode(stdoutRes.bytes),
+            exitCode,
+            stderrPermissionDenied: stderrRes.permissionDenied,
+          };
+        },
+      );
     }
 
     // Fallback to noneProtocol only when no stdinText is needed.
@@ -408,49 +376,25 @@ export async function runBoundedCommand(
       throw new PixelMaintenanceError('protocol_error');
     }
 
-    const proc = await session.adb.subprocess.noneProtocol.spawn([command], scoped.controller.signal);
-    let overflowed = false;
-    const killProc = () => {
-      void boundedAwait(() => proc.kill());
-    };
-    const onAbort = () => {
-      killProc();
-    };
-    scoped.controller.signal.addEventListener('abort', onAbort, { once: true });
+    return await withAdbHandle(
+      scoped.controller.signal,
+      () => session.adb.subprocess.noneProtocol.spawn([command]),
+      closeProcess,
+      async (proc) => {
+        const [outRes] = await Promise.all([
+          readStreamBounded(proc.output, maxStdoutBytes, scoped.controller.signal, () => {
+            scoped.controller.abort(new PixelMaintenanceError('output_limit_exceeded'));
+          }),
+          proc.exited,
+        ]);
 
-    try {
-      const [outRes] = await Promise.all([
-        readStreamBounded(proc.output, maxStdoutBytes, scoped.controller.signal, () => {
-          overflowed = true;
-          killProc();
-        }),
-        proc.exited.catch((err) => {
-          if (scoped.controller.signal.aborted || overflowed) return;
-          throw err;
-        }),
-      ]);
-
-      if (overflowed || outRes.overflowed) {
-        throw new PixelMaintenanceError('output_limit_exceeded');
-      }
-      if (scoped.timedOut()) {
-        throw new PixelMaintenanceError('timeout');
-      }
-      if (scoped.controller.signal.aborted) {
-        throw new PixelMaintenanceError('aborted');
-      }
-
-      return {
-        stdout: decoder.decode(outRes.bytes),
-        exitCode: 0,
-        stderrPermissionDenied: false,
-      };
-    } finally {
-      scoped.controller.signal.removeEventListener('abort', onAbort);
-      if (scoped.controller.signal.aborted || overflowed) {
-        await boundedAwait(() => proc.kill());
-      }
-    }
+        return {
+          stdout: decoder.decode(outRes.bytes),
+          exitCode: 0,
+          stderrPermissionDenied: false,
+        };
+      },
+    );
   } catch (err) {
     if (isPixelMaintenanceError(err)) throw err;
     if (scoped.timedOut()) throw new PixelMaintenanceError('timeout', { cause: err });
@@ -476,53 +420,20 @@ export async function withScopedSync<T>(
 
   const effectiveTimeoutMs = computeEffectiveTimeoutMs(session, timeoutMs);
   const scoped = createScopedAbort(signal, effectiveTimeoutMs);
-  let sync: AdbSync | null = null;
-  let disposed = false;
-
-  const disposeSync = async () => {
-    if (disposed || !sync) return;
-    disposed = true;
-    const handle = sync;
-    await boundedAwait(() => handle.dispose());
-  };
-
-  const onAbort = () => {
-    void disposeSync();
-  };
-  scoped.controller.signal.addEventListener('abort', onAbort, { once: true });
-
   try {
-    sync = await Promise.race([
-      session.adb.sync(),
-      new Promise<never>((_resolve, reject) => {
-        if (scoped.controller.signal.aborted) {
-          reject(new PixelMaintenanceError(scoped.timedOut() ? 'timeout' : 'aborted'));
-          return;
-        }
-        scoped.controller.signal.addEventListener(
-          'abort',
-          () => reject(new PixelMaintenanceError(scoped.timedOut() ? 'timeout' : 'aborted')),
-          { once: true },
-        );
-      }),
-    ]);
-
-    if (scoped.controller.signal.aborted) {
-      await disposeSync();
-      throw new PixelMaintenanceError(scoped.timedOut() ? 'timeout' : 'aborted');
-    }
-
-    return await fn(sync, scoped.controller.signal);
+    return await withAdbHandle(
+      scoped.controller.signal,
+      () => session.adb.sync(),
+      (sync) => sync.dispose(),
+      (sync) => fn(sync, scoped.controller.signal),
+    );
   } catch (err) {
-    await disposeSync();
     if (isPixelMaintenanceError(err)) throw err;
     if (scoped.timedOut()) throw new PixelMaintenanceError('timeout', { cause: err });
     if (scoped.controller.signal.aborted) throw new PixelMaintenanceError('aborted', { cause: err });
     assertSessionReady(session);
     throw mapUnknownError(err);
   } finally {
-    scoped.controller.signal.removeEventListener('abort', onAbort);
-    await disposeSync();
     scoped.dispose();
   }
 }

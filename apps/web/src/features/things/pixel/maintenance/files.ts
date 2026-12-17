@@ -804,6 +804,7 @@ export async function uploadPixelFile(
         throw new PixelMaintenanceError('file_already_exists');
       }
 
+      if (scopedSignal.aborted) throw scopedAbortError(scopedSignal);
       tempCreated = true;
       const uploadStream = createChunkedUploadStream(payload, scopedSignal, (transferredBytes) => {
         options.onProgress?.({ phase: 'transferring', transferredBytes, totalBytes });

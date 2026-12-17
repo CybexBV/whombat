@@ -6,6 +6,7 @@
  */
 
 import type { Adb } from '@yume-chan/adb';
+import { closeProcess, withAdbHandle } from '../adbHandle';
 import { equalBytes, throwIfAborted, u64 } from './bytes';
 import { fail, isPixelApkError, PixelApkError } from './errors';
 import { GATEWAY_PACKAGE_SHA256, packageDigest } from './inspect';
@@ -104,30 +105,26 @@ export function adbApkShell(adb: Adb): PixelApkShell {
       const onAbort = () => stop('aborted');
       options.signal.addEventListener('abort', onAbort, { once: true });
       const timer = setTimeout(() => stop('timeout'), options.timeoutMs);
-      let kill: (() => void) | null = null;
-      controller.signal.addEventListener('abort', () => kill?.(), { once: true });
       try {
-        // One argument: adbd hands the script to sh -c unchanged.
-        const spawning = shell.spawn([command], controller.signal);
-        spawning.catch(() => {});
-        const process = await Promise.race([spawning, stopped]);
-        kill = () => void Promise.resolve(process.kill()).catch(() => {});
-        if (controller.signal.aborted) kill();
-        const overflow = () => stop('device_output_invalid');
-        // Every promise left behind by a stop has a handler, so nothing surfaces as an unhandled rejection.
-        const stdout = readCapped(process.stdout, options.maxStdoutBytes, overflow).catch(() => null);
-        const stderr = readCapped(process.stderr, MAX_STDERR_BYTES, overflow).catch(() => null);
-        const exited = process.exited;
-        exited.catch(() => {});
-        const work = (async () => {
-          if (options.stdin) await writeStdin(process.stdin, options, stop, stopped);
-          return Promise.all([stdout, stderr, exited]);
-        })();
-        work.catch(() => {});
-        const [out, , exitCode] = await Promise.race([work, stopped]);
-        if (reason) fail(reason);
-        if (out === null) fail('device_output_invalid');
-        return { exitCode, stdout: out };
+        return await withAdbHandle(
+          controller.signal,
+          () => shell.spawn([command]),
+          closeProcess,
+          async (process) => {
+            const overflow = () => stop('device_output_invalid');
+            const [out, , exitCode] = await Promise.all([
+              readCapped(process.stdout, options.maxStdoutBytes, overflow).catch(() => null),
+              readCapped(process.stderr, MAX_STDERR_BYTES, overflow).catch(() => null),
+              process.exited,
+              options.stdin
+                ? writeStdin(process.stdin, options, stop, stopped, controller.signal)
+                : undefined,
+            ]);
+            if (reason) fail(reason);
+            if (out === null) fail('device_output_invalid');
+            return { exitCode, stdout: out };
+          },
+        );
       } catch (error) {
         if (reason) fail(reason);
         if (isPixelApkError(error)) throw error;
@@ -135,7 +132,6 @@ export function adbApkShell(adb: Adb): PixelApkShell {
       } finally {
         clearTimeout(timer);
         options.signal.removeEventListener('abort', onAbort);
-        // Never leave a process behind, whatever path got here.
         controller.abort();
       }
     },
@@ -147,6 +143,7 @@ async function writeStdin(
   options: ShellRunOptions,
   stop: (why: 'timeout') => void,
   stopped: Promise<never>,
+  signal: AbortSignal,
 ): Promise<void> {
   const bytes = options.stdin as Uint8Array;
   const writer = stdin.getWriter();
@@ -155,6 +152,7 @@ async function writeStdin(
       const chunk = bytes.slice(offset, Math.min(offset + STDIN_CHUNK_BYTES, bytes.length));
       const stall = setTimeout(() => stop('timeout'), options.stallMs ?? 30_000);
       try {
+        signal.throwIfAborted();
         await Promise.race([writer.write(chunk), stopped]);
       } finally {
         clearTimeout(stall);
