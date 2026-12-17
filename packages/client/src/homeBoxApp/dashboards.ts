@@ -840,7 +840,9 @@ export function dashSections(input: DashPageInput): DashSectionView[] {
           }
           const link = c.page && pages.has(c.page) ? c.page : null;
           if (c.kind === 'lights_on') {
-            const n = input.homeLights?.on ?? view.lights.filter((l) => l.on).length;
+            const n =
+              input.homeLights?.on ??
+              view.lights.filter((l) => l.on && !isMoveDashboardValue(l.value)).length;
             const of = input.homeLights?.of ?? null;
             const rooms = input.homeLights?.rooms;
             const figure = formatHomeNumber(n, 0, o.locale);

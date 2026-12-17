@@ -515,6 +515,12 @@ describe('a dashboard in Home’s own look (HOM-287)', () => {
       (x) => x.kind === 'lights',
     );
     expect(lights?.kind === 'lights' && lights.lights.map((l) => l.key)).not.toContain(moved);
+    // Nor counts it in the Lights on tile when the overview's count isn't there.
+    const home = dashPage(v, 'home');
+    if (!home) throw new Error('no home page');
+    const band = dashSections({ view: v, page: home, homeLights: null, o }).find((x) => x.kind === 'chips');
+    const on = DASHBOARD_WHOLE_VIEW.lights.filter((l) => l.on).length;
+    expect(band?.kind === 'chips' && band.tiles[0]?.figure).toBe(String(on));
   });
 });
 
