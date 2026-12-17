@@ -261,13 +261,25 @@ const LAYOUT_ICONS = { familiar: LayoutDashboard, improve: Sparkle, fresh: Star 
  * explicit yes, and what is copied. `onNext` goes on to the rest of the move; `improve` when Home's AI is to look at
  * the dashboards next.
  */
-export function MoveInStarts({ ctx, onNext }: { ctx: Ctx; onNext: (improve: boolean) => void }) {
+export function MoveInStarts({
+  ctx,
+  onNext,
+  restart = false,
+}: {
+  ctx: Ctx;
+  onNext: (improve: boolean) => void;
+  restart?: boolean;
+}) {
   const { here, o, w } = ctx;
   const { t } = useWebI18n();
   const toast = useToast();
   const mw = useMemo(() => homeMoveInWords(o.locale), [o.locale]);
   const id = useId();
-  const { ha, mine, choices, choose, plan, run, copying, names } = useHomeMoveInStarts(here.app);
+  const { ha, mine, choices, choose, plan, run, copying, names } = useHomeMoveInStarts(
+    here.app,
+    true,
+    restart,
+  );
   const view = plan ? homeMoveInStartsView(plan, choices, o) : null;
   if (run.data && plan)
     return <StartsDone ctx={ctx} result={run.data} names={names} improve={plan.ai} onNext={onNext} />;

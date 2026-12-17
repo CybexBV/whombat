@@ -58,6 +58,7 @@ import {
   useHomeMigrationSet,
   useHomeMoveAi,
   useHomeMoveAiProposals,
+  useHomeMoveRestart,
   useHomeReviewCheck,
 } from '@whombat/client/home-box-app/react';
 import { type ReactNode, useMemo, useState } from 'react';
@@ -104,12 +105,21 @@ import { MoveInLinks, MoveInShadowScreen, StartsScreen } from './MigrateFamiliar
 import { ShadowScreen, TakeOverScreen } from './MigrateRun';
 import { SortStep } from './MigrateSort';
 import { StatusScreen } from './MigrateStatus';
-import { FootNote, Kicker, type MoveCtx, MoveFrame, RowGlyph, StepFrame, StepHead } from './migrateFrame';
+import {
+  FootNote,
+  Kicker,
+  type MoveCtx,
+  MoveFrame,
+  MoveTitle,
+  RowGlyph,
+  StepFrame,
+  StepHead,
+} from './migrateFrame';
 import { MoveChip, SplitText, useMayMigrate, useMigrateWhombats } from './migrateParts';
 import { Choices, Face, SelectField } from './parts';
 
 /** A page of the familiar move-in over where the move stands (Home API 2.22): the start screens, or what still needs Home Assistant. */
-export type MoveInShow = 'starts' | 'status';
+export type MoveInShow = 'starts' | 'status' | 'restart';
 
 export function HomeBoxMigratePage({
   back,
@@ -223,6 +233,8 @@ function Migrate({
         {migration.isError ? <ErrorLine text={homeMigrateProblemText(migration.error, o)} /> : null}
       </MoveFrame>
     );
+  if (moveIn && show === 'restart' && data.state !== 'not_started')
+    return <Restart key={here.box} ctx={ctx} migration={data} done={() => onShow(null)} />;
   const screen = homeMigrateScreen(data);
   const showTakeOver =
     screen === 'take_over' || (takeOver && homeMigrateCanPreviewTakeOver(screen, data.takeOver, moveIn));
@@ -740,7 +752,17 @@ const GUESS_ICONS: Record<'room' | 'floor' | 'merge' | 'sensor' | 'note', Lucide
   note: Info,
 };
 
-function RoomsStep({ ctx, onSort, links }: { ctx: MoveCtx; onSort: () => void; links?: ReactNode }) {
+function RoomsStep({
+  ctx,
+  onSort,
+  links,
+  onDone,
+}: {
+  ctx: MoveCtx;
+  onSort: () => void;
+  links?: ReactNode;
+  onDone?: () => void;
+}) {
   const { here, o, w } = ctx;
   const theme = useTheme();
   const ai = useHomeMoveAi(here.app, !!ctx.sort);
@@ -801,7 +823,9 @@ function RoomsStep({ ctx, onSort, links }: { ctx: MoveCtx; onSort: () => void; l
             size="lg"
             busy={set.isPending}
             onPress={
-              ctx.returnToStatus ?? (() => set.mutate({ do: 'step', step: 'choose' }, { onError: fail }))
+              onDone ??
+              ctx.returnToStatus ??
+              (() => set.mutate({ do: 'step', step: 'choose' }, { onError: fail }))
             }
           />
         </>
@@ -1276,4 +1300,83 @@ function ChooseStep({
       {links ?? null}
     </StepFrame>
   );
+}
+
+function Restart({ ctx, migration, done }: { ctx: MoveCtx; migration: Migration; done: () => void }) {
+  const theme = useTheme();
+  const flow = useHomeMoveRestart(ctx.here.app, migration, done, (e) =>
+    toasts.show(homeMigrateProblemText(e, ctx.o)),
+  );
+  const mw = homeMoveInWords(ctx.o.locale);
+  const words = mw.restart;
+  const sort = (improve = false) => (ctx.sort ? flow.sort(improve) : flow.rooms());
+  switch (flow.page) {
+    case 'confirm':
+      return (
+        <MoveFrame
+          ctx={ctx}
+          onBack={ctx.leave}
+          testID="home-migrate-restart-confirm"
+          foot={
+            <>
+              <Button label={words.confirm} size="lg" busy={flow.pending} onPress={flow.begin} />
+              <Button
+                label={words.cancel}
+                size="lg"
+                variant="secondary"
+                disabled={flow.pending}
+                onPress={ctx.leave}
+              />
+            </>
+          }
+        >
+          <Kicker w={ctx.w} />
+          <MoveTitle title={words.title} lead={words.body} />
+          <HomeCard>
+            <View style={{ padding: 16, gap: 8 }}>
+              <Text size={15} weight={600} lh={1.4}>
+                {flow.canPick ? words.pick : words.locked}
+              </Text>
+              <Text size={14} color={theme.colors.ink2} lh={1.5}>
+                {words.note}
+              </Text>
+            </View>
+          </HomeCard>
+        </MoveFrame>
+      );
+    case 'pick':
+      return <PickStep ctx={ctx} m={migration} onPicked={flow.picked} />;
+    case 'bring':
+      return (
+        <BringInSourcesStep
+          ctx={{ ...ctx, stepBackLabel: flow.canPick ? ctx.w.steps.home_assistant : words.title }}
+          m={migration}
+          restart={{ back: flow.back }}
+          onBroughtIn={flow.brought}
+        />
+      );
+    case 'starts':
+      return (
+        <StartsScreen
+          ctx={ctx}
+          restart
+          backLabel={ctx.w.steps.bring_in}
+          onBack={flow.bring}
+          onReview={() => sort()}
+          onImprove={() => sort(true)}
+        />
+      );
+    case 'sort':
+      return (
+        <SortStep
+          ctx={{ ...ctx, stepBackLabel: mw.starts.title }}
+          m={migration}
+          onBack={flow.starts}
+          onNext={flow.rooms}
+          {...(flow.improve && { parts: ['dashboards'] as const })}
+        />
+      );
+    case 'rooms':
+      return <RoomsStep ctx={ctx} onSort={() => flow.sort()} onDone={flow.finish} />;
+  }
 }

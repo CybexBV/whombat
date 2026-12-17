@@ -172,6 +172,36 @@ test.skip(
 );
 
 for (const theme of THEMES) {
+  test(`restart onboarding from Settings during Shadow (${theme})`, async ({ page, context }) => {
+    const mock = await context.newPage();
+    await openMock(mock, MIGRATE_MOCK, 'bringin', theme);
+    await openMove(page, `${HOME}/settings`, theme, 'shadow');
+    const restart = page.locator('[data-home-migrate-restart]');
+    await restart.click();
+    await expect(page.locator('[data-home-migrate-restart-confirm]')).toBeVisible();
+    await page.locator('[data-home-restart-cancel]').click();
+    await expect(page.locator('[data-home-migrate-row="shadow"]')).toBeVisible();
+    await restart.click();
+    await page.locator('[data-home-restart-begin]').waitFor();
+    await settle(page);
+    await compare(mock, page, [['Restart', '.wz-foot .btn.lg.pri', '[data-home-restart-begin]', PRIMARY]]);
+    await shot(page, `restart-${theme}`);
+    await page.locator('[data-home-restart-begin]').click();
+    const next = page.locator('[data-home-migrate-continue]').filter({ visible: true });
+    await expect(page.locator('[data-home-migrate-step="home_assistant"]')).toBeVisible();
+    await next.click();
+    await expect(page.locator('[data-home-move-in="starts"]')).toHaveCount(0);
+    await page.locator('[data-home-migrate-step="bring_in"] [data-home-migrate-continue]').click();
+    await page.locator('[data-home-move-in-copies]').waitFor();
+    await next.click();
+    await page.locator('[data-home-move-in-familiar]').waitFor();
+    await next.click();
+    await page.locator('[data-home-move-ai-skip]').click();
+    await expect(page.locator('[data-home-migrate-step="rooms"]')).toBeVisible();
+    await next.click();
+    await expect(page.locator(PAUSED)).toBeVisible();
+  });
+
   test(`the start screen after Bring in (${theme})`, async ({ page, context }) => {
     const mock = await context.newPage();
     const rooms = await context.newPage();

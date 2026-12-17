@@ -9,6 +9,7 @@ import {
   homeMigrateSettingsRow,
   homeMigrateWords,
   homeMoveInSpoken,
+  homeMoveInWords,
 } from '@whombat/client/home-box-app';
 import { useHomeAssistantConnection, useHomeMigration } from '@whombat/client/home-box-app/react';
 import { type ReactNode, useMemo } from 'react';
@@ -98,7 +99,7 @@ export function HomeMigrateSettingsRows({
     scoreless,
   });
   const started = migration.data.state !== 'not_started';
-  const open = (extra: { take?: true; pick?: true }) =>
+  const open = (extra: { take?: true; pick?: true; show?: 'restart' }) =>
     navigation.navigate('HomeBoxMigrate', { box: here.box, back, ...extra });
   const rows = (
     <>
@@ -156,6 +157,12 @@ export function HomeMigrateSettingsRows({
           <Text size={12.5} lh={1.4} color={theme.colors.mut}>
             {row.note}
           </Text>
+        ) : null}
+        {started && scoreless ? (
+          <HomeSmallButton
+            label={homeMoveInWords(rawLocale).restart.label}
+            onPress={() => open({ show: 'restart' })}
+          />
         ) : null}
       </SettingsRow>
       <SettingsRow

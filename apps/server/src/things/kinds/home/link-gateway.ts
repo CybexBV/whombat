@@ -2,9 +2,8 @@
  * The Link Gateway Pixel's page (docs/decisions/link-gateway.md), in slots: what can be changed on the Pixel live
  * beside how it is now (calls and texts, battery, signal, the backup internet), the backup's use this week, the Pixel
  * itself as the machine card, then the backup with this month's use and the last outage, and the mobile network, calls
- * and battery in detail. One read is one `status` call to the box's USB phone service; every button is one of the
- * Pixel's fixed actions or the backup's two settings, sent as this connection and only while Whombat holds its lease.
- * Nothing here reaches the phone any other way, and nothing on the page is the phone's own text.
+ * and battery in detail. The owner can also check and start Link Gateway or connect a computer over USB. These controls
+ * rely on the box's lease and stay available even when Link Gateway can't answer.
  */
 import type {
   LinkGatewayFailover,
@@ -43,6 +42,7 @@ import {
   SWITCH_KEYS,
   SWITCH_LABELS,
 } from './link-gateway-actions';
+import { ADB_ACTIONS, adbOwner, adbPanels, OWNER_ONLY } from './link-gateway-adb';
 import { blockOf, NOT_NOW, phoneButton, STALE_S } from './link-gateway-buttons';
 import {
   BATTERY_LOW_PCT,
@@ -661,6 +661,7 @@ export function linkGatewayView(
   who: ButtonCtx,
   now: Date,
   week: TrendPanel | null = null,
+  owner = false,
 ): KindView {
   const r = s.phone.report ?? null;
   // A standby reading is only meaningful with a current report from the paired phone.
@@ -672,6 +673,7 @@ export function linkGatewayView(
     }
   }
   const notices = linkGatewayNotices(s, who);
+  const adb = owner ? adbPanels(s, who) : [];
   // The head speaks for what Whombat watches from the start: a line of a check that starts off (roaming, the helper)
   // stays in Worth a look once the person turned it on, and the page's head says it then.
   const { status, reason } = statusOf(notices.filter((n) => !n.check || STARTS_ON.has(n.check)));
@@ -690,7 +692,7 @@ export function linkGatewayView(
     tabs: [],
     actions: [],
     buttons,
-    refreshS: PAGE_REFRESH_S,
+    refreshS: adb.length && s.adb?.session !== 'closed' ? 5 : PAGE_REFRESH_S,
     suggestions: SUGGESTIONS,
   };
   if (!r) {
@@ -701,6 +703,7 @@ export function linkGatewayView(
         inventory: nowPanel(s, null),
         more: [
           { kind: 'text', id: 'setup', place: 'main', title: 'Check the Pixel', body: SETUP_CHECK_TEXT },
+          ...adb,
           backupPanel(s.failover, null),
         ],
       }),
@@ -720,7 +723,7 @@ export function linkGatewayView(
     live: controlsPanel(s, r, who),
     inventory: nowPanel(s, r),
     trend: week,
-    more: [backupPanel(s.failover, r), mobilePanel(r), callsPanel(r), batteryPanel(r)],
+    more: [...adb, backupPanel(s.failover, r), mobilePanel(r), callsPanel(r), batteryPanel(r)],
     machine: pixelLines(s, r),
   });
   return {
@@ -803,18 +806,22 @@ function glanceKpis(view: KindView): ThingPageKpi[] {
 export const LINK_GATEWAY_KIND: KindModule = {
   checks: LINK_GATEWAY_CHECKS,
   asksFirst: 'restarts, repairs and the backup internet ask first',
-  actions: LINK_GATEWAY_PRESS_ACTIONS,
+  actions: { ...LINK_GATEWAY_PRESS_ACTIONS, ...ADB_ACTIONS },
   settings: BACKUP_SETTINGS,
-  describe: describeAction,
+  describe: async (ctx, action, input) =>
+    Object.hasOwn(ADB_ACTIONS, action)
+      ? { title: 'USB debugging', lines: [], refused: OWNER_ONLY }
+      : describeAction(ctx, action, input),
   prefetch: (services, row) => pageRead(services, row),
-  page: async ({ services, row, now, timeZone }) => {
+  page: async ({ services, row, now, timeZone, viewer }) => {
     const [read, points] = await Promise.all([
       pageRead(services, row),
       readPoints(services.db, row.id, [BACKUP_POINT], now, 8 * DAY_MS).catch(() => null),
     ]);
     if (!read.ok) return { ...linkGatewayUnreadView(unreadOf(read.error)), refreshing: read.refreshing };
     const week = points ? backupWeek(points.get(BACKUP_POINT) ?? [], now, timeZone) : null;
-    return { ...linkGatewayView(read.value, { row }, now, week), refreshing: read.refreshing };
+    const owner = !!read.value.adb && (await adbOwner(services, viewer));
+    return { ...linkGatewayView(read.value, { row }, now, week, owner), refreshing: read.refreshing };
   },
   seen: async (services, row, now) => {
     // Fresh for the health pass, and shared with an open page.

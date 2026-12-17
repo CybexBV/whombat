@@ -1,0 +1,163 @@
+#!/usr/bin/env python3
+"""Run adb on the owner's computer over one authorized Look and fix channel."""
+
+import argparse
+import contextlib
+import os
+from pathlib import Path
+import selectors
+import shutil
+import signal
+import socket
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+
+
+def run(argv, timeout=8):
+    return subprocess.run(argv, capture_output=True, timeout=timeout, check=False)
+
+
+def stop(process):
+    if process.poll() is None:
+        process.terminate()
+        try:
+            process.wait(timeout=3)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait()
+
+
+def close_remote(remote):
+    # EOF lets the remote helper release USB before the support channel exits.
+    with contextlib.suppress(OSError):
+        remote.stdin.close()
+    try:
+        remote.wait(timeout=3)
+    except subprocess.TimeoutExpired:
+        stop(remote)
+
+
+def ready(remote):
+    # The remote command confirms the socket and phone before adb can
+    # start. Never interpret support output as a command or a device ID.
+    deadline = time.monotonic() + 20
+    with selectors.DefaultSelector() as selector:
+        selector.register(remote.stderr, selectors.EVENT_READ)
+        while selector.select(max(0, deadline - time.monotonic())):
+            line = remote.stderr.readline(1024)
+            if not line:
+                break
+            if line.strip() == b"Whombat USB ready":
+                return
+            sys.stderr.buffer.write(line)
+    raise RuntimeError("Check remote help, the Pixel cable and the open session in Link Gateway.")
+
+
+def pump(source, dest, finished):
+    try:
+        while data := source.read(65536):
+            while data:
+                n = dest.write(data)
+                if not n:
+                    return
+                data = data[n:]
+            dest.flush()
+    except (OSError, ValueError):
+        pass
+    finally:
+        finished.set()
+
+
+def shutdown(conn):
+    with contextlib.suppress(OSError):
+        conn.shutdown(socket.SHUT_RDWR)
+
+
+def connect(server, remote, resources, finished):
+    # Only the local adb daemon needs a TCP destination. Stop listening
+    # after its single connection. No TCP listener exists on the box.
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        endpoint = "127.0.0.1:%d" % listener.getsockname()[1]
+        listener.listen(1)
+        listener.settimeout(8)
+        client = subprocess.Popen(server + ["connect", endpoint], stdout=subprocess.DEVNULL)
+        resources.callback(stop, client)
+        conn, _ = listener.accept()
+        resources.callback(conn.close)
+        resources.callback(shutdown, conn)
+    reader = resources.enter_context(conn.makefile("rb", buffering=0))
+    writer = resources.enter_context(conn.makefile("wb", buffering=0))
+    for source, dest in [(reader, remote.stdin), (remote.stdout, writer)]:
+        threading.Thread(target=pump, args=(source, dest, finished), daemon=True).start()
+    client.wait(timeout=20)
+    device = server + ["-s", endpoint]
+    if client.returncode or run(device + ["get-state"]).stdout.strip() != b"device":
+        raise RuntimeError("Android has not authorized this computer. Check the approval on the Pixel.")
+    devices = run(server + ["devices", "-l"]).stdout.splitlines()
+    if not any(row.split()[:2] == [endpoint.encode(), b"device"] and
+               b"model:Pixel_9_Pro_XL" in row.split() for row in devices):
+        raise RuntimeError("Could not verify the connected Pixel.")
+    return device
+
+
+def session(support, adb, target, args):
+    with contextlib.ExitStack() as resources:
+        directory = resources.enter_context(tempfile.TemporaryDirectory(prefix="wb-adb-"))
+        server = [adb, "-L", "localfilesystem:" + directory + "/server"]
+        # Do not stop or reuse the user's normal adb server or claim a
+        # different Android device attached directly to this computer.
+        if run(server + ["--one-device", "whombat-remote-only", "start-server"]).returncode:
+            raise RuntimeError("Could not start a private Android platform-tools server.")
+        resources.callback(run, server + ["kill-server"])
+        remote = subprocess.Popen(
+            [support, target, "shell", "--", "/run/current-system/sw/bin/whombat-adb-session"],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=0,
+        )
+        resources.callback(close_remote, remote)
+        ready(remote)
+        finished = threading.Event()
+        device = connect(server, remote, resources, finished)
+        cmd = subprocess.Popen(device + args)
+        resources.callback(stop, cmd)
+        while cmd.poll() is None:
+            if finished.wait(0.2):
+                try:
+                    return cmd.wait(timeout=1)
+                except subprocess.TimeoutExpired:
+                    raise RuntimeError("The Pixel session closed.") from None
+        return cmd.returncode
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__,
+        usage="%(prog)s TARGET -- COMMAND [ARG ...]",
+        epilog="Open a computer session on the Link Gateway dashboard first. Example command: shell")
+    parser.add_argument("target", help="Whombat with Look and fix enabled")
+    parser.add_argument("command", nargs=argparse.REMAINDER, help="adb device command, e.g. shell")
+    args = parser.parse_args()
+    if not args.command or args.command[0].startswith("-"):
+        parser.error("Supply an adb device command.")
+    support = shutil.which("support")
+    if not support:
+        ops = run(["git", "-C", str(Path(__file__).resolve().parent), "config", "whombat.ops"])
+        if ops.returncode == 0:
+            support = str(Path(os.fsdecode(ops.stdout.strip())) / "bin/support")
+    adb = shutil.which("adb") or str(Path.home() / "Android/Sdk/platform-tools/adb")
+    if not support or not os.access(support, os.X_OK) or not os.access(adb, os.X_OK):
+        parser.error("Install Android platform-tools and the Whombat remote help client.")
+    os.umask(0o077)
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
+    return session(support, adb, args.target, args.command)
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except KeyboardInterrupt:
+        sys.exit(130)
+    except (RuntimeError, OSError, subprocess.TimeoutExpired) as exc:
+        sys.exit(str(exc))

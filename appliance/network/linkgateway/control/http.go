@@ -23,7 +23,7 @@ func (h handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// The raw target excludes aliases, escaped paths, queries and redirects.
 	path := r.RequestURI
 	switch path {
-	case provision, renew, forget, status, action, settings:
+	case provision, renew, forget, status, action, settings, adb:
 	default:
 		fail(w, failure{Code: "not_found"})
 		return
@@ -57,6 +57,9 @@ func (h handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	timeout := 8 * time.Second
+	if path == adb {
+		timeout = 10 * time.Second
+	}
 	if path == renew || path == settings || (path == forget && !req.unpair) {
 		timeout = 2 * time.Second
 	}
@@ -94,6 +97,9 @@ func (h handler) call(ctx context.Context, path string, r request) (reply, error
 	case action:
 		result, err := h.ops.Action(ctx, r.secret, r.action)
 		return actionReply{result}, err
+	case adb:
+		a, err := h.ops.ADB(ctx, r.secret, r.debug)
+		return adbReply{a}, err
 	case settings:
 		f, err := h.ops.Settings(ctx, r.secret, r.settings)
 		return settingsReply{f}, err

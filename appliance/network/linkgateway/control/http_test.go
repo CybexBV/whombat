@@ -70,6 +70,10 @@ func (f *fake) Action(ctx context.Context, s peer.Secret, a peer.Action) (peer.A
 	return peer.ActionResult{Outcome: peer.OutcomeBusyCall}, f.record(ctx, action, request{secret: s, action: a})
 }
 
+func (f *fake) ADB(ctx context.Context, s peer.Secret, operation string) (ADBStatus, error) {
+	return ADBStatus{State: "off", Session: "closed"}, f.record(ctx, adb, request{secret: s, debug: operation})
+}
+
 func (f *fake) Settings(ctx context.Context, s peer.Secret, cfg FailoverSettings) (Failover, error) {
 	return standby(), f.record(ctx, settings, request{secret: s, settings: cfg})
 }
@@ -91,6 +95,7 @@ func TestDispatch(t *testing.T) {
 		{forget, onlyCode, request{}, 2},
 		{forget, prefix + `,"unpair":true}`, request{unpair: true}, 8},
 		{status, onlyCode, request{}, 8},
+		{adb, prefix + `,"action":"open"}`, request{debug: "open"}, 10},
 		{action, prefix + `,"action":{"action":"switches","silent":false,"reduce_wakes":true}}`, request{action: peer.Action{Action: "switches", Silent: new(false), ReduceWakes: new(true)}}, 8},
 		{settings, prefix + `,"failover":{"enabled":false,"budget_mb":null}}`, request{}, 2},
 		{settings, prefix + `,"failover":{"enabled":true,"budget_mb":1.0}}`, request{settings: FailoverSettings{Enabled: true, BudgetMB: new(1)}}, 2},

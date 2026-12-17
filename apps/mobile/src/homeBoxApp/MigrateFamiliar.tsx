@@ -67,7 +67,9 @@ export function StartsScreen({
   onBack,
   onReview,
   onImprove,
+  restart = false,
 }: {
+  restart?: boolean;
   ctx: MoveCtx;
   backLabel: string;
   onBack: () => void;
@@ -80,7 +82,7 @@ export function StartsScreen({
   const theme = useTheme();
   const { t, tp } = useMobileT();
   const mw = homeMoveInWords(o.locale);
-  const starts = useHomeMoveInStarts(here.app);
+  const starts = useHomeMoveInStarts(here.app, true, restart);
   const [picking, setPicking] = useState(false);
   const { plan, choices, choose, run } = starts;
   const view = plan ? homeMoveInStartsView(plan, choices, o) : null;

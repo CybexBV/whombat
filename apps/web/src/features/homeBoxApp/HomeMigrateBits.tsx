@@ -7,12 +7,18 @@ import type { HomeViewOptions } from '@whombat/client/home-box';
 import {
   type HomeMigrateFlowStep,
   type HomeMigrateWords,
+  homeMigratePrevStep,
+  homeMigrateProblemText,
   homeMigrateStepsView,
+  homeMoveInWords,
+  type MigrationStep,
 } from '@whombat/client/home-box-app';
-import { Check, TriangleAlert } from 'lucide-react';
+import { useHomeMigrationSet, type useHomeMoveRestart } from '@whombat/client/home-box-app/react';
+import { Check, ChevronLeft, TriangleAlert } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
+import { useToast } from '../../components/Toast';
 import type { HomeBoxHere } from './context';
 import m from './HomeMigrate.module.css';
 
@@ -120,5 +126,145 @@ function Stepper({ ctx, v }: { ctx: Ctx; v: ReturnType<typeof homeMigrateStepsVi
         </div>
       </div>
     </>
+  );
+}
+
+/** The foot of a step: Back, a note, Later and the step's own button; on a phone the button first. */
+export function WizFoot({
+  ctx,
+  step,
+  primary,
+  note,
+  busy = false,
+  disabled = false,
+  onBack,
+}: {
+  ctx: Ctx;
+  step: MigrationStep;
+  primary: { label: string; onClick: () => void } | null;
+  note?: string | null;
+  busy?: boolean;
+  disabled?: boolean;
+  /** Back goes elsewhere than the Home box's step before: Rooms and devices back to Sort it out. */
+  onBack?: () => void;
+}) {
+  const set = useHomeMigrationSet(ctx.here.app);
+  const toast = useToast();
+  const prev = homeMigratePrevStep(step);
+  const back = onBack
+    ? onBack
+    : prev
+      ? () =>
+          set.mutate(
+            { do: 'step', step: prev },
+            { onError: (e) => toast.show(homeMigrateProblemText(e, ctx.o)) },
+          )
+      : null;
+  const backBtn = (wide: boolean) =>
+    back ? (
+      <button
+        type="button"
+        className={cx(m.btn, wide ? m.lg : m.ghost)}
+        onClick={back}
+        disabled={set.isPending}
+        data-home-migrate-back=""
+      >
+        <Icon icon={ChevronLeft} size={16} />
+        {ctx.w.back}
+      </button>
+    ) : null;
+  const laterBtn = (wide: boolean) => (
+    <button
+      type="button"
+      className={cx(m.btn, m.ghost, wide && m.lg)}
+      onClick={ctx.later}
+      title={ctx.w.laterNote}
+      data-home-migrate-later=""
+    >
+      {ctx.w.later}
+    </button>
+  );
+  return (
+    <div className={m.foot}>
+      <span className={m.footWide}>{backBtn(true)}</span>
+      {note ? <span className={m.footNote}>{note}</span> : null}
+      <span className={cx(m.spacer, m.footWide)} />
+      <span className={m.footWide}>{laterBtn(true)}</span>
+      {primary ? (
+        <button
+          type="button"
+          className={cx(m.btn, m.lg, m.pri)}
+          onClick={primary.onClick}
+          disabled={busy || disabled}
+          aria-busy={busy || undefined}
+          data-home-migrate-continue=""
+        >
+          {primary.label}
+        </button>
+      ) : null}
+      <div className={m.frow}>
+        {backBtn(false)}
+        <span className={m.spacer} />
+        {laterBtn(false)}
+      </div>
+    </div>
+  );
+}
+
+export function Frame({ children, wide = false }: { children: ReactNode; wide?: boolean }) {
+  return (
+    <div className={m.scroll}>
+      <div className={cx(m.page, wide && m.wide)} data-home-migrate-page="">
+        {children}
+      </div>
+    </div>
+  );
+}
+
+export function RestartConfirm({
+  ctx,
+  flow,
+  cancel,
+}: {
+  ctx: Ctx;
+  flow: ReturnType<typeof useHomeMoveRestart>;
+  cancel: () => void;
+}) {
+  const words = homeMoveInWords(ctx.o.locale).restart;
+  return (
+    <div data-home-migrate-restart-confirm="">
+      <p className={m.kick}>
+        <HaMark size={14} />
+        {ctx.w.kick}
+      </p>
+      <h1 className={m.title}>{words.title}</h1>
+      <p className={m.lead}>{words.body}</p>
+      <div className={m.body}>
+        <section className={cx(m.card, m.notice)}>
+          <strong>{flow.canPick ? words.pick : words.locked}</strong>
+          <p className={m.sub}>{words.note}</p>
+        </section>
+        <div className={m.acts}>
+          <button
+            type="button"
+            className={cx(m.btn, m.lg)}
+            disabled={flow.pending}
+            onClick={cancel}
+            data-home-restart-cancel=""
+          >
+            {words.cancel}
+          </button>
+          <button
+            type="button"
+            className={cx(m.btn, m.lg, m.pri)}
+            disabled={flow.pending}
+            onClick={flow.begin}
+            data-home-restart-begin=""
+          >
+            {words.confirm}
+          </button>
+        </div>
+      </div>
+    </div>
   );
 }

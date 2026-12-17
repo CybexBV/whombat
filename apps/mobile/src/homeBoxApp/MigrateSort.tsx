@@ -142,7 +142,7 @@ function Frame({
   return (
     <MoveFrame
       ctx={ctx}
-      backLabel={ctx.after ?? ctx.w.steps.bring_in}
+      backLabel={ctx.stepBackLabel ?? ctx.after ?? ctx.w.steps.bring_in}
       onBack={onBack}
       later
       foot={foot}

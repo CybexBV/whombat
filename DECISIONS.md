@@ -171,7 +171,7 @@ decision gets a row in the section it belongs to.
 | C-16 | **Secrets come from mode-600 files** (`<NAME>_FILE`) or the unit's systemd credentials. (`managed-runtime.md`) |
 | BP-F01, BP-F07, BP-F20 | **Runtime bundles are reproducible and signed** (`SHA256SUMS.sig`); migrations run under one advisory lock. (`bp-distribution.md`) |
 | ISG-01…04 | The installer's checksum shows a whole download; it is signed once the release key exists. (`installer-signature.md`) |
-| LGW-01…LGW-04 | Link Gateway lets the box manage a paired phone over USB and use its mobile data as an optional backup for the box alone. (`link-gateway.md`) |
+| LGW-01…LGW-05 | Link Gateway manages one paired phone over USB, with optional mobile backup for the box and separate owner-only debugging. (`link-gateway.md`) |
 | NM-01…NM-21 | A Whombat moves to Wi-Fi without losing its servers. (`network-move.md`, `network-move-server.md`, `docs/app/decisions/network-move-app.md`) |
 | FIN-* | Finance keeps the owner's books, off until turned on: owner only, the assistant in their own turns and on their card, a journal the database guards, no figures in events. (`finance.md`) |
 | FIN-2184…FIN-2192 | Mail stored without its own date gets it from the mailboxes it was read from; nothing asks or books meanwhile, a later copy's date never counts, and drafts follow the day found. (`finance.md`) |

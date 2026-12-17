@@ -305,7 +305,7 @@ A phone sharing Wi-Fi stays in standby with readiness `checking`.
 user. Only the server uses it (Dusty reaches it only through the server's tools, keys and approvals).
 
 Every call is `POST /v1/<op>` with a JSON body of at most 4096 bytes, and **every body carries `secret`**: the
-pairing code's normal form, 32 lowercase hex characters. The daemon keeps a secret only in memory, in a lease, and
+pairing code's normal form, 32 lowercase hex characters. The daemon keeps the pairing secret only in memory, in a lease, and
 never writes it, logs it or returns it. Replies are JSON, at most 65536 bytes. Request bodies are decoded strictly
 (unknown fields are `400 bad_request`).
 
@@ -316,6 +316,7 @@ never writes it, logs it or returns it. Replies are JSON, at most 65536 bytes. R
 | `forget` | `secret`, `unpair`? | `{"lease": {"state": "none"}, "unpair": "done" \| "unreachable" \| "refused" \| "skipped"}` | No |
 | `status` | `secret` | `Status` | **Yes** |
 | `action` | `secret`, `action` | `{"result": {"outcome": …, "id"?}}` | No |
+| `adb` | `secret`, `action` (one word, §3.6) | `{"adb": Adb}` | No |
 | `settings` | `secret`, `failover` | `{"failover": Failover}` | No |
 
 `status` never changes anything: it may read a fresh report from the Pixel, nothing else. It is what Dusty's looks
@@ -385,7 +386,7 @@ connection removed in Whombat, or a server that stopped, stops the Pixel managem
   it expires). With `unpair: true` it first asks the Pixel to forget the pairing with the given secret: `done`,
   `unreachable`, `refused` (the Pixel said `not_enabled`, `unknown_key` or `bad_box`), or `skipped` when not asked.
 - A call whose `secret` isn't the lease's sees no lease: `status` shows `lease.state: none` and `phone.state:
-  no_lease`; `renew`, `settings` and `action` are `409 no_lease`.
+  no_lease`; `renew`, `settings`, `adb` and `action` are `409 no_lease`.
 
 ### 3.4 Errors
 
@@ -397,7 +398,7 @@ connection removed in Whombat, or a server that stopped, stops the Pixel managem
 | 404 | `not_found` | Another path. |
 | 405 | `method_not_allowed` | Not `POST`. |
 | 413 | `too_large` | Body over 4096 bytes. |
-| 409 | `no_lease` | `renew`, `settings` or `action` without an active lease for this secret. |
+| 409 | `no_lease` | `renew`, `settings`, `adb` or `action` without an active lease for this secret. |
 | 409 | `not_enabled` | `action`: the Pixel has *Whombat over USB* off. |
 | 409 | `wrong_key` | `action`: the Pixel said `unknown_key` or `bad_box`. |
 | 429 | `slow_down` | `action`: the Pixel asked to slow down. |
@@ -409,6 +410,35 @@ connection removed in Whombat, or a server that stopped, stops the Pixel managem
 The server waits 2 s for `renew`, `forget` without `unpair`, and `settings`; 8 s for `provision`, `status`,
 `action` and `forget` with `unpair`. The daemon reads a fresh report for `status` when its last one is over 15 s
 old, and every 30 s while a lease is active; it never runs more than one exchange per call.
+
+### 3.6 Owner-only USB debugging
+
+The server waits 12 seconds for `adb`. It accepts a single fixed action. No other arguments are allowed.
+An active lease is required. `status` may include the same `adb` snapshot for that lease. Reading it
+never contacts Android over ADB. Ordinary Gateway pairing and mobile backup work without debugging.
+
+| Action | Effect |
+|---|---|
+| `enable` | With a fresh authenticated report, create a local RSA host key for that pairing and remember a hash of the attached phone’s USB serial. |
+| `check` | Ask Android to authorize that key if needed, then check Gateway and the modems. |
+| `start` | Check again and open Gateway with its launcher intent if installed, stopped and idle. |
+| `disable` | Cancel access and remove the local key. Forgetting the connection also removes its key. |
+| `open` | Allow one root connection on `/run/whombat-link-gateway/adb.sock` for 60 seconds. The computer uses its own Android authorization. |
+| `close` | Cancel waiting or connected access immediately. |
+
+`Adb` contains `enabled`, `state` (off, unknown, absent, unauthorized, ready, busy or unavailable),
+`session` (closed, waiting or connected) and `remaining_s` (0–600). The optional `fingerprint` is Android’s
+display of the local public key. Optional `version`, `running` and `idle` come from the last check for
+at most a minute. A missing fact is unknown. A launch may return `result` of started, already_running,
+not_idle, not_installed, blocked or unconfirmed. Only observation of the service confirms a start.
+
+The worker accepts a root connection on a private Unix socket, sends the 64-byte lowercase hex device
+hash, then relays Android USB frames. The daemon checks the hash against the phone previously seen on
+the authenticated USB network. The hash selects the device. Android authorization remains mandatory.
+For a full session the daemon acknowledges the local helper with byte 1 and relays the computer’s frames.
+It never uses its own key in that stream. The window closes on first connection. The session ends within
+ten minutes or at the current lease deadline. It also ends on disconnection, a reported busy line,
+pairing refusal, forget, daemon shutdown or activation of mobile backup.
 
 ## 4. Names to rely on
 
@@ -454,7 +484,7 @@ old, and every 30 s while a lease is active; it never runs more than one exchang
 | 128 bits, no check digit. | Enough against guessing; a typo shows as `unknown_key` without contacting anything but the Pixel. |
 | A challenge from the Pixel and a nonce from the daemon in every key. | Replay and nonce reuse need both sides to repeat; no counters to keep across restarts, no clock. |
 | AES-GCM boxes over plain HTTP, no TLS. | Two parties and one shared secret: TLS would add certificates to pin and nothing the boxes don't give. |
-| The daemon holds the secret only in a lease the server renews. | The box keeps no key of its own on disk, and removing the connection stops the management at once. |
+| The daemon holds the secret only in a lease the server renews. | Removing the connection stops management. The optional Android host key is separate and cannot authenticate Gateway requests. |
 | Every action is idle-only and runs after the answer. | A call is never cut, and a slow action never holds the socket; the next report says how it went. |
 | Failover settings are the daemon's own and persisted. | The backup must work while the server or Dusty is down. |
 | The Pixel answers in the version the request names. | One fixed vocabulary per version: a reply is valid or it isn't. |

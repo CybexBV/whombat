@@ -15,6 +15,7 @@ const (
 	forget    = "/v1/forget"
 	status    = "/v1/status"
 	action    = "/v1/action"
+	adb       = "/v1/adb"
 	settings  = "/v1/settings"
 )
 
@@ -23,6 +24,7 @@ type request struct {
 	ttl      time.Duration
 	unpair   bool
 	action   peer.Action
+	debug    string
 	settings FailoverSettings
 }
 
@@ -102,6 +104,14 @@ func decodeRequest(path string, body []byte) (request, bool) {
 		}
 	case status:
 		// Only the secret.
+	case adb:
+		req.debug, _ = obj["action"].(string)
+		switch req.debug {
+		case "enable", "disable", "check", "start", "open", "close":
+		default:
+			return req, false
+		}
+		delete(obj, "action")
 	case action:
 		fields, _ := obj["action"].(object)
 		req.action, ok = decodeAction(fields)

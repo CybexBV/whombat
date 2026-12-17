@@ -257,6 +257,11 @@ the combined installer with `--keep-guests`.
   which, and the owner can still take it over anyway from the automation's page.
   Nothing is ever deleted in Home Assistant. Later keeps the person's place.
 
+- To rerun setup on Home 2.22 or later, owners and admins open the Home box’s Settings and choose
+  **Restart onboarding from scratch** under the move from Home Assistant. Confirm to go through the steps
+  again. This keeps devices, routines, dashboards and control in place. During or after takeover the existing
+  connection stays selected. Saving another import turns off temporary light control through Home Assistant.
+  Copying a dashboard again creates a separate copy and keeps any chosen start.
 - From Home 2.22 the person can add the configuration folder over SSH to the live import. This can recover
   settings such as each person's usual start page. If the two sources don't match, check the selected server
   or continue with just the live connection. Never ask anyone to paste a key or token into chat.

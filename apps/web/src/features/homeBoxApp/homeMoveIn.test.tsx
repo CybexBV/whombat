@@ -117,6 +117,38 @@ const enabled = async (selector: string) =>
 
 const checked = (selector: string) => (document.querySelector(selector) as HTMLInputElement | null)?.checked;
 
+describe('restarting the move', () => {
+  it.each(['choose', 'shadow'] as const)(
+    'starts with the connection from %s after confirmation',
+    async (stage) => {
+      const user = userEvent.setup();
+      migrate('admin', stage, '/?restart=true');
+      expect((await found('[data-home-migrate-restart-confirm]')).textContent).toContain(MW.restart.pick);
+      expect(readCalls().has('import.preview')).toBe(false);
+      await user.click(await enabled('[data-home-restart-begin]'));
+      await found('[data-home-migrate-step="home_assistant"]');
+      await user.click(await enabled('[data-home-migrate-continue]'));
+      await found('[data-home-migrate-step="bring_in"]');
+      await user.click(await enabled('[data-home-migrate-continue]'));
+      await found('[data-home-move-in="starts"]');
+    },
+  );
+  it.each(['taking_over', 'done'] as const)('keeps the existing connection during %s', async (stage) => {
+    const user = userEvent.setup();
+    migrate('owner', stage, '/?restart=true');
+    expect((await found('[data-home-migrate-restart-confirm]')).textContent).toContain(MW.restart.locked);
+    await user.click(await enabled('[data-home-restart-begin]'));
+    await found('[data-home-migrate-step="bring_in"]');
+    await user.click(await enabled('[data-home-migrate-back]'));
+    await found('[data-home-migrate-restart-confirm]');
+  });
+  it('keeps the restart link private to people allowed to set up Home', async () => {
+    migrate('member', 'shadow', '/?restart=true');
+    await found('[data-home-migrate="not-yours"]');
+    expect(document.querySelector('[data-home-restart-begin]')).toBeNull();
+  });
+});
+
 describe('the start screens', () => {
   it('recommends the owner’s own start, copies it for them alone and shows it before the rest of the move', async () => {
     const user = userEvent.setup();
@@ -384,6 +416,9 @@ describe('the move on Home and in Settings', () => {
       </InHomeBox>,
     );
     await found('[data-home-box-row="migrate"] [data-home-migrate-row="shadow"]');
+    const restart = await found('[data-home-migrate-restart]');
+    expect(restart.textContent).toBe(MW.restart.label);
+    expect(restart.getAttribute('href')).toContain('restart=true');
     expect(document.querySelector('[data-home-box-row="migrate"] b')?.textContent).toBe(
       W.settings.rowShadowNow,
     );
@@ -402,6 +437,7 @@ describe('the move on Home and in Settings', () => {
     const row = await found('[data-home-box-row="migrate"]');
     await waitFor(() => expect(row.textContent).toContain(W.settings.rowNoneNow));
     expect(row.textContent).not.toContain(W.settings.rowNone);
+    expect(row.querySelector('[data-home-migrate-restart]')).toBeNull();
   });
 });
 

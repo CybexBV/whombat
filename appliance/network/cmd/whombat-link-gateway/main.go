@@ -67,7 +67,16 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer stop()
 
-	if err := run(ctx, os.Args[1:], defaultDeps(os.Stderr)); err != nil {
+	var err error
+	switch {
+	case len(os.Args) == 2 && os.Args[1] == "-adb-worker":
+		err = usbWorker(ctx)
+	case len(os.Args) == 2 && os.Args[1] == "-adb-session":
+		err = attachComputer(ctx)
+	default:
+		err = run(ctx, os.Args[1:], defaultDeps(os.Stderr))
+	}
+	if err != nil {
 		fmt.Fprintf(os.Stderr, "whombat-link-gateway: %s\n", linuxbackend.SanitizeText(err.Error()))
 		os.Exit(1)
 	}
@@ -148,6 +157,7 @@ func run(ctx context.Context, args []string, deps runtimeDeps) error {
 
 	d, err := daemon.New(daemon.Config{
 		StateDir:        stateDir,
+		DebugUSB:        debugUSB{},
 		MeteredPath:     deps.meteredPath,
 		Backend:         backend,
 		Clock:           deps.clock,

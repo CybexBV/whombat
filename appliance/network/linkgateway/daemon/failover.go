@@ -173,6 +173,7 @@ func (d *Daemon) stepActive(ctx context.Context, secret peer.Secret) {
 }
 
 func (d *Daemon) renewActiveGuard(ctx context.Context, secret peer.Secret, activeLink USBLink) (stopNow, releaseGuard bool) {
+	defer d.syncDebugIdentity()
 	now := d.clock.Now()
 	d.mu.Lock()
 	pairingID := d.lease.pairingID
@@ -400,6 +401,7 @@ func (d *Daemon) stepStandby(ctx context.Context, cycleStarted time.Time) {
 }
 
 func (d *Daemon) tryActivateFailover(ctx context.Context, cycleStarted time.Time) {
+	defer d.syncDebugIdentity()
 	d.switchMu.Lock()
 	defer d.switchMu.Unlock()
 
@@ -410,6 +412,7 @@ func (d *Daemon) tryActivateFailover(ctx context.Context, cycleStarted time.Time
 		return
 	}
 	actCtx, actCancel := context.WithCancel(ctx)
+	d.cancelDebugLocked()
 	d.activating = true
 	d.actCancel = actCancel
 	d.lastActivationTryAt = now

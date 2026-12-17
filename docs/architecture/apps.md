@@ -547,6 +547,11 @@ why, inferred from Home's AI suggestions not yet accepted (`homeMoveAiHolding` i
 deleted part, and the owner can take it over anyway. The made-up Home box behaves the same unless it speaks an older
 minor.
 
+Once the move starts, Settings offers **Restart onboarding from scratch**. The shared `useHomeMoveRestart`
+hook resets the saved step during setup. In Shadow, during takeover or after completion it replays the
+wizard locally and returns to the current control state. When Home controls part of the home, Bring in
+uses the existing connection. An explicit dashboard copy during restart keeps the original and a chosen start.
+
 
 From Home API 2.14 an owner or admin gets a fifth step after Bring in, Sort it out (HOM-253; web
 `HomeMigrateSort.tsx` on the page's `?sort`, phone `MigrateSort.tsx` on the route's `sort`), which the person can skip;

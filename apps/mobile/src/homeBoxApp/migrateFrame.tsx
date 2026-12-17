@@ -44,6 +44,8 @@ export interface MoveCtx {
    * without the move's steps and leads back there.
    */
   after?: string;
+  /** A different previous page within the wizard, with the step bars still shown. */
+  stepBackLabel?: string;
   /** A readiness check is a return visit, independent of the current migration step. */
   returnToStatus?: () => void;
 }
@@ -249,7 +251,9 @@ export function StepFrame({
   return (
     <MoveFrame
       ctx={ctx}
-      backLabel={ctx.after ?? (onBack ? ctx.w.steps.sort : prev ? ctx.w.steps[prev] : ctx.back)}
+      backLabel={
+        ctx.stepBackLabel ?? ctx.after ?? (onBack ? ctx.w.steps.sort : prev ? ctx.w.steps[prev] : ctx.back)
+      }
       onBack={back}
       later
       foot={foot}

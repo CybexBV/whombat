@@ -191,3 +191,20 @@
     min-height: 44px;
   }
 }
+
+.btn.restart {
+  display: flex;
+  width: fit-content;
+  max-width: 100%;
+  height: auto;
+  min-height: 32px;
+  margin-top: 8px;
+  white-space: normal;
+  text-align: center;
+}
+
+@media (max-width: 719px) {
+  .btn.restart {
+    min-height: 44px;
+  }
+}

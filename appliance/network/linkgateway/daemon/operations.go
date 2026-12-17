@@ -39,6 +39,8 @@ func (d *Daemon) Provision(ctx context.Context, secret peer.Secret, ttl time.Dur
 	d.mu.Lock()
 	replacingDifferent := d.lease.active && subtle.ConstantTimeCompare(d.lease.secret[:], secret[:]) != 1
 	if replacingDifferent {
+		d.cancelDebugLocked()
+		d.debug.pin = ""
 		oldSecret = d.lease.secret
 		hasOldSecret = true
 		activeLink = d.activeLink
@@ -212,6 +214,7 @@ func (d *Daemon) Forget(ctx context.Context, secret peer.Secret, unpair bool) (c
 		d.persistMu.Unlock()
 	}
 
+	persistErr = errors.Join(persistErr, d.forgetDebug(pairingID))
 	if needTeardown {
 		// When unpair is requested we skip a separate guard-release exchange
 		// because unpair itself drops the pairing and guard in one exchange.
@@ -301,7 +304,13 @@ func (d *Daemon) buildStatusSnapshot(secret peer.Secret, usb USBLink) control.St
 	phoneView := d.phoneViewForSecretLocked(now, secret, usb)
 	failoverView := d.failoverViewForSecretLocked(now, nowUTC, secret, usb)
 
+	var adb *control.ADBStatus
+	if lease.State == "active" && d.debug.usb != nil {
+		s := d.debugStatusLocked(now)
+		adb = &s
+	}
 	return control.Status{
+		ADB:      adb,
 		V:        peer.ProtocolVersion,
 		Lease:    lease,
 		USB:      usbView,
@@ -314,6 +323,7 @@ func (d *Daemon) buildStatusSnapshot(secret peer.Secret, usb USBLink) control.St
 // silent retries. It rejects overlapping actions, enforces the disruptive
 // action guard during active failover, and respects idle-only status.
 func (d *Daemon) Action(ctx context.Context, secret peer.Secret, action peer.Action) (peer.ActionResult, error) {
+	defer d.syncDebugIdentity()
 	if err := action.Validate(); err != nil {
 		return peer.ActionResult{}, err
 	}
@@ -327,7 +337,7 @@ func (d *Daemon) Action(ctx context.Context, secret peer.Secret, action peer.Act
 		d.mu.Unlock()
 		return peer.ActionResult{}, control.ErrNoLease
 	}
-	if d.actionInFlight {
+	if d.actionInFlight || d.debug.check != nil || d.debug.session != nil {
 		d.mu.Unlock()
 		return peer.ActionResult{Outcome: peer.OutcomeBusyAction}, nil
 	}
