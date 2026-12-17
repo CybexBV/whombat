@@ -58,7 +58,7 @@ describe('Automations on a shared Home box', () => {
     );
   });
 
-  it('is a tab between Energy and Compare at Home API 2.1', async () => {
+  it('is a tab after Energy at Home API 2.1, and from 2.23 no Compare follows it', async () => {
     open('owner', BASE);
     await waitForEl('[data-home-section="paired"]');
     // At 2.13 the start is Home; this Home box doesn't answer the house's read, so Rooms shows there once it says so.
@@ -69,7 +69,8 @@ describe('Automations on a shared Home box', () => {
       .map((l) => l.textContent ?? '');
     const at = names.findIndex((n) => n.startsWith(R.tab.label));
     expect(names[at - 1]).toContain(W.tabs.energy);
-    expect(names[at + 1]).toContain(W.tabs.compare);
+    // From 2.23 the move from Home Assistant has no Compare: the made-up Home box speaks it.
+    expect(names.some((n) => n.startsWith(W.tabs.compare))).toBe(false);
   });
 
   it('gives an owner switches and the switch-over’s buttons, and a member only words', async () => {
