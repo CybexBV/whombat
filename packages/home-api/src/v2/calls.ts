@@ -125,6 +125,7 @@ import {
   HOME_DASHBOARDS_MINOR,
   HomeDashboardsNothing,
 } from './dashboards.js';
+import { DeviceChannelsInput, DeviceChannelsOutput, HOME_CHANNEL_SETUP_MINOR } from './device-channels.js';
 import {
   HOME_DEVICE_SETUP_MINOR,
   HuePairInput,
@@ -278,6 +279,7 @@ import {
   PresenceShareSetInput,
   PresenceShareSetOutput,
 } from './presence.js';
+import { PushSetupInput, PushSetupOutput } from './push-setup.js';
 import {
   HOME_REMOTE_HELP_MINOR,
   HomeRemoteHelpConfirmBeginInput,
@@ -1331,6 +1333,22 @@ export const HOME_CALLS = {
     needFor: rulesWorkshopNeed,
     changes: 'rules',
     since: HOME_RULES_WORKSHOP_MINOR,
+  },
+  /*
+   * From 2.25, what stands behind each value and who writes it (`device-channels.ts`), and local push setup
+   * (`push-setup.ts`): the owner's alone, reads too, in their own session on the home network or the box's own Link.
+   */
+  'devices.channels': {
+    ...read(DeviceChannelsInput, DeviceChannelsOutput),
+    ...owner,
+    changes: 'devices',
+    since: HOME_CHANNEL_SETUP_MINOR,
+  },
+  'push.setup': {
+    ...read(PushSetupInput, PushSetupOutput),
+    ...owner,
+    changes: 'devices',
+    since: HOME_CHANNEL_SETUP_MINOR,
   },
 } as const satisfies Record<string, HomeCallSpec>;
 

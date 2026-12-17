@@ -164,3 +164,63 @@ why and the revision now. The app reads the ledger again and never sends a choic
 No change raises an original's stage, records a task's result, switches a rule, controls a device or hands control
 over. An original counts as verified only with at least three pinned trials, all matched. A compatibility control
 never shows as independent.
+
+## Channels and local push setup on Home API 2.25
+
+The contract is `devices.channels` in `v2/device-channels.ts` and `push.setup` in `v2/push-setup.ts`, with examples in
+`v2/channel-setup-examples.ts`. Both are the owner's alone, reads included, in their own session on the home network or
+the box's own Link (`channelSetupRouteAllowed`); a linked Whombat's screen or assistant never asks them. Below 2.25 they
+are `unknown_call` and no older answer changes. Refusals are answers of the calls (`refused`, with why and the revision
+now), so 2.25 adds no error code and no live message: changes reach the owner as `changed` with `devices`, `rules`,
+`discovery` and `connectors`. `deviceChannelsView` and `pushSetupView` say what an app shows for one Home box.
+
+### What stands behind each value: `devices.channels`
+
+- `summary`, then pages of `channels` (up to 50, at least 20 while more are left; filter by writer state, device or
+  `attention`), `ties` (up to 20, at least 12) and `approvals` (up to 32, at least 16), and one `channel`'s detail with its
+  tie and the rules that write it.
+- A row names the radio, the output and the gang by the Home box's own references (`pr_…`, `po_…`, a gang number of the
+  device), never an address, a MAC, a node number, a topic or a bridge's resource. `identity.match` is `exact` or only
+  `inferred`; a guess never writes. The terms a rule pins (direction, value type, unit, step, range, states, feedback)
+  are listed; freshness (`available`, `stale`, `unknown`, `unavailable` and when the last reading came) never pins.
+- `writer` says who writes it: this record (`writes`), nobody (`read_only`: it reads only, is a guess or sends nothing),
+  a more native route (`secondary`: Zigbee, then Hue, then Matter, then a connector or a push device), or a `tie` of
+  equal routes to one radio or of records claiming one gang, which nobody writes until the owner chooses (`chosen`,
+  `not_chosen`). KNX group addresses and Modbus registers never tie.
+- The owner's only change: `writer.preview` for a tie, with `choose` `{kind: 'confirm', device}` (one of its claimants)
+  or `{kind: 'revoke'}` (when one is chosen), at the revision seen. The preview lists every value and gang before and
+  after, and every enabled rule that writes them: `held` when it writes through the record that will write (it stays
+  held until a person checks it and switches it off and on with `rules.switch`) and `refused` otherwise. Its token holds
+  for five minutes, once, for that owner, change and revision. `writer.confirm` names the token and a request id.
+  The Home box checks a preview in the order `writerPreviewCheck` gives and a confirmation in the order
+  `setupConfirmCheck` gives: the same request again is answered as the first time (`again`); another token with that
+  request id is `request_reused`; a used, foreign or unknown token `unknown_confirm`; a late one `expired`; a changed
+  revision `stale`. The app reads again and the owner previews again; nothing is sent again by itself.
+- `approvals` lists each enabled rule whose pin no longer holds, with each value, the scene it comes through and why
+  (`device_removed`, `device_replaced`, `channel_changed`, `writer_changed`, `another_writer`, `writer_unconfirmed`), and
+  up to three next steps that open existing calls (`choose_writer` first while its tie waits).
+
+### Local MQTT and ESPHome: `push.setup`
+
+- The box's operator provisions broker connections and ESPHome keys outside the app. The owner sees each by reference
+  and the operator's name (`pc_…`, `pk_…`), never a socket, a path, an address, a login or a key. Nodes (`pn_…`) say
+  whether their encrypted session is up and with which key.
+- `candidates` are exactly what MQTT discovery or an encrypted node's entity list showed (`pd_…`): name, type, unit,
+  whether it can be written, `status` (`ready`, `unsupported` with each field Home can't use, `ambiguous`, `native_route`,
+  `unavailable`, `stale`, `added`, `changed`) and freshness; never a topic, unique id, object id, address or MAC.
+  `endpoints` (`pe_…`) are what the owner added, with their Home device and values, write permission, status and the
+  retained, stale, early or unreadable messages Home ignored this session.
+- Capacity is each family's budget of endpoints (MQTT and ESPHome apart), ESPHome's budget of nodes and each node's
+  budget of entities, as the Home box says them. `pushCapacityAfter` and `pushCapacityFits` work out a change.
+- Changes go as `preview` then `confirm`, as above: `add` candidates read-only or with writes at Ask me (never allowed),
+  `remove` endpoints, `key.set` (a node's first key, or another to rotate to; its endpoints wait for it, keeping their
+  device, history and permissions), `key.revoke`, and `connection.revoke`. A preview gives the capacity after it and
+  `fits`; one that doesn't fit has no token, so the owner can't save it and what is set up keeps working. The Home box
+  checks a preview in the order `pushPreviewCheck` gives: `stale`, `unknown_ref`, then `already_added`, `unsupported`,
+  `ambiguous`, `native_route`, `not_ready` for each candidate, or `same_key`, `key_in_use`, `not_ready`, or
+  `nothing_to_revoke`.
+- Commands to push devices are never queued, retried or replayed after a reconnect, and a retained or stale message is
+  never a report.
+
+The app keeps a preview's token for its own Home box and call only: `setupConfirmInput` gives the confirmation to send
+while it holds, or nothing.

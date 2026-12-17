@@ -18,6 +18,7 @@ import {
   RECOVERY_CODE,
 } from '../examples.js';
 import type { HomeCallName } from './calls.js';
+import { CHANNEL_SETUP_CALL_EXAMPLES, CHANNEL_SETUP_REFUSED } from './channel-setup-examples.js';
 import { CONNECTOR_REPAIR_CALL_EXAMPLES, CONNECTOR_REPAIR_REFUSED } from './connector-repair-examples.js';
 import {
   CONNECTOR_CALL_EXAMPLES,
@@ -59,6 +60,19 @@ import { TARGET_CALL_EXAMPLES } from './target-examples.js';
 import { VOICE_CALL_EXAMPLES, VOICE_REFUSED } from './voice-examples.js';
 
 export { HA_SUMMARY_EXAMPLE, RECOVERY_CODE, WIDGET_EXAMPLES } from '../examples.js';
+export {
+  CHANNEL_EXAMPLES,
+  CHANNEL_REFS,
+  CHANNEL_ROWS,
+  CHANNEL_SETUP_CALL_EXAMPLES,
+  CHANNEL_SETUP_REFUSED,
+  CHANNEL_SUMMARY,
+  CHANNEL_TIES,
+  PUSH_EXAMPLES,
+  PUSH_REFS,
+  PUSH_SUMMARY,
+  SETUP_TOKENS,
+} from './channel-setup-examples.js';
 export {
   CONNECTOR_REPAIR_CALL_EXAMPLES,
   CONNECTOR_REPAIR_EXAMPLES,
@@ -625,6 +639,7 @@ export const CALL_EXAMPLES = {
   ...CONNECTOR_REPAIR_CALL_EXAMPLES,
   ...MOVE_IN_CALL_EXAMPLES,
   ...MIGRATION_LEDGER_CALL_EXAMPLES,
+  ...CHANNEL_SETUP_CALL_EXAMPLES,
   'migration.clearImport': {
     input: {},
     output: {
@@ -1206,6 +1221,7 @@ export const REFUSED = [
   ...CONNECTOR_REPAIR_REFUSED,
   ...MOVE_IN_REFUSED,
   ...MIGRATION_LEDGER_REFUSED,
+  ...CHANNEL_SETUP_REFUSED,
 ] as const satisfies readonly { call: HomeCallName; input: unknown; why: string }[];
 
 /** 1.x's link `hello`, `ask` from a person and pairing start, which a 2.x side refuses. */

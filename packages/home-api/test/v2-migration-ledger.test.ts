@@ -88,7 +88,8 @@ const row = (changed: Partial<Record<keyof LedgerOriginal, unknown>>) => ({
 describe('Home API 2.24: the migration ledger', () => {
   it('is 2.24, after clearing an import, and its one new call is the ledger', () => {
     expect(HOME_MIGRATION_LEDGER_MINOR).toBe(HOME_CLEAR_IMPORT_MINOR + 1);
-    expect(HOME_API).toEqual({ major: 2, minor: HOME_MIGRATION_LEDGER_MINOR });
+    expect(HOME_API.major).toBe(2);
+    expect(HOME_API.minor).toBeGreaterThanOrEqual(HOME_MIGRATION_LEDGER_MINOR);
     expect(HOME_CALL_NAMES.filter((n) => HOME_CALLS[n].since === HOME_MIGRATION_LEDGER_MINOR)).toEqual([
       CALL,
     ]);

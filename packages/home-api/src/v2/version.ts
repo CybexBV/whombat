@@ -98,5 +98,11 @@ export {
  * automation of the frozen inventory, the household's essential tasks and the groups that move together, with a
  * versioned score; the owner chooses which tasks are essential, adds essential tasks Bring in couldn't find and accepts
  * changed sources, naming the revision seen.
+ * 2.25 is channel review and local push setup, the owner's alone on the home network or the box's own Link: what
+ * stands behind each value Home may write, who writes it and the rules whose approval no longer holds, with the owner
+ * confirming or revoking the writer of a tie between equal routes after a preview (`device-channels.ts`:
+ * `devices.channels`); and local MQTT and encrypted ESPHome devices through connections and keys the operator
+ * provisioned, with exactly what was found, the capacity after a change before it is saved, and keys set, rotated and
+ * revoked (`push-setup.ts`: `push.setup`).
  */
-export const HOME_API: HomeApiVersion = { major: 2, minor: 24 };
+export const HOME_API: HomeApiVersion = { major: 2, minor: 25 };
