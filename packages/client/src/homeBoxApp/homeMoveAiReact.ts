@@ -2,8 +2,7 @@
  * Home's AI on What still needs Home Assistant, in React (Home API 2.14; `docs/contracts/home-move-in.md`): where it
  * stands (`move.ai`), every page of its suggestions, starting and stopping a run, and deciding. Live `move_ai`
  * messages move the run's step on at once and `changed` with `move_ai` reads both again (`live.ts`); a run that became
- * ready is told once (`useHomeMoveAiDone`). And a rule's check against what Home Assistant did (`rules.check`), and the
- * Home Assistant automations a suggestion holds back from Take over.
+ * ready is told once (`useHomeMoveAiDone`). And the Home Assistant automations a suggestion holds back from Take over.
  */
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -14,7 +13,6 @@ import {
   type MoveAiLive,
   type MoveAiProposals,
   type Proposal,
-  type RuleCheckDetail,
 } from '@whombat/home-api/v2';
 import { useEffect, useMemo, useRef } from 'react';
 import { homeMoveAiHolding } from '../homeBox/ruleChecks';
@@ -184,20 +182,6 @@ export function useHomeMoveAiDecide(api: HomeAppApi | null) {
       for (const call of DECIDED_READS)
         void qc.invalidateQueries({ queryKey: [QUERY_ROOT, 'homeBox', { call }] });
     },
-  });
-}
-
-/** A rule's check and its latest comparisons with Home Assistant (admins, from 2.14). */
-export function useHomeRuleCheck(api: HomeAppApi | null, rule: string | null | undefined, enabled = true) {
-  return useQuery<RuleCheckDetail>({
-    queryKey: homeAppQueryKey('rules.check', { rule: rule ?? '' }),
-    queryFn: () => {
-      if (!api || !rule) throw unreachable();
-      return api.call('rules.check', { rule }) as Promise<RuleCheckDetail>;
-    },
-    enabled: api !== null && !!rule && enabled,
-    retry: retryReadOnce,
-    staleTime: 60_000,
   });
 }
 
