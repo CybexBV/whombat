@@ -291,7 +291,11 @@ for (const view of KEYBOARD) {
     await openChannels(page, view.theme, view.lang, view.width);
     const tab = (name: string) => tabOf(page, name);
     // The parts: Tab reaches the one shown with a visible ring; the arrows, Home and End move between them.
-    await tab(w.cw.sections.ties).focus();
+    const readAgain = page.locator('[data-home-setup-read-again]');
+    await expect(readAgain).toBeEnabled();
+    await readAgain.focus();
+    await page.keyboard.press('Tab');
+    await expect(tab(w.cw.sections.ties)).toBeFocused();
     const ring = await tab(w.cw.sections.ties).evaluate((el) => {
       const cs = getComputedStyle(el);
       return { style: cs.outlineStyle, width: Number.parseFloat(cs.outlineWidth) };
