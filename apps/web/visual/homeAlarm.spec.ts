@@ -4,7 +4,7 @@
  * 390 (a phone) and 1440 (a desktop), and at twice the text size: a member's card beside Around the house with only
  * their own buttons, the arm sheet naming what is missing, the owner's card with an incident to acknowledge and what
  * stands before live equipment, the setup with its sheets and Home's review, a setup from scratch, through a Whombat,
- * the session away and a Home box at 2.33.
+ * the session away and a Home box at 2.33; and a gate added from scratch, a zone's own settings and a siren's partitions.
  *
  * There are no baselines: these check what a picture can't promise by itself. Nothing is wider than the screen, no
  * control's words spill out of it, every control is a 44px target on a phone, text keeps WCAG AA contrast in both
@@ -14,7 +14,7 @@
 import { mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import type { Locator, Page } from '@playwright/test';
-import { fillWords, homeAlarmWords } from '@whombat/client/home-box-app';
+import { fillWords, homeAlarmFeedbackText, homeAlarmWords } from '@whombat/client/home-box-app';
 import { expect, OUT, settle, THEMES, type Theme, test } from './support/harness';
 
 const SHOTS = resolve(OUT, 'home-alarm');
@@ -32,6 +32,9 @@ const sheet = (name: string) => `[data-household-sheet="${name}"]`;
 const wordsOf = (lang: Lang) => homeAlarmWords(lang === 'nl' ? 'nl-NL' : 'en');
 type Words = ReturnType<typeof wordsOf>;
 const of = (w: Words, action: string, name: string) => fillWords(w.act.of, { action, name });
+const changeOf = (w: Words, name: string) => fillWords(w.setup.of, { action: w.setup.change, name });
+const valueLabel = (w: Words, device: string, value: string) =>
+  fillWords(w.setup.pick.value, { device, value });
 
 async function openHarness(page: Page, area: Area, theme: Theme, lang: Lang, width: number, big = false) {
   await page.setViewportSize({ width, height: width < 600 ? 844 : 900 });
@@ -311,6 +314,75 @@ for (const theme of THEMES) {
         await review.getByRole('button', { name: w.setup.preview.save, exact: true }).click();
         await expect(review).toHaveCount(0);
         await expect(setup).toContainText(w.setup.saved.save);
+      }
+    });
+    test(`a gate from scratch, a zone's settings and a siren's partitions fit and read (${theme}, ${lang})`, async ({
+      page,
+    }) => {
+      const w = wordsOf(lang);
+      const o = { locale: lang === 'nl' ? 'nl-NL' : 'en' };
+      for (const width of WIDTHS) {
+        const where = `setup parts at ${width}, ${theme}, ${lang}`;
+        await openHarness(page, 'settings', theme, lang, width);
+        const setup = page.locator(SETUP);
+
+        // A gate from scratch: nothing chosen for the owner, what is missing said, nobody given a right.
+        await setup.getByRole('button', { name: w.setup.add.access, exact: true }).click();
+        const door = page.locator(sheet('alarm-setup-access'));
+        await expect(door.locator('h2')).toBeFocused();
+        await expect(door.getByRole('radio', { name: w.setup.gateKind, exact: true })).not.toBeChecked();
+        await expect(door.getByRole('radio', { name: w.setup.lockKind, exact: true })).not.toBeChecked();
+        await door.getByRole('button', { name: w.setup.add.add, exact: true }).click();
+        await expect(door).toContainText(w.setup.door.choose.kind);
+        await door.getByLabel(w.setup.name, { exact: true }).fill('Garden gate');
+        await door.getByRole('radio', { name: w.setup.gateKind, exact: true }).check();
+        await door.getByRole('radio', { name: valueLabel(w, 'Garden gate motor', 'Position') }).check();
+        // A valve or a sounder already in use is never offered; the gate's position is, as 0 open and 100 closed.
+        await door.getByRole('radio', { name: w.setup.door.gate.position, exact: true }).check();
+        const closed = homeAlarmFeedbackText({ sense: 'open', securedWhen: false }, 'gate', o);
+        await door
+          .getByRole('radio', {
+            name: `${valueLabel(w, 'Garden gate motor', 'Closed')} · ${closed}`,
+            exact: true,
+          })
+          .check();
+        await door.getByRole('radio', { name: valueLabel(w, 'Gate safety beam', 'Beam') }).check();
+        await expect(door.locator('[data-alarm-setup-no-rights]')).toContainText(w.setup.door.rights);
+        await settle(page, 150);
+        expectClean(await inspect(page, sheet('alarm-setup-access'), width < 720), `${where}, a gate`);
+        await shot(page, `access-${width}-${theme}-${lang}`);
+        await door.getByRole('button', { name: w.setup.add.add, exact: true }).click();
+        await expect(door).toHaveCount(0);
+        await expect(setup.getByRole('button', { name: changeOf(w, 'Garden gate') })).toBeVisible();
+        await expect(setup.locator('[data-household-notice="alarm-setup-changed"]')).toBeVisible();
+        await expect(setup.locator('[data-alarm-setup-problems]')).toHaveCount(0);
+        await expect(setup.getByRole('button', { name: w.setup.review, exact: true })).toBeEnabled();
+        expectClean(await inspect(page, SETUP, width < 720), `${where}, with the gate`);
+        await shot(page, `setup-gate-${width}-${theme}-${lang}`);
+
+        // A zone's own settings: its modes, its sensor's own tamper input, how long it may stay silent.
+        await setup.getByRole('button', { name: changeOf(w, 'Front door') }).click();
+        const zone = page.locator(sheet('alarm-setup-zone'));
+        await expect(zone.locator('h2')).toBeFocused();
+        await expect(
+          zone.getByRole('radio', { name: valueLabel(w, 'Front door contact', 'Tamper') }),
+        ).toBeVisible();
+        await zone.getByRole('checkbox', { name: w.setup.zone.supervised, exact: true }).check();
+        await expect(zone.getByLabel(w.setup.zone.supervisionS, { exact: true })).toHaveValue('3600');
+        await settle(page, 150);
+        expectClean(await inspect(page, sheet('alarm-setup-zone'), width < 720), `${where}, a zone`);
+        await shot(page, `zone-settings-${width}-${theme}-${lang}`);
+        await page.keyboard.press('Escape');
+        await expect(zone).toHaveCount(0);
+
+        // A siren's partitions, each its own choice.
+        await setup.getByRole('button', { name: changeOf(w, 'Hall siren') }).click();
+        const siren = page.locator(sheet('alarm-setup-siren'));
+        await expect(siren.getByRole('checkbox')).toHaveCount(2);
+        await settle(page, 150);
+        expectClean(await inspect(page, sheet('alarm-setup-siren'), width < 720), `${where}, a siren`);
+        await shot(page, `siren-${width}-${theme}-${lang}`);
+        await page.keyboard.press('Escape');
       }
     });
   }

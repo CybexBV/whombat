@@ -128,6 +128,10 @@ A setup the schema accepts also passes the Home box's own configuration check; i
 and people. The schema is stricter than that check in three ways only: no id shared across kinds, these fixed values,
 and the size bound.
 
+The web and phone editors offer switch pairs and, for blinds and contacts with the full percentage range,
+0% open and 100% closed. A valve uses the opposite direction. The editors preserve an existing command pair
+when editing other settings. A new gate requires a safety beam. Adding a lock or gate gives nobody a grant.
+
 ## Preview, save and undo
 
 1. `alarm.setup` answers the saved setup, its `revision` and `digest`, how it runs, when it was saved, and what an undo

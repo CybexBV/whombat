@@ -1,8 +1,10 @@
 /**
  * The alarm setup in a Home box's Settings on the web, for its owner (Home API 2.34, `alarm.setup`): on the home network
  * or the box's own Link only. The owner starts an alarm from scratch or changes the saved one: partitions with their
- * modes and delays, zones and sirens chosen from the home's own device values, the locks' and gates' remote use, and
- * each person's rights, every right its own. Home reviews the change exactly as a save will and the owner saves it,
+ * modes, delays, behaviour after a trigger and who hears of incidents; zones with their modes, tamper input and
+ * silence; sirens and what they sound for; locks and gates from scratch (`HomeAlarmSetupAccess.tsx`); and each
+ * person's rights, every right its own. What is still to add is said apart from what is wrong. Home reviews the change
+ * exactly as a save will and the owner saves it,
  * always switched off; undo previews going back once. The saved setup rehearses in shadow or is switched off. Nothing
  * here connects an output: no siren, lock or gate is ever driven. Every change names the revision the owner saw; a
  * refusal or a lost answer reads the setup again and nothing is sent again by itself.
@@ -20,7 +22,6 @@ import {
   type HomeAlarmValueChoice,
   type HomeAlarmWords,
   homeAlarmAccess,
-  homeAlarmAccessSet,
   homeAlarmAddPartition,
   homeAlarmAddSiren,
   homeAlarmAddZone,
@@ -33,7 +34,6 @@ import {
   homeAlarmPartitionSet,
   homeAlarmPreviewView,
   homeAlarmRemove,
-  homeAlarmSeconds,
   homeAlarmSetupRefusalText,
   homeAlarmSetupView,
   homeAlarmValueChoices,
@@ -64,6 +64,8 @@ import {
 import { useEffect, useId, useMemo, useState } from 'react';
 import { type HomeAlarmPlace, useHomeAlarmPlace } from './HomeAlarm';
 import a from './HomeAlarm.module.css';
+import { AccessSheet } from './HomeAlarmSetupAccess';
+import { PartitionMore, SirenSheet, WholeField, ZoneSheet } from './HomeAlarmSetupSheets';
 import hs from './Household.module.css';
 import {
   Announcer,
@@ -89,7 +91,10 @@ type Open =
   | { kind: 'partition'; id: string | null }
   | { kind: 'zone' }
   | { kind: 'siren' }
-  | { kind: 'access'; id: string }
+  | { kind: 'zoneEdit'; id: string }
+  | { kind: 'sirenEdit'; id: string }
+  /** A lock or gate to change, or null for a new one. */
+  | { kind: 'access'; id: string | null }
   | { kind: 'rights'; person: string }
   | { kind: 'review' };
 
@@ -154,6 +159,8 @@ export function HomeAlarmSetup({ place, o }: { place: HomeAlarmPlace; o: HomeVie
 
   const changed = homeAlarmDraftChanged(saved, draft);
   const problems = draft && changed ? homeAlarmDraftProblems(draft, names, o) : [];
+  const gaps = problems.filter((p) => p.kind === 'gap');
+  const wrong = problems.filter((p) => p.kind === 'invalid');
   const outcome = changeText(change.state, o);
   const busy = change.sending || !access.connected;
   // Each edit sets aside what the last change said; a draft held back to the saved setup is no draft.
@@ -259,11 +266,21 @@ export function HomeAlarmSetup({ place, o }: { place: HomeAlarmPlace; o: HomeVie
                 <Notice icon={CircleAlert} data="alarm-setup-changed">
                   {ws.draft}
                 </Notice>
-                {problems.length ? (
+                {gaps.length ? (
+                  <>
+                    <h3 className={a.label}>{ws.toAdd}</h3>
+                    <ul className={`${a.list} ${a.note}`} data-alarm-setup-gaps="">
+                      {gaps.map((p) => (
+                        <li key={p.key}>{p.text}</li>
+                      ))}
+                    </ul>
+                  </>
+                ) : null}
+                {wrong.length ? (
                   <>
                     <h3 className={a.label}>{ws.fix}</h3>
                     <ul className={`${a.list} ${a.problem}`} data-alarm-setup-problems="">
-                      {problems.map((p) => (
+                      {wrong.map((p) => (
                         <li key={p.key}>{p.text}</li>
                       ))}
                     </ul>
@@ -272,7 +289,7 @@ export function HomeAlarmSetup({ place, o }: { place: HomeAlarmPlace; o: HomeVie
                 <div className={a.actions}>
                   <Button
                     primary
-                    disabled={busy || problems.length > 0}
+                    disabled={busy || problems.some((p) => p.blocks)}
                     onClick={() => void change.preview(setup.revision, draft)}
                   >
                     {change.state.status === 'sending' && change.state.kind === 'preview'
@@ -314,7 +331,29 @@ export function HomeAlarmSetup({ place, o }: { place: HomeAlarmPlace; o: HomeVie
         />
       ) : null}
       {open?.kind === 'access' && current ? (
-        <AccessSheet id={open.id} current={current} w={w} onEdit={edit} onClose={() => setOpen(null)} />
+        <AccessSheet
+          id={open.id}
+          place={place}
+          current={current}
+          w={w}
+          o={o}
+          onEdit={edit}
+          onClose={() => setOpen(null)}
+        />
+      ) : null}
+      {open?.kind === 'zoneEdit' && current ? (
+        <ZoneSheet
+          id={open.id}
+          place={place}
+          current={current}
+          w={w}
+          o={o}
+          onEdit={edit}
+          onClose={() => setOpen(null)}
+        />
+      ) : null}
+      {open?.kind === 'sirenEdit' && current ? (
+        <SirenSheet id={open.id} current={current} w={w} onEdit={edit} onClose={() => setOpen(null)} />
       ) : null}
       {open?.kind === 'rights' && current && view ? (
         <RightsSheet
@@ -398,6 +437,9 @@ function SetupParts({
           <div key={z.id} className={a.group}>
             <Row icon={Radar} title={z.name} detail={z.detail} data={`alarm-setup-zone:${z.id}`} />
             <div className={`${a.under} ${a.actions}`}>
+              <Button label={of(ws.change, z.name)} onClick={() => onOpen({ kind: 'zoneEdit', id: z.id })}>
+                {ws.change}
+              </Button>
               {zone && zone.type !== 'day24' ? (
                 <Button
                   label={of(zone.bypassable ? ws.notBypassable : ws.bypassable, z.name)}
@@ -430,11 +472,8 @@ function SetupParts({
           detail={r.detail}
           data={`alarm-setup-siren:${r.id}`}
           end={
-            <Button
-              label={of(ws.remove, r.name)}
-              onClick={() => onEdit(homeAlarmRemove(current, 'siren', r.id))}
-            >
-              {ws.remove}
+            <Button label={of(ws.change, r.name)} onClick={() => onOpen({ kind: 'sirenEdit', id: r.id })}>
+              {ws.change}
             </Button>
           }
         />
@@ -444,24 +483,25 @@ function SetupParts({
           {ws.add.siren}
         </MoreButton>
       ) : null}
-      {view.access.length ? (
-        <>
-          <h3 className={a.sub}>{ws.access}</h3>
-          {view.access.map((d) => (
-            <Row
-              key={d.id}
-              icon={current.access.find((x) => x.id === d.id)?.kind === 'gate' ? Fence : LockKeyhole}
-              title={d.name}
-              detail={d.detail}
-              data={`alarm-setup-access:${d.id}`}
-              end={
-                <Button label={of(ws.change, d.name)} onClick={() => onOpen({ kind: 'access', id: d.id })}>
-                  {ws.change}
-                </Button>
-              }
-            />
-          ))}
-        </>
+      <h3 className={a.sub}>{ws.access}</h3>
+      {view.access.map((d) => (
+        <Row
+          key={d.id}
+          icon={current.access.find((x) => x.id === d.id)?.kind === 'gate' ? Fence : LockKeyhole}
+          title={d.name}
+          detail={d.detail}
+          data={`alarm-setup-access:${d.id}`}
+          end={
+            <Button label={of(ws.change, d.name)} onClick={() => onOpen({ kind: 'access', id: d.id })}>
+              {ws.change}
+            </Button>
+          }
+        />
+      ))}
+      {view.access.length < HOME_ALARM_BOUNDS.accessMax ? (
+        <MoreButton onClick={() => onOpen({ kind: 'access', id: null })} disabled={busy}>
+          {ws.add.access}
+        </MoreButton>
       ) : null}
       <h3 className={a.sub}>{ws.people}</h3>
       <p className={a.note}>{ws.rights.line}</p>
@@ -484,38 +524,6 @@ function SetupParts({
         />
       ))}
     </>
-  );
-}
-
-/** A number field for whole seconds: what the owner types stays, and only a whole number reaches the draft. */
-function Seconds({
-  label,
-  value,
-  onCommit,
-}: {
-  label: string;
-  value: number;
-  onCommit: (n: number) => void;
-}) {
-  const [text, setText] = useState(String(value));
-  // The draft's value wins when it changes elsewhere.
-  useEffect(() => setText(String(value)), [value]);
-  const bad = homeAlarmSeconds(text) === null;
-  return (
-    <label className={a.field}>
-      {label}
-      <input
-        inputMode="numeric"
-        value={text}
-        aria-invalid={bad || undefined}
-        onChange={(e) => {
-          const next = e.currentTarget.value;
-          setText(next);
-          const n = homeAlarmSeconds(next);
-          if (n !== null) onCommit(n);
-        }}
-      />
-    </label>
   );
 }
 
@@ -631,11 +639,12 @@ function PartitionSheet({
             <legend className={a.legend}>{w.modes[m]}</legend>
             <div className={a.numbers}>
               {(['exitS', 'entryS', 'sirenS'] as const).map((k) => (
-                <Seconds
+                <WholeField
                   key={k}
                   label={ws[k]}
                   value={d[k]}
-                  onCommit={(n) =>
+                  onValue={(n) =>
+                    n !== null &&
                     onEdit(homeAlarmPartitionSet(draft, p.id, { mode: m, delay: k, seconds: n }))
                   }
                 />
@@ -644,10 +653,10 @@ function PartitionSheet({
           </fieldset>
         );
       })}
-      <Seconds
+      <WholeField
         label={ws.maxBypass}
         value={p.maxBypass}
-        onCommit={(n) => onEdit(homeAlarmPartitionSet(draft, p.id, { maxBypass: n }))}
+        onValue={(n) => n !== null && onEdit(homeAlarmPartitionSet(draft, p.id, { maxBypass: n }))}
       />
       <label className={a.option}>
         <input
@@ -659,6 +668,7 @@ function PartitionSheet({
         />
         {ws.remoteDisarm}
       </label>
+      <PartitionMore id={p.id} current={draft} w={w} onEdit={onEdit} />
     </Sheet>
   );
 }
@@ -818,70 +828,6 @@ function PickSheet({
           </fieldset>
           {tried && missing.type ? problem(ws.pick.chooseType) : null}
         </>
-      ) : null}
-    </Sheet>
-  );
-}
-
-function AccessSheet({
-  id,
-  current,
-  w,
-  onEdit,
-  onClose,
-}: {
-  id: string;
-  current: HomeAlarmDraft;
-  w: HomeAlarmWords;
-  onEdit: (draft: HomeAlarmDraft) => void;
-  onClose: () => void;
-}) {
-  const ws = w.setup;
-  const d = current.access.find((x) => x.id === id);
-  if (!d) return null;
-  return (
-    <Sheet
-      open
-      onClose={onClose}
-      title={d.name}
-      data="alarm-setup-access"
-      actions={
-        <>
-          <Button
-            onClick={() => {
-              onEdit(homeAlarmRemove(current, 'access', d.id));
-              onClose();
-            }}
-          >
-            {ws.remove}
-          </Button>
-          <Button primary onClick={onClose}>
-            {ws.done}
-          </Button>
-        </>
-      }
-    >
-      <label className={a.option}>
-        <input
-          type="checkbox"
-          checked={d.remoteRelease}
-          onChange={(e) =>
-            onEdit(homeAlarmAccessSet(current, d.id, { remoteRelease: e.currentTarget.checked }))
-          }
-        />
-        {ws.remoteRelease}
-      </label>
-      {d.partition ? (
-        <label className={a.option}>
-          <input
-            type="checkbox"
-            checked={d.armRequiresSecured}
-            onChange={(e) =>
-              onEdit(homeAlarmAccessSet(current, d.id, { armRequiresSecured: e.currentTarget.checked }))
-            }
-          />
-          {ws.armRequiresSecured}
-        </label>
       ) : null}
     </Sheet>
   );

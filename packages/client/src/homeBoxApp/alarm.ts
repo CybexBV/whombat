@@ -13,13 +13,18 @@
 
 import { formatLocaleOf } from '@whombat/core/i18n';
 import {
+  ALARM_ACCESS_MAX,
   ALARM_DELAY_MAX_SECONDS,
+  ALARM_FEEDBACK_MAX_AGE_SECONDS,
   ALARM_MODES,
   ALARM_PARTITIONS_MAX,
   ALARM_SIREN_MAX_SECONDS,
   ALARM_SIREN_MIN_SECONDS,
   ALARM_SIRENS_MAX,
   ALARM_STATUS_FRESH_SECONDS,
+  ALARM_SUPERVISION_MAX_SECONDS,
+  ALARM_SUPERVISION_MIN_SECONDS,
+  ALARM_SWINGER_MAX,
   ALARM_TRANSFER_GAPS,
   ALARM_ZONES_MAX,
   type AlarmAccessControls,
@@ -55,6 +60,18 @@ import {
 import { type HomeViewOptions, homeClock } from '../homeBox/when';
 import { clientTree } from '../i18n/catalog';
 import { HOME_ALARM_WORDS } from '../i18n/messages/homeAlarm';
+import {
+  HOME_ALARM_COMMAND_CHOICES,
+  HOME_ALARM_ROLES,
+  type HomeAlarmDraft,
+  homeAlarmCommandKey,
+  homeAlarmCommandText,
+  homeAlarmDraftOf,
+  homeAlarmFeedbackText,
+  homeAlarmIds,
+  homeAlarmNewId,
+  homeAlarmRolesBelow,
+} from './alarmSetupParts';
 import { fillWords } from './words';
 
 // The contract's shapes the screens draw, so an app needs no dependency of its own on the contract.
@@ -83,6 +100,8 @@ export {
   ALARM_ZONE_TYPES,
   HOME_ALARM_MINOR,
 } from '@whombat/home-api/v2';
+// A zone's, partition's, siren's, lock's and gate's own changes, and a lock or gate from scratch.
+export * from './alarmSetupParts';
 
 export function homeAlarmWords(locale?: string | null) {
   return clientTree(locale, HOME_ALARM_WORDS);
@@ -640,44 +659,13 @@ export function homeAlarmDoneText(
 
 /* The owner's setup --------------------------------------------------------------------------------------------- */
 
-/** A setup the owner changes here before Home reviews it: the contract's own setup, field for field. */
-export type HomeAlarmDraft = AlarmSetup;
-
-/** A copy to change, never the saved one itself. */
-export function homeAlarmDraftOf(setup: AlarmSetup): HomeAlarmDraft {
-  return JSON.parse(JSON.stringify(setup)) as HomeAlarmDraft;
-}
-
 /** Whether the draft differs from what is saved. */
 export function homeAlarmDraftChanged(saved: AlarmSetup | null, draft: HomeAlarmDraft | null): boolean {
   if (!draft) return false;
   return JSON.stringify(saved) !== JSON.stringify(draft);
 }
 
-function allIds(d: Pick<HomeAlarmDraft, 'partitions' | 'zones' | 'sirens' | 'access'>): Set<string> {
-  return new Set([...d.partitions, ...d.zones, ...d.sirens, ...d.access].map((x) => x.id));
-}
-
-/**
- * A new id from a name: lower-case letters, digits and `_`, starting with a letter, unique across every part of the
- * setup (the alarm names one thing by one id).
- */
-export function homeAlarmNewId(name: string, taken: ReadonlySet<string>, prefix: string): string {
-  const base =
-    name
-      .normalize('NFKD')
-      .replace(/[\u0300-\u036f]/g, '')
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, '_')
-      .replace(/^_+|_+$/g, '')
-      .slice(0, 24) || prefix;
-  const start = /^[a-z]/.test(base) ? base : `${prefix}_${base}`.slice(0, 24);
-  if (!taken.has(start)) return start;
-  for (let n = 2; ; n++) {
-    const next = `${start}_${n}`;
-    if (!taken.has(next)) return next;
-  }
-}
+const allIds = homeAlarmIds;
 
 /** The delays a new partition starts with, per mode; the owner changes them before they save. */
 export const HOME_ALARM_DEFAULT_DELAYS = { exitS: 30, entryS: 30, sirenS: 180 } as const;
@@ -927,12 +915,56 @@ function partName(
 export interface HomeAlarmDraftProblem {
   key: string;
   text: string;
+  /** `gap`: something still to add or choose. `invalid`: something chosen that breaks a bound or a rule of the alarm. */
+  kind: 'gap' | 'invalid';
+  /** Whether Home can't be asked to review the draft yet: the contract itself refuses it. */
+  blocks: boolean;
+}
+
+type ProblemKey = keyof HomeAlarmWords['setup']['problems'];
+const BINDINGS: readonly string[] = ['input', 'tamper', 'output', 'feedback', 'obstruction'];
+
+/** Which problem a path of the contract's schema is, and whether something is missing there or wrong. */
+function problemOf(d: HomeAlarmDraft, path: readonly string[]): { key: ProblemKey; kind: 'gap' | 'invalid' } {
+  const [part, index] = path;
+  const at = Number(index);
+  const last = path.at(-1) ?? '';
+  const gap = (key: ProblemKey) => ({ key, kind: 'gap' as const });
+  const invalid = (key: ProblemKey) => ({ key, kind: 'invalid' as const });
+  if (path.length === 0) return invalid('tooBig');
+  if (path.includes('name')) return gap('name');
+  if (path.includes('delays')) return invalid('delay');
+  if (path.includes('maxBypass')) return invalid('maxBypass');
+  if (path.includes('swingerLimit')) return invalid('swinger');
+  if (path.includes('supervisionS')) return invalid('supervision');
+  if (path.includes('maxAgeS')) return invalid('maxAge');
+  if (part === 'partitions') {
+    if (path.includes('notify')) return gap('notify');
+    if (last === 'modes') return gap('modes');
+    if (path.length === 2) {
+      const id = d.partitions[at]?.id;
+      return d.zones.some((z) => z.partition === id) ? invalid('rule') : gap('noZones');
+    }
+  }
+  if (part === 'zones' && path.length === 1) return gap('noZones');
+  if (part === 'zones' && path.length === 2) {
+    const zone = d.zones[at];
+    if (zone && zone.type !== 'day24' && zone.modes.length === 0) return gap('zoneModes');
+  }
+  if (part === 'sirens' && path.length === 3 && last === 'partitions') return gap('sirenPartitions');
+  if (part === 'access' && path.length === 2) {
+    const a = d.access[at];
+    if (a?.kind === 'gate' && a.obstruction === null) return gap('obstruction');
+  }
+  if (BINDINGS.includes(last)) return invalid('shared');
+  return invalid('rule');
 }
 
 /**
- * What stands in the way before Home is asked to review a draft, from the contract's own schema: a name, modes, a delay
- * out of range, more zones left out than can be, a partition without zones, or another rule of the alarm. Home's
- * review then checks the equipment and the people.
+ * What stands in the way before Home is asked to review a draft, each a gap (a name, a mode, a zone, a sensor or a
+ * right still to add) or an error (a delay or a limit out of range, a value given two roles, another rule of the
+ * alarm), from the contract's own schema; and a partition nobody may disarm yet, which Home's review refuses too but
+ * which doesn't keep the owner from asking for it. Home's review then checks the equipment and the people.
  */
 export function homeAlarmDraftProblems(
   draft: HomeAlarmDraft,
@@ -940,11 +972,14 @@ export function homeAlarmDraftProblems(
   o: HomeViewOptions,
 ): HomeAlarmDraftProblem[] {
   const w = homeAlarmWords(o.locale).setup;
-  if (!draft.partitions.length) return [{ key: 'partitions', text: w.problems.noPartition }];
-  const read = AlarmSetup.safeParse(draft);
-  if (read.success) return [];
+  if (!draft.partitions.length)
+    return [{ key: 'partitions', text: w.problems.noPartition, kind: 'gap', blocks: true }];
   const out: HomeAlarmDraftProblem[] = [];
-  for (const issue of read.error.issues) {
+  const add = (p: HomeAlarmDraftProblem) => {
+    if (!out.some((x) => x.key === p.key)) out.push(p);
+  };
+  const read = AlarmSetup.safeParse(draft);
+  for (const issue of read.success ? [] : read.error.issues) {
     const path = issue.path.map(String);
     const joined = path.join('.');
     const where = partName(draft, joined);
@@ -952,18 +987,18 @@ export function homeAlarmDraftProblems(
       where?.kind === 'grants'
         ? (people.get(where.person ?? '') ?? w.rights.gone)
         : (where?.name ?? (path[0] === 'zones' ? w.zones : w.theSetup));
-    let key: keyof typeof w.problems = 'rule';
-    if (path.length === 0) key = 'tooBig';
-    else if (path.includes('name')) key = 'name';
-    else if (path.includes('delays')) key = 'delay';
-    else if (path.includes('maxBypass')) key = 'maxBypass';
-    else if (path[0] === 'partitions' && path.at(-1) === 'modes') key = 'modes';
-    else if (path[0] === 'zones' && path.length === 1) key = 'noZones';
-    else if (path[0] === 'partitions' && path.length === 2) key = 'noZones';
-    const text = fillWords(w.problems[key], { name });
-    const id = `${key}:${joined}`;
-    if (!out.some((p) => p.key === id)) out.push({ key: id, text });
+    const { key, kind } = problemOf(draft, path);
+    add({ key: `${key}:${joined}`, text: fillWords(w.problems[key], { name }), kind, blocks: true });
   }
+  draft.partitions.forEach((p, i) => {
+    if (!draft.grants.some((g) => g.disarm.includes(p.id)))
+      add({
+        key: `noDisarm:partitions.${i}`,
+        text: fillWords(w.problems.noDisarm, { name: p.name }),
+        kind: 'gap',
+        blocks: false,
+      });
+  });
   return out.slice(0, 16);
 }
 
@@ -985,7 +1020,8 @@ export interface HomeAlarmPersonRights {
 }
 
 export interface HomeAlarmSetupView {
-  partitions: readonly (HomeAlarmSetupRow & { delays: readonly string[] })[];
+  /** Each partition with its delays per mode, and what happens after a trigger, how often a zone sounds and who hears. */
+  partitions: readonly (HomeAlarmSetupRow & { delays: readonly string[]; settings: readonly string[] })[];
   zones: readonly HomeAlarmSetupRow[];
   sirens: readonly HomeAlarmSetupRow[];
   access: readonly HomeAlarmSetupRow[];
@@ -1010,8 +1046,25 @@ export function homeAlarmSetupView(
   const parts = new Map(setup.partitions.map((p) => [p.id, p.name]));
   const doors = new Map(setup.access.map((a) => [a.id, a.name]));
   const collator = new Intl.Collator(formatLocaleOf(o.locale));
+  const wm = ws.partitionMore;
   const partitions = setup.partitions.map((p) => {
     const flags = [p.remoteDisarm ? ws.remoteDisarm : ws.homeDisarm, `${ws.maxBypass}: ${p.maxBypass}`];
+    const below = homeAlarmRolesBelow(p.notify);
+    const roles = (all: readonly HomeRole[]) =>
+      list(
+        HOME_ALARM_ROLES.filter((r) => all.includes(r)).map((r) => wm.roles[r]),
+        o,
+      );
+    const settings = [
+      [
+        p.afterTrigger === 'rearm' ? wm.rearms : wm.disarms,
+        wm.swingerLine(p.swingerLimit, { count: String(p.swingerLimit) }),
+        p.notify.roles.length ? fillWords(wm.alerts, { list: roles(p.notify.roles) }) : null,
+      ]
+        .filter(Boolean)
+        .join(' · '),
+      ...(below.length ? [fillWords(wm.belowMin, { list: roles(below) })] : []),
+    ];
     return {
       id: p.id,
       name: p.name,
@@ -1025,6 +1078,7 @@ export function homeAlarmSetupView(
           siren: !d || d.sirenS === 0 ? ws.silent : secondsText(d.sirenS, w),
         });
       }),
+      settings,
     };
   });
   const zones = setup.zones.map((z) => ({
@@ -1034,8 +1088,20 @@ export function homeAlarmSetupView(
       parts.get(z.partition) ?? z.partition,
       ws.zoneTypes[z.type],
       ws.senses[z.input.sense],
+      z.type === 'day24' || !z.modes.length
+        ? null
+        : fillWords(ws.zone.inModes, {
+            list: list(
+              z.modes.map((m) => w.modes[m]),
+              o,
+            ),
+          }),
       z.bypassable ? ws.bypassable : ws.notBypassable,
-    ].join(' · '),
+      z.tamper ? ws.zone.tamperWatched : null,
+      z.supervisionS === null ? null : fillWords(ws.zone.silence, { seconds: String(z.supervisionS) }),
+    ]
+      .filter(Boolean)
+      .join(' · '),
   }));
   const sirens = setup.sirens.map((r) => ({
     id: r.id,
@@ -1053,6 +1119,12 @@ export function homeAlarmSetupView(
     detail: [
       a.kind === 'gate' ? ws.gateKind : ws.lockKind,
       a.partition ? (parts.get(a.partition) ?? a.partition) : null,
+      homeAlarmCommandText(
+        { key: homeAlarmCommandKey(a, HOME_ALARM_COMMAND_CHOICES), release: a.release, secure: a.secure },
+        a.kind,
+        o,
+      ),
+      homeAlarmFeedbackText(a.feedback, a.kind, o),
       a.remoteRelease ? ws.remoteRelease : null,
       a.armRequiresSecured ? ws.armRequiresSecured : null,
     ]
@@ -1222,6 +1294,11 @@ export const HOME_ALARM_BOUNDS = {
   partitionsMax: ALARM_PARTITIONS_MAX,
   zonesMax: ALARM_ZONES_MAX,
   sirensMax: ALARM_SIRENS_MAX,
+  accessMax: ALARM_ACCESS_MAX,
+  swingerMax: ALARM_SWINGER_MAX,
+  supervisionMin: ALARM_SUPERVISION_MIN_SECONDS,
+  supervisionMax: ALARM_SUPERVISION_MAX_SECONDS,
+  feedbackAgeMax: ALARM_FEEDBACK_MAX_AGE_SECONDS,
 } as const;
 
 /** A number the owner typed, as whole seconds, or null when it isn't one. */

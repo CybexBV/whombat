@@ -261,20 +261,41 @@ const device = (
   valueName: string,
   reading: unknown,
   writable = false,
+  { kind = 'sensor', range, more = [] }: { kind?: string; range?: unknown; more?: unknown[] } = {},
 ) => ({
   id,
   name,
   room: 'r1',
   roomName: 'Hall',
-  kind: 'sensor',
+  kind,
   maker: 'zigbee',
   where: 'model',
-  main: { id: valueId, name: valueName, reading, since: null, compare: 'not_compared', writable },
-  more: [],
+  main: { id: valueId, name: valueName, reading, since: null, compare: 'not_compared', writable, range },
+  more,
   compare: 'not_compared',
 });
+const extra = (id: string, name: string, reading: unknown, range?: unknown) => ({
+  id,
+  name,
+  reading,
+  since: null,
+  compare: 'not_compared',
+  writable: false,
+  range,
+});
 const DEVICES = [
-  device('front-contact', 'Front door contact', 'front-contact.open', 'Open', { kind: 'open', open: false }),
+  // The front contact has a tamper input of its own, for the zone's sheet.
+  device(
+    'front-contact',
+    'Front door contact',
+    'front-contact.open',
+    'Open',
+    { kind: 'open', open: false },
+    false,
+    {
+      more: [extra('front-contact.tamper', 'Tamper', { kind: 'on', on: false })],
+    },
+  ),
   device('study-contact', 'Study window contact', 'study-contact.open', 'Open', { kind: 'open', open: true }),
   device('garage-contact', 'Garage door contact', 'garage-contact.open', 'Open', {
     kind: 'open',
@@ -286,6 +307,33 @@ const DEVICES = [
   }),
   device('hall-sounder', 'Hall sounder', 'hall-sounder.on', 'Power', { kind: 'on', on: false }, true),
   device('shed-sounder', 'Shed sounder', 'shed-sounder.on', 'Power', { kind: 'on', on: false }, true),
+  // A lock and a gate to add from scratch, and the gate's safety beam: Home only rehearses, nothing moves.
+  device('back-lock', 'Back door lock', 'back-lock.on', 'Bolt', { kind: 'on', on: true }, true, {
+    kind: 'power',
+    range: { kind: 'on' },
+    more: [
+      extra(
+        'back-lock.state',
+        'Lock',
+        { kind: 'state', state: 'locked' },
+        { kind: 'state', states: ['locked', 'unlocked'] },
+      ),
+    ],
+  }),
+  device(
+    'garden-gate',
+    'Garden gate motor',
+    'garden-gate.position',
+    'Position',
+    { kind: 'number', value: 100, unit: '%' },
+    true,
+    {
+      kind: 'contact',
+      range: { kind: 'number', min: 0, max: 100, step: 1, unit: '%' },
+      more: [extra('garden-gate.closed', 'Closed', { kind: 'open', open: false })],
+    },
+  ),
+  device('gate-beam', 'Gate safety beam', 'gate-beam.presence', 'Beam', { kind: 'presence', present: false }),
 ];
 
 function standIn(person: string, empty: boolean): HomeAppApi {

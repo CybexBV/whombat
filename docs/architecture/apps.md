@@ -692,6 +692,9 @@ scratch or from the saved one, zones and sirens chosen from the home's own value
 Home reviews the draft as a save would, and the save, always switched off, sends Home's token while it holds. Undo
 previews going back once. A saved setup rehearses in shadow or is switched off by its revision and digest. A draft
 and a review go when the person, role, session or Home box changes.
+The web and phone editors share `homeBoxApp/alarmSetupParts.ts` for lock and gate outputs, feedback, safety
+beams, tamper inputs, zone supervision, siren assignments and notification settings. Adding an output gives
+nobody permission to release it.
 
 From 2.35 Home has **Players and screens** under Around the house, an automation's page a **Players and screens**
 review for owners and admins, and the editors a **Use a player or screen** step (`media`, `media.act`, `media.review`,

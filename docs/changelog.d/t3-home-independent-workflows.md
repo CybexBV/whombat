@@ -25,7 +25,8 @@
   Home checks the saved room and devices and lets you undo the copy.
 - Owners can review what an online appliance account may read. Sign-in remains unavailable.
   When moving from Home Assistant, owners can also review what maintenance jobs do and confirm which ones Home covers.
-- Households can rehearse an alarm and review each person's permissions. Sirens, locks and gates stay disconnected.
+- Owners can set up an alarm rehearsal, add locks and gates and review each person’s permissions.
+  Sirens, locks and gates stay disconnected.
 - Control players and screens from Home. Owners and admins can review which actions a routine may take
   and choose how long that permission lasts.
 - Rehearse heating, watering and charging with simulated equipment. Owners can preview a setup, save it

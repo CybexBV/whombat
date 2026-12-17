@@ -358,7 +358,8 @@ the combined installer with `--keep-guests`.
   doesn't make a payment or start a charger.
 - **Alarm** is a disconnected rehearsal. A lock or gate request is recorded and held back. No alarm request
   sounds a siren or alerts anyone. Ask the owner to open Settings → **Alarm setup** on the home network or
-  the box's own Link to review zones and individual permissions. A save starts switched off. Even the owner
+  the box's own Link to add zones, locks and gates. A gate needs a safety beam. Give each person release
+  rights separately. A save starts switched off. Even the owner
   needs separate rights to disarm. If the status is old, read it again before asking for anything.
 - On Home, open **Players and screens** to see what the player can do. If a press gets no answer, check the
   equipment before pressing again. The app won't repeat it. Owners and admins can review a routine's player

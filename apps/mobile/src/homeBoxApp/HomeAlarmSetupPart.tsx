@@ -1,8 +1,10 @@
 /**
  * The alarm setup in a Home box's Settings on the phone, for its owner (Home API 2.34, `alarm.setup`): on the home
  * network or the box's own Link only. The owner starts an alarm from scratch or changes the saved one: partitions with
- * their modes and delays, zones and sirens chosen from the home's own device values, the locks' and gates' remote use,
- * and each person's rights, every right its own. Home reviews the change exactly as a save will and the owner saves it,
+ * their modes, delays, behaviour after a trigger and who hears of incidents; zones with their modes, tamper input and
+ * silence; sirens and what they sound for; locks and gates from scratch (`HomeAlarmSetupPartAccess.tsx`); and each
+ * person's rights, every right its own. What is still to add is said apart from what is wrong. Home reviews the change
+ * exactly as a save will and the owner saves it,
  * always switched off; undo previews going back once. The saved setup rehearses in shadow or is switched off. Nothing
  * here connects an output: no siren, lock or gate is ever driven. Every change names the revision the owner saw; a
  * refusal or a lost answer reads the setup again and nothing is sent again by itself.
@@ -19,7 +21,6 @@ import {
   type HomeAlarmValueChoice,
   type HomeAlarmWords,
   homeAlarmAccess,
-  homeAlarmAccessSet,
   homeAlarmAddPartition,
   homeAlarmAddSiren,
   homeAlarmAddZone,
@@ -32,7 +33,6 @@ import {
   homeAlarmPartitionSet,
   homeAlarmPreviewView,
   homeAlarmRemove,
-  homeAlarmSeconds,
   homeAlarmSetupRefusalText,
   homeAlarmSetupView,
   homeAlarmValueChoices,
@@ -55,10 +55,19 @@ import { announce } from '../screens/homeBox/householdParts';
 import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
 import { FormField } from '../ui/formField';
-import { tint } from '../ui/glanceColors';
-import { TriangleAlert, Unplug } from '../ui/icons';
 import { Button } from '../ui/primitives';
 import { type HomeAlarmPlace, useHomeAlarmPlace } from './alarmHere';
+import { AccessForm } from './HomeAlarmSetupPartAccess';
+import {
+  FormFrame,
+  Legend,
+  Missing,
+  Note,
+  PartitionMore,
+  SirenForm,
+  WholeField,
+  ZoneForm,
+} from './HomeAlarmSetupPartForms';
 import type { HomeBoxHere } from './here';
 import { Pill, Tick } from './MigrateLedger';
 import { MoveChip } from './migrateParts';
@@ -77,6 +86,10 @@ type Open =
   | { kind: 'partition'; id: string | null }
   | { kind: 'zone' }
   | { kind: 'siren' }
+  | { kind: 'zoneEdit'; id: string }
+  | { kind: 'sirenEdit'; id: string }
+  /** A lock or gate to change, or null for a new one. */
+  | { kind: 'access'; id: string | null }
   | { kind: 'rights'; person: string };
 
 /** What a change says, once. */
@@ -139,6 +152,8 @@ function AlarmSetupPart({ place, o }: { place: HomeAlarmPlace; o: O }) {
 
   const changed = homeAlarmDraftChanged(saved, draft);
   const problems = draft && changed ? homeAlarmDraftProblems(draft, names, o) : [];
+  const gaps = problems.filter((p) => p.kind === 'gap');
+  const wrong = problems.filter((p) => p.kind === 'invalid');
   const said = changeText(change.state, o);
   const busy = change.sending || !access.connected;
   const edit = (next: HomeAlarmDraft | null) => {
@@ -242,6 +257,28 @@ function AlarmSetupPart({ place, o }: { place: HomeAlarmPlace; o: O }) {
               onEdit={edit}
               onClose={() => setOpen(null)}
             />
+          ) : open?.kind === 'zoneEdit' && current ? (
+            <ZoneForm
+              id={open.id}
+              place={place}
+              current={current}
+              w={w}
+              o={o}
+              onEdit={edit}
+              onClose={() => setOpen(null)}
+            />
+          ) : open?.kind === 'sirenEdit' && current ? (
+            <SirenForm id={open.id} current={current} w={w} onEdit={edit} onClose={() => setOpen(null)} />
+          ) : open?.kind === 'access' && current ? (
+            <AccessForm
+              id={open.id}
+              place={place}
+              current={current}
+              w={w}
+              o={o}
+              onEdit={edit}
+              onClose={() => setOpen(null)}
+            />
           ) : open?.kind === 'rights' && current && view ? (
             <RightsForm
               person={open.person}
@@ -270,10 +307,20 @@ function AlarmSetupPart({ place, o }: { place: HomeAlarmPlace; o: O }) {
           {changed && !held && !open ? (
             <View style={[{ padding: 16, gap: 8 }, line]} testID="alarm-setup-draft">
               <Note warn>{ws.draft}</Note>
-              {problems.length ? (
+              {gaps.length ? (
+                <View style={{ gap: 4 }} testID="alarm-setup-gaps">
+                  <Legend>{ws.toAdd}</Legend>
+                  {gaps.map((p) => (
+                    <Text key={p.key} size={13} lh={1.4} color={theme.colors.ink2}>
+                      {p.text}
+                    </Text>
+                  ))}
+                </View>
+              ) : null}
+              {wrong.length ? (
                 <View style={{ gap: 4 }} testID="alarm-setup-problems">
                   <Legend>{ws.fix}</Legend>
-                  {problems.map((p) => (
+                  {wrong.map((p) => (
                     <Text key={p.key} size={13} lh={1.4} color={theme.colors.warnText}>
                       {p.text}
                     </Text>
@@ -288,7 +335,7 @@ function AlarmSetupPart({ place, o }: { place: HomeAlarmPlace; o: O }) {
                       : ws.review
                   }
                   busy={change.state.status === 'sending' && change.state.kind === 'preview'}
-                  disabled={busy || problems.length > 0}
+                  disabled={busy || problems.some((p) => p.blocks)}
                   onPress={() => void change.preview(setup.revision, draft)}
                 />
                 <Button
@@ -363,7 +410,7 @@ function SetupParts({
             p.name,
             p.detail,
             <>
-              {p.delays.map((t) => (
+              {[...p.delays, ...p.settings].map((t) => (
                 <Text key={t} size={13} lh={1.4} color={theme.colors.ink2}>
                   {t}
                 </Text>
@@ -410,12 +457,20 @@ function SetupParts({
                 </Tick>
               ) : null}
               {buttons(
-                <Button
-                  label={ws.remove}
-                  accessibilityLabel={of(ws.remove, z.name)}
-                  variant="secondary"
-                  onPress={() => onEdit(homeAlarmRemove(current, 'zone', z.id))}
-                />,
+                <>
+                  <Button
+                    label={ws.change}
+                    accessibilityLabel={of(ws.change, z.name)}
+                    variant="secondary"
+                    onPress={() => onOpen({ kind: 'zoneEdit', id: z.id })}
+                  />
+                  <Button
+                    label={ws.remove}
+                    accessibilityLabel={of(ws.remove, z.name)}
+                    variant="secondary"
+                    onPress={() => onEdit(homeAlarmRemove(current, 'zone', z.id))}
+                  />
+                </>,
               )}
             </>,
           );
@@ -438,10 +493,10 @@ function SetupParts({
             r.detail,
             buttons(
               <Button
-                label={ws.remove}
-                accessibilityLabel={of(ws.remove, r.name)}
+                label={ws.change}
+                accessibilityLabel={of(ws.change, r.name)}
                 variant="secondary"
-                onPress={() => onEdit(homeAlarmRemove(current, 'siren', r.id))}
+                onPress={() => onOpen({ kind: 'sirenEdit', id: r.id })}
               />,
             ),
           ),
@@ -455,51 +510,40 @@ function SetupParts({
           />
         ) : null}
       </View>
-      {view.access.length ? (
-        <View style={[{ padding: 16, gap: 6 }, line]}>
-          <Legend>{ws.access}</Legend>
-          {view.access.map((d) => {
-            const door = current.access.find((x) => x.id === d.id);
-            return part(
-              `access-${d.id}`,
-              d.name,
-              d.detail,
+      <View style={[{ padding: 16, gap: 6 }, line]}>
+        <Legend>{ws.access}</Legend>
+        {view.access.map((d) =>
+          part(
+            `access-${d.id}`,
+            d.name,
+            d.detail,
+            buttons(
               <>
-                {door ? (
-                  <Tick
-                    label={of(ws.remoteRelease, d.name)}
-                    checked={door.remoteRelease}
-                    onChange={(on) => onEdit(homeAlarmAccessSet(current, d.id, { remoteRelease: on }))}
-                  >
-                    <Text size={13.5} color={theme.colors.ink2} style={{ flexShrink: 1 }}>
-                      {ws.remoteRelease}
-                    </Text>
-                  </Tick>
-                ) : null}
-                {door?.partition ? (
-                  <Tick
-                    label={of(ws.armRequiresSecured, d.name)}
-                    checked={door.armRequiresSecured}
-                    onChange={(on) => onEdit(homeAlarmAccessSet(current, d.id, { armRequiresSecured: on }))}
-                  >
-                    <Text size={13.5} color={theme.colors.ink2} style={{ flexShrink: 1 }}>
-                      {ws.armRequiresSecured}
-                    </Text>
-                  </Tick>
-                ) : null}
-                {buttons(
-                  <Button
-                    label={ws.remove}
-                    accessibilityLabel={of(ws.remove, d.name)}
-                    variant="secondary"
-                    onPress={() => onEdit(homeAlarmRemove(current, 'access', d.id))}
-                  />,
-                )}
+                <Button
+                  label={ws.change}
+                  accessibilityLabel={of(ws.change, d.name)}
+                  variant="secondary"
+                  onPress={() => onOpen({ kind: 'access', id: d.id })}
+                />
+                <Button
+                  label={ws.remove}
+                  accessibilityLabel={of(ws.remove, d.name)}
+                  variant="secondary"
+                  onPress={() => onEdit(homeAlarmRemove(current, 'access', d.id))}
+                />
               </>,
-            );
-          })}
-        </View>
-      ) : null}
+            ),
+          ),
+        )}
+        {view.access.length < HOME_ALARM_BOUNDS.accessMax ? (
+          <Button
+            label={ws.add.access}
+            variant="quiet"
+            disabled={busy}
+            onPress={() => onOpen({ kind: 'access', id: null })}
+          />
+        ) : null}
+      </View>
       <View style={[{ padding: 16, gap: 6 }, line]}>
         <Legend>{ws.people}</Legend>
         <Text size={13} lh={1.4} color={theme.colors.mut}>
@@ -522,61 +566,6 @@ function SetupParts({
         )}
       </View>
     </>
-  );
-}
-
-/** A field for whole seconds: what the owner types stays, and only a whole number reaches the draft. */
-function Seconds({
-  label,
-  value,
-  problem,
-  onCommit,
-}: {
-  label: string;
-  value: number;
-  /** What the field says while what is typed isn't whole seconds. */
-  problem: string;
-  onCommit: (n: number) => void;
-}) {
-  const [text, setText] = useState(String(value));
-  // The draft's value wins when it changes elsewhere.
-  useEffect(() => setText(String(value)), [value]);
-  return (
-    <FormField
-      label={label}
-      value={text}
-      keyboardType="number-pad"
-      error={homeAlarmSeconds(text) === null ? problem : null}
-      onChangeText={(next) => {
-        setText(next);
-        const n = homeAlarmSeconds(next);
-        if (n !== null) onCommit(n);
-      }}
-    />
-  );
-}
-
-function FormFrame({ title, children, testID }: { title: string; children: ReactNode; testID: string }) {
-  const theme = useTheme();
-  return (
-    <View
-      style={{ padding: 16, gap: 8, borderTopWidth: 1, borderTopColor: theme.colors.line }}
-      testID={testID}
-    >
-      <Text size={15} weight={700} accessibilityRole="header">
-        {title}
-      </Text>
-      {children}
-    </View>
-  );
-}
-
-function Missing({ text }: { text: string }) {
-  const theme = useTheme();
-  return (
-    <Text size={12.5} lh={1.4} color={theme.colors.warnText} accessibilityLiveRegion="polite">
-      {text}
-    </Text>
   );
 }
 
@@ -641,30 +630,31 @@ function PartitionForm({
           <View key={m} style={{ gap: 6 }}>
             <Legend>{w.modes[m]}</Legend>
             {(['exitS', 'entryS', 'sirenS'] as const).map((k) => (
-              <Seconds
+              <WholeField
                 key={k}
                 label={ws[k]}
                 value={d[k]}
                 problem={fillWords(ws.problems.delay, { name: ws[k] })}
-                onCommit={(n) =>
-                  onEdit(homeAlarmPartitionSet(draft, p.id, { mode: m, delay: k, seconds: n }))
+                onValue={(n) =>
+                  n !== null && onEdit(homeAlarmPartitionSet(draft, p.id, { mode: m, delay: k, seconds: n }))
                 }
               />
             ))}
           </View>
         );
       })}
-      <Seconds
+      <WholeField
         label={ws.maxBypass}
         value={p.maxBypass}
         problem={fillWords(ws.problems.delay, { name: ws.maxBypass })}
-        onCommit={(n) => onEdit(homeAlarmPartitionSet(draft, p.id, { maxBypass: n }))}
+        onValue={(n) => n !== null && onEdit(homeAlarmPartitionSet(draft, p.id, { maxBypass: n }))}
       />
       <Tick
         label={ws.remoteDisarm}
         checked={p.remoteDisarm}
         onChange={(on) => onEdit(homeAlarmPartitionSet(draft, p.id, { remoteDisarm: on }))}
       />
+      <PartitionMore id={p.id} current={draft} w={w} onEdit={onEdit} />
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 8 }}>
         <Button label={ws.done} onPress={onClose} />
         <Button
@@ -967,41 +957,5 @@ function Review({
         <Button label={w.setup.cancel} variant="secondary" disabled={sending} onPress={onClose} />
       </View>
     </FormFrame>
-  );
-}
-
-function Legend({ children }: { children: string }) {
-  const theme = useTheme();
-  return (
-    <Text size={13} weight={600} color={theme.colors.ink} accessibilityRole="header" style={{ marginTop: 6 }}>
-      {children}
-    </Text>
-  );
-}
-
-function Note({ children, warn, testID }: { children: string; warn: boolean; testID?: string }) {
-  const theme = useTheme();
-  const Glyph = warn ? TriangleAlert : Unplug;
-  return (
-    <View
-      testID={testID}
-      style={{
-        flexDirection: 'row',
-        gap: 10,
-        padding: 12,
-        borderRadius: 12,
-        backgroundColor: warn ? tint(theme.colors.warn, 0.1) : theme.colors.sf2,
-      }}
-    >
-      <Glyph
-        size={16}
-        color={warn ? theme.colors.warnText : theme.colors.mut}
-        strokeWidth={1.75}
-        style={{ marginTop: 1 }}
-      />
-      <Text size={13.5} lh={1.45} color={theme.colors.ink2} style={{ flex: 1 }}>
-        {children}
-      </Text>
-    </View>
   );
 }
