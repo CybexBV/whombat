@@ -54,7 +54,9 @@ export interface HomeMoveTakeStep {
   pairs: HomeMovePair[];
 }
 
-type Rules = readonly Pick<RuleRow, 'rule' | 'name' | 'says' | 'takesOver'>[];
+/** Home's rules as Take over reads them; `on` (Home runs it) tells a room with new routines from one handed back. */
+type Rules = readonly (Pick<RuleRow, 'rule' | 'name' | 'says' | 'takesOver'> &
+  Partial<Pick<RuleRow, 'on'>>)[];
 
 /** The routines and scenes a group moves: `3 routines and 2 scenes`. */
 function goesOver(g: Pick<TakeOverGroup, 'rules' | 'automations' | 'scenes'>, o: HomeViewOptions): string {
@@ -172,8 +174,11 @@ export function homeMoveLookLine(
   }
 }
 
-/** How a step went in this run, on top of what the Home box says: queued, under way, or failed without an answer. */
-export type HomeMoveRunMark = 'queued' | 'switching' | 'failed' | 'handing' | 'handed';
+/**
+ * How a step went in this run, on top of what the Home box says: queued, under way, failed without an answer, still
+ * switching when the page stopped waiting (`slow`), or handing back.
+ */
+export type HomeMoveRunMark = 'queued' | 'switching' | 'failed' | 'slow' | 'handing';
 
 /** A step's row as drawn: its circle, its line, and what stands at its right. */
 export interface HomeMoveTakeRow {
@@ -182,7 +187,10 @@ export interface HomeMoveTakeRow {
   n: number;
   name: string;
   line: string;
-  /** `ready`: before the run; `runs`: Home runs it (Hand back); `handed`: given back. */
+  /**
+   * `ready`: before the run; `runs`: Home runs it (Hand back); `handed`: given back; `new`: Home runs it, but routines
+   * new since then wait for Take over.
+   */
   show:
     | 'ready'
     | 'done'
@@ -193,6 +201,7 @@ export interface HomeMoveTakeRow {
     | 'runs'
     | 'handing'
     | 'handed'
+    | 'new'
     | 'not_back';
   /** Tried and refused: Try again runs it alone. */
   retry: boolean;
@@ -203,7 +212,7 @@ export type HomeMoveTakeMode = 'take' | 'runs';
 
 /**
  * Whether Home runs the home: control is Home's and every group and the energy manager is, or was handed back since.
- * Then the page is Home runs it, with Hand back.
+ * Then the page is Home runs it, with Hand back, and Take over the rest for what isn't Home's now.
  */
 export function homeMoveRunsHome(m: Migration): boolean {
   const t = m.takeOver;
@@ -214,8 +223,29 @@ export function homeMoveRunsHome(m: Migration): boolean {
 }
 
 /**
+ * Whether the move's last page shows Home runs it: Home runs the home and no run is under way, and no step of the last
+ * run is left needing a look (Try again stands on Take over's own rows).
+ */
+export function homeMoveShowsRuns(
+  m: Migration,
+  marks: Readonly<Record<string, HomeMoveRunMark>>,
+  running: boolean,
+): boolean {
+  if (running || !homeMoveRunsHome(m)) return false;
+  return !Object.values(marks).some((x) => x === 'failed' || x === 'slow');
+}
+
+/** How many of a group's routines Home doesn't run yet while it runs others there: new since it took the room over. */
+function newRoutines(g: Pick<TakeOverGroup, 'rules'>, rules: Rules): number {
+  const known = g.rules.flatMap((id) => rules.filter((r) => r.rule === id));
+  if (!known.some((r) => r.on === true)) return 0;
+  return known.filter((r) => r.on === false).length;
+}
+
+/**
  * Take over's rows: from the Home box's own states, and this page's run (`marks`) on top. Before the run each row has
- * its number; in it Done, Switching…, Waiting or Needs a look; in `runs` mode Home runs it, with Hand back.
+ * its number; in it Done, Switching…, Waiting or Needs a look; in `runs` mode Home runs it, with Hand back. What the
+ * Home box says wins over a mark the page left behind.
  */
 export function homeMoveTakeRows(
   m: Migration,
@@ -226,6 +256,7 @@ export function homeMoveTakeRows(
 ): HomeMoveTakeRow[] {
   const w = words(o).takeOver;
   const steps = homeMoveTakeSteps(m, rules, o);
+  const groups = new Map((m.takeOver?.rooms.groups ?? []).map((g) => [`group:${g.group}`, g]));
   const allRooms = steps.filter((s) => s.stage.stage === 'room').every((s) => s.state === 'taken');
   const started = steps.some((s) => s.state === 'taken' || s.state === 'needs_look' || marks[s.key]);
   return steps.map((s, i): HomeMoveTakeRow => {
@@ -234,18 +265,23 @@ export function homeMoveTakeRows(
     const base = { key: s.key, stage: s.stage, n: i + 1, name: s.name, pairs: s.pairs, retry: false };
     if (mode === 'runs') {
       const at = s.since ? homeSince(s.since, o) : '';
-      const what = s.stage.stage === 'energy' ? energyLine(m, rules, o, true) : s.line;
+      // A line that ends a sentence (the energy manager's) goes on with “· since …” without its full stop.
+      const what = (s.stage.stage === 'energy' ? energyLine(m, rules, o, true) : s.line).replace(/\.$/, '');
+      const since = s.since ? fill(w.since, { what, time: at }) : what;
       if (s.stage.stage === 'control') return { ...base, line: w.controlDone, show: 'runs' };
       if (s.state === 'needs_look' && s.problem)
         return { ...base, line: homeMoveLookLine(s.problem, entity, o, true), show: 'not_back' };
-      if (mark === 'handing' || s.state === 'handing_back')
-        return { ...base, line: fill(w.since, { what, time: at }), show: 'handing' };
-      if (mark === 'handed' || s.state === 'ready' || s.state === 'waiting')
-        return { ...base, line: w.handedBack, show: 'handed' };
-      return { ...base, line: s.since ? fill(w.since, { what, time: at }) : what, show: 'runs' };
+      if (s.state === 'handing_back' || (mark === 'handing' && s.state === 'taken'))
+        return { ...base, line: since, show: 'handing' };
+      if (s.state === 'taken') return { ...base, line: since, show: 'runs' };
+      if (s.state === 'switching') return { ...base, line: s.line, show: 'switching' };
+      const g = groups.get(s.key);
+      const fresh = g ? newRoutines(g, rules) : 0;
+      if (fresh > 0) return { ...base, line: w.newWaits(fresh), show: 'new' };
+      return { ...base, line: w.handedBack, show: 'handed' };
     }
     if (s.state === 'taken') return { ...base, line: s.line, show: 'done' };
-    if (mark === 'switching' || s.state === 'switching') return { ...base, line: s.line, show: 'switching' };
+    if (mark === 'switching') return { ...base, line: s.line, show: 'switching' };
     if (s.state === 'needs_look' && s.problem)
       return {
         ...base,
@@ -253,6 +289,9 @@ export function homeMoveTakeRows(
         show: 'look',
         retry: mark !== 'queued',
       };
+    // The page stopped waiting while Home Assistant was still switching it: Try again once it has.
+    if (mark === 'slow') return { ...base, line: w.slow, show: 'look', retry: true };
+    if (s.state === 'switching') return { ...base, line: s.line, show: 'switching' };
     if (mark === 'failed')
       return {
         ...base,
@@ -265,6 +304,26 @@ export function homeMoveTakeRows(
       return { ...base, line: w.energyWaits, show: 'energy_waits' };
     return { ...base, line: s.line, show: started ? 'waiting' : 'ready' };
   });
+}
+
+/**
+ * Home runs it, with rows that aren't Home's now (handed back, or with new routines): the line that says so, and Take
+ * over the rest for the owner, or for an admin the line that control is the owner's. Null while Home runs every row.
+ */
+export function homeMoveRunsRest(
+  rows: readonly HomeMoveTakeRow[],
+  role: 'owner' | 'admin',
+  owner: string | null,
+  o: HomeViewOptions = {},
+): { line: string; take: string | null; onlyOwner: string | null } | null {
+  const w = words(o);
+  const rest = rows.filter((r) => r.show === 'handed' || r.show === 'new').length;
+  if (rest === 0) return null;
+  return {
+    line: w.takeOver.notHomes(rest),
+    take: role === 'owner' ? w.takeOver.rest : null,
+    onlyOwner: role === 'owner' ? null : fill(w.takeOver.onlyOwner, { owner: owner ?? w.theOwner }),
+  };
 }
 
 /** Take over's button, as the run stands: Take over, Taking over… n of m, or Take over the rest with why. */
@@ -340,8 +399,8 @@ export function homeMoveTakeOverView(
     stays: stay.length
       ? { title: w.stays, row: homeMoveAutomationsScenes(automations, scenes, o), line: all.bringIn.stayLine }
       : null,
-    onlyOwner:
-      role === 'admin' && t?.control.state !== 'taken' ? fill(w.onlyOwner, { owner: owner ?? '' }) : null,
+    // Take over, Take over the rest and Try again are the owner's alone, as control is.
+    onlyOwner: role === 'admin' ? fill(w.onlyOwner, { owner: owner ?? all.theOwner }) : null,
   };
 }
 
@@ -462,7 +521,7 @@ export function homeMoveSuggestion(
       : { tone: 'plain', label: p.confidence === 'medium' ? w.fairly : w.notSure, safety: false };
   const admin = role === 'admin';
   const note: HomeMoveSuggestion['note'] = p.safety
-    ? { text: admin ? fill(w.ownerOnly, { owner: owner ?? '' }) : w.safetyAlone, warn: true }
+    ? { text: admin ? fill(w.ownerOnly, { owner: owner ?? words(o).theOwner }) : w.safetyAlone, warn: true }
     : p.confidence === 'low'
       ? { text: w.notSureNote, warn: false }
       : p.kind === 'rule'
@@ -644,7 +703,7 @@ export function homeMoveAiView(
           kind: 'offer',
           title: all.still.ai,
           line: all.still.aiLine,
-          who: fill(all.still.aiWho, { who: owner ?? '' }),
+          who: fill(all.still.aiWho, { who: owner ?? all.theOwner }),
           start: all.start,
         }
       : null;

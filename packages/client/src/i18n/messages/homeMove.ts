@@ -13,6 +13,7 @@ export const HOME_MOVE_WORDS = treeCatalogs(
     steps: { connect: 'Connect', bringIn: 'Bring in', takeOver: 'Take over' },
     stepOf: 'Step {n} of 3',
     member: 'Only an owner or admin moves {home} over from Home Assistant.',
+    theOwner: 'the owner',
     later: 'Later',
     back: 'Back',
     continue: 'Continue',
@@ -45,6 +46,8 @@ export const HOME_MOVE_WORDS = treeCatalogs(
       leadOne: 'Home found one Home Assistant that works, and chose it.',
       leadMany: 'Your Whombats reach these, and each was tested just now. Pick the one that runs this home.',
       leadNone: 'None of your Whombats reaches a Home Assistant yet.',
+      leadCant:
+        'None of the Home Assistants your Whombats reach can be used yet. Each says why, and what to do.',
       list: 'Home Assistant on your Whombats',
       tested: 'Tested at {time}',
       at: 'Home Assistant {version} at {address}',
@@ -60,7 +63,7 @@ export const HOME_MOVE_WORDS = treeCatalogs(
       refused:
         'Turned the token away. Make a new token in Home Assistant and put it in {whombat}’s connection.',
       noKnx:
-        'Runs no KNX, and Home starts from the KNX setup. Set up Home Assistant’s KNX integration first.',
+        '{whombat} needs an update before it can offer this Home Assistant. Update {whombat}, then test again.',
       testing: 'Testing…',
       testAgain: 'Test again',
       notHere:
@@ -199,6 +202,7 @@ export const HOME_MOVE_WORDS = treeCatalogs(
         'Home Assistant turned Home away when it switched “{entity}” off, so that one stays with Home Assistant for now.',
       goneLook: 'Home Assistant doesn’t have “{entity}” any more, so Home couldn’t switch it off.',
       rowFailed: 'Home couldn’t take this over just now. Try again.',
+      slow: 'Home Assistant hadn’t finished switching this yet, so Home stopped here. Try again in a moment.',
       energyWaits: 'Waits until every room is Home’s.',
       controlFailed: 'Home couldn’t switch control on, so nothing else moved. Try again.',
       taking: 'Taking over… {n} of {m}',
@@ -217,6 +221,11 @@ export const HOME_MOVE_WORDS = treeCatalogs(
       handBack: 'Hand back',
       handing: 'Handing back…',
       handedBack: 'Handed back: Home Assistant runs it again.',
+      newWaits: {
+        one: '1 new routine waits for Take over.',
+        other: '{count} new routines wait for Take over.',
+      },
+      notHomes: { one: '1 of these isn’t Home’s now.', other: '{count} of these aren’t Home’s now.' },
       notBack: 'Home handed “{entity}” back, but Home Assistant didn’t answer. Home keeps trying.',
       still: 'What still needs Home Assistant',
       stillRuns: { one: '{what} still runs there', other: '{what} still run there' },
@@ -384,6 +393,7 @@ export const HOME_MOVE_WORDS = treeCatalogs(
     steps: { connect: 'Verbinden', bringIn: 'Binnenhalen', takeOver: 'Overnemen' },
     stepOf: 'Stap {n} van 3',
     member: 'Alleen een eigenaar of beheerder zet {home} over van Home Assistant.',
+    theOwner: 'de eigenaar',
     later: 'Later',
     back: 'Terug',
     continue: 'Verder',
@@ -416,6 +426,8 @@ export const HOME_MOVE_WORDS = treeCatalogs(
       leadOne: 'Thuis vond één Home Assistant die werkt, en koos hem.',
       leadMany: 'Je Whombats bereiken deze, en ze zijn net allemaal getest. Kies die dit huis regelt.',
       leadNone: 'Nog geen van je Whombats bereikt een Home Assistant.',
+      leadCant:
+        'Geen van de Home Assistants die je Whombats bereiken, is al te gebruiken. Bij elk staat waarom, en wat je kunt doen.',
       list: 'Home Assistant op je Whombats',
       tested: 'Getest om {time}',
       at: 'Home Assistant {version} op {address}',
@@ -431,7 +443,7 @@ export const HOME_MOVE_WORDS = treeCatalogs(
       refused:
         'Wees het token af. Maak een nieuw token in Home Assistant en zet het in de koppeling van {whombat}.',
       noKnx:
-        'Draait geen KNX, en Thuis begint bij de KNX-opzet. Zet eerst de KNX-integratie van Home Assistant op.',
+        '{whombat} moet eerst worden bijgewerkt voordat hij deze Home Assistant kan aanbieden. Werk {whombat} bij en test opnieuw.',
       testing: 'Testen…',
       testAgain: 'Opnieuw testen',
       notHere:
@@ -573,6 +585,7 @@ export const HOME_MOVE_WORDS = treeCatalogs(
         'Home Assistant wees Thuis af toen het “{entity}” uitzette, dus die blijft voorlopig bij Home Assistant.',
       goneLook: 'Home Assistant heeft “{entity}” niet meer, dus Thuis kon hem niet uitzetten.',
       rowFailed: 'Thuis kon dit nu niet overnemen. Probeer het opnieuw.',
+      slow: 'Home Assistant was hier nog niet klaar met omzetten, dus Thuis stopte hier. Probeer het zo opnieuw.',
       energyWaits: 'Wacht tot elke ruimte van Thuis is.',
       controlFailed:
         'Thuis kon de bediening niet aanzetten, dus verder is er niets veranderd. Probeer het opnieuw.',
@@ -592,6 +605,11 @@ export const HOME_MOVE_WORDS = treeCatalogs(
       handBack: 'Teruggeven',
       handing: 'Teruggeven…',
       handedBack: 'Teruggegeven: Home Assistant regelt het weer.',
+      newWaits: {
+        one: '1 nieuwe routine wacht op Overnemen.',
+        other: '{count} nieuwe routines wachten op Overnemen.',
+      },
+      notHomes: { one: '1 hiervan is nu niet van Thuis.', other: '{count} hiervan zijn nu niet van Thuis.' },
       notBack: 'Thuis gaf “{entity}” terug, maar Home Assistant antwoordde niet. Thuis blijft het proberen.',
       still: 'Wat nog Home Assistant nodig heeft',
       stillRuns: { one: 'Daar draait nog {what}', other: 'Daar draaien nog {what}' },

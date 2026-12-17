@@ -138,21 +138,33 @@ export function useHomeMoveBringIn(
   const commit = useMutation<{ brought: boolean }, unknown, void>({
     mutationFn: async () => {
       if (!app || !preview) throw unreachable();
-      if (homeMoveStale(preview)) {
+      // Nothing comes in unseen: a read too old is read again and shown, and the person brings in what they see.
+      const readFirst = async () => {
         const again = await read.mutateAsync();
         setFresh(true);
         setPreview(again);
         return { brought: false };
-      }
+      };
+      if (homeMoveStale(preview)) return readFirst();
       const before = await favouritesOf(app);
-      await app.call('import.commit', { preview: preview.preview });
+      try {
+        await app.call('import.commit', { preview: preview.preview });
+      } catch (error) {
+        // The Home box found it too old all the same (this device's clock behind the box's), or forgot it (it restarted).
+        if (previewGone(error)) return readFirst();
+        throw error;
+      }
       const after = await favouritesOf(app);
       if (before && after) FAVOURITES.set(qc, { before, after });
       // Until Take over, Home only reads: Bring in pauses control by itself.
       const now = (qc.getQueryData<Migration>(homeAppQueryKey('migration')) ?? migration)?.state;
       if (now !== 'shadow' && now !== 'taking_over' && now !== 'done') {
-        const moved = await app.call('migration.set', { do: 'shadow' });
-        qc.setQueryData(homeAppQueryKey('migration'), moved);
+        try {
+          const moved = await app.call('migration.set', { do: 'shadow' });
+          qc.setQueryData(homeAppQueryKey('migration'), moved);
+        } catch {
+          // The home is in all the same: Brought in shows it, and its Continue pauses control first.
+        }
       }
       return { brought: true };
     },
@@ -176,10 +188,19 @@ export function useHomeMoveBringIn(
   };
 }
 
+/** Whether `import.commit` turned the preview away as too old, or no longer had it. */
+function previewGone(error: unknown): boolean {
+  const e = homeAppError(error);
+  return e?.code === 'expired' || (e?.code === 'not_found' && e.what === 'preview');
+}
+
 /* Take over ------------------------------------------------------------------------------------------------------ */
 
 const SWITCHING_WAIT_MS = 1500;
 const SWITCHING_WAITS = 40;
+
+/** How a step of the run came out: Home's, needs a look, failed, the energy manager waits, still switching, or stop. */
+type StepOut = 'taken' | 'look' | 'failed' | 'waits' | 'slow' | 'stop';
 
 /** The call that takes over one step of the run, by its key. */
 function takeOverInput(key: string): HomeCallInput<'migration.set'> {
@@ -191,11 +212,15 @@ function takeOverInput(key: string): HomeCallInput<'migration.set'> {
 /**
  * Take over, run here: control, then each group of rooms, then the energy manager, one after the other. Control that
  * won't switch stops everything; a group Home Assistant didn't switch needs a look and the run goes on, and the energy
- * manager then waits until every room is Home's. What went over stays Home's. `marks` says how each step goes in this
- * run, on top of what the Home box says.
+ * manager then waits until every room is Home's. A group still switching when the page stops waiting stops the run
+ * there, so nothing else starts while Home Assistant is busy with it. What went over stays Home's. `marks` says how
+ * each step goes in this run, on top of what the Home box says. Leaving the page stops it after the step it is on.
+ * `wait` sets how long and how often it reads while Home Assistant switches (tests make it short).
  */
-export function useHomeMoveTakeOver(app: HomeAppApi | null) {
+export function useHomeMoveTakeOver(app: HomeAppApi | null, wait: { ms?: number; times?: number } = {}) {
   const qc = useQueryClient();
+  const waitMs = wait.ms ?? SWITCHING_WAIT_MS;
+  const waits = wait.times ?? SWITCHING_WAITS;
   const [marks, setMarks] = useState<Record<string, HomeMoveRunMark>>({});
   const [running, setRunning] = useState(false);
   const alive = useRef(true);
@@ -214,15 +239,19 @@ export function useHomeMoveTakeOver(app: HomeAppApi | null) {
       return next;
     });
   }, []);
+  /** Every mark of the run anew; only while the page is there. */
+  const setAll = useCallback(
+    (next: (was: Record<string, HomeMoveRunMark>) => Record<string, HomeMoveRunMark>) => {
+      if (alive.current) setMarks(next);
+    },
+    [],
+  );
   const current = useCallback(() => qc.getQueryData<Migration>(homeAppQueryKey('migration')) ?? null, [qc]);
   const keep = useCallback((m: Migration) => qc.setQueryData(homeAppQueryKey('migration'), m), [qc]);
 
-  /** One step; resolves with whether it went (taken), needs a look, or failed. */
+  /** One step: whether it went (taken), needs a look, failed, waits, is still switching, or the run must stop. */
   const one = useCallback(
-    async (
-      key: string,
-      input: HomeCallInput<'migration.set'>,
-    ): Promise<'taken' | 'look' | 'failed' | 'waits'> => {
+    async (key: string, input: HomeCallInput<'migration.set'>): Promise<StepOut> => {
       if (!app) return 'failed';
       mark(key, 'switching');
       try {
@@ -233,25 +262,45 @@ export function useHomeMoveTakeOver(app: HomeAppApi | null) {
           if (key === 'energy') return x.takeOver?.energy.state;
           return x.takeOver?.rooms.groups.find((g) => `group:${g.group}` === key)?.state;
         };
-        for (let i = 0; i < SWITCHING_WAITS && stateOf(m) === 'switching'; i++) {
-          await new Promise((r) => setTimeout(r, SWITCHING_WAIT_MS));
+        // Home Assistant switches in its own time: read until it is done, while the page is there.
+        for (let i = 0; i < waits && stateOf(m) === 'switching'; i++) {
+          await new Promise((r) => setTimeout(r, waitMs));
+          if (!alive.current) return 'stop';
           m = await app.call('migration', {});
           keep(m);
         }
         const state = stateOf(m);
-        mark(key, null);
-        return state === 'taken' ? 'taken' : state === 'needs_look' ? 'look' : 'failed';
+        if (state === 'taken') {
+          mark(key, null);
+          return 'taken';
+        }
+        if (state === 'needs_look') {
+          mark(key, null);
+          return 'look';
+        }
+        if (state === 'switching') {
+          mark(key, 'slow');
+          return 'slow';
+        }
+        // Held back (ready, or waiting): it needs a look, with Try again, and the run goes on.
+        mark(key, 'failed');
+        return 'failed';
       } catch (error) {
         const e = homeAppError(error);
         if (e?.code === 'migration' && e.problem === 'rooms_first') {
           mark(key, null);
           return 'waits';
         }
+        if (e?.code === 'migration' && e.problem === 'control_first') {
+          // Control isn't Home's (any more): nothing else can move until it is.
+          mark(key, null);
+          return 'stop';
+        }
         mark(key, 'failed');
         return 'failed';
       }
     },
-    [app, keep, mark],
+    [app, keep, mark, waitMs, waits],
   );
 
   /** Take over, or Take over the rest: every step not taken yet, in order. */
@@ -261,7 +310,10 @@ export function useHomeMoveTakeOver(app: HomeAppApi | null) {
     const plan = homeMoveTakePlan(m);
     if (plan.length === 0) return;
     setRunning(true);
-    setMarks(Object.fromEntries(plan.map((s) => [s.key, 'queued' as const])));
+    // A new run starts from the Home box's word: marks of an earlier run or a Hand back go.
+    setAll(() => Object.fromEntries(plan.map((s) => [s.key, 'queued' as const])));
+    const dropQueued = () =>
+      setAll((was) => Object.fromEntries(Object.entries(was).filter(([, v]) => v !== 'queued')));
     try {
       for (const step of plan) {
         // Leaving the page stops the run after the step it was on.
@@ -274,9 +326,9 @@ export function useHomeMoveTakeOver(app: HomeAppApi | null) {
           }
         }
         const out = await one(step.key, takeOverInput(step.key));
-        if (step.key === 'control' && out !== 'taken') {
-          // Without control nothing else can move: the rest waits as it was.
-          setMarks((was) => Object.fromEntries(Object.entries(was).filter(([, v]) => v !== 'queued')));
+        // Without control nothing else can move, and nothing starts while Home Assistant still switches this one.
+        if (out === 'stop' || out === 'slow' || (step.key === 'control' && out !== 'taken')) {
+          dropQueued();
           break;
         }
       }
@@ -284,7 +336,7 @@ export function useHomeMoveTakeOver(app: HomeAppApi | null) {
       if (alive.current) setRunning(false);
       readAgain(qc);
     }
-  }, [app, current, mark, one, qc, running]);
+  }, [app, current, mark, one, qc, running, setAll]);
 
   /** Try again on one row: that step alone. */
   const retry = useCallback(
@@ -312,8 +364,9 @@ export function useHomeMoveTakeOver(app: HomeAppApi | null) {
       });
     },
     onSuccess: (m, key) => {
+      // The Home box's word says it went back; Take over the rest takes it over again from there.
       keep(m);
-      mark(key, 'handed');
+      mark(key, null);
       readAgain(qc);
     },
     onError: (_e, key) => mark(key, null),
@@ -387,11 +440,17 @@ export function useHomeMoveBroughtIn(app: HomeAppApi | null, enabled = true) {
 /**
  * Start over (the owner's): a preview as the dialog opens, then Start over with its confirmation. Where Home runs the
  * home, Start over hands everything back first, previews again, and goes on when the numbers didn't change; else the
- * owner checks the new numbers (`stale`). Once cleared every Home box read starts over and `done` runs.
+ * owner checks the new numbers (`stale`). Once cleared every Home box read starts over and `done` runs. `sure` is the
+ * “I understand” check, which every new preview clears.
  */
 export function useHomeMoveStartOver(app: HomeAppApi | null, done: () => void) {
   const qc = useQueryClient();
   const [shown, setShown] = useState<{ result: HomeClearImport; stale: boolean } | null>(null);
+  const [sure, setSure] = useState(false);
+  // Every new preview (the numbers may have changed) needs a new yes.
+  useEffect(() => {
+    if (shown) setSure(false);
+  }, [shown]);
   const look = useMutation<HomeClearImport, unknown, void>({
     mutationFn: () => {
       if (!app) throw unreachable();
@@ -433,14 +492,19 @@ export function useHomeMoveStartOver(app: HomeAppApi | null, done: () => void) {
     if (app) preview();
   }, [app, preview]);
   const state = shown?.result.state ?? null;
+  const canClear = state === 'preview' || state === 'hand_back';
   return {
     result: shown?.result ?? null,
     stale: shown?.stale ?? false,
     looking: look.isPending,
     clearing: clear.isPending,
     error: clear.error ?? (shown ? null : look.error),
+    sure,
+    setSure,
     /** Whether Start over may go: a preview, or one that hands back first. */
-    canClear: state === 'preview' || state === 'hand_back',
+    canClear,
+    /** Whether Try again stands in its place: the first look failed, or the Home box was busy or in use. */
+    canRetry: !canClear && (shown ? state !== 'empty' : !!look.error),
     again: () => {
       clear.reset();
       preview();

@@ -199,8 +199,10 @@ export interface HomeMoveConnectView {
   /** The row picked as the page opens: the first that works. */
   first: string | null;
   testing: boolean;
-  /** Nothing reached and nothing being tested: the address and token are the way. */
+  /** No Home Assistant reached at all, and nothing being tested: the address and token are the way. */
   none: boolean;
+  /** Home Assistants reached, but none can be used: each says why and what to do, and there is nothing to continue with. */
+  cant: boolean;
   notHere: string;
   testAgain: string;
   testingLabel: string;
@@ -230,7 +232,8 @@ function candidateLine(c: HaCandidate, whombat: string, o: HomeViewOptions): str
     case 'refused':
       return fill(w.refused, { whombat });
     case 'no_knx':
-      return w.noKnx;
+      // Only a Whombat from before Home moved homes without KNX says this: it needs an update, not the home.
+      return fill(w.noKnx, { whombat });
     default:
       return fill(w.noAnswer, { whombat });
   }
@@ -298,10 +301,11 @@ export function homeMoveConnectView(
   });
   const testing = answers.some((a) => a.testing);
   const working = rows.filter((r) => r.state === 'works');
-  const none = !testing && working.length === 0;
+  const none = !testing && rows.length === 0;
+  const cant = !testing && rows.length > 0 && working.length === 0;
   return {
     title: fill(w.title, { home }),
-    lead: working.length === 1 ? w.leadOne : none ? w.leadNone : w.leadMany,
+    lead: working.length === 1 ? w.leadOne : none ? w.leadNone : cant ? w.leadCant : w.leadMany,
     list: w.list,
     tested: checked ? fill(w.tested, { time: homeClock(checked, o) }) : null,
     rows,
@@ -309,10 +313,11 @@ export function homeMoveConnectView(
     first: working[0]?.key ?? null,
     testing,
     none,
+    cant,
     notHere: w.notHere,
     testAgain: w.testAgain,
     testingLabel: w.testing,
-    manual: none ? w.manualNone : w.manual,
+    manual: none || cant ? w.manualNone : w.manual,
   };
 }
 
@@ -647,7 +652,8 @@ export interface HomeMoveBroughtInView {
   floors: { key: string; name: string; line: string; rooms: HomeMoveRoomGuesses[] }[];
   /** Guesses about devices in no room. */
   loose: { title: string; guesses: HomeMoveGuessView[] } | null;
-  quiet: string;
+  /** That Home only reads until Take over; null once Take over began (Bring in again on a home Home runs). */
+  quiet: string | null;
 }
 
 /** The room a guess sits under: its device's, or the room it is about. */
@@ -724,7 +730,7 @@ export function homeMoveGuessView(
 
 /**
  * Brought in: the rooms by floor, with Home's guesses under the room each is about. A guess counts as right unless
- * someone changes it.
+ * someone changes it. `state` is the move's, so the page says Home only reads only while it does.
  */
 export function homeMoveBroughtInView(
   overview: Pick<Overview, 'floors' | 'devices'> | null | undefined,
@@ -734,6 +740,7 @@ export function homeMoveBroughtInView(
     you?: string | null;
     where?: (device: string) => string | null;
     before?: (item: string) => string | null;
+    state?: Migration['state'] | null;
   } = {},
 ): HomeMoveBroughtInView {
   const all = words(o);
@@ -786,7 +793,7 @@ export function homeMoveBroughtInView(
     roomsSub: guesses.length ? fill(w.roomsSub, { guesses: all.count.guesses(guesses.length) }) : null,
     floors,
     loose: loose.length ? { title: w.noRoom, guesses: loose } : null,
-    quiet: w.quiet,
+    quiet: o.state === 'taking_over' || o.state === 'done' ? null : w.quiet,
   };
 }
 

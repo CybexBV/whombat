@@ -103,7 +103,9 @@ export function homeMoveCardView(input: HomeMoveCardInput, o: HomeViewOptions = 
         line:
           input.role === 'owner'
             ? w.readsLine
-            : fill(input.role === 'admin' ? w.readsAdmin : w.readsMember, { owner: input.owner ?? '' }),
+            : fill(input.role === 'admin' ? w.readsAdmin : w.readsMember, {
+                owner: input.owner ?? all.theOwner,
+              }),
         button: button(all.goOn),
       };
     case 'taking_over': {
@@ -193,7 +195,7 @@ export function homeMoveReadsNote(
 ): string | null {
   if (state !== 'shadow') return null;
   const w = words(o).note;
-  return role === 'owner' ? w.reads : fill(w.readsOther, { owner: owner ?? '' });
+  return role === 'owner' ? w.reads : fill(w.readsOther, { owner: owner ?? words(o).theOwner });
 }
 
 /** Settings' “What it reads” while Home only reads until Take over; null otherwise. */

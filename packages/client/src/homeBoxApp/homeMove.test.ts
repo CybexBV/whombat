@@ -32,15 +32,20 @@ import {
 import {
   homeMoveHandBackView,
   homeMoveRunsHome,
+  homeMoveRunsRest,
   homeMoveRunsView,
+  homeMoveShowsRuns,
   homeMoveStillLine,
+  homeMoveSuggestion,
   homeMoveTakeButton,
+  homeMoveTakeOverView,
   homeMoveTakeRows,
   homeMoveTakeSteps,
 } from './homeMoveTakeOver';
 
 const o = { locale: 'en', timeZone: 'Europe/Amsterdam' };
 const HOME = 'Linden Lane';
+const W = homeMoveWords('en');
 
 async function made(scenario: Parameters<typeof createFakeHomeApp>[0] = {}) {
   const fake = createFakeHomeApp({ as: 'owner', ...scenario });
@@ -171,8 +176,39 @@ describe('Connect', () => {
   it('offers the address and token when no Whombat reaches one', () => {
     const v = homeMoveConnectView([answer('w1', 'Burrow HQ', [])], HOME, o);
     expect(v.none).toBe(true);
+    expect(v.cant).toBe(false);
     expect(v.lead).toBe('None of your Whombats reaches a Home Assistant yet.');
     expect(v.manual).toBe('Enter an address and token');
+  });
+  it('keeps each Home Assistant that can’t be used in sight, with why, when none can', () => {
+    const cant = (problem: 'not_admin' | 'no_knx') =>
+      candidate({ test: { state: 'cant_use', checked: '2026-12-05T09:12:00Z', problem }, files: null });
+    const v = homeMoveConnectView(
+      [
+        answer('w1', 'Burrow HQ', [cant('not_admin')]),
+        answer('w2', 'Riverside', [
+          cant('no_knx'),
+          { ...cant('no_knx'), ha: 'ha-office', url: 'http://10.0.0.9:8123' },
+        ]),
+      ],
+      HOME,
+      o,
+    );
+    expect(v.none).toBe(false);
+    expect(v.cant).toBe(true);
+    expect(v.chosen).toBeNull();
+    expect(v.lead).toBe(W.connect.leadCant);
+    expect(v.rows.map((r) => r.state)).toEqual(['cant_use', 'cant_use']);
+    expect(v.manual).toBe(W.connect.manualNone);
+    // An older Whombat that offers only Home Assistants with KNX needs an update; the home is fine without KNX.
+    const office = v.rows.find((r) => r.key === 'ha-office')?.line ?? '';
+    expect(office).toContain('Riverside');
+    expect(office).not.toMatch(/integration/i);
+    // While they are tested again nothing is decided yet.
+    expect(
+      homeMoveConnectView([{ ...answer('w1', 'Burrow HQ', [cant('not_admin')]), testing: true }], HOME, o)
+        .cant,
+    ).toBe(false);
   });
   it('says under which field an address and token didn’t work', () => {
     expect(homeMoveUrlOk('homeassistant.local')).toBe(false);
@@ -293,6 +329,12 @@ describe('Brought in', () => {
     expect(all.find((g) => g.icon === 'thermo')?.change).toBe('device');
     expect(all.find((g) => g.icon === 'layers')?.change).toBe('room');
   });
+  it('says Home only reads only until Take over', () => {
+    for (const state of ['setting_up', 'shadow'] as const)
+      expect(homeMoveBroughtInView(null, null, null, { ...o, state }).quiet).toBe(W.broughtIn.quiet);
+    for (const state of ['taking_over', 'done'] as const)
+      expect(homeMoveBroughtInView(null, null, null, { ...o, state }).quiet).toBeNull();
+  });
 });
 
 describe('Take over', () => {
@@ -338,6 +380,111 @@ describe('Take over', () => {
     const dialog = homeMoveHandBackView(m, o);
     expect(dialog.rows.map((r) => r.key)).toContain('control');
     expect(dialog.rows.at(-1)?.to).toBe('Home only reads');
+  });
+  it('leaves Take over to the owner: an admin always reads why, never a button', async () => {
+    for (const scenario of ['shadow', 'taking_over', 'done'] as const) {
+      const { m } = await moved(scenario);
+      expect(homeMoveTakeOverView(m, HOME, 'admin', 'Mara Okafor', o).onlyOwner).toBe(
+        'Only Mara Okafor can take over: control is the owner’s.',
+      );
+      expect(homeMoveTakeOverView(m, HOME, 'owner', 'Mara Okafor', o).onlyOwner).toBeNull();
+    }
+    // Before the people are read, it names the owner by their role, not by an empty name.
+    const { m } = await moved('shadow');
+    expect(homeMoveTakeOverView(m, HOME, 'admin', null, o).onlyOwner).toBe(
+      'Only the owner can take over: control is the owner’s.',
+    );
+    expect(homeMoveTakeOverView(m, HOME, 'admin', null, { locale: 'nl' }).onlyOwner).toMatch(
+      /^Alleen de eigenaar /,
+    );
+  });
+  it('offers a handed-back room or new routines again on Home runs it, to the owner', async () => {
+    const { m, rules } = await moved('done');
+    const [first, second] = m.takeOver?.rooms.groups ?? [];
+    if (!first || !second) throw new Error('the made-up home has two groups of rooms');
+    // The first room was handed back; the second has a routine new since Take over, beside one Home runs.
+    const t = m.takeOver as NonNullable<Migration['takeOver']>;
+    const m2: Migration = {
+      ...m,
+      state: 'taking_over',
+      takeOver: {
+        ...t,
+        rooms: {
+          ...t.rooms,
+          groups: t.rooms.groups.map((g) =>
+            g.group === first.group
+              ? { ...g, state: 'ready' as const }
+              : g.group === second.group
+                ? { ...g, state: 'ready' as const, rules: ['rule-old', 'rule-new'] }
+                : g,
+          ),
+        },
+      },
+    };
+    const withNew = [
+      ...rules.map((r) => ({ ...r, on: !first.rules.includes(r.rule) })),
+      { rule: 'rule-old', name: 'Old', says: '', takesOver: [], on: true },
+      { rule: 'rule-new', name: 'New', says: '', takesOver: [], on: false },
+    ];
+    expect(homeMoveRunsHome(m2)).toBe(true);
+    // A mark the page left behind doesn't hide what the Home box says.
+    const rows = homeMoveTakeRows(m2, withNew, { [`group:${first.group}`]: 'handing' }, 'runs', o);
+    expect(rows.find((r) => r.key === `group:${first.group}`)?.show).toBe('handed');
+    expect(rows.find((r) => r.key === `group:${second.group}`)).toMatchObject({
+      show: 'new',
+      line: '1 new routine waits for Take over.',
+    });
+    expect(homeMoveRunsRest(rows, 'owner', 'Mara Okafor', o)).toEqual({
+      line: '2 of these aren’t Home’s now.',
+      take: 'Take over the rest',
+      onlyOwner: null,
+    });
+    expect(homeMoveRunsRest(rows, 'admin', null, o)).toMatchObject({
+      take: null,
+      onlyOwner: 'Only the owner can take over: control is the owner’s.',
+    });
+    expect(homeMoveRunsRest(homeMoveTakeRows(m, rules, {}, 'runs', o), 'owner', null, o)).toBeNull();
+    // A row of the last run that needs a look keeps the page on Take over, with its Try again.
+    expect(homeMoveShowsRuns(m2, {}, false)).toBe(true);
+    expect(homeMoveShowsRuns(m2, { [`group:${first.group}`]: 'failed' }, false)).toBe(false);
+    expect(homeMoveShowsRuns(m2, {}, true)).toBe(false);
+  });
+  it('says since when Home runs the energy manager, without a stray full stop', async () => {
+    const { m, rules } = await moved('done');
+    const energy = homeMoveTakeRows(m, rules, {}, 'runs', o).find((r) => r.key === 'energy');
+    if (!energy) return;
+    expect(energy.line).toContain(' · since ');
+    expect(energy.line).not.toContain('. · since');
+  });
+  it('names the owner by their role before the people are read', () => {
+    expect(
+      homeMoveCardView(
+        {
+          card: { state: 'shadow', step: null, guessesOpen: null, shadow: null, takeOver: null },
+          migration: null,
+          role: 'member',
+          home: HOME,
+          owner: null,
+          reaches: null,
+        },
+        o,
+      )?.line,
+    ).toContain('until the owner lets Home take over');
+    expect(homeMoveReadsNote('shadow', 'admin', null, o)).toContain('until the owner takes over');
+    const safety = homeMoveSuggestion(
+      {
+        id: 'p1',
+        kind: 'answer',
+        says: 'x',
+        safety: true,
+        confidence: 'high',
+        state: 'proposed',
+      } as unknown as Parameters<typeof homeMoveSuggestion>[0],
+      'admin',
+      null,
+      o,
+    );
+    expect(safety.note?.text).toBe('Only the owner can accept this.');
   });
   it('says what still needs Home Assistant in a line', () => {
     expect(homeMoveStillLine(8, 2, 14, o)).toBe(
