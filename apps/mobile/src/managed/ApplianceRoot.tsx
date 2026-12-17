@@ -131,6 +131,7 @@ import { clearBoxPush } from './push';
 import { readBackCopy } from './readBackCopy';
 import { ErrorLine, Field, Frame } from './ui';
 import { useAppUpdate } from './useAppUpdate';
+import { useBoxChannel } from './useBoxChannel';
 import { pushStore, useManagedPush } from './usePush';
 import { useTailscaleTurnOn } from './useReach';
 import { useWhatsNewNotice, WhatsNewNoticeView } from './WhatsNewNotice';
@@ -787,6 +788,14 @@ function Shell({
     : (personalNudge ?? (personalPasskeyHere(appliance.ownAddress) ? null : accountNudge));
   // “Whombat updated” once after each update of this Whombat (its device id keeps what this phone saw).
   const whatsNew = useWhatsNewNotice({ session: setup.raw, cacheScope, whombat: appliance.device, open });
+  // Which channel this Whombat follows: the phone's own Android app follows Beta when one of its Whombats does.
+  useBoxChannel({
+    session: setup.raw,
+    whombat: appliance.device,
+    open,
+    scope: community ? 'community' : 'account',
+    known: () => (cb.current.knownWhombats?.() ?? []).map((k) => k.device),
+  });
   // A passkey sign-in's backup key, handed to the Whombat now its session is open (backup-passkey.md).
   useDeliverBackupKey(setup.raw, appliance.device, open);
   const strip = useMemo(() => {

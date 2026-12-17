@@ -10,7 +10,6 @@
 import {
   type ApplianceRegistry,
   type ApplianceSummary,
-  androidDownloadUrl,
   type ClaimCard,
   type ControlApi,
   type ControlSession,
@@ -47,7 +46,6 @@ import * as Sharing from 'expo-sharing';
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState, BackHandler, Linking } from 'react-native';
 import { WhombatLive } from '../../modules/whombat-live';
-import { WhombatUpdater } from '../../modules/whombat-updater';
 import { AllWhombatsHost } from '../all/host';
 import { QUERY_CACHE_NAME } from '../data/queryPersist';
 import { deviceBox } from '../data/secureBoxNative';
@@ -145,6 +143,7 @@ import { secureStore } from './secureStore';
 import type { SetupLinkWays } from './setupLinkStep';
 import { preloadedStorage } from './stores';
 import { expoNativePush, pushStore } from './usePush';
+import { watchAppUpdates } from './watchAppUpdates';
 import { useYourPasskeySignIn } from './YourPasskeySignIn';
 
 type Route =
@@ -277,8 +276,8 @@ let started: ManagedStart | null = null;
 export function startManagedApp(): ManagedStart {
   if (started) return started;
   const env = createMobileEnvironment();
-  // A newer app is looked for while the app isn't open too, and notified (update-check.md).
-  if (PHONE_PLATFORM === 'android') WhombatUpdater.watchUpdates(androidDownloadUrl(CONTROL_URL));
+  // A newer app is looked for in the background too, on the phone's channel (app-channels.md).
+  watchAppUpdates(storage(), CONTROL_URL);
   const kept = cloudSessionStore(secureStore);
   const check = env.control.session();
   const key = loadEndpointKey();
