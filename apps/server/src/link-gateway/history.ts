@@ -160,13 +160,29 @@ function usbDrops(points: readonly RawPoint[]): number | null {
   return count;
 }
 
+// The chart averages its readings. Keep the actual endpoints for the last figure and elapsed time,
+// even when two readings fall in one grid interval or on opposite sides of its boundary.
+function endpoints(samples: readonly RawPoint[]) {
+  const measured = samples.filter((p) => p.value !== null && Number.isFinite(p.value));
+  const first = measured[0];
+  const last = measured.at(-1);
+  if (!first || !last || first.value === null || last.value === null) return null;
+  return { first: first.value, last: last.value, elapsedMs: last.at.getTime() - first.at.getTime() };
+}
+
 export function linkGatewayHistory(points: Points, now: Date, range: PageRange = '24h') {
+  const samples = Object.fromEntries(
+    CHARTS.map((key) => [key, readings(points, key, now, RANGE_MS[range])]),
+  ) as Record<Chart, RawPoint[]>;
   const { timestamps, values } = onRange(
-    CHARTS.map((key) => readings(points, key, now, RANGE_MS[range])),
+    CHARTS.map((key) => samples[key]),
     range,
     now,
   );
   return {
+    storage: endpoints(samples.storage_free_mb),
+    wear: endpoints(samples.battery_wear_pct),
+    cycles: endpoints(samples.battery_cycles),
     timestamps,
     values: Object.fromEntries(CHARTS.map((key, index) => [key, values[index]])) as Record<
       Chart,

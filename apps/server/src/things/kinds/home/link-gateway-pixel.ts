@@ -772,20 +772,9 @@ const oneDecimal = (n: number) => (Math.round(n * 10) / 10).toFixed(1);
 /** A change says over how long it was measured; shorter than this it says nothing about a trend. */
 const MIN_CHANGE_MS = 30 * 60_000;
 
-/**
- * The first and last readings over the range and the time between them, for a slow reading (free storage, charge
- * cycles, the battery's capacity). Null without two readings far enough apart: one reading is no change.
- */
-function measuredChange(h: LinkGatewayHistory, values: readonly (number | null)[]) {
-  const first = values.findIndex((v) => v !== null);
-  let last = values.length - 1;
-  while (last > first && values[last] === null) last--;
-  const from = h.timestamps[first];
-  const to = h.timestamps[last];
-  if (first < 0 || last <= first || !from || !to) return null;
-  const ms = Date.parse(to) - Date.parse(from);
-  if (!(ms >= MIN_CHANGE_MS)) return null;
-  return { first: values[first] as number, last: values[last] as number, span: span(ms) };
+function measuredChange(readings: LinkGatewayHistory['storage'], unit: (value: number) => number) {
+  if (!readings || readings.elapsedMs < MIN_CHANGE_MS) return null;
+  return { first: unit(readings.first), last: unit(readings.last), span: span(readings.elapsedMs) };
 }
 
 /** The battery's charge over the range, for everyone who sees the page: what the Pixel reports itself. */
@@ -910,11 +899,11 @@ function pixelCharts(s: LinkGatewayStatus, h: LinkGatewayHistory, a: AndroidRead
  * starts at nothing and ends just above the readings, so a download of a few GB shows.
  */
 function storageChart(s: LinkGatewayStatus, h: LinkGatewayHistory): ChartPanel | null {
-  const free = h.values.storage_free_mb.map((x) => (x === null ? null : Math.round((x / 1024) * 10) / 10));
-  if (!traced(free)) return null;
-  const last = lastValue(free);
+  const inGb = (mib: number) => Math.round((mib / 1024) * 10) / 10;
+  const free = h.values.storage_free_mb.map((x) => (x === null ? null : inGb(x)));
+  if (!traced(free) || !h.storage) return null;
   const total = s.phone.report?.storage.total_mb;
-  const change = measuredChange(h, free);
+  const change = measuredChange(h.storage, inGb);
   const delta = change ? Math.round((change.last - change.first) * 10) / 10 : null;
   return {
     kind: 'chart',
@@ -923,9 +912,7 @@ function storageChart(s: LinkGatewayStatus, h: LinkGatewayHistory): ChartPanel |
     title: 'Free storage',
     timestamps: h.timestamps,
     series: [{ key: 'free', label: 'Free', unit: 'GB', values: free, color: 'violet', fill: true }],
-    ...(last !== null
-      ? { figure: { value: `${oneDecimal(last)} GB`, ...(total ? { rest: `of ${gb(total)}` } : {}) } }
-      : {}),
+    figure: { value: gb(h.storage.last), ...(total ? { rest: `of ${gb(total)}` } : {}) },
     ...(change && delta !== null
       ? {
           foot: [
@@ -966,20 +953,19 @@ function batteryWearPanel(h: LinkGatewayHistory | null, d: Diagnostics | null): 
     right,
     private: true,
   });
-  const capacity = h?.values.battery_wear_pct.map((x) => (x === null ? null : Math.round(100 - x))) ?? [];
-  const measured = lastValue(capacity);
+  const capacity = (wear: number) => Math.round(100 - wear);
   const android = d?.system?.battery?.capacity_percent;
-  if (h && measured !== null) {
-    const change = measuredChange(h, capacity);
+  if (h?.wear) {
+    const measured = capacity(h.wear.last);
+    const change = measuredChange(h.wear, capacity);
     items.push(
       line('capacity', 'Battery capacity', `${measured} % of new`, change && changeWords(change, '%')),
     );
   } else if (android !== undefined && android > 0 && android <= 100)
     items.push(line('capacity', 'Battery capacity', `${android} % of new`, null));
-  const cycles = h?.values.battery_cycles.map((x) => (x === null ? null : Math.round(x))) ?? [];
-  const count = lastValue(cycles);
-  if (h && count !== null) {
-    const change = measuredChange(h, cycles);
+  if (h?.cycles) {
+    const count = Math.round(h.cycles.last);
+    const change = measuredChange(h.cycles, Math.round);
     // A count that went back is a reset or another source, not wear: it keeps its last reading only.
     items.push(
       line(

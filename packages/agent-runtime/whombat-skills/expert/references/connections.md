@@ -58,7 +58,10 @@ it in their chats, and Whombat watches it and gives it a page.
 - For a stopped Gateway the owner can choose automatic recovery separately. A phone returning after
   restart can take calls before the first unlock. If texts are not ready, check first unlock, permissions
   and battery restrictions. A missing reading is unknown. Use history to check for repeated USB losses,
-  a hot battery or a falling charge. One USB loss alone does not establish a cable fault.
+  a hot battery or a falling charge. One USB loss alone does not establish a cable fault. The owner’s
+  Pixel tab also shows free storage, memory and temperature trends. Processor readings come from
+  USB checks. Battery wear shows recorded charge cycles and capacity when Android reports it.
+  Charge level and cycle count alone cannot tell you how much capacity the battery has lost.
   A settings copy can restore battery care, phone switches and a data limit. It cannot grant permissions,
   transfer a pairing or turn on backup. Android updates need a person present to supervise and may
   remove the root access needed for calls. The calendar reminder only sets aside time. Check calls

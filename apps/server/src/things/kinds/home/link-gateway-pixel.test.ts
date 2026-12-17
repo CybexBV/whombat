@@ -499,6 +499,34 @@ describe('the slow trends', () => {
     expect(wear(brief)).toContainEqual(['Charge cycles', '312', undefined]);
   });
 
+  it('uses the first and last readings when one chart interval spans the entire change', () => {
+    const history = linkGatewayHistory(
+      points({ battery_cycles: [...steady(306, 23), 312], battery_wear_pct: [...steady(2, 23), 4] }),
+      NOW,
+      '7d',
+    );
+    expect(wear(owner(status(), { history }))).toEqual([
+      ['Battery capacity', '96 % of new', '2 % less in the last 2 h.'],
+      ['Charge cycles', '312', '6 more in the last 2 h.'],
+    ]);
+    // Readings five minutes apart on either side of a two-hour boundary.
+    const short = linkGatewayHistory(points({ battery_cycles: [311, 312, ...steady(null, 23)] }), NOW, '7d');
+    expect(wear(owner(status(), { history: short }))).toContainEqual(['Charge cycles', '312', undefined]);
+  });
+
+  it('formats Dutch decimal figures while leaving the owner data untouched', () => {
+    const view = owner(status(), { history: slow({ storage_free_mb: filling }) });
+    const data = {
+      catalogId: 'link_gateway',
+      pixel: { pairing: 'a'.repeat(64), adb: checked() },
+      tabs: view.tabs,
+    };
+    const nl = localizeTreeUncached(data, 'nl-NL');
+    expect(nl.pixel).toBe(data.pixel);
+    const storage = nl.tabs.find((t) => t.key === PIXEL_TAB)?.panels.find((p) => p.id === 'storage');
+    expect(storage?.kind === 'chart' && storage.figure?.value).toBe('40,3 GB');
+  });
+
   it('never works out capacity from the charge or the cycles', () => {
     const d = diagnostics();
     d.system = { cpu: d.system?.cpu, battery: { health: 'good', cycles: 312 } };
