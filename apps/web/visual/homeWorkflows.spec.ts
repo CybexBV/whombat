@@ -14,7 +14,7 @@
  */
 import { mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { fillWords, homeWorkflowsWords } from '@whombat/client/home-box-app';
 import { expect, OUT, settle, THEMES, type Theme, test } from './support/harness';
 
@@ -69,6 +69,12 @@ async function openDraft(page: Page, area: Area, theme: Theme, lang: Lang, width
   await card.getByRole('button', { name: w.setup.start.saved, exact: true }).click();
   await card.locator('[data-workflows-section="zone"]').waitFor();
   return card;
+}
+
+async function showMeasurement(field: Locator) {
+  await field.evaluate((el) => el.parentElement?.scrollIntoView({ block: 'center', behavior: 'instant' }));
+  await expect(field).toBeInViewport({ ratio: 1 });
+  await expect(field.locator('..')).toBeInViewport({ ratio: 0.95 });
 }
 
 async function shot(page: Page, name: string) {
@@ -346,6 +352,7 @@ for (const theme of THEMES) {
         ]);
         await expect(measures).toHaveAccessibleDescription(flow);
         await expect(sheet.getByText(flow, { exact: true })).toBeVisible();
+        await showMeasurement(measures);
         await settle(page, 150);
         expectClean(await inspect(page, ITEM, phone), `${where}, the lawn's form`);
         await shot(page, `flow-${width}-${theme}-${lang}`);
@@ -357,6 +364,7 @@ for (const theme of THEMES) {
         await expect(measures).toHaveAccessibleDescription(position);
         await expect(sheet.getByText(position, { exact: true })).toBeVisible();
         await expect(sheet.getByText(flow, { exact: true })).toHaveCount(0);
+        await showMeasurement(measures);
         await settle(page, 150);
         expectClean(await inspect(page, ITEM, phone), `${where}, the lawn's form at the valve's position`);
         await shot(page, `flow-position-${width}-${theme}-${lang}`);
@@ -433,6 +441,7 @@ test('at twice the text size everything still fits on a phone', async ({ page })
     await flow.getByRole('button', { name: fillWords(w.setup.editOf, { item: LAWN }), exact: true }).click();
     await page.locator(`${ITEM} h2`).waitFor();
     await expect(page.locator(ITEM).getByText(w.choiceHint.zoneMeasures.flow, { exact: true })).toBeVisible();
+    await showMeasurement(page.locator(ITEM).getByRole('combobox', { name: w.field.measures, exact: true }));
     await settle(page, 150);
     expectClean(await inspect(page, ITEM, true), `the lawn's flow switch, large text, ${theme}`);
     await shot(page, `flow-large-${theme}`);
