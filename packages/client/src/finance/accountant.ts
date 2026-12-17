@@ -10,6 +10,7 @@
 import {
   type AccountantBatchEntry,
   type AccountantBatchFolder,
+  type AccountantDocKind,
   type AccountantFact,
   type AccountantFileRole,
   type AccountantTopic,
@@ -28,7 +29,7 @@ import {
   FinanceDocumentStored,
   type FinanceUploadView,
 } from '@whombat/core/contracts';
-import { ACCOUNTANT_VAT_BOXES_INFERRED } from '@whombat/core/finance';
+import { ACCOUNTANT_VAT_BOXES_INFERRED, accountantIsPrint, accountantRoleOf } from '@whombat/core/finance';
 import { FINANCE_ACCOUNTANT_MINOR, type ProtocolVersion, protocolAtLeast } from '@whombat/protocol/session';
 
 /** Whether the box keeps the accountant's documents (session minor `FINANCE_ACCOUNTANT_MINOR`). */
@@ -297,6 +298,19 @@ export function canReadWithAi(
   if (!aiReading || !file.administrationId) return false;
   if (isOwnPapers(file) || file.problems.some((p) => p.code === 'unsafe')) return false;
   return file.readState === 'waits_for_ai' || file.readState === 'unread';
+}
+
+/**
+ * The part a file plays once the owner says it is `kind`, until they pick a part themselves: its own while the kind
+ * stays, else the part that kind has (a letter described as a VAT return becomes the return). A print of a filing stays
+ * a print of the filing the owner names.
+ */
+export function describedRole(
+  file: Pick<FinanceAccountantFile, 'kind' | 'role'>,
+  kind: AccountantDocKind,
+): AccountantFileRole {
+  if (kind === file.kind) return file.role;
+  return file.role === 'copy' && accountantIsPrint({ kind, role: 'copy' }) ? 'copy' : accountantRoleOf(kind);
 }
 
 /**

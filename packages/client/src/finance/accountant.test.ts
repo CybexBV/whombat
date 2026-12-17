@@ -24,6 +24,7 @@ import {
   batchDecideBody,
   batchOver,
   canReadWithAi,
+  describedRole,
   entryAddable,
   entryName,
   factInferred,
@@ -235,6 +236,16 @@ describe('the documents per year', () => {
       ),
     ).toBe(false);
     expect(canReadWithAi(file('a', { readState: 'unread', administrationId: null }), true)).toBe(false);
+  });
+
+  it('gives a described file the part its new kind has, keeping a print a print', () => {
+    const letter = file('a', { kind: 'other', role: 'attachment' });
+    expect(describedRole(letter, 'vat_return')).toBe('main');
+    expect(describedRole(letter, 'other')).toBe('attachment');
+    expect(describedRole(letter, 'client_approval')).toBe('approval');
+    const print = file('p', { role: 'copy' });
+    expect(describedRole(print, 'vat_correction')).toBe('copy');
+    expect(describedRole(print, 'correspondence')).toBe('attachment');
   });
 
   it('takes a file for a person’s own papers by its private_person problem, also once the owner marked it', () => {
