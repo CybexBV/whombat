@@ -480,6 +480,12 @@ export async function accountantFindingsForAdmins(
         const main = group.files.find((f) => f.id === group.mainFileId);
         const { amount, day } = accountantDividend(group);
         dividendFy = day ? fiscalYearOf(day, admin.fiscalYearStartMonth) : g.fiscalYear;
+        // A year that ended before the books start has no checklist to answer in, as corporate tax isn't compared then.
+        if (
+          dividendFy !== null &&
+          fiscalYearRange(dividendFy, admin.fiscalYearStartMonth).to < admin.startDate
+        )
+          dividendFy = null;
         if (main && amount !== null && dividendFy !== null) {
           divAdminIds.add(admin.id);
           divYears.add(dividendFy);

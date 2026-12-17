@@ -1349,4 +1349,29 @@ describe('the accountant’s documents', () => {
     });
   });
 
+  it('asks no dividend answer for a year that ended before the books start', async () => {
+    const vat = 'NL000077733B01';
+    const biz = (await business('Early', vat, '00077733')).id;
+    await upload(
+      'dividendbelasting-2024.xbrl',
+      fakeFile(
+        {
+          kind: 'dividend_tax_return',
+          topic: 'dividend_tax',
+          role: 'main',
+          readSource: 'xbrl',
+          sure: true,
+          period: { from: '2024-06-01', to: '2024-06-01' },
+          identifiers: ids({ vat }),
+          facts: [euros('div.dividend', 500_000)],
+        },
+        'div-early',
+      ),
+      biz,
+    );
+    const shown = await list(biz);
+    expect(shown.groups.map((g) => g.topic)).toEqual(['dividend_tax']);
+    expect(shown.findings.filter((f) => f.kind.startsWith('dividend'))).toEqual([]);
+  });
+
 });
