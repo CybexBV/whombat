@@ -4,7 +4,7 @@
  * contract's made-up home: the owner chooses only on the home network, connected and current; an admin, a Whombat's
  * relay and an offline phone only read; a member and an older Home box are never asked; something done through Home
  * Assistant never shows as on Home alone; a lost change goes again with the same request; and switching Home boxes
- * forgets the other one's choices.
+ * forgets the other one's choices. The switch, the parts and the owner's choices read in Dutch as well.
  */
 import { QueryClientProvider } from '@tanstack/react-query';
 import { createMemoryHistory, createRootRoute, createRouter, RouterProvider } from '@tanstack/react-router';
@@ -642,6 +642,34 @@ describe('where each thing stands', () => {
     fireEvent.click(screen.getByRole('radio', { name: LW.views.automations }));
     await waitFor(() => expect(view.router.state.location.search).toEqual({ status: true, ledger: true }));
     await ledger();
+  });
+
+  it('names the switch and every part in Dutch, and the owner saves a choice there too', async () => {
+    const NL = homeLedgerWords('nl-NL');
+    const { app, sent } = homeBox();
+    const ctx: Ctx = {
+      ...ctxOf(hereOf(app)),
+      o: { ...O, locale: 'nl-NL' },
+      w: homeMigrateWords('nl-NL'),
+    };
+    show(<MoveInStatus ctx={ctx} onBack={() => {}} />, undefined, '/?status=true&ledger=true');
+    await ledger();
+    expect((screen.getByRole('radio', { name: NL.views.automations }) as HTMLInputElement).checked).toBe(
+      true,
+    );
+    expect(screen.getByRole('radio', { name: NL.views.things })).toBeTruthy();
+    for (const name of [NL.sections.originals, NL.sections.tasks, NL.sections.changes, NL.sections.groups])
+      expect(tab(name)).toBeTruthy();
+    expect(screen.queryByRole('tab', { name: new RegExp(LW.sections.tasks) })).toBeNull();
+    fireEvent.click(tab(NL.sections.tasks));
+    fireEvent.click(await found<HTMLInputElement>(`[data-home-ledger-essential="${REF.kitchen}"]`));
+    const save = await found<HTMLButtonElement>('[data-home-ledger-save]');
+    expect(save.textContent).toBe(NL.tasks.save(1, { count: '1' }));
+    fireEvent.click(save);
+    await waitFor(() =>
+      expect(document.querySelector('[data-home-ledger-saved="saved"]')?.textContent).toBe(NL.saved),
+    );
+    expect(sent.filter((s) => s.action === 'essential.set')).toHaveLength(1);
   });
 
   it('offers a member or an older Home box no automations, even from the address', async () => {

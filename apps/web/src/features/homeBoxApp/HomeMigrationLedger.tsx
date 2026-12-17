@@ -216,6 +216,7 @@ function LedgerBody({
       <div
         className={cx(
           m.rnote,
+          l.accessNote,
           access.readOnly === 'offline' || access.readOnly === 'stale' ? m.rnoteWarn : undefined,
         )}
       >
@@ -251,6 +252,7 @@ function LedgerBody({
           value={section}
           onChange={setSection}
           className={l.tabs}
+          tabClassName={l.tab}
           tabs={[
             { key: 'originals', label: lw.sections.originals, meta: view.total },
             { key: 'tasks', label: lw.sections.tasks, meta: view.tasks },
@@ -972,7 +974,7 @@ function TaskRow({
   const id = `ledger-task-${task.ref}`;
   return (
     <div
-      className={cx(m.lr, l.task)}
+      className={cx(m.lr, l.task, l.choice)}
       data-home-ledger-task={task.ref}
       data-home-ledger-task-result={task.result}
     >
@@ -1171,7 +1173,7 @@ function Changes({ ctx, access, change, lw }: { ctx: Ctx; access: Ledger; change
         {pages.items.map((row) => {
           const id = `ledger-change-${row.ref}`;
           return (
-            <li key={row.ref} className={cx(m.lr, l.task)} data-home-ledger-change={row.ref}>
+            <li key={row.ref} className={cx(m.lr, l.task, l.choice)} data-home-ledger-change={row.ref}>
               <span className={m.tx}>
                 <b id={id}>{row.name}</b>
                 <small>

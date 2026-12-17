@@ -16,7 +16,9 @@
   margin: -4px -4px -4px 0;
 }
 
+/* Larger text can't push a part out of the card: the tabs wrap instead. */
 .tabs {
+  flex-wrap: wrap;
   padding: 0 20px;
   border-bottom: 1px solid var(--line);
 }
@@ -246,9 +248,50 @@
     grid-column: 1 / -1;
   }
 
-  .tabs {
-    overflow-x: auto;
-    padding: 0 12px;
+  /*
+   * On a phone the four parts sit two by two in a soft track, as the Home references' phone tabs do: every part stays in
+   * view in either language, nothing scrolls sideways, and each part is a 44px target. The tab list's role outranks the
+   * shared tabs' own layout whatever order the styles load in.
+   */
+  .tabs[role="tablist"] {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 4px;
+    margin: 12px 16px 2px;
+    padding: 3px;
+    border-bottom: 0;
+    border-radius: var(--radius-button-large);
+    background: var(--sf2);
+  }
+
+  .tabs > .tab {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    min-width: 0;
+    min-height: 44px;
+    margin: 0;
+    padding: 4px 10px;
+    border: 0;
+    border-radius: var(--radius-button-small);
+    color: var(--ink2);
+    font-size: 14px;
+    line-height: 1.25;
+    text-align: center;
+    white-space: normal;
+  }
+
+  .tabs > .tab[aria-selected="true"] {
+    background: var(--sf);
+    color: var(--ink);
+    font-weight: 600;
+    box-shadow: var(--shadow-segment-lift);
+  }
+
+  /* The count: the gap spaces it. */
+  .tabs > .tab > span {
+    margin-left: 0;
   }
 
   .originalList {
@@ -261,6 +304,32 @@
 
   .target {
     margin-left: 0;
+  }
+
+  /* Where the list was read: the words take the width, Read again goes under them. */
+  .accessNote {
+    flex-wrap: wrap;
+  }
+
+  .accessNote > .access {
+    flex-basis: calc(100% - 23px);
+  }
+
+  .accessNote > .again {
+    margin: 2px 0 -2px 23px;
+  }
+
+  /* A task or change to choose: its name and lines take the width, its state and tick go on the line below. */
+  .choice {
+    row-gap: 4px;
+  }
+
+  .choice > span:first-child {
+    flex-basis: 100%;
+  }
+
+  .choice > label:last-child {
+    margin-left: auto;
   }
 
   .check {
