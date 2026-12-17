@@ -10,6 +10,7 @@ import { type DevicePage, HOME_API as HOME_API_1 } from '@whombat/home-api';
 import {
   AppSensorsInput,
   answerForMinor,
+  type CameraLiveInput,
   HOME_API,
   HOME_APP_SENSORS_MINOR,
   HOME_CALLS,
@@ -67,7 +68,7 @@ import type { HomeConnection, HomeConnectionState } from './connection';
 import { createDemoAlarm, isAlarmCall } from './fakeAlarm';
 import { createDemoAppSensors } from './fakeAppSensors';
 import { fakeHomeBackups, fakeMaintenance, fakeRecoveryCheck } from './fakeBackups';
-import { createDemoCameras, isCameraCall } from './fakeCameras';
+import { createDemoCameras, isCameraCall, isCameraLiveCall } from './fakeCameras';
 import { createFakeHomeDiscovery } from './fakeDiscovery';
 import { createDemoEquipment, isEquipmentCall } from './fakeEquipmentReview';
 import { createFakeHousehold, type FakeHousehold, type FakeHouseholdScenario } from './fakeHousehold';
@@ -1008,6 +1009,7 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
         isWorkflowCall(call) ||
         isAlarmCall(call) ||
         isCameraCall(call) ||
+        isCameraLiveCall(call) ||
         isEquipmentCall(call) ||
         call.startsWith('notify.') ||
         call.startsWith('presence') ||
@@ -1071,10 +1073,16 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
           call,
           alarm.answer(call, parsed.data, { person: youPerson, role: role() }, route),
         ) as HomeCallOutput<N>;
-      if (isCameraCall(call))
+      if (isCameraLiveCall(call))
         return homeAnswerOutput(
           call,
-          cameras.answer(call, parsed.data, session, youPerson, route),
+          await cameras.live(parsed.data as CameraLiveInput, session, youPerson, route),
+        ) as HomeCallOutput<N>;
+      if (isCameraCall(call))
+        return answerForMinor(
+          call,
+          homeAnswerOutput(call, cameras.answer(call, parsed.data, session, youPerson, route)),
+          reportedApi.minor,
         ) as HomeCallOutput<N>;
       if (isEquipmentCall(call))
         return homeAnswerOutput(
@@ -1488,6 +1496,12 @@ export {
   type FakeAssistanceScenario,
   isFakeAssistanceScenario,
 } from './fakeAssistance';
+export {
+  createDemoCameraLive,
+  DEMO_CAMERA_LIVE_FAULTS,
+  type DemoCameraLive,
+  type DemoCameraLiveFault,
+} from './fakeCameraLive';
 export {
   createDemoEquipment,
   FAKE_EQUIPMENT_PROFILES,

@@ -3,6 +3,7 @@ export * from './alarmReact';
 export * from './appSensorsReact';
 export * from './assistanceReact';
 export * from './backupRecoveryReact';
+export * from './cameraLiveReact';
 export * from './camerasReact';
 export * from './channelSetupReact';
 export * from './dashboardPreviewReact';

@@ -1,13 +1,15 @@
 /**
  * Cameras on Home on the web (Home API 2.31, `docs/contracts/home-cameras.md`): each camera's row with what goes on now
- * and its last event, and for a person whose own grant opens it, Snapshot. The picture shows in the household sheet
- * only once Home's pieces came in order with the size and SHA-256 it named, from memory alone (a blob URL revoked as soon
- * as the picture goes): never saved, dragged, copied or put in history. It goes when the sheet closes, after two
- * minutes, when the person's access ends, the session changes or another Home box opens. Live view is never opened:
- * no browser plays it. Everything words and decides comes from `@whombat/client/home-box-app` (`cameras.ts`).
+ * and its last event, and for a person whose own grant opens it, Snapshot and, from 2.40 on the home network, Live
+ * view. The picture shows in the household sheet only once Home's pieces came in order with the size and SHA-256 it
+ * named, from memory alone (a blob URL revoked as soon as the picture goes): never saved, dragged, copied or put in
+ * history. It goes when the sheet closes, after two minutes, when the person's access ends, the session changes or
+ * another Home box opens. Live view is the Home box's own frames in a sheet of its own (`HouseholdCameraLive.tsx`); a
+ * stream's address is never opened. Everything words and decides comes from `@whombat/client/home-box-app`.
  */
 import type { HomeViewOptions } from '@whombat/client/home-box';
 import {
+  type CameraLiveQuality,
   type CameraSnapshotQuality,
   fillWords,
   type HomeApiVersion,
@@ -20,17 +22,20 @@ import {
   homeCameraRowView,
   homeCameraSnapshotRefusalText,
   homeCameraSpoiledText,
+  homeCameraStreamNotice,
   homeCamerasWords,
   homeCameraTime,
 } from '@whombat/client/home-box-app';
 import {
   type HomeCameraSnapshotState,
+  useHomeCameraLive,
   useHomeCameraSnapshot,
   useHomeCameras,
 } from '@whombat/client/home-box-app/react';
 import { BellRing, Camera, Cctv, CircleAlert, RefreshCw, ShieldCheck, Video, WifiOff } from 'lucide-react';
-import { type RefObject, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { type ReactNode, type RefObject, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useHomeBoxHere } from '../homeBoxApp/context';
+import { type HouseholdCameraLiveOpen, HouseholdCameraLiveSheet, usePageShown } from './HouseholdCameraLive';
 import c from './HouseholdCameras.module.css';
 import { Button, Card, MoreButton, Notice, Row, Sheet } from './householdParts';
 
@@ -109,17 +114,30 @@ export function HouseholdCameras({ place, o }: { place: HomeCamerasPlace; o: Hom
     connected: place.connected,
   });
   const snap = useHomeCameraSnapshot(place.app, { box: place.box, session: place.session, rows: cams.rows });
+  const pageShown = usePageShown();
+  const { access } = cams;
+  const live = useHomeCameraLive(place.app, {
+    box: place.box,
+    session: place.session,
+    allowed: access.view === 'shown' && access.live,
+    shown: pageShown,
+    rows: cams.rows,
+  });
   const [open, setOpen] = useState<Open | null>(null);
   const [quality, setQuality] = useState<CameraSnapshotQuality>('standard');
+  const [liveOpen, setLiveOpen] = useState<HouseholdCameraLiveOpen | null>(null);
+  const [liveQuality, setLiveQuality] = useState<CameraLiveQuality>('low');
   const opener = useRef<HTMLElement | null>(null);
-  const { access } = cams;
   const views = useMemo(
     () => (cams.rows ?? []).map((row) => homeCameraRowView(row, access, cams.now, o)),
     [cams.rows, access, cams.now, o],
   );
-  // Another Home box: its sheet closes with it.
+  // Another Home box: its sheets close with it.
   // biome-ignore lint/correctness/useExhaustiveDependencies: only the box matters here
-  useEffect(() => setOpen(null), [place.box]);
+  useEffect(() => {
+    setOpen(null);
+    setLiveOpen(null);
+  }, [place.box]);
   if (access.view === 'older') return null;
   if (cams.error)
     return (
@@ -152,8 +170,29 @@ export function HouseholdCameras({ place, o }: { place: HomeCamerasPlace; o: Hom
     snap.close();
     setOpen(null);
   };
+  // Live view of one camera at a time, in its own sheet; the lighter quality first.
+  const watch = (v: HomeCameraRowView) => {
+    opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    close();
+    const q: CameraLiveQuality = v.live.includes('low') ? 'low' : (v.live[0] as CameraLiveQuality);
+    const at: HouseholdCameraLiveOpen = {
+      key: v.key,
+      source: v.source,
+      camera: v.camera,
+      name: v.name,
+      qualities: v.live,
+    };
+    setLiveOpen(at);
+    setLiveQuality(q);
+    live.watch(at, q);
+  };
+  const closeLive = () => {
+    live.clear();
+    setLiveOpen(null);
+  };
+  const liveRow = liveOpen ? views.find((v) => v.key === liveOpen.key) : undefined;
   const away = access.connected && views.some((v) => v.snapshotAway);
-  const stream = views.find((v) => v.stream !== null)?.stream ?? null;
+  const stream = homeCameraStreamNotice(views, access, o);
   return (
     <>
       <Card title={w.title} data="cameras">
@@ -174,7 +213,16 @@ export function HouseholdCameras({ place, o }: { place: HomeCamerasPlace; o: Hom
             title={v.name}
             detail={v.detail}
             data={`camera:${v.key}`}
-            end={
+            end={rowEnd(
+              v.live.length ? (
+                <Button
+                  icon={Video}
+                  onClick={() => watch(v)}
+                  label={fillWords(w.live.watchOf, { name: v.name })}
+                >
+                  {w.live.watch}
+                </Button>
+              ) : null,
               v.snapshot.length ? (
                 <Button
                   icon={Camera}
@@ -184,13 +232,13 @@ export function HouseholdCameras({ place, o }: { place: HomeCamerasPlace; o: Hom
                 >
                   {w.snapshot.take}
                 </Button>
-              ) : undefined
-            }
+              ) : null,
+            )}
           />
         ))}
         {stream ? (
           <Notice icon={Video} data="cameras-stream">
-            {stream === 'away' ? w.stream.away : w.stream.unavailable}
+            {stream.text}
           </Notice>
         ) : null}
         {cams.hasMore ? (
@@ -210,7 +258,33 @@ export function HouseholdCameras({ place, o }: { place: HomeCamerasPlace; o: Hom
         canTake={access.view === 'shown' && access.snapshot}
         o={o}
       />
+      <HouseholdCameraLiveSheet
+        open={liveOpen}
+        state={live.state}
+        quality={liveQuality}
+        onQuality={(q) => {
+          setLiveQuality(q);
+          if (liveOpen && live.watching) live.watch(liveOpen, q);
+        }}
+        onWatch={() => liveOpen && live.watch(liveOpen, liveQuality)}
+        onStop={live.stop}
+        onClose={closeLive}
+        canWatch={pageShown && !!liveRow?.live.includes(liveQuality)}
+        returnTo={opener}
+        o={o}
+      />
     </>
+  );
+}
+
+/** What ends a camera's row: Live view and Snapshot side by side, or the one there is. */
+function rowEnd(watch: ReactNode, snapshot: ReactNode): ReactNode {
+  if (!watch) return snapshot ?? undefined;
+  return (
+    <span className={c.ends}>
+      {watch}
+      {snapshot}
+    </span>
   );
 }
 

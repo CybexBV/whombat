@@ -17,6 +17,7 @@ import {
   AppSensorsInput,
   answerForMinor,
   askerRefusal,
+  type CameraLiveInput,
   CLAIM_JOBS,
   errorForMinor,
   type GivenRole,
@@ -77,7 +78,7 @@ import { createDemoAlarm, isAlarmCall } from './fakeAlarm';
 import { createDemoAppSensors } from './fakeAppSensors';
 import { fakeHomeBackups, fakeMaintenance, fakeRecoveryCheck } from './fakeBackups';
 import { boxId, randomBytes } from './fakeBoxIds';
-import { createDemoCameras, isCameraCall } from './fakeCameras';
+import { createDemoCameras, isCameraCall, isCameraLiveCall } from './fakeCameras';
 import { createFakeHomeDiscovery } from './fakeDiscovery';
 import { createDemoMedia, isMediaCall } from './fakeMedia';
 import { createFakeMoveAi } from './fakeMoveAi';
@@ -890,6 +891,11 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
         output: workflows.answer(call, input, person.person, person.role, who.route, who.lang),
       };
     if (isAlarmCall(call)) return { ok: true, output: alarm.answer(call, input, person, who.route) };
+    if (isCameraLiveCall(call))
+      return {
+        ok: true,
+        output: await cameras.live(input as CameraLiveInput, who, person.person, who.route),
+      };
     if (isCameraCall(call))
       return { ok: true, output: cameras.answer(call, input, who, person.person, who.route) };
     if (isDemoSetupCall(call)) return setup(call, input, person, who.route, workshop, minor);

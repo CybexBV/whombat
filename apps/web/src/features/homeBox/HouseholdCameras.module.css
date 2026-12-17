@@ -1,7 +1,8 @@
 /*
- * Cameras on Home and camera access in Settings (Home API 2.31), drawn as the household cards around them
- * (Household.module.css, docs/design-handoff/home-everywhere/home.css): the snapshot's frame inside the reference's
- * sheet, the owner's people as groups of rows, and the grant form's choices as the sheet's choice rows. Tokens only.
+ * Cameras on Home and camera access in Settings (Home API 2.31 and 2.40), drawn as the household cards around them
+ * (Household.module.css, docs/design-handoff/home-everywhere/home.css): the snapshot's and live view's frames inside the
+ * reference's sheet, the owner's people as groups of rows, and the grant form's choices as the sheet's choice rows.
+ * Tokens only.
  */
 
 .frame {
@@ -104,8 +105,53 @@
   font-size: 0.903rem;
 }
 
+/* A camera row's Live view and Snapshot: side by side after its words, under them on a narrow card. */
+.ends {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+/* Live view keeps the camera's shape while it waits for a frame, so nothing moves when one comes. */
+.live {
+  margin: 0 0 12px;
+}
+
+.liveFrame {
+  aspect-ratio: 4 / 3;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--sf2);
+}
+
+/* Drawn from memory, never a file: nothing to select, drag or hold to save. */
+.liveCanvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.liveTime {
+  margin-top: 6px;
+  color: var(--mut);
+  font-size: 0.903rem;
+  font-variant-numeric: tabular-nums;
+}
+
 @container household (max-width: 520px) {
   .grant {
     padding-left: 0;
+  }
+}
+
+@container household (max-width: 728px) {
+  .ends {
+    margin-left: auto;
   }
 }

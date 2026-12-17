@@ -21,6 +21,7 @@ import {
   homeCameraGrantChoice,
   homeCameraGrantMissingText,
   homeCameraGrantPeople,
+  homeCameraGrantStreamText,
   homeCameraGrantsByPerson,
   homeCameraKey,
   homeCamerasAccess,
@@ -235,6 +236,8 @@ function GrantSheet({
   onClose: () => void;
 }) {
   const w = useMemo(() => homeCamerasWords(o.locale), [o.locale]);
+  // What live view gives depends on whether the Home box sends it (2.40).
+  const streamLine = homeCameraGrantStreamText(homeCamerasAccess(place.version, place), o);
   const people = useHomePeople(place.app, true);
   const options = useMemo(() => homeCameraGrantPeople(people.data, o), [people.data, o]);
   const [draft, setDraft] = useState<HomeCameraGrantDraft>(HOME_CAMERA_GRANT_EMPTY);
@@ -342,7 +345,7 @@ function GrantSheet({
             />
             <span>
               {w.access.what[op]}
-              {op === 'stream' ? <small className={c.status}>{` · ${w.stream.unavailable}`}</small> : null}
+              {op === 'stream' ? <small className={c.status}>{` · ${streamLine}`}</small> : null}
             </span>
           </label>
         ))}

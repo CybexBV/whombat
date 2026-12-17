@@ -79,6 +79,7 @@ export * from './appSensors';
 export * from './assistance';
 export * from './assistanceJourney';
 export { HOME_KIT_MAX_BYTES } from './backupKit';
+export * from './cameraLive';
 export * from './cameras';
 export * from './connection';
 export * from './dashboardEdit';

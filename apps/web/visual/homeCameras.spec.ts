@@ -11,148 +11,25 @@
  * opened it, and the picture is never a link, draggable or kept after Close. Every state is also saved to
  * `tmp/visual/home-cameras/` to look at.
  */
-import { mkdirSync } from 'node:fs';
-import { resolve } from 'node:path';
 import type { Locator, Page } from '@playwright/test';
-import { fillWords, homeCamerasWords } from '@whombat/client/home-box-app';
-import { expect, OUT, settle, THEMES, type Theme, test } from './support/harness';
+import { fillWords } from '@whombat/client/home-box-app';
+import {
+  ACCESS,
+  AROUND,
+  CARD,
+  expectClean,
+  GRANT,
+  inspect,
+  LANGS,
+  openHarness,
+  shotsIn,
+  WIDTHS,
+  wordsOf,
+} from './homeCameraChecks';
+import { expect, settle, THEMES, test } from './support/harness';
 
-const SHOTS = resolve(OUT, 'home-cameras');
-mkdirSync(SHOTS, { recursive: true });
-
-const LANGS = ['en', 'nl'] as const;
-type Lang = (typeof LANGS)[number];
-const WIDTHS = [390, 1440] as const;
-type Area = 'home' | 'relay' | 'offline' | 'older' | 'settings';
-const CARD = '[data-household-card="cameras"]';
-const AROUND = '[data-household-card="around"]';
+const shot = shotsIn('home-cameras');
 const SNAPSHOT = '[data-household-sheet="camera-snapshot"]';
-const ACCESS = '[data-household-card="camera-access"]';
-const GRANT = '[data-household-sheet="camera-grant"]';
-
-const wordsOf = (lang: Lang) => homeCamerasWords(lang === 'nl' ? 'nl-NL' : 'en');
-
-async function openHarness(page: Page, area: Area, theme: Theme, lang: Lang, width: number, big = false) {
-  await page.setViewportSize({ width, height: width < 600 ? 844 : 900 });
-  await page.emulateMedia({ colorScheme: theme });
-  await page.goto(`/visual/homeCameras.html?area=${area}&theme=${theme}&lang=${lang}`);
-  if (big) await page.addStyleTag({ content: 'html { font-size: 200% !important; }' });
-  await page.locator(`[data-home-cameras-area="${area}"]`).waitFor();
-  if (area === 'settings') await page.locator(`${ACCESS} [data-household-row^="grant:"]`).first().waitFor();
-  else if (area !== 'older') await page.locator(`${CARD} [data-household-row^="camera:"]`).first().waitFor();
-  await settle(page);
-}
-
-async function shot(page: Page, name: string) {
-  await page.screenshot({ path: resolve(SHOTS, `${name}.png`), fullPage: true, animations: 'disabled' });
-}
-
-interface Findings {
-  wide: string[];
-  spilled: string[];
-  small: string[];
-  faint: string[];
-}
-
-/**
- * What doesn't fit inside `scope`: parts past the screen's right edge, controls whose words spill out, controls
- * smaller than a 44px target (`phone`), and text under WCAG AA contrast against what is drawn behind it.
- */
-async function inspect(page: Page, scope: string, phone: boolean): Promise<Findings> {
-  return page.evaluate(
-    ({ scope, phone }) => {
-      const roots = [...document.querySelectorAll<HTMLElement>(scope)];
-      const name = (el: Element) =>
-        `${el.tagName.toLowerCase()} “${((el.textContent ?? '').trim() || (el.getAttribute('aria-label') ?? '')).replace(/\s+/g, ' ').slice(0, 48)}”`;
-      const hidden = (el: Element) => {
-        const r = el.getBoundingClientRect();
-        return r.width <= 1 || r.height <= 1 || getComputedStyle(el).visibility === 'hidden';
-      };
-      const all = roots.flatMap((r) => [r, ...r.querySelectorAll<HTMLElement>('*')]);
-      const wide = all
-        .filter((el) => !el.closest('svg') && !hidden(el))
-        .filter((el) => el.getBoundingClientRect().right > window.innerWidth + 0.5)
-        .map(name);
-      const controls = all.filter(
-        (el) => el.matches('button, a[href], select, input, textarea, [role="radio"]') && !hidden(el),
-      );
-      const spilled = controls
-        .filter((el) => !el.matches('input, textarea, select'))
-        .filter((el) => el.scrollWidth > el.clientWidth + 1)
-        .map(name);
-      // A control inside its label is the label's size: a tap anywhere on it works the control.
-      const target = (el: Element) => (el.closest('label') ?? el).getBoundingClientRect();
-      const small = phone
-        ? controls
-            .filter((el) => {
-              const r = target(el);
-              return r.height < 43.5 || r.width < 43.5;
-            })
-            .map((el) => {
-              const r = target(el);
-              return `${name(el)} ${Math.round(r.width)}×${Math.round(r.height)}`;
-            })
-        : [];
-      const canvas = document.createElement('canvas');
-      canvas.width = 1;
-      canvas.height = 1;
-      const ctx = canvas.getContext('2d', { willReadFrequently: true }) as CanvasRenderingContext2D;
-      const paint = (layers: string[]) => {
-        ctx.clearRect(0, 0, 1, 1);
-        for (const c of layers) {
-          ctx.fillStyle = c;
-          ctx.fillRect(0, 0, 1, 1);
-        }
-        const [r, g, b] = ctx.getImageData(0, 0, 1, 1).data;
-        return [r, g, b].map((v) => (v ?? 0) / 255);
-      };
-      const luminance = (rgb: number[]) => {
-        const [r, g, b] = rgb.map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
-        return 0.2126 * (r ?? 0) + 0.7152 * (g ?? 0) + 0.0722 * (b ?? 0);
-      };
-      const backdrop = (el: Element) => {
-        const chain: string[] = [];
-        for (let at: Element | null = el; at; at = at.parentElement) {
-          const bg = getComputedStyle(at).backgroundColor;
-          if (bg && bg !== 'transparent' && bg !== 'rgba(0, 0, 0, 0)') chain.unshift(bg);
-        }
-        return ['#ffffff', ...chain];
-      };
-      const texts = new Set<HTMLElement>();
-      for (const root of roots) {
-        const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-        for (let n = walk.nextNode(); n; n = walk.nextNode()) {
-          const el = n.parentElement;
-          if (!el || !(n.textContent ?? '').trim()) continue;
-          if (el.closest(':disabled, [aria-disabled="true"]')) continue;
-          if (hidden(el)) continue;
-          texts.add(el);
-        }
-      }
-      const faint: string[] = [];
-      for (const el of texts) {
-        const cs = getComputedStyle(el);
-        const back = backdrop(el);
-        const bg = paint(back);
-        const fg = paint([...back, cs.color]);
-        const [hi, lo] = [luminance(fg), luminance(bg)].sort((a, b) => b - a) as [number, number];
-        const ratio = (hi + 0.05) / (lo + 0.05);
-        const size = Number.parseFloat(cs.fontSize);
-        const large = size >= 24 || (size >= 18.66 && Number(cs.fontWeight) >= 700);
-        if (ratio < (large ? 3 : 4.5)) faint.push(`${name(el)} ${ratio.toFixed(2)}:1`);
-      }
-      return { wide, spilled, small, faint };
-    },
-    { scope, phone },
-  );
-}
-
-function expectClean(found: Findings, where: string) {
-  expect.soft(found.wide, `${where}: nothing wider than the screen`).toEqual([]);
-  expect.soft(found.spilled, `${where}: every control holds its words`).toEqual([]);
-  expect.soft(found.small, `${where}: every control a 44px target`).toEqual([]);
-  expect.soft(found.faint, `${where}: text at WCAG AA contrast`).toEqual([]);
-}
 
 type Prop =
   | 'font-size'

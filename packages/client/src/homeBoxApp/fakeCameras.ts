@@ -7,6 +7,8 @@ import {
   CAMERA_STREAMS_PER_MINUTE,
   type CameraCallName,
   type CameraGrantRow,
+  type CameraLiveInput,
+  type CameraLiveQuality,
   type CameraMediaOp,
   CameraRow,
   type CameraSnapshotPiece,
@@ -20,18 +22,34 @@ import {
 } from '@whombat/home-api/v2';
 import { SAAR_CAMERAS } from '@whombat/home-api/v2/examples';
 import { boxId, randomBase32 } from './fakeBoxIds';
+import { createDemoCameraLive } from './fakeCameraLive';
 import { illustration } from './fakeIllustration';
 
 export function isCameraCall(call: HomeCallName): call is CameraCallName {
   return Object.hasOwn(CAMERA_CALL_SPECS, call);
 }
+
+/** Live view (2.40) is a call of its own: it answers later, once the camera took a picture. */
+export function isCameraLiveCall(call: HomeCallName): call is 'cameras.live' {
+  return call === 'cameras.live';
+}
+
+/** The cameras whose source sends live frames, and in which qualities: the doorbell only, as its stream is. */
+const LIVE_VIEW: ReadonlyMap<string, readonly CameraLiveQuality[]> = new Map([
+  ['porch/front-door', ['low', 'medium']],
+]);
+const liveViewOf = (c: Camera) => LIVE_VIEW.get(`${c.source}/${c.camera}`) ?? [];
 type Request = { [C in CameraCallName]: { call: C; input: HomeCallInput<C> } }[CameraCallName];
 type Person = { name: string; role: HomeRole };
 type Camera = { source: string; camera: string };
 const same = (a: Camera, b: Camera) => a.source === b.source && a.camera === b.camera;
 const iso = (ms: number) => new Date(ms).toISOString();
 /** One demo box. A session is the connection itself, never a way in or a person id. */
-export function createDemoCameras(now: () => number, find: (id: string) => Person | undefined) {
+export function createDemoCameras(
+  now: () => number,
+  find: (id: string) => Person | undefined,
+  live: { wait?: (ms: number) => Promise<void>; everyMs?: number } = {},
+) {
   const rows = SAAR_CAMERAS.map((row) => CameraRow.parse(row));
   for (const row of rows) if (row.last) row.last.at = iso(now() - 120000);
   const grants = new Map<string, CameraGrantRow>();
@@ -103,11 +121,14 @@ export function createDemoCameras(now: () => number, find: (id: string) => Perso
                   grant.ops.includes(op) &&
                   cameraMediaRouteAllowed(op, route),
               );
+              const liveView = media.includes('stream') ? liveViewOf(row) : [];
               return {
                 ...row,
                 media,
                 snapshot: media.includes('snapshot') ? row.snapshot : [],
                 stream: media.includes('stream') ? row.stream : [],
+                // Live view's qualities only with the stream grant, and only for a camera that sends frames.
+                ...(liveView.length ? { liveView: [...liveView] } : {}),
               };
             });
         return { cameras, next: null };
@@ -220,5 +241,50 @@ export function createDemoCameras(now: () => number, find: (id: string) => Perso
     holds.set(session, { grant: grant.grant, first });
     return { ...first, index: 0, data: illustration.head };
   }
-  return { answer, refresh, end: (session: object) => holds.delete(session) };
+
+  // Live view checks the person's stream grant and the camera again at every read, as Home does.
+  const liveView = createDemoCameraLive({
+    now,
+    ...live,
+    source: {
+      grant(person, camera, at) {
+        // Found before pruning, so a grant that just ran out says so.
+        const grant = [...grants.values()].find(
+          (g) => g.person === person && same(g, camera) && g.ops.includes('stream'),
+        );
+        refresh(at);
+        if (!grant) return { opens: false, why: 'no_grant' };
+        if (Date.parse(grant.until) <= at) return { opens: false, why: 'expired' };
+        if (!grants.has(grant.grant)) return { opens: false, why: 'no_grant' };
+        if (!cameraGrantOpens(grant, at)) return { opens: false, why: 'role_changed' };
+        return { opens: true, until: Date.parse(grant.until) };
+      },
+      camera(camera) {
+        const row = rows.find((r) => same(r, camera));
+        return row && { live: row.live, connected: row.connected, liveView: liveViewOf(row) };
+      },
+    },
+  });
+
+  return {
+    answer,
+    refresh,
+    /** `cameras.live` in this session: it answers once the camera took a picture, or after waiting for one. */
+    live: (input: CameraLiveInput, session: object, person: string | null, route: HomeRoute) =>
+      person
+        ? liveView.answer(input, session, person, route)
+        : Promise.resolve(
+            input.action === 'close'
+              ? ({ status: 'closed' } as const)
+              : input.action === 'open'
+                ? ({ status: 'refused', why: 'no_grant' } as const)
+                : ({ status: 'ended', why: 'unknown_view' } as const),
+          ),
+    /** The made-up camera's faults (`DEMO_CAMERA_LIVE_FAULTS`), for tests and the harness. */
+    liveFault: liveView.fault,
+    end: (session: object) => {
+      holds.delete(session);
+      liveView.end(session);
+    },
+  };
 }
