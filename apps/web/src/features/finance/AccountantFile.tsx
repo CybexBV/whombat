@@ -5,7 +5,7 @@
  * filing, what Finance found, and the owner's answers about it. Every answer carries the version the owner saw, so two
  * screens never overwrite each other unseen. A VAT box figure says “To check” while Whombat infers which box it is.
  */
-import { ACCOUNTANT_ROLE_ORDER, canReadWithAi, factInferred } from '@whombat/client/finance';
+import { ACCOUNTANT_ROLE_ORDER, canReadWithAi, factInferred, isOwnPapers } from '@whombat/client/finance';
 import {
   useFinanceAccountantFile,
   useFinanceAccountantFileAct,
@@ -92,7 +92,8 @@ export function AccountantFilePage({
   const admin = admins.find((a) => a.id === file.administrationId) ?? null;
   const aiOn = admin?.aiReading?.enabled === true;
   const readable = canReadWithAi(file, aiOn);
-  const own = file.problems.some((p) => p.code === 'private_person');
+  // Marked private by the owner or found to be a person's own: the box says so with the same problem either way.
+  const own = isOwnPapers(file);
   const newer = file.supersededBy ? (related.find((r) => r.id === file.supersededBy) ?? null) : null;
   const send = (action: Action, after?: () => void) => {
     setMenu(false);
@@ -186,8 +187,8 @@ export function AccountantFilePage({
       <p className={fin.sub}>{sub}</p>
       {file.problems.length ? (
         <p className={cx(css.chips, css.problemChips)} data-accountant-problems="">
-          {file.problems.map((p) => (
-            <StatusChip key={p.code} tone="warn">
+          {file.problems.map((p, i) => (
+            <StatusChip key={`${p.code}:${p.at ?? i}`} tone="warn">
               {t(`fin.acd.problem.${p.code}`)}
             </StatusChip>
           ))}
@@ -213,7 +214,8 @@ export function AccountantFilePage({
             burrow={burrow}
             findings={findings}
             fmt={fmt}
-            onOpenFile={(id) => id !== file.id && onOpenFile(id)}
+            openFileId={file.id}
+            onOpenFile={onOpenFile}
           />
         ) : null}
         {file.explanation ? (

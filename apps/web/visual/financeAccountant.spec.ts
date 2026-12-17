@@ -53,6 +53,10 @@ for (const theme of THEMES) {
     await fits('[data-batch-folder]');
     await page.locator('[data-batch-files="Voorbeeld Holding BV/"]').click();
     await page.locator('[data-batch-files="Prive/"]').click();
+    // A file kept already counts as already here, not left out, and neither it nor a skipped one can be ticked.
+    await expect(page.locator('[data-batch-counts]')).toHaveAttribute('data-batch-counts', '6/1/6');
+    await expect(page.locator('[data-batch-entry$="-Q1.xbrl"] input')).toBeDisabled();
+    await expect(page.locator('[data-batch-entry$=".DS_Store"] input')).toBeDisabled();
     await shot('batch');
     await shot('batch-files', '[data-batch-private]');
 

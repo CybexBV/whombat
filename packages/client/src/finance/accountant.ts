@@ -285,8 +285,16 @@ export function canReadWithAi(
   aiReading: boolean,
 ): boolean {
   if (!aiReading || !file.administrationId) return false;
-  if (file.problems.some((p) => p.code === 'private_person' || p.code === 'unsafe')) return false;
+  if (isOwnPapers(file) || file.problems.some((p) => p.code === 'unsafe')) return false;
   return file.readState === 'waits_for_ai' || file.readState === 'unread';
+}
+
+/**
+ * Whether a file is a person's own papers: the box says so with its `private_person` problem, whether its numbers showed
+ * it or the owner marked it private. Such a file is in no business and never read with AI.
+ */
+export function isOwnPapers(file: Pick<FinanceAccountantFile, 'problems'>): boolean {
+  return file.problems.some((p) => p.code === 'private_person');
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -296,6 +304,11 @@ export function canReadWithAi(
 /** Whether a ZIP's review is still being worked on by the box (read again every moment then). */
 export function batchBusy(status: FinanceAccountantBatch['status']): boolean {
   return status === 'reading' || status === 'adding';
+}
+
+/** Whether a ZIP's review is over: added, dropped, refused or expired. Only then is there nothing left to come back to. */
+export function batchOver(status: FinanceAccountantBatch['status']): boolean {
+  return status === 'added' || status === 'dropped' || status === 'refused' || status === 'expired';
 }
 
 /** The owner's choices in a review, over what the box has saved: a folder's business and inclusion, a file's own. */
@@ -329,23 +342,38 @@ export function entryChoice(
   return choices.entries[entry.path] ?? entry.include;
 }
 
-/** Whether a file is added on Add: its folder is in with a business, and it is in itself. */
+/** Problems that keep a file of a ZIP out whatever the owner chooses (the box refuses to take one in). */
+const NOT_ADDABLE: ReadonlySet<string> = new Set(['unsafe', 'too_large', 'same_content']);
+
+/**
+ * Whether a file of a ZIP can be added at all: its bytes were read (a skipped file or folder has none), nothing makes it
+ * unsafe or too large, it isn't a second copy within the ZIP, and the box doesn't keep it already (that adds nothing).
+ * Its checkbox is off for anything else.
+ */
+export function entryAddable(entry: Pick<AccountantBatchEntry, 'sha256' | 'problems' | 'known'>): boolean {
+  return !!entry.sha256 && !entry.known && !entry.problems.some((p) => NOT_ADDABLE.has(p.code));
+}
+
+/** Whether a file is added on Add: it can be, its folder is in with a business, and it is in itself. */
 export function entryIncluded(
-  entry: Pick<AccountantBatchEntry, 'path' | 'include' | 'folderKey'>,
+  entry: Pick<AccountantBatchEntry, 'path' | 'include' | 'folderKey' | 'sha256' | 'problems' | 'known'>,
   folders: ReadonlyMap<string, AccountantBatchFolder>,
   choices: BatchChoices,
 ): boolean {
   const folder = folders.get(entry.folderKey);
-  return !!folder && folderChoice(folder, choices).include && entryChoice(entry, choices);
+  return (
+    !!folder && entryAddable(entry) && folderChoice(folder, choices).include && entryChoice(entry, choices)
+  );
 }
 
-/** What the review counts as the owner chooses: files going in, of them already kept (they add nothing), left out. */
+/** What the review counts as the owner chooses; every file is in one of adds, known and left out. */
 export interface BatchCounts {
   files: number;
-  included: number;
-  /** Included files that are new: what Add adds. */
+  /** What Add adds. */
   adds: number;
+  /** Files the box keeps already (same bytes), whatever the choices: they are never added again. */
   known: number;
+  /** The rest: left out by the owner or with their folder, or files that can't be added. */
   leftOut: number;
 }
 
@@ -354,16 +382,13 @@ export function batchCounts(
   choices: BatchChoices,
 ): BatchCounts {
   const folders = new Map(batch.folders.map((f) => [f.key, f]));
-  let included = 0;
   let adds = 0;
   let known = 0;
   for (const e of batch.entries) {
-    if (!entryIncluded(e, folders, choices)) continue;
-    included += 1;
     if (e.known) known += 1;
-    else adds += 1;
+    else if (entryIncluded(e, folders, choices)) adds += 1;
   }
-  return { files: batch.entries.length, included, adds, known, leftOut: batch.entries.length - included };
+  return { files: batch.entries.length, adds, known, leftOut: batch.entries.length - adds - known };
 }
 
 /** Whether the owner changed anything the box hasn't saved yet. */
@@ -383,7 +408,8 @@ export function batchChoicesChanged(
 
 /**
  * What Save, Add or Drop sends: every folder as chosen, and the files whose own choice changed (left out, or taken in
- * again, as a person's own file must be one by one), with the version the owner saw.
+ * again, as a person's own file must be one by one), with the version the owner saw. A file that can't be added is
+ * never asked in: the box would refuse the whole press.
  */
 export function batchDecideBody(
   batch: Pick<FinanceAccountantBatch, 'folders' | 'entries' | 'version'>,
@@ -395,7 +421,7 @@ export function batchDecideBody(
   const include: string[] = [];
   for (const e of batch.entries) {
     const chosen = choices.entries[e.path];
-    if (chosen === undefined || chosen === e.include) continue;
+    if (chosen === undefined || chosen === e.include || (chosen && !entryAddable(e))) continue;
     (chosen ? include : exclude).push(e.path);
   }
   return {

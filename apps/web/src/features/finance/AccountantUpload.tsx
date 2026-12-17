@@ -1,10 +1,16 @@
 /**
  * Adding the accountant's documents (Whombat finance.md, “The accountant's documents”): drop or choose one file, several,
  * or a ZIP from their portal. A file is read into its business by the box; a ZIP is held apart, nothing of it kept, until
- * the owner reviews it, so adding one opens its review. The box has no list of the ZIPs that wait, so this device
- * remembers the ones it sent and says which still wait, until the box no longer has them in review.
+ * the owner reviews it, so adding one opens its review. The box lists the ZIPs it is still reading, reviewing or adding
+ * (`reviews` in the documents' list), so one sent from any device shows. This device also remembers the ones it sent,
+ * so a ZIP shows at once, before the list catches up, until its review is over (added, dropped, refused or expired).
  */
-import { ACCOUNTANT_UPLOAD_ACCEPT, accountantUploadMax } from '@whombat/client/finance';
+import {
+  ACCOUNTANT_UPLOAD_ACCEPT,
+  accountantUploadMax,
+  batchOver,
+  financeRefusal,
+} from '@whombat/client/finance';
 import { useAccountantUpload, useFinanceAccountantBatch } from '@whombat/client/finance/accountant-react';
 import { financeFileSource } from '@whombat/client/finance/photo';
 import { FINANCE_ACCOUNTANT_ZIP_MAX_BYTES, FINANCE_DOCUMENT_MAX_BYTES } from '@whombat/core';
@@ -212,7 +218,10 @@ export function AccountantDrop({
   );
 }
 
-/** A remembered ZIP that still waits for review, with a way to it; forgotten once the box has it no more in review. */
+/**
+ * A ZIP that isn't done with yet: being read, waiting for review (with a way to it) or being added. Forgotten once its
+ * review is over, or the box no longer has it.
+ */
 export function WaitingZipNote({
   burrow,
   zip,
@@ -229,18 +238,29 @@ export function WaitingZipNote({
   const { t } = fmt;
   const read = useFinanceAccountantBatch(burrow, zip.id);
   const status = read.data?.batch.status;
-  const over = !!read.error || (status !== undefined && status !== 'review' && status !== 'reading');
+  // A read that fails for a moment keeps it; only the box saying it has no such ZIP lets it go.
+  const gone = financeRefusal(read.error)?.status === 404;
+  const over = gone || (status !== undefined && batchOver(status));
   useEffect(() => {
     if (over) onGone();
   }, [over, onGone]);
-  if (status !== 'review') return null;
+  if (status !== 'reading' && status !== 'review' && status !== 'adding') return null;
+  const name = read.data?.batch.name ?? zip.name;
   return (
     <Notice>
-      <span className={css.noteRow} data-accountant-zip-waits={zip.id}>
-        <span>{t('fin.acd.zipWaits', { name: read.data?.batch.name ?? zip.name })}</span>
-        <button type="button" className={cx(fin.btn, fin.small)} onClick={onReview}>
-          {t('fin.acd.review')}
-        </button>
+      <span className={css.noteRow} data-accountant-zip-waits={zip.id} data-batch-status={status}>
+        <span>
+          {status === 'reading'
+            ? t('fin.acd.zipReading', { name })
+            : status === 'adding'
+              ? t('fin.acd.zipAdding', { name })
+              : t('fin.acd.zipWaits', { name })}
+        </span>
+        {status === 'review' ? (
+          <button type="button" className={cx(fin.btn, fin.small)} onClick={onReview}>
+            {t('fin.acd.review')}
+          </button>
+        ) : null}
       </span>
     </Notice>
   );

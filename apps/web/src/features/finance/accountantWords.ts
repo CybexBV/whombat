@@ -98,9 +98,13 @@ export function factCode(key: string): string {
   return vatBoxOf(key)?.box ?? '';
 }
 
+/** Figures the box keeps and the screens name, though Finance compares them with nothing. */
+const NAMED_ONLY: ReadonlySet<string> = new Set(['submission.answers']);
+
 /**
  * A figure's name: a VAT box by its plain name (with Turnover or VAT where the box has both), a known figure by its
- * own name, and anything else by its key, as the file had it.
+ * own name, the annual accounts' figure of the year before (`annual.prev.equity`) by that figure's name and “previous
+ * year”, and anything else by its key, as the file had it.
  */
 export function factName(key: string, fmt: Pick<AccountantWordFormat, 't'>): string {
   const box = vatBoxOf(key);
@@ -110,7 +114,10 @@ export function factName(key: string, fmt: Pick<AccountantWordFormat, 't'>): str
     if (!columns.base || !columns.vat) return name;
     return `${name} · ${fmt.t(box.column === 'base' ? 'fin.rep.col.turnover' : 'fin.rep.col.vat')}`;
   }
-  if (key in ACCOUNTANT_FACT_KEYS) return fmt.t(`fin.acd.fact.${key}`);
+  if (Object.hasOwn(ACCOUNTANT_FACT_KEYS, key) || NAMED_ONLY.has(key)) return fmt.t(`fin.acd.fact.${key}`);
+  const prev = /^annual\.prev\.(.+)$/.exec(key);
+  if (prev && Object.hasOwn(ACCOUNTANT_FACT_KEYS, `annual.${prev[1]}`))
+    return fmt.t('fin.acd.factPrev', { name: fmt.t(`fin.acd.fact.annual.${prev[1]}`) });
   return key;
 }
 

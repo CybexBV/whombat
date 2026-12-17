@@ -22,7 +22,9 @@ import {
   batchChoicesChanged,
   batchCounts,
   batchDecideBody,
+  batchOver,
   canReadWithAi,
+  entryAddable,
   entryName,
   factInferred,
   financeAccountantOn,
@@ -31,6 +33,7 @@ import {
   findingPresses,
   groupMain,
   groupOthers,
+  isOwnPapers,
   NO_BATCH_CHOICES,
   sortFindings,
 } from './accountant';
@@ -217,6 +220,13 @@ describe('the documents per year', () => {
     ).toBe(false);
     expect(canReadWithAi(file('a', { readState: 'unread', administrationId: null }), true)).toBe(false);
   });
+
+  it('takes a file for a person’s own papers by its private_person problem, also once the owner marked it', () => {
+    expect(isOwnPapers(file('a'))).toBe(false);
+    expect(
+      isOwnPapers(file('a', { administrationId: null, problems: [{ code: 'private_person', at: null }] })),
+    ).toBe(true);
+  });
 });
 
 describe('a ZIP’s review', () => {
@@ -252,34 +262,50 @@ describe('a ZIP’s review', () => {
     include: true,
     ...extra,
   });
+  // As the box sends them: a file it keeps already, or one it skipped (no bytes read), comes with `include: false`.
   const batch: Pick<FinanceAccountantBatch, 'folders' | 'entries' | 'version'> = {
     version: 4,
     folders: [folder('A/'), folder('Me/', { privatePerson: true, administrationId: null, include: false })],
     entries: [
-      entry('A/q3.xbrl', 'A/'),
-      entry('A/q2.xbrl', 'A/', { known: true }),
-      entry('Me/ib.pdf', 'Me/', { include: false }),
+      entry('A/q3.xbrl', 'A/', { sha256: 'a'.repeat(64) }),
+      entry('A/q2.xbrl', 'A/', { sha256: 'b'.repeat(64), known: true, include: false }),
+      entry('A/__MACOSX/', 'A/', { include: false, problems: [{ code: 'unreadable', at: null }] }),
+      entry('Me/ib.pdf', 'Me/', { sha256: 'c'.repeat(64), include: false }),
     ],
   };
 
-  it('counts what the box saved until the owner chooses', () => {
-    expect(batchCounts(batch, NO_BATCH_CHOICES)).toEqual({
-      files: 3,
-      included: 2,
-      adds: 1,
-      known: 1,
-      leftOut: 1,
-    });
+  it('counts a file the box keeps already as already here, never as left out', () => {
+    expect(batchCounts(batch, NO_BATCH_CHOICES)).toEqual({ files: 4, adds: 1, known: 1, leftOut: 2 });
     expect(batchChoicesChanged(batch, NO_BATCH_CHOICES)).toBe(false);
   });
 
   it('leaves a folder without a business out, and takes a person’s own file in only one by one', () => {
     const folderIn = { folders: { 'Me/': { administrationId: 'fad_a', include: true } }, entries: {} };
-    expect(batchCounts(batch, folderIn).included).toBe(2);
+    expect(batchCounts(batch, folderIn).adds).toBe(1);
     const fileIn = { ...folderIn, entries: { 'Me/ib.pdf': true } };
-    expect(batchCounts(batch, fileIn).included).toBe(3);
+    expect(batchCounts(batch, fileIn)).toMatchObject({ adds: 2, known: 1, leftOut: 1 });
     const noBusiness = { folders: { 'A/': { administrationId: null, include: true } }, entries: {} };
-    expect(batchCounts(batch, noBusiness).included).toBe(0);
+    expect(batchCounts(batch, noBusiness)).toMatchObject({ adds: 0, known: 1 });
+  });
+
+  it('lets only a file whose bytes were read, new to the box and safe be ticked', () => {
+    const sha256 = 'd'.repeat(64);
+    expect(entryAddable({ sha256, known: false, problems: [] })).toBe(true);
+    expect(entryAddable({ sha256: null, known: false, problems: [] })).toBe(false);
+    expect(entryAddable({ sha256, known: true, problems: [] })).toBe(false);
+    for (const code of ['unsafe', 'too_large', 'same_content'] as const)
+      expect(entryAddable({ sha256, known: false, problems: [{ code, at: null }] })).toBe(false);
+    expect(entryAddable({ sha256, known: false, problems: [{ code: 'private_person', at: null }] })).toBe(
+      true,
+    );
+    // A ticked box that can't be added still counts nothing.
+    const ticked = { folders: {}, entries: { 'A/q2.xbrl': true, 'A/__MACOSX/': true } };
+    expect(batchCounts(batch, ticked)).toMatchObject({ adds: 1, known: 1, leftOut: 2 });
+  });
+
+  it('keeps a ZIP waiting while it is read, reviewed or added, and lets it go after', () => {
+    for (const s of ['reading', 'review', 'adding'] as const) expect(batchOver(s)).toBe(false);
+    for (const s of ['added', 'dropped', 'refused', 'expired'] as const) expect(batchOver(s)).toBe(true);
   });
 
   it('sends every folder as chosen and only the files whose own choice changed', () => {

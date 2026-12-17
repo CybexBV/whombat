@@ -492,8 +492,23 @@ export function seedAccountant(world: World): void {
     difference: 4_500,
     rows: [
       { key: 'vat.1a.vat', ours: 264_600, theirs: 264_600, difference: 0 },
-      { key: 'vat.5b.vat', ours: 132_300, theirs: 136_800, difference: -4_500 },
+      { key: 'vat.5b.vat', ours: 128_500, theirs: 133_000, difference: -4_500 },
       { key: 'vat.5g.vat', ours: 136_100, theirs: 131_600, difference: 4_500 },
+    ],
+    fileIds: ['faf_fxvatq1'],
+    groupId: g1,
+  });
+  // The same return isn't kept to compare with yet: its press puts their figures in place.
+  finding({
+    key: `vat_reference_missing:${y}-Q1`,
+    kind: 'vat_reference_missing',
+    topic: 'vat',
+    period: q1,
+    periodKey: `${y}-Q1`,
+    theirs: 131_600,
+    rows: [
+      { key: 'vat.1a.vat', ours: null, theirs: 264_600, difference: null },
+      { key: 'vat.5b.vat', ours: null, theirs: 133_000, difference: null },
     ],
     fileIds: ['faf_fxvatq1'],
     groupId: g1,
@@ -564,6 +579,19 @@ export function seedAccountant(world: World): void {
   store.batches.push(portalBatch('fab_fxportal', `portaal-export-${y}.zip`, y));
 }
 
+/** A made-up hash per path, standing in for the one the box gives every file whose bytes it read. */
+function madeUpSha256(path: string): string {
+  let h = 0x811c9dc5;
+  for (const c of path) h = Math.imul(h ^ c.charCodeAt(0), 0x01000193) >>> 0;
+  return h.toString(16).padStart(8, '0').repeat(8);
+}
+
+/** Whether the box adds an entry as the choices stand: read, in itself, and its folder in with a business. */
+function batchChosen(e: AccountantBatchEntry, folders: readonly AccountantBatchFolder[]): boolean {
+  const folder = folders.find((x) => x.key === e.folderKey);
+  return !!e.sha256 && e.include && !!folder?.administrationId && folder.include;
+}
+
 /** A portal's ZIP as the box reads it: a folder per business, a person's own papers, and one it can't place. */
 function portalBatch(id: string, name: string, y: number): FinanceAccountantBatch {
   const p = y - 1;
@@ -576,7 +604,7 @@ function portalBatch(id: string, name: string, y: number): FinanceAccountantBatc
       privatePerson: false,
       administrationId: HOLD,
       include: true,
-      files: 5,
+      files: 6,
       years: [p, y],
       conflicts: 0,
     },
@@ -627,7 +655,7 @@ function portalBatch(id: string, name: string, y: number): FinanceAccountantBatc
     path,
     folderKey: `${path.split('/')[0]}/`,
     size: 40_000 + path.length * 211,
-    sha256: null,
+    sha256: madeUpSha256(path),
     kind,
     topic,
     period,
@@ -641,6 +669,7 @@ function portalBatch(id: string, name: string, y: number): FinanceAccountantBatc
   const entries: AccountantBatchEntry[] = [
     entry(`Voorbeeld Holding BV/${y}/omzetbelasting-${y}-Q1.xbrl`, 'vat_return', 'vat', q(y, 1), {
       known: true,
+      include: false,
       identifiers: HOLD_IDS,
     }),
     entry(`Voorbeeld Holding BV/${y}/omzetbelasting-${y}-Q3.xbrl`, 'vat_return', 'vat', q(y, 3), {
@@ -654,6 +683,12 @@ function portalBatch(id: string, name: string, y: number): FinanceAccountantBatc
       year(p),
     ),
     entry(`Voorbeeld Holding BV/${p}/notulen-ava-${p}.pdf`, 'minutes', 'minutes', year(p)),
+    entry('Voorbeeld Holding BV/.DS_Store', 'other', 'other', null, {
+      size: 0,
+      sha256: null,
+      problems: [{ code: 'unreadable', at: 'junk' }],
+      include: false,
+    }),
     entry(`Example Trading BV/omzetbelasting-${y}-Q2.xbrl`, 'vat_return', 'vat', q(y, 2), {
       identifiers: TRADE_IDS,
     }),
@@ -684,7 +719,13 @@ function portalBatch(id: string, name: string, y: number): FinanceAccountantBatc
     problem: null,
     folders,
     entries,
-    counts: { files: entries.length, included: 0, groups: 6, added: 0, known: 1 },
+    counts: {
+      files: entries.length,
+      included: entries.filter((e) => batchChosen(e, folders)).length,
+      groups: 6,
+      added: 0,
+      known: entries.filter((e) => e.known).length,
+    },
     expiresAt: new Date(Date.now() + 70 * 3_600_000).toISOString(),
     version: 1,
   };
@@ -924,10 +965,7 @@ export async function fixtureAccountant(
       if (b.exclude?.includes(e.path)) e.include = false;
       if (b.include?.includes(e.path)) e.include = true;
     }
-    const going = batch.entries.filter((e) => {
-      const folder = batch.folders.find((x) => x.key === e.folderKey);
-      return !!folder?.administrationId && folder.include && e.include;
-    });
+    const going = batch.entries.filter((e) => batchChosen(e, batch.folders));
     batch.counts = { ...batch.counts, included: going.length };
     if (b.decision === 'drop') batch.status = 'dropped';
     if (b.decision === 'add') {

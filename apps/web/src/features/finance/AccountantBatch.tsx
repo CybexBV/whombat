@@ -3,14 +3,16 @@
  * kept until the owner presses Add. Each folder shows the business it seems to be and what that stands on (a VAT, RSIN
  * or KVK number in its files, or only its name), with a choice of business and whether to add it; a person's own
  * folder is left out and says so. Each file shows what it seems to be, its period, whether it is here already and its
- * problems, and can be left out on its own. Save keeps the choices for later, Add adds the chosen files, Drop keeps
- * nothing; each carries the version the owner saw.
+ * problems, and can be left out on its own; one that can't be added (here already, unsafe, too large, a second copy, or
+ * not read at all) can't be ticked. Save keeps the choices for later, Add adds the chosen files, Drop keeps nothing;
+ * each carries the version the owner saw.
  */
 import {
   type BatchChoices,
   batchChoicesChanged,
   batchCounts,
   batchDecideBody,
+  entryAddable,
   entryChoice,
   entryName,
   folderChoice,
@@ -367,7 +369,8 @@ function FolderCard({
             </thead>
             <tbody>
               {entries.map((e) => {
-                const own = entryChoice(e, choices);
+                const addable = entryAddable(e);
+                const own = addable && entryChoice(e, choices);
                 const name = entryName(e.path);
                 const goes = choice.include && own;
                 return (
@@ -377,7 +380,7 @@ function FolderCard({
                         <input
                           type="checkbox"
                           checked={own}
-                          disabled={!choice.include}
+                          disabled={!choice.include || !addable}
                           onChange={(ev) => onEntry(e.path, ev.target.checked)}
                           aria-label={t('fin.acd.b.fileIn', { name })}
                         />
@@ -395,8 +398,8 @@ function FolderCard({
                     <td className={fin.right}>
                       <span className={css.chips}>
                         {e.known ? <StatusChip tone="off">{t('fin.acd.b.isKnown')}</StatusChip> : null}
-                        {e.problems.map((p) => (
-                          <StatusChip key={p.code} tone="warn">
+                        {e.problems.map((p, i) => (
+                          <StatusChip key={`${p.code}:${p.at ?? i}`} tone="warn">
                             {t(`fin.acd.problem.${p.code}`)}
                           </StatusChip>
                         ))}
