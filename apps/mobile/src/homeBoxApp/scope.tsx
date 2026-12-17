@@ -12,6 +12,8 @@ import {
   EVERYDAY_AWAY_START,
   type EverydayAway,
   everydayAway,
+  type HomeApiVersion,
+  type HomeAppApi,
   type HomeConnection,
   homeAppApi,
   homeBoxName,
@@ -108,6 +110,54 @@ export function HomeBoxScope({ box, children }: { box: string; children: ReactNo
   );
 }
 
+/**
+ * A tapped message from this Home box opens where it belongs once the session is up — and wakes an already-open box.
+ * Each tap is taken once, and its answer opens a page only in the session it was asked in while these pages still show
+ * it. React running the effect again for that session (Strict Mode, a new navigation or state) keeps it.
+ */
+export function useHomePhoneTaps(
+  held: Pick<HeldHomeBox, 'box' | 'connection' | 'queryClient'>,
+  app: HomeAppApi,
+  open: { api: HomeApiVersion } | null,
+): void {
+  const { box, connection, queryClient } = held;
+  const navigation = useAppNavigation();
+  const latest = useRef({ navigation, app, api: open?.api ?? null });
+  latest.current = { navigation, app, api: open?.api ?? null };
+  const session = open ? connection.session() : null;
+  const showing = useRef<{ session: object; box: string; shown: boolean } | null>(null);
+  useEffect(() => {
+    if (!session) return;
+    const known = showing.current;
+    const mine = known?.session === session && known.box === box ? known : { session, box, shown: true };
+    mine.shown = true;
+    showing.current = mine;
+    const current = () => mine.shown && connection.session() === session;
+    const consume = () => {
+      // A tap that comes while the session changes waits for the next session's pages.
+      if (!current()) return;
+      const tap = takeHomePhoneTap(box);
+      if (!tap) return;
+      const { app: asker, api } = latest.current;
+      // From 2.30 an automation's message may be an incident alert: opened once here, and its page reads what it said.
+      void resolveHomePushTap(asker, tap, api).then(({ place, opened }) => {
+        // A late answer opens nothing once the person left these pages or the session it was asked in ended.
+        if (!current()) return;
+        if (place.to === 'alert') seedHomeAlert(queryClient, place.ref, opened);
+        const route = homePushRoute(box, place);
+        const { navigation } = latest.current;
+        if (route) (navigation.navigate as (name: string, params?: object) => void)(route.name, route.params);
+      });
+    };
+    consume();
+    const off = subscribeHomePhoneTap(box, consume);
+    return () => {
+      mine.shown = false;
+      off();
+    };
+  }, [session, box, connection, queryClient]);
+}
+
 function Here({
   held,
   entry,
@@ -176,29 +226,7 @@ function Here({
     session: open,
     sessionKey: open ? (held.connection.session() ?? null) : null,
   });
-  // A tapped message from this Home box opens where it belongs once the session is up — and wakes an already-open box.
-  const navigation = useAppNavigation();
-  useEffect(() => {
-    if (!open) return;
-    let alive = true;
-    const consume = () => {
-      const tap = takeHomePhoneTap(held.box);
-      if (!tap) return;
-      // From 2.30 an automation's message may be an incident alert: opened once here, and its page reads what it said.
-      void resolveHomePushTap(app, tap, open.api).then(({ place, opened }) => {
-        if (!alive) return;
-        if (place.to === 'alert') seedHomeAlert(held.queryClient, place.ref, opened);
-        const route = homePushRoute(held.box, place);
-        if (route) (navigation.navigate as (name: string, params?: object) => void)(route.name, route.params);
-      });
-    };
-    consume();
-    const off = subscribeHomePhoneTap(held.box, consume);
-    return () => {
-      alive = false;
-      off();
-    };
-  }, [open, app, held.box, held.queryClient, navigation]);
+  useHomePhoneTaps(held, app, open);
   const version = state.phase === 'open' ? state.api : (held.lastApi?.() ?? null);
   const value: HomeBoxHere = {
     box: held.box,

@@ -5,7 +5,8 @@
  * press sends one answer and a lost one goes again only on Send again; a refusal says why; an alert past its close, one
  * for nobody here, an older Home box and a closed session each send nothing. Quiet hours turn on with a window in this
  * browser's time zone, are checked before they go and name a zone the Home box doesn't know. Presence inputs ask yes
- * or no, can't be allowed without sharing, and read again after a refusal.
+ * or no, can't be allowed without sharing, and read again after a refusal. A tapped alert opens once in the session
+ * it was tapped in, and a late answer opens nothing after that session ends or the pages move on.
  */
 import { QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -13,18 +14,28 @@ import { HomeBoxV2Error } from '@whombat/client/home-box/v2';
 import {
   type HomeAppApi,
   homeAlertsWords,
+  homeBoxPath,
   type OpenedAlert,
   type PresenceInputsOutput,
 } from '@whombat/client/home-box-app';
 import { makeHomeBoxQueryClient, seedHomeAlert } from '@whombat/client/home-box-app/react';
-import type { ReactNode } from 'react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { type ReactNode, StrictMode } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ToastProvider } from '../../components/Toast';
 import { WebI18nProvider } from '../../i18n/provider';
 import type { HomeBoxHere } from './context';
 import { HomeAlertScreen } from './HomeAlertPage';
+import { HomeNotifyBackground } from './HomeNotifyParts';
 import { HomePresenceInputsCard } from './HomePresenceInputs';
 import { HomeQuietHoursRows } from './HomeQuietHours';
+import { holdHomePushTap, takeHomePushTap } from './homeNotify';
+
+/** Where a tapped message sent the page. The router hands out a new navigate on each draw, as an unsettled one may. */
+const routed = vi.hoisted(() => [] as unknown[]);
+vi.mock('@tanstack/react-router', async (original) => ({
+  ...(await original<typeof import('@tanstack/react-router')>()),
+  useNavigate: () => async (to: unknown) => void routed.push(to),
+}));
 
 const W = homeAlertsWords('en');
 /** An invented home's alert about its boiler room, and the inputs bound to one of its people. */
@@ -354,5 +365,128 @@ describe('presence inputs on the web', () => {
     await act(async () => {});
     expect(container.querySelector('[data-household-card="presence-inputs"]')).toBeNull();
     expect(older.sent).toEqual([]);
+  });
+});
+
+describe('a tapped alert on the web', () => {
+  beforeEach(() => {
+    routed.length = 0;
+    takeHomePushTap('box-a');
+  });
+
+  /** A Home box whose opening of the alert waits until `release`, with its sealed sessions one after another. */
+  function heldOpening(box = 'box-a') {
+    let release = () => {};
+    const waiting = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const home = homeBox({
+      'notify.alert.open': async () => {
+        await waiting;
+        return { status: 'alert', alert: cellar() };
+      },
+    });
+    let session: object | null = { box };
+    // As the app's own API: an answer counts only in the session it was asked in.
+    home.app.reviewSession = () => {
+      const asked = session;
+      return asked ? () => session === asked : null;
+    };
+    const connection = { session: () => session };
+    const here = (): HomeBoxHere =>
+      ({
+        box,
+        base: homeBoxPath(box),
+        app: home.app,
+        connection,
+        state: { phase: 'open', route: 'home_network', api: V30, you: null, reach: null },
+        version: V30,
+      }) as unknown as HomeBoxHere;
+    return {
+      ...home,
+      release,
+      here,
+      /** The sealed session ends and another opens, as after a drop or another person signing in. */
+      reconnect: () => {
+        session = { box };
+      },
+    };
+  }
+
+  function background(here: HomeBoxHere, qc = makeHomeBoxQueryClient()) {
+    const node = (h: HomeBoxHere) => (
+      <StrictMode>
+        <QueryClientProvider client={qc}>
+          <HomeNotifyBackground here={h} />
+        </QueryClientProvider>
+      </StrictMode>
+    );
+    const view = render(node(here));
+    return { qc, view, redraw: (h: HomeBoxHere) => view.rerender(node(h)) };
+  }
+
+  /** Lets a released answer run all the way through. */
+  const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+  /** What the alert's page would find already opened. */
+  const seeded = (qc: ReturnType<typeof makeHomeBoxQueryClient>) =>
+    qc
+      .getQueryCache()
+      .getAll()
+      .filter((q) => q.state.data !== undefined)
+      .map((q) => q.state.data);
+
+  it('opens once, though React runs it twice and the pages draw again while it opens', async () => {
+    const box = heldOpening();
+    holdHomePushTap({ box: 'box-a', kind: 'run', ref: REF });
+    const { qc, redraw } = background(box.here());
+    await waitFor(() => expect(box.of('notify.alert.open')).toHaveLength(1));
+    redraw(box.here());
+    redraw(box.here());
+    box.release();
+    await waitFor(() => expect(routed).toEqual([{ to: homeBoxPath('box-a', `/alerts/${REF}`) }]));
+    await settle();
+    redraw(box.here());
+    expect(routed).toHaveLength(1);
+    expect(box.of('notify.alert.open').map((s) => s.input)).toEqual([{ ref: REF }]);
+    expect(seeded(qc)).toMatchObject([{ status: 'alert', alert: { incident: INCIDENT, revision: 1 } }]);
+  });
+
+  it('opens nothing when its session ended before the answer came, even before the pages draw again', async () => {
+    const box = heldOpening();
+    holdHomePushTap({ box: 'box-a', kind: 'run', ref: REF });
+    const { qc, redraw } = background(box.here());
+    await waitFor(() => expect(box.of('notify.alert.open')).toHaveLength(1));
+    box.reconnect();
+    box.release();
+    await settle();
+    redraw(box.here());
+    await settle();
+    expect(routed).toEqual([]);
+    expect(seeded(qc)).toEqual([]);
+    expect(box.of('notify.alert.open')).toHaveLength(1);
+  });
+
+  it('opens nothing after the pages left, or moved to another Home box', async () => {
+    const left = heldOpening();
+    holdHomePushTap({ box: 'box-a', kind: 'run', ref: REF });
+    const first = background(left.here());
+    await waitFor(() => expect(left.of('notify.alert.open')).toHaveLength(1));
+    first.view.unmount();
+    left.release();
+    await settle();
+    expect(routed).toEqual([]);
+    expect(seeded(first.qc)).toEqual([]);
+
+    const moved = heldOpening();
+    const other = heldOpening('box-b');
+    holdHomePushTap({ box: 'box-a', kind: 'run', ref: REF });
+    const second = background(moved.here());
+    await waitFor(() => expect(moved.of('notify.alert.open')).toHaveLength(1));
+    second.redraw(other.here());
+    moved.release();
+    await settle();
+    expect(routed).toEqual([]);
+    expect(seeded(second.qc)).toEqual([]);
+    expect(other.sent).toEqual([]);
   });
 });

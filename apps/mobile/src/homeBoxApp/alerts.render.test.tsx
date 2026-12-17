@@ -3,14 +3,20 @@
  * invented home's answers: an alert opened by its ref shows what it said and its answers; one press sends one answer
  * and a lost one goes again only on Send again, as the same answer; an older Home box is never asked and nothing is
  * sent while the Home box can't be reached. Presence inputs ask yes or no and can't be allowed without sharing. Quiet
- * hours turn on with a window in this phone's time zone. A tap is handed only to the Home box it came from.
+ * hours turn on with a window in this phone's time zone. A tap is handed only to the Home box it came from, opens once
+ * in the session it was tapped in, and a late answer opens nothing after that session ends or the pages close.
  */
 import { QueryClientProvider } from '@tanstack/react-query';
-import { type HomeAppApi, homeAlertsWords, type OpenedAlert } from '@whombat/client/home-box-app';
+import {
+  type HomeAppApi,
+  type HomeConnection,
+  homeAlertsWords,
+  type OpenedAlert,
+} from '@whombat/client/home-box-app';
 import { makeHomeBoxQueryClient, seedHomeAlert } from '@whombat/client/home-box-app/react';
-import type { ReactNode } from 'react';
-import { act } from 'react-test-renderer';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { type ReactNode, StrictMode } from 'react';
+import { act, create, type ReactTestRenderer } from 'react-test-renderer';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { memoryStore, STORAGE_KEYS } from '../lib/kv';
 import { renderOnPhone } from '../test/render';
 import { ThemeProvider, useTheme } from '../theme/theme';
@@ -19,6 +25,7 @@ import { type HomeBoxHere, HomeBoxHereContext } from './here';
 import { HomeNotifyPart } from './NotifyPart';
 import { holdHomePhoneTap, homePushRoute, takeHomePhoneTap } from './notify';
 import { HomePresenceInputsPart } from './PresenceInputsPart';
+import { useHomePhoneTaps } from './scope';
 
 vi.mock('../ui/haptics', () => ({ haptic: vi.fn() }));
 vi.mock('@react-navigation/native', () => ({ useIsFocused: () => true }));
@@ -30,8 +37,15 @@ vi.mock('../ui/place', () => ({ PlaceState: () => null }));
 vi.mock('expo-document-picker', () => ({ getDocumentAsync: vi.fn() }));
 vi.mock('../managed/expoFiles', () => ({ expoFileApi: {} }));
 vi.mock('../all/host', () => ({ useAllSnapshots: () => [], useAllWhombats: () => null }));
+/** Where a tapped notification sent the phone. Each draw gets a new navigation, as an unsettled navigator may hand out. */
+const routed = vi.hoisted(() => [] as unknown[][]);
 vi.mock('../navigation/hooks', () => ({
-  useAppNavigation: () => ({ navigate: vi.fn(), goBack: vi.fn(), push: vi.fn(), canGoBack: () => true }),
+  useAppNavigation: () => ({
+    navigate: (...to: unknown[]) => void routed.push(to),
+    goBack: vi.fn(),
+    push: vi.fn(),
+    canGoBack: () => true,
+  }),
 }));
 vi.mock('../i18n', () => ({
   useI18n: () => ({ rawLocale: locale.current }),
@@ -353,6 +367,151 @@ describe('quiet hours on the phone', () => {
 });
 
 describe('a tapped notification on the phone', () => {
+  const shown = new Set<ReactTestRenderer>();
+  beforeEach(() => {
+    routed.length = 0;
+    takeHomePhoneTap('box-a');
+  });
+  afterEach(async () => {
+    for (const renderer of shown) await act(async () => renderer.unmount());
+    shown.clear();
+  });
+
+  /** A Home box whose opening of the alert waits until `release`, with its sealed sessions one after another. */
+  function heldOpening(box = 'box-a') {
+    let release = () => {};
+    const waiting = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const home = homeBox({
+      'notify.alert.open': async () => {
+        await waiting;
+        return { status: 'alert', alert: greenhouse() };
+      },
+    });
+    let session: object | null = { box };
+    // As the app's own API: an answer counts only in the session it was asked in.
+    home.app.reviewSession = () => {
+      const asked = session;
+      return asked ? () => session === asked : null;
+    };
+    const held = {
+      box,
+      connection: { session: () => session } as unknown as HomeConnection,
+      queryClient: makeHomeBoxQueryClient(),
+    };
+    return {
+      ...home,
+      held,
+      release,
+      /** The open session's state, new on each draw. */
+      open: () => ({ api: { major: 2, minor: 30 } as Version }),
+      /** The sealed session ends and another opens, as after a drop or another person signing in. */
+      reconnect: () => {
+        session = { box };
+      },
+    };
+  }
+
+  type Opening = ReturnType<typeof heldOpening>;
+  function Taps({ of }: { of: Opening }) {
+    useHomePhoneTaps(of.held, of.app, of.open());
+    return null;
+  }
+
+  async function taps(of: Opening, { strict = false } = {}) {
+    const node = (o: Opening) =>
+      strict ? (
+        <StrictMode>
+          <Taps of={o} />
+        </StrictMode>
+      ) : (
+        <Taps of={o} />
+      );
+    let drawn: ReactTestRenderer | null = null;
+    await act(async () => {
+      drawn = create(node(of));
+    });
+    const renderer = drawn as unknown as ReactTestRenderer;
+    shown.add(renderer);
+    return {
+      redraw: (o: Opening) => act(async () => renderer.update(node(o))),
+      close: async () => {
+        shown.delete(renderer);
+        await act(async () => renderer.unmount());
+      },
+    };
+  }
+
+  /** Lets a released answer run all the way through. */
+  const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+  const asked = async (of: Opening) => {
+    for (let i = 0; i < 20 && of.of('notify.alert.open').length === 0; i++) await settle();
+    expect(of.of('notify.alert.open')).toHaveLength(1);
+  };
+  /** What the alert's page would find already opened. */
+  const seeded = (of: Opening) =>
+    of.held.queryClient
+      .getQueryCache()
+      .getAll()
+      .filter((q) => q.state.data !== undefined)
+      .map((q) => q.state.data);
+
+  it('opens once, though React runs it twice and the screen draws again while it opens', async () => {
+    const box = heldOpening();
+    holdHomePhoneTap({ box: 'box-a', kind: 'run', ref: REF });
+    const drawn = await taps(box, { strict: true });
+    await asked(box);
+    await drawn.redraw(box);
+    await drawn.redraw(box);
+    box.release();
+    await settle();
+    await drawn.redraw(box);
+    await settle();
+    expect(routed).toEqual([['HomeAlert', { box: 'box-a', ref: REF }]]);
+    expect(seeded(box)).toMatchObject([{ status: 'alert', alert: { incident: INCIDENT, revision: 2 } }]);
+    expect(box.of('notify.alert.open').map((s) => s.input)).toEqual([{ ref: REF }]);
+  });
+
+  it('opens nothing when its session ended before the answer came, even before the screen draws again', async () => {
+    const box = heldOpening();
+    holdHomePhoneTap({ box: 'box-a', kind: 'run', ref: REF });
+    const drawn = await taps(box);
+    await asked(box);
+    box.reconnect();
+    box.release();
+    await settle();
+    await drawn.redraw(box);
+    await settle();
+    expect(routed).toEqual([]);
+    expect(seeded(box)).toEqual([]);
+    expect(box.of('notify.alert.open')).toHaveLength(1);
+  });
+
+  it('opens nothing after its pages closed, or moved to another Home box', async () => {
+    const left = heldOpening();
+    holdHomePhoneTap({ box: 'box-a', kind: 'run', ref: REF });
+    const first = await taps(left);
+    await asked(left);
+    await first.close();
+    left.release();
+    await settle();
+    expect(routed).toEqual([]);
+    expect(seeded(left)).toEqual([]);
+
+    const moved = heldOpening();
+    const other = heldOpening('box-b');
+    holdHomePhoneTap({ box: 'box-a', kind: 'run', ref: REF });
+    const second = await taps(moved);
+    await asked(moved);
+    await second.redraw(other);
+    moved.release();
+    await settle();
+    expect(routed).toEqual([]);
+    expect(seeded(moved)).toEqual([]);
+    expect(other.sent).toEqual([]);
+  });
+
   it('is handed with its ref only to the Home box it came from, and opens the alert’s page', () => {
     holdHomePhoneTap({ box: 'box-a', kind: 'run', ref: REF });
     expect(takeHomePhoneTap('box-b')).toBeNull();
