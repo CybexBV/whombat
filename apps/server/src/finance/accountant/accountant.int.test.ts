@@ -1303,4 +1303,50 @@ describe('the accountant’s documents', () => {
     });
   });
 
+  it('joins a later status of a delivery to the filing its first answer joined', async () => {
+    const entity = SYNTHETIC_ENTITIES.diensten;
+    const biz = (await business('Gateway', entity.vat, entity.kvk)).id;
+    // Made-up files read by the made-up readers, the gateway's messages by the real one.
+    const readFile: AccountantReaders['readFile'] = (input) =>
+      input.bytes.toString('utf8', 0, 9) === '{"fake":{'
+        ? fakeReaders.readFile(input)
+        : readAccountantFile(input);
+    await withReaders({ readFile }, async () => {
+      await upload('aangifte-gw.xbrl', vatReturn({ vat: entity.vat, reference: 'OB-2025-Q3-GW' }), biz);
+      const delivered = await fileOf(
+        await upload(
+          'aanlever-gw.xml',
+          buildDigipoortAanleverResponse({
+            statuscode: '100',
+            kenmerk: 'DG-GW-1',
+            aanleverkenmerk: 'OB-2025-Q3-GW',
+            identiteitNummer: entity.vat,
+          }),
+          biz,
+        ),
+      );
+      const status = await fileOf(
+        await upload(
+          'status-gw.xml',
+          buildDigipoortStatussenResponse({
+            kenmerk: 'DG-GW-1',
+            identiteitNummer: entity.vat,
+            identiteitType: 'B01',
+            statuses: [
+              { code: '100', at: '2025-10-20T09:00:00Z', description: 'Ontvangen' },
+              { code: '500', at: '2025-10-20T09:01:05Z', description: 'Geaccepteerd' },
+            ],
+          }),
+          biz,
+        ),
+      );
+      expect(status).toMatchObject({ adminId: biz, reference: 'DG-GW-1' });
+      expect(status.groupId).not.toBeNull();
+      expect(status.groupId).toBe(delivered.groupId);
+      const filed = await findingOf(biz, 'vat_not_marked_filed:2025-Q3');
+      expect(filed?.suggestion).toBe('mark_vat_filed');
+      expect(filed?.fileIds).toContain(status.id);
+    });
+  });
+
 });
