@@ -449,6 +449,10 @@ describe('Take over', () => {
     expect(homeMoveShowsRuns(m2, {}, false)).toBe(true);
     expect(homeMoveShowsRuns(m2, { [`group:${first.group}`]: 'failed' }, false)).toBe(false);
     expect(homeMoveShowsRuns(m2, {}, true)).toBe(false);
+    // A step the Home box took after all (its answer lost, or switched after the page stopped waiting) needs no look.
+    expect(
+      homeMoveShowsRuns(m, { [`group:${first.group}`]: 'failed', [`group:${second.group}`]: 'slow' }, false),
+    ).toBe(true);
   });
   it('stays on Home runs it when Home Assistant didn’t take a room back, with the row that says so', async () => {
     const { m, rules } = await moved('done');

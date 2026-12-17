@@ -236,9 +236,18 @@ export function homeMoveRunsHome(
   );
 }
 
+/** The Home box's state of one step of the run, by its key (`control`, `group:<id>`, `energy`). */
+function stepState(m: Migration, key: string): TakeOverState | undefined {
+  const t = m.takeOver;
+  if (key === 'control') return t?.control.state;
+  if (key === 'energy') return t?.energy.state;
+  return t?.rooms.groups.find((g) => `group:${g.group}` === key)?.state;
+}
+
 /**
  * Whether the move's last page shows Home runs it: Home runs the home and no run is under way, and no step of the last
- * run is left needing a look (Try again stands on Take over's own rows).
+ * run is left needing a look (Try again stands on Take over's own rows). A step the Home box says is taken since (its
+ * answer was lost, or it switched after the page stopped waiting) needs no look, whatever the page marked.
  */
 export function homeMoveShowsRuns(
   m: Migration,
@@ -246,7 +255,9 @@ export function homeMoveShowsRuns(
   running: boolean,
 ): boolean {
   if (running || !homeMoveRunsHome(m, marks)) return false;
-  return !Object.values(marks).some((x) => x === 'failed' || x === 'slow');
+  return !Object.entries(marks).some(
+    ([key, x]) => (x === 'failed' || x === 'slow') && stepState(m, key) !== 'taken',
+  );
 }
 
 /** How many of a group's routines Home doesn't run yet while it runs others there: new since it took the room over. */

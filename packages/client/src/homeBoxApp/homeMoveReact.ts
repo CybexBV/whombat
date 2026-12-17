@@ -231,6 +231,8 @@ export function useHomeMoveTakeOver(app: HomeAppApi | null, wait: { ms?: number;
   const waits = wait.times ?? SWITCHING_WAITS;
   const [marks, setMarks] = useState<Record<string, HomeMoveRunMark>>({});
   const [running, setRunning] = useState(false);
+  // Set at once, unlike `running`, so two quick taps never start two runs.
+  const busy = useRef(false);
   const alive = useRef(true);
   useEffect(() => {
     alive.current = true;
@@ -310,9 +312,10 @@ export function useHomeMoveTakeOver(app: HomeAppApi | null, wait: { ms?: number;
   /** Take over, or Take over the rest: every step not taken yet, in order. */
   const run = useCallback(async () => {
     const m = current();
-    if (!app || !m || running) return;
+    if (!app || !m || busy.current) return;
     const plan = homeMoveTakePlan(m);
     if (plan.length === 0) return;
+    busy.current = true;
     setRunning(true);
     // A new run starts from the Home box's word: marks of an earlier run or a Hand back go.
     setAll(() => Object.fromEntries(plan.map((s) => [s.key, 'queued' as const])));
@@ -337,24 +340,27 @@ export function useHomeMoveTakeOver(app: HomeAppApi | null, wait: { ms?: number;
         }
       }
     } finally {
+      busy.current = false;
       if (alive.current) setRunning(false);
       readAgain(qc);
     }
-  }, [app, current, mark, one, qc, running, setAll]);
+  }, [app, current, mark, one, qc, setAll]);
 
   /** Try again on one row: that step alone. */
   const retry = useCallback(
     async (key: string) => {
-      if (running) return;
+      if (busy.current) return;
+      busy.current = true;
       setRunning(true);
       try {
         await one(key, takeOverInput(key));
       } finally {
+        busy.current = false;
         if (alive.current) setRunning(false);
         readAgain(qc);
       }
     },
-    [one, qc, running],
+    [one, qc],
   );
 
   /**
