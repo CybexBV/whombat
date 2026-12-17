@@ -77,6 +77,8 @@ import type { HomeSealedPipe } from '../homeBox/v2/session';
 import { decodeBase64, encodeBase64 } from '../homeBox/v2/tunnel-pipe';
 import { createDemoAppSensors } from './fakeAppSensors';
 import { fakeHomeBackups, fakeMaintenance, fakeRecoveryCheck } from './fakeBackups';
+import { boxId, randomBytes } from './fakeBoxIds';
+import { createDemoCameras, isCameraCall } from './fakeCameras';
 import { createFakeHomeDiscovery } from './fakeDiscovery';
 import { createFakeMoveAi } from './fakeMoveAi';
 import { createFakeMoveIn } from './fakeMoveIn';
@@ -100,29 +102,17 @@ import { createFakeWorkshop } from './workshopFake';
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
-const BASE32 = 'abcdefghijklmnopqrstuvwxyz234567';
 const LIMITS = { handshakeTimeoutMs: 10_000, maxMessageBytes: HOME_LINK_FRAME_MAX_BYTES };
 
 type CallResult = { ok: true; output: unknown } | { ok: false; error: HomeError };
 type JoinDone = Extract<JoinFrame, { t: 'join_done' }>;
 type JoinOutcome = { done: JoinDone } | { refused: Extract<JoinFrame, { t: 'join_refused' }> };
 
-function randomBytes(n: number): Uint8Array {
-  const out = new Uint8Array(n);
-  crypto.getRandomValues(out);
-  return out;
-}
-
 /** Random letters from the Home box's alphabet, as its screen shows them. */
 export function fakeWorldLetters(random: (n: number) => Uint8Array = randomBytes): string {
   return [...random(PAIR_LETTERS_LENGTH)]
     .map((b) => PAIR_LETTERS_ALPHABET[b % PAIR_LETTERS_ALPHABET.length])
     .join('');
-}
-
-/** A Home box id (`hp_`, `hw_`, `hi_`, `hj_`) with 16 random characters. */
-function boxId(prefix: 'hp' | 'hw' | 'hi' | 'hj'): string {
-  return `${prefix}_${[...randomBytes(16)].map((b) => BASE32[b % 32]).join('')}`;
 }
 
 function base64url(bytes: Uint8Array): string {
@@ -277,6 +267,10 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
   const identity = fakeWorldHomeIdentity(home.seed, options.publicKey);
   if (identity.peerId !== home.key) throw new Error('the seed is not this Home box’s key');
   const sessions = new Set<AppSessionConn>();
+  const cameras = createDemoCameras(
+    () => now().getTime(),
+    (id) => home.people.find((p) => p.person === id),
+  );
   /** The letters channels still open on a join, told the owner's answer. */
   const waiting = new Map<string, (outcome: JoinOutcome) => void>();
   /** What the joiner's app and Whombat called themselves, while this page lives (the record keeps neither). */
@@ -309,6 +303,7 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
 
   const commit = (next: FakeWorldHome) => {
     home = FakeWorldHome.parse(next);
+    cameras.refresh();
     if (!stopped) options.save(home);
   };
   const change = (fn: (draft: FakeWorldHome) => void) => {
@@ -900,6 +895,8 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
   ): Promise<CallResult> => {
     const person = home.people.find((p) => p.person === who.person);
     if (!person?.ways.some((w) => w.way === who.way)) return { ok: false, error: { code: 'removed' } };
+    if (isCameraCall(call))
+      return { ok: true, output: cameras.answer(call, input, who, person.person, who.route) };
     if (isDemoSetupCall(call)) return setup(call, input, person, who.route, workshop, minor);
     switch (call) {
       case 'app.sensors': {
@@ -1366,7 +1363,10 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
     } catch {
       ch?.abort(new Error('Session ended'));
     } finally {
-      if (conn) sessions.delete(conn);
+      if (conn) {
+        cameras.end(conn);
+        sessions.delete(conn);
+      }
       if (!ch) stream.abort(new Error('Session ended'));
     }
   };

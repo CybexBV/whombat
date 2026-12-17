@@ -66,6 +66,7 @@ import { HomeBoxV2Error } from '../homeBox/v2/whombat';
 import type { HomeConnection, HomeConnectionState } from './connection';
 import { createDemoAppSensors } from './fakeAppSensors';
 import { fakeHomeBackups, fakeMaintenance, fakeRecoveryCheck } from './fakeBackups';
+import { createDemoCameras, isCameraCall } from './fakeCameras';
 import { createFakeHomeDiscovery } from './fakeDiscovery';
 import { createFakeHousehold, type FakeHousehold, type FakeHouseholdScenario } from './fakeHousehold';
 import { createFakeMoveAi } from './fakeMoveAi';
@@ -133,6 +134,7 @@ export interface FakeHomeAppOptions {
   manyPushCandidates?: boolean;
   /** Whose app this is. */
   as?: FakeHomePerson;
+  route?: 'home_network' | 'own_link';
   now?: () => Date;
   /** The person's Whombat the move from Home Assistant names (its device in the pool, and its name). */
   via?: { device: string; name: string };
@@ -386,7 +388,15 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
   let reachable = true;
   const stateListeners = new Set<(state: HomeSessionState) => void>();
   const liveListeners = new Set<(event: HomeLiveEvent) => void>();
-  const route = 'own_link';
+  const route = options.route ?? 'own_link';
+  const reach =
+    route === 'home_network'
+      ? { route, address: '10.100.20.40', handle: HOME_BOX.handle }
+      : { route, host: FAKE_HOME_OWN_HOST };
+  const cameras = createDemoCameras(
+    () => now().getTime(),
+    (id) => people.find((p) => p.person === id),
+  );
   const sessionState = (): HomeSessionState =>
     reachable
       ? {
@@ -702,6 +712,7 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
         notify.forget({ person: youPerson });
         modes.forget(youPerson);
         people = people.filter((p) => p.person !== youPerson);
+        cameras.refresh();
         reachable = false;
         for (const l of [...stateListeners]) l({ state: 'closed', why: 'removed' });
         return { left: true };
@@ -715,6 +726,7 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
         if (target.role === 'owner') refuse({ code: 'only_owner' });
         const next = { ...target, role: input.role as HomeRole };
         people = people.map((p) => (p.person === person ? next : p));
+        cameras.refresh();
         changed('people');
         return next;
       }
@@ -726,6 +738,7 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
         notify.forget({ person });
         modes.forget(person);
         people = people.filter((p) => p.person !== person);
+        cameras.refresh();
         invites = invites.filter((i) => i.person !== person);
         changed('people', 'invites');
         return { removed: true };
@@ -750,6 +763,7 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
           }
           return [{ ...p, ways }];
         });
+        cameras.refresh();
         changed('people');
         return { removed: true };
       }
@@ -942,7 +956,12 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
     async call<N extends HomeCallName>(call: N, input: HomeCallInput<N>): Promise<HomeCallOutput<N>> {
       if (!reachable) refuse({ code: 'unreachable', since: iso(now()) });
       const spec = HOME_CALLS[call];
-      if (call.startsWith('notify.') || call.startsWith('presence') || call === 'rules.workshop') {
+      if (
+        isCameraCall(call) ||
+        call.startsWith('notify.') ||
+        call.startsWith('presence') ||
+        call === 'rules.workshop'
+      ) {
         const read = readCall('home_box', call, input, reportedApi.minor, reportedApi.minor);
         if (!read.ok) return refuse(read.error);
         if (!people.some((p) => p.person === youPerson)) return refuse({ code: 'removed' });
@@ -982,6 +1001,11 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
           return homeAnswerOutput(call, output) as HomeCallOutput<N>;
         }
       }
+      if (isCameraCall(call))
+        return homeAnswerOutput(
+          call,
+          cameras.answer(call, parsed.data, session, youPerson, route),
+        ) as HomeCallOutput<N>;
       if (isDemoSetupCall(call)) {
         const person = people.find((p) => p.person === youPerson);
         if (!person) return refuse({ code: 'removed' });
@@ -1198,7 +1222,9 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
       reachable
         ? { homeBoxPeerId: HOME_BOX.key, appPeerId: KEYS.maraBrowser, nonce: 'AAAAAAAAAAAAAAAAAAAAAA' }
         : null,
-    async close() {},
+    async close() {
+      cameras.end(session);
+    },
   };
 
   const connListeners = new Set<() => void>();
@@ -1210,7 +1236,7 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
         you: st.you,
         route,
         api: st.api,
-        reach: { route, host: FAKE_HOME_OWN_HOST },
+        reach,
       };
     if (st.state === 'closed') {
       const removed = !people.some((p) => p.person === youPerson);
@@ -1291,7 +1317,7 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
       name: HOME_BOX.name,
       state: 'ready',
       until: null,
-      reach: reachable ? [{ route: 'own_link', host: FAKE_HOME_OWN_HOST }] : [],
+      reach: reachable ? [reach] : [],
     }),
     linked,
     home,
@@ -1301,6 +1327,7 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
     household,
     setReachable(on) {
       if (reachable === on) return;
+      if (!on) cameras.end(session);
       reachable = on;
       for (const l of [...stateListeners]) l(sessionState());
       if (on) for (const l of [...liveListeners]) l({ type: 'read_again', why: 'reopened' });

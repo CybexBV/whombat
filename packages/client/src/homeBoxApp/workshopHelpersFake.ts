@@ -2,10 +2,12 @@ import {
   CONTROL_REQUEST_KEPT_SECONDS,
   counterAfter,
   EventSourceRow,
+  eventSourceShownAt,
   fitsHomePage,
   RulesHelperRow as HelperRow,
   type RulesHelperSetTo as HelperSetTo,
   type RulesHelperSpec as HelperSpec,
+  HOME_API,
   type HomeLiveMessage,
   helperValueId,
   ImportedHelperRow,
@@ -21,6 +23,7 @@ import {
   workshopKeepsSpec,
 } from '@whombat/home-api/v2';
 import { HALL_TIMER, RULES_HELPERS_EXAMPLES, WORKSHOP_EXAMPLES } from '@whombat/home-api/v2/examples';
+import { cameraSources } from './fakeCameraEvents';
 import type { FakeWorkshopRules } from './workshopFake';
 
 type Input =
@@ -146,7 +149,11 @@ function set(held: Held, to: HelperSetTo, ms: number): boolean {
 export function createFakeWorkshopHelpers(
   now: () => Date,
   rules: FakeWorkshopRules,
-  ticket: (undo: () => RulesWorkshopOutput, person: string) => { undo: string; undoUntil: string },
+  ticket: (
+    undo: () => RulesWorkshopOutput,
+    person: string,
+    camera?: boolean,
+  ) => { undo: string; undoUntil: string },
   emit: (message: HomeLiveMessage) => void,
   hasImport: () => boolean = () => true,
 ) {
@@ -171,6 +178,9 @@ export function createFakeWorkshopHelpers(
   for (const s of sources) for (const r of s.rules) names.set(r.rule, r.name);
   for (const r of WORKSHOP_EXAMPLES['helper.remove'].output.usedBy) names.set(r.rule, r.name);
   const ruleName = (id: string) => rules.get(id)?.name ?? names.get(id);
+  // The standalone helper tests have no box or seeded rules.
+  const cameras = cameraSources(now().getTime());
+  if (cameras.some((s) => s.rules.some((r) => rules.get(r.rule)))) sources.push(...cameras);
   const requests = new Map<string, { key: string; until: number }>();
 
   function checkInputs(
@@ -238,7 +248,7 @@ export function createFakeWorkshopHelpers(
     }
   }
 
-  function answer(input: Input, person: string, legacy = false): unknown {
+  function answer(input: Input, person: string, legacy = false, minor = HOME_API.minor): unknown {
     refreshImport();
     if (legacy && 'helper' in input) {
       const row = helpers.get(input.helper)?.row;
@@ -398,7 +408,11 @@ export function createFakeWorkshopHelpers(
         const { source } = input;
         const index = sources.findIndex((s) => s.source === source);
         const old = sources[index];
-        if (!old || input.fields.some((id) => !old.fields.some((f) => f.field.field === id)))
+        if (
+          !old ||
+          !eventSourceShownAt(old.kind, minor) ||
+          input.fields.some((id) => !old.fields.some((f) => f.field.field === id))
+        )
           return refused('not_found');
         if (input.revision !== old.revision) return refused('conflict');
         const allowed = [];
@@ -413,7 +427,8 @@ export function createFakeWorkshopHelpers(
           rules: allowed,
           revision: old.revision + 1,
           state: allowed.length
-            ? WORKSHOP_EXAMPLES.sources.output.sources[index]?.state === 'not_ready'
+            ? WORKSHOP_EXAMPLES.sources.output.sources[index]?.state === 'not_ready' ||
+              old.value === 'event.garden-path'
               ? 'not_ready'
               : 'ready'
             : 'off',
@@ -423,18 +438,29 @@ export function createFakeWorkshopHelpers(
         return {
           status: 'saved',
           saved,
-          ...ticket(() => {
-            if (sources[index] !== updated) return refused('changed_since');
-            sources[index] = { ...old, revision: updated.revision + 1 };
-            return { status: 'undone', saved };
-          }, person),
+          ...ticket(
+            () => {
+              if (sources[index] !== updated) return refused('changed_since');
+              sources[index] = { ...old, revision: updated.revision + 1 };
+              return { status: 'undone', saved };
+            },
+            person,
+            old.kind === 'camera',
+          ),
         };
       }
     }
   }
   return {
-    workshop: (input: Extract<RulesWorkshopInput, { action: Input['action'] }>, person: string) =>
-      RulesWorkshopOutput.parse(answer(input, person, true)),
+    permitted(value: string, rule: string) {
+      const source = sources.find((s) => s.kind === 'camera' && s.value === value);
+      return !source || source.rules.some((r) => r.rule === rule);
+    },
+    workshop: (
+      input: Extract<RulesWorkshopInput, { action: Input['action'] }>,
+      person: string,
+      minor: number,
+    ) => RulesWorkshopOutput.parse(answer(input, person, true, minor)),
     helpers: (input: RulesHelpersInput, person: string) => RulesHelpersOutput.parse(answer(input, person)),
   };
 }

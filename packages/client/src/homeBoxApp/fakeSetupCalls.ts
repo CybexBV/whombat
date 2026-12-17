@@ -84,7 +84,10 @@ export function createDemoSetup(
           const refusal = stored && ruleEditRefusal(stored.body, minor, HOME_API);
           if (refusal) return { ok: false, error: refusal };
         }
-        return { ok: true, output: answerForMinor(call, workshop.answer(requested, person.person), minor) };
+        return {
+          ok: true,
+          output: answerForMinor(call, workshop.answer(requested, person.person, minor), minor),
+        };
       }
       case 'devices.channels':
         return { ok: true, output: setup.channels(DeviceChannelsInput.parse(input), person) };

@@ -44,6 +44,7 @@ import {
   type SceneRow,
   type ValueTest,
 } from '@whombat/home-api/v2';
+import { ringRule } from '../homeBoxApp/fakeCameraEvents';
 import { WINDOW_ALERT, windowRule } from '../homeBoxApp/fakeIncidents';
 import type { FakeHomeState } from './fakeHome';
 import { automationGroup, createDemoOperations } from './fakeOperations';
@@ -487,6 +488,9 @@ export function createFakeHomeRules(options: FakeHomeRulesOptions): FakeHomeRule
   const windowCheck = windowRule(owner, now().getTime());
   rules.set(WINDOW_ALERT.rule, windowCheck.detail);
   runsOf.set(WINDOW_ALERT.rule, windowCheck.runs);
+  const ring = ringRule(owner, now().getTime());
+  rules.set(ring.rule, ring);
+  runsOf.set(ring.rule, []);
   const scenes = new Map<string, SceneRow>();
   for (const s of sceneSeeds()) {
     const scene = id16('hs', s.key);

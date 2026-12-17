@@ -1042,3 +1042,97 @@ it('isolates a sealed alert by way, shares consent across the same person’s se
     await Promise.all([phone.close(), other.close(), legacy.close(), member.close()]);
   }
 });
+
+it('isolates camera pieces across sealed connections with the very same identity and way', async () => {
+  const { box, saved } = await start('fresh');
+  const app = await generateIdentity();
+  await joinHomeBoxOverPipe({
+    pipe: letters(box),
+    appIdentity: app,
+    letters: FAKE_WORLD_HOME_LETTERS,
+    name: 'Kit Birch',
+    joiner: { kind: 'phone', device: 'Green phone' },
+  });
+  const phone = await session(box, app, 'home_network', 'phone');
+  const other = await session(box, app, 'home_network', 'phone');
+  const link = await session(box, app, 'own_link', 'phone');
+  const relay = await session(box, app);
+  const old = await session(box, app, 'home_network', 'phone', 30);
+  try {
+    const door = { source: 'porch', camera: 'front-door' };
+    const take = { ...door, action: 'take', quality: 'standard' } as const;
+    const open = { ...door, quality: 'low', seconds: 60 } as const;
+    const { person } = await phone.call('me', {});
+    const grant = await link.call('cameras.access.set', {
+      ...door,
+      person,
+      ops: ['stream', 'snapshot'],
+      revision: 1,
+      days: 2,
+    });
+    if (grant.status !== 'granted') throw Error(grant.why);
+    const first = await phone.call('cameras.snapshot', take);
+    if (first.status !== 'piece') throw Error(first.why);
+    const next = { action: 'piece', snapshot: first.snapshot, index: 1 } as const;
+    for (const peer of [link, other])
+      expect(await peer.call('cameras.snapshot', next)).toEqual({
+        status: 'refused',
+        why: 'unknown_snapshot',
+      });
+    expect(await relay.call('cameras.snapshot', next)).toEqual({ status: 'refused', why: 'route' });
+    expect(await relay.call('cameras.access', {})).toMatchObject({ why: 'route' });
+    expect((await relay.call('cameras', {})).cameras[0]).toMatchObject({
+      media: [],
+      snapshot: [],
+      stream: [],
+    });
+    expect((await link.call('cameras', {})).cameras[0]?.media).toEqual(['snapshot']);
+    expect(await phone.call('cameras.snapshot', next)).toMatchObject({
+      status: 'piece',
+      index: 1,
+      snapshot: first.snapshot,
+    });
+    expect(await link.call('cameras.stream.open', open)).toEqual({ status: 'refused', why: 'route' });
+    const stream = await phone.call('cameras.stream.open', open);
+    if (stream.status !== 'open') throw Error(stream.why);
+    expect(await other.call('cameras.stream.open', open)).toMatchObject({ why: 'busy' });
+    expect(await relay.call('cameras.stream.close', { session: stream.session })).toEqual({
+      status: 'closed',
+    });
+    expect(await other.call('cameras.stream.open', open)).toMatchObject({ status: 'open' });
+    const pending = await link.call('cameras.snapshot', take);
+    if (pending.status !== 'piece') throw Error(pending.why);
+    expect(
+      await phone.call('cameras.access.revoke', { revision: grant.revision, grant: grant.grant.grant }),
+    ).toMatchObject({ status: 'revoked' });
+    expect(await link.call('cameras.snapshot', { ...next, snapshot: pending.snapshot })).toEqual({
+      status: 'refused',
+      why: 'no_grant',
+    });
+    expect(await other.call('cameras.stream.open', open)).toMatchObject({ why: 'no_grant' });
+    expect(JSON.stringify(saved)).not.toMatch(/rtsps:|image\/jpeg|sn_|cg_/);
+    await expect(old.call('cameras', {})).rejects.toMatchObject({ error: { code: 'unknown_call' } });
+    const sources = await phone.call('rules.workshop', { action: 'sources' });
+    const older = await old.call('rules.workshop', { action: 'sources' });
+    if (sources.status !== 'sources' || older.status !== 'sources') throw Error('Workshop sources expected');
+    expect(older.sources).toEqual(sources.sources.filter((s) => s.kind !== 'camera'));
+    const ring = sources.sources.find((s) => s.kind === 'camera');
+    if (!ring) throw Error('Missing camera');
+    const edit = {
+      action: 'source.permissions.set' as const,
+      source: ring.source,
+      revision: ring.revision,
+      rules: [],
+      fields: [],
+    };
+    expect(await old.call('rules.workshop', edit)).toMatchObject({ why: 'not_found' });
+    const change = await phone.call('rules.workshop', edit);
+    if (change.status !== 'saved') throw Error(change.status);
+    expect(await old.call('rules.workshop', { action: 'undo', undo: change.undo })).toMatchObject({
+      why: 'not_found',
+    });
+  } finally {
+    await Promise.all([phone, other, link, relay, old].map((s) => s.close()));
+    box.stop();
+  }
+});

@@ -6,6 +6,8 @@
  */
 import {
   type DryRun,
+  eventSourceShownAt,
+  HOME_API,
   type HomeLiveMessage,
   instantiateTemplate,
   type Reading,
@@ -94,7 +96,7 @@ export function createFakeWorkshop(options: FakeWorkshopOptions = {}) {
     [MOTION_TEMPLATE.template, structuredCloneJson(MOTION_TEMPLATE) as unknown as WorkshopTemplate],
   ]);
   const reviews = new Map<string, { template: string; name: string; body: Steps; expires: number }>();
-  const undos = new Map<string, { person: string; until: number; undo: () => Output }>();
+  const undos = new Map<string, { person: string; until: number; camera: boolean; undo: () => Output }>();
   let n = 0;
   const iso = (ms: number) => new Date(ms).toISOString();
   const refused = (why: Extract<Output, { status: 'refused' }>['why']): Output => ({
@@ -102,10 +104,10 @@ export function createFakeWorkshop(options: FakeWorkshopOptions = {}) {
     why,
     usedBy: [],
   });
-  function ticket(undo: () => Output, person = ''): { undo: string; undoUntil: string } {
+  function ticket(undo: () => Output, person = '', camera = false): { undo: string; undoUntil: string } {
     const id = `un_workshop_${++n}`;
     const until = now().getTime() + WORKSHOP_UNDO_MINUTES * 60_000;
-    undos.set(id, { person, until, undo });
+    undos.set(id, { person, until, undo, camera });
     return { undo: id, undoUntil: iso(until) };
   }
 
@@ -174,7 +176,7 @@ export function createFakeWorkshop(options: FakeWorkshopOptions = {}) {
         when,
         // The demo doesn't run a scheduler. Keep the actual trigger and omit an unverified next run.
         next: null,
-        permitted: true,
+        permitted: when.on !== 'value' || of.of !== 'rule' || helpers.permitted(when.value, of.rule),
       })),
       conditions,
       changes,
@@ -186,7 +188,7 @@ export function createFakeWorkshop(options: FakeWorkshopOptions = {}) {
     };
   }
 
-  function respond(input: Input, person: string): Output {
+  function respond(input: Input, person: string, minor: number): Output {
     switch (input.action) {
       case 'templates':
         return {
@@ -386,7 +388,8 @@ export function createFakeWorkshop(options: FakeWorkshopOptions = {}) {
       }
       case 'undo': {
         const u = undos.get(input.undo);
-        if (!u || (u.person && u.person !== person)) return refused('not_found');
+        if (!u || (u.person && u.person !== person) || (u.camera && !eventSourceShownAt('camera', minor)))
+          return refused('not_found');
         undos.delete(input.undo);
         if (now().getTime() >= u.until) return refused('expired');
         return u.undo();
@@ -397,7 +400,7 @@ export function createFakeWorkshop(options: FakeWorkshopOptions = {}) {
       case 'helper.set':
       case 'sources':
       case 'source.permissions.set':
-        return helpers.workshop(input, person);
+        return helpers.workshop(input, person, minor);
     }
   }
 
@@ -409,8 +412,8 @@ export function createFakeWorkshop(options: FakeWorkshopOptions = {}) {
     helpers(input: unknown, person: string) {
       return helpers.helpers(RulesHelpersInput.parse(input), person);
     },
-    answer(input: unknown, person = ''): Output {
-      return RulesWorkshopOutput.parse(respond(RulesWorkshopInput.parse(input), person));
+    answer(input: unknown, person = '', minor = HOME_API.minor): Output {
+      return RulesWorkshopOutput.parse(respond(RulesWorkshopInput.parse(input), person, minor));
     },
   };
 }
