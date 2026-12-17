@@ -198,6 +198,8 @@ export function capFacts(
   };
 }
 
+const LATIN1_DECODER = new TextDecoder('latin1');
+
 /**
  * Safely peeks for an `nltaxonomie.nl` entry point URI in the head of an unsafe XML/iXBRL file (e.g. one refused for
  * `<!DOCTYPE`) without expanding entities or fetching anything.
@@ -205,7 +207,7 @@ export function capFacts(
 export function peekEntrypointKind(
   bytes: Uint8Array,
 ): { kind: AccountantDocKind; topic: AccountantRead['topic']; role: AccountantRead['role'] } | null {
-  const head = new TextDecoder('latin1').decode(bytes.subarray(0, 8192));
+  const head = LATIN1_DECODER.decode(bytes.subarray(0, 8192));
   const re = /https?:\/\/(?:www\.)?nltaxonomie\.nl\/[^\s"'<>]{1,360}/gi;
   for (let m = re.exec(head); m !== null; m = re.exec(head)) {
     const ep = accountantEntrypoint(m[0]);

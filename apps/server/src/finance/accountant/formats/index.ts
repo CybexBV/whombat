@@ -60,12 +60,14 @@ function isRasterImageMagic(bytes: Uint8Array): boolean {
   return false;
 }
 
+const UTF8_FATAL_DECODER = new TextDecoder('utf-8', { fatal: true });
+
 /** Checks that bytes look like a JSON object/array without calling `JSON.parse` (immune to hostile deep nesting). */
 function looksLikeJson(bytes: Buffer): boolean {
   if (bytes.includes(0)) return false;
   let text: string;
   try {
-    text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+    text = UTF8_FATAL_DECODER.decode(bytes);
   } catch {
     return false;
   }
