@@ -420,9 +420,27 @@ export interface AccountantVersionFacts {
   madeCurrentAt?: string | null | undefined;
 }
 
-/** A stamp as digits from its year on (`2026-10-15T10:30:00Z` and `20261015103000` compare alike), or null. */
-function stampKey(stamp: string | null): string | null {
+const ZONED_STAMP =
+  /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::(\d{2})(?:[.,]\d+)?)?\s*(Z|[+-]\d{2}:?\d{2})$/i;
+
+/**
+ * A stamp as digits from its year on (`2026-10-15T10:30:00Z` and `20261015103000` compare alike), or null. One that
+ * names its time zone is taken in UTC first: `10:30+02:00` was before `09:00Z`.
+ */
+export function accountantStampKey(stamp: string | null): string | null {
   if (!stamp) return null;
+  const zoned = ZONED_STAMP.exec(stamp.trim());
+  if (zoned) {
+    const n = (i: number) => Number(zoned[i] ?? 0);
+    const zone = (zoned[7] ?? 'Z').toUpperCase();
+    const offset =
+      zone === 'Z'
+        ? 0
+        : (zone.startsWith('-') ? -1 : 1) * (Number(zone.slice(1, 3)) * 60 + Number(zone.slice(-2)));
+    const at = new Date(Date.UTC(n(1), n(2) - 1, n(3), n(4), n(5), n(6)) - offset * 60_000);
+    const utc = Number.isNaN(at.getTime()) ? '' : at.toISOString().replace(/\D/g, '').slice(0, 14);
+    if (/^(19|20)\d{2}/.test(utc)) return utc;
+  }
   const digits = stamp.replace(/\D/g, '');
   return /^(19|20)\d{2}/.test(digits) ? digits.slice(0, 14).padEnd(14, '0') : null;
 }
@@ -443,7 +461,7 @@ export function accountantNewestFirst<T extends AccountantVersionFacts>(files: r
     (a, b) =>
       cmp(a.madeCurrentAt ?? null, b.madeCurrentAt ?? null) ||
       filed(a) - filed(b) ||
-      cmp(stampKey(a.stampedAt), stampKey(b.stampedAt)) ||
+      cmp(accountantStampKey(a.stampedAt), accountantStampKey(b.stampedAt)) ||
       cmp(a.addedAt, b.addedAt) ||
       cmp(a.id, b.id),
   );

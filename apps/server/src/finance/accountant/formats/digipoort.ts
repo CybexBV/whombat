@@ -14,6 +14,7 @@ import {
 import {
   accountantEntrypoint,
   accountantEntrypointKind,
+  accountantStampKey,
   accountantTopicForKind,
   DIGIPOORT_NAMESPACE,
   digipoortStatus,
@@ -278,8 +279,9 @@ function readStatusListMessage(payload: XmlElement): AccountantRead {
       chosen = { el, status, code, at, index };
       return;
     }
-    // Prefer the newest timestamp; break ties by terminal status (`accepted`/`refused`), then document order.
-    const cmpTime = (at ?? '').localeCompare(chosen.at ?? '');
+    // Prefer the newest timestamp (in UTC where it names its zone); break ties by terminal status (`accepted`/`refused`),
+    // then document order.
+    const cmpTime = (accountantStampKey(at) ?? '').localeCompare(accountantStampKey(chosen.at) ?? '');
     if (
       cmpTime > 0 ||
       (cmpTime === 0 &&

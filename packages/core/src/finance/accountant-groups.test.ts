@@ -9,6 +9,7 @@ import {
   accountantGroupKey,
   accountantNewestFirst,
   accountantPlacement,
+  accountantStampKey,
   accountantVatPeriodKey,
   accountantVersions,
 } from './accountant-groups';
@@ -201,6 +202,15 @@ describe('versions', () => {
     // The owner's own choice still goes first.
     const chosen = { ...print, madeCurrentAt: '2026-11-06T00:00:00.000Z' };
     expect(accountantNewestFirst([xbrl, chosen])[0]?.id).toBe('print');
+  });
+
+  it('compares stamps that name their time zone in UTC', () => {
+    expect(accountantStampKey('2026-10-15T10:30:00+02:00')).toBe('20261015083000');
+    expect(accountantStampKey('2026-10-15T09:00:00.250Z')).toBe('20261015090000');
+    expect(accountantStampKey('20261015103000')).toBe('20261015103000');
+    const east = file('east', { stampedAt: '2026-10-15T10:30:00+02:00' });
+    const utc = file('utc', { stampedAt: '2026-10-15T09:00:00Z' });
+    expect(accountantNewestFirst([east, utc]).map((f) => f.id)).toEqual(['utc', 'east']);
   });
 
   it('keeps one current return per period, the others superseded or the same filing beside it', () => {
