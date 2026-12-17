@@ -47,7 +47,7 @@ func androidKey(key *rsa.PrivateKey) []byte {
 
 func (c *client) connect(key *rsa.PrivateKey) string {
 	pub := androidKey(key)
-	if pub == nil || key.D == nil || key.Validate() != nil ||
+	if pub == nil || key.D == nil || key.Validate() != nil || !c.clearPending() ||
 		!c.send("CNXN", version, maxPayload, []byte("host::features=shell_v2")) {
 		return "unavailable"
 	}

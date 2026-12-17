@@ -154,12 +154,17 @@ func (p *phone) approval() {
 
 func (p *phone) ready() { p.send("CNXN", 0x01000001, 1<<20, banner) }
 
-func (p *phone) open(cmd command) {
+func (p *phone) expectOpen(cmd command) {
 	p.t.Helper()
 	p.id++
 	if p.want("OPEN", p.id, 0) != "shell,v2,raw:"+string(cmd)+"\x00" {
 		p.t.Fatalf("unexpected command on stream %d", p.id)
 	}
+}
+
+func (p *phone) open(cmd command) {
+	p.t.Helper()
+	p.expectOpen(cmd)
 	p.send("OKAY", p.id+10, p.id, "")
 }
 
@@ -170,6 +175,11 @@ func record(id byte, body string) string {
 func (p *phone) respond(cmd command, output string) {
 	p.t.Helper()
 	p.open(cmd)
+	p.output(output)
+}
+
+func (p *phone) output(output string) {
+	p.t.Helper()
 	// Split the first header and the last body across transport packets.
 	s := record(1, output) + record(3, "\x00")
 	for _, part := range []string{s[:3], s[3 : len(s)-1], s[len(s)-1:]} {
