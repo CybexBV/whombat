@@ -523,11 +523,11 @@ function AppLinks() {
  */
 function useHomeDeviceHere(): HomeDevice | null {
   const managed = useManaged();
-  const { mode, clock } = useBurrowBase();
+  const { mode } = useBurrowBase();
   const name = useBurrowName();
   if (managed)
     return (require('../homeBoxApp/native') as typeof import('../homeBoxApp/native')).nativeHomeDevice();
-  return mode === 'fixtures' ? demoHomeDevice(name ?? undefined, clock) : null;
+  return mode === 'fixtures' ? demoHomeDevice(name ?? undefined) : null;
 }
 
 export function RootNavigator({ persistScope = null }: { persistScope?: string | null }) {

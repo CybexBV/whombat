@@ -29,29 +29,28 @@ let app: FakeHomeApp | null = null;
 let device: HomeDevice | null = null;
 
 /**
- * The made-up Home box, one for the app's life. `now` is the demo's clock, so its times (an automation's last run, a
- * value's since) read as the rest of the demo world does.
+ * The made-up box shares the phone's clock. The chat demo freezes time, which would make each new alarm read
+ * stale on arrival and make review tokens expire before the person could use them.
  */
-export function demoHomeApp(whombatName = 'Home Whombat', now?: () => Date): FakeHomeApp {
+export function demoHomeApp(whombatName = 'Home Whombat'): FakeHomeApp {
   app ??= createFakeHomeApp({
     as: 'owner',
     via: { device: DEMO_WHOMBAT, name: whombatName },
     migration: 'not_started',
     household: 'ready',
-    ...(now && { now }),
   });
   return app;
 }
 
 /** The demo phone's part of Whombat Home. */
-export function demoHomeDevice(whombatName = 'Home Whombat', now?: () => Date): HomeDevice {
+export function demoHomeDevice(whombatName = 'Home Whombat'): HomeDevice {
   device ??= {
     own: memoryOwnHomeBoxStore(),
     identity: memoryHomeIdentityStore(),
     appVersion: 'demo',
     phoneName: () => 'Phone',
     demo: {
-      app: demoHomeApp(whombatName, now),
+      app: demoHomeApp(whombatName),
       whombat: { device: DEMO_WHOMBAT, name: whombatName },
       // The rehearsal's proposal, one for the app's life, slow enough to show that it is being read.
       handover: createFakeHandover({ scenario: 'ready', delayMs: 150 }),
