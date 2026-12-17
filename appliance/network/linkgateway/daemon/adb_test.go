@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -17,19 +18,37 @@ import (
 )
 
 type fakeDebug struct {
-	pin, path string
-	phones    chan net.Conn
-	started   bool
-	inspect   func(context.Context)
+	mu                 sync.Mutex
+	pin, path, browser string
+	phones             chan net.Conn
+	// Phone ends beyond the channel stay open until cleanup: closing one
+	// would end a session the test still uses.
+	spare   []net.Conn
+	started bool
+	inspect func(context.Context)
+	// reply replaces the default healthy reading; nil keeps it.
+	reply                      func(start bool) control.ADBStatus
+	connects, checks, launches int
 }
 
-func (f *fakeDebug) Listen() (net.Listener, error) { return net.Listen("unix", f.path) }
+func (f *fakeDebug) Listen() (net.Listener, error)        { return net.Listen("unix", f.path) }
+func (f *fakeDebug) ListenBrowser() (net.Listener, error) { return net.Listen("unix", f.browser) }
 func (f *fakeDebug) Connect(_ context.Context, pin string) (net.Conn, error) {
-	if f.pin != pin {
+	f.mu.Lock()
+	f.connects++
+	want := f.pin
+	f.mu.Unlock()
+	if want != pin {
 		return nil, os.ErrNotExist
 	}
 	c, p := net.Pipe()
-	f.phones <- p
+	select {
+	case f.phones <- p:
+	default:
+		f.mu.Lock()
+		f.spare = append(f.spare, p)
+		f.mu.Unlock()
+	}
 	return c, nil
 }
 func (f *fakeDebug) Fingerprint(*rsa.PrivateKey) string { return strings.Repeat("AB:", 15) + "AB" }
@@ -37,18 +56,44 @@ func (f *fakeDebug) Inspect(ctx context.Context, _ net.Conn, key *rsa.PrivateKey
 	if key.N.BitLen() != 2048 {
 		panic("expected an Android host key")
 	}
-	if f.inspect != nil {
-		f.inspect(ctx)
-	}
+	f.mu.Lock()
+	inspect, reply := f.inspect, f.reply
 	f.started = start
+	if start {
+		f.launches++
+	} else {
+		f.checks++
+	}
+	f.mu.Unlock()
+	if inspect != nil {
+		inspect(ctx)
+	}
+	if reply != nil {
+		return reply(start)
+	}
 	return control.ADBStatus{State: "ready", Version: "0.20.1", Running: new(true), Idle: new(true)}
+}
+
+func (f *fakeDebug) set(fn func(*fakeDebug)) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	fn(f)
+}
+
+func (f *fakeDebug) counts() (connects, checks, launches int) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.connects, f.checks, f.launches
 }
 
 func debugEnv(t *testing.T) (*testEnv, *fakeDebug) {
 	t.Helper()
 	e := newTestEnv(t)
 	pin := DevicePin("sample-phone")
-	a := &fakeDebug{pin: pin, path: filepath.Join(e.runtimeDir, "adb.sock"), phones: make(chan net.Conn, 5)}
+	a := &fakeDebug{
+		pin: pin, path: filepath.Join(e.runtimeDir, "adb.sock"), browser: filepath.Join(e.runtimeDir, "browser.sock"),
+		phones: make(chan net.Conn, 5),
+	}
 	e.daemon.debug.usb = a
 	e.backend.usb.DevicePin = pin
 	if _, err := e.daemon.Provision(t.Context(), e.secret, DefaultLeaseTTL); err != nil {
@@ -58,6 +103,11 @@ func debugEnv(t *testing.T) (*testEnv, *fakeDebug) {
 		e.daemon.shutdown()
 		for len(a.phones) > 0 {
 			(<-a.phones).Close()
+		}
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		for _, p := range a.spare {
+			p.Close()
 		}
 	})
 	return e, a

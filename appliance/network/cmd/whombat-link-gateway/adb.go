@@ -19,9 +19,14 @@ import (
 
 const workerSocket = "/run/whombat-adb-worker.sock"
 
-type debugUSB struct{}
+// serverUID is the only user the browser socket admits: the Whombat server
+// relays the owner's stream inside their encrypted session.
+type debugUSB struct{ serverUID uint32 }
 
-func (debugUSB) Listen() (net.Listener, error)          { return control.ListenDebug(daemon.DebugSocket) }
+func (debugUSB) Listen() (net.Listener, error) { return control.ListenDebug(daemon.DebugSocket) }
+func (u debugUSB) ListenBrowser() (net.Listener, error) {
+	return control.ListenBrowser(daemon.BrowserSocket, u.serverUID)
+}
 func (debugUSB) Fingerprint(key *rsa.PrivateKey) string { return adbcheck.Fingerprint(key) }
 func (debugUSB) Inspect(ctx context.Context, c net.Conn, key *rsa.PrivateKey, start bool) control.ADBStatus {
 	a := adbcheck.Check(ctx, c, key, start)
