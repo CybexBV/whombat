@@ -203,7 +203,7 @@ for (const theme of THEMES) {
         const where = `home at ${width}, ${theme}, ${lang}`;
         const phone = width < 720;
         await openHarness(page, 'home', theme, lang, width);
-        await expect(page.locator(`${CARD} [data-household-row^="media:"]`)).toHaveCount(5);
+        await expect(page.locator(`${CARD} [data-household-row^="media:"]`)).toHaveCount(6);
         await expect(page.locator(`${CARD} [data-household-row^="media-group:"]`)).toHaveCount(1);
         expectClean(await inspect(page, CARD, phone), where);
         await expectDrawnAsAround(page, where);
@@ -214,7 +214,11 @@ for (const theme of THEMES) {
         await speaker.click();
         const sheet = page.locator(SHEET);
         await expect(sheet.locator('h2')).toBeFocused();
-        await expect(sheet.locator('[data-media-join]')).toHaveCount(1);
+        const join = sheet.locator('[data-media-join]');
+        await expect(join).toHaveCount(1);
+        await expect(join.getByRole('checkbox', { name: 'Lounge radio' })).toBeVisible();
+        await expect(join.getByRole('checkbox')).toHaveCount(1);
+        await expect(join).not.toContainText('Kitchen radio');
         await expect(sheet.getByRole('button', { name: new RegExp(w.control.on) })).toHaveCount(0);
         await settle(page, 150);
         expectClean(await inspect(page, SHEET, phone), `${where}, a speaker`);
@@ -302,7 +306,7 @@ test('through a Whombat it still sends once, away nothing is asked, and 2.34 sho
 }) => {
   for (const width of WIDTHS) {
     await openHarness(page, 'relay', 'light', 'en', width);
-    await expect(page.locator(`${CARD} [data-household-row^="media:"]`)).toHaveCount(5);
+    await expect(page.locator(`${CARD} [data-household-row^="media:"]`)).toHaveCount(6);
     expectClean(await inspect(page, CARD, width < 720), `relay at ${width}`);
     await shot(page, `relay-${width}`);
 

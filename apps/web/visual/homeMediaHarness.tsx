@@ -181,7 +181,16 @@ const PORCH: MediaPlayerRow = {
     at: ago(60 * 26),
   },
 };
-const PLAYERS = [SPEAKER, PROJECTOR, SCREEN, KITCHEN, PORCH];
+// A member can only choose players in the same room. Keep the kitchen player in a different room.
+const SECOND: MediaPlayerRow = {
+  ...SPEAKER,
+  player: 'lounge-radio',
+  device: 'lounge-radio',
+  name: 'Lounge radio',
+  last: null,
+  group: null,
+};
+const PLAYERS = [SPEAKER, SECOND, PROJECTOR, SCREEN, KITCHEN, PORCH];
 const GROUPS: MediaGroupRow[] = [
   {
     group: 'downstairs',
