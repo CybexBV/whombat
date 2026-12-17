@@ -146,7 +146,8 @@ and its `total`), and a press without media outcomes (`withoutSceneMedia`, throu
 `media` or `confirm` (`sceneMediaInputAt`). The Home box refuses its edit of a scene with media steps and its save of a
 draft that has them (`sceneEditRefusal` with the stored or drafted steps). It also refuses its rule, flow or template
 draft that newly applies a scene with media steps (`sceneMediaDraftRefusal`); a scene the stored body already applied
-may stay. So an older app never saves over a media step, and never adds an effect it couldn't show.
+may stay. Rooms, dashboards and favourites omit buttons for scenes with only player steps. When an older app saves
+its favourites, the box keeps those hidden entries in place.
 
 ### What the Home box must do
 
@@ -154,9 +155,9 @@ may stay. So an older app never saves over a media step, and never adds an effec
    Check a draft's steps as a rule's (the player is configured, offers the action, lists the source, preset or key,
    the volume is within its ceiling, the pinned room is the player's room now). Refuse a step that doesn't fit with
    `invalid_input` at `media.<index>`.
-2. Work out a row's `media` for the person asking: `digest` over the scene, its room, its steps in order and each named
-   player's room and identity (changes whenever any of them does); `asks` from each player's permission for that
-   person; `granted` when the scene's grant is `active` and `covers`.
+2. Compute `digest` from the scene, its room, its steps in order and each affected player's room and identity.
+   For group volume, include the current members of each group. Recheck before dispatch. Set `asks` from the
+   players' permissions for this person and `granted` when the scene's grant is `active` and `covers`.
 3. Review a scene's steps in `media.review` as a rule's, at their places among its steps, no longer as
    `not_supported`. Ask me isn't a problem of a scene's review, since a press may bring a yes. In a room's scene a step
    that reaches a player of another room (a group's members) has the problem `wrong_room`.

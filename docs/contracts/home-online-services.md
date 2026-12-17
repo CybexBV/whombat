@@ -112,9 +112,10 @@ to 60; a rate limit waits as long as the provider says, never past the end (`onl
 provider for it.
 
 **One handle, used once.** The handle is random and holds one sign-in of one account for the owner who started it.
-Anyone else, and the box's root socket, hears `unknown_handle`. `signed_in`, `ended` and `cancelled` use it up, and a
-new start replaces it: a Home box keeps one sign-in at a time, in memory. From then on the handle is unknown. A check or
-a cancel refuses only `route` or `unknown_handle`, without a revision.
+Anyone else, including the box's root socket, hears `unknown_handle`. The Home box keeps one sign-in in memory.
+A new start replaces it only when the request goes out to the provider. A refusal leaves the current handle usable.
+After `signed_in`, `ended` or `cancelled`, the handle is unknown. A check or a cancel refuses only `route` or
+`unknown_handle`, without a revision.
 
 **Nothing by itself.** The box asks the provider only for the owner's start or check. Nothing polls in the background,
 nothing is retried later and nothing is sent again by itself; a sign-in nobody checks runs out. No input takes a
