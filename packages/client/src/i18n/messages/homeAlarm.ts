@@ -397,7 +397,7 @@ export const HOME_ALARM_WORDS = treeCatalogs(
       preview: {
         title: 'Review the alarm setup',
         change: {
-          save: 'This saves the setup.',
+          save: 'This saves the setup on this Home box. Home backups don’t include the alarm setup or its state.',
           restore: 'This goes back to the setup saved before.',
           remove: 'This removes the alarm. There was none before.',
         },
@@ -868,7 +868,7 @@ export const HOME_ALARM_WORDS = treeCatalogs(
       preview: {
         title: 'Alarminstellingen bekijken',
         change: {
-          save: 'Dit slaat de instellingen op.',
+          save: 'Dit slaat de instellingen op deze Home-box op. Back-ups van Home bevatten de alarminstellingen en de alarmstatus niet.',
           restore: 'Dit gaat terug naar de instellingen van daarvoor.',
           remove: 'Dit verwijdert het alarm. Daarvoor was er geen.',
         },
