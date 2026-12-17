@@ -1,8 +1,9 @@
 /**
- * Home's dashboards on the phone, drawn over the made-up shared Home box speaking Home API 2.16 (and 2.14): Home opens on
- * the person's start dashboard (or stays Home as it was without one) and a page with its own answer, All off asks
+ * Home's dashboards on the phone, drawn over the made-up shared Home box speaking Home API 2.16 (and 2.14), in Whombat
+ * Home's own look (HOM-287): Home opens on the person's start dashboard (or stays Home as it was without one) with its
+ * name as the title, the date line and the tabs as a segmented row, and a page with its own answer; All off asks
  * first, a page of 96 lights is a list, the pencil shows only for who may change it, Manage makes another dashboard
- * the person's start, and the editor saves the dashboard at its next revision.
+ * the person's start and has no Bring in, and the editor saves the dashboard at its next revision.
  */
 
 import { homeSetupWords } from '@whombat/client/home-box';
@@ -147,6 +148,28 @@ describe('the start dashboard on the phone', () => {
     expect(hasButton(screen, W.top.menuLabel)).toBe(true);
   });
 
+  it('draws the start page in Home’s own look: the date line, the tabs as a segmented row, the room cards', async () => {
+    const screen = await drawStart(hereFor('owner', 'family'));
+    await until(screen, () => screen.all('View').some((n) => n.props.testID === 'dash-room-kitchen'));
+    // The name is the title; the date line is under it, not a greeting.
+    expect(screen.all('View').some((n) => n.props.testID === 'dash-date')).toBe(true);
+    // The tabs: the first page selected, a page of lights with its count, and no floating bar.
+    const tabs = screen.all('Pressable').filter((n) => n.props.accessibilityRole === 'tab');
+    expect(tabs.map((t) => String(t.props.testID))).toEqual([
+      'dash-tab-home',
+      'dash-tab-lights',
+      'dash-tab-energy',
+      'dash-tab-charger',
+    ]);
+    expect(tabs[0]?.props.accessibilityState).toMatchObject({ selected: true });
+    expect(String(tabs[1]?.props.accessibilityLabel)).toMatch(/^Lights, \d+ lights? on$/);
+    // A room card names its room; its facts say what is on there.
+    expect(screen.texts()).toContain('Kitchen');
+    // All off is a button with its words, never a chip of figures.
+    const off = screen.buttons().find((b) => b.label.startsWith(W.chips.allOff));
+    expect(off).toBeDefined();
+  });
+
   it('shows a member the shared dashboard without the pencil', async () => {
     const screen = await drawStart(hereFor('member', 'family'));
     await until(screen, () => hasButton(screen, W.top.menuLabel));
@@ -218,7 +241,7 @@ describe('All off and a page of many lights on the phone', () => {
     expect(lights()).toBe(96);
   });
 
-  it('names a floor’s or a room’s All off chip by its place, under “All off”', async () => {
+  it('names a floor’s or a room’s All off by its place: “All off · {place}”', async () => {
     const here = hereFor('owner', 'many');
     const screen = await drawIn(
       here,
@@ -233,7 +256,7 @@ describe('All off and a page of many lights on the phone', () => {
     );
     const textOf = (node: ReactTestInstance): string =>
       node.children.map((c) => (typeof c === 'string' ? c : textOf(c))).join('');
-    // Each All off chip as drawn: its spoken label (with the place, if it has one) and the words it shows.
+    // Each All off as drawn: its spoken label (with the place, if it has one) and the words it shows.
     const chips = () =>
       screen
         .all('Pressable')
@@ -243,13 +266,14 @@ describe('All off and a page of many lights on the phone', () => {
           shown: n.findAll((c) => (c.type as unknown) === 'Text').map((t) => textOf(t)),
         }));
     await until(screen, () => chips().length >= 5);
-    const placed = chips().filter((c) => c.spoken.startsWith(`${W.chips.allOff}, `));
-    // The whole home's chip and four of a floor or a room.
+    const before = W.chips.allOffPlace.split('{place}')[0] ?? '';
+    const placed = chips().filter((c) => c.spoken.startsWith(before));
+    // The whole home's and four of a floor or a room.
     expect(placed).toHaveLength(chips().length - 1);
     for (const c of placed) {
-      const place = c.spoken.slice(`${W.chips.allOff}, `.length).split('. ')[0] ?? '';
+      const place = c.spoken.slice(before.length).split('. ')[0] ?? '';
       expect(place).not.toBe('');
-      expect(c.shown).toEqual([W.chips.allOff, place]);
+      expect(c.shown).toEqual([W.chips.allOffPlace.replace('{place}', place)]);
     }
     expect(chips().find((c) => !placed.includes(c))?.shown).toEqual([W.chips.allOff]);
   });
@@ -298,14 +322,14 @@ describe('a dashboard opened over another screen', () => {
 });
 
 describe('Manage dashboards on the phone', () => {
-  it('makes another dashboard the person’s start', async () => {
+  it('makes another dashboard the person’s start, and brings in no copy of Home Assistant’s', async () => {
     const here = hereFor('owner', 'family');
     const screen = await drawIn(
       here,
       <DashboardsManagePage here={here} navigation={navigationStub() as unknown as Nav} back={undefined} />,
     );
     await until(screen, () => screen.texts().includes(W.manage.yourStart));
-    expect(hasButton(screen, W.manage.bringIn)).toBe(true);
+    expect(screen.texts().some((t) => /Home Assistant|Bring/.test(t))).toBe(false);
     const make = screen.buttons().find((b) => b.label === W.manage.makeStart && !b.disabled);
     if (!make) throw new Error('no Make it my start');
     await make.press();
