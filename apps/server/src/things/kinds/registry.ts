@@ -10,6 +10,7 @@ import type { CatalogConnectionRow } from '../../connections/types';
 import type { Tx } from '../../db/client';
 import type { StoredProtection } from '../../db/schema/index';
 import type { ConnectionGlance } from '../../home/types';
+import type { AndroidPoints } from '../../link-gateway/history';
 import type { Services } from '../../services';
 import type { MachineNow } from '../machine';
 import { colours } from '../quiet/glance';
@@ -56,6 +57,7 @@ export interface KindSeen {
 
 /** What a button sends (`things.action`, CT-1006): which row or entity, and the value of a switch or stepper. */
 export interface KindActionInput {
+  pixelPairing?: string;
   target?: string;
   value?: string | number | boolean;
   /**
@@ -79,6 +81,9 @@ export interface KindActionCtx {
  * everyday switch kept out of Done recently (SD-08).
  */
 export interface KindActionResult {
+  /** Release a pending one-use capability only once the audit record has committed. */
+  onRecorded?: () => void;
+  androidPoints?: AndroidPoints;
   message: string;
   title: string;
   everyday?: boolean;

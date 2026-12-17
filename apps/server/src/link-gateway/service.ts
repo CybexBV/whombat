@@ -28,11 +28,13 @@ import {
 import { asc, eq } from 'drizzle-orm';
 import { externalEffect } from '../commit/scope';
 import type { Config } from '../config';
+import { keepTarget } from '../connections/call-target';
 import { openConnectionSecret } from '../connections/crypto';
 import { onConnectionLifecycle } from '../connections/lifecycle';
 import { connectionRow } from '../connections/store';
 import type { CatalogConnectionRow } from '../connections/types';
 import { catalogConnections } from '../db/schema/index';
+import { conflict } from '../lib/errors';
 import type { Services } from '../services';
 import {
   type LinkGatewayControlBody,
@@ -202,7 +204,38 @@ export class LinkGatewayService {
       const row = await connectionRow(this.services.db, connectionId);
       if (!row || !isLinkGatewayRow(row) || row.status === 'needs_reauth') return 'none';
       const secret = linkGatewaySecretOf(this.services, row);
-      return secret ? this.#ensure(secret) : 'none';
+      if (!secret) return 'none';
+      const kept = await this.#ensure(secret);
+      if (row.access !== 'manage' && (kept === 'renewed' || kept === 'provisioned')) {
+        // The daemon can outlive a server restart. Reconcile Look only on
+        // every lease, even if the original change never reached its socket.
+        try {
+          const { adb } = await this.control('adb', secret, { action: 'close' });
+          if (adb.recovery?.enabled) {
+            const stopped = await this.control('adb', secret, { action: 'recovery_off' });
+            if (stopped.adb.recovery?.enabled !== false) return 'unavailable';
+          }
+        } catch (err) {
+          // Older boxes without USB debugging have nothing to close.
+          if (failureCode(err) !== 'not_found') return failureCode(err);
+        }
+      }
+      return kept;
+    });
+  }
+
+  /** Order a debugging change with lease renewal and revocation. The pairing
+   * fingerprint alone stays the same when Manage changes to Look only. */
+  ownerAdb(connectionId: string, target: string, action: LinkGatewayControlBody<'adb'>['action']) {
+    return this.exclusive(async () => {
+      const row = await connectionRow(this.services.db, connectionId);
+      keepTarget(row, target, connectionId);
+      const secret =
+        row && isLinkGatewayRow(row) && row.access === 'manage' && row.status !== 'needs_reauth'
+          ? linkGatewaySecretOf(this.services, row)
+          : null;
+      if (!secret) throw conflict('ADB can’t do that right now. Check the Pixel and the backup connection.');
+      return this.control('adb', secret, { action });
     });
   }
 

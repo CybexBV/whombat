@@ -5,6 +5,7 @@
  * `appliance/network/linkgateway/peer`; both check the same examples in its `testdata/`.
  */
 import { z } from 'zod';
+import { LinkGatewayDiagnostics } from './link-gateway-diagnostics.js';
 
 export const LINK_GATEWAY_PROTOCOL_VERSION = 1;
 
@@ -495,6 +496,17 @@ export type LinkGatewayFailoverSettings = z.infer<typeof LinkGatewayFailoverSett
 export const LINK_GATEWAY_ADB_ACTIONS = ['enable', 'disable', 'check', 'start', 'open', 'close'] as const;
 export type LinkGatewayAdbAction = (typeof LINK_GATEWAY_ADB_ACTIONS)[number];
 
+export const LINK_GATEWAY_MANAGEMENT_ACTIONS = ['browser', 'recovery_on', 'recovery_off'] as const;
+export type LinkGatewayManagementAction = (typeof LINK_GATEWAY_MANAGEMENT_ACTIONS)[number];
+
+export const LinkGatewayRecovery = z.object({
+  enabled: z.boolean(),
+  state: z.enum(['watching', 'checking', 'starting', 'verifying', 'recovered', 'attention', 'paused']),
+  attempts: int(0, 100),
+  last_attempt_s: int(0, 2147483647).optional(),
+});
+export type LinkGatewayRecovery = z.infer<typeof LinkGatewayRecovery>;
+
 export const LinkGatewayAdb = z
   .object({
     enabled: z.boolean(),
@@ -507,6 +519,10 @@ export const LinkGatewayAdb = z
     idle: z.boolean().optional(),
     session: z.enum(['closed', 'waiting', 'connected']),
     remaining_s: int(0, 600),
+    recovery: LinkGatewayRecovery.optional(),
+    diagnostics: LinkGatewayDiagnostics.optional(),
+    // Display only. The live check and its authorization facts expire after one minute.
+    last_check: z.object({ age_s: int(60, 599), diagnostics: LinkGatewayDiagnostics }).optional(),
     fingerprint: z
       .string()
       .regex(/^(?:[0-9A-F]{2}:){15}[0-9A-F]{2}$/)
@@ -515,6 +531,18 @@ export const LinkGatewayAdb = z
       .enum(['started', 'already_running', 'not_idle', 'not_installed', 'unconfirmed', 'blocked'])
       .optional(),
   })
+  .refine((a) => !a.recovery || a.enabled, { path: ['recovery'] })
+  .refine((a) => !a.diagnostics || (a.enabled && a.state === 'ready'), { path: ['diagnostics'] })
+  .refine(
+    (a) =>
+      !a.last_check ||
+      (a.enabled &&
+        a.state === 'unknown' &&
+        a.version === undefined &&
+        a.running === undefined &&
+        a.idle === undefined),
+    { path: ['last_check'] },
+  )
   .refine((a) => a.session === 'connected' || a.remaining_s <= (a.session === 'waiting' ? 60 : 0), {
     message: 'A closed session has no time left and a waiting one has at most a minute',
     path: ['remaining_s'],
@@ -530,7 +558,10 @@ export const LINK_GATEWAY_CONTROL_REQUESTS = {
   status: z.strictObject({ secret: LinkGatewaySecret }),
   action: z.strictObject({ secret: LinkGatewaySecret, action: LinkGatewayAction }),
   settings: z.strictObject({ secret: LinkGatewaySecret, failover: LinkGatewayFailoverSettings }),
-  adb: z.strictObject({ secret: LinkGatewaySecret, action: z.enum(LINK_GATEWAY_ADB_ACTIONS) }),
+  adb: z.strictObject({
+    secret: LinkGatewaySecret,
+    action: z.enum([...LINK_GATEWAY_ADB_ACTIONS, ...LINK_GATEWAY_MANAGEMENT_ACTIONS]),
+  }),
 } as const satisfies Record<LinkGatewayControlOp, z.ZodType>;
 export type LinkGatewayControlRequest<Op extends LinkGatewayControlOp> = z.infer<
   (typeof LINK_GATEWAY_CONTROL_REQUESTS)[Op]

@@ -11,6 +11,9 @@
 //   - Runtime directory: /run/whombat-link-gateway (root:whombat 0755)
 //   - Metered marker: /run/whombat-link-gateway/metered (regular file 0644)
 //   - Control socket: /run/whombat-link-gateway/control.sock (0660, SO_PEERCRED)
+//   - Debugging sockets, bound only while one session waits for its single
+//     connection: adb.sock (root, Look and fix) and browser.sock (0660, the
+//     server's UID only, for the owner's browser)
 //
 // See docs/link-gateway-protocol.md and docs/decisions/link-gateway.md.
 package daemon

@@ -1359,6 +1359,7 @@ export class SessionConnection {
         return;
       }
       const ctx: StreamContext = {
+        ...(this.scope.sessionId ? { sessionId: this.scope.sessionId } : {}),
         services: this.runtime.services,
         principal,
         stream,

@@ -8,6 +8,14 @@
 import { splitPairs } from './pairs';
 
 export const LINK_GATEWAY = splitPairs({
+  'phrase.linkGateway.restoreOwner': [
+    'Only the owner can restore Pixel settings.',
+    'Alleen de eigenaar kan de instellingen van de Pixel terugzetten.',
+  ],
+  'phrase.linkGateway.restoreCheck': [
+    'Check the Pixel again before restoring this setting.',
+    'Controleer de Pixel opnieuw voordat je deze instelling terugzet.',
+  ],
   'phrase.linkGateway.usbOwner': [
     'Only the owner can pair a Pixel over USB.',
     'Alleen de eigenaar kan een Pixel via USB koppelen.',
@@ -821,8 +829,8 @@ export const LINK_GATEWAY = splitPairs({
     'ADB is bezig. Wacht tot de huidige sessie klaar is.',
   ],
   'phrase.linkGateway.adb.explain': [
-    'Whombat can check Link Gateway over USB and ask the Pixel to start it if it stops.',
-    'Whombat kan Link Gateway via USB controleren en de Pixel vragen de app te starten als die gestopt is.',
+    'Whombat can check Link Gateway over USB, start it if it stops, and show Android’s permissions, updates, network and hardware.',
+    'Whombat kan Link Gateway via USB controleren, de app starten als die stopt, en de toestemmingen, updates, het netwerk en de hardware van Android laten zien.',
   ],
   'phrase.linkGateway.adb.absent': [
     'Check the USB cable and turn on USB debugging on the Pixel.',
@@ -876,7 +884,6 @@ export const LINK_GATEWAY = splitPairs({
   'phrase.linkGateway.adb.enable': ['Turn on checks', 'Controles aanzetten'],
   'phrase.linkGateway.adb.disable': ['Turn off checks', 'Controles uitzetten'],
   'phrase.linkGateway.adb.check': ['Check', 'Controleren'],
-  'phrase.linkGateway.adb.recovery': ['Gateway recovery', 'Gateway herstellen'],
   'phrase.linkGateway.adb.start': ['Start Link Gateway', 'Link Gateway starten'],
   'phrase.linkGateway.adb.open': ['Open full ADB', 'Volledige ADB openen'],
   'phrase.linkGateway.adb.close': ['Close full ADB', 'Volledige ADB sluiten'],
@@ -897,4 +904,563 @@ export const LINK_GATEWAY = splitPairs({
   ],
   'phrase.linkGateway.adb.session': ['Full ADB access', 'Volledige ADB-toegang'],
   'phrase.linkGateway.adb.panel': ['USB debugging', 'USB-foutopsporing'],
+
+  // Automatic recovery and the owner's browser session.
+  'phrase.linkGateway.adb.browserWaiting': ['Waiting for your browser', 'Wachten op je browser'],
+  'phrase.linkGateway.adb.browserConnected': ['Browser connected', 'Browser verbonden'],
+  'phrase.linkGateway.adb.stoppedTitle': ['Link Gateway is stopped', 'Link Gateway is gestopt'],
+  'phrase.linkGateway.recovery.title': ['Automatic recovery', 'Automatisch herstel'],
+  'phrase.linkGateway.recovery.startedAgain': ['Started again', 'Weer gestart'],
+  'phrase.linkGateway.recovery.needsYou': ['Needs you', 'Heeft je nodig'],
+  'phrase.linkGateway.recovery.watching': [
+    'When Link Gateway stays silent for 3 minutes, Whombat starts it again over USB, only while the line is idle.',
+    'Blijft Link Gateway 3 minuten stil, dan start Whombat de app opnieuw via USB, alleen als de lijn vrij is.',
+  ],
+  'phrase.linkGateway.recovery.checking': [
+    'Link Gateway went quiet. Whombat is reading Android’s state.',
+    'Link Gateway werd stil. Whombat leest de status van Android.',
+  ],
+  'phrase.linkGateway.recovery.starting': [
+    'Whombat is starting Link Gateway on the Pixel.',
+    'Whombat start Link Gateway op de Pixel.',
+  ],
+  'phrase.linkGateway.recovery.verifying': [
+    'Whombat waits for calls and texts to work again.',
+    'Whombat wacht tot gesprekken en sms’jes weer werken.',
+  ],
+  'phrase.linkGateway.recovery.recovered': [
+    'Whombat started Link Gateway again and calls and texts work.',
+    'Whombat heeft Link Gateway opnieuw gestart en gesprekken en sms’jes werken.',
+  ],
+  'phrase.linkGateway.recovery.attention': [
+    'Whombat couldn’t start Link Gateway by itself. Look at the Pixel.',
+    'Whombat kon Link Gateway niet zelf starten. Kijk even op de Pixel.',
+  ],
+  'phrase.linkGateway.recovery.paused': [
+    'It waits during a call, the backup internet, an update or an open session.',
+    'Het wacht tijdens een gesprek, het back-upinternet, een update of een open sessie.',
+  ],
+  'phrase.linkGateway.recovery.off': [
+    'Whombat can start Link Gateway again by itself when it stops, only while the line is idle.',
+    'Whombat kan Link Gateway zelf opnieuw starten als de app stopt, alleen als de lijn vrij is.',
+  ],
+  'phrase.linkGateway.recovery.confirm': ['Turn on automatic recovery?', 'Automatisch herstel aanzetten?'],
+  'phrase.linkGateway.recovery.warning': [
+    'When Link Gateway stops, Whombat starts it again over USB after 3 minutes, only while the line is idle. It never unlocks the Pixel, changes a permission or restarts it.',
+    'Als Link Gateway stopt, start Whombat de app na 3 minuten opnieuw via USB, alleen als de lijn vrij is. Whombat ontgrendelt de Pixel nooit, wijzigt geen toestemming en herstart hem niet.',
+  ],
+  // The same sentences on their own: the line adds how often recovery tried, and the phrasebook then says each sentence.
+  'phrase.linkGateway.recovery.wentQuiet': ['Link Gateway went quiet.', 'Link Gateway werd stil.'],
+  'phrase.linkGateway.recovery.reading': [
+    'Whombat is reading Android’s state.',
+    'Whombat leest de status van Android.',
+  ],
+  'phrase.linkGateway.recovery.couldnt': [
+    'Whombat couldn’t start Link Gateway by itself.',
+    'Whombat kon Link Gateway niet zelf starten.',
+  ],
+  'phrase.linkGateway.recovery.lookAtPixel': ['Look at the Pixel.', 'Kijk even op de Pixel.'],
+  'phrase.linkGateway.recovery.turnOnDebugging': [
+    'Turn on USB debugging on the Pixel and tap Check.',
+    'Zet USB-foutopsporing aan op de Pixel en tik op Controleren.',
+  ],
+  'phrase.linkGateway.recovery.approveIfMatches': [
+    'Approve only if the fingerprint matches, then tap Check again.',
+    'Geef alleen toestemming als de vingerafdruk klopt en tik opnieuw op Controleren.',
+  ],
+  'phrase.linkGateway.pixel.installWhenQuiet': [
+    'Install it on the Pixel when the line is quiet.',
+    'Installeer hem op de Pixel als de lijn rustig is.',
+  ],
+  'phrase.linkGateway.pixel.callsStopRestart': [
+    'Calls stop while it restarts.',
+    'Gesprekken stoppen terwijl hij herstart.',
+  ],
+  'phrase.linkGateway.recovery.triedOnce': [
+    'Tried once, last {duration} ago.',
+    'Eén keer geprobeerd, {duration} geleden.',
+  ],
+  'phrase.linkGateway.recovery.tried': [
+    'Tried {n} times, last {duration} ago.',
+    '{n} keer geprobeerd, het laatst {duration} geleden.',
+  ],
+  'phrase.linkGateway.recovery.historyBrowser': [
+    'Requested remote control of the Pixel',
+    'Bediening van de Pixel op afstand aangevraagd',
+  ],
+  'phrase.linkGateway.recovery.historyOn': [
+    'Asked to start Link Gateway automatically if it stops',
+    'Gevraagd om Link Gateway automatisch te starten als de app stopt',
+  ],
+  'phrase.linkGateway.recovery.historyOff': [
+    'Asked to stop automatic recovery of Link Gateway',
+    'Gevraagd om automatisch herstel van Link Gateway te stoppen',
+  ],
+  'phrase.linkGateway.recovery.connectBrowser': [
+    'Connect this browser to the Pixel within 30 seconds.',
+    'Verbind deze browser binnen 30 seconden met de Pixel.',
+  ],
+  'phrase.linkGateway.recovery.isOn': [
+    'Whombat will try to start Link Gateway if it stops.',
+    'Whombat probeert Link Gateway te starten als de app stopt.',
+  ],
+  'phrase.linkGateway.recovery.isOff': ['Automatic recovery is off.', 'Automatisch herstel staat uit.'],
+  'phrase.linkGateway.screen.again': [
+    'Open the Pixel’s screen again.',
+    'Open het scherm van de Pixel opnieuw.',
+  ],
+  'phrase.linkGateway.screen.refused': [
+    'This Pixel screen link was used already or is too old. Open the screen again.',
+    'Deze link naar het scherm van de Pixel is al gebruikt of te oud. Open het scherm opnieuw.',
+  ],
+  'phrase.linkGateway.screen.stale': [
+    'Whombat couldn’t read the Pixel just now. Try again in a moment.',
+    'Whombat kon de Pixel net niet uitlezen. Probeer het zo opnieuw.',
+  ],
+  'phrase.linkGateway.screen.noAnswer': [
+    'The Pixel didn’t answer over USB. Check the cable and USB debugging, then try again.',
+    'De Pixel antwoordde niet via USB. Controleer de kabel en USB-foutopsporing en probeer het opnieuw.',
+  ],
+  'phrase.linkGateway.screen.absent': [
+    'This Whombat has no Pixel on USB.',
+    'Er zit geen Pixel aan de USB van deze Whombat.',
+  ],
+  'phrase.linkGateway.screen.closed': [
+    'The Pixel closed the connection. Open the screen again.',
+    'De Pixel heeft de verbinding verbroken. Open het scherm opnieuw.',
+  ],
+
+  // The owner's Pixel tab: what the last USB check read.
+  'phrase.linkGateway.pixel.fromBeforeRestart': [
+    'From before the Pixel’s last restart',
+    'Van vóór de laatste herstart van de Pixel',
+  ],
+  'phrase.linkGateway.pixel.fromLastCheck': ['From the last USB check', 'Van de laatste USB-controle'],
+  'phrase.linkGateway.pixel.checkedNow': ['Checked just now', 'Zojuist gecontroleerd'],
+  'phrase.linkGateway.pixel.checkedAgo': ['Checked {duration} ago', '{duration} geleden gecontroleerd'],
+  'phrase.linkGateway.pixel.healthCheck': ['Health check', 'Gezondheidscheck'],
+  'phrase.linkGateway.pixel.fine': ['Nothing needs a look', 'Niets vraagt aandacht'],
+  'phrase.linkGateway.pixel.fineDetail': [
+    'Link Gateway, its permissions, Android and the hardware look fine.',
+    'Link Gateway, de toestemmingen, Android en de hardware zien er goed uit.',
+  ],
+  'phrase.linkGateway.pixel.foundNothing': ['The last check found nothing', 'De laatste controle vond niets'],
+  'phrase.linkGateway.pixel.noVerdict': ['Android gave no verdict', 'Android gaf geen oordeel'],
+  'phrase.linkGateway.pixel.checkAgain': [
+    'Check again to see how the Pixel is now.',
+    'Controleer opnieuw om te zien hoe de Pixel er nu voor staat.',
+  ],
+  'phrase.linkGateway.pixel.missing': ['Missing', 'Ontbreekt'],
+  // Permissions as Android's settings name them.
+  'phrase.linkGateway.pixel.phoneState': ['Phone state', 'Telefoonstatus'],
+  'phrase.linkGateway.pixel.phoneNumbers': ['Phone numbers', 'Telefoonnummers'],
+  'phrase.linkGateway.pixel.makeCalls': ['Make calls', 'Bellen'],
+  'phrase.linkGateway.pixel.sendTexts': ['Send texts', 'Sms’jes versturen'],
+  'phrase.linkGateway.pixel.receiveTexts': ['Receive texts', 'Sms’jes ontvangen'],
+  'phrase.linkGateway.pixel.notifications': ['Notifications', 'Meldingen'],
+  'phrase.linkGateway.pixel.answerCalls': ['Answer calls', 'Gesprekken aannemen'],
+  'phrase.linkGateway.pixel.callLog': ['Call log', 'Gesprekslijst'],
+  'phrase.linkGateway.pixel.readTexts': ['Read texts', 'Sms’jes lezen'],
+  'phrase.linkGateway.pixel.pictureMessages': ['Picture messages', 'Mms’jes'],
+  'phrase.linkGateway.pixel.contacts': ['Contacts', 'Contacten'],
+  'phrase.linkGateway.pixel.preciseLocation': ['Precise location', 'Precieze locatie'],
+  'phrase.linkGateway.pixel.approximateLocation': ['Approximate location', 'Geschatte locatie'],
+  // What Android found, and what to do.
+  'phrase.linkGateway.pixel.notInstalledTitle': [
+    'Link Gateway isn’t installed',
+    'Link Gateway is niet geïnstalleerd',
+  ],
+  'phrase.linkGateway.pixel.notInstalledDetail': [
+    'Install it on the Pixel again.',
+    'Installeer de app opnieuw op de Pixel.',
+  ],
+  'phrase.linkGateway.pixel.disabledTitle': [
+    'Link Gateway is turned off in Android',
+    'Link Gateway staat uit in Android',
+  ],
+  'phrase.linkGateway.pixel.disabledDetail': [
+    'Turn it on again in the Pixel’s app settings.',
+    'Zet de app weer aan in de app-instellingen van de Pixel.',
+  ],
+  'phrase.linkGateway.pixel.suspendedTitle': [
+    'Android paused Link Gateway',
+    'Android heeft Link Gateway gepauzeerd',
+  ],
+  'phrase.linkGateway.pixel.suspendedDetail': [
+    'Unpause it in the Pixel’s app settings.',
+    'Hef de pauze op in de app-instellingen van de Pixel.',
+  ],
+  'phrase.linkGateway.pixel.stoppedTitle': ['Link Gateway was stopped', 'Link Gateway werd gestopt'],
+  'phrase.linkGateway.pixel.stoppedDetail': [
+    'Start it again while the line is idle.',
+    'Start de app opnieuw als de lijn vrij is.',
+  ],
+  'phrase.linkGateway.pixel.serviceTitle': [
+    'Link Gateway’s service isn’t running',
+    'De dienst van Link Gateway draait niet',
+  ],
+  'phrase.linkGateway.pixel.serviceDetail': [
+    'Start Link Gateway, or turn on automatic recovery.',
+    'Start Link Gateway, of zet automatisch herstel aan.',
+  ],
+  'phrase.linkGateway.pixel.restartingTitle': [
+    'Link Gateway’s service keeps restarting',
+    'De dienst van Link Gateway start steeds opnieuw',
+  ],
+  'phrase.linkGateway.pixel.restartingDetail': [
+    'Check its permissions and battery use.',
+    'Controleer de toestemmingen en het accugebruik.',
+  ],
+  'phrase.linkGateway.pixel.unlockTitle': ['Unlock the Pixel once', 'Ontgrendel de Pixel één keer'],
+  'phrase.linkGateway.pixel.unlockDetail': [
+    'After a restart, texts wait until someone unlocks the Pixel. Whombat never does this for you.',
+    'Na een herstart wachten sms’jes tot iemand de Pixel ontgrendelt. Whombat doet dat nooit voor je.',
+  ],
+  'phrase.linkGateway.pixel.bootingTitle': ['Android is still starting', 'Android start nog op'],
+  'phrase.linkGateway.pixel.bootingDetail': [
+    'Check again in a minute.',
+    'Controleer over een minuut opnieuw.',
+  ],
+  'phrase.linkGateway.pixel.rebootedTitle': [
+    'The Pixel restarted recently',
+    'De Pixel is kort geleden herstart',
+  ],
+  'phrase.linkGateway.pixel.rebootedDetail': [
+    'The Summary shows what came back.',
+    'Het Overzicht laat zien wat weer werkt.',
+  ],
+  'phrase.linkGateway.pixel.crashTitle': [
+    'Link Gateway crashed recently',
+    'Link Gateway is kort geleden gecrasht',
+  ],
+  'phrase.linkGateway.pixel.crashDetail': [
+    'If it happens again, check its permissions and battery use.',
+    'Gebeurt het weer, controleer dan de toestemmingen en het accugebruik.',
+  ],
+  'phrase.linkGateway.pixel.permissionsTitle': [
+    'Link Gateway is missing permissions',
+    'Link Gateway mist toestemmingen',
+  ],
+  'phrase.linkGateway.pixel.permissionsDetail': [
+    'Allow them in the Pixel’s app settings.',
+    'Sta ze toe in de app-instellingen van de Pixel.',
+  ],
+  'phrase.linkGateway.pixel.batteryTitle': [
+    'Android limits Link Gateway’s battery use',
+    'Android beperkt het accugebruik van Link Gateway',
+  ],
+  'phrase.linkGateway.pixel.batteryDetail': [
+    'Set its battery use to Unrestricted, so Android doesn’t pause it.',
+    'Zet het accugebruik op Onbeperkt, zodat Android de app niet pauzeert.',
+  ],
+  'phrase.linkGateway.pixel.busyTitle': ['The line is busy', 'De lijn is bezet'],
+  'phrase.linkGateway.pixel.busyDetail': [
+    'Whombat waits for the call or text to end.',
+    'Whombat wacht tot het gesprek of de sms klaar is.',
+  ],
+  'phrase.linkGateway.pixel.lineUnknownTitle': [
+    'Android didn’t say whether the line is idle',
+    'Android zei niet of de lijn vrij is',
+  ],
+  'phrase.linkGateway.pixel.lineUnknownDetail': [
+    'Whombat waits until it knows.',
+    'Whombat wacht tot dat bekend is.',
+  ],
+  'phrase.linkGateway.pixel.updateTitle': [
+    'An Android update waits for a restart',
+    'Een Android-update wacht op een herstart',
+  ],
+  'phrase.linkGateway.pixel.updateDetail': [
+    'Restart the Pixel when the line is quiet. Calls stop for about a minute.',
+    'Herstart de Pixel als het rustig is op de lijn. Gesprekken stoppen dan ongeveer een minuut.',
+  ],
+  'phrase.linkGateway.pixel.noInternetTitle': ['The Pixel has no internet', 'De Pixel heeft geen internet'],
+  'phrase.linkGateway.pixel.noInternetDetail': [
+    'Check its Wi-Fi and mobile data.',
+    'Controleer de wifi en de mobiele data.',
+  ],
+  'phrase.linkGateway.pixel.noServiceTitle': [
+    'The Pixel has no mobile service',
+    'De Pixel heeft geen mobiel bereik',
+  ],
+  'phrase.linkGateway.pixel.noServiceDetail': [
+    'Calls and texts can’t get through. Check the SIM and the signal.',
+    'Gesprekken en sms’jes komen niet door. Controleer de simkaart en het signaal.',
+  ],
+  'phrase.linkGateway.pixel.tetherOffTitle': ['Internet over USB is off', 'Internet via USB staat uit'],
+  'phrase.linkGateway.pixel.tetherOffDetail': [
+    'The backup internet needs it.',
+    'Het back-upinternet heeft het nodig.',
+  ],
+  'phrase.linkGateway.pixel.storageTitle': [
+    'The Pixel’s storage is nearly full',
+    'De opslag van de Pixel is bijna vol',
+  ],
+  'phrase.linkGateway.pixel.storageDetail': [
+    'Android updates need room.',
+    'Android-updates hebben ruimte nodig.',
+  ],
+  'phrase.linkGateway.pixel.lowBatteryTitle': ['The battery is low', 'De accu is bijna leeg'],
+  'phrase.linkGateway.pixel.lowBatteryDetail': [
+    'Check that the Pixel charges.',
+    'Controleer of de Pixel laadt.',
+  ],
+  'phrase.linkGateway.pixel.hotTitle': ['The Pixel is running hot', 'De Pixel wordt heet'],
+  'phrase.linkGateway.pixel.hotDetail': [
+    'Android slows it down to cool off. Give it some air.',
+    'Android vertraagt hem om af te koelen. Geef hem wat lucht.',
+  ],
+  'phrase.linkGateway.pixel.systemTitle': [
+    'Part of Android isn’t running',
+    'Een deel van Android draait niet',
+  ],
+  'phrase.linkGateway.pixel.systemDetail': [
+    'Restarting the Pixel usually brings it back.',
+    'Een herstart van de Pixel lost dit meestal op.',
+  ],
+  'phrase.linkGateway.pixel.errorsTitle': ['Android logged earlier errors', 'Android noteerde eerder fouten'],
+  'phrase.linkGateway.pixel.errorsDetail': [
+    'They are from before and don’t mean something is wrong now.',
+    'Die zijn van eerder en betekenen niet dat er nu iets mis is.',
+  ],
+  'phrase.linkGateway.pixel.portTitle': [
+    'Android found moisture or dirt in the USB port',
+    'Android vond vocht of vuil in de USB-poort',
+  ],
+  'phrase.linkGateway.pixel.portDetail': [
+    'Unplug the Pixel, let the port dry and clean it before plugging it in again.',
+    'Koppel de Pixel los, laat de poort drogen en maak hem schoon voordat je hem weer aansluit.',
+  ],
+  'phrase.linkGateway.pixel.incompleteTitle': [
+    'Some readings didn’t arrive',
+    'Sommige metingen kwamen niet binnen',
+  ],
+  'phrase.linkGateway.pixel.incompleteDetail': ['Check again in a moment.', 'Controleer zo opnieuw.'],
+  // Link Gateway on Android.
+  'phrase.linkGateway.pixel.onAndroid': ['Link Gateway on Android', 'Link Gateway in Android'],
+  'phrase.linkGateway.pixel.service': ['Service', 'Dienst'],
+  'phrase.linkGateway.pixel.restarting': ['Restarting', 'Start opnieuw'],
+  'phrase.linkGateway.pixel.permissions': ['Permissions', 'Toestemmingen'],
+  'phrase.linkGateway.pixel.granted': ['{n} of {total} granted', '{n} van {total} toegestaan'],
+  'phrase.linkGateway.pixel.allGranted': ['All granted', 'Alle toegestaan'],
+  'phrase.linkGateway.pixel.someMissing': ['Some missing', 'Enkele ontbreken'],
+  'phrase.linkGateway.pixel.batteryUse': ['Battery use', 'Accugebruik'],
+  'phrase.linkGateway.pixel.unrestricted': ['Unrestricted', 'Onbeperkt'],
+  'phrase.linkGateway.pixel.optimized': ['Optimized', 'Geoptimaliseerd'],
+  'phrase.linkGateway.pixel.restricted': ['Restricted', 'Beperkt'],
+  'phrase.linkGateway.pixel.hibernated': ['Hibernated', 'In slaapstand'],
+  'phrase.linkGateway.pixel.pauseUnused': ['Pause when unused', 'Pauzeren bij geen gebruik'],
+  'phrase.linkGateway.pixel.batterySaver': ['Battery Saver', 'Batterijbesparing'],
+  'phrase.linkGateway.pixel.dataSaver': ['Data Saver', 'Databesparing'],
+  'phrase.linkGateway.pixel.recentCrashes': ['Recent crashes', 'Recente crashes'],
+  'phrase.linkGateway.pixel.lastStop': ['Last stop', 'Laatst gestopt'],
+  'phrase.linkGateway.pixel.earlierErrors': ['Earlier Android errors', 'Eerdere Android-fouten'],
+  'phrase.linkGateway.pixel.notInstalled': ['Not installed', 'Niet geïnstalleerd'],
+  'phrase.linkGateway.pixel.installed': ['Installed', 'Geïnstalleerd'],
+  'phrase.linkGateway.pixel.turnedOff': ['Turned off', 'Uitgezet'],
+  'phrase.linkGateway.pixel.crashed': ['It crashed', 'Gecrasht'],
+  'phrase.linkGateway.pixel.anr': ['It stopped responding', 'Reageerde niet meer'],
+  'phrase.linkGateway.pixel.lowMemory': ['Android needed the memory', 'Te weinig geheugen'],
+  'phrase.linkGateway.pixel.excessive': ['It used too much', 'Gebruikte te veel'],
+  'phrase.linkGateway.pixel.permissionChange': ['A permission changed', 'Rechten gewijzigd'],
+  'phrase.linkGateway.pixel.userStopped': ['Someone stopped it', 'Door iemand gestopt'],
+  'phrase.linkGateway.pixel.initFailure': ['It couldn’t start', 'Kon niet starten'],
+  'phrase.linkGateway.pixel.dependency': ['A part it needs stopped', 'Onderdeel gestopt'],
+  'phrase.linkGateway.pixel.freezer': ['Android froze it', 'Android bevroor hem'],
+  'phrase.linkGateway.pixel.packageUpdated': ['It was updated', 'Bijgewerkt'],
+  'phrase.linkGateway.pixel.packageChanged': ['The app changed', 'App gewijzigd'],
+  'phrase.linkGateway.pixel.signaled': ['Android stopped it', 'Android stopte hem'],
+  'phrase.linkGateway.pixel.exitSelf': ['It closed itself', 'Zelf afgesloten'],
+  'phrase.linkGateway.pixel.other': ['Other', 'Anders'],
+  'phrase.linkGateway.pixel.phone': ['Phone', 'Telefoon'],
+  'phrase.linkGateway.pixel.connectivity': ['Connectivity', 'Verbindingen'],
+  // Updates.
+  'phrase.linkGateway.pixel.neverInstalls': [
+    'Whombat never installs Android updates by itself.',
+    'Whombat installeert Android-updates nooit zelf.',
+  ],
+  'phrase.linkGateway.pixel.autoUpdates': ['Automatic system updates', 'Automatische systeemupdates'],
+  'phrase.linkGateway.pixel.autoOff': [
+    'Off, so you choose when the Pixel updates and restarts.',
+    'Uit, dus jij kiest wanneer de Pixel bijwerkt en herstart.',
+  ],
+  'phrase.linkGateway.pixel.autoOn': [
+    'Android can restart the Pixel by itself and stop calls for a while. Turn it off in the Pixel’s developer options.',
+    'Android kan de Pixel zelf herstarten en gesprekken een tijd stoppen. Zet dit uit in de ontwikkelaarsopties van de Pixel.',
+  ],
+  'phrase.linkGateway.pixel.openToInstall': [
+    'Open Link Gateway on the Pixel to install it.',
+    'Open Link Gateway op de Pixel om de update te installeren.',
+  ],
+  'phrase.linkGateway.pixel.nothingInProgress': ['Nothing in progress', 'Niets bezig'],
+  'phrase.linkGateway.pixel.checkingUpdate': ['Checking the update', 'Controleert de update'],
+  'phrase.linkGateway.pixel.finishingUpdate': ['Finishing the update', 'Rondt de update af'],
+  'phrase.linkGateway.pixel.updateFailed': ['Update failed', 'Update mislukt'],
+  'phrase.linkGateway.pixel.undoingUpdate': ['Undoing the update', 'Draait de update terug'],
+  'phrase.linkGateway.pixel.updatesOff': ['Updates off', 'Updates uit'],
+  // The network as Android sees it.
+  'phrase.linkGateway.pixel.signInPage': ['Sign-in page', 'Inlogpagina'],
+  'phrase.linkGateway.pixel.works': ['Works', 'Werkt'],
+  'phrase.linkGateway.pixel.noInternet': ['No internet', 'Geen internet'],
+  'phrase.linkGateway.pixel.lookingForNetwork': ['Looking for a network', 'Zoekt een netwerk'],
+  'phrase.linkGateway.pixel.notConnected': ['Not connected', 'Niet verbonden'],
+  'phrase.linkGateway.pixel.disconnecting': ['Disconnecting', 'Verbinding verbreken'],
+  'phrase.linkGateway.pixel.airplaneMode': ['Airplane mode', 'Vliegtuigmodus'],
+  'phrase.linkGateway.pixel.noSim': ['No SIM', 'Geen simkaart'],
+  'phrase.linkGateway.pixel.needsPin': ['Needs its PIN', 'Pincode nodig'],
+  'phrase.linkGateway.pixel.needsPuk': ['Locked, needs its PUK', 'PUK-code nodig'],
+  'phrase.linkGateway.pixel.networkLocked': ['Locked to another network', 'Netwerkvergrendeld'],
+  'phrase.linkGateway.pixel.notWorking': ['Not working', 'Werkt niet'],
+  'phrase.linkGateway.pixel.callsService': ['Calls service', 'Bereik voor bellen'],
+  'phrase.linkGateway.pixel.inService': ['In service', 'Bereikbaar'],
+  'phrase.linkGateway.pixel.noService': ['No service', 'Geen bereik'],
+  'phrase.linkGateway.pixel.emergencyOnly': ['Emergency calls only', 'Alleen noodoproepen'],
+  'phrase.linkGateway.pixel.radioOff': ['Radio off', 'Radio uit'],
+  'phrase.linkGateway.pixel.privateDns': ['Private DNS', 'Privé-DNS'],
+  'phrase.linkGateway.pixel.automatic': ['Automatic', 'Automatisch'],
+  'phrase.linkGateway.pixel.customProvider': ['Custom provider', 'Eigen provider'],
+  'phrase.linkGateway.pixel.usbTethering': ['USB tethering', 'USB-tethering'],
+  'phrase.linkGateway.pixel.usbToWhombat': ['USB to this Whombat', 'USB naar deze Whombat'],
+  'phrase.linkGateway.pixel.usbDrops': ['USB drops', 'USB-onderbrekingen'],
+  'phrase.linkGateway.pixel.dropsIn24h': ['{n} in 24 hours', '{n} in 24 uur'],
+  'phrase.linkGateway.pixel.noneIn24h': ['None in 24 hours', 'Geen in 24 uur'],
+  // Hardware.
+  'phrase.linkGateway.pixel.heat': ['Heat', 'Warmte'],
+  'phrase.linkGateway.pixel.processorInUse': ['Processor in use', 'Processor in gebruik'],
+  'phrase.linkGateway.pixel.normal': ['Normal', 'Normaal'],
+  'phrase.linkGateway.pixel.slightlyWarm': ['Slightly warm', 'Een beetje warm'],
+  'phrase.linkGateway.pixel.warm': ['Warm', 'Warm'],
+  'phrase.linkGateway.pixel.hot': ['Hot', 'Heet'],
+  'phrase.linkGateway.pixel.veryHot': ['Very hot', 'Erg heet'],
+  'phrase.linkGateway.pixel.tooHot': ['Too hot', 'Te heet'],
+  'phrase.linkGateway.pixel.shuttingDown': ['Shutting down to cool', 'Schakelt uit, te heet'],
+  'phrase.linkGateway.pixel.phoneBody': ['Phone body', 'Behuizing'],
+  'phrase.linkGateway.pixel.usbPortState': ['USB port state', 'Staat van de USB-poort'],
+  'phrase.linkGateway.pixel.usbPort': ['USB port', 'USB-poort'],
+  'phrase.linkGateway.pixel.batteryHealth': ['Battery health', 'Accuconditie'],
+  'phrase.linkGateway.pixel.batteryCapacity': ['Battery capacity', 'Accucapaciteit'],
+  'phrase.linkGateway.pixel.ofNew': ['{pct} of new', '{pct} van nieuw'],
+  'phrase.linkGateway.pixel.notFound': ['Not found', 'Niet gevonden'],
+  'phrase.linkGateway.pixel.simSlots': ['SIM slots', 'Simkaartsleuven'],
+  'phrase.linkGateway.pixel.slotsReady': ['{n} of {total} ready', '{n} van {total} klaar'],
+  'phrase.linkGateway.pixel.sound': ['Sound', 'Geluid'],
+  'phrase.linkGateway.pixel.audioService': ['Audio service', 'Audioservice'],
+  'phrase.linkGateway.pixel.muted': ['Muted', 'Gedempt'],
+  'phrase.linkGateway.pixel.detected': ['Detected', 'Gevonden'],
+  'phrase.linkGateway.pixel.sensorsDetected': ['Sensors detected', 'Gevonden sensoren'],
+  'phrase.linkGateway.pixel.dirt': ['Moisture or dirt', 'Vocht of vuil'],
+  'phrase.linkGateway.pixel.clean': ['Clean', 'Schoon'],
+  'phrase.linkGateway.pixel.storageWear': ['Storage wear', 'Slijtage van de opslag'],
+  'phrase.linkGateway.pixel.screen': ['Screen', 'Scherm'],
+  'phrase.linkGateway.pixel.dozing': ['Dozing', 'Sluimert'],
+  'phrase.linkGateway.pixel.screenSaver': ['Screen saver', 'Screensaver'],
+  'phrase.linkGateway.pixel.staysOn': ['Stays on while charging', 'Aan tijdens laden'],
+  'phrase.linkGateway.pixel.verifiedBoot': ['Verified boot', 'Geverifieerd opstarten'],
+  'phrase.linkGateway.pixel.green': ['Green', 'Groen'],
+  'phrase.linkGateway.pixel.yellow': ['Yellow', 'Geel'],
+  'phrase.linkGateway.pixel.orange': ['Orange', 'Oranje'],
+  'phrase.linkGateway.pixel.red': ['Red', 'Rood'],
+  // Trends.
+  'phrase.linkGateway.pixel.charge': ['Charge', 'Lading'],
+  'phrase.linkGateway.pixel.drains': ['Drains', 'Loopt leeg'],
+  'phrase.linkGateway.pixel.anHour': ['{pct} an hour', '{pct} per uur'],
+  'phrase.linkGateway.pixel.ofTheTime': ['{pct} of the time', '{pct} van de tijd'],
+  'phrase.linkGateway.pixel.healthWarnings': ['Health warnings', 'Waarschuwingen'],
+  'phrase.linkGateway.pixel.cores': [
+    { one: 'of {n} core', other: 'of {n} cores' },
+    { one: 'van {n} kern', other: 'van {n} kernen' },
+  ],
+  'phrase.linkGateway.pixel.load': ['Load', 'Belasting'],
+  'phrase.linkGateway.pixel.freeMemory': ['Free memory', 'Vrij geheugen'],
+  'phrase.linkGateway.pixel.ofSize': ['of {size}', 'van {size}'],
+  'phrase.linkGateway.pixel.freeStorage': ['Free storage', 'Vrije opslag'],
+  'phrase.linkGateway.pixel.lastSpan': ['Last {duration}', 'Afgelopen {duration}'],
+  'phrase.linkGateway.pixel.gbLess': ['{size} GB less', '{size} GB minder'],
+  'phrase.linkGateway.pixel.gbMore': ['{size} GB more', '{size} GB meer'],
+  // Battery wear: the last capacity and charge cycles, and how each changed over the range.
+  'phrase.linkGateway.pixel.batteryWear': ['Battery wear', 'Slijtage van de accu'],
+  'phrase.linkGateway.pixel.pctLessIn': [
+    '{pct} less in the last {duration}.',
+    '{pct} minder in de afgelopen {duration}.',
+  ],
+  'phrase.linkGateway.pixel.pctMoreIn': [
+    '{pct} more in the last {duration}.',
+    '{pct} meer in de afgelopen {duration}.',
+  ],
+  'phrase.linkGateway.pixel.moreIn': [
+    '{n} more in the last {duration}.',
+    '{n} meer in de afgelopen {duration}.',
+  ],
+  'phrase.linkGateway.pixel.noChangeIn': [
+    'No change in the last {duration}.',
+    'Geen verandering in de afgelopen {duration}.',
+  ],
+  // After a restart.
+  'phrase.linkGateway.restart.title': ['After the restart', 'Na de herstart'],
+  'phrase.linkGateway.restart.ago': ['Restarted {duration} ago', '{duration} geleden herstart'],
+  'phrase.linkGateway.restart.firstUnlock': ['First unlock', 'Eerste ontgrendeling'],
+  'phrase.linkGateway.restart.callsNotReady': ['Calls aren’t ready yet', 'Gesprekken zijn nog niet klaar'],
+  'phrase.linkGateway.restart.textsNotReady': ['Texts aren’t ready yet', 'Sms’jes zijn nog niet klaar'],
+  'phrase.linkGateway.restart.restartIfStays': [
+    'If it stays like this, restart Link Gateway.',
+    'Blijft het zo, herstart dan Link Gateway.',
+  ],
+  'phrase.linkGateway.restart.restartGateway': ['Restart Link Gateway', 'Link Gateway herstarten'],
+  'phrase.linkGateway.restart.callsOff': [
+    'Calls are off in Link Gateway',
+    'Gesprekken staan uit in Link Gateway',
+  ],
+  'phrase.linkGateway.restart.textsOff': [
+    'Texts are off in Link Gateway',
+    'Sms’jes staan uit in Link Gateway',
+  ],
+  'phrase.linkGateway.restart.turnThemOn': [
+    'Turn them on in Link Gateway when the Pixel should take them.',
+    'Zet ze aan in Link Gateway als de Pixel ze moet aannemen.',
+  ],
+  'phrase.linkGateway.restart.callsUnconfirmed': ['Calls not confirmed yet', 'Gesprekken nog niet bevestigd'],
+  'phrase.linkGateway.restart.textsUnconfirmed': ['Texts not confirmed yet', 'Sms’jes nog niet bevestigd'],
+  'phrase.linkGateway.restart.waitsForGateway': [
+    'Whombat waits for Link Gateway to say.',
+    'Whombat wacht op bericht van Link Gateway.',
+  ],
+  'phrase.linkGateway.restart.micTitle': [
+    'The microphone needs permission',
+    'De microfoon heeft toestemming nodig',
+  ],
+  'phrase.linkGateway.restart.micDetail': [
+    'Allow Link Gateway to use the microphone on the Pixel. Callers hear nothing until then.',
+    'Sta Link Gateway toe de microfoon op de Pixel te gebruiken. Tot dan horen bellers niets.',
+  ],
+  'phrase.linkGateway.restart.micUnconfirmed': [
+    'Microphone not confirmed yet',
+    'Microfoon nog niet bevestigd',
+  ],
+  'phrase.linkGateway.restart.helperTitle': ['The helper isn’t running', 'Het hulpprogramma draait niet'],
+  'phrase.linkGateway.restart.helperDetail': [
+    'Turn on Use root in Link Gateway.',
+    'Zet Use root aan in Link Gateway.',
+  ],
+  'phrase.linkGateway.restart.tetherUnconfirmed': [
+    'Internet over USB not confirmed yet',
+    'Internet via USB nog niet bevestigd',
+  ],
+  'phrase.linkGateway.restart.unlockUnknown': [
+    'First unlock not known yet',
+    'Eerste ontgrendeling nog niet bekend',
+  ],
+  'phrase.linkGateway.restart.nextCheck': [
+    'Whombat knows after the next USB check.',
+    'Whombat weet het na de volgende USB-controle.',
+  ],
+  'phrase.linkGateway.restart.turnOnChecks': [
+    'Turn on ADB checks on the Pixel tab so Whombat can tell.',
+    'Zet ADB-controles aan op het tabblad Pixel, zodat Whombat het kan zien.',
+  ],
+  'phrase.linkGateway.restart.allBack': ['Everything is back', 'Alles werkt weer'],
+  'phrase.linkGateway.restart.allBackDetail': [
+    'Calls, texts, the microphone, the helper and internet over USB work, and the Pixel was unlocked once.',
+    'Gesprekken, sms’jes, de microfoon, het hulpprogramma en internet via USB werken, en de Pixel is één keer ontgrendeld.',
+  ],
+  'phrase.linkGateway.restart.readyAgain': ['Ready again', 'Weer klaar'],
 });

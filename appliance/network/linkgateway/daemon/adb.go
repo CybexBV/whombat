@@ -19,14 +19,26 @@ import (
 	"github.com/CybexBV/whombat/appliance/network/linkgateway/peer"
 )
 
+// Inspection separates an owner diagnostic from an idle check and guarded launch.
+type Inspection uint8
+
+const (
+	InspectIdle Inspection = iota
+	InspectOwner
+	InspectStart
+)
+
 // DebugUSB supplies a private byte stream to one physical phone. The root
 // network daemon has no access to USB device nodes. Only the socket-activated
 // worker can claim the debug interface, and it never gets a private key.
 type DebugUSB interface {
 	Listen() (net.Listener, error)
+	// ListenBrowser admits only the Whombat server's user, for the owner's
+	// browser session. It is bound only while that session waits.
+	ListenBrowser() (net.Listener, error)
 	Connect(context.Context, string) (net.Conn, error)
 	Fingerprint(*rsa.PrivateKey) string
-	Inspect(context.Context, net.Conn, *rsa.PrivateKey, bool) control.ADBStatus
+	Inspect(context.Context, net.Conn, *rsa.PrivateKey, Inspection) control.ADBStatus
 }
 
 // DevicePin is a local selector, never proof of phone identity. Learn it
@@ -44,6 +56,11 @@ type adbIdentity struct {
 	Device    string
 	Key       []byte
 	Suspended bool
+	// Android accepted this key in a check. Unattended recovery never
+	// connects without it, so a lapsed approval never prompts the phone.
+	Authorized bool
+	// The owner's choice to let the box start a stopped Gateway by itself.
+	Recovery bool
 }
 
 type debugging struct {
@@ -57,6 +74,11 @@ type debugging struct {
 	readAt   time.Time
 	check    *debugCheck
 	session  *debugSession
+	recovery recoveryMachine
+	// Recovery attempts run beside the loop. Shutdown waits for them.
+	runs sync.WaitGroup
+	// How long a browser session waits for the server. Tests shorten it.
+	browserWait time.Duration
 }
 type debugCheck struct{ cancel context.CancelFunc }
 
@@ -87,12 +109,18 @@ func (d *Daemon) debugStatusLocked(now time.Time) control.ADBStatus {
 		s.Enabled = true
 		s.Fingerprint = a.last.Fingerprint
 		s.State = "unknown"
+		age := now.Sub(a.readAt)
 		if a.check != nil {
 			s.State = "busy"
-		} else if a.last.State != "" && now.Sub(a.readAt) < time.Minute {
+		} else if a.last.State != "" && age >= 0 && age < time.Minute {
 			s.State = a.last.State
 			s.Version, s.Running, s.Idle = a.last.Version, a.last.Running, a.last.Idle
+			s.Diagnostics = a.last.Diagnostics
+		} else if age >= time.Minute && age < 10*time.Minute && a.last.State == "ready" && a.last.Diagnostics != nil {
+			// Keep the owner's results readable without extending proof of a stopped app or an idle line.
+			s.LastCheck = &control.ADBLastCheck{AgeS: int(age / time.Second), Diagnostics: a.last.Diagnostics}
 		}
+		s.Recovery = d.recoveryViewLocked(now)
 	}
 	if session := a.session; session != nil {
 		s.Session = session.state
@@ -135,6 +163,7 @@ func (d *Daemon) acceptDebugLocked(pairing string) {
 		// A new pairing cannot inherit the previous Android key.
 		a.identity = adbIdentity{}
 		a.last = control.ADBStatus{}
+		a.recovery.reset()
 		a.dirty = true
 	} else if a.identity.Suspended && a.identity.Device == a.pin {
 		a.identity.Suspended = false
@@ -144,20 +173,20 @@ func (d *Daemon) acceptDebugLocked(pairing string) {
 
 // Only transitions need a disk write. Snapshot under keyMu so a delayed
 // write cannot resurrect a key that the owner has turned off.
-func (d *Daemon) syncDebugIdentity() {
+func (d *Daemon) syncDebugIdentity() error {
 	a := &d.debug
 	d.mu.Lock()
 	dirty := a.dirty
 	d.mu.Unlock()
 	if !dirty {
-		return
+		return nil
 	}
 	a.keyMu.Lock()
 	defer a.keyMu.Unlock()
 	d.mu.Lock()
 	if !a.dirty {
 		d.mu.Unlock()
-		return
+		return nil
 	}
 	id := a.identity
 	a.dirty = false
@@ -166,7 +195,7 @@ func (d *Daemon) syncDebugIdentity() {
 	if id.Pairing == "" {
 		err = os.Remove(d.adbPath())
 		if errors.Is(err, os.ErrNotExist) {
-			return
+			return nil
 		}
 	} else {
 		b, _ := json.Marshal(id)
@@ -177,6 +206,7 @@ func (d *Daemon) syncDebugIdentity() {
 		a.dirty = true
 		d.mu.Unlock()
 	}
+	return err
 }
 
 func (d *Daemon) forgetDebug(pairing string) error {
@@ -191,6 +221,7 @@ func (d *Daemon) forgetDebug(pairing string) error {
 	d.cancelDebugLocked()
 	a.identity = adbIdentity{}
 	a.last = control.ADBStatus{}
+	a.recovery.reset()
 	d.mu.Unlock()
 	err := os.Remove(d.adbPath())
 	if errors.Is(err, os.ErrNotExist) {
@@ -251,8 +282,9 @@ func (d *Daemon) debugBlockedLocked(now time.Time) bool {
 		d.hasFreshReportForLocked(now, d.lease.pairingID, d.usb.key(), reportStaleAge) && d.report.Link.Line != "idle"
 }
 
-// ADB is a separate owner operation. Nothing in the autonomous poller runs
-// these checks, approves a computer or starts an Android process.
+// ADB is a separate owner operation. Apart from automatic recovery, which
+// the owner turns on here, nothing in the poller runs these checks, approves
+// a computer or starts an Android process.
 func (d *Daemon) ADB(ctx context.Context, secret peer.Secret, action string) (control.ADBStatus, error) {
 	if err := ctx.Err(); err != nil {
 		return control.ADBStatus{}, err
@@ -261,8 +293,14 @@ func (d *Daemon) ADB(ctx context.Context, secret peer.Secret, action string) (co
 	if a.usb == nil {
 		return control.ADBStatus{}, errors.New("debugging unavailable")
 	}
-	if action == "enable" {
+	defer d.syncDebugIdentity()
+	switch action {
+	case "enable":
 		return d.enableDebug(ctx, secret)
+	case "recovery_on", "recovery_off":
+		return d.setRecovery(ctx, secret, action == "recovery_on")
+	case "browser":
+		return d.openBrowser(ctx, secret)
 	}
 	d.mu.Lock()
 	now := d.clock.Now()
@@ -287,18 +325,14 @@ func (d *Daemon) ADB(ctx context.Context, secret peer.Secret, action string) (co
 		}
 		return d.debugStatusLocked(d.clock.Now()), nil
 	}
-	pin := a.pin
-	if s.Enabled {
-		pin = a.identity.Device
-	}
-	if pin == "" || (s.Enabled && a.identity.Suspended) || a.session != nil || a.check != nil || (action != "check" && d.debugBlockedLocked(now)) ||
-		(d.usb.DevicePin != "" && d.usb.DevicePin != pin) || d.phoneState == "wrong_key" || d.phoneState == "not_enabled" {
+	pin, ok := d.sessionPinLocked(now, s, action == "check")
+	if !ok {
 		d.mu.Unlock()
 		s.Result = "blocked"
 		return s, nil
 	}
 	if action == "open" {
-		return d.openDebug(ctx, pin, now)
+		return d.openSession(ctx, pin, now, false, false)
 	}
 	if !s.Enabled || (action != "check" && action != "start") {
 		d.mu.Unlock()
@@ -310,19 +344,14 @@ func (d *Daemon) ADB(ctx context.Context, secret peer.Secret, action string) (co
 	op := &debugCheck{cancel}
 	a.check = op
 	keyBytes := a.identity.Key
+	pairing := d.lease.pairingID
 	d.mu.Unlock()
 
-	result := control.ADBStatus{State: "unavailable"}
-	if key, err := x509.ParsePKCS1PrivateKey(keyBytes); err == nil {
-		if c, err := a.usb.Connect(ctx, pin); err == nil {
-			defer c.Close()
-			if ctx.Err() == nil {
-				result = a.usb.Inspect(ctx, c, key, action == "start")
-			}
-		} else if errors.Is(err, os.ErrNotExist) {
-			result.State = "absent"
-		}
+	mode := InspectOwner
+	if action == "start" {
+		mode = InspectStart
 	}
+	result := d.inspectPhone(ctx, keyBytes, pin, mode)
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	a.check = nil
@@ -332,13 +361,80 @@ func (d *Daemon) ADB(ctx context.Context, secret peer.Secret, action string) (co
 	if err := ctx.Err(); err != nil && !errors.Is(err, context.DeadlineExceeded) {
 		return control.ADBStatus{}, err
 	}
-	result.Fingerprint = s.Fingerprint
-	a.last = result
-	a.readAt = d.clock.Now()
-	s = d.debugStatusLocked(a.readAt)
+	d.noteInspectLocked(result, pairing, true)
+	s = d.debugStatusLocked(d.clock.Now())
 	s.Result = result.Result
 	if action == "start" && s.Result == "" {
 		s.Result = "unconfirmed"
 	}
 	return s, nil
+}
+
+// sessionPinLocked selects the phone for a check or a session and says
+// whether nothing stands in the way. A session or launch also needs a line
+// that is not known to be busy and no mobile backup.
+func (d *Daemon) sessionPinLocked(now time.Time, s control.ADBStatus, readOnly bool) (string, bool) {
+	a := &d.debug
+	pin := a.pin
+	if s.Enabled {
+		pin = a.identity.Device
+	}
+	if pin == "" || (s.Enabled && a.identity.Suspended) || a.session != nil || a.check != nil || (!readOnly && d.debugBlockedLocked(now)) ||
+		(d.usb.DevicePin != "" && d.usb.DevicePin != pin) || d.phoneState == "wrong_key" || d.phoneState == "not_enabled" {
+		return "", false
+	}
+	return pin, true
+}
+
+// inspectPhone runs one bounded exchange with the daemon's own key.
+func (d *Daemon) inspectPhone(ctx context.Context, keyBytes []byte, pin string, mode Inspection) control.ADBStatus {
+	result := control.ADBStatus{State: "unavailable"}
+	key, err := x509.ParsePKCS1PrivateKey(keyBytes)
+	if err != nil {
+		return result
+	}
+	c, err := d.debug.usb.Connect(ctx, pin)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			result.State = "absent"
+		}
+		return result
+	}
+	defer c.Close()
+	if ctx.Err() != nil {
+		return result
+	}
+	return d.debug.usb.Inspect(ctx, c, key, mode)
+}
+
+// noteInspectLocked keeps a reading for the dashboard and remembers whether
+// Android accepts the key. Only the owner's own check re-arms recovery.
+func (d *Daemon) noteInspectLocked(result control.ADBStatus, pairing string, owner bool) {
+	a := &d.debug
+	if a.identity.Pairing == "" || a.identity.Pairing != pairing {
+		return
+	}
+	result.Fingerprint = a.last.Fingerprint
+	a.last = result
+	a.readAt = d.clock.Now()
+	switch result.State {
+	case "ready":
+		if !a.identity.Authorized {
+			a.identity.Authorized = true
+			a.dirty = true
+		}
+		if r := &a.recovery; owner {
+			// The owner looked and Android answers: recovery may try again,
+			// within its attempts.
+			r.halted, r.unconfirmed = false, false
+			if r.state == "attention" && r.attempts < RecoveryMaxAttempts {
+				r.state = "watching"
+			}
+		}
+	case "unauthorized":
+		if a.identity.Authorized {
+			a.identity.Authorized = false
+			a.dirty = true
+		}
+	}
 }

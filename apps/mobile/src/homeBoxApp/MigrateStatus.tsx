@@ -39,6 +39,7 @@ import {
 } from '../ui/icons';
 import { Button } from '../ui/primitives';
 import { Touchable } from '../ui/Touchable';
+import { hitSlopFor } from '../ui/touchTarget';
 import { EntitiesBody, entitiesOffered } from './MigrateEntities';
 import { LedgerBody, ledgerOffered } from './MigrateLedger';
 import { MoveAsk } from './MoveQuestion';
@@ -455,6 +456,7 @@ function Pill({
       feedback="wash"
       ringRadius={18}
       testID={testID}
+      hitSlop={hitSlopFor(36)}
       style={{
         minHeight: 36,
         paddingHorizontal: 14,
@@ -463,7 +465,7 @@ function Pill({
         borderWidth: 1,
         borderColor: chosen ? theme.colors.ink : theme.colors.line2,
         backgroundColor: chosen ? theme.colors.ink : theme.colors.sf,
-        // The row of filters keeps the 44 touch height with room around the pill.
+        // The hitSlop tops the pill up to 44; the margin (and the row's gap) leaves room for it.
         marginVertical: 4,
       }}
     >

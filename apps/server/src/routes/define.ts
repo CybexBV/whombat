@@ -32,6 +32,8 @@ export interface SessionHandlerContext<E extends AnyEndpoint> {
    * undefined for the assistant, tests and anything else outside an app's session, which get today's.
    */
   protocolMinor?: number | undefined;
+  /** Server-assigned identity of the live encrypted connection. Never taken from request input. */
+  sessionId?: string;
 }
 
 export interface RunnerHandlerContext<E extends AnyEndpoint> extends SessionHandlerContext<E> {

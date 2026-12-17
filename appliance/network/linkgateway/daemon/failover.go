@@ -96,7 +96,10 @@ func (d *Daemon) step(ctx context.Context) {
 	// 5. While paired and not active, poll phone health every 30s.
 	d.stepPeriodicPoll(ctx, secret)
 
-	// 6. Without owner opt-in for this pairing, never probe any internet path.
+	// 6. Automatic Gateway recovery, only when the owner turned it on.
+	d.stepRecovery()
+
+	// 7. Without owner opt-in for this pairing, never probe any internet path.
 	if !optedIn {
 		return
 	}
@@ -895,6 +898,8 @@ func (d *Daemon) nextWait() (time.Duration, bool) {
 			}
 		}
 	}
+
+	d.recoveryWakeLocked(now, add)
 
 	if earliest.IsZero() {
 		return 0, false
