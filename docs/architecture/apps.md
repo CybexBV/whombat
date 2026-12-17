@@ -306,7 +306,7 @@ with Rooms and devices one tap away. Without a start it shows the built-in view 
 each page is read on its own (`dashboard {id, page}`): every page is its own cache entry, the page before stands in
 while the next is read (`dashResolves` says whether an answer resolves the page shown), the bar's pages are read ahead
 and a page is read ahead as a pointer or finger goes to it; the editor works on the whole structure and takes each
-page's names in as it is opened (`useHomeDashboardPageNames`). Below 2.15 one answer holds every page. Its controls send the calls Home's other pages send (`control`, `lights.off`,
+page's readings and names in as it is opened (`useDashboardEditor`). Below 2.15 one answer holds every page. Its controls send the calls Home's other pages send (`control`, `lights.off`,
 `scenes.apply`) and respect read-only values and the person's role; a scene that went partly lights no button and
 leaves a note naming what the Home box refused and what didn't report back (`dashSceneNote`, the room's `homeSceneLine`
 words; names from the page, else each device's page); readings, room tiles and All lights follow the live `values` messages
@@ -340,7 +340,13 @@ its place, `useDashTitleField`), adds a section and picks what it shows (from 2.
 the whole home, each floor and each room, and a lights section takes up to 96; `dashKindMax`, `DashDraft.allOff`), and
 saves the whole dashboard once with the revision it was opened at, saying plainly when someone else saved first
 (`conflict`: their version opens) or it grew too big (`too_big`); a live change meanwhile leaves the edit as it is
-(`useHomeDashboardEditing`). The words, views and edits are `@whombat/client`
+(`useHomeDashboardEditing`).
+The editor and searchable widget library share `dashboardPreviewReact.ts`. The current page's resolved answer
+takes precedence over the device list, overview and scenes that `dashboardPreview.ts` uses to draw unsaved picks.
+The gallery, picker and editing surface use the dashboard's own section components. A web preview is inert and
+a phone preview excludes touches and accessibility actions on its controls. An outer button selects the widget.
+Preview draws the draft page without editing tools. Undo keeps up to 40 edits in memory and treats a drag as
+one edit. The words, views and edits are `@whombat/client`
 `homeBoxApp/dashboards.ts`, `dashboardEdit.ts` and `dashboardEnergy.ts` (pure), the reads and writes
 `dashboardsReact.ts` (a live `changed: dashboards` reads them again) and the words `i18n/messages/homeDashboards.ts`;
 the made-up Home box answers them in `homeBox/fakeDashboards.ts` at the Home API minor it is given, and in web fixture

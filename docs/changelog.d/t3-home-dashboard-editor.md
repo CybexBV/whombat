@@ -1,0 +1,1 @@
+- In Whombat Home on the web and phone, search for widgets, see them with your own readings, drag them into order and preview the page before you save.

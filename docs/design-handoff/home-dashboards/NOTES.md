@@ -78,7 +78,7 @@ the lighting pilot keeps its lights and activity above the other cards.
 | `energy` | 3 · The Energy tab: sun, battery, grid and use now; today's chart; the battery today; measured by plugs. |
 | `charger` | 3 · The Charger tab: now, the last charge, this month, the current; Charging and Current; the last charges. |
 | `dashboards` | 4 · Manage dashboards: each dashboard with who sees it, who made it, its pages and whose start it is; Make it my start, Open, and the ⋯ menu open on a personal one. |
-| `edit` | 4 · Edit mode on the first page: pages, sections and their items to move or remove, and “What kind?” for a new section. |
+| `edit` | 4 · Page and widget management. For the visual editor and searchable library see decision 28. |
 | `edit-pick` | 4 · Edit mode, adding a Readings section: values by room with their reading now, 3 picked. |
 | `edit-chips` | 4 · Edit mode, adding Figures: Lights on, All off for the whole home, a floor or a room, then values by room. |
 
@@ -135,7 +135,7 @@ reads like Rooms, a room's page like Home's room page, and the Energy tab like H
 | 25 | **Charger.** The `charger` section: four tiles (Now, Last charge, This month, Current). A Car charger card with Charging (a switch, off and disabled without a car) and Current (a slider). Then the last charges as rows. Same figures, same calls. |
 | 26 | **Note.** A card with the note's text (up to 280 characters) in 15 px ink2. |
 | 27 | **Manage dashboards.** From the title's menu; a pushed page. A row per dashboard this person may see: the name, “Your start”, Shared or Only you, “by” the person who made it, its pages, and whose start it is. `made_by` stays stored but isn't drawn. Make it my start and Open for everyone; ⋯ (Rename, Edit, Share with everyone or Only me, Delete) for who may change it: shared ones the owner and admins, personal ones their maker. Delete asks first. Without a start, Home opens on Rooms. |
-| 28 | **Edit mode.** The pencil turns the dashboard into its editor: a card head “Editing Family” with Cancel and Done. Pages are chips: drag, ×, a “Tab” tag on pages that are tabs, and + Page. There is no icon, accent or subtitle picker. The chosen page's sections are blocks with a drag handle, the kind as a tag, the title as a field, ↑ ↓ and remove. Their items are chips with a drag handle and ×, then + Add. Add a section opens “What kind?” beside the editor (a pushed page on a phone), with the 15 kinds, each with one line. Then comes the kind's picker: values by room with their reading now and a search, rooms or scenes, the limit and the kind's own options. Done saves the whole dashboard once with its revision. When someone else saved meanwhile, nothing is lost silently: the app says so and reopens it. |
+| 28 | **Edit mode.** The pencil opens an unsaved draft with Cancel, Done, Undo, Preview and Add a widget. Keep the page chips, titles, tab options, grips and arrows. Show the real cards with readings and controls. Tapping one selects it for editing, including its items and display options. The widget library sits beside the page at desktop width and opens separately on a phone. Search by widget, device or room. Each kind shows a short example from this home or says why it is unavailable. The picker previews the selection. Preview shows the whole current page without editing tools. Device actions and links stay inactive throughout. Undo takes back a drag as one change. Done saves the whole dashboard at its opening revision. If someone else saved first, say so and reopen their version. |
 | 29 | **Picking All off.** The Figures picker lists Lights on, then under All off the whole home, each floor (“The whole floor”) and each room with its floor, then the values by room; six figures at most. A Home box below 2.16 has no All off: the picker leaves it out, and a dashboard with one can't be saved by an app below 2.16. |
 | 30 | **Many dashboards, many lights.** The list holds every dashboard a person may see: up to 16 shared and 8 of their own, 24 in all. The title's menu and the start picker scroll. When one more can't be made, the note says which limit was reached: the shared ones or their own. A dashboard has up to 40 pages and a page up to 24 sections. A page lists up to 96 lights; the phone draws only the rows on screen and the web leaves rows off screen undrawn, so a long page scrolls smoothly. |
 | 31 | **Who may change a dashboard.** The owner and admins change shared dashboards; everyone changes their own. A member sees no Edit on a shared dashboard and no ⋯ on its row (`start-member`, `dashboards-member`). |
@@ -374,7 +374,7 @@ AI, rule and Take over screens) are gone.
 | `ed.pages` | Pages | Pagina’s |
 | `ed.addPage` | Page | Pagina |
 | `ed.tab` | Tab | Tab |
-| `ed.sections` | Sections on {page} | Onderdelen op {page} |
+| `ed.sections` | Widgets on {page} | Widgets op {page} |
 | `ed.noTitle` | No title | Geen titel |
 | `ed.up` | Move up | Omhoog |
 | `ed.down` | Move down | Omlaag |
@@ -382,13 +382,13 @@ AI, rule and Take over screens) are gone.
 | `ed.removeItem` | Remove {name} | {name} weghalen |
 | `ed.drag` | Drag to move | Sleep om te verplaatsen |
 | `ed.add` | Add | Toevoegen |
-| `ed.addSection` | Add a section | Onderdeel toevoegen |
-| `ed.whatKind` | What kind? | Wat voor onderdeel? |
+| `ed.addSection` | Add a widget | Widget toevoegen |
+| `ed.whatKind` | Widget library | Widgets |
 | `ed.close` | Close | Sluiten |
 | `ed.pickValues` | Pick readings | Metingen kiezen |
 | `ed.picked` | {n} picked | {n} gekozen |
 | `ed.addN` | Add {n} | {n} toevoegen |
-| `ed.backKinds` | Other kind | Ander onderdeel |
+| `ed.backKinds` | Widget library | Widgetbibliotheek |
 | `ed.chart` | With today’s line | Met de lijn van vandaag |
 | `ed.max` | Up to 12 | Hooguit 12 |
 | `ed.pickChips` | Pick figures | Getallen kiezen |

@@ -42,9 +42,11 @@ the combined installer with `--keep-guests`.
   start keeps its pages. Use the tabs to switch pages. Sections can show the date and weather, figures, people, rooms,
   page links, readings, lights, all lights, scenes, blinds, climate, switches, energy, the car charger and a note. Each person
   picks their own start in Manage dashboards. A shared dashboard is everyone's and only owners and admins change it; a
-  personal one only its maker sees and changes. Home copies no dashboard from Home Assistant. Edit (the pencil) moves
-  and removes pages, sections and items and adds sections; Done saves it all at once, and someone else's change
-  meanwhile doesn't undo the edit. Make it my start sets a dashboard as the person's own start.
+  personal one only its maker sees and changes. Home copies no dashboard from Home Assistant. Edit (the pencil) opens the dashboard editor.
+  Add a widget searches by widget, device or room and shows examples with your own readings. Tap a widget to
+  change its settings, drag its grip or use the arrows to move it. You can also add, move and remove pages.
+  Undo takes back one change. Preview shows the page before saving. Neither editing nor previewing operates
+  devices. Done saves all the changes together and warns if somebody else saved first. Make it my start sets a dashboard as the person's own start.
   From Home API 2.15 the app reads a dashboard one page at a time, so one dashboard holds up to 40 pages (a whole home's);
   a Home box at 2.14 or an app at 2.14 keeps 32 pages and 2.14's smaller totals. A device with two lights or two blinds (a two-channel dimmer, a double blind)
   shows each on its own, and each switch, dimmer and Stop works its own one; a blind that only moves up and down has ▲
