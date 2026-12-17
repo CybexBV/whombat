@@ -219,6 +219,7 @@ export function HouseholdCameras({ place, o }: { place: HomeCamerasPlace; o: Hom
                   icon={Video}
                   onClick={() => watch(v)}
                   label={fillWords(w.live.watchOf, { name: v.name })}
+                  className={c.end}
                 >
                   {w.live.watch}
                 </Button>
@@ -229,6 +230,7 @@ export function HouseholdCameras({ place, o }: { place: HomeCamerasPlace; o: Hom
                   onClick={() => show(v)}
                   disabled={snap.taking}
                   label={fillWords(w.snapshot.takeOf, { name: v.name })}
+                  className={c.end}
                 >
                   {w.snapshot.take}
                 </Button>

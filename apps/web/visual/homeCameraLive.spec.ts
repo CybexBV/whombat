@@ -7,7 +7,8 @@
  * live view gives.
  *
  * There are no baselines: these check what a picture can't promise by itself. Nothing is wider than the screen, no
- * control's words spill out of it, every control is a 44px target on a phone, text keeps WCAG AA contrast in both
+ * control's words spill out of it, each camera's buttons stay whole inside the card (wrapping their words rather than
+ * leaving it), every control is a 44px target on a phone, text keeps WCAG AA contrast in both
  * themes and grows with the reader's text size (the quality choices' controls too, beside their words), frames are
  * drawn on a canvas from memory (never an image, a link or an address of any kind) and keep coming, focus goes to the
  * sheet's title and back to the button that opened it, and the frame is gone the moment the view stops. Stop, the
@@ -197,22 +198,98 @@ async function expectButtonsUnderWords(page: Page, where: string) {
   expect.soft(at.wide, `${where}: Gate bell's words keep most of the card's width`).toBeGreaterThan(0.6);
 }
 
+/**
+ * Gate bell's Snapshot and Live view and Back garden's Snapshot, Snapshot on both rows, each stay whole inside the card's
+ * edges with their picture and every line of their words inside the button: a button may wrap its words, never lose,
+ * clip or cut them short.
+ */
+async function expectRowButtonsInCard(page: Page, lang: Lang, where: string) {
+  const w = wordsOf(lang);
+  const wanted = [
+    { label: fillWords(w.snapshot.takeOf, { name: 'Gate bell' }), words: w.snapshot.take },
+    { label: fillWords(w.snapshot.takeOf, { name: 'Back garden' }), words: w.snapshot.take },
+    { label: fillWords(w.live.watchOf, { name: 'Gate bell' }), words: w.live.watch },
+  ];
+  const found = await page.locator(CARD).evaluate(
+    (card, labels) => {
+      const box = card.getBoundingClientRect();
+      const cs = getComputedStyle(card);
+      const left = box.left + Number.parseFloat(cs.borderLeftWidth) + Number.parseFloat(cs.paddingLeft);
+      const right = box.right - Number.parseFloat(cs.borderRightWidth) - Number.parseFloat(cs.paddingRight);
+      const buttons = [...card.querySelectorAll('[data-household-row^="camera:"] button')];
+      return labels.map((label) => {
+        const b = buttons.find((x) => x.getAttribute('aria-label') === label);
+        if (!b) return { label, present: false, inCard: false, whole: false, words: '' };
+        const r = b.getBoundingClientRect();
+        const range = document.createRange();
+        range.selectNodeContents(b);
+        const parts = [...range.getClientRects()].filter((p) => p.width > 0 && p.height > 0);
+        const inside = (p: DOMRect) =>
+          p.left >= r.left - 0.5 &&
+          p.right <= r.right + 0.5 &&
+          p.top >= r.top - 0.5 &&
+          p.bottom <= r.bottom + 0.5;
+        return {
+          label,
+          present: true,
+          inCard: r.left >= left - 0.5 && r.right <= right + 0.5,
+          whole:
+            parts.length > 0 &&
+            parts.every(inside) &&
+            b.scrollWidth <= b.clientWidth + 1 &&
+            b.scrollHeight <= b.clientHeight + 1,
+          words: (b.textContent ?? '').trim(),
+        };
+      });
+    },
+    wanted.map((x) => x.label),
+  );
+  expect
+    .soft(
+      found.filter((f) => !f.present).map((f) => f.label),
+      `${where}: Snapshot on both rows, and Live view`,
+    )
+    .toEqual([]);
+  expect
+    .soft(
+      found.filter((f) => f.present && !f.inCard).map((f) => f.label),
+      `${where}: each camera's buttons inside the card`,
+    )
+    .toEqual([]);
+  expect
+    .soft(
+      found.filter((f) => f.present && !f.whole).map((f) => f.label),
+      `${where}: each camera's buttons hold their picture and all their words`,
+    )
+    .toEqual([]);
+  expect
+    .soft(
+      found.filter((f, i) => f.present && f.words !== wanted[i]?.words).map((f) => `${f.label}: ${f.words}`),
+      `${where}: each camera's buttons say their words in full`,
+    )
+    .toEqual([]);
+}
+
 /** A stopped view's notice is a warning, as on the phone: its edge the warning's colour, its picture the warning's. */
 async function expectWarning(notice: Locator, where: string) {
   const tone = await notice.evaluate((el) => {
-    const probe = document.createElement('span');
-    el.parentElement?.append(probe);
-    probe.style.color = 'var(--warn)';
-    const warn = getComputedStyle(probe).color;
-    probe.style.color = 'var(--warn-text)';
-    const warnText = getComputedStyle(probe).color;
-    probe.remove();
+    // Each colour from a probe of its own that never transitions: a probe whose colour changes reads, while the change
+    // runs, as the colour it had before.
+    const colourOf = (value: string) => {
+      const probe = document.createElement('span');
+      probe.style.transition = 'none';
+      probe.style.color = value;
+      el.parentElement?.append(probe);
+      const colour = getComputedStyle(probe).color;
+      probe.remove();
+      return colour;
+    };
     const icon = el.querySelector('svg');
     return {
       edge: getComputedStyle(el).borderTopColor,
       icon: icon ? getComputedStyle(icon).color : '',
-      warn,
-      warnText,
+      warn: colourOf('var(--warn)'),
+      warnText: colourOf('var(--warn-text)'),
     };
   });
   expect.soft(tone.edge, `${where}: the notice's edge is the warning's colour`).toBe(tone.warn);
@@ -244,6 +321,7 @@ for (const theme of THEMES) {
         await expect(page.locator('[data-household-notice="cameras-stream"]')).toHaveCount(0);
         expectClean(await inspect(page, CARD, phone), where);
         await expectButtonsUnderWords(page, where);
+        await expectRowButtonsInCard(page, lang, where);
         await shot(page, `card-${width}-${theme}-${lang}`);
 
         await watch.click();
@@ -352,6 +430,7 @@ test('at twice the text size live view grows, keeps Stop in sight and still fits
     await expect(sheet).toHaveCount(0);
     expectClean(await inspect(page, CARD, true), `cameras with Live view, large text, ${width}, ${theme}`);
     await expectButtonsUnderWords(page, `cameras, large text, ${width}, ${theme}`);
+    await expectRowButtonsInCard(page, 'nl', `cameras, large text, ${width}, ${theme}`);
     await shot(page, `card-large-${width}-${theme}`);
   }
 });

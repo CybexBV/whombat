@@ -125,6 +125,15 @@
   gap: 8px;
 }
 
+/*
+ * Each of them stays inside the card: a button wider than its row, as one long word at twice the text size on a small
+ * phone, gets narrower and wraps its words instead of reaching past the card's edge.
+ */
+.card [data-household-row] .end {
+  flex: 0 1 auto;
+  max-width: 100%;
+}
+
 /* Live view keeps the camera's shape while it waits for a frame, so nothing moves when one comes. */
 .live {
   margin: 0 0 12px;
@@ -207,6 +216,34 @@
 @container household (max-width: 520px) {
   .grant {
     padding-left: 0;
+  }
+}
+
+/*
+ * Enlarged text on a narrow screen (as Household.module.css says it: narrower than sixteen of the household's ems): a
+ * camera's buttons take the row's width, one under the other, so a button whose words wrap lines up with the one above.
+ */
+@container household (max-width: 16em) {
+  .card [data-household-row] .end {
+    flex-grow: 1;
+  }
+}
+
+/*
+ * Live view's sheet measures itself the same way: with enlarged text on a phone a notice's words take the sheet's width
+ * under its picture, and a long word breaks where its language hyphenates it before it breaks at an arbitrary letter.
+ */
+.liveBody {
+  container: camera-live / inline-size;
+}
+
+@container camera-live (max-width: 16em) {
+  .liveBody > * {
+    hyphens: auto;
+  }
+
+  .liveBody [data-household-notice] > span {
+    flex-basis: 100%;
   }
 }
 
