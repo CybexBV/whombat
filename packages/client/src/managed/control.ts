@@ -10,6 +10,7 @@
  */
 import {
   AndroidDownload,
+  type AppChannel,
   authApi,
   BillingRedirect,
   BillingView,
@@ -57,6 +58,7 @@ import {
 export { APPLIANCE_TERMS_VERSION, SUBSCRIPTION_TERMS_VERSION } from '@whombat/control-contracts';
 export type {
   AndroidDownload,
+  AppChannel,
   BillingView,
   LinkAccount,
   LinkBackupAccount,
@@ -397,8 +399,11 @@ export interface ControlApi {
   redeemPhoneHandoff(token: string): Promise<{ session: ControlSession; handoffId: string }>;
   /** The phone: what the browser should do next (let a pairing request in, or nothing). */
   reportPhoneHandoff(handoffId: string, report: PhoneHandoffReport): Promise<void>;
-  /** The Android APK this control hands out (CT-191); null when none is published or control is older. */
-  androidDownload(): Promise<AndroidDownload | null>;
+  /**
+   * The Android APK this control hands out (CT-191) on `channel` (none: Production); null when none is published or
+   * control is older.
+   */
+  androidDownload(channel?: AppChannel): Promise<AndroidDownload | null>;
   /**
    * Passkey sign-in, step 1 (PK-04, CT-283; public): a single-use challenge bound to this device's key (`endpoint`, its
    * PeerId) and control's nonce. The client recomputes the challenge before it is signed (`preparePasskeySignIn`).
@@ -716,8 +721,13 @@ function parsed<T>(
  * Where control names the Android app it hands out (`downloads.android`, public), for a reader outside this client: the
  * phone's update check that runs while the app isn't open.
  */
-export function androidDownloadUrl(baseUrl: string): string {
-  return `${baseUrl.replace(/\/+$/, '')}/v1${downloadsApi.android.path}`;
+export function androidDownloadUrl(baseUrl: string, channel: AppChannel = 'production'): string {
+  return `${baseUrl.replace(/\/+$/, '')}/v1${downloadsApi.android.path}${channelQuery(channel)}`;
+}
+
+/** Production is what control answers without a channel, so it sends none: the same URL as before the channels. */
+function channelQuery(channel: AppChannel | undefined): string {
+  return channel === 'beta' ? '?channel=beta' : '';
 }
 
 /** control over HTTPS. */
@@ -954,11 +964,17 @@ export function createHttpControl(
     async reportPhoneHandoff(handoffId, report) {
       await call(authApi.reportPhoneHandoff, { params: { handoffId }, body: report });
     },
-    async androidDownload() {
+    async androidDownload(channel) {
       try {
         // No sign-in goes with it: a phone that reaches its Whombat directly asks this too, and it says nothing about
         // the person or the box.
-        const r = await call<{ android?: unknown }>(downloadsApi.android, { anonymous: true });
+        const r = await call<{ android?: unknown }>(
+          {
+            method: downloadsApi.android.method,
+            path: `${downloadsApi.android.path}${channelQuery(channel)}`,
+          },
+          { anonymous: true },
+        );
         const a = AndroidDownload.safeParse(r?.android);
         return a.success ? a.data : null;
       } catch (error) {

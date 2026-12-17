@@ -9,7 +9,8 @@
  * now. It was an hour for the life of the process, so a phone left in the background only saw a new build after
  * the app was closed. Pure: control and the clock are injected, so the rule and the cache are unit-tested.
  */
-import type { AndroidDownload } from '@whombat/client/managed';
+import type { AndroidDownload, AppChannel } from '@whombat/client/managed';
+import { currentAppChannel, onAppChannel } from './appChannel';
 
 /** How long an answer (or a failure) counts: asked again after it, at most this often. */
 export const UPDATE_CHECK_FRESH_MS = 5 * 60_000;
@@ -86,18 +87,26 @@ export function createUpdateCheck(
   };
 }
 
-/** What the check asks: control's public download list (the control client). */
+/** What the check asks: control's public download list (the control client), on the phone's channel. */
 export interface AppUpdateSource {
-  androidDownload(): Promise<AndroidDownload | null>;
+  androidDownload(channel?: AppChannel): Promise<AndroidDownload | null>;
 }
 
 const checks = new WeakMap<object, UpdateCheck>();
 
-/** The one check per control client (it outlives a session: switching Whombats doesn't ask again). */
+/**
+ * The one check per control client (it outlives a session: switching Whombats doesn't ask again). It asks for the
+ * channel the phone follows (`appChannel.ts`), and again at once when the phone moves to the other one, after an ask
+ * already out, so the answer is the new channel's.
+ */
 export function updateCheckFor(control: AppUpdateSource): UpdateCheck {
   let check = checks.get(control);
   if (!check) {
-    check = createUpdateCheck(() => control.androidDownload());
+    const made = createUpdateCheck(() => control.androidDownload(currentAppChannel()));
+    onAppChannel(() => {
+      void made.get().then(() => made.get(true));
+    });
+    check = made;
     checks.set(control, check);
   }
   return check;

@@ -3,7 +3,13 @@ import { createFakeAppliance } from '../session/fake';
 import { OperationError } from '../session/managed-ops';
 import { createSecureSession } from '../session/secure';
 import { claimErrorKey } from './claim';
-import { APPLIANCE_TERMS_VERSION, ControlError, createHttpControl, type PushRegistration } from './control';
+import {
+  APPLIANCE_TERMS_VERSION,
+  androidDownloadUrl,
+  ControlError,
+  createHttpControl,
+  type PushRegistration,
+} from './control';
 import { parseMagicLinkUrl, readVerifyFragment, signInErrorText } from './magic-link';
 import { formatPairingCodeInput, letInAlready, pairingErrorKey, pairingFingerprint } from './pairing';
 import {
@@ -173,6 +179,27 @@ describe('control over HTTPS', () => {
     });
     expect(await control.androidDownload()).toBeNull();
     expect(seen).toEqual([null]);
+  });
+
+  it('asks for the Beta app only when told to, and the background check the same way', async () => {
+    const urls: string[] = [];
+    const control = createHttpControl('http://control.test/', {
+      tokens: { get: () => null, set: () => {}, remove: () => {} },
+      fetch: async (url) => {
+        urls.push(String(url));
+        return new Response(JSON.stringify({ android: null }));
+      },
+    });
+    await control.androidDownload();
+    await control.androidDownload('production');
+    await control.androidDownload('beta');
+    expect(urls).toEqual([
+      'http://control.test/v1/downloads/android',
+      'http://control.test/v1/downloads/android',
+      'http://control.test/v1/downloads/android?channel=beta',
+    ]);
+    expect(androidDownloadUrl('http://control.test/')).toBe(urls[0]);
+    expect(androidDownloadUrl('http://control.test', 'beta')).toBe(urls[2]);
   });
 
   it('asks for a sign-in link with a same-origin next only (CT-48)', async () => {
