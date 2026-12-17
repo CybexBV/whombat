@@ -2,8 +2,10 @@ package adbcheck
 
 import (
 	"encoding/binary"
+	"net"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestApprovalPendingOrDenied(t *testing.T) {
@@ -116,5 +118,82 @@ func TestShellRecords(t *testing.T) {
 		if got, ok := shellOutput([]byte(stream)); ok || got != "" {
 			t.Fatal("accepted malformed shell stream")
 		}
+	}
+}
+
+func TestPixelRepeatsCloseBeforeNextOpenReply(t *testing.T) {
+	p := debug(t, false)
+	p.sign()
+	p.ready()
+	p.respond(packageInfo, present)
+	for _, next := range []struct {
+		cmd    command
+		output string
+	}{{serviceInfo, active}, {callInfo, dual}} {
+		p.expectOpen(next.cmd)
+		for range p.id {
+			p.send("CLSE", p.id+9, p.id-1, "")
+		}
+		p.send("OKAY", p.id+10, p.id, "")
+		p.output(next.output)
+	}
+	p.finish(Result{"ready", "0.19.0", new(true), new(true), ""})
+}
+
+func TestRejectInvalidCloseBeforeOpenReply(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		remote, local uint32
+		body          string
+		flood         bool
+	}{
+		{"wrong sender", 12, 1, "", false},
+		{"wrong stream", 11, 2, "", false},
+		{"payload", 11, 1, "x", false},
+		{"too many duplicates", 11, 1, "", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := debug(t, true)
+			p.sign()
+			p.ready()
+			p.respond(packageInfo, present)
+			p.expectOpen(serviceInfo)
+			if tc.flood {
+				for range maxPackets {
+					p.send("CLSE", 11, 1, "")
+				}
+			}
+			p.send("CLSE", tc.remote, tc.local, tc.body)
+			p.finish(Result{State: "unavailable", Version: "0.19.0", Result: "blocked"})
+		})
+	}
+}
+
+func TestDiscardPreviousUSBReply(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		data []byte
+		want bool
+	}{
+		{"partial previous payload", []byte("unfinished"), true},
+		{"late close", frame("CLSE", 14, 4, ""), true},
+		{"too much queued input", make([]byte, 64<<10), false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			host, device := net.Pipe()
+			defer host.Close()
+			defer device.Close()
+			if err := device.SetWriteDeadline(time.Now().Add(2 * time.Second)); err != nil {
+				t.Fatal(err)
+			}
+			done := make(chan bool, 1)
+			go func() { done <- (&client{conn: host}).clearPending() }()
+			if _, err := device.Write(tc.data); err != nil {
+				t.Fatal(err)
+			}
+			if got := <-done; got != tc.want {
+				t.Fatalf("clearPending = %v", got)
+			}
+		})
 	}
 }
