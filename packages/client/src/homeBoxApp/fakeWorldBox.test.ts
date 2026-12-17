@@ -1,5 +1,11 @@
 import { deriveSeedKeypair, sha256Hex } from '@whombat/core/audit';
-import { CLAIM_JOBS, HOME_LINK_CHUNK_BYTES, type PeerIdString } from '@whombat/home-api/v2';
+import {
+  CLAIM_JOBS,
+  HOME_LINK_CHUNK_BYTES,
+  MigrationLedgerInput,
+  type PeerIdString,
+} from '@whombat/home-api/v2';
+import { LEDGER_EXAMPLES } from '@whombat/home-api/v2/examples';
 import {
   fingerprint,
   generateIdentity,
@@ -54,9 +60,13 @@ function letters(box: FakeWorldHomeBox, from: 'app' | 'other' = 'app') {
   return fakeWorldStreamPipe(mine);
 }
 
-async function session(box: FakeWorldHomeBox, identity: Awaited<ReturnType<typeof generateIdentity>>) {
+async function session(
+  box: FakeWorldHomeBox,
+  identity: Awaited<ReturnType<typeof generateIdentity>>,
+  route: 'whombat' | 'own_link' = 'whombat',
+) {
   const [mine, theirs] = memoryByteStreamPair();
-  box.accept('app', theirs);
+  box.accept('app', theirs, 'app', route);
   return openHomeAppSessionOverPipe({
     box: box.key as PeerIdString,
     pipe: fakeWorldStreamPipe(mine),
@@ -343,6 +353,31 @@ describe('the fake world’s move from Home Assistant', () => {
     ).rejects.toMatchObject({ error: { code: 'unreachable' } });
     expect((await s.call('me', {})).ways).toHaveLength(2);
     await s.close();
+  });
+
+  it('checks the route of each sealed session before a ledger change or retry', async () => {
+    const { box } = await start('fresh', 'ready');
+    const app = await generateIdentity();
+    await joinHomeBoxOverPipe({
+      pipe: letters(box),
+      appIdentity: app,
+      letters: FAKE_WORLD_HOME_LETTERS,
+      name: 'Mara Okafor',
+      joiner: { kind: 'browser', device: 'Firefox' },
+    });
+    const call = 'migration.ledger';
+    const add = MigrationLedgerInput.parse(LEDGER_EXAMPLES.taskAdd.input);
+    const relay = await session(box, app);
+    expect(await relay.call(call, { action: 'summary' })).toMatchObject({ summary: { revision: 7 } });
+    expect(await relay.call(call, add)).toMatchObject({ status: 'refused', why: 'route' });
+    await relay.close();
+    box.linkOn();
+    const direct = await session(box, app, 'own_link');
+    expect(await direct.call(call, add)).toMatchObject({ status: 'saved', again: false });
+    await direct.close();
+    const back = await session(box, app);
+    expect(await back.call(call, add)).toMatchObject({ status: 'refused', why: 'route', revision: 8 });
+    await back.close();
   });
 
   it('answers the move over the session and the Whombats, and keeps it in its record', async () => {

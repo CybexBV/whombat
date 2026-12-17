@@ -18,6 +18,7 @@ import {
   type HomeError,
   type HomeLiveMessage,
   type HomeRole,
+  type HomeRoute,
   ImportReviewCheckInput,
   ImportReviewInput,
   type ImportReviewItem,
@@ -25,7 +26,10 @@ import {
   MIGRATION_STEPS,
   type Migration,
   type MigrationCard,
+  MigrationLedgerInput,
+  MigrationLedgerOutput,
   MigrationSetInput,
+  migrationLedgerNeed,
   type ReviewWhy,
   type RuleRow,
   SetBy,
@@ -36,6 +40,7 @@ import { HA_CONNECTIONS, MIGRATION_SHADOW } from '@whombat/home-api/v2/examples'
 import { z } from 'zod';
 import type { FakeHomeBox } from './fake';
 import type { FakeHomeState } from './fakeHome';
+import { createDemoLedger } from './fakeLedger';
 import type { FakeHomeRules } from './fakeRules';
 import { decodeBase64 } from './v2/tunnel-pipe';
 import { HomeHaFolderError } from './v2/whombat';
@@ -148,6 +153,7 @@ type Kept = FakeMigrationSnapshot;
 /** Who asks: their role and name on the Home box, and their app's language when the fake knows it. */
 export interface FakeMigrationWho {
   role: HomeRole;
+  route?: HomeRoute;
   name: string;
   lang?: 'en' | 'nl';
   /** A screen asks, by its name. */
@@ -170,6 +176,8 @@ export interface FakeMigrationOptions {
   through?: string;
   /** Sends a live message to everyone's sessions. */
   emit: (message: HomeLiveMessage) => void;
+  /** Only owners and admins hear ledger changes. */
+  emitLedger?: (message: HomeLiveMessage) => void;
   scenario?: FakeMigrationScenario;
   /** A move kept before (`snapshot()`): wins over `scenario`. */
   snapshot?: FakeMigrationSnapshot;
@@ -552,6 +560,7 @@ export function createFakeMigration(options: FakeMigrationOptions): FakeMigratio
       return answer('empty', null, { devices: 0, rooms: 0, floors: 0, dashboards: 0, rules: 0, scenes: 0 });
     if (s.phase === 'control') return answer('hand_back');
     if (input.confirm !== token) return answer('preview', token);
+    ledger.clear();
     s = emptySnapshot(s.connection);
     touched(['migration', 'rules', 'devices', 'rooms', 'settings']);
     return answer('cleared');
@@ -907,6 +916,7 @@ export function createFakeMigration(options: FakeMigrationOptions): FakeMigratio
         const res = await call1(call, input);
         if (!res.ok) return res;
         if (!s.broughtIn) {
+          ledger.bringIn();
           s.broughtIn = iso();
           begin(who);
           allRulesOff(who.name);
@@ -959,6 +969,21 @@ export function createFakeMigration(options: FakeMigrationOptions): FakeMigratio
       }
       case 'migration':
         return { ok: true, output: migration() };
+      case 'migration.ledger': {
+        const parsed = MigrationLedgerInput.safeParse(input);
+        if (!parsed.success) return refuse({ code: 'invalid_input', paths: [] });
+        const need = migrationLedgerNeed(parsed.data);
+        if (who.screen || who.role === 'member' || (need === 'owner' && who.role !== 'owner'))
+          return refuse({ code: 'not_allowed', need });
+        const output = MigrationLedgerOutput.parse(
+          ledger.answer(parsed.data, who.route ?? 'whombat', who.name),
+        );
+        if (output.status === 'saved' && !output.again) {
+          revision++;
+          (options.emitLedger ?? options.emit)({ kind: 'changed', what: ['migration'] });
+        }
+        return { ok: true, output };
+      }
       case 'migration.clearImport':
         return clearImport(input);
       case 'migration.set': {
@@ -1038,6 +1063,7 @@ export function createFakeMigration(options: FakeMigrationOptions): FakeMigratio
     'migration',
     'migration.set',
     'migration.clearImport',
+    'migration.ledger',
     'import.review',
     'import.review.check',
     'devices.place',
@@ -1157,6 +1183,7 @@ export function createFakeMigration(options: FakeMigrationOptions): FakeMigratio
   else if (options.scenario && options.scenario !== 'not_started') scenario(options.scenario);
   else if (options.scenario === 'not_started') s = emptySnapshot(null);
   applyHome();
+  const ledger = createDemoLedger(iso, !!s.broughtIn, options.owner);
 
   return {
     answer(call, input, who) {

@@ -256,6 +256,7 @@ export interface FakeWorldHomeBox {
 }
 
 interface AppSessionConn {
+  route: HomeRoute;
   person: string;
   way: string;
   key: string;
@@ -477,6 +478,11 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
     owner: ownerName,
     through: options.through ?? 'Burrow HQ',
     emit: (message) => live(() => true, message),
+    emitLedger: (message) =>
+      live((conn) => {
+        const role = roleOf(conn.person);
+        return role === 'owner' || role === 'admin';
+      }, message),
     ...(kept && 'scenario' in kept ? { scenario: kept.scenario } : kept ? { snapshot: kept } : {}),
     onChange: () =>
       change((h) => {
@@ -856,7 +862,7 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
   const answer = async (
     call: HomeCallName,
     input: Record<string, unknown>,
-    who: { person: string; way: string; lang?: 'en' | 'nl' },
+    who: { person: string; way: string; route: HomeRoute; lang?: 'en' | 'nl' },
   ): Promise<CallResult> => {
     const person = home.people.find((p) => p.person === who.person);
     if (!person) return { ok: false, error: { code: 'removed' } };
@@ -1087,6 +1093,7 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
         const movedIn = moveIn.answer(call, input, { role: person.role, name: person.name });
         if (movedIn) return movedIn;
         const moved = migration.answer(call, input, {
+          route: who.route,
           role: person.role,
           name: person.name,
           ...(who.lang && { lang: who.lang }),
@@ -1242,6 +1249,7 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
         if (w) w.lastSeen = iso();
       });
       conn = {
+        route,
         person: found.person.person,
         way: found.way.way,
         key: appKey,

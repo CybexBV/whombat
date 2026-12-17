@@ -10,6 +10,7 @@ import { type DevicePage, HOME_API as HOME_API_1 } from '@whombat/home-api';
 import {
   HOME_API,
   HOME_CALLS,
+  HOME_MIGRATION_LEDGER_MINOR,
   HOME_MOVE_IN_MINOR,
   type HomeCallInput,
   type HomeCallName,
@@ -364,13 +365,14 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
   let reachable = true;
   const stateListeners = new Set<(state: HomeSessionState) => void>();
   const liveListeners = new Set<(event: HomeLiveEvent) => void>();
+  const route = 'own_link';
   const sessionState = (): HomeSessionState =>
     reachable
       ? {
           state: 'open',
           you: { person: youPerson, name: you().name, role: role() },
           way: 'hw_fakeway',
-          route: 'whombat',
+          route,
           api: reportedApi,
         }
       : { state: 'closed', why: 'unreachable' };
@@ -833,6 +835,8 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
     async call<N extends HomeCallName>(call: N, input: HomeCallInput<N>): Promise<HomeCallOutput<N>> {
       if (!reachable) refuse({ code: 'unreachable', since: iso(now()) });
       const spec = HOME_CALLS[call];
+      if (call === 'migration.ledger' && reportedApi.minor < HOME_MIGRATION_LEDGER_MINOR)
+        refuse({ code: 'unknown_call', call });
       if (spec?.answeredBy !== 'home_box') refuse({ code: 'unknown_call', call });
       if (spec.need) need(spec.need);
       const parsed = spec.input.safeParse(input ?? {});
@@ -879,6 +883,7 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
         if (status) return status.ok ? (status.output as HomeCallOutput<N>) : refuse(status.error);
       }
       const moved = migration.answer(call, (parsed.data ?? {}) as Record<string, unknown>, {
+        route,
         role: role(),
         name: you().name,
       });
@@ -1054,9 +1059,9 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
       return {
         phase: 'open',
         you: st.you,
-        route: 'own_link',
+        route,
         api: st.api,
-        reach: { route: 'own_link', host: FAKE_HOME_OWN_HOST },
+        reach: { route, host: FAKE_HOME_OWN_HOST },
       };
     if (st.state === 'closed') {
       const removed = !people.some((p) => p.person === youPerson);
