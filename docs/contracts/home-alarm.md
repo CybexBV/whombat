@@ -1,0 +1,175 @@
+# Home API 2.34: the local alarm, rehearsed
+
+Home API 2.34 lets people on a Home box see its local alarm and ask what their own grants allow, and lets the owner set
+it up and rehearse it. The alarm's outputs stay disconnected: no siren sounds, no lock or gate moves. The code is in
+`@whombat/home-api/v2`, with examples beside it:
+
+- `alarm`, `alarm.arm`, `alarm.disarm`, `alarm.acknowledge`, `alarm.reset`, `alarm.access.release` and
+  `alarm.access.secure` (`v2/alarm.ts`).
+- `alarm.setup`, `alarm.setup.preview`, `alarm.setup.save` and `alarm.operation` (`v2/alarm-setup.ts`).
+- The setup and the alarm's words (`v2/alarm-model.ts`).
+- Examples in a made-up home are in `v2/alarm-examples.ts`.
+
+Refusals are answers of the calls with fixed words, so 2.34 adds no error code and no live message. Below 2.34 the
+eleven calls are `unknown_call`. No call carries a code, a PIN, a credential, a device's address or free text from the
+Home box.
+
+## Who may ask what
+
+| Call | Who | Routes | Changes |
+|---|---|---|---|
+| `alarm` | everyone | any | nothing |
+| `alarm.arm` | a person with the arm grant | any | devices |
+| `alarm.disarm` | a person with the disarm grant | any; home network unless the partition allows remote | devices |
+| `alarm.acknowledge` | a person with the disarm grant | any | devices |
+| `alarm.reset` | an owner or admin with the disarm grant | any | devices |
+| `alarm.access.release` | a person with that lock's or gate's grant | any; home network unless it allows remote | devices |
+| `alarm.access.secure` | everyone | any | devices |
+| `alarm.setup` | the owner | home network, own Link | nothing |
+| `alarm.setup.preview` | the owner | home network, own Link | nothing |
+| `alarm.setup.save` | the owner | home network, own Link | devices |
+| `alarm.operation` | the owner | home network, own Link | devices |
+
+- Only people ask. A linked Whombat's screen and assistant ask none of these calls.
+- The box's root socket, which support uses, answers `alarm` alone (`ALARM_SUPPORT_CALLS`). Support never arms,
+  disarms, acknowledges, resets, releases, secures, sets up or switches the alarm.
+- No call takes an alert, an answer to one, or a role. Answering an alarm notification acknowledges the notification
+  and nothing else.
+- A setup call by another route is answered `refused` with `route`. `ALARM_CALL_ROUTES` and `alarmView` say the same
+  for apps.
+
+## Grants
+
+Every power is its own grant to a named person in the owner's setup. No role implies one, not even the owner's.
+
+- **Arm** a partition.
+- **Disarm** a partition. This also lets the person bypass its zones when arming and acknowledge its incidents.
+- **Release** one lock or gate (unlock, open). Anyone may secure one.
+
+Resetting a partition needs the disarm grant and the owner or admin role. So does taking a partition out of fault.
+Three refused attempts in ten minutes lock that partition or access point for five minutes (`lockedUntil`).
+
+## Status
+
+`alarm` answers `none` before there is an alarm. Otherwise it answers one view:
+
+- each partition's modes, phase, mode, delay and siren deadlines, bypassed zones, and what keeps it from arming now
+  (`blocking`: a zone open, stale, unknown or tampered; a lock or gate not secured or not fresh);
+- the zones, sirens, locks and gates by id and name, and each lock's or gate's state (`secured`);
+- the latched incidents, with when each was opened, updated and acknowledged, never by whom;
+- `operation` (`off` or `shadow`), `outputs: 'disconnected'`, `fault`, `fenced` and when Home `checked`.
+
+Each person also hears their own grants (`you`) and what needs doing (`needed`), each need marked `you` when they can
+do it. The owner alone hears `gaps`: what stands between the setup and driving equipment (the transfer gate's missing
+items, the walk test's zones left, and grants that name people who left). In 2.34 `release_not_cleared` and
+`outputs_disconnected` are always missing.
+
+`alarmStatusFor` makes each person's copy from the Home box's one view, field by field. A field Home adds to its view
+never reaches a person by accident. `alarmControls` says what an app may offer: nothing on an answer older than 30
+seconds, from the future, switched off or fenced, and nothing for a locked-out target.
+
+## Requests
+
+Every request names the `revision` that `alarm` answered. If the alarm moved since, it answers `stale` and the app
+reads again before the person asks again. Nothing is retried by itself.
+
+- `alarm.arm` names the partition, the mode and the zones to bypass.
+- `alarm.disarm`, `alarm.acknowledge` and `alarm.reset` name the partition.
+- `alarm.access.release` and `alarm.access.secure` name the lock or gate.
+
+Arming, disarming, acknowledging and resetting answer `done` when they change the alarm's own state. Releasing and
+securing never answer `done`: when every check passes, Home records it and answers `withheld`, and nothing moves.
+
+| Refusal | Meaning |
+|---|---|
+| `stale` | The alarm moved since the revision named. |
+| `not_granted` | No grant of theirs allows this. |
+| `remote_not_allowed` | Disarming or releasing this one only from the home network. |
+| `locked_out` | Refused three times in ten minutes; locked for five. |
+| `owner_only` | Only an owner or admin takes a partition out of fault. |
+| `unknown_target` | No such partition, mode, lock or gate. |
+| `not_ready` | Something keeps it from arming, a zone can't be bypassed, too many bypasses, or a reset's cause is still there (`items`). |
+| `unacknowledged` | Acknowledge the incident first (`items`). |
+| `disarm_first` | Acknowledging doesn't stop the alarm, a reset needs it disarmed, and a lock or gate of an armed partition stays shut. |
+| `nothing_to_do` | Already so, or nothing to acknowledge or reset. |
+| `feedback_stale` | Home doesn't know the lock's or gate's state now. |
+| `obstructed` | The gate's obstruction input is active or not fresh. |
+| `grant_changed` | The output's terms or channel changed since the setup was saved. |
+| `fault` | The alarm lost its state. |
+| `off` | No alarm, or it is switched off. |
+| `fenced`, `not_saved`, `busy` | Another Core runs the alarm, it couldn't record this, or too much at once. |
+
+`items` names zones and locks or gates by id with their problem, and latches by number and kind. `alarmRefusal` and
+`alarmRefusalItems` turn the alarm's own reasons into these. A reason the contract doesn't name is `not_granted`.
+
+## The setup
+
+A setup has up to 4 partitions, 64 zones, 8 sirens, 16 locks or gates, and 32 people's grants. Its fields are the Home
+box's alarm's own: each input and output is a device's value (`deviceId`, `valueId`), delays are seconds
+(`exitS`, `entryS` up to 300; `sirenS` 0 or 30 to 900). The whole setup is at most `ALARM_SETUP_MAX_BYTES` as JSON, so
+every answer that carries it fits one message. A bigger one is refused whole, never cut.
+
+The schema checks every rule it can without the Home box:
+
+- ids are lower-case words, unique across partitions, zones, sirens and locks or gates, so an id in the status or a
+  refusal names one thing;
+- each partition has delays for exactly its modes, at least one zone, and no more bypasses than bypassable zones;
+- a zone's modes are its partition's; a 24-hour zone has none and is never bypassed; a tamper input is on the same
+  device;
+- a lock's or gate's release and secure differ; a gate has its obstruction input; arming that needs it secured names a
+  partition;
+- one physical value has one role (a lock may report on the value it is told by);
+- each person has one grant, naming partitions and locks or gates the setup has.
+
+In 2.34 no shared screen, rule or alert operates the alarm, so the setup says so: `screenMayArm` is `false`,
+`automationMayArm` is empty and `automationMaySecure` is `false`. A setup never holds a permission nobody can see.
+
+A setup the schema accepts also passes the Home box's own configuration check; its preview then checks the equipment
+and people. The schema is stricter than that check in three ways only: no id shared across kinds, these fixed values,
+and the size bound.
+
+## Preview, save and undo
+
+1. `alarm.setup` answers the saved setup, its `revision` and `digest`, how it runs, when it was saved, and what an undo
+   would do (`previous` or `none`).
+2. `alarm.setup.preview` takes a draft (`from: 'draft'`) or an undo (`from: 'undo'`) at the revision seen. Home reviews
+   it as a save will and answers:
+   - the problems, each by path (`zones[3].input`) and fixed code (`ALARM_SETUP_ISSUES`), never text;
+   - notes that don't stand in the way (a sensor with no reading yet);
+   - the outputs the alarm would own and those it would free;
+   - each person's grants gained and lost (`alarmGrantChanges`);
+   - what a save clears (latches, lockouts, transfer evidence) and the partitions to disarm first;
+   - when nothing stands in the way, a single-use `confirm` token for that owner, that change and that revision, for
+     five minutes.
+3. `alarm.setup.save` names the token and the revision. Home reviews again and saves only when nothing differs. A save
+   is always `off`. A new setup, a restore and a removal are one save each, and nothing physical is replayed.
+
+Home keeps the setup saved before the last one, once. After an undo there is nothing to undo.
+
+| Refusal | Preview | Save | Meaning |
+|---|---|---|---|
+| `route` | yes | yes | Not on the home network or the box's own Link. |
+| `stale` | yes | yes | The setup changed since `revision`. |
+| `nothing_to_undo` | yes | no | Nothing to go back to. |
+| `expired` | no | yes | The token is older than five minutes. |
+| `unknown_confirm` | no | yes | The token is used, another owner's or unknown. |
+| `changed` | no | yes | Home's review now differs from the preview. |
+| `disarm_first` | no | yes | A partition is armed. |
+| `not_saved`, `fenced`, `busy` | no | yes | It couldn't write it, another Core runs the alarm, or too much at once. |
+
+In every case nothing changed, and the owner previews again.
+
+## Rehearsal
+
+`alarm.operation` switches the saved setup between `off` and `shadow`, naming the revision and digest seen. In shadow
+the alarm computes and records what it would do (arming, delays, triggers, latches, the walk test) and withholds every
+siren, lock, gate and alert. Refusals: `route`, `stale`, `no_setup`, `disarm_first` (switching off while armed),
+`not_saved`, `fenced` and `busy`.
+
+2.34 has no way to drive equipment: no `live` operation, no call that records transfer evidence, no output connected.
+
+## Older apps
+
+- Below 2.34 the eleven calls are `unknown_call`, and `alarmView` answers `older`: an app shows nothing of the alarm.
+- From 2.34 an app shows the status and the person's own requests, and the setup only to the owner on the home network
+  or the box's own Link.

@@ -17,6 +17,7 @@ import {
   LINK_EXAMPLES as LINK_1,
   RECOVERY_CODE,
 } from '../examples.js';
+import { ALARM_CALL_EXAMPLES, ALARM_REFUSED } from './alarm-examples.js';
 import { APP_SENSOR_CALL_EXAMPLES, APP_SENSOR_REFUSED } from './app-sensors-examples.js';
 import type { HomeCallName } from './calls.js';
 import { CAMERA_CALL_EXAMPLES, CAMERAS_REFUSED } from './cameras-examples.js';
@@ -70,6 +71,18 @@ import { VOICE_CALL_EXAMPLES, VOICE_REFUSED } from './voice-examples.js';
 import { WORKFLOW_CALL_EXAMPLES, WORKFLOWS_REFUSED } from './workflows-examples.js';
 
 export { HA_SUMMARY_EXAMPLE, RECOVERY_CODE, WIDGET_EXAMPLES } from '../examples.js';
+export {
+  ALARM_CALL_EXAMPLES,
+  ALARM_CONFIRM,
+  ALARM_DIGESTS,
+  ALARM_PEOPLE,
+  ALARM_REFUSED,
+  HERON_BASE,
+  HERON_FEMKE_STATUS,
+  HERON_LIEKE_STATUS,
+  HERON_NEXT_SETUP,
+  HERON_SETUP,
+} from './alarm-examples.js';
 export {
   APP_SENSOR_CALL_EXAMPLES,
   APP_SENSOR_EXAMPLES,
@@ -778,6 +791,7 @@ export const CALL_EXAMPLES = {
   ...CAMERA_CALL_EXAMPLES,
   ...LIGHTING_CALL_EXAMPLES,
   ...WORKFLOW_CALL_EXAMPLES,
+  ...ALARM_CALL_EXAMPLES,
   'migration.clearImport': {
     input: {},
     output: {
@@ -1370,6 +1384,7 @@ export const REFUSED = [
   ...CAMERAS_REFUSED,
   ...LIGHTING_REFUSED,
   ...WORKFLOWS_REFUSED,
+  ...ALARM_REFUSED,
 ] as const satisfies readonly { call: HomeCallName; input: unknown; why: string }[];
 
 /** 1.x's link `hello`, `ask` from a person and pairing start, which a 2.x side refuses. */

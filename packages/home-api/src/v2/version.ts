@@ -167,5 +167,16 @@ export {
  * (`workflows.grants`) and settles or cancels a charger's payment requests outside Home (`workflows.payments`). Admins
  * override, hold, queue and clear as the workflows allow; anyone stops watering (`workflows.control`). Effects are
  * simulated: no call or field can release live effects or move money.
+ *
+ * 2.34 is the local alarm and its locks and gates, disconnected (`alarm.ts`, `alarm-setup.ts`, `alarm-model.ts`).
+ * Everyone reads the alarm by role (`alarm`): each partition's phase, what keeps it from arming, latched incidents
+ * without who acknowledged them, their own grants and what needs doing; the owner alone also what stands between it and
+ * driving equipment. A person arms, disarms (with bypass), acknowledges and resets (an owner or admin), releases a lock
+ * or gate and secures one, each only by their own explicit grant in the setup and at the revision seen
+ * (`alarm.arm`, `alarm.disarm`, `alarm.acknowledge`, `alarm.reset`, `alarm.access.release`, `alarm.access.secure`).
+ * The owner previews a typed setup or an undo against the box's equipment and people, saves it off with a five-minute
+ * single-use token, and switches it between off and shadow (`alarm.setup`, `alarm.setup.preview`, `alarm.setup.save`,
+ * `alarm.operation`), on the home network or the box's own Link. Outputs stay disconnected: no siren sounds and no lock
+ * or gate moves. No screen, assistant, alert answer or the box's root socket operates or sets it up.
  */
-export const HOME_API: HomeApiVersion = { major: 2, minor: 33 };
+export const HOME_API: HomeApiVersion = { major: 2, minor: 34 };
