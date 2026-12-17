@@ -1,15 +1,19 @@
 /**
  * Live view of a camera on Home (Home API 2.40), drawn by the cameras harness (`/visual/homeCameras.html`, area `live`:
  * Hearth Court, an invented home, over the made-up Home box's live view, whose frames are invented drawings) in light
- * and dark, English and Dutch, at 390 (a phone) and 1440 (a desktop), and at twice the text size: Live view beside
- * Snapshot on Gate bell, the live sheet drawing frames, stopped and watched again in the other quality, a hidden tab,
- * the made-up Home box's faults, through a Whombat, and the owner's form saying what a grant of live view gives.
+ * and dark, English and Dutch, at 390 (a phone) and 1440 (a desktop), and at twice the text size at 390 and 320: Live
+ * view with Snapshot under Gate bell's words, the live sheet drawing frames, stopped and watched again in the other
+ * quality, a hidden tab, the made-up Home box's faults, through a Whombat, and the owner's form saying what a grant of
+ * live view gives.
  *
  * There are no baselines: these check what a picture can't promise by itself. Nothing is wider than the screen, no
  * control's words spill out of it, every control is a 44px target on a phone, text keeps WCAG AA contrast in both
- * themes and grows with the reader's text size, frames are drawn on a canvas from memory (never an image, a link or an
- * address of any kind) and keep coming, focus goes to the sheet's title and back to the button that opened it, and the
- * frame is gone the moment the view stops. Every state is also saved to `tmp/visual/home-camera-live/` to look at.
+ * themes and grows with the reader's text size (the quality choices' controls too, beside their words), frames are
+ * drawn on a canvas from memory (never an image, a link or an address of any kind) and keep coming, focus goes to the
+ * sheet's title and back to the button that opened it, and the frame is gone the moment the view stops. Stop, the
+ * view's privacy control, and Close stay in sight and uncovered wherever the sheet is scrolled, while all of the sheet
+ * can still be scrolled to above them, and a view that stopped is said as a warning. Every state is also saved to
+ * `tmp/visual/home-camera-live/` to look at.
  */
 import type { Locator, Page } from '@playwright/test';
 import { fillWords } from '@whombat/client/home-box-app';
@@ -32,6 +36,8 @@ import { expectTextGrows } from './support/largeText';
 const shot = shotsIn('home-camera-live');
 const LIVE = '[data-household-sheet="camera-live"]';
 const CANVAS = '[data-camera-live-canvas]';
+const STOPPED = '[data-household-notice="camera-live-stopped"]';
+const GATE_ROW = `${CARD} [data-household-row="camera:yard/gate-bell"]`;
 
 const watchButton = (page: Page, lang: Lang, name = 'Gate bell') =>
   page.getByRole('button', { name: fillWords(wordsOf(lang).live.watchOf, { name }), exact: true });
@@ -66,6 +72,153 @@ async function expectNoAddress(page: Page, where: string) {
     .not.toMatch(/blob:|data:image\/jpeg|lv_[A-Za-z0-9_-]{22}/);
 }
 
+/** Waits two frames, so what scrolled has drawn where it now sits. */
+const drawnFrames = (page: Page) =>
+  page.evaluate(
+    () => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))),
+  );
+
+/**
+ * The sheet's buttons stay pinned in sight at its foot: each of `buttons` (Stop, or Watch again once stopped, and Close)
+ * inside the sheet and the screen with nothing over it, scrolled to the top and to the end; and scrolled to the end,
+ * the privacy line shows whole above them, so all of the sheet can be reached.
+ */
+async function expectButtonsPinned(page: Page, sheet: Locator, buttons: readonly string[], where: string) {
+  for (const to of ['top', 'end'] as const) {
+    await sheet.evaluate((el, to) => {
+      el.scrollTop = to === 'top' ? 0 : el.scrollHeight;
+    }, to);
+    await drawnFrames(page);
+    const at = await sheet.evaluate((el, buttons) => {
+      const box = el.getBoundingClientRect();
+      const found = [...el.querySelectorAll('button')].filter((b) =>
+        buttons.includes((b.textContent ?? '').trim()),
+      );
+      const hidden = buttons.filter((name) => {
+        const b = found.find((f) => (f.textContent ?? '').trim() === name);
+        if (!b) return true;
+        const r = b.getBoundingClientRect();
+        const over = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+        return (
+          r.top < box.top - 0.5 ||
+          r.bottom > box.bottom + 0.5 ||
+          r.bottom > window.innerHeight + 0.5 ||
+          !over ||
+          !b.contains(over)
+        );
+      });
+      const bar = found[0]?.parentElement?.getBoundingClientRect();
+      const words = el.querySelector('[data-camera-live-private]')?.getBoundingClientRect();
+      return {
+        hidden,
+        privacy: words && bar ? { top: words.top, bottom: words.bottom, bar: bar.top, sheet: box.top } : null,
+      };
+    }, buttons);
+    expect
+      .soft(at.hidden, `${where}, scrolled to the ${to}: the sheet's buttons in sight, uncovered`)
+      .toEqual([]);
+    if (to === 'end') {
+      expect.soft(at.privacy, `${where}: the privacy line is there`).not.toBeNull();
+      if (at.privacy) {
+        expect
+          .soft(at.privacy.bottom, `${where}, scrolled to the end: the privacy line ends above the buttons`)
+          .toBeLessThanOrEqual(at.privacy.bar + 0.5);
+        expect
+          .soft(at.privacy.top, `${where}, scrolled to the end: the privacy line starts in the sheet`)
+          .toBeGreaterThanOrEqual(at.privacy.sheet - 0.5);
+      }
+    }
+  }
+  await sheet.evaluate((el) => {
+    el.scrollTop = 0;
+  });
+}
+
+/** The keyboard's next stop after the sheet's title, a quality choice, scrolls clear of the pinned buttons. */
+async function expectFocusClear(page: Page, sheet: Locator, where: string) {
+  await sheet.locator('h2').focus();
+  await page.keyboard.press('Tab');
+  const radio = sheet.getByRole('radio', { checked: true });
+  await expect(radio).toBeFocused();
+  await drawnFrames(page);
+  const at = await radio.evaluate((input) => {
+    const label = (input.closest('label') ?? input).getBoundingClientRect();
+    const sheet = input.closest('[data-household-sheet]');
+    const bar = sheet?.querySelector('[data-camera-live-body]')?.nextElementSibling?.getBoundingClientRect();
+    return {
+      top: label.top,
+      bottom: label.bottom,
+      sheet: sheet?.getBoundingClientRect().top ?? 0,
+      bar: bar?.top ?? 0,
+    };
+  });
+  expect
+    .soft(at.bottom, `${where}: the focused choice ends above the pinned buttons`)
+    .toBeLessThanOrEqual(at.bar + 0.5);
+  expect
+    .soft(at.top, `${where}: the focused choice starts in the sheet`)
+    .toBeGreaterThanOrEqual(at.sheet - 0.5);
+}
+
+/** A quality choice's control: its size, and where its middle sits against the middle of its words' first line. */
+const choiceControl = (sheet: Locator) =>
+  sheet
+    .getByRole('radio')
+    .first()
+    .evaluate((input) => {
+      const r = input.getBoundingClientRect();
+      const words = [...(input.closest('label')?.childNodes ?? [])].find(
+        (n) => n.nodeType === Node.TEXT_NODE && (n.textContent ?? '').trim(),
+      );
+      const range = document.createRange();
+      if (words) range.selectNodeContents(words);
+      const line = words ? range.getClientRects()[0] : undefined;
+      return {
+        size: r.width,
+        off: line ? Math.abs(r.top + r.height / 2 - (line.top + line.height / 2)) : Number.POSITIVE_INFINITY,
+        line: line?.height ?? 0,
+      };
+    });
+
+/** Gate bell's Live view and Snapshot sit under its words, which keep the card's width instead of a narrow column. */
+async function expectButtonsUnderWords(page: Page, where: string) {
+  const at = await page.locator(GATE_ROW).evaluate((row) => {
+    const words = row.querySelector('strong')?.parentElement?.getBoundingClientRect();
+    const ends = row.querySelector('[data-camera-row-ends]')?.getBoundingClientRect();
+    return words && ends
+      ? { words: words.bottom, ends: ends.top, wide: words.width / row.clientWidth }
+      : null;
+  });
+  expect(at, `${where}: Gate bell's words and buttons`).not.toBeNull();
+  if (!at) return;
+  expect
+    .soft(at.ends, `${where}: Gate bell's buttons under its words`)
+    .toBeGreaterThanOrEqual(at.words - 0.5);
+  expect.soft(at.wide, `${where}: Gate bell's words keep most of the card's width`).toBeGreaterThan(0.6);
+}
+
+/** A stopped view's notice is a warning, as on the phone: its edge the warning's colour, its picture the warning's. */
+async function expectWarning(notice: Locator, where: string) {
+  const tone = await notice.evaluate((el) => {
+    const probe = document.createElement('span');
+    el.parentElement?.append(probe);
+    probe.style.color = 'var(--warn)';
+    const warn = getComputedStyle(probe).color;
+    probe.style.color = 'var(--warn-text)';
+    const warnText = getComputedStyle(probe).color;
+    probe.remove();
+    const icon = el.querySelector('svg');
+    return {
+      edge: getComputedStyle(el).borderTopColor,
+      icon: icon ? getComputedStyle(icon).color : '',
+      warn,
+      warnText,
+    };
+  });
+  expect.soft(tone.edge, `${where}: the notice's edge is the warning's colour`).toBe(tone.warn);
+  expect.soft(tone.icon, `${where}: the notice's picture is the warning's colour`).toBe(tone.warnText);
+}
+
 async function setTabHidden(page: Page, hidden: boolean) {
   await page.evaluate((hidden) => {
     Object.defineProperty(document, 'visibilityState', {
@@ -90,6 +243,7 @@ for (const theme of THEMES) {
         await expect(watchButton(page, lang, 'Back garden')).toHaveCount(0);
         await expect(page.locator('[data-household-notice="cameras-stream"]')).toHaveCount(0);
         expectClean(await inspect(page, CARD, phone), where);
+        await expectButtonsUnderWords(page, where);
         await shot(page, `card-${width}-${theme}-${lang}`);
 
         await watch.click();
@@ -113,9 +267,8 @@ for (const theme of THEMES) {
         // Stop: the frame goes at once and the sheet says so; Watch again opens the other quality.
         await sheet.getByRole('button', { name: w.live.stop, exact: true }).click();
         await expect(sheet.locator(CANVAS)).toHaveCount(0);
-        await expect(sheet.locator('[data-household-notice="camera-live-stopped"]')).toHaveText(
-          w.live.stopped.closed,
-        );
+        await expect(sheet.locator(STOPPED)).toHaveText(w.live.stopped.closed);
+        await expectWarning(sheet.locator(STOPPED), `${where}, stopped`);
         await settle(page, 150);
         expectClean(await inspect(page, LIVE, phone), `${where}, stopped`);
         await shot(page, `stopped-${width}-${theme}-${lang}`);
@@ -136,14 +289,23 @@ for (const theme of THEMES) {
   }
 }
 
-test('at twice the text size live view grows and still fits on a phone', async ({ page }) => {
+test('at twice the text size live view grows, keeps Stop in sight and still fits on a phone', async ({
+  page,
+}) => {
   const w = wordsOf('nl');
-  for (const theme of THEMES) {
-    await openHarness(page, 'live', theme, 'nl', 390);
+  for (const [width, theme] of [
+    [390, 'light'],
+    [390, 'dark'],
+    [320, 'dark'],
+    [320, 'light'],
+  ] as const) {
+    const where = `live view, large text, ${width}, ${theme}`;
+    await openHarness(page, 'live', theme, 'nl', width);
     await watchButton(page, 'nl').click();
     const sheet = page.locator(LIVE);
     await frameDrawn(sheet);
     await expect(sheet.locator('[data-camera-live-status]')).toHaveText(withTime(w.live.on));
+    const control = await choiceControl(sheet);
     await expectTextGrows(
       page,
       {
@@ -152,18 +314,45 @@ test('at twice the text size live view grows and still fits on a phone', async (
         time: `${LIVE} figcaption`,
         quality: `${LIVE} legend`,
         'quality choice': `${LIVE} label`,
-        'Live view': `${CARD} [data-household-row="camera:yard/gate-bell"] button`,
+        'quality control': `${LIVE} input[type="radio"]`,
+        privacy: `${LIVE} [data-camera-live-private]`,
+        Stop: `${LIVE} button`,
+        'Live view': `${GATE_ROW} button`,
       },
-      `live view, large text, ${theme}`,
+      where,
     );
     await frameDrawn(sheet);
     await settle(page, 150);
-    expectClean(await inspect(page, LIVE, true), `live view, large text, ${theme}`);
-    await shot(page, `live-large-${theme}`);
+    // The quality choices' controls grow with their words and stay beside their first line.
+    const grown = await choiceControl(sheet);
+    expect
+      .soft(grown.size, `${where}: the quality control grows with the text`)
+      .toBeGreaterThanOrEqual(control.size * 1.9);
+    expect
+      .soft(grown.off, `${where}: the quality control sits by its words' first line`)
+      .toBeLessThanOrEqual(grown.line * 0.2);
+    expectClean(await inspect(page, LIVE, true), where);
+    await expectButtonsPinned(page, sheet, [w.live.stop, w.live.close], where);
+    await expectFocusClear(page, sheet, where);
+    await sheet.evaluate((el) => {
+      el.scrollTop = 0;
+    });
+    await settle(page, 150);
+    await shot(page, `live-large-${width}-${theme}`);
+
+    // Stopped at this size: the warning shows, and Watch again and Close stay in sight.
+    await sheet.getByRole('button', { name: w.live.stop, exact: true }).click();
+    await expect(sheet.locator(STOPPED)).toHaveText(w.live.stopped.closed);
+    await expectWarning(sheet.locator(STOPPED), `${where}, stopped`);
+    await expectButtonsPinned(page, sheet, [w.live.again, w.live.close], `${where}, stopped`);
+    expectClean(await inspect(page, LIVE, true), `${where}, stopped`);
+    await shot(page, `stopped-large-${width}-${theme}`);
+
     await page.keyboard.press('Escape');
     await expect(sheet).toHaveCount(0);
-    expectClean(await inspect(page, CARD, true), `cameras with Live view, large text, ${theme}`);
-    await shot(page, `card-large-${theme}`);
+    expectClean(await inspect(page, CARD, true), `cameras with Live view, large text, ${width}, ${theme}`);
+    await expectButtonsUnderWords(page, `cameras, large text, ${width}, ${theme}`);
+    await shot(page, `card-large-${width}-${theme}`);
   }
 });
 
@@ -176,9 +365,7 @@ test('a hidden tab stops live view and says so; only Watch again opens it again'
     await frameDrawn(sheet);
     await setTabHidden(page, true);
     await expect(sheet.locator(CANVAS)).toHaveCount(0);
-    await expect(sheet.locator('[data-household-notice="camera-live-stopped"]')).toHaveText(
-      w.live.stopped.hidden,
-    );
+    await expect(sheet.locator(STOPPED)).toHaveText(w.live.stopped.hidden);
     await expect(sheet.getByRole('button', { name: w.live.again, exact: true })).toBeDisabled();
     await setTabHidden(page, false);
     await settle(page, 1000);
@@ -201,13 +388,37 @@ test('the made-up Home box’s faults never show a frame and each says why', asy
     await openHarness(page, 'live', theme, 'en', 390, false, fault);
     await watchButton(page, 'en').click();
     const sheet = page.locator(LIVE);
-    await expect(sheet.locator('[data-household-notice="camera-live-stopped"]')).toHaveText(says, {
-      timeout: 20_000,
-    });
+    await expect(sheet.locator(STOPPED)).toHaveText(says, { timeout: 20_000 });
     await expect(sheet.locator(CANVAS)).toHaveCount(0);
+    await expectWarning(sheet.locator(STOPPED), `fault ${fault}, ${theme}`);
     await settle(page, 150);
     expectClean(await inspect(page, LIVE, true), `fault ${fault}, ${theme}`);
     await shot(page, `fault-${fault}-${theme}`);
+  }
+});
+
+test('on a 320px phone at twice the text size each fault is a warning, with Watch again in sight', async ({
+  page,
+}) => {
+  const w = wordsOf('nl');
+  const faults: [string, string, Theme][] = [
+    ['spoil', w.live.stopped.spoiled, 'dark'],
+    ['busy', w.live.stopped.busy, 'light'],
+    ['disconnect', w.live.stopped.not_live, 'dark'],
+    ['stall', w.live.stopped.timeout, 'light'],
+  ];
+  for (const [fault, says, theme] of faults) {
+    const where = `fault ${fault}, large text, 320, ${theme}`;
+    await openHarness(page, 'live', theme, 'nl', 320, true, fault);
+    await watchButton(page, 'nl').click();
+    const sheet = page.locator(LIVE);
+    await expect(sheet.locator(STOPPED)).toHaveText(says, { timeout: 20_000 });
+    await expect(sheet.locator(CANVAS)).toHaveCount(0);
+    await expectWarning(sheet.locator(STOPPED), where);
+    await settle(page, 150);
+    expectClean(await inspect(page, LIVE, true), where);
+    await expectButtonsPinned(page, sheet, [w.live.again, w.live.close], where);
+    await shot(page, `fault-${fault}-large-320-${theme}`);
   }
 });
 

@@ -72,12 +72,16 @@
   border-top: 1px solid var(--line);
 }
 
-/* Sized by the text, so larger text keeps each control as big as its words and beside their first line. */
+/*
+ * Sized by the text, so larger text keeps each control as big as its words and beside their first line: a form control
+ * has a text size of its own, so it takes its label's first.
+ */
 .option input {
   flex: none;
   width: 1.2em;
   height: 1.2em;
   margin: 0.125em 0 0;
+  font-size: inherit;
   accent-color: var(--brand);
 }
 
@@ -103,6 +107,14 @@
   margin: 4px 0 10px;
   color: var(--warn-text);
   font-size: 0.903rem;
+}
+
+/*
+ * The cameras card measures itself: beside another card on a wide page it is as narrow as a phone, and its rows lay out
+ * by the card's width, not the page's.
+ */
+.card {
+  container: camera-card / inline-size;
 }
 
 /* A camera row's Live view and Snapshot: side by side after its words, under them on a narrow card. */
@@ -142,6 +154,54 @@
   color: var(--mut);
   font-size: 0.903rem;
   font-variant-numeric: tabular-nums;
+}
+
+/*
+ * Stop is live view's privacy control, so the sheet's buttons stay pinned at its foot, in sight at any text size, while
+ * what is above them scrolls under them; scrolled to its end, the sheet shows all of it above the buttons. A pinned box
+ * stops at its scroller's padding, so the bar reaches down over the sheet's own bottom padding (`--live-foot`, as
+ * Household.module.css .sheet sets it) and nothing scrolls by below the buttons. Only this sheet: its body is followed
+ * by the sheet's buttons.
+ */
+.liveBody + * {
+  --live-foot: 26px;
+  position: sticky;
+  bottom: calc(-1 * var(--live-foot));
+  z-index: 1;
+  margin-bottom: calc(-1 * var(--live-foot));
+  padding-bottom: var(--live-foot);
+  background: var(--sf);
+}
+
+/* A control the keyboard reaches scrolls clear of the pinned buttons, which grow with the text. */
+.liveBody input {
+  scroll-margin-bottom: 8rem;
+}
+
+/* A view that stopped is said as a warning, as the phone app says it. */
+.liveBody [data-household-notice] {
+  border-color: var(--warn);
+}
+
+.liveBody [data-household-notice] > svg {
+  color: var(--warn-text);
+}
+
+@media (max-width: 760px) {
+  .liveBody + * {
+    --live-foot: max(24px, env(safe-area-inset-bottom));
+  }
+}
+
+/* A card narrower than the words and both buttons side by side (as a desktop's two columns): the buttons go under. */
+@container camera-card (max-width: 38em) {
+  [data-household-row]:has(> .ends) {
+    flex-wrap: wrap;
+  }
+
+  .ends {
+    flex-basis: 100%;
+  }
 }
 
 @container household (max-width: 520px) {

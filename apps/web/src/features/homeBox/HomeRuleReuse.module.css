@@ -125,15 +125,24 @@
   font-weight: 600;
 }
 
-/* The saved or undone line takes the focus, so a screen reader hears it first: a ring only from the keyboard. */
+/*
+ * The saved or undone line takes the focus, so a screen reader hears it first: a ring only from the keyboard. The ring
+ * hugs the line inside the card and clear of the subtitle above it; the margins and padding together keep the words
+ * where the panel's other lines start.
+ */
+.outcome {
+  margin: 6px 10px 0;
+  padding: 8px 10px 4px;
+  border-radius: 6px;
+}
+
 .outcome:focus {
   outline: none;
 }
 
 .outcome:focus-visible {
   outline: 2px solid var(--brand);
-  outline-offset: 2px;
-  border-radius: 4px;
+  outline-offset: 0;
 }
 
 /* Words for a screen reader alone. */

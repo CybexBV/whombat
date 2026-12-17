@@ -150,6 +150,46 @@ async function shown(target: Locator, where: string) {
   expect(at.bottom, `${where} ends above the foot of the screen`).toBeLessThanOrEqual(at.foot + 0.5);
 }
 
+/**
+ * `target`'s focus ring, as the browser draws it, shows and lies whole inside its card (`section`), clear of what comes
+ * before it there.
+ */
+async function ringInside(target: Locator, where: string) {
+  const at = await target.evaluate((el) => {
+    const cs = getComputedStyle(el);
+    const out = Number.parseFloat(cs.outlineOffset) + Number.parseFloat(cs.outlineWidth);
+    const r = el.getBoundingClientRect();
+    const card = el.closest('section');
+    const c = card?.getBoundingClientRect();
+    const edge = card ? getComputedStyle(card) : null;
+    const before = el.previousElementSibling?.getBoundingClientRect();
+    return {
+      shows: cs.outlineStyle !== 'none' && Number.parseFloat(cs.outlineWidth) > 0,
+      ring: { top: r.top - out, left: r.left - out, right: r.right + out },
+      card:
+        c && edge
+          ? {
+              left: c.left + Number.parseFloat(edge.borderLeftWidth),
+              right: c.right - Number.parseFloat(edge.borderRightWidth),
+            }
+          : null,
+      before: before?.bottom ?? null,
+    };
+  });
+  expect(at.shows, `${where}: its focus ring shows`).toBe(true);
+  expect(at.card, `${where} is in a card`).not.toBeNull();
+  if (at.card) {
+    expect(at.ring.left, `${where}: its ring starts inside the card`).toBeGreaterThanOrEqual(
+      at.card.left - 0.5,
+    );
+    expect(at.ring.right, `${where}: its ring ends inside the card`).toBeLessThanOrEqual(at.card.right + 0.5);
+  }
+  if (at.before !== null)
+    expect(at.ring.top, `${where}: its ring is clear of the line above`).toBeGreaterThanOrEqual(
+      at.before + 0.5,
+    );
+}
+
 /** A key pressed on a control as a keyboard does it: on the focus, not a pointer on the control's box. */
 async function keys(page: Page, target: Locator, key: string) {
   await target.focus();
@@ -576,6 +616,7 @@ for (const v of VARIANTS) {
       await expect(reuse).toHaveAttribute('data-home-rule-reuse', 'saved', { timeout: 20_000 });
       // What the copy did is the first thing heard: the focus is on it.
       await expect(reuse.locator('[data-home-rule-reuse-saved]')).toBeFocused();
+      await ringInside(reuse.locator('[data-home-rule-reuse-saved]'), 'the copy’s saved line');
       await expect(reuse.locator('[data-home-rule-reuse-check="confirmed"]')).toBeVisible({
         timeout: 20_000,
       });

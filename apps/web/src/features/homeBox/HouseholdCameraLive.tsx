@@ -4,6 +4,7 @@
  * frame is drawn on a canvas from memory alone: no address of any kind, nothing to save, drag, copy or put in history,
  * and the last frame is wiped the moment the view stops. The view stops when the person stops it or closes the sheet,
  * the tab is hidden or left, the session changes, their access ends, or its time is up; it never opens again by itself.
+ * Stop is the view's privacy control, so the sheet's buttons stay pinned in sight below what scrolls, at any text size.
  */
 import type { HomeViewOptions } from '@whombat/client/home-box';
 import {
@@ -174,47 +175,52 @@ export function HouseholdCameraLiveSheet({
         </>
       }
     >
-      <p className={c.status} role="status" aria-atomic="true" data-camera-live-status="">
-        {status}
-      </p>
-      {watching ? (
-        <figure className={c.live} data-camera-live="">
-          <div className={c.liveFrame}>
-            {frame && open ? (
-              <FrameCanvas frame={frame} label={fillWords(w.live.alt, { name: open.name })} />
+      {/* What scrolls: the sheet's buttons come right after it, pinned at its foot (HouseholdCameras.module.css). */}
+      <div className={c.liveBody} data-camera-live-body="">
+        <p className={c.status} role="status" aria-atomic="true" data-camera-live-status="">
+          {status}
+        </p>
+        {watching ? (
+          <figure className={c.live} data-camera-live="">
+            <div className={c.liveFrame}>
+              {frame && open ? (
+                <FrameCanvas frame={frame} label={fillWords(w.live.alt, { name: open.name })} />
+              ) : null}
+            </div>
+            {frame ? (
+              <figcaption className={c.liveTime}>
+                {fillWords(w.live.frameAt, { time: homeCameraLiveTime(frame.taken, o) })}
+              </figcaption>
             ) : null}
-          </div>
-          {frame ? (
-            <figcaption className={c.liveTime}>
-              {fillWords(w.live.frameAt, { time: homeCameraLiveTime(frame.taken, o) })}
-            </figcaption>
-          ) : null}
-        </figure>
-      ) : null}
-      {problem ? (
-        <Notice icon={CircleAlert} role="alert" data={`camera-live-${mine ? state.status : 'idle'}`}>
-          {problem}
-        </Notice>
-      ) : null}
-      {open && open.qualities.length > 1 ? (
-        <fieldset className={c.qualities} aria-labelledby={legend}>
-          <legend id={legend} className={c.legend}>
-            {w.live.quality}
-          </legend>
-          {open.qualities.map((q) => (
-            <label key={q} className={c.option}>
-              <input
-                type="radio"
-                name={`${legend}-quality`}
-                checked={quality === q}
-                onChange={() => onQuality(q)}
-              />
-              {w.live[q]}
-            </label>
-          ))}
-        </fieldset>
-      ) : null}
-      <p className={c.private}>{w.live.private}</p>
+          </figure>
+        ) : null}
+        {problem ? (
+          <Notice icon={CircleAlert} role="alert" data={`camera-live-${mine ? state.status : 'idle'}`}>
+            {problem}
+          </Notice>
+        ) : null}
+        {open && open.qualities.length > 1 ? (
+          <fieldset className={c.qualities} aria-labelledby={legend}>
+            <legend id={legend} className={c.legend}>
+              {w.live.quality}
+            </legend>
+            {open.qualities.map((q) => (
+              <label key={q} className={c.option}>
+                <input
+                  type="radio"
+                  name={`${legend}-quality`}
+                  checked={quality === q}
+                  onChange={() => onQuality(q)}
+                />
+                {w.live[q]}
+              </label>
+            ))}
+          </fieldset>
+        ) : null}
+        <p className={c.private} data-camera-live-private="">
+          {w.live.private}
+        </p>
+      </div>
     </Sheet>
   );
 }

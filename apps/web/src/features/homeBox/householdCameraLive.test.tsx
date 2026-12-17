@@ -137,6 +137,11 @@ describe('live view on the web', () => {
     watch.focus();
     fireEvent.click(watch);
     const dialog = await screen.findByRole('dialog');
+    // What scrolls comes first and the sheet's buttons last, right after it, so Stop can stay pinned in sight.
+    const body = dialog.querySelector('[data-camera-live-body]');
+    expect(body?.parentElement).toBe(dialog);
+    expect(body?.nextElementSibling).toBe(dialog.lastElementChild);
+    within(dialog.lastElementChild as HTMLElement).getByRole('button', { name: W.live.stop });
     const canvas = await drawing(dialog);
     expect(canvas.tagName).toBe('CANVAS');
     await waitFor(() => expect(Number(canvas.getAttribute('data-camera-frame'))).toBeGreaterThan(2));
@@ -201,7 +206,11 @@ describe('live view on the web', () => {
     show(<HouseholdCameras place={placeOf(home.app)} o={O} />);
     fireEvent.click(await watchButton());
     const dialog = await screen.findByRole('dialog');
-    await within(dialog).findByText(W.live.stopped.spoiled);
+    const said = await within(dialog).findByText(W.live.stopped.spoiled);
+    // Said where the sheet's warning tone reaches it.
+    expect(
+      said.closest('[data-camera-live-body] [data-household-notice="camera-live-stopped"]'),
+    ).not.toBeNull();
     expect(within(dialog).queryByRole('img')).toBeNull();
     expect(drawn.frames).toBe(0);
   });

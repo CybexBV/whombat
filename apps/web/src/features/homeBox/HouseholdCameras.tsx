@@ -195,7 +195,7 @@ export function HouseholdCameras({ place, o }: { place: HomeCamerasPlace; o: Hom
   const stream = homeCameraStreamNotice(views, access, o);
   return (
     <>
-      <Card title={w.title} data="cameras">
+      <Card title={w.title} data="cameras" className={c.card}>
         {!access.connected ? (
           <Notice icon={WifiOff} role="status" data="cameras-offline">
             {w.offline}
@@ -277,11 +277,11 @@ export function HouseholdCameras({ place, o }: { place: HomeCamerasPlace; o: Hom
   );
 }
 
-/** What ends a camera's row: Live view and Snapshot side by side, or the one there is. */
+/** What ends a camera's row: Live view and Snapshot together, or the one there is. */
 function rowEnd(watch: ReactNode, snapshot: ReactNode): ReactNode {
   if (!watch) return snapshot ?? undefined;
   return (
-    <span className={c.ends}>
+    <span className={c.ends} data-camera-row-ends="">
       {watch}
       {snapshot}
     </span>
