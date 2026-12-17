@@ -16,6 +16,7 @@ import {
   RulesWorkshopInput,
   ruleEditRefusal,
   rulesHelpersRouteAllowed,
+  templateHoldEditRefusal,
   workshopRouteAllowed,
 } from '@whombat/home-api/v2';
 import type { FakeHomeBox } from '../homeBox/fake';
@@ -81,7 +82,10 @@ export function createDemoSetup(
         const requested = RulesWorkshopInput.parse(input);
         if (requested.action === 'template.save' && requested.template) {
           const stored = workshop.templates.get(requested.template);
-          const refusal = stored && ruleEditRefusal(stored.body, minor, HOME_API);
+          const refusal =
+            stored &&
+            (ruleEditRefusal(stored.body, minor, HOME_API) ??
+              templateHoldEditRefusal(stored, minor, HOME_API));
           if (refusal) return { ok: false, error: refusal };
         }
         return {

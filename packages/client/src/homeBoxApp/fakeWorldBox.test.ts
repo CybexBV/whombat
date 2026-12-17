@@ -7,6 +7,8 @@ import {
   type OperationReviewOf,
   type PeerIdString,
   PushSetupInput,
+  RulesLightingInput,
+  StepsBody,
 } from '@whombat/home-api/v2';
 import {
   APP_SENSOR_EXAMPLES,
@@ -16,7 +18,13 @@ import {
   RULES_HELPERS_EXAMPLES as helpers,
   INES_QUIET,
   LEDGER_EXAMPLES,
+  LIGHTING_EXAMPLES,
+  LIGHTING_REFS,
   MOTION_TEMPLATE,
+  NIGHT_LANDING_BODY,
+  NIGHT_LANDING_BODY_BEFORE_2_32,
+  NIGHT_LANDING_REPAIRED_BODY,
+  OCCUPANCY_TEMPLATE_HOLD,
   PUSH_EXAMPLES,
 } from '@whombat/home-api/v2/examples';
 import {
@@ -231,6 +239,9 @@ describe('the fake world’s Home box', () => {
     const people = await s.call('people', {});
     expect(people.people.map((p) => p.ways)).toEqual([null, null, null]);
     await expect(s.call('rules.operations', { view: 'gaps' })).rejects.toMatchObject({
+      error: { code: 'not_allowed', need: 'admin' },
+    });
+    await expect(s.call('rules.lighting', { action: 'options' })).rejects.toMatchObject({
       error: { code: 'not_allowed', need: 'admin' },
     });
     await expect(s.call('joins', {})).rejects.toMatchObject({ error: { code: 'not_allowed' } });
@@ -686,6 +697,106 @@ describe('operation reviews over a sealed Home session', () => {
     }
     return { box, app, s, review };
   }
+  it('keeps repair drafts private across sealed sessions, rechecks the digest and protects older apps', async () => {
+    const { box, app, s, review } = await connected();
+    const other = await generateIdentity();
+    const waiting = joinHomeBoxOverPipe({
+      pipe: letters(box),
+      appIdentity: other,
+      letters: FAKE_WORLD_HOME_LETTERS,
+      name: 'Robin',
+      joiner: { kind: 'phone', device: 'Workshop phone' },
+    });
+    await expect.poll(() => box.home().joins.length).toBe(1);
+    box.ownerAnswers('admin');
+    expect((await waiting).ok).toBe(true);
+    const admin = await session(box, other, 'whombat', 'phone');
+    const old = await session(box, app, 'home_network', 'browser', 31);
+    try {
+      const rule = LIGHTING_REFS.landing;
+      const routine = { action: 'routine', rule } as const;
+      const current = await admin.call('rules.lighting', routine);
+      if (current.status !== 'routine') throw Error(current.status);
+      expect(current.routine.problems).toMatchObject([{ why: 'stale' }]);
+      const input = RulesLightingInput.parse({
+        ...LIGHTING_EXAMPLES.repair.input,
+        seen: current.routine.digest,
+      });
+      const result = await admin.call('rules.lighting', input);
+      if (result.status !== 'repair') throw Error(result.status);
+      const { draft } = result.draft;
+      expect((await s.call('rule', { rule })).body).toEqual(NIGHT_LANDING_BODY);
+      const of = { of: 'draft', draft } as const;
+      expect(await s.call('rules.operations', { view: 'review', of })).toMatchObject({
+        status: 'refused',
+        why: 'not_found',
+      });
+      const checked = await admin.call('rules.operations', { view: 'review', of });
+      if (checked.status !== 'review') throw Error(checked.status);
+      const save = { draft, reviewed: checked.review.digest };
+      await expect(s.call('rules.save', save)).rejects.toMatchObject({ error: { code: 'not_found' } });
+      await expect(admin.call('rules.save', { draft })).rejects.toMatchObject({
+        error: { code: 'invalid_input' },
+      });
+      await expect(old.call('rules.lighting', routine)).rejects.toMatchObject({
+        error: { code: 'unknown_call' },
+      });
+      const legacy = await old.call('rule', { rule });
+      expect(legacy.body).toEqual(NIGHT_LANDING_BODY_BEFORE_2_32);
+      expect(legacy.editable).toBe(false);
+      await expect(
+        old.call('rules.draft', { rule, name: 'Landing', body: legacy.body, takesOver: [] }),
+      ).rejects.toMatchObject({ error: { code: 'unsupported_version' } });
+      const saved = await admin.call('rules.save', save);
+      expect(saved).toMatchObject({ on: true, rule, accepted: { named: true } });
+      expect(saved.body).toEqual(NIGHT_LANDING_REPAIRED_BODY);
+      expect(await s.call('rules.lighting', routine)).toMatchObject({
+        routine: { problems: [], hold: { seconds: 600 } },
+      });
+      expect(await admin.call('rules.lighting', input)).toMatchObject({ why: 'changed' });
+      expect((await review({ of: 'rule', rule })).held?.state).toBe('reviewed');
+    } finally {
+      await Promise.all([old.close(), admin.close(), s.close()]);
+    }
+  });
+
+  it('protects a household template and its reviewed hold when an older app reconnects', async () => {
+    const { box, app, s } = await connected();
+    const old = await session(box, app, 'home_network', 'phone', 31);
+    try {
+      const plain = {
+        action: 'template.save' as const,
+        name: 'Evening',
+        about: 'Evening',
+        body: StepsBody.parse(NIGHT_LANDING_BODY_BEFORE_2_32),
+        params: [],
+      };
+      const saved = await s.call('rules.workshop', { ...plain, hold: { ...OCCUPANCY_TEMPLATE_HOLD } });
+      if (saved.status !== 'saved' || saved.saved.what !== 'template') throw Error('save');
+      const { template } = saved.saved;
+      const read = await old.call('rules.workshop', { action: 'template', template });
+      expect(read.status === 'template' && read.template.hold).toBeUndefined();
+      await expect(old.call('rules.workshop', { ...plain, template, revision: 1 })).rejects.toMatchObject({
+        error: { code: 'unsupported_version' },
+      });
+      const input = { action: 'instantiate' as const, name: 'Landing', template, revision: 1, args: [] };
+      await expect(old.call('rules.workshop', { ...input, hold: 0 })).rejects.toMatchObject({
+        error: { code: 'invalid_input', paths: ['hold'] },
+      });
+      for (const client of [old, s]) {
+        const preview = await client.call('rules.workshop', client === s ? { ...input, hold: 0 } : input);
+        if (preview.status !== 'instance' || !preview.review) throw Error('instance');
+        expect(preview.hold).toBe(client === s ? null : undefined);
+        const done = await client.call('rules.workshop', { action: 'instance.save', review: preview.review });
+        if (done.status !== 'saved' || done.saved.what !== 'rule') throw Error('save');
+        expect(await s.call('rules.lighting', { action: 'routine', rule: done.saved.rule })).toMatchObject({
+          routine: { on: false, hold: client === s ? null : { seconds: 900, scope: 'device' } },
+        });
+      }
+    } finally {
+      await Promise.all([s.close(), old.close()]);
+    }
+  });
   it('lets an admin review a move over the relay without exposing its direction', async () => {
     const { box } = await start('shared');
     const app = await generateIdentity();
@@ -892,6 +1003,19 @@ describe('operation reviews over a sealed Home session', () => {
       );
     };
     await bringIn();
+    expect(await s.call('rules.lighting', { action: 'imports' })).toMatchObject({
+      imports: {
+        total: 3,
+        items: [
+          { outcome: 'joined', rule: LIGHTING_REFS.landingImported },
+          { outcome: 'routed' },
+          { outcome: 'stays' },
+        ],
+      },
+    });
+    expect(await s.call('rules.lighting', LIGHTING_EXAMPLES.compare.input)).toEqual(
+      LIGHTING_EXAMPLES.compare.output,
+    );
     const first = await s.call('rules.operations', { view: 'gaps', limit: 1 });
     if (first.status !== 'gaps' || !first.gaps?.next) throw new Error('missing gap page');
     const page = { view: 'gaps', page: first.gaps.next } as const;

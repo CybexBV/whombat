@@ -11,6 +11,7 @@ import {
   type HomeLiveMessage,
   instantiateTemplate,
   type Reading,
+  type ReviewedHold,
   type RuleBody,
   type RuleRun,
   RulesHelpersInput,
@@ -19,7 +20,8 @@ import {
   WORKSHOP_UNDO_MINUTES,
   type WorkshopTemplate,
 } from '@whombat/home-api/v2';
-import { MOTION_TEMPLATE, WORKSHOP_EXAMPLES } from '@whombat/home-api/v2/examples';
+import { MOTION_TEMPLATE, OCCUPANCY_TEMPLATE_HOLD, WORKSHOP_EXAMPLES } from '@whombat/home-api/v2/examples';
+import { optionIssue } from '../homeBox/fakeLighting';
 import { WINDOW_ALERT, windowDeliveries } from './fakeIncidents';
 import type { FakeHomeNotify } from './fakeNotify';
 import { createFakeWorkshopHelpers } from './workshopHelpersFake';
@@ -32,7 +34,7 @@ type Steps = Extract<RuleBody, { kind: 'steps' }>;
 export interface FakeWorkshopRules {
   get(rule: string): { name: string; on: boolean; body: RuleBody } | null;
   /** Makes a rule, switched off; answers its id. */
-  create(name: string, body: Steps): string;
+  create(name: string, body: Steps, hold?: ReviewedHold | null): string;
   remove(rule: string): void;
 }
 
@@ -93,9 +95,25 @@ export function createFakeWorkshop(options: FakeWorkshopOptions = {}) {
   const rules = options.rules ?? memoryRules();
   const by = options.by ?? 'Mara Okafor';
   const templates = new Map<string, WorkshopTemplate>([
-    [MOTION_TEMPLATE.template, structuredCloneJson(MOTION_TEMPLATE) as unknown as WorkshopTemplate],
+    [
+      MOTION_TEMPLATE.template,
+      structuredCloneJson({
+        ...MOTION_TEMPLATE,
+        hold: OCCUPANCY_TEMPLATE_HOLD,
+      }) as unknown as WorkshopTemplate,
+    ],
   ]);
-  const reviews = new Map<string, { template: string; name: string; body: Steps; expires: number }>();
+  const reviews = new Map<
+    string,
+    {
+      template: string;
+      name: string;
+      body: Steps;
+      expires: number;
+      person: string;
+      hold?: ReviewedHold | null;
+    }
+  >();
   const undos = new Map<string, { person: string; until: number; camera: boolean; undo: () => Output }>();
   let n = 0;
   const iso = (ms: number) => new Date(ms).toISOString();
@@ -222,6 +240,7 @@ export function createFakeWorkshop(options: FakeWorkshopOptions = {}) {
           origin: 'household',
           body: input.body,
           params: input.params,
+          hold: input.hold,
           revision: (old?.revision ?? 0) + 1,
           changed: { by, at: iso(now().getTime()) },
         };
@@ -257,7 +276,7 @@ export function createFakeWorkshop(options: FakeWorkshopOptions = {}) {
         const t = templates.get(input.template);
         if (!t) return refused('not_found');
         if (t.revision !== input.revision) return refused('conflict');
-        const made = instantiateTemplate(t, input.args);
+        const made = instantiateTemplate(t, input.args, input.hold);
         const unknown = input.args
           .filter((a) => {
             const v = a.value;
@@ -266,7 +285,16 @@ export function createFakeWorkshop(options: FakeWorkshopOptions = {}) {
             return value !== null && options.known && !options.known(value);
           })
           .map((a) => ({ param: a.param, why: 'not_found' as const }));
-        const problems = made.ok ? unknown : made.problems;
+        const problems: Extract<Output, { status: 'instance' }>['problems'] = made.ok
+          ? unknown
+          : made.problems;
+        if (
+          made.ok &&
+          [...made.body.do, ...(made.body.until?.do ?? [])].some(
+            (step) => step.do === 'set' && optionIssue(step),
+          )
+        )
+          problems.push({ param: null, why: 'not_controllable' });
         if (!made.ok || problems.length)
           return {
             status: 'instance',
@@ -282,11 +310,19 @@ export function createFakeWorkshop(options: FakeWorkshopOptions = {}) {
           };
         const review = `rv_workshop_${++n}`;
         const expires = now().getTime() + 10 * 60_000;
-        reviews.set(review, { template: t.template, name: input.name, body: made.body, expires });
+        reviews.set(review, {
+          template: t.template,
+          name: input.name,
+          body: made.body,
+          expires,
+          person,
+          hold: made.hold,
+        });
         const example = WORKSHOP_EXAMPLES.instantiate.output;
         const same = JSON.stringify(made.body) === JSON.stringify(example.body);
         return {
           status: 'instance',
+          hold: made.hold,
           template: t.template,
           name: input.name,
           body: made.body,
@@ -302,10 +338,10 @@ export function createFakeWorkshop(options: FakeWorkshopOptions = {}) {
       }
       case 'instance.save': {
         const r = reviews.get(input.review);
-        if (!r) return refused('not_found');
+        if (!r || r.person !== person) return refused('not_found');
         reviews.delete(input.review);
-        if (now().getTime() > r.expires) return refused('expired');
-        const rule = rules.create(r.name, r.body);
+        if (now().getTime() >= r.expires) return refused('expired');
+        const rule = rules.create(r.name, r.body, r.hold);
         return {
           status: 'saved',
           saved: { what: 'rule', rule, on: false },
@@ -315,16 +351,17 @@ export function createFakeWorkshop(options: FakeWorkshopOptions = {}) {
             if (it.on) return refused('rule_on');
             rules.remove(rule);
             return { status: 'undone', saved: { what: 'rule', rule, on: false } };
-          }),
+          }, person),
         };
       }
       case 'cancel':
+        if (reviews.get(input.review)?.person !== person) return refused('not_found');
         reviews.delete(input.review);
         return { status: 'cancelled' };
       case 'dry_run': {
         if (input.of.of === 'review') {
           const r = reviews.get(input.of.review);
-          return r
+          return r && r.person === person && r.expires > now().getTime()
             ? { status: 'dry_run', dryRun: dryRun(input.of, r.body, input.part, true) }
             : refused('expired');
         }

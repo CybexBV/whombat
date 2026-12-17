@@ -960,6 +960,9 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
         isCameraCall(call) ||
         call.startsWith('notify.') ||
         call.startsWith('presence') ||
+        call === 'rules.lighting' ||
+        call === 'rules.save' ||
+        call === 'rules.operations' ||
         call === 'rules.workshop'
       ) {
         const read = readCall('home_box', call, input, reportedApi.minor, reportedApi.minor);
@@ -1169,6 +1172,7 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
         return sorted.ok ? (sorted.output as HomeCallOutput<N>) : refuse(sorted.error);
       }
       const ruled = rules.answer(call, (parsed.data ?? {}) as Record<string, unknown>, {
+        person: youPerson,
         role: role(),
         name: you().name,
       });

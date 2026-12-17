@@ -23,6 +23,7 @@ import {
   type SceneRow,
 } from '@whombat/home-api/v2';
 import { OPERATION_GAPS } from '@whombat/home-api/v2/examples';
+import { optionIssue } from './fakeLighting';
 
 const digest = (text: string) => sha256Hex(text).slice(0, 32);
 // The rule list may name a group, but a review carries only its peers' Home rule ids.
@@ -45,6 +46,7 @@ const controls = new Map<string, [string, string | null, OperationTerms['privile
   ['on', ['switch', null, 'everyday']],
   ['running', ['switch', null, 'everyday']],
   ['charging', ['switch', null, 'everyday']],
+  ['brightness', ['brightness', '%', 'everyday']],
   ['level', ['brightness', '%', 'everyday']],
   ['position', ['position', '%', 'everyday']],
   ['move', ['move', null, 'everyday']],
@@ -153,6 +155,7 @@ export function createDemoOperations(demo: Demo) {
             range: { kind: 'number', min: 6, max: 32, step: 1, unit: 'A' },
           };
       }
+      if (!reason) reason = optionIssue(step);
       if (operation && inScene && demo.scene(inScene.scene)?.from && terms?.privilege === 'energy')
         reason = issue('not_for_scenes');
       if (operation) entries.set(operation, digest(JSON.stringify([operation, terms])));
@@ -305,7 +308,14 @@ export function createDemoOperations(demo: Demo) {
         peers.some((id) => !together.some((t) => t.rule === id)))
     )
       return refused('review_changed');
-    if (!activate) return { commit: () => ({}) };
+    // An unsupported fade or floor must not disappear even from a new rule saved off.
+    if (
+      !activate &&
+      !review.effects.some(
+        (e) => e.issue?.problem === 'unsupported_option' || e.issue?.problem === 'conflicting_options',
+      )
+    )
+      return { commit: () => ({}) };
     for (const id of [null, ...peers]) {
       const current = id === null ? review : build({ of: 'rule', rule: id });
       if (!current) return refused('review_changed');
@@ -347,6 +357,9 @@ export function createDemoOperations(demo: Demo) {
     check,
     counts,
     bringIn,
+    incomplete(scene: string) {
+      return !!build({ of: 'scene', scene })?.partialScenes.length;
+    },
     clear() {
       importedAt = null;
       partial.clear();

@@ -1148,7 +1148,7 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
         if (quickly) return quickly;
         const sorted = moveAi.answer(call, input, { role: person.role });
         if (sorted) return sorted;
-        const ruled = rules.answer(call, input, { role: person.role, name: person.name, minor });
+        const ruled = rules.answer(call, input, { ...person, minor });
         if (ruled) return ruled;
         const energized = energy.answer(call, input);
         if (energized) return energized;
