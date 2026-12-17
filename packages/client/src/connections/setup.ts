@@ -244,6 +244,7 @@ export function signInNote(entry: CatalogEntry, method: CatalogSignIn, locale?: 
     case 'password':
       return method.creates;
     case 'token':
+      if (entry.check?.kind === 'link_gateway') return w.code;
       return method.steps.length ? interpolate(w.tokenSteps, { name: entry.name }) : method.secretHelp;
     case 'client_credentials':
       return method.secretHelp;
@@ -253,7 +254,7 @@ export function signInNote(entry: CatalogEntry, method: CatalogSignIn, locale?: 
       // The entry's own sentence (SG-05): “Sign in to Plex in a new tab and allow Whombat.”
       return method.note;
     case 'none':
-      return w.none;
+      return entry.check?.kind === 'link_gateway' ? w.usb : w.none;
     default:
       return interpolate(w.other, { name: entry.name });
   }

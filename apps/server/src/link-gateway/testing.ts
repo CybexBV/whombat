@@ -4,6 +4,7 @@
  * It keeps one lease like the daemon, answers `no_lease` for a code that holds none, and records each call without
  * its secret (only whether it was the leased one).
  */
+import { createPublicKey, publicEncrypt } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import {
@@ -133,6 +134,17 @@ export async function startFakeLinkGateway(socketPath: string): Promise<FakeLink
       if (raw) return send(raw.status, raw.body);
       const active = { state: 'active' as const, expires_in_s: 600 };
       switch (op) {
+        case 'pair': {
+          if (fake.lease || !fake.pixelCode || fake.phone === 'not_enabled') return refuse('not_enabled');
+          if (secret !== undefined || typeof rest.public_key !== 'string') return refuse('bad_request');
+          const key = createPublicKey({
+            key: Buffer.from(rest.public_key, 'base64'),
+            type: 'spki',
+            format: 'der',
+          });
+          const wrapped = publicEncrypt({ key, oaepHash: 'sha256' }, Buffer.from(fake.pixelCode, 'hex'));
+          return send(200, { wrapped: wrapped.toString('base64') });
+        }
         case 'provision': {
           fake.lease = code;
           return send(200, { lease: active, phone: phoneNow(code) });

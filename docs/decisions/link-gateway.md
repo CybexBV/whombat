@@ -25,8 +25,9 @@ without claiming that a requested change succeeded.
 
 ## LGW-04 Pairing and permission to use mobile data
 
-The owner types the phone's random 128-bit code in a sealed connection field. Only the server keeps
-the credential on disk. It renews a ten-minute lease in the local network service every two minutes.
+The Pixel shares a random 128-bit credential over USB or the owner types its code in a sealed field.
+On the box, only the server keeps the credential on disk. It renews a ten-minute lease in the local
+network service every two minutes.
 The phone and box authenticate each exchange with fresh challenges and separate keys for each direction
 ([wire format](../link-gateway-protocol.md)). The phone can revoke access independently.
 
@@ -49,3 +50,16 @@ never lends it the dashboard key. There is no network debugging port on the box.
 claims only the debugging interface on a unique matching Pixel, leaving the network interface alone.
 The transport ends at disconnect, cancellation, lease expiry or ten minutes, whichever comes first.
 Mobile backup takes priority. The assistant, members and automations have no operation for either path.
+
+## LGW-06 Pair over USB
+
+The owner plugs the Pixel directly into a trusted Whombat and taps **Pair over USB** on the
+unlocked Pixel. This gives the attached computer one chance to receive the credential in the
+next two minutes. Turning the feature on by itself does not give that permission. The server
+makes a new RSA key for each attempt, receives the encrypted credential over the cable and
+requires a valid authenticated report before saving it. The cable and the owner’s choice of
+computer are the trust boundary during this first exchange. Manual code entry stays available.
+
+The owner can finish in Connections or ask support on Look and fix to finish the same setup.
+Both paths use the same signed command. Neither gives the assistant a pairing tool, starts
+debugging or allows backup data.

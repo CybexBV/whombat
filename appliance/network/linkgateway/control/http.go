@@ -23,7 +23,7 @@ func (h handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// The raw target excludes aliases, escaped paths, queries and redirects.
 	path := r.RequestURI
 	switch path {
-	case provision, renew, forget, status, action, settings, adb:
+	case pair, provision, renew, forget, status, action, settings, adb:
 	default:
 		fail(w, failure{Code: "not_found"})
 		return
@@ -75,7 +75,7 @@ func (h handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	data, err := json.Marshal(result)
-	if err != nil || len(data) > maxReply || bytes.Contains(data, []byte(req.secret.Hex())) {
+	if err != nil || len(data) > maxReply || (path != pair && bytes.Contains(data, []byte(req.secret.Hex()))) {
 		fail(w, failure{Code: "unavailable"})
 		return
 	}
@@ -84,6 +84,9 @@ func (h handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 func (h handler) call(ctx context.Context, path string, r request) (reply, error) {
 	switch path {
+	case pair:
+		wrapped, err := h.ops.Pair(ctx, r.publicKey)
+		return pairReply{wrapped}, err
 	case provision:
 		return h.ops.Provision(ctx, r.secret, r.ttl)
 	case renew:

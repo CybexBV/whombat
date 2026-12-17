@@ -29,7 +29,7 @@ import {
 import { interpolate, resolveLanguage } from '@whombat/core/i18n';
 import { ApiError, InvalidRequestError } from '../http/errors';
 import { clientTree } from '../i18n/catalog';
-import { CONN_FORM_WORDS } from '../i18n/messages/connectionsHosts/connectForm';
+import { CONN_FORM_WORDS, CONN_SETUP_WORDS } from '../i18n/messages/connectionsHosts/connectForm';
 
 type Field = ReturnType<typeof fieldsFor>[number];
 
@@ -177,13 +177,14 @@ export interface SignInChoice {
  * page, CT-744). `tokenIndex` counts every token sign-in of the entry. A token sign-in that only keeps another's result
  * (`storedOnly`: T3 Code's, Whombat t3code.md T3-02) isn't offered.
  */
-export function signInChoices(entry: CatalogEntry): SignInChoice[] {
+export function signInChoices(entry: CatalogEntry, locale?: string | null): SignInChoice[] {
+  const link = entry.check?.kind === 'link_gateway' ? clientTree(locale, CONN_SETUP_WORDS).signInNote : null;
   let tokens = 0;
   return entry.signIn
     .map((method, index) => ({
       index,
       kind: method.kind,
-      label: method.label,
+      label: link ? (method.kind === 'none' ? link.usbLabel : link.codeLabel) : method.label,
       tokenIndex: method.kind === 'token' ? tokens++ : null,
       method,
     }))

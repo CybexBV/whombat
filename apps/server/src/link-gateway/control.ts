@@ -1,6 +1,6 @@
 /**
  * The daemon `whombat-link-gateway`'s control socket (docs/link-gateway-protocol.md section 3): HTTP/1.1 over a Unix
- * socket at a fixed path, `POST /v1/<op>` with a JSON body that always carries the pairing secret. The server is its
+ * socket at a fixed path, `POST /v1/<op>` with a JSON body that carries the pairing secret after setup. The server is its
  * only caller. Bodies are checked against the contract's strict shapes before they go, replies are read with the
  * contract's shapes (unknown fields dropped), and nothing here ever puts the secret in an error, a log line or a reply.
  */
@@ -146,12 +146,13 @@ function parseJson(body: Buffer): unknown {
 export async function linkGatewayControl<Op extends LinkGatewayControlOp>(
   socketPath: string | null,
   op: Op,
-  secret: string,
+  secret: string | null,
   body: LinkGatewayControlBody<Op>,
   options: { deadlineMs?: number } = {},
 ): Promise<LinkGatewayControlReply<Op>> {
   if (!socketPath) throw new LinkGatewayControlFailure('no_socket');
-  const checked = LINK_GATEWAY_CONTROL_REQUESTS[op].safeParse({ ...body, secret });
+  if ((op === 'pair') !== (secret === null)) throw new LinkGatewayControlFailure('bad_request');
+  const checked = LINK_GATEWAY_CONTROL_REQUESTS[op].safeParse(secret === null ? body : { ...body, secret });
   // A body outside the contract is the server's own mistake: refused here, and never sent.
   if (!checked.success) throw new LinkGatewayControlFailure('bad_request');
   const payload = Buffer.from(JSON.stringify(checked.data));

@@ -12,6 +12,7 @@ export const LINK_GATEWAY_PROTOCOL_VERSION = 1;
 export const LINK_GATEWAY_USB_PORT = 48620;
 
 export const LINK_GATEWAY_PHONE_PATHS = {
+  pair: '/whombat/v1/pair',
   challenge: '/whombat/v1/challenge',
   exchange: '/whombat/v1/exchange',
 } as const;
@@ -20,6 +21,7 @@ export const LINK_GATEWAY_PHONE_PATHS = {
 export const LINK_GATEWAY_CONTROL_SOCKET = '/run/whombat-link-gateway/control.sock';
 
 export const LINK_GATEWAY_CONTROL_OPS = [
+  'pair',
   'provision',
   'renew',
   'forget',
@@ -32,6 +34,7 @@ export type LinkGatewayControlOp = (typeof LINK_GATEWAY_CONTROL_OPS)[number];
 
 /** Every op is `POST` to its path. */
 export const LINK_GATEWAY_CONTROL_PATHS = {
+  pair: '/v1/pair',
   provision: '/v1/provision',
   renew: '/v1/renew',
   forget: '/v1/forget',
@@ -68,6 +71,7 @@ export const LINK_GATEWAY_LIMITS = {
 
 /** How long the server waits for each control op, in milliseconds (`forget` with `unpair` as `forgetUnpair`). */
 export const LINK_GATEWAY_CONTROL_DEADLINES_MS = {
+  pair: 9000,
   provision: 8000,
   renew: 2000,
   forget: 2000,
@@ -112,7 +116,7 @@ export function formatLinkGatewayPairingCode(secret: string): string {
   return (secret.match(/.{1,4}/g) ?? []).join(' ');
 }
 
-/** The pairing secret in its normal form: what the server seals and sends on every control call. */
+/** The pairing secret in its normal form: what the server seals and sends on authenticated control calls. */
 export const LinkGatewaySecret = Hex32;
 
 /** What the owner types: any accepted spelling, read as the normal form. */
@@ -383,6 +387,14 @@ export type LinkGatewayActionResult = z.infer<typeof LinkGatewayActionResult>;
 
 const V = z.literal(LINK_GATEWAY_PROTOCOL_VERSION);
 
+// During first pairing only, the phone wraps the credential for the server's one-use RSA key.
+const PairKey = z
+  .string()
+  .length(392)
+  .regex(/^[A-Za-z0-9+/]+$/);
+const WrappedPairing = z.string().length(344).regex(BASE64).endsWith('==');
+export const LinkGatewayPairRequest = z.strictObject({ v: V, public_key: PairKey });
+export const LinkGatewayPairReply = z.strictObject({ v: V, wrapped: WrappedPairing });
 export const LinkGatewayChallengeRequest = z.strictObject({ v: V, key_id: Hex16 });
 export const LinkGatewayChallengeReply = z.strictObject({ v: V, challenge: Hex32 });
 export const LinkGatewayExchangeRequest = z.strictObject({
@@ -511,6 +523,7 @@ export type LinkGatewayAdb = z.infer<typeof LinkGatewayAdb>;
 
 /** Each op's body. Every one carries the secret; unknown fields are refused. */
 export const LINK_GATEWAY_CONTROL_REQUESTS = {
+  pair: LinkGatewayPairRequest.omit({ v: true }),
   provision: z.strictObject({ secret: LinkGatewaySecret, ttl_s: TtlS.optional() }),
   renew: z.strictObject({ secret: LinkGatewaySecret, ttl_s: TtlS.optional() }),
   forget: z.strictObject({ secret: LinkGatewaySecret, unpair: z.boolean().optional() }),
@@ -619,6 +632,7 @@ export const LINK_GATEWAY_UNPAIR_RESULTS = ['done', 'unreachable', 'refused', 's
 
 /** Each op's answer on 200. Fields a reply doesn't know are dropped. */
 export const LINK_GATEWAY_CONTROL_REPLIES = {
+  pair: LinkGatewayPairReply.omit({ v: true }),
   provision: z.object({ lease: LinkGatewayLease, phone: LinkGatewayPhone }),
   renew: z.object({ lease: ActiveLease }),
   forget: z.object({ lease: NoLease, unpair: z.enum(LINK_GATEWAY_UNPAIR_RESULTS) }),

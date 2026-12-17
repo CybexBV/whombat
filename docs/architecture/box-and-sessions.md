@@ -295,6 +295,8 @@ a full set with the person's own passkeys (below; never a member's). The certifi
   inspection (`GET /chat/threads/<msgId>`, `managed/chat-root.ts`) returning one thread's messages, dispatches and
   linked plan, launches and T3 Code watches (read through `t3code/root-reads.ts`); and an agent's ask read or answered as the person when they asked support to
   (`/chat/approvals/<id>`, `managed/approval-root.ts`: “Yes, now” or “No” through the commit pipeline).
+  Support can also finish a Pixel pairing the owner approved over USB through the normal Connections
+  command and check readiness at `/link-gateway/pair` without receiving a code or a key.
 - **The desk screen** (`apps/server/src/desk/`) is the box's own display: a glance, the person's asks, talking to the agent. The glance is
   the calm glance: the runtime gathers what's true (Home's asks and looks, the work, the fleet, the connections'
   activity, what's coming up: `desk/calm-sources.ts`) and core's planner (`deskCalmFor`, `domain/desk-calm.ts`) decides

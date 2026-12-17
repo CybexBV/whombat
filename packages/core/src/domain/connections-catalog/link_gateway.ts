@@ -29,7 +29,7 @@ const tool = (
 /**
  * Link Gateway's Pixel over USB (docs/decisions/link-gateway.md, docs/link-gateway-protocol.md): the phone that
  * carries Link's calls and texts, plugged into this Whombat with a USB-C cable. The owner turns on Whombat over USB in
- * Link Gateway and types the code the Pixel shows; it is sealed like every connection's secret and goes only to the
+ * Link Gateway and confirms pairing or enters a code. The key is sealed like every connection's secret and goes only to the
  * box's own control socket, never to an address. There is no address to give, no request tool and no free command:
  * the assistant looks, and asks for one of a few fixed actions under the connection's tools and their settings.
  */
@@ -40,6 +40,7 @@ export const entry = {
   description: 'The Pixel that carries Link’s calls and texts, plugged into this Whombat by USB.',
   tagline: 'Your Link phone over USB',
   signIn: [
+    { kind: 'none', label: 'Pair over USB' },
     {
       kind: 'token',
       label: 'Pairing code',
@@ -129,7 +130,7 @@ export const entry = {
   ],
   request: null,
   guide:
-    'The Pixel that runs Link Gateway, plugged into this Whombat by USB and paired with its code. Whombat reaches it only over that cable, through the box’s own service. Start with link_gateway_status. Each action is its own tool and runs only while the line is idle: a busy line, a running action or the backup in use make it wait, and the answer says so. An accepted action ends later: look again to see how it went, and never start it twice. Restarting the phone, reconnecting the mobile network and repairing USB are refused while the box goes out through the Pixel. Backup internet starts off. If enabled and within budget, this Whombat alone can switch after a minute offline. It returns after three steady minutes. Wi-Fi standby is normal. Android decides whether to switch the Pixel to mobile data. Whombat waits until the phone reports a cellular upstream and a separate internet check over USB succeeds. Whombat never installs Android updates, reads messages or calls, or runs other commands on the phone. Check a mistyped code with Show code under Recovery → Whombat over USB. Enter it in Connections. Never ask for it in chat. After making a new code, pair again and turn backup internet back on if wanted. Every change that could stop calls or the backup asks first.',
+    'The Pixel that runs Link Gateway, plugged directly into this Whombat and paired over USB. Whombat reaches it only over that cable, through the box’s own service. Start with link_gateway_status. Each action is its own tool and runs only while the line is idle: a busy line, a running action or the backup in use make it wait, and the answer says so. An accepted action ends later: look again to see how it went, and never start it twice. Restarting the phone, reconnecting the mobile network and repairing USB are refused while the box goes out through the Pixel. Backup internet starts off. If enabled and within budget, this Whombat alone can switch after a minute offline. It returns after three steady minutes. Wi-Fi standby is normal. Android decides whether to switch the Pixel to mobile data. Whombat waits until the phone reports a cellular upstream and a separate internet check over USB succeeds. Whombat never installs Android updates, reads messages or calls, or runs other commands on the phone. To pair, tap Pair over USB under Recovery → Whombat over USB and connect within two minutes. Show code is the manual fallback. Never ask for a code in chat. After making a new code, pair again and turn backup internet back on if wanted. Every change that could stop calls or the backup asks first.',
   sensitive: [],
   cutsOff: [
     {

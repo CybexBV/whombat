@@ -121,7 +121,7 @@ export class LinkGatewayService {
   }
 
   /** One control call as an outside effect: a look is safe to repeat, everything else isn't. */
-  control<Op extends LinkGatewayControlOp>(
+  control<Op extends Exclude<LinkGatewayControlOp, 'pair'>>(
     op: Op,
     secret: string,
     body: LinkGatewayControlBody<Op>,

@@ -10,6 +10,7 @@ import (
 )
 
 const (
+	pair      = "/v1/pair"
 	provision = "/v1/provision"
 	renew     = "/v1/renew"
 	forget    = "/v1/forget"
@@ -20,12 +21,13 @@ const (
 )
 
 type request struct {
-	secret   peer.Secret
-	ttl      time.Duration
-	unpair   bool
-	action   peer.Action
-	debug    string
-	settings FailoverSettings
+	publicKey string
+	secret    peer.Secret
+	ttl       time.Duration
+	unpair    bool
+	action    peer.Action
+	debug     string
+	settings  FailoverSettings
 }
 
 // The wire has at most two levels of objects and no arrays. Read their keys
@@ -80,6 +82,10 @@ func decodeRequest(path string, body []byte) (request, bool) {
 	}
 	if _, err := dec.Token(); err != io.EOF {
 		return req, false
+	}
+	if path == pair {
+		req.publicKey, _ = obj["public_key"].(string)
+		return req, len(obj) == 1 && peer.ValidPublicKey(req.publicKey)
 	}
 	code, _ := obj["secret"].(string)
 	secret, err := peer.ParseCode(code)

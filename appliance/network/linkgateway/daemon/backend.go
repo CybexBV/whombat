@@ -105,9 +105,10 @@ type TrafficSample struct {
 	ControlTxBytes uint64
 }
 
-// PhoneClient communicates with one paired phone over its USB link.
+// PhoneClient communicates with one phone over its USB link.
 // *peer.Client implements this interface directly.
 type PhoneClient interface {
+	Pair(ctx context.Context, publicKey string) (string, error)
 	Status(ctx context.Context, s peer.Secret) (peer.Report, error)
 	Guard(ctx context.Context, s peer.Secret, holdS int) (peer.GuardState, error)
 	Action(ctx context.Context, s peer.Secret, a peer.Action) (peer.ActionResult, error)
