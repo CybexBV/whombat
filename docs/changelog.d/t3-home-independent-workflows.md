@@ -9,3 +9,5 @@
   start it, and you can stop it at any time.
 - Home owners can preview a command for a group, run it once, see each member’s result and turn it into
   automation steps.
+- On the Automations tab, you can count up or down, set numbers without a unit and review helpers brought
+  in from Home Assistant.

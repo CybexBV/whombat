@@ -1,12 +1,12 @@
 /**
  * The form of a helper on the web (Home API 2.21): a new one of any of the seven kinds, or a saved one's name and
- * settings. Nothing is sent before Save; what keeps it from saving shows after the first try, beside its field. The
- * words and the checks are `useHomeWorkshopHelpers`'s; this file only draws them.
+ * settings. From 2.29 a counter too, and a number may have no unit. Nothing is sent before Save; what keeps it from
+ * saving shows after the first try, beside its field. The words and the checks are `useHomeWorkshopHelpers`'s; this
+ * file only draws them.
  */
 import {
   fillWords,
   HELPER_DERIVED_OPS,
-  HELPER_KINDS,
   HELPER_UNITS,
   HELPER_WEEK,
   type HelperDraft,
@@ -46,6 +46,7 @@ const FIELD_OF: Record<HelperDraftProblem, string> = {
   atLeast: 'atLeast',
   stale: 'stale',
   threshold: 'threshold',
+  whole: 'range',
   invalid: 'form',
 };
 
@@ -94,7 +95,7 @@ export function HelperForm({ h, editor }: { h: View; editor: Editor }) {
         <fieldset className={s.kinds}>
           <legend className={e.word}>{f.kind}</legend>
           <div className={s.kindGrid}>
-            {HELPER_KINDS.map((kind) => (
+            {editor.kinds.map((kind) => (
               <label key={kind} className={cx(s.kind, d.kind === kind && s.kindOn)}>
                 <input
                   type="radio"
@@ -232,6 +233,8 @@ function KindFields(p: FieldHelp) {
       return <ScheduleFields {...p} />;
     case 'derived':
       return <DerivedFields {...p} />;
+    case 'counter':
+      return <CounterFields {...p} />;
   }
 }
 
@@ -284,11 +287,16 @@ function NumberFields({ h, editor, id, problems, invalid, described }: FieldHelp
           <select
             id={`${id}-unit`}
             className={e.select}
-            value={d.unit}
+            value={editor.unitless && d.noUnit ? '' : d.unit}
             disabled={editor.busy}
-            onChange={(ev) => h.change({ unit: ev.target.value as HelperDraft['unit'] })}
+            onChange={(ev) =>
+              ev.target.value === ''
+                ? h.change({ noUnit: true })
+                : h.change({ noUnit: false, unit: ev.target.value as HelperDraft['unit'] })
+            }
             data-home-helper-field="unit"
           >
+            {editor.unitless ? <option value="">{f.noUnit}</option> : null}
             {HELPER_UNITS.map((u) => (
               <option key={u} value={u}>
                 {u}
@@ -312,6 +320,69 @@ function NumberFields({ h, editor, id, problems, invalid, described }: FieldHelp
           data-home-helper-field="initial"
         />
       </Field>
+    </>
+  );
+}
+
+/** A counter: its ends and step in whole numbers, where it starts, and whether it keeps its count across a restart. */
+function CounterFields({ h, editor, id, problems, invalid, described }: FieldHelp) {
+  const f = h.words.form;
+  const d = editor.draft;
+  const num = (key: 'min' | 'max' | 'step', label: string) => (
+    <Field label={label} htmlFor={`${id}-${key}`}>
+      <input
+        id={`${id}-${key}`}
+        className={cx(e.input, e.number)}
+        type="text"
+        inputMode="numeric"
+        value={d[key]}
+        disabled={editor.busy}
+        aria-invalid={invalid('range')}
+        aria-describedby={described('range')}
+        onChange={(ev) => h.change({ [key]: ev.target.value })}
+        data-home-helper-field={key}
+      />
+    </Field>
+  );
+  return (
+    <>
+      <div className={s.formRow}>
+        {num('min', f.min)}
+        {num('max', f.max)}
+        {num('step', f.step)}
+        <Field label={f.start} htmlFor={`${id}-initial`}>
+          <input
+            id={`${id}-initial`}
+            className={cx(e.input, e.number)}
+            type="text"
+            inputMode="numeric"
+            value={d.initial}
+            disabled={editor.busy}
+            aria-invalid={invalid('initial')}
+            aria-describedby={described('initial')}
+            onChange={(ev) => h.change({ initial: ev.target.value })}
+            data-home-helper-field="initial"
+          />
+        </Field>
+      </div>
+      {problems('range')}
+      {problems('initial')}
+      <div className={s.field}>
+        <label className={cx(e.check, s.check)}>
+          <input
+            type="checkbox"
+            checked={d.restore}
+            disabled={editor.busy}
+            aria-describedby={`${id}-restore-hint`}
+            onChange={(ev) => h.change({ restore: ev.target.checked })}
+            data-home-helper-field="restore"
+          />
+          {f.restore}
+        </label>
+        <span id={`${id}-restore-hint`} className={e.hint}>
+          {f.restoreHint}
+        </span>
+      </div>
     </>
   );
 }

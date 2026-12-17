@@ -4,6 +4,11 @@
  * then the webhooks, MQTT messages and calendars the Home box's operator set up, with the automations that hear each
  * and the fields they read, which only the owner changes. Each save can be undone for a while from the line at the
  * top. Shown to owners and admins on the home network or the box's own Link; `useHomeWorkshopHelpers` makes the calls.
+ *
+ * On a Home box at 2.29 (`rules.helpers`) a helper may also be a counter, counted up, down, reset or set by hand, or a
+ * number without a unit, and a third card says what the last Bring in did with each helper it found: those that need a
+ * person first, why one wasn't made or can't be used, what keeps its automations on Home Assistant, and Change to open
+ * the helper's form. While the session is away the cards stay as Home said last and nothing can be sent.
  */
 import {
   fillWords,
@@ -11,27 +16,35 @@ import {
   type HomeAppApi,
   type HomeConnectionState,
   type HomeRole,
+  helperCounterTo,
+  helperCountTo,
   helperNumberTo,
   helperTextTo,
   helperValueChoicesOf,
   homeWorkshopHelpersShown,
+  type RulesHelperSetTo,
 } from '@whombat/client/home-box-app';
 import { useHomeWorkshopHelpers } from '@whombat/client/home-box-app/react';
 import {
   CalendarClock,
   CalendarDays,
   Check,
+  CloudOff,
   Hash,
+  Import,
   ListChecks,
   type LucideIcon,
+  Minus,
   Pause,
   Pencil,
   Play,
   Plus,
   RadioTower,
+  RotateCcw,
   Sigma,
   SlidersHorizontal,
   Square,
+  Tally5,
   Timer,
   ToggleRight,
   Trash2,
@@ -59,6 +72,8 @@ type OpenSession = Extract<HomeConnectionState, { phase: 'open' }>;
 type View = ReturnType<typeof useHomeWorkshopHelpers>;
 type HelperView = View['helpers']['rows'][number];
 type SourceView = View['sources']['rows'][number];
+type Imported = NonNullable<View['imported']>;
+type ImportedView = Imported['rows'][number];
 
 const KIND_ICONS: Record<HelperView['kind'], LucideIcon> = {
   toggle: ToggleRight,
@@ -68,6 +83,7 @@ const KIND_ICONS: Record<HelperView['kind'], LucideIcon> = {
   timer: Timer,
   schedule: CalendarClock,
   derived: Sigma,
+  counter: Tally5,
 };
 const SOURCE_ICONS: Record<SourceView['row']['kind'], LucideIcon> = {
   webhook: Webhook,
@@ -103,18 +119,22 @@ export function HomeWorkshopHelpers() {
       locale={language}
       role={r.role}
       values={values}
+      minor={last.current?.api.major === 2 ? last.current.api.minor : null}
+      offline={here.state.phase !== 'open'}
       {...(r.o.timeZone ? { timeZone: r.o.timeZone } : {})}
     />
   );
 }
 
-/** The two cards for one Home box's session; mount it keyed by the Home box. */
+/** The cards for one Home box's session; mount it keyed by the Home box. */
 export function HomeWorkshopHelpersPanel({
   app,
   locale,
   role,
   values,
   timeZone,
+  minor = null,
+  offline = false,
 }: {
   app: HomeAppApi;
   /** The page's language tag, as it is (`en`, `nl`). */
@@ -123,17 +143,34 @@ export function HomeWorkshopHelpersPanel({
   values?: Parameters<typeof useHomeWorkshopHelpers>[1]['values'];
   /** The Home box's time zone, as the runs on the tab use it. */
   timeZone?: string;
+  /** The minor of Home API 2 the session agreed: from 2.29 counters, numbers without a unit and Bring in's outcomes. */
+  minor?: number | null;
+  /** The session is away now: nothing can be sent. */
+  offline?: boolean;
 }) {
   const h = useHomeWorkshopHelpers(app, {
     locale,
     role,
+    minor,
+    offline,
     ...(values ? { values } : {}),
     ...(timeZone ? { timeZone } : {}),
   });
   return (
-    <div className={s.workshop} data-home-workshop-helpers="">
+    <div
+      className={s.workshop}
+      data-home-workshop-helpers=""
+      data-home-rules-helpers={h.spoken ? '' : undefined}
+    >
+      {h.offline ? (
+        <p className={cx(x.note, s.offline)} role="status" data-home-helpers-offline="">
+          <Icon icon={CloudOff} size={15} />
+          <span>{h.offline}</span>
+        </p>
+      ) : null}
       <Outcome h={h} />
       <Helpers h={h} />
+      {h.imported ? <ImportedHelpers h={h} imported={h.imported} /> : null}
       <Sources h={h} />
     </div>
   );
@@ -168,7 +205,7 @@ function Outcome({ h }: { h: View }) {
               type="button"
               className={cx(styles.btn, styles.small)}
               onClick={() => void undo.run()}
-              disabled={!!h.busy}
+              disabled={!!h.busy || !!h.offline}
               aria-busy={undo.busy || undefined}
               data-home-workshop-undo=""
             >
@@ -216,7 +253,7 @@ function Helpers({ h }: { h: View }) {
             type="button"
             className={cx(styles.btn, styles.small, x.pri)}
             onClick={() => h.startNew()}
-            disabled={!!h.busy || list.full || !!editing?.isNew}
+            disabled={!!h.busy || !!h.offline || list.full || !!editing?.isNew}
             data-home-helper-new=""
           >
             <Icon icon={Plus} size={15} />
@@ -271,7 +308,14 @@ function HelperItem({ h, row }: { h: View; row: HelperView }) {
           <Icon icon={KIND_ICONS[row.kind]} size={17} />
         </span>
         <div className={styles.tx}>
-          <b>{row.name}</b>
+          <span className={s.nameLine}>
+            <b>{row.name}</b>
+            {row.fromBringIn ? (
+              <span className={s.tag} data-home-helper-from-bring-in="">
+                {w.fromBringIn}
+              </span>
+            ) : null}
+          </span>
           <small>
             {row.kindName} · {row.about}
           </small>
@@ -297,7 +341,7 @@ function HelperItem({ h, row }: { h: View; row: HelperView }) {
             type="button"
             className={cx(styles.btn, styles.small, styles.ghost, x.edit)}
             onClick={() => h.startEdit(row.helper)}
-            disabled={!!h.busy || !!editing}
+            disabled={!!h.busy || !!h.offline || !!editing}
             aria-label={`${w.act.edit} ${row.name}`}
             data-home-helper-edit={row.helper}
           >
@@ -309,7 +353,7 @@ function HelperItem({ h, row }: { h: View; row: HelperView }) {
             type="button"
             className={cx(styles.btn, styles.small, styles.ghost, x.edit)}
             onClick={() => h.askRemove(row.helper)}
-            disabled={!!h.busy || !!removing}
+            disabled={!!h.busy || !!h.offline || !!removing}
             aria-label={`${w.act.remove} ${row.name}`}
             data-home-helper-remove={row.helper}
           >
@@ -327,7 +371,7 @@ function HelperItem({ h, row }: { h: View; row: HelperView }) {
                 type="button"
                 className={cx(styles.btn, styles.small, s.danger)}
                 onClick={() => void h.confirmRemove()}
-                disabled={removing.busy}
+                disabled={removing.busy || !!h.offline}
                 aria-busy={removing.busy || undefined}
                 data-home-helper-remove-yes=""
               >
@@ -358,7 +402,7 @@ function HelperItem({ h, row }: { h: View; row: HelperView }) {
   );
 }
 
-/** What a person sets by hand: a switch, a number, a choice, a line of text or a timer's buttons. */
+/** What a person sets by hand: a switch, a number, a choice, a line of text, a timer's or a counter's buttons. */
 function Hand({ h, row }: { h: View; row: HelperView }) {
   const w = h.words;
   const id = useId();
@@ -366,8 +410,8 @@ function Hand({ h, row }: { h: View; row: HelperView }) {
   const [minutes, setMinutes] = useState('');
   const [problem, setProblem] = useState<string | null>(null);
   const spec = row.row.spec;
-  const busy = row.busy || (!!h.busy && !row.busy);
-  const send = (to: HelperSetTo) => void h.set(row.helper, to);
+  const busy = row.busy || (!!h.busy && !row.busy) || !!h.offline;
+  const send = (to: HelperSetTo | RulesHelperSetTo) => void h.set(row.helper, to);
   const spinner = row.busy ? <i className={c.spin} aria-hidden="true" /> : null;
   switch (row.hand) {
     case 'toggle':
@@ -420,7 +464,7 @@ function Hand({ h, row }: { h: View; row: HelperView }) {
             type="text"
             inputMode="decimal"
             value={typed}
-            placeholder={`${r.min}–${r.max} ${r.unit}`}
+            placeholder={r.unit === null ? `${r.min}–${r.max}` : `${r.min}–${r.max} ${r.unit}`}
             disabled={busy}
             aria-invalid={problem ? true : undefined}
             aria-describedby={problem ? `${id}-p` : undefined}
@@ -537,6 +581,86 @@ function Hand({ h, row }: { h: View; row: HelperView }) {
         </form>
       );
     }
+    case 'counter': {
+      if (spec.kind !== 'counter') return null;
+      const acts = row.counter;
+      return (
+        <form
+          className={s.hand}
+          onSubmit={(ev) => {
+            ev.preventDefault();
+            const to = helperCountTo(row.row, typed);
+            if (!to) {
+              setProblem(fillWords(w.setCount.problem, { min: String(spec.min), max: String(spec.max) }));
+              return;
+            }
+            setProblem(null);
+            setTyped('');
+            send(to);
+          }}
+          data-home-helper-counter={row.helper}
+        >
+          <span className={s.stepper}>
+            <button
+              type="button"
+              className={cx(styles.btn, styles.small, s.stepBtn)}
+              disabled={busy || !acts.down}
+              aria-label={`${w.act.down} ${row.name}`}
+              onClick={() => send(helperCounterTo('decrement'))}
+              data-home-helper-count="decrement"
+            >
+              <Icon icon={Minus} size={15} />
+            </button>
+            <button
+              type="button"
+              className={cx(styles.btn, styles.small, s.stepBtn)}
+              disabled={busy || !acts.up}
+              aria-label={`${w.act.up} ${row.name}`}
+              onClick={() => send(helperCounterTo('increment'))}
+              data-home-helper-count="increment"
+            >
+              <Icon icon={Plus} size={15} />
+            </button>
+          </span>
+          <label className={s.srOnly} htmlFor={`${id}-k`}>
+            {fillWords(w.setCount.label, { name: row.name })}
+          </label>
+          <input
+            id={`${id}-k`}
+            className={cx(e.input, e.number, s.handInput)}
+            type="text"
+            inputMode="numeric"
+            value={typed}
+            placeholder={`${spec.min}–${spec.max}`}
+            disabled={busy}
+            aria-invalid={problem ? true : undefined}
+            aria-describedby={problem ? `${id}-p` : undefined}
+            onChange={(ev) => setTyped(ev.target.value)}
+            data-home-helper-count-to={row.helper}
+          />
+          <button type="submit" className={cx(styles.btn, styles.small)} disabled={busy || !typed.trim()}>
+            {spinner}
+            {w.act.set}
+          </button>
+          <button
+            type="button"
+            className={cx(styles.btn, styles.small, styles.ghost)}
+            disabled={busy || !acts.reset}
+            aria-label={`${w.act.reset} ${row.name}`}
+            onClick={() => send(helperCounterTo('reset'))}
+            data-home-helper-count="reset"
+          >
+            <Icon icon={RotateCcw} size={14} />
+            {w.act.reset}
+          </button>
+          {problem ? (
+            <span id={`${id}-p`} className={e.problem} role="alert">
+              {problem}
+            </span>
+          ) : null}
+        </form>
+      );
+    }
     case 'timer': {
       const icons = { start: Play, pause: Pause, resume: Play, cancel: Square } as const;
       const words = {
@@ -592,6 +716,199 @@ function Hand({ h, row }: { h: View; row: HelperView }) {
     default:
       return null;
   }
+}
+
+/**
+ * What the last Bring in did with each helper it found (2.29): the counts and how many need a person, then one row per
+ * helper, those that need a person first. A row says what Bring in did, whether its automations can use it, why when
+ * they can't, what keeps them on Home Assistant, the automations that use it and the drafts left behind; Change opens
+ * the home's helper. Nothing here is a Home Assistant id or what a text helper holds: the Home box never sends them.
+ */
+function ImportedHelpers({ h, imported }: { h: View; imported: Imported }) {
+  const id = useId();
+  const w = h.words.imported;
+  const summary = imported.summary;
+  const unreadable = summary !== null && !summary.readable;
+  return (
+    <section className={styles.card} aria-labelledby={`${id}-title`} data-home-imported-helpers="">
+      <div className={styles.ch}>
+        <span className={styles.ic} aria-hidden="true">
+          <Icon icon={Import} size={18} />
+        </span>
+        <div className={styles.chText}>
+          <h3 id={`${id}-title`}>{w.title}</h3>
+          <small>{w.intro}</small>
+        </div>
+        {summary?.readable ? (
+          <div className={styles.chEnd}>
+            <button
+              type="button"
+              className={cx(styles.btn, styles.small, imported.attentionOnly ? x.pri : styles.ghost)}
+              aria-pressed={imported.attentionOnly}
+              onClick={() => imported.setAttentionOnly(!imported.attentionOnly)}
+              disabled={!!h.offline}
+              data-home-imported-attention-only=""
+            >
+              {w.onlyAttention}
+            </button>
+          </div>
+        ) : null}
+      </div>
+      {summary?.readable ? (
+        <div className={s.summary} data-home-imported-summary="">
+          <span
+            className={cx(styles.chip, summary.attention ? styles.chipWarn : styles.chipOk)}
+            data-home-imported-attention={summary.attention}
+          >
+            <i
+              className={cx(styles.st, summary.attention ? styles.stWarn : styles.stOk)}
+              aria-hidden="true"
+            />
+            {summary.attentionText}
+          </span>
+          {summary.counts.map((c) => (
+            <span key={c.outcome} className={s.tag} data-home-imported-count={c.outcome}>
+              {c.text}
+            </span>
+          ))}
+          {summary.at ? <small className={s.summaryAt}>{summary.at}</small> : null}
+        </div>
+      ) : null}
+      {imported.loading ? (
+        <p className={cx(s.quiet, s.pad)} role="status">
+          <i className={c.spin} aria-hidden="true" />
+          {w.loading}
+        </p>
+      ) : imported.error ? (
+        <p className={cx(x.note, s.padNote)} role="alert">
+          <Icon icon={TriangleAlert} size={15} />
+          <span>{imported.error}</span>
+          <button
+            type="button"
+            className={cx(styles.btn, styles.small, styles.ghost)}
+            onClick={imported.retry}
+          >
+            {h.words.retry}
+          </button>
+        </p>
+      ) : unreadable ? (
+        <p className={cx(x.note, s.padNote)} data-home-imported-unreadable="">
+          <Icon icon={TriangleAlert} size={15} />
+          <span>{w.unreadable}</span>
+        </p>
+      ) : imported.rows.length === 0 ? (
+        <p className={cx(s.quiet, s.pad)} data-home-imported-empty="">
+          {imported.attentionOnly ? w.noneNeedYou : w.empty}
+        </p>
+      ) : (
+        <>
+          <ul className={s.rows}>
+            {imported.rows.map((row) => (
+              <ImportedItem key={row.ref} h={h} imported={imported} row={row} />
+            ))}
+          </ul>
+          {imported.more || imported.loadingMore ? (
+            <div className={s.more}>
+              <button
+                type="button"
+                className={cx(styles.btn, styles.small, styles.ghost)}
+                onClick={imported.loadMore}
+                disabled={imported.loadingMore || !!h.offline}
+                aria-busy={imported.loadingMore || undefined}
+                data-home-imported-more=""
+              >
+                {imported.loadingMore ? <i className={c.spin} aria-hidden="true" /> : null}
+                {w.more}
+              </button>
+            </div>
+          ) : null}
+        </>
+      )}
+    </section>
+  );
+}
+
+function ImportedItem({ h, imported, row }: { h: View; imported: Imported; row: ImportedView }) {
+  const w = h.words.imported;
+  const chip = row.tone === 'ok' ? styles.chipOk : row.tone === 'warn' ? styles.chipWarn : s.chipBad;
+  const dot = row.tone === 'ok' ? styles.stOk : row.tone === 'warn' ? styles.stWarn : s.stBad;
+  return (
+    <li
+      className={s.row}
+      data-home-imported-helper={row.ref}
+      data-outcome={row.outcome}
+      data-attention={row.attention ? 'yes' : 'no'}
+    >
+      <div className={cx(s.rowMain, s.importedMain)}>
+        <span className={cx(styles.ic, s.rowIc)} aria-hidden="true">
+          <Icon icon={KIND_ICONS[row.kind]} size={17} />
+        </span>
+        <div className={cx(styles.tx, s.importedText)}>
+          <b>{row.name}</b>
+          <small>
+            {h.words.kinds[row.kind]}
+            {row.value ? (
+              <>
+                {' · '}
+                <span className={styles.mono}>{row.value}</span>
+              </>
+            ) : null}
+          </small>
+          <small className={s.used}>{row.usableText}</small>
+        </div>
+        <span className={cx(styles.chip, chip, s.outcomeChip)} data-home-imported-outcome={row.outcome}>
+          <i className={cx(styles.st, dot)} aria-hidden="true" />
+          {row.outcomeText}
+        </span>
+      </div>
+      {row.why || row.blocked || row.rules.length || row.behind || row.change ? (
+        <div className={s.facts}>
+          {row.why ? (
+            <p className={s.why} data-home-imported-why="">
+              {row.why}
+            </p>
+          ) : null}
+          {row.blocked ? (
+            <p className={cx(x.note, s.rowNote)} data-home-imported-blocked="">
+              <Icon icon={TriangleAlert} size={15} />
+              <span>{row.blocked}</span>
+            </p>
+          ) : null}
+          {row.rules.length ? (
+            <div>
+              <span className={e.word}>{w.rules}</span>
+              <ul className={s.names}>
+                {row.rules.map((r) => (
+                  <li key={r.rule}>{r.name}</li>
+                ))}
+                {row.rulesMore ? <li className={styles.muted}>{row.rulesMore}</li> : null}
+              </ul>
+            </div>
+          ) : null}
+          {row.behind ? (
+            <p className={s.quiet} data-home-imported-behind="">
+              {row.behind}
+            </p>
+          ) : null}
+          {row.change ? (
+            <div className={s.acts}>
+              <button
+                type="button"
+                className={cx(styles.btn, styles.small)}
+                onClick={() => imported.change(row.change as string)}
+                disabled={!!h.busy || !!h.offline}
+                aria-label={`${w.change} · ${row.name}`}
+                data-home-imported-change={row.change}
+              >
+                <Icon icon={Pencil} size={15} />
+                {w.change}
+              </button>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+    </li>
+  );
 }
 
 function Sources({ h }: { h: View }) {
@@ -711,7 +1028,7 @@ function SourceItem({ h, row }: { h: View; row: SourceView }) {
                 type="button"
                 className={cx(styles.btn, styles.small)}
                 onClick={() => h.editPermissions(row.source)}
-                disabled={!!h.busy || !!h.permissions}
+                disabled={!!h.busy || !!h.offline || !!h.permissions}
                 aria-label={`${w.edit} · ${row.name}`}
                 data-home-source-edit={row.source}
               >
@@ -805,7 +1122,7 @@ function Permissions({ h, row }: { h: View; row: SourceView }) {
         <button
           type="submit"
           className={cx(styles.btn, x.pri)}
-          disabled={p.busy || !p.changed}
+          disabled={p.busy || !p.changed || !!h.offline}
           aria-busy={p.busy || undefined}
           data-home-permission-save=""
         >

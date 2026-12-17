@@ -1,15 +1,18 @@
 /**
  * A Home box's helpers and its events from outside (Home API 2.21, `rules.workshop`): who sees them, a helper as an
- * editable form and back, what each reads now in words, and the owner's choice of who hears an event source. Pure, so
- * the web and the phone draw the same; `useHomeWorkshopHelpers` makes the calls.
+ * editable form and back, what each reads now in words, and the owner's choice of who hears an event source. From 2.29
+ * (`rules.helpers`) a helper may also be a counter or a number without a unit; the form offers them only where the Home
+ * box keeps them (`HelperDraftKinds`). Pure, so the web and the phone draw the same; `useHomeWorkshopHelpers` makes the
+ * calls.
  */
 import { formatLocaleOf } from '@whombat/core/i18n';
 import {
+  COUNTER_LIMIT,
+  type CounterChange,
   type DerivedOf,
   EVENT_SOURCE_RULES_MAX,
   type EventSourceRow,
   HELPER_TEXT_MAX,
-  type HelperRow,
   type HelperSetTo,
   HelperSpec,
   HelperText,
@@ -17,9 +20,14 @@ import {
   type HomeApiVersion,
   type HomeRole,
   type HomeRoute,
-  helperReadingKind,
   type PayloadField,
   type Reading,
+  type RulesHelperKind,
+  type RulesHelperReading,
+  type RulesHelperRow,
+  type RulesHelperSetTo,
+  RulesHelperSpec,
+  rulesHelperReadingKind,
   StateWord,
   UNITS,
   type Unit,
@@ -33,7 +41,20 @@ import { fillWords } from './words';
 import { HOME_WORKSHOP_HELPERS_WORDS } from './workshopHelpersWords';
 
 // The contract's shapes the screens draw, so an app needs no dependency of its own on the contract.
-export type { EventSourceRow, HelperRow, HelperSetTo, PayloadField } from '@whombat/home-api/v2';
+export type {
+  EventSourceRow,
+  HelperRow,
+  HelperSetTo,
+  PayloadField,
+  RulesHelperRow,
+  RulesHelperSetTo,
+} from '@whombat/home-api/v2';
+
+/**
+ * A helper as either call lists it: 2.21's workshop row, or 2.29's, which may be a counter or a number without a unit
+ * and names the Bring in it came from. Every 2.21 row is one.
+ */
+export type HomeHelperRow = Omit<RulesHelperRow, 'imported'> & { imported?: RulesHelperRow['imported'] };
 
 /** The words of helpers and events from outside, in the page's language. */
 export function homeWorkshopHelpersWords(locale?: string | null) {
@@ -69,7 +90,8 @@ export function homeWorkshopMayPermit(role: HomeRole | null | undefined): boolea
 
 /* Helpers as forms ----------------------------------------------------------------------------------------------- */
 
-export type HelperKind = HelperSpec['kind'];
+export type HelperKind = RulesHelperKind;
+/** The kinds 2.21's workshop keeps. */
 export const HELPER_KINDS: readonly HelperKind[] = [
   'toggle',
   'number',
@@ -79,6 +101,26 @@ export const HELPER_KINDS: readonly HelperKind[] = [
   'schedule',
   'derived',
 ];
+/** The kinds a Home box keeps from 2.29: a counter too, after the number. */
+export const RULES_HELPER_KINDS: readonly HelperKind[] = [
+  'toggle',
+  'number',
+  'counter',
+  'choice',
+  'text',
+  'timer',
+  'schedule',
+  'derived',
+];
+
+/**
+ * Which helpers the form may make: 2.21's (`workshop`), or from 2.29 a counter and a number without a unit as well
+ * (`rules`). A Home box below 2.29 never gets either.
+ */
+export type HelperDraftKinds = 'workshop' | 'rules';
+export function helperKindsOf(kinds: HelperDraftKinds): readonly HelperKind[] {
+  return kinds === 'rules' ? RULES_HELPER_KINDS : HELPER_KINDS;
+}
 export type HelperDerivedOp = DerivedOf['op'];
 export const HELPER_DERIVED_OPS: readonly HelperDerivedOp[] = [
   'mean',
@@ -133,6 +175,10 @@ export interface HelperDraft {
   max: string;
   step: string;
   unit: Unit;
+  /** A number without a unit (2.29): `unit` is kept for when the person picks one again. */
+  noUnit: boolean;
+  /** A counter keeps its count across a restart. */
+  restore: boolean;
   options: string;
   presets: HelperPresetDraft[];
   minutes: string;
@@ -162,6 +208,7 @@ export type HelperDraftProblem =
   | 'atLeast'
   | 'stale'
   | 'threshold'
+  | 'whole'
   | 'invalid';
 
 /** A word a person can read made from what they typed: lowercase letters and digits joined by `sep`. */
@@ -222,6 +269,8 @@ const BLANK: Omit<HelperDraft, 'kind' | 'helper' | 'name'> = {
   max: '100',
   step: '1',
   unit: '%',
+  noUnit: false,
+  restore: true,
   options: '',
   presets: [],
   minutes: '5',
@@ -243,14 +292,14 @@ export function newHelperDraft(kind: HelperKind = 'toggle'): HelperDraft {
     kind,
     helper: '',
     name: '',
-    initial: kind === 'toggle' ? 'keep' : '',
+    initial: kind === 'toggle' ? 'keep' : kind === 'counter' ? '0' : '',
     blocks: BLANK.blocks.map((b) => ({ ...b, days: [...b.days] })),
     inputs: [...BLANK.inputs],
   };
 }
 
 /** A saved helper's form, to edit it. */
-export function helperDraftOf(row: HelperRow): HelperDraft {
+export function helperDraftOf(row: HomeHelperRow): HelperDraft {
   const d: HelperDraft = { ...newHelperDraft(row.spec.kind), helper: row.helper, wordChosen: true };
   d.revision = row.revision;
   d.name = row.name;
@@ -263,8 +312,16 @@ export function helperDraftOf(row: HelperRow): HelperDraft {
       d.min = show(spec.range.min);
       d.max = show(spec.range.max);
       d.step = show(spec.range.step);
-      d.unit = spec.range.unit;
+      d.noUnit = spec.range.unit === null;
+      if (spec.range.unit !== null) d.unit = spec.range.unit;
       d.initial = spec.initial === null ? '' : show(spec.initial);
+      break;
+    case 'counter':
+      d.min = String(spec.min);
+      d.max = String(spec.max);
+      d.step = String(spec.step);
+      d.initial = String(spec.initial);
+      d.restore = spec.restore;
       break;
     case 'choice':
       d.options = spec.options.join(', ');
@@ -338,16 +395,25 @@ const fitsStep = (value: number, min: number, step: number) => {
   return Math.abs(steps - Math.round(steps)) < 1e-9;
 };
 
+/** A whole number a counter may hold, as typed; null for anything else. */
+function readWhole(text: string): number | null {
+  const n = readHelperNumber(text);
+  return n !== null && Number.isSafeInteger(n) && Math.abs(n) <= COUNTER_LIMIT ? n : null;
+}
+
 /**
  * The helper the form describes, as the Home box takes it, or why it can't be one yet: each problem names the field
- * to fix. `taken` are the other helpers' words, which a new one must not reuse.
+ * to fix. `taken` are the other helpers' words, which a new one must not reuse. With `kinds` `workshop` (a Home box
+ * below 2.29) a counter or a number without a unit is never one.
  */
 export function helperDraftSpec(
   draft: HelperDraft,
   taken: readonly string[] = [],
+  kinds: HelperDraftKinds = 'workshop',
 ):
-  | { ok: true; helper: string; name: string; spec: HelperSpec }
+  | { ok: true; helper: string; name: string; spec: RulesHelperSpec }
   | { ok: false; problems: HelperDraftProblem[] } {
+  const rules = kinds === 'rules';
   const problems = new Set<HelperDraftProblem>();
   const name = draft.name.trim();
   if (!name || name.length > 80) problems.add('name');
@@ -378,7 +444,36 @@ export function helperDraftSpec(
           (step !== null && step > 0 && !fitsStep(initial, min, step)))
       )
         problems.add('initial');
-      spec = { kind: 'number', range: { min, max, step, unit: draft.unit }, initial };
+      const unit = rules && draft.noUnit ? null : draft.unit;
+      spec = { kind: 'number', range: { min, max, step, unit }, initial };
+      break;
+    }
+    case 'counter': {
+      if (!rules) {
+        problems.add('invalid');
+        break;
+      }
+      const min = readWhole(draft.min);
+      const max = readWhole(draft.max);
+      const step = readWhole(draft.step);
+      const initial = readWhole(draft.initial);
+      // A number typed that isn't whole, or past a million, says so once; the range and the start speak only of
+      // what is empty or doesn't fit, so a step of 0,5 isn't also told its ends are wrong.
+      const notWhole = (t: string) => t.trim() !== '' && readWhole(t) === null;
+      if ([draft.min, draft.max, draft.step, draft.initial].some(notWhole)) problems.add('whole');
+      const rangeWhole = ![draft.min, draft.max, draft.step].some(notWhole);
+      if (
+        rangeWhole &&
+        (min === null || max === null || step === null || !(min < max) || step < 1 || step > max - min)
+      )
+        problems.add('range');
+      if (
+        initial === null
+          ? !notWhole(draft.initial)
+          : min !== null && max !== null && (initial < min || initial > max)
+      )
+        problems.add('initial');
+      spec = { kind: 'counter', min, max, step, initial, restore: draft.restore };
       break;
     }
     case 'choice': {
@@ -470,7 +565,7 @@ export function helperDraftSpec(
     }
   }
   if (problems.size) return { ok: false, problems: [...problems] };
-  const read = HelperSpec.safeParse(spec);
+  const read = (rules ? RulesHelperSpec : HelperSpec).safeParse(spec);
   if (!read.success) return { ok: false, problems: ['invalid'] };
   return { ok: true, helper: draft.helper, name, spec: read.data };
 }
@@ -492,24 +587,25 @@ export function helperTimerClock(seconds: number): string {
 }
 
 /** Seconds a running timer has left at `now`; null when it has no end. */
-export function helperTimerLeft(row: Pick<HelperRow, 'endsAt'>, now: number): number | null {
+export function helperTimerLeft(row: Pick<HomeHelperRow, 'endsAt'>, now: number): number | null {
   if (!row.endsAt) return null;
   return Math.max(0, Math.ceil((Date.parse(row.endsAt) - now) / 1000));
 }
 
-function numberText(value: number, unit: string, locale?: string | null): string {
+function numberText(value: number, unit: string | null, locale?: string | null): string {
   const n = new Intl.NumberFormat(formatLocaleOf(locale), { maximumFractionDigits: 2 }).format(value);
+  if (unit === null) return n;
   return unit === '%' ? `${n}%` : `${n} ${unit}`;
 }
 
 /** What the helper reads now, in words. */
 export function helperReadingText(
-  row: HelperRow,
+  row: Pick<HomeHelperRow, 'spec' | 'reading' | 'text' | 'endsAt'>,
   w: HomeWorkshopHelpersWords,
   now: number,
   locale?: string | null,
 ): string {
-  const r: Reading | null = row.reading;
+  const r: RulesHelperReading | null = row.reading;
   if (row.spec.kind === 'text') return row.text ?? (r ? w.reading.empty : w.reading.unknown);
   if (!r) return w.reading.unknown;
   if (row.spec.kind === 'timer' && r.kind === 'state') {
@@ -528,6 +624,9 @@ export function helperReadingText(
       return r.open ? w.reading.open : w.reading.closed;
     case 'number':
       return numberText(r.value, r.unit, locale);
+    case 'count':
+    case 'amount':
+      return numberText(r.value, null, locale);
     case 'state':
       return r.state;
     default:
@@ -575,7 +674,7 @@ export function helperLengthText(seconds: number): string {
 
 /** What the helper is, in one line under its name: its limits, choices, length, hours or what it works out. */
 export function helperAboutText(
-  row: Pick<HelperRow, 'spec'>,
+  row: Pick<HomeHelperRow, 'spec'>,
   w: HomeWorkshopHelpersWords,
   valueName: (value: string) => string,
   locale?: string | null,
@@ -587,12 +686,27 @@ export function helperAboutText(
     case 'toggle':
       return w.kindAbout.toggle;
     case 'number':
+      if (spec.range.unit === null)
+        return fillWords(w.about.amount, {
+          min: num(spec.range.min),
+          max: num(spec.range.max),
+          step: num(spec.range.step),
+        });
       return fillWords(w.about.number, {
         min: num(spec.range.min),
         max: num(spec.range.max),
         unit: spec.range.unit,
         step: num(spec.range.step),
       });
+    case 'counter': {
+      const line = fillWords(w.about.counter, {
+        min: num(spec.min),
+        max: num(spec.max),
+        step: num(spec.step),
+        initial: num(spec.initial),
+      });
+      return spec.restore ? `${line} · ${w.about.counterKeeps}` : line;
+    }
     case 'choice':
       return fillWords(w.about.choice, { options: spec.options.join(', ') });
     case 'text':
@@ -628,7 +742,7 @@ export function helperAboutText(
 
 /** Why a helper can't do all it should now, in words; null when nothing keeps it. */
 export function helperProblemText(
-  row: Pick<HelperRow, 'problem'>,
+  row: Pick<HomeHelperRow, 'problem'>,
   w: HomeWorkshopHelpersWords,
   valueName: (value: string) => string,
 ): string | null {
@@ -638,20 +752,52 @@ export function helperProblemText(
   return fillWords(w.problem[p.problem], { value: valueName(p.value) });
 }
 
-/** What a person may do with a helper by hand: switch it, set a number, choose, type, run a timer, or nothing. */
-export type HelperHand = 'toggle' | 'number' | 'choice' | 'text' | 'timer' | null;
-export function helperHand(row: Pick<HelperRow, 'spec'>): HelperHand {
+/**
+ * What a person may do with a helper by hand: switch it, set a number, choose, type, run a timer, count up or down, or
+ * nothing.
+ */
+export type HelperHand = 'toggle' | 'number' | 'choice' | 'text' | 'timer' | 'counter' | null;
+export function helperHand(row: Pick<HomeHelperRow, 'spec'>): HelperHand {
   const kind = row.spec.kind;
   return kind === 'schedule' || kind === 'derived' ? null : kind;
 }
 
 /** A number typed for a number helper, checked against its limits and step; null when it doesn't fit. */
-export function helperNumberTo(row: HelperRow, typed: string): HelperSetTo | null {
+export function helperNumberTo(row: Pick<HomeHelperRow, 'spec'>, typed: string): HelperSetTo | null {
   if (row.spec.kind !== 'number') return null;
   const value = readHelperNumber(typed);
   const { min, max, step } = row.spec.range;
   if (value === null || value < min || value > max || !fitsStep(value, min, step)) return null;
   return { kind: 'number', value };
+}
+
+/** A count typed for a counter: a whole number between its ends; null when it doesn't fit. */
+export function helperCountTo(row: Pick<HomeHelperRow, 'spec'>, typed: string): RulesHelperSetTo | null {
+  if (row.spec.kind !== 'counter') return null;
+  const value = readWhole(typed);
+  if (value === null || value < row.spec.min || value > row.spec.max) return null;
+  return { kind: 'counter', change: { do: 'set', value } };
+}
+
+/** A counter's step up, step down or reset, as the Home box takes it. */
+export function helperCounterTo(change: Exclude<CounterChange['do'], 'set'>): RulesHelperSetTo {
+  return { kind: 'counter', change: { do: change } };
+}
+
+/**
+ * Which of a counter's buttons do something now: down and up stop at its ends, reset only when it isn't at its start.
+ * An unknown count leaves all three on, for the Home box to answer.
+ */
+export function helperCounterActs(row: Pick<HomeHelperRow, 'spec' | 'reading'>): {
+  down: boolean;
+  up: boolean;
+  reset: boolean;
+} {
+  const spec = row.spec;
+  if (spec.kind !== 'counter') return { down: false, up: false, reset: false };
+  const now = row.reading?.kind === 'count' ? row.reading.value : null;
+  if (now === null) return { down: true, up: true, reset: true };
+  return { down: now > spec.min, up: now < spec.max, reset: now !== spec.initial };
 }
 
 /** A line typed for a text helper; empty clears it, more than one line or too long doesn't fit. */
@@ -663,7 +809,7 @@ export function helperTextTo(typed: string): HelperSetTo | null {
 
 /** The timer's buttons for what it reads now. */
 export function helperTimerActions(
-  row: Pick<HelperRow, 'reading'>,
+  row: Pick<HomeHelperRow, 'reading'>,
 ): ('start' | 'pause' | 'resume' | 'cancel')[] {
   const state = row.reading?.kind === 'state' ? row.reading.state : null;
   if (state === 'active') return ['pause', 'cancel'];
@@ -675,7 +821,8 @@ export function helperTimerActions(
 export interface HelperValueChoice {
   id: string;
   name: string;
-  reads: Reading['kind'] | null;
+  /** A counter reads `count` and a number without a unit `amount`, which no combined value reads. */
+  reads: Reading['kind'] | 'count' | 'amount' | null;
 }
 
 /** The home's values as the editors offer them (`homeEditorChoices`), named as their pickers name them. */
@@ -695,8 +842,8 @@ export function helperValueChoicesOf(
 }
 
 /** Helpers as values others may read, with how they read. */
-export function helperValues(rows: readonly HelperRow[]): HelperValueChoice[] {
-  return rows.map((r) => ({ id: r.value, name: r.name, reads: helperReadingKind(r.spec) }));
+export function helperValues(rows: readonly HomeHelperRow[]): HelperValueChoice[] {
+  return rows.map((r) => ({ id: r.value, name: r.name, reads: rulesHelperReadingKind(r.spec) }));
 }
 
 /** Values a combined value may read for its operator, never itself. */

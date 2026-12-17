@@ -242,6 +242,14 @@ access to operator-configured event sources and fields. The box binds a review t
 checks the chosen controls again on save and creates the rule switched off. Previews never send messages
 or operate devices. Run details use recorded delivery results, leaving missing receipts unknown.
 
+From Home API 2.29 (`rules.helpers`) the helper card also keeps counters (whole numbers counted up, down, reset or set
+by hand) and numbers without a unit, and a card beside it says what the last Bring in did with each helper it found:
+those that need a person first, why one wasn't made or can't be used, what keeps its automations on Home Assistant,
+and Change to open the helper. Words and views come from `@whombat/client` `homeBoxApp/workshopHelpers.ts` and
+`rulesHelpers.ts`, the calls from `workshopHelpersReact.ts`; below 2.29 both apps use the 2.21 workshop, and undo is
+always the workshop's. At 2.29 the rule editors read helpers from `rules.helpers`, so a counter or a number without a
+unit is tested and set as a number. While the session is away the cards keep what Home said last and send nothing.
+
 Groups (Home API 2.26, `groups`) sit beside templates and helpers on the Automations tab (web
 `features/homeBox/HomeGroups.tsx`, phone `screens/homeBox/HomeGroups.tsx`). They are the owner's alone, reads too,
 on the home network or the box's own Link; the card isn't drawn for anyone else, and the cached answers are dropped

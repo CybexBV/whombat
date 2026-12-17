@@ -4,31 +4,41 @@
  * removing one, the owner's choice of which automations hear each event source and which of its fields they read, and
  * Undo for the last save. Everything goes to the Home box in the person's own session; an Undo is offered only in the
  * session that saved and only until the Home box's own deadline.
+ *
+ * From 2.29 the helpers go through `rules.helpers`, which also keeps counters and numbers without a unit, and the hook
+ * reads what the last Bring in did with each helper it found, those that need a person first. Undo is still the
+ * workshop's ticket. While the session is away nothing is sent: what Home said last stays readable, and the hook says so.
  */
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   EVENT_SOURCE_RULES_MAX,
   type EventSourceRow,
-  type HelperRow,
-  type HelperSetTo,
   type HomeRole,
-  type RulesWorkshopInput,
+  type ImportedHelperRow,
+  type RulesHelperSetTo,
+  type RulesHelpersOutput,
   type RulesWorkshopOutput,
+  rulesHelpersAvailable,
   WORKSHOP_HELPERS_MAX,
+  workshopKeepsSpec,
 } from '@whombat/home-api/v2';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { newControlRequest } from '../homeBox/control';
 import { HomeBoxV2Error } from '../homeBox/v2/whombat';
 import { type HomeAppApi, homeAppErrorText } from './api';
 import { homeAppQueryKey } from './react';
+import { importedHelperView, importedSummaryView } from './rulesHelpers';
 import { useHomeRules } from './rulesReact';
 import { fillWords } from './words';
 import {
   type HelperDraft,
+  type HelperDraftKinds,
   type HelperDraftProblem,
   type HelperKind,
   type HelperValueChoice,
+  type HomeHelperRow,
   helperAboutText,
+  helperCounterActs,
   helperDerivedCandidates,
   helperDraftKind,
   helperDraftNamed,
@@ -36,6 +46,7 @@ import {
   helperDraftOp,
   helperDraftSpec,
   helperHand,
+  helperKindsOf,
   helperProblemText,
   helperReadingText,
   helperTimerActions,
@@ -54,13 +65,22 @@ import {
   workshopHelpersClock,
 } from './workshopHelpers';
 
-type Out = RulesWorkshopOutput;
+type Out = RulesWorkshopOutput | RulesHelpersOutput;
 type Refused = Extract<Out, { status: 'refused' }>;
 type Saved = Extract<Out, { status: 'saved' }>;
+type ImportedPage = Extract<RulesHelpersOutput, { status: 'imported' }>;
 
-/** The keys of the two lists in the Home box's cache; `changed: rules` reads `rules.workshop` again. */
+/**
+ * The keys of the lists in the Home box's cache; `changed: rules` reads `rules.workshop` and `rules.helpers` again. A
+ * Home box at 2.29 lists its helpers through `rules.helpers`, which has every kind, an older one through the workshop.
+ */
 export const HOME_WORKSHOP_HELPERS_KEY = homeAppQueryKey('rules.workshop', { action: 'helpers' });
 export const HOME_WORKSHOP_SOURCES_KEY = homeAppQueryKey('rules.workshop', { action: 'sources' });
+export const HOME_RULES_HELPERS_KEY = homeAppQueryKey('rules.helpers', { action: 'helpers' });
+/** What the last Bring in did with each helper, every row or only those that need a person. */
+export function homeImportedHelpersKey(attention: boolean) {
+  return homeAppQueryKey('rules.helpers', { action: 'imported', attention });
+}
 
 /** 128 helpers at 50 a page, and event sources at 32 a page: more pages than that means the Home box changed. */
 const HELPER_PAGES = 4;
@@ -73,11 +93,13 @@ function retryReadOnce(failureCount: number, error: unknown): boolean {
 
 class WorkshopAnswer extends Error {}
 
-async function readHelpers(app: HomeAppApi): Promise<HelperRow[]> {
-  const rows: HelperRow[] = [];
+async function readHelpers(app: HomeAppApi, kinds: HelperDraftKinds): Promise<HomeHelperRow[]> {
+  const rows: HomeHelperRow[] = [];
   let after: string | undefined;
   for (let page = 0; page < HELPER_PAGES; page++) {
-    const out = await app.call('rules.workshop', { action: 'helpers', ...(after ? { after } : {}) });
+    const input = { action: 'helpers', ...(after ? { after } : {}) } as const;
+    const out =
+      kinds === 'rules' ? await app.call('rules.helpers', input) : await app.call('rules.workshop', input);
     if (out.status !== 'helpers') throw new WorkshopAnswer(out.status);
     rows.push(...out.helpers);
     if (!out.next) break;
@@ -108,6 +130,13 @@ export interface HomeWorkshopHelpersOptions {
   enabled?: boolean;
   /** The Home box's time zone when it is known, so events say their time as the runs do. */
   timeZone?: string;
+  /**
+   * The minor of Home API 2 the session agreed. From 2.29 helpers go through `rules.helpers` and Bring in's outcomes are
+   * read; below (or unknown) everything stays the workshop's.
+   */
+  minor?: number | null;
+  /** The session is away now: nothing is sent, and what was read stays. */
+  offline?: boolean;
 }
 
 export interface WorkshopNotice {
@@ -126,12 +155,33 @@ interface UndoOffer {
 export function useHomeWorkshopHelpers(app: HomeAppApi | null, options: HomeWorkshopHelpersOptions) {
   const { locale, role, timeZone } = options;
   const enabled = app !== null && (options.enabled ?? true);
+  const offline = options.offline === true;
+  const kinds: HelperDraftKinds = rulesHelpersAvailable(options.minor ?? 0) ? 'rules' : 'workshop';
+  const spoken = kinds === 'rules';
+  const helpersKey = spoken ? HOME_RULES_HELPERS_KEY : HOME_WORKSHOP_HELPERS_KEY;
   const words = homeWorkshopHelpersWords(locale);
   const qc = useQueryClient();
   const helpersQ = useQuery({
-    queryKey: HOME_WORKSHOP_HELPERS_KEY,
-    queryFn: () => readHelpers(app as HomeAppApi),
+    queryKey: helpersKey,
+    queryFn: () => readHelpers(app as HomeAppApi, kinds),
     enabled,
+    retry: retryReadOnce,
+  });
+  const [attentionOnly, setAttentionOnly] = useState(false);
+  const importedQ = useInfiniteQuery({
+    queryKey: homeImportedHelpersKey(attentionOnly),
+    queryFn: async ({ pageParam }): Promise<ImportedPage> => {
+      const out = await (app as HomeAppApi).call('rules.helpers', {
+        action: 'imported',
+        ...(attentionOnly ? { attention: true as const } : {}),
+        ...(pageParam ? { after: pageParam } : {}),
+      });
+      if (out.status !== 'imported') throw new WorkshopAnswer(out.status);
+      return out;
+    },
+    initialPageParam: null as string | null,
+    getNextPageParam: (last) => last.next,
+    enabled: enabled && spoken,
     retry: retryReadOnce,
   });
   const sourcesQ = useQuery({
@@ -150,6 +200,8 @@ export function useHomeWorkshopHelpers(app: HomeAppApi | null, options: HomeWork
   const [permissions, setPermissions] = useState<SourcePermissionsDraft | null>(null);
   const [offer, setOffer] = useState<UndoOffer | null>(null);
   const [now, setNow] = useState(Date.now);
+  // The helper an imported row asked to change: its form opens once the list has it.
+  const [opening, setOpening] = useState<string | null>(null);
   // Each write is one turn; an answer that comes after the hook moved on (another write, a new session) is dropped.
   const turn = useRef(0);
   const mounted = useRef(true);
@@ -169,7 +221,10 @@ export function useHomeWorkshopHelpers(app: HomeAppApi | null, options: HomeWork
     setPermissions(null);
     setOffer(null);
     setNotice(null);
+    setOpening(null);
   }, [app]);
+  // A session gone away sends nothing: an open form or question stays, but its buttons wait (`readOnly`).
+  const readOnly = offline;
 
   const rows = helpersQ.data ?? [];
   const sources = sourcesQ.data ?? [];
@@ -197,10 +252,10 @@ export function useHomeWorkshopHelpers(app: HomeAppApi | null, options: HomeWork
       const key = `${r.helper}:${r.endsAt}`;
       if (Date.parse(r.endsAt) <= now && !ranOut.current.has(key)) {
         ranOut.current.add(key);
-        void qc.invalidateQueries({ queryKey: HOME_WORKSHOP_HELPERS_KEY });
+        void qc.invalidateQueries({ queryKey: helpersKey });
       }
     }
-  }, [rows, now, qc]);
+  }, [rows, now, qc, helpersKey]);
   useEffect(() => {
     if (offer && (Date.parse(offer.until) <= now || (offer.valid && !offer.valid()))) setOffer(null);
   }, [offer, now]);
@@ -211,28 +266,35 @@ export function useHomeWorkshopHelpers(app: HomeAppApi | null, options: HomeWork
   }
   function readAgain(what: 'helpers' | 'sources' | 'both') {
     // The editor keeps a separate projection for each role without text or payloads.
-    if (what !== 'sources')
+    if (what !== 'sources') {
       void qc.invalidateQueries({ queryKey: homeAppQueryKey('rules.workshop', { editor: 'helpers' }) });
+      void qc.invalidateQueries({ queryKey: homeAppQueryKey('rules.helpers', { editor: 'helpers' }) });
+    }
     if (what !== 'helpers')
       void qc.invalidateQueries({ queryKey: homeAppQueryKey('rules.workshop', { editor: 'sources' }) });
-    if (what !== 'sources') void qc.invalidateQueries({ queryKey: HOME_WORKSHOP_HELPERS_KEY });
+    if (what !== 'sources') {
+      void qc.invalidateQueries({ queryKey: helpersKey });
+      // A save, a removal or an Undo may change what keeps an imported helper's automations from taking over.
+      if (spoken)
+        void qc.invalidateQueries({ queryKey: homeAppQueryKey('rules.helpers', { action: 'imported' }) });
+    }
     if (what !== 'helpers') void qc.invalidateQueries({ queryKey: HOME_WORKSHOP_SOURCES_KEY });
   }
 
   /** One write: busy while it runs, its answer only if nothing moved on meanwhile, the list read again after. */
   async function write(
     key: string,
-    input: RulesWorkshopInput,
+    send: (app: HomeAppApi) => Promise<Out>,
     after: 'helpers' | 'sources',
     done: (out: Out) => void,
   ): Promise<void> {
-    if (!app || busy) return;
+    if (!app || busy || readOnly) return;
     const id = ++turn.current;
     const valid = app.reviewSession?.() ?? null;
     setBusy(key);
     setNotice(null);
     try {
-      const out = await app.call('rules.workshop', input);
+      const out = await send(app);
       if (!mounted.current || id !== turn.current) return;
       if (out.status === 'refused') {
         setNotice({ tone: 'problem', text: refusedText(out) });
@@ -254,18 +316,18 @@ export function useHomeWorkshopHelpers(app: HomeAppApi | null, options: HomeWork
   }
 
   const taken = rows.map((r) => r.helper);
-  const checked = editor ? helperDraftSpec(editor.draft, taken) : null;
+  const checked = editor ? helperDraftSpec(editor.draft, taken, kinds) : null;
   const problems: HelperDraftProblem[] = editor?.tried && checked && !checked.ok ? checked.problems : [];
 
   function startNew(kind: HelperKind = 'toggle') {
-    if (busy || rows.length >= WORKSHOP_HELPERS_MAX) return;
+    if (busy || readOnly || rows.length >= WORKSHOP_HELPERS_MAX) return;
     setRemoving(null);
     setNotice(null);
     setEditor({ draft: newHelperDraft(kind), tried: false });
   }
   function startEdit(helper: string) {
     const row = rows.find((r) => r.helper === helper);
-    if (busy || !row) return;
+    if (busy || readOnly || !row) return;
     setRemoving(null);
     setNotice(null);
     setEditor({ draft: helperDraftOf(row), tried: false });
@@ -285,15 +347,27 @@ export function useHomeWorkshopHelpers(app: HomeAppApi | null, options: HomeWork
   }
   async function save() {
     if (!editor) return;
-    const spec = helperDraftSpec(editor.draft, taken);
+    const spec = helperDraftSpec(editor.draft, taken, kinds);
     if (!spec.ok) {
       setEditor({ ...editor, tried: true });
       return;
     }
     const name = spec.name;
+    const kept = spec.spec;
+    const input = {
+      action: 'helper.save',
+      helper: spec.helper,
+      revision: editor.draft.revision,
+      name,
+    } as const;
     await write(
       'save',
-      { action: 'helper.save', helper: spec.helper, revision: editor.draft.revision, name, spec: spec.spec },
+      (a) => {
+        if (spoken) return a.call('rules.helpers', { ...input, spec: kept });
+        // Below 2.29 the form never offers a counter or a number without a unit; this only keeps the types honest.
+        if (!workshopKeepsSpec(kept)) throw new WorkshopAnswer('invalid');
+        return a.call('rules.workshop', { ...input, spec: kept });
+      },
       'helpers',
       () => {
         setEditor(null);
@@ -307,7 +381,7 @@ export function useHomeWorkshopHelpers(app: HomeAppApi | null, options: HomeWork
   }
 
   function askRemove(helper: string) {
-    if (busy) return;
+    if (busy || readOnly) return;
     setEditor(null);
     setNotice(null);
     setRemoving(helper);
@@ -315,9 +389,10 @@ export function useHomeWorkshopHelpers(app: HomeAppApi | null, options: HomeWork
   async function confirmRemove() {
     const row = rows.find((r) => r.helper === removing);
     if (!row) return setRemoving(null);
+    const input = { action: 'helper.remove', helper: row.helper, revision: row.revision } as const;
     await write(
       'remove',
-      { action: 'helper.remove', helper: row.helper, revision: row.revision },
+      (a) => (spoken ? a.call('rules.helpers', input) : a.call('rules.workshop', input)),
       'helpers',
       () => {
         setRemoving(null);
@@ -327,30 +402,38 @@ export function useHomeWorkshopHelpers(app: HomeAppApi | null, options: HomeWork
   }
 
   /** Sets a helper by hand. A lost answer is asked again once with the same request, which Home answers as the first. */
-  async function set(helper: string, to: HelperSetTo) {
-    if (!app || busy) return;
+  async function set(helper: string, to: RulesHelperSetTo) {
+    if (!app || busy || readOnly) return;
+    // A counter's change exists only from 2.29; an older Home box never lists a counter.
+    if (!spoken && to.kind === 'counter') return;
     const id = ++turn.current;
     const request = newControlRequest();
-    const input: RulesWorkshopInput = { action: 'helper.set', helper, request, to };
+    const send = (): Promise<Out> => {
+      if (spoken) return app.call('rules.helpers', { action: 'helper.set', helper, request, to });
+      if (to.kind === 'counter') throw new WorkshopAnswer('not_found');
+      return app.call('rules.workshop', { action: 'helper.set', helper, request, to });
+    };
     setBusy(`set:${helper}`);
     setNotice(null);
     try {
       let out: Out;
       try {
-        out = await app.call('rules.workshop', input);
+        out = await send();
       } catch (e) {
         if (e instanceof HomeBoxV2Error) throw e;
-        out = await app.call('rules.workshop', input);
+        out = await send();
       }
       if (!mounted.current || id !== turn.current) return;
       if (out.status === 'refused') {
         setNotice({ tone: 'problem', text: refusedText(out) });
         return;
       }
-      if (out.status === 'helper')
-        qc.setQueryData<HelperRow[]>(HOME_WORKSHOP_HELPERS_KEY, (old) =>
-          old?.map((r) => (r.helper === out.helper.helper ? out.helper : r)),
+      if (out.status === 'helper') {
+        const next: HomeHelperRow = out.helper;
+        qc.setQueryData<HomeHelperRow[]>(helpersKey, (old) =>
+          old?.map((r) => (r.helper === next.helper ? next : r)),
         );
+      }
     } catch (e) {
       if (mounted.current && id === turn.current)
         setNotice({ tone: 'problem', text: homeAppErrorText(e, { locale }) });
@@ -362,7 +445,7 @@ export function useHomeWorkshopHelpers(app: HomeAppApi | null, options: HomeWork
 
   function editPermissions(source: string) {
     const row = sources.find((s) => s.source === source);
-    if (!mayPermit || busy || !row) return;
+    if (!mayPermit || busy || readOnly || !row) return;
     setNotice(null);
     setPermissions(sourcePermissionsDraft(row));
   }
@@ -382,13 +465,14 @@ export function useHomeWorkshopHelpers(app: HomeAppApi | null, options: HomeWork
     if (!sourcePermissionsChanged(d, row)) return setPermissions(null);
     await write(
       `perm:${d.source}`,
-      {
-        action: 'source.permissions.set',
-        source: d.source,
-        revision: d.revision,
-        rules: d.rules,
-        fields: d.fields,
-      },
+      (a) =>
+        a.call('rules.workshop', {
+          action: 'source.permissions.set',
+          source: d.source,
+          revision: d.revision,
+          rules: d.rules,
+          fields: d.fields,
+        }),
       'sources',
       () => {
         setPermissions(null);
@@ -399,7 +483,7 @@ export function useHomeWorkshopHelpers(app: HomeAppApi | null, options: HomeWork
 
   async function undo() {
     const o = offer;
-    if (!app || !o || busy) return;
+    if (!app || !o || busy || readOnly) return;
     if (o.valid && !o.valid()) return setOffer(null);
     const id = ++turn.current;
     setBusy('undo');
@@ -419,8 +503,30 @@ export function useHomeWorkshopHelpers(app: HomeAppApi | null, options: HomeWork
     }
   }
 
+  // An imported row's Change opens the helper's form, once the list has it (it may still be on its way after a save).
+  // biome-ignore lint/correctness/useExhaustiveDependencies: startEdit reads this render's rows, which are listed.
+  useEffect(() => {
+    if (!opening || busy) return;
+    if (rows.some((r) => r.helper === opening)) startEdit(opening);
+    setOpening(null);
+  }, [opening, rows, busy]);
+
+  const importedPages = importedQ.data?.pages ?? [];
+  const importedFirst = importedPages[0] ?? null;
+  const importedRows: ImportedHelperRow[] = [];
+  {
+    const seen = new Set<string>();
+    for (const page of importedPages)
+      for (const row of page.rows)
+        if (!seen.has(row.ref)) {
+          seen.add(row.ref);
+          importedRows.push(row);
+        }
+  }
+  const ruleName = (rule: string) => ruleNames.get(rule) ?? null;
+
   const draft = editor?.draft ?? null;
-  const usedNames = (row: HelperRow) => {
+  const usedNames = (row: HomeHelperRow) => {
     const names = row.usedBy.map((r) => ruleNames.get(r) ?? words.sources.gone);
     return row.usedByMore ? [...names, `+${row.usedByMore}`] : names;
   };
@@ -434,6 +540,10 @@ export function useHomeWorkshopHelpers(app: HomeAppApi | null, options: HomeWork
     busy,
     notice,
     dismissNotice: () => setNotice(null),
+    /** The Home box keeps counters and numbers without a unit and says what Bring in did (2.29). */
+    spoken,
+    /** The session is away: nothing can be sent until it is back. */
+    offline: readOnly ? words.offline : null,
     helpers: {
       loading: helpersQ.isPending && enabled,
       error: helpersQ.isError ? homeAppErrorText(helpersQ.error, { locale }) : null,
@@ -453,6 +563,10 @@ export function useHomeWorkshopHelpers(app: HomeAppApi | null, options: HomeWork
           reading: helperReadingText(row, words, now, locale),
           /** For a switch: on now (null: unknown). */
           on: reading?.kind === 'on' ? reading.on : null,
+          /** For a counter: which of its buttons do something now. */
+          counter: helperCounterActs(row),
+          /** Made or kept by a Bring in (2.29). */
+          fromBringIn: !!row.imported,
           problem: helperProblemText(row, words, valueName),
           used: used ? words.usedBy(used) : words.unused,
           usedNames: usedNames(row),
@@ -467,6 +581,9 @@ export function useHomeWorkshopHelpers(app: HomeAppApi | null, options: HomeWork
       ? {
           draft,
           isNew: draft.revision === null,
+          /** The kinds a new helper may be on this Home box, and whether a number may have no unit. */
+          kinds: helperKindsOf(kinds),
+          unitless: spoken,
           problems,
           problemText: (p: HelperDraftProblem) => words.form.problems[p],
           busy: busy === 'save',
@@ -543,6 +660,34 @@ export function useHomeWorkshopHelpers(app: HomeAppApi | null, options: HomeWork
     toggleField,
     savePermissions,
     cancelPermissions: () => setPermissions(null),
+    imported: spoken
+      ? {
+          loading: importedQ.isPending && enabled,
+          error: importedQ.isError ? homeAppErrorText(importedQ.error, { locale }) : null,
+          retry: () => void importedQ.refetch(),
+          summary: importedFirst
+            ? importedSummaryView(importedFirst.summary, words, { locale, timeZone })
+            : null,
+          rows: importedRows.map((row) =>
+            importedHelperView(row, words, { ruleName, helpers: taken, locale }),
+          ),
+          attentionOnly,
+          // Both read again from the Home box: while the session is away the list stays as it was read.
+          setAttentionOnly: (on: boolean) => {
+            if (!readOnly) setAttentionOnly(on);
+          },
+          more: importedQ.hasNextPage && !importedQ.isFetchingNextPage,
+          loadingMore: importedQ.isFetchingNextPage,
+          loadMore: () => {
+            if (!readOnly) void importedQ.fetchNextPage();
+          },
+          /** Opens the form of the home's helper an imported row names. */
+          change: (helper: string) => {
+            if (busy || readOnly) return;
+            setOpening(helper);
+          },
+        }
+      : null,
     undo: offer
       ? {
           until: fillWords(words.undo.until, { time: workshopHelpersClock(offer.until, locale, timeZone) }),

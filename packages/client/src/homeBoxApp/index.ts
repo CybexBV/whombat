@@ -124,6 +124,7 @@ export * from './roomPilot';
 export * from './roomPilotMemory';
 export * from './routes';
 export * from './rulesCache';
+export * from './rulesHelpers';
 export * from './startCache';
 export * from './status';
 export type { HomeTeaching, TeachingAction, TeachingPanel } from './teaching';

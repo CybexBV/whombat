@@ -137,6 +137,11 @@ the combined installer with `--keep-guests`.
   A check sends nothing. A routine made from a template starts off. Review the devices before switching
   it on. An undo is available for 30 minutes while the saved change still stands. Only the owner can
   choose which routines hear an event and which fields they can read.
+- From Home 2.29 a helper can also be a counter (a whole number counted up, down, reset or set by hand, between its
+  own lowest and highest) or a number without a unit, and automations can test and set both. Under the helpers,
+  **Helpers from Bring in** says what the last Bring in did with each helper it found, those that need someone first:
+  why one wasn't made or can't be used, and what keeps its automations on Home Assistant. Change opens the helper to
+  fix it. Owners and admins see it; it never shows what a text helper holds or a Home Assistant id.
 - Owners and admins make and change automations themselves: New automation on Automations, or Edit on one (its row or
   its page). The editor has When, Only if, Do and an optional Undo later; values are picked by room, and the Home box's
   own sentence shows as they change. Save keeps it; a new one starts off until they switch it on. The Home box's own

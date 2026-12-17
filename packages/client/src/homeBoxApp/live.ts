@@ -28,7 +28,7 @@ const PEOPLE_CALLS = {
 
 /** What a Home box's automations and scenes change, from Home API 2.1: their own reads, and the rooms' scene buttons. */
 const RULE_CALLS = {
-  rules: ['rules', 'rule', 'rules.runs', 'rules.workshop'],
+  rules: ['rules', 'rule', 'rules.runs', 'rules.workshop', 'rules.helpers'],
   scenes: ['scenes', 'room', 'rules', 'rule'],
 } as const;
 

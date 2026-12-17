@@ -5,16 +5,18 @@
  * id. The Home box's live messages (`changed` rules or scenes, `rule_ran`) keep these current (`live.ts`).
  */
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type {
-  EventSourceRow,
-  HelperRow,
-  HomeCallInput,
-  HomeCallOutput,
-  HomeError,
-  RuleDetail,
-  RuleRow,
-  RuleRun,
-  SceneRow,
+import {
+  type EventSourceRow,
+  type HelperRow,
+  type HomeCallInput,
+  type HomeCallOutput,
+  type HomeError,
+  type RuleDetail,
+  type RuleRow,
+  type RuleRun,
+  type RulesHelperRow,
+  rulesHelpersAvailable,
+  type SceneRow,
 } from '@whombat/home-api/v2';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { newControlRequest } from '../homeBox/control';
@@ -350,6 +352,20 @@ export function useHomeDraft<C extends 'rules.draft' | 'scenes.draft'>(
 const HELPER_PAGES = 4;
 const SOURCE_PAGES = 16;
 
+/** Every page of 2.29's helpers (`rules.helpers`), which has counters and numbers without a unit too. */
+async function readRulesHelperPages(api: HomeAppApi, most: number): Promise<RulesHelperRow[]> {
+  const rows: RulesHelperRow[] = [];
+  let after: string | undefined;
+  for (let page = 0; page < most; page++) {
+    const out = await api.call('rules.helpers', { action: 'helpers', ...(after ? { after } : {}) });
+    if (out.status !== 'helpers') throw new Error(`rules.helpers helpers answered ${out.status}`);
+    rows.push(...out.helpers);
+    if (!out.next || out.next === after) break;
+    after = out.next;
+  }
+  return rows;
+}
+
 /** Every page of the workshop's helpers or sources, read one after the other. */
 async function readWorkshopPages<A extends 'helpers' | 'sources'>(
   api: HomeAppApi,
@@ -373,20 +389,25 @@ async function readWorkshopPages<A extends 'helpers' | 'sources'>(
 /**
  * The helpers and event sources the automation editor offers (`rules.workshop`), every page, while `reach` is `read`:
  * an owner or admin, live on the home network or the box's own Link, at 2.21 or later (`homeRuleWorkshopReach`).
+ * From 2.29 (`minor`) the helpers come from `rules.helpers`, so a counter and a number without a unit are choices too.
  * While the session is away for a moment (`keep`) what was read stays; elsewhere (`none`) there is none. Only names,
  * value ids and shapes are kept, never a helper's text or a source's payload, keyed by who reads them (`scope`).
  */
 export function useHomeRuleWorkshopValues(
   api: HomeAppApi | null,
-  at: { reach: HomeRuleWorkshopReach; scope: string | null },
+  at: { reach: HomeRuleWorkshopReach; scope: string | null; minor?: number | null },
 ): HomeRuleWorkshopValues | null {
   const read = api !== null && at.reach === 'read' && !!at.scope;
   const scope = at.scope ?? '';
+  const every = rulesHelpersAvailable(at.minor ?? 0);
   const helpers = useQuery<readonly HomeRuleHelper[]>({
-    queryKey: homeAppQueryKey('rules.workshop', { editor: 'helpers', scope }),
+    queryKey: homeAppQueryKey(every ? 'rules.helpers' : 'rules.workshop', { editor: 'helpers', scope }),
     queryFn: async () => {
       if (!api) throw unreachable();
-      return homeRuleWorkshopValues(await readWorkshopPages(api, 'helpers', HELPER_PAGES), []).helpers;
+      const rows = every
+        ? await readRulesHelperPages(api, HELPER_PAGES)
+        : await readWorkshopPages(api, 'helpers', HELPER_PAGES);
+      return homeRuleWorkshopValues(rows, []).helpers;
     },
     enabled: read,
     retry: retryReadOnce,

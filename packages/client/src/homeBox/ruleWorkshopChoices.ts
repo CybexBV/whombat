@@ -10,21 +10,25 @@
  *   helper a rule may set. The scene editor never gets them.
  * - What crosses into the choices is a name, a value id and its shape. A text helper's text, a preset's text, a
  *   source's methods, payload, topic or token never do.
+ * - From 2.29 (`rules.helpers`) a helper may be a counter or a number without a unit. A start or condition tests it
+ *   above or below a number, and a step sets it to a number between its ends, as any number; it has no unit to show.
  */
-import type { Reading, ValueRange } from '@whombat/home-api';
+import type { Reading, Unit, ValueRange } from '@whombat/home-api';
 import {
   EVENT_DEVICE,
   type EventSourceRow,
   HELPER_DEVICE,
   HELPER_TEXT_STATES,
   HELPER_TIMER_STATES,
-  type HelperRow,
   type HelperSpec,
   HOME_RULES_WORKSHOP_MINOR,
   type HomeRole,
   type HomeRoute,
   helperWritableRange,
   type PayloadField,
+  type RulesHelperReading,
+  type RulesHelperRow,
+  type RulesHelperSpec,
   workshopRouteAllowed,
 } from '@whombat/home-api/v2';
 import {
@@ -65,7 +69,7 @@ export interface HomeRuleHelper {
   value: string;
   word: string;
   name: string;
-  kind: HelperSpec['kind'];
+  kind: RulesHelperSpec['kind'];
   reads: HomeValueReads;
   /** What a step may set it to; null when no rule sets it (a schedule, a derived value, a text without presets). */
   range: ValueRange | null;
@@ -90,14 +94,22 @@ export interface HomeRuleWorkshopValues {
   sources: readonly HomeRuleEventSource[];
 }
 
+/**
+ * The editor's number range and reading carry a unit only to show it beside the field and the reading, and an empty one
+ * shows none: a counter and a number without a unit (2.29) have no unit, which the contract's `Unit` can't say.
+ */
+const NO_UNIT = '' as Unit;
+
 /** What a helper reads as, for a test: a timer reads `finished` too, a text `empty`, `custom` or a preset's word. */
-function helperReads(spec: HelperSpec): HomeValueReads {
+function helperReads(spec: RulesHelperSpec): HomeValueReads {
   switch (spec.kind) {
     case 'toggle':
     case 'schedule':
       return { kind: 'on' };
     case 'number':
-      return { kind: 'number', unit: spec.range.unit };
+      return { kind: 'number', unit: spec.range.unit ?? '' };
+    case 'counter':
+      return { kind: 'number', unit: '' };
     case 'choice':
       return { kind: 'state', states: [...spec.options] };
     case 'text':
@@ -136,13 +148,30 @@ function sourceReads(kind: EventSourceRow['kind']): HomeValueReads {
   return kind === 'calendar' ? { kind: 'on' } : { kind: 'state', states: ['received', 'idle'] };
 }
 
+/** What a step may set a helper to, as the editor's range: a counter a whole number between its ends. */
+function helperRange(spec: RulesHelperSpec): ValueRange | null {
+  if (spec.kind === 'counter')
+    return { kind: 'number', min: spec.min, max: spec.max, step: 1, unit: NO_UNIT };
+  if (spec.kind === 'number' && spec.range.unit === null)
+    return { kind: 'number', min: spec.range.min, max: spec.range.max, step: spec.range.step, unit: NO_UNIT };
+  return helperWritableRange(spec as HelperSpec);
+}
+
+/** What a helper reads now as the editor reads a value: a count or an amount is a number without a unit. */
+function helperReading(reading: RulesHelperReading | null): Reading | null {
+  if (!reading) return null;
+  if (reading.kind === 'count' || reading.kind === 'amount')
+    return { kind: 'number', value: reading.value, unit: NO_UNIT };
+  return reading;
+}
+
 /**
- * The helpers and sources as the editor keeps them, from the workshop's rows: only names, value ids and shapes, and
- * only the payload fields the owner lets rules read. A helper or source whose value isn't one (a newer Home box's) is
- * left out.
+ * The helpers and sources as the editor keeps them, from the workshop's rows (or 2.29's, with every kind): only names,
+ * value ids and shapes, and only the payload fields the owner lets rules read. A helper or source whose value isn't one
+ * (a newer Home box's) is left out.
  */
 export function homeRuleWorkshopValues(
-  helpers: readonly HelperRow[],
+  helpers: readonly Omit<RulesHelperRow, 'imported'>[],
   sources: readonly EventSourceRow[],
 ): HomeRuleWorkshopValues {
   return {
@@ -154,8 +183,8 @@ export function homeRuleWorkshopValues(
         name: h.name,
         kind: h.spec.kind,
         reads: helperReads(h.spec),
-        range: helperWritableRange(h.spec),
-        reading: h.reading,
+        range: helperRange(h.spec),
+        reading: helperReading(h.reading),
       })),
     sources: sources
       .filter((s) => homeEventValue(s.value))
