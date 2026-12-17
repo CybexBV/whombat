@@ -13,6 +13,7 @@ import {
   type HomeMigrateWhombatAnswer,
   homeMigrateBringInView,
   homeMigrateCardView,
+  homeMigrateGroupHeld,
   homeMigrateGroupPairs,
   homeMigrateGuessesView,
   homeMigrateHandBackRows,
@@ -23,6 +24,7 @@ import {
   homeMigratePickView,
   homeMigratePrevStep,
   homeMigrateProblemText,
+  homeMigrateScoreless,
   homeMigrateScreen,
   homeMigrateSettingsRow,
   homeMigrateShadowView,
@@ -41,6 +43,16 @@ const shadow = MIGRATION_SHADOW as unknown as Migration;
 const takingOver = CALL_EXAMPLES['migration.set'].output as unknown as Migration;
 const candidates = CALL_EXAMPLES['ha.candidates'].output as unknown as HaCandidates;
 const week = MIGRATION_OLDER_CALLS['shadow.week'].output as unknown as ShadowWeek;
+
+/** Shadow on a Home box that stops reading Home Assistant after Bring in: no score, nothing to wait for. */
+function scoreless(m: Migration): Migration {
+  const s = m.shadow;
+  if (!s) throw new Error('no shadow');
+  return {
+    ...m,
+    shadow: { ...s, today: null, goodDays: 0, needs: 0, ready: s.since, homeAssistant: null },
+  } as Migration;
+}
 
 const answer = (
   device: string,
@@ -216,6 +228,61 @@ describe('Shadow', () => {
   });
 });
 
+describe('Shadow with nothing to wait for', () => {
+  it('shows only that nothing was sent, with Take over at once', () => {
+    const now = scoreless(shadow);
+    expect(homeMigrateScoreless(now.shadow)).toBe(true);
+    expect(homeMigrateScoreless(shadow.shadow)).toBe(false);
+    const conn = {
+      connection: { url: 'http://10.100.20.10:8123', state: 'ok', checked: '2026-12-14T09:30:00+01:00' },
+    } as never;
+    const v = homeMigrateShadowView(now, null, conn, o);
+    expect(v).toMatchObject({
+      scoreless: true,
+      days: [],
+      ready: null,
+      takeNow: true,
+      foot: null,
+      haState: null,
+    });
+    expect(v?.tiles.map((t) => t.key)).toEqual(['sent']);
+    expect(v?.free).toBe(w.shadow.free);
+    expect(v?.nothingSent).toContain('Teo Lindqvist');
+    // An older Home box keeps its week, and says nothing of not needing Home Assistant.
+    expect(homeMigrateShadowView(shadow, week, null, o)).toMatchObject({ scoreless: false, free: null });
+  });
+
+  it('draws no dots and no good days on Home’s card, and offers Take over at once', () => {
+    const card = MIGRATION_CARDS.shadowForAdmin as unknown as MigrationCard;
+    const ready = { ...card, shadow: { goodDays: 0, needs: 0, ready: true } } as MigrationCard;
+    const admin = homeMigrateCardView(ready, { ...o, role: 'admin' });
+    expect(admin).toMatchObject({ kind: 'ready', primary: true, dots: null, line: w.card.shadowLineNow });
+    expect(admin?.action).toBe(w.takeOver.take);
+    expect(homeMigrateCardView(ready, { ...o, role: 'member' })).toMatchObject({
+      action: null,
+      dots: null,
+      line: w.card.shadowMember,
+    });
+    // A Home box at 2.22 says the same before Shadow is ready, and starts without a week of listening.
+    expect(homeMigrateCardView(card, { ...o, role: 'admin', scoreless: true })).toMatchObject({
+      kind: 'shadow',
+      dots: null,
+      line: w.card.shadowLineNow,
+    });
+    const notStarted = { ...card, state: 'not_started', shadow: null } as MigrationCard;
+    expect(homeMigrateCardView(notStarted, { ...o, role: 'owner', offer: null, scoreless: true })?.line).toBe(
+      w.card.startLineNow,
+    );
+  });
+
+  it('says in Settings that Take over waits on nobody', () => {
+    const row = homeMigrateSettingsRow(scoreless(shadow), o);
+    expect(row).toMatchObject({ strong: w.settings.rowShadowNow, action: 'take', primary: true });
+    const base = { ...shadow, state: 'not_started', shadow: null } as unknown as Migration;
+    expect(homeMigrateSettingsRow(base, { ...o, scoreless: true }).text).toBe(w.settings.rowNoneNow);
+  });
+});
+
 describe('Take over', () => {
   it('goes in three steps, strictly in order, each with Hand back', () => {
     const v = homeMigrateTakeOverView(takingOver, HOME, { ...o, role: 'owner' });
@@ -254,6 +321,67 @@ describe('Take over', () => {
       expect.objectContaining({ entity: 'automation.living_room_sun', name: 'Blinds against the sun' }),
     ]);
     expect(homeMigrateGroupPairs(group, [])).toEqual([]);
+  });
+
+  it('says which rules of a room a hold keeps back on a Home box without checks, and why', () => {
+    const group = {
+      ...takingOver.takeOver?.rooms.groups.find((g) => g.group === 'whole-home'),
+    } as NonNullable<Migration['takeOver']>['rooms']['groups'][number];
+    const row = (rule: string, on: boolean, entity: string) =>
+      ({
+        rule,
+        on,
+        takesOver: [{ entity, name: entity, state: 'unknown', switched: null }],
+      }) as unknown as RuleRow;
+    const held = { ...group, state: 'ready', rules: ['ru_a', 'ru_b', 'ru_c'] } as typeof group;
+    const rules = [
+      row('ru_a', true, 'automation.a'),
+      row('ru_b', false, 'automation.b'),
+      row('ru_c', false, 'automation.c'),
+    ];
+    // Take over went through for one and left two off: the AI move holds one, a deleted part the other.
+    const out = homeMigrateGroupHeld(held, rules, new Set(['automation.b']));
+    expect(out).toEqual({
+      held: [
+        { rule: 'ru_b', why: 'suggestion' },
+        { rule: 'ru_c', why: 'deleted_part' },
+      ],
+      free: false,
+    });
+    // Before Take over only a suggestion is known to hold one; the others still go.
+    const before = rules.map((r) => ({ ...r, on: false }));
+    expect(homeMigrateGroupHeld(held, before, new Set(['automation.b']))).toEqual({
+      held: [{ rule: 'ru_b', why: 'suggestion' }],
+      free: true,
+    });
+    expect(homeMigrateGroupHeld(held, before, new Set())).toBeNull();
+    // An older Home box's rules carry checks, which say why on the Take over page.
+    const checked = rules.map((r) => ({
+      ...r,
+      check: { state: 'waiting', matched: 0, differed: 0, since: '' },
+    }));
+    expect(homeMigrateGroupHeld(held, checked as never, new Set(['automation.b']))).toBeNull();
+
+    const m = {
+      ...takingOver,
+      takeOver: { ...takingOver.takeOver, rooms: { ...takingOver.takeOver?.rooms, groups: [held] } },
+    } as Migration;
+    const owner = homeMigrateTakeOverView(m, HOME, {
+      ...o,
+      role: 'owner',
+      rules,
+      holding: new Set(['automation.b']),
+    })?.rooms.groups[0];
+    expect(owner?.actions).toEqual([]);
+    expect(owner?.line).toContain(w.takeOver.rooms.heldAnyway);
+    const admin = homeMigrateTakeOverView(m, HOME, {
+      ...o,
+      role: 'admin',
+      rules: before,
+      holding: new Set(['automation.b']),
+    })?.rooms.groups[0];
+    expect(admin?.actions).toEqual(['take']);
+    expect(admin?.line).not.toContain(w.takeOver.rooms.heldAnyway);
   });
 
   it('lists what Hand back everything gives back', () => {
