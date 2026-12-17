@@ -23,6 +23,7 @@ type Operations interface {
 	Forget(ctx context.Context, secret peer.Secret, unpair bool) (UnpairResult, error)
 	Status(ctx context.Context, secret peer.Secret) (Status, error)
 	Action(ctx context.Context, secret peer.Secret, action peer.Action) (peer.ActionResult, error)
+	ADB(ctx context.Context, secret peer.Secret, action string) (ADBStatus, error)
 	Settings(ctx context.Context, secret peer.Secret, settings FailoverSettings) (Failover, error)
 }
 
@@ -48,11 +49,12 @@ const (
 )
 
 type Status struct {
-	V        int      `json:"v"` // peer.ProtocolVersion
-	Lease    Lease    `json:"lease"`
-	USB      USB      `json:"usb"`
-	Phone    Phone    `json:"phone"`
-	Failover Failover `json:"failover"`
+	V        int        `json:"v"` // peer.ProtocolVersion
+	Lease    Lease      `json:"lease"`
+	USB      USB        `json:"usb"`
+	Phone    Phone      `json:"phone"`
+	Failover Failover   `json:"failover"`
+	ADB      *ADBStatus `json:"adb,omitempty"`
 }
 
 type USB struct {

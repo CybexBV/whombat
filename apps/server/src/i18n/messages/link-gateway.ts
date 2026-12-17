@@ -754,4 +754,131 @@ export const LINK_GATEWAY = splitPairs({
     'The Pixel didn’t answer in time, so Whombat can’t tell whether it started. Look again in a moment.',
     'De Pixel antwoordde niet op tijd, dus Whombat weet niet of het begon. Kijk zo nog eens.',
   ],
+
+  // The owner's optional USB checks and temporary access from their computer.
+  'phrase.linkGateway.adb.owner': [
+    'Only the owner can use ADB from the Link Gateway page.',
+    'Alleen de eigenaar kan ADB gebruiken op de pagina van Link Gateway.',
+  ],
+  'phrase.linkGateway.adb.backup': [
+    'Wait until this Whombat stops using the Pixel for internet.',
+    'Wacht tot deze Whombat de Pixel niet meer voor internet gebruikt.',
+  ],
+  'phrase.linkGateway.adb.connectFirst': [
+    'Connect Link Gateway over USB before turning on ADB checks.',
+    'Verbind Link Gateway via USB voordat je ADB-controles aanzet.',
+  ],
+  'phrase.linkGateway.adb.blocked': [
+    'ADB can’t do that right now. Check the Pixel and the backup connection.',
+    'Dat lukt nu niet via ADB. Controleer de Pixel en het back-upinternet.',
+  ],
+  'phrase.linkGateway.adb.checkFirst': [
+    'Check that Link Gateway is stopped and the line is idle first.',
+    'Controleer eerst of Link Gateway gestopt is en de lijn vrij is.',
+  ],
+  'phrase.linkGateway.adb.unconfirmed': [
+    'Whombat couldn’t confirm what happened. Check the Pixel before trying again.',
+    'Whombat weet niet wat er is gebeurd. Controleer de Pixel voordat je het opnieuw probeert.',
+  ],
+  'phrase.linkGateway.adb.requested': [
+    'Whombat asked the Pixel to start Link Gateway. Check again to see if it’s running.',
+    'Whombat heeft de Pixel gevraagd Link Gateway te starten. Controleer opnieuw of de app draait.',
+  ],
+  'phrase.linkGateway.adb.noVersion': [
+    'Whombat couldn’t confirm which version of Link Gateway is installed.',
+    'Whombat kon niet vaststellen welke versie van Link Gateway is geïnstalleerd.',
+  ],
+  'phrase.linkGateway.adb.missing': [
+    'Link Gateway isn’t installed on the Pixel.',
+    'Link Gateway staat niet op de Pixel.',
+  ],
+  'phrase.linkGateway.adb.approve': [
+    'Turn on USB debugging on the Pixel and tap Check. Approve only if the fingerprint matches, then tap Check again.',
+    'Zet USB-foutopsporing aan op de Pixel en tik op Controleren. Geef alleen toestemming als de vingerafdruk klopt en tik opnieuw op Controleren.',
+  ],
+  'phrase.linkGateway.adb.computer': [
+    'Use your own computer through Look and fix. Approve its key separately on the Pixel.',
+    'Gebruik je eigen computer via Kijken en oplossen. Keur de sleutel van je computer apart goed op de Pixel.',
+  ],
+  'phrase.linkGateway.adb.busy': [
+    'ADB is busy. Wait for the current session to finish.',
+    'ADB is bezig. Wacht tot de huidige sessie klaar is.',
+  ],
+  'phrase.linkGateway.adb.explain': [
+    'Whombat can check Link Gateway over USB and ask the Pixel to start it if it stops.',
+    'Whombat kan Link Gateway via USB controleren en de Pixel vragen de app te starten als die gestopt is.',
+  ],
+  'phrase.linkGateway.adb.absent': [
+    'Check the USB cable and turn on USB debugging on the Pixel.',
+    'Controleer de USB-kabel en zet USB-foutopsporing aan op de Pixel.',
+  ],
+  'phrase.linkGateway.adb.unavailable': [
+    'USB debugging isn’t available right now.',
+    'USB-foutopsporing is nu niet beschikbaar.',
+  ],
+  'phrase.linkGateway.adb.alreadyRunning': ['Link Gateway is already running.', 'Link Gateway draait al.'],
+  'phrase.linkGateway.adb.notIdle': [
+    'The Pixel couldn’t confirm the line was idle. Wait and check again.',
+    'De Pixel kon niet bevestigen dat de lijn vrij was. Wacht even en controleer opnieuw.',
+  ],
+  'phrase.linkGateway.adb.historyEnable': [
+    'Requested ADB checks on the Pixel',
+    'ADB-controles op de Pixel aangevraagd',
+  ],
+  'phrase.linkGateway.adb.historyDisable': [
+    'Asked to turn off ADB checks on the Pixel',
+    'Gevraagd om ADB-controles op de Pixel uit te zetten',
+  ],
+  'phrase.linkGateway.adb.historyCheck': [
+    'Requested a USB check of Link Gateway',
+    'USB-controle van Link Gateway aangevraagd',
+  ],
+  'phrase.linkGateway.adb.historyStart': [
+    'Asked the Pixel to start Link Gateway',
+    'De Pixel gevraagd Link Gateway te starten',
+  ],
+  'phrase.linkGateway.adb.historyOpen': [
+    'Requested one full ADB session',
+    'Eenmalige volledige ADB-sessie aangevraagd',
+  ],
+  'phrase.linkGateway.adb.historyClose': [
+    'Asked to close full ADB access',
+    'Gevraagd om volledige ADB-toegang te sluiten',
+  ],
+  'phrase.linkGateway.adb.serviceUnknown': ['Service state unknown', 'Status van de dienst onbekend'],
+  'phrase.linkGateway.adb.running': ['Recovery service running', 'Hersteldienst actief'],
+  'phrase.linkGateway.adb.stopped': ['Recovery service stopped', 'Hersteldienst gestopt'],
+  'phrase.linkGateway.adb.lineUnknown': ['Line state unknown', 'Status van de lijn onbekend'],
+  'phrase.linkGateway.adb.idle': ['Line idle', 'Lijn vrij'],
+  'phrase.linkGateway.adb.lineBusy': ['Line busy', 'Lijn bezet'],
+  'phrase.linkGateway.adb.enabled': [
+    'ADB checks are on. Turn on USB debugging on the Pixel and tap Check.',
+    'ADB-controles staan aan. Zet USB-foutopsporing aan op de Pixel en tik op Controleren.',
+  ],
+  'phrase.linkGateway.adb.disabled': ['ADB checks are off.', 'ADB-controles staan uit.'],
+  'phrase.linkGateway.adb.closed': ['Full ADB access is closed.', 'Volledige ADB-toegang is gesloten.'],
+  'phrase.linkGateway.adb.enable': ['Turn on checks', 'Controles aanzetten'],
+  'phrase.linkGateway.adb.disable': ['Turn off checks', 'Controles uitzetten'],
+  'phrase.linkGateway.adb.check': ['Check', 'Controleren'],
+  'phrase.linkGateway.adb.recovery': ['Gateway recovery', 'Gateway herstellen'],
+  'phrase.linkGateway.adb.start': ['Start Link Gateway', 'Link Gateway starten'],
+  'phrase.linkGateway.adb.open': ['Open full ADB', 'Volledige ADB openen'],
+  'phrase.linkGateway.adb.close': ['Close full ADB', 'Volledige ADB sluiten'],
+  'phrase.linkGateway.adb.waiting': ['Waiting for your computer', 'Wachten op je computer'],
+  'phrase.linkGateway.adb.connected': ['Computer connected', 'Computer verbonden'],
+  'phrase.linkGateway.adb.remaining': ['{n} s left', 'Nog {n} s'],
+  'phrase.linkGateway.adb.confirm': ['Allow full ADB access?', 'Volledige ADB-toegang toestaan?'],
+  'phrase.linkGateway.adb.warning': [
+    'Your computer can read and change data on the Pixel. Connect through Look and fix within 60 seconds and approve its key on the Pixel. Access lasts up to 10 minutes. You can close it sooner.',
+    'Je computer kan gegevens op de Pixel lezen en wijzigen. Maak binnen 60 seconden verbinding via Kijken en oplossen en keur de sleutel goed op de Pixel. Je hebt maximaal 10 minuten toegang. Je kunt de sessie eerder sluiten.',
+  ],
+  'phrase.linkGateway.adb.on': ['ADB checks are on', 'ADB-controles staan aan'],
+  'phrase.linkGateway.adb.off': ['ADB checks are off', 'ADB-controles staan uit'],
+  'phrase.linkGateway.adb.key': ['This Whombat’s fingerprint', 'Vingerafdruk van deze Whombat'],
+  'phrase.linkGateway.adb.idleOnly': [
+    'The Pixel opens the app only if the line is idle.',
+    'De Pixel opent de app alleen als de lijn vrij is.',
+  ],
+  'phrase.linkGateway.adb.session': ['Full ADB access', 'Volledige ADB-toegang'],
+  'phrase.linkGateway.adb.panel': ['USB debugging', 'USB-foutopsporing'],
 });

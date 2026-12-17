@@ -200,6 +200,11 @@ Part of [the architecture](../../ARCHITECTURE.md): how Whombat works today.
   calls and texts being ready, and the USB tether's actual upstream. The phone enforces idle-only maintenance
   and protects an active mobile connection. The [protocol](../link-gateway-protocol.md) limits the available
   operations and excludes messages, phone numbers and device identifiers.
+  On the same dashboard the owner can separately enable fixed USB debugging checks and start Gateway.
+  The network service keeps a per-pairing Android key in a root-only file on the persistent volume.
+  A socket-activated worker with no network or access to that file relays only the USB debugging interface.
+  For full ADB, the owner opens a single-use local socket for Look and fix. Android authenticates the
+  computer directly. The server and assistant never receive that stream or a shell.
 - **Shared devices** (`@whombat/core/devices`). Whombat and Home use the same Modbus register codec, read planner
   and JSON pointer reader. Whombat groups nearby reads. Home requests only contiguous registers. The device library
   supplies Home's Shelly and HomeWizard decoders, meter timestamps and colour conversions. Home assigns the same

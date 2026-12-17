@@ -12,6 +12,63 @@ in
     group = "root";
   };
 
+  # The network daemon keeps PrivateDevices. A fresh worker has access to
+  # the Pixel's USB device only while a debugging connection is requested.
+  users.groups.whombat-adb.gid = config.whombat.ids.whombat-adb;
+  services.udev.extraRules = ''
+    SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="18d1", ATTR{product}=="Pixel 9 Pro XL", GROUP="whombat-adb", MODE="0660"
+  '';
+  environment.systemPackages = [
+    (pkgs.writeShellScriptBin "whombat-adb-session" ''
+      exec ${gateway} -adb-session
+    '')
+  ];
+  systemd.sockets.whombat-adb-worker = {
+    description = "Local USB debugging transport for Link Gateway";
+    wantedBy = [ "sockets.target" ];
+    socketConfig = {
+      ListenStream = "/run/whombat-adb-worker.sock";
+      SocketUser = "root";
+      SocketMode = "0600";
+      Accept = true;
+      MaxConnections = 1;
+      RemoveOnStop = true;
+    };
+  };
+  systemd.services."whombat-adb-worker@" = {
+    description = "Connect one authorized computer to the Pixel's USB debugging interface";
+    serviceConfig = {
+      ExecStart = "${gateway} -adb-worker";
+      StandardInput = "socket";
+      StandardOutput = "null";
+      StandardError = "journal";
+      RuntimeMaxSec = "11min";
+      TimeoutStopSec = "5s";
+      DynamicUser = true;
+      User = "whombat-adb-worker";
+      SupplementaryGroups = [ "whombat-adb" ];
+      DevicePolicy = "closed";
+      DeviceAllow = [ "char-usb_device rw" ];
+      CapabilityBoundingSet = "";
+      NoNewPrivileges = true;
+      PrivateNetwork = true;
+      RestrictAddressFamilies = [ "AF_UNIX" ];
+      ProtectSystem = "strict";
+      InaccessiblePaths = [ "/persist" ];
+      ProtectHome = true;
+      ProtectKernelTunables = true;
+      ProtectKernelModules = true;
+      ProtectKernelLogs = true;
+      ProtectControlGroups = true;
+      LockPersonality = true;
+      RestrictNamespaces = true;
+      RestrictSUIDSGID = true;
+      MemoryDenyWriteExecute = true;
+      LimitCORE = 0;
+      MemoryMax = "64M";
+    };
+  };
+
   systemd.services.whombat-link-gateway = {
     description = "Manage the USB phone and Whombat's mobile internet backup";
     wantedBy = [ "multi-user.target" ];

@@ -60,7 +60,8 @@ type USBLink struct {
 	// Identity optionally distinguishes re-plugged interfaces that reuse the
 	// same interface name and addresses (for example, Linux ifindex or link
 	// generation). When empty, Interface/Local/Peer identifies the link.
-	Identity string
+	Identity  string
+	DevicePin string
 }
 
 func (u USBLink) key() string {

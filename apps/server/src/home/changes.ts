@@ -19,6 +19,7 @@ import {
   chatRoomHref,
   chatThreadHref,
   LINK_GATEWAY_ACTIONS,
+  LINK_GATEWAY_ADB_ACTIONS,
   thingId,
 } from '@whombat/core';
 import { and, desc, eq, inArray, isNotNull, isNull, lt, notLike, or, sql } from 'drizzle-orm';
@@ -167,6 +168,7 @@ function parseCursor(cursor: string): { at: Date; id: string } | null {
 export const EVERYDAY_CHANGE_PREFIX = 'thing.control.';
 
 const gatewayActions = new Set([
+  ...LINK_GATEWAY_ADB_ACTIONS.map((action) => `thing.adb_${action}`),
   ...LINK_GATEWAY_ACTIONS.map((action) => `thing.${action}`),
   'thing.setting.backup',
   'thing.setting.budget',

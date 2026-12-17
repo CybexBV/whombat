@@ -624,11 +624,13 @@ interface Where {
   button: boolean;
   /** The kind of panel the walk is in (`list`, `gallery`, `table` …), when it is in one. */
   panel: string | null;
+  /** A service's fixed controls and labels, without user-named items. */
+  fixedLabels: boolean;
   /** A table's first column: it names each row's thing. */
   firstColumn: string | null;
 }
 
-const OUTSIDE: Where = { sends: false, button: false, panel: null, firstColumn: null };
+const OUTSIDE: Where = { sends: false, button: false, panel: null, fixedLabels: false, firstColumn: null };
 
 /**
  * The fields of an object that hold the name of one of the service's own things (a door, a film, a light, a disk, a
@@ -723,9 +725,12 @@ function localizeTreeWith<T>(
         sends,
         button,
         panel: isPanel ? (obj.kind as string) : where.panel,
+        fixedLabels: isPanel
+          ? fixedControls && (obj.kind === 'controls' || obj.id === 'adb')
+          : where.fixedLabels,
         firstColumn: isPanel ? firstColumnOf(obj) : where.firstColumn,
       };
-      const names = fixedControls && where.panel === 'controls' ? NO_FIELDS : ownNames(obj, field, where);
+      const names = where.fixedLabels ? NO_FIELDS : ownNames(obj, field, where);
       const out: Record<string, unknown> = {};
       for (const [k, v] of Object.entries(obj)) {
         if (names.has(k)) {

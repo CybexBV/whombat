@@ -41,6 +41,12 @@ it in their chats, and Whombat watches it and gives it a page.
   Battery care needs Calls on in Link. For sound and screen, the owner also turns on Allow Pixel controls
   under Recovery on the phone. The latest change in either app wins for each setting. If a restart or
   USB repair interrupts the connection, check uptime and USB status when it returns before trying again.
+- If Gateway itself stops, the owner can use USB debugging on its connection page. With the phone
+  paired and working, enable the fixed checks and compare the fingerprint on the Pixel before allowing
+  this Whombat. Check the installed version, service and line, then open Gateway if it has stopped and
+  the line is idle. Start by itself must be on for automatic recovery. Full ADB is a separate, temporary
+  owner action for a trusted computer with Look and fix. It gives powerful access to the phone.
+  You cannot use either option. Never ask for a debugging key or a phone unlock code.
 - Mobile backup is optional and applies only to the box. It can start after a minute without internet and
   ends after three minutes of stable service. Check the monthly limit and whether the Pixel is sharing
   mobile data. Wi-Fi standby is normal. Backup needs Android to switch to mobile data. Automatic large

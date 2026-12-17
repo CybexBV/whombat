@@ -45,7 +45,8 @@ type Config struct {
 
 	// Backend provides USB discovery, phone clients, probes, route/DNS switching,
 	// stale-state cleanup and interface byte counter reads. Required.
-	Backend Backend
+	Backend  Backend
+	DebugUSB DebugUSB
 
 	// Clock is optional; defaults to the standard library monotonic/UTC clock.
 	Clock Clock
@@ -109,6 +110,7 @@ type Daemon struct {
 	lastOutageEndedMono time.Time
 
 	lease leaseState
+	debug debugging
 
 	usb       USBLink
 	clientKey string
@@ -217,6 +219,10 @@ func New(cfg Config) (*Daemon, error) {
 		primaryState:         pathUnknown,
 		backupState:          pathUnknown,
 		wake:                 make(chan struct{}, 1),
+	}
+	if cfg.DebugUSB != nil {
+		d.debug.usb = cfg.DebugUSB
+		d.loadADB()
 	}
 	if st.LastOutage != nil {
 		age := nowUTC.Sub(st.LastOutage.EndedAtUTC)
@@ -349,6 +355,7 @@ func (d *Daemon) shutdown() {
 
 	d.mu.Lock()
 	d.cancelStatusLocked()
+	d.cancelDebugLocked()
 	if d.actCancel != nil {
 		d.actCancel()
 	}
@@ -409,6 +416,8 @@ func (d *Daemon) isOptedInForActiveLeaseLocked(now time.Time) bool {
 }
 
 func (d *Daemon) clearLeaseLocked() {
+	d.cancelDebugLocked()
+	d.debug.pin = ""
 	clear(d.lease.secret[:])
 	d.lease = leaseState{}
 	d.clearPhoneCacheLocked("no_lease")
@@ -437,6 +446,9 @@ func (d *Daemon) cancelStatusLocked() {
 func (d *Daemon) clearPhoneCacheLocked(state string) {
 	d.cancelStatusLocked()
 	d.phoneState = state
+	if state == "wrong_key" || state == "not_enabled" {
+		d.refuseDebugLocked()
+	}
 	d.phoneLinkKey = ""
 	d.phonePairingID = ""
 	d.hasReport = false
@@ -555,6 +567,7 @@ func (d *Daemon) discoverUSB(ctx context.Context) (USBLink, bool, error) {
 	prevKey := d.usb.key()
 	newKey := usb.key()
 	if prevKey != newKey {
+		d.cancelDebugLocked()
 		changed = true
 		d.invalidateUSBProbeLocked()
 		d.lastUSBProbeFailedAt = time.Time{}
@@ -640,6 +653,7 @@ func (d *Daemon) readPhoneStatus(ctx context.Context, call *statusCall, secret p
 	defer clear(secret[:])
 	defer call.cancel()
 	defer close(call.done)
+	defer d.syncDebugIdentity()
 	client, err := d.clientFor(ctx, usb)
 	var report peer.Report
 	if err == nil {
@@ -697,6 +711,9 @@ func (d *Daemon) recordPhoneStatusResultLocked(pairingID, linkKey string, report
 		d.phonePairingID = pairingID
 		d.phoneLinkKey = linkKey
 		d.phoneState = peer.StateOf(err)
+		if d.phoneState == "wrong_key" || d.phoneState == "not_enabled" {
+			d.refuseDebugLocked()
+		}
 		if errors.Is(err, peer.ErrSlowDown) {
 			d.setSlowDownLocked(now, pairingID, linkKey, err)
 		}
@@ -713,6 +730,10 @@ func (d *Daemon) recordPhoneStatusResultLocked(pairingID, linkKey string, report
 	d.phonePairingID = pairingID
 	d.phoneLinkKey = linkKey
 	d.phoneState = "ready"
+	d.acceptDebugLocked(pairingID)
+	if report.Link.Line != "idle" && d.debug.session != nil {
+		d.cancelDebugLocked()
+	}
 	if d.failoverState != failoverActive && prevUpstream != "cellular" && report.Tether.Upstream == "cellular" {
 		// Phone just switched to cellular; allow a fresh backup probe when needed.
 		d.invalidateUSBProbeLocked()

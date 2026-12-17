@@ -46,11 +46,27 @@ assert
   && unit.RuntimeDirectoryMode == "0755"
   && unit.RuntimeDirectoryPreserve == "yes"
   && unit.CapabilityBoundingSet == [ "CAP_NET_ADMIN" ]
+  && unit.PrivateDevices
   && unit.ProtectSystem == "strict"
   && unit.ReadWritePaths == [ "/persist/link-gateway" ]
   && lib.hasInfix "-server-uid ${toString c.whombat.ids.whombat}" unit.ExecStart
   && lib.hasSuffix " -cleanup" unit.ExecStopPost
   && !(installer.systemd.services ? whombat-link-gateway);
+# Only root reaches the separate USB worker. It cannot reach the network or stored keys.
+assert
+  let
+    socket = c.systemd.sockets.whombat-adb-worker.socketConfig;
+    worker = c.systemd.services."whombat-adb-worker@".serviceConfig;
+  in
+  socket.SocketMode == "0600"
+  && socket.Accept
+  && socket.MaxConnections == 1
+  && worker.DynamicUser
+  && worker.PrivateNetwork
+  && worker.DevicePolicy == "closed"
+  && worker.DeviceAllow == [ "char-usb_device rw" ]
+  && worker.InaccessiblePaths == [ "/persist" ]
+  && !(installer.systemd.sockets ? whombat-adb-worker);
 # Installer and installed system share working secondary DNS, including when DHCP's server fails.
 assert lib.all
   (

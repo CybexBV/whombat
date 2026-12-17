@@ -1,0 +1,128 @@
+package adbcheck
+
+import (
+	"encoding/binary"
+	"io"
+	"net"
+)
+
+const (
+	version    = 0x01000001
+	maxPayload = 4096
+)
+
+type client struct {
+	conn  net.Conn
+	local uint32
+}
+
+type packet struct {
+	command    string
+	arg0, arg1 uint32
+	data       []byte
+}
+
+func checksum(data []byte) uint32 {
+	var sum uint32
+	for _, b := range data {
+		sum += uint32(b)
+	}
+	return sum
+}
+
+func (c *client) send(command string, arg0, arg1 uint32, data []byte) bool {
+	if len(data) > maxPayload {
+		return false
+	}
+	b := make([]byte, 24+len(data))
+	copy(b, command)
+	le := binary.LittleEndian
+	le.PutUint32(b[4:], arg0)
+	le.PutUint32(b[8:], arg1)
+	le.PutUint32(b[12:], uint32(len(data)))
+	le.PutUint32(b[16:], checksum(data))
+	le.PutUint32(b[20:], ^le.Uint32(b))
+	copy(b[24:], data)
+	n, err := c.conn.Write(b)
+	return err == nil && n == len(b)
+}
+
+func (c *client) receive() (packet, bool) {
+	var b [24]byte
+	if _, err := io.ReadFull(c.conn, b[:]); err != nil {
+		return packet{}, false
+	}
+	le := binary.LittleEndian
+	size, sum := le.Uint32(b[12:]), le.Uint32(b[16:])
+	if le.Uint32(b[20:]) != ^le.Uint32(b[:]) || size > maxPayload {
+		return packet{}, false
+	}
+	data := make([]byte, size)
+	// Modern adbd can omit checksums.
+	if _, err := io.ReadFull(c.conn, data); err != nil || (sum != 0 && checksum(data) != sum) {
+		return packet{}, false
+	}
+	return packet{string(b[:4]), le.Uint32(b[4:]), le.Uint32(b[8:]), data}, true
+}
+
+// Only one stream is open at a time. Without delayed ACKs, each WRTE
+// needs its own OKAY.
+func (c *client) run(cmd command) (string, bool) {
+	c.local++
+	if !c.send("OPEN", c.local, 0, []byte("shell,v2,raw:"+cmd+"\x00")) {
+		return "", false
+	}
+	p, ok := c.receive()
+	if !ok || p.command != "OKAY" || p.arg0 == 0 || p.arg1 != c.local || len(p.data) != 0 {
+		return "", false
+	}
+	remote := p.arg0
+	var stream []byte
+	for range 64 {
+		p, ok := c.receive()
+		if !ok || p.arg0 != remote || p.arg1 != c.local {
+			return "", false
+		}
+		switch p.command {
+		case "WRTE":
+			if len(p.data) == 0 || len(stream)+len(p.data) > maxPayload || !c.send("OKAY", c.local, remote, nil) {
+				return "", false
+			}
+			stream = append(stream, p.data...)
+		case "CLSE":
+			if len(p.data) != 0 || !c.send("CLSE", c.local, remote, nil) {
+				return "", false
+			}
+			return shellOutput(stream)
+		default:
+			return "", false
+		}
+	}
+	return "", false
+}
+
+// A shell v2 record can span USB packets. Require stdout followed by
+// exactly one successful exit. Never forward stderr or partial output.
+func shellOutput(stream []byte) (string, bool) {
+	var out []byte
+	for len(stream) >= 5 {
+		id, n := stream[0], binary.LittleEndian.Uint32(stream[1:])
+		stream = stream[5:]
+		if n > uint32(len(stream)) {
+			return "", false
+		}
+		switch id {
+		case 1:
+			out = append(out, stream[:n]...)
+		case 3:
+			if n == 1 && len(stream) == 1 && stream[0] == 0 {
+				return string(out), true
+			}
+			return "", false
+		default:
+			return "", false
+		}
+		stream = stream[n:]
+	}
+	return "", false
+}
