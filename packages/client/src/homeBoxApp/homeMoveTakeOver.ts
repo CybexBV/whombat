@@ -667,7 +667,7 @@ export function homeMoveAiShown(
   }
   const answers = proposals.filter((p) => p.kind === 'answer');
   // Answers first, as the Home box takes them: a rule is checked against what they change (a switch now a valve makes
-  // its rule a safety item, which Accept all leaves for the owner's own call), never before it (HOM-264).
+  // its rule a safety item, which Accept all leaves for the owner's own call), never before it.
   return { rules, answers, all: [...answers, ...order.flatMap((e) => rules.get(e) ?? [])] };
 }
 
