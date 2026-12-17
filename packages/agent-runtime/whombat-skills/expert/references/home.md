@@ -35,11 +35,9 @@ the combined installer with `--keep-guests`.
   the phone's floating bar and the desktop's pill row) made of sections: a greeting, chips, people, rooms, page links,
   readings, lights, all lights, scenes, blinds, climate, switches, energy, the car charger and a note. Each person
   picks their own start in Manage dashboards. A shared dashboard is everyone's and only owners and admins change it; a
-  personal one only its maker sees and changes. Owners and admins bring a dashboard in from Home Assistant: Home copies
-  what it can and lists what it left out and why (a custom card, a value Home doesn't have, a card it can't draw, too
-  many). Edit (the pencil) moves and removes pages, sections and items and adds sections; Done saves it all at once, and
-  someone else's change meanwhile doesn't undo the edit. After Bring in, Make it my start sets it as the person's own
-  start.
+  personal one only its maker sees and changes. Home copies no dashboard from Home Assistant. Edit (the pencil) moves
+  and removes pages, sections and items and adds sections; Done saves it all at once, and someone else's change
+  meanwhile doesn't undo the edit. Make it my start sets a dashboard as the person's own start.
   From Home API 2.15 the app reads a dashboard one page at a time, so one dashboard holds up to 40 pages (a whole home's);
   a Home box at 2.14 or an app at 2.14 keeps 32 pages and 2.14's smaller totals. On a phone's width only the
   dashboard's own bar sits at the bottom. A device with two lights or two blinds (a two-channel dimmer, a double blind)
@@ -229,9 +227,9 @@ the combined installer with `--keep-guests`.
   device. If a device Home learned stops working after an update, open Settings → Learning devices.
   Review the proposed repair and its permissions, or restore a version that worked. Check fresh readings
   before trying a control. Only the owner can apply a repair or restore a version.
-- Migrate from Home Assistant on Home 2.23 or later in the web app (owners and admins only): three steps, Connect,
-  Bring in and Take over. Connect: Home tests each Home Assistant that a Home Assistant connection on one of the
-  person's own Whombats reaches and chooses the only one that works by itself; with several the person picks one, and
+- Migrate from Home Assistant on Home 2.23 or later, in the web app and the phone app alike (owners and admins only):
+  three steps, Connect, Bring in and Take over. Connect: Home tests each Home Assistant that a Home Assistant
+  connection on one of the person's own Whombats reaches and chooses the only one that works by itself; with several the person picks one, and
   one Home can't use says why. “Enter an address and token instead” takes its URL and a long-lived administrator access
   token. The Whombat that reaches it makes the Home box a token of its own there, named “Whombat Home · ” and the
   home's name, and changes nothing else in Home Assistant; when that Whombat also reaches Home Assistant's
@@ -249,55 +247,13 @@ the combined installer with `--keep-guests`.
   over, the owner's, removes everything brought in for everyone and starts again at Connect; while Home runs the home
   it hands everything back first. Nothing is ever deleted in Home Assistant. Later keeps the person's place. A Home box
   below 2.23 says it updates itself first.
-- Migrate from Home Assistant on older Home boxes and in the phone app (from Home 2.4, owners and admins only): one guided page in four steps (five from 2.14). First pick the
-  Home Assistant: the page lists each Home Assistant that a Home Assistant connection on one of the person's own
-  Whombats reaches (the Whombats the app is signed in to; on the phone the open one, and the others with All Whombats
-  on), each tested live, and the Whombat that reaches the one picked makes the Home box a token of its own there,
-  named “Whombat Home · ” and the home's name. Without such a Whombat, or with “Enter an address and token yourself”,
-  the person enters its URL (for example `http://homeassistant.local:8123`) and a long-lived administrator access
-  token; the Home box tests the connection live. Next is Bring in (rooms, devices, automations and
-  scenes, read at once), from 2.14 Sort it out (optional: after the person agrees to what it sends, Home's AI answers
-  the move's questions, suggests dashboards and rules, and names what stays in Home Assistant; each suggestion shows its
-  evidence, how sure it is and, in Home's own words, what it would change (an item's room and kind before and after,
-  a rule's sentence with a message's own words and whether it is urgent, the Home Assistant automations it takes
-  over, a dashboard's pages), and nothing changes until
-  a person accepts it; Accept all takes only the safe ones, and a safety rule is the owner's to accept one at a time,
-  never with a group; an accepted dashboard offers Open it and Make it my start; from 2.16 a suggestion that became a
-  safety item since it was made waits instead of failing: Home shows it as a safety item and says so, the owner accepts
-  it on its own, and an admin sees that it needs the owner), Rooms and devices (check each guess, move a device to its
-  room), then Shadow or Take over.
-  After Bring in a current Home box reads nothing from Home Assistant. Shadow pauses control and sends nothing.
-  There is no score, no good days and no waiting period: Home is ready to take over at once, and it doesn't need
-  Home Assistant to do so. Older boxes may still show a week of comparisons and rule checks. Take over starts only
-  when someone chooses it. The owner takes control first. Then come automations and scenes by room, then energy.
-  Each stage has Hand back. Home asks Home Assistant once to switch its own automations off (or back on) and goes
-  ahead whether it answers or not, so check Home Assistant if two copies of a routine might both be running.
-  A rule waits instead of taking over only while Home's AI has a suggestion for it that nobody accepted, or while
-  an automation made from the same Home Assistant automation was deleted; the room and the automation's page say
-  which, and the owner can still take it over anyway from the automation's page.
-  Nothing is ever deleted in Home Assistant. Later keeps the person's place.
-
-- In the phone app, to rerun setup on Home 2.22 or later, owners and admins open the Home box’s Settings and choose
-  **Restart onboarding from scratch** under the move from Home Assistant. Confirm to go through the steps
-  again. This keeps devices, routines, dashboards and control in place. During or after takeover the existing
-  connection stays selected. Saving another import turns off temporary light control through Home Assistant.
-  Copying a dashboard again creates a separate copy and keeps any chosen start.
-- To remove an import on Home 2.23 or later, the owner uses Start over on What still needs Home Assistant (web) or
-  **Clear Home Assistant import** in the Home box's Settings (phone). Review the counts first. This permanently removes imported items for everyone,
-  including edits, copied dashboards, imported devices’ readings and move suggestions. Hand back control
-  first if asked. Home keeps separately added items, the connection and any pause. Nothing changes in
-  Home Assistant. Only the owner can confirm in the app. For a walkthrough alone on the phone, use Restart instead.
-- In the phone app, from Home 2.22, the person can add the configuration folder over SSH to the live import. This can recover
-  settings such as each person's usual start page. If the two sources don't match, check the selected server
-  or continue with just the live connection. Never ask anyone to paste a key or token into chat.
-- In the phone app they can open a copy of their familiar dashboard before reviewing devices, ask for layout help or start fresh.
-  Restricted views stay out of shared copies. A custom card may have no equivalent. Check what the copy left out
-  before relying on it. Send details or a screenshot for help only after the person agrees.
-- When asked whether it's safe to turn Home Assistant off, check What still needs Home Assistant (the move's list of
-  dependencies on the phone) and what still needs attention. A copied tile and an old reading don't prove that a
-  device works independently. In the phone app the owner can temporarily enable individual taps for supported lights
-  through Home Assistant. These stop working if it goes
-  offline. Pause and Shadow stop those taps too. An unconfirmed tap may have worked, so check before trying again.
+- Take over asks Home Assistant once to switch its own automations off (Hand back: back on) and goes ahead whether it
+  answers or not, so check Home Assistant if two copies of a routine might both be running. A routine waits instead of
+  taking over only while Home's AI has a suggestion for it that nobody accepted, or while an automation made from the
+  same Home Assistant automation was deleted; the room and the automation's page say which, and the owner can still
+  take it over from the automation's page.
+- When asked whether it's safe to turn Home Assistant off, check What still needs Home Assistant. An old reading
+  doesn't prove that a device works without it.
 
 ## Asking a Whombat about Home
 
@@ -324,13 +280,11 @@ and its AI provider receives it. Only the preview goes there. Never ask for a pa
 - The Home box's own pages: the name menu → its row; People for invites, joins, roles and removing; Settings for its
   name, key, own Link, updates, Home Assistant migration and remote help.
 - The move: Home's Rooms card, or the Home box's Settings (owners and admins): the Migrate from Home Assistant row
-  (where the move stands, Open goes back in); in the phone app also the Home Assistant row (Change connects another,
-  only while nothing is taken over: hand everything back first). Home → Automations → switch-over shows what Home Assistant still runs, room by
-  room.
+  (where the move stands, Open goes back in). Home → Automations → switch-over shows what Home Assistant still runs,
+  room by room.
 - Dashboards: Home's dashboard name opens the others and Manage dashboards; ⋯ has Rooms and devices, Manage dashboards
-  and Settings; the pencil edits the dashboard when the person may change it. Manage dashboards has New dashboard,
-  Bring in from Home Assistant (owners and admins), and per row Make it my start, Open and ⋯ (Rename, Share with
-  everyone or Only me, Delete).
+  and Settings; the pencil edits the dashboard when the person may change it. Manage dashboards has New dashboard, and
+  per row Make it my start, Open and ⋯ (Rename, Share with everyone or Only me, Delete).
 - People: Waiting to join first (check the code, then “Yes, as member”, “Yes, as admin” or “No”), then You (your name,
   Rename, your ways in), Everyone (the owner changes a role from the menu beside a person), then Invites (Make an
   invite: for whom, lasting one to fourteen days, a week unless changed). A member or admin ends with Leave this home.
@@ -358,7 +312,7 @@ and its AI provider receives it. Only the preview goes there. Never ask for a pa
   check whether Home Assistant is reachable and which copy is currently on before trying again. A current Home box
   takes over anyway and only asks Home Assistant once.
 - “It says it waits to take over” → Home's AI has a suggestion for that automation nobody accepted (accept or decline it
-  in Sort it out), or an automation made from the same Home Assistant automation was deleted. The owner can take it
+  on What still needs Home Assistant), or an automation made from the same Home Assistant automation was deleted. The owner can take it
   over anyway from the automation's page.
 - “I get no messages from the Home box” → its own Link is off (Settings says so; the owner turns it on), the phone or
   browser is off in Phone messages, the kind of message is switched off there, or the phone's own settings block
