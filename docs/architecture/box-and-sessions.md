@@ -297,6 +297,9 @@ a full set with the person's own passkeys (below; never a member's). The certifi
   (`/chat/approvals/<id>`, `managed/approval-root.ts`: “Yes, now” or “No” through the commit pipeline).
   Support can also finish a Pixel pairing the owner approved over USB through the normal Connections
   command and check readiness at `/link-gateway/pair` without receiving a code or a key.
+  At the owner's request, `POST /link-gateway/recovery` with `{"enabled":true}` uses the signed USB check
+  when needed and the owner's automatic recovery switch. It reads the setting back from the box.
+  It cannot enable USB checks or open an interactive session.
 - **The desk screen** (`apps/server/src/desk/`) is the box's own display: a glance, the person's asks, talking to the agent. The glance is
   the calm glance: the runtime gathers what's true (Home's asks and looks, the work, the fleet, the connections'
   activity, what's coming up: `desk/calm-sources.ts`) and core's planner (`deskCalmFor`, `domain/desk-calm.ts`) decides
