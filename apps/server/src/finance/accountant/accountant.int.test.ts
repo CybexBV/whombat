@@ -1374,4 +1374,23 @@ describe('the accountant’s documents', () => {
     expect(shown.findings.filter((f) => f.kind.startsWith('dividend'))).toEqual([]);
   });
 
+  it('takes a return’s VAT figures for a quarter from before the business went monthly', async () => {
+    const vat = 'NL000077744B01';
+    const made = await business('Cadence', vat, '00077744');
+    const switched = await call('PATCH', `/administrations/${made.id}`, {
+      expectedVersion: made.version,
+      changes: { vatPeriod: 'month' },
+      effectiveFrom: '2026-01-01',
+    });
+    expect(switched.statusCode, switched.body).toBe(200);
+    await upload('aangifte-cadence-q3.xbrl', vatReturn({ vat, reference: 'REF-C' }), made.id);
+    const missing = must(await findingOf(made.id, 'vat_reference_missing:2025-Q3'), 'finding');
+    const applied = await press(missing, 'apply');
+    expect(applied.statusCode, applied.body).toBe(200);
+    const kept = await t.services.db
+      .select()
+      .from(financeReferenceVat)
+      .where(and(eq(financeReferenceVat.adminId, made.id), eq(financeReferenceVat.periodKey, '2025-Q3')));
+    expect(kept.find((r) => r.rubric === '5g')).toMatchObject({ vat: 210_000 });
+  });
 });

@@ -5,8 +5,8 @@
  * The same check guards the import (on its preview and again when it runs) and the figures the owner types in. A file
  * that names its period or the VAT id it was filed under must name these. Pure.
  */
-import type { ImportProblem } from '@whombat/core';
-import { periodRange } from '@whombat/core/finance';
+import type { ImportProblem, VatPeriod } from '@whombat/core';
+import { periodKind, periodRange, vatPeriodOf } from '@whombat/core/finance';
 import { type BusinessIdentity, fullVatId, vatIdsDuring } from './company';
 
 const SHAPES = {
@@ -15,10 +15,15 @@ const SHAPES = {
   year: /^\d{4}$/,
 } as const;
 
-/** Why the return can't be kept for `period` in this business. */
+/**
+ * Why the return can't be kept for `period` in this business. With `cadenceOn` (the cadence the business had on each
+ * day) a period is one of its own when it was then: a quarter before the business went monthly still is. Without it,
+ * only the cadence it has now counts.
+ */
 export function referenceVatPeriodProblems(
   admin: { baseCurrency: string; startDate: string; vatPeriod: keyof typeof SHAPES },
   period: string | null,
+  cadenceOn?: (day: string) => VatPeriod,
 ): ImportProblem[] {
   const problems: ImportProblem[] = [];
   if (admin.baseCurrency !== 'EUR')
@@ -28,12 +33,20 @@ export function referenceVatPeriodProblems(
     return problems;
   }
   const at = `period ${period}`;
-  if (!SHAPES[admin.vatPeriod].test(period)) {
+  const own = cadenceOn ? ownThen(period, cadenceOn) : SHAPES[admin.vatPeriod].test(period);
+  if (!own) {
     problems.push({ code: 'wrong_format', at, blocking: true });
     return problems;
   }
   if (periodRange(period).to < admin.startDate) problems.push({ code: 'before_start', at, blocking: true });
   return problems;
+}
+
+/** Whether a period is one the business had: its first and last day each fell in it under that day's cadence. */
+function ownThen(period: string, cadenceOn: (day: string) => VatPeriod): boolean {
+  if (!periodKind(period)) return false;
+  const { from, to } = periodRange(period);
+  return vatPeriodOf(from, cadenceOn(from)) === period && vatPeriodOf(to, cadenceOn(to)) === period;
 }
 
 /** Why a return file isn't for `period` of this business, by what it says itself (when it says anything). */
