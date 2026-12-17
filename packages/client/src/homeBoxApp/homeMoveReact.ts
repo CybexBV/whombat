@@ -67,6 +67,12 @@ const MOVE_READS: readonly string[] = [
   'favourites',
 ];
 
+/**
+ * The move itself too, after a step whose answer may not say where it stands now: one refused (control was handed back
+ * elsewhere), one that failed partway, or one that never answered.
+ */
+const MOVE_AND_READS: readonly string[] = [...MOVE_READS, 'migration'];
+
 function readAgain(qc: QueryClient, calls: readonly string[] = MOVE_READS): void {
   for (const call of calls) void qc.invalidateQueries({ queryKey: [QUERY_ROOT, 'homeBox', { call }] });
 }
@@ -342,7 +348,8 @@ export function useHomeMoveTakeOver(app: HomeAppApi | null, wait: { ms?: number;
     } finally {
       busy.current = false;
       if (alive.current) setRunning(false);
-      readAgain(qc);
+      // A step refused or failed leaves no answer: the move is read again, so Take over the rest starts from its word.
+      readAgain(qc, MOVE_AND_READS);
     }
   }, [app, current, mark, one, qc, setAll]);
 
@@ -357,7 +364,7 @@ export function useHomeMoveTakeOver(app: HomeAppApi | null, wait: { ms?: number;
       } finally {
         busy.current = false;
         if (alive.current) setRunning(false);
-        readAgain(qc);
+        readAgain(qc, MOVE_AND_READS);
       }
     },
     [one, qc],
@@ -384,7 +391,7 @@ export function useHomeMoveTakeOver(app: HomeAppApi | null, wait: { ms?: number;
     },
     onError: (_e, key) => mark(key, 'not_back'),
     // The move too: a hand back that failed has no answer, and the Home box now says the step needs a look.
-    onSettled: () => readAgain(qc, [...MOVE_READS, 'migration']),
+    onSettled: () => readAgain(qc, MOVE_AND_READS),
   });
 
   /** Hand back everything: the rooms, the energy manager, then control; Home only reads again. */
@@ -396,8 +403,9 @@ export function useHomeMoveTakeOver(app: HomeAppApi | null, wait: { ms?: number;
     onSuccess: (m) => {
       keep(m);
       setMarks({});
-      readAgain(qc);
     },
+    // A Hand back everything that failed partway has no answer: the move says what went back.
+    onSettled: () => readAgain(qc, MOVE_AND_READS),
   });
 
   return { marks, running, run, retry, handBack, handBackAll };
@@ -473,10 +481,13 @@ export function useHomeMoveStartOver(app: HomeAppApi | null, done: () => void) {
     },
     onSuccess: (result) => setShown({ result, stale: false }),
   });
+  // Whether this Start over began handing everything back, which may have gone partway when it fails.
+  const handed = useRef(false);
   const clear = useMutation<HomeClearImport | null, unknown, void>({
     mutationFn: async () => {
       if (!app || !shown) throw unreachable();
       let before = shown.result;
+      handed.current = before.state === 'hand_back';
       if (before.state === 'hand_back') {
         const m = await app.call('migration.set', { do: 'hand_back', what: { stage: 'everything' } });
         qc.setQueryData(homeAppQueryKey('migration'), m);
@@ -500,6 +511,10 @@ export function useHomeMoveStartOver(app: HomeAppApi | null, done: () => void) {
       FAVOURITES.delete(qc);
       await qc.resetQueries({ queryKey: [QUERY_ROOT, 'homeBox'] });
       done();
+    },
+    // After handing back, the move and what it switched changed, also when Start over then stopped or failed.
+    onSettled: (result) => {
+      if (handed.current && !result) readAgain(qc, MOVE_AND_READS);
     },
   });
   const preview = look.mutate;

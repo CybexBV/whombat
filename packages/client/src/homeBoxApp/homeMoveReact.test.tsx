@@ -21,7 +21,7 @@ import {
   useHomeMoveStartOver,
   useHomeMoveTakeOver,
 } from './homeMoveReact';
-import { homeMoveRunsHome, homeMoveShowsRuns, homeMoveTakeRows } from './homeMoveTakeOver';
+import { homeMoveRunsHome, homeMoveShowsRuns, homeMoveTakePlan, homeMoveTakeRows } from './homeMoveTakeOver';
 import { makeHomeBoxQueryClient } from './react';
 
 function wrapperOf() {
@@ -255,6 +255,41 @@ describe('Take over', () => {
     expect(hook.result.current.take.marks).toEqual({});
   });
 
+  it('reads the move again after control went back elsewhere, so Take over the rest starts with control', async () => {
+    const { app, sent } = made('shadow');
+    // The page read the move while control was Home's; another session handed it back since.
+    let before = true;
+    const box = changed(app, async (call, _input, out) => {
+      const answer = await out();
+      if (call !== 'migration' || !before) return answer;
+      before = false;
+      const m = answer as Migration;
+      const t = m.takeOver as NonNullable<Migration['takeOver']>;
+      return {
+        ...m,
+        takeOver: {
+          ...t,
+          control: { ...t.control, state: 'taken' },
+          rooms: {
+            ...t.rooms,
+            groups: t.rooms.groups.map((g) => (g.state === 'waiting' ? { ...g, state: 'ready' } : g)),
+          },
+        },
+      } satisfies Migration;
+    });
+    const hook = taking(box);
+    await waitFor(() => expect(hook.result.current.migration.data?.takeOver?.control.state).toBe('taken'));
+    await act(async () => {
+      await hook.result.current.take.run();
+    });
+    // The first room is refused: control first.
+    expect(setsOf(sent)).toHaveLength(1);
+    await waitFor(() =>
+      expect(hook.result.current.migration.data?.takeOver?.control.state).not.toBe('taken'),
+    );
+    expect(homeMoveTakePlan(hook.result.current.migration.data as Migration)[0]?.key).toBe('control');
+  });
+
   it('stops while Home Assistant still switches a room, which then needs a look with Try again', async () => {
     const { app, sent } = made('shadow');
     const hook = taking(groupHeld(app, 'switching'));
@@ -346,7 +381,7 @@ describe('Take over', () => {
     await act(async () => {
       await hook.result.current.take.handBackAll.mutateAsync();
     });
-    expect(sent.at(-1)?.input).toEqual({ do: 'hand_back', what: { stage: 'everything' } });
+    expect(setsOf(sent).at(-1)).toEqual({ do: 'hand_back', what: { stage: 'everything' } });
     await waitFor(() => expect(hook.result.current.migration.data?.state).toBe('shadow'));
   });
 
@@ -412,6 +447,32 @@ describe('Take over', () => {
     expect(row?.show).toBe('not_back');
   });
 
+  it('reads the move again when Hand back everything fails partway', async () => {
+    const { app, sent } = made('done');
+    let group = '';
+    // Home Assistant took one room back, then stopped answering.
+    const box = changed(app, async (call, input, out) => {
+      if (call === 'migration.set' && (input as { what?: { stage: string } }).what?.stage === 'everything') {
+        await app.call('migration.set', { do: 'hand_back', what: { stage: 'room', group } });
+        throw new HomeBoxV2Error({ code: 'home_assistant', problem: 'refused' });
+      }
+      return out();
+    });
+    const hook = taking(box);
+    await waitFor(() => expect(hook.result.current.migration.data).toBeDefined());
+    group = hook.result.current.migration.data?.takeOver?.rooms.groups[0]?.group ?? '';
+    const reads = sent.filter((s) => s.call === 'migration').length;
+    await act(async () => {
+      await hook.result.current.take.handBackAll.mutateAsync().catch(() => {});
+    });
+    await waitFor(() => expect(sent.filter((s) => s.call === 'migration').length).toBeGreaterThan(reads));
+    await waitFor(() =>
+      expect(
+        hook.result.current.migration.data?.takeOver?.rooms.groups.find((g) => g.group === group)?.state,
+      ).not.toBe('taken'),
+    );
+  });
+
   it('stays on Home runs it with a room and the energy manager handed back', async () => {
     const { app } = made('done');
     const hook = taking(app);
@@ -459,6 +520,31 @@ describe('Start over', () => {
     const calls = sent.map((s) => s.call);
     expect(calls.indexOf('migration.set')).toBeLessThan(calls.lastIndexOf('migration.clearImport'));
     expect(sent.at(-1)?.input).toMatchObject({ confirm: expect.any(String) });
+  });
+
+  it('reads the move again when Start over fails after handing everything back', async () => {
+    const { app, sent } = made('done');
+    let looks = 0;
+    // The look after handing back fails.
+    const box = changed(app, (call, _input, out) => {
+      if (call === 'migration.clearImport' && looks++ === 1)
+        throw new HomeBoxV2Error({ code: 'unreachable', since: new Date().toISOString() });
+      return out();
+    });
+    const { wrapper } = wrapperOf();
+    const done = vi.fn();
+    const hook = renderHook(
+      () => ({ migration: useHomeMigration(box), start: useHomeMoveStartOver(box, done) }),
+      { wrapper },
+    );
+    await waitFor(() => expect(hook.result.current.start.result?.state).toBe('hand_back'));
+    await waitFor(() => expect(hook.result.current.migration.data?.state).toBe('done'));
+    const reads = sent.filter((s) => s.call === 'migration').length;
+    act(() => hook.result.current.start.clear());
+    await waitFor(() => expect(hook.result.current.start.error).not.toBeNull());
+    await waitFor(() => expect(sent.filter((s) => s.call === 'migration').length).toBeGreaterThan(reads));
+    expect(hook.result.current.migration.data?.state).toBe('shadow');
+    expect(done).not.toHaveBeenCalled();
   });
 
   it('offers Try again when the first look fails, and every new look asks for a new yes', async () => {
