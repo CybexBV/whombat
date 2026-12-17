@@ -57,19 +57,15 @@ export function prewarmHomeDevice(): void {
 
 /** Whombat's own push token and permission code, for messages from a Home box. */
 function nativeHomePush(): HomePhonePush {
-  const { expoNativePush, readPushFacts } =
+  const { expoNativePush, onPushTokenChanged, readPushFacts } =
     require('../managed/usePush') as typeof import('../managed/usePush');
   const { pushStart } = require('../push/autoOn') as typeof import('../push/autoOn');
   const { pushPrompt } = require('../push/promptStore') as typeof import('../push/promptStore');
-  const Notifications = require('expo-notifications') as typeof import('expo-notifications');
   const { Linking } = require('react-native') as typeof import('react-native');
   return {
     native: expoNativePush,
     start: async () => pushStart(await readPushFacts(await pushPrompt.notNowKept())),
-    onToken(listener) {
-      const sub = Notifications.addPushTokenListener(() => listener());
-      return () => sub.remove();
-    },
+    onToken: onPushTokenChanged,
     openSettings: () => void Linking.openSettings(),
     store: secretHomePhonePushStore(secureStore),
   };
