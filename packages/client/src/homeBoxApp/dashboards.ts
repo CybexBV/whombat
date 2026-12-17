@@ -36,7 +36,9 @@ import {
   type LightsOffOutput,
   type LightsWhere,
 } from '@whombat/home-api/v2';
+import { homeControlChannel as dashChannel } from '../homeBox/control';
 import { formatHomeNumber, formatHomeReading, formatHomeStateWord } from '../homeBox/format';
+import { type HomeRoomDial, homeRoomDial } from '../homeBox/roomCards';
 import { type HomeSceneOutcome, homeSceneLine } from '../homeBox/rules';
 import { type HomeFactView, roomFactView } from '../homeBox/views';
 import type { HomeViewOptions } from '../homeBox/when';
@@ -157,14 +159,7 @@ function targetOf(v: DashboardValue): DashTarget | null {
   return { device: deviceOfValue(v.value), control: v.control.word, value: v.value };
 }
 
-/**
- * A value's channel on its device, as the Home box names a device with several (a two-channel dimmer, a double blind):
- * its word past the first part, `-2` of `on-2` and `level-2`, nothing of `on`. A light's switch and level share it, and
- * so do a blind's position and its Stop (`position-2`, `move-2`).
- */
-export function dashChannel(value: string): string {
-  return value.slice(value.indexOf('.') + 1).replace(/^[a-z]+/, '');
-}
+export { dashChannel };
 
 /** Whether two values are one channel of one device. */
 export function dashSameChannel(a: string, b: string): boolean {
@@ -546,6 +541,8 @@ export interface DashBlindView {
   key: string;
   name: string;
   state: string;
+  closed: number | null;
+  position: { min: number; max: number; step: number; target: DashTarget } | null;
   /** All the way open, as “1 of 2 open” counts it. */
   open: boolean;
   target: DashTarget | null;
@@ -559,6 +556,7 @@ export interface DashClimateView {
   /** The thermostat row's name: the temperature's device. */
   name: string;
   temperature: DashFigure | null;
+  dial: HomeRoomDial | null;
   meta: string | null;
   setpoint: {
     value: number;
@@ -719,6 +717,20 @@ function climateView(
           : formatHomeStateWord(state, o.locale);
   return {
     name: temp?.deviceName ?? '',
+    dial:
+      temp?.reading?.kind === 'number' &&
+      temp.reading.unit === '°C' &&
+      spRange?.unit === '°C' &&
+      spRange.max > spRange.min
+        ? homeRoomDial(
+            temp.reading.value,
+            sp?.reading?.kind === 'number' && sp.reading.unit === '°C' ? spNow : null,
+            spRange,
+            null,
+            o,
+            spTarget && !sp?.reading ? { ...spTarget, range: spRange } : null,
+          )
+        : null,
     temperature: temp ? dashFigure(temp.reading, o.locale) : null,
     meta: meta.length > 0 ? meta.join(' · ').replace(/^./, (c) => c.toLocaleUpperCase()) : null,
     setpoint:
@@ -1048,14 +1060,21 @@ export function dashSections(input: DashPageInput): DashSectionView[] {
           const several = s.blinds.some(
             (other) => other !== id && deviceOfValue(other) === deviceOfValue(id) && valueIn(view, other),
           );
+          const target = targetOf(v);
+          const position =
+            target && range?.kind === 'number' && range.unit === '%' && range.max > range.min
+              ? { min: range.min, max: range.max, step: range.step, target }
+              : null;
           blinds.push({
             key: v.value,
             name: several ? `${v.deviceName} · ${v.name}` : v.deviceName,
             state: blindState(v, o),
             open: blindOpen(v),
-            target: targetOf(v),
+            closed: v.reading?.kind === 'number' && v.reading.unit === '%' ? v.reading.value : null,
+            target,
+            position,
             kind:
-              range?.kind === 'number'
+              position && position.min === 0 && position.max === 100
                 ? 'closed'
                 : range?.kind === 'open'
                   ? 'open'

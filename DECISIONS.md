@@ -467,6 +467,7 @@ decision gets a row in the section it belongs to.
 | HOM-286 | The move from Home Assistant is Connect, Bring in and Take over (`docs/design-handoff/home-migrate/`); one Take over, each room handed back. (`home.md`) |
 | HOM-287 | Home’s dashboards follow Home’s own Rooms look (`docs/design-handoff/home-dashboards/`); the move copies no dashboard, only favourites. (`home.md`) |
 | HOM-288 | Home shows rooms and lights by default. A chosen start keeps its pages and opens with the same room and lighting design. (`home.md`) |
+| HOM-289 | Room pages share cards on web and phone, show measured and requested values separately and remember the card order on each device. (`home.md`) |
 
 ## Conversations and behaviour
 

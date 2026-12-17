@@ -9,7 +9,7 @@
 import { Link } from '@tanstack/react-router';
 import { initialsFor, toneFor } from '@whombat/avatars';
 import { HumanAvatar } from '@whombat/avatars/react';
-import type { HomeViewOptions } from '@whombat/client/home-box';
+import { type HomeViewOptions, homeBoxWords } from '@whombat/client/home-box';
 import type { HomeBoxApi } from '@whombat/client/home-box/api';
 import type {
   DashBlindView,
@@ -61,6 +61,7 @@ import { type CSSProperties, type ReactNode, useMemo, useRef } from 'react';
 import { useRowMenu } from '../../app/shell/ContextMenu';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
+import { RoomDial, RoomWindow, TemperatureChoice } from '../homeBox/RoomCards';
 import { AllOff, DashboardLights } from './DashboardLights';
 import { DashboardGroup, RoomDisplay } from './DashboardRooms';
 import { ChargerSection, EnergySection } from './dashboardEnergy';
@@ -296,6 +297,9 @@ function Section({ section, ctx }: { section: DashSectionView; ctx: DashCtx }) {
       return (
         <section className={s.card}>
           <CardHead icon={Blinds} title={section.title ?? w.room.blinds} sub={section.sub} />
+          {section.blinds.length === 1 && section.blinds[0]?.closed != null ? (
+            <RoomWindow className={s.blindView} closed={section.blinds[0].closed} />
+          ) : null}
           {section.blinds.map((b) => (
             <Blind key={b.key} blind={b} ctx={ctx} />
           ))}
@@ -666,6 +670,7 @@ function Scenes({ section, ctx }: { section: Extract<DashSectionView, { kind: 's
 
 function Blind({ blind: b, ctx }: { blind: DashBlindView; ctx: DashCtx }) {
   const w = ctx.w.room;
+  const position = b.position;
   const move = (dir: 'up' | 'down') => {
     if (!b.target || !b.kind) return;
     const value = b.kind === 'closed' ? (dir === 'up' ? 0 : 100) : b.kind === 'move' ? dir : dir === 'up';
@@ -676,16 +681,35 @@ function Blind({ blind: b, ctx }: { blind: DashBlindView; ctx: DashCtx }) {
       name={b.name}
       value={b.state}
       data={{ 'data-dash-blind': b.key }}
+      slot={
+        position && b.closed !== null ? (
+          <DashSlider
+            value={b.closed}
+            min={position.min}
+            max={position.max}
+            step={position.step}
+            label={b.name}
+            valueText={percentText}
+            disabled={ctx.canSwitch === false}
+            onSet={(value) => ctx.act(b.key, { kind: 'control', target: position.target, value })}
+          />
+        ) : null
+      }
       ctl={
         // biome-ignore lint/a11y/useSemanticElements: three buttons for one blind, not a fieldset of inputs
         <div className={s.udb} role="group" aria-label={b.name}>
-          <button type="button" aria-label={w.up} disabled={!b.target || !b.kind} onClick={() => move('up')}>
+          <button
+            type="button"
+            aria-label={w.up}
+            disabled={ctx.canSwitch === false || !b.target || !b.kind}
+            onClick={() => move('up')}
+          >
             <Icon icon={ChevronUp} size={16} />
           </button>
           <button
             type="button"
             aria-label={w.stop}
-            disabled={!b.stop}
+            disabled={ctx.canSwitch === false || !b.stop}
             onClick={() => b.stop && ctx.act(b.key, { kind: 'control', target: b.stop, value: 'stop' })}
           >
             <StopMark />
@@ -693,7 +717,7 @@ function Blind({ blind: b, ctx }: { blind: DashBlindView; ctx: DashCtx }) {
           <button
             type="button"
             aria-label={w.down}
-            disabled={!b.target || !b.kind}
+            disabled={ctx.canSwitch === false || !b.target || !b.kind}
             onClick={() => move('down')}
           >
             <Icon icon={ChevronDown} size={16} />
@@ -722,10 +746,12 @@ function Climate({
   };
   return (
     <>
+      {c.dial ? <RoomDial dial={c.dial} nowLabel={homeBoxWords(ctx.o.locale).room.now} /> : null}
       <DevRow
         name={c.name}
-        value={c.temperature?.text}
-        valueSub={c.meta}
+        line={c.dial ? c.meta : null}
+        value={c.dial ? (sp ? homeBoxWords(ctx.o.locale).room.target : null) : c.temperature?.text}
+        valueSub={c.dial ? null : c.meta}
         ctl={
           sp ? (
             // biome-ignore lint/a11y/useSemanticElements: a set point between two buttons, not a fieldset of inputs
@@ -733,7 +759,7 @@ function Climate({
               <button
                 type="button"
                 aria-label={w.setLower}
-                disabled={sp.value <= sp.min}
+                disabled={ctx.canSwitch === false || sp.value <= sp.min}
                 onClick={() => step(-1)}
               >
                 <Icon icon={Minus} size={16} />
@@ -744,7 +770,7 @@ function Climate({
               <button
                 type="button"
                 aria-label={w.setHigher}
-                disabled={sp.value >= sp.max}
+                disabled={ctx.canSwitch === false || sp.value >= sp.max}
                 onClick={() => step(1)}
               >
                 <Icon icon={Plus} size={16} />
@@ -753,6 +779,15 @@ function Climate({
           ) : null
         }
       />
+      {c.dial?.draft ? (
+        <TemperatureChoice
+          key={c.dial.draft.target.value}
+          draft={c.dial.draft}
+          w={homeBoxWords(ctx.o.locale).room}
+          disabled={ctx.canSwitch === false}
+          onSet={(target, value) => ctx.act(`${sectionKey}:set`, { kind: 'control', target, value })}
+        />
+      ) : null}
       {c.modes && c.mode ? (
         <DevRow
           name={w.mode}
@@ -765,6 +800,7 @@ function Climate({
                   type="button"
                   role="radio"
                   aria-checked={m.on}
+                  disabled={ctx.canSwitch === false}
                   onClick={() =>
                     !m.on &&
                     c.mode &&

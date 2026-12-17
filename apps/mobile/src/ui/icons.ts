@@ -89,6 +89,7 @@ export { default as Fan } from 'lucide-react-native/icons/fan';
 export { default as FileIcon } from 'lucide-react-native/icons/file';
 export { default as FileText } from 'lucide-react-native/icons/file-text';
 export { default as Film } from 'lucide-react-native/icons/film';
+export { default as Flame } from 'lucide-react-native/icons/flame';
 export { default as Folder } from 'lucide-react-native/icons/folder';
 export { default as FolderCheck } from 'lucide-react-native/icons/folder-check';
 export { default as FolderInput } from 'lucide-react-native/icons/folder-input';

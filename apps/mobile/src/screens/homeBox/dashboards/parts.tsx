@@ -515,3 +515,78 @@ export function DashMenu({
     </>
   );
 }
+
+/**
+ * A row with a value and its control, as a room page has them: the name (and a small line), the value in mono (and a
+ * small line under it), then a switch or ▲ ■ ▼; a slider or a set point goes on its own line under it.
+ */
+export function DevRow({
+  name,
+  line,
+  value,
+  valueSub,
+  off = false,
+  ctl,
+  below,
+  first = false,
+  testID,
+}: {
+  name: string;
+  line?: string | null;
+  value?: string | null;
+  valueSub?: string | null;
+  off?: boolean;
+  ctl?: ReactNode;
+  below?: ReactNode;
+  first?: boolean;
+  testID?: string;
+}) {
+  const theme = useTheme();
+  return (
+    <View
+      style={{
+        minHeight: 56,
+        justifyContent: 'center',
+        gap: 4,
+        paddingVertical: 10,
+        paddingHorizontal: 16,
+        borderTopWidth: first ? 0 : 1,
+        borderTopColor: theme.colors.line,
+      }}
+      testID={testID}
+    >
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+        <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
+          <Text size={14.5} weight={600} lh={1.35}>
+            {name}
+          </Text>
+          {line ? (
+            <Text size={13} color={theme.colors.mut} numberOfLines={1}>
+              {line}
+            </Text>
+          ) : null}
+        </View>
+        {value ? (
+          <View style={{ alignItems: 'flex-end', flexShrink: 1, maxWidth: '50%' }}>
+            <Text
+              size={14}
+              weight={off ? 400 : 500}
+              mono
+              color={off ? theme.colors.mut : theme.colors.ink}
+              style={{ textAlign: 'right' }}
+            >
+              {value}
+            </Text>
+            {valueSub ? (
+              <Text size={12} color={theme.colors.mut} style={{ marginTop: 2, textAlign: 'right' }}>
+                {valueSub}
+              </Text>
+            ) : null}
+          </View>
+        ) : null}
+        {ctl ?? null}
+      </View>
+      {below ?? null}
+    </View>
+  );
+}

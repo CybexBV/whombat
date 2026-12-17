@@ -48,6 +48,22 @@ is a Home page drawn from the person's own sections, so it reads like the rest o
 The move from Home Assistant, Home's AI included, is drawn in `../home-migrate/` (HOM-286); this mock draws only Home's
 dashboards (HOM-287).
 
+## Opening a room (HOM-289)
+
+The room name in the illustrated dusk header opens the other rooms by floor. Scenes sit under the name.
+Draw only the cards the room needs, in two columns on wide screens and a single column on phones. Start with
+Thermostat, Blinds, Lights, Room readings, Switches, Climate and Power. Arrange cards changes the order across
+rooms on this device. Pin first moves a type to the front. Reset order restores the default.
+
+The thermostat’s 232° arc follows the measured temperature across its own range. The marker shows the target.
+Use minus and plus for one device step. When a thermostat accepts a setting but has not reported one, leave
+the marker out. Set temperature opens a draft at the nearest step to the measured temperature. Only Set sends it.
+Show Heating only when reported. One blind shows the sunset window
+with slats down to the measured percentage. Several blinds use compact rows. Offer movement and Stop per blind
+where supported. Lights has a room-only All off confirmation. A device name opens its details. Power lines use
+today’s available history. A saved dashboard page keeps its sections and shares the dial and window. A room on
+the lighting pilot keeps its lights and activity above the other cards.
+
 ## Screens
 
 | `?screen=` | What it shows |

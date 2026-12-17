@@ -9,7 +9,6 @@ import {
   type HealthCounts,
   type HomeDeviceRowView,
   type HomeFactIcon,
-  type HomeGroupView,
   type HomeViewOptions,
   homeBoxWords,
   homeFloorsView,
@@ -19,7 +18,7 @@ import {
   overviewTiles,
   type PairedBox,
 } from '@whombat/client/home-box';
-import { type useHomeOverview, useHomeRoom } from '@whombat/client/home-box/react';
+import { useHomeOverview, useHomeRoom } from '@whombat/client/home-box/react';
 import type { HomeOverview } from '@whombat/client/home-box-app';
 import { useHomeMoveReadsNote, useRoomPilotChoice } from '@whombat/client/home-box-app/react';
 import {
@@ -74,6 +73,8 @@ import {
   Tiles,
   type Words,
 } from './homeParts';
+import { RoomCards, RoomHeader } from './RoomCards';
+import rc from './RoomCards.module.css';
 
 /* Rooms -------------------------------------------------------------------------------------------------------- */
 
@@ -280,33 +281,26 @@ export function RoomPageView({
 }) {
   const homeBox = useHomeApi();
   const q = useHomeRoom(homeBox, room);
+  // The overview names the box's other rooms for the picker; Home's header reads it already.
+  const overview = useHomeOverview(homeBox);
   const { ctx } = useHomeControls();
   const view = q.data ? homeRoomPageView(q.data, o, ctx) : null;
   const rules = useHomeRulesHere();
-  const quick = useHomeQuickHere();
   const note = homeSectionNote(ctx.switching, { ...o, rules: useHomeSectionNoteRules() });
   const pilotHere = useRoomPilotHere();
   const pilot = useRoomPilotChoice(pilotHere, room) === 'pilot';
-  const groups = (column: readonly HomeGroupView[]) =>
-    column.map((g) => (
-      <section key={g.group} className={styles.card}>
-        <div className={styles.ch}>
-          <span className={cx(styles.ic, g.lit && styles.lit)} aria-hidden="true">
-            <Icon icon={GROUP_ICONS[g.group] ?? Gauge} size={18} />
-          </span>
-          <div className={styles.chText}>
-            <h3>{g.title}</h3>
-            {g.sub ? <small>{g.sub}</small> : null}
-          </div>
-        </div>
-        <DeviceRows rows={g.rows} o={o} />
-      </section>
-    ));
+  const floors = useMemo(
+    () =>
+      (overview.data?.floors ?? []).map((f) => ({
+        id: f.id,
+        name: f.name,
+        rooms: f.rooms.map((r) => ({ id: r.id, name: r.name })),
+      })),
+    [overview.data?.floors],
+  );
 
-  // The room-first pilot leads with the room's lights; its other rows, scenes and automations stay as they are.
+  // The room-first pilot leads with the room's lights; its other cards, scenes and automations stay under them.
   if (pilot) {
-    const others = view ? view.columns.map((column) => column.filter((g) => g.group !== 'lights')) : [];
-    const two = others.length > 1 && others.every((column) => column.length > 0);
     return (
       <RoomPilotPage
         here={pilotHere}
@@ -318,22 +312,13 @@ export function RoomPageView({
         rest={
           view && q.data ? (
             <>
-              {view.tiles.some((t) => t.id !== 'lights') ? (
-                <Tiles tiles={view.tiles.filter((t) => t.id !== 'lights')} />
-              ) : null}
               {rules ? <ScenesCard room={room} roomName={view.name} scenes={q.data.scenes ?? []} /> : null}
-              {others.some((column) => column.length) ? (
-                <div className={two ? styles.two : styles.stack}>
-                  {others.map((column, c) =>
-                    column.length ? (
-                      // biome-ignore lint/suspicious/noArrayIndexKey: the two columns are fixed
-                      <div key={c} className={styles.stack}>
-                        {groups(column)}
-                      </div>
-                    ) : null,
-                  )}
-                </div>
-              ) : null}
+              <RoomCards
+                cards={view.cards.filter((card) => card.kind !== 'lights')}
+                room={room}
+                roomName={view.name}
+                o={o}
+              />
               <RoomRules room={room} />
               {note ? <ShadowLine text={note} icon={ctx.switching ? Info : undefined} /> : null}
             </>
@@ -343,50 +328,41 @@ export function RoomPageView({
     );
   }
   return (
-    <>
+    <div className={rc.page}>
       <BackLink target={{ kind: 'tab', tab: 'rooms' }} label={w.section.backToRooms} />
-      <div className={styles.top}>
-        <h1 className={cx(styles.title, styles.titleSmall)}>{view?.name ?? ' '}</h1>
-        {quick && view && q.data?.tiles.lights ? (
-          <div className={styles.acts}>
-            <PlaceLightsOff where={{ room }} name={view.name} />
-          </div>
-        ) : null}
-      </div>
-      <p className={styles.sub}>
-        {view ? (
+      <RoomHeader
+        room={room}
+        name={view?.name ?? null}
+        art={view?.art ?? null}
+        floors={floors}
+        o={o}
+        meta={
           <>
-            <span>{view.floor}</span>
-            <span>{view.devices}</span>
-          </>
-        ) : null}
-        <LiveMark box={box} w={w} o={o} />
-      </p>
-      <div className={styles.body}>
-        {banner}
-        {q.isError ? (
-          <Problem w={w} text={problemText(q.error, w, o)} onRetry={() => void q.refetch()} />
-        ) : view ? (
-          <>
-            {view.tiles.length ? <Tiles tiles={view.tiles} /> : null}
-            {rules && q.data ? (
-              <ScenesCard room={room} roomName={view.name} scenes={q.data.scenes ?? []} />
+            {view ? (
+              <>
+                <span>{view.floor}</span>
+                <span className={rc.deviceCount}>{view.devices}</span>
+              </>
             ) : null}
-            <div className={view.columns[1].length ? styles.two : styles.stack}>
-              {view.columns.map((column, c) =>
-                column.length ? (
-                  // biome-ignore lint/suspicious/noArrayIndexKey: the two columns are fixed
-                  <div key={c} className={styles.stack}>
-                    {groups(column)}
-                  </div>
-                ) : null,
-              )}
-            </div>
-            <RoomRules room={room} />
-            {note ? <ShadowLine text={note} icon={ctx.switching ? Info : undefined} /> : null}
+            <LiveMark box={box} w={w} o={o} />
           </>
-        ) : null}
-      </div>
-    </>
+        }
+        scenes={
+          rules && view && q.data ? (
+            <ScenesCard room={room} roomName={view.name} scenes={q.data.scenes ?? []} dusk />
+          ) : null
+        }
+      />
+      {banner}
+      {q.isError ? (
+        <Problem w={w} text={problemText(q.error, w, o)} onRetry={() => void q.refetch()} />
+      ) : view ? (
+        <>
+          <RoomCards cards={view.cards} room={room} roomName={view.name} o={o} />
+          <RoomRules room={room} />
+          {note ? <ShadowLine text={note} icon={ctx.switching ? Info : undefined} /> : null}
+        </>
+      ) : null}
+    </div>
   );
 }

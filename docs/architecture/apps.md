@@ -361,7 +361,15 @@ apps, `assistanceJourney.ts` with `useAssistanceJourney`: which buttons each scr
 older answer dropped, a lost save or switch read again and never resent, a review's 30 seconds ending on the page,
 ended access clearing everything, and reconnecting or Try again reading the permission first and reopening the
 page the person is on (Routines' cards stay cards, with Room controls, while Home is out of reach). A saved routine stays off until its
-own confirmed Turn on. Shared screens never read it. While the
+own confirmed Turn on. Shared screens never read it.
+
+The room behind a dashboard tile and the Rooms list uses `homeRoomPageView`. In `homeBox/roomCards.ts` the shared
+client groups the room’s rows into thermostat, blinds, lights, readings, switches, climate and power cards. The two
+`RoomCards.tsx` views keep the order of card types on the device. Only the box’s readings drive the dial, the window
+and the meter lines (`useHomeRoomSparks`). Each blind uses its own channel for movement and Stop. Saved dashboard
+sections reuse the dial and window with their own labels and controls. The room pilot keeps its own lights section.
+
+While the
 Home box says `switching`, a writable value carries its control where it shows as a row (a room's cards, a device's Set
 it here, Energy's Victron and car charger; never the Devices list): a device row's name opens the device and its
 switch, slider, minus and plus or Stop sit beside it. Which control and every word come from `homeBox/control.ts`;
