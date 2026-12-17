@@ -19,3 +19,5 @@
   to each camera in Settings.
 - Owners and admins can compare lighting routines, review a replacement for a faulty light or sensor
   and see which motion lights still run in Home Assistant.
+- Set an automation for whole days or selected months, choose a fade and a minimum level for a supported
+  light, and decide how long a manual change lasts in a routine made from a template.

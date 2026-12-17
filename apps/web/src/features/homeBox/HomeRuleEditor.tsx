@@ -6,7 +6,9 @@
  * edited in a dialog from a room's Scenes card. Only owners and admins of a Home box at 2.1 see either. From 2.21 an
  * automation also picks the home's helpers and events, here on the home network or the box's own Link; a scene never.
  * From 2.29 a new automation may start with a group's command as ordinary steps (the groups card's Make automation
- * steps), each a step the person can change or remove, with a line saying which group they came from.
+ * steps), each a step the person can change or remove, with a line saying which group they came from. From 2.32 a time
+ * window may last the whole day and hold only in some months, and a light's step may fade and keep a lowest level, where
+ * the Home box and that light take them (`rules.lighting`'s options); a rule that has them keeps them exactly.
  */
 
 import { Link, useNavigate } from '@tanstack/react-router';
@@ -49,6 +51,7 @@ import {
 import {
   useHomeDraft,
   useHomeGroupStepsTaken,
+  useHomeLightOptions,
   useHomeOperationReview,
   useHomeRule,
   useHomeRuleSave,
@@ -83,6 +86,7 @@ import {
   Preview,
   Problems,
   RuleAlerts,
+  RuleLighting,
   replace,
   SetValue,
   StepList,
@@ -224,7 +228,11 @@ function RuleEditor({
   const locale = r?.o.locale ?? null;
   const [form, setForm] = useState(initial);
   const [named, setNamed] = useState(initial.name.trim().length > 0);
-  const result = homeRuleInput(form, { rule, choices });
+  const minor = r?.minor ?? 0;
+  // What each light takes (2.32): asked only where the person may change automations and the Home box speaks it.
+  const lights = useHomeLightOptions(r?.app ?? null, minor, !!r?.may);
+  const lighting = useMemo(() => ({ minor, lights }), [minor, lights]);
+  const result = homeRuleInput(form, { rule, choices, minor, lights });
   const draft = useHomeDraft(r?.app ?? null, 'rules.draft', result.ok ? result.input : null);
   const save = useHomeRuleSave(r?.app ?? null);
   const ask = useRoutineRequest(
@@ -243,7 +251,6 @@ function RuleEditor({
   // From 2.28 Save waits until what the draft would send has been read whole and nothing stops it.
   const ops = useDraftOperationReview(r, readyDraft);
   const names = useOperationNames(r);
-  const minor = r?.minor ?? 0;
   const alerts = useMemo(() => ({ offered: homeIncidentAlertsSpoken(minor), form }), [minor, form]);
   if (!r) return null;
   const problems = result.ok ? [] : result.problems;
@@ -509,7 +516,11 @@ function RuleEditor({
     </div>
   );
   // The alerts of a message and the starts on their answers read the whole automation.
-  return <RuleAlerts.Provider value={alerts}>{page}</RuleAlerts.Provider>;
+  return (
+    <RuleAlerts.Provider value={alerts}>
+      <RuleLighting.Provider value={lighting}>{page}</RuleLighting.Provider>
+    </RuleAlerts.Provider>
+  );
 }
 
 /** A condition's row: one condition, or “Any of these” with its own list. */

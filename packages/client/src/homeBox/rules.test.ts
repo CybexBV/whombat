@@ -748,3 +748,36 @@ describe('names inside a sentence', () => {
     expect(line.text).not.toContain('the under');
   });
 });
+
+describe('a season that didn’t hold (2.32)', () => {
+  const ran = (onlyIf: unknown, at = '2026-03-10T21:15:00+01:00') =>
+    RunSummary.parse({
+      run: 'hn_seasonrunaaaaaaa',
+      at,
+      because: {
+        by: 'when',
+        part: 'do',
+        when: { on: 'value', value: 'landing-motion.presence', test: { is: 'present', present: true } },
+        reading: null,
+      },
+      outcome: 'not_met',
+      notMet: { onlyIf, reading: null },
+    });
+  const season = { if: 'time', from: '00:00', to: '24:00', months: [1, 2, 10, 11, 12] };
+
+  it('names the month it was, in the home’s own time', () => {
+    expect(homeRunLine(ran(season), o).text).toContain('it was March');
+    expect(homeRunLine(ran(season), { ...o, locale: 'nl' }).text).toContain('het was maart');
+    // 23:30 on 30 September in Amsterdam is still September there, though October has begun further east.
+    const late = ran({ ...season, months: [10] }, '2026-09-30T21:30:00Z');
+    expect(homeRunLine(late, o).text).toContain('it was September');
+  });
+
+  it('says the day or the times where the month was right, and never a window of a whole day', () => {
+    const evening = { if: 'time', from: '17:00', to: '23:00', months: [3] };
+    expect(homeRunLine(ran(evening, '2026-03-10T09:15:00+01:00'), o).text).toContain('17:00–23:00');
+    const weekend = { if: 'time', from: '00:00', to: '24:00', days: ['sat', 'sun'], months: [3] };
+    expect(homeRunLine(ran(weekend), o).text).toContain('it was Tuesday');
+    expect(homeRunLine(ran({ ...season, months: [3] }), o).text).not.toContain('24:00');
+  });
+});

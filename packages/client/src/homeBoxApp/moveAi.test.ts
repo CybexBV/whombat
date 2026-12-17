@@ -12,6 +12,7 @@ import {
   FREEZER_BODY,
   MOVE_AI_CALL_EXAMPLES,
   MOVE_AI_READY,
+  NIGHT_LANDING_BODY,
   PROPOSALS,
 } from '@whombat/home-api/v2/examples';
 import { describe, expect, it } from 'vitest';
@@ -642,6 +643,27 @@ describe('what a suggestion does, in Home’s words', () => {
       until: { ...CELLAR_BODY.until, when: { ...CELLAR_BODY.until.when, incident: 'x' } },
     };
     expect(row(stray, 'until')).toContain(w.anAnswer);
+  });
+
+  it('says a season, a whole day, a fade and a lowest level as Home keeps them (2.32)', () => {
+    const withBody = (b: unknown): Proposal =>
+      ({
+        ...P.rule,
+        payload: { ...(P.rule as Extract<Proposal, { kind: 'rule' }>).payload, body: b },
+      }) as Proposal;
+    const row = (b: unknown, key: string, locale = 'en') =>
+      homeProposalDoes(withBody(b), names, { ...o, locale })?.rows.find((r) => r.key === key)?.text ?? '';
+    expect(row(NIGHT_LANDING_BODY, 'onlyIf')).toContain('from October to February');
+    expect(row(NIGHT_LANDING_BODY, 'onlyIf')).not.toContain('24:00');
+    expect(row(NIGHT_LANDING_BODY, 'then')).toContain('fading over 1.5 s, never below 10 %');
+    expect(row(NIGHT_LANDING_BODY, 'until')).toContain('fading over 4 s');
+    expect(row(NIGHT_LANDING_BODY, 'onlyIf', 'nl')).toContain('van oktober tot en met februari');
+    expect(row(NIGHT_LANDING_BODY, 'then', 'nl')).toContain('1,5 s');
+    const evening = {
+      ...NIGHT_LANDING_BODY,
+      onlyIf: [{ if: 'time', from: '17:00', to: '23:00', months: [6, 7] }],
+    };
+    expect(row(evening, 'onlyIf')).toBe('between 17:00 and 23:00 in June and July');
   });
 
   it('outlines a dashboard’s pages and who sees it', () => {

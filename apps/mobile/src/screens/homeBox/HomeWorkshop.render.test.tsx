@@ -2,8 +2,9 @@
  * The routine workshop on the phone (Home API 2.21), drawn by the real shared hooks against the stand-in workshop
  * (`createFakeWorkshop`, whose every answer is read through the contract's schema): who sees it, Templates with remove
  * and undo, using a template through its review to an automation saved off, making a template with only the parts the
- * person picks, the dry run of an automation, who a run's messages reached and its skipped runs, in Dutch too. The
- * app's own pick menus are native, so a pick goes through the hook the screen draws, as Copy to another room's does.
+ * person picks, the dry run of an automation, who a run's messages reached and its skipped runs, in Dutch too; from 2.32
+ * a template's manual override, made and chosen within its bounds. The app's own pick menus are native, so a pick goes
+ * through the hook the screen draws, as Copy to another room's does.
  */
 import { homeEditorChoices, NO_RULE_NAMES } from '@whombat/client/home-box';
 import { type HomeAppApi, type HomeStepsBody, homeWorkshopWords } from '@whombat/client/home-box-app';
@@ -67,7 +68,30 @@ const landing = {
   },
 } as HomeStepsBody;
 
-function rulesHere(options: { minor?: number; may?: boolean; route?: string; review?: boolean } = {}) {
+/** A manual override as a 2.32 Home box lists it on a template: a quarter of an hour, up to two, for that device. */
+const HOLD = {
+  name: 'Leave a light switched by hand for',
+  seconds: 900,
+  min: 0,
+  max: 7200,
+  scope: 'device',
+} as const;
+
+/** The stand-in's answers, with each template offering `hold` and each review saying what it keeps, as 2.32 answers. */
+function withHold(input: { action: string; hold?: number }, answer: unknown, hold: typeof HOLD) {
+  const a = answer as { status: string; template?: object };
+  if (a.status === 'template') return { ...a, template: { ...a.template, hold } };
+  if (a.status === 'instance' && input.action === 'instantiate')
+    return {
+      ...a,
+      hold: input.hold === 0 ? null : { seconds: input.hold ?? hold.seconds, scope: hold.scope },
+    };
+  return a;
+}
+
+function rulesHere(
+  options: { minor?: number; may?: boolean; route?: string; review?: boolean; hold?: typeof HOLD } = {},
+) {
   const fake = createFakeWorkshop({
     now: () => new Date(),
     name: (value) => (value === 'landing-light.on' ? 'Landing light' : null),
@@ -77,7 +101,8 @@ function rulesHere(options: { minor?: number; may?: boolean; route?: string; rev
     call: (async (name: string, input: { action: string }) => {
       expect(name).toBe('rules.workshop');
       calls.push(input);
-      return fake.answer(input);
+      const answer = fake.answer(input as never);
+      return options.hold ? withHold(input, answer, options.hold) : answer;
     }) as HomeAppApi['call'],
     ...(options.review === false ? {} : { reviewSession: () => () => true }),
   };
@@ -314,5 +339,77 @@ describe('An automation’s page on the phone', () => {
     await page.press(NL.skipped.more);
     expect(t.of('skipped')).toHaveLength(2);
     await page.unmount();
+  });
+});
+
+describe('a template’s manual override on the phone (2.32)', () => {
+  const lengthLabel = `${W.hold.length} (${W.hold.minutes})`;
+
+  it('chooses its length within the template’s bounds, waits while it doesn’t fit, and says what the review keeps', async () => {
+    const t = rulesHere({ minor: 32, hold: HOLD });
+    type Use = ReturnType<typeof homeReact.useHomeTemplateUse>;
+    let flow: Use | null = null;
+    const real = homeReact.useHomeTemplateUse;
+    vi.spyOn(homeReact, 'useHomeTemplateUse').mockImplementation((...args) => {
+      flow = real(...args);
+      return flow;
+    });
+    const page = await draw(<HomeWorkshopTemplates at={hereOf(t.rules)} onOpenRule={vi.fn()} />);
+    await page.press('Use Light on movement');
+    await act(async () => {
+      (flow as unknown as Use).setAnswer('movement', { kind: 'source', value: 'landing-motion.present' });
+    });
+    await act(async () => {
+      (flow as unknown as Use).setAnswer('light', { kind: 'target', value: 'landing-light.on' });
+    });
+    expect(page.text()).toContain(HOLD.name);
+    const length = () => page.all('TextInput').find((n) => n.props.accessibilityLabel === lengthLabel);
+    expect(length()?.props.value).toBe('15');
+    // The field's hint says what it leaves alone, until a length that doesn't fit says why instead.
+    expect(length()?.props.accessibilityHint).toBe(W.hold.device);
+    await act(async () => length()?.props.onChangeText('500'));
+    expect(page.button(W.use.review).disabled).toBe(true);
+    expect(length()?.props.accessibilityHint).not.toBe(W.hold.device);
+    expect(length()?.props.value).toBe('500');
+    await act(async () => length()?.props.onChangeText('30'));
+    expect(page.button(W.use.review).disabled).toBe(false);
+    await page.press(W.use.review);
+    expect(t.of('instantiate').at(-1)).toMatchObject({ hold: 1800 });
+    expect(page.texts()).toContainEqual(expect.stringMatching(new RegExp(`^${HOLD.name}: 30`)));
+    await page.press(W.common.close);
+    await page.unmount();
+  });
+
+  it('is offered when making a template only on a Home box at 2.32, and saved as shown', async () => {
+    for (const minor of [31, 32]) {
+      const t = rulesHere({ minor });
+      type Maker = ReturnType<typeof homeReact.useHomeTemplateMaker>;
+      let flow: Maker | null = null;
+      const real = homeReact.useHomeTemplateMaker;
+      const spy = vi.spyOn(homeReact, 'useHomeTemplateMaker').mockImplementation((...args) => {
+        flow = real(...args);
+        return flow;
+      });
+      const page = await draw(
+        <HomeRuleWorkshop at={hereOf(t.rules)} rule="hr_x" name="Landing" says="Follows." body={landing} />,
+      );
+      await page.press(W.make.open);
+      const offer = () =>
+        page.all('Pressable').find((n) => n.props.accessibilityLabel === W.hold.offer && n.props.onPress);
+      if (minor === 31) {
+        expect(offer()).toBeUndefined();
+      } else {
+        await act(async () => offer()?.props.onPress({}));
+        await act(async () => {
+          (flow as unknown as Maker).bind('do.0.target', 'new');
+        });
+        await page.press(W.make.save);
+        expect(t.of('template.save').at(-1)).toMatchObject({
+          hold: { name: W.hold.namePlaceholder, seconds: 900, min: 0, max: 3600, scope: 'device' },
+        });
+      }
+      await page.unmount();
+      spy.mockRestore();
+    }
   });
 });

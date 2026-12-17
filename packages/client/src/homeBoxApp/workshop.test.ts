@@ -9,6 +9,8 @@ import {
   FREEZER_BODY,
   LANDING_BODY,
   MOTION_TEMPLATE,
+  NIGHT_LANDING_BODY,
+  OCCUPANCY_TEMPLATE_HOLD,
   WORKSHOP_EXAMPLES,
 } from '@whombat/home-api/v2/examples';
 import { describe, expect, it } from 'vitest';
@@ -20,15 +22,23 @@ import {
   homeWorkshopAnswerBlank,
   homeWorkshopArgs,
   homeWorkshopDeliveriesView,
+  homeWorkshopDoText,
   homeWorkshopDraftsOf,
   homeWorkshopDryRunView,
+  homeWorkshopHoldDraftOf,
+  homeWorkshopHoldOf,
+  homeWorkshopHoldView,
+  homeWorkshopIfText,
   homeWorkshopNewDraft,
   homeWorkshopParams,
+  homeWorkshopProblemText,
+  homeWorkshopReviewedHoldText,
   homeWorkshopShown,
   homeWorkshopSkipView,
   homeWorkshopSlots,
   homeWorkshopTargets,
   homeWorkshopTemplateBody,
+  homeWorkshopTemplateHoldText,
   homeWorkshopTemplateProblems,
   homeWorkshopWhenText,
 } from './workshop';
@@ -312,5 +322,60 @@ describe('checks before and after a run', () => {
     expect(view.headline).not.toBe(
       homeWorkshopDryRunView(WORKSHOP_EXAMPLES.dry_run.output.dryRun as never, null, o).headline,
     );
+  });
+});
+
+describe('seasons, fades and manual overrides in the workshop (2.32)', () => {
+  it('says a season, a whole day, a fade and a lowest level in a part’s line', () => {
+    const body = NIGHT_LANDING_BODY as unknown as HomeStepsBody;
+    const c = { locale: 'en' };
+    expect(homeWorkshopIfText(body.onlyIf[1] as never, c)).toBe('From October to February');
+    expect(homeWorkshopIfText({ if: 'time', from: '17:00', to: '23:00', months: [6, 7] }, c)).toBe(
+      'Between 17:00 and 23:00 in June and July',
+    );
+    expect(homeWorkshopIfText({ if: 'time', from: '00:00', to: '24:00', days: ['sat', 'sun'] }, c)).toMatch(
+      /^All day, /,
+    );
+    expect(homeWorkshopDoText(body.do[0] as never, c)).toContain('fading over 1.5 s, never below 10 %');
+    expect(homeWorkshopIfText(body.onlyIf[1] as never, { locale: 'nl' })).toBe(
+      'Van oktober tot en met februari',
+    );
+  });
+
+  it('lets a whole day’s days be a choice, never its 00:00 to 24:00', () => {
+    const slots = homeWorkshopSlots(NIGHT_LANDING_BODY as unknown as HomeStepsBody, { locale: 'en' });
+    expect(
+      slots.filter((s) => s.slot.part === 'onlyIf' && s.slot.index === 1).map((s) => s.slot.field),
+    ).toEqual(['days']);
+  });
+
+  it('shows an override’s length, bounds and what the save keeps', () => {
+    const hold = { ...OCCUPANCY_TEMPLATE_HOLD };
+    const c = { locale: 'en' };
+    expect(homeWorkshopHoldView(hold, undefined, c)).toMatchObject({
+      unit: 'minutes',
+      value: 15,
+      min: 0,
+      max: 120,
+    });
+    expect(homeWorkshopHoldView(hold, 90, c)).toMatchObject({ value: 1.5, problem: null });
+    expect(homeWorkshopHoldView(hold, null, c)).toMatchObject({ value: null });
+    expect(homeWorkshopHoldView(hold, null, c).problem).toMatch(/\w/);
+    expect(homeWorkshopHoldView({ ...hold, seconds: 45, min: 30 }, undefined, c).unit).toBe('seconds');
+    expect(homeWorkshopTemplateHoldText(hold, c)).toContain('15 min');
+    expect(homeWorkshopReviewedHoldText(undefined, hold.name, c)).toBeNull();
+    expect(homeWorkshopReviewedHoldText(null, hold.name, c)).toContain(hold.name);
+    expect(
+      homeWorkshopReviewedHoldText({ seconds: 1800, scope: 'rule' }, hold.name, { locale: 'nl' }),
+    ).toContain('30 min');
+    // Changing a template keeps its override exactly, in seconds where it isn't whole minutes.
+    expect(homeWorkshopHoldOf(homeWorkshopHoldDraftOf(hold))).toEqual(hold);
+    const odd = { ...hold, seconds: 45, min: 30, max: 90 };
+    expect(homeWorkshopHoldOf(homeWorkshopHoldDraftOf(odd))).toEqual(odd);
+    expect(homeWorkshopHoldOf({ ...homeWorkshopHoldDraftOf(hold), min: 30 })).toBeNull();
+    expect(homeWorkshopHoldOf({ ...homeWorkshopHoldDraftOf(hold), name: ' ' })).toBeNull();
+    expect(homeWorkshopHoldOf({ ...homeWorkshopHoldDraftOf(hold), max: 1441 })).toBeNull();
+    // Its refusal names no choice: the override is no parameter.
+    expect(homeWorkshopProblemText({ param: null, why: 'out_of_range' }, [], c)).not.toContain('“”');
   });
 });

@@ -2,8 +2,9 @@
  * The routine workshop on the web (Home API 2.21), drawn by the real shared hooks against the stand-in workshop
  * (`createFakeWorkshop`, whose every answer is read through the contract's schema): who sees it, the Templates card with
  * remove and undo, using a template through its review to a rule saved off, making a template from an automation with
- * only the choices the person makes, the dry run of an automation, who a run's messages reached, and skipped runs.
- * Words come from the shared tree, so rewording doesn't mean editing these.
+ * only the choices the person makes, the dry run of an automation, who a run's messages reached, and skipped runs;
+ * from 2.32 a template's manual override, made and chosen within its bounds. Words come from the shared tree, so
+ * rewording doesn't mean editing these.
  */
 import { QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
@@ -95,7 +96,28 @@ const landing = {
   },
 } as HomeStepsBody;
 
-function setup(options: { minor?: number; may?: boolean; locale?: string } = {}) {
+/** A manual override as a 2.32 Home box lists it on a template: a quarter of an hour, up to two, for that device. */
+const HOLD = {
+  name: 'Leave a light switched by hand for',
+  seconds: 900,
+  min: 0,
+  max: 7200,
+  scope: 'device',
+} as const;
+
+/** The stand-in's answers, with each template offering `hold` and each review saying what it keeps, as 2.32 answers. */
+function withHold(input: { action: string; hold?: number }, answer: unknown, hold: typeof HOLD) {
+  const a = answer as { status: string; template?: object };
+  if (a.status === 'template') return { ...a, template: { ...a.template, hold } };
+  if (a.status === 'instance' && input.action === 'instantiate')
+    return {
+      ...a,
+      hold: input.hold === 0 ? null : { seconds: input.hold ?? hold.seconds, scope: hold.scope },
+    };
+  return a;
+}
+
+function setup(options: { minor?: number; may?: boolean; locale?: string; hold?: typeof HOLD } = {}) {
   const fake = createFakeWorkshop({
     now: () => new Date(),
     name: (value) => (value === 'landing-light.on' ? 'Landing light' : null),
@@ -106,7 +128,8 @@ function setup(options: { minor?: number; may?: boolean; locale?: string } = {})
     call: (async (name: string, input: { action: string }) => {
       expect(name).toBe('rules.workshop');
       calls.push(input);
-      return fake.answer(input);
+      const answer = fake.answer(input as never);
+      return options.hold ? withHold(input, answer, options.hold) : answer;
     }) as HomeAppApi['call'],
   };
   const r = {
@@ -122,7 +145,11 @@ function setup(options: { minor?: number; may?: boolean; locale?: string } = {})
     devices: [],
   } as never;
   const qc = makeHomeBoxQueryClient();
-  const at: WorkshopHere = { r, box: 'box-1', context: { locale: options.locale ?? 'en' } };
+  const at: WorkshopHere = {
+    r,
+    box: 'box-1',
+    context: { locale: options.locale ?? 'en', minor: options.minor ?? 21 },
+  };
   const wrap = (node: ReactNode) => (
     <QueryClientProvider client={qc}>
       <RulesContext.Provider value={r}>{node}</RulesContext.Provider>
@@ -341,6 +368,71 @@ describe('On an automation’s page', () => {
     await waitFor(() => expect(skipped.querySelectorAll('[data-home-workshop-skip]').length).toBe(1));
     await user.click(within(skipped).getByRole('button', { name: NL.skipped.more }));
     await waitFor(() => expect(skipped.querySelectorAll('[data-home-workshop-skip]').length).toBe(2));
+  });
+});
+
+describe('a template’s manual override (2.32)', () => {
+  const lengthName = `${W.hold.length} (${W.hold.minutes})`;
+
+  it('chooses its length within the template’s bounds, waits while it doesn’t fit, and says what the review keeps', async () => {
+    const t = setup({ minor: 32, hold: HOLD });
+    const user = userEvent.setup();
+    render(t.wrap(<HomeWorkshopArea />));
+    await user.click(await screen.findByRole('button', { name: 'Use Light on movement' }));
+    const panel = await waitForEl('[data-home-workshop-use]');
+    await user.selectOptions(
+      await within(panel).findByRole('combobox', { name: 'Movement sensor' }),
+      'landing-motion.present',
+    );
+    await user.selectOptions(within(panel).getByRole('combobox', { name: 'Light' }), 'landing-light.on');
+    const hold = panel.querySelector('[data-home-workshop-use-hold]') as HTMLElement;
+    expect(within(hold).getByText(HOLD.name)).toBeTruthy();
+    const length = within(hold).getByRole('spinbutton', { name: lengthName }) as HTMLInputElement;
+    expect(length.value).toBe('15');
+    const review = within(panel).getByRole('button', { name: W.use.review }) as HTMLButtonElement;
+    await user.clear(length);
+    await user.type(length, '500');
+    expect(review.disabled).toBe(true);
+    expect(within(hold).getByRole('alert')).toBeTruthy();
+    expect(length.getAttribute('aria-invalid')).toBe('true');
+    await user.clear(length);
+    await user.type(length, '30');
+    expect(review.disabled).toBe(false);
+    await user.click(review);
+    const kept = await waitForEl('[data-home-workshop-use-hold-reviewed]');
+    expect(kept.textContent?.startsWith(`${HOLD.name}: 30`)).toBe(true);
+    expect(t.of('instantiate').at(-1)).toMatchObject({ hold: 1800 });
+  });
+
+  it('is offered when making a template only on a Home box at 2.32, and saved as shown', async () => {
+    const older = setup({ minor: 31 });
+    const user = userEvent.setup();
+    const first = render(
+      older.wrap(<RuleWorkshop at={older.at} rule="hr_x" name="Landing" says="Follows." body={landing} />),
+    );
+    await user.click(screen.getByRole('button', { name: W.make.open }));
+    await waitForEl('[data-home-workshop-maker]');
+    expect(screen.queryByRole('checkbox', { name: W.hold.offer })).toBeNull();
+    first.unmount();
+
+    const t = setup({ minor: 32 });
+    render(t.wrap(<RuleWorkshop at={t.at} rule="hr_x" name="Landing" says="Follows." body={landing} />));
+    await user.click(screen.getByRole('button', { name: W.make.open }));
+    const panel = await waitForEl('[data-home-workshop-maker]');
+    await user.click(within(panel).getByRole('checkbox', { name: W.hold.offer }));
+    const draft = panel.querySelector('[data-home-workshop-hold-draft]') as HTMLElement;
+    expect((within(draft).getByRole('textbox', { name: W.hold.name }) as HTMLInputElement).value).toBe(
+      W.hold.namePlaceholder,
+    );
+    await user.selectOptions(
+      panel.querySelector('[data-home-workshop-slot="do.0.target"] select') as HTMLSelectElement,
+      'new',
+    );
+    await user.click(within(panel).getByRole('button', { name: W.make.save }));
+    expect(await within(panel).findByText(W.make.saved)).toBeTruthy();
+    expect(t.of('template.save').at(-1)).toMatchObject({
+      hold: { name: W.hold.namePlaceholder, seconds: 900, min: 0, max: 3600, scope: 'device' },
+    });
   });
 });
 

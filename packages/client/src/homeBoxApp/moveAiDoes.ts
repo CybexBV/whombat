@@ -27,6 +27,7 @@ type StepsBody = Extract<RuleBody, { kind: 'steps' }>;
 
 import { formatHomeNumber, formatHomeReading } from '../homeBox/format';
 import { homeBoxWords } from '../homeBox/index';
+import { homeSetOptionsText, homeTimeIfWords } from '../homeBox/lightSteps';
 import { homeWeekdays } from '../homeBox/ruleEditor';
 import type { HomeViewOptions } from '../homeBox/when';
 import { homeDashboardWords } from './dashboards';
@@ -321,8 +322,14 @@ function ruleWords(names: HomeMoveAiNames, o: HomeViewOptions, body?: StepsBody)
     switch (x.if) {
       case 'value':
         return test(x.value, x.test, true);
-      case 'time':
-        return onDays(fill(w.between, { from: x.from, to: x.to }), x.days);
+      case 'time': {
+        // From 2.32 a window may be the whole day and hold only in some months, each said as Home keeps it.
+        const t = homeTimeIfWords(x, o.locale);
+        const what = t.allDay
+          ? t.season || t.allDay
+          : [fill(w.between, { from: x.from, to: x.to }), t.season].filter(Boolean).join(' ');
+        return onDays(what, x.days);
+      }
       case 'sun':
         return x.is === 'up' ? w.sunUp : w.sunDown;
       case 'mode': {
@@ -352,10 +359,14 @@ function ruleWords(names: HomeMoveAiNames, o: HomeViewOptions, body?: StepsBody)
       case 'set': {
         const id = `${x.device}.${x.control}`;
         const device = names.device(x.device)?.name ?? names.value(id)?.device ?? x.device;
-        if (x.control === 'on' && typeof x.value === 'boolean')
-          return fill(x.value ? w.setOn : w.setOff, { device });
         const own = names.value(id)?.name ?? x.control;
-        return fill(w.setTo, { what: `${device} · ${own}`, value: setValue(id, x.value) });
+        const said =
+          x.control === 'on' && typeof x.value === 'boolean'
+            ? fill(x.value ? w.setOn : w.setOff, { device })
+            : fill(w.setTo, { what: `${device} · ${own}`, value: setValue(id, x.value) });
+        // A light's fade and lowest level (2.32) are shown too: they are part of what it sends.
+        const options = homeSetOptionsText(x, o.locale);
+        return options ? `${said}, ${options}` : said;
       }
       case 'scene':
         return fill(w.scene, { name: names.scene(x.scene) ?? x.scene });

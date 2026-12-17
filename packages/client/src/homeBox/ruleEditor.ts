@@ -27,6 +27,7 @@ import {
   homeRuleChoices,
 } from './ruleWorkshopChoices';
 
+export * from './lightSteps';
 export * from './ruleForm';
 export * from './ruleWorkshopChoices';
 

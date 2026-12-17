@@ -27,6 +27,7 @@ import { clientTree } from '../i18n/catalog';
 import { HOME_BOX_WORDS } from '../i18n/messages/homeBox';
 import { HOME_RULES_WORDS } from '../i18n/messages/homeBoxRules';
 import { formatHomeNumber, formatHomeReading } from './format';
+import { homeInSeason, homeMonthAt, homeMonths, homeWholeDay } from './lightSteps';
 import { type HomeViewOptions, homeClock, homeDayKey } from './when';
 
 /** The automations' words, in the page's language. */
@@ -357,6 +358,10 @@ function whyNotMet(run: RunSummary, o: HomeRulesOptions): string {
     case 'sun':
       return cond.is === 'up' ? w.sunDown : w.sunUp;
     case 'time': {
+      // From 2.32 a window may hold only in some months: the month it was is said first, as the day is.
+      const month = homeMonthAt(run.at, o.timeZone);
+      if (!homeInSeason(cond.months, month))
+        return fill(w.month, { month: homeMonths(o.locale)[month - 1]?.long ?? String(month) });
       if (cond.days) {
         const day = new Intl.DateTimeFormat(formatLocaleOf(o.locale), {
           weekday: 'long',
@@ -371,6 +376,8 @@ function whyNotMet(run: RunSummary, o: HomeRulesOptions): string {
           .slice(0, 3);
         if (!cond.days.includes(key as (typeof cond.days)[number])) return fill(w.day, { day });
       }
+      // A whole day fails only on its days or months, said above.
+      if (homeWholeDay(cond)) return w.something;
       return fill(w.outsideTimes, { from: cond.from, to: cond.to });
     }
     case 'mode':

@@ -365,11 +365,12 @@ function termsWords(terms: OperationTerms | null, o: HomeViewOptions): string | 
   return parts.join(' · ');
 }
 
-const option = (name: string | null) => (name ?? '').replace(/_/g, ' ');
+/** An option by its word, as people say it (`transition_ms` is “fade”); else its word with spaces. */
+const option = (name: string | null, o: HomeViewOptions) => (name ? homeOperationWord(name, o) : '');
 
 function rangeIssue(problemOption: string | null, range: OperationRange | null, o: HomeViewOptions): string {
   const w = words(o).issue;
-  const name = option(problemOption);
+  const name = option(problemOption, o);
   if (!range || !problemOption) return w.outOfRangeAny;
   if (range.kind === 'choice')
     return fill(w.outOfChoice, { option: name, values: homeList(range.values, o.locale) });
@@ -392,10 +393,20 @@ export function homeOperationProblemText(
   const r = words(o).refusal;
   switch (problem) {
     case 'missing_option':
-      return detail.option ? fill(w.missing_option, { option: option(detail.option) }) : w.missingAny;
+      return detail.option ? fill(w.missing_option, { option: option(detail.option, o) }) : w.missingAny;
     case 'unknown_option':
     case 'wrong_type':
-      return detail.option ? fill(w[problem], { option: option(detail.option) }) : w.outOfRangeAny;
+      return detail.option ? fill(w[problem], { option: option(detail.option, o) }) : w.outOfRangeAny;
+    // From 2.32: a light that doesn't take a fade or a lowest level now, or options that can't go together.
+    case 'unsupported_option': {
+      if (!detail.option) return w.unsupportedAny;
+      const light = (w.lightOption as Record<string, string>)[detail.option];
+      return fill(w.unsupported_option, { option: light ?? option(detail.option, o) });
+    }
+    case 'conflicting_options':
+      return detail.option
+        ? fill(w.conflicting_options, { option: option(detail.option, o) })
+        : w.conflictingAny;
     case 'out_of_range':
       return rangeIssue(detail.option, detail.range, o);
     case 'unapproved_destination':
@@ -701,7 +712,7 @@ export function homeImportGapsView(gaps: HomeImportGapsWhole, o: HomeViewOptions
       title: `${w.families[g.family]} · ${call}`,
       source: g.source === 'automation' ? w.automation : w.script,
       place: fill(w.at, { place: g.at }),
-      reason: g.option ? `${reason} · ${fill(w.option, { option: option(g.option) })}` : reason,
+      reason: g.option ? `${reason} · ${fill(w.option, { option: option(g.option, o) })}` : reason,
     };
   });
   return {

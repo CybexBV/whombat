@@ -187,6 +187,12 @@
   color: var(--btnfg);
 }
 
+/* A month an older Home box can't take: shown, not offered. */
+.day:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
 .nested {
   display: grid;
   gap: 8px;

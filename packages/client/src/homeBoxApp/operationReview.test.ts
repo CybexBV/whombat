@@ -22,6 +22,7 @@ import {
   homeImportOperationLines,
   homeOperationLookAgain,
   homeOperationPlace,
+  homeOperationProblemText,
   homeOperationRefusalText,
   homeOperationReviewsMay,
   homeOperationReviewsSpoken,
@@ -355,5 +356,44 @@ describe('Bring in’s gaps', () => {
     expect(homeImportGapsMerge(had, next)?.gaps).toHaveLength(3);
     expect(homeImportGapsMerge(had, { ...next, at: '2026-12-17T09:00:00+01:00' })).toBeNull();
     expect(homeImportGapsMerge(null, next)).toBeNull();
+  });
+});
+
+describe('a light’s fade and lowest level in a review (2.32)', () => {
+  it('names the option a light doesn’t take, or that doesn’t go with the others, in plain words', () => {
+    for (const locale of ['en', 'nl']) {
+      const fade = homeOperationProblemText(
+        'unsupported_option',
+        { option: 'transition_ms', range: null },
+        { locale },
+      );
+      const floor = homeOperationProblemText(
+        'unsupported_option',
+        { option: 'min_level', range: null },
+        { locale },
+      );
+      const both = homeOperationProblemText(
+        'conflicting_options',
+        { option: 'min_level', range: null },
+        { locale },
+      );
+      for (const text of [fade, floor, both]) {
+        expect(text).not.toMatch(/_|undefined|\{/);
+        expect(text.length).toBeGreaterThan(10);
+      }
+      expect(fade).not.toBe(floor);
+      expect(
+        homeOperationProblemText('unsupported_option', { option: null, range: null }, { locale }),
+      ).toMatch(/\w/);
+      expect(
+        homeOperationProblemText('conflicting_options', { option: null, range: null }, { locale }),
+      ).toMatch(/\w/);
+    }
+    expect(
+      homeOperationProblemText('unsupported_option', { option: 'transition_ms', range: null }),
+    ).toContain('fade');
+    expect(homeOperationProblemText('out_of_range', { option: 'min_level', range: null })).not.toContain(
+      'min level',
+    );
   });
 });
