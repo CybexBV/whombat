@@ -29,7 +29,26 @@ func TestApproveAndReadOnly(t *testing.T) {
 	p.approval()
 	p.ready()
 	p.snapshot(stopped, dual)
-	p.finish(Result{"ready", "0.19.0", new(false), new(true), ""})
+	p.diagnostics("", "", "", "", "", "")
+	p.finish(Result{
+		State:   "ready",
+		Version: "0.19.0",
+		Running: new(false),
+		Idle:    new(true),
+		Diagnostics: &Diagnostics{
+			Complete: true,
+			Gateway: &GatewayDiag{
+				Installed: new(true),
+				Services:  &ServicesDiag{RecoveryRunning: new(false)},
+			},
+			Recovery: &RecoveryDiag{
+				Status:            "needs_recovery",
+				CanStart:          false,
+				RecommendedAction: "investigate",
+				Reasons:           []string{"service_stopped"},
+			},
+		},
+	})
 }
 
 func TestStart(t *testing.T) {
@@ -68,7 +87,7 @@ func TestStart(t *testing.T) {
 				p.respond(launch, "")
 				p.respond(serviceInfo, tc.after)
 			}
-			p.finish(Result{"ready", "0.19.0", tc.running, tc.idle, tc.result})
+			p.finish(Result{State: "ready", Version: "0.19.0", Running: tc.running, Idle: tc.idle, Result: tc.result})
 		})
 	}
 }
@@ -99,7 +118,7 @@ func TestLostLaunchReply(t *testing.T) {
 	p.snapshot(stopped, dual)
 	p.open(launch)
 	p.cancel()
-	p.finish(Result{"ready", "0.19.0", nil, new(true), "unconfirmed"})
+	p.finish(Result{State: "ready", Version: "0.19.0", Idle: new(true), Result: "unconfirmed"})
 }
 
 // Feed synthetic dumps to the same fixed filters. Shell functions stand in
