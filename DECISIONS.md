@@ -460,7 +460,7 @@ decision gets a row in the section it belongs to.
 | HOM-280 | From Home API 2.21 only the owner may name the Home Assistant component a build learns from, by its name alone. (`home.md`) |
 | HOM-281 | From Home API 2.21 the owner repairs a connector built on the Home box and restores a known-good version, signed again under a higher number. (`home.md`) |
 | HOM-282 | Restore familiar Home Assistant dashboards before review and show what still needs Home Assistant. Only the owner can enable temporary light controls. (`home.md`) |
-| HOM-283 | From Home API 2.23 only the owner can clear a Home Assistant import after a preview. Restart onboarding keeps the import. (`home.md`) |
+| HOM-284 | From Home API 2.23 only the owner can clear a Home Assistant import after a preview. Restart onboarding keeps the import. (`home.md`) |
 
 ## Conversations and behaviour
 
