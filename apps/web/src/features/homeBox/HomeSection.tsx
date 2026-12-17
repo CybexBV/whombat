@@ -253,7 +253,19 @@ function Paired({
     );
   else if (view.kind === 'home' && household)
     // The person's start dashboard, when they chose one; else Home as it is (Rooms when the house's read fails).
-    page = <HomeDashboardStart o={o} fallback={<HouseholdHome o={o} fallback={tabPage('rooms', true)} />} />;
+    page = (
+      <HomeDashboardStart
+        o={o}
+        fallback={
+          <HouseholdHome
+            o={o}
+            overview={overview.data}
+            live={overview.dataUpdatedAt > 1 && !overview.isError && box.link.state === 'connected'}
+            fallback={tabPage('rooms', true)}
+          />
+        }
+      />
+    );
   else if (view.kind === 'home') page = <HomeDashboardStart o={o} fallback={tabPage('rooms')} />;
   // Rooms has an address of its own only where Home is the start.
   else if (view.tab === 'rooms' && !household) page = <ToStart />;

@@ -186,6 +186,29 @@
 
 /* The place's head -------------------------------------------------------------------------------------------- */
 
+.dashboardHead {
+  display: flex;
+  align-items: center;
+  gap: 4px 12px;
+  flex-wrap: wrap;
+  margin-bottom: 20px;
+}
+.dashboardHead > :last-child {
+  flex-basis: 100%;
+}
+.dashboardHead .head {
+  margin: 0;
+  gap: 14px;
+}
+@container household (max-width: 600px) {
+  .dashboardHead .title {
+    font-size: 26px;
+  }
+  .dashboardHead .head {
+    gap: 6px;
+    max-width: 55%;
+  }
+}
 .head {
   display: flex;
   flex-wrap: wrap;

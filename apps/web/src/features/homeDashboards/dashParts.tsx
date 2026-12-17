@@ -1,15 +1,13 @@
 /**
  * The small pieces every dashboard section draws with, as Home's Rooms and room page draw them (HOM-287): a heading
- * with its count, a card's head with the kind's icon, a room's facts, the switch, the slider, today's line and the Stop
+ * with its count, a card's head with the kind's icon, the switch, the slider, today's line and the Stop
  * of a blind. A light that is on shows only in the chart orange; there is no per-page colour.
  */
-import type { HomeFactView } from '@whombat/client/home-box';
 import type { DashSpark } from '@whombat/client/home-box-app';
 import type { LucideIcon } from 'lucide-react';
 import { type KeyboardEvent, type PointerEvent, type ReactNode, useRef, useState } from 'react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
-import { FACT_ICONS } from '../homeBox/HomeRooms';
 import s from './HomeDashboards.module.css';
 
 /** A heading as Rooms' floors have it: the title in sentence case, a muted count, an action at its end. */
@@ -56,29 +54,6 @@ export function CardHead({
       </div>
       {end ? <div className={s.chEnd}>{end}</div> : null}
     </div>
-  );
-}
-
-/** A room's facts as Rooms draws them, each with its small icon; a light that is on has its bulb in the chart orange. */
-export function Facts({ facts }: { facts: readonly HomeFactView[] }) {
-  if (facts.length === 0) return null;
-  return (
-    <span className={s.facts}>
-      {facts.map((f) => (
-        <span
-          key={f.key}
-          className={cx(
-            s.fact,
-            f.tone === 'on' && s.factOn,
-            f.tone === 'em' && s.factEm,
-            f.tone === 'warn' && s.factWarn,
-          )}
-        >
-          <Icon icon={FACT_ICONS[f.icon]} size={15} />
-          {f.text}
-        </span>
-      ))}
-    </span>
   );
 }
 

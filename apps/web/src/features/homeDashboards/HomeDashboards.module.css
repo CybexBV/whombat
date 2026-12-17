@@ -1,12 +1,4 @@
-/*
- * Home's dashboards in Whombat Home's own look (docs/design-handoff/home-dashboards/index.html, HOM-287), as Home's
- * Rooms and room page draw (../homeBox/HomeSection.module.css, HomeControls.module.css): a 1120px column, the
- * dashboard's name as a 36/700 title with a quiet line under it, the pages as tabs under a line, then bands of tiles,
- * sentence-case headings with a muted count, room cards with their facts, and cards of 56px rows with each value and
- * its control. Tokens only: a light that is on shows only in the chart orange `chart2`; no glow, gradient, badge or
- * per-page colour. The page measures its own width, so it lays out the same beside the Home box's sidebar as without
- * it: the phone's layout below 600px (tabs a segmented row, tiles two across, one column, 44px targets).
- */
+/* Dashboard headers and editor, value rows and controls. Room cards and lighting summary live in DashboardRooms. */
 
 /* The dashboards' own addresses scroll here: the shell's frame is the window's height and doesn't scroll itself. */
 .scroll {
@@ -188,7 +180,8 @@
 
 .dash {
   box-sizing: border-box;
-  max-width: 1120px;
+  max-width: 1300px;
+  margin-inline: auto;
   padding: 28px 40px 48px;
 }
 
@@ -298,40 +291,80 @@
   color: var(--mut);
 }
 
-/* The pages: Home's tabs under a line; on a phone, its segmented row. */
+.top .title {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  letter-spacing: -0.035em;
+}
+.name {
+  text-align: left;
+  overflow-wrap: anywhere;
+  max-width: 100%;
+}
+.acts .btn {
+  min-width: 38px;
+  min-height: 38px;
+  text-decoration: none;
+}
+.sub > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+.sub > span + span::before {
+  content: "";
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  background: var(--mut);
+  margin-right: 5px;
+}
 .tabs {
   display: flex;
-  gap: 22px;
-  margin: 20px 0 0;
+  gap: 30px;
+  margin-top: 20px;
   overflow-x: auto;
   border-bottom: 1px solid var(--line);
   scrollbar-width: none;
 }
-
 .tab {
-  margin-bottom: -1px;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
   padding: 10px 0 11px;
   border-bottom: 2px solid transparent;
-  color: var(--ink2);
-  font-size: 14.5px;
+  color: var(--mut);
+  font-size: 15.5px;
+  font-weight: 500;
   white-space: nowrap;
 }
-
 .tab[aria-current="page"] {
-  border-color: var(--ink);
+  border-color: var(--home-light);
   color: var(--ink);
-  font-weight: 600;
+  font-weight: 650;
 }
-
+.tab:hover {
+  color: var(--ink);
+}
+.tabs .tab:focus-visible {
+  outline-offset: -2px;
+}
 .n {
-  margin-left: 4px;
-  color: var(--chart2);
-  font: 400 11px var(--font-mono);
+  border-radius: var(--radius-small);
+  padding: 3px 6px;
+  background: color-mix(in srgb, var(--chart2) 17%, var(--sf));
+  color: color-mix(in srgb, var(--chart2), var(--ink) 55%);
+  font: 500 11px var(--font-mono);
 }
 
+.body > :where(*) {
+  grid-column: 1 / -1;
+}
 .body {
+  container: overview / inline-size;
   display: grid;
-  gap: 16px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 22px 14px;
   margin-top: 20px;
 }
 
@@ -457,71 +490,6 @@ a.tile:hover {
   width: 100%;
   height: 100%;
   overflow: visible;
-}
-
-/* Room cards, as Rooms has them: the name, the temperature in mono on the right, up to five facts. */
-.rooms {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 12px;
-}
-
-.room {
-  display: grid;
-  gap: 10px;
-  padding: 15px 18px 16px;
-  color: inherit;
-}
-
-a.room:hover {
-  background: var(--sel);
-}
-
-.roomTop {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 10px;
-}
-
-.room h3 {
-  margin: 0;
-  font-size: 16.5px;
-  font-weight: 700;
-  letter-spacing: -0.01em;
-}
-
-.temp {
-  font: 500 21px var(--font-mono);
-  letter-spacing: -0.02em;
-  white-space: nowrap;
-}
-
-.facts {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px 14px;
-  color: var(--mut);
-  font-size: 13px;
-}
-
-.lr .facts {
-  margin-top: 3px;
-}
-
-.fact {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  white-space: nowrap;
-}
-
-.factOn {
-  color: var(--ink2);
-}
-
-.factOn svg {
-  color: var(--chart2);
 }
 
 .factEm {
@@ -1045,38 +1013,32 @@ a.lr:hover {
   }
 
   .tabs {
-    gap: 4px;
-    margin-top: 14px;
-    padding: 3px;
-    border-bottom: 0;
-    border-radius: var(--radius-button-large);
-    background: var(--sf2);
+    margin-top: 12px;
+    justify-content: space-between;
+    gap: 16px;
   }
-
   .tab {
-    display: flex;
-    flex: 1;
-    align-items: center;
-    justify-content: center;
-    gap: 5px;
-    min-height: 44px;
-    margin: 0;
-    padding: 0 6px;
-    border: 0;
-    border-radius: var(--radius-button-small);
     font-size: 14px;
+    min-height: 44px;
+    gap: 4px;
   }
-
-  .tab[aria-current="page"] {
-    background: var(--sf);
-    box-shadow: var(--shadow-segment-lift);
+  .tab svg {
+    display: none;
   }
-
   .tab .n {
-    margin-left: 0;
-    font-weight: 500;
+    padding: 2px 5px;
   }
-
+  .top {
+    gap: 6px;
+  }
+  .top .title {
+    font-size: clamp(22px, 6.6cqi, 28px);
+    flex: 1;
+  }
+  .acts .btn {
+    padding: 0;
+    width: 44px;
+  }
   .body {
     margin-top: 16px;
   }
@@ -1106,15 +1068,6 @@ a.lr:hover {
 
   .tile .v {
     font-size: 19px;
-  }
-
-  .rooms {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 10px;
-  }
-
-  .room {
-    padding: 13px 16px 14px;
   }
 
   .cols {
@@ -1193,5 +1146,20 @@ a.lr:hover {
 
   .note {
     padding: 14px 16px;
+  }
+}
+
+@container household (max-width: 600px) {
+  .acts .btn {
+    padding: 0;
+    width: 44px;
+    height: 44px;
+  }
+  .rdLabel {
+    display: none;
+  }
+  .sub {
+    gap: 4px 10px;
+    font-size: 13px;
   }
 }
