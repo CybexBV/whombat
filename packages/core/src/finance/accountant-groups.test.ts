@@ -58,7 +58,6 @@ describe('accountantGroupKey', () => {
     expect(accountantGroupKey({ ...facts, kind: 'vat_return' })).toBeNull();
   });
 
-
   it('names a filing by its topic and period or year', () => {
     const vat = { topic: 'vat' as const, period: null, periodKey: '2026-Q3', fiscalYear: 2026 };
     expect(accountantGroupKey(vat)).toBe('vat:2026-Q3');
@@ -186,4 +185,3 @@ describe('a sole trader', () => {
     expect(accountantBusinessOf(ids({ rsins: ['111222333'] }), [own])).toBeNull();
   });
 });
-
