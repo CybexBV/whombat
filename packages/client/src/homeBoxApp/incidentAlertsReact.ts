@@ -9,7 +9,13 @@
  * hook belongs to one Home box and one ref: a page for another box or alert starts afresh, and a reply that comes back
  * after the page moved on is dropped.
  */
-import { type QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  type QueryClient,
+  type QueryKey,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query';
 import {
   AlertRef,
   type HomeCallOutput,
@@ -17,7 +23,7 @@ import {
   type PresenceInputsOutput,
   type PresenceInputsSetInput,
 } from '@whombat/home-api/v2';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { HomeBoxV2Error } from '../homeBox/v2/whombat';
 import type { HomeAppApi } from './api';
 import {
@@ -27,6 +33,7 @@ import {
   homeAlertReplyState,
   homeAnswerLost,
 } from './incidentAlerts';
+import { alertSession, tapSessions } from './incidentAlertsSession';
 import { homeAppQueryKey } from './reactBase';
 
 const unreachable = () => new HomeBoxV2Error({ code: 'unreachable', since: new Date().toISOString() });
@@ -36,14 +43,45 @@ function retryReadOnce(failureCount: number, error: unknown): boolean {
   return !(error instanceof HomeBoxV2Error) && failureCount < 1;
 }
 
+function useSessionRead<T>(
+  api: HomeAppApi | null,
+  enabled: boolean,
+  key: (session?: number) => QueryKey,
+  read: (app: HomeAppApi) => Promise<T>,
+) {
+  const qc = useQueryClient();
+  const session = alertSession(api);
+  return useQuery({
+    queryKey: key(session?.id),
+    queryFn: async ({ queryKey, signal }) => {
+      const current = () => !signal.aborted && (!session || session.current());
+      if (!api || !current()) throw unreachable();
+      let out = await read(api);
+      if (!current()) throw unreachable();
+      // React Query joins an unfinished first read on invalidation. If a change (such as a withdrawal)
+      // arrived during it, check again before showing the result.
+      const state = qc.getQueryState(queryKey);
+      if (state?.isInvalidated && state.data === undefined) {
+        out = await read(api);
+        if (!current()) throw unreachable();
+      }
+      return out;
+    },
+    enabled: api !== null && enabled,
+    retry: retryReadOnce,
+  });
+}
+
 /** Where an opened alert is kept in the Home box's own cache. */
-export function homeAlertQueryKey(ref: string) {
-  return homeAppQueryKey('notify.alert.open', { ref });
+export function homeAlertQueryKey(ref: string, session?: number) {
+  return homeAppQueryKey('notify.alert.open', session === undefined ? { ref } : { ref, session });
 }
 
 /** What a tap's resolver already opened, kept so the alert's page doesn't ask again. */
 export function seedHomeAlert(qc: QueryClient, ref: string, opened: NotifyAlertOpenOutput | null): void {
-  if (opened) qc.setQueryData(homeAlertQueryKey(ref), opened);
+  if (!opened) return;
+  const session = tapSessions.get(opened);
+  if (!session || session.current()) qc.setQueryData(homeAlertQueryKey(ref, session?.id), opened);
 }
 
 /**
@@ -52,15 +90,12 @@ export function seedHomeAlert(qc: QueryClient, ref: string, opened: NotifyAlertO
  */
 export function useHomeAlert(api: HomeAppApi | null, ref: string, enabled = true) {
   const wellFormed = AlertRef.safeParse(ref).success;
-  const query = useQuery({
-    queryKey: homeAlertQueryKey(ref),
-    queryFn: () => {
-      if (!api) throw unreachable();
-      return api.call('notify.alert.open', { ref });
-    },
-    enabled: api !== null && enabled && wellFormed,
-    retry: retryReadOnce,
-  });
+  const query = useSessionRead(
+    api,
+    enabled && wellFormed,
+    (session) => homeAlertQueryKey(ref, session),
+    (app) => app.call('notify.alert.open', { ref }),
+  );
   return { ...query, wellFormed };
 }
 
@@ -71,20 +106,24 @@ export function useHomeAlert(api: HomeAppApi | null, ref: string, enabled = true
 export function useHomeAlertReply(api: HomeAppApi | null, box: string, ref: string) {
   const qc = useQueryClient();
   const [state, setState] = useState<HomeAlertReplyState>({ status: 'idle' });
-  const inFlight = useRef(false);
-  const here = useRef({ box, ref });
-  useEffect(() => {
-    if (here.current.box === box && here.current.ref === ref) return;
-    here.current = { box, ref };
-    setState({ status: 'idle' });
-  }, [box, ref]);
+  const session = alertSession(api);
+  const scope = useMemo(() => ({ api, box, ref, session }), [api, box, ref, session]);
+  const here = useRef<typeof scope | null>(null);
+  const inFlight = useRef<typeof scope | null>(null);
+  useLayoutEffect(() => {
+    here.current = scope;
+    setState((old) => (old.status === 'idle' ? old : { status: 'idle' }));
+    return () => {
+      here.current = null;
+    };
+  }, [scope]);
 
   const send = useCallback(
     async (opened: HomeOpenedAlert | null, action: string): Promise<HomeAlertReplyState> => {
       const input = homeAlertReplyFor(opened, { box, ref }, action, Date.now());
-      if (!api || !input || inFlight.current) return { status: 'idle' };
-      const mine = (): boolean => here.current.box === box && here.current.ref === ref;
-      inFlight.current = true;
+      const mine = () => here.current === scope && (!session || session.current());
+      if (!api || !input || !mine() || inFlight.current === scope) return { status: 'idle' };
+      inFlight.current = scope;
       setState({ status: 'sending', action });
       let next: HomeAlertReplyState;
       try {
@@ -92,14 +131,15 @@ export function useHomeAlertReply(api: HomeAppApi | null, box: string, ref: stri
       } catch (error) {
         next = homeAnswerLost(error) ? { status: 'lost', action } : { status: 'failed', action, error };
       } finally {
-        inFlight.current = false;
+        if (inFlight.current === scope) inFlight.current = null;
       }
       if (!mine()) return { status: 'idle' };
-      if (next.status !== 'lost') void qc.invalidateQueries({ queryKey: homeAlertQueryKey(ref) });
+      if (next.status !== 'lost')
+        void qc.invalidateQueries({ queryKey: homeAlertQueryKey(ref, session?.id) });
       setState(next);
       return next;
     },
-    [api, box, ref, qc],
+    [api, box, ref, qc, scope, session],
   );
 
   const retry = useCallback(
@@ -113,19 +153,12 @@ export function useHomeAlertReply(api: HomeAppApi | null, box: string, ref: stri
 
 /* Presence inputs ------------------------------------------------------------------------------------------------ */
 
-const INPUTS_KEY = homeAppQueryKey('presence.inputs', {});
+const inputsKey = (session?: number) =>
+  homeAppQueryKey('presence.inputs', session === undefined ? {} : { session });
 
 /** The person's own presence inputs, with their answers, and whether they share presence. */
 export function useHomePresenceInputs(api: HomeAppApi | null, enabled = true) {
-  return useQuery({
-    queryKey: INPUTS_KEY,
-    queryFn: () => {
-      if (!api) throw unreachable();
-      return api.call('presence.inputs', {});
-    },
-    enabled: api !== null && enabled,
-    retry: retryReadOnce,
-  });
+  return useSessionRead(api, enabled, inputsKey, (app) => app.call('presence.inputs', {}));
 }
 
 /**
@@ -134,17 +167,23 @@ export function useHomePresenceInputs(api: HomeAppApi | null, enabled = true) {
  */
 export function useHomePresenceInputsSet(api: HomeAppApi | null) {
   const qc = useQueryClient();
+  const session = alertSession(api);
+  const queryKey = inputsKey(session?.id);
   return useMutation<HomeCallOutput<'presence.inputs.set'>, unknown, PresenceInputsSetInput>({
+    mutationKey: homeAppQueryKey('presence.inputs.set', { session: session?.id }),
     mutationFn: (input) => {
-      if (!api) throw unreachable();
+      if (!api || (session && !session.current())) throw unreachable();
       return api.call('presence.inputs.set', input);
     },
     onSuccess: (out) => {
+      if (session && !session.current()) return;
       if (out.status === 'inputs') {
         const { status: _, ...inputs } = out;
-        qc.setQueryData<PresenceInputsOutput>(INPUTS_KEY, inputs);
-      } else void qc.invalidateQueries({ queryKey: INPUTS_KEY });
+        qc.setQueryData<PresenceInputsOutput>(queryKey, (current) =>
+          current && current.revision > inputs.revision ? current : inputs,
+        );
+      } else void qc.invalidateQueries({ queryKey });
     },
-    onError: () => void qc.invalidateQueries({ queryKey: INPUTS_KEY }),
+    onError: () => void qc.invalidateQueries({ queryKey }),
   });
 }

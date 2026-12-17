@@ -39,6 +39,7 @@ import { clientTree } from '../i18n/catalog';
 import { HOME_ALERTS_WORDS } from '../i18n/messages/homeAlerts';
 import type { HomeAppApi } from './api';
 import { homeAppError, homeAppErrorText } from './api';
+import { alertSession, tapSessions } from './incidentAlertsSession';
 import { HOME_PUSH_KINDS, type HomePushPlace, resolveHomePush } from './notify';
 import { fillWords } from './words';
 
@@ -115,9 +116,14 @@ export async function resolveHomePushTap(
 ): Promise<{ place: HomePushPlace; opened: NotifyAlertOpenOutput | null }> {
   const ref = homeAlertTapRef(api, tap.kind, tap.ref);
   if (ref) {
+    const session = alertSession(app);
     try {
       const opened = await app.call('notify.alert.open', { ref });
-      if (opened.status === 'alert') return { place: { to: 'alert', ref }, opened };
+      if (session && !session.current()) return { place: { to: 'alert', ref }, opened: null };
+      if (opened.status === 'alert') {
+        if (session) tapSessions.set(opened, session);
+        return { place: { to: 'alert', ref }, opened };
+      }
     } catch (error) {
       if (homeAnswerLost(error)) return { place: { to: 'alert', ref }, opened: null };
     }
