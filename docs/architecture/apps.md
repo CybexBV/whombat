@@ -733,7 +733,9 @@ The shared `workflowsReact.ts` hooks validate each page and keep pending request
 Each status and control describes simulated equipment. The owner can preview a draft and save it switched
 off. Starting a rehearsal requires the reviewed digest. Members can ask for individual controls and the box
 checks each grant. Stopping all watering is available to everyone. Reviewing charging payment requests
-has its own owner page and never initiates a payment.
+has its own owner page and never initiates a payment. From 2.42 a water zone's feedback can measure flow
+or valve position. The editor sends `measures: 'flow'` only for a flow switch. Older apps cannot edit a
+setup containing one. They can still show status and stop all watering.
 
 From 2.34 Home has the **Alarm**, a rehearsal that is never connected to anything, and the owner's Settings **Alarm
 setup** (`alarm` and its requests, `alarm.setup` and its preview, save and operation; web `HomeAlarm.tsx` and

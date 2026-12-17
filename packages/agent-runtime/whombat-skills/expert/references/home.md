@@ -357,6 +357,9 @@ the combined installer with `--keep-guests`.
   Members see idle watering zones by name. Their controls disappear when the grant ends or the setup
   changes. The box checks the grant again on use. Anyone can stop all watering. Reviewing a charging request
   doesn't make a payment or start a charger.
+  From Home 2.42 the owner can choose what a watering zone's switch measures. Choose water flow for
+  a flow switch and valve position for a switch that detects an open valve. On a pumped supply the
+  rehearsal checks the valve before it starts the pump and looks for flow afterwards.
 - **Alarm** is a disconnected rehearsal. A lock or gate request is recorded and held back. No alarm request
   sounds a siren or alerts anyone. Ask the owner to open Settings → **Alarm setup** on the home network or
   the box's own Link to add zones, locks and gates. A gate needs a safety beam. Give each person release
