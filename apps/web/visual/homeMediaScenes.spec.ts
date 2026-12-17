@@ -608,6 +608,38 @@ test('at twice the text size a narrow phone shows the scenes card buttons and th
   await shot(page, 'editor-disabled-320-nl');
 });
 
+for (const width of [320, 390]) {
+  for (const lang of LANGS) {
+    test(`all player fields show their choices at twice the text size (${width}, ${lang})`, async ({
+      page,
+    }) => {
+      const { film } = await openHarness(page, 'home', 'light', lang, width);
+      await sceneButton(page, '[data-home-scenes="home"]', film).waitFor();
+      await page.locator('[data-home-scenes="home"] [data-home-scenes-edit]').click();
+      await page.locator(`[data-home-scene-open="${film}"]`).click();
+      await expect(page.locator('[data-home-scene-save]')).toBeEnabled();
+      await enlargeText(page);
+      const scope = '[data-home-scene-editor]';
+      const where = `editor at ${width}, ${lang}, twice the text size`;
+      await expectEditorStays(page, where);
+      await expectWholeChoices(page, scope, where);
+      expectClean(await inspect(page, scope), where);
+      const fields = page.locator(
+        '[data-home-scene-sets] [data-home-flow-whole], [data-home-scene-media-fields]',
+      );
+      let i = 0;
+      for (const field of await fields.all()) {
+        await field.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+        await settle(page);
+        await page.screenshot({
+          path: resolve(SHOTS, `field-${width}-${lang}-${i++}.png`),
+          animations: 'disabled',
+        });
+      }
+    });
+  }
+}
+
 test('on a short screen the whole editor scrolls, from its title to Delete', async ({ page }) => {
   for (const [width, large] of [
     [390, false],
@@ -626,6 +658,8 @@ test('on a short screen the whole editor scrolls, from its title to Delete', asy
     // The draft's review adds rows asynchronously. Measure the final scroll range, including those rows.
     await page.locator('[data-home-scene-editor] [data-home-operation-rows]').first().waitFor();
     await expect(page.locator('[data-home-scene-save]')).toBeEnabled();
+    const rows = page.locator('[data-home-scene-editor] [data-home-operation-rows]').first();
+    expect(await rows.evaluate((el) => el.scrollHeight - el.clientHeight), where).toBeLessThanOrEqual(1);
     const top = await editorFrame(page, 'top');
     expect.soft(top.bodyScrolls, `${where}: what is between doesn't scroll on its own`).toBe(false);
     expect.soft(top.scrolls, `${where}: the dialog scrolls as a whole`).toBe(true);
