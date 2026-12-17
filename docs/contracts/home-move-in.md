@@ -64,6 +64,7 @@ Assistant before they switch it off.
   review (Bring in's guesses, the AI move's suggestions). `readiness.ready` is true only without `blockers`, each with
   its count: `not_brought_in`, `home_assistant_needed`, `attention`, `review_open`, `routines_in_home_assistant`,
   `routines_to_check`, `control_not_taken`. `broughtIn` says when the last Bring in was committed and what it read.
+  An unreadable inventory blocks readiness with `not_brought_in` even if that date is still known.
 - The rows are the evidence the assistant in the person's app explains decisions with, resolves gaps with (pointing at
   `import.review`, `discovery.add`, `rules.check`) and improves a brought-in dashboard with. No AI talks to the Home box
   for it, and nothing in a row is an instruction.
@@ -85,6 +86,9 @@ response to that one command.
   power (on or off) and brightness (0 to 100 %), nothing else. Never a gate, door, lock, alarm or anything that opens or
   secures the home, whatever kind of switch it is. Shadow and every other pause stop compatibility commands. Each tap has one
   route. A failure never sends the command through another route.
+- A general-purpose integration can present a relay as a light. For Shelly, ESPHome, ZHA, Matter and Z-Wave JS,
+  Home requires dimming support. A light with on/off alone needs a model and a dedicated lighting integration
+  (Hue, LIFX, WLED or Twinkly). All the other checks still apply.
 - `migration.control` is the owner's: `{key, set: {control: 'power', on} | {control: 'brightness', percent},
   request}`. Strict: no entity, service or other field rides along. The request id works as `control`'s (the same one
   again is answered as the first time, `again: true`, and sends nothing). It answers `confirmed` (with the reading now),

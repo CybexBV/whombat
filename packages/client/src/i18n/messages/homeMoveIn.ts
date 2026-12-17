@@ -99,7 +99,7 @@ export const HOME_MOVE_IN_WORDS = treeCatalogs(
       onLine: 'On since {when}, switched by {name}.',
       offLine: 'Off until you switch it on.',
       renew:
-        'It goes off by itself when Home Assistant is connected again, your home is brought in again, or control moves between Home and Home Assistant. Then you’re asked again.',
+        'It goes off by itself when you change the Home Assistant connection, your home is brought in again, or control moves between Home and Home Assistant. Then you’re asked again.',
       owner: 'Only the owner switches this.',
       ask: {
         title: 'Switch lights through Home Assistant?',
@@ -228,7 +228,7 @@ export const HOME_MOVE_IN_WORDS = treeCatalogs(
       },
       nothingToReview: 'Nothing left to check',
       blockers: {
-        not_brought_in: 'Your home isn’t brought in yet',
+        not_brought_in: 'Home needs a list of devices from Home Assistant',
         home_assistant_needed: {
           one: '1 thing stops without Home Assistant',
           other: '{count} things stop without Home Assistant',
@@ -358,7 +358,7 @@ export const HOME_MOVE_IN_WORDS = treeCatalogs(
       onLine: 'Aan sinds {when}, ingeschakeld door {name}.',
       offLine: 'Uit tot je het aanzet.',
       renew:
-        'Het gaat vanzelf uit als Home Assistant opnieuw wordt gekoppeld, je huis opnieuw wordt binnengehaald of de bediening wisselt tussen Thuis en Home Assistant. Dan vraagt Thuis het je opnieuw.',
+        'Het gaat vanzelf uit als je de verbinding met Home Assistant wijzigt, je huis opnieuw wordt binnengehaald of de bediening wisselt tussen Thuis en Home Assistant. Dan vraagt Thuis het je opnieuw.',
       owner: 'Alleen de eigenaar zet dit aan of uit.',
       ask: {
         title: 'Lampen via Home Assistant schakelen?',
@@ -489,7 +489,7 @@ export const HOME_MOVE_IN_WORDS = treeCatalogs(
       },
       nothingToReview: 'Niets meer te controleren',
       blockers: {
-        not_brought_in: 'Je huis is nog niet binnengehaald',
+        not_brought_in: 'Thuis heeft een lijst met apparaten uit Home Assistant nodig',
         home_assistant_needed: {
           one: '1 ding stopt zonder Home Assistant',
           other: '{count} dingen stoppen zonder Home Assistant',
