@@ -204,5 +204,9 @@ export {
  * stay allowed, previewed and then confirmed with the same request and a single-use token; a stored or preserved pin
  * stays the operator's (`equipment-review.ts`: `equipment.review`). A rule row says why one run can't be sent whole
  * within the routines' rate limits (`rule-burst.ts`: `RuleRow.burst`); below 2.37 it isn't sent.
+ *
+ * 2.38 lets a scene act on players in order, within a reviewed grant and the permissions of whoever presses it.
+ * A person confirms any step that needs it against the exact review. Older apps and shared screens apply the
+ * scene's values only. An older app cannot edit away media steps or add such a scene to a rule.
  */
-export const HOME_API: HomeApiVersion = { major: 2, minor: 37 };
+export const HOME_API: HomeApiVersion = { major: 2, minor: 38 };

@@ -236,6 +236,7 @@ export {
 } from './incident-alerts-examples.js';
 export * from './lighting-examples.js';
 export * from './media-examples.js';
+export * from './media-scene-examples.js';
 export {
   HA_CONNECTIONS,
   MIGRATION_CARDS,

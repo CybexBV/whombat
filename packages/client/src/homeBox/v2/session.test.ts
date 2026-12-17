@@ -565,6 +565,7 @@ describe('Home API 2 client (sealed pipe, app session, failover, pool mapping)',
     expect(HOME_CALL_TIMEOUT_MS['matter.commission']).toBeGreaterThanOrEqual(95_000);
     expect(HOME_CALL_TIMEOUT_MS['builder.signin.start']).toBeGreaterThan(120_000);
     expect(HOME_CALL_TIMEOUT_MS['lights.off']).toBeGreaterThanOrEqual(60_000);
+    expect(HOME_CALL_TIMEOUT_MS['scenes.apply']).toBeGreaterThan(60_000);
     expect(HOME_CALL_TIMEOUT_MS['backup.restore']).toBeGreaterThan(30 * 60_000);
     const boxId = await generateIdentity();
     const appId = await generateIdentity();

@@ -114,6 +114,8 @@ export * from './live.js';
 export * from './maintenance-review.js';
 export * from './media.js';
 export * from './media-for-minor.js';
+export * from './media-scene.js';
+export * from './media-scene-for-minor.js';
 export * from './media-steps.js';
 export * from './migration.js';
 export * from './migration-ledger.js';

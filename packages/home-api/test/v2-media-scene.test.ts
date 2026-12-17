@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { HOME_CALLS } from '../src/v2/calls.js';
+import { readCall } from '../src/v2/envelope.js';
 import { HOME_EQUIPMENT_MINOR } from '../src/v2/equipment-review.js';
 import { CALL_EXAMPLES } from '../src/v2/examples.js';
 import { answerForMinor } from '../src/v2/for-minor.js';
@@ -251,6 +252,21 @@ describe('older apps', () => {
   it('can’t send a scene’s media step or a yes', () => {
     const { input: draft } = MEDIA_SCENE_CALL_EXAMPLES['scenes.draft'];
     const { input: press } = MEDIA_SCENE_CALL_EXAMPLES['scenes.apply'];
+    for (const [call, input, path] of [
+      ['scenes.draft', draft, 'media'],
+      ['scenes.apply', press, 'confirm'],
+    ] as const) {
+      expect(readCall('home_box', call, input, AT, AT)).toMatchObject({ ok: true });
+      for (const [app, box] of [
+        [BEFORE, AT],
+        [AT, BEFORE],
+      ] as const) {
+        expect(readCall('home_box', call, input, app, box)).toEqual({
+          ok: false,
+          error: { code: 'invalid_input', paths: [path] },
+        });
+      }
+    }
     expect(sceneMediaInputAt('scenes.draft', draft)).toBe('media');
     expect(sceneMediaInputAt('scenes.apply', press)).toBe('confirm');
     expect(sceneMediaInputAt('scenes.draft', CALL_EXAMPLES['scenes.draft'].input)).toBeNull();
