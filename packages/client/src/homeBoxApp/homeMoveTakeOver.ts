@@ -659,6 +659,12 @@ export function homeMoveAiView(
   return offer();
 }
 
+/** The notice when Home's AI is done, wherever the person is on the Home box, with Have a look. */
+export function homeMoveAiReadyNotice(o: HomeViewOptions = {}): { text: string; open: string } {
+  const w = words(o).ai;
+  return { text: w.ready, open: w.readyOpen };
+}
+
 /** The AI's suggestions that aren't about what stays: answers to Home's guesses, and rules for nothing listed. */
 export function homeMoveAiAnswers(proposals: readonly Proposal[]): Proposal[] {
   return proposals.filter((p) => p.kind === 'answer');

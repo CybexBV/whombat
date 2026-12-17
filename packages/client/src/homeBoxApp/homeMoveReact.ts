@@ -243,6 +243,8 @@ export function useHomeMoveTakeOver(app: HomeAppApi | null) {
     setMarks(Object.fromEntries(plan.map((s) => [s.key, 'queued' as const])));
     try {
       for (const step of plan) {
+        // Leaving the page stops the run after the step it was on.
+        if (!alive.current) break;
         if (step.key === 'energy') {
           const groups = current()?.takeOver?.rooms.groups ?? [];
           if (!groups.every((g) => g.state === 'taken')) {

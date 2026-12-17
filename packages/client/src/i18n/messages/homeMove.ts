@@ -292,6 +292,8 @@ export const HOME_MOVE_WORDS = treeCatalogs(
       stop: 'Stop',
       failed: 'Home couldn’t finish. Nothing changed.',
       none: 'Home’s AI had nothing to suggest. What’s left stays in Home Assistant.',
+      ready: 'Home’s AI is done. See what it suggests.',
+      readyOpen: 'Have a look',
     },
     startOver: {
       title: 'Start over?',
@@ -662,6 +664,8 @@ export const HOME_MOVE_WORDS = treeCatalogs(
       stop: 'Stoppen',
       failed: 'Thuis kon het niet afmaken. Er is niets veranderd.',
       none: 'De AI van Thuis had niets voor te stellen. Wat over is, blijft in Home Assistant.',
+      ready: 'De AI van Thuis is klaar. Kijk wat het voorstelt.',
+      readyOpen: 'Bekijken',
     },
     startOver: {
       title: 'Opnieuw beginnen?',
