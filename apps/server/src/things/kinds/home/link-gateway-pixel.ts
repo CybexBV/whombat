@@ -729,18 +729,16 @@ function hardwareFacts(d: Diagnostics, cpuCharted: boolean): ThingPagePanel | nu
   if (h?.sim_slots_present !== undefined)
     items.push({
       label: 'SIM slots',
-      value: h.sim_slots_present ? `${h.sim_slots_ready ?? 0} of ${h.sim_slots_present} ready` : 'No SIM',
+      value: !h.sim_slots_present
+        ? 'No SIM'
+        : h.sim_slots_ready === undefined
+          ? 'Unknown'
+          : `${h.sim_slots_ready} of ${h.sim_slots_present} ready`,
     });
-  if (h?.audio_hal_ok !== undefined || h?.mic_muted)
-    items.push({
-      label: 'Sound',
-      value: parts(
-        h.audio_hal_ok === false ? 'Not answering' : h.audio_hal_ok ? 'Works' : null,
-        h.mic_muted ? 'Microphone muted' : null,
-      ),
-    });
-  if (h?.sensors_ok !== undefined)
-    items.push({ label: 'Sensors', value: h.sensors_ok ? 'All work' : 'Some don’t answer' });
+  if (h?.audio_hal_ok !== undefined)
+    items.push({ label: 'Audio service', value: h.audio_hal_ok ? 'Detected' : 'Not found' });
+  if (h?.mic_muted) items.push({ label: 'Microphone', value: 'Muted' });
+  if (h?.sensor_count !== undefined) items.push({ label: 'Sensors detected', value: String(h.sensor_count) });
   if (h?.usb_contaminant !== undefined)
     items.push({ label: 'USB port', value: h.usb_contaminant ? 'Moisture or dirt' : 'Clean' });
   if (h?.storage_wear_percent !== undefined)

@@ -88,6 +88,7 @@ function diagnostics(): LinkGatewayDiagnostics {
       sim_slots_ready: 1,
       audio_hal_ok: true,
       sensors_ok: true,
+      sensor_count: 21,
       usb_contaminant: false,
       wakefulness: 'asleep',
       verified_boot: 'orange',
@@ -306,6 +307,17 @@ describe('the health check', () => {
 });
 
 describe('the Pixel tab without everything', () => {
+  it('reports the detected hardware without inferring function or missing SIM readings', () => {
+    const d: LinkGatewayDiagnostics = { complete: false };
+    d.hardware = { sim_slots_present: 2, audio_hal_ok: true, sensor_count: 21, sensors_ok: true };
+    const view = owner(status(checked(d)));
+    expect(facts(tabPanel(view, 'hardware'))).toEqual({
+      'SIM slots': 'Unknown',
+      'Audio service': 'Detected',
+      'Sensors detected': '21',
+    });
+  });
+
   it('leaves out what Android didn’t read rather than calling it fine', () => {
     const view = owner(status(checked({ complete: false })));
     const ids = tabOf(view)?.panels.map((p) => p.id);
