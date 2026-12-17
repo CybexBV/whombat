@@ -79,7 +79,7 @@ import {
 } from '../../managed/webPush';
 import { HomeOnlyApp } from '../homeBoxApp/HomeOnlyApp';
 import { readHomePushes } from '../homeBoxApp/homeNotify';
-import { createHomeBoxHub, type HomeBoxHub } from '../homeBoxApp/hub';
+import { createHomeBoxHub, type HomeBoxHub, haWhombatConnecting } from '../homeBoxApp/hub';
 import { webHubBasics } from '../homeBoxApp/webHub';
 import { clearSvgCache } from '../messaging/attachmentSource';
 import { clearDrafts } from '../messaging/drafts';
@@ -788,9 +788,12 @@ export function UnifiedApp({
 
   // The name's menu reads the pool through one object for the app's life (a box's services keep it).
   const displayRef = useRef(displaySnapshots);
+  // Whether `displayRef` holds the pool's summaries yet: until then the move can't tell which Whombats are the person's.
+  const displayKnownRef = useRef(false);
   const switchListeners = useRef(new Set<() => void>());
   useEffect(() => {
     displayRef.current = displaySnapshots;
+    displayKnownRef.current = poolRef.current !== null;
     for (const listener of switchListeners.current) listener();
   }, [displaySnapshots]);
   const actions = useRef({
@@ -891,6 +894,8 @@ export function UnifiedApp({
   // they reach; the Whombats and the Home box never talk to each other.
   const poolRef = useRef(pool);
   poolRef.current = pool;
+  // The move asked to hold the person's Whombats before the pool started: it holds them as it starts.
+  const holdAskedRef = useRef(false);
   // biome-ignore lint/correctness/useExhaustiveDependencies: made once, like the name's menu
   const homeBoxes = useMemo((): HomeBoxHub => {
     return createHomeBoxHub({
@@ -899,28 +904,40 @@ export function UnifiedApp({
       openWhombat: (device, path) => selectAndPush({ kind: 'box', device }, path),
       refresh: () => void poolRef.current?.refresh(),
       whombats: () =>
-        displayRef.current.map((s) => ({
-          device: s.device,
-          name: s.name,
-          // An unknown role is no owner: the Whombat is asked once the pool knows the person owns it.
-          owner: s.viewerRole === 'owner',
-          session: poolRef.current?.handle(s.device)?.session ?? null,
-          connecting: s.viewerRole !== 'member' && s.status === 'connecting',
-        })),
+        displayRef.current.map((s) => {
+          const session = poolRef.current?.handle(s.device)?.session ?? null;
+          return {
+            device: s.device,
+            name: s.name,
+            // An unknown role is no owner: the Whombat is asked once the pool knows the person owns it.
+            owner: s.viewerRole === 'owner',
+            session,
+            connecting: haWhombatConnecting(s, session),
+          };
+        }),
       subscribeWhombats(listener) {
         switchListeners.current.add(listener);
         return () => switchListeners.current.delete(listener);
       },
+      whombatsKnown: () => displayKnownRef.current,
       // A tab that isn't the leader opens a Whombat's session only while asked: the move asks for every Whombat the
       // person may own (a member's isn't asked at all).
       holdWhombats() {
         const p = poolRef.current;
-        if (!p) return;
-        for (const s of displayRef.current) if (s.viewerRole !== 'member') p.ensureHandle(s.device);
+        if (!p) {
+          holdAskedRef.current = true;
+          return;
+        }
+        for (const s of p.snapshots()) if (s.viewerRole !== 'member') p.ensureHandle(s.device);
       },
     });
   }, []);
   homeBoxesRef.current = homeBoxes;
+  useEffect(() => {
+    if (!pool || !holdAskedRef.current) return;
+    holdAskedRef.current = false;
+    homeBoxes.holdWhombats();
+  }, [pool, homeBoxes]);
   // A home joined or forgotten changes which boxes the browser's notifications name (the hub also says when only a
   // Whombat's count changed: those are told above, once their names change).
   useEffect(() => {

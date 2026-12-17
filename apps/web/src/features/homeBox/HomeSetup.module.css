@@ -1,7 +1,7 @@
 /*
  * Setting the Home box up from Home's pages (docs/decisions/home.md), in the patterns of Whombat Home's design
  * reference (its `import` and `compare` screens): Bring in's choice of where to read and its preview, an earlier day's
- * report, the shadow week and Set up Compare. Cards, rows and buttons are HomeSection.module.css's; these are the
+ * report and Set up Compare. Cards, rows and buttons are HomeSection.module.css's; these are the
  * parts it doesn't have. Tokens only.
  */
 
@@ -272,110 +272,6 @@
   box-shadow: inset 0 0 0 1px var(--ink);
 }
 
-/* The shadow week: a verdict, then a row per day. */
-.days {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.dayRow {
-  display: grid;
-  grid-template-columns: 80px 170px minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 14px;
-  min-height: 44px;
-  box-sizing: border-box;
-  padding: 8px 20px;
-  border-top: 1px solid var(--line);
-  font-size: 14px;
-}
-
-.dayRow b {
-  font-weight: 600;
-}
-
-.dayState {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  color: var(--ink2);
-}
-
-.dayFacts {
-  color: var(--mut);
-  font: 400 12.5px var(--font-mono);
-}
-
-.part {
-  border-top: 1px solid var(--line);
-}
-
-.partHead {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 12px;
-  padding: 14px 20px 8px;
-}
-
-.partHead h4 {
-  margin: 0;
-  font-size: 14.5px;
-  font-weight: 700;
-}
-
-.partHead span {
-  color: var(--mut);
-  font-size: 13px;
-}
-
-.partHead button {
-  margin-left: auto;
-}
-
-.checks {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px 24px;
-  margin: 0;
-  padding: 4px 20px 16px;
-  list-style: none;
-  font-size: 13.5px;
-}
-
-.checks li {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  min-width: 0;
-}
-
-.checks li > span:first-child {
-  flex: none;
-  transform: translateY(-1px);
-}
-
-.checks small {
-  display: block;
-  color: var(--mut);
-  font-size: 12.5px;
-}
-
-.lineText {
-  margin: 0;
-  padding: 0 20px 12px;
-  color: var(--ink2);
-  font-size: 14px;
-  line-height: 1.5;
-}
-
-.lineText small {
-  display: block;
-  color: var(--mut);
-  font-size: 13px;
-}
-
 /* Set up Compare: each value and its Home Assistant entity. */
 .mapHead,
 .mapRow {
@@ -486,8 +382,7 @@
 @media (max-width: 720px) {
   .choices,
   .choiceFields,
-  .kinds,
-  .checks {
+  .kinds {
     grid-template-columns: minmax(0, 1fr);
   }
 
@@ -522,27 +417,6 @@
 
   .actionNote {
     margin-left: 0;
-  }
-
-  .dayRow {
-    grid-template-columns: 56px minmax(0, 1fr);
-    gap: 2px 12px;
-    padding: 10px 16px;
-  }
-
-  .dayFacts,
-  .dayRow > :last-child:not(:nth-child(2)) {
-    grid-column: 2;
-  }
-
-  .partHead,
-  .lineText {
-    padding-left: 16px;
-    padding-right: 16px;
-  }
-
-  .checks {
-    padding: 4px 16px 14px;
   }
 
   .mapHead {

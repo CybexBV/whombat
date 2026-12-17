@@ -1,13 +1,13 @@
 /**
- * A Home box's dashboard screens (Home API 2.14), each inside its Home box's scope: Manage dashboards, one dashboard,
- * its editor and Bring in from Home Assistant. A Home box below 2.14 has none of them: they go back.
+ * A Home box's dashboard screens (Home API 2.14), each inside its Home box's scope: Manage dashboards, one dashboard
+ * and its editor. A Home box below 2.14 has none of them: they go back.
  */
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { type ReactNode, useEffect } from 'react';
 import type { RootStackParamList } from '../navigation/routes';
 import { DashboardScreen, useDashboardsHere } from '../screens/homeBox/dashboards/DashboardScreen';
 import { DashboardEditPage } from '../screens/homeBox/dashboards/EditScreen';
-import { DashboardsBringInPage, DashboardsManagePage } from '../screens/homeBox/dashboards/ManageScreen';
+import { DashboardsManagePage } from '../screens/homeBox/dashboards/ManageScreen';
 import { Screen } from '../ui/headers';
 import { useHomeBoxScope } from './here';
 import { HomeBoxScope } from './scope';
@@ -48,9 +48,17 @@ export function HomeBoxDashboardsScreen({ route, navigation }: ScreenProps<'Home
   );
 }
 
+/** Bring in a dashboard's old address (`dashboards/bring-in`): Home's dashboards are its own, so Manage dashboards. */
+const OLD_BRING_IN = 'bring-in';
+
 export function HomeBoxDashboardScreen({ route, navigation }: ScreenProps<'HomeBoxDashboard'>) {
   const nav = navigation as unknown as Nav;
   const { box, dashboard, page, back } = route.params;
+  const old = dashboard === OLD_BRING_IN;
+  useEffect(() => {
+    if (old) navigation.replace('HomeBoxDashboards', { box, ...(back !== undefined && { back }) });
+  }, [old, navigation, box, back]);
+  if (old) return <Screen>{null}</Screen>;
   return (
     <HomeBoxScope box={box}>
       <WithDashboards navigation={nav}>
@@ -76,17 +84,6 @@ export function HomeBoxDashboardEditScreen({ route, navigation }: ScreenProps<'H
     <HomeBoxScope box={box}>
       <WithDashboards navigation={nav}>
         {(here) => <DashboardEditPage here={here} id={dashboard} pageKey={page ?? null} navigation={nav} />}
-      </WithDashboards>
-    </HomeBoxScope>
-  );
-}
-
-export function HomeBoxDashboardBringInScreen({ route, navigation }: ScreenProps<'HomeBoxDashboardBringIn'>) {
-  const nav = navigation as unknown as Nav;
-  return (
-    <HomeBoxScope box={route.params.box}>
-      <WithDashboards navigation={nav}>
-        {(here) => <DashboardsBringInPage here={here} navigation={nav} back={route.params.back} />}
       </WithDashboards>
     </HomeBoxScope>
   );

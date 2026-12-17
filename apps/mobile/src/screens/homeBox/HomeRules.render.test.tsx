@@ -15,6 +15,7 @@ import {
   homeBoxStatus,
   homeConnectionView,
   homeDiscoveryWords,
+  homeMoveWords,
   homePowers,
   homeQuestionWords,
   homeSessionApi,
@@ -48,16 +49,16 @@ import { HomeRoomScreen } from './HomeRoomScreen';
 import { HomeRuleEditScreen, HomeSceneEditScreen } from './HomeRuleEditor';
 import { HomeRuleScreen } from './HomeRuleScreen';
 import { HomeScreen } from './HomeScreen';
-import { HomeSwitchOverScreen } from './HomeSwitchOverScreen';
 import { HomeLearningSettings, HomeTeachingPanel } from './HomeTeaching';
 
 vi.mock('../../ui/haptics', () => ({ haptic: vi.fn() }));
 vi.mock('../../managed/openSignInPage', () => ({ openSignInPage: vi.fn(async () => {}) }));
 // The move's Home Assistant mark is drawn with react-native-svg, which a test doesn't load.
 vi.mock('../../ui/BrandMark', () => ({ BrandMark: () => null }));
-// The move's card opens its page through the app's navigation, which a test doesn't load.
+// The move's card and line open its page through the app's navigation, which a test doesn't load.
+const appNavigation = vi.hoisted(() => ({ navigate: vi.fn() }));
 vi.mock('../../navigation/hooks', () => ({
-  useAppNavigation: () => ({ navigate: () => {}, goBack: () => {}, canGoBack: () => true }),
+  useAppNavigation: () => ({ navigate: appNavigation.navigate, goBack: () => {}, canGoBack: () => true }),
 }));
 // The page's frame (its back row, the Places button and the room at the bottom) is every page's; drawn plainly here.
 vi.mock('../../ui/headers', async () => {
@@ -397,45 +398,52 @@ describe('Home’s automations on the phone', () => {
     await screen.unmount();
   });
 
-  it('takes a rule over once its check matched, and asks the owner before taking one over anyway', async () => {
+  it('gives the move’s line on the tab while Home Assistant still runs some, with Open for an owner only', async () => {
+    const kick = homeMoveWords('en').kick;
+    const open = `${homeMoveWords('en').open}: ${kick}`;
+    const { here } = hereFor('owner');
+    const owner = await drawHome(here, 'automations');
+    expect(owner.screen.all('View').some((n) => n.props.testID === 'home-move-rules')).toBe(true);
+    expect(owner.screen.texts()).toContain(kick);
+    appNavigation.navigate.mockClear();
+    await owner.screen
+      .buttons()
+      .find((b) => b.label === open)
+      ?.press();
+    expect(appNavigation.navigate).toHaveBeenCalledWith('HomeBoxMigrate', {
+      box: here.box,
+      back: R.tab.label,
+    });
+    await owner.screen.unmount();
+
+    // A member reads where it stands; the move isn't theirs to open.
+    const member = await drawHome(hereFor('member').here, 'automations');
+    expect(member.screen.texts()).toContain(kick);
+    expect(member.screen.buttons().map((b) => b.label)).not.toContain(open);
+    await member.screen.unmount();
+  });
+
+  it('opens the move from an automation’s check line', async () => {
     const { here, fake, rule } = hereFor('owner');
-    const since = '2026-12-07T00:00:00+01:00';
     const night = rule('Good night');
-    const blinds = rule('Blinds closed at night');
-    fake.rules.setCheck(night, { check: { state: 'waiting', matched: 1, differed: 0, since } });
-    fake.rules.setCheck(blinds, { check: { state: 'matched', matched: 4, differed: 0, since } });
+    fake.rules.setCheck(night, {
+      check: { state: 'waiting', matched: 1, differed: 0, since: '2026-12-07T00:00:00+01:00' },
+    });
     const navigation = navigationStub();
-    const ask = vi.spyOn(Alert, 'alert');
     const screen = await drawIn(
       here,
-      <HomeSwitchOverScreen
-        navigation={navigation as unknown as ComponentProps<typeof HomeSwitchOverScreen>['navigation']}
-        route={{ key: 'over', name: 'HomeSwitchOver', params: { back: R.tab.label } }}
+      <HomeRuleScreen
+        navigation={navigation as unknown as ComponentProps<typeof HomeRuleScreen>['navigation']}
+        route={{ key: 'rule', name: 'HomeRule', params: { rule: night, back: R.tab.label } }}
       />,
     );
-    await until(() => screen.texts().includes(R.check.title));
-    await screen
-      .buttons()
-      .find((b) => b.label === R.check.take)
-      ?.press();
-    await until(() => fake.rules.rows().find((r) => r.rule === blinds)?.on === true);
-    expect(fake.rules.rows().find((r) => r.rule === blinds)?.on).toBe(true);
-
-    await screen
-      .buttons()
-      .find((b) => b.label === R.check.anyway)
-      ?.press();
-    expect(ask).toHaveBeenCalledTimes(1);
-    const [title, , choices] = ask.mock.calls[0] ?? [];
-    expect(title).toBe(R.check.dlgTitle);
+    const check = screen.all('Pressable').find((n) => n.props.testID === 'home-rule-check');
+    expect(check).toBeDefined();
     await act(async () => {
-      (choices as { text: string; onPress?: () => void }[])
-        .find((c) => c.text === R.check.anyway)
-        ?.onPress?.();
+      check?.props.onPress?.({});
     });
-    await until(() => fake.rules.rows().find((r) => r.rule === night)?.on === true);
-    expect(fake.rules.rows().find((r) => r.rule === night)?.on).toBe(true);
-    ask.mockRestore();
+    expect(navigation.navigate).toHaveBeenCalledWith('HomeBoxMigrate', { box: here.box, back: 'Good night' });
+    expect(navigation.push).not.toHaveBeenCalledWith('HomeSwitchOver', expect.anything());
     await screen.unmount();
   });
 

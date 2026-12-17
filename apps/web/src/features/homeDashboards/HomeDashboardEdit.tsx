@@ -1,5 +1,5 @@
 /**
- * Edit mode: the dashboard as its editor, under a dark bar “Editing Family” with Cancel and Done. Pages are chips; the
+ * Edit mode: the dashboard as its editor, under a card “Editing Family” with Cancel and Done. Pages are chips; the
  * chosen page's sections are blocks with their kind, title, ↑ ↓ and remove, their items chips with ×; pages, sections
  * and items move by their grips. “What kind?” waits beside the editor on a wide screen and opens over it on a phone,
  * then the kind's picker. Done saves the whole dashboard once with the revision it was opened at, so a save never
@@ -43,25 +43,25 @@ import {
 } from '@whombat/client/home-box-app/react';
 import {
   Blinds,
+  Car,
   ChartLine,
   Check,
   ChevronDown,
   ChevronLeft,
-  ChevronRight,
   ChevronUp,
-  EvCharger,
+  DoorOpen,
+  FileText,
+  Gauge,
   GripVertical,
   House,
   Lightbulb,
+  LightbulbOff,
   List,
-  Lock,
   type LucideIcon,
   Pencil,
   Plus,
-  Power,
   Search,
   Sparkles,
-  StickyNote,
   Sun,
   Thermometer,
   Trash2,
@@ -74,29 +74,30 @@ import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { useToast } from '../../components/Toast';
 import { type HomeBoxHere, useHomeApi } from '../homeBoxApp/context';
-import { DASH_ICONS, DashSwitch, SectionLabel } from './dashParts';
+import { CardHead, DashSwitch, Heading } from './dashParts';
 import s from './HomeDashboards.module.css';
 import ms from './HomeDashboardsManage.module.css';
 
 const fill = (text: string, vars: Record<string, string | number>) =>
   text.replace(/\{(\w+)\}/g, (all, key: string) => (key in vars ? String(vars[key]) : all));
 
+/** Each kind's icon, as the mock's “What kind?” has it and as the dashboard draws its card. */
 const KIND_ICONS: Record<DashboardSectionKind, LucideIcon> = {
   greeting: Sun,
-  chips: List,
+  chips: Gauge,
   people: Users,
   rooms: House,
-  pages: ChevronRight,
+  pages: List,
   readings: ChartLine,
   lights: Lightbulb,
-  all_lights: Power,
+  all_lights: LightbulbOff,
   scenes: Sparkles,
   blinds: Blinds,
   climate: Thermometer,
-  switches: Lock,
+  switches: DoorOpen,
   energy: Zap,
-  charger: EvCharger,
-  note: StickyNote,
+  charger: Car,
+  note: FileText,
 };
 
 type Draft = { draft: DashDraft; changed: boolean };
@@ -293,28 +294,29 @@ function Editor({
   return (
     <div className={s.root} data-dash-editor={view.dashboard.id}>
       <div className={cx(s.dash, s.dashEdit)}>
-        <div className={ms.editbar}>
-          <Icon icon={Pencil} size={17} />
-          <span>
-            <b>{fill(e.editing, { name: draft.name })}</b>
-            <br />
-            <small>{draft.shared ? e.shared : e.personal}</small>
-          </span>
-          <span className={ms.acts}>
-            <Link to={back as never} className={cx(s.btn, s.btnSm, ms.ebtn)}>
-              {e.cancel}
-            </Link>
-            <button
-              type="button"
-              className={cx(s.btn, s.btnSm, s.btnPri, ms.ebtn, ms.ebtnPri)}
-              onClick={done}
-              disabled={save.isPending}
-              data-dash-done=""
-            >
-              {save.isPending ? e.saving : e.done}
-            </button>
-          </span>
-        </div>
+        <section className={cx(s.card, ms.editbar)}>
+          <CardHead
+            icon={Pencil}
+            title={fill(e.editing, { name: draft.name })}
+            sub={draft.shared ? e.shared : e.personal}
+            end={
+              <>
+                <Link to={back as never} className={cx(s.btn, s.btnSm)}>
+                  {e.cancel}
+                </Link>
+                <button
+                  type="button"
+                  className={cx(s.btn, s.btnSm, s.btnPri)}
+                  onClick={done}
+                  disabled={save.isPending}
+                  data-dash-done=""
+                >
+                  {save.isPending ? e.saving : e.done}
+                </button>
+              </>
+            }
+          />
+        </section>
         {problem ? (
           <p className={ms.error} role="alert">
             {problem}
@@ -322,7 +324,7 @@ function Editor({
         ) : null}
         <div className={ms.elayout}>
           <div className={cx(adding !== null && s.editorAside)}>
-            <SectionLabel>{e.pages}</SectionLabel>
+            <Heading>{e.pages}</Heading>
             <div className={ms.epages}>
               {draft.pages.map((p, i) => (
                 <span
@@ -337,9 +339,8 @@ function Editor({
                     className={ms.epageName}
                     onClick={() => edit({ type: 'page', index: i })}
                   >
-                    <Icon icon={DASH_ICONS[p.icon]} size={15} />
                     {p.title}
-                    {p.bar ? <span className={ms.barMark}>· {e.inBar}</span> : null}
+                    {p.bar ? <span className={ms.barMark}>{e.inBar}</span> : null}
                   </button>
                   <button
                     type="button"
@@ -383,7 +384,7 @@ function Editor({
                     {fill(page.bar ? e.barOff : e.barOn, { name: page.title })}
                   </button>
                 </div>
-                <SectionLabel>{fill(e.sections, { page: page.title })}</SectionLabel>
+                <Heading>{fill(e.sections, { page: page.title })}</Heading>
                 {page.sections.length === 0 ? <p className={s.quiet}>{w.page.empty}</p> : null}
                 {page.sections.map((sec, i) => (
                   <EditSection

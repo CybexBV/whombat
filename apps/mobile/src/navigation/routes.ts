@@ -273,18 +273,19 @@ export type RootStackParamList = DashParams & {
   HomeRoom: { room: string; back?: string; homeBox?: string };
   HomeDevice: { device: string; back?: string; homeBox?: string };
   /**
-   * A Home box's automation (Home API 2.1): its sentence, what it did lately, what it takes over and sets; and the
-   * switch-over from Home Assistant. Only a Home box's own (`homeBox`).
+   * A Home box's automation (Home API 2.1): its sentence, what it did lately, what it takes over and sets. Only a Home
+   * box's own (`homeBox`).
    */
   HomeRule: { rule: string; back?: string; homeBox?: string };
   /** Making (no `rule`) or changing an automation of a Home box (2.1, owners and admins). */
   HomeRuleEdit: { rule?: string; back?: string; homeBox?: string } | undefined;
   /** Making (no `scene`) or changing a scene of a Home box; `room` null for the whole home's. */
   HomeSceneEdit: { scene?: string; room: string | null; roomName?: string; back?: string; homeBox?: string };
+  /** The old switch-over page's address: a Home box's opens the move. */
   HomeSwitchOver: { back?: string; homeBox?: string } | undefined;
   /**
-   * Owners' pages of Whombat Home, pushed over Home or Settings: Bring in from Home Assistant, and Set up Compare (which
-   * Home Assistant entity each value is checked against); `back` the “‹ …” label.
+   * Owners' pages of Whombat Home, pushed over Home or Settings: Set up Compare (which Home Assistant value each is
+   * checked against); `back` the “‹ …” label. `HomeBringIn` is Bring in's old address: a Home box's opens the move.
    */
   HomeBringIn: { back?: string; homeBox?: string } | undefined;
   HomeMapping: { back?: string; homeBox?: string } | undefined;
@@ -300,18 +301,16 @@ export type RootStackParamList = DashParams & {
   /** Optional help for one light in Routines (docs/design-handoff/home-assistance/): a demo-world simulation. */
   HomeBoxAssistance: { box: string; start?: 'help' | 'routine' | 'manual'; back?: string };
   /**
-   * The move from Home Assistant (docs/decisions/home.md): the wizard where it was left, Shadow or Take over. `take`:
-   * Take over's steps; `pick`: another Home Assistant (Change in Settings); `sort`: Sort it out, the AI's step.
+   * Migrate from Home Assistant (Home API 2.23, docs/contracts/home-move-in.md): Connect, Bring in and Take over, where
+   * the move stands. `step` opens a step over it (`brought_in`: what came in); `status`: What still needs Home Assistant;
+   * `manual`: Connect by address and token. Older links' `take`, `pick`, `sort` and `show` open where the move stands.
    */
   HomeBoxMigrate: {
     box: string;
     back?: string;
-    take?: boolean;
-    pick?: boolean;
-    sort?: boolean;
-    /** Home API 2.22: the start screens or what still needs Home Assistant, over where the move stands. */
-    /** 2.23, the owner's: `clear` previews clearing the Home Assistant import; only its confirmation clears. */
-    show?: 'starts' | 'status' | 'restart' | 'clear';
+    step?: 'connect' | 'bring_in' | 'brought_in';
+    status?: boolean;
+    manual?: boolean;
   };
   /**
    * Add a Whombat Home: through one of the person's Whombats, by the six letters on its screen or an owner's invite
@@ -667,7 +666,7 @@ export const LINKING_SCREENS = {
   HomeBoxPeople: 'homebox/:box/people',
   HomeBoxHandover: 'homebox/:box/handover',
   HomeBoxAssistance: 'homebox/:box/help',
-  HomeBoxMigrate: { path: 'homebox/:box/migrate', parse: { take: linkFlag, pick: linkFlag, sort: linkFlag } },
+  HomeBoxMigrate: { path: 'homebox/:box/migrate', parse: { status: linkFlag, manual: linkFlag } },
   ...DASH_LINKS,
   HomeBoxAdd: 'home/join',
   Internet: 'internet',

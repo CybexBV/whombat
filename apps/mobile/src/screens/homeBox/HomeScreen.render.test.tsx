@@ -160,12 +160,13 @@ describe('Home on the phone', () => {
     await screen.unmount();
   });
 
-  it('opens a day gone by for its report and comes back to today; an owner sees the shadow week and Set up Compare', async () => {
+  it('opens a day gone by for its report and comes back to today; an owner sees Set up Compare and no shadow week', async () => {
     demoHomeBox({ owner: 'Mara' }).reset('paired');
     const { screen, navigation } = await draw('compare');
     const texts = () => screen.texts();
-    expect(texts()).toContain(S.shadow.title);
-    expect(texts()).toContain(S.shadow.checkTitle);
+    // The shadow week is gone, words and all.
+    expect(texts()).not.toContain('Shadow week');
+    expect(texts()).not.toContain('Before it starts');
     const day = screen
       .buttons()
       .find((b) => b.label.includes('Read the report for') && !b.label.includes(', Today'));

@@ -28,7 +28,6 @@ import { useTheme } from '../theme/theme';
 import { ToastHost } from '../ui/Toast';
 import { type HomeAccount, HomeAccountContext } from './account';
 import {
-  HomeBoxDashboardBringInScreen,
   HomeBoxDashboardEditScreen,
   HomeBoxDashboardScreen,
   HomeBoxDashboardsScreen,
@@ -156,14 +155,10 @@ export function HomeOnlyRoot({
                       <Stack.Screen name="HomeSwitchOver" component={HomeSwitchOverScreen} />
                       <Stack.Screen name="HomeBringIn" component={HomeBringInScreen} />
                       <Stack.Screen name="HomeMapping" component={HomeMappingScreen} />
-                      {/* A Home box's dashboards (Home API 2.14): Manage, one dashboard, its editor and Bring in. */}
+                      {/* A Home box's dashboards (Home API 2.14): Manage, one dashboard and its editor. */}
                       <Stack.Screen name="HomeBoxDashboards" component={HomeBoxDashboardsScreen} />
                       <Stack.Screen name="HomeBoxDashboard" component={HomeBoxDashboardScreen} />
                       <Stack.Screen name="HomeBoxDashboardEdit" component={HomeBoxDashboardEditScreen} />
-                      <Stack.Screen
-                        name="HomeBoxDashboardBringIn"
-                        component={HomeBoxDashboardBringInScreen}
-                      />
                       {/* The pages' way out when nothing is under them (a Whombat's tabs, inside a Whombat). */}
                       <Stack.Screen name="Tabs">{() => <Leave onBack={leave} />}</Stack.Screen>
                     </Stack.Navigator>

@@ -1,23 +1,22 @@
 /**
- * The move from Home Assistant on a shared Home box (docs/decisions/home.md): the wizard's steps, Shadow, Take over and
- * Hand back, and Settings' two rows, against the fixture world's made-up Home box and Whombat
- * (`@whombat/client/home-box-app/fake`), as its owner, an admin or a member. Words come from the shared tree.
+ * Migrate from Home Assistant on a shared Home box (Home API 2.23, `docs/design-handoff/home-migrate/`): Connect, Bring
+ * in and Take over, Hand back, What still needs Home Assistant with Start over, the card on Rooms and the row in
+ * Settings, against the fixture world's made-up Home box and Whombat (`@whombat/client/home-box-app/fake`), as its
+ * owner, an admin or a member. Words come from the shared tree.
  */
 import { QueryClient } from '@tanstack/react-query';
 import { createMemoryHistory, createRootRoute, createRouter, RouterProvider } from '@tanstack/react-router';
-import { render, waitFor } from '@testing-library/react';
+import { act, render, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useHomeOverview } from '@whombat/client/home-box/react';
-import { homeMigrateWords } from '@whombat/client/home-box-app';
+import { HomeBoxV2Error } from '@whombat/client/home-box/v2';
+import type { HomeConnection } from '@whombat/client/home-box-app';
+import { homeMoveFill, homeMoveWords } from '@whombat/client/home-box-app';
 import type { FakeMigrationScenario } from '@whombat/client/home-box-app/fake';
-import { useHomeBoxQueryClient } from '@whombat/client/home-box-app/react';
-import type { ReactNode } from 'react';
-import { afterEach, describe, expect, it } from 'vitest';
-import {
-  HOME_HEALTH_FIXTURE_KEY,
-  HOME_MIGRATION_FIXTURE_KEY,
-  HOME_SAFETY_NOW_FIXTURE_KEY,
-} from '../../app/homeBoxAppFixtures';
+import { useHomeBoxQueryClient, useHomeMigration } from '@whombat/client/home-box-app/react';
+import { type ReactNode, useState } from 'react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { HOME_MIGRATION_FIXTURE_KEY } from '../../app/homeBoxAppFixtures';
 import { Providers } from '../../app/providers';
 import { type AppServices, createAppServices } from '../../app/services';
 import { HomeBoxProvider, useHomeBoxEntries, useHomeBoxHere, useHomeHub } from './context';
@@ -25,7 +24,33 @@ import { HomeBoxSettingsPage } from './HomeBoxSettingsPage';
 import { HomeMigratePage } from './HomeMigratePage';
 import { HomeMigrateCard } from './HomeMigrateParts';
 
-const W = homeMigrateWords('en');
+const W = homeMoveWords('en');
+
+// The made-up Whombat can offer only the Home Assistants it can't use (`world.noneWorks`), or a second one that works
+// (`world.twoWork`).
+const world = vi.hoisted(() => ({ noneWorks: false, twoWork: false }));
+vi.mock('@whombat/client/home-box-app/fake', async (load) => {
+  const fake = await load<typeof import('@whombat/client/home-box-app/fake')>();
+  return {
+    ...fake,
+    fakeWhombatHomeCall: (...args: Parameters<typeof fake.fakeWhombatHomeCall>) => {
+      const answer = fake.fakeWhombatHomeCall(...args);
+      if (!(world.noneWorks || world.twoWork) || args[1] !== 'ha.candidates' || !answer.ok) return answer;
+      const { candidates } = answer.output as { candidates: { test: { state: string } }[] };
+      if (world.noneWorks)
+        return { ok: true, output: { candidates: candidates.filter((c) => c.test.state !== 'works') } };
+      const works = candidates.find((c) => c.test.state === 'works');
+      const second = {
+        ...works,
+        connection: 'con_cabin',
+        ha: 'cab1cab1cab1cab1cab1cab1cab1cab1',
+        name: 'Cabin',
+        url: 'http://10.100.30.10:8123',
+      };
+      return { ok: true, output: { candidates: [...candidates, second] } };
+    },
+  };
+});
 
 function services(as: 'owner' | 'admin' | 'member', migration: FakeMigrationScenario): AppServices {
   localStorage.setItem(HOME_MIGRATION_FIXTURE_KEY, migration);
@@ -36,13 +61,11 @@ function services(as: 'owner' | 'admin' | 'member', migration: FakeMigrationScen
 }
 
 afterEach(() => {
+  world.noneWorks = false;
+  world.twoWork = false;
   localStorage.removeItem(HOME_MIGRATION_FIXTURE_KEY);
-  localStorage.removeItem(HOME_SAFETY_NOW_FIXTURE_KEY);
-  localStorage.removeItem(HOME_HEALTH_FIXTURE_KEY);
+  localStorage.removeItem('whombat:fixture-home-api');
 });
-
-/** A Home box from before the familiar move-in (it says Home API 2.7), where Shadow has its score and its week. */
-const older = () => localStorage.setItem(HOME_HEALTH_FIXTURE_KEY, 'legacy');
 
 function renderIn(app: AppServices, ui: ReactNode, at = '/') {
   const router = createRouter({
@@ -57,10 +80,27 @@ function renderIn(app: AppServices, ui: ReactNode, at = '/') {
   );
 }
 
-function InHomeBox({ children }: { children: ReactNode }) {
+/**
+ * The page in the made-up Home box. `opening`: its session is still opening as the page first draws, and opens when
+ * the test calls what it is handed.
+ */
+function InHomeBox({
+  children,
+  opening,
+  wrap,
+}: {
+  children: ReactNode;
+  opening?: (open: () => void) => void;
+  /** Changes how the session answers (`failingOnce`). */
+  wrap?: (connection: HomeConnection) => HomeConnection;
+}) {
   const hub = useHomeHub();
   const entry = useHomeBoxEntries(hub)[0];
-  const connection = hub && entry ? hub.connection(entry.box) : null;
+  const open = hub && entry ? hub.connection(entry.box) : null;
+  const [connection] = useState(() => {
+    const made = open && opening ? stillOpening(open, opening) : open;
+    return made && wrap ? wrap(made) : made;
+  });
   const client = useHomeBoxQueryClient(entry?.box ?? '');
   if (!hub || !entry || !connection) return null;
   return (
@@ -70,15 +110,96 @@ function InHomeBox({ children }: { children: ReactNode }) {
   );
 }
 
+/** A session that says it is still opening until `opening`'s function is called. */
+function stillOpening(connection: HomeConnection, opening: (open: () => void) => void): HomeConnection {
+  let open = false;
+  // One answer while it opens, as a store's snapshot must be.
+  const connecting = { phase: 'connecting' } as const;
+  const heard = new Set<() => void>();
+  opening(() => {
+    open = true;
+    for (const listener of heard) listener();
+  });
+  return new Proxy(connection, {
+    get(target, key) {
+      if (key === 'state') return () => (open ? target.state() : connecting);
+      if (key === 'session') return () => (open ? target.session() : null);
+      if (key === 'subscribe')
+        return (listener: () => void) => {
+          heard.add(listener);
+          const off = target.subscribe(listener);
+          return () => {
+            heard.delete(listener);
+            off();
+          };
+        };
+      const value = Reflect.get(target, key);
+      return typeof value === 'function' ? value.bind(target) : value;
+    },
+  });
+}
+
+type HomeAppSession = NonNullable<ReturnType<HomeConnection['session']>>;
+
+/** The session with the first call that `fails` picks turned away as unreachable; the others go through. */
+function failingOnce(
+  connection: HomeConnection,
+  fails: (call: string, input: unknown) => boolean,
+): HomeConnection {
+  let left = 1;
+  const made = new WeakMap<HomeAppSession, HomeAppSession>();
+  const failing = (session: HomeAppSession): HomeAppSession =>
+    new Proxy(session, {
+      get(target, key) {
+        if (key === 'call')
+          return (call: string, input: unknown) => {
+            if (left > 0 && fails(call, input)) {
+              left--;
+              return Promise.reject(
+                new HomeBoxV2Error({ code: 'unreachable', since: new Date().toISOString() }),
+              );
+            }
+            return target.call(call as never, input as never);
+          };
+        const value = Reflect.get(target, key);
+        return typeof value === 'function' ? value.bind(target) : value;
+      },
+    });
+  return new Proxy(connection, {
+    get(target, key) {
+      if (key === 'session')
+        return () => {
+          const session = target.session();
+          if (!session) return null;
+          // The same session each time, as the app compares them.
+          const known = made.get(session) ?? failing(session);
+          made.set(session, known);
+          return known;
+        };
+      const value = Reflect.get(target, key);
+      return typeof value === 'function' ? value.bind(target) : value;
+    },
+  });
+}
+
+const page = (as: 'owner' | 'admin' | 'member', migration: FakeMigrationScenario, at = '/') =>
+  renderIn(
+    services(as, migration),
+    <InHomeBox>
+      <HomeMigratePage />
+    </InHomeBox>,
+    at,
+  );
+
 /** The element once it is there. */
-async function found(selector: string): Promise<HTMLElement> {
+async function found(selector: string, timeout = 5_000): Promise<HTMLElement> {
   return waitFor(
     () => {
       const el = document.querySelector(selector);
       if (!el) throw new Error(`no ${selector} yet`);
       return el as HTMLElement;
     },
-    { timeout: 5_000 },
+    { timeout },
   );
 }
 
@@ -92,409 +213,490 @@ const enabled = async (selector: string) =>
     { timeout: 5_000 },
   );
 
-describe('the wizard', () => {
-  it('picks the Home Assistant the person’s Whombat reaches, brings the home in, checks a guess and starts Shadow', async () => {
+const shown = (text: string) => (document.body.textContent ?? '').includes(text);
+
+const NO_WHOMBATS: readonly never[] = [];
+
+/**
+ * The person's Whombats as a page opens before their sessions do: none answers and the app still looks, until the test
+ * calls `connect`, or `none` (no Whombat of theirs answers after all). `Late` goes before the page, as it changes the
+ * page's hub.
+ */
+function lateWhombats() {
+  const heard = new Set<() => void>();
+  let now: 'looking' | 'connected' | 'none' = 'looking';
+  const patched = new WeakSet<object>();
+  function Late() {
+    const hub = useHomeHub();
+    if (hub && !patched.has(hub)) {
+      patched.add(hub);
+      const whombats = hub.haWhombats.bind(hub);
+      const subscribe = hub.subscribe.bind(hub);
+      hub.haWhombats = () => (now === 'connected' ? whombats() : NO_WHOMBATS);
+      hub.haLooking = () => now === 'looking';
+      hub.subscribe = (listener) => {
+        heard.add(listener);
+        const off = subscribe(listener);
+        return () => {
+          heard.delete(listener);
+          off();
+        };
+      };
+    }
+    return null;
+  }
+  const become = (next: typeof now) =>
+    act(() => {
+      now = next;
+      for (const listener of [...heard]) listener();
+    });
+  return { Late, connect: () => become('connected'), none: () => become('none') };
+}
+
+describe('Connect and Bring in', () => {
+  it('chooses the one Home Assistant that works, brings the home in on one page and says what Home guessed', async () => {
     const user = userEvent.setup();
-    renderIn(
-      services('owner', 'not_started'),
-      <InHomeBox>
-        <HomeMigratePage />
-      </InHomeBox>,
-    );
-    // The one that works is picked by itself; the one that can't be used can't be picked.
-    const works = await found('[data-home-migrate-ha-state="works"]');
-    expect(works.getAttribute('aria-checked')).toBe('true');
-    expect(
-      document.querySelector('[data-home-migrate-ha-state="cant_use"]')?.getAttribute('aria-disabled'),
-    ).toBe('true');
+    page('owner', 'not_started');
+    await found('[data-home-migrate-step="connect"]');
+    // The one that works is chosen by itself, with no radio; the one that can't be used says why.
+    await found('[data-home-migrate-ha-state="works"]');
+    const cant = await found('[data-home-migrate-ha-state="cant_use"]');
+    expect(cant.textContent).toContain(W.connect.notAdmin.split('{')[0]);
+    expect(document.querySelector('[role="radio"], [role="radiogroup"]')).toBeNull();
+    expect(shown(W.connect.leadOne)).toBe(true);
     // The address and a token stay one press away, and the list one press back.
-    await user.click(await found('[data-home-migrate-direct]'));
+    await user.click(await found('[data-home-migrate-manual]'));
     await found('[data-home-migrate-ha-url]');
     await user.click(await found('[data-home-migrate-from-whombats]'));
     await found('[data-home-migrate-ha-state="works"]');
-    await user.click(await enabled('[data-home-migrate-continue]'));
+    await user.click(await enabled('[data-home-migrate-primary="connect"]'));
 
-    // Bring in reads Home Assistant at once, then brings it in.
+    // Bring in reads Home Assistant by itself and shows what comes in, with no rooms step after it.
     await found('[data-home-migrate-step="bring_in"]');
-    await found('[data-home-migrate-group="devices"]');
-    await user.click(await enabled('[data-home-migrate-continue]'));
+    await found('[data-home-migrate-card="devices"]');
+    await user.click(await enabled('[data-home-migrate-primary="bring-in"]'));
 
-    // At 2.22 each person's start comes first: the familiar one is copied and shown before the rest of the move.
-    await found('[data-home-move-in="starts"]');
-    await found('[data-home-move-in-copies]');
-    await user.click(await enabled('[data-home-migrate-continue]'));
-    await found('[data-home-move-in="starts-done"]');
-    await found('[data-home-move-in-open]');
-    await user.click(await enabled('[data-home-migrate-continue]'));
+    // Brought in: the rooms by floor, each guess in place with Change; Home only reads until Take over.
+    await found('[data-home-migrate-step="brought_in"]', 10_000);
+    await found('[data-home-migrate-guess] [data-home-migrate-change]');
+    expect(shown(W.broughtIn.quiet)).toBe(true);
+    await user.click(await enabled('[data-home-migrate-primary="brought-in"]'));
+    await found('[data-home-migrate-step="take_over"]');
+  });
 
-    // Home's AI may sort out the rest: step 3 of 5, skipped here.
-    await found('[data-home-move-ai="start"]');
-    await user.click(await enabled('[data-home-move-ai-skip]'));
-
-    // A guess answered Right says it was checked.
-    await found('[data-home-migrate-step="rooms"]');
-    const right = await found('[data-home-migrate-guess] [data-home-migrate-right]');
-    const guess = right.closest('[data-home-migrate-guess]')?.getAttribute('data-home-migrate-guess');
-    await user.click(right);
+  it('gives each Home Assistant a radio when two work, the first chosen', async () => {
+    const user = userEvent.setup();
+    world.twoWork = true;
+    page('owner', 'not_started');
+    await found('[data-home-migrate-step="connect"]');
     await waitFor(() =>
-      expect(
-        document.querySelector(`[data-home-migrate-guess="${guess}"] [data-home-migrate-right]`),
-      ).toBeNull(),
+      expect(document.querySelectorAll('[role="radio"][data-home-migrate-ha-state="works"]')).toHaveLength(2),
     );
-    await user.click(await enabled('[data-home-migrate-continue]'));
+    expect(shown(W.connect.leadMany)).toBe(true);
+    const [first, second] = [...document.querySelectorAll('[data-home-migrate-ha-state="works"]')];
+    expect(first?.getAttribute('aria-checked')).toBe('true');
+    expect(
+      document.querySelector('[data-home-migrate-ha-state="cant_use"]')?.getAttribute('aria-disabled'),
+    ).toBe('true');
+    await user.click(second as HTMLElement);
+    expect(second?.getAttribute('aria-checked')).toBe('true');
+    expect(first?.getAttribute('aria-checked')).toBe('false');
+  });
 
-    await found('[data-home-migrate-step="choose"]');
-    await user.click(await enabled('[data-home-migrate-start-shadow]'));
-    // At 2.22 Shadow only pauses control: what proves nothing was sent, and no score to wait for.
-    await found('[data-home-migrate-screen="shadow"][data-home-migrate-shadow="paused"]');
-    await found('[data-home-migrate-sent]');
-    expect(document.querySelector('[data-home-migrate-tile]')).toBeNull();
+  it('lists the Home Assistants none of which can be used, with Test again, the address and no Continue', async () => {
+    world.noneWorks = true;
+    page('owner', 'not_started');
+    await found('[data-home-migrate-step="connect"]');
+    const cant = await found('[data-home-migrate-ha-state="cant_use"]');
+    // Each says why; none can be chosen, and nothing goes on from here.
+    expect(cant.textContent).toContain(W.connect.notAdmin.split('{')[0]);
+    expect(document.querySelector('[data-home-migrate-ha-state="works"]')).toBeNull();
+    expect(shown(W.connect.leadCant)).toBe(true);
+    await found('[data-home-migrate-test-again]');
+    await found('[data-home-migrate-manual]');
+    expect(document.querySelector('[data-home-migrate-primary="connect"]')).toBeNull();
+  });
+
+  it('reads the folder through a Whombat that connects after Bring in opens', async () => {
+    const late = lateWhombats();
+    renderIn(
+      services('owner', 'bring_in'),
+      <>
+        <late.Late />
+        <InHomeBox>
+          <HomeMigratePage />
+        </InHomeBox>
+      </>,
+    );
+    await found('[data-home-migrate-step="bring_in"]');
+    await found('[data-home-migrate-reading]');
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    expect(document.querySelector('[data-home-migrate-card="devices"]')).toBeNull();
+    await late.connect();
+    await found('[data-home-migrate-card="devices"]');
+    expect(shown(W.bringIn.read.split('{')[0] ?? '')).toBe(true);
+  });
+
+  it('reads Home’s own connection when no Whombat of the person’s answers', async () => {
+    const late = lateWhombats();
+    renderIn(
+      services('owner', 'bring_in'),
+      <>
+        <late.Late />
+        <InHomeBox>
+          <HomeMigratePage />
+        </InHomeBox>
+      </>,
+    );
+    await found('[data-home-migrate-reading]');
+    await late.none();
+    await found('[data-home-migrate-card="devices"]');
+    expect(shown(W.bringIn.readLive.split('{')[0] ?? '')).toBe(true);
+    expect(shown(W.bringIn.read.split('{')[0] ?? '')).toBe(false);
+  });
+
+  it('moves a guessed device to another room, and says who moved it', async () => {
+    const user = userEvent.setup();
+    page('owner', 'shadow', '/?step=brought_in');
+    await found('[data-home-migrate-step="brought_in"]');
+    const change = await found('[data-home-migrate-change="place"]');
+    const guess = change.closest('[data-home-migrate-guess]') as HTMLElement;
+    await user.click(change);
+    const pick = guess.querySelector('[data-home-migrate-room-pick]') as HTMLSelectElement;
+    const other = [...pick.options].find((x) => x.value !== pick.value);
+    expect(other).toBeTruthy();
+    await user.selectOptions(pick, other?.value ?? '');
+    await user.click(guess.querySelector('[data-home-migrate-move]') as HTMLElement);
+    await waitFor(() => expect(shown(W.guess.movedBy.split('{')[0] ?? '')).toBe(true), { timeout: 5_000 });
   });
 
   it('connects Home Assistant by its address and a token for someone with no Whombat of theirs', async () => {
     const user = userEvent.setup();
-    renderIn(
-      services('admin', 'not_started'),
-      <InHomeBox>
-        <HomeMigratePage />
-      </InHomeBox>,
-    );
+    page('admin', 'not_started');
+    // No Whombat reaches one: the lead says none, and the form is one press away.
+    await user.click(await found('[data-home-migrate-manual]'));
     await user.type(await found('[data-home-migrate-ha-url]'), 'http://homeassistant.local:8123');
     await user.type(await found('[data-home-migrate-ha-token]'), 'example-ha-admin-token-0000');
-    expect(document.querySelector('[data-home-migrate-from-whombats]')).toBeNull();
-    await user.click(await enabled('[data-home-migrate-continue]'));
+    await user.click(await enabled('[data-home-migrate-primary="connect"]'));
     await found('[data-home-migrate-step="bring_in"]');
   });
 
-  it('goes back a step, and the move keeps where it is', async () => {
+  it('says an address that isn’t one under the address', async () => {
     const user = userEvent.setup();
-    renderIn(
-      services('admin', 'rooms'),
-      <InHomeBox>
-        <HomeMigratePage />
-      </InHomeBox>,
-    );
-    await found('[data-home-migrate-step="rooms"]');
-    // Back is Sort it out, step 3 of 5, which changes nothing until Start; Skip comes back.
-    await user.click(await enabled('[data-home-migrate-back]'));
-    await found('[data-home-move-ai="start"]');
-    await user.click(await enabled('[data-home-move-ai-skip]'));
-    await found('[data-home-migrate-step="rooms"]');
+    page('admin', 'not_started', '/?manual=true');
+    await user.type(await found('[data-home-migrate-ha-url]'), '10.100.20.10:8123');
+    await user.type(await found('[data-home-migrate-ha-token]'), 'example-ha-admin-token-0000');
+    await user.click(await enabled('[data-home-migrate-primary="connect"]'));
+    await waitFor(() => expect(shown(W.manual.badUrl)).toBe(true));
+    expect(document.querySelector('[data-home-migrate-ha-url]')?.getAttribute('aria-invalid')).toBe('true');
+  });
+
+  it('shows no member or old-box page while the session opens', async () => {
+    // Every page the move draws until Take over shows, while its session opens a moment after the page.
+    const pages = new Set<string>();
+    const look = () => {
+      for (const el of document.querySelectorAll('[data-home-migrate-page]'))
+        pages.add(el.getAttribute('data-home-migrate-page') ?? '');
+    };
+    const watch = new MutationObserver(look);
+    watch.observe(document.body, { childList: true, subtree: true, attributes: true });
+    let opens: (() => void) | null = null;
+    try {
+      renderIn(
+        services('owner', 'shadow'),
+        <InHomeBox opening={(open) => (opens = open)}>
+          <HomeMigratePage />
+        </InHomeBox>,
+      );
+      await found('[data-home-migrate-page="reading"]');
+      look();
+      act(() => opens?.());
+      await found('[data-home-migrate-step="take_over"]');
+    } finally {
+      watch.disconnect();
+    }
+    expect(pages.has('member')).toBe(false);
+    expect(pages.has('old')).toBe(false);
   });
 
   it('tells a member the move is an owner’s or admin’s', async () => {
-    renderIn(
-      services('member', 'shadow'),
-      <InHomeBox>
-        <HomeMigratePage />
-      </InHomeBox>,
-    );
-    await found('[data-home-migrate="not-yours"]');
+    page('member', 'shadow');
+    await found('[data-home-migrate="member"]');
+    expect(document.querySelector('[data-home-migrate-step]')).toBeNull();
+  });
+
+  it('says a Home box below Home API 2.23 updates itself first', async () => {
+    localStorage.setItem('whombat:fixture-home-api', '2.22');
+    page('owner', 'shadow');
+    await found('[data-home-migrate="old"]');
     expect(document.querySelector('[data-home-migrate-step]')).toBeNull();
   });
 });
 
-describe('Shadow on an older Home box', () => {
-  it('keeps the day’s score, the week and Take over now while the seventh good day is to come', async () => {
-    older();
-    renderIn(
-      services('owner', 'shadow'),
-      <InHomeBox>
-        <HomeMigratePage />
-      </InHomeBox>,
+describe('Take over', () => {
+  it('takes over control, each room and the energy manager with one button, then Home runs it', async () => {
+    const user = userEvent.setup();
+    page('owner', 'shadow');
+    await found('[data-home-migrate-step="take_over"]');
+    expect(
+      document
+        .querySelector('[data-home-migrate-take="control"]')
+        ?.getAttribute('data-home-migrate-take-show'),
+    ).toBe('ready');
+    await user.click(await enabled('[data-home-migrate-primary="take-over"]'));
+    // Every row done, or one needing a look with Take over the rest: what went over stays Home's.
+    await waitFor(
+      () =>
+        expect(
+          document.querySelector('[data-home-migrate-step="runs"]') ??
+            (shown(W.takeOver.rest) ? document.body : null),
+        ).not.toBeNull(),
+      { timeout: 15_000 },
     );
-    await found('[data-home-migrate-screen="shadow"]');
-    await found('[data-home-migrate-tile="matched"]');
-    await found('[data-home-migrate-tile="good"]');
-    await found('[data-home-migrate-week]');
-    expect(document.querySelector('[data-home-migrate-shadow="paused"]')).toBeNull();
-    expect(document.querySelector('[data-home-migrate-take-now]')).not.toBeNull();
-    expect(document.querySelector('[data-home-migrate-ready]')).toBeNull();
   });
 
-  it('draws the good days on Home’s card', async () => {
-    older();
-    function Card() {
-      const here = useHomeBoxHere();
-      const overview = useHomeOverview(here?.state.phase === 'open' ? here.api : null);
-      return here && overview.data ? <HomeMigrateCard here={here} overview={overview.data} /> : null;
-    }
+  it('leaves control to the owner: an admin reads why instead of the button', async () => {
+    page('admin', 'shadow');
+    await found('[data-home-migrate-owner-only]');
+    expect(document.querySelector('[data-home-migrate-primary="take-over"]')).toBeNull();
+  });
+
+  it('gives an admin the owner’s line instead of Try again on a room that needs a look', async () => {
+    page('admin', 'taking_over');
+    await found('[data-home-migrate-take-show="look"]');
+    await found('[data-home-migrate-owner-only]');
+    expect(document.querySelector('[data-home-migrate-retry]')).toBeNull();
+    expect(document.querySelector('[data-home-migrate-primary="take-over"]')).toBeNull();
+  });
+
+  it('takes a room handed back over again with Take over the rest', async () => {
+    const user = userEvent.setup();
+    page('owner', 'done');
+    await found('[data-home-migrate-step="runs"]');
+    const back = await enabled('[data-home-migrate-hand-back]');
+    const key = back.getAttribute('data-home-migrate-hand-back') as string;
+    await user.click(back);
+    const rest = await found('[data-home-migrate-card="rest"]');
+    expect(rest.textContent).toContain(W.takeOver.notHomes(1));
+    await user.click(await enabled('[data-home-migrate-take-rest]'));
+    // It goes over again, and Home runs it all once more.
+    await waitFor(
+      () =>
+        expect(
+          document
+            .querySelector(`[data-home-migrate-step="runs"] [data-home-migrate-take="${key}"]`)
+            ?.getAttribute('data-home-migrate-take-show'),
+        ).toBe('runs'),
+      { timeout: 10_000 },
+    );
+    expect(document.querySelector('[data-home-migrate-card="rest"]')).toBeNull();
+  });
+
+  it('gives an admin who handed a room back the owner’s line, not Take over the rest', async () => {
+    const user = userEvent.setup();
+    page('admin', 'done');
+    await found('[data-home-migrate-step="runs"]');
+    await user.click(await enabled('[data-home-migrate-hand-back]'));
+    const rest = await found('[data-home-migrate-card="rest"]');
+    expect(rest.querySelector('[data-home-migrate-owner-only]')).not.toBeNull();
+    expect(document.querySelector('[data-home-migrate-take-rest]')).toBeNull();
+  });
+
+  it('hands a room back, then hands everything back after asking once', async () => {
+    const user = userEvent.setup();
+    page('owner', 'done');
+    await found('[data-home-migrate-step="runs"]');
+    const back = await enabled('[data-home-migrate-hand-back]');
+    const key = back.getAttribute('data-home-migrate-hand-back') as string;
+    await user.click(back);
+    await waitFor(
+      () =>
+        expect(
+          document
+            .querySelector(`[data-home-migrate-take="${key}"]`)
+            ?.getAttribute('data-home-migrate-take-show'),
+        ).toBe('handed'),
+      { timeout: 5_000 },
+    );
+    await user.click(await enabled('[data-home-migrate-everything]'));
+    await found('[data-home-migrate-dialog="hand-back"]');
+    await user.click(await enabled('[data-home-migrate-everything-confirm]'));
+    // Home only reads again: Take over, step 3, with its button.
+    await found('[data-home-migrate-step="take_over"]', 10_000);
+    await enabled('[data-home-migrate-primary="take-over"]');
+  });
+});
+
+/** Where the move stands on the Home box, as its read says it: `state:step`. */
+function MoveState() {
+  const here = useHomeBoxHere();
+  const m = useHomeMigration(here?.app ?? null).data;
+  return <output data-move-state={m ? `${m.state}:${m.step ?? ''}` : ''} />;
+}
+
+describe('What still needs Home Assistant', () => {
+  it('lists what Home Assistant still runs and what only it reaches; Start over asks once, then Connect', async () => {
+    const user = userEvent.setup();
+    renderIn(
+      services('owner', 'done'),
+      <InHomeBox>
+        <HomeMigratePage />
+        <MoveState />
+      </InHomeBox>,
+      '/?status=true',
+    );
+    await found('[data-home-migrate-step="status"]');
+    await found('[data-home-migrate-card="still-runs"]');
+    await found('[data-home-migrate-card="reach"]');
+    await user.click(await enabled('[data-home-migrate-start-over]'));
+    await found('[data-home-migrate-dialog="start-over"]');
+    // Home runs the home: it hands everything back first, and the check unlocks Start over.
+    const confirm = await found('[data-home-migrate-start-over-confirm]');
+    expect((confirm as HTMLButtonElement).disabled).toBe(true);
+    await user.click(await found('[data-home-migrate-start-over-sure]'));
+    await user.click(await enabled('[data-home-migrate-start-over-confirm]'));
+    await found('[data-home-migrate-step="connect"]', 10_000);
+    // Start over keeps the Home Assistant: going on with it takes the move to Bring in on the Home box too.
+    await found('[data-move-state="not_started:"]');
+    await user.click(await enabled('[data-home-migrate-primary="connect"]'));
+    await found('[data-home-migrate-step="bring_in"]');
+    await found('[data-move-state="setting_up:bring_in"]');
+  });
+
+  it('says when it couldn’t read what only Home Assistant reaches, with Try again', async () => {
+    const user = userEvent.setup();
+    renderIn(
+      services('owner', 'done'),
+      // The count reads every page from the first; when it was brought in reads one row.
+      <InHomeBox
+        wrap={(c) =>
+          failingOnce(c, (call, input) => call === 'migration.status' && !(input as { limit?: number }).limit)
+        }
+      >
+        <HomeMigratePage />
+      </InHomeBox>,
+      '/?status=true',
+    );
+    const card = await found('[data-home-migrate-card="reach"]');
+    await found('[data-home-migrate-reach="unread"]');
+    expect(card.textContent).toContain(W.still.reachUnread);
+    expect(card.querySelector('[role="status"]')).toBeNull();
+    await user.click(await enabled('[data-home-migrate-reach-again]'));
+    await found('[data-home-migrate-reach="devices"]');
+    expect(card.querySelector('[data-home-migrate-reach="unread"]')).toBeNull();
+  });
+
+  it('offers Home’s AI where it is set up, and shows what it suggests once it is done', async () => {
+    const user = userEvent.setup();
+    page('owner', 'done', '/?status=true');
+    const offer = await found('[data-home-migrate-ai="offer"]');
+    expect(offer.textContent).toContain(W.still.ai);
+    await user.click(offer.querySelector('button') as HTMLElement);
+    await found('[data-home-migrate-ai="working"]');
+    const head = await found('[data-home-migrate-ai="head"]', 12_000);
+    // Only the answer to Home's guess shows: the made-up run's rules for automations not listed aren't counted or
+    // accepted, and the note on what stays isn't a suggestion.
+    expect(head.textContent).toContain('1 suggestion ·');
+    const all = await enabled('[data-home-migrate-accept-all]');
+    expect(all.textContent).toBe('Accept all safe ones (1)');
+    await user.click(all);
+    await waitFor(() => expect(document.querySelector('[data-home-migrate-accept-all]')).toBeNull());
+    expect(document.querySelector('[data-home-migrate-guessed]')?.textContent).toContain(W.ai.accepted);
+  }, 20_000);
+
+  it('gives an admin no Start over', async () => {
+    page('admin', 'done', '/?status=true');
+    await found('[data-home-migrate-step="status"]');
+    await found('[data-home-migrate-again]');
+    expect(document.querySelector('[data-home-migrate-start-over]')).toBeNull();
+  });
+});
+
+describe('Rooms and Settings', () => {
+  function Card() {
+    const here = useHomeBoxHere();
+    const overview = useHomeOverview(here?.state.phase === 'open' ? here.api : null);
+    return here && overview.data ? <HomeMigrateCard here={here} overview={overview.data} /> : null;
+  }
+
+  it('says on Rooms that Home only reads, with Go on for an owner', async () => {
     renderIn(
       services('owner', 'shadow'),
       <InHomeBox>
         <Card />
       </InHomeBox>,
     );
-    const card = await found('[data-home-migrate-card="shadow"]');
-    expect(card.querySelector('[data-home-migrate-dots]')).not.toBeNull();
+    const card = await found('[data-home-migrate-card="reads"]');
+    expect(card.textContent).toContain(W.card.reads);
+    expect(card.querySelector('[data-home-migrate-card-open]')?.textContent).toBe(W.goOn);
   });
 
-  it('chooses Shadow with its daily score', async () => {
-    older();
+  it('keeps the person’s Whombats open while the card asks them, before the move starts', async () => {
+    let held = 0;
+    const counted = new WeakSet<object>();
+    function Count() {
+      const hub = useHomeHub();
+      if (hub && !counted.has(hub)) {
+        counted.add(hub);
+        const hold = hub.holdWhombats.bind(hub);
+        hub.holdWhombats = () => {
+          held++;
+          hold();
+        };
+      }
+      return null;
+    }
     renderIn(
-      services('owner', 'choose'),
+      services('owner', 'not_started'),
+      <>
+        <Count />
+        <InHomeBox>
+          <Card />
+        </InHomeBox>
+      </>,
+    );
+    await found('[data-home-migrate-card="start"]');
+    expect(held).toBeGreaterThan(0);
+  });
+
+  it('gives a member the card without its button', async () => {
+    renderIn(
+      services('member', 'shadow'),
       <InHomeBox>
-        <HomeMigratePage />
+        <Card />
       </InHomeBox>,
     );
-    const shadow = await found('[data-home-migrate-option="shadow"]');
-    expect(shadow.textContent).toContain(W.choose.s3);
-    expect(shadow.textContent).toContain(W.choose.s4);
+    const card = await found('[data-home-migrate-card="reads"]');
+    expect(card.querySelector('[data-home-migrate-card-open]')).toBeNull();
   });
-});
 
-describe('Sort it out', () => {
-  // The made-up Home box suggests what the contract's examples do: three safe ones, one about safety, one that stays.
-  const SAFETY = 'hm_blindswindaaaaaa';
-  const PANTRY = 'hm_pantrylightaaaaa';
-  const DASHBOARD = 'hm_halltabletaaaaaa';
-  const RULE = 'hm_hallmotionaaaaaa';
-
-  it('is offered on Shadow’s page, opens there without the move’s steps, and Not now goes back', async () => {
+  it('closes the card after Take over on this device', async () => {
     const user = userEvent.setup();
     renderIn(
-      services('owner', 'shadow'),
+      services('owner', 'done'),
       <InHomeBox>
-        <HomeMigratePage />
+        <Card />
       </InHomeBox>,
     );
-    await found('[data-home-migrate-screen="shadow"]');
-    const note = await found('[data-home-move-ai-note]');
-    expect(note.getAttribute('data-home-move-ai-note')).toBe('offer');
-    expect(note.textContent).toContain(W.ai.offer);
-    await user.click(await enabled('[data-home-move-ai-open]'));
-    const start = await found('[data-home-move-ai="start"]');
-    expect(start.textContent).not.toContain('Step 3 of 5');
-    const notNow = await enabled('[data-home-move-ai-skip]');
-    expect(notNow.textContent).toBe(W.ai.notNow);
-    await user.click(notNow);
-    await found('[data-home-migrate-screen="shadow"]');
+    await found('[data-home-migrate-card="done"]');
+    await user.click(await found('[data-home-migrate-card-close]'));
+    await waitFor(() => expect(document.querySelector('[data-home-migrate-card="done"]')).toBeNull());
   });
 
-  it('shows what goes to the AI, runs once started, and accepts the safe suggestions; safety stays the owner’s', async () => {
-    const user = userEvent.setup();
-    renderIn(
-      services('owner', 'rooms'),
-      <InHomeBox>
-        <HomeMigratePage />
-      </InHomeBox>,
-      '/?sort=1',
-    );
-    const start = await found('[data-home-move-ai="start"]');
-    expect(start.textContent).toContain('Step 3 of 5');
-    expect(start.textContent).toContain(W.ai.no1);
-    expect(document.querySelector<HTMLInputElement>('[data-home-move-ai-part="answers"]')?.checked).toBe(
-      true,
-    );
-    await user.click(await enabled('[data-home-move-ai-start]'));
-    await found('[data-home-move-ai="running"]');
-    expect(document.querySelector('[data-home-move-ai-cancel]')).not.toBeNull();
-
-    await found('[data-home-move-ai="ready"]');
-    expect(document.querySelector('[data-home-move-ai-tile="safe"]')?.textContent).toContain('3');
-    expect(document.querySelector(`[data-home-move-ai-accept="${SAFETY}"]`)).not.toBeNull();
-    // Each card says what it does in Home's words, beside the AI's sentence: the safety rule's own step and what it
-    // takes over.
-    const does = await found(`[data-home-move-ai-does="${SAFETY}"]`);
-    expect(does.querySelector('[data-home-move-ai-row="then"]')).not.toBeNull();
-    expect(does.querySelector('[data-home-move-ai-row="takesOver"]')?.textContent).toContain(
-      'automation.living_room_blinds_wind',
-    );
-    expect(document.querySelector(`[data-home-move-ai-does="${DASHBOARD}"]`)?.textContent).toContain(
-      'Hall tablet',
-    );
-    await user.click(await enabled('[data-home-move-ai-accept-all]'));
-    await found(`[data-home-move-ai-proposal="${PANTRY}"][data-state="accepted"]`);
-    expect(
-      document.querySelector(`[data-home-move-ai-proposal="${SAFETY}"]`)?.getAttribute('data-state'),
-    ).toBe('proposed');
-    // The accepted dashboard opens, by the id the decision gave, and is offered as the person's own start.
-    const open = await found('[data-home-move-ai-open]');
-    const saved = open.getAttribute('data-home-move-ai-open') ?? '';
-    expect(saved).toMatch(/^hb_/);
-    expect(open.getAttribute('href')).toContain(saved);
-    await user.click(await enabled('[data-home-move-ai-make-start]'));
-    await waitFor(() => expect(document.querySelector('[data-home-move-ai-make-start]')).toBeNull());
-
-    // Try again shows what goes to the AI once more before a new run.
-    await user.click(await enabled('[data-home-move-ai-again]'));
-    await found('[data-home-move-ai="start"]');
-  });
-
-  it('leaves a safety suggestion to the owner when an admin looks', async () => {
-    const user = userEvent.setup();
-    renderIn(
-      services('admin', 'rooms'),
-      <InHomeBox>
-        <HomeMigratePage />
-      </InHomeBox>,
-      '/?sort=1',
-    );
-    await user.click(await enabled('[data-home-move-ai-start]'));
-    const safety = await found(`[data-home-move-ai-proposal="${SAFETY}"]`);
-    expect(safety.textContent).toContain(W.ai.ownerOnly);
-    expect(document.querySelector(`[data-home-move-ai-accept="${SAFETY}"]`)).toBeNull();
-  });
-
-  it('says a suggestion that became a safety item needs the owner, and shows it as one', async () => {
-    localStorage.setItem(HOME_SAFETY_NOW_FIXTURE_KEY, 'on');
-    const user = userEvent.setup();
-    renderIn(
-      services('admin', 'rooms'),
-      <InHomeBox>
-        <HomeMigratePage />
-      </InHomeBox>,
-      '/?sort=1',
-    );
-    await user.click(await enabled('[data-home-move-ai-start]'));
-    // The Home box made it a safe rule; it counts it as a safety item now, and says so when it is accepted.
-    await user.click(await enabled(`[data-home-move-ai-accept="${RULE}"]`));
-    await found(`[data-home-move-ai-safety-now="${RULE}"]`);
-    const rule = await found(`[data-home-move-ai-proposal="${RULE}"]`);
-    expect(rule.getAttribute('data-state')).toBe('proposed');
-    expect(rule.textContent).toContain(W.ai.ownerOnly);
-    expect(rule.textContent).toContain(W.ai.safetyNowOwner);
-    expect(document.querySelector(`[data-home-move-ai-accept="${RULE}"]`)).toBeNull();
-    await waitFor(() =>
-      expect(document.querySelector('[role="status"]')?.textContent).toContain(
-        W.ai.safetyNowDoneOwner(1, { count: 1 }),
-      ),
-    );
-  });
-});
-
-describe('Take over', () => {
-  it('takes a room over and hands it back, then hands everything back to Shadow', async () => {
-    const user = userEvent.setup();
-    renderIn(
-      services('owner', 'taking_over'),
-      <InHomeBox>
-        <HomeMigratePage />
-      </InHomeBox>,
-    );
-    await found('[data-home-migrate-screen="take_over"]');
-    expect(
-      document
-        .querySelector('[data-home-migrate-stage="control"]')
-        ?.getAttribute('data-home-migrate-stage-state'),
-    ).toBe('done');
-    expect(
-      document
-        .querySelector('[data-home-migrate-stage="energy"]')
-        ?.getAttribute('data-home-migrate-stage-state'),
-    ).toBe('wait');
-
-    const take = await enabled('[data-home-migrate-take-group]');
-    const group = take.getAttribute('data-home-migrate-take-group') as string;
-    const row = () => document.querySelector(`[data-home-migrate-group="${group}"]`);
-    await user.click(take);
-    await waitFor(() => expect(row()?.getAttribute('data-home-migrate-group-state')).toBe('taken'), {
-      timeout: 5_000,
-    });
-    await user.click(await enabled(`[data-home-migrate-hand-back-group="${group}"]`));
-    await waitFor(() => expect(row()?.getAttribute('data-home-migrate-group-state')).toBe('ready'), {
-      timeout: 5_000,
-    });
-
-    await user.click(await enabled('[data-home-migrate-everything]'));
-    await user.click(await enabled('[data-home-migrate-everything-yes]'));
-    // At 2.22 back to Shadow as a pause, with Take over again at once.
-    await found('[data-home-migrate-screen="shadow"][data-home-migrate-shadow="paused"]');
-    await enabled('[data-home-migrate-take-now]');
-  });
-
-  it('keeps the Home Assistant it took over from: Change from Settings shows Take over instead', async () => {
-    renderIn(
-      services('owner', 'taking_over'),
-      <InHomeBox>
-        <HomeMigratePage />
-      </InHomeBox>,
-      '/?pick=true',
-    );
-    await found('[data-home-migrate-screen="take_over"]');
-    expect(document.querySelector('[data-home-migrate-step="home_assistant"]')).toBeNull();
-  });
-
-  it('leaves taking control to the owner', async () => {
-    renderIn(
-      services('admin', 'ready'),
-      <InHomeBox>
-        <HomeMigratePage />
-      </InHomeBox>,
-    );
-    const user = userEvent.setup();
-    await user.click(await found('[data-home-migrate-take-now]'));
-    const control = await found('[data-home-migrate-take="control"]');
-    expect((control as HTMLButtonElement).disabled).toBe(true);
-  });
-
-  it('offers Take over after seven good days on an older Home box, and leaves control to the owner there too', async () => {
-    older();
-    renderIn(
-      services('admin', 'ready'),
-      <InHomeBox>
-        <HomeMigratePage />
-      </InHomeBox>,
-    );
-    const user = userEvent.setup();
-    await found('[data-home-migrate-ready]');
-    expect(document.querySelector('[data-home-migrate-take-now]')).toBeNull();
-    await user.click(await found('[data-home-migrate-take]'));
-    const control = await found('[data-home-migrate-take="control"]');
-    expect((control as HTMLButtonElement).disabled).toBe(true);
-  });
-});
-
-describe('Settings', () => {
-  it('shows an owner the Home Assistant it moves from and where the move stands', async () => {
+  it('shows where the move stands in Settings, one row', async () => {
     renderIn(
       services('owner', 'shadow'),
       <InHomeBox>
         <HomeBoxSettingsPage />
       </InHomeBox>,
     );
-    const ha = await found('[data-home-box-row="home-assistant"]');
-    expect(ha.querySelector('[data-home-migrate-ha-change]')).toBeTruthy();
-    const move = await found('[data-home-box-row="migrate"]');
-    expect(move.querySelector('[data-home-migrate-row="shadow"]')).toBeTruthy();
-    // Control paused for Shadow says so.
-    await waitFor(() =>
-      expect(document.querySelector('[data-home-box-row="control"]')?.textContent).toContain(
-        W.settings.paused,
-      ),
-    );
+    const row = await found('[data-home-box-row="migrate"]');
+    expect(row.textContent).toContain(homeMoveFill(W.settings.brought, {}));
+    expect(row.querySelector('[data-home-migrate-row="shadow"]')?.textContent).toBe(W.open);
+    expect(document.querySelector('[data-home-box-row="home-assistant"]')).toBeNull();
   });
 
-  it('holds Change while Home runs part of the home, and says why', async () => {
-    renderIn(
-      services('owner', 'taking_over'),
-      <InHomeBox>
-        <HomeBoxSettingsPage />
-      </InHomeBox>,
-    );
-    const change = (await found('[data-home-migrate-ha-change]')) as HTMLButtonElement;
-    expect(change.getAttribute('data-home-migrate-ha-change')).toBe('waits');
-    expect(change.disabled).toBe(true);
-    const why = document.getElementById(change.getAttribute('aria-describedby') ?? '');
-    expect(why?.textContent).toBe(W.settings.haChangeWaits);
-  });
-
-  it('counts the good days on an older Home box', async () => {
-    older();
-    renderIn(
-      services('owner', 'shadow'),
-      <InHomeBox>
-        <HomeBoxSettingsPage />
-      </InHomeBox>,
-    );
-    await found('[data-home-box-row="migrate"] [data-home-migrate-row="shadow"]');
-    // `Shadow · 6 of 7 good days`: the row's own words around the count.
-    const strong = document.querySelector('[data-home-box-row="migrate"] b')?.textContent ?? '';
-    expect(strong.startsWith(W.settings.rowShadow.split('{')[0] ?? '')).toBe(true);
-    expect(strong).toMatch(/\d+ of 7/);
-  });
-
-  it('gives a member neither row', async () => {
+  it('gives a member no row', async () => {
     renderIn(
       services('member', 'shadow'),
       <InHomeBox>
@@ -502,7 +704,6 @@ describe('Settings', () => {
       </InHomeBox>,
     );
     await found('[data-home-box-row="you"]');
-    expect(document.querySelector('[data-home-box-row="home-assistant"]')).toBeNull();
     expect(document.querySelector('[data-home-box-row="migrate"]')).toBeNull();
   });
 });

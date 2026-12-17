@@ -98,6 +98,23 @@ describe('Whombat Home on a Home box at 2.13', () => {
     expect(writes()).toEqual([]);
   });
 
+  it('marks one place current: Home on the move from Home Assistant, and only Rooms on Rooms', async () => {
+    const current = (selector: string) =>
+      [...document.querySelectorAll(`${selector}[aria-current="page"]`)].map(
+        (a) => a.getAttribute('data-nav') ?? a.getAttribute('data-household-tab'),
+      );
+    const move = open('ready', `${BASE}/migrate`, 'owner');
+    await waitForEl('[data-household-tabs]');
+    await waitFor(() => expect(current('[data-nav]')).toEqual(['home']));
+    expect(current('[data-household-tab]')).toEqual(['home']);
+    move.unmount();
+
+    open('ready', `${BASE}/rooms`, 'owner');
+    await waitForEl('[data-household-tabs]');
+    await waitFor(() => expect(current('[data-household-tab]')).toEqual(['rooms']));
+    expect(current('[data-nav]')).toEqual(['rooms']);
+  });
+
   it('previews a preference outside the household goal with its conflict, and has no Save', async () => {
     const user = userEvent.setup();
     const { writes } = open('ready', `${BASE}/routines`);

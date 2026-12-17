@@ -2,7 +2,7 @@
  * Whombat Home in React (docs/decisions/home.md): query keys, live topic subscription, status, pairing/unpairing
  * (which clears every cached Home read on unpair), read hooks for every Home section view (`overview`, `room`,
  * `devices`, `device`, `history`, `energy`, `compare`, `settings`), and from Home API 1.1 setting the Home box up: what
- * it reads, Compare's mapping, the shadow week, Bring in, and the backups Whombat keeps with the recovery code. Works in
+ * it reads, Compare's mapping, and the backups Whombat keeps with the recovery code. Works in
  * React DOM and React Native; the platform brings its `HomeBoxApi` (`homeBoxApi(session, …)`).
  */
 import {
@@ -23,11 +23,9 @@ import {
   type HomeBoxSettings,
   type HomeCallInput,
   type HomeCallName,
-  type ImportFrom,
   type LastSet,
   type Mapping,
   type Overview,
-  type PreviewId,
   type Reading,
   type RoomId,
   type SourceSettings,
@@ -39,7 +37,6 @@ import { patchLiveEndpoint } from '../query/cache';
 import { patchHomePause, patchHomeValue } from '../query/homeBox';
 import { QUERY_ROOT } from '../query/keys';
 import { useSubscription } from '../react/realtime';
-import type { ChunkSource, UploadStreamOptions } from '../session/types';
 import { type HomeBoxApi, HomeBoxError, homeBoxErrorCode } from './api';
 import {
   HomeControlPacer,
@@ -298,33 +295,6 @@ export function useHomeBackupRestore(api: HomeBoxApi | null) {
 }
 
 /**
- * Owners only, Bring in: the zip of Home Assistant's configuration to this Whombat (`HomeBoxApi.uploadImport`), the
- * preview read from where the owner chose (`import.preview`), and bringing it in (`import.commit`), after which every
- * page of Home reads again.
- */
-export function useHomeBringIn(api: HomeBoxApi | null, burrow: string | null) {
-  const qc = useQueryClient();
-  const upload = useMutation({
-    mutationFn: ({ source, options }: { source: ChunkSource; options?: UploadStreamOptions }) => {
-      if (!api?.uploadImport || !burrow)
-        throw new HomeBoxError({ code: 'unknown_call', call: 'import.upload' });
-      return api.uploadImport({ burrow, file: source }, options);
-    },
-  });
-  const preview = useMutation({
-    mutationFn: (from: ImportFrom) => (api as HomeBoxApi).call('import.preview', { from }),
-  });
-  const commit = useMutation({
-    mutationFn: (preview: PreviewId) => (api as HomeBoxApi).call('import.commit', { preview }),
-    onSuccess: () => {
-      qc.removeQueries({ queryKey: [QUERY_ROOT, 'homeBox', { call: 'compare.mapping' }] });
-      void qc.invalidateQueries({ queryKey: [QUERY_ROOT, 'homeBox'] });
-    },
-  });
-  return { upload, preview, commit };
-}
-
-/**
  * Owners only, Set up Compare: the values and the Home Assistant entity each is checked against (`compare.mapping`),
  * filtered by maker or to the values without one, page after page (`next`).
  */
@@ -359,28 +329,6 @@ export function useHomeCompareMap(api: HomeBoxApi | null) {
     mutationFn: (map: HomeCallInput<'compare.map'>['map']) =>
       (api as HomeBoxApi).call('compare.map', { map }),
     onSuccess: () => readAll(qc, 'compare.mapping', 'compare', 'shadow.check', 'device'),
-  });
-}
-
-/** Owners only: the check before the shadow week starts (`shadow.check`); Check again asks it once more. */
-export function useHomeShadowCheck(api: HomeBoxApi | null, enabled = true) {
-  return useQuery({
-    queryKey: homeBoxQueryKey('shadow.check'),
-    queryFn: () => (api as HomeBoxApi).call('shadow.check', {}),
-    enabled: api !== null && enabled,
-    retry: retryReadOnce,
-    staleTime: 15_000,
-  });
-}
-
-/** The shadow week as the final check sees it (`shadow.week`); live `compare` messages make it read again. */
-export function useHomeShadowWeek(api: HomeBoxApi | null, enabled = true) {
-  return useQuery({
-    queryKey: homeBoxQueryKey('shadow.week'),
-    queryFn: () => (api as HomeBoxApi).call('shadow.week', {}),
-    enabled: api !== null && enabled,
-    retry: retryReadOnce,
-    staleTime: 60_000,
   });
 }
 
