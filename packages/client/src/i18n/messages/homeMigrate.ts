@@ -355,7 +355,7 @@ export const HOME_MIGRATE_WORDS = treeCatalogs(
     },
     handBack: {
       title: 'Hand everything back to Home Assistant?',
-      text: 'Home switches its automations off and asks Home Assistant to switch its own back on as they were. Then control pauses, and Home goes back to listening.',
+      text: 'Home Assistant’s automations go back on as they were, and Home’s go off at the same moment. Then control pauses, and Home goes back to listening.',
       control: 'Paused again',
       energy: 'On again in Home Assistant',
       busy: 'Handing back…',
@@ -1015,7 +1015,7 @@ export const HOME_MIGRATE_WORDS = treeCatalogs(
     },
     handBack: {
       title: 'Alles teruggeven aan Home Assistant?',
-      text: 'Thuis zet zijn automatiseringen uit en vraagt Home Assistant de zijne weer aan te zetten zoals ze waren. Daarna pauzeert de bediening, en gaat Thuis terug naar meekijken.',
+      text: 'De automatiseringen van Home Assistant gaan weer aan zoals ze waren, en die van Thuis op hetzelfde moment uit. Daarna pauzeert de bediening, en gaat Thuis terug naar meekijken.',
       control: 'Weer gepauzeerd',
       energy: 'Weer aan in Home Assistant',
       busy: 'Teruggeven…',
