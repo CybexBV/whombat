@@ -1,0 +1,358 @@
+// @vitest-environment jsdom
+/**
+ * Incident alerts on the web (Home API 2.30), against a stand-in Home box that answers with the contract's own
+ * examples: an alert opened by its ref shows what it said, whether it is urgent and its answers until they close; one
+ * press sends one answer and a lost one goes again only on Send again; a refusal says why; an alert past its close, one
+ * for nobody here, an older Home box and a closed session each send nothing. Quiet hours turn on with a window in this
+ * browser's time zone, are checked before they go and name a zone the Home box doesn't know. Presence inputs ask yes
+ * or no, can't be allowed without sharing, and read again after a refusal.
+ */
+import { QueryClientProvider } from '@tanstack/react-query';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { HomeBoxV2Error } from '@whombat/client/home-box/v2';
+import {
+  type HomeAppApi,
+  homeAlertsWords,
+  type OpenedAlert,
+  type PresenceInputsOutput,
+} from '@whombat/client/home-box-app';
+import { makeHomeBoxQueryClient, seedHomeAlert } from '@whombat/client/home-box-app/react';
+import type { ReactNode } from 'react';
+import { afterEach, describe, expect, it } from 'vitest';
+import { ToastProvider } from '../../components/Toast';
+import { WebI18nProvider } from '../../i18n/provider';
+import type { HomeBoxHere } from './context';
+import { HomeAlertScreen } from './HomeAlertPage';
+import { HomePresenceInputsCard } from './HomePresenceInputs';
+import { HomeQuietHoursRows } from './HomeQuietHours';
+
+const W = homeAlertsWords('en');
+/** An invented home's alert about its boiler room, and the inputs bound to one of its people. */
+const REF = 'Ym9pbGVyLXJvb20tcmV2MQ';
+const INCIDENT = 'aW5jaWRlbnQtYm9pbGVyLXJvb20tMDAwMDAwMDAwMDA';
+const INPUT = { door: 'pi_c2lkZS1kb29yLWtleXBhZA', router: 'pi_bG9mdC1yb3V0ZXItYWJjZA' } as const;
+type Version = NonNullable<HomeBoxHere['version']>;
+const V30 = { major: 2, minor: 30 } as Version;
+const V29 = { major: 2, minor: 29 } as Version;
+
+const cellar = (over: Partial<OpenedAlert> = {}): OpenedAlert => ({
+  incident: INCIDENT,
+  revision: 1,
+  state: 'open',
+  title: 'Water in the boiler room',
+  says: 'The leak sensor under the boiler is wet.',
+  urgency: 'urgent',
+  actions: [
+    { id: 'acknowledge', label: 'Acknowledge' },
+    { id: 'close_valve', label: 'Close the valve' },
+  ],
+  answered: false,
+  expires: new Date(Date.now() + 30 * 60_000).toISOString(),
+  late: false,
+  ...over,
+});
+const ANSWERED = { status: 'answered', incident: INCIDENT, revision: 1, action: 'close_valve', again: false };
+const REFUSED = (why: string) => ({ status: 'refused', why });
+const door = {
+  ref: INPUT.door,
+  kind: 'webhook',
+  via: 'wifi',
+  name: 'Side door keypad',
+  freshSeconds: 1800,
+  consent: 'given',
+  since: '2026-12-16T18:00:00+01:00',
+  counts: true,
+} as const;
+const router = {
+  ref: INPUT.router,
+  kind: 'mqtt',
+  via: 'wifi',
+  name: null,
+  freshSeconds: 3600,
+  consent: 'pending',
+  since: null,
+  counts: false,
+} as const;
+const INPUTS: PresenceInputsOutput = { revision: 7, sharing: true, inputs: [door, router] };
+
+type Answer = (input: Record<string, unknown>, n: number) => unknown;
+
+function homeBox(answers: Partial<Record<string, Answer>>) {
+  const sent: { call: string; input: Record<string, unknown> }[] = [];
+  const app: HomeAppApi = {
+    call: (async (call: string, input: Record<string, unknown>) => {
+      sent.push({ call, input });
+      const answer = answers[call];
+      if (!answer) throw new Error(`unexpected ${call}`);
+      return answer(input, sent.filter((s) => s.call === call).length);
+    }) as HomeAppApi['call'],
+  };
+  return { app, sent, of: (call: string) => sent.filter((s) => s.call === call) };
+}
+
+function hereOf(app: HomeAppApi, { connected = true, version = V30 } = {}): HomeBoxHere {
+  return {
+    box: 'box-a',
+    base: '/homebox/box-a',
+    entry: { box: 'box-a', fingerprint: 'fp', name: 'Alder Court' },
+    role: 'member',
+    version,
+    app,
+    state: connected
+      ? { phase: 'open', route: 'home_network', api: version, you: null, reach: null }
+      : { phase: 'closed', why: 'unreachable', since: new Date().toISOString(), retryAt: null },
+  } as unknown as HomeBoxHere;
+}
+
+function show(
+  node: ReactNode,
+  {
+    qc = makeHomeBoxQueryClient(),
+    locale,
+  }: { qc?: ReturnType<typeof makeHomeBoxQueryClient>; locale?: string } = {},
+) {
+  const inner = (
+    <QueryClientProvider client={qc}>
+      <ToastProvider>{node}</ToastProvider>
+    </QueryClientProvider>
+  );
+  return render(locale ? <WebI18nProvider initialLocale={locale}>{inner}</WebI18nProvider> : inner);
+}
+
+async function found(selector: string): Promise<HTMLElement> {
+  return waitFor(() => {
+    const el = document.querySelector<HTMLElement>(selector);
+    if (!el) throw new Error(`no ${selector} yet`);
+    return el;
+  });
+}
+
+const page = () => document.querySelector<HTMLElement>('[data-home-alert]') as HTMLElement;
+
+afterEach(() => cleanup());
+
+describe('an alert opened on the web', () => {
+  it('shows what it said with its answers, and sends one answer per press', async () => {
+    const box = homeBox({
+      'notify.alert.open': (_i, n) =>
+        n === 1
+          ? { status: 'alert', alert: cellar() }
+          : { status: 'alert', alert: cellar({ actions: [], answered: true }) },
+      'notify.alert.reply': () => ANSWERED,
+    });
+    show(<HomeAlertScreen here={hereOf(box.app)} alertRef={REF} />);
+    const card = await found('[data-household-card="alert"]');
+    expect(card.textContent).toContain('The leak sensor under the boiler is wet.');
+    expect(card.textContent).toContain(W.alert.urgent);
+    expect(within(card).getByRole('button', { name: W.alert.acknowledge })).toBeTruthy();
+    fireEvent.click(within(card).getByRole('button', { name: 'Close the valve' }));
+    await found('[data-household-notice="alert-reply-answered"]');
+    expect(box.of('notify.alert.reply').map((s) => s.input)).toEqual([{ ref: REF, action: 'close_valve' }]);
+    await waitFor(() => expect(page().dataset.homeAlertStatus).toBe('answered'));
+    expect(within(page()).queryByRole('button', { name: 'Close the valve' })).toBeNull();
+  });
+
+  it('sends a lost answer again only on Send again, and the Home box takes it once', async () => {
+    const box = homeBox({
+      'notify.alert.open': () => ({ status: 'alert', alert: cellar() }),
+      'notify.alert.reply': (_i, n) => {
+        if (n === 1) throw new Error('session dropped');
+        return { ...ANSWERED, again: true };
+      },
+    });
+    show(<HomeAlertScreen here={hereOf(box.app)} alertRef={REF} />);
+    fireEvent.click(await waitFor(() => screen.getByRole('button', { name: 'Close the valve' })));
+    const lost = await found('[data-household-notice="alert-reply-lost"]');
+    expect(box.of('notify.alert.reply')).toHaveLength(1);
+    fireEvent.click(within(lost).getByRole('button', { name: W.alert.sendAgain }));
+    const done = await found('[data-household-notice="alert-reply-answered"]');
+    expect(done.textContent).toContain('Close the valve');
+    expect(box.of('notify.alert.reply').map((s) => s.input)).toEqual([
+      { ref: REF, action: 'close_valve' },
+      { ref: REF, action: 'close_valve' },
+    ]);
+  });
+
+  it('says why an answer wasn’t taken', async () => {
+    const box = homeBox({
+      'notify.alert.open': () => ({ status: 'alert', alert: cellar() }),
+      'notify.alert.reply': () => REFUSED('already_answered'),
+    });
+    show(<HomeAlertScreen here={hereOf(box.app)} alertRef={REF} />);
+    fireEvent.click(await waitFor(() => screen.getByRole('button', { name: 'Close the valve' })));
+    const refused = await found('[data-household-notice="alert-reply-refused"]');
+    expect(refused.textContent).toBe(W.alert.refused.already_answered);
+    await waitFor(() => expect(box.of('notify.alert.open')).toHaveLength(2));
+  });
+
+  it('offers no answer once it closed by this browser’s clock', async () => {
+    const box = homeBox({
+      'notify.alert.open': () => ({
+        status: 'alert',
+        alert: cellar({ expires: new Date(Date.now() - 1000).toISOString() }),
+      }),
+    });
+    show(<HomeAlertScreen here={hereOf(box.app)} alertRef={REF} />);
+    await found('[data-household-card="alert"]');
+    expect(page().dataset.homeAlertStatus).toBe('expired');
+    expect(within(page()).queryByRole('button')).toBeNull();
+  });
+
+  it('shows nothing for an alert that isn’t theirs here, and never asks for a ref that isn’t one', async () => {
+    const box = homeBox({ 'notify.alert.open': () => ({ status: 'unknown' }) });
+    show(<HomeAlertScreen here={hereOf(box.app)} alertRef={REF} />);
+    await found('[data-household-card="alert-unknown"]');
+    cleanup();
+    const other = homeBox({});
+    show(<HomeAlertScreen here={hereOf(other.app)} alertRef="not-a-ref" />);
+    await found('[data-household-card="alert-unknown"]');
+    expect(other.sent).toEqual([]);
+  });
+
+  it('never asks an older Home box, and sends nothing while the Home box can’t be reached', async () => {
+    const older = homeBox({});
+    show(<HomeAlertScreen here={hereOf(older.app, { version: V29 })} alertRef={REF} />);
+    await found('[data-household-notice="alert-older"]');
+    expect(older.sent).toEqual([]);
+    cleanup();
+    const offline = homeBox({});
+    const qc = makeHomeBoxQueryClient();
+    seedHomeAlert(qc, REF, { status: 'alert', alert: cellar() });
+    show(<HomeAlertScreen here={hereOf(offline.app, { connected: false })} alertRef={REF} />, { qc });
+    await found('[data-household-notice="alert-offline"]');
+    const button = screen.getByRole('button', { name: 'Close the valve' }) as HTMLButtonElement;
+    expect(button.disabled).toBe(true);
+    fireEvent.click(button);
+    await act(async () => {});
+    expect(offline.sent).toEqual([]);
+  });
+
+  it('says acknowledge in Dutch', async () => {
+    const box = homeBox({ 'notify.alert.open': () => ({ status: 'alert', alert: cellar() }) });
+    show(<HomeAlertScreen here={hereOf(box.app)} alertRef={REF} />, { locale: 'nl-NL' });
+    const nl = homeAlertsWords('nl');
+    await waitFor(() => screen.getByRole('button', { name: nl.alert.acknowledge }));
+    expect(page().textContent).toContain(nl.alert.urgent);
+  });
+});
+
+describe('quiet hours on the web', () => {
+  const settings = (quiet: unknown) => ({
+    rules: true,
+    deviceProblems: true,
+    boxProblems: true,
+    urgent: true,
+    link: true,
+    quiet,
+  });
+
+  it('turns on with a window in this browser’s time zone, and off again', async () => {
+    const box = homeBox({ 'notify.settings.set': (input) => settings(input.quiet) });
+    show(
+      <dl>
+        <HomeQuietHoursRows here={hereOf(box.app)} home="Alder Court" quiet={null} />
+      </dl>,
+    );
+    fireEvent.click(await found('[data-home-notify-setting="quiet"]'));
+    await waitFor(() => expect(box.of('notify.settings.set')).toHaveLength(1));
+    const sent = box.of('notify.settings.set')[0]?.input.quiet as {
+      from: string;
+      to: string;
+      timeZone: string;
+    };
+    expect(sent).toMatchObject({ from: '22:00', to: '07:00' });
+    expect(sent.timeZone.length).toBeGreaterThan(0);
+  });
+
+  it('checks the window before it goes, and saves a good one once', async () => {
+    const quiet = { from: '22:30', to: '07:00', timeZone: 'Europe/Amsterdam' };
+    const box = homeBox({ 'notify.settings.set': (input) => settings(input.quiet) });
+    show(
+      <dl>
+        <HomeQuietHoursRows here={hereOf(box.app)} home="Alder Court" quiet={quiet} />
+      </dl>,
+    );
+    const from = await found('[data-home-quiet-from]');
+    fireEvent.change(from, { target: { value: '07:00' } });
+    fireEvent.blur(from);
+    expect((await found('[data-home-quiet-problem]')).textContent).toBe(W.quiet.same);
+    expect(box.sent).toEqual([]);
+    fireEvent.change(from, { target: { value: '23:15' } });
+    fireEvent.blur(from);
+    await waitFor(() => expect(box.of('notify.settings.set')).toHaveLength(1));
+    expect(box.of('notify.settings.set')[0]?.input).toEqual({ quiet: { ...quiet, from: '23:15' } });
+  });
+
+  it('names a time zone the Home box doesn’t know', async () => {
+    const box = homeBox({
+      'notify.settings.set': () => {
+        throw new HomeBoxV2Error({ code: 'invalid_input', paths: ['quiet.timeZone'] });
+      },
+    });
+    show(
+      <dl>
+        <HomeQuietHoursRows here={hereOf(box.app)} home="Alder Court" quiet={null} />
+      </dl>,
+    );
+    fireEvent.click(await found('[data-home-notify-setting="quiet"]'));
+    await waitFor(() =>
+      expect(document.body.textContent).toContain('Alder Court doesn’t know the time zone'),
+    );
+  });
+});
+
+describe('presence inputs on the web', () => {
+  const inputs = INPUTS;
+
+  it('asks yes or no of a new input and sends the answer at the revision seen', async () => {
+    const box = homeBox({
+      'presence.inputs': () => inputs,
+      'presence.inputs.set': () => ({
+        status: 'inputs',
+        revision: 8,
+        sharing: true,
+        inputs: [door, { ...router, consent: 'revoked', since: new Date().toISOString() }],
+      }),
+    });
+    show(<HomePresenceInputsCard here={hereOf(box.app)} />);
+    const pending = await found('[data-household-row="presence-input-pending"]');
+    expect(pending.textContent).toContain(W.inputs.unnamed);
+    fireEvent.click(within(pending).getByRole('button', { name: `Don’t allow ${W.inputs.unnamed}` }));
+    await waitFor(() => expect(box.of('presence.inputs.set')).toHaveLength(1));
+    expect(box.of('presence.inputs.set')[0]?.input).toEqual({
+      revision: 7,
+      ref: INPUT.router,
+      consent: false,
+    });
+    await found('[data-household-row="presence-input-revoked"]');
+    expect(document.body.textContent).not.toContain(INPUT.router);
+  });
+
+  it('says a refusal and reads the inputs again', async () => {
+    const box = homeBox({
+      'presence.inputs': () => inputs,
+      'presence.inputs.set': () => ({ status: 'refused', why: 'stale', revision: 9 }),
+    });
+    show(<HomePresenceInputsCard here={hereOf(box.app)} />);
+    const given = await found('[data-household-row="presence-input-given"]');
+    fireEvent.click(within(given).getByRole('button', { name: 'Stop Side door keypad' }));
+    expect((await found('[data-household-notice="presence-inputs-problem"]')).textContent).toBe(
+      W.inputs.refused.stale,
+    );
+    await waitFor(() => expect(box.of('presence.inputs')).toHaveLength(2));
+  });
+
+  it('can’t allow one without sharing, and shows nothing on an older Home box', async () => {
+    const box = homeBox({ 'presence.inputs': () => ({ ...inputs, sharing: false, inputs: [router] }) });
+    show(<HomePresenceInputsCard here={hereOf(box.app)} />);
+    await found('[data-household-notice="presence-inputs-not-sharing"]');
+    const allow = screen.getByRole('button', { name: `Allow ${W.inputs.unnamed}` }) as HTMLButtonElement;
+    expect(allow.disabled).toBe(true);
+    cleanup();
+    const older = homeBox({});
+    const { container } = show(<HomePresenceInputsCard here={hereOf(older.app, { version: V29 })} />);
+    await act(async () => {});
+    expect(container.querySelector('[data-household-card="presence-inputs"]')).toBeNull();
+    expect(older.sent).toEqual([]);
+  });
+});

@@ -68,6 +68,7 @@ import {
 } from '@whombat/client/home-box-app/react';
 import {
   ArrowLeftRight,
+  Bell,
   Check,
   ChevronRight,
   CircleMinus,
@@ -881,6 +882,21 @@ export function RulePage({ rule, w, banner }: { rule: string; w: Words; banner: 
                     <div className={styles.tfoot}>
                       <span>{rw.page.takesOverFoot}</span>
                     </div>
+                  </section>
+                ) : null}
+                {view.alerts.length ? (
+                  <section className={styles.card} data-home-rule-alerts="">
+                    <CardHead icon={Bell} title={rw.page.alerts} sub={rw.page.alertsSub} />
+                    {view.alerts.map((a, i) => (
+                      <div key={a.at} className={cx(styles.lr, x.hrow, i === 0 && styles.first)}>
+                        <div className={styles.tx}>
+                          <b>{a.title}</b>
+                          <small>{a.line}</small>
+                          <p className={x.hv}>{a.detail}</p>
+                          {a.answers ? <p className={x.hv}>{a.answers}</p> : null}
+                        </div>
+                      </div>
+                    ))}
                   </section>
                 ) : null}
                 {view.sets.length ? (

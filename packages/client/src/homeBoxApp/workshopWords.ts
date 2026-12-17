@@ -80,6 +80,9 @@ export const HOME_WORKSHOP_WORDS = treeCatalogs(
       options: 'Options',
       usedIn: 'Fills: {parts}',
       none: 'Nothing here can be chosen. Templates take a whole automation of steps.',
+      answersLeftOut:
+        'A template leaves out what waits for an answer to an alert. An automation made from it gets its own.',
+      onlyAnswers: 'This automation starts only on answers to its alerts, which a template can’t hold.',
       save: 'Save template',
       saved: 'Template saved. You’ll find it under Templates on Automations.',
       undone: 'Undone: the template is as it was.',
@@ -211,6 +214,14 @@ export const HOME_WORKSHOP_WORDS = treeCatalogs(
       wait: 'Wait {time}',
       mode: 'Switch home to {mode}',
       notify: 'Send “{title}”',
+      alert: {
+        open: 'Open the alert “{title}”',
+        update: 'Update the alert “{title}”',
+        resolved: 'Resolve the alert “{title}”',
+      },
+      anAnswer: 'Someone answers an alert',
+      acknowledges: 'Someone acknowledges “{title}”',
+      answers: 'Someone answers “{answer}” to “{title}”',
       aValue: 'a value',
       aScene: 'a scene',
       seconds: '{count} s',
@@ -285,7 +296,7 @@ export const HOME_WORKSHOP_WORDS = treeCatalogs(
       people: 'To chosen people',
       urgent: 'Urgent',
       status: {
-        sent: { one: 'reached 1 phone', other: 'reached {count} phones' },
+        sent: { one: 'sent to 1 phone', other: 'sent to {count} phones' },
         pending: 'waiting to be sent',
         link_off: 'not sent: the Home box’s own Link is off',
         no_devices: 'not sent: no phones to send it to',
@@ -397,6 +408,10 @@ export const HOME_WORKSHOP_WORDS = treeCatalogs(
       options: 'Opties',
       usedIn: 'Vult: {parts}',
       none: 'Hier valt niets te kiezen. Een sjabloon neemt een hele automatisering met stappen.',
+      answersLeftOut:
+        'Een sjabloon laat weg wat op een antwoord op een melding wacht. Een automatisering die je ermee maakt krijgt die zelf.',
+      onlyAnswers:
+        'Deze automatisering start alleen op antwoorden op zijn meldingen, en die kan een sjabloon niet bevatten.',
       save: 'Sjabloon opslaan',
       saved: 'Sjabloon opgeslagen. Je vindt het bij Sjablonen onder Automatiseringen.',
       undone: 'Ongedaan gemaakt: het sjabloon is zoals het was.',
@@ -528,6 +543,14 @@ export const HOME_WORKSHOP_WORDS = treeCatalogs(
       wait: '{time} wachten',
       mode: 'Home op {mode} zetten',
       notify: '“{title}” sturen',
+      alert: {
+        open: 'Melding “{title}” openen',
+        update: 'Melding “{title}” bijwerken',
+        resolved: 'Melding “{title}” afsluiten',
+      },
+      anAnswer: 'Iemand beantwoordt een melding',
+      acknowledges: 'Iemand bevestigt “{title}”',
+      answers: 'Iemand antwoordt “{answer}” op “{title}”',
       aValue: 'een waarde',
       aScene: 'een scène',
       seconds: '{count} s',
@@ -602,7 +625,7 @@ export const HOME_WORKSHOP_WORDS = treeCatalogs(
       people: 'Aan gekozen mensen',
       urgent: 'Dringend',
       status: {
-        sent: { one: 'bereikte 1 telefoon', other: 'bereikte {count} telefoons' },
+        sent: { one: 'naar 1 telefoon verstuurd', other: 'naar {count} telefoons verstuurd' },
         pending: 'wacht om verstuurd te worden',
         link_off: 'niet verstuurd: de eigen Link van de Home-box staat uit',
         no_devices: 'niet verstuurd: geen telefoons om het naar te sturen',

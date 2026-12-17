@@ -294,6 +294,7 @@ export type RootStackParamList = DashParams & {
    */
   HomeBox: { box: string; tab?: string; back?: string; page?: string };
   HomeBoxSettings: { box: string; back?: string };
+  HomeAlert: { box: string; ref: string }; // an incident alert, opened by its push's ref
   HomeBoxPeople: { box: string; back?: string };
   /** The owner's Control handover (docs/design-handoff/home-handover/): a rehearsal only the demo world has. */
   HomeBoxHandover: { box: string; back?: string };
@@ -664,6 +665,7 @@ export const LINKING_SCREENS = {
   // A Home box of the person's, its settings and People (the web's `/homebox/<key>`), and joining one by an invite.
   HomeBox: 'homebox/:box',
   HomeBoxSettings: 'homebox/:box/settings',
+  HomeAlert: 'homebox/:box/alerts/:ref',
   HomeBoxPeople: 'homebox/:box/people',
   HomeBoxHandover: 'homebox/:box/handover',
   HomeBoxAssistance: 'homebox/:box/help',

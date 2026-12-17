@@ -1,0 +1,366 @@
+/**
+ * Incident alerts on the phone (Home API 2.30), light and dark, English and Dutch, against a stand-in Home box with an
+ * invented home's answers: an alert opened by its ref shows what it said and its answers; one press sends one answer
+ * and a lost one goes again only on Send again, as the same answer; an older Home box is never asked and nothing is
+ * sent while the Home box can't be reached. Presence inputs ask yes or no and can't be allowed without sharing. Quiet
+ * hours turn on with a window in this phone's time zone. A tap is handed only to the Home box it came from.
+ */
+import { QueryClientProvider } from '@tanstack/react-query';
+import { type HomeAppApi, homeAlertsWords, type OpenedAlert } from '@whombat/client/home-box-app';
+import { makeHomeBoxQueryClient, seedHomeAlert } from '@whombat/client/home-box-app/react';
+import type { ReactNode } from 'react';
+import { act } from 'react-test-renderer';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { memoryStore, STORAGE_KEYS } from '../lib/kv';
+import { renderOnPhone } from '../test/render';
+import { ThemeProvider, useTheme } from '../theme/theme';
+import { HomeAlertPage } from './AlertPage';
+import { type HomeBoxHere, HomeBoxHereContext } from './here';
+import { HomeNotifyPart } from './NotifyPart';
+import { holdHomePhoneTap, homePushRoute, takeHomePhoneTap } from './notify';
+import { HomePresenceInputsPart } from './PresenceInputsPart';
+
+vi.mock('../ui/haptics', () => ({ haptic: vi.fn() }));
+vi.mock('@react-navigation/native', () => ({ useIsFocused: () => true }));
+vi.mock('../ui/BrandMark', () => ({ BrandMark: () => null }));
+vi.mock('../ui/WhombatLogo', () => ({ WhombatLogo: () => null }));
+vi.mock('../ui/screenBottom', () => ({ useBottomRoom: () => 0 }));
+vi.mock('../ui/places', () => ({ PlacesButton: () => null }));
+vi.mock('../ui/place', () => ({ PlaceState: () => null }));
+vi.mock('expo-document-picker', () => ({ getDocumentAsync: vi.fn() }));
+vi.mock('../managed/expoFiles', () => ({ expoFileApi: {} }));
+vi.mock('../all/host', () => ({ useAllSnapshots: () => [], useAllWhombats: () => null }));
+vi.mock('../navigation/hooks', () => ({
+  useAppNavigation: () => ({ navigate: vi.fn(), goBack: vi.fn(), push: vi.fn(), canGoBack: () => true }),
+}));
+vi.mock('../i18n', () => ({
+  useI18n: () => ({ rawLocale: locale.current }),
+  useMobileT: () => ({ t: (key: string) => key }),
+}));
+vi.mock('../managed/ui', async () => {
+  const { createElement } = await import('react');
+  const { Text, View } = await import('react-native');
+  return {
+    Card: ({ label, children }: { label?: string; children: ReactNode }) =>
+      createElement(View, null, label ? createElement(Text, null, label) : null, children),
+    ErrorLine: ({ text }: { text?: string | null }) => (text ? createElement(Text, null, text) : null),
+  };
+});
+// The page's frame (title, Back, scrolling) is Settings' own; here it only holds the page.
+vi.mock('../settings/SettingsPages', async () => {
+  const { createElement } = await import('react');
+  const { Text, View } = await import('react-native');
+  return {
+    SettingsPage: ({ title, children }: { title: string; children: ReactNode }) =>
+      createElement(View, null, createElement(Text, { testID: 'page-title' }, title), children),
+  };
+});
+
+const locale = vi.hoisted(() => ({ current: 'en' }));
+const W = homeAlertsWords('en');
+const NW = homeAlertsWords('nl');
+type Drawn = Awaited<ReturnType<typeof renderOnPhone>>;
+type Theme = 'light' | 'dark';
+type Version = NonNullable<HomeBoxHere['version']>;
+
+/** An invented home's alert about its greenhouse, and the inputs bound to one of its people. */
+const REF = 'Z3JlZW5ob3VzZS1yZXYwMQ';
+const INCIDENT = 'aW5jaWRlbnQtZ3JlZW5ob3VzZS0wMDAwMDAwMDAwMA';
+const INPUT = { gate: 'pi_Z2FyZGVuLWdhdGUta2V5cGFk', tag: 'pi_YmlrZS1zaGVkLXRhZy1hYmM' } as const;
+const greenhouse = (over: Partial<OpenedAlert> = {}): OpenedAlert => ({
+  incident: INCIDENT,
+  revision: 2,
+  state: 'open',
+  title: 'The greenhouse is too cold',
+  says: 'It reads 3 °C and is still falling.',
+  urgency: 'urgent',
+  actions: [
+    { id: 'acknowledge', label: 'Acknowledge' },
+    { id: 'heater_on', label: 'Turn the heater on' },
+  ],
+  answered: false,
+  expires: new Date(Date.now() + 20 * 60_000).toISOString(),
+  late: false,
+  ...over,
+});
+const ANSWERED = { status: 'answered', incident: INCIDENT, revision: 2, action: 'heater_on', again: false };
+const gate = {
+  ref: INPUT.gate,
+  kind: 'webhook',
+  via: 'geofence',
+  name: 'Garden gate keypad',
+  freshSeconds: 600,
+  consent: 'given',
+  since: new Date(Date.now() - 3_600_000).toISOString(),
+  counts: true,
+} as const;
+const tag = {
+  ...gate,
+  ref: INPUT.tag,
+  kind: 'mqtt',
+  via: 'wifi',
+  name: null,
+  consent: 'pending',
+  since: null,
+  counts: false,
+} as const;
+
+type Answer = (input: Record<string, unknown>, n: number) => unknown;
+
+function homeBox(answers: Partial<Record<string, Answer>>) {
+  const sent: { call: string; input: Record<string, unknown> }[] = [];
+  const app: HomeAppApi = {
+    call: (async (call: string, input: Record<string, unknown>) => {
+      sent.push({ call, input });
+      const answer = answers[call];
+      if (!answer) throw new Error(`unexpected ${call}`);
+      return answer(input, sent.filter((s) => s.call === call).length);
+    }) as HomeAppApi['call'],
+  };
+  return { app, sent, of: (call: string) => sent.filter((s) => s.call === call) };
+}
+
+function hereOf(app: HomeAppApi, { minor = 30, connected = true } = {}): HomeBoxHere {
+  const version = { major: 2, minor } as Version;
+  return {
+    box: 'box-a',
+    name: 'Birch Row',
+    role: 'member',
+    version,
+    app,
+    notify: null,
+    state: connected
+      ? { phase: 'open', route: 'home_network', api: version, you: null, reach: null }
+      : { phase: 'closed', why: 'unreachable', since: new Date().toISOString(), retryAt: null },
+  } as unknown as HomeBoxHere;
+}
+
+const drawnIn: { dark: boolean | null } = { dark: null };
+function ThemeProbe() {
+  drawnIn.dark = useTheme().dark;
+  return null;
+}
+
+async function draw(theme: Theme, page: ReactNode, here: HomeBoxHere, qc = makeHomeBoxQueryClient()) {
+  drawnIn.dark = null;
+  const screen = await renderOnPhone(
+    <ThemeProvider store={memoryStore({ [STORAGE_KEYS.theme]: theme })}>
+      <ThemeProbe />
+      <HomeBoxHereContext.Provider value={here}>
+        <QueryClientProvider client={qc}>{page}</QueryClientProvider>
+      </HomeBoxHereContext.Provider>
+    </ThemeProvider>,
+  );
+  await until(screen, () => drawnIn.dark === (theme === 'dark'));
+  return screen;
+}
+
+async function until(screen: Drawn, check: () => boolean, ms = 4000) {
+  for (let waited = 0; waited < ms && !check(); waited += 25) {
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    });
+    await screen.settle();
+  }
+  if (!check()) throw new Error(`still waiting: ${screen.texts().join(' | ')}`);
+}
+
+const ids = (screen: Drawn) =>
+  ['View', 'Pressable', 'Text', 'Switch'].flatMap((type) =>
+    screen.all(type).map((n) => String(n.props.testID ?? '')),
+  );
+const hasId = (screen: Drawn, id: string) => ids(screen).includes(id);
+const button = (screen: Drawn, label: string) =>
+  screen.all('Pressable').find((n) => n.props.accessibilityLabel === label);
+
+async function press(screen: Drawn, label: string) {
+  const node = button(screen, label);
+  if (!node || node.props.disabled) throw new Error(`no button ${label}`);
+  await act(async () => {
+    node.props.onPress?.({});
+  });
+  await screen.settle();
+}
+
+beforeEach(() => {
+  locale.current = 'en';
+});
+
+describe.each<Theme>(['light', 'dark'])('an alert on the phone, %s', (theme) => {
+  it('shows what it said and sends one answer per press', async () => {
+    const box = homeBox({
+      'notify.alert.open': (_i, n) =>
+        n === 1
+          ? { status: 'alert', alert: greenhouse() }
+          : { status: 'alert', alert: greenhouse({ actions: [], answered: true }) },
+      'notify.alert.reply': () => ANSWERED,
+    });
+    const here = hereOf(box.app);
+    const screen = await draw(theme, <HomeAlertPage alertRef={REF} />, here);
+    try {
+      await until(screen, () => hasId(screen, 'home-alert-open'));
+      const text = screen.texts().join(' | ');
+      expect(text).toContain('It reads 3 °C and is still falling.');
+      expect(text).toContain(W.alert.urgent);
+      expect(button(screen, W.alert.acknowledge)).toBeTruthy();
+      await press(screen, 'Turn the heater on');
+      await until(screen, () => hasId(screen, 'home-alert-answered'));
+      expect(box.of('notify.alert.reply').map((s) => s.input)).toEqual([{ ref: REF, action: 'heater_on' }]);
+      expect(button(screen, 'Turn the heater on')).toBeUndefined();
+    } finally {
+      await screen.unmount();
+    }
+  });
+
+  it('sends a lost answer again only on Send again, as the same answer', async () => {
+    const box = homeBox({
+      'notify.alert.open': () => ({ status: 'alert', alert: greenhouse() }),
+      'notify.alert.reply': (_i, n) => {
+        if (n === 1) throw new Error('session dropped');
+        return { ...ANSWERED, again: true };
+      },
+    });
+    const screen = await draw(theme, <HomeAlertPage alertRef={REF} />, hereOf(box.app));
+    try {
+      await until(screen, () => !!button(screen, 'Turn the heater on'));
+      await press(screen, 'Turn the heater on');
+      await until(screen, () => hasId(screen, 'home-alert-reply-lost'));
+      expect(box.of('notify.alert.reply')).toHaveLength(1);
+      await press(screen, W.alert.sendAgain);
+      await until(screen, () => hasId(screen, 'home-alert-reply-answered'));
+      expect(box.of('notify.alert.reply').map((s) => s.input)).toEqual([
+        { ref: REF, action: 'heater_on' },
+        { ref: REF, action: 'heater_on' },
+      ]);
+    } finally {
+      await screen.unmount();
+    }
+  });
+});
+
+describe('when an alert can’t be answered', () => {
+  it('never asks an older Home box', async () => {
+    const box = homeBox({});
+    const screen = await draw('light', <HomeAlertPage alertRef={REF} />, hereOf(box.app, { minor: 29 }));
+    try {
+      await until(screen, () => hasId(screen, 'home-alert-older'));
+      expect(box.sent).toEqual([]);
+    } finally {
+      await screen.unmount();
+    }
+  });
+
+  it('sends nothing while the Home box can’t be reached', async () => {
+    const box = homeBox({});
+    const qc = makeHomeBoxQueryClient();
+    seedHomeAlert(qc, REF, { status: 'alert', alert: greenhouse() });
+    const screen = await draw(
+      'dark',
+      <HomeAlertPage alertRef={REF} />,
+      hereOf(box.app, { connected: false }),
+      qc,
+    );
+    try {
+      await until(screen, () => hasId(screen, 'home-alert-offline'));
+      expect(button(screen, 'Turn the heater on')?.props.disabled).toBe(true);
+      expect(box.sent).toEqual([]);
+    } finally {
+      await screen.unmount();
+    }
+  });
+
+  it('says acknowledge in Dutch', async () => {
+    locale.current = 'nl';
+    const box = homeBox({ 'notify.alert.open': () => ({ status: 'alert', alert: greenhouse() }) });
+    const screen = await draw('dark', <HomeAlertPage alertRef={REF} />, hereOf(box.app));
+    try {
+      await until(screen, () => !!button(screen, NW.alert.acknowledge));
+      expect(screen.texts().join(' | ')).toContain(NW.alert.urgent);
+    } finally {
+      await screen.unmount();
+    }
+  });
+});
+
+describe('presence inputs on the phone', () => {
+  it('asks yes or no of a new input and sends the answer at the revision seen', async () => {
+    const box = homeBox({
+      'presence.inputs': () => ({ revision: 4, sharing: true, inputs: [gate, tag] }),
+      'presence.inputs.set': () => ({
+        status: 'inputs',
+        revision: 5,
+        sharing: true,
+        inputs: [gate, { ...tag, consent: 'given', since: new Date().toISOString(), counts: true }],
+      }),
+    });
+    const here = hereOf(box.app);
+    const screen = await draw('light', <HomePresenceInputsPart here={here} />, here);
+    try {
+      await until(screen, () => hasId(screen, 'homebox-presence-input-pending'));
+      await press(screen, `Allow ${W.inputs.unnamed}`);
+      await until(screen, () => !hasId(screen, 'homebox-presence-input-pending'));
+      expect(box.of('presence.inputs.set').map((s) => s.input)).toEqual([
+        { revision: 4, ref: INPUT.tag, consent: true },
+      ]);
+      expect(screen.texts().join(' | ')).not.toContain(INPUT.tag);
+    } finally {
+      await screen.unmount();
+    }
+  });
+
+  it('can’t allow one without sharing', async () => {
+    const box = homeBox({ 'presence.inputs': () => ({ revision: 4, sharing: false, inputs: [tag] }) });
+    const here = hereOf(box.app);
+    const screen = await draw('dark', <HomePresenceInputsPart here={here} />, here);
+    try {
+      await until(screen, () => hasId(screen, 'homebox-presence-inputs-not-sharing'));
+      expect(button(screen, `Allow ${W.inputs.unnamed}`)?.props.disabled).toBe(true);
+    } finally {
+      await screen.unmount();
+    }
+  });
+});
+
+describe('quiet hours on the phone', () => {
+  it('turn on with a window in this phone’s time zone', async () => {
+    const settings = {
+      rules: true,
+      deviceProblems: true,
+      boxProblems: true,
+      urgent: true,
+      link: true,
+      quiet: null,
+    };
+    const box = homeBox({
+      'notify.devices': () => ({ devices: [], link: true }),
+      'notify.settings': () => settings,
+      'notify.settings.set': (input) => ({ ...settings, quiet: input.quiet }),
+    });
+    const here = hereOf(box.app);
+    const screen = await draw('light', <HomeNotifyPart here={here} />, here);
+    try {
+      await until(screen, () => hasId(screen, 'homebox-notify-quiet'));
+      const toggle = screen.all('Switch').find((n) => n.props.testID === 'homebox-notify-quiet');
+      await act(async () => {
+        toggle?.props.onValueChange?.(true);
+      });
+      await until(screen, () => box.of('notify.settings.set').length === 1);
+      expect(box.of('notify.settings.set')[0]?.input.quiet).toMatchObject({ from: '22:00', to: '07:00' });
+    } finally {
+      await screen.unmount();
+    }
+  });
+});
+
+describe('a tapped notification on the phone', () => {
+  it('is handed with its ref only to the Home box it came from, and opens the alert’s page', () => {
+    holdHomePhoneTap({ box: 'box-a', kind: 'run', ref: REF });
+    expect(takeHomePhoneTap('box-b')).toBeNull();
+    expect(takeHomePhoneTap('box-a')).toEqual({ kind: 'run', ref: REF });
+    expect(takeHomePhoneTap('box-a')).toBeNull();
+    expect(homePushRoute('box-a', { to: 'alert', ref: REF })).toEqual({
+      name: 'HomeAlert',
+      params: { box: 'box-a', ref: REF },
+    });
+  });
+});

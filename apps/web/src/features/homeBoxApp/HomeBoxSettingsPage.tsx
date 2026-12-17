@@ -64,6 +64,7 @@ import { HomeBackupsRow } from './HomeBackupsRow';
 import { HomeMigrateSettingsRows } from './HomeMigrateParts';
 import { HomeNotifySection } from './HomeNotifyParts';
 import s from './HomePeoplePage.module.css';
+import { HomePresenceInputsCard, homePresenceInputsShown } from './HomePresenceInputs';
 import { canRenameHome, HomeRenameButton } from './HomeRename';
 import { HomeVoiceCard, homeVoiceShown } from './HomeVoice';
 import { PendingCode, useOwnLinkSwitch } from './OwnLinkParts';
@@ -110,6 +111,8 @@ function Settings({ here }: { here: HomeBoxHere }) {
         {household ? <HouseholdSettings here={here} /> : null}
         {/* A person's own phone battery sharing, from 2.27: started on the phone, shown and stopped here too. */}
         {household && homeAppSensorsShown(here) ? <HomeAppSensorsCard here={here} /> : null}
+        {/* The person's own yes or no to the presence inputs bound to them, from 2.30. */}
+        {household && homePresenceInputsShown(here) ? <HomePresenceInputsCard here={here} /> : null}
         <section className={hb.card} aria-labelledby={titleId} data-home-box-about="">
           <div className={hb.head}>
             <span className={hb.tile} aria-hidden="true">

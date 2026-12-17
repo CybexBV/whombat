@@ -6,7 +6,8 @@
  *
  * A Home box's push carries only a kind and an opaque ref, and Home API 2.8 has no call that maps the ref back, so a
  * tap opens by its kind: an automation's message the automation that ran last, a device problem the device when it is
- * the only one that needs a look, a problem with the box its Settings.
+ * the only one that needs a look, a problem with the box its Settings. From 2.30 an automation's tap is first opened
+ * as an incident alert by its ref (`incidentAlerts.ts`).
  */
 import {
   HOME_NOTIFY_MINOR,
@@ -81,6 +82,8 @@ export const HOME_PUSH_KINDS = {
 
 /** Where a tapped message from a Home box opens. */
 export type HomePushPlace =
+  /** An incident alert for this person on this device, by its push's ref (2.30, `incidentAlerts.ts`). */
+  | { to: 'alert'; ref: string }
   | { to: 'rule'; rule: string }
   | { to: 'automations' }
   | { to: 'device'; device: string }
@@ -140,6 +143,8 @@ export async function resolveHomePush(
 /** The place as the rest of a Home box's web address (`homeBoxPath(box, rest)`). */
 export function homePushRest(place: HomePushPlace): string {
   switch (place.to) {
+    case 'alert':
+      return `/alerts/${encodeURIComponent(place.ref)}`;
     case 'rule':
       return `/automations/${encodeURIComponent(place.rule)}`;
     case 'automations':

@@ -18,6 +18,7 @@ import {
   useHomeTemplateUse,
   useHomeWorkshopTemplates,
 } from './workshopReact';
+import { homeWorkshopWords } from './workshopWords';
 
 afterEach(() => {
   cleanup();
@@ -340,10 +341,11 @@ describe('an automation’s checks', () => {
       },
     );
     await waitFor(() => expect(deliveries.result.current.view).not.toBeNull());
+    const status = homeWorkshopWords('en').deliveries.status;
     expect(deliveries.result.current.view?.messages[0]?.recipients.map((r) => r.text)).toEqual([
-      'reached 2 phones at 08:41',
-      'not sent: they turned these off',
-      'not sent: no phones to send it to',
+      `${status.sent(2)} at 08:41`,
+      status.muted,
+      status.no_devices,
     ]);
     const skipped = renderHook(() => useHomeRuleSkipped(t.app, rule, body, true, context), {
       wrapper: t.wrapper,

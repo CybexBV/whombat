@@ -9,6 +9,7 @@ import { formatLocaleList, formatLocaleOf } from '@whombat/core/i18n';
 import {
   type DryRun,
   HOME_RULES_WORKSHOP_MINOR,
+  INCIDENT_ACKNOWLEDGE,
   type InstanceProblem,
   instantiateTemplate,
   Name,
@@ -62,6 +63,8 @@ export interface HomeWorkshopContext {
   names?: HomeRuleNames;
   /** The values, scenes and people a person may pick; null until they are read. */
   choices?: HomeEditorChoices | null;
+  /** The rule these parts are of, to name its alerts and their answers (2.30); absent where none is known. */
+  body?: RuleBody | null;
 }
 
 /* Who sees it ---------------------------------------------------------------------------------------------------- */
@@ -251,7 +254,31 @@ export function homeWorkshopWhenText(when: RuleWhen, c: HomeWorkshopContext = {}
       return fillWords(w.toMode, { mode: modeText(when.to, c) });
     case 'presence':
       return fillWords(when.change === 'arrives' ? w.arrives : w.leaves, { who: whoText(when.who, c) });
+    case 'alert_answer': {
+      // The alert by its message's title and the answer by its label, never by their keys.
+      const alert = c.body ? alertNames(c.body).get(when.incident) : undefined;
+      if (!alert) return w.anAnswer;
+      if (when.action === INCIDENT_ACKNOWLEDGE) return fillWords(w.acknowledges, { title: alert.title });
+      const answer = alert.answers.get(when.action);
+      return answer ? fillWords(w.answers, { answer, title: alert.title }) : w.anAnswer;
+    }
   }
+}
+
+/** A rule's alerts by key: the title of each one's first message and its answers' labels. */
+function alertNames(body: RuleBody): Map<string, { title: string; answers: Map<string, string> }> {
+  const out = new Map<string, { title: string; answers: Map<string, string> }>();
+  if (body.kind !== 'steps') return out;
+  for (const step of [...body.do, ...(body.until?.do ?? [])]) {
+    if (step.do !== 'notify' || !step.incident) continue;
+    let alert = out.get(step.incident.key);
+    if (!alert) {
+      alert = { title: step.title, answers: new Map() };
+      out.set(step.incident.key, alert);
+    }
+    for (const a of step.incident.actions) if (!alert.answers.has(a.id)) alert.answers.set(a.id, a.label);
+  }
+  return out;
 }
 
 /** A condition in a few words: “The sun is down”, “Between 22:00 and 06:30”. */
@@ -301,7 +328,8 @@ export function homeWorkshopDoText(step: RuleDo, c: HomeWorkshopContext = {}): s
     case 'mode':
       return fillWords(w.mode, { mode: modeText(step.to, c) });
     case 'notify':
-      return fillWords(w.notify, { title: step.title });
+      if (!step.incident) return fillWords(w.notify, { title: step.title });
+      return fillWords(w.alert[step.incident.change], { title: step.title });
   }
 }
 
@@ -382,7 +410,11 @@ function fieldsOf(part: TemplatePart, element: Element): TemplateField[] {
       case 'mode':
         return ['mode'];
       case 'notify':
-        return ['recipients', 'title', 'says'];
+        // An alert narrowed to roles goes to everyone of them: a choice of people would make it a rule nobody can
+        // keep, so its recipients stay as they are.
+        return (element.incident as { roles?: unknown } | undefined)?.roles
+          ? ['title', 'says']
+          : ['recipients', 'title', 'says'];
       default:
         return [];
     }
@@ -493,6 +525,21 @@ function elementText(part: TemplatePart, element: Element, c: HomeWorkshopContex
   if (part === 'do' || part === 'until_do') return homeWorkshopDoText(element as RuleDo, c);
   if (part === 'onlyIf') return homeWorkshopIfText(element as RuleIf, c);
   return homeWorkshopWhenText(element as RuleWhen, c);
+}
+
+/**
+ * The body a template of this rule takes (2.30): its starts on answers to its alerts left out, since a template holds
+ * none and the rule made from it gets its own, and an undo that starts on one left out with its steps, which would
+ * never run otherwise. Null when nothing else starts it. `leftOut` says whether anything was, so the maker can say so.
+ */
+export function homeWorkshopTemplateBody(
+  body: HomeStepsBody,
+): { body: HomeStepsBody; leftOut: boolean } | null {
+  const when = body.when.filter((w) => w.on !== 'alert_answer');
+  if (!when.length) return null;
+  const until = body.until && body.until.when.on === 'alert_answer' ? null : body.until;
+  const leftOut = when.length !== body.when.length || until !== body.until;
+  return leftOut ? { body: { ...body, when, until }, leftOut } : { body, leftOut };
 }
 
 /** Every field of an automation a template may let people choose, part by part. */
@@ -1106,7 +1153,9 @@ export function homeWorkshopDryRunView(
     sent: d.nothingSent,
     triggers: dry.triggers.map((t, i) => ({
       key: `t${i}`,
-      text: t.when ? homeWorkshopWhenText(t.when, c) : fillWords(w.parts.when, { n: String(i + 1) }),
+      text: t.when
+        ? homeWorkshopWhenText(t.when, { ...c, body: c.body ?? body })
+        : fillWords(w.parts.when, { n: String(i + 1) }),
       when: t.permitted
         ? t.next
           ? fillWords(d.next, { time: momentText(t.next, c) })
@@ -1248,6 +1297,8 @@ export function homeWorkshopSkipView(
     time: homeRunTime(skip.at, c),
     part: skip.part === 'do' ? w.start : w.stop,
     text,
-    by: skip.because ? fillWords(w.by, { what: homeWorkshopWhenText(skip.because, c) }) : null,
+    by: skip.because
+      ? fillWords(w.by, { what: homeWorkshopWhenText(skip.because, { ...c, body: c.body ?? body }) })
+      : null,
   };
 }

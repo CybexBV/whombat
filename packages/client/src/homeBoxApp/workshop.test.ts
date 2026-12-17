@@ -4,7 +4,13 @@ import {
   type TemplateParam,
   templateSlotProblems,
 } from '@whombat/home-api/v2';
-import { LANDING_BODY, MOTION_TEMPLATE, WORKSHOP_EXAMPLES } from '@whombat/home-api/v2/examples';
+import {
+  CELLAR_BODY,
+  FREEZER_BODY,
+  LANDING_BODY,
+  MOTION_TEMPLATE,
+  WORKSHOP_EXAMPLES,
+} from '@whombat/home-api/v2/examples';
 import { describe, expect, it } from 'vitest';
 import { homeEditorChoices } from '../homeBox/ruleForm';
 import {
@@ -22,8 +28,11 @@ import {
   homeWorkshopSkipView,
   homeWorkshopSlots,
   homeWorkshopTargets,
+  homeWorkshopTemplateBody,
   homeWorkshopTemplateProblems,
+  homeWorkshopWhenText,
 } from './workshop';
+import { homeWorkshopWords } from './workshopWords';
 
 const body = JSON.parse(JSON.stringify(LANDING_BODY)) as HomeStepsBody;
 const template = JSON.parse(JSON.stringify(MOTION_TEMPLATE)) as HomeWorkshopTemplate & {
@@ -165,6 +174,51 @@ describe('making a template from an automation', () => {
     ]);
     const again = homeWorkshopParams(template.body, drafts);
     expect(again.ok && again.params).toEqual(template.params);
+  });
+});
+
+describe('a template of an automation with alerts (2.30)', () => {
+  const steps = (b: unknown) => JSON.parse(JSON.stringify(b)) as HomeStepsBody;
+
+  it('leaves out starts on its answers, with a note, and refuses a rule only an answer starts', () => {
+    const cellar = steps(CELLAR_BODY);
+    const made = homeWorkshopTemplateBody(cellar);
+    expect(made?.leftOut).toBe(true);
+    expect(made?.body.until).toBeNull();
+    expect(made?.body.do).toEqual(cellar.do);
+    const freezer = steps(FREEZER_BODY);
+    expect(homeWorkshopTemplateBody(freezer)).toEqual({ body: freezer, leftOut: false });
+    expect(homeWorkshopTemplateBody(body)).toEqual({ body, leftOut: false });
+    const onlyAnswers = { ...cellar, when: [cellar.until?.when] } as HomeStepsBody;
+    expect(homeWorkshopTemplateBody(onlyAnswers)).toBeNull();
+    const both = { ...cellar, when: [...cellar.when, ...(cellar.until ? [cellar.until.when] : [])] };
+    expect(homeWorkshopTemplateBody(both)?.body.when).toEqual(cellar.when);
+  });
+
+  it('never offers the people of an alert narrowed to roles, and says each step and start in plain words', () => {
+    const freezer = steps(FREEZER_BODY);
+    const keys = homeWorkshopSlots(freezer, { choices }).map((s) => s.key);
+    expect(keys).toContain('do.0.title');
+    expect(keys).not.toContain('do.0.recipients');
+    expect(keys).not.toContain('until_do.0.recipients');
+    const cellar = steps(CELLAR_BODY);
+    const slots = homeWorkshopSlots(cellar, { choices });
+    expect(slots.map((s) => s.key)).toContain('do.0.recipients');
+    expect(slots.find((s) => s.key === 'do.0.title')?.element).toContain('Water in the cellar');
+    const answer = cellar.until?.when;
+    if (!answer) throw new Error('no undo');
+    const named = homeWorkshopWhenText(answer, { body: cellar as RuleBody });
+    expect(named).toContain('Close the valve');
+    expect(named).toContain('Water in the cellar');
+    const seen = homeWorkshopWhenText({ ...answer, action: 'acknowledge' } as never, {
+      body: cellar as RuleBody,
+    });
+    expect(seen).toContain('Water in the cellar');
+    expect(seen).not.toBe(named);
+    expect(homeWorkshopWhenText(answer)).toBe(homeWorkshopWords('en').describe.anAnswer);
+    expect(homeWorkshopWhenText(answer, { body: cellar as RuleBody, locale: 'nl' })).toContain(
+      'Close the valve',
+    );
   });
 });
 

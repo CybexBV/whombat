@@ -3,11 +3,13 @@ import { pushFromCode } from '@whombat/client/managed';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   forgetHomeWebPushes,
+  holdHomePushTap,
   homeNotificationCounts,
   homePushCodes,
   homePushTapOf,
   readHomePushes,
   syncHomePushCodes,
+  takeHomePushTap,
 } from './homeNotify';
 
 function memory(initial: Record<string, string> = {}) {
@@ -35,10 +37,18 @@ describe('browser messages from a Home box', () => {
     expect(homePushTapOf(`?push=run&ref=${REF}&from=${from}`, storage)).toEqual({
       box: 'box-a',
       kind: 'run',
+      ref: REF,
     });
     const whombat = pushFromCode(ENDPOINT, 'dev_whombat');
     expect(homePushTapOf(`?push=message&ref=${REF}&from=${whombat}`, storage)).toBeNull();
     expect(homePushTapOf(`?push=run&ref=${REF}`, storage)).toBeNull();
+  });
+
+  it('hands a tap with its ref only to the Home box it came from, once', () => {
+    holdHomePushTap({ box: 'box-a', kind: 'run', ref: REF });
+    expect(takeHomePushTap('box-b')).toBeNull();
+    expect(takeHomePushTap('box-a')).toEqual({ kind: 'run', ref: REF });
+    expect(takeHomePushTap('box-a')).toBeNull();
   });
 
   it('tells the service worker which codes are homes’, and that there are none once it forgets them', async () => {

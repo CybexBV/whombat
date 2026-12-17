@@ -39,7 +39,7 @@ import type { RootStackParamList } from '../../navigation/routes';
 import { Text } from '../../theme/Text';
 import { useTheme } from '../../theme/theme';
 import { BackBar, Screen } from '../../ui/headers';
-import { ArrowRightLeft, ChevronRight, Clock, Settings, SlidersVertical } from '../../ui/icons';
+import { ArrowRightLeft, Bell, ChevronRight, Clock, Settings, SlidersVertical } from '../../ui/icons';
 import { ThemedRefreshControl } from '../../ui/primitives';
 import { useBottomRoom } from '../../ui/screenBottom';
 import { Touchable } from '../../ui/Touchable';
@@ -556,6 +556,41 @@ function RulePage({
             </View>
           ))}
           <Foot text={w.page.takesOverFoot} />
+        </HomeCard>
+      ) : null}
+
+      {view.alerts.length ? (
+        <HomeCard>
+          <HomeCardHead icon={Bell} title={w.page.alerts} sub={w.page.alertsSub} />
+          {view.alerts.map((a, i) => (
+            <View
+              key={a.at}
+              accessible
+              accessibilityLabel={[a.title, a.line, a.detail, a.answers].filter(Boolean).join(', ')}
+              style={{
+                paddingVertical: 10,
+                paddingHorizontal: 16,
+                borderTopWidth: i === 0 ? 0 : 1,
+                borderTopColor: theme.colors.line,
+                gap: 1,
+              }}
+            >
+              <Text size={14.5} weight={600}>
+                {a.title}
+              </Text>
+              <Text size={13} color={theme.colors.mut}>
+                {a.line}
+              </Text>
+              <Text size={13.5} lh={1.5} color={theme.colors.ink2} style={{ marginTop: 4 }}>
+                {a.detail}
+              </Text>
+              {a.answers ? (
+                <Text size={13.5} lh={1.5} color={theme.colors.ink2}>
+                  {a.answers}
+                </Text>
+              ) : null}
+            </View>
+          ))}
         </HomeCard>
       ) : null}
 

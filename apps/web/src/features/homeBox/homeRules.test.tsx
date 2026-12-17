@@ -267,3 +267,53 @@ describe('Automations on a shared Home box', () => {
     expect(within(here).getByRole('link', { name: R.room.all })).toBeTruthy();
   });
 });
+
+describe('Alerts in an automation (Home API 2.30)', () => {
+  it('makes a message an alert with an answer, starts the undo on that answer, and keeps every part', async () => {
+    const { hub } = open('owner', `${BASE}/automations/new`);
+    const E = homeRuleEditorWords('en');
+    const user = userEvent.setup();
+    await waitForEl('[data-home-rule-editor]');
+    await user.type(await waitForEl('[data-home-rule-name]'), 'Greenhouse frost');
+    // The first step becomes a message, and the message an alert.
+    await user.selectOptions(await waitForEl('[data-home-rule-part="set"] select'), 'notify');
+    await user.type(screen.getByPlaceholderText(E.people.titlePlaceholder), 'Greenhouse near frost');
+    await user.type(screen.getByPlaceholderText(E.people.saysPlaceholder), 'It reads below 2 °C.');
+    await user.click(await waitForEl('[data-home-rule-alert]'));
+    const part = await waitForEl('[data-home-rule-alert-part]');
+    // Only an urgent alert may come through quiet hours.
+    const quiet = within(part).getByRole('combobox', { name: E.alert.quiet }) as HTMLSelectElement;
+    const breaks = () => [...quiet.options].find((x) => x.value === 'break_through');
+    expect(breaks()?.disabled).toBe(true);
+    await user.click(screen.getByRole('checkbox', { name: new RegExp(E.people.urgent) }));
+    expect(breaks()?.disabled).toBe(false);
+    await user.selectOptions(quiet, 'break_through');
+    await user.click(await waitForEl('[data-home-rule-alert-add-answer]'));
+    await user.type(within(part).getByRole('textbox', { name: E.alert.answerLabel }), 'Turn the heater on');
+    // The start becomes an answer to it: the alert is the rule's own, and its answers are Acknowledge and the new one.
+    await user.selectOptions(await waitForEl('[data-home-rule-part="time"] select'), 'alert_answer');
+    const action = (await waitForEl('[data-home-rule-answer-action]')) as HTMLSelectElement;
+    expect([...action.options].map((x) => x.textContent)).toEqual([
+      E.alert.acknowledge,
+      'Turn the heater on',
+    ]);
+    await user.selectOptions(action, [...action.options][1]?.value ?? '');
+    await user.click(await waitForEl('[data-home-rule-save]:enabled'));
+    await waitFor(() => expect(hub.app.rules.rows().some((r) => r.name === 'Greenhouse frost')).toBe(true));
+    const made = hub.app.rules.rows().find((r) => r.name === 'Greenhouse frost');
+    if (!made) throw new Error('not made');
+    const body = hub.app.rules.workshop.get(made.rule)?.body;
+    if (body?.kind !== 'steps') throw new Error('not kept as steps');
+    const step = body.do[0];
+    if (step?.do !== 'notify' || !step.incident) throw new Error('no alert kept');
+    expect(step.urgent).toBe(true);
+    expect(step.incident).toMatchObject({ change: 'open', quiet: 'break_through', minRole: 'member' });
+    expect(step.incident.actions).toEqual([{ id: expect.any(String), label: 'Turn the heater on' }]);
+    expect(body.when).toEqual([
+      { on: 'alert_answer', incident: step.incident.key, action: step.incident.actions[0]?.id },
+    ]);
+    // Its page spells out the alert, whoever can change it.
+    await waitForEl('[data-home-rule-alerts]');
+    expect(document.querySelector('[data-home-rule-alerts]')?.textContent).toContain('Turn the heater on');
+  });
+});

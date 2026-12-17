@@ -13,8 +13,11 @@ import {
   HOME_UPDATE_CHANNEL_MINOR,
   type HomeApiVersion,
   type HomeRole,
+  INCIDENT_ACKNOWLEDGE,
   type OwnWayIn,
+  type RuleBody,
   type RuleDetail,
+  type RuleDo,
   type RuleRow,
   type RuleRun,
   type RunSummary,
@@ -213,12 +216,18 @@ function thanText(than: number, unit: string | null, o: HomeViewOptions): string
 /** Why a `when` started it, in a few words (“the sun came round to 201°”); null when there are none to say. */
 function whyOfWhen(
   because: Extract<RunSummary['because'], { by: 'when' }>,
-  o: HomeRulesOptions,
+  o: HomeRulesOptions & RunAnswerOptions,
 ): { why: string } | { event: string } | null {
   const w = homeRulesWords(o.locale);
   const names = o.names ?? NO_RULE_NAMES;
   const when = because.when;
   switch (when.on) {
+    case 'alert_answer': {
+      // Who answered is never said: the run names only the answer, by the label the rule gave it.
+      if (when.action === INCIDENT_ACKNOWLEDGE) return { event: w.run.atAcknowledge };
+      const answer = o.answerLabel?.(when.incident, when.action) ?? null;
+      return { event: answer ? fill(w.run.atAnswerNamed, { answer }) : w.run.atAnswer };
+    }
     case 'time':
       return { event: w.run.atTime };
     case 'every':
@@ -469,13 +478,36 @@ function leftOutWhy(run: RunSummary | RuleRun, o: HomeRulesOptions): string | nu
     : fill(w.leftOut, { devices });
 }
 
+/** What a run line may know of the rule's own alerts: the label of an answer that started a run. */
+interface RunAnswerOptions {
+  answerLabel?: (incident: string, action: string) => string | null;
+}
+
+/**
+ * The labels of a rule's own answers by alert and answer, for the lines of the runs they started: the first label a
+ * message of that alert gives it.
+ */
+export function homeRuleAnswerLabels(body: RuleBody): (incident: string, action: string) => string | null {
+  const labels = new Map<string, string>();
+  if (body.kind === 'steps')
+    for (const step of [...body.do, ...(body.until?.do ?? [])]) {
+      if (step.do !== 'notify' || !step.incident) continue;
+      for (const a of step.incident.actions) {
+        const key = `${step.incident.key}\u0000${a.id}`;
+        if (!labels.has(key)) labels.set(key, a.label);
+      }
+    }
+  return (incident, action) => labels.get(`${incident}\u0000${action}`) ?? null;
+}
+
 /** A rule's run in one line: what started it and what it read, or what didn't hold; how it went as its mark. */
 export function homeRunLine(
   run: RunSummary | RuleRun | null,
-  o: HomeRulesOptions & {
-    /** Without its time, for an automation's page, which lists the time beside it: “Ran: the sun came round to 201°.” */
-    bare?: boolean;
-  } = {},
+  o: HomeRulesOptions &
+    RunAnswerOptions & {
+      /** Without its time, for an automation's page, which lists the time beside it: “Ran: the sun came round to 201°.” */
+      bare?: boolean;
+    } = {},
 ): HomeRunLineView {
   const w = homeRulesWords(o.locale).run;
   if (!run) return { mark: 'never', text: w.never, warn: false };
@@ -909,10 +941,25 @@ export interface HomeRulePageRunView extends HomeRunLineView {
   said: string;
 }
 
+/** From 2.30: one of a rule's messages that is an incident alert, as its page lists it. */
+export interface HomeRuleAlertView {
+  /** Its place in the rule (`do.0`, `until.do.1`). */
+  at: string;
+  title: string;
+  /** What it does and whom it goes to: “Opens an alert · To admins and the owner”. */
+  line: string;
+  /** Its quiet hours, least role and how long answers work: “comes through quiet hours · only admins and the owner”. */
+  detail: string;
+  /** The answers it offers, “Acknowledge” first; null for a resolution, which offers none. */
+  answers: string | null;
+}
+
 export interface HomeRulePageView {
   where: string;
   made: string;
   runs: HomeRulePageRunView[];
+  /** From 2.30: its incident alerts, in the order they come; empty for a rule without. */
+  alerts: HomeRuleAlertView[];
   takesOver: { entity: string; name: string; state: string }[];
   sets: { value: string; device: string; text: string }[];
   settings: { word: string; name: string; value: string; range: string }[];
@@ -971,17 +1018,20 @@ export function homeRulePageView(
           };
         })
       : [];
-  // From 2.8 a run also says how each of its phone messages went.
+  // From 2.8 a run also says how each of its phone messages went. The count is of phones the push was handed to,
+  // never of phones it arrived on; when some were and others weren't, it says both.
   const notifiedOf = (run: RunSummary | RuleRun): HomeRuleSentView[] =>
     'notified' in run && run.notified
       ? run.notified.map((m) => {
           const wanted = `“${m.title}”`;
           const lead = w.page.notified;
-          const state =
-            m.reached > 0 || !m.why ? w.page.notifiedReached(m.reached) : w.page.notifiedWhy[m.why];
+          const reached = w.page.notifiedReached(m.reached);
+          const why = m.why ? w.page.notifiedWhy[m.why] : null;
+          const state = !why ? reached : m.reached > 0 ? fill(w.page.notifiedPartly, { reached, why }) : why;
           return { text: fill(lead, { wanted }), lead, wanted, state, warn: m.why !== null };
         })
       : [];
+  const answerLabel = homeRuleAnswerLabels(detail.body);
   const program = detail.body.kind === 'program' ? detail.body.program : null;
   const counterparts = detail.takesOver;
   const first = counterparts[0];
@@ -989,12 +1039,13 @@ export function homeRulePageView(
     where: rooms.length ? formatLocaleList(rooms, o.locale) : w.page.wholeHome,
     made: fill(w.page.made, { name: detail.made.by, day: dayText(detail.made.at, o) }),
     runs: runs.map((run) => ({
-      ...homeRunLine(run, o),
+      ...homeRunLine(run, { ...o, answerLabel }),
       run: run.run,
       sent: [...sentOf(run), ...notifiedOf(run)],
       time: homeRunTime(run.at, o),
-      said: homeRunLine(run, { ...o, bare: true }).text,
+      said: homeRunLine(run, { ...o, answerLabel, bare: true }).text,
     })),
+    alerts: homeRuleAlertsView(detail.body, o),
     takesOver: counterparts.map((c) => ({
       entity: c.entity,
       name: c.name,
@@ -1035,6 +1086,72 @@ export function homeRulePageView(
           : fill(w.page.deleteAskMany, { name: detail.name, count: String(counterparts.length) }),
     deleteNote: counterparts.length ? w.page.deleteNote : w.page.deleteNoteNone,
   };
+}
+
+/** How long an alert's answers work, as a person says it: “30 minutes”, “2 hours”. */
+function alertTime(seconds: number, o: HomeViewOptions): string {
+  const w = homeRulesWords(o.locale).page;
+  if (seconds >= 3600 && seconds % 3600 === 0) return w.alertHours(seconds / 3600);
+  return w.alertMinutes(Math.max(1, Math.round(seconds / 60)));
+}
+
+/**
+ * A rule's incident alerts in plain words (2.30), from the rule as the Home box keeps it: so a person reads every part
+ * of each alert even where the app can't change it, such as on a rule an older app may only read.
+ */
+export function homeRuleAlertsView(body: RuleBody, o: HomeViewOptions = {}): HomeRuleAlertView[] {
+  if (body.kind !== 'steps') return [];
+  const w = homeRulesWords(o.locale).page;
+  const steps: [string, readonly RuleDo[]][] = [
+    ['do', body.do],
+    ['until.do', body.until?.do ?? []],
+  ];
+  const out: HomeRuleAlertView[] = [];
+  for (const [part, list] of steps)
+    list.forEach((step, n) => {
+      if (step.do !== 'notify' || !step.incident) return;
+      const i = step.incident;
+      const to =
+        'people' in step.to
+          ? w.alertTo.people(step.to.people.length)
+          : i.roles
+            ? fill(w.alertTo.roles, {
+                roles: formatLocaleList(
+                  i.roles.map((r) => w.alertRoles[r]),
+                  o.locale,
+                ),
+              })
+            : w.alertTo.everyone;
+      const detail = [
+        w.alertQuiet[i.quiet],
+        ...(i.minRole === 'member' ? [] : [w.alertLeast[i.minRole]]),
+        fill(w.alertExpires, { time: alertTime(i.expiresInS, o) }),
+      ];
+      const answers =
+        i.change === 'resolved'
+          ? null
+          : fill(w.alertAnswers, {
+              answers: formatLocaleList(
+                [
+                  w.alertAcknowledge,
+                  ...i.actions.map((a) =>
+                    a.minRole && a.minRole !== 'member'
+                      ? fill(w.alertAnswerRole[a.minRole], { answer: a.label })
+                      : a.label,
+                  ),
+                ],
+                o.locale,
+              ),
+            });
+      out.push({
+        at: `${part}.${n}`,
+        title: step.title,
+        line: `${w.alertChange[i.change]} · ${to}`,
+        detail: detail.join(' · '),
+        answers,
+      });
+    });
+  return out;
 }
 
 /** The line under a program's settings, by who reads it. */

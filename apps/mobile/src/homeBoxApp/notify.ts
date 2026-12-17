@@ -7,6 +7,7 @@
  * person turned it off here and the id control knows the box by, which tells a tapped message's Home box (`from`).
  */
 import {
+  type HomeAlertTap,
   type HomeAppApi,
   type HomeNotifyHere,
   type HomePushPlace,
@@ -330,13 +331,16 @@ export async function homeBoxOfPhoneTap(
   return homeBoxOfPushFrom(await address().catch(() => null), from, senders);
 }
 
-/** Tapped messages waiting per Home box, with live subscribers so an already-open Home navigator wakes immediately. */
-const pendingTapsByBox = new Map<string, string[]>();
+/**
+ * Tapped messages waiting per Home box, each with its kind and the push's ref (an incident alert opens by it, on that
+ * Home box only), with live subscribers so an already-open Home navigator wakes immediately.
+ */
+const pendingTapsByBox = new Map<string, { kind: string; ref: string | null }[]>();
 const tapSubscribersByBox = new Map<string, Set<() => void>>();
 
-export function holdHomePhoneTap(tap: { box: string; kind: string }): void {
+export function holdHomePhoneTap(tap: HomeAlertTap): void {
   const queue = pendingTapsByBox.get(tap.box) ?? [];
-  queue.push(tap.kind);
+  queue.push({ kind: tap.kind, ref: tap.ref });
   pendingTapsByBox.set(tap.box, queue);
   for (const listener of [...(tapSubscribersByBox.get(tap.box) ?? [])]) listener();
 }
@@ -355,13 +359,13 @@ export function subscribeHomePhoneTap(box: string, listener: () => void): () => 
   };
 }
 
-/** The oldest tap waiting for this Home box, taken once. */
-export function takeHomePhoneTap(box: string): string | null {
+/** The oldest tap waiting for this Home box, taken once: another Home box never takes it. */
+export function takeHomePhoneTap(box: string): { kind: string; ref: string | null } | null {
   const queue = pendingTapsByBox.get(box);
   if (!queue || queue.length === 0) return null;
-  const kind = queue.shift() ?? null;
+  const tap = queue.shift() ?? null;
   if (queue.length === 0) pendingTapsByBox.delete(box);
-  return kind;
+  return tap;
 }
 
 /** Where a tapped message opens among the phone's pages; null: the Home box's Home page, open already. */
@@ -369,12 +373,15 @@ export function homePushRoute(
   box: string,
   place: HomePushPlace,
 ):
+  | { name: 'HomeAlert'; params: { box: string; ref: string } }
   | { name: 'HomeRule'; params: { rule: string; homeBox: string } }
   | { name: 'HomeDevice'; params: { device: string; homeBox: string } }
   | { name: 'HomeBox'; params: { box: string; tab: string } }
   | { name: 'HomeBoxSettings'; params: { box: string } }
   | null {
   switch (place.to) {
+    case 'alert':
+      return { name: 'HomeAlert', params: { box, ref: place.ref } };
     case 'rule':
       return { name: 'HomeRule', params: { rule: place.rule, homeBox: box } };
     case 'device':

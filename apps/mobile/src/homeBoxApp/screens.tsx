@@ -23,6 +23,7 @@ import { HomeSwitchOverScreen as SwitchOver } from '../screens/homeBox/HomeSwitc
 import { HouseholdAssistancePage } from '../screens/homeBox/HouseholdAssistance';
 import { HouseholdHandoverPage } from '../screens/homeBox/HouseholdHandover';
 import { HomeBoxAddPage } from './AddPage';
+import { HomeAlertPage } from './AlertPage';
 import { ChannelSetupPage } from './ChannelSetupPage';
 import { HomeBoxMigratePage } from './MigratePage';
 import { HomeBoxPeoplePage } from './PeoplePage';
@@ -51,6 +52,15 @@ export function HomeBoxSettingsScreen({ route }: ScreenProps<'HomeBoxSettings'>)
   return (
     <HomeBoxScope box={route.params.box}>
       <HomeBoxSettingsPage {...(route.params.back !== undefined && { back: route.params.back })} />
+    </HomeBoxScope>
+  );
+}
+
+/** An incident alert opened from its notification (2.30): a page of its own for each Home box and alert. */
+export function HomeAlertScreen({ route }: ScreenProps<'HomeAlert'>) {
+  return (
+    <HomeBoxScope box={route.params.box}>
+      <HomeAlertPage key={`${route.params.box}:${route.params.ref}`} alertRef={route.params.ref} />
     </HomeBoxScope>
   );
 }

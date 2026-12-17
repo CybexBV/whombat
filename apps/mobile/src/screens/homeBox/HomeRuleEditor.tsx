@@ -24,6 +24,7 @@ import {
   homeDraftSetNames,
   homeEditorRooms,
   homeFormProblemsAt,
+  homeIncidentAlertsSpoken,
   homeNewRuleForm,
   homeRuleEditable,
   homeRuleEditorWords,
@@ -73,6 +74,7 @@ import {
   PartCard,
   Preview,
   Problems,
+  RuleAlerts,
   replace,
   SaveBar,
   SetValueRows,
@@ -187,6 +189,8 @@ function RuleForm({
       setForm(next);
     },
   );
+  const minor = r?.minor ?? 0;
+  const alerts = useMemo(() => ({ offered: homeIncidentAlertsSpoken(minor), form }), [minor, form]);
   const problems = result.ok ? [] : result.problems;
   // The name asks only once the person has typed one or everything else is filled in.
   const shown = named ? problems : problems.filter((p) => p.at !== 'name' || problems.length === 1);
@@ -197,7 +201,7 @@ function RuleForm({
   const names = useOperationNames(r);
   const until = form.until;
   return (
-    <>
+    <RuleAlerts.Provider value={alerts}>
       {ask.visible && (
         <HomeCard>
           <View style={{ padding: 16, gap: 10 }}>
@@ -255,7 +259,7 @@ function RuleForm({
             kinds={kinds.when}
             kind={when.on}
             kindWords={w.when}
-            onKind={(k) => set({ when: replace(form.when, i, homeBlankWhen(k)) })}
+            onKind={(k) => set({ when: replace(form.when, i, homeBlankWhen(k, form)) })}
             problems={homeFormProblemsAt(shown, `when.${i}`)}
             onRemove={
               form.when.length > 1 ? () => set({ when: form.when.filter((_, n) => n !== i) }) : undefined
@@ -335,7 +339,7 @@ function RuleForm({
               kinds={kinds.when}
               kind={until.when.on}
               kindWords={w.when}
-              onKind={(k) => set({ until: { ...until, when: homeBlankWhen(k) } })}
+              onKind={(k) => set({ until: { ...until, when: homeBlankWhen(k, form) } })}
               problems={homeFormProblemsAt(shown, 'until.when')}
               onRemove={() => set({ until: null })}
               w={w}
@@ -400,7 +404,7 @@ function RuleForm({
         }}
         w={w}
       />
-    </>
+    </RuleAlerts.Provider>
   );
 }
 

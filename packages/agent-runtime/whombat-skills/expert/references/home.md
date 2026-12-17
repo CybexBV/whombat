@@ -132,6 +132,11 @@ the combined installer with `--keep-guests`.
   An automation's page lists what each run sent and how each went. A scene that came from Home Assistant never opens
   or closes a door, gate, lock or valve, so when an automation runs one, Home leaves that step out: from Home 2.17 the
   page says “left out” beside it with that reason, and the run reads “Partly done: Home left out the gate.”
+- From Home 2.30, owners and admins can make a message an alert and start the same automation on an answer.
+  Open the alert on the phone that received it and answer before the time shown. A sent message does not tell
+  you whether someone opened it. If you lose the connection while answering, use Send again on that phone.
+  In Home settings you can set quiet hours and choose which outside inputs can count towards your presence.
+  Turning sharing back on after stopping it requires a fresh yes for each input.
 - From Home 2.28, switching an automation on (owners and admins) first shows every step it sends, in order and under
   the choices it depends on, what Home checks for each, and why a step can't run as written; it also shows each
   automation that switches on with it. Switch on approves exactly what was shown. If something changed meanwhile, Home

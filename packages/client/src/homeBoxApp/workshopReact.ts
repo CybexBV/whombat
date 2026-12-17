@@ -36,6 +36,7 @@ import {
   homeWorkshopSlots,
   homeWorkshopSources,
   homeWorkshopTargets,
+  homeWorkshopTemplateBody,
   homeWorkshopTemplateProblems,
   homeWorkshopUndoLine,
 } from './workshop';
@@ -229,6 +230,8 @@ interface MakerState {
   base: { template: string; revision: number } | null;
   receipt: Receipt | null;
   made: number;
+  /** What the template leaves out of the rule it is made from (2.30: starts on answers to its alerts). */
+  note: string | null;
 }
 
 const closedMaker: MakerState = {
@@ -242,6 +245,7 @@ const closedMaker: MakerState = {
   base: null,
   receipt: null,
   made: 0,
+  note: null,
 };
 
 /**
@@ -281,11 +285,14 @@ export function useHomeTemplateMaker(
     if (!flow.begin()) return unavailable(w.common.disconnected);
     if (source.kind === 'rule') {
       if (source.body.kind !== 'steps') return unavailable(w.make.none);
+      const kept = homeWorkshopTemplateBody(source.body);
+      if (!kept) return unavailable(w.make.onlyAnswers);
       const about = source.says.trim();
       return put({
         ...closedMaker,
         phase: 'edit',
-        body: source.body,
+        body: kept.body,
+        note: kept.leftOut ? w.make.answersLeftOut : null,
         name: source.name.slice(0, 80),
         about: about.length <= 280 ? about : '',
       });
@@ -425,6 +432,7 @@ export function useHomeTemplateMaker(
     title: s.base ? w.make.editTitle : w.make.title,
     name: s.name,
     about: s.about,
+    note: s.note,
     slots: slots.map((slot) => {
       const bound = s.drafts.find((d) => d.slots.includes(slot.key));
       return {

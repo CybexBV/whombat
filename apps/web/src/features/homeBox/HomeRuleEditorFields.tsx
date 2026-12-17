@@ -1,8 +1,9 @@
 /**
  * The pieces of the web's automation and scene editors (`HomeRuleEditor.tsx`): value pickers by room (and from 2.21,
  * for an automation, its helpers and events after the rooms), tests, values to set within their range, days and
- * numbers, each part of a rule with its kind and its moving and removing, the cards and the Home box's preview. Words
- * and checks are `@whombat/client/home-box`'s.
+ * numbers, each part of a rule with its kind and its moving and removing, the cards and the Home box's preview. From
+ * 2.30 a message may be an incident alert and a start may wait for an answer to one (`RuleAlerts`). Words and checks
+ * are `@whombat/client/home-box`'s.
  */
 
 import {
@@ -15,15 +16,18 @@ import {
   type HomeEditorValue,
   type HomeFormProblem,
   type HomeIfOneForm,
+  type HomeIncidentForm,
   type HomePlaceMode,
   type HomePresenceWho,
   type HomeRuleEditorWords,
+  type HomeRuleForm,
   type HomeRuleKinds,
   type HomeTestForm,
   type HomeTestKey,
   type HomeWeekday,
   type HomeWhenForm,
   homeBlankDo,
+  homeBlankIncident,
   homeBlankTest,
   homeDefaultSetValue,
   homeDraftRefusal,
@@ -31,7 +35,11 @@ import {
   homeEditorRooms,
   homeFormProblemsAt,
   homeFormProblemText,
+  homeIncidentWithChange,
+  homeNewAlertAnswerId,
+  homeNewIncidentKey,
   homeRangeText,
+  homeRuleAlerts,
   homeRuleKinds,
   homeRulesPeopleSpoken,
   homeStateLabel,
@@ -47,7 +55,7 @@ import {
 } from '@whombat/client/home-box';
 import { type HomeDraftState, useHomePeople, useHomeScenes } from '@whombat/client/home-box-app/react';
 import { ArrowDown, ArrowUp, Plus, TriangleAlert, X } from 'lucide-react';
-import { type ReactNode, useContext, useId, useMemo } from 'react';
+import { createContext, type ReactNode, useContext, useId, useMemo } from 'react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import c from './HomeControls.module.css';
@@ -57,6 +65,18 @@ import styles from './HomeSection.module.css';
 import { useHomeRulesHere } from './homeRulesContext';
 
 export type EW = HomeRuleEditorWords;
+
+/**
+ * The automation being edited, for the parts that read the rest of it (2.30): a message's alert picks another of the
+ * rule's alerts and makes keys and answers that are once in the rule, and a start on an answer picks one the rule
+ * offers. `offered` is false where the Home box doesn't take alerts, and then a message offers none.
+ */
+export const RuleAlerts = createContext<{ offered: boolean; form: HomeRuleForm | null }>({
+  offered: false,
+  form: null,
+});
+
+const ROLES = ['member', 'admin', 'owner'] as const satisfies readonly HomeIncidentForm['minRole'][];
 
 /** What the editors offer: the Home box's devices by room, its scenes, and from 2.8 its people. */
 export function useEditorChoices(): HomeEditorChoices | null {
@@ -597,7 +617,71 @@ export function WhenFields({
           </span>
         </>
       );
+    case 'alert_answer':
+      return <AnswerFields when={when} onChange={onChange} w={w} />;
   }
+}
+
+/** A start on an answer to one of the rule's own alerts: which alert, and which of the answers it offers. */
+function AnswerFields({
+  when,
+  onChange,
+  w,
+}: {
+  when: Extract<HomeWhenForm, { on: 'alert_answer' }>;
+  onChange: (when: HomeWhenForm) => void;
+  w: EW;
+}) {
+  const { form } = useContext(RuleAlerts);
+  const alerts = useMemo(() => (form ? homeRuleAlerts(form).filter((a) => a.answerable) : []), [form]);
+  if (!alerts.length) return <span className={e.hint}>{w.alert.noAlerts}</span>;
+  const alert = alerts.find((a) => a.key === when.incident) ?? null;
+  const answer = alert?.answers.find((a) => a.id === when.action) ?? null;
+  return (
+    <>
+      <select
+        className={e.select}
+        aria-label={w.alert.which}
+        value={alert?.key ?? ''}
+        aria-invalid={!alert || undefined}
+        onChange={(ev) => onChange({ ...when, incident: ev.target.value, action: 'acknowledge' })}
+        data-home-rule-answer-alert=""
+      >
+        {alert ? null : (
+          <option value="" disabled>
+            {w.alert.pickAlert}
+          </option>
+        )}
+        {alerts.map((a) => (
+          <option key={a.key} value={a.key}>
+            {a.title || w.alert.untitled}
+          </option>
+        ))}
+      </select>
+      {alert ? (
+        <select
+          className={e.select}
+          aria-label={w.alert.answer}
+          value={answer?.id ?? ''}
+          aria-invalid={!answer || undefined}
+          onChange={(ev) => onChange({ ...when, action: ev.target.value })}
+          data-home-rule-answer-action=""
+        >
+          {answer ? null : (
+            <option value="" disabled>
+              {w.alert.pickAnswer}
+            </option>
+          )}
+          {alert.answers.map((a) => (
+            <option key={a.id} value={a.id}>
+              {a.label === null ? w.alert.acknowledge : a.label || w.alert.answer}
+            </option>
+          ))}
+        </select>
+      ) : null}
+      <span className={cx(e.hint, e.line)}>{w.alert.answerNote}</span>
+    </>
+  );
 }
 
 /** One condition: a value, two times, or the sun. */
@@ -857,7 +941,12 @@ function NotifyFields({
           className={e.select}
           aria-label={w.people.to}
           value={step.everyone ? 'everyone' : 'chosen'}
-          onChange={(ev) => onChange({ ...step, everyone: ev.target.value === 'everyone' })}
+          onChange={(ev) => {
+            const everyone = ev.target.value === 'everyone';
+            // Roles narrow only a message to everyone: chosen people are already exact.
+            const incident = step.incident && !everyone ? { ...step.incident, roles: null } : step.incident;
+            onChange({ ...step, everyone, ...(incident ? { incident } : {}) });
+          }}
         >
           <option value="everyone">{w.people.toEveryone}</option>
           <option value="chosen">{w.people.toChosen}</option>
@@ -921,7 +1010,279 @@ function NotifyFields({
         <span>{w.people.urgent}</span>
         <span className={e.hint}>{w.people.urgentNote}</span>
       </label>
+      <AlertPart step={step} onChange={onChange} w={w} />
     </div>
+  );
+}
+
+/**
+ * From 2.30: whether a message is an incident alert, and its parts. Each part shows what it is, so what is kept is what
+ * the person saw. Where the Home box takes no alerts it shows nothing, unless the message is one already.
+ */
+function AlertPart({
+  step,
+  onChange,
+  w,
+}: {
+  step: Extract<HomeDoForm, { do: 'notify' }>;
+  onChange: (step: HomeDoForm) => void;
+  w: EW;
+}) {
+  const { offered, form } = useContext(RuleAlerts);
+  const id = useId();
+  const incident = step.incident ?? null;
+  if (!offered && !incident) return null;
+  const set = (patch: Partial<HomeIncidentForm>) =>
+    incident && onChange({ ...step, incident: { ...incident, ...patch } });
+  const alerts = form ? homeRuleAlerts(form) : [];
+  const others = alerts.filter((a) => a.key !== incident?.key);
+  // The alert is named by its first message's title, which may be another message's.
+  const own = alerts.find((a) => a.key === incident?.key)?.title || step.title.trim() || w.alert.untitled;
+  const hours = incident?.expiresInS != null && incident.expiresInS % 3600 === 0;
+  return (
+    <>
+      <label className={e.check}>
+        <input
+          type="checkbox"
+          checked={!!incident}
+          onChange={(ev) =>
+            onChange({
+              ...step,
+              incident: ev.target.checked
+                ? homeBlankIncident(form ?? { do: [], until: null }, step.title)
+                : null,
+            })
+          }
+          data-home-rule-alert=""
+        />
+        <span>{w.alert.make}</span>
+        <span className={e.hint}>{w.alert.makeNote}</span>
+      </label>
+      {incident ? (
+        <div className={e.nested} data-home-rule-alert-part="">
+          {others.length ? (
+            <div className={e.nestedRow}>
+              <span className={e.word}>{w.alert.which}</span>
+              <select
+                className={e.select}
+                aria-label={w.alert.which}
+                value={incident.key}
+                onChange={(ev) =>
+                  set({
+                    key:
+                      ev.target.value === '' && form ? homeNewIncidentKey(form, step.title) : ev.target.value,
+                  })
+                }
+              >
+                <option value={incident.key}>{own}</option>
+                {others.map((a) => (
+                  <option key={a.key} value={a.key}>
+                    {a.title || w.alert.untitled}
+                  </option>
+                ))}
+                <option value="">{w.alert.newAlert}</option>
+              </select>
+            </div>
+          ) : null}
+          <div className={e.nestedRow}>
+            <span className={e.word}>{w.alert.change}</span>
+            <select
+              className={e.select}
+              aria-label={w.alert.change}
+              value={incident.change}
+              onChange={(ev) =>
+                onChange({
+                  ...step,
+                  incident: homeIncidentWithChange(incident, ev.target.value as HomeIncidentForm['change']),
+                })
+              }
+            >
+              <option value="open">{w.alert.changes.open}</option>
+              <option value="update">{w.alert.changes.update}</option>
+              <option value="resolved">{w.alert.changes.resolved}</option>
+            </select>
+          </div>
+          <div className={e.nestedRow}>
+            <span className={e.word}>{w.alert.quiet}</span>
+            <select
+              className={e.select}
+              aria-label={w.alert.quiet}
+              value={incident.quiet}
+              aria-invalid={(incident.quiet === 'break_through' && !step.urgent) || undefined}
+              onChange={(ev) => set({ quiet: ev.target.value as HomeIncidentForm['quiet'] })}
+            >
+              <option value="respect">{w.alert.quiets.respect}</option>
+              <option value="break_through" disabled={!step.urgent && incident.quiet !== 'break_through'}>
+                {w.alert.quiets.break_through}
+              </option>
+            </select>
+            <span className={e.hint}>{w.alert.quietNote}</span>
+          </div>
+          {step.everyone || incident.roles ? (
+            <div className={e.nestedRow}>
+              <span className={e.word}>{w.alert.roles}</span>
+              <select
+                className={e.select}
+                aria-label={w.alert.roles}
+                value={incident.roles ? 'some' : 'all'}
+                onChange={(ev) => set({ roles: ev.target.value === 'some' ? [...ROLES] : null })}
+              >
+                <option value="all">{w.alert.rolesAll}</option>
+                <option value="some">{w.alert.rolesSome}</option>
+              </select>
+              {incident.roles ? (
+                <fieldset className={e.days} aria-label={w.alert.rolesSome}>
+                  {ROLES.map((role) => {
+                    const on = incident.roles?.includes(role) ?? false;
+                    return (
+                      <button
+                        key={role}
+                        type="button"
+                        className={e.day}
+                        aria-pressed={on}
+                        onClick={() =>
+                          set({
+                            roles: on
+                              ? (incident.roles ?? []).filter((r) => r !== role)
+                              : [...(incident.roles ?? []), role],
+                          })
+                        }
+                      >
+                        {w.alert.role[role]}
+                      </button>
+                    );
+                  })}
+                </fieldset>
+              ) : null}
+              {step.everyone ? null : <span className={cx(e.hint, e.line)}>{w.alert.rolesNamed}</span>}
+            </div>
+          ) : null}
+          <div className={e.nestedRow}>
+            <span className={e.word}>{w.alert.minRole}</span>
+            <select
+              className={e.select}
+              aria-label={w.alert.minRole}
+              value={incident.minRole}
+              onChange={(ev) => set({ minRole: ev.target.value as HomeIncidentForm['minRole'] })}
+            >
+              {ROLES.map((role) => (
+                <option key={role} value={role}>
+                  {w.alert.role[role]}
+                </option>
+              ))}
+            </select>
+            <span className={e.hint}>{w.alert.minRoleNote}</span>
+          </div>
+          {incident.change === 'resolved' && !incident.actions.length ? (
+            <span className={e.hint}>{w.alert.answersResolved}</span>
+          ) : (
+            <fieldset className={e.notify} aria-label={w.alert.answers} data-home-rule-alert-answers="">
+              <span className={e.word}>{w.alert.answers}</span>
+              <span className={e.hint}>{w.alert.answersNote}</span>
+              {incident.actions.map((a, n) => (
+                <div className={e.nestedRow} key={a.id}>
+                  <input
+                    className={e.input}
+                    id={`${id}-answer-${a.id}`}
+                    aria-label={w.alert.answerLabel}
+                    value={a.label}
+                    maxLength={HOME_RULE_LIMITS.alertActionLabel}
+                    placeholder={w.alert.answerPlaceholder}
+                    aria-invalid={!a.label.trim() || undefined}
+                    onChange={(ev) =>
+                      set({ actions: replace(incident.actions, n, { ...a, label: ev.target.value }) })
+                    }
+                  />
+                  <select
+                    className={e.select}
+                    aria-label={w.alert.answerWho}
+                    value={a.minRole ?? ''}
+                    onChange={(ev) =>
+                      set({
+                        actions: replace(incident.actions, n, {
+                          ...a,
+                          minRole: (ev.target.value || null) as HomeIncidentForm['minRole'] | null,
+                        }),
+                      })
+                    }
+                  >
+                    <option value="">{w.alert.answerAnyone}</option>
+                    {ROLES.map((role) => (
+                      <option key={role} value={role}>
+                        {w.alert.role[role]}
+                      </option>
+                    ))}
+                  </select>
+                  <IconAct
+                    icon={X}
+                    label={w.alert.removeAnswer}
+                    onClick={() => set({ actions: incident.actions.filter((_, i) => i !== n) })}
+                  />
+                </div>
+              ))}
+              {incident.change !== 'resolved' && incident.actions.length < HOME_RULE_LIMITS.alertActions ? (
+                <div>
+                  <button
+                    type="button"
+                    className={cx(styles.btn, styles.small, styles.ghost)}
+                    onClick={() =>
+                      set({
+                        actions: [
+                          ...incident.actions,
+                          {
+                            id: homeNewAlertAnswerId(form ?? { do: [step], until: null }),
+                            label: '',
+                            minRole: null,
+                          },
+                        ],
+                      })
+                    }
+                    data-home-rule-alert-add-answer=""
+                  >
+                    <Icon icon={Plus} size={16} />
+                    {w.alert.addAnswer}
+                  </button>
+                </div>
+              ) : null}
+            </fieldset>
+          )}
+          <div className={e.nestedRow}>
+            <span className={e.word}>{w.alert.expires}</span>
+            <NumberField
+              label={w.alert.expires}
+              value={
+                incident.expiresInS === null
+                  ? null
+                  : hours
+                    ? incident.expiresInS / 3600
+                    : incident.expiresInS / 60
+              }
+              onChange={(n) => set({ expiresInS: n === null ? null : n * (hours ? 3600 : 60) })}
+              min={1}
+              max={hours ? HOME_RULE_LIMITS.alertExpiryMax / 3600 : HOME_RULE_LIMITS.alertExpiryMax / 60}
+            />
+            <select
+              className={e.select}
+              aria-label={w.alert.expires}
+              value={hours ? 'hours' : 'minutes'}
+              onChange={(ev) => {
+                const minutes = Math.max(1, Math.round((incident.expiresInS ?? 3600) / 60));
+                set({
+                  expiresInS:
+                    ev.target.value === 'hours'
+                      ? Math.min(24, Math.max(1, Math.round(minutes / 60))) * 3600
+                      : minutes * 60,
+                });
+              }}
+            >
+              <option value="minutes">{w.part.minutes}</option>
+              <option value="hours">{w.alert.hours}</option>
+            </select>
+            <span className={cx(e.hint, e.line)}>{w.alert.expiresNote}</span>
+          </div>
+        </div>
+      ) : null}
+    </>
   );
 }
 

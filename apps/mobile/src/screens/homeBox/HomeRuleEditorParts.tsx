@@ -2,7 +2,8 @@
  * The pieces of the phone's automation and scene editors (`HomeRuleEditor.tsx`): rows of choices opening the app's menu
  * (values grouped by room, and from 2.21 an automation's helpers and events after the rooms), number, time, day and
  * people fields, each part of a rule with its kind and its moving and removing, the cards, the Home box's preview,
- * Save, and the page's frame. Words and checks are `@whombat/client/home-box`'s.
+ * Save, and the page's frame. From 2.30 a message may be an incident alert and a start may wait for an answer to one
+ * (`RuleAlerts`). Words and checks are `@whombat/client/home-box`'s.
  */
 import {
   HOME_PLACE_MODES,
@@ -15,9 +16,11 @@ import {
   type HomeFormProblem,
   type HomeIfForm,
   type HomeIfOneForm,
+  type HomeIncidentForm,
   type HomePlaceMode,
   type HomePresenceWho,
   type HomeRuleEditorWords,
+  type HomeRuleForm,
   type HomeRuleKinds,
   type HomeTestForm,
   type HomeTestKey,
@@ -26,13 +29,18 @@ import {
   homeBlankDo,
   homeBlankIf,
   homeBlankIfOne,
+  homeBlankIncident,
   homeBlankTest,
   homeDefaultSetValue,
   homeDraftRefusal,
   homeEditorRooms,
   homeFormProblemsAt,
   homeFormProblemText,
+  homeIncidentWithChange,
+  homeNewAlertAnswerId,
+  homeNewIncidentKey,
   homeRangeText,
+  homeRuleAlerts,
   homeRuleKinds,
   homeStateLabel,
   homeStatesOf,
@@ -46,7 +54,7 @@ import {
   homeWeekdays,
 } from '@whombat/client/home-box';
 import type { HomeDraftState } from '@whombat/client/home-box-app/react';
-import { type ReactNode, useContext, useMemo, useState } from 'react';
+import { createContext, type ReactNode, useContext, useMemo, useState } from 'react';
 import { ScrollView, View } from 'react-native';
 import type { NativeMenuItem, NativeMenuSpec } from '../../data/nativeMenu';
 import { Text } from '../../theme/Text';
@@ -66,6 +74,18 @@ import { HomeEditorButton } from './rules';
 import { useHomeRulesHere } from './rulesHere';
 
 export type EW = HomeRuleEditorWords;
+
+/**
+ * The automation being edited, for the parts that read the rest of it (2.30): a message's alert picks another of the
+ * rule's alerts and makes keys and answers that are once in the rule, and a start on an answer picks one the rule
+ * offers. `offered` is false where the Home box doesn't take alerts, and then a message offers none.
+ */
+export const RuleAlerts = createContext<{ offered: boolean; form: HomeRuleForm | null }>({
+  offered: false,
+  form: null,
+});
+
+const ROLES = ['member', 'admin', 'owner'] as const satisfies readonly HomeIncidentForm['minRole'][];
 
 /* Pieces ------------------------------------------------------------------------------------------------------- */
 
@@ -606,7 +626,54 @@ export function WhenRows({
           />
         </>
       );
+    case 'alert_answer':
+      return <AnswerRows when={when} onChange={onChange} w={w} />;
   }
+}
+
+/** A start on an answer to one of the rule's own alerts: which alert, and which of the answers it offers. */
+function AnswerRows({
+  when,
+  onChange,
+  w,
+}: {
+  when: Extract<HomeWhenForm, { on: 'alert_answer' }>;
+  onChange: (when: HomeWhenForm) => void;
+  w: EW;
+}) {
+  const { form } = useContext(RuleAlerts);
+  const alerts = useMemo(() => (form ? homeRuleAlerts(form).filter((a) => a.answerable) : []), [form]);
+  if (!alerts.length) return <Hint text={w.alert.noAlerts} />;
+  const alert = alerts.find((a) => a.key === when.incident) ?? null;
+  const answer = alert?.answers.find((a) => a.id === when.action) ?? null;
+  return (
+    <>
+      <Choice
+        label={w.alert.which}
+        value={alert?.key ?? ''}
+        items={[
+          ...(alert ? [] : [{ id: '', title: w.alert.pickAlert }]),
+          ...alerts.map((a) => ({ id: a.key, title: a.title || w.alert.untitled })),
+        ]}
+        onPick={(incident) => incident && onChange({ ...when, incident, action: 'acknowledge' })}
+      />
+      {alert ? (
+        <Choice
+          label={w.alert.answer}
+          value={answer?.id ?? ''}
+          items={[
+            ...(answer ? [] : [{ id: '', title: w.alert.pickAnswer }]),
+            ...alert.answers.map((a) => ({
+              id: a.id,
+              title: a.label === null ? w.alert.acknowledge : a.label || w.alert.answer,
+            })),
+          ]}
+          onPick={(action) => action && onChange({ ...when, action })}
+        />
+      ) : null}
+      <Hint text={w.alert.answerNote} />
+    </>
+  );
 }
 
 /** Whom presence watches: anyone, everyone sharing, or one person. */
@@ -878,7 +945,12 @@ function NotifyRows({
           { id: 'everyone', title: w.people.toEveryone },
           { id: 'chosen', title: w.people.toChosen },
         ]}
-        onPick={(k) => onChange({ ...step, everyone: k === 'everyone' })}
+        onPick={(k) => {
+          const everyone = k === 'everyone';
+          // Roles narrow only a message to everyone: chosen people are already exact.
+          const incident = step.incident && !everyone ? { ...step.incident, roles: null } : step.incident;
+          onChange({ ...step, everyone, ...(incident ? { incident } : {}) });
+        }}
       />
       {step.everyone ? null : choices.people.length ? (
         <TogglesRow
@@ -918,6 +990,211 @@ function NotifyRows({
         onToggle={() => onChange({ ...step, urgent: !step.urgent })}
       />
       {step.urgent ? <Hint text={w.people.urgentNote} /> : null}
+      <AlertRows step={step} onChange={onChange} w={w} />
+    </>
+  );
+}
+
+/**
+ * From 2.30: whether a message is an incident alert, and its parts. Each part shows what it is, so what is kept is what
+ * the person saw. Where the Home box takes no alerts it shows nothing, unless the message is one already.
+ */
+function AlertRows({
+  step,
+  onChange,
+  w,
+}: {
+  step: Extract<HomeDoForm, { do: 'notify' }>;
+  onChange: (step: HomeDoForm) => void;
+  w: EW;
+}) {
+  const { offered, form } = useContext(RuleAlerts);
+  const incident = step.incident ?? null;
+  if (!offered && !incident) return null;
+  const set = (patch: Partial<HomeIncidentForm>) =>
+    incident && onChange({ ...step, incident: { ...incident, ...patch } });
+  const alerts = form ? homeRuleAlerts(form) : [];
+  const others = alerts.filter((a) => a.key !== incident?.key);
+  // The alert is named by its first message's title, which may be another message's.
+  const own = alerts.find((a) => a.key === incident?.key)?.title || step.title.trim() || w.alert.untitled;
+  const hours = incident?.expiresInS != null && incident.expiresInS % 3600 === 0;
+  const roles = ROLES.map((r) => ({ id: r, title: w.alert.role[r] }));
+  return (
+    <>
+      <TogglesRow
+        label={w.alert.make}
+        items={[{ id: 'alert', title: w.alert.make }]}
+        on={incident ? ['alert'] : []}
+        onToggle={() =>
+          onChange({
+            ...step,
+            incident: incident ? null : homeBlankIncident(form ?? { do: [], until: null }, step.title),
+          })
+        }
+      />
+      {incident ? null : <Hint text={w.alert.makeNote} />}
+      {incident ? (
+        <>
+          {others.length ? (
+            <Choice
+              label={w.alert.which}
+              value={incident.key}
+              items={[
+                { id: incident.key, title: own },
+                ...others.map((a) => ({ id: a.key, title: a.title || w.alert.untitled })),
+                { id: '', title: w.alert.newAlert },
+              ]}
+              onPick={(key) => set({ key: key === '' && form ? homeNewIncidentKey(form, step.title) : key })}
+            />
+          ) : null}
+          <Choice
+            label={w.alert.change}
+            value={incident.change}
+            items={[
+              { id: 'open', title: w.alert.changes.open },
+              { id: 'update', title: w.alert.changes.update },
+              { id: 'resolved', title: w.alert.changes.resolved },
+            ]}
+            onPick={(change) => onChange({ ...step, incident: homeIncidentWithChange(incident, change) })}
+          />
+          <Choice
+            label={w.alert.quiet}
+            value={incident.quiet}
+            items={[
+              { id: 'respect', title: w.alert.quiets.respect },
+              // Only an urgent alert comes through quiet hours; one that says so already keeps showing it.
+              ...(step.urgent || incident.quiet === 'break_through'
+                ? [{ id: 'break_through' as const, title: w.alert.quiets.break_through }]
+                : []),
+            ]}
+            onPick={(quiet) => set({ quiet })}
+          />
+          <Hint text={w.alert.quietNote} />
+          {step.everyone || incident.roles ? (
+            <>
+              <Choice
+                label={w.alert.roles}
+                value={incident.roles ? 'some' : 'all'}
+                items={[
+                  { id: 'all', title: w.alert.rolesAll },
+                  { id: 'some', title: w.alert.rolesSome },
+                ]}
+                onPick={(k) => set({ roles: k === 'some' ? [...ROLES] : null })}
+              />
+              {incident.roles ? (
+                <TogglesRow
+                  label={w.alert.rolesSome}
+                  items={roles}
+                  on={incident.roles}
+                  onToggle={(id) => {
+                    const role = id as HomeIncidentForm['minRole'];
+                    const now = incident.roles ?? [];
+                    set({ roles: now.includes(role) ? now.filter((r) => r !== role) : [...now, role] });
+                  }}
+                />
+              ) : null}
+              {step.everyone ? null : <Hint text={w.alert.rolesNamed} />}
+            </>
+          ) : null}
+          <Choice
+            label={w.alert.minRole}
+            value={incident.minRole}
+            items={roles}
+            onPick={(minRole) => set({ minRole })}
+          />
+          <Hint text={w.alert.minRoleNote} />
+          {incident.change === 'resolved' && !incident.actions.length ? (
+            <Hint text={w.alert.answersResolved} />
+          ) : (
+            <>
+              <Hint text={w.alert.answersNote} />
+              {incident.actions.map((a, n) => (
+                <View key={a.id}>
+                  <View style={{ flexDirection: 'row', alignItems: 'flex-end' }}>
+                    <View style={{ flex: 1 }}>
+                      <TextRow
+                        label={w.alert.answerLabel}
+                        value={a.label}
+                        onChange={(label) => set({ actions: replace(incident.actions, n, { ...a, label }) })}
+                        placeholder={w.alert.answerPlaceholder}
+                        max={HOME_RULE_LIMITS.alertActionLabel}
+                      />
+                    </View>
+                    <View style={{ paddingRight: 6, paddingBottom: 6 }}>
+                      <IconAct
+                        icon={X}
+                        label={w.alert.removeAnswer}
+                        onPress={() => set({ actions: incident.actions.filter((_, i) => i !== n) })}
+                      />
+                    </View>
+                  </View>
+                  <Choice
+                    label={w.alert.answerWho}
+                    value={a.minRole ?? 'any'}
+                    items={[{ id: 'any', title: w.alert.answerAnyone }, ...roles]}
+                    onPick={(k) =>
+                      set({
+                        actions: replace(incident.actions, n, {
+                          ...a,
+                          minRole: k === 'any' ? null : (k as HomeIncidentForm['minRole']),
+                        }),
+                      })
+                    }
+                  />
+                </View>
+              ))}
+              {incident.change !== 'resolved' && incident.actions.length < HOME_RULE_LIMITS.alertActions ? (
+                <View style={{ paddingHorizontal: 6, paddingVertical: 4 }}>
+                  <HomeEditorButton
+                    label={w.alert.addAnswer}
+                    icon={Plus}
+                    onPress={() =>
+                      set({
+                        actions: [
+                          ...incident.actions,
+                          {
+                            id: homeNewAlertAnswerId(form ?? { do: [step], until: null }),
+                            label: '',
+                            minRole: null,
+                          },
+                        ],
+                      })
+                    }
+                  />
+                </View>
+              ) : null}
+            </>
+          )}
+          <NumberRow
+            label={w.alert.expires}
+            value={
+              incident.expiresInS === null
+                ? null
+                : hours
+                  ? incident.expiresInS / 3600
+                  : incident.expiresInS / 60
+            }
+            onChange={(n) => set({ expiresInS: n === null ? null : n * (hours ? 3600 : 60) })}
+          />
+          <Choice
+            label=""
+            spoken={w.alert.expires}
+            value={hours ? 'hours' : 'minutes'}
+            items={[
+              { id: 'minutes', title: w.part.minutes },
+              { id: 'hours', title: w.alert.hours },
+            ]}
+            onPick={(k) => {
+              const minutes = Math.max(1, Math.round((incident.expiresInS ?? 3600) / 60));
+              set({
+                expiresInS:
+                  k === 'hours' ? Math.min(24, Math.max(1, Math.round(minutes / 60))) * 3600 : minutes * 60,
+              });
+            }}
+          />
+          <Hint text={w.alert.expiresNote} />
+        </>
+      ) : null}
     </>
   );
 }

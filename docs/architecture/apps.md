@@ -438,6 +438,12 @@ HOM-254): the take-over page (web `HomeTakeOver.tsx`, phone `screens/homeBox/tak
 with its last comparison from `rules.check`, takes a group over together, and turns `check_needed` into the owner's
 “Take over anyway” (`rules.switch` with `anyway`); a rule with `editable: false` shows “Can't be changed here” and no
 Edit. Their views are `homeBox/ruleChecks.ts`.
+From Home API 2.30 both editors can turn a message into an incident alert and start the same automation from
+an answer it offers. The recipient opens the alert on the receiving phone in that Home session. The client
+(`homeBoxApp/incidentAlerts.ts`) checks the box on return and discards late results after a switch. Opening and
+answering are separate calls. A lost answer needs an explicit retry. Settings also lets each person set quiet
+hours and review individual outside presence inputs at the revision they saw.
+
 From Home API 2.28 owners and admins see what an automation or scene sends before it acts
 ([home-operation-reviews.md](../contracts/home-operation-reviews.md)): switching one on opens a review (web
 `HomeOperationReview.tsx` `SwitchReviewHere`, phone `screens/homeBox/operationReview.tsx` `HomeSwitchReviewSheet`, kept by

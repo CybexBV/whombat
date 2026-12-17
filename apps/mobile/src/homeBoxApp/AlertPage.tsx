@@ -1,0 +1,181 @@
+/**
+ * An incident alert opened from its notification on the phone (Home API 2.30): what the Home box said to this person,
+ * whether it is urgent, the answers it offers and until when, and what became of an answer. Only the person's own
+ * session on this Home box opens it; a linked Whombat's pages never do.
+ *
+ * The answers go away at their close by this phone's clock as well as the Home box's, and while the Home box can't be
+ * reached nothing can be sent. An answer that got no reply waits for Send again, which sends the same answer for the
+ * same alert; the Home box takes it once. The page belongs to one Home box and one alert (`HomeAlertScreen` keys it):
+ * another box's page starts afresh and never answers this one.
+ */
+import {
+  fillWords,
+  type HomeAlertView,
+  type HomeOpenedAlert,
+  homeAlertReplyLine,
+  homeAlertsWords,
+  homeAlertView,
+  homeIncidentAlertsSpoken,
+} from '@whombat/client/home-box-app';
+import { useHomeAlert, useHomeAlertReply } from '@whombat/client/home-box-app/react';
+import { useEffect, useMemo, useState } from 'react';
+import { View } from 'react-native';
+import { useI18n } from '../i18n';
+import { Card, ErrorLine } from '../managed/ui';
+import { SettingsPage } from '../settings/SettingsPages';
+import { Text } from '../theme/Text';
+import { useTheme } from '../theme/theme';
+import { Button } from '../ui/primitives';
+import { useHomeBoxScope } from './here';
+import { MoveChip } from './migrateParts';
+
+/** Moves the page on when the answers close, so they go away on time. */
+function useClosingClock(closesInMs: number | null): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (closesInMs === null) return;
+    const id = setTimeout(() => setNow(Date.now()), closesInMs + 50);
+    return () => clearTimeout(id);
+  }, [closesInMs]);
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), 30_000);
+    return () => clearInterval(id);
+  }, []);
+  return now;
+}
+
+export function HomeAlertPage({ alertRef }: { alertRef: string }) {
+  const here = useHomeBoxScope();
+  const theme = useTheme();
+  const { rawLocale } = useI18n();
+  const w = useMemo(() => homeAlertsWords(rawLocale).alert, [rawLocale]);
+  const version = here ? (here.state.phase === 'open' ? here.state.api : (here.version ?? null)) : null;
+  const connected = here?.state.phase === 'open';
+  const older = version !== null && !homeIncidentAlertsSpoken(version);
+  const read = useHomeAlert(here?.app ?? null, alertRef, !!here && connected && !older);
+  const reply = useHomeAlertReply(here?.app ?? null, here?.box ?? '', alertRef);
+  const [closesInMs, setClosesInMs] = useState<number | null>(null);
+  const now = useClosingClock(closesInMs);
+  const opened: HomeOpenedAlert | null =
+    here && read.data?.status === 'alert' ? { box: here.box, ref: alertRef, alert: read.data.alert } : null;
+  const view: HomeAlertView | null = opened
+    ? homeAlertView(opened.alert, { locale: rawLocale, now: new Date(now) })
+    : null;
+  useEffect(() => setClosesInMs(view?.closesInMs ?? null), [view?.closesInMs]);
+  if (!here) return null;
+
+  const home = here.name;
+  const labelOf = (id: string) =>
+    view?.answers.find((x) => x.id === id)?.label ??
+    opened?.alert.actions.find((x) => x.id === id)?.label ??
+    id;
+  const st = reply.state;
+  // A lost answer that can no longer be given (answered elsewhere, closed) says only where the alert stands.
+  const lostShown = st.status === 'lost' && (view?.answers.length ?? 0) > 0;
+  const replyLine =
+    st.status === 'idle' || st.status === 'sending' || (st.status === 'lost' && !lostShown)
+      ? null
+      : homeAlertReplyLine(st, labelOf(st.action), { locale: rawLocale });
+  const canAnswer = connected && !reply.sending;
+
+  return (
+    <SettingsPage title={view?.title ?? w.title} back={home}>
+      {older ? (
+        <Text size={14} lh={1.45} color={theme.colors.ink2} testID="home-alert-older">
+          {fillWords(w.older, { home })}
+        </Text>
+      ) : !connected ? (
+        <Text size={14} lh={1.45} color={theme.colors.ink2} testID="home-alert-offline">
+          {fillWords(view ? w.offlineAnswer : w.offline, { home })}
+        </Text>
+      ) : null}
+      {older ? null : !read.wellFormed || read.data?.status === 'unknown' ? (
+        <Card label={w.unknownTitle}>
+          <View style={{ padding: 16 }} testID="home-alert-unknown">
+            <Text size={15} lh={1.45}>
+              {w.unknownLine}
+            </Text>
+          </View>
+        </Card>
+      ) : view ? (
+        <Card label={w.title}>
+          <View style={{ padding: 16, gap: 10 }} testID={`home-alert-${view.status}`}>
+            {view.urgent ? (
+              <View style={{ flexDirection: 'row' }}>
+                <MoveChip tone="warn" text={w.urgent} />
+              </View>
+            ) : null}
+            <Text size={17} lh={1.5} testID="home-alert-says">
+              {view.says}
+            </Text>
+            <View style={{ gap: 3 }} accessibilityLiveRegion="polite">
+              <Text size={15} weight={600} lh={1.4}>
+                {view.statusLine}
+              </Text>
+              {view.closes ? (
+                <Text size={13} lh={1.4} color={theme.colors.mut}>
+                  {view.closes}
+                </Text>
+              ) : null}
+            </View>
+          </View>
+          {view.answers.length > 0 ? (
+            <View style={{ borderTopWidth: 1, borderTopColor: theme.colors.line, padding: 16, gap: 10 }}>
+              <Text size={13} weight={600} color={theme.colors.mut} accessibilityRole="header">
+                {w.answers}
+              </Text>
+              {view.answers.map((x, i) => (
+                <Button
+                  key={x.id}
+                  label={st.status === 'sending' && st.action === x.id ? w.sending : x.label}
+                  accessibilityLabel={x.label}
+                  variant={i > 0 || view.answers.length === 1 ? 'primary' : 'secondary'}
+                  disabled={!canAnswer}
+                  busy={st.status === 'sending' && st.action === x.id}
+                  wrap
+                  onPress={() => void reply.send(opened, x.id)}
+                />
+              ))}
+            </View>
+          ) : null}
+          {replyLine ? (
+            <View
+              style={{ paddingHorizontal: 16, paddingBottom: 16, gap: 10 }}
+              testID={`home-alert-reply-${st.status}`}
+            >
+              {st.status === 'answered' ? (
+                <Text size={14} lh={1.45} color={theme.colors.ink2} accessibilityLiveRegion="polite">
+                  {replyLine}
+                </Text>
+              ) : (
+                <ErrorLine text={replyLine} />
+              )}
+              {lostShown ? (
+                <Button
+                  label={w.sendAgain}
+                  variant="secondary"
+                  disabled={!canAnswer}
+                  onPress={() => void reply.retry(opened)}
+                />
+              ) : null}
+            </View>
+          ) : null}
+        </Card>
+      ) : read.isError ? (
+        <View style={{ gap: 10 }} testID="home-alert-failed">
+          <ErrorLine text={w.failed} />
+          <Button
+            label={w.tryAgain}
+            variant="secondary"
+            disabled={!connected}
+            onPress={() => void read.refetch()}
+          />
+        </View>
+      ) : connected ? (
+        <Text size={14} color={theme.colors.mut} testID="home-alert-loading">
+          {w.loading}
+        </Text>
+      ) : null}
+    </SettingsPage>
+  );
+}

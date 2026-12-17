@@ -7,7 +7,13 @@ import {
   type Proposal,
   proposalSafeForBulk,
 } from '@whombat/home-api/v2';
-import { MOVE_AI_CALL_EXAMPLES, MOVE_AI_READY, PROPOSALS } from '@whombat/home-api/v2/examples';
+import {
+  CELLAR_BODY,
+  FREEZER_BODY,
+  MOVE_AI_CALL_EXAMPLES,
+  MOVE_AI_READY,
+  PROPOSALS,
+} from '@whombat/home-api/v2/examples';
 import { describe, expect, it } from 'vitest';
 import { HomeBoxV2Error } from '../homeBox/v2/whombat';
 import { createFakeHomeApp, FAKE_MOVE_AI_SAFETY_NOW } from './fake';
@@ -34,6 +40,7 @@ import {
 } from './moveAi';
 import { homeMoveAiNames, homeProposalDoes } from './moveAiDoes';
 import { homeAppQueryKey } from './react';
+import { homeMigrateWords } from './words';
 
 const o = { locale: 'en', timeZone: 'Europe/Amsterdam' };
 const ready = MOVE_AI_READY as unknown as MoveAi;
@@ -599,6 +606,42 @@ describe('what a suggestion does, in Home’s words', () => {
       expect(urgent?.text).toContain('Someone is at the door');
       expect(urgent?.text).not.toBe(calm?.text);
     }
+  });
+
+  it('says every part of an alert that decides who hears it, and names the answer that starts its undo (2.30)', () => {
+    const withBody = (b: unknown): Proposal =>
+      ({
+        ...P.rule,
+        payload: { ...(P.rule as Extract<Proposal, { kind: 'rule' }>).payload, body: b },
+      }) as Proposal;
+    const row = (b: unknown, key: string, locale = 'en') =>
+      homeProposalDoes(withBody(b), names, { ...o, locale })?.rows.find((r) => r.key === key)?.text ?? '';
+    const w = homeMigrateWords('en').ai.does.rule;
+    const freezer = row(FREEZER_BODY, 'then');
+    expect(freezer).toContain('The garage freezer is warming up');
+    expect(freezer).toContain(w.alert.breaksQuiet);
+    expect(freezer).toContain(w.alert.role.owner);
+    expect(freezer).toContain(w.alert.least.admin);
+    expect(freezer).toContain('Door is shut');
+    expect(freezer).toContain('1 h');
+    expect(row(FREEZER_BODY, 'until')).toContain('The garage freezer is cold again');
+    // The answer that starts the cellar rule's undo is named by its label and its alert's title, never by its id.
+    const cellar = row(CELLAR_BODY, 'until');
+    expect(cellar).toContain('Close the valve');
+    expect(cellar).toContain('Water in the cellar');
+    expect(cellar).not.toContain('close_valve');
+    expect(row(CELLAR_BODY, 'then')).toContain(
+      w.alert.answerRole.admin.replace('{answer}', 'Close the valve'),
+    );
+    const nl = row(CELLAR_BODY, 'until', 'nl');
+    expect(nl).toContain('Close the valve');
+    expect(nl).not.toBe(cellar);
+    // A start on an alert the rule doesn't send still reads as a person would say it.
+    const stray = {
+      ...CELLAR_BODY,
+      until: { ...CELLAR_BODY.until, when: { ...CELLAR_BODY.until.when, incident: 'x' } },
+    };
+    expect(row(stray, 'until')).toContain(w.anAnswer);
   });
 
   it('outlines a dashboard’s pages and who sees it', () => {

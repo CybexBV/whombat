@@ -190,6 +190,11 @@ export const HomeBoxSettingsScreen = lazyRouteComponent(
   () => import('../../features/homeBoxApp/HomeBoxSettingsPage'),
   'HomeBoxSettingsPage',
 );
+/** An incident alert opened from its notification on a shared Home box (Home API 2.30). */
+export const HomeAlertScreen = lazyRouteComponent(
+  () => import('../../features/homeBoxApp/HomeAlertPage'),
+  'HomeAlertPage',
+);
 /** Routines → Optional help on a shared Home box (fixture mode hands the made-up help). */
 export const HomeAssistanceScreen = lazyRouteComponent(
   () => import('../../features/homeBox/HouseholdAssistance'),

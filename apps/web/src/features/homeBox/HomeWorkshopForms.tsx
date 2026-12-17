@@ -128,6 +128,11 @@ function MakerForm({ m, locale, onCancel }: { m: Maker; locale: string | null; o
   return (
     <div className={s.body}>
       <p className={s.intro}>{w.make.intro}</p>
+      {m.note ? (
+        <p className={s.intro} data-home-workshop-maker-note="">
+          {m.note}
+        </p>
+      ) : null}
       <div className={s.fields}>
         <label className={s.field}>
           <span className={s.label}>{w.make.name}</span>

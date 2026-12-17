@@ -158,6 +158,7 @@ function MakerForm({ m, locale }: { m: Maker; locale: string | null }) {
   return (
     <>
       <Text lh={1.45}>{w.make.intro}</Text>
+      {m.note ? <Text lh={1.45}>{m.note}</Text> : null}
       <FormField
         label={w.make.name}
         value={m.name}

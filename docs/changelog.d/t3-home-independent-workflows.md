@@ -13,3 +13,5 @@
   in from Home Assistant.
 - Before saving or switching on an automation or scene, you can review each action, including what happens
   in a branch or a linked scene. Bring in shows which actions still need attention.
+- Automations can send alerts with answers and wait for quiet hours to end. In Settings, choose quiet hours
+  and decide which presence inputs can report when you’re home.

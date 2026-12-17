@@ -8,18 +8,23 @@
  */
 import { formatLocaleList } from '@whombat/core/i18n';
 import type { DeviceKind, DeviceRow, RoomCard, Unit } from '@whombat/home-api';
-import type {
-  ControlValue,
-  DashboardSection,
-  ImportReviewItem,
-  PersonRow,
-  Proposal,
-  RuleDo,
-  RuleIf,
-  RuleWhen,
-  SceneRow,
-  ValueTest,
+import {
+  type ControlValue,
+  type DashboardSection,
+  type ImportReviewItem,
+  INCIDENT_ACKNOWLEDGE,
+  type PersonRow,
+  type Proposal,
+  type RuleBody,
+  type RuleDo,
+  type RuleIf,
+  type RuleWhen,
+  type SceneRow,
+  type ValueTest,
 } from '@whombat/home-api/v2';
+
+type StepsBody = Extract<RuleBody, { kind: 'steps' }>;
+
 import { formatHomeNumber, formatHomeReading } from '../homeBox/format';
 import { homeBoxWords } from '../homeBox/index';
 import { homeWeekdays } from '../homeBox/ruleEditor';
@@ -190,7 +195,7 @@ function ruleDoes(
   if (body.kind === 'program') {
     rows.push({ key: 'program', label: w.rule.program, text: w.rule.programs[body.program] });
   } else {
-    const say = ruleWords(names, o);
+    const say = ruleWords(names, o, body);
     rows.push({ key: 'when', label: w.rule.when, text: or(body.when.map(say.when), o) });
     if (body.onlyIf.length)
       rows.push({ key: 'onlyIf', label: w.rule.onlyIf, text: and(body.onlyIf.map(say.cond), o) });
@@ -214,11 +219,22 @@ const and = (parts: string[], o: HomeViewOptions) => formatLocaleList(parts, o.l
 const or = (parts: string[], o: HomeViewOptions) =>
   parts.length < 2 ? (parts[0] ?? '') : parts.join(`${homeMigrateWords(o.locale).ai.does.rule.or}`);
 
-/** How a rule's parts are said, with Home's names. */
-function ruleWords(names: HomeMoveAiNames, o: HomeViewOptions) {
+/**
+ * How a rule's parts are said, with Home's names. An incident alert says every part that decides who hears it and what
+ * an answer may start, and a start on an answer names the alert and the answer by the words of `body`'s own messages.
+ */
+function ruleWords(names: HomeMoveAiNames, o: HomeViewOptions, body?: StepsBody) {
   const w = homeMigrateWords(o.locale).ai.does.rule;
   const modes = homeModesWords(o.locale).mode.modes as Record<string, string>;
   const days = homeWeekdays(o.locale);
+  // The rule's alerts by key: its first message's title and each answer's label, never the keys themselves.
+  const alerts = new Map<string, { title: string; answers: Map<string, string> }>();
+  for (const s of body ? [...body.do, ...(body.until?.do ?? [])] : []) {
+    if (s.do !== 'notify' || !s.incident) continue;
+    const alert = alerts.get(s.incident.key) ?? { title: s.title, answers: new Map<string, string>() };
+    for (const a of s.incident.actions) if (!alert.answers.has(a.id)) alert.answers.set(a.id, a.label);
+    alerts.set(s.incident.key, alert);
+  }
   const value = (id: string) => {
     const v = names.value(id);
     const device = v?.device ?? names.device(deviceOf(id))?.name ?? null;
@@ -290,8 +306,15 @@ function ruleWords(names: HomeMoveAiNames, o: HomeViewOptions) {
         return w.start;
       case 'mode':
         return fill(w.modeBecomes, { mode: modes[x.to] ?? x.to });
-      default:
+      case 'presence':
         return fill(x.change === 'arrives' ? w.arrives : w.leaves, { who: who(x.who) });
+      default: {
+        const alert = alerts.get(x.incident);
+        if (!alert) return w.anAnswer;
+        if (x.action === INCIDENT_ACKNOWLEDGE) return fill(w.acknowledges, { title: alert.title });
+        const answer = alert.answers.get(x.action);
+        return answer ? fill(w.answers, { answer, title: alert.title }) : w.anAnswer;
+      }
     }
   };
   const cond = (x: RuleIf): string => {
@@ -342,7 +365,42 @@ function ruleWords(names: HomeMoveAiNames, o: HomeViewOptions) {
         return fill(w.modeTo, { mode: modes[x.to] ?? x.to });
       default: {
         const to = 'everyone' in x.to ? w.everyone : formatLocaleList(x.to.people.map(who), o.locale);
-        return fill(x.urgent ? w.notifyUrgent : w.notify, { who: to, title: x.title, says: x.says });
+        const i = x.incident;
+        if (!i) return fill(x.urgent ? w.notifyUrgent : w.notify, { who: to, title: x.title, says: x.says });
+        const parts = [
+          ...(x.urgent ? [w.alert.urgent] : []),
+          ...(i.quiet === 'break_through' ? [w.alert.breaksQuiet] : []),
+          ...(i.roles
+            ? [
+                fill(w.alert.roles, {
+                  roles: formatLocaleList(
+                    i.roles.map((r) => w.alert.role[r]),
+                    o.locale,
+                  ),
+                }),
+              ]
+            : []),
+          ...(i.minRole === 'member' ? [] : [w.alert.least[i.minRole]]),
+          ...(i.actions.length
+            ? [
+                fill(w.alert.answers, {
+                  answers: formatLocaleList(
+                    i.actions.map((a) =>
+                      a.minRole && a.minRole !== 'member'
+                        ? fill(w.alert.answerRole[a.minRole], { answer: a.label })
+                        : a.label,
+                    ),
+                    o.locale,
+                  ),
+                }),
+              ]
+            : []),
+          fill(w.alert.expires, { time: time(i.expiresInS) }),
+        ];
+        return fill(w.alert.step, {
+          step: fill(w.alert[i.change], { who: to, title: x.title, says: x.says }),
+          parts: parts.join(', '),
+        });
       }
     }
   };

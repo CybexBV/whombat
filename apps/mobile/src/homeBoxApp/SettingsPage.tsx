@@ -46,6 +46,7 @@ import { type HomeBoxHere, useHomeBoxScope } from './here';
 import { HomeMigrateSettingsRows } from './migrateSettings';
 import { HomeNotifyPart } from './NotifyPart';
 import { OwnLinkPart } from './OwnLinkPart';
+import { HomePresenceInputsPart, homePresenceInputsPartShown } from './PresenceInputsPart';
 import { UpdatesPart } from './UpdatesPart';
 import { useKeepHomeName } from './useKeepHomeName';
 import { HomeVoicePart, homeVoiceShown } from './VoicePart';
@@ -79,6 +80,8 @@ export function HomeBoxSettingsPage({ back }: { back?: string }) {
       />
       {/* From 2.27 the person's own phone battery sharing: theirs to start on this phone and stop anywhere. */}
       {homeAppSensorsPartShown(here) ? <HomeAppSensorsPart key={here.box} here={here} /> : null}
+      {/* From 2.30 the person's own yes or no to the presence inputs bound to them. */}
+      {homePresenceInputsPartShown(here) ? <HomePresenceInputsPart key={here.box} here={here} /> : null}
       {here.powers.decide && here.state.phase === 'open' ? (
         <Card>
           <ControlPart

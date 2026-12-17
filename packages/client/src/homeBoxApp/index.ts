@@ -100,6 +100,7 @@ export * from './homeQuestion';
 export * from './homeSnapshot';
 export * from './household';
 export * from './householdSetup';
+export * from './incidentAlerts';
 export * from './join';
 export * from './live';
 export * from './menu';

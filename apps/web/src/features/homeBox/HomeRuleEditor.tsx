@@ -28,6 +28,7 @@ import {
   homeDraftSetNames,
   homeEditorRooms,
   homeFormProblemsAt,
+  homeIncidentAlertsSpoken,
   homeNewRuleForm,
   homeRuleEditable,
   homeRuleEditorWords,
@@ -81,6 +82,7 @@ import {
   PartRow,
   Preview,
   Problems,
+  RuleAlerts,
   replace,
   SetValue,
   StepList,
@@ -241,13 +243,15 @@ function RuleEditor({
   // From 2.28 Save waits until what the draft would send has been read whole and nothing stops it.
   const ops = useDraftOperationReview(r, readyDraft);
   const names = useOperationNames(r);
+  const minor = r?.minor ?? 0;
+  const alerts = useMemo(() => ({ offered: homeIncidentAlertsSpoken(minor), form }), [minor, form]);
   if (!r) return null;
   const problems = result.ok ? [] : result.problems;
   // The name asks only once the person has typed one or everything else is filled in.
   const shownProblems = named ? problems : problems.filter((p) => p.at !== 'name' || problems.length === 1);
   const set = (patch: Partial<HomeRuleForm>) => setForm((f) => ({ ...f, ...patch }));
   const ready = draft.state === 'ready' ? draft.draft : null;
-  return (
+  const page = (
     <div className={e.layout} data-home-rule-editor={rule ?? 'new'}>
       <div className={e.main}>
         {ask.visible && (
@@ -334,7 +338,7 @@ function RuleEditor({
               kinds={kinds.when}
               kind={when.on}
               kindWords={w.when}
-              onKind={(k) => set({ when: replace(form.when, i, homeBlankWhen(k)) })}
+              onKind={(k) => set({ when: replace(form.when, i, homeBlankWhen(k, form)) })}
               problems={homeFormProblemsAt(shownProblems, `when.${i}`)}
               onRemove={
                 form.when.length > 1 ? () => set({ when: form.when.filter((_, n) => n !== i) }) : undefined
@@ -418,7 +422,7 @@ function RuleEditor({
                 kinds={kinds.when}
                 kind={form.until.when.on}
                 kindWords={w.when}
-                onKind={(k) => set({ until: form.until && { ...form.until, when: homeBlankWhen(k) } })}
+                onKind={(k) => set({ until: form.until && { ...form.until, when: homeBlankWhen(k, form) } })}
                 problems={homeFormProblemsAt(shownProblems, 'until.when')}
                 onRemove={() => set({ until: null })}
                 w={w}
@@ -504,6 +508,8 @@ function RuleEditor({
       </div>
     </div>
   );
+  // The alerts of a message and the starts on their answers read the whole automation.
+  return <RuleAlerts.Provider value={alerts}>{page}</RuleAlerts.Provider>;
 }
 
 /** A condition's row: one condition, or “Any of these” with its own list. */

@@ -1121,6 +1121,76 @@ describe('what an automation sends, on the phone (Home API 2.28)', () => {
   });
 });
 
+describe('alerts in an automation on the phone (Home API 2.30)', () => {
+  it('spells out an automation’s alert on its page, and opens it in the editor with every part', async () => {
+    const { here, fake } = hereFor('owner');
+    // Invented: a greenhouse near frost, to admins and the owner, with an answer; resolved once it is warm again.
+    const alert = (change: 'open' | 'resolved', title: string) => ({
+      do: 'notify' as const,
+      to: { everyone: true as const },
+      title,
+      says: 'It reads below 2 °C.',
+      urgent: change === 'open',
+      incident: {
+        key: 'greenhouse_frost',
+        change,
+        quiet: change === 'open' ? ('break_through' as const) : ('respect' as const),
+        roles: ['owner' as const, 'admin' as const],
+        minRole: 'admin' as const,
+        actions: change === 'open' ? [{ id: 'heater_on', label: 'Turn the heater on' }] : [],
+        expiresInS: 3600,
+      },
+    });
+    const value = 'greenhouse-probe.temperature';
+    const id = fake.rules.workshop.create('Greenhouse frost', {
+      kind: 'steps',
+      when: [{ on: 'value', value, test: { is: 'below', than: 2 }, for: 600 }],
+      onlyIf: [],
+      do: [alert('open', 'Greenhouse near frost')],
+      until: {
+        when: { on: 'value', value, test: { is: 'above', than: 5 } },
+        do: [alert('resolved', 'Greenhouse warm again')],
+      },
+    });
+    const navigation = navigationStub();
+    const page = await drawIn(
+      here,
+      <HomeRuleScreen
+        navigation={navigation as unknown as ComponentProps<typeof HomeRuleScreen>['navigation']}
+        route={{ key: 'rule', name: 'HomeRule', params: { rule: id, back: R.tab.label } }}
+      />,
+    );
+    await until(() => page.texts().includes(R.page.alerts));
+    expect(page.texts()).toContain('Greenhouse near frost');
+    expect(page.texts()).toContain('Greenhouse warm again');
+    // A screen reader hears each alert as one item, with its answers.
+    const read = page
+      .all('View')
+      .map((n) => n.props.accessibilityLabel as string | undefined)
+      .find((l) => l?.startsWith('Greenhouse near frost'));
+    expect(read).toContain('Turn the heater on');
+    await page.unmount();
+
+    const editor = await drawIn(
+      here,
+      <HomeRuleEditScreen
+        navigation={navigation as unknown as ComponentProps<typeof HomeRuleEditScreen>['navigation']}
+        route={{ key: 'edit', name: 'HomeRuleEdit', params: { rule: id, homeBox: here.box } }}
+      />,
+    );
+    const answer = () =>
+      editor.all('TextInput').find((n) => n.props.accessibilityLabel === E.alert.answerLabel);
+    await until(() => !!answer());
+    expect(answer()?.props.value).toBe('Turn the heater on');
+    const toggles = editor
+      .all('Pressable')
+      .filter((n) => n.props.accessibilityRole === 'togglebutton')
+      .map((n) => [n.props.accessibilityLabel, n.props.accessibilityState?.checked]);
+    expect(toggles).toContainEqual([E.alert.make, true]);
+    await editor.unmount();
+  });
+});
+
 describe('a Home box that doesn’t know this phone', () => {
   it('says so once, for this phone, with what to do and no tabs or Try again', async () => {
     const { here } = hereFor('owner');

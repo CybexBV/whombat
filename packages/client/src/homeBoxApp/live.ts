@@ -177,9 +177,13 @@ export function applyHomeLiveMessage(qc: QueryClient, message: HomeLiveMessage):
           readAgain(qc, 'dashboard');
         if (part === 'dashboards') readAgain(qc, 'ha.dashboards');
         if (part === 'notify') for (const call of NOTIFY_CALLS) readAgain(qc, call);
+        // An open alert (2.30): answered on another device, or the person no longer bound to it.
+        if (part === 'notify' || part === 'you') readAgain(qc, 'notify.alert.open');
         if (part === 'voice') readAgain(qc, 'voice');
         // Who's home (2.8): its own read.
         if (part === 'presence') readAgain(qc, 'presence');
+        // The person's own presence inputs (2.30): a consent, a binding the operator changed, sharing turned off.
+        if (part === 'presence' || part === 'people' || part === 'you') readAgain(qc, 'presence.inputs');
         // A room's lights, their results and Home's decisions (2.13): each reader reads its own permitted view again.
         // When access or consent changes, every private household view reads again so revoked details leave at once.
         if (

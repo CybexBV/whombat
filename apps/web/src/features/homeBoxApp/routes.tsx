@@ -2,7 +2,8 @@
  * A shared Home box's addresses (docs/decisions/home.md): `/homebox/<key>` (Home from Home API 2.13, Rooms below it),
  * `/homebox/<key>/<tab>` (Rooms at `rooms` from 2.13), Routines and Activity (2.13), a room's
  * and a device's page, an automation's page (`automations/<rule>`) and the switch-over from Home Assistant
- * (`automations/switch-over`), Bring in, Set up Compare, People, its settings and the owner's handover rehearsal
+ * (`automations/switch-over`), an incident alert opened from its notification (`alerts/<ref>`, from Home API 2.30),
+ * Bring in, Set up Compare, People, its settings and the owner's handover rehearsal
  * under them (`settings/handover`), optional help under Routines (`routines/help`, the saved routine at
  * `routines/help/routine`, a new one at `routines/help/new`), the move from Home Assistant
  * (`migrate`), the owner's channels and local MQTT and ESPHome devices (`channels`, from Home API 2.25), the wall
@@ -14,6 +15,7 @@
 import { type AnyRoute, createRoute, notFound, useSearch } from '@tanstack/react-router';
 import { HOME_TABS } from '@whombat/client/home-box/api';
 import {
+  HomeAlertScreen,
   HomeAssistanceScreen,
   HomeBoxSettingsScreen,
   HomeBoxShellScreen,
@@ -152,6 +154,15 @@ export function homeBoxRoutes<P extends AnyRoute>(parent: () => P) {
     path: 'settings',
     component: withScreens([HomeBoxSettingsScreen], function HomeBoxSettingsRoute() {
       return <HomeBoxSettingsScreen />;
+    }),
+  });
+
+  // An incident alert opened from its notification (2.30): the person's own, by its push's ref.
+  const alert = createRoute({
+    getParentRoute: () => shell,
+    path: 'alerts/$ref',
+    component: withScreens([HomeAlertScreen], function HomeBoxAlertRoute() {
+      return <HomeAlertScreen />;
     }),
   });
 
@@ -350,6 +361,7 @@ export function homeBoxRoutes<P extends AnyRoute>(parent: () => P) {
     activity,
     people,
     settings,
+    alert,
     handover,
     help,
     helpRoutine,

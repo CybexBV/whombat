@@ -12,6 +12,11 @@
  * triggers, conditions and steps it already has. They are no devices: the automation editor adds them to its choices
  * (`ruleWorkshopChoices.ts`), the scene editor never does, nothing sets an event, and an event lasts only a moment, so
  * a start never waits for one to last.
+ *
+ * From 2.30 a message may be an incident alert (`incident`): which alert of the rule, whether it opens, updates or
+ * resolves it, quiet hours, the roles it reaches, its answers and how long they work. A rule may also start on an
+ * answer to one of its own alerts (`alert_answer`). Every part of an alert is kept as the person saw it: the form reads
+ * and writes each field, never a default in its place, so changing the name of such a rule keeps its alerts whole.
  */
 import {
   type ControlValue,
@@ -22,10 +27,23 @@ import {
   type ValueRange,
 } from '@whombat/home-api';
 import {
+  alertAnswerProblems,
   EVENT_DEVICE,
   HELPER_DEVICE,
   HOME_RULES_PEOPLE_MINOR,
   type HomeCallInput,
+  type HomeRole,
+  INCIDENT_ACKNOWLEDGE,
+  INCIDENT_ACTION_ID_RE,
+  INCIDENT_ACTION_LABEL_MAX,
+  INCIDENT_ACTIONS_MAX,
+  INCIDENT_EXPIRY_MAX_S,
+  INCIDENT_EXPIRY_MIN_S,
+  INCIDENT_KEY_RE,
+  type IncidentChange,
+  type IncidentQuiet,
+  incidentAlertsOffered,
+  notifyIncidentProblems,
   PLACE_MODES,
   type PlaceMode,
   RULE_NOTIFY_PEOPLE_MAX,
@@ -313,7 +331,33 @@ export type HomeWhenForm =
   | { on: 'every'; minutes: number | null }
   | { on: 'start' }
   | { on: 'mode'; to: HomePlaceMode }
-  | { on: 'presence'; who: HomePresenceWho; change: 'arrives' | 'leaves' };
+  | { on: 'presence'; who: HomePresenceWho; change: 'arrives' | 'leaves' }
+  /** From 2.30: an answer to one of the rule's own alerts, by the alert's key and the answer's id. */
+  | { on: 'alert_answer'; incident: string | null; action: string | null };
+
+/** From 2.30: one of an alert's own answers besides “acknowledge”, and the least role that may give it. */
+export interface HomeIncidentActionForm {
+  /** Never shown: it ties the answer to a start that waits for it. */
+  id: string;
+  label: string;
+  /** Null: anyone the alert went to. */
+  minRole: HomeRole | null;
+}
+
+/** From 2.30: what makes a message an incident alert. Every field is the person's own. */
+export interface HomeIncidentForm {
+  /** Which alert of the rule: the same key opens, updates and resolves it. Never shown. */
+  key: string;
+  change: IncidentChange;
+  quiet: IncidentQuiet;
+  /** Narrows a message to everyone to these roles; null for everyone. */
+  roles: HomeRole[] | null;
+  /** Nobody below this role gets it, even when named. */
+  minRole: HomeRole;
+  actions: HomeIncidentActionForm[];
+  /** How long its answers work and a held copy may still go, in seconds; null while the person types. */
+  expiresInS: number | null;
+}
 
 export type HomeIfOneForm =
   | { if: 'value'; value: string | null; test: HomeTestForm | null }
@@ -330,8 +374,17 @@ export type HomeDoForm =
   | { do: 'scene'; scene: string | null }
   | { do: 'wait'; seconds: number | null }
   | { do: 'mode'; to: HomePlaceMode }
-  /** A phone message: to everyone, or to the people picked. */
-  | { do: 'notify'; everyone: boolean; people: string[]; title: string; says: string; urgent: boolean };
+  /** A phone message: to everyone, or to the people picked; from 2.30 maybe an incident alert. */
+  | {
+      do: 'notify';
+      everyone: boolean;
+      people: string[];
+      title: string;
+      says: string;
+      urgent: boolean;
+      /** Absent or null: a plain message. */
+      incident?: HomeIncidentForm | null;
+    };
 
 export interface HomeRuleForm {
   name: string;
@@ -353,6 +406,7 @@ export const HOME_WHEN_KINDS = [
   'start',
   'mode',
   'presence',
+  'alert_answer',
 ] as const satisfies readonly HomeWhenForm['on'][];
 export const HOME_IF_KINDS = [
   'value',
@@ -379,16 +433,33 @@ export const HOME_DO_KINDS = [
 
 /** The kinds that came with 2.8: the home's mode, who is home, and phone messages. */
 const KINDS_28: ReadonlySet<string> = new Set(['mode', 'presence', 'notify']);
+/** The kind that came with 2.30: an answer to one of the rule's own alerts. */
+const KINDS_230: ReadonlySet<string> = new Set(['alert_answer']);
 
 /** Whether a Home box speaking this minor of Home API 2 takes the 2.8 kinds. */
 export function homeRulesPeopleSpoken(minor: number | null | undefined): boolean {
   return (minor ?? 0) >= HOME_RULES_PEOPLE_MINOR;
 }
 
-/** The kinds the editors offer for a Home box at this minor: 2.1's, and from 2.8 the mode, presence and messages. */
+/**
+ * Whether a Home box speaking this minor of Home API 2 takes incident alerts and answers to them (2.30). Below it the
+ * editors offer neither, and the older box's strict schema refuses them rather than dropping them.
+ */
+export function homeIncidentAlertsSpoken(minor: number | null | undefined): boolean {
+  return incidentAlertsOffered(minor ?? 0);
+}
+
+/**
+ * The kinds the editors offer for a Home box at this minor: 2.1's, from 2.8 the mode, presence and messages, and from
+ * 2.30 a start on an answer to one of the rule's alerts.
+ */
 export function homeRuleKinds(minor: number | null | undefined) {
   const keep = <K extends string>(kinds: readonly K[]): K[] =>
-    homeRulesPeopleSpoken(minor) ? [...kinds] : kinds.filter((k) => !KINDS_28.has(k));
+    kinds.filter(
+      (k) =>
+        (homeRulesPeopleSpoken(minor) || !KINDS_28.has(k)) &&
+        (homeIncidentAlertsSpoken(minor) || !KINDS_230.has(k)),
+    );
   return {
     when: keep(HOME_WHEN_KINDS),
     if: keep(HOME_IF_KINDS),
@@ -413,9 +484,19 @@ export const HOME_RULE_LIMITS = {
   notifyPeople: RULE_NOTIFY_PEOPLE_MAX,
   notifyTitle: RULE_NOTIFY_TITLE_MAX,
   notifySays: RULE_NOTIFY_SAYS_MAX,
+  /** An alert's own answers besides “acknowledge”, and the length of each one's label. */
+  alertActions: INCIDENT_ACTIONS_MAX,
+  alertActionLabel: INCIDENT_ACTION_LABEL_MAX,
+  /** How long an alert's answers work, in seconds: a minute to a day. */
+  alertExpiryMin: INCIDENT_EXPIRY_MIN_S,
+  alertExpiryMax: INCIDENT_EXPIRY_MAX_S,
 } as const;
 
-export function homeBlankWhen(kind: HomeWhenForm['on']): HomeWhenForm {
+/**
+ * A start of a kind. An answer start takes the first alert of `form` that may be answered, and its acknowledgement,
+ * so the person sees a whole start at once; without one it waits for them to pick.
+ */
+export function homeBlankWhen(kind: HomeWhenForm['on'], form?: HomeRuleForm | null): HomeWhenForm {
   switch (kind) {
     case 'value':
       return { on: 'value', value: null, test: null, forSeconds: null };
@@ -431,6 +512,14 @@ export function homeBlankWhen(kind: HomeWhenForm['on']): HomeWhenForm {
       return { on: 'mode', to: 'night' };
     case 'presence':
       return { on: 'presence', who: 'everyone', change: 'leaves' };
+    case 'alert_answer': {
+      const first = form ? homeRuleAlerts(form).find((a) => a.answerable) : undefined;
+      return {
+        on: 'alert_answer',
+        incident: first?.key ?? null,
+        action: first ? INCIDENT_ACKNOWLEDGE : null,
+      };
+    }
   }
 }
 
@@ -481,6 +570,111 @@ export function homeNewRuleForm(): HomeRuleForm {
   };
 }
 
+/* Incident alerts (2.30) ----------------------------------------------------------------------------------------- */
+
+type NotifyForm = Extract<HomeDoForm, { do: 'notify' }>;
+
+/** The messages of a form that are incident alerts, Do's first, then Undo later's. */
+function alertSteps(
+  form: Pick<HomeRuleForm, 'do' | 'until'>,
+): (NotifyForm & { incident: HomeIncidentForm })[] {
+  return [...form.do, ...(form.until?.do ?? [])].filter(
+    (s): s is NotifyForm & { incident: HomeIncidentForm } => s.do === 'notify' && !!s.incident,
+  );
+}
+
+/** One alert of a rule, as the editors offer it to pick: for another message of it, or for a start on its answers. */
+export interface HomeRuleAlert {
+  key: string;
+  /** The title of its first message, which people read as its name; empty while they type one. */
+  title: string;
+  /** Whether a start may wait for an answer to it: one of its messages opens or updates it. */
+  answerable: boolean;
+  /**
+   * The answers its opening and updating messages offer, each once: `acknowledge` first (`label` null, the editors
+   * say it), then the rule's own with the first label they have.
+   */
+  answers: { id: string; label: string | null }[];
+}
+
+/** The alerts of a form, each once, in the order their first message comes. */
+export function homeRuleAlerts(form: Pick<HomeRuleForm, 'do' | 'until'>): HomeRuleAlert[] {
+  const out = new Map<string, HomeRuleAlert>();
+  for (const step of alertSteps(form)) {
+    const i = step.incident;
+    let alert = out.get(i.key);
+    if (!alert) {
+      alert = { key: i.key, title: step.title.trim(), answerable: false, answers: [] };
+      out.set(i.key, alert);
+    }
+    if (!alert.title) alert.title = step.title.trim();
+    // A resolution offers no answers, so a start can't wait for one.
+    if (i.change === 'resolved') continue;
+    alert.answerable = true;
+    if (!alert.answers.some((a) => a.id === INCIDENT_ACKNOWLEDGE))
+      alert.answers.unshift({ id: INCIDENT_ACKNOWLEDGE, label: null });
+    for (const a of i.actions)
+      if (!alert.answers.some((x) => x.id === a.id)) alert.answers.push({ id: a.id, label: a.label.trim() });
+  }
+  return [...out.values()];
+}
+
+/** Words of a title as a key: plain letters and digits joined by `_`, never empty. */
+function keyWords(title: string): string {
+  return (
+    title
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '_')
+      .replace(/^_+|_+$/g, '')
+      .slice(0, 56)
+      .replace(/_+$/, '') || 'alert'
+  );
+}
+
+/** A key for a new alert of the form: from its message's title, once in the rule. */
+export function homeNewIncidentKey(form: Pick<HomeRuleForm, 'do' | 'until'>, title: string): string {
+  const taken = new Set(alertSteps(form).map((s) => s.incident.key));
+  const base = keyWords(title);
+  let key = base;
+  for (let n = 2; taken.has(key); n++) key = `${base}_${n}`;
+  return key;
+}
+
+/**
+ * An id for a new answer: once in the whole rule, so a start waiting for it hears only that answer, and kept when the
+ * person changes its label, so the start keeps hearing it.
+ */
+export function homeNewAlertAnswerId(form: Pick<HomeRuleForm, 'do' | 'until'>): string {
+  const taken = new Set(alertSteps(form).flatMap((s) => s.incident.actions.map((a) => a.id)));
+  let n = 1;
+  while (taken.has(`answer_${n}`)) n++;
+  return `answer_${n}`;
+}
+
+/**
+ * A message made an alert: a new alert of the rule that opens, waits for quiet hours, reaches everyone it names who is
+ * at least a member, offers only an acknowledgement and whose answers work for an hour. The editors show each of these,
+ * so the person sees what is kept.
+ */
+export function homeBlankIncident(form: Pick<HomeRuleForm, 'do' | 'until'>, title: string): HomeIncidentForm {
+  return {
+    key: homeNewIncidentKey(form, title),
+    change: 'open',
+    quiet: 'respect',
+    roles: null,
+    minRole: 'member',
+    actions: [],
+    expiresInS: 3600,
+  };
+}
+
+/** An alert part with another change: a resolution offers no answers. */
+export function homeIncidentWithChange(incident: HomeIncidentForm, change: IncidentChange): HomeIncidentForm {
+  return { ...incident, change, actions: change === 'resolved' ? [] : incident.actions };
+}
+
 const days = (d: readonly Weekday[] | undefined): Weekday[] => [...(d ?? [])];
 
 function testForm(test: ValueTest): HomeTestForm {
@@ -503,6 +697,8 @@ function whenForm(w: RuleWhen): HomeWhenForm {
       return { on: 'mode', to: w.to };
     case 'presence':
       return { on: 'presence', who: w.who, change: w.change };
+    case 'alert_answer':
+      return { on: 'alert_answer', incident: w.incident, action: w.action };
   }
 }
 
@@ -525,6 +721,18 @@ function ifForm(i: RuleIf): HomeIfForm {
   return i.if === 'any' ? { if: 'any', of: i.of.map(ifOneForm) } : ifOneForm(i);
 }
 
+function incidentForm(i: NonNullable<Extract<RuleDo, { do: 'notify' }>['incident']>): HomeIncidentForm {
+  return {
+    key: i.key,
+    change: i.change,
+    quiet: i.quiet,
+    roles: i.roles ? [...i.roles] : null,
+    minRole: i.minRole,
+    actions: i.actions.map((a) => ({ id: a.id, label: a.label, minRole: a.minRole ?? null })),
+    expiresInS: i.expiresInS,
+  };
+}
+
 function doForm(d: RuleDo): HomeDoForm {
   switch (d.do) {
     case 'set':
@@ -543,6 +751,8 @@ function doForm(d: RuleDo): HomeDoForm {
         title: d.title,
         says: d.says,
         urgent: d.urgent,
+        // A plain message's form stays as it was before alerts, without the part.
+        ...(d.incident ? { incident: incidentForm(d.incident) } : {}),
       };
   }
 }
@@ -596,7 +806,16 @@ export type HomeFormWhy =
   | 'title'
   | 'message'
   | 'event_hold'
-  | 'not_for_scenes';
+  | 'not_for_scenes'
+  /* From 2.30: an alert's parts, and a start on an answer to one. */
+  | 'pick_alert'
+  | 'pick_answer'
+  | 'break_through'
+  | 'pick_roles'
+  | 'roles_named'
+  | 'answer_label'
+  | 'answers_resolved'
+  | 'expiry';
 
 export interface HomeFormProblem {
   at: string;
@@ -705,6 +924,17 @@ function whenInput(
       const who = whoInput(w.who, at, problems, choices);
       return who ? { on: 'presence', who, change: w.change } : null;
     }
+    case 'alert_answer':
+      // Whether the rule offers this answer is checked against the whole rule once every part is read.
+      if (!w.incident || !INCIDENT_KEY_RE.test(w.incident)) {
+        problems.push({ at, why: 'pick_alert' });
+        return null;
+      }
+      if (!w.action || !INCIDENT_ACTION_ID_RE.test(w.action)) {
+        problems.push({ at, why: 'pick_answer' });
+        return null;
+      }
+      return { on: 'alert_answer', incident: w.incident, action: w.action };
   }
 }
 
@@ -866,16 +1096,75 @@ function doInput(
         problems.push({ at, why: 'message' });
         ok = false;
       }
-      if (!ok) return null;
+      const incident = d.incident ? incidentInput(d.incident, d, at, problems) : undefined;
+      if (!ok || incident === null) return null;
       return {
         do: 'notify',
         to: d.everyone ? { everyone: true } : { people },
         title,
         says,
         urgent: d.urgent,
+        ...(incident ? { incident } : {}),
       };
     }
   }
+}
+
+type RuleIncidentInput = NonNullable<Extract<RuleDo, { do: 'notify' }>['incident']>;
+
+/**
+ * A message's alert part as the Home box takes it, each field as the person left it, or null with what keeps it. A
+ * problem with one field sits at that field (`do.0.incident.quiet`), as the Home box would say it.
+ */
+function incidentInput(
+  i: HomeIncidentForm,
+  step: Pick<NotifyForm, 'everyone' | 'urgent'>,
+  at: string,
+  problems: HomeFormProblem[],
+): RuleIncidentInput | null {
+  const here = `${at}.incident`;
+  const before = problems.length;
+  if (!INCIDENT_KEY_RE.test(i.key)) problems.push({ at: `${here}.key`, why: 'pick_alert' });
+  const roles = i.roles ? [...new Set(i.roles)] : null;
+  if (roles && roles.length === 0) problems.push({ at: `${here}.roles`, why: 'pick_roles' });
+  // Only an urgent alert breaks through quiet hours, and roles narrow only a message to everyone.
+  for (const field of notifyIncidentProblems({
+    to: step.everyone ? { everyone: true } : { people: [] },
+    urgent: step.urgent,
+    incident: { ...i, roles: roles ?? undefined } as RuleIncidentInput,
+  }))
+    problems.push({ at: `${here}.${field}`, why: field === 'quiet' ? 'break_through' : 'roles_named' });
+  if (i.change === 'resolved' && i.actions.length)
+    problems.push({ at: `${here}.actions`, why: 'answers_resolved' });
+  if (i.actions.length > HOME_RULE_LIMITS.alertActions)
+    problems.push({ at: `${here}.actions`, why: 'too_many' });
+  const seen = new Set<string>();
+  const actions = i.actions.map((a, n) => {
+    const label = a.label.trim();
+    if (!label || label.length > HOME_RULE_LIMITS.alertActionLabel || /\p{Cc}/u.test(label))
+      problems.push({ at: `${here}.actions.${n}`, why: 'answer_label' });
+    if (!INCIDENT_ACTION_ID_RE.test(a.id) || a.id === INCIDENT_ACKNOWLEDGE || seen.has(a.id))
+      problems.push({ at: `${here}.actions.${n}`, why: 'twice' });
+    seen.add(a.id);
+    return { id: a.id, label, ...(a.minRole ? { minRole: a.minRole } : {}) };
+  });
+  const expires = i.expiresInS;
+  if (
+    !whole(expires) ||
+    expires < HOME_RULE_LIMITS.alertExpiryMin ||
+    expires > HOME_RULE_LIMITS.alertExpiryMax
+  )
+    problems.push({ at: `${here}.expiresInS`, why: 'expiry' });
+  if (problems.length > before || !whole(expires)) return null;
+  return {
+    key: i.key,
+    change: i.change,
+    quiet: i.quiet,
+    ...(roles ? { roles } : {}),
+    minRole: i.minRole,
+    actions,
+    expiresInS: expires,
+  };
 }
 
 function stepsInput(
@@ -923,10 +1212,14 @@ export function homeRuleInput(
     if (w) until = { when: w, do: d };
   }
   if (problems.length) return { ok: false, problems };
+  const body = { kind: 'steps' as const, when, onlyIf, do: steps, until };
+  // A start on an answer hears only an answer one of the rule's own alerts offers (`when.1`, `until.when`).
+  const unanswered = alertAnswerProblems(body);
+  if (unanswered.length) return { ok: false, problems: unanswered.map((at) => ({ at, why: 'pick_answer' })) };
   const input = {
     ...(options.rule ? { rule: options.rule } : {}),
     name,
-    body: { kind: 'steps' as const, when, onlyIf, do: steps, until },
+    body,
     takesOver: [...new Set(form.takesOver)],
   };
   // The contract has the last word: anything the checks above missed is still caught before it is sent.
