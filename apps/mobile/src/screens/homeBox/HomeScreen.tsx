@@ -261,7 +261,10 @@ export function HomeScreen({ navigation, route }: Props) {
                   discover: canDiscover ? () => setDiscoverOpen(true) : null,
                   rooms: () => navigation.setParams({ tab: 'rooms' }),
                   routine: rules
-                    ? () => navigation.push('HomeRuleEdit', { back: inBox.name, homeBox: inBox.box })
+                    ? (rule) =>
+                        rule
+                          ? navigation.push('HomeRule', { rule, back: inBox.name, homeBox: inBox.box })
+                          : navigation.push('HomeRuleEdit', { back: inBox.name, homeBox: inBox.box })
                     : null,
                 }}
                 o={o}

@@ -64,8 +64,13 @@ export const HOME_EVERYDAY_WORDS = treeCatalogs(
         todo: 'For example, switch {name} on at sunset. It runs on the Home box, also without the internet.',
         todoNoLamp:
           'For example, switch a lamp on at sunset. It runs on the Home box, also without the internet.',
+        todoOther:
+          'None of your routines switches {name} yet. For example, switch it on at sunset. It runs on the Home box, also without the internet.',
+        off: '“{routine}” is saved for {name}, but it’s switched off. Open it and switch it on when you’re ready.',
         done: { one: '1 routine runs on your Home box.', other: '{count} routines run on your Home box.' },
+        doneLamp: '“{routine}” switches {name}, right on your Home box.',
         action: 'Make a routine',
+        open: 'Open routine',
       },
     },
     now: {
@@ -241,11 +246,16 @@ export const HOME_EVERYDAY_WORDS = treeCatalogs(
         todo: 'Bijvoorbeeld: zet {name} aan bij zonsondergang. Hij draait op de Home box, ook zonder internet.',
         todoNoLamp:
           'Bijvoorbeeld: zet een lamp aan bij zonsondergang. Hij draait op de Home box, ook zonder internet.',
+        todoOther:
+          'Geen van je routines schakelt {name} nog. Zet hem bijvoorbeeld aan bij zonsondergang. Hij draait op de Home box, ook zonder internet.',
+        off: '“{routine}” is opgeslagen voor {name}, maar staat uit. Open hem en zet hem aan als je zover bent.',
         done: {
           one: 'Er draait 1 routine op je Home box.',
           other: 'Er draaien {count} routines op je Home box.',
         },
+        doneLamp: '“{routine}” schakelt {name}, op je Home box zelf.',
         action: 'Routine maken',
+        open: 'Routine openen',
       },
     },
     now: {

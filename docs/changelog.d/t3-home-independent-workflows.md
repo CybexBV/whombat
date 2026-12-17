@@ -21,3 +21,5 @@
   and see which motion lights still run in Home Assistant.
 - Set an automation for whole days or selected months, choose a fade and a minimum level for a supported
   light, and decide how long a manual change lasts in a routine made from a template.
+- First-time setup follows one lamp from placement to a working routine. When you copy a routine,
+  Home checks the saved room and devices and lets you undo the copy.

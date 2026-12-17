@@ -403,6 +403,9 @@ describe.each<Theme>(['light', 'dark'])('channels and local devices on the phone
       noToken(screen);
       await press(screen, 'button', CW.preview.confirm);
       await until(screen, () => hasId(screen, 'home-setup-saved-saved'));
+      // What it came to is said as it appears.
+      const outcome = screen.all('View').find((n) => n.props.testID === 'home-setup-saved-saved');
+      expect(outcome?.props.accessibilityLiveRegion).toBe('polite');
       expect(confirms(sent)).toEqual([
         expect.objectContaining({ call: 'devices.channels', confirm: TOKEN.writer }),
       ]);
@@ -430,6 +433,8 @@ describe.each<Theme>(['light', 'dark'])('channels and local devices on the phone
       await until(screen, () => hasId(screen, 'home-setup-confirm'));
       await press(screen, 'button', CW.preview.confirm);
       await until(screen, () => hasId(screen, 'home-setup-try-again'));
+      const lost = screen.all('View').find((n) => n.props.testID === 'home-setup-lost');
+      expect(lost?.findAll((n) => n.props.accessibilityLiveRegion === 'polite').length).toBeGreaterThan(0);
       await press(screen, 'button', CW.outcome.tryAgain);
       await until(screen, () => hasId(screen, 'home-setup-saved-again'));
       const [first, again] = confirms(sent);

@@ -1,8 +1,9 @@
 /**
  * The first ten minutes' reads, in React: who the person is (their phone among their ways in), the first page of
- * devices (the lamp, kept current by the controls and the live messages like every other read of devices), and how
- * many routines the Home box runs, read only while the steps are worth it. And whether the Home box's pages hold any
- * copy of the home, for the manual path. Works in React DOM and React Native.
+ * devices (the lamp, kept current by the controls and the live messages like every other read of devices), and the
+ * first page of routines (which of them set the lamp, kept current when one is saved or switched), read only while the
+ * steps are worth it. And whether the Home box's pages hold any copy of the home, for the manual path. Works in React
+ * DOM and React Native.
  */
 import { type Query, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { DeviceRow } from '@whombat/home-api';
@@ -11,11 +12,13 @@ import { useCallback, useEffect, useSyncExternalStore } from 'react';
 import { HomeBoxV2Error } from '../homeBox/v2/whombat';
 import { QUERY_ROOT } from '../query/keys';
 import type { HomeAppApi } from './api';
-import { type EverydaySetupInput, everydaySetupWorth } from './everydaySetup';
+import { type EverydayRoutines, type EverydaySetupInput, everydaySetupWorth } from './everydaySetup';
 import { homeAppQueryKey, useHomeMe } from './react';
 
 /** One page is enough to find a lamp on a new home; a home with more already has its lamps in rooms. */
 const SETUP_DEVICES = 50;
+/** And to find the lamp's routine: a new home has a few. */
+const SETUP_RULES = 50;
 
 const retryReadOnce = (count: number, error: unknown) => !(error instanceof HomeBoxV2Error) && count < 1;
 const unreachable = () => new HomeBoxV2Error({ code: 'unreachable', since: new Date().toISOString() });
@@ -24,7 +27,7 @@ export interface EverydaySetupReads {
   you: You | null;
   devices: readonly DeviceRow[] | null;
   /** Routines on the Home box; null until read, and below Home API 2.1. */
-  rules: number | null;
+  rules: EverydayRoutines | null;
   ready: boolean;
 }
 
@@ -58,11 +61,12 @@ export function useEverydaySetupReads(
     enabled: app !== null && options.enabled,
     retry: retryReadOnce,
   });
+  // Kept as the rules lists are (`rules` and `total`), so a rule saved, switched or deleted elsewhere reaches it too.
   const rules = useQuery({
-    queryKey: homeAppQueryKey('rules', { limit: 1 }),
-    queryFn: async () => {
+    queryKey: homeAppQueryKey('rules', { limit: SETUP_RULES }),
+    queryFn: () => {
       if (!app) throw unreachable();
-      return (await app.call('rules', { limit: 1 })).total;
+      return app.call('rules', { limit: SETUP_RULES });
     },
     enabled: app !== null && options.enabled && options.rules,
     retry: retryReadOnce,
@@ -70,7 +74,7 @@ export function useEverydaySetupReads(
   return {
     you: me.data ?? null,
     devices: devices.data?.rows ?? null,
-    rules: options.rules ? (rules.data ?? null) : null,
+    rules: options.rules && rules.data ? { rows: rules.data.rules, total: rules.data.total } : null,
     ready: devices.data !== undefined && (!options.rules || rules.data !== undefined),
   };
 }

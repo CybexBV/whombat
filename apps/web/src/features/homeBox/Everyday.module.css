@@ -67,6 +67,12 @@
   background: var(--sf2);
 }
 
+/* A step finished here takes the focus from the control it lost: drawn inside, so the card's edge doesn't clip it. */
+.step:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: -2px;
+}
+
 .mark {
   display: grid;
   place-items: center;

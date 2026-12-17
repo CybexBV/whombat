@@ -13,8 +13,8 @@ import {
   homeSetupReadOnlyText,
 } from '@whombat/client/home-box-app';
 import { type HomeSetupFlow, type HomeSetupPages, useHomeSetup } from '@whombat/client/home-box-app/react';
-import type { ReactNode } from 'react';
-import { View } from 'react-native';
+import { type ReactNode, useEffect } from 'react';
+import { AccessibilityInfo, Platform, View } from 'react-native';
 import { ErrorLine } from '../managed/ui';
 import { HomeCard, HomeSmallButton } from '../screens/homeBox/parts';
 import { Text } from '../theme/Text';
@@ -90,21 +90,30 @@ export function SetupGate({ ctx, setup, name }: { ctx: SetupCtx; setup: Setup; n
   );
 }
 
-/** A quiet note, or a warning one. */
+/**
+ * A quiet note, or a warning one. A `live` note is what a change came to: a screen reader says it as it appears
+ * (TalkBack through the live region, VoiceOver through an announcement), once per text.
+ */
 export function Note({
   children,
   warn = false,
+  live = false,
   testID,
 }: {
   children: string;
   warn?: boolean;
+  live?: boolean;
   testID?: string;
 }) {
   const theme = useTheme();
   const Glyph = warn ? TriangleAlert : History;
+  useEffect(() => {
+    if (live && children && Platform.OS === 'ios') AccessibilityInfo.announceForAccessibility(children);
+  }, [live, children]);
   return (
     <View
       testID={testID}
+      {...(live ? { accessibilityLiveRegion: 'polite' as const } : {})}
       style={{
         flexDirection: 'row',
         gap: 10,
@@ -295,7 +304,7 @@ export function PreviewCard({
       </View>
       {children}
       {lapsed ? (
-        <Note warn testID={`home-setup-lapsed-${lapsed}`}>
+        <Note warn live testID={`home-setup-lapsed-${lapsed}`}>
           {lapsed === 'expired' ? cw.preview.expired : cw.preview.moved}
         </Note>
       ) : expires ? (
@@ -346,11 +355,17 @@ export function ChangeNote({
   const { o, cw } = ctx;
   switch (flow.status) {
     case 'saved':
-      return <Note testID={`home-setup-saved-${flow.saved.again ? 'again' : 'saved'}`}>{saved ?? ''}</Note>;
+      return (
+        <Note live testID={`home-setup-saved-${flow.saved.again ? 'again' : 'saved'}`}>
+          {saved ?? ''}
+        </Note>
+      );
     case 'lost':
       return (
         <View style={{ gap: 8 }} testID="home-setup-lost">
-          <Note warn>{cw.outcome.lost}</Note>
+          <Note warn live>
+            {cw.outcome.lost}
+          </Note>
           <View testID="home-setup-try-again">
             <Button label={cw.outcome.tryAgain} variant="secondary" onPress={onRetry} />
           </View>
@@ -358,19 +373,19 @@ export function ChangeNote({
       );
     case 'unknown':
       return (
-        <Note warn testID="home-setup-unknown">
+        <Note warn live testID="home-setup-unknown">
           {cw.outcome.unknown}
         </Note>
       );
     case 'refused':
       return (
-        <Note warn testID={`home-setup-refused-${flow.why}`}>
+        <Note warn live testID={`home-setup-refused-${flow.why}`}>
           {refused ?? ''}
         </Note>
       );
     case 'failed':
       return (
-        <Note warn testID={`home-setup-failed-${flow.at}`}>
+        <Note warn live testID={`home-setup-failed-${flow.at}`}>
           {flow.at === 'confirm' ? cw.outcome.failed : homeAppErrorText(flow.error, o)}
         </Note>
       );

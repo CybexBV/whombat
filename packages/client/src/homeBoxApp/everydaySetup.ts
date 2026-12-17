@@ -1,13 +1,15 @@
 /**
  * The first ten minutes on a new Home box: add a phone, find a lamp, choose its room, switch it from the app and make a
  * routine. Every step is ticked from what the Home box says (the person's ways in, its devices, their rooms, the lamp's
- * last confirmed switch, its rules), never from a tap alone, so a step is done only when the home shows it.
+ * last confirmed switch, its rules), never from a tap alone, so a step is done only when the home shows it. The room,
+ * the switch and the routine are all about one lamp: another device in a room, another device that confirmed or a
+ * routine that never sets the lamp ticks nothing.
  *
- * Owners and admins do the steps; members see how far the home is. The steps stop showing once the home has a lamp in
- * a room and a routine, which a home moved from Home Assistant already has.
+ * Owners and admins do the steps; members see how far the home is. The steps stop showing once the lamp is in a room
+ * and a routine that sets it is on, which a home moved from Home Assistant already has.
  */
-import type { DeviceRow } from '@whombat/home-api';
-import type { HomeOverview, You } from '@whombat/home-api/v2';
+import { type DeviceRow, deviceOfValue } from '@whombat/home-api';
+import type { HomeOverview, RuleRow, You } from '@whombat/home-api/v2';
 import { clientTree } from '../i18n/catalog';
 import { HOME_EVERYDAY_WORDS } from '../i18n/messages/homeEveryday';
 import type { EverydayAccess, EverydaySurface } from './everydayAccess';
@@ -45,8 +47,8 @@ export type EverydayStepAct =
   | { kind: 'addRoom'; label: string }
   /** The lamp's own switch, as its row draws it. */
   | { kind: 'switch'; row: DeviceRow }
-  /** A new routine in the editor. */
-  | { kind: 'routine'; label: string };
+  /** A new routine in the editor (`rule` null), or the lamp's routine that is saved but off, to switch it on. */
+  | { kind: 'routine'; label: string; rule: string | null };
 
 export interface EverydayStep {
   id: EverydayStepId;
@@ -85,11 +87,20 @@ export interface EverydaySetupInput {
   overview: Pick<HomeOverview, 'tiles' | 'noRoom' | 'floors'> | null;
   /** The first page of `devices`: the lamps among them. */
   devices: readonly DeviceRow[] | null;
-  /** How many routines the Home box runs (`rules`' total); null until read or below Home API 2.1. */
-  rules: number | null;
+  /** The Home box's routines (`rules`' first page and total); null until read or below Home API 2.1. */
+  rules: EverydayRoutines | null;
   /** Control is paused: the lamp can't be switched now. */
   paused: boolean;
   locale?: string | null;
+}
+
+/** A routine as the steps read it: whether it runs, and every value it may set. */
+export type EverydayRoutine = Pick<RuleRow, 'rule' | 'name' | 'on' | 'sets'>;
+
+/** The routines the steps read: the first page of `rules`, and how many the Home box has in all. */
+export interface EverydayRoutines {
+  rows: readonly EverydayRoutine[];
+  total: number;
 }
 
 /** How many lamps the Home box has, and how many of them hang in no room, from its overview. */
@@ -100,13 +111,33 @@ function lampCounts(overview: EverydaySetupInput['overview']): { all: number; no
 }
 
 /**
- * The lamp the steps are about: one already switched from here, else one in a room, else the first. Only lamps whose
- * row the Home box lets this person see.
+ * The lamp the steps are about: one already switched from here, else one in a room, else the first; among them one
+ * this person may switch before one the Home box only watches. Only lamps whose row the Home box lets this person see.
  */
 export function everydayLamp(devices: readonly DeviceRow[] | null): DeviceRow | null {
   const lamps = (devices ?? []).filter((d) => d.kind === 'light');
   const switched = lamps.find((d) => switchedFromHere(d) === 'yes');
-  return switched ?? lamps.find((d) => d.room !== null) ?? lamps[0] ?? null;
+  if (switched) return switched;
+  const usable = lamps.filter(switchable);
+  const pool = usable.length > 0 ? usable : lamps;
+  return pool.find((d) => d.room !== null) ?? pool[0] ?? null;
+}
+
+/** Whether this person may switch the lamp's main value (pause aside), as its row says. */
+function switchable(row: DeviceRow): boolean {
+  return row.main !== null && row.main.writable !== false;
+}
+
+/**
+ * The lamp's own routines: one that is on, else one saved but off. Only a routine that may set one of the lamp's own
+ * values counts; a routine about anything else never ticks the step.
+ */
+export function everydayLampRoutine(
+  lamp: Pick<DeviceRow, 'id'>,
+  routines: EverydayRoutines | null,
+): { on: EverydayRoutine | null; off: EverydayRoutine | null } {
+  const mine = (routines?.rows ?? []).filter((r) => r.sets.some((value) => deviceOfValue(value) === lamp.id));
+  return { on: mine.find((r) => r.on) ?? null, off: mine.find((r) => !r.on) ?? null };
 }
 
 /** Whether the lamp's last set from Whombat reached it: yes, still going, it didn't, or never set. */
@@ -130,12 +161,18 @@ export function everydaySetupWorth(overview: EverydaySetupInput['overview'], sta
   return lamps.all - lamps.noRoom === 0;
 }
 
-/** Whether the steps show at all: on the person's own screen, while the home lacks a placed lamp or a routine. */
+/**
+ * Whether the steps show at all: on the person's own screen, until the lamp is in a room and a routine that sets it is
+ * on. Without a lamp among the devices read (a big home's first page), from the overview: a lamp in a room and any
+ * routine.
+ */
 export function everydaySetupShown(input: EverydaySetupInput): boolean {
   if (!input.access.setupSteps || !input.overview) return false;
+  const lamp = everydayLamp(input.devices);
+  if (lamp && input.rules) return !(lamp.room !== null && everydayLampRoutine(lamp, input.rules).on);
   const lamps = lampCounts(input.overview);
   const placed = lamps.all - lamps.noRoom > 0;
-  const routine = input.rules !== null && input.rules > 0;
+  const routine = input.rules !== null && input.rules.total > 0;
   return !(placed && routine);
 }
 
@@ -152,10 +189,14 @@ export function everydaySetupView(input: EverydaySetupInput): EverydaySetupView 
   const phoneDone =
     input.surface === 'phone' || (input.you?.ways.some((way) => way.kind === 'phone') ?? false);
   const lampDone = lamp !== null || counts.all > 0;
+  // With the lamp's row, only the lamp itself ticks its room, its switch and its routine.
   const roomDone = lamp ? lamp.room !== null : counts.all - counts.noRoom > 0;
   const switched = lamp ? switchedFromHere(lamp) : 'never';
   const operateDone = switched === 'yes';
-  const routineDone = input.rules !== null && input.rules > 0;
+  const canSwitch = lamp !== null && switchable(lamp);
+  const routines = lamp ? everydayLampRoutine(lamp, input.rules) : { on: null, off: null };
+  const routineDone = lamp ? routines.on !== null : input.rules !== null && input.rules.total > 0;
+  const otherRoutines = (input.rules?.total ?? 0) > 0;
   const done: Record<EverydayStepId, boolean> = {
     phone: phoneDone,
     lamp: lampDone,
@@ -191,10 +232,14 @@ export function everydaySetupView(input: EverydaySetupInput): EverydaySetupView 
         ? fill(w.operate.todo, { name })
         : w.operate.todoNoLamp,
     routine: routineDone
-      ? w.routine.done(input.rules ?? 0)
-      : lamp
-        ? fill(w.routine.todo, { name })
-        : w.routine.todoNoLamp,
+      ? routines.on
+        ? fill(w.routine.doneLamp, { routine: routines.on.name, name })
+        : w.routine.done(input.rules?.total ?? 0)
+      : routines.off
+        ? fill(w.routine.off, { routine: routines.off.name, name })
+        : lamp
+          ? fill(otherRoutines ? w.routine.todoOther : w.routine.todo, { name })
+          : w.routine.todoNoLamp,
   };
 
   const acts: Record<EverydayStepId, EverydayStepAct | null> = {
@@ -212,8 +257,10 @@ export function everydaySetupView(input: EverydaySetupInput): EverydaySetupView 
             save: w.room.save,
             rooms,
           },
-    operate: lamp && !input.paused ? { kind: 'switch', row: lamp } : null,
-    routine: { kind: 'routine', label: w.routine.action },
+    operate: lamp && canSwitch && !input.paused ? { kind: 'switch', row: lamp } : null,
+    routine: routines.off
+      ? { kind: 'routine', label: w.routine.open, rule: routines.off.rule }
+      : { kind: 'routine', label: w.routine.action, rule: null },
   };
 
   let next = false;
@@ -240,13 +287,15 @@ export function everydaySetupView(input: EverydaySetupInput): EverydaySetupView 
     const note =
       id !== 'operate' || isDone || !lamp
         ? null
-        : input.paused
-          ? { text: w.operate.paused, warn: true }
-          : switched === 'waiting'
-            ? { text: fill(w.operate.waiting, { name }), warn: false }
-            : switched === 'no'
-              ? { text: fill(w.operate.notConfirmed, { name }), warn: true }
-              : null;
+        : !canSwitch
+          ? { text: w.operate.cannot, warn: true }
+          : input.paused
+            ? { text: w.operate.paused, warn: true }
+            : switched === 'waiting'
+              ? { text: fill(w.operate.waiting, { name }), warn: false }
+              : switched === 'no'
+                ? { text: fill(w.operate.notConfirmed, { name }), warn: true }
+                : null;
     const line = state === 'admin' ? `${lines[id]} ${w.askAdmin}` : lines[id];
     return {
       id,

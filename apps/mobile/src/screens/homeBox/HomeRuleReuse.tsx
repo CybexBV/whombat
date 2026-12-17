@@ -1,4 +1,7 @@
-/** Copy the open automation into another room. Home supplies every choice and the complete review. */
+/**
+ * Copy the open automation into another room. Home supplies every choice and the complete review; after saving, the
+ * copy is read back from Home, which confirms what it controls in the new room or says it differs from the review.
+ */
 import type { HomeAppApi } from '@whombat/client/home-box-app';
 import { useHomeRuleReuse } from '@whombat/client/home-box-app/react';
 import { type RefObject, useEffect, useRef } from 'react';
@@ -45,6 +48,23 @@ export function HomeRuleReuse({
   useEffect(() => {
     if (Platform.OS === 'ios' && status) AccessibilityInfo.announceForAccessibility(status);
   }, [status]);
+  // What Home holds once it is read back, announced once like the outcome above.
+  const check =
+    phase !== 'saved'
+      ? null
+      : flow.check === 'confirmed'
+        ? flow.confirmed
+        : flow.check === 'differs'
+          ? w.differs
+          : flow.check === 'unknown'
+            ? w.unchecked
+            : flow.check === 'checking'
+              ? w.checking
+              : null;
+  useEffect(() => {
+    if (Platform.OS === 'ios' && check && flow.check !== 'checking')
+      AccessibilityInfo.announceForAccessibility(check);
+  }, [check, flow.check]);
 
   const finished = phase === 'saved' || phase === 'undone';
   const room = flow.rooms.find((r) => r.room === flow.room)?.name;
@@ -93,6 +113,23 @@ export function HomeRuleReuse({
                   {phase === 'saved' ? w.saved : w.undone}
                 </Text>
                 {phase === 'saved' && <Text lh={1.45}>{flow.name}</Text>}
+                {check ? (
+                  flow.check === 'differs' || flow.check === 'unknown' ? (
+                    <View accessibilityLiveRegion="polite" testID="home-rule-reuse-check">
+                      <HomeRuleNote text={check} />
+                    </View>
+                  ) : (
+                    <Text
+                      size={13.5}
+                      lh={1.45}
+                      color={flow.check === 'confirmed' ? theme.colors.okText : theme.colors.mut}
+                      accessibilityLiveRegion="polite"
+                      testID="home-rule-reuse-check"
+                    >
+                      {check}
+                    </Text>
+                  )
+                ) : null}
               </View>
             )}
             <FormMessage text={flow.error} />

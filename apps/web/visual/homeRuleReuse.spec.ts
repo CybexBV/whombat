@@ -24,6 +24,18 @@ for (const theme of THEMES) {
     await expect(part('lines')).toContainText('06:45');
     await part('save').click();
     await expect(part('saved')).toBeVisible();
+    // Read back from the Home box: the copy in the kitchen controls the chosen light, not the original or the other.
+    await expect(part('check')).toHaveAttribute('data-home-rule-reuse-check', 'confirmed');
+    await expect(part('check')).toContainText('Kitchen');
+    await expect(part('check')).toContainText('Dining table light');
+    await expect(part('check')).not.toContainText('Bedside lamp');
+    await expect(part('check')).not.toContainText('Ceiling light');
+    await expect(part('differs')).toHaveCount(0);
+    for (const width of [1440, 390]) {
+      await page.setViewportSize({ width, height: 900 });
+      expect(await panel.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+      await panel.screenshot({ path: info.outputPath(`saved-${width}.png`) });
+    }
     await part('undo').click();
     await expect(part('undone')).toBeVisible();
   });

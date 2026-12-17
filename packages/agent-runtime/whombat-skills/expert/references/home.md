@@ -168,6 +168,13 @@ the combined installer with `--keep-guests`.
   to share presence and to have reported Away in the last 12 hours. Check the box's own confirmation on older versions.
   The app reads the sentence locally in English or Dutch. If a lamp lacks
   a current, writable switch or someone changed it during review, check the room and start a fresh review.
+- On a new Home box, Get your home going (Rooms, for the person's own screen) follows one lamp the person can switch:
+  its room, a switch the lamp itself confirmed and a routine that sets that lamp and is on. Another device in a room,
+  another device's switch or a routine about something else ticks nothing. A routine for the lamp that is saved but
+  off keeps the step open with Open routine, to switch it on. A lamp Home only watches says it can't be switched here.
+- Copy to another room (an automation's page, owners and admins, from Home 2.20) saves the copy switched off, then reads
+  it back from the Home box and says what it controls in the new room. If Home holds something other than the review
+  (another control, the original room, or switched on), it says so: Undo it and check the choices again.
 - Home modes and who's home (from Home 2.8), at the top of Rooms: the mode (Home, Away, Night or Holiday) with since
   when and who or what set it, changed with one tap by anyone in the home, and a Guests staying switch that tells
   automations someone is there. Who's home lists the people who share it (Home, Away or Not known yet, and since when).

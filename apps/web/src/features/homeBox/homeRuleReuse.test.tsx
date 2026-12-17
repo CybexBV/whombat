@@ -39,6 +39,9 @@ const WORDS = {
   steps: 'Steps',
   noRooms: 'No other rooms',
   retry: 'Try again',
+  checking: 'Checking the copy',
+  differs: 'The copy differs',
+  unchecked: 'Couldn’t read the copy',
 };
 
 type State = Record<string, unknown> & { phase: string };
@@ -81,6 +84,8 @@ const BASE: State = {
   timing: '',
   seconds: 0,
   created: null,
+  check: null,
+  confirmed: '',
   canReview: false,
   canSave: false,
 };
@@ -242,11 +247,28 @@ describe('Copy to another room', () => {
   it('undoes a saved copy or opens it', async () => {
     const user = userEvent.setup();
     const { onOpenRule } = show({ phase: 'saved', created: 'rule_kitchen' });
-    expect(screen.getByRole('status').textContent).toBe(WORDS.saved);
+    expect(screen.getAllByRole('status')[0]?.textContent).toBe(WORDS.saved);
     await user.click(screen.getByRole('button', { name: WORDS.openCopy }));
     expect(onOpenRule).toHaveBeenCalledWith('rule_kitchen');
     await user.click(screen.getByRole('button', { name: WORDS.undo }));
     expect(actions.undo).toHaveBeenCalledOnce();
+  });
+
+  it('says what the Home box holds once the saved copy is read back', () => {
+    const { again } = show({ phase: 'saved', created: 'rule_kitchen', check: 'checking' });
+    const check = () => document.querySelector('[data-home-rule-reuse-check]') as HTMLElement;
+    // One polite region that keeps its place, so each answer is read as it arrives.
+    expect(check().getAttribute('role')).toBe('status');
+    expect(check().textContent).toBe(WORDS.checking);
+    again({ check: 'confirmed', confirmed: 'Home confirms Counter strip in Kitchen.' });
+    expect(check().textContent).toContain('Counter strip');
+    expect(screen.queryByRole('alert')).toBeNull();
+    again({ check: 'unknown', confirmed: '' });
+    expect(check().textContent).toBe(WORDS.unchecked);
+    // A copy that isn't what was reviewed is an alert, with Undo still there.
+    again({ check: 'differs' });
+    expect(screen.getByRole('alert').textContent).toContain(WORDS.differs);
+    expect(screen.getByRole('button', { name: WORDS.undo })).toBeTruthy();
   });
 
   it('tries again from unavailable, and shows the hook’s error', async () => {

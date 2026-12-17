@@ -46,8 +46,8 @@ import {
   useEverydaySetupWorth,
   useHomeDeviceChanges,
 } from '@whombat/client/home-box-app/react';
-import { type ReactNode, useEffect, useState } from 'react';
-import { Platform, View } from 'react-native';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { AccessibilityInfo, Platform, View } from 'react-native';
 import { type HomeBoxHere, useHomeBoxScope } from '../../homeBoxApp/here';
 import { Text } from '../../theme/Text';
 import { useTheme } from '../../theme/theme';
@@ -137,7 +137,8 @@ export interface EverydayGo {
   people: (() => void) | null;
   discover: (() => void) | null;
   rooms: () => void;
-  routine: (() => void) | null;
+  /** A new routine in the editor (`rule` null), or that routine's page, to switch the lamp's routine on. */
+  routine: ((rule: string | null) => void) | null;
 }
 
 export interface EverydayRoomSave {
@@ -305,6 +306,16 @@ function SetupStep({
   const done = step.state === 'done';
   const now = step.state === 'now';
   const wash = warnWash(theme);
+  // A step done here loses its control (the room's chips, the lamp's switch): say the step's new line once, so a screen
+  // reader hears it was ticked (TalkBack through the live region below, VoiceOver here).
+  const said = `${step.spoken}. ${step.line}`;
+  const was = useRef(step.state);
+  useEffect(() => {
+    const before = was.current;
+    was.current = step.state;
+    if (Platform.OS === 'ios' && before !== 'done' && step.state === 'done')
+      AccessibilityInfo.announceForAccessibility(said);
+  }, [step.state, said]);
   return (
     <View
       style={{
@@ -318,7 +329,8 @@ function SetupStep({
       {/* The step in one sentence for a screen reader: its number, title and state. */}
       <View
         accessible
-        accessibilityLabel={`${step.spoken}. ${step.line}`}
+        accessibilityLabel={said}
+        accessibilityLiveRegion="polite"
         style={{ flexDirection: 'row', gap: 12 }}
       >
         <View
@@ -405,8 +417,12 @@ function StepAct({
       ) : null;
     case 'addRoom':
       return <EverydayButton label={act.label} primary={primary} onPress={go.rooms} />;
-    case 'routine':
-      return go.routine ? <EverydayButton label={act.label} primary={primary} onPress={go.routine} /> : null;
+    case 'routine': {
+      const open = go.routine;
+      return open ? (
+        <EverydayButton label={act.label} primary={primary} onPress={() => open(act.rule)} />
+      ) : null;
+    }
     case 'room':
       return <RoomPick act={act} room={room} />;
     case 'switch': {
