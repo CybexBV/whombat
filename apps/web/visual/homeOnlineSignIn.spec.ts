@@ -11,7 +11,14 @@
  * themes, focus goes to the sheet's title and back to the button that opened it, the page opens only in a new tab the
  * owner asks for (never by itself, and never with the code in its address), nothing is checked unless the owner
  * presses Check now, and no call is made where none may be. The provider's real address is never reached: the spec
- * stops any request to it. Every state is saved to `tmp/visual/home-online-sign-in/` to look at.
+ * stops any request to it.
+ *
+ * The owner types the page's address and the code on another device, so both must read right: the address is exact and
+ * a line ends only after a slash or before a hyphen (after the host where it fits on two lines), and the code stays on
+ * one line at its full size, twice the text size included. The sheet's buttons stay pinned in sight, uncovered, on a
+ * phone, at twice the text size and on short screens, and every part of the sheet scrolls into view above them. A
+ * problem the sheet reports reads as a warning. Every state is saved to `tmp/visual/home-online-sign-in/` to look at;
+ * the sheet's states as the screen shows them, scrolled to the part they're about.
  */
 import { mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -35,6 +42,11 @@ const UTILITY = 'Utility room, the washer and dryer by the back door';
 /** 19:15 in Amsterdam on an invented winter evening. */
 const START = new Date('2026-12-17T19:15:00+01:00');
 const HOST = 'api.home-connect.com';
+/** The page's address on two lines, split after the host, where a line holds it in two. */
+const ADDRESS_LINES = ['https://api.home-connect.com/', 'security/oauth/device_verify'];
+const CODE = `${SHEET} [data-online-sign-in-user-code]`;
+/** The sheet's button bar, right after its steps. */
+const BAR = `${SHEET} > :is([data-online-sign-in-code], [data-online-sign-in-start]) + div`;
 
 const locale = (lang: Lang) => (lang === 'nl' ? 'nl-NL' : 'en');
 const onlineWords = (lang: Lang) => homeOnlineWords(locale(lang));
@@ -79,8 +91,9 @@ async function openHarness(page: Page, area: Area, theme: Theme, lang: Lang, wid
   await settle(page);
 }
 
-async function shot(page: Page, name: string) {
-  await page.screenshot({ path: resolve(SHOTS, `${name}.png`), fullPage: true, animations: 'disabled' });
+/** Saves a picture: the whole page, or (`screen`) what the screen shows, as for the sheet, which is fixed to it. */
+async function shot(page: Page, name: string, screen = false) {
+  await page.screenshot({ path: resolve(SHOTS, `${name}.png`), fullPage: !screen, animations: 'disabled' });
 }
 
 const calls = (page: Page) => page.evaluate(() => window.__homeCalls);
@@ -197,6 +210,158 @@ function expectClean(found: Findings, where: string) {
   expect.soft(found.faint, `${where}: text at WCAG AA contrast`).toEqual([]);
 }
 
+/** The page's address as drawn: the words of each line, top to bottom. */
+function addressLines(page: Page): Promise<string[]> {
+  return page.evaluate((selector) => {
+    const el = document.querySelector(selector);
+    const lines: { top: number; text: string }[] = [];
+    if (!el) return [];
+    const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+      const text = n.textContent ?? '';
+      for (let i = 0; i < text.length; i += 1) {
+        const range = document.createRange();
+        range.setStart(n, i);
+        range.setEnd(n, i + 1);
+        const top = Math.round(range.getBoundingClientRect().top);
+        const last = lines.at(-1);
+        if (last && Math.abs(last.top - top) < 2) last.text += text[i];
+        else lines.push({ top, text: text[i] ?? '' });
+      }
+    }
+    return lines.map((line) => line.text);
+  }, `${SHEET} [data-online-sign-in-page]`);
+}
+
+/**
+ * The address reads right: exact when its lines are put together, and each line ends after a slash (never inside the
+ * `//`) or right before a hyphen, never right after one, where it would read as a word broken in two.
+ */
+async function expectAddressReads(page: Page, where: string, exact?: readonly string[]) {
+  const lines = await addressLines(page);
+  expect(lines.join(''), `${where}: the address is exact`).toBe(FAKE_HOME_CONNECT_PAGE);
+  const wrong = lines.slice(0, -1).filter((line, i) => {
+    const next = lines[i + 1] ?? '';
+    const afterSlash = line.endsWith('/') && !next.startsWith('/');
+    const beforeHyphen = next.startsWith('-') && !line.endsWith('-');
+    return !(afterSlash || beforeHyphen);
+  });
+  expect
+    .soft(wrong, `${where}: the address breaks only after a slash or before a hyphen (${lines.join(' ⏎ ')})`)
+    .toEqual([]);
+  if (exact) expect.soft(lines, `${where}: the address splits after the host`).toEqual(exact);
+}
+
+/** The code is on one line and whole: none of it outside its box, its box inside the sheet. */
+async function expectCodeWhole(page: Page, where: string) {
+  const code = await page.evaluate(
+    ({ selector, sheet }) => {
+      const el = document.querySelector<HTMLElement>(selector);
+      const box = document.querySelector(sheet)?.getBoundingClientRect();
+      const text = el?.firstChild;
+      if (!el || !box || !text) return null;
+      const range = document.createRange();
+      range.selectNodeContents(text);
+      const tops = new Set([...range.getClientRects()].map((r) => Math.round(r.top)));
+      const r = el.getBoundingClientRect();
+      return {
+        lines: tops.size,
+        spills: el.scrollWidth > el.clientWidth + 1,
+        inside: r.left >= box.left - 0.5 && r.right <= box.right + 0.5,
+      };
+    },
+    { selector: CODE, sheet: SHEET },
+  );
+  expect(code, `${where}: the code is shown`).not.toBeNull();
+  expect.soft(code?.lines, `${where}: the code on one line`).toBe(1);
+  expect.soft(code?.spills, `${where}: the code inside its box`).toBe(false);
+  expect.soft(code?.inside, `${where}: the code inside the sheet`).toBe(true);
+}
+
+/**
+ * `selector`'s first match is in reach: inside the screen and the sheet, and nothing (the pinned buttons) drawn over its
+ * middle or its edges' middles. With `scroll`, it is first scrolled into view as focus scrolls a part.
+ */
+async function inReach(page: Page, selector: string, scroll = false): Promise<string | null> {
+  return page.evaluate(
+    ({ selector, sheet, scroll }) => {
+      const el = document.querySelector<HTMLElement>(selector);
+      if (!el) return `${selector}: not shown`;
+      if (scroll) el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      const r = el.getBoundingClientRect();
+      const box = document.querySelector(sheet)?.getBoundingClientRect();
+      if (!box) return 'no sheet';
+      const top = Math.max(0, box.top);
+      const bottom = Math.min(window.innerHeight, box.bottom);
+      if (
+        r.top < top - 0.5 ||
+        r.bottom > bottom + 0.5 ||
+        r.left < box.left - 0.5 ||
+        r.right > box.right + 0.5
+      )
+        return `${selector}: ${Math.round(r.top)}–${Math.round(r.bottom)} outside ${Math.round(top)}–${Math.round(bottom)}`;
+      // The middle and the middle of each edge, just inside it: clear of rounded corners.
+      const [x, y] = [r.left + r.width / 2, r.top + r.height / 2];
+      const points = [
+        [x, y],
+        [r.left + 3, y],
+        [r.right - 3, y],
+        [x, r.top + 3],
+        [x, r.bottom - 3],
+      ] as const;
+      for (const [px, py] of points) {
+        const hit = document.elementFromPoint(px, py);
+        if (!hit || !(el === hit || el.contains(hit)))
+          return `${selector}: covered at ${Math.round(px)},${Math.round(py)} by ${hit?.tagName.toLowerCase() ?? 'nothing'}`;
+      }
+      return null;
+    },
+    { selector, sheet: SHEET, scroll },
+  );
+}
+
+/** The sheet's buttons, pinned at its foot: each in sight and uncovered, without scrolling. */
+async function expectButtonsInReach(page: Page, where: string) {
+  const buttons = await page.locator(`${BAR} button`).count();
+  expect(buttons, `${where}: the sheet has its buttons`).toBeGreaterThan(0);
+  const out: string[] = [];
+  for (let i = 1; i <= buttons; i += 1) {
+    const found = await inReach(page, `${BAR} button:nth-of-type(${i})`);
+    if (found) out.push(found);
+  }
+  expect.soft(out, `${where}: every button in reach without scrolling`).toEqual([]);
+}
+
+/** Every part of the code's steps scrolls into view above the pinned buttons, as focus would bring it. */
+async function expectStepsInReach(page: Page, where: string) {
+  const parts = [
+    `${SHEET} [data-online-sign-in-page]`,
+    `${SHEET} [data-online-sign-in-code] a[href]`,
+    CODE,
+    `${SHEET} [data-online-sign-in-code] li:last-child`,
+  ];
+  const out: string[] = [];
+  for (const part of parts) {
+    const found = await inReach(page, part, true);
+    if (found) out.push(found);
+  }
+  expect.soft(out, `${where}: every step scrolls into view above the buttons`).toEqual([]);
+}
+
+/** Whether a notice's picture is drawn in the warning's colour. */
+function warns(page: Page, notice: string): Promise<boolean> {
+  return page.evaluate((notice) => {
+    const icon = document.querySelector(`${notice} > svg`);
+    if (!icon) return false;
+    const probe = document.createElement('span');
+    probe.style.color = 'var(--warn-text)';
+    document.body.append(probe);
+    const warn = getComputedStyle(probe).color;
+    probe.remove();
+    return getComputedStyle(icon).color === warn;
+  }, notice);
+}
+
 const signInButton = (page: Page, lang: Lang, label = KITCHEN, again = false) => {
   const w = onlineWords(lang);
   const s = signInWords(lang);
@@ -243,7 +408,8 @@ for (const theme of THEMES) {
         await settle(page, 150);
         expect(await signInCalls(page)).toBe(0);
         expectClean(await inspect(page, SHEET, phone), `${where}, before a code`);
-        await shot(page, `start-${width}-${theme}-${lang}`);
+        await expectButtonsInReach(page, `${where}, before a code`);
+        await shot(page, `start-${width}-${theme}-${lang}`, true);
 
         // The code: the page as words and a link the owner opens in a new tab; the code spelled out for a reader.
         await sheet.getByRole('button', { name: s.act.start, exact: true }).click();
@@ -263,7 +429,14 @@ for (const theme of THEMES) {
         await expect(check).toBeDisabled();
         await settle(page, 150);
         expectClean(await inspect(page, SHEET, phone), `${where}, the code`);
-        await shot(page, `code-${width}-${theme}-${lang}`);
+        await expectAddressReads(page, `${where}, the code`, ADDRESS_LINES);
+        await expectCodeWhole(page, `${where}, the code`);
+        await expectButtonsInReach(page, `${where}, the code`);
+        await expectStepsInReach(page, `${where}, the code`);
+        await sheet
+          .locator('[data-online-sign-in-page]')
+          .evaluate((el) => el.scrollIntoView({ block: 'center' }));
+        await shot(page, `code-${width}-${theme}-${lang}`, true);
 
         // Time passing asks nothing; once the Home box allows, the owner checks, and it is still waiting.
         await page.clock.fastForward('00:06');
@@ -274,7 +447,13 @@ for (const theme of THEMES) {
         await expect(sheet.locator('[data-online-sign-in-check-in]')).toBeVisible();
         await settle(page, 150);
         expectClean(await inspect(page, SHEET, phone), `${where}, still waiting`);
-        await shot(page, `pending-${width}-${theme}-${lang}`);
+        // Check now stays in sight under the steps and the waiting notice.
+        await expectButtonsInReach(page, `${where}, still waiting`);
+        expect(await warns(page, `${SHEET} [data-household-notice="online-sign-in-pending"]`)).toBe(false);
+        await sheet
+          .locator('[data-household-notice="online-sign-in-pending"]')
+          .evaluate((el) => el.scrollIntoView({ block: 'nearest' }));
+        await shot(page, `pending-${width}-${theme}-${lang}`, true);
 
         // The owner says yes at the provider; the next check signs in, the sheet closes and the accounts read again.
         expect(await page.evaluate(() => window.__homeSignIn.approve())).toBe(true);
@@ -328,7 +507,9 @@ test('a new session puts the code away and asks nothing', async ({ page }) => {
     await settle(page, 300);
     expect(await signInCalls(page)).toBe(1);
     expectClean(await inspect(page, SHEET, true), `new session, ${theme}`);
-    await shot(page, `session-${theme}`);
+    expect(await warns(page, `${SHEET} [data-household-notice="online-sign-in-session"]`)).toBe(true);
+    await expectButtonsInReach(page, `new session, ${theme}`);
+    await shot(page, `session-${theme}`, true);
   }
 });
 
@@ -347,7 +528,8 @@ test('a busy provider and a no at its page say so, and nothing is asked again by
     await settle(page, 300);
     expect(await signInCalls(page)).toBe(1);
     expectClean(await inspect(page, SHEET, true), `busy provider, ${theme}`);
-    await shot(page, `failed-${theme}`);
+    expect(await warns(page, `${SHEET} [data-household-notice="online-sign-in-failed"]`)).toBe(true);
+    await shot(page, `failed-${theme}`, true);
 
     // A new code waits for the time the provider gave, then a no at the provider's page.
     const again = sheet.getByRole('button', { name: s.act.startAgain, exact: true });
@@ -365,25 +547,77 @@ test('a busy provider and a no at its page say so, and nothing is asked again by
     await expect(sheet.locator('[data-online-sign-in-user-code]')).toHaveCount(0);
     await settle(page, 150);
     expectClean(await inspect(page, SHEET, true), `denied, ${theme}`);
-    await shot(page, `denied-${theme}`);
+    expect(await warns(page, `${SHEET} [data-household-notice="online-sign-in-ended"]`)).toBe(true);
+    await shot(page, `denied-${theme}`, true);
     await page.clock.fastForward('01:00');
     expect(await signInCalls(page)).toBe(3);
     expectNothingReached(page);
   }
 });
 
-test('at twice the text size the code and the accounts still fit on a phone', async ({ page }) => {
-  for (const theme of THEMES) {
-    await openHarness(page, 'offered', theme, 'nl', 390);
+test('at twice the text size the code and the accounts still fit, and every part is in reach', async ({
+  page,
+}) => {
+  for (const [width, theme] of [
+    [390, 'light'],
+    [390, 'dark'],
+    [1440, 'light'],
+  ] as const) {
+    const where = `the code, large text, ${width}, ${theme}`;
+    const phone = width < 720;
+    await openHarness(page, 'offered', theme, 'nl', width);
     await showCode(page, 'nl');
-    const sizes = await expectTextGrows(page, CODE_GROWS, `the code, large text, ${theme}`);
+    const sizes = await expectTextGrows(page, CODE_GROWS, where);
     expect(sizes.length).toBe(Object.keys(CODE_GROWS).length);
-    expectClean(await inspect(page, SHEET, true), `the code, large text, ${theme}`);
-    await shot(page, `code-large-${theme}`);
+    expectClean(await inspect(page, SHEET, phone), where);
+    await expectAddressReads(page, where);
+    await expectCodeWhole(page, where);
+    await expectButtonsInReach(page, where);
+    await expectStepsInReach(page, where);
+    // The link is the first thing Tab reaches after the title; it comes into view above the buttons.
+    await page.locator(`${SHEET} h2`).focus();
+    await page.keyboard.press('Tab');
+    await expect(page.locator(`${SHEET} [data-online-sign-in-code] a[href]`)).toBeFocused();
+    expect
+      .soft(await inReach(page, `${SHEET} [data-online-sign-in-code] a[href]`), `${where}: the focused link`)
+      .toBeNull();
+    // The picture shows the code itself, scrolled into the sheet's middle.
+    await page.locator(CODE).evaluate((el) => el.scrollIntoView({ block: 'center' }));
+    expect.soft(await inReach(page, CODE), `${where}: the code in the picture`).toBeNull();
+    await shot(page, width === 390 ? `code-large-${theme}` : `code-large-${width}-${theme}`, true);
     await page.keyboard.press('Escape');
     await expect(page.locator(SHEET)).toHaveCount(0);
+    if (!phone) continue;
     expectClean(await inspect(page, ONLINE, true), `accounts, large text, ${theme}`);
     await shot(page, `accounts-large-${theme}`);
+  }
+});
+
+test('on a short screen the buttons stay in sight and every step scrolls into view above them', async ({
+  page,
+}) => {
+  const s = signInWords('en');
+  for (const [width, height] of [
+    [390, 560],
+    [844, 390],
+  ] as const) {
+    const where = `short screen ${width}×${height}`;
+    await openHarness(page, 'offered', 'light', 'en', width);
+    await page.setViewportSize({ width, height });
+    await signInButton(page, 'en').click();
+    await expectButtonsInReach(page, `${where}, before a code`);
+    await page.locator(SHEET).getByRole('button', { name: s.act.start, exact: true }).click();
+    await page.locator(`${SHEET} [data-online-sign-in-code]`).waitFor();
+    await settle(page, 150);
+    expectClean(await inspect(page, SHEET, width < 720), where);
+    await expectButtonsInReach(page, where);
+    await expectStepsInReach(page, where);
+    await expectCodeWhole(page, where);
+    await page.locator(CODE).evaluate((el) => el.scrollIntoView({ block: 'center' }));
+    await shot(page, `short-${width}x${height}`, true);
+    await page.keyboard.press('Escape');
+    await expect(page.locator(SHEET)).toHaveCount(0);
+    expectNothingReached(page);
   }
 });
 

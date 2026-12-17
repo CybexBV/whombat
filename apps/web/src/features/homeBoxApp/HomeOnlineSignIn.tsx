@@ -6,6 +6,11 @@
  * nothing opens by itself. The code shows only while the sign-in holds and only in this sheet: it is never copied,
  * kept or announced as it changes, and it goes when the sign-in ends, is cancelled, runs out or the session changes.
  * Closing the sheet while a code shows cancels the sign-in.
+ *
+ * The page's address is the one the owner types on another device, so it stays exact (copying it gives every letter)
+ * and breaks only where a reader can tell it goes on: after a slash, or before a hyphen, never after one. The code keeps
+ * to one line and its size shrinks only as far as the sheet's width needs. The sheet's buttons stay pinned at its foot
+ * (`HomeOnlineSignIn.module.css`), so Check now is in reach on a short screen and at large text.
  */
 import type { HomeViewOptions } from '@whombat/client/home-box';
 import {
@@ -22,7 +27,7 @@ import {
 } from '@whombat/client/home-box-app';
 import type { HomeOnlineSignInFor, useHomeOnlineSignIn } from '@whombat/client/home-box-app/react';
 import { CircleAlert, CircleCheck, ExternalLink, Hourglass, KeyRound, ShieldCheck } from 'lucide-react';
-import type { RefObject } from 'react';
+import { type CSSProperties, Fragment, type RefObject } from 'react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import hs from '../homeBox/Household.module.css';
@@ -40,6 +45,45 @@ export function homeOnlineSignInSaid(
   o: HomeViewOptions,
 ): { alert: boolean; text: string } | null {
   return said ? homeOnlineSignInSaidText(said, account, now, o) : null;
+}
+
+/**
+ * The page's address in the pieces a line may end between: after each slash (the two of `https://` stay together) and
+ * before each hyphen. Joined, the pieces are the address itself.
+ */
+export function homeOnlineSignInPageParts(page: string): string[] {
+  const parts: string[] = [];
+  let from = 0;
+  for (let at = 1; at < page.length; at += 1) {
+    const afterSlash = page[at - 1] === '/' && page[at] !== '/';
+    const beforeHyphen = page[at] === '-' && page[at - 1] !== '-';
+    if (afterSlash || beforeHyphen) {
+      parts.push(page.slice(from, at));
+      from = at;
+    }
+  }
+  if (from < page.length) parts.push(page.slice(from));
+  return parts;
+}
+
+/**
+ * The address as words: a line may end only between the pieces. A browser would also end one right after a hyphen,
+ * where it reads as a word broken in two (`home-` / `connect`), so a hyphen stays joined to the letter after it.
+ */
+function PageWords({ page }: { page: string }) {
+  let at = 0;
+  return homeOnlineSignInPageParts(page).map((part) => {
+    const key = at;
+    at += part.length;
+    const joined = /^-+.?/.exec(part)?.[0] ?? '';
+    return (
+      <Fragment key={key}>
+        {key > 0 ? <wbr /> : null}
+        {joined ? <span className={x.joined}>{joined}</span> : null}
+        {part.slice(joined.length)}
+      </Fragment>
+    );
+  });
 }
 
 /** The sheet for one account's sign-in. */
@@ -118,7 +162,7 @@ export function HomeOnlineSignInSheet({
             <li className={x.step}>
               <span className={x.stepTitle}>{w.code.page}</span>
               <span className={x.page} data-online-sign-in-page="">
-                {code.verification}
+                <PageWords page={code.verification} />
               </span>
               <a
                 className={cx(hs.button, x.open)}
@@ -134,8 +178,16 @@ export function HomeOnlineSignInSheet({
             </li>
             <li className={x.step}>
               <span className={x.stepTitle}>{w.code.enter}</span>
-              {/* Shown big and spaced for the eye; a screen reader hears it letter by letter. */}
-              <span className={x.code} aria-hidden="true" data-online-sign-in-user-code="">
+              {/*
+               * Shown big and spaced for the eye, on one line sized to the sheet by its number of letters; a screen
+               * reader hears it letter by letter.
+               */}
+              <span
+                className={x.code}
+                aria-hidden="true"
+                data-online-sign-in-user-code=""
+                style={{ '--code-letters': code.userCode.length } as CSSProperties}
+              >
                 {code.userCode}
               </span>
               <span className={x.srOnly}>{homeOnlineSignInSpelled(code.userCode, o)}</span>
@@ -161,7 +213,6 @@ export function HomeOnlineSignInSheet({
               {shown.text}
             </Notice>
           ) : null}
-          <p className={x.trust}>{fill(w.code.trust, { provider })}</p>
         </div>
       ) : (
         <div className={x.flow} data-online-sign-in-start="">
