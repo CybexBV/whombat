@@ -1,7 +1,7 @@
 /**
  * Home's dashboards in React (Home API 2.14; docs/decisions/home.md HOM-252): the list and the person's start, one
  * dashboard with everything it names (from 2.15 one page of it at a time, each page kept in the cache, HOM-267), saving
- * with the revision it was edited from, deleting, choosing a start, Home Assistant's dashboards and bringing one in, and
+ * with the revision it was edited from, deleting, choosing a start, and
  * what a tap on a dashboard does. A tap is sent once with its own
  * request id (once more with the same id when the answer was lost), and the answer's reading goes straight into every
  * dashboard read; the Home box's live values keep them current after. While the home moves from Home Assistant (2.22)
@@ -13,13 +13,10 @@ import type { Reading } from '@whombat/home-api';
 import {
   type ControlValue,
   type Dashboard,
-  type DashboardsBringInInput,
-  type DashboardsBringInOutput,
   type DashboardsList,
   type DashboardsSaveInput,
   type DashboardView,
   deviceOfValue,
-  type HaDashboards,
   type HomeError,
   isMoveDashboardValue,
   type LightsOffOutput,
@@ -266,33 +263,6 @@ export function useHomeDashboardStart(api: HomeAppApi | null) {
       );
     },
     onSettled: () => readAgain(qc, 'dashboards'),
-  });
-}
-
-/** Home Assistant's dashboards, as the Home box reads them (owners and admins). */
-export function useHomeHaDashboards(api: HomeAppApi | null, enabled = true) {
-  return useQuery<HaDashboards>({
-    queryKey: homeAppQueryKey('ha.dashboards'),
-    queryFn: async () => {
-      if (!api) throw unreachable();
-      return (await api.call('ha.dashboards', {})) as HaDashboards;
-    },
-    enabled: api !== null && enabled,
-    retry: retryReadOnce,
-  });
-}
-
-export function useHomeDashboardBringIn(api: HomeAppApi | null) {
-  const qc = useQueryClient();
-  return useMutation<DashboardsBringInOutput, unknown, DashboardsBringInInput>({
-    mutationFn: async (input) => {
-      if (!api) throw unreachable();
-      return (await api.call('dashboards.bringIn', input)) as DashboardsBringInOutput;
-    },
-    onSettled: () => {
-      readAgain(qc, 'dashboards');
-      readAgain(qc, 'ha.dashboards');
-    },
   });
 }
 
