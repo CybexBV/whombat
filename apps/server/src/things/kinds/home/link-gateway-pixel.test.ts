@@ -881,7 +881,7 @@ describe('the Pixel tab in Dutch', () => {
     expect(say(charge)).toEqual([]);
     expect(say({ panels: tabOf(owner(status(), { history: { ...h, usbDrops: 2 } }))?.panels })).toEqual([]);
     // The slow trends, each way they can change.
-    for (const extra of [
+    const slowCases: Record<string, (number | null)[]>[] = [
       {
         storage_free_mb: filling,
         battery_wear_pct: [...steady(3, 12), ...steady(4, 12)],
@@ -893,7 +893,8 @@ describe('the Pixel tab in Dutch', () => {
         battery_cycles: steady(312),
       },
       { storage_free_mb: steady(41_267), battery_wear_pct: steady(4) },
-    ])
+    ];
+    for (const extra of slowCases)
       expect(say({ panels: tabOf(owner(status(), { history: slow(extra) }))?.panels })).toEqual([]);
   });
 
