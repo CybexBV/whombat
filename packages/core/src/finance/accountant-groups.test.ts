@@ -161,6 +161,21 @@ describe('which business', () => {
     ).toEqual({ administrationId: null, problem: 'unknown_business' });
   });
 
+  it('takes a file its VAT number or RSIN names with the accounting firm’s trade-register number on it', () => {
+    const letterhead = ids({ vatNumbers: ['NL111222333B01'], kvks: ['99999999'] });
+    expect(accountantPlacement(letterhead, 'fad_holding', both)).toEqual({
+      administrationId: 'fad_holding',
+      problem: null,
+    });
+    expect(
+      accountantPlacement(ids({ rsins: ['111222333'], kvks: ['99999999'] }), 'fad_holding', both),
+    ).toEqual({ administrationId: 'fad_holding', problem: null });
+    // Another business's trade-register number still holds it.
+    expect(
+      accountantPlacement(ids({ vatNumbers: ['NL111222333B01'], kvks: ['87654321'] }), 'fad_holding', both),
+    ).toEqual({ administrationId: null, problem: 'other_business' });
+  });
+
   it('suggests a folder’s business by what most of its files name, and none on a tie', () => {
     const named = [ids({ kvks: ['12345678'] }), ids({ vatNumbers: ['NL111222333B01'] }), ids()];
     expect(accountantFolderBusiness(named, both)).toEqual({ administrationId: 'fad_holding', by: 'vat' });

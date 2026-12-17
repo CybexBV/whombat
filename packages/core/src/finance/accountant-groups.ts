@@ -308,13 +308,19 @@ export function accountantBusinessOf(
 
 /**
  * Whether a file's numbers say it isn't this business's: it names a number of a kind the business has, and none of
- * them is the business's. A file without numbers, or with numbers of a kind the business has none of, doesn't.
+ * them is the business's. A file without numbers, or with numbers of a kind the business has none of, doesn't. A
+ * trade-register number nobody's is doesn't either when the business's VAT number or RSIN is in the file: an
+ * accountant's letterhead carries the firm's own. Another business on the box named by any number is the caller's to
+ * find (`accountantPlacement`).
  */
 export function accountantContradicts(ids: AccountantIdentifiers, business: AccountantBusiness): boolean {
   const keys = keysOf(business);
   const vats = ids.vatNumbers.map(accountantVatKey);
-  if (vats.length > 0 && keys.vat.size > 0 && !vats.some((v) => keys.vat.has(v))) return true;
-  if (ids.rsins.length > 0 && keys.rsin.size > 0 && !ids.rsins.some((r) => keys.rsin.has(r))) return true;
+  const byVat = vats.some((v) => keys.vat.has(v));
+  const byRsin = ids.rsins.some((r) => keys.rsin.has(r));
+  if (vats.length > 0 && keys.vat.size > 0 && !byVat) return true;
+  if (ids.rsins.length > 0 && keys.rsin.size > 0 && !byRsin) return true;
+  if (byVat || byRsin) return false;
   return ids.kvks.length > 0 && keys.kvk.size > 0 && !ids.kvks.some((k) => keys.kvk.has(k));
 }
 
