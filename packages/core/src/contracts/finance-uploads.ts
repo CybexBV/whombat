@@ -11,6 +11,8 @@ import {
   FinanceDocument,
   FinanceDocumentId,
 } from '../domain/finance.js';
+import { FINANCE_ACCOUNTANT_ZIP_MAX_BYTES } from '../domain/finance-accountant.js';
+import { FinanceAccountantBatchId } from '../domain/finance-types.js';
 import { idSchema } from '../ids.js';
 
 export const FinanceUploadId = idSchema('fup');
@@ -19,14 +21,27 @@ export const FinanceUploadId = idSchema('fup');
  * What an uploaded document is for: an invoice or receipt becomes a dossier; a statement or audit file waits for an
  * import; a document only to keep (a contract, a letter from the tax office) is kept with its business, read but asked
  * nothing about (`keep`, session minor 32); a receipt the owner added (`receipt`, from FINANCE_RECEIPTS_MINOR) becomes
- * a receipt dossier in the business it was added in.
+ * a receipt dossier in the business it was added in. From FINANCE_ACCOUNTANT_MINOR a document from the accountant
+ * (`accountant`) is read among the business's accountant's documents, and a ZIP of them (`accountant_zip`, up to
+ * `FINANCE_ACCOUNTANT_ZIP_MAX_BYTES`) is held apart for the owner's review, never archived itself.
  */
-export const FinanceUploadPurpose = z.enum(['dossier', 'import', 'keep', 'receipt']);
+export const FinanceUploadPurpose = z.enum([
+  'dossier',
+  'import',
+  'keep',
+  'receipt',
+  'accountant',
+  'accountant_zip',
+]);
 export type FinanceUploadPurpose = z.infer<typeof FinanceUploadPurpose>;
 
 export const FinanceDocumentUploadBody = z.strictObject({
   name: z.string().trim().min(1).max(255),
-  size: z.number().int().min(1).max(FINANCE_DOCUMENT_MAX_BYTES),
+  /**
+   * Up to `FINANCE_DOCUMENT_MAX_BYTES`; only an `accountant_zip` may be larger, up to `FINANCE_ACCOUNTANT_ZIP_MAX_BYTES`
+   * (the box refuses a larger file of another purpose).
+   */
+  size: z.number().int().min(1).max(Math.max(FINANCE_DOCUMENT_MAX_BYTES, FINANCE_ACCOUNTANT_ZIP_MAX_BYTES)),
   /** The whole file's sha256, when the app has it; the box checks it and works it out itself otherwise. */
   sha256: Sha256Hex.optional(),
   /** The administration the person uploaded it in: a hint for routing, never a decision. */
@@ -44,6 +59,8 @@ export const FinanceUploadView = z.object({
   status: z.enum(['uploading', 'stored']),
   /** The document it became, once stored. */
   documentId: FinanceDocumentId.nullable(),
+  /** An `accountant_zip`'s review, once its bytes are in (from FINANCE_ACCOUNTANT_MINOR). */
+  batchId: FinanceAccountantBatchId.nullable().optional(),
   expiresAt: z.string(),
 });
 export type FinanceUploadView = z.infer<typeof FinanceUploadView>;

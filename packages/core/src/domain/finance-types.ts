@@ -29,6 +29,9 @@ export const FinanceMailSourceId = idSchema('fml');
 export const FinanceDeadlineId = idSchema('fdl');
 export const FinanceAiReadId = idSchema('fai');
 export const FinanceBankRuleId = idSchema('frl');
+export const FinanceAccountantFileId = idSchema('faf');
+export const FinanceAccountantGroupId = idSchema('fag');
+export const FinanceAccountantBatchId = idSchema('fab');
 
 // ---------------------------------------------------------------------------------------------------------------
 // Values

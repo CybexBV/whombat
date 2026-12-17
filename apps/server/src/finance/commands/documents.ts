@@ -5,7 +5,13 @@
  * source of the document already there) and marks the upload stored. Reading it into a dossier and what the owner does
  * with dossiers are in `../documents/`.
  */
-import { FinanceDocumentUploadBody, FinanceUploadId, newId, Sha256Hex } from '@whombat/core';
+import {
+  FINANCE_DOCUMENT_MAX_BYTES,
+  FinanceDocumentUploadBody,
+  FinanceUploadId,
+  newId,
+  Sha256Hex,
+} from '@whombat/core';
 import { and, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Tx } from '../../db/client';
@@ -33,6 +39,9 @@ export const financeReserveUpload = financeCommand({
   name: 'finance_reserve_upload',
   schema: FinanceDocumentUploadBody,
   async apply(tx, ctx, input) {
+    // Only a ZIP of the accountant's documents may pass the archive's own limit: it is held for review, never archived.
+    if (input.purpose !== 'accountant_zip' && input.size > FINANCE_DOCUMENT_MAX_BYTES)
+      throw badRequest('This file is larger than Finance keeps.');
     if (input.administrationId) {
       const [admin] = await tx
         .select({ id: financeAdministrations.id })

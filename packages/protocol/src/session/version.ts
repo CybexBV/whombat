@@ -325,8 +325,11 @@ export const HOME_HA_FOLDER_MINOR = 138;
 export const PROJECT_MANAGEMENT_MINOR = 139;
 // Minor 140 adds project goals, dependencies, health and the owner's daily briefing.
 export const PROJECT_GOALS_MINOR = 140;
+// Minor 141 adds the accountant's documents in Finance: `finance.accountant*`, the upload purposes `accountant` and
+// `accountant_zip`, and To do's `accountant` items (`FINANCE_ACCOUNTANT_MINOR`). Below it To do leaves them out.
+export const FINANCE_ACCOUNTANT_MINOR = 141;
 // Written as plain numbers: the release build reads this line from the server bundle to know what the box speaks.
-export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 140 };
+export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 141 };
 
 /**
  * Session protocol minor (major 5) for the unified `app.whombat.com` single-passkey login and migration:
