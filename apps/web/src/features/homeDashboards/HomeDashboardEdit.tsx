@@ -4,17 +4,31 @@ import { Link, useNavigate } from '@tanstack/react-router';
 import type { HomeViewOptions } from '@whombat/client/home-box';
 import type { DashboardSectionKind, DashboardView } from '@whombat/client/home-box-app';
 import {
-  DASH_SHOW_WHEN,
+  DASH_ALERT_LIMIT,
+  DASH_ALERT_MINUTES,
+  DASH_POWER_WATTS,
+  DASH_TILE_ICONS,
+  DASH_TILE_TAPS,
+  DASH_TILE_TONES,
+  type DashboardSection,
   type DashDraft,
   type DashEdit,
   type DashPickKind,
   type DashShowWhen,
+  type DashWidth,
   dashAirSlot,
+  dashboardSectionWidth,
+  dashboardUsesGrid,
   dashCanAddItems,
   dashDraftSave,
   dashFigure,
+  dashGroupOf,
+  dashGroups,
   dashItemFixed,
   dashItems,
+  dashPageShowWhen,
+  dashWidthOf,
+  dashWidthsFor,
   type HomeDashboardWords,
   homeAppError,
   homeDashboardPagesSpoken,
@@ -40,6 +54,7 @@ import {
   Pencil,
   Plus,
   Search,
+  SlidersHorizontal,
   Trash2,
   X,
 } from 'lucide-react';
@@ -184,7 +199,10 @@ function Editor({
     o,
   );
   const { draft, edit, adding, preview } = editor;
-  const [shut, setShut] = useState(false);
+  const grid = draft.layout && dashboardUsesGrid(editor.sections);
+  const [shut, setShut] = useState(grid);
+  const [pageSettings, setPageSettings] = useState(false);
+  const arrangingGrid = grid && shut && adding === null;
   const layout = useRef<HTMLDivElement>(null);
   const previous = useRef(adding);
   const count = editor.input.page.sections.length;
@@ -240,17 +258,51 @@ function Editor({
   const movePage = (from: number, to: number) => edit({ type: 'move', list: 'pages', from, to });
   const moveSection = (from: number, to: number) => edit({ type: 'move', list: 'sections', from, to });
   function openLibrary() {
-    setShut(false);
+    setShut(grid);
     editor.browse();
   }
   if (preview)
     return (
       <div className={s.root}>
-        <div className={ms.previewBar}>
+        <div className={ms.previewBar} data-dash-preview-bar="">
+          {draft.layout ? (
+            <span className={ms.barText}>
+              <b>{e.previewTitle}</b>
+              <small>{e.previewHint}</small>
+            </span>
+          ) : null}
           <button type="button" className={cx(s.btn, s.btnPri)} onClick={() => editor.setPreview(false)}>
-            {e.resume}
+            {draft.layout ? (
+              <>
+                <Icon icon={Pencil} size={15} />
+                {e.backToEdit}
+              </>
+            ) : (
+              e.resume
+            )}
           </button>
+          {draft.layout ? (
+            <>
+              <Link to={back as never} className={cx(s.btn, s.btnGhost)}>
+                {e.cancel}
+              </Link>
+              <button
+                type="button"
+                className={cx(s.btn, s.btnPri)}
+                onClick={done}
+                disabled={save.isPending}
+                data-dash-done=""
+              >
+                {save.isPending ? e.saving : e.done}
+              </button>
+            </>
+          ) : null}
         </div>
+        {problem ? (
+          <p className={ms.error} role="alert">
+            {problem}
+          </p>
+        ) : null}
         <div inert aria-hidden="true" data-dash-preview="">
           <Dashboard
             here={here}
@@ -296,10 +348,30 @@ function Editor({
           </p>
         ) : null}
         <div className={ms.toolbar}>
+          {draft.layout ? (
+            <span className={ms.barText}>
+              <b>{e.arrange}</b>
+              <small>{e.arrangeHint}</small>
+            </span>
+          ) : null}
           <button type="button" className={cx(s.btn, s.btnSm)} onClick={openLibrary}>
             <Icon icon={Plus} size={15} />
             {e.addSection}
           </button>
+          {draft.layout ? (
+            <button
+              type="button"
+              className={cx(s.btn, s.btnSm)}
+              onClick={() => {
+                setShut(grid);
+                editor.choose('heading');
+              }}
+              data-dash-add-heading=""
+            >
+              <Icon icon={Plus} size={15} />
+              {e.section}
+            </button>
+          ) : null}
           <button
             type="button"
             className={cx(s.btn, s.btnSm)}
@@ -316,52 +388,78 @@ function Editor({
               editor.setPreview(true);
             }}
           >
+            <Icon icon={Eye} size={15} />
             {e.preview}
           </button>
-          <small>{e.hint}</small>
+          {draft.layout ? null : <small>{e.hint}</small>}
         </div>
         <div ref={layout} className={cx(ms.elayout, adding === null && shut && ms.wide)}>
           <div className={cx(adding !== null && ms.editorAside)}>
-            <Heading>{e.pages}</Heading>
-            <div className={ms.epages}>
-              {draft.pages.map((p, i) => (
-                <span
-                  key={p.key}
-                  className={ms.epage}
-                  aria-current={i === draft.page ? 'true' : undefined}
-                  {...dropOn('pages', i, movePage)}
-                >
-                  <Grip list="pages" index={i} count={draft.pages.length} label={e.drag} move={movePage} />
+            {arrangingGrid ? (
+              <div className={cx(s.tabs, s.widgetTabs)} data-dash-arrange-tabs="">
+                {draft.pages.map((p, i) => (
                   <button
                     type="button"
-                    className={ms.epageName}
+                    className={cx(s.tab, ms.pageTab)}
+                    aria-current={i === draft.page ? 'page' : undefined}
+                    key={p.key}
                     onClick={() => edit({ type: 'page', index: i })}
                   >
                     {p.title}
-                    {p.bar ? <span className={ms.barMark}>{e.inBar}</span> : null}
                   </button>
-                  <button
-                    type="button"
-                    className={ms.x}
-                    aria-label={fill(e.removeItem, { name: p.title })}
-                    disabled={draft.pages.length <= 1}
-                    onClick={() => edit({ type: 'pageRemove', index: i })}
+                ))}
+                <button
+                  type="button"
+                  className={cx(s.btn, s.btnSm, ms.pageOptions)}
+                  aria-label={e.pages}
+                  onClick={() => setPageSettings(!pageSettings)}
+                  aria-expanded={pageSettings}
+                >
+                  <Icon icon={Pencil} size={14} />
+                  {e.pages}
+                </button>
+              </div>
+            ) : null}
+            <div hidden={arrangingGrid && !pageSettings}>
+              <Heading>{e.pages}</Heading>
+              <div className={ms.epages}>
+                {draft.pages.map((p, i) => (
+                  <span
+                    key={p.key}
+                    className={ms.epage}
+                    aria-current={i === draft.page ? 'true' : undefined}
+                    {...dropOn('pages', i, movePage)}
                   >
-                    <Icon icon={X} size={13} />
-                  </button>
-                </span>
-              ))}
-              <button
-                type="button"
-                className={ms.eadd}
-                onClick={() => edit({ type: 'pageAdd', title: e.newPage })}
-              >
-                <Icon icon={Plus} size={15} />
-                {e.addPage}
-              </button>
-            </div>
-            {page ? (
-              <>
+                    <Grip list="pages" index={i} count={draft.pages.length} label={e.drag} move={movePage} />
+                    <button
+                      type="button"
+                      className={ms.epageName}
+                      onClick={() => edit({ type: 'page', index: i })}
+                    >
+                      {p.title}
+                      {p.bar ? <span className={ms.barMark}>{e.inBar}</span> : null}
+                    </button>
+                    <button
+                      type="button"
+                      className={ms.x}
+                      aria-label={fill(e.removeItem, { name: p.title })}
+                      disabled={draft.pages.length <= 1}
+                      onClick={() => edit({ type: 'pageRemove', index: i })}
+                    >
+                      <Icon icon={X} size={13} />
+                    </button>
+                  </span>
+                ))}
+                <button
+                  type="button"
+                  className={ms.eadd}
+                  onClick={() => edit({ type: 'pageAdd', title: e.newPage })}
+                >
+                  <Icon icon={Plus} size={15} />
+                  {e.addPage}
+                </button>
+              </div>
+              {page ? (
                 <div className={ms.epageOpts}>
                   <label className={ms.epageTitle}>
                     <span className={s.label}>{e.pageTitle}</span>
@@ -382,22 +480,28 @@ function Editor({
                     {fill(page.bar ? e.barOff : e.barOn, { name: page.title })}
                   </button>
                 </div>
-                <Heading>{fill(e.sections, { page: page.title })}</Heading>
+              ) : null}
+            </div>
+            {page ? (
+              <>
+                {!arrangingGrid ? <Heading>{fill(e.sections, { page: page.title })}</Heading> : null}
                 {page.sections.length === 0 ? <p className={s.quiet}>{w.page.empty}</p> : null}
-                {page.sections.map((sec, i) => (
-                  <EditSection
-                    // biome-ignore lint/suspicious/noArrayIndexKey: sections have no id; their place on the page is their key
-                    key={`${page.key}-${i}-${sec.kind}`}
-                    draft={draft}
-                    index={i}
-                    count={page.sections.length}
-                    w={w}
-                    edit={edit}
-                    moveSection={moveSection}
-                    editor={editor}
-                    onAddItems={() => editor.browse(i)}
-                  />
-                ))}
+                <div className={arrangingGrid ? cx(s.layout, ms.arrangeGrid) : undefined}>
+                  {page.sections.map((sec, i) => (
+                    <EditSection
+                      // biome-ignore lint/suspicious/noArrayIndexKey: sections have no id; their place on the page is their key
+                      key={`${page.key}-${i}-${sec.kind}`}
+                      draft={draft}
+                      index={i}
+                      count={page.sections.length}
+                      w={w}
+                      edit={edit}
+                      moveSection={moveSection}
+                      editor={editor}
+                      onAddItems={() => editor.browse(i)}
+                    />
+                  ))}
+                </div>
                 <button
                   type="button"
                   className={cx(ms.eadd, ms.eaddWide)}
@@ -451,12 +555,27 @@ function EditSection({
   const sec = draft.pages[draft.page]?.sections[index];
   const [title, setTitle] = useDashTitleField(sec?.title ?? '');
   if (!sec) return null;
+  if (sec.kind === 'heading')
+    return (
+      <EditHeading
+        draft={draft}
+        index={index}
+        count={count}
+        w={w}
+        edit={edit}
+        moveSection={moveSection}
+        title={title}
+        setTitle={setTitle}
+      />
+    );
   const items = dashItems(draft, sec, e.lightsOn, { item: e.offItem, home: w.chips.home });
   const kind = w.kinds[sec.kind].name;
   const moveItem = (from: number, to: number) => editor.edit({ type: 'move', list: index, from, to });
   const selected = editor.selected === index;
   const setOption = (option: string | boolean) => edit({ type: 'sectionOptions', index, option });
   const section = editor.sections.find((x) => x.key === `${index}-${sec.kind}`);
+  const arranging = editor.arranging === index;
+  const width = section ? (dashboardSectionWidth(section) as DashWidth) : dashWidthOf(sec);
   const toggle =
     sec.kind === 'lights'
       ? { on: sec.all, label: e.allRow }
@@ -467,7 +586,10 @@ function EditSection({
           : null;
   return (
     <div
-      className={cx(ms.esec, selected && ms.selected)}
+      className={cx(ms.esec, selected && ms.selected, dashboardUsesGrid(editor.sections) && s.cell)}
+      data-kind={sec.kind}
+      data-span={selected || arranging ? 'full' : width}
+      data-expanded={selected || arranging || undefined}
       data-dash-edit-section={sec.kind}
       {...dropOn('sections', index, moveSection)}
     >
@@ -489,15 +611,28 @@ function EditSection({
         <span className={ms.ehActs}>
           <button
             type="button"
-            aria-label={e.up}
+            aria-label={draft.layout ? e.earlierShort : e.up}
             disabled={index === 0}
             onClick={() => edit({ type: 'sectionMove', index, by: -1 })}
           >
             <Icon icon={ChevronUp} size={15} />
           </button>
+          {draft.layout ? (
+            <button
+              type="button"
+              className={ms.size}
+              aria-label={fill(e.layoutFor, { name: sec.title ?? kind })}
+              aria-expanded={arranging}
+              onClick={() => editor.arrange(arranging ? null : index)}
+              data-dash-size={width}
+            >
+              <Icon icon={SlidersHorizontal} size={15} />
+              {e.widths[width]}
+            </button>
+          ) : null}
           <button
             type="button"
-            aria-label={e.down}
+            aria-label={draft.layout ? e.laterShort : e.down}
             disabled={index === count - 1}
             onClick={() => edit({ type: 'sectionMove', index, by: 1 })}
           >
@@ -508,6 +643,17 @@ function EditSection({
           </button>
         </span>
       </div>
+      {arranging ? (
+        <LayoutPanel
+          e={e}
+          draft={draft}
+          index={index}
+          sec={sec}
+          width={width}
+          name={sec.title ?? kind}
+          edit={edit}
+        />
+      ) : null}
       <WidgetPreview
         editor={editor}
         section={section}
@@ -518,15 +664,25 @@ function EditSection({
           editor.select(selected ? null : index);
         }}
       />
-      {draft.widgets ? (
+      {draft.widgets && !draft.layout ? (
         <ShowWhen
           e={e}
+          choices={dashPageShowWhen(draft)}
           when={sec.showWhen ?? null}
           onChange={(when) => edit({ type: 'sectionShowWhen', index, when })}
         />
       ) : null}
       {selected ? (
         <div className={ms.settings}>
+          <WidgetSettings
+            canTap={
+              sec.kind === 'tile' && !!editor.input.view.values.find((v) => v.value === sec.value)?.control
+            }
+            e={e}
+            sec={sec}
+            rooms={(editor.overview.data?.floors ?? []).flatMap((f) => f.rooms)}
+            set={(set) => edit({ type: 'sectionSet', index, set })}
+          />
           {sec.kind === 'gauge' ? (
             <GaugeRange
               key={`${sec.value}-${sec.min}-${sec.max}`}
@@ -602,15 +758,19 @@ function EditSection({
 /** When a widget shows (Home API 2.38). Every widget shows while editing, so the choice is written beside it. */
 function ShowWhen({
   e,
+  choices,
   when,
   onChange,
+  inPanel = false,
 }: {
   e: HomeDashboardWords['edit'];
+  choices: readonly DashShowWhen[];
   when: DashShowWhen | null;
   onChange: (when: DashShowWhen | null) => void;
+  inPanel?: boolean;
 }) {
   return (
-    <label className={ms.showWhen} data-dash-show-when={when ?? 'always'}>
+    <label className={cx(ms.showWhen, inPanel && ms.showWhenIn)} data-dash-show-when={when ?? 'always'}>
       <Icon icon={Eye} size={17} />
       <span className={ms.showWhenLabel}>{e.showWhen}</span>
       <select
@@ -620,13 +780,353 @@ function ShowWhen({
         onChange={(ev) => onChange((ev.target.value || null) as DashShowWhen | null)}
       >
         <option value="">{e.when.always}</option>
-        {DASH_SHOW_WHEN.map((x) => (
+        {choices.map((x) => (
           <option key={x} value={x}>
             {e.when[x]}
           </option>
         ))}
       </select>
       {when ? <small className={ms.showWhenHint}>{e.showWhenHint}</small> : null}
+    </label>
+  );
+}
+
+/** A heading starts a section of the page: its name, how many widgets it holds, and moved like a widget. */
+function EditHeading({
+  draft,
+  index,
+  count,
+  w,
+  edit,
+  moveSection,
+  title,
+  setTitle,
+}: {
+  draft: DashDraft;
+  index: number;
+  count: number;
+  w: HomeDashboardWords;
+  edit: (a: DashEdit) => void;
+  moveSection: (from: number, to: number) => void;
+  title: string;
+  setTitle: (text: string) => void;
+}) {
+  const e = w.edit;
+  const sections = draft.pages[draft.page]?.sections ?? [];
+  const sec = sections[index];
+  if (sec?.kind !== 'heading') return null;
+  const n = dashGroups(sections).find((g) => g.heading === index)?.members.length ?? 0;
+  return (
+    <div
+      className={cx(ms.esec, ms.ehead)}
+      data-span="full"
+      data-dash-edit-section="heading"
+      {...dropOn('sections', index, moveSection)}
+    >
+      <div className={ms.eh}>
+        <Grip list="sections" index={index} count={count} label={e.drag} move={moveSection} />
+        <input
+          className={cx(ms.ttl, ms.headTtl)}
+          aria-label={e.headingLabel}
+          value={title}
+          maxLength={40}
+          onChange={(ev) => setTitle(ev.target.value)}
+          onBlur={(ev) => {
+            const next = ev.target.value.trim();
+            if (!next) setTitle(sec.title);
+            else if (next !== sec.title) edit({ type: 'sectionTitle', index, title: next });
+          }}
+        />
+        <small className={ms.count}>{e.widgetCount(n, { count: n })}</small>
+        <span className={ms.ehActs}>
+          <button
+            type="button"
+            aria-label={e.earlierShort}
+            disabled={index === 0}
+            onClick={() => edit({ type: 'sectionMove', index, by: -1 })}
+          >
+            <Icon icon={ChevronUp} size={15} />
+          </button>
+          <button
+            type="button"
+            aria-label={e.laterShort}
+            disabled={index === count - 1}
+            onClick={() => edit({ type: 'sectionMove', index, by: 1 })}
+          >
+            <Icon icon={ChevronDown} size={15} />
+          </button>
+          <button type="button" aria-label={e.remove} onClick={() => edit({ type: 'sectionRemove', index })}>
+            <Icon icon={Trash2} size={15} />
+          </button>
+        </span>
+      </div>
+      {n === 0 ? <p className={ms.emptySection}>{e.emptySection}</p> : null}
+    </div>
+  );
+}
+
+/** The columns a width sample draws: Wide two of three, the rest equal parts of the row. */
+const SAMPLE: Record<DashWidth, number[]> = {
+  small: [1, 1, 1, 1],
+  third: [1, 1, 1],
+  half: [1, 1],
+  wide: [2, 1],
+  full: [1],
+};
+
+/** A widget's layout, as the mock's: its width on larger screens, its section and when it shows (Home API 2.39). */
+function LayoutPanel({
+  e,
+  draft,
+  index,
+  sec,
+  width,
+  name,
+  edit,
+}: {
+  e: HomeDashboardWords['edit'];
+  draft: DashDraft;
+  index: number;
+  sec: DashboardSection;
+  width: DashWidth;
+  name: string;
+  edit: (a: DashEdit) => void;
+}) {
+  const sections = draft.pages[draft.page]?.sections ?? [];
+  const groups = dashGroups(sections);
+  const group = dashGroupOf(sections, index);
+  return (
+    // biome-ignore lint/a11y/useSemanticElements: a few labelled controls under one name, not a form of their own
+    <div className={ms.layoutPanel} role="group" aria-label={fill(e.layoutFor, { name })} data-dash-layout="">
+      <b className={ms.layoutTitle}>{e.layout}</b>
+      <span className={s.label}>{e.width}</span>
+      <div className={ms.sizes}>
+        {dashWidthsFor(sec.kind).map((x) => (
+          <button
+            key={x}
+            type="button"
+            aria-pressed={x === width}
+            onClick={() => edit({ type: 'sectionWidth', index, width: x })}
+          >
+            <span className={ms.sample} aria-hidden="true">
+              {SAMPLE[x].map((flex, j) => (
+                // biome-ignore lint/suspicious/noArrayIndexKey: a fixed drawing of columns
+                <span key={j} style={{ flex }} />
+              ))}
+            </span>
+            {e.widths[x]}
+          </button>
+        ))}
+      </div>
+      {groups.length > 1 ? (
+        <label className={ms.layoutField}>
+          <span className={s.label}>{e.inSection}</span>
+          <select
+            className={ms.field}
+            value={group}
+            onChange={(ev) => edit({ type: 'sectionGroup', index, heading: Number(ev.target.value) })}
+          >
+            {groups.map((g) => (
+              <option key={g.heading} value={g.heading}>
+                {g.title ?? e.noSection}
+              </option>
+            ))}
+          </select>
+        </label>
+      ) : null}
+      {draft.widgets ? (
+        <ShowWhen
+          e={e}
+          choices={dashPageShowWhen(draft)}
+          when={sec.showWhen ?? null}
+          onChange={(when) => edit({ type: 'sectionShowWhen', index, when })}
+          inPanel
+        />
+      ) : null}
+      <small className={ms.layoutHint}>{e.layoutHint}</small>
+    </div>
+  );
+}
+
+/** The settings of a 2.39 widget: a clock's format, a tile's look and tap, an alert's limits, a power filter's. */
+function WidgetSettings({
+  canTap,
+  e,
+  sec,
+  rooms,
+  set,
+}: {
+  e: HomeDashboardWords['edit'];
+  canTap: boolean;
+  sec: DashboardSection;
+  rooms: readonly { id: string; name: string }[];
+  set: (set: Extract<DashEdit, { type: 'sectionSet' }>['set']) => void;
+}) {
+  switch (sec.kind) {
+    case 'clock':
+      return (
+        // biome-ignore lint/a11y/useSemanticElements: two toggle buttons, not a fieldset of inputs
+        <span className={ms.segc} role="group" aria-label={e.timeFormat}>
+          <button type="button" aria-pressed={!sec.hour12} onClick={() => set({ hour12: false })}>
+            {e.hour24}
+          </button>
+          <button type="button" aria-pressed={!!sec.hour12} onClick={() => set({ hour12: true })}>
+            {e.hour12}
+          </button>
+        </span>
+      );
+    case 'tile':
+      return (
+        <span className={ms.layoutRow}>
+          <label className={ms.layoutField}>
+            <span className={s.label}>{e.icon}</span>
+            <select
+              className={ms.field}
+              value={sec.icon ?? 'switch'}
+              onChange={(ev) => set({ icon: ev.target.value as (typeof DASH_TILE_ICONS)[number] })}
+            >
+              {DASH_TILE_ICONS.map((x) => (
+                <option key={x} value={x}>
+                  {e.icons[x]}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className={ms.layoutField}>
+            <span className={s.label}>{e.tone}</span>
+            <select
+              className={ms.field}
+              value={sec.tone ?? 'amber'}
+              onChange={(ev) => set({ tone: ev.target.value as (typeof DASH_TILE_TONES)[number] })}
+            >
+              {DASH_TILE_TONES.map((x) => (
+                <option key={x} value={x}>
+                  {e.tones[x]}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className={ms.layoutField}>
+            <span className={s.label}>{e.tap}</span>
+            <select
+              className={ms.field}
+              value={canTap ? (sec.tap ?? 'control') : 'details'}
+              onChange={(ev) => set({ tap: ev.target.value as (typeof DASH_TILE_TAPS)[number] })}
+            >
+              {DASH_TILE_TAPS.filter((x) => canTap || x === 'details').map((x) => (
+                <option key={x} value={x}>
+                  {e.taps[x]}
+                </option>
+              ))}
+            </select>
+          </label>
+        </span>
+      );
+    case 'alerts':
+      return (
+        <span className={ms.layoutRow}>
+          {sec.humidity ? (
+            <NumberSetting
+              key={`limit-${sec.limit}`}
+              e={e}
+              label={e.limit}
+              value={sec.limit ?? DASH_ALERT_LIMIT}
+              min={0}
+              max={100}
+              onChange={(limit) => set({ limit })}
+            />
+          ) : null}
+          {sec.contacts ? (
+            <NumberSetting
+              key={`minutes-${sec.minutes}`}
+              e={e}
+              label={e.minutes}
+              value={sec.minutes ?? DASH_ALERT_MINUTES}
+              min={0}
+              max={1440}
+              whole
+              onChange={(minutes) => set({ minutes })}
+            />
+          ) : null}
+        </span>
+      );
+    case 'power_filter':
+      return (
+        <span className={ms.layoutRow}>
+          <NumberSetting
+            key={`watts-${sec.watts}`}
+            e={e}
+            label={e.watts}
+            value={sec.watts ?? DASH_POWER_WATTS}
+            min={0}
+            max={10_000_000}
+            onChange={(watts) => set({ watts })}
+          />
+          <label className={ms.layoutField}>
+            <span className={s.label}>{e.room}</span>
+            <select
+              className={ms.field}
+              value={sec.room ?? ''}
+              onChange={(ev) => set({ room: ev.target.value || null })}
+            >
+              <option value="">{e.anyRoom}</option>
+              {rooms.map((r) => (
+                <option key={r.id} value={r.id}>
+                  {r.name}
+                </option>
+              ))}
+              {sec.room && !rooms.some((r) => r.id === sec.room) ? (
+                <option value={sec.room}>{sec.room}</option>
+              ) : null}
+            </select>
+          </label>
+        </span>
+      );
+    default:
+      return null;
+  }
+}
+
+/** A number a widget keeps, saved when it is one in range. */
+function NumberSetting({
+  e,
+  label,
+  value,
+  min,
+  max,
+  whole = false,
+  onChange,
+}: {
+  e: HomeDashboardWords['edit'];
+  label: string;
+  value: number;
+  min: number;
+  max: number;
+  whole?: boolean;
+  onChange: (value: number) => void;
+}) {
+  const [text, setText] = useState(String(value));
+  const n = Number(text.replace(',', '.'));
+  const bad =
+    text.trim() === '' || !Number.isFinite(n) || n < min || n > max || (whole && !Number.isInteger(n));
+  return (
+    <label className={ms.layoutField}>
+      <span className={s.label}>{label}</span>
+      <input
+        className={ms.field}
+        inputMode={whole ? 'numeric' : 'decimal'}
+        value={text}
+        aria-invalid={bad || undefined}
+        onChange={(ev) => setText(ev.target.value)}
+        onBlur={() => {
+          if (!bad && n !== value) onChange(n);
+        }}
+      />
+      {bad ? (
+        <small className={ms.error} role="alert">
+          {fill(e.numberBad, { min, max })}
+        </small>
+      ) : null}
     </label>
   );
 }
@@ -705,7 +1205,9 @@ function pickTitle(kind: DashboardSectionKind, pick: DashPickKind, e: HomeDashbo
             ? e.pick.pages
             : pick === 'note'
               ? e.pick.note
-              : e.pick.values;
+              : pick === 'heading'
+                ? e.newSection
+                : e.pick.values;
   }
 }
 
@@ -802,7 +1304,7 @@ function Picker({ editor, kind }: { editor: DashboardEditor; kind: DashboardSect
             />
           </span>
         ) : null}
-        {pick !== 'note' ? (
+        {pick !== 'note' && pick !== 'heading' ? (
           <div className={ms.popts}>
             {kind === 'readings' ? (
               <>
@@ -865,6 +1367,19 @@ function Picker({ editor, kind }: { editor: DashboardEditor; kind: DashboardSect
         {pick === 'rooms' ? rooms.map((r) => row(r.room, r.name, null, null)) : null}
         {pick === 'scenes' ? sceneList.map((x) => row(x.scene, x.name, null, null)) : null}
         {pick === 'pages' ? pageList.map((p) => row(p.key, p.title, null, null)) : null}
+        {pick === 'heading' ? (
+          <input
+            className={ms.field}
+            aria-label={e.heading}
+            placeholder={e.heading}
+            maxLength={40}
+            value={text}
+            onChange={(ev) => setText(ev.target.value)}
+            onKeyDown={(ev) => {
+              if (ev.key === 'Enter' && made) onAdd(made);
+            }}
+          />
+        ) : null}
         {pick === 'note' ? (
           <textarea
             className={ms.ptext}
@@ -879,7 +1394,7 @@ function Picker({ editor, kind }: { editor: DashboardEditor; kind: DashboardSect
         ) : null}
       </div>
       <div className={ms.pfoot}>
-        {pick !== 'note' ? (
+        {pick !== 'note' && pick !== 'heading' ? (
           <span className={cx(s.btn, ms.pbtn, ms.pcount)} aria-live="polite">
             {fill(e.picked, { n: picked.length })}
           </span>
@@ -891,7 +1406,9 @@ function Picker({ editor, kind }: { editor: DashboardEditor; kind: DashboardSect
           onClick={() => made && onAdd(made)}
           data-dash-pick-add=""
         >
-          {pick === 'note' || picked.length <= 1 ? e.addIt : fill(e.addN, { n: picked.length })}
+          {pick === 'note' || pick === 'heading' || picked.length <= 1
+            ? e.addIt
+            : fill(e.addN, { n: picked.length })}
         </button>
       </div>
     </aside>

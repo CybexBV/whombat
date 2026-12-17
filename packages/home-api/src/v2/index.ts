@@ -82,6 +82,7 @@ export * from './connector-repair.js';
 export * from './connectors.js';
 export * from './dashboard-lights.js';
 export * from './dashboard-pages.js';
+export * from './dashboard-planner.js';
 export * from './dashboards.js';
 export * from './device-channels.js';
 export * from './device-setup.js';

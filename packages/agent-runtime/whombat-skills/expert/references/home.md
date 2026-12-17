@@ -38,6 +38,15 @@ the combined installer with `--keep-guests`.
   far it’s closed. Use the slider for a position or Stop to halt it where supported. All off in Lights asks first
   and covers just this room. Arrange cards at the bottom moves a card up, down or to the top for every room on
   this device. Reset order restores the usual order. Saved dashboard pages keep their own layout.
+- On Home API 2.39, Manage dashboards → Create everyday dashboard makes a personal Overview, Household and
+  Insights. Check which devices it picked. Edit to change tile actions, alert limits or power readings, add a
+  heading or use the size button to change width, section and Show when. Small tiles fit side by side on phones.
+  Tap the clock to switch formats. Statistics use recorded readings. Timeline shows recent device changes,
+  including the latest known change per device, and may miss earlier activity.
+  Enter calendar events, groceries, tasks and timers on the dashboard. They stay on the Home box. Timers show
+  countdowns in the app. Everyone who can see that dashboard can use its household widgets. Changing sharing
+  starts an empty board and adding entries then replaces the old board. Make a separate shared dashboard to
+  keep personal entries.
 - On Home API 2.38, choose Manage dashboards → Create from widget layout for a personal Overview, Living room,
   Outside and Insights. The app picks available sensors and a lamp. Check those choices in Edit. Your start stays
   the same. Add widgets there for favourites, open contacts, device health, comparisons, gauges, air and fan,

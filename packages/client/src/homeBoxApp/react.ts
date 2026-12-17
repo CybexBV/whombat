@@ -10,6 +10,8 @@ export * from './dashboardsReact';
 export * from './dashboardVisibilityReact';
 export * from './dashChartWidgetsReact';
 export * from './dashComfortReact';
+export * from './dashHouseholdReact';
+export * from './dashInsightsReact';
 export * from './dashOutdoorReact';
 export * from './dashRoutinesReact';
 export * from './deviceSetupReact';

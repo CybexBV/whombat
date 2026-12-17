@@ -176,6 +176,8 @@ export function applyHomeLiveMessage(qc: QueryClient, message: HomeLiveMessage):
         if (part === 'dashboards' || part === 'people') readAgain(qc, 'dashboards');
         if (part === 'dashboards' || part === 'rooms' || part === 'devices' || part === 'scenes')
           readAgain(qc, 'dashboard');
+        // A household board (2.39): another person's event, item or timer, or a dashboard shared or unshared.
+        if (part === 'dashboards' || part === 'people') readAgain(qc, 'dashboard.planner');
         if (part === 'notify') for (const call of NOTIFY_CALLS) readAgain(qc, call);
         // An open alert (2.30): answered on another device, or the person no longer bound to it.
         if (part === 'notify' || part === 'you') readAgain(qc, 'notify.alert.open');

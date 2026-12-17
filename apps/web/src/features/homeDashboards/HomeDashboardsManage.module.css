@@ -724,3 +724,241 @@
 .range .error {
   flex-basis: 100%;
 }
+
+/* Arranging widgets (Home API 2.39): section headings, a size button between the arrows and a widget's layout. */
+.barText {
+  display: grid;
+  gap: 1px;
+  flex: 1 1 220px;
+  min-width: 0;
+}
+.barText b {
+  font-size: 0.9375rem;
+  font-weight: 600;
+  color: var(--ink);
+}
+.barText small {
+  font-size: 0.8125rem;
+  color: var(--mut);
+}
+.ehActs .size {
+  width: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0 10px;
+  font: inherit;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--brand);
+}
+.ehActs .size[aria-expanded="true"] {
+  border-color: var(--brand);
+  background: var(--sel);
+}
+.ehead {
+  background: none;
+  border-style: dashed;
+  margin-top: 22px;
+}
+.headTtl {
+  font-size: 1rem;
+  font-weight: 700;
+}
+.count {
+  font-size: 0.8125rem;
+  color: var(--mut);
+  white-space: nowrap;
+}
+.emptySection {
+  margin: 0;
+  padding: 0 14px 12px;
+  font-size: 0.8125rem;
+  color: var(--mut);
+}
+.layoutPanel {
+  display: grid;
+  gap: 8px;
+  margin: 0 10px 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--bg);
+}
+.layoutTitle {
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+.sizes {
+  display: flex;
+  gap: 8px;
+}
+.sizes button {
+  flex: 1;
+  min-width: 0;
+  min-height: 56px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 6px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-button-small);
+  background: var(--sf);
+  font: inherit;
+  font-size: 0.8125rem;
+  color: var(--ink);
+  cursor: pointer;
+}
+.sizes button[aria-pressed="true"] {
+  background: var(--sel);
+  border-color: var(--brand);
+  font-weight: 600;
+}
+.sample {
+  display: flex;
+  gap: 3px;
+  width: 90%;
+  min-width: 30px;
+}
+.sample span {
+  height: 22px;
+  border-radius: 4px;
+  background: var(--line);
+}
+.sample span:first-child {
+  background: currentColor;
+}
+.layoutRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  flex: 1 1 100%;
+}
+.layoutField {
+  display: grid;
+  gap: 4px;
+  flex: 1 1 160px;
+  min-width: 0;
+}
+.layoutHint {
+  font-size: 0.8125rem;
+  color: var(--mut);
+}
+.showWhenIn {
+  margin: 0;
+}
+@container dash (max-width: 600px) {
+  .ehActs .size {
+    min-height: 44px;
+  }
+  .sizes button {
+    min-height: 64px;
+  }
+}
+@container dash (max-width: 380px) {
+  .sizes {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+/* While arranging, keep the same widths as the saved page. Expand just the card being configured. */
+button.pageTab {
+  background: none;
+  border: none;
+  border-bottom: 2px solid transparent;
+  cursor: pointer;
+}
+button.pageOptions {
+  margin-left: auto;
+  align-self: center;
+}
+.arrangeGrid {
+  margin-top: 16px;
+}
+.arrangeGrid > .esec {
+  margin: 0;
+  min-width: 0;
+  border-style: dashed;
+}
+.arrangeGrid > .ehead {
+  grid-column: 1 / -1;
+  background: none;
+  border: 0;
+}
+.arrangeGrid > .ehead .eh {
+  padding: 4px 0 0;
+}
+.arrangeGrid .headTtl {
+  border-color: transparent;
+  padding: 0;
+}
+.arrangeGrid .headTtl:is(:focus, :hover) {
+  border-color: var(--line2);
+}
+.arrangeGrid .esec:not(.ehead, [data-expanded]) .eh {
+  order: 2;
+  padding: 0 6px 5px;
+}
+.arrangeGrid .esec:not(.ehead, [data-expanded]) .eh > :not(.ehActs),
+.arrangeGrid .esec:not(.ehead, [data-expanded]) .ehActs > button:last-child {
+  display: none;
+}
+.arrangeGrid .esec:not(.ehead, [data-expanded]) .ehActs {
+  width: 100%;
+  justify-content: space-between;
+  gap: 0;
+}
+.arrangeGrid .esec:not(.ehead, [data-expanded]) .ehActs button {
+  background: none;
+  border-color: transparent;
+  color: var(--brand);
+  padding: 0 3px;
+  min-width: 0;
+}
+.arrangeGrid .esec:not(.ehead, [data-expanded]) .ehActs button:hover {
+  background: var(--sel);
+}
+.arrangeGrid .esec:not([data-expanded]) > .preview {
+  margin: 5px;
+  flex: 1;
+}
+.drawing [data-dash-grid] > [data-span] {
+  grid-column: 1 / -1;
+}
+.arrangeGrid .drawing,
+.arrangeGrid .drawing > div,
+.arrangeGrid .drawing [data-dash-grid] {
+  height: 100%;
+}
+@container dash (max-width: 600px) {
+  .arrangeGrid .esec:not(.ehead, [data-expanded]) .ehActs .size svg {
+    display: none;
+  }
+  .arrangeGrid .headTtl {
+    order: 0;
+    flex-basis: 40%;
+  }
+  button.pageOptions {
+    font-size: 0;
+    gap: 0;
+  }
+}
+@container dash (max-width: 600px) {
+  .arrangeGrid .ehead .eh {
+    gap: 4px;
+    flex-wrap: nowrap;
+  }
+  .arrangeGrid .ehead .headTtl {
+    flex: 1;
+  }
+  .arrangeGrid .ehead .count {
+    display: none;
+  }
+  .arrangeGrid .ehead .ehActs button {
+    background: none;
+    border-color: transparent;
+  }
+}

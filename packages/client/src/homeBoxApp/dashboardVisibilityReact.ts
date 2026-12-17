@@ -1,9 +1,16 @@
 import type { DashboardView } from '@whombat/home-api/v2';
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { HomeAppApi } from './api';
 import type { HomeConnectionState } from './connection';
 import type { DashSectionView } from './dashboards';
-import { dashboardContacts, dashboardPlaying, visibleOnDashboard } from './dashboardVisibility';
+import {
+  dashboardAny,
+  dashboardContacts,
+  dashboardGroups,
+  dashboardPlaying,
+  visibleOnDashboard,
+} from './dashboardVisibility';
+import { dashAlertsActive, dashPowerActive, dashTileOn } from './dashControls';
 import { useHomeHealth } from './healthReact';
 import { useHomeMedia } from './mediaReact';
 
@@ -14,9 +21,17 @@ export function useVisibleDashboardSections(
   lightsOn: number | undefined,
   app: HomeAppApi,
   state: HomeConnectionState,
-  preview = false,
 ) {
-  const active = !preview && state.phase === 'open';
+  const active = state.phase === 'open';
+  // A hidden open-window alert must reappear when its time limit passes, even with no new reports.
+  const timed = active && raw.some((s) => s.showWhen === 'alerts');
+  const [checkedAt, setCheckedAt] = useState(() => new Date());
+  useEffect(() => {
+    if (!timed) return;
+    setCheckedAt(new Date());
+    const id = setInterval(() => setCheckedAt(new Date()), 30_000);
+    return () => clearInterval(id);
+  }, [timed]);
   const needHealth =
     active &&
     raw.some(
@@ -58,27 +73,39 @@ export function useVisibleDashboardSections(
   const unverified =
     health.isError || !health.list || health.list.counts.notResponding + health.list.counts.unknown > 0;
   return useMemo(() => {
-    if (!active || !raw.some((s) => s.showWhen)) return raw;
+    const now = checkedAt;
+    if (!active || !raw.some((s) => s.showWhen)) return dashboardGroups(raw);
     const contacts = raw.flatMap((s) =>
       s.kind === 'widget' && s.widget.kind === 'open_now' ? s.widget.contacts : [],
     );
+    const widgets = raw.flatMap((s) => (s.kind === 'widget' ? [s.widget] : []));
     const conditions = {
+      alerts: dashboardAny(
+        widgets.flatMap((w) => (w.kind === 'alerts' ? [dashAlertsActive(w, view, { now })] : [])),
+      ),
+      power: dashboardAny(
+        widgets.flatMap((w) => (w.kind === 'power_filter' ? [dashPowerActive(w, view)] : [])),
+      ),
+      tile_on: dashboardAny(widgets.flatMap((w) => (w.kind === 'tile' ? [dashTileOn(w, view)] : []))),
       lights_on: lightsOn === undefined ? null : lightsOn > 0,
       playing,
       contact: dashboardContacts(view, contacts),
       health: needsAttention,
     };
-    return raw.filter((s) => {
-      if (s.kind === 'widget') {
-        const { widget } = s;
-        if (
-          widget.kind === 'open_now' &&
-          widget.contacts.some((id) => dashboardContacts(view, [id]) === null)
-        )
-          return true;
-        if ((widget.kind === 'health' || widget.kind === 'alarm') && unverified) return true;
-      }
-      return visibleOnDashboard(s, conditions);
-    });
-  }, [raw, view, lightsOn, active, playing, needsAttention, unverified]);
+    return dashboardGroups(
+      raw.filter((s) => {
+        if (s.kind === 'widget') {
+          const { widget } = s;
+          if (widget.kind === 'alerts' && dashAlertsActive(widget, view, { now }) === null) return true;
+          if (
+            widget.kind === 'open_now' &&
+            widget.contacts.some((id) => dashboardContacts(view, [id]) === null)
+          )
+            return true;
+          if ((widget.kind === 'health' || widget.kind === 'alarm') && unverified) return true;
+        }
+        return visibleOnDashboard(s, conditions);
+      }),
+    );
+  }, [raw, view, lightsOn, active, playing, needsAttention, unverified, checkedAt]);
 }

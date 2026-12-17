@@ -13,6 +13,7 @@ import {
   dashDraftValid,
   dashEdit,
   dashGaugeRange,
+  dashIsLayoutKind,
   dashIsWidgetKind,
   dashItemFixed,
   dashItems,
@@ -94,7 +95,7 @@ describe('the 2.38 widgets in the editor', () => {
     expect(before.widgets).toBe(false);
     expect(now.widgets).toBe(true);
     expect(dashKindsFor(before).some(dashIsWidgetKind)).toBe(false);
-    expect(dashKindsFor(now)).toEqual(DASH_KINDS);
+    expect(dashKindsFor(now)).toEqual(DASH_KINDS.filter((k) => !dashIsLayoutKind(k)));
     expect(DASH_KINDS.filter(dashIsWidgetKind)).toEqual([...DASH_WIDGET_KINDS]);
     // Nothing of 2.38 gets into a draft for an older Home box.
     expect(dashEdit(before, { type: 'sectionAdd', section: { kind: 'favourites' } })).toBe(before);

@@ -13,6 +13,7 @@ import {
   dashManageRows,
   type HomeDashboardWords,
   homeAppError,
+  homeDashboardLayoutSpoken,
   homeDashboardWidgetsSpoken,
   homeDashboardWords,
 } from '@whombat/client/home-box-app';
@@ -54,6 +55,7 @@ export function HomeDashboardsManage({ here, o }: { here: HomeBoxHere; o: HomeVi
   const toast = useToast();
   const navigate = useNavigate();
   const [renaming, setRenaming] = useState<{ id: string; name: string } | null>(null);
+  const [sharing, setSharing] = useState<{ id: string; shared: boolean } | null>(null);
   const [deleting, setDeleting] = useState<{ id: string; name: string } | null>(null);
   const role = here.role;
   const admin = role === 'owner' || role === 'admin';
@@ -66,8 +68,8 @@ export function HomeDashboardsManage({ here, o }: { here: HomeBoxHere; o: HomeVi
   const failed = failedAs(false);
   const edit = (id: string) => void navigate({ to: `${here.base}/dashboards/${id}/edit` as never });
 
-  const createLayout = () =>
-    layout.mutate(undefined, {
+  const createLayout = (style?: 'everyday') =>
+    layout.mutate(style, {
       onSuccess: (d) => void navigate({ to: `${here.base}/dashboards/${d.id}` as never }),
       onError: failed,
     });
@@ -86,11 +88,22 @@ export function HomeDashboardsManage({ here, o }: { here: HomeBoxHere; o: HomeVi
         <div className={ms.ptop}>
           <h1>{m.title}</h1>
           <div className={ms.acts}>
+            {homeDashboardLayoutSpoken(api) ? (
+              <button
+                type="button"
+                className={s.btn}
+                onClick={() => createLayout('everyday')}
+                disabled={save.isPending || layout.isPending}
+                data-dash-everyday
+              >
+                {dashLayoutWords(o.locale).everydayCreate}
+              </button>
+            ) : null}
             {homeDashboardWidgetsSpoken(api) ? (
               <button
                 type="button"
                 className={s.btn}
-                onClick={createLayout}
+                onClick={() => createLayout()}
                 disabled={save.isPending || layout.isPending}
                 data-dash-layout
               >
@@ -161,7 +174,9 @@ export function HomeDashboardsManage({ here, o }: { here: HomeBoxHere; o: HomeVi
                                 {
                                   label: r.shared ? m.makePersonal : m.makeShared,
                                   onSelect: () =>
-                                    void resave(r.id, { shared: !r.shared }).catch(failedAs(!r.shared)),
+                                    homeDashboardLayoutSpoken(api)
+                                      ? setSharing({ id: r.id, shared: !r.shared })
+                                      : void resave(r.id, { shared: !r.shared }).catch(failedAs(!r.shared)),
                                 },
                               ]
                             : []),
@@ -212,6 +227,31 @@ export function HomeDashboardsManage({ here, o }: { here: HomeBoxHere; o: HomeVi
           setRenaming(null);
         }}
       />
+      <Modal open={!!sharing} onOpenChange={(open) => !open && setSharing(null)}>
+        <div className={cx(s.root, ms.dialog)}>
+          <ModalTitle>{sharing?.shared ? m.makeShared : m.makePersonal}</ModalTitle>
+          <p>{dashLayoutWords(o.locale).changeAudience}</p>
+          <div className={ms.dialogActs}>
+            <button type="button" className={s.btn} onClick={() => setSharing(null)}>
+              {w.edit.cancel}
+            </button>
+            <button
+              type="button"
+              className={cx(s.btn, s.btnPri)}
+              disabled={change.isPending}
+              onClick={() => {
+                if (sharing)
+                  change.mutate(sharing, {
+                    onSuccess: () => setSharing(null),
+                    onError: failedAs(sharing.shared),
+                  });
+              }}
+            >
+              {sharing?.shared ? m.makeShared : m.makePersonal}
+            </button>
+          </div>
+        </div>
+      </Modal>
       <Modal open={deleting !== null} onOpenChange={(open) => !open && setDeleting(null)}>
         <div className={cx(s.root, ms.dialog)}>
           <ModalTitle>{fill(m.deleteTitle, { name: deleting?.name ?? '' })}</ModalTitle>

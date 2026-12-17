@@ -1,3 +1,4 @@
+import { ChargerSection, EnergySection } from './EnergySections';
 /**
  * A Home dashboard's sections in the phone app, in Whombat Home's own look (docs/design-handoff/home-dashboards/,
  * HOM-287): figures as a band of Home's tiles with All off above them at the right, people as compact rows, rooms as
@@ -8,9 +9,8 @@
  */
 
 import { initialsFor, toneFor } from '@whombat/avatars';
-import { type HomeViewOptions, homeBoxWords, homeDay } from '@whombat/client/home-box';
+import { type HomeViewOptions, homeBoxWords } from '@whombat/client/home-box';
 import type { HomeBoxApi } from '@whombat/client/home-box/api';
-import { useHomeDevice, useHomeEnergy, useHomeHistory } from '@whombat/client/home-box/react';
 import {
   type DashAllOffView,
   type DashBlindView,
@@ -21,8 +21,8 @@ import {
   type DashSectionView,
   type DashSwitchView,
   type DashTileView,
-  dashChargerView,
-  dashEnergyView,
+  dashboardSectionWidth,
+  dashLayoutWords,
   dashLightSummary,
   dashLightsOffNote,
   dashLightToggle,
@@ -46,13 +46,10 @@ import List from 'lucide-react-native/icons/list';
 import { type ReactNode, useMemo } from 'react';
 import { Alert, View } from 'react-native';
 import { HumanAvatar } from '../../../avatars/Avatars';
-import { type HomeChartLine, homeChartPlan } from '../../../data/homeSection';
-import { useMobileT } from '../../../i18n';
 import { Text } from '../../../theme/Text';
 import { useTheme } from '../../../theme/theme';
 import {
   Blinds,
-  Car,
   ChevronDown,
   ChevronRight,
   ChevronUp,
@@ -61,22 +58,23 @@ import {
   Lightbulb,
   LightbulbOff,
   Minus,
-  Plug,
   Plus,
   Sparkles,
-  Sun,
   Thermometer,
   TriangleAlert,
   Users,
 } from '../../../ui/icons';
 import { Touchable } from '../../../ui/Touchable';
 import { hitSlopFor } from '../../../ui/touchTarget';
-import { HomeDayChart, HomeLegend, homeDayOf } from '../HomeChart';
 import { HomeCard, HomeCardHead, HomeHeading } from '../parts';
 import { RoomDial, RoomWindow, TemperatureChoice } from '../RoomCards';
 import { ChartWidgets } from './ChartWidgets';
 import { ComfortWidgets } from './ComfortWidgets';
+import { ControlWidgets } from './ControlWidgets';
+import { DashboardClock } from './DashboardClock';
 import { EverydayWidgets } from './EverydayWidgets';
+import { HouseholdWidgets } from './HouseholdWidgets';
+import { InsightWidgets } from './InsightWidgets';
 import { LightsHero, type RoomActions, RoomGroups } from './luminous';
 import { MediaWidgets } from './MediaWidgets';
 import { OutdoorWidgets } from './OutdoorWidgets';
@@ -84,7 +82,6 @@ import {
   DashButton,
   DashFacts,
   DashMenu,
-  DashQuiet,
   DashSlider,
   DashSparkLine,
   DashSwitch,
@@ -96,6 +93,8 @@ import { RoutineWidgets } from './RoutineWidgets';
 
 /** Everything a section needs besides its own view. */
 export interface DashCtx {
+  configureWidget?: () => void;
+  homeLightsOn?: number | undefined;
   widgetRooms?: readonly { room: string; name: string }[];
   view: DashboardView;
   o: HomeViewOptions;
@@ -139,7 +138,8 @@ type EverySection = Extract<DashSectionView, { kind: 'all_lights' }>;
  * with the same card, so no gap comes between them.
  */
 export type DashRow =
-  | { key: string; kind: 'section'; section: DashSectionView; open: false }
+  | { key: string; kind: 'pair'; section: DashSectionView; other: DashSectionView | null; open: false }
+  | { key: string; kind: 'section'; section: DashSectionView; open: false; customise?: boolean }
   | { key: string; kind: 'lightsTop'; section: LightsSection; open: boolean }
   | { key: string; kind: 'everyTop'; section: EverySection; open: boolean }
   | {
@@ -154,7 +154,29 @@ export type DashRow =
     };
 
 export function dashRows(sections: readonly DashSectionView[]): DashRow[] {
-  return sections.flatMap((section): DashRow[] => {
+  let paired = -1;
+  return sections.flatMap((section, index): DashRow[] => {
+    if (paired === index) return [];
+    const next = sections[index + 1];
+    if (
+      section.kind === 'widget' &&
+      section.widget.kind === 'heading' &&
+      next?.kind === 'widget' &&
+      next.widget.kind === 'tile'
+    )
+      return [{ key: section.key, kind: 'section', section, open: false, customise: true }];
+    if (
+      section.kind === 'widget' &&
+      section.widget.kind === 'tile' &&
+      dashboardSectionWidth(section) === 'small'
+    ) {
+      const other =
+        next?.kind === 'widget' && next.widget.kind === 'tile' && dashboardSectionWidth(next) === 'small'
+          ? next
+          : null;
+      if (other) paired = index + 1;
+      return [{ key: section.key, kind: 'pair', section, other, open: false }];
+    }
     // The date line is drawn under the title, not among the sections.
     if (section.kind === 'greeting') return [];
     const lights = (list: readonly DashLightView[], withRoom: boolean, afterHead: boolean) =>
@@ -218,7 +240,34 @@ function CardPart({
 /** One row of a page. */
 export function DashRowView({ row, ctx }: { row: DashRow; ctx: DashCtx }) {
   switch (row.kind) {
+    case 'pair':
+      return (
+        <View style={{ flexDirection: 'row', gap: 10 }}>
+          <View style={{ flex: 1 }}>
+            <Section section={row.section} ctx={ctx} />
+          </View>
+          <View style={{ flex: 1 }}>{row.other ? <Section section={row.other} ctx={ctx} /> : null}</View>
+        </View>
+      );
     case 'section':
+      if (row.customise && ctx.configureWidget)
+        return (
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+            <View style={{ flex: 1 }}>
+              <Section section={row.section} ctx={ctx} />
+            </View>
+            <Touchable
+              accessibilityRole="button"
+              feedback="fade"
+              onPress={ctx.configureWidget}
+              hitSlop={{ top: 12, bottom: 12, left: 5, right: 5 }}
+            >
+              <Text size={14} weight={600}>
+                {dashLayoutWords(ctx.o.locale).customise}
+              </Text>
+            </Touchable>
+          </View>
+        );
       return <Section section={row.section} ctx={ctx} />;
     case 'lightsTop':
       return (
@@ -324,6 +373,26 @@ function Section({ section, ctx }: { section: DashSectionView; ctx: DashCtx }) {
     case 'widget': {
       const { widget } = section;
       switch (widget.kind) {
+        case 'heading':
+          return (
+            <Text size={16} weight={600} accessibilityRole="header">
+              {widget.title}
+            </Text>
+          );
+        case 'clock':
+          return <DashboardClock widget={widget} ctx={ctx} />;
+        case 'tile':
+        case 'alerts':
+        case 'power_filter':
+          return <ControlWidgets widget={widget} ctx={ctx} />;
+        case 'calendar':
+        case 'list':
+        case 'timers':
+          return <HouseholdWidgets widget={widget} ctx={ctx} />;
+        case 'timeline':
+        case 'statistics':
+        case 'distribution':
+          return <InsightWidgets widget={widget} ctx={ctx} />;
         case 'open_now':
         case 'favourites':
         case 'health':
@@ -1289,202 +1358,5 @@ function SwitchRow({ item: it, first, ctx }: { item: DashSwitchView; first: bool
         ) : null
       }
     />
-  );
-}
-
-/* Energy and the charger --------------------------------------------------------------------------------------- */
-
-/** A card with a title, a quiet line and what it shows (a chart): Home's Energy tab's chart cards. */
-function ChartCard({ title, sub, children }: { title: string; sub?: string | null; children: ReactNode }) {
-  const theme = useTheme();
-  return (
-    <HomeCard>
-      <View style={{ padding: 16, gap: 10 }}>
-        <View style={{ gap: 2 }}>
-          <Text size={16.5} weight={700} accessibilityRole="header">
-            {title}
-          </Text>
-          {sub ? (
-            <Text size={13} lh={1.45} color={theme.colors.mut}>
-              {sub}
-            </Text>
-          ) : null}
-        </View>
-        {children}
-      </View>
-    </HomeCard>
-  );
-}
-
-/** Energy as Home's Energy tab has it: the tiles of now, today's chart of using and sun, the battery today, the plugs. */
-function EnergySection({ title, ctx }: { title: string | null; ctx: DashCtx }) {
-  const { o } = ctx;
-  const { t } = useMobileT();
-  const w = ctx.w.energy;
-  const hw = homeBoxWords(o.locale);
-  const energy = useHomeEnergy(ctx.api);
-  const e = energy.data;
-  const day = homeDay(o);
-  const flowIds = e ? [e.chart.using, e.chart.sun].filter((v): v is string => v !== null) : [];
-  const flows = useHomeHistory(ctx.api, flowIds.length ? { values: flowIds, day } : null);
-  const battery = useHomeHistory(ctx.api, e?.chart.battery ? { values: [e.chart.battery], day } : null);
-  if (!e) return null;
-  const view = dashEnergyView(e, o);
-  if (view.none)
-    return (
-      <View style={{ gap: 10 }}>
-        {title ? <HomeHeading title={title} /> : null}
-        <DashQuiet text={w.none} />
-      </View>
-    );
-  // Sun's wash under Using's line, as the Energy tab draws them.
-  const flowLines: HomeChartLine[] = (flows.data?.series ?? [])
-    .map(
-      (s): HomeChartLine =>
-        s.value === e.chart.sun
-          ? { key: 'sun', name: hw.energy.legendSun, values: [...s.home], swatch: 'chart2', area: true }
-          : { key: 'using', name: hw.energy.legendUsing, values: [...s.home], swatch: 'chart1' },
-    )
-    .sort((a, b) => (a.key === 'sun' ? -1 : b.key === 'sun' ? 1 : 0));
-  const batterySeries = battery.data?.series[0];
-  return (
-    <View style={{ gap: 10 }}>
-      {title ? <HomeHeading title={title} /> : null}
-      <DashTiles tiles={view.tiles} icons={{ sun: Sun }} />
-      {view.chart.using || view.chart.sun ? (
-        <ChartCard title={hw.energy.chartTitle}>
-          <HomeLegend
-            items={[
-              { key: 'using', label: hw.energy.legendUsing, swatch: 'chart1' },
-              { key: 'sun', label: hw.energy.legendSun, swatch: 'chart2' },
-            ]}
-          />
-          {flows.data && flowLines.length ? (
-            <HomeDayChart
-              plan={homeChartPlan(flowLines, flows.data.series[0]?.unit ?? 'W', o.locale)}
-              {...homeDayOf(flows.data)}
-              nowWord={hw.device.now}
-              bothWord={t('home.chartBoth')}
-              label={hw.energy.chartTitle}
-            />
-          ) : (
-            <View style={{ height: 200 }} />
-          )}
-        </ChartCard>
-      ) : null}
-      {view.chart.battery ? (
-        <ChartCard title={hw.energy.batteryDay} sub={view.batteryLowest}>
-          {battery.data && batterySeries ? (
-            <HomeDayChart
-              plan={homeChartPlan(
-                [
-                  {
-                    key: 'battery',
-                    name: hw.energy.battery,
-                    values: [...batterySeries.home],
-                    swatch: 'chart3',
-                    area: true,
-                  },
-                ],
-                batterySeries.unit,
-                o.locale,
-              )}
-              {...homeDayOf(battery.data)}
-              nowWord={hw.device.now}
-              bothWord={t('home.chartBoth')}
-              label={hw.energy.batteryDay}
-              height={160}
-            />
-          ) : (
-            <View style={{ height: 160 }} />
-          )}
-        </ChartCard>
-      ) : null}
-      {view.measured.length > 0 ? (
-        <HomeCard>
-          <HomeCardHead icon={Plug} title={w.measured} sub={view.measuredSub} />
-          {view.measured.map((p, i) => (
-            <DevRow key={p.device} first={i === 0} name={p.name} line={p.room} value={p.watts} off={p.off} />
-          ))}
-        </HomeCard>
-      ) : null}
-    </View>
-  );
-}
-
-/** The car charger: its tiles, then its card with Charging and the current it may draw. */
-function ChargerSection({ title, ctx }: { title: string | null; ctx: DashCtx }) {
-  const w = ctx.w.charger;
-  const energy = useHomeEnergy(ctx.api);
-  const charger = energy.data?.charger ?? null;
-  const device = useHomeDevice(ctx.api, charger?.device ?? null, charger !== null);
-  if (!energy.data) return null;
-  if (!charger)
-    return (
-      <View style={{ gap: 10 }}>
-        {title ? <HomeHeading title={title} /> : null}
-        <DashQuiet text={w.none} />
-      </View>
-    );
-  const c = dashChargerView(charger, device.data?.values ?? [], ctx.o);
-  const { charging, current } = c;
-  const room = device.data?.device.roomName ?? null;
-  return (
-    <View style={{ gap: 10 }}>
-      {title ? <HomeHeading title={title} /> : null}
-      <DashTiles tiles={c.tiles} />
-      {charging || current ? (
-        <HomeCard>
-          <HomeCardHead icon={Car} title={w.title} sub={[c.state, room].filter(Boolean).join(' · ')} />
-          {charging ? (
-            <DevRow
-              first
-              name={w.charging}
-              line={c.carIn ? null : w.chargingSub}
-              ctl={
-                <DashSwitch
-                  on={charging.on}
-                  label={w.charging}
-                  disabled={ctx.still || !c.carIn}
-                  onChange={(next) =>
-                    ctx.act(`charger:${charging.target.value}`, {
-                      kind: 'control',
-                      target: charging.target,
-                      value: next,
-                    })
-                  }
-                />
-              }
-            />
-          ) : null}
-          {current ? (
-            <DevRow
-              first={!charging}
-              name={w.current}
-              value={current.text}
-              below={
-                <DashSlider
-                  value={current.value}
-                  min={current.min}
-                  max={current.max}
-                  step={current.step}
-                  lit={false}
-                  label={w.current}
-                  valueText={(v) => `${v} A`}
-                  disabled={ctx.still}
-                  onSet={(v) =>
-                    ctx.act(`charger:${current.target.value}`, {
-                      kind: 'control',
-                      target: current.target,
-                      value: v,
-                    })
-                  }
-                />
-              }
-            />
-          ) : null}
-        </HomeCard>
-      ) : null}
-    </View>
   );
 }

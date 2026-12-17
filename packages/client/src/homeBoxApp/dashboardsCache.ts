@@ -39,9 +39,10 @@ export function dashboardWithReadings(
     if (JSON.stringify(reading) === JSON.stringify(v.reading)) return v;
     changedValues = true;
     // A live value carries no freshness verdict. Recheck a changed contact with the box.
-    return v.fresh !== undefined && v.reading?.kind === 'open'
-      ? { ...v, reading, fresh: false }
-      : { ...v, reading };
+    const { changed: _previousChange, ...rest } = v;
+    return v.fresh !== undefined && (v.reading?.kind === 'open' || reading?.kind === 'open')
+      ? { ...rest, reading, fresh: false }
+      : { ...rest, reading };
   });
   const delta = new Map<string, number>();
   let changedLights = false;

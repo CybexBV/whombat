@@ -348,6 +348,14 @@ tabs on widget pages. The web uses a two-column grid where it fits. The phone ke
 `dashboardSnapshot` treats restored readings as old and removes a cached forecast. Pages with contacts refresh
 their freshness regularly and after a live contact change. The viewer's own queries load favourites, health,
 media, camera events, activity, holds, rehearsals, history and usage. Opening a page never requests a picture.
+Home API 2.39 adds the personal Everyday template. The layout uses full-width headings and a leading clock
+above the tabs. The web grid fits small, third, half, wide and full cards into twelve columns. Narrow screens
+pair small tiles where possible and stack the other cards. Visibility reads the whole page before hiding cards
+or empty headings. Smart alerts use the last fresh state change for open durations. Power totals cover the
+selected devices. Timeline uses the latest known changes and those seen while open.
+Calendar, list and timer widgets share a separate Home box record per dashboard (`dashboard.planner`).
+It follows the dashboard's audience and returns only the parts with widgets. The box keeps the times and
+checks permissions on each change. The app asks before a sharing change and clears cached household reads.
 The editor and searchable widget library share `dashboardPreviewReact.ts`. The current page's resolved answer
 takes precedence over the device list, overview and scenes that `dashboardPreview.ts` uses to draw unsaved picks.
 The gallery, picker and editing surface use the dashboard's own section components. A web preview is inert and
@@ -367,22 +375,22 @@ presence sharing first and the owner's setup, a device's replacement impact and 
 only where `targets` says the session may configure or diagnose. On the web the sidebar holds them and below 1024 px
 they are bottom tabs (`features/homeBoxApp/HomeBoxShell.tsx`, routes `/homebox/<key>`, `/rooms`, `/routines`, `/energy`,
 `/activity`; screens `features/homeBox/Household*.tsx`); on the phone they lead the Home box's tab row
-(`screens/homeBox/HouseholdHomeTab.tsx`, `RoutinesTab.tsx`, `HouseholdEnergyCard.tsx`, `ActivityTab.tsx`,
-`HouseholdSettings.tsx`). Every word and fact comes from `@whombat/client` `homeBoxApp/household.ts` and
+(`screens/homeBox/PlannerHomeTab.tsx`, `RoutinesTab.tsx`, `PlannerEnergyCard.tsx`, `ActivityTab.tsx`,
+`PlannerSettings.tsx`). Every word and fact comes from `@whombat/client` `homeBoxApp/household.ts` and
 `householdSetup.ts` (pure, Home's clock), the reads from `householdReact.ts` (`targets` across the house, `plans`,
 `rules.decisions`, `devices.impact`, `energy.diagnostics`, `targets.shared`) and the words from
 `i18n/messages/homeHousehold.ts`. Only what Home supplied is shown: a missing price, reading, charge or reply stays
 unknown and a plan's proposal never shows as a next step. Home API 2.13 has no call that saves a household preference,
 so a routine's edit is a preview that says so. Withdrawing presence is `presence.share.set` with sharing off. When Home
 refuses one of these reads, everything the app holds of the person's household goes from the cache at once. The wall
-display (`HouseholdWall.tsx`) and the Android widget read only `targets.shared` (both every page of it,
+display (`PlannerWall.tsx`) and the Android widget read only `targets.shared` (both every page of it,
 `readSharedTargets`): neutral labels (Light 1, Blind 1), status beside any non-confirmed reading, when Home was read,
 nothing after its expiry or a backward clock jump, and no private reason or movement. A wall tap is reviewed and sent once (`useSharedChoice`): a choice Home took is never sent again at
 that revision, a tap that sent nothing or that Home refused leaves the next tap free, and after a lost answer the next
 tap repeats the same request, which Home answers with the first outcome if it had it. A box below 2.13 keeps the pages above.
 In fixture mode `whombat:fixture-home-household` picks the made-up household's story (`fakeHousehold.ts`). The owner's handover rehearsal ([design](../design-handoff/home-handover/NOTES.md)) is Settings → Owner tools →
-Control handover (web `features/homeBox/HouseholdHandover.tsx`, route `/settings/handover`; phone
-`screens/homeBox/HouseholdHandover.tsx`, route `HomeBoxHandover`). Home API 2.13 has no rehearsal call, so it shows
+Control handover (web `features/homeBox/PlannerHandover.tsx`, route `/settings/handover`; phone
+`screens/homeBox/PlannerHandover.tsx`, route `HomeBoxHandover`). Home API 2.13 has no rehearsal call, so it shows
 only where the app holds a rehearsal source for that box (`HomeBoxHub.handover` on the web, `useHomeHandover` on the
 phone): web fixture mode with `whombat:fixture-home-handover` and the phone's demo world, both
 `createFakeHandover` (`fakeHandover.ts`); a live box shows no entry. Its words, views and rules are
@@ -392,8 +400,8 @@ groups handed back in reverse order, the single-use two-minute review) and its r
 refusal or ended access dropping the report; `useHandoverRoomNotice`). A handback shows as waiting until Check result
 confirms it. Only the owner's page reads the report; the room's line (`HandoverRoomNotice`, the phone's room pages)
 reads only the room and shows only paused or unknown, with no routine names or settings. Optional help for one light ([design](../design-handoff/home-assistance/NOTES.md)) is
-Routines → Optional help (web `features/homeBox/HouseholdAssistance.tsx`, routes `/routines/help`, `/routines/help/routine`
-and `/routines/help/new`, with Routines' cards in `AssistanceEntry.tsx`; phone `screens/homeBox/HouseholdAssistance.tsx`,
+Routines → Optional help (web `features/homeBox/PlannerAssistance.tsx`, routes `/routines/help`, `/routines/help/routine`
+and `/routines/help/new`, with Routines' cards in `AssistanceEntry.tsx`; phone `screens/homeBox/PlannerAssistance.tsx`,
 route `HomeBoxAssistance`). Home API 2.13 has neither the `assistance` call nor the manual routine review, so it shows
 only where the app holds a help source for that box (`HomeBoxHub.assistance` on the web, `useHomeAssistance` on the
 phone): web fixture mode with `whombat:fixture-home-assistance` and the phone's demo world, both `createFakeAssistance`
@@ -713,8 +721,8 @@ hour, sending only what the sharing grants. In the background, offline or withou
 `changed` with `you` or `people` reads the sharings again.
 
 From 2.31 Home has **Cameras** under Around the house, and the owner's Settings **Camera access** (`cameras`,
-`cameras.snapshot`, `cameras.access`; web `HouseholdCameras.tsx` and `HouseholdCameraAccess.tsx`, phone
-`screens/homeBox/HouseholdCameras.tsx` and `homeBoxApp/CameraAccessPart.tsx`, words in `i18n/messages/homeCameras.ts`,
+`cameras.snapshot`, `cameras.access`; web `PlannerCameras.tsx` and `PlannerCameraAccess.tsx`, phone
+`screens/homeBox/PlannerCameras.tsx` and `homeBoxApp/CameraAccessPart.tsx`, words in `i18n/messages/homeCameras.ts`,
 views `homeBoxApp/cameras.ts`, reads and changes `camerasReact.ts`). The list is read while the session is open, every
 20 seconds and never saved between sessions; each row says what goes on now and the last event. Snapshot shows only on
 a camera the person's own grant opens, on the home network or the box's own Link. Its pieces are asked one at a time
@@ -752,8 +760,8 @@ nobody permission to release it.
 
 From 2.35 Home has **Players and screens** under Around the house, an automation's page a **Players and screens**
 review for owners and admins, and the editors a **Use a player or screen** step (`media`, `media.act`, `media.review`,
-`media.grant`, `media.revoke`; web `HouseholdMedia.tsx`, `HomeMediaGrant.tsx` and `HomeRuleEditorMedia.tsx`, phone
-`screens/homeBox/HouseholdMedia.tsx`, `HomeMediaGrant.tsx` and `HomeRuleEditorMedia.tsx`, words in
+`media.grant`, `media.revoke`; web `PlannerMedia.tsx`, `HomeMediaGrant.tsx` and `HomeRuleEditorMedia.tsx`, phone
+`screens/homeBox/PlannerMedia.tsx`, `HomeMediaGrant.tsx` and `HomeRuleEditorMedia.tsx`, words in
 `i18n/messages/homeMedia.ts`, steps `homeBox/mediaSteps.ts`, views `homeBoxApp/media.ts`, reads and changes
 `mediaReact.ts`). The list is read while the session is open and again on live `changed` with devices, rooms, `you` or
 settings, never polled; a player that isn't fresh says when Home heard it. A player's sheet offers only what its `may`

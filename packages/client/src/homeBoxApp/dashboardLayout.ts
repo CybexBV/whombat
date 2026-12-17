@@ -1,6 +1,6 @@
 import type { DashboardInput, DashboardPage, DashboardSection } from '@whombat/home-api/v2';
 import { dashLayoutWords } from '../i18n/messages/dashLayout';
-import { type DashPickValue, dashAirSlot, dashPickFits, dashSectionOf } from './dashboardEdit';
+import { type DashPickValue, dashAirSlot, dashPickFits, dashPickUnit, dashSectionOf } from './dashboardEdit';
 
 export { dashLayoutWords };
 
@@ -72,6 +72,136 @@ export function dashboardWidgetLayout(
         { kind: 'alarm' },
       ]),
       page('insights', 'bolt', [{ kind: 'activity' }, { kind: 'usage' }]),
+    ],
+  };
+}
+
+/** Personal initially, like creating from the original layout. Sharing requires a separate save.
+ * Prefer one switch per device. Never combine a main meter with the subloads on its circuit. */
+export function dashboardEverydayLayout(
+  values: readonly DashPickValue[],
+  locale?: string | null,
+): DashboardInput {
+  const w = dashLayoutWords(locale);
+  const heading = (title: string): DashboardSection => ({ kind: 'heading', title });
+  const page = (
+    key: 'overview' | 'household' | 'insights',
+    icon: DashboardPage['icon'],
+    sections: DashboardSection[],
+  ): DashboardPage => ({
+    key,
+    title: w[key],
+    icon,
+    accent: 'neutral',
+    room: null,
+    bar: true,
+    sections: [{ kind: 'clock' }, ...sections],
+  });
+  const contacts = values
+    .filter((v) => dashPickFits('open_now', v))
+    .slice(0, 12)
+    .map((v) => v.value);
+  const humidity = values.find((v) => dashAirSlot(v) === 'humidity')?.value;
+  const temperature = values.find((v) => dashAirSlot(v) === 'temperature')?.value;
+  const power = values.filter((v) => dashPickUnit(v) === 'W' && !v.writable && v.deviceKind !== 'energy');
+  const distinct = (rows: DashPickValue[]) =>
+    rows.filter((v, j) => rows.findIndex((x) => x.device === v.device) === j);
+  const watts = distinct(power)
+    .slice(0, 16)
+    .map((v) => v.value);
+  // Start with different jobs and rooms before filling spare places with more of the same kind.
+  const switches = values.filter(
+    (v) => v.writable && v.range?.kind === 'on' && ['light', 'ventilation', 'power'].includes(v.deviceKind),
+  );
+  const blinds = values.filter(
+    (v) =>
+      v.deviceKind === 'blind' &&
+      (v.range?.kind === 'number' || (!v.writable && v.reading?.kind === 'number')) &&
+      dashPickUnit(v) === '%',
+  );
+  const media = values.filter(
+    (v) => v.range?.states?.includes('playing') && v.range.states.includes('paused'),
+  );
+  const fans = values.filter((v) => v.deviceKind === 'ventilation' && v.reading?.kind === 'state');
+  const pool = distinct([
+    ...switches,
+    ...blinds,
+    ...media,
+    ...fans,
+    ...power,
+    ...values.filter(
+      (v) => !v.writable && v.reading !== null && ['sensor', 'contact'].includes(v.deviceKind),
+    ),
+  ]);
+  const tiles: DashPickValue[] = [];
+  for (const kind of ['light', 'blind', 'ventilation', 'media', 'power']) {
+    const match =
+      pool.find((v) => v.deviceKind === kind && !tiles.some((t) => t.room === v.room)) ??
+      pool.find((v) => v.deviceKind === kind);
+    if (match && tiles.length < 4) tiles.push(match);
+  }
+  for (const candidate of pool) {
+    if (tiles.length < 4 && !tiles.some((t) => t.room === candidate.room)) tiles.push(candidate);
+  }
+  for (const candidate of pool) {
+    if (tiles.length < 4 && !tiles.includes(candidate)) tiles.push(candidate);
+  }
+  const overview: DashboardSection[] = [];
+  if (tiles.length) {
+    overview.push(heading(w.controls));
+    const tones = ['amber', 'blue', 'teal', 'violet'] as const;
+    for (const [j, v] of tiles.entries()) {
+      overview.push({
+        kind: 'tile',
+        value: v.value,
+        width: 'small',
+        tone: tones[j] ?? 'amber',
+        ...(v.deviceKind === 'ventilation' ? { title: v.deviceName.slice(0, 40) } : {}),
+        tap: v.writable ? 'control' : 'details',
+        icon:
+          v.deviceKind === 'blind'
+            ? 'blinds'
+            : v.deviceKind === 'light'
+              ? 'lamp'
+              : v.deviceKind === 'ventilation'
+                ? 'fan'
+                : v.deviceKind === 'media'
+                  ? 'speaker'
+                  : 'switch',
+      });
+    }
+  }
+  const alerts = !!(contacts.length || humidity);
+  if (alerts || watts.length) overview.push(heading(w.around));
+  if (alerts)
+    overview.push({
+      kind: 'alerts',
+      ...(contacts.length ? { contacts, minutes: 5 } : {}),
+      ...(humidity ? { humidity, limit: 65 } : {}),
+      width: watts.length ? 'half' : 'full',
+    });
+  if (watts.length)
+    overview.push({ kind: 'power_filter', values: watts, watts: 100, width: alerts ? 'half' : 'full' });
+  if (!overview.length) overview.push({ kind: 'health' });
+  const charts: DashboardSection[] = [];
+  if (temperature || watts.length) charts.push(heading(w.glance));
+  if (temperature)
+    charts.push({ kind: 'statistics', value: temperature, width: watts.length ? 'wide' : 'full' });
+  if (watts.length)
+    charts.push({ kind: 'distribution', values: watts, width: temperature ? 'third' : 'full' });
+  return {
+    name: w.everyday,
+    shared: false,
+    pages: [
+      page('overview', 'home', overview),
+      page('household', 'kitchen', [
+        heading(w.planner),
+        { kind: 'calendar', width: 'half' },
+        { kind: 'list', width: 'half' },
+        heading(w.progress),
+        { kind: 'timers', width: 'full' },
+      ]),
+      page('insights', 'bolt', [...charts, heading(w.today), { kind: 'timeline', width: 'full' }]),
     ],
   };
 }
