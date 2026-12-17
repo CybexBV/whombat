@@ -249,14 +249,14 @@ for (const theme of THEMES) {
  * The switch-on review on a phone at twice the text size: its lead, each step with its number and place, and the
  * sheet's large buttons must grow with the reader's text and stay on the screen.
  */
-const SHEET_GROWS: TextPicks = {
+const SHEET_GROWS = {
   'the lead': `${SHEET} > div:first-child > p`,
   "a step's number": `${SHEET} [data-home-operation-rows] li > span:first-child`,
   'a step': `${SHEET} [data-home-operation-rows] li b`,
   "a step's words under it": `${SHEET} [data-home-operation-rows] li small`,
   Cancel: '[data-home-operation-cancel]',
   'Switch on': '[data-home-operation-switch]',
-};
+} satisfies TextPicks;
 
 for (const theme of THEMES) {
   test(`the review grows with the reader’s text size on a phone (${theme})`, async ({ page }) => {
@@ -268,6 +268,22 @@ for (const theme of THEMES) {
     writeFileSync(resolve(SHOTS, `large-text-sizes-${theme}.txt`), `${sizes.join('\n')}\n`);
     await fitsWidth(page, SHEET, where);
     await shot(page, `switch-phone-grown-${theme}`);
+    const numbers = page.locator(SHEET_GROWS["a step's number"]);
+    await expect(numbers.filter({ hasText: /^10$/ })).toBeVisible();
+    const splitOrClipped = await numbers.evaluateAll((steps) =>
+      steps.flatMap((step) => {
+        const digits = document.createRange();
+        digits.selectNodeContents(step);
+        const box = step.getBoundingClientRect();
+        const text = digits.getBoundingClientRect();
+        return digits.getClientRects().length === 1 &&
+          text.left >= box.left - 0.5 &&
+          text.right <= box.right + 0.5
+          ? []
+          : [step.textContent];
+      }),
+    );
+    expect(splitOrClipped, where).toEqual([]);
     const cancel = page.locator('[data-home-operation-cancel]');
     await cancel.scrollIntoViewIfNeeded();
     await expect(cancel).toBeInViewport({ ratio: 1 });

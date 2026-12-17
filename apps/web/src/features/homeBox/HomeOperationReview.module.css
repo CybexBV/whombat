@@ -306,7 +306,7 @@
 
 .row {
   display: grid;
-  grid-template-columns: 26px 26px minmax(0, 1fr);
+  grid-template-columns: minmax(26px, max-content) 26px minmax(0, 1fr);
   align-items: start;
   gap: 4px 8px;
   padding: 10px 14px;
@@ -326,7 +326,9 @@
 }
 
 .n {
+  min-width: 2ch;
   padding-top: 3px;
+  white-space: nowrap;
   color: var(--mut);
   font: 500 0.75rem var(--font-mono);
   font-variant-numeric: tabular-nums;
