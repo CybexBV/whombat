@@ -12,7 +12,6 @@ import { HomeBoxV2Error } from '../homeBox/v2/whombat';
 import {
   type HomeMigrateWhombatAnswer,
   homeMigrateBringInView,
-  homeMigrateCardView,
   homeMigrateGroupHeld,
   homeMigrateGroupPairs,
   homeMigrateGuessesView,
@@ -33,6 +32,7 @@ import {
   homeMigrateTokenLine,
   homeMigrationSpoken,
 } from './migrate';
+import { homeMigrateCardView } from './migrateCard';
 import { homeMigrateWords } from './words';
 
 const o = { locale: 'en', timeZone: 'Europe/Amsterdam' };
