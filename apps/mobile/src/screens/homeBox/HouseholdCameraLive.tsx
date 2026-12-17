@@ -106,6 +106,7 @@ export function HouseholdCameraLiveSheet({
           ? fillWords(w.live.on, { time: homeCameraLiveUntil(live.until, o) })
           : w.live.waiting
         : '';
+  const closed = mine && state.status === 'stopped' && state.why === 'closed';
   const problem =
     mine && state.status === 'stopped'
       ? state.why === 'lost' && state.error !== undefined
@@ -174,8 +175,17 @@ export function HouseholdCameraLiveSheet({
           </View>
         ) : null}
         {problem ? (
-          <View accessibilityRole="alert" testID={`camera-live-${mine ? state.status : 'idle'}`}>
-            <HouseholdNoticeView icon={CircleAlert} text={problem} tone="warn" />
+          <View
+            {...(closed
+              ? { accessibilityLiveRegion: 'polite' as const }
+              : { accessibilityRole: 'alert' as const })}
+            testID="camera-live-stopped"
+          >
+            <HouseholdNoticeView
+              icon={closed ? Square : CircleAlert}
+              text={problem}
+              tone={closed ? 'plain' : 'warn'}
+            />
           </View>
         ) : null}
         {shown && shown.qualities.length > 1 ? (

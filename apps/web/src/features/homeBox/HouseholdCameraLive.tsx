@@ -145,6 +145,7 @@ export function HouseholdCameraLiveSheet({
           ? fillWords(w.live.on, { time: homeCameraLiveUntil(live.until, o) })
           : w.live.waiting
         : '';
+  const closed = mine && state.status === 'stopped' && state.why === 'closed';
   const problem =
     mine && state.status === 'stopped'
       ? state.why === 'lost' && state.error !== undefined
@@ -195,7 +196,12 @@ export function HouseholdCameraLiveSheet({
           </figure>
         ) : null}
         {problem ? (
-          <Notice icon={CircleAlert} role="alert" data={`camera-live-${mine ? state.status : 'idle'}`}>
+          <Notice
+            icon={closed ? Square : CircleAlert}
+            role={closed ? 'status' : 'alert'}
+            tone={closed ? 'plain' : 'warn'}
+            data="camera-live-stopped"
+          >
             {problem}
           </Notice>
         ) : null}

@@ -158,7 +158,8 @@ describe('live view on the web', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: W.live.stop }));
     expect(home.of('close')).toHaveLength(1);
     expect(within(dialog).queryByRole('img')).toBeNull();
-    await within(dialog).findByText(W.live.stopped.closed);
+    const stopped = await within(dialog).findByText(W.live.stopped.closed);
+    expect(stopped.closest('[role="status"][data-notice-tone="plain"]')).not.toBeNull();
     // Medium opens a new view, at the person's word.
     fireEvent.click(within(dialog).getByRole('radio', { name: W.live.medium }));
     expect(home.of('open')).toHaveLength(1);
@@ -209,7 +210,9 @@ describe('live view on the web', () => {
     const said = await within(dialog).findByText(W.live.stopped.spoiled);
     // Said where the sheet's warning tone reaches it.
     expect(
-      said.closest('[data-camera-live-body] [data-household-notice="camera-live-stopped"]'),
+      said.closest(
+        '[data-camera-live-body] [data-household-notice="camera-live-stopped"][role="alert"][data-notice-tone="warn"]',
+      ),
     ).not.toBeNull();
     expect(within(dialog).queryByRole('img')).toBeNull();
     expect(drawn.frames).toBe(0);

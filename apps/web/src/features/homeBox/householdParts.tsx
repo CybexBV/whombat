@@ -504,15 +504,17 @@ export function Notice({
   action,
   data,
   role,
+  tone,
 }: {
   icon: LucideIcon;
   children: ReactNode;
   action?: ReactNode;
   data?: string;
   role?: 'alert' | 'status';
+  tone?: 'plain' | 'warn' | 'bad';
 }) {
   return (
-    <div className={s.notice} data-household-notice={data} role={role}>
+    <div className={s.notice} data-household-notice={data} data-notice-tone={tone} role={role}>
       <Icon icon={icon} size={20} />
       <span className={s.flex}>{children}</span>
       {action}

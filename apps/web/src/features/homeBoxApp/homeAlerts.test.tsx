@@ -180,6 +180,7 @@ describe('an alert opened on the web', () => {
     expect(within(page()).queryByRole('button', { name: 'Close the valve' })).toBeNull();
     // The answered alert offers no answers any more: what became of it still names the answer, never its id.
     const done = await found('[data-household-notice="alert-reply-answered"]');
+    expect(done.getAttribute('data-notice-tone')).toBe('plain');
     expect(done.textContent).toContain('Close the valve');
     expect(page().textContent).not.toContain('close_valve');
     // It is the one line about the answer: nothing says that somebody (else) answered.
@@ -285,6 +286,7 @@ describe('an alert opened on the web', () => {
     show(<HomeAlertScreen here={hereOf(box.app)} alertRef={REF} />);
     fireEvent.click(await waitFor(() => screen.getByRole('button', { name: 'Close the valve' })));
     const lost = await found('[data-household-notice="alert-reply-lost"]');
+    expect(lost.getAttribute('data-notice-tone')).toBe('bad');
     expect(box.of('notify.alert.reply')).toHaveLength(1);
     // The focus is on the line that says so, with Send again next to it.
     const outcome = await found('[data-home-alert-outcome]');
@@ -293,6 +295,7 @@ describe('an alert opened on the web', () => {
     again.focus();
     fireEvent.click(again);
     const done = await found('[data-household-notice="alert-reply-answered"]');
+    expect(done.getAttribute('data-notice-tone')).toBe('plain');
     expect(done.textContent).toContain('Close the valve');
     await waitFor(() =>
       expect(document.activeElement).toBe(document.querySelector('[data-home-alert-outcome]')),
@@ -311,6 +314,7 @@ describe('an alert opened on the web', () => {
     show(<HomeAlertScreen here={hereOf(box.app)} alertRef={REF} />);
     fireEvent.click(await waitFor(() => screen.getByRole('button', { name: 'Close the valve' })));
     const refused = await found('[data-household-notice="alert-reply-refused"]');
+    expect(refused.getAttribute('data-notice-tone')).toBe('bad');
     expect(refused.textContent).toBe(W.alert.refused.already_answered);
     await waitFor(() => expect(box.of('notify.alert.open')).toHaveLength(2));
   });
@@ -324,6 +328,7 @@ describe('an alert opened on the web', () => {
     });
     show(<HomeAlertScreen here={hereOf(box.app)} alertRef={REF} />);
     const failed = await found('[data-household-notice="alert-failed"]');
+    expect(failed.getAttribute('data-notice-tone')).toBe('bad');
     const tryAgain = within(failed).getByRole('button', { name: W.alert.tryAgain });
     tryAgain.focus();
     fireEvent.click(tryAgain);

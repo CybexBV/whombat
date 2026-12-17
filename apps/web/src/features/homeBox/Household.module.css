@@ -263,6 +263,22 @@
   color: var(--brand);
 }
 
+.notice[data-notice-tone="bad"] {
+  border-color: var(--bad);
+}
+
+.notice[data-notice-tone="bad"] > svg {
+  color: var(--bad);
+}
+
+.notice[data-notice-tone="warn"] {
+  border-color: var(--warn);
+}
+
+.notice[data-notice-tone="warn"] > svg {
+  color: var(--warn-text);
+}
+
 .notice .flex {
   flex-basis: 160px;
 }

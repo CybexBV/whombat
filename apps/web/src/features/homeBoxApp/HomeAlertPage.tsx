@@ -198,6 +198,7 @@ export function HomeAlertScreen({ here, alertRef }: { here: HomeBoxHere; alertRe
                 <Notice
                   icon={st.status === 'answered' ? CircleCheck : st.status === 'lost' ? Siren : CircleAlert}
                   data={`alert-reply-${st.status}`}
+                  tone={st.status === 'answered' ? 'plain' : 'bad'}
                   action={
                     outcome.sendAgain ? (
                       <Button onClick={() => void sendAgain()} disabled={!canAnswer}>
@@ -215,6 +216,7 @@ export function HomeAlertScreen({ here, alertRef }: { here: HomeBoxHere; alertRe
           <Notice
             icon={CircleAlert}
             data="alert-failed"
+            tone="bad"
             role="alert"
             action={
               <Button onClick={() => void tryAgain()} disabled={!connected}>

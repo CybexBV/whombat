@@ -270,8 +270,9 @@ async function expectRowButtonsInCard(page: Page, lang: Lang, where: string) {
     .toEqual([]);
 }
 
-/** A stopped view's notice is a warning, as on the phone: its edge the warning's colour, its picture the warning's. */
-async function expectWarning(notice: Locator, where: string) {
+/** A deliberate stop is polite. A fault gets a warning and interrupts. */
+async function expectStopTone(notice: Locator, where: string, warning: boolean) {
+  await expect(notice).toHaveAttribute('role', warning ? 'alert' : 'status');
   const tone = await notice.evaluate((el) => {
     // Each colour from a probe of its own that never transitions: a probe whose colour changes reads, while the change
     // runs, as the colour it had before.
@@ -288,12 +289,14 @@ async function expectWarning(notice: Locator, where: string) {
     return {
       edge: getComputedStyle(el).borderTopColor,
       icon: icon ? getComputedStyle(icon).color : '',
+      plain: colourOf('var(--line2)'),
+      brand: colourOf('var(--brand)'),
       warn: colourOf('var(--warn)'),
       warnText: colourOf('var(--warn-text)'),
     };
   });
-  expect.soft(tone.edge, `${where}: the notice's edge is the warning's colour`).toBe(tone.warn);
-  expect.soft(tone.icon, `${where}: the notice's picture is the warning's colour`).toBe(tone.warnText);
+  expect.soft(tone.edge, where).toBe(warning ? tone.warn : tone.plain);
+  expect.soft(tone.icon, where).toBe(warning ? tone.warnText : tone.brand);
 }
 
 async function setTabHidden(page: Page, hidden: boolean) {
@@ -346,7 +349,7 @@ for (const theme of THEMES) {
         await sheet.getByRole('button', { name: w.live.stop, exact: true }).click();
         await expect(sheet.locator(CANVAS)).toHaveCount(0);
         await expect(sheet.locator(STOPPED)).toHaveText(w.live.stopped.closed);
-        await expectWarning(sheet.locator(STOPPED), `${where}, stopped`);
+        await expectStopTone(sheet.locator(STOPPED), `${where}, stopped`, false);
         await settle(page, 150);
         expectClean(await inspect(page, LIVE, phone), `${where}, stopped`);
         await shot(page, `stopped-${width}-${theme}-${lang}`);
@@ -421,7 +424,7 @@ test('at twice the text size live view grows, keeps Stop in sight and still fits
     // Stopped at this size: the warning shows, and Watch again and Close stay in sight.
     await sheet.getByRole('button', { name: w.live.stop, exact: true }).click();
     await expect(sheet.locator(STOPPED)).toHaveText(w.live.stopped.closed);
-    await expectWarning(sheet.locator(STOPPED), `${where}, stopped`);
+    await expectStopTone(sheet.locator(STOPPED), `${where}, stopped`, false);
     await expectButtonsPinned(page, sheet, [w.live.again, w.live.close], `${where}, stopped`);
     expectClean(await inspect(page, LIVE, true), `${where}, stopped`);
     await shot(page, `stopped-large-${width}-${theme}`);
@@ -469,7 +472,7 @@ test('the made-up Home box’s faults never show a frame and each says why', asy
     const sheet = page.locator(LIVE);
     await expect(sheet.locator(STOPPED)).toHaveText(says, { timeout: 20_000 });
     await expect(sheet.locator(CANVAS)).toHaveCount(0);
-    await expectWarning(sheet.locator(STOPPED), `fault ${fault}, ${theme}`);
+    await expectStopTone(sheet.locator(STOPPED), `fault ${fault}, ${theme}`, true);
     await settle(page, 150);
     expectClean(await inspect(page, LIVE, true), `fault ${fault}, ${theme}`);
     await shot(page, `fault-${fault}-${theme}`);
@@ -493,7 +496,7 @@ test('on a 320px phone at twice the text size each fault is a warning, with Watc
     const sheet = page.locator(LIVE);
     await expect(sheet.locator(STOPPED)).toHaveText(says, { timeout: 20_000 });
     await expect(sheet.locator(CANVAS)).toHaveCount(0);
-    await expectWarning(sheet.locator(STOPPED), where);
+    await expectStopTone(sheet.locator(STOPPED), where, true);
     await settle(page, 150);
     expectClean(await inspect(page, LIVE, true), where);
     await expectButtonsPinned(page, sheet, [w.live.again, w.live.close], where);

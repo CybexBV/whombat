@@ -187,15 +187,6 @@
   scroll-margin-bottom: 8rem;
 }
 
-/* A view that stopped is said as a warning, as the phone app says it. */
-.liveBody [data-household-notice] {
-  border-color: var(--warn);
-}
-
-.liveBody [data-household-notice] > svg {
-  color: var(--warn-text);
-}
-
 @media (max-width: 760px) {
   .liveBody + * {
     --live-foot: max(24px, env(safe-area-inset-bottom));
