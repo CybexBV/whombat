@@ -348,6 +348,14 @@ tabs on widget pages. The web uses a two-column grid where it fits. The phone ke
 `dashboardSnapshot` treats restored readings as old and removes a cached forecast. Pages with contacts refresh
 their freshness regularly and after a live contact change. The viewer's own queries load favourites, health,
 media, camera events, activity, holds, rehearsals, history and usage. Opening a page never requests a picture.
+Home API 2.39 adds the personal Everyday template. The layout uses full-width headings and a leading clock
+above the tabs. The web grid fits small, third, half, wide and full cards into twelve columns. Narrow screens
+pair small tiles where possible and stack the other cards. Visibility reads the whole page before hiding cards
+or empty headings. Smart alerts use the last fresh state change for open durations. Power totals cover the
+selected devices. Timeline uses the latest known changes and those seen while open.
+Calendar, list and timer widgets share a separate Home box record per dashboard (`dashboard.household`).
+It follows the dashboard's audience and returns only the parts with widgets. The box keeps the times and
+checks permissions on each change. The app asks before a sharing change and clears cached household reads.
 The editor and searchable widget library share `dashboardPreviewReact.ts`. The current page's resolved answer
 takes precedence over the device list, overview and scenes that `dashboardPreview.ts` uses to draw unsaved picks.
 The gallery, picker and editing surface use the dashboard's own section components. A web preview is inert and
