@@ -7,7 +7,7 @@
  * the accounts again.
  */
 import { QueryClientProvider } from '@tanstack/react-query';
-import { act, renderHook, waitFor } from '@testing-library/react';
+import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import type { HomeRoute, OnlineAccountRow } from '@whombat/home-api/v2';
 import { createElement, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -54,6 +54,7 @@ beforeEach(() => {
   HOME_ONLINE_SIGN_IN_TICK.ms = 10;
 });
 afterEach(() => {
+  cleanup();
   vi.useRealTimers();
   HOME_ONLINE_SIGN_IN_TICK.ms = 1_000;
 });
