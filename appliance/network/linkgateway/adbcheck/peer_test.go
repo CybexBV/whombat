@@ -57,6 +57,11 @@ type phone struct {
 
 func debug(t *testing.T, start bool) *phone {
 	t.Helper()
+	return debugWith(t, start, Check)
+}
+
+func debugWith(t *testing.T, start bool, run func(context.Context, net.Conn, *rsa.PrivateKey, bool) Result) *phone {
+	t.Helper()
 	host, device := net.Pipe()
 	ctx, cancel := context.WithCancel(t.Context())
 	p := &phone{t: t, Conn: device, cancel: cancel, done: make(chan Result, 1)}
@@ -65,7 +70,7 @@ func debug(t *testing.T, start bool) *phone {
 		t.Fatal(err)
 	}
 	k := testKey()
-	go func() { p.done <- Check(ctx, host, k, start) }()
+	go func() { p.done <- run(ctx, host, k, start) }()
 	if got := p.want("CNXN", 0x01000001, 4096); got != "host::features=shell_v2" {
 		t.Fatal("unexpected host features")
 	}

@@ -28,9 +28,14 @@ func (u debugUSB) ListenBrowser() (net.Listener, error) {
 	return control.ListenBrowser(daemon.BrowserSocket, u.serverUID)
 }
 func (debugUSB) Fingerprint(key *rsa.PrivateKey) string { return adbcheck.Fingerprint(key) }
-func (debugUSB) Inspect(ctx context.Context, c net.Conn, key *rsa.PrivateKey, start bool) control.ADBStatus {
-	a := adbcheck.Check(ctx, c, key, start)
-	return control.ADBStatus{State: a.State, Version: a.Version, Running: a.Running, Idle: a.Idle, Result: a.Result}
+func (debugUSB) Inspect(ctx context.Context, c net.Conn, key *rsa.PrivateKey, mode daemon.Inspection) control.ADBStatus {
+	var a adbcheck.Result
+	if mode == daemon.InspectOwner {
+		a = adbcheck.Check(ctx, c, key, false)
+	} else {
+		a = adbcheck.CheckApproved(ctx, c, key, mode == daemon.InspectStart)
+	}
+	return control.ADBStatus{State: a.State, Version: a.Version, Running: a.Running, Idle: a.Idle, Result: a.Result, Diagnostics: a.Diagnostics}
 }
 
 func (debugUSB) Connect(ctx context.Context, pin string) (net.Conn, error) {

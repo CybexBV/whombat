@@ -275,14 +275,14 @@ func (d *Daemon) runRecovery(ctx context.Context, op *debugCheck, key []byte, pi
 	defer op.cancel()
 
 	stage, cancel := context.WithTimeout(ctx, recoveryStageTimeout)
-	check := d.inspectPhone(stage, key, pin, false)
+	check := d.inspectPhone(stage, key, pin, InspectIdle)
 	cancel()
 	d.mu.Lock()
 	start := d.recoveryCheckedLocked(ctx, op, pairing, check, started)
 	d.mu.Unlock()
 	if start {
 		stage, cancel = context.WithTimeout(ctx, recoveryStageTimeout)
-		launch := d.inspectPhone(stage, key, pin, true)
+		launch := d.inspectPhone(stage, key, pin, InspectStart)
 		cancel()
 		d.mu.Lock()
 		d.recoveryStartedLocked(ctx, op, pairing, launch)

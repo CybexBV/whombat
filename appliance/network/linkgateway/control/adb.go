@@ -3,21 +3,24 @@ package control
 import (
 	"math"
 	"regexp"
+
+	"github.com/CybexBV/whombat/appliance/network/linkgateway/adbcheck"
 )
 
 // ADBStatus is a snapshot of an explicit owner check. No command output,
 // device identifier, host key or session credential crosses this socket.
 type ADBStatus struct {
-	Enabled     bool         `json:"enabled"`
-	State       string       `json:"state"`
-	Version     string       `json:"version,omitempty"`
-	Running     *bool        `json:"running,omitempty"`
-	Idle        *bool        `json:"idle,omitempty"`
-	Session     string       `json:"session"`
-	RemainingS  int          `json:"remaining_s"`
-	Fingerprint string       `json:"fingerprint,omitempty"`
-	Result      string       `json:"result,omitempty"`
-	Recovery    *ADBRecovery `json:"recovery,omitempty"`
+	Enabled     bool                  `json:"enabled"`
+	State       string                `json:"state"`
+	Version     string                `json:"version,omitempty"`
+	Running     *bool                 `json:"running,omitempty"`
+	Idle        *bool                 `json:"idle,omitempty"`
+	Session     string                `json:"session"`
+	RemainingS  int                   `json:"remaining_s"`
+	Fingerprint string                `json:"fingerprint,omitempty"`
+	Result      string                `json:"result,omitempty"`
+	Diagnostics *adbcheck.Diagnostics `json:"diagnostics,omitempty"`
+	Recovery    *ADBRecovery          `json:"recovery,omitempty"`
 }
 
 // ADBRecovery is the daemon's own automatic Gateway recovery. It is present
@@ -54,6 +57,9 @@ func (a ADBStatus) valid() bool {
 		return false
 	}
 	if a.Fingerprint != "" && !adbFingerprint.MatchString(a.Fingerprint) || a.Version != "" && !adbVersion.MatchString(a.Version) {
+		return false
+	}
+	if a.Diagnostics != nil && (!a.Enabled || a.State != "ready" || !a.Diagnostics.Valid()) {
 		return false
 	}
 	if a.Recovery != nil && (!a.Enabled || !a.Recovery.valid()) {

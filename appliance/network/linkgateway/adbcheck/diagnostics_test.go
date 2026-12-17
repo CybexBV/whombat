@@ -688,7 +688,7 @@ Current temperatures from HAL:
 		t.Fatalf("unexpected gateway flags: %+v", d.Gateway)
 	}
 	if *d.Gateway.Permissions.AllRequiredGranted || *d.Gateway.Permissions.GrantedCount != 2 || *d.Gateway.Permissions.DeniedCount != 3 ||
-		!reflect.DeepEqual(d.Gateway.Permissions.MissingRequired, []string{"send_sms", "record_audio"}) {
+		!reflect.DeepEqual(d.Gateway.Permissions.MissingRequired, []string{"send_sms"}) {
 		t.Fatalf("unexpected permissions: %+v", d.Gateway.Permissions)
 	}
 	if d.Gateway.BatteryRestrictions.Mode != "restricted" || *d.Gateway.BatteryRestrictions.DozeExempt ||
@@ -801,6 +801,19 @@ func TestDiagGatewayPackageDigestPinning(t *testing.T) {
 	})
 }
 
+func TestPixelActiveTetherAndHistoricalCrash(t *testing.T) {
+	n, _, _ := parseNetworkDiag("usb.tmode=none\nusb.tact=true\n")
+	d := &Diagnostics{Complete: true, Network: n, Gateway: &GatewayDiag{AndroidErrors: &AndroidErrorsDiag{SystemServerCrashes: new(1)}}}
+	r := buildRecovery(Result{Running: new(true), Idle: new(true)}, d, new(true))
+	if n.USB.TetheringMode != "unknown" || r.Status != "healthy" || r.RecommendedAction != "none" {
+		t.Fatal(n.USB, r)
+	}
+	gw := parseGatewayDiag("gw.rperm=1\ngw.p=READ_PHONE_STATE:true\ngw.p=READ_PHONE_NUMBERS:true\ngw.p=CALL_PHONE:true\ngw.p=SEND_SMS:true\ngw.p=RECEIVE_SMS:true\ngw.p=POST_NOTIFICATIONS:true\n", new(true), new(true))
+	if len(gw.Permissions.Details) != 6 || !*gw.Permissions.AllRequiredGranted {
+		t.Fatal(gw.Permissions)
+	}
+}
+
 func TestDiagConnectivityNone(t *testing.T) {
 	fx := androidFixture{
 		dumpsys: map[string]string{"connectivity": "Active default network: none\n"},
@@ -826,7 +839,7 @@ func TestDiagKeyguardScopingAnd5GNSA(t *testing.T) {
 			"telephony.registry": `  Phone Id=0
     mServiceState={mVoiceRegState=0(IN_SERVICE), mDataRegState=0(IN_SERVICE), accessNetworkTechnology=LTE, mNrState=CONNECTED}
     mDataConnectionState=2 (DATA_CONNECTED)
-    mSignalStrength=SignalStrength:{mNr=CellSignalStrengthNr:{ level = 4 }}
+    mSignalStrength=SignalStrength:{mNr=CellSignalStrengthNr:{ level = 4 }, mOther={level=0}}
 `,
 		},
 	}
@@ -1014,7 +1027,7 @@ func TestRecoverySynthesisMatrix(t *testing.T) {
 		{
 			name:       "running with missing permissions",
 			r:          Result{State: "ready", Running: new(true), Idle: new(true)},
-			d:          &Diagnostics{Complete: true, Boot: unlocked, Gateway: &GatewayDiag{Permissions: &PermissionsDiag{AllRequiredGranted: new(false), MissingRequired: []string{"record_audio"}}}},
+			d:          &Diagnostics{Complete: true, Boot: unlocked, Gateway: &GatewayDiag{Permissions: &PermissionsDiag{AllRequiredGranted: new(false), MissingRequired: []string{"send_sms"}}}},
 			installed:  new(true),
 			wantStatus: "degraded",
 			wantStart:  false,

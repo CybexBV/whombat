@@ -162,13 +162,13 @@ func (d *Daemon) browserLineIdle(ctx context.Context, secret peer.Secret, usb US
 	if keyBytes == nil {
 		return false, false
 	}
-	r := d.inspectPhone(ctx, keyBytes, pin, false)
+	r := d.inspectPhone(ctx, keyBytes, pin, InspectIdle)
 	d.mu.Lock()
 	if ctx.Err() == nil {
 		d.noteInspectLocked(r, pairing, false)
 	}
 	d.mu.Unlock()
-	return false, r.State == "ready" && r.Idle != nil && *r.Idle
+	return false, r.State == "ready" && r.Version != "" && r.Running != nil && !*r.Running && r.Idle != nil && *r.Idle
 }
 
 // reportIdleLocked: the Gateway's own report is fresh and says the line is idle.

@@ -272,17 +272,18 @@ type permSpec struct {
 	required bool
 }
 
-// Fixed Gateway permission catalog in deterministic order.
+// The six permissions Gateway checks in its pairing loop come from phone,
+// calls, texts and notifications. Only show other permissions when requested.
 var gatewayPermissions = []permSpec{
 	{"READ_PHONE_STATE", "read_phone_state", true},
 	{"READ_PHONE_NUMBERS", "read_phone_numbers", true},
 	{"CALL_PHONE", "call_phone", true},
-	{"ANSWER_PHONE_CALLS", "answer_phone_calls", true},
-	{"READ_CALL_LOG", "read_call_log", true},
+	{"ANSWER_PHONE_CALLS", "answer_phone_calls", false},
+	{"READ_CALL_LOG", "read_call_log", false},
 	{"SEND_SMS", "send_sms", true},
 	{"RECEIVE_SMS", "receive_sms", true},
-	{"READ_SMS", "read_sms", true},
-	{"RECORD_AUDIO", "record_audio", true},
+	{"READ_SMS", "read_sms", false},
+	{"RECORD_AUDIO", "record_audio", false},
 	{"POST_NOTIFICATIONS", "post_notifications", true},
 	{"RECEIVE_MMS", "receive_mms", false},
 	{"READ_CONTACTS", "read_contacts", false},
@@ -701,7 +702,7 @@ func buildRecovery(r Result, d *Diagnostics, installed *bool) *RecoveryDiag {
 			}
 		}
 		if u := d.Network.USB; u != nil {
-			if (u.TetherActive != nil && !*u.TetherActive) || u.TetheringMode == "none" {
+			if u.TetherActive != nil && !*u.TetherActive {
 				add("usb_tether_off")
 			}
 		}
@@ -731,7 +732,9 @@ func buildRecovery(r Result, d *Diagnostics, installed *bool) *RecoveryDiag {
 		add("system_service_failed")
 	}
 
-	if d.Gateway != nil && d.Gateway.AndroidErrors != nil {
+	// DropBox entries can predate the current boot. Show the counts, but
+	// only suggest investigating them alongside a current service failure.
+	if d.Gateway != nil && d.Gateway.AndroidErrors != nil && (slices.Contains(reasons, "system_service_failed") || slices.Contains(reasons, "service_stopped") || slices.Contains(reasons, "service_restarting")) {
 		e := d.Gateway.AndroidErrors
 		if (e.SystemServerCrashes != nil && *e.SystemServerCrashes > 0) ||
 			(e.WatchdogEvents != nil && *e.WatchdogEvents > 0) ||

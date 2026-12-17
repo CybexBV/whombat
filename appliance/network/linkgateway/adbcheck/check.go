@@ -26,6 +26,16 @@ type Result struct {
 // Check owns conn for one bounded exchange. The caller supplies the relay
 // and the one debugging key that the owner can approve on the phone.
 func Check(ctx context.Context, conn net.Conn, key *rsa.PrivateKey, start bool) Result {
+	return check(ctx, conn, key, start, true)
+}
+
+// CheckApproved is for unattended recovery and admission checks. Never ask
+// Android to approve a new key, and leave the line reading until last.
+func CheckApproved(ctx context.Context, conn net.Conn, key *rsa.PrivateKey, start bool) Result {
+	return check(ctx, conn, key, start, false)
+}
+
+func check(ctx context.Context, conn net.Conn, key *rsa.PrivateKey, start, ownerCheck bool) Result {
 	r := Result{State: "unavailable"}
 	if start {
 		r.Result = "blocked"
@@ -43,7 +53,7 @@ func Check(ctx context.Context, conn net.Conn, key *rsa.PrivateKey, start bool) 
 	}
 
 	c := client{conn: conn}
-	r.State = c.connect(key)
+	r.State = c.connect(key, ownerCheck)
 	if r.State != "ready" {
 		return r
 	}
@@ -68,7 +78,9 @@ func Check(ctx context.Context, conn net.Conn, key *rsa.PrivateKey, start bool) 
 				return r
 			}
 			r.Idle = idle(calls)
-			r.Diagnostics = c.collectDiagnostics(ctx, r, new(false))
+			if ownerCheck {
+				r.Diagnostics = c.collectDiagnostics(ctx, r, new(false))
+			}
 			return r
 		}
 		if match == nil {
@@ -89,7 +101,9 @@ func Check(ctx context.Context, conn net.Conn, key *rsa.PrivateKey, start bool) 
 		r.Idle = idle(calls)
 		switch {
 		case !start:
-			r.Diagnostics = c.collectDiagnostics(ctx, r, new(true))
+			if ownerCheck {
+				r.Diagnostics = c.collectDiagnostics(ctx, r, new(true))
+			}
 			return r
 		case r.Running == nil:
 			return r

@@ -45,7 +45,7 @@ func androidKey(key *rsa.PrivateKey) []byte {
 	return pub
 }
 
-func (c *client) connect(key *rsa.PrivateKey) string {
+func (c *client) connect(key *rsa.PrivateKey, prompt bool) string {
 	pub := androidKey(key)
 	if pub == nil || key.D == nil || key.Validate() != nil || !c.clearPending() ||
 		!c.send("CNXN", version, maxPayload, []byte("host::features=shell_v2")) {
@@ -75,6 +75,9 @@ func (c *client) connect(key *rsa.PrivateKey) string {
 				return "unavailable"
 			}
 		case 1:
+			if !prompt {
+				return "unauthorized"
+			}
 			line := base64.StdEncoding.EncodeToString(pub) + " whombat@whombat\x00"
 			if !c.send("AUTH", 3, 0, []byte(line)) {
 				return "unavailable"

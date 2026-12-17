@@ -352,6 +352,11 @@ func parseNetworkDiag(out string) (*NetworkDiag, *bool, *bool) {
 		netDiag.Connectivity = conn
 	}
 	if hasUSB {
+		// On the Pixel, sys.usb.state can list only debugging even with
+		// live tethering. It doesn't establish the tether's actual mode.
+		if usb.TetheringMode == "none" && (usb.TetherActive == nil || *usb.TetherActive) {
+			usb.TetheringMode = "unknown"
+		}
 		netDiag.USB = usb
 	}
 	return netDiag, usbPortConn, usbContam

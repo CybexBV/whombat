@@ -15,16 +15,17 @@ const required = z.enum([
   'read_phone_state',
   'read_phone_numbers',
   'call_phone',
-  'answer_phone_calls',
-  'read_call_log',
   'send_sms',
   'receive_sms',
-  'read_sms',
-  'record_audio',
   'post_notifications',
 ]);
 const permission = z.enum([
   ...required.options,
+  'answer_phone_calls',
+  'read_call_log',
+  'read_sms',
+  'record_audio',
+
   'receive_mms',
   'read_contacts',
   'access_fine_location',

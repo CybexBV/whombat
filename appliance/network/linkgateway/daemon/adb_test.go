@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/CybexBV/whombat/appliance/network/linkgateway/adbcheck"
 	"github.com/CybexBV/whombat/appliance/network/linkgateway/control"
 	"github.com/CybexBV/whombat/appliance/network/linkgateway/peer"
 )
@@ -52,7 +53,8 @@ func (f *fakeDebug) Connect(_ context.Context, pin string) (net.Conn, error) {
 	return c, nil
 }
 func (f *fakeDebug) Fingerprint(*rsa.PrivateKey) string { return strings.Repeat("AB:", 15) + "AB" }
-func (f *fakeDebug) Inspect(ctx context.Context, _ net.Conn, key *rsa.PrivateKey, start bool) control.ADBStatus {
+func (f *fakeDebug) Inspect(ctx context.Context, _ net.Conn, key *rsa.PrivateKey, mode Inspection) control.ADBStatus {
+	start := mode == InspectStart
 	if key.N.BitLen() != 2048 {
 		panic("expected an Android host key")
 	}
@@ -84,6 +86,23 @@ func (f *fakeDebug) counts() (connects, checks, launches int) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.connects, f.checks, f.launches
+}
+
+func TestOwnerDiagnosticsExpire(t *testing.T) {
+	e, a := debugEnv(t)
+	e.debug("enable")
+	a.set(func(f *fakeDebug) {
+		f.reply = func(bool) control.ADBStatus {
+			return control.ADBStatus{State: "ready", Diagnostics: &adbcheck.Diagnostics{Complete: true}}
+		}
+	})
+	if e.debug("check").Diagnostics == nil || e.adbStatus().Diagnostics == nil {
+		t.Fatal("missing owner reading")
+	}
+	e.clock.Advance(time.Minute)
+	if e.adbStatus().Diagnostics != nil {
+		t.Fatal("expired reading")
+	}
 }
 
 func debugEnv(t *testing.T) (*testEnv, *fakeDebug) {

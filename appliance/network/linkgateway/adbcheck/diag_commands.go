@@ -174,7 +174,7 @@ const (
 		`sim='READY|LOADED|ABSENT|NOT_READY|PIN_REQUIRED|PUK_REQUIRED|NETWORK_LOCKED|CARD_IO_ERROR|CARD_RESTRICTED|PERM_DISABLED|UNKNOWN'; ` +
 		`getprop gsm.sim.state | sed -nE 's/^(('"$sim"')(,('"$sim"'))?)$/mob.sim=\1/p' | head -n 1; ` +
 		`rat='NR_NSA|NR_SA|NR|LTE_CA|LTE|IWLAN|HSPAP|HSPA|HSDPA|HSUPA|UMTS|TD_SCDMA|EDGE|GPRS|GSM|UNKNOWN'; ` +
-		`dumpsys -t 1 telephony.registry | sed -nE '` +
+		`dumpsys -t 1 telephony.registry | sed -E '/mSignalStrength=/s/,/\nmSignalStrength=/g' | sed -nE '` +
 		`/mServiceState=/{` + "\n" +
 		`h; s/^.*mVoiceRegState=([0-3]).*$/mob.vreg=\1/p; g; s/^.*mDataRegState=([0-3]).*$/mob.dreg=\1/p; g; ` +
 		`s/^.*roaming=(true|false).*$/mob.roam=\1/p; g; s/^.*mVoiceRoamingType=([0-3]).*$/mob.vroam=\1/p; g; s/^.*mDataRoamingType=([0-3]).*$/mob.droam=\1/p; g; ` +

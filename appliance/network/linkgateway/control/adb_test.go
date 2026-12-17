@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/CybexBV/whombat/appliance/network/linkgateway/adbcheck"
 )
 
 func TestADBActions(t *testing.T) {
@@ -28,6 +30,26 @@ func TestADBActions(t *testing.T) {
 		if _, ok := decodeRequest(adb, []byte(body)); ok {
 			t.Error("accepted", body)
 		}
+	}
+}
+
+func TestADBDiagnosticsShape(t *testing.T) {
+	s := ADBStatus{State: "ready", Enabled: true, Session: "closed", Diagnostics: &adbcheck.Diagnostics{}}
+	if !s.valid() {
+		t.Fatal("refused a partial reading")
+	}
+	s.Enabled = false
+	if s.valid() {
+		t.Fatal("diagnostics without checks")
+	}
+	s.Enabled, s.State = true, "unauthorized"
+	if s.valid() {
+		t.Fatal("diagnostics without approval")
+	}
+	s.State = "ready"
+	s.Diagnostics.Gateway = &adbcheck.GatewayDiag{VersionCode: new(-1)}
+	if s.valid() {
+		t.Fatal("invalid diagnostic")
 	}
 }
 

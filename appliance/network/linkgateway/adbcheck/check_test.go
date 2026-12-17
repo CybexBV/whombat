@@ -24,6 +24,24 @@ func (p *phone) snapshot(service, calls string) {
 	p.respond(callInfo, calls)
 }
 
+func TestUnattendedInspect(t *testing.T) {
+	for _, start := range []bool{false, true} {
+		p := debugWith(t, start, CheckApproved)
+		p.sign()
+		p.send("AUTH", 1, 0, "98765432109876543210")
+		r := Result{State: "unauthorized"}
+		if start {
+			r.Result = "blocked"
+		}
+		p.finish(r)
+	}
+	p := debugWith(t, false, CheckApproved)
+	p.sign()
+	p.ready()
+	p.snapshot(stopped, dual)
+	p.finish(Result{State: "ready", Version: "0.19.0", Running: new(false), Idle: new(true)})
+}
+
 func TestApproveAndReadOnly(t *testing.T) {
 	p := debug(t, false)
 	p.approval()

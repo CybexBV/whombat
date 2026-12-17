@@ -19,6 +19,15 @@ import (
 	"github.com/CybexBV/whombat/appliance/network/linkgateway/peer"
 )
 
+// Inspection separates an owner diagnostic from an idle check and guarded launch.
+type Inspection uint8
+
+const (
+	InspectIdle Inspection = iota
+	InspectOwner
+	InspectStart
+)
+
 // DebugUSB supplies a private byte stream to one physical phone. The root
 // network daemon has no access to USB device nodes. Only the socket-activated
 // worker can claim the debug interface, and it never gets a private key.
@@ -29,7 +38,7 @@ type DebugUSB interface {
 	ListenBrowser() (net.Listener, error)
 	Connect(context.Context, string) (net.Conn, error)
 	Fingerprint(*rsa.PrivateKey) string
-	Inspect(context.Context, net.Conn, *rsa.PrivateKey, bool) control.ADBStatus
+	Inspect(context.Context, net.Conn, *rsa.PrivateKey, Inspection) control.ADBStatus
 }
 
 // DevicePin is a local selector, never proof of phone identity. Learn it
@@ -48,7 +57,7 @@ type adbIdentity struct {
 	Key       []byte
 	Suspended bool
 	// Android accepted this key in a check. Unattended recovery never
-	// connects without it, so a lapsed approval prompts the phone at most once.
+	// connects without it, so a lapsed approval never prompts the phone.
 	Authorized bool
 	// The owner's choice to let the box start a stopped Gateway by itself.
 	Recovery bool
@@ -105,6 +114,7 @@ func (d *Daemon) debugStatusLocked(now time.Time) control.ADBStatus {
 		} else if a.last.State != "" && now.Sub(a.readAt) < time.Minute {
 			s.State = a.last.State
 			s.Version, s.Running, s.Idle = a.last.Version, a.last.Running, a.last.Idle
+			s.Diagnostics = a.last.Diagnostics
 		}
 		s.Recovery = d.recoveryViewLocked(now)
 	}
@@ -333,7 +343,11 @@ func (d *Daemon) ADB(ctx context.Context, secret peer.Secret, action string) (co
 	pairing := d.lease.pairingID
 	d.mu.Unlock()
 
-	result := d.inspectPhone(ctx, keyBytes, pin, action == "start")
+	mode := InspectOwner
+	if action == "start" {
+		mode = InspectStart
+	}
+	result := d.inspectPhone(ctx, keyBytes, pin, mode)
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	a.check = nil
@@ -369,7 +383,7 @@ func (d *Daemon) sessionPinLocked(now time.Time, s control.ADBStatus, readOnly b
 }
 
 // inspectPhone runs one bounded exchange with the daemon's own key.
-func (d *Daemon) inspectPhone(ctx context.Context, keyBytes []byte, pin string, start bool) control.ADBStatus {
+func (d *Daemon) inspectPhone(ctx context.Context, keyBytes []byte, pin string, mode Inspection) control.ADBStatus {
 	result := control.ADBStatus{State: "unavailable"}
 	key, err := x509.ParsePKCS1PrivateKey(keyBytes)
 	if err != nil {
@@ -386,7 +400,7 @@ func (d *Daemon) inspectPhone(ctx context.Context, keyBytes []byte, pin string, 
 	if ctx.Err() != nil {
 		return result
 	}
-	return d.debug.usb.Inspect(ctx, c, key, start)
+	return d.debug.usb.Inspect(ctx, c, key, mode)
 }
 
 // noteInspectLocked keeps a reading for the dashboard and remembers whether
