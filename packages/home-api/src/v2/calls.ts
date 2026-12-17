@@ -181,6 +181,7 @@ import {
   MigrationEntitiesOutput,
   migrationEntitiesNeed,
 } from './entity-coverage.js';
+import { EquipmentReviewInput, EquipmentReviewOutput, HOME_EQUIPMENT_MINOR } from './equipment-review.js';
 import {
   FavouritesOutput,
   FavouritesSetInput,
@@ -1441,6 +1442,16 @@ export const HOME_CALLS = {
   ...MAINTENANCE_REVIEW_CALL_SPECS,
   /** From 2.36, flows and the scripts they reuse (`flows-call.ts`), for owners and admins. */
   ...FLOW_CALL_SPECS,
+  /**
+   * From 2.37, the owner's review of a fixed Modbus device missing its pin (`equipment-review.ts`): on the home network
+   * only, listing, previewing and storing in one call, counted as a change of devices.
+   */
+  'equipment.review': {
+    ...read(EquipmentReviewInput, EquipmentReviewOutput),
+    ...owner,
+    changes: 'devices',
+    since: HOME_EQUIPMENT_MINOR,
+  },
 } as const satisfies Record<string, HomeCallSpec>;
 
 export type HomeCallName = keyof typeof HOME_CALLS;

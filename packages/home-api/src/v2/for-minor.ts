@@ -48,7 +48,8 @@
  * `editable: false` and can't be saved over, and `rules.lighting` is unknown to it. From 2.35 an asker at 2.34 or
  * below hears a rule's steps without its media steps, a list left empty as one wait of a second and an until of media
  * steps only as none (`media-for-minor.ts`); such a rule says `editable: false` and can't be saved over, and the media,
- * online account and maintenance review calls are unknown to it.
+ * online account and maintenance review calls are unknown to it. From 2.37 an asker at 2.36 or below hears no rule
+ * row's `burst` (`without237`); `equipment.review` is unknown to it.
  */
 
 import { HISTORY_POINTS_MAX } from '../calls.js';
@@ -72,6 +73,7 @@ import {
   HOME_DASHBOARDS_MINOR,
 } from './dashboards.js';
 import { HOME_DISCOVERY_MINOR } from './discovery.js';
+import { HOME_EQUIPMENT_MINOR } from './equipment-review.js';
 import type { HomeError } from './errors.js';
 import { liveWithoutIncidentParts, withoutIncidentParts } from './incident-for-minor.js';
 import { HOME_INCIDENT_ALERTS_MINOR } from './incident-steps.js';
@@ -1007,12 +1009,37 @@ function without228<N extends HomeCallName>(call: N, given: HomeCallOutput<N>): 
 }
 
 /** An answer's output as an asker at `minor` of major 2 may hear it. New calls are gated by readCall before dispatch. */
+/** A rule row without what 2.37 added (`burst`): the same object when it has none. */
+function rowWithout237<R>(row: R): R {
+  if (typeof row !== 'object' || row === null || !('burst' in row)) return row;
+  const { burst: _burst, ...rest } = row as R & { burst?: unknown };
+  return rest as R;
+}
+
+/** A copy without what 2.37 added to older calls' answers: a rule row's `burst`, wherever a rule row is answered. */
+function without237<N extends HomeCallName>(call: N, given: HomeCallOutput<N>): HomeCallOutput<N> {
+  switch (call) {
+    case 'rules': {
+      const list = given as HomeCallOutput<'rules'>;
+      const rules = list.rules.map(rowWithout237);
+      return (rules.some((r, i) => r !== list.rules[i]) ? { ...list, rules } : given) as HomeCallOutput<N>;
+    }
+    case 'rule':
+    case 'rules.save':
+    case 'rules.switch':
+      return rowWithout237(given);
+    default:
+      return given;
+  }
+}
+
 export function answerForMinor<N extends HomeCallName>(
   call: N,
   given: HomeCallOutput<N>,
   minor: number,
 ): HomeCallOutput<N> {
-  const before235 = minor < HOME_MEDIA_MINOR ? withoutMediaParts(call, given) : given;
+  const before237 = minor < HOME_EQUIPMENT_MINOR ? without237(call, given) : given;
+  const before235 = minor < HOME_MEDIA_MINOR ? withoutMediaParts(call, before237) : before237;
   const before232 = minor < HOME_LIGHTING_MINOR ? withoutLightingParts(call, before235) : before235;
   const before231 = minor < HOME_CAMERAS_MINOR ? withoutCameraSources(call, before232) : before232;
   const before230 = minor < HOME_INCIDENT_ALERTS_MINOR ? withoutIncidentParts(call, before231) : before231;

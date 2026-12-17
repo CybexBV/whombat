@@ -83,6 +83,7 @@ import { HOME_MEDIA_MINOR, RULE_MEDIA_STEP, ruleDoUses235 } from './media-steps.
 import { PLACE_MODES, PlaceMode } from './mode.js';
 import { PersonId } from './people.js';
 import { PresenceReport } from './presence.js';
+import { RuleBurst } from './rule-burst.js';
 import { RuleCheck, RuleGroup } from './rule-checks.js';
 import { RUN_REFUSED_BEFORE_2_17 } from './run-not-for-scenes.js';
 
@@ -642,6 +643,8 @@ export const RuleRow = z.object({
   check: RuleCheck.optional(),
   /** From 2.14, for rules made from one Home Assistant automation: they take over together. */
   group: RuleGroup.optional(),
+  /** From 2.37 (`rule-burst.ts`), when one run can't be sent whole within the routines' rate limits. */
+  burst: RuleBurst.optional(),
 });
 export type RuleRow = z.infer<typeof RuleRow>;
 

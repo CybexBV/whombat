@@ -198,5 +198,11 @@ export {
  * targets only and no expression, template or service name. They are drafted, dry run and saved switched off with an
  * undo (`rules.flows`), reviewed by `rules.operations` and switched on by `rules.switch`, both naming the review. A flow
  * reads as a rule that can't be edited elsewhere (`editable: false`), so an older app reads it and can't overwrite it.
+ *
+ * 2.37 lets the owner, on the home network only, store the pin a fixed Modbus device (the Victron GX, the car charger,
+ * the ventilation) is missing: a built-in profile, the identity typed from the unit and the exact default writes that
+ * stay allowed, previewed and then confirmed with the same request and a single-use token; a stored or preserved pin
+ * stays the operator's (`equipment-review.ts`: `equipment.review`). A rule row says why one run can't be sent whole
+ * within the routines' rate limits (`rule-burst.ts`: `RuleRow.burst`); below 2.37 it isn't sent.
  */
-export const HOME_API: HomeApiVersion = { major: 2, minor: 36 };
+export const HOME_API: HomeApiVersion = { major: 2, minor: 37 };
