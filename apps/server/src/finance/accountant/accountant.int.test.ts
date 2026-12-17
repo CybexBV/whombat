@@ -185,8 +185,9 @@ const fileOf = async (documentId: string) => {
   return row;
 };
 
-const list = async (administrationId: string) => {
-  const res = await call('GET', `/accountant?administrationId=${administrationId}`);
+const list = async (administrationId: string, fiscalYear?: number) => {
+  const qs = fiscalYear === undefined ? '' : `&fiscalYear=${fiscalYear}`;
+  const res = await call('GET', `/accountant?administrationId=${administrationId}${qs}`);
   expect(res.statusCode, res.body).toBe(200);
   expect(api.finance.accountant.response.safeParse(res.json()).success).toBe(true);
   return api.finance.accountant.response.parse(res.json());
@@ -1471,6 +1472,8 @@ describe('the accountant’s documents', () => {
           readSource: 'text',
           sure: true,
           period: Q1,
+          reference: `OB-2025-Q1-${tag}`,
+          stampedAt: '2025-04-10T09:00:00Z',
           identifiers: numbers,
           facts: [euros('vat.1a.base', 500_000), euros('vat.1a.vat', 105_000), euros('vat.5g.vat', 105_000)],
           pages: ['Aangifte 1e kwartaal 2025', 'Rubriek 1a 5.000 1.050'],
@@ -1495,7 +1498,16 @@ describe('the accountant’s documents', () => {
     // Read as a VAT return of a BV, with its pages, numbers and figures, and a finding the owner put away.
     const documentId = await upload('aangifte-q1-print.pdf', print(ids({ vat, kvk: '00077755' }), 'q1'), biz);
     const file = await fileOf(documentId);
-    expect(file).toMatchObject({ adminId: biz, kind: 'vat_return' });
+    expect(file).toMatchObject({
+      adminId: biz,
+      kind: 'vat_return',
+      periodFrom: '2025-01-01',
+      periodTo: '2025-03-31',
+      periodKey: '2025-Q1',
+      fiscalYear: 2025,
+      reference: 'OB-2025-Q1-q1',
+      stampedAt: '2025-04-10T09:00:00Z',
+    });
     expect(file.groupId).not.toBeNull();
     expect(await pagesOf(documentId)).toHaveLength(2);
     expect((await factsOfFile(file.id)).length).toBeGreaterThan(0);
@@ -1522,6 +1534,12 @@ describe('the accountant’s documents', () => {
       topic: 'income_tax',
       groupId: null,
       supersededBy: null,
+      periodFrom: '2025-01-01',
+      periodTo: '2025-03-31',
+      periodKey: null,
+      fiscalYear: 2025,
+      reference: null,
+      stampedAt: null,
       explanation: null,
       aiRequestedAt: null,
       identifiers: { vatNumbers: [], rsins: [], kvks: [], names: [], privatePerson: false },
@@ -1566,6 +1584,12 @@ describe('the accountant’s documents', () => {
     expect(ownSaid.statusCode, ownSaid.body).toBe(200);
     expect(await fileOf(shared)).toMatchObject({
       adminId: studio,
+      periodFrom: '2025-01-01',
+      periodTo: '2025-03-31',
+      periodKey: null,
+      fiscalYear: 2025,
+      reference: null,
+      stampedAt: null,
       identifiers: { vatNumbers: [], privatePerson: false },
     });
     expect(await factsOfFile(own.id)).toEqual([]);
@@ -1573,6 +1597,30 @@ describe('the accountant’s documents', () => {
     const asked = await act(own.id, ownSaid.json().file.version, { type: 'read_with_ai' });
     expect(asked.statusCode).toBe(409);
     expect(asked.json().error.details).toMatchObject({ code: 'not_ready', reason: 'private' });
+
+    // Marking a VAT return private also clears periodKey, reference and stampedAt while keeping periodFrom/To/fiscalYear.
+    const forPriv = await upload(
+      'aangifte-q1-priv.pdf',
+      print(ids({ vat, kvk: '00077755' }), 'q1-priv'),
+      biz,
+    );
+    const beforePriv = await fileOf(forPriv);
+    expect(beforePriv).toMatchObject({
+      periodKey: '2025-Q1',
+      reference: 'OB-2025-Q1-q1-priv',
+      stampedAt: '2025-04-10T09:00:00Z',
+    });
+    const privRes = await act(beforePriv.id, beforePriv.version, { type: 'private' });
+    expect(privRes.statusCode, privRes.body).toBe(200);
+    expect(await fileOf(forPriv)).toMatchObject({
+      adminId: null,
+      periodFrom: '2025-01-01',
+      periodTo: '2025-03-31',
+      periodKey: null,
+      fiscalYear: 2025,
+      reference: null,
+      stampedAt: null,
+    });
   });
 
   it('joins a later status of a delivery to the filing its first answer joined', async () => {
@@ -1906,19 +1954,22 @@ describe('the accountant’s documents', () => {
     );
 
     // 1. No bank statements yet: don't accuse.
-    expect(await findingOf(biz, 'dividend_tax_unpaid:2026-01-15')).toBeUndefined();
+    expect(await findingOf(biz, 'dividend_tax_unpaid:2026-01')).toBeUndefined();
 
-    // 2. Bank statements stop at 2026-01-31 (before due day 2026-02-15): still don't accuse.
+    // 2. Bank statements stop at 2026-02-15 (due day, before the 5-day grace ends on 2026-02-20): still don't accuse.
     const bank = await addBankAccount(biz, 8_100_001);
-    const janStmt = await addStatement(biz, bank.id, '2026-01-01', '2026-01-31', 10_000_000, 10_000_000);
-    expect(await findingOf(biz, 'dividend_tax_unpaid:2026-01-15')).toBeUndefined();
+    const janStmt = await addStatement(biz, bank.id, '2026-01-01', '2026-02-15', 10_000_000, 10_000_000);
+    expect(await findingOf(biz, 'dividend_tax_unpaid:2026-01')).toBeUndefined();
 
-    // 3. Bank statements cover through 2026-03-15: past-due Jan return raises dividend_tax_unpaid;
-    //    not-yet-due March return and exempt return raise nothing.
-    const febMarStmt = await addStatement(biz, bank.id, '2026-02-01', '2026-03-15', 10_000_000, 10_000_000);
-    const unpaid = must(await findingOf(biz, 'dividend_tax_unpaid:2026-01-15'), 'dividend_tax_unpaid');
+    // 3. Bank statements cover through 2026-03-15 (past grace end 2026-02-20): past-due Jan return raises
+    //    dividend_tax_unpaid keyed by month with the month's {from, to}; not-yet-due March return and exempt return raise nothing.
+    const febMarStmt = await addStatement(biz, bank.id, '2026-02-16', '2026-03-15', 10_000_000, 10_000_000);
+    const unpaid = must(await findingOf(biz, 'dividend_tax_unpaid:2026-01'), 'dividend_tax_unpaid');
     expect(unpaid).toMatchObject({
       kind: 'dividend_tax_unpaid',
+      period: { from: '2026-01-01', to: '2026-01-31' },
+      periodKey: null,
+      fiscalYear: 2026,
       ours: 0,
       theirs: 600_000,
       difference: -600_000,
@@ -1928,8 +1979,16 @@ describe('the accountant’s documents', () => {
       state: 'open',
     });
     expect(unpaid.bankLineIds).toBeUndefined();
-    expect(await findingOf(biz, 'dividend_tax_unpaid:2026-03-01')).toBeUndefined();
-    expect(await findingOf(biz, 'dividend_tax_unpaid:2026-01-20')).toBeUndefined();
+    expect(await findingOf(biz, 'dividend_tax_unpaid:2026-03')).toBeUndefined();
+
+    // A payment naming another business's RSIN does not count for this business.
+    await addBankLine(biz, bank.id, janStmt, {
+      bookingDate: '2026-01-24',
+      amount: -600_000,
+      description: 'Belastingdienst 234567892DIB26011001',
+      status: 'new',
+    });
+    expect(await findingOf(biz, 'dividend_tax_unpaid:2026-01')).toMatchObject({ ours: 0, theirs: 600_000 });
 
     // Gating: apps below FINANCE_ACCOUNTANT_DIVIDEND_MINOR don't see the new finding in list, file view, To do or counts.
     const oldList = (
@@ -1983,25 +2042,28 @@ describe('the accountant’s documents', () => {
 
     const oldTodo = await todo(FINANCE_ACCOUNTANT_DIVIDEND_MINOR - 1, biz);
     const newTodo = await todo(FINANCE_ACCOUNTANT_DIVIDEND_MINOR, biz);
-    const todoKey = `a:${biz}:dividend_tax_unpaid:2026-01-15`;
+    const todoKey = `a:${biz}:dividend_tax_unpaid:2026-01`;
     expect(oldTodo.items.some((i) => i.key === todoKey)).toBe(false);
     expect(newTodo.items.some((i) => i.key === todoKey)).toBe(true);
     expect(oldTodo.counts.look).toBe(newTodo.counts.look - 1);
 
-    // 4. An unbooked outgoing payment to NL04RABO0200181890 for a different amount switches it to dividend_tax_paid_differs.
+    // 4. An unbooked outgoing payment to NL04RABO0200181890 (with dots and hyphens in the IBAN) for a different amount
+    //    switches it to dividend_tax_paid_differs.
     const line1 = await addBankLine(biz, bank.id, janStmt, {
       bookingDate: '2026-01-25',
       amount: -500_000,
+      counterpartyIban: 'NL04-RABO.0200 1818-90',
       description: `Belastingdienst ${rsin}DIB26011001`,
       status: 'new',
     });
-    expect(await findingOf(biz, 'dividend_tax_unpaid:2026-01-15')).toBeUndefined();
+    expect(await findingOf(biz, 'dividend_tax_unpaid:2026-01')).toBeUndefined();
     const differs = must(
-      await findingOf(biz, 'dividend_tax_paid_differs:2026-01-15'),
+      await findingOf(biz, 'dividend_tax_paid_differs:2026-01'),
       'dividend_tax_paid_differs',
     );
     expect(differs).toMatchObject({
       kind: 'dividend_tax_paid_differs',
+      period: { from: '2026-01-01', to: '2026-01-31' },
       ours: 500_000,
       theirs: 600_000,
       difference: -100_000,
@@ -2021,7 +2083,7 @@ describe('the accountant’s documents', () => {
     expect(oldListDiff.findings.every((f) => f.bankLineIds === undefined)).toBe(true);
     const oldTodoDiff = await todo(FINANCE_ACCOUNTANT_DIVIDEND_MINOR - 1, biz);
     const newTodoDiff = await todo(FINANCE_ACCOUNTANT_DIVIDEND_MINOR, biz);
-    const diffTodoKey = `a:${biz}:dividend_tax_paid_differs:2026-01-15`;
+    const diffTodoKey = `a:${biz}:dividend_tax_paid_differs:2026-01`;
     expect(oldTodoDiff.items.some((i) => i.key === diffTodoKey)).toBe(false);
     expect(newTodoDiff.items.find((i) => i.key === diffTodoKey)?.accountantFinding?.bankLineIds).toEqual([
       line1,
@@ -2036,7 +2098,7 @@ describe('the accountant’s documents', () => {
       description: `${rsin}DIB26011002`,
       status: 'ignored',
     });
-    expect((await findingOf(biz, 'dividend_tax_paid_differs:2026-01-15'))?.state).toBe('dismissed');
+    expect((await findingOf(biz, 'dividend_tax_paid_differs:2026-01'))?.state).toBe('dismissed');
 
     // A second (booked) payment brings the total to €5,500: digest moves, so the finding reopens. It counts the booked
     // payment but links only the one that still waits, the only one the Bank tab opens.
@@ -2046,7 +2108,7 @@ describe('the accountant’s documents', () => {
       description: `${rsin}DIB26011003`,
       status: 'booked',
     });
-    expect(await findingOf(biz, 'dividend_tax_paid_differs:2026-01-15')).toMatchObject({
+    expect(await findingOf(biz, 'dividend_tax_paid_differs:2026-01')).toMatchObject({
       ours: 550_000,
       theirs: 600_000,
       difference: -50_000,
@@ -2054,15 +2116,30 @@ describe('the accountant’s documents', () => {
       state: 'open',
     });
 
-    // A third payment brings the total to the exact €6,000: both findings clear.
+    // A returned (incoming) payment from the dividend tax account subtracts from the net paid amount.
+    await addBankLine(biz, bank.id, febMarStmt, {
+      bookingDate: '2026-02-11',
+      amount: 25_000,
+      description: `Retour ${rsin}DIB26011003`,
+      status: 'booked',
+    });
+    expect(await findingOf(biz, 'dividend_tax_paid_differs:2026-01')).toMatchObject({
+      ours: 525_000,
+      theirs: 600_000,
+      difference: -75_000,
+      bankLineIds: [line1],
+      state: 'open',
+    });
+
+    // Paying the remaining €750 brings the net total to the exact €6,000: both findings clear.
     await addBankLine(biz, bank.id, febMarStmt, {
       bookingDate: '2026-02-12',
-      amount: -50_000,
+      amount: -75_000,
       description: `${rsin}DIB26011004`,
       status: 'booked',
     });
-    expect(await findingOf(biz, 'dividend_tax_paid_differs:2026-01-15')).toBeUndefined();
-    expect(await findingOf(biz, 'dividend_tax_unpaid:2026-01-15')).toBeUndefined();
+    expect(await findingOf(biz, 'dividend_tax_paid_differs:2026-01')).toBeUndefined();
+    expect(await findingOf(biz, 'dividend_tax_unpaid:2026-01')).toBeUndefined();
 
     // 5. Coverage via the bank link alone (no stored statements, quiet days proved through 2026-02-28).
     const linkVat = 'NL000077766B01';
@@ -2092,7 +2169,7 @@ describe('the accountant’s documents', () => {
       ),
       linkedBiz,
     );
-    expect(await findingOf(linkedBiz, 'dividend_tax_unpaid:2026-01-15')).toBeUndefined();
+    expect(await findingOf(linkedBiz, 'dividend_tax_unpaid:2026-01')).toBeUndefined();
     const linkId = newId('financeBankLink');
     await t.services.db.insert(financeBankLinks).values({
       id: linkId,
@@ -2118,12 +2195,147 @@ describe('the accountant’s documents', () => {
       createdAt: now,
       updatedAt: now,
     });
-    expect(await findingOf(linkedBiz, 'dividend_tax_unpaid:2026-01-15')).toMatchObject({
+    expect(await findingOf(linkedBiz, 'dividend_tax_unpaid:2026-01')).toMatchObject({
       kind: 'dividend_tax_unpaid',
+      period: { from: '2026-01-01', to: '2026-01-31' },
       ours: 0,
       theirs: 300_000,
       difference: -300_000,
     });
+
+    // 6. Several returns in one made-available month with different group fiscal years still sum into one month
+    //    finding when filtering by fiscalYear, and appear on both returns' file pages.
+    const multiRsin = '800000018';
+    const multiVat = `NL${multiRsin}B01`;
+    const multiBiz = (await business('Dividend Multi', multiVat, '00077788')).id;
+    const multiNamed = {
+      vatNumbers: [multiVat],
+      rsins: [multiRsin],
+      kvks: [],
+      names: [],
+      privatePerson: false,
+    };
+    const multiBank = await addBankAccount(multiBiz, 8_100_003);
+    const multiStmt = await addStatement(
+      multiBiz,
+      multiBank.id,
+      '2026-01-01',
+      '2026-03-15',
+      10_000_000,
+      10_000_000,
+    );
+    const retADoc = await upload(
+      'div-multi-a.xbrl',
+      fakeFile(
+        {
+          kind: 'dividend_tax_return',
+          topic: 'dividend_tax',
+          role: 'main',
+          readSource: 'xbrl',
+          sure: true,
+          period: { from: '2026-01-05', to: '2026-01-05' },
+          fiscalYear: 2026,
+          identifiers: multiNamed,
+          facts: [
+            euros('div.tax', 200_000),
+            {
+              key: 'div.made_available_on',
+              value: { type: 'date', date: '2026-01-05' },
+              evidence: { source: 'xbrl', concept: 'DividendMadeAvailableDate', context: null },
+            },
+          ],
+        },
+        'div-multi-a',
+      ),
+      multiBiz,
+    );
+    const retBDoc = await upload(
+      'div-multi-b.xbrl',
+      fakeFile(
+        {
+          kind: 'dividend_tax_return',
+          topic: 'dividend_tax',
+          role: 'main',
+          readSource: 'xbrl',
+          sure: true,
+          // Stored under fiscal year 2025 (multi-month 2025 period) while made available in Jan 2026.
+          period: { from: '2025-01-01', to: '2025-12-31' },
+          fiscalYear: 2025,
+          identifiers: multiNamed,
+          facts: [
+            euros('div.tax', 400_000),
+            {
+              key: 'div.made_available_on',
+              value: { type: 'date', date: '2026-01-20' },
+              evidence: { source: 'xbrl', concept: 'DividendMadeAvailableDate', context: null },
+            },
+          ],
+        },
+        'div-multi-b',
+      ),
+      multiBiz,
+    );
+    const retAFile = await fileOf(retADoc);
+    const retBFile = await fileOf(retBDoc);
+    expect(retAFile.fiscalYear).toBe(2026);
+    expect(retBFile.fiscalYear).toBe(2025);
+
+    // Filtering the list to fiscalYear 2026 still sums both returns (€6,000) into ONE month finding.
+    const fy2026 = (await list(multiBiz, 2026)).findings.filter((f) => f.kind === 'dividend_tax_unpaid');
+    expect(fy2026).toHaveLength(1);
+    expect(fy2026[0]).toMatchObject({
+      key: 'dividend_tax_unpaid:2026-01',
+      period: { from: '2026-01-01', to: '2026-01-31' },
+      fiscalYear: 2026,
+      ours: 0,
+      theirs: 600_000,
+      difference: -600_000,
+      fileIds: [retAFile.id, retBFile.id],
+      groupId: null,
+    });
+
+    // Both returns' file pages show that same finding.
+    for (const fId of [retAFile.id, retBFile.id]) {
+      const view = (
+        await runRoute(
+          'finance.accountantFile',
+          { params: { fileId: fId } },
+          FINANCE_ACCOUNTANT_DIVIDEND_MINOR,
+        )
+      ).body as { findings: FinanceAccountantFinding[] };
+      expect(view.findings.filter((f) => f.key === 'dividend_tax_unpaid:2026-01')).toHaveLength(1);
+    }
+
+    // A full payment that bounced back still leaves the month unpaid (not paid_differs).
+    await addBankLine(multiBiz, multiBank.id, multiStmt, {
+      bookingDate: '2026-02-01',
+      amount: -600_000,
+      description: `${multiRsin}DIB26011001`,
+      status: 'booked',
+    });
+    await addBankLine(multiBiz, multiBank.id, multiStmt, {
+      bookingDate: '2026-02-02',
+      amount: 600_000,
+      description: `Retour ${multiRsin}DIB26011001`,
+      status: 'booked',
+    });
+    expect(
+      (await list(multiBiz, 2026)).findings.filter((f) => f.kind.startsWith('dividend_tax_')),
+    ).toMatchObject([
+      { key: 'dividend_tax_unpaid:2026-01', ours: 0, theirs: 600_000, fileIds: [retAFile.id, retBFile.id] },
+    ]);
+
+    // Paying the combined €6,000 clears the month under both fiscalYear 2026 and all years (no false overpayment).
+    await addBankLine(multiBiz, multiBank.id, multiStmt, {
+      bookingDate: '2026-02-05',
+      amount: -600_000,
+      description: `${multiRsin}DIB26011002`,
+      status: 'booked',
+    });
+    expect((await list(multiBiz, 2026)).findings.filter((f) => f.kind.startsWith('dividend_tax_'))).toEqual(
+      [],
+    );
+    expect((await list(multiBiz)).findings.filter((f) => f.kind.startsWith('dividend_tax_'))).toEqual([]);
   });
 
   it('keeps the owner’s business choice across a restart, clears it on private, none or remove, and still lets privacy win', async () => {

@@ -23,6 +23,7 @@ import {
   accountantAnnualFindings,
   accountantCorporateTaxFindings,
   accountantDividend,
+  accountantDividendBankFindings,
   accountantDividendFindings,
   accountantDividendTaxPeriod,
   accountantMarked,
@@ -33,16 +34,19 @@ import {
   addDays,
   addMinor,
   compareAccountantFindings,
+  DIVIDEND_TAX_GRACE_DAYS,
   DUTCH_DIVIDEND_TAX_IBANS,
+  dividendTaxBusinessRsins,
   dividendTaxPaymentsByMonth,
   fiscalYearOf,
   fiscalYearRange,
+  passesElevenCheck,
   periodRange,
   sumMinor,
   yearEndOpenFor,
 } from '@whombat/core/finance';
 import { FINANCE_ACCOUNTANT_DIVIDEND_MINOR } from '@whombat/protocol/session';
-import { and, asc, eq, inArray, isNotNull, isNull, lt, ne, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNotNull, isNull, ne, sql } from 'drizzle-orm';
 import {
   financeAccountantFiles,
   financeAccountantFindingMarks,
@@ -621,7 +625,15 @@ export async function accountantFindingsForAdmins(
     const activeFileIds: string[] = minutesFiles.map((f) => f.id);
     for (const g of groups) {
       if (!adminsWithFiles.has(g.adminId)) continue;
-      if (filterFy !== undefined && g.fiscalYear !== null && g.fiscalYear !== filterFy) continue;
+      // Keep every dividend tax group even when filtering by fiscal year so each month's bank comparison sums all
+      // returns made available in that month regardless of the fiscal year recorded on each group.
+      if (
+        filterFy !== undefined &&
+        g.topic !== 'dividend_tax' &&
+        g.fiscalYear !== null &&
+        g.fiscalYear !== filterFy
+      )
+        continue;
       const members = filesByGroup.get(g.id);
       if (!members || members.length === 0) continue;
       activeGroups.push(g);
@@ -663,8 +675,9 @@ export async function accountantFindingsForAdmins(
     const divYears = new Set<number>();
     const divBankAdminIds = new Set<string>();
     const divCoverageAdminIds = new Set<string>();
-    const divMonthTax = new Map<string, number>();
-    const divMonthCount = new Map<string, number>();
+    const divBankGroupsByAdmin = new Map<string, AccountantFindingGroup[]>();
+    const divMonthLatestDue = new Map<string, { adminId: string; dueDay: FinanceDate }>();
+    const divReturnRsinsByAdmin = new Map<string, Set<string>>();
 
     for (const g of activeGroups) {
       const admin = adminById.get(g.adminId);
@@ -729,6 +742,7 @@ export async function accountantFindingsForAdmins(
         }
       } else if (g.topic === 'dividend_tax') {
         const main = group.files.find((f) => f.id === group.mainFileId);
+        const mainRow = members.find((f) => f.id === g.mainFileId);
         const { amount, tax, day } = accountantDividend(group, admin.baseCurrency);
         dividendFy = day ? fiscalYearOf(day, admin.fiscalYearStartMonth) : g.fiscalYear;
         // A year that ended before the books start has no checklist to answer in, as corporate tax isn't compared then.
@@ -738,18 +752,44 @@ export async function accountantFindingsForAdmins(
         )
           dividendFy = null;
         if (main && dividendFy !== null) {
-          if (amount !== null) {
+          const inFilter = filterFy === undefined || g.fiscalYear === null || g.fiscalYear === filterFy;
+          if (amount !== null && inFilter) {
             divAdminIds.add(admin.id);
             divYears.add(dividendFy);
           }
-          if (includeDividendBank && tax !== null && tax > 0) {
-            const taxPeriod = accountantDividendTaxPeriod(group);
-            if (taxPeriod) {
-              divBankAdminIds.add(admin.id);
-              if (options.today > taxPeriod.dueDay) divCoverageAdminIds.add(admin.id);
-              const monthKey = `${admin.id}:${taxPeriod.month}`;
-              divMonthTax.set(monthKey, addMinor(divMonthTax.get(monthKey) ?? 0, tax));
-              divMonthCount.set(monthKey, (divMonthCount.get(monthKey) ?? 0) + 1);
+          if (includeDividendBank) {
+            if (mainRow) {
+              let rsinList = divReturnRsinsByAdmin.get(admin.id);
+              if (!rsinList) {
+                rsinList = new Set<string>();
+                divReturnRsinsByAdmin.set(admin.id, rsinList);
+              }
+              for (const r of mainRow.identifiers.rsins) {
+                if (passesElevenCheck(r)) rsinList.add(r);
+              }
+            }
+            if (tax !== null && tax > 0) {
+              const taxPeriod = accountantDividendTaxPeriod(group);
+              if (taxPeriod) {
+                const monthFy = fiscalYearOf(`${taxPeriod.month}-01`, admin.fiscalYearStartMonth);
+                if (
+                  fiscalYearRange(monthFy, admin.fiscalYearStartMonth).to >= admin.startDate &&
+                  (filterFy === undefined || monthFy === filterFy)
+                ) {
+                  let divGroups = divBankGroupsByAdmin.get(admin.id);
+                  if (!divGroups) {
+                    divGroups = [];
+                    divBankGroupsByAdmin.set(admin.id, divGroups);
+                  }
+                  divGroups.push(group);
+                  divBankAdminIds.add(admin.id);
+                  const monthKey = `${admin.id}:${taxPeriod.month}`;
+                  const prev = divMonthLatestDue.get(monthKey);
+                  if (prev === undefined || taxPeriod.dueDay > prev.dueDay) {
+                    divMonthLatestDue.set(monthKey, { adminId: admin.id, dueDay: taxPeriod.dueDay });
+                  }
+                }
+              }
             }
           }
         }
@@ -760,6 +800,10 @@ export async function accountantFindingsForAdmins(
         preparedByAdmin.set(admin.id, list);
       }
       list.push({ admin, row: g, group, dividendFy });
+    }
+
+    for (const { adminId, dueDay } of divMonthLatestDue.values()) {
+      if (options.today > addDays(dueDay, DIVIDEND_TAX_GRACE_DAYS)) divCoverageAdminIds.add(adminId);
     }
 
     const vatAdminIds = [...new Set(vatTargets.map((t) => t.adminId))];
@@ -856,10 +900,11 @@ export async function accountantFindingsForAdmins(
               and(
                 inArray(financeBankLines.adminId, [...divBankAdminIds]),
                 ne(financeBankLines.status, 'ignored'),
-                lt(financeBankLines.amount, 0),
-                inArray(sql`upper(regexp_replace(${financeBankLines.counterpartyIban}, '\\s', '', 'g'))`, [
-                  ...DUTCH_DIVIDEND_TAX_IBANS,
-                ]),
+                ne(financeBankLines.amount, 0),
+                inArray(
+                  sql`upper(regexp_replace(${financeBankLines.counterpartyIban}, '[[:space:].-]', '', 'g'))`,
+                  [...DUTCH_DIVIDEND_TAX_IBANS],
+                ),
               ),
             )
             .orderBy(asc(financeBankLines.bookingDate), asc(financeBankLines.id))
@@ -906,9 +951,16 @@ export async function accountantFindingsForAdmins(
     for (const adminId of divBankAdminIds) {
       const admin = adminById.get(adminId);
       if (!admin) continue;
+      const rsins = dividendTaxBusinessRsins(admin);
+      if (rsins.size === 0) {
+        const fromReturns = divReturnRsinsByAdmin.get(adminId);
+        if (fromReturns && fromReturns.size === 1) {
+          for (const r of fromReturns) rsins.add(r);
+        }
+      }
       divBankPayments.set(
         adminId,
-        dividendTaxPaymentsByMonth(divBankLinesByAdmin.get(adminId) ?? [], admin.baseCurrency),
+        dividendTaxPaymentsByMonth(divBankLinesByAdmin.get(adminId) ?? [], admin.baseCurrency, rsins),
       );
     }
     const marksByAdmin = new Map<string, typeof marks>();
@@ -971,30 +1023,8 @@ export async function accountantFindingsForAdmins(
         } else if (g.topic === 'dividend_tax') {
           const fy = item.dividendFy;
           if (fy === null) continue;
+          if (filterFy !== undefined && g.fiscalYear !== null && g.fiscalYear !== filterFy) continue;
           const answers = yearEndByKey.get(`${admin.id}:${fy}`);
-          const taxPeriod = includeDividendBank ? accountantDividendTaxPeriod(group) : null;
-          const paid = taxPeriod ? divBankPayments.get(admin.id)?.get(taxPeriod.month) : undefined;
-          const monthKey = taxPeriod ? `${admin.id}:${taxPeriod.month}` : '';
-          const monthTax =
-            taxPeriod && (divMonthCount.get(monthKey) ?? 0) > 1 ? divMonthTax.get(monthKey) : undefined;
-          const bank = taxPeriod
-            ? {
-                paid: paid?.paid ?? 0,
-                // Only a payment that still waits opens in the Bank tab; a booked one is counted, not linked.
-                lineIds: (paid?.lineIds ?? []).filter((id) => divWaitingLineIds.has(id)),
-                covered:
-                  paid === undefined &&
-                  options.today > taxPeriod.dueDay &&
-                  bankFeedCovers(
-                    divBankCoverage.get(admin.id) ?? [],
-                    admin.baseCurrency,
-                    taxPeriod.day,
-                    taxPeriod.dueDay,
-                  ),
-                today: options.today,
-                ...(monthTax !== undefined ? { monthTax } : {}),
-              }
-            : null;
           found.push(
             ...accountantDividendFindings(admin.id, group, {
               answer: answers
@@ -1006,10 +1036,34 @@ export async function accountantFindingsForAdmins(
                 : null,
               canAnswer: yearEndFormOf(admin) === 'bv' && yearEndOpenFor(fy, options.today, admin),
               currency: admin.baseCurrency,
-              bank,
             }),
           );
         }
+      }
+      const divBankGroups = divBankGroupsByAdmin.get(admin.id);
+      if (includeDividendBank && divBankGroups && divBankGroups.length > 0) {
+        const payments = divBankPayments.get(admin.id);
+        const coverage = divBankCoverage.get(admin.id) ?? [];
+        found.push(
+          ...accountantDividendBankFindings(admin.id, divBankGroups, {
+            currency: admin.baseCurrency,
+            today: options.today,
+            fiscalYearStartMonth: admin.fiscalYearStartMonth,
+            bankForMonth: (month, win) => {
+              const paid = payments?.get(month);
+              const netPaid = paid?.paid ?? 0;
+              return {
+                paid: netPaid,
+                // Only a payment that still waits opens in the Bank tab; a booked one is counted, not linked.
+                lineIds: (paid?.lineIds ?? []).filter((id) => divWaitingLineIds.has(id)),
+                covered:
+                  netPaid <= 0 &&
+                  options.today > win.graceUntil &&
+                  bankFeedCovers(coverage, admin.baseCurrency, win.from, win.graceUntil),
+              };
+            },
+          }),
+        );
       }
       found.push(
         ...accountantWaitingFindings(
