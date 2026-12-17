@@ -31,7 +31,7 @@ import {
   useHomeTeaching,
 } from '@whombat/client/home-box-app/react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Switch, View } from 'react-native';
+import { AccessibilityInfo, Switch, View } from 'react-native';
 import { showToast } from '../../data/toast';
 import type { HomeBoxHere } from '../../homeBoxApp/here';
 import { Text } from '../../theme/Text';
@@ -44,6 +44,7 @@ import { Button } from '../../ui/primitives';
 import { Sheet, SheetScrollView } from '../../ui/sheet';
 import { switchColors } from '../../ui/switchColors';
 import { Touchable } from '../../ui/Touchable';
+import { useSaidOnIphone } from './Everyday';
 import { AddDeviceCard, AddDeviceFlow, type AddFlow, HomeWizardHelp } from './HomeAddDevice';
 import { HomeBrandMark } from './HomeBrandMark';
 import { HomeTeachingEntry, HomeTeachingPanel } from './HomeTeaching';
@@ -54,6 +55,8 @@ type ManualMaker = Exclude<Maker, 'connector'>;
 
 const MANUAL_MAKERS: readonly ManualMaker[] = ['menerga', 'shelly', 'victron', 'charger', 'knx'];
 const ADD_BATCH_MAX = 32;
+/** The phone's touch target. */
+const TARGET = 48;
 
 export function HomeDiscoverySheet({
   visible,
@@ -99,6 +102,22 @@ export function HomeDiscoverySheet({
     [list?.items, canTeach],
   );
   const loadError = scan.error ?? query.error ?? null;
+  // What the look on the network found, said once it is there: the cards come without a word. No line on screen holds
+  // it, so both systems are told directly. A failed look is said as its alert (below).
+  const found = grouped.supported.reduce((sum, g) => sum + g.items.length, 0) + learnable.length;
+  const said =
+    !visible || scan.isPending || !list || loadError
+      ? ''
+      : found > 0
+        ? dw.groupCount(found)
+        : grouped.homeAssistants.length === 0
+          ? dw.empty
+          : '';
+  useEffect(() => {
+    if (said) AccessibilityInfo.announceForAccessibility(said);
+  }, [said]);
+  const loadErrorText = loadError ? homeBoxErrorText(loadError, { locale: o.locale }) : null;
+  useSaidOnIphone(visible ? loadErrorText : null);
   const [selectionOverride, setSelectionOverride] = useState<Record<string, boolean>>({});
   const [passwordByItem, setPasswordByItem] = useState<Record<string, string>>({});
   const [showManual, setShowManual] = useState(false);
@@ -217,11 +236,17 @@ export function HomeDiscoverySheet({
               ) : null}
             </View>
 
-            {loadError ? (
+            {loadErrorText ? (
               <HomeCard>
                 <View style={{ padding: 16 }}>
-                  <Text size={13.5} lh={1.45} color={theme.colors.warnText}>
-                    {homeBoxErrorText(loadError, { locale: o.locale })}
+                  <Text
+                    size={13.5}
+                    lh={1.45}
+                    color={theme.colors.warnText}
+                    accessibilityRole="alert"
+                    accessibilityLiveRegion="assertive"
+                  >
+                    {loadErrorText}
                   </Text>
                 </View>
               </HomeCard>
@@ -298,7 +323,11 @@ export function HomeDiscoverySheet({
                     <Text size={15} weight={600}>
                       {homeBrandLabel(group.brand, group.maker)}
                     </Text>
-                    <Text size={12.5} color={theme.colors.mut}>
+                    <Text
+                      size={12.5}
+                      color={theme.colors.mut}
+                      accessibilityLabel={dw.groupCount(group.items.length)}
+                    >
                       {group.items.length}
                     </Text>
                   </View>
@@ -463,7 +492,7 @@ export function HomeDiscoverySheet({
                 onValueChange={setShowIgnored}
                 accessibilityLabel={dw.showIgnored}
                 {...switchColors(theme, showIgnored)}
-                style={{ minHeight: 44 }}
+                style={{ minHeight: TARGET }}
               />
             </View>
           </>
@@ -517,7 +546,7 @@ function DiscoveredRow({
             feedback="wash"
             ringRadius={8}
             onPress={onToggle}
-            style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }}
+            style={{ width: TARGET, height: TARGET, alignItems: 'center', justifyContent: 'center' }}
           >
             {checked ? (
               <SquareCheck size={20} color={theme.colors.brand} strokeWidth={2} />
@@ -542,13 +571,24 @@ function DiscoveredRow({
           ) : null}
           {item.needs === 'enable_local_api' ? <HomeWizardHelp o={{ locale }} /> : null}
         </View>
-        {onPair ? <HomeSmallButton label={homeDeviceSetupWords(locale).hue.pair} onPress={onPair} /> : null}
+        {/* Every row has the same buttons: each names its device too, so a screen reader knows whose. */}
+        {onPair ? (
+          <HomeSmallButton
+            label={homeDeviceSetupWords(locale).hue.pair}
+            accessibilityLabel={`${homeDeviceSetupWords(locale).hue.pair}: ${item.name}`}
+            onPress={onPair}
+          />
+        ) : null}
         {item.state === 'added' ? (
           <Text size={12.5} color={theme.colors.mut}>
             {dw.alreadyAdded}
           </Text>
         ) : (
-          <HomeSmallButton label={item.state === 'ignored' ? dw.ignored : dw.ignore} onPress={onIgnore} />
+          <HomeSmallButton
+            label={item.state === 'ignored' ? dw.ignored : dw.ignore}
+            accessibilityLabel={`${item.state === 'ignored' ? dw.ignored : dw.ignore}: ${item.name}`}
+            onPress={onIgnore}
+          />
         )}
       </View>
       {canSelect && item.needs === 'auth_password' ? (
@@ -557,11 +597,12 @@ function DiscoveredRow({
           onChangeText={onPassword}
           placeholder={dw.passwordPlaceholder}
           placeholderTextColor={theme.colors.mut}
+          accessibilityLabel={`${dw.passwordPlaceholder}: ${item.name}`}
           secureTextEntry
           autoCapitalize="none"
           autoCorrect={false}
           style={{
-            minHeight: 42,
+            minHeight: TARGET,
             paddingHorizontal: 12,
             borderRadius: 10,
             borderWidth: 1,
@@ -586,6 +627,19 @@ function ManualAddPanel({ here, locale }: { here: HomeBoxHere; locale?: string |
   const [sleeps, setSleeps] = useState(false);
   const [vebusUnit, setVebusUnit] = useState('');
   const [password, setPassword] = useState('');
+  // What the test found, or why it failed: on an iPhone too, as TalkBack reads the lines' live regions.
+  const result = addManual.data
+    ? addManual.data.reachable
+      ? dw.manualReachable.replace(
+          '{model}',
+          addManual.data.detectedModel ? ` (${addManual.data.detectedModel})` : '',
+        )
+      : addManual.data.problem
+        ? manualProbeProblemText(addManual.data.problem, locale)
+        : null
+    : null;
+  const failed = addManual.isError ? homeBoxErrorText(addManual.error, { locale }) : null;
+  useSaidOnIphone(failed ?? result);
 
   const run = (testOnly: boolean) => {
     if (!address.trim()) return;
@@ -620,7 +674,11 @@ function ManualAddPanel({ here, locale }: { here: HomeBoxHere; locale?: string |
       <Text size={13} lh={1.45} color={theme.colors.mut}>
         {dw.manualLead}
       </Text>
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+      <View
+        accessibilityRole="radiogroup"
+        accessibilityLabel={dw.manualMaker}
+        style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}
+      >
         {MANUAL_MAKERS.map((m) => {
           const picked = maker === m;
           return (
@@ -628,11 +686,12 @@ function ManualAddPanel({ here, locale }: { here: HomeBoxHere; locale?: string |
               key={m}
               accessibilityRole="radio"
               accessibilityState={{ checked: picked }}
+              accessibilityLabel={formatHomeMaker(m, locale)}
               feedback="wash"
               ringRadius={10}
               onPress={() => setMaker(m)}
               style={{
-                minHeight: 44,
+                minHeight: TARGET,
                 paddingHorizontal: 10,
                 borderRadius: 10,
                 borderWidth: 1,
@@ -660,7 +719,11 @@ function ManualAddPanel({ here, locale }: { here: HomeBoxHere; locale?: string |
       <FormField label={dw.manualName} value={name} onChangeText={setName} maxLength={80} />
       {maker === 'shelly' ? (
         <>
-          <View style={{ flexDirection: 'row', gap: 6 }}>
+          <View
+            accessibilityRole="radiogroup"
+            accessibilityLabel={dw.manualGeneration}
+            style={{ flexDirection: 'row', gap: 6 }}
+          >
             {([1, 2, 3, 4] as const).map((g) => {
               const picked = generation === g;
               return (
@@ -668,12 +731,13 @@ function ManualAddPanel({ here, locale }: { here: HomeBoxHere; locale?: string |
                   key={g}
                   accessibilityRole="radio"
                   accessibilityState={{ checked: picked }}
+                  accessibilityLabel={`Gen ${g}`}
                   feedback="wash"
                   ringRadius={10}
                   onPress={() => setGeneration(g)}
                   style={{
                     flex: 1,
-                    minHeight: 44,
+                    minHeight: TARGET,
                     borderRadius: 10,
                     borderWidth: 1,
                     borderColor: picked ? theme.colors.btn : theme.colors.line2,
@@ -702,8 +766,9 @@ function ManualAddPanel({ here, locale }: { here: HomeBoxHere; locale?: string |
             <Switch
               value={sleeps}
               onValueChange={setSleeps}
+              accessibilityLabel={dw.manualSleeps}
               {...switchColors(theme, sleeps)}
-              style={{ minHeight: 44 }}
+              style={{ minHeight: TARGET }}
             />
           </View>
         </>
@@ -718,27 +783,34 @@ function ManualAddPanel({ here, locale }: { here: HomeBoxHere; locale?: string |
           keyboardType="number-pad"
         />
       ) : null}
-      {addManual.isError ? (
-        <Text size={13.5} color={theme.colors.warnText}>
-          {homeBoxErrorText(addManual.error, { locale })}
+      {failed ? (
+        <Text
+          size={13.5}
+          color={theme.colors.warnText}
+          accessibilityRole="alert"
+          accessibilityLiveRegion="assertive"
+        >
+          {failed}
         </Text>
       ) : null}
-      {addManual.data ? (
+      {addManual.data && result ? (
         addManual.data.reachable ? (
-          <Text size={13.5} color={theme.colors.okText}>
-            {dw.manualReachable.replace(
-              '{model}',
-              addManual.data.detectedModel ? ` (${addManual.data.detectedModel})` : '',
-            )}
+          <Text
+            size={13.5}
+            color={theme.colors.okText}
+            accessibilityLiveRegion="polite"
+            testID="home-discovery-manual-result"
+          >
+            {result}
           </Text>
-        ) : addManual.data.problem ? (
-          <View>
+        ) : (
+          <View accessibilityLiveRegion="polite" testID="home-discovery-manual-result">
             <Text size={13.5} color={theme.colors.warnText}>
-              {manualProbeProblemText(addManual.data.problem, locale)}
+              {result}
             </Text>
             {addManual.data.problem === 'local_api_disabled' ? <HomeWizardHelp o={{ locale }} /> : null}
           </View>
-        ) : null
+        )
       ) : null}
       <View style={{ flexDirection: 'row', gap: 10 }}>
         <Button

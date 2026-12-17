@@ -36,7 +36,7 @@ import {
   useHomeTeaching,
 } from '@whombat/client/home-box-app/react';
 import { Check, ChevronDown, ChevronRight, Copy, Plug, Plus, Radar, RefreshCw } from 'lucide-react';
-import { type FormEvent, type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
+import { type FormEvent, type ReactNode, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Button } from '../../components/Button';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
@@ -110,6 +110,7 @@ export function DiscoveryPage({
     [list?.items, canTeach],
   );
   const loadError = scan.error ?? query.error ?? null;
+  const found = grouped.supported.reduce((sum, g) => sum + g.items.length, 0) + learnable.length;
 
   const [selectionOverride, setSelectionOverride] = useState<Record<string, boolean>>({});
   const [roomByItem, setRoomByItem] = useState<Record<string, string>>({});
@@ -236,6 +237,18 @@ export function DiscoveryPage({
       <p className={hs.sub}>{dw.subtitle}</p>
 
       <div className={cx(hs.body, ds.stack)} data-home-discovery="">
+        {/* The look on the network and what it found, said as it happens: the cards below come without a word. */}
+        <p className={ds.srOnly} role="status" data-home-discovery-said="">
+          {scan.isPending
+            ? dw.scanning
+            : !list || loadError
+              ? ''
+              : found > 0
+                ? dw.groupCount(found)
+                : grouped.homeAssistants.length === 0
+                  ? dw.empty
+                  : ''}
+        </p>
         {banner}
         {teaching ? <TeachingEntry teaching={teaching} items={learnable} /> : null}
 
@@ -462,9 +475,15 @@ function DiscoveredRow({
 }) {
   const dw = homeDiscoveryWords(locale);
   const canSelect = discoveryBulkAddable(item);
+  // Every row has the same fields and buttons: each is named after its device too, so a screen reader knows whose.
+  const id = useId();
+  const nameId = `${id}-name`;
+  const named = (label: string) => `${id}-${label} ${nameId}`;
   const info = (
     <span className={ds.itemInfo}>
-      <span className={ds.itemName}>{item.name}</span>
+      <span id={nameId} className={ds.itemName}>
+        {item.name}
+      </span>
       <span className={ds.itemSub}>
         {[item.model, item.address, item.generation ? `Gen ${item.generation}` : null]
           .filter(Boolean)
@@ -486,53 +505,75 @@ function DiscoveredRow({
       )}
       <div className={ds.itemControls}>
         {canSelect && item.maker === 'shelly' ? (
-          <select
-            className={ds.select}
-            value={kind}
-            aria-label={dw.manage.deviceKind}
-            onChange={(e) => onKind(e.target.value as DeviceKind)}
-          >
-            {SHELLY_KINDS.map((k) => (
-              <option key={k} value={k}>
-                {formatHomeKind(k, locale)}
-              </option>
-            ))}
-          </select>
+          <>
+            <span id={`${id}-kind`} hidden>
+              {dw.manage.deviceKind}
+            </span>
+            <select
+              className={ds.select}
+              value={kind}
+              aria-labelledby={named('kind')}
+              onChange={(e) => onKind(e.target.value as DeviceKind)}
+            >
+              {SHELLY_KINDS.map((k) => (
+                <option key={k} value={k}>
+                  {formatHomeKind(k, locale)}
+                </option>
+              ))}
+            </select>
+          </>
         ) : null}
         {canSelect && rooms.length > 0 ? (
-          <select
-            className={ds.select}
-            value={room}
-            aria-label={dw.manage.deviceRoom}
-            onChange={(e) => onRoom(e.target.value)}
-          >
-            <option value="">{dw.noRoomOption}</option>
-            {rooms.map((r) => (
-              <option key={r.id} value={r.id}>
-                {r.name}
-              </option>
-            ))}
-          </select>
+          <>
+            <span id={`${id}-room`} hidden>
+              {dw.manage.deviceRoom}
+            </span>
+            <select
+              className={ds.select}
+              value={room}
+              aria-labelledby={named('room')}
+              onChange={(e) => onRoom(e.target.value)}
+            >
+              <option value="">{dw.noRoomOption}</option>
+              {rooms.map((r) => (
+                <option key={r.id} value={r.id}>
+                  {r.name}
+                </option>
+              ))}
+            </select>
+          </>
         ) : null}
         {canSelect && item.needs === 'auth_password' ? (
-          <input
-            type="password"
-            autoComplete="new-password"
-            className={ds.input}
-            placeholder={dw.passwordPlaceholder}
-            value={password}
-            onChange={(e) => onPassword(e.target.value)}
-          />
+          <>
+            <span id={`${id}-password`} hidden>
+              {dw.passwordPlaceholder}
+            </span>
+            <input
+              type="password"
+              autoComplete="new-password"
+              className={ds.input}
+              placeholder={dw.passwordPlaceholder}
+              aria-labelledby={named('password')}
+              value={password}
+              onChange={(e) => onPassword(e.target.value)}
+            />
+          </>
         ) : null}
         {onPair ? (
-          <Button variant="primary" size="sm" onClick={onPair} data-home-hue-pair={item.id}>
+          <Button
+            variant="primary"
+            size="sm"
+            onClick={onPair}
+            aria-describedby={nameId}
+            data-home-hue-pair={item.id}
+          >
             {homeDeviceSetupWords(locale).hue.pair}
           </Button>
         ) : null}
         {item.state === 'added' ? (
           <span className={ds.muted}>{dw.alreadyAdded}</span>
         ) : (
-          <Button variant="ghost" size="sm" onClick={onIgnore}>
+          <Button variant="ghost" size="sm" onClick={onIgnore} aria-describedby={nameId}>
             {item.state === 'ignored' ? dw.ignored : dw.ignore}
           </Button>
         )}
@@ -689,21 +730,24 @@ function ManualAddForm({
           {homeBoxErrorText(addManual.error, { locale })}
         </p>
       ) : null}
-      {addManual.data ? (
-        addManual.data.reachable ? (
-          <p className={ds.feedbackOk}>
-            {dw.manualReachable.replace(
-              '{model}',
-              addManual.data.detectedModel ? ` (${addManual.data.detectedModel})` : '',
-            )}
-          </p>
-        ) : addManual.data.problem ? (
-          <p className={ds.feedbackWarn}>
-            {manualProbeProblemText(addManual.data.problem, locale)}
-            {addManual.data.problem === 'local_api_disabled' ? <HomeWizardHelp o={{ locale }} /> : null}
-          </p>
-        ) : null
-      ) : null}
+      {/* What the test found, said as it comes: the region is there before its words. */}
+      <div role="status" data-home-discovery-manual-said="">
+        {addManual.data ? (
+          addManual.data.reachable ? (
+            <p className={ds.feedbackOk}>
+              {dw.manualReachable.replace(
+                '{model}',
+                addManual.data.detectedModel ? ` (${addManual.data.detectedModel})` : '',
+              )}
+            </p>
+          ) : addManual.data.problem ? (
+            <p className={ds.feedbackWarn}>
+              {manualProbeProblemText(addManual.data.problem, locale)}
+              {addManual.data.problem === 'local_api_disabled' ? <HomeWizardHelp o={{ locale }} /> : null}
+            </p>
+          ) : null
+        ) : null}
+      </div>
       <div className={ds.codeRow}>
         <Button
           type="button"

@@ -1,4 +1,5 @@
-/* First-run network discovery, vendor logo tiles, and direct home management. Tokens only. */
+/* First-run network discovery, vendor logo tiles, and direct home management. Tokens only. Text sizes are in rem and
+   fields grow with them, so the page follows the person's own text size. */
 
 .brandTile {
   display: inline-flex;
@@ -54,13 +55,13 @@
 .bannerText h2,
 .bannerText h3 {
   margin: 0;
-  font-size: 16px;
+  font-size: 1rem;
   font-weight: 650;
 }
 
 .bannerText p {
   margin: 4px 0 0;
-  font-size: 14px;
+  font-size: 0.875rem;
   color: var(--mut);
 }
 
@@ -74,12 +75,12 @@
 
 .groupTitle {
   margin: 0;
-  font-size: 15px;
+  font-size: 0.9375rem;
   font-weight: 650;
 }
 
 .groupMeta {
-  font-size: 13px;
+  font-size: 0.8125rem;
   color: var(--mut);
 }
 
@@ -113,18 +114,18 @@
 
 .itemName {
   font-weight: 600;
-  font-size: 14.5px;
+  font-size: 0.90625rem;
   color: var(--ink);
 }
 
 .itemSub {
-  font-size: 12.5px;
+  font-size: 0.78125rem;
   color: var(--mut);
   font-family: var(--mono);
 }
 
 .itemNeed {
-  font-size: 13px;
+  font-size: 0.8125rem;
   color: var(--warn-text);
   margin-top: 2px;
 }
@@ -138,13 +139,13 @@
 
 .input,
 .select {
-  height: 34px;
+  min-height: 34px;
   padding: 0 10px;
   border-radius: 9px;
   border: 1px solid var(--line2);
   background: var(--bg);
   color: var(--ink);
-  font-size: 13.5px;
+  font-size: 0.84375rem;
 }
 
 .inputMono {
@@ -173,7 +174,7 @@
   border: 1px solid var(--line);
   background: var(--sf2);
   font-family: var(--mono);
-  font-size: 13px;
+  font-size: 0.8125rem;
   color: var(--ink);
 }
 
@@ -188,7 +189,7 @@
   display: flex;
   flex-direction: column;
   gap: 5px;
-  font-size: 13px;
+  font-size: 0.8125rem;
   color: var(--mut);
 }
 
@@ -196,18 +197,18 @@
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  font-size: 13.5px;
+  font-size: 0.84375rem;
   color: var(--ink);
 }
 
 .feedbackOk {
-  font-size: 13.5px;
+  font-size: 0.84375rem;
   color: var(--ok);
   margin: 8px 0 0;
 }
 
 .feedbackWarn {
-  font-size: 13.5px;
+  font-size: 0.84375rem;
   color: var(--warn-text);
   margin: 8px 0 0;
 }
@@ -229,7 +230,7 @@
 
 .muted {
   color: var(--mut);
-  font-size: 13.5px;
+  font-size: 0.84375rem;
 }
 
 .emptyCard {
@@ -241,13 +242,13 @@
 
 .emptyCard h2 {
   margin: 0;
-  font-size: 18px;
+  font-size: 1.125rem;
   font-weight: 650;
 }
 
 .emptyCard p {
   margin: 0;
-  font-size: 14.5px;
+  font-size: 0.90625rem;
   color: var(--mut);
 }
 
@@ -261,12 +262,12 @@
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  height: 36px;
+  min-height: 36px;
   padding: 0 14px;
   border-radius: 10px;
   background: var(--btn);
   color: var(--btnfg);
-  font-size: 14px;
+  font-size: 0.875rem;
   font-weight: 600;
   text-decoration: none;
 }
@@ -278,4 +279,17 @@
 .dangerBtn {
   color: var(--bad);
   border-color: var(--bad);
+}
+
+/* Words only a screen reader needs: what the look on the network found. */
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
 }

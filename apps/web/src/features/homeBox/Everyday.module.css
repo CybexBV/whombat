@@ -56,7 +56,8 @@
 
 .step {
   display: grid;
-  grid-template-columns: 28px minmax(0, 1fr) auto;
+  /* The number's column grows with the person's text size, as the number does. */
+  grid-template-columns: 1.75rem minmax(0, 1fr) auto;
   gap: 4px 14px;
   align-items: start;
   padding: 14px 20px;
@@ -311,6 +312,11 @@
   font-size: 0.8125rem;
 }
 
+/* Why the lamp's room wasn't saved: the warning's tone. */
+.quietWarn {
+  color: var(--warn-text);
+}
+
 /* The Matter guide: a disclosure under the code form. */
 .guide {
   margin-top: 14px;
@@ -397,7 +403,7 @@
 
   /* The state moves under the title, and actions take the whole width. */
   .step {
-    grid-template-columns: 28px minmax(0, 1fr);
+    grid-template-columns: 1.75rem minmax(0, 1fr);
   }
 
   .stepState {

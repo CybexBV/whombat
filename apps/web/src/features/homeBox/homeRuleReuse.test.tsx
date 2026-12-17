@@ -159,10 +159,23 @@ describe('Copy to another room', () => {
     const room = within(panel).getByLabelText(WORDS.room) as HTMLSelectElement;
     expect(room.value).toBe('');
     expect(screen.queryByRole('group')).toBeNull();
+    // A polite region that waits for the room's choices, then says whether anything there matches.
+    const matches = () => document.querySelector('[data-home-rule-reuse-matches]') as HTMLElement;
+    expect(matches().getAttribute('role')).toBe('status');
+    expect(matches().textContent).toBe('');
     await user.selectOptions(room, 'kitchen');
     expect(actions.chooseRoom).toHaveBeenCalledWith('kitchen');
 
+    // While its choices load the field keeps the focus, and another room may still be chosen.
+    again({ room: 'kitchen', busy: true });
+    expect(room.disabled).toBe(false);
+    again({ room: 'kitchen', busy: false, slots: SLOTS.slice(2) });
+    expect(matches().getAttribute('data-home-rule-reuse-matches')).toBe('none');
+    expect(matches().textContent).toBe(WORDS.empty);
+
     again({ room: 'kitchen', name: 'Kitchen lights at night', slots: SLOTS });
+    expect(matches().getAttribute('data-home-rule-reuse-matches')).toBe('some');
+    expect(matches().textContent).toBe(WORDS.chooseTarget);
     const motion = screen.getByRole('group', { name: /Hall motion/ });
     const only = within(motion).getByRole('radio', { name: 'Kitchen motion' }) as HTMLInputElement;
     expect(only.checked).toBe(false);
@@ -232,9 +245,19 @@ describe('Copy to another room', () => {
     expect(screen.getByRole('timer').textContent).toBe(`${WORDS.expires} 42s`);
     const save = () => screen.getByRole('button', { name: WORDS.save }) as HTMLButtonElement;
     expect(save().disabled).toBe(true);
+    // Save names the time it has left; the countdown is said once when it runs low, not every second.
+    expect(save().getAttribute('aria-describedby')).toBe(screen.getByRole('timer').id);
+    const expiring = () => document.querySelector('[data-home-rule-reuse-expiring]') as HTMLElement;
+    expect(expiring().getAttribute('role')).toBe('status');
+    expect(expiring().textContent).toBe('');
 
     again({ canSave: true });
     expect(save().disabled).toBe(false);
+    again({ seconds: 9 });
+    expect(expiring().getAttribute('data-home-rule-reuse-expiring')).toBe('yes');
+    expect(expiring().textContent).toContain('9');
+    again({ seconds: 8 });
+    expect(expiring().textContent).toContain('9');
     again({ seconds: 0 });
     expect(save().disabled).toBe(true);
     again({ seconds: 12 });
@@ -244,14 +267,22 @@ describe('Copy to another room', () => {
     expect(actions.back).toHaveBeenCalledOnce();
   });
 
-  it('undoes a saved copy or opens it', async () => {
+  it('undoes a saved copy or opens it, the focus on what happened each time', async () => {
     const user = userEvent.setup();
-    const { onOpenRule } = show({ phase: 'saved', created: 'rule_kitchen' });
-    expect(screen.getAllByRole('status')[0]?.textContent).toBe(WORDS.saved);
+    const { again, onOpenRule } = show({ phase: 'review', seconds: 30 });
+    again({ phase: 'saved', created: 'rule_kitchen' });
+    // What happened is the first thing a screen reader hears: the focus moves to it.
+    expect(document.activeElement?.textContent).toBe(WORDS.saved);
+    expect(document.activeElement?.hasAttribute('data-home-rule-reuse-saved')).toBe(true);
     await user.click(screen.getByRole('button', { name: WORDS.openCopy }));
     expect(onOpenRule).toHaveBeenCalledWith('rule_kitchen');
     await user.click(screen.getByRole('button', { name: WORDS.undo }));
     expect(actions.undo).toHaveBeenCalledOnce();
+    again({ phase: 'undone' });
+    expect(document.activeElement?.hasAttribute('data-home-rule-reuse-undone')).toBe(true);
+    // Close goes back to the button that opened the panel.
+    again({ phase: 'closed' });
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: WORDS.copy }));
   });
 
   it('says what the Home box holds once the saved copy is read back', () => {

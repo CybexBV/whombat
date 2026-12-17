@@ -1,7 +1,8 @@
 /*
  * Copy to another room, inline on an automation's page: the button, then a card with the room, the name, every sensor
  * and control chosen by hand, and the review with its countdown. The card, buttons and notes are the Home section's
- * (HomeSection.module.css, HomeRules.module.css); the fields are the rule editor's. Tokens only.
+ * (HomeSection.module.css, HomeRules.module.css); the fields are the rule editor's. Tokens only. Text sizes are in rem,
+ * as the Home section's, so the panel follows the person's text size; the fields grow with it.
  */
 
 .reuse {
@@ -29,7 +30,7 @@
 
 .headText h3 {
   margin: 0;
-  font-size: 15px;
+  font-size: 0.9375rem;
   font-weight: 600;
   line-height: 1.4;
 }
@@ -48,7 +49,7 @@
   display: block;
   margin-top: 2px;
   color: var(--mut);
-  font-size: 13px;
+  font-size: 0.8125rem;
   line-height: 1.45;
   overflow-wrap: anywhere;
 }
@@ -97,7 +98,7 @@
 .intro {
   margin: 0;
   color: var(--ink2);
-  font-size: 14px;
+  font-size: 0.875rem;
   line-height: 1.5;
 }
 
@@ -108,7 +109,7 @@
   margin: 0;
   padding: 14px 20px 0;
   color: var(--ink2);
-  font-size: 14px;
+  font-size: 0.875rem;
   line-height: 1.5;
 }
 
@@ -119,6 +120,27 @@
 .done {
   color: var(--ink);
   font-weight: 600;
+}
+
+/* The saved or undone line takes the focus, so a screen reader hears it first: a ring only from the keyboard. */
+.outcome:focus {
+  outline: none;
+}
+
+.outcome:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+/* Words for a screen reader alone. */
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 .fields {
@@ -136,13 +158,13 @@
 
 .label {
   color: var(--ink2);
-  font-size: 13px;
+  font-size: 0.8125rem;
   font-weight: 600;
 }
 
 .input,
 .select {
-  height: 38px;
+  min-height: 38px;
   min-width: 0;
   max-width: 100%;
   padding: 0 10px;
@@ -151,7 +173,7 @@
   background: var(--bg);
   color: var(--ink);
   font: inherit;
-  font-size: 14px;
+  font-size: 0.875rem;
 }
 
 .input:focus-visible,
@@ -163,7 +185,7 @@
 .sub {
   margin: 0 0 8px;
   color: var(--mut);
-  font-size: 12px;
+  font-size: 0.75rem;
   font-weight: 600;
   letter-spacing: 0.04em;
   text-transform: uppercase;
@@ -200,19 +222,19 @@
 }
 
 .from {
-  font-size: 14px;
+  font-size: 0.875rem;
   font-weight: 600;
 }
 
 .legend small {
   color: var(--mut);
-  font-size: 12.5px;
+  font-size: 0.78125rem;
 }
 
 .hint {
   margin: 2px 0 8px;
   color: var(--mut);
-  font-size: 13px;
+  font-size: 0.8125rem;
 }
 
 .options {
@@ -230,7 +252,7 @@
   border: 1px solid var(--line2);
   border-radius: var(--radius-button);
   background: var(--bg);
-  font-size: 14px;
+  font-size: 0.875rem;
   cursor: pointer;
 }
 
@@ -270,7 +292,7 @@
   align-items: center;
   gap: 4px;
   color: var(--warn-text);
-  font-size: 12.5px;
+  font-size: 0.78125rem;
 }
 
 .acts {
@@ -293,12 +315,12 @@
 
 .summary dt {
   color: var(--mut);
-  font-size: 12.5px;
+  font-size: 0.78125rem;
 }
 
 .summary dd {
   margin: 2px 0 0;
-  font-size: 14.5px;
+  font-size: 0.90625rem;
   font-weight: 600;
   overflow-wrap: anywhere;
 }
@@ -306,13 +328,13 @@
 .map {
   width: 100%;
   border-collapse: collapse;
-  font-size: 14px;
+  font-size: 0.875rem;
 }
 
 .map th {
   padding: 0 10px 6px 0;
   color: var(--mut);
-  font-size: 12.5px;
+  font-size: 0.78125rem;
   font-weight: 500;
   text-align: left;
 }
@@ -343,7 +365,7 @@
   border-radius: var(--radius-button);
   background: var(--sf2);
   color: var(--ink2);
-  font-size: 13.5px;
+  font-size: 0.84375rem;
   line-height: 1.5;
 }
 
@@ -352,7 +374,7 @@
   border: 1px solid var(--line);
   border-radius: var(--radius-button);
   background: var(--sf);
-  font-size: 14px;
+  font-size: 0.875rem;
   line-height: 1.55;
 }
 
@@ -370,11 +392,11 @@
   gap: 4px 12px;
   margin: 0;
   color: var(--ink2);
-  font-size: 13.5px;
+  font-size: 0.84375rem;
 }
 
 .timer {
-  font: 500 13px var(--font-mono);
+  font: 500 0.8125rem var(--font-mono);
   color: var(--mut);
   font-variant-numeric: tabular-nums;
 }
@@ -412,8 +434,8 @@
 
   .input,
   .select {
-    height: 44px;
-    font-size: 16px;
+    min-height: 44px;
+    font-size: 1rem;
   }
 
   .option {

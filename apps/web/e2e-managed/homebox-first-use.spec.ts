@@ -12,12 +12,15 @@
  * offered, a room without a matching lamp offers nothing, nothing is chosen for the person, the review names the
  * bedside lamp and the bedroom, the copy is read back against what was saved, and Undo takes it away.
  *
- * English and Dutch, light and dark, a desktop and phones. The made-up home lives in the page: after the claim the
- * journey only moves inside the app, as its own links do.
+ * English and Dutch, light and dark, a desktop and phones, and the card in a larger text size. Along the way it checks
+ * what a screen reader and a keyboard get: the card and its controls by their names, the step that's next, the focus
+ * kept on a step whose control went with it, the copy's matches said, and the focus on what a copy did and back on its
+ * button when it closes. The made-up home lives in the page: after the claim the journey only moves inside the app,
+ * as its own links do.
  */
 import { expect, type Locator, type Page, test } from '@playwright/test';
 import { homeRuleEditorWords } from '@whombat/client/home-box';
-import { homeDeviceSetupWords } from '@whombat/client/home-box-app';
+import { homeDeviceSetupWords, homeEverydayWords } from '@whombat/client/home-box-app';
 import { claimFresh, claimHomeByLink, fake, fresh, homeBox, signIn } from './support';
 
 interface Variant {
@@ -95,6 +98,19 @@ async function shot(page: Page, name: string) {
   });
 }
 
+/** The card at a larger text size (a browser's “Very large”): taller, never wider than its place. */
+async function largerText(page: Page) {
+  await page.evaluate(() => {
+    document.documentElement.style.fontSize = '150%';
+  });
+  const over = await card(page).evaluate((el) => el.scrollWidth - el.clientWidth);
+  expect(over, 'the card at a larger text size is wider than its place').toBeLessThanOrEqual(1);
+  await shot(page, 'card-larger-text');
+  await page.evaluate(() => {
+    document.documentElement.style.fontSize = '';
+  });
+}
+
 /** The card's progress, as a screen reader hears it. */
 async function progress(page: Page, done: number) {
   await expect(card(page).getByRole('progressbar')).toHaveAttribute('aria-valuenow', String(done));
@@ -134,6 +150,7 @@ for (const v of VARIANTS) {
     const tag = v.lang === 'nl' ? 'nl-NL' : 'en-GB';
     const dw = homeDeviceSetupWords(tag);
     const ew = homeRuleEditorWords(tag);
+    const everyday = homeEverydayWords(tag);
     const routineName = v.lang === 'nl' ? 'Avondlamp' : 'Evening lamp';
     await page.emulateMedia({ colorScheme: v.theme });
     await page.setViewportSize({ width: 1440, height: 900 });
@@ -185,8 +202,12 @@ for (const v of VARIANTS) {
     await test.step('the first-use card starts at her phone, with nothing ticked that the Home box didn’t say', async () => {
       await place(page, 'home');
       await expect(card(page)).toBeVisible({ timeout: 30_000 });
+      // A screen reader finds the card by its title and hears which step is next.
+      await expect(page.getByRole('region', { name: everyday.setup.title, exact: true })).toBeVisible();
       await progress(page, 0);
       await expect(step(page, 'phone')).toHaveAttribute('data-state', 'now');
+      await expect(card(page).locator('[aria-current="step"]')).toHaveCount(1);
+      await expect(step(page, 'phone')).toHaveAttribute('aria-current', 'step');
       for (const id of ['lamp', 'room', 'operate', 'routine'])
         await expect(step(page, id)).not.toHaveAttribute('data-state', 'done');
       // No lamp yet: nothing to place or switch.
@@ -194,6 +215,7 @@ for (const v of VARIANTS) {
       await expect(card(page).locator('[data-home-everyday-act="switch"]')).toHaveCount(0);
       await fits(page, 'the first-use card');
       await shot(page, 'card-start');
+      await largerText(page);
     });
 
     await test.step('her phone joins with the invite People makes; the same invite never lets in a second one', async () => {
@@ -217,6 +239,7 @@ for (const v of VARIANTS) {
       await place(page, 'home');
       await expect(step(page, 'phone')).toHaveAttribute('data-state', 'done', { timeout: 20_000 });
       await expect(step(page, 'lamp')).toHaveAttribute('data-state', 'now');
+      await expect(step(page, 'lamp')).toHaveAttribute('aria-current', 'step');
       await progress(page, 1);
     });
 
@@ -261,11 +284,14 @@ for (const v of VARIANTS) {
 
     await test.step('the card puts the bulb in the study, and says so with both names', async () => {
       const room = card(page).locator('[data-home-everyday-act="room"]');
-      // Only rooms are offered, no device is placed for her.
-      await expect(room.locator('select')).toHaveValue('');
-      await room.locator('select').selectOption('study');
+      // Only rooms are offered, no device is placed for her; the field is named after the bulb.
+      const pick = room.getByRole('combobox', { name: /Colour bulb/ });
+      await expect(pick).toHaveValue('');
+      await pick.selectOption('study');
       await room.locator('button[type="submit"]').click();
       await expect(step(page, 'room')).toHaveAttribute('data-state', 'done', { timeout: 20_000 });
+      // Its Save went with the step: the step keeps the focus, so a keyboard keeps its place.
+      await expect(step(page, 'room')).toBeFocused();
       await expect(step(page, 'room')).toContainText('Colour bulb');
       await expect(step(page, 'room')).toContainText('Study');
       await expect(step(page, 'operate')).toHaveAttribute('data-state', 'now');
@@ -295,8 +321,9 @@ for (const v of VARIANTS) {
       await expect(step(page, 'operate')).not.toHaveAttribute('data-state', 'done');
       await expect(step(page, 'operate')).toHaveAttribute('data-state', 'done', { timeout: 20_000 });
       await expect(step(page, 'operate')).toContainText('Colour bulb');
-      // Done, the step keeps its line and loses its switch.
+      // Done, the step keeps its line and loses its switch, and the focus the switch had.
       await expect(card(page).locator('[data-home-everyday-act="switch"]')).toHaveCount(0);
+      await expect(step(page, 'operate')).toBeFocused();
       await expect(step(page, 'routine')).toHaveAttribute('data-state', 'now');
       await progress(page, 4);
       await fits(page, 'the card with four steps done');
@@ -385,6 +412,9 @@ for (const v of VARIANTS) {
       const reuse = page.locator('[data-home-rule-reuse]');
       await reuse.locator('[data-home-rule-reuse-open]').click();
       await expect(reuse).toHaveAttribute('data-home-rule-reuse', 'select', { timeout: 20_000 });
+      // The panel starts at its heading, so a screen reader hears where it is.
+      await expect(reuse.locator('h3[tabindex="-1"]')).toBeFocused();
+      const matches = reuse.locator('[data-home-rule-reuse-matches]');
       const roomPick = reuse.locator('[data-home-rule-reuse-room]');
       const review = reuse.locator('[data-home-rule-reuse-review]');
       await expect(review).toBeDisabled();
@@ -397,6 +427,7 @@ for (const v of VARIANTS) {
       const slot = reuse.locator(`[data-home-rule-reuse-slot="${BULB}.on"]`);
       await expect(slot).toBeVisible({ timeout: 20_000 });
       await expect(slot.locator('[data-home-rule-reuse-candidate]')).toHaveCount(0);
+      await expect(matches).toHaveAttribute('data-home-rule-reuse-matches', 'none');
       await expect(review).toBeDisabled();
 
       await roomPick.selectOption('bedroom');
@@ -405,8 +436,9 @@ for (const v of VARIANTS) {
       await expect(slot.locator('[data-home-rule-reuse-candidate]')).toHaveCount(1);
       await expect(candidate).toContainText('Bedside lamp');
       await expect(slot).toHaveAttribute('data-chosen', 'no');
+      await expect(matches).toHaveAttribute('data-home-rule-reuse-matches', 'some');
       await expect(review).toBeDisabled();
-      await candidate.getByRole('radio').check();
+      await slot.getByRole('radio', { name: /bedside lamp/i }).check();
       await expect(slot).toHaveAttribute('data-chosen', 'yes');
       await fits(page, 'the copy’s choices');
       await shot(page, 'reuse-choose');
@@ -432,6 +464,8 @@ for (const v of VARIANTS) {
       await reuse.locator('[data-home-rule-reuse-save]').click();
 
       await expect(reuse).toHaveAttribute('data-home-rule-reuse', 'saved', { timeout: 20_000 });
+      // What the copy did is the first thing heard: the focus is on it.
+      await expect(reuse.locator('[data-home-rule-reuse-saved]')).toBeFocused();
       await expect(reuse.locator('[data-home-rule-reuse-check="confirmed"]')).toBeVisible({
         timeout: 20_000,
       });
@@ -439,6 +473,10 @@ for (const v of VARIANTS) {
       await shot(page, 'reuse-saved');
       await reuse.locator('[data-home-rule-reuse-undo]').click();
       await expect(reuse.locator('[data-home-rule-reuse-undone]')).toBeVisible({ timeout: 20_000 });
+      await expect(reuse.locator('[data-home-rule-reuse-undone]')).toBeFocused();
+      // Escape closes the panel and puts the focus back on the button that opened it.
+      await page.keyboard.press('Escape');
+      await expect(reuse.locator('[data-home-rule-reuse-open]')).toBeFocused();
       // The routine itself is untouched and still on.
       await expect(page.locator(`[data-home-rule-switch="${rule}"]`)).toHaveAttribute('aria-checked', 'true');
     });

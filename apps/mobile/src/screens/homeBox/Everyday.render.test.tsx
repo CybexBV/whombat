@@ -15,9 +15,12 @@ import {
   type HomeOverview,
   homeEverydayWords,
 } from '@whombat/client/home-box-app';
+import { AccessibilityInfo, Platform } from 'react-native';
 import { act } from 'react-test-renderer';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { memoryStore, STORAGE_KEYS } from '../../lib/kv';
 import { renderOnPhone } from '../../test/render';
+import { ThemeProvider, useTheme } from '../../theme/theme';
 import type { HomeControls } from './controls';
 import {
   type EverydayGo,
@@ -29,6 +32,23 @@ import {
 } from './Everyday';
 
 vi.mock('../../ui/haptics', () => ({ haptic: vi.fn() }));
+
+// The phone's text size, which a test turns up; everything else is the stand-in's.
+const display = vi.hoisted(() => ({ fontScale: 1 }));
+vi.mock('react-native', async (original) => {
+  const native = await original<typeof import('react-native')>();
+  return {
+    ...native,
+    useWindowDimensions: () => ({ ...native.useWindowDimensions(), fontScale: display.fontScale }),
+  };
+});
+
+const os = Platform.OS;
+afterEach(() => {
+  (Platform as { OS: string }).OS = os;
+  display.fontScale = 1;
+  vi.restoreAllMocks();
+});
 
 const NOW = new Date('2026-12-16T14:20:00Z');
 const o = { locale: 'en', now: NOW, timeZone: 'Europe/Amsterdam' };
@@ -228,6 +248,122 @@ describe('the first ten minutes on the phone', () => {
     expect(button(screen, W.setup.routine.action)).toBeUndefined();
     expect(button(screen, W.setup.lamp.action)).toBeUndefined();
     expect(button(screen, W.setup.hide)).toBeDefined();
+  });
+});
+
+describe('the first ten minutes for a screen reader, in Dutch, dark and in larger text', () => {
+  const drawn: { theme: ReturnType<typeof useTheme> | null } = { theme: null };
+  function ThemeProbe() {
+    drawn.theme = useTheme();
+    return null;
+  }
+
+  function steps(room: { said: string | null; failed?: boolean }, over: Partial<EverydaySetupInput> = {}) {
+    return (
+      <EverydaySetupSteps
+        view={everydaySetupView(setupInput('admin', over))}
+        hideLabel={W.setup.hide}
+        onHide={() => {}}
+        go={go()}
+        switchOf={() => null}
+        controls={NO_CONTROLS}
+        room={{ save: vi.fn(), saving: false, ...room }}
+      />
+    );
+  }
+
+  const saidLine = (screen: Awaited<ReturnType<typeof renderOnPhone>>, words: string) =>
+    screen.all('Text').find((n) => n.props.children === words);
+
+  it('says a saved room politely and one that wasn’t saved as an alert in the warning’s colour', async () => {
+    const screen = await renderOnPhone(
+      <ThemeProvider store={memoryStore({ [STORAGE_KEYS.theme]: 'dark' })}>
+        <ThemeProbe />
+        {steps({ said: 'Saved.' })}
+      </ThemeProvider>,
+    );
+    await screen.settle();
+    expect(drawn.theme?.dark).toBe(true);
+    const saved = saidLine(screen, 'Saved.');
+    expect(saved?.props.accessibilityLiveRegion).toBe('polite');
+    expect(saved?.props.accessibilityRole).not.toBe('alert');
+
+    await screen.rerender(
+      <ThemeProvider store={memoryStore({ [STORAGE_KEYS.theme]: 'dark' })}>
+        <ThemeProbe />
+        {steps({ said: 'The Home box didn’t answer.', failed: true })}
+      </ThemeProvider>,
+    );
+    await screen.settle();
+    const failed = saidLine(screen, 'The Home box didn’t answer.');
+    expect(failed?.props.accessibilityRole).toBe('alert');
+    expect(failed?.props.accessibilityLiveRegion).toBe('assertive');
+    expect(JSON.stringify(failed?.props.style)).toContain(drawn.theme?.colors.warnText ?? 'no theme');
+  });
+
+  it('says the room’s answer and a step’s note on an iPhone too, once each', async () => {
+    (Platform as { OS: string }).OS = 'ios';
+    const say = vi.spyOn(AccessibilityInfo, 'announceForAccessibility');
+    const screen = await renderOnPhone(steps({ said: null }));
+    expect(say).not.toHaveBeenCalled();
+    await screen.rerender(steps({ said: 'Saved.' }));
+    expect(say).toHaveBeenCalledExactlyOnceWith('Saved.');
+    await screen.rerender(steps({ said: 'Saved.' }));
+    expect(say).toHaveBeenCalledOnce();
+
+    // The lamp in its room, while control is paused: the switch step's note says so, once.
+    const placed = { devices: [lamp({ room: 'living', roomName: 'Living room' })] };
+    await screen.rerender(steps({ said: null }, placed));
+    say.mockClear();
+    const paused = { ...placed, paused: true };
+    const note = everydaySetupView(setupInput('admin', paused)).steps.find(
+      (step) => step.id === 'operate',
+    )?.note;
+    expect(note?.text).toBe(W.setup.operate.paused);
+    await screen.rerender(steps({ said: null }, paused));
+    await screen.rerender(steps({ said: null }, paused));
+    expect(say).toHaveBeenCalledExactlyOnceWith(W.setup.operate.paused);
+  });
+
+  it('draws in Dutch from the Dutch catalog, the step’s sentence for a screen reader included', async () => {
+    const NL = homeEverydayWords('nl');
+    const screen = await renderOnPhone(
+      <EverydaySetupSteps
+        view={everydaySetupView(setupInput('admin', { locale: 'nl' }))}
+        hideLabel={NL.setup.hide}
+        onHide={() => {}}
+        go={go()}
+        switchOf={() => null}
+        controls={NO_CONTROLS}
+        room={{ save: vi.fn(), saving: false, said: null }}
+      />,
+      { locale: 'nl' },
+    );
+    expect(button(screen, NL.setup.room.save)).toBeDefined();
+    expect(button(screen, NL.setup.hide)).toBeDefined();
+    expect(screen.texts()).toContain(NL.setup.state.done);
+    const spoken = screen
+      .all('View')
+      .map((n) => String(n.props.accessibilityLabel ?? ''))
+      .filter((label) => label.startsWith(NL.setup.spoken.slice(0, 5)));
+    expect(spoken.length).toBe(5);
+  });
+
+  it('grows the step’s number with the phone’s text size, as far as the text grows, and lines the actions up', async () => {
+    const indents = async () => {
+      const screen = await renderOnPhone(steps({ said: null }));
+      const padded = screen
+        .all('View')
+        .map((n) => (n.props.style as { paddingLeft?: number } | undefined)?.paddingLeft)
+        .filter((left): left is number => typeof left === 'number');
+      await screen.unmount();
+      return padded;
+    };
+    expect(await indents()).toContain(28 + 12);
+    display.fontScale = 1.3;
+    expect(await indents()).toContain(Math.round(28 * 1.3) + 12);
+    display.fontScale = 3;
+    expect(await indents()).toContain(Math.round(28 * 1.6) + 12);
   });
 });
 
