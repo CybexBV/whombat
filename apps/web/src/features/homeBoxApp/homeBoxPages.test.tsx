@@ -45,6 +45,25 @@ function renderIn(app: AppServices, ui: ReactNode) {
   );
 }
 
+type Session = NonNullable<ReturnType<HomeConnection['session']>>;
+
+// Session identity changes on reconnect. A test spy must preserve it across reads just as the real connection does.
+function withSession(wrap: (session: Session) => Session) {
+  const wrappers = new WeakMap<Session, Session>();
+  return (connection: HomeConnection): HomeConnection => ({
+    ...connection,
+    session() {
+      const current = connection.session();
+      if (!current) return null;
+      const existing = wrappers.get(current);
+      if (existing) return existing;
+      const session = wrap(current);
+      wrappers.set(current, session);
+      return session;
+    },
+  });
+}
+
 /** The made-up Home box open, as its pages are inside the Home box's frame (`seen` changes what its session answers). */
 function InHomeBox({
   children,
@@ -118,33 +137,26 @@ describe('People on a shared Home box', () => {
     const passkey = 'hw_marapasskeyaaaaa';
     const phone = 'hw_maraphoneaaaaaaa';
     // The Home box says the passkey let a phone in (`via`), as Home API 2.5 does.
-    const withPhone = (connection: HomeConnection): HomeConnection => ({
-      ...connection,
-      session() {
-        const session = connection.session();
-        if (!session) return null;
-        return {
-          ...session,
-          call: (async (name: string, input: never) => {
-            const out = await session.call(name as never, input);
-            if (name !== 'me') return out;
-            const me = out as { ways: unknown[] };
-            const device = {
-              way: phone,
-              kind: 'phone',
-              name: 'Pixel',
-              key: FAKE_HOME_KEYS.maraWhombat,
-              since: '2026-12-09T11:00:00+01:00',
-              lastSeen: null,
-              jobs: [],
-              thisOne: false,
-              via: passkey,
-            };
-            return { ...me, ways: [...me.ways, device] };
-          }) as typeof session.call,
+    const withPhone = withSession((session) => ({
+      ...session,
+      call: (async (name: string, input: never) => {
+        const out = await session.call(name as never, input);
+        if (name !== 'me') return out;
+        const me = out as { ways: unknown[] };
+        const device = {
+          way: phone,
+          kind: 'phone',
+          name: 'Pixel',
+          key: FAKE_HOME_KEYS.maraWhombat,
+          since: '2026-12-09T11:00:00+01:00',
+          lastSeen: null,
+          jobs: [],
+          thisOne: false,
+          via: passkey,
         };
-      },
-    });
+        return { ...me, ways: [...me.ways, device] };
+      }) as typeof session.call,
+    }));
     renderIn(
       services('owner'),
       <InHomeBox seen={withPhone}>
@@ -224,20 +236,13 @@ describe('Backups on the open Home box', () => {
   const button = (name: string) => screen.findByRole('button', { name });
   const settings = () => {
     const calls = vi.fn();
-    const seen = (connection: HomeConnection): HomeConnection => ({
-      ...connection,
-      session() {
-        const session = connection.session();
-        if (!session) return null;
-        return {
-          ...session,
-          call(name, input) {
-            if (name.startsWith('backup')) calls(name, input);
-            return session.call(name, input);
-          },
-        };
+    const seen = withSession((session) => ({
+      ...session,
+      call(name, input) {
+        if (name.startsWith('backup')) calls(name, input);
+        return session.call(name, input);
       },
-    });
+    }));
     renderIn(
       services('owner'),
       <InHomeBox seen={seen}>
