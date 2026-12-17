@@ -44,6 +44,7 @@ import { Icon } from '../../components/Icon';
 import f from './HomeFlows.module.css';
 import e from './HomeRuleEditor.module.css';
 import { type EW, IconAct, useRuleKinds, ValuePicker } from './HomeRuleEditorFields';
+import { EditorChoiceWrapper } from './HomeRuleEditorInputs';
 import styles from './HomeSection.module.css';
 import s from './HomeWorkshop.module.css';
 
@@ -82,7 +83,13 @@ export function useEditing(): FlowEditing {
   if (!v) throw new Error('flow editing');
   return v;
 }
-export const FlowEditingProvider = Editing.Provider;
+export function FlowEditingProvider({ value, children }: { value: FlowEditing; children: ReactNode }) {
+  return (
+    <Editing.Provider value={value}>
+      <EditorChoiceWrapper.Provider value={WholePicker}>{children}</EditorChoiceWrapper.Provider>
+    </Editing.Provider>
+  );
+}
 
 /** The editing context of a flow's or a script's form. */
 export function useFlowEditing(
@@ -195,7 +202,7 @@ export function Whole({
 }
 
 /** `Whole` around a picker of the automation editor, which draws its own select: its chosen words are read from it. */
-export function WholePicker({ children }: { children: ReactNode }) {
+function WholePicker({ children, wide }: { children: ReactNode; wide: boolean }) {
   const box = useRef<HTMLSpanElement>(null);
   const [text, setText] = useState('');
   // After every render, as the picker may show another choice or other words; the same words render nothing more.
@@ -203,7 +210,7 @@ export function WholePicker({ children }: { children: ReactNode }) {
     setText(box.current?.querySelector('select')?.selectedOptions[0]?.text ?? '');
   });
   return (
-    <Whole ref={box} text={text} wide>
+    <Whole ref={box} text={text} wide={wide}>
       {children}
     </Whole>
   );
@@ -408,17 +415,15 @@ function TermFields({
           label={n.pickVar}
         />
       ) : (
-        <WholePicker>
-          <ValuePicker
-            value={term.value}
-            onChange={(v) => onChange({ kind: 'read', value: v.id })}
-            rooms={reads(ed.choices)}
-            choices={ed.choices}
-            placeholder={n.pickValue}
-            label={n.pickValue}
-            w={ed.ew}
-          />
-        </WholePicker>
+        <ValuePicker
+          value={term.value}
+          onChange={(v) => onChange({ kind: 'read', value: v.id })}
+          rooms={reads(ed.choices)}
+          choices={ed.choices}
+          placeholder={n.pickValue}
+          label={n.pickValue}
+          w={ed.ew}
+        />
       )}
     </span>
   );
@@ -464,17 +469,15 @@ export function NumberFields({
             label={n.pickVar}
           />
         ) : (
-          <WholePicker>
-            <ValuePicker
-              value={value.value}
-              onChange={(v) => onChange({ kind: 'read', value: v.id })}
-              rooms={reads(ed.choices)}
-              choices={ed.choices}
-              placeholder={n.pickValue}
-              label={n.pickValue}
-              w={ed.ew}
-            />
-          </WholePicker>
+          <ValuePicker
+            value={value.value}
+            onChange={(v) => onChange({ kind: 'read', value: v.id })}
+            rooms={reads(ed.choices)}
+            choices={ed.choices}
+            placeholder={n.pickValue}
+            label={n.pickValue}
+            w={ed.ew}
+          />
         )}
       </fieldset>
     );

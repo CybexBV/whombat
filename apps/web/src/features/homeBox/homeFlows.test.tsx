@@ -247,6 +247,7 @@ describe('a choice shown whole', () => {
     expect(kinds.length).toBeGreaterThanOrEqual(8);
     const whole = [...panel.querySelectorAll<HTMLSelectElement>('[data-home-flow-whole] > select')];
     for (const select of kinds) expect(whole).toContain(select);
+    expect(whole).toHaveLength(panel.querySelectorAll('select').length);
     // The words drawn are the chosen option's, and only the select is read out.
     for (const select of whole) {
       expect(wordsOf(select)?.textContent, select.getAttribute('aria-label') ?? '').toBe(

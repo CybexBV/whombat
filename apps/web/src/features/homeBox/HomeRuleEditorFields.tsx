@@ -52,6 +52,7 @@ import e from './HomeRuleEditor.module.css';
 import { RuleEventNote } from './HomeRuleEditorChoices';
 import {
   Days,
+  EditorSelect,
   type EW,
   IconAct,
   ModeSelect,
@@ -172,8 +173,7 @@ export function WhenFields({
             max={HOME_RULE_LIMITS.sunOffset}
             unit={w.part.minutes}
           />
-          <select
-            className={e.select}
+          <EditorSelect
             aria-label={w.part.after}
             value={before ? 'before' : 'after'}
             onChange={(ev) =>
@@ -182,16 +182,15 @@ export function WhenFields({
           >
             <option value="after">{w.part.after}</option>
             <option value="before">{w.part.before}</option>
-          </select>
-          <select
-            className={e.select}
+          </EditorSelect>
+          <EditorSelect
             aria-label={w.part.event}
             value={when.event}
             onChange={(ev) => onChange({ ...when, event: ev.target.value as 'sunrise' | 'sunset' })}
           >
             <option value="sunrise">{w.part.sunrise}</option>
             <option value="sunset">{w.part.sunset}</option>
-          </select>
+          </EditorSelect>
           <Days days={when.days} onChange={(days) => onChange({ ...when, days })} w={w} locale={locale} />
         </>
       );
@@ -228,15 +227,14 @@ export function WhenFields({
       return (
         <>
           <WhoPicker who={when.who} onChange={(who) => onChange({ ...when, who })} choices={choices} w={w} />
-          <select
-            className={e.select}
+          <EditorSelect
             aria-label={w.when.presence}
             value={when.change}
             onChange={(ev) => onChange({ ...when, change: ev.target.value as 'arrives' | 'leaves' })}
           >
             <option value="arrives">{w.people.arrives}</option>
             <option value="leaves">{w.people.leaves}</option>
-          </select>
+          </EditorSelect>
           <span className={e.hint}>
             {when.who === 'everyone'
               ? when.change === 'leaves'
@@ -268,8 +266,7 @@ function AnswerFields({
   const answer = alert?.answers.find((a) => a.id === when.action) ?? null;
   return (
     <>
-      <select
-        className={e.select}
+      <EditorSelect
         aria-label={w.alert.which}
         value={alert?.key ?? ''}
         aria-invalid={!alert || undefined}
@@ -286,10 +283,9 @@ function AnswerFields({
             {a.title || w.alert.untitled}
           </option>
         ))}
-      </select>
+      </EditorSelect>
       {alert ? (
-        <select
-          className={e.select}
+        <EditorSelect
           aria-label={w.alert.answer}
           value={answer?.id ?? ''}
           aria-invalid={!answer || undefined}
@@ -306,7 +302,7 @@ function AnswerFields({
               {a.label === null ? w.alert.acknowledge : a.label || w.alert.answer}
             </option>
           ))}
-        </select>
+        </EditorSelect>
       ) : null}
       <span className={cx(e.hint, e.line)}>{w.alert.answerNote}</span>
     </>
@@ -359,15 +355,14 @@ export function IfOneFields({
       return <TimeIfFields cond={cond} onChange={onChange} w={w} locale={locale} />;
     case 'sun':
       return (
-        <select
-          className={e.select}
+        <EditorSelect
           aria-label={w.if.sun}
           value={cond.is}
           onChange={(ev) => onChange({ ...cond, is: ev.target.value as 'up' | 'down' })}
         >
           <option value="up">{w.part.sunUp}</option>
           <option value="down">{w.part.sunDown}</option>
-        </select>
+        </EditorSelect>
       );
     case 'mode':
       return (
@@ -392,8 +387,7 @@ export function IfOneFields({
           </fieldset>
           <span className={e.nestedRow}>
             <span className={e.word}>{w.people.guests}</span>
-            <select
-              className={e.select}
+            <EditorSelect
               aria-label={w.people.guests}
               value={cond.guests === null ? 'any' : cond.guests ? 'yes' : 'no'}
               onChange={(ev) =>
@@ -403,7 +397,7 @@ export function IfOneFields({
               <option value="any">{w.people.guestsAny}</option>
               <option value="yes">{w.people.guestsYes}</option>
               <option value="no">{w.people.guestsNo}</option>
-            </select>
+            </EditorSelect>
           </span>
         </>
       );
@@ -411,15 +405,14 @@ export function IfOneFields({
       return (
         <>
           <WhoPicker who={cond.who} onChange={(who) => onChange({ ...cond, who })} choices={choices} w={w} />
-          <select
-            className={e.select}
+          <EditorSelect
             aria-label={w.if.presence}
             value={cond.is}
             onChange={(ev) => onChange({ ...cond, is: ev.target.value as 'home' | 'away' })}
           >
             <option value="home">{w.people.isHome}</option>
             <option value="away">{w.people.isAway}</option>
-          </select>
+          </EditorSelect>
         </>
       );
   }
@@ -681,8 +674,8 @@ export function DoFields({
     }
     case 'scene':
       return choices.scenes.length ? (
-        <select
-          className={cx(e.select, e.wide)}
+        <EditorSelect
+          wide
           aria-label={w.part.scene}
           value={step.scene ?? ''}
           aria-invalid={!step.scene || undefined}
@@ -696,7 +689,7 @@ export function DoFields({
               {s.name}
             </option>
           ))}
-        </select>
+        </EditorSelect>
       ) : (
         <span className={e.hint}>{w.part.noScenes}</span>
       );
@@ -711,8 +704,7 @@ export function DoFields({
             min={1}
             max={minutes ? HOME_RULE_LIMITS.waitSeconds / 60 : HOME_RULE_LIMITS.waitSeconds}
           />
-          <select
-            className={e.select}
+          <EditorSelect
             aria-label={w.part.wait}
             value={minutes ? 'minutes' : 'seconds'}
             onChange={(ev) => {
@@ -725,7 +717,7 @@ export function DoFields({
           >
             <option value="seconds">{w.part.seconds}</option>
             <option value="minutes">{w.part.minutes}</option>
-          </select>
+          </EditorSelect>
         </>
       );
     }
@@ -760,8 +752,7 @@ function NotifyFields({
     <div className={cx(e.notify, e.wide)}>
       <div className={e.nestedRow}>
         <span className={e.word}>{w.people.to}</span>
-        <select
-          className={e.select}
+        <EditorSelect
           aria-label={w.people.to}
           value={step.everyone ? 'everyone' : 'chosen'}
           onChange={(ev) => {
@@ -773,7 +764,7 @@ function NotifyFields({
         >
           <option value="everyone">{w.people.toEveryone}</option>
           <option value="chosen">{w.people.toChosen}</option>
-        </select>
+        </EditorSelect>
       </div>
       {step.everyone ? null : choices.people.length ? (
         <fieldset className={e.days} aria-label={w.people.toChosen}>
@@ -886,8 +877,7 @@ function AlertPart({
           {others.length ? (
             <div className={e.nestedRow}>
               <span className={e.word}>{w.alert.which}</span>
-              <select
-                className={e.select}
+              <EditorSelect
                 aria-label={w.alert.which}
                 value={incident.key}
                 onChange={(ev) =>
@@ -904,13 +894,12 @@ function AlertPart({
                   </option>
                 ))}
                 <option value="">{w.alert.newAlert}</option>
-              </select>
+              </EditorSelect>
             </div>
           ) : null}
           <div className={e.nestedRow}>
             <span className={e.word}>{w.alert.change}</span>
-            <select
-              className={e.select}
+            <EditorSelect
               aria-label={w.alert.change}
               value={incident.change}
               onChange={(ev) =>
@@ -923,12 +912,11 @@ function AlertPart({
               <option value="open">{w.alert.changes.open}</option>
               <option value="update">{w.alert.changes.update}</option>
               <option value="resolved">{w.alert.changes.resolved}</option>
-            </select>
+            </EditorSelect>
           </div>
           <div className={e.nestedRow}>
             <span className={e.word}>{w.alert.quiet}</span>
-            <select
-              className={e.select}
+            <EditorSelect
               aria-label={w.alert.quiet}
               value={incident.quiet}
               aria-invalid={(incident.quiet === 'break_through' && !step.urgent) || undefined}
@@ -938,21 +926,20 @@ function AlertPart({
               <option value="break_through" disabled={!step.urgent && incident.quiet !== 'break_through'}>
                 {w.alert.quiets.break_through}
               </option>
-            </select>
+            </EditorSelect>
             <span className={e.hint}>{w.alert.quietNote}</span>
           </div>
           {step.everyone || incident.roles ? (
             <div className={e.nestedRow}>
               <span className={e.word}>{w.alert.roles}</span>
-              <select
-                className={e.select}
+              <EditorSelect
                 aria-label={w.alert.roles}
                 value={incident.roles ? 'some' : 'all'}
                 onChange={(ev) => set({ roles: ev.target.value === 'some' ? [...ROLES] : null })}
               >
                 <option value="all">{w.alert.rolesAll}</option>
                 <option value="some">{w.alert.rolesSome}</option>
-              </select>
+              </EditorSelect>
               {incident.roles ? (
                 <fieldset className={e.days} aria-label={w.alert.rolesSome}>
                   {ROLES.map((role) => {
@@ -982,8 +969,7 @@ function AlertPart({
           ) : null}
           <div className={e.nestedRow}>
             <span className={e.word}>{w.alert.minRole}</span>
-            <select
-              className={e.select}
+            <EditorSelect
               aria-label={w.alert.minRole}
               value={incident.minRole}
               onChange={(ev) => set({ minRole: ev.target.value as HomeIncidentForm['minRole'] })}
@@ -993,7 +979,7 @@ function AlertPart({
                   {w.alert.role[role]}
                 </option>
               ))}
-            </select>
+            </EditorSelect>
             <span className={e.hint}>{w.alert.minRoleNote}</span>
           </div>
           {incident.change === 'resolved' && !incident.actions.length ? (
@@ -1016,8 +1002,7 @@ function AlertPart({
                       set({ actions: replace(incident.actions, n, { ...a, label: ev.target.value }) })
                     }
                   />
-                  <select
-                    className={e.select}
+                  <EditorSelect
                     aria-label={w.alert.answerWho}
                     value={a.minRole ?? ''}
                     onChange={(ev) =>
@@ -1035,7 +1020,7 @@ function AlertPart({
                         {w.alert.role[role]}
                       </option>
                     ))}
-                  </select>
+                  </EditorSelect>
                   <IconAct
                     icon={X}
                     label={w.alert.removeAnswer}
@@ -1084,8 +1069,7 @@ function AlertPart({
               min={1}
               max={hours ? HOME_RULE_LIMITS.alertExpiryMax / 3600 : HOME_RULE_LIMITS.alertExpiryMax / 60}
             />
-            <select
-              className={e.select}
+            <EditorSelect
               aria-label={w.alert.expires}
               value={hours ? 'hours' : 'minutes'}
               onChange={(ev) => {
@@ -1100,7 +1084,7 @@ function AlertPart({
             >
               <option value="minutes">{w.part.minutes}</option>
               <option value="hours">{w.alert.hours}</option>
-            </select>
+            </EditorSelect>
             <span className={cx(e.hint, e.line)}>{w.alert.expiresNote}</span>
           </div>
         </div>
@@ -1136,18 +1120,13 @@ export function PartRow<K extends string>({
   return (
     <div className={e.part} data-home-rule-part={kind}>
       <div className={e.partHead}>
-        <select
-          className={e.select}
-          aria-label={w.rule.kind}
-          value={kind}
-          onChange={(ev) => onKind(ev.target.value as K)}
-        >
+        <EditorSelect aria-label={w.rule.kind} value={kind} onChange={(ev) => onKind(ev.target.value as K)}>
           {kinds.map((k) => (
             <option key={k} value={k}>
               {kindWords[k]}
             </option>
           ))}
-        </select>
+        </EditorSelect>
         <span className={e.fields}>{children}</span>
         <span className={e.acts}>
           {onUp ? <IconAct icon={ArrowUp} label={w.rule.up} onClick={onUp} /> : null}

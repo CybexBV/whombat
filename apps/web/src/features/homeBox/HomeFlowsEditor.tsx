@@ -66,7 +66,6 @@ import {
   Tick,
   useEditing,
   useFlowEditing,
-  WholePicker,
 } from './HomeFlowFields';
 import f from './HomeFlows.module.css';
 import { DraftOperationsCard, useDraftOperationReview } from './HomeOperationReview';
@@ -92,17 +91,15 @@ function IfFields({ cond, onChange }: { cond: HomeIfOneForm; onChange: (cond: Ho
   const note = noteOf(cond.value);
   return (
     <>
-      <WholePicker>
-        <ValuePicker
-          value={cond.value}
-          onChange={(nv) => onChange({ ...cond, value: nv.id, test: homeBlankTest(nv) })}
-          rooms={reads(ed.choices)}
-          choices={ed.choices}
-          placeholder={ed.ew.part.pickValue}
-          label={ed.ew.part.value}
-          w={ed.ew}
-        />
-      </WholePicker>
+      <ValuePicker
+        value={cond.value}
+        onChange={(nv) => onChange({ ...cond, value: nv.id, test: homeBlankTest(nv) })}
+        rooms={reads(ed.choices)}
+        choices={ed.choices}
+        placeholder={ed.ew.part.pickValue}
+        label={ed.ew.part.value}
+        w={ed.ew}
+      />
       <TestFields
         value={v}
         test={cond.test}
@@ -284,17 +281,15 @@ function ArgFields({
     );
   else if (arg.kind === 'target')
     field = (
-      <WholePicker>
-        <ValuePicker
-          value={arg.value}
-          onChange={(v) => onChange({ kind: 'target', value: v.id })}
-          rooms={argOptions(param, homeEditorRooms(ed.choices, 'set'))}
-          choices={ed.choices}
-          placeholder={ed.ew.part.pickDevice}
-          label={param.name}
-          w={ed.ew}
-        />
-      </WholePicker>
+      <ValuePicker
+        value={arg.value}
+        onChange={(v) => onChange({ kind: 'target', value: v.id })}
+        rooms={argOptions(param, homeEditorRooms(ed.choices, 'set'))}
+        choices={ed.choices}
+        placeholder={ed.ew.part.pickDevice}
+        label={param.name}
+        w={ed.ew}
+      />
     );
   else if (arg.kind === 'scene')
     field = (
@@ -472,17 +467,15 @@ function StepFields({ step, onChange }: { step: HomeFlowStepForm; onChange: (s: 
       const v = step.value ? ed.choices.value(step.value) : null;
       return (
         <>
-          <WholePicker>
-            <ValuePicker
-              value={step.value}
-              onChange={(nv) => onChange({ ...step, value: nv.id, test: null })}
-              rooms={reads(ed.choices)}
-              choices={ed.choices}
-              placeholder={ed.w.number.pickValue}
-              label={w.value}
-              w={ed.ew}
-            />
-          </WholePicker>
+          <ValuePicker
+            value={step.value}
+            onChange={(nv) => onChange({ ...step, value: nv.id, test: null })}
+            rooms={reads(ed.choices)}
+            choices={ed.choices}
+            placeholder={ed.w.number.pickValue}
+            label={w.value}
+            w={ed.ew}
+          />
           <TestFields
             value={v}
             test={step.test}

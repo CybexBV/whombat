@@ -35,7 +35,14 @@ import {
 } from '@whombat/client/home-box';
 import { useHomeMedia, useHomePeople, useHomeScenes } from '@whombat/client/home-box-app/react';
 import type { X } from 'lucide-react';
-import { createContext, useMemo } from 'react';
+import {
+  type ComponentProps,
+  type ComponentType,
+  createContext,
+  type ReactNode,
+  useContext,
+  useMemo,
+} from 'react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { useHomeBoxHere } from '../homeBoxApp/context';
@@ -43,6 +50,19 @@ import e from './HomeRuleEditor.module.css';
 import { useHomeRulesHere } from './homeRulesContext';
 
 export type EW = HomeRuleEditorWords;
+
+/** Flows nest these fields several levels deep. Let that editor draw its wrapping label
+ * around the same native control, without loading the flow editor for ordinary rules. */
+export const EditorChoiceWrapper = createContext<ComponentType<{
+  wide: boolean;
+  children: ReactNode;
+}> | null>(null);
+
+export function EditorSelect({ wide = false, ...props }: ComponentProps<'select'> & { wide?: boolean }) {
+  const Wrapper = useContext(EditorChoiceWrapper);
+  const control = <select className={cx(e.select, wide && e.wide)} {...props} />;
+  return Wrapper ? <Wrapper wide={wide}>{control}</Wrapper> : control;
+}
 
 /**
  * The automation being edited, for the parts that read the rest of it (2.30): a message's alert picks another of the
@@ -111,8 +131,7 @@ export function WhoPicker({
 }) {
   const known = who === 'anyone' || who === 'everyone' || !!choices.person(who);
   return (
-    <select
-      className={e.select}
+    <EditorSelect
       aria-label={w.people.who}
       value={who}
       aria-invalid={!known || undefined}
@@ -126,7 +145,7 @@ export function WhoPicker({
           {p.name}
         </option>
       ))}
-    </select>
+    </EditorSelect>
   );
 }
 
@@ -142,8 +161,7 @@ export function ModeSelect({
   w: EW;
 }) {
   return (
-    <select
-      className={e.select}
+    <EditorSelect
       aria-label={label}
       value={value}
       onChange={(ev) => onChange(ev.target.value as HomePlaceMode)}
@@ -153,7 +171,7 @@ export function ModeSelect({
           {w.mode[m]}
         </option>
       ))}
-    </select>
+    </EditorSelect>
   );
 }
 
@@ -210,8 +228,8 @@ export function ValuePicker({
 }) {
   const listed = rooms.some((r) => r.devices.some((d) => d.values.some((v) => v.id === value)));
   return (
-    <select
-      className={cx(e.select, e.wide)}
+    <EditorSelect
+      wide
       aria-label={label}
       value={value ?? ''}
       aria-invalid={!value || undefined}
@@ -237,7 +255,7 @@ export function ValuePicker({
           )}
         </optgroup>
       ))}
-    </select>
+    </EditorSelect>
   );
 }
 
@@ -262,8 +280,7 @@ export function TestFields({
   return (
     <>
       <span className={e.word}>{w.part.is}</span>
-      <select
-        className={e.select}
+      <EditorSelect
         aria-label={w.part.is}
         value={key}
         onChange={(ev) => onChange(homeTestOfKey(ev.target.value as HomeTestKey, value, test))}
@@ -273,7 +290,7 @@ export function TestFields({
             {o.label}
           </option>
         ))}
-      </select>
+      </EditorSelect>
       {test && (test.is === 'above' || test.is === 'below') ? (
         <>
           <input
@@ -290,8 +307,7 @@ export function TestFields({
         </>
       ) : null}
       {test?.is === 'state' ? (
-        <select
-          className={e.select}
+        <EditorSelect
           aria-label={w.part.test.state}
           value={test.states[0] ?? ''}
           onChange={(ev) => onChange({ is: 'state', states: [ev.target.value] })}
@@ -301,7 +317,7 @@ export function TestFields({
               {homeStateLabel(value, s, locale)}
             </option>
           ))}
-        </select>
+        </EditorSelect>
       ) : null}
     </>
   );
@@ -331,15 +347,14 @@ export function SetValue({
     return (
       <>
         <span className={e.word}>{label}</span>
-        <select
-          className={e.select}
+        <EditorSelect
           aria-label={label}
           value={set === false ? 'no' : 'yes'}
           onChange={(ev) => onChange(ev.target.value === 'yes')}
         >
           <option value="yes">{yes}</option>
           <option value="no">{no}</option>
-        </select>
+        </EditorSelect>
       </>
     );
   }
@@ -347,8 +362,7 @@ export function SetValue({
     return (
       <>
         <span className={e.word}>{label}</span>
-        <select
-          className={e.select}
+        <EditorSelect
           aria-label={label}
           value={typeof set === 'string' ? set : ''}
           onChange={(ev) => onChange(ev.target.value)}
@@ -358,7 +372,7 @@ export function SetValue({
               {homeStateLabel(value, s, locale)}
             </option>
           ))}
-        </select>
+        </EditorSelect>
       </>
     );
   return (
