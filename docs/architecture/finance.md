@@ -2836,7 +2836,8 @@ assistant tools (FIN-3100…3111).
   in Settings → Finance → For your accountant). A file goes up with upload purpose `accountant`; its original is archived (sha256, once) and gets a
   `finance_accountant_files` row (its source also carries the dropped-upload mark, `ACCOUNTANT_SOURCE_GUARD`, so a release
   without the accountant's documents never reads it as a dossier) in the business it was added in, `reading` until Finance has read it in the
-  background (`finance_accountant_store_read`, Finance's own signer). A ZIP goes up with purpose `accountant_zip` (up
+  background (`finance_accountant_store_read`, Finance's own signer). A ZIP (by its `.zip` name, and by its type only
+  when the name has no extension, so a report package `.xbri` is one document) goes up with purpose `accountant_zip` (up
   to `FINANCE_ACCOUNTANT_ZIP_MAX_BYTES`) and is never archived itself: it waits in Finance's `.partial/accountant/`
   folder, which backups leave out, for the owner's review (`finance_accountant_batches`). The list read names the box's
   open reviews (`reviews`), so a ZIP sent from one device can be reviewed on another.
@@ -2849,7 +2850,10 @@ assistant tools (FIN-3100…3111).
   time. A private person's file (an income tax return, or a citizen service number's label anywhere in it, however
   the number is laid out) keeps no facts, no page text and no BSN, and can only go in an eenmanszaak; an eenmanszaak's
   VAT tax number is never matched as an RSIN, since it holds the owner's BSN. When the owner says such a file is
-  something else, and no BSN named it, it is read again as what the owner says. An Outlook mail with words of a
+  something else, and no BSN named it, it is read again as what the owner says, and goes where its numbers say (only
+  the owner's choice of business stands over them); one taken for income tax that the owner calls a letter or other
+  paper no longer goes with income tax. Saying what a file is sets the part that kind plays (a print stays a print),
+  unless the owner picked the part themselves. An Outlook mail with words of a
   person's income tax is read as a mail but marked as theirs (`private_person`): like an income tax return it keeps
   nothing, is never read with AI and goes only in an eenmanszaak.
 - **A ZIP's review.** Read once in the background, centrally (`reviewZipOnDisk`): an encrypted, nested, linked,
@@ -2857,7 +2861,8 @@ assistant tools (FIN-3100…3111).
   `FINANCE_ACCOUNTANT_ZIP_MAX_RATIO` refuses it or the entry. The folders are the files' own: a single wrapper folder
   around several businesses' folders is looked through (the portal's index files beside them keep the wrapper as their
   folder; a business's year folders are never split off), and directory records and system clutter (`__MACOSX`)
-  aren't listed. Each folder gets the business its files' numbers name
+  aren't listed. One file larger than a document may be is listed with its own `too_large` problem and never unpacked or
+  added. Each folder gets the business its files' numbers name
   (VAT number, RSIN, KvK number, a legal name only as the weakest hint; a folder's name never decides). When only one
   folder belongs to a business and no number matches, it starts in the business the ZIP was added in, without a
   suggestion. A private person's folder is left out. The owner sees every folder and file with its kind, period, whether
@@ -2899,7 +2904,8 @@ assistant tools (FIN-3100…3111).
   nor is an annual accounts year's adoption asked for (its closing is still compared with the opening). A refusal
   later than every acceptance of the return still counts when a correction is in the filing. The VAT boxes are mapped from the concepts' labels
   (`ACCOUNTANT_VAT_BOXES_INFERRED`), so the screens show them as to check. The EU sales list and dividend payments in the
-  ledger are not compared. A difference is the books' figure minus the accountant's, as in With your accountant.
+  ledger are not compared. Only the accountant's figures in the books' currency are compared, shown or used by a press,
+  and a press reads them again that way. A difference is the books' figure minus the accountant's, as in With your accountant.
 - **Findings and presses.** Each open finding is a To do row of kind `accountant` (key `a:<business>:<finding>`, only for
   apps from `FINANCE_ACCOUNTANT_MINOR`; it counts in To do's totals but stays out of a VAT period's review and the
   subsets). A finding offers at most one press, which runs through Finance's own change with that change's checks and
