@@ -20,6 +20,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { signingOnlyAs } from '../connections/bound-targets';
 import { accounts, catalogConnections, changes, principals } from '../db/schema/index';
 import { listChanges } from '../home/changes';
+import { checkConnectionHealth } from '../home/health';
 import { configuredBoxLocale, notifyLocaleChanged } from '../i18n/locale';
 import { forAssistant } from '../managed/acting-assistant';
 import { rootAnswer } from '../managed/root-socket';
@@ -28,6 +29,7 @@ import { useTestServer } from '../test/harness';
 import { mcpClient } from '../test/mcp';
 import { accountOf, agentTokenFor, sessionFor } from '../test/tokens';
 import { askThingAction, runThingAction } from '../things/actions';
+import { readPoints } from '../things/points';
 import { linkGatewayFor } from './service';
 import { exampleStatus, type FakeLinkGateway, startFakeLinkGateway } from './testing';
 
@@ -133,6 +135,24 @@ describe('a Link Gateway Pixel on USB', () => {
     const [row] = await t.services.db.select().from(catalogConnections).where(eq(catalogConnections.id, id));
     expect(row?.secretEnc).toBeTruthy();
     expect(JSON.stringify(row)).not.toContain(CODE);
+  });
+
+  it('records an observed USB interruption even on a failed health check, and no loss without a reading', async () => {
+    const [row] = await t.services.db.select().from(catalogConnections).where(eq(catalogConnections.id, id));
+    if (!row) throw new Error('Missing paired phone');
+    const now = t.services.clock();
+    const before = new Date(now.getTime() - 300000);
+    const status = exampleStatus();
+    fake.raw.status = {
+      status: 200,
+      body: JSON.stringify({ ...status, usb: { state: 'absent' }, phone: { state: 'unreachable' } }),
+    };
+    await checkConnectionHealth(t.services, row, before);
+    fake.raw.status = { status: 503, body: JSON.stringify({ error: 'unavailable' }) };
+    await checkConnectionHealth(t.services, row, now);
+    const points = await readPoints(t.services.db, row.id, ['usb_ready_pct', 'battery_pct'], now);
+    expect(points.get('usb_ready_pct')).toEqual([{ at: before, value: 0 }]);
+    expect(points.get('battery_pct')).toEqual([{ at: before, value: null }]);
   });
 
   it('takes one phone per Whombat', async () => {
