@@ -2,9 +2,8 @@ import { treeCatalogs } from '../tree';
 
 /**
  * Home's dashboards (Home API 2.14; docs/design-handoff/home-dashboards/): the dashboard the person's Home opens on, its
- * pages and sections, managing the dashboards and the edit mode (`bringIn.why` is what the move says of a Home
- * Assistant card it couldn't copy). The home's own names (rooms, devices, section titles, dashboard names) are the
- * person's data and never words of these tables.
+ * pages and sections, managing the dashboards and the edit mode. The home's own names (rooms, devices, section
+ * titles, dashboard names) are the person's data and never words of these tables.
  */
 export const HOME_DASHBOARDS_WORDS = treeCatalogs(
   'homeDashboards',
@@ -147,14 +146,6 @@ export const HOME_DASHBOARDS_WORDS = treeCatalogs(
       full: 'Home keeps {n} dashboards, the most there can be.',
       fullShared: 'Home keeps {n} shared dashboards, the most there can be.',
       fullPersonal: 'You keep {n} dashboards of your own, the most there can be.',
-    },
-    bringIn: {
-      why: {
-        custom_card: 'A card made by someone else for Home Assistant. Home doesn’t know what it shows.',
-        no_home_value: 'Home has no value for this device yet.',
-        unsupported_card: 'Home has no section like this card.',
-        too_many: 'The dashboard reached the most one dashboard in Home can hold.',
-      },
     },
     edit: {
       editing: 'Editing {name}',
@@ -388,15 +379,6 @@ export const HOME_DASHBOARDS_WORDS = treeCatalogs(
       full: 'Thuis bewaart {n} dashboards, meer kan niet.',
       fullShared: 'Thuis bewaart {n} gedeelde dashboards, meer kan niet.',
       fullPersonal: 'Je bewaart {n} eigen dashboards, meer kan niet.',
-    },
-    bringIn: {
-      why: {
-        custom_card:
-          'Een kaart die iemand anders voor Home Assistant maakte. Thuis weet niet wat die laat zien.',
-        no_home_value: 'Thuis heeft nog geen waarde voor dit apparaat.',
-        unsupported_card: 'Thuis heeft geen onderdeel zoals deze kaart.',
-        too_many: 'Het dashboard zit aan het meeste dat één dashboard in Thuis kan bevatten.',
-      },
     },
     edit: {
       editing: '{name} bewerken',

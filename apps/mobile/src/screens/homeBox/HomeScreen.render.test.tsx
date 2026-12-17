@@ -164,8 +164,9 @@ describe('Home on the phone', () => {
     demoHomeBox({ owner: 'Mara' }).reset('paired');
     const { screen, navigation } = await draw('compare');
     const texts = () => screen.texts();
-    expect(texts()).not.toContain(S.shadow.title);
-    expect(texts()).not.toContain(S.shadow.checkTitle);
+    // The shadow week is gone, words and all.
+    expect(texts()).not.toContain('Shadow week');
+    expect(texts()).not.toContain('Before it starts');
     const day = screen
       .buttons()
       .find((b) => b.label.includes('Read the report for') && !b.label.includes(', Today'));

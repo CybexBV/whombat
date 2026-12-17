@@ -2,9 +2,9 @@ import { treeCatalogs } from '../tree';
 
 /**
  * Setting a Home box up from Whombat (docs/decisions/home.md, Home API 1.1): what it reads, its backups and recovery
- * code, Bring in from Home Assistant three ways, an earlier day's Compare report, Set up Compare (which Home Assistant
- * entity each value is checked against) and the shadow week. In the voice of Whombat Home's design reference; the
- * Home place is “Thuis” and the box the “Home-box” in Dutch.
+ * code, Bring in from Home Assistant three ways, an earlier day's Compare report and Set up Compare (which Home
+ * Assistant entity each value is checked against). In the voice of Whombat Home's design reference; the Home place is
+ * “Thuis” and the box the “Home-box” in Dutch.
  */
 export const HOME_SETUP_WORDS = treeCatalogs(
   'homeSetup',
@@ -157,61 +157,6 @@ export const HOME_SETUP_WORDS = treeCatalogs(
       empty: 'No values match.',
       back: 'Compare',
     },
-    shadow: {
-      title: 'Shadow week',
-      lead: 'Seven clean days in a row, no gap longer than {minutes} minutes, and at least {percent} of each day read.',
-      verdict: {
-        passed: 'Passed',
-        running: 'Running',
-        not_started: 'Not started',
-        superseded: 'Not needed now',
-      },
-      passedLine: 'Seven clean days in a row, {from} to {to}.',
-      runningLine: {
-        one: '1 clean day in a row, of {days}.',
-        other: '{count} clean days in a row, of {days}.',
-      },
-      notStartedLine: 'It starts by itself once everything Compare needs is in place.',
-      supersededLine:
-        'Home switches the house already, so this week no longer has to pass. Compare keeps running.',
-      needsMakers: 'It needs readings from {list}.',
-      dayStates: {
-        clean: 'Clean',
-        not_clean: 'Not clean',
-        short: 'Too little read',
-        gap: 'A gap too long',
-        today: 'Today',
-      },
-      coverage: '{percent} read',
-      longestGap: 'longest gap {gap}',
-      noGap: 'no gap',
-      gapSeconds: '{seconds} s',
-      gapMinutes: '{minutes} min',
-      toExplain: { one: '1 to explain', other: '{count} to explain' },
-      checkTitle: 'Before it starts',
-      ready: 'Ready: everything Compare needs is in place.',
-      notReady: 'Not ready yet.',
-      checkAgain: 'Check again',
-      checking: 'Checking…',
-      checkedAt: 'Checked {when}',
-      checkOk: 'In place',
-      checkMissing: 'Missing',
-      checks: {
-        core: 'The Home box itself',
-        drivers: 'What reads each maker',
-        store: 'Where it keeps its readings',
-        home_assistant: 'Home Assistant',
-        makers: 'Readings from each maker',
-        mapping: 'An entity for each value',
-      },
-      missingMakers: 'Nothing yet from {list}',
-      missingValues: {
-        one: '1 value without an entity',
-        other: '{count} values without an entity',
-      },
-      makerReadings: { one: '1 reading · last {when}', other: '{count} readings · last {when}' },
-      makerNone: 'No readings yet',
-    },
   },
   {
     sources: {
@@ -361,61 +306,6 @@ export const HOME_SETUP_WORDS = treeCatalogs(
       more: 'Meer tonen',
       empty: 'Geen waarden gevonden.',
       back: 'Vergelijken',
-    },
-    shadow: {
-      title: 'Schaduwweek',
-      lead: 'Zeven schone dagen op rij, geen gat langer dan {minutes} minuten, en van elke dag minstens {percent} gelezen.',
-      verdict: {
-        passed: 'Geslaagd',
-        running: 'Loopt',
-        not_started: 'Niet begonnen',
-        superseded: 'Niet meer nodig',
-      },
-      passedLine: 'Zeven schone dagen op rij, {from} tot en met {to}.',
-      runningLine: {
-        one: '1 schone dag op rij, van de {days}.',
-        other: '{count} schone dagen op rij, van de {days}.',
-      },
-      notStartedLine: 'Hij begint vanzelf zodra alles klaarstaat wat Vergelijken nodig heeft.',
-      supersededLine:
-        'Home schakelt het huis al, dus deze week hoeft niet meer te slagen. Vergelijken loopt door.',
-      needsMakers: 'Hij heeft metingen nodig van {list}.',
-      dayStates: {
-        clean: 'Schoon',
-        not_clean: 'Niet schoon',
-        short: 'Te weinig gelezen',
-        gap: 'Een te lang gat',
-        today: 'Vandaag',
-      },
-      coverage: '{percent} gelezen',
-      longestGap: 'langste gat {gap}',
-      noGap: 'geen gat',
-      gapSeconds: '{seconds} s',
-      gapMinutes: '{minutes} min',
-      toExplain: { one: '1 te verklaren', other: '{count} te verklaren' },
-      checkTitle: 'Voordat hij begint',
-      ready: 'Klaar: alles wat Vergelijken nodig heeft staat klaar.',
-      notReady: 'Nog niet klaar.',
-      checkAgain: 'Opnieuw controleren',
-      checking: 'Controleren…',
-      checkedAt: 'Gecontroleerd {when}',
-      checkOk: 'In orde',
-      checkMissing: 'Ontbreekt',
-      checks: {
-        core: 'De Home-box zelf',
-        drivers: 'Wat elk merk leest',
-        store: 'Waar hij zijn metingen bewaart',
-        home_assistant: 'Home Assistant',
-        makers: 'Metingen van elk merk',
-        mapping: 'Een entiteit voor elke waarde',
-      },
-      missingMakers: 'Nog niets van {list}',
-      missingValues: {
-        one: '1 waarde zonder entiteit',
-        other: '{count} waarden zonder entiteit',
-      },
-      makerReadings: { one: '1 meting · laatst {when}', other: '{count} metingen · laatst {when}' },
-      makerNone: 'Nog geen metingen',
     },
   },
 );

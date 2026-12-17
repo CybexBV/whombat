@@ -16,8 +16,6 @@ import {
   homeRecoveryReady,
   homeRecoveryView,
   homeSetupSpoken,
-  homeShadowCheckView,
-  homeShadowWeekView,
   homeShellyDraft,
   homeSourcesCheck,
   homeSourcesDraft,
@@ -249,44 +247,6 @@ describe('Compare: an earlier day and its mapping', () => {
     expect(homeMappingBatches(Array.from({ length: 450 }, (_, i) => i)).map((b) => b.length)).toEqual([
       200, 200, 50,
     ]);
-  });
-});
-
-describe('the shadow week', () => {
-  const week = CALL_EXAMPLES['shadow.week'].output as unknown as Parameters<typeof homeShadowWeekView>[0];
-
-  it('while it runs: clean days in a row, and each day’s share read and longest gap', () => {
-    const view = homeShadowWeekView(week, EN);
-    expect(view).toMatchObject({ verdict: 'running', tone: 'warn' });
-    expect(view.line).toMatch(/3 .*7/);
-    expect(view.needs).toContain('10');
-    expect(view.needs).toContain('95 %');
-    expect(view.days.map((d) => d.state)).toEqual(['short', 'clean', 'today']);
-    expect(view.days[1]?.facts).toContain('99.8 %');
-    expect(view.days[1]?.facts).toContain('1 min');
-    expect(view.days[2]?.toExplain).toContain('2');
-    expect(homeShadowWeekView(week, NL).days[1]?.facts).toContain('99,8 %');
-  });
-
-  it('once passed, the seven days it passed on', () => {
-    const passed = homeShadowWeekView(
-      { ...week, verdict: 'passed', passed: { from: '2026-12-10', to: '2026-12-16' }, cleanInARow: 7 },
-      EN,
-    );
-    expect(passed.tone).toBe('ok');
-    expect(passed.line).toMatch(/10 December.*16 December/);
-  });
-
-  it('the check before it says what is missing: makers by name, values by count', () => {
-    const check = CALL_EXAMPLES['shadow.check'].output as unknown as Parameters<
-      typeof homeShadowCheckView
-    >[0];
-    const view = homeShadowCheckView(check, EN);
-    expect(view.ready).toBe(false);
-    expect(view.rows.find((r) => r.check === 'makers')?.missing).toContain('Menerga');
-    const mapping = { ...check, checks: [{ check: 'mapping' as const, ok: false, missing: ['a.b', 'c.d'] }] };
-    expect(homeShadowCheckView(mapping, EN).rows[0]?.missing).toContain('2');
-    expect(view.makers.find((m) => m.maker === 'menerga')?.ok).toBe(false);
   });
 });
 

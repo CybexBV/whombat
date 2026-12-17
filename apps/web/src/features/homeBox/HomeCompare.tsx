@@ -1,7 +1,7 @@
 /**
  * Home's Compare tab (docs/decisions/home.md): the week against Home Assistant, today's differences (or, for a day of
- * the week gone, that day's report, kept in the address as `?day=`), the shadow week, and what counts as the same.
- * Owners mark a difference “Home is right” and open Set up Compare.
+ * the week gone, that day's report, kept in the address as `?day=`), and what counts as the same. Owners mark a
+ * difference “Home is right” and open Set up Compare.
  */
 
 import { Link } from '@tanstack/react-router';
@@ -22,7 +22,6 @@ import { useLocaleWords } from '../../i18n/words';
 import { useHomeApi, useHomeBase } from '../homeBoxApp/context';
 import styles from './HomeSection.module.css';
 import s from './HomeSetup.module.css';
-import { ShadowWeekCard } from './HomeShadow';
 import { HomeLink, Problem, problemText, ShadowLine, useNarrow, type Words } from './homeParts';
 
 /* Compare ------------------------------------------------------------------------------------------------------ */
@@ -182,7 +181,6 @@ export function CompareTab({
           </section>
         </>
       )}
-      <ShadowWeekCard o={o} owner={owner} />
       <section className={styles.card}>
         <div className={styles.ch}>
           <div className={styles.chText}>

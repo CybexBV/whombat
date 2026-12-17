@@ -2,7 +2,7 @@
  * Whombat Home in React (docs/decisions/home.md): query keys, live topic subscription, status, pairing/unpairing
  * (which clears every cached Home read on unpair), read hooks for every Home section view (`overview`, `room`,
  * `devices`, `device`, `history`, `energy`, `compare`, `settings`), and from Home API 1.1 setting the Home box up: what
- * it reads, Compare's mapping, the shadow week, Bring in, and the backups Whombat keeps with the recovery code. Works in
+ * it reads, Compare's mapping, Bring in, and the backups Whombat keeps with the recovery code. Works in
  * React DOM and React Native; the platform brings its `HomeBoxApi` (`homeBoxApi(session, …)`).
  */
 import {
@@ -359,28 +359,6 @@ export function useHomeCompareMap(api: HomeBoxApi | null) {
     mutationFn: (map: HomeCallInput<'compare.map'>['map']) =>
       (api as HomeBoxApi).call('compare.map', { map }),
     onSuccess: () => readAll(qc, 'compare.mapping', 'compare', 'shadow.check', 'device'),
-  });
-}
-
-/** Owners only: the check before the shadow week starts (`shadow.check`); Check again asks it once more. */
-export function useHomeShadowCheck(api: HomeBoxApi | null, enabled = true) {
-  return useQuery({
-    queryKey: homeBoxQueryKey('shadow.check'),
-    queryFn: () => (api as HomeBoxApi).call('shadow.check', {}),
-    enabled: api !== null && enabled,
-    retry: retryReadOnce,
-    staleTime: 15_000,
-  });
-}
-
-/** The shadow week as the final check sees it (`shadow.week`); live `compare` messages make it read again. */
-export function useHomeShadowWeek(api: HomeBoxApi | null, enabled = true) {
-  return useQuery({
-    queryKey: homeBoxQueryKey('shadow.week'),
-    queryFn: () => (api as HomeBoxApi).call('shadow.week', {}),
-    enabled: api !== null && enabled,
-    retry: retryReadOnce,
-    staleTime: 60_000,
   });
 }
 

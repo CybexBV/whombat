@@ -1,8 +1,7 @@
 /**
  * Setting a Home box up from Whombat (docs/decisions/home.md; Home API 1.1) as both apps draw it: what it reads and the
  * form that changes it, the backups Whombat keeps and the recovery code, Bring in's three sources and its preview, an
- * earlier day's Compare report, Set up Compare (which Home Assistant entity each value is checked against) and the
- * shadow week. Pure: the web and the phone show the same words, and the rules (an address on the home network, a pace
+ * earlier day's Compare report and Set up Compare (which Home Assistant entity each value is checked against). Pure: the web and the phone show the same words, and the rules (an address on the home network, a pace
  * no faster than a device's floor, a recovery code's groups) are tested once. The contract's own schemas decide what
  * is valid, so the apps never send what the Home box would refuse.
  */
@@ -18,29 +17,24 @@ import {
   type HomeBoxSettings,
   HomeNetworkAddress,
   type HomeSources,
-  type Maker,
   type Mapping,
   type PairedBox,
   READ_EVERY_FLOOR,
   RECOVERY_CODE_ALPHABET,
   RecoveryCode,
   SHELLYS_MAX,
-  type ShadowCheck,
-  type ShadowWeek,
   type ShellyGeneration,
   SourceSettings,
 } from '@whombat/home-api';
 import type { z } from 'zod';
 import { clientTree } from '../i18n/catalog';
 import { HOME_SETUP_WORDS } from '../i18n/messages/homeSetup';
-import { formatHomeBytes, formatHomeMaker, formatHomeNumber } from './format';
+import { formatHomeBytes, formatHomeMaker } from './format';
 import {
   formatHomeCount,
-  formatHomePercent,
   type HomeDifferenceView,
   type HomeViewOptions,
   homeDifferenceView,
-  homeList,
   homeMoment,
   homeSince,
 } from './views';
@@ -59,24 +53,6 @@ function longDay(day: string, o: HomeViewOptions): string {
     weekday: 'long',
     day: 'numeric',
     month: 'long',
-    timeZone: 'UTC',
-  }).format(new Date(`${day}T12:00:00Z`));
-}
-
-/** `9 December`. */
-function shortDate(day: string, o: HomeViewOptions): string {
-  return new Intl.DateTimeFormat(formatLocaleOf(o.locale), {
-    day: 'numeric',
-    month: 'long',
-    timeZone: 'UTC',
-  }).format(new Date(`${day}T12:00:00Z`));
-}
-
-/** `Wed 9`. */
-function weekDay(day: string, o: HomeViewOptions): string {
-  return new Intl.DateTimeFormat(formatLocaleOf(o.locale), {
-    weekday: 'short',
-    day: 'numeric',
     timeZone: 'UTC',
   }).format(new Date(`${day}T12:00:00Z`));
 }
@@ -504,119 +480,6 @@ export function homeMappingCounts(
     total: formatHomeCount(mapping.total, o.locale),
     unmapped: formatHomeCount(mapping.unmapped, o.locale),
   });
-}
-
-/* The shadow week ------------------------------------------------------------------------------------------------ */
-
-/** `70 s`, `12 min`, or `no gap`. */
-function homeGapText(seconds: number, o: HomeViewOptions = {}): string {
-  const w = words(o).shadow;
-  if (seconds <= 0) return w.noGap;
-  if (seconds < 60) return fill(w.gapSeconds, { seconds });
-  return fill(w.gapMinutes, { minutes: Math.round(seconds / 60) });
-}
-
-/** `99.8 %`: a share of a day, one decimal below a hundred. */
-function coverageText(percent: number, o: HomeViewOptions): string {
-  return percent >= 100 ? formatHomePercent(100, o.locale) : `${formatHomeNumber(percent, 1, o.locale)} %`;
-}
-
-export interface HomeShadowCheckView {
-  ready: boolean;
-  title: string;
-  checkedAt: string;
-  rows: { check: string; label: string; ok: boolean; missing: string | null }[];
-  makers: { maker: Maker; name: string; ok: boolean; text: string }[];
-}
-
-export function homeShadowCheckView(check: ShadowCheck, o: HomeViewOptions = {}): HomeShadowCheckView {
-  const w = words(o).shadow;
-  const makerName = (m: string) =>
-    (HOME_SOURCE_MAKERS as readonly string[]).includes(m) ? words(o).sources.makers[m as HomeSourceMaker] : m;
-  return {
-    ready: check.ready,
-    title: check.ready ? w.ready : w.notReady,
-    checkedAt: fill(w.checkedAt, { when: homeSince(check.at, o) }),
-    rows: check.checks.map((c) => ({
-      check: c.check,
-      label: w.checks[c.check],
-      ok: c.ok,
-      missing:
-        c.ok || c.missing.length === 0
-          ? null
-          : c.check === 'makers'
-            ? fill(w.missingMakers, { list: homeList(c.missing.map(makerName), o.locale) })
-            : c.check === 'mapping'
-              ? w.missingValues(c.missing.length)
-              : homeList(c.missing, o.locale),
-    })),
-    makers: check.makers.map((m) => ({
-      maker: m.maker,
-      name: makerName(m.maker),
-      ok: m.ok,
-      text: m.lastAt ? w.makerReadings(m.readings, { when: homeSince(m.lastAt, o) }) : w.makerNone,
-    })),
-  };
-}
-
-export interface HomeShadowDayView {
-  day: string;
-  /** `Wed 9`. */
-  label: string;
-  state: ShadowWeek['days'][number]['state'];
-  stateText: string;
-  tone: 'ok' | 'warn' | 'mute';
-  /** `99.8 % read · longest gap 1 min`. */
-  facts: string;
-  toExplain: string | null;
-}
-
-export interface HomeShadowWeekView {
-  verdict: ShadowWeek['verdict'];
-  verdictText: string;
-  tone: 'ok' | 'warn' | 'mute';
-  /** `3 clean days in a row, of 7.`, the passing window, or how it starts. */
-  line: string;
-  /** What it needs: seven clean days, the longest gap, the share of each day. */
-  needs: string;
-  needsMakers: string | null;
-  days: HomeShadowDayView[];
-}
-
-export function homeShadowWeekView(week: ShadowWeek, o: HomeViewOptions = {}): HomeShadowWeekView {
-  const w = words(o).shadow;
-  const makers = week.needs.makers.map((m) => words(o).sources.makers[m]);
-  const line =
-    week.verdict === 'passed' && week.passed
-      ? fill(w.passedLine, { from: shortDate(week.passed.from, o), to: shortDate(week.passed.to, o) })
-      : week.verdict === 'running'
-        ? w.runningLine(week.cleanInARow, { days: week.needs.days })
-        : week.verdict === 'superseded'
-          ? w.supersededLine
-          : w.notStartedLine;
-  return {
-    verdict: week.verdict,
-    verdictText: w.verdict[week.verdict],
-    tone: week.verdict === 'passed' ? 'ok' : week.verdict === 'running' ? 'warn' : 'mute',
-    line,
-    needs: fill(w.lead, {
-      minutes: Math.round(week.needs.maxGapSeconds / 60),
-      percent: formatHomePercent(week.needs.minCoverage, o.locale),
-    }),
-    needsMakers: makers.length ? fill(w.needsMakers, { list: homeList(makers, o.locale) }) : null,
-    days: week.days.map((d) => ({
-      day: d.day,
-      label: weekDay(d.day, o),
-      state: d.state,
-      stateText: w.dayStates[d.state],
-      tone: d.state === 'clean' ? 'ok' : d.state === 'today' ? 'mute' : 'warn',
-      facts: [
-        fill(w.coverage, { percent: coverageText(d.coverage, o) }),
-        d.longestGap > 0 ? fill(w.longestGap, { gap: homeGapText(d.longestGap, o) }) : w.noGap,
-      ].join(' · '),
-      toExplain: d.toExplain > 0 ? w.toExplain(d.toExplain) : null,
-    })),
-  };
 }
 
 /** The setup words, for labels the views don't carry (field names, buttons). */
