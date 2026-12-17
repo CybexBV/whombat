@@ -1,1 +1,0 @@
-- Link Gateway’s USB check can read the Pixel’s status even when Android repeats a reply after the version check.

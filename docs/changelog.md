@@ -5,6 +5,7 @@ them once they have been tried on Beta.
 
 ## 17 December 2026
 
+- Link Gateway’s USB check can read the Pixel’s status even when Android repeats a reply after the version check.
 - Pair Link Gateway without typing a code. Tap Pair over USB on your Pixel, then connect it in Whombat
   within two minutes. This needs Link Gateway 0.21.0 or later.
 - Want to start fresh with Home Assistant? The owner can now review and clear the whole import in the Home
