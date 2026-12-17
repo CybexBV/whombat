@@ -36,6 +36,9 @@
  * Refusals are answers of the calls, so 2.31 adds no error code. Below 2.31 the calls are `unknown_call`, an app reads
  * the workshop's sources without camera rows (`withoutCameraSources`), and the Home box answers such an app's change to
  * a camera row `not_found`, as for a source it never listed (`eventSourceShownAt`).
+ *
+ * From 2.39 a person's row may also list the live-view qualities their stream grant opens now (`liveView`), and the
+ * Home box sends live view itself as JPEG frames in its answers (`camera-live.ts`).
  */
 import { z } from 'zod';
 import { base64Bytes, base64Data } from '../base64.js';
@@ -77,6 +80,14 @@ export type CameraSnapshotQuality = z.infer<typeof CameraSnapshotQuality>;
 export const CAMERA_STREAM_QUALITIES = ['low', 'medium', 'high'] as const;
 export const CameraStreamQuality = z.enum(CAMERA_STREAM_QUALITIES);
 export type CameraStreamQuality = z.infer<typeof CameraStreamQuality>;
+/**
+ * From 2.39, the qualities of live view: JPEG frames the Home box itself sends in its answers (`camera-live.ts`), each
+ * with a size limit of its own (`CAMERA_LIVE_FRAME_MAX_BYTES`). A quality of its own, never a stream's or a snapshot's:
+ * a camera may give an RTSPS stream or a snapshot and no live frames.
+ */
+export const CAMERA_LIVE_QUALITIES = ['low', 'medium'] as const;
+export const CameraLiveQuality = z.enum(CAMERA_LIVE_QUALITIES);
+export type CameraLiveQuality = z.infer<typeof CameraLiveQuality>;
 
 /** The most cameras a Home box lists (8 sources of 32), and the most one page of `cameras` holds. */
 export const CAMERAS_MAX = 256;
@@ -107,7 +118,7 @@ const time = (at: string) => Date.parse(at);
 /**
  * One camera: names and event state, and for a person the media their own grants open now (`media`) with the
  * qualities to ask for. A quality is listed only for media the asker may have, so a row without media holds nothing
- * to fetch a picture with.
+ * to fetch a picture with. From 2.39 a person's row may add live view's qualities (`liveView`), with a stream grant.
  */
 export const CameraRow = z
   .strictObject({
@@ -128,12 +139,27 @@ export const CameraRow = z
       .max(CAMERA_SNAPSHOT_QUALITIES.length)
       .refine(unique, 'each once'),
     stream: z.array(CameraStreamQuality).max(CAMERA_STREAM_QUALITIES.length).refine(unique, 'each once'),
+    /**
+     * From 2.39: the live-view qualities the person's stream grant opens now, on the home network, as the camera's
+     * source says it gives live frames (`cameras.live`); absent when there are none. Never read from `stream` or
+     * `snapshot`: an app offers live view only by this list. An asker below 2.39 never hears it (`withoutCameraLive`).
+     */
+    liveView: z
+      .array(CameraLiveQuality)
+      .min(1)
+      .max(CAMERA_LIVE_QUALITIES.length)
+      .refine(unique, 'each once')
+      .optional(),
   })
   .refine(
     (c) => c.media.includes('snapshot') === c.snapshot.length > 0,
     'snapshot qualities only with a grant',
   )
-  .refine((c) => c.media.includes('stream') === c.stream.length > 0, 'stream qualities only with a grant');
+  .refine((c) => c.media.includes('stream') === c.stream.length > 0, 'stream qualities only with a grant')
+  .refine(
+    (c) => c.liveView === undefined || c.media.includes('stream'),
+    'live view only with a stream grant',
+  );
 export type CameraRow = z.infer<typeof CameraRow>;
 
 export const CamerasInput = z.strictObject({ after: Cursor.optional() });
@@ -150,8 +176,8 @@ export type CamerasOutput = z.infer<typeof CamerasOutput>;
 
 /**
  * `cameras` as `asker` may hear it. A person hears the Home box's answer for them. A linked Whombat's screen hears each
- * row copied field by field without media or qualities, so nothing a later minor adds to a row reaches a shared
- * screen, and an assistant hears nothing.
+ * row copied field by field without media, qualities or live view, so nothing a later minor adds to a row reaches a
+ * shared screen, and an assistant hears nothing.
  */
 export function camerasAnswerFor(asker: HomeAsker, output: CamerasOutput): CamerasOutput {
   if (asker.who === 'person') return output;

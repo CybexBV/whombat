@@ -175,7 +175,11 @@ export const CAMERA_CALL_EXAMPLES = {
     output: { status: 'revoked', revision: 9 },
   },
 } as const satisfies {
-  [N in Extract<HomeCallName, `cameras${string}`>]: { input: unknown; output: unknown };
+  // Live view's example is with the rest of 2.39 (`camera-live-examples.ts`).
+  [N in Exclude<Extract<HomeCallName, `cameras${string}`>, 'cameras.live'>]: {
+    input: unknown;
+    output: unknown;
+  };
 };
 
 /** Inputs the Home box refuses before anything else (`invalid_input`). */
