@@ -1388,7 +1388,7 @@ export function homeBoxSettingsRows(
   const reads = settings.reads.flatMap((r) => {
     switch (r.maker) {
       case 'knx':
-        return [switching ? w.readsKnxSwitching : w.readsKnx];
+        return [w.readsKnx];
       case 'shelly':
         return [w.readsShelly(r.devices)];
       case 'victron':

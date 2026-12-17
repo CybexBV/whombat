@@ -142,12 +142,11 @@ export function homeSourcesView(sources: HomeSources, o: HomeViewOptions = {}): 
         : maker === 'shelly'
           ? null
           : (s[maker as HomeModbusMaker].address ?? null);
+    // KNX and Shelly report by themselves; the others are read at their pace.
     const pace =
-      maker === 'knx'
-        ? w.listens
-        : maker === 'shelly'
-          ? null
-          : fill(w.every, { seconds: s[maker as HomeModbusMaker].every });
+      maker === 'knx' || maker === 'shelly'
+        ? null
+        : fill(w.every, { seconds: s[maker as HomeModbusMaker].every });
     return {
       maker,
       brand: known?.brand ?? defaultBrandForMaker(maker),
