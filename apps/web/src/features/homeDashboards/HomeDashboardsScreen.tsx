@@ -1,8 +1,8 @@
 /**
  * The dashboards' own addresses under a Home box: Manage dashboards (`dashboards`), one dashboard (`dashboards/<id>`,
  * its page in `?page=`) and its editor (`dashboards/<id>/edit`). A Home box below Home API 2.14 has none of them, so
- * they go back to Home's start. The page that copied a Home Assistant dashboard is gone (HOM-287): an old link to it
- * (`bringIn`) opens Manage dashboards.
+ * they go back to Home's start. The page that copied a Home Assistant dashboard is gone (HOM-287): the router sends an
+ * old link to it (`dashboards/bring-in`) to Manage dashboards.
  */
 import { Navigate, useSearch } from '@tanstack/react-router';
 import type { HomeViewOptions } from '@whombat/client/home-box';
@@ -15,8 +15,6 @@ import { HomeDashboardsManage } from './HomeDashboardsManage';
 
 export type HomeDashboardsView =
   | { kind: 'manage' }
-  /** The old copy page's address: it opens Manage dashboards. */
-  | { kind: 'bringIn' }
   | { kind: 'dashboard'; id: string }
   | { kind: 'edit'; id: string };
 
@@ -48,8 +46,6 @@ function DashboardsView({
   switch (view.kind) {
     case 'manage':
       return <HomeDashboardsManage here={here} o={o} />;
-    case 'bringIn':
-      return <Navigate to={`${here.base}/dashboards` as never} replace />;
     case 'edit':
       return <HomeDashboardEdit key={view.id} here={here} id={view.id} pageKey={pageKey} o={o} />;
     case 'dashboard':

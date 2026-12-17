@@ -236,8 +236,6 @@ function Paired({
     );
   else if (view.kind === 'device')
     page = <DevicePageView device={view.device} box={box} o={o} w={w} banner={banner} />;
-  // Bring in is a step of Migrate from Home Assistant (`/migrate`).
-  else if (view.kind === 'bringIn') page = <ToStart />;
   else if (view.kind === 'discover') page = <DiscoveryPage owner={owner} o={o} w={w} banner={banner} />;
   else if (view.kind === 'compareSetup')
     page = <CompareSetupPage owner={owner} o={o} w={w} banner={banner} />;

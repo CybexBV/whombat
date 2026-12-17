@@ -17,12 +17,10 @@ import { HOME_DASHBOARDS_FIXTURE_KEY } from '../../app/homeBoxAppFixtures';
 import { Providers } from '../../app/providers';
 import { type AppServices, createAppServices } from '../../app/services';
 import { HomeBoxProvider, useHomeBoxEntries, useHomeBoxHere, useHomeHub } from '../homeBoxApp/context';
-import { DashBarShownContext } from '../homeBoxApp/dashBar';
 import { type DashCtx, DashSections } from './dashboardSections';
 import { HomeDashboardPage, HomeDashboardStart } from './HomeDashboard';
 import { HomeDashboardEdit } from './HomeDashboardEdit';
 import { HomeDashboardsManage } from './HomeDashboardsManage';
-import { HomeDashboardsScreen } from './HomeDashboardsScreen';
 
 const W = homeDashboardWords('en');
 const O = { locale: 'en', timeZone: 'Europe/Amsterdam' };
@@ -150,7 +148,7 @@ describe('the start', () => {
 });
 
 describe('a dashboard’s pages', () => {
-  it('opens a pushed page with its own answer and Back, and floats no bar over a phone', async () => {
+  it('opens a pushed page with its own answer and Back', async () => {
     // jsdom lays nothing out: every element is 0 wide, as narrow as a phone.
     vi.stubGlobal(
       'ResizeObserver',
@@ -159,17 +157,12 @@ describe('a dashboard’s pages', () => {
         disconnect() {}
       },
     );
-    const shown: boolean[] = [];
     const view = renderIn(
       services('owner', 'family'),
       <InHomeBox>
-        <DashBarShownContext.Provider value={(b) => shown.push(b)}>
-          <Here>
-            {(here) => (
-              <HomeDashboardPage here={here} id={FAKE_DASHBOARD_IDS.family} pageKey="kitchen" o={O} />
-            )}
-          </Here>
-        </DashBarShownContext.Provider>
+        <Here>
+          {(here) => <HomeDashboardPage here={here} id={FAKE_DASHBOARD_IDS.family} pageKey="kitchen" o={O} />}
+        </Here>
       </InHomeBox>,
     );
     const dash = await found(`[data-dash="${FAKE_DASHBOARD_IDS.family}"]`);
@@ -180,8 +173,6 @@ describe('a dashboard’s pages', () => {
     expect(dash.querySelector('h1')?.textContent).toBe('Kitchen');
     expect(dash.textContent).toContain('Home');
     expect(dash.querySelector('[data-dash-tab]')).toBeNull();
-    // The household's tabs stay: no bar floats at the bottom of a phone.
-    expect(shown).not.toContain(true);
     view.unmount();
   });
 });
@@ -302,21 +293,6 @@ describe('Manage dashboards', () => {
     expect(family.textContent).not.toContain(W.manage.yourStart);
     // A Home Assistant dashboard isn't copied here any more (HOM-287), not even by the owner.
     expect(document.querySelector('[data-dash-bring-in]')).toBeNull();
-  });
-});
-
-describe('the old Bring in address', () => {
-  it('opens Manage dashboards: the page that copied a Home Assistant dashboard is gone', async () => {
-    const view = renderIn(
-      services('owner', 'family'),
-      <InHomeBox>
-        <Here>{() => <HomeDashboardsScreen view={{ kind: 'bringIn' }} />}</Here>
-      </InHomeBox>,
-    );
-    await waitFor(() => expect(view.router.state.location.pathname).toMatch(/\/dashboards$/), {
-      timeout: 5_000,
-    });
-    expect(document.querySelector('[role="radio"]')).toBeNull();
   });
 });
 

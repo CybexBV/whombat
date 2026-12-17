@@ -60,7 +60,6 @@ import {
   useHomeBoxHere,
   useHomeHub,
 } from './context';
-import { DashBarShownContext } from './dashBar';
 import { HomeBoxMeMenu } from './HomeBoxMeMenu';
 import styles from './HomeBoxShell.module.css';
 import { HomeMoveAiDoneHere } from './HomeMoveAiDone';
@@ -106,8 +105,6 @@ export function HomeBoxShell() {
   );
   const household = useHouseholdFrame(connection, hydratedApi.box === box ? hydratedApi.api : null);
   const base = homeBoxPath(box);
-  // A dashboard's floating bar of pages takes the bottom of a phone's screen from the household's tabs.
-  const [dashBar, setDashBar] = useState(false);
 
   if (handOver) return null;
   // The wall screen fills the tablet: the Home box's session and page, without the menu around them.
@@ -149,9 +146,7 @@ export function HomeBoxShell() {
           client={client}
           onHydrated={handleHydrated}
         >
-          <DashBarShownContext.Provider value={setDashBar}>
-            <HomeBoxPage key={entry.box} entry={entry} hub={hub} w={w} />
-          </DashBarShownContext.Provider>
+          <HomeBoxPage key={entry.box} entry={entry} hub={hub} w={w} />
           <HomeNotifyHere />
           <HomeNameKept />
           <HomeMoveAiDoneHere />
@@ -159,7 +154,7 @@ export function HomeBoxShell() {
       ) : (
         <Notice tone="bad" line={w.session.notFound} />
       )}
-      {household && !dashBar ? <HouseholdTabs base={base} pathname={pathname} /> : null}
+      {household ? <HouseholdTabs base={base} pathname={pathname} /> : null}
     </ShellLayout>
   );
 }
