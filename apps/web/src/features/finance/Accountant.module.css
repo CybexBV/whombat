@@ -1,0 +1,402 @@
+/* The accountant's documents: the list per year, a finding's row, one file's page and a ZIP's review. Tokens only. */
+
+.head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.notes {
+  display: grid;
+  gap: 8px;
+}
+
+.noteRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+}
+
+.noteRow > span {
+  flex: 1;
+  min-width: 0;
+}
+
+.where {
+  display: block;
+  margin-top: 2px;
+  color: var(--mut);
+  font-size: 13px;
+}
+
+/* A finding: what it is, why, its figures, and its one press. */
+.finding {
+  align-items: flex-start;
+}
+
+.finding > i {
+  margin-top: 7px;
+}
+
+.figures {
+  display: block;
+  margin-top: 3px;
+  color: var(--ink2);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.showDoc {
+  margin-top: 4px;
+}
+
+.findingActs {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  max-width: 46%;
+}
+
+.toCheck {
+  margin-left: 6px;
+  vertical-align: 1px;
+}
+
+.details {
+  padding: 0 20px 14px 40px;
+}
+
+.details table {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-panel);
+}
+
+.away {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 11px 20px;
+  border-top: 1px solid var(--line);
+  color: var(--mut);
+  font-size: 13.5px;
+}
+
+/* The documents of a year: a filing per row, its other files below it when opened. */
+.groupRow {
+  align-items: center;
+}
+
+.open {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.open:focus-visible,
+.toggle:focus-visible,
+.fileRow:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
+.toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 32px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--radius-button-small);
+  background: none;
+  color: var(--mut);
+  font: 400 13px var(--font-sans);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.toggle svg {
+  transition: transform 0.15s ease;
+}
+
+.toggle[aria-expanded="true"] svg {
+  transform: rotate(90deg);
+}
+
+.files {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.fileRow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 20px 8px 66px;
+  border: 0;
+  border-top: 1px solid var(--line);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.flat {
+  padding-left: 20px;
+}
+
+.heldList {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.fileRow:hover {
+  background: var(--sel);
+  color: var(--ink);
+}
+
+.fileText {
+  flex: 1;
+  min-width: 0;
+}
+
+.fileText b {
+  display: block;
+  overflow: hidden;
+  font-size: 14px;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fileText small {
+  display: block;
+  color: var(--mut);
+  font-size: 12.5px;
+}
+
+.struck b {
+  color: var(--mut);
+}
+
+.chips {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+/* One file's page. */
+.problemChips {
+  justify-content: flex-start;
+  margin: 10px 0 0;
+}
+
+.titleRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.titleRow h1 {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.meta {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+
+.meta th,
+.meta td {
+  padding: 9px 20px;
+  border-top: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+}
+
+.meta th {
+  width: 36%;
+  padding-right: 8px;
+  color: var(--mut);
+  font-weight: 400;
+}
+
+.meta td {
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.meta tr:first-child > * {
+  border-top: 0;
+}
+
+.meta small {
+  display: block;
+  color: var(--mut);
+  font-size: 12.5px;
+  font-weight: 400;
+}
+
+.explain {
+  margin: 0;
+  padding: 0 20px 16px;
+  color: var(--ink2);
+  font-size: 14px;
+  line-height: 1.55;
+}
+
+.evidence {
+  color: var(--mut);
+  font: 400 12px var(--font-mono);
+  overflow-wrap: anywhere;
+}
+
+.quote {
+  display: block;
+  color: var(--ink2);
+  font-size: 13px;
+}
+
+.quote small {
+  display: block;
+  color: var(--mut);
+  font-size: 12px;
+}
+
+.factValue {
+  white-space: nowrap;
+}
+
+/* A ZIP's review. */
+.counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  margin: 0;
+  color: var(--ink2);
+  font-size: 14px;
+}
+
+.counts b {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.folderHead {
+  flex-wrap: wrap;
+  align-items: flex-start;
+}
+
+.folderHead h3 {
+  overflow-wrap: anywhere;
+}
+
+.folderPick {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-left: auto;
+}
+
+.check {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  color: var(--ink2);
+  font-size: 13.5px;
+  cursor: pointer;
+}
+
+.check input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--btn);
+}
+
+.check input:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
+.folderNote {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  padding: 0 20px 14px;
+  color: var(--ink2);
+  font-size: 13.5px;
+}
+
+.left td {
+  color: var(--mut);
+}
+
+.pathCell {
+  overflow-wrap: anywhere;
+}
+
+.pathCell small {
+  display: block;
+  color: var(--mut);
+  font-size: 12px;
+}
+
+.periodForm {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+@media (max-width: 720px) {
+  .findingActs {
+    max-width: none;
+  }
+
+  .finding {
+    flex-wrap: wrap;
+  }
+
+  .fileRow {
+    padding-left: 20px;
+  }
+
+  .details {
+    padding-left: 20px;
+  }
+
+  .periodForm {
+    grid-template-columns: 1fr;
+  }
+}

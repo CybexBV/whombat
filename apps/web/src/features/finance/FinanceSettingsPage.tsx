@@ -5,7 +5,7 @@
  * Only the owner sees it; the settings list shows it only to them.
  */
 import { Link, useSearch } from '@tanstack/react-router';
-import { financeRefusal } from '@whombat/client/finance';
+import { financeAccountantOn, financeRefusal } from '@whombat/client/finance';
 import {
   useFinanceAdministrations,
   useFinanceBankAccounts,
@@ -31,6 +31,7 @@ import {
   Check,
   ChevronDown,
   ChevronRight,
+  FileText,
   FileUp,
   Landmark,
   Mail,
@@ -285,6 +286,8 @@ function ForYourAccountant({
 function AccountantImports({ admins, fmt }: { admins: FinanceAdministration[]; fmt: FinanceFormat }) {
   const { t } = fmt;
   const firstAdmin = admins[0]?.id;
+  // The accountant's own documents (their returns, annual accounts or a portal's ZIP) live under Reports.
+  const documentsOn = financeAccountantOn(useSessionProtocol()) && !!firstAdmin;
   const links: readonly { kind: 'xaf' | 'opening_csv' | 'reference_vat_csv' | 'payroll_csv'; key: string }[] =
     [
       { kind: 'xaf', key: 'fin.set.accountant.importXaf' },
@@ -315,6 +318,23 @@ function AccountantImports({ admins, fmt }: { admins: FinanceAdministration[]; f
             <Chevron />
           </TabLink>
         ))}
+        {documentsOn ? (
+          <TabLink
+            tab="reports"
+            search={{ admin: firstAdmin, report: 'from_accountant' }}
+            className={cx(fin.row, fin.rowLink, fin.click)}
+            data-settings-accountant-documents=""
+          >
+            <span className={fin.ic}>
+              <Icon icon={FileText} size={17} />
+            </span>
+            <span className={fin.tx}>
+              <b>{t('fin.set.accountant.documents')}</b>
+              <small>{t('fin.set.accountant.documentsLine')}</small>
+            </span>
+            <Chevron />
+          </TabLink>
+        ) : null}
       </section>
     </div>
   );
