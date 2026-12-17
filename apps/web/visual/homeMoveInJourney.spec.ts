@@ -45,4 +45,10 @@ test('a readiness link during Rooms opens the handover plan directly', async ({ 
   await openApp(page, { path: `${MOVE}?status=true`, theme: 'light' });
   await page.locator('[data-home-move-in-blocker="routines_in_home_assistant"] button').click();
   await expect(page.locator('[data-home-migrate-screen="take_over"]')).toBeVisible();
+  await page.goBack();
+  await page.locator('[data-home-move-in-back]').click();
+  await expect(page.locator('[data-home-migrate-step="rooms"]')).toBeVisible();
+  await expect(page.locator('[data-home-move-in-entry-starts]')).toBeVisible();
+  await page.locator('[data-home-move-in-entry-open]').click();
+  await expect(page.locator('[data-home-move-in-summary]')).toBeVisible();
 });

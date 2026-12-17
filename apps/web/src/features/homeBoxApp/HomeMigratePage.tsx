@@ -171,12 +171,6 @@ function Migrate({ here }: { here: HomeBoxHere }) {
   const migration = useHomeMigration(here.app, can && spoken);
   // Sort it out, Home's AI answering the move's questions, is step 3 of 5 for owners and admins from Home API 2.14.
   const sort = can && spoken && homeMoveAiShown(here.version, here.role);
-  // Take over chosen on step 4, now in Shadow, or on Home's card: its steps show before control is Home's.
-  const [takeOver, setTakeOver] = useState(search.take === true);
-  // A readiness action changes the query on this already mounted route.
-  useEffect(() => {
-    if (search.take) setTakeOver(true);
-  }, [search.take]);
   const later = () => void navigate({ to: here.base as never });
   const ctx: Ctx = { here, home, o, w, later, sort };
   const picked = () =>
@@ -188,6 +182,8 @@ function Migrate({ here }: { here: HomeBoxHere }) {
   const moveIn = spoken && homeMoveInSpoken(here.version);
   const go = (next: MigrateSearch, replace = false) =>
     void navigate({ to: `${here.base}/migrate` as never, search: next as never, replace });
+  // The URL owns a preview. Back closes it without changing the box's actual takeover state.
+  const previewTakeOver = () => go({ take: true });
   const toStarts = () => go({ starts: true }, true);
   // After the start screens: Home's AI next when it is a step here (with Home Assistant's dashboards alone ticked to
   // improve them), else Rooms and devices.
@@ -240,7 +236,7 @@ function Migrate({ here }: { here: HomeBoxHere }) {
       </Frame>
     );
   const showTakeOver =
-    screen === 'take_over' || (takeOver && homeMigrateCanPreviewTakeOver(screen, data.takeOver, moveIn));
+    screen === 'take_over' || (search.take && homeMigrateCanPreviewTakeOver(screen, data.takeOver, moveIn));
   // Change in Settings: another Home Assistant, then back to where the move stands; never while Home runs part of
   // the home, since Hand back must reach the Home Assistant it took over from.
   if (search.pick && screen !== 'home_assistant' && homeMigrateMayChangeHa(data))
@@ -265,13 +261,13 @@ function Migrate({ here }: { here: HomeBoxHere }) {
   return (
     <Frame>
       {showTakeOver ? (
-        <TakeOverScreen ctx={ctx} m={data} onHandedBack={() => setTakeOver(false)} />
+        <TakeOverScreen ctx={ctx} m={data} onHandedBack={picked} />
       ) : screen === 'shadow' ? (
         // From 2.22 Shadow only pauses control: no score, no week, nothing to wait for.
         moveIn ? (
-          <MoveInShadowScreen ctx={ctx} m={data} onTakeOver={() => setTakeOver(true)} onSort={toSort} />
+          <MoveInShadowScreen ctx={ctx} m={data} onTakeOver={previewTakeOver} onSort={toSort} />
         ) : (
-          <ShadowScreen ctx={ctx} m={data} onTakeOver={() => setTakeOver(true)} onSort={toSort} />
+          <ShadowScreen ctx={ctx} m={data} onTakeOver={previewTakeOver} onSort={toSort} />
         )
       ) : (
         <Wizard
@@ -279,13 +275,15 @@ function Migrate({ here }: { here: HomeBoxHere }) {
           m={data}
           step={screen}
           onSort={toSort}
-          onTakeOver={() => setTakeOver(true)}
+          onTakeOver={previewTakeOver}
           onBrought={moveIn ? toStarts : null}
           moveIn={moveIn}
         />
       )}
       {/* Below the screen, so the move's own pages keep their place; only once the home is brought in. */}
-      {moveIn && data.takeOver && (showTakeOver || screen === 'shadow' || screen === 'choose') ? (
+      {moveIn &&
+      data.takeOver &&
+      (showTakeOver || screen === 'shadow' || screen === 'choose' || screen === 'rooms') ? (
         <div className={m.body}>
           <MoveInEntry
             ctx={ctx}
