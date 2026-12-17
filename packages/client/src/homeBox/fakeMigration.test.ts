@@ -155,6 +155,23 @@ describe('the made-up move from Home Assistant', () => {
     expect(done.takeOver?.energy.state).toBe('taken');
   });
 
+  it('has the ledger read Home Assistant when Bring in did, and dates nothing in it after now', async () => {
+    // Two days of the examples after a Bring in a week ago, and squeezed into the minutes since a Bring in just now.
+    for (const scenario of ['taking_over', 'choose'] as const) {
+      const w = world({ scenario });
+      const out = await w.read('migration.ledger', { action: 'summary' });
+      if (out.status !== 'summary') throw new Error(out.status);
+      const { homeAssistant, score, earlier } = out.summary;
+      expect(homeAssistant?.read, scenario).toBe(w.move.snapshot().broughtIn);
+      const [read, first, second] = [
+        homeAssistant?.read,
+        earlier?.baseline.frozen,
+        score?.baseline.frozen,
+      ].map((t) => Date.parse(t ?? '')) as [number, number, number];
+      expect(read <= first && first <= second && second <= NOW.getTime(), scenario).toBe(true);
+    }
+  });
+
   it('groups rooms one automation runs together, and names the quiet rooms', async () => {
     const m = await world({ scenario: 'choose' }).read('migration');
     const kitchen = m.takeOver?.rooms.groups.find((g) => g.group === 'kitchen');

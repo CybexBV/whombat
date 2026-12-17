@@ -34,3 +34,5 @@
   controls open to them. Anyone can stop all watering. Reviewing a charging request never sends money.
 - Owners and admins can make flows and reusable scripts on Automations. Try a flow without sending
   commands, review its effects and save it switched off. You can undo a save for 30 minutes.
+- In the flow editor, long choices wrap so you can read the full name with larger text.
+  On the move page, “Refresh list” checks the automations already on your Home box.

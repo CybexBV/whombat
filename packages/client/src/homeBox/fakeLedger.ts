@@ -156,8 +156,9 @@ function randomId() {
   return Array.from({ length: 16 }, () => alphabet[Math.floor(Math.random() * 32)]).join('');
 }
 
-export function createDemoLedger(now: () => string, imported: boolean, owner: string) {
-  let revision: number = imported ? LEDGER_SUMMARY.revision : 1;
+/** `broughtIn` is when the box's Bring in read Home Assistant, or null before it. */
+export function createDemoLedger(now: () => string, broughtIn: string | null, owner: string) {
+  let revision: number = broughtIn ? LEDGER_SUMMARY.revision : 1;
   let baseline: LedgerScore['baseline'] | null = null;
   let earlier: LedgerScore | null = null;
   let homeAssistant: LedgerSummary['homeAssistant'] = null;
@@ -173,11 +174,16 @@ export function createDemoLedger(now: () => string, imported: boolean, owner: st
     }
   }
 
-  function seed() {
-    // Shift the examples together, preserving which tasks were chosen at each freeze.
+  function seed(broughtIn: string) {
+    // Lay the examples' days from Bring in to the check between this box's own Bring in and now, preserving which tasks
+    // were chosen at each freeze: Home Assistant was read at Bring in, as the move says, and nothing is later than now.
+    // A Bring in less than the examples' two days ago squeezes them.
     const read = now();
-    const offset = Date.parse(read) - Date.parse(LEDGER_SUMMARY.checked);
-    const at = (time: string) => new Date(Date.parse(time) + offset).toISOString();
+    const from = Date.parse(LEDGER_SUMMARY.homeAssistant.read);
+    const start = Math.min(Date.parse(broughtIn), Date.parse(read));
+    const scale = Math.min(1, (Date.parse(read) - start) / (Date.parse(LEDGER_SUMMARY.checked) - from));
+    const at = (time: string) =>
+      new Date(start + Math.round((Date.parse(time) - from) * scale)).toISOString();
     homeAssistant = { ...LEDGER_SUMMARY.homeAssistant, read: at(LEDGER_SUMMARY.homeAssistant.read) };
     baseline = {
       version: LEDGER_SUMMARY.score.baseline.version,
@@ -210,7 +216,7 @@ export function createDemoLedger(now: () => string, imported: boolean, owner: st
     tasks = [...importedTasks, ...tasks];
     recount();
   }
-  if (imported) seed();
+  if (broughtIn) seed(broughtIn);
 
   function summary(checked: string): LedgerSummary {
     const originals = count(rows);
@@ -342,11 +348,11 @@ export function createDemoLedger(now: () => string, imported: boolean, owner: st
       cursors.clear();
       saved.clear();
     },
-    bringIn() {
+    bringIn(at: string) {
       if (homeAssistant) return;
       revision = Math.max(revision + 1, LEDGER_SUMMARY.revision);
       cursors.clear();
-      seed();
+      seed(at);
     },
     answer(input: Input, route: HomeRoute, by: string): Output {
       if (!migrationLedgerRouteAllowed(route, input)) return refuse('route');

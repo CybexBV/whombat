@@ -30,7 +30,7 @@ import { useMemo } from 'react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import c from './HomeControls.module.css';
-import { FlowEditingProvider, PartProblems, ProblemSummary, useFlowEditing } from './HomeFlowFields';
+import { FlowEditingProvider, PartProblems, ProblemSummary, useFlowEditing, Whole } from './HomeFlowFields';
 import f from './HomeFlows.module.css';
 import { BlockEditor, CompareList, RunsFields, VarsFields } from './HomeFlowsEditor';
 import e from './HomeRuleEditor.module.css';
@@ -77,25 +77,26 @@ function ParamRow({
     />
   );
   return (
-    <div className={cx(e.part, f.step)} data-home-flow-param={param.kind}>
-      <div className={e.partHead}>
-        <select
-          className={e.select}
-          aria-label={w.editor.kind}
-          value={param.kind}
-          disabled={disabled}
-          onChange={(ev) => {
-            const next = homeScriptNewParam(form, ev.target.value as HomeScriptParamKind);
-            onChange({ ...next, param: param.param, name: param.name } as HomeScriptParamForm);
-          }}
-        >
-          {kinds.map((k) => (
-            <option key={k} value={k}>
-              {p.kinds[k]}
-            </option>
-          ))}
-        </select>
-        <span className={e.fields}>
+    <div className={cx(e.part, f.part, f.step)} data-home-flow-param={param.kind}>
+      <div className={cx(e.partHead, f.head)}>
+        <Whole text={p.kinds[param.kind]}>
+          <select
+            aria-label={w.editor.kind}
+            value={param.kind}
+            disabled={disabled}
+            onChange={(ev) => {
+              const next = homeScriptNewParam(form, ev.target.value as HomeScriptParamKind);
+              onChange({ ...next, param: param.param, name: param.name } as HomeScriptParamForm);
+            }}
+          >
+            {kinds.map((k) => (
+              <option key={k} value={k}>
+                {p.kinds[k]}
+              </option>
+            ))}
+          </select>
+        </Whole>
+        <span className={cx(e.fields, f.fields)}>
           <input
             className={cx(e.input, e.wide)}
             aria-label={p.name}
@@ -187,30 +188,31 @@ function ParamRow({
       {param.kind === 'value' ? (
         <div className={f.inline}>
           <span className={e.word}>{p.of}</span>
-          <select
-            className={e.select}
-            aria-label={p.of}
-            value={param.of.is}
-            disabled={disabled}
-            onChange={(ev) => {
-              const is = ev.target.value as 'number' | 'switch' | 'choice';
-              onChange({
-                ...param,
-                of:
-                  is === 'number'
-                    ? { is, min: 0, max: 100, step: 1 }
-                    : is === 'choice'
-                      ? { is, options: '' }
-                      : { is: 'switch' },
-              });
-            }}
-          >
-            {(['switch', 'number', 'choice'] as const).map((k) => (
-              <option key={k} value={k}>
-                {p.ofKinds[k]}
-              </option>
-            ))}
-          </select>
+          <Whole text={p.ofKinds[param.of.is]}>
+            <select
+              aria-label={p.of}
+              value={param.of.is}
+              disabled={disabled}
+              onChange={(ev) => {
+                const is = ev.target.value as 'number' | 'switch' | 'choice';
+                onChange({
+                  ...param,
+                  of:
+                    is === 'number'
+                      ? { is, min: 0, max: 100, step: 1 }
+                      : is === 'choice'
+                        ? { is, options: '' }
+                        : { is: 'switch' },
+                });
+              }}
+            >
+              {(['switch', 'number', 'choice'] as const).map((k) => (
+                <option key={k} value={k}>
+                  {p.ofKinds[k]}
+                </option>
+              ))}
+            </select>
+          </Whole>
           {param.of.is === 'number' ? (
             <>
               <span className={e.word}>{w.var.min}</span>

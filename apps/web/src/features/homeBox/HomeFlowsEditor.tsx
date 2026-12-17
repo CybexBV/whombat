@@ -15,6 +15,7 @@ import {
   type HomeWhenForm,
   homeBlankIf,
   homeBlankIfOne,
+  homeBlankTest,
   homeBlankWhen,
   homeEditorRooms,
 } from '@whombat/client/home-box';
@@ -48,13 +49,14 @@ import {
 } from '@whombat/client/home-box-app';
 import type { HomeFlowEditor } from '@whombat/client/home-box-app/react';
 import { Check, Play, TriangleAlert, Undo2, Workflow, X } from 'lucide-react';
-import { type ReactNode, useEffect, useId } from 'react';
+import { type ReactNode, useContext, useEffect, useId } from 'react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import c from './HomeControls.module.css';
 import {
   AddButton,
   FlowEditingProvider,
+  FlowPart,
   Num,
   NumberFields,
   PartProblems,
@@ -64,19 +66,13 @@ import {
   Tick,
   useEditing,
   useFlowEditing,
+  WholePicker,
 } from './HomeFlowFields';
 import f from './HomeFlows.module.css';
 import { DraftOperationsCard, useDraftOperationReview } from './HomeOperationReview';
 import e from './HomeRuleEditor.module.css';
-import {
-  DoFields,
-  IconAct,
-  IfOneFields,
-  PartRow,
-  replace,
-  ValuePicker,
-  WhenFields,
-} from './HomeRuleEditorFields';
+import { RuleEventNote } from './HomeRuleEditorChoices';
+import { DoFields, IconAct, IfOneFields, replace, ValuePicker, WhenFields } from './HomeRuleEditorFields';
 import { NumberField, TestFields } from './HomeRuleEditorInputs';
 import x from './HomeRules.module.css';
 import styles from './HomeSection.module.css';
@@ -85,6 +81,39 @@ import { Spinning, WorkshopPanel } from './HomeWorkshopParts';
 import type { HomeRulesHere } from './homeRulesContext';
 
 /* Guards --------------------------------------------------------------------------------------------------------- */
+
+/** A condition's own fields: the automation editor's, but a value's picker shows its whole choice. */
+function IfFields({ cond, onChange }: { cond: HomeIfOneForm; onChange: (cond: HomeIfOneForm) => void }) {
+  const ed = useEditing();
+  const noteOf = useContext(RuleEventNote);
+  if (cond.if !== 'value')
+    return <IfOneFields cond={cond} onChange={onChange} choices={ed.choices} w={ed.ew} locale={ed.locale} />;
+  const v = cond.value ? ed.choices.value(cond.value) : null;
+  const note = noteOf(cond.value);
+  return (
+    <>
+      <WholePicker>
+        <ValuePicker
+          value={cond.value}
+          onChange={(nv) => onChange({ ...cond, value: nv.id, test: homeBlankTest(nv) })}
+          rooms={reads(ed.choices)}
+          choices={ed.choices}
+          placeholder={ed.ew.part.pickValue}
+          label={ed.ew.part.value}
+          w={ed.ew}
+        />
+      </WholePicker>
+      <TestFields
+        value={v}
+        test={cond.test}
+        onChange={(test) => onChange({ ...cond, test })}
+        w={ed.ew}
+        locale={ed.locale}
+      />
+      {note ? <span className={cx(e.hint, e.line)}>{note}</span> : null}
+    </>
+  );
+}
 
 function GuardRow({
   guard,
@@ -113,13 +142,7 @@ function GuardRow({
         label={ed.ew.rule.kind}
       />
       {guard.if === 'rule' ? (
-        <IfOneFields
-          cond={guard.cond as HomeIfOneForm}
-          onChange={(cond) => onChange({ if: 'rule', cond })}
-          choices={ed.choices}
-          w={ed.ew}
-          locale={ed.locale}
-        />
+        <IfFields cond={guard.cond as HomeIfOneForm} onChange={(cond) => onChange({ if: 'rule', cond })} />
       ) : guard.if === 'var' ? (
         <>
           <Select
@@ -261,15 +284,17 @@ function ArgFields({
     );
   else if (arg.kind === 'target')
     field = (
-      <ValuePicker
-        value={arg.value}
-        onChange={(v) => onChange({ kind: 'target', value: v.id })}
-        rooms={argOptions(param, homeEditorRooms(ed.choices, 'set'))}
-        choices={ed.choices}
-        placeholder={ed.ew.part.pickDevice}
-        label={param.name}
-        w={ed.ew}
-      />
+      <WholePicker>
+        <ValuePicker
+          value={arg.value}
+          onChange={(v) => onChange({ kind: 'target', value: v.id })}
+          rooms={argOptions(param, homeEditorRooms(ed.choices, 'set'))}
+          choices={ed.choices}
+          placeholder={ed.ew.part.pickDevice}
+          label={param.name}
+          w={ed.ew}
+        />
+      </WholePicker>
     );
   else if (arg.kind === 'scene')
     field = (
@@ -447,15 +472,17 @@ function StepFields({ step, onChange }: { step: HomeFlowStepForm; onChange: (s: 
       const v = step.value ? ed.choices.value(step.value) : null;
       return (
         <>
-          <ValuePicker
-            value={step.value}
-            onChange={(nv) => onChange({ ...step, value: nv.id, test: null })}
-            rooms={reads(ed.choices)}
-            choices={ed.choices}
-            placeholder={ed.w.number.pickValue}
-            label={w.value}
-            w={ed.ew}
-          />
+          <WholePicker>
+            <ValuePicker
+              value={step.value}
+              onChange={(nv) => onChange({ ...step, value: nv.id, test: null })}
+              rooms={reads(ed.choices)}
+              choices={ed.choices}
+              placeholder={ed.w.number.pickValue}
+              label={w.value}
+              w={ed.ew}
+            />
+          </WholePicker>
           <TestFields
             value={v}
             test={step.test}
@@ -754,14 +781,13 @@ export function BlockEditor({
           return (
             // biome-ignore lint/suspicious/noArrayIndexKey: a step has no id of its own; its place is what it is.
             <div key={i} className={f.step} data-home-flow-step={step.do}>
-              <PartRow
+              <FlowPart
                 kinds={offered}
                 kind={step.do}
                 kindWords={words}
                 onKind={(k) =>
                   onChange(replace(steps, i, homeFlowBlankStep(k, { vars: ed.readable.map((v) => v.id) })))
                 }
-                problems={[]}
                 onRemove={
                   steps.length > min && !ed.disabled
                     ? () => {
@@ -774,10 +800,9 @@ export function BlockEditor({
                 onDown={
                   i < steps.length - 1 && !ed.disabled ? () => onChange(move(steps, i, i + 1)) : undefined
                 }
-                w={ed.ew}
               >
                 <StepFields step={step} onChange={(next) => onChange(replace(steps, i, next))} />
-              </PartRow>
+              </FlowPart>
               <div className={f.inner} hidden={!homeFlowProblemsAt(ed.problems, here).length}>
                 <PartProblems at={here} />
               </div>
@@ -945,16 +970,14 @@ function StartsFields({ when, onChange }: { when: HomeWhenForm[]; onChange: (w: 
         {when.map((item, i) => (
           // biome-ignore lint/suspicious/noArrayIndexKey: a start has no id of its own; its place is what it is.
           <div key={i} className={f.step}>
-            <PartRow
+            <FlowPart
               kinds={kinds}
               kind={item.on}
               kindWords={ed.ew.when}
               onKind={(k) => onChange(replace(when, i, homeBlankWhen(k)))}
-              problems={[]}
               onRemove={
                 when.length > 1 && !ed.disabled ? () => onChange(when.filter((_, n) => n !== i)) : undefined
               }
-              w={ed.ew}
             >
               <WhenFields
                 when={item}
@@ -963,7 +986,7 @@ function StartsFields({ when, onChange }: { when: HomeWhenForm[]; onChange: (w: 
                 w={ed.ew}
                 locale={ed.locale}
               />
-            </PartRow>
+            </FlowPart>
             <div className={f.inner} hidden={!homeFlowProblemsAt(ed.problems, `when.${i}`).length}>
               <PartProblems at={`when.${i}`} />
             </div>
@@ -996,40 +1019,29 @@ function ConditionsFields({
         {onlyIf.map((item, i) => (
           // biome-ignore lint/suspicious/noArrayIndexKey: a condition has no id of its own; its place is what it is.
           <div key={i} className={f.step}>
-            <PartRow
+            <FlowPart
               kinds={ed.kinds.if}
               kind={item.if}
               kindWords={ed.ew.if}
               onKind={(k) => onChange(replace(onlyIf, i, homeBlankIf(k)))}
-              problems={[]}
               onRemove={!ed.disabled ? () => onChange(onlyIf.filter((_, n) => n !== i)) : undefined}
-              w={ed.ew}
             >
               {item.if === 'any' ? (
                 <span className={e.hint}>{ed.ew.if.anySub}</span>
               ) : (
-                <IfOneFields
-                  cond={item}
-                  onChange={(next) => onChange(replace(onlyIf, i, next))}
-                  choices={ed.choices}
-                  w={ed.ew}
-                  locale={ed.locale}
-                />
+                <IfFields cond={item} onChange={(next) => onChange(replace(onlyIf, i, next))} />
               )}
-            </PartRow>
+            </FlowPart>
             {item.if === 'any' ? (
               <div className={f.inner}>
                 {item.of.map((one, k) => (
                   // biome-ignore lint/suspicious/noArrayIndexKey: a condition has no id of its own.
                   <div key={k} className={f.guard}>
-                    <IfOneFields
+                    <IfFields
                       cond={one}
                       onChange={(next) =>
                         onChange(replace(onlyIf, i, { if: 'any', of: replace(item.of, k, next) }))
                       }
-                      choices={ed.choices}
-                      w={ed.ew}
-                      locale={ed.locale}
                     />
                     {item.of.length > 2 ? (
                       <IconAct

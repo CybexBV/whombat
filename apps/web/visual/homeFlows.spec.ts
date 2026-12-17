@@ -6,10 +6,11 @@
  * saved flow tried, a script's editor with its inputs, the session away (read only), a Home box at 2.35 and a member.
  *
  * There are no baselines: these check what a picture can't promise by itself. Nothing is wider than the screen, no
- * control's words spill out of it, every control is a 44px target on a phone, text keeps WCAG AA contrast in both
- * themes, and the editor works from the keyboard. At twice the text size, as a browser's or phone's setting sets it, the
- * cards' and the editor's words really grow with it and still fit a phone. Every state is also saved to
- * `tmp/visual/home-flows/` to look at.
+ * control's words spill out of it, every choice shows its whole words (a select drawn over its own words included), every
+ * control is a 44px target on a phone, text keeps WCAG AA contrast in both themes, and the editor works from the
+ * keyboard, a choice two levels in too. At twice the text size, as a browser's or phone's setting sets it, the cards' and
+ * the editor's words really grow with it and still fit a phone. Every state is also saved to `tmp/visual/home-flows/` to
+ * look at.
  */
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -50,13 +51,15 @@ async function shot(page: Page, name: string) {
 interface Findings {
   wide: string[];
   spilled: string[];
+  cut: string[];
   small: string[];
   faint: string[];
 }
 
 /**
- * What doesn't fit inside `scope`: parts past the screen's right edge, controls whose words spill out, controls
- * smaller than a 44px target (`phone`), and text under WCAG AA contrast against what is drawn behind it.
+ * What doesn't fit inside `scope`: parts past the screen's right edge, controls whose words spill out, choices whose
+ * chosen words are cut off, controls smaller than a 44px target (`phone`), and text under WCAG AA contrast against what
+ * is drawn behind it.
  */
 async function inspect(page: Page, scope: string, phone: boolean): Promise<Findings> {
   return page.evaluate(
@@ -83,6 +86,62 @@ async function inspect(page: Page, scope: string, phone: boolean): Promise<Findi
         .filter((el) => !el.matches('input, textarea, select'))
         .filter((el) => el.scrollWidth > el.clientWidth + 1)
         .map(name);
+
+      // A select shows only what fits its box. One drawn over its own words (`data-home-flow-whole`) must draw the chosen
+      // option's words whole, inside the box, with the select lying over them to take taps and keys; any other must be
+      // at least as wide as the browser draws it holding the chosen option alone.
+      const words = (text: string | null | undefined) => (text ?? '').replace(/\s+/g, ' ').trim();
+      const cut: string[] = [];
+      for (const el of controls) {
+        if (!(el instanceof HTMLSelectElement) || !el.selectedOptions[0]) continue;
+        const chosen = words(el.selectedOptions[0].text);
+        const what = `select “${el.getAttribute('aria-label') ?? ''}” on “${chosen}”`;
+        const box = el.parentElement;
+        const drawn = box?.matches('[data-home-flow-whole]')
+          ? box.querySelector<HTMLElement>(':scope > [data-home-flow-whole-words]')
+          : null;
+        if (box && drawn) {
+          const [b, s, d] = [box, el, drawn].map((n) => n.getBoundingClientRect()) as [
+            DOMRect,
+            DOMRect,
+            DOMRect,
+          ];
+          if (words(drawn.textContent) !== chosen) cut.push(`${what} draws “${words(drawn.textContent)}”`);
+          else if (
+            drawn.scrollWidth > drawn.clientWidth + 1 ||
+            drawn.scrollHeight > drawn.clientHeight + 1 ||
+            d.left < b.left - 0.5 ||
+            d.right > b.right + 0.5 ||
+            d.top < b.top - 0.5 ||
+            d.bottom > b.bottom + 0.5
+          )
+            cut.push(`${what}: its drawn words are cut off`);
+          else if (
+            s.left > d.left + 0.5 ||
+            s.right < d.right - 0.5 ||
+            s.top > d.top + 0.5 ||
+            s.bottom < d.bottom - 0.5
+          )
+            cut.push(`${what}: the select doesn't lie over its words`);
+          continue;
+        }
+        // The same select holding only the chosen option, in its group if it has one, at the width the browser gives it.
+        const probe = el.cloneNode(true) as HTMLSelectElement;
+        for (const [i, option] of [...probe.options].entries()) if (i !== el.selectedIndex) option.remove();
+        for (const group of probe.querySelectorAll('optgroup'))
+          if (!group.querySelector('option')) group.remove();
+        probe.removeAttribute('id');
+        probe.setAttribute('aria-hidden', 'true');
+        probe.style.cssText =
+          'position:absolute;left:0;top:0;visibility:hidden;width:max-content;min-width:0;max-width:none;flex:none';
+        el.after(probe);
+        const need = probe.getBoundingClientRect().width;
+        probe.remove();
+        const has = el.getBoundingClientRect().width;
+        if (has + 0.5 < need)
+          cut.push(`${what}: ${Math.round(has)}px of the ${Math.round(need)}px its words need`);
+      }
+
       // A control inside its label is the label's size: a tap anywhere on it works the control.
       const target = (el: Element) => (el.closest('label') ?? el).getBoundingClientRect();
       const small = phone
@@ -146,7 +205,7 @@ async function inspect(page: Page, scope: string, phone: boolean): Promise<Findi
         const large = size >= 24 || (size >= 18.66 && Number(cs.fontWeight) >= 700);
         if (ratio < (large ? 3 : 4.5)) faint.push(`${name(el)} ${ratio.toFixed(2)}:1`);
       }
-      return { wide, spilled, small, faint };
+      return { wide, spilled, cut, small, faint };
     },
     { scope, phone },
   );
@@ -155,6 +214,7 @@ async function inspect(page: Page, scope: string, phone: boolean): Promise<Findi
 function expectClean(found: Findings, where: string) {
   expect.soft(found.wide, `${where}: nothing wider than the screen`).toEqual([]);
   expect.soft(found.spilled, `${where}: every control holds its words`).toEqual([]);
+  expect.soft(found.cut, `${where}: every choice shows its whole words`).toEqual([]);
   expect.soft(found.small, `${where}: every control a 44px target`).toEqual([]);
   expect.soft(found.faint, `${where}: text at WCAG AA contrast`).toEqual([]);
 }
@@ -293,7 +353,8 @@ test('a Home box at 2.35 and a member see no flows', async ({ page }) => {
 
 /**
  * Words a reader must be able to read at twice the text size: the cards' headings, rows and buttons, and the flow
- * editor's labels and headings down to a script's input two levels in. Each is the first visible match.
+ * editor's labels and headings down to a script's input two levels in and the words its choices draw. Each is the first
+ * visible match.
  */
 const GROWS: Record<string, string> = {
   'the Flows heading': '#home-flows-title',
@@ -322,6 +383,10 @@ const GROWS: Record<string, string> = {
   "a nested script's input":
     '[data-home-flow-step="parallel"] [data-home-flow-step] [data-home-flow-arg] > span',
   Check: '[data-home-flow-check]',
+  "a nested step's chosen kind":
+    '[data-home-flow-step="parallel"] [data-home-flow-step] [data-home-flow-whole-words]',
+  "a nested script's chosen light":
+    '[data-home-flow-step="parallel"] [data-home-flow-arg] [data-home-flow-whole-words]',
 };
 
 interface Read {
@@ -401,6 +466,44 @@ for (const lang of LANGS) {
     }
   });
 }
+
+test('a choice two levels in is still a select: the keyboard reaches and changes it, and its words follow', async ({
+  page,
+}) => {
+  const w = wordsOf('en');
+  await openHarness(page, 'flows', 'light', 'en', 390);
+  await page.addStyleTag({ content: 'html { font-size: 200% !important; }' });
+  await settle(page);
+  await flowRow(page, FAKE_FLOW_REFS.evening).locator('[data-home-flow-edit-open]').click();
+  await page.locator('[data-home-workshop-flow] [data-home-flow-phase="edit"]').waitFor();
+  await settle(page);
+
+  const call = page.locator('[data-home-flow-step="parallel"] [data-home-flow-step="call"]').first();
+  const how = call.locator('select:has(option[value="start"])');
+  const box = how.locator('xpath=..');
+  const drawn = box.locator('[data-home-flow-whole-words]');
+  await expect(drawn).toHaveText(w.step.waitScript);
+  // From the script it calls, Tab goes on to how it calls it, with the focus ring drawn on the box it lies over.
+  await call.locator(`select:has(option[value="${FAKE_FLOW_REFS.warm}"])`).focus();
+  await page.keyboard.press('Tab');
+  await expect(how).toBeFocused();
+  await expect(box).toHaveCSS('outline-style', 'solid');
+  await page.keyboard.press('ArrowDown');
+  await expect(how).toHaveValue('start');
+  await expect(drawn).toHaveText(w.step.startScript);
+  await page.keyboard.press('ArrowUp');
+  await expect(how).toHaveValue('wait');
+  await expect(drawn).toHaveText(w.step.waitScript);
+
+  // The light it fills is the automation editor's picker: its drawn words are read from it after a change.
+  const light = call.locator('[data-home-flow-arg="light"] select');
+  await light.selectOption('kitchen-island.on');
+  const chosen = await light.evaluate((el: HTMLSelectElement) => el.selectedOptions[0]?.text ?? '');
+  expect(chosen).not.toBe('');
+  await expect(light.locator('xpath=..').locator('[data-home-flow-whole-words]')).toHaveText(chosen);
+  await settle(page);
+  expectClean(await inspect(page, '[data-home-workshop-flow]', true), 'a choice changed from the keyboard');
+});
 
 test('flows and nested steps fit a phone at twice the text size', async ({ page }) => {
   for (const theme of THEMES) {

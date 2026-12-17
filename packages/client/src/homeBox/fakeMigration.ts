@@ -928,9 +928,10 @@ export function createFakeMigration(options: FakeMigrationOptions): FakeMigratio
         const res = await call1(call, input);
         if (!res.ok) return res;
         if (!s.broughtIn) {
-          ledger.bringIn();
+          const at = iso();
+          ledger.bringIn(at);
           entities.bringIn();
-          s.broughtIn = iso();
+          s.broughtIn = at;
           begin(who);
           allRulesOff(who.name);
           touched(['migration', 'rules']);
@@ -1213,7 +1214,7 @@ export function createFakeMigration(options: FakeMigrationOptions): FakeMigratio
   else if (options.scenario === 'not_started') s = emptySnapshot(null);
   applyHome();
   const entities = createDemoEntities(() => now().getTime(), !!s.broughtIn);
-  const ledger = createDemoLedger(iso, !!s.broughtIn, options.owner);
+  const ledger = createDemoLedger(iso, s.broughtIn, options.owner);
   if (s.broughtIn) rules.importOperations('commit');
 
   return {

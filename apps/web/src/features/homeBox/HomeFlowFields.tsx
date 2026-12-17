@@ -1,4 +1,7 @@
-/** Shared form state, validation messages and numeric inputs for flows and scripts. */
+/**
+ * Shared form state, validation messages, numeric inputs, the parts' rows and the selects that show their whole choice,
+ * for flows and scripts.
+ */
 import {
   type HomeEditorChoices,
   type HomeRuleKinds,
@@ -25,13 +28,22 @@ import {
   homeFlowProblemText,
   type ScriptRow,
 } from '@whombat/client/home-box-app';
-import { Plus } from 'lucide-react';
-import { createContext, useContext, useMemo } from 'react';
+import { ArrowDown, ArrowUp, ChevronDown, Plus, X } from 'lucide-react';
+import {
+  createContext,
+  type ReactNode,
+  type Ref,
+  useContext,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import f from './HomeFlows.module.css';
 import e from './HomeRuleEditor.module.css';
-import { type EW, useRuleKinds, ValuePicker } from './HomeRuleEditorFields';
+import { type EW, IconAct, useRuleKinds, ValuePicker } from './HomeRuleEditorFields';
 import styles from './HomeSection.module.css';
 import s from './HomeWorkshop.module.css';
 
@@ -153,6 +165,50 @@ export function ProblemSummary({
   );
 }
 
+/**
+ * A native select that shows its whole choice. A select cuts off words wider than itself, which a larger text size or a
+ * step deep inside others soon makes, so the chosen words are drawn here and wrap onto more lines. The select lies over
+ * them unseen, as wide and tall as they are: a tap, a click, the keyboard and a screen reader work the select itself.
+ */
+export function Whole({
+  text,
+  wide,
+  ref,
+  children,
+}: {
+  /** The words of the chosen option, as the select would show them. */
+  text: string;
+  /** Takes a line's room as the automation editor's wide pickers do. */
+  wide?: boolean;
+  ref?: Ref<HTMLSpanElement>;
+  children: ReactNode;
+}) {
+  return (
+    <span ref={ref} className={cx(f.whole, wide && f.wholeWide)} data-home-flow-whole="">
+      <span className={f.wholeWords} aria-hidden="true" data-home-flow-whole-words="">
+        {text}
+      </span>
+      {children}
+      <Icon icon={ChevronDown} size={14} className={f.wholeMark} />
+    </span>
+  );
+}
+
+/** `Whole` around a picker of the automation editor, which draws its own select: its chosen words are read from it. */
+export function WholePicker({ children }: { children: ReactNode }) {
+  const box = useRef<HTMLSpanElement>(null);
+  const [text, setText] = useState('');
+  // After every render, as the picker may show another choice or other words; the same words render nothing more.
+  useLayoutEffect(() => {
+    setText(box.current?.querySelector('select')?.selectedOptions[0]?.text ?? '');
+  });
+  return (
+    <Whole ref={box} text={text} wide>
+      {children}
+    </Whole>
+  );
+}
+
 export function Select<T extends string>({
   value,
   options,
@@ -167,27 +223,74 @@ export function Select<T extends string>({
   invalid?: boolean;
 }) {
   const ed = useEditing();
-  const known = value === '' || options.some((o) => o.value === value);
+  const chosen = value === '' ? undefined : options.find((o) => o.value === value);
   return (
-    <select
-      className={e.select}
-      aria-label={label}
-      value={value}
-      aria-invalid={invalid || !known || value === '' || undefined}
-      disabled={ed.disabled}
-      onChange={(ev) => onChange(ev.target.value as T)}
-    >
-      {value === '' || !known ? (
-        <option value={value} disabled>
-          {label}
-        </option>
-      ) : null}
-      {options.map((o) => (
-        <option key={o.value} value={o.value}>
-          {o.label}
-        </option>
-      ))}
-    </select>
+    <Whole text={chosen?.label ?? label}>
+      <select
+        aria-label={label}
+        value={value}
+        aria-invalid={invalid || !chosen || undefined}
+        disabled={ed.disabled}
+        onChange={(ev) => onChange(ev.target.value as T)}
+      >
+        {chosen ? null : (
+          <option value={value} disabled>
+            {label}
+          </option>
+        )}
+        {options.map((o) => (
+          <option key={o.value} value={o.value}>
+            {o.label}
+          </option>
+        ))}
+      </select>
+    </Whole>
+  );
+}
+
+/**
+ * A start, a condition or a step: its kind, its own fields and its buttons, drawn as the automation editor's part. On a
+ * phone the kind and the buttons share the first line and the fields take the whole width under them, so a step deep
+ * inside others keeps room for its words.
+ */
+export function FlowPart<K extends string>({
+  kinds,
+  kind,
+  kindWords,
+  onKind,
+  children,
+  onRemove,
+  onUp,
+  onDown,
+}: {
+  kinds: readonly K[];
+  kind: K;
+  kindWords: Record<K, string>;
+  onKind: (kind: K) => void;
+  children: ReactNode;
+  onRemove?: () => void;
+  onUp?: () => void;
+  onDown?: () => void;
+}) {
+  const ed = useEditing();
+  const r = ed.ew.rule;
+  return (
+    <div className={cx(e.part, f.part)} data-home-rule-part={kind}>
+      <div className={cx(e.partHead, f.head)}>
+        <Select
+          value={kind}
+          options={kinds.map((k) => ({ value: k, label: kindWords[k] }))}
+          onChange={onKind}
+          label={r.kind}
+        />
+        <span className={cx(e.fields, f.fields)}>{children}</span>
+        <span className={e.acts}>
+          {onUp ? <IconAct icon={ArrowUp} label={r.up} onClick={onUp} /> : null}
+          {onDown ? <IconAct icon={ArrowDown} label={r.down} onClick={onDown} /> : null}
+          {onRemove ? <IconAct icon={X} label={r.remove} onClick={onRemove} /> : null}
+        </span>
+      </div>
+    </div>
   );
 }
 
@@ -305,15 +408,17 @@ function TermFields({
           label={n.pickVar}
         />
       ) : (
-        <ValuePicker
-          value={term.value}
-          onChange={(v) => onChange({ kind: 'read', value: v.id })}
-          rooms={reads(ed.choices)}
-          choices={ed.choices}
-          placeholder={n.pickValue}
-          label={n.pickValue}
-          w={ed.ew}
-        />
+        <WholePicker>
+          <ValuePicker
+            value={term.value}
+            onChange={(v) => onChange({ kind: 'read', value: v.id })}
+            rooms={reads(ed.choices)}
+            choices={ed.choices}
+            placeholder={n.pickValue}
+            label={n.pickValue}
+            w={ed.ew}
+          />
+        </WholePicker>
       )}
     </span>
   );
@@ -359,15 +464,17 @@ export function NumberFields({
             label={n.pickVar}
           />
         ) : (
-          <ValuePicker
-            value={value.value}
-            onChange={(v) => onChange({ kind: 'read', value: v.id })}
-            rooms={reads(ed.choices)}
-            choices={ed.choices}
-            placeholder={n.pickValue}
-            label={n.pickValue}
-            w={ed.ew}
-          />
+          <WholePicker>
+            <ValuePicker
+              value={value.value}
+              onChange={(v) => onChange({ kind: 'read', value: v.id })}
+              rooms={reads(ed.choices)}
+              choices={ed.choices}
+              placeholder={n.pickValue}
+              label={n.pickValue}
+              w={ed.ew}
+            />
+          </WholePicker>
         )}
       </fieldset>
     );

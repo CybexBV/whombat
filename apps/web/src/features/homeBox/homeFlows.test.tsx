@@ -2,13 +2,13 @@
  * Flows and scripts on the web (Home API 2.36), drawn by the real shared hooks against the stand-in Home box
  * (`createFakeFlows`, whose every answer is read through the contract's schema): who sees them, reading without a
  * connection, an edit checked by Home, reviewed whole and saved switched off, then undone; an unfinished flow that never
- * reaches Home; a script saved flows use; and Dutch. Words come from the shared tree, so rewording doesn't mean editing
- * these.
+ * reaches Home; a script saved flows use; every choice shown whole over its own select; and Dutch. Words come from the
+ * shared tree, so rewording doesn't mean editing these.
  */
 import { QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { homeEditorChoices } from '@whombat/client/home-box';
+import { homeEditorChoices, homeRuleEditorWords } from '@whombat/client/home-box';
 import { type HomeAppApi, homeFlowsWords } from '@whombat/client/home-box-app';
 import { createFakeFlows, FAKE_FLOW_REFS } from '@whombat/client/home-box-app/fake';
 import { makeHomeBoxQueryClient } from '@whombat/client/home-box-app/react';
@@ -19,6 +19,7 @@ import { RulesContext } from './homeRulesContext';
 
 const W = homeFlowsWords('en');
 const NL = homeFlowsWords('nl');
+const EW = homeRuleEditorWords('en');
 
 const light = (id: string, name: string, room: string, roomName: string) => ({
   id,
@@ -225,6 +226,54 @@ describe('changing a flow', () => {
     expect(await screen.findByText(W.dry.sent)).toBeTruthy();
     expect(document.querySelectorAll('[data-home-flow-dry-step]').length).toBeGreaterThan(2);
     expect(t.of('dry_run')).toHaveLength(1);
+  });
+});
+
+describe('a choice shown whole', () => {
+  const wordsOf = (select: HTMLSelectElement) =>
+    select.parentElement?.querySelector(':scope > [data-home-flow-whole-words]') ?? null;
+
+  it('draws the chosen words under each select, which keeps its name and takes every change', async () => {
+    const user = userEvent.setup();
+    const t = setup();
+    render(t.wrap(<HomeFlowsArea />));
+    await screen.findByText('Evening lights in turn');
+    await user.click(within(row(FAKE_FLOW_REFS.evening)).getByRole('button', { name: /Edit/ }));
+    await screen.findByDisplayValue('Evening lights in turn');
+    const panel = document.querySelector('[data-home-workshop-flow]') as HTMLElement;
+
+    // Every part's kind, a start's down to a step's two levels in, is still a select named for what it chooses.
+    const kinds = within(panel).getAllByRole('combobox', { name: EW.rule.kind }) as HTMLSelectElement[];
+    expect(kinds.length).toBeGreaterThanOrEqual(8);
+    const whole = [...panel.querySelectorAll<HTMLSelectElement>('[data-home-flow-whole] > select')];
+    for (const select of kinds) expect(whole).toContain(select);
+    // The words drawn are the chosen option's, and only the select is read out.
+    for (const select of whole) {
+      expect(wordsOf(select)?.textContent, select.getAttribute('aria-label') ?? '').toBe(
+        select.selectedOptions[0]?.text,
+      );
+      expect(wordsOf(select)?.getAttribute('aria-hidden')).toBe('true');
+    }
+
+    // A call two levels in: how it calls (the editor's own select), then the light it fills (the automation editor's
+    // picker, read from the select it draws). Each new choice is drawn at once.
+    const call = panel.querySelector(
+      '[data-home-flow-step="parallel"] [data-home-flow-step="call"]',
+    ) as HTMLElement;
+    const how = [...call.querySelectorAll('select')].find((el) =>
+      [...el.options].some((o) => o.value === 'start'),
+    ) as HTMLSelectElement;
+    expect(wordsOf(how)?.textContent).toBe(W.step.waitScript);
+    await user.selectOptions(how, 'start');
+    expect(how.value).toBe('start');
+    expect(wordsOf(how)?.textContent).toBe(W.step.startScript);
+
+    const light = call.querySelector('[data-home-flow-arg="light"] select') as HTMLSelectElement;
+    expect(wordsOf(light)?.textContent).toBe(light.selectedOptions[0]?.text);
+    const other = [...light.options].find((o) => !o.disabled && o.value !== light.value) as HTMLOptionElement;
+    await user.selectOptions(light, other.value);
+    expect(light.value).toBe(other.value);
+    expect(wordsOf(light)?.textContent).toBe(other.text);
   });
 });
 

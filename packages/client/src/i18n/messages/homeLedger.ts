@@ -20,11 +20,11 @@ export const HOME_LEDGER_WORDS = treeCatalogs(
     access: {
       loading: 'Reading the list…',
       unavailable: 'The list of automations isn’t available right now.',
-      future: 'This answer couldn’t be shown. Check the time on this device, then read it again.',
+      future: 'This answer couldn’t be shown. Check the time on this device, then refresh the list.',
       member: 'Only an owner or admin reads the list of automations.',
-      readAgain: 'Read again',
+      readAgain: 'Refresh list',
       offline: 'Offline. This is what Home said {when}.',
-      stale: 'Read {when}. Read it again before choosing.',
+      stale: 'Read {when}. Refresh the list before choosing.',
       relay:
         'You’re connected through a Whombat. Choices here are made only on your home network or through the Home box’s own Link.',
       admin: 'Only the owner chooses essential tasks, adds them and accepts changes.',
@@ -418,11 +418,12 @@ export const HOME_LEDGER_WORDS = treeCatalogs(
     access: {
       loading: 'De lijst wordt gelezen…',
       unavailable: 'De lijst met automatiseringen is nu niet beschikbaar.',
-      future: 'Dit antwoord kon niet worden getoond. Controleer de tijd op dit apparaat en lees het opnieuw.',
+      future:
+        'Dit antwoord kon niet worden getoond. Controleer de tijd op dit apparaat en vernieuw de lijst.',
       member: 'Alleen een eigenaar of beheerder leest de lijst met automatiseringen.',
-      readAgain: 'Opnieuw lezen',
+      readAgain: 'Lijst vernieuwen',
       offline: 'Offline. Dit zei Thuis {when}.',
-      stale: 'Gelezen {when}. Lees het opnieuw voordat je kiest.',
+      stale: 'Gelezen {when}. Vernieuw de lijst voordat je kiest.',
       relay:
         'Je bent verbonden via een Whombat. Je kiest hier alleen op je thuisnetwerk of via de eigen Link van de Home-box.',
       admin: 'Alleen de eigenaar kiest onmisbare taken, voegt ze toe en accepteert wijzigingen.',
