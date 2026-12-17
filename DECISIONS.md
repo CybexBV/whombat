@@ -462,7 +462,7 @@ decision gets a row in the section it belongs to.
 | HOM-282 | Restore familiar Home Assistant dashboards before review and show what still needs Home Assistant. Only the owner can enable temporary light controls. (`home.md`) |
 | HOM-283 | When the Home box needs no good days, the move shows no score or check, offers Take over at once and says why a held rule waits. (`home.md`) |
 | HOM-284 | From Home API 2.23 only the owner can clear a Home Assistant import after a preview. Restart onboarding keeps the import. (`home.md`) |
-| HOM-285 | From Home API 2.24 owners and admins read the migration ledger. Only the owner chooses essential tasks or accepts a changed source, at the revision seen. (`home.md`) |
+| HOM-285 | From Home API 2.24 owners and admins read the migration ledger. Only the owner adds or chooses essential tasks or accepts a changed source, at the revision seen. (`home.md`) |
 
 ## Conversations and behaviour
 

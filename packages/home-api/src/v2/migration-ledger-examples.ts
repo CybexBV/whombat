@@ -4,16 +4,18 @@
  * first inventory that evening. On Wednesday she chose one more essential task, which froze a second baseline and kept
  * the first one's score. On Thursday 17 December the hall lights run on Home alone, the porch light waits for its last
  * trial, the bedroom wake-up still goes through Home Assistant, the bathroom fan's script changed, the summer garden
- * watering has no definition any more, and the door alert can't reach one of its recipients. `examples.ts` puts the
- * summary with the rest; the tests read each.
+ * watering has no definition any more, and the door alert can't reach one of its recipients. Mara then adds the
+ * landing's wall switch, which Bring in couldn't find, as an essential task of her own. `examples.ts` puts the summary
+ * with the rest; the tests read each.
  */
-import type { LedgerOriginal } from './migration-ledger.js';
+import type { LedgerOriginal, LedgerTask } from './migration-ledger.js';
 
 const MARA = 'Mara Okafor';
 const BROUGHT_IN = '2026-12-15T10:20:00+01:00';
 const FIRST_FROZEN = '2026-12-15T21:00:00+01:00';
 const SECOND_FROZEN = '2026-12-16T18:00:00+01:00';
 const NOW = '2026-12-17T09:30:00+01:00';
+const ADDED = '2026-12-17T09:33:00+01:00';
 const REVISION = 7;
 
 export const LEDGER_REFS = {
@@ -31,6 +33,7 @@ export const LEDGER_REFS = {
   doorAlertTask: 'lt_dooralertaaaaaaa',
   kitchenDashboard: 'lt_kitchendashboard',
   frostProtection: 'lt_frostprotectaaaa',
+  landingSwitch: 'lt_landingswitchaaa',
 } as const;
 
 const fresh = { configured: null, registryDisabled: false, live: 'on', frozen: true } as const;
@@ -278,6 +281,7 @@ const tasks = [
     ref: LEDGER_REFS.hallSwitches,
     name: 'Hall switches work',
     kind: 'switch',
+    from: 'import',
     essential: true,
     originals: [LEDGER_REFS.hallLights],
     originalsMore: 0,
@@ -289,6 +293,7 @@ const tasks = [
     ref: LEDGER_REFS.doorAlertTask,
     name: 'We hear when the front door stays open',
     kind: 'alert',
+    from: 'import',
     essential: true,
     originals: [LEDGER_REFS.doorAlert],
     originalsMore: 0,
@@ -300,6 +305,7 @@ const tasks = [
     ref: LEDGER_REFS.frostProtection,
     name: 'Frost protection in the garage',
     kind: 'protection',
+    from: 'import',
     essential: true,
     originals: [],
     originalsMore: 0,
@@ -311,6 +317,7 @@ const tasks = [
     ref: LEDGER_REFS.kitchenDashboard,
     name: 'Kitchen dashboard',
     kind: 'dashboard',
+    from: 'import',
     essential: false,
     originals: [],
     originalsMore: 0,
@@ -321,6 +328,49 @@ const tasks = [
 ] as const;
 
 const request = 'rq_ledger_essential_1';
+
+/** The landing's wall switch, as Mara adds it: hers, essential and untested, with the original it works with. */
+const taskAdd = {
+  action: 'task.add',
+  revision: REVISION,
+  request: 'rq_ledger_task_1',
+  name: 'Landing wall switch turns on the hall lights',
+  kind: 'switch',
+  originals: [LEDGER_REFS.hallLights],
+} as const;
+const landingSwitch = {
+  ref: LEDGER_REFS.landingSwitch,
+  name: taskAdd.name,
+  kind: 'switch',
+  from: 'owner',
+  essential: true,
+  originals: [LEDGER_REFS.hallLights],
+  originalsMore: 0,
+  result: 'untested',
+  at: null,
+  chosen: { by: MARA, at: ADDED },
+} as const satisfies LedgerTask;
+const withLandingSwitch = { total: 6, passed: 2, failed: 0, untested: 3, stale: 1 } as const;
+const taskAdded = {
+  status: 'saved',
+  request: taskAdd.request,
+  again: false,
+  task: landingSwitch,
+  summary: {
+    ...LEDGER_SUMMARY,
+    revision: REVISION + 1,
+    checked: ADDED,
+    score: {
+      baseline: { version: 3, frozen: ADDED },
+      originals,
+      essentials: withLandingSwitch,
+      needed: 40,
+      met: false,
+    },
+    earlier: LEDGER_SUMMARY.score,
+    essentials: withLandingSwitch,
+  },
+} as const;
 
 /** Each action's input and answer. */
 export const LEDGER_EXAMPLES = {
@@ -469,6 +519,36 @@ export const LEDGER_EXAMPLES = {
     },
     output: { status: 'refused', why: 'unknown_ref', revision: REVISION },
   },
+  taskAdd: { input: taskAdd, output: taskAdded },
+  /** The same request after a lost answer: answered as the first time, though it named the revision before it. */
+  taskAddAgain: { input: taskAdd, output: { ...taskAdded, again: true } },
+  /** The same request id for another task: refused, nothing added. */
+  taskAddReused: {
+    input: { ...taskAdd, name: 'Garage freezer alarm reaches us' },
+    output: { status: 'refused', why: 'request_reused', revision: REVISION + 1 },
+  },
+  taskAddOtherHome: {
+    input: {
+      action: 'task.add',
+      revision: REVISION,
+      request: 'rq_ledger_task_2',
+      name: 'Garage freezer alarm reaches us',
+      kind: 'alert',
+      originals: ['lo_anotherhomesaaaa'],
+    },
+    output: { status: 'refused', why: 'unknown_ref', revision: REVISION },
+  },
+  /** The owner added as many tasks as a ledger holds: refused, nothing added. */
+  taskAddFull: {
+    input: {
+      action: 'task.add',
+      revision: REVISION,
+      request: 'rq_ledger_task_3',
+      name: 'Garage freezer alarm reaches us',
+      kind: 'alert',
+    },
+    output: { status: 'refused', why: 'full', revision: REVISION },
+  },
 } as const;
 
 export const MIGRATION_LEDGER_CALL_EXAMPLES = {
@@ -529,5 +609,55 @@ export const MIGRATION_LEDGER_REFUSED = [
     call: 'migration.ledger',
     input: { action: 'promote', original: LEDGER_REFS.porchLight },
     why: 'no action raises a stage or hands control over',
+  },
+  {
+    call: 'migration.ledger',
+    input: { action: 'task.add', request: taskAdd.request, name: taskAdd.name, kind: 'switch' },
+    why: 'adding a task names the revision the owner saw',
+  },
+  {
+    call: 'migration.ledger',
+    input: { action: 'task.add', revision: REVISION, name: taskAdd.name, kind: 'switch' },
+    why: 'adding a task names a request id',
+  },
+  {
+    call: 'migration.ledger',
+    input: { ...taskAdd, essential: false },
+    why: 'a task the owner adds is always essential',
+  },
+  {
+    call: 'migration.ledger',
+    input: { ...taskAdd, result: 'passed', at: NOW },
+    why: 'adding a task never says it passed',
+  },
+  {
+    call: 'migration.ledger',
+    input: { ...taskAdd, stage: 'independent' },
+    why: 'adding a task sets no stage',
+  },
+  {
+    call: 'migration.ledger',
+    input: { ...taskAdd, ref: LEDGER_REFS.landingSwitch },
+    why: 'the Home box makes the task’s reference',
+  },
+  {
+    call: 'migration.ledger',
+    input: { ...taskAdd, originals: [LEDGER_REFS.hallLights, LEDGER_REFS.hallLights] },
+    why: 'each original once',
+  },
+  {
+    call: 'migration.ledger',
+    input: { ...taskAdd, originals: ['automation.hall_lights_at_sunset'] },
+    why: 'a task names originals by the Home box’s own references',
+  },
+  {
+    call: 'migration.ledger',
+    input: { ...taskAdd, name: '   ' },
+    why: 'a task has a name',
+  },
+  {
+    call: 'migration.ledger',
+    input: { ...taskAdd, kind: 'automation' },
+    why: 'a task is one of the known kinds',
   },
 ] as const;

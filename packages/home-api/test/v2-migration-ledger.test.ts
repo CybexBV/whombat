@@ -27,17 +27,23 @@ import {
   LEDGER_EFFECTS,
   LEDGER_NEXT,
   LEDGER_NEXT_ACTIONS,
+  LEDGER_OWNER_TASKS_MAX,
   LEDGER_REASONS,
+  LEDGER_REFUSALS,
   LEDGER_ROW_EFFECTS_MAX,
   LEDGER_ROW_NEXT_MAX,
   LEDGER_ROW_REASONS_MAX,
+  LEDGER_TASK_KINDS,
   LEDGER_TASK_ORIGINALS_MAX,
   type LedgerOriginal,
   LedgerOriginal as LedgerOriginalSchema,
   LedgerSummary,
+  LedgerTask,
+  type LedgerTaskAdd,
   ledgerIndependentNeeded,
   ledgerNextFor,
   ledgerTargetMet,
+  ledgerTaskAddCheck,
   MIGRATION_LEDGER_CHOICES_MAX,
   MIGRATION_LEDGER_FRESH_SECONDS,
   MIGRATION_LEDGER_PAGE_MAX,
@@ -59,7 +65,11 @@ const BASE32 = 'abcdefghijklmnopqrstuvwxyz234567';
 /** A made-up reference of the Home box's own kind, distinct for each `i` below 1024. */
 const ref = (prefix: string, i: number) => `${prefix}_${'a'.repeat(14)}${BASE32[i >> 5]}${BASE32[i & 31]}`;
 const reads = ['summary', 'originals', 'original', 'groups', 'tasks'] as const;
-const changes = [LEDGER_EXAMPLES.essentialSet.input, LEDGER_EXAMPLES.changesAccept.input];
+const changes = [
+  LEDGER_EXAMPLES.essentialSet.input,
+  LEDGER_EXAMPLES.changesAccept.input,
+  LEDGER_EXAMPLES.taskAdd.input,
+];
 const readInputs = [
   LEDGER_EXAMPLES.summary.input,
   LEDGER_EXAMPLES.originals.input,
@@ -219,14 +229,22 @@ describe('Home API 2.24: the migration ledger', () => {
     // A refusal carries nothing else, so nothing of a changed ledger or of another home rides along.
     expect(parses({ ...output, summary: LEDGER_SUMMARY })).toBe(false);
     expect(LEDGER_EXAMPLES.otherHome.output).toMatchObject({ status: 'refused', why: 'unknown_ref' });
-    for (const example of [LEDGER_EXAMPLES.essentialSet, LEDGER_EXAMPLES.changesAccept]) {
+    for (const example of [
+      LEDGER_EXAMPLES.essentialSet,
+      LEDGER_EXAMPLES.changesAccept,
+      LEDGER_EXAMPLES.taskAdd,
+    ]) {
       expect(example.output.request).toBe(example.input.request);
       expect(example.output.summary.revision).toBeGreaterThan(example.input.revision);
     }
   });
 
   it('keeps the earlier score when the owner changes the baseline, and works the score out rather than taking it', () => {
-    for (const example of [LEDGER_EXAMPLES.essentialSet, LEDGER_EXAMPLES.changesAccept]) {
+    for (const example of [
+      LEDGER_EXAMPLES.essentialSet,
+      LEDGER_EXAMPLES.changesAccept,
+      LEDGER_EXAMPLES.taskAdd,
+    ]) {
       const { score, earlier } = example.output.summary;
       expect(earlier).toEqual(LEDGER_SUMMARY.score);
       expect(score.baseline.version).toBe(LEDGER_SUMMARY.score.baseline.version + 1);
@@ -448,6 +466,152 @@ describe('Home API 2.24: the migration ledger', () => {
     ).toMatchObject({ view: 'ledger', summary: { revision: saved.summary.revision } });
   });
 
+  it('lets the owner add an essential task Bring in couldn’t find, always essential and untested', () => {
+    const { input, output } = LEDGER_EXAMPLES.taskAdd;
+    const read = MigrationLedgerInput.parse(input);
+    expect(read).toMatchObject({ action: 'task.add', name: input.name, kind: 'switch' });
+    expect(output.task).toMatchObject({
+      from: 'owner',
+      essential: true,
+      result: 'untested',
+      at: null,
+      name: input.name,
+      originals: input.originals,
+    });
+    expect(output.task.chosen).not.toBeNull();
+    // One more essential task, untested, so the score can only go down; the earlier baseline's score stays beside it.
+    const before = LEDGER_SUMMARY.essentials;
+    expect(output.summary.essentials).toEqual({
+      ...before,
+      total: before.total + 1,
+      untested: before.untested + 1,
+    });
+    expect(output.summary.score.met).toBe(false);
+    expect(output.summary.originals).toEqual(LEDGER_SUMMARY.originals);
+    // Bring in's tasks and the owner's read the same way; an owner's task is always one the owner chose.
+    for (const task of LEDGER_EXAMPLES.tasks.output.tasks) expect(task.from).toBe('import');
+    expect(LedgerTask.safeParse(output.task).success).toBe(true);
+    expect(LedgerTask.safeParse({ ...output.task, chosen: null }).success).toBe(false);
+    expect(LedgerTask.safeParse({ ...output.task, from: 'assistant' }).success).toBe(false);
+    // The answer never claims more than an essential, untested task of the owner's.
+    for (const task of [
+      { ...output.task, essential: false },
+      { ...output.task, result: 'passed', at: '2026-12-17T09:34:00+01:00' },
+      { ...output.task, result: 'failed', at: '2026-12-17T09:34:00+01:00' },
+      { ...output.task, result: 'stale' },
+      { ...output.task, at: '2026-12-17T09:34:00+01:00' },
+      { ...output.task, from: 'import' },
+    ])
+      expect(parses({ ...output, task }), JSON.stringify(task)).toBe(false);
+    // The other changes' answers carry no task.
+    expect('task' in LEDGER_EXAMPLES.essentialSet.output).toBe(false);
+    expect(parses({ ...LEDGER_EXAMPLES.stale.output, task: output.task })).toBe(false);
+  });
+
+  it('takes a task’s name, kind and the originals it depends on, bounded, and nothing else', () => {
+    const add = LEDGER_EXAMPLES.taskAdd.input;
+    const accepts = (changed: Record<string, unknown>) =>
+      MigrationLedgerInput.safeParse({ ...add, ...changed }).success;
+    // Without originals it depends on none the owner knows.
+    const { originals: _, ...bare } = add;
+    expect(MigrationLedgerInput.parse(bare)).toMatchObject({ action: 'task.add', originals: [] });
+    for (const kind of LEDGER_TASK_KINDS) expect(accepts({ kind }), kind).toBe(true);
+    const originals = Array.from({ length: LEDGER_TASK_ORIGINALS_MAX + 1 }, (_, i) => ref('lo', i));
+    expect(accepts({ originals: originals.slice(1) })).toBe(true);
+    expect(accepts({ originals })).toBe(false);
+    expect(accepts({ name: 'a'.repeat(80) })).toBe(true);
+    expect(accepts({ name: 'a'.repeat(81) })).toBe(false);
+    expect(accepts({ name: '' })).toBe(false);
+    for (const changed of [
+      { revision: 0 },
+      { request: 'short' },
+      { request: 'rq ledger task 1' },
+      { originals: [LEDGER_REFS.hallSwitches] },
+      { originals: [LEDGER_REFS.hallGroup] },
+      { originals: LEDGER_REFS.hallLights },
+      { essential: true },
+      { from: 'owner' },
+      { chosen: { by: 'Mara Okafor', at: '2026-12-17T09:33:00+01:00' } },
+      { result: 'untested' },
+      { trials: { pinned: 3, matched: 3, differed: 0, unobserved: 0 } },
+    ])
+      expect(accepts(changed), JSON.stringify(changed)).toBe(false);
+  });
+
+  it('answers a repeated request as the first time and refuses a reused one, a stale revision, another home’s original or a full ledger', () => {
+    const add: LedgerTaskAdd = MigrationLedgerInput.parse(LEDGER_EXAMPLES.taskAdd.input) as LedgerTaskAdd;
+    const ledger = {
+      revision: add.revision,
+      earlier: null,
+      holds: (o: string) => o === LEDGER_REFS.hallLights,
+      added: 0,
+    };
+    expect(ledgerTaskAddCheck(add, ledger)).toEqual({ do: 'add' });
+    expect(ledgerTaskAddCheck(add, { ...ledger, added: LEDGER_OWNER_TASKS_MAX - 1 })).toEqual({ do: 'add' });
+    // A lost answer asked again: the first change moved the ledger on, and the ledger may be full since.
+    const moved = { ...ledger, revision: add.revision + 1, earlier: add, added: LEDGER_OWNER_TASKS_MAX };
+    expect(ledgerTaskAddCheck(add, moved)).toEqual({ do: 'again' });
+    expect(ledgerTaskAddCheck({ ...add, originals: [...add.originals].reverse() }, moved)).toEqual({
+      do: 'again',
+    });
+    // The same request id for anything else changes nothing.
+    for (const other of [
+      { ...add, name: 'Garage freezer alarm reaches us' },
+      { ...add, kind: 'alert' as const },
+      { ...add, originals: [] },
+      { ...add, revision: add.revision + 1 },
+    ])
+      expect(ledgerTaskAddCheck(other, moved), JSON.stringify(other)).toEqual({
+        do: 'refuse',
+        why: 'request_reused',
+      });
+    const choice = MigrationLedgerInput.parse({
+      ...LEDGER_EXAMPLES.essentialSet.input,
+      request: add.request,
+    });
+    expect(ledgerTaskAddCheck(add, { ...ledger, earlier: choice })).toEqual({
+      do: 'refuse',
+      why: 'request_reused',
+    });
+    // A new request: the revision first, then the originals, then room.
+    const refuse = (why: string) => ({ do: 'refuse', why });
+    expect(ledgerTaskAddCheck(add, { ...ledger, revision: add.revision + 1 })).toEqual(refuse('stale'));
+    expect(ledgerTaskAddCheck(add, { ...ledger, revision: add.revision - 1 })).toEqual(refuse('stale'));
+    expect(ledgerTaskAddCheck(add, { ...ledger, holds: () => false })).toEqual(refuse('unknown_ref'));
+    expect(ledgerTaskAddCheck(add, { ...ledger, added: LEDGER_OWNER_TASKS_MAX })).toEqual(refuse('full'));
+    expect(
+      ledgerTaskAddCheck(add, { ...ledger, revision: add.revision + 1, added: LEDGER_OWNER_TASKS_MAX }),
+    ).toEqual(refuse('stale'));
+    expect(ledgerTaskAddCheck(add, { ...ledger, holds: () => false, added: LEDGER_OWNER_TASKS_MAX })).toEqual(
+      refuse('unknown_ref'),
+    );
+    expect(ledgerTaskAddCheck({ ...add, originals: [] }, { ...ledger, holds: () => false })).toEqual({
+      do: 'add',
+    });
+    // The examples answer as the check says, and a refusal carries nothing but why and the revision now.
+    expect(LEDGER_EXAMPLES.taskAddAgain.output).toMatchObject({ again: true, request: add.request });
+    expect(LEDGER_EXAMPLES.taskAddAgain.output.summary.revision).toBeGreaterThan(add.revision);
+    for (const [name, why] of [
+      ['taskAddReused', 'request_reused'],
+      ['taskAddOtherHome', 'unknown_ref'],
+      ['taskAddFull', 'full'],
+    ] as const) {
+      expect(LEDGER_EXAMPLES[name].output, name).toMatchObject({ status: 'refused', why });
+      expect(parses({ ...LEDGER_EXAMPLES[name].output, task: LEDGER_EXAMPLES.taskAdd.output.task })).toBe(
+        false,
+      );
+    }
+    for (const why of LEDGER_REFUSALS) expect(parses({ status: 'refused', why, revision: 8 })).toBe(true);
+    // An app shows the ledger from the owner's saved answer, like any other.
+    const saved = LEDGER_EXAMPLES.taskAdd.output;
+    expect(
+      migrationLedgerView(HOME_MIGRATION_LEDGER_MINOR, saved, Date.parse(saved.summary.checked) + 1000, {
+        ...owner,
+        connected: true,
+      }),
+    ).toMatchObject({ view: 'ledger', summary: { revision: saved.summary.revision }, choose: true });
+  });
+
   it('fits a page of the largest rows, tasks and details in one message', () => {
     const long = '𝔸'.repeat(80);
     const effects = LEDGER_EFFECTS.flatMap((effect) =>
@@ -531,6 +695,13 @@ describe('Home API 2.24: the migration ledger', () => {
       next: 'p2',
     };
     expect(parses(tasks)).toBe(true);
+    const added = {
+      ...LEDGER_EXAMPLES.taskAdd.output,
+      request: 'r'.repeat(64),
+      task: { ...task(0), from: 'owner', essential: true, result: 'untested', at: null },
+    };
+    expect(parses(added)).toBe(true);
+    expect(homeJsonBytes({ ok: true, api: HOME_API, output: added })).toBeLessThan(HOME_MESSAGE_MAX_BYTES);
     // A page that wouldn't fit one message doesn't read: the Home box sends fewer rows.
     const tooMany = page(Array.from({ length: MIGRATION_LEDGER_PAGE_MAX }, (_, i) => largest(i)));
     expect(parses(tooMany)).toBe(false);

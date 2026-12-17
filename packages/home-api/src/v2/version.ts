@@ -96,6 +96,7 @@ export {
  * 2.23 lets the owner preview and clear imported Home Assistant records (`migration.clearImport`).
  * 2.24 is the migration ledger (`migration-ledger.ts`: `migration.ledger`): owners and admins read one row per original
  * automation of the frozen inventory, the household's essential tasks and the groups that move together, with a
- * versioned score; the owner chooses which tasks are essential and accepts changed sources, naming the revision seen.
+ * versioned score; the owner chooses which tasks are essential, adds essential tasks Bring in couldn't find and accepts
+ * changed sources, naming the revision seen.
  */
 export const HOME_API: HomeApiVersion = { major: 2, minor: 24 };

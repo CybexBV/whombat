@@ -134,3 +134,33 @@ the import and move progress are gone, including edits to imported items, import
 dashboard copies and their starts, reviews, AI move suggestions and temporary light permission. The box
 keeps separate Home items, its Home Assistant connection, audit records and any pause. It sends nothing
 to Home Assistant. The apps refresh Home data and return to setup. Older boxes keep the existing flow.
+
+## The migration ledger on Home API 2.24
+
+The contract is `migration.ledger` in `v2/migration-ledger.ts`, with examples in `v2/migration-ledger-examples.ts`.
+Below 2.24 the call is `unknown_call`, and an app keeps showing `migration.status`. Owners and admins read it through
+their own session by any route; `migrationLedgerView` says what an app shows. It answers a `summary`, pages of
+`originals`, `groups` and `tasks`, and one `original`'s detail. The summary's `revision` changes with anything in the
+ledger. A frozen baseline has a score; the score of the baseline before stays beside it.
+
+Only the owner changes anything, on the home network or the box's own Link (`migrationLedgerRouteAllowed`). Each change
+names the `revision` the owner saw and a `request` id:
+
+- `essential.set` chooses which tasks are essential.
+- `task.add` records an essential task Bring in couldn't find, such as a wall switch, an alert, a dashboard or a
+  protection: a `name`, a `kind` and up to 16 `originals` it depends on (each once; none when the owner knows none).
+  The Home box makes its reference. The task is always the owner's (`from: 'owner'`), essential and untested; no field
+  can say otherwise, and `saved.task` is refused if it does. `essential.set` changes it later like any task. Bring in's
+  own tasks say `from: 'import'`.
+- `changes.accept` lets a changed source join the baseline and restarts that original's trials.
+
+Once a baseline is frozen, each change starts the next baseline version. The Home box checks `task.add` in the order
+`ledgerTaskAddCheck` gives. A request id that already made a change is answered as the first time (`again`) when it is
+the same task at the same revision, so a lost answer can be asked again; any other use of that request id is
+`request_reused`. Then the box checks for a ledger changed since (`stale`), an original it doesn't hold (`unknown_ref`)
+and an owner who already added 100 tasks (`LEDGER_OWNER_TASKS_MAX`, `full`). A refusal changes nothing and carries only
+why and the revision now. The app reads the ledger again and never sends a choice again by itself.
+
+No change raises an original's stage, records a task's result, switches a rule, controls a device or hands control
+over. An original counts as verified only with at least three pinned trials, all matched. A compatibility control
+never shows as independent.

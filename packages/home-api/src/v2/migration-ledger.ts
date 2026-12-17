@@ -10,7 +10,8 @@
  *   with the part of the source it sits in), what it does grouped by kind of effect and how Home would do each, the
  *   Home values proposed for it, and the next steps that are safe to take.
  * - **Essential tasks.** The household's essential tasks (switches, dashboards, scenes, routines, protections, access
- *   and alerts) with the originals each depends on and its last result. The owner chooses which are essential.
+ *   and alerts) with the originals each depends on and its last result. Bring in finds what the inventory shows; the
+ *   owner adds what it can't (a wall switch, an alert, a dashboard, a protection) and chooses which are essential.
  * - **Groups.** Originals that write the same things, share helpers or call each other move together; a group's page
  *   counts its rows by stage.
  * - **A versioned summary.** The ledger's `revision` changes with anything in it; a page names the revision it was
@@ -18,12 +19,13 @@
  *   before stays alongside (`earlier`), so a change can't hide an earlier failure. Before a baseline (a new home, or a
  *   move not yet frozen) there is no score.
  *
- * Only the owner changes anything here, and only two things: which tasks are essential (`essential.set`) and that a
- * changed source becomes the baseline's (`changes.accept`), which starts that original's proof again. Both name the
- * revision the owner saw; a ledger changed since is refused (`stale`) and the owner reads it again. Nothing here
- * switches a rule, controls a device, hands control over, or raises an original's stage: proof comes only from the Home
- * box's own records and independent observation. An effect Home sends through Home Assistant (compatibility) never
- * counts as independent.
+ * Only the owner changes anything here, and only three things: which tasks are essential (`essential.set`), an
+ * essential task Bring in couldn't find (`task.add`, always essential and untested), and that a changed source becomes
+ * the baseline's (`changes.accept`), which starts that original's proof again. Each names the revision the owner saw
+ * and a request id; a ledger changed since is refused (`stale`) and the owner reads it again. Nothing here switches a
+ * rule, controls a device, hands control over, raises an original's stage or records a task's result: proof comes only
+ * from the Home box's own records and independent observation. An effect Home sends through Home Assistant
+ * (compatibility) never counts as independent.
  *
  * The rows carry names to show, Home's own ids and fixed codes, never Home Assistant's ids, YAML, templates, service
  * names, message texts, recipients, topics, addresses or script arguments. Reads come in the person's own session by
@@ -454,22 +456,42 @@ export const LedgerTaskResult = z.enum(['untested', 'passed', 'failed', 'stale']
 
 export const LEDGER_TASK_ORIGINALS_MAX = 16;
 
-export const LedgerTask = z.strictObject({
-  ref: LedgerTaskRef,
-  name: Name,
-  kind: LedgerTaskKind,
-  /** The owner's choice. */
-  essential: z.boolean(),
-  /** The originals it depends on; the rest are counted. */
-  originals: z.array(LedgerOriginalRef).max(LEDGER_TASK_ORIGINALS_MAX),
-  originalsMore: Count,
-  result: LedgerTaskResult,
-  /** When its result was recorded; null while untested. */
-  at: Timestamp.nullable(),
-  /** When the owner last chose, and their name then; null when nobody chose yet. */
-  chosen: z.strictObject({ by: Name, at: Timestamp }).nullable(),
-});
+/** Where a task came from: Bring in found it in the inventory, or the owner added it (`task.add`). */
+export const LedgerTaskFrom = z.enum(['import', 'owner']);
+
+export const LedgerTask = z
+  .strictObject({
+    ref: LedgerTaskRef,
+    name: Name,
+    kind: LedgerTaskKind,
+    from: LedgerTaskFrom,
+    /** The owner's choice. */
+    essential: z.boolean(),
+    /** The originals it depends on; the rest are counted. */
+    originals: z.array(LedgerOriginalRef).max(LEDGER_TASK_ORIGINALS_MAX),
+    originalsMore: Count,
+    result: LedgerTaskResult,
+    /** When its result was recorded; null while untested. */
+    at: Timestamp.nullable(),
+    /** When the owner last chose, and their name then; null when nobody chose yet. */
+    chosen: z.strictObject({ by: Name, at: Timestamp }).nullable(),
+  })
+  .refine((t) => t.from === 'import' || t.chosen !== null, 'the owner chose a task they added');
 export type LedgerTask = z.infer<typeof LedgerTask>;
+
+/**
+ * Whether a task is as `task.add` makes it: the owner's, essential, untested and with no result time. Adding a task
+ * never records that it passed.
+ */
+export function ledgerTaskAddedHolds(task: LedgerTask): boolean {
+  return (
+    task.from === 'owner' &&
+    task.essential &&
+    task.result === 'untested' &&
+    task.at === null &&
+    task.chosen !== null
+  );
+}
 
 export const LedgerStageCounts = z.strictObject({
   identified: Count,
@@ -598,6 +620,8 @@ export const MIGRATION_LEDGER_PAGE_MAX = 40;
 export const MIGRATION_LEDGER_PAGE_MIN = 12;
 /** The most choices one owner's change carries. */
 export const MIGRATION_LEDGER_CHOICES_MAX = 32;
+/** The most tasks the owner adds to one ledger; one more is refused (`full`) and adds nothing. */
+export const LEDGER_OWNER_TASKS_MAX = 100;
 
 const unique = <T>(all: readonly T[]) => new Set(all).size === all.length;
 
@@ -648,10 +672,31 @@ export const MigrationLedgerInput = z.discriminatedUnion('action', [
       .max(MIGRATION_LEDGER_CHOICES_MAX)
       .refine((o) => unique(o.map((c) => c.original)), 'each original once'),
   }),
+  /**
+   * The owner's: an essential task Bring in couldn't find in the inventory (a wall switch, an alert, a dashboard, a
+   * protection), with the originals it depends on when the owner knows them. The Home box makes its reference. It is
+   * essential and untested: no field says otherwise, and nothing here records a result or raises a stage;
+   * `essential.set` changes it later like any task. Once a baseline is frozen it starts the next baseline version and
+   * keeps the score of the one before.
+   */
+  z.strictObject({
+    action: z.literal('task.add'),
+    revision: LedgerRevision,
+    request: RequestId,
+    /** The owner's words for it: text to show, never an instruction. */
+    name: Name,
+    kind: LedgerTaskKind,
+    originals: z
+      .array(LedgerOriginalRef)
+      .max(LEDGER_TASK_ORIGINALS_MAX)
+      .refine(unique, 'each original once')
+      .default([]),
+  }),
 ]);
 export type MigrationLedgerInput = z.infer<typeof MigrationLedgerInput>;
+export type LedgerTaskAdd = Extract<MigrationLedgerInput, { action: 'task.add' }>;
 
-const LEDGER_CHANGES: ReadonlySet<string> = new Set(['essential.set', 'changes.accept']);
+const LEDGER_CHANGES: ReadonlySet<string> = new Set(['essential.set', 'changes.accept', 'task.add']);
 
 /** Whether this input asks for a change, and so is the owner's and only on the household's own routes. */
 export function migrationLedgerChanges(input: unknown): boolean {
@@ -682,11 +727,67 @@ export function migrationLedgerRouteAllowed(route: HomeRoute, input: unknown): b
  * Why the ledger didn't answer or change: the ledger changed since the revision a change named, or since a page's
  * cursor was made (`stale`); a reference this Home box doesn't know, as one from another home (`unknown_ref`); a source
  * that changed again since the version named (`version_changed`); a source that hasn't changed (`not_changed`); a
- * change on a route it may not come by (`route`). Nothing was changed; `revision` is the ledger's now, and the app
- * reads again before the owner chooses again.
+ * change on a route it may not come by (`route`); a request id that already made a different change
+ * (`request_reused`); the owner added as many tasks as a ledger holds (`full`, `LEDGER_OWNER_TASKS_MAX`). Nothing was
+ * changed; `revision` is the ledger's now, and the app reads again before the owner chooses again.
  */
-export const LEDGER_REFUSALS = ['stale', 'unknown_ref', 'version_changed', 'not_changed', 'route'] as const;
+export const LEDGER_REFUSALS = [
+  'stale',
+  'unknown_ref',
+  'version_changed',
+  'not_changed',
+  'route',
+  'request_reused',
+  'full',
+] as const;
 export const LedgerRefusal = z.enum(LEDGER_REFUSALS);
+export type LedgerRefusal = z.infer<typeof LedgerRefusal>;
+
+const sameSet = <T>(a: readonly T[], b: readonly T[]) => {
+  const all = new Set(a);
+  return all.size === new Set(b).size && b.every((x) => all.has(x));
+};
+
+/**
+ * What the Home box does with the owner's `task.add`, checked in this order, so a lost answer is safe to ask again:
+ *
+ * 1. A request id that already made a change: the same task at the same revision is answered as the first time
+ *    (`again`), though that first change moved the ledger on; anything else is `request_reused`.
+ * 2. A ledger changed since the revision named: `stale`.
+ * 3. An original the ledger doesn't hold, as one from another home: `unknown_ref`.
+ * 4. The owner added `LEDGER_OWNER_TASKS_MAX` tasks already: `full`.
+ *
+ * Only `add` changes anything. A refusal records nothing, so its request id stays free.
+ */
+export function ledgerTaskAddCheck(
+  input: LedgerTaskAdd,
+  ledger: {
+    readonly revision: number;
+    /** The change this request id made before; null when it made none. */
+    readonly earlier: MigrationLedgerInput | null;
+    readonly holds: (original: LedgerOriginalRef) => boolean;
+    /** The tasks the owner added to this ledger so far, essential now or not. */
+    readonly added: number;
+  },
+):
+  | { readonly do: 'add' }
+  | { readonly do: 'again' }
+  | { readonly do: 'refuse'; readonly why: LedgerRefusal } {
+  const { earlier } = ledger;
+  if (earlier !== null) {
+    const same =
+      earlier.action === 'task.add' &&
+      earlier.revision === input.revision &&
+      earlier.name === input.name &&
+      earlier.kind === input.kind &&
+      sameSet(earlier.originals, input.originals);
+    return same ? { do: 'again' } : { do: 'refuse', why: 'request_reused' };
+  }
+  if (input.revision !== ledger.revision) return { do: 'refuse', why: 'stale' };
+  if (!input.originals.every((o) => ledger.holds(o))) return { do: 'refuse', why: 'unknown_ref' };
+  if (ledger.added >= LEDGER_OWNER_TASKS_MAX) return { do: 'refuse', why: 'full' };
+  return { do: 'add' };
+}
 
 export const MigrationLedgerOutput = z.discriminatedUnion('status', [
   z.strictObject({ status: z.literal('summary'), summary: LedgerSummary }),
@@ -744,13 +845,22 @@ export const MigrationLedgerOutput = z.discriminatedUnion('status', [
       next: MoveInCursor.nullable(),
     })
     .refine(fitsHomePage),
-  /** The owner's change was made (or, `again`, already was by this request), and the ledger now. */
-  z.strictObject({
-    status: z.literal('saved'),
-    request: RequestId,
-    again: z.boolean(),
-    summary: LedgerSummary,
-  }),
+  /**
+   * The owner's change was made (or, `again`, already was by this request), and the ledger now. After `task.add`,
+   * `task` is the task it added, as it added it.
+   */
+  z
+    .strictObject({
+      status: z.literal('saved'),
+      request: RequestId,
+      again: z.boolean(),
+      task: LedgerTask.optional(),
+      summary: LedgerSummary,
+    })
+    .refine(
+      (s) => s.task === undefined || ledgerTaskAddedHolds(s.task),
+      'an added task is essential and untested',
+    ),
   z.strictObject({ status: z.literal('refused'), why: LedgerRefusal, revision: LedgerRevision }),
 ]);
 export type MigrationLedgerOutput = z.infer<typeof MigrationLedgerOutput>;

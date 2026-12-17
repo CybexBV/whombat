@@ -917,7 +917,8 @@ export const HOME_CALLS = {
   },
   /*
    * From 2.24, the migration ledger (`migration-ledger.ts`): one row per original, the essential tasks and the groups
-   * that move together, for owners and admins; choosing essential tasks and accepting a changed source are the owner's.
+   * that move together, for owners and admins; choosing and adding essential tasks and accepting a changed source are
+   * the owner's.
    */
   'migration.ledger': {
     ...read(MigrationLedgerInput, MigrationLedgerOutput),
