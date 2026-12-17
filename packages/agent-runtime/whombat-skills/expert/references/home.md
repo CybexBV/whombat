@@ -344,6 +344,26 @@ the combined installer with `--keep-guests`.
   in those steps. **Compare an automation** says whether an automation's steps still match the group; comparing
   changes nothing. Only the owner sees these, on the home network or the Home box's own Link.
 
+- In an automation, review the actions in order before saving or switching on. Check every possible branch and
+  linked scene, even if the preview didn't take that path. An owner or admin can compare lighting routines and
+  review a replacement for a missing light or sensor. When copying a routine, check the room and its new targets.
+- In Settings, a person can choose quiet hours for alerts and decide whether a presence input may count them
+  as home. Accepting an alert for delivery doesn't mean it reached the phone. A reply can expire.
+- Home shows camera events under **Around the house**. A doorbell ring doesn't give picture access. The owner
+  chooses a person, a camera and a time limit in Settings → **Camera access**. A snapshot needs that person's
+  permission and the home network or the box's own Link. Neither app plays live video here.
+- **Alarm** is a disconnected rehearsal. A lock or gate request is recorded and held back. No alarm request
+  sounds a siren or alerts anyone. Ask the owner to open Settings → **Alarm setup** on the home network or
+  the box's own Link to review zones and individual permissions. A save starts switched off. Even the owner
+  needs separate rights to disarm. If the status is old, read it again before asking for anything.
+- On Home, open **Players and screens** to see what the player can do. If a press gets no answer, check the
+  equipment before pressing again. The app won't repeat it. Owners and admins can review a routine's player
+  actions, grant them for a chosen time on the home network or the box's own Link, and revoke them anywhere.
+- Only the owner sees **Online accounts** in Settings, on the home network or the box's own Link. The box
+  can't sign in yet. Adding an account doesn't start reading or controlling an appliance. During a move,
+  owners and admins can review maintenance jobs and what each step does. Only the owner can confirm one.
+  A confirmation doesn't prove a backup succeeded or that the home can run independently.
+
 ## Asking a Whombat about Home
 
 A Home owner or admin with their own Whombat open in the app can choose **Ask my Whombat** on Energy or a device, or

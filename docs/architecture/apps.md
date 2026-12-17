@@ -685,6 +685,7 @@ scratch or from the saved one, zones and sirens chosen from the home's own value
 Home reviews the draft as a save would, and the save, always switched off, sends Home's token while it holds. Undo
 previews going back once. A saved setup rehearses in shadow or is switched off by its revision and digest. A draft
 and a review go when the person, role, session or Home box changes.
+
 From 2.35 Home has **Players and screens** under Around the house, an automation's page a **Players and screens**
 review for owners and admins, and the editors a **Use a player or screen** step (`media`, `media.act`, `media.review`,
 `media.grant`, `media.revoke`; web `HouseholdMedia.tsx`, `HomeMediaGrant.tsx` and `HomeRuleEditorMedia.tsx`, phone
@@ -701,6 +702,14 @@ read again. Granting names the review read and a length the person chooses (noth
 home network or the box's own Link; a refusal for changed steps reads the review again and never grants in its place.
 Revoking asks first and works from anywhere. A media step keeps exactly what it says, also for a player Home no longer
 lists, and pins its room only when the person asks for it.
+
+The owner can review **Online accounts** in Settings on the home network or the Home box's own Link
+(`onlineAccountsReact.ts`, web `HomeOnlineAccounts.tsx`, phone `OnlineAccountsPart.tsx`). The session and route
+bound what can be read. The page shows consent, unused scopes, quota, provider failures and appliance freshness.
+The box cannot sign in. The move's maintenance view (`maintenanceReviewReact.ts`, web `HomeMaintenanceReview.tsx`,
+phone `MigrateMaintenance.tsx`) includes disabled and unjudged jobs. Owners and admins can read the effects of
+each step. A change of revision starts the list again. Only the owner can confirm or withdraw on the home
+network or the box's own Link. Both views refresh after a lost answer without repeating the change.
 
 Once the move starts, Settings offers **Restart onboarding from scratch**. The shared `useHomeMoveRestart`
 hook resets the saved step during setup. In Shadow, during takeover or after completion it replays the
