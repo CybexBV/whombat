@@ -14,6 +14,7 @@ import { sha256Hex as sha256HexOf } from '@whombat/core/audit';
 import { type DevicePage, HOME_API as HOME_API_1 } from '@whombat/home-api';
 import {
   AppFrame,
+  AppSensorsInput,
   askerRefusal,
   CLAIM_JOBS,
   channelSetupRouteAllowed,
@@ -76,6 +77,7 @@ import { createFakeHomeRules } from '../homeBox/fakeRules';
 import { deriveHomeJoinConfirmTags, joinHomeBoxOverPipe } from '../homeBox/v2/join';
 import type { HomeSealedPipe } from '../homeBox/v2/session';
 import { decodeBase64, encodeBase64 } from '../homeBox/v2/tunnel-pipe';
+import { createDemoAppSensors } from './fakeAppSensors';
 import { fakeHomeBackups, fakeMaintenance, fakeRecoveryCheck } from './fakeBackups';
 import { createDemoChannelSetup } from './fakeChannelSetup';
 import { createFakeHomeDiscovery } from './fakeDiscovery';
@@ -87,7 +89,6 @@ import { createFakeHomeRemoteHelp, type FakeHomeRemoteHelp } from './fakeRemoteH
 import {
   FAKE_WORLD_HOME_HOST,
   FakeWorldHome,
-  type FakeWorldHomeSummary,
   type FakeWorldJoin,
   type FakeWorldPerson,
   type FakeWorldWay,
@@ -481,6 +482,11 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
     now: () => now().getTime(),
     onChange: (person) => live((conn) => conn.person === person, { kind: 'changed', what: ['notify'] }),
   });
+  const sensors = createDemoAppSensors(
+    () => now().getTime(),
+    (id) => home.people.find((p) => p.person === id),
+    (person, people) => changed({ you: [person], people }),
+  );
   const migration = createFakeMigration({
     now,
     home: made,
@@ -877,6 +883,11 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
     const person = home.people.find((p) => p.person === who.person);
     if (!person) return { ok: false, error: { code: 'removed' } };
     switch (call) {
+      case 'app.sensors': {
+        const way = person.ways.find((w) => w.way === who.way);
+        if (!way) return { ok: false, error: { code: 'removed' } };
+        return { ok: true, output: sensors.answer(AppSensorsInput.parse(input), person.person, way) };
+      }
       case 'groups':
         if (!groupsRouteAllowed(who.route))
           return { ok: false, error: { code: 'not_allowed', need: 'owner' } };
@@ -1118,6 +1129,7 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
         const movedIn = moveIn.answer(call, input, { role: person.role, name: person.name });
         if (movedIn) return movedIn;
         const moved = migration.answer(call, input, {
+          person: person.person,
           route: who.route,
           role: person.role,
           name: person.name,
@@ -1174,6 +1186,7 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
     const target = home.people.find((p) => p.person === person);
     const gone = target?.ways.find((w) => w.way === way);
     if (!target || !gone) return;
+    sensors.forget(person, way);
     notify.forget({ way });
     change((h) => {
       const p = h.people.find((x) => x.person === person);
@@ -1187,6 +1200,7 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
   const removePerson = (person: string, removed: boolean) => {
     const target = home.people.find((p) => p.person === person);
     if (!target) return;
+    sensors.forget(person);
     notify.forget({ person });
     change((h) => {
       h.people = h.people.filter((p) => p.person !== person);
@@ -1474,21 +1488,4 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
   return box;
 }
 
-/** The six letters' state and who is on it, for a journey's checks (`FakeWorldHomeControls.state`). */
-export function fakeWorldHomeSummary(home: FakeWorldHome, now: Date): FakeWorldHomeSummary {
-  return {
-    name: home.name,
-    letters: home.letters,
-    claimed: home.people.length > 0,
-    reachable: home.reachable,
-    people: home.people.map((p) => ({
-      name: p.name,
-      role: p.role,
-      ways: p.ways.map((w) => ({ kind: w.kind, device: w.kind === 'whombat' ? w.device : null })),
-    })),
-    joins: home.joins
-      .filter((j) => Date.parse(j.until) > now.getTime())
-      .map((j) => ({ name: j.name, kind: j.kind, code: fakeWorldJoinCode(j.key), from: j.from })),
-    invites: home.invites.filter((i) => Date.parse(i.until) > now.getTime()).length,
-  };
-}
+export { fakeWorldHomeSummary } from './fakeWorld';

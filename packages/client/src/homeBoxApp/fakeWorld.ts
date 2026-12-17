@@ -537,3 +537,22 @@ export interface FakeWorldHomeControls {
   /** Where the move from Home Assistant stands, as the owner hears it (`migration`), or null without a Home box. */
   migration(): Migration | null;
 }
+
+/** The six letters' state and who is on it, for a journey's checks (`FakeWorldHomeControls.state`). */
+export function fakeWorldHomeSummary(home: FakeWorldHome, now: Date): FakeWorldHomeSummary {
+  return {
+    name: home.name,
+    letters: home.letters,
+    claimed: home.people.length > 0,
+    reachable: home.reachable,
+    people: home.people.map((p) => ({
+      name: p.name,
+      role: p.role,
+      ways: p.ways.map((w) => ({ kind: w.kind, device: w.kind === 'whombat' ? w.device : null })),
+    })),
+    joins: home.joins
+      .filter((j) => Date.parse(j.until) > now.getTime())
+      .map((j) => ({ name: j.name, kind: j.kind, code: fakeWorldJoinCode(j.key), from: j.from })),
+    invites: home.invites.filter((i) => Date.parse(i.until) > now.getTime()).length,
+  };
+}

@@ -8,13 +8,16 @@
 import { sha256Hex } from '@whombat/core/audit';
 import { type DevicePage, HOME_API as HOME_API_1 } from '@whombat/home-api';
 import {
+  AppSensorsInput,
   channelSetupRouteAllowed,
   DeviceChannelsInput,
   GroupsInput,
   groupsRouteAllowed,
   HOME_API,
+  HOME_APP_SENSORS_MINOR,
   HOME_CALLS,
   HOME_CHANNEL_SETUP_MINOR,
+  HOME_ENTITY_COVERAGE_MINOR,
   HOME_GROUPS_MINOR,
   HOME_MIGRATION_LEDGER_MINOR,
   HOME_MOVE_IN_MINOR,
@@ -35,7 +38,14 @@ import {
   TargetsPage,
   type You,
 } from '@whombat/home-api/v2';
-import { CALL_EXAMPLES, HOME_BOX, KEYS, PEOPLE, WAYS } from '@whombat/home-api/v2/examples';
+import {
+  APP_SENSOR_EXAMPLES,
+  CALL_EXAMPLES,
+  HOME_BOX,
+  KEYS,
+  PEOPLE,
+  WAYS,
+} from '@whombat/home-api/v2/examples';
 import { createFakeHomeBox, type FakeHomeBox } from '../homeBox/fake';
 import { createFakeHomeDashboards, FAKE_EXTRA_LIGHTS } from '../homeBox/fakeDashboards';
 import { createFakeDeviceSetup } from '../homeBox/fakeDeviceSetup';
@@ -55,6 +65,7 @@ import type { HomeBoxEntry } from '../homeBox/v2/boxes';
 import type { HomeAppSession, HomeLiveEvent, HomeSessionState } from '../homeBox/v2/session';
 import { HomeBoxV2Error } from '../homeBox/v2/whombat';
 import type { HomeConnection, HomeConnectionState } from './connection';
+import { createDemoAppSensors } from './fakeAppSensors';
 import { fakeHomeBackups, fakeMaintenance, fakeRecoveryCheck } from './fakeBackups';
 import { createDemoChannelSetup } from './fakeChannelSetup';
 import { createFakeHomeDiscovery } from './fakeDiscovery';
@@ -383,7 +394,7 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
       ? {
           state: 'open',
           you: { person: youPerson, name: you().name, role: role() },
-          way: 'hw_fakeway',
+          way: youWays().find((w) => w.thisOne)?.way ?? 'hw_fakeway',
           route,
           api: reportedApi,
         }
@@ -409,6 +420,56 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
   const changed = (
     ...what: ('people' | 'invites' | 'joins' | 'you' | 'remote_help' | 'notify' | 'settings')[]
   ) => emit({ kind: 'changed', what });
+  const sensors = createDemoAppSensors(
+    () => now().getTime(),
+    (id) => {
+      const row = people.find((p) => p.person === id);
+      if (!row) return undefined;
+      const ways = id === PEOPLE.mara.person ? maraYou.ways : id === youPerson ? youWays() : [];
+      return { ...row, ways };
+    },
+    (id, household) => {
+      if (id === youPerson) changed('you');
+      if (household) changed('people');
+    },
+  );
+  // In the migration story Mara already shared her phone. The browser can inspect and revoke that grant.
+  if (
+    reportedApi.minor >= HOME_APP_SENSORS_MINOR &&
+    (options.migration === 'ready' || options.migration === 'choose')
+  ) {
+    const { way, device } = APP_SENSOR_EXAMPLES.bind.output.binding;
+    const at = iso(now());
+    const phone = {
+      way,
+      kind: 'phone' as const,
+      name: device,
+      key: '12D3KooWJqpziL3DmZLDa5te3WP229NhZTznWuZQE8boTJUmnVCS',
+      thisOne: false,
+      since: at,
+      lastSeen: at,
+      jobs: [],
+    };
+    maraYou.ways.push(phone);
+    people
+      .find((p) => p.person === PEOPLE.mara.person)
+      ?.ways?.push({ way, kind: 'phone', since: at, lastSeen: at, jobs: [] });
+    const bound = sensors.answer(
+      AppSensorsInput.parse({ ...APP_SENSOR_EXAMPLES.bind.input, request: 'rq_fixture_phone' }),
+      PEOPLE.mara.person,
+      phone,
+    );
+    if (bound.status === 'bound')
+      sensors.answer(
+        {
+          action: 'report',
+          binding: bound.binding.binding,
+          readings: APP_SENSOR_EXAMPLES.report.input.readings.map((r) => ({ ...r, at: bound.binding.since })),
+        },
+        PEOPLE.mara.person,
+        phone,
+      );
+  }
   // Phone messages (2.8): this person's phones and browsers, waiting while its own Link is off.
   const notify = createFakeHomeNotify({
     link: () => ownLink.on,
@@ -612,6 +673,7 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
       case 'me.ways.remove': {
         const way = String(input.way);
         if (youWays().find((w) => w.way === way)?.thisOne) refuse({ code: 'invalid_input', paths: ['way'] });
+        sensors.forget(youPerson, way);
         if (as === 'owner') maraYou.ways = maraYou.ways.filter((w) => w.way !== way);
         people = people.map((p) =>
           p.person === youPerson ? { ...p, ways: (p.ways ?? []).filter((w) => w.way !== way) } : p,
@@ -621,6 +683,7 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
       }
       case 'me.leave':
         if (role() === 'owner') refuse({ code: 'only_owner' });
+        sensors.forget(youPerson);
         people = people.filter((p) => p.person !== youPerson);
         reachable = false;
         for (const l of [...stateListeners]) l({ state: 'closed', why: 'removed' });
@@ -642,6 +705,7 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
         ownerOnly();
         const person = String(input.person);
         if (people.find((p) => p.person === person)?.role === 'owner') refuse({ code: 'only_owner' });
+        sensors.forget(person);
         people = people.filter((p) => p.person !== person);
         invites = invites.filter((i) => i.person !== person);
         changed('people', 'invites');
@@ -651,6 +715,10 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
         ownerOnly();
         const person = String(input.person);
         const way = String(input.way);
+        if (person === youPerson && youWays().some((w) => w.way === way && w.thisOne))
+          refuse({ code: 'invalid_input', paths: ['way'] });
+        sensors.forget(person, way);
+        if (person === PEOPLE.mara.person) maraYou.ways = maraYou.ways.filter((w) => w.way !== way);
         people = people.flatMap((p) => {
           if (p.person !== person) return [p];
           const ways = (p.ways ?? []).filter((w) => w.way !== way);
@@ -854,6 +922,11 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
         reportedApi.minor < HOME_CHANNEL_SETUP_MINOR
       )
         refuse({ code: 'unknown_call', call });
+      if (
+        (call === 'migration.entities' && reportedApi.minor < HOME_ENTITY_COVERAGE_MINOR) ||
+        (call === 'app.sensors' && reportedApi.minor < HOME_APP_SENSORS_MINOR)
+      )
+        refuse({ code: 'unknown_call', call });
       if (call === 'groups' && reportedApi.minor < HOME_GROUPS_MINOR) refuse({ code: 'unknown_call', call });
       if (call === 'migration.ledger' && reportedApi.minor < HOME_MIGRATION_LEDGER_MINOR)
         refuse({ code: 'unknown_call', call });
@@ -866,6 +939,14 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
         spec as { needFor?: (i: unknown) => HomeRole }
       ).needFor;
       if (needFor) need(needFor(parsed.data));
+      if (call === 'app.sensors' || call === 'migration.entities') {
+        const way = youWays().find((w) => w.thisOne);
+        if (!way || !people.some((p) => p.person === youPerson)) return refuse({ code: 'removed' });
+        if (call === 'app.sensors') {
+          const output = sensors.answer(AppSensorsInput.parse(parsed.data), youPerson, way);
+          return homeAnswerOutput(call, output) as HomeCallOutput<N>;
+        }
+      }
       if (call === 'groups') {
         const owner = people.find((p) => p.person === youPerson);
         if (!owner) return refuse({ code: 'removed' });
@@ -919,6 +1000,7 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
         if (status) return status.ok ? (status.output as HomeCallOutput<N>) : refuse(status.error);
       }
       const moved = migration.answer(call, (parsed.data ?? {}) as Record<string, unknown>, {
+        person: youPerson,
         route,
         role: role(),
         name: you().name,

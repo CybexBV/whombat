@@ -1,5 +1,6 @@
 import { deriveSeedKeypair, sha256Hex } from '@whombat/core/audit';
 import {
+  AppSensorsInput,
   CLAIM_JOBS,
   HOME_LINK_CHUNK_BYTES,
   MigrationLedgerInput,
@@ -7,6 +8,7 @@ import {
   PushSetupInput,
 } from '@whombat/home-api/v2';
 import {
+  APP_SENSOR_EXAMPLES,
   CHANNEL_EXAMPLES,
   GROUP_EXAMPLES,
   LEDGER_EXAMPLES,
@@ -70,6 +72,7 @@ async function session(
   box: FakeWorldHomeBox,
   identity: Awaited<ReturnType<typeof generateIdentity>>,
   route: 'whombat' | 'own_link' | 'home_network' = 'whombat',
+  appKind: 'browser' | 'phone' = 'browser',
 ) {
   const [mine, theirs] = memoryByteStreamPair();
   box.accept('app', theirs, 'app', route);
@@ -77,7 +80,7 @@ async function session(
     box: box.key as PeerIdString,
     pipe: fakeWorldStreamPipe(mine),
     identity,
-    appKind: 'browser',
+    appKind,
     appVersion: '1.0.0',
   });
 }
@@ -438,6 +441,69 @@ describe('the fake world’s move from Home Assistant', () => {
     expect(await back.call('groups', GROUP_EXAMPLES.group.input)).toMatchObject({
       rules: [{ state: 'held' }],
     });
+    await back.close();
+  });
+
+  it('scopes inventory access to the route and reports to the phone in the sealed session', async () => {
+    const { box } = await start('fresh', 'ready');
+    const browser = await generateIdentity();
+    await joinHomeBoxOverPipe({
+      pipe: letters(box),
+      appIdentity: browser,
+      letters: FAKE_WORLD_HOME_LETTERS,
+      name: 'Rowan',
+      joiner: { kind: 'browser', device: 'Studio browser' },
+    });
+    const relay = await session(box, browser);
+    const call = 'migration.entities';
+    expect(await relay.call(call, { action: 'entries' })).toMatchObject({ why: 'route' });
+    const summary = await relay.call(call, { action: 'summary' });
+    if (summary.status !== 'summary') throw new Error(summary.status);
+    await relay.close();
+    box.linkOn();
+    const direct = await session(box, browser, 'own_link');
+    const preview = await direct.call(call, {
+      action: 'baseline.preview',
+      revision: summary.summary.revision,
+      accept: { kind: 'freeze' },
+    });
+    if (preview.status !== 'preview') throw new Error(preview.status);
+    const confirm = {
+      action: 'baseline.confirm' as const,
+      confirm: preview.confirm,
+      request: 'rq_accept_list',
+    };
+    expect(await direct.call(call, confirm)).toMatchObject({ status: 'saved' });
+    const person = (await direct.call('me', {})).person;
+    const invite = await direct.call('invites.make', { person, kind: 'app' });
+    const phone = await generateIdentity();
+    const joined = await joinHomeBoxByInviteOverPipe({
+      pipe: letters(box),
+      appIdentity: phone,
+      expectedHomeBoxPeerId: box.key as PeerIdString,
+      code: invite.link.code,
+      joiner: { kind: 'phone', device: 'Studio phone' },
+    });
+    if (!joined.ok) throw new Error('Phone not joined');
+    const mobile = await session(box, phone, 'home_network', 'phone');
+    const grant = await mobile.call('app.sensors', AppSensorsInput.parse(APP_SENSOR_EXAMPLES.bind.input));
+    if (grant.status !== 'bound') throw new Error(grant.status);
+    const send = {
+      action: 'report' as const,
+      binding: grant.binding.binding,
+      readings: [{ sensor: 'battery_level' as const, percent: 39, at: grant.binding.since }],
+    };
+    expect(await direct.call('app.sensors', send)).toMatchObject({ why: 'unknown_ref' });
+    expect(await mobile.call('app.sensors', send)).toMatchObject({ kept: ['battery_level'] });
+    expect(await direct.call('app.sensors', { action: 'mine' })).toMatchObject({
+      bindings: [{ thisOne: false, readings: [{ percent: 39 }] }],
+    });
+    await mobile.close();
+    await direct.call('me.ways.remove', { way: joined.done.way });
+    expect(await direct.call('app.sensors', { action: 'household' })).toMatchObject({ phones: [] });
+    await direct.close();
+    const back = await session(box, browser);
+    expect(await back.call(call, confirm)).toMatchObject({ why: 'route' });
     await back.close();
   });
 

@@ -26,9 +26,12 @@ import {
   MIGRATION_STEPS,
   type Migration,
   type MigrationCard,
+  MigrationEntitiesInput,
+  MigrationEntitiesOutput,
   MigrationLedgerInput,
   MigrationLedgerOutput,
   MigrationSetInput,
+  migrationEntitiesNeed,
   migrationLedgerNeed,
   type ReviewWhy,
   type RuleRow,
@@ -39,6 +42,7 @@ import {
 import { HA_CONNECTIONS, MIGRATION_SHADOW } from '@whombat/home-api/v2/examples';
 import { z } from 'zod';
 import type { FakeHomeBox } from './fake';
+import { createDemoEntities } from './fakeEntities';
 import type { FakeHomeState } from './fakeHome';
 import { createDemoLedger } from './fakeLedger';
 import type { FakeHomeRules } from './fakeRules';
@@ -152,6 +156,7 @@ type Kept = FakeMigrationSnapshot;
 
 /** Who asks: their role and name on the Home box, and their app's language when the fake knows it. */
 export interface FakeMigrationWho {
+  person?: string;
   role: HomeRole;
   route?: HomeRoute;
   name: string;
@@ -561,6 +566,7 @@ export function createFakeMigration(options: FakeMigrationOptions): FakeMigratio
     if (s.phase === 'control') return answer('hand_back');
     if (input.confirm !== token) return answer('preview', token);
     ledger.clear();
+    entities.clear();
     s = emptySnapshot(s.connection);
     touched(['migration', 'rules', 'devices', 'rooms', 'settings']);
     return answer('cleared');
@@ -917,6 +923,7 @@ export function createFakeMigration(options: FakeMigrationOptions): FakeMigratio
         if (!res.ok) return res;
         if (!s.broughtIn) {
           ledger.bringIn();
+          entities.bringIn();
           s.broughtIn = iso();
           begin(who);
           allRulesOff(who.name);
@@ -969,6 +976,21 @@ export function createFakeMigration(options: FakeMigrationOptions): FakeMigratio
       }
       case 'migration':
         return { ok: true, output: migration() };
+      case 'migration.entities': {
+        const parsed = MigrationEntitiesInput.safeParse(input);
+        if (!parsed.success) return refuse({ code: 'invalid_input', paths: [] });
+        const need = migrationEntitiesNeed(parsed.data);
+        if (!who.person || who.screen || who.role === 'member' || (need === 'owner' && who.role !== 'owner'))
+          return refuse({ code: 'not_allowed', need });
+        const output = MigrationEntitiesOutput.parse(
+          entities.answer(parsed.data, who.route ?? 'whombat', who.person),
+        );
+        if (output.status === 'saved' && !output.again) {
+          revision++;
+          (options.emitLedger ?? options.emit)({ kind: 'changed', what: ['migration'] });
+        }
+        return { ok: true, output };
+      }
       case 'migration.ledger': {
         const parsed = MigrationLedgerInput.safeParse(input);
         if (!parsed.success) return refuse({ code: 'invalid_input', paths: [] });
@@ -1063,6 +1085,7 @@ export function createFakeMigration(options: FakeMigrationOptions): FakeMigratio
     'migration',
     'migration.set',
     'migration.clearImport',
+    'migration.entities',
     'migration.ledger',
     'import.review',
     'import.review.check',
@@ -1183,6 +1206,7 @@ export function createFakeMigration(options: FakeMigrationOptions): FakeMigratio
   else if (options.scenario && options.scenario !== 'not_started') scenario(options.scenario);
   else if (options.scenario === 'not_started') s = emptySnapshot(null);
   applyHome();
+  const entities = createDemoEntities(() => now().getTime(), !!s.broughtIn);
   const ledger = createDemoLedger(iso, !!s.broughtIn, options.owner);
 
   return {
