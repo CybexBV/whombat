@@ -214,6 +214,10 @@ Part of [the architecture](../../ARCHITECTURE.md): how Whombat works today.
   Diagnostics are fixed, bounded readings. The connection health pass records numeric trends on the
   usual schedule, including an observed loss of USB even when Gateway cannot answer. The owner page
   carries a pairing stamp to check again before applying a reviewed settings copy or opening a session.
+  The browser verifies the APK signature and content locally and compares the signer with the installed
+  app. Gateway also has a pinned package and release certificate. A one-use review binds the verified
+  bytes to the session. The browser streams them to Android's package manager and checks the result.
+  An uncertain install is never retried automatically.
 - **Shared devices** (`@whombat/core/devices`). Whombat and Home use the same Modbus register codec, read planner
   and JSON pointer reader. Whombat groups nearby reads. Home requests only contiguous registers. The device library
   supplies Home's Shelly and HomeWizard decoders, meter timestamps and colour conversions. Home assigns the same

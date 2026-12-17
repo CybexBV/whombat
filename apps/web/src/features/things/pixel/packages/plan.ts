@@ -245,26 +245,33 @@ async function withTask<T>(
   }
 }
 
+function requireFreshRead(checkedAt: number, now: () => number): void {
+  const age = now() - checkedAt;
+  if (!(age >= -1_000 && age <= PIXEL_APK_SAFETY_MAX_AGE_MS)) fail('safety_stale');
+}
+
 async function checkSafety(
   check: PixelApkSafetyCheck,
-  signal: AbortSignal,
+  ctx: ReadContext,
   gateway: boolean,
   now: () => number,
-): Promise<void> {
+): Promise<number> {
   let safety: PixelApkSafety | null;
   try {
-    safety = await check(signal);
+    safety = await check(ctx.signal);
   } catch {
     return fail('safety_unavailable');
   }
-  throwIfAborted(signal);
+  throwIfAborted(ctx.signal);
   if (!safety || typeof safety.checkedAt !== 'number') fail('safety_unavailable');
-  const age = now() - safety.checkedAt;
-  if (!(age >= -1_000 && age <= PIXEL_APK_SAFETY_MAX_AGE_MS)) fail('safety_stale');
+  requireFreshRead(safety.checkedAt, now);
   if (safety.manage !== true) fail('not_allowed');
   if (safety.backup !== false) fail('backup_active');
-  const quiet = safety.idle === true || (gateway && safety.offlineRecovery === true);
-  if (!quiet) fail('not_idle');
+  // Offline approval is only for a stopped Gateway. It might have recovered since the page was read.
+  if (safety.offlineRecovery === true) {
+    if (!gateway || (await gatewayRunning(ctx)) !== false) fail('not_idle');
+  } else if (safety.idle !== true) fail('not_idle');
+  return safety.checkedAt;
 }
 
 async function requireLineIdle(ctx: ReadContext): Promise<void> {
@@ -346,9 +353,9 @@ export async function planPixelApkInstall(
       }
 
       progress('checking_phone');
-      await checkSafety(options.safety, signal, gateway, now);
       const shell = internals.shell ?? adbApkShell(session.adb);
       const ctx: ReadContext = { shell, signal, subtle };
+      await checkSafety(options.safety, ctx, gateway, now);
       const sdk = await deviceSdk(ctx);
       if (apk.minSdk > sdk || (apk.v3Sdk && (sdk < apk.v3Sdk.min || sdk > apk.v3Sdk.max))) {
         fail('apk_sdk_unsupported');
@@ -558,10 +565,12 @@ export async function runPixelApkInstall(
       const version = await installedVersion(ctx, record.pkg, !record.gateway);
       if (version !== record.installedVersion) fail('changed_since_review');
       if ((await installedPath(ctx, record.pkg)) !== record.path) fail('changed_since_review');
-      await checkSafety(options.safety, signal, record.gateway, now);
+      const checkedAt = await checkSafety(options.safety, ctx, record.gateway, now);
       // The line is the last thing read before the APK goes out, as in the appliance's own checks.
       await requireLineIdle(ctx);
       assertSession(session);
+      if (now() >= plan.expiresAt) fail('plan_expired');
+      requireFreshRead(checkedAt, now);
       const budget = Math.min(session.remainingMs - SESSION_MARGIN_MS, INSTALL_MAX_MS);
       if (budget < PIXEL_APK_MIN_SESSION_MS - SESSION_MARGIN_MS) fail('session_too_short');
       throwIfAborted(signal);

@@ -46,6 +46,7 @@ interface FakeApp {
 class FakePhone implements PixelApkShell {
   sdk = 37;
   line = IDLE;
+  service = 'services\nactive\ngateway\nprocess\n';
   gateway: string | null = GATEWAY;
   apps = new Map<string, FakeApp>();
   commands: string[] = [];
@@ -68,7 +69,7 @@ class FakePhone implements PixelApkShell {
     if (command === SDK_LEVEL) return text(`${this.sdk}\n`);
     if (command === LINE_STATE) return text(this.line);
     if (command === GATEWAY_LOOKUP) return text(this.gateway ? `package=${this.gateway}\n` : 'missing\n');
-    if (command === GATEWAY_SERVICE) return text('services\nactive\ngateway\nprocess\n');
+    if (command === GATEWAY_SERVICE) return text(this.service);
     for (const [name, app] of this.apps) {
       const pkg = checkedPackage(name);
       const listed = `package:${name} versionCode:${app.version}\n`;
@@ -249,8 +250,35 @@ describe('Gateway repair', () => {
     expect(phone.installs).toHaveLength(0);
   });
 
+  it('stops an offline repair when the service has restarted or can no longer be checked', async () => {
+    const { phone, plan, run } = await world();
+    const safety = fresh({ idle: false, offlineRecovery: true });
+    const apk = await buildApk({ package: GATEWAY, versionCode: 211, signer: gatewaySigner });
+    for (const service of [phone.service, 'services\n']) {
+      phone.service = 'services\nempty\n';
+      const review = await plan(apk, { kind: 'gateway' }, safety);
+      phone.service = service;
+      expect(await code(run(review, { safety }))).toBe('not_idle');
+      expect(phone.installs).toHaveLength(0);
+    }
+  });
+
+  it('checks expiry after a slow final phone read', async () => {
+    const { phone, plan, run, internals } = await world();
+    const review = await plan(await buildApk({ package: NOTES, versionCode: 6, signer: owner }));
+    let time = review.createdAt;
+    const safety = async () => {
+      time = review.expiresAt;
+      return fresh({ checkedAt: time })();
+    };
+    Object.assign(internals, { now: () => time });
+    expect(await code(run(review, { safety }))).toBe('plan_expired');
+    expect(phone.installs).toHaveLength(0);
+  });
+
   it('may repair a stopped Gateway the daemon just saw idle, but an app update needs a live idle report', async () => {
-    const { plan } = await world();
+    const { plan, phone } = await world();
+    phone.service = 'services\nempty\n';
     const offline = fresh({ idle: false, offlineRecovery: true });
     const gatewayApk = await buildApk({ package: GATEWAY, versionCode: 211, signer: gatewaySigner });
     expect((await plan(gatewayApk, { kind: 'gateway' }, offline)).change).toBe('newer_version');

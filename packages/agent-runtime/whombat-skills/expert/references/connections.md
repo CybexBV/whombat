@@ -52,6 +52,9 @@ it in their chats, and Whombat watches it and gives it a page.
   its own Android key approval. Compare that fingerprint in person. A locked screen or secure Android
   window can prevent display or interaction. You cannot start a session, use its tools or see the screen.
   Never ask for a debugging key, phone unlock code, screenshot of a secret or the pairing code.
+  To repair Gateway, the owner can reinstall the same signed release or choose a newer one. Check
+  for a stopped service first if Gateway is offline. Other app updates need a newer single APK with
+  the same signer as the installed app. If the connection drops, verify the result before trying again.
 - For a stopped Gateway the owner can choose automatic recovery separately. A phone returning after
   restart can take calls before the first unlock. If texts are not ready, check first unlock, permissions
   and battery restrictions. A missing reading is unknown. Use history to check for repeated USB losses,

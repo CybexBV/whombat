@@ -143,9 +143,13 @@ box's key for checks does not approve the browser, and clearing browser data may
 3. For an unavailable screen, check browser video support, key approval and the lock screen. Android
    can hide secure windows. Never ask for a PIN in chat. After a reboot, user storage and text messages
    may still be waiting for the first unlock even when calls are working.
-4. For app maintenance review the package and version and the effect on service. Use only a signed
-   release APK. Watch for the service returning and check calls, messages and the USB link before
-   trying again. A disconnect during an install leaves its result uncertain.
+4. For app maintenance, review the package, version and effect on service. Select one signed release
+   APK up to 200 MiB. Gateway repair accepts the same version or newer with the pinned release signer.
+   Other updates need a newer build of an installed user app with the same signer. Split packages and
+   signing key changes are unsupported. Each review lasts up to five minutes and works once.
+   If Gateway is offline, first use Check to confirm it has stopped and the line is idle. Only Gateway
+   repair is available in that session. A disconnect during an install leaves its result uncertain.
+   Check the installed version, service, calls, messages and USB link before trying again.
 5. For an Android update, arrange a maintenance window and ensure somebody can unlock the Pixel and
    recover root access if needed. A system update can disable the calls helper. Confirm the installed
    build and security patch after restart, then check USB, calls and messages again.

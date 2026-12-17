@@ -12,7 +12,8 @@ const path = process.env.PIXEL_GATEWAY_APK;
  */
 describe.skipIf(!path)('a local Gateway release', () => {
   it('matches the pinned application id and release certificate', async () => {
-    const result = await checkGatewayApk(new Uint8Array(readFileSync(path as string)), { subtle });
+    const apk = new Uint8Array(readFileSync(path as string));
+    const result = await checkGatewayApk(apk, { subtle });
     console.info(
       JSON.stringify({
         packageMatches: result.packageMatches,
@@ -27,5 +28,8 @@ describe.skipIf(!path)('a local Gateway release', () => {
       }),
     );
     expect(result).toMatchObject({ packageMatches: true, signerMatches: true, installable: true });
+    const offset = Math.floor(apk.length / 2);
+    apk[offset] = (apk[offset] ?? 0) ^ 1;
+    await expect(checkGatewayApk(apk, { subtle })).rejects.toMatchObject({ code: 'apk_digest_mismatch' });
   });
 });
