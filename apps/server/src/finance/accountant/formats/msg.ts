@@ -3,8 +3,9 @@
  * subject and plain-text body property streams (falling back to stripped HTML body) as one page, never unpacking
  * attachments. On any doubt or malformed compound file, returns `kind: 'correspondence'`, `pages: null`, no error.
  */
+import type { AccountantDocKind } from '@whombat/core';
 import { classifyAccountantText, extractAccountantIdentifiersFromText } from '@whombat/core/finance';
-import { emptyIdentifiers, emptyRead } from './common';
+import { emptyIdentifiers, emptyRead, personalByWords } from './common';
 import { decodeHtmlBytes, extractHtmlText } from './html';
 import type { AccountantRead } from './types';
 
@@ -291,7 +292,11 @@ export function isOutlookMsgBuffer(bytes: Buffer): boolean {
 }
 
 /** Reads an Outlook `.msg` file as `correspondence`. On any doubt returns `pages: null` with no error. */
-export function readAccountantMsg(bytes: Buffer, name: string): AccountantRead {
+export function readAccountantMsg(
+  bytes: Buffer,
+  name: string,
+  describedAs?: AccountantDocKind,
+): AccountantRead {
   const fallback = () =>
     emptyRead({
       kind: 'correspondence',
@@ -320,7 +325,7 @@ export function readAccountantMsg(bytes: Buffer, name: string): AccountantRead {
   const identifiers = extractAccountantIdentifiersFromText(pages);
   const classified = classifyAccountantText(pages, name);
 
-  if (identifiers.privatePerson || classified.kind === 'income_tax_return') {
+  if (personalByWords(identifiers, classified.kind, describedAs)) {
     return emptyRead({
       kind: 'correspondence',
       topic: classified.topic,
@@ -329,7 +334,7 @@ export function readAccountantMsg(bytes: Buffer, name: string): AccountantRead {
       sure: false,
       period: classified.period,
       fiscalYear: classified.fiscalYear,
-      identifiers: { ...emptyIdentifiers(), privatePerson: true },
+      identifiers: { ...emptyIdentifiers(), privatePerson: identifiers.privatePerson },
       problems: [{ code: 'private_person', at: null }],
       pages: null,
     });

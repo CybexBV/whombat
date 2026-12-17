@@ -148,6 +148,47 @@ describe('PDF, HTML, MSG and JSON accountant readers', () => {
     expect(JSON.stringify(read)).not.toContain(SYNTHETIC_ENTITIES.person.bsn);
   });
 
+  it('takes a person’s income tax by its words alone as theirs until the owner says what it is', async () => {
+    const html = Buffer.from(
+      `<!DOCTYPE html><html><body><p>Aangifte inkomstenbelasting 2025</p><p>Btw-nummer: ${SYNTHETIC_ENTITIES.holding.vat}</p></body></html>`,
+      'utf8',
+    );
+    const first = await readAccountantFile({ name: 'stuk.html', bytes: html, mediaType: 'text/html' });
+    expect(first).toMatchObject({ kind: 'income_tax_return', pages: null });
+    expect(first.problems).toContainEqual({ code: 'private_person', at: null });
+    // No citizen service number named it: only its words did, and they keep nothing.
+    expect(first.identifiers).toEqual({
+      vatNumbers: [],
+      rsins: [],
+      kvks: [],
+      names: [],
+      privatePerson: false,
+    });
+
+    const described = await readAccountantFile({
+      name: 'stuk.html',
+      bytes: html,
+      mediaType: 'text/html',
+      describedAs: 'corporate_tax_return',
+    });
+    expect(described.pages).toHaveLength(1);
+    expect(described.identifiers.vatNumbers).toEqual([SYNTHETIC_ENTITIES.holding.vat]);
+    expect(described.problems).toEqual([]);
+
+    // A citizen service number keeps it a person's own whatever the owner says.
+    const withBsn = Buffer.from(
+      `<!DOCTYPE html><html><body><p>Aangifte inkomstenbelasting 2025</p><p>BSN: ${SYNTHETIC_ENTITIES.person.bsn}</p></body></html>`,
+      'utf8',
+    );
+    const kept = await readAccountantFile({
+      name: 'ib.html',
+      bytes: withBsn,
+      mediaType: 'text/html',
+      describedAs: 'corporate_tax_return',
+    });
+    expect(kept).toMatchObject({ pages: null, identifiers: { privatePerson: true } });
+  });
+
   it('reads Outlook .msg subject and plain body (mini-stream and regular FAT) without unpacking attachments', async () => {
     const small = await readAccountantFile({
       name: 'begeleiding.msg',

@@ -1247,4 +1247,60 @@ describe('the accountant’s documents', () => {
     expect((await list(biz)).groups[0]?.mainFileId).toBe(older.id);
   });
 
+  it('reads a file taken for a person’s income tax by its words alone again once the owner says what it is', async () => {
+    const seen: (string | undefined)[] = [];
+    // As the text readers read: words of a person's income tax keep nothing, unless the owner said what the file is.
+    const readFile: AccountantReaders['readFile'] = async (input) => {
+      seen.push(input.describedAs);
+      const parsed = JSON.parse(input.bytes.toString('utf8')) as { described?: object };
+      return input.describedAs && parsed.described ? fakeRead(parsed.described) : fakeReaders.readFile(input);
+    };
+    const byWords = {
+      kind: 'income_tax_return' as const,
+      topic: 'income_tax' as const,
+      role: 'copy' as const,
+      readSource: 'text' as const,
+      fiscalYear: 2025,
+      problems: [{ code: 'private_person' as const, at: null }],
+    };
+    const bytes = (tag: string) =>
+      Buffer.from(
+        JSON.stringify({
+          fake: byWords,
+          described: {
+            ...byWords,
+            identifiers: ids({ vat: HOLDING_VAT }),
+            pages: ['Aangifte 2025'],
+            problems: [],
+          },
+          tag,
+        }),
+      );
+    await withReaders({ readFile }, async () => {
+      const file = await fileOf(await upload('stuk-2025.pdf', bytes('words')));
+      expect(file).toMatchObject({ adminId: null, identifiers: { privatePerson: false } });
+      expect(
+        (await act(file.id, file.version, { type: 'assign', administrationId: holding })).statusCode,
+      ).toBe(400);
+      const said = await act(file.id, file.version, { type: 'describe', kind: 'corporate_tax_return' });
+      expect(said.statusCode, said.body).toBe(200);
+      await t.services.background.settle();
+      expect(seen.at(-1)).toBe('corporate_tax_return');
+      const read = await fileOf(file.documentId);
+      expect(read).toMatchObject({ adminId: holding, kind: 'corporate_tax_return', readState: 'read' });
+      expect(read.problems.map((p) => p.code)).not.toContain('private_person');
+
+      // Read again without the owner's word reaching the reader, it is no person's own either: it goes in a BV.
+      const plain = Buffer.from(JSON.stringify({ fake: byWords, tag: 'words-b' }));
+      const other = await fileOf(await upload('stuk-2025-b.pdf', plain));
+      const described = await act(other.id, other.version, { type: 'describe', kind: 'annual_accounts' });
+      expect(described.statusCode, described.body).toBe(200);
+      await t.services.background.settle();
+      const after = await fileOf(other.documentId);
+      expect(after.problems.map((p) => p.code)).not.toContain('private_person');
+      const assigned = await act(after.id, after.version, { type: 'assign', administrationId: holding });
+      expect(assigned.statusCode, assigned.body).toBe(200);
+    });
+  });
+
 });

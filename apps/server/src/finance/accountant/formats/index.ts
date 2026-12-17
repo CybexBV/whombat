@@ -3,10 +3,10 @@
  * XBRL filings, KvK Inline XBRL (standalone or report-package ZIP), Digipoort XML messages, PDFs, HTML pages, Outlook
  * `.msg` mail and staged portal export ZIPs.
  */
-import { FINANCE_DOCUMENT_MAX_BYTES } from '@whombat/core';
+import { type AccountantDocKind, FINANCE_DOCUMENT_MAX_BYTES } from '@whombat/core';
 import { classifyAccountantText, extractAccountantIdentifiersFromText } from '@whombat/core/finance';
 import { decodeXmlBytes, parseXml, XmlError } from '../../formats/xml';
-import { emptyIdentifiers, emptyRead, peekEntrypointKind } from './common';
+import { emptyIdentifiers, emptyRead, peekEntrypointKind, personalByWords } from './common';
 import { findDigipoortPayload, readDigipoortPayload } from './digipoort';
 import { readAccountantHtml } from './html';
 import { looksLikeIxbrl, readIxbrlBytes } from './ixbrl';
@@ -85,7 +85,7 @@ function hasUtf16Bom(bytes: Uint8Array): boolean {
   );
 }
 
-function readPlainText(bytes: Buffer, name: string): AccountantRead {
+function readPlainText(bytes: Buffer, name: string, describedAs?: AccountantDocKind): AccountantRead {
   if (!hasUtf16Bom(bytes) && bytes.includes(0)) {
     return emptyRead({ problems: [{ code: 'unreadable', at: null }] });
   }
@@ -96,7 +96,7 @@ function readPlainText(bytes: Buffer, name: string): AccountantRead {
   const pages = [text.slice(0, 400_000)];
   const classified = classifyAccountantText(pages, name);
   const identifiers = extractAccountantIdentifiersFromText(pages);
-  if (identifiers.privatePerson || classified.kind === 'income_tax_return') {
+  if (personalByWords(identifiers, classified.kind, describedAs)) {
     return emptyRead({
       kind: classified.kind,
       topic: classified.topic,
@@ -105,7 +105,7 @@ function readPlainText(bytes: Buffer, name: string): AccountantRead {
       sure: false,
       period: classified.period,
       fiscalYear: classified.fiscalYear,
-      identifiers: { ...emptyIdentifiers(), privatePerson: true },
+      identifiers: { ...emptyIdentifiers(), privatePerson: identifiers.privatePerson },
       problems: [{ code: 'private_person', at: null }],
       pages: null,
     });
@@ -123,13 +123,13 @@ function readPlainText(bytes: Buffer, name: string): AccountantRead {
   });
 }
 
-function readXmlOrXbrl(bytes: Buffer, name: string): AccountantRead {
+function readXmlOrXbrl(bytes: Buffer, name: string, describedAs?: AccountantDocKind): AccountantRead {
   try {
     const root = parseXml(bytes, { maxBytes: FINANCE_DOCUMENT_MAX_BYTES });
     if (root.local === 'xbrl') return readXbrlTree(root);
     const digipoort = findDigipoortPayload(root);
     if (digipoort) return readDigipoortPayload(digipoort);
-    if (root.local.toLowerCase() === 'html') return readAccountantHtml(bytes, name);
+    if (root.local.toLowerCase() === 'html') return readAccountantHtml(bytes, name, describedAs);
     return emptyRead();
   } catch (err) {
     if (err instanceof XmlError && err.code === 'doctype') {
@@ -149,7 +149,7 @@ function readXmlOrXbrl(bytes: Buffer, name: string): AccountantRead {
 }
 
 export async function readAccountantFile(input: AccountantFileInput): Promise<AccountantRead> {
-  const { name, bytes, mediaType } = input;
+  const { name, bytes, mediaType, describedAs } = input;
   if (bytes.byteLength > FINANCE_DOCUMENT_MAX_BYTES) {
     return emptyRead({ problems: [{ code: 'too_large', at: null }] });
   }
@@ -161,7 +161,7 @@ export async function readAccountantFile(input: AccountantFileInput): Promise<Ac
   const lowerType = mediaType.toLowerCase();
 
   // 1. Binary magic formats.
-  if (isPdfMagic(bytes)) return readAccountantPdf(bytes, name);
+  if (isPdfMagic(bytes)) return readAccountantPdf(bytes, name, undefined, describedAs);
 
   if (isZipMagic(bytes)) {
     if (OFFICE_ZIP_EXTENSIONS.has(ext)) return emptyRead();
@@ -172,7 +172,7 @@ export async function readAccountantFile(input: AccountantFileInput): Promise<Ac
 
   if (isCfbMagic(bytes)) {
     if (ext === 'msg' || lowerType === 'application/vnd.ms-outlook' || isOutlookMsgBuffer(bytes)) {
-      return readAccountantMsg(bytes, name);
+      return readAccountantMsg(bytes, name, describedAs);
     }
     return emptyRead();
   }
@@ -181,7 +181,7 @@ export async function readAccountantFile(input: AccountantFileInput): Promise<Ac
 
   // A file claiming `.msg` or `.pdf` without valid magic bytes.
   if (ext === 'msg' || lowerType === 'application/vnd.ms-outlook') {
-    return readAccountantMsg(bytes, name);
+    return readAccountantMsg(bytes, name, describedAs);
   }
   if (ext === 'pdf' || lowerType === 'application/pdf') {
     return emptyRead({ problems: [{ code: 'unreadable', at: 'pdf' }] });
@@ -219,7 +219,7 @@ export async function readAccountantFile(input: AccountantFileInput): Promise<Ac
   const startsXml = /^<\?xml\b|^<[a-z_][a-z0-9_.:-]*[\s>/]/i.test(head);
 
   if (startsHtml) {
-    return readAccountantHtml(bytes, name);
+    return readAccountantHtml(bytes, name, describedAs);
   }
 
   if (
@@ -229,7 +229,7 @@ export async function readAccountantFile(input: AccountantFileInput): Promise<Ac
     lowerType === 'text/xml' ||
     lowerType === 'application/xbrl+xml'
   ) {
-    return readXmlOrXbrl(bytes, name);
+    return readXmlOrXbrl(bytes, name, describedAs);
   }
 
   if (
@@ -239,15 +239,15 @@ export async function readAccountantFile(input: AccountantFileInput): Promise<Ac
     lowerType === 'text/html' ||
     lowerType === 'application/xhtml+xml'
   ) {
-    return readAccountantHtml(bytes, name);
+    return readAccountantHtml(bytes, name, describedAs);
   }
 
   if (startsXml) {
-    return readXmlOrXbrl(bytes, name);
+    return readXmlOrXbrl(bytes, name, describedAs);
   }
 
   if (ext === 'txt' || lowerType === 'text/plain') {
-    return readPlainText(bytes, name);
+    return readPlainText(bytes, name, describedAs);
   }
 
   return emptyRead({ problems: [{ code: 'unreadable', at: null }] });

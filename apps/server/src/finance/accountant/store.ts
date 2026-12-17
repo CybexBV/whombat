@@ -487,6 +487,8 @@ export async function readAccountantUpload(
       name: found.row.name,
       bytes,
       mediaType: found.document.mediaType,
+      // What the owner said it is: words of a person's income tax in it no longer keep it from being read.
+      describedAs: found.row.readSource === 'owner' ? found.row.kind : undefined,
     });
   } catch (err) {
     services.log.warn({ err: loggedError(err), fileId }, 'finance: an accountant’s file could not be read');
@@ -519,10 +521,21 @@ export const financeAccountantStoreRead = financeCommand({
     // Read meanwhile by another round, or removed: nothing to do.
     if (row?.readState !== 'reading' || row.removedAt) return { stored: false };
     const box = await readContext(tx, ctx.burrow.id);
-    // What the owner said a file is stands over what the rules read: its facts are still read, as that kind.
+    // What the owner said a file is stands over what the rules read: its facts are still read, as that kind. Taken for
+    // a person's own by its words, it is one only while a citizen service number names it or the owner's kind is.
     const read: AccountantRead =
       row.readSource === 'owner'
-        ? { ...input.read, kind: row.kind, topic: row.topic, role: row.role, readSource: 'owner', sure: true }
+        ? {
+            ...input.read,
+            kind: row.kind,
+            topic: row.topic,
+            role: row.role,
+            readSource: 'owner',
+            sure: true,
+            problems: input.read.identifiers.privatePerson
+              ? input.read.problems
+              : input.read.problems.filter((p) => p.code !== 'private_person'),
+          }
         : input.read;
     const adminId = await applyRead(tx, ctx, row, read, row.adminId, box, input.ownersChoice === true);
     for (const id of new Set([row.adminId, adminId])) if (id) await regroupAccountant(tx, ctx, id);

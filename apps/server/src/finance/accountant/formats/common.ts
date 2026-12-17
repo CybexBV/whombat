@@ -13,6 +13,7 @@ import {
 import {
   accountantEntrypoint,
   accountantEntrypointKind,
+  accountantKindIsPrivate,
   isDutchVatNumber,
   roundDiv,
 } from '@whombat/core/finance';
@@ -22,6 +23,20 @@ import type { AccountantRead } from './types';
 
 export function emptyIdentifiers(): AccountantIdentifiers {
   return { vatNumbers: [], rsins: [], kvks: [], names: [], privatePerson: false };
+}
+
+/**
+ * Whether a file read by its words keeps nothing of them as a person's own: a citizen service number in it, or the
+ * words of a personal income tax return unless the owner said it is something else. Only the number itself makes the
+ * file a person's (`privatePerson`), so the owner can still say what a file taken for one by its words is.
+ */
+export function personalByWords(
+  identifiers: AccountantIdentifiers,
+  kind: AccountantDocKind,
+  describedAs: AccountantDocKind | undefined,
+): boolean {
+  if (identifiers.privatePerson) return true;
+  return accountantKindIsPrivate(kind) && (describedAs === undefined || accountantKindIsPrivate(describedAs));
 }
 
 export function emptyRead(overrides: Partial<AccountantRead> = {}): AccountantRead {

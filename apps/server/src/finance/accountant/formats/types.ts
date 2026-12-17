@@ -66,6 +66,11 @@ export interface AccountantFileInput {
   bytes: Buffer;
   /** As the archive sniffed it. */
   mediaType: string;
+  /**
+   * What the owner said the file is, when they said so: its words alone then make it a person's own only when the
+   * owner's kind is (a citizen service number in it always does).
+   */
+  describedAs?: AccountantDocKind | undefined;
 }
 
 /** One file of a ZIP as its central directory and a first read of it say. */
