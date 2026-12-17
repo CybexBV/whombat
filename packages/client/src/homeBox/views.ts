@@ -58,6 +58,8 @@ import {
   formatValueGroup,
 } from './format';
 import { type HomeHealthMark, homeHealthMark } from './health';
+import { type HomeRoomCardView, homeRoomCards, homeRoomRow } from './roomCards';
+import { dashRoomIcon } from './roomIcon';
 import { formatHomePercent, type HomeViewOptions, homeClock, homeDayKey, homeSince } from './when';
 
 const fill = (text: string, vars: Record<string, string | number>) =>
@@ -365,7 +367,7 @@ export function roomFactView(fact: RoomFact, o: HomeViewOptions = {}): HomeFactV
   }
 }
 
-export interface HomeRoomCardView {
+export interface HomeRoomTileView {
   id: RoomId;
   name: string;
   /** `21.4 °C`; null in a room without one. */
@@ -378,7 +380,7 @@ export interface HomeFloorView {
   name: string;
   /** “5 rooms”. */
   count: string;
-  rooms: HomeRoomCardView[];
+  rooms: HomeRoomTileView[];
 }
 
 export function homeFloorsView(overview: Pick<Overview, 'floors'>, o: HomeViewOptions = {}): HomeFloorView[] {
@@ -561,6 +563,8 @@ export interface HomeGroupView {
 }
 
 export interface HomeRoomPageView {
+  art: 'living' | 'bedroom' | 'hall';
+  cards: HomeRoomCardView[];
   name: string;
   floor: string;
   devices: string;
@@ -616,8 +620,16 @@ export function homeRoomPageView(
       sub: t.power.from.length ? homeList(t.power.from, o.locale) : null,
       to: null,
     });
-  const groups = page.groups.map((g): HomeGroupView => {
-    const rows = g.devices.map((d) => homeDeviceRowView(d, o, ctx));
+  const groups = page.groups.map((g) => {
+    const rows = g.devices.map((d) => {
+      const row = homeRoomRow(d, homeDeviceRowView(d, o, ctx), o, ctx);
+      // The dial already names the active heating output. Keep any other readings underneath.
+      if (row.dial?.heating && d.main) {
+        const heat = d.more.find((v) => v.id === d.main?.id.replace('.temperature', '.heating'));
+        if (heat) row.sub = homeDeviceValue(d, o, [...(row.controls?.drawn ?? []), heat.id]).sub;
+      }
+      return row;
+    });
     const moving = rows.filter((r) => r.controls?.stop?.moving).length;
     const sub = groupSub(g.group, g.devices, o);
     return {
@@ -630,7 +642,10 @@ export function homeRoomPageView(
   });
   const left = groups.filter((g) => g.group === 'lights' || g.group === 'blinds');
   const right = groups.filter((g) => g.group !== 'lights' && g.group !== 'blinds');
+  const icon = dashRoomIcon(page.room.name);
   return {
+    art: icon === 'bedroom' ? 'bedroom' : icon === 'living' || icon === 'cinema' ? 'living' : 'hall',
+    cards: homeRoomCards(page, groups, o, ctx),
     name: page.room.name,
     floor: page.floorName,
     devices: w.room.devicesCount(page.room.devices),

@@ -678,7 +678,13 @@ describe('Home’s automations on the phone', () => {
       />,
     );
     const texts = () => screen.texts();
-    expect(texts()).toContain(R.scenes.title);
+    // The room's scenes stand in its dusk header, as a group named for them, without a card title of their own.
+    const banner = screen.all('View').find((n) => n.props.testID === 'room-banner');
+    expect(
+      banner?.findAll(
+        (n) => n.props.accessibilityRole === 'list' && n.props.accessibilityLabel === R.scenes.label,
+      ).length,
+    ).toBeGreaterThan(0);
     expect(texts()).toContain(R.room.title);
     expect(texts()).toContain(R.room.all);
     // Automations here lists the kitchen's automations, which open on their own page.

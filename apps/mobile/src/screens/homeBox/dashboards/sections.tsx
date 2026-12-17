@@ -73,6 +73,7 @@ import { Touchable } from '../../../ui/Touchable';
 import { hitSlopFor } from '../../../ui/touchTarget';
 import { HomeDayChart, HomeLegend, homeDayOf } from '../HomeChart';
 import { HomeCard, HomeCardHead, HomeHeading } from '../parts';
+import { RoomDial, RoomWindow, TemperatureChoice } from '../RoomCards';
 import { LightsHero, type RoomActions, RoomGroups } from './luminous';
 import {
   DashButton,
@@ -83,6 +84,7 @@ import {
   DashSparkLine,
   DashSwitch,
   DashTiles,
+  DevRow,
   SquareButton,
 } from './parts';
 
@@ -248,81 +250,6 @@ export function DashSections({ sections, ctx }: { sections: readonly DashSection
 
 /* Rows in cards ------------------------------------------------------------------------------------------------ */
 
-/**
- * A row with a value and its control, as a room page has them: the name (and a small line), the value in mono (and a
- * small line under it), then a switch or ▲ ■ ▼; a slider or a set point goes on its own line under it.
- */
-function DevRow({
-  name,
-  line,
-  value,
-  valueSub,
-  off = false,
-  ctl,
-  below,
-  first = false,
-  testID,
-}: {
-  name: string;
-  line?: string | null;
-  value?: string | null;
-  valueSub?: string | null;
-  off?: boolean;
-  ctl?: ReactNode;
-  below?: ReactNode;
-  first?: boolean;
-  testID?: string;
-}) {
-  const theme = useTheme();
-  return (
-    <View
-      style={{
-        minHeight: 56,
-        justifyContent: 'center',
-        gap: 4,
-        paddingVertical: 10,
-        paddingHorizontal: 16,
-        borderTopWidth: first ? 0 : 1,
-        borderTopColor: theme.colors.line,
-      }}
-      testID={testID}
-    >
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-        <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
-          <Text size={14.5} weight={600} lh={1.35}>
-            {name}
-          </Text>
-          {line ? (
-            <Text size={13} color={theme.colors.mut} numberOfLines={1}>
-              {line}
-            </Text>
-          ) : null}
-        </View>
-        {value ? (
-          <View style={{ alignItems: 'flex-end', flexShrink: 1, maxWidth: '50%' }}>
-            <Text
-              size={14}
-              weight={off ? 400 : 500}
-              mono
-              color={off ? theme.colors.mut : theme.colors.ink}
-              style={{ textAlign: 'right' }}
-            >
-              {value}
-            </Text>
-            {valueSub ? (
-              <Text size={12} color={theme.colors.mut} style={{ marginTop: 2, textAlign: 'right' }}>
-                {valueSub}
-              </Text>
-            ) : null}
-          </View>
-        ) : null}
-        {ctl ?? null}
-      </View>
-      {below ?? null}
-    </View>
-  );
-}
-
 /** A line in the warning's text colour with its triangle: what didn't go. */
 function WarnLine({ text, pad = false }: { text: string; pad?: boolean }) {
   const theme = useTheme();
@@ -462,6 +389,11 @@ function Section({ section, ctx }: { section: DashSectionView; ctx: DashCtx }) {
       return (
         <HomeCard>
           <HomeCardHead icon={Blinds} title={section.title ?? w.room.blinds} sub={section.sub} />
+          {section.blinds.length === 1 && section.blinds[0]?.closed != null ? (
+            <View style={{ paddingHorizontal: 16, paddingVertical: 8 }}>
+              <RoomWindow closed={section.blinds[0].closed} />
+            </View>
+          ) : null}
           {section.blinds.map((b, i) => (
             <Blind key={b.key} blind={b} first={i === 0} ctx={ctx} />
           ))}
@@ -1097,6 +1029,7 @@ function Blind({ blind: b, first, ctx }: { blind: DashBlindView; first: boolean;
     const value = b.kind === 'closed' ? (dir === 'up' ? 0 : 100) : b.kind === 'move' ? dir : dir === 'up';
     ctx.act(b.key, { kind: 'control', target: b.target, value });
   };
+  const position = b.position;
   const moves = !ctx.still && !!b.target && !!b.kind;
   return (
     <DevRow
@@ -1104,6 +1037,20 @@ function Blind({ blind: b, first, ctx }: { blind: DashBlindView; first: boolean;
       name={b.name}
       value={b.state}
       testID={`dash-blind-${b.key}`}
+      below={
+        position && b.closed !== null ? (
+          <DashSlider
+            value={b.closed}
+            min={position.min}
+            max={position.max}
+            step={position.step}
+            label={b.name}
+            valueText={percentText}
+            disabled={ctx.still}
+            onSet={(value) => ctx.act(b.key, { kind: 'control', target: position.target, value })}
+          />
+        ) : null
+      }
       ctl={
         <View accessibilityLabel={b.name} style={{ flexDirection: 'row', gap: 6 }}>
           <SquareButton label={w.up} disabled={!moves} onPress={() => move('up')}>
@@ -1172,11 +1119,13 @@ function Climate({
   );
   return (
     <>
+      {c.dial ? <RoomDial dial={c.dial} label={homeBoxWords(ctx.o.locale).room.now} /> : null}
       <DevRow
         first
         name={c.name}
-        value={c.temperature?.text ?? null}
-        valueSub={c.meta}
+        value={c.dial ? (sp ? homeBoxWords(ctx.o.locale).room.target : null) : (c.temperature?.text ?? null)}
+        line={c.dial ? c.meta : null}
+        valueSub={c.dial ? null : c.meta}
         below={
           sp ? (
             <View
@@ -1216,6 +1165,15 @@ function Climate({
           ) : null
         }
       />
+      {c.dial?.draft ? (
+        <TemperatureChoice
+          key={c.dial.draft.target.value}
+          draft={c.dial.draft}
+          w={homeBoxWords(ctx.o.locale).room}
+          disabled={ctx.still}
+          onSet={(target, value) => ctx.act(`${sectionKey}:set`, { kind: 'control', target, value })}
+        />
+      ) : null}
       {c.modes && c.mode ? (
         <DevRow
           name={w.mode}

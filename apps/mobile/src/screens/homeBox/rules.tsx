@@ -29,6 +29,7 @@ import {
   useHomeSceneApply,
 } from '@whombat/client/home-box-app/react';
 import type { AgentLook } from '@whombat/core';
+import { homeDusk as DUSK } from '@whombat/tokens';
 import { useEffect, useState } from 'react';
 import { View } from 'react-native';
 import { WhombatAvatar } from '../../avatars/Avatars';
@@ -244,6 +245,7 @@ export function HomeAssistantButton({
   primary = false,
   wide = false,
   disabled = false,
+  dusk = false,
 }: {
   label: string;
   look: AgentLook | null;
@@ -252,6 +254,8 @@ export function HomeAssistantButton({
   /** Across its row with its words in the middle, as under an automation's sentence. */
   wide?: boolean;
   disabled?: boolean;
+  /** On a room's dusk header: its light words. */
+  dusk?: boolean;
 }) {
   const theme = useTheme();
   return (
@@ -277,7 +281,11 @@ export function HomeAssistantButton({
       }}
     >
       <Face look={look} size={primary ? 20 : 18} />
-      <Text size={primary ? 14 : 13.5} weight={600} color={primary ? theme.colors.btnfg : theme.colors.ink2}>
+      <Text
+        size={primary ? 14 : 13.5}
+        weight={600}
+        color={primary ? theme.colors.btnfg : dusk ? DUSK.ink : theme.colors.ink2}
+      >
         {label}
       </Text>
     </Touchable>
@@ -295,6 +303,7 @@ export function HomeEditorButton({
   onPress,
   primary = false,
   pressed,
+  dusk = false,
 }: {
   label: string;
   /** What VoiceOver and TalkBack read, when the words alone don't say what it edits. */
@@ -304,9 +313,12 @@ export function HomeEditorButton({
   primary?: boolean;
   /** A switch of a mode (Edit scenes): drawn and read as pressed while on. */
   pressed?: boolean;
+  /** On a room's dusk header: light words, and filled in the dusk's ink. */
+  dusk?: boolean;
 }) {
   const theme = useTheme();
   const filled = primary || pressed === true;
+  const fg = dusk ? (filled ? DUSK.sky : DUSK.ink) : filled ? theme.colors.btnfg : theme.colors.ink2;
   return (
     <Touchable
       accessibilityRole={pressed === undefined ? 'button' : 'togglebutton'}
@@ -324,11 +336,11 @@ export function HomeEditorButton({
         justifyContent: 'center',
         alignSelf: primary ? 'stretch' : 'flex-start',
         gap: 7,
-        backgroundColor: filled ? theme.colors.btn : 'transparent',
+        backgroundColor: filled ? (dusk ? DUSK.ink : theme.colors.btn) : 'transparent',
       }}
     >
-      <Icon size={16} color={filled ? theme.colors.btnfg : theme.colors.ink2} strokeWidth={1.9} />
-      <Text size={primary ? 14 : 13.5} weight={600} color={filled ? theme.colors.btnfg : theme.colors.ink2}>
+      <Icon size={16} color={fg} strokeWidth={1.9} />
+      <Text size={primary ? 14 : 13.5} weight={600} color={fg}>
         {label}
       </Text>
     </Touchable>
@@ -510,6 +522,7 @@ function SceneButton({
   paused,
   onPress,
   spoken,
+  dusk = false,
 }: {
   name: string;
   state: 'sending' | 'done' | 'partly' | null;
@@ -517,16 +530,22 @@ function SceneButton({
   onPress: () => void;
   /** Read instead of the name: “Edit Dinner” while the scenes are being edited. */
   spoken?: string;
+  /** On a room's dusk header: the dusk's glass buttons, three to a line. */
+  dusk?: boolean;
 }) {
   const theme = useTheme();
   const edge =
     state === 'sending'
-      ? theme.colors.ink2
+      ? dusk
+        ? DUSK.sub
+        : theme.colors.ink2
       : state === 'done'
         ? theme.colors.ok
         : state === 'partly'
           ? warnWash(theme).line
-          : theme.colors.line2;
+          : dusk
+            ? DUSK.offEdge
+            : theme.colors.line2;
   return (
     <Touchable
       accessibilityRole="button"
@@ -538,13 +557,13 @@ function SceneButton({
       onPress={onPress}
       style={{
         flexGrow: 1,
-        flexBasis: '40%',
+        flexBasis: dusk ? '28%' : '40%',
         minHeight: 44,
-        paddingHorizontal: 12,
+        paddingHorizontal: dusk ? 6 : 12,
         borderRadius: 10,
         borderWidth: 1,
         borderColor: edge,
-        backgroundColor: theme.colors.sf,
+        backgroundColor: dusk ? DUSK.offFill : theme.colors.sf,
         flexDirection: 'row',
         alignItems: 'center',
         justifyContent: 'center',
@@ -559,7 +578,7 @@ function SceneButton({
       ) : state === 'partly' ? (
         <TriangleAlert size={16} color={theme.colors.warnText} strokeWidth={1.75} />
       ) : null}
-      <Text size={14} weight={600} numberOfLines={1}>
+      <Text size={14} weight={600} numberOfLines={1} color={dusk ? DUSK.offInk : undefined}>
         {name}
       </Text>
     </Touchable>
@@ -581,6 +600,7 @@ export function HomeScenesCard({
   edit,
   empty,
   editor,
+  look = 'card',
 }: {
   app: HomeAppApi;
   scenes: readonly { scene: string; name: string }[];
@@ -597,10 +617,16 @@ export function HomeScenesCard({
    * its editor instead of applying it.
    */
   editor?: { onNew: () => void; onOpen: (scene: string) => void } | null;
+  /**
+   * `dusk`: inside a room's dusk header, without a card or a head of its own: the buttons as the dusk's glass, the
+   * editors and the assistant on the line under them, the line a press leaves in the dusk's words.
+   */
+  look?: 'card' | 'dusk';
 }) {
   const theme = useTheme();
   const w = homeRulesWords(o.locale).scenes;
   const ew = homeRuleEditorWords(o.locale);
+  const dusk = look === 'dusk';
   const [editing, setEditing] = useState(false);
   const changing = !!editor && editing && scenes.length > 0;
   const { press, apply, clear } = useHomeSceneApply(app);
@@ -613,20 +639,106 @@ export function HomeScenesCard({
     return () => clearTimeout(id);
   }, [clearAfter, clear]);
   if (scenes.length === 0 && !empty && !editor) return null;
+  // On the dusk a room without scenes says nothing of them unless someone here can make one.
+  if (dusk && scenes.length === 0 && !editor && !empty) return null;
   const stateOf = (scene: string): 'sending' | 'done' | 'partly' | null => {
     if (!press || press.scene !== scene) return null;
     if (press.state === 'sending') return 'sending';
     if (press.state === 'done') return press.output.outcome === 'partly' ? 'partly' : 'done';
     return null;
   };
+  const quiet = dusk ? DUSK.sub : theme.colors.mut;
   const lineIcon =
     !line || press?.state === 'paused' ? null : line.warn ? (
-      <TriangleAlert size={15} color={theme.colors.warnText} strokeWidth={1.75} />
+      <TriangleAlert size={15} color={dusk ? DUSK.glow : theme.colors.warnText} strokeWidth={1.75} />
     ) : press?.state === 'done' && press.output.outcome === 'on_its_way' ? (
       <WaitMark size={12} />
     ) : (
-      <Check size={15} color={theme.colors.ok} strokeWidth={1.75} />
+      <Check size={15} color={dusk ? DUSK.ink : theme.colors.ok} strokeWidth={1.75} />
     );
+  const editAssistant =
+    edit && dusk ? (
+      <HomeAssistantButton label={edit.label} look={edit.look} onPress={edit.onPress} dusk />
+    ) : null;
+  const body = (
+    <>
+      {scenes.length ? (
+        <View
+          accessibilityRole="list"
+          accessibilityLabel={w.label}
+          style={{ flexDirection: 'row', flexWrap: 'wrap', gap: dusk ? 6 : 8 }}
+        >
+          {scenes.map((s) => (
+            <SceneButton
+              key={s.scene}
+              name={s.name}
+              state={changing ? null : stateOf(s.scene)}
+              paused={paused && !changing}
+              dusk={dusk}
+              onPress={() => (changing && editor ? editor.onOpen(s.scene) : void apply(s.scene))}
+              {...(changing && { spoken: homeFill(ew.scene.edit, { name: s.name }) })}
+            />
+          ))}
+        </View>
+      ) : empty || editor ? (
+        <View style={{ gap: 6 }}>
+          <Text size={13.5} color={quiet}>
+            {empty?.text ?? w.none}
+          </Text>
+          {empty ? (
+            <View style={{ marginLeft: -8 }}>
+              <HomeAssistantButton
+                label={empty.label}
+                look={empty.look}
+                onPress={empty.onPress}
+                dusk={dusk}
+              />
+            </View>
+          ) : null}
+        </View>
+      ) : null}
+      {editor || editAssistant ? (
+        <View
+          style={{
+            flexDirection: 'row',
+            flexWrap: 'wrap',
+            gap: 4,
+            marginTop: dusk ? 6 : 10,
+            marginLeft: -10,
+          }}
+        >
+          {editor ? (
+            <HomeEditorButton label={ew.open.newScene} icon={Plus} onPress={editor.onNew} dusk={dusk} />
+          ) : null}
+          {editor && scenes.length ? (
+            <HomeEditorButton
+              label={ew.open.editScenes}
+              pressed={editing}
+              dusk={dusk}
+              onPress={() => setEditing((on) => !on)}
+            />
+          ) : null}
+          {editAssistant}
+        </View>
+      ) : null}
+      <View accessibilityLiveRegion="polite" accessible={!!line} accessibilityLabel={line?.text}>
+        {line ? (
+          <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 7, marginTop: dusk ? 8 : 10 }}>
+            {lineIcon ? <View style={{ marginTop: 2 }}>{lineIcon}</View> : null}
+            <Text
+              size={13}
+              lh={1.45}
+              color={line.warn ? (dusk ? DUSK.ink : theme.colors.warnText) : quiet}
+              style={{ flex: 1 }}
+            >
+              {line.text}
+            </Text>
+          </View>
+        ) : null}
+      </View>
+    </>
+  );
+  if (dusk) return <View>{body}</View>;
   return (
     <HomeCard>
       <HomeCardHead
@@ -639,64 +751,7 @@ export function HomeScenesCard({
           ) : undefined
         }
       />
-      <View style={{ paddingHorizontal: 20, paddingBottom: 18 }}>
-        {scenes.length ? (
-          <View
-            accessibilityRole="list"
-            accessibilityLabel={w.label}
-            style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}
-          >
-            {scenes.map((s) => (
-              <SceneButton
-                key={s.scene}
-                name={s.name}
-                state={changing ? null : stateOf(s.scene)}
-                paused={paused && !changing}
-                onPress={() => (changing && editor ? editor.onOpen(s.scene) : void apply(s.scene))}
-                {...(changing && { spoken: homeFill(ew.scene.edit, { name: s.name }) })}
-              />
-            ))}
-          </View>
-        ) : empty || editor ? (
-          <View style={{ gap: 6 }}>
-            <Text size={13.5} color={theme.colors.mut}>
-              {empty?.text ?? w.none}
-            </Text>
-            {empty ? (
-              <View style={{ marginLeft: -8 }}>
-                <HomeAssistantButton label={empty.label} look={empty.look} onPress={empty.onPress} />
-              </View>
-            ) : null}
-          </View>
-        ) : null}
-        {editor ? (
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 4, marginTop: 10, marginLeft: -10 }}>
-            <HomeEditorButton label={ew.open.newScene} icon={Plus} onPress={editor.onNew} />
-            {scenes.length ? (
-              <HomeEditorButton
-                label={ew.open.editScenes}
-                pressed={editing}
-                onPress={() => setEditing((on) => !on)}
-              />
-            ) : null}
-          </View>
-        ) : null}
-        <View accessibilityLiveRegion="polite" accessible={!!line} accessibilityLabel={line?.text}>
-          {line ? (
-            <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 7, marginTop: 10 }}>
-              {lineIcon ? <View style={{ marginTop: 2 }}>{lineIcon}</View> : null}
-              <Text
-                size={13}
-                lh={1.45}
-                color={line.warn ? theme.colors.warnText : theme.colors.mut}
-                style={{ flex: 1 }}
-              >
-                {line.text}
-              </Text>
-            </View>
-          ) : null}
-        </View>
-      </View>
+      <View style={{ paddingHorizontal: 20, paddingBottom: 18 }}>{body}</View>
     </HomeCard>
   );
 }

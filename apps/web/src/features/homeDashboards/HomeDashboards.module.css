@@ -732,6 +732,11 @@ a.lr:hover {
   cursor: default;
 }
 
+.card .blindView {
+  width: min(250px, 85%);
+  margin: 8px auto 16px;
+}
+
 .udb {
   display: flex;
   gap: 6px;

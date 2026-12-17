@@ -138,6 +138,7 @@ import {
   type Words,
 } from './homeParts';
 import { type HomeRulesHere, RulesContext, RulesDemandContext, useHomeRulesHere } from './homeRulesContext';
+import d from './RoomCards.module.css';
 
 const NO_DEVICES: never[] = [];
 
@@ -1090,10 +1091,13 @@ export function ScenesCard({
   room,
   roomName,
   scenes,
+  dusk = false,
 }: {
   room: string | null;
   roomName: string | null;
   scenes: readonly { scene: string; name: string }[];
+  /** In a room's dusk header (RoomCards): the same buttons, editor and line, without the card around them. */
+  dusk?: boolean;
 }) {
   const r = useHomeRulesHere();
   const rw = useLocaleWords(homeRulesWords);
@@ -1130,43 +1134,45 @@ export function ScenesCard({
   const opened = open?.scene ? (rows.data?.find((s) => s.scene === open.scene) ?? null) : null;
   const off = ctx.paused || !ctx.reachable;
   const outcome = press?.state === 'done' ? press.output.outcome : null;
+  const k = dusk ? DUSK_SCENES : CARD_SCENES;
+  const tools = r.may ? (
+    <>
+      {scenes.length ? (
+        <button
+          type="button"
+          className={dusk ? d.sceneTool : cx(styles.btn, styles.small, styles.ghost, x.edit)}
+          aria-pressed={editing}
+          onClick={() => setEditing((on) => !on)}
+          data-home-scenes-edit=""
+        >
+          <Icon icon={Pencil} size={15} />
+          {ew.open.editScenes}
+        </button>
+      ) : null}
+      <button
+        type="button"
+        className={dusk ? d.sceneTool : cx(styles.btn, styles.small, styles.ghost)}
+        onClick={() => setOpen({ scene: null })}
+        data-home-scene-new=""
+      >
+        <Icon icon={Plus} size={16} />
+        {ew.open.newScene}
+      </button>
+    </>
+  ) : null;
   return (
-    <section className={styles.card} data-home-scenes={room ?? 'home'}>
-      <CardHead
-        icon={Sparkle}
-        title={rw.scenes.title}
-        sub={room ? rw.scenes.sub : rw.scenes.wholeHome}
-        end={
-          r.may ? (
-            <>
-              {scenes.length ? (
-                <button
-                  type="button"
-                  className={cx(styles.btn, styles.small, styles.ghost, x.edit)}
-                  aria-pressed={editing}
-                  onClick={() => setEditing((on) => !on)}
-                  data-home-scenes-edit=""
-                >
-                  <Icon icon={Pencil} size={15} />
-                  {ew.open.editScenes}
-                </button>
-              ) : null}
-              <button
-                type="button"
-                className={cx(styles.btn, styles.small, styles.ghost)}
-                onClick={() => setOpen({ scene: null })}
-                data-home-scene-new=""
-              >
-                <Icon icon={Plus} size={16} />
-                {ew.open.newScene}
-              </button>
-            </>
-          ) : null
-        }
-      />
-      <div className={styles.pad}>
+    <section className={dusk ? d.scenesHere : styles.card} data-home-scenes={room ?? 'home'}>
+      {dusk ? null : (
+        <CardHead
+          icon={Sparkle}
+          title={rw.scenes.title}
+          sub={room ? rw.scenes.sub : rw.scenes.wholeHome}
+          end={tools}
+        />
+      )}
+      <div className={dusk ? d.scenesBody : styles.pad}>
         {scenes.length ? (
-          <fieldset className={x.scenes} aria-label={rw.scenes.label}>
+          <fieldset className={k.scenes} aria-label={rw.scenes.label}>
             {scenes.map((s) => {
               const mine = press?.scene === s.scene;
               const busy = mine && press?.state === 'sending';
@@ -1176,7 +1182,7 @@ export function ScenesCard({
                 <button
                   key={s.scene}
                   type="button"
-                  className={x.scene}
+                  className={k.scene}
                   aria-label={fillWords(ew.scene.edit, { name: s.name })}
                   onClick={() => setOpen({ scene: s.scene })}
                   data-home-scene-open={s.scene}
@@ -1188,7 +1194,7 @@ export function ScenesCard({
                 <button
                   key={s.scene}
                   type="button"
-                  className={cx(x.scene, busy && x.sceneBusy, done && x.sceneDone, part && x.scenePart)}
+                  className={cx(k.scene, busy && k.sceneBusy, done && k.sceneDone, part && k.scenePart)}
                   disabled={off}
                   aria-busy={busy || undefined}
                   onClick={() => {
@@ -1205,11 +1211,12 @@ export function ScenesCard({
             })}
           </fieldset>
         ) : (
-          <p className={x.sceneNone}>{rw.scenes.none}</p>
+          <p className={k.sceneNone}>{rw.scenes.none}</p>
         )}
-        <div aria-live="polite" data-home-scene-line="">
+        {dusk && tools ? <div className={d.sceneTools}>{tools}</div> : null}
+        <div aria-live="polite" data-home-scene-line="" className={dusk ? d.sceneLineHere : undefined}>
           {line ? (
-            <p className={cx(x.sceneLine, outcome === 'confirmed' && x.ok, line.warn && x.warn)}>
+            <p className={cx(k.sceneLine, outcome === 'confirmed' && k.ok, line.warn && k.warn)}>
               {line.warn ? (
                 <Icon icon={TriangleAlert} size={15} />
               ) : outcome === 'confirmed' ? (
@@ -1234,6 +1241,30 @@ export function ScenesCard({
     </section>
   );
 }
+
+/** A scenes card's look: its own card, or a room's dusk header (RoomCards). */
+const CARD_SCENES = {
+  scenes: x.scenes,
+  scene: x.scene,
+  sceneBusy: x.sceneBusy,
+  sceneDone: x.sceneDone,
+  scenePart: x.scenePart,
+  sceneNone: x.sceneNone,
+  sceneLine: x.sceneLine,
+  ok: x.ok,
+  warn: x.warn,
+};
+const DUSK_SCENES: typeof CARD_SCENES = {
+  scenes: d.scenes,
+  scene: d.scene,
+  sceneBusy: d.sceneBusy,
+  sceneDone: d.sceneDone,
+  scenePart: d.scenePart,
+  sceneNone: d.sceneNone,
+  sceneLine: d.sceneLine,
+  ok: d.ok,
+  warn: d.warn,
+};
 
 /** The whole home's scenes, on Rooms under the tiles. */
 export function HomeScenesCard() {

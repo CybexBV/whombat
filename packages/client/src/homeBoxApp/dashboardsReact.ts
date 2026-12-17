@@ -24,6 +24,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { HomeBoxApi } from '../homeBox/api';
 import { newControlRequest } from '../homeBox/control';
 import { homeBoxQueryKey } from '../homeBox/react';
+import type { HomeRoomCardView } from '../homeBox/roomCards';
 import type { HomeSceneOutcome } from '../homeBox/rules';
 import { HomeBoxV2Error } from '../homeBox/v2/whombat';
 import { homeDay } from '../homeBox/views';
@@ -437,6 +438,19 @@ async function sceneMissedNames(
 }
 
 /* Today's lines ------------------------------------------------------------------------------------------------- */
+
+/** A room shares the dashboard's history cache. Only meters with a reading have a line. */
+export function useHomeRoomSparks(
+  api: HomeBoxApi | null,
+  cards: readonly HomeRoomCardView[] | undefined,
+  o: HomeViewOptions,
+) {
+  const values = useMemo(
+    () => cards?.flatMap((card) => card.rows.flatMap((row) => row.meter ?? [])) ?? [],
+    [cards],
+  );
+  return useHomeDashboardSparks(api, values, o);
+}
 
 /** Today's lines for some values, read four at a time as `history` takes them, by value. */
 export function useHomeDashboardSparks(

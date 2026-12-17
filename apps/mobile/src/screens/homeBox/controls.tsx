@@ -152,14 +152,23 @@ const KNOB = 24;
  * A switch named after its device, 48 × 30: lit orange for a light, the app's green for anything else. While the device
  * hasn't reported what was asked, the track is only outlined and the knob hollow on the asked side.
  */
-export function HomeSwitch({ view, controls }: { view: HomeSwitchView; controls: HomeControls }) {
+export function HomeSwitch({
+  view,
+  controls,
+  accent: given,
+}: {
+  view: HomeSwitchView;
+  controls: HomeControls;
+  /** A room page's own colour for a light that is on (its amber). */
+  accent?: string;
+}) {
   const theme = useTheme();
-  const accent = view.lit ? theme.chart.chart2 : theme.colors.ok;
+  const accent = view.lit ? (given ?? theme.chart.chart2) : theme.colors.ok;
   const waiting = view.want !== null && view.want !== view.on;
   const side = waiting ? (view.want as boolean) : view.on;
   const track = waiting
     ? view.lit
-      ? tint(theme.chart.chart2, 0.13)
+      ? tint(accent, 0.13)
       : theme.colors.sel
     : view.on
       ? accent
@@ -219,7 +228,16 @@ const SLIDER_KNOB = 26;
  * (hollow and dashed until the device reports it). A light's sends while dragged (paced by the client), the others when
  * let go. A screen reader moves it a step at a time, which sends as a let-go would.
  */
-export function HomeSlider({ view, controls }: { view: HomeSliderView; controls: HomeControls }) {
+export function HomeSlider({
+  view,
+  controls,
+  accent: given,
+}: {
+  view: HomeSliderView;
+  controls: HomeControls;
+  /** A room page's own colour for the fill and the knob (its amber). */
+  accent?: string;
+}) {
   const theme = useTheme();
   const [width, setWidth] = useState(0);
   const [drag, setDrag] = useState<number | null>(null);
@@ -267,7 +285,7 @@ export function HomeSlider({ view, controls }: { view: HomeSliderView; controls:
   const knobAt = drag ?? (waiting ? (view.want as number) : view.now);
   const fill = Math.max(0, Math.min(1, (view.now - range.min) / span));
   const knob = Math.max(0, Math.min(1, (knobAt - range.min) / span));
-  const accent = view.lit ? theme.chart.chart2 : theme.colors.ink2;
+  const accent = given ?? (view.lit ? theme.chart.chart2 : theme.colors.ink2);
   const shown = view.want ?? view.now;
   const nudge = (by: 1 | -1) => controls.release(view.target, snap(range, shown + by * range.step));
   return (
@@ -554,7 +572,7 @@ export function HomeChoices({ view, controls }: { view: HomeChoicesView; control
 }
 
 /** A value and the line under it (waiting, on its way, not confirmed, refused, or its own small line). */
-function ValueBlock({
+export function ValueBlock({
   value,
   line,
   sub,
@@ -650,6 +668,8 @@ export function HomeDeviceRow({
   first = false,
   differsNote,
   onOpen,
+  accent,
+  bare = false,
 }: {
   row: HomeDeviceRowView;
   controls: HomeControls;
@@ -657,6 +677,10 @@ export function HomeDeviceRow({
   /** “Differs from Home Assistant”, under the name while it does. */
   differsNote?: string | null;
   onOpen: () => void;
+  /** A room card's amber for its switches and sliders. */
+  accent?: string;
+  /** In a room card: no sides of its own, and where it comes from stays on the device's page. */
+  bare?: boolean;
 }) {
   const theme = useTheme();
   const c = row.controls;
@@ -667,8 +691,8 @@ export function HomeDeviceRow({
   return (
     <View
       style={{
-        paddingVertical: 8,
-        paddingHorizontal: 16,
+        paddingVertical: bare ? 6 : 8,
+        paddingHorizontal: bare ? 0 : 16,
         gap: 6,
         borderTopWidth: first ? 0 : 1,
         borderTopColor: theme.colors.line,
@@ -677,7 +701,7 @@ export function HomeDeviceRow({
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 44 }}>
         <Touchable
           accessibilityRole="button"
-          accessibilityLabel={[row.name, row.where, note].filter(Boolean).join(', ')}
+          accessibilityLabel={[row.name, bare ? null : row.where, note].filter(Boolean).join(', ')}
           feedback="wash"
           ringRadius={8}
           onPress={onOpen}
@@ -686,7 +710,7 @@ export function HomeDeviceRow({
           <Text size={14.5} weight={600} lh={1.35}>
             {row.name}
           </Text>
-          {row.where ? (
+          {row.where && !bare ? (
             <Text size={12} mono color={theme.colors.mut}>
               {row.where}
             </Text>
@@ -710,9 +734,11 @@ export function HomeDeviceRow({
           <HomeColourSwatch view={c.colour} warmth={c.warmth} controls={controls} />
         ) : null}
         {c?.stop ? <HomeStop view={c.stop} controls={controls} /> : null}
-        {c?.toggle ? <HomeSwitch view={c.toggle} controls={controls} /> : null}
+        {c?.toggle ? <HomeSwitch view={c.toggle} controls={controls} {...(accent && { accent })} /> : null}
       </View>
-      {slot?.kind === 'slider' ? <HomeSlider view={slot} controls={controls} /> : null}
+      {slot?.kind === 'slider' ? (
+        <HomeSlider view={slot} controls={controls} {...(accent && { accent })} />
+      ) : null}
       {c?.note ? <HomeRowNote note={c.note} /> : null}
     </View>
   );

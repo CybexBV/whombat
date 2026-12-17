@@ -1,20 +1,21 @@
 /**
- * A room of Whombat Home on the phone (Whombat Home's design reference, room at phone width): its name with its floor,
- * its devices' count and the Home box's state, four tiles (temperature, humidity, lights, power), then its devices by
- * group (Lights, Blinds, Climate, Sensors, Power), each row opening the device, and the quiet line of what Home does
- * with them. While the Home box switches (1.2), a row's name opens the device and its controls sit beside it
- * (`controls.tsx`), and while an owner paused control the page starts with the pause card. A Home box that runs
- * automations (2.1) puts the room's scenes under the tiles and closes the page with Automations here. Kept current by
+ * A room of Whombat Home on the phone (the approved room design, `RoomCards`): the dusk header with the room's picture,
+ * its floor and Live, its name (a tap chooses another room of the same Home box) and its scenes, then its cards in the
+ * order the person arranged (Thermostat, Blinds, Lights with All off, Readings, Switches, Climate, Power), each row
+ * opening the device, and the quiet line of what Home does with them. While the Home box switches (1.2), a row's name
+ * opens the device and its controls sit beside it (`controls.tsx`), and while an owner paused control the page starts with the pause card. A Home box that runs
+ * automations (2.1) puts the room's scenes in the dusk header and closes the page with Automations here. Kept current by
  * the Home box's live messages while open. A room Home puts in the room pilot (2.13) opens room-first (`RoomPilot`):
- * its lights, Good night and Activity take the place of the title and the Lights group; everything else stays below.
+ * its lights, Good night and Activity take the place of the dusk header and the Lights card; the other cards stay below.
  * Where the app was handed a handover rehearsal (the demo world), the room's line about its light routines sits under
  * its heading while they are paused or unknown (`HandoverRoomLine`).
  */
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { homeBoxWords, homeHeaderView, homeRoomPageView, homeSectionNote } from '@whombat/client/home-box';
 import { useHomeRoom } from '@whombat/client/home-box/react';
-import { useRoomPilotChoice } from '@whombat/client/home-box-app/react';
-import { ScrollView, View } from 'react-native';
+import { useHomeRoomSparks, useRoomPilotChoice } from '@whombat/client/home-box-app/react';
+import { useMemo } from 'react';
+import { ScrollView } from 'react-native';
 import { useHomeBoxScope } from '../../homeBoxApp/here';
 import { useI18n } from '../../i18n';
 import { useHomeHere, useHomeLive } from '../../managed/useHomeBox';
@@ -24,24 +25,17 @@ import { Eye, Info } from '../../ui/icons';
 import { PlacesButton } from '../../ui/places';
 import { ThemedRefreshControl } from '../../ui/primitives';
 import { useBottomRoom } from '../../ui/screenBottom';
-import { HomeDeviceRow, HomePauseCard, useHomeControls } from './controls';
+import { HomePauseCard, useHomeControls } from './controls';
 import { HandoverRoomLine } from './HouseholdHandover';
 import {
-  HOME_GROUP_ICONS,
   HOME_SIDE,
-  HomeCard,
-  HomeCardHead,
   HomeNotPaired,
   HomeQuietLine,
   HomeReading,
-  HomeRow,
-  HomeSubLine,
-  HomeTiles,
-  HomeTitle,
   HomeUnreachableLine,
   useHomeOptions,
 } from './parts';
-import { HomeLightsOff } from './QuickAccess';
+import { RoomBanner, RoomCards, type RoomChoice } from './RoomCards';
 import { RoomPilotHost, RoomPilotSection, type RoomPilotState, useRoomPilotHere } from './RoomPilot';
 import { HomeRoomRulesHere, HomeScenesHere } from './RulesInRooms';
 import { useHomeRulesHere, useHomeStillInHa } from './rulesHere';
@@ -58,8 +52,15 @@ export function HomeRoomScreen({ navigation, route }: Props) {
   useHomeLive(here);
   const box = here.box;
   const room = useHomeRoom(here.api, route.params.room, box !== null);
-  const { ctx, controls, card } = useHomeControls(here, o);
+  const { ctx, controls, card, overview } = useHomeControls(here, o);
   const view = box && room.data ? homeRoomPageView(room.data, o, ctx) : null;
+  const sparks = useHomeRoomSparks(here.api, view?.cards, o);
+  // The Home box's rooms, floor by floor, to switch to from the room's name.
+  const floors = overview.data?.floors;
+  const rooms = useMemo<RoomChoice[]>(
+    () => (floors ?? []).flatMap((f) => f.rooms.map((r) => ({ id: r.id, name: r.name, floor: f.name }))),
+    [floors],
+  );
   // A Home box that runs automations (2.1): the room's scenes, its automations, and the 2.1 words.
   const rules = useHomeRulesHere();
   const stillInHa = useHomeStillInHa(rules);
@@ -71,10 +72,28 @@ export function HomeRoomScreen({ navigation, route }: Props) {
   const pilotHere = useRoomPilotHere();
   const pilotChoice = useRoomPilotChoice(pilotHere, route.params.room);
 
-  // What stays of today's page under a pilot room: everything but its lights, which the pilot's own page shows.
+  const openDevice = (device: string) =>
+    navigation.push('HomeDevice', { device, back: view?.name ?? '', ...boxParam });
+
+  // The room's scenes: in the dusk header, or as their card under a pilot room's own heading.
+  const scenes = (look: 'card' | 'dusk') =>
+    rules && view ? (
+      <HomeScenesHere
+        rules={rules}
+        room={route.params.room}
+        roomName={view.name}
+        scenes={room.data?.scenes ?? null}
+        paused={ctx.paused}
+        o={o}
+        navigation={navigation}
+        back={view.name}
+        look={look}
+      />
+    ) : null;
+
+  // Under the heading: the pause card, the cards (a pilot room's lights are the pilot's own), its automations.
   const rest = (pilot: RoomPilotState | null) => {
     if (!view || !box) return null;
-    const tiles = pilot ? view.tiles.filter((t) => t.id !== 'lights') : view.tiles;
     return (
       <>
         <HomePauseCard
@@ -84,68 +103,16 @@ export function HomeRoomScreen({ navigation, route }: Props) {
           })}
         />
         <HomeUnreachableLine box={box} o={o} />
-        {!pilot && room.data?.tiles.lights ? (
-          <HomeLightsOff where={{ room: route.params.room }} name={view.name} o={o} />
-        ) : null}
-        {tiles.length ? <HomeTiles tiles={tiles} /> : null}
-        {rules ? (
-          <HomeScenesHere
-            rules={rules}
-            room={route.params.room}
-            roomName={view.name}
-            scenes={room.data?.scenes ?? null}
-            paused={ctx.paused}
-            o={o}
-            navigation={navigation}
-            back={view.name}
-          />
-        ) : null}
-        {[...view.columns[0], ...view.columns[1]]
-          .filter((group) => !pilot || group.group !== 'lights')
-          .map((group) => (
-            <HomeCard key={group.group}>
-              <HomeCardHead
-                icon={HOME_GROUP_ICONS[group.group]}
-                lit={group.lit}
-                title={group.title}
-                sub={group.sub}
-              />
-              {group.rows.map((row, i) =>
-                ctx.switching ? (
-                  <HomeDeviceRow
-                    key={row.id}
-                    first={i === 0}
-                    row={row}
-                    controls={controls}
-                    differsNote={w.room.differsFromHa}
-                    onOpen={() =>
-                      navigation.push('HomeDevice', { device: row.id, back: view.name, ...boxParam })
-                    }
-                  />
-                ) : (
-                  <HomeRow
-                    key={row.id}
-                    first={i === 0}
-                    name={row.name}
-                    where={row.where}
-                    note={
-                      [row.differs ? w.room.differsFromHa : null, row.health?.label]
-                        .filter(Boolean)
-                        .join(' · ') || null
-                    }
-                    noteWarn
-                    value={row.value}
-                    valueSub={row.sub}
-                    off={row.off}
-                    warn={row.differs}
-                    onPress={() =>
-                      navigation.push('HomeDevice', { device: row.id, back: view.name, ...boxParam })
-                    }
-                  />
-                ),
-              )}
-            </HomeCard>
-          ))}
+        {pilot ? scenes('card') : null}
+        <RoomCards
+          sparks={sparks}
+          cards={pilot ? view.cards.filter((c) => c.kind !== 'lights') : view.cards}
+          room={route.params.room}
+          roomName={view.name}
+          controls={controls}
+          o={o}
+          onOpen={openDevice}
+        />
         {rules && inBox ? (
           <HomeRoomRulesHere
             rules={rules}
@@ -217,13 +184,19 @@ export function HomeRoomScreen({ navigation, route }: Props) {
           </RoomPilotSection>
         ) : (
           <>
-            <View>
-              <HomeTitle title={view.name} />
-              <HomeSubLine
-                parts={[{ text: view.floor }, { text: view.devices }]}
-                header={homeHeaderView(box, null, o)}
-              />
-            </View>
+            <RoomBanner
+              art={view.art}
+              name={view.name}
+              floor={view.floor}
+              devices={view.devices}
+              header={homeHeaderView(box, null, o)}
+              rooms={rooms}
+              current={route.params.room}
+              onRoom={(next) => navigation.setParams({ room: next })}
+              o={o}
+            >
+              {scenes('dusk')}
+            </RoomBanner>
             <HandoverRoomLine room={route.params.room} />
             {rest(null)}
           </>

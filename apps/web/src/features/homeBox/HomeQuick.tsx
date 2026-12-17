@@ -484,10 +484,18 @@ export function LightsOffButton({
   ask = false,
   label,
   wall = false,
+  confirm,
+  disabled = false,
+  className,
 }: {
   where: LightsWhere;
   /** Ask once before it acts: the whole home. */
   ask?: boolean;
+  /** Ask once in these words instead (a room's card: “Switch off all the lights in Kitchen?”). */
+  disabled?: boolean;
+  confirm?: { title: string; line: string | null; yes: string; cancel: string };
+  /** The button's own look, where a card draws it its way (a room's Lights card). */
+  className?: string;
   /** What the button says to a screen reader, when it differs from what it shows (a floor's, a room's). */
   label?: string;
   wall?: boolean;
@@ -520,16 +528,17 @@ export function LightsOffButton({
   const warn = mine?.state === 'failed' || (mine?.state === 'done' && mine.output.failed.length > 0);
   const failedNames = mine?.state === 'done' ? mine.output.failed.map((f) => f.name).join(', ') : '';
   const go = () => {
-    if (!busy) void run(where);
+    if (!busy && !disabled) void run(where);
   };
   return (
     <span className={cx(q.off, wall && q.wallOff)} data-home-lights-off={key}>
       <button
         type="button"
-        className={cx(styles.btn, !wall && styles.small, wall && q.wallButton)}
+        className={className ?? cx(styles.btn, !wall && styles.small, wall && q.wallButton)}
         aria-label={label}
         aria-busy={busy || undefined}
-        onClick={() => (ask ? setAsking(true) : go())}
+        disabled={disabled || busy}
+        onClick={() => (ask || confirm ? setAsking(true) : go())}
       >
         {busy ? (
           <i className={c.spin} aria-hidden="true" />
@@ -541,23 +550,30 @@ export function LightsOffButton({
       <span className={cx(q.offLine, warn && q.offWarn)} role="status" title={failedNames || undefined}>
         {line}
       </span>
-      {ask ? (
+      {ask || confirm ? (
         <Modal open={asking} onOpenChange={(o) => !o && setAsking(false)}>
-          <ModalTitle className={c.askTitle}>{words.askTitle}</ModalTitle>
-          <p className={c.askText}>{words.askLine}</p>
+          <ModalTitle className={c.askTitle}>{confirm ? confirm.title : words.askTitle}</ModalTitle>
+          {confirm ? (
+            confirm.line ? (
+              <p className={c.askText}>{confirm.line}</p>
+            ) : null
+          ) : (
+            <p className={c.askText}>{words.askLine}</p>
+          )}
           <div className={c.askActs}>
             <button type="button" className={styles.btn} onClick={() => setAsking(false)}>
-              {words.cancel}
+              {confirm ? confirm.cancel : words.cancel}
             </button>
             <button
               type="button"
               className={cx(styles.btn, q.askYes)}
+              disabled={disabled || busy}
               onClick={() => {
                 setAsking(false);
                 go();
               }}
             >
-              {words.askYes}
+              {confirm ? confirm.yes : words.askYes}
             </button>
           </div>
         </Modal>

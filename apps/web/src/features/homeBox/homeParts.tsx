@@ -3,7 +3,7 @@
  * live mark and the day's chart, drawn as Whombat Home's design reference draws them.
  */
 
-import { Link } from '@tanstack/react-router';
+import { Link, useNavigate } from '@tanstack/react-router';
 import {
   formatHomeNumber,
   formatHomeWatts,
@@ -132,6 +132,18 @@ export function HomeLink({
       {children}
     </Link>
   );
+}
+
+/** Goes to a page of Home in the open Home box, as a `HomeLink` would (a room's picker). */
+export function useHomeGo(): (target: HomeTarget) => void {
+  const navigate = useNavigate();
+  const here = useHomeBoxHere();
+  const household = householdSpoken(here?.version?.major === 2 ? here.version.minor : null);
+  const base = useHomeBase();
+  return (target) => {
+    const { to, params } = homePath(target, base, household);
+    void navigate({ to: to as never, params: params as never });
+  };
 }
 
 /** Below 720px the page is the design's phone width: tabs as a segmented row, charts with less room for words. */
