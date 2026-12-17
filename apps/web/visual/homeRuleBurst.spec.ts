@@ -11,12 +11,13 @@
  * control's words spill out of it, text keeps WCAG AA contrast in both themes, and the words grow with the reader's
  * text size. Every state is also saved to `tmp/visual/home-rule-burst/` to look at.
  */
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import type { Page } from '@playwright/test';
 import { homeRuleBurstWords } from '@whombat/client/home-box';
 import { DOOR, HALL, PATH, PORCH } from './homeRuleBurstWorld';
 import { expect, OUT, settle, THEMES, type Theme, test } from './support/harness';
+import { expectTextGrows } from './support/largeText';
 
 const SHOTS = resolve(OUT, 'home-rule-burst');
 mkdirSync(SHOTS, { recursive: true });
@@ -154,11 +155,14 @@ for (const theme of THEMES) {
         const held = switchOf(page, PATH);
         await expect(held).toHaveAttribute('aria-disabled', 'true');
         await expect(held).toHaveAccessibleDescription(w.blocked);
-        await held.click();
-        await held.focus();
+        // Playwright otherwise waits for aria-disabled to clear. Check the real click reached the switch.
+        await held.click({ force: true });
+        await expect(held).toBeFocused();
+        await expect(page.locator('[data-home-operation-sheet]')).toHaveCount(0);
         await page.keyboard.press('Space');
         await settle(page, 150);
         await expect(held).toHaveAttribute('aria-checked', 'false');
+        await expect(page.locator('[data-home-operation-sheet]')).toHaveCount(0);
         // Edit to fix goes to the editor; the front door scene can't be changed here and says what to do instead.
         await expect(path.locator('[data-home-rule-burst-edit]')).toHaveAttribute('href', /\/edit$/);
         const door = rowOf(page, DOOR).locator('[data-home-rule-burst]');
@@ -259,20 +263,6 @@ const GROWS_PAGE: Record<string, string> = {
   cardEdit: '[data-home-rule-burst-card] [data-home-rule-burst-edit]',
 };
 
-async function sizes(page: Page, picks: Record<string, string>): Promise<Record<string, number | null>> {
-  return page.evaluate((picks) => {
-    const out: Record<string, number | null> = {};
-    for (const [what, selector] of Object.entries(picks)) {
-      const el = [...document.querySelectorAll(selector)].find((n) => {
-        const r = n.getBoundingClientRect();
-        return r.width > 1 && r.height > 1;
-      });
-      out[what] = el ? Number.parseFloat(getComputedStyle(el).fontSize) : null;
-    }
-    return out;
-  }, picks);
-}
-
 for (const lang of LANGS) {
   test(`the burst's words grow with the reader's text size and still fit a phone (${lang})`, async ({
     page,
@@ -284,22 +274,8 @@ for (const lang of LANGS) {
       ] as const) {
         const where = `${area}, large text, ${theme}, ${lang}`;
         await openHarness(page, area, theme, lang, 390);
-        const before = await sizes(page, picks);
-        // As a browser's or phone's text setting does: the root's size, which rem follows and px doesn't.
-        await page.addStyleTag({ content: 'html { font-size: 200% !important; }' });
-        await settle(page);
-        const after = await sizes(page, picks);
-        const missing = Object.keys(picks).filter((what) => !before[what] || !after[what]);
-        const small = Object.keys(picks)
-          .filter((what) => {
-            const [b, a] = [before[what], after[what]];
-            return b && a && a < b * 1.95;
-          })
-          .map((what) => `${what}: ${before[what]}px → ${after[what]}px`);
-        expect.soft(missing, `${where}: every word read is on the page`).toEqual([]);
-        expect
-          .soft(small, `${where}: twice the text size draws the words at least 1.95 times as big`)
-          .toEqual([]);
+        const sizes = await expectTextGrows(page, picks, where);
+        writeFileSync(resolve(SHOTS, `large-${area}-${theme}-${lang}.txt`), `${sizes.join('\n')}\n`);
         expectClean(await inspect(page, NOTES), where);
         await shot(page, `large-${area}-${theme}-${lang}`);
       }
