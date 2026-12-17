@@ -130,8 +130,11 @@ describe('who is asked', () => {
   });
 
   it('discards a delayed preview even if access returns before its answer', async () => {
-    const gate = Promise.withResolvers<void>();
-    const s = stand({ delayPreview: gate.promise });
+    let release!: () => void;
+    const delayPreview = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const s = stand({ delayPreview });
     const h = draw(s.api, owner());
     await waitFor(() => expect(h.result.current.review.revision).toBe(41));
     let pending: Promise<unknown> | undefined;
@@ -142,7 +145,7 @@ describe('who is asked', () => {
     h.rerender(owner({ route: 'own_link' }));
     h.rerender(owner());
     await act(async () => {
-      gate.resolve();
+      release();
       await pending;
     });
     expect(h.result.current.steps.step).toEqual({ status: 'idle' });
