@@ -15,6 +15,7 @@ import {
   canReadWithAi,
   groupMain,
   groupOthers,
+  isOwnPapers,
   sortFindings,
 } from '@whombat/client/finance';
 import {
@@ -121,9 +122,8 @@ function AccountantList({
       .sort((a, b) => b - a)
       .map((y) => ({ value: String(y), label: String(y) })),
   ];
-  const ownPapers = (f: FinanceAccountantFile) => f.problems.some((p) => p.code === 'private_person');
   const needAi = files.filter(
-    (f) => (f.readState === 'waits_for_ai' || f.readState === 'unread') && !ownPapers(f),
+    (f) => (f.readState === 'waits_for_ai' || f.readState === 'unread') && !isOwnPapers(f),
   );
   const waiting = data
     ? files.filter((f) => f.readState === 'waits_for_ai' && canReadWithAi(f, data.aiReading))

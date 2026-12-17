@@ -31,6 +31,8 @@ export const NL_FINANCE_ACCOUNTANT = {
   'fin.acd.up.tooLarge': 'het is groter dan {size}.',
   'fin.acd.review': 'Nakijken',
   'fin.acd.zipWaits': '{name} wacht tot je het nakijkt.',
+  'fin.acd.zipReading': 'Whombat leest {name}.',
+  'fin.acd.zipAdding': 'Whombat voegt de bestanden van {name} toe.',
   'fin.acd.held': {
     one: '1 document wacht tot je het bedrijf kiest. Het staat hier pas als je dat gedaan hebt.',
     other: '{count} documenten wachten tot je hun bedrijf kiest. Ze staan hier pas als je dat gedaan hebt.',
@@ -98,7 +100,7 @@ export const NL_FINANCE_ACCOUNTANT = {
   'fin.acd.find.ambiguous_period': 'Over welke periode gaat deze aangifte?',
   'fin.acd.find.business_unclear': 'Bij welk bedrijf horen deze documenten?',
   'fin.acd.why.vat_differs':
-    'De vakken hieronder kloppen niet. Gebruik je hun aangifte, dan komen de bedragen daaruit in de plaats van wat je bewaarde om te vergelijken.',
+    'De vakken hieronder kloppen niet met je boeken. Vraag je accountant wat er veranderd is.',
   'fin.acd.why.vat_reference_missing':
     'Gebruik je hem, dan komen hun bedragen in de plaats van wat je bewaarde om te vergelijken, ook wat je zelf invulde.',
   'fin.acd.why.vat_not_marked_filed':
@@ -363,12 +365,14 @@ export const NL_FINANCE_ACCOUNTANT = {
   'fin.acd.fact.annual.to': 'Jaar eindigt',
   'fin.acd.fact.annual.kvk': 'KVK-nummer',
   'fin.acd.fact.annual.name': 'Naam van het bedrijf',
+  'fin.acd.factPrev': '{name} (vorig jaar)',
   'fin.acd.fact.message.reference': 'Kenmerk van de aangifte',
   'fin.acd.fact.message.created_at': 'Gemaakt op',
   'fin.acd.fact.submission.status': 'Stand van de indiening',
   'fin.acd.fact.submission.status_code': 'Statuscode',
   'fin.acd.fact.submission.at': 'Beantwoord op',
   'fin.acd.fact.submission.reference': 'Kenmerk van de bevestiging',
+  'fin.acd.fact.submission.answers': 'Kenmerk van de aangifte waar het op antwoordt',
   'fin.acd.fact.submission.kind': 'Wat er is ingediend',
   'fin.acd.fact.minutes.held_on': 'Vergadering gehouden op',
   'fin.acd.fact.minutes.adopts_accounts_of': 'Stelt de jaarrekening vast van',

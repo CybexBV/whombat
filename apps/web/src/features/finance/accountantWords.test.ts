@@ -87,6 +87,15 @@ describe('figures', () => {
     expect(factName('custom.thing', fmt)).toBe('custom.thing');
   });
 
+  it('names a figure of the year before by its own name and the previous year, and a receipt’s answer', () => {
+    const prev = factName('annual.prev.equity', fmt);
+    expect(prev).toContain('fin.acd.factPrev');
+    expect(prev).toContain('fin.acd.fact.annual.equity');
+    expect(factName('annual.prev.made_up', fmt)).toBe('annual.prev.made_up');
+    expect(factName('submission.answers', fmt)).toBe('fin.acd.fact.submission.answers');
+    expect(factName('toString', fmt)).toBe('toString');
+  });
+
   it('shows an amount, a day or the text as written', () => {
     expect(factValue({ type: 'amount', amount: 4500, currency: 'EUR' }, fmt)).toBe('EUR4500');
     expect(factValue({ type: 'date', date: '2026-04-16' }, fmt)).toBe('D(2026-04-16)');

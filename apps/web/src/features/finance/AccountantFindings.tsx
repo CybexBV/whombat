@@ -46,12 +46,15 @@ export function AccountantFindingsCard({
   findings,
   fmt,
   onOpenFile,
+  openFileId,
   title,
 }: {
   burrow: string;
   findings: readonly FinanceAccountantFinding[];
   fmt: FinanceFormat;
   onOpenFile?: ((fileId: string) => void) | undefined;
+  /** The file whose page this is: a finding about it offers no way to it. */
+  openFileId?: string | undefined;
   title?: string;
 }) {
   const { t, tp } = fmt;
@@ -76,6 +79,7 @@ export function AccountantFindingsCard({
           first={i === 0}
           fmt={fmt}
           onOpenFile={onOpenFile}
+          openFileId={openFileId}
         />
       ))}
       {away.length ? (
@@ -103,12 +107,14 @@ export function FindingRow({
   first,
   fmt,
   onOpenFile,
+  openFileId,
 }: {
   burrow: string;
   finding: FinanceAccountantFinding;
   first: boolean;
   fmt: FinanceFormat;
   onOpenFile?: ((fileId: string) => void) | undefined;
+  openFileId?: string | undefined;
 }) {
   const { t } = fmt;
   const words = accountantFormat(fmt);
@@ -137,7 +143,7 @@ export function FindingRow({
           </b>
           {finding.state === 'open' ? <small>{findingWhy(finding, words)}</small> : null}
           {figures ? <span className={css.figures}>{figures}</span> : null}
-          {fileId && onOpenFile ? (
+          {fileId && fileId !== openFileId && onOpenFile ? (
             <button
               type="button"
               className={cx(fin.linkish, css.showDoc)}

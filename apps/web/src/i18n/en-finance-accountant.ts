@@ -27,6 +27,8 @@ export const EN_FINANCE_ACCOUNTANT = {
   'fin.acd.up.tooLarge': 'it’s larger than {size}.',
   'fin.acd.review': 'Review',
   'fin.acd.zipWaits': '{name} waits for your review.',
+  'fin.acd.zipReading': 'Whombat is reading {name}.',
+  'fin.acd.zipAdding': 'Whombat is adding the files of {name}.',
   'fin.acd.held': {
     one: '1 document waits for you to choose its business. It isn’t shown here until you do.',
     other: '{count} documents wait for you to choose their business. They aren’t shown here until you do.',
@@ -91,8 +93,7 @@ export const EN_FINANCE_ACCOUNTANT = {
   'fin.acd.find.dividend_answer_missing': 'The dividend {period} isn’t in your year-end checklist',
   'fin.acd.find.ambiguous_period': 'Which period is this return for?',
   'fin.acd.find.business_unclear': 'Which business are these documents for?',
-  'fin.acd.why.vat_differs':
-    'The boxes below don’t match. Using their return puts its figures in place of any kept to compare with.',
+  'fin.acd.why.vat_differs': 'The boxes below don’t match your books. Ask your accountant what they changed.',
   'fin.acd.why.vat_reference_missing':
     'Using it puts their figures in place of any kept to compare with, also ones you typed.',
   'fin.acd.why.vat_not_marked_filed': 'The tax office took it. Mark the period as filed so your books know.',
@@ -353,12 +354,14 @@ export const EN_FINANCE_ACCOUNTANT = {
   'fin.acd.fact.annual.to': 'Year ends',
   'fin.acd.fact.annual.kvk': 'KVK number',
   'fin.acd.fact.annual.name': 'Business name',
+  'fin.acd.factPrev': '{name} (previous year)',
   'fin.acd.fact.message.reference': 'Filing reference',
   'fin.acd.fact.message.created_at': 'Made on',
   'fin.acd.fact.submission.status': 'Filing status',
   'fin.acd.fact.submission.status_code': 'Status code',
   'fin.acd.fact.submission.at': 'Answered on',
   'fin.acd.fact.submission.reference': 'Receipt reference',
+  'fin.acd.fact.submission.answers': 'Reference of the filing it answers',
   'fin.acd.fact.submission.kind': 'What was filed',
   'fin.acd.fact.minutes.held_on': 'Meeting held on',
   'fin.acd.fact.minutes.adopts_accounts_of': 'Adopts the accounts of',
