@@ -106,6 +106,14 @@ for (const theme of THEMES) {
         expect(await dash.evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(1);
         await cards.last().scrollIntoViewIfNeeded();
         await page.screenshot({ path: info.outputPath(`everyday-${key}-end-${theme}-${width}.png`) });
+        const dialog = page.getByRole('dialog');
+        if (key === 'overview') {
+          const power = dash.locator('[data-dash-widget=power_filter]');
+          await power.getByRole('button', { name: /Filter:/ }).click();
+          await dialog.getByRole('combobox').selectOption('all');
+          await dialog.locator('[type=submit]').click();
+          await expect(power.getByRole('button', { name: /All devices/ })).toBeVisible();
+        }
         if (key === 'household') {
           await expect(dash.locator('[data-dash-day]')).toHaveCount(7);
           const running = dash.locator('[data-dash-timer=running]');
@@ -127,6 +135,18 @@ for (const theme of THEMES) {
           await expect(item).toHaveAttribute('aria-pressed', 'true');
           await item.click();
           await expect(item).toHaveAttribute('aria-pressed', 'false');
+          const list = dash.locator('[data-dash-widget=list]');
+          await list.getByRole('button', { name: 'Clear completed' }).click();
+          await dialog.getByRole('button', { name: 'Remove', exact: true }).click();
+          await expect(list.locator('[data-dash-item][aria-pressed=true]')).toHaveCount(0);
+          const calendar = dash.locator('[data-dash-widget=calendar]');
+          await calendar.getByRole('button', { name: /Add an event/ }).click();
+          await dialog.getByRole('textbox').first().fill('Game night');
+          await dialog.locator('[type=submit]').click();
+          const event = calendar.getByRole('button', { name: /Game night/ });
+          await event.click();
+          await dialog.getByRole('button', { name: 'Remove', exact: true }).click();
+          await expect(event).toHaveCount(0);
         }
       }
       await page.locator('[data-dash-edit]').click();
