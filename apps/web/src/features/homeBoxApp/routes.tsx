@@ -188,6 +188,7 @@ export function homeBoxRoutes<P extends AnyRoute>(parent: () => P) {
     'clear',
     'ledger',
     'entities',
+    'maintenance',
   ] as const;
   const migrate = createRoute({
     getParentRoute: () => shell,
@@ -197,7 +198,8 @@ export function homeBoxRoutes<P extends AnyRoute>(parent: () => P) {
     // `review` (Bring in and its guesses again); `improve` Home's AI with Home Assistant's dashboards alone ticked.
     // `restart` opens the confirmation. The URL alone never starts a new move. `clear` (2.23, the owner's) previews
     // clearing the Home Assistant import; only its confirmation clears. `ledger` (2.24, with `status`) shows Home
-    // Assistant's automations one by one, `entities` (2.27, with `status`) its entries by what each needs.
+    // Assistant's automations one by one, `entities` (2.27, with `status`) its entries by what each needs, `maintenance`
+    // (2.35, with `status`) its maintenance jobs.
     validateSearch: (search: Record<string, unknown>) => {
       const out: Partial<Record<(typeof moveFlags)[number], true>> = {};
       for (const key of moveFlags) if (search[key]) out[key] = true;

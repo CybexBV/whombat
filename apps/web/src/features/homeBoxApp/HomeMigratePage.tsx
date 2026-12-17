@@ -317,6 +317,8 @@ interface MigrateSearch {
   status?: true;
   ledger?: true;
   entities?: true;
+  /** 2.35: with `status`, the maintenance jobs brought in from Home Assistant and the owner's confirmations. */
+  maintenance?: true;
   /** 2.22: Bring in again, from where each thing stands. */
   bring?: true;
   /** 2.22: Bring in's guesses, from where each thing stands. */

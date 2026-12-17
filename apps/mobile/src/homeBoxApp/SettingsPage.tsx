@@ -47,6 +47,7 @@ import { useHomeDevice } from './device';
 import { type HomeBoxHere, useHomeBoxScope } from './here';
 import { HomeMigrateSettingsRows } from './migrateSettings';
 import { HomeNotifyPart } from './NotifyPart';
+import { HomeOnlineAccountsPart, homeOnlineAccountsPartShown } from './OnlineAccountsPart';
 import { OwnLinkPart } from './OwnLinkPart';
 import { HomePresenceInputsPart, homePresenceInputsPartShown } from './PresenceInputsPart';
 import { UpdatesPart } from './UpdatesPart';
@@ -86,6 +87,10 @@ export function HomeBoxSettingsPage({ back }: { back?: string }) {
       {homePresenceInputsPartShown(here) ? <HomePresenceInputsPart key={here.box} here={here} /> : null}
       {/* From 2.31, for the owner: who may see pictures of which camera, and for how long. */}
       <HomeCameraAccessPart key={`cameras-${here.box}`} here={here} />
+      {/* From 2.35, for the owner: the Home box's online accounts, what each may read, and switching them off. */}
+      {homeOnlineAccountsPartShown(here) ? (
+        <HomeOnlineAccountsPart key={`online-${here.box}`} here={here} />
+      ) : null}
       {here.powers.decide && here.state.phase === 'open' ? (
         <Card>
           <ControlPart

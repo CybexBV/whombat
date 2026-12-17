@@ -64,6 +64,7 @@ import { HomeAppSensorsCard, homeAppSensorsShown } from './HomeAppSensors';
 import { HomeBackupsRow } from './HomeBackupsRow';
 import { HomeMigrateSettingsRows } from './HomeMigrateParts';
 import { HomeNotifySection } from './HomeNotifyParts';
+import { HomeOnlineAccountsCard, homeOnlineAccountsShown } from './HomeOnlineAccounts';
 import s from './HomePeoplePage.module.css';
 import { HomePresenceInputsCard, homePresenceInputsShown } from './HomePresenceInputs';
 import { canRenameHome, HomeRenameButton } from './HomeRename';
@@ -116,6 +117,10 @@ function Settings({ here }: { here: HomeBoxHere }) {
         {household && homePresenceInputsShown(here) ? <HomePresenceInputsCard here={here} /> : null}
         {/* The owner's camera access, from 2.31: who may see pictures of which camera, and for how long. */}
         {household ? <HouseholdCameraAccessHere /> : null}
+        {/* The owner's online accounts, from 2.35: what each may read, its consent, and switching it off. */}
+        {household && homeOnlineAccountsShown(here) ? (
+          <HomeOnlineAccountsCard key={here.box} here={here} />
+        ) : null}
         <section className={hb.card} aria-labelledby={titleId} data-home-box-about="">
           <div className={hb.head}>
             <span className={hb.tile} aria-hidden="true">

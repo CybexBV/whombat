@@ -23,3 +23,5 @@
   light, and decide how long a manual change lasts in a routine made from a template.
 - First-time setup follows one lamp from placement to a working routine. When you copy a routine,
   Home checks the saved room and devices and lets you undo the copy.
+- Owners can review what an online appliance account may read. Sign-in remains unavailable.
+  When moving from Home Assistant, owners can also review what maintenance jobs do and confirm which ones Home covers.

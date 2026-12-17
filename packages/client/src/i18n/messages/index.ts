@@ -41,10 +41,12 @@ import { HOME_HEALTH_WORDS } from './homeHealth';
 import { HOME_HOUSEHOLD_WORDS } from './homeHousehold';
 import { HOME_LEDGER_WORDS } from './homeLedger';
 import { HOME_LIGHTING_REPAIR_WORDS } from './homeLightingRepair';
+import { HOME_MAINTENANCE_REVIEW_WORDS } from './homeMaintenanceReview';
 import { HOME_MIGRATE_WORDS } from './homeMigrate';
 import { HOME_MODES_WORDS } from './homeModes';
 import { HOME_MOVE_IN_WORDS } from './homeMoveIn';
 import { HOME_NOTIFY_WORDS } from './homeNotify';
+import { HOME_ONLINE_WORDS } from './homeOnline';
 import { HOME_OPERATION_WORDS } from './homeOperations';
 import { HOME_PUSH_WORDS } from './homePushSetup';
 import { HOME_QUESTION_WORDS } from './homeQuestion';
@@ -129,6 +131,8 @@ const AREAS = [
   HOME_ENTITIES_WORDS,
   HOME_APP_SENSORS_WORDS,
   HOME_CAMERAS_WORDS,
+  HOME_ONLINE_WORDS,
+  HOME_MAINTENANCE_REVIEW_WORDS,
   HOME_OPERATION_WORDS,
   HOME_QUESTION_WORDS,
   HOME_RECOVERY_WORDS,

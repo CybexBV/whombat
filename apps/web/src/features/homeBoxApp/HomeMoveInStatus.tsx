@@ -19,6 +19,7 @@ import {
   homeLedgerMayRead,
   homeLedgerSpoken,
   homeLedgerWords,
+  homeMaintenanceReviewWords,
   homeMoveInCompatibilityView,
   homeMoveInStatusView,
   homeMoveInWords,
@@ -47,6 +48,7 @@ import { SegmentedControl } from '../../components/SegmentedControl';
 import { useToast } from '../../components/Toast';
 import { useWebI18n } from '../../i18n/provider';
 import { EntityCoverage } from './HomeEntityCoverage';
+import { MaintenanceReview, maintenanceReviewShown } from './HomeMaintenanceReview';
 import m from './HomeMigrate.module.css';
 import { Chip, type Ctx, HaMark } from './HomeMigrateBits';
 import { MigrationLedger } from './HomeMigrationLedger';
@@ -99,43 +101,54 @@ function entitiesShown(ctx: Ctx): boolean {
   return homeEntitiesOffered(ctx.here.version, ctx.here.role);
 }
 
-type View = 'things' | 'automations' | 'entries';
+type View = 'things' | 'automations' | 'entries' | 'maintenance';
 
 /**
  * The page: `onBack` returns to where the move stands. From Home API 2.24 owners and admins switch between the things
- * of the house and Home Assistant's automations one by one, and from 2.27 its entries by what each needs, kept in the
- * address (`ledger`, `entities`) so Back from a next step returns to them.
+ * of the house and Home Assistant's automations one by one, from 2.27 its entries by what each needs, and from 2.35 its
+ * maintenance jobs, kept in the address (`ledger`, `entities`, `maintenance`) so Back from a next step returns to them.
  */
 export function MoveInStatus({ ctx, onBack }: { ctx: Ctx; onBack: () => void }) {
   const { o, w } = ctx;
   const updateSearch = useSearchUpdate();
-  const search = useSearch({ strict: false }) as { ledger?: true; entities?: true };
+  const search = useSearch({ strict: false }) as { ledger?: true; entities?: true; maintenance?: true };
   const mw = useMemo(() => homeMoveInWords(o.locale), [o.locale]);
   const lw = useMemo(() => homeLedgerWords(o.locale), [o.locale]);
   const ew = useMemo(() => homeEntitiesWords(o.locale), [o.locale]);
+  const rw = useMemo(() => homeMaintenanceReviewWords(o.locale), [o.locale]);
   const ledgerOn = ledgerShown(ctx);
   const entitiesOn = entitiesShown(ctx);
+  const maintenanceOn = maintenanceReviewShown(ctx);
   const views: View[] = [
     'things',
     ...(ledgerOn ? (['automations'] as const) : []),
     ...(entitiesOn ? (['entries'] as const) : []),
+    ...(maintenanceOn ? (['maintenance'] as const) : []),
   ];
   const view: View =
-    entitiesOn && search.entities === true
-      ? 'entries'
-      : ledgerOn && search.ledger === true
-        ? 'automations'
-        : 'things';
+    maintenanceOn && search.maintenance === true
+      ? 'maintenance'
+      : entitiesOn && search.entities === true
+        ? 'entries'
+        : ledgerOn && search.ledger === true
+          ? 'automations'
+          : 'things';
   const choose = (v: View) =>
     void updateSearch(
       (prev) => ({
         ...prev,
         ledger: v === 'automations' ? true : undefined,
         entities: v === 'entries' ? true : undefined,
+        maintenance: v === 'maintenance' ? true : undefined,
       }),
       { replace: true },
     );
-  const labels = { things: lw.views.things, automations: lw.views.automations, entries: ew.view };
+  const labels = {
+    things: lw.views.things,
+    automations: lw.views.automations,
+    entries: ew.view,
+    maintenance: rw.view,
+  };
   const switcher = (value: View) =>
     views.length > 1 ? (
       <ViewSwitch label={lw.views.label} labels={labels} views={views} value={value} onChange={choose} />
@@ -147,7 +160,9 @@ export function MoveInStatus({ ctx, onBack }: { ctx: Ctx; onBack: () => void }) 
       </Things>
     );
   return (
-    <div data-home-move-in={view === 'entries' ? 'entities' : 'ledger'}>
+    <div
+      data-home-move-in={view === 'entries' ? 'entities' : view === 'maintenance' ? 'maintenance' : 'ledger'}
+    >
       <p className={m.kick}>
         <HaMark size={14} />
         {w.kick}
@@ -164,6 +179,8 @@ export function MoveInStatus({ ctx, onBack }: { ctx: Ctx; onBack: () => void }) 
       {switcher(view)}
       {view === 'entries' ? (
         <EntityCoverage ctx={ctx} />
+      ) : view === 'maintenance' ? (
+        <MaintenanceReview key={ctx.here.box} ctx={ctx} />
       ) : (
         <div className={m.body}>
           <MigrationLedger ctx={ctx} />
@@ -173,7 +190,7 @@ export function MoveInStatus({ ctx, onBack }: { ctx: Ctx; onBack: () => void }) 
   );
 }
 
-/** Things of the house, Home Assistant's automations one by one, or its entries by what each needs. */
+/** Things of the house, Home Assistant's automations one by one, its entries by what each needs, or its maintenance. */
 function ViewSwitch({
   label,
   labels,

@@ -11,6 +11,7 @@ import {
   type HomeMoveInRowView,
   homeEntitiesWords,
   homeLedgerWords,
+  homeMaintenanceReviewWords,
   homeMigrateProblemText,
   homeMoveInCompatibilityView,
   homeMoveInStatusView,
@@ -42,6 +43,7 @@ import { Touchable } from '../ui/Touchable';
 import { hitSlopFor } from '../ui/touchTarget';
 import { EntitiesBody, entitiesOffered } from './MigrateEntities';
 import { LedgerBody, ledgerOffered } from './MigrateLedger';
+import { MaintenanceBody, maintenanceOffered } from './MigrateMaintenance';
 import { MoveAsk } from './MoveQuestion';
 import { Kicker, type MoveCtx, MoveFrame, MoveTitle } from './migrateFrame';
 import { MoveChip } from './migrateParts';
@@ -83,7 +85,7 @@ export function StartCompatibility({ ctx }: { ctx: MoveCtx }) {
   );
 }
 
-type ShownView = 'things' | 'automations' | 'entries';
+type ShownView = 'things' | 'automations' | 'entries' | 'maintenance';
 
 export function StatusScreen({
   ctx,
@@ -93,6 +95,7 @@ export function StatusScreen({
   onSort,
   ledger = false,
   entities = false,
+  maintenance = false,
 }: {
   ctx: MoveCtx;
   backLabel: string;
@@ -105,6 +108,8 @@ export function StatusScreen({
   ledger?: boolean;
   /** From 2.27, owners and admins: open on Home Assistant's entries by what each needs. */
   entities?: boolean;
+  /** From 2.35, owners and admins: open on Home Assistant's maintenance jobs. */
+  maintenance?: boolean;
 }) {
   const { here, o, w } = ctx;
   const theme = useTheme();
@@ -112,20 +117,26 @@ export function StatusScreen({
   const mw = homeMoveInWords(o.locale);
   const lw = homeLedgerWords(o.locale);
   const ew = homeEntitiesWords(o.locale);
+  const rw = homeMaintenanceReviewWords(o.locale);
   const ledgerOn = ledgerOffered(ctx);
   const entitiesOn = entitiesOffered(ctx);
+  const maintenanceOn = maintenanceOffered(ctx);
   const views: ShownView[] = [
     'things',
     ...(ledgerOn ? (['automations'] as const) : []),
     ...(entitiesOn ? (['entries'] as const) : []),
+    ...(maintenanceOn ? (['maintenance'] as const) : []),
   ];
-  const [chosenView, setView] = useState<ShownView>(entities ? 'entries' : ledger ? 'automations' : 'things');
+  const [chosenView, setView] = useState<ShownView>(
+    maintenance ? 'maintenance' : entities ? 'entries' : ledger ? 'automations' : 'things',
+  );
   // A view the Home box doesn't offer (an older one, or a member) falls back to the things of the house.
   const shownView: ShownView = views.includes(chosenView) ? chosenView : 'things';
   const labels: Record<ShownView, string> = {
     things: lw.views.things,
     automations: lw.views.automations,
     entries: ew.view,
+    maintenance: rw.view,
   };
   const [filter, setFilter] = useState<MoveInState | null>(null);
   const [stopsOnly, setStopsOnly] = useState(false);
@@ -187,7 +198,9 @@ export function StatusScreen({
           ))}
         </View>
       ) : null}
-      {shownView === 'entries' ? (
+      {shownView === 'maintenance' ? (
+        <MaintenanceBody key={here.box} ctx={ctx} />
+      ) : shownView === 'entries' ? (
         <EntitiesBody ctx={ctx} />
       ) : shownView === 'automations' ? (
         <LedgerBody ctx={ctx} acts={{ onAction: act, ...(onSort && ctx.sort ? { onSort } : {}) }} />
