@@ -4,3 +4,4 @@
 - When you answer a Home alert, you can see which answer you sent in your language.
 - Home setup and copying an automation to another room are easier to use with a keyboard or screen reader.
 - In the watering rehearsal, you can choose whether a switch tells you the valve is open or water is flowing.
+- In the scene editor, you can read the full device name at large text sizes and reach every button on a short screen.

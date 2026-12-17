@@ -8,7 +8,10 @@
  *   phone each answer is at least 44px to touch.
  * - Without these steps sends the scene without a yes; the line says which players didn't go and each step follows
  *   with its outcome, also in a room's dusk header, under the favourites and on a dashboard.
- * - The editor shows the steps in order with their notes and the review, at every width.
+ * - The editor shows the steps in order with their notes and the review, at every width. Its title and its buttons
+ *   stay inside the dialog's padding while what is between scrolls, also at twice the text size; on a short screen the
+ *   whole editor scrolls instead, from the title to Delete. A value's picker draws its chosen words whole.
+ * - The scenes card keeps Edit scenes and New scene inside it at every width and at twice the text size.
  * - A Home box at 2.39 shows no mark and never asks.
  *
  * There are no baselines: these check what a picture can't promise by itself. Nothing is wider than the screen, no
@@ -20,7 +23,7 @@ import { resolve } from 'node:path';
 import type { Locator, Page } from '@playwright/test';
 import { homeMediaSceneWords } from '@whombat/client/home-box';
 import { expect, OUT, settle, THEMES, type Theme, test } from './support/harness';
-import { expectTextGrows } from './support/largeText';
+import { enlargeText, expectTextGrows } from './support/largeText';
 
 const SHOTS = resolve(OUT, 'home-media-scenes');
 mkdirSync(SHOTS, { recursive: true });
@@ -39,8 +42,15 @@ interface Opened {
   radio: string;
 }
 
-async function openHarness(page: Page, area: Area, theme: Theme, lang: Lang, width: number): Promise<Opened> {
-  await page.setViewportSize({ width, height: width < 600 ? 844 : 900 });
+async function openHarness(
+  page: Page,
+  area: Area,
+  theme: Theme,
+  lang: Lang,
+  width: number,
+  height = width < 600 ? 844 : 900,
+): Promise<Opened> {
+  await page.setViewportSize({ width, height });
   await page.emulateMedia({ colorScheme: theme });
   await page.goto(`/visual/homeMediaScenes.html?area=${area}&theme=${theme}&lang=${lang}`);
   const root = page.locator(`#root[data-home-media-scenes-area="${area}"]`);
@@ -170,6 +180,176 @@ async function expectTouchTargets(page: Page, where: string) {
   }
 }
 
+/**
+ * The scenes card's buttons that reach past its edge or, in its head, into the head's padding: Edit scenes and New
+ * scene go under each other before they leave the card.
+ */
+async function cardOverhang(page: Page, scope: string): Promise<string[]> {
+  return page.evaluate((scope) => {
+    const card = document.querySelector<HTMLElement>(scope);
+    if (!card) return [`nothing matches ${scope}`];
+    const px = (v: string) => Number.parseFloat(v) || 0;
+    const c = card.getBoundingClientRect();
+    const cs = getComputedStyle(card);
+    const out: string[] = [];
+    for (const el of card.querySelectorAll<HTMLElement>('button')) {
+      const r = el.getBoundingClientRect();
+      if (r.width <= 1 || r.height <= 1) continue;
+      // The card's row it is drawn in (its head or its body), whose padding keeps it off the card's edge.
+      let row = el;
+      while (row.parentElement && row.parentElement !== card) row = row.parentElement;
+      const rr = row.getBoundingClientRect();
+      const rs = getComputedStyle(row);
+      const left = Math.max(c.left + px(cs.borderLeftWidth), rr.left + px(rs.paddingLeft));
+      const right = Math.min(c.right - px(cs.borderRightWidth), rr.right - px(rs.paddingRight));
+      if (r.left < left - 1 || r.right > right + 1) {
+        const label = ((el.textContent ?? '').trim() || (el.getAttribute('aria-label') ?? '')).replace(
+          /\s+/g,
+          ' ',
+        );
+        out.push(
+          `button “${label.slice(0, 40)}” at ${Math.round(r.left)}–${Math.round(r.right)}px, its row ${Math.round(left)}–${Math.round(right)}px`,
+        );
+      }
+    }
+    return out;
+  }, scope);
+}
+
+async function expectCardHolds(page: Page, scope: string, where: string) {
+  expect.soft(await cardOverhang(page, scope), `${where}: the scenes card holds its buttons`).toEqual([]);
+}
+
+/**
+ * Choices inside `scope` whose chosen words are cut off. A picker drawn whole (`data-home-flow-whole`) must draw the
+ * chosen option's words whole inside its box, with the select lying over them; any other select must be at least as
+ * wide as the browser draws it holding the chosen option alone.
+ */
+async function cutChoices(page: Page, scope: string): Promise<string[]> {
+  return page.evaluate((scope) => {
+    const words = (text: string | null | undefined) => (text ?? '').replace(/\s+/g, ' ').trim();
+    const cut: string[] = [];
+    for (const el of document.querySelectorAll<HTMLSelectElement>(`:is(${scope}) select`)) {
+      const option = el.selectedOptions[0];
+      const s = el.getBoundingClientRect();
+      if (!option || s.width <= 1 || s.height <= 1) continue;
+      const chosen = words(option.text);
+      const what = `select “${el.getAttribute('aria-label') ?? ''}” on “${chosen}”`;
+      const box = el.parentElement;
+      const drawn = box?.matches('[data-home-flow-whole]')
+        ? box.querySelector<HTMLElement>(':scope > [data-home-flow-whole-words]')
+        : null;
+      if (box && drawn) {
+        const [b, d] = [box, drawn].map((n) => n.getBoundingClientRect()) as [DOMRect, DOMRect];
+        if (words(drawn.textContent) !== chosen) cut.push(`${what} draws “${words(drawn.textContent)}”`);
+        else if (
+          drawn.scrollWidth > drawn.clientWidth + 1 ||
+          d.left < b.left - 0.5 ||
+          d.right > b.right + 0.5 ||
+          d.top < b.top - 0.5 ||
+          d.bottom > b.bottom + 0.5
+        )
+          cut.push(`${what}: its drawn words are cut off`);
+        else if (
+          s.left > d.left + 0.5 ||
+          s.right < d.right - 0.5 ||
+          s.top > d.top + 0.5 ||
+          s.bottom < d.bottom - 0.5
+        )
+          cut.push(`${what}: the select doesn't lie over its words`);
+        continue;
+      }
+      // The same select holding only the chosen option, in its group if it has one, at the width the browser gives it.
+      const probe = el.cloneNode(true) as HTMLSelectElement;
+      for (const [i, o] of [...probe.options].entries()) if (i !== el.selectedIndex) o.remove();
+      for (const group of probe.querySelectorAll('optgroup'))
+        if (!group.querySelector('option')) group.remove();
+      probe.removeAttribute('id');
+      probe.setAttribute('aria-hidden', 'true');
+      probe.style.cssText =
+        'position:absolute;left:0;top:0;visibility:hidden;width:max-content;min-width:0;max-width:none;flex:none';
+      el.after(probe);
+      const need = probe.getBoundingClientRect().width;
+      probe.remove();
+      if (s.width + 0.5 < need)
+        cut.push(`${what}: ${Math.round(s.width)}px of the ${Math.round(need)}px its words need`);
+    }
+    return cut;
+  }, scope);
+}
+
+/**
+ * Where the open scene editor sits in its dialog. `above`, `below`, `left` and `right` are the room between the
+ * dialog's padding and the title or the buttons (Save, Cancel, Delete): below -1 they are flush with, or past, the
+ * dialog's edge. `scrolls` says the dialog scrolls as a whole, `bodyScrolls` that what is between does on its own.
+ * At `end` the dialog is first scrolled as far down as it goes.
+ */
+interface EditorFrame {
+  scrolls: boolean;
+  bodyScrolls: boolean;
+  above: number;
+  below: number;
+  left: number;
+  right: number;
+  onScreen: boolean;
+}
+
+async function editorFrame(page: Page, at: 'top' | 'end' = 'top'): Promise<EditorFrame> {
+  const frame = await page.evaluate((at) => {
+    const editor = document.querySelector<HTMLElement>('[data-home-scene-editor]');
+    const dialog = editor?.closest<HTMLElement>('[role="dialog"]');
+    const head = editor?.querySelector<HTMLElement>('[data-home-scene-editor-head]');
+    const body = editor?.querySelector<HTMLElement>('[data-home-scene-editor-body]');
+    const buttons = [
+      ...(editor?.querySelectorAll<HTMLElement>('[data-home-scene-editor-acts] button') ?? []),
+    ];
+    if (!dialog || !head || !body || !buttons.length) return null;
+    dialog.scrollTo({ top: at === 'end' ? dialog.scrollHeight : 0, behavior: 'instant' });
+    const px = (v: string) => Number.parseFloat(v) || 0;
+    const m = dialog.getBoundingClientRect();
+    const cs = getComputedStyle(dialog);
+    const h = head.getBoundingClientRect();
+    const acts = buttons.map((b) => b.getBoundingClientRect());
+    return {
+      scrolls: dialog.scrollHeight > dialog.clientHeight + 1,
+      bodyScrolls: body.scrollHeight > body.clientHeight + 1,
+      above: h.top - (m.top + px(cs.paddingTop)),
+      below: m.bottom - px(cs.paddingBottom) - Math.max(...acts.map((r) => r.bottom)),
+      left: Math.min(h.left, ...acts.map((r) => r.left)) - (m.left + px(cs.paddingLeft)),
+      right: m.right - px(cs.paddingRight) - Math.max(h.right, ...acts.map((r) => r.right)),
+      onScreen:
+        m.top >= -0.5 && m.left >= -0.5 && m.bottom <= innerHeight + 0.5 && m.right <= innerWidth + 0.5,
+    };
+  }, at);
+  expect(frame, 'the scene editor is open with its title, body and buttons').not.toBeNull();
+  return frame as EditorFrame;
+}
+
+/** The dialog stays put: its title and buttons inside its padding, on the screen, and only what is between scrolls. */
+async function expectEditorStays(page: Page, where: string) {
+  const f = await editorFrame(page);
+  expect
+    .soft(f.scrolls, `${where}: the dialog doesn't scroll as a whole, its title and buttons stay`)
+    .toBe(false);
+  expect.soft(f.onScreen, `${where}: the dialog is on the screen`).toBe(true);
+  expect.soft(f.above, `${where}: the title keeps the dialog's padding above it`).toBeGreaterThanOrEqual(-1);
+  expect
+    .soft(f.below, `${where}: the buttons keep the dialog's padding below them`)
+    .toBeGreaterThanOrEqual(-1);
+  expect
+    .soft(f.left, `${where}: the title and buttons keep the padding at the left`)
+    .toBeGreaterThanOrEqual(-1);
+  expect
+    .soft(f.right, `${where}: the title and buttons keep the padding at the right`)
+    .toBeGreaterThanOrEqual(-1);
+}
+
+async function expectWholeChoices(page: Page, scope: string, where: string) {
+  expect
+    .soft(await cutChoices(page, scope), `${where}: every choice shows its chosen words whole`)
+    .toEqual([]);
+}
+
 /** The page has no sideways scroll. */
 async function expectNoSidewaysScroll(page: Page, where: string) {
   const over = await page.evaluate(
@@ -193,6 +373,7 @@ for (const theme of THEMES) {
         await settle(page);
         expectClean(await inspect(page, OURS), `home ${at}`);
         await expectNoSidewaysScroll(page, `home ${at}`);
+        await expectCardHolds(page, '[data-home-scenes="home"]', `home ${at}`);
         await shot(page, `home-${at}`);
 
         // The question: focus on Cancel, Tab stays inside, Escape sends nothing and gives focus back.
@@ -263,6 +444,8 @@ for (const theme of THEMES) {
         await expect(editor.locator('[data-home-scene-media-waits]')).toBeVisible();
         await settle(page);
         expectClean(await inspect(page, '[data-home-scene-editor]'), `editor ${at}`);
+        await expectEditorStays(page, `editor ${at}`);
+        await expectWholeChoices(page, '[data-home-scene-sets]', `editor ${at}`);
         if (width < 600) {
           const small = await editor
             .locator('[data-home-scene-media-step] button')
@@ -281,6 +464,7 @@ for (const theme of THEMES) {
         await expect(editor.locator('[data-home-media-review]')).toBeVisible();
         await settle(page);
         expectClean(await inspect(page, '[data-home-scene-editor]'), `editor review ${at}`);
+        await expectEditorStays(page, `editor review ${at}`);
         await shot(page, `editor-review-${at}`);
       });
     }
@@ -346,11 +530,76 @@ test('the question, the outcomes and the editor grow with the reader’s text si
   await settle(page);
   await expectTextGrows(
     page,
-    { title: '[data-home-scene-media="edit"] h3', step: '[data-home-scene-media-step] b' },
+    {
+      title: '[data-home-scene-media="edit"] h3',
+      step: '[data-home-scene-media-step] b',
+      choice: '[data-home-scene-sets] [data-home-flow-whole-words]',
+    },
     'editor at 390',
   );
   expectClean(await inspect(page, '[data-home-scene-editor]'), 'editor, twice the text size');
+  // The title and Delete keep the dialog's padding: what is between gives up the height they grew by.
+  await expectEditorStays(page, 'editor, twice the text size');
+  await expectWholeChoices(page, '[data-home-scene-editor]', 'editor, twice the text size');
   await shot(page, 'editor-large-390');
+
+  // The card behind it, at the same size: Edit scenes and New scene stay inside it.
+  await page.keyboard.press('Escape');
+  await expect(page.locator('[data-home-scene-editor]')).toHaveCount(0);
+  const card = page.locator('[data-home-scenes="home"]');
+  await card.scrollIntoViewIfNeeded();
+  await settle(page);
+  expectClean(await inspect(page, '[data-home-scenes="home"]'), 'card, twice the text size');
+  await expectCardHolds(page, '[data-home-scenes="home"]', 'card at 390, twice the text size');
+  await expectNoSidewaysScroll(page, 'card at 390, twice the text size');
+  await shot(page, 'card-large-390');
+});
+
+test('at twice the text size a narrow phone’s scenes card keeps its buttons inside', async ({ page }) => {
+  const { film } = await openHarness(page, 'home', 'light', 'nl', 320);
+  await sceneButton(page, '[data-home-scenes="home"]', film).waitFor();
+  await enlargeText(page);
+  const card = page.locator('[data-home-scenes="home"]');
+  await card.scrollIntoViewIfNeeded();
+  await settle(page);
+  expectClean(await inspect(page, '[data-home-scenes="home"]'), 'card at 320, twice the text size');
+  await expectCardHolds(page, '[data-home-scenes="home"]', 'card at 320, twice the text size');
+  await expectNoSidewaysScroll(page, 'card at 320, twice the text size');
+  await shot(page, 'card-large-320-nl');
+});
+
+test('on a short screen the whole editor scrolls, from its title to Delete', async ({ page }) => {
+  for (const [width, large] of [
+    [390, false],
+    [390, true],
+    [1440, false],
+  ] as const) {
+    const where = `${width}×460${large ? ', twice the text size' : ''}`;
+    const name = `editor-short-${width}${large ? '-large' : ''}`;
+    const { film } = await openHarness(page, 'home', 'light', 'en', width, 460);
+    await sceneButton(page, '[data-home-scenes="home"]', film).waitFor();
+    await page.locator('[data-home-scenes="home"] [data-home-scenes-edit]').click();
+    await page.locator(`[data-home-scene-open="${film}"]`).click();
+    await page.locator('[data-home-scene-media-step]').first().waitFor();
+    if (large) await enlargeText(page);
+    else await settle(page);
+    const top = await editorFrame(page, 'top');
+    expect.soft(top.bodyScrolls, `${where}: what is between doesn't scroll on its own`).toBe(false);
+    expect.soft(top.scrolls, `${where}: the dialog scrolls as a whole`).toBe(true);
+    expect.soft(top.onScreen, `${where}: the dialog is on the screen`).toBe(true);
+    expect
+      .soft(top.above, `${where}: at the top, the title keeps the dialog's padding`)
+      .toBeGreaterThanOrEqual(-1);
+    expect.soft(top.left, `${where}: the title keeps the padding at the left`).toBeGreaterThanOrEqual(-1);
+    expect.soft(top.right, `${where}: the title keeps the padding at the right`).toBeGreaterThanOrEqual(-1);
+    await shot(page, `${name}-top`);
+    const end = await editorFrame(page, 'end');
+    expect
+      .soft(end.below, `${where}: at the end, Delete keeps the dialog's padding`)
+      .toBeGreaterThanOrEqual(-1);
+    expectClean(await inspect(page, '[data-home-scene-editor]'), `editor ${where}`);
+    await shot(page, `${name}-end`);
+  }
 });
 
 test('once granted, a yes sends every step and the line says it is set', async ({ page }) => {

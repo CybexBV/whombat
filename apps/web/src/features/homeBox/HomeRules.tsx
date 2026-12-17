@@ -697,12 +697,15 @@ function CardHead({
   sub,
   warn = false,
   end,
+  endClass,
 }: {
   icon: LucideIcon;
   title: string;
   sub?: string | null;
   warn?: boolean;
   end?: ReactNode;
+  /** How the end lays out its buttons, where a card has more than fit beside its title. */
+  endClass?: string;
 }) {
   return (
     <div className={styles.ch}>
@@ -713,7 +716,7 @@ function CardHead({
         <h3>{title}</h3>
         {sub ? <small>{sub}</small> : null}
       </div>
-      {end ? <div className={x.chEnd}>{end}</div> : null}
+      {end ? <div className={cx(x.chEnd, endClass)}>{end}</div> : null}
     </div>
   );
 }
@@ -1192,6 +1195,7 @@ export function ScenesCard({
           title={rw.scenes.title}
           sub={room ? rw.scenes.sub : rw.scenes.wholeHome}
           end={tools}
+          endClass={x.sceneTools}
         />
       )}
       <div className={dusk ? d.scenesBody : styles.pad}>
