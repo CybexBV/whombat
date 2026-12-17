@@ -2879,8 +2879,19 @@ assistant tools (FIN-3100…3111).
   only for the figures the owner saw: use the accountant's VAT figures to compare with (`finance.referenceSetVat`,
   replacing figures typed before), mark the return filed by the accountant, save the dividend answer, or add the tax
   assessment. Dismissed findings stay away until their figures move (`finance_accountant_finding_marks`).
-- **AI.** Only for a file the rules could not tell, only in a business whose AI reading is on, and never for a private
-  person's file: such a file waits (`waits_for_ai`) and the owner presses Read with AI.
+- **AI** (`accountant/ai/`, core `accountant-ai.ts`). A file the rules could not tell waits (`waits_for_ai`) in a
+  business whose AI reading is on and is read at once (`accountantFileWaitsForAi`, and a one-minute round for the rest);
+  the owner's Read with AI asks again. It is never sent when it has no business, is a person's own, private, removed
+  or described by the owner. Each read is a quiet `finance_read` turn tied to its file by its thread id (`msg_` and the
+  file id's body); it sees only the file's text and its business's name, legal form, VAT cadence and fiscal-year
+  start, and its only tool is `finance_accountant_report`. Consent is checked when the read starts, when its context
+  is built, at each file fetch, at the AI gateway and when the report comes in; switching AI off or changing the model
+  stops running reads and the files wait again. A reported fact is kept only when its quote is on the page it names
+  and an amount or date is in its quote; unknown keys, wrong types and repeats are dropped, and a fact that doesn't
+  hold adds `unchecked_fact`. AI never replaces facts from a filing (XBRL, iXBRL, Digipoort). What AI says the file is
+  and its period regroup it; when AI finds a person's income tax, nothing it read stays and the file is never sent
+  again. At most three tries (after 1 and 15 minutes; a read stopped by consent doesn't count), then the file is
+  `unread` with a problem. Log events carry ids, counts and models, never the file's words.
 - **Events.** Changes publish Finance's `documents` and `reports` areas.
 
 ## To do and the overview
