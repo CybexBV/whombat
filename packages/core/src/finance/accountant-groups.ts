@@ -109,6 +109,12 @@ const PRIMARY: Readonly<Record<AccountantTopic, readonly AccountantDocKind[]>> =
   other: [],
 };
 
+/**
+ * Topics whose filing comes in more than one form, each a kind of its own: the full annual accounts and the version
+ * published at the trade register are the same accounts. A VAT correction is another filing than its return.
+ */
+const ONE_FILING_IN_FORMS: ReadonlySet<AccountantTopic> = new Set(['annual_accounts']);
+
 /** Whether a kind is personal: a person's own income tax, never read for a business or with AI. */
 export function accountantKindIsPrivate(kind: AccountantDocKind): boolean {
   return kind === 'income_tax_return';
@@ -502,7 +508,7 @@ export interface AccountantVersionOutcome {
  * the same filing by their reference (`same_filing`), kept beside it. A filing known only from its prints has them as
  * its versions; beside a version of its own a print stays a copy, unless the owner made it current. Files that aren't
  * a filing (approvals, receipts) are left as they are. The group's main file is the current version of its topic's
- * filing.
+ * filing; of the annual accounts' two forms a filed one before a print of the other, unless the owner chose the print.
  */
 export function accountantVersions<
   T extends AccountantVersionFacts & { role: AccountantFileRole; topic?: AccountantTopic },
@@ -536,6 +542,25 @@ export function accountantVersions<
         problem: f.reference && f.reference === newest.reference ? 'same_filing' : 'superseded',
       });
   }
-  const mainFileId = PRIMARY[topic].map((k) => current.get(k)).find((id) => id !== undefined) ?? null;
-  return { mainFileId, outcomes };
+  const byId = new Map(files.map((f) => [f.id, f]));
+  const currents = PRIMARY[topic].flatMap((k) => {
+    const f = byId.get(current.get(k) ?? '');
+    return f ? [f] : [];
+  });
+  if (ONE_FILING_IN_FORMS.has(topic)) {
+    // Of one filing's forms the owner's choice leads, else a filed one, else one of its own, before a print of
+    // another form: a PDF of the full accounts doesn't lead the published accounts' filed XBRL.
+    const rank = (f: T) =>
+      f.madeCurrentAt
+        ? 0
+        : f.readSource && FILED_SOURCES.has(f.readSource)
+          ? 1
+          : accountantIsFiling(f)
+            ? 2
+            : 3;
+    currents.sort(
+      (a, b) => rank(a) - rank(b) || (b.madeCurrentAt ?? '').localeCompare(a.madeCurrentAt ?? ''),
+    );
+  }
+  return { mainFileId: currents[0]?.id ?? null, outcomes };
 }

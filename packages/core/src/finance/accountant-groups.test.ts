@@ -263,6 +263,35 @@ describe('versions', () => {
     expect(accountantVersions('vat', [corr, file('ret')]).mainFileId).toBe('ret');
   });
 
+  it('leads the annual accounts with a filed form before a print of the other form', () => {
+    const published = file('published', { kind: 'annual_accounts_public' as const, readSource: 'ixbrl' });
+    const full = file('full', {
+      kind: 'annual_accounts' as const,
+      role: 'copy' as const,
+      readSource: 'text',
+      addedAt: '2026-11-05T00:00:00.000Z',
+    });
+    const both = accountantVersions('annual_accounts', [full, published]);
+    expect(both.mainFileId).toBe('published');
+    // Each form keeps its own versions: the print isn't replaced by the other form.
+    expect(both.outcomes.get('full')).toEqual({ supersededBy: null, problem: null });
+    // The owner may still make the print current.
+    const chosen = { ...full, madeCurrentAt: '2026-11-06T00:00:00.000Z' };
+    expect(accountantVersions('annual_accounts', [chosen, published]).mainFileId).toBe('full');
+    // Two filed forms: the full accounts lead.
+    const filedFull = { ...full, role: 'main' as const, readSource: 'xbrl' as const };
+    expect(accountantVersions('annual_accounts', [published, filedFull]).mainFileId).toBe('full');
+    // Prints only: the full accounts' print leads.
+    const publishedPrint = { ...published, role: 'copy' as const, readSource: 'text' as const };
+    expect(accountantVersions('annual_accounts', [publishedPrint, full]).mainFileId).toBe('full');
+  });
+
+  it('leads a VAT period with its return’s print before a filed correction, another filing', () => {
+    const print = file('print', { role: 'copy' as const, readSource: 'text' });
+    const corr = file('corr', { kind: 'vat_correction' as const, readSource: 'xbrl' });
+    expect(accountantVersions('vat', [corr, print]).mainFileId).toBe('print');
+  });
+
   it('keeps what grouping says of a file within the problems a file keeps', () => {
     const others = Array.from({ length: 20 }, (_, i) => ({ code: 'unchecked_fact' as const, at: `p.${i}` }));
     const grouped = accountantGroupedProblems(
