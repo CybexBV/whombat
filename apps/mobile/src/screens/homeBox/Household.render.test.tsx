@@ -13,6 +13,7 @@ import {
   homeBoxName,
   homeBoxStatus,
   homeConnectionView,
+  homeDashboardWords,
   homeHouseholdWords,
   homePowers,
   homeSessionApi,
@@ -24,6 +25,7 @@ import {
 } from '@whombat/client/home-box-app/fake';
 import { createFixtureFetch } from '@whombat/fixtures/fetch';
 import type { ComponentProps, ReactNode } from 'react';
+import { Alert } from 'react-native';
 import { act, type ReactTestInstance } from 'react-test-renderer';
 import { describe, expect, it, vi } from 'vitest';
 import { BurrowProvider } from '../../data/BurrowProvider';
@@ -67,6 +69,7 @@ vi.mock('./TabsFade', () => ({ TabsFade: () => null, TABS_FADE: 22 }));
 vi.mock('../../all/host', () => ({ useAllSnapshots: () => [], useAllWhombats: () => null }));
 
 const H = homeHouseholdWords('en');
+const D = homeDashboardWords('en');
 const W = homeBoxWords('en');
 const R = homeRulesWords('en');
 const NOW = Date.parse('2026-12-12T21:01:30Z');
@@ -270,6 +273,96 @@ describe('a Home box at 2.13 on the phone', () => {
     expect(labels).not.toContain(H.nav.routines);
     expect(labels).not.toContain(H.nav.activity);
     expect(home.texts()).not.toContain(H.home.around);
+    await home.screen.unmount();
+  });
+});
+
+describe('Home’s default dashboard for someone without a start, at 2.13', () => {
+  const hasView = (home: Awaited<ReturnType<typeof drawHome>>, id: string) =>
+    home.screen.all('View').some((n) => n.props.testID === id);
+  const byId = (home: Awaited<ReturnType<typeof drawHome>>, id: string) =>
+    home.screen.all('Pressable').find((n) => n.props.testID === id);
+
+  it('keeps what needs the person first, then the lights and the rooms; a tile and its bulb open the room', async () => {
+    const { here, calls } = hereFor('ready', 'owner');
+    const home = await drawHome(here);
+    await home.until(() => hasView(home, 'dash-lights-hero') && hasView(home, 'dash-room-kitchen'));
+    const texts = home.texts();
+    // Genuine attention stays above the lights; Up next stays below the rooms.
+    expect(texts.indexOf(H.home.needsYou)).toBeLessThan(texts.indexOf(D.overview.turnOff));
+    expect(texts.indexOf('Ground floor')).toBeLessThan(texts.indexOf(H.home.upNext));
+    expect(texts).not.toContain(H.home.calm);
+    // The rooms the tiles show aren't listed again under Around the house.
+    expect(home.labels().some((l) => l.startsWith('Kitchen, '))).toBe(false);
+    await home.press(
+      home.pressables('link').find((n) => String(n.props.accessibilityLabel).startsWith('Kitchen, ')),
+    );
+    expect(home.navigation.push).toHaveBeenLastCalledWith(
+      'HomeRoom',
+      expect.objectContaining({ room: 'kitchen' }),
+    );
+    // The bulb says how many are on and opens the room's own controls: it never switches a lamp it guessed.
+    const bulb = byId(home, 'dash-room-lights-kitchen');
+    expect(String(bulb?.props.accessibilityLabel)).toMatch(/\d+ lights? on$/);
+    await home.press(bulb);
+    expect(home.navigation.push).toHaveBeenLastCalledWith(
+      'HomeRoom',
+      expect.objectContaining({ room: 'kitchen' }),
+    );
+    expect(calls.some((c) => c.call === 'control' || c.call === 'lights.off')).toBe(false);
+    await home.screen.unmount();
+  });
+
+  it('asks before Turn all off, then has Home switch the whole home’s lights off', async () => {
+    const alert = vi.spyOn(Alert, 'alert');
+    const { here, calls } = hereFor('ready', 'owner');
+    const home = await drawHome(here);
+    await home.until(() => byId(home, 'dash-lights-hero-off') !== undefined);
+    await home.press(byId(home, 'dash-lights-hero-off'));
+    expect(calls.some((c) => c.call === 'lights.off')).toBe(false);
+    const [title, , actions] = alert.mock.calls[0] ?? [];
+    expect(title).toMatch(/\d/);
+    const yes = actions?.find((a) => a.text === D.lightsOff.yes);
+    await act(async () => yes?.onPress?.());
+    await home.until(() => calls.some((c) => c.call === 'lights.off'));
+    expect(calls.find((c) => c.call === 'lights.off')?.input).toMatchObject({ where: { home: true } });
+    alert.mockRestore();
+    await home.screen.unmount();
+  });
+
+  it('folds a group, shows the rooms as a list, and finds a room by name', async () => {
+    const { here } = hereFor('ready', 'owner');
+    const home = await drawHome(here);
+    await home.until(() => hasView(home, 'dash-room-bedroom'));
+    await home.press(home.button('First floor, 2 rooms'));
+    expect(hasView(home, 'dash-room-bedroom')).toBe(false);
+    expect(home.button('First floor, 2 rooms')?.props.accessibilityState).toMatchObject({ expanded: false });
+    await home.press(home.button('First floor, 2 rooms'));
+    expect(hasView(home, 'dash-room-bedroom')).toBe(true);
+
+    await home.press(byId(home, 'dash-rooms-list'));
+    expect(byId(home, 'dash-rooms-list')?.props.accessibilityState).toMatchObject({ selected: true });
+    expect(hasView(home, 'dash-room-kitchen')).toBe(true);
+    await home.press(byId(home, 'dash-rooms-grid'));
+
+    await home.press(byId(home, 'dash-find-room'));
+    const input = home.screen.all('TextInput').find((n) => n.props.accessibilityLabel === D.overview.find);
+    await act(async () => input?.props.onChangeText('bath'));
+    const found = () =>
+      home.screen
+        .all('Pressable')
+        .filter((n) => String(n.props.testID ?? '').startsWith('dash-found-'))
+        .map((n) => String(n.props.testID));
+    expect(found()).toEqual(['dash-found-bathroom']);
+    await act(async () => input?.props.onChangeText('nowhere'));
+    expect(found()).toEqual([]);
+    expect(home.texts()).toContain(D.overview.empty);
+    await act(async () => input?.props.onChangeText('bath'));
+    await home.press(byId(home, 'dash-found-bathroom'));
+    expect(home.navigation.push).toHaveBeenLastCalledWith(
+      'HomeRoom',
+      expect.objectContaining({ room: 'bathroom' }),
+    );
     await home.screen.unmount();
   });
 });

@@ -372,7 +372,11 @@ export function useHomeDashboardAct(api: HomeAppApi | null, names?: (value: stri
           )) as LightsOffOutput;
         }
         // A scene or All lights off sets many values at once: read the dashboards again for all of them.
-        if (what.kind === 'scene' || what.kind === 'lightsOff') readAgain(qc, 'dashboard');
+        if (what.kind === 'scene' || what.kind === 'lightsOff') {
+          readAgain(qc, 'dashboard');
+          // The total and room names come from the whole home, even when the page shows only a few lights.
+          readAgain(qc, 'overview');
+        }
         if (!mounted.current) return;
         if (went !== 'done') {
           setPress({ key, state: 'read_only', name: went.readOnly });

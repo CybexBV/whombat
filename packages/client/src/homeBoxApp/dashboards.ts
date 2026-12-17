@@ -489,6 +489,8 @@ export interface DashLightsOffView {
  * small unit, and one quiet line (“of 52 · 5 rooms”, a value's device and room). A tile with a `page` opens it.
  */
 export interface DashTileView {
+  /** The home's light count, distinct from a reading with a similar label. */
+  lights?: true;
   key: string;
   label: string;
   figure: string;
@@ -512,6 +514,9 @@ export interface DashAllOffView {
  * from the answer, kept current live; blinds, humidity, someone here, power and what stands out from the overview).
  */
 export interface DashRoomCardView {
+  /** No bulb when the room has no lights. */
+  lightsOn: number | null;
+  blindPosition?: number | undefined;
   room: string;
   name: string;
   page: string | null;
@@ -586,7 +591,7 @@ interface SectionBase {
 
 export type DashSectionView =
   /** The date line under the title (decision 6): the date, outside and wind, and the mode as a quiet button. */
-  | (SectionBase & { kind: 'greeting'; parts: string[]; mode: boolean })
+  | (SectionBase & { kind: 'greeting'; parts: string[]; mode: boolean; outside?: boolean })
   | (SectionBase & { kind: 'chips'; tiles: DashTileView[]; offs: DashAllOffView[] })
   | (SectionBase & { kind: 'people' })
   | (SectionBase & { kind: 'rooms'; style: 'tiles' | 'rows'; count: string; rooms: DashRoomCardView[] })
@@ -800,6 +805,8 @@ function roomCard(
     name: room.name,
     page,
     temperature: temp,
+    lightsOn: room.lightsTotal > 0 ? room.lightsOn : null,
+    blindPosition: overviewRoom?.facts.find((f) => f.fact === 'blinds')?.closed,
     facts: shown,
     spoken: [room.name, temp, ...shown.map((f) => f.text)].filter(Boolean).join(', '),
   };
@@ -826,7 +833,13 @@ export function dashSections(input: DashPageInput): DashSectionView[] {
           temp?.reading ? fill(w.greeting.outside, { temp: dashFigure(temp.reading, o.locale).text }) : null,
           wind?.reading ? fill(w.greeting.wind, { wind: dashFigure(wind.reading, o.locale).text }) : null,
         ].filter((x): x is string => x !== null);
-        out.push({ ...base, kind: 'greeting', parts, mode: s.mode });
+        out.push({
+          ...base,
+          kind: 'greeting',
+          parts,
+          mode: s.mode,
+          ...(temp?.reading ? { outside: true } : {}),
+        });
         return;
       }
       case 'chips': {
@@ -848,6 +861,7 @@ export function dashSections(input: DashPageInput): DashSectionView[] {
             const figure = formatHomeNumber(n, 0, o.locale);
             tiles.push({
               key: `${j}-lights`,
+              lights: true,
               label: w.chips.lightsOn,
               figure,
               unit: null,
@@ -901,6 +915,42 @@ export function dashSections(input: DashPageInput): DashSectionView[] {
         return;
       }
       case 'pages': {
+        // A group of room links on the start page can use the same cards. Keep every other link list intact.
+        if (page.key === view.dashboard.pages[0]?.key && input.overview) {
+          const linked: DashRoomCardView[] = [];
+          for (const row of s.pages) {
+            const target = pages.get(row.page);
+            const room = target?.room ? roomOf.get(target.room) : null;
+            const status = valueIn(view, row.status)?.reading;
+            if (
+              !target ||
+              !room ||
+              linked.some((r) => r.room === room.room) ||
+              (row.status && !(status?.kind === 'number' && status.unit === '°C'))
+            )
+              break;
+            const tile = { room: room.room, ...(row.status ? { temperature: row.status } : {}) };
+            linked.push(
+              roomCard(
+                input,
+                tile,
+                { ...room, name: target.title },
+                target.key,
+                overviewRooms.get(room.room),
+              ),
+            );
+          }
+          if (linked.length && linked.length === s.pages.length) {
+            out.push({
+              ...base,
+              kind: 'rooms',
+              style: 'tiles',
+              rooms: linked,
+              count: clientTree(o.locale, HOME_BOX_WORDS).tiles.floorRooms(linked.length),
+            });
+            return;
+          }
+        }
         const rows: DashPageRowView[] = [];
         for (const r of s.pages) {
           const p = pages.get(r.page);
@@ -1133,6 +1183,16 @@ function allOff(
     place = room.name;
   }
   if (on === null ? !view.lights.some((l) => l.on && !isMoveDashboardValue(l.value)) : on <= 0) return null;
+  return dashOffAction(where, on, place, w, j);
+}
+
+export function dashOffAction(
+  where: LightsWhere,
+  on: number | null,
+  place: string | null,
+  w: HomeDashboardWords,
+  j = 0,
+): DashAllOffView {
   const label = place ? fill(w.chips.allOffPlace, { place }) : w.chips.allOff;
   return {
     key: `${j}-off`,

@@ -98,6 +98,27 @@ describe('Whombat Home on a Home box at 2.13', () => {
     expect(writes()).toEqual([]);
   });
 
+  it('shows the home’s real lights and rooms without creating a start or reading each room', async () => {
+    const { named } = open('calm', BASE);
+    await waitForEl('[data-dashboard-lights]');
+    const kitchen = await waitForEl('[data-dash-room="kitchen"] a');
+    expect(kitchen.getAttribute('href')).toContain('/rooms/kitchen');
+    expect(document.querySelector('[data-dash]')).toBeNull();
+    expect(named()).not.toContain('room');
+    expect(named()).not.toContain('dashboards.save');
+    expect(named()).not.toContain('dashboards.start.set');
+    expect(named()).not.toContain('lights.off');
+  });
+
+  it('keeps rooms readable with control paused, without a switch or all-off action', async () => {
+    localStorage.setItem(HOME_HEALTH_FIXTURE_KEY, 'paused');
+    open('ready', BASE);
+    await waitForEl('[data-dashboard-lights]');
+    await waitForEl('[data-household-hero]');
+    expect(document.querySelector('[data-dash-room="kitchen"] a')).toBeTruthy();
+    expect(document.querySelector('[data-dash-room] button,[data-dash-lights-off]')).toBeNull();
+  });
+
   it('marks one place current: Home on the move from Home Assistant, and only Rooms on Rooms', async () => {
     const current = (selector: string) =>
       [...document.querySelectorAll(`${selector}[aria-current="page"]`)].map(

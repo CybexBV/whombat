@@ -169,6 +169,64 @@ describe('the start dashboard on the phone', () => {
     expect(off).toBeDefined();
   });
 
+  it('draws the first page’s lights as the hero and its rooms as tiles, each opening its page or its room', async () => {
+    const here = hereFor('owner', 'family');
+    const navigation = navigationStub();
+    const screen = await drawIn(
+      here,
+      <HomeBoxStart
+        navigation={navigation as unknown as Nav}
+        page={undefined}
+        tab={undefined}
+        fallback={<Text>{WAS_HOME}</Text>}
+      />,
+    );
+    const view = (id: string) => screen.all('View').find((n) => n.props.testID === id);
+    const pressable = (id: string) => screen.all('Pressable').find((n) => n.props.testID === id);
+    const tap = async (node: ReactTestInstance | undefined) => {
+      expect(node).toBeDefined();
+      await act(async () => node?.props.onPress?.({}));
+    };
+    const tile = (room: string) =>
+      view(`dash-room-${room}`)?.findAll(
+        (n) => String(n.type) === 'Pressable' && n.props.accessibilityRole === 'link',
+      )[0];
+    await until(
+      screen,
+      () => view('dash-lights-hero') !== undefined && view('dash-room-bedroom') !== undefined,
+    );
+    // The home's lights are the hero, not a figure as well; the band's All off is its Turn all off.
+    expect(screen.texts()).not.toContain(W.chips.lightsOn);
+    expect(screen.texts()).toContain(W.overview.turnOff);
+    expect(String(pressable('dash-lights-hero-off')?.props.accessibilityLabel)).toMatch(
+      new RegExp(`^${W.chips.allOff}`),
+    );
+    // A room with its own page opens it; one without opens the room itself.
+    await tap(tile('kitchen'));
+    expect(navigation.push).toHaveBeenLastCalledWith(
+      'HomeBoxDashboard',
+      expect.objectContaining({ dashboard: FAKE_DASHBOARD_IDS.family, page: 'kitchen' }),
+    );
+    await tap(tile('bedroom'));
+    expect(navigation.push).toHaveBeenLastCalledWith('HomeRoom', {
+      room: 'bedroom',
+      back: 'Home',
+      homeBox: here.box,
+    });
+    // The bulb always opens the room's own controls, even where the room has a page.
+    await tap(pressable('dash-room-lights-kitchen'));
+    expect(navigation.push).toHaveBeenLastCalledWith(
+      'HomeRoom',
+      expect.objectContaining({ room: 'kitchen' }),
+    );
+  });
+
+  it('keeps Home’s room cards on a page other than the first', async () => {
+    const screen = await drawStart(hereFor('owner', 'family'), 'lights');
+    await until(screen, () => hasButton(screen, W.top.edit));
+    expect(screen.all('View').some((n) => n.props.testID === 'dash-lights-hero')).toBe(false);
+  });
+
   it('opens Edit on the page it shows', async () => {
     const here = hereFor('owner', 'family');
     const navigation = navigationStub();

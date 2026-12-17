@@ -1,8 +1,8 @@
 /**
  * A Home dashboard in the phone app, in Whombat Home's own look (HOM-287). Home opens on the person's start dashboard
- * when they chose one (else Home as it was). On a tab page the nav row has the pencil for who may change it and ⋯ with
+ * when they chose one (else the built-in dashboard). On a tab page the nav row has the pencil for who may change it and ⋯ with
  * Rooms and devices, Manage dashboards and Settings; under it the dashboard's name is the title, with a menu of the
- * others and Manage dashboards, then the date line and the mode, then the tabs as a segmented row. Every other page is
+ * others and Manage dashboards, then the date line and the mode, then underlined tabs. Every other page is
  * pushed: Back to the first page, named after it, its title and its line. There is no floating bar. From Home API 2.15
  * each page is read on its own (HOM-267): the tabs' pages are read ahead, and a page as a finger presses its link;
  * until a page's answer comes, the frame stays and only its sections wait.
@@ -13,6 +13,7 @@ import { useHomeOverview } from '@whombat/client/home-box/react';
 import {
   type DashBarItem,
   type DashboardView,
+  type DashSectionView,
   dashBar,
   dashGreeting,
   dashHead,
@@ -33,7 +34,7 @@ import {
   useHomeDashboards,
 } from '@whombat/client/home-box-app/react';
 import { type ReactNode, useCallback, useEffect, useMemo, useRef } from 'react';
-import { FlatList, View } from 'react-native';
+import { FlatList, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { showToast } from '../../../data/toast';
 import type { HomeBoxHere } from '../../../homeBoxApp/here';
@@ -46,6 +47,7 @@ import { ChevronDown, Ellipsis, Pencil } from '../../../ui/icons';
 import { Button } from '../../../ui/primitives';
 import { Touchable } from '../../../ui/Touchable';
 import { useHomeOptions } from '../parts';
+import { luminousColors } from './luminous';
 import { DASH_SIDE, DashMenu, DashQuiet } from './parts';
 import { DASH_ROW_GAP, type DashCtx, DashDateLine, type DashRow, DashRowView, dashRows } from './sections';
 
@@ -217,6 +219,14 @@ function Dashboard({
     if (key === page?.key) return;
     navigation.push('HomeBoxDashboard', { box: here.box, dashboard: id, page: key, back: page?.title ?? '' });
   };
+  // The first page in the default dashboard's look: the lights hero and the rooms as tiles, from the overview read above.
+  const roomGroups = useMemo(
+    () => sections.filter((s): s is Extract<DashSectionView, { kind: 'rooms' }> => s.kind === 'rooms'),
+    [sections],
+  );
+  const onFirst = page !== null && page.key === first?.key;
+  const openRoom = (room: string) =>
+    navigation.push('HomeRoom', { room, back: page?.title || view.dashboard.name, homeBox: here.box });
   const ctx: DashCtx = {
     view,
     o,
@@ -227,7 +237,22 @@ function Dashboard({
     press,
     open,
     prefetch,
-    still: here.state.phase !== 'open',
+    still:
+      here.state.phase !== 'open' ||
+      overview.dataUpdatedAt <= 1 ||
+      overview.isError ||
+      rooms?.mode !== 'switching' ||
+      !!rooms.pause?.paused,
+    ...(onFirst && rooms
+      ? {
+          luminous: {
+            overview: rooms,
+            groups: roomGroups,
+            openRoom,
+            hero: sections.find((s) => s.kind === 'chips' && s.tiles.some((t) => t.lights))?.key,
+          },
+        }
+      : {}),
   };
 
   // A tap that didn't go says so once. What All off and a scene left undone is said beside their buttons.
@@ -391,16 +416,7 @@ function DashboardName({
   );
 }
 
-/** The tabs as Home's segmented row: the current one raised on the surface, a page of lights with its count. */
-/** The current tab's lift, as Home's segmented row draws it (kept out of the JSX: the touch-target audit reads sizes there). */
-const CURRENT_TAB_SHADOW = {
-  shadowColor: '#000',
-  shadowOpacity: 0.08,
-  shadowRadius: 3,
-  shadowOffset: { width: 0, height: 1 },
-  elevation: 1,
-} as const;
-
+/** Underlined tabs stay reachable at large text sizes and on small phones. */
 function Tabs({
   bar,
   label,
@@ -415,18 +431,15 @@ function Tabs({
   onPress: (key: string) => void;
 }) {
   const theme = useTheme();
+  const c = luminousColors(theme);
   return (
-    <View
+    <ScrollView
+      horizontal
+      showsHorizontalScrollIndicator={false}
       accessibilityRole="tablist"
       accessibilityLabel={label}
-      style={{
-        flexDirection: 'row',
-        gap: 2,
-        padding: 3,
-        marginTop: 12,
-        borderRadius: 12,
-        backgroundColor: theme.colors.sf2,
-      }}
+      style={{ marginTop: 10, borderBottomWidth: 1, borderBottomColor: theme.colors.line }}
+      contentContainerStyle={{ flexGrow: 1, justifyContent: 'space-between', gap: 18 }}
     >
       {bar.map((b) => (
         <Touchable
@@ -439,16 +452,14 @@ function Tabs({
           feedback="wash"
           ringRadius={9}
           style={{
-            flex: 1,
             minHeight: 44,
             flexDirection: 'row',
             alignItems: 'center',
             justifyContent: 'center',
             gap: 5,
-            paddingHorizontal: 6,
-            borderRadius: 9,
-            backgroundColor: b.current ? theme.colors.sf : 'transparent',
-            ...(b.current && CURRENT_TAB_SHADOW),
+            paddingHorizontal: 2,
+            borderBottomWidth: 2,
+            borderBottomColor: b.current ? c.lit : 'transparent',
           }}
           testID={`dash-tab-${b.key}`}
         >
@@ -461,13 +472,23 @@ function Tabs({
             {b.title}
           </Text>
           {b.count ? (
-            <Text size={11} mono color={theme.chart.chart2}>
+            <Text
+              size={11}
+              mono
+              color={c.lit}
+              style={{
+                paddingHorizontal: 5,
+                paddingVertical: 2,
+                borderRadius: 6,
+                backgroundColor: c.litCard,
+              }}
+            >
               {String(b.count)}
             </Text>
           ) : null}
         </Touchable>
       ))}
-    </View>
+    </ScrollView>
   );
 }
 

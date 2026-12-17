@@ -79,6 +79,7 @@ export * from './cameras';
 export * from './connection';
 export * from './dashboardEdit';
 export * from './dashboardEnergy';
+export * from './dashboardHome';
 export * from './dashboards';
 export * from './dashboardsCache';
 export * from './deviceChannels';

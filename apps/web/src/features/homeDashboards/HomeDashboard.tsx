@@ -2,8 +2,8 @@
  * A dashboard on the web, in Whombat Home's own look (Home API 2.14; docs/design-handoff/home-dashboards/, HOM-287):
  * Home opens on the person's start dashboard when they have one, with “Rooms and devices” one tap away; any dashboard
  * they may see opens at `dashboards/<id>`. On a tab page the dashboard's name is the title, with its menu (the other
- * dashboards and Manage), Rooms and devices and the pencil at its end; the date line under it; then its tabs, Home's
- * underlined tabs at desktop width and its segmented row on a phone. Every other page is pushed: Back to the first
+ * dashboards and Manage), Rooms and devices and the pencil at its end; the date line under it; then its tabs, underlined on
+ * every screen. Every other page is pushed: Back to the first
  * page, named after it, its title and its line. From Home API 2.15 each page is read on its own (HOM-267): the tabs'
  * pages are read ahead, and a page about to open as the pointer or a finger reaches its link; until a page's answer
  * comes, the frame stays and only its sections wait.
@@ -16,6 +16,7 @@ import {
   dashBar,
   dashGreeting,
   dashHead,
+  dashLightSummary,
   dashMayChange,
   dashPage,
   dashResolves,
@@ -31,13 +32,31 @@ import {
   useHomeDashboardPrefetch,
   useHomeDashboards,
 } from '@whombat/client/home-box-app/react';
-import { ChevronDown, ChevronLeft, Layers, Pencil } from 'lucide-react';
+import {
+  Battery,
+  Blinds,
+  ChevronDown,
+  ChevronLeft,
+  Cpu,
+  EvCharger,
+  Fan,
+  House,
+  Layers,
+  Lightbulb,
+  PanelsTopLeft,
+  Pencil,
+  Plug,
+  Thermometer,
+  Users,
+  Zap,
+} from 'lucide-react';
 import { type ReactNode, type RefObject, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRowMenu } from '../../app/shell/ContextMenu';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { useToast } from '../../components/Toast';
 import { type HomeBoxHere, useHomeApi, useHomeBoxHere } from '../homeBoxApp/context';
+import { canSwitchLights } from './DashboardLights';
 import { type DashCtx, DashDateLine, DashSections } from './dashboardSections';
 import { readsAhead } from './dashParts';
 import s from './HomeDashboards.module.css';
@@ -51,6 +70,44 @@ export function useDashboardsHere(): HomeBoxHere | null {
 
 function homeApiOf(here: HomeBoxHere) {
   return here.state.phase === 'open' ? here.state.api : here.version;
+}
+
+function tabIcon(page: DashboardView['dashboard']['pages'][number] | undefined) {
+  if (page?.sections.some((s) => s.kind === 'all_lights')) return Lightbulb;
+  if (page?.sections.some((s) => s.kind === 'charger')) return EvCharger;
+  switch (page?.icon) {
+    case 'home':
+      return House;
+    case 'light':
+    case 'lamp':
+    case 'spot':
+    case 'strip':
+      return Lightbulb;
+    case 'technical':
+    case 'tools':
+      return Cpu;
+    case 'charger':
+    case 'car':
+      return EvCharger;
+    case 'bolt':
+    case 'solar':
+      return Zap;
+    case 'battery':
+      return Battery;
+    case 'plug':
+      return Plug;
+    case 'blinds':
+    case 'curtain':
+      return Blinds;
+    case 'fan':
+      return Fan;
+    case 'thermometer':
+      return Thermometer;
+    case 'people':
+      return Users;
+    default:
+      return PanelsTopLeft;
+  }
 }
 
 /**
@@ -203,7 +260,30 @@ function Dashboard({
     (key: string) => readAhead(key === firstKey ? null : key),
     [readAhead, firstKey],
   );
-  const ctx: DashCtx = { view, o, w, app: here.app, api, act, press, link, homeLights, prefetch };
+  const band =
+    page === first ? sections.find((s) => s.kind === 'chips' && s.tiles.some((t) => t.lights)) : null;
+  const summary = band && rooms ? dashLightSummary(rooms, o) : null;
+  const canSwitch =
+    !!rooms &&
+    canSwitchLights(
+      rooms,
+      here.state.phase === 'open' && !!here.role && overview.dataUpdatedAt > 1 && !overview.isError,
+    );
+  const startLights = summary && band ? { section: band.key, summary } : null;
+  const ctx: DashCtx = {
+    canSwitch,
+    startLights,
+    view,
+    o,
+    w,
+    app: here.app,
+    api,
+    act,
+    press,
+    link,
+    homeLights,
+    prefetch,
+  };
 
   // A tap that didn't go says so once. What All off and a scene left undone is said beside their buttons.
   const told = useRef<typeof press>(null);
@@ -267,6 +347,7 @@ function Dashboard({
                     data-dash-tab={b.key}
                     {...readsAhead(prefetch, b.key)}
                   >
+                    <Icon icon={tabIcon(view.dashboard.pages.find((p) => p.key === b.key))} size={17} />
                     {b.title}
                     {b.count !== null ? (
                       <>
@@ -315,7 +396,7 @@ function Dashboard({
           ) : sections.filter((x) => x.kind !== 'greeting').length === 0 ? (
             <p className={s.quiet}>{w.page.empty}</p>
           ) : (
-            <DashSections sections={sections} ctx={ctx} />
+            <DashSections key={current} sections={sections} ctx={ctx} />
           )}
         </div>
       </div>
@@ -371,7 +452,7 @@ function DashboardMenu({
 }
 
 /** “Rooms and devices”: Home's tabs as they were, words at desktop width and the icon alone on a phone. */
-function RoomsAndDevices({ here, label }: { here: HomeBoxHere; label: string }) {
+export function RoomsAndDevices({ here, label }: { here: HomeBoxHere; label: string }) {
   return (
     <Link
       to={`${here.base}/rooms` as never}

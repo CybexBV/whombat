@@ -466,7 +466,7 @@ decision gets a row in the section it belongs to.
 | HOM-284 | From Home API 2.23 only the owner can clear a Home Assistant import after a preview. Restart onboarding keeps the import. (`home.md`) |
 | HOM-286 | The move from Home Assistant is Connect, Bring in and Take over (`docs/design-handoff/home-migrate/`); one Take over, each room handed back. (`home.md`) |
 | HOM-287 | Home’s dashboards follow Home’s own Rooms look (`docs/design-handoff/home-dashboards/`); the move copies no dashboard, only favourites. (`home.md`) |
-| HOM-288 | From Home API 2.24 owners and admins read the migration ledger. Only the owner adds or chooses essential tasks or accepts a changed source, at the revision seen. (`home.md`) |
+| HOM-288 | Home shows rooms and lights by default. A chosen start keeps its pages and opens with the same room and lighting design. (`home.md`) |
 | HOM-289 | From Home API 2.25 only the owner, at home or on the box’s own Link, reviews channels, picks a tied writer and sets up MQTT and ESPHome, each change after a preview. (`home.md`) |
 | HOM-290 | From Home API 2.26 only the owner, at home or on the box’s own Link, approves group changes and makes local groups after a preview; nothing broadens a switched-on rule. (`home.md`) |
 | HOM-291 | From Home API 2.27 owners and admins count entity coverage; only the owner at home sees entries or moves the baseline. People bind their own phone’s battery for a set term. (`home.md`) |
@@ -481,6 +481,7 @@ decision gets a row in the section it belongs to.
 | HOM-300 | From Home API 2.36 owners and admins make flows and reusable scripts within the rule engine’s limits, reviewed in full, saved off with an undo and never editable by older apps. (`home.md`) |
 | HOM-301 | From Home API 2.37 only the owner on the home network can approve a missing equipment pin in Energy after reviewing the device and its allowed writes. (`home.md`) |
 | HOM-302 | From Home API 2.37 an automation over the command limit shows which part needs fewer steps or a wait, and Home refuses the run before sending anything. (`home.md`) |
+| HOM-303 | From Home API 2.24 owners and admins read the migration ledger. Only the owner adds or chooses essential tasks or accepts a changed source, at the revision seen. (`home.md`) |
 
 ## Conversations and behaviour
 

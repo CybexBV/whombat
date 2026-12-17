@@ -30,17 +30,18 @@ the combined installer with `--keep-guests`.
   Sign out (on the phone: the home's Settings → You). Owners and admins rename it in its Settings or on Manage your
   boxes. Its problems (devices that need a look, joins waiting, control paused) also show in All Whombats' Inbox. The owner sees a red count on People while someone
   waits to join.
-- Dashboards (Home boxes on Home API 2.14): Home opens on the person's start dashboard, with Rooms and devices one tap
-  away in its ⋯ menu; someone without a start sees Home as before. A dashboard has pages (those marked for the bar are
-  the phone's floating bar and the desktop's pill row) made of sections: a greeting, chips, people, rooms, page links,
-  readings, lights, all lights, scenes, blinds, climate, switches, energy, the car charger and a note. Each person
+- Home shows your rooms by floor and how many lights are on. Search for a room, fold a floor or switch between a
+  grid and a list. A bulb opens the room’s lights. Turn all off asks first and covers the whole home, even if you
+  filtered the rooms. If the home is offline or control is paused, you can still see the readings.
+- From Home API 2.14, Manage dashboards lets you choose a start or go back to the default dashboard. Your chosen
+  start keeps its pages. Use the tabs to switch pages. Sections can show the date and weather, figures, people, rooms,
+  page links, readings, lights, all lights, scenes, blinds, climate, switches, energy, the car charger and a note. Each person
   picks their own start in Manage dashboards. A shared dashboard is everyone's and only owners and admins change it; a
   personal one only its maker sees and changes. Home copies no dashboard from Home Assistant. Edit (the pencil) moves
   and removes pages, sections and items and adds sections; Done saves it all at once, and someone else's change
   meanwhile doesn't undo the edit. Make it my start sets a dashboard as the person's own start.
   From Home API 2.15 the app reads a dashboard one page at a time, so one dashboard holds up to 40 pages (a whole home's);
-  a Home box at 2.14 or an app at 2.14 keeps 32 pages and 2.14's smaller totals. On a phone's width only the
-  dashboard's own bar sits at the bottom. A device with two lights or two blinds (a two-channel dimmer, a double blind)
+  a Home box at 2.14 or an app at 2.14 keeps 32 pages and 2.14's smaller totals. A device with two lights or two blinds (a two-channel dimmer, a double blind)
   shows each on its own, and each switch, dimmer and Stop works its own one; a blind that only moves up and down has ▲
   and ▼. Edit offers each of them on its own, by its own name. A light that is off stays off on the dashboard even
   when it remembers a brightness.

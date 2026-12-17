@@ -466,6 +466,21 @@ describe('a dashboard in Home’s own look (HOM-287)', () => {
     expect(JSON.stringify(rooms)).not.toMatch(/"icon":"(home|sofa|kitchen)"/);
   });
 
+  it('uses room cards for links to rooms on the first page, preserving mixed lists and explicit readings', () => {
+    const draw = (links: { page: string; status?: string }[]) =>
+      dashSections({
+        view,
+        page: { ...home, sections: [{ kind: 'pages', pages: links }] },
+        o,
+        overview: { floors: [] },
+        homeLights: null,
+      })[0];
+    const linked = draw([{ page: 'kitchen' }]);
+    expect(linked).toMatchObject({ kind: 'rooms', rooms: [{ room: 'kitchen', page: 'kitchen' }] });
+    expect(draw([{ page: 'kitchen' }, { page: 'lights' }])?.kind).toBe('pages');
+    expect(draw([{ page: 'kitchen', status: 'unresolved' }])?.kind).toBe('pages');
+  });
+
   it('flows cards that follow each other in two columns, and draws the date line under the title', () => {
     const kitchen = dashPage(view, 'kitchen');
     if (!kitchen) throw new Error('no kitchen page');

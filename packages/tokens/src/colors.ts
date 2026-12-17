@@ -314,3 +314,36 @@ export const fixedColors = {
 
 /** Human avatar background tones, in README order. Initials use `fixedColors.avatarInk`. */
 export const humanTones = ['#d9c3a9', '#bfd0bf', '#dcc0cc', '#c3cad9', '#cfd2b8'] as const;
+
+/**
+ * The hero is the house at dusk in both themes: its sky, words and button are the artwork's own fixed colours, as the
+ * design draws them over the picture.
+ */
+export const homeDusk = {
+  sky: '#292021',
+  ink: '#fff4e8',
+  sub: '#e3cfc3',
+  chevron: '#dfc4ac',
+  glow: '#ffb063',
+  night: '#d8cbd3',
+  offInk: '#fff3dd',
+  offFill: 'rgba(255,242,219,0.05)',
+  offEdge: 'rgba(255,230,202,0.29)',
+  edge: 'rgba(255,219,193,0.12)',
+} as const;
+
+/** The rooms' glyph tones of the design (wheat, peach, sage, sky, pink, lilac): marks only, never words. */
+export const roomTones = {
+  wheat: '#e6b781',
+  peach: '#e0a082',
+  sage: '#a9c5a5',
+  sky: '#8bbfd0',
+  pink: '#dc9b9f',
+  lilac: '#bca5d9',
+} as const;
+
+/** Lit bulbs and the marks on them, including the daylight palette for light surfaces. */
+export const homeLights = {
+  dark: { light: '#f3b56f', lightInk: '#35210e' },
+  light: { light: '#a6510f', lightInk: fixedColors.onSolid },
+} as const;

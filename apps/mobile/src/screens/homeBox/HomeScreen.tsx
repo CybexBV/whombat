@@ -356,7 +356,16 @@ export function HomeScreen({ navigation, route }: Props) {
                 o={o}
               />
             ) : base && tab === 'home' ? (
-              <HouseholdHomeTab base={base} />
+              <HouseholdHomeTab
+                base={base}
+                overview={overview.data}
+                canSwitch={
+                  overview.dataUpdatedAt > 1 &&
+                  !overview.isError &&
+                  overview.data?.mode === 'switching' &&
+                  !overview.data.pause?.paused
+                }
+              />
             ) : base && tab === 'routines' ? (
               <RoutinesTab base={base} rules={rules} />
             ) : base && tab === 'activity' ? (

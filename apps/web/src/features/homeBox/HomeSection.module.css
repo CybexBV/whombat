@@ -20,6 +20,10 @@
   line-height: 1.45;
 }
 
+.page:has([data-household-place="home"]) {
+  max-width: 1300px;
+  margin-inline: auto;
+}
 /* A start dashboard keeps its own margins and width, as its design has them. */
 .page:has(> [data-dash]) {
   max-width: none;
