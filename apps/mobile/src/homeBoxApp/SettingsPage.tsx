@@ -35,6 +35,7 @@ import { HomeLearningSettings } from '../screens/homeBox/HomeTeaching';
 import { HouseholdSettingsPart } from '../screens/homeBox/HouseholdSettings';
 import { ControlPart } from '../settings/HomeControlPart';
 import { SettingsPage } from '../settings/SettingsPages';
+import { useSettingsScroll } from '../settings/settingsScroll';
 import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
 import { Users } from '../ui/icons';
@@ -66,13 +67,15 @@ export function HomeBoxSettingsPage({ back }: { back?: string }) {
   const words = homeBoxAppWords(rawLocale);
   const w = words.settings;
   const [wholeKey, setWholeKey] = useState(false);
+  // The alarm setup opens its forms in place: they show from their heading, wherever the page was scrolled.
+  const scroll = useSettingsScroll();
   if (!here) return null;
   const fingerprint = here.entry?.fingerprint ?? null;
   // The short form, as the name menu says a Home box nobody has named yet.
   const short = fingerprint ? homeBoxName({ name: null, fingerprint }) : '';
   const role = here.role ? homeRoleView(here.role, rawLocale) : null;
   return (
-    <SettingsPage title={w.title} back={back ?? here.name}>
+    <SettingsPage title={w.title} back={back ?? here.name} scroll={scroll}>
       <HomeConnectionLine here={here} />
       {/* From 2.13 the person's own privacy comes first, then the setup Home lets them do, then this phone's widgets. */}
       <HouseholdSettingsPart
@@ -97,7 +100,7 @@ export function HomeBoxSettingsPage({ back }: { back?: string }) {
         <HomeOnlineAccountsPart key={`online-${here.box}`} here={here} />
       ) : null}
       {/* From 2.34, for the owner: the alarm rehearsal's setup, saved switched off and never connected. */}
-      <HomeAlarmSetupPart key={`alarm-${here.box}`} here={here} />
+      <HomeAlarmSetupPart key={`alarm-${here.box}`} here={here} scroll={scroll} />
       {here.powers.decide && here.state.phase === 'open' ? (
         <Card>
           <ControlPart

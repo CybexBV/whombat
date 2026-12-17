@@ -21,7 +21,7 @@ import {
   homeAppErrorText,
 } from '@whombat/client/home-box-app';
 import { useHomeAlarmDevices } from '@whombat/client/home-box-app/react';
-import { type ReactNode, useEffect, useState } from 'react';
+import { type ReactNode, type RefCallback, useEffect, useState } from 'react';
 import { View } from 'react-native';
 import { ErrorLine } from '../managed/ui';
 import { Text } from '../theme/Text';
@@ -31,6 +31,7 @@ import { tint } from '../ui/glanceColors';
 import { TriangleAlert, Unplug } from '../ui/icons';
 import { Button } from '../ui/primitives';
 import type { HomeAlarmPlace } from './alarmHere';
+import { Landing, useFormPlace } from './HomeAlarmSetupPartPlace';
 import { Pill, Tick } from './HomeChoices';
 import { MoveChip } from './migrateParts';
 
@@ -39,12 +40,26 @@ type O = { locale: string };
 /** How long a zone may stay silent when the owner first asks Home to notice; they change it before they save. */
 const DEFAULT_SUPERVISION_S = 3_600;
 
-export function Legend({ children }: { children: string }) {
+/** A group's heading; with `at`, a form that closes can bring a screen reader back to it. */
+export function Legend({ children, at }: { children: string; at?: RefCallback<View> }) {
   const theme = useTheme();
-  return (
-    <Text size={13} weight={600} color={theme.colors.ink} accessibilityRole="header" style={{ marginTop: 6 }}>
+  const text = (
+    <Text
+      size={13}
+      weight={600}
+      color={theme.colors.ink}
+      accessibilityRole={at ? undefined : 'header'}
+      style={{ marginTop: 6 }}
+    >
       {children}
     </Text>
+  );
+  return at ? (
+    <Landing at={at} label={children} header>
+      {text}
+    </Landing>
+  ) : (
+    text
   );
 }
 
@@ -95,6 +110,7 @@ export function Line({ children, testID }: { children: string; testID?: string }
   );
 }
 
+/** A form in place of the setup's parts: it opens at its heading (`HomeAlarmSetupPartPlace.tsx`). */
 export function FormFrame({
   title,
   children,
@@ -105,14 +121,19 @@ export function FormFrame({
   testID: string;
 }) {
   const theme = useTheme();
+  const place = useFormPlace();
   return (
     <View
+      ref={place?.frame}
+      onLayout={place?.laidOut}
       style={{ padding: 16, gap: 8, borderTopWidth: 1, borderTopColor: theme.colors.line }}
       testID={testID}
     >
-      <Text size={15} weight={700} accessibilityRole="header">
-        {title}
-      </Text>
+      <Landing at={place?.heading} label={title} header>
+        <Text size={15} weight={700}>
+          {title}
+        </Text>
+      </Landing>
       {children}
     </View>
   );

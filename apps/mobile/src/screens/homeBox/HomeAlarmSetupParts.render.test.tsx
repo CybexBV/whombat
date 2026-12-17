@@ -2,7 +2,9 @@
  * The owner's alarm setup on the phone, part by part (Home API 2.34), drawn in the light and the dark theme over a
  * stand-in Home box for an invented home, Brook End: a gate added from scratch with the exact output, commands, feedback
  * and safety beam the owner chose, and nobody gains a right; what is still to add listed apart from what is wrong, only
- * the blocking ones holding back the review. Dutch too. Outputs stay disconnected.
+ * the blocking ones holding back the review. Dutch too. Outputs stay disconnected. On a scrolled settings page a form
+ * opens at its heading and closes back where it was opened, with a screen reader following; nothing drawn later moves
+ * the page or the focus.
  */
 import { QueryClientProvider } from '@tanstack/react-query';
 import {
@@ -16,11 +18,13 @@ import {
 } from '@whombat/client/home-box-app';
 import { makeHomeBoxQueryClient } from '@whombat/client/home-box-app/react';
 import type { ReactNode } from 'react';
+import { AccessibilityInfo } from 'react-native';
 import { act } from 'react-test-renderer';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { HomeAlarmSetupPart } from '../../homeBoxApp/HomeAlarmSetupPart';
 import type { HomeBoxHere } from '../../homeBoxApp/here';
 import { memoryStore, STORAGE_KEYS } from '../../lib/kv';
+import type { SettingsScroll } from '../../settings/settingsScroll';
 import { renderOnPhone } from '../../test/render';
 import { ThemeProvider, useTheme } from '../../theme/theme';
 
@@ -186,13 +190,16 @@ function ThemeProbe() {
   return null;
 }
 
-async function draw(theme: Theme, page: ReactNode) {
+type NodeMock = NonNullable<Parameters<typeof renderOnPhone>[1]>['nodeMock'];
+
+async function draw(theme: Theme, page: ReactNode, nodeMock?: NodeMock) {
   drawnIn.dark = null;
   const screen = await renderOnPhone(
     <ThemeProvider store={memoryStore({ [STORAGE_KEYS.theme]: theme })}>
       <ThemeProbe />
       <QueryClientProvider client={makeHomeBoxQueryClient()}>{page}</QueryClientProvider>
     </ThemeProvider>,
+    nodeMock ? { nodeMock } : {},
   );
   await until(screen, () => drawnIn.dark === (theme === 'dark'));
   return screen;
@@ -340,6 +347,134 @@ describe('the alarm setup’s parts on the phone in Dutch', () => {
       await until(screen, () => hasId(screen, 'alarm-setup-access'));
       expect(screen.texts()).toEqual(expect.arrayContaining([NW.setup.door.title, NW.setup.door.rights]));
       expect(NW.setup.door.title).not.toBe(WS.door.title);
+    } finally {
+      await screen.unmount();
+    }
+  });
+});
+
+/**
+ * A settings page scrolled to `y`, as the setup sees it: each drawn part starts where `at` says by its test id, read
+ * when the setup measures it, and `scrollTo` records where the page was sent.
+ */
+function scrolledPage(y: number, at: Record<string, number>) {
+  const scrollTo = vi.fn();
+  const scroll = {
+    view: { current: { scrollTo } },
+    content: { current: {} },
+    y: { current: y },
+  } as unknown as SettingsScroll;
+  const nodeMock = (element: { props: Record<string, unknown> }) => {
+    const testID = String(element.props.testID ?? '');
+    return {
+      label: element.props.accessibilityLabel,
+      measureLayout: (_to: unknown, ok: (x: number, y: number, width: number, height: number) => void) =>
+        ok(0, at[testID] ?? 0, 390, 40),
+    };
+  };
+  return { scroll, scrollTo, nodeMock, at, last: () => scrollTo.mock.calls.at(-1)?.[0] };
+}
+
+const laidOut = async (screen: Drawn, testID: string) => {
+  const frame = screen.all('View').find((n) => n.props.testID === testID);
+  if (!frame) throw new Error(`no ${testID}`);
+  await act(async () => frame.props.onLayout?.({}));
+};
+const wait = (ms: number) => act(async () => new Promise((resolve) => setTimeout(resolve, ms)));
+
+describe('the alarm setup’s forms on a scrolled settings page, with a screen reader', () => {
+  const focus = vi.fn();
+  const landed = () => (focus.mock.calls.at(-1)?.[0] as { label?: string } | undefined)?.label;
+  const had = AccessibilityInfo.sendAccessibilityEvent;
+  beforeEach(() => {
+    focus.mockClear();
+    vi.spyOn(AccessibilityInfo, 'isScreenReaderEnabled').mockResolvedValue(true);
+    Object.assign(AccessibilityInfo, { sendAccessibilityEvent: focus });
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+    Object.assign(AccessibilityInfo, { sendAccessibilityEvent: had });
+  });
+
+  it('opens a new lock or gate at its heading and comes back to Locks and gates where it was', async () => {
+    const { here, sent } = homeBox();
+    // The owner scrolled down to Locks and gates: it starts 200 below the top of the page.
+    const p = scrolledPage(1200, {
+      'alarm-setup': 300,
+      'alarm-setup-section-access': 1400,
+      'alarm-setup-access': 700,
+    });
+    const screen = await draw('light', <HomeAlarmSetupPart here={here} scroll={p.scroll} />, p.nodeMock);
+    try {
+      await until(screen, () => !!pressable(screen, 'button', WS.add.access));
+      await press(screen, 'button', WS.add.access);
+      await until(screen, () => hasId(screen, 'alarm-setup-access'));
+      // The form starts at the top, its line just showing above its heading; a screen reader starts on the heading.
+      expect(p.last()).toEqual({ y: 688, animated: false });
+      await until(screen, () => landed() === WS.door.title);
+      expect(focus).toHaveBeenLastCalledWith(expect.anything(), 'focus');
+      // Reading the devices, laying the form out again and filling it in move neither the page nor the focus.
+      const scrolls = p.scrollTo.mock.calls.length;
+      const focused = focus.mock.calls.length;
+      await until(screen, () => sent.some((s) => s.call === 'devices'));
+      await laidOut(screen, 'alarm-setup-access');
+      await type(screen, WS.name, 'Drive gate');
+      await tap(screen, byId(screen, 'alarm-setup-access-kind-gate'), 'gate');
+      await wait(400);
+      expect(p.scrollTo.mock.calls.length).toBe(scrolls);
+      expect(focus.mock.calls.length).toBe(focused);
+      // Something above the form grows: the page follows, so the form stays where it is on screen.
+      p.at['alarm-setup-access'] = 760;
+      await laidOut(screen, 'alarm-setup-access');
+      expect(p.last()).toEqual({ y: 748, animated: false });
+      // Cancel: Locks and gates comes back where it was, with the screen reader on its heading. Nothing was sent.
+      await press(screen, 'button', WS.cancel);
+      expect(hasId(screen, 'alarm-setup-access')).toBe(false);
+      expect(p.last()).toEqual({ y: 1200, animated: false });
+      await until(screen, () => landed() === WS.access);
+      expect(sent.some((s) => s.call.startsWith('alarm.') && s.call !== 'alarm.setup')).toBe(false);
+    } finally {
+      await screen.unmount();
+    }
+  });
+
+  it('keeps a zone’s form in place as the switch above it goes, comes back to the zone, then shows the save', async () => {
+    const zone = SAVED.zones[0]?.id ?? '';
+    const { here } = homeBox();
+    const p = scrolledPage(900, {
+      'alarm-setup': 300,
+      [`alarm-setup-zone-${zone}`]: 1000,
+      'alarm-setup-zone': 500,
+      'alarm-setup-review': 520,
+    });
+    const screen = await draw('dark', <HomeAlarmSetupPart here={here} scroll={p.scroll} />, p.nodeMock);
+    try {
+      await until(screen, () => !!pressable(screen, 'button', of(WS.change, 'Front door')));
+      await press(screen, 'button', of(WS.change, 'Front door'));
+      await until(screen, () => hasId(screen, 'alarm-setup-zone'));
+      expect(p.last()).toEqual({ y: 488, animated: false });
+      await until(screen, () => landed() === fill(WS.zone.title, { name: 'Front door' }));
+      // The first change makes a draft and the rehearsal switch above the form goes: the page follows the form up.
+      expect(pressable(screen, 'button', WS.toShadow)).toBeDefined();
+      await tap(screen, byId(screen, 'alarm-setup-supervised'), 'supervision');
+      expect(pressable(screen, 'button', WS.toShadow)).toBeUndefined();
+      p.at['alarm-setup-zone'] = 448;
+      await laidOut(screen, 'alarm-setup-zone');
+      expect(p.last()).toEqual({ y: 436, animated: false });
+      // Done: the zone comes back where it was on screen, 100 below the top, with the screen reader on its name.
+      p.at[`alarm-setup-zone-${zone}`] = 948;
+      await press(screen, 'button', WS.done);
+      expect(p.last()).toEqual({ y: 848, animated: false });
+      await until(screen, () => landed() === 'Front door');
+      // The review opens at its heading too. Saving closes it: the start of the setup shows, where the outcome is said.
+      await press(screen, 'button', WS.review);
+      await until(screen, () => hasId(screen, 'alarm-setup-review'));
+      expect(p.last()).toEqual({ y: 508, animated: false });
+      await until(screen, () => landed() === WS.preview.title);
+      await press(screen, 'button', WS.preview.save);
+      expect(hasId(screen, 'alarm-setup-review')).toBe(false);
+      expect(p.last()).toEqual({ y: 288, animated: false });
+      await until(screen, () => landed() === W.rehearsal.off);
     } finally {
       await screen.unmount();
     }

@@ -52,6 +52,7 @@ import { View } from 'react-native';
 import { useI18n } from '../i18n';
 import { Card, ErrorLine } from '../managed/ui';
 import { announce } from '../screens/homeBox/householdParts';
+import type { SettingsScroll } from '../settings/settingsScroll';
 import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
 import { FormField } from '../ui/formField';
@@ -68,18 +69,27 @@ import {
   WholeField,
   ZoneForm,
 } from './HomeAlarmSetupPartForms';
+import {
+  type AlarmFormPlace,
+  FormPlaceProvider,
+  Landing,
+  useAlarmFormPlace,
+} from './HomeAlarmSetupPartPlace';
 import { Pill, Tick } from './HomeChoices';
 import type { HomeBoxHere } from './here';
 import { MoveChip } from './migrateParts';
 
 type O = { locale: string };
 
-/** The alarm setup in the open Home box's Settings, for its owner, from 2.34. */
-export function HomeAlarmSetupPart({ here }: { here: HomeBoxHere }) {
+/**
+ * The alarm setup in the open Home box's Settings, for its owner, from 2.34. With the page's `scroll`, its forms open
+ * at their heading and close back where they were opened (`HomeAlarmSetupPartPlace.tsx`).
+ */
+export function HomeAlarmSetupPart({ here, scroll }: { here: HomeBoxHere; scroll?: SettingsScroll }) {
   const place = useHomeAlarmPlace(here);
   const { rawLocale } = useI18n();
   const o = useMemo(() => ({ locale: rawLocale }), [rawLocale]);
-  return place ? <AlarmSetupPart place={place} o={o} /> : null;
+  return place ? <AlarmSetupPart place={place} o={o} scroll={scroll} /> : null;
 }
 
 type Open =
@@ -91,6 +101,28 @@ type Open =
   /** A lock or gate to change, or null for a new one. */
   | { kind: 'access'; id: string | null }
   | { kind: 'rights'; person: string };
+
+/** The parts a form comes back to as it closes, the one it was opened from first, then the start of the setup. */
+function backTo(open: Open): string[] {
+  const of = (key: string | null, all: string) => (key ? [key, all, 'top'] : [all, 'top']);
+  switch (open.kind) {
+    case 'partition':
+      // The first partition is started where the setup said there was none.
+      return open.id ? of(`partition-${open.id}`, 'partitions') : ['partitions', 'none', 'top'];
+    case 'zone':
+      return of(null, 'zones');
+    case 'zoneEdit':
+      return of(`zone-${open.id}`, 'zones');
+    case 'siren':
+      return of(null, 'sirens');
+    case 'sirenEdit':
+      return of(`siren-${open.id}`, 'sirens');
+    case 'access':
+      return of(open.id && `access-${open.id}`, 'access');
+    case 'rights':
+      return of(`person-${open.person}`, 'people');
+  }
+}
 
 /** What a change says, once. */
 function changeText(s: HomeAlarmSetupChange, o: O) {
@@ -111,7 +143,15 @@ function changeText(s: HomeAlarmSetupChange, o: O) {
   }
 }
 
-function AlarmSetupPart({ place, o }: { place: HomeAlarmPlace; o: O }) {
+function AlarmSetupPart({
+  place,
+  o,
+  scroll,
+}: {
+  place: HomeAlarmPlace;
+  o: O;
+  scroll: SettingsScroll | undefined;
+}) {
   const theme = useTheme();
   const w = useMemo(() => homeAlarmWords(o.locale), [o.locale]);
   const ws = w.setup;
@@ -148,6 +188,8 @@ function AlarmSetupPart({ place, o }: { place: HomeAlarmPlace; o: O }) {
   const saved = read.setup?.setup ?? null;
   const current = draft ?? saved;
   const view = useMemo(() => (current ? homeAlarmSetupView(current, list, o) : null), [current, list, o]);
+  const held = change.state.status === 'preview' ? change.state : null;
+  const spot = useAlarmFormPlace(scroll, held ? 'review' : open ? JSON.stringify(open) : null);
   if (!shown) return null;
 
   const changed = homeAlarmDraftChanged(saved, draft);
@@ -160,16 +202,22 @@ function AlarmSetupPart({ place, o }: { place: HomeAlarmPlace; o: O }) {
     change.dismiss();
     setDraft(next);
   };
+  const openForm = (next: Open) => {
+    spot.from(backTo(next));
+    setOpen(next);
+  };
   const setup = read.setup;
   const operation = setup?.operation ?? 'off';
   const line = { borderTopWidth: 1, borderTopColor: theme.colors.line } as const;
-  const held = change.state.status === 'preview' ? change.state : null;
+  const rehearsal = operation === 'shadow' ? w.rehearsal.shadow : w.rehearsal.off;
   return (
     <Card label={ws.title}>
-      <View style={{ padding: 16, gap: 10 }} testID="alarm-setup">
-        <Note warn={false} testID="alarm-setup-rehearsal">
-          {operation === 'shadow' ? w.rehearsal.shadow : w.rehearsal.off}
-        </Note>
+      <View ref={spot.box('top')} style={{ padding: 16, gap: 10 }} testID="alarm-setup">
+        <Landing at={spot.title('top')} label={rehearsal}>
+          <Note warn={false} testID="alarm-setup-rehearsal">
+            {rehearsal}
+          </Note>
+        </Landing>
         {!access.connected ? (
           <Note warn testID="alarm-setup-offline">
             {ws.offline}
@@ -199,7 +247,7 @@ function AlarmSetupPart({ place, o }: { place: HomeAlarmPlace; o: O }) {
           <MoveChip tone="plain" text={ws.loading} busy />
         </View>
       ) : (
-        <>
+        <FormPlaceProvider place={spot.form}>
           {setup.setup ? (
             <View style={[{ padding: 16, gap: 8 }, line]} testID="alarm-operation">
               <Text size={15} weight={600}>
@@ -242,7 +290,11 @@ function AlarmSetupPart({ place, o }: { place: HomeAlarmPlace; o: O }) {
               sending={change.sending}
               w={w}
               o={o}
-              onSave={() => void change.save(held.preview)}
+              onSave={() => {
+                // The review goes as the save starts; the outcome is said at the start of the setup.
+                spot.from(['top'], 'show');
+                void change.save(held.preview);
+              }}
               onClose={() => change.dismiss()}
             />
           ) : open?.kind === 'partition' ? (
@@ -289,24 +341,36 @@ function AlarmSetupPart({ place, o }: { place: HomeAlarmPlace; o: O }) {
               onClose={() => setOpen(null)}
             />
           ) : !view || !current ? (
-            <View style={[{ padding: 16, gap: 10 }, line]} testID="alarm-setup-none">
-              <Text size={13.5} lh={1.45} color={theme.colors.ink2}>
-                {ws.none}
-              </Text>
+            <View ref={spot.box('none')} style={[{ padding: 16, gap: 10 }, line]} testID="alarm-setup-none">
+              <Landing at={spot.title('none')} label={ws.none}>
+                <Text size={13.5} lh={1.45} color={theme.colors.ink2}>
+                  {ws.none}
+                </Text>
+              </Landing>
               <View style={{ flexDirection: 'row' }}>
                 <Button
                   label={ws.start}
                   disabled={busy}
-                  onPress={() => setOpen({ kind: 'partition', id: null })}
+                  onPress={() => openForm({ kind: 'partition', id: null })}
                 />
               </View>
             </View>
           ) : (
-            <SetupParts view={view} current={current} w={w} busy={busy} onOpen={setOpen} onEdit={edit} />
+            <SetupParts
+              view={view}
+              current={current}
+              w={w}
+              busy={busy}
+              spot={spot}
+              onOpen={openForm}
+              onEdit={edit}
+            />
           )}
           {changed && !held && !open ? (
-            <View style={[{ padding: 16, gap: 8 }, line]} testID="alarm-setup-draft">
-              <Note warn>{ws.draft}</Note>
+            <View ref={spot.box('draft')} style={[{ padding: 16, gap: 8 }, line]} testID="alarm-setup-draft">
+              <Landing at={spot.title('draft')} label={ws.draft}>
+                <Note warn>{ws.draft}</Note>
+              </Landing>
               {gaps.length ? (
                 <View style={{ gap: 4 }} testID="alarm-setup-gaps">
                   <Legend>{ws.toAdd}</Legend>
@@ -336,7 +400,10 @@ function AlarmSetupPart({ place, o }: { place: HomeAlarmPlace; o: O }) {
                   }
                   busy={change.state.status === 'sending' && change.state.kind === 'preview'}
                   disabled={busy || problems.some((p) => p.blocks)}
-                  onPress={() => void change.preview(setup.revision, draft)}
+                  onPress={() => {
+                    spot.from(['draft', 'top']);
+                    void change.preview(setup.revision, draft);
+                  }}
                 />
                 <Button
                   label={ws.discard}
@@ -347,21 +414,26 @@ function AlarmSetupPart({ place, o }: { place: HomeAlarmPlace; o: O }) {
               </View>
             </View>
           ) : !changed && !held && !open && setup.undo ? (
-            <View style={[{ padding: 16, gap: 6 }, line]} testID="alarm-setup-undo">
+            <View ref={spot.box('undo')} style={[{ padding: 16, gap: 6 }, line]} testID="alarm-setup-undo">
               <View style={{ flexDirection: 'row' }}>
                 <Button
                   label={ws.undo}
                   variant="secondary"
                   disabled={busy}
-                  onPress={() => void change.preview(setup.revision, null)}
+                  onPress={() => {
+                    spot.from(['undo', 'top']);
+                    void change.preview(setup.revision, null);
+                  }}
                 />
               </View>
-              <Text size={13} lh={1.4} color={theme.colors.mut}>
-                {ws.undoLine[setup.undo.to]}
-              </Text>
+              <Landing at={spot.title('undo')} label={ws.undoLine[setup.undo.to]}>
+                <Text size={13} lh={1.4} color={theme.colors.mut}>
+                  {ws.undoLine[setup.undo.to]}
+                </Text>
+              </Landing>
             </View>
           ) : null}
-        </>
+        </FormPlaceProvider>
       )}
     </Card>
   );
@@ -372,6 +444,7 @@ function SetupParts({
   current,
   w,
   busy,
+  spot,
   onOpen,
   onEdit,
 }: {
@@ -379,6 +452,8 @@ function SetupParts({
   current: HomeAlarmDraft;
   w: HomeAlarmWords;
   busy: boolean;
+  /** Where a form opened from a part comes back to. */
+  spot: AlarmFormPlace;
   onOpen: (open: Open) => void;
   onEdit: (draft: HomeAlarmDraft) => void;
 }) {
@@ -387,10 +462,12 @@ function SetupParts({
   const of = (action: string, name: string) => fillWords(ws.of, { action, name });
   const line = { borderTopWidth: 1, borderTopColor: theme.colors.line } as const;
   const part = (key: string, name: string, detail: string, children?: ReactNode) => (
-    <View key={key} style={{ gap: 4, paddingTop: 8 }} testID={`alarm-setup-${key}`}>
-      <Text size={14.5} weight={600}>
-        {name}
-      </Text>
+    <View key={key} ref={spot.box(key)} style={{ gap: 4, paddingTop: 8 }} testID={`alarm-setup-${key}`}>
+      <Landing at={spot.title(key)} label={name}>
+        <Text size={14.5} weight={600}>
+          {name}
+        </Text>
+      </Landing>
       <Text size={13} lh={1.4} color={theme.colors.mut}>
         {detail}
       </Text>
@@ -402,8 +479,12 @@ function SetupParts({
   );
   return (
     <>
-      <View style={[{ padding: 16, gap: 6 }, line]}>
-        <Legend>{ws.partitions}</Legend>
+      <View
+        ref={spot.box('partitions')}
+        style={[{ padding: 16, gap: 6 }, line]}
+        testID="alarm-setup-section-partitions"
+      >
+        <Legend at={spot.title('partitions')}>{ws.partitions}</Legend>
         {view.partitions.map((p) =>
           part(
             `partition-${p.id}`,
@@ -435,8 +516,12 @@ function SetupParts({
           />
         ) : null}
       </View>
-      <View style={[{ padding: 16, gap: 6 }, line]}>
-        <Legend>{ws.zones}</Legend>
+      <View
+        ref={spot.box('zones')}
+        style={[{ padding: 16, gap: 6 }, line]}
+        testID="alarm-setup-section-zones"
+      >
+        <Legend at={spot.title('zones')}>{ws.zones}</Legend>
         {view.zones.map((z) => {
           const zone = current.zones.find((x) => x.id === z.id);
           return part(
@@ -484,8 +569,12 @@ function SetupParts({
           />
         ) : null}
       </View>
-      <View style={[{ padding: 16, gap: 6 }, line]}>
-        <Legend>{ws.sirens}</Legend>
+      <View
+        ref={spot.box('sirens')}
+        style={[{ padding: 16, gap: 6 }, line]}
+        testID="alarm-setup-section-sirens"
+      >
+        <Legend at={spot.title('sirens')}>{ws.sirens}</Legend>
         {view.sirens.map((r) =>
           part(
             `siren-${r.id}`,
@@ -510,8 +599,12 @@ function SetupParts({
           />
         ) : null}
       </View>
-      <View style={[{ padding: 16, gap: 6 }, line]}>
-        <Legend>{ws.access}</Legend>
+      <View
+        ref={spot.box('access')}
+        style={[{ padding: 16, gap: 6 }, line]}
+        testID="alarm-setup-section-access"
+      >
+        <Legend at={spot.title('access')}>{ws.access}</Legend>
         {view.access.map((d) =>
           part(
             `access-${d.id}`,
@@ -544,8 +637,12 @@ function SetupParts({
           />
         ) : null}
       </View>
-      <View style={[{ padding: 16, gap: 6 }, line]}>
-        <Legend>{ws.people}</Legend>
+      <View
+        ref={spot.box('people')}
+        style={[{ padding: 16, gap: 6 }, line]}
+        testID="alarm-setup-section-people"
+      >
+        <Legend at={spot.title('people')}>{ws.people}</Legend>
         <Text size={13} lh={1.4} color={theme.colors.mut}>
           {ws.rights.line}
         </Text>
