@@ -135,16 +135,13 @@
   cursor: pointer;
 }
 
-.btn:hover {
+/* Leave disabled buttons in their own colours, including light text on a primary button. */
+.btn:hover:where(:not(:disabled)) {
   background: var(--sel);
 }
 
 .btn:disabled {
   cursor: default;
-}
-
-.btn:disabled:hover {
-  background: none;
 }
 
 .small {

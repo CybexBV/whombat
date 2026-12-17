@@ -590,6 +590,15 @@ test('at twice the text size a narrow phone shows the scenes card buttons and th
     .evaluate((el) => el.scrollIntoView({ block: 'center' }));
   await settle(page);
   await shot(page, 'editor-large-320-nl');
+
+  // While a draft is incomplete, hovering over Save must leave its label readable.
+  await page.locator('[data-home-scene-name]').fill('');
+  const save = page.locator('[data-home-scene-save]');
+  await expect(save).toBeDisabled();
+  await save.hover();
+  await settle(page);
+  expectClean(await inspect(page, '[data-home-scene-save]'), 'disabled Save under the pointer');
+  await shot(page, 'editor-disabled-320-nl');
 });
 
 test('on a short screen the whole editor scrolls, from its title to Delete', async ({ page }) => {
