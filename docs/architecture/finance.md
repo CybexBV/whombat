@@ -133,6 +133,8 @@ receipt* and To do's questions one at a time (The phone). Everything else on the
   `0143_finance_accountant` adds the accountant's documents (`schema/finance-accountant.ts`): ZIP reviews
   (`finance_accountant_batches`), filings (`finance_accountant_groups`), files (`finance_accountant_files`), their facts
   (`finance_accountant_facts`) and the findings the owner put away (`finance_accountant_finding_marks`), expand-only.
+  `0144_finance_accountant_placed` adds a nullable `finance_accountant_files.placed_at` (when the owner put the file in
+  a business), expand-only at the floors of 0143.
 - The Inbox words: `apps/server/src/i18n/messages/finance.ts`, in English and Dutch.
 - The client: `packages/client/src/finance/` (`@whombat/client/finance`): who sees Finance, a hook for every read and
   change, uploads, originals and the CSV export.
@@ -2890,7 +2892,8 @@ assistant tools (FIN-3100…3111).
   marked private themselves, `private_person` at `owner`, any business). A trade-register number nobody
   on the box has doesn't hold a file whose VAT number or RSIN names the chosen business alone (an accountant's
   letterhead carries the firm's own); a VAT number a fiscal unity shares doesn't waive it. The owner's own choice (assign, private)
-  stays, a file put back in a business is read again, and any AI read of the file that is still going ends.
+  stays (an assign records `placed_at`, so a read after a restart keeps that business, except that a person's own
+  papers still leave a BV; private, remove or no business clears it), a file put back in a business is read again, and any AI read of the file that is still going ends.
 - **Filings and versions** (`group.ts`, core `accountant-groups.ts`). Each live file joins the filing its topic and
   period name; a receipt without a period joins the return whose reference it answers, or the filing of a receipt with the same
   delivery mark (`kenmerk`); a refused file, like one still being read, joins no filing. A VAT file whose period is not
