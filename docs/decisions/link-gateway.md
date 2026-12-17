@@ -74,6 +74,9 @@ box to try starting a stopped Gateway within the existing idle and backup safegu
 has rebooted may still need a first unlock for texts, even if its call service is ready. Missing readings
 remain unknown. Recovery never enters an unlock code or starts a full debugging session.
 
+Switching to Look only closes remote access and turns off automatic recovery. The server repeats
+that check when renewing a read-only lease so a daemon restart cannot restore permission.
+
 Interactive management requires Manage and the owner's enrolled session. The owner requests it
 each time. A browser proves possession of a fresh one-use secret on that same encrypted connection.
 Android authorizes the browser's own debugging key independently. The appliance relays bytes between

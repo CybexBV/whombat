@@ -1,12 +1,11 @@
 /** The owner's additional USB controls. The assistant never gets a browser ticket or a recovery switch. */
 import { LINK_GATEWAY_MANAGEMENT_ACTIONS, type LinkGatewayManagementAction } from '@whombat/core';
 import { boundTarget } from '../../../connections/bound-targets';
-import { keepStoredTarget } from '../../../connections/http';
 import { ownerOnlyError } from '../../../domain/people-on-whombat';
 import { badRequest, conflict } from '../../../lib/errors';
 import { armLinkGatewayBrowser } from '../../../link-gateway/browser';
 import { LinkGatewayControlFailure } from '../../../link-gateway/control';
-import { linkGatewayFor, linkGatewaySecretOf } from '../../../link-gateway/service';
+import { linkGatewayFor } from '../../../link-gateway/service';
 import type { KindAction } from '../registry';
 import { controlError, gatewayFeedback } from './link-gateway-actions';
 import { adbOwner, OWNER_ONLY } from './link-gateway-adb';
@@ -50,10 +49,7 @@ function ownerAction(action: LinkGatewayManagementAction): KindAction {
       }
       const target = boundTarget(row.id);
       if (!target) throw conflict(DECLINED);
-      await keepStoredTarget(services, row.id, target);
-      const secret = linkGatewaySecretOf(services, row);
-      if (!secret) throw conflict(DECLINED);
-      const { adb } = await gateway.control('adb', secret, { action });
+      const { adb } = await gateway.ownerAdb(row.id, target, action);
       if (adb.result === 'blocked') throw conflict(DECLINED);
       if (adb.result === 'unconfirmed' || adb.recovery?.enabled !== (action === 'recovery_on'))
         return { title, message: UNCERTAIN, uncertain: true };

@@ -335,6 +335,31 @@ describe('a Link Gateway Pixel on USB', () => {
     expect(JSON.stringify(records)).not.toContain(CODE);
   });
 
+  it('ends full access and automatic recovery on Look only, retrying a refused change after restart', async () => {
+    fake.adb = { ...checked, recovery: { enabled: true, state: 'watching', attempts: 0 } };
+    const mode = (access: 'read' | 'manage') =>
+      rest(api.connections.update, { connectionId: id }, { access });
+    const commands = () => fake.calls.filter((c) => c.op === 'adb').map((c) => c.body.action);
+    try {
+      expect((await mode('read')).status).toBe(200);
+      expect(commands()).toEqual(['close', 'recovery_off']);
+      await expect(press('adb_recovery_on')).rejects.toMatchObject({ code: 'forbidden' });
+      fake.calls.length = 0;
+      // The daemon may have restarted with its earlier settings.
+      fake.lease = null;
+      // A repeated reply with recovery still on must not count as success.
+      expect(await linkGatewayFor(t.services).keep()).toBe('unavailable');
+      expect(commands()).toEqual(['close', 'recovery_off']);
+      expect(fake.lease).toBe(CODE);
+      fake.adb = { ...checked, recovery: { enabled: false, state: 'paused', attempts: 0 } };
+      fake.calls.length = 0;
+      expect(await linkGatewayFor(t.services).keep()).toBe('renewed');
+      expect(commands()).toEqual(['close']);
+    } finally {
+      expect((await mode('manage')).status).toBe(200);
+    }
+  });
+
   it('keeps the fixed chart readings from a manual check, even between health passes', async () => {
     const diagnostics = {
       complete: false,

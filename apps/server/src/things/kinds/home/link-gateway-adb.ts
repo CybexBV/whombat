@@ -10,14 +10,13 @@ import {
   type ThingPagePanel,
 } from '@whombat/core';
 import { boundTarget } from '../../../connections/bound-targets';
-import { keepStoredTarget } from '../../../connections/http';
 import type { ConnectionViewer } from '../../../connections/store';
 import { ownerOnlyError } from '../../../domain/people-on-whombat';
 import { thePerson } from '../../../domain/the-person';
 import { badRequest, conflict } from '../../../lib/errors';
 import { LinkGatewayControlFailure } from '../../../link-gateway/control';
 import { androidPoints } from '../../../link-gateway/history';
-import { linkGatewayFor, linkGatewaySecretOf } from '../../../link-gateway/service';
+import { linkGatewayFor } from '../../../link-gateway/service';
 import { actingAgentId } from '../../../managed/acting-assistant';
 import type { Services } from '../../../services';
 import { clip } from '../../words';
@@ -155,11 +154,8 @@ function press(action: LinkGatewayAdbAction): KindAction {
     }
     const target = boundTarget(row.id);
     if (!target) throw conflict(BLOCKED);
-    await keepStoredTarget(services, row.id, target);
-    const secret = linkGatewaySecretOf(services, row);
-    if (!secret) throw conflict(BLOCKED);
     try {
-      const { adb } = await linkGatewayFor(services).control('adb', secret, { action });
+      const { adb } = await linkGatewayFor(services).ownerAdb(row.id, target, action);
       const result = feedback(action, adb);
       if (action === 'check' && !adb.result && adb.diagnostics)
         result.androidPoints = androidPoints(adb.diagnostics);
