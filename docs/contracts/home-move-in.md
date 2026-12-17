@@ -120,11 +120,11 @@ route's row key or native value. Never send a dashboard reference to `control` o
 - `answerForMinor` leaves out `recommended`, the preview's `sources` and Bring in's `start` below 2.22. The new calls
   are `unknown_call` below 2.22.
 
-## The web's move on Home API 2.23
+## The apps' move on Home API 2.23
 
-The web moves a home over in three steps, Connect, Bring in and Take over (`docs/design-handoff/home-migrate/`), and
-needs 2.23: below it the page says the Home box updates itself first and offers nothing else. The phone app keeps the
-earlier flow for now.
+The web and the phone app move a home over in the same three steps, Connect, Bring in and Take over
+(`docs/design-handoff/home-migrate/`), with the same calls and words (`@whombat/client/home-box-app`'s `homeMove*`).
+They need 2.23: below it the move says the Home box updates itself first and offers nothing else.
 
 - Connect tests each Home Assistant the person's Whombats reach (`ha.candidates`) and chooses the only one that works;
   an address and an administrator's token is the fallback, the same `homeAssistant.set`.
@@ -140,7 +140,7 @@ earlier flow for now.
 - What still needs Home Assistant lists what it still runs and what only it reaches, with Home's AI (`move.ai.*`) only
   where it is set up. Its Start over is `migration.clearImport` (below); on `hand_back` the app hands everything back
   first and asks for a new preview.
-- The web's move never calls `migration.compatibility` or `migration.control`.
+- Neither app's move calls `migration.compatibility` or `migration.control`.
 
 ## Clearing an import on Home API 2.23
 
@@ -156,4 +156,4 @@ in retained Home items, or `empty` when nothing was imported. None of these clea
 the import and move progress are gone, including edits to imported items, imported device history,
 dashboard copies and their starts, reviews, AI move suggestions and temporary light permission. The box
 keeps separate Home items, its Home Assistant connection, audit records and any pause. It sends nothing
-to Home Assistant. The apps refresh Home data and return to the move's first step (on the web, Connect).
+to Home Assistant. The apps refresh Home data and return to the move's first step, Connect.
