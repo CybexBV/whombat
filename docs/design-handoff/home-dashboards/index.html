@@ -45,23 +45,27 @@
   body.shot .app[data-dialog] .work { height: 100%; }
   body.shot .app[data-dialog] .main { overflow: hidden; }
 
-  /* The app: Whombat's tokens, light and dark (@whombat/tokens), as the other Home mocks inline them. */
+  /* The app: Whombat's tokens, light and dark (@whombat/tokens, packages/tokens/tokens.css), as the other Home mocks
+     inline them. Washes are the tokens mixed with transparent, as the apps mix them; no colour of the mock's own. */
   .app {
     --bg: #fbf9f5; --side: #f3eee6; --room-wall: #b98552; --sf: #fffdf9; --sf2: #f1ece4; --ink: #221d18; --ink2: #3d352e; --mut: #6e655c;
     --line: rgba(34,29,24,.09); --line2: rgba(34,29,24,.18); --brand: #7d6353; --btn: #221d18; --btnfg: #f5f2ed;
     --ok: #3e7b58; --warn: #8d6d2d; --bad: #9f5540; --sel: rgba(34,29,24,.06); --warn-text: #765b27; --ok-text: #36694a;
-    --chart1: #3a78bd; --chart2: #d9762f; --chart3: #1e9a72; --chart4: #6e3bb4; --ov: rgba(34,29,24,.32);
-    --lit: #d9762f; --lit-bg: rgba(217,118,47,.13); --knob: #fffdf9; --warn-bg: rgba(141,109,45,.09); --warn-line: rgba(141,109,45,.38);
-    --ok-bg: rgba(62,123,88,.08); --ok-line: rgba(62,123,88,.34);
+    --chart1: #3a78bd; --chart2: #d9762f; --chart3: #1e9a72; --chart4: #6e3bb4; --ov: rgba(34,29,24,.32); --knob: #fffdf9;
+    --tone-1: #d9c3a9; --tone-3: #dcc0cc; --tone-4: #c3cad9; --avatar-ink: #221d18; --presence: #6fcf97;
+    --radius-card: 16px; --radius-button: 10px; --radius-button-small: 9px; --radius-button-large: 12px; --radius-segmented: 11px;
+    --radius-small: 8px; --radius-tag: 5px; --radius-modal: 22px; --radius-pill: 999px;
+    --shadow-modal: 0 30px 80px -20px rgba(0,0,0,.45); --shadow-toast: 0 12px 30px -10px rgba(0,0,0,.4); --shadow-segment-lift: 0 1px 2px rgba(0,0,0,.08);
     --sans: 'Bricolage Grotesque', system-ui, sans-serif; --mono: 'DM Mono', ui-monospace, monospace;
+    --lit-bg: color-mix(in srgb, var(--chart2) 13%, transparent);
+    --warn-bg: color-mix(in srgb, var(--warn) 9%, transparent); --warn-line: color-mix(in srgb, var(--warn) 38%, transparent);
+    --ok-bg: color-mix(in srgb, var(--ok) 8%, transparent); --ok-line: color-mix(in srgb, var(--ok) 34%, transparent);
   }
   .app[data-theme="dark"] {
     --bg: #1c1815; --side: #171411; --room-wall: #b98552; --sf: #24201c; --sf2: #2e2925; --ink: #f1ebe3; --ink2: #d8cfc4; --mut: #a0958a;
     --line: rgba(255,255,255,.08); --line2: rgba(255,255,255,.16); --brand: #d2b49a; --btn: #f1ebe3; --btnfg: #1c1815;
     --ok: #6fcf97; --warn: #e0b75e; --bad: #e59a85; --sel: rgba(255,255,255,.07); --warn-text: #e0b75e; --ok-text: #6fcf97;
-    --chart1: #4a8ad0; --chart2: #d06a28; --chart3: #1f9a70; --chart4: #8450d4; --ov: rgba(0,0,0,.55);
-    --lit: #e39a5c; --lit-bg: rgba(208,106,40,.2); --knob: #f1ebe3; --warn-bg: rgba(224,183,94,.09); --warn-line: rgba(224,183,94,.4);
-    --ok-bg: rgba(111,207,151,.08); --ok-line: rgba(111,207,151,.32);
+    --chart1: #4a8ad0; --chart2: #d06a28; --chart3: #1f9a70; --chart4: #8450d4; --ov: rgba(0,0,0,.55); --knob: #f1ebe3;
   }
   .app { position: relative; max-width: 1440px; height: 900px; margin: 0 auto; background: var(--bg); color: var(--ink); font-family: var(--sans); border-radius: 14px; overflow: hidden; border: 1px solid var(--page-line); box-shadow: 0 30px 80px -40px rgba(0,0,0,.45); }
   .app[data-phone] { max-width: 390px; height: 844px; }
@@ -80,8 +84,8 @@
   .nav a:hover { background: var(--sel); }
   .nav a[aria-current] { background: var(--sel); color: var(--ink); font-weight: 600; }
   .me { margin-top: auto; display: flex; align-items: center; gap: 10px; border-top: 1px solid var(--line); padding: 16px 10px 4px; font-size: 14px; color: var(--ink2); }
-  .me i { width: 32px; height: 32px; border-radius: 50%; background: #d9c3a9; color: #221d18; display: grid; place-items: center; font: 600 11px var(--sans); font-style: normal; flex: none; }
-  .me i.t3 { background: #dcc0cc; } .me i.t4 { background: #c3cad9; }
+  .me i { width: 32px; height: 32px; border-radius: 50%; background: var(--tone-1); color: var(--avatar-ink); display: grid; place-items: center; font: 600 11px var(--sans); font-style: normal; flex: none; }
+  .me i.t3 { background: var(--tone-3); } .me i.t4 { background: var(--tone-4); }
   .me .tx { display: flex; flex-direction: column; min-width: 0; line-height: 1.25; }
   .me .tx b { font-weight: 600; font-size: 14.5px; color: var(--ink); }
   .me .tx small { font-size: 13px; color: var(--mut); }
@@ -93,17 +97,14 @@
   /* Phone-width web bar, and the phone app (iOS drawing). */
   .phonebar { display: flex; align-items: center; gap: 8px; min-height: 56px; padding: 6px 12px; border-bottom: 1px solid var(--line); background: var(--bg); flex: none; }
   .phonebar button { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 8px; border: 0; background: none; font-size: 14px; border-radius: 10px; cursor: pointer; }
-  .phonebar .r { margin-left: auto; }
   .os { height: 44px; flex: none; display: flex; align-items: center; justify-content: space-between; padding: 0 26px 0 30px; font: 600 15px var(--sans); }
   .os span { display: inline-flex; gap: 6px; align-items: center; }
   .navrow { height: 48px; flex: none; display: flex; align-items: center; gap: 4px; padding: 0 8px; }
   .navrow a, .navrow button { display: inline-flex; align-items: center; gap: 2px; min-height: 44px; padding: 0 8px; border: 0; background: none; font-size: 16px; color: var(--brand); cursor: pointer; }
   .navrow .r { margin-left: auto; }
   .navrow .sq { width: 44px; height: 44px; justify-content: center; padding: 0; color: var(--ink2); }
-  .navrow .dname { font-weight: 600; color: var(--ink); gap: 6px; }
-  .navrow .dname svg { color: var(--mut); }
 
-  /* Shared pieces. */
+  /* Shared pieces, as Home's own pages draw them (apps/web/src/features/homeBox/HomeSection.module.css). */
   .st { display: inline-block; width: 8px; height: 8px; border-radius: 50%; flex: none; }
   .st.ok { background: var(--ok); }
   .st.warn { background: var(--warn); }
@@ -111,53 +112,66 @@
   .page { max-width: 1120px; padding: 28px 40px 48px; }
   .app[data-phone] .page { padding: 18px 16px 32px; }
   .back { display: inline-flex; align-items: center; gap: 4px; font-size: 14px; color: var(--mut); margin: 0 0 10px; cursor: pointer; background: none; border: 0; padding: 0; min-height: 28px; }
+  .app[data-phone] .back { min-height: 44px; margin: -8px 0 2px; }
   .app[data-width="native"] .back { display: none; }
   .ptop { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
   .ptop h1 { margin: 0; font-size: 36px; font-weight: 700; letter-spacing: -.02em; line-height: 1.15; }
+  .ptop h1.small { font-size: 28px; }
   .app[data-phone] .ptop h1 { font-size: 28px; }
+  .app[data-phone] .ptop h1.small { font-size: 24px; }
   .sub { margin: 6px 0 0; font-size: 15px; color: var(--mut); display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; }
+  .app[data-phone] .sub { font-size: 14px; gap: 2px 12px; }
   .acts { margin-left: auto; display: flex; gap: 8px; flex-wrap: wrap; }
-  .btn { height: 38px; padding: 0 14px; border-radius: 10px; border: 1px solid var(--line2); background: none; font-weight: 600; font-size: 14px; display: inline-flex; align-items: center; justify-content: center; gap: 7px; cursor: pointer; white-space: nowrap; color: var(--ink); }
+  .btn { height: 38px; padding: 0 14px; border-radius: var(--radius-button); border: 1px solid var(--line2); background: none; font-weight: 600; font-size: 14px; display: inline-flex; align-items: center; justify-content: center; gap: 7px; cursor: pointer; white-space: nowrap; color: var(--ink); }
   .btn:hover { background: var(--sel); }
-  .btn.sm { height: 32px; padding: 0 11px; font-size: 13.5px; border-radius: 9px; }
-  .btn.lg { height: 44px; padding: 0 20px; font-size: 15px; border-radius: 12px; }
+  .btn.sm { height: 32px; padding: 0 11px; font-size: 13.5px; border-radius: var(--radius-button-small); }
+  .btn.lg { height: 44px; padding: 0 20px; font-size: 15px; border-radius: var(--radius-button-large); }
   .btn.ghost { border-color: transparent; color: var(--brand); padding: 0 8px; }
   .btn.pri { background: var(--btn); border-color: var(--btn); color: var(--btnfg); }
   .btn.pri:hover { background: var(--btn); opacity: .92; }
+  .btn.yes { background: var(--brand); border-color: var(--brand); color: var(--btnfg); }
   .btn.bad { color: var(--bad); }
   .btn[disabled] { opacity: .4; cursor: default; }
   .btn[disabled]:hover { background: none; }
   .btn.pri[disabled]:hover { background: var(--btn); opacity: .4; }
   .btn.icon { width: 38px; padding: 0; }
+  .btn.sm.icon { width: 32px; }
   .app[data-phone] .btn, .app[data-phone] .btn.sm { height: 44px; }
-  .app[data-phone] .btn.icon { width: 44px; }
+  .app[data-phone] .btn.icon, .app[data-phone] .btn.sm.icon { width: 44px; }
   .label { font: 500 10.5px var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--mut); }
   .mono { font-family: var(--mono); }
   .quiet { display: flex; gap: 10px; align-items: flex-start; font-size: 13.5px; color: var(--mut); line-height: 1.5; margin: 18px 0 0; }
   .quiet svg { margin-top: 1px; }
-  .card { background: var(--sf); border: 1px solid var(--line); border-radius: 16px; min-width: 0; }
+  .card { background: var(--sf); border: 1px solid var(--line); border-radius: var(--radius-card); min-width: 0; }
   .ch { display: flex; align-items: center; gap: 12px; padding: 16px 20px 12px; }
   .ch h3 { margin: 0; font-size: 16.5px; font-weight: 700; letter-spacing: -.01em; }
   .ch small { display: block; font-size: 13px; color: var(--mut); margin-top: 1px; }
-  .ch .r { margin-left: auto; display: flex; gap: 8px; align-items: center; }
+  .ch .r { margin-left: auto; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
   .app[data-phone] .ch { flex-wrap: wrap; padding: 14px 16px 10px; }
   .app[data-phone] .ch > div:not(.r) { flex: 1 1 0; min-width: 0; }
-  .ic { width: 36px; height: 36px; border-radius: 10px; background: var(--sf2); display: grid; place-items: center; flex: none; color: var(--ink2); }
+  .ic { width: 36px; height: 36px; border-radius: var(--radius-button); background: var(--sf2); display: grid; place-items: center; flex: none; color: var(--ink2); }
+  .ic.lit { background: var(--lit-bg); color: var(--chart2); }
   .ic.warn { background: var(--warn-bg); color: var(--warn-text); }
   .ic.ok { background: var(--ok-bg); color: var(--ok-text); }
   .pad { padding: 0 20px 18px; }
   .app[data-phone] .pad { padding: 0 16px 16px; }
   .txt { font-size: 14.5px; color: var(--ink2); line-height: 1.55; margin: 0; }
-  .lr { display: flex; align-items: center; gap: 12px; padding: 11px 20px; border-top: 1px solid var(--line); min-height: 54px; }
-  .lr.first { border-top: 0; }
+  .lr { display: flex; align-items: center; gap: 12px; padding: 10px 20px; border-top: 1px solid var(--line); min-height: 56px; }
+  .lr.first, .ch + .lr { border-top: 0; }
   .lr .tx { min-width: 0; flex: 1; }
   .lr .tx b { display: block; font-size: 14.5px; font-weight: 600; }
   .lr .tx small { display: block; font-size: 13px; color: var(--mut); margin-top: 1px; line-height: 1.45; }
-  .app[data-phone] .lr { padding: 11px 16px; }
-  .chip-st { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 10px 0 8px; border-radius: 999px; background: var(--sf2); font-size: 12.5px; font-weight: 600; white-space: nowrap; color: var(--ink2); }
+  a.lr:hover { background: var(--sel); }
+  .lr > svg:last-child { color: var(--mut); }
+  .app[data-phone] .lr { padding: 10px 16px; }
+  .val { margin-left: auto; font: 500 14px var(--mono); font-variant-numeric: tabular-nums; white-space: nowrap; text-align: right; }
+  .val small { display: block; font: 400 12px var(--sans); color: var(--mut); margin-top: 2px; }
+  .val.off { color: var(--mut); font-weight: 400; }
+  .val .on { display: inline-flex; align-items: center; gap: 5px; }
+  .val .on svg { color: var(--chart2); }
+  .chip-st { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 10px 0 8px; border-radius: var(--radius-pill); background: var(--sf2); font-size: 12.5px; font-weight: 600; white-space: nowrap; color: var(--ink2); }
   .chip-st.ok { color: var(--ok-text); background: var(--ok-bg); }
   .chip-st.warn { color: var(--warn-text); background: var(--warn-bg); }
-  .chip-st.lit { color: var(--lit); background: var(--lit-bg); }
   .chip-st.plain { padding: 0 10px; font-weight: 500; }
   .rnote { display: flex; gap: 8px; align-items: flex-start; font-size: 13px; line-height: 1.45; color: var(--ink2); background: var(--sf2); border-radius: 10px; padding: 8px 11px; }
   .rnote svg { color: var(--mut); margin-top: 1px; }
@@ -166,222 +180,149 @@
   .spin { width: 14px; height: 14px; border-radius: 50%; border: 1.75px solid var(--line2); border-top-color: var(--ink2); display: inline-block; flex: none; animation: spin 1s linear infinite; }
   body.shot .spin { animation: none; transform: rotate(40deg); }
   @keyframes spin { to { transform: rotate(360deg); } }
-  .toggle { width: 40px; height: 24px; border-radius: 999px; background: var(--line2); position: relative; flex: none; border: 0; cursor: pointer; padding: 0; }
-  .toggle::after { content: ''; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: var(--knob); box-shadow: 0 1px 2px rgba(0,0,0,.25); }
-  .toggle[aria-checked="true"] { background: var(--ok); }
-  .toggle.lit[aria-checked="true"] { background: var(--lit); }
-  .toggle[aria-checked="true"]::after { transform: translateX(16px); }
-  .toggle[disabled] { opacity: .45; cursor: default; }
-  .app[data-phone] .toggle { width: 48px; height: 30px; }
-  .app[data-phone] .toggle::after { width: 24px; height: 24px; }
-  .app[data-phone] .toggle[aria-checked="true"]::after { transform: translateX(18px); }
   .segc { display: inline-flex; padding: 3px; border-radius: 11px; border: 1px solid var(--line2); gap: 2px; }
   .segc button { border: 0; background: none; height: 32px; padding: 0 12px; border-radius: 8px; font-size: 13.5px; display: inline-flex; align-items: center; gap: 6px; cursor: pointer; color: var(--ink2); }
   .segc button[aria-pressed="true"] { background: var(--btn); color: var(--btnfg); font-weight: 600; }
   .app[data-phone] .segc button { height: 38px; }
 
-  /* Page accents: a page's colour comes from the chart tokens (blue, amber = the lit orange, green, violet), cyan is
-     blue and green mixed, rose is the app's bad colour, neutral its body ink. */
-  .acc-blue { --acc: var(--chart1); } .acc-amber { --acc: var(--lit); } .acc-green { --acc: var(--chart3); }
-  .acc-violet { --acc: var(--chart4); } .acc-cyan { --acc: color-mix(in srgb, var(--chart1) 50%, var(--chart3)); }
-  .acc-rose { --acc: var(--bad); } .acc-neutral { --acc: var(--ink2); }
-  /* A door's or gate's state: the app's status colours, never the lit orange. */
-  .acc-ok { --acc: var(--ok-text); } .acc-warn { --acc: var(--warn-text); }
-  .aic { width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; flex: none; background: color-mix(in srgb, var(--acc, var(--ink2)) 14%, var(--sf)); color: var(--acc, var(--ink2)); border: 1px solid color-mix(in srgb, var(--acc, var(--ink2)) 22%, transparent); }
-  .aic.sm { width: 34px; height: 34px; border-radius: 10px; }
-  .aic.lg { width: 52px; height: 52px; border-radius: 16px; position: relative; }
-  .aic.lg .dot { position: absolute; top: -3px; right: -3px; width: 9px; height: 9px; border-radius: 50%; background: var(--lit); box-shadow: 0 0 0 2px var(--bg); }
-  .aic.off { --acc: var(--mut); background: var(--sf2); border-color: transparent; }
+  /* Home's controls in a row (apps/web/src/features/homeBox/HomeControls.module.css): the value, then its slider,
+     its switch, ▲ ■ ▼, − +, or a few choices. A light's switch and slider are the chart orange; others the app's green. */
+  .dev { flex-wrap: wrap; column-gap: 14px; row-gap: 6px; }
+  .dev .nm { flex: 1 1 0; min-width: 0; }
+  .dev .nm b { display: block; font-size: 14.5px; font-weight: 600; }
+  .dev .nm small { display: block; margin-top: 1px; font-size: 13px; color: var(--mut); }
+  .dev .val { margin-left: 0; }
+  .toggle { width: 40px; height: 24px; border-radius: var(--radius-pill); background: var(--line2); position: relative; flex: none; border: 0; cursor: pointer; padding: 0; }
+  .toggle::after { content: ''; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: var(--knob); box-shadow: var(--shadow-segment-lift); }
+  .toggle[aria-checked="true"] { background: var(--ok); }
+  .toggle.lit[aria-checked="true"] { background: var(--chart2); }
+  .toggle[aria-checked="true"]::after { transform: translateX(16px); }
+  .toggle[aria-disabled="true"] { opacity: .4; cursor: default; }
+  .slider { position: relative; display: flex; align-items: center; flex: none; width: 150px; height: 32px; cursor: pointer; }
+  .slider .track { position: relative; width: 100%; height: 6px; border-radius: var(--radius-pill); background: var(--line2); }
+  .slider .track i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: var(--radius-pill); background: var(--ink2); }
+  .slider.lit .track i { background: var(--chart2); }
+  .slider .knob { position: absolute; top: 50%; width: 20px; height: 20px; margin: -10px 0 0 -10px; border-radius: 50%; border: 2px solid var(--ink2); background: var(--sf); box-shadow: var(--shadow-segment-lift); }
+  .slider.lit .knob { border-color: var(--chart2); }
+  .udb { display: flex; gap: 6px; }
+  .udb button { display: grid; place-items: center; width: 34px; height: 32px; padding: 0; border: 1px solid var(--line2); border-radius: var(--radius-button-small); background: none; color: var(--ink); cursor: pointer; }
+  .stepper { display: inline-flex; align-items: center; flex: none; border: 1px solid var(--line2); border-radius: var(--radius-button); }
+  .stepper button { display: grid; place-items: center; width: 36px; height: 34px; padding: 0; border: 0; background: none; color: var(--ink); cursor: pointer; }
+  .stepper .fig { display: inline-flex; justify-content: center; min-width: 76px; font: 500 14px var(--mono); font-variant-numeric: tabular-nums; }
+  .choices { display: inline-flex; flex-wrap: wrap; gap: 2px; padding: 3px; border: 1px solid var(--line2); border-radius: var(--radius-segmented); }
+  .choices button { height: 30px; padding: 0 11px; border: 0; border-radius: var(--radius-small); background: none; color: var(--ink2); font: 500 13.5px var(--sans); white-space: nowrap; cursor: pointer; }
+  .choices button[aria-checked="true"] { background: var(--btn); color: var(--btnfg); font-weight: 600; }
+  .app[data-phone] .dev .slot { flex-basis: 100%; order: 5; }
+  .app[data-phone] .slider { width: 100%; height: 44px; }
+  .app[data-phone] .slider .track { height: 8px; }
+  .app[data-phone] .slider .knob { width: 26px; height: 26px; margin: -13px 0 0 -13px; }
+  .app[data-phone] .toggle { width: 48px; height: 30px; }
+  .app[data-phone] .toggle::after { width: 24px; height: 24px; }
+  .app[data-phone] .toggle[aria-checked="true"]::after { transform: translateX(18px); }
+  .app[data-phone] .udb button, .app[data-phone] .stepper button { width: 44px; height: 44px; }
+  .app[data-phone] .stepper .fig { min-width: 72px; }
+  .app[data-phone] .choices button { height: 38px; }
 
   /* ---------------------------------------------------------------------------------------------------------------
-     The dashboard: one column of sections. Rounded cards with a hairline, small mono section labels with wide
-     tracking, big figures with small units, a warm lit glow wherever a light is on.
+     The dashboard, in Whombat Home's own look: Rooms and a room's page. A 36/700 title with a quiet line under it,
+     the pages as tabs under a line, then the sections: tile bands, sentence-case headings with a muted count, room
+     cards with their facts, cards of 56px rows with the value and its control. Tokens only; a light that is on shows
+     only in the chart orange.
      --------------------------------------------------------------------------------------------------------------- */
-  .dash { max-width: 1060px; padding: 22px 40px 56px; }
-  .app[data-phone] .dash { padding: 14px 16px 118px; }
-  .dtop { display: flex; align-items: center; gap: 8px; margin: 0 0 18px; }
-  .dswitch { display: inline-flex; align-items: center; gap: 8px; height: 38px; padding: 0 12px 0 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--sf); font-weight: 600; font-size: 14px; cursor: pointer; }
-  .dswitch svg { color: var(--mut); }
-  .dtabs { display: inline-flex; gap: 2px; padding: 3px; border-radius: 999px; background: var(--sf); border: 1px solid var(--line); margin-left: auto; }
-  .dtabs a { display: inline-flex; align-items: center; gap: 7px; height: 32px; padding: 0 13px; border-radius: 999px; font-size: 13.5px; color: var(--ink2); position: relative; }
-  .dtabs a[aria-current] { background: color-mix(in srgb, var(--acc) 14%, var(--sf)); color: var(--acc); font-weight: 600; }
-  .dtabs .n, .fbar .n { font: 500 10.5px var(--mono); padding: 1px 6px; border-radius: 999px; background: var(--lit); color: var(--btnfg); }
-  .app[data-theme="dark"] .dtabs .n, .app[data-theme="dark"] .fbar .n { color: #1c1815; }
-  .greet { display: flex; align-items: flex-start; gap: 12px; }
-  .greet h1 { margin: 0; font-size: 34px; font-weight: 700; letter-spacing: -.02em; line-height: 1.15; }
-  .greet .when { margin: 5px 0 0; font-size: 15px; color: var(--mut); }
-  .app[data-phone] .greet h1 { font-size: 28px; }
-  .app[data-phone] .greet .when { font-size: 14px; }
-  .mode { margin-left: auto; display: inline-flex; align-items: center; gap: 7px; height: 38px; padding: 0 14px 0 11px; border-radius: 999px; border: 1px solid var(--line2); background: var(--sf); font-weight: 600; font-size: 14px; cursor: pointer; }
-  .mode svg { color: var(--ok); }
-  .app[data-phone] .mode { height: 44px; }
-  .chips { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-top: 18px; }
-  .dchip { display: flex; align-items: center; justify-content: center; gap: 8px; height: 44px; border-radius: 14px; border: 1px solid var(--line); background: var(--sf); font: 500 14px var(--mono); white-space: nowrap; cursor: pointer; }
-  .dchip svg { color: var(--mut); }
-  .dchip.grid svg { color: var(--chart1); }
-  .dchip.lit { border-color: color-mix(in srgb, var(--lit) 40%, var(--line)); background: linear-gradient(160deg, var(--lit-bg), transparent 80%), var(--sf); }
-  .dchip.lit svg { color: var(--lit); }
-  .dchip small { font: 400 13px var(--sans); color: var(--mut); }
-  button.dchip { color: var(--ink); font-family: var(--mono); }
-  .dchip.off svg { color: var(--lit); }
-  .dchip[aria-busy="true"] { opacity: .6; cursor: progress; }
-  .app[data-phone] .dchip { font-size: 13px; gap: 6px; }
-  .app[data-phone] .dchip small { display: none; }
-  .people { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-top: 12px; }
-  .person { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 14px; border: 1px solid var(--line); background: var(--sf); min-width: 0; }
-  .person .av { position: relative; width: 38px; height: 38px; border-radius: 50%; display: grid; place-items: center; font: 600 13px var(--sans); color: #221d18; flex: none; }
-  .person .av i { position: absolute; right: -1px; bottom: -1px; width: 11px; height: 11px; border-radius: 50%; box-shadow: 0 0 0 2px var(--sf); }
-  .person .av i.home { background: #6fcf97; }
-  .person .av i.away { background: var(--sf); box-shadow: 0 0 0 2px var(--sf), inset 0 0 0 1.5px var(--mut); }
-  .person b { display: block; font-size: 14.5px; font-weight: 600; }
-  .person small { display: block; font-size: 12.5px; color: var(--mut); }
-  .person.away b { color: var(--ink2); }
-  .app[data-phone] .person { flex-direction: column; gap: 6px; padding: 10px 6px; text-align: center; }
-  .sl { font: 500 11px var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--mut); margin: 28px 2px 10px; display: flex; align-items: center; gap: 8px; }
-  .sl .r { margin-left: auto; letter-spacing: .06em; }
-  .rtiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
-  .app[data-phone] .rtiles { grid-template-columns: 1fr 1fr; gap: 10px; }
-  .rtile { position: relative; display: flex; flex-direction: column; gap: 4px; padding: 14px 16px 15px; border-radius: 18px; border: 1px solid var(--line); background: var(--sf); cursor: pointer; min-width: 0; min-height: 124px; }
-  .rtile .aic { margin-bottom: 8px; }
-  .rtile b { font-size: 15.5px; font-weight: 600; letter-spacing: -.005em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .rtile .t { font: 500 20px var(--mono); letter-spacing: -.02em; white-space: nowrap; font-variant-numeric: tabular-nums; }
-  .rtile .t small { font-size: 12.5px; color: var(--mut); letter-spacing: 0; }
-  .rtile .t em { font-style: normal; font-size: 12.5px; color: var(--mut); letter-spacing: 0; margin-left: 4px; }
-  .rtile .badge { position: absolute; top: 14px; right: 14px; display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 8px; border-radius: 999px; font: 500 12px var(--mono); color: var(--lit); background: var(--lit-bg); }
-  .rtile.lit, .lcard.lit, .allrow.lit { border-color: color-mix(in srgb, var(--lit) 42%, var(--line)); background: linear-gradient(155deg, var(--lit-bg), transparent 70%), var(--sf); box-shadow: 0 14px 34px -24px var(--lit); }
-  .rtile.lit .aic, .lcard.lit .aic, .allrow.lit .aic { --acc: var(--lit); }
-  .app[data-phone] .rtile { min-height: 112px; padding: 12px 14px 13px; }
-  .app[data-phone] .rtile .t { font-size: 18px; }
-  .rows { overflow: hidden; }
-  .prow { display: flex; align-items: center; gap: 12px; padding: 10px 16px; min-height: 56px; border-top: 1px solid var(--line); cursor: pointer; }
-  .prow:first-child { border-top: 0; }
-  .prow b { flex: 1; font-size: 14.5px; font-weight: 600; min-width: 0; }
-  .prow .s { font-size: 13.5px; color: var(--mut); white-space: nowrap; }
-  .prow .s.lit { color: var(--lit); }
-  .prow > svg:last-child { color: var(--mut); }
-  .swg { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-  .app[data-phone] .swg { grid-template-columns: minmax(0, 1fr); gap: 10px; }
-  .swi { display: flex; align-items: center; gap: 12px; padding: 12px 14px 12px 12px; min-height: 64px; border-radius: 16px; border: 1px solid var(--line); background: var(--sf); }
-  .swi .tx { flex: 1; min-width: 0; }
-  .swi b { display: block; font-size: 14.5px; font-weight: 600; }
-  .swi small { display: block; font-size: 13px; color: var(--mut); }
-  .swi small.warn { color: var(--warn-text); }
-  .swi small.ok { color: var(--ok-text); }
-
-  /* The floating bar of pages (the phone), and the dashboard's page header. */
-  .fbar { position: absolute; left: 14px; right: 14px; bottom: 18px; z-index: 5; display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; padding: 5px; border-radius: 22px; background: color-mix(in srgb, var(--sf) 88%, transparent); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); border: 1px solid var(--line2); box-shadow: 0 12px 30px -10px rgba(0,0,0,.4); }
-  .fbar a { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; min-height: 52px; border-radius: 17px; font-size: 11.5px; color: var(--mut); }
-  .fbar a[aria-current] { background: color-mix(in srgb, var(--acc) 15%, transparent); color: var(--acc); font-weight: 600; }
-  .fbar .n { position: absolute; top: 4px; left: calc(50% + 4px); }
-  .app[data-width="native"] .fbar { bottom: 26px; }
-  .dhead { display: flex; align-items: flex-start; gap: 14px; }
-  .dhead h1 { margin: 0; font-size: 34px; font-weight: 700; letter-spacing: -.02em; line-height: 1.15; }
-  .dhead p { margin: 5px 0 0; font-size: 15px; color: var(--mut); }
-  .dhead .aic { margin-left: auto; }
-  .app[data-phone] .dhead h1 { font-size: 28px; }
-  .dback { display: inline-flex; align-items: center; gap: 4px; height: 30px; font-size: 14px; color: var(--mut); background: none; border: 0; padding: 0; margin: 0 0 8px; cursor: pointer; }
-  .app[data-width="native"] .dback { display: none; }
-
-  /* Readings with today's line. */
-  .reads { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
-  .app[data-phone] .reads { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
-  .read { padding: 13px 16px 10px; border-radius: 16px; border: 1px solid var(--line); background: var(--sf); min-width: 0; }
-  .read .v { font: 500 24px var(--mono); letter-spacing: -.02em; margin: 6px 0 4px; white-space: nowrap; font-variant-numeric: tabular-nums; }
-  .read .v small { font-size: 13px; color: var(--mut); letter-spacing: 0; margin-left: 2px; }
-  .read .sp { height: 40px; }
-  .app[data-phone] .read { padding: 11px 11px 8px; border-radius: 14px; }
-  .app[data-phone] .read .v { font-size: 19px; }
-  .app[data-phone] .read .v small { font-size: 11px; }
-  .app[data-phone] .read .label { font-size: 9.5px; }
-  svg.spark { display: block; width: 100%; height: 100%; overflow: visible; }
-
-  /* Lights: all lights, each light a card with its switch and dimmer. */
-  .allrow, .lcard { border-radius: 18px; border: 1px solid var(--line); background: var(--sf); padding: 13px 16px 14px; }
-  .lhead { display: flex; align-items: center; gap: 12px; }
-  .lhead .tx { flex: 1; min-width: 0; }
-  .lhead b { display: block; font-size: 15px; font-weight: 600; }
-  .lhead small { display: block; font: 400 13px var(--sans); color: var(--mut); margin-top: 1px; }
-  .lhead small .mono { font-size: 12.5px; }
-  .dim { position: relative; height: 6px; border-radius: 999px; background: var(--sf2); margin: 14px 4px 4px; cursor: pointer; }
-  .dim > i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 999px; background: linear-gradient(90deg, color-mix(in srgb, var(--lit) 45%, var(--sf2)), var(--lit)); }
-  .dim > b { position: absolute; top: 50%; width: 18px; height: 18px; margin: -9px 0 0 -9px; border-radius: 50%; background: var(--knob); box-shadow: 0 1px 3px rgba(0,0,0,.35), 0 0 0 1px var(--line2); }
-  .dim.off > i { background: var(--line2); }
-  .app[data-phone] .dim { margin-top: 16px; height: 8px; }
-  .app[data-phone] .dim > b { width: 24px; height: 24px; margin: -12px 0 0 -12px; }
-  .lgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-  .app[data-phone] .lgrid { grid-template-columns: minmax(0, 1fr); gap: 10px; }
-  .scenes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-top: 10px; }
-  .scene { display: flex; align-items: center; justify-content: center; gap: 9px; height: 52px; border-radius: 16px; border: 1px solid var(--line); background: var(--sf); font-weight: 600; font-size: 14.5px; cursor: pointer; }
-  .scene svg { color: var(--chart1); }
-  .scene.on { border-color: color-mix(in srgb, var(--lit) 42%, var(--line)); }
-  .scene.on svg { color: var(--lit); }
-  .app[data-phone] .scenes { gap: 8px; }
-  .app[data-phone] .scene { flex-direction: column; gap: 3px; height: 64px; font-size: 13px; }
-  .alloff { display: flex; align-items: center; justify-content: center; gap: 9px; width: 100%; height: 54px; border-radius: 16px; border: 1px solid color-mix(in srgb, var(--lit) 40%, var(--line2)); background: var(--sf); font-weight: 600; font-size: 15px; margin-top: 18px; cursor: pointer; }
-  .alloff svg { color: var(--lit); }
-
-  /* Blinds and climate. */
-  .bl { display: flex; align-items: center; gap: 12px; padding: 11px 14px 11px 12px; border-radius: 16px; border: 1px solid var(--line); background: var(--sf); }
-  .bl + .bl { margin-top: 10px; }
-  .bl .tx { flex: 1; min-width: 0; }
-  .bl b { display: block; font-size: 14.5px; font-weight: 600; }
-  .bl small { display: block; font-size: 13px; color: var(--mut); }
-  .udb { display: flex; gap: 6px; }
-  .udb button { width: 36px; height: 36px; border-radius: 50%; border: 1px solid var(--line2); background: var(--bg); display: grid; place-items: center; cursor: pointer; color: var(--ink2); }
-  .app[data-phone] .udb button { width: 44px; height: 44px; }
-  .clim { border-radius: 18px; border: 1px solid var(--line); background: var(--sf); padding: 16px 18px; }
-  .clim .top { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
-  .clim .big { font: 500 44px var(--mono); letter-spacing: -.04em; line-height: 1.05; margin-top: 6px; }
-  .clim .big small { font-size: 18px; color: var(--mut); letter-spacing: 0; margin-left: 2px; }
-  .clim .meta { font-size: 13.5px; color: var(--mut); margin-top: 4px; }
-  .setp { margin-left: auto; display: inline-flex; align-items: center; gap: 4px; height: 48px; padding: 0 5px; border-radius: 999px; border: 1px solid var(--line2); }
-  .setp button { width: 38px; height: 38px; border-radius: 50%; border: 0; background: none; display: grid; place-items: center; cursor: pointer; color: var(--ink2); }
-  .setp span { font: 500 16px var(--mono); color: var(--lit); min-width: 74px; text-align: center; }
-  .cmodes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; margin-top: 16px; padding: 4px; border-radius: 14px; background: var(--sf2); }
-  .cmodes button { height: 40px; border: 0; border-radius: 11px; background: none; display: inline-flex; align-items: center; justify-content: center; gap: 7px; font-size: 14px; color: var(--ink2); cursor: pointer; }
-  .cmodes button[aria-pressed="true"] { background: var(--sf); color: var(--lit); font-weight: 600; box-shadow: 0 1px 2px rgba(0,0,0,.1); }
-  .app[data-phone] .cmodes button { height: 44px; }
-  .clim .foot { display: flex; gap: 8px; align-items: center; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); font-size: 13px; color: var(--mut); }
-  .app[data-phone] .clim .big { font-size: 38px; }
-  .app[data-phone] .setp { margin-left: 0; }
-
-  /* Energy and the charger. */
-  .flow { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
-  .app[data-phone] .flow { grid-template-columns: 1fr 1fr; gap: 10px; }
-  .ftile { padding: 14px 16px 12px; border-radius: 18px; border: 1px solid var(--line); background: var(--sf); min-width: 0; }
-  .ftile .h { display: flex; align-items: center; gap: 8px; }
-  .ftile .h svg { color: var(--acc); }
-  .ftile .v { font: 500 26px var(--mono); letter-spacing: -.03em; margin: 8px 0 2px; white-space: nowrap; }
-  .ftile .v small { font-size: 13px; color: var(--mut); letter-spacing: 0; margin-left: 2px; }
-  .ftile .s { font-size: 12.5px; color: var(--mut); }
-  .ftile .sp { height: 34px; margin-top: 8px; }
-  .app[data-phone] .ftile .v { font-size: 22px; }
-  .daychart { padding: 16px 18px 12px; }
-  .bars { display: grid; grid-template-columns: repeat(24, 1fr); gap: 3px; align-items: end; height: 120px; margin-top: 12px; }
-  .bars i { display: block; border-radius: 3px 3px 1px 1px; background: var(--line2); position: relative; }
-  .bars i b { position: absolute; left: 0; right: 0; bottom: 0; border-radius: 3px 3px 1px 1px; background: var(--chart2); opacity: .9; }
-  .bars i.later { background: none; box-shadow: inset 0 -2px 0 var(--line); }
-  .axis { display: grid; grid-template-columns: repeat(4, 1fr); font: 400 11px var(--mono); color: var(--mut); margin-top: 6px; }
-  .legend { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 12.5px; color: var(--mut); }
-  .legend span { display: inline-flex; align-items: center; gap: 6px; }
-  .legend i { width: 10px; height: 10px; border-radius: 3px; }
-  .two { display: grid; gap: 12px; grid-template-columns: 1fr 1fr; align-items: start; }
+  .dname { display: inline-flex; align-items: center; gap: 6px; margin: 0; padding: 0; border: 0; border-radius: var(--radius-small); background: none; font: inherit; letter-spacing: inherit; color: var(--ink); cursor: pointer; }
+  .dname svg { color: var(--mut); margin-top: 3px; }
+  .modeq { display: inline-flex; align-items: center; gap: 3px; min-height: 28px; padding: 0; border: 0; background: none; font: inherit; color: var(--ink2); cursor: pointer; }
+  .modeq svg { color: var(--mut); }
+  .app[data-phone] .modeq { min-height: 44px; }
+  .tabs { display: flex; gap: 22px; margin: 20px 0 0; border-bottom: 1px solid var(--line); }
+  .tab { margin-bottom: -1px; padding: 10px 0 11px; border-bottom: 2px solid transparent; color: var(--ink2); font-size: 14.5px; white-space: nowrap; }
+  .tab[aria-current] { border-color: var(--ink); color: var(--ink); font-weight: 600; }
+  .tab .n { margin-left: 4px; color: var(--chart2); font: 400 11px var(--mono); }
+  .app[data-phone] .tabs { gap: 4px; margin-top: 14px; padding: 3px; border-bottom: 0; border-radius: var(--radius-button-large); background: var(--sf2); }
+  .app[data-phone] .tab { flex: 1; display: flex; align-items: center; justify-content: center; gap: 5px; min-height: 44px; margin: 0; padding: 0; border: 0; border-radius: var(--radius-button-small); font-size: 14px; }
+  .app[data-phone] .tab[aria-current] { background: var(--sf); box-shadow: var(--shadow-segment-lift); }
+  .app[data-phone] .tab .n { margin-left: 0; font-weight: 500; }
+  .dbody { display: grid; gap: 16px; margin-top: 20px; }
+  .app[data-phone] .dbody { margin-top: 16px; }
+  /* A heading, as Rooms' floors: 19/700 in sentence case, a muted count after it, an action at its end. */
+  .hd { display: flex; align-items: baseline; flex-wrap: wrap; gap: 10px; margin: 14px 2px -4px; }
+  .hd.bare { margin-top: 0; }
+  .hd h2 { margin: 0; font-size: 19px; font-weight: 700; letter-spacing: -.01em; }
+  .hd > span { color: var(--mut); font-size: 13.5px; }
+  .hd > .end { align-self: center; margin-left: auto; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px 10px; color: inherit; font-size: inherit; }
+  .offline { font-size: 13px; color: var(--ink2); }
+  .offline.warn { color: var(--warn-text); }
+  /* A band of tiles, one figure each (Rooms' Lights on · Open · Using now …). */
+  .tiles { display: grid; grid-template-columns: repeat(var(--n, 5), minmax(0, 1fr)); overflow: hidden; border: 1px solid var(--line); border-radius: var(--radius-card); background: var(--sf); }
+  .tile { display: block; min-width: 0; padding: 14px 18px 15px; border-left: 1px solid var(--line); }
+  .tile:first-child { border-left: 0; }
+  a.tile:hover { background: var(--sel); }
+  .tile .label { display: flex; align-items: center; gap: 6px; }
+  .tile .v { margin: 5px 0 2px; font: 500 22px var(--mono); letter-spacing: -.02em; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .tile .v small { margin-left: 2px; color: var(--mut); font-size: 14px; letter-spacing: 0; }
+  .tile .s { display: block; color: var(--mut); font-size: 12.5px; line-height: 1.45; }
+  .tile .sp { height: 32px; margin-top: 8px; }
+  .app[data-phone] .tiles { grid-template-columns: 1fr 1fr; }
+  .app[data-phone] .tile { padding: 12px 14px 13px; border-top: 1px solid var(--line); border-left: 0; }
+  .app[data-phone] .tile:nth-child(even) { border-left: 1px solid var(--line); }
+  .app[data-phone] .tile:nth-child(-n + 2) { border-top: 0; }
+  .app[data-phone] .tile:last-child:nth-child(odd) { grid-column: 1 / -1; border-left: 0; }
+  .app[data-phone] .tile .v { font-size: 19px; }
+  /* Room cards, as Rooms has them: the name, the temperature in mono on the right, up to five facts. */
+  .rooms { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+  .room { display: grid; gap: 10px; padding: 15px 18px 16px; }
+  a.room:hover { background: var(--sel); }
+  .room .top { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+  .room h3 { margin: 0; font-size: 16.5px; font-weight: 700; letter-spacing: -.01em; }
+  .temp { font: 500 21px var(--mono); letter-spacing: -.02em; white-space: nowrap; }
+  .facts { display: flex; flex-wrap: wrap; gap: 6px 14px; color: var(--mut); font-size: 13px; }
+  .fact { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+  .fact.on { color: var(--ink2); }
+  .fact.on svg { color: var(--chart2); }
+  .fact.em { color: var(--ink2); }
+  .app[data-phone] .rooms { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  .app[data-phone] .room { padding: 13px 16px 14px; }
+  .lr .facts { margin-top: 3px; }
+  /* Cards that follow each other run in two balanced columns at desktop width, as a room's page has its cards. */
+  .cols { columns: 2; column-gap: 16px; margin-bottom: -16px; }
+  .cols > * { break-inside: avoid; margin-bottom: 16px; }
+  .two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; align-items: start; }
   .app[data-phone] .two { grid-template-columns: minmax(0, 1fr); }
-  .batt { height: 10px; border-radius: 999px; background: var(--sf2); overflow: hidden; margin: 10px 0 6px; }
-  .batt i { display: block; height: 100%; background: var(--chart3); border-radius: 999px; }
-  .val { font: 500 14px var(--mono); white-space: nowrap; text-align: right; }
-  .val small { display: block; font: 400 12px var(--sans); color: var(--mut); margin-top: 2px; }
-  .charger { padding: 18px 20px; }
-  .charger .big { font: 500 52px var(--mono); letter-spacing: -.04em; line-height: 1; margin: 12px 0 4px; }
-  .charger .big small { font-size: 18px; color: var(--mut); letter-spacing: 0; margin-left: 4px; }
-  .cbar { height: 6px; border-radius: 999px; background: var(--sf2); margin: 16px 0 8px; }
-  .cmeta { display: flex; justify-content: space-between; font-size: 12.5px; color: var(--mut); }
-  .stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--line); }
-  .stats b { display: block; font: 500 18px var(--mono); }
-  .stats small { display: block; font-size: 12.5px; color: var(--mut); }
-  .slider { position: relative; width: 150px; height: 6px; border-radius: 999px; background: var(--sf2); }
-  .slider i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 999px; background: var(--ink2); }
-  .slider b { position: absolute; top: 50%; width: 18px; height: 18px; margin: -9px 0 0 -9px; border-radius: 50%; background: var(--knob); box-shadow: 0 1px 3px rgba(0,0,0,.35), 0 0 0 1px var(--line2); }
+  /* People: compact rows, a face in the avatar tones and home or away. */
+  .pr { min-height: 48px; padding-top: 8px; padding-bottom: 8px; }
+  .av { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; flex: none; font: 600 11px var(--sans); color: var(--avatar-ink); }
+  .pst { display: inline-flex; align-items: center; gap: 7px; font-size: 13.5px; color: var(--ink2); white-space: nowrap; }
+  .pst.away { color: var(--mut); }
+  /* Scenes: a row of buttons and the line a press leaves under them (Home's scenes card). */
+  .scenes { display: flex; flex-wrap: wrap; gap: 8px; }
+  .scene { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 40px; padding: 0 16px; border: 1px solid var(--line2); border-radius: var(--radius-button); background: var(--sf); color: var(--ink); font: 600 14px var(--sans); white-space: nowrap; cursor: pointer; }
+  .scene:hover { background: var(--sel); }
+  .scene.part { border-color: var(--warn-line); }
+  .scene.part svg { color: var(--warn-text); }
+  .sline { display: flex; align-items: flex-start; gap: 7px; margin: 10px 0 0; color: var(--mut); font-size: 13px; line-height: 1.45; }
+  .sline.warn { color: var(--warn-text); }
+  .sline svg { flex: none; margin-top: 2px; }
+  .app[data-phone] .scene { flex: 1 1 calc(50% - 4px); height: 44px; }
+  .note { margin: 0; padding: 16px 20px; font-size: 14.5px; line-height: 1.55; color: var(--ink2); }
+  .ch + .note { padding-top: 0; }
+  .app[data-phone] .note { padding: 14px 16px; }
+  /* Today's line in a tile or a chart card. */
+  svg.spark { display: block; width: 100%; height: 100%; overflow: visible; }
+  .chart { padding: 0 20px 12px; }
+  .chart .cg { display: grid; grid-template-columns: auto 1fr; column-gap: 8px; }
+  .chart .yax { position: relative; min-width: 22px; font: 400 10.5px var(--mono); color: var(--mut); }
+  .chart .yax span { position: absolute; right: 0; transform: translateY(-50%); }
+  .chart .plot { position: relative; height: 170px; }
+  .chart .plot.small { height: 120px; }
+  .chart .axis { grid-column: 2; display: flex; justify-content: space-between; margin-top: 6px; font: 400 10.5px var(--mono); color: var(--mut); }
+  .chart .now { position: absolute; top: -2px; font: 400 10.5px var(--mono); color: var(--mut); transform: translateX(4px); }
+  .chart .ctag { position: absolute; font: 400 12px var(--sans); color: var(--ink2); white-space: nowrap; transform: translate(6px, -50%); }
+  .chart .ctag b { font: 500 12.5px var(--mono); color: var(--ink); }
+  .legend { display: flex; flex-wrap: wrap; gap: 4px 16px; color: var(--ink2); font-size: 13px; }
+  .legend span { display: inline-flex; align-items: center; gap: 7px; }
+  .legend i { display: inline-block; width: 16px; height: 0; border-top: 2px solid; }
+  .app[data-phone] .chart { padding: 0 16px 12px; }
+  .app[data-phone] .chart .ctag { display: none; }
 
   /* Manage dashboards. */
   .dl-row { display: flex; align-items: center; gap: 14px; padding: 14px 20px; border-top: 1px solid var(--line); min-height: 72px; position: relative; }
@@ -391,17 +332,16 @@
   .dl-row .tx small { display: block; font-size: 13px; color: var(--mut); margin-top: 2px; }
   .dl-row .r { display: flex; gap: 6px; align-items: center; }
   .app[data-phone] .dl-row { flex-wrap: wrap; padding: 13px 16px; }
-  .app[data-phone] .dl-row .r { width: 100%; padding-left: 50px; }
-  .menu { position: absolute; right: 20px; top: 58px; z-index: 4; width: 220px; padding: 6px; border-radius: 14px; background: var(--sf); border: 1px solid var(--line2); box-shadow: 0 12px 30px -10px rgba(0,0,0,.4); }
+  .app[data-phone] .dl-row .r { width: 100%; }
+  .app[data-phone] .dl-row .r .btn:not(.icon) { flex: 1; }
+  .menu { position: absolute; right: 20px; top: 58px; z-index: 4; width: 220px; padding: 6px; border-radius: 14px; background: var(--sf); border: 1px solid var(--line2); box-shadow: var(--shadow-toast); }
   .menu button { display: flex; align-items: center; gap: 10px; width: 100%; height: 40px; padding: 0 10px; border: 0; border-radius: 9px; background: none; font-size: 14px; cursor: pointer; text-align: left; }
   .menu button:hover { background: var(--sel); }
   .menu button.bad { color: var(--bad); }
   .menu hr { border: 0; border-top: 1px solid var(--line); margin: 5px 4px; }
   .app[data-phone] .menu { top: auto; bottom: 64px; right: 16px; }
   .field { display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--line2); background: var(--bg); font-size: 14.5px; }
-  .field.focus { border-color: var(--ink2); box-shadow: 0 0 0 3px var(--sel); }
   .field svg { color: var(--mut); }
-  .field .ph { color: var(--mut); }
   .app[data-phone] .field { height: 44px; }
 
   /* The move's pages (../home-migrate/): a Home Assistant kicker, the steps, a foot with the step's button. */
@@ -409,17 +349,17 @@
   .kick { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; font: 500 11px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--mut); }
   .lead { margin: 8px 0 0; font-size: 15.5px; color: var(--ink2); line-height: 1.55; max-width: 760px; }
   .app[data-phone] .lead { font-size: 15px; }
-  .stepper { list-style: none; margin: 22px 0 0; padding: 0; display: flex; align-items: center; flex-wrap: wrap; row-gap: 8px; }
-  .stepper li { display: flex; align-items: center; gap: 9px; font-size: 14px; color: var(--mut); white-space: nowrap; }
-  .stepper li + li::before { content: ''; width: 20px; height: 1.5px; background: var(--line2); margin: 0 8px; }
-  .stepper li.done + li::before { background: var(--ok); }
-  .stepper i { width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; font: 500 12px var(--mono); font-style: normal; box-shadow: inset 0 0 0 1.5px var(--line2); }
-  .stepper li.done { color: var(--ink2); }
-  .stepper li.done i { background: var(--ok); color: var(--btnfg); box-shadow: none; }
-  .stepper li[aria-current] { color: var(--ink); font-weight: 600; }
-  .stepper li[aria-current] i { background: var(--btn); color: var(--btnfg); box-shadow: none; }
+  .stepper-m { list-style: none; margin: 22px 0 0; padding: 0; display: flex; align-items: center; flex-wrap: wrap; row-gap: 8px; }
+  .stepper-m li { display: flex; align-items: center; gap: 9px; font-size: 14px; color: var(--mut); white-space: nowrap; }
+  .stepper-m li + li::before { content: ''; width: 20px; height: 1.5px; background: var(--line2); margin: 0 8px; }
+  .stepper-m li.done + li::before { background: var(--ok); }
+  .stepper-m i { width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; font: 500 12px var(--mono); font-style: normal; box-shadow: inset 0 0 0 1.5px var(--line2); }
+  .stepper-m li.done { color: var(--ink2); }
+  .stepper-m li.done i { background: var(--ok); color: var(--btnfg); box-shadow: none; }
+  .stepper-m li[aria-current] { color: var(--ink); font-weight: 600; }
+  .stepper-m li[aria-current] i { background: var(--btn); color: var(--btnfg); box-shadow: none; }
   .pstep { display: none; }
-  .app[data-phone] .stepper { display: none; }
+  .app[data-phone] .stepper-m { display: none; }
   .app[data-phone] .pstep { display: block; margin: 14px 0 0; }
   .pstep small { font-size: 13px; color: var(--mut); }
   .pstep small b { color: var(--ink); font-weight: 600; }
@@ -430,39 +370,18 @@
   .body { display: grid; gap: 16px; margin-top: 22px; }
   .wz-foot { display: flex; align-items: center; gap: 10px; margin-top: 24px; padding-top: 18px; border-top: 1px solid var(--line); flex-wrap: wrap; }
   .wz-foot .sp { margin-left: auto; }
-  .wz-foot .note { font-size: 13px; color: var(--mut); }
+  .wz-foot .note-f { font-size: 13px; color: var(--mut); }
   .app[data-phone] .wz-foot { flex-direction: column; align-items: stretch; gap: 8px; }
   .app[data-phone] .wz-foot > .btn { width: 100%; }
-  .app[data-phone] .wz-foot .note { order: -1; text-align: center; }
+  .app[data-phone] .wz-foot .note-f { order: -1; text-align: center; }
   .app[data-phone] .wz-foot .sp { margin: 0; }
   .pick { display: flex; align-items: flex-start; gap: 14px; padding: 15px 20px; border-top: 1px solid var(--line); cursor: pointer; }
-  .pick:first-child { border-top: 0; }
-  .pick[aria-checked="true"] { background: var(--sel); }
+  .pick:first-child, .ch + .pick { border-top: 0; }
   .pick .tx { flex: 1; min-width: 0; }
   .pick .tx b { display: block; font-size: 15px; font-weight: 600; }
   .pick .tx small { display: block; font-size: 13px; color: var(--mut); margin-top: 2px; }
-  .radio, .cbox { width: 20px; height: 20px; border-radius: 50%; box-shadow: inset 0 0 0 1.75px var(--line2); flex: none; margin-top: 2px; display: grid; place-items: center; }
-  .radio[data-on] { box-shadow: inset 0 0 0 6px var(--btn); }
-  .cbox { border-radius: 6px; }
+  .cbox { width: 20px; height: 20px; border-radius: 6px; box-shadow: inset 0 0 0 1.75px var(--line2); flex: none; margin-top: 2px; display: grid; place-items: center; }
   .cbox[data-on] { background: var(--btn); box-shadow: none; color: var(--btnfg); }
-  .formrow { display: grid; grid-template-columns: 160px minmax(0, 1fr); gap: 14px; align-items: center; padding: 12px 20px; border-top: 1px solid var(--line); }
-  .formrow > b { font-size: 14px; font-weight: 600; }
-  .app[data-phone] .formrow { grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 12px 16px; }
-  .okbanner { display: flex; gap: 14px; align-items: flex-start; padding: 18px 20px; border-radius: 16px; background: var(--ok-bg); border: 1px solid var(--ok-line); }
-  .okbanner b { display: block; font-size: 16.5px; }
-  .okbanner p { margin: 4px 0 0; font-size: 14px; color: var(--ink2); line-height: 1.5; }
-  .okbanner .tick { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; background: var(--ok); color: var(--btnfg); flex: none; }
-  .nc { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); gap: 4px 18px; padding: 11px 20px; border-top: 1px solid var(--line); align-items: start; }
-  .nc b { font-size: 14.5px; font-weight: 600; display: block; }
-  .nc small { display: block; font-size: 12.5px; color: var(--mut); }
-  .nc .mono { font-size: 12px; color: var(--mut); }
-  .nc .why { font-size: 13.5px; color: var(--ink2); line-height: 1.45; }
-  .app[data-phone] .nc { grid-template-columns: minmax(0, 1fr); padding: 11px 16px; }
-  .aicard { display: flex; gap: 14px; align-items: flex-start; padding: 18px 20px; }
-  .aicard .ic { background: color-mix(in srgb, var(--chart4) 14%, var(--sf)); color: var(--chart4); }
-  .aicard b { display: block; font-size: 16px; }
-  .aicard p { margin: 4px 0 12px; font-size: 14px; color: var(--ink2); line-height: 1.5; }
-  .app[data-phone] .aicard { flex-direction: column; padding: 16px; }
 
   /* The AI move: what is sent, the steps, what Home decided. */
   .disc { display: grid; grid-template-columns: 1fr 1fr; }
@@ -512,8 +431,6 @@
   .prop.safety { background: var(--warn-bg); }
   .prop .now { display: flex; gap: 8px; align-items: flex-start; margin-top: 9px; font-size: 13px; line-height: 1.45; color: var(--warn-text); }
   .prop .now svg { flex: none; margin-top: 1px; }
-  .prop .stack { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
-  .app[data-phone] .prop .stack { flex-direction: row; flex-wrap: wrap; align-items: center; }
   .prop.done .says, .prop.done .why { color: var(--mut); }
   .app[data-phone] .prop { grid-template-columns: minmax(0, 1fr); padding: 14px 16px; }
   .app[data-phone] .prop .pa .btn { flex: 1; }
@@ -557,52 +474,49 @@
   .steprow .k { font: 500 10.5px var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--mut); width: 64px; flex: none; padding-top: 2px; }
   .app[data-phone] .steprow { padding: 10px 16px; }
 
-  /* Edit mode. */
-  .editbar { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-radius: 14px; background: var(--btn); color: var(--btnfg); margin-bottom: 18px; }
-  .editbar b { font-size: 15px; }
-  .editbar small { opacity: .7; font-size: 13px; }
-  .editbar .r { margin-left: auto; display: flex; gap: 8px; }
-  .editbar .btn { color: var(--btnfg); border-color: color-mix(in srgb, var(--btnfg) 35%, transparent); }
-  .editbar .btn.pri { background: var(--btnfg); color: var(--btn); border-color: var(--btnfg); }
-  .app[data-phone] .editbar { flex-wrap: wrap; }
-  .app[data-phone] .editbar .r { width: 100%; }
-  .app[data-phone] .editbar .r .btn { flex: 1; }
+  /* Edit mode: a card at the top that says what is edited, then pages and sections as blocks; the kinds beside it. */
+  .edhead { margin-bottom: 4px; }
+  .edhead .ch { padding-bottom: 16px; }
+  .app[data-phone] .edhead .ch .r { width: 100%; }
+  .app[data-phone] .edhead .ch .r .btn { flex: 1; }
   .epages { display: flex; gap: 8px; flex-wrap: wrap; }
-  .epage { display: inline-flex; align-items: center; gap: 6px; height: 40px; padding: 0 6px 0 4px; border-radius: 12px; border: 1px solid var(--line2); background: var(--sf); font-size: 14px; }
+  .epage { display: inline-flex; align-items: center; gap: 6px; height: 40px; padding: 0 6px 0 4px; border-radius: var(--radius-button-large); border: 1px solid var(--line2); background: var(--sf); font-size: 14px; }
   .epage[aria-current] { border-color: var(--ink2); font-weight: 600; box-shadow: 0 0 0 3px var(--sel); }
-  .epage .grip, .esec .grip, .eitem .grip { color: var(--mut); cursor: grab; display: inline-flex; }
-  .epage .x, .eitem .x { width: 28px; height: 28px; border: 0; background: none; border-radius: 8px; display: grid; place-items: center; color: var(--mut); cursor: pointer; }
-  .epage .bar { font: 500 10px var(--mono); color: var(--mut); letter-spacing: .04em; }
-  .eadd { display: inline-flex; align-items: center; justify-content: center; gap: 7px; height: 40px; padding: 0 14px; border-radius: 12px; border: 1.5px dashed var(--line2); background: none; font-size: 14px; font-weight: 600; color: var(--ink2); cursor: pointer; }
-  .eadd.wide { width: 100%; height: 56px; border-radius: 16px; margin-top: 12px; }
-  .esec { border: 1px solid var(--line2); border-radius: 16px; background: var(--sf); margin-top: 12px; }
+  .grip { color: var(--mut); cursor: grab; display: inline-flex; }
+  .x { width: 28px; height: 28px; border: 0; background: none; border-radius: 8px; display: grid; place-items: center; color: var(--mut); cursor: pointer; }
+  .tag { margin-left: 2px; padding: 1px 6px; border-radius: var(--radius-tag); background: var(--sf2); color: var(--ink2); font: 500 11px var(--mono); letter-spacing: .03em; text-transform: uppercase; font-weight: 500; }
+  .eadd { display: inline-flex; align-items: center; justify-content: center; gap: 7px; height: 40px; padding: 0 14px; border-radius: var(--radius-button-large); border: 1.5px dashed var(--line2); background: none; font-size: 14px; font-weight: 600; color: var(--ink2); cursor: pointer; }
+  .eadd.wide { width: 100%; height: 56px; border-radius: var(--radius-card); }
+  .esec { border: 1px solid var(--line); border-radius: var(--radius-card); background: var(--sf); }
   .esec .eh { display: flex; align-items: center; gap: 10px; padding: 10px 12px 10px 10px; }
-  .esec .eh .kind { font: 500 10.5px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--mut); white-space: nowrap; }
-  .esec .eh .ttl { flex: 1; min-width: 0; height: 34px; display: flex; align-items: center; padding: 0 10px; border-radius: 9px; border: 1px solid var(--line); font-size: 14px; font-weight: 600; }
+  .esec .eh .tag { white-space: nowrap; }
+  .esec .eh .ttl { flex: 1; min-width: 0; height: 34px; display: flex; align-items: center; padding: 0 10px; border-radius: 9px; border: 1px solid var(--line2); background: var(--bg); font-size: 14px; font-weight: 600; }
   .esec .eh .ttl.none { color: var(--mut); font-weight: 400; }
   .esec .eh .r { display: flex; gap: 4px; }
-  .esec .eh .r button { width: 32px; height: 32px; border: 1px solid var(--line); border-radius: 9px; background: none; display: grid; place-items: center; cursor: pointer; color: var(--ink2); }
+  .esec .eh .r button { width: 32px; height: 32px; border: 1px solid var(--line2); border-radius: 9px; background: none; display: grid; place-items: center; cursor: pointer; color: var(--ink2); }
   .esec .eh .r button[disabled] { opacity: .35; }
   .eitems { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 12px 12px 40px; }
-  .eitem { display: inline-flex; align-items: center; gap: 4px; height: 34px; padding: 0 2px 0 4px; border-radius: 10px; background: var(--sf2); font-size: 13.5px; }
+  .eitem { display: inline-flex; align-items: center; gap: 4px; height: 34px; padding: 0 2px 0 4px; border-radius: var(--radius-button); background: var(--sf2); font-size: 13.5px; }
   .eitem .x { width: 24px; height: 24px; }
-  .eitems .eadd { height: 34px; font-size: 13px; padding: 0 10px; border-radius: 10px; }
+  .eitems .eadd { height: 34px; font-size: 13px; padding: 0 10px; border-radius: var(--radius-button); }
+  .elist { display: grid; gap: 12px; }
   .app[data-phone] .esec .eh { flex-wrap: wrap; }
-  .app[data-phone] .esec .eh .ttl { order: 3; flex-basis: 100%; }
+  .app[data-phone] .esec .eh .ttl { order: 3; flex-basis: 100%; height: 44px; }
   .app[data-phone] .eitems { padding-left: 12px; }
-  .app[data-phone] .esec .eh .r button { width: 40px; height: 40px; }
-  .elayout { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 24px; align-items: start; }
-  .app[data-phone] .elayout { grid-template-columns: minmax(0, 1fr); }
-  .panel { position: sticky; top: 16px; border-radius: 18px; border: 1px solid var(--line2); background: var(--sf); box-shadow: 0 12px 30px -16px rgba(0,0,0,.3); overflow: hidden; }
-  .panel .phd { display: flex; align-items: center; gap: 10px; padding: 14px 16px 10px; }
-  .panel .phd b { font-size: 16.5px; }
-  .panel .phd .r { margin-left: auto; }
-  .kinds { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 4px 16px 16px; }
-  .kind { display: flex; flex-direction: column; gap: 6px; padding: 11px 12px; border-radius: 12px; border: 1px solid var(--line); text-align: left; background: none; cursor: pointer; }
+  .app[data-phone] .esec .eh .r { margin-left: auto; }
+  .app[data-phone] .esec .eh .r button { width: 44px; height: 44px; }
+  .app[data-phone] .epage, .app[data-phone] .eadd { height: 44px; }
+  .elayout { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 24px; align-items: start; }
+  .eflow { display: grid; gap: 16px; }
+  .panel { position: sticky; top: 16px; overflow: hidden; }
+  .panel .ch .r .btn { margin-right: -6px; }
+  .kinds { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 0 16px 16px; }
+  .kind { display: flex; flex-direction: column; gap: 6px; padding: 11px 12px; border-radius: var(--radius-button-large); border: 1px solid var(--line); text-align: left; background: none; cursor: pointer; }
   .kind svg { color: var(--ink2); }
   .kind b { font-size: 14px; }
   .kind small { font-size: 12px; color: var(--mut); line-height: 1.35; }
-  .vlist .vh { font: 500 10.5px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--mut); padding: 12px 16px 4px; }
+  .vlist { border-top: 1px solid var(--line); margin-top: 12px; }
+  .vlist .vh { font-size: 13.5px; font-weight: 600; color: var(--ink2); padding: 12px 16px 2px; }
   .vrow { display: flex; align-items: center; gap: 12px; padding: 9px 16px; min-height: 52px; }
   .vrow .tx { flex: 1; min-width: 0; }
   .vrow b { display: block; font-size: 14px; font-weight: 600; }
@@ -610,25 +524,27 @@
   .vrow .val { font-size: 13px; }
   .pfoot { display: flex; gap: 8px; padding: 12px 16px; border-top: 1px solid var(--line); }
   .pfoot .btn { flex: 1; }
+  .popt { display: flex; align-items: center; gap: 10px; margin-top: 10px; font-size: 13.5px; color: var(--ink2); }
+  .popt .lim { margin-left: auto; color: var(--mut); }
 
-  /* A dialog over the page; a sheet from the bottom on a phone. */
-  .toast { position: absolute; left: 50%; bottom: 28px; transform: translateX(-50%); z-index: 9; display: flex; gap: 10px; align-items: center; max-width: calc(100% - 32px); width: max-content; padding: 12px 16px; border-radius: 14px; background: var(--btn); color: var(--btnfg); font-size: 14px; line-height: 1.4; box-shadow: 0 18px 40px -16px rgba(0,0,0,.5); }
-  .toast svg { flex: none; color: var(--lit); }
-  .app[data-phone] .toast { bottom: 110px; }
-  .scrim { position: absolute; inset: 0; background: var(--ov); display: grid; place-items: center; z-index: 10; }
-  .dlg { width: 540px; max-width: calc(100% - 32px); background: var(--sf); border-radius: 18px; padding: 24px 24px 20px; box-shadow: 0 30px 80px -20px rgba(0,0,0,.45); }
-  .dlg h2 { margin: 0; font-size: 21px; font-weight: 700; letter-spacing: -.01em; }
+  /* A dialog over the page (Whombat's modal); a sheet from the bottom on a phone. */
+  .toast { position: absolute; left: 50%; bottom: 28px; transform: translateX(-50%); z-index: 9; display: flex; gap: 10px; align-items: center; max-width: calc(100% - 32px); width: max-content; padding: 12px 16px; border-radius: 14px; background: var(--btn); color: var(--btnfg); font-size: 14px; line-height: 1.4; box-shadow: var(--shadow-toast); }
+  .toast svg { flex: none; }
+  .app[data-phone] .toast { bottom: 40px; }
+  .scrim { position: absolute; inset: 0; background: var(--ov); display: grid; place-items: center; z-index: 10; padding: 24px; }
+  .dlg { width: 560px; max-width: 100%; background: var(--bg); border-radius: var(--radius-modal); padding: 28px; box-shadow: var(--shadow-modal); }
+  .dlg h2 { margin: 0; font-size: 20px; font-weight: 700; letter-spacing: -.01em; }
   .dlg > p { margin: 8px 0 0; font-size: 14.5px; color: var(--ink2); line-height: 1.55; }
-  .dlg .dacts { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
-  .app[data-phone] .scrim { place-items: end stretch; }
-  .app[data-phone] .dlg { width: 100%; max-width: none; border-radius: 18px 18px 0 0; padding: 20px 16px 28px; }
+  .dlg .dacts { display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px; }
+  .app[data-phone] .scrim { place-items: end stretch; padding: 0; }
+  .app[data-phone] .dlg { width: 100%; max-width: none; border-radius: var(--radius-modal) var(--radius-modal) 0 0; padding: 22px 16px 28px; }
   .app[data-phone] .dlg .dacts { flex-direction: column-reverse; }
   .app[data-phone] .dlg .dacts .btn { width: 100%; height: 48px; }
 </style>
 </head>
 <body>
 <div class="mockbar">
-  <h1>Whombat Home · dashboards and the AI move <span>· mockup, 14 December 2026</span></h1>
+  <h1>Whombat Home · dashboards and the AI move <span>· mockup, 17 December 2026</span></h1>
   <div class="seg">Theme <div id="seg-theme"><button data-v="light">Light</button><button data-v="dark">Dark</button></div></div>
   <div class="seg">Width <div id="seg-width"><button data-v="desktop">1440</button><button data-v="phone">390</button><button data-v="native">iPhone app</button></div></div>
   <div class="seg">Words <div id="seg-lang"><button data-v="en">English</button><button data-v="nl">Nederlands</button></div></div>
@@ -636,10 +552,10 @@
 </div>
 <div class="screens-row">
   <div class="seg">Dashboard <div id="seg-screen-a">
-    <button data-s="start">1 Start page</button><button data-s="all-off">All off asks</button><button data-s="all-off-any">Asks, count unknown</button><button data-s="all-off-failed">One stayed on</button><button data-s="room">2 A room</button><button data-s="scene-partly">Scene partly set</button><button data-s="lights">3 All lights</button><button data-s="energy">Energy</button><button data-s="charger">Charger</button>
+    <button data-s="start">1 Start page</button><button data-s="all-off">All off asks</button><button data-s="all-off-any">Asks, count unknown</button><button data-s="all-off-failed">One stayed on</button><button data-s="room">2 A room</button><button data-s="scene-partly">Scene partly set</button><button data-s="lights">3 Lights</button><button data-s="energy">Energy</button><button data-s="charger">Charger</button>
   </div></div>
   <div class="seg">Manage <div id="seg-screen-b">
-    <button data-s="dashboards">4 Dashboards</button><button data-s="bringin">Bring in</button><button data-s="bringin-done">Brought in</button><button data-s="edit">Edit</button><button data-s="edit-pick">Edit · pick values</button><button data-s="edit-chips">Edit · pick figures</button>
+    <button data-s="dashboards">4 Dashboards</button><button data-s="edit">Edit</button><button data-s="edit-pick">Edit · pick readings</button><button data-s="edit-chips">Edit · pick figures</button>
   </div></div>
   <div class="seg">AI move <div id="seg-screen-c">
     <button data-s="move">5 Let Home sort it out</button><button data-s="move-off">Can’t start</button><button data-s="move-running">Working</button><button data-s="move-ready">What Home decided</button><button data-s="move-decided">After accepting</button>
@@ -652,17 +568,17 @@
 
 <div class="notes">
   <h2>What this shows</h2>
-  <p>Home’s dashboards (Home API 2.14): a start page, a room, all lights, energy and the charger; managing dashboards, bringing one in and editing; the AI move from Home Assistant; rules that can’t be changed here and the take-over checks. The numbered decisions and every string in English and Dutch are in NOTES.md.</p>
+  <p>Home’s dashboards (Home API 2.14–2.16) drawn as Whombat Home draws Rooms and a room’s page: a start page, a room, the lights, energy and the charger; managing and editing dashboards; the AI move from Home Assistant; rules that can’t be changed here and the take-over checks. The numbered decisions and every string in English and Dutch are in NOTES.md.</p>
   <ol>
-    <li><b>Home opens on your start dashboard</b><span>Each person picks their own. Without one, Home opens as today.</span></li>
-    <li><b>Same look in light and dark</b><span>Rounded cards, small spaced labels, big figures with small units, the lit orange wherever a light is on.</span></li>
+    <li><b>Home opens on your start dashboard</b><span>Each person picks their own. Without one, Home opens on Rooms.</span></li>
+    <li><b>It looks like Rooms</b><span>Tile bands, sentence-case headings, room cards with their facts, cards of rows with each control. Tokens only, light and dark.</span></li>
+    <li><b>Orange means a light is on</b><span>The chart orange marks lights that are on, and nothing else on a dashboard.</span></li>
     <li><b>Nothing changes until a person accepts</b><span>The AI only suggests; safety items are accepted one by one, by the owner.</span></li>
-    <li><b>A rule takes over after its check</b><span>Three matches and nothing different in a week. A quiet week is not proof.</span></li>
   </ol>
 </div>
 
 <script>
-/* Lucide line icons, 1.75 stroke. */
+/* Lucide line icons, 1.75 stroke (the apps use lucide-react / lucide-react-native). */
 const I = {
   home: '<path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/><path d="M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
   users: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>',
@@ -686,40 +602,24 @@ const I = {
   grip: '<circle cx="9" cy="12" r="1"/><circle cx="9" cy="5" r="1"/><circle cx="9" cy="19" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="15" cy="5" r="1"/><circle cx="15" cy="19" r="1"/>',
   star: '<path d="M11.525 2.295a.53.53 0 0 1 .95 0l2.31 4.679a2.123 2.123 0 0 0 1.595 1.16l5.166.756a.53.53 0 0 1 .294.904l-3.736 3.638a2.123 2.123 0 0 0-.611 1.878l.882 5.14a.53.53 0 0 1-.771.56l-4.618-2.428a2.122 2.122 0 0 0-1.973 0L6.396 21.01a.53.53 0 0 1-.77-.56l.881-5.139a2.122 2.122 0 0 0-.611-1.879L2.16 9.795a.53.53 0 0 1 .294-.906l5.165-.755a2.122 2.122 0 0 0 1.597-1.16z"/>',
   dash: '<rect width="7" height="9" x="3" y="3" rx="1"/><rect width="7" height="5" x="14" y="3" rx="1"/><rect width="7" height="9" x="14" y="12" rx="1"/><rect width="7" height="5" x="3" y="16" rx="1"/>',
-  copy: '<rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>',
   shield: '<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/>',
   sparkles: '<path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"/>',
   layers: '<path d="m12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z"/><path d="m22 17.65-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65"/><path d="m22 12.65-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65"/>',
   zap: '<path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z"/>',
   bulb: '<path d="M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5"/><path d="M9 18h6"/><path d="M10 22h4"/>',
+  bulbOff: '<path d="M16.8 11.2c.8-.9 1.2-2 1.2-3.2a6 6 0 0 0-9.8-4.6"/><path d="m2 2 20 20"/><path d="M6.3 6.3a4.67 4.67 0 0 0 1.2 5.2c.7.7 1.3 1.5 1.5 2.5"/><path d="M9 18h6"/><path d="M10 22h4"/>',
   blinds: '<path d="M3 3h18"/><path d="M20 7H8"/><path d="M20 11H8"/><path d="M10 19h10"/><path d="M8 15h12"/><path d="M4 3v14"/><circle cx="4" cy="19" r="2"/>',
   thermo: '<path d="M14 4v10.54a4 4 0 1 1-4 0V4a2 2 0 0 1 4 0Z"/>',
   drop: '<path d="M12 22a7 7 0 0 0 7-7c0-2-1-3.9-3-5.5s-3.5-4-4-6.5c-.5 2.5-2 4.9-4 6.5C6 11.1 5 13 5 15a7 7 0 0 0 7 7z"/>',
   plug: '<path d="M12 22v-5"/><path d="M9 8V2"/><path d="M15 8V2"/><path d="M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z"/>',
-  charger: '<path d="M6.3 20.3a2.4 2.4 0 0 0 3.4 0L12 18l-6-6-2.3 2.3a2.4 2.4 0 0 0 0 3.4Z"/><path d="m2 22 3-3"/><path d="M7.5 13.5 10 11"/><path d="M10.5 16.5 13 14"/><path d="m18 3-4 4h6l-4 4"/>',
   battery: '<rect x="2" y="7" width="16" height="10" rx="2"/><path d="M22 11v2"/><path d="M6 11v2M10 11v2"/>',
   wifi: '<path d="M12 20h.01"/><path d="M2 8.82a15 15 0 0 1 20 0"/><path d="M5 12.86a10 10 0 0 1 14 0"/><path d="M8.5 16.43a5 5 0 0 1 7 0"/>',
   sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/>',
-  moon: '<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>',
-  wind: '<path d="M12.8 19.6A2 2 0 1 0 14 16H2"/><path d="M17.5 8a2.5 2.5 0 1 1 2 4H2"/><path d="M9.8 4.4A2 2 0 1 1 11 8H2"/>',
-  flame: '<path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z"/>',
-  snow: '<path d="M2 12h20"/><path d="M12 2v20"/><path d="m20 16-4-4 4-4"/><path d="m4 8 4 4-4 4"/><path d="m16 4-4 4-4-4"/><path d="m8 20 4-4 4 4"/>',
-  power: '<path d="M12 2v10"/><path d="M18.4 6.6a9 9 0 1 1-12.77.04"/>',
   lock: '<rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>',
-  gate: '<path d="M4 3 2 5v15c0 .6.4 1 1 1h2c.6 0 1-.4 1-1V5Z"/><path d="M6 8h4"/><path d="M6 18h4"/><path d="m12 3-2 2v15c0 .6.4 1 1 1h2c.6 0 1-.4 1-1V5Z"/><path d="M14 8h4"/><path d="M14 18h4"/><path d="m20 3-2 2v15c0 .6.4 1 1 1h2c.6 0 1-.4 1-1V5Z"/>',
-  garage: '<path d="M22 8.35V20a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8.35A2 2 0 0 1 3.26 6.5l8-3.2a2 2 0 0 1 1.48 0l8 3.2A2 2 0 0 1 22 8.35Z"/><path d="M6 18h12"/><path d="M6 14h12"/><rect width="12" height="12" x="6" y="10"/>',
-  door: '<path d="M18 20V6a2 2 0 0 0-2-2H8a2 2 0 0 0-2 2v14"/><path d="M2 20h20"/><path d="M14 12v.01"/>',
-  sofa: '<path d="M20 9V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v3"/><path d="M2 16a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-5a2 2 0 0 0-4 0v1.5a.5.5 0 0 1-.5.5h-11a.5.5 0 0 1-.5-.5V11a2 2 0 0 0-4 0z"/><path d="M4 18v2"/><path d="M20 18v2"/><path d="M12 4v9"/>',
-  kitchen: '<path d="M17 21a1 1 0 0 0 1-1v-5.35c0-.457.316-.844.727-1.041a4 4 0 0 0-2.134-7.589 5 5 0 0 0-9.186 0 4 4 0 0 0-2.134 7.588c.411.198.727.585.727 1.041V20a1 1 0 0 0 1 1Z"/><path d="M6 17h12"/>',
-  bed: '<path d="M2 4v16"/><path d="M2 8h18a2 2 0 0 1 2 2v10"/><path d="M2 17h20"/><path d="M6 8v9"/>',
-  bath: '<path d="M10 4 8 6"/><path d="M17 19v2"/><path d="M2 12h20"/><path d="M7 19v2"/><path d="M9 5 7.621 3.621A2.121 2.121 0 0 0 4 5v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5"/>',
-  office: '<path d="M16 20V4a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/><rect width="20" height="14" x="2" y="6" rx="2"/>',
-  laundry: '<path d="M3 6h3"/><path d="M17 6h.01"/><rect width="18" height="20" x="3" y="2" rx="2"/><circle cx="12" cy="13" r="5"/><path d="M12 18a2.5 2.5 0 0 0 0-5 2.5 2.5 0 0 1 0-5"/>',
-  stairs: '<path d="M3 20h5v-5h5v-5h5V5h3"/>',
-  tree: '<path d="M10 10v.2A3 3 0 0 1 8.9 16H5a3 3 0 0 1-1-5.8V10a3 3 0 0 1 6 0Z"/><path d="M7 16v6"/><path d="M13 19v3"/><path d="M12 19h8.3a1 1 0 0 0 .7-1.7L18 14h.3a1 1 0 0 0 .7-1.7L16 9h.2a1 1 0 0 0 .8-1.7L13 3l-1.4 1.5"/>',
-  fan: '<path d="M10.827 16.379a6.082 6.082 0 0 1-8.618-7.002l5.412 1.45a6.082 6.082 0 0 1 7.002-8.618l-1.45 5.412a6.082 6.082 0 0 1 8.618 7.002l-5.412-1.45a6.082 6.082 0 0 1-7.002 8.618l1.45-5.412Z"/><path d="M12 12v.01"/>',
+  doorOpen: '<path d="M13 4h3a2 2 0 0 1 2 2v14"/><path d="M2 20h3"/><path d="M13 20h9"/><path d="M10 12v.01"/><path d="M13 4.562v16.157a1 1 0 0 1-1.242.97L5 20V5.562a2 2 0 0 1 1.515-1.94l4-1A2 2 0 0 1 13 4.561Z"/>',
+  activity: '<path d="M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2"/>',
+  gauge: '<path d="m12 14 4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/>',
   car: '<path d="M19 17h2c.6 0 1-.4 1-1v-3c0-.9-.7-1.7-1.5-1.9C18.7 10.6 16 10 16 10s-1.3-1.4-2.2-2.3c-.5-.4-1.1-.7-1.8-.7H5c-.6 0-1.1.4-1.4.9l-1.4 2.9A3.7 3.7 0 0 0 2 12v4c0 .6.4 1 1 1h2"/><circle cx="7" cy="17" r="2"/><path d="M9 17h6"/><circle cx="17" cy="17" r="2"/>',
-  utensils: '<path d="M3 2v7c0 1.1.9 2 2 2h4a2 2 0 0 0 2-2V2"/><path d="M7 2v20"/><path d="M21 15V2a5 5 0 0 0-5 5v6c0 1.1.9 2 2 2h3Zm0 0v7"/>',
   cloud: '<path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/>',
   swap: '<path d="m16 3 4 4-4 4"/><path d="M20 7H4"/><path d="m8 21-4-4 4-4"/><path d="M4 17h16"/>',
   list: '<path d="M3 12h.01"/><path d="M3 18h.01"/><path d="M3 6h.01"/><path d="M8 12h13"/><path d="M8 18h13"/><path d="M8 6h13"/>',
@@ -728,7 +628,7 @@ const I = {
   undo: '<path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11"/>',
 };
 const icon = (n, s = 20) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${I[n]}</svg>`;
-const stopIcon = (s = 12) => `<svg width="${s}" height="${s}" viewBox="0 0 12 12" aria-hidden="true"><rect x="1" y="1" width="10" height="10" rx="2" fill="currentColor"/></svg>`;
+const stopIcon = (s = 10) => `<svg width="${s}" height="${s}" viewBox="0 0 12 12" aria-hidden="true"><rect x="1.5" y="1.5" width="9" height="9" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>`;
 // Home Assistant's own mark (Simple Icons, CC0; packages/brand's connection mark), in its own blue: on the move's pages only.
 const HA_D = 'M22.939 10.627 13.061.749a1.505 1.505 0 0 0-2.121 0l-9.879 9.878C.478 11.21 0 12.363 0 13.187v9c0 .826.675 1.5 1.5 1.5h9.227l-4.063-4.062a2.034 2.034 0 0 1-.664.113c-1.13 0-2.05-.92-2.05-2.05s.92-2.05 2.05-2.05 2.05.92 2.05 2.05c0 .233-.041.456-.113.665l3.163 3.163V9.928a2.05 2.05 0 0 1-1.15-1.84c0-1.13.92-2.05 2.05-2.05s2.05.92 2.05 2.05a2.05 2.05 0 0 1-1.15 1.84v8.127l3.146-3.146A2.051 2.051 0 0 1 18 12.239c1.13 0 2.05.92 2.05 2.05s-.92 2.05-2.05 2.05c-.25 0-.488-.047-.709-.13L12.9 20.602v3.088h9.6c.825 0 1.5-.675 1.5-1.5v-9c0-.825-.477-1.977-1.061-2.561z';
 const haMark = (s = 14) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" aria-hidden="true"><path fill="#18BCF2" d="${HA_D}"/></svg>`;
@@ -745,23 +645,28 @@ const OWNER = () => state.who === 'owner';
 const ADMIN = () => state.who !== 'member';
 
 /* ----- The words, English and Dutch side by side ([en, nl]); {name} fills in. -----
-   Dutch follows docs/decisions/i18n.md: informal “je”, Home is “Thuis”, as the Home mocks already say. Home Assistant is
-   named only on the move's own pages (Bring in, Let Home sort it out, What Home decided, Take over). */
+   Dutch follows docs/decisions/i18n.md: informal “je”, Home is “Thuis”, as the Home mocks already say. Words Home's
+   Rooms, room pages and Energy tab already have are taken as the catalog has them (homeBox.ts, homeQuickAccess.ts,
+   homeModes.ts). Home Assistant is named only on the move's own pages (Let Home sort it out, What Home decided,
+   Take over). */
 const HOME = 'Linden Lane';
 const W = {
   // Frame
   'nav.home': ['Home', 'Thuis'], 'nav.people': ['People', 'Mensen'], 'nav.settings': ['Settings', 'Instellingen'],
   'role.owner': ['Owner', 'Eigenaar'], 'role.admin': ['Admin', 'Beheerder'], 'role.member': ['Member', 'Lid'],
   'places': ['Places', 'Plekken'], 'back': ['Back', 'Terug'],
-  // Dashboard top line
+  // A dashboard's top: its name with its menu, Rooms and devices, Edit, the pages as tabs
   'd.roomsDevices': ['Rooms and devices', 'Ruimtes en apparaten'], 'd.edit': ['Edit', 'Bewerken'],
-  'd.menuLabel': ['Dashboard menu', 'Dashboardmenu'], 'd.pagesLabel': ['Pages', 'Pagina’s'],
-  // Greeting, chips, people
-  'g.afternoon': ['Good afternoon', 'Goedemiddag'],
-  'g.when': ['Sat 12 December · {temp} outside · wind {wind}', 'za 12 december · {temp} buiten · wind {wind}'],
-  'g.mode': ['Home', 'Thuis'], 'g.modeLabel': ['Mode: {mode}. Change the mode', 'Modus: {mode}. Modus wijzigen'],
-  'c.grid': ['from the grid', 'van het net'], 'c.lights': ['{n} lights', '{n} lampen'], 'c.light1': ['1 light', '1 lamp'],
-  'c.allOff': ['All off', 'Alles uit'], 'c.allOffLabel': ['All off. {n} lights on', 'Alles uit. {n} lampen aan'],
+  'd.menuLabel': ['{name}, dashboard menu', '{name}, dashboardmenu'], 'd.more': ['More', 'Meer'],
+  'd.pagesLabel': ['Pages', 'Pagina’s'], 'd.lightsOnLabel': ['{n} lights on', '{n} lampen aan'],
+  // The greeting section: one quiet line under the title
+  'g.date': ['Saturday 12 December', 'zaterdag 12 december'], 'g.outside': ['{temp} outside', '{temp} buiten'],
+  'g.wind': ['Wind {wind}', 'Wind {wind}'], 'g.mode': ['Mode: {mode}', 'Modus: {mode}'], 'g.modeHome': ['Home', 'Thuis'],
+  'g.modeLabel': ['Mode: {mode}. Change the mode', 'Modus: {mode}. Modus wijzigen'],
+  // Figures (the chips section) as a band of tiles; All off as a button
+  'c.lightsOn': ['Lights on', 'Lampen aan'], 'c.lightsSub': ['of {of} · {count} rooms', 'van {of} · {count} ruimtes'],
+  'c.lightsSub1': ['of {of} · 1 room', 'van {of} · 1 ruimte'],
+  'c.allOff': ['All off', 'Alles uit'], 'c.allOffLabel': ['All lights off. {n} lights on', 'Alle lampen uit. {n} lampen aan'],
   // All off: what it asks first, and what a light that stays on says
   'lo.title': ['Switch off {n} lights?', '{n} lampen uitzetten?'],
   // Before the app knows how many are on in the whole home: the page's own lights are only some of them
@@ -769,52 +674,51 @@ const W = {
   'lo.home': ['Every light in the home that’s on now goes off.', 'Elke lamp in huis die nu aan is, gaat uit.'],
   'lo.yes': ['Switch off', 'Uitzetten'], 'lo.no': ['Cancel', 'Annuleren'],
   'lo.failed1': ['1 light didn’t switch off: {names}.', '1 lamp ging niet uit: {names}.'],
-  'p.home': ['Home', 'Thuis'], 'p.away': ['Away', 'Weg'],
-  // Sections on the start page (their titles are the person's own; these are the mock's)
-  's.people': ['People', 'Mensen'],
-  // Room tiles and rows 'r.lightsOnLabel': ['{n} lights on', '{n} lampen aan'],
-  'r.ofLights': ['{on} of {all} lights', '{on} van {all} lampen'],
+  // People
+  'p.home': ['Home', 'Thuis'], 'p.away': ['Away', 'Weg'], 'p.count': ['{n} of {all} home', '{n} van {all} thuis'],
+  // Rooms: the count after a heading, a room card's facts (Home's room words), a room page's line
+  'f.rooms': ['{n} rooms', '{n} ruimtes'], 'f.on': ['{on} of {of} on', '{on} van {of} aan'], 'f.off': ['Lights off', 'Lampen uit'],
+  'f.blindsPct': ['Blinds {p} closed', 'Zonwering {p} dicht'], 'f.blindsOpen': ['Blinds open', 'Zonwering open'],
+  'f.blindsClosed': ['Blinds closed', 'Zonwering dicht'], 'f.someone': ['Someone here', 'Iemand aanwezig'],
+  'f.closedName': ['{name} closed', '{name} dicht'], 'f.openName': ['{name} open', '{name} open'],
+  'r.lightsOn': ['{on} of {of} lights on', '{on} van {of} lampen aan'],
   // Values' readings (the home's own words for states)
   'v.locked': ['Locked', 'Op slot'], 'v.open': ['Open', 'Open'], 'v.closed': ['Closed', 'Dicht'],
-  'v.notConnected': ['Not connected', 'Niet aangesloten'], 'v.normal': ['Normal', 'Normaal'],
+  'v.normal': ['Normal', 'Normaal'],
   'v.lightOn': ['1 light on', '1 lamp aan'], 'v.on': ['On', 'Aan'], 'v.off': ['Off', 'Uit'],
-  'v.onPct': ['On · {p}', 'Aan · {p}'], 'v.closedPct': ['{p} closed', '{p} dicht'],
-  // Room page
-  'rm.readings': ['Readings', 'Metingen'], 'rm.temperature': ['Temperature', 'Temperatuur'], 'rm.humidity': ['Humidity', 'Vocht'],
-  'rm.floor': ['Floor', 'Vloer'], 'rm.quick': ['Lights and scenes', 'Lampen en scènes'], 'rm.all': ['All lights', 'Alle lampen'],
-  'rm.allSub': ['{on} of {all} on · {p}', '{on} van {all} aan · {p}'], 'rm.lights': ['Lights', 'Lampen'],
-  'rm.blinds': ['Blinds', 'Zonwering'], 'rm.climate': ['Climate', 'Klimaat'], 'rm.inside': ['Inside', 'Binnen'],
-  'rm.climMeta': ['Floor {floor} · humidity {hum}', 'Vloer {floor} · vocht {hum}'],
+  'v.onPct': ['On · {p}', 'Aan · {p}'], 'v.closedPct': ['{p} closed', '{p} dicht'], 'v.openPct': ['{p} open', '{p} open'],
+  // A room's page
+  'rm.temperature': ['Temperature', 'Temperatuur'], 'rm.humidity': ['Humidity', 'Luchtvochtigheid'], 'rm.floor': ['Floor', 'Vloer'],
+  'rm.all': ['All lights', 'Alle lampen'], 'rm.lightsSub': ['{on} of {of} on', '{on} van {of} aan'],
+  'rm.someOpen': ['{open} of {of} open', '{open} van {of} open'],
+  'rm.climSub': ['Floor {floor} · humidity {hum}', 'Vloer {floor} · vocht {hum}'],
   'rm.setLower': ['Lower the set point', 'Lager zetten'], 'rm.setHigher': ['Raise the set point', 'Hoger zetten'],
-  'rm.heating': ['Heating', 'Verwarmen'], 'rm.cooling': ['Cooling', 'Koelen'], 'rm.climOff': ['Off', 'Uit'],
-  'rm.valve': ['Floor heating valve {p} open', 'Klep vloerverwarming {p} open'],
+  'rm.mode': ['Mode', 'Stand'], 'rm.heating': ['Heating', 'Verwarmen'], 'rm.cooling': ['Cooling', 'Koelen'], 'rm.climOff': ['Off', 'Uit'],
   'rm.sceneNotSet': ['{scene} is partly set: Home didn’t set {devices}.', '{scene} staat deels klaar: Thuis heeft {devices} niet ingesteld.'],
   'rm.up': ['Up', 'Omhoog'], 'rm.stop': ['Stop', 'Stop'], 'rm.down': ['Down', 'Omlaag'],
-  // All lights
-  'al.title': ['Lights', 'Lampen'], 'al.sub': ['{on} of {all} lights on', '{on} van {all} lampen aan'],
-  'al.allOff': ['All lights off', 'Alle lampen uit'], 'al.onNow': ['On now · {n}', 'Aan · {n}'],
-  // Energy
-  'e.title': ['Energy', 'Energie'], 'e.sub': ['Using {kw} now', 'Nu {kw} in gebruik'],
-  'e.sun': ['Sun', 'Zon'], 'e.grid': ['Grid', 'Net'], 'e.battery': ['Battery', 'Accu'], 'e.house': ['Using now', 'Nu in gebruik'],
-  'e.today': ['Today {kwh}', 'Vandaag {kwh}'], 'e.fromGrid': ['From the grid · today {kwh}', 'Van het net · vandaag {kwh}'],
-  'e.charging': ['Charging · {kw}', 'Laadt · {kw}'], 'e.day': ['Today', 'Vandaag'],
-  'e.use': ['Used', 'Verbruikt'], 'e.sunPart': ['From the sun', 'Van de zon'], 'e.later': ['Later today', 'Later vandaag'],
-  'e.keep': ['Keeps at least {p} for the evening', 'Houdt minstens {p} over voor de avond'],
-  'e.full': ['Full around 15:40', 'Vol rond 15:40'], 'e.measured': ['Measured by plugs', 'Gemeten door stekkers'],
+  // The lights that are on (the all_lights section)
+  'al.sub': ['{on} of {of} lights on', '{on} van {of} lampen aan'], 'al.allOff': ['All lights off', 'Alle lampen uit'],
+  // Energy, as Home's Energy tab says it
+  'e.sun': ['Sun', 'Zon'], 'e.grid': ['Grid', 'Net'], 'e.battery': ['Battery', 'Accu'], 'e.using': ['Using now', 'Verbruik nu'],
+  'e.today': ['Today {kwh}', 'Vandaag {kwh}'], 'e.gridFrom': ['From the grid · today {kwh}', 'Van het net · vandaag {kwh}'],
+  'e.charging': ['Charging · {kw}', 'Laadt · {kw}'], 'e.chartTitle': ['Today', 'Vandaag'],
+  'e.legendUsing': ['Using', 'Verbruik'], 'e.legendSun': ['Sun', 'Zon'], 'e.now': ['now', 'nu'],
+  'e.batteryDay': ['Battery today', 'Accu vandaag'], 'e.batteryLowest': ['Lowest {p} at {when}', 'Laagste {p} om {when}'],
+  'e.measured': ['Measured by plugs', 'Gemeten door stekkers'], 'e.measuredSub': ['{n} meters and plugs', '{n} meters en stekkers'],
   // Charger
-  'ch.title': ['Charger', 'Laadpaal'], 'ch.sub': ['Driveway · not connected', 'Oprit · niet aangesloten'],
-  'ch.noCar': ['No car connected', 'Geen auto aangesloten'], 'ch.max': ['max 11 kW', 'max 11 kW'],
-  'ch.last': ['Last charge', 'Laatste keer'], 'ch.month': ['This month', 'Deze maand'], 'ch.current': ['Current', 'Stroom'],
-  'ch.thursday': ['Thursday', 'donderdag'], 'ch.charging': ['Charging', 'Laden'], 'ch.chargingSub': ['Connect a car first', 'Sluit eerst een auto aan'],
-  'ch.currentSub': ['From 6 to 32 A', 'Van 6 tot 32 A'], 'ch.controls': ['Charging', 'Laden'], 'ch.sessions': ['Last charges', 'Laatste laadbeurten'],
-  'ch.tuesday': ['Tuesday', 'dinsdag'], 'ch.sunday': ['Last Sunday', 'afgelopen zondag'],
+  'ch.now': ['Now', 'Nu'], 'ch.noCar': ['No car connected', 'Geen auto aangesloten'], 'ch.max': ['max 11 kW', 'max 11 kW'],
+  'ch.last': ['Last charge', 'Laatste lading'], 'ch.month': ['This month', 'Deze maand'], 'ch.monthSub': ['{n} charges', '{n} keer geladen'],
+  'ch.current': ['Current', 'Stroom'], 'ch.currentSub': ['From 6 to 32 A', 'Van 6 tot 32 A'],
+  'ch.title': ['Car charger', 'Laadpaal'], 'ch.sub': ['Driveway · not connected', 'Oprit · niet aangesloten'],
+  'ch.charging': ['Charging', 'Laden'], 'ch.chargingSub': ['Connect a car first', 'Sluit eerst een auto aan'],
+  'ch.sessions': ['Last charges', 'Laatste laadbeurten'],
+  'ch.thursday': ['Thursday', 'donderdag'], 'ch.tuesday': ['Tuesday', 'dinsdag'], 'ch.sunday': ['Last Sunday', 'afgelopen zondag'],
   // Manage dashboards
   'm.title': ['Dashboards', 'Dashboards'], 'm.sub': ['Each person picks the one Home opens on.', 'Iedereen kiest zelf waar Thuis mee opent.'],
-  'm.new': ['New dashboard', 'Nieuw dashboard'], 'm.bringIn': ['Bring one in', 'Eentje binnenhalen'],
+  'm.new': ['New dashboard', 'Nieuw dashboard'],
   'm.yourStart': ['Your start', 'Jouw start'], 'm.makeStart': ['Make it my start', 'Maak het mijn start'],
   'm.shared': ['Shared', 'Gedeeld'], 'm.personal': ['Only you', 'Alleen jij'],
-  'm.byPerson': ['by {who}', 'door {who}'], 'm.byBringIn': ['brought in by {who}', 'binnengehaald door {who}'],
-  'm.byAi': ['made by Home’s AI', 'gemaakt door de AI van Thuis'],
+  'm.byPerson': ['by {who}', 'door {who}'],
   'm.pages': ['{n} pages', '{n} pagina’s'], 'm.startFor': ['Opens first for {who}', 'Opent als eerste voor {who}'],
   'm.you': ['you', 'jou'], 'm.and': ['{a} and {b}', '{a} en {b}'],
   'm.open': ['Open', 'Openen'], 'm.rename': ['Rename', 'Naam wijzigen'], 'm.edit': ['Edit', 'Bewerken'],
@@ -822,31 +726,10 @@ const W = {
   'm.moreLabel': ['More for {name}', 'Meer voor {name}'],
   'm.memberNote': ['Shared dashboards are changed by the owner and admins. Your own you change yourself.', 'Gedeelde dashboards wijzigen de eigenaar en beheerders. Je eigen dashboards wijzig je zelf.'],
   'm.none': ['Home opens on Rooms when you pick no start.', 'Kies je geen start, dan opent Thuis op Ruimtes.'],
-  // Bring in (a move page)
-  'mv.kicker': ['Migrate from Home Assistant', 'Overzetten van Home Assistant'],
-  'b.title': ['Bring in a dashboard', 'Een dashboard binnenhalen'],
-  'b.lead': ['Home copies one of your dashboards from Home Assistant. Home Assistant stays as it is.', 'Thuis kopieert een van je dashboards uit Home Assistant. Home Assistant blijft zoals het is.'],
-  'b.which': ['Which one', 'Welke'], 'b.views': ['{v} pages · {c} cards', '{v} pagina’s · {c} kaarten'],
-  'b.custom': ['{n} custom cards', '{n} eigen kaarten'], 'b.default': ['the default dashboard', 'het standaarddashboard'],
-  'b.already': ['Brought in on {day}', 'Binnengehaald op {day}'],
-  'b.name': ['Name', 'Naam'], 'b.whoSees': ['Who sees it', 'Wie het ziet'], 'b.everyone': ['Everyone', 'Iedereen'], 'b.onlyMe': ['Only me', 'Alleen ik'],
-  'b.go': ['Bring it in', 'Binnenhalen'], 'b.cancel': ['Cancel', 'Annuleren'],
-  'b.note': ['Cards Home can’t copy are listed afterwards.', 'Kaarten die Thuis niet kan kopiëren zie je daarna.'],
-  'b.doneTitle': ['{name} is in Home', '{name} staat in Thuis'],
-  'b.doneText': ['{pages} pages, {copied} of {cards} cards copied. It opens like any dashboard; nothing in Home Assistant changed.', '{pages} pagina’s, {copied} van {cards} kaarten gekopieerd. Het opent als elk dashboard; in Home Assistant is niets veranderd.'],
-  'b.open': ['Open it', 'Openen'], 'b.notCopied': ['Not copied · {n}', 'Niet gekopieerd · {n}'],
-  'b.notCopiedSub': ['What stays behind, and why', 'Wat achterblijft, en waarom'],
-  'b.why.custom_card': ['A card made by someone else for Home Assistant. Home doesn’t know what it shows.', 'Een kaart die iemand anders voor Home Assistant maakte. Thuis weet niet wat die laat zien.'],
-  'b.why.no_home_value': ['Home has no value for this device yet.', 'Thuis heeft nog geen waarde voor dit apparaat.'],
-  'b.why.unsupported_card': ['Home has no section like this card.', 'Thuis heeft geen onderdeel zoals deze kaart.'],
-  'b.why.camera': ['Home doesn’t show cameras yet.', 'Thuis laat nog geen camera’s zien.'],
-  'b.aiTitle': ['Let Home’s AI copy the rest', 'Laat de AI van Thuis de rest kopiëren'],
-  'b.aiText': ['It reads what these cards show and finds Home’s values for them. You see each suggestion before it changes the dashboard.', 'Die leest wat deze kaarten laten zien en zoekt de waarden van Thuis erbij. Je ziet elk voorstel voordat het dashboard verandert.'],
-  'b.aiGo': ['Let Home sort it out', 'Laat Thuis het uitzoeken'],
   // Edit mode
   'ed.editing': ['Editing {name}', '{name} bewerken'], 'ed.shared': ['Everyone sees the changes when you’re done.', 'Iedereen ziet de wijzigingen als je klaar bent.'],
   'ed.cancel': ['Cancel', 'Annuleren'], 'ed.done': ['Done', 'Klaar'],
-  'ed.pages': ['Pages', 'Pagina’s'], 'ed.addPage': ['Page', 'Pagina'], 'ed.inBar': ['bar', 'balk'],
+  'ed.pages': ['Pages', 'Pagina’s'], 'ed.addPage': ['Page', 'Pagina'], 'ed.tab': ['Tab', 'Tab'],
   'ed.sections': ['Sections on {page}', 'Onderdelen op {page}'], 'ed.noTitle': ['No title', 'Geen titel'],
   'ed.up': ['Move up', 'Omhoog'], 'ed.down': ['Move down', 'Omlaag'], 'ed.remove': ['Remove', 'Weghalen'],
   'ed.removeItem': ['Remove {name}', '{name} weghalen'], 'ed.drag': ['Drag to move', 'Sleep om te verplaatsen'],
@@ -859,14 +742,14 @@ const W = {
   'ed.allOff': ['All off', 'Alles uit'], 'ed.offItem': ['All off · {place}', 'Alles uit · {place}'],
   'ed.offHome': ['Whole home', 'Het hele huis'], 'ed.offFloor': ['The whole floor', 'De hele verdieping'],
   // Section kinds (Edit's Add a section)
-  'k.greeting': ['Greeting', 'Begroeting'], 'k.greeting.s': ['Hello, the date, outside and the mode', 'Hallo, de datum, buiten en de modus'],
-  'k.chips': ['Chips', 'Knopjes'], 'k.chips.s': ['A few figures in a row', 'Een paar getallen op een rij'],
+  'k.greeting': ['Date and weather', 'Datum en weer'], 'k.greeting.s': ['The date, outside, wind and the mode, under the title', 'De datum, buiten, wind en de modus, onder de titel'],
+  'k.chips': ['Figures', 'Getallen'], 'k.chips.s': ['A few figures in a band, and All off', 'Een paar getallen op een rij, en Alles uit'],
   'k.people': ['People', 'Mensen'], 'k.people.s': ['Who’s home', 'Wie er thuis is'],
-  'k.rooms': ['Rooms', 'Ruimtes'], 'k.rooms.s': ['Tiles with temperature and lights', 'Tegels met temperatuur en lampen'],
+  'k.rooms': ['Rooms', 'Ruimtes'], 'k.rooms.s': ['Room cards with what’s on', 'Ruimtes met wat er aan is'],
   'k.pages': ['Pages', 'Pagina’s'], 'k.pages.s': ['Rows that open other pages', 'Rijen die andere pagina’s openen'],
   'k.readings': ['Readings', 'Metingen'], 'k.readings.s': ['Figures with today’s line', 'Getallen met de lijn van vandaag'],
   'k.lights': ['Lights', 'Lampen'], 'k.lights.s': ['Switches and dimmers', 'Schakelaars en dimmers'],
-  'k.all_lights': ['All lights on', 'Alle lampen aan'], 'k.all_lights.s': ['Every light on now, all off', 'Elke lamp die aan is, alles uit'],
+  'k.all_lights': ['Lights on now', 'Lampen die aan zijn'], 'k.all_lights.s': ['Every light on now, and all off', 'Elke lamp die aan is, en alles uit'],
   'k.scenes': ['Scenes', 'Scènes'], 'k.scenes.s': ['Buttons for scenes', 'Knoppen voor scènes'],
   'k.blinds': ['Blinds', 'Zonwering'], 'k.blinds.s': ['Up, stop, down', 'Omhoog, stop, omlaag'],
   'k.climate': ['Climate', 'Klimaat'], 'k.climate.s': ['Temperature and set point', 'Temperatuur en gewenste temperatuur'],
@@ -874,21 +757,21 @@ const W = {
   'k.energy': ['Energy', 'Energie'], 'k.energy.s': ['Sun, grid, battery, use', 'Zon, net, accu, verbruik'],
   'k.charger': ['Charger', 'Laadpaal'], 'k.charger.s': ['The car charger', 'De laadpaal'],
   'k.note': ['Note', 'Notitie'], 'k.note.s': ['A few words', 'Een paar woorden'],
-  // The AI move
+  // The move (its pages: ../home-migrate/)
+  'mv.kicker': ['Migrate from Home Assistant', 'Overzetten van Home Assistant'],
   'mv.s1': ['Home Assistant', 'Home Assistant'], 'mv.s2': ['Bring in', 'Binnenhalen'], 'mv.s3': ['Sort it out', 'Uitzoeken'],
   'mv.s4': ['Rooms and devices', 'Ruimtes en apparaten'], 'mv.s5': ['Shadow or Take over', 'Meekijken of Overnemen'],
   'mv.stepOf': ['Step {n} of 5 · {name}', 'Stap {n} van 5 · {name}'],
+  // The AI move
   'ai.title': ['Let Home sort it out', 'Laat Thuis het uitzoeken'],
-  'ai.lead': ['Home’s AI reads your Home Assistant setup, answers what Home asked you, copies the rest of your dashboards and rewrites your automations. Nothing changes in Home until you accept.', 'De AI van Thuis leest hoe je Home Assistant is ingericht, beantwoordt wat Thuis je vroeg, kopieert de rest van je dashboards en schrijft je automatiseringen om. In Thuis verandert niets tot jij het accepteert.'],
+  'ai.lead': ['Home’s AI reads your Home Assistant setup, answers what Home asked you and rewrites your automations. Nothing changes in Home until you accept.', 'De AI van Thuis leest hoe je Home Assistant is ingericht, beantwoordt wat Thuis je vroeg en schrijft je automatiseringen om. In Thuis verandert niets tot jij het accepteert.'],
   'ai.what': ['What it does', 'Wat het doet'], 'ai.whatSub': ['Pick at least one', 'Kies er minstens één'],
   'ai.answers': ['Answer Home’s questions', 'De vragen van Thuis beantwoorden'], 'ai.answersSub': ['{n} open: which room, which kind of device', '{n} open: welke ruimte, wat voor apparaat'],
-  'ai.dashboards': ['Copy your dashboards', 'Je dashboards kopiëren'], 'ai.dashboardsSub': ['{n} dashboards, {c} cards Home couldn’t copy', '{n} dashboards, {c} kaarten die Thuis niet kon kopiëren'],
   'ai.automations': ['Rewrite your automations', 'Je automatiseringen omschrijven'], 'ai.automationsSub': ['{n} that Home Assistant still runs', '{n} die Home Assistant nog uitvoert'],
   'ai.sent': ['What goes to your AI', 'Wat naar je AI gaat'], 'ai.sentSub': ['A copy, read once for this run', 'Een kopie, één keer gelezen voor deze ronde'],
   'ai.yes': ['Sent', 'Gaat mee'], 'ai.no': ['Never sent', 'Gaat nooit mee'],
   'ai.yes1': ['Names of rooms, devices and entities', 'Namen van ruimtes, apparaten en entiteiten'],
   'ai.yes2': ['Automations and scenes, as Home Assistant has them', 'Automatiseringen en scènes, zoals Home Assistant ze heeft'],
-  'ai.yes3': ['How your dashboards are laid out', 'Hoe je dashboards zijn ingedeeld'],
   'ai.no1': ['Passwords and tokens', 'Wachtwoorden en tokens'], 'ai.no2': ['Network addresses and where your home is', 'Netwerkadressen en waar je huis staat'],
   'ai.no3': ['Who is where, and phones', 'Wie waar is, en telefoons'], 'ai.no4': ['History and readings', 'Geschiedenis en metingen'],
   'ai.who': ['Your AI is Claude, signed in by {who}. While it works, Home reaches only Claude, nothing else on the internet.', 'Je AI is Claude, aangemeld door {who}. Zolang die werkt, bereikt Thuis alleen Claude, verder niets op internet.'],
@@ -899,10 +782,10 @@ const W = {
   'ai.offGo': ['Open Settings', 'Instellingen openen'],
   'ai.workTitle': ['Home is sorting it out', 'Thuis zoekt het uit'],
   'ai.workLead': ['Started at 10:24 by {who}. You can leave this page; Home tells you when it’s done.', 'Om 10:24 gestart door {who}. Je kunt deze pagina verlaten; Thuis laat het weten als het klaar is.'],
-  'ai.st.reading': ['Reading your setup', 'Je inrichting lezen'], 'ai.st.readingDone': ['312 values, 41 automations, 3 dashboards', '312 waarden, 41 automatiseringen, 3 dashboards'],
+  'ai.st.reading': ['Reading your setup', 'Je inrichting lezen'], 'ai.st.readingDone': ['312 values, 41 automations', '312 waarden, 41 automatiseringen'],
   'ai.st.rooms': ['Rooms and devices', 'Ruimtes en apparaten'], 'ai.st.roomsDone': ['12 answers', '12 antwoorden'],
-  'ai.st.dashboards': ['Dashboards', 'Dashboards'], 'ai.st.dashboardsNow': ['Copying 2 of 3', '2 van 3 kopiëren'],
-  'ai.st.automations': ['Automations', 'Automatiseringen'], 'ai.st.checking': ['Checking', 'Controleren'],
+  'ai.st.automations': ['Automations', 'Automatiseringen'], 'ai.st.automationsNow': ['Rewriting 9 of 16', '9 van 16 omschrijven'],
+  'ai.st.checking': ['Checking', 'Controleren'],
   'ai.st.checkingSub': ['Home checks every answer against what it read', 'Thuis controleert elk antwoord met wat het las'],
   'ai.cancel': ['Cancel', 'Annuleren'],
   'ai.readyTitle': ['What Home decided', 'Wat Thuis besloot'],
@@ -913,17 +796,15 @@ const W = {
   'ai.stays': ['Stay in Home Assistant', 'Blijven in Home Assistant'], 'ai.staysSub': ['Nothing to accept', 'Niets te accepteren'],
   'ai.acceptAll': ['Accept all safe ones ({n})', 'Alle veilige accepteren ({n})'], 'ai.declineAll': ['Decline the rest', 'De rest afwijzen'],
   'ai.again': ['Try again', 'Opnieuw proberen'],
-  'ai.g.answers': ['Rooms & devices', 'Ruimtes & apparaten'], 'ai.g.dashboards': ['Dashboards', 'Dashboards'],
+  'ai.g.answers': ['Rooms & devices', 'Ruimtes & apparaten'],
   'ai.g.rules': ['Automations', 'Automatiseringen'], 'ai.g.stays': ['Stays in Home Assistant', 'Blijft in Home Assistant'],
   'ai.g.answersSub': ['Answers to Home’s questions', 'Antwoorden op de vragen van Thuis'],
-  'ai.g.dashboardsSub': ['Cards Bring in couldn’t copy', 'Kaarten die Binnenhalen niet kon kopiëren'],
   'ai.g.rulesSub': ['Saved off; they take over only after their check', 'Uit bewaard; ze nemen pas over na hun controle'],
   'ai.g.staysSub': ['Home can’t do these yet', 'Dit kan Thuis nog niet'],
   'ai.high': ['Sure', 'Zeker'], 'ai.medium': ['Fairly sure', 'Vrij zeker'], 'ai.low': ['Not sure', 'Niet zeker'],
   'ai.safety': ['Safety', 'Veiligheid'], 'ai.accept': ['Accept', 'Accepteren'], 'ai.decline': ['Decline', 'Afwijzen'],
   'ai.accepted': ['Accepted', 'Geaccepteerd'], 'ai.declined': ['Declined', 'Afgewezen'],
   'ai.ownerOnly': ['Only the owner accepts this', 'Alleen de eigenaar accepteert dit'],
-  'ai.openIt': ['Open it', 'Openen'],
   'ai.safetyNow': ['Home counts this as a safety item now. Accept it on its own.', 'Thuis ziet dit nu als een veiligheidszaak. Accepteer het apart.'],
   'ai.safetyNowOwner': ['Home counts this as a safety item now, so the owner accepts it.', 'Thuis ziet dit nu als een veiligheidszaak, dus de eigenaar accepteert het.'],
   'ai.safetyNowDone': ['1 suggestion is a safety item now. Accept it on its own.', '1 voorstel is nu een veiligheidszaak. Accepteer het apart.'],
@@ -935,7 +816,7 @@ const W = {
   'ai.next': ['Continue to rooms and devices', 'Verder naar ruimtes en apparaten'],
   'ai.footNote': ['Accepted rules are saved off. You switch each on in Take over.', 'Geaccepteerde regels worden uit bewaard. Je zet ze één voor één aan bij Overnemen.'],
   'ev.entity': ['entity', 'entiteit'], 'ev.area': ['area', 'gebied'], 'ev.device': ['device', 'apparaat'], 'ev.automation': ['automation', 'automatisering'],
-  'ev.card': ['card', 'kaart'], 'ev.value': ['Home', 'Thuis'], 'ev.room': ['room', 'ruimte'], 'ev.scene': ['scene', 'scène'], 'ev.dashboard': ['dashboard', 'dashboard'],
+  'ev.value': ['Home', 'Thuis'], 'ev.room': ['room', 'ruimte'], 'ev.scene': ['scene', 'scène'],
   // A rule that can't be changed here
   'ru.back': ['Automations', 'Automatiseringen'], 'ru.on': ['On', 'Aan'],
   'ru.locked': ['Can’t be changed here', 'Kan hier niet worden gewijzigd'],
@@ -985,218 +866,296 @@ const deg = (x) => `${num(x)} °C`;
 const pc = (n) => `${n} %`;
 
 const WHO = {
-  owner: { name: 'Mara Okafor', first: 'Mara', ini: 'MO', tone: '#d9c3a9', cls: '', role: 'role.owner' },
-  admin: { name: 'Ines Rahman', first: 'Ines', ini: 'IR', tone: '#dcc0cc', cls: 't3', role: 'role.admin' },
-  member: { name: 'Teo Lindqvist', first: 'Teo', ini: 'TL', tone: '#c3cad9', cls: 't4', role: 'role.member' },
+  owner: { name: 'Mara Okafor', first: 'Mara', ini: 'MO', tone: 'var(--tone-1)', cls: '', role: 'role.owner' },
+  admin: { name: 'Ines Rahman', first: 'Ines', ini: 'IR', tone: 'var(--tone-3)', cls: 't3', role: 'role.admin' },
+  member: { name: 'Teo Lindqvist', first: 'Teo', ini: 'TL', tone: 'var(--tone-4)', cls: 't4', role: 'role.member' },
 };
 
-/* ----- The made-up home (the Home mocks' Linden Lane): 13 rooms, 52 lights, 7 on now. ----- */
+/* ----- The made-up home (the Home mocks' Linden Lane): 52 lights, 7 on now in 5 rooms. -----
+   A room's facts are Rooms' own (lights, blinds, humidity, someone here, what stands out), up to five. */
 const ROOMS = {
-  living: { en: 'Living room', nl: 'Woonkamer', ic: 'sofa', t: 21.4, h: 44, l: [2, 8] },
-  kitchen: { en: 'Kitchen', nl: 'Keuken', ic: 'kitchen', t: 21.8, h: 49, l: [2, 6] },
-  hall: { en: 'Hall', nl: 'Hal', ic: 'door', t: 19.6, h: 47, l: [1, 3] },
-  office: { en: 'Office', nl: 'Kantoor', ic: 'office', t: 20.9, h: 41, l: [1, 4] },
-  utility: { en: 'Utility room', nl: 'Bijkeuken', ic: 'laundry', t: 18.7, h: 55, l: [0, 2] },
-  bedroom: { en: 'Main bedroom', nl: 'Slaapkamer', ic: 'bed', t: 18.2, h: 50, l: [0, 5] },
-  bath: { en: 'Bathroom', nl: 'Badkamer', ic: 'bath', t: 22.6, h: 68, l: [0, 3] },
-  bed2: { en: 'Bedroom 2', nl: 'Slaapkamer 2', ic: 'bed', t: 19.0, h: 48, l: [0, 3] },
-  bed3: { en: 'Bedroom 3', nl: 'Slaapkamer 3', ic: 'bed', t: 18.8, h: 49, l: [0, 3] },
+  living: { en: 'Living room', nl: 'Woonkamer', t: 21.4, l: [2, 8], f: [['blinds', 30], ['hum', 44]] },
+  kitchen: { en: 'Kitchen', nl: 'Keuken', t: 21.8, l: [2, 6], f: [['blinds', 0], ['hum', 49], ['someone']] },
+  hall: { en: 'Hall', nl: 'Hal', t: 19.6, l: [1, 3], f: [['hum', 47], ['closed', 'Front door', 'Voordeur']] },
+  office: { en: 'Office', nl: 'Kantoor', t: 20.9, l: [1, 4], f: [['blinds', 60], ['hum', 41]] },
+  utility: { en: 'Utility room', nl: 'Bijkeuken', t: 18.7, l: [0, 2], f: [['hum', 55], ['power', 'Heat pump', 'Warmtepomp', 820]] },
+  bedroom: { en: 'Main bedroom', nl: 'Slaapkamer', t: 18.2, l: [0, 5], f: [['blinds', 100], ['hum', 50]] },
+  bath: { en: 'Bathroom', nl: 'Badkamer', t: 22.6, l: [0, 3], f: [['hum', 68], ['open', 'Window', 'Raam']] },
+  bed2: { en: 'Bedroom 2', nl: 'Slaapkamer 2', t: 19.0, l: [0, 3], f: [['blinds', 40], ['hum', 48]] },
+  bed3: { en: 'Bedroom 3', nl: 'Slaapkamer 3', t: 18.8, l: [0, 3], f: [['blinds', 40], ['hum', 49]] },
+  garden: { en: 'Garden', nl: 'Tuin', t: 4.2, l: [0, 3], f: [['hum', 89]] },
+  driveway: { en: 'Driveway', nl: 'Oprit', t: null, l: [0, 2], f: [['open', 'Gate', 'Hek']] },
+  barn: { en: 'Barn', nl: 'Schuur', t: 7.8, l: [1, 2], f: [] },
 };
 const RN = (id) => D(ROOMS[id].en, ROOMS[id].nl);
-// The dashboard's pages that are in its bar, with their accents.
-const BAR = [
-  { key: 'home', title: ['Home', 'Thuis'], ic: 'home', acc: 'blue' },
-  { key: 'lights', title: ['Lights', 'Lampen'], ic: 'bulb', acc: 'amber', n: 7 },
-  { key: 'energy', title: ['Energy', 'Energie'], ic: 'zap', acc: 'green' },
-  { key: 'charger', title: ['Charger', 'Laadpaal'], ic: 'charger', acc: 'cyan' },
+// The dashboard “Family” and its pages that are tabs (`bar`). Each page keeps its icon and accent stored; none is drawn.
+const TABS = [
+  { key: 'home', title: ['Home', 'Thuis'] },
+  { key: 'lights', title: ['Lights', 'Lampen'], n: 7 },
+  { key: 'energy', title: ['Energy', 'Energie'] },
+  { key: 'charger', title: ['Charger', 'Laadpaal'] },
 ];
+const DASH = () => D('Family', 'Gezin');
 const pageOf = (s) => ({ start: 'home', 'all-off': 'home', 'all-off-any': 'home', 'all-off-failed': 'home', lights: 'lights', energy: 'energy', charger: 'charger', room: 'kitchen', 'scene-partly': 'kitchen' })[s];
-const ACC = { home: 'blue', lights: 'amber', energy: 'green', charger: 'cyan', kitchen: 'amber' };
 
 /* ----- Small drawings ----- */
 // A pseudo-random but fixed day: n points, a base, a swing.
 const series = (n, base, amp, seed) => Array.from({ length: n }, (_, i) => base + amp * Math.sin(i / 3.1 + seed) + amp * 0.45 * Math.sin(i / 1.3 + seed * 2));
-// Today's line, drawn up to now (14:32 is 60 % of the day), a dot where it ends.
+// Today's line, drawn up to now (14:32 is 60 % of the day), a dotted rest of the day.
 function spark(vals, color, frac = 0.6) {
-  const w = 240, h = 40, min = Math.min(...vals), max = Math.max(...vals), r = max - min || 1;
-  const pts = vals.map((v, i) => [(i / (vals.length - 1)) * w * frac, h - 4 - ((v - min) / r) * (h - 12)]);
+  const w = 240, h = 32, min = Math.min(...vals), max = Math.max(...vals), r = max - min || 1;
+  const pts = vals.map((v, i) => [(i / (vals.length - 1)) * w * frac, h - 3 - ((v - min) / r) * (h - 8)]);
   const d = `M${pts.map((p) => `${p[0].toFixed(1)} ${p[1].toFixed(1)}`).join(' L')}`;
   const last = pts[pts.length - 1];
-  return `<svg class="spark" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" aria-hidden="true"><path d="${d} L${last[0].toFixed(1)} ${h} L0 ${h} Z" fill="${color}" opacity=".13"/><path d="${d}" fill="none" stroke="${color}" stroke-width="2" vector-effect="non-scaling-stroke" stroke-linejoin="round" stroke-linecap="round"/><line x1="${last[0]}" y1="${h}" x2="${w}" y2="${h}" stroke="var(--line2)" stroke-dasharray="2 3" vector-effect="non-scaling-stroke"/></svg>`;
+  return `<svg class="spark" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" aria-hidden="true"><path d="${d} L${last[0].toFixed(1)} ${h} L0 ${h} Z" fill="${color}" opacity=".1"/><path d="${d}" fill="none" stroke="${color}" stroke-width="1.75" vector-effect="non-scaling-stroke" stroke-linejoin="round" stroke-linecap="round"/><line x1="${last[0]}" y1="${h}" x2="${w}" y2="${h}" stroke="var(--line2)" stroke-dasharray="2 3" vector-effect="non-scaling-stroke"/></svg>`;
 }
-const toggle = (on, label, lit = false, dis = false) => `<button class="toggle${lit ? ' lit' : ''}" role="switch" aria-checked="${on}" aria-label="${label}"${dis ? ' disabled' : ''}></button>`;
-const dim = (p, label, on = true) => `<div class="dim${on ? '' : ' off'}" role="slider" tabindex="0" aria-label="${label}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${p}"><i style="width:${p}%"></i><b style="left:${p}%"></b></div>`;
-const aic = (ic, acc, cls = '') => `<span class="aic ${cls} acc-${acc}" aria-hidden="true">${icon(ic, cls.includes('lg') ? 24 : cls.includes('sm') ? 17 : 19)}${cls.includes('lg') && acc === 'amber' ? '<i class="dot"></i>' : ''}</span>`;
-const sl = (words, right = '') => `<h2 class="sl">${words}${right ? `<span class="r">${right}</span>` : ''}</h2>`;
+const toggle = (on, label, lit = false, dis = false) => `<button class="toggle${lit ? ' lit' : ''}" role="switch" aria-checked="${on}" aria-label="${label}"${dis ? ' aria-disabled="true"' : ''}></button>`;
+const slider = (p, label, lit = true) => `<div class="slot"><div class="slider${lit ? ' lit' : ''}" role="slider" tabindex="0" aria-label="${label}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${p}"><div class="track"><i style="width:${p}%"></i></div><b class="knob" style="left:${p}%"></b></div></div>`;
+// A card's head, as a room page's cards have it: the kind's icon (lit while a light is on), the title, a line, an end.
+const head = (ic, title, sub = '', end = '', lit = false) => `<div class="ch"><span class="ic${lit ? ' lit' : ''}" aria-hidden="true">${icon(ic, 18)}</span><div><h3>${title}</h3>${sub ? `<small>${sub}</small>` : ''}</div>${end ? `<div class="r">${end}</div>` : ''}</div>`;
+// A heading, as Rooms' floors: the title, a muted count, an action at its end.
+const hd = (title, count = '', end = '') => `<div class="hd${title ? '' : ' bare'}">${title ? `<h2>${title}</h2>` : ''}${count ? `<span>${count}</span>` : ''}${end ? `<span class="end">${end}</span>` : ''}</div>`;
+// A row with a value and its control: the name (and a line), the value, a slider, a switch or ▲ ■ ▼.
+const devRow = ({ name, line = '', value = '', valueSub = '', off = false, slot = '', ctl = '' }) => `<div class="lr dev"><span class="nm"><b>${name}</b>${line ? `<small>${line}</small>` : ''}</span>${value ? `<span class="val${off ? ' off' : ''}">${value}${valueSub ? `<small>${valueSub}</small>` : ''}</span>` : ''}${slot}${ctl}</div>`;
 
 /* ----- Shell: the Home box's frame ----- */
 const hmark = () => `<span class="hmark" aria-hidden="true">${icon('home', 13)}<i class="dot"></i></span>`;
 function homeSide() {
   const w = WHO[state.who];
-  const cur = ['rule', 'takeover', 'anyway'].includes(state.screen) || state.screen.startsWith('move') || state.screen.startsWith('bringin') ? 'home' : 'home';
-  const a = (id, ic, key) => `<a href="#" ${cur === id ? 'aria-current="page"' : ''}>${icon(ic)}<span>${t(key)}</span></a>`;
+  const a = (id, ic, key) => `<a href="#" ${id === 'home' ? 'aria-current="page"' : ''}>${icon(ic)}<span>${t(key)}</span></a>`;
   return `<aside class="side" aria-label="Home box"><button class="switcher" aria-haspopup="menu">${hmark()}<span>${HOME}</span><span class="chev">${icon('down', 15)}</span></button>
     <nav class="nav" aria-label="Home box">${a('home', 'home', 'nav.home')}${a('people', 'users', 'nav.people')}${a('settings', 'gear', 'nav.settings')}</nav>
     <div class="me"><i class="${w.cls}" aria-hidden="true">${w.ini}</i><span class="tx"><b>${w.name}</b><small>${t(w.role)}</small></span></div></aside>`;
 }
 const DASH_SCREENS = ['start', 'all-off', 'all-off-any', 'all-off-failed', 'room', 'scene-partly', 'lights', 'energy', 'charger'];
+const TAB_SCREENS = ['start', 'all-off', 'all-off-any', 'all-off-failed', 'lights', 'energy', 'charger'];
+// The phone app's nav row: on a tab page Edit and ⋯ (Rooms and devices is in ⋯); on any other page Back.
 function navrow() {
   const s = state.screen;
-  const dname = D('Family', 'Gezin');
-  if (s === 'start') return `<div class="navrow"><button class="dname" aria-haspopup="menu">${dname}${icon('down', 16)}</button><button class="r sq" aria-label="${t('d.edit')}">${icon('pencil', 20)}</button><button class="sq" aria-label="${t('d.menuLabel')}">${icon('more', 22)}</button></div>`;
-  const backTo = DASH_SCREENS.includes(s) ? D('Home', 'Thuis')
-    : s === 'dashboards' ? D('Home', 'Thuis')
-    : s.startsWith('edit') ? null
-    : s === 'rule' ? t('ru.back')
-    : s === 'bringin' || s === 'bringin-done' ? t('m.title')
-    : t('nav.home');
-  if (backTo === null) return '';
-  return `<div class="navrow"><a href="#">${icon('back', 22)}${backTo}</a>${DASH_SCREENS.includes(s) ? `<button class="r sq" aria-label="${t('d.menuLabel')}">${icon('more', 22)}</button>` : ''}</div>`;
+  const more = `<button class="sq" aria-label="${t('d.more')}">${icon('more', 22)}</button>`;
+  if (TAB_SCREENS.includes(s)) return `<div class="navrow"><span class="r"></span>${ADMIN() ? `<button class="sq" aria-label="${t('d.edit')}">${icon('pencil', 20)}</button>` : ''}${more}</div>`;
+  if (s.startsWith('edit')) return '';
+  const backTo = DASH_SCREENS.includes(s) || s === 'dashboards' ? D('Home', 'Thuis') : s === 'rule' ? t('ru.back') : t('nav.home');
+  return `<div class="navrow"><a href="#">${icon('back', 22)}${backTo}</a>${DASH_SCREENS.includes(s) ? `<span class="r"></span>${more}` : ''}</div>`;
 }
-function shell(content, extra = '') {
+function shell(content) {
   const os = `<div class="os"><b>9:41</b><span>${icon('wifi', 16)}${icon('battery', 18)}</span></div>`;
   const top = state.width === 'phone'
     ? `<div class="phonebar"><button aria-haspopup="dialog">${icon('menu')}${t('places')}</button></div>`
     : N() ? `${os}${navrow()}` : '';
-  return `<div class="shell">${homeSide()}<div class="work">${top}<main class="main" id="main" tabindex="-1">${content}</main>${extra}</div></div>`;
-}
-// The phone's floating bar of the dashboard's bar pages.
-function fbar() {
-  if (!P() || !DASH_SCREENS.includes(state.screen)) return '';
-  const cur = pageOf(state.screen);
-  return `<nav class="fbar" aria-label="${t('d.pagesLabel')}">${BAR.map((b) => `<a href="#" class="acc-${b.acc}" ${b.key === cur ? 'aria-current="page"' : ''}>${icon(b.ic, 20)}<span>${D(...b.title)}</span>${b.n ? `<span class="n" aria-label="${t('r.lightsOnLabel', { n: litN(b) })}">${litN(b)}</span>` : ''}</a>`).join('')}</nav>`;
-}
-// The web's top line over a dashboard: which dashboard, its bar pages, Rooms and devices, Edit.
-function dtop() {
-  if (N()) return '';
-  const cur = pageOf(state.screen);
-  const tabs = P() ? '' : `<nav class="dtabs" aria-label="${t('d.pagesLabel')}">${BAR.map((b) => `<a href="#" class="acc-${b.acc}" ${b.key === cur ? 'aria-current="page"' : ''}>${icon(b.ic, 16)}${D(...b.title)}${b.n ? `<span class="n">${litN(b)}</span>` : ''}</a>`).join('')}</nav>`;
-  const canEdit = ADMIN();
-  return `<div class="dtop"><button class="dswitch" aria-haspopup="menu">${icon('dash', 16)}${D('Family', 'Gezin')}${icon('down', 15)}</button>${tabs}
-    ${P() ? `<span style="margin-left:auto"></span>` : ''}<button class="btn sm${P() ? ' icon' : ''}" aria-label="${t('d.roomsDevices')}">${icon('layers', 16)}${P() ? '' : t('d.roomsDevices')}</button>${canEdit ? `<button class="btn sm icon" aria-label="${t('d.edit')}">${icon('pencil', 16)}</button>` : ''}</div>`;
-}
-// A dashboard page's own header: back to the first page, its title, its line and its icon in its accent.
-function dhead(title, line, ic, acc) {
-  return `<button class="dback">${icon('back', 16)}${D('Home', 'Thuis')}</button><div class="dhead"><div><h1>${title}</h1><p>${line}</p></div>${aic(ic, acc, 'lg')}</div>`;
+  return `<div class="shell">${homeSide()}<div class="work">${top}<main class="main" id="main" tabindex="-1">${content}</main></div></div>`;
 }
 
-/* ----- 1 The start page ----- */
-// After All off only the barn light stayed on: the rooms' badges go and Lights counts 1.
+/* ----- A dashboard's top, as Home's top is drawn -----
+   A tab page: the dashboard's name (its menu: the other dashboards, Manage dashboards) as the title; Rooms and devices
+   and Edit at its end (in the phone app: the nav row's Edit and ⋯); the greeting section's line under it; the tabs.
+   Any other page: Back to the first page, the page's title, its line (a room's floor and lights on). */
+function dashTop(line = '') {
+  const cur = pageOf(state.screen);
+  const acts = N() ? '' : `<div class="acts"><button class="btn sm${P() ? ' icon' : ''}" aria-label="${t('d.roomsDevices')}">${icon('layers', 16)}${P() ? '' : t('d.roomsDevices')}</button>${ADMIN() ? `<button class="btn sm icon" aria-label="${t('d.edit')}">${icon('pencil', 16)}</button>` : ''}</div>`;
+  const tabs = `<nav class="tabs" aria-label="${t('d.pagesLabel')}">${TABS.map((b) => `<a href="#" class="tab" ${b.key === cur ? 'aria-current="page"' : ''}>${D(...b.title)}${b.n ? `<span class="n" aria-label="${t('d.lightsOnLabel', { n: litN() })}">${litN()}</span>` : ''}</a>`).join('')}</nav>`;
+  return `<div class="ptop"><h1><button class="dname" aria-haspopup="menu" aria-label="${t('d.menuLabel', { name: DASH() })}">${DASH()}${icon('down', P() ? 20 : 24)}</button></h1>${acts}</div>${line}${tabs}`;
+}
+function pageTop(title, line) {
+  return `<button class="back">${icon('back', 16)}${D('Home', 'Thuis')}</button><div class="ptop"><h1 class="small">${title}</h1></div><p class="sub">${line}</p>`;
+}
+// A page's sections: cards that follow each other flow in two balanced columns at desktop width; all else full width.
+function body(sections) {
+  let out = '';
+  let run = [];
+  const flush = () => { if (run.length) out += run.length > 1 && !P() ? `<div class="cols">${run.join('')}</div>` : run.join(''); run = []; };
+  for (const s of sections) { if (s.card) run.push(s.html); else { flush(); out += s.html; } }
+  flush();
+  return `<div class="dbody">${out}</div>`;
+}
+const full = (html) => ({ card: false, html });
+const card = (html) => ({ card: true, html });
+
+/* ----- Sections, one drawing per kind ----- */
+// After All off only the barn light stayed on: the rooms' lights go off and Lights on counts 1.
 const OFF_NOW = () => state.screen === 'all-off-failed';
-const litN = (b) => (OFF_NOW() && b.n ? 1 : b.n);
-function roomTile(id) {
-  const r = ROOMS[id];
-  const on = OFF_NOW() ? 0 : r.l[0];
-  return `<a href="#" class="rtile${on ? ' lit' : ''}" data-go="${id === 'kitchen' ? 'room' : ''}" aria-label="${RN(id)}, ${deg(r.t)}, ${pc(r.h)}${on ? `, ${t('r.lightsOnLabel', { n: on })}` : ''}">
-    ${aic(r.ic, on ? 'amber' : 'neutral', on ? 'sm' : 'sm off')}${on ? `<span class="badge">${icon('bulb', 13)}${on}</span>` : ''}
-    <b>${RN(id)}</b><span class="t">${num(r.t)}<small>°C</small><em>· ${pc(r.h)}</em></span></a>`;
+const litN = () => (OFF_NOW() ? 1 : 7);
+// greeting: a quiet line under the title: the date, outside, wind and the mode, which opens the mode menu.
+function greeting() {
+  const mode = t('g.modeHome');
+  return `<p class="sub"><span>${t('g.date')}</span><span>${t('g.outside', { temp: deg(4.2) })}</span><span>${t('g.wind', { wind: '4 m/s' })}</span><button class="modeq" aria-haspopup="menu" aria-label="${t('g.modeLabel', { mode })}">${t('g.mode', { mode })}${icon('down', 15)}</button></p>`;
 }
-function start(after = '') {
+// chips: a band of tiles, one figure each; an All off chip is an outline button at the end of the band's heading line.
+function chips(after = '') {
   const failed = after === 'failed';
-  const lit = failed ? t('c.light1') : t('c.lights', { n: 7 });
-  const off = `<button class="dchip off" aria-label="${after === 'any' ? t('c.allOff') : t('c.allOffLabel', { n: failed ? 1 : 7 })}" aria-haspopup="dialog">${icon('power', 16)}${t('c.allOff')}</button>`;
-  const p = (who, where) => { const w = WHO[who]; return `<div class="person${where === 'away' ? ' away' : ''}"><span class="av" style="background:${w.tone}" aria-hidden="true">${w.ini}<i class="${where}"></i></span><span><b>${w.first}</b><small>${t(`p.${where}`)}</small></span></div>`; };
-  const prow = (ic, name, s, go = '', cls = '') => `<a href="#" class="prow" data-go="${go}">${aic(ic, 'neutral', 'sm off')}<b>${name}</b><span class="s ${cls}">${s}</span>${icon('right', 16)}</a>`;
-  const sw = (ic, name, s, cls, ctl) => `<div class="swi">${aic(ic, cls || 'neutral', `sm${cls ? '' : ' off'}`)}<span class="tx"><b>${name}</b><small class="${cls}">${s}</small></span>${ctl}</div>`;
-  return `<div class="dash acc-blue">${dtop()}
-    <div class="greet"><div><h1>${t('g.afternoon')}</h1><p class="when">${t('g.when', { temp: deg(4.2), wind: '4 m/s' })}</p></div>
-      <button class="mode" aria-label="${t('g.modeLabel', { mode: t('g.mode') })}">${icon('home', 16)}${t('g.mode')}</button></div>
-    <div class="chips"><a href="#" class="dchip grid" data-go="energy">${icon('zap', 16)}${num(1.7)} kW <small>${t('c.grid')}</small></a><a href="#" class="dchip lit" data-go="lights">${icon('bulb', 16)}${lit}</a>${off}</div>
-    <div class="people" aria-label="${t('s.people')}">${p('owner', 'home')}${p('admin', 'away')}${p('member', 'home')}</div>
-    ${sl(D('Downstairs', 'Beneden'))}<div class="rtiles">${['living', 'kitchen', 'hall', 'office', 'utility'].map(roomTile).join('')}</div>
-    ${sl(D('Upstairs', 'Boven'))}<div class="rtiles">${['bedroom', 'bath', 'bed2', 'bed3'].map(roomTile).join('')}</div>
-    ${sl(D('Outside and more', 'Buiten en meer'))}<div class="card rows">
-      ${prow('tree', D('Garden', 'Tuin'), deg(4.2))}${prow('garage', D('Barn', 'Schuur'), t('v.lightOn'), '', 'lit')}${prow('charger', D('Charger', 'Laadpaal'), t('v.notConnected'), 'charger')}${prow('zap', D('Energy', 'Energie'), `${num(1.9)} kW`, 'energy')}${prow('fan', D('Ventilation', 'Ventilatie'), t('v.normal'))}</div>
-    ${sl(D('Doors and gates', 'Deuren en hekken'))}<div class="swg">
-      ${sw('lock', D('Front door', 'Voordeur'), t('v.locked'), 'ok', '')}
-      ${sw('gate', D('Driveway gate', 'Hek oprit'), t('v.open'), 'warn', toggle(true, D('Driveway gate', 'Hek oprit')))}
-      ${sw('garage', D('Garage door', 'Garagedeur'), t('v.closed'), '', toggle(false, D('Garage door', 'Garagedeur')))}
-      ${sw('door', D('Barn door', 'Schuurdeur'), t('v.closed'), '', '')}</div>
-  </div>${failed ? `<div class="toast" role="status">${icon('alert', 18)}<span>${t('lo.failed1', { names: D('Barn light', 'Schuurlamp') })}</span></div>` : ''}${after === 'ask' ? allOffAsk(true) : after === 'any' ? allOffAsk(false) : ''}`;
+  const tile = (label, v, unit, s, go = '') => `<${go ? `a href="#" data-go="${go}"` : 'div'} class="tile"><span class="label">${label}</span><div class="v">${v}${unit ? `<small>${unit}</small>` : ''}</div><span class="s">${s}</span></${go ? 'a' : 'div'}>`;
+  const off = `<button class="btn sm" aria-haspopup="dialog" aria-label="${t('c.allOffLabel', { n: failed ? 1 : 7 })}">${icon('bulbOff', 16)}${t('c.allOff')}</button>${failed ? `<span class="offline warn" role="status">${t('lo.failed1', { names: D('Barn light', 'Schuurlamp') })}</span>` : ''}`;
+  return full(`${hd('', '', off)}<div class="tiles" style="--n:3">
+    ${tile(t('c.lightsOn'), litN(), '', failed ? t('c.lightsSub1', { of: 52 }) : t('c.lightsSub', { of: 52, count: 5 }), 'lights')}
+    ${tile(D('From the grid', 'Van het net'), num(1.7), 'kW', D('Energy meter · Hall', 'Energiemeter · Hal'), 'energy')}
+    ${tile(D('Battery', 'Accu'), '64', '%', D('Victron GX · Utility room', 'Victron GX · Bijkeuken'))}</div>`);
 }
-// All off asks first, with the count of the whole home: it may reach every light in the home. Until the app knows that
-// count it asks without a number, never with the page's own lights.
-function allOffAsk(counted) {
-  return `<div class="scrim" role="presentation"><div class="dlg" role="dialog" aria-modal="true" aria-labelledby="dlg-h"><h2 id="dlg-h">${counted ? t('lo.title', { n: 7 }) : t('lo.titleAny')}</h2><p>${t('lo.home')}</p><div class="dacts"><button class="btn lg">${t('lo.no')}</button><button class="btn lg pri">${icon('power', 16)}${t('lo.yes')}</button></div></div></div>`;
+// people: compact rows, home or away, for each person who shares their presence.
+function people() {
+  const row = (who, where, first) => { const w = WHO[who]; return `<div class="lr pr${first ? ' first' : ''}"><span class="av" style="background:${w.tone}" aria-hidden="true">${w.ini}</span><span class="tx"><b>${w.first}</b></span><span class="pst${where === 'away' ? ' away' : ''}">${st(where === 'home' ? 'ok' : 'off')}${t(`p.${where}`)}</span></div>`; };
+  return card(`<section class="card">${head('users', D('People', 'Mensen'), t('p.count', { n: 2, all: 3 }))}${row('owner', 'home')}${row('admin', 'away')}${row('member', 'home')}</section>`);
 }
-
-/* ----- 2 A room's page (the Kitchen) ----- */
-function lightCard(name, sub, on, p, dimmable = true, room = '') {
-  const label = `${name}${room ? `, ${room}` : ''}`;
-  const state2 = on ? (dimmable ? t('v.onPct', { p: pc(p) }) : t('v.on')) : t('v.off');
-  return `<div class="lcard${on ? ' lit' : ''}"><div class="lhead">${aic(sub === 'strip' ? 'list' : 'bulb', 'neutral', `sm${on ? '' : ' off'}`)}<span class="tx"><b>${name}</b><small>${room ? `${room} · ` : ''}${state2}</small></span>${toggle(on, label, true)}</div>${dimmable ? dim(on ? p : 0, label, on) : ''}</div>`;
+// A room's facts, as Rooms draws them; a light that is on only in the chart orange.
+function facts(id) {
+  const r = ROOMS[id];
+  const on = OFF_NOW() && id !== 'barn' ? 0 : r.l[0];
+  const f = (ic, words, cls = '') => `<span class="fact ${cls}">${icon(ic, 15)}${words}</span>`;
+  const out = [on ? f('bulb', t('f.on', { on, of: r.l[1] }), 'on') : f('bulb', t('f.off'))];
+  for (const [k, a, b, c] of r.f) {
+    if (k === 'blinds') out.push(f('blinds', a === 0 ? t('f.blindsOpen') : a === 100 ? t('f.blindsClosed') : t('f.blindsPct', { p: pc(a) })));
+    if (k === 'hum') out.push(f('drop', pc(a)));
+    if (k === 'someone') out.push(f('activity', t('f.someone')));
+    if (k === 'closed') out.push(f('doorOpen', t('f.closedName', { name: D(a, b) })));
+    if (k === 'open') out.push(f('doorOpen', t('f.openName', { name: D(a, b) }), 'em'));
+    if (k === 'power') out.push(f('plug', `${D(a, b)} ${c} W`));
+  }
+  return `<span class="facts">${out.slice(0, 5).join('')}</span>`;
 }
-// After Evening, which Bring in made from Home Assistant: Home left out the driveway gate (a scene never opens a door,
-// gate, lock or valve), so the button doesn't light and a note says what wasn't set.
-function room(after = '') {
-  const partly = after === 'scene-partly';
-  const tile = (key, v, unit, color, vals) => `<div class="read"><span class="label">${t(key)}</span><div class="v">${v}<small>${unit}</small></div><div class="sp">${spark(vals, color)}</div></div>`;
-  const blind = (name, s) => `<div class="bl">${aic('blinds', 'neutral', 'sm off')}<span class="tx"><b>${name}</b><small>${s}</small></span><div class="udb" role="group" aria-label="${name}"><button aria-label="${t('rm.up')}">${icon('up', 16)}</button><button aria-label="${t('rm.stop')}">${stopIcon(11)}</button><button aria-label="${t('rm.down')}">${icon('down', 16)}</button></div></div>`;
-  return `<div class="dash acc-amber">${dtop()}${dhead(RN('kitchen'), `${D('Ground floor', 'Begane grond')} · ${t('r.ofLights', { on: 2, all: 6 })}`, 'kitchen', 'amber')}
-    ${sl(t('rm.readings'))}<div class="reads">${tile('rm.temperature', num(21.8), '°C', 'var(--chart2)', series(30, 21.6, 0.3, 1))}${tile('rm.humidity', '49', '%', 'var(--chart1)', series(30, 49, 2, 2.2))}${tile('rm.floor', num(24.6), '°C', 'var(--chart3)', series(30, 24.4, 0.4, 0.4))}</div>
-    ${sl(t('rm.quick'))}<div class="allrow lit"><div class="lhead">${aic('bulb', 'amber', 'sm')}<span class="tx"><b>${t('rm.all')}</b><small>${t('rm.allSub', { on: 2, all: 6, p: pc(90) })}</small></span>${toggle(true, t('rm.all'), true)}</div>${dim(90, t('rm.all'))}</div>
-    <div class="scenes"><button class="scene">${icon('kitchen', 18)}${D('Cooking', 'Koken')}</button><button class="scene">${icon('utensils', 18)}${D('Dinner', 'Diner')}</button><button class="scene">${icon('moon', 18)}${D('Evening', 'Avond')}</button></div>
-    ${sl(t('rm.lights'), t('r.ofLights', { on: 2, all: 6 }))}<div class="lgrid">
-      ${lightCard(D('Ceiling', 'Plafond'), '', true, 80)}${lightCard(D('Kitchen island', 'Kookeiland'), '', true, 100)}
-      ${lightCard(D('Under the cupboards', 'Onder de kastjes'), 'strip', false, 0)}${lightCard(D('Dining table', 'Eettafel'), '', false, 0)}
-      ${lightCard(D('Pantry', 'Voorraadkast'), '', false, 0, false)}${lightCard(D('Cooker hood light', 'Afzuigkaplamp'), '', false, 0, false)}</div>
-    ${sl(t('rm.blinds'))}${blind(D('Window over the sink', 'Raam boven het aanrecht'), t('v.open'))}${blind(D('Garden door', 'Tuindeur'), t('v.closedPct', { p: pc(20) }))}
-    ${sl(t('rm.climate'))}<div class="clim"><div class="top"><div><span class="label">${t('rm.inside')}</span><div class="big">${num(21.8)}<small>°C</small></div><div class="meta">${t('rm.climMeta', { floor: deg(24.6), hum: pc(49) })}</div></div>
-      <div class="setp" role="group" aria-label="${D('Kitchen thermostat', 'Thermostaat keuken')}"><button aria-label="${t('rm.setLower')}">${icon('minus', 18)}</button><span>${deg(21.5)}</span><button aria-label="${t('rm.setHigher')}">${icon('plus', 18)}</button></div></div>
-      <div class="cmodes" role="group" aria-label="${t('rm.climate')}"><button aria-pressed="true">${icon('flame', 16)}${t('rm.heating')}</button><button aria-pressed="false">${icon('snow', 16)}${t('rm.cooling')}</button><button aria-pressed="false">${icon('power', 16)}${t('rm.climOff')}</button></div>
-      <div class="foot">${icon('drop', 15)}${t('rm.valve', { p: pc(35) })}</div></div>
-  </div>${partly ? `<div class="toast" role="status">${icon('alert', 18)}<span>${t('rm.sceneNotSet', { scene: D('Evening', 'Avond'), devices: D('the driveway gate', 'hek oprit') })}</span></div>` : ''}`;
+// rooms: Rooms' cards under a heading with the count; style `rows` draws them as rows that open the room.
+function rooms(title, ids, style = 'tiles') {
+  const cardOf = (id) => `<a href="#" class="card room" data-go="${id === 'kitchen' ? 'room' : ''}"><div class="top"><h3>${RN(id)}</h3><span class="temp">${ROOMS[id].t === null ? '' : deg(ROOMS[id].t)}</span></div>${facts(id)}</a>`;
+  const rowOf = (id, i) => `<a href="#" class="lr${i === 0 ? ' first' : ''}"><span class="tx"><b>${RN(id)}</b>${facts(id)}</span>${ROOMS[id].t === null ? '' : `<span class="val">${deg(ROOMS[id].t)}</span>`}${icon('right', 16)}</a>`;
+  return full(`${hd(title, t('f.rooms', { n: ids.length }))}${style === 'rows' ? `<div class="card">${ids.map(rowOf).join('')}</div>` : `<div class="rooms">${ids.map(cardOf).join('')}</div>`}`);
 }
-
-/* ----- 3 All lights, Energy, the Charger ----- */
+// pages: rows that open other pages of this dashboard, each with one reading; a light count in the chart orange.
+function pages() {
+  const row = (name, v, lit = false) => `<a href="#" class="lr"><span class="tx"><b>${name}</b></span><span class="val">${lit ? `<span class="on">${icon('bulb', 15)}${v}</span>` : v}</span>${icon('right', 16)}</a>`;
+  return card(`<section class="card">${head('list', D('More', 'Meer'))}${row(D('Garden and barn', 'Tuin en schuur'), OFF_NOW() ? t('v.lightOn') : t('v.lightOn'), true)}${row(D('Ventilation', 'Ventilatie'), t('v.normal'))}${row(D('Hot water', 'Warm water'), deg(48.5))}</section>`);
+}
+// switches: rows with a switch where the value can be controlled, else its reading.
+function switches() {
+  const row = (name, room, v, ctl = '') => devRow({ name, line: room, value: v, ctl });
+  return card(`<section class="card">${head('doorOpen', D('Doors and gates', 'Deuren en hekken'))}
+    ${row(D('Front door', 'Voordeur'), RN('hall'), t('v.locked'))}
+    ${row(D('Driveway gate', 'Hek oprit'), RN('driveway'), t('v.open'), toggle(true, D('Driveway gate', 'Hek oprit')))}
+    ${row(D('Garage door', 'Garagedeur'), RN('driveway'), t('v.closed'), toggle(false, D('Garage door', 'Garagedeur')))}
+    ${row(D('Barn door', 'Schuurdeur'), RN('barn'), t('v.closed'))}</section>`);
+}
+// note: a few words of the person's own.
+function note() {
+  return card(`<section class="card"><p class="note">${D('Bins go out on Thursday evening. Paper on the first Monday of the month.', 'Donderdagavond gaan de containers naar buiten. Papier op de eerste maandag van de maand.')}</p></section>`);
+}
+// readings: a band of tiles, each a figure with today's line under it when `chart`.
+function readings() {
+  const tile = (label, v, unit, vals) => `<div class="tile"><span class="label">${label}</span><div class="v">${v}<small>${unit}</small></div>${vals ? `<div class="sp">${spark(vals, 'var(--chart1)')}</div>` : ''}</div>`;
+  return full(`<div class="tiles" style="--n:3">${tile(t('rm.temperature'), num(21.8), '°C', series(30, 21.6, 0.3, 1))}${tile(t('rm.humidity'), '49', '%', series(30, 49, 2, 2.2))}${tile(t('rm.floor'), num(24.6), '°C', series(30, 24.4, 0.4, 0.4))}</div>`);
+}
+// scenes: buttons; one that went partly keeps its warn border, and the line under the buttons says what.
+function scenes(partly = false) {
+  const b = (name, part = false) => `<button class="scene${part ? ' part' : ''}">${part ? icon('alert', 16) : ''}${name}</button>`;
+  return full(`<section class="card">${head('sparkles', D('Scenes', 'Scènes'))}<div class="pad"><div class="scenes" role="group" aria-label="${D('Scenes', 'Scènes')}">${b(D('Cooking', 'Koken'))}${b(D('Dinner', 'Diner'))}${b(D('Evening', 'Avond'), partly)}</div>
+    <div aria-live="polite">${partly ? `<p class="sline warn">${icon('alert', 15)}<span>${t('rm.sceneNotSet', { scene: D('Evening', 'Avond'), devices: D('the driveway gate', 'hek oprit') })}</span></p>` : ''}</div></div></section>`);
+}
+// lights: a row per light with its value, slider and switch; with `all`, an All lights row first.
+const lightRow = (name, on, p, dims = true, room = '') => devRow({ name, line: room, value: on ? (dims ? t('v.onPct', { p: pc(p) }) : t('v.on')) : t('v.off'), off: !on, slot: dims ? slider(on ? p : 0, `${name}${room ? `, ${room}` : ''}`) : '', ctl: toggle(on, `${name}${room ? `, ${room}` : ''}`, true) });
 function lights() {
+  return card(`<section class="card">${head('bulb', D('Lights', 'Lampen'), t('rm.lightsSub', { on: 2, of: 6 }), '', true)}
+    ${devRow({ name: t('rm.all'), value: pc(90), valueSub: t('rm.lightsSub', { on: 2, of: 6 }), slot: slider(90, t('rm.all')), ctl: toggle(true, t('rm.all'), true) })}
+    ${lightRow(D('Ceiling', 'Plafond'), true, 80)}${lightRow(D('Kitchen island', 'Kookeiland'), true, 100)}
+    ${lightRow(D('Under the cupboards', 'Onder de kastjes'), false, 0)}${lightRow(D('Dining table', 'Eettafel'), false, 0)}
+    ${lightRow(D('Pantry', 'Voorraadkast'), false, 0, false)}${lightRow(D('Cooker hood light', 'Afzuigkaplamp'), false, 0, false)}</section>`);
+}
+// blinds: ▲ ■ ▼ on each row.
+function blinds() {
+  const udb = (name) => `<div class="udb" role="group" aria-label="${name}"><button aria-label="${t('rm.up')}">${icon('up', 16)}</button><button aria-label="${t('rm.stop')}">${stopIcon(10)}</button><button aria-label="${t('rm.down')}">${icon('down', 16)}</button></div>`;
+  const row = (name, v) => devRow({ name, value: v, ctl: udb(name) });
+  return card(`<section class="card">${head('blinds', D('Blinds', 'Zonwering'), t('rm.someOpen', { open: 1, of: 2 }))}${row(D('Window over the sink', 'Raam boven het aanrecht'), t('v.open'))}${row(D('Garden door', 'Tuindeur'), t('v.closedPct', { p: pc(20) }))}</section>`);
+}
+// climate: the temperature with − set point +, the mode as a few choices, and a valve as a reading.
+function climate() {
+  const stepper = `<div class="stepper" role="group" aria-label="${D('Kitchen thermostat', 'Thermostaat keuken')}"><button aria-label="${t('rm.setLower')}">${icon('minus', 16)}</button><span class="fig">${deg(21.5)}</span><button aria-label="${t('rm.setHigher')}">${icon('plus', 16)}</button></div>`;
+  const choices = `<div class="choices" role="radiogroup" aria-label="${t('rm.mode')}"><button role="radio" aria-checked="true">${t('rm.heating')}</button><button role="radio" aria-checked="false">${t('rm.cooling')}</button><button role="radio" aria-checked="false">${t('rm.climOff')}</button></div>`;
+  return card(`<section class="card">${head('thermo', D('Climate', 'Klimaat'))}
+    ${devRow({ name: D('Thermostat', 'Thermostaat'), value: deg(21.8), valueSub: t('rm.climSub', { floor: deg(24.6), hum: pc(49) }), ctl: stepper })}
+    ${devRow({ name: t('rm.mode'), ctl: choices })}
+    ${devRow({ name: D('Floor heating valve', 'Klep vloerverwarming'), value: t('v.openPct', { p: pc(35) }) })}</section>`);
+}
+// all_lights: every light on now in the whole home, with All lights off at once.
+function allLights() {
   const L = [
     [D('Ceiling', 'Plafond'), RN('living'), 60], [D('Reading lamp', 'Leeslamp'), RN('living'), 40],
     [D('Ceiling', 'Plafond'), RN('kitchen'), 80], [D('Kitchen island', 'Kookeiland'), RN('kitchen'), 100],
     [D('Hall ceiling', 'Plafond hal'), RN('hall'), 100, false], [D('Desk lamp', 'Bureaulamp'), RN('office'), 70],
-    [D('Barn light', 'Schuurlamp'), D('Barn', 'Schuur'), 100, false],
+    [D('Barn light', 'Schuurlamp'), RN('barn'), 100, false],
   ];
-  return `<div class="dash acc-amber">${dtop()}${dhead(t('al.title'), t('al.sub', { on: 7, all: 52 }), 'bulb', 'amber')}
-    <button class="alloff">${icon('power', 18)}${t('al.allOff')}</button>
-    ${sl(t('al.onNow', { n: 7 }))}<div class="lgrid">${L.map(([n, r, p, d = true]) => lightCard(n, '', true, p, d, r)).join('')}</div></div>`;
+  const end = `<button class="btn sm">${icon('bulbOff', 16)}${t('al.allOff')}</button>`;
+  return card(`<section class="card">${head('bulb', D('Lights on now', 'Lampen die aan zijn'), t('al.sub', { on: 7, of: 52 }), end, true)}${L.map(([n, r, p, d = true]) => lightRow(n, true, p, d, r)).join('')}</section>`);
 }
+// energy: Home's energy now, as the Energy tab has it.
 function energy() {
-  const ft = (key, ic, acc, v, unit, s, vals) => `<div class="ftile acc-${acc}"><div class="h">${icon(ic, 16)}<span class="label">${t(key)}</span></div><div class="v">${v}<small>${unit}</small></div><div class="s">${s}</div><div class="sp">${spark(vals, 'var(--acc)')}</div></div>`;
-  const use = [0.5, 0.4, 0.4, 0.4, 0.4, 0.5, 0.9, 1.6, 1.4, 1.1, 1.3, 1.5, 1.8, 1.6, 1.9];
-  const sun = [0, 0, 0, 0, 0, 0, 0, 0, 0.1, 0.3, 0.5, 0.7, 0.8, 0.7, 0.6];
-  const bars = Array.from({ length: 24 }, (_, h) => h < use.length ? `<i style="height:${(use[h] / 2.2) * 100}%"><b style="height:${use[h] ? (sun[h] / use[h]) * 100 : 0}%"></b></i>` : '<i class="later" style="height:100%"></i>').join('');
-  const mr = (name, room, w) => `<div class="lr">${aic('plug', 'neutral', 'sm off')}<span class="tx"><b>${name}</b><small>${room}</small></span><span class="val">${w} W</span></div>`;
-  return `<div class="dash acc-green">${dtop()}${dhead(t('e.title'), t('e.sub', { kw: `${num(1.9)} kW` }), 'zap', 'green')}
-    ${sl(D('Now', 'Nu'))}<div class="flow">
-      ${ft('e.sun', 'sun', 'amber', num(0.6), 'kW', t('e.today', { kwh: `${num(3.1)} kWh` }), [0, 0, 0, 0, 0.1, 0.3, 0.5, 0.7, 0.8, 0.7, 0.6])}
-      ${ft('e.grid', 'zap', 'blue', num(1.7), 'kW', t('e.fromGrid', { kwh: `${num(18.4)} kWh` }), series(20, 1.2, 0.4, 3))}
-      ${ft('e.battery', 'battery', 'green', '64', '%', t('e.charging', { kw: `${num(0.4)} kW` }), [70, 66, 62, 58, 55, 52, 50, 49, 51, 55, 59, 62, 64])}
-      ${ft('e.house', 'home', 'neutral', num(1.9), 'kW', t('e.today', { kwh: `${num(21)} kWh` }), use)}</div>
-    ${sl(t('e.day'))}<div class="card daychart"><div class="legend"><span><i style="background:var(--line2)"></i>${t('e.use')}</span><span><i style="background:var(--chart2)"></i>${t('e.sunPart')}</span><span><i style="box-shadow:inset 0 -2px 0 var(--line2)"></i>${t('e.later')}</span></div>
-      <div class="bars" aria-hidden="true">${bars}</div><div class="axis"><span>00</span><span>06</span><span>12</span><span>18</span></div></div>
-    <div class="two" style="margin-top:12px"><div class="card"><div class="ch">${aic('battery', 'green', 'sm')}<div><h3>${t('e.battery')}</h3><small>${t('e.charging', { kw: `${num(0.4)} kW` })}</small></div></div><div class="pad"><div class="batt"><i style="width:64%"></i></div><div class="cmeta"><span>${t('e.keep', { p: pc(30) })}</span><span>${t('e.full')}</span></div></div></div>
-      <div class="card"><div class="ch">${aic('plug', 'neutral', 'sm off')}<div><h3>${t('e.measured')}</h3></div></div>${mr(D('Heat pump', 'Warmtepomp'), RN('utility'), 820)}${mr(D('Dishwasher', 'Vaatwasser'), RN('kitchen'), 348)}${mr(D('Fridge', 'Koelkast'), RN('kitchen'), 64)}</div></div>
-  </div>`;
+  const tile = (key, v, unit, s, ic = '') => `<div class="tile"><span class="label">${ic ? icon(ic, 13) : ''}${t(key)}</span><div class="v">${v}<small>${unit}</small></div><span class="s">${s}</span></div>`;
+  const use = [1.1, 1.0, 1.0, 1.0, 1.1, 1.2, 1.6, 2.1, 1.4, 1.1, 1.0, 1.2, 1.5, 1.3, 1.9];
+  const sun = [0, 0, 0, 0, 0, 0, 0, 0, 0.2, 0.6, 1.0, 1.25, 1.3, 1.1, 0.6];
+  const line = (vals, max, frac = 0.6) => vals.map((v, i) => `${((i / (vals.length - 1)) * 1000 * frac).toFixed(1)},${(200 - (v / max) * 190).toFixed(1)}`).join(' ');
+  const plot = `<svg class="spark" viewBox="0 0 1000 200" preserveAspectRatio="none" aria-hidden="true">
+      ${[0, 1, 2, 3, 4].map((v) => `<line x1="0" x2="1000" y1="${200 - v * 47.5}" y2="${200 - v * 47.5}" stroke="var(--line)" vector-effect="non-scaling-stroke"/>`).join('')}
+      <polygon points="0,200 ${line(sun, 4)} 600,200" fill="var(--chart2)" opacity=".12"/>
+      <polyline points="${line(sun, 4)}" fill="none" stroke="var(--chart2)" stroke-width="1.75" vector-effect="non-scaling-stroke"/>
+      <polyline points="${line(use, 4)}" fill="none" stroke="var(--chart1)" stroke-width="1.75" vector-effect="non-scaling-stroke"/>
+      <line x1="600" x2="600" y1="0" y2="200" stroke="var(--line2)" stroke-dasharray="3 3" vector-effect="non-scaling-stroke"/></svg>`;
+  const batt = [70, 66, 61, 57, 52, 48, 45, 43, 41, 44, 49, 55, 60, 64];
+  const bplot = `<svg class="spark" viewBox="0 0 1000 200" preserveAspectRatio="none" aria-hidden="true">
+      ${[0, 50, 100].map((v) => `<line x1="0" x2="1000" y1="${200 - v * 1.9}" y2="${200 - v * 1.9}" stroke="var(--line)" vector-effect="non-scaling-stroke"/>`).join('')}
+      <polygon points="0,200 ${line(batt, 100)} 600,200" fill="var(--chart3)" opacity=".12"/>
+      <polyline points="${line(batt, 100)}" fill="none" stroke="var(--chart3)" stroke-width="1.75" vector-effect="non-scaling-stroke"/>
+      <line x1="600" x2="600" y1="0" y2="200" stroke="var(--line2)" stroke-dasharray="3 3" vector-effect="non-scaling-stroke"/></svg>`;
+  const axis = `<div class="axis"><span>00:00</span><span>06:00</span><span>12:00</span><span>18:00</span><span>24:00</span></div>`;
+  // A chart as Home's Energy tab draws it: values up the left, hours under it.
+  const yax = (ticks) => `<div class="yax" aria-hidden="true">${ticks.map(([v, y]) => `<span style="top:${y / 2}%">${v}</span>`).join('')}</div>`;
+  const legend = `<span class="legend"><span><i style="color:var(--chart1)"></i>${t('e.legendUsing')}</span><span><i style="color:var(--chart2)"></i>${t('e.legendSun')}</span></span>`;
+  const mr = (name, room, w) => `<div class="lr"><span class="tx"><b>${name}</b><small>${room}</small></span><span class="val">${w} W</span></div>`;
+  return full(`<div class="tiles" style="--n:4">${tile('e.sun', num(0.6), 'kW', t('e.today', { kwh: `${num(3.1)} kWh` }), 'sun')}${tile('e.battery', '64', '%', t('e.charging', { kw: `${num(0.4)} kW` }))}${tile('e.grid', num(1.7), 'kW', t('e.gridFrom', { kwh: `${num(18.4)} kWh` }))}${tile('e.using', num(1.9), 'kW', t('e.today', { kwh: `${num(21)} kWh` }))}</div>
+    <section class="card"><div class="ch"><div><h3>${t('e.chartTitle')}</h3></div><div class="r">${legend}</div></div><div class="chart"><div class="cg">${yax([0, 1, 2, 3, 4].map((v) => [num(v, 1), 200 - v * 47.5]))}<div class="plot">${plot}<span class="now" style="left:60%">${t('e.now')}</span><span class="ctag" style="left:60%;top:${(200 - (1.9 / 4) * 190) / 2}%">${t('e.legendUsing')} <b>${num(1.9)} kW</b></span><span class="ctag" style="left:60%;top:${(200 - (0.6 / 4) * 190) / 2 + 4}%">${t('e.legendSun')} <b>${num(0.6)} kW</b></span></div>${axis}</div></div></section>
+    <div class="two"><section class="card"><div class="ch"><div><h3>${t('e.batteryDay')}</h3><small>${t('e.batteryLowest', { p: pc(41), when: '08:30' })}</small></div></div><div class="chart"><div class="cg">${yax([0, 50, 100].map((v) => [v, 200 - v * 1.9]))}<div class="plot small">${bplot}<span class="now" style="left:60%">${t('e.now')}</span><span class="ctag" style="left:60%;top:${(200 - 64 * 1.9) / 2}%">${t('e.battery')} <b>${pc(64)}</b></span></div>${axis}</div></div></section>
+      <section class="card">${head('plug', t('e.measured'), t('e.measuredSub', { n: 3 }))}${mr(D('Heat pump', 'Warmtepomp'), RN('utility'), 820)}${mr(D('Dishwasher', 'Vaatwasser'), RN('kitchen'), 348)}${mr(D('Fridge', 'Koelkast'), RN('kitchen'), 64)}</section></div>`);
 }
+// charger: the car charger as the Energy tab has it: figures, its controls, its last charges.
 function charger() {
-  const sess = (day, kwh, dur) => `<div class="lr">${aic('car', 'neutral', 'sm off')}<span class="tx"><b>${day}</b><small>${dur}</small></span><span class="val">${num(kwh)} kWh</span></div>`;
-  return `<div class="dash acc-cyan">${dtop()}${dhead(t('ch.title'), t('ch.sub'), 'charger', 'cyan')}
-    <div class="card charger" style="margin-top:22px"><span class="label" style="display:inline-flex;gap:7px;align-items:center">${icon('plug', 14)}${t('ch.noCar')}</span>
-      <div class="big">${num(0)}<small>kW</small></div><div class="cbar"></div><div class="cmeta"><span>${t('ch.noCar')}</span><span>${t('ch.max')}</span></div>
-      <div class="stats"><div><b>${num(18.2)} kWh</b><small>${t('ch.last')} · ${t('ch.thursday')}</small></div><div><b>146 kWh</b><small>${t('ch.month')}</small></div><div><b>16 A</b><small>${t('ch.current')}</small></div></div></div>
-    ${sl(t('ch.controls'))}<div class="card"><div class="lr first"><span class="tx"><b>${t('ch.charging')}</b><small>${t('ch.chargingSub')}</small></span>${toggle(false, t('ch.charging'), false, true)}</div>
-      <div class="lr"><span class="tx"><b>${t('ch.current')}</b><small>${t('ch.currentSub')}</small></span><span class="val">16 A</span><div class="slider" role="slider" tabindex="0" aria-label="${t('ch.current')}" aria-valuenow="16"><i style="width:38%"></i><b style="left:38%"></b></div></div></div>
-    ${sl(t('ch.sessions'))}<div class="card">${sess(t('ch.thursday'), 18.2, '19:05 – 22:15')}${sess(t('ch.tuesday'), 9.6, '18:40 – 20:10')}${sess(t('ch.sunday'), 22.4, '10:15 – 14:00')}</div>
-  </div>`;
+  const tile = (label, v, unit, s) => `<div class="tile"><span class="label">${label}</span><div class="v">${v}<small>${unit}</small></div><span class="s">${s}</span></div>`;
+  const sess = (day, kwh, dur) => `<div class="lr"><span class="tx"><b>${day}</b><small>${dur}</small></span><span class="val">${num(kwh)} kWh</span></div>`;
+  return full(`<div class="tiles" style="--n:4">${tile(t('ch.now'), num(0), 'kW', `${t('ch.noCar')} · ${t('ch.max')}`)}${tile(t('ch.last'), num(18.2), 'kWh', t('ch.thursday'))}${tile(t('ch.month'), '146', 'kWh', t('ch.monthSub', { n: 9 }))}${tile(t('ch.current'), '16', 'A', t('ch.currentSub'))}</div>
+    <div class="two"><section class="card">${head('car', t('ch.title'), t('ch.sub'))}
+        ${devRow({ name: t('ch.charging'), line: t('ch.chargingSub'), ctl: toggle(false, t('ch.charging'), false, true) })}
+        ${devRow({ name: t('ch.current'), value: '16 A', slot: slider(38, t('ch.current'), false) })}</section>
+      <section class="card">${head('clock', t('ch.sessions'))}${sess(t('ch.thursday'), 18.2, '19:05 – 22:15')}${sess(t('ch.tuesday'), 9.6, '18:40 – 20:10')}${sess(t('ch.sunday'), 22.4, '10:15 – 14:00')}</section></div>`);
 }
+
+/* ----- 1 The start page of “Family” ----- */
+function start(after = '') {
+  return `<div class="page">${dashTop(greeting())}${body([
+    chips(after === 'failed' ? 'failed' : ''),
+    people(),
+    rooms(D('Ground floor', 'Begane grond'), ['living', 'kitchen', 'hall', 'office', 'utility']),
+    rooms(D('First floor', 'Eerste verdieping'), ['bedroom', 'bath', 'bed2', 'bed3']),
+    rooms(D('Outside', 'Buiten'), ['garden', 'driveway', 'barn'], 'rows'),
+    switches(), pages(), note(),
+  ])}</div>${after === 'ask' ? allOffAsk(true) : after === 'any' ? allOffAsk(false) : ''}`;
+}
+// All off asks first, with the count of the whole home: it may reach every light in the home. Until the app knows that
+// count it asks without a number, never with the page's own lights.
+function allOffAsk(counted) {
+  return `<div class="scrim" role="presentation"><div class="dlg" role="dialog" aria-modal="true" aria-labelledby="dlg-h"><h2 id="dlg-h">${counted ? t('lo.title', { n: 7 }) : t('lo.titleAny')}</h2><p>${t('lo.home')}</p><div class="dacts"><button class="btn lg">${t('lo.no')}</button><button class="btn lg yes">${t('lo.yes')}</button></div></div></div>`;
+}
+
+/* ----- 2 A room's page (the Kitchen), opened from its room card ----- */
+function room(after = '') {
+  return `<div class="page">${pageTop(RN('kitchen'), `<span>${D('Ground floor', 'Begane grond')}</span><span>${t('r.lightsOn', { on: 2, of: 6 })}</span>`)}${body([
+    readings(), scenes(after === 'scene-partly'), lights(), blinds(), climate(),
+  ])}</div>`;
+}
+
+/* ----- 3 The Lights, Energy and Charger tabs ----- */
+const lightsPage = () => `<div class="page">${dashTop()}${body([allLights()])}</div>`;
+const energyPage = () => `<div class="page">${dashTop()}${body([energy()])}</div>`;
+const chargerPage = () => `<div class="page">${dashTop()}${body([charger()])}</div>`;
 
 /* ----- 4 Managing dashboards ----- */
 const DASHES = [
-  { id: 'family', name: ['Family', 'Gezin'], shared: true, maker: 'owner', by: 'person', pages: 6, start: ['owner', 'member'], ic: 'home' },
-  { id: 'overview', name: ['Overview', 'Overzicht'], shared: true, maker: 'admin', by: 'bring_in', pages: 6, start: ['admin'], ic: 'dash' },
-  { id: 'garden', name: ['Garden and barn', 'Tuin en schuur'], shared: true, maker: 'owner', by: 'ai', pages: 3, start: [], ic: 'tree' },
-  { id: 'wall', name: ['Kitchen wall', 'Keukenmuur'], shared: true, maker: 'owner', by: 'person', pages: 2, start: [], ic: 'kitchen' },
-  { id: 'evening', name: ['My evening', 'Mijn avond'], shared: false, maker: 'owner', by: 'person', pages: 3, start: [], ic: 'moon' },
+  { id: 'family', name: ['Family', 'Gezin'], shared: true, maker: 'owner', pages: 6, start: ['owner', 'member'] },
+  { id: 'overview', name: ['Overview', 'Overzicht'], shared: true, maker: 'admin', pages: 6, start: ['admin'] },
+  { id: 'garden', name: ['Garden and barn', 'Tuin en schuur'], shared: true, maker: 'owner', pages: 3, start: [] },
+  { id: 'wall', name: ['Kitchen wall', 'Keukenmuur'], shared: true, maker: 'owner', pages: 2, start: [] },
+  { id: 'evening', name: ['My evening', 'Mijn avond'], shared: false, maker: 'owner', pages: 3, start: [] },
 ];
 function dashboards() {
   const me = state.who;
@@ -1209,15 +1168,14 @@ function dashboards() {
   const row = (d) => {
     const mine = d.start.includes(me);
     const may = d.shared ? ADMIN() : d.maker === me;
-    const by = d.by === 'ai' ? t('m.byAi') : d.by === 'bring_in' ? t('m.byBringIn', { who: WHO[d.maker].name }) : t('m.byPerson', { who: WHO[d.maker].name });
-    const meta = [d.shared ? t('m.shared') : t('m.personal'), by, t('m.pages', { n: d.pages })].join(' · ');
+    const meta = [d.shared ? t('m.shared') : t('m.personal'), t('m.byPerson', { who: WHO[d.maker].name }), t('m.pages', { n: d.pages })].join(' · ');
     const menuOpen = d.id === (me === 'owner' ? 'evening' : 'none');
-    return `<div class="dl-row">${aic(d.ic, 'neutral', 'sm off')}<span class="tx"><b>${D(...d.name)}${mine ? chip('ok', t('m.yourStart'), 'star') : ''}</b><small>${meta}</small>${whoList(d) ? `<small>${whoList(d)}</small>` : ''}</span>
+    return `<div class="dl-row"><span class="tx"><b>${D(...d.name)}${mine ? chip('ok', t('m.yourStart'), 'star') : ''}</b><small>${meta}</small>${whoList(d) ? `<small>${whoList(d)}</small>` : ''}</span>
       <span class="r">${mine ? '' : `<button class="btn sm">${t('m.makeStart')}</button>`}<button class="btn sm">${t('m.open')}</button>${may ? `<button class="btn sm icon" aria-haspopup="menu" aria-expanded="${menuOpen}" aria-label="${t('m.moreLabel', { name: D(...d.name) })}">${icon('more', 16)}</button>` : ''}</span>
       ${menuOpen ? `<div class="menu" role="menu"><button role="menuitem">${icon('pencil', 16)}${t('m.rename')}</button><button role="menuitem">${icon('dash', 16)}${t('m.edit')}</button><button role="menuitem">${icon('users', 16)}${t('m.makeShared')}</button><hr><button role="menuitem" class="bad">${icon('trash', 16)}${t('m.delete')}</button></div>` : ''}</div>`;
   };
   return `<div class="page"><button class="back">${icon('back', 16)}${D('Home', 'Thuis')}</button>
-    <div class="ptop"><h1>${t('m.title')}</h1><div class="acts">${ADMIN() ? `<button class="btn">${icon('copy', 16)}${t('m.bringIn')}</button>` : ''}<button class="btn pri">${icon('plus', 16)}${t('m.new')}</button></div></div>
+    <div class="ptop"><h1 class="small">${t('m.title')}</h1><div class="acts"><button class="btn pri">${icon('plus', 16)}${t('m.new')}</button></div></div>
     <p class="sub">${t('m.sub')}</p>
     <div class="card" style="margin-top:20px">${list.map(row).join('')}</div>
     <p class="quiet">${icon('info', 16)}<span>${t('m.none')}${state.who === 'member' ? ` ${t('m.memberNote')}` : ''}</span></p></div>`;
@@ -1227,102 +1185,81 @@ function dashboards() {
 function kicker() { return `<p class="kick">${haMark(14)}${t('mv.kicker')}</p>`; }
 function stepper(cur) {
   const names = ['mv.s1', 'mv.s2', 'mv.s3', 'mv.s4', 'mv.s5'];
-  return `<ol class="stepper">${names.map((k, i) => `<li class="${i + 1 < cur ? 'done' : ''}" ${i + 1 === cur ? 'aria-current="step"' : ''}><i>${i + 1 < cur ? icon('check', 13) : i + 1}</i>${t(k)}</li>`).join('')}</ol>
+  return `<ol class="stepper-m">${names.map((k, i) => `<li class="${i + 1 < cur ? 'done' : ''}" ${i + 1 === cur ? 'aria-current="step"' : ''}><i>${i + 1 < cur ? icon('check', 13) : i + 1}</i>${t(k)}</li>`).join('')}</ol>
     <div class="pstep"><small>${t('mv.stepOf', { n: cur, name: `<b>${t(names[cur - 1])}</b>` })}</small><div class="bars2">${names.map((_, i) => `<i class="${i + 1 < cur ? 'done' : i + 1 === cur ? 'cur' : ''}"></i>`).join('')}</div></div>`;
 }
 
-/* ----- Bring in a dashboard ----- */
-function bringin() {
-  const opt = (name, path, v, c, custom, on, done = '') => `<div class="pick" role="radio" aria-checked="${on}" tabindex="0"><span class="radio" ${on ? 'data-on' : ''}></span><span class="tx"><b>${name}</b><small>${t('b.views', { v, c })}${custom ? ` · ${t('b.custom', { n: custom })}` : ''} · <span class="mono">${path}</span></small>${done ? `<small>${done}</small>` : ''}</span></div>`;
-  return `<div class="page wz">${kicker()}<div class="ptop"><h1>${t('b.title')}</h1></div><p class="lead">${t('b.lead')}</p>
-    <div class="body"><div class="card"><div class="ch"><div><h3>${t('b.which')}</h3></div></div>
-      ${opt('Overview', `lovelace · ${t('b.default')}`, 6, 48, 0, false, t('b.already', { day: D('5 December', '5 december') }))}${opt('Wall tablet', 'dashboard-wall', 3, 31, 5, true)}${opt('Energy', 'dashboard-energy', 2, 9, 0, false)}${opt('Map', 'map', 1, 1, 0, false)}</div>
-      <div class="card"><div class="formrow" style="border-top:0"><b>${t('b.name')}</b><span class="field focus">Wall tablet</span></div>
-        <div class="formrow"><b>${t('b.whoSees')}</b><span><span class="segc"><button aria-pressed="true">${icon('users', 15)}${t('b.everyone')}</button><button aria-pressed="false">${t('b.onlyMe')}</button></span></span></div></div></div>
-    <div class="wz-foot"><span class="note">${t('b.note')}</span><span class="sp"></span><button class="btn lg">${t('b.cancel')}</button><button class="btn lg pri">${t('b.go')}</button></div></div>`;
-}
-function bringinDone() {
-  const nc = (what, ref, why) => `<div class="nc"><span><b>${what}</b><span class="mono">${ref}</span></span><span class="why">${t(`b.why.${why}`)}</span></div>`;
-  return `<div class="page wz">${kicker()}<div class="ptop"><h1>${t('b.title')}</h1></div>
-    <div class="body"><div class="okbanner"><span class="tick">${icon('check', 18)}</span><div><b>${t('b.doneTitle', { name: 'Wall tablet' })}</b><p>${t('b.doneText', { pages: 3, copied: 24, cards: 31 })}</p></div></div>
-      <div class="card"><div class="ch"><div><h3>${t('b.notCopied', { n: 7 })}</h3><small>${t('b.notCopiedSub')}</small></div></div>
-        ${nc('Weather radar', 'custom:weather-radar-card', 'custom_card')}${nc('Bin days', 'custom:trash-card', 'custom_card')}${nc('Pool pump', 'custom:button-card · switch.pool_pump', 'custom_card')}
-        ${nc('Robot vacuum', 'vacuum.downstairs', 'no_home_value')}${nc('Printer ink', 'sensor.printer_black_ink', 'no_home_value')}${nc('Driveway camera', 'picture-glance · camera.driveway', 'camera')}${nc('Calendar', 'calendar', 'unsupported_card')}</div>
-      <div class="card aicard"><span class="ic">${icon('sparkles', 19)}</span><div><b>${t('b.aiTitle')}</b><p>${t('b.aiText')}</p><button class="btn pri" data-go="move">${icon('sparkles', 15)}${t('b.aiGo')}</button></div></div></div>
-    <div class="wz-foot"><span class="sp"></span><button class="btn lg">${t('m.makeStart')}</button><button class="btn lg pri">${t('b.open')}</button></div></div>`;
-}
-
 /* ----- Edit mode ----- */
+const KINDS = ['greeting', 'chips', 'people', 'rooms', 'pages', 'readings', 'lights', 'all_lights', 'scenes', 'blinds', 'climate', 'switches', 'energy', 'charger', 'note'];
+const KIC = { greeting: 'sun', chips: 'gauge', people: 'users', rooms: 'home', pages: 'list', readings: 'chart', lights: 'bulb', all_lights: 'bulbOff', scenes: 'sparkles', blinds: 'blinds', climate: 'thermo', switches: 'doorOpen', energy: 'zap', charger: 'car', note: 'note' };
 function edit(pickOpen = false, kind = 'values') {
   const item = (name) => `<span class="eitem"><span class="grip" aria-label="${t('ed.drag')}">${icon('grip', 14)}</span>${name}<button class="x" aria-label="${t('ed.removeItem', { name })}">${icon('x', 13)}</button></span>`;
-  const sec = (kind, title, items = [], first = false, last = false) => `<div class="esec"><div class="eh"><span class="grip" aria-label="${t('ed.drag')}">${icon('grip', 16)}</span><span class="kind">${t(`k.${kind}`)}</span><span class="ttl${title ? '' : ' none'}">${title || t('ed.noTitle')}</span>
+  const sec = (k, title, items = [], first = false, last = false) => `<div class="esec"><div class="eh"><span class="grip" aria-label="${t('ed.drag')}">${icon('grip', 16)}</span><span class="tag">${t(`k.${k}`)}</span><span class="ttl${title ? '' : ' none'}">${title || t('ed.noTitle')}</span>
       <span class="r"><button aria-label="${t('ed.up')}" ${first ? 'disabled' : ''}>${icon('up', 15)}</button><button aria-label="${t('ed.down')}" ${last ? 'disabled' : ''}>${icon('down', 15)}</button><button aria-label="${t('ed.remove')}">${icon('trash', 15)}</button></span></div>
       ${items.length ? `<div class="eitems">${items.map(item).join('')}<button class="eadd">${icon('plus', 14)}${t('ed.add')}</button></div>` : ''}</div>`;
-  const pages = `<div class="epages">${BAR.map((b, i) => `<span class="epage" ${i === 0 ? 'aria-current="true"' : ''}><span class="grip">${icon('grip', 14)}</span>${icon(b.ic, 15)}${D(...b.title)} <span class="bar">· ${t('ed.inBar')}</span><button class="x" aria-label="${t('ed.removeItem', { name: D(...b.title) })}">${icon('x', 13)}</button></span>`).join('')}
-    <span class="epage"><span class="grip">${icon('grip', 14)}</span>${icon('kitchen', 15)}${RN('kitchen')}<button class="x" aria-label="${t('ed.removeItem', { name: RN('kitchen') })}">${icon('x', 13)}</button></span>
-    <span class="epage"><span class="grip">${icon('grip', 14)}</span>${icon('sofa', 15)}${RN('living')}<button class="x" aria-label="${t('ed.removeItem', { name: RN('living') })}">${icon('x', 13)}</button></span>
-    <button class="eadd">${icon('plus', 15)}${t('ed.addPage')}</button></div>`;
-  const editor = `${sl(t('ed.pages'))}${pages}
-    ${sl(t('ed.sections', { page: D('Home', 'Thuis') }))}
-    ${sec('greeting', '', [], true)}${sec('chips', '', [`${t('e.grid')}`, t('ed.lightsOn'), t('ed.offItem', { place: t('ed.offHome') })])}${sec('people', '')}
-    ${sec('rooms', D('Downstairs', 'Beneden'), ['living', 'kitchen', 'hall', 'office', 'utility'].map(RN))}
-    ${sec('rooms', D('Upstairs', 'Boven'), ['bedroom', 'bath', 'bed2', 'bed3'].map(RN))}
-    ${sec('pages', D('Outside and more', 'Buiten en meer'), [D('Garden', 'Tuin'), D('Barn', 'Schuur'), D('Charger', 'Laadpaal'), D('Energy', 'Energie'), D('Ventilation', 'Ventilatie')])}
-    ${sec('switches', D('Doors and gates', 'Deuren en hekken'), [D('Front door', 'Voordeur'), D('Driveway gate', 'Hek oprit'), D('Garage door', 'Garagedeur'), D('Barn door', 'Schuurdeur')], false, true)}
-    <button class="eadd wide">${icon('plus', 17)}${t('ed.addSection')}</button>`;
-  const KINDS = ['greeting', 'chips', 'people', 'rooms', 'pages', 'readings', 'lights', 'all_lights', 'scenes', 'blinds', 'climate', 'switches', 'energy', 'charger', 'note'];
-  const KIC = { greeting: 'sun', chips: 'list', people: 'users', rooms: 'home', pages: 'right', readings: 'chart', lights: 'bulb', all_lights: 'power', scenes: 'sparkles', blinds: 'blinds', climate: 'thermo', switches: 'lock', energy: 'zap', charger: 'charger', note: 'note' };
-  const kindsPanel = `<div class="panel"><div class="phd"><b>${t('ed.whatKind')}</b><button class="btn sm icon r" aria-label="${t('ed.close')}">${icon('x', 16)}</button></div>
+  const epage = (name, tab, cur = false) => `<span class="epage" ${cur ? 'aria-current="true"' : ''}><span class="grip">${icon('grip', 14)}</span>${name}${tab ? `<span class="tag">${t('ed.tab')}</span>` : ''}<button class="x" aria-label="${t('ed.removeItem', { name })}">${icon('x', 13)}</button></span>`;
+  const pagesEd = `<div class="epages">${TABS.map((b, i) => epage(D(...b.title), true, i === 0)).join('')}${epage(RN('kitchen'), false)}${epage(RN('living'), false)}<button class="eadd">${icon('plus', 15)}${t('ed.addPage')}</button></div>`;
+  const editor = `<div class="eflow">${hd(t('ed.pages'))}${pagesEd}
+    ${hd(t('ed.sections', { page: D('Home', 'Thuis') }))}<div class="elist">
+    ${sec('greeting', '', [], true)}${sec('chips', '', [t('ed.lightsOn'), D('From the grid', 'Van het net'), D('Battery', 'Accu'), t('ed.offItem', { place: t('ed.offHome') })])}${sec('people', D('People', 'Mensen'))}
+    ${sec('rooms', D('Ground floor', 'Begane grond'), ['living', 'kitchen', 'hall', 'office', 'utility'].map(RN))}
+    ${sec('rooms', D('First floor', 'Eerste verdieping'), ['bedroom', 'bath', 'bed2', 'bed3'].map(RN))}
+    ${sec('rooms', D('Outside', 'Buiten'), ['garden', 'driveway', 'barn'].map(RN))}
+    ${sec('switches', D('Doors and gates', 'Deuren en hekken'), [D('Front door', 'Voordeur'), D('Driveway gate', 'Hek oprit'), D('Garage door', 'Garagedeur'), D('Barn door', 'Schuurdeur')])}
+    ${sec('pages', D('More', 'Meer'), [D('Garden and barn', 'Tuin en schuur'), D('Ventilation', 'Ventilatie'), D('Hot water', 'Warm water')])}
+    ${sec('note', '', [], false, true)}
+    <button class="eadd wide">${icon('plus', 17)}${t('ed.addSection')}</button></div></div>`;
+  const close = `<button class="btn sm icon ghost" aria-label="${t('ed.close')}">${icon('x', 16)}</button>`;
+  const kindsPanel = `<div class="card panel"><div class="ch"><div><h3>${t('ed.whatKind')}</h3></div><div class="r">${close}</div></div>
     <div class="kinds">${KINDS.map((k) => `<button class="kind">${icon(KIC[k], 18)}<b>${t(`k.${k}`)}</b><small>${t(`k.${k}.s`)}</small></button>`).join('')}</div></div>`;
-  const vr = (name, dev, val, on) => `<div class="vrow"><span class="cbox" ${on ? 'data-on' : ''} role="checkbox" aria-checked="${on}" tabindex="0">${on ? icon('check', 13) : ''}</span><span class="tx"><b>${name}</b><small>${dev}</small></span><span class="val">${val}</span></div>`;
-  const pickPanel = `<div class="panel"><div class="phd"><button class="btn sm ghost" style="padding:0 4px">${icon('back', 15)}${t('ed.backKinds')}</button><button class="btn sm icon r" aria-label="${t('ed.close')}">${icon('x', 16)}</button></div>
-    <div style="padding:0 16px"><b style="font-size:16.5px">${t('ed.pickValues')}</b><div class="field" style="margin-top:10px">${icon('search', 16)}<span>${D('temp', 'temp')}</span></div>
-    <div style="display:flex;align-items:center;gap:10px;margin-top:10px;font-size:13.5px;color:var(--ink2)">${toggle(true, t('ed.chart'))}${t('ed.chart')}<span style="margin-left:auto;color:var(--mut)">${t('ed.max')}</span></div></div>
+  const vr = (name, dev, val, on) => `<div class="vrow"><span class="cbox" ${on ? 'data-on' : ''} role="checkbox" aria-checked="${on}" tabindex="0">${on ? icon('check', 13) : ''}</span><span class="tx"><b>${name}</b>${dev ? `<small>${dev}</small>` : ''}</span>${val ? `<span class="val">${val}</span>` : ''}</div>`;
+  const backKinds = `<button class="btn sm ghost">${icon('back', 15)}${t('ed.backKinds')}</button>`;
+  const pickPanel = `<div class="card panel"><div class="ch"><div>${backKinds}</div><div class="r">${close}</div></div>
+    <div style="padding:0 16px"><h3 style="margin:0;font-size:16.5px">${t('ed.pickValues')}</h3><div class="field" style="margin-top:10px">${icon('search', 16)}<span>temp</span></div>
+    <div class="popt">${toggle(true, t('ed.chart'))}${t('ed.chart')}<span class="lim">${t('ed.max')}</span></div></div>
     <div class="vlist"><div class="vh">${RN('kitchen')}</div>${vr(D('Temperature', 'Temperatuur'), D('Kitchen thermostat', 'Thermostaat keuken'), deg(21.8), true)}${vr(D('Floor temperature', 'Vloertemperatuur'), D('Floor heating', 'Vloerverwarming'), deg(24.6), true)}
       <div class="vh">${RN('living')}</div>${vr(D('Temperature', 'Temperatuur'), D('Living room thermostat', 'Thermostaat woonkamer'), deg(21.4), true)}
-      <div class="vh">${D('Garden', 'Tuin')}</div>${vr(D('Outside temperature', 'Buitentemperatuur'), D('Weather station', 'Weerstation'), deg(4.2), false)}
+      <div class="vh">${RN('garden')}</div>${vr(D('Outside temperature', 'Buitentemperatuur'), D('Weather station', 'Weerstation'), deg(4.2), false)}
       <div class="vh">${RN('utility')}</div>${vr(D('Water temperature', 'Watertemperatuur'), D('Heat pump', 'Warmtepomp'), deg(48.5), false)}</div>
     <div class="pfoot"><button class="btn">${t('ed.picked', { n: 3 })}</button><button class="btn pri">${t('ed.addN', { n: 3 })}</button></div></div>`;
-  const cr = (name, line, on) => vr(name, line, '', on);
-  const chipsPanel = `<div class="panel"><div class="phd"><button class="btn sm ghost" style="padding:0 4px">${icon('back', 15)}${t('ed.backKinds')}</button><button class="btn sm icon r" aria-label="${t('ed.close')}">${icon('x', 16)}</button></div>
-    <div style="padding:0 16px"><b style="font-size:16.5px">${t('ed.pickChips')}</b><div style="display:flex;align-items:center;gap:10px;margin-top:10px;font-size:13.5px;color:var(--ink2)"><span style="margin-left:auto;color:var(--mut)">${t('ed.max6')}</span></div></div>
-    <div class="vlist">${cr(t('ed.lightsOn'), '', true)}
-      <div class="vh">${t('ed.allOff')}</div>${cr(t('ed.offHome'), '', true)}${cr(D('Ground floor', 'Begane grond'), t('ed.offFloor'), true)}${cr(D('First floor', 'Eerste verdieping'), t('ed.offFloor'), false)}
-      ${cr(RN('kitchen'), D('Ground floor', 'Begane grond'), false)}${cr(RN('living'), D('Ground floor', 'Begane grond'), false)}${cr(RN('bedroom'), D('First floor', 'Eerste verdieping'), false)}
-      <div class="vh">${D('Garden', 'Tuin')}</div>${vr(D('Outside temperature', 'Buitentemperatuur'), D('Weather station', 'Weerstation'), deg(4.2), false)}${vr(D('Wind', 'Wind'), D('Weather station', 'Weerstation'), '4 m/s', false)}</div>
-    <div class="pfoot"><button class="btn">${t('ed.picked', { n: 3 })}</button><button class="btn pri">${t('ed.addN', { n: 3 })}</button></div></div>`;
+  const chipsPanel = `<div class="card panel"><div class="ch"><div>${backKinds}</div><div class="r">${close}</div></div>
+    <div style="padding:0 16px"><h3 style="margin:0;font-size:16.5px">${t('ed.pickChips')}</h3><div class="popt"><span class="lim">${t('ed.max6')}</span></div></div>
+    <div class="vlist">${vr(t('ed.lightsOn'), '', '', true)}
+      <div class="vh">${t('ed.allOff')}</div>${vr(t('ed.offHome'), '', '', true)}${vr(D('Ground floor', 'Begane grond'), t('ed.offFloor'), '', false)}${vr(D('First floor', 'Eerste verdieping'), t('ed.offFloor'), '', false)}
+      ${vr(RN('kitchen'), D('Ground floor', 'Begane grond'), '', false)}${vr(RN('living'), D('Ground floor', 'Begane grond'), '', false)}${vr(RN('bedroom'), D('First floor', 'Eerste verdieping'), '', false)}
+      <div class="vh">${RN('garden')}</div>${vr(D('Outside temperature', 'Buitentemperatuur'), D('Weather station', 'Weerstation'), deg(4.2), false)}${vr(D('Wind', 'Wind'), D('Weather station', 'Weerstation'), '4 m/s', false)}</div>
+    <div class="pfoot"><button class="btn">${t('ed.picked', { n: 2 })}</button><button class="btn pri">${t('ed.addN', { n: 2 })}</button></div></div>`;
   const picker = kind === 'chips' ? chipsPanel : pickPanel;
-  const bar = `<div class="editbar">${icon('pencil', 17)}<span><b>${t('ed.editing', { name: D('Family', 'Gezin') })}</b><br><small>${t('ed.shared')}</small></span><span class="r"><button class="btn sm">${t('ed.cancel')}</button><button class="btn sm pri">${t('ed.done')}</button></span></div>`;
-  if (P()) return `<div class="dash" style="padding-bottom:40px">${bar}${pickOpen ? picker : `${editor}`}</div>`;
-  return `<div class="dash" style="max-width:1180px">${bar}<div class="elayout"><div>${editor}</div>${pickOpen ? picker : kindsPanel}</div></div>`;
+  const top = `<section class="card edhead">${head('pencil', t('ed.editing', { name: DASH() }), t('ed.shared'), `<button class="btn sm">${t('ed.cancel')}</button><button class="btn sm pri">${t('ed.done')}</button>`)}</section>`;
+  if (P()) return `<div class="page">${top}${pickOpen ? `<div style="margin-top:16px">${picker}</div>` : editor}</div>`;
+  return `<div class="page">${top}<div class="elayout"><div>${editor}</div><div style="margin-top:16px">${pickOpen ? picker : kindsPanel}</div></div></div>`;
 }
 
 /* ----- 5 The AI move ----- */
 function move(off = false) {
-  const part = (key, sub, on) => `<div class="pick" role="checkbox" aria-checked="${on}" tabindex="0"><span class="cbox" ${on ? 'data-on' : ''}>${on ? icon('check', 13) : ''}</span><span class="tx"><b>${t(key)}</b><small>${sub}</small></span></div>`;
-  const li = (cls, ic, key) => `<li class="${cls}">${icon(ic, 16)}${t(key)}</li>`;
+  const part = (key, sub, on, first = false) => `<div class="pick${first ? ' first' : ''}" role="checkbox" aria-checked="${on}" tabindex="0"><span class="cbox" ${on ? 'data-on' : ''}>${on ? icon('check', 13) : ''}</span><span class="tx"><b>${t(key)}</b><small>${sub}</small></span></div>`;
+  const li = (ic, key) => `<li>${icon(ic, 16)}${t(key)}</li>`;
   return `<div class="page wz">${kicker()}<div class="ptop"><h1>${t('ai.title')}</h1></div><p class="lead">${t('ai.lead')}</p>${stepper(3)}
     <div class="body">${off ? `<div class="rnote warn" style="padding:12px 14px">${icon('alert', 16)}<span><b>${t('ai.offTitle')}</b><br>${t('ai.offText')}</span></div>` : ''}
       <div class="card"><div class="ch"><div><h3>${t('ai.what')}</h3><small>${t('ai.whatSub')}</small></div></div>
-        ${part('ai.answers', t('ai.answersSub', { n: 12 }), true)}${part('ai.dashboards', t('ai.dashboardsSub', { n: 3, c: 7 }), true)}${part('ai.automations', t('ai.automationsSub', { n: 16 }), true)}</div>
+        ${part('ai.answers', t('ai.answersSub', { n: 12 }), true, true)}${part('ai.automations', t('ai.automationsSub', { n: 16 }), true)}</div>
       <div class="card"><div class="ch"><span class="ic">${icon('shield', 18)}</span><div><h3>${t('ai.sent')}</h3><small>${t('ai.sentSub')}</small></div></div>
-        <div class="disc"><div class="yes"><span class="label">${t('ai.yes')}</span><ul>${li('', 'check', 'ai.yes1')}${li('', 'check', 'ai.yes2')}${li('', 'check', 'ai.yes3')}</ul></div>
-          <div class="no"><span class="label">${t('ai.no')}</span><ul>${li('', 'x', 'ai.no1')}${li('', 'x', 'ai.no2')}${li('', 'x', 'ai.no3')}${li('', 'x', 'ai.no4')}</ul></div></div>
+        <div class="disc"><div class="yes"><span class="label">${t('ai.yes')}</span><ul>${li('check', 'ai.yes1')}${li('check', 'ai.yes2')}</ul></div>
+          <div class="no"><span class="label">${t('ai.no')}</span><ul>${li('x', 'ai.no1')}${li('x', 'ai.no2')}${li('x', 'ai.no3')}${li('x', 'ai.no4')}</ul></div></div>
         <div class="who">${icon('sparkles', 16)}<span>${t('ai.who', { who: WHO.owner.name })}</span></div></div></div>
-    <div class="wz-foot"><span class="note">${t('ai.time')}</span><span class="sp"></span><button class="btn lg">${t('ai.skip')}</button>${off ? `<button class="btn lg">${t('ai.offGo')}</button>` : ''}<button class="btn lg pri" ${off ? 'disabled' : ''}>${icon('sparkles', 16)}${t('ai.start')}</button></div></div>`;
+    <div class="wz-foot"><span class="note-f">${t('ai.time')}</span><span class="sp"></span><button class="btn lg">${t('ai.skip')}</button>${off ? `<button class="btn lg">${t('ai.offGo')}</button>` : ''}<button class="btn lg pri" ${off ? 'disabled' : ''}>${icon('sparkles', 16)}${t('ai.start')}</button></div></div>`;
 }
 function moveRunning() {
   const s = (cls, key, sub = '') => `<li class="${cls}"><span class="mk">${cls === 'done' ? icon('check', 14) : cls === 'now' ? spin : ''}</span><span class="tx"><b>${t(key)}</b>${sub ? `<small>${sub}</small>` : ''}</span></li>`;
   return `<div class="page wz">${kicker()}<div class="ptop"><h1>${t('ai.workTitle')}</h1></div><p class="lead">${t('ai.workLead', { who: WHO.owner.name })}</p>${stepper(3)}
-    <div class="body"><div class="card"><ol class="steps">${s('done', 'ai.st.reading', t('ai.st.readingDone'))}${s('done', 'ai.st.rooms', t('ai.st.roomsDone'))}${s('now', 'ai.st.dashboards', t('ai.st.dashboardsNow'))}${s('wait', 'ai.st.automations')}${s('wait', 'ai.st.checking', t('ai.st.checkingSub'))}</ol></div></div>
-    <div class="wz-foot"><span class="note">${t('ai.time')}</span><span class="sp"></span><button class="btn lg">${t('ai.cancel')}</button></div></div>`;
+    <div class="body"><div class="card"><ol class="steps">${s('done', 'ai.st.reading', t('ai.st.readingDone'))}${s('done', 'ai.st.rooms', t('ai.st.roomsDone'))}${s('now', 'ai.st.automations', t('ai.st.automationsNow'))}${s('wait', 'ai.st.checking', t('ai.st.checkingSub'))}</ol></div></div>
+    <div class="wz-foot"><span class="note-f">${t('ai.time')}</span><span class="sp"></span><button class="btn lg">${t('ai.cancel')}</button></div></div>`;
 }
 const conf = (c) => chip(c === 'high' ? 'ok' : c === 'low' ? 'warn' : 'plain', t(`ai.${c}`));
 const ev = (kind, ref) => `<span><em>${t(`ev.${kind}`)}</em><code>${ref}</code></span>`;
-function prop({ says, why, evs, c, safety = false, now = false, made = false, st: s = 'proposed', first = false, low = false }) {
+function prop({ says, why, evs, c, safety = false, now = false, st: s = 'proposed', first = false, low = false }) {
   const safe = safety || now;
-  const accepted = made ? `<span class="stack">${chip('ok', t('ai.accepted'), 'check')}<button class="btn sm">${t('m.makeStart')}</button><button class="btn sm">${t('ai.openIt')}</button></span>` : chip('ok', t('ai.accepted'), 'check');
-  const acts = s === 'accepted' ? accepted : s === 'declined' ? chip('plain', t('ai.declined'))
+  const acts = s === 'accepted' ? chip('ok', t('ai.accepted'), 'check') : s === 'declined' ? chip('plain', t('ai.declined'))
     : safe && !OWNER() ? `<small style="font-size:12.5px;color:var(--mut);max-width:170px;text-align:right">${t('ai.ownerOnly')}</small>`
     : `<button class="btn sm">${t('ai.decline')}</button><button class="btn sm${safe ? ' pri' : ''}">${t('ai.accept')}</button>`;
   const nowLine = now && s === 'proposed' ? `<div class="now">${icon('shield', 15)}<span>${t(OWNER() ? 'ai.safetyNow' : 'ai.safetyNowOwner')}</span></div>` : '';
@@ -1338,25 +1275,21 @@ function moveReady(after = false) {
     + prop({ says: L('Keep “Spare socket” and “Socket 3” apart.', 'Houd “Spare socket” en “Socket 3” apart.'), why: L('They share a name pattern but sit on different Shellys in different rooms.', 'Ze lijken op elkaar, maar zitten op verschillende Shellys in verschillende ruimtes.'), evs: [['device', 'shelly-plug-s-3'], ['device', 'shelly-plus-1-7']], c: 'medium' })
     + prop({ says: L('The pantry light is in the Kitchen.', 'De voorraadkastlamp hoort bij de Keuken.'), why: L('Its name says pantry; Home has no Pantry room, and the Kitchen is the nearest match.', 'Zijn naam zegt voorraadkast; Thuis heeft geen ruimte Voorraadkast, en de Keuken komt het dichtst in de buurt.'), evs: [['entity', 'light.pantry']], c: 'low', low: true })
     + `<a href="#" class="more">${icon('down', 16)}${t('ai.moreN', { n: 8 })}</a>`;
-  const dashes = (after ? prop({ first: true, st: 'accepted', made: true, says: L('Make “Hallway tablet”: the hall’s lights, the front door and who’s home.', 'Maak “Tablet in de hal”: de lampen in de hal, de voordeur en wie er thuis is.'), why: L('Copied from the wall tablet’s dashboard; Home has every value it shows.', 'Gekopieerd van het dashboard van de wandtablet; Thuis heeft elke waarde die het laat zien.'), evs: [['card', 'dashboard-wall'], ['area', 'Hall']], c: 'high' }) : '')
-    + prop({ first: !after, says: L('Copy “Weather radar” as readings: outside temperature, wind and rain.', 'Kopieer “Weather radar” als metingen: buitentemperatuur, wind en regen.'), why: L('The card shows the weather station’s three values; Home has all three.', 'De kaart laat de drie waarden van het weerstation zien; Thuis heeft ze alle drie.'), evs: [['card', 'custom:weather-radar-card'], ['entity', 'sensor.weather_wind_speed'], ['value', L('Outside temperature', 'Buitentemperatuur')]], c: 'medium' })
-    + prop({ says: L('Copy “Pool pump” as a switch on the Garden page.', 'Kopieer “Pool pump” als schakelaar op de pagina Tuin.'), why: L('The button card switches one Shelly that Home already reads.', 'De knopkaart schakelt één Shelly die Thuis al leest.'), evs: [['card', 'custom:button-card'], ['entity', 'switch.pool_pump'], ['value', 'Shelly Plus 1']], c: 'high' })
-    + (after ? '' : `<a href="#" class="more">${icon('down', 16)}${t('ai.moreN', { n: 1 })}</a>`);
-  const groupHead = `<div class="gh">${icon('layers', 16)}<span>${t('ai.together', { name: '<b>Good night</b>', n: 2 })}</span>${OWNER() || true ? `<span class="r"><button class="btn sm">${t('ai.acceptBoth')}</button></span>` : ''}</div>`;
+  const groupHead = `<div class="gh">${icon('layers', 16)}<span>${t('ai.together', { name: '<b>Good night</b>', n: 2 })}</span><span class="r"><button class="btn sm">${t('ai.acceptBoth')}</button></span></div>`;
   const rules = (after ? prop({ first: true, now: true, says: L('“Garage door closes at night”: at 23:00 the garage door closes when it’s still open.', '“Garagedeur dicht ’s nachts”: om 23:00 gaat de garagedeur dicht als hij nog open is.'), why: L('Rewritten from “Garage: close at night”; the same time and door.', 'Omgeschreven uit “Garage: close at night”; dezelfde tijd en deur.'), evs: [['automation', 'Garage: close at night'], ['entity', 'cover.garage_door']], c: 'high' }) : '')
-    + prop({ first: !after, says: L('“Dinner at half past six”: at 18:30 on weekdays, the kitchen goes to Dinner.', '“Diner om half zeven”: om 18:30 op werkdagen gaat de keuken naar Diner.'), why: L('Rewritten from “Kitchen: dinner time”; the same time, days and scene.', 'Omgeschreven uit “Kitchen: dinner time”; dezelfde tijd, dagen en scène.'), evs: [['automation', 'Kitchen: dinner time'], ['scene', 'scene.kitchen_dinner']], c: 'high' })
+    + prop({ first: !after, says: L('“Dinner at half past six”: at 18:30 on weekdays, the kitchen goes to Dinner.', '“Diner om half zeven”: om 18:30 op werkdagen gaat de keuken naar Diner.'), why: L('Rewritten from “Kitchen: dinner time”; the same time, days and scene.', 'Omgeschreven uit “Kitchen: dinner time”; dezelfde tijd, dagen en scène.'), evs: [['automation', 'Kitchen: dinner time'], ['scene', 'scene.kitchen_dinner']], c: 'high', st: after ? 'accepted' : 'proposed' })
     + `<div class="grp">${groupHead}${prop({ says: L('“Good night lights”: at 23:30 every light downstairs goes off.', '“Welterusten lampen”: om 23:30 gaan alle lampen beneden uit.'), why: L('The first half of “Good night”.', 'De eerste helft van “Good night”.'), evs: [['automation', 'Good night'], ['area', 'Downstairs']], c: 'high' })}${prop({ says: L('“Good night blinds”: at 23:30 the living room blinds close.', '“Welterusten zonwering”: om 23:30 gaat de zonwering in de woonkamer dicht.'), why: L('The second half of “Good night”.', 'De tweede helft van “Good night”.'), evs: [['automation', 'Good night'], ['entity', 'cover.living_room_left']], c: 'high' })}</div>`
     + prop({ safety: true, says: L('“Blinds up in wind”: when the wind is above 12 m/s for a minute, the living room blinds go all the way up.', '“Zonwering omhoog bij wind”: als het langer dan een minuut harder waait dan 12 m/s, gaat de zonwering in de woonkamer helemaal omhoog.'), why: L('Rewritten from “Living room blinds: wind”. Protects the blinds, so you look at it yourself.', 'Omgeschreven uit “Living room blinds: wind”. Beschermt de zonwering, dus je bekijkt hem zelf.'), evs: [['automation', 'Living room blinds: wind'], ['entity', 'sensor.weather_wind_speed'], ['entity', 'cover.living_room_left']], c: 'high' })
     + prop({ safety: true, says: L('“Floor heating on demand”: the heat pump heats the floors only while a room’s valve asks for heat.', '“Vloerverwarming op vraag”: de warmtepomp verwarmt de vloeren alleen als de klep van een ruimte om warmte vraagt.'), why: L('Rewritten from “Floor heating: demand control”. Heating is a safety item.', 'Omgeschreven uit “Floor heating: demand control”. Verwarming is een veiligheidszaak.'), evs: [['automation', 'Floor heating: demand control'], ['entity', 'climate.heat_pump']], c: 'medium' })
     + `<a href="#" class="more">${icon('down', 16)}${t('ai.moreN', { n: after ? 11 : 12 })}</a>`;
   const stay = (name, why) => `<div class="lr"><span class="tx"><b>${name}</b><small>${why}</small></span></div>`;
   const stays = `<div class="lr first"><span class="tx"><b>Vacuum after school</b><small>${L('The robot vacuum isn’t in Home.', 'De robotstofzuiger staat niet in Thuis.')}</small></span></div>${stay('Holiday lights from calendar', L('Home doesn’t read calendars yet.', 'Thuis leest nog geen agenda’s.'))}${stay('Printer ink low', L('The printer isn’t in Home.', 'De printer staat niet in Thuis.'))}${stay('Zigbee button: hall', L('Zigbee devices aren’t in Home yet.', 'Zigbee-apparaten staan nog niet in Thuis.'))}`;
-  const sum = (key, sub, v, cls = '') => `<div><span class="label">${t(key)}</span><div class="v ${cls}">${v}</div><div class="s">${t(sub)}</div></div>`;
-  return `<div class="page wz">${kicker()}<div class="ptop"><h1>${t('ai.readyTitle')}</h1></div><p class="sub">${t('ai.readySub', { n: 41 })}</p>${stepper(3)}
-    <div class="body"><div class="card sumt">${sum('ai.safe', 'ai.safeSub', 29)}${sum('ai.look', 'ai.lookSub', 3)}${sum('ai.unsure', 'ai.unsureSub', 4)}${sum('ai.stays', 'ai.staysSub', 4)}</div>
-      <div class="bulk"><button class="btn lg pri">${icon('check', 16)}${t('ai.acceptAll', { n: after ? 28 : 29 })}</button><button class="btn lg">${t('ai.declineAll')}</button><span style="margin-left:auto"></span><button class="btn lg ghost">${icon('undo', 16)}${t('ai.again')}</button></div>
-      ${g('home', 'ai.g.answers', 'ai.g.answersSub', 12, answers)}${g('dash', 'ai.g.dashboards', 'ai.g.dashboardsSub', 3, dashes)}${g('zap', 'ai.g.rules', 'ai.g.rulesSub', 18, rules)}${g('cloud', 'ai.g.stays', 'ai.g.staysSub', 4, stays)}</div>
-    <div class="wz-foot"><span class="note">${t('ai.footNote')}</span><span class="sp"></span><button class="btn lg pri">${t('ai.next')}</button></div></div>${after ? `<div class="toast" role="status">${icon('shield', 18)}<span>${t(OWNER() ? 'ai.safetyNowDone' : 'ai.safetyNowDoneOwner')}</span></div>` : ''}`;
+  const sum = (key, sub, v) => `<div><span class="label">${t(key)}</span><div class="v">${v}</div><div class="s">${t(sub)}</div></div>`;
+  return `<div class="page wz">${kicker()}<div class="ptop"><h1>${t('ai.readyTitle')}</h1></div><p class="sub">${t('ai.readySub', { n: 38 })}</p>${stepper(3)}
+    <div class="body"><div class="card sumt">${sum('ai.safe', 'ai.safeSub', 26)}${sum('ai.look', 'ai.lookSub', 3)}${sum('ai.unsure', 'ai.unsureSub', 4)}${sum('ai.stays', 'ai.staysSub', 4)}</div>
+      <div class="bulk"><button class="btn lg pri">${icon('check', 16)}${t('ai.acceptAll', { n: after ? 25 : 26 })}</button><button class="btn lg">${t('ai.declineAll')}</button><span style="margin-left:auto"></span><button class="btn lg ghost">${icon('undo', 16)}${t('ai.again')}</button></div>
+      ${g('home', 'ai.g.answers', 'ai.g.answersSub', 12, answers)}${g('zap', 'ai.g.rules', 'ai.g.rulesSub', 18, rules)}${g('cloud', 'ai.g.stays', 'ai.g.staysSub', 4, stays)}</div>
+    <div class="wz-foot"><span class="note-f">${t('ai.footNote')}</span><span class="sp"></span><button class="btn lg pri">${t('ai.next')}</button></div></div>${after ? `<div class="toast" role="status">${icon('shield', 18)}<span>${t(OWNER() ? 'ai.safetyNowDone' : 'ai.safetyNowDoneOwner')}</span></div>` : ''}`;
 }
 
 /* ----- 6 Rules: one that can't be changed here; the take-over list with checks ----- */
@@ -1398,7 +1331,8 @@ function takeover(dialog = false) {
 }
 
 const SCREENS = {
-  start: () => start(), 'all-off': () => start('ask'), 'all-off-any': () => start('any'), 'all-off-failed': () => start('failed'), room: () => room(), 'scene-partly': () => room('scene-partly'), lights, energy, charger, dashboards, bringin, 'bringin-done': bringinDone,
+  start: () => start(), 'all-off': () => start('ask'), 'all-off-any': () => start('any'), 'all-off-failed': () => start('failed'),
+  room: () => room(), 'scene-partly': () => room('scene-partly'), lights: lightsPage, energy: energyPage, charger: chargerPage, dashboards,
   edit: () => edit(false), 'edit-pick': () => edit(true), 'edit-chips': () => edit(true, 'chips'),
   move: () => move(false), 'move-off': () => move(true), 'move-running': moveRunning, 'move-ready': () => moveReady(false), 'move-decided': () => moveReady(true),
   rule, takeover: () => takeover(false), anyway: () => takeover(true),
@@ -1414,7 +1348,7 @@ function render() {
   if (state.width !== 'desktop') app.setAttribute('data-phone', ''); else app.removeAttribute('data-phone');
   const dialog = DIALOGS.includes(state.screen);
   if (dialog) app.setAttribute('data-dialog', ''); else app.removeAttribute('data-dialog');
-  app.innerHTML = shell((SCREENS[state.screen] ?? start)(), fbar());
+  app.innerHTML = shell((SCREENS[state.screen] ?? SCREENS.start)());
   if (dialog) app.appendChild(app.querySelector('.scrim'));
   const toast = app.querySelector('.toast');
   if (toast) app.appendChild(toast);
@@ -1431,12 +1365,9 @@ document.addEventListener('click', (e) => {
   if (seg) { const key = seg.parentElement.id.slice(4); state[key] = seg.dataset.v; render(); return; }
   const g = e.target.closest('[data-go]');
   if (g && g.dataset.go) { e.preventDefault(); go(g.dataset.go); return; }
-  if (e.target.closest('.dback, .back, .fbar a, .dtabs a')) {
-    e.preventDefault();
-    const a = e.target.closest('.fbar a, .dtabs a');
-    if (a) { const i = [...a.parentElement.children].indexOf(a); go(['start', 'lights', 'energy', 'charger'][i]); return; }
-    go(state.screen === 'rule' ? 'takeover' : 'start'); return;
-  }
+  const tab = e.target.closest('.tabs .tab');
+  if (tab) { e.preventDefault(); go(['start', 'lights', 'energy', 'charger'][[...tab.parentElement.children].indexOf(tab)]); return; }
+  if (e.target.closest('.back')) { e.preventDefault(); go(state.screen === 'rule' ? 'takeover' : 'start'); return; }
   if (e.target.closest('.app a')) e.preventDefault();
 });
 
