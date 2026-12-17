@@ -13,6 +13,8 @@ import {
   waterZoneMeasures,
 } from '@whombat/home-api/v2';
 import {
+  BEDS_FLOW_ZONE,
+  BEDS_ZONE,
   LIVING_VALVE,
   WORKFLOW_CALL_EXAMPLES,
   WORKFLOW_REFS,
@@ -415,4 +417,38 @@ it('holds the garden’s flow switches as such from 2.43, and keeps an older app
   const plain = zones(older, 33);
   if (!('status' in plain) || plain.status !== 'items') throw Error('items');
   expect(plain.items.map((i) => waterZoneMeasures(i.item))).toEqual(['position', 'position', 'position']);
+});
+
+it('keeps an undo that would restore a flow switch for an editor that understands it', () => {
+  const owner = 'hp_fernownerabcdefg';
+  const demo = createDemoWorkflows(
+    () => Date.UTC(2033, 2, 7, 9),
+    () => ({ name: 'Sam', role: 'owner' as HomeRole }),
+  );
+  const setup = (input: object) =>
+    homeAnswerOutput(
+      'workflows.setup',
+      demo.answer('workflows.setup', { kind: 'water', ...input }, owner, 'owner', 'home_network'),
+    );
+  const save = (item: typeof BEDS_ZONE | typeof BEDS_FLOW_ZONE, request: string) => {
+    const draft = setup({ action: 'open', from: 'saved' });
+    if (draft.status !== 'draft') throw Error(draft.status);
+    const changed = setup({ action: 'put', draft: draft.draft, put: { section: 'zone', item } });
+    if (changed.status !== 'draft') throw Error(changed.status);
+    const preview = setup({ action: 'preview', draft: changed.draft });
+    if (preview.status !== 'preview' || !preview.confirm) throw Error(JSON.stringify(preview));
+    const saved = setup({ action: 'save', request, confirm: preview.confirm });
+    if (saved.status !== 'saved') throw Error(saved.status);
+    return saved;
+  };
+  save(BEDS_FLOW_ZONE, 'save-flow-switch');
+  const current = save(BEDS_ZONE, 'save-valve-position');
+  const undo = { action: 'undo', revision: current.revision, undo: current.undo };
+  expect(
+    demo.refusal('workflows.setup', { kind: 'water', ...undo }, owner, HOME_WATER_FLOW_MINOR - 1),
+  ).toMatchObject({
+    code: 'unsupported_version',
+    whoMustUpdate: 'whombat',
+  });
+  expect(setup(undo)).toMatchObject({ status: 'undone', enabled: false });
 });

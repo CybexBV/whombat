@@ -288,7 +288,9 @@ export function createDemoWorkflows(
     const now = clock();
     const water = state(now, lang).water;
     const box = {
-      saved: waterItemsUseFlow(water.items),
+      saved:
+        waterItemsUseFlow(water.items) ||
+        (read.data.action === 'undo' && waterItemsUseFlow(setup.undoItems(water, read.data, person, now))),
       draft: waterItemsUseFlow(setup.draftOf(person, 'water', now) ?? []),
     };
     return waterFlowSetupRefusal(read.data, minor, box, homeBox);
