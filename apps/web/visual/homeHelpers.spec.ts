@@ -350,6 +350,21 @@ test("a new number's form grows with the reader's text size and still fits a pho
       expectClean(await inspect(page, FORM, true), where);
       expectClean(await inspect(page, `${HELPERS} [data-home-helper]`, true), where);
       await form.evaluate((el) => el.scrollIntoView({ block: 'start' }));
+      const outcomes = page.locator('[data-home-imported-outcome]');
+      expect(await outcomes.count()).toBeGreaterThan(0);
+      for (const outcome of await outcomes.all()) {
+        expect(
+          await outcome.evaluate((el) => {
+            if (!el.parentElement) return false;
+            const row = el.parentElement.getBoundingClientRect();
+            const chip = el.getBoundingClientRect();
+            return (
+              chip.left >= row.left - 1 && chip.right <= row.right + 1 && el.scrollWidth <= el.clientWidth + 1
+            );
+          }),
+          where,
+        ).toBe(true);
+      }
       await shot(page, `form-grown-${theme}-${lang}`);
     }
   }

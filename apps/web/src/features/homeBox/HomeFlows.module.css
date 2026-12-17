@@ -372,6 +372,23 @@ div.rowText {
     grid-column: 1 / -1;
   }
 
+  /* At large text sizes, keep the full width for the choice and move the row controls below it. */
+  .part {
+    container-type: inline-size;
+  }
+
+  @container (width < 15rem) {
+    .part > .head {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .part > .head > :last-child {
+      grid-column: 1;
+      grid-row: auto;
+      justify-self: end;
+    }
+  }
+
   /* Steps inside a step line up with the part's own phone padding. */
   .inner {
     margin: 0 14px 14px;

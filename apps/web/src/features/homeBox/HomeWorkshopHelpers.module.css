@@ -541,7 +541,9 @@
     flex: 1 1 calc(100% - 46px);
   }
 
-  .outcomeChip {
+  .importedMain > .outcomeChip {
+    min-width: 0;
+    max-width: calc(100% - 46px);
     margin-left: 46px;
     white-space: normal;
     height: auto;

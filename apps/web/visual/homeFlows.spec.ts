@@ -428,6 +428,27 @@ for (const lang of LANGS) {
       // As a browser's or phone's text setting does: the root's size, which rem follows and px doesn't.
       await page.addStyleTag({ content: 'html { font-size: 200% !important; }' });
       await settle(page);
+      const kinds = page.locator(
+        '[data-home-rule-part] > div > [data-home-flow-whole]:first-child > [data-home-flow-whole-words]',
+      );
+      expect(await kinds.count()).toBeGreaterThan(0);
+      const split = await kinds.evaluateAll((els) =>
+        els.flatMap((el) => {
+          const node = el.firstChild;
+          if (!node || node.nodeType !== Node.TEXT_NODE) return [];
+          const range = document.createRange();
+          return [...(node.textContent ?? '').matchAll(/\p{L}+/gu)]
+            .filter((match) => {
+              const [word] = match;
+              const start = match.index;
+              range.setStart(node, start);
+              range.setEnd(node, start + word.length);
+              return range.getClientRects().length > 1;
+            })
+            .map(([word]) => word);
+        }),
+      );
+      expect(split, where).toEqual([]);
       const after = await reads(page);
       const sizes = Object.keys(GROWS).map(
         (what) => `${what}: ${before[what]?.size}px → ${after[what]?.size}px`,
