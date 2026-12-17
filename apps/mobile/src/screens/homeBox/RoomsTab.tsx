@@ -11,7 +11,7 @@
 import {
   type HealthCounts,
   type HomeFactView,
-  type HomeRoomCardView,
+  type HomeRoomTileView,
   type HomeTarget,
   type HomeViewOptions,
   homeFloorsView,
@@ -134,7 +134,7 @@ function RoomCard({
   o,
   onPress,
 }: {
-  room: HomeRoomCardView;
+  room: HomeRoomTileView;
   /** How many of its devices need a look (Home API 2.8). */
   look: number | undefined;
   o: HomeViewOptions;

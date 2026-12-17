@@ -83,6 +83,15 @@ export interface HomeControlTarget {
   range: ValueRange;
 }
 
+/**
+ * A value's channel on its device, as the Home box names a device with several (a two-channel dimmer, a double blind):
+ * its word past the first part, `-2` of `on-2` and `level-2`, nothing of `on`. A light's switch and level share it, and
+ * so do a blind's position and its Stop (`position-2`, `move-2`).
+ */
+export function homeControlChannel(value: string): string {
+  return value.slice(value.indexOf('.') + 1).replace(/^[a-z]+/, '');
+}
+
 export function homeControlTarget(device: DeviceId, v: Value): HomeControlTarget | null {
   if (!v.writable || !v.range || !v.id.startsWith(`${device}.`)) return null;
   return { device, control: v.id.slice(device.length + 1), value: v.id, range: v.range };
@@ -663,6 +672,11 @@ export function homeRowControls(
 ): HomeRowControlsView | null {
   if (!ctx.switching) return null;
   const values = [...(row.main ? [row.main] : []), ...row.more];
+  // The slot beside a measured temperature belongs to its own set point. An imported valve
+  // or a second zone may come first in the equipment's list of extra readings.
+  const channel = row.main ? homeControlChannel(row.main.id) : '';
+  const setpoint = row.kind === 'climate' ? values.find((v) => v.id === `${row.id}.set-to${channel}`) : null;
+  if (setpoint) values.sort((a, b) => Number(b === setpoint) - Number(a === setpoint));
   const device = { id: row.id, name: row.name, kind: row.kind, maker: row.maker };
   let toggle: HomeSwitchView | null = null;
   let slot: HomeSliderView | HomeStepperView | null = null;
@@ -674,6 +688,27 @@ export function homeRowControls(
   for (const v of values) {
     const target = homeControlTarget(row.id, v);
     if (!target) continue;
+    if (row.kind === 'blind' && row.main && homeControlChannel(v.id) !== channel) continue;
+    if (
+      row.kind === 'blind' &&
+      (target.range.kind === 'open' || (target.range.kind === 'state' && !isStopRange(target.range)))
+    ) {
+      // The room card draws the direction buttons. Keep their feedback even without a position slider.
+      moments.push(momentOf(v, device, target.range, ctx, o));
+      continue;
+    }
+    if (target.range.kind === 'number' && (row.kind === 'blind' || row.kind === 'climate')) {
+      if (row.kind === 'blind' && row.main && v !== row.main) continue;
+      if (setpoint && v !== setpoint) continue;
+      if (row.kind === 'climate' && row.main && target.control.startsWith('set-to') && v !== setpoint)
+        continue;
+      // The control otherwise defaults to its minimum. That isn't a measured temperature or position.
+      if (v.reading?.kind !== 'number' || v.reading.unit !== target.range.unit) {
+        // An absolute request can still be waiting for its first report.
+        moments.push(momentOf(v, device, target.range, ctx, o));
+        continue;
+      }
+    }
     if (isStopRange(target.range)) {
       if (!stop && row.kind === 'blind') {
         stop = {
@@ -683,6 +718,7 @@ export function homeRowControls(
           ...greyed(ctx, o),
           moving: false,
         };
+        moments.push(momentOf(v, device, target.range, ctx, o));
         drawn.push(v.id);
       }
       continue;
@@ -702,7 +738,7 @@ export function homeRowControls(
     moments.push(made.moment);
     drawn.push(v.id);
   }
-  if (!toggle && !slot && !stop && !colour && !warmth) return null;
+  if (!toggle && !slot && !stop && !colour && !warmth && !moments.some((m) => m.line || m.note)) return null;
   if (stop) stop.moving = moments.some((m) => m.moving);
   return {
     toggle,
