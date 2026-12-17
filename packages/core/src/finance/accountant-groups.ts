@@ -10,6 +10,7 @@
 import type { PeriodKey, VatPeriod } from '../domain/finance.js';
 import type {
   AccountantDocKind,
+  AccountantFileProblem,
   AccountantFileRole,
   AccountantIdentifiers,
   AccountantPeriod,
@@ -446,6 +447,24 @@ export function accountantNewestFirst<T extends AccountantVersionFacts>(files: r
       cmp(a.addedAt, b.addedAt) ||
       cmp(a.id, b.id),
   );
+}
+
+/** The problems grouping sets on a file itself; the rest of a file's problems stay as they were. */
+const GROUPING_PROBLEMS: ReadonlySet<string> = new Set(['ambiguous_period', 'superseded', 'same_filing']);
+
+/** The most problems a file keeps (the contract's). */
+const PROBLEMS_MAX = 20;
+
+/**
+ * A file's problems after grouping: what grouping says of it now in place of what it said before, within the problems a
+ * file keeps. Grouping's own stay, as they say where the file stands; the last of the rest make room for them.
+ */
+export function accountantGroupedProblems(
+  problems: readonly AccountantFileProblem[],
+  grouping: readonly AccountantFileProblem[],
+): AccountantFileProblem[] {
+  const rest = problems.filter((p) => !GROUPING_PROBLEMS.has(p.code));
+  return [...rest.slice(0, Math.max(0, PROBLEMS_MAX - grouping.length)), ...grouping];
 }
 
 /** What grouping says about one file of a group. */

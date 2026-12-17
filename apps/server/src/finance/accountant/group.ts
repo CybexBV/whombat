@@ -9,6 +9,7 @@
 import { type AccountantFileProblem, type AccountantTopic, newId } from '@whombat/core';
 import {
   accountantFiscalYear,
+  accountantGroupedProblems,
   accountantGroupKey,
   accountantVatPeriodKey,
   accountantVersions,
@@ -26,9 +27,6 @@ import {
 } from '../../db/schema/index';
 import { vatCadence } from '../vat-filing/movement';
 import { type AccountantFileRow, periodOfRow } from './rows';
-
-/** What grouping sets on a file itself; the rest of a file's problems stay as they were. */
-const GROUPING_PROBLEMS: ReadonlySet<string> = new Set(['ambiguous_period', 'superseded', 'same_filing']);
 
 /** The files of a business that take part: in it, not removed, not made private. */
 export function liveIn(adminId: string) {
@@ -263,11 +261,10 @@ export async function regroupAccountant(
   for (const p of planned) {
     const groupId = p.key ? (groupIdOf.get(p.key) ?? null) : null;
     const outcome = outcomeOf.get(p.row.id);
-    const problems: AccountantFileProblem[] = [
-      ...p.row.problems.filter((x) => !GROUPING_PROBLEMS.has(x.code)),
+    const problems = accountantGroupedProblems(p.row.problems, [
       ...(p.ambiguous ? [{ code: 'ambiguous_period' as const, at: null }] : []),
       ...(outcome?.problem ? [{ code: outcome.problem as 'superseded' | 'same_filing', at: null }] : []),
-    ];
+    ]);
     const next = {
       groupId,
       topic: p.topic,

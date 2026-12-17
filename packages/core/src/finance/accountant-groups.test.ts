@@ -5,6 +5,7 @@ import {
   accountantBusinessOf,
   accountantFiscalYear,
   accountantFolderBusiness,
+  accountantGroupedProblems,
   accountantGroupKey,
   accountantNewestFirst,
   accountantPlacement,
@@ -237,6 +238,16 @@ describe('versions', () => {
     expect(accountantVersions('vat', [corr, file('ret')]).mainFileId).toBe('ret');
   });
 
+  it('keeps what grouping says of a file within the problems a file keeps', () => {
+    const others = Array.from({ length: 20 }, (_, i) => ({ code: 'unchecked_fact' as const, at: `p.${i}` }));
+    const grouped = accountantGroupedProblems(
+      [...others, { code: 'same_filing', at: null }],
+      [{ code: 'superseded', at: null }],
+    );
+    expect(grouped).toHaveLength(20);
+    expect(grouped.at(-1)).toEqual({ code: 'superseded', at: null });
+    expect(grouped.filter((p) => p.code === 'same_filing')).toEqual([]);
+  });
 });
 
 describe('a sole trader', () => {
