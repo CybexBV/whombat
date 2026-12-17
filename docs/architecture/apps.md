@@ -671,6 +671,21 @@ opened: neither app has a player that shows it inside, so the row says so. Camer
 by person with Revoke, and Give access with nothing chosen for them (person, camera, what they may see, 1 to 90 days),
 sent once at the revision seen; a refusal or a lost answer reads the list again and nothing is sent again by itself.
 
+From 2.34 Home has the **Alarm**, a rehearsal that is never connected to anything, and the owner's Settings **Alarm
+setup** (`alarm` and its requests, `alarm.setup` and its preview, save and operation; web `HomeAlarm.tsx` and
+`HomeAlarmSetup.tsx`, phone `screens/homeBox/HomeAlarm.tsx` and `homeBoxApp/HomeAlarmSetupPart.tsx`, words in
+`i18n/messages/homeAlarm.ts`, views `homeBoxApp/alarm.ts`, reads and changes `alarmReact.ts`). The card always says it
+is a rehearsal and that no siren, lock or gate moves. It is read while the session is open, every 10 seconds, and
+offers exactly the buttons the contract's controls give the person's own rights, role and route on an answer at most
+30 seconds old; each request is checked again just before it goes, names the revision seen, is sent once and never
+again by itself, and a refusal names what was in the way. Arming chooses nothing for the person: the mode and any zone
+left out are theirs. A lock or gate request is recorded and held back. The owner sees what needs them and what stands
+between the rehearsal and live equipment. The setup is the owner's, on the home network or the box's own Link: from
+scratch or from the saved one, zones and sirens chosen from the home's own values, each person's rights one by one;
+Home reviews the draft as a save would, and the save, always switched off, sends Home's token while it holds. Undo
+previews going back once. A saved setup rehearses in shadow or is switched off by its revision and digest. A draft
+and a review go when the person, role, session or Home box changes.
+
 Once the move starts, Settings offers **Restart onboarding from scratch**. The shared `useHomeMoveRestart`
 hook resets the saved step during setup. In Shadow, during takeover or after completion it replays the
 wizard locally and returns to the current control state. When Home controls part of the home, Bring in

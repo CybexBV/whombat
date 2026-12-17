@@ -1,7 +1,7 @@
 /**
  * Home on a Home box at Home API 2.13 (docs/design-handoff/home-everywhere/, `?view=home`): what needs the person first,
- * with the one next step that helps, or that nothing does; then around the house with its cameras from 2.31, what Home
- * does next (never a preview or a proposal) and the last reply. Everything is Home's own (`householdHomeView`); a read the Home box doesn't answer
+ * with the one next step that helps, or that nothing does; then around the house with its cameras from 2.31, the
+ * alarm's rehearsal from 2.34, what Home does next (never a preview or a proposal) and the last reply. Everything is Home's own (`householdHomeView`); a read the Home box doesn't answer
  * keeps the existing Rooms page in its place.
  */
 import { Link } from '@tanstack/react-router';
@@ -13,6 +13,7 @@ import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { useHomeBase } from '../homeBoxApp/context';
 import { EverydaySetupCard } from './EverydaySetup';
+import { HomeAlarmHere } from './HomeAlarm';
 import s from './Household.module.css';
 import { HouseholdCamerasHere } from './HouseholdCameras';
 import { HouseholdDriveway } from './HouseholdDriveway';
@@ -70,6 +71,7 @@ export function HouseholdHome({ o, fallback }: { o: HomeViewOptions; fallback: R
       {!view || empty ? (
         <>
           <StateNotice read={read} w={w} empty={empty ? w.empty.home : null} onRetry={retry} />
+          <HomeAlarmHere o={o} />
           <HouseholdCamerasHere o={o} />
         </>
       ) : (
@@ -126,6 +128,7 @@ export function HouseholdHome({ o, fallback }: { o: HomeViewOptions; fallback: R
               <HouseholdCamerasHere o={o} />
             </div>
             <div className={s.column}>
+              <HomeAlarmHere o={o} />
               <Card
                 title={w.home.upNext}
                 extra={<More href={`${base}/routines`}>{w.nav.routines}</More>}

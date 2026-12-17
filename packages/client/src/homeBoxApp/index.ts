@@ -69,6 +69,7 @@ export {
   type You,
 } from '@whombat/home-api/v2';
 export type { HomeBoxEntry, OwnHomeBox } from '../homeBox/v2/boxes';
+export * from './alarm';
 export * from './api';
 export * from './appSensors';
 export * from './assistance';

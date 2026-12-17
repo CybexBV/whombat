@@ -51,6 +51,7 @@ import { Toggle } from '../../components/Toggle';
 import { useWebI18n } from '../../i18n/provider';
 import { useLocaleWords } from '../../i18n/words';
 import { PASSKEYS, webAuthnExists } from '../../managed/passkeyEnv';
+import { HomeAlarmSetupHere } from '../homeBox/HomeAlarmSetup';
 import hb from '../homeBox/HomeBox.module.css';
 import { BackupsRow, ControlRow, SourcesRow } from '../homeBox/HomeBoxSetup';
 import { PlaceSettingsRow } from '../homeBox/HomeManage';
@@ -121,6 +122,7 @@ function Settings({ here }: { here: HomeBoxHere }) {
         {household && homeOnlineAccountsShown(here) ? (
           <HomeOnlineAccountsCard key={here.box} here={here} />
         ) : null}
+        {household ? <HomeAlarmSetupHere /> : null}
         <section className={hb.card} aria-labelledby={titleId} data-home-box-about="">
           <div className={hb.head}>
             <span className={hb.tile} aria-hidden="true">

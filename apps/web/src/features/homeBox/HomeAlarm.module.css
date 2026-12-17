@@ -1,0 +1,153 @@
+/*
+ * The alarm card on Home and the alarm setup in Settings (Home API 2.34), drawn as the household cards around them
+ * (Household.module.css, docs/design-handoff/home-everywhere/home.css): a partition is a row with what keeps it from
+ * arming and its incidents under it, the person's own buttons after; the setup's parts are groups of rows; the sheets'
+ * choices are whole 44px targets. Tokens only. Every size follows the text, so larger text wraps instead of spilling.
+ */
+
+.part + .part,
+.group + .group {
+  border-top: 1px solid var(--line);
+}
+
+.under {
+  padding: 0 0 12px 53px;
+}
+
+.label {
+  margin: 4px 0 2px;
+  color: var(--ink2);
+  font-size: 0.903rem;
+  font-weight: 700;
+}
+
+.list {
+  display: grid;
+  gap: 4px;
+  margin: 0 0 8px;
+  padding: 0;
+  list-style: none;
+}
+
+.item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+  min-height: 44px;
+}
+
+.note {
+  margin: 0 0 6px;
+  color: var(--ink2);
+  font-size: 0.903rem;
+}
+
+.muted {
+  color: var(--mut);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 4px 0 6px;
+}
+
+.problem {
+  margin: 4px 0 10px;
+  color: var(--warn-text);
+  font-size: 0.903rem;
+}
+
+.checked {
+  margin: 10px 0 0;
+  color: var(--mut);
+  font-size: 0.903rem;
+}
+
+.sub {
+  margin: 16px 0 4px;
+  font-size: 1rem;
+  font-weight: 700;
+}
+
+/* The sheets: a legend over choice rows, each a whole 44px target with its own control. */
+.fields {
+  display: grid;
+  gap: 4px;
+  margin: 0 0 14px;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+
+.legend {
+  padding: 0;
+  margin-bottom: 4px;
+  font-weight: 700;
+}
+
+.option {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  min-height: 44px;
+  padding: 10px 0;
+  cursor: pointer;
+}
+
+.option + .option {
+  border-top: 1px solid var(--line);
+}
+
+/* Sized by the text, so larger text keeps each control as big as its words and beside their first line. */
+.option input {
+  flex: none;
+  width: 1.2em;
+  height: 1.2em;
+  margin: 0.125em 0 0;
+  accent-color: var(--brand);
+}
+
+.option input:focus-visible,
+.field input:focus-visible {
+  outline: 3px solid var(--brand);
+  outline-offset: 3px;
+}
+
+.field {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  margin: 0 0 12px;
+  font-weight: 600;
+}
+
+.field input {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-button);
+  background: var(--sf);
+  color: var(--ink);
+  font: inherit;
+  font-weight: 400;
+}
+
+.numbers {
+  display: grid;
+  /* Side by side where they fit, one under the other on a phone or with large text. */
+  grid-template-columns: repeat(auto-fit, minmax(min(10em, 100%), 1fr));
+  gap: 0 12px;
+}
+
+@container household (max-width: 520px) {
+  .under {
+    padding-left: 0;
+  }
+}

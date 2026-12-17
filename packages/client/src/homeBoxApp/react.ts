@@ -193,6 +193,7 @@ export function useHomeUpdatesChannelSet(api: HomeAppApi | null) {
     },
   });
 }
+export * from './alarmReact';
 export * from './appSensorsReact';
 export * from './assistanceReact';
 export * from './backupRecoveryReact';

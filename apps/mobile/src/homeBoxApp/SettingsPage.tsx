@@ -44,6 +44,7 @@ import { BackupsPart } from './BackupsPart';
 import { HomeCameraAccessPart } from './CameraAccessPart';
 import { HomeConnectionLine } from './ConnectionLine';
 import { useHomeDevice } from './device';
+import { HomeAlarmSetupPart } from './HomeAlarmSetupPart';
 import { type HomeBoxHere, useHomeBoxScope } from './here';
 import { HomeMigrateSettingsRows } from './migrateSettings';
 import { HomeNotifyPart } from './NotifyPart';
@@ -91,6 +92,8 @@ export function HomeBoxSettingsPage({ back }: { back?: string }) {
       {homeOnlineAccountsPartShown(here) ? (
         <HomeOnlineAccountsPart key={`online-${here.box}`} here={here} />
       ) : null}
+      {/* From 2.34, for the owner: the alarm rehearsal's setup, saved switched off and never connected. */}
+      <HomeAlarmSetupPart key={`alarm-${here.box}`} here={here} />
       {here.powers.decide && here.state.phase === 'open' ? (
         <Card>
           <ControlPart
