@@ -526,17 +526,20 @@ test('a choice two levels in is still a select: the keyboard reaches and changes
   expectClean(await inspect(page, '[data-home-workshop-flow]', true), 'a choice changed from the keyboard');
 });
 
-test('flows and nested steps fit a phone at twice the text size', async ({ page }) => {
-  for (const theme of THEMES) {
-    await openHarness(page, 'flows', theme, 'nl', 390);
-    await page.addStyleTag({ content: 'html { font-size: 200% !important; }' });
-    await settle(page);
-    expectClean(await inspect(page, BOTH, true), `cards, large text, ${theme}`);
-    await shot(page, `cards-large-${theme}`);
-    await flowRow(page, FAKE_FLOW_REFS.evening).locator('[data-home-flow-edit-open]').click();
-    await page.locator('[data-home-workshop-flow] [data-home-flow-phase="edit"]').waitFor();
-    await settle(page);
-    expectClean(await inspect(page, '[data-home-workshop-flow]', true), `steps, large text, ${theme}`);
-    await shot(page, `editor-large-${theme}`);
-  }
+test.describe('Dutch browser', () => {
+  test.use({ locale: 'nl-NL' });
+  test('flows and nested steps fit a phone at twice the text size', async ({ page }) => {
+    for (const theme of THEMES) {
+      await openHarness(page, 'flows', theme, 'nl', 390);
+      await page.addStyleTag({ content: 'html { font-size: 200% !important; }' });
+      await settle(page);
+      expectClean(await inspect(page, BOTH, true), `cards, large text, ${theme}`);
+      await shot(page, `cards-large-${theme}`);
+      await flowRow(page, FAKE_FLOW_REFS.evening).locator('[data-home-flow-edit-open]').click();
+      await page.locator('[data-home-workshop-flow] [data-home-flow-phase="edit"]').waitFor();
+      await settle(page);
+      expectClean(await inspect(page, '[data-home-workshop-flow]', true), `steps, large text, ${theme}`);
+      await shot(page, `editor-large-${theme}`);
+    }
+  });
 });
