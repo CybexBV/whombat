@@ -13,6 +13,11 @@ export const DASH_HOUSEHOLD_WORDS = treeCatalogs(
     offline: 'The Home box can’t be reached now.',
     hide: 'Hide',
     cancel: 'Cancel',
+    remove: 'Remove',
+    removeEvent: 'Remove this event?',
+    clearDone: 'Clear completed',
+    clearMine: 'Clear my completed items',
+    clearAsk: 'Remove completed items from this list?',
     everyone: 'Everyone',
     onlyYou: 'Only you see this',
     refused: {
@@ -95,6 +100,11 @@ export const DASH_HOUSEHOLD_WORDS = treeCatalogs(
     offline: 'De Home-box is nu niet bereikbaar.',
     hide: 'Verbergen',
     cancel: 'Annuleren',
+    remove: 'Verwijderen',
+    removeEvent: 'Deze afspraak verwijderen?',
+    clearDone: 'Afgevinkte items wissen',
+    clearMine: 'Mijn afgevinkte items wissen',
+    clearAsk: 'Afgevinkte items uit deze lijst verwijderen?',
     everyone: 'Iedereen',
     onlyYou: 'Alleen jij ziet dit',
     refused: {

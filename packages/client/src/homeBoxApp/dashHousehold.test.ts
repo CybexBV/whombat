@@ -42,6 +42,24 @@ describe('the household widgets’ views', () => {
     expect(dashCalendarView({ ...board, calendar: null }, null, O)).toBeNull();
   });
 
+  it('only offers to remove another person’s plans to admins and owners', () => {
+    if (!board.calendar || !board.lists) throw Error('missing fixture');
+    const shared = {
+      ...board,
+      may: { removeAny: false },
+      calendar: { ...board.calendar, events: board.calendar.events.map((e) => ({ ...e, mine: false })) },
+      lists: {
+        ...board.lists,
+        groceries: board.lists.groceries.map((i) => ({ ...i, done: true, mine: false })),
+      },
+    };
+    expect(dashCalendarView(shared, null, O)?.events[0]?.removable).toBe(false);
+    expect(dashListView(shared, 'groceries', MARA, O)?.clear).toBeNull();
+    const admin = { ...shared, may: { removeAny: true } };
+    expect(dashCalendarView(admin, null, O)?.events[0]?.removable).toBe(true);
+    expect(dashListView(admin, 'groceries', MARA, O)?.clear).toBeTruthy();
+  });
+
   it('starts a week on Monday', () => {
     expect(dashWeekStart('2026-12-17')).toBe('2026-12-14');
     expect(dashWeekStart('2026-12-14')).toBe('2026-12-14');

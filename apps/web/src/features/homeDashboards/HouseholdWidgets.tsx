@@ -222,9 +222,58 @@ interface PartProps {
 
 /* Calendar ------------------------------------------------------------------------------------------------------- */
 
+function ConfirmRemoval({
+  ctx,
+  title,
+  detail,
+  close,
+  remove,
+  can,
+}: {
+  ctx: DashCtx;
+  title: string;
+  detail: string;
+  close: () => void;
+  remove: () => void;
+  can: boolean;
+}) {
+  const w = dashHouseholdWords(ctx.o.locale);
+  return (
+    <Modal
+      open
+      onOpenChange={(open) => {
+        if (!open) close();
+      }}
+    >
+      <div className={s.form}>
+        <ModalTitle className={s.formTitle}>{title}</ModalTitle>
+        <p>{detail}</p>
+        <div className={s.actions}>
+          <Button type="button" variant="ghost" size="xl" onClick={close}>
+            {w.cancel}
+          </Button>
+          <Button
+            type="button"
+            variant="primary"
+            size="xl"
+            disabled={!can}
+            onClick={() => {
+              close();
+              remove();
+            }}
+          >
+            {w.remove}
+          </Button>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
 function CalendarCard({ title, h, can, ctx, notes }: PartProps) {
   const w = dashHouseholdWords(ctx.o.locale);
   const board = h.read?.board;
+  const [removing, setRemoving] = useState<string | null>(null);
   const [chosen, setChosen] = useState<DashHouseholdDate | null>(null);
   const [adding, setAdding] = useState(false);
   const v = useMemo(() => (board ? dashCalendarView(board, chosen, ctx.o) : null), [board, chosen, ctx.o]);
@@ -234,6 +283,7 @@ function CalendarCard({ title, h, can, ctx, notes }: PartProps) {
         <p className={s.quiet}>{w.calendar.older}</p>
       </Card>
     );
+  const event = v.events.find((e) => e.key === removing && e.removable);
   const add = (
     <button
       type="button"
@@ -266,19 +316,37 @@ function CalendarCard({ title, h, can, ctx, notes }: PartProps) {
       <div className={s.caps}>{v.caption}</div>
       {v.events.length ? (
         v.events.map((e) => (
-          <div key={e.key} className={s.event} style={tone(e.who.tone)}>
+          <button
+            type="button"
+            key={e.key}
+            className={s.event}
+            style={tone(e.who.tone)}
+            disabled={!e.removable || !can}
+            onClick={() => setRemoving(e.key)}
+            aria-label={e.spoken}
+          >
             <time>{e.time}</time>
             <div className={s.grow}>
               <b>{e.title}</b>
               <small className={s.small}>{e.who.name}</small>
             </div>
             <Who person={e.who} />
-          </div>
+          </button>
         ))
       ) : (
         <div className={s.empty}>{w.calendar.empty}</div>
       )}
       {notes}
+      {event ? (
+        <ConfirmRemoval
+          ctx={ctx}
+          title={w.removeEvent}
+          detail={event.spoken}
+          can={can}
+          close={() => setRemoving(null)}
+          remove={() => void h.send({ op: 'event.remove', event: event.key })}
+        />
+      ) : null}
       <EventForm
         open={adding}
         title={v.formTitle}
@@ -367,6 +435,7 @@ function EventForm({
 function ListCard({ title, h, can, you, ctx, notes }: PartProps & { you: string | null }) {
   const w = dashHouseholdWords(ctx.o.locale);
   const board = h.read?.board;
+  const [clear, setClear] = useState(false);
   const [list, setList] = useState<DashHouseholdList>('groceries');
   const [adding, setAdding] = useState(false);
   const v = useMemo(() => (board ? dashListView(board, list, you, ctx.o) : null), [board, list, you, ctx.o]);
@@ -415,6 +484,21 @@ function ListCard({ title, h, can, you, ctx, notes }: PartProps & { you: string 
       )}
       {notes}
       <Foot>{v.foot}</Foot>
+      {v.clear ? (
+        <button className={s.link} type="button" disabled={!can} onClick={() => setClear(true)}>
+          {v.clear}
+        </button>
+      ) : null}
+      {clear ? (
+        <ConfirmRemoval
+          ctx={ctx}
+          title={w.clearAsk}
+          detail={w.list[list]}
+          can={can}
+          close={() => setClear(false)}
+          remove={() => void h.send({ op: 'list.clearDone', list })}
+        />
+      ) : null}
       <ItemForm
         open={adding}
         title={v.formTitle}
@@ -449,13 +533,14 @@ function ItemForm({
 }) {
   const w = dashHouseholdWords(ctx.o.locale);
   const f = w.list.form;
+  const firstPerson = people[0]?.id ?? '';
   const [text, setText] = useState('');
   const [who, setWho] = useState('');
   useEffect(() => {
     if (!open) return;
     setText('');
-    setWho(people[0]?.id ?? '');
-  }, [open, people]);
+    setWho(firstPerson);
+  }, [open, firstPerson]);
   const submit = (e: FormEvent) => {
     e.preventDefault();
     const t = text.trim();

@@ -319,7 +319,7 @@ function TileCard({ widget, ctx }: { widget: NonNullable<ReturnType<typeof dashT
   };
   const lit = t.on === true;
   const tone = toneOf(lit ? t.tone : null);
-  const Glyph = GLYPH_ICON[t.glyph];
+  const Glyph = t.tap === 'details' ? ChevronRight : GLYPH_ICON[t.glyph];
   const TileIcon = TILE_ICON[t.icon];
   const control = t.tap === 'control';
   return (

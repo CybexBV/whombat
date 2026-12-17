@@ -143,7 +143,19 @@
   border-radius: 50%;
   background: var(--chart2);
 }
+.event:enabled {
+  cursor: pointer;
+}
+.event:enabled:hover {
+  background: var(--sf2);
+}
 .event {
+  background: none;
+  font: inherit;
+  text-align: left;
+  color: inherit;
+  border: 0;
+  width: 100%;
   display: flex;
   align-items: center;
   gap: 8px;

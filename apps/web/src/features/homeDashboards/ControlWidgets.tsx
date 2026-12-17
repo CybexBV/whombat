@@ -216,7 +216,7 @@ function TileCard({ widget, ctx }: { widget: NonNullable<ReturnType<typeof dashT
     if (t.send.ask) return setSheet('ask');
     send();
   };
-  const glyph = GLYPH_ICON[t.glyph];
+  const glyph = t.tap === 'details' ? ChevronRight : GLYPH_ICON[t.glyph];
   const lit = t.on === true;
   return (
     <article

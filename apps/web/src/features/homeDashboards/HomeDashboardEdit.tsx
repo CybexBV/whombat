@@ -18,6 +18,7 @@ import {
   type DashWidth,
   dashAirSlot,
   dashboardSectionWidth,
+  dashboardUsesGrid,
   dashCanAddItems,
   dashDraftSave,
   dashFigure,
@@ -198,7 +199,10 @@ function Editor({
     o,
   );
   const { draft, edit, adding, preview } = editor;
-  const [shut, setShut] = useState(false);
+  const grid = draft.layout && dashboardUsesGrid(editor.sections);
+  const [shut, setShut] = useState(grid);
+  const [pageSettings, setPageSettings] = useState(false);
+  const arrangingGrid = grid && shut && adding === null;
   const layout = useRef<HTMLDivElement>(null);
   const previous = useRef(adding);
   const count = editor.input.page.sections.length;
@@ -254,7 +258,7 @@ function Editor({
   const movePage = (from: number, to: number) => edit({ type: 'move', list: 'pages', from, to });
   const moveSection = (from: number, to: number) => edit({ type: 'move', list: 'sections', from, to });
   function openLibrary() {
-    setShut(false);
+    setShut(grid);
     editor.browse();
   }
   if (preview)
@@ -359,7 +363,7 @@ function Editor({
               type="button"
               className={cx(s.btn, s.btnSm)}
               onClick={() => {
-                setShut(false);
+                setShut(grid);
                 editor.choose('heading');
               }}
               data-dash-add-heading=""
@@ -391,46 +395,71 @@ function Editor({
         </div>
         <div ref={layout} className={cx(ms.elayout, adding === null && shut && ms.wide)}>
           <div className={cx(adding !== null && ms.editorAside)}>
-            <Heading>{e.pages}</Heading>
-            <div className={ms.epages}>
-              {draft.pages.map((p, i) => (
-                <span
-                  key={p.key}
-                  className={ms.epage}
-                  aria-current={i === draft.page ? 'true' : undefined}
-                  {...dropOn('pages', i, movePage)}
-                >
-                  <Grip list="pages" index={i} count={draft.pages.length} label={e.drag} move={movePage} />
+            {arrangingGrid ? (
+              <div className={cx(s.tabs, s.widgetTabs)} data-dash-arrange-tabs="">
+                {draft.pages.map((p, i) => (
                   <button
                     type="button"
-                    className={ms.epageName}
+                    className={cx(s.tab, ms.pageTab)}
+                    aria-current={i === draft.page ? 'page' : undefined}
+                    key={p.key}
                     onClick={() => edit({ type: 'page', index: i })}
                   >
                     {p.title}
-                    {p.bar ? <span className={ms.barMark}>{e.inBar}</span> : null}
                   </button>
-                  <button
-                    type="button"
-                    className={ms.x}
-                    aria-label={fill(e.removeItem, { name: p.title })}
-                    disabled={draft.pages.length <= 1}
-                    onClick={() => edit({ type: 'pageRemove', index: i })}
+                ))}
+                <button
+                  type="button"
+                  className={cx(s.btn, s.btnSm, ms.pageOptions)}
+                  aria-label={e.pages}
+                  onClick={() => setPageSettings(!pageSettings)}
+                  aria-expanded={pageSettings}
+                >
+                  <Icon icon={Pencil} size={14} />
+                  {e.pages}
+                </button>
+              </div>
+            ) : null}
+            <div hidden={arrangingGrid && !pageSettings}>
+              <Heading>{e.pages}</Heading>
+              <div className={ms.epages}>
+                {draft.pages.map((p, i) => (
+                  <span
+                    key={p.key}
+                    className={ms.epage}
+                    aria-current={i === draft.page ? 'true' : undefined}
+                    {...dropOn('pages', i, movePage)}
                   >
-                    <Icon icon={X} size={13} />
-                  </button>
-                </span>
-              ))}
-              <button
-                type="button"
-                className={ms.eadd}
-                onClick={() => edit({ type: 'pageAdd', title: e.newPage })}
-              >
-                <Icon icon={Plus} size={15} />
-                {e.addPage}
-              </button>
-            </div>
-            {page ? (
-              <>
+                    <Grip list="pages" index={i} count={draft.pages.length} label={e.drag} move={movePage} />
+                    <button
+                      type="button"
+                      className={ms.epageName}
+                      onClick={() => edit({ type: 'page', index: i })}
+                    >
+                      {p.title}
+                      {p.bar ? <span className={ms.barMark}>{e.inBar}</span> : null}
+                    </button>
+                    <button
+                      type="button"
+                      className={ms.x}
+                      aria-label={fill(e.removeItem, { name: p.title })}
+                      disabled={draft.pages.length <= 1}
+                      onClick={() => edit({ type: 'pageRemove', index: i })}
+                    >
+                      <Icon icon={X} size={13} />
+                    </button>
+                  </span>
+                ))}
+                <button
+                  type="button"
+                  className={ms.eadd}
+                  onClick={() => edit({ type: 'pageAdd', title: e.newPage })}
+                >
+                  <Icon icon={Plus} size={15} />
+                  {e.addPage}
+                </button>
+              </div>
+              {page ? (
                 <div className={ms.epageOpts}>
                   <label className={ms.epageTitle}>
                     <span className={s.label}>{e.pageTitle}</span>
@@ -451,22 +480,28 @@ function Editor({
                     {fill(page.bar ? e.barOff : e.barOn, { name: page.title })}
                   </button>
                 </div>
-                <Heading>{fill(e.sections, { page: page.title })}</Heading>
+              ) : null}
+            </div>
+            {page ? (
+              <>
+                {!arrangingGrid ? <Heading>{fill(e.sections, { page: page.title })}</Heading> : null}
                 {page.sections.length === 0 ? <p className={s.quiet}>{w.page.empty}</p> : null}
-                {page.sections.map((sec, i) => (
-                  <EditSection
-                    // biome-ignore lint/suspicious/noArrayIndexKey: sections have no id; their place on the page is their key
-                    key={`${page.key}-${i}-${sec.kind}`}
-                    draft={draft}
-                    index={i}
-                    count={page.sections.length}
-                    w={w}
-                    edit={edit}
-                    moveSection={moveSection}
-                    editor={editor}
-                    onAddItems={() => editor.browse(i)}
-                  />
-                ))}
+                <div className={arrangingGrid ? cx(s.layout, ms.arrangeGrid) : undefined}>
+                  {page.sections.map((sec, i) => (
+                    <EditSection
+                      // biome-ignore lint/suspicious/noArrayIndexKey: sections have no id; their place on the page is their key
+                      key={`${page.key}-${i}-${sec.kind}`}
+                      draft={draft}
+                      index={i}
+                      count={page.sections.length}
+                      w={w}
+                      edit={edit}
+                      moveSection={moveSection}
+                      editor={editor}
+                      onAddItems={() => editor.browse(i)}
+                    />
+                  ))}
+                </div>
                 <button
                   type="button"
                   className={cx(ms.eadd, ms.eaddWide)}
@@ -551,7 +586,10 @@ function EditSection({
           : null;
   return (
     <div
-      className={cx(ms.esec, selected && ms.selected)}
+      className={cx(ms.esec, selected && ms.selected, dashboardUsesGrid(editor.sections) && s.cell)}
+      data-kind={sec.kind}
+      data-span={selected || arranging ? 'full' : width}
+      data-expanded={selected || arranging || undefined}
       data-dash-edit-section={sec.kind}
       {...dropOn('sections', index, moveSection)}
     >
@@ -778,6 +816,7 @@ function EditHeading({
   return (
     <div
       className={cx(ms.esec, ms.ehead)}
+      data-span="full"
       data-dash-edit-section="heading"
       {...dropOn('sections', index, moveSection)}
     >

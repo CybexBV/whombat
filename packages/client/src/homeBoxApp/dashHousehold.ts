@@ -154,6 +154,7 @@ export interface DashCalendarDay {
 }
 
 export interface DashCalendarEvent {
+  removable: boolean;
   key: string;
   /** “18:30”, or “All day” */
   time: string;
@@ -211,6 +212,7 @@ export function dashCalendarView(
       const time = e.time ?? w.allDay;
       return {
         key: e.id,
+        removable: e.mine || board.may.removeAny,
         time,
         title: e.title,
         who,
@@ -242,6 +244,7 @@ export interface DashListRow {
 export interface DashListView {
   list: PlannerList;
   rows: DashListRow[];
+  clear: string | null;
   /** “2 left” */
   left: string;
   /** “Shared with Mila and Jules”, or that only the person sees it. */
@@ -271,6 +274,11 @@ export function dashListView(
   return {
     list,
     rows,
+    clear: board.lists[list].some((i) => i.done && (i.mine || board.may.removeAny))
+      ? board.may.removeAny
+        ? words.clearDone
+        : words.clearMine
+      : null,
     left: fillWords(w.left, { count: String(rows.filter((r) => !r.done).length) }),
     foot: others.length ? fillWords(w.sharedWith, { names }) : words.onlyYou,
     formTitle: list === 'groceries' ? w.form.groceries : w.form.tasks,

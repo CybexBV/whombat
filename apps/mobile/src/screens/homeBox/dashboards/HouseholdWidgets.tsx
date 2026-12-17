@@ -26,7 +26,7 @@ import ChefHat from 'lucide-react-native/icons/chef-hat';
 import Dog from 'lucide-react-native/icons/dog';
 import Timer from 'lucide-react-native/icons/timer';
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
-import { View } from 'react-native';
+import { Alert, View } from 'react-native';
 import Svg, { Circle } from 'react-native-svg';
 import { useHomeAlarmPlace } from '../../../homeBoxApp/alarmHere';
 import { useHomeBoxScope } from '../../../homeBoxApp/here';
@@ -408,14 +408,14 @@ function CalendarCard({ title, h, can, ctx, notes }: PartProps) {
     setWho('');
     setAdding(true);
   };
-  const ok = !!name.trim() && CLOCK.test(time) && can;
+  const ok = !!name.trim() && (!time || CLOCK.test(time)) && can;
   const save = async () => {
     if (!ok) return;
     const sent = await h.send({
       op: 'event.add',
       date: v.chosen,
       title: name.trim(),
-      time,
+      ...(time ? { time } : {}),
       ...(who ? { for: who } : {}),
     });
     if (sent) setAdding(false);
@@ -474,9 +474,21 @@ function CalendarCard({ title, h, can, ctx, notes }: PartProps) {
       </Text>
       {v.events.length ? (
         v.events.map((e) => (
-          <View
+          <Touchable
             key={e.key}
-            accessible
+            disabled={!can || !e.removable}
+            feedback="fade"
+            accessibilityRole={e.removable ? 'button' : 'text'}
+            onPress={() =>
+              Alert.alert(w.removeEvent, e.spoken, [
+                { text: w.cancel, style: 'cancel' },
+                {
+                  text: w.remove,
+                  style: 'destructive',
+                  onPress: () => void h.send({ op: 'event.remove', event: e.key }),
+                },
+              ])
+            }
             accessibilityLabel={e.spoken}
             style={{
               flexDirection: 'row',
@@ -499,7 +511,7 @@ function CalendarCard({ title, h, can, ctx, notes }: PartProps) {
               <Small>{e.who.name}</Small>
             </View>
             <Who person={e.who} />
-          </View>
+          </Touchable>
         ))
       ) : (
         <Empty>{w.calendar.empty}</Empty>
@@ -522,7 +534,7 @@ function CalendarCard({ title, h, can, ctx, notes }: PartProps) {
           mono
           maxLength={5}
           keyboardType="numbers-and-punctuation"
-          error={CLOCK.test(time) ? null : f.timeHint}
+          error={!time || CLOCK.test(time) ? null : f.timeHint}
         />
         <PeoplePick
           label={f.for}
@@ -637,6 +649,22 @@ function ListCard({ title, h, can, you, ctx, notes }: PartProps & { you: string 
       )}
       {notes}
       <Foot>{v.foot}</Foot>
+      {v.clear ? (
+        <HeadLink
+          label={v.clear}
+          disabled={!can}
+          onPress={() =>
+            Alert.alert(w.clearAsk, w.list[list], [
+              { text: w.cancel, style: 'cancel' },
+              {
+                text: w.remove,
+                style: 'destructive',
+                onPress: () => void h.send({ op: 'list.clearDone', list }),
+              },
+            ])
+          }
+        />
+      ) : null}
       <FormSheet
         open={adding}
         title={v.formTitle}

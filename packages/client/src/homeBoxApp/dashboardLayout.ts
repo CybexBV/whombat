@@ -156,6 +156,7 @@ export function dashboardEverydayLayout(
         value: v.value,
         width: 'small',
         tone: tones[j] ?? 'amber',
+        ...(v.deviceKind === 'ventilation' ? { title: v.deviceName.slice(0, 40) } : {}),
         tap: v.writable ? 'control' : 'details',
         icon:
           v.deviceKind === 'blind'

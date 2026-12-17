@@ -108,7 +108,16 @@ for (const theme of THEMES) {
         await page.screenshot({ path: info.outputPath(`everyday-${key}-end-${theme}-${width}.png`) });
         if (key === 'household') {
           await expect(dash.locator('[data-dash-day]')).toHaveCount(7);
-          await expect(dash.locator('[data-dash-timer]').first()).toBeVisible();
+          const running = dash.locator('[data-dash-timer=running]');
+          await expect(running.first()).toBeVisible();
+          const timer = running.first();
+          await timer.locator('button').first().click();
+          await expect(dash.locator('[data-dash-timer]').first()).toHaveAttribute(
+            'data-dash-timer',
+            'paused',
+          );
+          await dash.locator('[data-dash-timer]').first().locator('button').first().click();
+          await expect(running.first()).toBeVisible();
           const itemId = await dash
             .locator('[data-dash-item][aria-pressed=false]')
             .first()
@@ -121,6 +130,17 @@ for (const theme of THEMES) {
         }
       }
       await page.locator('[data-dash-edit]').click();
+      const tabs = page.locator('[data-dash-arrange-tabs]');
+      await tabs.getByRole('button', { name: 'Overview' }).click();
+      const tiles = page.locator('[data-dash-edit-section=tile]');
+      await expect(tiles).toHaveCount(4);
+      await settle(page);
+      await page.screenshot({ path: info.outputPath(`everyday-arrange-${theme}-${width}.png`) });
+      const rows = await tiles.evaluateAll(
+        (els) => new Set(els.map((e) => e.getBoundingClientRect().top)).size,
+      );
+      expect(rows).toEqual(width === 1440 ? 1 : 2);
+      await tabs.getByRole('button', { name: 'Insights' }).click();
       const stat = page.locator('[data-dash-edit-section=statistics]');
       await stat.locator('[data-dash-size=wide]').click();
       await settle(page);
