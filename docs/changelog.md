@@ -5,6 +5,8 @@ them once they have been tried on Beta.
 
 ## 17 December 2026
 
+- On Android, the switch for your Home's phone messages stays on instead of saying over and over that it is turning
+  on.
 - In Whombat Home on the web and phone, search for widgets, see them with your own readings, drag them into order and preview the page before you save.
 - When moving from Home Assistant, you can review each automation, see what still needs work and choose the tasks
   your home must keep doing.
