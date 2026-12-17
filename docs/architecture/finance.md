@@ -2849,7 +2849,9 @@ assistant tools (FIN-3100…3111).
   time. A private person's file (an income tax return, or a citizen service number's label anywhere in it, however
   the number is laid out) keeps no facts, no page text and no BSN, and can only go in an eenmanszaak; an eenmanszaak's
   VAT tax number is never matched as an RSIN, since it holds the owner's BSN. When the owner says such a file is
-  something else, and no BSN named it, it is read again as what the owner says.
+  something else, and no BSN named it, it is read again as what the owner says. An Outlook mail with words of a
+  person's income tax is read as a mail but marked as theirs (`private_person`): like an income tax return it keeps
+  nothing, is never read with AI and goes only in an eenmanszaak.
 - **A ZIP's review.** Read once in the background, centrally (`reviewZipOnDisk`): an encrypted, nested, linked,
   overlapping or absolute entry, too many entries, too many bytes or a compression ratio past
   `FINANCE_ACCOUNTANT_ZIP_MAX_RATIO` refuses it or the entry. The folders are the files' own: a single wrapper folder
@@ -2869,8 +2871,9 @@ assistant tools (FIN-3100…3111).
   (`unknown_business`), and one whose numbers name another business by a number the chosen one doesn't have (a VAT
   number two businesses share as a fiscal unity alone keeps the chosen one). Held files, private ones included, show
   only as counts in the held list, never in another business's screens; each opens its own page there and can be
-  removed. A trade-register number nobody on the box has doesn't hold a file whose VAT number or RSIN names the chosen
-  business (an accountant's letterhead carries the firm's own). The owner's own choice (assign, private)
+  removed, and it offers a person's own papers only the box's eenmanszaak businesses. A trade-register number nobody
+  on the box has doesn't hold a file whose VAT number or RSIN names the chosen business alone (an accountant's
+  letterhead carries the firm's own); a VAT number a fiscal unity shares doesn't waive it. The owner's own choice (assign, private)
   stays, a file put back in a business is read again, and any AI read of the file that is still going ends.
 - **Filings and versions** (`group.ts`, core `accountant-groups.ts`). Each live file joins the filing its topic and
   period name; a receipt without a period joins the return whose reference it answers, or the filing of a receipt with the same
@@ -2880,8 +2883,9 @@ assistant tools (FIN-3100…3111).
   fiscal year follows its period and the business's first month. Within a filing one version is current: the one the
   owner made current, else a filed format (XBRL, iXBRL, Digipoort) before a print or what AI read, else the newest made;
   the others stay visible as `superseded` or `same_filing`. A filing known only from its prints has them as its
-  versions; beside a filed version a print stays a copy (*Make current* shows only on a superseded version). A VAT
-  correction without its return is its group's filing. The same bytes are kept once (`same_content`).
+  versions; beside a filed version a print stays a copy (*Make current* shows only on a superseded version). Of the
+  annual accounts' two forms, a filed one leads the filing before a print of the other form. A VAT correction without
+  its return is its group's filing. The same bytes are kept once (`same_content`).
 - **The comparison** (`findings.ts`, core `accountant-findings.ts`), read again whenever it is asked for, per filing of
   the business's own files and only against its own books: a VAT return against the period's return as Reports makes it
   (whole euros, as filed; a box a filed XBRL return leaves out counts as 0, and the boxes it has no concept for, 5c–5f,
@@ -2890,8 +2894,9 @@ assistant tools (FIN-3100…3111).
   accounts (their closing figures from the context ending on the year's last day) against the balance at the year's end
   and the next year's opening; whether the accounts were adopted (by minutes naming that year, or of that year);
   corporate tax against the recorded tax (a year with no tax and none recorded is not a difference); dividend against
-  the year-end checklist's dividend answers. Corporate and dividend tax years that ended before the books start are not compared. A refusal after the return's
-  acceptance still counts when a correction is in the filing. The VAT boxes are mapped from the concepts' labels
+  the year-end checklist's dividend answers. Corporate and dividend tax years that ended before the books start are not compared,
+  nor is an annual accounts year's adoption asked for (its closing is still compared with the opening). A refusal
+  later than every acceptance of the return still counts when a correction is in the filing. The VAT boxes are mapped from the concepts' labels
   (`ACCOUNTANT_VAT_BOXES_INFERRED`), so the screens show them as to check. The EU sales list and dividend payments in the
   ledger are not compared. A difference is the books' figure minus the accountant's, as in With your accountant.
 - **Findings and presses.** Each open finding is a To do row of kind `accountant` (key `a:<business>:<finding>`, only for
