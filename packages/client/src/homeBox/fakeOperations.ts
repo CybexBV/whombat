@@ -23,6 +23,7 @@ import {
   type SceneRow,
 } from '@whombat/home-api/v2';
 import { OPERATION_GAPS } from '@whombat/home-api/v2/examples';
+import { exampleControl, type FlowSubject, reviewFlow } from './fakeFlowSteps';
 import { optionIssue } from './fakeLighting';
 
 const digest = (text: string) => sha256Hex(text).slice(0, 32);
@@ -33,7 +34,10 @@ export function automationGroup(takesOver: readonly { entity: string }[]) {
 }
 
 type SetStep = SceneRow['sets'][number];
-type Subject = { body: RuleBody; together?: string[] } | { scene: string; sets: SceneRow['sets'] };
+type Subject =
+  | FlowSubject
+  | { body: RuleBody; together?: string[] }
+  | { scene: string; sets: SceneRow['sets'] };
 type Demo = {
   now(): string;
   subject(of: OperationReviewOf): Subject | undefined;
@@ -101,8 +105,7 @@ export function createDemoOperations(demo: Demo) {
     };
   }
 
-  function build(of: OperationReviewOf): OperationReview | null {
-    const subject = demo.subject(of);
+  function build(of: OperationReviewOf, subject = demo.subject(of)): OperationReview | null {
     if (!subject) return null;
     const together = 'body' in subject ? (subject.together ?? []) : [];
     const effects: OperationEffect[] = [];
@@ -115,7 +118,8 @@ export function createDemoOperations(demo: Demo) {
       when: OperationEffect['when'],
       inScene: { scene: string; step: number } | null,
     ) {
-      const entry = controls.get(step.control);
+      const fixture = subject && 'flow' in subject && exampleControl(`${step.device}.${step.control}`);
+      const entry = controls.get(fixture ? 'on' : step.control);
       const operation = entry?.[0] === 'move' && step.value === 'stop' ? 'stop' : (entry?.[0] ?? null);
       const terms: OperationTerms | null = entry
         ? {
@@ -125,7 +129,7 @@ export function createDemoOperations(demo: Demo) {
             feedback: operation === 'move' ? 'movement' : operation === 'stop' ? 'none' : 'reading',
           }
         : null;
-      const problem = entry ? demo.issue(step) : ('unknown_operation' as const);
+      const problem = fixture ? null : entry ? demo.issue(step) : ('unknown_operation' as const);
       let reason = problem ? issue(problem) : null;
       if ((!problem || problem === 'out_of_range') && terms?.unit === '%') {
         if (typeof step.value !== 'number') reason = issue('wrong_type');
@@ -215,6 +219,8 @@ export function createDemoOperations(demo: Demo) {
       });
     }
     if ('scene' in subject) expand(subject.scene, subject.sets, 'scene', []);
+    else if ('flow' in subject)
+      reviewFlow(subject, effects, write, (id, path, when) => expand(id, demo.scene(id)?.sets, path, when));
     else if (subject.body.kind === 'program')
       effects.push({ kind: 'other', action: 'program', order: 0, path: 'actions[0]', when: [], issue: null });
     else {
@@ -354,6 +360,7 @@ export function createDemoOperations(demo: Demo) {
   }
   return {
     read,
+    build,
     check,
     counts,
     bringIn,

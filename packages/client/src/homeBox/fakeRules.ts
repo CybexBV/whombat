@@ -18,6 +18,8 @@ import {
   answerForMinor,
   deviceOfValue,
   errorForMinor,
+  flowRuleEditError,
+  flowRulesCallError,
   type HaCounterpart,
   HOME_API,
   HOME_OPERATION_REVIEWS_MINOR,
@@ -36,6 +38,8 @@ import {
   type RuleRow,
   type RuleRun,
   type RuleSwitchReviewedInput,
+  RulesFlowsInput,
+  RulesFlowsOutput,
   RulesLightingInput,
   RulesLightingOutput,
   type RulesOperationsInput,
@@ -51,6 +55,7 @@ import {
 } from '@whombat/home-api/v2';
 import { ringRule } from '../homeBoxApp/fakeCameraEvents';
 import { WINDOW_ALERT, windowRule } from '../homeBoxApp/fakeIncidents';
+import { createDemoFlows } from './fakeFlows';
 import type { FakeHomeState } from './fakeHome';
 import { createDemoLighting, exampleDevices, exampleLight, exampleSource, landingRule } from './fakeLighting';
 import { automationGroup, createDemoOperations } from './fakeOperations';
@@ -138,6 +143,7 @@ const RULE_CALLS = [
   'rule',
   'rules.runs',
   'rules.operations',
+  'rules.flows',
   'rules.lighting',
   'rules.draft',
   'rules.save',
@@ -550,10 +556,12 @@ export function createFakeHomeRules(options: FakeHomeRulesOptions): FakeHomeRule
   const draftId = () => countedId('hd', 'draft', ++counted);
 
   const groupOf = (r: RuleDetail) => (r.group ? [...rules.values()].filter((x) => x.group === r.group) : [r]);
-  const operations = createDemoOperations({
+  const operations: ReturnType<typeof createDemoOperations> = createDemoOperations({
     now: () => iso(0),
     scene: (id) => scenes.get(id),
     subject(of) {
+      const flow = flows.subject(of);
+      if (flow) return flow;
       if (of.of === 'rule') {
         const r = rules.get(of.rule);
         return (
@@ -587,6 +595,21 @@ export function createFakeHomeRules(options: FakeHomeRulesOptions): FakeHomeRule
     },
   });
 
+  const flows = createDemoFlows({
+    operations,
+    now: () => iso(0),
+    count: () => rules.size,
+    rule: (id) => rules.get(id),
+    scene: (id) => scenes.get(id),
+    reading: (id) =>
+      options.home?.devices.find((d) => d.id === deviceOfValue(id))?.values.find((v) => v.id === id)?.reading,
+    room: (id) => options.home?.devices.find((d) => d.id === id)?.room,
+    put(r) {
+      rules.set(r.rule, { ...r, made: rules.get(r.rule)?.made ?? r.made });
+    },
+    remove: (id) => rules.delete(id),
+    changed: () => emit({ kind: 'changed', what: ['rules'] }),
+  });
   const lighting = createDemoLighting(
     () => options.home?.devices ?? [],
     (id) => rules.get(id),
@@ -843,6 +866,15 @@ export function createFakeHomeRules(options: FakeHomeRulesOptions): FakeHomeRule
           },
         };
       }
+      case 'rules.flows': {
+        if (!may(who) || who.screen || !who.person) return refuse({ code: 'not_allowed', need: 'admin' });
+        return {
+          ok: true,
+          output: RulesFlowsOutput.parse(
+            flows.answer(RulesFlowsInput.parse(input), { person: who.person, name: who.name }),
+          ),
+        };
+      }
       case 'rules.lighting': {
         if (!may(who) || who.screen || !who.person) return refuse({ code: 'not_allowed', need: 'admin' });
         const request = RulesLightingInput.parse(input);
@@ -864,6 +896,8 @@ export function createFakeHomeRules(options: FakeHomeRulesOptions): FakeHomeRule
         if (!may(who) || who.screen) return refuse({ code: 'not_allowed', need: 'admin' });
         const request = input as RulesOperationsInput;
         if (request.view === 'review' && request.of.of === 'draft') {
+          if (flows.privateDraft(request.of.draft, who.person))
+            return { ok: true, output: { status: 'refused', why: 'not_found', digest: null } };
           const d = drafts.get(request.of.draft);
           const repair = d && repairs.get(d);
           if (repair && repair.person !== who.person)
@@ -876,9 +910,14 @@ export function createFakeHomeRules(options: FakeHomeRulesOptions): FakeHomeRule
       }
       case 'rules.draft':
         if (!may(who)) return refuse({ code: 'not_allowed', need: 'admin' });
+        if (typeof input.rule === 'string' && flows.has(input.rule))
+          return refuse(flowRuleEditError(input.rule));
         return draftRule(input as unknown as RuleDraftInput, who.name);
       case 'rules.save': {
         if (!may(who)) return refuse({ code: 'not_allowed', need: 'admin' });
+        const error =
+          flows.subject({ of: 'draft', draft: String(input.draft) }) && flowRulesCallError('rules.save', {});
+        if (error) return refuse(error);
         const d = findDraft(String(input.draft), 'rule');
         if (d?.kind !== 'rule') return refuse({ code: 'not_found', what: 'draft' } as HomeError);
         const repair = repairs.get(d);
@@ -964,6 +1003,8 @@ export function createFakeHomeRules(options: FakeHomeRulesOptions): FakeHomeRule
             state: waiting.check.state,
           } as HomeError);
         const request = input as RuleSwitchReviewedInput;
+        const error = flows.has(r.rule) && flowRulesCallError('rules.switch', request);
+        if (error) return refuse(error);
         const check = on
           ? operations.check({ of: 'rule', rule: r.rule }, request.reviewed, request.together)
           : null;
@@ -1019,6 +1060,7 @@ export function createFakeHomeRules(options: FakeHomeRulesOptions): FakeHomeRule
         const r = rules.get(input.rule as string);
         if (!r) return refuse({ code: 'not_found', what: 'rule' } as HomeError);
         rules.delete(r.rule);
+        flows.remove(r.rule);
         operations.remove(r.rule);
         lighting.holds.delete(r.rule);
         emit({ kind: 'changed', what: ['rules'] } as HomeLiveMessage);
@@ -1121,6 +1163,7 @@ export function createFakeHomeRules(options: FakeHomeRulesOptions): FakeHomeRule
       if (
         call === 'rules.draft' ||
         call === 'rules.operations' ||
+        call === 'rules.flows' ||
         call === 'rules.lighting' ||
         call === 'rules.save' ||
         call === 'scenes.save' ||

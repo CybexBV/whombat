@@ -1001,6 +1001,7 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
         isCameraCall(call) ||
         call.startsWith('notify.') ||
         call.startsWith('presence') ||
+        call === 'rules.flows' ||
         call === 'rules.lighting' ||
         call === 'rules.save' ||
         call === 'rules.operations' ||
