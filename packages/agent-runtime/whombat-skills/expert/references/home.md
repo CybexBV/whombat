@@ -229,7 +229,27 @@ the combined installer with `--keep-guests`.
   device. If a device Home learned stops working after an update, open Settings → Learning devices.
   Review the proposed repair and its permissions, or restore a version that worked. Check fresh readings
   before trying a control. Only the owner can apply a repair or restore a version.
-- Migrate from Home Assistant (from Home 2.4, owners and admins only): one guided page in four steps (five from 2.14). First pick the
+- Migrate from Home Assistant on Home 2.23 or later in the web app (owners and admins only): three steps, Connect,
+  Bring in and Take over. Connect: Home tests each Home Assistant that a Home Assistant connection on one of the
+  person's own Whombats reaches and chooses the only one that works by itself; with several the person picks one, and
+  one Home can't use says why. “Enter an address and token instead” takes its URL and a long-lived administrator access
+  token. The Whombat that reaches it makes the Home box a token of its own there, named “Whombat Home · ” and the
+  home's name, and changes nothing else in Home Assistant; when that Whombat also reaches Home Assistant's
+  configuration folder, Home reads it too. Bring in: one page of what comes in (rooms by floor, devices, the routines
+  Home makes from Home Assistant's automations, off until Take over, and scenes as buttons in their rooms) and what
+  stays in Home Assistant; then a page of Home's guesses, each counting as right unless someone changes it (Change).
+  A person without favourites gets the lights and scenes of their Home Assistant start page; favourites someone already
+  had stay. From Bring in until Take over Home only reads the devices and Home Assistant keeps running the home.
+  Take over is one button: Home takes control (the owner's alone; an admin sees that only the owner can), then each
+  room's routines, then the energy manager, one row each. A row that needs a look says why and has Try again; it
+  doesn't undo the others, and the button then takes over the rest. Afterwards each room has Hand back, and Hand back
+  everything asks once. What still needs Home Assistant lists what it still runs and the devices only it reaches;
+  where Home's AI is set up it can suggest Home routines for them (nothing changes until someone accepts; Accept all
+  safe takes only the safe ones, and a safety rule is the owner's to accept). Bring in again adds what's new. Start
+  over, the owner's, removes everything brought in for everyone and starts again at Connect; while Home runs the home
+  it hands everything back first. Nothing is ever deleted in Home Assistant. Later keeps the person's place. A Home box
+  below 2.23 says it updates itself first.
+- Migrate from Home Assistant on older Home boxes and in the phone app (from Home 2.4, owners and admins only): one guided page in four steps (five from 2.14). First pick the
   Home Assistant: the page lists each Home Assistant that a Home Assistant connection on one of the person's own
   Whombats reaches (the Whombats the app is signed in to; on the phone the open one, and the others with All Whombats
   on), each tested live, and the Whombat that reaches the one picked makes the Home box a token of its own there,
@@ -257,25 +277,26 @@ the combined installer with `--keep-guests`.
   which, and the owner can still take it over anyway from the automation's page.
   Nothing is ever deleted in Home Assistant. Later keeps the person's place.
 
-- To rerun setup on Home 2.22 or later, owners and admins open the Home box’s Settings and choose
+- In the phone app, to rerun setup on Home 2.22 or later, owners and admins open the Home box’s Settings and choose
   **Restart onboarding from scratch** under the move from Home Assistant. Confirm to go through the steps
   again. This keeps devices, routines, dashboards and control in place. During or after takeover the existing
   connection stays selected. Saving another import turns off temporary light control through Home Assistant.
   Copying a dashboard again creates a separate copy and keeps any chosen start.
-- To remove an import on Home 2.23 or later, the owner can open **Clear Home Assistant import** in the
-  same Settings section. Review the counts first. This permanently removes imported items for everyone,
+- To remove an import on Home 2.23 or later, the owner uses Start over on What still needs Home Assistant (web) or
+  **Clear Home Assistant import** in the Home box's Settings (phone). Review the counts first. This permanently removes imported items for everyone,
   including edits, copied dashboards, imported devices’ readings and move suggestions. Hand back control
   first if asked. Home keeps separately added items, the connection and any pause. Nothing changes in
-  Home Assistant. Only the owner can confirm in the app. For a walkthrough alone, use Restart instead.
-- From Home 2.22 the person can add the configuration folder over SSH to the live import. This can recover
+  Home Assistant. Only the owner can confirm in the app. For a walkthrough alone on the phone, use Restart instead.
+- In the phone app, from Home 2.22, the person can add the configuration folder over SSH to the live import. This can recover
   settings such as each person's usual start page. If the two sources don't match, check the selected server
   or continue with just the live connection. Never ask anyone to paste a key or token into chat.
-- They can open a copy of their familiar dashboard before reviewing devices, ask for layout help or start fresh.
+- In the phone app they can open a copy of their familiar dashboard before reviewing devices, ask for layout help or start fresh.
   Restricted views stay out of shared copies. A custom card may have no equivalent. Check what the copy left out
   before relying on it. Send details or a screenshot for help only after the person agrees.
-- When asked whether it's safe to turn Home Assistant off, check the move's list of dependencies and what still
-  needs attention. A copied tile and an old reading don't prove that a device works independently. The owner can
-  temporarily enable individual taps for supported lights through Home Assistant. These stop working if it goes
+- When asked whether it's safe to turn Home Assistant off, check What still needs Home Assistant (the move's list of
+  dependencies on the phone) and what still needs attention. A copied tile and an old reading don't prove that a
+  device works independently. In the phone app the owner can temporarily enable individual taps for supported lights
+  through Home Assistant. These stop working if it goes
   offline. Pause and Shadow stop those taps too. An unconfirmed tap may have worked, so check before trying again.
 
 ## Asking a Whombat about Home
@@ -302,9 +323,9 @@ and its AI provider receives it. Only the preview goes there. Never ask for a pa
   app on the same Wi-Fi for an offline box.
 - The Home box's own pages: the name menu → its row; People for invites, joins, roles and removing; Settings for its
   name, key, own Link, updates, Home Assistant migration and remote help.
-- The move: Home's Rooms card, or the Home box's Settings (owners and admins): the Home Assistant row (Change connects
-  another, only while nothing is taken over: hand everything back first) and the Migrate from Home Assistant row (where
-  the move stands, Open goes back in). Home → Automations → switch-over shows what Home Assistant still runs, room by
+- The move: Home's Rooms card, or the Home box's Settings (owners and admins): the Migrate from Home Assistant row
+  (where the move stands, Open goes back in); in the phone app also the Home Assistant row (Change connects another,
+  only while nothing is taken over: hand everything back first). Home → Automations → switch-over shows what Home Assistant still runs, room by
   room.
 - Dashboards: Home's dashboard name opens the others and Manage dashboards; ⋯ has Rooms and devices, Manage dashboards
   and Settings; the pencil edits the dashboard when the person may change it. Manage dashboards has New dashboard,
@@ -356,8 +377,9 @@ and its AI provider receives it. Only the preview goes there. Never ask for a pa
 - “A light won't switch from Home” → control is paused (the card in Home says by whom; the owner turns Control back on
   in the Home box's Settings), the Home box can't be reached, or the row says “Doesn't answer” or “Not confirmed”: the
   device didn't report back.
-- “Controls are greyed and it says Paused for Shadow” → Home has paused control. Take over (or the Control
-  switch, its first step) gives control to Home; until then Home Assistant runs the home.
+- “Controls are greyed and it says Paused until you take over” (older apps: “Paused for Shadow”) → Home only reads
+  since Bring in. Take over (or the Control switch, its first step) gives control to Home; until then Home Assistant
+  runs the home.
 - “Home Assistant won't connect during migration” → check the URL is reachable from the Home box on the home network and
   that the long-lived access token belongs to a Home Assistant administrator account.
 - “My Home Assistant isn't in the list” → the list shows only Home Assistant connections on the person's own Whombats
