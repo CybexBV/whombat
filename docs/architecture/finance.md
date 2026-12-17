@@ -25,13 +25,17 @@ receipt* and To do's questions one at a time (The phone). Everything else on the
   `packages/core/src/contracts/finance.ts` (`api.finance`, one endpoint per operation, To do's and the overview's in
   `finance-todo.ts`, quick answers and the accountant's list in `finance-answers.ts`, the year-end checklist in
   `finance-year-end.ts`, tax and filing deadlines in `finance-deadlines.ts`, document uploads in `finance-uploads.ts`,
-  the bank link's in `finance-bank-link.ts`, AI reading endpoints in `finance-ai-reading.ts`, and `FINANCE_ERROR_CODES`
+  the bank link's in `finance-bank-link.ts`, AI reading endpoints in `finance-ai-reading.ts`, the accountant's documents
+  in `finance-accountant.ts`, and `FINANCE_ERROR_CODES`
   in `finance-errors.ts`). Pure helpers are in `packages/core/src/finance/`, including the chart template
   `chart-template.ts`, quick-answer rules `answers.ts` (with verified Dutch tax-office IBANs and
   current-account thresholds), the year-end checklist's rules `year-end.ts`, the ECB rates' pick, rounding and
   conversion `fx.ts`, Dutch filing-deadline and overdue-sales rules `deadlines.ts` (with `vatReturnAppliesForPeriod`
   as the single seam deciding whether a VAT period has returns), and AI report verification and totals rules
-  `ai-reading.ts`, and guided-start step and cutoff-date rules `start-guide.ts`. The assistant's tools are in `packages/core/src/contracts/mcp-finance.ts` and the single quiet
+  `ai-reading.ts`, guided-start step and cutoff-date rules `start-guide.ts`, and the accountant's documents' rules
+  (`accountant-taxonomy.ts` for the Dutch filings' entry points, concepts and Digipoort codes, `accountant-words.ts` for
+  telling a document by its words and numbers, `accountant-groups.ts` for filings, versions and the business a file's
+  numbers name, `accountant-findings.ts` for the comparison with the books). The assistant's tools are in `packages/core/src/contracts/mcp-finance.ts` and the single quiet
   AI-reading report tool `finance_document_report` in `packages/core/src/contracts/mcp.ts`.
 - The session: `packages/protocol/src/session/finance.ts` (which ops change something, which read through an export
   stream), the Finance rows of `operation-safety.ts` and of `assistant-settings/finance.ts`.
@@ -70,6 +74,10 @@ receipt* and To do's questions one at a time (The phone). Everything else on the
     invoice (`credit-check.ts`, `credit-redraft.ts`);
   - `reports/`: balances, the VAT return, the comparison, the list for the accountant (`accountant.ts`,
     `accountant-checks.ts`), the year-end checklist's reads (`year-end.ts`) and the CSV files;
+  - `accountant/`: the accountant's documents ([The accountant's documents](#the-accountants-documents)): the file
+    readers (`formats/`, behind `readers.ts`), keeping a read (`store.ts`), filings and versions (`group.ts`), a ZIP's
+    review (`batches.ts`), the comparison with the books (`findings.ts`), the owner's presses (`commands.ts`), the
+    screens' reads (`reads.ts`, `rows.ts`) and To do's rows (`todo.ts`), served by `routes/accountant.ts`;
   - `vat-filing/`: a VAT return marked filed, its settlement and payment, and what to keep aside for tax;
   - `mail/`: the mail intake (`intake.ts`), its place in a folder (`cursor.ts`), its signer and its reads;
   - `bank-link/`: the bank link (see The bank link): Ponto's API (`ponto.ts`, `ponto-read.ts`), the provider seam
@@ -122,6 +130,9 @@ receipt* and To do's questions one at a time (The phone). Everything else on the
   their business's `startDate`, handled by `documents/before-start.ts`), expand-only at baseline floors.
   `0113_finance_setup_later` adds a nullable `finance_setup_dismissals.until` (the day a setup fact put off with *Later*
   asks again; null is left out for good), expand-only at baseline floors.
+  `0143_finance_accountant` adds the accountant's documents (`schema/finance-accountant.ts`): ZIP reviews
+  (`finance_accountant_batches`), filings (`finance_accountant_groups`), files (`finance_accountant_files`), their facts
+  (`finance_accountant_facts`) and the findings the owner put away (`finance_accountant_finding_marks`), expand-only.
 - The Inbox words: `apps/server/src/i18n/messages/finance.ts`, in English and Dutch.
 - The client: `packages/client/src/finance/` (`@whombat/client/finance`): who sees Finance, a hook for every read and
   change, uploads, originals and the CSV export.
@@ -2811,6 +2822,66 @@ untouched receipt dossier (nothing typed, edited through *Edit*, answered, plann
 same file still counts (the file stays in the archive). Saving the typed receipt ends its read, with no warning on it,
 and *Read with AI* is refused on a typed receipt. A form that opened with AI's reading sends `aiPrefilled`, and
 `/finance/receipt-typing` counts those apart (`checkedAi`).
+
+## The accountant's documents
+
+The owner adds what the accountant made or filed (VAT returns and corrections, the EU sales list, corporate, dividend
+and income tax returns, annual accounts and their public versions, the accountant's report, minutes, the client's
+approvals, Digipoort receipts, tax assessments, letters), one file at a time or as a ZIP export from the accountant's
+portal. Finance reads them to check the books against them: it keeps them apart from the purchase and sales documents
+(they never become dossiers or invoices), and it changes, posts or files nothing by itself. Owner only, with no
+assistant tools (FIN-3100…3111).
+
+- **Upload.** Reports → With your accountant → Documents from your accountant (and its button in Settings → For your
+  accountant). A file goes up with upload purpose `accountant`; its original is archived (sha256, once) and gets a
+  `finance_accountant_files` row in the business it was added in, `reading` until Finance has read it in the
+  background (`finance_accountant_store_read`, Finance's own signer). A ZIP goes up with purpose `accountant_zip` (up
+  to `FINANCE_ACCOUNTANT_ZIP_MAX_BYTES`) and is never archived itself: it waits in Finance's `.partial/accountant/`
+  folder, which backups leave out, for the owner's review (`finance_accountant_batches`).
+- **Reading.** Deterministic readers first (`formats/`): NT XBRL filings recognised by their entry point
+  (`accountantEntrypoint`), KvK Inline XBRL (alone or as a report package), Digipoort messages and status answers,
+  PDFs (text through the PDF worker), HTML pages (scripts and styles dropped), Outlook `.msg` mail (its text, not its
+  attachments) and the portal's own JSON index (recognised as `export_index`, never relied on). Facts carry where they
+  stand: concept and context, Digipoort element, or page and quote. The XML parser refuses a DOCTYPE and entities, iXBRL
+  with scripts, `base` or outside references is `unsafe`, and every reader is bounded in bytes, elements, pages and
+  time. A private person's file (an income tax return, or a BSN anywhere in it) keeps no facts, no page text and no
+  BSN, and can only go in an eenmanszaak.
+- **A ZIP's review.** Read once in the background, centrally (`reviewZipOnDisk`): an encrypted, nested, linked,
+  overlapping or absolute entry, too many entries, too many bytes or a compression ratio past
+  `FINANCE_ACCOUNTANT_ZIP_MAX_RATIO` refuses it or the entry. Each top folder gets the business its files' numbers name
+  (VAT number, RSIN, KvK number, a legal name only as the weakest hint; a folder's name never decides). When only one
+  folder belongs to a business and no number matches, it starts in the business the ZIP was added in, without a
+  suggestion. A private person's folder is left out. The owner sees every folder and file with its kind, period, whether
+  Finance already has the same bytes, and its problems, and saves choices, adds or drops (each with the review's
+  `version`; a decision on figures the owner didn't see is refused as stale). Nothing is kept before Add; then only the
+  chosen files become originals and are read into their businesses in small steps a restart picks up again. A review
+  not decided within `FINANCE_ACCOUNTANT_BATCH_HOURS` expires, and Finance's hourly round removes its ZIP.
+- **Which business.** A file goes to the business it was added for unless its own numbers name another: then it is
+  held in none (`other_business`), as is a file whose numbers name no business on the box but contradict the chosen one
+  (`unknown_business`). Held files show only as counts in the held list, never in another business's screens. The
+  owner's own choice (assign, private) stays, and a file put back in a business is read again.
+- **Filings and versions** (`group.ts`, core `accountant-groups.ts`). Each live file joins the filing its topic and
+  period name; a receipt without a period joins the return whose reference it answers. A VAT file whose period is not
+  one of the business's own VAT periods waits loose (`ambiguous_period`). Within a filing one version is current
+  (the newest made, or the one the owner made current); the others stay visible as `superseded` or `same_filing`. The
+  same bytes are kept once (`same_content`).
+- **The comparison** (`findings.ts`, core `accountant-findings.ts`), read again whenever it is asked for, per filing of
+  the business's own files and only against its own books: a VAT return against the period's return as Reports makes it
+  (whole euros, as filed), against the figures kept to compare with and against whether the period is marked filed; a
+  VAT correction; a refused or missing Digipoort receipt; the annual accounts against the balance at the year's end and
+  the next year's opening; whether the accounts were adopted; corporate tax against the recorded tax; dividend against
+  the year-end checklist's dividend answers. The VAT boxes are mapped from the concepts' labels
+  (`ACCOUNTANT_VAT_BOXES_INFERRED`), so the screens show them as to check. The EU sales list and dividend payments in the
+  ledger are not compared.
+- **Findings and presses.** Each open finding is a To do row of kind `accountant` (key `a:<business>:<finding>`, only for
+  apps from `FINANCE_ACCOUNTANT_MINOR`; it counts in To do's totals but stays out of a VAT period's review and the
+  subsets). A finding offers at most one press, which runs through Finance's own change with that change's checks and
+  only for the figures the owner saw: use the accountant's VAT figures to compare with (`finance.referenceSetVat`,
+  replacing figures typed before), mark the return filed by the accountant, save the dividend answer, or add the tax
+  assessment. Dismissed findings stay away until their figures move (`finance_accountant_finding_marks`).
+- **AI.** Only for a file the rules could not tell, only in a business whose AI reading is on, and never for a private
+  person's file: such a file waits (`waits_for_ai`) and the owner presses Read with AI.
+- **Events.** Changes publish Finance's `documents` and `reports` areas.
 
 ## To do and the overview
 
