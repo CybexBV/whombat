@@ -398,6 +398,8 @@ function Pill({
       feedback="wash"
       ringRadius={18}
       testID={testID}
+      // The pill is 36 tall; the margin around it is reachable too, so a finger has 44.
+      hitSlop={{ top: 4, bottom: 4 }}
       style={{
         minHeight: 36,
         paddingHorizontal: 14,
