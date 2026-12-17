@@ -25,10 +25,12 @@ import {
   type MediaReviewOutput,
   type MediaReviewStep,
   type MediaRevokeOutput,
+  type MediaSubject,
   mediaView,
   type RuleBody,
 } from '@whombat/home-api/v2';
 import { formatHomeStateWord } from '../homeBox/format';
+import { homeMediaSceneWords } from '../homeBox/mediaScene';
 import { type HomeMediaNames, homeMediaActText, homeMediaWords, NO_MEDIA_NAMES } from '../homeBox/mediaSteps';
 import { type HomeViewOptions, homeClock, homeDayKey } from '../homeBox/when';
 import { fillWords } from './words';
@@ -603,14 +605,20 @@ export function homeMediaGrantLine(
   }
 }
 
-/** An automation's media review as its card draws it, for an asker with `access`, at `now`. */
+/**
+ * An automation's or, from 2.39, a scene's media review as its card draws it, for an asker with `access`, at `now`. A
+ * scene's player steps follow its values, so each is said by its order among them (“Player step 2”).
+ */
 export function homeMediaReviewView(
   review: Review,
   ctx: { access: HomeMediaAccess; names: HomeMediaNames; now: number; body?: RuleBody | null },
   o: HomeViewOptions,
 ): HomeMediaReviewView {
   const w = homeMediaWords(o.locale);
-  const places = placesOf(ctx.body, review.steps, o);
+  const places =
+    'scene' in review.subject
+      ? review.steps.map((_, i) => fill(w.review.placeOther, { n: i + 1 }))
+      : placesOf(ctx.body, review.steps, o);
   const steps = review.steps.map(
     (s, i): HomeMediaReviewStepView => ({
       key: `${s.index}:${s.path}`,
@@ -684,18 +692,38 @@ export type HomeMediaGrantChange =
   /** Home answered with an error: nothing changed. */
   | { status: 'failed'; kind: 'grant' | 'revoke'; error: unknown };
 
-/** What came of a grant or a revoke, in words; null while nothing was asked or it is on its way. */
+/**
+ * The review card's words that name what it reviews: an automation's, or from 2.39 a scene's (`{ scene }`), whose
+ * player steps follow its values.
+ */
+export function homeMediaReviewSubjectWords(
+  subject: MediaSubject | null | undefined,
+  o: HomeViewOptions,
+): { sub: string; none: string; gone: string } {
+  if (subject && 'scene' in subject) return homeMediaSceneWords(o.locale).review;
+  const w = homeMediaWords(o.locale).review;
+  return { sub: w.sub, none: w.none, gone: w.gone };
+}
+
+/**
+ * What came of a grant or a revoke, in words; null while nothing was asked or it is on its way. `subject` names a
+ * scene's (2.39) where a refusal says what it is about.
+ */
 export function homeMediaGrantChangeText(
   state: HomeMediaGrantChange,
   o: HomeViewOptions,
+  subject?: MediaSubject | null,
 ): { text: string; tone: 'ok' | 'warn' | 'bad' } | null {
   const w = homeMediaWords(o.locale);
+  const scene = subject && 'scene' in subject ? homeMediaSceneWords(o.locale).review : null;
   switch (state.status) {
     case 'granted':
       return { text: w.review.granted, tone: 'ok' };
     case 'revoked':
       return { text: w.review.revokedNow, tone: 'ok' };
     case 'refused':
+      if (scene && state.why === 'unknown_subject') return { text: scene.gone, tone: 'bad' };
+      if (scene && state.why === 'no_media') return { text: scene.none, tone: 'bad' };
       return state.kind === 'grant'
         ? { text: w.review.grantRefused[state.why], tone: 'bad' }
         : { text: w.review.revokeRefused[state.why], tone: 'bad' };

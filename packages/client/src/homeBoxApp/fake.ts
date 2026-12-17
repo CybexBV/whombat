@@ -177,6 +177,8 @@ export interface FakeHomeAppOptions {
   dashboards?: 'none' | 'family' | 'many';
   /** A Home box at 2.14: it says it speaks 2.14 and answers a dashboard whole, every page at once. */
   wholeDashboards?: boolean;
+  /** Add the two player scenes for editor and press rehearsals. */
+  seedMediaScenes?: boolean;
   /** The Home API minor of major 2 the Home box says it speaks and answers as; the newest by default. */
   minor?: number;
   /**
@@ -583,6 +585,8 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
       (await dashboards.saveFromAi(dashboard, { person: youPerson, role: role() }))?.id ?? null,
   });
   const rules: FakeHomeRules = createFakeHomeRules({
+    sceneMedia: () => media.scenes,
+    seedMediaScenes: options.seedMediaScenes ?? false,
     mediaRoom: (player) => media.room(player),
     resetMaintenance: () => media.resetImport(),
     now,

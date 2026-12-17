@@ -26,6 +26,7 @@
  * From 2.35 a step may act on a local media player or display (`media`, `mediaSteps.ts`): the operator's player, one
  * action and maybe the room it expects the player in, each kept exactly. Only a Home box at 2.35 is offered one, and it
  * acts only with an owner's or admin's grant, given on the automation's page.
+ * From 2.39 a scene may hold player steps (`media`, `mediaScene.ts`), which its form keeps exactly, so no edit drops one.
  */
 import {
   type ControlValue,
@@ -80,6 +81,13 @@ import {
   homeMonthsOf,
   NO_LIGHT_OPTIONS,
 } from './lightSteps';
+import {
+  type HomeSceneMediaStepForm,
+  type HomeSceneMediaWhy,
+  homeSceneMediaFormOf,
+  homeSceneMediaFormWhy,
+  homeSceneMediaInput,
+} from './mediaScene';
 import {
   type HomeMediaChoices,
   type HomeMediaStepForm,
@@ -803,6 +811,8 @@ export type HomeFormWhy =
 export interface HomeFormProblem {
   at: string;
   why: HomeFormWhy;
+  /** 2.39, at a scene's player step (`media.<n>`): its own reason (`homeSceneMediaProblemText`); `why` the nearest. */
+  media?: HomeSceneMediaWhy;
 }
 
 export type HomeFormResult<T> = { ok: true; input: T } | { ok: false; problems: HomeFormProblem[] };
@@ -1390,15 +1400,19 @@ export interface HomeSceneForm {
   /** Its room, where it is a button; null for the whole home. */
   room: string | null;
   sets: HomeSceneSetForm[];
+  /** 2.39: its player steps exactly as the scene has them; build the form with `homeSceneFormOf` to keep them. */
+  media?: HomeSceneMediaStepForm[];
 }
 
 /** A scene's form: from the scene as the Home box keeps it, or a new one for a room (or the whole home). */
 export function homeSceneFormOf(
-  scene: Pick<SceneRow, 'name' | 'room' | 'sets'> | null,
+  scene: (Pick<SceneRow, 'name' | 'room' | 'sets'> & Partial<Pick<SceneRow, 'media'>>) | null,
   room: string | null,
 ): HomeSceneForm {
   if (!scene) return { name: '', room, sets: [] };
-  return { name: scene.name, room: scene.room, sets: scene.sets.map((s) => ({ ...s })) };
+  const form: HomeSceneForm = { name: scene.name, room: scene.room, sets: scene.sets.map((s) => ({ ...s })) };
+  if (scene.media) form.media = homeSceneMediaFormOf(scene.media);
+  return form;
 }
 
 /**
@@ -1420,15 +1434,24 @@ export function homeSceneSetsNow(choices: HomeEditorChoices, room: string | null
   return out.slice(0, SCENE_SETS_MAX);
 }
 
-/** The form as `scenes.draft` takes it, or what keeps it from being drafted. */
+/**
+ * The form as `scenes.draft` takes it, or what keeps it from being drafted. Its player steps (2.39) go exactly as the
+ * form has them, checked against `media` (else `choices.media`) and refused for a Home box whose `minor` is older.
+ */
 export function homeSceneInput(
   form: HomeSceneForm,
-  options: { scene?: string | null; choices?: HomeEditorChoices } = {},
+  options: {
+    scene?: string | null;
+    choices?: HomeEditorChoices;
+    minor?: number | null;
+    media?: HomeMediaChoices | null;
+  } = {},
 ): HomeFormResult<SceneDraftInput> {
   const problems: HomeFormProblem[] = [];
   const name = form.name.trim();
   if (!name || name.length > 80) problems.push({ at: 'name', why: 'name' });
-  if (!form.sets.length) problems.push({ at: 'sets', why: 'need_do' });
+  const steps = form.media ?? [];
+  if (!form.sets.length && !steps.length) problems.push({ at: 'sets', why: 'need_do' });
   if (form.sets.length > SCENE_SETS_MAX) problems.push({ at: 'sets', why: 'too_many' });
   const seen = new Set<string>();
   const sets = form.sets.flatMap((s, n) => {
@@ -1442,9 +1465,30 @@ export function homeSceneInput(
     seen.add(key);
     return [set];
   });
+  const media = homeSceneMediaInput(steps, {
+    sceneRoom: form.room,
+    minor: options.minor ?? null,
+    choices: options.media ?? options.choices?.media ?? null,
+  });
+  for (const p of media.problems)
+    problems.push({ at: p.at, why: homeSceneMediaFormWhy(p.why), media: p.why });
   if (problems.length) return { ok: false, problems };
-  const input = { ...(options.scene ? { scene: options.scene } : {}), name, room: form.room, sets };
+  const input = {
+    ...(options.scene ? { scene: options.scene } : {}),
+    name,
+    room: form.room,
+    sets,
+    ...(media.media ? { media: media.media } : {}),
+  };
   const parsed = SceneDraftSchema.safeParse(input);
-  if (!parsed.success) return { ok: false, problems: [{ at: 'name', why: 'name' }] };
+  if (!parsed.success) {
+    // Only a room's scene with a step of another room passes every check above and not the scene's own.
+    const at = parsed.error.issues[0]?.path ?? [];
+    const problem: HomeFormProblem =
+      at[0] === 'media'
+        ? { at: at.slice(0, 2).join('.'), why: 'media_not_offered', media: 'wrong_room' }
+        : { at: 'name', why: 'name' };
+    return { ok: false, problems: [problem] };
+  }
   return { ok: true, input: parsed.data };
 }

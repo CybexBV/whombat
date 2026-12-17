@@ -366,6 +366,7 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
   });
   // Its automations and scenes (Home API 2.1), on the made-up home's devices.
   const rules = createFakeHomeRules({
+    sceneMedia: () => media.scenes,
     seeded: !home.newHome,
     mediaRoom: (player) => media.room(player),
     resetMaintenance: () => media.resetImport(),

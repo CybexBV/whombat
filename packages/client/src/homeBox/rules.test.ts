@@ -26,6 +26,7 @@ import { QUERY_ROOT } from '../query/keys';
 import { homeLastSetText, homePauseCardView } from './control';
 import {
   type HomeSceneOutcome,
+  homeMediaSceneWords,
   homeRuleAlertsView,
   homeRuleAnswerLabels,
   homeRuleHaLine,
@@ -654,6 +655,72 @@ describe('scenes', () => {
     expect(line.text).toBe(
       nl.partlyNotSet.replace('{scene}', 'Vertrekken').replace('{devices}', 'garage door'),
     );
+  });
+
+  // From 2.39 a press also says which of its player steps didn't go, by the player's name, and never as set.
+  const player = (key: string) =>
+    ({ 'attic-screen': 'Attic screen', 'den-speaker': 'Den speaker' })[key] ?? null;
+  const step = (
+    p: string,
+    status: 'confirmed' | 'sent' | 'refused' | 'failed',
+    why: string | null,
+    uncertain = false,
+  ) => ({ index: 0, player: p, status, why, uncertain }) as NonNullable<HomeSceneOutcome['media']>[number];
+
+  it('names the players whose steps didn’t go, with the reason they share', () => {
+    const line = homeSceneLine(
+      'Film night',
+      { outcome: 'partly', values: SET, media: [step('attic-screen', 'refused', 'needs_confirm')] },
+      { ...o, names, player },
+    );
+    expect(line).toMatchObject({ warn: true, clearAfterMs: null });
+    expect(line.text).toContain('Film night');
+    expect(line.text).toContain('attic screen');
+    expect(line.text).toContain(homeMediaSceneWords('en').line.asked);
+  });
+
+  it('says players after the values that weren’t set, and one that may have acted', () => {
+    const line = homeSceneLine(
+      'Film night',
+      {
+        outcome: 'partly',
+        values: [{ value: 'garage-door.on', outcome: 'refused' }, ...SET],
+        media: [step('den-speaker', 'refused', 'offline'), step('attic-screen', 'failed', 'timeout', true)],
+      },
+      { ...o, names, player },
+    );
+    expect(line.text).toContain('garage door');
+    expect(line.text.indexOf('den speaker')).toBeGreaterThan(line.text.indexOf('garage door'));
+    expect(line.text).toContain('attic screen');
+    expect(line.text).toContain(homeMediaSceneWords('en').line.offline);
+  });
+
+  it('says nothing of players whose steps all went, and on its way while one is sent', () => {
+    expect(
+      homeSceneLine(
+        'Film night',
+        { outcome: 'confirmed', values: SET, media: [step('den-speaker', 'confirmed', null)] },
+        o,
+      ).warn,
+    ).toBe(false);
+    const sent = homeSceneLine(
+      'Film night',
+      { outcome: 'on_its_way', values: SET, media: [step('attic-screen', 'sent', null)] },
+      o,
+    );
+    expect(sent.warn).toBe(false);
+    expect(sent.text).toBe(w.onItsWayOther.replace('{scene}', 'Film night'));
+  });
+
+  it('says a scene of player steps only isn’t set when none went, in Dutch too', () => {
+    const line = homeSceneLine(
+      'Ochtendradio',
+      { outcome: 'partly', values: [], media: [step('den-speaker', 'refused', 'no_grant')] },
+      { ...o, locale: 'nl', player },
+    );
+    const nl = homeMediaSceneWords('nl').line;
+    expect(line.text).toContain(nl.notSet.replace('{scene}', 'Ochtendradio'));
+    expect(line.text).toContain(nl.waits);
   });
 });
 

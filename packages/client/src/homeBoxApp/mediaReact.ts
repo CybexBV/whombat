@@ -23,6 +23,7 @@ import type {
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { newControlRequest } from '../homeBox/control';
 import { HomeBoxV2Error } from '../homeBox/v2/whombat';
+import { QUERY_ROOT } from '../query/keys';
 import type { HomeAppApi } from './api';
 import {
   type HomeMediaAccess,
@@ -226,13 +227,18 @@ export function useHomeMediaReview(api: HomeAppApi | null, subject: MediaSubject
 
 /**
  * Granting a review seen, for some days or until revoked, and revoking: one at a time, each once. Every outcome reads
- * the review again; a refusal or a lost answer is said and nothing is sent again by itself.
+ * the review again; a refusal or a lost answer is said and nothing is sent again by itself. A scene's grant (2.39) also
+ * reads the scenes again, whose rows say whether their player steps are granted. Another Home box, subject or session
+ * (`session`: who is in which session, with their role and route) forgets what was said, and a late answer is dropped.
  */
-export function useHomeMediaGrant(api: HomeAppApi | null, o: { box: string; subject: MediaSubject }) {
+export function useHomeMediaGrant(
+  api: HomeAppApi | null,
+  o: { box: string; subject: MediaSubject; session?: string | null },
+) {
   const qc = useQueryClient();
   const [state, setState] = useState<HomeMediaGrantChange>({ status: 'idle' });
   const inFlight = useRef(false);
-  const where = `${o.box}|${JSON.stringify(o.subject)}`;
+  const where = `${o.box}|${JSON.stringify(o.subject)}|${o.session ?? ''}`;
   const whereRef = useRef(where);
   useEffect(() => {
     if (whereRef.current === where) return;
@@ -260,10 +266,12 @@ export function useHomeMediaGrant(api: HomeAppApi | null, o: { box: string; subj
       }
       if (whereRef.current !== from) return { status: 'idle' };
       void qc.invalidateQueries({ queryKey: homeAppQueryKey('media.review', {}).slice(0, 3) });
+      if ('scene' in subject)
+        void qc.invalidateQueries({ queryKey: [QUERY_ROOT, 'homeBox', { call: 'scenes' }] });
       setState(next);
       return next;
     },
-    [api, qc],
+    [api, qc, subject],
   );
 
   const grant = useCallback(

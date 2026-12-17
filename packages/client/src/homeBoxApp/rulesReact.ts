@@ -2,7 +2,8 @@
  * A shared Home box's automations and scenes in React (Home API 2.1; docs/decisions/home.md): the Automations tab reads
  * every page of `rules` so its groups and counts are whole, a rule's page reads the rule and what its runs sent, the
  * switch acts at once and says it is busy until the Home box answers, and a scene button presses with its own request
- * id. The Home box's live messages (`changed` rules or scenes, `rule_ran`) keep these current (`live.ts`).
+ * id. The Home box's live messages (`changed` rules or scenes, `rule_ran`) keep these current (`live.ts`). From 2.39 a
+ * press of a scene whose player steps ask the person asks first (`mediaScenesReact.ts`).
  */
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -21,6 +22,7 @@ import {
 } from '@whombat/home-api/v2';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { newControlRequest } from '../homeBox/control';
+import { homeSceneApplyInput, type SceneMediaStep } from '../homeBox/mediaScene';
 import {
   type HomeRuleEventSource,
   type HomeRuleHelper,
@@ -31,10 +33,19 @@ import {
 import { HomeBoxV2Error } from '../homeBox/v2/whombat';
 import { QUERY_ROOT } from '../query/keys';
 import { type HomeAppApi, homeAppError } from './api';
+import {
+  type HomeSceneAnswer,
+  type HomeScenePressOptions,
+  type HomeScenePressTarget,
+  homeScenePressRead,
+  readHomeScenePages,
+  useHomeSceneAsk,
+} from './mediaScenesReact';
 import type { HomeRuleReviewed } from './operationReview';
 import { homeAppQueryKey } from './reactBase';
 import { dropHomeRule, type HomeRulesAll, patchHomeRule } from './rulesCache';
 
+export * from './mediaScenesReact';
 export type { HomeRulesAll } from './rulesCache';
 
 /** The most pages the tab reads: a Home box keeps at most 400 rules, 100 a page. */
@@ -127,18 +138,7 @@ export function useHomeScenes(api: HomeAppApi | null, room: string | null | unde
     queryKey: homeAppQueryKey('scenes', { room: room === undefined ? '*' : room }),
     queryFn: async () => {
       if (!api) throw unreachable();
-      const out: SceneRow[] = [];
-      let after: string | undefined;
-      for (let page = 0; page < 2; page++) {
-        const list = await api.call('scenes', {
-          ...(room ? { room } : {}),
-          ...(after ? { after } : {}),
-          limit: 100,
-        });
-        out.push(...(list.scenes as SceneRow[]));
-        if (!list.next) break;
-        after = list.next;
-      }
+      const out = await readHomeScenePages(api, room);
       // The whole home's scenes are those without a room.
       return room === null ? out.filter((s) => s.room === null) : out;
     },
@@ -359,18 +359,33 @@ export function useHomeRuleDelete(api: HomeAppApi | null) {
 /** How a press went, for the line under the buttons. */
 export type HomeScenePress =
   | { scene: string; state: 'sending' }
-  | { scene: string; state: 'done'; output: HomeCallOutput<'scenes.apply'> }
+  | {
+      scene: string;
+      state: 'done';
+      output: HomeCallOutput<'scenes.apply'>;
+      /** From 2.39: the scene's player steps as the press had them, to say each step's outcome. */
+      steps?: readonly SceneMediaStep[];
+    }
   | { scene: string; state: 'paused' }
   | { scene: string; state: 'failed'; error: HomeError | null };
 
 /**
- * Pressing a scene: `scenes.apply` with a new request id, sent once more with the same id after a lost answer (the Home
- * box then sends nothing again and answers as before). The last press is kept until the next.
+ * Pressing a scene: `scenes.apply` with a new request id, sent once more with the same id (and the same yes) after a
+ * lost answer (the Home box then sends nothing again and answers as before). The last press is kept until the next.
+ *
+ * From 2.39 (`options.minor`), a press of a scene whose player steps ask the person opens `ask` first; `answer` sends
+ * it with their yes, without those steps, or not at all. Pass the scene's row (`apply({ scene, name, row })`) so the
+ * question shows what the button shows; a bare id reads the row from the cache. Without `options` a press never asks
+ * and never says yes, as below 2.39.
  */
-export function useHomeSceneApply(api: HomeAppApi | null) {
+export function useHomeSceneApply(api: HomeAppApi | null, options?: HomeScenePressOptions) {
+  const qc = useQueryClient();
   const [press, setPress] = useState<HomeScenePress | null>(null);
   const apiRef = useRef(api);
   apiRef.current = api;
+  const minorRef = useRef(options?.minor);
+  minorRef.current = options?.minor;
+  const asking = useHomeSceneAsk(api, options ?? { minor: null });
   const mounted = useRef(true);
   // Set again on every mount: React's development mode mounts twice, and a press must still say how it went.
   useEffect(() => {
@@ -379,32 +394,54 @@ export function useHomeSceneApply(api: HomeAppApi | null) {
       mounted.current = false;
     };
   }, []);
-  const apply = useCallback(async (scene: string) => {
-    const current = apiRef.current;
-    setPress({ scene, state: 'sending' });
-    const request = newControlRequest();
-    const send = async () => {
-      if (!current) throw unreachable();
-      return current.call('scenes.apply', { scene, request });
-    };
-    try {
-      let output: HomeCallOutput<'scenes.apply'>;
+  const send = useCallback(
+    async (scene: string, confirm: string | null, steps: readonly SceneMediaStep[] | undefined) => {
+      const current = apiRef.current;
+      setPress({ scene, state: 'sending' });
+      const request = newControlRequest();
+      const input = homeSceneApplyInput(scene, request, confirm, minorRef.current);
+      const once = async () => {
+        if (!current) throw unreachable();
+        return current.call('scenes.apply', input);
+      };
       try {
-        output = (await send()) as HomeCallOutput<'scenes.apply'>;
+        let output: HomeCallOutput<'scenes.apply'>;
+        try {
+          output = (await once()) as HomeCallOutput<'scenes.apply'>;
+        } catch (e) {
+          if (homeAppError(e) && homeAppError(e)?.code !== 'unreachable') throw e;
+          output = (await once()) as HomeCallOutput<'scenes.apply'>;
+        }
+        homeScenePressRead(qc, output);
+        if (mounted.current)
+          setPress({ scene, state: 'done', output, ...(output.media && steps ? { steps } : {}) });
       } catch (e) {
-        if (homeAppError(e) && homeAppError(e)?.code !== 'unreachable') throw e;
-        output = (await send()) as HomeCallOutput<'scenes.apply'>;
+        const err = homeAppError(e);
+        if (!mounted.current) return;
+        if (err?.code === 'paused') setPress({ scene, state: 'paused' });
+        else setPress({ scene, state: 'failed', error: err });
       }
-      if (mounted.current) setPress({ scene, state: 'done', output });
-    } catch (e) {
-      const err = homeAppError(e);
-      if (!mounted.current) return;
-      if (err?.code === 'paused') setPress({ scene, state: 'paused' });
-      else setPress({ scene, state: 'failed', error: err });
-    }
-  }, []);
+    },
+    [qc],
+  );
+  const begin = asking.begin;
+  const apply = useCallback(
+    async (target: string | HomeScenePressTarget) => {
+      const t = typeof target === 'string' ? { scene: target } : target;
+      await begin(t.scene, t, (confirm, steps) => send(t.scene, confirm, steps));
+    },
+    [begin, send],
+  );
   const clear = useCallback(() => setPress(null), []);
-  return { press, apply, clear };
+  return {
+    press,
+    apply,
+    clear,
+    /** From 2.39: the question open before a press; null while none is. */
+    ask: asking.ask,
+    /** From 2.39: the person's answer to `ask`. */
+    answer: asking.answer as (a: HomeSceneAnswer) => Promise<void>,
+  };
 }
 
 /* Making and changing automations and scenes --------------------------------------------------------------------- */
@@ -573,9 +610,12 @@ export function useHomeRuleSave(api: HomeAppApi | null) {
   });
 }
 
-/** What a scene change reads again: the scenes, the rooms' buttons, and the automations that apply them. */
+/**
+ * What a scene change reads again: the scenes, the rooms' buttons, the automations that apply them, and from 2.39 the
+ * reviews of player steps, since changed steps are reviewed again.
+ */
 function scenesChanged(qc: ReturnType<typeof useQueryClient>) {
-  for (const call of ['scenes', 'room', 'rules', 'rule'] as const)
+  for (const call of ['scenes', 'room', 'rules', 'rule', 'media.review'] as const)
     void qc.invalidateQueries({ queryKey: [QUERY_ROOT, 'homeBox', { call }] });
 }
 

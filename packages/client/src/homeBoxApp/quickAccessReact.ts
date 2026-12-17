@@ -1,24 +1,36 @@
 /**
  * Quick everyday access in React (Home API 2.8; docs/decisions/home.md): the person's favourites, saving their order,
  * one tap on a tile, and “All lights off”. A tile shows what the device reports: the answer to a tap and the Home box's
- * live values go into the favourites' read, never what was asked. Works in React DOM and React Native.
+ * live values go into the favourites' read, never what was asked. Works in React DOM and React Native. From 2.39 a
+ * scene's tile whose player steps ask the person asks first, as every scene button does (`mediaScenesReact.ts`).
  */
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { Reading } from '@whombat/home-api';
 import type {
   FavouriteRef,
   FavouritesOutput,
+  HomeCallOutput,
   HomeError,
   LightsOffOutput,
   LightsWhere,
 } from '@whombat/home-api/v2';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { newControlRequest } from '../homeBox/control';
+import { homeSceneApplyInput, homeSceneMediaMissed, type SceneMediaStep } from '../homeBox/mediaScene';
 import { HomeBoxV2Error } from '../homeBox/v2/whombat';
 import { type HomeAppApi, homeAppError } from './api';
+import {
+  type HomeSceneAnswer,
+  type HomeScenePressOptions,
+  homeMediaPlayerNamesNow,
+  homeScenePressRead,
+  useHomeSceneAsk,
+} from './mediaScenesReact';
 import type { FavouriteAction, FavouriteTileView } from './quickAccess';
 import { patchFavouriteReadings } from './quickAccessCache';
 import { homeAppQueryKey } from './reactBase';
+
+type SceneApplyOutput = HomeCallOutput<'scenes.apply'>;
 
 const unreachable = () => new HomeBoxV2Error({ code: 'unreachable', since: new Date().toISOString() });
 
@@ -58,6 +70,17 @@ export function useHomeFavouritesSave(api: HomeAppApi | null) {
 export type HomeFavouritePress =
   | { key: string; state: 'sending' }
   | { key: string; state: 'applied' }
+  /**
+   * From 2.39: a scene whose player steps didn't all go. It stays until the next tap: `homeSceneLine` says it with the
+   * players' `names`, `homeSceneMediaOutcomes` each step with `steps`.
+   */
+  | {
+      key: string;
+      state: 'partly';
+      output: SceneApplyOutput;
+      steps?: readonly SceneMediaStep[];
+      names: Readonly<Record<string, string>>;
+    }
   | { key: string; state: 'paused' }
   | { key: string; state: 'failed'; error: HomeError | null };
 
@@ -66,13 +89,18 @@ const APPLIED_MS = 2500;
 
 /**
  * One tap on a favourite: a light, switch or blind is set with its own request id (sent once more with the same id when
- * the answer was lost on the way), a scene is applied. Opening a device is the screen's.
+ * the answer was lost on the way), a scene is applied. Opening a device is the screen's. From 2.39 (`options.minor`) a
+ * scene whose player steps ask the person opens `ask` first; `answer` sends it with their yes, without those steps, or
+ * not at all. Without `options` a tap never asks and never says yes, as below 2.39.
  */
-export function useHomeFavouriteAct(api: HomeAppApi | null) {
+export function useHomeFavouriteAct(api: HomeAppApi | null, options?: HomeScenePressOptions) {
   const qc = useQueryClient();
   const [press, setPress] = useState<HomeFavouritePress | null>(null);
   const apiRef = useRef(api);
   apiRef.current = api;
+  const minorRef = useRef(options?.minor);
+  minorRef.current = options?.minor;
+  const asking = useHomeSceneAsk(api, options ?? { minor: null });
   const mounted = useRef(true);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => {
@@ -83,18 +111,24 @@ export function useHomeFavouriteAct(api: HomeAppApi | null) {
     };
   }, []);
 
-  const act = useCallback(
-    async (tile: Pick<FavouriteTileView, 'key' | 'action'>) => {
-      const action: FavouriteAction = tile.action;
-      if (action.kind === 'open') return;
+  const send = useCallback(
+    async (
+      key: string,
+      action: Exclude<FavouriteAction, { kind: 'open' }>,
+      confirm: string | null,
+      steps?: readonly SceneMediaStep[],
+    ) => {
       const current = apiRef.current;
-      const key = tile.key;
       if (timer.current) clearTimeout(timer.current);
       setPress({ key, state: 'sending' });
       const request = newControlRequest();
-      const send = async () => {
+      const once = async () => {
         if (!current) throw unreachable();
-        if (action.kind === 'scene') return current.call('scenes.apply', { scene: action.scene, request });
+        if (action.kind === 'scene')
+          return current.call(
+            'scenes.apply',
+            homeSceneApplyInput(action.scene, request, confirm, minorRef.current),
+          );
         return current.call('control', {
           device: action.device,
           control: action.control,
@@ -105,15 +139,24 @@ export function useHomeFavouriteAct(api: HomeAppApi | null) {
       try {
         let out: unknown;
         try {
-          out = await send();
+          out = await once();
         } catch (e) {
           if (homeAppError(e) && homeAppError(e)?.code !== 'unreachable') throw e;
-          out = await send();
+          out = await once();
         }
         if (action.kind === 'control') {
           const answer = out as { value: string; reading: Reading | null };
           if (answer.reading) patchFavouriteReadings(qc, [{ value: answer.value, reading: answer.reading }]);
           if (mounted.current) setPress(null);
+          return;
+        }
+        const output = out as SceneApplyOutput;
+        homeScenePressRead(qc, output);
+        const missed = homeSceneMediaMissed(output.media);
+        if (missed.notDone.length || missed.unsure.length) {
+          // Some player steps didn't go: the tile says which until the next tap, never “Applied”.
+          const names = await homeMediaPlayerNamesNow(current, qc, [...missed.notDone, ...missed.unsure]);
+          if (mounted.current) setPress({ key, state: 'partly', output, names, ...(steps ? { steps } : {}) });
           return;
         }
         if (!mounted.current) return;
@@ -131,8 +174,31 @@ export function useHomeFavouriteAct(api: HomeAppApi | null) {
     },
     [qc],
   );
+
+  const begin = asking.begin;
+  const act = useCallback(
+    async (tile: Pick<FavouriteTileView, 'key' | 'action'> & { name?: string }) => {
+      const action: FavouriteAction = tile.action;
+      if (action.kind === 'open') return;
+      if (action.kind === 'control') return send(tile.key, action, null);
+      await begin(
+        tile.key,
+        { scene: action.scene, ...(tile.name ? { name: tile.name } : {}) },
+        (confirm, steps) => send(tile.key, action, confirm, steps),
+      );
+    },
+    [begin, send],
+  );
   const clear = useCallback(() => setPress(null), []);
-  return { press, act, clear };
+  return {
+    press,
+    act,
+    clear,
+    /** From 2.39: the question open before a scene's tap; null while none is. */
+    ask: asking.ask,
+    /** From 2.39: the person's answer to `ask`. */
+    answer: asking.answer as (a: HomeSceneAnswer) => Promise<void>,
+  };
 }
 
 /** Where “All lights off” acts, as one key: `home`, `floor:<id>`, `room:<id>`. */

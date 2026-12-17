@@ -29,8 +29,11 @@ import { HOME_RULES_WORDS } from '../i18n/messages/homeBoxRules';
 import { HOME_MOVE_WORDS } from '../i18n/messages/homeMove';
 import { formatHomeNumber, formatHomeReading } from './format';
 import { homeInSeason, homeMonthAt, homeMonths, homeWholeDay } from './lightSteps';
+import { homeMediaSceneWords, homeSceneMediaMissed, type SceneMediaOutcome } from './mediaScene';
 import { type HomeViewOptions, homeClock, homeDayKey } from './when';
 
+// A scene's player steps (2.39) are read beside its buttons, editor and press, through the same entry.
+export * from './mediaScene';
 // A rule's burst (2.37) is read beside its row and page, through the same entry as every other rule view.
 export * from './ruleBurst';
 
@@ -1085,6 +1088,8 @@ export function homeRuleSettingsLine(
 export interface HomeSceneOutcome {
   outcome: 'confirmed' | 'on_its_way' | 'partly';
   values: { value: string; outcome: 'confirmed' | 'on_its_way' | 'not_confirmed' | 'refused' }[];
+  /** From 2.39: how each player step went, in order (`scenes.apply`'s `media`). */
+  media?: readonly Pick<SceneMediaOutcome, 'index' | 'player' | 'status' | 'why' | 'uncertain'>[];
 }
 
 export interface HomeSceneLineView {
@@ -1100,23 +1105,33 @@ export const HOME_SCENE_SET_MS = 5_000;
 /**
  * The line under a room's scene buttons after a press, and the note a dashboard's scene button leaves. A press that
  * went partly says what the Home box didn't set (it refused or left out those values) apart from what didn't report
- * back, by name, and one where nothing was set says so. `nameOf` names a value (else its device's name); `most` names
- * at most that many of each, the rest counted.
+ * back, by name, and one where nothing was set says so. From 2.39 it says which players' steps didn't go and which may
+ * have acted, by name, with the reason they share when it is one a person can act on (they ask first, they wait for
+ * approval, they aren't connected, control is off). `nameOf` names a value (else its device's name) and, where
+ * `player` doesn't, a player by its key; `most` names at most that many of each, the rest counted.
  */
 export function homeSceneLine(
   scene: string,
   result: HomeSceneOutcome | { paused: true } | { failed: true },
-  o: HomeRulesOptions & { nameOf?: (value: string) => string | null; most?: number } = {},
+  o: HomeRulesOptions & {
+    nameOf?: (value: string) => string | null;
+    player?: (player: string) => string | null;
+    most?: number;
+  } = {},
 ): HomeSceneLineView {
   const w = homeRulesWords(o.locale).scenes;
   if ('paused' in result) return { text: w.paused, warn: false, clearAfterMs: HOME_SCENE_SET_MS };
   if ('failed' in result) return { text: fill(w.failed, { scene }), warn: true, clearAfterMs: null };
   const names = o.names ?? NO_RULE_NAMES;
+  const media = result.media ?? [];
   if (result.outcome === 'confirmed')
     return { text: fill(w.set, { scene }), warn: false, clearAfterMs: HOME_SCENE_SET_MS };
   if (result.outcome === 'on_its_way') {
     const moving = result.values.filter((v) => v.outcome === 'on_its_way');
-    const blinds = moving.every((v) => /blind|position|closed/i.test(v.value));
+    const blinds =
+      moving.length > 0 &&
+      moving.every((v) => /blind|position|closed/i.test(v.value)) &&
+      !media.some((m) => m.status === 'sent');
     return {
       text: fill(blinds ? w.onItsWay : w.onItsWayOther, { scene }),
       warn: false,
@@ -1137,6 +1152,13 @@ export function homeSceneLine(
     const more = missed.names.length - shown.length + missed.unnamed.size;
     return formatLocaleList(more > 0 ? [...shown, fill(w.more, { count: String(more) })] : shown, o.locale);
   };
+  const players = sceneMediaLine(scene, result, {
+    ...o,
+    name: (player) => o.player?.(player) ?? o.nameOf?.(player) ?? null,
+    the: (name) => fill(run.theDevice, { device: inline(name) }),
+  });
+  const valuesWent = !notSet.any && !late.any;
+  if (players && valuesWent) return { text: players.alone, warn: true, clearAfterMs: null };
   const notSetList = list(notSet);
   const lateList = list(late);
   let text: string;
@@ -1155,8 +1177,67 @@ export function homeSceneLine(
       notSet: notSetList ?? w.someOfIt,
       late: lateList ?? w.someOfIt,
     });
-  return { text, warn: true, clearAfterMs: null };
+  return { text: players ? `${text} ${players.after}` : text, warn: true, clearAfterMs: null };
 }
+
+/**
+ * What a press's player steps add to its line, or null when they all went: `alone` when every value went (the whole
+ * line), `after` to follow what the values say.
+ */
+function sceneMediaLine(
+  scene: string,
+  result: HomeSceneOutcome,
+  o: HomeViewOptions & {
+    name: (player: string) => string | null;
+    the: (name: string) => string;
+    most?: number;
+  },
+): { alone: string; after: string } | null {
+  const missed = homeSceneMediaMissed(result.media);
+  if (!missed.notDone.length && !missed.unsure.length) return null;
+  const w = homeMediaSceneWords(o.locale).line;
+  const named = (keys: readonly string[]) => {
+    const most = Math.max(1, o.most ?? keys.length);
+    const shown = keys.slice(0, most).map((k) => o.the(o.name(k) ?? k));
+    const more = keys.length - shown.length;
+    return formatLocaleList(more > 0 ? [...shown, fill(w.more, { count: String(more) })] : shown, o.locale);
+  };
+  const reason =
+    missed.shared === 'needs_confirm'
+      ? w.asked
+      : missed.shared === 'no_grant'
+        ? w.waits
+        : missed.shared === 'offline'
+          ? w.offline
+          : missed.shared === 'permission_off'
+            ? w.off
+            : null;
+  const notDone = missed.notDone.length ? named(missed.notDone) : null;
+  const unsure = missed.unsure.length ? named(missed.unsure) : null;
+  const tail = (parts: (string | null)[]) => parts.filter((p): p is string => !!p).join(' ');
+  const nothingWent =
+    result.values.every((v) => v.outcome === 'refused') &&
+    (result.media ?? []).every((m) => m.status === 'refused' || m.status === 'failed') &&
+    !unsure;
+  let alone: string;
+  if (nothingWent) alone = tail([fill(w.notSet, { scene }), reason]);
+  else if (notDone)
+    alone = tail([
+      fill(w.partly, { scene, players: notDone }),
+      reason,
+      unsure ? fill(w.alsoUnsure, { players: unsure }) : null,
+    ]);
+  else alone = fill(w.unsure, { scene, players: unsure ?? '' });
+  const after = tail([
+    notDone ? fill(w.alsoNot, { players: capital(notDone) }) : null,
+    notDone ? reason : null,
+    unsure ? fill(w.alsoUnsure, { players: capital(unsure) }) : null,
+  ]);
+  return { alone, after };
+}
+
+/** A sentence's first letter, made a capital. */
+const capital = (text: string) => text.charAt(0).toLocaleUpperCase() + text.slice(1);
 
 interface SceneMissed {
   /** Whether any value went this way (and isn't told already). */

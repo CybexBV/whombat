@@ -245,6 +245,7 @@ export function createPlayers(now: () => string) {
     person: string,
     role: HomeRole,
     pause: 'paused' | 'restoring' | null,
+    by: 'person' | 'scene' = 'person',
   ): MediaActOutput {
     const { player, request, act } = input;
     const key = JSON.stringify([person, request]);
@@ -274,7 +275,7 @@ export function createPlayers(now: () => string) {
     if (p)
       p.last = {
         at: now(),
-        by: 'person',
+        by,
         act: act.kind,
         outcome: answer.status,
         uncertain: answer.status === 'failed' && answer.uncertain,
@@ -283,5 +284,5 @@ export function createPlayers(now: () => string) {
     requests.set(key, answer);
     return answer;
   }
-  return { list, get, act, review };
+  return { list, get, act, review, inspect };
 }

@@ -22,6 +22,9 @@ import {
 import { createPlayers } from './players';
 import { createAccounts, createMaintenance } from './records';
 import { createReviews } from './reviews';
+import { createSceneMedia, type FakeSceneKept } from './scenes';
+
+export type { FakeSceneApplier, FakeSceneMedia } from './scenes';
 
 type Call = MediaCallName | OnlineCallName | MaintenanceCallName;
 const calls = new Set<HomeCallName>([...MEDIA_CALL_NAMES, ...ONLINE_CALL_NAMES, ...MAINTENANCE_CALL_NAMES]);
@@ -40,7 +43,10 @@ export function createDemoMedia(box: {
   changed(what: 'devices' | 'rules' | 'migration'): void;
 }) {
   const players = createPlayers(box.now);
-  const reviews = createReviews(players, box);
+  // A scene's player steps (2.39), kept as the scenes save them, reviewed and granted as a rule's.
+  const keptScenes = new Map<string, FakeSceneKept>();
+  const reviews = createReviews(players, { ...box, sceneSteps: (id) => keptScenes.get(id) });
+  const scenes = createSceneMedia(players, reviews, keptScenes, () => box.pause());
   const accounts = createAccounts(box.now);
   const maintenance = createMaintenance(box.now, box.imported, box.backupsOn);
   const list = (input: unknown) => players.list(MediaInput.parse(input));
@@ -85,5 +91,7 @@ export function createDemoMedia(box: {
     refresh: reviews.refresh,
     resetImport: maintenance.reset,
     room: (player: string) => players.get(player)?.room,
+    /** The scenes' player steps (2.39), for the scenes of `createFakeHomeRules` (`sceneMedia`). */
+    scenes,
   };
 }

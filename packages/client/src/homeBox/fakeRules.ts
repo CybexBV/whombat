@@ -5,6 +5,9 @@
  * Assistant's version off (unless a test made Home Assistant stop answering), switching it off hands it back, deleting
  * hands it back too, and pressing a scene sends each of its values as `control` does, so the pause holds and the rows
  * follow. Everything is relative to the fake's clock, so “Ran at 13:05” reads the same in every run of a test.
+ *
+ * From 2.39 a scene may also hold player steps: the scenes keep them here, and the made-up players (`sceneMedia`)
+ * check, show and run them, so a press runs its values and then its steps, each within the scene's grant.
  */
 import {
   type ControlInput,
@@ -50,11 +53,18 @@ import {
   roleMay,
   ruleEditableForMinor,
   ruleEditRefusal,
+  type SceneMediaStep,
   type SceneRow,
+  sceneApplyOutcome,
+  sceneApplyRefusal,
+  sceneEditRefusal,
+  sceneMediaDraftRefusal,
+  sceneMediaRunsFor,
   type ValueTest,
 } from '@whombat/home-api/v2';
 import { ringRule } from '../homeBoxApp/fakeCameraEvents';
 import { WINDOW_ALERT, windowRule } from '../homeBoxApp/fakeIncidents';
+import type { FakeSceneMedia } from '../homeBoxApp/fakeMedia';
 import { createDemoFlows } from './fakeFlows';
 import type { FakeHomeState } from './fakeHome';
 import { createDemoLighting, exampleDevices, exampleLight, exampleSource, landingRule } from './fakeLighting';
@@ -126,6 +136,14 @@ export interface FakeHomeRulesOptions {
    * as a home its person sets up themselves, and copies any routine of one room's devices to another room.
    */
   seeded?: boolean;
+  /**
+   * The made-up players' side of scenes' player steps (2.39): it checks, shows and runs them. Read when first needed,
+   * since the players are made after the scenes. Without it a scene keeps no player steps and a draft with some is
+   * refused.
+   */
+  sceneMedia?: () => FakeSceneMedia | undefined;
+  /** Whether the seeded home also has two scenes with player steps, “Film night” and “Morning radio” (off by default). */
+  seedMediaScenes?: boolean;
 }
 
 /** People's names, as a draft's sentence says them. */
@@ -371,6 +389,53 @@ function sceneSays(sets: SceneDraftInput['sets'], pages: Pages): string {
   return sentence(said).slice(0, 600);
 }
 
+/** A scene's sentence with its player steps (2.39) after its values. */
+function sceneMediaSays(said: string, steps: number): string {
+  if (!steps) return said;
+  const tail = steps === 1 ? 'one player step' : `${steps} player steps`;
+  return (said ? `${said.replace(/\.$/, '')}, then ${tail}.` : sentence(tail)).slice(0, 600);
+}
+
+/** The seeded scenes with player steps, when a test or the demo asks for them. */
+function mediaSceneSeeds(): {
+  key: string;
+  name: string;
+  says: string;
+  room: string | null;
+  sets: SceneRow['sets'];
+  steps: SceneMediaStep[];
+}[] {
+  return [
+    {
+      key: 'filmnight',
+      name: 'Film night',
+      says: 'The reading lamp off, then the attic projector on, the screen down and the projector on HDMI 1.',
+      room: null,
+      sets: [{ device: 'living-reading-lamp', control: 'on', value: false }],
+      steps: [
+        { player: 'attic-projector', act: { kind: 'display_power', on: true }, room: 'attic' },
+        {
+          player: 'attic-screen',
+          act: { kind: 'screen_power', move: 'deploy', positionPct: 100 },
+          room: 'attic',
+        },
+        { player: 'attic-projector', act: { kind: 'select_source', source: 'hdmi-1' }, room: 'attic' },
+      ],
+    },
+    {
+      key: 'morningradio',
+      name: 'Morning radio',
+      says: 'The study speaker on Jazz FM at 20 %.',
+      room: 'study',
+      sets: [],
+      steps: [
+        { player: 'study-speaker', act: { kind: 'tune_radio', preset: 'jazz-fm' }, room: 'study' },
+        { player: 'study-speaker', act: { kind: 'set_volume', percent: 20 }, room: 'study' },
+      ],
+    },
+  ];
+}
+
 /** Every device a rule's parts name. */
 function devicesOfBody(body: Extract<RuleBody, { kind: 'steps' }>): string[] {
   const out = new Set<string>();
@@ -544,6 +609,48 @@ export function createFakeHomeRules(options: FakeHomeRulesOptions): FakeHomeRule
         .map((r) => r.rule),
     });
   }
+  // Each scene's player steps (2.39), kept here and handed to the players' side once it is there.
+  const sceneSteps = new Map<string, SceneMediaStep[]>();
+  for (const s of seeded && options.seedMediaScenes ? mediaSceneSeeds() : []) {
+    const scene = id16('hs', s.key);
+    scenes.set(scene, {
+      scene,
+      name: s.name,
+      says: s.says,
+      room: s.room,
+      sets: s.sets,
+      from: null,
+      lastApplied: null,
+      problem: null,
+      usedBy: [],
+    });
+    sceneSteps.set(scene, s.steps);
+  }
+  let told: FakeSceneMedia | undefined;
+  /** The players' side, told every scene's steps the first time it is read. */
+  const host = (): FakeSceneMedia | undefined => {
+    const h = options.sceneMedia?.();
+    if (h && h !== told) {
+      told = h;
+      for (const [id, steps] of sceneSteps) {
+        const sc = scenes.get(id);
+        if (sc) h.keep(id, sc.room, sc.sets.length, steps);
+      }
+    }
+    return h;
+  };
+  const keepSteps = (scene: SceneRow, steps: readonly SceneMediaStep[] | undefined) => {
+    if (steps?.length) sceneSteps.set(scene.scene, [...steps]);
+    else sceneSteps.delete(scene.scene);
+    host()?.keep(scene.scene, scene.room, scene.sets.length, steps ?? null);
+  };
+  /** A scene's row with its player steps as the players' side shows them now. */
+  const sceneRow = (sc: SceneRow): SceneRow => {
+    if (!sceneSteps.has(sc.scene)) return sc;
+    const media = host()?.view(sc.scene);
+    return media ? { ...sc, media } : sc;
+  };
+  const withSteps = () => new Set(sceneSteps.keys());
 
   const row = (r: RuleDetail): RuleRow => {
     const { body: _b, settings: _s, runs: _r, ...rest } = r;
@@ -758,14 +865,21 @@ export function createFakeHomeRules(options: FakeHomeRulesOptions): FakeHomeRule
       const problem = checkSet(pages, s);
       if (problem) return refuse(problem);
     }
+    // Each player step is checked as the players are now: one that isn't there, has moved or lacks it is refused.
+    if (input.media?.length) {
+      const players = host();
+      const paths = players ? players.check(input.media) : ['media'];
+      if (paths.length) return refuse({ code: 'invalid_input', paths } as HomeError);
+    }
     const draft = draftId();
     const out = {
       draft,
       scene: input.scene ?? null,
       name: input.name,
-      says: sceneSays(input.sets, pages),
+      says: sceneMediaSays(input.sets.length ? sceneSays(input.sets, pages) : '', input.media?.length ?? 0),
       room: input.room,
       sets: input.sets,
+      ...(input.media?.length && { media: input.media }),
       by: { who: 'person', name: by },
       until: iso(24 * HOUR),
     };
@@ -777,7 +891,9 @@ export function createFakeHomeRules(options: FakeHomeRulesOptions): FakeHomeRule
   const applyScene = async (
     scene: SceneRow,
     request: string,
-    who: { name: string; screen?: boolean },
+    who: DemoCaller,
+    confirm: string | undefined,
+    agreed: number,
   ): Promise<FakeRulesAnswer> => {
     type Sent = {
       value: string;
@@ -804,11 +920,21 @@ export function createFakeHomeRules(options: FakeHomeRulesOptions): FakeHomeRule
       }),
     );
     if (paused) return refuse(paused);
-    const outcome = values.every((v) => v.outcome === 'confirmed')
-      ? 'confirmed'
-      : values.some((v) => v.outcome === 'refused' || v.outcome === 'not_confirmed')
-        ? 'partly'
-        : 'on_its_way';
+    // Then its player steps, in order, once: for a person whose app shows them, never from a screen.
+    const players = sceneSteps.has(scene.scene) ? host() : undefined;
+    const runs =
+      players &&
+      sceneMediaRunsFor(who.screen ? { by: 'screen', minor: agreed } : { by: 'person', minor: agreed });
+    if (runs && !scene.sets.length && players.paused())
+      return refuse({ code: 'paused', since: iso(0), by: null } as HomeError);
+    const media = runs
+      ? players.run(
+          scene.scene,
+          { request, confirm },
+          { by: 'person', person: who.person ?? '', role: who.role },
+        )
+      : undefined;
+    const outcome = sceneApplyOutcome(values, media);
     const at = iso(0);
     scenes.set(scene.scene, {
       ...scene,
@@ -817,7 +943,10 @@ export function createFakeHomeRules(options: FakeHomeRulesOptions): FakeHomeRule
         by: who.screen ? { who: 'screen', name: who.name } : { who: 'person', name: who.name },
       },
     });
-    return { ok: true, output: { scene: scene.scene, request, outcome, values, at, again: false } };
+    return {
+      ok: true,
+      output: { scene: scene.scene, request, outcome, values, ...(media && { media }), at, again: false },
+    };
   };
 
   const copied = (rule: string, removed: boolean) => {
@@ -1093,7 +1222,7 @@ export function createFakeHomeRules(options: FakeHomeRulesOptions): FakeHomeRule
       }
       case 'scenes': {
         const room = input.room as string | undefined;
-        const all = [...scenes.values()].filter((s) => !room || s.room === room);
+        const all = [...scenes.values()].filter((s) => !room || s.room === room).map(sceneRow);
         return { ok: true, output: { scenes: all, total: all.length, next: null } };
       }
       case 'scenes.draft':
@@ -1103,7 +1232,10 @@ export function createFakeHomeRules(options: FakeHomeRulesOptions): FakeHomeRule
         if (!may(who)) return refuse({ code: 'not_allowed', need: 'admin' });
         const d = findDraft(String(input.draft), 'scene');
         if (d?.kind !== 'scene') return refuse({ code: 'not_found', what: 'draft' } as HomeError);
-        const o = d.out as Pick<SceneRow, 'name' | 'says' | 'room' | 'sets'> & { scene: string | null };
+        const o = d.out as Pick<SceneRow, 'name' | 'says' | 'room' | 'sets'> & {
+          scene: string | null;
+          media?: SceneMediaStep[];
+        };
         const before = o.scene ? scenes.get(o.scene) : undefined;
         if (o.scene && !before) return refuse({ code: 'not_found', what: 'scene' } as HomeError);
         const next: SceneRow = before
@@ -1127,9 +1259,10 @@ export function createFakeHomeRules(options: FakeHomeRulesOptions): FakeHomeRule
         drafts.delete(String(input.draft));
         if (before && JSON.stringify(before.sets) !== JSON.stringify(next.sets)) next.from = null;
         scenes.set(next.scene, next);
+        keepSteps(next, o.media);
         const accepted = check.commit(next.scene);
         emit({ kind: 'changed', what: ['scenes'] } as HomeLiveMessage);
-        return { ok: true, output: { ...next, ...accepted } };
+        return { ok: true, output: { ...sceneRow(next), ...accepted } };
       }
       case 'scenes.delete': {
         if (!may(who)) return refuse({ code: 'not_allowed', need: 'admin' });
@@ -1137,6 +1270,8 @@ export function createFakeHomeRules(options: FakeHomeRulesOptions): FakeHomeRule
         if (!scene) return refuse({ code: 'not_found', what: 'scene' } as HomeError);
         scenes.delete(scene.scene);
         operations.remove(scene.scene);
+        sceneSteps.delete(scene.scene);
+        host()?.drop(scene.scene);
         const usedBy = [...rules.values()].filter(
           (r) =>
             r.body.kind === 'steps' &&
@@ -1159,7 +1294,14 @@ export function createFakeHomeRules(options: FakeHomeRulesOptions): FakeHomeRule
           const first = await before;
           return first.ok ? { ok: true, output: { ...(first.output as object), again: true } } : first;
         }
-        const press = applyScene(scene, request, who);
+        const agreed = Math.min(who.minor ?? minor, minor);
+        const refusal = sceneApplyRefusal(
+          { sets: scene.sets, media: sceneSteps.get(scene.scene) },
+          who.screen ? { by: 'screen', minor: agreed } : { by: 'person', minor: agreed },
+          { major: 2, minor },
+        );
+        if (refusal) return refuse(refusal as HomeError);
+        const press = applyScene(scene, request, who, input.confirm as string | undefined, agreed);
         applying.set(request, press);
         return press;
       }
@@ -1170,7 +1312,10 @@ export function createFakeHomeRules(options: FakeHomeRulesOptions): FakeHomeRule
 
   const minor = options.minor ?? HOME_API.minor;
   return {
-    hasScene: (id) => scenes.has(id),
+    hasScene: (id) => {
+      host();
+      return scenes.has(id);
+    },
     windowRun: (id) => windowCheck.runs.find((r) => r.run === id),
     windowActive: () =>
       rules.get(WINDOW_ALERT.rule)?.body === windowCheck.detail.body && !!rules.get(WINDOW_ALERT.rule)?.on,
@@ -1191,7 +1336,9 @@ export function createFakeHomeRules(options: FakeHomeRulesOptions): FakeHomeRule
         call === 'rules.flows' ||
         call === 'rules.lighting' ||
         call === 'rules.save' ||
+        call === 'scenes.draft' ||
         call === 'scenes.save' ||
+        call === 'scenes.apply' ||
         call === 'rules.switch'
       ) {
         const read = readCall('home_box', call, input, agreed, minor);
@@ -1206,6 +1353,24 @@ export function createFakeHomeRules(options: FakeHomeRulesOptions): FakeHomeRule
           const refusal = ruleEditRefusal(body, agreed, { major: 2, minor });
           if (refusal) return Promise.resolve(refuse(refusal));
         }
+        // An app below 2.39 never saw a scene's player steps, so it can't newly add a scene that has them.
+        const refusal = sceneMediaDraftRefusal(proposed ?? input, stored?.body, withSteps(), agreed, {
+          major: 2,
+          minor,
+        });
+        if (refusal) return Promise.resolve(refuse(refusal));
+      }
+      // Nor can it edit a scene with player steps, or save a draft that has them: it would lose them.
+      if (call === 'scenes.draft' || call === 'scenes.save') {
+        const draft = call === 'scenes.save' ? drafts.get(String(input.draft)) : undefined;
+        const proposed = draft?.kind === 'scene' ? draft.input : undefined;
+        const id = proposed?.scene ?? (input.scene as string | undefined);
+        const stored = id ? scenes.get(id) : undefined;
+        const refusal =
+          (stored &&
+            sceneEditRefusal(stored.sets, agreed, { major: 2, minor }, sceneSteps.get(stored.scene))) ||
+          sceneEditRefusal([], agreed, { major: 2, minor }, proposed?.media ?? null);
+        if (refusal) return Promise.resolve(refuse(refusal));
       }
       // As a Home box at its minor answers: below 2.17 a step left out of a scene is refused as read only.
       return answer(call, input, who).then((out) =>
@@ -1235,8 +1400,11 @@ export function createFakeHomeRules(options: FakeHomeRulesOptions): FakeHomeRule
       }
       return minor >= HOME_OPERATION_REVIEWS_MINOR ? { operations: operations.counts } : {};
     },
+    // A screen's room buttons press values only, so a scene of player steps alone isn't one of them.
     roomScenes: (room) =>
-      [...scenes.values()].filter((s) => s.room === room).map((s) => ({ scene: s.scene, name: s.name })),
+      [...scenes.values()]
+        .filter((s) => s.room === room && s.sets.length > 0)
+        .map((s) => ({ scene: s.scene, name: s.name })),
     setHaAnswers(on) {
       haAnswers = on;
     },

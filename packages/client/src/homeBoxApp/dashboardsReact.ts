@@ -4,7 +4,8 @@
  * with the revision it was edited from, deleting, choosing a start, and what a tap on a dashboard does. A tap is sent
  * once with its own request id (once more with the same id when the answer was lost), and the answer's reading goes
  * straight into every dashboard read; the Home box's live values keep them current after. Works in React DOM and React
- * Native.
+ * Native. From 2.39 a scene's button whose player steps ask the person asks first, as every scene button does
+ * (`mediaScenesReact.ts`).
  */
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { DeviceRow, Reading } from '@whombat/home-api';
@@ -23,6 +24,7 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { HomeBoxApi } from '../homeBox/api';
 import { newControlRequest } from '../homeBox/control';
+import { homeSceneApplyInput, homeSceneMediaMissed, type SceneMediaStep } from '../homeBox/mediaScene';
 import { homeBoxQueryKey } from '../homeBox/react';
 import type { HomeRoomCardView } from '../homeBox/roomCards';
 import type { HomeSceneOutcome } from '../homeBox/rules';
@@ -41,6 +43,13 @@ import {
   dashSpark,
 } from './dashboards';
 import { patchDashboardReadings } from './dashboardsCache';
+import {
+  type HomeSceneAnswer,
+  type HomeScenePressOptions,
+  homeMediaPlayerNamesNow,
+  homeScenePressRead,
+  useHomeSceneAsk,
+} from './mediaScenesReact';
 import { homeAppQueryKey } from './reactBase';
 
 const unreachable = () => new HomeBoxV2Error({ code: 'unreachable', since: new Date().toISOString() });
@@ -277,7 +286,14 @@ export type DashPress =
    * Done; All lights off and “All off” say what came of it, also which lights didn't switch off, and a scene that
    * didn't all go what it didn't set or didn't hear back from.
    */
-  | { key: string; state: 'done'; lightsOff?: LightsOffOutput; scene?: DashSceneMissed }
+  | {
+      key: string;
+      state: 'done';
+      lightsOff?: LightsOffOutput;
+      scene?: DashSceneMissed;
+      /** From 2.39: the scene's player steps as the press had them, to say each step's outcome. */
+      steps?: readonly SceneMediaStep[];
+    }
   | { key: string; state: 'paused' }
   | { key: string; state: 'failed'; error: HomeError | null }
   /** Nothing was sent: a light brought in from Home Assistant's dashboards (`move-…`) is only shown here. */
@@ -303,10 +319,19 @@ type ControlWent = 'done' | { readOnly: string };
  * dashboard read in the cache; a lost answer of Home's own `control` is asked once more with the same request id, so
  * nothing is sent twice. `names` names the values the page shows (`dashValueNames`), for the note of a scene that didn't
  * all go; a value it doesn't name is named by its device's page. A light brought in from Home Assistant's dashboards
- * (`move-…`) is never sent: it is only shown (`read_only`).
+ * (`move-…`) is never sent: it is only shown (`read_only`). From 2.39 (`options.minor`) a scene whose player steps ask
+ * the person opens `ask` first; `answer` sends it with their yes, without those steps, or not at all. Without `options`
+ * a tap never asks and never says yes, as below 2.39.
  */
-export function useHomeDashboardAct(api: HomeAppApi | null, names?: (value: string) => string | null) {
+export function useHomeDashboardAct(
+  api: HomeAppApi | null,
+  names?: (value: string) => string | null,
+  options?: HomeScenePressOptions,
+) {
   const qc = useQueryClient();
+  const minorRef = useRef(options?.minor);
+  minorRef.current = options?.minor;
+  const asking = useHomeSceneAsk(api, options ?? { minor: null });
   const [press, setPress] = useState<DashPress | null>(null);
   const apiRef = useRef(api);
   apiRef.current = api;
@@ -322,8 +347,8 @@ export function useHomeDashboardAct(api: HomeAppApi | null, names?: (value: stri
     };
   }, []);
 
-  const act = useCallback(
-    async (key: string, what: DashAct) => {
+  const run = useCallback(
+    async (key: string, what: DashAct, confirm: string | null, steps?: readonly SceneMediaStep[]) => {
       const current = apiRef.current;
       if (timer.current) clearTimeout(timer.current);
       setPress({ key, state: 'sending' });
@@ -360,14 +385,19 @@ export function useHomeDashboardAct(api: HomeAppApi | null, names?: (value: stri
         } else if (what.kind === 'scene') {
           if (!current) throw unreachable();
           const request = newControlRequest();
-          const out = await once(() => current.call('scenes.apply', { scene: what.scene, request }));
+          const input = homeSceneApplyInput(what.scene, request, confirm, minorRef.current);
+          const out = await once(() => current.call('scenes.apply', input));
+          homeScenePressRead(qc, out);
           // Some of it was refused or didn't report back: the note names those, not a plain “done”.
-          if (out.outcome === 'partly')
-            scene = {
-              name: what.name,
-              output: out,
-              names: await sceneMissedNames(current, out, namesRef.current),
-            };
+          if (out.outcome === 'partly') {
+            const missed = homeSceneMediaMissed(out.media);
+            const [values, players] = await Promise.all([
+              sceneMissedNames(current, out, namesRef.current),
+              homeMediaPlayerNamesNow(current, qc, [...missed.notDone, ...missed.unsure]),
+            ]);
+            // A player's key has no dot, a value's always has one: the note finds each by its own.
+            scene = { name: what.name, output: out, names: { ...players, ...values } };
+          }
         } else {
           if (!current) throw unreachable();
           const request = newControlRequest();
@@ -386,7 +416,13 @@ export function useHomeDashboardAct(api: HomeAppApi | null, names?: (value: stri
           setPress({ key, state: 'read_only', name: went.readOnly });
           return;
         }
-        setPress({ key, state: 'done', ...(lightsOff ? { lightsOff } : {}), ...(scene ? { scene } : {}) });
+        setPress({
+          key,
+          state: 'done',
+          ...(lightsOff ? { lightsOff } : {}),
+          ...(scene ? { scene } : {}),
+          ...(scene?.output.media && steps ? { steps } : {}),
+        });
         timer.current = setTimeout(() => {
           if (mounted.current) setPress((p) => (p?.key === key && p.state === 'done' ? null : p));
         }, DONE_MS);
@@ -400,8 +436,26 @@ export function useHomeDashboardAct(api: HomeAppApi | null, names?: (value: stri
     },
     [qc],
   );
+  const begin = asking.begin;
+  const act = useCallback(
+    async (key: string, what: DashAct) => {
+      if (what.kind !== 'scene') return run(key, what, null);
+      await begin(key, { scene: what.scene, name: what.name }, (confirm, steps) =>
+        run(key, what, confirm, steps),
+      );
+    },
+    [begin, run],
+  );
   const clear = useCallback(() => setPress(null), []);
-  return { press, act, clear };
+  return {
+    press,
+    act,
+    clear,
+    /** From 2.39: the question open before a scene's press; null while none is. */
+    ask: asking.ask,
+    /** From 2.39: the person's answer to `ask`. */
+    answer: asking.answer as (a: HomeSceneAnswer) => Promise<void>,
+  };
 }
 
 /**
