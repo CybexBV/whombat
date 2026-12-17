@@ -2871,7 +2871,8 @@ assistant tools (FIN-3100…3111).
   (`unknown_business`), and one whose numbers name another business by a number the chosen one doesn't have (a VAT
   number two businesses share as a fiscal unity alone keeps the chosen one). Held files, private ones included, show
   only as counts in the held list, never in another business's screens; each opens its own page there and can be
-  removed, and it offers a person's own papers only the box's eenmanszaak businesses. A trade-register number nobody
+  removed; it and a file's *Assign* offer a person's own papers only the box's eenmanszaak businesses (papers the owner
+  marked private themselves, `private_person` at `owner`, any business). A trade-register number nobody
   on the box has doesn't hold a file whose VAT number or RSIN names the chosen business alone (an accountant's
   letterhead carries the firm's own); a VAT number a fiscal unity shares doesn't waive it. The owner's own choice (assign, private)
   stays, a file put back in a business is read again, and any AI read of the file that is still going ends.

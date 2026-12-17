@@ -932,7 +932,7 @@ export async function fixtureAccountant(
       file.explanation = 'A letter from the tax office about the corporate tax of this business.';
     } else if (a.type === 'private') {
       file.administrationId = null;
-      file.problems = [{ code: 'private_person', at: null }];
+      file.problems = [{ code: 'private_person', at: 'owner' }];
     } else if (a.type === 'remove') {
       store.files = store.files.filter((x) => x.id !== file.id);
     }

@@ -336,7 +336,8 @@ export function businessesFor<A extends Pick<FinanceAdministration, 'formKind'>>
   file: Pick<FinanceAccountantFile, 'problems'>,
   admins: readonly A[],
 ): A[] {
-  return isOwnPapers(file) ? admins.filter((a) => a.formKind === 'eenmanszaak') : [...admins];
+  const found = file.problems.some((p) => p.code === 'private_person' && p.at !== 'owner');
+  return found ? admins.filter((a) => a.formKind === 'eenmanszaak') : [...admins];
 }
 
 // ---------------------------------------------------------------------------------------------------------------

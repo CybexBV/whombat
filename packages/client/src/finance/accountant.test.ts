@@ -273,6 +273,9 @@ describe('the documents per year', () => {
     expect(businessesFor(own, admins).map((a) => a.id)).toEqual(['fad_ez']);
     expect(businessesFor(own, admins.slice(0, 1))).toEqual([]);
     expect(businessesFor(file('b', { administrationId: null }), admins)).toHaveLength(3);
+    // Made private by the owner, not by what is in it: any business may take it back.
+    const marked = file('c', { administrationId: null, problems: [{ code: 'private_person', at: 'owner' }] });
+    expect(businessesFor(marked, admins)).toHaveLength(3);
   });
 });
 

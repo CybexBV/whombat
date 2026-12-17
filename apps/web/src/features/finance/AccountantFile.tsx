@@ -7,6 +7,7 @@
  */
 import {
   ACCOUNTANT_ROLE_ORDER,
+  businessesFor,
   canReadWithAi,
   describedRole,
   factToCheck,
@@ -514,7 +515,7 @@ function AssignDialog({
       >
         <p className={fin.txt}>{t('fin.acd.assignLine')}</p>
         <ChoiceList label={t('fin.acd.assignTitle')} flush>
-          {admins.map((a) => (
+          {businessesFor(file, admins).map((a) => (
             <ChoiceOption
               key={a.id}
               name="accountant-business"

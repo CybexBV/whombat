@@ -262,7 +262,8 @@ export const financeAccountantFileAct = financeCommand({
             aiRequestedAt: null,
             problems: [
               ...without(row.problems, PRIVATE),
-              { code: 'private_person' as const, at: null },
+              // Marked by the owner, not found in the file: the screens still offer them every business for it.
+              { code: 'private_person' as const, at: 'owner' },
             ].slice(0, 20),
             ...(row.readState === 'waits_for_ai' ? { readState: 'unread' as const } : {}),
           })
