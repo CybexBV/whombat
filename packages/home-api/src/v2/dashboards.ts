@@ -214,13 +214,70 @@ const once = <T extends z.ZodType>(item: T, max: number, key: (v: z.output<T>) =
 /** Every section may have a small upper-case label above it; the apps draw none without one. */
 const title = {
   title: Label.optional(),
-  showWhen: z.enum(['lights_on', 'playing', 'contact', 'health']).optional(),
+  showWhen: z.enum(['lights_on', 'playing', 'contact', 'health', 'alerts', 'power', 'tile_on']).optional(),
+  width: z.enum(['small', 'third', 'half', 'wide', 'full']).optional(),
 };
 
 export const HOME_DASHBOARD_WIDGETS_MINOR = 38;
 
+export const HOME_DASHBOARD_LAYOUT_MINOR = 39;
+
+/** The layout carries references and preferences only. Household data lives on the box under the saved
+ * dashboard id. A heading starts a section so its children stay in normal reading and keyboard order. */
+const layoutSections = [
+  z.strictObject({ kind: z.literal('heading'), ...title, title: Label }),
+  z.strictObject({ kind: z.literal('clock'), ...title, hour12: z.boolean().optional() }),
+  z.strictObject({
+    kind: z.literal('tile'),
+    ...title,
+    value: ValueId,
+    icon: z
+      .enum(['lamp', 'blinds', 'fan', 'speaker', 'bulb', 'wind', 'music', 'sofa', 'bed', 'switch'])
+      .optional(),
+    tone: z.enum(['amber', 'blue', 'teal', 'violet', 'rose', 'gold']).optional(),
+    tap: z.enum(['control', 'details']).optional(),
+  }),
+  z
+    .strictObject({
+      kind: z.literal('alerts'),
+      ...title,
+      contacts: once(ValueId, 12, (v) => v).optional(),
+      humidity: ValueId.optional(),
+      limit: z.number().min(0).max(100).optional(),
+      minutes: z.int().min(0).max(1440).optional(),
+    })
+    .refine((s) => !!s.contacts || !!s.humidity, 'choose a contact or humidity reading'),
+  z.strictObject({
+    kind: z.literal('power_filter'),
+    ...title,
+    values: once(ValueId, 16, (v) => v),
+    watts: z.number().min(0).max(10000000).optional(),
+    room: RoomId.optional(),
+  }),
+  z.strictObject({ kind: z.literal('statistics'), ...title, value: ValueId }),
+  z.strictObject({ kind: z.literal('distribution'), ...title, values: once(ValueId, 16, (v) => v) }),
+  z.strictObject({ kind: z.literal('timeline'), ...title }),
+  z.strictObject({ kind: z.literal('calendar'), ...title }),
+  z.strictObject({ kind: z.literal('list'), ...title }),
+  z.strictObject({ kind: z.literal('timers'), ...title }),
+] as const;
+export const DASHBOARD_LAYOUT_KINDS = layoutSections.map((s) => s.shape.kind.value);
+export function dashboardNeedsLayout(pages: readonly DashboardPage[]): boolean {
+  return pages.some((page) =>
+    page.sections.some(
+      (s) =>
+        s.width !== undefined ||
+        s.showWhen === 'alerts' ||
+        s.showWhen === 'power' ||
+        s.showWhen === 'tile_on' ||
+        DASHBOARD_LAYOUT_KINDS.some((k) => k === s.kind),
+    ),
+  );
+}
+
 /** Live views resolve as the viewer. A dashboard never stores the maker's private rows or media. */
 const widgetSections = [
+  ...layoutSections,
   z.strictObject({ kind: z.literal('open_now'), ...title, contacts: once(ValueId, 24, (v) => v) }),
   z.strictObject({ kind: z.literal('compare'), ...title, values: once(ValueId, 4, (v) => v).min(2) }),
   z
@@ -458,9 +515,18 @@ export function dashboardRefs(pages: readonly DashboardPage[]): DashboardRefs {
     if (page.room !== null) rooms.add(page.room);
     for (const section of page.sections) {
       switch (section.kind) {
+        case 'alerts':
+          for (const id of section.contacts ?? []) value(id);
+          value(section.humidity);
+          break;
+        case 'power_filter':
+          if (section.room) rooms.add(section.room);
+          for (const id of section.values) value(id);
+          break;
         case 'open_now':
           for (const id of section.contacts) value(id);
           break;
+        case 'distribution':
         case 'compare':
           for (const id of section.values) value(id);
           break;
@@ -472,6 +538,8 @@ export function dashboardRefs(pages: readonly DashboardPage[]): DashboardRefs {
         case 'colour_light':
           value(section.light);
           break;
+        case 'tile':
+        case 'statistics':
         case 'gauge':
           value(section.value);
           break;
@@ -756,6 +824,8 @@ export type DashboardViewInput = z.infer<typeof DashboardViewInput>;
  */
 export const DashboardValue = z.object({
   /** When the box last heard the reading and whether it is still current. Absence proves nothing. */
+  /** 2.39. Start of the current state when known, distinct from a repeated observation. */
+  changed: Timestamp.optional(),
   observed: Timestamp.optional(),
   fresh: z.boolean().optional(),
   value: ValueId,
