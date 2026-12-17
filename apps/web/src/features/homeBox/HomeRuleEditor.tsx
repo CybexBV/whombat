@@ -31,6 +31,7 @@ import {
   homeEditorRooms,
   homeFormProblemsAt,
   homeIncidentAlertsSpoken,
+  homeMediaWords,
   homeNewRuleForm,
   homeRuleEditable,
   homeRuleEditorWords,
@@ -38,6 +39,7 @@ import {
   homeRuleInput,
   homeSceneFormOf,
   homeSceneInput,
+  homeSceneMediaAccess,
   homeSceneSetsNow,
   type HomeSceneRow as SceneRow,
 } from '@whombat/client/home-box';
@@ -60,7 +62,7 @@ import {
   useRoutineRequest,
 } from '@whombat/client/home-box-app/react';
 import { ChevronLeft, Plus, TriangleAlert, X } from 'lucide-react';
-import { type ReactNode, useId, useMemo, useState } from 'react';
+import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { Modal, ModalTitle } from '../../components/Modal';
@@ -96,6 +98,7 @@ import {
   WhenFields,
 } from './HomeRuleEditorFields';
 import x from './HomeRules.module.css';
+import { SceneMediaNotes, SceneMediaStepsEditor } from './HomeSceneMediaEditor';
 import styles from './HomeSection.module.css';
 import { homeRulePath, Problem, type Words } from './homeParts';
 import { useHomeRulesHere } from './homeRulesContext';
@@ -681,7 +684,20 @@ function SceneEditor({
   const locale = r?.o.locale ?? null;
   const [form, setForm] = useState<HomeSceneForm>(() => homeSceneFormOf(scene, room));
   const [asking, setAsking] = useState(false);
-  const result = homeSceneInput(form, { scene: scene?.scene ?? null, choices });
+  // A scene saved with player steps stays open on what they need next: approval, and who applies them.
+  const [saved, setSaved] = useState<SceneRow | null>(null);
+  // Save goes away with the form: focus moves to Close, so a keyboard stays inside the dialog.
+  const done = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (saved?.media) done.current?.focus();
+  }, [saved]);
+  const mediaAccess = homeSceneMediaAccess(r?.minor ?? null, r?.role ?? null);
+  const result = homeSceneInput(form, {
+    scene: scene?.scene ?? null,
+    choices,
+    minor: r?.minor ?? null,
+    media: choices.media ?? null,
+  });
   const draft = useHomeDraft(r?.app ?? null, 'scenes.draft', result.ok ? result.input : null);
   const save = useHomeSceneSave(r?.app ?? null);
   const remove = useHomeSceneDelete(r?.app ?? null);
@@ -703,6 +719,33 @@ function SceneEditor({
   const ready = draft.state === 'ready' ? draft.draft : null;
   const setAt = (i: number, next: HomeSceneSetForm) =>
     setForm((f) => ({ ...f, sets: replace(f.sets, i, next) }));
+  const o = r?.o ?? {};
+  if (saved?.media)
+    return (
+      <div className={e.dialog} data-home-scene-editor={saved.scene} data-home-scene-saved="">
+        <div className={e.dialogHead}>
+          <small>{room ? fillWords(w.scene.room, { room: roomName ?? '' }) : w.scene.home}</small>
+          <ModalTitle asChild>
+            <h2>{fillWords(w.scene.editTitle, { name: saved.name })}</h2>
+          </ModalTitle>
+        </div>
+        <div className={e.dialogBody}>
+          <p className={e.dialogSays}>{w.save.savedScene}</p>
+          <SceneMediaNotes row={saved} minor={r?.minor ?? null} role={r?.role ?? null} o={o} />
+        </div>
+        <div className={e.dialogActs}>
+          <button
+            ref={done}
+            type="button"
+            className={cx(styles.btn, x.pri)}
+            onClick={onClose}
+            data-home-scene-done=""
+          >
+            {homeMediaWords(locale).control.close}
+          </button>
+        </div>
+      </div>
+    );
   return (
     <div className={e.dialog} data-home-scene-editor={scene?.scene ?? 'new'}>
       <div className={e.dialogHead}>
@@ -794,6 +837,19 @@ function SceneEditor({
             </button>
           </div>
         </section>
+        <SceneMediaStepsEditor
+          form={form}
+          setForm={setForm}
+          problems={problems}
+          choices={choices}
+          access={mediaAccess}
+          minor={r?.minor ?? null}
+          roomName={roomName}
+          o={o}
+        />
+        {scene?.media ? (
+          <SceneMediaNotes row={scene} minor={r?.minor ?? null} role={r?.role ?? null} o={o} />
+        ) : null}
         <div aria-live="polite">
           {!result.ok ? null : draft.state === 'refused' ? (
             <p className={e.refused} role="alert">
@@ -852,9 +908,10 @@ function SceneEditor({
             onClick={() => {
               if (!ready || !r) return;
               save.mutate(ops.spoken ? { draft: ready.draft, reviewed: ops.reviewed } : ready.draft, {
-                onSuccess: () => {
+                onSuccess: (out) => {
                   toast.show(w.save.savedScene);
-                  onClose();
+                  if (out.media) setSaved(out);
+                  else onClose();
                 },
                 onError: (err) => {
                   if (homeOperationLookAgain(homeAppError(err))) ops.again();

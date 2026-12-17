@@ -7,7 +7,7 @@
 
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import type { DeviceRow } from '@whombat/client/home-box';
+import type { DeviceRow, HomeSceneRow } from '@whombat/client/home-box';
 import { homeBoxQueryKey } from '@whombat/client/home-box/react';
 import {
   everydayReach,
@@ -56,7 +56,7 @@ import {
   TriangleAlert,
   X,
 } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { Modal, ModalTitle } from '../../components/Modal';
@@ -65,6 +65,15 @@ import { useLocaleWords } from '../../i18n/words';
 import { useHomeApi, useHomeBoxHere } from '../homeBoxApp/context';
 import c from './HomeControls.module.css';
 import q from './HomeQuick.module.css';
+import {
+  SceneAskDialog,
+  SceneMediaMark,
+  ScenePartlyNote,
+  scenePartlyShort,
+  useHomeScenePressOptions,
+  useSceneMediaNames,
+  useSceneMediaRows,
+} from './HomeSceneMedia';
 import styles from './HomeSection.module.css';
 import { useHomeControls } from './homeControls';
 
@@ -94,6 +103,7 @@ export function FavouriteTile({
   wall = false,
   onAct,
   edit,
+  scene,
 }: {
   tile: FavouriteTileView;
   press: HomeFavouritePress | null;
@@ -107,8 +117,13 @@ export function FavouriteTile({
   edit?:
     | { earlier: (() => void) | null; later: (() => void) | null; remove: (() => void) | null }
     | undefined;
+  /** From 2.39, a scene's row: its mark says it plays on players and screens, and whether it asks first. */
+  scene?: Pick<HomeSceneRow, 'media'> | null | undefined;
 }) {
   const w = useLocaleWords(homeQuickWords).favourites;
+  const { tag } = useWebI18n();
+  const markId = useId();
+  const marked = !edit && !!scene?.media;
   const mine = press?.key === tile.key ? press : null;
   const busy = mine?.state === 'sending';
   const state =
@@ -116,12 +131,14 @@ export function FavouriteTile({
       ? w.sending
       : mine?.state === 'applied'
         ? w.applied
-        : mine?.state === 'paused'
-          ? w.paused
-          : mine?.state === 'failed'
-            ? w.failed
-            : tile.state;
-  const warn = mine?.state === 'paused' || mine?.state === 'failed';
+        : mine?.state === 'partly'
+          ? scenePartlyShort(mine, { locale: tag })
+          : mine?.state === 'paused'
+            ? w.paused
+            : mine?.state === 'failed'
+              ? w.failed
+              : tile.state;
+  const warn = mine?.state === 'paused' || mine?.state === 'failed' || mine?.state === 'partly';
   const inner = (
     <>
       <span className={cx(styles.ic, tile.on && styles.lit, q.tileIcon)} aria-hidden="true">
@@ -135,6 +152,7 @@ export function FavouriteTile({
         {busy ? <i className={c.spin} aria-hidden="true" /> : null}
         {mine?.state === 'applied' ? <Icon icon={Check} size={14} /> : null}
         {warn ? <Icon icon={TriangleAlert} size={14} /> : null}
+        {marked && !warn ? <SceneMediaMark id={markId} row={scene} o={{ locale: tag }} /> : null}
         {state}
       </span>
     </>
@@ -198,6 +216,7 @@ export function FavouriteTile({
       type="button"
       className={className}
       aria-label={`${tile.label}, ${tile.state}`}
+      aria-describedby={marked && !warn ? markId : undefined}
       aria-busy={busy || undefined}
       disabled={off}
       onClick={() => {
@@ -212,7 +231,10 @@ export function FavouriteTile({
 
 /* Favourites ----------------------------------------------------------------------------------------------------- */
 
-/** The person's favourites at the top of Home; nothing below Home API 2.8. */
+/**
+ * The person's favourites at the top of Home; nothing below Home API 2.8. From 2.39 a scene's tile whose player steps
+ * ask the person asks first, and one whose steps didn't all go says which under the tiles.
+ */
 export function FavouritesCard({ roomNames }: { roomNames: ReadonlyMap<string, string> }) {
   const here = useHomeQuickHere();
   const w = useLocaleWords(homeQuickWords).favourites;
@@ -221,12 +243,17 @@ export function FavouritesCard({ roomNames }: { roomNames: ReadonlyMap<string, s
   const favourites = useHomeFavourites(app, !!here);
   const phase = useHomeBoxHere()?.state.phase ?? 'closed';
   const save = useHomeFavouritesSave(app);
-  const { press, act } = useHomeFavouriteAct(app);
+  const { press, act, ask, answer } = useHomeFavouriteAct(app, useHomeScenePressOptions());
+  const names = useSceneMediaNames(ask !== null);
   const { ctx } = useHomeControls();
   const [editing, setEditing] = useState(false);
   const [adding, setAdding] = useState(false);
   const rows = favourites.data?.items;
   const tiles = useMemo(() => (rows ?? []).map((r) => favouriteTile(r, tag)), [rows, tag]);
+  const sceneRow = useSceneMediaRows(
+    app,
+    tiles.some((t) => t.action.kind === 'scene'),
+  );
   if (!here) return null;
   const refs = favouriteRefsOf(rows ?? []);
   const off = ctx.paused || !ctx.reachable;
@@ -293,7 +320,8 @@ export function FavouritesCard({ roomNames }: { roomNames: ReadonlyMap<string, s
                 press={press}
                 off={off}
                 base={here.base}
-                onAct={(t) => void act(t)}
+                onAct={(t) => void act({ ...t, name: t.title })}
+                scene={tile.action.kind === 'scene' ? sceneRow(tile.action.scene) : null}
                 edit={
                   editing
                     ? {
@@ -319,11 +347,17 @@ export function FavouritesCard({ roomNames }: { roomNames: ReadonlyMap<string, s
             ) : null}
           </div>
         ) : null}
+        <ScenePartlyNote
+          name={tiles.find((t) => t.key === press?.key)?.title ?? ''}
+          partly={press?.state === 'partly' ? press : null}
+          o={{ locale: tag }}
+        />
         <div aria-live="polite">
           {save.isError ? <p className={q.line}>{w.saveError}</p> : null}
           {editing && full ? <p className={q.line}>{w.full}</p> : null}
         </div>
       </div>
+      <SceneAskDialog ask={ask} answer={answer} names={names} o={{ locale: tag }} />
       <AddFavourite
         open={adding}
         onClose={() => setAdding(false)}

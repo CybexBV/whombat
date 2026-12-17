@@ -1,0 +1,350 @@
+/*
+ * Scenes with player and screen steps (HomeSceneMedia.tsx): the mark on a scene's button, the question a press asks
+ * first and how each step of a press went. Tokens only; sizes in rem so the words grow with the reader's text size.
+ */
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* A scene button's mark: a speaker, or a hand when a step asks this person first. */
+.mark {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  opacity: 0.85;
+}
+
+/* Beside an automation's step that applies a scene with player steps. */
+.hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.hint svg {
+  flex: none;
+}
+
+/* The question ---------------------------------------------------------------------------------------------------- */
+
+.overlay {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-modal);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: var(--ov);
+}
+
+.dialog {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  width: min(100%, var(--size-modal));
+  max-height: 100%;
+  overflow-y: auto;
+  padding: 24px;
+  border-radius: var(--radius-modal);
+  background: var(--bg);
+  box-shadow: var(--shadow-modal);
+  color: var(--ink);
+}
+
+.dialog:focus {
+  outline: none;
+}
+
+.title {
+  margin: 0;
+  font-size: 1.25rem;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.lead,
+.once {
+  margin: 0;
+  color: var(--ink2);
+  font-size: 0.9375rem;
+  line-height: 1.5;
+}
+
+.once {
+  color: var(--mut);
+  font-size: 0.875rem;
+}
+
+.changed {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, var(--warn) 40%, transparent);
+  border-radius: var(--radius-button);
+  background: color-mix(in srgb, var(--warn) 10%, var(--bg));
+  color: var(--warn-text);
+  font-size: 0.875rem;
+  line-height: 1.45;
+}
+
+.changed svg {
+  flex: none;
+  margin-top: 2px;
+}
+
+/* The steps that ask: each with a hand, its words and its room. */
+.asking {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.askingStep {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-button);
+  background: var(--sf);
+  font-size: 0.9375rem;
+  line-height: 1.4;
+}
+
+.askingStep svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--warn-text);
+}
+
+.askingStep b {
+  display: block;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.askingStep small,
+.stepText small {
+  display: block;
+  color: var(--mut);
+  font-size: 0.8125rem;
+}
+
+/* The whole scene in order, the steps that ask marked with words. */
+.whole {
+  display: grid;
+  gap: 6px;
+}
+
+.wholeTitle {
+  margin: 0;
+  color: var(--mut);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.steps {
+  display: grid;
+  gap: 0;
+  margin: 0;
+  padding: 0 0 0 1.4em;
+  color: var(--ink2);
+  font-size: 0.875rem;
+  line-height: 1.45;
+}
+
+.step {
+  padding: 5px 0;
+}
+
+.step::marker {
+  color: var(--mut);
+}
+
+.stepText {
+  overflow-wrap: anywhere;
+}
+
+.stepAsks .stepText {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.tag {
+  display: inline-block;
+  margin-top: 3px;
+  padding: 1px 8px;
+  border: 1px solid color-mix(in srgb, var(--warn) 45%, transparent);
+  border-radius: 999px;
+  color: var(--warn-text);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.acts {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 40px;
+  max-width: 100%;
+  padding: 6px 16px;
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-button);
+  background: none;
+  color: var(--ink);
+  font: 600 0.9375rem var(--font-sans);
+  line-height: 1.3;
+  text-align: center;
+  white-space: normal;
+  cursor: pointer;
+}
+
+.btn:hover {
+  background: var(--sel);
+}
+
+.btn:focus-visible {
+  outline: 3px solid var(--brand);
+  outline-offset: 2px;
+}
+
+.yes {
+  border-color: var(--btn);
+  background: var(--btn);
+  color: var(--btnfg);
+}
+
+.yes:hover {
+  background: var(--btn);
+  opacity: 0.92;
+}
+
+/* How a press went ------------------------------------------------------------------------------------------------- */
+
+.outcomes {
+  display: grid;
+  gap: 4px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.8125rem;
+  line-height: 1.45;
+}
+
+.outcome {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: 7px;
+  align-items: start;
+  color: var(--ink2);
+}
+
+.outcome svg {
+  grid-row: 1 / span 2;
+  margin-top: 2px;
+}
+
+.outcomeText {
+  overflow-wrap: anywhere;
+}
+
+.outcomeStatus {
+  grid-column: 2;
+  color: var(--mut);
+  overflow-wrap: anywhere;
+}
+
+.ok svg {
+  color: var(--ok);
+}
+
+.warn svg,
+.warn .outcomeStatus {
+  color: var(--warn-text);
+}
+
+.bad svg,
+.bad .outcomeStatus {
+  color: var(--warn-text);
+}
+
+/* Under a favourites' grid: the line of a scene that went partly, then its steps. */
+.partlyLine {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  margin: 10px 0 0;
+  color: var(--warn-text);
+  font-size: 0.84375rem;
+  line-height: 1.45;
+}
+
+.partlyLine svg {
+  flex: none;
+  margin-top: 2px;
+}
+
+.partly {
+  min-width: 0;
+}
+
+.partlyLine span {
+  overflow-wrap: anywhere;
+}
+
+/* In a room's dusk header: the header's own ink on its sky. */
+.dusk {
+  padding: 8px 10px;
+  border-radius: var(--radius-button);
+  background: color-mix(in srgb, var(--home-dusk-sky) 70%, transparent);
+}
+
+.dusk .outcome,
+.dusk .outcomeStatus,
+.dusk .warn .outcomeStatus,
+.dusk .bad .outcomeStatus {
+  color: var(--home-dusk-ink);
+}
+
+.dusk svg,
+.dusk .warn svg,
+.dusk .bad svg {
+  color: var(--home-dusk-glow);
+}
+
+/* A phone: the answers one under another, each 44px to touch. */
+@media (max-width: 560px) {
+  .dialog {
+    padding: 20px 18px;
+  }
+
+  .acts {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .btn {
+    min-height: 44px;
+  }
+}

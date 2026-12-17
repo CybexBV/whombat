@@ -28,7 +28,10 @@ import { NumberField } from './HomeRuleEditorInputs';
 type MW = ReturnType<typeof homeMediaWords>;
 
 /** A list of keys the player offers, with the step's own first when the player no longer lists it. */
-function withOwn<T extends { key: string; name: string }>(list: readonly T[], own: string | null): T[] {
+export function withOwn<T extends { key: string; name: string }>(
+  list: readonly T[],
+  own: string | null,
+): T[] {
   if (!own || list.some((it) => it.key === own)) return [...list];
   return [{ key: own, name: own } as T, ...list];
 }
@@ -142,7 +145,8 @@ export function MediaStepFields({
   );
 }
 
-function ActFields({
+/** What a step's action takes (a volume, an input, a station, a key, a move); a scene's step uses it too. */
+export function ActFields({
   act,
   onChange,
   player,
@@ -332,7 +336,7 @@ function ActFields({
   }
 }
 
-function KeySelect({
+export function KeySelect({
   label,
   placeholder,
   value,

@@ -88,6 +88,8 @@ function Wall({ name }: { name: string }) {
   const mode = useHomeModeRead(app);
   const favourites = useHomeFavourites(app);
   const scenes = useHomeScenes(app, undefined);
+  // A wall is shared by whoever passes: its taps never ask about a scene's player steps and never say yes for anyone,
+  // so the press gets no options. A step that asks first then stays undone, and its tile says so.
   const { press, act } = useHomeFavouriteAct(app);
   const { ctx } = useHomeControls();
   const roomNames = useMemo(

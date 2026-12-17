@@ -67,6 +67,7 @@ import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { useToast } from '../../components/Toast';
 import { useThemeWords } from '../../i18n/words';
+import { SceneAskDialog, useHomeScenePressOptions, useSceneMediaNames } from '../homeBox/HomeSceneMedia';
 import { type HomeBoxHere, useHomeApi, useHomeBoxHere } from '../homeBoxApp/context';
 import { canSwitchLights } from './DashboardLights';
 import { type DashCtx, DashDateLine, DashSections } from './dashboardSections';
@@ -275,7 +276,14 @@ export function Dashboard({
     here.state,
     preview,
   );
-  const { press, act } = useHomeDashboardAct(here.app, names);
+  // A preview in the editor never presses, so it never asks about a scene's player steps either.
+  const pressOptions = useHomeScenePressOptions();
+  const { press, act, ask, answer } = useHomeDashboardAct(
+    here.app,
+    names,
+    preview ? undefined : pressOptions,
+  );
+  const askNames = useSceneMediaNames(ask !== null);
   const first = view.dashboard.pages[0];
   const at = asStart ? here.base : `${here.base}/dashboards/${view.dashboard.id}`;
   const link = (key: string) => ({ to: at, search: key === first?.key ? {} : { page: key } });
@@ -450,6 +458,7 @@ export function Dashboard({
           )}
         </div>
       </div>
+      <SceneAskDialog ask={ask} answer={answer} names={askNames} o={o} />
     </div>
   );
 }

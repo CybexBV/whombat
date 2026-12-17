@@ -18,6 +18,7 @@ import {
   homeMediaAccess,
   homeMediaDaysText,
   homeMediaGrantChangeText,
+  homeMediaReviewSubjectWords,
   homeMediaReviewView,
   type MediaSubject,
 } from '@whombat/client/home-box-app';
@@ -83,13 +84,15 @@ export function RuleMedia({
       body={body ?? null}
       names={names}
       o={{ locale: r.o.locale ?? null, ...(r.o.timeZone ? { timeZone: r.o.timeZone } : {}) }}
+      session={place.session}
     />
   );
 }
 
 /**
  * One automation's or scene's media review with its grant. Mount it keyed by the Home box, the person and the subject,
- * so another home or session never shows what this one read.
+ * so another home or session never shows what this one read; `session` (person, role, route) also drops what a grant
+ * or revoke said when it changes.
  */
 export function HomeMediaReviewCard({
   app,
@@ -99,6 +102,7 @@ export function HomeMediaReviewCard({
   body,
   names,
   o,
+  session = null,
 }: {
   app: HomeAppApi;
   box: string;
@@ -107,11 +111,13 @@ export function HomeMediaReviewCard({
   body: RuleBody | null;
   names: ReturnType<typeof homeMediaNames>;
   o: HomeViewOptions;
+  session?: string | null;
 }) {
   const w = useMemo(() => homeMediaWords(o.locale), [o.locale]);
+  const about = homeMediaReviewSubjectWords(subject, o);
   const id = useId();
   const read = useHomeMediaReview(app, subject, true);
-  const change = useHomeMediaGrant(app, { box, subject });
+  const change = useHomeMediaGrant(app, { box, subject, session });
   const [days, setDays] = useState<HomeMediaGrantDays | undefined>(undefined);
   const [revoking, setRevoking] = useState(false);
   const [now, setNow] = useState(() => Date.now());
@@ -127,8 +133,9 @@ export function HomeMediaReviewCard({
   // Steps that changed are checked again: the length chosen for the earlier ones isn't carried over.
   // biome-ignore lint/correctness/useExhaustiveDependencies: only the review read matters here
   useEffect(() => setDays(undefined), [digest]);
-  const said = homeMediaGrantChangeText(change.state, o);
-  const mentioned = usesMedia(body);
+  const said = homeMediaGrantChangeText(change.state, o, subject);
+  // A scene's card opens only for a scene with player steps, so it says it is reading as an automation's with some.
+  const mentioned = 'scene' in subject || usesMedia(body);
   // Nothing to say about an automation without player steps or a grant, once Home said so.
   if (view && !view.steps.length && view.grant.state === 'none') return null;
   if (!view && !mentioned && !read.error && data?.status !== 'refused') return null;
@@ -150,7 +157,7 @@ export function HomeMediaReviewCard({
         </span>
         <div className={styles.chText}>
           <h3 id={`${id}-title`}>{w.review.title}</h3>
-          <small>{w.review.sub}</small>
+          <small>{about.sub}</small>
         </div>
         <div className={x.chEnd}>
           <button
@@ -177,7 +184,7 @@ export function HomeMediaReviewCard({
             <span>{homeAppErrorText(read.error, o)}</span>
           </p>
         ) : null}
-        {data?.status === 'refused' ? <p className={l.quiet}>{w.review.gone}</p> : null}
+        {data?.status === 'refused' ? <p className={l.quiet}>{about.gone}</p> : null}
         {said ? (
           <p
             className={cx(x.note, said.tone !== 'ok' && l.alert)}
@@ -206,7 +213,7 @@ export function HomeMediaReviewCard({
                 ))}
               </ol>
             ) : (
-              <p className={l.quiet}>{w.review.none}</p>
+              <p className={l.quiet}>{about.none}</p>
             )}
             {view.fanOut ? <p className={cx(l.quiet, view.blocks && m.bad)}>{view.fanOut}</p> : null}
             {view.blocks ? (

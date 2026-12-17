@@ -16,6 +16,7 @@ import {
   type HomeRulesShow,
   type HomeRunMark,
   type HomeViewOptions,
+  homeMediaScenesSpoken,
   homeRoomRulesCount,
   homeRuleBurstAllows,
   homeRuleBurstView,
@@ -86,7 +87,7 @@ import {
   Workflow,
   Zap,
 } from 'lucide-react';
-import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { Modal, ModalTitle } from '../../components/Modal';
@@ -113,6 +114,14 @@ import b from './HomeRuleBurst.module.css';
 import { SceneEditorDialog } from './HomeRuleEditor';
 import { homeRuleReuseShown, RuleReuse } from './HomeRuleReuse';
 import x from './HomeRules.module.css';
+import {
+  SceneAskDialog,
+  SceneMediaMark,
+  SceneMediaOutcomes,
+  sceneMarkId,
+  useHomeScenePressOptions,
+  useSceneMediaNames,
+} from './HomeSceneMedia';
 import styles from './HomeSection.module.css';
 import { CheckNeededHere } from './HomeTakeOver';
 import t from './HomeTakeOver.module.css';
@@ -1086,6 +1095,8 @@ export function RulePage({ rule, w, banner }: { rule: string; w: Words; banner: 
  * A room's scene buttons (its page's `scenes`), or the whole home's on Rooms (`room` null): pressing one sets it, the
  * button waits with a spinner, and a line under the buttons says how it went. While control is paused the buttons
  * grey. Without scenes there is no card, except for an owner or admin with an assistant here, who may ask for some.
+ * From 2.39 a scene may also play on players and screens: its button says so to screen readers, a press whose steps ask
+ * this person asks first, and the line names the players whose steps didn't go, with each step's outcome below it.
  */
 export function ScenesCard({
   room,
@@ -1103,23 +1114,36 @@ export function ScenesCard({
   const rw = useLocaleWords(homeRulesWords);
   const ew = useLocaleWords(homeRuleEditorWords);
   const { ctx } = useHomeControls();
-  const { press, apply, clear } = useHomeSceneApply(r?.app ?? null);
+  const pressOptions = useHomeScenePressOptions();
+  const { press, apply, clear, ask, answer } = useHomeSceneApply(r?.app ?? null, pressOptions);
+  const spoken = homeMediaScenesSpoken(pressOptions.minor);
   // Owners and admins change the scenes here: Edit scenes turns the buttons into their editors, New scene adds one.
   const [editing, setEditing] = useState(false);
   const [open, setOpen] = useState<{ scene: string | null } | null>(null);
-  const rows = useHomeScenes(r?.app ?? null, room, !!r?.may && (editing || open !== null));
+  // From 2.39 the rows say which scenes play on players and screens and which ask first, so everyone reads them.
+  const rows = useHomeScenes(r?.app ?? null, room, !!r && (spoken || (r.may && (editing || open !== null))));
+  const listId = useId();
+  const shown = useMemo(() => {
+    if (!spoken || !rows.data) return scenes;
+    // A scene of player steps only may be missing from a room's page; the scenes' own list has it.
+    const extra = rows.data.filter((row) => row.media && !scenes.some((s) => s.scene === row.scene));
+    return extra.length ? [...scenes, ...extra] : scenes;
+  }, [spoken, rows.data, scenes]);
+  const rowOf = (scene: string) => (spoken ? (rows.data?.find((s) => s.scene === scene) ?? null) : null);
+  const media = spoken && (rows.data?.some((s) => s.media) ?? false);
+  const names = useSceneMediaNames(media);
   const clearRef = useRef(clear);
   clearRef.current = clear;
   const line =
     press && press.state !== 'sending'
       ? homeSceneLine(
-          scenes.find((s) => s.scene === press.scene)?.name ?? '',
+          shown.find((s) => s.scene === press.scene)?.name ?? '',
           press.state === 'done'
             ? press.output
             : press.state === 'paused'
               ? { paused: true }
               : { failed: true },
-          r?.o ?? {},
+          { ...(r?.o ?? {}), player: names.player },
         )
       : null;
   const after = line?.clearAfterMs ?? null;
@@ -1130,14 +1154,14 @@ export function ScenesCard({
     return () => clearTimeout(timer);
   }, [after]);
   if (!r) return null;
-  if (!scenes.length && !r.may) return null;
+  if (!shown.length && !r.may) return null;
   const opened = open?.scene ? (rows.data?.find((s) => s.scene === open.scene) ?? null) : null;
   const off = ctx.paused || !ctx.reachable;
   const outcome = press?.state === 'done' ? press.output.outcome : null;
   const k = dusk ? DUSK_SCENES : CARD_SCENES;
   const tools = r.may ? (
     <>
-      {scenes.length ? (
+      {shown.length ? (
         <button
           type="button"
           className={dusk ? d.sceneTool : cx(styles.btn, styles.small, styles.ghost, x.edit)}
@@ -1171,9 +1195,12 @@ export function ScenesCard({
         />
       )}
       <div className={dusk ? d.scenesBody : styles.pad}>
-        {scenes.length ? (
+        {shown.length ? (
           <fieldset className={k.scenes} aria-label={rw.scenes.label}>
-            {scenes.map((s) => {
+            {shown.map((s) => {
+              const row = rowOf(s.scene);
+              const markId = sceneMarkId(listId, s.scene);
+              const marked = !!row?.media;
               const mine = press?.scene === s.scene;
               const busy = mine && press?.state === 'sending';
               const done = mine && line && (outcome === 'confirmed' || outcome === 'on_its_way');
@@ -1197,8 +1224,9 @@ export function ScenesCard({
                   className={cx(k.scene, busy && k.sceneBusy, done && k.sceneDone, part && k.scenePart)}
                   disabled={off}
                   aria-busy={busy || undefined}
+                  aria-describedby={marked ? markId : undefined}
                   onClick={() => {
-                    if (!busy) void apply(s.scene);
+                    if (!busy) void apply({ scene: s.scene, name: s.name, row });
                   }}
                   data-home-scene={s.scene}
                 >
@@ -1206,6 +1234,7 @@ export function ScenesCard({
                   {done ? <Icon icon={Check} size={16} /> : null}
                   {part ? <Icon icon={TriangleAlert} size={16} /> : null}
                   {s.name}
+                  {marked ? <SceneMediaMark id={markId} row={row} o={r.o} /> : null}
                 </button>
               );
             })}
@@ -1228,7 +1257,17 @@ export function ScenesCard({
             </p>
           ) : null}
         </div>
+        {line?.warn && press?.state === 'done' ? (
+          <SceneMediaOutcomes
+            media={press.output.media}
+            steps={press.steps}
+            names={names}
+            o={r.o}
+            dusk={dusk}
+          />
+        ) : null}
       </div>
+      <SceneAskDialog ask={ask} answer={answer} names={names} o={r.o} />
       {r.may ? (
         <SceneEditorDialog
           open={open !== null && (open.scene === null || opened !== null)}
