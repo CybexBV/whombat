@@ -227,4 +227,38 @@ describe('the accountant’s documents in the fixture world', () => {
     );
     expect(f.accountantBatchDecide.response.parse(decided.body).batch.status).not.toBe('review');
   });
+
+  it('counts held files as the box does: a person’s own papers too, and a removed one no more', async () => {
+    const fx = createFinanceFixtures({ kind: 'seeded', accountant: true });
+    const counts = async () => ({
+      list: f.accountant.response.parse((await call(fx, f.accountant, {}, { administrationId: HOLD })).body)
+        .heldElsewhere,
+      held: f.accountantHeld.response.parse((await call(fx, f.accountantHeld)).body).files.map((x) => x.id),
+    });
+    const before = await counts();
+    expect(before.held).toContain('faf_fxheld3');
+    expect(before.list).toBe(before.held.length);
+
+    const act = async (fileId: string, action: Record<string, unknown>) => {
+      const { file } = f.accountantFile.response.parse((await call(fx, f.accountantFile, { fileId })).body);
+      const res = await call(
+        fx,
+        f.accountantFileAct,
+        { fileId },
+        {},
+        { expectedVersion: file.version, action },
+      );
+      expect(res.status).toBe(200);
+    };
+    await act('faf_fxloose', { type: 'private' });
+    const made = await counts();
+    expect(made.held).toContain('faf_fxloose');
+    expect(made.list).toBe(before.list + 1);
+
+    await act('faf_fxheld3', { type: 'remove' });
+    const removed = await counts();
+    expect(removed.held).not.toContain('faf_fxheld3');
+    expect(removed.list).toBe(made.list - 1);
+    expect(removed.list).toBe(removed.held.length);
+  });
 });

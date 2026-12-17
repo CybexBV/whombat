@@ -636,7 +636,8 @@ function PeriodDialog({
   );
 }
 
-function Confirm({
+/** A yes-or-no about one file (making it private, removing it, using a version), with the box's refusal if any. */
+export function Confirm({
   title,
   line,
   yes,
