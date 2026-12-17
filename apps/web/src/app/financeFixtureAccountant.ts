@@ -478,6 +478,7 @@ export function seedAccountant(world: World): void {
       fileIds: [],
       groupId: null,
       suggestion: null,
+      digest: 'fixture',
       state: 'open',
       ...more,
     });

@@ -382,11 +382,16 @@ function readRequestEnvelope(payload: XmlElement): AccountantRead {
   const wrapperIds = readDigipoortIdentity(payload, innerRead.kind ?? wrapperAbout);
   const identifiers = mergeIdentifiers(innerRead.identifiers, wrapperIds);
 
+  // The wrapper names a person: their file keeps nothing read and says why, as when the filing itself names them.
+  const personal = identifiers.privatePerson && !innerRead.problems.some((p) => p.code === 'private_person');
   return {
     ...innerRead,
     reference: innerRead.reference ?? (wrapperRef ? wrapperRef.slice(0, 120) : null),
     identifiers,
     ...(identifiers.privatePerson ? { facts: [], pages: null } : {}),
+    ...(personal
+      ? { problems: [...innerRead.problems, { code: 'private_person' as const, at: null }].slice(0, 20) }
+      : {}),
   };
 }
 

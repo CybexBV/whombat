@@ -8,6 +8,7 @@ import {
   accountantCorporateTaxFindings,
   accountantDividendFindings,
   accountantMarked,
+  accountantMinutesAdopt,
   accountantVatFindings,
 } from './accountant-findings';
 
@@ -94,7 +95,9 @@ describe('VAT', () => {
       }),
     );
     const differs = found.find((f) => f.kind === 'vat_differs');
-    expect(differs).toMatchObject({ ours: 231_000, theirs: 210_000, difference: -21_000, suggestion: null });
+    // The books' figure less the accountant's, as Finance's other comparisons with the accountant.
+    expect(differs).toMatchObject({ ours: 231_000, theirs: 210_000, difference: 21_000, suggestion: null });
+    expect(differs?.rows.find((r) => r.key === 'vat.1a.vat')?.difference).toBe(21_000);
     expect(differs?.rows.map((r) => r.key)).toEqual(['vat.1a.base', 'vat.1a.vat', 'vat.5g.vat']);
     expect(found.some((f) => f.kind === 'vat_reference_missing')).toBe(false);
   });
@@ -118,10 +121,49 @@ describe('VAT', () => {
     });
   });
 
+  it('counts a box a filed return leaves out as nil, and a print’s missing box as unknown', () => {
+    const withExport = books({
+      rubrics: [
+        { rubric: '1a', base: 1_000_000, vat: 210_000, baseWhole: 10_000, vatWhole: 2_100 },
+        { rubric: '1e', base: 50_000, vat: null, baseWhole: 500, vatWhole: null },
+        { rubric: '5g', base: null, vat: 210_000, baseWhole: null, vatWhole: 2_100 },
+      ],
+    });
+    const filed = { ...ret, readSource: 'xbrl' as const };
+    const differs = accountantVatFindings('fad_a', group([filed]), withExport).find(
+      (f) => f.kind === 'vat_differs',
+    );
+    expect(differs?.rows.find((r) => r.key === 'vat.1e.base')).toMatchObject({
+      ours: 50_000,
+      theirs: 0,
+      difference: 50_000,
+    });
+    const print = { ...ret, readSource: 'text' as const };
+    expect(
+      accountantVatFindings('fad_a', group([print]), withExport).some((f) => f.kind === 'vat_differs'),
+    ).toBe(false);
+  });
+
+  it('takes a correction with its receipt as a filing with its receipt', () => {
+    const corr = file(
+      'corr',
+      { kind: 'vat_correction' },
+      { 'vatcorr.total_old': eur(210_000), 'vatcorr.total_new': eur(231_000) },
+    );
+    const rcpt = file(
+      'rcpt',
+      { kind: 'submission_receipt', role: 'evidence', readSource: 'digipoort' },
+      { 'submission.status': text('accepted') },
+    );
+    const found = accountantVatFindings('fad_a', group([corr, rcpt], { mainFileId: null }), books());
+    expect(found.map((f) => f.kind)).not.toContain('receipt_without_return');
+    expect(found.find((f) => f.kind === 'vat_correction')?.rows.at(-1)?.theirs).toBe(21_000);
+  });
+
   it('offers to mark a period filed the gateway accepted, and names a refusal with nothing accepted', () => {
     const accepted = file(
       'rcpt',
-      { kind: 'submission_receipt', role: 'evidence' },
+      { kind: 'submission_receipt', role: 'evidence', readSource: 'digipoort' },
       {
         'submission.status': text('accepted'),
         'submission.at': text('2026-10-20T09:00:00Z'),
@@ -136,6 +178,11 @@ describe('VAT', () => {
     const found = accountantVatFindings('fad_a', group([ret, accepted]), same);
     expect(found.map((f) => f.kind)).toEqual(['vat_not_marked_filed']);
     expect(found[0]?.suggestion).toBe('mark_vat_filed');
+    // A status read from a print or by AI says so, but marks nothing filed.
+    for (const readSource of ['ai', 'text'] as const) {
+      const read = { ...accepted, readSource };
+      expect(accountantVatFindings('fad_a', group([ret, read]), same)[0]?.suggestion).toBeNull();
+    }
     expect(accountantVatFindings('fad_a', group([ret, accepted]), { ...same, filed: true })).toEqual([]);
 
     const refused = file(
@@ -186,7 +233,27 @@ describe('annual accounts, corporate and dividend tax', () => {
     expect(off.find((f) => f.kind === 'annual_differs')).toMatchObject({
       ours: 1_900_000,
       theirs: 2_000_000,
+      difference: -100_000,
     });
+    // Minutes are a filing of their own: the server says whether they adopt this year's accounts.
+    expect(
+      accountantAnnualFindings('fad_a', annual, {
+        closing: close,
+        opening: null,
+        adoptedInMinutes: true,
+        currency: 'EUR',
+      }),
+    ).toEqual([]);
+  });
+
+  it('finds the minutes that adopt a year’s accounts by what they say, else by their year', () => {
+    const facts = (of?: string) => new Map(of ? [['minutes.adopts_accounts_of', text(of)]] : []);
+    expect(accountantMinutesAdopt([{ fiscalYear: 2026, facts: facts('jaarrekening 2025') }], 2025)).toBe(
+      true,
+    );
+    expect(accountantMinutesAdopt([{ fiscalYear: 2025, facts: facts('2024') }], 2025)).toBe(false);
+    expect(accountantMinutesAdopt([{ fiscalYear: 2025, facts: facts() }], 2025)).toBe(true);
+    expect(accountantMinutesAdopt([{ fiscalYear: 2026, facts: facts() }], 2025)).toBe(false);
   });
 
   it('offers the corporate tax as the year’s tax bill, not a refund', () => {
@@ -244,11 +311,31 @@ describe('annual accounts, corporate and dividend tax', () => {
 });
 
 describe('the owner’s marks', () => {
-  it('keeps a dismissal while the figures hold and opens the finding again when they move', () => {
+  it('keeps a dismissal while the finding shows the same and opens it again when anything moved', () => {
     const [f] = accountantVatFindings('fad_a', group([ret]), books());
     if (!f) throw new Error('no finding');
-    const mark = { key: f.key, state: 'dismissed' as const, ours: f.ours, theirs: f.theirs };
+    const mark = {
+      key: f.key,
+      state: 'dismissed' as const,
+      ours: f.ours,
+      theirs: f.theirs,
+      digest: f.digest,
+    };
     expect(accountantMarked([f], [mark])[0]?.state).toBe('dismissed');
-    expect(accountantMarked([{ ...f, theirs: 1 }], [mark])[0]?.state).toBe('open');
+    // A newer return with the same total but other boxes is another finding to the owner.
+    const moved = file(
+      'ret2',
+      {},
+      {
+        'vat.1a.base': eur(900_000),
+        'vat.1a.vat': eur(189_000),
+        'vat.1b.vat': eur(21_000),
+        'vat.5g.vat': eur(210_000),
+      },
+    );
+    const again = accountantVatFindings('fad_a', group([moved]), books()).find((x) => x.key === f.key);
+    expect(again).toMatchObject({ key: f.key, ours: f.ours, theirs: f.theirs });
+    expect(again?.digest).not.toBe(f.digest);
+    expect(accountantMarked(again ? [again] : [], [mark])[0]?.state).toBe('open');
   });
 });

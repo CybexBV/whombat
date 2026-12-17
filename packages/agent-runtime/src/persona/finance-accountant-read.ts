@@ -68,7 +68,7 @@ export function financeAccountantReadLines(ctx: DispatchContext): string[] {
     '[[end of the business]]',
     'Rules for finance_accountant_report:',
     `- kind: one of ${AccountantDocKind.options.join(', ')}.`,
-    `- role: its part in its filing: ${AccountantFileRole.options.join(', ')}.`,
+    `- role: its part in its filing: ${AccountantFileRole.options.join(', ')}. A tax return (VAT, EU sales list, corporate, dividend) is filed electronically, so a PDF or web page of one is a print of it: role copy, never main. Leave role out when unsure.`,
     `- topic, for a paper that goes with a filing (an approval, a receipt, a letter): ${AccountantTopic.options.join(', ')}.`,
     '- period { from, to }: what it is about, a VAT period, a fiscal year, or the day of an event (from = to). fiscalYear: the year the fiscal year it is about starts in. Leave out what the file doesn’t say.',
     `- explanation: one to three plain sentences for the owner saying what the file is (at most ${FINANCE_ACCOUNTANT_EXPLANATION_MAX} characters).`,

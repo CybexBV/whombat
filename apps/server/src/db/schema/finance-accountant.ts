@@ -192,8 +192,8 @@ export const financeAccountantFacts = pgTable(
 );
 
 /**
- * The owner's marks on a finding: dismissed (until its figures move) or done (its suggestion was applied), with the
- * figures it had then.
+ * The owner's marks on a finding: dismissed (until what it shows changes) or done (its suggestion was applied), with
+ * the figures it had then and its digest (every row and day it showed).
  */
 export const financeAccountantFindingMarks = pgTable(
   'finance_accountant_finding_marks',
@@ -206,6 +206,7 @@ export const financeAccountantFindingMarks = pgTable(
     state: text('state').$type<'dismissed' | 'done'>().notNull(),
     ours: amount('ours'),
     theirs: amount('theirs'),
+    digest: text('digest').notNull(),
     markedAt: ts('marked_at').notNull(),
     markedBy: text('marked_by').references(() => principals.id, { onDelete: 'set null' }),
   },

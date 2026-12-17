@@ -57,6 +57,7 @@ import { financeTaxAssessmentSet, financeVatFile } from '../vat-filing/commands'
 import { vatCadence } from '../vat-filing/movement';
 import { filingFacts } from '../vat-filing/view';
 import type { AdministrationRow } from '../views';
+import { liveAccountantReads, stopAccountantFileReads } from './ai/commands';
 import { accountantFindingsOf, findingGroupOf } from './findings';
 import { regroupAccountant } from './group';
 import { accountantFileOf, aiReadingOn, isPrivateFile, toAccountantFile } from './rows';
@@ -79,6 +80,13 @@ async function fileAnswer(tx: Tx, burrowId: string, fileId: string): Promise<Fin
 
 /** Problems about where a file belongs: the owner's choice settles them. */
 const PLACEMENT: ReadonlySet<string> = new Set(['other_business', 'unknown_business']);
+const PRIVATE: ReadonlySet<string> = new Set(['private_person']);
+
+/** Where a file's word is final: AI never reads over its filing's own format, the gateway's answer or the owner. */
+const FINAL_SOURCES: ReadonlySet<string> = new Set(['xbrl', 'ixbrl', 'digipoort', 'owner']);
+
+/** The owner's answers that change what a file is or where it is: a reading still going for it ends. */
+const ENDS_READING: ReadonlySet<string> = new Set(['assign', 'describe', 'private', 'remove']);
 
 const without = (problems: readonly AccountantFileProblem[], codes: ReadonlySet<string>) =>
   problems.filter((p) => !codes.has(p.code));
@@ -104,6 +112,9 @@ export const financeAccountantFileAct = financeCommand({
     const personal = isPrivateFile(row);
     const base = { version: row.version + 1, updatedAt: ctx.now };
     let reread = false;
+    // A reading started before this answer would report what it read into a file that is something else now, or
+    // elsewhere: it ends, and the file is read again where it waits for AI.
+    if (ENDS_READING.has(action.type)) await stopAccountantFileReads(tx, ctx, row.id);
     switch (action.type) {
       case 'assign': {
         const to = action.administrationId;
@@ -121,10 +132,14 @@ export const financeAccountantFileAct = financeCommand({
           .set({
             ...base,
             adminId: admin?.id ?? null,
-            privateAt: reread ? null : row.privateAt,
+            // In a business it is that business's file, never a private one only the held list would show.
+            privateAt: admin ? null : row.privateAt,
             groupId: null,
             supersededBy: null,
-            problems: without(row.problems, PLACEMENT),
+            problems: without(
+              row.problems,
+              admin && !ownPerson ? new Set([...PLACEMENT, ...PRIVATE]) : PLACEMENT,
+            ),
             ...(reread
               ? { readState: 'reading' as const }
               : waiting
@@ -141,8 +156,8 @@ export const financeAccountantFileAct = financeCommand({
         // A person's own income tax stays only in an eenmanszaak, and keeps nothing read from it.
         const stays = !ownPerson || admin?.formKind === 'eenmanszaak';
         // Taken for a person's own by its kind alone, and the owner says it isn't: nothing was kept of it, so it is
-        // read again as what the owner says it is.
-        reread = !ownPerson && row.problems.some((p) => p.code === 'private_person');
+        // read again as what the owner says it is. One the owner made private stays so until they put it in a business.
+        reread = !ownPerson && !row.privateAt && row.problems.some((p) => p.code === 'private_person');
         if (ownPerson)
           await tx.delete(financeAccountantFacts).where(eq(financeAccountantFacts.fileId, row.id));
         await tx
@@ -150,7 +165,8 @@ export const financeAccountantFileAct = financeCommand({
           .set({
             ...base,
             kind: action.kind,
-            topic: accountantTopicOf(action.kind) ?? 'other',
+            // A paper that goes with any filing (a receipt, an approval, an assessment) keeps the filing it is with.
+            topic: accountantTopicOf(action.kind) ?? row.topic,
             role: action.role ?? accountantRoleOf(action.kind),
             readSource: 'owner',
             readState: reread ? 'reading' : row.readState === 'refused' ? 'refused' : 'read',
@@ -209,6 +225,14 @@ export const financeAccountantFileAct = financeCommand({
           throw financeError('not_ready', 'A person’s own file is never read with AI.', {
             reason: 'private',
           });
+        if (row.readState === 'refused' || row.readState === 'reading')
+          throw financeError('not_ready', 'This file can’t be read with AI.', { reason: row.readState });
+        // Its filing's own format, the gateway's answer or the owner's word: AI never reads over it.
+        if (row.readSource && FINAL_SOURCES.has(row.readSource))
+          throw financeError('not_ready', 'This file is read already.', { reason: 'final' });
+        // A reading going now counts its own tries: asking again would lose sight of it.
+        if ((await liveAccountantReads(tx, ctx.burrow.id, row.id)).length > 0)
+          throw financeError('not_ready', 'AI is reading this file now.', { reason: 'reading' });
         const admin = await administration(tx, ctx.burrow.id, row.adminId);
         if (!aiReadingOn(admin.aiReading))
           throw financeError('not_ready', 'AI reading is off for this business.', { reason: 'ai_off' });
@@ -230,6 +254,10 @@ export const financeAccountantFileAct = financeCommand({
             groupId: null,
             supersededBy: null,
             aiRequestedAt: null,
+            problems: [
+              ...without(row.problems, PRIVATE),
+              { code: 'private_person' as const, at: null },
+            ].slice(0, 20),
             ...(row.readState === 'waits_for_ai' ? { readState: 'unread' as const } : {}),
           })
           .where(eq(financeAccountantFiles.id, row.id));
@@ -287,6 +315,7 @@ async function mark(
     state,
     ours: finding.ours,
     theirs: finding.theirs,
+    digest: finding.digest,
     markedAt: ctx.now,
     markedBy: ctx.actor.id,
   };
@@ -329,7 +358,13 @@ async function applySuggestion(
     }
     case 'mark_vat_filed': {
       const receipt = accountantReceipt(group);
-      if (!group.periodKey || receipt?.status !== 'accepted' || !receipt.day)
+      // Only on the gateway's own answer, never on a status read from a print or by AI.
+      if (
+        !group.periodKey ||
+        receipt?.status !== 'accepted' ||
+        !receipt.day ||
+        receipt.readSource !== 'digipoort'
+      )
         throw badRequest('This finding has nothing to apply.');
       const facts = await filingFacts(tx, admin, group.periodKey);
       await financeOwnWork(
@@ -341,8 +376,13 @@ async function applySuggestion(
           period: group.periodKey,
           filedOn: receipt.day,
           filedBy: 'accountant',
-          // The return's total as the accountant filed it, in whole euros as a return takes it.
-          fiveG: finding.theirs !== null ? Math.round(finding.theirs / 100) : facts.fiveGWhole,
+          // The return's total as the accountant filed it: cents of whole euros, as a filing keeps it.
+          fiveG:
+            finding.theirs !== null
+              ? Math.round(finding.theirs / 100) * 100
+              : facts.fiveGWhole === null
+                ? null
+                : facts.fiveGWhole * 100,
           manual: [],
           figuresKey: facts.figuresKey,
         },
@@ -402,8 +442,12 @@ export const financeAccountantFindingAct = financeCommand({
     const today = dayIn(ctx.now, ctx.burrow.timeZone);
     const finding = (await accountantFindingsOf(tx, admin, { today })).find((f) => f.key === input.key);
     if (!finding) throw notFound('Finding');
-    // The figures moved since the owner looked: they press again on what is there now.
-    if (finding.ours !== input.expected.ours || finding.theirs !== input.expected.theirs)
+    // What it shows changed since the owner looked (a figure, a box, a day): they press again on what is there now.
+    if (
+      finding.ours !== input.expected.ours ||
+      finding.theirs !== input.expected.theirs ||
+      finding.digest !== input.expected.digest
+    )
       throw staleError({ finding } as unknown as JsonObject);
     let answer: FinanceAccountantFinding;
     if (input.action === 'dismiss') {

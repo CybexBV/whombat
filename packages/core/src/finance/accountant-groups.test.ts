@@ -3,6 +3,7 @@ import type { AccountantIdentifiers } from '../domain/finance-accountant';
 import {
   type AccountantBusiness,
   accountantBusinessOf,
+  accountantFiscalYear,
   accountantFolderBusiness,
   accountantGroupKey,
   accountantNewestFirst,
@@ -47,6 +48,15 @@ describe('accountantVatPeriodKey', () => {
   it('refuses a period across a change of cadence', () => {
     const changed = (day: string) => (day < '2026-08-01' ? 'quarter' : 'month');
     expect(accountantVatPeriodKey({ from: '2026-07-01', to: '2026-09-30' }, changed)).toBeNull();
+  });
+});
+
+describe('accountantFiscalYear', () => {
+  it('takes the business’s fiscal year its period starts in over the calendar year a reader names', () => {
+    const february = { from: '2026-02-01', to: '2026-02-28' };
+    expect(accountantFiscalYear({ fiscalYear: 2026, period: february }, 4)).toBe(2025);
+    expect(accountantFiscalYear({ fiscalYear: 2026, period: february }, 1)).toBe(2026);
+    expect(accountantFiscalYear({ fiscalYear: 2024, period: null }, 4)).toBe(2024);
   });
 });
 
@@ -126,6 +136,29 @@ describe('which business', () => {
     expect(accountantPlacement(ids(), null, both).problem).toBe('unknown_business');
   });
 
+  it('holds a file that names the chosen business and another, or contradicts the chosen one', () => {
+    const held = { administrationId: null, problem: 'other_business' };
+    // The chosen business's trade-register number beside another business's VAT number.
+    expect(
+      accountantPlacement(ids({ kvks: ['12345678'], vatNumbers: ['NL123456782B01'] }), 'fad_holding', both),
+    ).toEqual(held);
+    // A fiscal unity's VAT number both share names neither alone; the other's own number decides.
+    const unity = 'NL999888777B01';
+    const a = { ...holding, vatIds: [...holding.vatIds, unity] };
+    const b = { ...studio, vatIds: [...studio.vatIds, unity] };
+    expect(accountantPlacement(ids({ vatNumbers: [unity] }), 'fad_holding', [a, b])).toEqual({
+      administrationId: 'fad_holding',
+      problem: null,
+    });
+    expect(
+      accountantPlacement(ids({ vatNumbers: [unity], kvks: ['87654321'] }), 'fad_holding', [a, b]),
+    ).toEqual(held);
+    // Named by its trade-register number, with a VAT number that is nobody's on the box.
+    expect(
+      accountantPlacement(ids({ kvks: ['12345678'], vatNumbers: ['NL555666777B01'] }), 'fad_holding', both),
+    ).toEqual({ administrationId: null, problem: 'unknown_business' });
+  });
+
   it('suggests a folder’s business by what most of its files name, and none on a tie', () => {
     const named = [ids({ kvks: ['12345678'] }), ids({ vatNumbers: ['NL111222333B01'] }), ids()];
     expect(accountantFolderBusiness(named, both)).toEqual({ administrationId: 'fad_holding', by: 'vat' });
@@ -158,6 +191,15 @@ describe('versions', () => {
     expect(
       accountantNewestFirst([file('x'), file('y', { addedAt: '2026-11-05T00:00:00.000Z' })])[0]?.id,
     ).toBe('y');
+  });
+
+  it('keeps a filing in its own format current over a print of it read later', () => {
+    const xbrl = file('xbrl', { readSource: 'xbrl', stampedAt: '2026-10-15T10:00:00Z' });
+    const print = file('print', { readSource: 'ai', addedAt: '2026-11-05T00:00:00.000Z' });
+    expect(accountantNewestFirst([print, xbrl])[0]?.id).toBe('xbrl');
+    // The owner's own choice still goes first.
+    const chosen = { ...print, madeCurrentAt: '2026-11-06T00:00:00.000Z' };
+    expect(accountantNewestFirst([xbrl, chosen])[0]?.id).toBe('print');
   });
 
   it('keeps one current return per period, the others superseded or the same filing beside it', () => {

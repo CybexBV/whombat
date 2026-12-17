@@ -170,6 +170,7 @@ export async function regroupAccountant(
         id: m.row.id,
         kind: m.row.kind,
         role: m.row.role,
+        readSource: m.row.readSource,
         reference: m.row.reference,
         stampedAt: m.row.stampedAt,
         addedAt: m.row.addedAt.toISOString(),

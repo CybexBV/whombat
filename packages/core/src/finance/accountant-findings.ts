@@ -4,12 +4,15 @@
  * may do about a difference. Pure: the server reads the books and the facts and hands them here.
  *
  * Nothing here changes anything. A finding offers at most one press (`suggestion`), which the owner makes; a finding the
- * owner put away stays away until its figures move (`accountantMarked`).
+ * owner put away stays away until what it shows changes (`accountantMarked`, by its `digest`).
+ *
+ * A difference is the books' figure minus the accountant's, as everywhere Finance compares with the accountant.
  *
  * Amounts are in minor units. Where the accountant's figure is in whole euros (as a return and most accounts are), the
  * books' figure is compared in whole euros too: the VAT return as the books' own return rounds it, the accounts' totals
  * to the nearest euro, with a euro's room for the rounding of their parts.
  */
+import { sha256Hex } from '../audit/crypto.js';
 import type { PeriodKey, VatRubric } from '../domain/finance.js';
 import type {
   AccountantDocKind,
@@ -18,6 +21,7 @@ import type {
   AccountantFindingKind,
   AccountantFindingRow,
   AccountantPeriod,
+  AccountantReadSource,
   AccountantSuggestionAction,
   AccountantTopic,
   FinanceAccountantFinding,
@@ -53,6 +57,8 @@ export interface AccountantFindingFile {
   id: string;
   kind: AccountantDocKind;
   role: AccountantFileRole;
+  /** Where what Finance knows of it came from (a filing's own format, the gateway, rules, AI, the owner). */
+  readSource?: AccountantReadSource | null | undefined;
   supersededBy: string | null;
   reference: string | null;
   stampedAt: string | null;
@@ -88,8 +94,9 @@ const textOf = (file: AccountantFindingFile | undefined, key: string): string | 
   return v?.type === 'text' ? v.text : null;
 };
 
+/** The books' figure minus the accountant's. */
 const diff = (ours: number | null, theirs: number | null): number | null =>
-  ours === null || theirs === null ? null : theirs - ours;
+  ours === null || theirs === null ? null : ours - theirs;
 
 /** The current version of a kind of filing in a group. */
 function currentOf(
@@ -105,6 +112,31 @@ interface Base {
   currency: string;
 }
 
+/**
+ * A finding's fingerprint: what it shows (its figures, every row, its period) and the days its press stands on, so a
+ * press or a dismissal holds only for exactly what the owner saw.
+ */
+export function accountantFindingDigest(
+  finding: Pick<
+    FinanceAccountantFinding,
+    'kind' | 'ours' | 'theirs' | 'rows' | 'period' | 'periodKey' | 'fiscalYear' | 'suggestion'
+  >,
+  days: readonly (string | null)[] = [],
+): string {
+  const shown = [
+    finding.kind,
+    finding.ours,
+    finding.theirs,
+    finding.rows.map((r) => [r.key, r.ours, r.theirs]),
+    finding.period ? [finding.period.from, finding.period.to] : null,
+    finding.periodKey,
+    finding.fiscalYear,
+    finding.suggestion,
+    days,
+  ];
+  return sha256Hex(JSON.stringify(shown)).slice(0, 16);
+}
+
 function finding(
   base: Base,
   kind: AccountantFindingKind,
@@ -113,9 +145,11 @@ function finding(
   rows: AccountantFindingRow[],
   fileIds: readonly string[],
   suggestion: AccountantSuggestionAction | null,
+  /** The days the finding or its press stands on (a receipt's, a dividend's). */
+  days: readonly (string | null)[] = [],
 ): FinanceAccountantFinding {
   const { group } = base;
-  return {
+  const made = {
     key: `${kind}:${key}`.slice(0, 60),
     administrationId: base.administrationId,
     kind,
@@ -131,8 +165,9 @@ function finding(
     fileIds: [...new Set(fileIds)].slice(0, 20),
     groupId: group.id,
     suggestion,
-    state: 'open',
+    state: 'open' as const,
   };
+  return { ...made, digest: accountantFindingDigest(made, days) };
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -200,10 +235,16 @@ function booksFigure(
   return theirs !== null && theirs % 100 !== 0 ? (cents ?? 0) : (whole ?? 0) * 100;
 }
 
-/** The latest answer of the filing gateway among a group's receipts, with its day. */
-export function accountantReceipt(
-  group: AccountantFindingGroup,
-): { status: 'accepted' | 'refused' | 'on_its_way'; day: string | null; fileId: string } | null {
+/**
+ * The latest answer of the filing gateway among a group's receipts, with its day and where it was read from (the
+ * gateway's own message before a print of it).
+ */
+export function accountantReceipt(group: AccountantFindingGroup): {
+  status: 'accepted' | 'refused' | 'on_its_way';
+  day: string | null;
+  fileId: string;
+  readSource: AccountantReadSource | null;
+} | null {
   const receipts = group.files.filter((f) => f.kind === 'submission_receipt');
   type Status = 'accepted' | 'refused' | 'on_its_way';
   const read = receipts.flatMap((f) => {
@@ -224,7 +265,14 @@ export function accountantReceipt(
   const pool = accepted.length > 0 ? accepted : read;
   const [newest] = accountantNewestFirst(pool.map((r) => r.file));
   const found = pool.find((r) => r.file.id === newest?.id);
-  return found ? { status: found.status, day: found.day, fileId: found.file.id } : null;
+  return found
+    ? {
+        status: found.status,
+        day: found.day,
+        fileId: found.file.id,
+        readSource: found.file.readSource ?? null,
+      }
+    : null;
 }
 
 /**
@@ -251,11 +299,13 @@ export function accountantVatFindings(
     const ourRow = new Map(books.rubrics.map((r) => [r.rubric, r]));
     const rows: AccountantFindingRow[] = [];
     let differs = false;
+    // A filed return in its own format leaves out the boxes that are nil: there a box it lacks is 0, not unknown.
+    const filed = main?.readSource === 'xbrl' || main?.readSource === 'ixbrl';
     for (const rubric of RUBRICS) {
       const columns = rubricColumns(rubric);
       for (const column of ['base', 'vat'] as const) {
         if (!columns[column]) continue;
-        const theirs = boxes.get(rubric)?.[column] ?? null;
+        const theirs = boxes.get(rubric)?.[column] ?? (filed ? 0 : null);
         const ours = booksFigure(ourRow.get(rubric), column, theirs);
         if (ours === 0 && (theirs === null || theirs === 0)) continue;
         if (theirs !== null && ours !== theirs) differs = true;
@@ -302,14 +352,18 @@ export function accountantVatFindings(
           { ours: ours5g, theirs: fiveG },
           [{ key: 'vat.5g.vat', ours: ours5g, theirs: fiveG, difference: diff(ours5g, fiveG) }],
           [...filings, receipt.fileId],
-          receipt.day ? 'mark_vat_filed' : null,
+          // Marked filed only on the gateway's own answer, never on a status read from a print or by AI.
+          receipt.day && receipt.readSource === 'digipoort' ? 'mark_vat_filed' : null,
+          [receipt.day],
         ),
       );
   }
   if (correction) {
     const old = amountOf(correction, 'vatcorr.total_old');
     const made = amountOf(correction, 'vatcorr.total_new');
-    const change = amountOf(correction, 'vatcorr.difference') ?? diff(old, made);
+    // The correction's own change: its new total less its old one.
+    const change =
+      amountOf(correction, 'vatcorr.difference') ?? (old !== null && made !== null ? made - old : null);
     out.push(
       finding(
         base,
@@ -327,8 +381,13 @@ export function accountantVatFindings(
     );
   }
   if (receipt?.status === 'refused')
-    out.push(finding(base, 'vat_rejected', pk, { ours: null, theirs: null }, [], [receipt.fileId], null));
-  out.push(...receiptFindings(base, Boolean(main), evidence));
+    out.push(
+      finding(base, 'vat_rejected', pk, { ours: null, theirs: null }, [], [receipt.fileId], null, [
+        receipt.day,
+      ]),
+    );
+  // A correction is a filing too: its receipt has its return.
+  out.push(...receiptFindings(base, Boolean(main || correction), evidence));
   return out;
 }
 
@@ -386,6 +445,11 @@ export interface AccountantAnnualBooks {
   closing: AccountantBalanceTotals | null;
   /** The next year's opening balance, when the books start with one after this year. */
   opening: AccountantBalanceTotals | null;
+  /**
+   * Whether the business's minutes adopt this year's accounts: minutes are a filing of their own, grouped by the day
+   * they were held, so the server finds them (`accountantMinutesAdopt`).
+   */
+  adoptedInMinutes?: boolean;
   currency: string;
 }
 
@@ -413,7 +477,7 @@ function totalsRows(
   for (const [key, ours, theirs] of pairs) {
     if (ours === null || theirs === null) continue;
     if (!sameTotal(ours, theirs)) differs = true;
-    rows.push({ key, ours, theirs, difference: theirs - ours });
+    rows.push({ key, ours, theirs, difference: ours - theirs });
   }
   return { rows, differs };
 }
@@ -443,10 +507,34 @@ export function accountantAnnualFindings(
     const { rows, differs } = totalsRows(main, books.opening);
     if (differs) out.push(finding(base, 'opening_differs', fy, equity(rows), rows, [main.id], null));
   }
-  const adopted = group.files.some((f) => dayOf(f, 'annual.adopted_on') !== null || f.kind === 'minutes');
+  const adopted =
+    books.adoptedInMinutes === true ||
+    group.files.some((f) => dayOf(f, 'annual.adopted_on') !== null || f.kind === 'minutes');
   if (main.kind === 'annual_accounts' && !adopted)
     out.push(finding(base, 'annual_not_adopted', fy, { ours: null, theirs: null }, [], [main.id], null));
   return out;
+}
+
+/** One of a business's minutes as `accountantMinutesAdopt` reads it. */
+export interface AccountantMinutesFile {
+  fiscalYear: number | null;
+  facts: ReadonlyMap<string, AccountantFactValue>;
+}
+
+/**
+ * Whether a business's minutes adopt the accounts of a fiscal year: minutes that say whose accounts they adopt
+ * (`minutes.adopts_accounts_of` naming the year), else minutes about that fiscal year.
+ */
+export function accountantMinutesAdopt(
+  minutes: readonly AccountantMinutesFile[],
+  fiscalYear: number,
+): boolean {
+  const year = new RegExp(`(^|\\D)${fiscalYear}(\\D|$)`);
+  return minutes.some((m) => {
+    const of = m.facts.get('minutes.adopts_accounts_of');
+    if (of?.type === 'text') return year.test(of.text);
+    return m.fiscalYear === fiscalYear;
+  });
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -545,10 +633,17 @@ export function accountantDividendFindings(
   ];
   if (answer?.dividend !== true || answer.amount === null)
     return [
-      finding(base, 'dividend_answer_missing', key, { ours, theirs: amount }, rows, [main.id], suggestion),
+      finding(base, 'dividend_answer_missing', key, { ours, theirs: amount }, rows, [main.id], suggestion, [
+        day,
+      ]),
     ];
   if (answer.amount !== amount || (day !== null && answer.date !== day))
-    return [finding(base, 'dividend_differs', key, { ours, theirs: amount }, rows, [main.id], suggestion)];
+    return [
+      finding(base, 'dividend_differs', key, { ours, theirs: amount }, rows, [main.id], suggestion, [
+        day,
+        answer.date,
+      ]),
+    ];
   return [];
 }
 
@@ -592,17 +687,19 @@ export function accountantWaitingFindings(
   });
 }
 
-/** The owner's mark on a finding, with the figures it had then. */
+/** The owner's mark on a finding, with what it showed then. */
 export interface AccountantFindingMark {
   key: string;
   state: 'dismissed' | 'done';
   ours: number | null;
   theirs: number | null;
+  /** The finding's `digest` when it was marked. */
+  digest: string;
 }
 
 /**
- * The findings with the owner's marks: a dismissed or done finding keeps its mark while its figures are the ones it
- * was marked with, and opens again when either side moved.
+ * The findings with the owner's marks: a dismissed or done finding keeps its mark while it shows what it showed when it
+ * was marked (its `digest`: every row, not only its total), and opens again when anything moved.
  */
 export function accountantMarked(
   findings: readonly FinanceAccountantFinding[],
@@ -611,7 +708,7 @@ export function accountantMarked(
   const byKey = new Map(marks.map((m) => [m.key, m]));
   return findings.map((f) => {
     const mark = byKey.get(f.key);
-    const holds = mark && mark.ours === f.ours && mark.theirs === f.theirs;
+    const holds = mark && mark.digest === f.digest;
     return { ...f, state: holds ? mark.state : 'open' };
   });
 }

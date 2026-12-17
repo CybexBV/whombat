@@ -149,7 +149,9 @@ function resolveReadFields(
   const problems: AccountantFileProblem[] = [
     ...read.problems.map((p) => ({ code: p.code, at: p.at?.slice(0, 80) ?? null })),
     ...(placed.problem ? [{ code: placed.problem, at: null }] : []),
-    ...(personal ? [{ code: 'private_person' as const, at: null }] : []),
+    ...(personal && !read.problems.some((p) => p.code === 'private_person')
+      ? [{ code: 'private_person' as const, at: null }]
+      : []),
   ].slice(0, 20);
   const readState = readStateOf(read, adminId, personal, box.aiOn);
   const extraFacts = personal ? [] : submissionFacts(read);

@@ -47,6 +47,7 @@ export async function accountantList(
     loadAccountantFiles(db, and(inBurrow(burrowId), liveIn(admin.id))),
     db.select().from(financeAccountantGroups).where(eq(financeAccountantGroups.adminId, admin.id)),
     accountantFindingsOf(db, admin, { today, fiscalYear: fy }),
+    // As many as the held list shows: those waiting for a business and those made a person's own.
     db
       .select({ n: sql<number>`count(*)`.mapWith(Number) })
       .from(financeAccountantFiles)
@@ -55,7 +56,6 @@ export async function accountantList(
           inBurrow(burrowId),
           isNull(financeAccountantFiles.adminId),
           isNull(financeAccountantFiles.removedAt),
-          isNull(financeAccountantFiles.privateAt),
         ),
       ),
     db

@@ -4,8 +4,11 @@
  * knows, and stores what comes back.
  *
  * - A fact is kept only when its key is one Finance compares, its value has that key's type, and its quote is on the
- *   page it names (compared without case, accents and differences in spacing), with an amount or a date written in
- *   that quote matching the fact. Every other fact is left out on its own; the rest of the report still counts.
+ *   page it names (compared without case, accents and differences in spacing), with an amount, a date or (for a text
+ *   copied from the file, such as a reference) the text itself written in that quote matching the fact. Every other
+ *   fact is left out on its own; the rest of the report still counts.
+ * - What the rules read of the file (its part, its period, its year) stays where AI says nothing of it, and a print of
+ *   a filing the rules saw as a copy stays a copy: it never becomes a version of the filing.
  * - What the filing formats, the gateway's answer, Finance's own rules or the owner gave the file is never replaced.
  * - A file AI says is a person's own income tax keeps nothing of what AI read.
  * - The explanation is AI's words, kept as such and cut to its length; nothing here ever treats it as an instruction.
@@ -237,6 +240,15 @@ const UNCHECKED_PROBLEMS_MAX = 10;
 
 export interface AccountantAiApplyInput {
   report: FinanceAccountantReportInput;
+  /** What the file is as the rules read it before, kept where AI says nothing of it. */
+  current?:
+    | {
+        kind: AccountantDocKind;
+        role: AccountantFileRole;
+        period: AccountantPeriod | null;
+        fiscalYear: number | null;
+      }
+    | undefined;
   /** The file's text by page: page `n` at index `n - 1`, empty where a page has none. */
   pages: readonly string[];
   /** The business's currency, for an amount given without one. */
@@ -307,6 +319,34 @@ function keptPeriod(period: { from: string; to: string } | null | undefined): Ac
   if (!from || !to || from > to) return null;
   if ((ty ?? 0) * 12 + (tm ?? 0) - ((fy ?? 0) * 12 + (fm ?? 0)) > 24) return null;
   return { from, to };
+}
+
+/** Text keys whose value is copied from the file as written: it must stand in its quote. */
+const VERBATIM_TEXT: ReadonlySet<string> = new Set([
+  'annual.kvk',
+  'annual.name',
+  'message.reference',
+  'submission.status_code',
+  'submission.reference',
+  'minutes.adopts_accounts_of',
+]);
+/** Text keys whose value is a moment: its day must stand in its quote. */
+const DATED_TEXT: ReadonlySet<string> = new Set(['message.created_at', 'submission.at']);
+
+/** Letters and digits only, as `quoteText` compares them: a reference or a number written with spaces or dots. */
+const squash = (text: string) => quoteText(text).replace(/[^\p{L}\p{N}]+/gu, '');
+
+/** Whether a text fact's value stands in its quote, for the keys whose value is the file's own words. */
+function textInQuote(key: string, text: string, quote: string): boolean {
+  if (VERBATIM_TEXT.has(key)) {
+    const value = squash(text);
+    return value.length > 0 && squash(quote).includes(value);
+  }
+  if (DATED_TEXT.has(key)) {
+    const day = /^\d{4}-\d{2}-\d{2}/.exec(text)?.[0];
+    return day !== undefined && quoteDates(quote).has(day);
+  }
+  return true;
 }
 
 /** The value of one fact as its key's type wants it, or null when it isn't one. */
@@ -393,7 +433,7 @@ export function applyAccountantAiReport(input: AccountantAiApplyInput): Accounta
         ? quoteNamesAmount(fact.quote, v.amount, read.exponent)
         : v.type === 'date'
           ? quoteDates(fact.quote).has(v.date)
-          : true;
+          : textInQuote(fact.key, v.text, fact.quote);
     if (!inQuote) {
       drop('value_not_in_quote');
       continue;
@@ -412,22 +452,28 @@ export function applyAccountantAiReport(input: AccountantAiApplyInput): Accounta
     problems.push({ code: 'unchecked_fact', at: `${d.key} p.${d.page}`.slice(0, 80) });
   if (dropped.some((d) => d.why === 'too_many')) problems.push({ code: 'too_many_facts', at: null });
 
-  const period = keptPeriod(report.period);
+  const current = input.current;
+  const period = keptPeriod(report.period) ?? current?.period ?? null;
   const filed = kind === 'vat_return' || kind === 'vat_correction';
   const periodKey = filed && period ? accountantPeriodKey(period, input.vatPeriodOn(period.from)) : null;
   // A VAT return whose period isn't one of the business's own waits for the owner before it is compared; a correction
   // may cover several periods and is a filing of its own.
   if (kind === 'vat_return' && period && !periodKey) problems.push({ code: 'ambiguous_period', at: null });
 
+  // What it is to its filing: AI's word, else what the rules said of the same kind, else the kind's own part. A print
+  // the rules saw as a copy stays one when AI takes it for the filing itself.
+  const said = report.role ?? (current?.kind === kind ? current.role : defaultRoleOf(kind));
+  const role = current?.role === 'copy' && said === 'main' ? 'copy' : said;
+
   return {
     unreadable: false,
     privatePerson: false,
     kind,
-    role: report.role ?? defaultRoleOf(kind),
+    role,
     topic,
     period,
     periodKey,
-    fiscalYear: report.fiscalYear ?? null,
+    fiscalYear: report.fiscalYear ?? current?.fiscalYear ?? null,
     explanation: keptExplanation(report.explanation),
     facts,
     dropped,

@@ -14,7 +14,7 @@ import { join } from 'node:path';
 import { api, type FinanceAccountantBatchStored, type FinanceAccountantFinding, newId } from '@whombat/core';
 import { FINANCE_ACCOUNTANT_MINOR } from '@whombat/protocol/session';
 import { and, eq } from 'drizzle-orm';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { addTestMember } from '../../channels/testing';
 import {
   accounts as authAccounts,
@@ -28,6 +28,9 @@ import {
   financeEntries,
   financeLines,
   financeReferenceVat,
+  financeTaxAssessments,
+  financeVatFilings,
+  financeYearEnds,
   principals,
 } from '../../db/schema/index';
 import { runApiHandler } from '../../managed/dispatcher';
@@ -35,11 +38,12 @@ import { ROUTES } from '../../routes/index';
 import { IDS, TEST_BURROW_ID } from '../../seed/test-world';
 import { useTestServer } from '../../test/harness';
 import { sessionFor } from '../../test/tokens';
+import { financeArchive } from '../archive';
 import { balancesAt } from '../reports/balances';
 import { vatReturnWhole, vatRubricsForPeriods } from '../reports/vat';
 import { financeTodo } from '../todo';
 import { financeUploadTarget } from '../uploads';
-import { batchDir } from './batches';
+import { accountantBatchRound, batchDir } from './batches';
 import { financeAccountantFileAct } from './commands';
 import { accountantFindingsForAdmins, accountantFindingsOf } from './findings';
 import { useAccountantReaders } from './readers';
@@ -174,7 +178,7 @@ const findingOf = async (administrationId: string, key: string) =>
   (await list(administrationId)).findings.find((f) => f.key === key);
 
 const press = (
-  finding: Pick<FinanceAccountantFinding, 'administrationId' | 'key' | 'ours' | 'theirs'>,
+  finding: Pick<FinanceAccountantFinding, 'administrationId' | 'key' | 'ours' | 'theirs' | 'digest'>,
   action: string,
   who = owner,
 ) =>
@@ -185,10 +189,15 @@ const press = (
       administrationId: finding.administrationId,
       key: finding.key,
       action,
-      expected: { ours: finding.ours, theirs: finding.theirs },
+      expected: { ours: finding.ours, theirs: finding.theirs, digest: finding.digest },
     },
     who,
   );
+
+function must<T>(value: T | null | undefined, label = 'value'): T {
+  if (value === null || value === undefined) throw new Error(`expected ${label}`);
+  return value;
+}
 
 const act = (fileId: string, version: number, action: Record<string, unknown>, who = owner) =>
   call('POST', `/accountant/files/${fileId}`, { expectedVersion: version, action }, who);
@@ -290,6 +299,9 @@ describe('the accountant’s documents', () => {
     const stale = await press({ ...missing, theirs: 1 }, 'apply');
     expect(stale.statusCode).toBe(409);
     expect(stale.json().error.details.code).toBe('stale');
+    // The same total over boxes the owner didn't see is stale too.
+    const unseen = await press({ ...missing, digest: 'other-boxes' }, 'apply');
+    expect(unseen.statusCode).toBe(409);
 
     const applied = await press(missing, 'apply');
     expect(applied.statusCode, applied.body).toBe(200);
@@ -493,6 +505,8 @@ describe('the accountant’s documents', () => {
       .where(eq(financeDocuments.sha256, sha256(personal)));
     expect(kept).toEqual([]);
     expect(after.entries.some((e) => e.path.includes('Jansen'))).toBe(false);
+    // Nor its folder, which is named after the person.
+    expect(after.folders.some((f) => f.key.includes('Jansen'))).toBe(false);
     await expect(stat(join(batchDir(t.services), `${batchId}.zip`))).rejects.toThrow();
   });
 
@@ -530,6 +544,52 @@ describe('the accountant’s documents', () => {
     ).toEqual([]);
   });
 
+  it('adds a ZIP again in the hourly round when a file of it could not be put aside', async () => {
+    const minutes = fakeFile(
+      {
+        kind: 'minutes',
+        topic: 'minutes',
+        role: 'main',
+        fiscalYear: 2023,
+        identifiers: ids({ vat: HOLDING_VAT }),
+      },
+      'retry-minutes',
+    );
+    const letter = fakeFile(
+      { kind: 'correspondence', topic: 'other', role: 'main', identifiers: ids({ vat: HOLDING_VAT }) },
+      'retry-letter',
+    );
+    const batchId = await uploadZip(fakeZip({ 'notulen.pdf': minutes, 'brief.pdf': letter }));
+    const { batch } = (await call('GET', `/accountant/batches/${batchId}`)).json();
+    const archive = financeArchive(t.services);
+    const stage = archive.stage.bind(archive);
+    // The first file put aside works, the second finds the disk full.
+    let calls = 0;
+    const spy = vi.spyOn(archive, 'stage').mockImplementation(async (...args) => {
+      calls += 1;
+      if (calls === 2) throw new Error('disk full');
+      return stage(...args);
+    });
+    try {
+      const added = await call('POST', `/accountant/batches/${batchId}`, {
+        expectedVersion: batch.version,
+        decision: 'add',
+      });
+      expect(added.statusCode, added.body).toBe(200);
+      await t.services.background.settle();
+    } finally {
+      spy.mockRestore();
+    }
+    const kept = () =>
+      t.services.db.select().from(financeAccountantFiles).where(eq(financeAccountantFiles.batchId, batchId));
+    expect(await kept()).toEqual([]);
+    expect((await call('GET', `/accountant/batches/${batchId}`)).json().batch.status).toBe('adding');
+
+    await accountantBatchRound(t.services, new Date(Date.now() + 60 * 60_000));
+    expect((await call('GET', `/accountant/batches/${batchId}`)).json().batch.status).toBe('added');
+    expect(await kept()).toHaveLength(2);
+  });
+
   it('waits for AI only where the business allows it, and never for a person’s own file', async () => {
     const unsure = fakeFile({ kind: 'other', identifiers: ids({ vat: HOLDING_VAT }) }, 'brief');
     const first = await fileOf(await upload('brief.pdf', unsure));
@@ -561,13 +621,16 @@ describe('the accountant’s documents', () => {
     ).toEqual([]);
     const asked = await act(second.id, second.version, { type: 'read_with_ai' });
     expect(asked.statusCode, asked.body).toBe(200);
-    // Made private, it leaves its business and keeps nothing read.
+    // Made private, it leaves its business, keeps nothing read, says it is a person's own and is counted as held.
+    const heldBefore = (await list(holding)).heldElsewhere;
     const madePrivate = await act(second.id, asked.json().file.version, { type: 'private' });
     expect(madePrivate.json().file).toMatchObject({
       administrationId: null,
       readState: 'unread',
       factCount: 0,
     });
+    expect(madePrivate.json().file.problems.map((p: { code: string }) => p.code)).toContain('private_person');
+    expect((await list(holding)).heldElsewhere).toBe(heldBefore + 1);
     // Removed, it leaves the list; its original stays.
     const gone = await act(first.id, first.version, { type: 'remove' });
     expect(gone.statusCode, gone.body).toBe(200);
@@ -578,6 +641,58 @@ describe('the accountant’s documents', () => {
     expect(
       await t.services.db.select().from(financeDocuments).where(eq(financeDocuments.id, first.documentId)),
     ).toHaveLength(1);
+  });
+
+  it('puts a private file back in a business as that business’s own, and keeps a paper’s filing when described', async () => {
+    // A person's own file, made private, then put in the eenmanszaak after all: it is that business's file.
+    const own = await fileOf(
+      await upload(
+        'ib-2024.pdf',
+        fakeFile(
+          { kind: 'income_tax_return', topic: 'income_tax', identifiers: ids({ privatePerson: true }) },
+          'own-2024',
+        ),
+        studio,
+      ),
+    );
+    const made = await act(own.id, own.version, { type: 'private' });
+    expect(made.statusCode, made.body).toBe(200);
+    const back = await act(own.id, made.json().file.version, { type: 'assign', administrationId: studio });
+    expect(back.statusCode, back.body).toBe(200);
+    expect(await fileOf(own.documentId)).toMatchObject({ adminId: studio, privateAt: null });
+    const shown = await list(studio);
+    expect([...shown.loose, ...shown.groups.flatMap((g) => g.files)].map((f) => f.id)).toContain(own.id);
+    const held = await call('GET', '/accountant/held');
+    expect(held.json().files.map((f: { id: string }) => f.id)).not.toContain(own.id);
+
+    // A file made private, then put in a business: no longer a person's own.
+    const note = await fileOf(
+      await upload(
+        'notitie.pdf',
+        fakeFile({ kind: 'correspondence', topic: 'vat', sure: true, period: Q3 }, 'note'),
+      ),
+    );
+    const hidden = await act(note.id, note.version, { type: 'private' });
+    const returned = await act(note.id, hidden.json().file.version, {
+      type: 'assign',
+      administrationId: holding,
+    });
+    expect(returned.statusCode, returned.body).toBe(200);
+    expect(returned.json().file.problems.map((p: { code: string }) => p.code)).not.toContain(
+      'private_person',
+    );
+    await t.services.background.settle();
+
+    // A paper that goes with any filing keeps the filing it is with when the owner says what it is.
+    const paper = await fileOf(
+      await upload(
+        'goedkeuring-q3.pdf',
+        fakeFile({ kind: 'client_approval', topic: 'vat', role: 'approval', sure: true, period: Q3 }, 'ok'),
+      ),
+    );
+    const described = await act(paper.id, paper.version, { type: 'describe', kind: 'submission_receipt' });
+    expect(described.statusCode, described.body).toBe(200);
+    expect(described.json().file).toMatchObject({ kind: 'submission_receipt', topic: 'vat' });
   });
 
   it('is the owner’s alone: a member and the assistant are refused', async () => {
@@ -880,5 +995,153 @@ describe('the accountant’s documents', () => {
       fiscalYear: 2025,
     });
     expect(only2025).toEqual(holdingSingle.filter((f) => f.fiscalYear === null || f.fiscalYear === 2025));
+
+    // Minutes held the next spring adopt 2025's accounts: they are grouped by their own day, and still count.
+    expect(holdingSingle.some((f) => f.key === 'annual_not_adopted:2025')).toBe(true);
+    await upload(
+      'notulen-ava.pdf',
+      fakeFile(
+        {
+          kind: 'minutes',
+          topic: 'minutes',
+          role: 'main',
+          sure: true,
+          period: { from: '2026-03-12', to: '2026-03-12' },
+          identifiers: ids({ vat: HOLDING_VAT }),
+          facts: [
+            {
+              key: 'minutes.adopts_accounts_of',
+              value: { type: 'text', text: 'jaarrekening 2025' },
+              evidence: { source: 'text', page: 1, quote: 'jaarrekening 2025' },
+            },
+          ],
+        },
+        'ava-2026',
+      ),
+    );
+    const adopted = await accountantFindingsOf(t.services.db, holdingAdmin, { today: TODAY });
+    expect(adopted.some((f) => f.key === 'annual_not_adopted:2025')).toBe(false);
+    expect(adopted.some((f) => f.key === 'annual_not_adopted:2024')).toBe(true);
+    const adopted2025 = await accountantFindingsOf(t.services.db, holdingAdmin, {
+      today: TODAY,
+      fiscalYear: 2025,
+    });
+    expect(adopted2025.some((f) => f.key === 'annual_not_adopted:2025')).toBe(false);
+  });
+
+  it('runs each press through Finance’s own change, in the units that change keeps', async () => {
+    const vat = 'NL000077711B01';
+    const made = await call('POST', '/administrations', {
+      ...BUSINESS,
+      name: 'Filing',
+      legalName: 'Voorbeeld Filing B.V.',
+      formKind: 'bv',
+      registrationId: '00077711',
+      vatId: vat,
+    });
+    expect(made.statusCode, made.body).toBe(201);
+    const filing = made.json().administration.id as string;
+    const named = ids({ vat });
+
+    // A return of €2,115 to pay, accepted by the gateway: marked filed with that total, as a filing keeps it.
+    await upload('aangifte-filing-q3.xbrl', vatReturn({ vat, toPay: 211_500, reference: 'REF-F' }), filing);
+    await upload(
+      'ontvangst-filing.xml',
+      fakeFile(
+        {
+          kind: 'submission_receipt',
+          topic: 'vat',
+          role: 'evidence',
+          readSource: 'digipoort',
+          sure: true,
+          identifiers: named,
+          submission: {
+            status: 'accepted',
+            code: '500',
+            at: '2025-10-20T09:00:00Z',
+            reference: 'K-F',
+            answers: 'REF-F',
+            about: 'vat_return',
+          },
+        },
+        'receipt-f',
+      ),
+      filing,
+    );
+    const notFiled = must(await findingOf(filing, 'vat_not_marked_filed:2025-Q3'), 'finding');
+    expect(notFiled).toMatchObject({ theirs: 211_500, suggestion: 'mark_vat_filed' });
+    const filed = await press(notFiled, 'apply');
+    expect(filed.statusCode, filed.body).toBe(200);
+    const [stored] = await t.services.db
+      .select()
+      .from(financeVatFilings)
+      .where(and(eq(financeVatFilings.adminId, filing), eq(financeVatFilings.periodKey, '2025-Q3')));
+    expect(stored).toMatchObject({ fiveG: 211_500, filedOn: '2025-10-20', filedBy: 'accountant' });
+
+    // A dividend with cents: the year-end checklist keeps it to the cent, on its day.
+    await upload(
+      'dividendbelasting.xbrl',
+      fakeFile(
+        {
+          kind: 'dividend_tax_return',
+          topic: 'dividend_tax',
+          role: 'main',
+          readSource: 'xbrl',
+          sure: true,
+          period: { from: '2025-06-01', to: '2025-06-01' },
+          identifiers: named,
+          facts: [
+            euros('div.dividend', 1_000_050),
+            {
+              key: 'div.made_available_on',
+              value: { type: 'date', date: '2025-06-01' },
+              evidence: { source: 'xbrl', concept: 'DividendMadeAvailableDate', context: null },
+            },
+          ],
+        },
+        'div-f',
+      ),
+      filing,
+    );
+    const dividend = must(await findingOf(filing, 'dividend_answer_missing:2025-06-01'), 'dividend');
+    const answered = await press(dividend, 'apply');
+    expect(answered.statusCode, answered.body).toBe(200);
+    const [yearEnd] = await t.services.db
+      .select()
+      .from(financeYearEnds)
+      .where(and(eq(financeYearEnds.adminId, filing), eq(financeYearEnds.fiscalYear, 2025)));
+    expect(yearEnd?.answers).toMatchObject({
+      dividend: true,
+      dividendDate: '2025-06-01',
+      dividendAmount: 1_000_050,
+    });
+
+    // Corporate tax: the return's tax as the year's tax bill.
+    await upload(
+      'vpb-filing.xbrl',
+      fakeFile(
+        {
+          kind: 'corporate_tax_return',
+          topic: 'corporate_tax',
+          role: 'main',
+          readSource: 'xbrl',
+          sure: true,
+          fiscalYear: 2025,
+          period: { from: '2025-01-01', to: '2025-12-31' },
+          identifiers: named,
+          facts: [euros('vpb.tax', 1_234_500)],
+        },
+        'vpb-f',
+      ),
+      filing,
+    );
+    const vpb = must(await findingOf(filing, 'corporate_tax_differs:2025'), 'corporate tax');
+    const assessed = await press(vpb, 'apply');
+    expect(assessed.statusCode, assessed.body).toBe(200);
+    const [bill] = await t.services.db
+      .select()
+      .from(financeTaxAssessments)
+      .where(and(eq(financeTaxAssessments.adminId, filing), eq(financeTaxAssessments.kind, 'vpb')));
+    expect(bill).toMatchObject({ periodFrom: '2025-01-01', amount: 1_234_500 });
   });
 });

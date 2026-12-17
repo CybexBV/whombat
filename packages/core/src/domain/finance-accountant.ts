@@ -364,7 +364,10 @@ export const FinanceAccountantFinding = z.object({
   period: AccountantPeriod.nullable(),
   periodKey: PeriodKey.nullable(),
   fiscalYear: z.number().int().min(1900).max(2999).nullable(),
-  /** The books' and the accountant's figure of the finding's main row, and the difference; null where none is. */
+  /**
+   * The books' and the accountant's figure of the finding's main row, and the difference (the books' minus the
+   * accountant's, as every comparison with the accountant in Finance); null where none is.
+   */
   ours: MinorAmount.nullable(),
   theirs: MinorAmount.nullable(),
   difference: MinorAmount.nullable(),
@@ -375,6 +378,11 @@ export const FinanceAccountantFinding = z.object({
   groupId: FinanceAccountantGroupId.nullable(),
   /** The one press the finding offers; null when it only asks the owner to look. */
   suggestion: AccountantSuggestionAction.nullable(),
+  /**
+   * A short fingerprint of everything the finding shows (its rows, its figures and the days it stands on): a press
+   * carries it, so one made on rows the owner didn't see is refused, and a dismissal holds only while it is the same.
+   */
+  digest: z.string().min(1).max(32),
   /** `open` until the owner dismisses it or its press is done; a dismissed one opens again when its figures move. */
   state: z.enum(['open', 'dismissed', 'done']),
 });

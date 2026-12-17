@@ -13,6 +13,7 @@ import type {
   AccountantFileRole,
   AccountantIdentifiers,
   AccountantPeriod,
+  AccountantReadSource,
   AccountantTopic,
 } from '../domain/finance-accountant.js';
 import { passesElevenCheck } from './accountant-taxonomy.js';
@@ -123,13 +124,17 @@ export function accountantVatPeriodKey(
   return range.from === period.from && range.to === period.to ? key : null;
 }
 
-/** The fiscal year a file is about: its own, else the one its period starts in. */
+/**
+ * The fiscal year a file is about: the business's fiscal year its period starts in, else the year the file names. A
+ * reader names the calendar year its period starts in, which for a fiscal year starting in April puts February in the
+ * wrong year.
+ */
 export function accountantFiscalYear(
   file: { fiscalYear: number | null; period: AccountantPeriod | null },
   fiscalYearStartMonth: number,
 ): number | null {
-  if (file.fiscalYear !== null) return file.fiscalYear;
-  return file.period ? fiscalYearOf(file.period.from, fiscalYearStartMonth) : null;
+  if (file.period) return fiscalYearOf(file.period.from, fiscalYearStartMonth);
+  return file.fiscalYear;
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -301,11 +306,23 @@ export function accountantContradicts(ids: AccountantIdentifiers, business: Acco
   return ids.kvks.length > 0 && keys.kvk.size > 0 && !ids.kvks.some((k) => keys.kvk.has(k));
 }
 
+/** The numbers of a file that name a business, each as `<kind>:<number>`. */
+function numbersNaming(ids: AccountantIdentifiers, business: AccountantBusiness): Set<string> {
+  const keys = keysOf(business);
+  const out = new Set<string>();
+  for (const v of ids.vatNumbers.map(accountantVatKey)) if (keys.vat.has(v)) out.add(`vat:${v}`);
+  for (const r of ids.rsins) if (keys.rsin.has(r)) out.add(`rsin:${r}`);
+  for (const k of ids.kvks) if (keys.kvk.has(k)) out.add(`kvk:${k}`);
+  return out;
+}
+
 /**
  * Where a file goes when the owner chose `chosen` for it (a folder's business, the business they uploaded it in), or
  * chose none: into the chosen business unless its numbers say otherwise. A file whose numbers name another business on
- * the box is held for the owner (`other_business`); one whose numbers contradict the chosen business and name no other
- * is held too (`unknown_business`). Without a choice, the one business its numbers name, else held.
+ * the box is held for the owner (`other_business`), also when they name the chosen one too by another number (a file
+ * mixing two businesses' numbers; a VAT number two businesses of a fiscal unity share counts for both); one whose
+ * numbers contradict the chosen business is held too (`unknown_business`). Without a choice, the one business its
+ * numbers name, else held.
  */
 export function accountantPlacement(
   ids: AccountantIdentifiers,
@@ -314,7 +331,17 @@ export function accountantPlacement(
 ): { administrationId: string | null; problem: 'other_business' | 'unknown_business' | null } {
   const named = accountantBusinessesNamed(ids, businesses);
   if (chosen) {
-    if (named.has(chosen)) return { administrationId: chosen, problem: null };
+    if (named.has(chosen)) {
+      const business = businesses.find((b) => b.id === chosen);
+      const mine = business ? numbersNaming(ids, business) : new Set<string>();
+      const elsewhere = businesses.some(
+        (b) => b.id !== chosen && [...numbersNaming(ids, b)].some((n) => !mine.has(n)),
+      );
+      if (elsewhere) return { administrationId: null, problem: 'other_business' };
+      if (business && accountantContradicts(ids, business))
+        return { administrationId: null, problem: 'unknown_business' };
+      return { administrationId: chosen, problem: null };
+    }
     if (named.size > 0) return { administrationId: null, problem: 'other_business' };
     const business = businesses.find((b) => b.id === chosen);
     if (business && accountantContradicts(ids, business))
@@ -371,6 +398,8 @@ export function accountantFolderBusiness(
 export interface AccountantVersionFacts {
   id: string;
   kind: AccountantDocKind;
+  /** Where what Finance knows of it came from: a filing's own format goes before a print read by rules or AI. */
+  readSource?: AccountantReadSource | null | undefined;
   reference: string | null;
   /** When the file says it was made or answered, as it writes it. */
   stampedAt: string | null;
@@ -386,16 +415,22 @@ function stampKey(stamp: string | null): string | null {
   return /^(19|20)\d{2}/.test(digits) ? digits.slice(0, 14).padEnd(14, '0') : null;
 }
 
+/** The sources that are the filing itself: its XBRL, its inline XBRL, the gateway's own answer. */
+const FILED_SOURCES: ReadonlySet<AccountantReadSource> = new Set(['xbrl', 'ixbrl', 'digipoort']);
+
 /**
- * Versions of one filing, the current one first: the one the owner made current (the latest such choice), else the
- * newest by the time the file says it was made, else the one added last.
+ * Versions of one filing, the current one first: the one the owner made current (the latest such choice), else one in
+ * the filing's own format before one read from a print (a PDF of the same return read by rules or AI is no newer
+ * version of it), else the newest by the time the file says it was made, else the one added last.
  */
 export function accountantNewestFirst<T extends AccountantVersionFacts>(files: readonly T[]): T[] {
   const cmp = (a: string | null, b: string | null) =>
     a === b ? 0 : a === null ? 1 : b === null ? -1 : a < b ? 1 : -1;
+  const filed = (f: T) => (f.readSource && FILED_SOURCES.has(f.readSource) ? 0 : 1);
   return [...files].sort(
     (a, b) =>
       cmp(a.madeCurrentAt ?? null, b.madeCurrentAt ?? null) ||
+      filed(a) - filed(b) ||
       cmp(stampKey(a.stampedAt), stampKey(b.stampedAt)) ||
       cmp(a.addedAt, b.addedAt) ||
       cmp(a.id, b.id),
