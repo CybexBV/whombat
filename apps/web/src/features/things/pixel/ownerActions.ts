@@ -46,7 +46,8 @@ export async function pressSetting(
       value: change.value,
       pixelPairing: pairing,
     });
-    return reply.status === 'ok' ? { ok: true } : { ok: false, said: commitOutcomeText(reply, locale) };
+    if (reply.status !== 'ok') return { ok: false, said: commitOutcomeText(reply, locale) };
+    return reply.data.changeId ? { ok: true } : { ok: false, said: null };
   } catch (error) {
     return { ok: false, said: hostErrorInfo(error, locale).message };
   }

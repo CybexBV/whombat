@@ -33,7 +33,7 @@ import { useWebI18n } from '../../../i18n/provider';
 import { Note, Working } from './bits';
 import type { PixelEngineSession, PixelScreen, PixelVideoSize } from './engine';
 import type { PixelSafetySnapshot } from './maintenance';
-import { SAFETY_POLL_MS, SAFETY_VALID_MS, safetyContext } from './model';
+import { CONTEXT_MAX_AGE_MS, SAFETY_POLL_MS, SAFETY_VALID_MS, safetyContext } from './model';
 import styles from './Pixel.module.css';
 import type { PixelPageRead } from './usePixelSession';
 import { blockKey, errorKey } from './words';
@@ -55,7 +55,8 @@ const NO_GATE: Gate = { allowed: false, reason: null, at: 0 };
 /** Whether the page itself still allows input, before Android is asked. */
 function pageAllows(read: PixelPageRead): string | null {
   const p = read.pixel;
-  if (!read.current || !p) return 'context_stale';
+  const age = Date.now() - read.readAt;
+  if (!read.current || !p?.manage || !(age >= 0 && age <= CONTEXT_MAX_AGE_MS)) return 'context_stale';
   if (p.backup) return 'backup_active';
   if (!p.idle) return 'gateway_busy';
   return null;
@@ -93,7 +94,8 @@ export function ScreenStage({
 
   const allowedNow = useCallback(() => {
     const g = gateRef.current;
-    return g.allowed && Date.now() - g.at <= SAFETY_VALID_MS && pageAllows(readRef.current()) === null;
+    const age = Date.now() - g.at;
+    return g.allowed && age >= 0 && age <= SAFETY_VALID_MS && pageAllows(readRef.current()) === null;
   }, []);
 
   const detach = useCallback(() => {
@@ -130,6 +132,7 @@ export function ScreenStage({
         signal: ac.signal,
         context: safetyContext(r.current ? r.pixel : null, r.readAt),
       });
+      if (ac.signal.aborted) return;
       const blocker = probe.blockReasons.find((b) => !VIEW_OK.has(b));
       if (blocker) {
         setError({ key: blockKey(blocker) ?? 'px.err.generic' });
@@ -165,7 +168,8 @@ export function ScreenStage({
       setSize(screen.size);
       setStatus('streaming');
     } catch (e) {
-      if (!ac.signal.aborted) setError({ key: errorKey(e) });
+      if (ac.signal.aborted) return;
+      setError({ key: errorKey(e) });
       setStatus('off');
     } finally {
       if (startAbort.current === ac) startAbort.current = null;
@@ -228,7 +232,7 @@ export function ScreenStage({
   useEffect(() => {
     const screen = screenRef.current;
     const ok = control && status === 'streaming' && allowedNow();
-    if (ok && screen && !detachRef.current) detachRef.current = screen.attachPointer();
+    if (ok && screen && !detachRef.current) detachRef.current = screen.attachPointer(allowedNow);
     if (!ok) {
       if (detachRef.current) detach();
       setKeys(false);

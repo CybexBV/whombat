@@ -25,7 +25,7 @@ export const EN_PIXEL = {
   // The launcher
   'px.launch.title': 'Manage the Pixel',
   'px.launch.lead':
-    'See and use its screen, look at its apps and files, repair Link Gateway and more. You allow each connection on the Pixel.',
+    'See and use its screen, look at its apps and files, repair Link Gateway and more. The first time, approve this browser on the Pixel.',
   'px.launch.open': 'Open the Pixel',
   'px.launch.repairOpen': 'Repair Link Gateway',
   'px.launch.back': 'Back to the Pixel',
@@ -551,6 +551,7 @@ export const EN_PIXEL = {
   'px.copy.lead': 'Battery care, Link’s switches and the backup’s monthly limit, as a small file.',
   'px.copy.lookOnly': 'Only the owner can restore settings.',
   'px.copy.sessionOpen': 'Restoring waits until the connection to the Pixel is closed.',
+  'px.copy.check': 'Before restoring, choose Check under USB debugging.',
   'px.copy.notNow': 'Restoring waits until the line is idle and Link Gateway is free.',
   'px.copy.save': 'Save a copy',
   'px.copy.restore': 'Restore…',

@@ -59,7 +59,7 @@ export interface ScreenHandlers {
 export interface PixelScreen {
   readonly size: PixelVideoSize;
   /** Taps, swipes and scrolling on the canvas; returns the detach, which also lets go of anything held. */
-  attachPointer(): () => void;
+  attachPointer(allowInput: () => boolean): () => void;
   keyDown(event: KeyboardEvent): boolean;
   keyUp(event: KeyboardEvent): boolean;
   releaseAll(): void;

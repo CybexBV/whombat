@@ -84,7 +84,8 @@ function wrap(session: PixelAdbSession, options: OpenSessionOptions): PixelEngin
         get size() {
           return screen.size;
         },
-        attachPointer: () => screen.attachCanvasInput({ captureKeyboard: false, releaseOnBlur: true }),
+        attachPointer: (allowInput) =>
+          screen.attachCanvasInput({ allowInput, captureKeyboard: false, releaseOnBlur: true }),
         keyDown: (event) => input?.handleKeyDown(event) ?? false,
         keyUp: (event) => input?.handleKeyUp(event) ?? false,
         releaseAll: () => void input?.releaseAllInputs(),

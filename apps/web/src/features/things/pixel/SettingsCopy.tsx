@@ -13,7 +13,7 @@ import {
   parseLinkGatewaySettingsCopy,
 } from '@whombat/core';
 import { Download, Upload } from 'lucide-react';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Button } from '../../../components/Button';
 import { cx } from '../../../components/cx';
 import { Icon } from '../../../components/Icon';
@@ -23,7 +23,6 @@ import { useWebI18n } from '../../../i18n/provider';
 import { saveBlob } from '../../../lib/saveBlob';
 import { Badge, Note, Working } from './bits';
 import {
-  changeField,
   changeKey,
   defaultPicked,
   type PixelPage,
@@ -32,6 +31,7 @@ import {
   type RestoreField,
   type RestoreRow,
   type RestoreValue,
+  restoreProgress,
   restoreRows,
   settingsFile,
 } from './model';
@@ -116,9 +116,11 @@ export function SettingsCopy({
     ? 'px.copy.lookOnly'
     : sessionOpen
       ? 'px.copy.sessionOpen'
-      : !state?.canRestore
-        ? 'px.copy.notNow'
-        : null;
+      : pixel.adb.enabled && pixel.adb.state === 'unknown'
+        ? 'px.copy.check'
+        : !state?.canRestore
+          ? 'px.copy.notNow'
+          : null;
 
   return (
     <div className={styles.footRow}>
@@ -139,18 +141,16 @@ export function SettingsCopy({
           {t('px.copy.restore')}
         </Button>
       </div>
-      {open ? <RestoreDialog read={read} refresh={refresh} act={act} onClose={() => setOpen(false)} /> : null}
+      {open ? <RestoreDialog refresh={refresh} act={act} onClose={() => setOpen(false)} /> : null}
     </div>
   );
 }
 
 function RestoreDialog({
-  read,
   refresh,
   act,
   onClose,
 }: {
-  read: () => PixelPageRead;
   refresh: () => Promise<PixelPageRead | null>;
   act: PageAct;
   onClose: () => void;
@@ -163,6 +163,13 @@ function RestoreDialog({
   // The pairing the plan was reviewed under, compared before every press; memory only.
   const pairing = useRef<string | null>(null);
   const cancelled = useRef(false);
+  useEffect(
+    () => () => {
+      cancelled.current = true;
+      pairing.current = null;
+    },
+    [],
+  );
 
   const choose = async (file: File | null) => {
     if (input.current) input.current.value = '';
@@ -211,6 +218,7 @@ function RestoreDialog({
     // A fresh page that still allows restoring, under the same pairing; null with why it doesn't.
     const fresh = async (): Promise<{ pixel: PixelPage } | { why: StopWhy }> => {
       const r = await refresh();
+      if (cancelled.current) return { why: 'cancelled' };
       if (!r?.current || !r.pixel) return { why: 'unreadable' };
       const verdict = pageVerdict(pairing.current ?? '', r.pixel);
       if (verdict === 'rights_lost') return { why: 'rights' };
@@ -234,16 +242,16 @@ function RestoreDialog({
         show({ why: 'busy', said: null }, false);
         return;
       }
-      const same = plan.changes.find((c) => changeKey(c) === row.id);
-      if (!same) {
-        // The setting moved meanwhile: as the copy says already (nothing to press), or somewhere else (stop).
-        if (plan.changes.some((c) => changeField(c) === row.field)) {
-          show({ why: 'changed', said: null }, false);
-          return;
-        }
+      const progress = restoreProgress(row, before.pixel.settings);
+      if (progress === 'after') {
         states[row.id] = 'skipped';
         show(null, true);
         continue;
+      }
+      const same = plan.changes.find((c) => changeKey(c) === row.id);
+      if (!same || progress !== 'before') {
+        show({ why: 'changed', said: null }, false);
+        return;
       }
       states[row.id] = 'sending';
       show(null, true);
@@ -258,19 +266,20 @@ function RestoreDialog({
       let landed = false;
       while (Date.now() < until) {
         await wait(1500);
+        if (cancelled.current) break;
         const after = await fresh();
-        if ('why' in after && after.why !== 'busy') break;
-        const settings = ('pixel' in after ? after.pixel : read().pixel)?.settings;
-        // Read back: the copy's value is what the Pixel has now (the plan for it has nothing left to do there).
-        const left = settings ? linkGatewayRestorePlan(copy, { ...settings, canRestore: true }) : null;
-        if (left && !left.changes.some((c) => changeField(c) === row.field)) {
+        if ('why' in after) {
+          if (after.why === 'busy') continue;
+          break;
+        }
+        if (restoreProgress(row, after.pixel.settings) === 'after') {
           landed = true;
           break;
         }
       }
       if (!landed) {
         states[row.id] = 'stopped';
-        show({ why: 'unconfirmed', said: null }, false);
+        show({ why: cancelled.current ? 'cancelled' : 'unconfirmed', said: null }, false);
         return;
       }
       states[row.id] = 'done';

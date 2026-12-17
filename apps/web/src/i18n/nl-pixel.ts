@@ -28,7 +28,7 @@ export const NL_PIXEL = {
   // The launcher
   'px.launch.title': 'De Pixel beheren',
   'px.launch.lead':
-    'Zie en gebruik het scherm, bekijk apps en bestanden, herstel Link Gateway en meer. Je staat elke verbinding toe op de Pixel.',
+    'Zie en gebruik het scherm, bekijk apps en bestanden, herstel Link Gateway en meer. Geef deze browser de eerste keer toestemming op de Pixel.',
   'px.launch.open': 'De Pixel openen',
   'px.launch.repairOpen': 'Link Gateway herstellen',
   'px.launch.back': 'Terug naar de Pixel',
@@ -565,6 +565,7 @@ export const NL_PIXEL = {
     'Accuzorg, de schakelaars van Link en de maandlimiet van de back-up, als een klein bestand.',
   'px.copy.lookOnly': 'Alleen de eigenaar kan instellingen terugzetten.',
   'px.copy.sessionOpen': 'Terugzetten wacht tot de verbinding met de Pixel gesloten is.',
+  'px.copy.check': 'Kies voor het terugzetten eerst Controleren bij USB-foutopsporing.',
   'px.copy.notNow': 'Terugzetten wacht tot de lijn vrij is en Link Gateway niets doet.',
   'px.copy.save': 'Kopie bewaren',
   'px.copy.restore': 'Terugzetten…',

@@ -14,6 +14,7 @@ import {
   launchState,
   pageVerdict,
   pixelTargetId,
+  restoreProgress,
   restoreRows,
   safetyContext,
   sessionDeadline,
@@ -46,6 +47,8 @@ const err = (name: string, code: string) =>
 describe('who may ask for a session', () => {
   it('opens a normal session only for the owner with ADB ready, the line idle and no backup', () => {
     expect(launchState(pixel(), true)).toEqual({ mode: 'normal', block: null });
+    expect(launchState(pixel({}, { state: 'unknown' }), true).mode).toBe('normal');
+    expect(launchState(pixel({ idle: false }, { state: 'unknown' }), true).mode).toBeNull();
     expect(launchState(pixel({ manage: false }), true).block).toBe('look_only');
     expect(launchState(pixel({}, { enabled: false }), true).block).toBe('checks_off');
     expect(launchState(pixel({}, { state: 'unauthorized' }), true).block).toBe('adb_unauthorized');
@@ -124,6 +127,19 @@ describe('a settings copy', () => {
     canRestore: true,
     canSetCare: true,
   };
+
+  it('accepts only the reviewed transition and requires direct readback of that value', () => {
+    const wanted = { version: 1, budget_mb: 5120 };
+    const [row] = restoreRows(linkGatewayRestorePlan(wanted, state)?.changes ?? [], state);
+    if (!row) throw new Error('Missing budget change');
+    const budget = (budget_mb: number) => ({ ...state, copy: { version: 1 as const, budget_mb } });
+    expect(restoreProgress(row, state)).toBe('before');
+    expect(restoreProgress(row, budget(5120))).toBe('after');
+    expect(restoreProgress(row, budget(512))).toBe('changed');
+    expect(restoreProgress(row, { ...state, copy: { version: 1 } })).toBe('changed');
+    expect(restoreProgress(row, { ...budget(5120), canRestore: false })).toBe('busy');
+    expect(restoreProgress(row, undefined)).toBe('busy');
+  });
 
   it('saves only the copy', () => {
     const file = JSON.parse(settingsFile(state));
@@ -205,10 +221,14 @@ describe('the signed presses', () => {
   });
 
   it('restores a setting with the pairing it was reviewed under', async () => {
-    const send = vi.fn().mockResolvedValue({ status: 'ok', data: { message: 'Done' }, httpStatus: 202 });
+    const send = vi
+      .fn()
+      .mockResolvedValue({ status: 'ok', data: { message: 'Done', changeId: 'chg_2' }, httpStatus: 202 });
     const change = { action: 'switches', target: 'silent', value: false } as const;
     expect(await pressSetting(send, change, PAIRING)).toEqual({ ok: true });
     expect(send).toHaveBeenCalledWith({ ...change, pixelPairing: PAIRING });
+    send.mockResolvedValueOnce({ status: 'ok', data: { message: 'No change' } });
+    expect(await pressSetting(send, change, PAIRING)).toEqual({ ok: false, said: null });
     send.mockResolvedValueOnce({
       status: 'blocked',
       message: 'The line is busy',

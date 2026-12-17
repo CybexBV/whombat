@@ -127,7 +127,6 @@ export function usePixelSession(options: UsePixelSessionOptions) {
   const engineRef = useRef<PixelEngine | null>(null);
   // The pairing the session was asked for: memory only, compared, never shown.
   const pairing = useRef<string | null>(null);
-  const targetId = useRef<string | null>(null);
   const [now, setNow] = useState(() => Date.now());
   // Why it is about to end, when the page (not the phone) ended it.
   const endWhy = useRef<EndWhy | null>(null);
@@ -162,7 +161,13 @@ export function usePixelSession(options: UsePixelSessionOptions) {
   /** Asks for a session now: the owner pressed for it. */
   const open = useCallback(async () => {
     const p = phaseRef.current;
-    if (p.kind === 'opening' || p.kind === 'ready' || p.kind === 'closing') return;
+    if (
+      (openAbort.current && !openAbort.current.signal.aborted) ||
+      p.kind === 'opening' ||
+      p.kind === 'ready' ||
+      p.kind === 'closing'
+    )
+      return;
     const read = opts.current.read();
     const pixel = read.pixel;
     const mode = pixel ? launchState(pixel, true).mode : null;
@@ -178,7 +183,7 @@ export function usePixelSession(options: UsePixelSessionOptions) {
     try {
       const e = await engine();
       const id = await target(pixel);
-      targetId.current = id;
+      if (ac.signal.aborted) return;
       const consoleFn = opts.current.openConsole;
       if (!consoleFn) throw new PixelOwnerActionError(null);
       const session = await e.open({
@@ -187,16 +192,16 @@ export function usePixelSession(options: UsePixelSessionOptions) {
         signal: ac.signal,
         openConsole: consoleFn,
         runOwnerAction: async ({ target: t }) => {
-          const sent = pairing.current;
-          if (!sent) throw new PixelOwnerActionError(null);
-          await opts.current.ask(t, sent);
+          if (ac.signal.aborted || pairing.current !== pixel.pairing) throw new PixelOwnerActionError(null);
+          await opts.current.ask(t, pixel.pairing);
         },
         getSafetyContext: () => {
           const r = opts.current.read();
           return safetyContext(r.current ? r.pixel : null, r.readAt);
         },
         getRootAccess: () => opts.current.read().pixel?.root ?? null,
-        onStep: (step, key) =>
+        onStep: (step, key) => {
+          if (ac.signal.aborted) return;
           setPhase((prev) => ({
             kind: 'opening',
             step,
@@ -207,7 +212,8 @@ export function usePixelSession(options: UsePixelSessionOptions) {
                   ? prev.approvalSince
                   : Date.now()
                 : null,
-          })),
+          }));
+        },
       });
       if (ac.signal.aborted) {
         await session.close();
@@ -226,7 +232,7 @@ export function usePixelSession(options: UsePixelSessionOptions) {
         );
       });
     } catch (error) {
-      if (ac.signal.aborted && phaseRef.current.kind === 'ended') return;
+      if (ac.signal.aborted) return;
       const said = error instanceof PixelOwnerActionError ? error.said : null;
       const raw = error instanceof Error ? (error as { code?: unknown }).code : undefined;
       const code = typeof raw === 'string' ? raw : null;

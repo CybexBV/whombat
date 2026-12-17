@@ -26,8 +26,8 @@ export const SAFETY_POLL_MS = 2_500;
 export const SAFETY_VALID_MS = 6_000;
 /** How long Android's “Allow USB debugging?” waits for a tap before the request ends. */
 export const APPROVAL_MS = 60_000;
-/** A restored setting must read back within this. */
-export const READ_BACK_MS = 15_000;
+/** Allow a pending change to settle and the 15-second phone and page caches to turn over. */
+export const READ_BACK_MS = 35_000;
 
 export type PixelPage = PixelManagement;
 
@@ -81,7 +81,9 @@ export function launchState(pixel: PixelPage, browserReady: boolean, mine = fals
   if (!adb.enabled || adb.state === 'off') return no('checks_off');
   if (adb.state === 'unauthorized') return no('adb_unauthorized');
   if (adb.state === 'absent') return no('adb_absent');
-  if (adb.state !== 'ready') return no('adb_not_ready');
+  // The box forgets a check after a minute. A healthy Gateway can still vouch for
+  // the line, and Android authenticates this browser with a separate key.
+  if (adb.state !== 'ready' && !(adb.state === 'unknown' && pixel.idle)) return no('adb_not_ready');
   if (!mine && adb.session !== 'closed') return no('other_session');
   if (pixel.backup) return no('backup');
   if (!browserReady) return no('browser');
@@ -248,6 +250,20 @@ export function restoreRows(
       after: afterOf(change),
     };
   });
+}
+
+// The absence of a proposed change can also mean the phone stopped reporting it.
+export function restoreProgress(row: RestoreRow, state: LinkGatewayCopyState | undefined) {
+  if (!state?.canRestore) return 'busy';
+  const value = valueIn(state.copy, row.field);
+  if (!value) return 'changed';
+  const matches = (v: RestoreValue | null) => {
+    if (value.kind === 'budget') return v?.kind === 'budget' && value.mb === v.mb;
+    if (value.kind === 'switch') return v?.kind === 'switch' && value.on === v.on;
+    return v?.kind === 'care' && (value.on ? v.on && value.limit === v.limit : !v.on);
+  };
+  if (matches(row.after)) return 'after';
+  return matches(row.before) ? 'before' : 'changed';
 }
 
 /** Changes the owner opts into: everything but the data limit, which is always their own explicit choice. */

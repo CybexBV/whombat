@@ -48,8 +48,10 @@ it in their chats, and Whombat watches it and gives it a page.
   this Whombat. Check the installed version, service and line, then open Gateway if it has stopped and
   the line is idle. Start by itself must be on for automatic recovery. Full ADB is a separate, temporary
   owner action for a trusted computer with Look and fix. It gives powerful access to the phone.
-  The owner can also start a temporary browser session on the Link Gateway page. Each browser needs
-  its own Android key approval. Compare that fingerprint in person. A locked screen or secure Android
+  Under Connections → Link Gateway → Pixel, the owner can choose Open the Pixel for up to ten
+  minutes. Each browser needs its own Android key approval. Compare that fingerprint in person.
+  The screen starts in view-only mode. Choose Control the Pixel to tap and type while the Pixel
+  is unlocked and the line is idle. Stop ends the session. A locked screen or secure Android
   window can prevent display or interaction. You cannot start a session, use its tools or see the screen.
   Never ask for a debugging key, phone unlock code, screenshot of a secret or the pairing code.
   To repair Gateway, the owner can reinstall the same signed release or choose a newer one. Check
@@ -62,7 +64,9 @@ it in their chats, and Whombat watches it and gives it a page.
   Pixel tab also shows free storage, memory and temperature trends. Processor readings come from
   USB checks. Battery wear shows recorded charge cycles and capacity when Android reports it.
   Charge level and cycle count alone cannot tell you how much capacity the battery has lost.
-  A settings copy can restore battery care, phone switches and a data limit. It cannot grant permissions,
+  Choose Save a copy to keep battery care, phone switches and the data limit. For Restore, run
+  Check under USB debugging first if checks are on. Review each value and select the data limit
+  separately. A copy cannot grant permissions,
   transfer a pairing or turn on backup. Android updates need a person present to supervise and may
   remove the root access needed for calls. The calendar reminder only sets aside time. Check calls
   and texts after any repair or update. File transfers use the Whombat folder in Downloads, up to

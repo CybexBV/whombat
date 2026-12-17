@@ -93,6 +93,18 @@ describe('mapClientPointToVideo', () => {
 });
 
 describe('PixelInputAdapter', () => {
+  it('refuses new input as soon as the safety reading expires, even before detach', () => {
+    const { controller } = createMockController();
+    const adapter = new PixelInputAdapter({ controller, initialVideoSize: { width: 1080, height: 2400 } });
+    const canvas = fakeCanvas({ left: 0, top: 0, width: 540, height: 1200 });
+    let safe = true;
+    const detach = adapter.attachCanvas(canvas, { allowInput: () => safe });
+    safe = false;
+    canvas.dispatchEvent(makePointerEvent('pointerdown', { clientX: 10, clientY: 20 }));
+    expect(controller.injectTouch).not.toHaveBeenCalled();
+    detach();
+  });
+
   it('handles mouse, multi-touch pointers, wheel scrolling, keyboard events, and navigation buttons with zero clipboard API', async () => {
     const { controller, calls } = createMockController();
     const adapter = new PixelInputAdapter({

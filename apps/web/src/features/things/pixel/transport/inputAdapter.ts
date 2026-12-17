@@ -46,6 +46,7 @@ export interface PixelInputAdapterOptions {
 }
 
 export interface AttachCanvasInputOptions {
+  readonly allowInput?: () => boolean;
   /** Also listen for keydown/keyup on the canvas (requires `tabIndex` on the canvas element). */
   readonly captureKeyboard?: boolean;
   /** Release pressed pointers and keys automatically when the window loses focus. */
@@ -272,6 +273,7 @@ export class PixelInputAdapter {
   readonly #detachers = new Set<() => void>();
 
   #videoSize: PixelVideoSize;
+  #allowInput?: () => boolean;
   #draining = false;
   #disposed = false;
   #sentEvents = 0;
@@ -313,7 +315,9 @@ export class PixelInputAdapter {
   attachCanvas(canvas: HTMLCanvasElement, options: AttachCanvasInputOptions = {}): () => void {
     if (this.#disposed) return () => {};
 
+    if (options.allowInput) this.#allowInput = options.allowInput;
     const onPointerDown = (e: PointerEvent) => {
+      if (options.allowInput && !options.allowInput()) return;
       if (e.button === 2) e.preventDefault();
       this.handlePointerDown(e, canvas);
     };
@@ -364,6 +368,7 @@ export class PixelInputAdapter {
       if (detached) return;
       detached = true;
       this.#detachers.delete(detach);
+      if (options.allowInput && this.#allowInput === options.allowInput) this.#allowInput = () => false;
       canvas.removeEventListener('pointerdown', onPointerDown);
       canvas.removeEventListener('pointermove', onPointerMove);
       canvas.removeEventListener('pointerup', onPointerUp);
@@ -813,6 +818,11 @@ export class PixelInputAdapter {
       while (!this.#disposed && this.#queue.length > 0) {
         const next = this.#queue.shift();
         if (!next) break;
+        // A slow link can keep input queued past the last safe reading. Always let go of held keys.
+        if (next.priority !== 'release' && this.#allowInput && !this.#allowInput()) {
+          this.#droppedEvents++;
+          continue;
+        }
         try {
           await next.run();
           this.#sentEvents += 1;
