@@ -17,10 +17,12 @@ import { describe, expect, it } from 'vitest';
 import { FAKE_DASHBOARD_IDS } from '../homeBox/fakeDashboards';
 import {
   dashBar,
+  dashBlocks,
+  dashDate,
   dashFigure,
   dashFullText,
+  dashGreeting,
   dashHead,
-  dashHello,
   dashLight,
   dashLightsMax,
   dashLightsOffNote,
@@ -45,7 +47,7 @@ import {
 const view = DashboardView.parse(DASHBOARD_WHOLE_VIEW);
 const o = { locale: 'en', now: new Date('2026-12-14T09:20:00+01:00'), timeZone: 'Europe/Amsterdam' };
 
-describe('a dashboard’s figures and greeting', () => {
+describe('a dashboard’s figures and date line', () => {
   it('draws numbers big with a small unit, and words whole', () => {
     expect(dashFigure({ kind: 'number', value: 21.84, unit: '°C' })).toMatchObject({
       figure: '21.8',
@@ -61,12 +63,17 @@ describe('a dashboard’s figures and greeting', () => {
     expect(dashFigure(null).unit).toBeNull();
   });
 
-  it('greets by the home’s own clock', () => {
-    const at = (iso: string) => dashHello({ ...o, now: new Date(iso) });
-    expect(at('2026-12-14T09:20:00+01:00')).toMatch(/morning/i);
-    expect(at('2026-12-14T14:00:00+01:00')).toMatch(/afternoon/i);
-    // 04:30 in Amsterdam is still the evening before.
-    expect(at('2026-12-14T03:30:00Z')).toMatch(/evening/i);
+  it('starts the line under the title with the date by the home’s own clock, and greets no one', () => {
+    expect(dashDate(o)).toBe('Monday 14 December');
+    expect(dashDate({ ...o, locale: 'nl' })).toBe('maandag 14 december');
+    // 00:30 in Amsterdam is already the next day.
+    expect(dashDate({ ...o, now: new Date('2026-12-14T23:30:00Z') })).toBe('Tuesday 15 December');
+    const home = dashPage(view, 'home');
+    if (!home) throw new Error('no home page');
+    const line = dashGreeting(dashSections({ view, page: home, homeLights: null, o }));
+    expect(line?.parts[0]).toBe('Monday 14 December');
+    expect(JSON.stringify(line)).not.toMatch(/good (morning|afternoon|evening)/i);
+    expect(JSON.stringify(homeDashboardWords('en'))).not.toMatch(/good (morning|afternoon|evening)/i);
   });
 
   it('is offered from Home API 2.14, a page at a time from 2.15', () => {
@@ -111,9 +118,12 @@ describe('a dashboard’s pages', () => {
     const kitchen = dashPage(view, 'kitchen');
     if (!kitchen) throw new Error('no kitchen page');
     const head = dashHead(view, kitchen, null, o);
-    expect(head).toMatchObject({ title: 'Kitchen', first: false, back: 'Home', lit: true, accent: 'chart2' });
-    expect(head.line).toContain('Ground floor');
-    expect(head.line).toContain('1');
+    expect(head).toMatchObject({ title: 'Kitchen', first: false, back: 'Home' });
+    // No icon, accent or subtitle of the page is drawn (HOM-287).
+    expect(head).not.toHaveProperty('accent');
+    expect(head).not.toHaveProperty('icon');
+    expect(head.line[0]).toBe('Ground floor');
+    expect(head.line[1]).toMatch(/^1 of \d+ lights on$/);
     expect(dashPage(view, null)?.key).toBe('home');
     expect(dashPage(view, 'nowhere')).toBeNull();
   });
@@ -122,6 +132,11 @@ describe('a dashboard’s pages', () => {
     const bar = dashBar(view, 'energy', { on: 7, of: 52 });
     expect(bar.map((b) => b.key)).toEqual(['home', 'kitchen', 'living-room', 'energy']);
     expect(bar.find((b) => b.current)?.key).toBe('energy');
+    expect(bar[0]).not.toHaveProperty('accent');
+    // A tab stands under the dashboard's name; it isn't pushed with Back.
+    const energy = dashPage(view, 'energy');
+    if (!energy) throw new Error('no energy page');
+    expect(dashHead(view, energy, null, o)).toMatchObject({ tab: true, first: false });
   });
 
   it('keeps a light and its room’s count current from live readings', () => {
@@ -382,6 +397,127 @@ describe('a dashboard’s pages', () => {
  * A bridge with two lights whose value names don't say which level is whose: the porch light (`on`) only switches, and
  * the path light switches by `on-ep2` and dims by `brightness`, a name with no `-ep2`.
  */
+describe('a dashboard in Home’s own look (HOM-287)', () => {
+  const home = dashPage(view, 'home');
+  if (!home) throw new Error('no home page');
+
+  it('draws figures as Home’s tiles: a label, the figure and one quiet line', () => {
+    const sections = dashSections({ view, page: home, homeLights: { on: 7, of: 52, rooms: 5 }, o });
+    const band = sections.find((x) => x.kind === 'chips');
+    if (band?.kind !== 'chips') throw new Error('no figures');
+    expect(band.tiles.map((t) => t.label)).toEqual(['Lights on', 'Battery']);
+    expect(band.tiles[0]).toMatchObject({ figure: '7', unit: null, sub: 'of 52 · 5 rooms', page: 'lights' });
+    expect(band.tiles[1]?.unit).toBe('%');
+    expect(band.tiles[1]?.sub).toBe('Victron');
+    // Without the overview the lights tile counts the page's own and has no line.
+    const bare = dashSections({ view, page: home, homeLights: null, o }).find((x) => x.kind === 'chips');
+    expect(bare?.kind === 'chips' && bare.tiles[0]?.sub).toBeNull();
+  });
+
+  it('draws rooms as Home’s room cards: a heading with its count, the temperature and Rooms’ own facts', () => {
+    const overview = {
+      floors: [
+        {
+          id: 'ground-floor',
+          name: 'Ground floor',
+          rooms: [
+            {
+              id: 'kitchen',
+              name: 'Kitchen',
+              floor: 'ground-floor',
+              outside: false,
+              temperature: 21.8,
+              devices: 9,
+              facts: [
+                { fact: 'lights' as const, on: 0, of: 3 },
+                { fact: 'blinds' as const, closed: 0 },
+                { fact: 'humidity' as const, percent: 49 },
+                { fact: 'someone_here' as const, since: '2026-12-14T09:00:00+01:00' },
+              ],
+            },
+            {
+              id: 'hall',
+              name: 'Hall',
+              floor: 'ground-floor',
+              outside: false,
+              temperature: 19.6,
+              devices: 3,
+              facts: [],
+            },
+          ],
+        },
+      ],
+    };
+    const rooms = dashSections({ view, page: home, homeLights: null, overview, o }).find(
+      (x) => x.kind === 'rooms',
+    );
+    if (rooms?.kind !== 'rooms') throw new Error('no rooms');
+    expect(rooms.count).toBe('3 rooms');
+    const [kitchen, living, hall] = rooms.rooms;
+    expect(kitchen).toMatchObject({ name: 'Kitchen', page: 'kitchen' });
+    expect(kitchen?.temperature).toMatch(/°C$/);
+    // Its lights from the answer, kept current live, never the overview's; then the overview's other facts.
+    expect(kitchen?.facts.map((f) => f.icon)).toEqual(['lights', 'blinds', 'humidity', 'someone']);
+    expect(kitchen?.facts[0]).toMatchObject({ text: '1 of 3 on', tone: 'on' });
+    // A room without lights has no lights fact; without its own temperature it takes the overview's.
+    expect(living?.facts).toEqual([]);
+    expect(hall?.temperature).toBe('19.6 °C');
+    expect(hall?.facts[0]?.text).toBe('1 of 1 on');
+    expect(JSON.stringify(rooms)).not.toMatch(/"icon":"(home|sofa|kitchen)"/);
+  });
+
+  it('flows cards that follow each other in two columns, and draws the date line under the title', () => {
+    const kitchen = dashPage(view, 'kitchen');
+    if (!kitchen) throw new Error('no kitchen page');
+    const blocks = dashBlocks(dashSections({ view, page: kitchen, homeLights: null, o }));
+    // Lights, then scenes across the width, then climate: no two cards follow each other here.
+    expect(blocks.map((b) => (b.kind === 'one' ? b.section.kind : 'cards'))).toEqual([
+      'lights',
+      'scenes',
+      'climate',
+    ]);
+    const homeBlocks = dashBlocks(dashSections({ view, page: home, homeLights: null, o }));
+    // The date line isn't a block; a card alone spans the width.
+    expect(homeBlocks.some((b) => b.kind === 'one' && b.section.kind === 'greeting')).toBe(false);
+    expect(homeBlocks.find((b) => b.kind === 'one' && b.section.kind === 'people')).toBeDefined();
+    const cards = dashBlocks([
+      { key: '0-note', title: null, kind: 'note', text: 'a' },
+      { key: '1-note', title: null, kind: 'note', text: 'b' },
+      { key: '2-scenes', title: null, kind: 'scenes', scenes: [] },
+      { key: '3-note', title: null, kind: 'note', text: 'c' },
+    ]);
+    expect(cards.map((b) => b.kind)).toEqual(['cards', 'one', 'one']);
+  });
+
+  it('never draws a placeholder light an earlier copy from Home Assistant left', () => {
+    const moved = 'move-0123456789abcdef01234567.on';
+    const v = DashboardView.parse({
+      ...DASHBOARD_WHOLE_VIEW,
+      dashboard: {
+        ...DASHBOARD_WHOLE_VIEW.dashboard,
+        pages: DASHBOARD_WHOLE_VIEW.dashboard.pages.map((p) =>
+          p.key === 'kitchen'
+            ? {
+                ...p,
+                sections: p.sections.map((x) =>
+                  x.kind === 'lights' ? { ...x, lights: [moved, ...x.lights] } : x,
+                ),
+              }
+            : p,
+        ),
+      },
+      lights: [{ value: moved, name: 'Porch', room: 'kitchen', on: true }, ...DASHBOARD_WHOLE_VIEW.lights],
+    });
+    expect(dashLight(v, moved, o)).toBeNull();
+    const kitchen = dashPage(v, 'kitchen');
+    if (!kitchen) throw new Error('no kitchen page');
+    const lights = dashSections({ view: v, page: kitchen, homeLights: null, o }).find(
+      (x) => x.kind === 'lights',
+    );
+    expect(lights?.kind === 'lights' && lights.lights.map((l) => l.key)).not.toContain(moved);
+  });
+});
+
 describe('a light of a bridge whose names don’t pair its switch and level', () => {
   const percent = { kind: 'number', min: 0, max: 100, step: 1, unit: '%' } as const;
   const value = (id: string, name: string, reading: unknown, control: unknown) => ({
@@ -584,10 +720,10 @@ describe('All off and the lights a page carries (Home API 2.16)', () => {
     const page = dashPage(v, 'evening');
     if (!page) throw new Error('no evening page');
     const chips = dashSections({ view: v, page, homeLights, o }).find((s) => s.kind === 'chips');
-    return chips?.kind === 'chips' ? chips.chips : [];
+    return chips?.kind === 'chips' ? chips.offs : [];
   };
 
-  it('shows an All off chip for the whole home, a floor and a room, each with what is on there', () => {
+  it('shows All off for the whole home, a floor and a room, each with what is on there', () => {
     const chips = chipsOf(allOff, { on: 5, of: 52 });
     expect(chips.map((c) => c.off?.where)).toEqual([
       { home: true },
@@ -595,8 +731,8 @@ describe('All off and the lights a page carries (Home API 2.16)', () => {
       { room: 'kitchen' },
     ]);
     expect(chips.map((c) => c.off?.on)).toEqual([5, 2, allOff.rooms[0]?.lightsOn]);
-    expect(chips.map((c) => c.label)).toEqual([null, 'Ground floor', 'Kitchen']);
-    // Each place has its own press, so one place's chip is busy while its lights go off.
+    expect(chips.map((c) => c.label)).toEqual(['All off', 'All off · Ground floor', 'All off · Kitchen']);
+    // Each place has its own press, so one place's button is busy while its lights go off.
     expect(new Set(chips.map((c) => c.off?.press)).size).toBe(3);
     // It asks first, with how many.
     expect(chips[0]?.off?.ask.title).toContain('5');
@@ -618,12 +754,12 @@ describe('All off and the lights a page carries (Home API 2.16)', () => {
       2,
       allOff.rooms[0]?.lightsOn,
     ]);
-    // With none of the page's lights on and no count for the home, nothing says one is on: no chip for the home.
+    // With none of the page's lights on and no count for the home, nothing says one is on: no All off for it.
     const dark = { ...allOff, lights: allOff.lights.map((l) => ({ ...l, on: false })) };
     expect(chipsOf(dark, null).some((c) => c.off && 'home' in c.off.where)).toBe(false);
   });
 
-  it('hides an All off chip while nothing is on in its place, or its place is gone', () => {
+  it('hides All off while nothing is on in its place, or its place is gone', () => {
     const dark = {
       ...allOff,
       rooms: allOff.rooms.map((r) => ({ ...r, lightsOn: 0 })),
