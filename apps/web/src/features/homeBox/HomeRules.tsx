@@ -17,6 +17,8 @@ import {
   type HomeRunMark,
   type HomeViewOptions,
   homeRoomRulesCount,
+  homeRuleBurstAllows,
+  homeRuleBurstView,
   homeRuleCheckLine,
   homeRuleChecksSpoken,
   homeRuleEditable,
@@ -106,6 +108,8 @@ import {
   RuleOperationsCard,
   SwitchReviewHere,
 } from './HomeOperationReview';
+import { RuleBurstCard, RuleBurstNote, RuleBurstWhy, useRuleBurstIds } from './HomeRuleBurst';
+import b from './HomeRuleBurst.module.css';
 import { SceneEditorDialog } from './HomeRuleEditor';
 import { homeRuleReuseShown, RuleReuse } from './HomeRuleReuse';
 import x from './HomeRules.module.css';
@@ -276,34 +280,52 @@ function MarkIcon({ mark, size }: { mark: HomeRunMark; size: number }) {
   return <Icon icon={icon} size={size} />;
 }
 
-/** The switch: acts at once both ways; while the Home box switches Home Assistant's version it waits, hollow. */
+/**
+ * The switch: acts at once both ways; while the Home box switches Home Assistant's version it waits, hollow. A rule
+ * that can't go on (`heldOn`, the id of why: its burst) keeps its switch off, focusable and described by why; it still
+ * goes off.
+ */
 function RuleSwitch({
   rule,
   on,
   label,
   switching,
+  heldOn = null,
 }: {
   rule: string;
   on: boolean;
   label: string;
   switching: HomeRuleSwitching;
+  heldOn?: string | null;
 }) {
   const pending = switching.pending.get(rule) ?? null;
   const shown = pending ? pending === 'on' : on;
+  const held = !on && !pending && heldOn !== null;
   return (
     <button
       type="button"
       role="switch"
-      className={cx(c.toggle, pending && c.pend)}
+      className={cx(c.toggle, pending && c.pend, held && b.blocked)}
       aria-checked={shown}
       aria-label={label}
       aria-busy={pending ? true : undefined}
+      aria-disabled={held ? true : undefined}
+      aria-describedby={held && heldOn ? heldOn : undefined}
       onClick={() => {
-        if (!pending) void switching.set(rule, !on);
+        if (!pending && !held) void switching.set(rule, !on);
       }}
       data-home-rule-switch={rule}
+      data-home-rule-switch-held={held ? '' : undefined}
     />
   );
+}
+
+/** Where Edit to fix goes: the editor, for those who change this rule here; null for anyone else. */
+function burstEditTo(
+  r: HomeRulesHere,
+  row: Pick<HomeRulesAll['rules'][number], 'rule' | 'kind' | 'editable'>,
+) {
+  return r.may && row.kind === 'steps' && homeRuleEditable(row) ? homeRuleEditPath(r.base, row.rule) : null;
 }
 
 /** Edit: the automation's editor, for owners and admins; a program of the Home box's own has none. */
@@ -335,6 +357,10 @@ function RuleRow({ row, first }: { row: HomeRulesAll['rules'][number]; first: bo
   // Handed back and not taken yet: the note says where it stands, so the Home Assistant line would only repeat it.
   const ha = row.problem?.problem === 'counterpart' ? null : view.ha;
   const lock = homeRuleLockView(row, r.o);
+  // Too many commands at once (2.37): the note says what to do, and the switch can't go on meanwhile.
+  const burst = homeRuleBurstView(row, { ...r.o, may: r.may });
+  const burstIds = useRuleBurstIds();
+  const heldOn = burst && !homeRuleBurstAllows(row, true) ? burstIds.why : null;
   return (
     <div className={cx(x.rule, first && x.first)} data-home-rule={row.rule} data-home-rule-on={row.on}>
       <Link to={homeRulePath(r.base, row.rule) as never} className={x.name}>
@@ -376,7 +402,16 @@ function RuleRow({ row, first }: { row: HomeRulesAll['rules'][number]; first: bo
           <EditLink rule={row.rule} label={row.name} />
         ) : null}
         {r.may ? (
-          <RuleSwitch rule={row.rule} on={row.on} label={view.switchLabel} switching={r.switching} />
+          <>
+            <RuleSwitch
+              rule={row.rule}
+              on={row.on}
+              label={view.switchLabel}
+              switching={r.switching}
+              heldOn={heldOn}
+            />
+            {burst ? <RuleBurstWhy id={burstIds.why} view={burst} /> : null}
+          </>
         ) : (
           <span className={cx(styles.val, !row.on && styles.off)} data-home-rule-word={row.on ? 'on' : 'off'}>
             {row.on ? rw.tab.on : rw.tab.off}
@@ -388,6 +423,9 @@ function RuleRow({ row, first }: { row: HomeRulesAll['rules'][number]; first: bo
           <Icon icon={TriangleAlert} size={15} />
           <span>{view.note}</span>
         </p>
+      ) : null}
+      {burst ? (
+        <RuleBurstNote id={burstIds.note} view={burst} name={row.name} editTo={burstEditTo(r, row)} />
       ) : null}
     </div>
   );
@@ -691,6 +729,7 @@ export function RulePage({ rule, w, banner }: { rule: string; w: Words; banner: 
   ];
   const names = useRulePageNames(useHomeApi(), r?.o.names ?? NO_RULE_NAMES, setDevices);
   const workshop = useWorkshopHere();
+  const burstIds = useRuleBurstIds();
   // A Home box without checks says a rule waits only for what holds it: the AI move's suggestion for it.
   const holding = useHomeMoveAiHolding(
     r?.app ?? null,
@@ -717,6 +756,9 @@ export function RulePage({ rule, w, banner }: { rule: string; w: Words; banner: 
   const gone = detail.isError && homeAppError(detail.error)?.code === 'not_found';
   const lock = d ? homeRuleLockView(d, o) : null;
   const checkLine = d ? homeRuleCheckLine(d, { ...o, holding }) : null;
+  // Too many commands at once (2.37): its card comes first, and the switch can't go on meanwhile.
+  const burst = d && r ? homeRuleBurstView(d, { ...o, may: r.may }) : null;
+  const heldOn = d && burst && !homeRuleBurstAllows(d, true) ? burstIds.why : null;
   // Copy to another room: owners and admins, live with a Home box that copies, any automation made of steps.
   const reuse =
     d && here
@@ -740,7 +782,8 @@ export function RulePage({ rule, w, banner }: { rule: string; w: Words; banner: 
                 <span aria-hidden="true">
                   {(pending ? pending === 'on' : d.on) ? rw.page.on : rw.page.off}
                 </span>
-                <RuleSwitch rule={d.rule} on={d.on} label={d.name} switching={r.switching} />
+                <RuleSwitch rule={d.rule} on={d.on} label={d.name} switching={r.switching} heldOn={heldOn} />
+                {burst ? <RuleBurstWhy id={burstIds.why} view={burst} /> : null}
               </span>
             ) : (
               <span
@@ -793,6 +836,9 @@ export function RulePage({ rule, w, banner }: { rule: string; w: Words; banner: 
                 )}
                 <span>{busyLine ?? failedNote}</span>
               </p>
+            ) : null}
+            {burst ? (
+              <RuleBurstCard id={burstIds.note} view={burst} name={d.name} editTo={burstEditTo(r, d)} />
             ) : null}
             <section className={styles.card}>
               <p className={x.sayBig}>

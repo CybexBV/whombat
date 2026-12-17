@@ -31,6 +31,9 @@ import { formatHomeNumber, formatHomeReading } from './format';
 import { homeInSeason, homeMonthAt, homeMonths, homeWholeDay } from './lightSteps';
 import { type HomeViewOptions, homeClock, homeDayKey } from './when';
 
+// A rule's burst (2.37) is read beside its row and page, through the same entry as every other rule view.
+export * from './ruleBurst';
+
 /** The automations' words, in the page's language. */
 export function homeRulesWords(locale?: string | null) {
   return clientTree(locale, HOME_RULES_WORDS);

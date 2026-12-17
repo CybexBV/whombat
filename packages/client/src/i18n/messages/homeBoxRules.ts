@@ -352,6 +352,44 @@ export const HOME_RULES_WORDS = treeCatalogs(
       text: 'This automation has steps the app can’t show in full. It runs exactly as it came over. You can switch it on or off, or remove it. To change it, make a new one and remove this one.',
       more: 'And steps the app can’t show',
     },
+    burst: {
+      title: 'Too many commands at once',
+      commands: { one: '1 command', other: '{count} commands' },
+      window: {
+        seconds: { one: '1 second', other: '{count} seconds' },
+        minutes: { one: '1 minute', other: '{count} minutes' },
+        secondsPart: '{seconds} seconds',
+      },
+      over: {
+        all: 'Its “{part}” steps can send {commands} within {window}. Routines may send at most {max} in that time.',
+        perDevice:
+          'Its “{part}” steps can send {commands} to one device within {window}. Routines may send one device at most {max} in that time.',
+      },
+      effect: {
+        onDo: 'It’s on, but Home stops each run before it sends anything.',
+        onUntil: 'It’s on, but each time Home stops its “{part}” steps before they send anything.',
+        off: 'Home won’t switch it on until it sends fewer at once.',
+      },
+      repair: {
+        edit: 'Edit its “{part}” steps to send fewer at once, or add waits between them.',
+        replaceOn: 'It can’t be changed here: switch it off, or make a new one that sends fewer at once.',
+        replaceOff: 'It can’t be changed here: make a new one that sends fewer at once.',
+        ask: 'An owner or admin can change it to send fewer at once.',
+        note: 'Home never spaces them out by itself, because that would change when things happen. Nothing changes until you save.',
+      },
+      steps: {
+        fewer: 'Remove steps from “{part}” until it sends at most {max} within {window}.',
+        fewerDevice:
+          'Remove steps from “{part}” that set the same device, until it gets at most {max} within {window}.',
+        wait: 'Or add a wait between its steps, so no more than {max} go out within any {window}.',
+        waitDevice:
+          'Or add a wait between the steps that set the same device, so it gets no more than {max} within any {window}.',
+      },
+      blocked: 'Can’t be switched on: it sends too many commands at once.',
+      offStill: 'You can still switch it off.',
+      edit: 'Edit to fix',
+      editSpoken: 'Edit {name} to fix it',
+    },
     widget: {
       scenes: 'Scenes',
       scenesLine: 'A room’s scenes as buttons',
@@ -718,6 +756,46 @@ export const HOME_RULES_WORDS = treeCatalogs(
       locked: 'Kan hier niet worden gewijzigd',
       text: 'Deze automatisering heeft stappen die de app niet helemaal kan laten zien. Hij werkt precies zoals hij is overgekomen. Je kunt hem aan- of uitzetten, of weghalen. Wil je hem anders, maak dan een nieuwe en haal deze weg.',
       more: 'En stappen die de app niet kan laten zien',
+    },
+    burst: {
+      title: 'Te veel opdrachten tegelijk',
+      commands: { one: '1 opdracht', other: '{count} opdrachten' },
+      window: {
+        seconds: { one: '1 seconde', other: '{count} seconden' },
+        minutes: { one: '1 minuut', other: '{count} minuten' },
+        secondsPart: '{seconds} seconden',
+      },
+      over: {
+        all: 'De stappen bij “{part}” kunnen {commands} versturen binnen {window}. Routines mogen in die tijd hoogstens {max} versturen.',
+        perDevice:
+          'De stappen bij “{part}” kunnen {commands} naar één apparaat versturen binnen {window}. Routines mogen in die tijd hoogstens {max} naar één apparaat versturen.',
+      },
+      effect: {
+        onDo: 'Hij staat aan, maar Thuis stopt hem elke keer voordat hij iets verstuurt.',
+        onUntil:
+          'Hij staat aan, maar Thuis stopt elke keer de stappen bij “{part}” voordat ze iets versturen.',
+        off: 'Thuis zet hem pas aan als hij minder tegelijk verstuurt.',
+      },
+      repair: {
+        edit: 'Wijzig de stappen bij “{part}” zodat ze minder tegelijk versturen, of zet er wachttijden tussen.',
+        replaceOn:
+          'Hij kan hier niet worden gewijzigd: zet hem uit, of maak een nieuwe die minder tegelijk verstuurt.',
+        replaceOff: 'Hij kan hier niet worden gewijzigd: maak een nieuwe die minder tegelijk verstuurt.',
+        ask: 'Een eigenaar of beheerder kan hem zo wijzigen dat hij minder tegelijk verstuurt.',
+        note: 'Thuis spreidt ze nooit zelf, want dan gebeurt alles op een ander moment. Er verandert niets tot je opslaat.',
+      },
+      steps: {
+        fewer: 'Haal stappen weg bij “{part}” tot hij hoogstens {max} verstuurt binnen {window}.',
+        fewerDevice:
+          'Haal stappen weg bij “{part}” die hetzelfde apparaat instellen, tot het hoogstens {max} krijgt binnen {window}.',
+        wait: 'Of zet een wachttijd tussen de stappen, zodat er binnen {window} nooit meer dan {max} uitgaan.',
+        waitDevice:
+          'Of zet een wachttijd tussen de stappen die hetzelfde apparaat instellen, zodat het binnen {window} nooit meer dan {max} krijgt.',
+      },
+      blocked: 'Kan niet aan: hij verstuurt te veel opdrachten tegelijk.',
+      offStill: 'Je kunt hem nog steeds uitzetten.',
+      edit: 'Wijzig om te herstellen',
+      editSpoken: 'Wijzig {name} om te herstellen',
     },
     widget: {
       scenes: 'Scènes',

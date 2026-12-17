@@ -8,6 +8,8 @@
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import {
   type HomeRulePageRunView,
+  homeRuleBurstAllows,
+  homeRuleBurstView,
   homeRuleCheckLine,
   homeRuleEditorWords,
   homeRuleHaLine,
@@ -46,6 +48,7 @@ import { Touchable } from '../../ui/Touchable';
 import { HomePauseCard, useHomeControls, WaitMark } from './controls';
 import { HomeRuleLighting } from './HomeLightingRepair';
 import { HomeRuleMedia } from './HomeMediaGrant';
+import { HomeRuleBurstCard } from './HomeRuleBurst';
 import { HomeRuleReuse } from './HomeRuleReuse';
 import { HomeRuleSkipped, HomeRuleWorkshop, HomeRunDeliveries, homeWorkshopHere } from './HomeWorkshop';
 import { HomeRuleOperationsCard, HomeSwitchReviewSheet } from './operationReview';
@@ -366,6 +369,9 @@ function RulePage({
   const program = detail.body.kind === 'program';
   const lock = homeRuleLockView(detail, o);
   const checkLine = homeRuleCheckLine(detail, { ...o, holding });
+  // Too many commands at once (2.37): its card comes first, and the switch can't go on meanwhile.
+  const burst = homeRuleBurstView(detail, { ...o, may });
+  const held = burst && !homeRuleBurstAllows(detail, true) ? burst.blocked : null;
 
   return (
     <>
@@ -390,7 +396,10 @@ function RulePage({
                 label={rowView.switchLabel}
                 on={detail.on}
                 pending={pending}
-                onPress={(on) => void switching.set(detail.rule, on)}
+                held={held}
+                onPress={(on) => {
+                  if (homeRuleBurstAllows(detail, on)) void switching.set(detail.rule, on);
+                }}
               />
             </View>
           ) : (
@@ -439,6 +448,14 @@ function RulePage({
         ) : null}
         {rowView.note ? <HomeRuleNote text={rowView.note} /> : null}
       </View>
+      {burst ? (
+        <HomeRuleBurstCard
+          view={burst}
+          name={detail.name}
+          locale={o.locale}
+          onEdit={may && !program && !lock ? onChange : null}
+        />
+      ) : null}
       {pauseCard}
       <HomeCard>
         <View style={{ paddingTop: 18, paddingHorizontal: 22, paddingBottom: 20 }}>

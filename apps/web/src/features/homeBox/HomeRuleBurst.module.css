@@ -1,0 +1,84 @@
+/*
+ * A rule's burst (Home API 2.37): its note under the rule's row, its card on the rule's page and its switch held back
+ * from going on. The note and the card take their colours and frame from the rule's own (HomeRules, HomeSection);
+ * these only lay out what the burst adds. Text sizes are in rem, so they grow with the reader's text size.
+ */
+
+/* Two classes, so the rem sizes hold over the row note's own (the stylesheets may load in either order). */
+.note .text {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  font-size: 0.8125rem;
+  line-height: 1.45;
+}
+
+.note .title {
+  color: var(--ink);
+  font-size: 0.8125rem;
+  font-weight: 700;
+}
+
+.note .fix {
+  margin-top: 6px;
+}
+
+/* The switch of a rule that can't go on: still focusable and described, so the keyboard and a screen reader find why. */
+.blocked {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.card .body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 0 20px 18px;
+  color: var(--ink2);
+  font-size: 0.875rem;
+  line-height: 1.5;
+}
+
+.card .body p {
+  margin: 0;
+}
+
+.steps {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding-left: 20px;
+}
+
+.card .quiet {
+  color: var(--mut);
+  font-size: 0.8125rem;
+}
+
+.acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 2px;
+}
+
+.card .part {
+  overflow-wrap: anywhere;
+}
+
+/* The page's card: its frame is HomeSection's; this names it for the rules above. */
+.card {
+  min-width: 0;
+}

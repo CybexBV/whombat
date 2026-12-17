@@ -12,6 +12,8 @@ import {
   type HomeRunMark,
   type HomeSceneLineView,
   type HomeViewOptions,
+  homeRuleBurstAllows,
+  homeRuleBurstView,
   homeRuleEditable,
   homeRuleEditorWords,
   homeRuleHaLine,
@@ -50,6 +52,7 @@ import {
 import { Touchable } from '../../ui/Touchable';
 import { hitSlopFor } from '../../ui/touchTarget';
 import { WaitMark, warnWash } from './controls';
+import { HomeRuleBurstNote } from './HomeRuleBurst';
 import { HomeCard, HomeCardHead } from './parts';
 import type { RuleRow } from './rulesTypes';
 
@@ -61,30 +64,36 @@ const KNOB = 24;
 
 /**
  * An automation's switch, named after it, 48 × 30 in the app's green. It acts at once; while the Home box switches Home
- * Assistant's version the track is only outlined and the knob hollow on the asked side, and it says it is busy.
+ * Assistant's version the track is only outlined and the knob hollow on the asked side, and it says it is busy. One
+ * that can't go on (`held`: why, its burst) stays off, dimmed and read as unavailable with why; it still goes off.
  */
 export function HomeRuleSwitch({
   label,
   on,
   pending,
   onPress,
+  held = null,
 }: {
   label: string;
   on: boolean;
   /** Which way it was asked to go while the Home box hasn't answered; null otherwise. */
   pending: 'on' | 'off' | null;
   onPress: (on: boolean) => void;
+  /** Why it can't go on; null when it may. Never keeps it from going off. */
+  held?: string | null;
 }) {
   const theme = useTheme();
   const waiting = pending !== null;
   const side = waiting ? pending === 'on' : on;
   const accent = theme.colors.ok;
+  const blocked = !on && !waiting && held !== null;
   return (
     <Touchable
       accessibilityRole="switch"
       accessibilityLabel={label}
-      accessibilityState={{ checked: side, busy: waiting }}
-      disabled={waiting}
+      accessibilityState={{ checked: side, busy: waiting, disabled: blocked }}
+      {...(blocked && held ? { accessibilityHint: held } : {})}
+      disabled={waiting || blocked}
       feedback="none"
       ringRadius={SWITCH_H / 2}
       hitSlop={hitSlopFor(SWITCH_H)}
@@ -97,6 +106,7 @@ export function HomeRuleSwitch({
         borderWidth: waiting ? 1.5 : 0,
         borderColor: accent,
         flex: 0,
+        opacity: blocked ? 0.5 : 1,
       }}
     >
       <View
@@ -372,6 +382,9 @@ export function HomeRuleRow({
   const word = homeRulesWords(o.locale).tab;
   const lock = homeRuleLockView(row, o);
   const change = onChange && row.kind === 'steps' && homeRuleEditable(row);
+  // Too many commands at once (2.37): the note says what to do, and the switch can't go on meanwhile.
+  const burst = homeRuleBurstView(row, { ...o, may });
+  const held = burst && !homeRuleBurstAllows(row, true) ? burst.blocked : null;
   return (
     <View
       style={{
@@ -439,7 +452,10 @@ export function HomeRuleRow({
               label={view.switchLabel}
               on={view.on}
               pending={pending}
-              onPress={(on) => void switching.set(row.rule, on)}
+              held={held}
+              onPress={(on) => {
+                if (homeRuleBurstAllows(row, on)) void switching.set(row.rule, on);
+              }}
             />
           ) : (
             <Text
@@ -457,6 +473,16 @@ export function HomeRuleRow({
       {view.note ? (
         <View style={{ marginTop: 9 }}>
           <HomeRuleNote text={view.note} />
+        </View>
+      ) : null}
+      {burst ? (
+        <View style={{ marginTop: 9 }}>
+          <HomeRuleBurstNote
+            view={burst}
+            name={row.name}
+            locale={o.locale}
+            onEdit={may && change ? (onChange ?? null) : null}
+          />
         </View>
       ) : null}
     </View>
