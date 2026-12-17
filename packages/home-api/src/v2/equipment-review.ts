@@ -150,7 +150,7 @@ export const EquipmentIdentity = z.strictObject({
 });
 export type EquipmentIdentity = z.infer<typeof EquipmentIdentity>;
 
-/** What the owner asks to pin, at the revision they saw. Writes: exactly those that stay allowed, possibly none. */
+/** What the owner asks to pin, at the revision they saw. Writes: exactly those that stay allowed, at least one. */
 const ReviewRequest = {
   device: EquipmentReviewDevice,
   revision: EquipmentRevision,
@@ -316,7 +316,8 @@ export function equipmentPreviewCheck(
   if (!choice.models.includes(input.identity.model)) return { do: 'refuse', why: 'unsupported_model' };
   for (const field of choice.identity)
     if (input.identity[field] === null) return { do: 'refuse', why: 'identity_required' };
-  if (input.writes.some((w) => !choice.writes.includes(w))) return { do: 'refuse', why: 'write_not_offered' };
+  if (!input.writes.length || input.writes.some((w) => !choice.writes.includes(w)))
+    return { do: 'refuse', why: 'write_not_offered' };
   return { do: 'preview', choice };
 }
 

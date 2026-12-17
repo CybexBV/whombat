@@ -45,8 +45,8 @@ is ever entered.
 ## Preview and confirm
 
 `preview` names the device, the revision seen, the profile, the identity (`model`, `serial` and `firmware`, each given;
-null says the device has none to read) and exactly the writes that stay allowed, possibly none (then only the safe stop
-works). Nothing is defaulted. The Home box checks, in order (`equipmentPreviewCheck`): `stale`, `unknown_device`,
+null says the device has none to read) and exactly the writes that stay allowed, at least one.
+To keep ordinary writes off, leave the device without a pin. Nothing is defaulted. The Home box checks, in order (`equipmentPreviewCheck`): `stale`, `unknown_device`,
 `not_missing`, `unknown_profile`, `unsupported_model` (compared exactly), `identity_required`, `write_not_offered`;
 then against the built-in profile and the box: `firmware_unsupported`, and `source_mismatch` when the device record and
 the box's sources disagree or a write goes elsewhere than the profile says.

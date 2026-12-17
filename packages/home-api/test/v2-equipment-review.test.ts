@@ -351,7 +351,7 @@ describe('equipment.review: a missing pin, never a present one', () => {
     expect(ask({ writes: ['charging', 'mode'] })).toEqual({ do: 'refuse', why: 'write_not_offered' });
     // Fewer writes, or none (only the safe stop), are the owner's to choose.
     expect(ask({ writes: ['current'] }).do).toBe('preview');
-    expect(ask({ writes: [] }).do).toBe('preview');
+    expect(ask({ writes: [] })).toEqual({ do: 'refuse', why: 'write_not_offered' });
   });
 
   const pending = (
