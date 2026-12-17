@@ -573,6 +573,16 @@ test('at twice the text size a narrow phone shows the scenes card buttons and th
   await page.locator('[data-home-scene-media-step]').first().waitFor();
   await settle(page);
   await expectWholeChoices(page, '[data-home-scene-editor]', 'Dutch editor at 320, twice the text size');
+  const clipped = await page
+    .locator('[data-home-scene-media-step] b')
+    .evaluateAll((titles) =>
+      titles.filter((title) => title.scrollWidth > title.clientWidth + 1).map((title) => title.textContent),
+    );
+  expect(clipped, 'step titles stay clear of Move and Remove').toEqual([]);
+  const title = page.locator('[data-home-scene-media-step] b').first();
+  await title.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+  await settle(page);
+  await shot(page, 'editor-step-large-320-nl');
   expectClean(await inspect(page, '[data-home-scene-editor]'), 'Dutch editor at 320, twice the text size');
   await page
     .locator('[data-home-scene-media-action]')

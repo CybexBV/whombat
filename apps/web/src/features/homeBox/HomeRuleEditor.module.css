@@ -447,6 +447,17 @@
     grid-row: 1;
     grid-column: 2;
   }
+
+  /* A scene has three action buttons beside each player step. Let them move to a new line
+     before they cover the title or squeeze a device name into a few letters. */
+  .dialog .partHead {
+    display: flex;
+    overflow-wrap: anywhere;
+  }
+
+  .dialog .partHead > .fields {
+    flex-basis: 6rem;
+  }
 }
 
 /* A phone message's fields: who gets it, its title and words, urgent. */
