@@ -5,6 +5,10 @@ them once they have been tried on Beta.
 
 ## 17 December 2026
 
+- Manage your Link Gateway Pixel from Whombat. Check permissions, network and restart history, track
+  battery wear and free storage, and let Whombat start Gateway if it stops. In a trusted browser you can control the screen,
+  transfer files, repair or update signed apps and save or restore your settings.
+- The filters on the move progress screen are easier to tap on your phone.
 - Link Gateway’s USB check can read the Pixel’s status even when Android repeats a reply after the version check.
 - Pair Link Gateway without typing a code. Tap Pair over USB on your Pixel, then connect it in Whombat
   within two minutes. This needs Link Gateway 0.21.0 or later.

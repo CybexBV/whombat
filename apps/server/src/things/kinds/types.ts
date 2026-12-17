@@ -8,6 +8,7 @@
  */
 import type {
   CatalogEntry,
+  PixelManagement,
   ThingLine,
   ThingPageAction,
   ThingPageBar,
@@ -50,6 +51,7 @@ export interface KindCtx {
 }
 
 export interface KindView {
+  pixel?: PixelManagement;
   /** In place of the generic figures (Status, Response time, Last used, Problems); after the machine's. */
   kpis?: ThingPageKpi[];
   /**

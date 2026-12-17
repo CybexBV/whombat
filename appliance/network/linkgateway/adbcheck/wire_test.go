@@ -129,7 +129,16 @@ func TestPixelRepeatsCloseBeforeNextOpenReply(t *testing.T) {
 	for _, next := range []struct {
 		cmd    command
 		output string
-	}{{serviceInfo, active}, {callInfo, dual}} {
+	}{
+		{serviceInfo, active},
+		{callInfo, dual},
+		{diagGatewayCmd, ""},
+		{diagBootCmd, ""},
+		{diagResourcesCmd, ""},
+		{diagNetConnCmd, ""},
+		{diagRadioUSBCmd, ""},
+		{diagHardwareCmd, ""},
+	} {
 		p.expectOpen(next.cmd)
 		for range p.id {
 			p.send("CLSE", p.id+9, p.id-1, "")
@@ -137,7 +146,24 @@ func TestPixelRepeatsCloseBeforeNextOpenReply(t *testing.T) {
 		p.send("OKAY", p.id+10, p.id, "")
 		p.output(next.output)
 	}
-	p.finish(Result{"ready", "0.19.0", new(true), new(true), ""})
+	p.finish(Result{
+		State:   "ready",
+		Version: "0.19.0",
+		Running: new(true),
+		Idle:    new(true),
+		Diagnostics: &Diagnostics{
+			Complete: true,
+			Gateway: &GatewayDiag{
+				Installed: new(true),
+				Services:  &ServicesDiag{RecoveryRunning: new(true)},
+			},
+			Recovery: &RecoveryDiag{
+				Status:            "healthy",
+				CanStart:          false,
+				RecommendedAction: "none",
+			},
+		},
+	})
 }
 
 func TestRejectInvalidCloseBeforeOpenReply(t *testing.T) {

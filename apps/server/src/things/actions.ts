@@ -31,6 +31,7 @@ import type { CatalogConnectionRow } from '../connections/types';
 import { EVERYDAY_CHANGE_PREFIX } from '../home/changes';
 import { type DirectUndoer, recordChange } from '../home/registry';
 import { ApiError, badRequest, conflict, forbidden } from '../lib/errors';
+import { AndroidPoints } from '../link-gateway/history';
 import { actingAgentId } from '../managed/acting-assistant';
 import { loadPrincipalRow } from '../read/principals';
 import type { Services } from '../services';
@@ -42,6 +43,7 @@ import type { KindAction, KindActionInput, KindActionWords } from './kinds/regis
 import { SETTING_ACTION, SETTING_UNDO_MS } from './kinds/settings';
 import { findThing } from './page';
 import { displayName } from './part-of';
+import { recordPoints } from './points';
 
 /** What a button sends (contracts CT-1006). */
 export interface ThingActionInput extends KindActionInput {
@@ -88,6 +90,7 @@ export const recordThingAction = defineCommand({
     title: z.string().min(1).max(200),
     name: z.string().min(1).max(120),
     everyday: z.boolean().optional(),
+    androidPoints: AndroidPoints.optional(),
     /** The change's kind after `thing.` when not the action's (`setting.remote_quality`). */
     changeKind: z
       .string()
@@ -100,8 +103,10 @@ export const recordThingAction = defineCommand({
     /** The change this one puts back. */
     undoes: z.string().min(1).max(64).optional(),
   }),
-  async apply(_tx, ctx, input) {
+  async apply(tx, ctx, input) {
     if (ctx.actor.kind !== 'person') throw forbidden('Only you can use a page’s actions.');
+    if (input.action === 'adb_check' && input.androidPoints)
+      await recordPoints(tx, input.connectionId, ctx.now, input.androidPoints);
     const everyday = input.everyday === true;
     await ctx.emit({
       type: 'thing.action',
@@ -182,6 +187,11 @@ async function executeThingAction(
   // Where it goes and as whom: the connection as it was checked here, or where a yes the assistant asked for was bound
   // to (the settings change that runs it binds that first). Every request the action signs is signed only there.
   const checked = callTarget(row);
+  if (
+    input.pixelPairing !== undefined &&
+    (row.catalogId !== 'link_gateway' || input.pixelPairing !== checked)
+  )
+    throw conflict(changedJustNowText(row.label));
   const bound = boundTarget(row.id);
   const changedText = () =>
     destination !== undefined ? changedSinceChangeText(row.label) : changedJustNowText(row.label);
@@ -203,6 +213,7 @@ async function executeThingAction(
           ...(!undoes && actingAgentId() === null ? { pressedBy: viewer } : {}),
         },
         {
+          ...(input.pixelPairing !== undefined ? { pixelPairing: input.pixelPairing } : {}),
           ...(input.target !== undefined ? { target: input.target } : {}),
           ...(input.value !== undefined ? { value: input.value } : {}),
           ...(undoes && input.expect !== undefined ? { expect: input.expect } : {}),
@@ -230,6 +241,7 @@ async function executeThingAction(
       action: input.action,
       title: done.title.slice(0, 200),
       name: displayName(row).slice(0, 120),
+      ...(done.androidPoints ? { androidPoints: done.androidPoints } : {}),
       ...(done.everyday ? { everyday: true } : {}),
       ...(done.changeKind ? { changeKind: done.changeKind } : {}),
       ...(done.detail ? { detail: done.detail.slice(0, 200) } : {}),
@@ -251,6 +263,7 @@ async function executeThingAction(
     { burrowId: viewer.burrowId, actorId: viewer.principal.id },
   );
   const changeId = result.status === 'ok' ? result.result.changeId : undefined;
+  if (changeId && !uncertain) done.onRecorded?.();
   return {
     outcome: {
       message: done.message.slice(0, 200),

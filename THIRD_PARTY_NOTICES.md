@@ -12,6 +12,7 @@ licences below, and uses some that is not open source (“Not open source”).
 
 | What | Where | Licence |
 |---|---|---|
+| Genymobile [scrcpy-server v3.3.4](https://github.com/Genymobile/scrcpy/releases/tag/v3.3.4), unmodified. SHA-256 `8588238c9a5a00aa542906b6ec7e6d5541d9ffb9b5d0f6e1bc0e365e2303079e`. The owner’s browser verifies it before sending it to the Pixel. | `apps/web/src/features/things/pixel/vendor/scrcpy/` | Apache-2.0, Genymobile, Inc. (see LICENSE in that directory) |
 | One release of this repository’s own contracts, as the archives `pnpm contracts:release` writes (its `RELEASE.json` names the release and its commit): the appliance’s test harness installs them | `appliance/harness/vendor/whombat-contracts/` | AGPL-3.0-only (ours) |
 | A copy of this repository’s `packages/avatars`, `packages/brand` and `packages/tokens` and of the web app’s fonts; its `PIN` names the app’s version and each copied folder’s git object id: the appliance’s console page is built from them | `appliance/console/ui/vendor/whombat-app/` | AGPL-3.0-only (ours); the fonts and the marks as described under Fonts and Service and system marks below, and in the copy’s own `THIRD_PARTY_NOTICES.md` |
 | A copy of some files of this repository’s contracts (`packages/core`, `packages/protocol`); its `PIN` names the contracts’ version and each copied file’s git object id: the console page reads the desk’s wire types from them | `appliance/console/ui/vendor/whombat-contracts/` | AGPL-3.0-only (ours) |
@@ -448,7 +449,7 @@ Every licence below allows distributing Whombat under AGPL-3.0-only (`pnpm notic
 
 | Licence | Packages | Next to the AGPL |
 |---|---|---|
-| MIT | 763 | permissive |
+| MIT | 771 | permissive |
 | ISC | 64 | permissive |
 | Apache-2.0 | 26 | compatible with GPL-3.0 and the AGPL; attribution and NOTICE files required |
 | BSD-3-Clause | 25 | permissive |
@@ -761,6 +762,14 @@ Corrected from the package's own files:
 | @xmldom/xmldom | 0.8.15, 0.9.12 | MIT | <https://github.com/xmldom/xmldom> |
 | @xterm/addon-fit | 0.11.0 | MIT | <https://github.com/xtermjs/xterm.js/tree/master#readme> |
 | @xterm/xterm | 6.0.0 | MIT | <https://github.com/xtermjs/xterm.js#readme> |
+| @yume-chan/adb | 2.6.4 | MIT | <https://github.com/yume-chan/ya-webadb/tree/main/libraries/adb#readme> |
+| @yume-chan/adb-scrcpy | 2.3.2 | MIT | <https://github.com/yume-chan/ya-webadb/tree/main/packages/adb-scrcpy#readme> |
+| @yume-chan/async | 4.2.2 | MIT | <https://github.com/yume-chan/async#readme> |
+| @yume-chan/event | 2.0.0 | MIT | <https://github.com/yume-chan/ya-webadb/tree/main/libraries/event#readme> |
+| @yume-chan/no-data-view | 2.0.0 | MIT | <https://github.com/yume-chan/ya-webadb/tree/main/packages/no-data-view#readme> |
+| @yume-chan/scrcpy | 2.3.0 | MIT | <https://github.com/yume-chan/ya-webadb/tree/main/packages/scrcpy#readme> |
+| @yume-chan/stream-extra | 2.6.1 | MIT | <https://github.com/yume-chan/ya-webadb/tree/main/packages/stream-extra#readme> |
+| @yume-chan/struct | 2.3.2 | MIT | <https://github.com/yume-chan/ya-webadb/tree/main/packages/struct#readme> |
 | @zone-eu/mailsplit | 5.4.26 | (MIT OR EUPL-1.1+) | <https://github.com/zone-eu/mailsplit#readme> |
 | abort-controller | 3.0.0 | MIT | <https://github.com/mysticatea/abort-controller#readme> |
 | abort-error | 1.0.2 | Apache-2.0 OR MIT | <https://github.com/achingbrain/abort-error#readme> |

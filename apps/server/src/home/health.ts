@@ -364,6 +364,7 @@ export async function checkConnectionHealth(
     up = outcome.unseen ? undefined : outcome.ok || outcome.refused ? 1 : 0;
     // A check Whombat couldn't run says nothing of how it answers: no response time either.
     if (outcome.unseen) points = {};
+    else if (outcome.linkGatewayPoints) Object.assign(points, outcome.linkGatewayPoints);
     if (outcome.uptime !== undefined) {
       up = uptimePoint(outcome.uptime);
       const seen = uptimeSeen(outcome.uptime, row, now, await zone());

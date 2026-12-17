@@ -17,6 +17,8 @@ export interface ConnectionViewer {
   accountId: string;
   burrowId: string;
   principal: PrincipalRow;
+  /** Only for a direct action which will attach a stream on this same connection. */
+  sessionId?: string;
 }
 
 /** The burrow's connections (CX-25), by label. */
