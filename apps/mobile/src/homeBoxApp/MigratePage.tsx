@@ -298,6 +298,10 @@ function Migrate({
   // Sort it out opens from Bring in's Continue, Rooms' Back, its notice or a link; the Home box's own step stays Rooms
   // and devices meanwhile, so leaving it there changes nothing.
   if (sort && sortOpen && screen !== 'home_assistant') {
+    const closeSort = () => {
+      setSortParts(null);
+      onSort(false);
+    };
     // Past Rooms and devices (Shadow's line, or a link), Back and Next go back to where the move stands, unchanged.
     const after =
       moveIn && showTakeOver
@@ -314,13 +318,13 @@ function Migrate({
         {...(sortParts && { parts: sortParts })}
         onBack={() =>
           screen === 'bring_in' || after
-            ? onSort(false)
-            : set.mutate({ do: 'step', step: 'bring_in' }, { onSuccess: () => onSort(false), onError: fail })
+            ? closeSort()
+            : set.mutate({ do: 'step', step: 'bring_in' }, { onSuccess: closeSort, onError: fail })
         }
         onNext={() =>
           screen === 'bring_in'
-            ? set.mutate({ do: 'step', step: 'rooms' }, { onSuccess: () => onSort(false), onError: fail })
-            : onSort(false)
+            ? set.mutate({ do: 'step', step: 'rooms' }, { onSuccess: closeSort, onError: fail })
+            : closeSort()
         }
       />
     );

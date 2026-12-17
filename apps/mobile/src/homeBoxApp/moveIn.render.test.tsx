@@ -480,6 +480,19 @@ describe('The familiar move-in, from the start screens', () => {
         .filter((n) => n.props.accessibilityRole === 'checkbox' && n.props.accessibilityState?.checked)
         .map((n) => String(n.props.testID));
       expect(ticked).toEqual(['home-move-ai-part-dashboards']);
+      await press(screen, W.ai.skip);
+      await until(screen, () => hasId(screen, 'home-migrate-step-rooms'));
+      await press(screen, (l) => l.includes(W.steps.sort));
+      await until(screen, () => hasId(screen, 'home-move-ai-part-answers'));
+      const reopened = screen
+        .all('Pressable')
+        .filter((n) => n.props.accessibilityRole === 'checkbox' && n.props.accessibilityState?.checked)
+        .map((n) => String(n.props.testID));
+      expect(reopened).toEqual([
+        'home-move-ai-part-answers',
+        'home-move-ai-part-dashboards',
+        'home-move-ai-part-automations',
+      ]);
     } finally {
       await screen.unmount();
     }
