@@ -5,7 +5,8 @@
  * (`automations/switch-over`), Bring in, Set up Compare, People, its settings and the owner's handover rehearsal
  * under them (`settings/handover`), optional help under Routines (`routines/help`, the saved routine at
  * `routines/help/routine`, a new one at `routines/help/new`), the move from Home Assistant
- * (`migrate`), the wall screen (`wall`) and the dashboards (`dashboards`, `dashboards/bring-in`, `dashboards/<id>` and
+ * (`migrate`), the owner's channels and local MQTT and ESPHome devices (`channels`, from Home API 2.25), the wall
+ * screen (`wall`) and the dashboards (`dashboards`, `dashboards/bring-in`, `dashboards/<id>` and
  * its editor at `dashboards/<id>/edit`, from Home API 2.14). They sit beside the Whombat's pages, not in
  * them: a Home box has a frame and a menu of its own, and anyone on it may open it, whatever their role on the Whombat
  * that carries the session. The Home pages are Whombat Home's own screens, reading the Home box through its session.
@@ -16,6 +17,7 @@ import {
   HomeAssistanceScreen,
   HomeBoxSettingsScreen,
   HomeBoxShellScreen,
+  HomeChannelSetupScreen,
   HomeDashboardsScreen,
   HomeHandoverScreen,
   HomeJoinScreen,
@@ -219,6 +221,16 @@ export function homeBoxRoutes<P extends AnyRoute>(parent: () => P) {
     }),
   });
 
+  // The owner's channels and local MQTT and ESPHome devices (2.25): `push` opens the second view.
+  const channels = createRoute({
+    getParentRoute: () => shell,
+    path: 'channels',
+    validateSearch: (search: Record<string, unknown>): { push?: true } => (search.push ? { push: true } : {}),
+    component: withScreens([HomeChannelSetupScreen], function HomeBoxChannelsRoute() {
+      return <HomeChannelSetupScreen />;
+    }),
+  });
+
   const compareSetup = createRoute({
     getParentRoute: () => shell,
     path: 'compare/setup',
@@ -345,6 +357,7 @@ export function homeBoxRoutes<P extends AnyRoute>(parent: () => P) {
     wall,
     bringIn,
     discover,
+    channels,
     compareSetup,
     dashboards,
     dashboardsBringIn,

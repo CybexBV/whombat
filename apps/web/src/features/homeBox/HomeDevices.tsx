@@ -21,6 +21,8 @@ import { homeBoxQueryKey, useHomeDevice, useHomeHistory } from '@whombat/client/
 import {
   everydayDeviceHeader,
   type HistoryRange,
+  homeChannelSetupOffered,
+  homeChannelsWords,
   homeDiscoverySpoken,
   homeDiscoveryWords,
   homePowers,
@@ -95,6 +97,10 @@ export function DevicesTab({
     here.state.phase === 'open' &&
     homeDiscoverySpoken(here.state.api);
   const dw = homeDiscoveryWords(o.locale);
+  // The owner's channels and local MQTT and ESPHome devices (2.25): the way in even while the session is down, where
+  // the page says what it last read and that choosing waits for home.
+  const canSetUp = here !== null && homeChannelSetupOffered(here.version, here.role);
+  const cw = homeChannelsWords(o.locale);
   const [typed, setTyped] = useState(search.find ?? '');
   const prevFindRef = useRef(search.find ?? '');
   const searchRef = useRef(search);
@@ -180,6 +186,12 @@ export function DevicesTab({
           <Link to={`${base}/discover` as never} className={styles.filter} data-home-devices-discover="">
             <Icon icon={Radar} size={14} />
             {dw.addDevices}
+          </Link>
+        ) : null}
+        {canSetUp ? (
+          <Link to={`${base}/channels` as never} className={styles.filter} data-home-devices-channels="">
+            <Icon icon={Cable} size={14} />
+            {cw.entry.open}
           </Link>
         ) : null}
         <label className={styles.searchbox}>

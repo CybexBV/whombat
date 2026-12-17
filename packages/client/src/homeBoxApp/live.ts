@@ -59,6 +59,12 @@ const NOTIFY_CALLS = ['notify.devices', 'notify.settings'] as const;
 /** The connectors built on the Home box and one connector's versions (2.21). */
 const CONNECTOR_CALLS = ['connectors', 'connectors.repair'] as const;
 
+/** The owner's channel review and local push setup (2.25): which parts each is read again on. */
+const SETUP_CALLS = {
+  'devices.channels': ['devices', 'rules'],
+  'push.setup': ['devices', 'discovery', 'connectors'],
+} as const;
+
 function readAgain(qc: QueryClient, call: string): void {
   void qc.invalidateQueries({ queryKey: [QUERY_ROOT, 'homeBox', { call }] });
 }
@@ -131,6 +137,8 @@ export function applyHomeLiveMessage(qc: QueryClient, message: HomeLiveMessage):
         )
       )
         readAgain(qc, 'migration.status');
+      for (const [call, parts] of Object.entries(SETUP_CALLS))
+        if (message.what.some((part) => (parts as readonly string[]).includes(part))) readAgain(qc, call);
       for (const part of message.what) {
         if (part === 'settings') {
           readAgain(qc, 'place');

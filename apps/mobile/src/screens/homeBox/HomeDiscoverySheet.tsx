@@ -15,6 +15,7 @@ import {
   discoveryNeedText,
   groupDiscoveredForTeaching,
   homeBrandLabel,
+  homeChannelsWords,
   homeDeviceSetupSpoken,
   homeDeviceSetupWords,
   homeDiscoveryWords,
@@ -60,15 +61,19 @@ export function HomeDiscoverySheet({
   here,
   o,
   onBringIn,
+  onPush,
 }: {
   visible: boolean;
   onClose: () => void;
   here: HomeBoxHere;
   o: HomeViewOptions;
   onBringIn?: () => void;
+  /** The owner's MQTT and encrypted ESPHome setup, on a Home box that speaks it. */
+  onPush?: () => void;
 }) {
   const theme = useTheme();
   const dw = homeDiscoveryWords(o.locale);
+  const pushEntry = homeChannelsWords(o.locale).entry;
   const [showIgnored, setShowIgnored] = useState(false);
   const query = useHomeDiscovery(here.app, showIgnored, visible);
   const teaching = useHomeTeaching(here.app, here.state, o.locale, visible);
@@ -218,6 +223,27 @@ export function HomeDiscoverySheet({
                   <Text size={13.5} lh={1.45} color={theme.colors.warnText}>
                     {homeBoxErrorText(loadError, { locale: o.locale })}
                   </Text>
+                </View>
+              </HomeCard>
+            ) : null}
+
+            {onPush ? (
+              <HomeCard>
+                <View style={{ padding: 16, gap: 10 }} testID="home-discovery-push">
+                  <Text size={15.5} weight={600}>
+                    {pushEntry.push}
+                  </Text>
+                  <Text size={13.5} lh={1.45} color={theme.colors.mut}>
+                    {pushEntry.pushLine}
+                  </Text>
+                  <HomeSmallButton
+                    label={pushEntry.pushOpen}
+                    accessibilityLabel={`${pushEntry.pushOpen}: ${pushEntry.push}`}
+                    onPress={() => {
+                      onClose();
+                      onPush();
+                    }}
+                  />
                 </View>
               </HomeCard>
             ) : null}

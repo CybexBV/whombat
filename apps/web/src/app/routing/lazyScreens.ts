@@ -204,6 +204,11 @@ export const HomeMigrateScreen = lazyRouteComponent(
   () => import('../../features/homeBoxApp/HomeMigratePage'),
   'HomeMigratePage',
 );
+/** A Home box's channels and local MQTT and ESPHome devices, for its owner (Home API 2.25). */
+export const HomeChannelSetupScreen = lazyRouteComponent(
+  () => import('../../features/homeBoxApp/HomeChannelSetupPage'),
+  'HomeChannelSetupPage',
+);
 /** A Home box's dashboards: Manage, Bring in, one dashboard and its editor (Home API 2.14). */
 export const HomeDashboardsScreen = lazyRouteComponent(
   () => import('../../features/homeDashboards/HomeDashboardsScreen'),

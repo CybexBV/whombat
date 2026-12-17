@@ -855,6 +855,13 @@ export function RootNavigator({ persistScope = null }: { persistScope?: string |
                 .HomeBoxMigrateScreen
             }
           />
+          <Stack.Screen
+            name="HomeBoxChannels"
+            getComponent={() =>
+              (require('../homeBoxApp/screens') as typeof import('../homeBoxApp/screens'))
+                .HomeBoxChannelsScreen
+            }
+          />
           {/* A Home box's dashboards (Home API 2.14): Manage, one dashboard, its editor and Bring in. */}
           <Stack.Screen
             name="HomeBoxDashboards"

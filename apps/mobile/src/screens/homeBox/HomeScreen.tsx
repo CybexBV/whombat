@@ -19,6 +19,7 @@ import {
   type HomeOverview,
   type HouseholdLink,
   homeBoxAppWords,
+  homeChannelSetupOffered,
   homeDashboardWords,
   homeDiscoverySpoken,
   homeHouseholdWords,
@@ -120,6 +121,13 @@ export function HomeScreen({ navigation, route }: Props) {
   const [discoverOpen, setDiscoverOpen] = useState(false);
   const canDiscover =
     inBox?.powers.setUp && inBox.state.phase === 'open' && homeDiscoverySpoken(inBox.state.api);
+  // The owner of a Home box at 2.25: channel review and their own MQTT and ESPHome devices.
+  const setUp = (push: boolean) =>
+    inBox &&
+    homeChannelSetupOffered(inBox.state.phase === 'open' ? inBox.state.api : inBox.version, inBox.role)
+      ? () =>
+          navigation.push('HomeBoxChannels', { box: inBox.box, back: w.tabs.devices, ...(push && { push }) })
+      : undefined;
   const overviewFloors = (overview.data?.floors ?? []).map((f) => ({ id: f.id, name: f.name }));
   const roomNames = useMemo(
     () => new Map((overview.data?.floors ?? []).flatMap((f) => f.rooms.map((r) => [r.id, r.name] as const))),
@@ -347,6 +355,7 @@ export function HomeScreen({ navigation, route }: Props) {
                 valuesInAll={overview.data?.values ?? null}
                 open={open}
                 onDiscover={canDiscover ? () => setDiscoverOpen(true) : undefined}
+                onSetup={setUp(false)}
                 o={o}
               />
             ) : tab === 'energy' ? (
@@ -389,6 +398,7 @@ export function HomeScreen({ navigation, route }: Props) {
               ? () => navigation.push('HomeBringIn', { back: w.section.backToRooms, ...boxParam })
               : undefined
           }
+          onPush={setUp(true)}
         />
       ) : null}
     </Screen>

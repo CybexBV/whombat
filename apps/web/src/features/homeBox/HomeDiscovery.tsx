@@ -19,6 +19,8 @@ import {
   discoveryNeedText,
   groupDiscoveredForTeaching,
   homeBrandLabel,
+  homeChannelSetupOffered,
+  homeChannelsWords,
   homeDeviceSetupSpoken,
   homeDeviceSetupWords,
   homeDiscoveryWords,
@@ -33,7 +35,7 @@ import {
   useHomeDiscoveryScan,
   useHomeTeaching,
 } from '@whombat/client/home-box-app/react';
-import { Check, ChevronDown, ChevronRight, Copy, Plus, Radar, RefreshCw } from 'lucide-react';
+import { Check, ChevronDown, ChevronRight, Copy, Plug, Plus, Radar, RefreshCw } from 'lucide-react';
 import { type FormEvent, type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '../../components/Button';
 import { cx } from '../../components/cx';
@@ -118,6 +120,9 @@ export function DiscoveryPage({
   const [showUnsupported, setShowUnsupported] = useState(false);
   const [flow, setFlow] = useState<Parameters<typeof AddDeviceCard>[0]['flow']>(null);
   const canAdd = here?.state.phase === 'open' && homeDeviceSetupSpoken(here.state.api);
+  // The owner's own MQTT and ESPHome devices (2.25) are added on their own page, previewed against each budget.
+  const pushEntry =
+    here && homeChannelSetupOffered(here.version, here.role) ? homeChannelsWords(o.locale).entry : null;
 
   const selectable = useMemo(
     () => grouped.supported.flatMap((g) => g.items.filter(discoveryBulkAddable)),
@@ -254,6 +259,23 @@ export function DiscoveryPage({
         {loadError ? (
           <section className={cx(ds.card, ds.cardPad)} role="alert">
             <p className={ds.feedbackWarn}>{homeBoxErrorText(loadError, { locale: o.locale })}</p>
+          </section>
+        ) : null}
+
+        {pushEntry ? (
+          <section className={ds.card} data-home-discovery-push="">
+            <div className={ds.banner}>
+              <span className={ds.brandTile} aria-hidden="true">
+                <Icon icon={Plug} size={18} />
+              </span>
+              <div className={ds.bannerText}>
+                <h2>{pushEntry.push}</h2>
+                <p>{pushEntry.pushLine}</p>
+              </div>
+              <Link to={`${base}/channels` as never} search={{ push: true } as never} className={hs.btn}>
+                {pushEntry.pushOpen}
+              </Link>
+            </div>
           </section>
         ) : null}
 

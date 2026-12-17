@@ -1,0 +1,447 @@
+/*
+ * Channels and local devices on the web (Home API 2.25), in the language of where each thing stands
+ * (HomeMoveIn.module.css) and the move's ledger: cards of rows, mono counts, green for what Home switches, warn-text for
+ * what waits for the owner, nothing red. A preview is a quiet inset in `sf2` under what it is about. Tokens only.
+ */
+
+.access {
+  display: grid;
+  flex: 1;
+  gap: 2px;
+  min-width: 0;
+}
+
+.again {
+  flex: none;
+  margin: -4px -4px -4px 0;
+}
+
+.tabs {
+  flex-wrap: wrap;
+  padding: 0 20px;
+  border-bottom: 1px solid var(--line);
+}
+
+.lead {
+  margin: 0;
+  padding: 14px 20px 12px;
+  color: var(--ink2);
+  font-size: 14px;
+  line-height: 1.55;
+}
+
+.small {
+  margin: 0;
+  color: var(--mut);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.counts {
+  margin: 0;
+  padding: 0 20px 16px;
+  color: var(--ink2);
+  font-size: 13.5px;
+  line-height: 1.5;
+}
+
+/* The writer states, or the endpoints' three: one row of counts. */
+.stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  min-width: 0;
+  margin: 0 20px 18px;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-button-large);
+}
+
+.stats3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+/* A count that is only read, not a filter. */
+.stat {
+  cursor: default;
+}
+
+.stat:hover {
+  background: none;
+}
+
+.warnCount {
+  color: var(--warn-text);
+}
+
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  margin: 0;
+  padding: 14px 20px 12px;
+  border: 0;
+}
+
+.list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.inset {
+  margin: 0 20px 12px;
+}
+
+.grow {
+  flex: 1;
+}
+
+.mut {
+  color: var(--mut);
+}
+
+/* Each family's budget: its name, the numbers, and a bar that only shows them. */
+.capacity {
+  display: grid;
+  gap: 12px;
+}
+
+.cap {
+  display: grid;
+  gap: 6px;
+}
+
+.capHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+  font-size: 14px;
+}
+
+.capHead b {
+  font-weight: 600;
+}
+
+.capHead span {
+  color: var(--mut);
+  font: 500 13px var(--font-mono);
+}
+
+.full i {
+  background: var(--warn);
+}
+
+/* A tie: what is claimed, by whom, and the owner's choices. */
+.tie {
+  display: grid;
+  gap: 10px;
+  padding: 14px 20px 16px;
+  border-top: 1px solid var(--line);
+}
+
+.tieHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 8px 12px;
+}
+
+.claimants {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-button-large);
+  list-style: none;
+}
+
+.claimant {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  min-height: 52px;
+  padding: 8px 14px;
+}
+
+.claimant + .claimant {
+  border-top: 1px solid var(--line);
+}
+
+.chosen {
+  background: var(--sel);
+}
+
+.acts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+/* The owner's preview: an inset under what it is about, with what changes and the two buttons. */
+.preview {
+  display: grid;
+  gap: 12px;
+  padding: 14px 16px 16px;
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-button-large);
+  background: var(--sf2);
+}
+
+.previewInCard {
+  margin: 14px 20px 4px;
+}
+
+.previewHead {
+  display: grid;
+  gap: 2px;
+}
+
+.previewHead h4 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.previewHead h4:focus {
+  outline: none;
+}
+
+.previewHead h4:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
+.changes {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 13.5px;
+  line-height: 1.45;
+}
+
+.change {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+}
+
+.change b {
+  font-weight: 600;
+}
+
+.arrow {
+  color: var(--mut);
+}
+
+.ok {
+  color: var(--ok-text);
+}
+
+.warn {
+  color: var(--warn-text);
+}
+
+.label {
+  margin: 0;
+  color: var(--mut);
+  font-size: 12.5px;
+  font-weight: 500;
+}
+
+/* A tick with its word, at least 32px tall to hit easily. */
+.check {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  color: var(--ink2);
+  font-size: 13.5px;
+  cursor: pointer;
+}
+
+.check input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--btn);
+}
+
+.check input:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
+.rowActs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 14px;
+  padding: 0 20px 12px 20px;
+}
+
+.unsupported {
+  margin: 0;
+  padding-left: 18px;
+}
+
+.foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 12px 20px 14px;
+  border-top: 1px solid var(--line);
+  color: var(--ink2);
+  font-size: 13.5px;
+}
+
+.foot > .grow {
+  min-width: 200px;
+}
+
+.keyPick {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.keyPick select {
+  max-width: 240px;
+}
+
+.part {
+  padding: 4px 0 0;
+}
+
+.part + .part {
+  border-top: 1px solid var(--line);
+}
+
+.part h4 {
+  margin: 0;
+  padding: 14px 20px 0;
+  font-size: 14.5px;
+  font-weight: 700;
+}
+
+@media (max-width: 719px) {
+  .stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .stats > :nth-child(odd) {
+    border-left: 0;
+  }
+
+  .stats > :nth-child(n + 3) {
+    border-top: 1px solid var(--line);
+  }
+
+  .stats3 > :last-child {
+    grid-column: 1 / -1;
+  }
+
+  /* On a phone the parts sit in a soft track, each a 44px target, as the ledger's do. */
+  .tabs[role="tablist"] {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 4px;
+    margin: 12px 16px 2px;
+    padding: 3px;
+    border-bottom: 0;
+    border-radius: var(--radius-button-large);
+    background: var(--sf2);
+  }
+
+  .tabs > .tab {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    min-width: 0;
+    min-height: 44px;
+    margin: 0;
+    padding: 4px 6px;
+    border: 0;
+    border-radius: var(--radius-button-small);
+    color: var(--ink2);
+    font-size: 13.5px;
+    line-height: 1.2;
+    text-align: center;
+    white-space: normal;
+  }
+
+  .tabs > .tab[aria-selected="true"] {
+    background: var(--sf);
+    color: var(--ink);
+    font-weight: 600;
+    box-shadow: var(--shadow-segment-lift);
+  }
+
+  .tabs > .tab > span {
+    margin-left: 0;
+  }
+
+  .accessNote {
+    flex-wrap: wrap;
+  }
+
+  .accessNote > .access {
+    flex-basis: calc(100% - 23px);
+  }
+
+  .accessNote > .again {
+    margin: 2px 0 -2px 23px;
+  }
+
+  .tie,
+  .lead,
+  .filters,
+  .foot,
+  .rowActs {
+    padding-right: 16px;
+    padding-left: 16px;
+  }
+
+  .stats,
+  .inset {
+    margin-right: 16px;
+    margin-left: 16px;
+  }
+
+  .previewInCard {
+    margin-right: 16px;
+    margin-left: 16px;
+  }
+
+  .foot > button {
+    flex: 1 1 100%;
+  }
+
+  .preview .acts > button {
+    flex: 1 1 100%;
+  }
+
+  .check {
+    min-height: 44px;
+  }
+
+  .keyPick,
+  .keyPick select {
+    width: 100%;
+    max-width: 100%;
+  }
+}

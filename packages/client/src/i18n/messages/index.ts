@@ -24,6 +24,7 @@ import { HOME_ASSISTANCE_WORDS } from './homeAssistance';
 import { HOME_BOX_WORDS } from './homeBox';
 import { HOME_BOX_APP_WORDS } from './homeBoxApp';
 import { HOME_RULES_WORDS } from './homeBoxRules';
+import { HOME_CHANNELS_WORDS } from './homeChannels';
 import { HOME_DASHBOARDS_WORDS } from './homeDashboards';
 import { HOME_DEVICE_SETUP_WORDS } from './homeDeviceSetup';
 import { HOME_DISCOVERY_WORDS } from './homeDiscovery';
@@ -37,6 +38,7 @@ import { HOME_MIGRATE_WORDS } from './homeMigrate';
 import { HOME_MODES_WORDS } from './homeModes';
 import { HOME_MOVE_IN_WORDS } from './homeMoveIn';
 import { HOME_NOTIFY_WORDS } from './homeNotify';
+import { HOME_PUSH_WORDS } from './homePushSetup';
 import { HOME_QUESTION_WORDS } from './homeQuestion';
 import { HOME_QUICK_WORDS } from './homeQuickAccess';
 import { HOME_RECOVERY_WORDS } from './homeRecovery';
@@ -110,6 +112,8 @@ const AREAS = [
   HOME_NOTIFY_WORDS,
   HOME_MOVE_IN_WORDS,
   HOME_LEDGER_WORDS,
+  HOME_CHANNELS_WORDS,
+  HOME_PUSH_WORDS,
   HOME_QUESTION_WORDS,
   HOME_RECOVERY_WORDS,
   HOME_DEVICE_SETUP_WORDS,

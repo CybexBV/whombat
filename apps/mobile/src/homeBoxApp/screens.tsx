@@ -1,7 +1,7 @@
 /**
  * A Home box's pages in the phone's navigator (docs/decisions/home.md): its Home page (today's Home screens, inside the
  * Home box's scope), a room, a device, an automation and the switch-over, Bring in and Set up Compare opened from there
- * (each with `homeBox`, so they stay that Home box's), its settings and People, the owner's Control handover, Optional
+ * (each with `homeBox`, so they stay that Home box's), its settings and People, its channels and local devices, the owner's Control handover, Optional
  * help for one light, the move from Home Assistant, and Add a Whombat Home. Each page holds the Home box's one session while it shows (`held.ts`).
  */
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
@@ -23,6 +23,7 @@ import { HomeSwitchOverScreen as SwitchOver } from '../screens/homeBox/HomeSwitc
 import { HouseholdAssistancePage } from '../screens/homeBox/HouseholdAssistance';
 import { HouseholdHandoverPage } from '../screens/homeBox/HouseholdHandover';
 import { HomeBoxAddPage } from './AddPage';
+import { ChannelSetupPage } from './ChannelSetupPage';
 import { HomeBoxMigratePage } from './MigratePage';
 import { HomeBoxPeoplePage } from './PeoplePage';
 import { HomeBoxSettingsPage } from './SettingsPage';
@@ -102,6 +103,20 @@ export function HomeBoxMigrateScreen({ route, navigation }: ScreenProps<'HomeBox
         onPicked={() => navigation.setParams({ pick: false })}
         onSort={(open) => navigation.setParams({ sort: open })}
         onShow={(next) => navigation.setParams({ show: next ?? undefined })}
+      />
+    </HomeBoxScope>
+  );
+}
+
+/** A Home box's channels and local devices (Home API 2.25), for its owner: channel review, or local devices with `push`. */
+export function HomeBoxChannelsScreen({ route, navigation }: ScreenProps<'HomeBoxChannels'>) {
+  const { box, push, back } = route.params;
+  return (
+    <HomeBoxScope box={box}>
+      <ChannelSetupPage
+        push={push === true}
+        {...(back !== undefined && { back })}
+        onPush={(next) => navigation.setParams({ push: next })}
       />
     </HomeBoxScope>
   );

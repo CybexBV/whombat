@@ -285,6 +285,15 @@ the combined installer with `--keep-guests`.
   on the home network or the Home box's own Link, with a list read in the last two minutes, so through a Whombat it
   only shows. An added task starts essential and not tested. Accepting a change starts its trials again. Nothing on
   that page switches an automation or a device. If Home didn't answer, Try again won't save it twice.
+- From Home 2.25 the owner opens **Channels and local devices** from Devices (or from Find devices for MQTT and
+  ESPHome). **Channels** shows what stands behind each value: its protocol, who switches it and how fresh it is. When
+  two devices claim the same output, such as one lamp found twice, the owner chooses which one switches it, or revokes
+  that choice; automations that depend on it wait until then, with a next step. **MQTT and ESPHome** adds devices from
+  the home's own broker or encrypted ESPHome nodes: each shows what Home can't use, and an addition only reads unless
+  the owner ticks Ask me. It also removes devices, changes or revokes a node's key by name, and revokes a broker
+  connection. Every change shows a preview with what it touches and the room it leaves; one over the limit can't be
+  confirmed. Only the owner sees this, on the home network or the Home box's own Link, never through a Whombat. Keys,
+  addresses and topics never show. If Home didn't answer, Try again won't save it twice.
 
 ## Asking a Whombat about Home
 

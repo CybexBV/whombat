@@ -563,6 +563,28 @@ cache and Try again sends it again unchanged, the same request at the same revis
 instead of adding a second task. A refusal lets it go and reads the ledger again. Live `changed: migration` reads it
 again too.
 
+From [Home API 2.25](../contracts/home-move-in.md#channels-and-local-push-setup-on-home-api-225) the owner gets
+**Channels and local devices** (web route `channels`, `HomeChannelSetupPage.tsx` with `HomeChannelReview.tsx` and
+`HomePushSetup.tsx`, `?push` for local devices; phone `HomeBoxChannels` on `homebox/:box/channels`,
+`ChannelSetupPage.tsx` with `PushSetupParts.tsx`). Devices opens it beside Find devices, and Find devices offers its MQTT
+and ESPHome part; both show only when `homeChannelSetupOffered` says the box speaks 2.25 and the person is its owner. The
+words and views are `@whombat/client` `homeBoxApp/deviceChannels.ts` and `homeBoxApp/pushSetup.ts` (words in
+`i18n/messages/homeChannels.ts` and `homePushSetup.ts`), the reads and changes `homeBoxApp/channelSetupReact.ts`.
+`useHomeSetup` asks a summary only of the owner connected on the home network or the box's own Link; an older box, an
+admin or member, and a linked Whombat's route are never asked, and each part says why. While the session is down the
+page keeps what it read and offers nothing to change. Lists are read a page at a time following `next` and start over
+when the revision moves under them. Channel review shows each value's protocol identity, writer and freshness, the ties
+between devices that claim the same output (choose one writer, or revoke the choice), and the automations held until
+the owner acts, each with its next step on a page that already exists. Local push setup shows each family's budget,
+what was found with the fields Home can't use, what was added and how to repair it, and the operator's broker
+connections, nodes and keys by name only, never a key, address or topic. Every change is a preview first
+(`writer.preview`, `preview`) that says what it touches and the capacity it leaves; only a preview that fits carries a
+confirmation token. `useHomeSetupChange` keeps the token in memory, never on the page or in a link, and sends it once
+with a fresh request. A lost answer keeps that confirmation in the box's query cache and Try again sends it unchanged, so
+the box answers `again`; a token that ran out reads the summary again and says the outcome is unknown. A preview lapses
+when it expires or the revision moves, and switching box drops it. Live `changed` with `devices` or `rules` reads
+channel review again, and with `devices`, `discovery` or `connectors` reads push setup again (`homeBoxApp/live.ts`).
+
 Once the move starts, Settings offers **Restart onboarding from scratch**. The shared `useHomeMoveRestart`
 hook resets the saved step during setup. In Shadow, during takeover or after completion it replays the
 wizard locally and returns to the current control state. When Home controls part of the home, Bring in

@@ -413,7 +413,8 @@ function Note({ children, warn = false, testID }: { children: string; warn?: boo
   );
 }
 
-function Pill({
+/** A choice in a row of pills: a filter, a part (`tab`) or one of a set (`radio`); channel setup's too. */
+export function Pill({
   label,
   chosen,
   onPress,
@@ -462,7 +463,7 @@ function Pill({
 }
 
 /** A tick with its words: 44 points tall, read as a checkbox. */
-function Tick({
+export function Tick({
   label,
   checked,
   onChange,

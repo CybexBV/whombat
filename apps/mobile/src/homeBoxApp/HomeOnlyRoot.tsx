@@ -40,6 +40,7 @@ import { HomeChatHost } from './questionHost';
 import {
   HomeBoxAddScreen,
   HomeBoxAssistanceScreen,
+  HomeBoxChannelsScreen,
   HomeBoxHandoverScreen,
   HomeBoxMigrateScreen,
   HomeBoxPeopleScreen,
@@ -148,6 +149,7 @@ export function HomeOnlyRoot({
                       <Stack.Screen name="HomeBoxAssistance" component={HomeBoxAssistanceScreen} />
                       <Stack.Screen name="Account" component={AccountScreen} />
                       <Stack.Screen name="HomeBoxMigrate" component={HomeBoxMigrateScreen} />
+                      <Stack.Screen name="HomeBoxChannels" component={HomeBoxChannelsScreen} />
                       <Stack.Screen name="HomeRoom" component={HomeRoomScreen} />
                       <Stack.Screen name="HomeDevice" component={HomeDeviceScreen} />
                       <Stack.Screen name="HomeRule" component={HomeRuleScreen} />
