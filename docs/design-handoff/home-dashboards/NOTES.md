@@ -1,22 +1,19 @@
-# Whombat Home · dashboards and the AI move · design mocks
+# Whombat Home · dashboards · design mocks
 
-`index.html` is the visual and copy reference for Home's dashboards (Home API 2.14, `dashboards`), the AI move from
-Home Assistant (`move.ai`) and the rule checks before a rule takes over (`rules.check`, `editable`, `check`, `group`).
-Decision HOM-287 in `docs/decisions/home.md` points here: Home's dashboards look like Whombat Home, not like a Home
-Assistant dashboard. The apps follow this mock: it wins on visuals, words and layout. It is one standalone file in the
-form of the other Home mocks (`../home-migrate/`, `../home-automations/`): Whombat's tokens inlined as light and dark
-variables, a mock bar (screen, theme, width 1440, 390 or the iPhone app, English or Dutch, the owner, an admin or a
-member looking) and notes under the frame. Open it in a browser; an address such as
+`index.html` is the visual and copy reference for Home's dashboards (Home API 2.14, `dashboards`). Decision HOM-287 in
+`docs/decisions/home.md` points here: Home's dashboards look like Whombat Home, not like a Home Assistant dashboard. The
+apps follow this mock: it wins on visuals, words and layout. It is one standalone file in the form of the other Home
+mocks (`../home-migrate/`, `../home-automations/`): Whombat's tokens inlined as light and dark variables, a mock bar
+(screen, theme, width 1440, 390 or the iPhone app, English or Dutch, the owner, an admin or a member looking) and notes
+under the frame. Open it in a browser; an address such as
 `index.html?screen=start&theme=dark&width=native&lang=nl&who=admin` opens one state directly (`&shot=1` hides the
 mock's own chrome, which is how the pictures were taken).
 
 The frame is the Home box's own (`../home-box/`). The world is the Home mocks' made-up one: Linden Lane, owned by
 Mara Okafor, with Ines Rahman (admin) and Teo Lindqvist (member); 12 rooms on two floors and outside, 52 lights, 7 on
-now. The dashboards are drawn on Saturday 12 December 2026; the AI move on Saturday 5 December from 10:24; Take over on
-Saturday 12 December, with checks since Monday 7 December. Names, entity ids, addresses and figures are stand-ins. The
-Dutch view translates the home's own names (rooms, devices, section titles, dashboard names) as a Dutch home would have
-them; they are the person's data and the app never translates them. Home Assistant's automation names stay as Home
-Assistant has them.
+now. The dashboards are drawn on Saturday 12 December 2026. Names, addresses and figures are stand-ins. The Dutch view
+translates the home's own names (rooms, devices, section titles, dashboard names) as a Dutch home would have them; they
+are the person's data and the app never translates them.
 
 The structure and feel follow Whombat Home's own Rooms and room pages (`../home-box/`, `../home-room/`, and in the app
 `apps/web/src/features/homeBox/HomeRooms.tsx` with `HomeSection.module.css` and `HomeControls.module.css`). A dashboard
@@ -34,10 +31,8 @@ is a Home page drawn from the person's own sections, so it reads like the rest o
 - Everything comes from Whombat's tokens. A light that is on shows only in the chart orange `chart2`. There are no
   icon badges, glows, gradients or per-page colours.
 
-**The move screens are older than HOM-286.** The AI move and the rule screens (`move` to `anyway`) were drawn for the
-five-step move (Home Assistant, Bring in, Sort it out, Rooms and devices, Shadow or Take over). HOM-286 replaced that
-with a three-step move, designed in `../home-migrate/`. Where the two differ, `../home-migrate/` wins: its steps,
-screens and words. This redraw only took the dashboard copy out of these screens (decisions 33–45 below).
+The move from Home Assistant, Home's AI included, is drawn in `../home-migrate/` (HOM-286); this mock draws only Home's
+dashboards (HOM-287).
 
 ## Screens
 
@@ -56,17 +51,9 @@ screens and words. This redraw only took the dashboard copy out of these screens
 | `edit` | 4 · Edit mode on the first page: pages, sections and their items to move or remove, and “What kind?” for a new section. |
 | `edit-pick` | 4 · Edit mode, adding a Readings section: values by room with their reading now, 3 picked. |
 | `edit-chips` | 4 · Edit mode, adding Figures: Lights on, All off for the whole home, a floor or a room, then values by room. |
-| `move` | 5 · Let Home sort it out: the two parts, what goes to the AI and what never does, Start. |
-| `move-off` | 5 · The same while it can't start (learning is off). |
-| `move-running` | 5 · Working: the four fixed steps. |
-| `move-ready` | 5 · What Home decided: four tiles, Accept all safe ones, then the suggestions in three groups. |
-| `move-decided` | 5 · The same after accepting: a suggestion Home counts as a safety item now, which says so and waits for the owner's own Accept; the note after Accept all. |
-| `rule` | 6 · A rule that can't be changed here. |
-| `takeover` | 6 · Take over automations (a move page): each rule's check, a group that takes over together, Take over anyway. |
-| `anyway` | 6 · The owner's Take over anyway, asking first. |
 
-`&who=admin` shows what an admin sees (safety suggestions and Take over anyway are the owner's); `&who=member` shows
-a member's start page (no Edit on a shared dashboard) and their list of dashboards.
+`&who=admin` or `&who=member` shows the screens as an admin or a member sees them: a member has no Edit on a shared
+dashboard (`start`) and no ⋯ on its row (`dashboards`).
 
 ## Pictures
 
@@ -79,13 +66,10 @@ has one under `node_modules/.pnpm/playwright@*/node_modules/playwright/`).
   `energy`, `charger`, `dashboards`, `edit`, `edit-pick`, `edit-chips`), light and dark, at each width:
   `<screen>-desktop-<theme>.png` (1440), `<screen>-phone-<theme>.png` (the web at 390) and `<screen>-app-<theme>.png`
   (the iPhone app).
-- The move and rule screens, light and dark: every one at 1440 (`<screen>-desktop-<theme>.png`), and `move`,
-  `move-ready`, `move-decided`, `rule`, `takeover`, `anyway` in the app (`<screen>-app-<theme>.png`).
 - Dutch, light, at 1440 (`<screen>-desktop-nl.png`): `start`, `all-off`, `all-off-any`, `room`, `scene-partly`,
-  `lights`, `energy`, `charger`, `dashboards`, `edit`, `edit-chips`, `move`, `move-ready`, `move-decided`, `rule`,
-  `takeover`. In the app (`<screen>-app-nl.png`): `start`, `all-off`, `room`, `scene-partly`, `lights`, `move-ready`.
-- Who looks: `start-member-desktop-light.png`, `dashboards-member-desktop-light.png`,
-  `move-ready-admin-desktop-light.png`, `move-decided-admin-desktop-light.png`, `takeover-admin-desktop-light.png`.
+  `lights`, `energy`, `charger`, `dashboards`, `edit`, `edit-chips`. In the app (`<screen>-app-nl.png`): `start`,
+  `all-off`, `room`, `scene-partly`, `lights`.
+- Who looks: `start-member-desktop-light.png`, `dashboards-member-desktop-light.png`.
 
 Compare them with Home's own pictures (`../home-box/pictures/`, `../home-room/pictures/`): the first page of a dashboard
 reads like Rooms, a room's page like Home's room page, and the Energy tab like Home's Energy tab.
@@ -126,19 +110,7 @@ reads like Rooms, a room's page like Home's room page, and the Energy tab like H
 | 30 | **Many dashboards, many lights.** The list holds every dashboard a person may see: up to 16 shared and 8 of their own, 24 in all. The title's menu and the start picker scroll. When one more can't be made, the note says which limit was reached: the shared ones or their own. A dashboard has up to 40 pages and a page up to 24 sections. A page lists up to 96 lights; the phone draws only the rows on screen and the web leaves rows off screen undrawn, so a long page scrolls smoothly. |
 | 31 | **Who may change a dashboard.** The owner and admins change shared dashboards; everyone changes their own. A member sees no Edit on a shared dashboard and no ⋯ on its row (`start-member`, `dashboards-member`). |
 | 32 | **Nothing from Home Assistant on a dashboard.** A dashboard never shows Home Assistant's name or logo. Placeholder lights left by earlier copies (`move-<hex>`) aren't drawn; they count as missing. |
-| 33 | **The AI move is step 3 of the move** (superseded by HOM-286, see above). The move's stepper has five steps: Home Assistant, Bring in, Sort it out, Rooms and devices, Shadow or Take over. It can be skipped (“Skip, I’ll answer myself”) and is offered again on Shadow's page, as a line over its tiles. Opened past Rooms and devices, it shows without the stepper, and Not now or Back to the move return to where the move stands, unchanged. Only the owner and admins see it. |
-| 34 | **Before it starts.** Two parts to tick (at least one, with their counts): answer Home's questions, and rewrite the automations. Then what goes to the AI and what never does, in two lists; which AI and who signed it in; and that Home reaches only Claude while it works. Start is the one primary button. When it can't start, a note says why and the way out; Start stays greyed. |
-| 35 | **While it works.** The four fixed steps (Reading your setup, Rooms and devices, Automations, Checking): each done one with a count, the current one with a spinner; Cancel. No text from the AI is shown. Leaving the page is fine; a notice says when it's done. |
-| 36 | **What Home decided.** Four tiles (safe to accept, to look at one by one, Home isn't sure, stays in Home Assistant), then Accept all safe ones with its count, Decline the rest and Try again (a person's button; nothing runs again by itself). The suggestions are in three groups: Rooms & devices, Automations, and Stays in Home Assistant. Four are shown in each, then “n more”. |
-| 37 | **A suggestion.** Its sentence in bold, its reason in one line, its evidence as chips (the kind in small mono capitals, the reference in mono), and its confidence (Sure in green, Fairly sure plain, Not sure amber). Then Decline and Accept. Accepted and declined ones turn quiet with a chip. Not sure is never in Accept all and stays a question. |
-| 38 | **Safety one by one.** A safety suggestion (blinds against wind, rain or sun, dew point, floor heating or cooling, the energy manager, locks, alarms, gates, doors) has an amber wash, a Safety chip and its own primary Accept, for the owner only. An admin sees “Only the owner accepts this”. It is never in Accept all. |
-| 39 | **Rules that take over together.** Suggestions from one Home Assistant automation sit in one box with “Accept both”. On Take over the same box has “Take both over” and one line saying why: the Home Assistant automation goes off when they take over. |
-| 40 | **Can't be changed here.** A rule with `editable: false` shows a lock and “Can’t be changed here” under its title. Then what it does, in words, with the parts the app can show and “And 3 steps the app can’t show”. A lock note says what can be done: switch it on or off, or remove it; to change it, make a new one. There is no Edit and no Edit with Dusty. The page doesn't name Home Assistant; its check is one line that leads to Take over. |
-| 41 | **Take over with checks.** A meter (Ready, Waiting, Different, Can't check) with the rule in one sentence, then three groups: Ready to take over, Being checked, and Home can't check these. Each rule shows Home Assistant's name, its id in mono, Home's version, and its check (Matched 4 times, Different once, Waiting with when it last ran, Home can't check this one) with since when. For a difference it shows the last comparison: what Home would have done and what Home Assistant did. The button is “Take over”. |
-| 42 | **A quiet week is not proof.** A rule that didn't fire says Waiting, never Matched, and doesn't count toward ready. |
-| 43 | **Take over anyway is the owner's.** On a rule that isn't ready the owner has “Take over anyway”, which asks first and says what goes off and what Home runs from now on. An admin sees “Only the owner can take over before the check is done.” |
-| 44 | **A safety item now.** A suggestion can become a safety item after it was made (Home checks again when it is accepted). It then gets the amber wash, the Safety chip and a line with a shield: “Home counts this as a safety item now. Accept it on its own.” The owner accepts it on its own with its primary Accept. An admin sees “Only the owner accepts this” and “… so the owner accepts it”. After Accept all, a note says how many waited. |
-| 45 | **Words and figures.** Plain short English and informal Dutch (“je”); Home is “Thuis”. Figures follow the Home mock's rule 26: one decimal for °C and kW, Dutch with a decimal comma, a space before % and units. Home Assistant is named only on the move's pages (Let Home sort it out, What Home decided, Take over), each with the move's kicker and Home Assistant's own mark; never on a dashboard. |
+| 33 | **Words and figures.** Plain short English and informal Dutch (“je”); Home is “Thuis”. Figures follow the Home mock's rule 26: one decimal for °C and kW, Dutch with a decimal comma, a space before % and units. |
 
 ## The fifteen section kinds
 
@@ -168,8 +140,9 @@ Every line the mock draws is in `index.html`'s word table (`W`), English and Dut
 `docs/decisions/i18n.md` (informal “je”); the mock's Words switch shows either. They go into the client's catalogs
 (`packages/client/src/i18n/messages/`) with the apps' change; where Home already has the word (the room card facts, the
 tiles, Energy, the modes, All lights off) the app uses Home's own. `{name}` parts are filled in by the app. Section
-titles, room, device and dashboard names in the mock are the home's own data, not words of the app. The words only the
-removed screens used (Bring in a dashboard, its result, the AI's dashboard copy, the greeting phrases) are gone.
+titles, room, device and dashboard names in the mock are the home's own data, not words of the app. The words only
+removed screens used (Bring in a dashboard, its result, the AI's dashboard copy, the greeting phrases, and the old move's
+AI, rule and Take over screens) are gone.
 
 **The frame**
 
@@ -431,170 +404,6 @@ removed screens used (Bring in a dashboard, its result, the AI's dashboard copy,
 | `k.note` | Note | Notitie |
 | `k.note.s` | A few words | Een paar woorden |
 
-**The move**
-
-| Key | English | Dutch |
-| --- | --- | --- |
-| `mv.kicker` | Migrate from Home Assistant | Overzetten van Home Assistant |
-| `mv.s1` | Home Assistant | Home Assistant |
-| `mv.s2` | Bring in | Binnenhalen |
-| `mv.s3` | Sort it out | Uitzoeken |
-| `mv.s4` | Rooms and devices | Ruimtes en apparaten |
-| `mv.s5` | Shadow or Take over | Meekijken of Overnemen |
-| `mv.stepOf` | Step {n} of 5 · {name} | Stap {n} van 5 · {name} |
-
-**The AI move**
-
-| Key | English | Dutch |
-| --- | --- | --- |
-| `ai.title` | Let Home sort it out | Laat Thuis het uitzoeken |
-| `ai.lead` | Home’s AI reads your Home Assistant setup, answers what Home asked you and rewrites your automations. Nothing changes in Home until you accept. | De AI van Thuis leest hoe je Home Assistant is ingericht, beantwoordt wat Thuis je vroeg en schrijft je automatiseringen om. In Thuis verandert niets tot jij het accepteert. |
-| `ai.what` | What it does | Wat het doet |
-| `ai.whatSub` | Pick at least one | Kies er minstens één |
-| `ai.answers` | Answer Home’s questions | De vragen van Thuis beantwoorden |
-| `ai.answersSub` | {n} open: which room, which kind of device | {n} open: welke ruimte, wat voor apparaat |
-| `ai.automations` | Rewrite your automations | Je automatiseringen omschrijven |
-| `ai.automationsSub` | {n} that Home Assistant still runs | {n} die Home Assistant nog uitvoert |
-| `ai.sent` | What goes to your AI | Wat naar je AI gaat |
-| `ai.sentSub` | A copy, read once for this run | Een kopie, één keer gelezen voor deze ronde |
-| `ai.yes` | Sent | Gaat mee |
-| `ai.no` | Never sent | Gaat nooit mee |
-| `ai.yes1` | Names of rooms, devices and entities | Namen van ruimtes, apparaten en entiteiten |
-| `ai.yes2` | Automations and scenes, as Home Assistant has them | Automatiseringen en scènes, zoals Home Assistant ze heeft |
-| `ai.no1` | Passwords and tokens | Wachtwoorden en tokens |
-| `ai.no2` | Network addresses and where your home is | Netwerkadressen en waar je huis staat |
-| `ai.no3` | Who is where, and phones | Wie waar is, en telefoons |
-| `ai.no4` | History and readings | Geschiedenis en metingen |
-| `ai.who` | Your AI is Claude, signed in by {who}. While it works, Home reaches only Claude, nothing else on the internet. | Je AI is Claude, aangemeld door {who}. Zolang die werkt, bereikt Thuis alleen Claude, verder niets op internet. |
-| `ai.start` | Start | Starten |
-| `ai.skip` | Skip, I’ll answer myself | Overslaan, ik antwoord zelf |
-| `ai.time` | About 10 minutes. You can leave this page. | Ongeveer 10 minuten. Je kunt deze pagina verlaten. |
-| `ai.offTitle` | First, the owner turns on Let Home learn devices | Eerst zet de eigenaar Laat Home apparaten leren kennen aan |
-| `ai.offText` | It’s in Settings, with the sign-in to Claude. Then the owner and admins can start this. | Dat staat bij Instellingen, met het aanmelden bij Claude. Daarna kunnen de eigenaar en beheerders dit starten. |
-| `ai.offGo` | Open Settings | Instellingen openen |
-| `ai.workTitle` | Home is sorting it out | Thuis zoekt het uit |
-| `ai.workLead` | Started at 10:24 by {who}. You can leave this page; Home tells you when it’s done. | Om 10:24 gestart door {who}. Je kunt deze pagina verlaten; Thuis laat het weten als het klaar is. |
-| `ai.st.reading` | Reading your setup | Je inrichting lezen |
-| `ai.st.readingDone` | 312 values, 41 automations | 312 waarden, 41 automatiseringen |
-| `ai.st.rooms` | Rooms and devices | Ruimtes en apparaten |
-| `ai.st.roomsDone` | 12 answers | 12 antwoorden |
-| `ai.st.automations` | Automations | Automatiseringen |
-| `ai.st.automationsNow` | Rewriting 9 of 16 | 9 van 16 omschrijven |
-| `ai.st.checking` | Checking | Controleren |
-| `ai.st.checkingSub` | Home checks every answer against what it read | Thuis controleert elk antwoord met wat het las |
-| `ai.cancel` | Cancel | Annuleren |
-| `ai.readyTitle` | What Home decided | Wat Thuis besloot |
-| `ai.readySub` | {n} suggestions · ready at 10:36 | {n} voorstellen · klaar om 10:36 |
-| `ai.safe` | Safe to accept | Veilig te accepteren |
-| `ai.safeSub` | Sure or fairly sure | Zeker of vrij zeker |
-| `ai.look` | Look one by one | Eén voor één bekijken |
-| `ai.lookSub` | Safety: the owner accepts | Veiligheid: de eigenaar accepteert |
-| `ai.unsure` | Home isn’t sure | Thuis twijfelt |
-| `ai.unsureSub` | They stay your questions | Die blijven jouw vragen |
-| `ai.stays` | Stay in Home Assistant | Blijven in Home Assistant |
-| `ai.staysSub` | Nothing to accept | Niets te accepteren |
-| `ai.acceptAll` | Accept all safe ones ({n}) | Alle veilige accepteren ({n}) |
-| `ai.declineAll` | Decline the rest | De rest afwijzen |
-| `ai.again` | Try again | Opnieuw proberen |
-| `ai.g.answers` | Rooms & devices | Ruimtes & apparaten |
-| `ai.g.rules` | Automations | Automatiseringen |
-| `ai.g.stays` | Stays in Home Assistant | Blijft in Home Assistant |
-| `ai.g.answersSub` | Answers to Home’s questions | Antwoorden op de vragen van Thuis |
-| `ai.g.rulesSub` | Saved off; they take over only after their check | Uit bewaard; ze nemen pas over na hun controle |
-| `ai.g.staysSub` | Home can’t do these yet | Dit kan Thuis nog niet |
-| `ai.high` | Sure | Zeker |
-| `ai.medium` | Fairly sure | Vrij zeker |
-| `ai.low` | Not sure | Niet zeker |
-| `ai.safety` | Safety | Veiligheid |
-| `ai.accept` | Accept | Accepteren |
-| `ai.decline` | Decline | Afwijzen |
-| `ai.accepted` | Accepted | Geaccepteerd |
-| `ai.declined` | Declined | Afgewezen |
-| `ai.ownerOnly` | Only the owner accepts this | Alleen de eigenaar accepteert dit |
-| `ai.safetyNow` | Home counts this as a safety item now. Accept it on its own. | Thuis ziet dit nu als een veiligheidszaak. Accepteer het apart. |
-| `ai.safetyNowOwner` | Home counts this as a safety item now, so the owner accepts it. | Thuis ziet dit nu als een veiligheidszaak, dus de eigenaar accepteert het. |
-| `ai.safetyNowDone` | 1 suggestion is a safety item now. Accept it on its own. | 1 voorstel is nu een veiligheidszaak. Accepteer het apart. |
-| `ai.safetyNowDoneOwner` | 1 suggestion is a safety item now. Only the owner can accept it. | 1 voorstel is nu een veiligheidszaak. Alleen de eigenaar kan het accepteren. |
-| `ai.lowNote` | Not in Accept all. It stays a question until you answer. | Niet bij Alle accepteren. Het blijft een vraag tot je antwoordt. |
-| `ai.together` | {name} · {n} of Home’s automations take over together | {name} · {n} automatiseringen van Thuis nemen samen over |
-| `ai.acceptBoth` | Accept both | Beide accepteren |
-| `ai.moreN` | {n} more | Nog {n} |
-| `ai.ev` | Evidence | Bewijs |
-| `ai.next` | Continue to rooms and devices | Verder naar ruimtes en apparaten |
-| `ai.footNote` | Accepted rules are saved off. You switch each on in Take over. | Geaccepteerde regels worden uit bewaard. Je zet ze één voor één aan bij Overnemen. |
-
-**Evidence kinds**
-
-| Key | English | Dutch |
-| --- | --- | --- |
-| `ev.entity` | entity | entiteit |
-| `ev.area` | area | gebied |
-| `ev.device` | device | apparaat |
-| `ev.automation` | automation | automatisering |
-| `ev.value` | Home | Thuis |
-| `ev.room` | room | ruimte |
-| `ev.scene` | scene | scène |
-
-**A rule**
-
-| Key | English | Dutch |
-| --- | --- | --- |
-| `ru.back` | Automations | Automatiseringen |
-| `ru.on` | On | Aan |
-| `ru.locked` | Can’t be changed here | Kan hier niet worden gewijzigd |
-| `ru.lockedText` | This automation has steps the app can’t show in full, such as waiting for a door and choosing between two scenes. It runs exactly as it came over. You can switch it on or off, or remove it. To change it, make a new one and remove this one. | Deze automatisering heeft stappen die de app niet helemaal kan laten zien, zoals wachten op een deur en kiezen tussen twee scènes. Hij werkt precies zoals hij is overgekomen. Je kunt hem aan- of uitzetten, of weghalen. Wil je hem anders, maak dan een nieuwe en haal deze weg. |
-| `ru.what` | What it does | Wat hij doet |
-| `ru.when` | When | Wanneer |
-| `ru.if` | Only if | Alleen als |
-| `ru.then` | Then | Dan |
-| `ru.more` | And 3 steps the app can’t show | En 3 stappen die de app niet kan laten zien |
-| `ru.checkLine` | Being checked before it takes over · matched 4 times | Wordt gecontroleerd voor hij overneemt · 4 keer gelijk |
-| `ru.remove` | Remove | Weghalen |
-| `ru.history` | Last ran | Laatst gelopen |
-| `ru.histVal` | Thursday 18:30 | donderdag 18:30 |
-| `ru.madeBy` | Came over on 5 December, made by Home’s AI | Overgekomen op 5 december, gemaakt door de AI van Thuis |
-
-**Take over**
-
-| Key | English | Dutch |
-| --- | --- | --- |
-| `to.title` | Take over automations | Automatiseringen overnemen |
-| `to.lead` | Before an automation takes over, Home checks it against what Home Assistant really did. While it’s checked, Home’s version sends nothing. | Voordat een automatisering overneemt, vergelijkt Thuis die met wat Home Assistant echt deed. Zolang dat loopt, stuurt de versie van Thuis niets. |
-| `to.ready` | Ready | Klaar |
-| `to.waiting` | Waiting | Wacht |
-| `to.different` | Different | Anders |
-| `to.cant` | Can’t check | Niet te controleren |
-| `to.rule` | Three matches and nothing different in the last 7 days makes it ready. A week without it running proves nothing, so it keeps waiting. | Drie keer gelijk en niets anders in de laatste 7 dagen maakt hem klaar. Een week waarin hij niet liep bewijst niets, dus dan wacht hij verder. |
-| `to.secReady` | Ready to take over · {n} | Klaar om over te nemen · {n} |
-| `to.secReadySub` | They did what Home Assistant did | Ze deden wat Home Assistant deed |
-| `to.secChecking` | Being checked · {n} | Wordt gecontroleerd · {n} |
-| `to.secCheckingSub` | Home Assistant still runs these | Home Assistant voert deze nog uit |
-| `to.secCant` | Home can’t check these · {n} | Thuis kan deze niet controleren · {n} |
-| `to.secCantSub` | Take over only if you’re sure | Neem alleen over als je het zeker weet |
-| `to.homeVersion` | Home’s version: | Versie van Thuis: |
-| `to.matched` | Matched {n} times | {n} keer gelijk |
-| `to.matchedOnce` | Matched once | 1 keer gelijk |
-| `to.diffOnce` | Different once | 1 keer anders |
-| `to.waitingLast` | Waiting · last ran Tuesday | Wacht · liep dinsdag voor het laatst |
-| `to.waitingNone` | Waiting · hasn’t run yet | Wacht · nog niet gelopen |
-| `to.unsupported` | Home can’t check this one | Deze kan Thuis niet controleren |
-| `to.since` | checked since Monday 7 December | gecontroleerd sinds maandag 7 december |
-| `to.lastCmp` | Last time · Thursday 10 December, 18:30 | Laatste keer · donderdag 10 december, 18:30 |
-| `to.wouldHave` | Home would have | Thuis zou hebben |
-| `to.haDid` | Home Assistant did | Home Assistant deed |
-| `to.take` | Take over | Overnemen |
-| `to.takeBoth` | Take both over | Beide overnemen |
-| `to.anyway` | Take over anyway | Toch overnemen |
-| `to.ownerOnly` | Only the owner can take over before the check is done. | Alleen de eigenaar kan overnemen voordat de controle klaar is. |
-| `to.needs` | It needs 3 matches. | Hij moet 3 keer gelijk zijn. |
-| `to.cantWhy` | It waits for a timer Home can only run for real. | Hij wacht op een timer die Thuis alleen echt kan laten lopen. |
-| `to.group` | {name} · these {n} take over together | {name} · deze {n} nemen samen over |
-| `to.groupWhy` | They come from one Home Assistant automation, which goes off when they take over. | Ze komen uit één automatisering van Home Assistant, die uitgaat als ze overnemen. |
-| `to.foot` | Take over switches Home’s version on and Home Assistant’s off at the same moment. Hand back undoes it. | Overnemen zet de versie van Thuis aan en die van Home Assistant uit, op hetzelfde moment. Teruggeven maakt het ongedaan. |
-| `to.dlgTitle` | Take over before the check is done? | Overnemen voordat de controle klaar is? |
-| `to.dlgText` | “Blinds up in wind” matched once and hasn’t run since. Home Assistant’s version goes off, and Home’s runs your blinds from now on, also in a storm. | “Zonwering omhoog bij wind” was één keer gelijk en liep daarna niet meer. De versie van Home Assistant gaat uit, en die van Thuis bedient vanaf nu je zonwering, ook bij storm. |
-| `to.dlgKeep` | Keep checking | Blijven controleren |
-
 **Not drawn, but needed** (states the screens above describe)
 
 | Where | English | Dutch |
@@ -603,20 +412,11 @@ removed screens used (Bring in a dashboard, its result, the AI's dashboard copy,
 | All off for a floor or a room, asking first | {place}: every light that’s on now goes off. | {place}: elke lamp die nu aan is, gaat uit. |
 | All off: more than one light stayed on | {n} lights didn’t switch off: {names}. | {n} lampen gingen niet uit: {names}. |
 | A scene that set nothing | {scene} isn’t set: Home didn’t set {devices}. | {scene} staat niet klaar: Thuis heeft {devices} niet ingesteld. |
-| Can't start: signed out | First, the owner signs in to Claude. | Eerst meldt de eigenaar zich aan bij Claude. |
-| Can't start: low memory | Home needs more free memory right now. Try again in a while. | Thuis heeft nu te weinig vrij geheugen. Probeer het straks opnieuw. |
-| Can't start: busy | Home is learning another device. One at a time. | Thuis leert al een ander apparaat kennen. Eén tegelijk. |
-| Can't start: no Home Assistant | Home can’t reach Home Assistant. Check step 1. | Thuis bereikt Home Assistant niet. Kijk bij stap 1. |
-| The run failed | Home couldn’t finish. Nothing changed. | Thuis kon het niet afmaken. Er is niets veranderd. |
-| The run was cancelled | Stopped. Nothing changed. | Gestopt. Er is niets veranderd. |
-| A suggestion went stale | Changed since. Try again for a new one. | Inmiddels veranderd. Probeer opnieuw voor een nieuw voorstel. |
-| The run is done (notice) | Home sorted out your move. Have a look at what it decided. | Thuis heeft je verhuizing uitgezocht. Bekijk wat het besloot. |
 | Delete a dashboard (title) | Delete {name}? | {name} verwijderen? |
 | Delete a dashboard (text) | It’s gone for everyone who sees it. Whoever starts on it opens Rooms instead. | Het verdwijnt voor iedereen die het ziet. Wie ermee start, opent voortaan Ruimtes. |
 | Delete a dashboard (buttons) | Delete · Keep it | Verwijderen · Houden |
 | Make a shared one personal | Only me | Alleen ik |
 | Saved by someone else meanwhile | Someone else changed this dashboard. Yours wasn’t saved; it opens again with their changes. | Iemand anders wijzigde dit dashboard. Het jouwe is niet bewaard; het opent opnieuw met hun wijzigingen. |
-| A rule that can't be changed here, in Automations' list | Can’t be changed here (a lock after the name) | Kan hier niet worden gewijzigd |
 
 ## For the person to look at in particular
 
@@ -624,4 +424,3 @@ removed screens used (Bring in a dashboard, its result, the AI's dashboard copy,
   room cards (2–8, 12), and a room's page like Home's room page (15–22).
 - All off is a normal outline button at the end of the band's heading line, not a tile (9).
 - The page's accent, icon and subtitle stay stored but are no longer drawn or offered in the editor (4, 28).
-- The AI move and rule screens still show the five-step move; `../home-migrate/` (HOM-286) wins where they differ.
