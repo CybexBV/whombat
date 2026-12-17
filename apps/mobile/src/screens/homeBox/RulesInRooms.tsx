@@ -28,11 +28,14 @@ export function HomeScenesHere({
   o,
   navigation,
   back,
+  look = 'card',
 }: {
   rules: HomeRulesHere;
   room: string | null;
   /** The room's name, as the chat's first words say it. */
   roomName: string | null;
+  /** `dusk`: inside a room's dusk header (`HomeScenesCard`). */
+  look?: 'card' | 'dusk';
   scenes?: readonly { scene: string; name: string }[] | null;
   paused: boolean;
   o: HomeViewOptions;
@@ -60,6 +63,7 @@ export function HomeScenesHere({
         scenes={shown}
         sub={room ? w.scenes.sub : w.scenes.wholeHome}
         paused={paused}
+        look={look}
         names={kit.names}
         o={o}
         edit={mayAsk && shown.length ? { label: words.edit, look: assistant.look, onPress: ask } : null}
