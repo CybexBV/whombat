@@ -15,6 +15,7 @@ import {
   HOME_APP_SENSORS_MINOR,
   HOME_CALLS,
   HOME_CHANNEL_SETUP_MINOR,
+  HOME_DASHBOARD_PLANNER_MINOR,
   HOME_ENTITY_COVERAGE_MINOR,
   HOME_GROUP_ACTIONS_MINOR,
   HOME_GROUPS_MINOR,
@@ -48,6 +49,7 @@ import {
   WAYS,
 } from '@whombat/home-api/v2/examples';
 import { createFakeHomeBox, type FakeHomeBox } from '../homeBox/fake';
+import { createFakeDashboardHousehold } from '../homeBox/fakeDashboardHousehold';
 import { createFakeHomeDashboards, FAKE_EXTRA_LIGHTS } from '../homeBox/fakeDashboards';
 import { createFakeDeviceSetup } from '../homeBox/fakeDeviceSetup';
 import { createFakeHomeEnergy } from '../homeBox/fakeEnergy';
@@ -672,6 +674,15 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
       if (person === null || person === youPerson) emit({ kind: 'changed', what: [what] });
     },
   });
+  const householdBoards = createFakeDashboardHousehold({
+    now,
+    people: () => people.map((p) => ({ id: p.person, name: p.name })),
+    dashboard: async (id, who) => {
+      const out = await dashboards.answer('dashboard', { id }, who);
+      return out?.ok ? (out.output as HomeCallOutput<'dashboard'>).dashboard : null;
+    },
+    changed: () => emit({ kind: 'changed', what: ['dashboards'] }),
+  });
   const migration = createFakeMigration({
     now,
     home,
@@ -1240,6 +1251,11 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
       });
       if (roomed) {
         const out = await roomed;
+        return out.ok ? (out.output as HomeCallOutput<N>) : refuse(out.error);
+      }
+      if (call === 'dashboard.planner') {
+        if (reportedApi.minor < HOME_DASHBOARD_PLANNER_MINOR) refuse({ code: 'unknown_call', call });
+        const out = await householdBoards.answer(parsed.data, { person: youPerson, role: role() });
         return out.ok ? (out.output as HomeCallOutput<N>) : refuse(out.error);
       }
       const dashed = dashboards.answer(call, (parsed.data ?? {}) as Record<string, unknown>, {

@@ -1,5 +1,16 @@
-import { type DashSectionView, dashBar, dashGreeting, dashHead } from '@whombat/client/home-box-app';
-import { type DashboardEditor, useWidgetLibrary } from '@whombat/client/home-box-app/react';
+import {
+  type DashSectionView,
+  dashBar,
+  dashboardClockBand,
+  dashGreeting,
+  dashHead,
+  type HomeConnectionState,
+} from '@whombat/client/home-box-app';
+import {
+  type DashboardEditor,
+  useVisibleDashboardSections,
+  useWidgetLibrary,
+} from '@whombat/client/home-box-app/react';
 import { ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Text } from '../../../theme/Text';
@@ -31,6 +42,7 @@ function context(editor: DashboardEditor, sections: readonly DashSectionView[]):
     press: null,
     open: () => {},
     still: !live,
+    homeLightsOn: input.homeLights?.on,
     ...(input.page === view.dashboard.pages[0] && overview.data
       ? {
           luminous: {
@@ -71,13 +83,15 @@ export function WidgetPreview({
   );
 }
 
-export function PagePreview({ editor }: { editor: DashboardEditor }) {
+export function PagePreview({ editor, state }: { editor: DashboardEditor; state: HomeConnectionState }) {
   const insets = useSafeAreaInsets();
   const {
     input: { view, page, o, homeLights },
-    sections,
+    sections: raw,
     w,
   } = editor;
+  const sections = useVisibleDashboardSections(raw, view, homeLights?.on, editor.here.app, state);
+  const clock = page.bar || page === view.dashboard.pages[0] ? dashboardClockBand(sections) : null;
   const ctx = context(editor, sections);
   const greeting = dashGreeting(sections);
   const head = dashHead(view, page, homeLights, o);
@@ -85,7 +99,10 @@ export function PagePreview({ editor }: { editor: DashboardEditor }) {
   return (
     <>
       <View style={{ padding: DASH_SIDE }}>
-        <Button label={w.edit.resume} onPress={() => editor.setPreview(false)} />
+        <Button
+          label={editor.draft.layout ? w.edit.backToEdit : w.edit.resume}
+          onPress={() => editor.setPreview(false)}
+        />
       </View>
       <ScrollView contentContainerStyle={{ paddingHorizontal: DASH_SIDE, paddingBottom: 28 + insets.bottom }}>
         <View {...passive} testID="dashboard-preview" style={{ gap: 18 }}>
@@ -95,6 +112,7 @@ export function PagePreview({ editor }: { editor: DashboardEditor }) {
             </Text>
             {!head.tab && head.line.length ? <Text size={14}>{head.line.join(' · ')}</Text> : null}
             {greeting ? <DashDateLine section={greeting} ctx={ctx} /> : null}
+            {clock ? <DashSections sections={[clock]} ctx={ctx} /> : null}
             {head.tab && bar.length > 1 ? (
               <Tabs
                 bar={bar}
@@ -106,7 +124,7 @@ export function PagePreview({ editor }: { editor: DashboardEditor }) {
             ) : null}
           </View>
           {sections.some((s) => s.kind !== 'greeting') ? (
-            <DashSections sections={sections} ctx={ctx} />
+            <DashSections sections={sections.filter((s) => s !== clock)} ctx={ctx} />
           ) : (
             <DashQuiet text={w.page.empty} />
           )}

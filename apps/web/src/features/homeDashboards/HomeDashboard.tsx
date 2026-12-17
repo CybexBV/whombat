@@ -16,12 +16,14 @@ import { useHomeOverview } from '@whombat/client/home-box/react';
 import type { DashboardView } from '@whombat/client/home-box-app';
 import {
   dashBar,
+  dashboardClockBand,
   dashboardDateLine,
   dashboardLightingBand,
   dashboardSnapshot,
   dashboardWidgetRooms,
   dashGreeting,
   dashHead,
+  dashLayoutWords,
   dashLightSummary,
   dashMayChange,
   dashPage,
@@ -50,11 +52,13 @@ import {
   House,
   Layers,
   Lightbulb,
+  Monitor,
   Moon,
   PanelsTopLeft,
   Pencil,
   Plug,
   SlidersHorizontal,
+  Smartphone,
   Sun,
   Thermometer,
   Users,
@@ -274,7 +278,6 @@ export function Dashboard({
     overview.isError ? undefined : lightsOn,
     here.app,
     here.state,
-    preview,
   );
   // A preview in the editor never presses, so it never asks about a scene's player steps either.
   const pressOptions = useHomeScenePressOptions();
@@ -294,6 +297,10 @@ export function Dashboard({
     [readAhead, firstKey],
   );
   const lifted = page && (page === first || page.bar) ? dashboardLightingBand(sections) : null;
+  const clock = page && (page === first || page.bar) ? dashboardClockBand(sections) : null;
+  const illustrated = clock ?? lifted;
+  const [phone, setPhone] = useState(false);
+  const navigate = useNavigate();
   const band =
     lifted ??
     (page === first ? sections.find((s) => s.kind === 'chips' && s.tiles.some((t) => t.lights)) : null);
@@ -306,7 +313,17 @@ export function Dashboard({
     );
   const startLights = summary && band ? { section: band.key, summary } : null;
   const widgetRooms = useMemo(() => dashboardWidgetRooms(view, rooms), [view, rooms]);
+  const may = dashMayChange({ shared: view.dashboard.shared, mine: view.mine }, here.role);
   const ctx: DashCtx = {
+    ...(may && !preview
+      ? {
+          configureWidget: () =>
+            void navigate({
+              to: `${here.base}/dashboards/${view.dashboard.id}/edit` as never,
+              search: (page?.key && page !== first ? { page: page.key } : {}) as never,
+            }),
+        }
+      : {}),
     widgetRooms,
     canSwitch: !preview && canSwitch,
     startLights,
@@ -343,51 +360,74 @@ export function Dashboard({
   const narrow = useNarrow(root, 600);
   const head = page ? dashHead(view, page, homeLights, o) : null;
   const greeting = dashGreeting(sections);
-  const may = dashMayChange({ shared: view.dashboard.shared, mine: view.mine }, here.role);
   const edit =
     may && (!head || head.tab) ? (
       <Link
         to={`${here.base}/dashboards/${view.dashboard.id}/edit` as never}
         search={(current && current !== first?.key ? { page: current } : {}) as never}
-        className={cx(s.btn, s.btnSm, !lifted && s.btnIcon)}
+        className={cx(s.btn, s.btnSm, !illustrated && s.btnIcon)}
         aria-label={w.top.edit}
         data-dash-edit=""
       >
-        <Icon icon={lifted ? SlidersHorizontal : Pencil} size={16} />
-        {lifted ? w.top.edit : null}
+        <Icon icon={illustrated ? SlidersHorizontal : Pencil} size={16} />
+        {illustrated ? w.top.edit : null}
       </Link>
     ) : null;
   return (
-    <div ref={root} className={s.root} data-dash={view.dashboard.id} data-dash-page={current}>
+    <div
+      ref={root}
+      className={cx(s.root, phone && clock && s.phoneLayout)}
+      data-dash={view.dashboard.id}
+      data-dash-page={current}
+    >
       <div className={s.dash}>
         {!head || head.tab ? (
           <>
-            <div className={cx(s.top, lifted && s.widgetTop)}>
-              {lifted ? <WhombatLogo height={narrow ? 23 : 30} /> : null}
+            <div className={cx(s.top, illustrated && s.widgetTop)}>
+              {illustrated ? <WhombatLogo height={narrow ? 23 : 30} /> : null}
               <div className={s.dashboardHeading}>
                 <h1 className={s.title}>
                   <DashboardMenu here={here} view={view} o={o} narrow={narrow} />
                 </h1>
-                {lifted && !greeting ? (
+                {illustrated && !greeting ? (
                   <p className={s.widgetWhen}>
-                    {w.top.home} · {dashboardDateLine(o)}
+                    {w.top.home}
+                    {clock
+                      ? o.timeZone
+                        ? ` · ${o.timeZone.split('/').at(-1)?.replaceAll('_', ' ')}`
+                        : ''
+                      : ` · ${dashboardDateLine(o)}`}
                   </p>
                 ) : null}
               </div>
               <div className={s.acts}>
-                {lifted ? <DashboardTheme /> : null}
+                {clock ? (
+                  <button
+                    type="button"
+                    className={cx(s.btn, s.btnSm, s.btnIcon, s.phoneToggle)}
+                    aria-label={phone ? dashLayoutWords(o.locale).desktop : dashLayoutWords(o.locale).phone}
+                    onClick={() => setPhone((v) => !v)}
+                  >
+                    <Icon icon={phone ? Monitor : Smartphone} size={16} />
+                  </button>
+                ) : null}
+                {illustrated ? <DashboardTheme /> : null}
                 <RoomsAndDevices here={here} label={w.top.roomsDevices} />
                 {edit}
               </div>
             </div>
             {greeting ? <DashDateLine section={greeting} ctx={ctx} /> : null}
-            {lifted && summary ? (
+            {clock ? (
+              <div className={s.widgetHero}>
+                <DashSections sections={[clock]} ctx={ctx} />
+              </div>
+            ) : lifted && summary ? (
               <div className={s.widgetHero}>
                 <DashSections sections={[lifted]} ctx={ctx} />
               </div>
             ) : null}
             {bar.length > 1 ? (
-              <nav className={cx(s.tabs, lifted && s.widgetTabs)} aria-label={w.top.pagesLabel}>
+              <nav className={cx(s.tabs, illustrated && s.widgetTabs)} aria-label={w.top.pagesLabel}>
                 {bar.map((b) => (
                   <Link
                     key={b.key}
@@ -399,7 +439,7 @@ export function Dashboard({
                     data-dash-tab={b.key}
                     {...readsAhead(prefetch, b.key)}
                   >
-                    {!lifted ? (
+                    {!illustrated ? (
                       <Icon icon={tabIcon(view.dashboard.pages.find((p) => p.key === b.key))} size={17} />
                     ) : null}
                     {b.title}
@@ -452,7 +492,13 @@ export function Dashboard({
           ) : (
             <DashSections
               key={current}
-              sections={lifted && summary ? sections.filter((s) => s !== lifted) : sections}
+              sections={
+                clock
+                  ? sections.filter((s) => s !== clock)
+                  : lifted && summary
+                    ? sections.filter((s) => s !== lifted)
+                    : sections
+              }
               ctx={ctx}
             />
           )}

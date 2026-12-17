@@ -206,6 +206,7 @@ export {
  * within the routines' rate limits (`rule-burst.ts`: `RuleRow.burst`); below 2.37 it isn't sent.
  *
  * 2.38 adds dashboard widgets, conditional display, measured freshness and a household forecast.
+ * 2.39 adds adjustable dashboard layouts, controls, charts and per-dashboard household organisers.
  *
  * 2.40 lets a scene act on players in order, within a reviewed grant and the permissions of whoever presses it.
  * A person confirms any step that needs it against the exact review. Older apps and shared screens apply the

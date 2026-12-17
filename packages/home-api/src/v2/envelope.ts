@@ -24,7 +24,9 @@ import {
   type DashboardsSaveInput,
   dashboardFitsBefore216,
   dashboardFitsWhole,
+  dashboardNeedsLayout,
   dashboardNeedsWidgets,
+  HOME_DASHBOARD_LAYOUT_MINOR,
   HOME_DASHBOARD_WIDGETS_MINOR,
 } from './dashboards.js';
 import { HomeError } from './errors.js';
@@ -117,6 +119,13 @@ export function readCall(
     if (!dashboardFitsWhole((parsed.data as DashboardsSaveInput).dashboard.pages)) {
       return { ok: false, error: { code: 'invalid_input', paths: ['dashboard.pages'] } };
     }
+  }
+  if (
+    call === 'dashboards.save' &&
+    agreedMinor < HOME_DASHBOARD_LAYOUT_MINOR &&
+    dashboardNeedsLayout((parsed.data as DashboardsSaveInput).dashboard.pages)
+  ) {
+    return { ok: false, error: { code: 'invalid_input', paths: ['dashboard.pages'] } };
   }
   if (
     call === 'dashboards.save' &&

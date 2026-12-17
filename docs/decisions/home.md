@@ -629,6 +629,12 @@ whole.
 |---|---|---|
 | HOM-305 | **A dashboard saves widget choices and Home references. Each viewer reads the data with their own permissions.** A condition hides a card only when known false. Edit shows them all. An old app must update before it opens or replaces a dashboard that uses the new widgets or conditions. Pictures require a request, forecasts need a separate local grant and rehearsals remain labelled. | Sharing a layout must never share private favourites, pictures or authority. A lost contact cannot give an all-clear and an older editor must preserve choices it cannot draw. |
 
+## Household widgets
+
+| # | Decision | Why |
+|---|---|---|
+| HOM-306 | **Calendar events, groceries, tasks and timers belong to one dashboard and audience on the Home box.** Home API 2.39 lets a viewer use just the parts with a widget. A personal board is for its maker. Members can contribute on a shared board. Removing another person's event or item requires owner or admin access. A change of audience starts empty and a write replaces the previous board. Deleting the dashboard removes its board. The layout holds no entries. Linked screens and assistants have no access. | Sharing a layout must keep personal plans private. A separate local record lets the household change a list without overwriting someone's layout edit. The timers use the box clock so they survive closing the app. |
+
 ## Media scenes, live camera views and read-only account sign-in
 
 | # | Decision | Why |

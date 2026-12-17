@@ -30,6 +30,7 @@ import {
   CONNECTOR_LIVE_EXAMPLES,
   CONNECTOR_REFUSED,
 } from './connectors-examples.js';
+import { DASHBOARD_PLANNER_CALL_EXAMPLES, DASHBOARD_PLANNER_REFUSED } from './dashboard-planner-examples.js';
 import { DASHBOARD_CALL_EXAMPLES, DASHBOARD_ERRORS, DASHBOARD_REFUSED } from './dashboards-examples.js';
 import {
   DEVICE_SETUP_CALL_EXAMPLES,
@@ -141,6 +142,7 @@ export {
   CONNECTOR_SOURCE,
   DISCOVERED_2_9,
 } from './connectors-examples.js';
+export * from './dashboard-planner-examples.js';
 export {
   DASHBOARD_ALL_OFF,
   DASHBOARD_ALL_OFF_VIEW,
@@ -808,6 +810,7 @@ export const CALL_EXAMPLES = {
   ...MEDIA_CALL_EXAMPLES,
   ...FLOW_CALL_EXAMPLES,
   ...EQUIPMENT_CALL_EXAMPLES,
+  ...DASHBOARD_PLANNER_CALL_EXAMPLES,
   ...ONLINE_SIGN_IN_CALL_EXAMPLES,
   'migration.clearImport': {
     input: {},
@@ -1406,6 +1409,7 @@ export const REFUSED = [
   ...MEDIA_REFUSED,
   ...FLOWS_REFUSED,
   ...EQUIPMENT_REVIEW_REFUSED,
+  ...DASHBOARD_PLANNER_REFUSED,
   ...ONLINE_SIGN_IN_REFUSED,
 ] as const satisfies readonly { call: HomeCallName; input: unknown; why: string }[];
 

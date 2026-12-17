@@ -172,7 +172,7 @@ describe('Home API 2.14: dashboards', () => {
   });
 
   it('names a section of every kind and an icon of every meaning, each once', () => {
-    expect(DASHBOARD_SECTION_KINDS).toHaveLength(30);
+    expect(DASHBOARD_SECTION_KINDS).toHaveLength(41);
     expect(new Set(DASHBOARD_SECTION_KINDS).size).toBe(DASHBOARD_SECTION_KINDS.length);
     expect(DASHBOARD_ICONS).toHaveLength(56);
     expect(new Set(DASHBOARD_ICONS).size).toBe(DASHBOARD_ICONS.length);
@@ -1065,5 +1065,52 @@ describe('Home API 2.38 dashboard widgets', () => {
       { hours: [{ ...hour, rain: 101 }] },
     ])
       expect(DashboardView.safeParse({ ...view, forecast: { ...forecast, ...patch } }).success).toBe(false);
+  });
+});
+
+describe('Home API 2.39 dashboard layouts', () => {
+  it('gates new widgets, widths and conditions independently of the 2.38 cards', () => {
+    const examples: DashboardPage['sections'] = [
+      { kind: 'heading', title: 'Kitchen' },
+      { kind: 'clock' },
+      { kind: 'tile', value: 'lamp.switch', tone: 'blue' },
+      { kind: 'alerts', contacts: ['door.open'], humidity: 'hall.humidity' },
+      { kind: 'power_filter', values: ['oven.power'], room: 'kitchen' },
+      { kind: 'statistics', value: 'hall.humidity' },
+      { kind: 'distribution', values: ['oven.power'] },
+      { kind: 'timeline' },
+      { kind: 'calendar' },
+      { kind: 'list' },
+      { kind: 'timers' },
+      { kind: 'note', text: 'Hi', width: 'wide' },
+      { kind: 'health', showWhen: 'alerts' },
+    ];
+    for (const section of examples) {
+      const pages = onePage([section]);
+      expect(readCall('home_box', 'dashboards.save', saveOf(pages), 38, 39)).toEqual(REFUSED_PAGES);
+      expect(readCall('home_box', 'dashboards.save', saveOf(pages), 39, 39)).toMatchObject({ ok: true });
+      expect(dashboardSaveRefusalForMinor(pages, 38, HOME_API)?.code).toBe('unsupported_version');
+    }
+    expect(dashboardRefs(onePage(examples))).toMatchObject({
+      items: 6,
+      others: ['lamp.switch', 'door.open', 'hall.humidity', 'oven.power'],
+    });
+  });
+  it('keeps household records out of saved layouts and refuses missing sources', () => {
+    for (const section of [
+      { kind: 'list', items: ['bread'] },
+      { kind: 'alerts' },
+      { kind: 'heading', title: '' },
+      { kind: 'distribution', values: [] },
+      { kind: 'tile', value: 'lamp.switch', width: 'huge' },
+    ]) {
+      expect(
+        DashboardInput.safeParse({
+          name: 'Test',
+          shared: false,
+          pages: [{ ...onePage([])[0], sections: [section] }],
+        }).success,
+      ).toBe(false);
+    }
   });
 });

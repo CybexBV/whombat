@@ -166,12 +166,12 @@ function Temperature({ text, size, quiet = false }: { text: string; size: number
 
 /* The lights hero ---------------------------------------------------------------------------------------------- */
 
-const PHONE_ART = [
+export const PHONE_ART = [
   require('@whombat/brand/assets/home/phone-0.png'),
   require('@whombat/brand/assets/home/phone-1.png'),
   require('@whombat/brand/assets/home/phone-2.png'),
 ] as const;
-const WIDE_ART = [
+export const WIDE_ART = [
   require('@whombat/brand/assets/home/dusk-0.png'),
   require('@whombat/brand/assets/home/dusk-1.png'),
   require('@whombat/brand/assets/home/dusk-2.png'),

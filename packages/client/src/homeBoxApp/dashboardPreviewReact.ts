@@ -59,6 +59,8 @@ export function useDashboardEditor(
   const [adding, setAdding] = useState<DashboardSectionKind | 'kinds' | null>(null);
   const [into, setInto] = useState<number | null>(null);
   const [selected, select] = useState<number | null>(null);
+  // The widget whose layout (width, section, Show when) is open, from Home API 2.39.
+  const [arranging, arrange] = useState<number | null>(null);
   const [preview, setPreview] = useState(false);
   const [query, search] = useState('');
   const page = draft.pages[draft.page];
@@ -115,11 +117,23 @@ export function useDashboardEditor(
     overview.data?.mode === 'switching' &&
     !overview.data.pause?.paused;
   function edit(action: EditorAction) {
+    if (action.type === 'sectionGroup') {
+      // The widget moves to another section; its layout stays open where it lands.
+      const moving = page?.sections[action.index];
+      const next = dashEdit(draft, action);
+      const at = moving ? (next.pages[draft.page]?.sections.indexOf(moving) ?? -1) : -1;
+      select(null);
+      arrange(at >= 0 ? at : null);
+      dispatch(action);
+      return;
+    }
     if (
       action.type !== 'sectionTitle' &&
       action.type !== 'sectionOptions' &&
       action.type !== 'sectionShowWhen' &&
       action.type !== 'sectionRange' &&
+      action.type !== 'sectionWidth' &&
+      action.type !== 'sectionSet' &&
       action.type !== 'itemMove' &&
       !(action.type === 'move' && typeof action.list === 'number') &&
       !(
@@ -129,6 +143,7 @@ export function useDashboardEditor(
       action.type !== 'itemsAdd'
     ) {
       select(null);
+      arrange(null);
       setAdding(null);
       setInto(null);
     }
@@ -165,6 +180,8 @@ export function useDashboardEditor(
     into,
     selected,
     select,
+    arranging,
+    arrange,
     preview,
     setPreview,
     query,
@@ -189,10 +206,10 @@ export function useWidgetLibrary(editor: DashboardEditor) {
   const { input, values, w, query, here, devices, overview, scenes } = editor;
   const energy = useHomeEnergy(here.api);
   const presence = useHomePresence(here.app);
-  const widgets = editor.draft.widgets;
+  const { widgets, layout } = editor.draft;
   const examples = useMemo(
-    () => dashboardLibrary(input, values, w, query, widgets),
-    [input, values, w, query, widgets],
+    () => dashboardLibrary(input, values, w, query, widgets, layout),
+    [input, values, w, query, widgets, layout],
   );
   return examples.map(({ kind, section, newer }) => {
     if (newer) return { kind, section, message: w.edit.newer };

@@ -24,6 +24,9 @@ import type {
 } from '@whombat/client/home-box-app';
 import {
   dashBlocks,
+  dashboardSectionWidth,
+  dashboardUsesGrid,
+  dashLayoutWords,
   dashLightsOffNote,
   dashLightToggle,
   dashSceneNote,
@@ -71,18 +74,23 @@ import {
 import { RoomDial, RoomWindow, TemperatureChoice } from '../homeBox/RoomCards';
 import { ChartWidgets } from './ChartWidgets';
 import { ComfortWidgets } from './ComfortWidgets';
+import { ControlWidgets } from './ControlWidgets';
+import { DashboardClock } from './DashboardClock';
 import { AllOff, DashboardLights } from './DashboardLights';
 import { DashboardGroup, RoomDisplay } from './DashboardRooms';
 import { ChargerSection, EnergySection } from './dashboardEnergy';
 import { CardHead, DashSlider, DashSwitch, Heading, readsAhead, Spark, StopMark } from './dashParts';
 import { EverydayWidgets } from './EverydayWidgets';
 import s from './HomeDashboards.module.css';
+import { HouseholdWidgets } from './HouseholdWidgets';
+import { InsightWidgets } from './InsightWidgets';
 import { MediaWidgets } from './MediaWidgets';
 import { OutdoorWidgets } from './OutdoorWidgets';
 import { RoutineWidgets } from './RoutineWidgets';
 
 /** Everything a section needs besides its own view. */
 export interface DashCtx {
+  configureWidget?: () => void;
   widgetRooms?: readonly { room: string; name: string }[];
   view: DashboardView;
   o: HomeViewOptions;
@@ -185,19 +193,49 @@ export function DashSections({ sections, ctx }: { sections: readonly DashSection
       nav={ctx}
       active={!!ctx.canSwitch}
     >
-      {blocks.map((b) =>
-        b.kind === 'one' ? (
-          <Section key={b.key} section={b.section} ctx={ctx} />
-        ) : (
-          <div
-            key={b.key}
-            className={b.sections.some((section) => section.kind === 'widget') ? s.widgetGrid : s.cols}
-          >
-            {b.sections.map((section) => (
-              <Section key={section.key} section={section} ctx={ctx} />
-            ))}
-          </div>
-        ),
+      {dashboardUsesGrid(sections) ? (
+        <div className={s.layout} data-dash-grid="">
+          {sections.map((section, index) => {
+            if (section.kind === 'greeting') return null;
+            const next = sections[index + 1];
+            const customise =
+              section.kind === 'widget' &&
+              section.widget.kind === 'heading' &&
+              next?.kind === 'widget' &&
+              next.widget.kind === 'tile' &&
+              ctx.configureWidget;
+            return (
+              <div
+                key={section.key}
+                className={s.cell}
+                data-span={dashboardSectionWidth(section)}
+                data-kind={section.kind === 'widget' ? section.widget.kind : section.kind}
+              >
+                <Section section={section} ctx={ctx} />
+                {customise ? (
+                  <button type="button" className={s.customise} onClick={customise}>
+                    {dashLayoutWords(ctx.o.locale).customise}
+                  </button>
+                ) : null}
+              </div>
+            );
+          })}
+        </div>
+      ) : (
+        blocks.map((b) =>
+          b.kind === 'one' ? (
+            <Section key={b.key} section={b.section} ctx={ctx} />
+          ) : (
+            <div
+              key={b.key}
+              className={b.sections.some((section) => section.kind === 'widget') ? s.widgetGrid : s.cols}
+            >
+              {b.sections.map((section) => (
+                <Section key={section.key} section={section} ctx={ctx} />
+              ))}
+            </div>
+          ),
+        )
       )}
     </RoomDisplay>
   );
@@ -209,6 +247,22 @@ function Section({ section, ctx }: { section: DashSectionView; ctx: DashCtx }) {
     case 'widget': {
       const { widget } = section;
       switch (widget.kind) {
+        case 'heading':
+          return <h2 className={s.sectionHeading}>{widget.title}</h2>;
+        case 'clock':
+          return <DashboardClock widget={widget} ctx={ctx} />;
+        case 'tile':
+        case 'alerts':
+        case 'power_filter':
+          return <ControlWidgets widget={widget} ctx={ctx} />;
+        case 'calendar':
+        case 'list':
+        case 'timers':
+          return <HouseholdWidgets widget={widget} ctx={ctx} />;
+        case 'timeline':
+        case 'statistics':
+        case 'distribution':
+          return <InsightWidgets widget={widget} ctx={ctx} />;
         case 'open_now':
         case 'favourites':
         case 'health':

@@ -1,21 +1,25 @@
+import { LayoutPanel, ShowWhen, WidgetSettings } from './LayoutPanel';
 /* Edit Home's own widgets in place. The library and picker share the dashboard's cards. */
 
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import type { HomeViewOptions } from '@whombat/client/home-box';
 import {
-  DASH_SHOW_WHEN,
   type DashboardSectionKind,
   type DashboardView,
   type DashDraft,
   type DashEdit,
-  type DashShowWhen,
+  type DashWidth,
   dashAirSlot,
+  dashboardSectionWidth,
   dashCanAddItems,
   dashDraftSave,
   dashFigure,
+  dashGroups,
   dashItemFixed,
   dashItems,
+  dashPageShowWhen,
   dashPickKind,
+  dashWidthOf,
   type HomeDashboardWords,
   homeAppError,
   homeDashboardPagesSpoken,
@@ -32,6 +36,7 @@ import {
   useHomeDashboardSave,
 } from '@whombat/client/home-box-app/react';
 import GripVertical from 'lucide-react-native/icons/grip-vertical';
+import SlidersHorizontal from 'lucide-react-native/icons/sliders-horizontal';
 import Trash from 'lucide-react-native/icons/trash';
 import { useEffect, useRef, useState } from 'react';
 import { ScrollView, View } from 'react-native';
@@ -48,9 +53,7 @@ import {
   Check,
   ChevronDown,
   ChevronLeft,
-  ChevronRight,
   ChevronUp,
-  Eye,
   type LucideIcon,
   Pencil,
   Plus,
@@ -181,7 +184,33 @@ function Editor({
   if (preview)
     return (
       <Screen>
-        <PagePreview editor={editor} />
+        {draft.layout ? (
+          <View style={{ paddingHorizontal: DASH_SIDE, paddingTop: DASH_SIDE, gap: 10 }}>
+            <View style={{ gap: 2 }}>
+              <Text size={15} weight={600}>
+                {e.previewTitle}
+              </Text>
+              <Text size={13.5} color={theme.colors.mut}>
+                {e.previewHint}
+              </Text>
+            </View>
+            <View style={{ flexDirection: 'row', gap: 8 }}>
+              <EditBarButton label={e.cancel} onPress={() => navigation.goBack()} />
+              <EditBarButton
+                label={save.isPending ? e.saving : e.done}
+                primary
+                disabled={save.isPending}
+                onPress={done}
+              />
+            </View>
+            {problem ? (
+              <Text size={14} lh={1.45} color={theme.colors.bad} accessibilityLiveRegion="polite">
+                {problem}
+              </Text>
+            ) : null}
+          </View>
+        ) : null}
+        <PagePreview editor={editor} state={here.state} />
       </Screen>
     );
   if (adding)
@@ -231,9 +260,23 @@ function Editor({
           <EditBarButton label={e.preview} onPress={() => editor.setPreview(true)} />
         </View>
         <DashedButton label={e.addSection} wide onPress={() => editor.browse()} />
-        <Text size={13.5} color={theme.colors.mut}>
-          {e.hint}
-        </Text>
+        {draft.layout ? (
+          <>
+            <DashedButton label={e.section} onPress={() => editor.choose('heading')} />
+            <View style={{ gap: 2 }}>
+              <Text size={15} weight={600}>
+                {e.arrange}
+              </Text>
+              <Text size={13.5} color={theme.colors.mut}>
+                {e.arrangeHint}
+              </Text>
+            </View>
+          </>
+        ) : (
+          <Text size={13.5} color={theme.colors.mut}>
+            {e.hint}
+          </Text>
+        )}
         {problem ? (
           <Text size={14} lh={1.45} color={theme.colors.bad} accessibilityLiveRegion="polite">
             {problem}
@@ -533,19 +576,7 @@ function EditSection({
   const sec = draft.pages[draft.page]?.sections[index];
   const [title, setTitle] = useDashTitleField(sec?.title ?? '');
   if (!sec) return null;
-  const items = dashItems(draft, sec, e.lightsOn, { item: e.offItem, home: w.chips.home });
   const kind = w.kinds[sec.kind].name;
-  const selected = editor.selected === index;
-  const setOption = (option: string | boolean) => edit({ type: 'sectionOptions', index, option });
-  const section = editor.sections.find((x) => x.key === `${index}-${sec.kind}`);
-  const toggle =
-    sec.kind === 'lights'
-      ? { on: sec.all, label: e.allRow }
-      : sec.kind === 'readings'
-        ? { on: sec.items.every((item) => item.chart), label: e.chart }
-        : sec.kind === 'greeting'
-          ? { on: sec.mode, label: e.showMode }
-          : null;
   const square = (label: string, Icon: LucideIcon, disabled: boolean, onPress: () => void) => (
     <Touchable
       accessibilityLabel={label}
@@ -567,6 +598,80 @@ function EditSection({
       <Icon size={16} color={theme.colors.ink2} />
     </Touchable>
   );
+  if (sec.kind === 'heading') {
+    const n =
+      dashGroups(draft.pages[draft.page]?.sections ?? []).find((g) => g.heading === index)?.members.length ??
+      0;
+    return (
+      <View
+        onLayout={({ nativeEvent }) => move.bounds.current.set(index, nativeEvent.layout)}
+        style={{
+          marginTop: 12,
+          borderRadius: 16,
+          borderWidth: 1,
+          borderStyle: 'dashed',
+          opacity: move.drag?.from === index ? 0.55 : 1,
+          borderColor: move.drag?.to === index ? theme.colors.brand : theme.colors.line2,
+          padding: 10,
+          gap: 8,
+        }}
+      >
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+          <WidgetGrip index={index} move={move} />
+          <View style={{ flex: 1, minWidth: 0, alignItems: 'flex-start' }}>
+            <Text size={13} color={theme.colors.mut}>
+              {e.widgetCount(n, { count: n })}
+            </Text>
+          </View>
+          {square(e.earlierShort, ChevronUp, index === 0, () => edit({ type: 'sectionMove', index, by: -1 }))}
+          {square(e.laterShort, ChevronDown, index === count - 1, () =>
+            edit({ type: 'sectionMove', index, by: 1 }),
+          )}
+          {square(e.remove, Trash, false, () => edit({ type: 'sectionRemove', index }))}
+        </View>
+        <TextInput
+          accessibilityLabel={e.headingLabel}
+          value={title}
+          maxLength={40}
+          onChangeText={setTitle}
+          onEndEditing={(ev) => {
+            const next = ev.nativeEvent.text.trim();
+            if (!next) setTitle(sec.title);
+            else if (next !== sec.title) edit({ type: 'sectionTitle', index, title: next });
+          }}
+          style={{
+            height: 44,
+            paddingHorizontal: 12,
+            borderRadius: 10,
+            borderWidth: 1,
+            borderColor: theme.colors.line,
+            fontSize: 17,
+            fontWeight: '700',
+            color: theme.colors.ink,
+          }}
+        />
+        {n === 0 ? (
+          <Text size={13} color={theme.colors.mut}>
+            {e.emptySection}
+          </Text>
+        ) : null}
+      </View>
+    );
+  }
+  const items = dashItems(draft, sec, e.lightsOn, { item: e.offItem, home: w.chips.home });
+  const selected = editor.selected === index;
+  const setOption = (option: string | boolean) => edit({ type: 'sectionOptions', index, option });
+  const section = editor.sections.find((x) => x.key === `${index}-${sec.kind}`);
+  const arranging = editor.arranging === index;
+  const width = section ? (dashboardSectionWidth(section) as DashWidth) : dashWidthOf(sec);
+  const toggle =
+    sec.kind === 'lights'
+      ? { on: sec.all, label: e.allRow }
+      : sec.kind === 'readings'
+        ? { on: sec.items.every((item) => item.chart), label: e.chart }
+        : sec.kind === 'greeting'
+          ? { on: sec.mode, label: e.showMode }
+          : null;
   return (
     <View
       onLayout={({ nativeEvent }) => move.bounds.current.set(index, nativeEvent.layout)}
@@ -585,8 +690,14 @@ function EditSection({
         <View style={{ flex: 1, minWidth: 0, alignItems: 'flex-start' }}>
           <Tag text={kind} />
         </View>
-        {square(e.up, ChevronUp, index === 0, () => edit({ type: 'sectionMove', index, by: -1 }))}
-        {square(e.down, ChevronDown, index === count - 1, () => edit({ type: 'sectionMove', index, by: 1 }))}
+        {draft.layout ? null : (
+          <>
+            {square(e.up, ChevronUp, index === 0, () => edit({ type: 'sectionMove', index, by: -1 }))}
+            {square(e.down, ChevronDown, index === count - 1, () =>
+              edit({ type: 'sectionMove', index, by: 1 }),
+            )}
+          </>
+        )}
         {square(e.remove, Trash, false, () => edit({ type: 'sectionRemove', index }))}
       </View>
       <TextInput
@@ -619,15 +730,60 @@ function EditSection({
       >
         <WidgetPreview editor={editor} section={section} />
       </Touchable>
-      {draft.widgets ? (
+      {draft.layout ? (
+        // The mock's tools under a widget: earlier, its size (and so its layout), later.
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+          {square(e.earlierShort, ChevronUp, index === 0, () => edit({ type: 'sectionMove', index, by: -1 }))}
+          <Touchable
+            accessibilityLabel={fill(e.layoutFor, { name: sec.title ?? kind })}
+            accessibilityState={{ expanded: arranging }}
+            onPress={() => editor.arrange(arranging ? null : index)}
+            feedback="wash"
+            ringRadius={10}
+            style={{
+              flex: 1,
+              height: 44,
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: 6,
+              borderRadius: 10,
+              borderWidth: 1,
+              borderColor: arranging ? theme.colors.brand : theme.colors.line,
+            }}
+          >
+            <SlidersHorizontal size={15} color={theme.colors.brand} />
+            <Text size={14} weight={600} color={theme.colors.brand}>
+              {e.widths[width]}
+            </Text>
+          </Touchable>
+          {square(e.laterShort, ChevronDown, index === count - 1, () =>
+            edit({ type: 'sectionMove', index, by: 1 }),
+          )}
+        </View>
+      ) : null}
+      {arranging ? (
+        <LayoutPanel e={e} draft={draft} index={index} sec={sec} width={width} edit={edit} />
+      ) : null}
+      {draft.widgets && !draft.layout ? (
         <ShowWhen
           e={e}
+          choices={dashPageShowWhen(draft)}
           when={sec.showWhen ?? null}
           onChange={(when) => edit({ type: 'sectionShowWhen', index, when })}
         />
       ) : null}
       {selected ? (
         <View style={{ gap: 10 }}>
+          <WidgetSettings
+            canTap={
+              sec.kind === 'tile' && !!editor.input.view.values.find((v) => v.value === sec.value)?.control
+            }
+            e={e}
+            sec={sec}
+            rooms={(editor.overview.data?.floors ?? []).flatMap((f) => f.rooms)}
+            set={(set) => edit({ type: 'sectionSet', index, set })}
+          />
           {sec.kind === 'gauge' ? (
             <GaugeRange
               key={`${sec.value}-${sec.min}-${sec.max}`}
@@ -693,57 +849,6 @@ function EditSection({
           ))}
           {dashCanAddItems(sec) ? <DashedButton label={e.add} onPress={onAddItems} /> : null}
         </View>
-      ) : null}
-    </View>
-  );
-}
-
-/** When a widget shows (Home API 2.38), from a menu as the mock's edit row; every widget shows while editing. */
-function ShowWhen({
-  e,
-  when,
-  onChange,
-}: {
-  e: HomeDashboardWords['edit'];
-  when: DashShowWhen | null;
-  onChange: (when: DashShowWhen | null) => void;
-}) {
-  const theme = useTheme();
-  const now = when ? e.when[when] : e.when.always;
-  return (
-    <View style={{ gap: 4 }}>
-      <DashMenu
-        label={`${e.showWhen}: ${now}`}
-        title={e.showWhen}
-        items={[
-          { id: 'always', title: e.when.always, checked: when === null, onPick: () => onChange(null) },
-          ...DASH_SHOW_WHEN.map((x) => ({
-            id: x,
-            title: e.when[x],
-            checked: when === x,
-            onPick: () => onChange(x),
-          })),
-        ]}
-        style={{
-          flexDirection: 'row',
-          alignItems: 'center',
-          gap: 9,
-          minHeight: 44,
-          paddingHorizontal: 12,
-          borderRadius: 12,
-          backgroundColor: theme.colors.sf2,
-        }}
-      >
-        <Eye size={17} color={theme.colors.ink2} />
-        <Text size={14} color={theme.colors.ink2} numberOfLines={1} style={{ flex: 1 }}>
-          {now}
-        </Text>
-        <ChevronRight size={16} color={theme.colors.mut} />
-      </DashMenu>
-      {when ? (
-        <Text size={12.5} lh={1.4} color={theme.colors.mut}>
-          {e.showWhenHint}
-        </Text>
       ) : null}
     </View>
   );
@@ -1020,7 +1125,7 @@ function Picker({ editor, kind }: { editor: DashboardEditor; kind: DashboardSect
             />
           </View>
         ) : null}
-        {pick !== 'note' ? (
+        {pick !== 'note' && pick !== 'heading' ? (
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 36 }}>
             {kind === 'readings' ? <DashSwitch on={chart} label={e.chart} onChange={setChart} /> : null}
             {kind === 'readings' ? <Text size={14}>{e.chart}</Text> : null}
@@ -1079,6 +1184,11 @@ function Picker({ editor, kind }: { editor: DashboardEditor; kind: DashboardSect
             <FormField label={e.pick.note} value={text} onChangeText={setText} multiline maxLength={280} />
           </View>
         ) : null}
+        {pick === 'heading' ? (
+          <View style={{ padding: DASH_SIDE }}>
+            <FormField label={e.heading} value={text} onChangeText={setText} maxLength={40} autoFocus />
+          </View>
+        ) : null}
         {empty ? (
           <DashQuiet text={kind in e.needs ? e.needs[kind as keyof typeof e.needs] : e.nothing} />
         ) : null}
@@ -1093,7 +1203,7 @@ function Picker({ editor, kind }: { editor: DashboardEditor; kind: DashboardSect
           borderTopColor: theme.colors.line,
         }}
       >
-        {pick !== 'note' ? (
+        {pick !== 'note' && pick !== 'heading' ? (
           <View style={{ flex: 1, height: 44, alignItems: 'center', justifyContent: 'center' }}>
             <Text size={14.5} weight={500} color={theme.colors.ink2} accessibilityLiveRegion="polite">
               {fill(e.picked, { n: picked.length })}
@@ -1101,7 +1211,11 @@ function Picker({ editor, kind }: { editor: DashboardEditor; kind: DashboardSect
           </View>
         ) : null}
         <Button
-          label={pick === 'note' || picked.length <= 1 ? e.addIt : fill(e.addN, { n: picked.length })}
+          label={
+            pick === 'note' || pick === 'heading' || picked.length <= 1
+              ? e.addIt
+              : fill(e.addN, { n: picked.length })
+          }
           disabled={!made}
           onPress={() => made && onAdd(made)}
           style={{ flex: 1 }}

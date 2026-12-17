@@ -1,0 +1,60 @@
+button.clock {
+  width: 100%;
+  min-height: 164px;
+  padding: 22px 30px;
+  gap: 3px;
+  cursor: pointer;
+  text-align: left;
+  border-radius: var(--radius-card-xlarge);
+  color: var(--home-dusk-ink);
+}
+button.clock::before {
+  width: min(100%, 920px);
+}
+.clock time {
+  font: 560 clamp(54px, 8cqw, 76px) / 1 var(--font-sans);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.036em;
+}
+.clock time span {
+  font-size: 0.35em;
+  letter-spacing: normal;
+}
+.date {
+  font-size: 17px;
+  color: var(--home-dusk-sub);
+}
+.icon {
+  position: absolute;
+  right: 15px;
+  top: 15px;
+  width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  border: 1px solid var(--home-dusk-off-edge);
+  background: color-mix(in srgb, var(--home-dusk-sky) 30%, transparent);
+}
+@container (max-width: 880px) {
+  button.clock {
+    min-height: 147px;
+    padding: 19px 24px;
+  }
+}
+@container (max-width: 675px) {
+  button.clock {
+    min-height: 132px;
+    padding: 16px 18px;
+  }
+  button.clock::before {
+    background-image: var(--phone);
+    mask-image: linear-gradient(to right, transparent, var(--ink) 65%);
+  }
+  .clock time {
+    font-size: 46px;
+  }
+  .date {
+    font-size: 14px;
+  }
+}

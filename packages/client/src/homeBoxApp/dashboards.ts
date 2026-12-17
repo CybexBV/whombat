@@ -46,7 +46,7 @@ import { formatHomePercent } from '../homeBox/when';
 import { clientTree } from '../i18n/catalog';
 import { HOME_BOX_WORDS } from '../i18n/messages/homeBox';
 import { HOME_DASHBOARDS_WORDS } from '../i18n/messages/homeDashboards';
-import type { DashWidgetSection } from './dashboardWidgets';
+import { DASH_LAYOUT_KINDS, type DashWidgetSection } from './dashboardWidgets';
 
 /** Whether a Home box keeps dashboards: Home API 2.14 on. */
 export function homeDashboardsSpoken(
@@ -588,12 +588,15 @@ interface SectionBase {
   title: string | null;
   /** From Home API 2.38: when the widget shows; absent: always. The page decides; the edit mode shows every widget. */
   showWhen?: DashboardSection['showWhen'];
+  width?: DashboardSection['width'];
 }
 
 export {
+  DASH_LAYOUT_KINDS,
   DASH_WIDGET_KINDS,
   type DashWidgetKind,
   type DashWidgetSection,
+  homeDashboardLayoutSpoken,
   homeDashboardWidgetsSpoken,
 } from './dashboardWidgets';
 
@@ -853,6 +856,7 @@ export function dashSections(input: DashPageInput): DashSectionView[] {
     const base = {
       key: `${i}-${s.kind}`,
       title: s.title ?? null,
+      ...(s.width ? { width: s.width } : {}),
       ...(s.showWhen ? { showWhen: s.showWhen } : {}),
     };
     switch (s.kind) {
@@ -1462,30 +1466,20 @@ export function dashManageRows(
   });
 }
 
-/* Today's line --------------------------------------------------------------------------------------------------- */
+export { type DashSpark, dashSpark } from './dashboardSpark';
 
-/** Today's line in a box of 0–1 each way: the points read so far, and where the day has got to. */
-export interface DashSpark {
-  points: readonly (readonly [number, number])[];
-  /** How far the day is (0–1): the rest is drawn dotted. */
-  now: number;
+/** Old dashboards keep their normal columns until the first width, divider or layout widget is added. */
+export function dashboardUsesGrid(sections: readonly DashSectionView[]) {
+  return sections.some(
+    (s) =>
+      s.width !== undefined || (s.kind === 'widget' && DASH_LAYOUT_KINDS.some((k) => k === s.widget.kind)),
+  );
 }
 
-/** A day's series as a sparkline: nulls skipped, scaled to its own low and high. Null with fewer than two points. */
-export function dashSpark(series: readonly (number | null)[], length: number): DashSpark | null {
-  const read: [number, number][] = [];
-  series.forEach((v, i) => {
-    if (v !== null && Number.isFinite(v)) read.push([i, v]);
-  });
-  if (read.length < 2) return null;
-  const span = Math.max(1, length - 1);
-  const values = read.map(([, v]) => v);
-  const lo = Math.min(...values);
-  const hi = Math.max(...values);
-  const range = hi - lo || 1;
-  const last = read[read.length - 1]?.[0] ?? 0;
-  return {
-    points: read.map(([i, v]) => [i / span, (v - lo) / range] as const),
-    now: Math.min(1, last / span),
-  };
+export function dashboardSectionWidth(s: DashSectionView) {
+  if (s.kind === 'widget' && s.widget.kind === 'heading') return 'full';
+  if (s.width) return s.width;
+  if (s.kind === 'widget' && s.widget.kind === 'tile') return 'small';
+  if (s.kind === 'widget' && s.widget.kind === 'clock') return 'full';
+  return CARD_KINDS.has(s.kind) ? 'half' : 'full';
 }

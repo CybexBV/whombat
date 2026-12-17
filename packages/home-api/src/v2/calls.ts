@@ -115,6 +115,11 @@ import {
   HOME_CONNECTORS_MINOR,
 } from './connectors.js';
 import {
+  DashboardPlanner,
+  DashboardPlannerInput,
+  HOME_DASHBOARD_PLANNER_MINOR,
+} from './dashboard-planner.js';
+import {
   Dashboard,
   DashboardRef,
   DashboardsBringInInput,
@@ -1453,6 +1458,16 @@ export const HOME_CALLS = {
     ...owner,
     changes: 'devices',
     since: HOME_EQUIPMENT_MINOR,
+  },
+  /**
+   * From 2.39, a dashboard's household board (`dashboard-planner.ts`): its calendar, shared lists and timers, for
+   * whoever may see the dashboard and only while it has that widget. The Home box checks the dashboard and who added
+   * what. A personal dashboard's board is its maker's alone.
+   */
+  'dashboard.planner': {
+    ...read(DashboardPlannerInput, DashboardPlanner),
+    changes: 'home_records',
+    since: HOME_DASHBOARD_PLANNER_MINOR,
   },
   /** From 2.41, a person's own live camera view on the home network. */
   ...CAMERA_LIVE_CALL_SPECS,

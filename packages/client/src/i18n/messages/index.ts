@@ -17,7 +17,10 @@ import { CHAT_WORK_AREAS } from './chatWork';
 import { CONNECTIONS_HOSTS_AREAS } from './connectionsHosts';
 import { DASH_CHARTS_WORDS } from './dashCharts';
 import { DASH_COMFORT_WORDS } from './dashComfort';
+import { DASH_CONTROLS_WORDS } from './dashControls';
 import { DASH_EVERYDAY_WORDS } from './dashEveryday';
+import { DASH_HOUSEHOLD_WORDS } from './dashHousehold';
+import { DASH_INSIGHTS_WORDS } from './dashInsights';
 import { DASH_LAYOUT_WORDS } from './dashLayout';
 import { DASH_MEDIA_WORDS } from './dashMedia';
 import { DASH_OUTDOOR_WORDS } from './dashOutdoor';
@@ -128,6 +131,9 @@ const AREAS = [
   HOME_ENERGY_WORDS,
   HOME_MODES_WORDS,
   HOME_QUICK_WORDS,
+  DASH_HOUSEHOLD_WORDS,
+  DASH_CONTROLS_WORDS,
+  DASH_INSIGHTS_WORDS,
   DASH_LAYOUT_WORDS,
   DASH_EVERYDAY_WORDS,
   DASH_OUTDOOR_WORDS,

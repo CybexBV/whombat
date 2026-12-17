@@ -1246,3 +1246,91 @@ a.lr:hover {
     font-size: 12px;
   }
 }
+
+.layout {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: 14px;
+}
+.cell {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  grid-column: span 6;
+}
+.cell > :only-child {
+  flex: 1;
+  min-width: 0;
+}
+.cell[data-span="small"] {
+  grid-column: span 3;
+}
+.cell[data-span="third"] {
+  grid-column: span 4;
+}
+.cell[data-span="wide"] {
+  grid-column: span 8;
+}
+.cell[data-span="full"] {
+  grid-column: 1 / -1;
+}
+.cell[data-kind="heading"] {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: -3px;
+}
+.cell[data-kind="heading"]:not(:first-child) {
+  margin-top: 9px;
+}
+.sectionHeading {
+  font: 620 1rem / 1.4 var(--font-sans);
+  letter-spacing: -0.02em;
+  overflow-wrap: anywhere;
+}
+button.customise {
+  background: none;
+  border: none;
+  cursor: pointer;
+  color: var(--brand);
+  font: 570 0.875rem / 1.4 var(--font-sans);
+  padding: 6px 0;
+}
+.customise:hover {
+  text-decoration: underline;
+}
+.phoneLayout {
+  max-width: 406px;
+  margin-inline: auto;
+}
+@media (max-width: 600px) {
+  button.phoneToggle {
+    display: none;
+  }
+}
+@container dash (max-width: 900px) {
+  .layout {
+    gap: 12px;
+  }
+  .cell[data-span="third"],
+  .cell[data-span="wide"] {
+    grid-column: span 6;
+  }
+}
+@container dash (max-width: 720px) {
+  .layout {
+    gap: 10px;
+  }
+  .cell[data-span] {
+    grid-column: 1 / -1;
+  }
+  .cell[data-span="small"][data-kind="tile"] {
+    grid-column: span 6;
+  }
+}
+@container dash (max-width: 345px) {
+  .cell[data-span="small"][data-kind="tile"] {
+    grid-column: 1 / -1;
+  }
+}
