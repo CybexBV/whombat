@@ -487,7 +487,8 @@ describe('Take over on the phone', () => {
 
 describe('What still needs Home Assistant on the phone', () => {
   it('lists what Home Assistant still runs and what only it reaches; Start over asks once, then Connect', async () => {
-    const screen = await drawMove(hereFor('owner', 'done'), { status: true });
+    const moving = hereFor('owner', 'done');
+    const screen = await drawMove(moving, { status: true });
     await until(screen, () => has(screen, 'home-move-status'));
     await until(screen, () => has(screen, 'home-move-still-runs'));
     await until(screen, () => has(screen, 'home-move-reach'));
@@ -500,6 +501,15 @@ describe('What still needs Home Assistant on the phone', () => {
     await tap(screen, 'home-move-start-over-sure');
     await press(screen, submit);
     await until(screen, () => has(screen, 'home-move-connect'), 10_000);
+    // Start over keeps the Home Assistant: going on with it takes the move to Bring in on the Home box too.
+    expect(moving.fake.migration.migration()).toMatchObject({
+      state: 'not_started',
+      homeAssistant: { url: expect.any(String) },
+    });
+    await until(screen, () => has(screen, 'home-move-ha-works'));
+    await press(screen, W.continue);
+    await until(screen, () => has(screen, 'home-move-bring-in'));
+    expect(moving.fake.migration.migration()).toMatchObject({ state: 'setting_up', step: 'bring_in' });
     await screen.unmount();
   }, 20_000);
 

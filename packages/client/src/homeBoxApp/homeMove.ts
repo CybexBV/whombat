@@ -321,6 +321,14 @@ export function homeMoveConnectView(
   };
 }
 
+/**
+ * Whether going on with the Home Assistant the Home box already reads still takes the move to Bring in: before Bring in,
+ * and after Start over, which starts the move again and keeps that Home Assistant.
+ */
+export function homeMoveToBringIn(m: Pick<Migration, 'state' | 'step'>): boolean {
+  return m.state === 'not_started' || (m.state === 'setting_up' && m.step === 'home_assistant');
+}
+
 /** What Continue does: the token Home gets, by its name in Home Assistant. */
 export function homeMoveTokenLine(home: string, o: HomeViewOptions = {}): { label: string; line: string } {
   const w = words(o).connect;

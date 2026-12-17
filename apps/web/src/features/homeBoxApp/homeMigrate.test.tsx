@@ -12,7 +12,7 @@ import { useHomeOverview } from '@whombat/client/home-box/react';
 import type { HomeConnection } from '@whombat/client/home-box-app';
 import { homeMoveFill, homeMoveWords } from '@whombat/client/home-box-app';
 import type { FakeMigrationScenario } from '@whombat/client/home-box-app/fake';
-import { useHomeBoxQueryClient } from '@whombat/client/home-box-app/react';
+import { useHomeBoxQueryClient, useHomeMigration } from '@whombat/client/home-box-app/react';
 import { type ReactNode, useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { HOME_MIGRATION_FIXTURE_KEY } from '../../app/homeBoxAppFixtures';
@@ -365,10 +365,24 @@ describe('Take over', () => {
   });
 });
 
+/** Where the move stands on the Home box, as its read says it: `state:step`. */
+function MoveState() {
+  const here = useHomeBoxHere();
+  const m = useHomeMigration(here?.app ?? null).data;
+  return <output data-move-state={m ? `${m.state}:${m.step ?? ''}` : ''} />;
+}
+
 describe('What still needs Home Assistant', () => {
   it('lists what Home Assistant still runs and what only it reaches; Start over asks once, then Connect', async () => {
     const user = userEvent.setup();
-    page('owner', 'done', '/?status=true');
+    renderIn(
+      services('owner', 'done'),
+      <InHomeBox>
+        <HomeMigratePage />
+        <MoveState />
+      </InHomeBox>,
+      '/?status=true',
+    );
     await found('[data-home-migrate-step="status"]');
     await found('[data-home-migrate-card="still-runs"]');
     await found('[data-home-migrate-card="reach"]');
@@ -380,6 +394,11 @@ describe('What still needs Home Assistant', () => {
     await user.click(await found('[data-home-migrate-start-over-sure]'));
     await user.click(await enabled('[data-home-migrate-start-over-confirm]'));
     await found('[data-home-migrate-step="connect"]', 10_000);
+    // Start over keeps the Home Assistant: going on with it takes the move to Bring in on the Home box too.
+    await found('[data-move-state="not_started:"]');
+    await user.click(await enabled('[data-home-migrate-primary="connect"]'));
+    await found('[data-home-migrate-step="bring_in"]');
+    await found('[data-move-state="setting_up:bring_in"]');
   });
 
   it('offers Home’s AI where it is set up, and shows what it suggests once it is done', async () => {

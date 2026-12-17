@@ -530,8 +530,9 @@ export function createFakeMigration(options: FakeMigrationOptions): FakeMigratio
 
   /**
    * `migration.clearImport`: a preview with a confirmation, then the clearing. Home's control must be handed back first;
-   * a confirmation from before any change previews again. The move starts over with the Home box's connection kept and
-   * the pause as it is; the made-up home's devices stay, as Home's own.
+   * a confirmation from before any change previews again. The move starts over with the Home box's connection and the
+   * Home Assistant it moves from kept, as the Home box keeps them, and the pause as it is; the made-up home's devices
+   * stay, as Home's own.
    */
   const clearImport = (input: Record<string, unknown>): FakeMigrationAnswer => {
     const token = (revision + 1).toString(16).padStart(64, '0');
@@ -552,7 +553,7 @@ export function createFakeMigration(options: FakeMigrationOptions): FakeMigratio
       return answer('empty', null, { devices: 0, rooms: 0, floors: 0, dashboards: 0, rules: 0, scenes: 0 });
     if (s.phase === 'control') return answer('hand_back');
     if (input.confirm !== token) return answer('preview', token);
-    s = emptySnapshot(s.connection);
+    s = { ...emptySnapshot(s.connection), homeAssistant: s.homeAssistant };
     touched(['migration', 'rules', 'devices', 'rooms', 'settings']);
     return answer('cleared');
   };

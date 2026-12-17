@@ -14,6 +14,7 @@ import {
   homeMoveHead,
   homeMoveManualProblem,
   homeMoveScreen,
+  homeMoveToBringIn,
   homeMoveTokenLine,
   homeMoveUrlOk,
   type Migration,
@@ -102,7 +103,7 @@ function FromWhombats({
     const ha = mig.homeAssistant;
     // The Home box already reads this Home Assistant with a token of its own: no second token.
     if (ha && (ha.ha ?? ha.url) === (chosen.ha ?? chosen.url)) {
-      if (mig.state === 'setting_up' && mig.step === 'home_assistant')
+      if (homeMoveToBringIn(mig))
         return set.mutate(
           { do: 'step', step: 'bring_in' },
           { onSuccess: (next) => toBringIn(ctx, next), onError: ctx.fail },
@@ -362,7 +363,7 @@ function Manual({ ctx, fromList }: { ctx: MoveCtx; fromList: (() => void) | null
   const go = () => {
     setProblem(null);
     if (keeping) {
-      if (mig.state === 'setting_up' && mig.step === 'home_assistant')
+      if (homeMoveToBringIn(mig))
         return set.mutate(
           { do: 'step', step: 'bring_in' },
           { onSuccess: (next) => toBringIn(ctx, next), onError: ctx.fail },

@@ -29,6 +29,7 @@ import {
   homeMoveSpoken,
   homeMoveStale,
   homeMoveStartOverView,
+  homeMoveToBringIn,
   homeMoveUrlOk,
   homeMoveWords,
 } from './homeMove';
@@ -222,6 +223,13 @@ describe('Connect', () => {
       homeMoveConnectView([{ ...answer('w1', 'Burrow HQ', [cant('not_admin')]), testing: true }], HOME, o)
         .cant,
     ).toBe(false);
+  });
+  it('takes the move to Bring in with the Home Assistant Home reads, before Bring in and after Start over', () => {
+    expect(homeMoveToBringIn({ state: 'setting_up', step: 'home_assistant' })).toBe(true);
+    // Start over starts the move again and keeps the Home Assistant.
+    expect(homeMoveToBringIn({ state: 'not_started', step: null })).toBe(true);
+    expect(homeMoveToBringIn({ state: 'setting_up', step: 'bring_in' })).toBe(false);
+    expect(homeMoveToBringIn({ state: 'shadow', step: null })).toBe(false);
   });
   it('says under which field an address and token didn’t work', () => {
     expect(homeMoveUrlOk('homeassistant.local')).toBe(false);
