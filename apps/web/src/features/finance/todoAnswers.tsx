@@ -396,7 +396,7 @@ export function actionLabel(a: TodoAction | ChooseAction, fmt: FinanceFormat, pr
     case 'accountant_dismiss':
       return t('fin.acd.dismiss');
     case 'open':
-      return t('fin.open');
+      return a.what === 'payment' ? t('fin.acd.showPayment') : t('fin.open');
   }
 }
 
@@ -429,6 +429,7 @@ export function actionKey(a: TodoAction): string {
   if (a.kind === 'route') return `route:${a.administrationId}`;
   if (a.kind === 'item_answer' || a.kind === 'purchase_pair' || a.kind === 'suspense_answer')
     return `${a.kind}:${a.answer}`;
+  if (a.kind === 'open' && a.what) return `open:${a.what}`;
   return a.kind;
 }
 
