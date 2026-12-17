@@ -34,6 +34,7 @@ import {
   homeMigratePickView,
   homeMigrateProblemText,
   homeMigrateRoomsView,
+  homeMigrateScoreless,
   homeMigrateScreen,
   homeMigrateTokenLine,
   homeMigrateWords,
@@ -263,8 +264,8 @@ function Migrate({ here }: { here: HomeBoxHere }) {
       {showTakeOver ? (
         <TakeOverScreen ctx={ctx} m={data} onHandedBack={picked} />
       ) : screen === 'shadow' ? (
-        // From 2.22 Shadow only pauses control: no score, no week, nothing to wait for.
-        moveIn ? (
+        // From 2.22, and wherever Shadow needs no good days, it only pauses control: no score, no week, no wait.
+        moveIn || homeMigrateScoreless(data.shadow) ? (
           <MoveInShadowScreen ctx={ctx} m={data} onTakeOver={previewTakeOver} onSort={toSort} />
         ) : (
           <ShadowScreen ctx={ctx} m={data} onTakeOver={previewTakeOver} onSort={toSort} />

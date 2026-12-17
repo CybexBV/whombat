@@ -17,7 +17,6 @@ import {
   MIGRATION_GOOD_DAYS,
   MIGRATION_STEPS,
   type Migration,
-  type MigrationCard,
   type MigrationStep,
   type Overview,
   type RuleRow,
@@ -27,6 +26,7 @@ import {
   WHOLE_HOME_GROUP,
 } from '@whombat/home-api/v2';
 import { formatHomeMaker, formatHomeNumber } from '../homeBox/format';
+import { type HomeRuleHold, homeRuleHeldBySuggestion } from '../homeBox/ruleChecks';
 import { formatHomeCount, homeList, homeMoment } from '../homeBox/views';
 import { type HomeViewOptions, homeClock, homeSince } from '../homeBox/when';
 import { clientTree } from '../i18n/catalog';
@@ -717,6 +717,15 @@ export function homeMigrateHaAutomations(m: Pick<Migration, 'takeOver'>): number
 
 /* Shadow --------------------------------------------------------------------------------------------------------- */
 
+/**
+ * Whether Shadow has nothing to wait for: a Home box that stops reading Home Assistant after Bring in keeps no score
+ * and counts no good days, so it needs none (`needs` 0) and is ready as soon as Shadow starts. An older Home box needs
+ * its seven good days, and the move shows their week.
+ */
+export function homeMigrateScoreless(shadow: { needs: number } | null | undefined): boolean {
+  return !!shadow && shadow.needs === 0;
+}
+
 export interface HomeMigrateDayView {
   day: string;
   label: string;
@@ -742,6 +751,10 @@ export interface HomeMigrateTileView {
 }
 
 export interface HomeMigrateShadowView {
+  /** Nothing to wait for (`homeMigrateScoreless`): no score, good days, week or Home Assistant tile; Take over at once. */
+  scoreless: boolean;
+  /** That Home doesn't need Home Assistant to take over; only without a score. */
+  free: string | null;
   sub: string;
   tiles: HomeMigrateTileView[];
   days: HomeMigrateDayView[];
@@ -842,6 +855,30 @@ export function homeMigrateShadowView(
   const s = m.shadow;
   if (!s) return null;
   const w = words(o).shadow;
+  const sent: HomeMigrateTileView = {
+    key: 'sent',
+    label: w.sent,
+    value: s.sent === 0 ? w.nothing : w.sentSome(s.sent),
+    sub: fill(w.sentSub, { when: homeMoment(s.since, o) }),
+    link: null,
+    tone: s.sent === 0 ? 'ok' : null,
+    word: true,
+  };
+  const nothingSent = [w.nothingSentLine, homeMigrateStopped(s, o)].filter(Boolean).join(' ');
+  if (homeMigrateScoreless(s))
+    return {
+      scoreless: true,
+      free: w.free,
+      sub: fill(w.sub, { when: longDay(s.since, o) }),
+      tiles: [sent],
+      days: [],
+      ready: null,
+      takeNow: true,
+      nothingSent,
+      // Home no longer reads Home Assistant, so how it last answered says nothing about the move.
+      haState: null,
+      foot: null,
+    };
   const offer = !!s.ready && (!s.keepListening || s.keepListening < s.ready);
   const today = week?.days.find((d) => d.state === 'today') ?? null;
   // `ready` is when the last good day ended, so its own day is the minute before.
@@ -857,6 +894,8 @@ export function homeMigrateShadowView(
   ].filter((x): x is string => x !== null);
   const conn = ha?.connection ?? null;
   return {
+    scoreless: false,
+    free: null,
     sub: fill(w.sub, { when: longDay(s.since, o) }),
     tiles: [
       {
@@ -882,15 +921,7 @@ export function homeMigrateShadowView(
         tone: null,
         word: false,
       },
-      {
-        key: 'sent',
-        label: w.sent,
-        value: s.sent === 0 ? w.nothing : w.sentSome(s.sent),
-        sub: fill(w.sentSub, { when: homeMoment(s.since, o) }),
-        link: null,
-        tone: s.sent === 0 ? 'ok' : null,
-        word: true,
-      },
+      sent,
       {
         key: 'ha',
         label: w.ha,
@@ -904,7 +935,7 @@ export function homeMigrateShadowView(
     days: week ? homeMigrateDaysView(week, o) : [],
     ready: offer && from && to ? { title: w.ready, line: fill(w.readyLine, { from, to }) } : null,
     takeNow: !offer,
-    nothingSent: [w.nothingSentLine, homeMigrateStopped(s, o)].filter(Boolean).join(' '),
+    nothingSent,
     haState: conn
       ? {
           tone: conn.state === 'ok' ? 'ok' : 'warn',
@@ -1004,7 +1035,45 @@ function whatOf(g: Pick<TakeOverGroup, 'automations' | 'scenes'>, o: HomeViewOpt
   return fill(w.and, { a, b: w.scenes(g.scenes) });
 }
 
-export function homeMigrateGroupView(g: TakeOverGroup, o: HomeViewOptions = {}): HomeMigrateGroupView {
+/** A room group's rules a Home box without checks holds back from taking over, by why. */
+export interface HomeMigrateGroupHeld {
+  held: { rule: string; why: HomeRuleHold }[];
+  /** Whether Take over still has a rule of the group to switch on that nothing holds. */
+  free: boolean;
+}
+
+/**
+ * The rules of a ready room group that a Home box without checks holds back: one the AI move holds (`holding`:
+ * `homeMoveAiHolding`), or one Take over left off while it took the others, which only an automation deleted beside it
+ * does. Null on an older Home box, whose rules carry checks that say why on the Take over page, and while the group
+ * isn't ready.
+ */
+export function homeMigrateGroupHeld(
+  g: Pick<TakeOverGroup, 'rules' | 'state'>,
+  rules: readonly Pick<RuleRow, 'rule' | 'on' | 'check' | 'takesOver'>[],
+  holding: ReadonlySet<string> | null | undefined,
+): HomeMigrateGroupHeld | null {
+  if (g.state !== 'ready') return null;
+  const byId = new Map(rules.map((r) => [r.rule, r]));
+  const members = g.rules.flatMap((id) => {
+    const r = byId.get(id);
+    return r ? [r] : [];
+  });
+  if (members.length === 0 || members.some((r) => r.check)) return null;
+  const partly = members.some((r) => r.on);
+  const left = members.filter((r) => !r.on && r.takesOver.length > 0);
+  const held: HomeMigrateGroupHeld['held'] = [];
+  for (const r of left) {
+    if (homeRuleHeldBySuggestion(r, holding)) held.push({ rule: r.rule, why: 'suggestion' });
+    else if (partly) held.push({ rule: r.rule, why: 'deleted_part' });
+  }
+  return held.length ? { held, free: held.length < left.length } : null;
+}
+
+export function homeMigrateGroupView(
+  g: TakeOverGroup,
+  o: HomeViewOptions & { held?: HomeMigrateGroupHeld | null; owner?: boolean } = {},
+): HomeMigrateGroupView {
   const w = words(o).takeOver.rooms;
   const what = whatOf(g, o);
   const base = { group: g.group, name: groupName(g, o), state: g.state };
@@ -1043,6 +1112,22 @@ export function homeMigrateGroupView(g: TakeOverGroup, o: HomeViewOptions = {}):
         };
       if (g.automations === 0 && g.scenes === 0)
         return { ...base, tone: null, line: w.nothing, actions: [], busy: null };
+      if (o.held) {
+        // Rules a hold keeps back wait, and say why; the owner takes one over anyway on its own page.
+        const count = (why: HomeRuleHold) => o.held?.held.filter((h) => h.why === why).length ?? 0;
+        const waits = [
+          count('suggestion') ? w.held.suggestion(count('suggestion')) : null,
+          count('deleted_part') ? w.held.deleted_part(count('deleted_part')) : null,
+        ].filter((x): x is string => x !== null);
+        const line = [o.held.free ? fill(w.ready, { what }) : null, ...waits].filter(Boolean).join(' · ');
+        return {
+          ...base,
+          tone: null,
+          line: o.owner ? `${line}. ${w.heldAnyway}` : line,
+          actions: o.held.free ? ['take'] : [],
+          busy: null,
+        };
+      }
       return { ...base, tone: null, line: fill(w.ready, { what }), actions: ['take'], busy: null };
   }
 }
@@ -1050,7 +1135,13 @@ export function homeMigrateGroupView(g: TakeOverGroup, o: HomeViewOptions = {}):
 export function homeMigrateTakeOverView(
   m: Pick<Migration, 'takeOver' | 'done' | 'state'>,
   home: string,
-  o: HomeViewOptions & { role?: HomeRole | null } = {},
+  o: HomeViewOptions & {
+    role?: HomeRole | null;
+    /** The rules, to say which of a group a Home box without checks holds back (`homeMigrateGroupHeld`). */
+    rules?: readonly Pick<RuleRow, 'rule' | 'on' | 'check' | 'takesOver'>[] | null;
+    /** The automations the AI move holds back (`homeMoveAiHolding`). */
+    holding?: ReadonlySet<string> | null;
+  } = {},
 ): HomeMigrateTakeOverView | null {
   const t = m.takeOver;
   if (!t) return null;
@@ -1076,7 +1167,13 @@ export function homeMigrateTakeOverView(
     ownerOnly: !controlTaken && !owner,
     busy: t.control.state === 'switching',
   };
-  const groups = t.rooms.groups.map((g) => homeMigrateGroupView(g, o));
+  const groups = t.rooms.groups.map((g) =>
+    homeMigrateGroupView(g, {
+      ...o,
+      owner,
+      held: o.rules ? homeMigrateGroupHeld(g, o.rules, o.holding) : null,
+    }),
+  );
   const of = t.rooms.groups.length;
   const taken = t.rooms.groups.filter((g) => g.state === 'taken').length;
   const look = t.rooms.groups.filter((g) => g.state === 'needs_look').length;
@@ -1189,116 +1286,6 @@ export function homeMigrateHandBackRows(
   return rows;
 }
 
-/* The card on Home ----------------------------------------------------------------------------------------------- */
-
-export interface HomeMigrateCardView {
-  kind: 'start' | 'left' | 'shadow' | 'ready' | 'taking';
-  icon: 'swap' | 'ear' | 'check';
-  title: string;
-  line: string;
-  /** The button, for owners and admins; members see the card without one. */
-  action: string | null;
-  primary: boolean;
-  /** Seven dots: the good days, and today's while it can still be good. */
-  dots: { good: number; of: number; today: boolean } | null;
-}
-
-/**
- * The card on Home for the move as it stands, or null: nothing while it hasn't started (unless `offer`, when a Whombat
- * of the person's reaches a working Home Assistant) and nothing once it is done. A member sees Shadow and Take over,
- * never where the wizard was left.
- */
-export function homeMigrateCardView(
-  card: MigrationCard,
-  o: HomeViewOptions & {
-    role?: HomeRole | null;
-    /** A Whombat of the person's reaches a Home Assistant that works: its name. */
-    offer?: string | null;
-    /** Today's score, when the person reads `migration` too. */
-    matched?: number | null;
-  } = {},
-): HomeMigrateCardView | null {
-  const w = words(o).card;
-  const can = homeMigrateMayRun(o.role);
-  const open = words(o).open;
-  switch (card.state) {
-    case 'not_started':
-      if (!can || o.offer === undefined) return null;
-      return {
-        kind: 'start',
-        icon: 'swap',
-        title: w.start,
-        line: o.offer ? fill(w.startLineVia, { whombat: o.offer }) : w.startLine,
-        action: words(o).start,
-        primary: true,
-        dots: null,
-      };
-    case 'setting_up':
-      if (!can) return null;
-      return {
-        kind: 'left',
-        icon: 'swap',
-        title: fill(w.left, { step: words(o).steps[card.step ?? 'home_assistant'] }),
-        line: card.guessesOpen ? w.leftLine(card.guessesOpen) : w.leftLineNone,
-        action: w.goOn,
-        primary: false,
-        dots: null,
-      };
-    case 'shadow': {
-      const s = card.shadow ?? { goodDays: 0, needs: MIGRATION_GOOD_DAYS, ready: false };
-      if (s.ready)
-        return {
-          kind: 'ready',
-          icon: 'check',
-          title: w.ready,
-          line: can ? w.readyLine : w.shadowMember,
-          action: can ? words(o).takeOver.take : null,
-          primary: true,
-          dots: { good: s.goodDays, of: s.needs, today: false },
-        };
-      const progress = [
-        fill(w.goodDays, { n: s.goodDays, of: s.needs }),
-        o.matched !== null && o.matched !== undefined
-          ? fill(w.matchedToday, { pct: formatMigratePercent(o.matched, o.locale) })
-          : null,
-      ]
-        .filter((x): x is string => x !== null)
-        .join(' · ');
-      return {
-        kind: 'shadow',
-        icon: 'ear',
-        title: w.shadow,
-        line: can ? fill(w.shadowLine, { progress }) : w.shadowMember,
-        action: can ? open : null,
-        primary: false,
-        dots: can ? { good: s.goodDays, of: s.needs, today: true } : null,
-      };
-    }
-    case 'taking_over': {
-      const r = card.takeOver?.rooms ?? { taken: 0, of: 0 };
-      return {
-        kind: 'taking',
-        icon: 'swap',
-        title: w.taking,
-        line: can ? fill(w.takingLine, { taken: r.taken, of: r.of }) : w.takingMember(r.taken),
-        action: can ? open : null,
-        primary: false,
-        dots: null,
-      };
-    }
-    default:
-      return null;
-  }
-}
-
-/** The line under Home's rooms while Home listens: it only watches. */
-export function homeMigrateShadowNote(
-  card: MigrationCard | null | undefined,
-  o: HomeViewOptions = {},
-): string | null {
-  return card?.state === 'shadow' ? words(o).card.shadowNote : null;
-}
-
 /* Settings ------------------------------------------------------------------------------------------------------- */
 
 export interface HomeMigrateSettingsRow {
@@ -1312,20 +1299,24 @@ export interface HomeMigrateSettingsRow {
   ghost: boolean;
 }
 
-/** Settings' Migrate from Home Assistant row, for owners and admins. */
+/**
+ * Settings' Migrate from Home Assistant row, for owners and admins. Without a score (`scoreless`, or Shadow needing no
+ * good days) it says neither a week to listen nor good days, and Shadow offers Take over at once.
+ */
 export function homeMigrateSettingsRow(
   m: Migration,
-  o: HomeViewOptions & { matched?: number | null } = {},
+  o: HomeViewOptions & { matched?: number | null; scoreless?: boolean } = {},
 ): HomeMigrateSettingsRow {
   const w = words(o).settings;
   const title = w.migrate;
   const s = m.shadow;
+  const scoreless = o.scoreless === true || homeMigrateScoreless(s);
   switch (m.state) {
     case 'not_started':
       return {
         title,
         strong: null,
-        text: w.rowNone,
+        text: scoreless ? w.rowNoneNow : w.rowNone,
         note: null,
         action: 'start',
         primary: true,
@@ -1342,6 +1333,16 @@ export function homeMigrateSettingsRow(
         ghost: false,
       };
     case 'shadow': {
+      if (scoreless)
+        return {
+          title,
+          strong: w.rowShadowNow,
+          text: null,
+          note: w.rowShadowNote,
+          action: 'take',
+          primary: true,
+          ghost: false,
+        };
       const offer = !!s?.ready && (!s.keepListening || s.keepListening < s.ready);
       if (offer)
         return {

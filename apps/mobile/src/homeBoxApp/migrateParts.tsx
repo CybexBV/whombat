@@ -8,6 +8,7 @@ import {
   type HomeOverview,
   homeMigrateCardView,
   homeMigrateMayRun,
+  homeMigrateScoreless,
   homeMigrateShadowNote,
   homeMigrationSpoken,
   homeMoveInSpoken,
@@ -20,7 +21,7 @@ import { useAllSnapshots, useAllWhombats } from '../all/host';
 import { useBurrowName } from '../data/BurrowProvider';
 import { useIsOwner } from '../data/role';
 import { demoHaFolder, demoWhombatHomeApi } from '../fixtures/homeBoxApp';
-import { useI18n, useMobileT } from '../i18n';
+import { useI18n } from '../i18n';
 import { useManaged } from '../managed/context';
 import { useAppNavigation } from '../navigation/hooks';
 import { HomeCard, HomeQuietLine } from '../screens/homeBox/parts';
@@ -183,11 +184,11 @@ export function HomeMigrateCard({
   const { rawLocale } = useI18n();
   const theme = useTheme();
   const navigation = useAppNavigation();
-  const { t } = useMobileT();
   const card = overview?.migration ?? null;
   const can = useMayMigrate(here);
-  // From Home API 2.22 Shadow only pauses control: no score and no good days to count.
-  const scoreless = here.state.phase === 'open' && homeMoveInSpoken(here.state.api);
+  // From Home API 2.22, and wherever Shadow needs no good days, it only pauses control: no score, no good days.
+  const scoreless =
+    (here.state.phase === 'open' && homeMoveInSpoken(here.state.api)) || homeMigrateScoreless(card?.shadow);
   // Today's score is in the move itself, which only owners and admins read.
   const migration = useHomeMigration(here.app, can && card?.state === 'shadow' && !scoreless);
   const view = card
@@ -196,6 +197,7 @@ export function HomeMigrateCard({
         role: here.role,
         offer: null,
         matched: scoreless ? null : (migration.data?.shadow?.today?.matched ?? null),
+        scoreless,
       })
     : null;
   const box = here.box;
@@ -229,22 +231,14 @@ export function HomeMigrateCard({
               strokeWidth={1.75}
             />
           </View>
-          <View
-            style={{ flex: 1, gap: 3 }}
-            accessible
-            accessibilityLabel={`${view.title}. ${scoreless && view.kind === 'start' ? t('homeMoveIn.move.startLine') : scoreless && can && (view.kind === 'shadow' || view.kind === 'ready') ? t('homeMoveIn.move.shadowLine') : view.line}`}
-          >
+          <View style={{ flex: 1, gap: 3 }} accessible accessibilityLabel={`${view.title}. ${view.line}`}>
             <Text size={15} weight={600}>
               {view.title}
             </Text>
             <Text size={13.5} lh={1.45} color={theme.colors.ink2}>
-              {scoreless && view.kind === 'start'
-                ? t('homeMoveIn.move.startLine')
-                : scoreless && can && (view.kind === 'shadow' || view.kind === 'ready')
-                  ? t('homeMoveIn.move.shadowLine')
-                  : view.line}
+              {view.line}
             </Text>
-            {view.dots && !scoreless ? <Dots dots={view.dots} /> : null}
+            {view.dots ? <Dots dots={view.dots} /> : null}
           </View>
         </View>
         {view.action ? (

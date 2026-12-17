@@ -33,6 +33,7 @@ import {
   homeMigratePickView,
   homeMigrateProblemText,
   homeMigrateRoomsView,
+  homeMigrateScoreless,
   homeMigrateScreen,
   homeMigrateTokenLine,
   homeMigrateWords,
@@ -341,15 +342,15 @@ function Migrate({
       />
     );
   }
+  // From 2.22, and wherever Shadow needs no good days, it only pauses control: no score, no week, no wait.
   if (screen === 'shadow')
-    return moveIn ? (
+    return moveIn || homeMigrateScoreless(data.shadow) ? (
       <MoveInShadowScreen
         shadow={data.shadow}
         ctx={ctx}
         onTakeOver={() => setTakeOver(true)}
         onSort={() => onSort(true)}
-        onStarts={() => onShow('starts')}
-        onStatus={() => onShow('status')}
+        {...(moveIn && { onStarts: () => onShow('starts'), onStatus: () => onShow('status') })}
       />
     ) : (
       <ShadowScreen ctx={ctx} m={data} onTakeOver={() => setTakeOver(true)} onSort={() => onSort(true)} />

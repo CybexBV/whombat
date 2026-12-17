@@ -20,6 +20,7 @@ import {
   type RuleCheckDetail,
 } from '@whombat/home-api/v2';
 import { useEffect, useMemo, useRef } from 'react';
+import { homeMoveAiHolding } from '../homeBox/ruleChecks';
 import { HomeBoxV2Error } from '../homeBox/v2/whombat';
 import { QUERY_ROOT } from '../query/keys';
 import type { HomeAppApi } from './api';
@@ -101,6 +102,20 @@ export function useHomeMoveAiProposals(api: HomeAppApi | null, enabled = true) {
     retry: retryReadOnce,
   });
 }
+
+/**
+ * The Home Assistant automations the AI move holds back from taking over (`homeMoveAiHolding`), from every page of its
+ * suggestions: null only while they are read; empty when `enabled` is false (a member, a Home box before the AI move)
+ * or they can't be read, so nothing is said to be held by a suggestion then.
+ */
+export function useHomeMoveAiHolding(api: HomeAppApi | null, enabled = true): ReadonlySet<string> | null {
+  const proposals = useHomeMoveAiProposals(api, enabled);
+  const data = enabled ? proposals.data : undefined;
+  const reading = enabled && api !== null && proposals.isPending && !proposals.isError;
+  return useMemo(() => (data ? homeMoveAiHolding(data) : reading ? null : NOTHING_HELD), [data, reading]);
+}
+
+const NOTHING_HELD: ReadonlySet<string> = new Set();
 
 /** Start a run, with the person's consent to what goes to the AI; the answer is the move as it stands now. */
 export function useHomeMoveAiStart(api: HomeAppApi | null) {

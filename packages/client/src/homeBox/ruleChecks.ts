@@ -4,12 +4,18 @@
  * the line on its page, the Take over page with its meter and its three sections (ready, being checked, can't check),
  * rules from one Home Assistant automation that take over together, and what Take over anyway asks first. Rules the
  * apps can't show in full say so. Pure: the web and the phone read the same words.
+ *
+ * A Home box that no longer reads Home Assistant after Bring in runs no checks: its rule rows carry none, and a rule
+ * without one is ready to take over. Such a box still holds a rule back while the AI move has a suggestion for one of
+ * its automations that nobody accepted, or while an automation made from the same Home Assistant automation was
+ * deleted; it then refuses with `check_needed` and the owner may still take it over anyway (`homeRuleHold`).
  */
 import { formatLocaleOf } from '@whombat/core/i18n';
 import {
   HOME_RULE_CHECKS_MINOR,
   type HomeApiVersion,
   type HomeRole,
+  type Proposal,
   RULE_CHECK_MATCHES_NEEDED,
   type RuleCheck,
   type RuleCheckState,
@@ -111,13 +117,55 @@ export function homeRuleCheckView(
   };
 }
 
-/** The one line on a rule's page while it is checked before it takes over; null when it is on or has no check. */
+/* Held without a check --------------------------------------------------------------------------------------------- */
+
+/** Why a Home box without checks holds a rule back from taking over. */
+export type HomeRuleHold = 'suggestion' | 'deleted_part';
+
+/**
+ * The Home Assistant automations the AI move holds back from taking over: those its rule suggestions name that nobody
+ * accepted (proposed, declined or stale). `move.ai.proposals` lists the newest run's, the only one that holds.
+ */
+export function homeMoveAiHolding(
+  proposals: { items: readonly Proposal[] } | null | undefined,
+): ReadonlySet<string> {
+  const out = new Set<string>();
+  for (const p of proposals?.items ?? [])
+    if (p.kind === 'rule' && p.state !== 'accepted') for (const id of p.payload.takesOver) out.add(id);
+  return out;
+}
+
+/** Whether the AI move holds this rule back: a suggestion nobody accepted names one of its automations. */
+export function homeRuleHeldBySuggestion(
+  row: Pick<RuleRow, 'takesOver'>,
+  holding: ReadonlySet<string> | null | undefined,
+): boolean {
+  return !!holding && row.takesOver.some((c) => holding.has(c.entity));
+}
+
+/**
+ * Why a Home box without checks holds a rule back, once it is known to: the AI move's suggestion for one of its
+ * automations, or else an automation made from the same Home Assistant automation that was deleted (the only two holds
+ * such a box has).
+ */
+export function homeRuleHold(
+  row: Pick<RuleRow, 'takesOver'>,
+  holding: ReadonlySet<string> | null | undefined,
+): HomeRuleHold {
+  return homeRuleHeldBySuggestion(row, holding) ? 'suggestion' : 'deleted_part';
+}
+
+/**
+ * The one line on a rule's page while it is checked before it takes over; null when it is on or has no check. On a Home
+ * box without checks, a rule the AI move holds back says it waits and why (`holding`: `homeMoveAiHolding`).
+ */
 export function homeRuleCheckLine(
-  row: Pick<RuleRow, 'on' | 'check'>,
-  o: HomeViewOptions = {},
+  row: Pick<RuleRow, 'on' | 'check' | 'takesOver'>,
+  o: HomeViewOptions & { holding?: ReadonlySet<string> | null } = {},
 ): string | null {
   const check = row.check;
-  if (!check || row.on) return null;
+  if (row.on) return null;
+  if (!check) return homeRuleHeldBySuggestion(row, o.holding) ? words(o).line.held : null;
   const w = words(o).line;
   switch (check.state) {
     case 'matched':
@@ -332,25 +380,49 @@ export interface HomeTakeOverAsk {
 
 /**
  * What Take over anyway asks first: how the check of the first rule that isn't ready stands, and what goes off and what
- * Home runs from now on (a group's Home Assistant automation, and all of its rules).
+ * Home runs from now on (a group's Home Assistant automation, and all of its rules). On a Home box without checks the
+ * rule waits on a hold instead, and the ask says which (`holding`: `homeMoveAiHolding`).
  */
-export function homeTakeOverAsk(rows: readonly RuleRow[], o: HomeViewOptions = {}): HomeTakeOverAsk {
+export function homeTakeOverAsk(
+  rows: readonly RuleRow[],
+  o: HomeViewOptions & { holding?: ReadonlySet<string> | null } = {},
+): HomeTakeOverAsk {
   const w = words(o);
   const first = rows.find((r) => r.check?.state !== 'matched') ?? rows[0];
   const check = first?.check;
   const name = first?.name ?? '';
-  const how = !check
-    ? fill(w.dlgNone, { name })
-    : check.state === 'unsupported'
+  const automation = first?.takesOver[0]?.name ?? '';
+  const then = rows.length > 1 ? w.dlgThenGroup(rows.length, { automation }) : w.dlgThen;
+  if (!check) {
+    const why = first ? homeRuleHold(first, o.holding) : 'deleted_part';
+    return {
+      title: w.dlgHeldTitle,
+      text: `${fill(w.dlgHeld[why], { name })} ${then}`,
+      keep: w.dlgHeldKeep,
+      anyway: w.anyway,
+    };
+  }
+  const how =
+    check.state === 'unsupported'
       ? fill(w.dlgCant, { name })
       : check.differed > 0
         ? w.dlgDiffer(check.differed, { name })
         : check.matched > 0
           ? w.dlgSome(check.matched, { name })
           : fill(w.dlgNone, { name });
-  const automation = first?.takesOver[0]?.name ?? '';
-  const then = rows.length > 1 ? w.dlgThenGroup(rows.length, { automation }) : w.dlgThen;
   return { title: w.dlgTitle, text: `${how} ${then}`, keep: w.dlgKeep, anyway: w.anyway };
+}
+
+/**
+ * What an admin hears when the Home box refused to take a rule over (`check_needed`): only the owner may, before its
+ * check is done, or while it waits on a hold on a Home box without checks.
+ */
+export function homeTakeOverOwnerOnly(
+  row: Pick<RuleRow, 'check'> | null | undefined,
+  o: HomeViewOptions = {},
+): string {
+  const w = words(o);
+  return row && !row.check ? w.ownerOnlyHeld : w.ownerOnly;
 }
 
 /* Can't be changed here ------------------------------------------------------------------------------------------ */

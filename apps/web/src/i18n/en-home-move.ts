@@ -1,9 +1,10 @@
 /**
  * The web app's English words for the familiar move-in from Home Assistant (Home API 2.22,
  * `docs/contracts/home-move-in.md`): where Bring in reads, the start screens' own choices, where each thing stands, a
- * temporary light on a dashboard, and Shadow without a score or a week to wait (Choose, Shadow, the card on Home and
- * Settings' row). Part of `EN` (`en.ts`); `nl-home-move.ts` has their Dutch. The move-in's own words
- * (layouts, reasons, compatibility, taps) are the client's (`homeMoveInWords`), shared with the phone.
+ * temporary light on a dashboard, and Shadow without a score or a week to wait (Choose and Shadow). Part of `EN`
+ * (`en.ts`); `nl-home-move.ts` has their Dutch. The move-in's own words (layouts, reasons, compatibility, taps) and the
+ * card on Home and Settings' row without a week are the client's (`homeMoveInWords`, `homeMigrateWords`), shared with
+ * the phone.
  */
 export const EN_HOME_MOVE = {
   'hmi.sources.title': 'Where Home reads it',
@@ -46,9 +47,4 @@ export const EN_HOME_MOVE = {
     'Home listens to your devices directly. It no longer asks Home Assistant for updates. Home Assistant still runs your home. Control is paused until you take over. You can do that at any time.',
   'hmi.shadow.nothing':
     'Home sends no commands while control is paused. This includes switching lights through Home Assistant.',
-  'hmi.move.startLine':
-    'Bring your home in from Home Assistant, then take over one step at a time, whenever you’re ready.',
-  'hmi.move.shadowLine':
-    'Home Assistant runs your home for now. Control is paused, so Home sends nothing. Take over whenever you’re ready.',
-  'hmi.move.rowShadow': 'Shadow · take over whenever you’re ready',
 } as const;

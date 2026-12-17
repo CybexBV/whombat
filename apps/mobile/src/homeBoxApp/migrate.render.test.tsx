@@ -458,7 +458,8 @@ describe('Moving a Home box over from Home Assistant on the phone', () => {
       { inner: createFixtureFetch() },
     );
     await drawn.settle();
-    expect(drawn.all('View').some((n) => n.props.testID === 'home-migrate-card-shadow')).toBe(true);
+    // Shadow on this Home box waits for nothing, so the card already says Home is ready.
+    expect(drawn.all('View').some((n) => n.props.testID === 'home-migrate-card-ready')).toBe(true);
     expect(drawn.buttons()).toHaveLength(0);
   });
 
@@ -474,7 +475,10 @@ describe('Moving a Home box over from Home Assistant on the phone', () => {
       await until(screen, () => screen.texts().includes(W.settings.migrate));
       expect(screen.texts()).toContain(W.settings.ha);
       expect(screen.buttons().some((b) => b.label === `${W.change}: ${W.settings.ha}`)).toBe(true);
-      expect(screen.buttons().some((b) => b.label === `${W.open}: ${W.settings.migrate}`)).toBe(true);
+      // Shadow waits for nothing here, so the row offers Take over at once.
+      expect(screen.buttons().some((b) => b.label === `${W.takeOver.take}: ${W.settings.migrate}`)).toBe(
+        true,
+      );
       // Bring in again from Settings, not only at the end of Rooms.
       expect(screen.texts()).toContain(S.menu);
       nav.navigate.mockClear();

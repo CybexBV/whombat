@@ -1,15 +1,19 @@
-import type { RuleCheck, RuleComparison, RuleRow } from '@whombat/home-api/v2';
+import type { Proposal, RuleCheck, RuleComparison, RuleRow } from '@whombat/home-api/v2';
 import { RULE_CHECK_CALL_EXAMPLES, RULE_CHECK_ROWS } from '@whombat/home-api/v2/examples';
 import { describe, expect, it } from 'vitest';
 import {
+  homeMoveAiHolding,
   homeRuleCheckLine,
   homeRuleChecksSpoken,
   homeRuleCheckView,
   homeRuleEditable,
+  homeRuleHold,
   homeRuleLockView,
   homeTakeOverAsk,
+  homeTakeOverOwnerOnly,
   homeTakeOverView,
 } from './ruleChecks';
+import { homeRulesWords } from './rules';
 
 const NOW = new Date('2026-12-14T14:32:00+01:00');
 const o = { locale: 'en', now: NOW, timeZone: 'Europe/Amsterdam' };
@@ -159,5 +163,58 @@ describe('take over', () => {
     const group = homeTakeOverAsk([nightA, { ...nightB, check: check({ matched: 1 }) } as RuleRow], o);
     expect(group.text).toContain(nightB.name);
     expect(group.text).toContain('Good night');
+  });
+});
+
+describe('a Home box without checks', () => {
+  const w = homeRulesWords('en').check;
+  const bare = (rule: string, entity: string): RuleRow =>
+    ({
+      ...hall,
+      rule,
+      on: false,
+      check: undefined,
+      group: undefined,
+      takesOver: [{ entity, name: entity, state: 'unknown', switched: null }],
+    }) as unknown as RuleRow;
+  const free = bare('hr_freeaaaaaaaaaaaa', 'automation.free');
+  const suggested = bare('hr_suggestedaaaaaa', 'automation.suggested');
+  const proposal = (state: Proposal['state'], takesOver: string[]) =>
+    ({ kind: 'rule', state, payload: { takesOver } }) as unknown as Proposal;
+  const holding = homeMoveAiHolding({
+    items: [
+      proposal('proposed', ['automation.suggested']),
+      proposal('declined', ['automation.declined']),
+      proposal('accepted', ['automation.free']),
+    ],
+  });
+
+  it('holds only what a suggestion nobody accepted names', () => {
+    expect([...holding].sort()).toEqual(['automation.declined', 'automation.suggested']);
+    expect(homeMoveAiHolding(null).size).toBe(0);
+  });
+
+  it('counts a rule without a check as ready: nothing waits on the Take over page', () => {
+    const v = homeTakeOverView([free, suggested], { ...o, role: 'owner' });
+    expect(v.rules.size).toBe(0);
+    expect(v.sections).toEqual([]);
+    expect(homeRuleCheckLine(free, { ...o, holding })).toBeNull();
+  });
+
+  it('says a rule waits for the AI move’s suggestion, on its page and when asked', () => {
+    expect(homeRuleCheckLine(suggested, { ...o, holding })).toBe(w.line.held);
+    expect(homeRuleCheckLine({ ...suggested, on: true }, { ...o, holding })).toBeNull();
+    expect(homeRuleHold(suggested, holding)).toBe('suggestion');
+    const ask = homeTakeOverAsk([suggested], { ...o, holding });
+    expect(ask).toMatchObject({ title: w.dlgHeldTitle, keep: w.dlgHeldKeep, anyway: w.anyway });
+    expect(ask.text).toContain(suggested.name);
+    expect(ask.text).not.toContain(w.dlgNone.split('{name}')[1]?.trim() ?? '');
+  });
+
+  it('says a refused rule nothing suggests waits for a deleted part, and it is the owner’s to take', () => {
+    expect(homeRuleHold(free, holding)).toBe('deleted_part');
+    expect(homeTakeOverAsk([free], { ...o, holding }).title).toBe(w.dlgHeldTitle);
+    expect(homeTakeOverOwnerOnly(free, o)).toBe(w.ownerOnlyHeld);
+    expect(homeTakeOverOwnerOnly(wind, o)).toBe(w.ownerOnly);
   });
 });
