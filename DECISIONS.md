@@ -473,6 +473,7 @@ decision gets a row in the section it belongs to.
 | HOM-293 | From Home API 2.32 rules keep seasons and exact light fades and floors; owners and admins repair lighting routines one for one into drafts saved only with a named review. (`home.md`) |
 | HOM-294 | From Home API 2.33 the owner sets climate, water and charging up at home, saved off and switched on by digest; members act on granted items; nothing is live or paid. (`home.md`) |
 | HOM-295 | From Home API 2.34 each person sees the local alarm by role and acts only by their own grants; the owner sets it up at home, and it only rehearses, outputs disconnected. (`home.md`) |
+| HOM-296 | From Home API 2.35 people use approved media players once; routine media steps need a reviewed grant; the owner keeps read-only online accounts and confirms maintenance. (`home.md`) |
 
 ## Conversations and behaviour
 

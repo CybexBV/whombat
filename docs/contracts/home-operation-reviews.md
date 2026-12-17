@@ -30,6 +30,8 @@ index, `waited_script`, `started_script`, `repeat`, `until`). Kinds:
   different review.
 - `wait`: a delay (`time`) or a wait for something to hold (`condition`), with its longest time.
 - `other`: a step that isn't an equipment operation (a flag, helper, mode, message or program), by its kind only.
+  From 2.35 a media step is `other` with action `media_action`; the players it reaches and its grant are read in
+  `media.review` (`home-media.md`).
 
 An effect Home can't send as written keeps its place with `issue`: the problem, the option and the catalogue's range
 where they are the reason, and `blocks`, whether a save or switch refuses it. Only `stale_grant` (an approval the save

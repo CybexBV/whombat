@@ -26,6 +26,7 @@
  * and Compare; no Whombat reads it for the Home box, so a home without one works the same. A zip of Home Assistant's
  * configuration comes in the admin's own session, as the call's `chunk`s.
  */
+
 import { z } from 'zod';
 import {
   Compare,
@@ -85,6 +86,7 @@ import {
   BuilderSigninSubmitInput,
   BuilderStatus,
 } from './builder.js';
+import { type HomeCallSpec, read, whombat } from './call-spec.js';
 import { CAMERA_CALL_SPECS } from './cameras.js';
 import { ClearImportInput, ClearImportResult, HOME_CLEAR_IMPORT_MINOR } from './clear-import.js';
 import {
@@ -204,6 +206,8 @@ import {
   LightsOffInput,
   LightsOffOutput,
 } from './lights.js';
+import { MAINTENANCE_REVIEW_CALL_SPECS } from './maintenance-review.js';
+import { MEDIA_CALL_SPECS } from './media.js';
 import {
   DevicePlaced,
   DevicePlaceInput,
@@ -257,6 +261,7 @@ import {
   NotifyUnregisterInput,
   NotifyUnregisterOutput,
 } from './notify.js';
+import { ONLINE_CALL_SPECS } from './online-services.js';
 import {
   HOME_OPERATION_REVIEWS_MINOR,
   ImportCommitted,
@@ -540,63 +545,7 @@ export const OwnLink = z.object({
 
 /* The table ------------------------------------------------------------------------------------------------------ */
 
-export interface HomeCallSpec {
-  readonly input: z.ZodType;
-  readonly output: z.ZodType;
-  /** The person's Whombat itself, or the Home box in the person's sealed session. */
-  readonly answeredBy: 'whombat' | 'home_box';
-  /** The least role on the Home box that may make it; null for a Whombat's own calls. */
-  readonly need: HomeRole | null;
-  /**
-   * When the role needed depends on what the call asks: the least role for this input, at least `need`
-   * (`askerRefusal`). From 2.4, `migration.set`: taking control over is the owner's.
-   */
-  readonly needFor?: (input: unknown) => HomeRole;
-  /** A Whombat's own call only its owner may make: the person its links are for. */
-  readonly whombatOwner: boolean;
-  /** A linked Whombat's screen may ask it over the link, with the `screens` job. */
-  readonly screens: boolean;
-  /** A linked Whombat's assistant may ask it over the link for the link's person, with the `agents` job. */
-  readonly agents: boolean;
-  readonly changes:
-    | 'nothing'
-    | 'home_records'
-    | 'devices'
-    | 'people'
-    | 'rules'
-    | 'home_backups'
-    | 'links'
-    | 'tunnel'
-    /* From 2.4: a Whombat's own call that adds something in Home Assistant (a token, `ha.handOver`). */
-    | 'home_assistant';
-  /** The minor of major 2 that brought it. */
-  readonly since: number;
-}
-
-/** A call anyone on the Home box may make in their sealed session, that changes nothing. */
-function read<I extends z.ZodType, O extends z.ZodType>(input: I, output: O) {
-  return {
-    input,
-    output,
-    answeredBy: 'home_box' as HomeCallSpec['answeredBy'],
-    need: 'member' as HomeCallSpec['need'],
-    whombatOwner: false,
-    screens: false,
-    agents: false,
-    changes: 'nothing' as HomeCallSpec['changes'],
-    since: 0,
-  };
-}
-
-/** A Whombat's own call. */
-function whombat<I extends z.ZodType, O extends z.ZodType>(
-  input: I,
-  output: O,
-  changes: HomeCallSpec['changes'] = 'nothing',
-  whombatOwner = true,
-) {
-  return { ...read(input, output), answeredBy: 'whombat' as const, need: null, whombatOwner, changes };
-}
+export type { HomeCallSpec } from './call-spec.js';
 
 /** What a member reads of the home, which a linked Whombat's assistant may read too. */
 const home = <I extends z.ZodType, O extends z.ZodType>(input: I, output: O) => ({
@@ -1485,6 +1434,10 @@ export const HOME_CALLS = {
   ...WORKFLOW_CALL_SPECS,
   /** From 2.34, the local alarm, disconnected (`alarm.ts`): each person's own grants; the setup the owner's at home. */
   ...ALARM_CALL_SPECS,
+  /** From 2.35: media and displays, online accounts and the maintenance review (`media.ts`, `online-services.ts`, …). */
+  ...MEDIA_CALL_SPECS,
+  ...ONLINE_CALL_SPECS,
+  ...MAINTENANCE_REVIEW_CALL_SPECS,
 } as const satisfies Record<string, HomeCallSpec>;
 
 export type HomeCallName = keyof typeof HOME_CALLS;

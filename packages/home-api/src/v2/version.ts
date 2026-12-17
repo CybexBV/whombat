@@ -178,5 +178,17 @@ export {
  * single-use token, and switches it between off and shadow (`alarm.setup`, `alarm.setup.preview`, `alarm.setup.save`,
  * `alarm.operation`), on the home network or the box's own Link. Outputs stay disconnected: no siren sounds and no lock
  * or gate moves. No screen, assistant, alert answer or the box's root socket operates or sets it up.
+ *
+ * 2.35 is local media and displays, online accounts and the maintenance review. Everyone lists the operator's players
+ * and player groups with their state now and what they may ask of each, and acts on one player once with a request id,
+ * checked like any routine's step; a linked Whombat's screen lists the players that aren't private (`media.ts`:
+ * `media`, `media.act`). A rule's step may act on a player (`media-steps.ts`: `RuleDo` `media`) with the media grant an
+ * owner or admin gives after reading its review, naming the review seen (`media.review`, `media.grant`,
+ * `media.revoke`). The owner keeps online accounts read only, with explicit scopes, consent expiry, revocation,
+ * failures and quota and the appliances each reports, and no sign-in yet (`online-services.ts`: `online`,
+ * `online.set`). Owners and admins read Bring in's maintenance jobs by what a resident would notice, and the owner
+ * confirms what the Home box covers (`maintenance-review.ts`: `migration.maintenance`,
+ * `migration.maintenance.confirm`). Below 2.35 a rule's media steps are left out and the rule can't be saved over
+ * (`media-for-minor.ts`).
  */
-export const HOME_API: HomeApiVersion = { major: 2, minor: 34 };
+export const HOME_API: HomeApiVersion = { major: 2, minor: 35 };

@@ -52,7 +52,7 @@ describe('people and roles', () => {
     expect(open.sort()).toEqual(['join.find', 'tunnel.close', 'tunnel.open', 'tunnel.send']);
   });
 
-  it('keeps people, invites, joins, jobs, recovery, the Home box’s own Link, remote help, the builder, sharing, the move’s compatibility, channels, local push setup, groups and their actions, camera grants, workflow setup, grants and payments, and the alarm’s setup to the owner', () => {
+  it('keeps people, invites, joins, jobs, recovery, the Home box’s own Link, remote help, the builder, sharing, the move’s compatibility, channels, local push setup, groups and their actions, camera grants, workflow changes, alarm setup, online accounts and confirming maintenance jobs to the owner', () => {
     const ownerOnly = homeBoxCalls.filter((n) => HOME_CALLS[n].need === 'owner').sort();
     expect(ownerOnly).toEqual(
       [
@@ -86,6 +86,9 @@ describe('people and roles', () => {
         'migration.clearImport',
         'migration.compatibility',
         'migration.control',
+        'migration.maintenance.confirm',
+        'online',
+        'online.set',
         'ownLink',
         'ownLink.set',
         'pause',
@@ -132,8 +135,15 @@ describe('people and roles', () => {
     }
   });
 
-  it('lets a Whombat’s screen only read and control widgets, apply scenes, switch lights off and list cameras, and only with the screens job', () => {
-    const screenCalls: HomeCallName[] = ['widget', 'control', 'scenes.apply', 'lights.off', 'cameras'];
+  it('lets a Whombat’s screen only read and control widgets, apply scenes, switch lights off and list cameras and media players, and only with the screens job', () => {
+    const screenCalls: HomeCallName[] = [
+      'widget',
+      'control',
+      'scenes.apply',
+      'lights.off',
+      'cameras',
+      'media',
+    ];
     for (const name of screenCalls) {
       expect(askerRefusal(name, { who: 'screen', jobs: ['screens'] })).toBeNull();
       expect(askerRefusal(name, { who: 'screen', jobs: [] })).toEqual({ code: 'job_off', job: 'screens' });

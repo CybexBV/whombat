@@ -45,7 +45,10 @@
  * 2.31 or below hears a rule's `time` condition without months and a whole day as ending at 23:59, a `set` step
  * without its fade and floor, a template and its review without their manual override, a season that was a reason as
  * none, and a review's new option problems as `unknown_option` (`lighting-for-minor.ts`); such a rule says
- * `editable: false` and can't be saved over, and `rules.lighting` is unknown to it.
+ * `editable: false` and can't be saved over, and `rules.lighting` is unknown to it. From 2.35 an asker at 2.34 or
+ * below hears a rule's steps without its media steps, a list left empty as one wait of a second and an until of media
+ * steps only as none (`media-for-minor.ts`); such a rule says `editable: false` and can't be saved over, and the media,
+ * online account and maintenance review calls are unknown to it.
  */
 
 import { HISTORY_POINTS_MAX } from '../calls.js';
@@ -79,6 +82,8 @@ import {
   withoutLightingParts,
 } from './lighting-for-minor.js';
 import { CHANGED_WHAT_2_12, CHANGED_WHAT_2_13, type HomeLiveMessage } from './live.js';
+import { withoutMediaParts } from './media-for-minor.js';
+import { HOME_MEDIA_MINOR } from './media-steps.js';
 import { HOME_MIGRATION_MINOR } from './migration.js';
 import { HOME_MOVE_AI_MINOR, type MoveAiDecided } from './move-ai.js';
 import { HOME_MOVE_AI_OUTCOMES_MINOR } from './move-ai-outcomes.js';
@@ -1007,7 +1012,8 @@ export function answerForMinor<N extends HomeCallName>(
   given: HomeCallOutput<N>,
   minor: number,
 ): HomeCallOutput<N> {
-  const before232 = minor < HOME_LIGHTING_MINOR ? withoutLightingParts(call, given) : given;
+  const before235 = minor < HOME_MEDIA_MINOR ? withoutMediaParts(call, given) : given;
+  const before232 = minor < HOME_LIGHTING_MINOR ? withoutLightingParts(call, before235) : before235;
   const before231 = minor < HOME_CAMERAS_MINOR ? withoutCameraSources(call, before232) : before232;
   const before230 = minor < HOME_INCIDENT_ALERTS_MINOR ? withoutIncidentParts(call, before231) : before231;
   const before228 = minor < HOME_OPERATION_REVIEWS_MINOR ? without228(call, before230) : before230;

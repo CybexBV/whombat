@@ -27,6 +27,10 @@
  * light value may fade (`transitionMs`) and keep a floor (`minLevel`), each sent exactly or refused
  * (`light-steps.ts`). An app below 2.32 reads such a rule without them and can't save over it (`ruleEditRefusal`).
  *
+ * From 2.35 a step may act on a local media player or display (`media`, `media-steps.ts`): the operator's player, the
+ * action and the room it expects the player in. It acts only with an owner's or admin's media grant for the rule
+ * (`media.ts`). An app below 2.35 reads such a rule without its media steps and can't save over it (`ruleEditRefusal`).
+ *
  * People don't write rules. A person tells the assistant in plain words; the assistant drafts the rule
  * (`rules.draft`), the Home box answers it as one plain sentence (`says`) with what it would set, and a person confirms
  * it in their own session (`rules.save`). A new rule starts off; a person switches it on (`rules.switch`). The
@@ -75,6 +79,7 @@ import {
   setOptionProblems,
   timeIfProblems,
 } from './light-steps.js';
+import { HOME_MEDIA_MINOR, RULE_MEDIA_STEP, ruleDoUses235 } from './media-steps.js';
 import { PLACE_MODES, PlaceMode } from './mode.js';
 import { PersonId } from './people.js';
 import { PresenceReport } from './presence.js';
@@ -305,6 +310,8 @@ export const RuleDo = z.discriminatedUnion('do', [
       for (const field of notifyIncidentProblems(step))
         ctx.addIssue({ code: 'custom', path: ['incident', field], message: 'does not fit the message' });
     }),
+  /* From 2.35: an action on a local media player or display, with the rule's media grant (`media-steps.ts`). */
+  z.strictObject(RULE_MEDIA_STEP),
 ]);
 export type RuleDo = z.infer<typeof RuleDo>;
 
@@ -401,9 +408,15 @@ function stepsUse232(body: Extract<RuleBody, { kind: 'steps' }>): boolean {
   );
 }
 
+/** Whether a rule's steps hold a 2.35 media step. */
+function stepsUse235(body: Extract<RuleBody, { kind: 'steps' }>): boolean {
+  return body.do.some(ruleDoUses235) || (body.until?.do.some(ruleDoUses235) ?? false);
+}
+
 /** The lowest Home API 2 minor that understands every trigger, condition and step in `body`. */
 export function ruleBodyMinMinor(body: RuleBody): number {
   if (body.kind !== 'steps') return HOME_RULES_MINOR;
+  if (stepsUse235(body)) return HOME_MEDIA_MINOR;
   if (stepsUse232(body)) return HOME_LIGHTING_MINOR;
   if (
     body.when.some(ruleWhenUses230) ||
