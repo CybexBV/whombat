@@ -30,7 +30,6 @@ export const HOME_DASHBOARDS_WORDS = treeCatalogs(
       lightsOf: 'of {of}',
       allOff: 'All off',
       allOffPlace: 'All off · {place}',
-      allOffLabel: 'All lights off. {n} lights on',
       home: 'Whole home',
     },
     lightsOff: {
@@ -219,7 +218,6 @@ export const HOME_DASHBOARDS_WORDS = treeCatalogs(
       tooBig: 'This dashboard got too big to save. Take a few things out and try again.',
       notFound: 'Something on this dashboard isn’t in Home any more. Take it out and try again.',
       failed: 'Couldn’t save. Try again.',
-      leave: 'Your changes aren’t saved yet.',
     },
     kinds: {
       greeting: { name: 'Date and weather', line: 'The date, outside, wind and the mode, under the title' },
@@ -272,7 +270,6 @@ export const HOME_DASHBOARDS_WORDS = treeCatalogs(
       lightsOf: 'van {of}',
       allOff: 'Alles uit',
       allOffPlace: 'Alles uit · {place}',
-      allOffLabel: 'Alle lampen uit. {n} lampen aan',
       home: 'Het hele huis',
     },
     lightsOff: {
@@ -465,7 +462,6 @@ export const HOME_DASHBOARDS_WORDS = treeCatalogs(
         'Dit dashboard is te groot geworden om te bewaren. Haal er een paar dingen af en probeer het opnieuw.',
       notFound: 'Iets op dit dashboard staat niet meer in Thuis. Haal het weg en probeer het opnieuw.',
       failed: 'Kon niet bewaren. Probeer het opnieuw.',
-      leave: 'Je wijzigingen zijn nog niet bewaard.',
     },
     kinds: {
       greeting: { name: 'Datum en weer', line: 'De datum, buiten, wind en de modus, onder de titel' },
