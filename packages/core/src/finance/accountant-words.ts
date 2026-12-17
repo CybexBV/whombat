@@ -249,6 +249,70 @@ const ANNUAL_PHRASES = [
   'financial statements',
 ] as const;
 
+/** Words of a person's income tax, wherever they stand in a paper. */
+const INCOME_TAX_WORDS = [
+  ...INCOME_TAX_PHRASES,
+  'inkomstenbelasting',
+  'aangifte ib',
+  'aanslag ib',
+  'ihz',
+  'premie volksverzekeringen',
+  'premies volksverzekeringen',
+  'income tax',
+] as const;
+
+/**
+ * The boxes of a VAT return's own form. One alone can sit on a balance sheet ("voorbelasting"); a return has several.
+ */
+const VAT_FORM_WORDS = [
+  'rubriek 1a',
+  'rubriek 1b',
+  'rubriek 1c',
+  'rubriek 1d',
+  'rubriek 1e',
+  'rubriek 2a',
+  'rubriek 3a',
+  'rubriek 3b',
+  'rubriek 3c',
+  'rubriek 4a',
+  'rubriek 4b',
+  'rubriek 5a',
+  'rubriek 5b',
+  'prestaties binnenland',
+  'belast met hoog tarief',
+  'belast met laag tarief',
+  'verlegd naar u',
+  'verschuldigde omzetbelasting',
+  'voorbelasting',
+  'te betalen of terug te vragen',
+  'box 1a',
+  'box 5b',
+  'input tax',
+] as const;
+
+function vatForm(padded: string): boolean {
+  let found = 0;
+  for (const word of VAT_FORM_WORDS) {
+    if (padded.includes(` ${word} `)) found += 1;
+    if (found >= 2) return true;
+  }
+  return false;
+}
+
+/**
+ * Whether a paper's income tax words decide over its VAT words. An eenmanszaak's letters carry its VAT number
+ * ("Btw-nummer NL…B01") and talk of VAT in passing, so a paper about the person's income tax is that, a person's own:
+ * only a VAT return's own form (its boxes) stays a VAT return, unless it names an income tax return too. A paper about
+ * both goes with income tax, so nothing of the person's income tax stays with the business; the owner can still say
+ * what it is.
+ */
+function incomeTaxOverVat(padded: string): boolean {
+  // A company's "corporate income tax" is no person's income tax.
+  const own = padded.replace(/ corporate income tax(?= )/g, ' corporate tax');
+  if (!hasAnyPhrase(own, INCOME_TAX_WORDS)) return false;
+  return !vatForm(padded) || hasAnyPhrase(own, INCOME_TAX_PHRASES);
+}
+
 /** Infers which filing topic a meta-document (approval, audit log, receipt, assessment) is about. */
 function inferTopic(textPadded: string, namePadded: string): AccountantTopic {
   const probe = (padded: string): AccountantTopic | null => {
@@ -274,7 +338,7 @@ function inferTopic(textPadded: string, namePadded: string): AccountantTopic {
         'btw',
       ])
     )
-      return 'vat';
+      return incomeTaxOverVat(padded) ? 'income_tax' : 'vat';
     if (hasAnyPhrase(padded, ['vennootschapsbelasting', 'vpb', 'corporate tax', 'corporate income tax']))
       return 'corporate_tax';
     if (hasAnyPhrase(padded, ['dividendbelasting', 'dividend tax'])) return 'dividend_tax';
@@ -435,14 +499,28 @@ export function classifyAccountantText(pages: readonly string[], name: string): 
     };
   }
 
-  // 8. VAT correction (suppletie) before regular VAT return.
-  if (
+  // 8–9. VAT correction (suppletie) before the regular VAT return; a paper about a person's income tax that names VAT
+  // only by a label or in passing is that income tax's (`incomeTaxOverVat`), a correction or return of it.
+  const vatCorrection =
     hasAnyPhrase(padded, VAT_CORRECTION_PHRASES) ||
     hasAll(padded, [
       ['suppletie', 'correctie'],
       ['omzetbelasting', 'btw', 'voorbelasting'],
-    ])
-  ) {
+    ]);
+  const vatReturn =
+    hasAnyPhrase(padded, VAT_RETURN_PHRASES) ||
+    hasAll(padded, [['omzetbelasting'], ['voorbelasting', 'rubriek 1a', '1a']]);
+  if ((vatCorrection || vatReturn) && incomeTaxOverVat(padded)) {
+    return {
+      kind: 'income_tax_return',
+      topic: 'income_tax',
+      role: 'copy',
+      sure: false,
+      period,
+      fiscalYear,
+    };
+  }
+  if (vatCorrection) {
     return {
       kind: 'vat_correction',
       topic: 'vat',
@@ -452,12 +530,7 @@ export function classifyAccountantText(pages: readonly string[], name: string): 
       fiscalYear,
     };
   }
-
-  // 9. VAT return.
-  if (
-    hasAnyPhrase(padded, VAT_RETURN_PHRASES) ||
-    hasAll(padded, [['omzetbelasting'], ['voorbelasting', 'rubriek 1a', '1a']])
-  ) {
+  if (vatReturn) {
     return {
       kind: 'vat_return',
       topic: 'vat',

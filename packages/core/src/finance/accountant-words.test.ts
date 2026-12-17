@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { accountantIsPersonal } from './accountant-groups';
 import {
   classifyAccountantText,
   extractAccountantIdentifiersFromText,
@@ -222,6 +223,101 @@ describe('classifyAccountantText', () => {
       role: 'main',
       fiscalYear: 2025,
     });
+  });
+
+  it('reads a person’s income tax paper with a VAT number on it as income tax, a person’s own', () => {
+    const letterhead = 'J. de Vries h/o De Vries Advies\nBtw-nummer NL123456782B01\nKvK 12345678';
+    const own = (pages: string[], name: string) => {
+      const read = classifyAccountantText(pages, name);
+      return { kind: read.kind, topic: read.topic, personal: accountantIsPersonal(read) };
+    };
+
+    expect(
+      own(
+        [`Akkoordverklaring aangifte inkomstenbelasting 2025\n${letterhead}\nIk ga akkoord met indienen.`],
+        'akkoord.pdf',
+      ),
+    ).toEqual({ kind: 'client_approval', topic: 'income_tax', personal: true });
+    expect(own([`Voorlopige aanslag inkomstenbelasting 2026\n${letterhead}`], 'aanslag.pdf')).toEqual({
+      kind: 'tax_assessment',
+      topic: 'income_tax',
+      personal: true,
+    });
+    expect(own([`Ontvangstbevestiging aangifte IB 2025\n${letterhead}`], 'ontvangst.pdf')).toEqual({
+      kind: 'submission_receipt',
+      topic: 'income_tax',
+      personal: true,
+    });
+    // A correction of the person's income tax, not of VAT, though "correctie" and "btw" both stand in it.
+    expect(
+      own([`Correctie inkomstenbelasting 2024\n${letterhead}\nPremie volksverzekeringen`], 'correctie.pdf'),
+    ).toEqual({ kind: 'income_tax_return', topic: 'income_tax', personal: true });
+  });
+
+  it('keeps a VAT return a VAT return, and puts a paper about both with income tax', () => {
+    const letterhead = 'J. de Vries h/o De Vries Advies\nBtw-nummer NL123456782B01';
+    const vatForm =
+      'Rubriek 1a Leveringen/diensten belast met hoog tarief 10.000 2.100\nRubriek 5b Voorbelasting 300';
+
+    // The owner's name on an eenmanszaak's VAT return doesn't make it theirs.
+    const vatReturn = classifyAccountantText(
+      [`Aangifte omzetbelasting 1e kwartaal 2026\n${letterhead}\n${vatForm}`],
+      'ob.pdf',
+    );
+    expect(vatReturn).toMatchObject({ kind: 'vat_return', topic: 'vat' });
+    expect(accountantIsPersonal(vatReturn)).toBe(false);
+    // Its form decides over a passing word of income tax…
+    expect(
+      classifyAccountantText(
+        [`Aangifte omzetbelasting 1e kwartaal 2026\n${vatForm}\nGeen gevolgen voor de inkomstenbelasting`],
+        'ob.pdf',
+      ),
+    ).toMatchObject({ kind: 'vat_return', topic: 'vat' });
+    // …but not over an income tax return named beside it.
+    expect(
+      classifyAccountantText(
+        [`Aangifte omzetbelasting 1e kwartaal 2026\n${vatForm}\nAangifte inkomstenbelasting 2025`],
+        'ob.pdf',
+      ),
+    ).toMatchObject({ kind: 'income_tax_return', topic: 'income_tax' });
+    // A VAT approval that carries only the VAT number stays VAT.
+    expect(
+      classifyAccountantText(
+        [`Akkoordverklaring aangifte omzetbelasting Q1 2026\n${letterhead}`],
+        'akkoord.pdf',
+      ),
+    ).toMatchObject({ kind: 'client_approval', topic: 'vat' });
+
+    // A letter (or an approval) about both returns goes with income tax: nothing of it stays with the business.
+    const both = classifyAccountantText(
+      [
+        `Geachte heer De Vries,\nBijgaand de aangifte omzetbelasting 4e kwartaal 2025 en de aangifte inkomstenbelasting 2025.\n${letterhead}`,
+      ],
+      'brief.pdf',
+    );
+    expect(both).toMatchObject({ kind: 'income_tax_return', topic: 'income_tax' });
+    expect(accountantIsPersonal(both)).toBe(true);
+    expect(
+      classifyAccountantText(
+        [
+          `Akkoordverklaring\nIk geef akkoord voor de aangifte omzetbelasting Q4 2025 en de aangifte inkomstenbelasting 2025\n${letterhead}`,
+        ],
+        'akkoord.pdf',
+      ),
+    ).toMatchObject({ kind: 'client_approval', topic: 'income_tax' });
+
+    // A company's corporate income tax is no person's.
+    const corporate = classifyAccountantText(
+      ['Corporate income tax return 2025\nVAT number / btw NL123456782B01\nTaxable profit'],
+      'cit.pdf',
+    );
+    expect(corporate).toMatchObject({ kind: 'corporate_tax_return', topic: 'corporate_tax' });
+    expect(
+      classifyAccountantText(
+        ['Approval statement\nApproved for filing: corporate income tax return 2025\nBTW NL123456782B01'],
+        'approval.pdf',
+      ).topic,
+    ).not.toBe('income_tax');
   });
 
   it('never trusts the file name on its own when the file has no text', () => {
