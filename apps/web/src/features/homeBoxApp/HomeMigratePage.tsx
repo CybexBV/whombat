@@ -32,7 +32,6 @@ import {
   homeMigrateMayChangeHa,
   homeMigrateMayRun,
   homeMigratePickView,
-  homeMigratePrevStep,
   homeMigrateProblemText,
   homeMigrateRoomsView,
   homeMigrateScreen,
@@ -60,6 +59,7 @@ import {
   useHomeMigrationSet,
   useHomeMoveAi,
   useHomeMoveAiProposals,
+  useHomeMoveRestart,
   useHomePlace,
   useHomeReviewCheck,
 } from '@whombat/client/home-box-app/react';
@@ -68,7 +68,6 @@ import {
   BatteryFull,
   Cable,
   Check,
-  ChevronLeft,
   CircleHelp,
   Droplet,
   Ear,
@@ -88,16 +87,7 @@ import {
   TriangleAlert,
   Zap,
 } from 'lucide-react';
-import {
-  type KeyboardEvent,
-  type ReactNode,
-  useEffect,
-  useId,
-  useMemo,
-  useRef,
-  useState,
-  useSyncExternalStore,
-} from 'react';
+import { type KeyboardEvent, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { Input } from '../../components/Input';
@@ -107,7 +97,7 @@ import hb from '../homeBox/HomeBox.module.css';
 import { WhombatMark } from '../unified/WhombatMark';
 import { type HomeBoxHere, useHomeBoxHere } from './context';
 import m from './HomeMigrate.module.css';
-import { Chip, type Ctx, HaMark, StepsHead } from './HomeMigrateBits';
+import { Chip, type Ctx, Frame, HaMark, RestartConfirm, StepsHead, WizFoot } from './HomeMigrateBits';
 import { MoveInShadowScreen, ShadowScreen, TakeOverScreen } from './HomeMigrateRun';
 import { SortStep } from './HomeMigrateSort';
 import sortCss from './HomeMigrateSort.module.css';
@@ -205,6 +195,16 @@ function Migrate({ here }: { here: HomeBoxHere }) {
   const data = migration.data;
   if (!data) return <Frame>{null}</Frame>;
   const screen = homeMigrateScreen(data);
+  if (moveIn && search.restart && data.state !== 'not_started')
+    return (
+      <Restart
+        key={here.box}
+        ctx={ctx}
+        migration={data}
+        done={picked}
+        cancel={() => void navigate({ to: `${here.base}/settings` as never, replace: true })}
+      />
+    );
   if (moveIn && search.status)
     return (
       <Frame wide>
@@ -298,6 +298,7 @@ function Migrate({ here }: { here: HomeBoxHere }) {
 
 /** The move page's search: where in the move to open (`routes.tsx` keeps only these). */
 interface MigrateSearch {
+  restart?: true;
   take?: true;
   pick?: true;
   sort?: true;
@@ -311,16 +312,6 @@ interface MigrateSearch {
   review?: true;
   /** 2.22: Home's AI after Improve it with AI, Home Assistant's dashboards alone ticked. */
   improve?: true;
-}
-
-function Frame({ children, wide = false }: { children: ReactNode; wide?: boolean }) {
-  return (
-    <div className={m.scroll}>
-      <div className={cx(m.page, wide && m.wide)} data-home-migrate-page="">
-        {children}
-      </div>
-    </div>
-  );
 }
 
 /* The wizard's four steps --------------------------------------------------------------------------------------- */
@@ -358,88 +349,6 @@ function Wizard({
 
 function WizHead({ ctx, step, title, lead }: { ctx: Ctx; step: MigrationStep; title: string; lead: string }) {
   return <StepsHead ctx={ctx} step={step} title={title} lead={lead} />;
-}
-
-/** The foot of a step: Back, a note, Later and the step's own button; on a phone the button first. */
-function WizFoot({
-  ctx,
-  step,
-  primary,
-  note,
-  busy = false,
-  disabled = false,
-  onBack,
-}: {
-  ctx: Ctx;
-  step: MigrationStep;
-  primary: { label: string; onClick: () => void } | null;
-  note?: string | null;
-  busy?: boolean;
-  disabled?: boolean;
-  /** Back goes elsewhere than the Home box's step before: Rooms and devices back to Sort it out. */
-  onBack?: () => void;
-}) {
-  const set = useHomeMigrationSet(ctx.here.app);
-  const toast = useToast();
-  const prev = homeMigratePrevStep(step);
-  const back = onBack
-    ? onBack
-    : prev
-      ? () =>
-          set.mutate(
-            { do: 'step', step: prev },
-            { onError: (e) => toast.show(homeMigrateProblemText(e, ctx.o)) },
-          )
-      : null;
-  const backBtn = (wide: boolean) =>
-    back ? (
-      <button
-        type="button"
-        className={cx(m.btn, wide ? m.lg : m.ghost)}
-        onClick={back}
-        disabled={set.isPending}
-        data-home-migrate-back=""
-      >
-        <Icon icon={ChevronLeft} size={16} />
-        {ctx.w.back}
-      </button>
-    ) : null;
-  const laterBtn = (wide: boolean) => (
-    <button
-      type="button"
-      className={cx(m.btn, m.ghost, wide && m.lg)}
-      onClick={ctx.later}
-      title={ctx.w.laterNote}
-      data-home-migrate-later=""
-    >
-      {ctx.w.later}
-    </button>
-  );
-  return (
-    <div className={m.foot}>
-      <span className={m.footWide}>{backBtn(true)}</span>
-      {note ? <span className={m.footNote}>{note}</span> : null}
-      <span className={cx(m.spacer, m.footWide)} />
-      <span className={m.footWide}>{laterBtn(true)}</span>
-      {primary ? (
-        <button
-          type="button"
-          className={cx(m.btn, m.lg, m.pri)}
-          onClick={primary.onClick}
-          disabled={busy || disabled}
-          aria-busy={busy || undefined}
-          data-home-migrate-continue=""
-        >
-          {primary.label}
-        </button>
-      ) : null}
-      <div className={m.frow}>
-        {backBtn(false)}
-        <span className={m.spacer} />
-        {laterBtn(false)}
-      </div>
-    </div>
-  );
 }
 
 /* Step 1: which Home Assistant --------------------------------------------------------------------------------- */
@@ -940,7 +849,7 @@ function BringInStep({
         );
   const bring = () => {
     if (!shown || !sameSource(pick, from)) return;
-    if (!view?.submit) return next();
+    if (!view?.submit || (commit.isSuccess && commit.variables === shown.preview)) return next();
     commit.mutate(shown.preview as Parameters<typeof commit.mutate>[0], {
       onSuccess: next,
       onError: (e) => toast.show(homeMigrateProblemText(e, o)),
@@ -1079,7 +988,17 @@ const GUESS_ICONS = {
  * Step 3. `onDone` (2.22): opened to check Bring in's guesses from where each thing stands, past this step: Continue and
  * Back return there and the move's own step is left as it is.
  */
-function RoomsStep({ ctx, onSort, onDone }: { ctx: Ctx; onSort: () => void; onDone?: () => void }) {
+function RoomsStep({
+  ctx,
+  onSort,
+  onDone,
+  onBack,
+}: {
+  ctx: Ctx;
+  onSort: () => void;
+  onDone?: () => void;
+  onBack?: () => void;
+}) {
   const { here, o, w } = ctx;
   const toast = useToast();
   const ai = useHomeMoveAi(here.app, !!ctx.sort);
@@ -1372,7 +1291,7 @@ function RoomsStep({ ctx, onSort, onDone }: { ctx: Ctx; onSort: () => void; onDo
       <WizFoot
         ctx={ctx}
         step="rooms"
-        onBack={onDone ?? (ctx.sort ? onSort : undefined)}
+        onBack={onBack ?? onDone ?? (ctx.sort ? onSort : undefined)}
         primary={{
           label: w.continue,
           onClick: onDone ?? (() => set.mutate({ do: 'step', step: 'choose' }, { onError: fail })),
@@ -1495,4 +1414,76 @@ function ChooseStep({
       <WizFoot ctx={ctx} step="choose" primary={null} note={w.choose.foot} />
     </div>
   );
+}
+
+function Restart({
+  ctx,
+  migration,
+  done,
+  cancel,
+}: {
+  ctx: Ctx;
+  migration: Migration;
+  done: () => void;
+  cancel: () => void;
+}) {
+  const toast = useToast();
+  const flow = useHomeMoveRestart(ctx.here.app, migration, done, (e) =>
+    toast.show(homeMigrateProblemText(e, ctx.o)),
+  );
+  const sort = (improve = false) => (ctx.sort ? flow.sort(improve) : flow.rooms());
+  switch (flow.page) {
+    case 'confirm':
+      return (
+        <Frame>
+          <RestartConfirm ctx={ctx} flow={flow} cancel={cancel} />
+        </Frame>
+      );
+    case 'pick':
+      return (
+        <Frame>
+          <PickStep ctx={ctx} m={migration} onPicked={flow.picked} />
+        </Frame>
+      );
+    case 'bring':
+      return (
+        <Frame>
+          <BringInStep
+            ctx={ctx}
+            m={migration}
+            onBrought={flow.brought}
+            onSort={sort}
+            again={{ done: flow.brought, back: flow.back }}
+          />
+        </Frame>
+      );
+    case 'starts':
+      return (
+        <Frame>
+          <MoveInStarts ctx={ctx} restart onNext={sort} />
+        </Frame>
+      );
+    case 'sort':
+      return (
+        <Frame wide>
+          <SortStep
+            ctx={ctx}
+            m={migration}
+            onNext={flow.rooms}
+            {...(flow.improve && { parts: ['dashboards'] as const })}
+          />
+        </Frame>
+      );
+    case 'rooms':
+      return (
+        <Frame>
+          <RoomsStep
+            ctx={ctx}
+            onSort={() => flow.sort()}
+            onBack={() => (ctx.sort ? flow.sort() : flow.starts())}
+            onDone={flow.finish}
+          />
+        </Frame>
+      );
+  }
 }

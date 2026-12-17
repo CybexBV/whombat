@@ -5,7 +5,7 @@
  * - Start screens: which Home Assistant dashboards to copy so each person opens Home on what they know
  *   (`homeMoveInStartPlan`), as one of three layouts, with the household's starts only on the asker's explicit yes and
  *   their own copy only theirs unless they share it. A start someone already chose here stays, and a dashboard Home
- *   already brought in is never copied twice.
+ *   already brought in is copied again only during an explicit restart.
  * - Bring in: what a preview of both sources read (`homeMoveInSourcesView`).
  * - Compatibility: switching lights through Home Assistant while the home moves, the owner's explicit choice
  *   (`homeMoveInCompatibilityView`), and how one dashboard tap goes (`homeMoveInTap`): Home's own `control`,
@@ -173,13 +173,14 @@ export interface HomeMoveInStartPlan {
  * The calls that make each start screen again: every start of the household as a shared copy that becomes the start of
  * whoever opened it first (`startFor: 'matched'`, with the asker's explicit yes), then the asker's own (`startFor:
  * 'me'`) when it wasn't among them, then the tablet's. Nobody's start changes where they chose one here: the Home box
- * keeps others', and the asker's own is sent only while they have none. A dashboard Home already brought in isn't copied
+ * keeps others', and the asker's own is sent only while they have none. Unless restarting, a dashboard isn't copied
  * again; when it is the asker's start, that copy becomes their start if the box can identify a single visible copy by source path.
  */
 export function homeMoveInStartPlan(
   ha: Pick<HaDashboards, 'dashboards' | 'recommended'>,
   mine: Pick<DashboardsList, 'dashboards' | 'start'>,
   choices: HomeMoveInStartChoices,
+  restart = false,
 ): HomeMoveInStartPlan {
   const byPath = new Map<string, HaDashboard>(ha.dashboards.map((d) => [d.path, d]));
   const rec = ha.recommended ?? null;
@@ -209,7 +210,7 @@ export function homeMoveInStartPlan(
     return mine.dashboards.find((c) => c.id === ids[0]?.id)?.id ?? null;
   };
   const already = (d: HaDashboard, isYours: boolean): boolean => {
-    if (d.broughtIn === null) return false;
+    if (restart || d.broughtIn === null) return false;
     const copy = isYours && !keepsStart ? copyOf(d) : null;
     if (copy) steps.push({ kind: 'start', path: d.path, title: d.title, dashboard: copy, when: d.broughtIn });
     else skipped.push({ path: d.path, title: d.title, why: 'already', when: d.broughtIn });
@@ -251,7 +252,7 @@ export function homeMoveInStartPlan(
   }
   const starts = new Set([...matched, ...(yours ? [yours.path] : [])]);
   const tablets = ha.dashboards
-    .filter((d) => !starts.has(d.path) && d.broughtIn === null)
+    .filter((d) => !starts.has(d.path) && (restart || d.broughtIn === null))
     .map((d) => ({ path: d.path, title: d.title }));
   if (copying && choices.tablet && !taken.has(choices.tablet)) {
     const d = byPath.get(choices.tablet);
