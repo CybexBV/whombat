@@ -7,9 +7,11 @@
  *
  * There are no baselines: these check what a picture can't promise by itself. Nothing is wider than the screen, no
  * control's words spill out of it, every control is a 44px target on a phone, text keeps WCAG AA contrast in both
- * themes, and the editor works from the keyboard. Every state is also saved to `tmp/visual/home-flows/` to look at.
+ * themes, and the editor works from the keyboard. At twice the text size, as a browser's or phone's setting sets it, the
+ * cards' and the editor's words really grow with it and still fit a phone. Every state is also saved to
+ * `tmp/visual/home-flows/` to look at.
  */
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import type { Page } from '@playwright/test';
 import { homeFlowsWords } from '@whombat/client/home-box-app';
@@ -288,6 +290,117 @@ test('a Home box at 2.35 and a member see no flows', async ({ page }) => {
     await expect(page.locator(BOTH)).toHaveCount(0);
   }
 });
+
+/**
+ * Words a reader must be able to read at twice the text size: the cards' headings, rows and buttons, and the flow
+ * editor's labels and headings down to a script's input two levels in. Each is the first visible match.
+ */
+const GROWS: Record<string, string> = {
+  'the Flows heading': '#home-flows-title',
+  'the line under it': '#home-flows-title + small',
+  "a flow's name": `${FLOWS} [data-home-flow] b`,
+  "a flow's calls": `${FLOWS} [data-home-flow] b ~ small`,
+  "a flow's state": `${FLOWS} [data-home-flow] b ~ span > span:first-child`,
+  'Try now': '[data-home-flow-try-open]',
+  'New flow': '[data-home-flow-new]',
+  'the Scripts heading': '#home-flow-scripts-title',
+  "a script's name": `${SCRIPTS} [data-home-flow-script] b`,
+  "a script's Edit": '[data-home-flow-script-edit]',
+  "the editor's title": '[data-home-workshop-flow] h3',
+  'the Name label': '[data-home-workshop-flow] label:has(> [data-home-flow-name]) > span',
+  'the name typed': '[data-home-flow-name]',
+  'the Starts heading': '[data-home-flow-when] h4',
+  "a start's kind": '[data-home-flow-when] select',
+  'how it takes another start': '[data-home-flow-runs] legend',
+  'a way to take it': '[data-home-flow-runs] label > span',
+  "that way's line": '[data-home-flow-runs] label > small',
+  'the Steps heading':
+    '[data-home-workshop-flow] div:has(> [data-home-flow-block="do"]) > div:first-child > h4',
+  "a step's kind": '[data-home-flow-step="parallel"] select',
+  'a side-by-side branch': '[data-home-flow-step="parallel"] fieldset b',
+  "a nested step's kind": '[data-home-flow-step="parallel"] [data-home-flow-step] select',
+  "a nested script's input":
+    '[data-home-flow-step="parallel"] [data-home-flow-step] [data-home-flow-arg] > span',
+  Check: '[data-home-flow-check]',
+};
+
+interface Read {
+  size: number;
+  left: number;
+  right: number;
+}
+
+/** Each pick's text size and where it sits, or null when nothing visible matches. */
+async function reads(page: Page): Promise<Record<string, Read | null>> {
+  return page.evaluate((picks) => {
+    const out: Record<string, Read | null> = {};
+    for (const [what, selector] of Object.entries(picks)) {
+      const el = [...document.querySelectorAll(selector)].find((n) => {
+        const r = n.getBoundingClientRect();
+        return r.width > 1 && r.height > 1;
+      });
+      const r = el?.getBoundingClientRect();
+      out[what] =
+        el && r
+          ? { size: Number.parseFloat(getComputedStyle(el).fontSize), left: r.left, right: r.right }
+          : null;
+    }
+    return out;
+  }, GROWS);
+}
+
+for (const lang of LANGS) {
+  test(`the flows' words grow with the reader's text size and still fit a phone (${lang})`, async ({
+    page,
+  }) => {
+    for (const theme of THEMES) {
+      const where = `large text, ${theme}, ${lang}`;
+      await openHarness(page, 'flows', theme, lang, 390);
+      await flowRow(page, FAKE_FLOW_REFS.evening).locator('[data-home-flow-edit-open]').click();
+      await page.locator('[data-home-workshop-flow] [data-home-flow-phase="edit"]').waitFor();
+      await settle(page, 100);
+      const before = await reads(page);
+      // As a browser's or phone's text setting does: the root's size, which rem follows and px doesn't.
+      await page.addStyleTag({ content: 'html { font-size: 200% !important; }' });
+      await settle(page);
+      const after = await reads(page);
+      const sizes = Object.keys(GROWS).map(
+        (what) => `${what}: ${before[what]?.size}px → ${after[what]?.size}px`,
+      );
+      writeFileSync(resolve(SHOTS, `large-text-sizes-${theme}-${lang}.txt`), `${sizes.join('\n')}\n`);
+      const missing = Object.keys(GROWS).filter((what) => !before[what] || !after[what]);
+      const small = Object.keys(GROWS).filter((what) => {
+        const [b, a] = [before[what], after[what]];
+        return b && a && a.size < b.size * 1.95;
+      });
+      const outside = Object.keys(GROWS).filter((what) => {
+        const a = after[what];
+        return a && (a.left < -0.5 || a.right > 390.5);
+      });
+      expect.soft(missing, `${where}: every word read is on the page`).toEqual([]);
+      expect
+        .soft(
+          small.map((what) => `${what}: ${before[what]?.size}px → ${after[what]?.size}px`),
+          `${where}: twice the text size draws the words at least 1.95 times as big`,
+        )
+        .toEqual([]);
+      expect.soft(outside, `${where}: every word read stays on a 390px screen`).toEqual([]);
+      // A row's name keeps the width of a few words: its buttons go under it rather than squeeze it a letter a line.
+      const squeezed = await page.evaluate(
+        (rows) =>
+          [...document.querySelectorAll<HTMLElement>(rows)]
+            .filter(
+              (b) => b.getBoundingClientRect().width < 5 * Number.parseFloat(getComputedStyle(b).fontSize),
+            )
+            .map((b) => b.textContent ?? ''),
+        `${FLOWS} [data-home-flow] > div > div > b, ${SCRIPTS} [data-home-flow-script] > div > div > b`,
+      );
+      expect.soft(squeezed, `${where}: a row's name keeps the width of a few words`).toEqual([]);
+      expectClean(await inspect(page, BOTH, true), where);
+      await shot(page, `grown-${theme}-${lang}`);
+    }
+  });
+}
 
 test('flows and nested steps fit a phone at twice the text size', async ({ page }) => {
   for (const theme of THEMES) {

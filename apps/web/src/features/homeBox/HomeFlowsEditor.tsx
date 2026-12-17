@@ -380,7 +380,7 @@ function CallFields({
               </span>
               <button
                 type="button"
-                className={cx(styles.btn, styles.small)}
+                className={cx(styles.btn, styles.small, styles.grows)}
                 onClick={() => onChange(homeFlowCallOf(step, script))}
                 disabled={ed.disabled}
                 data-home-flow-use-newer=""
@@ -1209,7 +1209,7 @@ export function FlowEditorPanel({
         {editor.phase === 'loading' ? <Spinning text={w.editor.loading} /> : null}
         {editor.phase === 'unavailable' ? (
           <div className={s.acts}>
-            <button type="button" className={cx(styles.btn, styles.small)} onClick={onClose}>
+            <button type="button" className={cx(styles.btn, styles.small, styles.grows)} onClick={onClose}>
               {w.common.close}
             </button>
           </div>
@@ -1218,7 +1218,7 @@ export function FlowEditorPanel({
           <div className={s.acts}>
             <button
               type="button"
-              className={cx(styles.btn, styles.small)}
+              className={cx(styles.btn, styles.small, styles.grows)}
               onClick={editor.reopen}
               data-home-flow-reopen=""
             >
@@ -1280,7 +1280,7 @@ export function FlowEditorPanel({
             <div className={s.acts}>
               <button
                 type="button"
-                className={cx(styles.btn, x.pri)}
+                className={cx(styles.btn, x.pri, styles.grows)}
                 onClick={() => void editor.check()}
                 disabled={!editor.canCheck || editor.busy}
                 aria-busy={editor.phase === 'checking' || undefined}
@@ -1291,7 +1291,7 @@ export function FlowEditorPanel({
               </button>
               <button
                 type="button"
-                className={cx(styles.btn, styles.ghost)}
+                className={cx(styles.btn, styles.ghost, styles.grows)}
                 onClick={onClose}
                 disabled={editor.busy}
               >
@@ -1346,7 +1346,7 @@ export function FlowEditorPanel({
             <div className={s.acts}>
               <button
                 type="button"
-                className={cx(styles.btn, x.pri)}
+                className={cx(styles.btn, x.pri, styles.grows)}
                 onClick={() => void editor.save(review.reviewed)}
                 disabled={!review.reviewed || editor.phase === 'saving'}
                 aria-busy={editor.phase === 'saving' || undefined}
@@ -1357,7 +1357,7 @@ export function FlowEditorPanel({
               </button>
               <button
                 type="button"
-                className={cx(styles.btn)}
+                className={cx(styles.btn, styles.grows)}
                 onClick={editor.tryNow}
                 disabled={editor.tryState.state === 'trying' || editor.phase === 'saving'}
                 aria-busy={editor.tryState.state === 'trying' || undefined}
@@ -1372,7 +1372,7 @@ export function FlowEditorPanel({
               </button>
               <button
                 type="button"
-                className={cx(styles.btn, styles.ghost)}
+                className={cx(styles.btn, styles.ghost, styles.grows)}
                 onClick={editor.back}
                 disabled={editor.phase === 'saving'}
               >
@@ -1397,7 +1397,7 @@ export function FlowEditorPanel({
               {editor.phase !== 'undone' ? (
                 <button
                   type="button"
-                  className={cx(styles.btn, styles.small)}
+                  className={cx(styles.btn, styles.small, styles.grows)}
                   onClick={() => void editor.undo()}
                   disabled={editor.busy}
                   aria-busy={editor.busy || undefined}
@@ -1413,7 +1413,7 @@ export function FlowEditorPanel({
               ) : null}
               <button
                 type="button"
-                className={cx(styles.btn, styles.small, styles.ghost)}
+                className={cx(styles.btn, styles.small, styles.ghost, styles.grows)}
                 onClick={onClose}
                 disabled={editor.busy}
               >

@@ -176,7 +176,11 @@ function FlowTry({
         <DryRunList view={homeFlowDryRunView(st.dryRun, flow.data?.body ?? null, ctx)} w={w} />
       ) : null}
       <div className={s.acts}>
-        <button type="button" className={cx(styles.btn, styles.small, styles.ghost)} onClick={onClose}>
+        <button
+          type="button"
+          className={cx(styles.btn, styles.small, styles.ghost, styles.grows)}
+          onClick={onClose}
+        >
           {w.common.close}
         </button>
       </div>
@@ -225,7 +229,11 @@ function FlowsCard({
       {flows.isError ? (
         <div className={styles.notice}>
           <span role="alert">{w.card.loadError}</span>
-          <button type="button" className={cx(styles.btn, styles.small)} onClick={() => void flows.refetch()}>
+          <button
+            type="button"
+            className={cx(styles.btn, styles.small, styles.grows)}
+            onClick={() => void flows.refetch()}
+          >
             {w.common.retry}
           </button>
         </div>
@@ -243,14 +251,17 @@ function FlowsCard({
             return (
               <li key={row.rule} className={s.row} data-home-flow={row.rule}>
                 <div className={s.rowMain}>
-                  <div className={styles.tx}>
+                  <div className={cx(styles.tx, f.rowText)}>
                     <b>{v.name}</b>
                     <small>{v.calls}</small>
                     <span className={s.meta}>
-                      <span className={cx(styles.chip, styles.chipPlain)}>{v.onText}</span>
+                      <span className={cx(styles.chip, styles.chipPlain, styles.grows)}>{v.onText}</span>
                       <span>{v.runs}</span>
                       {v.behind ? (
-                        <span className={cx(styles.chip, styles.chipPlain)} title={w.card.behindNote}>
+                        <span
+                          className={cx(styles.chip, styles.chipPlain, styles.grows)}
+                          title={w.card.behindNote}
+                        >
                           {v.behind}
                         </span>
                       ) : null}
@@ -259,7 +270,7 @@ function FlowsCard({
                   <div className={s.rowActs}>
                     <button
                       type="button"
-                      className={cx(styles.btn, styles.small)}
+                      className={cx(styles.btn, styles.small, styles.grows)}
                       aria-label={fillWords(w.card.tryLabel, { name: row.name })}
                       aria-expanded={here?.kind === 'try'}
                       onClick={() => {
@@ -274,7 +285,7 @@ function FlowsCard({
                     {change ? (
                       <button
                         type="button"
-                        className={cx(styles.btn, styles.small, x.pri)}
+                        className={cx(styles.btn, styles.small, x.pri, styles.grows)}
                         aria-label={fillWords(w.card.editLabel, { name: row.name })}
                         aria-expanded={here?.kind === 'edit'}
                         onClick={() => {
@@ -307,7 +318,7 @@ function FlowsCard({
         <div className={cx(s.acts, f.foot)}>
           <button
             type="button"
-            className={cx(styles.btn, styles.small, x.pri)}
+            className={cx(styles.btn, styles.small, x.pri, styles.grows)}
             onClick={() => {
               setOpen('new');
               editor.openNew();
@@ -371,7 +382,7 @@ function ScriptsCard({
           <span role="alert">{w.scripts.loadError}</span>
           <button
             type="button"
-            className={cx(styles.btn, styles.small)}
+            className={cx(styles.btn, styles.small, styles.grows)}
             onClick={() => void scripts.refetch()}
           >
             {w.common.retry}
@@ -390,11 +401,11 @@ function ScriptsCard({
             return (
               <li key={row.script} className={s.row} data-home-flow-script={row.script}>
                 <div className={s.rowMain}>
-                  <div className={styles.tx}>
+                  <div className={cx(styles.tx, f.rowText)}>
                     <b>{v.name}</b>
                     <small>{v.inputs}</small>
                     <span className={s.meta}>
-                      <span className={cx(styles.chip, styles.chipPlain)}>{v.used}</span>
+                      <span className={cx(styles.chip, styles.chipPlain, styles.grows)}>{v.used}</span>
                       <span>{v.runs}</span>
                     </span>
                   </div>
@@ -402,7 +413,7 @@ function ScriptsCard({
                     <div className={s.rowActs}>
                       <button
                         type="button"
-                        className={cx(styles.btn, styles.small, x.pri)}
+                        className={cx(styles.btn, styles.small, x.pri, styles.grows)}
                         aria-label={fillWords(w.scripts.editLabel, { name: row.name })}
                         aria-expanded={open === row.script}
                         onClick={() => {
@@ -415,7 +426,7 @@ function ScriptsCard({
                       </button>
                       <button
                         type="button"
-                        className={cx(styles.btn, styles.small, styles.ghost)}
+                        className={cx(styles.btn, styles.small, styles.ghost, styles.grows)}
                         aria-label={fillWords(w.scripts.removeLabel, { name: row.name })}
                         disabled={remove.phase === 'busy'}
                         onClick={() => setAsking(row)}
@@ -442,7 +453,7 @@ function ScriptsCard({
             {remove.phase === 'removed' ? (
               <button
                 type="button"
-                className={cx(styles.btn, styles.small)}
+                className={cx(styles.btn, styles.small, styles.grows)}
                 onClick={() => void remove.undo()}
                 data-home-flow-script-remove-undo=""
               >
@@ -452,7 +463,7 @@ function ScriptsCard({
             ) : null}
             <button
               type="button"
-              className={cx(styles.btn, styles.small, styles.ghost)}
+              className={cx(styles.btn, styles.small, styles.ghost, styles.grows)}
               onClick={remove.clear}
             >
               {w.common.close}
@@ -464,7 +475,7 @@ function ScriptsCard({
         <div className={cx(s.acts, f.foot)}>
           <button
             type="button"
-            className={cx(styles.btn, styles.small)}
+            className={cx(styles.btn, styles.small, styles.grows)}
             onClick={() => {
               setOpen('new');
               editor.openNew();

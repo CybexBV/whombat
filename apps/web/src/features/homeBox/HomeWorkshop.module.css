@@ -25,7 +25,7 @@
 
 .headText h3 {
   margin: 0;
-  font-size: 15px;
+  font-size: 0.9375rem;
   font-weight: 600;
   line-height: 1.4;
 }
@@ -44,7 +44,7 @@
   display: block;
   margin-top: 2px;
   color: var(--mut);
-  font-size: 13px;
+  font-size: 0.8125rem;
   line-height: 1.45;
   overflow-wrap: anywhere;
 }
@@ -115,7 +115,7 @@
 .quietLine {
   margin: 0;
   color: var(--ink2);
-  font-size: 13.5px;
+  font-size: 0.84375rem;
   line-height: 1.5;
 }
 
@@ -141,7 +141,7 @@
 .sub {
   margin: 0 0 8px;
   color: var(--mut);
-  font-size: 12px;
+  font-size: 0.75rem;
   font-weight: 600;
   letter-spacing: 0.04em;
   text-transform: uppercase;
@@ -463,7 +463,7 @@
   gap: 4px 8px;
   margin-top: 6px;
   color: var(--mut);
-  font-size: 12.5px;
+  font-size: 0.78125rem;
 }
 
 .rowActs {
@@ -489,7 +489,7 @@
   align-items: flex-start;
   gap: 8px;
   margin: 0;
-  font-size: 14px;
+  font-size: 0.875rem;
 }
 
 .receiptText svg {
@@ -499,13 +499,13 @@
 
 .receiptText small {
   color: var(--mut);
-  font-size: 13px;
+  font-size: 0.8125rem;
 }
 
 .askNote {
   margin: 0 0 16px;
   color: var(--ink2);
-  font-size: 14px;
+  font-size: 0.875rem;
 }
 
 /* On an automation's page ------------------------------------------------------------------------------------- */
@@ -541,7 +541,7 @@
   margin: 0;
   padding: 10px 12px;
   border-radius: var(--radius-button);
-  font-size: 14.5px;
+  font-size: 0.90625rem;
   font-weight: 600;
   line-height: 1.45;
 }
@@ -554,7 +554,7 @@
 .verdict small {
   display: block;
   color: var(--ink2);
-  font-size: 12.5px;
+  font-size: 0.78125rem;
   font-weight: 400;
 }
 

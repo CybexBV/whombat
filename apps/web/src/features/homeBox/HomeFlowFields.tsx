@@ -259,7 +259,7 @@ export function AddButton({
   return (
     <button
       type="button"
-      className={cx(styles.btn, styles.small, styles.ghost, f.add)}
+      className={cx(styles.btn, styles.small, styles.ghost, f.add, styles.grows)}
       onClick={onClick}
       disabled={ed.disabled || disabled}
     >

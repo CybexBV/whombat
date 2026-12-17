@@ -2,7 +2,9 @@
  * Flows and scripts on Automations: the Flows and Scripts cards, and the inline editors that make and change them.
  * Cards, rows, buttons and panels are the Home section's and the routine workshop's (HomeSection.module.css,
  * HomeWorkshop.module.css); parts are the automation editor's (HomeRuleEditor.module.css). This file only nests steps
- * inside steps and draws what changed. Tokens only, so both themes follow.
+ * inside steps and draws what changed. Tokens only, so both themes follow. Text sizes are in rem, so the words follow
+ * the reader's text size; each nesting box keeps to one column as wide as itself, so a larger text wraps there instead
+ * of pushing a step past a phone's edge.
  */
 
 /* A card's foot, with New flow or New script. */
@@ -11,10 +13,20 @@
   border-top: 1px solid var(--line);
 }
 
+/*
+ * A row's name and lines keep the width of a few words beside its buttons; with less room the buttons go under them.
+ * In rem, so a larger text keeps more room. The `div` outweighs the Home section's `.tx`, which lets them shrink to
+ * nothing, a letter a line.
+ */
+div.rowText {
+  min-width: min(100%, 5rem);
+}
+
 /* Steps inside steps ------------------------------------------------------------------------------------------- */
 
 .section {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 8px;
 }
 
@@ -28,14 +40,14 @@
 
 .sectionHead h4 {
   margin: 0;
-  font-size: 14px;
+  font-size: 0.875rem;
   font-weight: 600;
   line-height: 1.4;
 }
 
 .sectionHead small {
   color: var(--mut);
-  font-size: 13px;
+  font-size: 0.8125rem;
   line-height: 1.45;
 }
 
@@ -64,6 +76,7 @@
 
 .inner {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 10px;
   margin: 0 20px 14px;
   padding-left: 12px;
@@ -72,6 +85,7 @@
 
 .branch {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 8px;
 }
 
@@ -84,12 +98,13 @@
 }
 
 .branchHead b {
-  font-size: 13.5px;
+  font-size: 0.84375rem;
   font-weight: 600;
 }
 
 .guards {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 6px;
 }
 
@@ -100,21 +115,23 @@
   gap: 8px;
 }
 
+/* Its words, when a larger text wraps them, stay beside its plus. */
 .add {
   justify-self: start;
+  text-align: start;
 }
 
 .note {
   margin: 0;
   color: var(--mut);
-  font-size: 13px;
+  font-size: 0.8125rem;
   line-height: 1.45;
 }
 
 .problem {
   margin: 0;
   color: var(--warn-text);
-  font-size: 13px;
+  font-size: 0.8125rem;
   line-height: 1.45;
   overflow-wrap: anywhere;
 }
@@ -131,7 +148,7 @@
 
 .problems li {
   color: var(--warn-text);
-  font-size: 13.5px;
+  font-size: 0.84375rem;
   line-height: 1.45;
   overflow-wrap: anywhere;
 }
@@ -154,7 +171,7 @@
   align-items: center;
   gap: 8px;
   min-height: 44px;
-  font-size: 14px;
+  font-size: 0.875rem;
   cursor: pointer;
 }
 
@@ -187,7 +204,7 @@
 .modes legend {
   margin-bottom: 4px;
   padding: 0;
-  font-size: 14px;
+  font-size: 0.875rem;
   font-weight: 600;
 }
 
@@ -208,14 +225,14 @@
 }
 
 .mode span {
-  font-size: 14px;
+  font-size: 0.875rem;
   font-weight: 600;
 }
 
 .mode small {
   grid-column: 2;
   color: var(--mut);
-  font-size: 13px;
+  font-size: 0.8125rem;
   line-height: 1.45;
 }
 
@@ -250,7 +267,7 @@
   gap: 8px;
   padding: 6px 10px;
   border-radius: var(--radius-small);
-  font-size: 13.5px;
+  font-size: 0.84375rem;
   line-height: 1.45;
 }
 
@@ -262,12 +279,12 @@
 .diffRow small {
   display: block;
   color: var(--mut);
-  font-size: 12.5px;
+  font-size: 0.78125rem;
 }
 
 .diffWord {
   color: var(--mut);
-  font-size: 12px;
+  font-size: 0.75rem;
   font-weight: 600;
   letter-spacing: 0.04em;
   text-transform: uppercase;
@@ -301,7 +318,7 @@
 }
 
 .lines li {
-  font-size: 13.5px;
+  font-size: 0.84375rem;
   line-height: 1.45;
   overflow-wrap: anywhere;
 }
@@ -317,7 +334,7 @@
   gap: 2px;
   padding: 8px 10px;
   border-top: 1px solid var(--line);
-  font-size: 13.5px;
+  font-size: 0.84375rem;
   line-height: 1.45;
 }
 

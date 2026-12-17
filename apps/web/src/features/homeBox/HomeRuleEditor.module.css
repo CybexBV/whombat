@@ -26,12 +26,12 @@
   gap: 6px;
   padding: 16px 20px 18px;
   color: var(--mut);
-  font-size: 13px;
+  font-size: 0.8125rem;
 }
 
 .nameField input {
   height: 40px;
-  font-size: 15px;
+  font-size: 0.9375rem;
 }
 
 .part {
@@ -63,7 +63,7 @@
 
 .word {
   color: var(--mut);
-  font-size: 13.5px;
+  font-size: 0.84375rem;
 }
 
 .input,
@@ -77,7 +77,7 @@
   background: var(--bg);
   color: var(--ink);
   font: inherit;
-  font-size: 13.5px;
+  font-size: 0.84375rem;
 }
 
 .input:focus-visible,
@@ -93,12 +93,13 @@
   border-color: var(--warn);
 }
 
+/* Widths in rem, so a number or a time still shows whole at a larger text size. */
 .number {
-  width: 92px;
+  width: 5.75rem;
 }
 
 .time {
-  width: 112px;
+  width: 7rem;
 }
 
 .wide {
@@ -107,13 +108,13 @@
 
 .unit {
   color: var(--mut);
-  font-size: 13.5px;
+  font-size: 0.84375rem;
 }
 
 .hint {
   margin: 0;
   color: var(--mut);
-  font-size: 12.5px;
+  font-size: 0.78125rem;
 }
 
 /* A note on a line of its own under a part's fields: why an event may not reach this automation. */
@@ -169,7 +170,7 @@
 }
 
 .day {
-  height: 30px;
+  height: 1.875rem;
   min-width: 44px;
   padding: 0 8px;
   border: 1px solid var(--line2);
@@ -177,7 +178,7 @@
   background: var(--bg);
   color: var(--ink2);
   font: inherit;
-  font-size: 12.5px;
+  font-size: 0.78125rem;
   cursor: pointer;
 }
 

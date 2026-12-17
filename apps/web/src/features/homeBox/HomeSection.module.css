@@ -145,6 +145,24 @@
   font-size: 13.5px;
 }
 
+/*
+ * A button that grows with the reader's text size (rem, the same size at the default). Its words may wrap then, so it
+ * grows downwards instead of past a phone's edge; its height is a minimum, so where its words fit on one line it is
+ * as tall as any other button. A page takes it where its rows have room for larger buttons.
+ */
+.btn.grows {
+  height: auto;
+  min-height: 38px;
+  padding-block: 4px;
+  font-size: 0.875rem;
+  white-space: normal;
+}
+
+.btn.small.grows {
+  min-height: 32px;
+  font-size: 0.84375rem;
+}
+
 .ghost {
   padding: 0 8px;
   border-color: transparent;
@@ -292,7 +310,7 @@ a.tile:hover {
 
 .ch h3 {
   margin: 0;
-  font-size: 16.5px;
+  font-size: 1.03125rem;
   font-weight: 700;
   letter-spacing: -0.01em;
 }
@@ -301,7 +319,7 @@ a.tile:hover {
   display: block;
   margin-top: 1px;
   color: var(--mut);
-  font-size: 13px;
+  font-size: 0.8125rem;
 }
 
 .chEnd {
@@ -403,7 +421,7 @@ a.lr:hover,
 
 .tx b {
   display: block;
-  font-size: 14.5px;
+  font-size: 0.90625rem;
   font-weight: 600;
 }
 
@@ -411,7 +429,7 @@ a.lr:hover,
   display: block;
   margin-top: 1px;
   color: var(--mut);
-  font-size: 13px;
+  font-size: 0.8125rem;
 }
 
 .tx small.where {
@@ -657,6 +675,13 @@ a.lr:hover,
 .chipPlain {
   padding: 0 10px;
   font-weight: 500;
+}
+
+/* A chip that grows with the reader's text size, as a growing button does. */
+.chip.grows {
+  height: auto;
+  min-height: 24px;
+  font-size: 0.78125rem;
 }
 
 .cmp {
@@ -910,7 +935,7 @@ a.lr:hover,
   gap: 12px;
   padding: 14px 20px;
   color: var(--ink2);
-  font-size: 14px;
+  font-size: 0.875rem;
 }
 
 .notice span {
@@ -1094,6 +1119,11 @@ a.lr:hover,
   .btn,
   .small {
     height: 44px;
+  }
+
+  .btn.grows,
+  .btn.small.grows {
+    min-height: 44px;
   }
 
   .rules li {

@@ -313,7 +313,11 @@ export function ScriptEditorPanel({
         {editor.phase === 'loading' ? <Spinning text={w.editor.loading} /> : null}
         {editor.reopen ? (
           <div className={s.acts}>
-            <button type="button" className={cx(styles.btn, styles.small)} onClick={editor.reopen}>
+            <button
+              type="button"
+              className={cx(styles.btn, styles.small, styles.grows)}
+              onClick={editor.reopen}
+            >
               {w.common.reopen}
             </button>
           </div>
@@ -385,7 +389,7 @@ export function ScriptEditorPanel({
               {form.params.length < 8 ? (
                 <button
                   type="button"
-                  className={cx(styles.btn, styles.small, styles.ghost, f.add)}
+                  className={cx(styles.btn, styles.small, styles.ghost, f.add, styles.grows)}
                   onClick={() => set({ params: [...form.params, homeScriptNewParam(form, 'number')] })}
                   disabled={!editor.editing}
                   data-home-script-add-param=""
@@ -433,7 +437,7 @@ export function ScriptEditorPanel({
             <div className={s.acts}>
               <button
                 type="button"
-                className={cx(styles.btn, x.pri)}
+                className={cx(styles.btn, x.pri, styles.grows)}
                 onClick={() => void editor.save()}
                 disabled={!editor.editing}
                 aria-busy={editor.phase === 'saving' || undefined}
@@ -444,7 +448,7 @@ export function ScriptEditorPanel({
               </button>
               <button
                 type="button"
-                className={cx(styles.btn, styles.ghost)}
+                className={cx(styles.btn, styles.ghost, styles.grows)}
                 onClick={onClose}
                 disabled={editor.busy}
               >
@@ -464,7 +468,7 @@ export function ScriptEditorPanel({
               {editor.phase !== 'undone' ? (
                 <button
                   type="button"
-                  className={cx(styles.btn, styles.small)}
+                  className={cx(styles.btn, styles.small, styles.grows)}
                   onClick={() => void editor.undo()}
                   disabled={editor.busy}
                   data-home-script-undo=""
@@ -479,7 +483,7 @@ export function ScriptEditorPanel({
               ) : null}
               <button
                 type="button"
-                className={cx(styles.btn, styles.small, styles.ghost)}
+                className={cx(styles.btn, styles.small, styles.ghost, styles.grows)}
                 onClick={onClose}
                 disabled={editor.busy}
               >
