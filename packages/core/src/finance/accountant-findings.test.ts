@@ -5,10 +5,13 @@ import {
   type AccountantFindingGroup,
   type AccountantVatBooks,
   accountantAnnualFindings,
+  accountantCorporateTax,
   accountantCorporateTaxFindings,
+  accountantDividend,
   accountantDividendFindings,
   accountantMarked,
   accountantMinutesAdopt,
+  accountantVatBoxes,
   accountantVatFindings,
 } from './accountant-findings';
 
@@ -419,6 +422,67 @@ describe('annual accounts, corporate and dividend tax', () => {
     expect(
       accountantDividendFindings('fad_a', g, { answer: same, canAnswer: true, currency: 'EUR' }),
     ).toEqual([]);
+  });
+});
+
+describe('figures in another currency', () => {
+  const usd = (amount: number): AccountantFactValue => ({ type: 'amount', amount, currency: 'USD' });
+
+  it('never compares, shows or offers a VAT figure in another currency than the books’', () => {
+    const dollars = file('usd', {}, { 'vat.1a.base': usd(1_000_000), 'vat.5g.vat': usd(210_000) });
+    expect(accountantVatBoxes(group([dollars]), 'EUR').boxes.size).toBe(0);
+    const found = accountantVatFindings('fad_a', group([dollars]), books());
+    expect(found.map((f) => f.kind)).toEqual(['return_without_receipt']);
+    expect(found.some((f) => f.suggestion === 'use_reference_vat')).toBe(false);
+  });
+
+  it('leaves out an annual total, a corporate tax and a dividend in another currency', () => {
+    const accounts = file('acc', { kind: 'annual_accounts' }, { 'annual.equity': usd(1_000_000) });
+    const annual = group([accounts], {
+      groupKey: 'annual_accounts:2025',
+      topic: 'annual_accounts',
+      fiscalYear: 2025,
+    });
+    const close = { assets: 0, liabilities: 0, equity: 2_000_000, result: null };
+    const found = accountantAnnualFindings('fad_a', annual, {
+      closing: close,
+      opening: null,
+      currency: 'EUR',
+    });
+    expect(found.map((f) => f.kind)).not.toContain('annual_differs');
+
+    const vpb = file('vpb', { kind: 'corporate_tax_return' }, { 'vpb.tax': usd(450_000) });
+    const tax = group([vpb], { groupKey: 'corporate_tax:2025', topic: 'corporate_tax', fiscalYear: 2025 });
+    expect(accountantCorporateTax(tax, 'EUR')).toBeNull();
+    expect(accountantCorporateTax(tax, 'USD')).toBe(450_000);
+    const corporate = { assessment: null, result: null, canAssess: true, currency: 'EUR' };
+    expect(accountantCorporateTaxFindings('fad_a', tax, corporate)).toEqual([]);
+
+    const div = file('div', { kind: 'dividend_tax_return' }, { 'div.dividend': usd(1_000_000) });
+    const dividend = group([div], { groupKey: 'dividend_tax:2026', topic: 'dividend_tax', fiscalYear: 2026 });
+    expect(accountantDividend(dividend, 'EUR').amount).toBeNull();
+    expect(
+      accountantDividendFindings('fad_a', dividend, { answer: null, canAnswer: true, currency: 'EUR' }),
+    ).toEqual([]);
+  });
+
+  it('rounds the accounts’ totals by the currency’s own minor unit', () => {
+    const yen = (amount: number): AccountantFactValue => ({ type: 'amount', amount, currency: 'JPY' });
+    const accounts = file('acc', { kind: 'annual_accounts' }, { 'annual.equity': yen(5_000_000) });
+    const annual = group([accounts], {
+      groupKey: 'annual_accounts:2025',
+      topic: 'annual_accounts',
+      fiscalYear: 2025,
+    });
+    const kinds = (equity: number) =>
+      accountantAnnualFindings('fad_a', annual, {
+        closing: { assets: 0, liabilities: 0, equity, result: null },
+        opening: null,
+        currency: 'JPY',
+      }).map((f) => f.kind);
+    // A yen has no cents: 50 yen off is a difference, one yen is the rounding's room.
+    expect(kinds(5_000_050)).toContain('annual_differs');
+    expect(kinds(5_000_001)).not.toContain('annual_differs');
   });
 });
 

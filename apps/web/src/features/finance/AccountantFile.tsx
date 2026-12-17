@@ -5,7 +5,13 @@
  * filing, what Finance found, and the owner's answers about it. Every answer carries the version the owner saw, so two
  * screens never overwrite each other unseen. A VAT box figure says “To check” while Whombat infers which box it is.
  */
-import { ACCOUNTANT_ROLE_ORDER, canReadWithAi, factToCheck, isOwnPapers } from '@whombat/client/finance';
+import {
+  ACCOUNTANT_ROLE_ORDER,
+  canReadWithAi,
+  describedRole,
+  factToCheck,
+  isOwnPapers,
+} from '@whombat/client/finance';
 import {
   useFinanceAccountantFile,
   useFinanceAccountantFileAct,
@@ -540,7 +546,9 @@ function DescribeDialog({
   const { t } = fmt;
   const words = accountantFormat(fmt);
   const [kind, setKind] = useState<AccountantDocKind>(file.kind);
-  const [role, setRole] = useState<AccountantFileRole>(file.role);
+  // The part follows the kind until the owner picks one: a paper described as a return becomes the filing.
+  const [chosenRole, setRole] = useState<AccountantFileRole | null>(null);
+  const role = chosenRole ?? describedRole(file, kind);
   return (
     <FinanceModal title={t('fin.acd.describeTitle')} onClose={onClose}>
       <form

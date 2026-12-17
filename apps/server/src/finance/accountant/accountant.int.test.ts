@@ -1337,6 +1337,52 @@ describe('the accountant’s documents', () => {
     });
   });
 
+  it('places a file kept as a person’s income tax by its own numbers once the owner says what it is', async () => {
+    // Words of a person's income tax, no citizen service number: kept in the eenmanszaak it was added in.
+    const byWords = {
+      kind: 'income_tax_return' as const,
+      topic: 'income_tax' as const,
+      role: 'copy' as const,
+      readSource: 'text' as const,
+      fiscalYear: 2025,
+      problems: [{ code: 'private_person' as const, at: null }],
+    };
+    const bytes = (vat: string, tag: string) =>
+      Buffer.from(
+        JSON.stringify({
+          fake: byWords,
+          described: { ...byWords, identifiers: ids({ vat }), problems: [] },
+          tag,
+        }),
+      );
+    const readFile: AccountantReaders['readFile'] = async (input) => {
+      const parsed = JSON.parse(input.bytes.toString('utf8')) as { described?: object };
+      return input.describedAs && parsed.described ? fakeRead(parsed.described) : fakeReaders.readFile(input);
+    };
+    await withReaders({ readFile }, async () => {
+      // Its own numbers name the holding: what the owner says it is doesn't keep it in the eenmanszaak.
+      const file = await fileOf(await upload('stuk-holding.pdf', bytes(HOLDING_VAT, 'placed'), studio));
+      expect(file).toMatchObject({ adminId: studio, kind: 'income_tax_return' });
+      const said = await act(file.id, file.version, { type: 'describe', kind: 'corporate_tax_return' });
+      expect(said.statusCode, said.body).toBe(200);
+      await t.services.background.settle();
+      const read = await fileOf(file.documentId);
+      expect(read).toMatchObject({ adminId: null, kind: 'corporate_tax_return' });
+      expect(read.problems.map((p) => p.code)).toContain('other_business');
+
+      // A letter, not the income tax it was taken for: it no longer goes with a person's income tax.
+      const letter = await fileOf(await upload('brief.pdf', bytes(STUDIO_VAT, 'letter'), studio));
+      const described = await act(letter.id, letter.version, { type: 'describe', kind: 'correspondence' });
+      expect(described.statusCode, described.body).toBe(200);
+      await t.services.background.settle();
+      expect(await fileOf(letter.documentId)).toMatchObject({
+        adminId: studio,
+        kind: 'correspondence',
+        topic: 'other',
+      });
+    });
+  });
+
   it('joins a later status of a delivery to the filing its first answer joined', async () => {
     const entity = SYNTHETIC_ENTITIES.diensten;
     const biz = (await business('Gateway', entity.vat, entity.kvk)).id;

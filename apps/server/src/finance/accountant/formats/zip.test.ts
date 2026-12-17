@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { FINANCE_DOCUMENT_MAX_BYTES } from '@whombat/core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   buildDossierZip,
@@ -160,6 +161,25 @@ describe('reviewAccountantZip and accountantZipFiles', () => {
     const review = await reviewAccountantZip(zipPath);
     expect(review.ok).toBe(false);
     if (!review.ok) expect(review.problem.code).toBe(expectedCode);
+  });
+
+  it('skips one file larger than a document may be as its own problem, not the whole ZIP’s', async () => {
+    const zip = buildRawZip([
+      { name: 'Voorbeeld/brief.txt', data: Buffer.from('Geachte heer, mevrouw') },
+      // Its header says it unpacks past a document's limit: it is never unpacked.
+      {
+        name: 'Voorbeeld/scan.pdf',
+        data: Buffer.from('x'),
+        declaredUnpacked: FINANCE_DOCUMENT_MAX_BYTES + 1,
+      },
+    ]);
+    const review = await reviewAccountantZip(await stage('one-large.zip', zip));
+    expect(review.ok).toBe(true);
+    if (!review.ok) return;
+    expect(review.entries.map((e) => e.path)).toEqual(['Voorbeeld/brief.txt']);
+    expect(review.skipped).toEqual([
+      { path: 'Voorbeeld/scan.pdf', problem: { code: 'too_large', at: null } },
+    ]);
   });
 
   it('refuses a lying central directory size whose deflate stream expands past declared bytes', async () => {

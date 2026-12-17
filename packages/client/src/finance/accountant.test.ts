@@ -25,6 +25,7 @@ import {
   batchOver,
   businessesFor,
   canReadWithAi,
+  describedRole,
   entryAddable,
   entryName,
   factInferred,
@@ -122,6 +123,13 @@ describe('adding files', () => {
       'accountant_zip',
     );
     expect(accountantUploadPurpose({ name: 'btw-q3.xbrl', type: 'application/xml' })).toBe('accountant');
+    // A report package is one document, whatever type the browser gives it.
+    expect(accountantUploadPurpose({ name: 'jaarrekening.xbri', type: 'application/zip' })).toBe(
+      'accountant',
+    );
+    expect(accountantUploadMax({ name: 'jaarrekening.xbri', type: 'application/zip' })).toBe(
+      FINANCE_DOCUMENT_MAX_BYTES,
+    );
     expect(accountantUploadMax({ name: 'a.zip' })).toBe(FINANCE_ACCOUNTANT_ZIP_MAX_BYTES);
     expect(accountantUploadMax({ name: 'a.pdf' })).toBe(FINANCE_DOCUMENT_MAX_BYTES);
   });
@@ -236,6 +244,16 @@ describe('the documents per year', () => {
       ),
     ).toBe(false);
     expect(canReadWithAi(file('a', { readState: 'unread', administrationId: null }), true)).toBe(false);
+  });
+
+  it('gives a described file the part its new kind has, keeping a print a print', () => {
+    const letter = file('a', { kind: 'other', role: 'attachment' });
+    expect(describedRole(letter, 'vat_return')).toBe('main');
+    expect(describedRole(letter, 'other')).toBe('attachment');
+    expect(describedRole(letter, 'client_approval')).toBe('approval');
+    const print = file('p', { role: 'copy' });
+    expect(describedRole(print, 'vat_correction')).toBe('copy');
+    expect(describedRole(print, 'correspondence')).toBe('attachment');
   });
 
   it('takes a file for a person’s own papers by its private_person problem, also once the owner marked it', () => {

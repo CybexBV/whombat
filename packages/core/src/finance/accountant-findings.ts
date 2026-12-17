@@ -28,6 +28,7 @@ import type {
 } from '../domain/finance-accountant.js';
 import { accountantNewestFirst, accountantStampKey } from './accountant-groups.js';
 import { VAT_RETURN_CONCEPTS } from './accountant-taxonomy.js';
+import { currencyExponent } from './money.js';
 import { fiscalYearRange, periodRange } from './periods.js';
 import { rubricColumns } from './vat-nl.js';
 
@@ -80,9 +81,13 @@ export interface AccountantFindingGroup {
   files: readonly AccountantFindingFile[];
 }
 
-const amountOf = (file: AccountantFindingFile | undefined, key: string): number | null => {
+/**
+ * A file's amount in the books' currency. A figure in another currency (an XBRL unit, what AI read) is left out: it is
+ * never compared with the books, shown as theirs or written into them.
+ */
+const amountOf = (file: AccountantFindingFile | undefined, key: string, currency: string): number | null => {
   const v = file?.facts.get(key);
-  return v?.type === 'amount' ? v.amount : null;
+  return v?.type === 'amount' && v.currency.toUpperCase() === currency.toUpperCase() ? v.amount : null;
 };
 const dayOf = (file: AccountantFindingFile | undefined, key: string): string | null => {
   const v = file?.facts.get(key);
@@ -210,24 +215,25 @@ export interface AccountantVatBoxes {
 }
 
 /**
- * The accountant's VAT figures of a group: its current return's boxes, and over them the boxes its current correction
- * gives (a correction gives a box's corrected figure, the whole period's), with the correction's new total as 5g.
+ * The accountant's VAT figures of a group in `currency`: its current return's boxes, and over them the boxes its current
+ * correction gives (a correction gives a box's corrected figure, the whole period's), with the correction's new total
+ * as 5g.
  */
-export function accountantVatBoxes(group: AccountantFindingGroup): AccountantVatBoxes {
+export function accountantVatBoxes(group: AccountantFindingGroup, currency: string): AccountantVatBoxes {
   const main = currentOf(group, 'vat_return');
   const correction = currentOf(group, 'vat_correction');
   const boxes = new Map<VatRubric, { base: number | null; vat: number | null }>();
   for (const file of [main, correction]) {
     if (!file) continue;
     for (const rubric of RUBRICS) {
-      const base = amountOf(file, `vat.${rubric}.base`);
-      const vat = amountOf(file, `vat.${rubric}.vat`);
+      const base = amountOf(file, `vat.${rubric}.base`, currency);
+      const vat = amountOf(file, `vat.${rubric}.vat`, currency);
       if (base === null && vat === null) continue;
       const had = boxes.get(rubric);
       boxes.set(rubric, { base: base ?? had?.base ?? null, vat: vat ?? had?.vat ?? null });
     }
   }
-  const corrected = correction ? amountOf(correction, 'vatcorr.total_new') : null;
+  const corrected = correction ? amountOf(correction, 'vatcorr.total_new', currency) : null;
   const fiveG = corrected ?? boxes.get('5g')?.vat ?? null;
   if (fiveG !== null) boxes.set('5g', { base: null, vat: fiveG });
   return { boxes, fiveG, correction, main };
@@ -338,7 +344,7 @@ export function accountantVatFindings(
   const base: Base = { administrationId, group, currency: books?.currency ?? 'EUR' };
   const out: FinanceAccountantFinding[] = [];
   const pk = group.periodKey ?? group.groupKey;
-  const { boxes, fiveG, correction, main } = accountantVatBoxes(group);
+  const { boxes, fiveG, correction, main } = accountantVatBoxes(group, base.currency);
   const filings = [main, correction].flatMap((f) => (f ? [f.id] : []));
   const receipt = accountantReceipt(group);
   const evidence = group.files.filter((f) => f.kind === 'submission_receipt' || f.role === 'evidence');
@@ -412,11 +418,12 @@ export function accountantVatFindings(
       );
   }
   if (correction) {
-    const old = amountOf(correction, 'vatcorr.total_old');
-    const made = amountOf(correction, 'vatcorr.total_new');
+    const old = amountOf(correction, 'vatcorr.total_old', base.currency);
+    const made = amountOf(correction, 'vatcorr.total_new', base.currency);
     // The correction's own change: its new total less its old one.
     const change =
-      amountOf(correction, 'vatcorr.difference') ?? (old !== null && made !== null ? made - old : null);
+      amountOf(correction, 'vatcorr.difference', base.currency) ??
+      (old !== null && made !== null ? made - old : null);
     out.push(
       finding(
         base,
@@ -511,30 +518,35 @@ export interface AccountantAnnualBooks {
   currency: string;
 }
 
-/** Whether two totals agree: a whole-euro figure of theirs against ours to the nearest euro, with a euro's room. */
-function sameTotal(ours: number, theirs: number): boolean {
-  if (theirs % 100 !== 0) return ours === theirs;
-  return Math.abs(Math.round(ours / 100) * 100 - theirs) <= 100;
+/**
+ * Whether two totals agree: a figure of theirs in whole units of the currency against ours to the nearest unit, with a
+ * unit's room.
+ */
+function sameTotal(ours: number, theirs: number, currency: string): boolean {
+  const unit = 10 ** currencyExponent(currency);
+  if (theirs % unit !== 0) return ours === theirs;
+  return Math.abs(Math.round(ours / unit) * unit - theirs) <= unit;
 }
 
 function totalsRows(
   main: AccountantFindingFile,
   totals: AccountantBalanceTotals,
+  currency: string,
 ): { rows: AccountantFindingRow[]; differs: boolean } {
-  const provisions = amountOf(main, 'annual.provisions');
-  const liabilities = amountOf(main, 'annual.liabilities');
+  const provisions = amountOf(main, 'annual.provisions', currency);
+  const liabilities = amountOf(main, 'annual.liabilities', currency);
   const pairs: [string, number | null, number | null][] = [
-    ['annual.assets', totals.assets, amountOf(main, 'annual.assets')],
-    ['annual.equity', totals.equity, amountOf(main, 'annual.equity')],
+    ['annual.assets', totals.assets, amountOf(main, 'annual.assets', currency)],
+    ['annual.equity', totals.equity, amountOf(main, 'annual.equity', currency)],
     // The books' liabilities hold the provisions too.
     ['annual.liabilities', totals.liabilities, liabilities === null ? null : liabilities + (provisions ?? 0)],
-    ['annual.result_after_tax', totals.result, amountOf(main, 'annual.result_after_tax')],
+    ['annual.result_after_tax', totals.result, amountOf(main, 'annual.result_after_tax', currency)],
   ];
   const rows: AccountantFindingRow[] = [];
   let differs = false;
   for (const [key, ours, theirs] of pairs) {
     if (ours === null || theirs === null) continue;
-    if (!sameTotal(ours, theirs)) differs = true;
+    if (!sameTotal(ours, theirs, currency)) differs = true;
     rows.push({ key, ours, theirs, difference: ours - theirs });
   }
   return { rows, differs };
@@ -558,11 +570,11 @@ export function accountantAnnualFindings(
   const equity = (rows: AccountantFindingRow[]) =>
     rows.find((r) => r.key === 'annual.equity') ?? rows[0] ?? { ours: null, theirs: null };
   if (books.closing) {
-    const { rows, differs } = totalsRows(main, books.closing);
+    const { rows, differs } = totalsRows(main, books.closing, books.currency);
     if (differs) out.push(finding(base, 'annual_differs', fy, equity(rows), rows, [main.id], null));
   }
   if (books.opening) {
-    const { rows, differs } = totalsRows(main, books.opening);
+    const { rows, differs } = totalsRows(main, books.opening, books.currency);
     if (differs) out.push(finding(base, 'opening_differs', fy, equity(rows), rows, [main.id], null));
   }
   const adopted =
@@ -609,6 +621,15 @@ export interface AccountantCorporateBooks {
   currency: string;
 }
 
+/** The tax a corporate tax return names, in `currency` (null when it names it in another). */
+export function accountantCorporateTax(group: AccountantFindingGroup, currency: string): number | null {
+  return amountOf(
+    group.files.find((f) => f.id === group.mainFileId),
+    'vpb.tax',
+    currency,
+  );
+}
+
 /**
  * A corporate tax return's tax against the tax bill recorded for the year: missing or another amount is
  * `corporate_tax_differs`, offering to record the return's tax as the bill for *Keep aside* (not for a refund).
@@ -619,12 +640,12 @@ export function accountantCorporateTaxFindings(
   books: AccountantCorporateBooks,
 ): FinanceAccountantFinding[] {
   const main = group.files.find((f) => f.id === group.mainFileId);
-  const theirs = amountOf(main, 'vpb.tax');
+  const theirs = accountantCorporateTax(group, books.currency);
   if (!main || theirs === null || group.fiscalYear === null || books.assessment === theirs) return [];
   // A year without tax (a loss) needs no tax bill recorded: nothing differs while none is.
   if (theirs === 0 && books.assessment === null) return [];
   const base: Base = { administrationId, group, currency: books.currency };
-  const profit = amountOf(main, 'vpb.taxable_profit');
+  const profit = amountOf(main, 'vpb.taxable_profit', books.currency);
   const rows: AccountantFindingRow[] = [
     { key: 'vpb.tax', ours: books.assessment, theirs, difference: diff(books.assessment, theirs) },
     ...(profit !== null || books.result !== null
@@ -659,14 +680,17 @@ export interface AccountantDividendBooks {
   currency: string;
 }
 
-/** The dividend a dividend tax return names, with its day. */
-export function accountantDividend(group: AccountantFindingGroup): {
+/** The dividend a dividend tax return names in `currency` (null when it names it in another), with its day. */
+export function accountantDividend(
+  group: AccountantFindingGroup,
+  currency: string,
+): {
   amount: number | null;
   day: string | null;
 } {
   const main = group.files.find((f) => f.id === group.mainFileId);
   return {
-    amount: amountOf(main, 'div.dividend'),
+    amount: amountOf(main, 'div.dividend', currency),
     day: dayOf(main, 'div.made_available_on') ?? group.period?.from ?? null,
   };
 }
@@ -681,7 +705,7 @@ export function accountantDividendFindings(
   books: AccountantDividendBooks,
 ): FinanceAccountantFinding[] {
   const main = group.files.find((f) => f.id === group.mainFileId);
-  const { amount, day } = accountantDividend(group);
+  const { amount, day } = accountantDividend(group, books.currency);
   if (!main || amount === null) return [];
   const base: Base = { administrationId, group, currency: books.currency };
   const key = day ?? String(group.fiscalYear ?? group.groupKey);

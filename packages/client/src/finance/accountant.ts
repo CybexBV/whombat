@@ -10,6 +10,7 @@
 import {
   type AccountantBatchEntry,
   type AccountantBatchFolder,
+  type AccountantDocKind,
   type AccountantFact,
   type AccountantFileRole,
   type AccountantTopic,
@@ -29,7 +30,7 @@ import {
   FinanceDocumentStored,
   type FinanceUploadView,
 } from '@whombat/core/contracts';
-import { ACCOUNTANT_VAT_BOXES_INFERRED } from '@whombat/core/finance';
+import { ACCOUNTANT_VAT_BOXES_INFERRED, accountantIsPrint, accountantRoleOf } from '@whombat/core/finance';
 import { FINANCE_ACCOUNTANT_MINOR, type ProtocolVersion, protocolAtLeast } from '@whombat/protocol/session';
 
 /** Whether the box keeps the accountant's documents (session minor `FINANCE_ACCOUNTANT_MINOR`). */
@@ -51,9 +52,15 @@ const ZIP_TYPES: ReadonlySet<string> = new Set([
   'application/x-zip-compressed',
 ]);
 
-/** Whether a file is a portal's ZIP: by its name or its declared type (the box checks the bytes). */
+/**
+ * Whether a file is a portal's ZIP: by its name, or by its declared type only when its name has no extension (the box
+ * checks the bytes). A report package (`.xbri`) is a ZIP too, but one document: a browser may still call it a ZIP.
+ */
 export function isAccountantZip(file: { name: string; type?: string | undefined }): boolean {
-  return /\.zip$/i.test(file.name.trim()) || ZIP_TYPES.has((file.type ?? '').toLowerCase());
+  const name = file.name.trim();
+  const extension = /\.([^./\\]+)$/.exec(name)?.[1];
+  if (extension !== undefined) return extension.toLowerCase() === 'zip';
+  return ZIP_TYPES.has((file.type ?? '').toLowerCase());
 }
 
 /** A ZIP is held apart for the owner's review (`accountant_zip`); anything else is one of the documents (`accountant`). */
@@ -298,6 +305,19 @@ export function canReadWithAi(
   if (!aiReading || !file.administrationId) return false;
   if (isOwnPapers(file) || file.problems.some((p) => p.code === 'unsafe')) return false;
   return file.readState === 'waits_for_ai' || file.readState === 'unread';
+}
+
+/**
+ * The part a file plays once the owner says it is `kind`, until they pick a part themselves: its own while the kind
+ * stays, else the part that kind has (a letter described as a VAT return becomes the return). A print of a filing stays
+ * a print of the filing the owner names.
+ */
+export function describedRole(
+  file: Pick<FinanceAccountantFile, 'kind' | 'role'>,
+  kind: AccountantDocKind,
+): AccountantFileRole {
+  if (kind === file.kind) return file.role;
+  return file.role === 'copy' && accountantIsPrint({ kind, role: 'copy' }) ? 'copy' : accountantRoleOf(kind);
 }
 
 /**
