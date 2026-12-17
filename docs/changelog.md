@@ -5,6 +5,8 @@ them once they have been tried on Beta.
 
 ## 17 December 2026
 
+- The Android app now updates on the same channel as your Whombat: a Whombat on Production gets a new app only when
+  a new Production release comes out, and a Whombat on Beta gets every new build.
 - Create a Home dashboard from a four-page layout, or add widgets for open windows, favourites, music, weather, energy use and more. Choose when each widget appears.
 - On Android, the switch for your Home's phone messages stays on instead of saying over and over that it is turning
   on.
