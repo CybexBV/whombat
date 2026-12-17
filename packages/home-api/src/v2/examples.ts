@@ -345,6 +345,7 @@ export {
 export * from './target-examples.js';
 export { VOICE_LIVE, VOICE_STATES } from './voice-examples.js';
 export {
+  BEDS_FLOW_ZONE,
   BEDS_ZONE,
   CHARGERS,
   CLIMATE_HOLDS,

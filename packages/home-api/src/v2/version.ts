@@ -218,5 +218,10 @@ export {
  * 2.41 lets an owner on the home network sign in to a configured provider for an existing read-only account
  * (`online.signIn`). The owner sees a short code and the provider’s configured page. Older apps still see
  * `not_offered`, and the account's credentials stay with the drivers.
+ *
+ * 2.42 lets a water zone's feedback be a flow switch (`workflows-water-flow.ts`: `measures: 'flow'`): on a pumped
+ * supply the Home box proves the opening by the valve's own reading, starts the pump, then waits for water. Left out,
+ * it is the valve's position. An older app never sends it, never reads such a zone and can't edit a water setup that
+ * holds one (`unsupported_version`).
  */
-export const HOME_API: HomeApiVersion = { major: 2, minor: 41 };
+export const HOME_API: HomeApiVersion = { major: 2, minor: 42 };

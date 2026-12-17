@@ -99,6 +99,15 @@ export const BEDS_ZONE = {
   manualHoldS: 3600,
 } as const;
 
+/**
+ * The beds as the well's pump needs them (Home API 2.42): their feedback is a flow switch, which shows water only once
+ * the pump runs, so the Home box proves the opening by the valve's own reading and then waits for water.
+ */
+export const BEDS_FLOW_ZONE = {
+  ...BEDS_ZONE,
+  feedback: { ...BEDS_ZONE.feedback, measures: 'flow' },
+} as const;
+
 /** The drive's charger: current control from 6 to 16 A, a tariff gate, and a price for each measured session. */
 export const DRIVE_CHARGER = {
   id: 'drive',
@@ -567,6 +576,19 @@ export const WORKFLOWS_REFUSED = [
       put: { section: 'zone', item: { ...BEDS_ZONE, maxRunS: 7201 } },
     },
     why: 'a zone runs at most two hours',
+  },
+  {
+    call: 'workflows.setup',
+    input: {
+      kind: 'water',
+      action: 'put',
+      draft: 2,
+      put: {
+        section: 'zone',
+        item: { ...BEDS_ZONE, feedback: { ...BEDS_ZONE.feedback, measures: 'position' } },
+      },
+    },
+    why: 'a valve’s position is said by leaving `measures` out',
   },
   {
     call: 'workflows.setup',

@@ -6,6 +6,9 @@
  * would refuse as a shape is ever put into a draft. There is no field for live effects: a charger's effects are fixed
  * to simulated and water has no mode.
  *
+ * A form is drawn for the minor agreed with the Home box: what a water zone's feedback measures (a flow switch) only
+ * from 2.42. Below it, a zone that says so is never put in a form, so it can't be saved back as a position switch.
+ *
  * Pure and shared; `workflowsReact.ts` puts the built item into the draft the Home box holds.
  */
 import {
@@ -19,11 +22,14 @@ import {
   type ClimateSetupRemove,
   UNITS,
   WATER_SETUP_LIMITS,
+  WATER_ZONE_MEASURES,
   type WaterSetupItem,
   WaterSetupItem as WaterSetupItemSchema,
   type WaterSetupRemove,
   WORKFLOW_SECTIONS,
   type WorkflowKind,
+  waterFlowSpoken,
+  waterItemUsesFlow,
 } from '@whombat/home-api/v2';
 
 /* The sections ---------------------------------------------------------------------------------------------------- */
@@ -96,6 +102,7 @@ export type HomeWorkflowChoiceSet =
   | 'alertRole'
   | 'operation'
   | 'zoneReading'
+  | 'zoneMeasures'
   | 'rainReading'
   | 'whenUnknown'
   | 'rehearsal'
@@ -127,6 +134,10 @@ export type HomeWorkflowField =
       readonly kind: 'choice';
       readonly options: readonly string[];
       readonly set: HomeWorkflowChoiceSet;
+      /** The option the item says by leaving the key out (the Home box's default), never sent as a word. */
+      readonly absent?: string;
+      /** Each option has words that say what it does (`choiceHint[set][option]`), shown with the choice. */
+      readonly explain?: boolean;
     })
   | (FieldBase & {
       readonly kind: 'list';
@@ -199,12 +210,14 @@ const choice = (
   options: readonly string[],
   set: HomeWorkflowChoiceSet,
   label?: string,
+  more: { absent?: string; explain?: boolean } = {},
 ): HomeWorkflowField => ({
   key,
   kind: 'choice',
   options,
   set,
   ...(label ? { label } : {}),
+  ...more,
 });
 const list = (key: string, format: 'id' | 'value' | 'word', min: number, max: number): HomeWorkflowField => ({
   key,
@@ -389,6 +402,42 @@ const waterWhen: HomeWorkflowField = {
   },
 };
 
+/**
+ * A water zone's own feedback. From 2.42 it says what it measures: the valve's position (left out of the item) or the
+ * water's flow, a flow switch that on a pumped supply shows water only once the pump runs.
+ */
+const zoneFeedback = (flow: boolean): HomeWorkflowField =>
+  group(
+    'feedback',
+    [
+      ...(flow
+        ? [
+            choice('measures', WATER_ZONE_MEASURES, 'zoneMeasures', undefined, {
+              absent: 'position',
+              explain: true,
+            }),
+          ]
+        : []),
+      text('valueId', 'value', { label: 'readValue' }),
+      choice('reading', ['on', 'open'], 'zoneReading'),
+      int('maxAgeS', WL.readingMaxAgeS),
+    ],
+    { optional: true, hint: 'zoneFeedback' },
+  );
+
+const waterZone = (flow: boolean): readonly HomeWorkflowField[] => [
+  text('id', 'id'),
+  text('name', 'name'),
+  text('supplyId', 'id'),
+  output('output'),
+  zoneFeedback(flow),
+  int('maxRunS', WL.zoneRunS),
+  int('maxDailyS', WL.zoneDailyS),
+  int('manualHoldS', WL.manualHoldS),
+];
+/** A zone's form below 2.42: its feedback is the valve's position, and the form has no word for anything else. */
+const WATER_ZONE_BEFORE_FLOW = waterZone(false);
+
 const WATER_FIELDS: Readonly<Record<string, readonly HomeWorkflowField[]>> = {
   supply: [
     text('id', 'id'),
@@ -426,24 +475,7 @@ const WATER_FIELDS: Readonly<Record<string, readonly HomeWorkflowField[]>> = {
       { optional: true },
     ),
   ],
-  zone: [
-    text('id', 'id'),
-    text('name', 'name'),
-    text('supplyId', 'id'),
-    output('output'),
-    group(
-      'feedback',
-      [
-        text('valueId', 'value', { label: 'readValue' }),
-        choice('reading', ['on', 'open'], 'zoneReading'),
-        int('maxAgeS', WL.readingMaxAgeS),
-      ],
-      { optional: true, hint: 'zoneFeedback' },
-    ),
-    int('maxRunS', WL.zoneRunS),
-    int('maxDailyS', WL.zoneDailyS),
-    int('manualHoldS', WL.manualHoldS),
-  ],
+  zone: waterZone(true),
   program: [
     text('id', 'id'),
     text('name', 'name'),
@@ -589,9 +621,45 @@ const FIELDS: Readonly<Record<WorkflowKind, Readonly<Record<string, readonly Hom
   charging: CHARGING_FIELDS,
 };
 
-/** The fields of one section's item, in the order a form shows them. */
-export function homeWorkflowFields(kind: WorkflowKind, section: string): readonly HomeWorkflowField[] {
+/**
+ * What a form is drawn for: the minor agreed with the Home box (left out: the newest this app speaks) and, for a new
+ * item, the home's time zone.
+ */
+export interface HomeWorkflowFormOptions {
+  readonly minor?: number;
+  readonly timeZone?: string;
+}
+
+/** The minor a setup form is drawn for: the Home box's, as `homeWorkflowsAccess` reads it; 0 when it isn't major 2. */
+export function homeWorkflowFormMinor(
+  api: { readonly major: number; readonly minor: number } | null | undefined,
+): number {
+  return api && api.major === 2 ? api.minor : 0;
+}
+
+const flowAt = (o: HomeWorkflowFormOptions) => o.minor === undefined || waterFlowSpoken(o.minor);
+
+/** The fields of one section's item, in the order a form shows them, at the minor agreed with the Home box. */
+export function homeWorkflowFields(
+  kind: WorkflowKind,
+  section: string,
+  o: HomeWorkflowFormOptions = {},
+): readonly HomeWorkflowField[] {
+  if (kind === 'water' && section === 'zone' && !flowAt(o)) return WATER_ZONE_BEFORE_FLOW;
   return FIELDS[kind][section] ?? [];
+}
+
+/**
+ * Whether an item may be edited in a form drawn at the minor agreed with the Home box: not a water zone that says what
+ * its feedback measures below 2.42, whose form would drop the word and save it back as a position switch.
+ */
+export function homeWorkflowItemEditable(
+  kind: WorkflowKind,
+  section: string,
+  item: unknown,
+  o: HomeWorkflowFormOptions = {},
+): boolean {
+  return kind !== 'water' || flowAt(o) || !waterItemUsesFlow({ section, item });
 }
 
 /* Starting values --------------------------------------------------------------------------------------------- */
@@ -679,7 +747,7 @@ const STAGES: readonly HomeWorkflowFormValue[] = [
 function startOf(
   field: HomeWorkflowField,
   within: string | null,
-  o: { timeZone?: string },
+  o: HomeWorkflowFormOptions,
 ): HomeWorkflowFormLeaf {
   switch (field.kind) {
     case 'text':
@@ -691,7 +759,7 @@ function startOf(
     case 'bool':
       return field.key === 'enabled' || field.key === 'skipWhenRain';
     case 'choice': {
-      const start = START[field.key];
+      const start = START[field.key] ?? field.absent;
       return start && field.options.includes(start) ? start : (field.options[0] ?? '');
     }
     case 'list':
@@ -717,7 +785,7 @@ function startOf(
 function startGroup(
   fields: readonly HomeWorkflowField[],
   within: string | null,
-  o: { timeZone?: string },
+  o: HomeWorkflowFormOptions,
 ): HomeWorkflowFormValue {
   const out: HomeWorkflowFormValue = {};
   for (const f of fields) {
@@ -734,15 +802,15 @@ function startGroup(
 export function homeWorkflowFormStart(
   kind: WorkflowKind,
   section: string,
-  o: { timeZone?: string } = {},
+  o: HomeWorkflowFormOptions = {},
 ): HomeWorkflowFormValue {
-  return startGroup(homeWorkflowFields(kind, section), null, o);
+  return startGroup(homeWorkflowFields(kind, section, o), null, o);
 }
 
 /** A group's starting value when the owner turns an optional group on, or a new row. */
 export function homeWorkflowGroupStart(
   field: HomeWorkflowField,
-  o: { timeZone?: string } = {},
+  o: HomeWorkflowFormOptions = {},
 ): HomeWorkflowFormValue {
   if (field.kind === 'group' || field.kind === 'rows') return startGroup(field.fields, field.key, o);
   return {};
@@ -752,7 +820,7 @@ export function homeWorkflowGroupStart(
 export function homeWorkflowVariantStart(
   field: Extract<HomeWorkflowField, { kind: 'variant' }>,
   option: string,
-  o: { timeZone?: string } = {},
+  o: HomeWorkflowFormOptions = {},
 ): HomeWorkflowFormValue {
   return { [field.tag]: option, ...startGroup(field.options[option] ?? [], field.key, o) };
 }
@@ -768,7 +836,7 @@ function leafOf(field: HomeWorkflowField, v: unknown): HomeWorkflowFormLeaf {
     case 'bool':
       return v === true;
     case 'choice':
-      return typeof v === 'string' ? v : (field.options[0] ?? '');
+      return typeof v === 'string' ? v : (field.absent ?? field.options[0] ?? '');
     case 'list':
       return Array.isArray(v) ? v.join(', ') : '';
     case 'days':
@@ -815,13 +883,18 @@ function formOf(fields: readonly HomeWorkflowField[], item: Record<string, unkno
   return out;
 }
 
-/** An item the draft holds, as a form the owner edits. */
+/**
+ * An item the draft holds, as a form the owner edits; null when the form at this minor can't hold all of it
+ * (`homeWorkflowItemEditable`), so it is never put back with a part left out.
+ */
 export function homeWorkflowFormOf(
   kind: WorkflowKind,
   section: string,
   item: unknown,
-): HomeWorkflowFormValue {
-  return formOf(homeWorkflowFields(kind, section), (item ?? {}) as Record<string, unknown>);
+  o: HomeWorkflowFormOptions = {},
+): HomeWorkflowFormValue | null {
+  if (!homeWorkflowItemEditable(kind, section, item, o)) return null;
+  return formOf(homeWorkflowFields(kind, section, o), (item ?? {}) as Record<string, unknown>);
 }
 
 /** A problem with what the owner typed, at the form's path (`heating.frostC`, `stages.1.upPct`), or of the whole item. */
@@ -975,7 +1048,11 @@ function buildGroup(
       if (!options) problems.push({ path: join(path, f.tag), code: 'required' });
       out[f.tag] = tag;
       Object.assign(out, buildGroup(options ?? [], form, path, problems));
-    } else out[f.key] = buildLeaf(f, form[f.key], join(path, f.key), problems);
+    } else {
+      const v = buildLeaf(f, form[f.key], join(path, f.key), problems);
+      // The Home box's default is said by leaving the key out, so an item that never named it reads as before.
+      if (f.kind !== 'choice' || f.absent === undefined || v !== f.absent) out[f.key] = v;
+    }
   }
   return out;
 }
@@ -1042,8 +1119,9 @@ export function homeWorkflowFormBuild(
   kind: WorkflowKind,
   section: string,
   form: HomeWorkflowFormValue,
+  o: HomeWorkflowFormOptions = {},
 ): { ok: true; put: HomeWorkflowSetupItem } | { ok: false; problems: readonly HomeWorkflowFormProblem[] } {
-  const fields = homeWorkflowFields(kind, section);
+  const fields = homeWorkflowFields(kind, section, o);
   if (!fields.length) return { ok: false, problems: [{ path: '', code: 'fit' }] };
   const problems: HomeWorkflowFormProblem[] = [];
   const item = buildGroup(fields, form, '', problems);

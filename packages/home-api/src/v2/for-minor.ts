@@ -53,7 +53,9 @@
  * without its media steps, no scene of media steps only and no press's media outcomes (`media-scene-for-minor.ts`);
  * the Home box refuses its edit of such a scene and applies only the values it can show. Below 2.40 a camera row
  * has no live view and `cameras.live` is unknown. Below 2.41 an account
- * provider's sign-in remains `not_offered` and the owner cannot call `online.signIn`.
+ * provider's sign-in remains `not_offered` and the owner cannot call `online.signIn`. Below 2.42 a water setup
+ * page with a flow switch is refused (`waterFlowSetupRefusal`, `waterFlowAnswerRefusal`). An older app would
+ * otherwise let a person save the flow switch as a valve position switch.
  */
 
 import { HISTORY_POINTS_MAX } from '../calls.js';

@@ -75,7 +75,12 @@ export function createSetup(replace: (state: Family, items: Item[], now: number)
   const pending = new Map<string, Pending>();
   const tickets = new Map<string, Ticket>();
   const receipts = new Map<string, Receipt>();
-  return (
+  /** The items of a person's open draft of a family, or null when none is open or it ran out. */
+  const draftOf = (person: string, kind: WorkflowKind, now: number): readonly Item[] | null => {
+    const draft = drafts.get(`${person}/${kind}`);
+    return draft && now < draft.changed + WORKFLOW_DRAFT_DAYS * 86400000 ? draft.items : null;
+  };
+  const answer = (
     state: Family,
     input: WorkflowsSetupInput,
     person: string,
@@ -252,4 +257,5 @@ export function createSetup(replace: (state: Family, items: Item[], now: number)
     }
     return result;
   };
+  return Object.assign(answer, { draftOf });
 }

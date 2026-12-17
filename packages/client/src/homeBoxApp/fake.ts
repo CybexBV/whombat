@@ -36,6 +36,7 @@ import {
   type PersonRow,
   readCall,
   TargetsPage,
+  waterFlowSpoken,
   type You,
 } from '@whombat/home-api/v2';
 import {
@@ -405,6 +406,7 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
   const workflows = createDemoWorkflows(
     () => now().getTime(),
     (id) => people.find((p) => p.person === id),
+    { flowZones: waterFlowSpoken(reportedApi.minor) },
   );
   const alarm = createDemoAlarm(
     () => now().getTime(),
@@ -1063,11 +1065,21 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
           call,
           media.answer(call, parsed.data, youPerson, role(), route),
         ) as HomeCallOutput<N>;
-      if (isWorkflowCall(call))
+      if (isWorkflowCall(call)) {
+        const refused = workflows.refusal(
+          call,
+          parsed.data,
+          youPerson,
+          reportedApi.minor,
+          options.lang,
+          reportedApi,
+        );
+        if (refused) refuse(refused);
         return homeAnswerOutput(
           call,
           workflows.answer(call, parsed.data, youPerson, role(), route, options.lang),
         ) as HomeCallOutput<N>;
+      }
       if (isAlarmCall(call))
         return homeAnswerOutput(
           call,

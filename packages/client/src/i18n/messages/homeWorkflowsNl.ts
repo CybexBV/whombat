@@ -489,6 +489,7 @@ export const HOME_WORKFLOWS_NL: TranslatedTree<typeof HOME_WORKFLOWS_EN> = {
     addTo: 'Toevoegen aan {section}',
     reading: 'Concept lezen…',
     empty: 'Hier staat nog niets.',
+    newerBox: 'Werk de Home-box bij om dit hier aan te passen.',
     form: {
       put: 'In concept zetten',
       putting: 'In concept zetten…',
@@ -692,6 +693,7 @@ export const HOME_WORKFLOWS_NL: TranslatedTree<typeof HOME_WORKFLOWS_EN> = {
     minRestS: 'Rust minstens (s)',
     supplyId: 'Aanvoer (id)',
     feedback: 'Eigen terugmelding',
+    measures: 'Wat het meet',
     reading: 'Meting',
     maxRunS: 'Eén keer hooguit (s)',
     maxDailyS: 'Per dag hooguit (s)',
@@ -780,10 +782,17 @@ export const HOME_WORKFLOWS_NL: TranslatedTree<typeof HOME_WORKFLOWS_EN> = {
     },
     operation: { switch: 'Schakelaar: aan is open of draaiend', valve: 'Klep: 100 % of 0 %' },
     zoneReading: { on: 'Aan zolang er water stroomt', open: 'Open zolang er water stroomt' },
+    zoneMeasures: { position: 'De stand van de klep', flow: 'Waterstroom (een stromingsschakelaar)' },
     rainReading: { on: 'Aan zolang het regent', open: 'Open zolang het regent', mmh: 'Regen in mm/u' },
     whenUnknown: { skip: 'Water geven overslaan', water: 'Toch water geven' },
     rehearsal: { record: 'Alleen vastleggen', send: 'Versturen, gemarkeerd als oefening' },
     quiet: { respect: 'Stille uren respecteren', break_through: 'Door stille uren heen' },
+  },
+  choiceHint: {
+    zoneMeasures: {
+      position: 'Dit laat zien of de klep open is. Home wacht hierop voordat een pomp start.',
+      flow: 'Een stromingsschakelaar ziet pas water als het stroomt. Met een pomp kijkt Home eerst naar de eigen meting van de klep, start dan de pomp en wacht op water. Voor een stop moeten beide uit zijn.',
+    },
   },
   hint: {
     heating: 'Vorstbescherming ligt minstens 1 °C onder comfort, en te warm minstens 1 °C erboven.',

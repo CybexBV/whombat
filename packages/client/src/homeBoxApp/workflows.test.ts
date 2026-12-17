@@ -32,6 +32,7 @@ import {
   homeWorkflowSummaryView,
   homeWorkflowsAccess,
   homeWorkflowsSpoken,
+  homeWorkflowsWords,
   type WorkflowsOutput,
 } from './workflows';
 import {
@@ -53,9 +54,11 @@ import {
   homeWorkflowFields,
   homeWorkflowFormBuild,
   homeWorkflowFormGet,
+  homeWorkflowFormMinor,
   homeWorkflowFormOf,
   homeWorkflowFormSet,
   homeWorkflowFormStart,
+  homeWorkflowItemEditable,
   homeWorkflowNumber,
   homeWorkflowPathPlace,
   homeWorkflowSections,
@@ -898,16 +901,96 @@ describe('setup forms', () => {
     const built = homeWorkflowFormBuild('climate', 'exercise', start);
     expect(built.ok).toBe(true);
     if (!built.ok) return;
-    const again = homeWorkflowFormBuild(
-      'climate',
-      'exercise',
-      homeWorkflowFormOf('climate', 'exercise', built.put.item),
-    );
-    expect(again).toEqual(built);
+    const form = homeWorkflowFormOf('climate', 'exercise', built.put.item);
+    if (!form) throw new Error('no form');
+    expect(homeWorkflowFormBuild('climate', 'exercise', form)).toEqual(built);
     const later = homeWorkflowFormSet(start, ['durationS'], '9999999');
     expect(homeWorkflowFormGet(later, ['durationS'])).toBe('9999999');
     const wrong = homeWorkflowFormBuild('climate', 'exercise', later);
     expect(wrong.ok).toBe(false);
+  });
+});
+
+describe('what a water zone’s feedback measures', () => {
+  const FLOW = 42;
+  const zone = {
+    id: 'beds',
+    name: 'Beds',
+    supplyId: 'well',
+    output: { deviceId: 'beds-valve', valueId: 'beds-valve.on', operation: 'switch' },
+    feedback: { valueId: 'beds-flow.on', reading: 'on', maxAgeS: 60 },
+    maxRunS: 1200,
+    maxDailyS: 2400,
+    manualHoldS: 3600,
+  } as const;
+  const flowZone = { ...zone, feedback: { ...zone.feedback, measures: 'flow' } } as const;
+  const feedbackKeys = (minor?: number) => {
+    const group = homeWorkflowFields('water', 'zone', minor === undefined ? {} : { minor }).find(
+      (f) => f.key === 'feedback',
+    );
+    return group?.kind === 'group' ? group.fields.map((f) => f.key) : [];
+  };
+
+  it('is a choice with words of its own from 2.42, and no field below it', () => {
+    expect(feedbackKeys(FLOW)).toEqual(['measures', 'valueId', 'reading', 'maxAgeS']);
+    expect(feedbackKeys()).toEqual(feedbackKeys(FLOW));
+    expect(feedbackKeys(FLOW - 1)).toEqual(['valueId', 'reading', 'maxAgeS']);
+    const group = homeWorkflowFields('water', 'zone', { minor: FLOW }).find((f) => f.key === 'feedback');
+    const measures = group?.kind === 'group' ? group.fields[0] : null;
+    expect(measures).toMatchObject({
+      kind: 'choice',
+      options: ['position', 'flow'],
+      set: 'zoneMeasures',
+      absent: 'position',
+      explain: true,
+    });
+    const w = homeWorkflowsWords('nl');
+    for (const option of ['position', 'flow'] as const) {
+      expect(w.choice.zoneMeasures[option]).toBeTruthy();
+      expect(w.choiceHint.zoneMeasures[option]).toBeTruthy();
+    }
+    expect(homeWorkflowFormMinor({ major: 2, minor: FLOW })).toBe(FLOW);
+    expect(homeWorkflowFormMinor({ major: 3, minor: 60 })).toBe(0);
+    expect(homeWorkflowFormMinor(null)).toBe(0);
+  });
+
+  it('puts a flow switch in the item and reads it back, and a position as before, without the word', () => {
+    const o = { minor: FLOW };
+    const position = homeWorkflowFormOf('water', 'zone', zone, o);
+    expect(homeWorkflowFormGet(position ?? {}, ['feedback', 'measures'])).toBe('position');
+    const same = homeWorkflowFormBuild('water', 'zone', position ?? {}, o);
+    expect(same).toEqual({ ok: true, put: { section: 'zone', item: zone } });
+    if (same.ok) expect(JSON.stringify(same.put.item)).not.toContain('measures');
+    const flow = homeWorkflowFormSet(position ?? {}, ['feedback', 'measures'], 'flow');
+    const built = homeWorkflowFormBuild('water', 'zone', flow, o);
+    expect(built).toEqual({ ok: true, put: { section: 'zone', item: flowZone } });
+    expect(
+      homeWorkflowFormBuild('water', 'zone', homeWorkflowFormOf('water', 'zone', flowZone, o) ?? {}, o),
+    ).toEqual(built);
+    // A new zone starts as a valve's position, the Home box's own default, once its feedback is turned on.
+    const start = homeWorkflowFormStart('water', 'zone', o);
+    expect(start.feedback).toBeNull();
+    // An option the contract doesn't have is asked again, never sent.
+    const odd = homeWorkflowFormSet(position ?? {}, ['feedback', 'measures'], 'pressure');
+    expect(homeWorkflowFormBuild('water', 'zone', odd, o)).toEqual({
+      ok: false,
+      problems: [{ path: 'feedback.measures', code: 'required' }],
+    });
+  });
+
+  it('never puts a zone measured by flow in a form below 2.42, so it can’t go back as a position switch', () => {
+    const older = { minor: FLOW - 1 };
+    expect(homeWorkflowItemEditable('water', 'zone', flowZone, older)).toBe(false);
+    expect(homeWorkflowFormOf('water', 'zone', flowZone, older)).toBeNull();
+    expect(homeWorkflowItemEditable('water', 'zone', zone, older)).toBe(true);
+    expect(homeWorkflowItemEditable('water', 'zone', flowZone, { minor: FLOW })).toBe(true);
+    expect(homeWorkflowItemEditable('water', 'supply', flowZone, older)).toBe(true);
+    // Below 2.42 a form makes a position switch only, as the older Home box takes it.
+    const form = homeWorkflowFormOf('water', 'zone', zone, older);
+    expect(homeWorkflowFormBuild('water', 'zone', form ?? {}, older)).toEqual({
+      ok: true,
+      put: { section: 'zone', item: zone },
+    });
   });
 });
 

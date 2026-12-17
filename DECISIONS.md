@@ -487,6 +487,7 @@ decision gets a row in the section it belongs to.
 | HOM-306 | From Home API 2.39 player steps in scenes need a reviewed grant and the person’s own rights, and shared screens and older apps apply only values. (`home.md`) |
 | HOM-307 | From Home API 2.40 a person with a stream grant can watch a camera in their own app session at home, one verified frame at a time. (`home.md`) |
 | HOM-308 | From Home API 2.41 only the owner at home can sign in to a configured read-only provider when the box allows the connection. (`home.md`) |
+| HOM-309 | Home API 2.42 distinguishes flow switches from valve position switches and protects water setups from older editors. (`home.md`) |
 
 ## Conversations and behaviour
 

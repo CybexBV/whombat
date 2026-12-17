@@ -158,4 +158,5 @@ export * from './workflows-payments.js';
 export * from './workflows-setup.js';
 export * from './workflows-status.js';
 export * from './workflows-water.js';
+export * from './workflows-water-flow.js';
 export * from './workshop-cameras.js';
