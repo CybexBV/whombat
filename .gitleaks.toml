@@ -121,6 +121,27 @@ regexes = [
 description = "i18n English source hashes (16-hex SHA-256 prefixes of UI strings, not secrets)"
 paths = ['''^scripts/i18n/source-hashes\.json$''']
 
+[[rules]]
+id = "generic-api-key"
+
+[[rules.allowlists]]
+description = "Public peer identifier for the fixture phone that reports its battery"
+condition = "AND"
+paths = ['''^packages/client/src/homeBoxApp/fake\.ts$''']
+regexes = ['''^12D3KooWJqpziL3DmZLDa5te3WP229NhZTznWuZQE8boTJUmnVCS$''']
+
+[[rules.allowlists]]
+description = "Fixture peer identifier used to test an invitation for the wrong box"
+condition = "AND"
+paths = ['''^packages/client/src/homeBoxApp/fakeWorldFirstUse\.test\.ts$''']
+regexes = ['''^12D3KooWAWgatSRuFFmE4zGbaR6Vn3JSPG3HMgh4pf5zAxpwe4oG$''']
+
+[[rules.allowlists]]
+description = "Example presence input reference for the front door keypad"
+condition = "AND"
+paths = ['''^packages/home-api/src/v2/incident-alerts-examples\.ts$''']
+regexes = ['''^pi_ZnJvbnQtZG9vci1rZXlwYW$''']
+
 # >>> appliance/ and hosts/: written by scripts/ci/scanner_allowlists.py from the folders’ own lists
 [[allowlists]]
 description = "appliance/: The contracts' conformance vectors (vendored, the same files the Whombat repository allowlists) and the vendored contracts release tarballs that carry them: development keys derived from public seeds, dummy secrets"
