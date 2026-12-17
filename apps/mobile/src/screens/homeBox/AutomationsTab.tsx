@@ -174,6 +174,9 @@ export function AutomationsTab({
                   onOpenRule={(rule) => navigation.push('HomeRule', { rule, back, homeBox })}
                   onOpenDevice={(device) => navigation.push('HomeDevice', { device, back, homeBox })}
                   onBringIn={() => navigation.push('HomeBringIn', { back, homeBox })}
+                  {...(rules.may && {
+                    onStartRule: () => navigation.push('HomeRuleEdit', { back, homeBox }),
+                  })}
                 />
               </>
             }

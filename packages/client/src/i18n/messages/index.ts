@@ -32,6 +32,7 @@ import { HOME_DISCOVERY_WORDS } from './homeDiscovery';
 import { HOME_ENERGY_WORDS } from './homeEnergy';
 import { HOME_ENTITIES_WORDS } from './homeEntities';
 import { HOME_EVERYDAY_WORDS } from './homeEveryday';
+import { HOME_GROUP_ACTIONS_WORDS } from './homeGroupActions';
 import { HOME_GROUPS_WORDS } from './homeGroups';
 import { HOME_HANDOVER_WORDS } from './homeHandover';
 import { HOME_HEALTH_WORDS } from './homeHealth';
@@ -116,6 +117,7 @@ const AREAS = [
   HOME_MOVE_IN_WORDS,
   HOME_LEDGER_WORDS,
   HOME_GROUPS_WORDS,
+  HOME_GROUP_ACTIONS_WORDS,
   HOME_CHANNELS_WORDS,
   HOME_PUSH_WORDS,
   HOME_ENTITIES_WORDS,

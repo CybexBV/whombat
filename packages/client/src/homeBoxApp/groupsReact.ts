@@ -46,6 +46,9 @@ export const HOME_GROUPS_READS = [QUERY_ROOT, 'homeBox', { call: CALL }] as cons
 const SUMMARY_KEY = homeAppQueryKey(CALL, { action: 'summary' });
 /** Where a confirmation whose answer didn't come waits for Try again: outside the reads, so reading again keeps it. */
 const PENDING_KEY = [QUERY_ROOT, 'homeBoxGroupsPending'] as const;
+/** Where a group command whose answer didn't come waits (`groupActionsReact.ts`), and steps made for the editor. */
+export const HOME_GROUP_ACTION_LOST_KEY = [QUERY_ROOT, 'homeBoxGroupActionLost'] as const;
+export const HOME_GROUP_STEPS_KEY = [QUERY_ROOT, 'homeBoxGroupSteps'] as const;
 /** How long a lost confirmation is kept after its card is gone: no longer than a token can hold. */
 const PENDING_KEPT_MS = 10 * 60_000;
 
@@ -74,15 +77,26 @@ function isGroupsRead(key: readonly unknown[], keepSummary: boolean): boolean {
   return !keepSummary || (key[3] as { action?: unknown } | undefined)?.action !== 'summary';
 }
 
+/** A read of `groups.actions` (an automation compared with a group). */
+function isGroupActionsRead(key: readonly unknown[]): boolean {
+  const call = key[2] as { call?: unknown } | undefined;
+  return key[0] === QUERY_ROOT && key[1] === 'homeBox' && call?.call === 'groups.actions';
+}
+
 /** Reads the groups again: every list and group, and the summary too unless a change just answered with it. */
 export function readHomeGroupsAgain(qc: QueryClient, keepSummary = false): void {
   void qc.invalidateQueries({ predicate: (q) => isGroupsRead(q.queryKey, keepSummary) });
 }
 
-/** Forgets every answer about the groups: for a person who may not read them any more. */
+/**
+ * Forgets every answer about the groups, a group command whose answer didn't come and steps waiting for the editor:
+ * for a person who may not read them any more.
+ */
 function forgetHomeGroups(qc: QueryClient): void {
-  qc.removeQueries({ predicate: (q) => isGroupsRead(q.queryKey, false) });
+  qc.removeQueries({ predicate: (q) => isGroupsRead(q.queryKey, false) || isGroupActionsRead(q.queryKey) });
   qc.setQueryData(PENDING_KEY, null);
+  qc.setQueryData(HOME_GROUP_ACTION_LOST_KEY, null);
+  qc.setQueryData(HOME_GROUP_STEPS_KEY, null);
 }
 
 function expect<S extends GroupsOutput['status']>(

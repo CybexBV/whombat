@@ -5,6 +5,8 @@
  * (`rules.draft`) and answers its sentence and what it would set, or why it can't. Save confirms that draft. A scene is
  * edited in a dialog from a room's Scenes card. Only owners and admins of a Home box at 2.1 see either. From 2.21 an
  * automation also picks the home's helpers and events, here on the home network or the box's own Link; a scene never.
+ * From 2.29 a new automation may start with a group's command as ordinary steps (the groups card's Make automation
+ * steps), each a step the person can change or remove, with a line saying which group they came from.
  */
 
 import { Link, useNavigate } from '@tanstack/react-router';
@@ -36,9 +38,15 @@ import {
   homeSceneSetsNow,
   type HomeSceneRow as SceneRow,
 } from '@whombat/client/home-box';
-import { fillWords, homeAppError } from '@whombat/client/home-box-app';
+import {
+  fillWords,
+  homeAppError,
+  homeGroupStepsForm,
+  homeGroupStepsNote,
+} from '@whombat/client/home-box-app';
 import {
   useHomeDraft,
+  useHomeGroupStepsTaken,
   useHomeRule,
   useHomeRuleSave,
   useHomeSceneDelete,
@@ -52,6 +60,7 @@ import { Icon } from '../../components/Icon';
 import { Modal, ModalTitle } from '../../components/Modal';
 import { useToast } from '../../components/Toast';
 import { useLocaleWords } from '../../i18n/words';
+import { useHomeBoxHere } from '../homeBoxApp/context';
 import c from './HomeControls.module.css';
 import e from './HomeRuleEditor.module.css';
 import { RuleEventNote, useRuleEditorChoices, useRuleEventNotes } from './HomeRuleEditorChoices';
@@ -93,6 +102,10 @@ export function RuleEditorPage({
   const detail = useHomeRule(r?.app ?? null, rule, !!r && rule !== null);
   const { choices, values } = useRuleEditorChoices(useEditorChoices(), w);
   const notes = useRuleEventNotes(values, rule, w);
+  // Steps a group handed over for a new automation, taken once for this Home box and this owner.
+  const here = useHomeBoxHere();
+  const you = here?.state.phase === 'open' ? (here.state.you as { person?: string } | null) : null;
+  const fromGroup = useHomeGroupStepsTaken({ box: here?.box, person: you?.person }, rule === null);
   if (!r) return null;
   const back = rule ? homeRulePath(r.base, rule) : `${r.base}/automations`;
   const head = (title: string) => (
@@ -144,12 +157,19 @@ export function RuleEditorPage({
         </div>
       </>
     );
-  const form = d ? homeRuleFormOf(d) : homeNewRuleForm();
+  const form = d ? homeRuleFormOf(d) : fromGroup ? homeGroupStepsForm(fromGroup) : homeNewRuleForm();
   return (
     <>
       {head(d ? fillWords(w.rule.editTitle, { name: d.name }) : w.rule.newTitle)}
       <div className={styles.body}>
         {banner}
+        {!d && fromGroup ? (
+          <section className={styles.card} data-home-rule-from-group={fromGroup.group}>
+            <div className={styles.notice}>
+              <span>{homeGroupStepsNote(fromGroup, r.o)}</span>
+            </div>
+          </section>
+        ) : null}
         {form ? (
           <RuleEventNote.Provider value={notes}>
             <RuleEditor

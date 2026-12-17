@@ -204,6 +204,7 @@ export * from './discoveryReact';
 export * from './energyReact';
 export * from './entityCoverageReact';
 export * from './everydayReact';
+export * from './groupActionsReact';
 export * from './groupsReact';
 export * from './handoverReact';
 export * from './healthReact';

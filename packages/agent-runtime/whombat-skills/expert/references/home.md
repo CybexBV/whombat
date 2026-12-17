@@ -312,6 +312,13 @@ the combined installer with `--keep-guests`.
   **Phone battery**, only from the Home app on that phone. They choose what, who sees it (only them or everyone in the
   home) and for 1, 7, 30 or 90 days; nothing is picked for them, and Stop ends it at once. The phone measures only while
   the app is open, never in the background, and never shares where it is or its network.
+- From Home 2.29 an opened group also has **Send a command**: the owner picks one of its actions and the exact
+  value (on or off, a brightness, a temperature), sees what each member gets and which members are left out and why,
+  and only then sends it. Home sends it once and shows how each member went; Check again shows members that report
+  later. If Home didn't answer, Try again sends the same command, so nothing goes twice. **Make automation steps**
+  turns the command into one ordinary step per member in a new automation; a member that joins the group later isn't
+  in those steps. **Compare an automation** says whether an automation's steps still match the group; comparing
+  changes nothing. Only the owner sees these, on the home network or the Home box's own Link.
 
 ## Asking a Whombat about Home
 

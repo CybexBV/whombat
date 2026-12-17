@@ -22,11 +22,13 @@ import {
   type HomeGroupCandidate,
   type HomeGroupDraft,
   type HomeGroupDraftProblem,
+  type HomeGroupDriftRule,
   type HomeGroupNextView,
   type HomeGroupRooms,
   type HomeGroupsShow,
   type HomeGroupsWords,
   type HomeGroupTone,
+  homeGroupActionsAccess,
   homeGroupApproveChange,
   homeGroupCandidates,
   homeGroupCandidatesFound,
@@ -50,11 +52,15 @@ import {
 } from '@whombat/client/home-box-app';
 import {
   type HomeGroupChangeState,
+  homeGroupActionPlace,
   useHomeGroup,
+  useHomeGroupAction,
   useHomeGroupChange,
+  useHomeGroupExpansion,
   useHomeGroupMembers,
   useHomeGroups,
   useHomeGroupsList,
+  useHomeRules,
 } from '@whombat/client/home-box-app/react';
 import Boxes from 'lucide-react-native/icons/boxes';
 import Sigma from 'lucide-react-native/icons/sigma';
@@ -70,6 +76,7 @@ import { Circle, CircleDot, DoorOpen, type LucideIcon, Plus } from '../../ui/ico
 import { PickerRow } from '../../ui/pickerRow';
 import { Button, Chip } from '../../ui/primitives';
 import { Touchable } from '../../ui/Touchable';
+import { GroupActions, type GroupActionsHere } from './HomeGroupActions';
 import { Tick, useSpoken } from './HomeWorkshopParts';
 import { HomeCard, HomeCardHead, HomeIconTile, HomeSmallButton } from './parts';
 import { HomeRuleNote } from './rules';
@@ -90,6 +97,8 @@ export interface HomeGroupsOpen {
   onOpenRule?: (rule: string) => void;
   onOpenDevice?: (device: string) => void;
   onBringIn?: () => void;
+  /** Opens a new automation, which starts with the steps a group handed it (2.29). */
+  onStartRule?: () => void;
 }
 
 /**
@@ -134,8 +143,19 @@ function GroupsWithChoices(props: Omit<Parameters<typeof HomeGroupsPanel>[0], 'c
     () => (choices?.rooms ?? []).flatMap((r) => (r.id && r.name ? [{ id: r.id, name: r.name }] : [])),
     [choices],
   );
-  return <HomeGroupsPanel {...props} candidates={candidates} rooms={rooms} />;
+  // Every automation, for comparing one with a group: read only where the Home box has group actions.
+  const actions = homeGroupActionsAccess(props.version, {
+    role: rules?.role,
+    route: props.route,
+    connected: true,
+  });
+  const all = useHomeRules(rules?.app ?? null, { enabled: actions.view === 'shown' });
+  return (
+    <HomeGroupsPanel {...props} candidates={candidates} rooms={rooms} rules={all.data?.rules ?? NO_RULES} />
+  );
 }
+
+const NO_RULES: readonly HomeGroupDriftRule[] = [];
 
 interface Card {
   app: HomeAppApi;
@@ -148,6 +168,8 @@ interface Card {
   revision: number;
   change: Change;
   open: HomeGroupsOpen;
+  /** A group's commands (2.29); null below it, or where the owner may not use them. */
+  actions: GroupActionsHere | null;
 }
 
 type Open = { kind: 'detail'; group: string } | { kind: 'create' } | { kind: 'edit'; group: string } | null;
@@ -164,6 +186,7 @@ export function HomeGroupsPanel({
   timeZone,
   candidates,
   rooms: roomList,
+  rules = NO_RULES,
   ...open
 }: {
   app: HomeAppApi;
@@ -176,6 +199,8 @@ export function HomeGroupsPanel({
   timeZone?: string;
   candidates: readonly HomeGroupCandidate[];
   rooms: readonly { id: string; name: string }[];
+  /** Every automation, for comparing one with a group (2.29). */
+  rules?: readonly HomeGroupDriftRule[];
 } & HomeGroupsOpen) {
   const theme = useTheme();
   const o = useMemo<HomeViewOptions>(
@@ -185,7 +210,11 @@ export function HomeGroupsPanel({
   const w = useMemo(() => homeGroupsWords(locale), [locale]);
   const groups = useHomeGroups(app, { version, role: 'owner', route, connected });
   const change = useHomeGroupChange(app, { box, person });
+  const command = useHomeGroupAction(app, { box, person });
+  const steps = useHomeGroupExpansion(app, { box, person });
   const rooms = useMemo(() => new Map(roomList.map((r) => [r.id, r.name])), [roomList]);
+  const names = useMemo(() => new Map(candidates.map((cand) => [cand.value, cand.name])), [candidates]);
+  const actionsAccess = homeGroupActionsAccess(version, { role: 'owner', route, connected });
   const access = groups.access;
   const shown = access.view === 'groups';
   const now = { ...o, now: new Date(groups.now) };
@@ -205,6 +234,13 @@ export function HomeGroupsPanel({
     if (lostAt !== 'create') setShow((now) => now ?? 'all');
     setOpened((now) => now ?? (lostAt === 'create' ? { kind: 'create' } : { kind: 'detail', group: lostAt }));
   }, [lostAt]);
+  // A command that got no answer before the page closed is shown again under its group, so Try again is there.
+  const commandLostAt = command.state.status === 'lost' ? homeGroupActionPlace(command.state) : null;
+  useEffect(() => {
+    if (commandLostAt === null) return;
+    setShow((now) => now ?? 'all');
+    setOpened((now) => now ?? { kind: 'detail', group: commandLostAt });
+  }, [commandLostAt]);
   const saved = st.status === 'saved' ? st : null;
   useEffect(() => {
     if (!saved) return;
@@ -227,6 +263,22 @@ export function HomeGroupsPanel({
         revision: list.revision ?? access.summary.revision,
         change,
         open,
+        actions:
+          actionsAccess.view === 'shown'
+            ? {
+                app,
+                o: now,
+                rooms,
+                access: actionsAccess,
+                choose,
+                command,
+                steps,
+                rules,
+                names,
+                ...(open.onStartRule && { onStartRule: open.onStartRule }),
+                ...(open.onOpenRule && { onOpenRule: open.onOpenRule }),
+              }
+            : null,
       }
     : null;
   const flowAt = flowPlace(st);
@@ -648,6 +700,9 @@ function GroupDetail({
           ))
         )}
       </View>
+      {card.actions ? (
+        <GroupActions here={card.actions} detail={detail} revision={revision} blocked={flowHere || busy} />
+      ) : null}
       <View style={{ gap: 6 }}>
         <Heading>{w.detail.rules}</Heading>
         {view.rules.length === 0 && !view.rulesMore ? (

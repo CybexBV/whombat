@@ -22,12 +22,14 @@ import {
   type HomeGroupCandidate,
   type HomeGroupDraft,
   type HomeGroupDraftProblem,
+  type HomeGroupDriftRule,
   type HomeGroupMemberView,
   type HomeGroupNextView,
   type HomeGroupRooms,
   type HomeGroupsShow,
   type HomeGroupsWords,
   type HomeGroupTone,
+  homeGroupActionsAccess,
   homeGroupApproveChange,
   homeGroupCandidates,
   homeGroupCandidatesFound,
@@ -51,8 +53,11 @@ import {
 } from '@whombat/client/home-box-app';
 import {
   type HomeGroupChangeState,
+  homeGroupActionPlace,
   useHomeGroup,
+  useHomeGroupAction,
   useHomeGroupChange,
+  useHomeGroupExpansion,
   useHomeGroupMembers,
   useHomeGroups,
   useHomeGroupsList,
@@ -80,6 +85,7 @@ import { SegmentedControl } from '../../components/SegmentedControl';
 import { useWebI18n } from '../../i18n/provider';
 import { useHomeBoxHere } from '../homeBoxApp/context';
 import c from './HomeControls.module.css';
+import { GroupActions, type GroupActionsHere } from './HomeGroupActions';
 import g from './HomeGroups.module.css';
 import e from './HomeRuleEditor.module.css';
 import { useEditorChoices } from './HomeRuleEditorFields';
@@ -141,10 +147,13 @@ export function HomeGroups() {
       route={last.current.route}
       connected={here.state.phase === 'open'}
       rooms={r.rooms}
+      rules={r.rules.data?.rules ?? NO_RULES}
       o={o}
     />
   );
 }
+
+const NO_RULES: readonly HomeGroupDriftRule[] = [];
 
 /** The outputs the owner may put in a group, from the devices the automation editors pick from. */
 function GroupsWithChoices(props: Omit<Parameters<typeof GroupsCard>[0], 'candidates'>) {
@@ -179,6 +188,8 @@ interface Card {
   choose: boolean;
   revision: number;
   change: Change;
+  /** A group's commands (2.29); null below it, or where the owner may not use them. */
+  actions: GroupActionsHere | null;
 }
 
 export function GroupsCard({
@@ -191,6 +202,7 @@ export function GroupsCard({
   connected,
   rooms: roomList,
   candidates,
+  rules = NO_RULES,
   o,
 }: {
   app: HomeAppApi;
@@ -203,13 +215,19 @@ export function GroupsCard({
   rooms: readonly { id: string; name: string }[];
   /** What the owner may choose as members (`homeGroupCandidates`). */
   candidates: readonly HomeGroupCandidate[];
+  /** Every automation, for comparing one with a group (2.29). */
+  rules?: readonly HomeGroupDriftRule[];
   o: HomeViewOptions;
 }) {
   const id = useId();
   const w = useMemo(() => homeGroupsWords(o.locale), [o.locale]);
   const groups = useHomeGroups(app, { version, role: 'owner', route, connected });
   const change = useHomeGroupChange(app, { box, person });
+  const command = useHomeGroupAction(app, { box, person });
+  const steps = useHomeGroupExpansion(app, { box, person });
   const rooms = useMemo(() => new Map(roomList.map((r) => [r.id, r.name])), [roomList]);
+  const names = useMemo(() => new Map(candidates.map((cand) => [cand.value, cand.name])), [candidates]);
+  const actionsAccess = homeGroupActionsAccess(version, { role: 'owner', route, connected });
   const access = groups.access;
   const shown = access.view === 'groups';
   const summary = shown ? homeGroupsSummaryView(access.summary, { ...o, now: new Date(groups.now) }) : null;
@@ -231,6 +249,21 @@ export function GroupsCard({
         choose,
         revision: list.revision ?? access.summary.revision,
         change,
+        actions:
+          actionsAccess.view === 'shown'
+            ? {
+                app,
+                base,
+                o: { ...o, now: new Date(groups.now) },
+                rooms,
+                access: actionsAccess,
+                choose,
+                command,
+                steps,
+                rules,
+                names,
+              }
+            : null,
       }
     : null;
   // A confirmation that got no answer before the page closed is shown again where it was made, so Try again is there.
@@ -240,6 +273,13 @@ export function GroupsCard({
     if (lostAt !== 'create') setShow((now) => now ?? 'all');
     setOpen((now) => now ?? (lostAt === 'create' ? { kind: 'create' } : { kind: 'detail', group: lostAt }));
   }, [lostAt]);
+  // A command that got no answer before the page closed is shown again under its group, so Try again is there.
+  const commandLostAt = command.state.status === 'lost' ? homeGroupActionPlace(command.state) : null;
+  useEffect(() => {
+    if (commandLostAt === null) return;
+    setShow((now) => now ?? 'all');
+    setOpen((now) => now ?? { kind: 'detail', group: commandLostAt });
+  }, [commandLostAt]);
   // A saved change closes what it came from, so the list shows the group as it is now.
   const saved = change.state.status === 'saved' ? change.state : null;
   useEffect(() => {
@@ -696,6 +736,9 @@ function GroupDetail({
           </ul>
         )}
       </div>
+      {card.actions ? (
+        <GroupActions here={card.actions} detail={detail} revision={revision} blocked={flowHere || busy} />
+      ) : null}
       <div className={g.section}>
         <h4 className={g.h}>{w.detail.rules}</h4>
         {view.rules.length === 0 && !view.rulesMore ? (

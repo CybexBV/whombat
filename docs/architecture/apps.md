@@ -251,6 +251,18 @@ always previewed first, and the app offers Confirm only while the preview holds,
 old and the preview says what the change does (`groupPreviewHolds`). A confirmation with no answer is kept for that
 box and person, and Try again sends the same request id and token until the preview runs out.
 
+From 2.29 a group's details also send one of its actions (`groups.actions`; web
+`features/homeBox/HomeGroupActions.tsx`, phone `screens/homeBox/HomeGroupActions.tsx`), shown to the owner only on
+the same routes and sent only while connected with groups read in the last two minutes. The words come from
+`homeBoxApp/groupActions.ts` (pure) and the flow from `groupActionsReact.ts`. A preview lists each member with the
+value it is sent and what it reads now (never presence), and each member left out with why. The app offers Run only
+for a preview that the contract accepts and that is for the command asked (`homeGroupActionPreviewHolds`), and it
+runs it once with a request id made for that preview. A run with no answer is kept for that box and person; Try
+again sends the same run while the preview holds, and after that Check how it went reads it back (`result`). The
+same command becomes ordinary set steps for a new automation: the steps go to the editor for that box and owner
+once, within ten minutes. An automation's set steps can be compared with the group (`drift`); comparing changes
+nothing.
+
 In Settings → Backups an owner on 2.10 can save a recovery kit, list the backups Home can reach and
 restore one. Both apps use `homeBoxApp/backupKit.ts`. After Home checks the existing recovery code the
 app encrypts it with a separate key derived from the owner's passkey and source identity. The owner keeps

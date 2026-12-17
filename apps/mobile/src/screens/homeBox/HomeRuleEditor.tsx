@@ -33,9 +33,10 @@ import {
   homeSceneInput,
   homeSceneSetsNow,
 } from '@whombat/client/home-box';
-import { homeAppError } from '@whombat/client/home-box-app';
+import { homeAppError, homeGroupStepsForm, homeGroupStepsNote } from '@whombat/client/home-box-app';
 import {
   useHomeDraft,
+  useHomeGroupStepsTaken,
   useHomeRule,
   useHomeRuleSave,
   useHomeSceneDelete,
@@ -93,6 +94,10 @@ export function HomeRuleEditScreen({ navigation, route }: RuleProps) {
   const { choices, values } = useRuleEditorChoices(rules, useHomeEditorChoices(rules), rawLocale);
   const notes = useRuleEventNotes(values, rule, rawLocale);
   const goBack = () => (navigation.canGoBack() ? navigation.goBack() : navigation.navigate('Tabs'));
+  // Steps a group handed over for a new automation, taken once for this Home box and this owner.
+  const scope = rules?.scope ?? null;
+  const you = scope?.state.phase === 'open' ? (scope.state.you as { person?: string } | null) : null;
+  const fromGroup = useHomeGroupStepsTaken({ box: scope?.box, person: you?.person }, rule === null);
   const d = rule ? (detail.data ?? null) : null;
   const back = route.params?.back ?? (d ? d.name : w.rule.back);
   const title = d ? homeFill(w.rule.editTitle, { name: d.name }) : w.rule.newTitle;
@@ -107,10 +112,11 @@ export function HomeRuleEditScreen({ navigation, route }: RuleProps) {
   if (d && !homeRuleEditable(d)) return page(<Notice text={w.refused.notEditable} />);
   if (!rules || !choices || (rule && !d))
     return page(<HomeReading failed={false} onRetry={() => void detail.refetch()} />);
-  const form = d ? homeRuleFormOf(d) : homeNewRuleForm();
+  const form = d ? homeRuleFormOf(d) : fromGroup ? homeGroupStepsForm(fromGroup) : homeNewRuleForm();
   if (!form) return page(<Notice text={w.rule.program} />);
   return page(
     <RuleEventNote.Provider value={notes}>
+      {!d && fromGroup ? <Notice text={homeGroupStepsNote(fromGroup, { locale: rawLocale })} /> : null}
       <RuleForm
         key={d?.changed.at ?? 'new'}
         initial={form}

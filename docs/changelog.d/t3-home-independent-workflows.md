@@ -7,3 +7,5 @@
   first, and what Home can't support yet.
 - Your phone can share its battery level with your home, for as long as you choose. Nothing is shared until you
   start it, and you can stop it at any time.
+- Home owners can preview a command for a group, run it once, see each member’s result and turn it into
+  automation steps.

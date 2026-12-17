@@ -156,8 +156,12 @@ export function applyHomeLiveMessage(qc: QueryClient, message: HomeLiveMessage):
         if (part === 'people' || part === 'invites' || part === 'joins' || part === 'you')
           for (const call of PEOPLE_CALLS[part]) readAgain(qc, call);
         if (part === 'rules' || part === 'scenes') for (const call of RULE_CALLS[part]) readAgain(qc, call);
-        // Groups (2.26): a group's change reaches its owner as `rules` and `devices`.
-        if (part === 'rules' || part === 'devices') readAgain(qc, 'groups');
+        // Groups (2.26): a group's change reaches its owner as `rules` and `devices`; so does a comparison of an
+        // automation's steps with a group (2.29), which reads both.
+        if (part === 'rules' || part === 'devices') {
+          readAgain(qc, 'groups');
+          readAgain(qc, 'groups.actions');
+        }
         if (part === 'migration') for (const call of MIGRATION_CALLS) readAgain(qc, call);
         if (part === 'move_ai') for (const call of MOVE_AI_CALLS) readAgain(qc, call);
         if (part === 'health') for (const call of HEALTH_CALLS) readAgain(qc, call);
