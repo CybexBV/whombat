@@ -41,7 +41,7 @@ export function financeAccountantOn(protocol: ProtocolVersion | null | undefined
 
 /** What a file input offers: the filing formats, pages, mail and a portal's ZIP (the box decides what each is). */
 export const ACCOUNTANT_UPLOAD_ACCEPT =
-  '.pdf,.xml,.xbrl,.html,.htm,.xhtml,.zip,.eml,.txt,.csv,application/pdf,application/xml,text/xml,text/html,application/zip,application/x-zip-compressed';
+  '.pdf,.xml,.xbrl,.html,.htm,.xhtml,.zip,.msg,.txt,application/pdf,application/xml,text/xml,text/html,application/zip,application/x-zip-compressed';
 
 const ZIP_TYPES: ReadonlySet<string> = new Set([
   'application/zip',
