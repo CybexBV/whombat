@@ -1009,6 +1009,13 @@
       "when": 1797921728371,
       "tag": "0143_finance_accountant",
       "breakpoints": true
+    },
+    {
+      "idx": 144,
+      "version": "7",
+      "when": 1798008128371,
+      "tag": "0144_finance_accountant_placed",
+      "breakpoints": true
     }
   ]
 }

@@ -875,6 +875,12 @@
       "readers": "0141_retire_projects",
       "writers": "0141_retire_projects",
       "note": "Finance (docs/decisions/finance.md): the accountant's documents. New tables finance_accountant_batches (a ZIP under the owner's review), finance_accountant_groups (one filing of a business), finance_accountant_files (one file from the accountant, its original a finance_documents row), finance_accountant_facts (what was read in it, with where) and finance_accountant_finding_marks (the owner's dismissals and applied suggestions). The release before never reads or writes these tables, so a rollback stays read-write and only loses sight of these documents; their originals in finance_documents carry the dropped-upload mark that release already honours, so it never reads them into dossiers; floors stay those of 0142."
+    },
+    "0144_finance_accountant_placed": {
+      "class": "expand",
+      "readers": "0141_retire_projects",
+      "writers": "0141_retire_projects",
+      "note": "Finance (docs/decisions/finance.md): nullable placed_at on finance_accountant_files, recording when the owner placed a file in a business so a later read after a restart keeps their choice. Older releases read and write past it; floors stay those of 0143."
     }
   }
 }

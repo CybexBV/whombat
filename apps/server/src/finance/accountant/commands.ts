@@ -133,6 +133,8 @@ export const financeAccountantFileAct = financeCommand({
           .set({
             ...base,
             adminId: admin?.id ?? null,
+            // Remember the owner's business choice so a later read (even after a restart) keeps it.
+            placedAt: admin ? ctx.now : null,
             // In a business it is that business's file, never a private one only the held list would show.
             privateAt: admin ? null : row.privateAt,
             groupId: null,
@@ -176,7 +178,7 @@ export const financeAccountantFileAct = financeCommand({
             role: action.role ?? accountantRoleOf(action.kind),
             readSource: 'owner',
             readState: reread ? 'reading' : row.readState === 'refused' ? 'refused' : 'read',
-            ...(stays ? {} : { adminId: null, groupId: null, supersededBy: null }),
+            ...(stays ? {} : { adminId: null, placedAt: null, groupId: null, supersededBy: null }),
             ...(reread ? { problems: without(row.problems, new Set(['private_person'])) } : {}),
             // Still private by the owner's own word: marked as theirs, so the screens offer every business again.
             ...(!ownPerson && row.privateAt
@@ -268,6 +270,7 @@ export const financeAccountantFileAct = financeCommand({
             ...base,
             privateAt: ctx.now,
             adminId: null,
+            placedAt: null,
             groupId: null,
             supersededBy: null,
             aiRequestedAt: null,
@@ -276,7 +279,9 @@ export const financeAccountantFileAct = financeCommand({
             problems: row.problems.some((p) => p.code === 'private_person')
               ? row.problems
               : [...row.problems.slice(0, 19), { code: 'private_person' as const, at: 'owner' }],
-            ...(row.readState === 'waits_for_ai' ? { readState: 'unread' as const } : {}),
+            ...(row.readState === 'waits_for_ai' || row.readState === 'reading'
+              ? { readState: 'unread' as const }
+              : {}),
           })
           .where(eq(financeAccountantFiles.id, row.id));
         break;
@@ -284,7 +289,14 @@ export const financeAccountantFileAct = financeCommand({
       case 'remove': {
         await tx
           .update(financeAccountantFiles)
-          .set({ ...base, removedAt: ctx.now, groupId: null, supersededBy: null, aiRequestedAt: null })
+          .set({
+            ...base,
+            removedAt: ctx.now,
+            placedAt: null,
+            groupId: null,
+            supersededBy: null,
+            aiRequestedAt: null,
+          })
           .where(eq(financeAccountantFiles.id, row.id));
         break;
       }
@@ -299,7 +311,7 @@ export const financeAccountantFileAct = financeCommand({
       const services = ctx.services;
       const burrowId = ctx.burrow.id;
       // Only a business the owner chose stands over the file's numbers. A file read again as what the owner says it is
-      // goes where its numbers say, like any other.
+      // goes where its numbers say, unless the owner placed it themselves (recorded on `placed_at`).
       const ownersChoice = action.type === 'assign';
       ctx.background(
         'finance accountant file read again',

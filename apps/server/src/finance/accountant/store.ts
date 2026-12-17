@@ -254,6 +254,8 @@ export async function applyRead(
     .update(financeAccountantFiles)
     .set({
       ...resolved.columns,
+      // Left its business (for instance a person's own file leaving a BV): the earlier placement no longer holds.
+      ...(resolved.adminId === null || resolved.adminId !== row.adminId ? { placedAt: null } : {}),
       version: row.version + 1,
       updatedAt: ctx.now,
     })
@@ -594,8 +596,8 @@ export async function addAccountantUpload(
 }
 
 /**
- * Reads one file still `reading` and stores what was read, as Finance's signer. `ownersChoice`: the owner put it in its
- * business themselves (a file they had made private), so it stays there.
+ * Reads one file still `reading` and stores what was read, as Finance's signer. `ownersChoice` or the file's
+ * `placed_at` keeps the business the owner put it in over what its numbers say.
  */
 export async function readAccountantUpload(
   services: Services,
@@ -609,7 +611,7 @@ export async function readAccountantUpload(
     .from(financeAccountantFiles)
     .innerJoin(financeDocuments, eq(financeDocuments.id, financeAccountantFiles.documentId))
     .where(and(eq(financeAccountantFiles.id, fileId), eq(financeAccountantFiles.burrowId, burrowId)));
-  if (found?.row.readState !== 'reading' || found.row.removedAt) return false;
+  if (found?.row.readState !== 'reading' || found.row.removedAt || found.row.privateAt) return false;
   let read: AccountantRead;
   try {
     const stream = await financeArchive(services).open(found.document.path);
@@ -632,7 +634,7 @@ export async function readAccountantUpload(
     { fileId, read, ownersChoice },
     { burrowId, actorId },
   );
-  return result.status === 'ok';
+  return result.status === 'ok' && result.result.stored;
 }
 
 export const financeAccountantStoreRead = financeCommand({
@@ -650,8 +652,8 @@ export const financeAccountantStoreRead = financeCommand({
         and(eq(financeAccountantFiles.id, input.fileId), eq(financeAccountantFiles.burrowId, ctx.burrow.id)),
       )
       .for('update');
-    // Read meanwhile by another round, or removed: nothing to do.
-    if (row?.readState !== 'reading' || row.removedAt) return { stored: false };
+    // Read meanwhile by another round, removed or made private: nothing to do.
+    if (row?.readState !== 'reading' || row.removedAt || row.privateAt) return { stored: false };
     const box = await readContext(tx, ctx.burrow.id);
     // What the owner said a file is stands over what the rules read: its facts are still read, as that kind. Taken for
     // a person's own by its words, it is one only while a citizen service number names it or the owner's kind is.
@@ -669,7 +671,8 @@ export const financeAccountantStoreRead = financeCommand({
               : input.read.problems.filter((p) => p.code !== 'private_person'),
           }
         : input.read;
-    const adminId = await applyRead(tx, ctx, row, read, row.adminId, box, input.ownersChoice === true);
+    const ownersChoice = input.ownersChoice === true || row.placedAt !== null;
+    const adminId = await applyRead(tx, ctx, row, read, row.adminId, box, ownersChoice);
     for (const id of new Set([row.adminId, adminId])) if (id) await regroupAccountant(tx, ctx, id);
     await ctx.emit({
       type: 'finance.accountant_file_read',
@@ -695,6 +698,7 @@ export async function readStuckAccountantFiles(services: Services, now: Date): P
       and(
         eq(financeAccountantFiles.readState, 'reading'),
         isNull(financeAccountantFiles.removedAt),
+        isNull(financeAccountantFiles.privateAt),
         lt(financeAccountantFiles.updatedAt, new Date(now.getTime() - STUCK_MS)),
       ),
     )
