@@ -1562,4 +1562,50 @@ describe('a finding of the accountant’s documents', () => {
   it('offers no press once done', () => {
     expect(row({ state: 'done' }).actions.map((a) => a.kind)).toEqual(['open']);
   });
+
+  it('opens the return of a dividend tax payment that differs, and its payment from the menu', () => {
+    const paid = {
+      key: 'dividend_tax_paid_differs:2026-01-15',
+      kind: 'dividend_tax_paid_differs' as const,
+      topic: 'dividend_tax' as const,
+      period: { from: '2026-01-15', to: '2026-01-15' },
+      periodKey: null,
+      fiscalYear: 2026,
+      ours: 120000,
+      theirs: 150000,
+      difference: -30000,
+      fileIds: ['faf_div'],
+      bankLineIds: ['fbn_div1', 'fbn_div2'],
+      suggestion: null,
+    };
+    const r = row(paid);
+    expect(r.title).toContain('fin.acd.find.dividend_tax_paid_differs');
+    expect(r.line).toContain('fin.acd.paid');
+    expect(r.amount).toEqual({ cents: -30000, currency: 'EUR' });
+    expect(r.target).toEqual({
+      tab: 'reports',
+      search: { admin: 'fad_hold', report: 'from_accountant', file: 'faf_div' },
+    });
+    const { primary, more } = rowButtons(r.actions);
+    expect(primary).toMatchObject({ kind: 'open', target: r.target });
+    expect(more).toEqual([
+      expect.objectContaining({ kind: 'accountant_dismiss' }),
+      {
+        kind: 'open',
+        target: { tab: 'bank', search: { admin: 'fad_hold', payment: 'fbn_div1' } },
+        what: 'payment',
+      },
+    ]);
+    // The walk keeps the payment under More answers, never as its main button.
+    const walk = reviewButtons(r.actions);
+    expect(walk.big).toEqual([]);
+    expect(walk.more.map((a) => (a.kind === 'open' ? `open:${a.what}` : a.kind))).toEqual([
+      'accountant_dismiss',
+      'open:payment',
+    ]);
+    // No payment found: only the return to open.
+    const { bankLineIds: _lines, ...noPayment } = paid;
+    const unpaid = row({ ...noPayment, kind: 'dividend_tax_unpaid', ours: 0, difference: -150000 });
+    expect(unpaid.actions.map((a) => a.kind)).toEqual(['accountant_dismiss', 'open']);
+  });
 });

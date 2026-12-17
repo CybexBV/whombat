@@ -53,12 +53,34 @@ const tidy = (text: string) =>
     .replace(/\s{2,}/g, ' ')
     .trim();
 
+/** Findings that set the accountant's return beside what left the bank, not beside the books. */
+const AGAINST_BANK: ReadonlySet<FinanceAccountantFinding['kind']> = new Set([
+  'dividend_tax_unpaid',
+  'dividend_tax_paid_differs',
+]);
+
+/** Whether a finding compares the return with payments in the bank (its “ours” is what was paid, not the books). */
+export function findingAgainstBank(finding: Pick<FinanceAccountantFinding, 'kind'>): boolean {
+  return AGAINST_BANK.has(finding.kind);
+}
+
+/**
+ * The period a finding's title names. Dividend tax is paid per month a dividend was made available in, so a comparison
+ * with the bank names that month (“January 2026”), not the year it fell in.
+ */
+function findingPeriod(finding: Pick<FinanceAccountantFinding, 'kind'> & Dated, fmt: AccountantWordFormat) {
+  const p = finding.period;
+  if (findingAgainstBank(finding) && p && p.from.slice(0, 7) === p.to.slice(0, 7))
+    return fmt.period(p.from.slice(0, 7));
+  return periodWords(finding, fmt);
+}
+
 /** A finding's title: what it is about and its period (“VAT Q3 2026 differs from your accountant’s return”). */
 export function findingTitle(
   finding: Pick<FinanceAccountantFinding, 'kind'> & Dated,
   fmt: AccountantWordFormat,
 ): string {
-  return tidy(fmt.t(`fin.acd.find.${finding.kind}`, { period: periodWords(finding, fmt) }));
+  return tidy(fmt.t(`fin.acd.find.${finding.kind}`, { period: findingPeriod(finding, fmt) }));
 }
 
 /** Why the owner sees it and what they can do, in one plain sentence. */
@@ -76,8 +98,14 @@ export function findingFigures(
   fmt: AccountantWordFormat,
 ): string {
   const m = (n: number) => fmt.money(n, finding.currency ?? 'EUR');
-  // A return not used to compare yet sets their figures beside the ones kept to compare with, not the books'.
-  const oursKey = finding.kind === 'vat_reference_missing' ? 'fin.acd.kept' : 'fin.acd.ours';
+  // A return not used to compare yet sets their figures beside the ones kept to compare with, and dividend tax beside
+  // what was paid from the bank, booked or not: neither is the books'.
+  const oursKey =
+    finding.kind === 'vat_reference_missing'
+      ? 'fin.acd.kept'
+      : finding.kind && findingAgainstBank({ kind: finding.kind })
+        ? 'fin.acd.paid'
+        : 'fin.acd.ours';
   return [
     finding.ours !== null ? fmt.t(oursKey, { amount: m(finding.ours) }) : null,
     finding.theirs !== null ? fmt.t('fin.acd.theirs', { amount: m(finding.theirs) }) : null,
@@ -85,6 +113,14 @@ export function findingFigures(
   ]
     .filter(Boolean)
     .join(' · ');
+}
+
+/** The heading of a finding's rows' first figures: the books', the ones kept to compare with, or the bank's. */
+export function findingOursColumn(
+  finding: Pick<FinanceAccountantFinding, 'kind'>,
+): 'fin.acd.col.kept' | 'fin.acd.col.paid' | 'fin.cmp.col.ours' {
+  if (finding.kind === 'vat_reference_missing') return 'fin.acd.col.kept';
+  return findingAgainstBank(finding) ? 'fin.acd.col.paid' : 'fin.cmp.col.ours';
 }
 
 /** A VAT box key's parts (`vat.1a.vat` → 1a, vat), or null for any other key. */

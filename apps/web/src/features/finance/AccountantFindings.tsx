@@ -23,11 +23,12 @@ import {
   factCode,
   factName,
   findingFigures,
+  findingOursColumn,
   findingTitle,
   findingWhy,
 } from './accountantWords';
 import type { FinanceFormat } from './format';
-import { Dot, fin, Refusal } from './parts';
+import { Dot, fin, Refusal, TabLink } from './parts';
 
 /** “To check”: a VAT box Whombat placed itself, with its reason as the marker's title. */
 export function ToCheck({ fmt }: { fmt: FinanceFormat }) {
@@ -127,6 +128,9 @@ export function FindingRow({
   const press = (action: 'apply' | 'dismiss' | 'reopen') =>
     act.mutate({ body: findingActBody(finding, action) });
   const fileId = finding.fileIds[0];
+  const openFile = fileId && fileId !== openFileId && onOpenFile ? () => onOpenFile(fileId) : null;
+  // A comparison with the bank names the payment it found: the Bank tab opens on it.
+  const paymentId = finding.bankLineIds?.[0];
   const tone = finding.state === 'open' ? 'warn' : finding.state === 'done' ? 'ok' : 'off';
   return (
     <>
@@ -143,15 +147,24 @@ export function FindingRow({
           </b>
           {finding.state === 'open' ? <small>{findingWhy(finding, words)}</small> : null}
           {figures ? <span className={css.figures}>{figures}</span> : null}
-          {fileId && fileId !== openFileId && onOpenFile ? (
-            <button
-              type="button"
-              className={cx(fin.linkish, css.showDoc)}
-              onClick={() => onOpenFile(fileId)}
-              data-finding-file={fileId}
-            >
-              {t('fin.acd.showDoc')}
-            </button>
+          {openFile || paymentId ? (
+            <span className={css.showDoc}>
+              {openFile ? (
+                <button type="button" className={fin.linkish} onClick={openFile} data-finding-file={fileId}>
+                  {t('fin.acd.showDoc')}
+                </button>
+              ) : null}
+              {paymentId ? (
+                <TabLink
+                  tab="bank"
+                  search={{ admin: finding.administrationId, payment: paymentId }}
+                  className={fin.linkish}
+                  data-finding-payment={paymentId}
+                >
+                  {t('fin.acd.showPayment')}
+                </TabLink>
+              ) : null}
+            </span>
           ) : null}
           <Refusal error={act.error} />
         </div>
@@ -236,9 +249,7 @@ function FindingRows({ finding, fmt }: { finding: FinanceAccountantFinding; fmt:
         <thead>
           <tr>
             <th colSpan={2}>{t('fin.acd.col.figure')}</th>
-            <th className={fin.num}>
-              {t(finding.kind === 'vat_reference_missing' ? 'fin.acd.col.kept' : 'fin.cmp.col.ours')}
-            </th>
+            <th className={fin.num}>{t(findingOursColumn(finding))}</th>
             <th className={fin.num}>{t('fin.cmp.col.theirs')}</th>
             <th className={fin.num}>{t('fin.cmp.col.diff')}</th>
           </tr>

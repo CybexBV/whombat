@@ -1,7 +1,8 @@
 /**
  * The accountant's documents have no separate mock (docs/design-handoff/finance follows for the look). Check the
  * list, one file's page, the files held in no business, a ZIP's review and their To do rows fit the page in both
- * themes, with the fixture's seeded documents (`whombat:fixture-finance-accountant`).
+ * themes, with the fixture's seeded documents (`whombat:fixture-finance-accountant`), dividend tax set beside the bank
+ * among them.
  */
 import { expect, openApp, settle, THEMES, test } from './support/harness';
 
@@ -49,6 +50,22 @@ for (const theme of THEMES) {
     await expect(page.locator('[data-inferred]').first()).toBeVisible();
     await shot('file');
 
+    // Dividend tax beside the bank: no payment found, and one paid short, whose payment opens on the Bank tab.
+    await page.goto(REPORTS);
+    await fits('[data-accountant-finding^="dividend_tax_unpaid"]');
+    await page
+      .locator('[data-accountant-finding^="dividend_tax_paid_differs"] [data-finding-details]')
+      .click();
+    await expect(page.locator('[data-finding-row="div.tax"]')).toBeVisible();
+    await shot('dividend', '[data-accountant-finding^="dividend_tax_unpaid"]');
+    await page.goto(`${REPORTS}&file=faf_fxdiv2`);
+    await fits('[data-finding-payment]');
+    await expect(page.locator('[data-accountant-finding] [data-finding-file]')).toHaveCount(0);
+    await shot('dividend-file');
+    await page.locator('[data-finding-payment]').click();
+    await fits('[data-finance-bank] table');
+    await shot('dividend-payment');
+
     // The files in no business: each opens its own page or is removed from the list, a person's own papers too.
     await page.goto(REPORTS);
     await page.locator('[data-accountant-held] button').click();
@@ -80,6 +97,14 @@ for (const theme of THEMES) {
     await page.goto('/finance/todo');
     await fits('[data-todo-action="accountant_apply"]');
     await shot('todo', '[data-todo-action="accountant_apply"]');
+    const paidRow = page.locator('[data-todo-row*=":dividend_tax_paid_differs:"]');
+    await fits('[data-todo-row*=":dividend_tax_paid_differs:"]');
+    await paidRow.scrollIntoViewIfNeeded();
+    await paidRow.locator('[data-todo-more]').click();
+    await expect(page.getByRole('menuitem', { name: 'Show the payment' })).toBeVisible();
+    await settle(page);
+    await page.screenshot({ path: `../../tmp/visual/finance-accountant-todo-dividend-${theme}.png` });
+    await page.keyboard.press('Escape');
 
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto(REPORTS);
