@@ -103,6 +103,7 @@ export * from './household';
 export * from './householdSetup';
 export * from './incidentAlerts';
 export * from './join';
+export * from './lightingRepair';
 export * from './live';
 export * from './menu';
 export * from './migrate';

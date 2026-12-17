@@ -99,6 +99,7 @@ import { useHomeApi, useHomeBoxHere } from '../homeBoxApp/context';
 import { HomeAsk } from '../homeBoxApp/HomeQuestion';
 import c from './HomeControls.module.css';
 import { HomeGroups } from './HomeGroups';
+import { RuleLighting, SwitchOverLighting } from './HomeLightingRepair';
 import {
   homeOperationReviewsHere,
   ImportGapsCard,
@@ -817,6 +818,14 @@ export function RulePage({ rule, w, banner }: { rule: string; w: Words; banner: 
             {r.may && homeOperationReviewsHere(r) ? (
               <RuleOperationsCard key={`operations:${d.rule}`} r={r} rule={d.rule} on={d.on} />
             ) : null}
+            {here ? (
+              <RuleLighting
+                key={`lighting:${here.box}:${here.state.phase === 'open' ? here.state.you.person : ''}:${d.rule}`}
+                r={r}
+                rule={d.rule}
+                kind={d.kind}
+              />
+            ) : null}
             {workshop ? (
               <RuleWorkshop
                 key={`workshop:${workshop.box}:${d.rule}`}
@@ -1160,6 +1169,7 @@ export function SwitchOverPage({ w, banner }: { w: Words; banner: ReactNode }) {
             ))}
             <ShadowLine text={s.notBrought} icon={Info} />
             {r.may ? <ImportGapsCard r={r} /> : null}
+            {r.may ? <SwitchOverLighting r={r} /> : null}
           </>
         ) : null}
       </div>

@@ -44,6 +44,7 @@ import { ThemedRefreshControl } from '../../ui/primitives';
 import { useBottomRoom } from '../../ui/screenBottom';
 import { Touchable } from '../../ui/Touchable';
 import { HomePauseCard, useHomeControls, WaitMark } from './controls';
+import { HomeRuleLighting } from './HomeLightingRepair';
 import { HomeRuleReuse } from './HomeRuleReuse';
 import { HomeRuleSkipped, HomeRuleWorkshop, HomeRunDeliveries, homeWorkshopHere } from './HomeWorkshop';
 import { HomeRuleOperationsCard, HomeSwitchReviewSheet } from './operationReview';
@@ -183,6 +184,19 @@ export function HomeRuleScreen({ navigation, route }: Props) {
                 />
               ) : null
             }
+            lighting={
+              <HomeRuleLighting
+                key={`lighting:${rules.scope.box}:${rules.scope.state.phase === 'open' ? rules.scope.state.you.person : ''}:${rule}`}
+                rules={rules}
+                kit={kit}
+                rule={rule}
+                kind={data.body.kind}
+                scroll={scroll}
+                onOpenRule={(to) =>
+                  navigation.push('HomeRule', { rule: to, back: data.name, homeBox: rules.scope.box })
+                }
+              />
+            }
             reuse={
               rules.may &&
               rules.scope.state.phase === 'open' &&
@@ -264,6 +278,7 @@ function RulePage({
   onShowAll,
   pauseCard,
   operations,
+  lighting,
   reuse,
   workshop,
   skipped,
@@ -291,6 +306,8 @@ function RulePage({
   pauseCard: ReactNode;
   /** What it sends and the approval it holds (Home API 2.28). */
   operations?: ReactNode;
+  /** What Home reads in a lighting routine, and its repair (Home API 2.32). */
+  lighting?: ReactNode;
   reuse: ReactNode;
   /** Check what it would do and Make a template (Home API 2.21). */
   workshop?: ReactNode;
@@ -471,6 +488,7 @@ function RulePage({
       ) : null}
 
       {operations}
+      {lighting}
       {reuse}
       {workshop}
       <HomeCard>

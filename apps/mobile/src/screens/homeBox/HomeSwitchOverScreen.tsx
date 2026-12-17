@@ -40,6 +40,7 @@ import { ThemedRefreshControl } from '../../ui/primitives';
 import { useBottomRoom } from '../../ui/screenBottom';
 import { Touchable } from '../../ui/Touchable';
 import { HomePauseCard, useHomeControls, WaitMark } from './controls';
+import { HomeLightingImportsCard } from './HomeLightingRepair';
 import { HomeImportGapsCard, HomeSwitchReviewSheet } from './operationReview';
 import {
   HOME_SIDE,
@@ -312,6 +313,14 @@ export function HomeSwitchOverScreen({ navigation, route }: Props) {
             {checking ? <HomeQuietLine icon={ArrowLeftRight} text={checking.foot} /> : null}
             <HomeQuietLine icon={Info} text={w.switchOver.notBrought} />
             {rules?.may ? <HomeImportGapsCard rules={rules} locale={o.locale ?? null} /> : null}
+            {rules?.may ? (
+              <HomeLightingImportsCard
+                key={`lighting:${rules.scope.box}:${rules.scope.state.phase === 'open' ? rules.scope.state.you.person : ''}`}
+                rules={rules}
+                o={o}
+                onOpenRule={openRule}
+              />
+            ) : null}
           </>
         )}
       </ScrollView>

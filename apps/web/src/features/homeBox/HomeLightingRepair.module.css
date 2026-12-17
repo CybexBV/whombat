@@ -1,0 +1,478 @@
+/*
+ * The lighting check on an automation's page and Bring in's lights on movement on the switch-over page. The card, its
+ * head, buttons and amber notes are the Home section's (HomeSection.module.css, HomeRules.module.css); the choices are
+ * drawn like the room copy's. Tokens only.
+ */
+
+.card {
+  align-self: stretch;
+}
+
+.body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 0 20px 18px;
+}
+
+.body > :global(p) {
+  margin: 0;
+}
+
+.alert {
+  margin: 0;
+}
+
+.alert :global(button) {
+  margin-left: auto;
+}
+
+.quiet {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  color: var(--ink2);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.done,
+.ok {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0;
+  color: var(--ink);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.done {
+  font-weight: 600;
+}
+
+.done svg,
+.ok svg {
+  flex: none;
+  margin-top: 3px;
+  color: var(--ok);
+}
+
+.kind {
+  margin: 0;
+  font-size: 14.5px;
+  line-height: 1.45;
+}
+
+.facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 10px 20px;
+  margin: 0;
+}
+
+.fact dt {
+  color: var(--mut);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.fact dd {
+  margin: 2px 0 0;
+  font-size: 14px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.problems {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.sub {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  color: var(--mut);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.problem {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-button);
+  background: var(--bg);
+}
+
+.pHead {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.pHead > svg {
+  flex: none;
+  margin-top: 3px;
+  color: var(--warn-text);
+}
+
+.problem[data-home-lighting-route] .pHead > svg,
+.problem[data-home-lighting-gap] .pHead > svg,
+.problem[data-home-lighting-import="routed"] .pHead > svg {
+  color: var(--mut);
+}
+
+.problem[data-home-lighting-import="joined"] .pHead > svg {
+  color: var(--ok);
+}
+
+.pHead > div {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.pHead small {
+  color: var(--mut);
+  font-size: 12.5px;
+}
+
+.pHead b {
+  font-size: 14.5px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.reason,
+.effect,
+.later,
+.hint {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.5;
+}
+
+.reason {
+  color: var(--ink);
+}
+
+.effect {
+  color: var(--warn-text);
+}
+
+.later,
+.hint {
+  color: var(--mut);
+}
+
+.hint svg {
+  flex: none;
+  margin-top: 3px;
+}
+
+.choose {
+  min-width: 0;
+  margin: 4px 0 0;
+  padding: 10px 12px 12px;
+  border: 1px dashed var(--line2);
+  border-radius: var(--radius-button);
+}
+
+.choose:has(input:checked:not([value=""])) {
+  border-style: solid;
+}
+
+.legend {
+  padding: 0 4px;
+  color: var(--ink2);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.option {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  padding: 6px 12px 6px 10px;
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-button);
+  background: var(--sf);
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.option span {
+  overflow-wrap: anywhere;
+}
+
+.option:hover {
+  border-color: var(--ink2);
+}
+
+.option:has(input:checked) {
+  border-color: var(--brand);
+  background: var(--sel);
+}
+
+.option:has(input:focus-visible) {
+  outline: 2px solid var(--brand);
+  outline-offset: 1px;
+}
+
+.option:has(input:disabled) {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.option input {
+  margin: 0;
+  accent-color: var(--brand);
+}
+
+.acts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.repair {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-button);
+  background: var(--bg);
+}
+
+.repairTitle {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.repairTitle:focus {
+  outline: none;
+}
+
+.repairTitle:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+.replaced {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.replaced li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  font-size: 14px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.replaced svg {
+  flex: none;
+  color: var(--mut);
+}
+
+.switch {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: var(--radius-button);
+  background: var(--sf2);
+  color: var(--ink);
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+.review {
+  min-width: 0;
+}
+
+.gaps {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.compare {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+
+.compareRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px 12px;
+}
+
+.field {
+  display: flex;
+  flex: 1 1 220px;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.label {
+  color: var(--ink2);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.select {
+  height: 38px;
+  min-width: 0;
+  max-width: 100%;
+  padding: 0 10px;
+  border: 1px solid var(--line2);
+  border-radius: 9px;
+  background: var(--bg);
+  color: var(--ink);
+  font: inherit;
+  font-size: 14px;
+}
+
+.select:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 1px;
+}
+
+.result {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  margin: 0;
+  color: var(--ink);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.link {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--brand);
+  font: inherit;
+  font-size: 13.5px;
+  cursor: pointer;
+}
+
+.link:hover {
+  text-decoration: underline;
+}
+
+.link:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+.counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.count {
+  padding: 3px 10px;
+  border-radius: var(--radius-pill);
+  background: var(--sf2);
+  color: var(--ink2);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.open {
+  flex: none;
+}
+
+@media (max-width: 720px) {
+  .body {
+    padding: 0 16px 16px;
+  }
+
+  .option {
+    flex: 1 1 100%;
+    min-height: 44px;
+  }
+
+  .select {
+    height: 44px;
+    font-size: 16px;
+  }
+
+  .acts > :global(button),
+  .compareRow > :global(button),
+  .open {
+    min-height: 44px;
+  }
+
+  .link {
+    min-height: 44px;
+  }
+}

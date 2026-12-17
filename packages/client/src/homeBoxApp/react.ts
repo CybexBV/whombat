@@ -212,6 +212,7 @@ export * from './healthReact';
 export * from './homeQuestionReact';
 export * from './householdReact';
 export * from './incidentAlertsReact';
+export * from './lightingRepairReact';
 export * from './migrateReact';
 export * from './migrationLedgerReact';
 export * from './modesReact';

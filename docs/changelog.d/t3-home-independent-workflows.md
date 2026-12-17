@@ -17,3 +17,5 @@
   and decide which presence inputs can report when you’re home.
 - On Home, see doorbell events and take a snapshot with permission. Owners can grant or revoke access
   to each camera in Settings.
+- Owners and admins can compare lighting routines, review a replacement for a faulty light or sensor
+  and see which motion lights still run in Home Assistant.
