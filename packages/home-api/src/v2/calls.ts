@@ -199,6 +199,12 @@ import {
   MigrationSetInput,
   migrationSetNeed,
 } from './migration.js';
+import {
+  HOME_MIGRATION_LEDGER_MINOR,
+  MigrationLedgerInput,
+  MigrationLedgerOutput,
+  migrationLedgerNeed,
+} from './migration-ledger.js';
 import { HOME_MODE_MINOR, HomeModeNothing, PlaceModeSetInput, PlaceModeState } from './mode.js';
 import {
   HOME_MOVE_AI_MINOR,
@@ -908,6 +914,17 @@ export const HOME_CALLS = {
     ...owner,
     changes: 'home_records',
     since: HOME_CLEAR_IMPORT_MINOR,
+  },
+  /*
+   * From 2.24, the migration ledger (`migration-ledger.ts`): one row per original, the essential tasks and the groups
+   * that move together, for owners and admins; choosing essential tasks and accepting a changed source are the owner's.
+   */
+  'migration.ledger': {
+    ...read(MigrationLedgerInput, MigrationLedgerOutput),
+    ...admin,
+    needFor: migrationLedgerNeed,
+    changes: 'home_records',
+    since: HOME_MIGRATION_LEDGER_MINOR,
   },
   'migration.compatibility': {
     ...read(MigrationCompatibilitySetInput, MoveInCompatibility),

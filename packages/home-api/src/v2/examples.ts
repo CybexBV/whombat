@@ -38,6 +38,7 @@ import type { HomeErrorCode } from './errors.js';
 import { HEALTH_CALL_EXAMPLES, HEALTH_REFUSED } from './health-examples.js';
 import type { HomeLiveKind } from './live.js';
 import { MIGRATION_CALL_EXAMPLES, MIGRATION_NOTIFY, MIGRATION_REFUSED } from './migration-examples.js';
+import { MIGRATION_LEDGER_CALL_EXAMPLES, MIGRATION_LEDGER_REFUSED } from './migration-ledger-examples.js';
 import {
   MOVE_AI_CALL_EXAMPLES,
   MOVE_AI_ERRORS,
@@ -131,6 +132,15 @@ export {
   MIGRATION_OLDER_CALLS,
   MIGRATION_SHADOW,
 } from './migration-examples.js';
+export {
+  LEDGER_EXAMPLES,
+  LEDGER_REFS,
+  LEDGER_ROWS,
+  LEDGER_SUMMARY,
+  LEDGER_SUMMARY_UNFROZEN,
+  MIGRATION_LEDGER_CALL_EXAMPLES,
+  MIGRATION_LEDGER_REFUSED,
+} from './migration-ledger-examples.js';
 export {
   MOVE_AI_CALL_EXAMPLES,
   MOVE_AI_DECIDED_SAFETY,
@@ -614,6 +624,7 @@ export const CALL_EXAMPLES = {
   ...WORKSHOP_CALL_EXAMPLES,
   ...CONNECTOR_REPAIR_CALL_EXAMPLES,
   ...MOVE_IN_CALL_EXAMPLES,
+  ...MIGRATION_LEDGER_CALL_EXAMPLES,
   'migration.clearImport': {
     input: {},
     output: {
@@ -1194,6 +1205,7 @@ export const REFUSED = [
   ...WORKSHOP_REFUSED,
   ...CONNECTOR_REPAIR_REFUSED,
   ...MOVE_IN_REFUSED,
+  ...MIGRATION_LEDGER_REFUSED,
 ] as const satisfies readonly { call: HomeCallName; input: unknown; why: string }[];
 
 /** 1.x's link `hello`, `ask` from a person and pairing start, which a 2.x side refuses. */
