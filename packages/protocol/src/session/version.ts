@@ -328,8 +328,12 @@ export const PROJECT_GOALS_MINOR = 140;
 // Minor 141 adds the accountant's documents in Finance: `finance.accountant*`, the upload purposes `accountant` and
 // `accountant_zip`, and To do's `accountant` items (`FINANCE_ACCOUNTANT_MINOR`). Below it To do leaves them out.
 export const FINANCE_ACCOUNTANT_MINOR = 141;
+// Minor 142 adds dividend tax compared with the bank in the accountant's documents: `dividend_tax_unpaid` and
+// `dividend_tax_paid_differs` findings and optional `bankLineIds` on `FinanceAccountantFinding`
+// (`FINANCE_ACCOUNTANT_DIVIDEND_MINOR`). Below it those findings and `bankLineIds` are left out everywhere.
+export const FINANCE_ACCOUNTANT_DIVIDEND_MINOR = 142;
 // Written as plain numbers: the release build reads this line from the server bundle to know what the box speaks.
-export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 141 };
+export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 142 };
 
 /**
  * Session protocol minor (major 5) for the unified `app.whombat.com` single-passkey login and migration:

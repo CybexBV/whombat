@@ -16,6 +16,7 @@ import {
   FinanceAccountantFileId,
   FinanceAccountantGroupId,
   FinanceAdministrationId,
+  FinanceBankLineId,
   FinanceDate,
   FinanceDocumentId,
   MinorAmount,
@@ -306,6 +307,8 @@ export type FinanceAccountantGroup = z.infer<typeof FinanceAccountantGroup>;
  * - `annual_not_adopted`: annual accounts without a day they were adopted;
  * - `corporate_tax_differs`: the corporate tax return's tax differs from the tax bills recorded for that year;
  * - `dividend_differs` / `dividend_answer_missing`: the dividend tax return against the year-end checklist's answer;
+ * - `dividend_tax_unpaid` / `dividend_tax_paid_differs`: the dividend tax return against the dividend tax payments
+ *   recognised in the bank (from `FINANCE_ACCOUNTANT_DIVIDEND_MINOR`);
  * - `ambiguous_period`, `business_unclear`: documents that wait for the owner before anything is compared.
  */
 export const AccountantFindingKind = z.enum([
@@ -322,6 +325,8 @@ export const AccountantFindingKind = z.enum([
   'corporate_tax_differs',
   'dividend_differs',
   'dividend_answer_missing',
+  'dividend_tax_unpaid',
+  'dividend_tax_paid_differs',
   'ambiguous_period',
   'business_unclear',
 ]);
@@ -375,6 +380,11 @@ export const FinanceAccountantFinding = z.object({
   rows: z.array(AccountantFindingRow).max(60),
   /** The files the finding stands on, for “Show the document”. */
   fileIds: z.array(FinanceAccountantFileId).max(20),
+  /**
+   * The bank lines the finding stands on, for opening the payment (from `FINANCE_ACCOUNTANT_DIVIDEND_MINOR`; omitted
+   * when none and below that minor).
+   */
+  bankLineIds: z.array(FinanceBankLineId).max(20).optional(),
   groupId: FinanceAccountantGroupId.nullable(),
   /** The one press the finding offers; null when it only asks the owner to look. */
   suggestion: AccountantSuggestionAction.nullable(),

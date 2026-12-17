@@ -9,10 +9,13 @@ import {
   accountantCorporateTaxFindings,
   accountantDividend,
   accountantDividendFindings,
+  accountantDividendTaxPeriod,
   accountantMarked,
   accountantMinutesAdopt,
   accountantVatBoxes,
   accountantVatFindings,
+  dividendTaxDueDay,
+  dividendTaxPaymentsByMonth,
 } from './accountant-findings';
 
 const eur = (amount: number): AccountantFactValue => ({ type: 'amount', amount, currency: 'EUR' });
@@ -449,6 +452,236 @@ describe('annual accounts, corporate and dividend tax', () => {
       accountantDividendFindings('fad_a', g, { answer: same, canAnswer: true, currency: 'EUR' }),
     ).toEqual([]);
   });
+
+  it('computes the dividend tax due day one month after made-available, clamping month ends', () => {
+    expect(dividendTaxDueDay('2026-05-15')).toBe('2026-06-15');
+    expect(dividendTaxDueDay('2026-12-15')).toBe('2027-01-15');
+    expect(dividendTaxDueDay('2026-01-31')).toBe('2026-02-28');
+    expect(dividendTaxDueDay('2024-01-31')).toBe('2024-02-29');
+    expect(dividendTaxDueDay('2026-03-31')).toBe('2026-04-30');
+  });
+
+  it('sums outgoing dividend tax bank payments per month and ignores unrelated or foreign lines', () => {
+    const byMonth = dividendTaxPaymentsByMonth(
+      [
+        {
+          id: 'fbn_1',
+          bookingDate: '2026-05-20',
+          amount: -200_000,
+          currency: 'EUR',
+          counterpartyIban: 'NL04 RABO 0200 1818 90',
+          description: 'Aangifte 123456782DIB26051001',
+        },
+        {
+          id: 'fbn_2',
+          bookingDate: '2026-06-10',
+          amount: -400_000,
+          currency: 'EUR',
+          counterpartyIban: 'nl26ingb0000441290',
+          description: 'Dividendbelasting',
+          endToEndId: '123456782DIB20260502',
+        },
+        // Incoming (positive) line is ignored.
+        {
+          id: 'fbn_in',
+          bookingDate: '2026-06-12',
+          amount: 100_000,
+          currency: 'EUR',
+          counterpartyIban: 'NL04RABO0200181890',
+          description: '123456782DIB26051001',
+        },
+        // Wrong currency is ignored.
+        {
+          id: 'fbn_usd',
+          bookingDate: '2026-06-05',
+          amount: -50_000,
+          currency: 'USD',
+          counterpartyIban: 'NL04RABO0200181890',
+          description: '123456782DIB26051003',
+        },
+        // Wrong IBAN (not a dividend tax account) is ignored.
+        {
+          id: 'fbn_other_iban',
+          bookingDate: '2026-06-05',
+          amount: -50_000,
+          currency: 'EUR',
+          counterpartyIban: 'NL86INGB0002445588',
+          description: '123456782DIB26051004',
+        },
+        // No dividend return reference is ignored.
+        {
+          id: 'fbn_no_ref',
+          bookingDate: '2026-06-05',
+          amount: -50_000,
+          currency: 'EUR',
+          counterpartyIban: 'NL04RABO0200181890',
+          description: 'Dividendbelasting mei',
+        },
+      ],
+      'EUR',
+    );
+    expect(byMonth.get('2026-05')).toEqual({ paid: 600_000, lineIds: ['fbn_1', 'fbn_2'] });
+    expect(byMonth.size).toBe(1);
+  });
+
+  it('compares dividend tax against the bank: unpaid, paid equal, paid different, exempt, and other currency', () => {
+    const div = file(
+      'div',
+      { kind: 'dividend_tax_return' },
+      {
+        'div.dividend': eur(4_000_000),
+        'div.tax': eur(600_000),
+        'div.made_available_on': { type: 'date', date: '2026-05-15' },
+      },
+    );
+    const g = group([div], {
+      groupKey: 'dividend_tax:2026-05-15',
+      topic: 'dividend_tax',
+      period: { from: '2026-05-15', to: '2026-05-15' },
+      periodKey: null,
+      fiscalYear: 2026,
+    });
+    expect(accountantDividend(g, 'EUR')).toEqual({
+      amount: 4_000_000,
+      tax: 600_000,
+      day: '2026-05-15',
+    });
+    expect(accountantDividendTaxPeriod(g)).toEqual({
+      day: '2026-05-15',
+      month: '2026-05',
+      dueDay: '2026-06-15',
+    });
+    const answered = { dividend: true, date: '2026-05-15', amount: 4_000_000 };
+
+    // No payment on or before the due day: no finding yet.
+    expect(
+      accountantDividendFindings('fad_a', g, {
+        answer: answered,
+        canAnswer: true,
+        currency: 'EUR',
+        bank: { paid: 0, lineIds: [], covered: true, today: '2026-06-15' },
+      }),
+    ).toEqual([]);
+
+    // No payment after the due day without bank feed coverage: don't accuse.
+    expect(
+      accountantDividendFindings('fad_a', g, {
+        answer: answered,
+        canAnswer: true,
+        currency: 'EUR',
+        bank: { paid: 0, lineIds: [], covered: false, today: '2026-06-16' },
+      }),
+    ).toEqual([]);
+
+    // No payment after the due day with bank feed coverage: dividend_tax_unpaid.
+    const unpaid = accountantDividendFindings('fad_a', g, {
+      answer: answered,
+      canAnswer: true,
+      currency: 'EUR',
+      bank: { paid: 0, lineIds: [], covered: true, today: '2026-06-16' },
+    });
+    expect(unpaid).toHaveLength(1);
+    expect(unpaid[0]).toMatchObject({
+      key: 'dividend_tax_unpaid:2026-05-15',
+      kind: 'dividend_tax_unpaid',
+      ours: 0,
+      theirs: 600_000,
+      difference: -600_000,
+      rows: [{ key: 'div.tax', ours: 0, theirs: 600_000, difference: -600_000 }],
+      fileIds: ['div'],
+      suggestion: null,
+    });
+    expect(unpaid[0]?.bankLineIds).toBeUndefined();
+
+    // Paid exact amount in whole cents: no finding.
+    expect(
+      accountantDividendFindings('fad_a', g, {
+        answer: answered,
+        canAnswer: true,
+        currency: 'EUR',
+        bank: { paid: 600_000, lineIds: ['fbn_1'], covered: true, today: '2026-06-16' },
+      }),
+    ).toEqual([]);
+
+    // Paid a different amount (even 1 cent off, and even before due): dividend_tax_paid_differs with bankLineIds.
+    const differs = accountantDividendFindings('fad_a', g, {
+      answer: answered,
+      canAnswer: true,
+      currency: 'EUR',
+      bank: { paid: 599_999, lineIds: ['fbn_1', 'fbn_2'], covered: false, today: '2026-05-20' },
+    });
+    expect(differs).toHaveLength(1);
+    expect(differs[0]).toMatchObject({
+      key: 'dividend_tax_paid_differs:2026-05-15',
+      kind: 'dividend_tax_paid_differs',
+      ours: 599_999,
+      theirs: 600_000,
+      difference: -1,
+      rows: [{ key: 'div.tax', ours: 599_999, theirs: 600_000, difference: -1 }],
+      fileIds: ['div'],
+      bankLineIds: ['fbn_1', 'fbn_2'],
+      suggestion: null,
+    });
+    // Digest moves when the paid amount moves, so a dismissal reopens.
+    const differsMore = accountantDividendFindings('fad_a', g, {
+      answer: answered,
+      canAnswer: true,
+      currency: 'EUR',
+      bank: { paid: 610_000, lineIds: ['fbn_1', 'fbn_2'], covered: false, today: '2026-05-20' },
+    });
+    expect(differsMore[0]?.difference).toBe(10_000);
+    expect(differsMore[0]?.digest).not.toBe(differs[0]?.digest);
+
+    // Exempt dividend (tax = 0): no payment expected, no finding.
+    const exempt = file(
+      'ex',
+      { kind: 'dividend_tax_return' },
+      {
+        'div.dividend': eur(4_000_000),
+        'div.exempt': eur(4_000_000),
+        'div.tax': eur(0),
+        'div.made_available_on': { type: 'date', date: '2026-05-15' },
+      },
+    );
+    const exemptGroup = { ...g, files: [exempt], mainFileId: 'ex' };
+    expect(
+      accountantDividendFindings('fad_a', exemptGroup, {
+        answer: answered,
+        canAnswer: true,
+        currency: 'EUR',
+        bank: { paid: 0, lineIds: [], covered: true, today: '2026-06-16' },
+      }),
+    ).toEqual([]);
+
+    // Tax-only return (no div.dividend) still compares with the bank.
+    const taxOnly = file(
+      'to',
+      { kind: 'dividend_tax_return' },
+      {
+        'div.tax': eur(150_000),
+        'div.made_available_on': { type: 'date', date: '2026-05-15' },
+      },
+    );
+    const taxOnlyGroup = { ...g, files: [taxOnly], mainFileId: 'to' };
+    expect(
+      accountantDividendFindings('fad_a', taxOnlyGroup, {
+        answer: null,
+        canAnswer: true,
+        currency: 'EUR',
+        bank: { paid: 0, lineIds: [], covered: true, today: '2026-06-16' },
+      }).map((f) => f.kind),
+    ).toEqual(['dividend_tax_unpaid']);
+
+    // Multiple taxable returns in one month: bank paid matching combined monthTax produces no finding.
+    expect(
+      accountantDividendFindings('fad_a', g, {
+        answer: answered,
+        canAnswer: true,
+        currency: 'EUR',
+        bank: { paid: 900_000, lineIds: ['fbn_1'], covered: true, today: '2026-06-16', monthTax: 900_000 },
+      }),
+    ).toEqual([]);
+  });
 });
 
 describe('figures in another currency', () => {
@@ -499,11 +732,25 @@ describe('figures in another currency', () => {
     const corporate = { assessment: null, result: null, canAssess: true, currency: 'EUR' };
     expect(accountantCorporateTaxFindings('fad_a', tax, corporate)).toEqual([]);
 
-    const div = file('div', { kind: 'dividend_tax_return' }, { 'div.dividend': usd(1_000_000) });
+    const div = file(
+      'div',
+      { kind: 'dividend_tax_return' },
+      {
+        'div.dividend': usd(1_000_000),
+        'div.tax': usd(150_000),
+        'div.made_available_on': { type: 'date', date: '2026-05-15' },
+      },
+    );
     const dividend = group([div], { groupKey: 'dividend_tax:2026', topic: 'dividend_tax', fiscalYear: 2026 });
     expect(accountantDividend(dividend, 'EUR').amount).toBeNull();
+    expect(accountantDividend(dividend, 'EUR').tax).toBeNull();
     expect(
-      accountantDividendFindings('fad_a', dividend, { answer: null, canAnswer: true, currency: 'EUR' }),
+      accountantDividendFindings('fad_a', dividend, {
+        answer: null,
+        canAnswer: true,
+        currency: 'EUR',
+        bank: { paid: 0, lineIds: [], covered: true, today: '2026-06-16' },
+      }),
     ).toEqual([]);
   });
 
