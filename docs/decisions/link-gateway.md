@@ -34,3 +34,18 @@ Backup starts off. To switch, the box must also secure the phone's promise to de
 It takes the route down if that promise or the lease expires. The service runs through a short server
 restart and reconnects when the server comes back. An expired lease cannot authorize continuing to spend
 the owner's mobile data.
+
+## LGW-05 Owner-controlled USB debugging
+
+A person with the owner’s session can enable fixed recovery checks for one pairing. The box generates
+its own Android debugging key. The owner checks its fingerprint and approves it on the Pixel. A check
+reads the installed Gateway version, its recovery service and whether every modem is idle. A start
+opens Gateway through its normal launcher only after two complete idle checks. It never forces a stop,
+unlocks the phone, changes a permission or sends a message.
+
+A full Android debugging session is a separate choice each time. The owner opens a one-minute window
+for one computer through Look and fix. Android authenticates that computer with its own key. The box
+never lends it the dashboard key. There is no network debugging port on the box. An unprivileged worker
+claims only the debugging interface on a unique matching Pixel, leaving the network interface alone.
+The transport ends at disconnect, cancellation, lease expiry or ten minutes, whichever comes first.
+Mobile backup takes priority. The assistant, members and automations have no operation for either path.

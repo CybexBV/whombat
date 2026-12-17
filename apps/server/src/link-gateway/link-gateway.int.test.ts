@@ -311,6 +311,9 @@ describe('a Link Gateway Pixel on USB', () => {
       const repeated = await press('setting', { target: 'budget', value: 2048 });
       expect(repeated.message).toContain('maandlimiet');
       expect(repeated.message).toContain('2 GB');
+      fake.adb = checked;
+      fake.raw.adb = { status: 200, body: JSON.stringify({ adb: checked }) };
+      const usb = await press('adb_check');
       const history = await listChanges(t.services.db, viewer, {
         thing: thingId('connection', id),
         now: t.services.clock(),
@@ -318,6 +321,7 @@ describe('a Link Gateway Pixel on USB', () => {
       const title = history.changes.find((change) => change.id === done.changeId)?.title;
       expect(title).toContain('opladen tot 85');
       const titleOf = (id: string | undefined) => history.changes.find((change) => change.id === id)?.title;
+      expect(titleOf(usb.changeId)).toContain('USB-controle');
       expect(titleOf(enabled.changeId)).toMatch(/back-upinternet.*aan/i);
       expect(titleOf(limit.changeId)).toMatch(/maandlimiet.*geen limiet.*2 GB/i);
       if (!done.changeId) throw new Error('missing change');

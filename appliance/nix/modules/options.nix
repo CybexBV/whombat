@@ -170,6 +170,11 @@ in
               storage; its group is the socket's (the runner and the server are members)
             '';
           };
+          whombat-adb = mkOption {
+            type = types.int;
+            default = 975;
+            description = "gid for the socket-activated Pixel USB debugging worker";
+          };
           whombat-peek = mkOption {
             type = types.int;
             default = 973;

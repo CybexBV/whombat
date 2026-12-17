@@ -205,7 +205,7 @@ export function adbPanels(s: LinkGatewayStatus, who: ButtonCtx): ThingPagePanel[
             tone: 'danger',
             confirm: {
               title: 'Allow full ADB access?',
-              body: 'Your computer can read and change data on the Pixel. Connect through Look and fix within 60 seconds and approve its key on the Pixel. Access ends after 10 minutes or when you close it.',
+              body: 'Your computer can read and change data on the Pixel. Connect through Look and fix within 60 seconds and approve its key on the Pixel. Access lasts up to 10 minutes. You can close it sooner.',
               button: label,
             },
           }

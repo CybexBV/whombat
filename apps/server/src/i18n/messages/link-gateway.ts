@@ -869,8 +869,8 @@ export const LINK_GATEWAY = splitPairs({
   'phrase.linkGateway.adb.remaining': ['{n} s left', 'Nog {n} s'],
   'phrase.linkGateway.adb.confirm': ['Allow full ADB access?', 'Volledige ADB-toegang toestaan?'],
   'phrase.linkGateway.adb.warning': [
-    'Your computer can read and change data on the Pixel. Connect through Look and fix within 60 seconds and approve its key on the Pixel. Access ends after 10 minutes or when you close it.',
-    'Je computer kan gegevens op de Pixel lezen en wijzigen. Maak binnen 60 seconden verbinding via Kijken en oplossen en keur de sleutel goed op de Pixel. De toegang stopt na 10 minuten of als je die sluit.',
+    'Your computer can read and change data on the Pixel. Connect through Look and fix within 60 seconds and approve its key on the Pixel. Access lasts up to 10 minutes. You can close it sooner.',
+    'Je computer kan gegevens op de Pixel lezen en wijzigen. Maak binnen 60 seconden verbinding via Kijken en oplossen en keur de sleutel goed op de Pixel. Je hebt maximaal 10 minuten toegang. Je kunt de sessie eerder sluiten.',
   ],
   'phrase.linkGateway.adb.on': ['ADB checks are on', 'ADB-controles staan aan'],
   'phrase.linkGateway.adb.off': ['ADB checks are off', 'ADB-controles staan uit'],

@@ -56,6 +56,8 @@ func accepted(t *testing.T, v vector) bool {
 			r = &Status{}
 		case "action":
 			r = &actionReply{}
+		case "adb":
+			r = &adbReply{}
 		case "settings":
 			r = &settingsReply{}
 		default:

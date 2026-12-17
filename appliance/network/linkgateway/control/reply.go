@@ -82,7 +82,7 @@ func (f Failover) valid() bool {
 
 func (s Status) valid() bool {
 	speed := s.USB.SpeedMbps
-	return s.V == peer.ProtocolVersion && s.Lease.valid() && s.Phone.valid() && s.Failover.valid() &&
+	return (s.ADB == nil || s.Lease.State == "active" && s.ADB.valid()) && s.V == peer.ProtocolVersion && s.Lease.valid() && s.Phone.valid() && s.Failover.valid() &&
 		slices.Contains([]string{"ready", "waiting", "absent"}, s.USB.State) &&
 		(speed == nil || *speed >= 1 && *speed <= 1_000_000)
 }
@@ -129,7 +129,7 @@ func (f failure) status() int {
 }
 
 func operationFailure(path string, err error) failure {
-	if (path == renew || path == settings || path == action) && errors.Is(err, ErrNoLease) {
+	if (path == renew || path == settings || path == action || path == adb) && errors.Is(err, ErrNoLease) {
 		return failure{Code: "no_lease"}
 	}
 	if path == action {

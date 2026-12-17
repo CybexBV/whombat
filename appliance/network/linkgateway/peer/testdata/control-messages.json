@@ -56,6 +56,14 @@
     },
     {
       "kind": "request",
+      "op": "adb",
+      "message": {
+        "action": "check",
+        "secret": "3f9a0c47b2e81d65a4c39e07d1f2b856"
+      }
+    },
+    {
+      "kind": "request",
       "op": "action",
       "message": {
         "action": {
@@ -340,6 +348,21 @@
           "state": "ready"
         },
         "v": 1
+      }
+    },
+    {
+      "kind": "reply",
+      "op": "adb",
+      "message": {
+        "adb": {
+          "enabled": true,
+          "idle": true,
+          "remaining_s": 0,
+          "running": true,
+          "session": "closed",
+          "state": "ready",
+          "version": "0.20.1"
+        }
       }
     },
     {
@@ -748,6 +771,25 @@
       "op": "action",
       "why": "no action",
       "message": {
+        "secret": "3f9a0c47b2e81d65a4c39e07d1f2b856"
+      }
+    },
+    {
+      "kind": "request",
+      "op": "adb",
+      "why": "no commands",
+      "message": {
+        "action": "shell",
+        "secret": "3f9a0c47b2e81d65a4c39e07d1f2b856"
+      }
+    },
+    {
+      "kind": "request",
+      "op": "adb",
+      "why": "no arguments",
+      "message": {
+        "action": "start",
+        "command": "anything",
         "secret": "3f9a0c47b2e81d65a4c39e07d1f2b856"
       }
     },

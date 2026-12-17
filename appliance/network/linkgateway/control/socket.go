@@ -140,3 +140,20 @@ func (s *Server) Serve(ctx context.Context, ops Operations) error {
 	}
 	return err
 }
+
+// ListenDebug binds only while the owner is waiting for one computer.
+// Only a local root process, e.g. a Look and fix session, can attach.
+func ListenDebug(path string) (net.Listener, error) {
+	if os.Geteuid() != 0 {
+		return nil, errors.New("debugging requires root")
+	}
+	server, err := listen(path, 0)
+	if err != nil {
+		return nil, err
+	}
+	if err = os.Chmod(path, 0600); err != nil {
+		server.Close()
+		return nil, err
+	}
+	return authorizedListener{server}, nil
+}

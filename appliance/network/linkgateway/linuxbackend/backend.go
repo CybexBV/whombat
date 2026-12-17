@@ -305,6 +305,7 @@ func (b *Backend) DiscoverUSB(ctx context.Context) (daemon.USBLink, error) {
 		},
 		SpeedMbps: speed,
 		Identity:  companionIdentity(comp),
+		DevicePin: daemon.DevicePin(comp.Serial),
 	}, nil
 }
 

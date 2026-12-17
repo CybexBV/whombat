@@ -66,3 +66,39 @@ access to the box and the phone throughout the test. A remote session may drop w
 Record observations separately for USB connectivity, upstream selection, route changes, power and Link
 readiness. Mark any untested case as unverified. Keep addresses, identifiers and communication details
 out of the report.
+
+## Recover Gateway over USB
+
+Normal operation needs no Android debugging. The optional recovery paths require a Pixel 9 Pro XL
+with USB debugging on and a paired Link Gateway connection. Check that the cable still carries data.
+Leave wireless debugging off. The phone must expose its USB debugging interface alongside tethering.
+
+For fixed checks, enable USB debugging in the connection while Gateway is answering. Select the check
+on the dashboard and compare its fingerprint with the one Android asks you to allow. Approve only a
+match. To keep access after disconnecting, choose Android’s option to remember this computer. If the
+prompt expires, run the check again. The key stays in the root-only file
+`/persist/link-gateway/adb.json`. Turning the checks off deletes the key. To revoke old Android
+approvals on the phone as well, use Developer options. Android’s bulk revoke affects other computers.
+
+With **Start by itself** enabled in Gateway, the dashboard can open a stopped Gateway even when its
+phone service is down. Check its version and whether the service is running. A busy or unknown line
+blocks a launch. Afterward verify that Link reports calls and texts ready and the trunk registered.
+A running service by itself proves none of those. Do not retry an uncertain start without checking.
+
+### One computer session
+
+Use only a trusted Linux computer with Android platform-tools, Python 3 and the Whombat support client
+authorized for **Look and fix** on this box. Full ADB has Android shell privileges. It can access private
+data, install software and interrupt calls. Confirm the line is idle and the box is off mobile backup.
+Open the computer session on the Link Gateway dashboard, then within one minute run from the checkout
+
+```sh
+appliance/scripts/whombat-adb <target> -- shell
+```
+
+Replace `<target>` with the support target. The computer needs its own Android approval. If one is
+already saved, the Pixel can stay locked. The command starts a private adb server on the computer
+and accepts one local connection. The box exposes no TCP port. Use `exit` to finish or close the
+session from the dashboard. One command consumes the opening. The connection ends within ten minutes
+and can end earlier if the lease expires or the phone or network changes. Applications installed or
+changes made during the session remain. Never paste an Android key or unlock code into a conversation.
