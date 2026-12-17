@@ -26,6 +26,7 @@ import { HOME_ASSISTANCE_WORDS } from './homeAssistance';
 import { HOME_BOX_WORDS } from './homeBox';
 import { HOME_BOX_APP_WORDS } from './homeBoxApp';
 import { HOME_RULES_WORDS } from './homeBoxRules';
+import { HOME_CAMERAS_WORDS } from './homeCameras';
 import { HOME_CHANNELS_WORDS } from './homeChannels';
 import { HOME_DASHBOARDS_WORDS } from './homeDashboards';
 import { HOME_DEVICE_SETUP_WORDS } from './homeDeviceSetup';
@@ -125,6 +126,7 @@ const AREAS = [
   HOME_PUSH_WORDS,
   HOME_ENTITIES_WORDS,
   HOME_APP_SENSORS_WORDS,
+  HOME_CAMERAS_WORDS,
   HOME_OPERATION_WORDS,
   HOME_QUESTION_WORDS,
   HOME_RECOVERY_WORDS,

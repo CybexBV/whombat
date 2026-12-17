@@ -197,6 +197,7 @@ export * from './appSensorsReact';
 export * from './assistanceReact';
 export * from './backupRecoveryReact';
 export * from './bringInFolderReact';
+export * from './camerasReact';
 export * from './channelSetupReact';
 export * from './dashboardsReact';
 export * from './deviceSetupReact';

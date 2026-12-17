@@ -1,7 +1,8 @@
 /**
  * A Home box's own settings on the phone (docs/decisions/home.md): how the phone reaches it now, from Home API 2.13 the
  * person's own privacy and, for whoever Home lets set it up, Set up this home and this phone's widgets, from 2.27 their
- * own phone battery sharing (`AppSensorsPart.tsx`), and the owner's
+ * own phone battery sharing (`AppSensorsPart.tsx`), from 2.31 the owner's camera access (`CameraAccessPart.tsx`), and the
+ * owner's
  * Control handover where the app has a rehearsal (`HouseholdSettings.tsx`), for its owner the
  * Control switch that pauses all control at once and the switch for its own Link, its updates (the owner chooses
  * Production or Beta; an admin reads which), for owners and admins the Home Assistant the home moves from and where
@@ -40,6 +41,7 @@ import { Users } from '../ui/icons';
 import { Touchable } from '../ui/Touchable';
 import { HomeAppSensorsPart, homeAppSensorsPartShown } from './AppSensorsPart';
 import { BackupsPart } from './BackupsPart';
+import { HomeCameraAccessPart } from './CameraAccessPart';
 import { HomeConnectionLine } from './ConnectionLine';
 import { useHomeDevice } from './device';
 import { type HomeBoxHere, useHomeBoxScope } from './here';
@@ -82,6 +84,8 @@ export function HomeBoxSettingsPage({ back }: { back?: string }) {
       {homeAppSensorsPartShown(here) ? <HomeAppSensorsPart key={here.box} here={here} /> : null}
       {/* From 2.30 the person's own yes or no to the presence inputs bound to them. */}
       {homePresenceInputsPartShown(here) ? <HomePresenceInputsPart key={here.box} here={here} /> : null}
+      {/* From 2.31, for the owner: who may see pictures of which camera, and for how long. */}
+      <HomeCameraAccessPart key={`cameras-${here.box}`} here={here} />
       {here.powers.decide && here.state.phase === 'open' ? (
         <Card>
           <ControlPart

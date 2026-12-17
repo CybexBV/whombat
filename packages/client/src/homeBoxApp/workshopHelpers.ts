@@ -37,6 +37,7 @@ import {
 import type { HomeEditorChoices } from '../homeBox/ruleForm';
 import { homeClock, homeDayKey } from '../homeBox/when';
 import { clientTree } from '../i18n/catalog';
+import { homeCamerasWords } from './cameras';
 import { fillWords } from './words';
 import { HOME_WORKSHOP_HELPERS_WORDS } from './workshopHelpersWords';
 
@@ -901,11 +902,27 @@ export function sourcePermissionsChanged(draft: SourcePermissionsDraft, row: Eve
   return !same(draft.rules, now.rules) || !same(draft.fields, now.fields);
 }
 
-/** A declared payload field in words: its range, on or off, or its words. */
+/**
+ * A choice's options as the page says them: a camera row's event kinds and areas in the page's words; anything else (a
+ * zone's key, another source's states) as Home names it.
+ */
+function choiceOptions(
+  field: Extract<PayloadField, { type: 'choice' }>,
+  kind: EventSourceRow['kind'] | undefined,
+  locale?: string | null,
+): readonly string[] {
+  if (kind !== 'camera' || (field.field !== 'kind' && field.field !== 'area')) return field.options;
+  const cw = homeCamerasWords(locale);
+  const said: Readonly<Record<string, string>> = field.field === 'kind' ? cw.kinds : cw.areas;
+  return field.options.map((o) => (Object.hasOwn(said, o) ? (said[o] as string) : o));
+}
+
+/** A declared payload field in words: its range, on or off, or its words (a camera row's in the page's words). */
 export function payloadFieldText(
   field: PayloadField,
   w: HomeWorkshopHelpersWords,
   locale?: string | null,
+  kind?: EventSourceRow['kind'],
 ): string {
   const num = (n: number) =>
     new Intl.NumberFormat(formatLocaleOf(locale), { maximumFractionDigits: 4 }).format(n);
@@ -915,7 +932,7 @@ export function payloadFieldText(
     case 'switch':
       return w.sources.fieldSwitch;
     case 'choice':
-      return fillWords(w.sources.fieldChoice, { options: field.options.join(', ') });
+      return fillWords(w.sources.fieldChoice, { options: choiceOptions(field, kind, locale).join(', ') });
   }
 }
 

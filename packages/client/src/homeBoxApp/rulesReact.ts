@@ -7,6 +7,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   type EventSourceRow,
+  eventSourceShownAt,
   type HelperRow,
   type HomeCallInput,
   type HomeCallOutput,
@@ -526,7 +527,11 @@ export function useHomeRuleWorkshopValues(
     queryKey: homeAppQueryKey('rules.workshop', { editor: 'sources', scope }),
     queryFn: async () => {
       if (!api) throw unreachable();
-      return homeRuleWorkshopValues([], await readWorkshopPages(api, 'sources', SOURCE_PAGES)).sources;
+      // A camera row only at the minor that knows it (2.31), as the workshop's own card shows it.
+      const rows = (await readWorkshopPages(api, 'sources', SOURCE_PAGES)).filter((s) =>
+        eventSourceShownAt(s.kind, at.minor ?? 0),
+      );
+      return homeRuleWorkshopValues([], rows).sources;
     },
     enabled: read,
     retry: retryReadOnce,

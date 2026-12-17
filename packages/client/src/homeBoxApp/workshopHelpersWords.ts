@@ -293,7 +293,7 @@ export const HOME_WORKSHOP_HELPERS_WORDS = treeCatalogs(
     sources: {
       title: 'Events from outside',
       intro:
-        'Webhooks, MQTT messages and calendars set up on the Home box. Each is heard only by the automations chosen here.',
+        'Webhooks, MQTT messages, calendars and cameras set up on the Home box. Each is heard only by the automations chosen here.',
       empty: 'No events from outside are set up on this Home box.',
       loading: 'Reading events…',
       kinds: { webhook: 'Webhook', mqtt: 'MQTT', calendar: 'Calendar', camera: 'Camera' },
@@ -611,7 +611,7 @@ export const HOME_WORKSHOP_HELPERS_WORDS = treeCatalogs(
     sources: {
       title: 'Gebeurtenissen van buiten',
       intro:
-        'Webhooks, MQTT-berichten en agenda’s die op de Home-box zijn ingesteld. Alleen de automatiseringen die je hier kiest, horen ze.',
+        'Webhooks, MQTT-berichten, agenda’s en camera’s die op de Home-box zijn ingesteld. Alleen de automatiseringen die je hier kiest, horen ze.',
       empty: 'Op deze Home-box zijn geen gebeurtenissen van buiten ingesteld.',
       loading: 'Gebeurtenissen lezen…',
       kinds: { webhook: 'Webhook', mqtt: 'MQTT', calendar: 'Agenda', camera: 'Camera' },

@@ -13,6 +13,7 @@ import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-quer
 import {
   EVENT_SOURCE_RULES_MAX,
   type EventSourceRow,
+  eventSourceShownAt,
   type HomeRole,
   type ImportedHelperRow,
   type RulesHelperSetTo,
@@ -108,13 +109,17 @@ async function readHelpers(app: HomeAppApi, kinds: HelperDraftKinds): Promise<Ho
   return rows;
 }
 
-async function readSources(app: HomeAppApi): Promise<EventSourceRow[]> {
+/**
+ * Every page of the workshop's event sources. A camera row counts only at the minor that knows it (2.31): an app that
+ * doesn't know the agreed minor never shows one, so it can't change who hears a camera.
+ */
+async function readSources(app: HomeAppApi, minor: number): Promise<EventSourceRow[]> {
   const rows: EventSourceRow[] = [];
   let after: string | undefined;
   for (let page = 0; page < SOURCE_PAGES; page++) {
     const out = await app.call('rules.workshop', { action: 'sources', ...(after ? { after } : {}) });
     if (out.status !== 'sources') throw new WorkshopAnswer(out.status);
-    rows.push(...out.sources);
+    rows.push(...out.sources.filter((s) => eventSourceShownAt(s.kind, minor)));
     if (!out.next) break;
     after = out.next;
   }
@@ -186,7 +191,7 @@ export function useHomeWorkshopHelpers(app: HomeAppApi | null, options: HomeWork
   });
   const sourcesQ = useQuery({
     queryKey: HOME_WORKSHOP_SOURCES_KEY,
-    queryFn: () => readSources(app as HomeAppApi),
+    queryFn: () => readSources(app as HomeAppApi, options.minor ?? 0),
     enabled,
     retry: retryReadOnce,
   });
@@ -630,7 +635,7 @@ export function useHomeWorkshopHelpers(app: HomeAppApi | null, options: HomeWork
         fields: row.fields.map((f) => ({
           field: f.field.field,
           name: f.field.name,
-          about: payloadFieldText(f.field, words, locale),
+          about: payloadFieldText(f.field, words, locale, row.kind),
           exposed: f.exposed,
         })),
         busy: busy === `perm:${row.source}`,

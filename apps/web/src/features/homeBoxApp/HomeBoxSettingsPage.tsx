@@ -55,6 +55,7 @@ import hb from '../homeBox/HomeBox.module.css';
 import { BackupsRow, ControlRow, SourcesRow } from '../homeBox/HomeBoxSetup';
 import { PlaceSettingsRow } from '../homeBox/HomeManage';
 import { LearningRow, TeachingStage } from '../homeBox/HomeTeaching';
+import { HouseholdCameraAccessHere } from '../homeBox/HouseholdCameraAccess';
 import { HouseholdSettings } from '../homeBox/HouseholdSettings';
 import { RemoteHelpPanel } from '../settings/RemoteHelpSection';
 import { type HomeBoxHere, useHomeBoxEntries, useHomeBoxHere, useHomeFrameSwitch } from './context';
@@ -113,6 +114,8 @@ function Settings({ here }: { here: HomeBoxHere }) {
         {household && homeAppSensorsShown(here) ? <HomeAppSensorsCard here={here} /> : null}
         {/* The person's own yes or no to the presence inputs bound to them, from 2.30. */}
         {household && homePresenceInputsShown(here) ? <HomePresenceInputsCard here={here} /> : null}
+        {/* The owner's camera access, from 2.31: who may see pictures of which camera, and for how long. */}
+        {household ? <HouseholdCameraAccessHere /> : null}
         <section className={hb.card} aria-labelledby={titleId} data-home-box-about="">
           <div className={hb.head}>
             <span className={hb.tile} aria-hidden="true">

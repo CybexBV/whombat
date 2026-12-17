@@ -1,7 +1,7 @@
 /**
  * Home on a Home box at Home API 2.13 (docs/design-handoff/home-everywhere/, `?view=home`): what needs the person first,
- * with the one next step that helps, or that nothing does; then around the house, what Home does next (never a preview
- * or a proposal) and the last reply. Everything is Home's own (`householdHomeView`); a read the Home box doesn't answer
+ * with the one next step that helps, or that nothing does; then around the house with its cameras from 2.31, what Home
+ * does next (never a preview or a proposal) and the last reply. Everything is Home's own (`householdHomeView`); a read the Home box doesn't answer
  * keeps the existing Rooms page in its place.
  */
 import { Link } from '@tanstack/react-router';
@@ -14,6 +14,7 @@ import { Icon } from '../../components/Icon';
 import { useHomeBase } from '../homeBoxApp/context';
 import { EverydaySetupCard } from './EverydaySetup';
 import s from './Household.module.css';
+import { HouseholdCamerasHere } from './HouseholdCameras';
 import { HouseholdDriveway } from './HouseholdDriveway';
 import {
   Announcer,
@@ -67,7 +68,10 @@ export function HouseholdHome({ o, fallback }: { o: HomeViewOptions; fallback: R
       {view ? <Banner read={read} w={w} onRetry={retry} /> : null}
       <EverydaySetupCard o={o} />
       {!view || empty ? (
-        <StateNotice read={read} w={w} empty={empty ? w.empty.home : null} onRetry={retry} />
+        <>
+          <StateNotice read={read} w={w} empty={empty ? w.empty.home : null} onRetry={retry} />
+          <HouseholdCamerasHere o={o} />
+        </>
       ) : (
         <>
           <section className={s.hero} data-household-hero={first ? first.id : 'calm'}>
@@ -119,6 +123,7 @@ export function HouseholdHome({ o, fallback }: { o: HomeViewOptions; fallback: R
                   <p className={s.quiet}>{w.empty.rooms}</p>
                 )}
               </Card>
+              <HouseholdCamerasHere o={o} />
             </div>
             <div className={s.column}>
               <Card

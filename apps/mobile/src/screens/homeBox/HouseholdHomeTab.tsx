@@ -1,8 +1,8 @@
 /**
  * Home → Home on the phone, for a Home box at Home API 2.13 (docs/design-handoff/home-everywhere/, `?view=home` at
  * 390 px): what needs the person first, with the button that helps next (a goal out of reach opens Energy, a light that
- * isn't replying its room), or that nothing does; then Around the house, Up next (Home's own next changes and pause
- * ends, never a preview) and the last reply. Everything comes from the shared view (`householdHomeView`); nothing here
+ * isn't replying its room), or that nothing does; then Around the house with its cameras from 2.31, Up next (Home's own
+ * next changes and pause ends, never a preview) and the last reply. Everything comes from the shared view (`householdHomeView`); nothing here
  * changes anything at home.
  */
 import {
@@ -15,6 +15,7 @@ import { View } from 'react-native';
 import { Text } from '../../theme/Text';
 import { useTheme } from '../../theme/theme';
 import { CircleAlert, CircleCheck } from '../../ui/icons';
+import { HouseholdCamerasHere } from './HouseholdCameras';
 import { type HouseholdBase, useHousehold } from './householdHere';
 import {
   HouseholdActions,
@@ -56,6 +57,7 @@ export function HouseholdHomeTab({ base }: { base: HouseholdBase }) {
             )}
             <HouseholdMore label={w.nav.rooms} onPress={() => base.go({ kind: 'place', place: 'rooms' })} />
           </HouseholdCard>
+          <HouseholdCamerasHere o={base.o} />
           <HouseholdCard title={w.home.upNext}>
             {view.upNext.length ? (
               <HouseholdRows rows={view.upNext} onOpen={base.go} />
@@ -75,7 +77,10 @@ export function HouseholdHomeTab({ base }: { base: HouseholdBase }) {
             )}
           </HouseholdCard>
         </>
-      ) : null}
+      ) : (
+        // Cameras need no rooms or plans: a home with only a doorbell still shows it.
+        <HouseholdCamerasHere o={base.o} />
+      )}
     </View>
   );
 }

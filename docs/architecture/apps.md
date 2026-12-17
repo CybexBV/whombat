@@ -658,6 +658,19 @@ keep: while this phone's own sharing holds, the app is in front and the session 
 hour, sending only what the sharing grants. In the background, offline or without a sharing nothing is measured. Live
 `changed` with `you` or `people` reads the sharings again.
 
+From 2.31 Home has **Cameras** under Around the house, and the owner's Settings **Camera access** (`cameras`,
+`cameras.snapshot`, `cameras.access`; web `HouseholdCameras.tsx` and `HouseholdCameraAccess.tsx`, phone
+`screens/homeBox/HouseholdCameras.tsx` and `homeBoxApp/CameraAccessPart.tsx`, words in `i18n/messages/homeCameras.ts`,
+views `homeBoxApp/cameras.ts`, reads and changes `camerasReact.ts`). The list is read while the session is open, every
+20 seconds and never saved between sessions; each row says what goes on now and the last event. Snapshot shows only on
+a camera the person's own grant opens, on the home network or the box's own Link. Its pieces are asked one at a time
+and the picture shows only when they came in order with the size and SHA-256 Home named and it starts as a JPEG; it
+lives in the hook's memory alone (a revoked blob address on the web, an uncached inline one on the phone) and goes on
+Close, after two minutes, when the grant goes, the session changes or another Home box opens. Live view is never
+opened: neither app has a player that shows it inside, so the row says so. Camera access is the owner's: grants listed
+by person with Revoke, and Give access with nothing chosen for them (person, camera, what they may see, 1 to 90 days),
+sent once at the revision seen; a refusal or a lost answer reads the list again and nothing is sent again by itself.
+
 Once the move starts, Settings offers **Restart onboarding from scratch**. The shared `useHomeMoveRestart`
 hook resets the saved step during setup. In Shadow, during takeover or after completion it replays the
 wizard locally and returns to the current control state. When Home controls part of the home, Bring in

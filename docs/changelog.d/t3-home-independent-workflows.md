@@ -15,3 +15,5 @@
   in a branch or a linked scene. Bring in shows which actions still need attention.
 - Automations can send alerts with answers and wait for quiet hours to end. In Settings, choose quiet hours
   and decide which presence inputs can report when you’re home.
+- On Home, see doorbell events and take a snapshot with permission. Owners can grant or revoke access
+  to each camera in Settings.
