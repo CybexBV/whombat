@@ -85,9 +85,20 @@ export function accountantIsFiling(file: { kind: AccountantDocKind; role: Accoun
   return file.role === 'main' && FILINGS.has(file.kind);
 }
 
-/** The filing a group is about, by topic, best first: the group's main file is the current version of the first found. */
+/**
+ * Whether a file is a print of a filing (a PDF or page the rules read as a copy of a return or of accounts). It stands
+ * in for the filing where the filing is known only from its prints, or where the owner made it the current version.
+ */
+export function accountantIsPrint(file: { kind: AccountantDocKind; role: AccountantFileRole }): boolean {
+  return file.role === 'copy' && FILINGS.has(file.kind);
+}
+
+/**
+ * The filing a group is about, by topic, best first: the group's main file is the current version of the first found.
+ * A VAT correction without its return is a filing all the same.
+ */
 const PRIMARY: Readonly<Record<AccountantTopic, readonly AccountantDocKind[]>> = {
-  vat: ['vat_return'],
+  vat: ['vat_return', 'vat_correction'],
   icp: ['icp_return'],
   corporate_tax: ['corporate_tax_return'],
   dividend_tax: ['dividend_tax_return'],
@@ -445,8 +456,10 @@ export interface AccountantVersionOutcome {
 
 /**
  * The versions in a group: per kind of filing, the current one and the others it replaces (`superseded`), or that are
- * the same filing by their reference (`same_filing`), kept beside it. Files that aren't a filing (copies, approvals,
- * receipts) are left as they are. The group's main file is the current version of its topic's filing.
+ * the same filing by their reference (`same_filing`), kept beside it. A filing known only from its prints has them as
+ * its versions; beside a version of its own a print stays a copy, unless the owner made it current. Files that aren't
+ * a filing (approvals, receipts) are left as they are. The group's main file is the current version of its topic's
+ * filing.
  */
 export function accountantVersions<
   T extends AccountantVersionFacts & { role: AccountantFileRole; topic?: AccountantTopic },
@@ -455,15 +468,23 @@ export function accountantVersions<
   files: readonly T[],
 ): { mainFileId: string | null; outcomes: Map<string, AccountantVersionOutcome> } {
   const outcomes = new Map<string, AccountantVersionOutcome>();
-  const byKind = new Map<AccountantDocKind, T[]>();
+  const byKind = new Map<AccountantDocKind, { own: T[]; prints: T[] }>();
   for (const f of files) {
     outcomes.set(f.id, { supersededBy: null, problem: null });
-    if (!accountantIsFiling(f)) continue;
-    byKind.set(f.kind, [...(byKind.get(f.kind) ?? []), f]);
+    const own = accountantIsFiling(f);
+    if (!own && !accountantIsPrint(f)) continue;
+    let list = byKind.get(f.kind);
+    if (!list) {
+      list = { own: [], prints: [] };
+      byKind.set(f.kind, list);
+    }
+    (own ? list.own : list.prints).push(f);
   }
   const current = new Map<AccountantDocKind, string>();
-  for (const [kind, list] of byKind) {
-    const [newest, ...older] = accountantNewestFirst(list);
+  for (const [kind, { own, prints }] of byKind) {
+    // A PDF of a return the rules read is no newer version of the filed return beside it; without one it is the return.
+    const versions = own.length > 0 ? [...own, ...prints.filter((f) => f.madeCurrentAt)] : prints;
+    const [newest, ...older] = accountantNewestFirst(versions);
     if (!newest) continue;
     current.set(kind, newest.id);
     for (const f of older)

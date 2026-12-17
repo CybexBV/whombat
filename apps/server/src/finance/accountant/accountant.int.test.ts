@@ -47,8 +47,14 @@ import { financeUploadTarget } from '../uploads';
 import { accountantBatchRound, batchDir } from './batches';
 import { financeAccountantFileAct } from './commands';
 import { accountantFindingsForAdmins, accountantFindingsOf } from './findings';
-import { useAccountantReaders } from './readers';
-import { fakeFile, fakeReaders, fakeZip, sha256 } from './test-helpers/fake-readers';
+import {
+  buildDigipoortAanleverResponse,
+  buildDigipoortStatussenResponse,
+  SYNTHETIC_ENTITIES,
+} from './fixtures';
+import { readAccountantFile } from './formats/index';
+import { type AccountantReaders, useAccountantReaders } from './readers';
+import { fakeFile, fakeRead, fakeReaders, fakeZip, sha256 } from './test-helpers/fake-readers';
 
 const t = useTestServer({ seed: true, app: true });
 const BASE = '/api/v1/burrows/burrow-hq/finance';
@@ -1153,4 +1159,92 @@ describe('the accountant’s documents', () => {
       .where(and(eq(financeTaxAssessments.adminId, filing), eq(financeTaxAssessments.kind, 'vpb')));
     expect(bill).toMatchObject({ periodFrom: '2025-01-01', amount: 1_234_500 });
   });
+
+  /** A business of its own for one test, so what other tests keep doesn't count. */
+  const business = async (name: string, vatId: string, registrationId: string) => {
+    const made = await call('POST', '/administrations', {
+      ...BUSINESS,
+      name,
+      legalName: `Voorbeeld ${name} B.V.`,
+      formKind: 'bv',
+      registrationId,
+      vatId,
+    });
+    expect(made.statusCode, made.body).toBe(201);
+    return made.json().administration as { id: string; version: number };
+  };
+
+  /** Runs `work` with other readers in place, then puts the made-up ones back. */
+  const withReaders = async (readers: Partial<AccountantReaders>, work: () => Promise<void>) => {
+    useAccountantReaders({ ...fakeReaders, ...readers });
+    try {
+      await work();
+    } finally {
+      useAccountantReaders(fakeReaders);
+    }
+  };
+
+  it('takes a return known only from its prints as the filing, and lets the owner make an older print current', async () => {
+    const vat = 'NL000077722B01';
+    const biz = (await business('Prints', vat, '00077722')).id;
+    const print = (stampedAt: string, toPay: number) =>
+      fakeFile(
+        {
+          kind: 'vat_return',
+          topic: 'vat',
+          role: 'copy',
+          readSource: 'text',
+          period: Q3,
+          stampedAt,
+          identifiers: ids({ vat }),
+          facts: [
+            {
+              key: 'vat.5g.vat',
+              value: { type: 'amount', amount: toPay, currency: 'EUR' },
+              evidence: { source: 'ai', page: 1, quote: 'Te betalen' },
+            },
+          ],
+        },
+        stampedAt,
+      );
+    const older = await fileOf(await upload('aangifte-q3.pdf', print('2025-10-10T10:00:00Z', 210_000), biz));
+    const newer = await fileOf(
+      await upload('aangifte-q3-b.pdf', print('2025-10-12T10:00:00Z', 220_000), biz),
+    );
+    await upload(
+      'ontvangst-q3.pdf',
+      fakeFile(
+        {
+          kind: 'submission_receipt',
+          topic: 'vat',
+          role: 'evidence',
+          readSource: 'text',
+          period: Q3,
+          identifiers: ids({ vat }),
+          submission: {
+            status: 'accepted',
+            code: null,
+            at: '2025-10-20',
+            reference: null,
+            answers: null,
+            about: null,
+          },
+        },
+        'prints-receipt',
+      ),
+      biz,
+    );
+    const [group] = (await list(biz)).groups;
+    expect(group?.mainFileId).toBe(newer.id);
+    const findings = (await list(biz)).findings;
+    expect(findings.map((f) => f.kind)).not.toContain('receipt_without_return');
+    expect(findings.find((f) => f.kind === 'vat_reference_missing')?.theirs).toBe(220_000);
+
+    const stale = await fileOf(older.documentId);
+    expect(stale.supersededBy).toBe(newer.id);
+    const made = await act(stale.id, stale.version, { type: 'make_current' });
+    expect(made.statusCode, made.body).toBe(200);
+    expect((await list(biz)).groups[0]?.mainFileId).toBe(older.id);
+  });
+
 });

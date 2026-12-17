@@ -213,6 +213,30 @@ describe('versions', () => {
     expect(outcomes.get('twin')).toEqual({ supersededBy: 'again', problem: 'same_filing' });
     expect(outcomes.get('copy')).toEqual({ supersededBy: null, problem: null });
   });
+
+  it('takes a filing known only from its prints from its newest print, unless the owner chose another', () => {
+    const older = file('older', { role: 'copy' as const, readSource: 'text', stampedAt: '2026-10-01' });
+    const newer = file('newer', { role: 'copy' as const, readSource: 'ai', stampedAt: '2026-10-02' });
+    const only = accountantVersions('vat', [older, newer]);
+    expect(only.mainFileId).toBe('newer');
+    expect(only.outcomes.get('older')).toEqual({ supersededBy: 'newer', problem: 'superseded' });
+    const chosen = { ...older, madeCurrentAt: '2026-11-03T10:00:00.000Z' };
+    expect(accountantVersions('vat', [chosen, newer]).mainFileId).toBe('older');
+    // Beside its filed version a print stays a copy; the owner may still make it current.
+    const filed = file('filed', { readSource: 'xbrl', stampedAt: '2026-09-30' });
+    const beside = accountantVersions('vat', [filed, newer]);
+    expect(beside.mainFileId).toBe('filed');
+    expect(beside.outcomes.get('newer')).toEqual({ supersededBy: null, problem: null });
+    const pinned = { ...newer, madeCurrentAt: '2026-11-03T10:00:00.000Z' };
+    expect(accountantVersions('vat', [filed, pinned]).mainFileId).toBe('newer');
+  });
+
+  it('takes a VAT correction without its return as the filing', () => {
+    const corr = file('corr', { kind: 'vat_correction' as const });
+    expect(accountantVersions('vat', [corr]).mainFileId).toBe('corr');
+    expect(accountantVersions('vat', [corr, file('ret')]).mainFileId).toBe('ret');
+  });
+
 });
 
 describe('a sole trader', () => {

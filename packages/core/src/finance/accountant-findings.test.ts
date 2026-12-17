@@ -245,6 +245,21 @@ describe('VAT', () => {
     const lone = accountantVatFindings('fad_a', group([accepted], { mainFileId: null }), same);
     expect(lone.map((f) => f.kind)).toEqual(['receipt_without_return']);
   });
+
+  it('compares a return known only from its print, and not a print beside its filed return', () => {
+    const print = { ...ret, id: 'print', role: 'copy' as const, readSource: 'text' as const };
+    const accepted = file(
+      'rcpt',
+      { kind: 'submission_receipt', role: 'evidence', readSource: 'digipoort' },
+      { 'submission.status': text('accepted'), 'submission.at': text('2026-10-20T09:00:00Z') },
+    );
+    const found = accountantVatFindings('fad_a', group([print, accepted]), books());
+    expect(found.map((f) => f.kind)).toEqual(['vat_reference_missing', 'vat_not_marked_filed']);
+    const otherPrint = file('other', { role: 'copy', readSource: 'text' }, { 'vat.5g.vat': eur(999_900) });
+    const beside = accountantVatFindings('fad_a', group([ret, otherPrint]), books());
+    expect(beside.find((f) => f.kind === 'vat_reference_missing')?.theirs).toBe(210_000);
+  });
+
 });
 
 describe('annual accounts, corporate and dividend tax', () => {

@@ -99,12 +99,20 @@ const textOf = (file: AccountantFindingFile | undefined, key: string): string | 
 const diff = (ours: number | null, theirs: number | null): number | null =>
   ours === null || theirs === null ? null : ours - theirs;
 
-/** The current version of a kind of filing in a group. */
+/**
+ * The current version of a kind of filing in a group, as grouping chose it (`accountantVersions`): the one its other
+ * versions give way to, else its one version, else its print where the filing is known only from a print.
+ */
 function currentOf(
   group: AccountantFindingGroup,
   kind: AccountantDocKind,
 ): AccountantFindingFile | undefined {
-  return group.files.find((f) => f.kind === kind && f.role === 'main' && f.supersededBy === null);
+  const versions = group.files.filter((f) => f.kind === kind && (f.role === 'main' || f.role === 'copy'));
+  const replacedBy = versions.find((f) => f.supersededBy !== null)?.supersededBy;
+  const chosen = replacedBy ? versions.find((f) => f.id === replacedBy) : undefined;
+  if (chosen) return chosen;
+  const live = versions.filter((f) => f.supersededBy === null);
+  return live.find((f) => f.role === 'main') ?? live.find((f) => f.role === 'copy');
 }
 
 interface Base {
