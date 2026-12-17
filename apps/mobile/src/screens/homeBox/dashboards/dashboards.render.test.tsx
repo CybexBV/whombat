@@ -451,6 +451,57 @@ describe('the way into dashboards from Rooms on the phone', () => {
 });
 
 describe('the phone editor', () => {
+  it('uses the dashboard cards for library and draft, keeps controls passive and undoes a removal', async () => {
+    const here = hereFor('owner', 'family');
+    const call = vi.spyOn(here.app, 'call');
+    const screen = await drawIn(
+      here,
+      <DashboardEditPage
+        here={here}
+        id={FAKE_DASHBOARD_IDS.family}
+        pageKey="kitchen"
+        navigation={navigationStub() as unknown as Nav}
+      />,
+    );
+    const tap = async (label: string) => {
+      const button = screen.buttons().find((b) => b.label === label);
+      if (!button) throw new Error(label);
+      await button.press();
+      await screen.settle();
+    };
+    const card = (kind: string) =>
+      screen.all('View').find((n) => n.props.testID === `widget-preview-${kind}`);
+    await until(screen, () => !!card('lights'));
+    expect(card('lights')?.props.pointerEvents).toBe('none');
+    expect(card('climate')?.props.importantForAccessibility).toBe('no-hide-descendants');
+    await tap(W.edit.editWidget.replace('{name}', 'Lights'));
+    expect(screen.texts()).toContain(W.edit.allRow);
+    await tap(W.edit.remove);
+    expect(card('readings')).toBeUndefined();
+    await tap(W.edit.undo);
+    expect(card('readings')).toBeDefined();
+    await tap(W.edit.addSection);
+    await until(screen, () => !!card('lights'));
+    await act(async () =>
+      screen
+        .all('TextInput')
+        .find((n) => n.props.accessibilityLabel === W.edit.searchWidgets)
+        ?.props.onChangeText('lights'),
+    );
+    expect(card('scenes')).toBeUndefined();
+    expect(card('lights')?.props.accessibilityElementsHidden).toBe(true);
+    await tap(W.edit.close);
+    await tap(W.edit.preview);
+    expect(
+      screen
+        .all('View')
+        .some((n) => n.props.testID === 'dashboard-preview' && n.props.pointerEvents === 'none'),
+    ).toBe(true);
+    await tap(W.edit.resume);
+    expect(call.mock.calls.map(([name]) => name)).not.toContain('control');
+    expect(call.mock.calls.map(([name]) => name)).not.toContain('dashboards.save');
+  });
+
   it('takes a section out and saves the dashboard at its next revision', async () => {
     const here = hereFor('owner', 'family');
     const read = async () =>
