@@ -1,0 +1,389 @@
+/*
+ * The owner's equipment review on Energy (Home API 2.37, `HomeEquipmentReview.tsx`), in the Home section's own card
+ * (`HomeSection.module.css`): each fixed device a row with its status chip, and under the device being reviewed a panel
+ * with the form or the exact preview. Tokens only. Text is in rem so it grows with the reader's text size; every
+ * control is at least 44px tall at the phone's width.
+ */
+
+.lines {
+  display: grid;
+  gap: 2px;
+  margin-top: 2px;
+}
+
+.lines small {
+  display: block;
+  color: var(--mut);
+  font-size: 0.8125rem;
+  line-height: 1.45;
+}
+
+.lines .help {
+  color: var(--warn-text);
+}
+
+.rowEnd {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.row {
+  align-items: flex-start;
+}
+
+.row .rowEnd {
+  margin-top: 2px;
+}
+
+.notice {
+  margin: 0 20px 12px;
+  padding: 10px 12px;
+  border-radius: var(--radius-panel);
+  background: var(--sf2);
+  color: var(--ink2);
+  font-size: 0.875rem;
+  line-height: 1.5;
+}
+
+.notice:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
+.warn {
+  background: color-mix(in srgb, var(--warn) 9%, transparent);
+  color: var(--warn-text);
+}
+
+.fix {
+  margin: 16px 0 0;
+}
+
+.ok {
+  background: color-mix(in srgb, var(--ok) 8%, transparent);
+  color: var(--ok-text);
+}
+
+/* The panel under the device being reviewed. */
+.panel {
+  margin: 0 20px 18px;
+  padding: 16px 18px 18px;
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-panel);
+  background: var(--bg);
+}
+
+.panel h4 {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+.panel h4:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 3px;
+}
+
+.lead {
+  margin: 4px 0 0;
+  color: var(--ink2);
+  font-size: 0.875rem;
+  line-height: 1.5;
+}
+
+.fieldset {
+  min-width: 0;
+  margin: 16px 0 0;
+  padding: 0;
+  border: 0;
+}
+
+.legend {
+  margin: 0 0 8px;
+  padding: 0;
+  color: var(--ink);
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.choices {
+  display: grid;
+  gap: 8px;
+}
+
+.choice {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-height: 44px;
+  padding: 10px 12px;
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-button);
+  background: var(--sf);
+  cursor: pointer;
+}
+
+.choice:has(input:checked) {
+  border-color: var(--ink);
+}
+
+.choice input,
+.tick input,
+.none input {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin: 2px 0 0;
+  accent-color: var(--btn);
+}
+
+.choiceText {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.choiceText b {
+  font-size: 0.90625rem;
+  font-weight: 600;
+}
+
+.choiceText small {
+  color: var(--mut);
+  font-size: 0.8125rem;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.field {
+  display: grid;
+  gap: 4px;
+  margin-top: 12px;
+}
+
+.field label {
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.input {
+  min-width: 0;
+  max-width: 28rem;
+  min-height: 44px;
+  box-sizing: border-box;
+  padding: 8px 12px;
+  border: 1px solid var(--mut);
+  border-radius: var(--radius-button);
+  background: var(--sf);
+  color: var(--ink);
+  font: 500 1rem / 1.4 var(--font-mono);
+}
+
+.input:focus-visible {
+  outline: 3px solid var(--brand);
+  outline-offset: 2px;
+}
+
+.input[aria-invalid="true"] {
+  border-color: var(--warn-text);
+}
+
+.input:disabled {
+  background: var(--sf2);
+  color: var(--mut);
+}
+
+.hint {
+  color: var(--mut);
+  font-size: 0.8125rem;
+}
+
+.error {
+  color: var(--warn-text);
+  font-size: 0.8125rem;
+  font-weight: 500;
+}
+
+.none,
+.tick {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-height: 44px;
+  padding: 10px 0;
+  box-sizing: border-box;
+  font-size: 0.875rem;
+  cursor: pointer;
+}
+
+.writes {
+  display: grid;
+  gap: 10px;
+}
+
+.write {
+  min-width: 0;
+  margin: 0;
+  padding: 10px 12px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-button);
+  background: var(--sf);
+}
+
+.write legend {
+  padding: 0 4px;
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.radios {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.radio {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-button);
+  font-size: 0.875rem;
+  cursor: pointer;
+}
+
+.radio:has(input:checked) {
+  border-color: var(--ink);
+  background: var(--sf2);
+  font-weight: 600;
+}
+
+.radio input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--btn);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+.pri {
+  border-color: var(--btn);
+  background: var(--btn);
+  color: var(--btnfg);
+}
+
+.pri:hover {
+  background: var(--btn);
+  opacity: 0.92;
+}
+
+.pri:disabled,
+.pri:disabled:hover {
+  background: var(--btn);
+  opacity: 0.45;
+}
+
+/* The preview. */
+.facts {
+  display: grid;
+  grid-template-columns: minmax(0, max-content) minmax(0, 1fr);
+  gap: 6px 16px;
+  margin: 14px 0 0;
+  font-size: 0.875rem;
+}
+
+.facts dt {
+  color: var(--mut);
+}
+
+.facts dd {
+  margin: 0;
+  font-family: var(--font-mono);
+  overflow-wrap: anywhere;
+}
+
+.subhead {
+  margin: 16px 0 6px;
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.checks {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.checkItem {
+  padding: 10px 12px 2px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-button);
+  background: var(--sf);
+}
+
+.checkItem b {
+  display: block;
+  font-size: 0.90625rem;
+  font-weight: 600;
+}
+
+.checkItem p {
+  margin: 2px 0 0;
+  color: var(--ink2);
+  font-size: 0.8125rem;
+  line-height: 1.45;
+}
+
+.checkItem .bounds {
+  font-family: var(--font-mono);
+}
+
+.small {
+  margin: 10px 0 0;
+  color: var(--mut);
+  font-size: 0.8125rem;
+}
+
+@media (max-width: 720px) {
+  .panel {
+    margin: 0 12px 14px;
+    padding: 14px;
+  }
+
+  .notice {
+    margin: 0 12px 12px;
+  }
+
+  .actions > button {
+    min-height: 44px;
+  }
+
+  .row {
+    flex-wrap: wrap;
+  }
+
+  .row .rowEnd {
+    width: 100%;
+    justify-content: flex-start;
+  }
+
+  .row .rowEnd > button {
+    min-height: 44px;
+  }
+}

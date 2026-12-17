@@ -10,6 +10,7 @@ export * from './deviceSetupReact';
 export * from './discoveryReact';
 export * from './energyReact';
 export * from './entityCoverageReact';
+export * from './equipmentReviewReact';
 export * from './everydayReact';
 export * from './flowsReact';
 export * from './groupActionsReact';

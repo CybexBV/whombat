@@ -69,6 +69,7 @@ import { createDemoAppSensors } from './fakeAppSensors';
 import { fakeHomeBackups, fakeMaintenance, fakeRecoveryCheck } from './fakeBackups';
 import { createDemoCameras, isCameraCall } from './fakeCameras';
 import { createFakeHomeDiscovery } from './fakeDiscovery';
+import { createDemoEquipment, isEquipmentCall } from './fakeEquipmentReview';
 import { createFakeHousehold, type FakeHousehold, type FakeHouseholdScenario } from './fakeHousehold';
 import { createDemoMedia, isMediaCall } from './fakeMedia';
 import { createFakeMoveAi } from './fakeMoveAi';
@@ -415,6 +416,10 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
     () => now().getTime(),
     (id) => people.find((p) => p.person === id),
   );
+  const equipment = createDemoEquipment({
+    now: () => now().getTime(),
+    changed: () => emit({ kind: 'changed', what: ['devices'] }),
+  });
   const sessionState = (): HomeSessionState =>
     reachable
       ? {
@@ -999,6 +1004,7 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
         isWorkflowCall(call) ||
         isAlarmCall(call) ||
         isCameraCall(call) ||
+        isEquipmentCall(call) ||
         call.startsWith('notify.') ||
         call.startsWith('presence') ||
         call === 'rules.flows' ||
@@ -1065,6 +1071,11 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
         return homeAnswerOutput(
           call,
           cameras.answer(call, parsed.data, session, youPerson, route),
+        ) as HomeCallOutput<N>;
+      if (isEquipmentCall(call))
+        return homeAnswerOutput(
+          call,
+          equipment.answer(parsed.data, { person: youPerson, role: role(), route }),
         ) as HomeCallOutput<N>;
       if (isDemoSetupCall(call)) {
         const person = people.find((p) => p.person === youPerson);
@@ -1473,6 +1484,13 @@ export {
   type FakeAssistanceScenario,
   isFakeAssistanceScenario,
 } from './fakeAssistance';
+export {
+  createDemoEquipment,
+  FAKE_EQUIPMENT_PROFILES,
+  FAKE_EQUIPMENT_START,
+  type FakeEquipment,
+  type FakeEquipmentState,
+} from './fakeEquipmentReview';
 export {
   createFakeHandover,
   FAKE_HANDOVER_ROOM,

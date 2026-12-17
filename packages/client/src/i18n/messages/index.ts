@@ -34,6 +34,7 @@ import { HOME_DEVICE_SETUP_WORDS } from './homeDeviceSetup';
 import { HOME_DISCOVERY_WORDS } from './homeDiscovery';
 import { HOME_ENERGY_WORDS } from './homeEnergy';
 import { HOME_ENTITIES_WORDS } from './homeEntities';
+import { HOME_EQUIPMENT_REVIEW_WORDS } from './homeEquipmentReview';
 import { HOME_EVERYDAY_WORDS } from './homeEveryday';
 import { HOME_FLOWS_WORDS } from './homeFlows';
 import { HOME_GROUP_ACTIONS_WORDS } from './homeGroupActions';
@@ -135,6 +136,7 @@ const AREAS = [
   HOME_CAMERAS_WORDS,
   HOME_ONLINE_WORDS,
   HOME_MAINTENANCE_REVIEW_WORDS,
+  HOME_EQUIPMENT_REVIEW_WORDS,
   HOME_ALARM_WORDS,
   HOME_MEDIA_WORDS,
   HOME_WORKFLOWS_WORDS,

@@ -40,3 +40,5 @@
 - In Automations, see which routines would send too many commands together and how to fix them.
   You can still switch an affected routine off.
 - Routines stays highlighted when you open or edit an automation in the web app.
+- On your home network, open Energy to review missing settings for a Victron GX, car charger or ventilation
+  unit. As owner, you choose which controls to allow and check their limits before confirming.

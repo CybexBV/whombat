@@ -86,6 +86,7 @@ export * from './deviceSetup';
 export * from './discovery';
 export * from './energy';
 export * from './entityCoverage';
+export * from './equipmentReview';
 export * from './everydayAccess';
 export * from './everydayMatter';
 export * from './everydayNow';

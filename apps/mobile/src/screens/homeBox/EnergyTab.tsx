@@ -3,7 +3,8 @@
  * now as four tiles, today's chart of Using and Sun, the battery's day, the Victron GX's values, the car charger, what
  * the Shellys measure, and the quiet line of how gently Home reads. While the Home box switches (1.2), the Victron's
  * and the car charger's writable values carry their controls (`controls.tsx`). From 2.8 the Day, Week, Month and Year
- * of any meter stand where today's chart was (`EnergyPeriod.tsx`), and a home without a meter gets its calm card.
+ * of any meter stand where today's chart was (`EnergyPeriod.tsx`), and a home without a meter gets its calm card. From
+ * 2.37 the owner at home reviews the equipment whose writes wait for a pin here (`EquipmentReview.tsx`).
  */
 import {
   type HomeBoxApi,
@@ -25,6 +26,7 @@ import { useTheme } from '../../theme/theme';
 import { BatteryMedium, Car, Info, Plug, Sun } from '../../ui/icons';
 import { type HomeControls, HomeValueControlRow } from './controls';
 import { EnergyEmptyCard, EnergyPeriodPart, useHomeEnergyEmpty, useHomeEnergyScope } from './EnergyPeriod';
+import { EquipmentReviewCard } from './EquipmentReview';
 import { HomeDayChart, HomeLegend, homeDayOf } from './HomeChart';
 import {
   HomeCard,
@@ -72,7 +74,13 @@ export function EnergyTab({
   const [allVictron, setAllVictron] = useState(false);
 
   if (!e) return <HomeReading failed={energy.isError} onRetry={() => void energy.refetch()} />;
-  if (periods && empty) return <EnergyEmptyCard scope={periods.scope} o={o} onDiscover={onDiscover} />;
+  if (periods && empty)
+    return (
+      <>
+        <EnergyEmptyCard scope={periods.scope} o={o} onDiscover={onDiscover} />
+        <EquipmentReviewCard o={o} />
+      </>
+    );
   const view = homeEnergyView(
     e,
     { victron: victron.data?.device.roomName ?? null, charger: charger.data?.device.roomName ?? null },
@@ -275,6 +283,7 @@ export function EnergyTab({
           ))}
         </HomeCard>
       ) : null}
+      <EquipmentReviewCard o={o} />
       <HomeQuietLine icon={Info} text={view.readGently} />
     </>
   );
