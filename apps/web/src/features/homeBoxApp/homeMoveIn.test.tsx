@@ -180,19 +180,22 @@ describe('the start screens', () => {
     expect(document.querySelector('[data-home-move-in="starts-done"]')).toBeNull();
   });
 
-  it('asks Home’s AI to improve the layout with only the dashboards ticked', async () => {
-    const user = userEvent.setup();
-    migrate('owner', 'choose', '/?starts=true');
-    await user.click(await found('[data-home-move-in-layout="improve"] input'));
-    await found('[data-home-move-in-ai-next]');
-    await user.click(await enabled('[data-home-migrate-continue]'));
-    await found('[data-home-move-in="starts-done"] [data-home-move-in-ai-next]');
-    await user.click(await enabled('[data-home-migrate-continue]'));
-    await found('[data-home-move-ai="start"]');
-    expect(checked('[data-home-move-ai-part="dashboards"]')).toBe(true);
-    expect(checked('[data-home-move-ai-part="answers"]')).toBe(false);
-    expect(checked('[data-home-move-ai-part="automations"]')).toBe(false);
-  });
+  it.each(['choose', 'taking_over'] as const)(
+    'asks Home’s AI to improve the layout with only the dashboards ticked during %s',
+    async (step) => {
+      const user = userEvent.setup();
+      migrate('owner', step, '/?starts=true');
+      await user.click(await found('[data-home-move-in-layout="improve"] input'));
+      await found('[data-home-move-in-ai-next]');
+      await user.click(await enabled('[data-home-migrate-continue]'));
+      await found('[data-home-move-in="starts-done"] [data-home-move-in-ai-next]');
+      await user.click(await enabled('[data-home-migrate-continue]'));
+      await found('[data-home-move-ai="start"]');
+      expect(checked('[data-home-move-ai-part="dashboards"]')).toBe(true);
+      expect(checked('[data-home-move-ai-part="answers"]')).toBe(false);
+      expect(checked('[data-home-move-ai-part="automations"]')).toBe(false);
+    },
+  );
 
   it('starts fresh without copying anything', async () => {
     const user = userEvent.setup();

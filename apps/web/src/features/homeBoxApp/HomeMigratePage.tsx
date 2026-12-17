@@ -239,7 +239,12 @@ function Migrate({ here }: { here: HomeBoxHere }) {
       </Frame>
     );
   const showTakeOver =
-    screen === 'take_over' || (takeOver && (screen === 'shadow' || screen === 'choose') && data.takeOver);
+    screen === 'take_over' ||
+    (takeOver &&
+      data.takeOver !== null &&
+      (screen === 'shadow' ||
+        screen === 'choose' ||
+        (moveIn && (screen === 'rooms' || screen === 'bring_in'))));
   // Change in Settings: another Home Assistant, then back to where the move stands; never while Home runs part of
   // the home, since Hand back must reach the Home Assistant it took over from.
   if (search.pick && screen !== 'home_assistant' && homeMigrateMayChangeHa(data))
@@ -250,11 +255,11 @@ function Migrate({ here }: { here: HomeBoxHere }) {
     );
   // Sort it out opens from Bring in's Continue, Rooms' Back, its notice or a link; the Home box's own step stays
   // Rooms and devices meanwhile, so leaving it there changes nothing.
-  if (sort && search.sort && !showTakeOver && screen !== 'home_assistant')
+  if (sort && search.sort && (!showTakeOver || moveIn) && screen !== 'home_assistant')
     return (
       <Frame wide>
         <SortStep
-          ctx={screen === 'shadow' || screen === 'choose' ? { ...ctx, after: true } : ctx}
+          ctx={showTakeOver || screen === 'shadow' || screen === 'choose' ? { ...ctx, after: true } : ctx}
           m={data}
           onNext={picked}
           {...(moveIn && search.improve ? { parts: ['dashboards'] as const } : {})}

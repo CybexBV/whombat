@@ -275,6 +275,20 @@ describe.each<Theme>(['light', 'dark'])('The familiar move-in on the phone, %s',
     },
   );
 
+  it('opens the handover plan from Rooms without taking control or advancing setup', async () => {
+    const { here, device } = hereFor('owner', 'rooms');
+    const before = await here.app.call('migration', {});
+    const screen = await draw(theme, here, device, <Moving first="status" />);
+    try {
+      await until(screen, () => hasId(screen, 'home-move-in-blocker-routines_in_home_assistant'));
+      await press(screen, (l) => l.startsWith(MW.status.actions.take_over));
+      await until(screen, () => hasId(screen, 'home-migrate-take-over'), 1500);
+      expect(await here.app.call('migration', {})).toMatchObject({ step: before.step, state: before.state });
+    } finally {
+      await screen.unmount();
+    }
+  });
+
   it('brings in from the connection and the folder together, then copies and opens the dashboard people know', async () => {
     const { here, fake, device } = hereFor('owner', 'bring_in');
     const screen = await draw(theme, here, device, <Moving />);

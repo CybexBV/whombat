@@ -36,3 +36,13 @@ test('Take over from a readiness blocker opens the staged handover without switc
   await page.locator('[data-home-move-in-blocker="routines_in_home_assistant"] button').click();
   await expect(page.locator('[data-home-migrate-screen="take_over"]')).toBeVisible();
 });
+
+test('a readiness link during Rooms opens the handover plan directly', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('whombat:fixture-homeboxes', 'owner');
+    localStorage.setItem('whombat:fixture-home-migration', 'rooms');
+  });
+  await openApp(page, { path: `${MOVE}?status=true`, theme: 'light' });
+  await page.locator('[data-home-move-in-blocker="routines_in_home_assistant"] button').click();
+  await expect(page.locator('[data-home-migrate-screen="take_over"]')).toBeVisible();
+});
