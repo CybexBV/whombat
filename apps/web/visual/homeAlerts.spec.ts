@@ -114,12 +114,11 @@ async function openAlertAfter(
   await page.locator('[data-home-alert]').waitFor();
 }
 
-type Fault = 'dropped' | 'busy' | 'not_allowed';
+type Fault = 'dropped' | 'busy' | 'invalid_input' | 'answered_elsewhere';
 
 /**
- * The made-up Home box refuses reads until recovery and fails a write once: `dropped` as a session that lost the reply (it may have arrived),
- * `busy` and `not_allowed` as the Home box's own error answers. The Home box's error is the one its session throws for
- * input it can't read, so the page tells them apart as it does a real one.
+ * Interrupt the fixture's next answer or keep its reads busy through remounts. For the race, let the
+ * real fixture accept a different answer first so its reply and subsequent reads agree.
  */
 async function failNext(page: Page, call: 'notify.alert.open' | 'notify.alert.reply', fault: Fault) {
   await page.evaluate(
@@ -149,7 +148,12 @@ async function failNext(page: Page, call: 'notify.alert.open' | 'notify.alert.re
         // the person retries. A lost or refused answer still affects exactly one write.
         if (fault !== 'busy') armed = false;
         if (fault === 'dropped') throw new Error('session dropped');
-        throw new HomeError(fault === 'busy' ? { code: 'busy' } : { code: 'not_allowed', need: 'owner' });
+        if (fault === 'invalid_input') return real(name, {});
+        if (fault === 'answered_elsewhere') {
+          await real(name, { ref: (input as { ref: string }).ref, action: 'acknowledge' });
+          return real(name, input);
+        }
+        throw new HomeError({ code: 'busy', until: new Date(Date.now() + 30_000).toISOString() });
       };
     },
     { call, fault },
@@ -413,10 +417,25 @@ for (const view of FAILURES) {
       await shot(page, `alert-lost-sent-${nameOf(view)}`, '[data-home-alert-outcome]');
     });
 
+    test(`a different answer arrived first (${nameOf(view)})`, async ({ page }) => {
+      const w = wordsOf(view.lang);
+      await openAlert(page, view.theme, view.lang, view.width);
+      await failNext(page, 'notify.alert.reply', 'answered_elsewhere');
+      await page.getByRole('button', { name: CHECK_WINDOW, exact: true }).click();
+      const refused = page.locator('[data-household-notice="alert-reply-refused"]');
+      await expect(refused).toHaveText(w.alert.refused.already_answered);
+      await expect(page.locator('[data-home-alert-answers]')).toHaveCount(0);
+      await expect(page.getByRole('button', { name: w.alert.sendAgain })).toHaveCount(0);
+      await focusOnOutcome(page, false);
+      await stillFits(page, view, 'another answer won');
+      await settle(page, 100);
+      await shot(page, `alert-refused-${nameOf(view)}`, '[data-home-alert-outcome]');
+    });
+
     test(`an answer the Home box answered with an error (${nameOf(view)})`, async ({ page }) => {
       const w = wordsOf(view.lang);
       await openAlert(page, view.theme, view.lang, view.width);
-      await failNext(page, 'notify.alert.reply', 'not_allowed');
+      await failNext(page, 'notify.alert.reply', 'invalid_input');
       await page.getByRole('button', { name: w.alert.acknowledge, exact: true }).click();
       await expect(page.locator('[data-household-notice="alert-reply-failed"]')).toBeVisible();
       // Nothing was taken: the answers are still offered, and Send again isn't (that is for a lost answer).
