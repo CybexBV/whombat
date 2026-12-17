@@ -269,8 +269,9 @@ Part of [the architecture](../../ARCHITECTURE.md): how Whombat works today.
   intake: the person's own labels or folders, a page of one since a day, and its change feed (Gmail's history with
   `messageAdded` and `labelAdded` scoped to the label; new IMAP UIDs). Outlook can't yet. `mail_attachment_open` reads a
   mailed file from its bytes for the model: a PDF's text,
-  read by PDF.js in a `worker_threads` worker of its own per file (`pdf-worker`, its own bundle, with a heap and a time
-  limit), a text or HTML file's words, a PNG or JPEG as image content beside the answer. Each account (and GitHub) is a thing on Home and in the sidebar's Connections by its
+  read by PDF.js in a `worker_threads` worker (`pdf-worker`, its own bundle, with a heap limit and a time limit per file)
+  that reads one file at a time and is replaced after a file that took too long or broke it, after 500 files and after
+  15 idle seconds (`connectors/pdf-read.ts`; Finance's accountant's documents read their PDFs the same way), a text or HTML file's words, a PNG or JPEG as image content beside the answer. Each account (and GitHub) is a thing on Home and in the sidebar's Connections by its
   name ([accounts.md](../decisions/accounts.md)).
 
 - **Website or address** is a no-sign-in connection (`uptime`, `connections/uptime.ts`). The person picks a website,
