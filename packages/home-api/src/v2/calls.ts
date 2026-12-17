@@ -181,6 +181,11 @@ import {
   MigrationEntitiesOutput,
   migrationEntitiesNeed,
 } from './entity-coverage.js';
+import {
+  DashboardHousehold,
+  DashboardHouseholdInput,
+  HOME_DASHBOARD_HOUSEHOLD_MINOR,
+} from './dashboard-household.js';
 import { EquipmentReviewInput, EquipmentReviewOutput, HOME_EQUIPMENT_MINOR } from './equipment-review.js';
 import {
   FavouritesOutput,
@@ -1451,6 +1456,16 @@ export const HOME_CALLS = {
     ...owner,
     changes: 'devices',
     since: HOME_EQUIPMENT_MINOR,
+  },
+  /**
+   * From 2.39, a dashboard's household board (`dashboard-household.ts`): its calendar, shared lists and timers, for
+   * whoever may see the dashboard and only while it has that widget. The Home box checks the dashboard and who added
+   * what. A personal dashboard's board is its maker's alone.
+   */
+  'dashboard.household': {
+    ...read(DashboardHouseholdInput, DashboardHousehold),
+    changes: 'home_records',
+    since: HOME_DASHBOARD_HOUSEHOLD_MINOR,
   },
 } as const satisfies Record<string, HomeCallSpec>;
 

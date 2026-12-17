@@ -39,6 +39,7 @@ import {
 import { DISCOVERY_CALL_EXAMPLES } from './discovery-examples.js';
 import { ENERGY_CALL_EXAMPLES, ENERGY_REFUSED } from './energy-examples.js';
 import { ENTITY_COVERAGE_CALL_EXAMPLES, ENTITY_COVERAGE_REFUSED } from './entity-coverage-examples.js';
+import { DASHBOARD_HOUSEHOLD_CALL_EXAMPLES, DASHBOARD_HOUSEHOLD_REFUSED } from './dashboard-household-examples.js';
 import { EQUIPMENT_CALL_EXAMPLES, EQUIPMENT_REVIEW_REFUSED } from './equipment-review-examples.js';
 import type { HomeErrorCode } from './errors.js';
 import { FLOW_CALL_EXAMPLES, FLOWS_REFUSED } from './flows-examples.js';
@@ -190,6 +191,7 @@ export {
   ENTITY_SUMMARY_UNFROZEN,
   ENTITY_TOKENS,
 } from './entity-coverage-examples.js';
+export * from './dashboard-household-examples.js';
 export * from './equipment-review-examples.js';
 export * from './flows-examples.js';
 export {
@@ -801,6 +803,7 @@ export const CALL_EXAMPLES = {
   ...MEDIA_CALL_EXAMPLES,
   ...FLOW_CALL_EXAMPLES,
   ...EQUIPMENT_CALL_EXAMPLES,
+  ...DASHBOARD_HOUSEHOLD_CALL_EXAMPLES,
   'migration.clearImport': {
     input: {},
     output: {
@@ -1397,6 +1400,7 @@ export const REFUSED = [
   ...MEDIA_REFUSED,
   ...FLOWS_REFUSED,
   ...EQUIPMENT_REVIEW_REFUSED,
+  ...DASHBOARD_HOUSEHOLD_REFUSED,
 ] as const satisfies readonly { call: HomeCallName; input: unknown; why: string }[];
 
 /** 1.x's link `hello`, `ask` from a person and pairing start, which a 2.x side refuses. */
