@@ -209,7 +209,8 @@ describe('the drop (0142)', () => {
     `);
 
     const result = await runMigrations(sql);
-    expect(result.applied).toEqual([DROP]);
+    // Later migrations run too; what matters is that the drop is the first that runs.
+    expect(result.applied).toEqual(all.slice(at(DROP)).map((m) => m.tag));
     expect(result.backfilled).toEqual(['retired_card_search_again']);
     expect(result.check.verdict).toBe('current');
 
@@ -359,7 +360,7 @@ describe('the drop (0142)', () => {
 
     // No checkpoint: nothing that may run on the database uses what goes.
     const result = await runMigrations(sql);
-    expect(result.applied).toEqual([RETIRE, DROP]);
+    expect(result.applied).toEqual(all.slice(at(RETIRE)).map((m) => m.tag));
     expect(result.backfilled.sort()).toEqual(['retired_card_search', 'retired_card_search_again']);
     expect(result.check.verdict).toBe('current');
     expect(await ids(sql, 'conversations')).toEqual(['cnv_chat']);
