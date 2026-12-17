@@ -12,6 +12,8 @@ import {
   type HomeRuleNames,
   type HomeViewOptions,
   homeEditorChoices,
+  homeMediaChoices,
+  homeMediaSpoken,
   homeRuleNames,
   homeRulesMayChange,
   homeRulesPeopleSpoken,
@@ -29,6 +31,7 @@ import {
 import {
   homeAppQueryKey,
   useHomeMe as useHomeBoxMe,
+  useHomeMedia,
   useHomePeople,
   useHomeRuleSwitch,
   useHomeRules,
@@ -110,27 +113,32 @@ export function useHomeRuleNames(rules: HomeRulesHere | null): { names: HomeRule
 
 /**
  * What the automation and scene editors pick from: the Home box's devices with their values by room, in Rooms'
- * order, and its scenes. Null until the devices and rooms are read.
+ * order, its scenes, and from 2.35 the players and screens Home lists to this person with what each offers them now.
+ * Null until the devices and rooms are read.
  */
 export function useHomeEditorChoices(rules: HomeRulesHere | null): HomeEditorChoices | null {
   const scope = rules?.scope ?? null;
+  const open = scope?.state.phase === 'open' ? scope.state : null;
   const overview = useHomeOverview(scope?.api ?? null, scope !== null);
   const devices = useHomeDeviceRows(rules);
   const scenes = useHomeScenes(rules?.app ?? null, undefined, rules !== null);
   const people = useHomePeople(rules?.app ?? null, !!rules && homeRulesPeopleSpoken(rules.minor));
+  const media = useHomeMedia(rules?.app ?? null, {
+    version: rules ? { major: 2, minor: rules.minor } : null,
+    role: rules?.role ?? null,
+    route: open?.route ?? null,
+    connected: open !== null,
+    enabled: !!rules && homeMediaSpoken(rules.minor),
+  });
   const floors = overview.data?.floors;
-  return useMemo(
-    () =>
-      devices.data && floors
-        ? homeEditorChoices(
-            devices.data,
-            floors.flatMap((f) => f.rooms),
-            scenes.data ?? [],
-            people.data?.people ?? [],
-          )
-        : null,
-    [devices.data, floors, scenes.data, people.data],
-  );
+  return useMemo(() => {
+    if (!devices.data || !floors) return null;
+    const rooms = floors.flatMap((f) => f.rooms);
+    const base = homeEditorChoices(devices.data, rooms, scenes.data ?? [], people.data?.people ?? []);
+    if (!media.rows) return base;
+    const roomName = (id: string) => rooms.find((r) => r.id === id)?.name ?? null;
+    return { ...base, media: homeMediaChoices(media.rows, media.groups, roomName) };
+  }, [devices.data, floors, scenes.data, people.data, media.rows, media.groups]);
 }
 
 /** Every device of the Home box by its name (the replies of a routine's decision, a device to pick); empty until read. */

@@ -45,6 +45,7 @@ import { useBottomRoom } from '../../ui/screenBottom';
 import { Touchable } from '../../ui/Touchable';
 import { HomePauseCard, useHomeControls, WaitMark } from './controls';
 import { HomeRuleLighting } from './HomeLightingRepair';
+import { HomeRuleMedia } from './HomeMediaGrant';
 import { HomeRuleReuse } from './HomeRuleReuse';
 import { HomeRuleSkipped, HomeRuleWorkshop, HomeRunDeliveries, homeWorkshopHere } from './HomeWorkshop';
 import { HomeRuleOperationsCard, HomeSwitchReviewSheet } from './operationReview';
@@ -197,6 +198,16 @@ export function HomeRuleScreen({ navigation, route }: Props) {
                 }
               />
             }
+            media={
+              <HomeRuleMedia
+                key={`media:${rules.scope.box}:${rules.scope.state.phase === 'open' ? rules.scope.state.you.person : ''}:${rule}`}
+                rules={rules}
+                kit={kit}
+                rule={rule}
+                kind={data.body.kind}
+                body={data.body}
+              />
+            }
             reuse={
               rules.may &&
               rules.scope.state.phase === 'open' &&
@@ -279,6 +290,7 @@ function RulePage({
   pauseCard,
   operations,
   lighting,
+  media,
   reuse,
   workshop,
   skipped,
@@ -308,6 +320,8 @@ function RulePage({
   operations?: ReactNode;
   /** What Home reads in a lighting routine, and its repair (Home API 2.32). */
   lighting?: ReactNode;
+  /** Its player and screen steps as the Home box reviews them, and their grant (Home API 2.35). */
+  media?: ReactNode;
   reuse: ReactNode;
   /** Check what it would do and Make a template (Home API 2.21). */
   workshop?: ReactNode;
@@ -489,6 +503,7 @@ function RulePage({
 
       {operations}
       {lighting}
+      {media}
       {reuse}
       {workshop}
       <HomeCard>

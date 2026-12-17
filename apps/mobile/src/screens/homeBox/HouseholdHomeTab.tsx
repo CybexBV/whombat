@@ -1,10 +1,9 @@
 /**
  * Home → Home on the phone, for a Home box at Home API 2.13 (docs/design-handoff/home-everywhere/, `?view=home` at
  * 390 px): what needs the person first, with the button that helps next (a goal out of reach opens Energy, a light that
- * isn't replying its room), or that nothing does; then Around the house with its cameras from 2.31, the alarm's
- * rehearsal from 2.34, Up next (Home's own next changes and pause ends, never a preview) and the last reply. Everything
- * comes from the shared view (`householdHomeView`); nothing here moves anything at home: the alarm's requests change
- * only its own rehearsal state.
+ * isn't replying its room), or that nothing does. Around the house includes cameras from 2.31,
+ * alarm rehearsals from 2.34 and players and screens from 2.35. Up next and the last reply come from
+ * Home's own records. Only the player controls can send commands to equipment here.
  */
 import {
   type HouseholdHomeView,
@@ -18,6 +17,7 @@ import { useTheme } from '../../theme/theme';
 import { CircleAlert, CircleCheck } from '../../ui/icons';
 import { HomeAlarmHere } from './HomeAlarm';
 import { HouseholdCamerasHere } from './HouseholdCameras';
+import { HouseholdMediaHere } from './HouseholdMedia';
 import { type HouseholdBase, useHousehold } from './householdHere';
 import {
   HouseholdActions,
@@ -61,6 +61,7 @@ export function HouseholdHomeTab({ base }: { base: HouseholdBase }) {
           </HouseholdCard>
           <HouseholdCamerasHere o={base.o} />
           <HomeAlarmHere o={base.o} onSetup={() => base.go({ kind: 'place', place: 'settings' })} />
+          <HouseholdMediaHere o={base.o} rooms={input?.rooms} />
           <HouseholdCard title={w.home.upNext}>
             {view.upNext.length ? (
               <HouseholdRows rows={view.upNext} onOpen={base.go} />
@@ -81,10 +82,11 @@ export function HouseholdHomeTab({ base }: { base: HouseholdBase }) {
           </HouseholdCard>
         </>
       ) : (
-        // Cameras and the alarm need no rooms or plans: a home with only a doorbell still shows it.
+        // Cameras, players and the alarm need no rooms or plans: a home with only a doorbell still shows it.
         <>
           <HomeAlarmHere o={base.o} onSetup={() => base.go({ kind: 'place', place: 'settings' })} />
           <HouseholdCamerasHere o={base.o} />
+          <HouseholdMediaHere o={base.o} rooms={input?.rooms} />
         </>
       )}
     </View>

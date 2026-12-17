@@ -107,6 +107,7 @@ export * from './join';
 export * from './lightingRepair';
 export * from './live';
 export * from './maintenanceReview';
+export * from './media';
 export * from './menu';
 export * from './migrate';
 export * from './migrateCard';

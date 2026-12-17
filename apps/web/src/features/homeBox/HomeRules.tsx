@@ -100,6 +100,7 @@ import { HomeAsk } from '../homeBoxApp/HomeQuestion';
 import c from './HomeControls.module.css';
 import { HomeGroups } from './HomeGroups';
 import { RuleLighting, SwitchOverLighting } from './HomeLightingRepair';
+import { RuleMedia } from './HomeMediaGrant';
 import {
   homeOperationReviewsHere,
   ImportGapsCard,
@@ -824,6 +825,15 @@ export function RulePage({ rule, w, banner }: { rule: string; w: Words; banner: 
                 r={r}
                 rule={d.rule}
                 kind={d.kind}
+              />
+            ) : null}
+            {here ? (
+              <RuleMedia
+                key={`media:${here.box}:${here.state.phase === 'open' ? here.state.you.person : ''}:${d.rule}`}
+                r={r}
+                rule={d.rule}
+                kind={d.kind}
+                body={d.body}
               />
             ) : null}
             {workshop ? (

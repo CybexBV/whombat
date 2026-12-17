@@ -685,6 +685,22 @@ scratch or from the saved one, zones and sirens chosen from the home's own value
 Home reviews the draft as a save would, and the save, always switched off, sends Home's token while it holds. Undo
 previews going back once. A saved setup rehearses in shadow or is switched off by its revision and digest. A draft
 and a review go when the person, role, session or Home box changes.
+From 2.35 Home has **Players and screens** under Around the house, an automation's page a **Players and screens**
+review for owners and admins, and the editors a **Use a player or screen** step (`media`, `media.act`, `media.review`,
+`media.grant`, `media.revoke`; web `HouseholdMedia.tsx`, `HomeMediaGrant.tsx` and `HomeRuleEditorMedia.tsx`, phone
+`screens/homeBox/HouseholdMedia.tsx`, `HomeMediaGrant.tsx` and `HomeRuleEditorMedia.tsx`, words in
+`i18n/messages/homeMedia.ts`, steps `homeBox/mediaSteps.ts`, views `homeBoxApp/media.ts`, reads and changes
+`mediaReact.ts`). The list is read while the session is open and again on live `changed` with devices, rooms, `you` or
+settings, never polled; a player that isn't fresh says when Home heard it. A player's sheet offers only what its `may`
+lists. Each press is one `media.act` with a request id of its own, sent once: an offline app or player sends nothing
+and nothing waits for later, a player set to Ask me sends only after the person's yes (a new request with
+`confirmed`), and an answer that never came is said as unknown and never sent again; every answer reads the players
+again. Playing together across rooms is an owner's or admin's explicit choice. The review lists the steps in the
+automation's order with the players each reaches and what blocks it; a grant ending is said as ended before Home is
+read again. Granting names the review read and a length the person chooses (nothing is chosen for them), only on the
+home network or the box's own Link; a refusal for changed steps reads the review again and never grants in its place.
+Revoking asks first and works from anywhere. A media step keeps exactly what it says, also for a player Home no longer
+lists, and pins its room only when the person asks for it.
 
 Once the move starts, Settings offers **Restart onboarding from scratch**. The shared `useHomeMoveRestart`
 hook resets the saved step during setup. In Shadow, during takeover or after completion it replays the

@@ -216,6 +216,7 @@ export * from './incidentAlertsReact';
 export * from './lightingRepairReact';
 export * from './lightOptionsReact';
 export * from './maintenanceReviewReact';
+export * from './mediaReact';
 export * from './migrateReact';
 export * from './migrationLedgerReact';
 export * from './modesReact';

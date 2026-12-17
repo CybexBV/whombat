@@ -94,6 +94,7 @@ export const HOME_RULE_EDITOR_WORDS = treeCatalogs(
       wait: 'Wait',
       notify: 'Send a message',
       mode: 'Set the home mode',
+      media: 'Use a player or screen',
     },
     mode: {
       home: 'Home',
@@ -263,6 +264,9 @@ export const HOME_RULE_EDITOR_WORDS = treeCatalogs(
       below_floor: 'Set it to 0 or at least its lowest level.',
       floor_not_here: 'This light doesn’t keep a lowest level. Remove it, or choose another light.',
       newer_home: 'The Home box needs an update before it can keep this.',
+      pick_player: 'Choose a player or screen.',
+      media_act: 'Fill in what it does.',
+      media_not_offered: 'This player doesn’t offer that to you now. Choose something it lists.',
     },
     preview: {
       title: 'How the Home box reads it',
@@ -465,6 +469,7 @@ export const HOME_RULE_EDITOR_WORDS = treeCatalogs(
       wait: 'Wachten',
       notify: 'Een bericht sturen',
       mode: 'De thuismodus zetten',
+      media: 'Een speler of scherm gebruiken',
     },
     mode: {
       home: 'Thuis',
@@ -636,6 +641,9 @@ export const HOME_RULE_EDITOR_WORDS = treeCatalogs(
       below_floor: 'Zet hem op 0 of minstens op zijn laagste niveau.',
       floor_not_here: 'Deze lamp houdt geen laagste niveau aan. Haal het weg of kies een andere lamp.',
       newer_home: 'De Home box heeft eerst een update nodig voordat hij dit kan bewaren.',
+      pick_player: 'Kies een speler of scherm.',
+      media_act: 'Vul in wat het doet.',
+      media_not_offered: 'Deze speler biedt je dat nu niet. Kies iets wat hij noemt.',
     },
     preview: {
       title: 'Zo leest de Home-box hem',

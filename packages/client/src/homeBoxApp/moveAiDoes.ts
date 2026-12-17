@@ -5,6 +5,9 @@
  * would apply it, read from its payload and named from Home's own lists: an answer's item with its room and kind before
  * and after, a rule's triggers, conditions and steps with the Home Assistant automations it takes over, a dashboard's
  * name and an outline of its pages. Pure and shared by the web and the phone; the pages bring the reads.
+ *
+ * A step on a media player or display (2.35) is said with every value it sends and that it acts only with an owner's or
+ * admin's grant: accepting a suggestion never grants it, and the AI can't.
  */
 import { formatLocaleList } from '@whombat/core/i18n';
 import type { DeviceKind, DeviceRow, RoomCard, Unit } from '@whombat/home-api';
@@ -28,6 +31,7 @@ type StepsBody = Extract<RuleBody, { kind: 'steps' }>;
 import { formatHomeNumber, formatHomeReading } from '../homeBox/format';
 import { homeBoxWords } from '../homeBox/index';
 import { homeSetOptionsText, homeTimeIfWords } from '../homeBox/lightSteps';
+import { type HomeMediaNames, homeMediaStepText, NO_MEDIA_NAMES } from '../homeBox/mediaSteps';
 import { homeWeekdays } from '../homeBox/ruleEditor';
 import type { HomeViewOptions } from '../homeBox/when';
 import { homeDashboardWords } from './dashboards';
@@ -50,6 +54,8 @@ export interface HomeMoveAiNames {
   room(id: string): string | null;
   scene(id: string): string | null;
   person(id: string): string | null;
+  /** From 2.35: the media players' names, where the page read them; else a step names the operator's keys. */
+  media?: HomeMediaNames;
 }
 
 /** Nothing known: every line names ids. */
@@ -374,7 +380,10 @@ function ruleWords(names: HomeMoveAiNames, o: HomeViewOptions, body?: StepsBody)
         return fill(w.wait, { time: time(x.seconds) });
       case 'mode':
         return fill(w.modeTo, { mode: modes[x.to] ?? x.to });
-      default: {
+      case 'media':
+        // Exactly what it would send, and that only an owner's or admin's grant lets it act (2.35).
+        return homeMediaStepText(x, names.media ?? NO_MEDIA_NAMES, { locale: o.locale ?? null, grant: true });
+      case 'notify': {
         const to = 'everyone' in x.to ? w.everyone : formatLocaleList(x.to.people.map(who), o.locale);
         const i = x.incident;
         if (!i) return fill(x.urgent ? w.notifyUrgent : w.notify, { who: to, title: x.title, says: x.says });

@@ -3,8 +3,9 @@
  * messages (values, Compare, the box, the pause, rooms/devices/settings changed) patch the Home screens' reads as
  * Whombat's `homeBox.message` did; people, invites, joins and the person's own ways in make People read again; remote
  * help (2.7) makes its card read again; phone messages (2.8) read the person's devices and settings again; a room's
- * targets, light results and decisions (2.13) read the room again; a skipped message or a new session reads everything
- * again.
+ * targets, light results and decisions (2.13) read the room again; media players (2.35) are read again when devices,
+ * rooms or the person change, and an automation's media review when rules, scenes, devices or rooms do; a skipped
+ * message or a new session reads everything again.
  */
 import type { QueryClient } from '@tanstack/query-core';
 import type { HomeLiveMessage, MoveAi, MoveAiLive } from '@whombat/home-api/v2';
@@ -204,6 +205,12 @@ export function applyHomeLiveMessage(qc: QueryClient, message: HomeLiveMessage):
           readAgain(qc, 'energy.diagnostics');
           readAgain(qc, 'devices.impact');
         }
+        // Media players and displays (2.35): their state reaches their devices' values and `changed` devices; what a
+        // person may ask follows their role. A review follows the steps, the players' rooms and identities.
+        if (part === 'devices' || part === 'rooms' || part === 'you' || part === 'settings')
+          readAgain(qc, 'media');
+        if (part === 'rules' || part === 'scenes' || part === 'devices' || part === 'rooms')
+          readAgain(qc, 'media.review');
       }
       return true;
     }

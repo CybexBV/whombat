@@ -65,6 +65,7 @@ import {
   ValuePicker,
   WhoPicker,
 } from './HomeRuleEditorInputs';
+import { MediaStepFields } from './HomeRuleEditorMedia';
 import styles from './HomeSection.module.css';
 
 export {
@@ -737,6 +738,8 @@ function DoFields({
       );
     case 'notify':
       return <NotifyFields step={step} onChange={onChange} choices={choices} w={w} />;
+    case 'media':
+      return <MediaStepFields step={step} onChange={onChange} choices={choices} locale={locale} />;
   }
 }
 

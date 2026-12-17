@@ -43,6 +43,7 @@ import { HOME_HOUSEHOLD_WORDS } from './homeHousehold';
 import { HOME_LEDGER_WORDS } from './homeLedger';
 import { HOME_LIGHTING_REPAIR_WORDS } from './homeLightingRepair';
 import { HOME_MAINTENANCE_REVIEW_WORDS } from './homeMaintenanceReview';
+import { HOME_MEDIA_WORDS } from './homeMedia';
 import { HOME_MIGRATE_WORDS } from './homeMigrate';
 import { HOME_MODES_WORDS } from './homeModes';
 import { HOME_MOVE_IN_WORDS } from './homeMoveIn';
@@ -135,6 +136,7 @@ const AREAS = [
   HOME_ONLINE_WORDS,
   HOME_MAINTENANCE_REVIEW_WORDS,
   HOME_ALARM_WORDS,
+  HOME_MEDIA_WORDS,
   HOME_OPERATION_WORDS,
   HOME_QUESTION_WORDS,
   HOME_RECOVERY_WORDS,

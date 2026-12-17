@@ -22,6 +22,10 @@
  * sets a light may fade (`transitionMs`) and keep a lowest level (`minLevel`) (`lightSteps.ts`). The form keeps each
  * exactly as the rule has it, so changing the name of a seasonal rule keeps its season, fades and floors; what a Home box
  * or a light doesn't take is a problem beside its part, never dropped.
+ *
+ * From 2.35 a step may act on a local media player or display (`media`, `mediaSteps.ts`): the operator's player, one
+ * action and maybe the room it expects the player in, each kept exactly. Only a Home box at 2.35 is offered one, and it
+ * acts only with an owner's or admin's grant, given on the automation's page.
  */
 import {
   type ControlValue,
@@ -76,6 +80,15 @@ import {
   homeMonthsOf,
   NO_LIGHT_OPTIONS,
 } from './lightSteps';
+import {
+  type HomeMediaChoices,
+  type HomeMediaStepForm,
+  type HomeMediaWhy,
+  homeBlankMediaStep,
+  homeMediaSpoken,
+  homeMediaStepFormOf,
+  homeMediaStepInput,
+} from './mediaSteps';
 
 /** A value to set, and a scene as the Home box lists it, for the apps that don't read the contract themselves. */
 import { homeRuleAlerts } from './ruleFormAlerts';
@@ -158,6 +171,8 @@ export interface HomeEditorChoices {
    * use them: a start, a condition or a step. Absent from the choices the scene editor and the routine request read.
    */
   more?: Readonly<Record<HomeEditorUse, readonly HomeEditorRoom[]>>;
+  /** From 2.35, for the automation editor: the media players a step may name, as Home lists them to the person. */
+  media?: HomeMediaChoices | null;
 }
 
 /** Where a value is picked: a start reads it, a condition reads it, a step sets it. */
@@ -421,7 +436,9 @@ export type HomeDoForm =
       urgent: boolean;
       /** Absent or null: a plain message. */
       incident?: HomeIncidentForm | null;
-    };
+    }
+  /** From 2.35: one action on a local media player or display. */
+  | HomeMediaStepForm;
 
 export interface HomeRuleForm {
   name: string;
@@ -466,12 +483,15 @@ export const HOME_DO_KINDS = [
   'wait',
   'notify',
   'mode',
+  'media',
 ] as const satisfies readonly HomeDoForm['do'][];
 
 /** The kinds that came with 2.8: the home's mode, who is home, and phone messages. */
 const KINDS_28: ReadonlySet<string> = new Set(['mode', 'presence', 'notify']);
 /** The kind that came with 2.30: an answer to one of the rule's own alerts. */
 const KINDS_230: ReadonlySet<string> = new Set(['alert_answer']);
+/** The kind that came with 2.35: a step on a local media player or display. */
+const KINDS_235: ReadonlySet<string> = new Set(['media']);
 
 /** Whether a Home box speaking this minor of Home API 2 takes the 2.8 kinds. */
 export function homeRulesPeopleSpoken(minor: number | null | undefined): boolean {
@@ -487,15 +507,16 @@ export function homeIncidentAlertsSpoken(minor: number | null | undefined): bool
 }
 
 /**
- * The kinds the editors offer for a Home box at this minor: 2.1's, from 2.8 the mode, presence and messages, and from
- * 2.30 a start on an answer to one of the rule's alerts.
+ * The kinds the editors offer for a Home box at this minor: 2.1's, from 2.8 the mode, presence and messages, from 2.30
+ * a start on an answer to one of the rule's alerts, and from 2.35 a step on a media player or display.
  */
 export function homeRuleKinds(minor: number | null | undefined) {
   const keep = <K extends string>(kinds: readonly K[]): K[] =>
     kinds.filter(
       (k) =>
         (homeRulesPeopleSpoken(minor) || !KINDS_28.has(k)) &&
-        (homeIncidentAlertsSpoken(minor) || !KINDS_230.has(k)),
+        (homeIncidentAlertsSpoken(minor) || !KINDS_230.has(k)) &&
+        (homeMediaSpoken(minor) || !KINDS_235.has(k)),
     );
   return {
     when: keep(HOME_WHEN_KINDS),
@@ -592,6 +613,8 @@ export function homeBlankDo(kind: HomeDoForm['do']): HomeDoForm {
       return { do: 'mode', to: 'away' };
     case 'notify':
       return { do: 'notify', everyone: true, people: [], title: '', says: '', urgent: false };
+    case 'media':
+      return homeBlankMediaStep();
   }
 }
 
@@ -699,6 +722,9 @@ function doForm(d: RuleDo): HomeDoForm {
         // A plain message's form stays as it was before alerts, without the part.
         ...(d.incident ? { incident: incidentForm(d.incident) } : {}),
       };
+    case 'media':
+      // The player, the action and the room it expects, exactly as the rule has them (2.35).
+      return homeMediaStepFormOf(d);
   }
 }
 
@@ -770,7 +796,9 @@ export type HomeFormWhy =
   | 'floor'
   | 'below_floor'
   | 'floor_not_here'
-  | 'newer_home';
+  | 'newer_home'
+  /* From 2.35: a step on a media player or display. */
+  | HomeMediaWhy;
 
 export interface HomeFormProblem {
   at: string;
@@ -790,6 +818,21 @@ interface FormContext {
   choices?: HomeEditorChoices;
   minor?: number | null;
   lights?: HomeLightOptions;
+}
+
+/** A media step as the Home box takes it, or null with what keeps it (2.35). */
+function mediaInput(
+  d: HomeMediaStepForm,
+  at: string,
+  problems: HomeFormProblem[],
+  ctx: FormContext,
+): RuleDo | null {
+  const read = homeMediaStepInput(d, { minor: ctx.minor ?? null, choices: ctx.choices?.media ?? null });
+  if ('why' in read) {
+    problems.push({ at, why: read.why });
+    return null;
+  }
+  return read.step;
 }
 
 /** Whether the Home box is known to be older than 2.32, so it would refuse a season, a whole day, a fade or a floor. */
@@ -1154,6 +1197,8 @@ function doInput(d: HomeDoForm, at: string, problems: HomeFormProblem[], ctx: Fo
         ...(incident ? { incident } : {}),
       };
     }
+    case 'media':
+      return mediaInput(d, at, problems, ctx);
   }
 }
 

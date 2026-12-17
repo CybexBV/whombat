@@ -17,6 +17,8 @@ import {
   type HomeWeekday,
   homeEditorChoices,
   homeFormProblemText,
+  homeMediaChoices,
+  homeMediaSpoken,
   homeRangeText,
   homeRuleKinds,
   homeRulesPeopleSpoken,
@@ -31,11 +33,12 @@ import {
   homeWeekdays,
   NO_LIGHT_OPTIONS,
 } from '@whombat/client/home-box';
-import { useHomePeople, useHomeScenes } from '@whombat/client/home-box-app/react';
+import { useHomeMedia, useHomePeople, useHomeScenes } from '@whombat/client/home-box-app/react';
 import type { X } from 'lucide-react';
 import { createContext, useMemo } from 'react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
+import { useHomeBoxHere } from '../homeBoxApp/context';
 import e from './HomeRuleEditor.module.css';
 import { useHomeRulesHere } from './homeRulesContext';
 
@@ -60,20 +63,32 @@ export const RuleLighting = createContext<{ minor: number; lights: HomeLightOpti
   lights: NO_LIGHT_OPTIONS,
 });
 
-/** What the editors offer: the Home box's devices by room, its scenes, and from 2.8 its people. */
+/**
+ * What the editors offer: the Home box's devices by room, its scenes, from 2.8 its people, and from 2.35 the players and
+ * screens Home lists to this person, with what each offers them now.
+ */
 export function useEditorChoices(): HomeEditorChoices | null {
   const r = useHomeRulesHere();
+  const here = useHomeBoxHere();
+  const open = here?.state.phase === 'open' ? here.state : null;
   const scenes = useHomeScenes(r?.app ?? null, undefined, !!r);
   const people = useHomePeople(r?.app ?? null, !!r && homeRulesPeopleSpoken(r.minor));
+  const media = useHomeMedia(r?.app ?? null, {
+    version: r ? { major: 2, minor: r.minor } : null,
+    role: r?.role ?? null,
+    route: open?.route ?? null,
+    connected: open !== null,
+    enabled: !!r && homeMediaSpoken(r.minor),
+  });
   const devices = r?.devices;
   const rooms = r?.rooms;
-  return useMemo(
-    () =>
-      devices && rooms
-        ? homeEditorChoices(devices, rooms, scenes.data ?? [], people.data?.people ?? [])
-        : null,
-    [devices, rooms, scenes.data, people.data],
-  );
+  return useMemo(() => {
+    if (!devices || !rooms) return null;
+    const base = homeEditorChoices(devices, rooms, scenes.data ?? [], people.data?.people ?? []);
+    if (!media.rows) return base;
+    const roomName = (id: string) => rooms.find((it) => it.id === id)?.name ?? null;
+    return { ...base, media: homeMediaChoices(media.rows, media.groups, roomName) };
+  }, [devices, rooms, scenes.data, people.data, media.rows, media.groups]);
 }
 
 /** The kinds each part offers on this Home box: 2.1's, and from 2.8 its mode, presence and messages. */

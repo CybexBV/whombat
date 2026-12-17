@@ -28,6 +28,7 @@ import {
 } from './ruleWorkshopChoices';
 
 export * from './lightSteps';
+export * from './mediaSteps';
 export * from './ruleForm';
 export * from './ruleWorkshopChoices';
 

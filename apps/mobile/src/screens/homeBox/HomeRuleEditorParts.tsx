@@ -75,6 +75,7 @@ import {
   TogglesRow,
   ValueChoice,
 } from './HomeRuleEditorInputs';
+import { MediaStepRows } from './HomeRuleEditorMedia';
 import { HOME_SIDE, HomeCard, HomeCardHead, HomeSmallButton } from './parts';
 import { HomeEditorButton } from './rules';
 import { useHomeRulesHere } from './rulesHere';
@@ -936,6 +937,8 @@ function DoRows({
       );
     case 'notify':
       return <NotifyRows step={step} onChange={onChange} choices={choices} w={w} />;
+    case 'media':
+      return <MediaStepRows step={step} onChange={onChange} choices={choices} locale={locale} />;
   }
 }
 

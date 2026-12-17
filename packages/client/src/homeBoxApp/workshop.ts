@@ -43,6 +43,7 @@ import {
 } from '@whombat/home-api/v2';
 import { formatHomeNumber, formatHomeReading, formatHomeStateWord } from '../homeBox/format';
 import { homeCapital, homeLightingSpoken, homeSetOptionsText, homeTimeIfWords } from '../homeBox/lightSteps';
+import { type HomeMediaNames, homeMediaStepText, NO_MEDIA_NAMES } from '../homeBox/mediaSteps';
 import { homeRuleEditorWords, homeWeekdays } from '../homeBox/ruleEditor';
 import type { HomeEditorChoices, HomeEditorRoom, HomeEditorValue, HomeWeekday } from '../homeBox/ruleForm';
 import { type HomeRuleNames, homeRunTime, NO_RULE_NAMES } from '../homeBox/rules';
@@ -75,6 +76,8 @@ export interface HomeWorkshopContext {
    * manual override. Absent: nothing new is offered, and what a template has is kept.
    */
   minor?: number | null;
+  /** From 2.35: the media players' names, where the page read them; else a media step names the operator's keys. */
+  media?: HomeMediaNames | null;
 }
 
 /* Who sees it ---------------------------------------------------------------------------------------------------- */
@@ -347,6 +350,9 @@ export function homeWorkshopDoText(step: RuleDo, c: HomeWorkshopContext = {}): s
     case 'notify':
       if (!step.incident) return fillWords(w.notify, { title: step.title });
       return fillWords(w.alert[step.incident.change], { title: step.title });
+    case 'media':
+      // Every value it sends, said as the step has it (2.35).
+      return homeMediaStepText(step, c.media ?? NO_MEDIA_NAMES, { locale: c.locale ?? null });
   }
 }
 

@@ -26,3 +26,5 @@
 - Owners can review what an online appliance account may read. Sign-in remains unavailable.
   When moving from Home Assistant, owners can also review what maintenance jobs do and confirm which ones Home covers.
 - Households can rehearse an alarm and review each person's permissions. Sirens, locks and gates stay disconnected.
+- Control players and screens from Home. Owners and admins can review which actions a routine may take
+  and choose how long that permission lasts.
