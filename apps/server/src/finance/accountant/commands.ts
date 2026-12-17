@@ -167,8 +167,11 @@ export const financeAccountantFileAct = financeCommand({
           .set({
             ...base,
             kind: action.kind,
-            // A paper that goes with any filing (a receipt, an approval, an assessment) keeps the filing it is with.
-            topic: accountantTopicOf(action.kind) ?? row.topic,
+            // A paper that goes with any filing (a receipt, an approval, an assessment) keeps the filing it is with, but
+            // not a person's income tax it was taken for when nothing shows it is a person's own.
+            topic:
+              accountantTopicOf(action.kind) ??
+              (row.topic === 'income_tax' && !ownPerson ? 'other' : row.topic),
             role: action.role ?? accountantRoleOf(action.kind),
             readSource: 'owner',
             readState: reread ? 'reading' : row.readState === 'refused' ? 'refused' : 'read',
@@ -283,10 +286,13 @@ export const financeAccountantFileAct = financeCommand({
     if (reread) {
       const services = ctx.services;
       const burrowId = ctx.burrow.id;
+      // Only a business the owner chose stands over the file's numbers. A file read again as what the owner says it is
+      // goes where its numbers say, like any other.
+      const ownersChoice = action.type === 'assign';
       ctx.background(
         'finance accountant file read again',
         async () => {
-          await readAccountantUpload(services, burrowId, row.id, true);
+          await readAccountantUpload(services, burrowId, row.id, ownersChoice);
         },
         `finance-accountant:${row.id}`,
       );
