@@ -19,6 +19,7 @@ import type {
   ImportPreview,
   Migration,
   MigrationStatus,
+  TakeOverState,
 } from '@whombat/home-api/v2';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { HomeBoxV2Error, HomeHaFolderError, type WhombatHomeApi } from '../homeBox/v2/whombat';
@@ -209,6 +210,13 @@ function takeOverInput(key: string): HomeCallInput<'migration.set'> {
   return { do: 'take_over', what: { stage: 'room', group: key.slice('group:'.length) } };
 }
 
+/** Where one step of Take over stands on the Home box, by its key. */
+function stepState(m: Migration, key: string): TakeOverState | undefined {
+  if (key === 'control') return m.takeOver?.control.state;
+  if (key === 'energy') return m.takeOver?.energy.state;
+  return m.takeOver?.rooms.groups.find((g) => `group:${g.group}` === key)?.state;
+}
+
 /**
  * Take over, run here: control, then each group of rooms, then the energy manager, one after the other. Control that
  * won't switch stops everything; a group Home Assistant didn't switch needs a look and the run goes on, and the energy
@@ -257,11 +265,7 @@ export function useHomeMoveTakeOver(app: HomeAppApi | null, wait: { ms?: number;
       try {
         let m = await app.call('migration.set', input);
         keep(m);
-        const stateOf = (x: Migration) => {
-          if (key === 'control') return x.takeOver?.control.state;
-          if (key === 'energy') return x.takeOver?.energy.state;
-          return x.takeOver?.rooms.groups.find((g) => `group:${g.group}` === key)?.state;
-        };
+        const stateOf = (x: Migration) => stepState(x, key);
         // Home Assistant switches in its own time: read until it is done, while the page is there.
         for (let i = 0; i < waits && stateOf(m) === 'switching'; i++) {
           await new Promise((r) => setTimeout(r, waitMs));
@@ -353,7 +357,11 @@ export function useHomeMoveTakeOver(app: HomeAppApi | null, wait: { ms?: number;
     [one, qc, running],
   );
 
-  /** Hand back one group of rooms, or the energy manager: Home Assistant's automations there go back on. */
+  /**
+   * Hand back one group of rooms, or the energy manager: Home Assistant's automations there go back on. When Home
+   * Assistant doesn't take it, the Home box leaves the step needing a look and keeps trying: the row says so (`not_back`)
+   * and the page stays on Home runs it, read again from the Home box either way.
+   */
   const handBack = useMutation<Migration, unknown, string>({
     mutationFn: async (key) => {
       if (!app) throw unreachable();
@@ -366,10 +374,11 @@ export function useHomeMoveTakeOver(app: HomeAppApi | null, wait: { ms?: number;
     onSuccess: (m, key) => {
       // The Home box's word says it went back; Take over the rest takes it over again from there.
       keep(m);
-      mark(key, null);
-      readAgain(qc);
+      mark(key, stepState(m, key) === 'needs_look' ? 'not_back' : null);
     },
-    onError: (_e, key) => mark(key, null),
+    onError: (_e, key) => mark(key, 'not_back'),
+    // The move too: a hand back that failed has no answer, and the Home box now says the step needs a look.
+    onSettled: () => readAgain(qc, [...MOVE_READS, 'migration']),
   });
 
   /** Hand back everything: the rooms, the energy manager, then control; Home only reads again. */

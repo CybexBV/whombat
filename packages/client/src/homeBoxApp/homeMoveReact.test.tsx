@@ -349,6 +349,90 @@ describe('Take over', () => {
     expect(sent.at(-1)?.input).toEqual({ do: 'hand_back', what: { stage: 'everything' } });
     await waitFor(() => expect(hook.result.current.migration.data?.state).toBe('shadow'));
   });
+
+  it('stays on Home runs it when Home Assistant doesn’t take a room back, and says so on its row', async () => {
+    const { app, sent } = made('done');
+    // As the Home box does it: the hand back fails, and from then on the room needs a look while the box keeps trying.
+    let refused: string | null = null;
+    const box = changed(app, async (call, input, out) => {
+      const what = (input as { do?: string; what?: { stage: string; group?: string } }).what;
+      if (call === 'migration.set' && (input as { do?: string }).do === 'hand_back' && what?.group) {
+        refused = what.group;
+        throw new HomeBoxV2Error({ code: 'home_assistant', problem: 'refused' });
+      }
+      const res = await out();
+      if (call !== 'migration' || !refused) return res;
+      const m = res as Migration;
+      const t = m.takeOver as NonNullable<Migration['takeOver']>;
+      return {
+        ...m,
+        // Another room handed back before left the move taking over.
+        state: 'taking_over',
+        takeOver: {
+          ...t,
+          rooms: {
+            ...t.rooms,
+            groups: t.rooms.groups.map((g) =>
+              g.group === refused
+                ? {
+                    ...g,
+                    state: 'needs_look',
+                    problem: { rule: g.rules[0] ?? '', entity: 'automation.hall', why: 'refused' },
+                  }
+                : g,
+            ),
+          },
+        },
+      } satisfies Migration;
+    });
+    const { wrapper } = wrapperOf();
+    const hook = renderHook(() => ({ migration: useHomeMigration(box), take: useHomeMoveTakeOver(box) }), {
+      wrapper,
+    });
+    await waitFor(() => expect(hook.result.current.migration.data).toBeDefined());
+    const key = `group:${hook.result.current.migration.data?.takeOver?.rooms.groups[0]?.group}`;
+    const reads = sent.filter((s) => s.call === 'migration').length;
+    await act(async () => {
+      await hook.result.current.take.handBack.mutateAsync(key).catch(() => {});
+    });
+    expect(hook.result.current.take.marks).toEqual({ [key]: 'not_back' });
+    // Read again from the Home box, which now says the room needs a look.
+    await waitFor(() =>
+      expect(
+        hook.result.current.migration.data?.takeOver?.rooms.groups.find((g) => `group:${g.group}` === key)
+          ?.state,
+      ).toBe('needs_look'),
+    );
+    expect(sent.filter((s) => s.call === 'migration').length).toBeGreaterThan(reads);
+    const m = hook.result.current.migration.data as Migration;
+    expect(homeMoveShowsRuns(m, hook.result.current.take.marks, false)).toBe(true);
+    const row = homeMoveTakeRows(m, [], hook.result.current.take.marks, 'runs', { locale: 'en' }).find(
+      (r) => r.key === key,
+    );
+    expect(row?.show).toBe('not_back');
+  });
+
+  it('stays on Home runs it with a room and the energy manager handed back', async () => {
+    const { app } = made('done');
+    const hook = taking(app);
+    await waitFor(() => expect(hook.result.current.migration.data).toBeDefined());
+    const m0 = hook.result.current.migration.data as Migration;
+    if (!m0.takeOver?.energy.rule) throw new Error('the made-up home has an energy manager');
+    const key = `group:${m0.takeOver.rooms.groups[0]?.group}`;
+    await act(async () => {
+      await hook.result.current.take.handBack.mutateAsync('energy');
+    });
+    await act(async () => {
+      await hook.result.current.take.handBack.mutateAsync(key);
+    });
+    await waitFor(() => expect(hook.result.current.migration.data?.takeOver?.energy.state).toBe('waiting'));
+    const m = hook.result.current.migration.data as Migration;
+    expect(hook.result.current.take.marks).toEqual({});
+    expect(homeMoveShowsRuns(m, hook.result.current.take.marks, false)).toBe(true);
+    const rows = homeMoveTakeRows(m, [], {}, 'runs', { locale: 'en' });
+    expect(rows.find((r) => r.key === 'energy')?.show).toBe('handed');
+    expect(rows.find((r) => r.key === key)?.show).toBe('handed');
+  });
 });
 
 describe('What still needs Home Assistant', () => {

@@ -176,9 +176,10 @@ export function homeMoveLookLine(
 
 /**
  * How a step went in this run, on top of what the Home box says: queued, under way, failed without an answer, still
- * switching when the page stopped waiting (`slow`), or handing back.
+ * switching when the page stopped waiting (`slow`), handing back, or handed back while Home Assistant didn't take it
+ * (`not_back`).
  */
-export type HomeMoveRunMark = 'queued' | 'switching' | 'failed' | 'slow' | 'handing';
+export type HomeMoveRunMark = 'queued' | 'switching' | 'failed' | 'slow' | 'handing' | 'not_back';
 
 /** A step's row as drawn: its circle, its line, and what stands at its right. */
 export interface HomeMoveTakeRow {
@@ -213,13 +214,26 @@ export type HomeMoveTakeMode = 'take' | 'runs';
 /**
  * Whether Home runs the home: control is Home's and every group and the energy manager is, or was handed back since.
  * Then the page is Home runs it, with Hand back, and Take over the rest for what isn't Home's now.
+ *
+ * A step handed back is `ready` again with its `since`, and the energy manager `waiting` with its `since` while a room
+ * is handed back too. A hand back Home Assistant didn't take leaves the step needing a look while the move stays as it
+ * was: known from this page's mark (`not_back`), or while the move is done, which only a hand back can leave so.
  */
-export function homeMoveRunsHome(m: Migration): boolean {
+export function homeMoveRunsHome(
+  m: Migration,
+  marks: Readonly<Record<string, HomeMoveRunMark>> = {},
+): boolean {
   const t = m.takeOver;
   if (t?.control.state !== 'taken') return false;
-  const settled = (s: { state: TakeOverState; since: string | null }) =>
-    s.state === 'taken' || s.state === 'handing_back' || (s.state === 'ready' && s.since !== null);
-  return t.rooms.groups.every(settled) && (t.energy.rule === null || settled(t.energy));
+  const settled = (key: string, s: { state: TakeOverState; since: string | null }) =>
+    s.state === 'taken' ||
+    s.state === 'handing_back' ||
+    ((s.state === 'ready' || s.state === 'waiting') && s.since !== null) ||
+    (s.state === 'needs_look' && (marks[key] === 'not_back' || m.state === 'done'));
+  return (
+    t.rooms.groups.every((g) => settled(`group:${g.group}`, g)) &&
+    (t.energy.rule === null || settled('energy', t.energy))
+  );
 }
 
 /**
@@ -231,7 +245,7 @@ export function homeMoveShowsRuns(
   marks: Readonly<Record<string, HomeMoveRunMark>>,
   running: boolean,
 ): boolean {
-  if (running || !homeMoveRunsHome(m)) return false;
+  if (running || !homeMoveRunsHome(m, marks)) return false;
   return !Object.values(marks).some((x) => x === 'failed' || x === 'slow');
 }
 

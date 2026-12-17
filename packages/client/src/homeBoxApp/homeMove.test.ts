@@ -450,6 +450,82 @@ describe('Take over', () => {
     expect(homeMoveShowsRuns(m2, { [`group:${first.group}`]: 'failed' }, false)).toBe(false);
     expect(homeMoveShowsRuns(m2, {}, true)).toBe(false);
   });
+  it('stays on Home runs it when Home Assistant didn’t take a room back, with the row that says so', async () => {
+    const { m, rules } = await moved('done');
+    const t = m.takeOver as NonNullable<Migration['takeOver']>;
+    const [first] = t.rooms.groups;
+    if (!first?.rules[0]) throw new Error('the made-up home has a group of rooms with a rule');
+    const key = `group:${first.group}`;
+    // As the Home box leaves it: the room needs a look and keeps trying, the move as it was.
+    const failed = (state: Migration['state']): Migration => ({
+      ...m,
+      state,
+      takeOver: {
+        ...t,
+        rooms: {
+          ...t.rooms,
+          groups: t.rooms.groups.map((g) =>
+            g.group === first.group
+              ? {
+                  ...g,
+                  state: 'needs_look' as const,
+                  problem: {
+                    rule: first.rules[0] as string,
+                    entity: 'automation.hall',
+                    why: 'refused' as const,
+                  },
+                }
+              : g,
+          ),
+        },
+      },
+    });
+    // Everything else was Home's: the move is still done.
+    expect(homeMoveRunsHome(failed('done'))).toBe(true);
+    expect(homeMoveShowsRuns(failed('done'), {}, false)).toBe(true);
+    // Another room was handed back before: this page's own mark keeps it on Home runs it.
+    expect(homeMoveRunsHome(failed('taking_over'))).toBe(false);
+    expect(homeMoveRunsHome(failed('taking_over'), { [key]: 'not_back' })).toBe(true);
+    expect(homeMoveShowsRuns(failed('taking_over'), { [key]: 'not_back' }, false)).toBe(true);
+    const row = homeMoveTakeRows(failed('done'), rules, { [key]: 'not_back' }, 'runs', o).find(
+      (r) => r.key === key,
+    );
+    expect(row?.show).toBe('not_back');
+    expect(row?.line).toMatch(/Home keeps trying/);
+  });
+  it('stays on Home runs it with a room and the energy manager handed back', async () => {
+    const { m, rules } = await moved('done');
+    const t = m.takeOver as NonNullable<Migration['takeOver']>;
+    const [first] = t.rooms.groups;
+    if (!first) throw new Error('the made-up home has a group of rooms');
+    const since = '2026-11-02T09:00:00.000Z';
+    // As the Home box says it: the room ready again, the energy manager waiting for it, each with when.
+    const m2: Migration = {
+      ...m,
+      state: 'taking_over',
+      takeOver: {
+        ...t,
+        rooms: {
+          ...t.rooms,
+          state: 'ready',
+          groups: t.rooms.groups.map((g) =>
+            g.group === first.group ? { ...g, state: 'ready' as const, since } : g,
+          ),
+        },
+        energy: { ...t.energy, rule: t.energy.rule ?? 'rule-energy', state: 'waiting', since },
+      },
+    };
+    expect(homeMoveRunsHome(m2)).toBe(true);
+    expect(homeMoveShowsRuns(m2, {}, false)).toBe(true);
+    const rows = homeMoveTakeRows(m2, rules, {}, 'runs', o);
+    expect(rows.find((r) => r.key === 'energy')?.show).toBe('handed');
+    expect(rows.find((r) => r.key === `group:${first.group}`)?.show).toBe('handed');
+    // Before it was ever taken over, a waiting energy manager has no when: not Home's yet.
+    const t2 = m2.takeOver as typeof t;
+    expect(homeMoveRunsHome({ ...m2, takeOver: { ...t2, energy: { ...t2.energy, since: null } } })).toBe(
+      false,
+    );
+  });
   it('says since when Home runs the energy manager, without a stray full stop', async () => {
     const { m, rules } = await moved('done');
     const energy = homeMoveTakeRows(m, rules, {}, 'runs', o).find((r) => r.key === 'energy');
