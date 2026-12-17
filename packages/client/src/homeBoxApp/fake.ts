@@ -70,6 +70,7 @@ import { fakeHomeBackups, fakeMaintenance, fakeRecoveryCheck } from './fakeBacku
 import { createDemoCameras, isCameraCall } from './fakeCameras';
 import { createFakeHomeDiscovery } from './fakeDiscovery';
 import { createFakeHousehold, type FakeHousehold, type FakeHouseholdScenario } from './fakeHousehold';
+import { createDemoMedia, isMediaCall } from './fakeMedia';
 import { createFakeMoveAi } from './fakeMoveAi';
 import { createFakeMoveIn } from './fakeMoveIn';
 import { createFakeHomeNotify } from './fakeNotify';
@@ -577,6 +578,8 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
       (await dashboards.saveFromAi(dashboard, { person: youPerson, role: role() }))?.id ?? null,
   });
   const rules: FakeHomeRules = createFakeHomeRules({
+    mediaRoom: (player) => media.room(player),
+    resetMaintenance: () => media.resetImport(),
     now,
     home: home.homeState,
     owner: PEOPLE.mara.name,
@@ -594,6 +597,16 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
       if (!answer.ok) throw { error: answer.error };
       return answer.output as never;
     },
+  });
+  const media = createDemoMedia({
+    now: () => now().toISOString(),
+    role: (id) => people.find((p) => p.person === id)?.role,
+    rule: (id) => rules.workshop.get(id)?.body,
+    scene: (id) => rules.hasScene(id),
+    imported: () => !!moving?.snapshot().broughtIn,
+    backupsOn: () => true, // This fixture schedules a nightly backup, even when it is late.
+    pause: () => (controlPaused ? 'paused' : null),
+    changed: (what) => emit({ kind: 'changed', what: [what] }),
   });
   const workshop = createFakeWorkshop({
     hasImport: () => !!moving?.snapshot().broughtIn,
@@ -731,6 +744,7 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
         people = people.filter((p) => p.person !== youPerson);
         cameras.refresh();
         workflows.refresh();
+        media.refresh();
         reachable = false;
         for (const l of [...stateListeners]) l({ state: 'closed', why: 'removed' });
         return { left: true };
@@ -746,6 +760,7 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
         people = people.map((p) => (p.person === person ? next : p));
         cameras.refresh();
         workflows.refresh();
+        media.refresh();
         changed('people');
         return next;
       }
@@ -759,6 +774,7 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
         people = people.filter((p) => p.person !== person);
         cameras.refresh();
         workflows.refresh();
+        media.refresh();
         invites = invites.filter((i) => i.person !== person);
         changed('people', 'invites');
         return { removed: true };
@@ -785,6 +801,7 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
         });
         cameras.refresh();
         workflows.refresh();
+        media.refresh();
         changed('people');
         return { removed: true };
       }
@@ -978,6 +995,7 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
       if (!reachable) refuse({ code: 'unreachable', since: iso(now()) });
       const spec = HOME_CALLS[call];
       if (
+        isMediaCall(call) ||
         isWorkflowCall(call) ||
         isAlarmCall(call) ||
         isCameraCall(call) ||
@@ -1027,6 +1045,11 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
           return homeAnswerOutput(call, output) as HomeCallOutput<N>;
         }
       }
+      if (isMediaCall(call))
+        return homeAnswerOutput(
+          call,
+          media.answer(call, parsed.data, youPerson, role(), route),
+        ) as HomeCallOutput<N>;
       if (isWorkflowCall(call))
         return homeAnswerOutput(
           call,

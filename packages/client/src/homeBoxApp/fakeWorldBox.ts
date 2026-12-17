@@ -80,6 +80,7 @@ import { fakeHomeBackups, fakeMaintenance, fakeRecoveryCheck } from './fakeBacku
 import { boxId, randomBytes } from './fakeBoxIds';
 import { createDemoCameras, isCameraCall } from './fakeCameras';
 import { createFakeHomeDiscovery } from './fakeDiscovery';
+import { createDemoMedia, isMediaCall } from './fakeMedia';
 import { createFakeMoveAi } from './fakeMoveAi';
 import { createFakeMoveIn } from './fakeMoveIn';
 import { createFakeHomeNotify } from './fakeNotify';
@@ -265,6 +266,7 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
     home = FakeWorldHome.parse(next);
     cameras.refresh();
     workflows.refresh();
+    media.refresh();
     if (!stopped) options.save(home);
   };
   const change = (fn: (draft: FakeWorldHome) => void) => {
@@ -360,6 +362,8 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
   });
   // Its automations and scenes (Home API 2.1), on the made-up home's devices.
   const rules = createFakeHomeRules({
+    mediaRoom: (player) => media.room(player),
+    resetMaintenance: () => media.resetImport(),
     now,
     home: made.homeState,
     owner: home.people.find((p) => p.role === 'owner')?.name ?? 'Owner',
@@ -378,6 +382,16 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
     },
   });
 
+  const media = createDemoMedia({
+    now: () => now().toISOString(),
+    role: (id) => home.people.find((p) => p.person === id)?.role,
+    rule: (id) => rules.workshop.get(id)?.body,
+    scene: (id) => rules.hasScene(id),
+    imported: () => !!moving?.snapshot().broughtIn,
+    backupsOn: () => true, // This fixture schedules a nightly backup, even when it is late.
+    pause: () => (controlPaused ? 'paused' : null),
+    changed: (what) => live(() => true, { kind: 'changed', what: [what] }),
+  });
   const workshop = createFakeWorkshop({
     by: home.people.find((p) => p.role === 'owner')?.name,
     hasImport: () => !!moving?.snapshot().broughtIn,
@@ -856,6 +870,8 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
   ): Promise<CallResult> => {
     const person = home.people.find((p) => p.person === who.person);
     if (!person?.ways.some((w) => w.way === who.way)) return { ok: false, error: { code: 'removed' } };
+    if (isMediaCall(call))
+      return { ok: true, output: media.answer(call, input, person.person, person.role, who.route) };
     if (isWorkflowCall(call))
       return {
         ok: true,

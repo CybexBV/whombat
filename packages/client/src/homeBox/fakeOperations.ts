@@ -211,7 +211,7 @@ export function createDemoOperations(demo: Demo) {
         else if (step.do === 'scene') expand(step.scene, demo.scene(step.scene)?.sets, path, when);
         else if (step.do === 'wait')
           effects.push({ ...base, kind: 'wait', for: 'time', seconds: step.seconds });
-        else effects.push({ ...base, kind: 'other', action: step.do });
+        else effects.push({ ...base, kind: 'other', action: step.do === 'media' ? 'media_action' : step.do });
       });
     }
     if ('scene' in subject) expand(subject.scene, subject.sets, 'scene', []);

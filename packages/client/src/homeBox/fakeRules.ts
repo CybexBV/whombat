@@ -70,6 +70,7 @@ type DemoCaller = {
   minor?: number;
 };
 export interface FakeHomeRules {
+  hasScene(id: string): boolean;
   /** Answers a rules or scenes call (Home API 2.1); undefined for any other call. */
   answer(call: string, input: Record<string, unknown>, who: DemoCaller): Promise<FakeRulesAnswer> | undefined;
   windowRun(run: string): RuleRun | undefined;
@@ -96,6 +97,8 @@ export interface FakeHomeRules {
 }
 
 export interface FakeHomeRulesOptions {
+  mediaRoom?(player: string): string | undefined;
+  resetMaintenance?(): void;
   now: () => Date;
   home?: FakeHomeState;
   /** Sends one value as the made-up home's `control` does; throws its refusal (`{ code: 'paused' }` …). */
@@ -304,6 +307,7 @@ function stepsWords(
   people: PersonNames,
 ): string {
   const parts = steps.map((d): string => {
+    if (d.do === 'media') return `ask ${d.player} to ${d.act.kind.replaceAll('_', ' ')}`;
     if (d.do === 'set') return setWords(d, pages);
     if (d.do === 'scene') return `${scenes.get(d.scene)?.name ?? 'a scene'} is set`;
     if (d.do === 'mode') return `the home switches to ${MODE_WORDS[d.to]}`;
@@ -672,6 +676,9 @@ export function createFakeHomeRules(options: FakeHomeRulesOptions): FakeHomeRule
         if (problem) return refuse(problem);
         sets.add(`${d.device}.${d.control}`);
         setDevices.add(d.device);
+      } else if (d.do === 'media') {
+        const room = options.mediaRoom?.(d.player);
+        if (room) sceneRooms.add(room);
       } else if (d.do === 'scene') {
         const scene = scenes.get(d.scene);
         if (!scene) return refuse({ code: 'not_found', what: 'scene' } as HomeError);
@@ -1096,6 +1103,7 @@ export function createFakeHomeRules(options: FakeHomeRulesOptions): FakeHomeRule
 
   const minor = options.minor ?? HOME_API.minor;
   return {
+    hasScene: (id) => scenes.has(id),
     windowRun: (id) => windowCheck.runs.find((r) => r.run === id),
     windowActive: () =>
       rules.get(WINDOW_ALERT.rule)?.body === windowCheck.detail.body && !!rules.get(WINDOW_ALERT.rule)?.on,
@@ -1146,6 +1154,7 @@ export function createFakeHomeRules(options: FakeHomeRulesOptions): FakeHomeRule
       );
     },
     importOperations(action) {
+      if (action !== 'preview') options.resetMaintenance?.();
       if (action === 'clear') {
         operations.clear();
         lighting.bringIn(null);
@@ -1194,6 +1203,11 @@ export function createFakeHomeRules(options: FakeHomeRulesOptions): FakeHomeRule
             }),
           ),
         ];
+        for (const step of [...body.do, ...(body.until?.do ?? [])]) {
+          if (step.do !== 'media') continue;
+          const room = options.mediaRoom?.(step.player);
+          if (room && !rooms.includes(room)) rooms.push(room);
+        }
         rules.set(rule, {
           rule,
           name,
