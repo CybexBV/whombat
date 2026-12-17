@@ -559,12 +559,14 @@ function DiscoveredRow({
             />
           </>
         ) : null}
+        {/* A button's name is its own word, then the device's: “Pair Hue Bridge”, as it is said and spoken to. */}
         {onPair ? (
           <Button
+            id={`${id}-pair`}
             variant="primary"
             size="sm"
             onClick={onPair}
-            aria-describedby={nameId}
+            aria-labelledby={named('pair')}
             data-home-hue-pair={item.id}
           >
             {homeDeviceSetupWords(locale).hue.pair}
@@ -573,7 +575,14 @@ function DiscoveredRow({
         {item.state === 'added' ? (
           <span className={ds.muted}>{dw.alreadyAdded}</span>
         ) : (
-          <Button variant="ghost" size="sm" onClick={onIgnore} aria-describedby={nameId}>
+          <Button
+            id={`${id}-ignore`}
+            variant="ghost"
+            size="sm"
+            onClick={onIgnore}
+            aria-labelledby={named('ignore')}
+            data-home-discovered-ignore=""
+          >
             {item.state === 'ignored' ? dw.ignored : dw.ignore}
           </Button>
         )}

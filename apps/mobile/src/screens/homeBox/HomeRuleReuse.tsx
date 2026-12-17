@@ -1,6 +1,8 @@
 /**
  * Copy the open automation into another room. Home supplies every choice and the complete review; after saving, the
  * copy is read back from Home, which confirms what it controls in the new room or says it differs from the review.
+ * A screen reader starts each step at its top and goes back to Copy to another room when the card closes; without one
+ * the focus is never moved.
  */
 import type { HomeAppApi } from '@whombat/client/home-box-app';
 import { useHomeRuleReuse } from '@whombat/client/home-box-app/react';
@@ -13,6 +15,7 @@ import { Copy, Undo2 } from '../../ui/icons';
 import { PickerRow } from '../../ui/pickerRow';
 import { Button } from '../../ui/primitives';
 import { RadioCards } from '../../ui/radioCards';
+import { Touchable } from '../../ui/Touchable';
 import { useSaidOnIphone } from './Everyday';
 import { HomeCard, HomeCardHead, HomeSmallButton } from './parts';
 import { HomeRuleNote } from './rules';
@@ -25,21 +28,30 @@ const FOCUS_AFTER_MS = 300;
 const REVIEW_LOW_SECONDS = 10;
 
 /**
- * A screen reader starts each step at its top, and a saved or undone copy at what happened: the button pressed goes
- * with the step it was on, and the focus would land anywhere. Nothing moves without a screen reader.
+ * A screen reader starts each step at its top, a saved or undone copy at what happened, and a closed card back on the
+ * button that opened it: the button pressed goes with the step it was on, and the focus would land anywhere. Opening
+ * the copy leaves for its page, so nothing is given back then. Nothing moves without a screen reader.
  */
-function useFocusOnPhase(ref: RefObject<View | null>, phase: Reuse['phase']) {
+function useFocusOnPhase(
+  start: RefObject<View | null>,
+  opener: RefObject<View | null>,
+  giveBack: RefObject<boolean>,
+  phase: Reuse['phase'],
+) {
   const was = useRef(phase);
   useEffect(() => {
     const before = was.current;
     was.current = phase;
-    if (before === phase || phase === 'closed') return;
+    if (before === phase) return;
+    const target = phase !== 'closed' ? start : giveBack.current ? opener : null;
+    giveBack.current = true;
+    if (!target) return;
     let alive = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
     void AccessibilityInfo.isScreenReaderEnabled().then((on) => {
       if (!on || !alive) return;
       timer = setTimeout(() => {
-        const node = findNodeHandle(ref.current);
+        const node = findNodeHandle(target.current);
         if (node) AccessibilityInfo.setAccessibilityFocus(node);
       }, FOCUS_AFTER_MS);
     });
@@ -47,7 +59,7 @@ function useFocusOnPhase(ref: RefObject<View | null>, phase: Reuse['phase']) {
       alive = false;
       if (timer) clearTimeout(timer);
     };
-  }, [ref, phase]);
+  }, [start, opener, giveBack, phase]);
 }
 
 export function HomeRuleReuse({
@@ -68,7 +80,9 @@ export function HomeRuleReuse({
   const theme = useTheme();
   const top = useRef<number | null>(null);
   const start = useRef<View>(null);
-  useFocusOnPhase(start, phase);
+  const opener = useRef<View>(null);
+  const giveBack = useRef(true);
+  useFocusOnPhase(start, opener, giveBack, phase);
   // A long list of choices can leave the phone scrolled past the start of the review.
   useEffect(() => {
     if (top.current !== null && phase !== 'closed' && phase !== 'loading') {
@@ -77,12 +91,12 @@ export function HomeRuleReuse({
   }, [phase, scroll]);
 
   // Live regions reach TalkBack; an error is said to VoiceOver too. A new step, saved, undone or unavailable, is
-  // read where the focus lands (above), so it isn't said twice.
+  // read where the focus lands (above) and is no live region, so TalkBack doesn't say it twice.
   const status = flow.error;
   useEffect(() => {
     if (Platform.OS === 'ios' && status) AccessibilityInfo.announceForAccessibility(status);
   }, [status]);
-  // What Home holds once it is read back, announced once like the outcome above.
+  // What Home holds once it is read back, said once it is known: “checking” would talk over the focus landing on Saved.
   const check =
     phase !== 'saved'
       ? null
@@ -109,7 +123,7 @@ export function HomeRuleReuse({
       }}
     >
       {phase === 'closed' ? (
-        <Button label={w.copy} icon={Copy} variant="secondary" wrap onPress={flow.open} />
+        <CopyOpener ref={opener} label={w.copy} onPress={flow.open} />
       ) : (
         <HomeCard>
           <HomeCardHead
@@ -126,7 +140,7 @@ export function HomeRuleReuse({
           />
           <View style={{ paddingHorizontal: 16, paddingBottom: 16, gap: 14 }}>
             {phase === 'loading' && (
-              <View ref={start} accessible accessibilityLiveRegion="polite">
+              <View ref={start} accessible>
                 <Text>{w.loading}</Text>
               </View>
             )}
@@ -152,7 +166,7 @@ export function HomeRuleReuse({
             {phase === 'review' && <Review flow={flow} room={room ?? ''} />}
             {finished && (
               <View style={{ gap: 5 }}>
-                <View key={phase} ref={start} accessible accessibilityLiveRegion="polite" style={{ gap: 5 }}>
+                <View key={phase} ref={start} accessible style={{ gap: 5 }}>
                   <Text weight={600}>{phase === 'saved' ? w.saved : w.undone}</Text>
                   {phase === 'saved' && <Text lh={1.45}>{flow.name}</Text>}
                 </View>
@@ -166,7 +180,7 @@ export function HomeRuleReuse({
                       size={13.5}
                       lh={1.45}
                       color={flow.check === 'confirmed' ? theme.colors.okText : theme.colors.mut}
-                      accessibilityLiveRegion="polite"
+                      accessibilityLiveRegion={flow.check === 'checking' ? 'none' : 'polite'}
                       testID="home-rule-reuse-check"
                     >
                       {check}
@@ -199,6 +213,7 @@ export function HomeRuleReuse({
                   label={w.openCopy}
                   disabled={busy}
                   onPress={() => {
+                    giveBack.current = false;
                     flow.close();
                     onOpen(created);
                   }}
@@ -217,6 +232,53 @@ export function HomeRuleReuse({
         </HomeCard>
       )}
     </View>
+  );
+}
+
+/**
+ * Copy to another room, drawn as the app's secondary button with its icon, on a touchable that a screen reader's focus
+ * can be given back to when the card closes.
+ */
+function CopyOpener({
+  ref,
+  label,
+  onPress,
+}: {
+  ref: RefObject<View | null>;
+  label: string;
+  onPress: () => void;
+}) {
+  const theme = useTheme();
+  return (
+    <Touchable
+      ref={ref}
+      accessibilityLabel={label}
+      feedback="wash"
+      ringRadius={12}
+      onPress={onPress}
+      testID="home-rule-reuse-open"
+      style={{
+        minHeight: 44,
+        borderRadius: 12,
+        alignItems: 'center',
+        justifyContent: 'center',
+        paddingHorizontal: 12,
+        borderWidth: 1,
+        borderColor: theme.colors.line2,
+      }}
+    >
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, maxWidth: '100%' }}>
+        <Copy size={17} color={theme.colors.ink} strokeWidth={1.9} />
+        <Text
+          size={15}
+          weight={500}
+          color={theme.colors.ink}
+          style={{ flexShrink: 1, textAlign: 'center', paddingVertical: 8 }}
+        >
+          {label}
+        </Text>
+      </View>
+    </Touchable>
   );
 }
 

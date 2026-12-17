@@ -1,9 +1,9 @@
 /**
  * Copying an automation into another room on the phone, once saved: the copy as the Home box reads it back (what it
  * controls in the new room, or that it differs from the review), said to a screen reader, with Undo kept. A screen
- * reader also starts each step at its top and a saved copy at what happened, hears whether a room has anything that
- * matches, and hears the countdown once when it runs low. The flow itself is the shared hook's
- * (`ruleReuseReact.test.tsx`); this draws its answers.
+ * reader also starts each step at its top and a saved copy at what happened, hears each of them once, goes back to the
+ * button that opened the card when it closes, hears whether a room has anything that matches, and hears the countdown
+ * once when it runs low. The flow itself is the shared hook's (`ruleReuseReact.test.tsx`); this draws its answers.
  */
 import { AccessibilityInfo, Platform } from 'react-native';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -161,9 +161,10 @@ describe('a copy saved in another room, on the phone', () => {
     }
   });
 
-  it('says it is checking while the Home box reads the copy back', async () => {
+  it('shows it is checking while the Home box reads the copy back, without saying it over Saved', async () => {
     const screen = await draw({ check: 'checking' });
     expect(screen.texts()).toContain(W.checking);
+    expect(checkOf(screen)?.props.accessibilityLiveRegion).toBe('none');
   });
 });
 
@@ -178,6 +179,8 @@ describe('copying to another room with a screen reader', () => {
     const saved = reader.focused[0] as { props: Record<string, unknown> };
     expect(saved.props.accessible).toBe(true);
     expect(wordsIn(saved)).toContain(W.saved);
+    // Where the focus lands is heard there; as a live region too, TalkBack would say it twice.
+    expect(saved.props.accessibilityLiveRegion).toBeUndefined();
 
     state = { ...state, phase: 'undone' };
     await screen.rerender(page());
@@ -185,12 +188,47 @@ describe('copying to another room with a screen reader', () => {
     expect(wordsIn(reader.focused[1])).toContain(W.undone);
   });
 
+  it('goes back to the button that opened the card when it closes, but not when the copy opens', async () => {
+    reader.on = true;
+    const screen = await draw({ phase: 'undone' });
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      state = { ...state, phase: 'closed' };
+      await screen.rerender(page());
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(reader.focused).toHaveLength(1);
+      const opener = reader.focused[0] as { props: Record<string, unknown> };
+      expect(opener.props.accessibilityLabel).toBe(W.copy);
+      expect(opener.props.accessibilityRole).toBe('button');
+
+      state = { ...state, phase: 'saved', created: 'hr_copy' };
+      await screen.rerender(page());
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(reader.focused).toHaveLength(2);
+      // Open copy leaves for the copy's page: the focus isn't sent back to a page that is going.
+      await screen
+        .buttons()
+        .find((b) => b.label === W.openCopy)
+        ?.press();
+      state = { ...state, phase: 'closed' };
+      await screen.rerender(page());
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(reader.focused).toHaveLength(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('moves nothing without a screen reader', async () => {
     const screen = await draw({ phase: 'review', seconds: 60, slots: [], lines: [] });
     state = { ...state, phase: 'saved' };
     await screen.rerender(page());
     await screen.settle();
+    state = { ...state, phase: 'closed' };
+    await screen.rerender(page());
+    await screen.settle();
     expect(reader.focused).toEqual([]);
+    expect(screen.buttons().some((b) => b.label === W.copy)).toBe(true);
   });
 
   it('says whether the room chosen has anything that matches, once its choices are there', async () => {

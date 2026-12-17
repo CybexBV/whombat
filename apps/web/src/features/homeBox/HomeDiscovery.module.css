@@ -22,7 +22,9 @@
   color: var(--ink2);
 }
 
+/* Positioned, so its words for a screen reader alone stay inside the page's scroll instead of lengthening the frame. */
 .stack {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: 16px;

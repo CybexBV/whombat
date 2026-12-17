@@ -12,7 +12,9 @@
   gap: 8px;
 }
 
+/* Positioned, so its words for a screen reader alone stay inside the page's scroll instead of lengthening the frame. */
 .panel {
+  position: relative;
   align-self: stretch;
 }
 
@@ -59,9 +61,10 @@
   flex: none;
   align-items: center;
   justify-content: center;
-  width: 34px;
-  height: 34px;
-  margin: -4px -8px 0 0;
+  /* A 48px target around the 18px cross, drawn where a 34px one was: the margins keep the heading's line. */
+  width: 48px;
+  height: 48px;
+  margin: -11px -15px -7px 0;
   border: 0;
   border-radius: var(--radius-button);
   background: transparent;
@@ -84,7 +87,7 @@
   opacity: 0.5;
 }
 
-.panel > :global(p[role="alert"]) {
+.panel > .error {
   margin: 12px 20px 0;
 }
 
@@ -422,14 +425,12 @@
     padding: 12px 16px 16px;
   }
 
-  .panel > :global(p[role="alert"]) {
+  .panel > .error {
     margin: 12px 16px 0;
   }
 
   .close {
-    width: 44px;
-    height: 44px;
-    margin: -10px -12px 0 0;
+    margin: -12px -14px -8px 0;
   }
 
   .input,

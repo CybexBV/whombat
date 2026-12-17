@@ -42,6 +42,7 @@ const WORDS = {
   checking: 'Checking the copy',
   differs: 'The copy differs',
   unchecked: 'Couldn’t read the copy',
+  expired: 'The review ran out',
 };
 
 type State = Record<string, unknown> & { phase: string };
@@ -258,9 +259,17 @@ describe('Copy to another room', () => {
     expect(expiring().textContent).toContain('9');
     again({ seconds: 8 });
     expect(expiring().textContent).toContain('9');
-    again({ seconds: 0 });
+    // Run out, the same region says so once; the note shows it without an alert of its own, so it isn't heard twice.
+    again({ seconds: 0, error: WORDS.expired });
     expect(save().disabled).toBe(true);
-    again({ seconds: 12 });
+    expect(expiring().getAttribute('data-home-rule-reuse-expiring')).toBe('expired');
+    expect(expiring().textContent).toBe(WORDS.expired);
+    expect(document.querySelector('[data-home-rule-reuse-error]')?.textContent).toContain(WORDS.expired);
+    expect(screen.queryByRole('alert')).toBeNull();
+    // Any other trouble with the review is still an alert.
+    again({ error: 'The automation changed' });
+    expect(screen.getByRole('alert').textContent).toContain('changed');
+    again({ seconds: 12, error: null });
     await user.click(save());
     expect(actions.save).toHaveBeenCalledOnce();
     await user.click(screen.getByRole('button', { name: WORDS.back }));

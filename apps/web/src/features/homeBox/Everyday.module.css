@@ -55,6 +55,8 @@
 }
 
 .step {
+  /* Keep the hidden step label inside this scroll area when a control takes focus. */
+  position: relative;
   display: grid;
   /* The number's column grows with the person's text size, as the number does. */
   grid-template-columns: 1.75rem minmax(0, 1fr) auto;

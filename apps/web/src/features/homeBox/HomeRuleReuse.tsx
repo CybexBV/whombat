@@ -146,7 +146,12 @@ export function RuleReuse({
             </button>
           </div>
           {reuse.error ? (
-            <p className={x.note} role="alert" data-home-rule-reuse-error="">
+            // A review that ran out is said by the review's own countdown region, so it isn't heard twice.
+            <p
+              className={cx(x.note, s.error)}
+              role={phase === 'review' && reuse.error === w.expired ? undefined : 'alert'}
+              data-home-rule-reuse-error=""
+            >
               <Icon icon={TriangleAlert} size={15} />
               <span>{reuse.error}</span>
             </p>
@@ -422,11 +427,14 @@ function Review({ reuse, id }: { reuse: Reuse; id: string }) {
   const room = reuse.rooms.find((r) => r.room === reuse.room)?.name ?? reuse.room;
   const expired = reuse.seconds <= 0;
   const low = !expired && reuse.seconds <= REVIEW_LOW_SECONDS;
-  // The countdown is said once when it runs low, never every second; the timer itself stays quiet.
+  // The countdown is said once when it runs low and once when it has run out, never every second; the timer itself
+  // stays quiet. Run out is the hook's to say: it doesn't while a save is under way.
   const [warned, setWarned] = useState<number | null>(null);
   useEffect(() => {
     if (low && warned === null) setWarned(reuse.seconds);
   }, [low, warned, reuse.seconds]);
+  const ranOut = reuse.error !== null && reuse.error === w.expired;
+  const said = ranOut ? w.expired : warned === null ? '' : `${w.expires} ${warned}s`;
   return (
     <div className={s.body}>
       <dl className={s.summary}>
@@ -497,8 +505,12 @@ function Review({ reuse, id }: { reuse: Reuse; id: string }) {
           {`${w.expires} ${Math.max(0, reuse.seconds)}s`}
         </span>
       </p>
-      <span className={s.srOnly} role="status" data-home-rule-reuse-expiring={warned === null ? '' : 'yes'}>
-        {warned === null ? '' : `${w.expires} ${warned}s`}
+      <span
+        className={s.srOnly}
+        role="status"
+        data-home-rule-reuse-expiring={ranOut ? 'expired' : warned === null ? '' : 'yes'}
+      >
+        {said}
       </span>
       <p className={s.quiet}>{w.off}</p>
       <div className={s.acts}>
