@@ -76,6 +76,9 @@ async function showMeasurement(field: Locator) {
   await field.evaluate((el) => el.parentElement?.scrollIntoView({ block: 'center', behavior: 'instant' }));
   await expect(field).toBeInViewport({ ratio: 1 });
   await expect(field.locator('..')).toBeInViewport({ ratio: 0.95 });
+  const actions = field.page().locator(`${ITEM} > :last-child button`);
+  await expect(actions).toHaveCount(2);
+  for (const action of await actions.all()) await expect(action).toBeInViewport({ ratio: 1 });
 }
 
 /**

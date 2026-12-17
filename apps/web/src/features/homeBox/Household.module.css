@@ -615,6 +615,25 @@
   overflow-wrap: anywhere;
 }
 
+/* Long forms scroll above their buttons. Leave room inside the scroller for focus rings. */
+.pinnedSheet {
+  display: flex;
+  flex-direction: column;
+}
+
+.sheetBody {
+  min-height: 5rem;
+  margin: -6px -6px 0;
+  padding: 6px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scroll-padding: 6px;
+}
+
+.pinnedSheet .sheetActions {
+  flex: none;
+}
+
 .sheet:focus {
   outline: 0;
 }

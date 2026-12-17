@@ -635,6 +635,7 @@ function ItemSheet({
       open
       onClose={onClose}
       title={title}
+      pinActions
       data="workflows-item"
       actions={
         <>
