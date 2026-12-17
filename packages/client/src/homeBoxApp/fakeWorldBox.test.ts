@@ -4,14 +4,18 @@ import {
   CLAIM_JOBS,
   HOME_LINK_CHUNK_BYTES,
   MigrationLedgerInput,
+  type OperationReviewOf,
   type PeerIdString,
   PushSetupInput,
 } from '@whombat/home-api/v2';
 import {
   APP_SENSOR_EXAMPLES,
+  GROUP_ACTION_EXAMPLES as actions,
   CHANNEL_EXAMPLES,
   GROUP_EXAMPLES,
+  RULES_HELPERS_EXAMPLES as helpers,
   LEDGER_EXAMPLES,
+  MOTION_TEMPLATE,
   PUSH_EXAMPLES,
 } from '@whombat/home-api/v2/examples';
 import {
@@ -73,6 +77,7 @@ async function session(
   identity: Awaited<ReturnType<typeof generateIdentity>>,
   route: 'whombat' | 'own_link' | 'home_network' = 'whombat',
   appKind: 'browser' | 'phone' = 'browser',
+  minor?: number,
 ) {
   const [mine, theirs] = memoryByteStreamPair();
   box.accept('app', theirs, 'app', route);
@@ -82,6 +87,7 @@ async function session(
     identity,
     appKind,
     appVersion: '1.0.0',
+    ...(minor !== undefined && { api: { major: 2, minor } }),
   });
 }
 
@@ -222,6 +228,9 @@ describe('the fake world’s Home box', () => {
     const s = await session(box, mara);
     const people = await s.call('people', {});
     expect(people.people.map((p) => p.ways)).toEqual([null, null, null]);
+    await expect(s.call('rules.operations', { view: 'gaps' })).rejects.toMatchObject({
+      error: { code: 'not_allowed', need: 'admin' },
+    });
     await expect(s.call('joins', {})).rejects.toMatchObject({ error: { code: 'not_allowed' } });
     expect(await s.call('me.leave', {})).toEqual({ left: true });
     expect(box.home().people.some((p) => p.name === 'Mara Okafor')).toBe(false);
@@ -408,6 +417,71 @@ describe('the fake world’s move from Home Assistant', () => {
     await back.close();
   });
 
+  it('keeps 2.29 commands and helper changes across sealed owner sessions, excluding the relay', async () => {
+    const { box } = await start('fresh');
+    const app = await generateIdentity();
+    await joinHomeBoxOverPipe({
+      pipe: letters(box),
+      appIdentity: app,
+      letters: FAKE_WORLD_HOME_LETTERS,
+      name: 'New owner',
+      joiner: { kind: 'browser', device: 'Firefox' },
+    });
+    box.linkOn();
+    const direct = await session(box, app, 'home_network');
+    const p = await direct.call('groups.actions', actions.preview.input);
+    if (p.status !== 'preview') throw new Error(p.status);
+    expect(p.writes.map((w) => w.member)).toEqual(actions.preview.output.writes.map((w) => w.member));
+    const run = { ...actions.run.input, confirm: p.confirm };
+    expect(await direct.call('rules.helpers', helpers.set.input)).toEqual(helpers.set.output);
+    await direct.close();
+    const relay = await session(box, app);
+    await expect(relay.call('groups.actions', run)).rejects.toMatchObject({
+      error: { code: 'not_allowed', need: 'owner' },
+    });
+    await expect(relay.call('rules.helpers', helpers.imported.input)).rejects.toMatchObject({
+      error: { code: 'not_allowed', need: 'admin' },
+    });
+    const link = await session(box, app, 'own_link');
+    const result = await link.call('groups.actions', run);
+    expect(result).toMatchObject({
+      status: 'ran',
+      again: false,
+      outcomes: [{ result: 'confirmed' }, { result: 'confirmed' }, { result: 'confirmed' }],
+    });
+    expect(await link.call('groups.actions', run)).toEqual({ ...result, again: true });
+    await expect(relay.call('groups.actions', run)).rejects.toMatchObject({
+      error: { code: 'not_allowed', need: 'owner' },
+    });
+    await link.call('control', {
+      device: 'living-reading-lamp',
+      control: 'on',
+      value: false,
+      request: 'rq_manual_change',
+    });
+    expect(await link.call('groups.actions', actions.result.input)).toMatchObject({
+      again: true,
+      outcomes: [
+        { result: 'confirmed' },
+        { result: 'confirmed' },
+        { result: 'overridden', reading: { on: false } },
+      ],
+    });
+    expect(await link.call('rules.helpers', helpers.set.input)).toMatchObject({
+      again: true,
+      helper: { reading: { value: 4 } },
+    });
+    const created = await link.call('rules.helpers', { ...helpers.save.input, helper: 'visits' });
+    if (created.status !== 'saved') throw new Error(created.status);
+    const undo = { action: 'undo', undo: created.undo } as const;
+    await expect(relay.call('rules.workshop', undo)).rejects.toMatchObject({
+      error: { code: 'not_allowed' },
+    });
+    expect(await link.call('rules.workshop', undo)).toMatchObject({ status: 'undone' });
+    await link.close();
+    await relay.close();
+  });
+
   it('keeps a group preview on this box across direct sessions and blocks relay reads, saves and replays', async () => {
     const { box } = await start('fresh');
     const app = await generateIdentity();
@@ -588,5 +662,276 @@ describe('the fake world’s move from Home Assistant', () => {
     expect(record.migration).toMatchObject({ phase: 'control' });
     const again = createFakeWorldHomeBox({ home: record, publicKey: pair.publicKey, save: () => {} });
     expect(again.migration.migration()).toEqual(box.migration.migration());
+  });
+});
+
+describe('operation reviews over a sealed Home session', () => {
+  async function connected(migration?: FakeMigrationScenario) {
+    const { box } = await start('fresh', migration);
+    const app = await generateIdentity();
+    await joinHomeBoxOverPipe({
+      pipe: letters(box),
+      appIdentity: app,
+      letters: FAKE_WORLD_HOME_LETTERS,
+      name: 'Robin',
+      joiner: { kind: 'browser', device: 'Studio browser' },
+    });
+    const s = await session(box, app, 'home_network');
+    async function review(of: OperationReviewOf, limit?: number) {
+      const out = await s.call('rules.operations', { view: 'review', of, limit });
+      if (out.status !== 'review') throw new Error(JSON.stringify(out));
+      return out.review;
+    }
+    return { box, app, s, review };
+  }
+  it('lets an admin review a move over the relay without exposing its direction', async () => {
+    const { box } = await start('shared');
+    const app = await generateIdentity();
+    const waiting = joinHomeBoxOverPipe({
+      pipe: letters(box),
+      appIdentity: app,
+      letters: FAKE_WORLD_HOME_LETTERS,
+      name: 'Robin',
+      joiner: { kind: 'phone', device: 'Studio phone' },
+    });
+    await expect.poll(() => box.home().joins.length).toBe(1);
+    box.ownerAnswers('admin');
+    expect((await waiting).ok).toBe(true);
+    const s = await session(box, app, 'whombat', 'phone');
+    try {
+      const { draft } = await s.call('scenes.draft', {
+        name: 'Blinds',
+        room: null,
+        sets: [{ device: 'living-blind', control: 'move', value: 'down' }],
+      });
+      const result = await s.call('rules.operations', { view: 'review', of: { of: 'draft', draft } });
+      expect(result).toMatchObject({
+        status: 'review',
+        review: {
+          effects: [
+            { kind: 'scene' },
+            { operation: 'move', terms: { retry: 'never', feedback: 'movement' } },
+          ],
+        },
+      });
+      expect(JSON.stringify(result)).not.toContain('"down"');
+    } finally {
+      await s.close();
+    }
+  });
+  const stale = 'a'.repeat(32);
+  const changed = { error: { code: 'expired', operation: { problem: 'review_changed', at: null } } };
+  it('saves a scene, detects a changed level across pages, and accepts an edit while on', async () => {
+    const { s, review } = await connected();
+    try {
+      const sceneDraft = async (value: number, scene?: string) => {
+        const { draft } = await s.call('scenes.draft', {
+          scene,
+          name: 'Sunrise',
+          room: 'kitchen',
+          sets: [{ device: 'kitchen-ceiling', control: 'level', value }],
+        });
+        const r = await review({ of: 'draft', draft });
+        await expect(s.call('scenes.save', { draft, reviewed: stale })).rejects.toMatchObject(changed);
+        const saved = await s.call('scenes.save', { draft, reviewed: r.digest });
+        expect(saved.accepted).toEqual({ review: r.digest, named: true, grant: r.grant });
+        expect(await s.call('rules.operations', { view: 'review', of: { of: 'draft', draft } })).toEqual({
+          status: 'refused',
+          why: 'not_found',
+          digest: null,
+        });
+        return saved.scene;
+      };
+      const scene = await sceneDraft(31);
+      const make = async (rule?: string) =>
+        s.call('rules.draft', {
+          rule,
+          name: 'Morning',
+          body: {
+            kind: 'steps',
+            when: [{ on: 'start' }],
+            onlyIf: [],
+            do: [
+              { do: 'scene', scene },
+              { do: 'wait', seconds: 15 },
+            ],
+            until: null,
+          },
+          takesOver: [],
+        });
+      const { draft } = await make();
+      const of = { of: 'draft', draft } as const;
+      const a = await review(of, 1);
+      expect(a.effects).toMatchObject([{ kind: 'scene', scene }]);
+      if (!a.next) throw new Error('missing next page');
+      const page = { view: 'review', of, page: a.next } as const;
+      expect(await s.call('rules.operations', page)).toMatchObject({
+        review: {
+          from: 1,
+          effects: [
+            { operation: 'brightness', value: 'kitchen-ceiling.level', inScene: { scene, step: 0 } },
+            { kind: 'wait', seconds: 15 },
+          ],
+        },
+      });
+      await sceneDraft(32, scene);
+      const b = await review(of);
+      expect(await s.call('rules.operations', page)).toEqual({
+        status: 'refused',
+        why: 'changed',
+        digest: b.digest,
+      });
+      await expect(s.call('rules.save', { draft, reviewed: a.digest })).rejects.toMatchObject(changed);
+      const saved = await s.call('rules.save', { draft, reviewed: b.digest });
+      expect(saved.on).toBe(false);
+      expect(saved.accepted).toBeUndefined();
+      const rule = saved.rule;
+      const current = await review({ of: 'rule', rule });
+      expect(await s.call('rules.switch', { rule, on: true, reviewed: current.digest })).toMatchObject({
+        on: true,
+        accepted: { review: current.digest, named: true },
+      });
+      const edit = await make(rule);
+      const next = await review({ of: 'draft', draft: edit.draft });
+      expect(await s.call('rules.save', { draft: edit.draft, reviewed: next.digest })).toMatchObject({
+        on: true,
+        accepted: { review: next.digest },
+      });
+    } finally {
+      await s.close();
+    }
+  });
+
+  it('requires all current peer digests and keeps every rule off on a missed or stale peer', async () => {
+    const { s, review } = await connected();
+    try {
+      const add = async (device: string) => {
+        const { draft } = await s.call('rules.draft', {
+          name: 'Lights',
+          takesOver: ['automation.dawn'],
+          body: {
+            kind: 'steps',
+            when: [{ on: 'start' }],
+            onlyIf: [],
+            do: [{ do: 'set', device, control: 'on', value: true }],
+            until: null,
+          },
+        });
+        return (await s.call('rules.save', { draft })).rule;
+      };
+      const rule = await add('kitchen-ceiling'),
+        peer = await add('bedroom-lamp');
+      const a = await review({ of: 'rule', rule }),
+        b = await review({ of: 'rule', rule: peer });
+      expect(a.together).toEqual([peer]);
+      const input = { rule, on: true, reviewed: a.digest };
+      await expect(s.call('rules.switch', input)).rejects.toMatchObject(changed);
+      await expect(
+        s.call('rules.switch', { ...input, together: [{ rule: peer, reviewed: stale }] }),
+      ).rejects.toMatchObject(changed);
+      for (const id of [rule, peer]) {
+        expect((await s.call('rule', { rule: id })).on).toBe(false);
+        expect((await review({ of: 'rule', rule: id })).held).toBeNull();
+      }
+      expect(
+        await s.call('rules.switch', { ...input, together: [{ rule: peer, reviewed: b.digest }] }),
+      ).toMatchObject({ accepted: { named: true, review: a.digest } });
+      expect((await review({ of: 'rule', rule: peer })).held).toMatchObject({
+        ...b.grant,
+        state: 'reviewed',
+      });
+      expect((await s.call('rule', { rule: peer })).on).toBe(true);
+    } finally {
+      await s.close();
+    }
+  });
+
+  it('saves a local workshop template off and reviews the second action before switching', async () => {
+    const { s, review } = await connected();
+    try {
+      expect(await s.call('rules.operations', { view: 'gaps' })).toEqual({ status: 'gaps', gaps: null });
+      const instance = await s.call('rules.workshop', {
+        action: 'instantiate',
+        template: MOTION_TEMPLATE.template,
+        revision: 1,
+        name: 'Keuken',
+        args: [
+          { param: 'movement', value: { kind: 'source', value: 'kitchen-presence.present' } },
+          { param: 'light', value: { kind: 'target', device: 'kitchen-island', control: 'on' } },
+          { param: 'quiet', value: { kind: 'duration', seconds: 180 } },
+        ],
+      });
+      if (instance.status !== 'instance' || !instance.review) throw new Error(JSON.stringify(instance));
+      const saved = await s.call('rules.workshop', { action: 'instance.save', review: instance.review });
+      if (saved.status !== 'saved' || saved.saved.what !== 'rule') throw new Error(JSON.stringify(saved));
+      const { rule } = saved.saved;
+      expect(await s.call('rule', { rule })).toMatchObject({ on: false, body: instance.body });
+      const r = await review({ of: 'rule', rule });
+      expect(r.effects).toMatchObject([
+        { value: 'kitchen-island.on', when: [] },
+        { value: 'kitchen-island.on', when: [{ guard: 'until' }] },
+      ]);
+      expect(await s.call('rules.switch', { on: true, rule, reviewed: r.digest })).toMatchObject({
+        on: true,
+        accepted: { named: true },
+      });
+    } finally {
+      await s.close();
+    }
+  });
+
+  it('binds gaps to each import and refuses a partial scene across minor versions', async () => {
+    const { box, app, s, review } = await connected('bring_in');
+    const bringIn = async () => {
+      const preview = await s.call('import.preview', {});
+      expect(preview.operations).toEqual({ gaps: 3, skipped: 0, partialScenes: 1 });
+      expect((await s.call('import.commit', { preview: preview.preview })).operations).toEqual(
+        preview.operations,
+      );
+    };
+    await bringIn();
+    const first = await s.call('rules.operations', { view: 'gaps', limit: 1 });
+    if (first.status !== 'gaps' || !first.gaps?.next) throw new Error('missing gap page');
+    const page = { view: 'gaps', page: first.gaps.next } as const;
+    expect(await s.call('rules.operations', page)).toMatchObject({
+      gaps: {
+        from: 1,
+        next: null,
+        gaps: [{ code: 'templated_service' }, { domain: 'shell_command', service: null }],
+      },
+    });
+    await bringIn();
+    expect(await s.call('rules.operations', page)).toMatchObject({ status: 'refused', why: 'changed' });
+    const scene = (await s.call('scenes', {})).scenes.find((x) => x.from === 'scene.homeaway')?.scene;
+    if (!scene) throw new Error('missing imported scene');
+    const { draft } = await s.call('rules.draft', {
+      name: 'Departure',
+      takesOver: [],
+      body: { kind: 'steps', when: [{ on: 'start' }], onlyIf: [], do: [{ do: 'scene', scene }], until: null },
+    });
+    const { rule } = await s.call('rules.save', { draft });
+    expect(await review({ of: 'rule', rule })).toMatchObject({
+      accepts: false,
+      partialScenes: [{ scene, why: 'bring_in', steps: 6, leftOut: 6 }],
+    });
+    await expect(s.call('rules.switch', { rule, on: true })).rejects.toMatchObject({
+      error: { code: 'invalid_input', operation: { problem: 'partial_scene', scene } },
+    });
+    await s.close();
+    const older = await session(box, app, 'home_network', 'browser', 27);
+    try {
+      await expect(older.call('rules.operations', { view: 'gaps' })).rejects.toMatchObject({
+        error: { code: 'unknown_call' },
+      });
+      await expect(older.call('rules.switch', { rule, on: true, reviewed: stale })).rejects.toMatchObject({
+        error: { code: 'invalid_input', paths: ['reviewed'] },
+      });
+      await expect(older.call('rules.switch', { rule, on: true })).rejects.toMatchObject({
+        error: { code: 'invalid_input', paths: ['actions[0]'] },
+      });
+      expect(await older.call('import.preview', {})).not.toHaveProperty('operations');
+    } finally {
+      await older.close();
+    }
   });
 });

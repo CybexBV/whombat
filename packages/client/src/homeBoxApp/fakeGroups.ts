@@ -30,6 +30,7 @@ import {
 } from '@whombat/home-api/v2';
 import {
   GROUP_EXAMPLES as examples,
+  GROUP_ACTION_EXAMPLES,
   GROUP_MEMBERS,
   GROUP_REFS,
   GROUP_ROWS,
@@ -148,14 +149,15 @@ function seed() {
   return groups;
 }
 
-function recount(g: Group) {
+function recount(g: Group, sort = true) {
   const { members, rules, row } = g;
-  members.sort(
-    (a, b) =>
-      Number(a.change.change === 'kept') - Number(b.change.change === 'kept') ||
-      Number(b.write === 'pending') - Number(a.write === 'pending') ||
-      a.name.localeCompare(b.name),
-  );
+  if (sort)
+    members.sort(
+      (a, b) =>
+        Number(a.change.change === 'kept') - Number(b.change.change === 'kept') ||
+        Number(b.write === 'pending') - Number(a.write === 'pending') ||
+        a.name.localeCompare(b.name),
+    );
   row.members = {
     total: members.length,
     added: members.filter((m) => m.change.change === 'added').length,
@@ -180,7 +182,14 @@ function detail(g: Group, revision: number): GroupsOutput {
   if (group.members.unmatched) next.push('add_device');
   if (group.blocked.length) next.push('bring_in_again');
   const effects = (['power', 'brightness'] as const).flatMap((action) => {
-    const affected = members.filter((m) => (m.value?.endsWith('.level') ? 'brightness' : 'power') === action);
+    const affected = members.filter((m) => {
+      if (action === 'brightness')
+        return (
+          m.value?.endsWith('.level') ||
+          GROUP_ACTION_EXAMPLES.dim.output.writes.some((w) => w.member === m.value)
+        );
+      return !m.value?.endsWith('.level');
+    });
     const reaches = affected.filter((m) => m.write === 'allowed').length;
     const pending = affected.filter((m) => m.write === 'pending').length;
     const writers = rules.filter((r) => r.uses !== 'reads');
@@ -313,7 +322,8 @@ export function createDemoGroups(
   channels: (input: DeviceChannelsInput, owner: Owner) => DeviceChannelsOutput,
 ) {
   const groups = seed();
-  for (const g of groups.values()) recount(g);
+  // The examples give the initial target order, including each member’s request index.
+  for (const g of groups.values()) recount(g, false);
   let revision: number = GROUPS_SUMMARY.revision;
   const cursors = new Map<string, { query: string; offset: number }>();
   const pending = new Map<string, Review>();
@@ -464,7 +474,7 @@ export function createDemoGroups(
     return row;
   }
 
-  return function answer(input: GroupsInput, owner: Owner): GroupsOutput {
+  function current(owner: Owner) {
     const cache = new Map<string, ChannelRow | null>();
     let channelRevision: number | undefined;
     function channel(value: string) {
@@ -476,6 +486,19 @@ export function createDemoGroups(
       return cache.get(value) ?? null;
     }
     refresh(channel);
+    return {
+      revision,
+      channel,
+      find: (id: string) => groups.get(id),
+      get channelRevision() {
+        return channelRevision;
+      },
+    };
+  }
+
+  function answer(input: GroupsInput, owner: Owner): GroupsOutput {
+    const state = current(owner);
+    const { channel } = state;
     const all = [...groups.values()].map((g) => g.row);
     const stale = { status: 'refused', why: 'stale', revision } as const;
     const unknown = { status: 'refused', why: 'unknown_ref', revision } as const;
@@ -494,7 +517,7 @@ export function createDemoGroups(
           const c = channel(v);
           return c ? [c.value, c.device, c.name, c.room, writerOf(c)] : null;
         }),
-        values.length ? channelRevision : null,
+        values.length ? state.channelRevision : null,
       ]);
     }
     switch (input.action) {
@@ -645,5 +668,6 @@ export function createDemoGroups(
         return result;
       }
     }
-  };
+  }
+  return { answer, current };
 }

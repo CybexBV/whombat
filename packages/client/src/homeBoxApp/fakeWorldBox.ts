@@ -15,13 +15,11 @@ import { type DevicePage, HOME_API as HOME_API_1 } from '@whombat/home-api';
 import {
   AppFrame,
   AppSensorsInput,
+  answerForMinor,
   askerRefusal,
   CLAIM_JOBS,
-  channelSetupRouteAllowed,
-  DeviceChannelsInput,
+  errorForMinor,
   type GivenRole,
-  GroupsInput,
-  groupsRouteAllowed,
   HOME_API,
   HOME_APP_PROLOGUE,
   HOME_INVITES_MAX,
@@ -50,9 +48,9 @@ import {
   PAIR_LETTERS_LENGTH,
   PAIR_TRIES_BEFORE_WAIT,
   type PeerIdString,
-  PushSetupInput,
   pairWaitSeconds,
   readCall,
+  rulesHelpersRouteAllowed,
   type SceneRow,
 } from '@whombat/home-api/v2';
 import { cpaceResponderRespond } from '@whombat/protocol/claim';
@@ -79,13 +77,12 @@ import type { HomeSealedPipe } from '../homeBox/v2/session';
 import { decodeBase64, encodeBase64 } from '../homeBox/v2/tunnel-pipe';
 import { createDemoAppSensors } from './fakeAppSensors';
 import { fakeHomeBackups, fakeMaintenance, fakeRecoveryCheck } from './fakeBackups';
-import { createDemoChannelSetup } from './fakeChannelSetup';
 import { createFakeHomeDiscovery } from './fakeDiscovery';
-import { createDemoGroups } from './fakeGroups';
 import { createFakeMoveAi } from './fakeMoveAi';
 import { createFakeMoveIn } from './fakeMoveIn';
 import { createFakeHomeNotify } from './fakeNotify';
 import { createFakeHomeRemoteHelp, type FakeHomeRemoteHelp } from './fakeRemoteHelp';
+import { createDemoSetup, isDemoSetupCall } from './fakeSetupCalls';
 import {
   FAKE_WORLD_HOME_HOST,
   FakeWorldHome,
@@ -99,6 +96,7 @@ import {
   fakeWorldHomeWayOf,
   fakeWorldJoinCode,
 } from './fakeWorld';
+import { createFakeWorkshop } from './workshopFake';
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
@@ -341,14 +339,6 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
       if (to(conn)) void sendApp(conn, { t: 'live', seq: conn.liveSeq++, message }).catch(() => {});
   };
   const roleOf = (person: string) => home.people.find((p) => p.person === person)?.role ?? null;
-  const setup = createDemoChannelSetup(iso, (message) =>
-    live((conn) => roleOf(conn.person) === 'owner' && channelSetupRouteAllowed(conn.route), message),
-  );
-  const groups = createDemoGroups(
-    iso,
-    (message) => live((conn) => roleOf(conn.person) === 'owner' && groupsRouteAllowed(conn.route), message),
-    setup.channels,
-  );
   /** Tells the open pages what to read again: everyone the people, the owner joins and invites, a person themselves. */
   const changed = (what: {
     people?: boolean;
@@ -384,9 +374,17 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
   };
   // The move is made after the made-up home, which already speaks while the move sets itself up.
   let moving: FakeMigration | null = null;
+  let controlPaused = false;
+  const setup = createDemoSetup(
+    iso,
+    made,
+    () => controlPaused || moving?.migration().state === 'shadow',
+    (message, allowed) => live((conn) => roleOf(conn.person) === 'owner' && allowed(conn.route), message),
+  );
   made.subscribeLive?.((message) => {
     if (message.kind === 'changed') live(() => true, { kind: 'changed', what: message.what });
     else if (message.kind === 'control') {
+      controlPaused = message.paused;
       const said = message as unknown as HomeLiveMessage;
       live(() => true, moving ? moving.live(said) : said);
     } else if (message.kind === 'values' || message.kind === 'compare' || message.kind === 'box')
@@ -407,6 +405,7 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
   // Its automations and scenes (Home API 2.1), on the made-up home's devices.
   const rules = createFakeHomeRules({
     now,
+    home: made.homeState,
     owner: home.people.find((p) => p.role === 'owner')?.name ?? 'Owner',
     emit: (message) => live(() => true, message),
     person: (id) => home.people.find((p) => p.person === id)?.name ?? null,
@@ -423,6 +422,14 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
     },
   });
 
+  const workshop = createFakeWorkshop({
+    by: home.people.find((p) => p.role === 'owner')?.name,
+    hasImport: () => !!moving?.snapshot().broughtIn,
+    now,
+    rules: rules.workshop,
+    emit: (message) =>
+      live((conn) => roleOf(conn.person) !== 'member' && rulesHelpersRouteAllowed(conn.route), message),
+  });
   // Home modes and who's home (2.8), while this page lives: everyone starts not sharing, as on a real Home box.
   const modes = createFakeHomeModes({
     now,
@@ -882,27 +889,13 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
   ): Promise<CallResult> => {
     const person = home.people.find((p) => p.person === who.person);
     if (!person) return { ok: false, error: { code: 'removed' } };
+    if (isDemoSetupCall(call)) return setup(call, input, person, who.route, workshop);
     switch (call) {
       case 'app.sensors': {
         const way = person.ways.find((w) => w.way === who.way);
         if (!way) return { ok: false, error: { code: 'removed' } };
         return { ok: true, output: sensors.answer(AppSensorsInput.parse(input), person.person, way) };
       }
-      case 'groups':
-        if (!groupsRouteAllowed(who.route))
-          return { ok: false, error: { code: 'not_allowed', need: 'owner' } };
-        return { ok: true, output: groups(GroupsInput.parse(input), person) };
-      case 'devices.channels':
-      case 'push.setup':
-        if (!channelSetupRouteAllowed(who.route))
-          return { ok: false, error: { code: 'not_allowed', need: 'owner' } };
-        return {
-          ok: true,
-          output:
-            call === 'devices.channels'
-              ? setup.channels(DeviceChannelsInput.parse(input), person)
-              : setup.push(PushSetupInput.parse(input), person),
-        };
       case 'me':
         return { ok: true, output: me(who.way) };
       case 'me.rename':
@@ -1382,7 +1375,7 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
     if (parsed.call === 'import.preview' && from?.combineLive && migration.migration().homeAssistant === null)
       return { ok: false, error: { code: 'home_assistant', problem: 'not_connected' } };
     const result = await answer(parsed.call, (parsed.input ?? {}) as Record<string, unknown>, conn);
-    if (!result.ok) return result;
+    if (!result.ok) return { ok: false, error: errorForMinor(result.error, minor, HOME_API) };
     // From 2.22 the preview says what it read, and what the folder added that the connection doesn't show.
     if (parsed.call === 'import.preview' && minor >= HOME_MOVE_IN_MINOR) {
       const files = from?.kind === 'zip';
@@ -1394,7 +1387,10 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
     }
     // Every answer in Home API 2's own shape, as the app reads it.
     try {
-      return { ok: true, output: homeAnswerOutput(parsed.call, result.output) };
+      return {
+        ok: true,
+        output: answerForMinor(parsed.call, homeAnswerOutput(parsed.call, result.output), minor),
+      };
     } catch (error) {
       console.error(`The fake Home box's answer to ${parsed.call} doesn't fit Home API 2`, error);
       return { ok: false, error: { code: 'unknown_call', call: parsed.call } };

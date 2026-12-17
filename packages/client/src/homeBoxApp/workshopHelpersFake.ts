@@ -1,33 +1,56 @@
 import {
   CONTROL_REQUEST_KEPT_SECONDS,
-  controlValueFits,
+  counterAfter,
   EventSourceRow,
   fitsHomePage,
-  HelperRow,
-  type HelperSetTo,
-  type HelperSpec,
+  RulesHelperRow as HelperRow,
+  type RulesHelperSetTo as HelperSetTo,
+  type RulesHelperSpec as HelperSpec,
+  type HomeLiveMessage,
   helperValueId,
-  type RulesWorkshopOutput as Output,
+  ImportedHelperRow,
+  ImportedHelpersSummary,
+  importedHelperNeedsAttention,
+  type RulesHelpersInput,
+  RulesHelpersOutput,
   type RulesWorkshopInput,
+  RulesWorkshopOutput,
+  rulesHelperValueFits,
   WORKSHOP_HELPERS_MAX,
+  workshopHelperRow,
+  workshopKeepsSpec,
 } from '@whombat/home-api/v2';
-import { WORKSHOP_EXAMPLES } from '@whombat/home-api/v2/examples';
+import { HALL_TIMER, RULES_HELPERS_EXAMPLES, WORKSHOP_EXAMPLES } from '@whombat/home-api/v2/examples';
 import type { FakeWorkshopRules } from './workshopFake';
 
-type Input = Extract<
-  RulesWorkshopInput,
-  {
-    action: 'helpers' | 'helper.save' | 'helper.remove' | 'helper.set' | 'sources' | 'source.permissions.set';
-  }
->;
+type Input =
+  | RulesHelpersInput
+  | Extract<
+      RulesWorkshopInput,
+      {
+        action:
+          | 'helpers'
+          | 'helper.save'
+          | 'helper.remove'
+          | 'helper.set'
+          | 'sources'
+          | 'source.permissions.set';
+      }
+    >;
 type Held = { row: HelperRow; pausedMs?: number };
 
 function initial(spec: HelperSpec): HelperRow['reading'] {
   switch (spec.kind) {
+    case 'counter':
+      return { kind: 'count', value: spec.initial };
     case 'toggle':
       return spec.initial === null ? null : { kind: 'on', on: spec.initial };
     case 'number':
-      return spec.initial === null ? null : { kind: 'number', value: spec.initial, unit: spec.range.unit };
+      return spec.initial === null
+        ? null
+        : spec.range.unit === null
+          ? { kind: 'amount', value: spec.initial }
+          : { kind: 'number', value: spec.initial, unit: spec.range.unit };
     case 'choice':
       return spec.initial === null ? null : { kind: 'state', state: spec.initial };
     case 'text':
@@ -45,13 +68,16 @@ function carryValue(target: Held, current?: Held) {
   if (!current || current.row.spec.kind !== spec.kind) return;
   const { row } = current;
   const { reading } = row;
-  if (spec.kind === 'choice' && reading?.kind === 'state' && !spec.options.includes(reading.state)) return;
+  if (spec.kind === 'counter' && JSON.stringify(row.spec) !== JSON.stringify(spec)) return;
   if (
     spec.kind === 'number' &&
-    reading?.kind === 'number' &&
-    (reading.unit !== spec.range.unit || !controlValueFits({ kind: 'number', ...spec.range }, reading.value))
+    row.spec.kind === 'number' &&
+    (row.spec.range.unit !== spec.range.unit ||
+      ((reading?.kind === 'amount' || reading?.kind === 'number') &&
+        !rulesHelperValueFits(spec, reading.value)))
   )
     return;
+  if (spec.kind === 'choice' && reading?.kind === 'state' && !spec.options.includes(reading.state)) return;
   if (
     (spec.kind === 'derived' || spec.kind === 'schedule' || spec.kind === 'text') &&
     JSON.stringify(row.spec) !== JSON.stringify(spec)
@@ -69,13 +95,22 @@ function set(held: Held, to: HelperSetTo, ms: number): boolean {
   const { spec } = row;
   if (to.kind !== spec.kind) return false;
   switch (to.kind) {
+    case 'counter': {
+      if (spec.kind !== 'counter' || row.reading?.kind !== 'count') return false;
+      const value = counterAfter(spec, row.reading.value, to.change);
+      if (value === null) return false;
+      row.reading = { kind: 'count', value };
+      break;
+    }
     case 'toggle':
       row.reading = { kind: 'on', on: to.on };
       break;
     case 'number':
-      if (spec.kind !== 'number' || !controlValueFits({ kind: 'number', ...spec.range }, to.value))
-        return false;
-      row.reading = { kind: 'number', value: to.value, unit: spec.range.unit };
+      if (spec.kind !== 'number' || !rulesHelperValueFits(spec, to.value)) return false;
+      row.reading =
+        spec.range.unit === null
+          ? { kind: 'amount', value: to.value }
+          : { kind: 'number', value: to.value, unit: spec.range.unit };
       break;
     case 'choice':
       if (spec.kind !== 'choice' || !spec.options.includes(to.value)) return false;
@@ -111,13 +146,20 @@ function set(held: Held, to: HelperSetTo, ms: number): boolean {
 export function createFakeWorkshopHelpers(
   now: () => Date,
   rules: FakeWorkshopRules,
-  ticket: (undo: () => Output) => { undo: string; undoUntil: string },
-  refused: (why: Extract<Output, { status: 'refused' }>['why']) => Output,
+  ticket: (undo: () => RulesWorkshopOutput, person: string) => { undo: string; undoUntil: string },
+  emit: (message: HomeLiveMessage) => void,
+  hasImport: () => boolean = () => true,
 ) {
+  const refused = (why: Extract<RulesHelpersOutput, { status: 'refused' }>['why']) =>
+    ({ status: 'refused', why, usedBy: [] }) satisfies RulesHelpersOutput;
   const helpers = new Map<string, Held>();
   const revisions = new Map<string, number>();
-  for (const example of WORKSHOP_EXAMPLES.helpers.output.helpers) {
-    const row = HelperRow.parse(example);
+  for (const example of [
+    ...WORKSHOP_EXAMPLES.helpers.output.helpers,
+    ...RULES_HELPERS_EXAMPLES.helpers.output.helpers,
+  ]) {
+    const row = HelperRow.parse({ imported: null, ...example });
+    if (row.imported) continue;
     // Start the example's running timer on the demo clock, whatever day the demo opens.
     if (row.endsAt && row.spec.kind === 'timer')
       row.endsAt = new Date(now().getTime() + row.spec.seconds * 1000).toISOString();
@@ -131,7 +173,11 @@ export function createFakeWorkshopHelpers(
   const ruleName = (id: string) => rules.get(id)?.name ?? names.get(id);
   const requests = new Map<string, { key: string; until: number }>();
 
-  function checkInputs(helper: string, spec: HelperSpec, seen = new Set<string>()): Output | null {
+  function checkInputs(
+    helper: string,
+    spec: HelperSpec,
+    seen = new Set<string>(),
+  ): ReturnType<typeof refused> | null {
     if (spec.kind !== 'derived') return null;
     const inputs = spec.of.op === 'threshold' ? [spec.of.input] : spec.of.inputs;
     for (const id of inputs) {
@@ -154,10 +200,51 @@ export function createFakeWorkshopHelpers(
       held.row.revision = revision;
       helpers.set(helper, held);
     } else helpers.delete(helper);
+    emit({ kind: 'changed', what: ['rules'] });
     return revision;
   }
 
-  return (input: Input): Output => {
+  // The workshop can outlive a Bring in or a clear. Keep local changes, and never adopt
+  // a word someone else took while there was no import.
+  const installed = new Map<string, HelperRow>();
+  // The workshop and Bring in examples share the very same running timer.
+  const timer = helpers.get(HALL_TIMER.helper);
+  if (timer) installed.set(HALL_TIMER.helper, timer.row);
+  let imported = false;
+  function refreshImport() {
+    const active = hasImport();
+    if (active === imported) return;
+    imported = active;
+    for (const example of RULES_HELPERS_EXAMPLES.helpers.output.helpers) {
+      if (!example.imported) continue;
+      const row = HelperRow.parse(example);
+      const old = helpers.get(row.helper)?.row;
+      if (active) {
+        if (old) {
+          if (old === installed.get(row.helper)) old.imported = row.imported;
+          continue;
+        }
+        if (helpers.size >= WORKSHOP_HELPERS_MAX) continue;
+        if (row.spec.kind === 'timer')
+          row.endsAt = new Date(now().getTime() + row.spec.seconds * 1000).toISOString();
+        row.revision = Math.max(row.revision, (revisions.get(row.helper) ?? 0) + 1);
+        helpers.set(row.helper, { row });
+        installed.set(row.helper, row);
+        revisions.set(row.helper, row.revision);
+      } else if (old && old.imported === row.imported) {
+        if (old.usedBy.length || installed.get(row.helper) !== old) old.imported = null;
+        else change(row.helper, undefined);
+      }
+    }
+  }
+
+  function answer(input: Input, person: string, legacy = false): unknown {
+    refreshImport();
+    if (legacy && 'helper' in input) {
+      const row = helpers.get(input.helper)?.row;
+      if (row && !workshopKeepsSpec(row.spec))
+        return refused(input.action === 'helper.save' ? 'conflict' : 'not_found');
+    }
     const ms = now().getTime();
     for (const { row } of helpers.values()) {
       if (row.endsAt && Date.parse(row.endsAt) <= ms) {
@@ -166,13 +253,55 @@ export function createFakeWorkshopHelpers(
       }
     }
     switch (input.action) {
+      case 'imported': {
+        const offset = Number(input.after ?? 0);
+        if (!Number.isSafeInteger(offset) || offset < 0) return refused('not_found');
+        const sample = RULES_HELPERS_EXAMPLES.imported.output;
+        if (!imported) {
+          const summary = ImportedHelpersSummary.parse(RULES_HELPERS_EXAMPLES.unreadable.output.summary);
+          return { status: 'imported', summary: { ...summary, record: 'ok' }, rows: [], next: null };
+        }
+        const summary = ImportedHelpersSummary.parse(sample.summary);
+        const rows = sample.rows
+          .map((example) => {
+            const row = ImportedHelperRow.parse(example);
+            const held = row.word && helpers.get(row.word)?.row;
+            if (row.revision !== null && held && held.imported === row.ref) {
+              if (installed.get(held.helper) !== held) row.takeover = 'needs_changed';
+              row.revision = held.revision;
+            } else if (row.outcome === 'installed' && held) {
+              summary.outcomes.installed--;
+              summary.outcomes.word_taken++;
+              row.outcome = 'word_taken';
+              row.usable = false;
+              row.revision = null;
+            } else if (row.outcome === 'installed') row.takeover = 'removed';
+            return row;
+          })
+          .sort(
+            (a, b) =>
+              Number(importedHelperNeedsAttention(b)) - Number(importedHelperNeedsAttention(a)) ||
+              a.name.localeCompare(b.name),
+          );
+        const attention = rows.filter(importedHelperNeedsAttention);
+        summary.attention = attention.length;
+        return {
+          status: 'imported',
+          summary,
+          rows: (input.attention ? attention : rows).slice(offset),
+          next: null,
+        };
+      }
       case 'helpers': {
         const offset = Number(input.after ?? 0);
-        const rows = [...helpers.values()].slice(offset, offset + 50).map((held) => held.row);
+        if (!Number.isSafeInteger(offset) || offset < 0) return refused('not_found');
+        const all = [...helpers.values()].map(({ row }) => row);
+        const visible = legacy ? all.flatMap((row) => workshopHelperRow(row) ?? []) : all;
+        const rows = visible.slice(offset, offset + 50);
         const page = () => ({
           status: 'helpers' as const,
           helpers: rows,
-          next: offset + rows.length < helpers.size ? String(offset + rows.length) : null,
+          next: offset + rows.length < visible.length ? String(offset + rows.length) : null,
         });
         while (rows.length > 1 && !fitsHomePage(page())) rows.pop();
         return page();
@@ -182,14 +311,21 @@ export function createFakeWorkshopHelpers(
         const held = helpers.get(helper);
         if (!held) return refused('not_found');
         const key = JSON.stringify([helper, to]);
-        for (const [id, entry] of requests) if (entry.until < ms) requests.delete(id);
-        const previous = requests.get(request);
+        for (const [id, entry] of requests) if (entry.until <= ms) requests.delete(id);
+        const requestKey = JSON.stringify([person, request]);
+        const previous = requests.get(requestKey);
         if (previous && previous.key !== key) return refused('conflict');
         if (!previous) {
           if (!set(held, to, ms)) return refused('not_editable');
-          requests.set(request, { key, until: ms + CONTROL_REQUEST_KEPT_SECONDS * 1000 });
+          requests.set(requestKey, { key, until: ms + CONTROL_REQUEST_KEPT_SECONDS * 1000 });
+          emit({ kind: 'changed', what: ['rules'] });
         }
-        return { status: 'helper', helper: held.row, request, again: !!previous };
+        return {
+          status: 'helper',
+          helper: legacy ? (workshopHelperRow(held.row) ?? held.row) : held.row,
+          request,
+          again: !!previous,
+        };
       }
       case 'helper.save':
       case 'helper.remove': {
@@ -199,7 +335,17 @@ export function createFakeWorkshopHelpers(
         if (!old && input.revision !== null) return refused('not_found');
         if ((old?.revision ?? null) !== input.revision) return refused('conflict');
         if (!old && helpers.size >= WORKSHOP_HELPERS_MAX) return refused('full');
-        if (old?.usedBy.length && (input.action === 'helper.remove' || old.spec.kind !== input.spec.kind))
+        if (
+          old?.usedBy.length &&
+          (input.action === 'helper.remove' ||
+            old.spec.kind !== input.spec.kind ||
+            (old.spec.kind === 'number' &&
+              input.spec.kind === 'number' &&
+              (old.spec.range.unit !== input.spec.range.unit ||
+                input.spec.range.min > old.spec.range.min ||
+                input.spec.range.max < old.spec.range.max ||
+                input.spec.range.step !== old.spec.range.step)))
+        )
           return {
             status: 'refused',
             why: 'in_use',
@@ -213,6 +359,7 @@ export function createFakeWorkshopHelpers(
           next = {
             row: {
               helper,
+              imported: old?.imported ?? null,
               value: helperValueId(helper),
               name,
               spec,
@@ -234,6 +381,7 @@ export function createFakeWorkshopHelpers(
           ...ticket(() => {
             if (revisions.get(helper) !== revision) return refused('changed_since');
             if (!next && helpers.size >= WORKSHOP_HELPERS_MAX) return refused('full');
+            if (before?.row.imported && !hasImport()) return refused('changed_since');
             if (before) {
               const issue = checkInputs(helper, before.row.spec);
               if (issue) return issue;
@@ -241,7 +389,7 @@ export function createFakeWorkshopHelpers(
             }
             change(helper, before);
             return { status: 'undone', saved: { what: before ? 'helper' : 'helper_removed', helper } };
-          }),
+          }, person),
         };
       }
       case 'sources':
@@ -279,9 +427,14 @@ export function createFakeWorkshopHelpers(
             if (sources[index] !== updated) return refused('changed_since');
             sources[index] = { ...old, revision: updated.revision + 1 };
             return { status: 'undone', saved };
-          }),
+          }, person),
         };
       }
     }
+  }
+  return {
+    workshop: (input: Extract<RulesWorkshopInput, { action: Input['action'] }>, person: string) =>
+      RulesWorkshopOutput.parse(answer(input, person, true)),
+    helpers: (input: RulesHelpersInput, person: string) => RulesHelpersOutput.parse(answer(input, person)),
   };
 }

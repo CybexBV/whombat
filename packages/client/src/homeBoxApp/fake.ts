@@ -9,18 +9,16 @@ import { sha256Hex } from '@whombat/core/audit';
 import { type DevicePage, HOME_API as HOME_API_1 } from '@whombat/home-api';
 import {
   AppSensorsInput,
-  channelSetupRouteAllowed,
-  DeviceChannelsInput,
-  GroupsInput,
-  groupsRouteAllowed,
   HOME_API,
   HOME_APP_SENSORS_MINOR,
   HOME_CALLS,
   HOME_CHANNEL_SETUP_MINOR,
   HOME_ENTITY_COVERAGE_MINOR,
+  HOME_GROUP_ACTIONS_MINOR,
   HOME_GROUPS_MINOR,
   HOME_MIGRATION_LEDGER_MINOR,
   HOME_MOVE_IN_MINOR,
+  HOME_RULES_HELPERS_MINOR,
   type HomeCallInput,
   type HomeCallName,
   type HomeCallOutput,
@@ -34,7 +32,6 @@ import {
   type LinkJob,
   type OwnWayIn,
   type PersonRow,
-  PushSetupInput,
   TargetsPage,
   type You,
 } from '@whombat/home-api/v2';
@@ -67,9 +64,7 @@ import { HomeBoxV2Error } from '../homeBox/v2/whombat';
 import type { HomeConnection, HomeConnectionState } from './connection';
 import { createDemoAppSensors } from './fakeAppSensors';
 import { fakeHomeBackups, fakeMaintenance, fakeRecoveryCheck } from './fakeBackups';
-import { createDemoChannelSetup } from './fakeChannelSetup';
 import { createFakeHomeDiscovery } from './fakeDiscovery';
-import { createDemoGroups } from './fakeGroups';
 import { createFakeHousehold, type FakeHousehold, type FakeHouseholdScenario } from './fakeHousehold';
 import { createFakeMoveAi } from './fakeMoveAi';
 import { createFakeMoveIn } from './fakeMoveIn';
@@ -81,6 +76,7 @@ import {
   type FakeRoomPilot,
   type FakeRoomScenario,
 } from './fakeRoomPilot';
+import { createDemoSetup, isDemoSetupCall } from './fakeSetupCalls';
 import { seedRoomPilotMemory } from './roomPilotMemory';
 import { createFakeWorkshop } from './workshopFake';
 
@@ -403,11 +399,16 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
     const event: HomeLiveEvent = { type: 'message', seq: seq++, message };
     for (const l of [...liveListeners]) l(event);
   };
-  const setup = createDemoChannelSetup(() => iso(now()), emit, options.manyPushCandidates);
-  const groups = createDemoGroups(() => iso(now()), emit, setup.channels);
   // The move is made after the made-up home, which already speaks while the move sets itself up.
   let moving: FakeMigration | null = null;
   let controlPaused = startPaused;
+  const setup = createDemoSetup(
+    () => iso(now()),
+    home,
+    () => controlPaused || moving?.migration().state === 'shadow',
+    emit,
+    options.manyPushCandidates,
+  );
   home.subscribeLive?.((message) => {
     if (message.kind === 'control') {
       controlPaused = message.paused;
@@ -543,9 +544,10 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
   });
   const rules: FakeHomeRules = createFakeHomeRules({
     now,
+    home: home.homeState,
     owner: PEOPLE.mara.name,
     emit,
-    minor: boxMinor,
+    minor: reportedApi.minor,
     person: (id) => people.find((p) => p.person === id)?.name ?? null,
     device: async (device) => {
       const { body } = await home.call({ api: HOME_API_1, lang: 'en', call: 'device', input: { device } });
@@ -560,6 +562,8 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
     },
   });
   const workshop = createFakeWorkshop({
+    hasImport: () => !!moving?.snapshot().broughtIn,
+    emit,
     now,
     rules: rules.workshop,
     by: PEOPLE.mara.name,
@@ -927,6 +931,11 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
         (call === 'app.sensors' && reportedApi.minor < HOME_APP_SENSORS_MINOR)
       )
         refuse({ code: 'unknown_call', call });
+      if (
+        (call === 'groups.actions' && reportedApi.minor < HOME_GROUP_ACTIONS_MINOR) ||
+        (call === 'rules.helpers' && reportedApi.minor < HOME_RULES_HELPERS_MINOR)
+      )
+        refuse({ code: 'unknown_call', call });
       if (call === 'groups' && reportedApi.minor < HOME_GROUPS_MINOR) refuse({ code: 'unknown_call', call });
       if (call === 'migration.ledger' && reportedApi.minor < HOME_MIGRATION_LEDGER_MINOR)
         refuse({ code: 'unknown_call', call });
@@ -947,21 +956,12 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
           return homeAnswerOutput(call, output) as HomeCallOutput<N>;
         }
       }
-      if (call === 'groups') {
-        const owner = people.find((p) => p.person === youPerson);
-        if (!owner) return refuse({ code: 'removed' });
-        if (!groupsRouteAllowed(route)) return refuse({ code: 'not_allowed', need: 'owner' });
-        return homeAnswerOutput(call, groups(GroupsInput.parse(parsed.data), owner)) as HomeCallOutput<N>;
-      }
-      if (call === 'devices.channels' || call === 'push.setup') {
-        const owner = people.find((p) => p.person === youPerson);
-        if (!owner) return refuse({ code: 'removed' });
-        if (!channelSetupRouteAllowed(route)) return refuse({ code: 'not_allowed', need: 'owner' });
-        const output =
-          call === 'devices.channels'
-            ? setup.channels(DeviceChannelsInput.parse(parsed.data), owner)
-            : setup.push(PushSetupInput.parse(parsed.data), owner);
-        return homeAnswerOutput(call, output) as HomeCallOutput<N>;
+      if (isDemoSetupCall(call)) {
+        const person = people.find((p) => p.person === youPerson);
+        if (!person) return refuse({ code: 'removed' });
+        const result = await setup(call, parsed.data, person, route, workshop);
+        if (!result.ok) return refuse(result.error);
+        return homeAnswerOutput(call, result.output) as HomeCallOutput<N>;
       }
       const own = await answerPeople(call, (parsed.data ?? {}) as Record<string, unknown>);
       if (own !== undefined) return own as HomeCallOutput<N>;
@@ -1040,7 +1040,7 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
           .flatMap((g) => g.devices)
           .filter((d) => d.kind === 'light')
           .map((d, i) => ({
-            target: 'ht_kitchenlampaaaa' + String.fromCharCode(97 + i),
+            target: `ht_kitchenlampaaaa${String.fromCharCode(97 + i)}`,
             revision: 1,
             room: 'kitchen',
             name: d.name,
@@ -1111,8 +1111,6 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
         const sorted = await sorting;
         return sorted.ok ? (sorted.output as HomeCallOutput<N>) : refuse(sorted.error);
       }
-      // The routine workshop (2.21): templates, reviews, dry runs, deliveries and skipped runs of these rules.
-      if (call === 'rules.workshop') return workshop.answer(parsed.data) as HomeCallOutput<N>;
       const ruled = rules.answer(call, (parsed.data ?? {}) as Record<string, unknown>, {
         role: role(),
         name: you().name,

@@ -16,25 +16,33 @@ import {
 } from '@whombat/home-api';
 import {
   answerForMinor,
+  errorForMinor,
   type HaCounterpart,
   HOME_API,
+  HOME_OPERATION_REVIEWS_MINOR,
   type HomeCallInput,
   type HomeCallName,
   type HomeCallOutput,
   type HomeError,
   type HomeLiveMessage,
+  type ImportOperationCounts,
   type RuleBody,
   type RuleDetail,
   type RuleDo,
   type RuleIf,
   type RuleRow,
   type RuleRun,
+  type RuleSwitchReviewedInput,
+  type RulesOperationsInput,
+  RulesOperationsOutput,
   type RuleWhen,
   type RunSummary,
+  readCall,
   type SceneRow,
   type ValueTest,
 } from '@whombat/home-api/v2';
-
+import type { FakeHomeState } from './fakeHome';
+import { automationGroup, createDemoOperations } from './fakeOperations';
 import { fakeRoomCopy } from './fakeRoomCopy';
 
 type RuleDraftInput = HomeCallInput<'rules.draft'>;
@@ -49,6 +57,7 @@ export interface FakeHomeRules {
     input: Record<string, unknown>,
     who: { role: 'owner' | 'admin' | 'member'; name: string; screen?: boolean },
   ): Promise<FakeRulesAnswer> | undefined;
+  importOperations(action: 'preview' | 'commit' | 'clear'): { operations?: ImportOperationCounts };
   /** A room's scene buttons, in the Home box's order. */
   roomScenes(room: string): { scene: string; name: string }[];
   /** Whether Home Assistant answers when an automation switches its version (tests and the demo turn it off). */
@@ -70,6 +79,7 @@ export interface FakeHomeRules {
 
 export interface FakeHomeRulesOptions {
   now: () => Date;
+  home?: FakeHomeState;
   /** Sends one value as the made-up home's `control` does; throws its refusal (`{ code: 'paused' }` …). */
   control: (input: ControlInput) => Promise<ControlOutput>;
   emit?: (message: HomeLiveMessage) => void;
@@ -106,6 +116,7 @@ const RULE_CALLS = [
   'rules',
   'rule',
   'rules.runs',
+  'rules.operations',
   'rules.draft',
   'rules.save',
   'rules.switch',
@@ -149,6 +160,8 @@ type Seed = {
      * gate, lock or valve (from 2.17, `not_for_scenes`); each such run went partly.
      */
     leftOut?: string[];
+    /** A run can predate an edit. Keep its effects even after the rule has been repaired. */
+    previousSteps?: RuleDo[];
   };
   problem?: RuleRow['problem'];
   settings?: RuleDetail['settings'];
@@ -551,7 +564,7 @@ function seeds(): Seed[] {
         kind: 'steps',
         when: [{ on: 'presence', who: 'everyone', change: 'leaves' }],
         onlyIf: [],
-        do: [{ do: 'scene', scene: id16('hs', 'homeaway') }],
+        do: [{ do: 'mode', to: 'away' }],
         until: null,
       },
       ha: [{ entity: 'automation.everyone_leaves', name: 'Everyone leaves: Away', state: 'off', daysAgo: 3 }],
@@ -564,7 +577,8 @@ function seeds(): Seed[] {
           reading: null,
         },
         outcome: 'partly',
-        // Away came from Home Assistant, where it also shuts the gate.
+        // The earlier imported scene tried to shut a gate. The current rule just changes mode.
+        previousSteps: [{ do: 'scene', scene: id16('hs', 'homeaway') }],
         leftOut: ['garden-gate.open'],
       },
     },
@@ -933,7 +947,7 @@ export function createFakeHomeRules(options: FakeHomeRulesOptions): FakeHomeRule
       const leftOut = new Set(seed.run.leftOut ?? []);
       for (let i = 0; i < 3; i++) {
         const at = iso(-seed.run.minutesAgo * MIN - i * DAY);
-        const first = seed.body.kind === 'steps' ? seed.body.do : [];
+        const first = seed.run.previousSteps ?? (seed.body.kind === 'steps' ? seed.body.do : []);
         // A scene's step sends each value of the scene, as the Home box does.
         const steps =
           seed.body.kind === 'program'
@@ -1027,6 +1041,44 @@ export function createFakeHomeRules(options: FakeHomeRulesOptions): FakeHomeRule
   let counted = 0;
   const draftId = () => countedId('hd', 'draft', ++counted);
 
+  const groupOf = (r: RuleDetail) => (r.group ? [...rules.values()].filter((x) => x.group === r.group) : [r]);
+  const operations = createDemoOperations({
+    now: () => iso(0),
+    scene: (id) => scenes.get(id),
+    subject(of) {
+      if (of.of === 'rule') {
+        const r = rules.get(of.rule);
+        return (
+          r && {
+            body: r.body,
+            together: groupOf(r)
+              .filter((x) => x !== r)
+              .map((x) => x.rule),
+          }
+        );
+      }
+      if (of.of === 'scene') {
+        const sc = scenes.get(of.scene);
+        return sc && { scene: sc.scene, sets: sc.sets };
+      }
+      const d = drafts.get(of.draft);
+      if (!d || d.until <= now().getTime()) return undefined;
+      return d.kind === 'rule'
+        ? { body: d.input.body }
+        : { scene: d.input.scene ?? of.draft.replace(/^hd_/, 'hs_'), sets: d.input.sets };
+    },
+    issue(step) {
+      if (!options.home) return null;
+      const dev = options.home.devices.find((x) => x.id === step.device);
+      if (!dev) return 'unknown_device';
+      const value = dev.values.find((x) => x.id === `${step.device}.${step.control}`);
+      if (!value) return 'wrong_target';
+      if (!value.writable || !value.range) return 'unapproved_destination';
+      if (!controlValueFits(value.range, step.value)) return 'out_of_range';
+      return null;
+    },
+  });
+
   /** Reads the pages of the devices a draft names; a device the home doesn't have is refused as the Home box does. */
   const readPages = async (ids: readonly string[]): Promise<Pages | HomeError> => {
     const pages: Pages = new Map();
@@ -1062,10 +1114,9 @@ export function createFakeHomeRules(options: FakeHomeRulesOptions): FakeHomeRule
       devices.flatMap((d) => (pages.get(d)?.device.room ? [pages.get(d)?.device.room as string] : [])),
     ),
   ];
-  const takeDraft = (id: string, kind: Draft['kind']) => {
+  const findDraft = (id: string, kind: Draft['kind']) => {
     const d = drafts.get(id);
-    if (!d || d.kind !== kind || d.until < now().getTime()) return null;
-    drafts.delete(id);
+    if (!d || d.kind !== kind || d.until <= now().getTime()) return null;
     return d;
   };
 
@@ -1252,12 +1303,18 @@ export function createFakeHomeRules(options: FakeHomeRulesOptions): FakeHomeRule
         const limit = (input.limit as number | undefined) ?? 50;
         return { ok: true, output: { runs: (runsOf.get(r.rule) ?? []).slice(0, limit), next: null } };
       }
+      case 'rules.operations':
+        if (!may(who) || who.screen) return refuse({ code: 'not_allowed', need: 'admin' });
+        return {
+          ok: true,
+          output: RulesOperationsOutput.parse(operations.read(input as RulesOperationsInput)),
+        };
       case 'rules.draft':
         if (!may(who)) return refuse({ code: 'not_allowed', need: 'admin' });
         return draftRule(input as unknown as RuleDraftInput, who.name);
       case 'rules.save': {
         if (!may(who)) return refuse({ code: 'not_allowed', need: 'admin' });
-        const d = takeDraft(String(input.draft), 'rule');
+        const d = findDraft(String(input.draft), 'rule');
         if (d?.kind !== 'rule') return refuse({ code: 'not_found', what: 'draft' } as HomeError);
         const o = d.out as Pick<RuleDetail, 'name' | 'says' | 'body' | 'rooms' | 'sets' | 'takesOver'> & {
           rule: string | null;
@@ -1272,6 +1329,11 @@ export function createFakeHomeRules(options: FakeHomeRulesOptions): FakeHomeRule
           rooms: o.rooms,
           sets: o.sets,
           takesOver: o.takesOver,
+          // A single automation split into several rules has one switch.
+          group:
+            before?.group && before.group !== automationGroup(before.takesOver)
+              ? before.group
+              : automationGroup(o.takesOver),
           changed: stamp,
         };
         const next: RuleDetail = before
@@ -1291,10 +1353,19 @@ export function createFakeHomeRules(options: FakeHomeRulesOptions): FakeHomeRule
               runs: [],
               ...parts,
             };
+        const check = operations.check(
+          { of: 'draft', draft: String(input.draft) },
+          input.reviewed as string | undefined,
+          [],
+          next.on,
+        );
+        if ('error' in check) return refuse(check.error);
+        drafts.delete(String(input.draft));
         if (!before) runsOf.set(next.rule, []);
         rules.set(next.rule, next);
+        const accepted = check.commit(next.rule);
         emit({ kind: 'changed', what: ['rules'] } as HomeLiveMessage);
-        return { ok: true, output: next };
+        return { ok: true, output: { ...next, ...accepted } };
       }
       case 'rules.check': {
         if (!may(who)) return refuse({ code: 'not_allowed', need: 'admin' });
@@ -1313,7 +1384,7 @@ export function createFakeHomeRules(options: FakeHomeRulesOptions): FakeHomeRule
         if (input.anyway === true && who.role !== 'owner')
           return refuse({ code: 'not_allowed', need: 'owner' });
         // From 2.14 a rule takes over with its group, and only once every check matched or on the owner's word.
-        const group = r.group ? [...rules.values()].filter((x) => x.group === r.group) : [r];
+        const group = groupOf(r);
         const waiting = group.find((x) => x.check && x.check.state !== 'matched');
         if (on && waiting?.check && input.anyway !== true)
           return refuse({
@@ -1321,7 +1392,12 @@ export function createFakeHomeRules(options: FakeHomeRulesOptions): FakeHomeRule
             rule: waiting.rule,
             state: waiting.check.state,
           } as HomeError);
-        if (on && r.takesOver.length && !haAnswers)
+        const request = input as RuleSwitchReviewedInput;
+        const check = on
+          ? operations.check({ of: 'rule', rule: r.rule }, request.reviewed, request.together)
+          : null;
+        if (check && 'error' in check) return refuse(check.error);
+        if (on && group.some((x) => x.takesOver.length) && !haAnswers)
           return refuse({ code: 'home_assistant', problem: 'unreachable' } as HomeError);
         for (const other of group)
           if (other.rule !== r.rule)
@@ -1356,14 +1432,16 @@ export function createFakeHomeRules(options: FakeHomeRulesOptions): FakeHomeRule
                 : r.problem,
         };
         rules.set(r.rule, next);
+        const accepted = check?.commit(next.rule);
         emit({ kind: 'changed', what: ['rules'] } as HomeLiveMessage);
-        return { ok: true, output: row(next) };
+        return { ok: true, output: { ...row(next), ...accepted } };
       }
       case 'rules.delete': {
         if (!may(who)) return refuse({ code: 'not_allowed', need: 'admin' });
         const r = rules.get(input.rule as string);
         if (!r) return refuse({ code: 'not_found', what: 'rule' } as HomeError);
         rules.delete(r.rule);
+        operations.remove(r.rule);
         emit({ kind: 'changed', what: ['rules'] } as HomeLiveMessage);
         return { ok: true, output: { deleted: true, handedBack: r.takesOver.map((c) => c.entity) } };
       }
@@ -1377,7 +1455,7 @@ export function createFakeHomeRules(options: FakeHomeRulesOptions): FakeHomeRule
         return draftScene(input as unknown as SceneDraftInput, who.name);
       case 'scenes.save': {
         if (!may(who)) return refuse({ code: 'not_allowed', need: 'admin' });
-        const d = takeDraft(String(input.draft), 'scene');
+        const d = findDraft(String(input.draft), 'scene');
         if (d?.kind !== 'scene') return refuse({ code: 'not_found', what: 'draft' } as HomeError);
         const o = d.out as Pick<SceneRow, 'name' | 'says' | 'room' | 'sets'> & { scene: string | null };
         const before = o.scene ? scenes.get(o.scene) : undefined;
@@ -1385,7 +1463,7 @@ export function createFakeHomeRules(options: FakeHomeRulesOptions): FakeHomeRule
         const next: SceneRow = before
           ? { ...before, name: o.name, says: o.says, room: o.room, sets: o.sets, problem: null }
           : {
-              scene: countedId('hs', o.name || 'scene', ++counted),
+              scene: String(input.draft).replace(/^hd_/, 'hs_'),
               name: o.name,
               says: o.says,
               room: o.room,
@@ -1395,15 +1473,24 @@ export function createFakeHomeRules(options: FakeHomeRulesOptions): FakeHomeRule
               problem: null,
               usedBy: [],
             };
+        const check = operations.check(
+          { of: 'draft', draft: String(input.draft) },
+          input.reviewed as string | undefined,
+        );
+        if ('error' in check) return refuse(check.error);
+        drafts.delete(String(input.draft));
+        if (before && JSON.stringify(before.sets) !== JSON.stringify(next.sets)) next.from = null;
         scenes.set(next.scene, next);
+        const accepted = check.commit(next.scene);
         emit({ kind: 'changed', what: ['scenes'] } as HomeLiveMessage);
-        return { ok: true, output: next };
+        return { ok: true, output: { ...next, ...accepted } };
       }
       case 'scenes.delete': {
         if (!may(who)) return refuse({ code: 'not_allowed', need: 'admin' });
         const scene = scenes.get(input.scene as string);
         if (!scene) return refuse({ code: 'not_found', what: 'scene' } as HomeError);
         scenes.delete(scene.scene);
+        operations.remove(scene.scene);
         const usedBy = [...rules.values()].filter(
           (r) =>
             r.body.kind === 'steps' &&
@@ -1439,6 +1526,15 @@ export function createFakeHomeRules(options: FakeHomeRulesOptions): FakeHomeRule
   return {
     answer(call, input, who) {
       if (!RULE_CALLS.includes(call)) return undefined;
+      if (
+        call === 'rules.operations' ||
+        call === 'rules.save' ||
+        call === 'scenes.save' ||
+        call === 'rules.switch'
+      ) {
+        const read = readCall('home_box', call, input, minor, minor);
+        if (!read.ok) return Promise.resolve(refuse(read.error));
+      }
       // As a Home box at its minor answers: below 2.17 a step left out of a scene is refused as read only.
       return answer(call, input, who).then((out) =>
         out.ok
@@ -1446,8 +1542,16 @@ export function createFakeHomeRules(options: FakeHomeRulesOptions): FakeHomeRule
               ok: true,
               output: answerForMinor(call as HomeCallName, out.output as HomeCallOutput<HomeCallName>, minor),
             }
-          : out,
+          : refuse(errorForMinor(out.error, minor, { major: 2, minor })),
       );
+    },
+    importOperations(action) {
+      if (action === 'clear') operations.clear();
+      if (action === 'commit') {
+        const away = scenes.get(id16('hs', 'homeaway'));
+        operations.bringIn(away?.from ? away : undefined);
+      }
+      return minor >= HOME_OPERATION_REVIEWS_MINOR ? { operations: operations.counts } : {};
     },
     roomScenes: (room) =>
       [...scenes.values()].filter((s) => s.room === room).map((s) => ({ scene: s.scene, name: s.name })),
@@ -1490,6 +1594,7 @@ export function createFakeHomeRules(options: FakeHomeRulesOptions): FakeHomeRule
       },
       remove(rule) {
         rules.delete(rule);
+        operations.remove(rule);
         runsOf.delete(rule);
         emit({ kind: 'changed', what: ['rules'] } as HomeLiveMessage);
       },

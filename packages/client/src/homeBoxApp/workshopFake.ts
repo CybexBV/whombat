@@ -6,11 +6,14 @@
  */
 import {
   type DryRun,
+  type HomeLiveMessage,
   instantiateTemplate,
   type Reading,
   type RuleBody,
+  RulesHelpersInput,
   RulesWorkshopInput,
   RulesWorkshopOutput,
+  WORKSHOP_UNDO_MINUTES,
   type WorkshopTemplate,
 } from '@whombat/home-api/v2';
 import { MOTION_TEMPLATE, WORKSHOP_EXAMPLES } from '@whombat/home-api/v2/examples';
@@ -30,6 +33,8 @@ export interface FakeWorkshopRules {
 
 export interface FakeWorkshopOptions {
   now?: () => Date;
+  emit?: (message: HomeLiveMessage) => void;
+  hasImport?: () => boolean;
   rules?: FakeWorkshopRules;
   /** Whether the home has this value (`device.word`); every value when left out. */
   known?: (value: string) => boolean;
@@ -83,7 +88,7 @@ export function createFakeWorkshop(options: FakeWorkshopOptions = {}) {
     [MOTION_TEMPLATE.template, structuredCloneJson(MOTION_TEMPLATE) as unknown as WorkshopTemplate],
   ]);
   const reviews = new Map<string, { template: string; name: string; body: Steps; expires: number }>();
-  const undos = new Map<string, { until: number; undo: () => Output }>();
+  const undos = new Map<string, { person: string; until: number; undo: () => Output }>();
   let n = 0;
   const iso = (ms: number) => new Date(ms).toISOString();
   const refused = (why: Extract<Output, { status: 'refused' }>['why']): Output => ({
@@ -91,14 +96,20 @@ export function createFakeWorkshop(options: FakeWorkshopOptions = {}) {
     why,
     usedBy: [],
   });
-  function ticket(undo: () => Output): { undo: string; undoUntil: string } {
+  function ticket(undo: () => Output, person = ''): { undo: string; undoUntil: string } {
     const id = `un_workshop_${++n}`;
-    const until = now().getTime() + 30 * 60_000;
-    undos.set(id, { until, undo });
+    const until = now().getTime() + WORKSHOP_UNDO_MINUTES * 60_000;
+    undos.set(id, { person, until, undo });
     return { undo: id, undoUntil: iso(until) };
   }
 
-  const helpers = createFakeWorkshopHelpers(now, rules, ticket, refused);
+  const helpers = createFakeWorkshopHelpers(
+    now,
+    rules,
+    ticket,
+    (message) => options.emit?.(message),
+    options.hasImport,
+  );
 
   function dryRun(of: DryRun['of'], body: Steps, part: 'do' | 'until', on: boolean): DryRun {
     const steps = part === 'do' ? body.do : (body.until?.do ?? []);
@@ -167,7 +178,7 @@ export function createFakeWorkshop(options: FakeWorkshopOptions = {}) {
     };
   }
 
-  function respond(input: Input): Output {
+  function respond(input: Input, person: string): Output {
     switch (input.action) {
       case 'templates':
         return {
@@ -364,9 +375,9 @@ export function createFakeWorkshop(options: FakeWorkshopOptions = {}) {
       }
       case 'undo': {
         const u = undos.get(input.undo);
-        if (!u) return refused('not_found');
+        if (!u || (u.person && u.person !== person)) return refused('not_found');
         undos.delete(input.undo);
-        if (now().getTime() > u.until) return refused('expired');
+        if (now().getTime() >= u.until) return refused('expired');
         return u.undo();
       }
       case 'helpers':
@@ -375,7 +386,7 @@ export function createFakeWorkshop(options: FakeWorkshopOptions = {}) {
       case 'helper.set':
       case 'sources':
       case 'source.permissions.set':
-        return helpers(input);
+        return helpers.workshop(input, person);
     }
   }
 
@@ -384,8 +395,11 @@ export function createFakeWorkshop(options: FakeWorkshopOptions = {}) {
     templates,
     reviews,
     /** Reads an input as the Home box does (a bad one throws) and answers as it would. */
-    answer(input: unknown): Output {
-      return RulesWorkshopOutput.parse(respond(RulesWorkshopInput.parse(input)));
+    helpers(input: unknown, person: string) {
+      return helpers.helpers(RulesHelpersInput.parse(input), person);
+    },
+    answer(input: unknown, person = ''): Output {
+      return RulesWorkshopOutput.parse(respond(RulesWorkshopInput.parse(input), person));
     },
   };
 }

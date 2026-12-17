@@ -566,6 +566,7 @@ export function createFakeMigration(options: FakeMigrationOptions): FakeMigratio
     if (s.phase === 'control') return answer('hand_back');
     if (input.confirm !== token) return answer('preview', token);
     ledger.clear();
+    rules.importOperations('clear');
     entities.clear();
     s = emptySnapshot(s.connection);
     touched(['migration', 'rules', 'devices', 'rooms', 'settings']);
@@ -906,6 +907,7 @@ export function createFakeMigration(options: FakeMigrationOptions): FakeMigratio
           ok: true,
           output: {
             ...(res.output as object),
+            ...rules.importOperations('preview'),
             automations: {
               inHomeAssistant: { automations: totals.automations, scenes: totals.scenes },
               ownVersions: takeOverRows().length + (energy ? 1 : 0),
@@ -929,7 +931,7 @@ export function createFakeMigration(options: FakeMigrationOptions): FakeMigratio
           allRulesOff(who.name);
           touched(['migration', 'rules']);
         }
-        return res;
+        return { ok: true, output: { ...(res.output as object), ...rules.importOperations('commit') } };
       }
       case 'control': {
         const res = await call1(call, input);
@@ -1208,6 +1210,7 @@ export function createFakeMigration(options: FakeMigrationOptions): FakeMigratio
   applyHome();
   const entities = createDemoEntities(() => now().getTime(), !!s.broughtIn);
   const ledger = createDemoLedger(iso, !!s.broughtIn, options.owner);
+  if (s.broughtIn) rules.importOperations('commit');
 
   return {
     answer(call, input, who) {
