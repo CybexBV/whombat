@@ -90,6 +90,7 @@ CREATE TABLE "finance_accountant_finding_marks" (
 	"state" text NOT NULL,
 	"ours" bigint,
 	"theirs" bigint,
+	"digest" text NOT NULL,
 	"marked_at" timestamp with time zone NOT NULL,
 	"marked_by" text,
 	CONSTRAINT "finance_accountant_finding_marks_admin_id_key_pk" PRIMARY KEY("admin_id","key")

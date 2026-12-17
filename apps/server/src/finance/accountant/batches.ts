@@ -716,25 +716,29 @@ export async function addBatch(services: Services, burrowId: string, batchId: st
       pendingBytes = 0;
 
       // Stage the chunk in parallel so OS journal commits coalesce across files while keeping full fsync durability.
-      const stagedList = await Promise.all(
+      const settled = await Promise.allSettled(
         chunk.map(async (item) => {
-          try {
-            const staged = await archive.stage([item.bytes], item.name);
-            // The ZIP's file must be the one the owner reviewed.
-            if (staged.staged.sha256 !== item.sha256) {
-              await archive.discard(staged);
-              return null;
-            }
-            return { item, staged };
-          } catch (err) {
-            services.log.warn(
-              { err: loggedError(err), batchId },
-              'finance: a file of an accountant’s ZIP not kept',
-            );
+          const staged = await archive.stage([item.bytes], item.name);
+          // The ZIP's file must be the one the owner reviewed.
+          if (staged.staged.sha256 !== item.sha256) {
+            await archive.discard(staged);
             return null;
           }
+          return { item, staged };
         }),
       );
+      const failed = settled.find((r): r is PromiseRejectedResult => r.status === 'rejected');
+      if (failed) {
+        // A file that couldn't be put aside (a full disk, say) isn't dropped: the ZIP stays being added and the
+        // hourly round adds it again, keeping the files stored already once.
+        await Promise.all(
+          settled.flatMap((r) =>
+            r.status === 'fulfilled' && r.value ? [archive.discard(r.value.staged)] : [],
+          ),
+        );
+        throw failed.reason;
+      }
+      const stagedList = settled.map((r) => (r.status === 'fulfilled' ? r.value : null));
 
       const files: StoredFile[] = [];
       for (const entry of stagedList) {
@@ -872,10 +876,13 @@ export const financeAccountantBatchFinish = financeCommand({
       .from(financeAccountantFiles)
       .where(eq(financeAccountantFiles.batchId, row.id));
     for (const a of admins) if (a.adminId) await regroupAccountant(tx, ctx, a.adminId);
-    // What the review knew of the files left out goes with the ZIP; the trail keeps the files that were added.
+    // What the review knew of the files left out goes with the ZIP, their folders' names too (a person's own folder is
+    // named after them); the trail keeps the files that were added and their folders.
     const folders = new Map((row.manifest?.folders ?? []).map((f) => [f.key, f]));
+    const kept = row.manifest?.entries.filter((e) => chosen(e, folders)) ?? [];
+    const keptFolders = new Set(kept.map((e) => e.folderKey));
     const manifest = row.manifest
-      ? { folders: row.manifest.folders, entries: row.manifest.entries.filter((e) => chosen(e, folders)) }
+      ? { folders: row.manifest.folders.filter((f) => keptFolders.has(f.key)), entries: kept }
       : null;
     await tx
       .update(financeAccountantBatches)

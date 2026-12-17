@@ -99,6 +99,7 @@ function finding(key: string, extra: Partial<FinanceAccountantFinding> = {}): Fi
     fileIds: [],
     groupId: null,
     suggestion: 'use_reference_vat',
+    digest: 'd1',
     state: 'open',
     ...extra,
   };
@@ -152,7 +153,7 @@ describe('findings', () => {
       administrationId: 'fad_a',
       key: 'vat_differs:2026-Q3',
       action: 'apply',
-      expected: { ours: 1000, theirs: 1200 },
+      expected: { ours: 1000, theirs: 1200, digest: 'd1' },
     });
   });
 

@@ -110,15 +110,19 @@ export type FinanceAccountantFileActBody = z.infer<typeof FinanceAccountantFileA
 export const FinanceAccountantFileActAnswer = z.object({ file: FinanceAccountantFile });
 
 /**
- * The owner's press on a finding, with the figures they saw: `apply` runs its suggestion through Finance's own change
- * for it (refused as stale when the figures moved since), `dismiss` puts it away until its figures move, `reopen`
- * brings a dismissed one back.
+ * The owner's press on a finding, with what they saw (its figures and its `digest`): `apply` runs its suggestion through
+ * Finance's own change for it (refused as stale when anything it shows changed since), `dismiss` puts it away until it
+ * changes, `reopen` brings a dismissed one back.
  */
 export const FinanceAccountantFindingActBody = z.strictObject({
   administrationId: FinanceAdministrationId,
   key: z.string().min(1).max(60),
   action: z.enum(['apply', 'dismiss', 'reopen']),
-  expected: z.strictObject({ ours: MinorAmount.nullable(), theirs: MinorAmount.nullable() }),
+  expected: z.strictObject({
+    ours: MinorAmount.nullable(),
+    theirs: MinorAmount.nullable(),
+    digest: z.string().min(1).max(32),
+  }),
 });
 export type FinanceAccountantFindingActBody = z.infer<typeof FinanceAccountantFindingActBody>;
 

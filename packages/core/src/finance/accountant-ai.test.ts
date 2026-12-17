@@ -177,6 +177,63 @@ describe('a report becomes what the file keeps', () => {
     expect(apply({ kind: 'vat_return', period: { from: '2026-09-30', to: '2026-07-01' } }).period).toBeNull();
   });
 
+  it('keeps a text copied from the file only when it stands in its quote', () => {
+    const page = 'Ontvangstbevestiging\nKenmerk: AB-1234.5678\nTijdstip: 20 oktober 2026 09:00';
+    const out = apply(
+      {
+        kind: 'submission_receipt',
+        facts: [
+          { key: 'submission.reference', value: 'AB12345678', page: 1, quote: 'Kenmerk: AB-1234.5678' },
+          { key: 'message.reference', value: 'XY-999', page: 1, quote: 'Kenmerk: AB-1234.5678' },
+          {
+            key: 'submission.at',
+            value: '2026-10-20T09:00:00Z',
+            page: 1,
+            quote: 'Tijdstip: 20 oktober 2026',
+          },
+          { key: 'submission.status', value: 'accepted', page: 1, quote: 'Ontvangstbevestiging' },
+        ],
+      },
+      [page],
+    );
+    expect(out.facts.map((f) => f.key)).toEqual([
+      'submission.reference',
+      'submission.at',
+      'submission.status',
+    ]);
+    expect(out.dropped).toEqual([{ key: 'message.reference', page: 1, why: 'value_not_in_quote' }]);
+  });
+
+  it('keeps what the rules read where AI says nothing, and a print of a filing stays a copy', () => {
+    const current = {
+      kind: 'vat_return' as const,
+      role: 'copy' as const,
+      period: { from: '2026-07-01', to: '2026-09-30' },
+      fiscalYear: 2026,
+    };
+    const read = (report: FinanceAccountantReportInput) =>
+      applyAccountantAiReport({
+        report,
+        pages: [PAGE_1, PAGE_2],
+        baseCurrency: 'EUR',
+        vatPeriodOn: () => 'quarter',
+        knownKeys: new Set(),
+        otherFacts: 0,
+        current,
+      });
+    expect(read({ kind: 'vat_return' })).toMatchObject({
+      role: 'copy',
+      period: current.period,
+      periodKey: '2026-Q3',
+      fiscalYear: 2026,
+    });
+    expect(read({ kind: 'vat_return', role: 'main' }).role).toBe('copy');
+    // AI says it is something else: that thing's own part.
+    expect(read({ kind: 'client_approval' }).role).toBe('approval');
+    // Without a copy from the rules, AI's kind decides.
+    expect(apply({ kind: 'vat_return' }).role).toBe('main');
+  });
+
   it('keeps AI’s explanation as plain text of at most its length', () => {
     expect(keptExplanation('  Minutes\u0007 of the\n\nmeeting. ')).toBe('Minutes of the meeting.');
     const long = keptExplanation('word '.repeat(300)) ?? '';

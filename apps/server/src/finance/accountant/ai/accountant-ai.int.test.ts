@@ -19,6 +19,7 @@ import {
   events,
   financeAccountantFacts,
   financeAccountantFiles,
+  financeAccountantGroups,
   financeDocumentPages,
   financeDocuments,
 } from '../../../db/schema/index';
@@ -31,7 +32,7 @@ import { sessionFor } from '../../../test/tokens';
 import { onFinanceHook } from '../../hooks';
 import { accountantReadThread, LIVE_TURN_STATES } from './consent';
 import { accountantReadAttachment } from './turn';
-import { maybeStartAccountantAiRead } from './watch';
+import { maybeStartAccountantAiRead, readWaitingAccountantFiles } from './watch';
 
 const t = useTestServer({ seed: true, app: true, listen: true });
 const BASE = '/api/v1/burrows/burrow-hq/finance';
@@ -471,6 +472,119 @@ describe('AI reading of the accountant’s files', () => {
     const unclearFile = await fileRow(unclear.fileId);
     expect(unclearFile).toMatchObject({ readState: 'unread', aiRequestedAt: null });
     expect(unclearFile.problems).toContainEqual({ code: 'unreadable', at: 'ai' });
+  });
+
+  it('ends a reading when the owner moves the file, so it never reports into the other business', async () => {
+    const { fileId } = await addFile({ adminId: onId, name: 'brief-verplaatst.pdf', pages: MINUTES });
+    const turn = await started(fileId);
+    const row = await fileRow(fileId);
+    const moved = await call('POST', `/accountant/files/${fileId}`, {
+      expectedVersion: row.version,
+      action: { type: 'assign', administrationId: offId },
+    });
+    expect(moved.statusCode, moved.body).toBe(200);
+    const [after] = await turnsOf(fileId);
+    expect(after).toMatchObject({ id: turn.id, state: 'cancelled', error: 'stopped' });
+    expect(await fileRow(fileId)).toMatchObject({ adminId: offId, readSource: null });
+    expect(await factsOf(fileId)).toHaveLength(0);
+  });
+
+  it('asks AI again only for a file it may read and isn’t reading now', async () => {
+    const { fileId } = await addFile({ adminId: onId, name: 'brief-nogmaals.pdf', pages: MINUTES });
+    await started(fileId);
+    const ask = async (id: string) =>
+      call('POST', `/accountant/files/${id}`, {
+        expectedVersion: (await fileRow(id)).version,
+        action: { type: 'read_with_ai' },
+      });
+    const busy = await ask(fileId);
+    expect(busy.statusCode).toBe(409);
+    expect(busy.json().error.details).toMatchObject({ code: 'not_ready', reason: 'reading' });
+    const filed = await addFile({
+      adminId: onId,
+      name: 'aangifte-ob.xbrl',
+      pages: MINUTES,
+      readState: 'read',
+      readSource: 'xbrl',
+    });
+    expect((await ask(filed.fileId)).json().error.details).toMatchObject({ reason: 'final' });
+    const refused = await addFile({ adminId: onId, name: 'kapot.pdf', pages: MINUTES, readState: 'refused' });
+    expect((await ask(refused.fileId)).json().error.details).toMatchObject({ reason: 'refused' });
+  });
+
+  it('keeps a print the rules saw as a copy a copy, and the filing itself current', async () => {
+    const q3 = { topic: 'vat' as const, periodFrom: '2026-07-01', periodTo: '2026-09-30', fiscalYear: 2026 };
+    const filed = await addFile({
+      adminId: onId,
+      name: 'aangifte-2026-q3.xbrl',
+      pages: MINUTES,
+      kind: 'vat_return',
+      readState: 'read',
+      readSource: 'xbrl',
+    });
+    await db()
+      .update(financeAccountantFiles)
+      .set({ ...q3, role: 'main' })
+      .where(eq(financeAccountantFiles.id, filed.fileId));
+    const print = await addFile({
+      adminId: onId,
+      name: 'aangifte-2026-q3.pdf',
+      pages: MINUTES,
+      kind: 'vat_return',
+    });
+    await db()
+      .update(financeAccountantFiles)
+      .set({ ...q3, role: 'copy', readSource: 'text' })
+      .where(eq(financeAccountantFiles.id, print.fileId));
+    // AI takes it for the return itself and names no period: it stays a copy of the period the rules read.
+    const res = await report((await started(print.fileId)).id, { kind: 'vat_return', role: 'main' });
+    expect(res).toMatchObject({ isError: false, body: { stored: true } });
+    expect(await fileRow(print.fileId)).toMatchObject({
+      role: 'copy',
+      readSource: 'ai',
+      periodFrom: '2026-07-01',
+      periodTo: '2026-09-30',
+    });
+    const [group] = await db()
+      .select()
+      .from(financeAccountantGroups)
+      .where(
+        and(eq(financeAccountantGroups.adminId, onId), eq(financeAccountantGroups.groupKey, 'vat:2026-Q3')),
+      );
+    expect(group?.mainFileId).toBe(filed.fileId);
+  });
+
+  it('starts a waiting file however many ahead of it may never be read', async () => {
+    // Only this case's files wait.
+    await db()
+      .update(financeAccountantFiles)
+      .set({ readState: 'read', aiRequestedAt: null })
+      .where(eq(financeAccountantFiles.burrowId, TEST_BURROW_ID));
+    const never = await Promise.all(
+      Array.from({ length: 25 }, (_, n) =>
+        addFile({
+          adminId: onId,
+          name: `filing-${n}.xbrl`,
+          pages: MINUTES,
+          readState: n % 2 === 0 ? 'read' : 'refused',
+          readSource: n % 2 === 0 ? 'xbrl' : null,
+          aiRequested: true,
+        }),
+      ),
+    );
+    await db()
+      .update(financeAccountantFiles)
+      .set({ updatedAt: new Date(Date.now() - 3_600_000) })
+      .where(
+        inArray(
+          financeAccountantFiles.id,
+          never.map((f) => f.fileId),
+        ),
+      );
+    const { fileId } = await addFile({ adminId: onId, name: 'brief-wacht.pdf', pages: MINUTES });
+    expect((await readWaitingAccountantFiles(t.services)).started).toBe(1);
+    expect(await turnsOf(fileId)).toHaveLength(1);
+    for (const f of never) expect(await turnsOf(f.fileId)).toHaveLength(0);
   });
 
   it('stops a reading when the business switches AI reading off', async () => {

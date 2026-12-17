@@ -109,16 +109,16 @@ export function accountantUploaded(
 // Findings
 // ---------------------------------------------------------------------------------------------------------------
 
-/** The figures the owner saw, which a press sends back so a finding whose figures moved since is refused as stale. */
+/** What the owner saw, which a press sends back so a finding that changed since is refused as stale. */
 export function findingExpected(
-  finding: Pick<FinanceAccountantFinding, 'ours' | 'theirs'>,
+  finding: Pick<FinanceAccountantFinding, 'ours' | 'theirs' | 'digest'>,
 ): FinanceAccountantFindingActBody['expected'] {
-  return { ours: finding.ours, theirs: finding.theirs };
+  return { ours: finding.ours, theirs: finding.theirs, digest: finding.digest };
 }
 
 /** What one press on a finding sends. */
 export function findingActBody(
-  finding: Pick<FinanceAccountantFinding, 'administrationId' | 'key' | 'ours' | 'theirs'>,
+  finding: Pick<FinanceAccountantFinding, 'administrationId' | 'key' | 'ours' | 'theirs' | 'digest'>,
   action: FinanceAccountantFindingActBody['action'],
 ): FinanceAccountantFindingActBody {
   return {

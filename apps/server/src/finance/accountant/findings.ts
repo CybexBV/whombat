@@ -17,6 +17,7 @@ import {
   accountantDividend,
   accountantDividendFindings,
   accountantMarked,
+  accountantMinutesAdopt,
   accountantVatFindings,
   accountantWaitingFindings,
   addDays,
@@ -55,6 +56,7 @@ function findingFile(row: AccountantFileRow, facts: readonly { key: string; valu
     id: row.id,
     kind: row.kind,
     role: row.role,
+    readSource: row.readSource,
     supersededBy: row.supersededBy,
     reference: row.reference,
     stampedAt: row.stampedAt,
@@ -367,7 +369,9 @@ export async function accountantFindingsForAdmins(
 
     const filterFy = options.fiscalYear;
     const activeGroups: (typeof groups)[number][] = [];
-    const activeFileIds: string[] = [];
+    // A business's minutes, whatever year is shown: they say whether a year's accounts were adopted.
+    const minutesFiles = files.filter((f) => f.kind === 'minutes' && f.supersededBy === null);
+    const activeFileIds: string[] = minutesFiles.map((f) => f.id);
     for (const g of groups) {
       if (!adminsWithFiles.has(g.adminId)) continue;
       if (filterFy !== undefined && g.fiscalYear !== null && g.fiscalYear !== filterFy) continue;
@@ -377,7 +381,22 @@ export async function accountantFindingsForAdmins(
       for (const f of members) activeFileIds.push(f.id);
     }
 
-    const facts = await factsOf(snapshot, activeFileIds);
+    const facts = await factsOf(snapshot, [...new Set(activeFileIds)]);
+    const minutesByAdmin = new Map<
+      string,
+      { fiscalYear: number | null; facts: Map<string, AccountantFactValue> }[]
+    >();
+    for (const f of minutesFiles) {
+      if (!f.adminId) continue;
+      const byKey = new Map<string, AccountantFactValue>();
+      for (const r of facts.get(f.id) ?? []) if (!byKey.has(r.key)) byKey.set(r.key, factValue(r));
+      let list = minutesByAdmin.get(f.adminId);
+      if (!list) {
+        list = [];
+        minutesByAdmin.set(f.adminId, list);
+      }
+      list.push({ fiscalYear: f.fiscalYear, facts: byKey });
+    }
 
     interface PreparedGroup {
       admin: AdministrationRow;
@@ -605,6 +624,7 @@ export async function accountantFindingsForAdmins(
               admin.startDate > to && admin.startDate <= next.to
                 ? (openingsMap.get(`${admin.id}:${addDays(to, 1)}:${next.to}`) ?? null)
                 : null,
+            adoptedInMinutes: accountantMinutesAdopt(minutesByAdmin.get(admin.id) ?? [], g.fiscalYear),
             currency: admin.baseCurrency,
           };
           found.push(...accountantAnnualFindings(admin.id, group, books));
@@ -661,7 +681,13 @@ export async function accountantFindingsForAdmins(
         admin.id,
         accountantMarked(
           shown,
-          adminMarks.map((m) => ({ key: m.key, state: m.state, ours: m.ours, theirs: m.theirs })),
+          adminMarks.map((m) => ({
+            key: m.key,
+            state: m.state,
+            ours: m.ours,
+            theirs: m.theirs,
+            digest: m.digest,
+          })),
         ).sort(compareAccountantFindings),
       );
     }

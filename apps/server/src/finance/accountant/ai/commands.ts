@@ -353,6 +353,13 @@ export const financeAccountantAiApply = defineCommand({
       vatPeriodOn,
       knownKeys: new Set(others.map((f) => f.key)),
       otherFacts: others.length,
+      // What the rules read stays where AI says nothing of it: a print they saw as a copy stays one.
+      current: {
+        kind: file.kind,
+        role: file.role,
+        period: file.periodFrom && file.periodTo ? { from: file.periodFrom, to: file.periodTo } : null,
+        fiscalYear: file.fiscalYear,
+      },
     });
 
     const base = { aiRequestedAt: null, version: file.version + 1, updatedAt: ctx.now };
@@ -489,6 +496,32 @@ export const financeAccountantAiStop = defineCommand({
     return { stopped: true };
   },
 });
+
+/** The readings of one file still queued or running. */
+export async function liveAccountantReads(tx: Tx, burrowId: string, fileId: string): Promise<string[]> {
+  const live = await tx
+    .select({ id: dispatches.id })
+    .from(dispatches)
+    .where(
+      and(
+        eq(dispatches.burrowId, burrowId),
+        eq(dispatches.trigger, 'finance_read'),
+        eq(dispatches.threadRootId, accountantReadThread(fileId)),
+        inArray(dispatches.state, [...LIVE_TURN_STATES]),
+      ),
+    );
+  return live.map((d) => d.id);
+}
+
+/**
+ * Stops the readings of one file still queued or running, when the owner moves it, says what it is, makes it a
+ * person's own or removes it: a read started for one business never reports into another, nor into a file that left.
+ * Returns how many.
+ */
+export async function stopAccountantFileReads(tx: Tx, ctx: ApplyContext, fileId: string): Promise<number> {
+  const stopped = await cancelReadTurns(tx, ctx, await liveAccountantReads(tx, ctx.burrow.id, fileId));
+  return stopped.length;
+}
 
 /**
  * Stops the readings of a business's files that are still queued or running, when its AI reading is switched off or its

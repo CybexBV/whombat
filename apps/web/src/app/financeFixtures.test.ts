@@ -212,7 +212,7 @@ describe('the accountant’s documents in the fixture world', () => {
         administrationId: open.administrationId,
         key: open.key,
         action: 'apply',
-        expected: { ours: open.ours, theirs: open.theirs },
+        expected: { ours: open.ours, theirs: open.theirs, digest: open.digest },
       },
     );
     expect(applied.status).toBe(200);

@@ -1527,6 +1527,7 @@ describe('a finding of the accountant’s documents', () => {
     fileIds: ['faf_q1'],
     groupId: null,
     suggestion: 'use_reference_vat',
+    digest: 'd1',
     state: 'open',
   };
   const row = (over: Partial<FinanceAccountantFinding> = {}) =>

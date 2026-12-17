@@ -5,7 +5,7 @@
  * tried again) and ends the turns that went on too long or lost their consent.
  */
 import type { FinanceAiReadProblem } from '@whombat/core';
-import { and, eq, isNotNull, isNull, or, sql } from 'drizzle-orm';
+import { and, asc, eq, isNotNull, isNull, notInArray, or, sql } from 'drizzle-orm';
 import {
   dispatches,
   financeAccountantFiles,
@@ -26,6 +26,11 @@ import { accountantFileWantsAi, LIVE_TURN_STATES } from './consent';
 
 /** Files started per round, so a box with many waiting starts them over a few rounds. */
 const FILES_PER_ROUND = 20;
+/**
+ * Waiting files a round looks at to start that many: some may still wait out the pause after a try, and those never
+ * hold up the ones behind them.
+ */
+const FILES_LOOKED_AT = 200;
 /**
  * Readings of the accountant's files going at once in one box: a ZIP's Add can leave hundreds waiting, and they go to
  * the model a few at a time so none waits in a queue past its time and the box's other reading isn't held up.
@@ -112,6 +117,16 @@ export async function readWaitingAccountantFiles(services: Services): Promise<{ 
           eq(financeAccountantFiles.readState, 'waits_for_ai'),
           isNotNull(financeAccountantFiles.aiRequestedAt),
         ),
+        // Only files that may ever go (as `accountantFileWantsAi` says): one that never may would hold up the rest.
+        notInArray(financeAccountantFiles.readState, ['refused', 'reading']),
+        or(
+          isNull(financeAccountantFiles.readSource),
+          notInArray(financeAccountantFiles.readSource, ['xbrl', 'ixbrl', 'digipoort', 'owner']),
+        ),
+        sql`${financeAccountantFiles.kind} <> 'income_tax_return'`,
+        sql`${financeAccountantFiles.topic} <> 'income_tax'`,
+        sql`coalesce((${financeAccountantFiles.identifiers}->>'privatePerson')::boolean, false) = false`,
+        sql`not (${financeAccountantFiles.problems} @> '[{"code":"private_person"}]'::jsonb)`,
         // One whose turn is still going is left to it.
         sql`not exists (
           select 1 from ${dispatches}
@@ -125,12 +140,25 @@ export async function readWaitingAccountantFiles(services: Services): Promise<{ 
         )`,
       ),
     )
-    .orderBy(financeAccountantFiles.updatedAt)
-    .limit(FILES_PER_ROUND);
+    // Files not tried yet first, then the ones tried longest ago.
+    .orderBy(asc(financeAccountantFiles.aiAttempts), asc(financeAccountantFiles.updatedAt))
+    .limit(FILES_LOOKED_AT);
   let started = 0;
+  // Readings a box may still start this round: a full box's other files are left for a later round.
+  const room = new Map<string, number>();
   for (const f of waiting) {
+    if (started >= FILES_PER_ROUND) break;
+    let left = room.get(f.burrowId);
+    if (left === undefined) {
+      left = LIVE_PER_BOX - (await liveReadsOf(services, f.burrowId));
+      room.set(f.burrowId, left);
+    }
+    if (left <= 0) continue;
     try {
-      if ((await maybeStartAccountantAiRead(services, f.burrowId, f.id)).started) started += 1;
+      if ((await maybeStartAccountantAiRead(services, f.burrowId, f.id)).started) {
+        started += 1;
+        room.set(f.burrowId, left - 1);
+      }
     } catch (err) {
       services.log.warn(
         { err: loggedError(err), fileId: f.id },
