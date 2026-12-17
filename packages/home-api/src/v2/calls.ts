@@ -376,6 +376,7 @@ import {
 } from './targets.js';
 import { HomeRoute, OwnLinkHost, SealedData, SealedSeq, TunnelId } from './tunnel.js';
 import { HOME_VOICE_MINOR, VoiceSetInput, VoiceState } from './voice.js';
+import { WORKFLOW_CALL_SPECS } from './workflows-calls.js';
 
 const Nothing = z.object({});
 
@@ -1476,6 +1477,11 @@ export const HOME_CALLS = {
   ...CAMERA_CALL_SPECS,
   /** From 2.32, lighting routines (`lighting.ts`): options, reading, comparing and repairing them, for owners and admins. */
   ...LIGHTING_CALL_SPECS,
+  /**
+   * From 2.33, Home workflows (`workflows-calls.ts`): climate, water and charging set up, rehearsed, reviewed and
+   * controlled on the Home box, effects simulated, payment requests apart.
+   */
+  ...WORKFLOW_CALL_SPECS,
 } as const satisfies Record<string, HomeCallSpec>;
 
 export type HomeCallName = keyof typeof HOME_CALLS;

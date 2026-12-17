@@ -67,6 +67,7 @@ import { RULES_HELPERS_CALL_EXAMPLES, RULES_HELPERS_REFUSED } from './rules-help
 import { WORKSHOP_CALL_EXAMPLES, WORKSHOP_REFUSED } from './rules-workshop-examples.js';
 import { TARGET_CALL_EXAMPLES } from './target-examples.js';
 import { VOICE_CALL_EXAMPLES, VOICE_REFUSED } from './voice-examples.js';
+import { WORKFLOW_CALL_EXAMPLES, WORKFLOWS_REFUSED } from './workflows-examples.js';
 
 export { HA_SUMMARY_EXAMPLE, RECOVERY_CODE, WIDGET_EXAMPLES } from '../examples.js';
 export {
@@ -319,6 +320,29 @@ export {
 } from './rules-workshop-examples.js';
 export * from './target-examples.js';
 export { VOICE_LIVE, VOICE_STATES } from './voice-examples.js';
+export {
+  BEDS_ZONE,
+  CHARGERS,
+  CLIMATE_HOLDS,
+  CLIMATE_PREVIEW,
+  CLIMATE_PREVIEW_BLOCKED,
+  CLIMATE_REHEARSAL,
+  CLIMATE_ZONES,
+  DRIVE_CHARGER,
+  HOUSE_SUPPLY,
+  LIVING_VALVE,
+  LIVING_ZONE,
+  PAYMENT_REQUESTS,
+  WATER_INPUTS,
+  WATER_QUEUE,
+  WATER_SUMMARY,
+  WELL_SUPPLY,
+  WORKFLOW_CALL_EXAMPLES,
+  WORKFLOW_GRANTS,
+  WORKFLOW_PEOPLE,
+  WORKFLOW_REFS,
+  WORKFLOWS_REFUSED,
+} from './workflows-examples.js';
 
 const AT = '2026-12-12T14:32:00+01:00';
 const API = { major: 2, minor: 0 } as const;
@@ -753,6 +777,7 @@ export const CALL_EXAMPLES = {
   ...INCIDENT_ALERT_CALL_EXAMPLES,
   ...CAMERA_CALL_EXAMPLES,
   ...LIGHTING_CALL_EXAMPLES,
+  ...WORKFLOW_CALL_EXAMPLES,
   'migration.clearImport': {
     input: {},
     output: {
@@ -1344,6 +1369,7 @@ export const REFUSED = [
   ...INCIDENT_ALERTS_REFUSED,
   ...CAMERAS_REFUSED,
   ...LIGHTING_REFUSED,
+  ...WORKFLOWS_REFUSED,
 ] as const satisfies readonly { call: HomeCallName; input: unknown; why: string }[];
 
 /** 1.x's link `hello`, `ask` from a person and pairing start, which a 2.x side refuses. */

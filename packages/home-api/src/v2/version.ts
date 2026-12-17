@@ -158,5 +158,14 @@ export {
  * compare two routines, repair one into a draft they review and save as any change, and read what Bring in did with
  * Home Assistant's occupancy lights (`rules.lighting`). Below 2.32 such a rule reads without them and can't be saved
  * over, and none of them may be sent (`lighting-for-minor.ts`).
+ *
+ * 2.33 is Home workflows (`workflows.ts`): climate, water and charging set up, rehearsed, reviewed, repaired and
+ * controlled on the Home box without Home Assistant. Everyone reads how each family stands, its gaps with their repair,
+ * the feeds granted to it and its stale inputs (`workflows`). The owner alone, on the home network or the box's own
+ * Link, sets one up one typed item at a time, previews it as a dry run, saves it switched off with an undo and switches
+ * it on by the digest reviewed (`workflows.setup`), grants a member one item's controls for a while
+ * (`workflows.grants`) and settles or cancels a charger's payment requests outside Home (`workflows.payments`). Admins
+ * override, hold, queue and clear as the workflows allow; anyone stops watering (`workflows.control`). Effects are
+ * simulated: no call or field can release live effects or move money.
  */
-export const HOME_API: HomeApiVersion = { major: 2, minor: 32 };
+export const HOME_API: HomeApiVersion = { major: 2, minor: 33 };

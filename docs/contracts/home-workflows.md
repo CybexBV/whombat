@@ -1,0 +1,127 @@
+# Home API 2.33: Home workflows
+
+Home API 2.33 lets people set up, review, repair and control the Home box's own climate, water and charging workflows
+from the apps, without Home Assistant. Every workflow rehearses on simulated equipment: nothing in this contract can
+switch live effects on or move money. The code is in `@whombat/home-api/v2`, with examples beside it:
+
+- The shared words: setup states, issues, gaps and their repairs, input freshness and feed grants, live effects
+  (`v2/workflows.ts`).
+- Each family's setup items and status rows (`v2/workflows-climate.ts`, `v2/workflows-water.ts`,
+  `v2/workflows-charging.ts`).
+- `workflows` (`v2/workflows-status.ts`), `workflows.setup` (`v2/workflows-setup.ts`), `workflows.control` and
+  `workflows.grants` (`v2/workflows-controls.ts`), `workflows.payments` (`v2/workflows-payments.ts`).
+- Roles, routes and what an app offers (`v2/workflows-calls.ts`), and examples in a made-up home
+  (`v2/workflows-examples.ts`).
+
+Refusals are answers of the calls, so 2.33 adds no error code and no live message. Below 2.33 the five calls are
+`unknown_call`. No call carries a secret, an address, a payment detail, the Home box's own text or a free document.
+
+## Who may ask what
+
+| Call | Who | Routes | Changes |
+|---|---|---|---|
+| `workflows` | everyone on the box | any of their own session | nothing |
+| `workflows.setup` | the owner | home network, own Link | devices |
+| `workflows.control` | by control, below | home network, own Link; `water.stop_all` any | devices |
+| `workflows.grants` | the owner | home network, own Link | people |
+| `workflows.payments` | the owner | home network, own Link | home records |
+
+A linked Whombat's screen or assistant asks none of them. A call by a route not listed is answered `refused` with
+`route`, and nothing changes. `workflowRouteAllowed` and `workflowsView` say the same for apps.
+
+## Status
+
+`workflows` names a family (`climate`, `water`, `charging`) and one part, and answers one page (64 rows, `after` and
+`next`) within the Home answer limit.
+
+- `summary`: the setup state (`none`, `off`, `on`, `invalid`, `unreadable`), the saved setup's digest, that effects are
+  simulated and what is outstanding before live effects (`independent_safety_review`, `physical_validation`; at least
+  one, always), the last step, each feed the family reads (weather, or a tariff for charging) with whether it is
+  granted to that family and fresh, counts, and the first 8 gaps.
+- `gaps`: every gap, each with its fixed repair and who makes it (`WORKFLOW_GAP_REPAIR`). `live_blocked` is always one
+  of them, repaired only by a reviewed code change (`code_release`, nobody in an app). An input feed not granted is the
+  operator's repair at the box's console (`grant_input`).
+- `inputs`: every input with its freshness (`fresh`, `stale`, `missing`, `future`, `wrong_kind`, `contradictory`,
+  `not_granted`). A reading comes only while fresh, and never a presence reading.
+- `interlocks`, `holds`, `rehearsal`: each interlock clear, active or failing safe; every override, hold, pause,
+  change by hand or takeover and until when; what a step would have sent on simulated equipment, or what the gate
+  refused.
+- The family's own: climate `zones` and `equipment`; water `queue`, `runs`, `faults` and `history`; charging
+  `chargers` and `supplies`.
+
+## Setting up
+
+The owner edits a draft the Home box holds, one typed item at a time, so no request carries a whole setup.
+
+1. `open` starts a draft from the saved setup or empty. `put` adds or replaces one item of a section; `remove` takes one
+   out; each names the draft version it saw. `read` pages a section (32 items a page). Items are bounded as the Home
+   box's own checks bound them (`CLIMATE_SETUP_LIMITS`, `WATER_SETUP_LIMITS`, `CHARGING_SETUP_LIMITS`).
+2. `preview` is the dry run. It checks the whole draft against this box and lists every issue by path and fixed code,
+   the outputs it would write and what measures each, and what a step would decide now on simulated equipment. It
+   changes and sends nothing. Without blocking issues it gives a token for 5 minutes, for that owner, revision, draft
+   version and digest.
+3. `save` names the token and a request id. The Home box checks again and saves the setup switched off, whatever was
+   on before, with an undo ticket for 30 minutes. The same request again is answered as the first time.
+4. `enable` names the saved digest the owner reviewed. Switched on, the workflow rehearses on simulated equipment.
+5. `undo` puts back what the save replaced, switched off, only for the owner who saved, while nothing changed and the
+   setup is still off. It sends nothing. `discard` throws the draft away.
+
+There is no field or action for live effects: a charger's `effects` is always `simulated` and water's settings have no
+mode. `workflowSaveCheck`, `workflowEnableCheck` and `workflowUndoCheck` give the Home box's order of checks;
+`workflowSaveInput` gives an app's save for a preview it holds.
+
+| Refusal | Meaning |
+|---|---|
+| `route` | Not on the home network or the box's own Link. |
+| `stale` | The revision or draft changed since. |
+| `no_draft`, `full`, `unknown_item` | No draft open, a section full, an item the draft hasn't. |
+| `unreadable` | The saved setup can't be read to start from. |
+| `blocking` | The preview has blocking issues. |
+| `expired`, `unknown_confirm`, `request_reused` | A token past its time, not this owner's or used, or a request id used for another. |
+| `not_saved`, `review_changed`, `invalid` | Nothing saved, another digest saved than reviewed, or the box's checks fail now. |
+| `unknown_undo`, `switched_on`, `changed_since` | An undo not this owner's or past its time, a setup on since, or a change since. |
+
+## Controls
+
+Each control names a request id and, except stopping, the revision it saw. The Home box takes the asker from the
+session. The same control from the same person again is answered as the first time; another control with that id is
+`request_reused` (`workflowRequestCheck`, `workflowControlBound`).
+
+| Control | Least role | A member with a grant |
+|---|---|---|
+| `climate.override` (one piece of equipment, up to a day; `null` ends it) | admin | `override` of that equipment |
+| `climate.switch_off` | admin | no |
+| `water.run` (one zone, 30 seconds to 2 hours) | admin | `run` of that zone |
+| `water.hold` (a zone, a supply or the system, up to a week) | admin | `hold` of that zone |
+| `water.release`, `water.clear_fault` | admin | no |
+| `water.stop_all` | everyone, by any route | — |
+| `water.switch_off`, `charging.switch_off` | owner | no |
+| `charging.override` (`pause` or `charge_now`, up to a day; `null` ends it) | admin | that operation of that charger; either ends it |
+| `charging.resume` | admin | no |
+
+No control lifts an interlock, a hard limit or the live block, names a value or a command, or touches a payment
+request. Refusals: `route`, `no_grant`, `not_set_up`, `off`, `unknown_item`, `stale`, `request_reused`,
+`invalid_time`, `over_limit`, `already_queued`, `queue_full`, `fault`, `not_yielded`. `workflowControlRefusal` turns
+the runtimes' own reasons into these; anything else is `stale`.
+
+## Grants
+
+The owner gives a member one item's operations (climate `override`; water `run`, `hold`; charging `pause`,
+`charge_now`) for 1 to 90 days. The input names the person, never a role: the Home box records the member's role from
+its own people list. A grant opens a control only while both roles are `member` and it hasn't ended
+(`workflowGrantOpens`); any role change voids it and leaving removes it. Owners and admins have these controls by role,
+so they get no grants. Every change names the revision seen. Refusals: `route`, `stale`, `unknown_person`,
+`not_member`, `unknown_item`, `too_many` (128), `unknown_grant`.
+
+## Payment requests
+
+The Home box writes one request per closed, measured charging session: the energy from the charger's own counter times
+the price the owner set, in whole minor units. A session it couldn't measure gets a `withheld` request with no energy
+and no amount. Home has no payment connection (`connection: 'none'`). The owner marks a request
+`settled_outside_home` or `cancelled`; a withheld one can only be cancelled (`paymentCloseCheck`). Closing sends
+nothing anywhere. Refusals: `route`, `stale`, `unknown_request`, `already_closed`, `withheld`, `ledger_unreadable`.
+
+## Older apps
+
+- Below 2.33 the five calls are `unknown_call`, and `workflowsView` offers nothing (`older`).
+- An older Home box answers none of them, whatever the app's minor, so an app shows nothing it can't change.
