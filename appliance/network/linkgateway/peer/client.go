@@ -115,7 +115,7 @@ func (l Link) validate(loopbackOK bool) error {
 }
 
 // Client talks to one Pixel over one USB link. It is safe for concurrent use;
-// each call is one exchange with its own challenge.
+// each authenticated exchange has its own challenge.
 type Client struct {
 	link      Link
 	peer      netip.AddrPort

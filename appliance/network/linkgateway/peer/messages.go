@@ -14,8 +14,9 @@ const Port = 48620
 // ProtocolVersion is the v in every envelope and the report's protocol.
 const ProtocolVersion = 1
 
-// The phone's two paths.
+// The phone's paths.
 const (
+	PathPair      = "/whombat/v1/pair"
 	PathChallenge = "/whombat/v1/challenge"
 	PathExchange  = "/whombat/v1/exchange"
 )

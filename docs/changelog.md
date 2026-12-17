@@ -5,6 +5,8 @@ them once they have been tried on Beta.
 
 ## 17 December 2026
 
+- Pair Link Gateway without typing a code. Tap Pair over USB on your Pixel, then connect it in Whombat
+  within two minutes. This needs Link Gateway 0.21.0 or later.
 - Want to start fresh with Home Assistant? The owner can now review and clear the whole import in the Home
   box’s Settings. Home keeps what you added separately and leaves Home Assistant untouched.
 - Moving from Home Assistant no longer waits a week: Home is ready to take over as soon as you've brought everything

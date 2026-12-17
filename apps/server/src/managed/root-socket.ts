@@ -41,6 +41,8 @@
  *   GET  /finance/bank-links/pilot              whether the box is in the bank link's pilot: `{on}`; `?burrowId=`
  *   POST /finance/bank-links/pilot              `{on: true|false}`: put the box in the bank link's pilot (Settings
  *                                               then offers a new link) or take it out, as the owner; `?burrowId=`
+ *   GET  /link-gateway/pair                     pairing, Gateway version and route readiness, no credentials
+ *   POST /link-gateway/pair                     {access} completes the owner’s one-time USB offer through Connections
  *   GET  /desk/software                         the box screen's Software page: where it is, what it reads its builds
  *                                               from, which machines it shows, its view as the screen draws it now, and
  *                                               the connections and servers it can read (Fusebox, T3 Code, API), never
@@ -114,6 +116,7 @@ import {
 } from '../finance/root-reads';
 import { todoRootAnswer } from '../finance/todo-root';
 import { ApiError, conflict } from '../lib/errors';
+import { gatewayRootAnswer } from '../link-gateway/root';
 import { loadConversationRow } from '../read/conversations';
 import type { Services } from '../services';
 import { trackerFindingsForRoot } from '../trackers/root-reads';
@@ -178,6 +181,7 @@ export async function rootAnswer(
 ): Promise<Answer> {
   const { pathname, searchParams } = new URL(url, 'http://root');
   const parts = pathname.split('/').filter(Boolean);
+  if (pathname === '/link-gateway/pair') return gatewayRootAnswer(services, method, body);
   if (parts[0] === 'desk') return softwareRootAnswer(services, desk(), method, parts.slice(1), body);
   if (parts[0] === 'chat' && parts[1] === 'approvals')
     return approvalRootAnswer(services, method, parts.slice(2), body);

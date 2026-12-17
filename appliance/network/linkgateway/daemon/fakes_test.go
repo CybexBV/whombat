@@ -411,7 +411,8 @@ func (b *fakeBackend) SampleTraffic(ctx context.Context, _ peer.Link) (TrafficSa
 
 // fakePhoneClient lets unit tests control exact responses, errors and blocking.
 type fakePhoneClient struct {
-	mu sync.Mutex
+	pairFunc func(context.Context, string) (string, error)
+	mu       sync.Mutex
 
 	secret    peer.Secret
 	report    peer.Report
@@ -531,6 +532,13 @@ func (p *fakePhoneClient) Action(ctx context.Context, s peer.Secret, a peer.Acti
 	return res, nil
 }
 
+func (p *fakePhoneClient) Pair(ctx context.Context, key string) (string, error) {
+	if p.pairFunc == nil {
+		return "", peer.ErrNotEnabled
+	}
+	return p.pairFunc(ctx, key)
+}
+
 func (p *fakePhoneClient) Unpair(ctx context.Context, s peer.Secret) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -584,6 +592,8 @@ func (c *peertestClient) Action(ctx context.Context, s peer.Secret, a peer.Actio
 	}
 	return *rep.Result, nil
 }
+
+func (c *peertestClient) Pair(context.Context, string) (string, error) { return "", peer.ErrNotEnabled }
 
 func (c *peertestClient) Unpair(ctx context.Context, s peer.Secret) error {
 	_, err := c.exchange(ctx, s, peer.Request{Op: peer.OpUnpair})

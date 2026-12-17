@@ -924,6 +924,8 @@ func (c *cmdWireClient) Action(ctx context.Context, s peer.Secret, a peer.Action
 	}
 	return *rep.Result, nil
 }
+func (c *cmdWireClient) Pair(context.Context, string) (string, error) { return "", peer.ErrNotEnabled }
+
 func (c *cmdWireClient) Unpair(ctx context.Context, s peer.Secret) error {
 	_, err := c.ex(ctx, s, peer.Request{Op: peer.OpUnpair})
 	return err

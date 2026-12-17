@@ -320,7 +320,7 @@ func buildControlMessages(t *testing.T) msgFile {
 	full := status(active, usbReady, ready, standby)
 
 	f := msgFile{About: "Link Gateway over USB v1 control socket messages (docs/link-gateway-protocol.md 3). kind: request or " +
-		"reply with op, or error with its HTTP status. Requests are decoded strictly; replies ignore fields they " +
+		"reply with op, or error with its HTTP status. Requests and pair replies are decoded strictly; other replies ignore fields they " +
 		"don't know. Every valid message is accepted and every invalid one refused, by every side."}
 	ok := func(kind, op string, status int, m any) {
 		f.Valid = append(f.Valid, msgCase{Kind: kind, Op: op, Status: status, Message: raw(t, m)})
@@ -328,6 +328,16 @@ func buildControlMessages(t *testing.T) msgFile {
 	bad := func(kind, op, why string, m json.RawMessage) {
 		f.Invalid = append(f.Invalid, msgCase{Kind: kind, Op: op, Why: why, Message: m})
 	}
+
+	key, wrapped := peertest.PairPublicKey(), peertest.PairWrapped()
+	ok("request", "pair", 0, map[string]string{"public_key": key})
+	ok("reply", "pair", 200, map[string]string{"wrapped": wrapped})
+	bad("request", "pair", "includes a secret", raw(t, with("public_key", key)))
+	bad("request", "pair", "missing public key", raw(t, secret))
+	bad("request", "pair", "short public key", raw(t, map[string]string{"public_key": key[:390]}))
+	bad("reply", "pair", "extra field", raw(t, map[string]any{"wrapped": wrapped, "v": 1}))
+	bad("reply", "pair", "missing padding", raw(t, map[string]string{"wrapped": wrapped[:342]}))
+	bad("reply", "pair", "noncanonical padding bits", raw(t, map[string]string{"wrapped": wrapped[:341] + "B=="}))
 
 	ok("request", "provision", 0, with("ttl_s", 600))
 	ok("request", "provision", 0, secret)

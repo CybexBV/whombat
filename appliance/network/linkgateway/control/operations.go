@@ -15,9 +15,10 @@ const SocketPath = "/run/whombat-link-gateway/control.sock"
 // Operations receives validated requests, including the default lease duration.
 // Calls can overlap. Implementations must respect cancellation and keep Status
 // read-only. Renew, Action and Settings return ErrNoLease for a missing or
-// mismatched lease. Action may return peer client errors directly. Other
+// mismatched lease. Pair and Action may return peer client errors directly. Other
 // failures become unavailable, without exposing error text.
 type Operations interface {
+	Pair(ctx context.Context, publicKey string) (string, error)
 	Provision(ctx context.Context, secret peer.Secret, ttl time.Duration) (ProvisionReply, error)
 	Renew(ctx context.Context, secret peer.Secret, ttl time.Duration) (Lease, error)
 	Forget(ctx context.Context, secret peer.Secret, unpair bool) (UnpairResult, error)

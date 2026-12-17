@@ -109,8 +109,10 @@ type Daemon struct {
 	persisted           persistedState
 	lastOutageEndedMono time.Time
 
-	lease leaseState
-	debug debugging
+	pairing       bool
+	usbGeneration uint64
+	lease         leaseState
+	debug         debugging
 
 	usb       USBLink
 	clientKey string
@@ -551,6 +553,7 @@ func (d *Daemon) discoverUSB(ctx context.Context) (USBLink, bool, error) {
 	if err != nil {
 		// The backend may have lost its verification even if the same link returns.
 		d.mu.Lock()
+		d.usbGeneration++
 		if d.backupState == pathUp {
 			d.invalidateUSBProbeLocked()
 		}
@@ -566,6 +569,9 @@ func (d *Daemon) discoverUSB(ctx context.Context) (USBLink, bool, error) {
 	d.mu.Lock()
 	prevKey := d.usb.key()
 	newKey := usb.key()
+	if prevKey != newKey || d.usb.DevicePin != usb.DevicePin {
+		d.usbGeneration++
+	}
 	if prevKey != newKey {
 		d.cancelDebugLocked()
 		changed = true

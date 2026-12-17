@@ -27,9 +27,11 @@ it in their chats, and Whombat watches it and gives it a page.
   list in the Vault, or “Agents may reach your local network”.
 - Find My is a connection that reads the Find My app on one of their Macs, which must be one of Whombat’s servers.
 - Link Gateway connects a dedicated Pixel plugged into the box by USB. On the Pixel, turn on Use root
-  and Start by itself in Link Gateway. Under Recovery, open Whombat over USB, turn it on and tap Show code.
-  The person enters it in Connections → Link Gateway. Never ask for the code in chat. It disappears
-  after the first connection. Making a new code immediately revokes the old one. After pairing
+  and Start by itself in Link Gateway. In Gateway 0.21.0 or later, open Recovery → Whombat over USB,
+  turn it on and tap Pair over USB only while plugged directly into the intended Whombat. Leave the phone
+  unlocked and choose Connect under Connections → Link Gateway within two minutes. No debugging needed.
+  For older versions, use Show code and the manual option in Connections. Never ask for the code in chat.
+  Making a new code immediately revokes the old one. After pairing
   again with a new code, turn mobile backup back on if wanted.
   Explain before setup that automatic tethering gives any computer plugged into the Pixel internet
   access and can use paid mobile data. Only the paired Whombat can manage the phone.

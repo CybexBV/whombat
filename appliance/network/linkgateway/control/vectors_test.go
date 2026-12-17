@@ -1,9 +1,13 @@
 package control
 
 import (
+	"bytes"
+	"encoding/base64"
 	"encoding/json"
 	"os"
 	"testing"
+
+	"github.com/CybexBV/whombat/appliance/network/linkgateway/peer/peertest"
 )
 
 type vector struct {
@@ -46,6 +50,12 @@ func accepted(t *testing.T, v vector) bool {
 	case "reply":
 		var r reply
 		switch v.Op {
+		case "pair":
+			var fields map[string]json.RawMessage
+			if json.Unmarshal(v.Message, &fields) != nil || len(fields) != 1 || fields["wrapped"] == nil {
+				return false
+			}
+			r = &pairReply{}
 		case "provision":
 			r = &ProvisionReply{}
 		case "renew":
@@ -116,6 +126,26 @@ func TestStrictRequests(t *testing.T) {
 	} {
 		if _, ok := decodeRequest(tc.path, []byte(tc.body)); ok {
 			t.Errorf("unexpectedly accepted malformed %s body in case %d", tc.path, i)
+		}
+	}
+}
+
+func TestPairPublicKey(t *testing.T) {
+	key := peertest.PairPublicKey()
+	der, _ := base64.StdEncoding.DecodeString(key)
+	for _, tc := range []struct {
+		offset int
+		value  byte
+	}{
+		{0, 0},              // invalid DER
+		{len(der) - 1, 3},   // exponent 65539
+		{len(der) - 6, 2},   // even modulus
+		{len(der) - 262, 1}, // short modulus
+	} {
+		invalid := bytes.Clone(der)
+		invalid[tc.offset] = tc.value
+		if _, ok := decodeRequest(pair, []byte(`{"public_key":"`+base64.StdEncoding.EncodeToString(invalid)+`"}`)); ok {
+			t.Errorf("invalid key at offset %d", tc.offset)
 		}
 	}
 }

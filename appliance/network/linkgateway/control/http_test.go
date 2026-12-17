@@ -42,6 +42,10 @@ func (f *fake) record(ctx context.Context, path string, r request) error {
 	return f.err
 }
 
+func (f *fake) Pair(ctx context.Context, key string) (string, error) {
+	return peertest.PairWrapped(), f.record(ctx, pair, request{publicKey: key})
+}
+
 func (f *fake) Provision(ctx context.Context, s peer.Secret, ttl time.Duration) (ProvisionReply, error) {
 	return ProvisionReply{activeLease(), Phone{State: "absent"}}, f.record(ctx, provision, request{secret: s, ttl: ttl})
 }
@@ -90,6 +94,7 @@ func TestDispatch(t *testing.T) {
 		want       request
 		seconds    int
 	}{
+		{pair, `{"public_key":"` + peertest.PairPublicKey() + `"}`, request{publicKey: peertest.PairPublicKey()}, 8},
 		{provision, onlyCode, request{ttl: 10 * time.Minute}, 8},
 		{renew, prefix + `,"ttl_s":6e1}`, request{ttl: time.Minute}, 2},
 		{forget, onlyCode, request{}, 2},
@@ -108,7 +113,9 @@ func TestDispatch(t *testing.T) {
 			if f.call.deadline.Before(earliest) || f.call.deadline.After(time.Now().Add(timeout)) {
 				t.Errorf("wrong deadline for %s", tc.path)
 			}
-			tc.want.secret, _ = peer.ParseCode(testCode)
+			if tc.path != pair {
+				tc.want.secret, _ = peer.ParseCode(testCode)
+			}
 			if f.call.path != tc.path || !reflect.DeepEqual(f.call.req, tc.want) {
 				t.Error("wrong operation or arguments")
 			}
@@ -184,6 +191,9 @@ func TestOperationFailures(t *testing.T) {
 		{peer.ErrBadReply, 503, failure{"phone_unreachable", 0}},
 		{errors.New(testCode), 503, failure{"unavailable", 0}},
 	} {
+		if !errors.Is(tc.err, ErrNoLease) && operationFailure(pair, tc.err) != tc.want {
+			t.Errorf("wrong pair failure for %s", tc.want.Code)
+		}
 		w := send(handler{&fake{err: tc.err}}, action, body)
 		want, _ := json.Marshal(tc.want)
 		if w.Code != tc.code || strings.TrimSpace(w.Body.String()) != string(want) {

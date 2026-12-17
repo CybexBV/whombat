@@ -14,6 +14,62 @@ import (
 
 var _ control.Operations = (*Daemon)(nil)
 
+var errPairBusy = errors.New("linkgateway: pairing unavailable")
+
+// Pair forwards only the public key and ciphertext. Reserve the gap before
+// Provision so another request cannot install a lease during the exchange.
+func (d *Daemon) Pair(ctx context.Context, publicKey string) (string, error) {
+	d.mu.Lock()
+	if d.pairing || d.leaseActiveLocked(d.clock.Now()) || d.failoverState == failoverActive || d.activating || d.guardHeld || d.teardownPending {
+		d.mu.Unlock()
+		return "", errPairBusy
+	}
+	d.pairing = true
+	d.mu.Unlock()
+	defer func() {
+		d.mu.Lock()
+		d.pairing = false
+		d.mu.Unlock()
+	}()
+
+	usb, _, err := d.discoverUSB(ctx)
+	if err != nil || usb.State != USBReady {
+		return "", peer.ErrUnreachable
+	}
+	d.mu.Lock()
+	generation := d.usbGeneration
+	same := d.usb.key() == usb.key() && d.usb.DevicePin == usb.DevicePin
+	d.mu.Unlock()
+	if !same {
+		return "", peer.ErrUnreachable
+	}
+	client, err := d.clientFor(ctx, usb)
+	if err != nil {
+		return "", peer.ErrUnreachable
+	}
+	d.mu.Lock()
+	changed := generation != d.usbGeneration
+	d.mu.Unlock()
+	if changed || ctx.Err() != nil {
+		return "", peer.ErrUnreachable
+	}
+	opCtx, cancel := boundedContext(ctx, d.peerTimeout)
+	defer cancel()
+	wrapped, err := client.Pair(opCtx, publicKey)
+	if err != nil {
+		return "", err
+	}
+	// Even a brief disconnect can reuse the same interface name and addresses.
+	current, _, err := d.discoverUSB(ctx)
+	d.mu.Lock()
+	unchanged := generation == d.usbGeneration
+	d.mu.Unlock()
+	if err != nil || !unchanged || current.key() != usb.key() || current.DevicePin != usb.DevicePin || ctx.Err() != nil {
+		return "", peer.ErrUnreachable
+	}
+	return wrapped, nil
+}
+
 // Provision creates or replaces the in-memory pairing lease and reads one fresh
 // report from the phone when a USB link is ready. The lease is kept even if the
 // phone is absent or rejects the code.
@@ -37,6 +93,10 @@ func (d *Daemon) Provision(ctx context.Context, secret peer.Secret, ttl time.Dur
 	)
 
 	d.mu.Lock()
+	if d.pairing {
+		d.mu.Unlock()
+		return control.ProvisionReply{}, errPairBusy
+	}
 	replacingDifferent := d.lease.active && subtle.ConstantTimeCompare(d.lease.secret[:], secret[:]) != 1
 	if replacingDifferent {
 		d.cancelDebugLocked()

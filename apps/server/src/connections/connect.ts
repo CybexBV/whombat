@@ -642,6 +642,15 @@ export async function createTokenConnection(
   await requireNoOtherGateway(services, viewer, entry);
   await requireNoOtherVaultSync(services, viewer, entry);
   await linkGateway.requireNoOtherLinkGateway(services, entry);
+  if (lease && body.signIn === 'none') {
+    // Collect the phone's one-use offer only after checking owner and capacity.
+    // From here on this is the same sealed credential and authenticated check as a typed code.
+    if (body.secret || body.auth || body.login || body.code || Object.keys(body.fields).length)
+      throw connectionError('not_supported', { catalogId: entry.id });
+    await requireRoom(services.db, viewer.burrowId);
+    const secret = await linkGateway.receivePixelPairing(services, viewer, lease);
+    return createTokenConnection(services, viewer, { ...body, signIn: 'token', method: 0, secret }, options);
+  }
   let auth: TokenAuth | null = null;
   if (body.signIn === 'none') {
     if (!entry.signIn.some((m) => m.kind === 'none'))

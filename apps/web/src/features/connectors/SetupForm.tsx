@@ -79,6 +79,7 @@ import { StatusDot } from '../../components/StatusDot';
 import { Tag } from '../../components/Tag';
 import { useToast } from '../../components/Toast';
 import { CONNECT_FORM_TEXT } from '../../i18n/clientWords';
+import { useWebI18n } from '../../i18n/provider';
 import k from './Catalog.module.css';
 import { ExternalLink, Field, GuideSteps, OptionCards } from './CatalogParts';
 import c from './Connectors.module.css';
@@ -128,6 +129,7 @@ export function SetupForm({
   returnTo?: string;
   leave: (url: string) => void;
 }) {
+  const { tag } = useWebI18n();
   const ids = useId();
   const toast = useToast();
   const openConnection = useOpenConnection();
@@ -141,7 +143,7 @@ export function SetupForm({
   const identify = useConnectionWrite(api.connections.identify, burrow);
   const allowNetwork = useConnectionWrite(api.connections.allowNetwork, burrow);
   // Signing in on the service's own page (CT-744).
-  const choices = signInChoices(entry);
+  const choices = signInChoices(entry, tag);
   // The assistant by its name in the assistant shell (less-is-more.md AP-1802).
   const words = useConnectionWords(burrow);
   const steps = setupSteps(entry);
@@ -626,7 +628,7 @@ export function SetupForm({
                       <span className={k.scopeTitle}>{ch.label}</span>
                       {recommended(ch) && <Tag tone="brand">{CONNECT_FORM_TEXT.recommended}</Tag>}
                     </span>
-                    <span className={c.meta}>{signInNote(entry, ch.method)}</span>
+                    <span className={c.meta}>{signInNote(entry, ch.method, tag)}</span>
                   </span>
                 </label>
               ))}
@@ -885,7 +887,7 @@ export function SetupForm({
             <div className={c.stepMain}>
               <h3 className={c.stepTitle}>
                 <span className={c.srOnly}>Step {i + 1}: </span>
-                {step === 'access' ? words.mayDoQuestion : setupStepTitle(entry, step)}
+                {step === 'access' ? words.mayDoQuestion : setupStepTitle(entry, step, tag)}
               </h3>
               <div className={k.stepBody}>{stepBody[step]}</div>
             </div>
@@ -1030,7 +1032,7 @@ export function SetupForm({
             size="md"
             disabled={busy || (!!problem.choice && !fields[problem.choice.field])}
           >
-            {revealed ? connectButtonText(entry, choice) : CONNECT_FORM_TEXT.continue}
+            {revealed ? connectButtonText(entry, choice, tag) : CONNECT_FORM_TEXT.continue}
           </Button>
           {create.isPending && method.kind === 'password' && (
             <span className={k.busy} role="status">

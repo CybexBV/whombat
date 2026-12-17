@@ -17,6 +17,12 @@ type reply interface {
 	valid() bool
 }
 
+type pairReply struct {
+	Wrapped string `json:"wrapped"`
+}
+
+func (r pairReply) valid() bool { return peer.ValidWrapped(r.Wrapped) }
+
 type renewReply struct {
 	Lease Lease `json:"lease"`
 }
@@ -132,7 +138,7 @@ func operationFailure(path string, err error) failure {
 	if (path == renew || path == settings || path == action || path == adb) && errors.Is(err, ErrNoLease) {
 		return failure{Code: "no_lease"}
 	}
-	if path == action {
+	if path == action || path == pair {
 		switch {
 		case errors.Is(err, peer.ErrNotEnabled):
 			return failure{Code: "not_enabled"}

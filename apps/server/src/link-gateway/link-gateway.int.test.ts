@@ -21,6 +21,7 @@ import { accounts, catalogConnections, changes, principals } from '../db/schema/
 import { listChanges } from '../home/changes';
 import { configuredBoxLocale, notifyLocaleChanged } from '../i18n/locale';
 import { forAssistant } from '../managed/acting-assistant';
+import { rootAnswer } from '../managed/root-socket';
 import { IDS } from '../seed/test-world';
 import { useTestServer } from '../test/harness';
 import { mcpClient } from '../test/mcp';
@@ -84,6 +85,36 @@ beforeEach(() => {
 });
 
 describe('a Link Gateway Pixel on USB', () => {
+  const usbConnect = () => rest(api.connections.create, {}, { catalogId: 'link_gateway', signIn: 'none' });
+  const help = (method: string, body: unknown = {}) =>
+    rootAnswer(t.services, method, '/link-gateway/pair', body, () => null);
+
+  it('needs a phone grant and a valid reply to the current one-time key', async () => {
+    fake.phone = 'not_enabled';
+    const wait = await usbConnect();
+    expect(wait.status).toBeGreaterThanOrEqual(400);
+    expect(JSON.stringify(wait.body)).toContain('Pair over USB');
+    fake.phone = 'ready';
+    fake.raw.pair = { status: 200, body: JSON.stringify({ wrapped: Buffer.alloc(256).toString('base64') }) };
+    const bad = await usbConnect();
+    expect(bad.status).toBeGreaterThanOrEqual(400);
+    expect(JSON.stringify(bad.body)).not.toContain('wrapped');
+    expect(ops()).toEqual(['pair', 'pair']);
+    expect(fake.calls[0]?.body.public_key).not.toEqual(fake.calls[1]?.body.public_key);
+    expect(fake.lease).toBeNull();
+    expect((await help('GET')).body).toEqual({ paired: false });
+  });
+
+  it('requires an authenticated status after an encrypted handoff', async () => {
+    fake.phone = 'unreachable';
+    const res = await usbConnect();
+    expect(res.status).toBeGreaterThanOrEqual(400);
+    expect(ops()).toEqual(['pair', 'provision', 'forget']);
+    expect(fake.lease).toBeNull();
+    expect(JSON.stringify(res.body)).not.toContain(CODE);
+    expect(await linkGatewayFor(t.services).rows()).toEqual([]);
+  });
+
   it('doesn’t pair with a code the Pixel doesn’t show, and leaves no lease behind', async () => {
     const res = await connect(OTHER);
     expect(res.status, JSON.stringify(res.body)).toBeGreaterThanOrEqual(400);
@@ -373,5 +404,30 @@ describe('a Link Gateway Pixel on USB', () => {
     expect(fake.calls.at(-1)).toMatchObject({ op: 'forget', body: { unpair: true } });
     expect(fake.lease).toBeNull();
     expect(await linkGatewayFor(t.services).keep()).toBe('none');
+  });
+
+  it('saves a USB pairing through Connections and excludes secrets from support', async () => {
+    await expect(help('POST')).rejects.toMatchObject({ code: 'bad_request' });
+    await expect(help('POST', { access: 'manage', secret: CODE })).rejects.toMatchObject({
+      code: 'bad_request',
+    });
+    await expect(forAssistant(IDS.dusty, () => help('POST', { access: 'manage' }))).rejects.toMatchObject({
+      code: 'not_allowed',
+    });
+    expect(ops()).toEqual([]);
+    const done = await help('POST', { access: 'manage' });
+    expect(done.body).toMatchObject({ paired: true });
+    expect(ops().slice(0, 2)).toEqual(['pair', 'provision']);
+    expect(fake.calls[0]?.secret).toBe('');
+    expect(fake.lease).toBe(CODE);
+    const [saved] = await linkGatewayFor(t.services).rows();
+    expect(saved?.secretEnc).toBeTruthy();
+    expect(saved?.signIn).toBe('token');
+    expect(saved?.access).toBe('manage');
+    const status = await help('GET');
+    expect(status.body).toMatchObject({ paired: true, phone: 'ready' });
+    expect(JSON.stringify([saved, done, status])).not.toContain(CODE);
+    expect((await usbConnect()).status).toBe(409);
+    expect(ops().filter((op) => op === 'pair')).toHaveLength(1);
   });
 });

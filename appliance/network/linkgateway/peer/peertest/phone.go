@@ -44,6 +44,7 @@ type Phone struct {
 	// Now is the phone's monotonic clock.
 	Now func() time.Time
 
+	pairUntil  time.Time
 	challenges []challenge
 	badBoxes   int
 	pausedTill time.Time
@@ -84,6 +85,8 @@ func (p *Phone) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch r.URL.Path {
+	case peer.PathPair:
+		p.pair(w, r)
 	case peer.PathChallenge:
 		p.challenge(w, r)
 	case peer.PathExchange:

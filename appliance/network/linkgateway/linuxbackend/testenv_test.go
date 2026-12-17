@@ -784,6 +784,10 @@ func (c *wirePhoneClient) Action(ctx context.Context, s peer.Secret, a peer.Acti
 	return *rep.Result, nil
 }
 
+func (c *wirePhoneClient) Pair(context.Context, string) (string, error) {
+	return "", peer.ErrNotEnabled
+}
+
 func (c *wirePhoneClient) Unpair(ctx context.Context, s peer.Secret) error {
 	_, err := c.exchange(ctx, s, peer.Request{Op: peer.OpUnpair})
 	return err

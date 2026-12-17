@@ -8,6 +8,22 @@
 import { splitPairs } from './pairs';
 
 export const LINK_GATEWAY = splitPairs({
+  'phrase.linkGateway.usbOwner': [
+    'Only the owner can pair a Pixel over USB.',
+    'Alleen de eigenaar kan een Pixel via USB koppelen.',
+  ],
+  'phrase.linkGateway.usbTap': [
+    'On the Pixel, tap Pair over USB in Link Gateway. Then connect here within two minutes.',
+    'Tik op de Pixel in Link Gateway op Pair over USB. Maak daarna hier binnen twee minuten verbinding.',
+  ],
+  'phrase.linkGateway.usbCable': [
+    'Check the USB cable and turn on Whombat over USB in Link Gateway 0.21.0 or later.',
+    'Controleer de USB-kabel en zet Whombat over USB aan in Link Gateway 0.21.0 of hoger.',
+  ],
+  'phrase.linkGateway.usbReply': [
+    'Whombat couldn’t open the Pixel’s reply. Tap Pair over USB again on the Pixel.',
+    'Whombat kon het antwoord van de Pixel niet openen. Tik op de Pixel opnieuw op Pair over USB.',
+  ],
   // What Whombat watches.
   'phrase.linkGateway.check.phone': ['The Pixel out of reach over USB', 'De Pixel niet bereikbaar via USB'],
   'phrase.linkGateway.check.calls': [

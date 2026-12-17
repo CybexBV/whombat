@@ -3,7 +3,13 @@
 package daemon
 
 import (
+	"bytes"
 	"context"
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/sha256"
+	"crypto/x509"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"net"
@@ -66,7 +72,10 @@ func TestSocketFailover(t *testing.T) {
 	t.Cleanup(client.CloseIdleConnections)
 	post := func(op, fields string, out any) {
 		t.Helper()
-		body := `{"secret":"` + env.secret.Hex() + `"` + fields + `}`
+		body := fields
+		if op != "pair" {
+			body = `{"secret":"` + env.secret.Hex() + `"` + fields + `}`
+		}
 		resp, err := client.Post("http://localhost/v1/"+op, "application/json", strings.NewReader(body))
 		if err != nil {
 			t.Fatal(err)
@@ -79,6 +88,30 @@ func TestSocketFailover(t *testing.T) {
 			t.Fatalf("%s: %v", op, err)
 		}
 	}
+
+	// Stand in for the server. Only this end has the private key.
+	private, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	der, err := x509.MarshalPKIXPublicKey(&private.PublicKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	phone.ApprovePair()
+	var paired struct {
+		Wrapped string `json:"wrapped"`
+	}
+	post("pair", `{"public_key":"`+base64.StdEncoding.EncodeToString(der)+`"}`, &paired)
+	ciphertext, err := base64.StdEncoding.Strict().DecodeString(paired.Wrapped)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plain, err := rsa.DecryptOAEP(sha256.New(), rand.Reader, private, ciphertext, nil)
+	if err != nil || !bytes.Equal(plain, env.secret[:]) {
+		t.Fatal("pairing did not return the phone credential")
+	}
+	clear(plain)
 
 	var provision control.ProvisionReply
 	post("provision", "", &provision)

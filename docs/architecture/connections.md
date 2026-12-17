@@ -193,8 +193,10 @@ Part of [the architecture](../../ARCHITECTURE.md): how Whombat works today.
   address and credentials (`callTarget`), a service the entity's domain or features don't offer is refused, and a
   lock or alarm that needs a code is left to Home Assistant. Smart home triggers follow its entities on one live
   socket per connection (automations.md).
-- **Link Gateway** (`link_gateway`) connects one phone through the box's USB port. The owner enters the
-  code from the phone in the sealed sign-in field. The server verifies the pairing through a local socket,
+- **Link Gateway** (`link_gateway`) connects one phone through the box's USB port. The owner taps
+  **Pair over USB** on the Pixel, then connects within two minutes. The server receives the credential
+  encrypted to its one-use public key. A sealed code field is available for manual setup.
+  The server verifies the pairing through a local socket,
   keeps the credential in the connection and renews the network service's in-memory lease every two minutes.
   The phone authenticates each exchange separately from its call server. Its status covers device health,
   calls and texts being ready, and the USB tether's actual upstream. The phone enforces idle-only maintenance

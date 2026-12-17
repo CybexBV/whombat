@@ -834,3 +834,77 @@ func TestEarlierStatusCannotConsumeRefreshAfterAction(t *testing.T) {
 		t.Fatalf("expected provision, overlapping read and one refresh, got %d", env.phone.statusCalls)
 	}
 }
+
+func TestPairRequiresIdleDaemonAndUniqueUSB(t *testing.T) {
+	for name, setup := range map[string]func(*testEnv){
+		"absent":     func(e *testEnv) { e.backend.usb.State = USBAbsent },
+		"ambiguous":  func(e *testEnv) { e.backend.usb.State = USBAmbiguous },
+		"waiting":    func(e *testEnv) { e.backend.usb.State = USBWaiting },
+		"lease":      func(e *testEnv) { e.daemon.lease = leaseState{active: true, expiresAt: e.clock.Now().Add(time.Minute)} },
+		"active":     func(e *testEnv) { e.daemon.failoverState = failoverActive },
+		"activating": func(e *testEnv) { e.daemon.activating = true },
+		"teardown":   func(e *testEnv) { e.daemon.teardownPending = true },
+		"guard":      func(e *testEnv) { e.daemon.guardHeld = true },
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newTestEnv(t)
+			setup(e)
+			_, err := e.daemon.Pair(t.Context(), peertest.PairPublicKey())
+			want := errPairBusy
+			if e.backend.usb.State != USBReady {
+				want = peer.ErrUnreachable
+			}
+			if !errors.Is(err, want) || e.backend.clientCreations != 0 {
+				t.Fatal("pairing should stop before contacting phone")
+			}
+		})
+	}
+}
+
+func TestPairRechecksUSB(t *testing.T) {
+	for _, change := range []string{"none", "detach", "ambiguous", "replaced", "pin", "reconnect"} {
+		t.Run(change, func(t *testing.T) {
+			e := newTestEnv(t)
+			key := peertest.PairPublicKey()
+			calls := 0
+			e.phone.pairFunc = func(ctx context.Context, got string) (string, error) {
+				calls++
+				if got != key {
+					t.Fatal("wrong public key")
+				}
+				if _, err := e.daemon.Pair(ctx, key); !errors.Is(err, errPairBusy) {
+					t.Fatal("overlapping pairing")
+				}
+				if _, err := e.daemon.Provision(ctx, e.secret, DefaultLeaseTTL); !errors.Is(err, errPairBusy) {
+					t.Fatal("overlapping provision")
+				}
+				switch change {
+				case "detach":
+					e.backend.usb.State = USBAbsent
+				case "ambiguous":
+					e.backend.usb.State = USBAmbiguous
+				case "replaced":
+					e.backend.usb.Identity += "new"
+				case "pin":
+					e.backend.usb.DevicePin += "new"
+				case "reconnect":
+					e.backend.usb.State = USBAbsent
+					e.daemon.discoverUSB(ctx)
+					e.backend.usb.State = USBReady
+				}
+				return peertest.PairWrapped(), nil
+			}
+			got, err := e.daemon.Pair(t.Context(), key)
+			if calls != 1 || e.daemon.lease.active || e.daemon.pairing {
+				t.Fatal("unexpected retry or retained pairing state")
+			}
+			if change == "none" {
+				if err != nil || got != peertest.PairWrapped() {
+					t.Fatal("lost encrypted reply")
+				}
+			} else if got != "" || !errors.Is(err, peer.ErrUnreachable) {
+				t.Fatal("accepted pairing across USB change")
+			}
+		})
+	}
+}

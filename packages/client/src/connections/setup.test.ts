@@ -79,6 +79,22 @@ describe('the connect form’s steps (CS-50, AP-843)', () => {
     expect(identifies(entry('todoist'))).toBe(false);
   });
 
+  it('shows the USB pairing instructions directly on the Link Gateway choice', () => {
+    const link = entry('link_gateway');
+    const [usb] = signInChoices(link);
+    if (!usb) throw new Error('Link Gateway sign-in');
+    expect(usb.label).toBe('Pair over USB');
+    for (const [locale, deadline] of [
+      ['en', 'two minutes'],
+      ['nl', 'twee minuten'],
+    ] as const) {
+      const note = signInNote(link, usb.method, locale);
+      for (const part of ['0.21.0', 'Recovery', 'Whombat over USB', 'Pair over USB', 'computer', deadline])
+        expect(note).toContain(part);
+    }
+    expect(signInChoices(link, 'nl')[0]?.label).toBe('Koppelen via USB');
+  });
+
   it('asks Find My how to read, not how to sign in: it reads through a Mac', () => {
     expect(setupSteps(entry('findmy'))).toEqual(['access', 'signIn']);
     expect(setupStepTitle(entry('findmy'), 'signIn')).toBe(READ_THROUGH_MAC_STEP_TITLE);

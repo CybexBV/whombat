@@ -18,7 +18,7 @@ This page is the one contract the parts are built against:
 
 ```text
  Whombat server ──HTTP over /run/whombat-link-gateway/control.sock──▶ whombat-link-gateway (daemon)
-   (sealed code)        secret on every call, lease 10 min                │
+   (sealed code)        secret after pairing, lease 10 min                │
                                                                           │ HTTP/1.1 over TCP, USB network only,
                                                                           │ AES-256-GCM boxes, fresh challenge each time
                                                                           ▼
@@ -27,18 +27,23 @@ This page is the one contract the parts are built against:
 
 ## 1. Pairing: one approval on each side
 
-1. **On the Pixel**, the owner turns on *Whombat over USB* in Link Gateway (off by default). That is the explicit
-   local opt-in. The Gateway makes a new secret: 16 bytes (128 bits) from the system's secure random source, kept in
-   device-protected storage so it works before the first unlock after a restart. It shows the code as 32 lowercase
-   hex characters in 8 groups of 4: `3f9a 0c47 b2e8 1d65 a4c3 9e07 d1f2 b856`. The code is shown on the Pixel's own
-   screen only: never logged, copied, shared, sent to Link or put in a notification.
-2. **In Whombat**, the owner adds the Link Gateway connection and types the code into its sealed field (the Vault).
-   Whombat accepts spaces, tabs, line breaks and `-` between characters and upper case, nothing else, and stores the normal form: 32 lowercase hex
-   characters (`normalizeLinkGatewayPairingCode`). There is no check digit: a mistyped code gives `unknown_key`
-   (the Pixel has no pairing with that key), which the app shows as “the code doesn't match the one on the Pixel”.
-3. The server sends the code to the daemon (`provision`), the daemon talks to the Pixel with it, and the first
-   answer that opens proves both sides hold the same secret. Nothing else is exchanged: no ADB, no Link token, no
-   certificate.
+1. **On the Pixel**, the owner turns on *Whombat over USB*. Gateway generates 16 random bytes and
+   keeps them in device-protected storage. With the phone plugged directly into the intended box,
+   the owner taps **Pair over USB**. The unlocked Pixel allows one handoff for two minutes while
+   unpaired. The owner can cancel. Disconnecting, locking, changing the code or turning off ends the offer.
+2. **In Whombat**, the owner chooses **Pair over USB** in Connections → Link Gateway. The server
+   makes a fresh RSA-2048 key with exponent 65537. The daemon forwards only the public key to the
+   attached Pixel over its USB network. The Pixel encrypts the 16 raw bytes to that key. The server
+   decrypts them in memory. The owner trusts the cable and the physically attached computer during
+   setup. A malicious inline device can substitute its own public key. Use a direct cable.
+3. The server sends the credential over the local socket to the daemon (`provision`). The normal
+   challenge and authenticated status exchange must succeed before Connections seals the credential.
+   No ADB permission, Link server session or internet access is required.
+
+**Manual fallback.** The owner can use *Show code* on the unpaired Pixel and enter the 32 hex
+characters in Whombat’s sealed field. Spaces, tabs, line breaks, hyphens and upper case are accepted
+by `normalizeLinkGatewayPairingCode`. The normal form is lowercase hex. This skips the handoff in
+step 2 and uses the same step 3. Never put the code in logs, notifications or chat.
 
 Turning *Whombat over USB* off on the Pixel, or making a new code there, ends the pairing at once (`not_enabled` or
 `unknown_key`). Removing the connection in Whombat ends it on the box (`forget`) and, when the Pixel is reachable,
@@ -52,7 +57,7 @@ on the Pixel too (`unpair`).
   learns both addresses from the DHCP lease on the USB interface (the Pixel is its router). The client binds the
   socket to the interface (`SO_BINDTODEVICE`) and to the local address, and dials the peer's IPv4 literal: no DNS, no
   proxy, no redirect, no TLS (the boxes below are the security), no HTTP/2, no compression.
-- **HTTP/1.1, `POST` only**, two paths below, `Content-Type: application/json`. The Pixel ignores `Host`. Bodies are
+- **HTTP/1.1, `POST` only**, the paths below, `Content-Type: application/json`. The Pixel ignores `Host`. Bodies are
   UTF-8 JSON objects without a BOM, numbers are integers, hex is lowercase, base64 is the standard alphabet with
   padding (RFC 4648 §4). A reply is decoded strictly: an unknown or differently cased field, a duplicate, `null`,
   trailing data, a wrong type or a value outside the lists here makes it invalid.
@@ -63,6 +68,15 @@ on the Pixel too (`unpair`).
   default, never more than 30 s. The Pixel closes a connection idle for 10 s and reads each request within 5 s.
 - **The Pixel listens on its USB tethering address only**, never on Wi-Fi or `0.0.0.0`, only while *Whombat over
   USB* is on, and accepts connections only from that interface's subnet. At most 4 connections at once.
+
+#### One-time pairing
+
+`POST /whombat/v1/pair` takes exactly `{"v":1,"public_key":"…"}` and answers
+`{"v":1,"wrapped":"…"}` on success. The key is standard base64 of the canonical DER SubjectPublicKeyInfo
+(294 bytes, 392 characters). The ciphertext is standard padded base64 (256 bytes, 344 characters).
+RSA-OAEP uses SHA-256 for both OAEP and MGF1 with an empty label. The daemon limits replies to 512 bytes.
+No approval gives `not_enabled`. A malformed request gives `bad_request`. There is no automatic retry.
+The encrypted reply alone does not mark the phone paired.
 
 ### 2.2 Getting a challenge
 
@@ -144,7 +158,7 @@ reply to a status request ends backup immediately. Only a transport failure can 
 |---|---|---|
 | 400 | `bad_request` | Not a valid request: bad JSON, a field missing or out of range, another method or path. |
 | 400 | `unsupported_version` | `v` isn't a version the Pixel speaks. |
-| 403 | `not_enabled` | *Whombat over USB* is off on the Pixel. |
+| 403 | `not_enabled` | *Whombat over USB* is off or `pair` has no current offer. |
 | 403 | `unknown_key` | The Pixel has no pairing with this `key_id` (a typo, an old code, a new code made on the Pixel). |
 | 409 | `stale_challenge` | The challenge is unknown, used or older than 30 s. Get a new one. |
 | 401 | `bad_box` | The request didn't open. |
@@ -304,13 +318,14 @@ A phone sharing Wi-Fi stays in standby with readiness `checking`.
 `0660`, group of the Whombat server; the daemon also checks the caller's `SO_PEERCRED` and answers only the server's
 user. Only the server uses it (Dusty reaches it only through the server's tools, keys and approvals).
 
-Every call is `POST /v1/<op>` with a JSON body of at most 4096 bytes, and **every body carries `secret`**: the
+Every call is `POST /v1/<op>` with a JSON body of at most 4096 bytes, and all operations except `pair` carry `secret`, the
 pairing code's normal form, 32 lowercase hex characters. The daemon keeps the pairing secret only in memory, in a lease, and
 never writes it, logs it or returns it. Replies are JSON, at most 65536 bytes. Request bodies are decoded strictly
 (unknown fields are `400 bad_request`).
 
 | Op | Body | Reply | Look only? |
 |---|---|---|---|
+| `pair` | `public_key` only, before any lease | `{"wrapped":"…"}` | No |
 | `provision` | `secret`, `ttl_s`? | `{"lease": Lease, "phone": Phone}` | No |
 | `renew` | `secret`, `ttl_s`? | `{"lease": Lease}` | No |
 | `forget` | `secret`, `unpair`? | `{"lease": {"state": "none"}, "unpair": "done" \| "unreachable" \| "refused" \| "skipped"}` | No |
@@ -399,15 +414,15 @@ connection removed in Whombat, or a server that stopped, stops the Pixel managem
 | 405 | `method_not_allowed` | Not `POST`. |
 | 413 | `too_large` | Body over 4096 bytes. |
 | 409 | `no_lease` | `renew`, `settings`, `adb` or `action` without an active lease for this secret. |
-| 409 | `not_enabled` | `action`: the Pixel has *Whombat over USB* off. |
+| 409 | `not_enabled` | `pair` needs approval on the Pixel. For `action`, the Pixel has *Whombat over USB* off. |
 | 409 | `wrong_key` | `action`: the Pixel said `unknown_key` or `bad_box`. |
 | 429 | `slow_down` | `action`: the Pixel asked to slow down. |
-| 503 | `phone_unreachable` | `action`: no USB phone, or no valid answer in time. |
+| 503 | `phone_unreachable` | `pair` or `action`: no USB phone, or no valid answer in time. |
 | 503 | `unavailable` | The daemon couldn't do its own part (`settings` couldn't be saved). |
 
 ### 3.5 Deadlines
 
-The server waits 2 s for `renew`, `forget` without `unpair`, and `settings`; 8 s for `provision`, `status`,
+The server waits 9 s for `pair`, 2 s for `renew`, `forget` without `unpair`, and `settings`; 8 s for `provision`, `status`,
 `action` and `forget` with `unpair`. The daemon reads a fresh report for `status` when its last one is over 15 s
 old, and every 30 s while a lease is active; it never runs more than one exchange per call.
 
@@ -480,7 +495,7 @@ pairing refusal, forget, daemon shutdown or activation of mobile backup.
 
 | Choice | Why |
 |---|---|
-| The Pixel makes the secret and the owner types it into Whombat. | The opt-in happens on the Pixel, and the secret never crosses a network: no QR, clipboard or ADB. |
+| The Pixel makes the secret and shares it once over USB after approval. | The owner chooses the attached computer. Only the server can open its encrypted reply. |
 | 128 bits, no check digit. | Enough against guessing; a typo shows as `unknown_key` without contacting anything but the Pixel. |
 | A challenge from the Pixel and a nonce from the daemon in every key. | Replay and nonce reuse need both sides to repeat; no counters to keep across restarts, no clock. |
 | AES-GCM boxes over plain HTTP, no TLS. | Two parties and one shared secret: TLS would add certificates to pin and nothing the boxes don't give. |

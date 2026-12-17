@@ -382,3 +382,52 @@ func TestSecretStaysOutOfLogs(t *testing.T) {
 		}
 	}
 }
+
+func TestPairApproval(t *testing.T) {
+	phone, _ := newPhone(t)
+	now := time.Now()
+	phone.Now = func() time.Time { return now }
+	c := serve(t, phone, 0)
+	key := peertest.PairPublicKey()
+	refused := func() {
+		t.Helper()
+		if got, err := c.Pair(t.Context(), key); got != "" || !errors.Is(err, peer.ErrNotEnabled) {
+			t.Fatal("expected not_enabled")
+		}
+	}
+	refused()
+	phone.ApprovePair()
+	phone.Lock()
+	now = now.Add(2 * time.Minute)
+	phone.Unlock()
+	refused()
+	phone.ApprovePair()
+	if got, err := c.Pair(t.Context(), key); err != nil || !peer.ValidWrapped(got) {
+		t.Fatalf("approved pairing: %v", err)
+	}
+	refused()
+}
+
+func TestPairInvalidRepliesNoRetry(t *testing.T) {
+	wrapped := peertest.PairWrapped()
+	for _, body := range []string{
+		`{"v":2,"wrapped":"` + wrapped + `"}`,
+		`{"v":1,"wrapped":"` + wrapped + `","secret":"invalid"}`,
+		`{"v":1,"wrapped":"` + wrapped + `","wrapped":"` + wrapped + `"}`,
+		`{"v":1,"Wrapped":"` + wrapped + `"}`,
+		`{"v":1,"wrapped":"` + wrapped[:341] + `B=="}`,
+		`{"v":1,"wrapped":"` + wrapped[:342] + `"}`,
+	} {
+		var calls atomic.Int32
+		c := serve(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			calls.Add(1)
+			if r.RequestURI != "/whombat/v1/pair" || r.Method != "POST" || r.Header.Get("Content-Type") != "application/json" {
+				t.Error("wrong pairing endpoint")
+			}
+			io.WriteString(w, body)
+		}), 0)
+		if got, err := c.Pair(t.Context(), peertest.PairPublicKey()); got != "" || !errors.Is(err, peer.ErrBadReply) || calls.Load() != 1 {
+			t.Fatal("invalid reply accepted or retried")
+		}
+	}
+}

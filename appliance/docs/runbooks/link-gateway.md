@@ -16,8 +16,10 @@ charging under load. A USB charging symbol alone cannot prove that the cable car
    the device. `ip -4 route show table main default` should still show the usual connection.
 4. Check Use root and Start by itself in Link Gateway. Open Recovery → Whombat over USB. Automatic
    tethering allows any USB computer to use the phone’s internet and can interrupt USB debugging.
-   After the owner confirms, tap Show code and pair through Connections → Link Gateway in Whombat.
-   Keep the pairing secret out of logs, chat and screenshots.
+   On Gateway 0.21.0 or later, plug directly into the intended box, tap **Pair over USB** and keep
+   the Pixel unlocked. In Connections → Link Gateway choose **Pair over USB** and connect within
+   two minutes. For an older Gateway, use Show code and the manual option. Keep the pairing secret
+   out of logs, chat and screenshots.
    Check the reported upstream. A successful request through USB while the phone shares Wi-Fi proves the
    cable works. Only a cellular upstream can demonstrate independent internet access.
    During a controlled test, record the time from the first primary failure to Android reporting
@@ -66,6 +68,15 @@ access to the box and the phone throughout the test. A remote session may drop w
 Record observations separately for USB connectivity, upstream selection, route changes, power and Link
 readiness. Mark any untested case as unverified. Keep addresses, identifiers and communication details
 out of the report.
+
+## Finish a pairing for the owner
+
+Only when asked by the owner, use Look and fix to check `GET /link-gateway/pair` on
+`/run/whombat/root.sock`. With no pairing and the owner's one-time approval on the Pixel, send
+`POST /link-gateway/pair` with the owner’s choice, `{"access":"read"}` for Look only or
+`{"access":"manage"}` for Manage. This runs the normal connection command.
+Check the GET again for phone readiness. If the reply is lost, check before trying again.
+Never request or supply a code. The support request cannot authorize the phone or switch on backup or ADB.
 
 ## Recover Gateway over USB
 

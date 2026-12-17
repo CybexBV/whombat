@@ -43,6 +43,26 @@ const draft = (over: Partial<ConnectDraft> = {}): ConnectDraft => ({
 });
 
 describe('the connect form’s draft (CS-50, PC-04)', () => {
+  it('pairs Link Gateway over USB by default and sends a code only for manual pairing', () => {
+    const link = entry('link_gateway');
+    const [usb, manual] = signInChoices(link);
+    if (!usb || !manual) throw new Error('Link Gateway sign-ins');
+    const shown = visibleFields(link, usb);
+    expect(draftProblems(link, usb, shown, draft())).toEqual({});
+    const filled = draft({ secret: 'ab'.repeat(16) });
+    const body = createBody(link, usb, shown, filled);
+    expect(body.signIn).toBe('none');
+    expect(body).not.toHaveProperty('secret');
+    expect(body).not.toHaveProperty('method');
+    const fields = visibleFields(link, manual);
+    expect(draftProblems(link, manual, fields, draft())).toHaveProperty('secret');
+    expect(createBody(link, manual, fields, filled)).toMatchObject({
+      signIn: 'token',
+      method: 0,
+      secret: filled.secret,
+    });
+  });
+
   it('starts with the entry’s defaults and an address a link filled in', () => {
     const proxmox = entry('proxmox');
     expect(initialFields(proxmox, 'https://pve.lan:8006').url).toBe('https://pve.lan:8006');

@@ -114,6 +114,11 @@ func (c *trackedPhoneClient) Action(ctx context.Context, s peer.Secret, a peer.A
 	return res, err
 }
 
+// Pairing is only allowed while mobile backup is inactive.
+func (c *trackedPhoneClient) Pair(ctx context.Context, publicKey string) (string, error) {
+	return c.inner.Pair(ctx, publicKey)
+}
+
 func (c *trackedPhoneClient) Unpair(ctx context.Context, s peer.Secret) error {
 	req := peer.Request{Op: peer.OpUnpair}
 	err := c.inner.Unpair(ctx, s)
