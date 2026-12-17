@@ -2,8 +2,10 @@
  * Home → Automations on the phone, for a Home box that runs them (Home API 2.1; docs/design-handoff/home-automations/
  * NOTES.md 2–7, `automations-app`): the move's line while Home Assistant still runs something Home brought in,
  * Find, All · On · Off with their counts, New with the assistant for owners and admins who have one here, then the
- * automations in groups (Whole home, Several rooms, each room in Rooms' order) and the closing line. Every page of the
- * Home box's automations is read, so the groups and counts are whole; its live messages keep them current.
+ * automations in groups (Whole home, Several rooms, each room in Rooms' order), Templates and helpers, Flows and
+ * Scripts, and the closing line. With many automations those cards are far down, so beside New automation a way goes
+ * straight to each that is shown here. Every page of the Home box's automations is read, so the groups and counts are
+ * whole; its live messages keep them current.
  */
 import {
   type HomeRulesShow,
@@ -15,10 +17,10 @@ import {
   homeRulesTabView,
   homeRulesWords,
 } from '@whombat/client/home-box';
-import { homeWorkshopWords } from '@whombat/client/home-box-app';
+import { homeFlowsWords, homeOperationWords, homeWorkshopWords } from '@whombat/client/home-box-app';
 import { useHomeRules } from '@whombat/client/home-box-app/react';
 import { useRef, useState } from 'react';
-import { View } from 'react-native';
+import { AccessibilityInfo, View } from 'react-native';
 import { homeFill } from '../../data/homeSection';
 import { HomeAsk } from '../../homeBoxApp/HomeQuestion';
 import { HomeMoveRulesLine } from '../../homeBoxApp/moveOutside';
@@ -27,14 +29,23 @@ import { Text } from '../../theme/Text';
 import { TextInput } from '../../theme/TextInput';
 import { useTheme } from '../../theme/theme';
 import { textMetrics } from '../../theme/type';
-import { Info, Layers, Plus, Search, X } from '../../ui/icons';
+import { Info, Layers, Plus, Search, Workflow, X } from '../../ui/icons';
 import { Touchable } from '../../ui/Touchable';
 import { hitSlopFor } from '../../ui/touchTarget';
+import { HomeFlowsArea, homeFlowsHere } from './HomeFlows';
+import { HomeGroups } from './HomeGroups';
+import { HomeLightingImportsCard } from './HomeLightingRepair';
 import { HomeWorkshopTemplates, homeWorkshopHere } from './HomeWorkshop';
 import { HomeWorkshopHelpers } from './HomeWorkshopHelpers';
+import { HomeImportGapsCard, HomeSwitchReviewSheet } from './operationReview';
 import { HomeCard, HomeHeading, HomeQuietLine, HomeSmallButton } from './parts';
 import { HomeEditorButton, HomeRuleNote, HomeRuleRow } from './rules';
-import { type HomeRulesHere, type HomeRulesNavigation, useHomeRulesKit } from './rulesHere';
+import {
+  type HomeRulesHere,
+  type HomeRulesNavigation,
+  homeOperationReviewsHere,
+  useHomeRulesKit,
+} from './rulesHere';
 import type { RuleRow } from './rulesTypes';
 import { useHomeCheckNeeded } from './takeOver';
 
@@ -59,8 +70,11 @@ export function AutomationsTab({
   const all = useHomeRules(rules.app);
   const [show, setShow] = useState<HomeRulesShow>('all');
   const [find, setFind] = useState('');
-  // Where Templates and helpers start in the page, for the way in beside New automation.
+  const [importsOpen, setImportsOpen] = useState(false);
+  // Where Templates and helpers, and Flows and Scripts, start in the page, for the ways in beside New automation.
   const workshopAt = useRef<number | null>(null);
+  const flowsHeading = useRef<View>(null);
+  const flowsAt = useRef<number | null>(null);
   const kit = useHomeRulesKit(rules, o);
   const { names, roomOrder, assistant, options, switching, asking } = kit;
   useHomeCheckNeeded(switching, all.data?.rules, rules, o);
@@ -85,9 +99,15 @@ export function AutomationsTab({
   const ask = (about: Parameters<typeof homeRulesAssistantAsk>[0]) =>
     void asking.ask(homeRulesAssistantAsk(about, rules.home, o), back, navigation);
   const workshop = homeWorkshopHere(rules, o, names);
+  const flows = homeFlowsHere(rules, o, names);
+  // Just above where a part starts, once the page has laid it out.
+  const jumpTo = (y: number | null) => {
+    if (y !== null) scrollTo?.(Math.max(0, y - 8));
+  };
 
   return (
     <>
+      <HomeSwitchReviewSheet rules={rules} kit={kit} />
       {move ? <HomeMoveRulesLine box={homeBox} back={back} view={move} /> : null}
       <FindField value={find} onChange={setFind} placeholder={w.tab.find} />
       <ShowSwitch
@@ -108,15 +128,34 @@ export function AutomationsTab({
           onPress={() => navigation.push('HomeRuleEdit', { back, homeBox })}
         />
       ) : null}
-      {workshop && scrollTo ? (
-        // With many automations Templates and helpers are far down the tab: this goes straight there.
-        <HomeEditorButton
-          icon={Layers}
-          label={homeWorkshopWords(o.locale).templates.jump}
-          onPress={() => {
-            if (workshopAt.current !== null) scrollTo(Math.max(0, workshopAt.current - 8));
-          }}
-        />
+      {(workshop || flows) && scrollTo ? (
+        // With many automations Templates and helpers, and Flows and Scripts after them, are far down the tab: these
+        // go straight there. Side by side while they fit, one under the other with large text.
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: 4 }}>
+          {workshop ? (
+            <HomeEditorButton
+              icon={Layers}
+              label={homeWorkshopWords(o.locale).templates.jump}
+              onPress={() => jumpTo(workshopAt.current)}
+            />
+          ) : null}
+          {flows ? (
+            <HomeEditorButton
+              icon={Workflow}
+              label={homeFlowsWords(o.locale).card.jump}
+              onPress={() => {
+                if (flowsAt.current === null) return;
+                jumpTo(flowsAt.current);
+                const heading = flowsHeading.current;
+                if (heading)
+                  void AccessibilityInfo.isScreenReaderEnabled().then((on) => {
+                    if (on && heading === flowsHeading.current)
+                      AccessibilityInfo.sendAccessibilityEvent(heading, 'focus');
+                  });
+              }}
+            />
+          ) : null}
+        </View>
       ) : null}
       {rules.may ? <HomeAsk start={{ kind: 'rule' }} /> : null}
       {asking.failed ? <HomeRuleNote text={w.agent.failed} /> : null}
@@ -155,12 +194,59 @@ export function AutomationsTab({
           }}
         >
           <HomeWorkshopTemplates
-            helpers={<HomeWorkshopHelpers timeZone={o.timeZone} />}
+            helpers={
+              <>
+                <HomeWorkshopHelpers timeZone={o.timeZone} />
+                <HomeGroups
+                  timeZone={o.timeZone}
+                  onOpenRule={(rule) => navigation.push('HomeRule', { rule, back, homeBox })}
+                  onOpenDevice={(device) => navigation.push('HomeDevice', { device, back, homeBox })}
+                  onBringIn={() =>
+                    navigation.push('HomeBoxMigrate', { back, box: homeBox, step: 'bring_in' })
+                  }
+                  {...(rules.may && {
+                    onStartRule: () => navigation.push('HomeRuleEdit', { back, homeBox }),
+                  })}
+                />
+              </>
+            }
             key={workshop.key}
             at={workshop}
             onOpenRule={(rule) => navigation.push('HomeRule', { rule, back, homeBox })}
           />
         </View>
+      ) : null}
+      {flows ? (
+        <View
+          testID="home-flows-place"
+          onLayout={(e) => {
+            flowsAt.current = e.nativeEvent.layout.y;
+          }}
+        >
+          <HomeFlowsArea key={flows.key} at={flows} heading={flowsHeading} />
+        </View>
+      ) : null}
+      {rules.may && homeOperationReviewsHere(rules) ? (
+        <HomeEditorButton
+          icon={Layers}
+          label={homeOperationWords(o.locale).gaps.title}
+          pressed={importsOpen}
+          onPress={() => setImportsOpen(!importsOpen)}
+        />
+      ) : null}
+      {importsOpen && rules.may && homeOperationReviewsHere(rules) ? (
+        <>
+          <HomeImportGapsCard rules={rules} locale={o.locale ?? null} />
+          <HomeLightingImportsCard
+            key={JSON.stringify([
+              rules.scope.box,
+              rules.scope.state.phase === 'open' && rules.scope.state.you.person,
+            ])}
+            rules={rules}
+            o={o}
+            onOpenRule={(rule) => navigation.push('HomeRule', { rule, back, homeBox })}
+          />
+        </>
       ) : null}
       <HomeQuietLine
         icon={Info}

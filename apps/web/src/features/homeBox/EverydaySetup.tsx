@@ -1,8 +1,8 @@
 /**
  * The first ten minutes on a shared Home box, on the web: add a phone, find a lamp, choose its room (right here), switch
- * it (its own switch, waiting for the lamp to confirm) and make a routine. Each step is ticked from the Home box's
- * answers (`everydaySetupView`); members see how far the home is and switch the lamp, owners and admins do the rest.
- * The card leaves once a lamp is in a room and a routine runs.
+ * it (its own switch, waiting for the lamp to confirm) and make a routine for it. Each step is ticked from the Home
+ * box's answers about that one lamp (`everydaySetupView`); members see how far the home is and switch the lamp, owners
+ * and admins do the rest. The card leaves once the lamp is in a room and a routine that sets it is on.
  */
 import { Link } from '@tanstack/react-router';
 import {
@@ -30,14 +30,14 @@ import {
   useHomeDeviceChanges,
 } from '@whombat/client/home-box-app/react';
 import { Check, ListChecks } from 'lucide-react';
-import { type FormEvent, useId, useState } from 'react';
+import { type FormEvent, useEffect, useId, useRef, useState } from 'react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { useHomeApi, useHomeBase, useHomeBoxHere } from '../homeBoxApp/context';
 import s from './Everyday.module.css';
 import styles from './HomeSection.module.css';
 import { ControlSwitch, useHomeControls } from './homeControls';
-import { HomeLink, homeRuleEditPath } from './homeParts';
+import { HomeLink, homeRuleEditPath, homeRulePath } from './homeParts';
 
 /** The steps on the Home box open now, while they help; nothing on a Whombat's own Home or a home already set up. */
 export function EverydaySetupCard({ o }: { o: HomeViewOptions }) {
@@ -174,8 +174,20 @@ function Step({
   switchOf: (row: DeviceRow) => HomeSwitchView | null;
   room: EverydayRoomSave;
 }) {
+  // A step done here loses its control (the room's Save, the lamp's switch) with the focus in it: the step itself takes
+  // the focus, so a keyboard keeps its place and a screen reader reads the step's new line.
+  const item = useRef<HTMLLIElement>(null);
+  const was = useRef(step.state);
+  useEffect(() => {
+    const before = was.current;
+    was.current = step.state;
+    const lost = document.activeElement === null || document.activeElement === document.body;
+    if (before !== 'done' && step.state === 'done' && lost) item.current?.focus();
+  }, [step.state]);
   return (
     <li
+      ref={item}
+      tabIndex={-1}
       className={s.step}
       data-home-everyday-step={step.id}
       data-state={step.state}
@@ -252,9 +264,15 @@ function StepAct({
         </div>
       );
     case 'routine':
+      // A new routine in the editor, or the lamp's routine that is saved but off, on its own page to switch it on.
       return (
         <div className={s.act}>
-          <Link to={homeRuleEditPath(base, null) as never} className={btn} data-home-everyday-act="routine">
+          <Link
+            to={(act.rule ? homeRulePath(base, act.rule) : homeRuleEditPath(base, null)) as never}
+            className={btn}
+            data-home-everyday-act="routine"
+            data-home-everyday-routine={act.rule ?? 'new'}
+          >
             {act.label}
           </Link>
         </div>

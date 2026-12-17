@@ -3,8 +3,10 @@
  * browser on or off (only when they turn it on), their phones and browsers on the Home box with Remove, and what they
  * want to hear about. While the Home box's own Link is off the section says plainly that messages need it, and the
  * owner finds its switch on the same page. Beside the pages, `HomeNotifyBackground` gives the Home box this browser's
- * subscription again in each session and opens a tapped message where it belongs.
+ * subscription again in each session and opens a tapped message where it belongs: from 2.30 an incident alert on its
+ * own page. Quiet hours (2.30) sit with what the person hears about.
  */
+import { useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import {
   fillWords,
@@ -15,11 +17,13 @@ import {
   homeNotifyLinkLine,
   homeNotifyWords,
   homePushRest,
+  homeQuietShown,
   type NotifyDeviceRow,
   type NotifySettings,
-  resolveHomePush,
+  resolveHomePushTap,
 } from '@whombat/client/home-box-app';
 import {
+  seedHomeAlert,
   useHomeNotifyDevices,
   useHomeNotifyRemove,
   useHomeNotifySettings,
@@ -36,6 +40,7 @@ import { useWebI18n } from '../../i18n/provider';
 import hb from '../homeBox/HomeBox.module.css';
 import type { HomeBoxHere } from './context';
 import n from './HomeNotify.module.css';
+import { HomeQuietHoursRows } from './HomeQuietHours';
 import {
   disableHomeWebPush,
   enableHomeWebPush,
@@ -161,6 +166,10 @@ export function HomeNotifySection({ here, home }: { here: HomeBoxHere; home: str
               />
             ))
           : null}
+        {/* Quiet hours, from 2.30: the person's own window, in their own time zone. */}
+        {settings.data && homeQuietShown(here.version, settings.data) ? (
+          <HomeQuietHoursRows here={here} home={home} quiet={settings.data.quiet ?? null} />
+        ) : null}
       </dl>
     </section>
   );
@@ -299,16 +308,20 @@ function useBrowserHere(here: HomeBoxHere) {
 export function HomeNotifyBackground({ here }: { here: HomeBoxHere }) {
   const navigate = useNavigate();
   const open = here.state.phase === 'open';
+  const qc = useQueryClient();
+  const api = here.state.phase === 'open' ? here.state.api : null;
   const given = useRef<unknown>(null);
   useEffect(() => {
     if (!open || given.current === here.connection.session()) return;
     given.current = here.connection.session();
     void refreshHomeWebPush(here.app, here.box).catch(() => {});
-    const kind = takeHomePushTap(here.box);
-    if (!kind) return;
-    void resolveHomePush(here.app, kind).then((place) => {
+    const tap = takeHomePushTap(here.box);
+    if (!tap) return;
+    // From 2.30 an automation's message may be an incident alert: opened once here, and its page reads what it said.
+    void resolveHomePushTap(here.app, tap, api).then(({ place, opened }) => {
+      if (place.to === 'alert') seedHomeAlert(qc, place.ref, opened);
       void navigate({ to: homeBoxPath(here.box, homePushRest(place)) } as never);
     });
-  }, [open, here.app, here.box, here.connection, navigate]);
+  }, [open, api, here.app, here.box, here.connection, navigate, qc]);
   return null;
 }

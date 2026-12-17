@@ -8,7 +8,7 @@
  */
 
 import { promptWords, settingsListWords, settingsPageWords } from '@whombat/client';
-import { type ReactNode, useEffect } from 'react';
+import { type ReactNode, type RefObject, useEffect } from 'react';
 import { ScrollView, View } from 'react-native';
 import { useBurrow } from '../data/BurrowProvider';
 import { useIsOwner } from '../data/role';
@@ -31,13 +31,15 @@ import { ChatSettleSection } from './ChatSettleSection';
 import { LanguageSection } from './LanguageSection';
 import { NotificationsSection } from './NotificationsSection';
 import { ProfileRow } from './ProfileRow';
+import type { SettingsScroll } from './settingsScroll';
 import { ThemeRow } from './ThemeRow';
 
 /**
  * A settings page: “‹ Settings” (or the page it goes back to, `back`), its title (25/700), its parts under it; back to
  * the Settings tab without a stack. `scrollEnabled` false holds it still while something on it is dragged; `onRefresh`
  * lets a pull read the page again. A page drawn to a larger title (`titleSize`, a Home box's People at 34) sets it at
- * the page's edge, with its `lead` right under it.
+ * the page's edge, with its `lead` right under it. `scroll` hands the page's scrolling to a part that opens something
+ * in place (`useSettingsScroll`); without it the page scrolls as ever.
  */
 export function SettingsPage({
   title,
@@ -49,6 +51,7 @@ export function SettingsPage({
   onBack,
   refreshing = false,
   onRefresh,
+  scroll,
 }: {
   title: string;
   titleSize?: number;
@@ -60,6 +63,7 @@ export function SettingsPage({
   onBack?: () => void;
   refreshing?: boolean;
   onRefresh?: () => void;
+  scroll?: SettingsScroll;
 }) {
   const { rawLocale } = useI18n();
   const theme = useTheme();
@@ -80,6 +84,17 @@ export function SettingsPage({
       {/* A field stays above the keyboard. */}
       <KeyboardAvoidingView style={{ flex: 1 }}>
         <ScrollView
+          ref={scroll?.view}
+          // React Native's own types call this ref never empty; it is empty until the page is drawn.
+          innerViewRef={scroll?.content as RefObject<View> | undefined}
+          onScroll={
+            scroll
+              ? (e) => {
+                  scroll.y.current = e.nativeEvent.contentOffset.y;
+                }
+              : undefined
+          }
+          scrollEventThrottle={scroll ? 16 : undefined}
           contentContainerStyle={{
             paddingHorizontal: 16,
             paddingTop: 2,

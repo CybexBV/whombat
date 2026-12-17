@@ -155,6 +155,23 @@ describe('the made-up move from Home Assistant', () => {
     expect(done.takeOver?.energy.state).toBe('taken');
   });
 
+  it('has the ledger read Home Assistant when Bring in did, and dates nothing in it after now', async () => {
+    // Two days of the examples after a Bring in a week ago, and squeezed into the minutes since a Bring in just now.
+    for (const scenario of ['taking_over', 'choose'] as const) {
+      const w = world({ scenario });
+      const out = await w.read('migration.ledger', { action: 'summary' });
+      if (out.status !== 'summary') throw new Error(out.status);
+      const { homeAssistant, score, earlier } = out.summary;
+      expect(homeAssistant?.read, scenario).toBe(w.move.snapshot().broughtIn);
+      const [read, first, second] = [
+        homeAssistant?.read,
+        earlier?.baseline.frozen,
+        score?.baseline.frozen,
+      ].map((t) => Date.parse(t ?? '')) as [number, number, number];
+      expect(read <= first && first <= second && second <= NOW.getTime(), scenario).toBe(true);
+    }
+  });
+
   it('groups rooms one automation runs together, and names the quiet rooms', async () => {
     const m = await world({ scenario: 'choose' }).read('migration');
     const kitchen = m.takeOver?.rooms.groups.find((g) => g.group === 'kitchen');
@@ -188,6 +205,26 @@ describe('the made-up move from Home Assistant', () => {
     expect(await taking.refused({ do: 'shadow' })).toMatchObject({ problem: 'hand_back_first' });
     expect(await taking.refused(takeOver({ stage: 'energy' }))).toMatchObject({ problem: 'rooms_first' });
     expect((await taking.read('migration')).state).toBe('taking_over');
+  });
+
+  it('previews the same devices and rooms it found, and brings those counts in', async () => {
+    const w = world({ scenario: 'bring_in' });
+    const found = w.move.found();
+    const p = await w.read('import.preview', { from: { kind: 'home_assistant' } });
+    expect(p).toMatchObject({ devices: found.devices, rooms: found.rooms, adds: found.devices });
+    const both = await w.read('import.preview', {
+      from: { kind: 'zip', bytes: 22, sha256: 'a'.repeat(64), combineLive: true },
+    });
+    expect(both).toMatchObject({ devices: p.devices, rooms: p.rooms, makers: p.makers });
+    expect(p.makers.reduce((sum, maker) => sum + maker.devices, 0)).toBe(p.devices);
+    expect(p.makers.reduce((sum, maker) => sum + maker.values, 0)).toBe(p.values);
+    for (const maker of p.makers)
+      expect(maker.kinds.reduce((sum, kind) => sum + kind.count, 0)).toBe(maker.devices);
+    expect(await w.read('import.commit', { preview: p.preview })).toMatchObject({
+      added: found.devices,
+      rooms: found.rooms,
+    });
+    expect((await w.read('import.preview', { from: { kind: 'home_assistant' } })).adds).toBe(0);
   });
 
   it('walks the wizard’s steps, and each step is idempotent', async () => {

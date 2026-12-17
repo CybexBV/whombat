@@ -1,8 +1,9 @@
 /**
  * Step 2 of Migrate from Home Assistant: Bring in, on one page. Home reads Home Assistant by itself as the page opens
  * (with its configuration folder where a Whombat reads it) and shows what comes in and what stays; Bring in reads again
- * first when the read got too old. Brought in shows the rooms by floor with Home's guesses in place: each counts as
- * right, with Change beside it. Until Take over, Home only reads.
+ * first when the read got too old. Where the Home box counts them, it also says which of Home Assistant's calls Home
+ * can't make yet. Brought in shows the rooms by floor with Home's guesses in place: each counts as right, with Change
+ * beside it. Until Take over, Home only reads.
  */
 
 import { Link } from '@tanstack/react-router';
@@ -44,6 +45,7 @@ import {
 import { Fragment, type ReactNode, useId, useMemo, useState } from 'react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
+import { ImportOperationsNote } from '../homeBox/HomeOperationReview';
 import m from './HomeMigrate.module.css';
 import {
   Card,
@@ -146,6 +148,8 @@ export function BringInScreen({ ctx }: { ctx: MoveCtx }) {
                 testid="left-out"
               />
             </div>
+            {/* What the read counted of Home Assistant's calls; only a Home box from 2.28 says, else nothing shows. */}
+            <ImportOperationsNote answer={p} locale={o.locale ?? null} />
           </>
         ) : null}
       </div>

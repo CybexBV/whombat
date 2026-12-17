@@ -1,0 +1,103 @@
+/*
+ * A group's commands inside its detail on the Automations tab: the groups card's sections, rows and previews
+ * (HomeGroups.module.css) and the workshop's forms (HomeWorkshopHelpers.module.css); only what a command adds is here:
+ * the row that chooses the command and its value, and what each member is sent. Tokens only.
+ */
+
+.chooser {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+
+.choose {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  min-width: 0;
+}
+
+/* One command only: its name where the switch would be. */
+.only {
+  color: var(--ink);
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.switch {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.amount {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ink2);
+  font-size: 0.84375rem;
+}
+
+.amount input {
+  width: 80px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* What a member is sent: the value in the ink colour, what it reads now muted under it. */
+.sends {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.inverted {
+  color: var(--ink2);
+}
+
+.why {
+  flex: none;
+  height: auto;
+  min-height: 24px;
+  max-width: 55%;
+  white-space: normal;
+  text-align: right;
+}
+
+.failure {
+  color: var(--warn-text);
+}
+
+.pick {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  min-width: 0;
+}
+
+.pick select {
+  flex: 1 1 240px;
+  max-width: 420px;
+}
+
+.matches {
+  color: var(--ok-text);
+}
+
+@media (max-width: 720px) {
+  .switch label {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+}
+
+@media (max-width: 640px) {
+  .why {
+    max-width: none;
+    text-align: left;
+  }
+
+  .pick select {
+    max-width: none;
+  }
+}

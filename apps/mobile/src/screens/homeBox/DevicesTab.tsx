@@ -16,7 +16,7 @@ import {
   homeDevicesView,
 } from '@whombat/client/home-box';
 import { homeBoxQueryKey, type useHomeDevices } from '@whombat/client/home-box/react';
-import { homeDiscoveryWords } from '@whombat/client/home-box-app';
+import { homeChannelsWords, homeDiscoveryWords } from '@whombat/client/home-box-app';
 import { useEffect, useState } from 'react';
 import { View } from 'react-native';
 import { homeDevicesInput, homeDevicesPages } from '../../data/homeSection';
@@ -41,16 +41,20 @@ export function DevicesTab({
   valuesInAll,
   open,
   onDiscover,
+  onSetup,
   o,
 }: {
   api: HomeBoxApi | null;
   valuesInAll: number | null;
   open: (to: HomeTarget) => void;
   onDiscover?: () => void;
+  /** The owner's channels and local devices, on a Home box that speaks them. */
+  onSetup?: () => void;
   o: HomeViewOptions;
 }) {
   const w = homeBoxWords(o.locale).devices;
   const dw = homeDiscoveryWords(o.locale);
+  const cw = homeChannelsWords(o.locale).entry;
   const { t } = useMobileT();
   const theme = useTheme();
   const [filter, setFilter] = useState<HomeDevicesFilter>({ kind: 'all' });
@@ -128,6 +132,7 @@ export function DevicesTab({
           </Touchable>
         ))}
         {onDiscover ? <HomeSmallButton label={dw.addDevices} onPress={onDiscover} /> : null}
+        {onSetup ? <HomeSmallButton label={cw.open} accessibilityLabel={cw.line} onPress={onSetup} /> : null}
       </View>
       <View
         style={{

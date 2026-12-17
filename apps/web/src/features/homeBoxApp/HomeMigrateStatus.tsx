@@ -1,15 +1,24 @@
 /**
- * What still needs Home Assistant, one page: what it still runs and what only it reaches, each with why; Home's AI where
- * it is set up on the Home box, its suggestions in place; Bring in again; and, for the owner, Start over (a preview,
- * clearing what was brought in, then Connect).
+ * What still needs Home Assistant, one page: what it still runs and what only it reaches, each with why; Home's AI
+ * where it is set up on the Home box, its suggestions in place; Bring in again; and, for the owner, Start over (a
+ * preview, clearing what was brought in, then Connect). Owners and admins of a Home box that speaks them also find tabs
+ * beside it, kept in the address: Home Assistant's automations one by one (Home API 2.24, `ledger`), its entries by
+ * what each needs (2.27, `entities`) and its maintenance jobs (2.35, `maintenance`). Each reads only while its tab is
+ * open.
  */
 
 import { useQueryClient } from '@tanstack/react-query';
-import { Link } from '@tanstack/react-router';
+import { Link, useSearch } from '@tanstack/react-router';
 import { homeWhereFrom } from '@whombat/client/home-box';
 import { useHomeDevices } from '@whombat/client/home-box/react';
 import {
   type HomeMoveSuggestion,
+  homeEntitiesOffered,
+  homeEntitiesWords,
+  homeLedgerMayRead,
+  homeLedgerSpoken,
+  homeLedgerWords,
+  homeMaintenanceReviewWords,
   homeMoveAiShown,
   homeMoveAiView,
   homeMoveFill,
@@ -52,15 +61,128 @@ import {
 import { type ReactNode, useEffect, useId, useMemo, useState } from 'react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
+import { Tabs } from '../../components/Tabs';
 import { useToast } from '../../components/Toast';
+import type { HomeBoxHere } from './context';
+import { EntityCoverage } from './HomeEntityCoverage';
+import { MaintenanceReview, maintenanceReviewShown } from './HomeMaintenanceReview';
 import m from './HomeMigrate.module.css';
-import { Card, Chip, Dialog, HaMark, Head, type MoveCtx, Note, Spin } from './HomeMigrateBits';
+import {
+  Card,
+  Chip,
+  Dialog,
+  HaMark,
+  Head,
+  type MoveCtx,
+  type MoveSearch,
+  Note,
+  Spin,
+} from './HomeMigrateBits';
 import d from './HomeMigrateDialog.module.css';
+import sp from './HomeMigrateStatus.module.css';
+import { MigrationLedger } from './HomeMigrationLedger';
 
 /** How often the page reads Home's AI again while it looks. */
 const AI_POLL_MS = 5_000;
 
+/** The page's tabs: what still needs Home Assistant, then its automations, entries and maintenance jobs. */
+export type StatusPart = 'things' | 'automations' | 'entries' | 'maintenance';
+
+/**
+ * The tabs this person gets on this Home box: what still needs Home Assistant always; the automations from Home API
+ * 2.24, the entries from 2.27 and the maintenance jobs from 2.35, each to owners and admins only.
+ */
+export function statusParts(here: Pick<HomeBoxHere, 'version' | 'role'>): StatusPart[] {
+  const parts: StatusPart[] = ['things'];
+  if (homeLedgerSpoken(here.version) && homeLedgerMayRead(here.role)) parts.push('automations');
+  if (homeEntitiesOffered(here.version, here.role)) parts.push('entries');
+  if (maintenanceReviewShown({ here })) parts.push('maintenance');
+  return parts;
+}
+
+/** The tab the address opens: one the person gets, else what still needs Home Assistant. */
+export function statusPartOf(parts: readonly StatusPart[], search: MoveSearch): StatusPart {
+  if (search.maintenance && parts.includes('maintenance')) return 'maintenance';
+  if (search.entities && parts.includes('entries')) return 'entries';
+  if (search.ledger && parts.includes('automations')) return 'automations';
+  return 'things';
+}
+
+/** Each tab's address: the page, with the flag of its part. */
+const PART_SEARCH: Record<StatusPart, MoveSearch> = {
+  things: { status: true },
+  automations: { status: true, ledger: true },
+  entries: { status: true, entities: true },
+  maintenance: { status: true, maintenance: true },
+};
+
 export function StatusScreen({ ctx }: { ctx: MoveCtx }) {
+  const { here, o, w } = ctx;
+  const search = useSearch({ strict: false }) as MoveSearch;
+  const ids = useId();
+  const parts = statusParts(here);
+  const part = statusPartOf(parts, search);
+  const broughtIn = useHomeMoveBroughtIn(here.app).data ?? null;
+  // The head says only when Bring in saw Home Assistant: the same on every tab.
+  const head = homeMoveStillView(ctx.m, null, broughtIn, null, ctx.role, ctx.owner, o);
+  const lw = useMemo(() => homeLedgerWords(o.locale), [o.locale]);
+  const ew = useMemo(() => homeEntitiesWords(o.locale), [o.locale]);
+  const rw = useMemo(() => homeMaintenanceReviewWords(o.locale), [o.locale]);
+  const labels: Record<StatusPart, string> = {
+    things: lw.views.things,
+    automations: lw.views.automations,
+    entries: ew.view,
+    maintenance: rw.view,
+  };
+  const body =
+    part === 'automations' ? (
+      <Automations ctx={ctx} />
+    ) : part === 'entries' ? (
+      <EntityCoverage key={here.box} ctx={ctx} />
+    ) : part === 'maintenance' ? (
+      <MaintenanceReview key={here.box} ctx={ctx} />
+    ) : (
+      <Still ctx={ctx} />
+    );
+  return (
+    <div data-home-migrate-step="status" data-home-migrate-part={part}>
+      <Head kick={w.kick} title={head.title} sub={head.sub} lead={head.lead} />
+      {parts.length > 1 ? (
+        <>
+          <Tabs
+            label={lw.views.label}
+            idPrefix={`${ids}-part`}
+            panelId={`${ids}-panel`}
+            value={part}
+            onChange={(next) => ctx.go(PART_SEARCH[next], true)}
+            className={sp.parts}
+            tabClassName={sp.part}
+            tabs={parts.map((p) => ({ key: p, label: labels[p] }))}
+          />
+          <div
+            id={`${ids}-panel`}
+            role="tabpanel"
+            aria-labelledby={`${ids}-part-${part}`}
+            data-home-migrate-panel={part}
+          >
+            {body}
+          </div>
+        </>
+      ) : (
+        body
+      )}
+    </div>
+  );
+}
+
+/** Home Assistant's automations one by one; a suggestion of Home's AI is reviewed on the first tab, once it looked. */
+function Automations({ ctx }: { ctx: MoveCtx }) {
+  const ai = useHomeMoveAi(ctx.here.app).data ?? null;
+  return <MigrationLedger key={ctx.here.box} ctx={{ ...ctx, ai: ai?.state === 'ready' }} />;
+}
+
+/** What Home Assistant still runs and what only it reaches, with Home's AI, Bring in again and Start over. */
+function Still({ ctx }: { ctx: MoveCtx }) {
   const { here, o, w, m: mig } = ctx;
   const qc = useQueryClient();
   const reachRead = useHomeMoveReach(here.app);
@@ -96,9 +218,8 @@ export function StatusScreen({ ctx }: { ctx: MoveCtx }) {
   const more = view.ha.rows.length - rows.length;
 
   return (
-    <div data-home-migrate-step="status">
-      <Head kick={w.kick} title={view.title} sub={view.sub} lead={view.lead} />
-      <div className={m.body}>
+    <>
+      <div className={m.body} data-home-migrate-still="">
         {aiView ? (
           <Ai
             ctx={ctx}
@@ -251,7 +372,7 @@ export function StatusScreen({ ctx }: { ctx: MoveCtx }) {
         </section>
       </div>
       {startOver ? <StartOver ctx={ctx} onClose={() => setStartOver(false)} /> : null}
-    </div>
+    </>
   );
 }
 

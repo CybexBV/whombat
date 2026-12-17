@@ -7,14 +7,17 @@
  */
 import { formatLocaleList, formatLocaleOf } from '@whombat/core/i18n';
 import {
+  CLOCK_DAY_END,
   type DryRun,
   HOME_RULES_WORKSHOP_MINOR,
+  INCIDENT_ACKNOWLEDGE,
   type InstanceProblem,
   instantiateTemplate,
   Name,
   PLACE_MODES,
   type PlaceMode,
   type Reading,
+  type ReviewedHold,
   RULE_NOTIFY_SAYS_MAX,
   RULE_NOTIFY_TITLE_MAX,
   type RuleBody,
@@ -23,11 +26,13 @@ import {
   type RulesWorkshopOutput,
   type RuleWhen,
   type RunReading,
+  TEMPLATE_HOLD_MAX_SECONDS,
   TEMPLATE_PARAMS_MAX,
   TEMPLATE_SLOTS_MAX,
   type TemplateArg,
   type TemplateArgValue,
   type TemplateField,
+  TemplateHold,
   TemplateParam,
   type TemplateParamKind,
   type TemplatePart,
@@ -37,6 +42,8 @@ import {
   workshopRouteAllowed,
 } from '@whombat/home-api/v2';
 import { formatHomeNumber, formatHomeReading, formatHomeStateWord } from '../homeBox/format';
+import { homeCapital, homeLightingSpoken, homeSetOptionsText, homeTimeIfWords } from '../homeBox/lightSteps';
+import { type HomeMediaNames, homeMediaStepText, NO_MEDIA_NAMES } from '../homeBox/mediaSteps';
 import { homeRuleEditorWords, homeWeekdays } from '../homeBox/ruleEditor';
 import type { HomeEditorChoices, HomeEditorRoom, HomeEditorValue, HomeWeekday } from '../homeBox/ruleForm';
 import { type HomeRuleNames, homeRunTime, NO_RULE_NAMES } from '../homeBox/rules';
@@ -62,6 +69,15 @@ export interface HomeWorkshopContext {
   names?: HomeRuleNames;
   /** The values, scenes and people a person may pick; null until they are read. */
   choices?: HomeEditorChoices | null;
+  /** The rule these parts are of, to name its alerts and their answers (2.30); absent where none is known. */
+  body?: RuleBody | null;
+  /**
+   * The minor of Home API 2 the Home box speaks, where it decides what is offered: from 2.32 a template may offer a
+   * manual override. Absent: nothing new is offered, and what a template has is kept.
+   */
+  minor?: number | null;
+  /** From 2.35: the media players' names, where the page read them; else a media step names the operator's keys. */
+  media?: HomeMediaNames | null;
 }
 
 /* Who sees it ---------------------------------------------------------------------------------------------------- */
@@ -251,7 +267,31 @@ export function homeWorkshopWhenText(when: RuleWhen, c: HomeWorkshopContext = {}
       return fillWords(w.toMode, { mode: modeText(when.to, c) });
     case 'presence':
       return fillWords(when.change === 'arrives' ? w.arrives : w.leaves, { who: whoText(when.who, c) });
+    case 'alert_answer': {
+      // The alert by its message's title and the answer by its label, never by their keys.
+      const alert = c.body ? alertNames(c.body).get(when.incident) : undefined;
+      if (!alert) return w.anAnswer;
+      if (when.action === INCIDENT_ACKNOWLEDGE) return fillWords(w.acknowledges, { title: alert.title });
+      const answer = alert.answers.get(when.action);
+      return answer ? fillWords(w.answers, { answer, title: alert.title }) : w.anAnswer;
+    }
   }
+}
+
+/** A rule's alerts by key: the title of each one's first message and its answers' labels. */
+function alertNames(body: RuleBody): Map<string, { title: string; answers: Map<string, string> }> {
+  const out = new Map<string, { title: string; answers: Map<string, string> }>();
+  if (body.kind !== 'steps') return out;
+  for (const step of [...body.do, ...(body.until?.do ?? [])]) {
+    if (step.do !== 'notify' || !step.incident) continue;
+    let alert = out.get(step.incident.key);
+    if (!alert) {
+      alert = { title: step.title, answers: new Map() };
+      out.set(step.incident.key, alert);
+    }
+    for (const a of step.incident.actions) if (!alert.answers.has(a.id)) alert.answers.set(a.id, a.label);
+  }
+  return out;
 }
 
 /** A condition in a few words: “The sun is down”, “Between 22:00 and 06:30”. */
@@ -261,7 +301,11 @@ export function homeWorkshopIfText(cond: RuleIf, c: HomeWorkshopContext = {}): s
     case 'value':
       return testText(cond.value, cond.test, c);
     case 'time': {
-      const what = fillWords(w.between, { from: cond.from, to: cond.to });
+      // From 2.32 a window may be the whole day and hold only in some months.
+      const t = homeTimeIfWords(cond, c.locale);
+      const what = t.allDay
+        ? homeCapital(t.season || t.allDay)
+        : [fillWords(w.between, { from: cond.from, to: cond.to }), t.season].filter(Boolean).join(' ');
       return cond.days && cond.days.length < 7
         ? fillWords(w.onDays, { what, days: daysText(cond.days, c) })
         : what;
@@ -292,7 +336,10 @@ export function homeWorkshopDoText(step: RuleDo, c: HomeWorkshopContext = {}): s
   switch (step.do) {
     case 'set': {
       const target = `${step.device}.${step.control}`;
-      return fillWords(w.set, { value: valueText(target, c), to: controlText(target, step.value, c) });
+      const text = fillWords(w.set, { value: valueText(target, c), to: controlText(target, step.value, c) });
+      // A light's fade and lowest level (2.32) are part of what it does.
+      const options = homeSetOptionsText(step, c.locale);
+      return options ? `${text}, ${options}` : text;
     }
     case 'scene':
       return fillWords(w.scene, { scene: sceneText(step.scene, c) });
@@ -301,7 +348,11 @@ export function homeWorkshopDoText(step: RuleDo, c: HomeWorkshopContext = {}): s
     case 'mode':
       return fillWords(w.mode, { mode: modeText(step.to, c) });
     case 'notify':
-      return fillWords(w.notify, { title: step.title });
+      if (!step.incident) return fillWords(w.notify, { title: step.title });
+      return fillWords(w.alert[step.incident.change], { title: step.title });
+    case 'media':
+      // Every value it sends, said as the step has it (2.35).
+      return homeMediaStepText(step, c.media ?? NO_MEDIA_NAMES, { locale: c.locale ?? null });
   }
 }
 
@@ -382,14 +433,19 @@ function fieldsOf(part: TemplatePart, element: Element): TemplateField[] {
       case 'mode':
         return ['mode'];
       case 'notify':
-        return ['recipients', 'title', 'says'];
+        // An alert narrowed to roles goes to everyone of them: a choice of people would make it a rule nobody can
+        // keep, so its recipients stay as they are.
+        return (element.incident as { roles?: unknown } | undefined)?.roles
+          ? ['title', 'says']
+          : ['recipients', 'title', 'says'];
       default:
         return [];
     }
   }
   if (part === 'onlyIf') {
     if (element.if === 'value') return threshold ? ['source', 'than'] : ['source'];
-    if (element.if === 'time') return ['from', 'to', 'days'];
+    // A whole day (2.32) keeps its 00:00 to 24:00: only its days may be a choice.
+    if (element.if === 'time') return element.to === CLOCK_DAY_END ? ['days'] : ['from', 'to', 'days'];
     return [];
   }
   switch (element.on) {
@@ -493,6 +549,21 @@ function elementText(part: TemplatePart, element: Element, c: HomeWorkshopContex
   if (part === 'do' || part === 'until_do') return homeWorkshopDoText(element as RuleDo, c);
   if (part === 'onlyIf') return homeWorkshopIfText(element as RuleIf, c);
   return homeWorkshopWhenText(element as RuleWhen, c);
+}
+
+/**
+ * The body a template of this rule takes (2.30): its starts on answers to its alerts left out, since a template holds
+ * none and the rule made from it gets its own, and an undo that starts on one left out with its steps, which would
+ * never run otherwise. Null when nothing else starts it. `leftOut` says whether anything was, so the maker can say so.
+ */
+export function homeWorkshopTemplateBody(
+  body: HomeStepsBody,
+): { body: HomeStepsBody; leftOut: boolean } | null {
+  const when = body.when.filter((w) => w.on !== 'alert_answer');
+  if (!when.length) return null;
+  const until = body.until && body.until.when.on === 'alert_answer' ? null : body.until;
+  const leftOut = when.length !== body.when.length || until !== body.until;
+  return leftOut ? { body: { ...body, when, until }, leftOut } : { body, leftOut };
 }
 
 /** Every field of an automation a template may let people choose, part by part. */
@@ -999,9 +1070,166 @@ export function homeWorkshopProblemText(
   params: readonly Pick<TemplateParam, 'param' | 'name'>[],
   c: HomeWorkshopContext = {},
 ): string {
-  const w = homeWorkshopWords(c.locale).problem;
+  const w = homeWorkshopWords(c.locale);
+  // A manual override's length is no parameter: its problem names none (2.32).
+  if (problem.param === null && problem.why === 'out_of_range') return w.hold.outOfRange;
   const name = params.find((p) => p.param === problem.param)?.name ?? problem.param ?? '';
-  return fillWords(w[problem.why], { param: name });
+  return fillWords(w.problem[problem.why], { param: name });
+}
+
+/* A template's manual override (2.32) ---------------------------------------------------------------------------- */
+
+export type HomeWorkshopHold = TemplateHold;
+
+/** Whether a Home box offers manual overrides on templates (2.32). */
+export function homeWorkshopHoldOffered(c: HomeWorkshopContext): boolean {
+  return homeLightingSpoken(c.minor);
+}
+
+/** The unit a manual override's lengths are shown in: minutes when each is whole minutes, else seconds. */
+export function homeWorkshopHoldUnit(...seconds: readonly (number | null)[]): 'minutes' | 'seconds' {
+  return seconds.every((s) => s === null || s % 60 === 0) ? 'minutes' : 'seconds';
+}
+
+/**
+ * A length typed in a unit, in seconds; null while it isn't a whole number of seconds. A tenth of a minute is six
+ * seconds, though the sum in floating point is a hair off.
+ */
+export function homeWorkshopHoldSeconds(value: number | null, unit: 'minutes' | 'seconds'): number | null {
+  if (value === null || !Number.isFinite(value)) return null;
+  const seconds = unit === 'minutes' ? value * 60 : value;
+  const whole = Math.round(seconds);
+  return Math.abs(seconds - whole) < 1e-6 ? whole : null;
+}
+
+/** Whether a person's length fits the template's override: whole seconds within its bounds. */
+export function homeWorkshopHoldFits(hold: TemplateHold, seconds: number | null): seconds is number {
+  return seconds !== null && Number.isInteger(seconds) && seconds >= hold.min && seconds <= hold.max;
+}
+
+/** A template's override as using it shows it: its length field, bounds and what it leaves alone. */
+export interface HomeWorkshopHoldView {
+  name: string;
+  unit: 'minutes' | 'seconds';
+  unitText: string;
+  /** The length in the field, in its unit; null while the person types. */
+  value: number | null;
+  min: number;
+  max: number;
+  /** “From 0 to 60 minutes. 0 switches it off.” */
+  range: string;
+  /** What it leaves alone, and for how long it is meant. */
+  note: string;
+  problem: string | null;
+}
+
+/**
+ * Using a template: its override's field, with the person's length in seconds (absent: the template's own; null: the
+ * field is empty or not whole seconds).
+ */
+export function homeWorkshopHoldView(
+  hold: TemplateHold,
+  chosen: number | null | undefined,
+  c: HomeWorkshopContext = {},
+): HomeWorkshopHoldView {
+  const w = homeWorkshopWords(c.locale).hold;
+  const unit = homeWorkshopHoldUnit(hold.seconds, hold.min, hold.max);
+  const per = unit === 'minutes' ? 60 : 1;
+  const seconds = chosen === undefined ? hold.seconds : chosen;
+  const bounds = fillWords(w.range, {
+    min: homeWorkshopDuration(hold.min, c.locale),
+    max: homeWorkshopDuration(hold.max, c.locale),
+  });
+  return {
+    name: hold.name,
+    unit,
+    unitText: w[unit],
+    value: seconds === null ? null : seconds / per,
+    min: hold.min / per,
+    max: hold.max / per,
+    range: hold.min === 0 ? `${bounds}. ${w.offAllowed}` : `${bounds}.`,
+    note: w[hold.scope],
+    problem: homeWorkshopHoldFits(hold, seconds)
+      ? null
+      : fillWords(w.problem, {
+          min: homeWorkshopDuration(hold.min, c.locale),
+          max: homeWorkshopDuration(hold.max, c.locale),
+        }),
+  };
+}
+
+/** A template's override as its row says it: “Manual override: 15 min for the device changed”. */
+export function homeWorkshopTemplateHoldText(hold: TemplateHold, c: HomeWorkshopContext = {}): string {
+  const w = homeWorkshopWords(c.locale).hold;
+  if (hold.seconds === 0) return fillWords(w.none, { name: hold.name });
+  return fillWords(w.template[hold.scope], {
+    name: hold.name,
+    time: homeWorkshopDuration(hold.seconds, c.locale),
+  });
+}
+
+/**
+ * The override a review says its save keeps: its length and what it leaves alone, or off; null where the Home box said
+ * nothing of one (a template without, or a Home box before 2.32).
+ */
+export function homeWorkshopReviewedHoldText(
+  reviewed: ReviewedHold | null | undefined,
+  name: string,
+  c: HomeWorkshopContext = {},
+): string | null {
+  if (reviewed === undefined) return null;
+  const w = homeWorkshopWords(c.locale).hold;
+  if (reviewed === null) return fillWords(w.none, { name });
+  return fillWords(w.reviewed[reviewed.scope], {
+    name,
+    time: homeWorkshopDuration(reviewed.seconds, c.locale),
+  });
+}
+
+/** A manual override as a person makes or changes it on a template: its lengths in one unit, null while typed. */
+export interface HomeWorkshopHoldDraft {
+  name: string;
+  unit: 'minutes' | 'seconds';
+  seconds: number | null;
+  min: number | null;
+  max: number | null;
+  scope: TemplateHold['scope'];
+}
+
+/** A new override to offer: 15 minutes as usual, from none to an hour, for the device someone changed. */
+export function homeWorkshopNewHold(c: HomeWorkshopContext = {}): HomeWorkshopHoldDraft {
+  return {
+    name: homeWorkshopWords(c.locale).hold.namePlaceholder,
+    unit: 'minutes',
+    seconds: 15,
+    min: 0,
+    max: 60,
+    scope: 'device',
+  };
+}
+
+/** A template's override, to change it: in minutes where each length is whole minutes, else in seconds, exactly. */
+export function homeWorkshopHoldDraftOf(hold: TemplateHold): HomeWorkshopHoldDraft {
+  const unit = homeWorkshopHoldUnit(hold.seconds, hold.min, hold.max);
+  const per = unit === 'minutes' ? 60 : 1;
+  return {
+    name: hold.name,
+    unit,
+    seconds: hold.seconds / per,
+    min: hold.min / per,
+    max: hold.max / per,
+    scope: hold.scope,
+  };
+}
+
+/** The override as `template.save` takes it, or null while it doesn't fit: a name, and shortest ≤ usual ≤ longest. */
+export function homeWorkshopHoldOf(draft: HomeWorkshopHoldDraft): TemplateHold | null {
+  const seconds = homeWorkshopHoldSeconds(draft.seconds, draft.unit);
+  const min = homeWorkshopHoldSeconds(draft.min, draft.unit);
+  const max = homeWorkshopHoldSeconds(draft.max, draft.unit);
+  if (seconds === null || min === null || max === null || max > TEMPLATE_HOLD_MAX_SECONDS) return null;
+  const read = TemplateHold.safeParse({ name: draft.name.trim(), seconds, min, max, scope: draft.scope });
+  return read.success ? read.data : null;
 }
 
 export function homeWorkshopRefusedText(why: HomeWorkshopRefusal, c: HomeWorkshopContext = {}): string {
@@ -1026,12 +1254,15 @@ export interface HomeWorkshopInstanceView {
   rooms: string | null;
   problems: string[];
   dryRun: HomeWorkshopDryRunView | null;
+  /** From 2.32, the manual override its save keeps, by the template's name for it; null where it has none to say. */
+  hold: string | null;
 }
 
 export function homeWorkshopInstanceView(
   out: Instance,
   params: readonly Pick<TemplateParam, 'param' | 'name'>[],
   c: HomeWorkshopContext = {},
+  holdName?: string | null,
 ): HomeWorkshopInstanceView {
   const w = homeWorkshopWords(c.locale);
   const names = c.names ?? NO_RULE_NAMES;
@@ -1047,6 +1278,7 @@ export function homeWorkshopInstanceView(
       : null,
     problems: out.problems.map((p) => homeWorkshopProblemText(p, params, c)),
     dryRun: out.dryRun ? homeWorkshopDryRunView(out.dryRun, out.body, c) : null,
+    hold: holdName ? homeWorkshopReviewedHoldText(out.hold, holdName, c) : null,
   };
 }
 
@@ -1106,7 +1338,9 @@ export function homeWorkshopDryRunView(
     sent: d.nothingSent,
     triggers: dry.triggers.map((t, i) => ({
       key: `t${i}`,
-      text: t.when ? homeWorkshopWhenText(t.when, c) : fillWords(w.parts.when, { n: String(i + 1) }),
+      text: t.when
+        ? homeWorkshopWhenText(t.when, { ...c, body: c.body ?? body })
+        : fillWords(w.parts.when, { n: String(i + 1) }),
       when: t.permitted
         ? t.next
           ? fillWords(d.next, { time: momentText(t.next, c) })
@@ -1248,6 +1482,8 @@ export function homeWorkshopSkipView(
     time: homeRunTime(skip.at, c),
     part: skip.part === 'do' ? w.start : w.stop,
     text,
-    by: skip.because ? fillWords(w.by, { what: homeWorkshopWhenText(skip.because, c) }) : null,
+    by: skip.because
+      ? fillWords(w.by, { what: homeWorkshopWhenText(skip.because, { ...c, body: c.body ?? body }) })
+      : null,
   };
 }

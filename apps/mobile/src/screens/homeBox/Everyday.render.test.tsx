@@ -89,7 +89,7 @@ const overview: HomeOverview = {
   compare: null,
 };
 
-function setupInput(role: 'admin' | 'member'): EverydaySetupInput {
+function setupInput(role: 'admin' | 'member', over: Partial<EverydaySetupInput> = {}): EverydaySetupInput {
   return {
     surface: 'phone',
     access: everydayAccess({ role, surface: 'phone', reach: 'live' }),
@@ -97,9 +97,10 @@ function setupInput(role: 'admin' | 'member'): EverydaySetupInput {
     you: { ways: [] },
     overview,
     devices: [lamp()],
-    rules: 0,
+    rules: { rows: [], total: 0 },
     paused: false,
     locale: 'en',
+    ...over,
   };
 }
 
@@ -110,7 +111,7 @@ function go() {
     people: vi.fn<() => void>(),
     discover: vi.fn<() => void>(),
     rooms: vi.fn<() => void>(),
-    routine: vi.fn<() => void>(),
+    routine: vi.fn<(rule: string | null) => void>(),
   } satisfies EverydayGo;
 }
 
@@ -171,10 +172,42 @@ describe('the first ten minutes on the phone', () => {
     expect(save).toHaveBeenCalledWith('reading-lamp', 'living');
     // The routine waits its turn but is one press away, into the editor.
     await button(screen, W.setup.routine.action)?.press();
-    expect(to.routine).toHaveBeenCalledOnce();
+    expect(to.routine).toHaveBeenCalledExactlyOnceWith(null);
     // Every button is at least the phone's 48.
     for (const node of screen.all('Pressable').filter((n) => n.props.accessibilityRole === 'button'))
       expect(node.props.style?.minHeight ?? 48).toBeGreaterThanOrEqual(48);
+  });
+
+  it('opens the lamp’s own routine that is saved but off, and ignores routines about something else', async () => {
+    const to = go();
+    const rules = {
+      rows: [
+        { rule: 'hr_rail', name: 'Towel rail mornings', on: true, sets: ['towel-rail.on'] },
+        { rule: 'hr_dusk', name: 'Dusk', on: false, sets: ['reading-lamp.on'] },
+      ],
+      total: 2,
+    };
+    const screen = await renderOnPhone(
+      <EverydaySetupSteps
+        view={everydaySetupView(setupInput('admin', { rules }))}
+        hideLabel={W.setup.hide}
+        onHide={() => {}}
+        go={to}
+        switchOf={() => null}
+        controls={NO_CONTROLS}
+        room={{ save: vi.fn(), saving: false, said: null }}
+      />,
+    );
+    expect(button(screen, W.setup.routine.action)).toBeUndefined();
+    await button(screen, W.setup.routine.open)?.press();
+    expect(to.routine).toHaveBeenCalledExactlyOnceWith('hr_dusk');
+    // The step's sentence for a screen reader names the routine; it isn't done while the routine is off.
+    const spoken = screen
+      .all('View')
+      .map((n) => String(n.props.accessibilityLabel ?? ''))
+      .find((label) => label.includes('“Dusk”'));
+    expect(spoken).toContain(W.setup.state.later);
+    expect(spoken).not.toContain(W.setup.state.done);
   });
 
   it('shows a member how far the home is, without anything only an owner or admin may do', async () => {

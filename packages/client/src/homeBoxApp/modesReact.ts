@@ -7,7 +7,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { HomeCallInput, HomeCallName, HomeCallOutput } from '@whombat/home-api/v2';
 import { HomeBoxV2Error } from '../homeBox/v2/whombat';
 import type { HomeAppApi } from './api';
-import { homeAppQueryKey } from './react';
+import { homeAppQueryKey } from './reactBase';
 
 function retryReadOnce(failureCount: number, error: unknown): boolean {
   return !(error instanceof HomeBoxV2Error) && failureCount < 1;

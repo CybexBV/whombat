@@ -1,0 +1,489 @@
+/*
+ * Flows and scripts on Automations: the Flows and Scripts cards, and the inline editors that make and change them.
+ * Cards, rows, buttons and panels are the Home section's and the routine workshop's (HomeSection.module.css,
+ * HomeWorkshop.module.css); parts are the automation editor's (HomeRuleEditor.module.css). This file only nests steps
+ * inside steps, draws its selects so they show their whole choice, and draws what changed. Tokens only, so both themes
+ * follow. Text sizes are in rem, so the words follow the reader's text size; each nesting box keeps to one column as
+ * wide as itself, so a larger text wraps there instead of pushing a step past a phone's edge.
+ */
+
+/* A card's foot, with New flow or New script. */
+.foot {
+  padding: 12px 20px 16px;
+  border-top: 1px solid var(--line);
+}
+
+/*
+ * A row's name and lines keep the width of a few words beside its buttons; with less room the buttons go under them.
+ * In rem, so a larger text keeps more room. The `div` outweighs the Home section's `.tx`, which lets them shrink to
+ * nothing, a letter a line.
+ */
+div.rowText {
+  min-width: min(100%, 5rem);
+}
+
+/* Steps inside steps ------------------------------------------------------------------------------------------- */
+
+.section {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+
+.sectionHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 12px;
+}
+
+.sectionHead h4 {
+  margin: 0;
+  font-size: 0.875rem;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.sectionHead small {
+  color: var(--mut);
+  font-size: 0.8125rem;
+  line-height: 1.45;
+}
+
+.parts {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--sf);
+}
+
+.parts:empty {
+  display: none;
+}
+
+.step {
+  border-top: 1px solid var(--line);
+}
+
+.step:first-child {
+  border-top: 0;
+}
+
+/* The automation editor's part has its own top line; inside a step it sits under the step's. */
+.step > div:first-child {
+  border-top: 0;
+}
+
+.inner {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  margin: 0 20px 14px;
+  padding-left: 12px;
+  border-left: 2px solid var(--line2);
+}
+
+.branch {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+
+.branchHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-height: 34px;
+}
+
+.branchHead b {
+  font-size: 0.84375rem;
+  font-weight: 600;
+}
+
+.guards {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+}
+
+.guard {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+/* Its words, when a larger text wraps them, stay beside its plus. */
+.add {
+  justify-self: start;
+  text-align: start;
+}
+
+.note {
+  margin: 0;
+  color: var(--mut);
+  font-size: 0.8125rem;
+  line-height: 1.45;
+}
+
+.problem {
+  margin: 0;
+  color: var(--warn-text);
+  font-size: 0.8125rem;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.problems {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--warn);
+  border-radius: var(--radius-button);
+  list-style: none;
+}
+
+.problems li {
+  color: var(--warn-text);
+  font-size: 0.84375rem;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.problems b {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.inline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.check {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  font-size: 0.875rem;
+  cursor: pointer;
+}
+
+.check input {
+  margin: 0;
+  accent-color: var(--brand);
+}
+
+.check:has(input:focus-visible) {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
+.check:has(input:disabled) {
+  color: var(--mut);
+  cursor: default;
+}
+
+/* How it takes another start ------------------------------------------------------------------------------------- */
+
+.modes {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.modes legend {
+  margin-bottom: 4px;
+  padding: 0;
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.mode {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: start;
+  gap: 2px 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-button);
+  cursor: pointer;
+}
+
+.mode input {
+  margin: 3px 0 0;
+  accent-color: var(--brand);
+}
+
+.mode span {
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.mode small {
+  grid-column: 2;
+  color: var(--mut);
+  font-size: 0.8125rem;
+  line-height: 1.45;
+}
+
+.mode:has(input:checked) {
+  border-color: var(--brand);
+  background: var(--sel);
+}
+
+.mode:has(input:focus-visible) {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
+.mode:has(input:disabled) {
+  cursor: default;
+  opacity: 0.6;
+}
+
+/* What changed --------------------------------------------------------------------------------------------------- */
+
+.diff {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.diffRow {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: var(--radius-small);
+  font-size: 0.84375rem;
+  line-height: 1.45;
+}
+
+.diffRow > span:last-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.diffRow small {
+  display: block;
+  color: var(--mut);
+  font-size: 0.78125rem;
+}
+
+.diffWord {
+  color: var(--mut);
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.added {
+  background: var(--sel);
+}
+
+.added .diffWord {
+  color: var(--ok-text);
+}
+
+.removed .diffWord,
+.changed .diffWord {
+  color: var(--warn-text);
+}
+
+.removed > span:last-child {
+  text-decoration: line-through;
+  color: var(--ink2);
+}
+
+.lines {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.lines li {
+  font-size: 0.84375rem;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.lines small {
+  color: var(--mut);
+}
+
+/* The try-out ---------------------------------------------------------------------------------------------------- */
+
+.dryRow {
+  display: grid;
+  gap: 2px;
+  padding: 8px 10px;
+  border-top: 1px solid var(--line);
+  font-size: 0.84375rem;
+  line-height: 1.45;
+}
+
+.dryRow:first-child {
+  border-top: 0;
+}
+
+.dryRow small {
+  color: var(--mut);
+}
+
+.dryState {
+  color: var(--ink2);
+  font-weight: 600;
+}
+
+.later {
+  color: var(--mut);
+}
+
+.refused {
+  color: var(--warn-text);
+}
+
+/* A part's row: its kind, its fields and its buttons ------------------------------------------------------------- */
+
+/* A step without fields of its own (side by side, a choice) leaves no empty line under its kind. */
+.fields:empty {
+  display: none;
+}
+
+@media (max-width: 720px) {
+  /* On a phone the kind and the buttons share the first line, and the fields take the whole width under them. */
+  .part > .head > .fields {
+    grid-column: 1 / -1;
+  }
+
+  /* At large text sizes, keep the full width for the choice and move the row controls below it. */
+  .part {
+    container-type: inline-size;
+  }
+
+  @container (width < 15rem) {
+    .part > .head {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .part > .head > :last-child {
+      grid-column: 1;
+      grid-row: auto;
+      justify-self: end;
+    }
+  }
+
+  /* Steps inside a step line up with the part's own phone padding. */
+  .inner {
+    margin: 0 14px 14px;
+  }
+}
+
+/* A select that shows its whole choice ------------------------------------------------------------------------- */
+
+/*
+ * Drawn as the automation editor's select, but its chosen words wrap onto more lines instead of being cut off. The
+ * select itself lies over them unseen and takes every tap, click and key; its focus ring and a missing choice are
+ * drawn on the box.
+ */
+.whole {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 34px;
+  padding: 6px 30px 6px 10px;
+  border: 1px solid var(--line2);
+  border-radius: 9px;
+  background: var(--bg);
+  color: var(--ink);
+  font-size: 0.84375rem;
+  line-height: 1.3;
+}
+
+.wholeWords {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/*
+ * The select covers the whole box, its border too, so the box is the select's own target. It keeps the box's text size,
+ * so its list of choices grows with the reader's text too.
+ */
+.whole > select {
+  position: absolute;
+  top: -1px;
+  left: -1px;
+  width: calc(100% + 2px);
+  min-width: 0;
+  max-width: none;
+  height: calc(100% + 2px);
+  min-height: 0;
+  margin: 0;
+  padding: 0 10px;
+  border: 0;
+  opacity: 0;
+  font: inherit;
+}
+
+.wholeMark {
+  position: absolute;
+  top: 50%;
+  right: 9px;
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+
+.whole:has(> select:focus-visible) {
+  outline: 2px solid var(--brand);
+  outline-offset: 1px;
+}
+
+.whole:has(> select[aria-invalid="true"]) {
+  border-color: var(--warn);
+}
+
+.whole:has(> select:disabled) {
+  opacity: 0.6;
+}
+
+/* A picker of devices and values takes a line's room, as the automation editor's wide pickers do. */
+.wholeWide {
+  flex: 1 1 260px;
+}
+
+@media (max-width: 720px) {
+  .whole {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .wholeWide {
+    flex-basis: 100%;
+  }
+}
+
+/* A group of fields named for screen readers: drawn as the boxes around it, with no frame of its own. */
+.group {
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}

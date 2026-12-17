@@ -25,6 +25,7 @@ import {
   homeMoveDay,
   homeMoveWords,
 } from './homeMove';
+import { type HomeMoveEffectOptions, homeMoveEffectsText, NO_MOVE_EFFECT_NAMES } from './homeMoveEffects';
 
 const words = (o: HomeViewOptions) => homeMoveWords(o.locale);
 
@@ -521,7 +522,13 @@ export function homeMoveHandBackView(m: Migration, o: HomeViewOptions = {}): Hom
 export interface HomeMoveSuggestion {
   id: string;
   kind: Proposal['kind'];
+  /**
+   * What the page shows: the AI's own sentence, and for a routine what Home would do after it (`does`), since the AI's
+   * sentence can be wrong about what the routine holds.
+   */
   says: string;
+  /** A routine as Home would save it, read from what it holds, with the names the page knows; null otherwise. */
+  does: string | null;
   chip: { tone: 'ok' | 'warn' | 'plain'; label: string; safety: boolean };
   state: Proposal['state'];
   /** The note beside Accept: a routine saved off, safety alone, not in Accept all; null for an answer. */
@@ -536,11 +543,15 @@ export interface HomeMoveSuggestion {
   onlyOwner: string | null;
 }
 
+/**
+ * One suggestion as its row shows it. `o.names` names what a routine points at; without them its account names the
+ * operator's ids.
+ */
 export function homeMoveSuggestion(
   p: Proposal,
   role: 'owner' | 'admin',
   owner: string | null,
-  o: HomeViewOptions = {},
+  o: HomeMoveEffectOptions = {},
 ) {
   const w = words(o).ai;
   const chip: HomeMoveSuggestion['chip'] = p.safety
@@ -567,10 +578,13 @@ export function homeMoveSuggestion(
         : p.state === 'stale'
           ? w.stale
           : null;
+  const does = homeMoveEffectsText(p, o);
   return {
     id: p.id,
     kind: p.kind,
-    says: p.kind === 'stays' ? fill(w.stays, { reason: p.payload.reason }) : p.says,
+    says:
+      p.kind === 'stays' ? fill(w.stays, { reason: p.payload.reason }) : does ? `${p.says} ${does}` : p.says,
+    does,
     chip,
     state: p.state,
     note,
@@ -682,12 +696,19 @@ export function homeMoveStillView(
   proposals: readonly Proposal[] | null,
   role: 'owner' | 'admin',
   owner: string | null,
-  o: HomeViewOptions = {},
+  o: HomeMoveEffectOptions = {},
 ): HomeMoveStillView {
   const all = words(o);
   const w = all.still;
   const stay = m.takeOver?.rooms.stay ?? [];
   const shown = homeMoveAiShown(m, proposals ?? []);
+  // What a routine switches off in Home Assistant at Take over is named as Home Assistant has it, where it is listed.
+  const haNames = new Map(stay.map((s) => [s.entity, s.name]));
+  const known = o.names ?? NO_MOVE_EFFECT_NAMES;
+  const said: HomeMoveEffectOptions = {
+    ...o,
+    names: { ...known, automation: (e) => known.automation?.(e) ?? haNames.get(e) ?? null },
+  };
   const notes = new Map<string, Proposal>();
   for (const p of proposals ?? []) {
     // What stays names its automation by its name or its entity.
@@ -702,7 +723,7 @@ export function homeMoveStillView(
       name: s.name,
       kind,
       where: kind === 'scene' ? w.scene : w.automation,
-      suggestions: (shown.rules.get(s.entity) ?? []).map((p) => homeMoveSuggestion(p, role, owner, o)),
+      suggestions: (shown.rules.get(s.entity) ?? []).map((p) => homeMoveSuggestion(p, role, owner, said)),
       stays: note && note.kind === 'stays' ? fill(all.ai.stays, { reason: note.payload.reason }) : null,
     };
   });

@@ -12,13 +12,17 @@ export type HomeBoxPage = 'home' | 'settings' | 'people';
 
 /**
  * A Home box's dashboards (Home API 2.14): Manage dashboards, one dashboard on a page of it (`page`; its first without
- * one) and its editor. `back` is the “‹ …” label. Bring in's old `dashboards/bring-in` opens as a dashboard's, which
- * sends it to Manage dashboards.
+ * one) and its editor. Its channels and local devices (Home API 2.25), on
+ * local devices with `push`; its climate, water and charging (Home API 2.33), on one family with `kind`. `back` is the
+ * “‹ …” label.
  */
 export type DashParams = {
   HomeBoxDashboards: { box: string; back?: string };
   HomeBoxDashboard: { box: string; dashboard: string; page?: string; back?: string };
   HomeBoxDashboardEdit: { box: string; dashboard: string; page?: string };
+  HomeBoxChannels: { box: string; push?: boolean; back?: string };
+  /** Climate, water and charging (Home API 2.33): rehearsal only, on simulated equipment. */
+  HomeBoxWorkflows: { box: string; kind?: 'climate' | 'water' | 'charging'; back?: string };
 };
 
 /** Where those open from a link. */
@@ -26,6 +30,11 @@ export const DASH_LINKS = {
   HomeBoxDashboards: 'homebox/:box/dashboards',
   HomeBoxDashboard: 'homebox/:box/dashboards/:dashboard',
   HomeBoxDashboardEdit: 'homebox/:box/dashboards/:dashboard/edit',
+  HomeBoxChannels: {
+    path: 'homebox/:box/channels',
+    parse: { push: (v: string) => v === 'true' || v === '1' },
+  },
+  HomeBoxWorkflows: 'homebox/:box/workflows',
 } as const;
 
 export type HomeLink =

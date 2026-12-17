@@ -10,13 +10,14 @@ import type { RuleBody, RulesWorkshopInput, RulesWorkshopOutput, TemplateParam }
 import { useEffect, useRef, useState } from 'react';
 import { HomeBoxV2Error } from '../homeBox/v2/whombat';
 import { type HomeAppApi, homeAppError } from './api';
-import { homeAppQueryKey } from './react';
+import { homeAppQueryKey } from './reactBase';
 import { fillWords } from './words';
 import {
   type HomeStepsBody,
   type HomeWorkshopAnswer,
   type HomeWorkshopContext,
   type HomeWorkshopDraft,
+  type HomeWorkshopHoldDraft,
   type HomeWorkshopMakeProblem,
   type HomeWorkshopTemplate,
   homeWorkshopAnswerBlank,
@@ -26,9 +27,15 @@ import {
   homeWorkshopDeliveriesView,
   homeWorkshopDraftsOf,
   homeWorkshopDryRunView,
+  homeWorkshopHoldDraftOf,
+  homeWorkshopHoldFits,
+  homeWorkshopHoldOf,
+  homeWorkshopHoldOffered,
+  homeWorkshopHoldView,
   homeWorkshopInstanceView,
   homeWorkshopMessageMax,
   homeWorkshopNewDraft,
+  homeWorkshopNewHold,
   homeWorkshopParams,
   homeWorkshopProblemText,
   homeWorkshopRefusedText,
@@ -36,6 +43,7 @@ import {
   homeWorkshopSlots,
   homeWorkshopSources,
   homeWorkshopTargets,
+  homeWorkshopTemplateBody,
   homeWorkshopTemplateProblems,
   homeWorkshopUndoLine,
 } from './workshop';
@@ -229,6 +237,13 @@ interface MakerState {
   base: { template: string; revision: number } | null;
   receipt: Receipt | null;
   made: number;
+  /** What the template leaves out of the rule it is made from (2.30: starts on answers to its alerts). */
+  note: string | null;
+  /**
+   * From 2.32, the manual override the template offers, as the person makes or changes it; null for none. A template
+   * that has one keeps it exactly unless the person changes or removes it.
+   */
+  hold: HomeWorkshopHoldDraft | null;
 }
 
 const closedMaker: MakerState = {
@@ -242,6 +257,8 @@ const closedMaker: MakerState = {
   base: null,
   receipt: null,
   made: 0,
+  note: null,
+  hold: null,
 };
 
 /**
@@ -281,11 +298,14 @@ export function useHomeTemplateMaker(
     if (!flow.begin()) return unavailable(w.common.disconnected);
     if (source.kind === 'rule') {
       if (source.body.kind !== 'steps') return unavailable(w.make.none);
+      const kept = homeWorkshopTemplateBody(source.body);
+      if (!kept) return unavailable(w.make.onlyAnswers);
       const about = source.says.trim();
       return put({
         ...closedMaker,
         phase: 'edit',
-        body: source.body,
+        body: kept.body,
+        note: kept.leftOut ? w.make.answersLeftOut : null,
         name: source.name.slice(0, 80),
         about: about.length <= 280 ? about : '',
       });
@@ -309,6 +329,7 @@ export function useHomeTemplateMaker(
         drafts: homeWorkshopDraftsOf(t, context),
         base: { template: t.template, revision: t.revision },
         made: t.params.length,
+        hold: t.hold ? homeWorkshopHoldDraftOf(t.hold) : null,
       });
     } catch (e) {
       if (flow.current(id) !== false) unavailable(thrownText(e, context));
@@ -360,7 +381,10 @@ export function useHomeTemplateMaker(
 
   const checked = s.body ? homeWorkshopParams(s.body, s.drafts) : null;
   const topProblems = homeWorkshopTemplateProblems(s.name, s.about);
-  const canSave = s.phase === 'edit' && !s.busy && !!checked?.ok && topProblems.length === 0;
+  // An override is sent exactly as shown, or the save waits until it fits: it is never left out.
+  const hold = s.hold ? homeWorkshopHoldOf(s.hold) : null;
+  const holdOk = !s.hold || hold !== null;
+  const canSave = s.phase === 'edit' && !s.busy && !!checked?.ok && topProblems.length === 0 && holdOk;
 
   async function save() {
     const now = live.current;
@@ -376,6 +400,7 @@ export function useHomeTemplateMaker(
         about: now.about.trim(),
         body: now.body,
         params: checked.params,
+        ...(hold ? { hold } : {}),
       });
       const ok = flow.current(id);
       if (ok === null) return unavailable(w.common.uncertain);
@@ -425,6 +450,7 @@ export function useHomeTemplateMaker(
     title: s.base ? w.make.editTitle : w.make.title,
     name: s.name,
     about: s.about,
+    note: s.note,
     slots: slots.map((slot) => {
       const bound = s.drafts.find((d) => d.slots.includes(slot.key));
       return {
@@ -460,6 +486,17 @@ export function useHomeTemplateMaker(
       };
     }),
     problems: [...new Set(general)].map(problemText),
+    /** From 2.32: the override it offers, whether one may be added here, and why it doesn't fit yet. */
+    hold: s.hold,
+    holdOffered: s.hold !== null || homeWorkshopHoldOffered(context),
+    holdProblem: holdOk ? null : w.hold.bounds,
+    setHold(next: HomeWorkshopHoldDraft | null) {
+      edit({ hold: next });
+    },
+    offerHold(on: boolean) {
+      if (on && !homeWorkshopHoldOffered(context) && !live.current.hold) return;
+      edit({ hold: on ? (live.current.hold ?? homeWorkshopNewHold(context)) : null });
+    },
     canSave,
     saved: s.receipt?.saved.what === 'template' ? s.receipt.saved.template : null,
     undoLine: s.receipt ? homeWorkshopUndoLine(s.receipt.undoUntil, context) : null,
@@ -489,6 +526,11 @@ interface UseState {
   name: string;
   answers: Record<string, HomeWorkshopAnswer | null>;
   instance: Instance | null;
+  /**
+   * From 2.32, the length of the template's manual override the person chose, in seconds (null while the field is
+   * empty or not whole seconds); null itself for the template's own.
+   */
+  hold: { seconds: number | null } | null;
   ticket: string | null;
   /** When the review lapses, on this device's clock. */
   expires: number;
@@ -503,6 +545,7 @@ const closedUse: UseState = {
   name: '',
   answers: {},
   instance: null,
+  hold: null,
   ticket: null,
   expires: 0,
   receipt: null,
@@ -596,10 +639,14 @@ export function useHomeTemplateUse(app: HomeAppApi, template: string, context: H
 
   const checked = s.template ? homeWorkshopArgs(s.template, s.answers) : null;
   const nameOk = s.name.trim().length > 0 && s.name.trim().length <= 80;
+  const templateHold = s.template?.hold;
+  const holdOk =
+    !templateHold || homeWorkshopHoldFits(templateHold, s.hold ? s.hold.seconds : templateHold.seconds);
   const canReview =
     s.phase === 'fill' &&
     !s.busy &&
     nameOk &&
+    holdOk &&
     !!checked &&
     checked.missing.length === 0 &&
     checked.problems.length === 0;
@@ -617,6 +664,8 @@ export function useHomeTemplateUse(app: HomeAppApi, template: string, context: H
         revision: t.revision,
         name: cur.name.trim(),
         args: checked.args,
+        // The person's own length of the template's manual override; left out, the template's own applies.
+        ...(t.hold && cur.hold?.seconds != null ? { hold: cur.hold.seconds } : {}),
       });
       const ok = flow.current(id);
       if (ok !== true) {
@@ -712,7 +761,7 @@ export function useHomeTemplateUse(app: HomeAppApi, template: string, context: H
   const t = s.template;
   const params: TemplateParam[] = t?.params ?? [];
   const choices = context.choices ?? null;
-  const instance = s.instance ? homeWorkshopInstanceView(s.instance, params, context) : null;
+  const instance = s.instance ? homeWorkshopInstanceView(s.instance, params, context, t?.hold?.name) : null;
   return {
     words: w,
     phase: s.phase,
@@ -753,6 +802,13 @@ export function useHomeTemplateUse(app: HomeAppApi, template: string, context: H
     },
     setName: (name: string) => fill({ name }),
     setAnswer,
+    /** From 2.32: the template's manual override, its length the person chose (seconds; null while typed). */
+    hold: t?.hold ? homeWorkshopHoldView(t.hold, s.hold ? s.hold.seconds : undefined, context) : null,
+    setHold(seconds: number | null) {
+      if (!live.current.template?.hold) return;
+      // A length being typed stays as it is; the review waits until it fits.
+      fill({ hold: { seconds } });
+    },
     review,
     back,
     save,

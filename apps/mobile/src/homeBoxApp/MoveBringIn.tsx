@@ -2,7 +2,8 @@
  * Step 2 of Migrate from Home Assistant on the phone: Bring in, on one page. Home reads Home Assistant by itself as the
  * page opens (with its configuration folder where a Whombat reads it) and shows what comes in and what stays; Bring in
  * reads again first when the read got too old. Brought in shows the rooms by floor with Home's guesses in place: each
- * counts as right, with Change beside it. Until Take over, Home only reads.
+ * counts as right, with Change beside it. Until Take over, Home only reads. Under the routines, what the read counted of
+ * calls without an exact Home operation (a Home box that says so).
  */
 import { homeWhereFrom } from '@whombat/client/home-box';
 import { useHomeDevices, useHomeOverview } from '@whombat/client/home-box/react';
@@ -28,6 +29,7 @@ import {
 import { Fragment, useMemo, useState } from 'react';
 import { View } from 'react-native';
 import { useAppNavigation } from '../navigation/hooks';
+import { HomeImportOperationsNote } from '../screens/homeBox/operationReview';
 import { HomeCard } from '../screens/homeBox/parts';
 import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
@@ -115,6 +117,7 @@ export function BringInScreen({ ctx }: { ctx: MoveCtx }) {
           <RowsCard icon="cable" card={view.devices} testID="home-move-devices" />
           {view.look ? <RowsCard icon="help" tone="warn" card={view.look} testID="home-move-look" /> : null}
           {view.routines ? <RowsCard icon="zap" card={view.routines} testID="home-move-routines" /> : null}
+          <HomeImportOperationsNote answer={p} locale={o.locale ?? null} />
           <RowsCard icon="dash" card={view.leftOut} testID="home-move-left-out" />
         </>
       ) : null}

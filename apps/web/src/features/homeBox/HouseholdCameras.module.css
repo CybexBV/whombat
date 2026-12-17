@@ -1,0 +1,111 @@
+/*
+ * Cameras on Home and camera access in Settings (Home API 2.31), drawn as the household cards around them
+ * (Household.module.css, docs/design-handoff/home-everywhere/home.css): the snapshot's frame inside the reference's
+ * sheet, the owner's people as groups of rows, and the grant form's choices as the sheet's choice rows. Tokens only.
+ */
+
+.frame {
+  margin: 0 0 12px;
+}
+
+/* The picture fits the sheet's width at its own shape; it never leaves the page as a file or a drag. */
+.picture {
+  display: block;
+  width: 100%;
+  height: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--sf2);
+  user-select: none;
+  -webkit-user-drag: none;
+  -webkit-touch-callout: none;
+}
+
+.status {
+  margin: 0 0 12px;
+  color: var(--mut);
+  font-size: 0.903rem;
+}
+
+.private {
+  margin-top: 4px;
+  color: var(--mut);
+  font-size: 0.903rem;
+}
+
+/* A person and their cameras: the person's row, then theirs, one group under the other. */
+.person + .person {
+  border-top: 1px solid var(--line);
+}
+
+.grant {
+  padding-left: 53px;
+}
+
+/* The grant form: a legend over choice rows, each a whole 44px target with its own control. */
+.fields {
+  display: grid;
+  gap: 6px;
+  margin: 0 0 14px;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+
+.legend {
+  padding: 0;
+  margin-bottom: 4px;
+  font-weight: 700;
+}
+
+.option {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  min-height: 44px;
+  padding: 10px 0;
+  cursor: pointer;
+}
+
+.option + .option {
+  border-top: 1px solid var(--line);
+}
+
+/* Sized by the text, so larger text keeps each control as big as its words and beside their first line. */
+.option input {
+  flex: none;
+  width: 1.2em;
+  height: 1.2em;
+  margin: 0.125em 0 0;
+  accent-color: var(--brand);
+}
+
+.option input:focus-visible {
+  outline: 3px solid var(--brand);
+  outline-offset: 3px;
+}
+
+.qualities {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 18px;
+  margin: 0 0 12px;
+  padding: 0;
+  border: 0;
+}
+
+.qualities .option + .option {
+  border-top: 0;
+}
+
+.problem {
+  margin: 4px 0 10px;
+  color: var(--warn-text);
+  font-size: 0.903rem;
+}
+
+@container household (max-width: 520px) {
+  .grant {
+    padding-left: 0;
+  }
+}

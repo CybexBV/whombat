@@ -7,6 +7,7 @@
  * rooms, Home says that nothing needs the person and Around the house lists the rooms as before. Turn all off asks
  * first and goes through Home's own lights-off call; while the session is away or control is paused nothing here
  * changes anything at home.
+ * Cameras, alarm rehearsal, players and workflow controls have their own cards.
  */
 import {
   dashHomeGroups,
@@ -22,6 +23,10 @@ import { Text } from '../../theme/Text';
 import { useTheme } from '../../theme/theme';
 import { CircleAlert, CircleCheck } from '../../ui/icons';
 import { LightsHero, type RoomActions, RoomGroups, useWholeHomeOff } from './dashboards/luminous';
+import { HomeAlarmHere } from './HomeAlarm';
+import { HomeWorkflowsCardHere } from './HomeWorkflows';
+import { HouseholdCamerasHere } from './HouseholdCameras';
+import { HouseholdMediaHere } from './HouseholdMedia';
 import { type HouseholdBase, useHousehold } from './householdHere';
 import {
   HouseholdActions,
@@ -108,6 +113,10 @@ export function HouseholdHomeTab({
               <HouseholdMore label={w.nav.rooms} onPress={() => go({ kind: 'place', place: 'rooms' })} />
             </HouseholdCard>
           ) : null}
+          <HouseholdCamerasHere o={base.o} />
+          <HomeAlarmHere o={base.o} onSetup={() => base.go({ kind: 'place', place: 'settings' })} />
+          <HouseholdMediaHere o={base.o} rooms={input?.rooms} />
+          <HomeWorkflowsCardHere o={base.o} />
           <HouseholdCard title={w.home.upNext}>
             {shown.upNext.length ? (
               <HouseholdRows rows={shown.upNext} onOpen={go} />
@@ -124,7 +133,15 @@ export function HouseholdHomeTab({
             )}
           </HouseholdCard>
         </>
-      ) : null}
+      ) : (
+        // Keep the independent cards available even before rooms or plans exist.
+        <>
+          <HomeAlarmHere o={base.o} onSetup={() => base.go({ kind: 'place', place: 'settings' })} />
+          <HouseholdCamerasHere o={base.o} />
+          <HouseholdMediaHere o={base.o} rooms={input?.rooms} />
+          <HomeWorkflowsCardHere o={base.o} />
+        </>
+      )}
     </View>
   );
 }

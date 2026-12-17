@@ -483,7 +483,7 @@ export function ManagedApp() {
           async () => pushAddress.get() ?? (await expoNativePush.token().catch(() => null)),
         ).then((box) => {
           if (!box) return toWhombat();
-          holdHomePhoneTap({ box, kind: tap.kind });
+          holdHomePhoneTap({ box, kind: tap.kind, ref: tap.ref });
           if (!homePagesOver.open({ screen: 'box', box })) setHomes({ screen: 'box', box });
         }, toWhombat);
       }

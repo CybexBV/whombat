@@ -1,7 +1,8 @@
 /**
  * Home's Energy tab (docs/decisions/home.md): the flows, the battery, the Victron GX, the car charger and the Shellys.
  * A Home box from 2.8 shows its Day, Week, Month and Year of any meter instead of today's flows
- * (`HomeEnergyPeriod.tsx`), or the calm page of a home without one.
+ * (`HomeEnergyPeriod.tsx`), or the calm page of a home without one. From 2.37 the owner at home reviews the
+ * equipment whose writes wait for a pin here (`HomeEquipmentReview.tsx`).
  */
 
 import {
@@ -22,6 +23,7 @@ import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { useHomeApi } from '../homeBoxApp/context';
 import { EnergyEmpty, EnergyPeriodPart, useHomeEnergyHere } from './HomeEnergyPeriod';
+import { EquipmentReviewCard } from './HomeEquipmentReview';
 import { useHomeSectionNoteRules } from './HomeRules';
 import styles from './HomeSection.module.css';
 import { useHomeControls, ValueControlRow } from './homeControls';
@@ -66,7 +68,12 @@ export function EnergyTab({ o, w }: { o: HomeViewOptions; w: Words }) {
   if (q.isError) return <Problem w={w} text={problemText(q.error, w, o)} onRetry={() => void q.refetch()} />;
   if (!e) return null;
   if (periods && firstPeriod.data && homeEnergyEmpty(firstPeriod.data))
-    return <EnergyEmpty here={periods.here} o={o} />;
+    return (
+      <>
+        <EnergyEmpty here={periods.here} o={o} />
+        <EquipmentReviewCard o={o} />
+      </>
+    );
   const view = homeEnergyView(
     e,
     { victron: victron.data?.device.roomName ?? null, charger: charger.data?.device.roomName ?? null },
@@ -274,6 +281,7 @@ export function EnergyTab({ o, w }: { o: HomeViewOptions; w: Words }) {
           ) : null}
         </div>
       </div>
+      <EquipmentReviewCard o={o} />
       <ShadowLine text={view.readGently} icon={Info} />
       {switchNote ? <ShadowLine text={switchNote} icon={Info} /> : null}
     </>

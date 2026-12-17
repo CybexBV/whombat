@@ -2,7 +2,9 @@
  * Making a template and using one, inline (Home API 2.21, `rules.workshop`). Making: the person picks, part by part,
  * which fields people choose (nothing is picked for them), names each choice and its bounds, and saves only when the
  * choices fit. Using: the person answers each typed choice, the Home box checks the automation with a dry run, and it
- * is saved switched off while the review holds, with Undo after. The hooks hold the flows; this file draws them.
+ * is saved switched off while the review holds, with Undo after. From 2.32 a template may offer a manual override: how
+ * long the automation leaves alone what someone changed by hand, which its maker bounds and each use may choose within.
+ * The hooks hold the flows; this file draws them.
  */
 
 import { Link } from '@tanstack/react-router';
@@ -17,6 +19,8 @@ import {
   type HomeAppApi,
   type HomeWorkshopAnswer,
   type HomeWorkshopContext,
+  type HomeWorkshopHoldDraft,
+  homeWorkshopHoldSeconds,
   homeWorkshopReading,
 } from '@whombat/client/home-box-app';
 import {
@@ -25,7 +29,7 @@ import {
   useHomeTemplateUse,
 } from '@whombat/client/home-box-app/react';
 import { ArrowRight, LayoutTemplate, Undo2 } from 'lucide-react';
-import { useEffect, useId } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { useLocaleWords } from '../../i18n/words';
@@ -128,6 +132,11 @@ function MakerForm({ m, locale, onCancel }: { m: Maker; locale: string | null; o
   return (
     <div className={s.body}>
       <p className={s.intro}>{w.make.intro}</p>
+      {m.note ? (
+        <p className={s.intro} data-home-workshop-maker-note="">
+          {m.note}
+        </p>
+      ) : null}
       <div className={s.fields}>
         <label className={s.field}>
           <span className={s.label}>{w.make.name}</span>
@@ -198,6 +207,7 @@ function MakerForm({ m, locale, onCancel }: { m: Maker; locale: string | null; o
           </div>
         </section>
       ) : null}
+      {m.holdOffered ? <HoldMaker m={m} /> : null}
       {m.problems.length ? (
         <ul className={s.problems} data-home-workshop-maker-problems="">
           {m.problems.map((p) => (
@@ -348,6 +358,137 @@ function DraftCard({ m, d, locale }: { m: Maker; d: Maker['drafts'][number]; loc
         </p>
       ) : null}
     </fieldset>
+  );
+}
+
+/**
+ * The template's manual override (2.32): offered with a tick box; its name, its usual, shortest and longest length in
+ * one unit, and whether it leaves alone only the device someone changed or everything the automation sets. A template
+ * that has one shows it as it is, and Save waits until it fits.
+ */
+function HoldMaker({ m }: { m: Maker }) {
+  const id = useId();
+  const w = m.words.hold;
+  const hold = m.hold;
+  const set = (patch: Partial<HomeWorkshopHoldDraft>) => hold && m.setHold({ ...hold, ...patch });
+  // Lengths are in minutes, or in seconds where the template's own aren't whole minutes.
+  const unit = hold ? w[hold.unit] : '';
+  return (
+    <section aria-labelledby={`${id}-hold`} data-home-workshop-hold="">
+      <h4 id={`${id}-hold`} className={s.sub}>
+        {w.namePlaceholder}
+      </h4>
+      <label className={s.check}>
+        <input
+          type="checkbox"
+          checked={!!hold}
+          disabled={m.busy}
+          aria-describedby={`${id}-hold-note`}
+          onChange={(e) => m.offerHold(e.target.checked)}
+          data-home-workshop-hold-offer=""
+        />
+        {w.offer}
+      </label>
+      <p id={`${id}-hold-note`} className={s.hint}>
+        {w.offerNote}
+      </p>
+      {hold ? (
+        <fieldset
+          className={s.draft}
+          aria-describedby={m.holdProblem ? `${id}-hold-problem` : undefined}
+          data-home-workshop-hold-draft=""
+        >
+          <legend className={s.legend}>
+            <span>{hold.name.trim() || w.namePlaceholder}</span>
+          </legend>
+          <div className={s.fields}>
+            <label className={s.field}>
+              <span className={s.label}>{w.name}</span>
+              <input
+                className={s.input}
+                value={hold.name}
+                maxLength={80}
+                autoComplete="off"
+                disabled={m.busy}
+                aria-invalid={hold.name.trim() ? undefined : true}
+                onChange={(e) => set({ name: e.target.value })}
+                data-home-workshop-hold-name=""
+              />
+            </label>
+            <HoldNumber
+              label={`${w.usual} (${unit})`}
+              value={hold.seconds}
+              onChange={(seconds) => set({ seconds })}
+              m={m}
+              data="usual"
+            />
+            <HoldNumber
+              label={`${w.shortest} (${unit})`}
+              value={hold.min}
+              onChange={(min) => set({ min })}
+              m={m}
+              data="min"
+            />
+            <HoldNumber
+              label={`${w.longest} (${unit})`}
+              value={hold.max}
+              onChange={(max) => set({ max })}
+              m={m}
+              data="max"
+            />
+            <label className={s.field}>
+              <span className={s.label}>{w.scope}</span>
+              <select
+                className={s.select}
+                value={hold.scope}
+                disabled={m.busy}
+                onChange={(e) => set({ scope: e.target.value as HomeWorkshopHoldDraft['scope'] })}
+                data-home-workshop-hold-scope=""
+              >
+                <option value="device">{w.scopes.device}</option>
+                <option value="rule">{w.scopes.rule}</option>
+              </select>
+            </label>
+          </div>
+          {m.holdProblem ? (
+            <p id={`${id}-hold-problem`} className={s.problem} role="alert">
+              {m.holdProblem}
+            </p>
+          ) : null}
+        </fieldset>
+      ) : null}
+    </section>
+  );
+}
+
+function HoldNumber({
+  label,
+  value,
+  onChange,
+  m,
+  data,
+}: {
+  label: string;
+  value: number | null;
+  onChange: (v: number | null) => void;
+  m: Maker;
+  data: string;
+}) {
+  return (
+    <label className={s.field}>
+      <span className={s.label}>{label}</span>
+      <input
+        className={s.input}
+        type="number"
+        inputMode="decimal"
+        min={0}
+        value={value ?? ''}
+        disabled={m.busy}
+        aria-invalid={value === null || undefined}
+        onChange={(e) => onChange(e.target.value.trim() === '' ? null : Number(e.target.value))}
+        data-home-workshop-hold-length={data}
+      />
+    </label>
   );
 }
 
@@ -503,6 +644,7 @@ function UseForm({
       {u.params.map((p) => (
         <AnswerField key={p.param.param} u={u} p={p} choices={choices} locale={locale} />
       ))}
+      {u.hold ? <HoldAnswer u={u} hold={u.hold} /> : null}
       {u.problems.length || u.missing ? (
         <ul className={s.problems} data-home-workshop-use-problems="">
           {u.missing ? <li>{u.missing}</li> : null}
@@ -587,6 +729,60 @@ function AnswerField({
           ew={ew}
         />
       )}
+    </fieldset>
+  );
+}
+
+/** The template's manual override (2.32): its length in its unit, within its bounds, and what it leaves alone. */
+function HoldAnswer({ u, hold }: { u: Use; hold: NonNullable<Use['hold']> }) {
+  const id = useId();
+  const w = u.words.hold;
+  // What is typed stays while it doesn't fit yet (“1.555”), and the review waits.
+  const [typed, setTyped] = useState(hold.value === null ? '' : String(hold.value));
+  return (
+    <fieldset
+      className={s.answer}
+      aria-describedby={`${id}-hint ${id}-note${hold.problem ? ` ${id}-problem` : ''}`}
+      data-home-workshop-use-hold=""
+    >
+      <legend className={s.legend}>
+        <span>{hold.name}</span>
+      </legend>
+      <p id={`${id}-hint`} className={s.hint}>
+        {hold.range}
+      </p>
+      <span className={s.optionRow}>
+        <input
+          className={cx(s.input, s.short)}
+          type="number"
+          inputMode="decimal"
+          aria-label={`${w.length} (${hold.unitText})`}
+          min={hold.min}
+          max={hold.max}
+          value={typed}
+          disabled={u.busy}
+          aria-invalid={hold.problem ? true : undefined}
+          onChange={(e) => {
+            setTyped(e.target.value);
+            u.setHold(
+              homeWorkshopHoldSeconds(
+                e.target.value.trim() === '' ? null : Number(e.target.value),
+                hold.unit,
+              ),
+            );
+          }}
+          data-home-workshop-use-hold-length=""
+        />
+        <span className={s.unit}>{hold.unitText}</span>
+      </span>
+      <p id={`${id}-note`} className={s.hint}>
+        {hold.note}
+      </p>
+      {hold.problem ? (
+        <p id={`${id}-problem`} className={s.problem} role="alert">
+          {hold.problem}
+        </p>
+      ) : null}
     </fieldset>
   );
 }
@@ -884,6 +1080,11 @@ function UseReview({ u, onCancel }: { u: Use; onCancel: () => void }) {
             {r.says}
           </p>
           {r.rooms ? <p className={s.quietLine}>{r.rooms}</p> : null}
+          {r.hold ? (
+            <p className={s.quietLine} data-home-workshop-use-hold-reviewed="">
+              {r.hold}
+            </p>
+          ) : null}
         </section>
       ) : null}
       {r?.dryRun ? <DryRunBody view={r.dryRun} words={w} /> : null}

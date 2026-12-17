@@ -1,7 +1,7 @@
 /*
- * Helpers and events from outside on the Automations tab: two cards in the Home section's style
- * (HomeSection.module.css, HomeRules.module.css), the rule editor's fields (HomeRuleEditor.module.css), and the line
- * with the last outcome and its Undo above them. Tokens only.
+ * Helpers, what Bring in did with each imported helper and events from outside on the Automations tab: cards in the
+ * Home section's style (HomeSection.module.css, HomeRules.module.css), the rule editor's fields
+ * (HomeRuleEditor.module.css), and the line with the last outcome and its Undo above them. Tokens only.
  */
 
 .workshop {
@@ -24,7 +24,7 @@
   border-radius: var(--radius-card);
   background: var(--sf);
   color: var(--ink2);
-  font-size: 14px;
+  font-size: 0.875rem;
   line-height: 1.45;
 }
 
@@ -50,7 +50,7 @@
 .barText small {
   display: block;
   color: var(--mut);
-  font-size: 12.5px;
+  font-size: 0.78125rem;
 }
 
 .close {
@@ -83,7 +83,7 @@
   gap: 8px;
   margin: 0;
   color: var(--ink2);
-  font-size: 14px;
+  font-size: 0.875rem;
   line-height: 1.5;
 }
 
@@ -103,6 +103,8 @@
 
 .row {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
   gap: 8px;
   padding: 12px 20px 14px;
   border-top: 1px solid var(--line);
@@ -122,7 +124,7 @@
 }
 
 .used {
-  font-size: 12.5px;
+  font-size: 0.78125rem;
 }
 
 .now {
@@ -134,7 +136,7 @@
 
 /* A short reading stays on one line; a line of text wraps in its own column instead of squeezing the name. */
 .reading {
-  font: 500 14px var(--font-mono);
+  font: 500 0.875rem var(--font-mono);
   font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
 }
@@ -154,7 +156,9 @@
 /* Edit and Remove stay together at the right; what is set by hand wraps in the room left of them. */
 .rowEdit {
   display: inline-flex;
-  flex: none;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  max-width: 100%;
   align-items: center;
   gap: 6px 8px;
   margin-left: auto;
@@ -170,12 +174,12 @@
 }
 
 .handInput {
-  height: 32px;
+  min-height: 32px;
   width: 128px;
 }
 
 .handText {
-  height: 32px;
+  min-height: 32px;
   width: 220px;
 }
 
@@ -209,7 +213,7 @@
 .confirm p {
   margin: 0;
   color: var(--ink);
-  font-size: 14px;
+  font-size: 0.875rem;
   line-height: 1.5;
 }
 
@@ -244,7 +248,7 @@
 
 .formTitle {
   margin: 0;
-  font-size: 15px;
+  font-size: 0.9375rem;
   font-weight: 600;
 }
 
@@ -261,7 +265,7 @@
 .formKind {
   margin: 0;
   color: var(--ink2);
-  font-size: 13.5px;
+  font-size: 0.84375rem;
   line-height: 1.5;
 }
 
@@ -309,7 +313,7 @@
 
 .kind small {
   color: var(--mut);
-  font-size: 12.5px;
+  font-size: 0.78125rem;
   line-height: 1.4;
 }
 
@@ -324,7 +328,7 @@
 }
 
 .kindName {
-  font-size: 14px;
+  font-size: 0.875rem;
   font-weight: 600;
 }
 
@@ -365,7 +369,7 @@
   align-items: center;
   gap: 8px;
   color: var(--ink2);
-  font-size: 13px;
+  font-size: 0.8125rem;
   font-weight: 600;
 }
 
@@ -386,7 +390,7 @@
   gap: 7px;
   margin-left: auto;
   color: var(--ink2);
-  font-size: 13px;
+  font-size: 0.8125rem;
   white-space: nowrap;
 }
 
@@ -403,7 +407,7 @@
   padding: 0;
   list-style: none;
   color: var(--ink);
-  font-size: 14px;
+  font-size: 0.875rem;
   line-height: 1.45;
 }
 
@@ -413,8 +417,8 @@
   border: 1px solid var(--line2);
   border-radius: var(--radius-pill);
   color: var(--mut);
-  font-size: 12px;
-  line-height: 20px;
+  font-size: 0.75rem;
+  line-height: 1.25rem;
 }
 
 .tagOn {
@@ -429,6 +433,73 @@
   overflow: hidden;
   clip: rect(0 0 0 0);
   white-space: nowrap;
+}
+
+/* 2.29: a helper Bring in made says so beside its name. */
+.nameLine {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  min-width: 0;
+}
+
+/* A counter's down and up sit together, square, like the steppers of the rule editor. */
+.stepper {
+  display: inline-flex;
+  gap: 4px;
+}
+
+.stepBtn {
+  justify-content: center;
+  width: 32px;
+  padding: 0;
+}
+
+/* While the session is away: one line above the cards, as the tab's other notes. */
+.offline {
+  margin: 0;
+}
+
+/* What the last Bring in did: the counts under the head, then one row per helper. */
+.summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  padding: 0 20px 14px;
+}
+
+.summaryAt {
+  color: var(--mut);
+  font-size: 0.78125rem;
+}
+
+.outcomeChip {
+  flex: none;
+  margin-left: auto;
+}
+
+.chipBad {
+  color: var(--bad);
+}
+
+.stBad {
+  background: var(--bad);
+}
+
+.why {
+  margin: 0;
+  color: var(--ink2);
+  font-size: 0.875rem;
+  line-height: 1.5;
+}
+
+.more {
+  display: flex;
+  justify-content: center;
+  padding: 10px 20px 14px;
+  border-top: 1px solid var(--line);
 }
 
 @media (max-width: 640px) {
@@ -454,5 +525,39 @@
 
   .handText {
     width: 100%;
+  }
+
+  .summary {
+    padding: 0 16px 14px;
+  }
+
+  /* What Bring in did goes under the name, in line with it, rather than squeezing it. */
+  .importedMain {
+    flex-wrap: wrap;
+    row-gap: 6px;
+  }
+
+  .importedMain > .importedText {
+    flex: 1 1 calc(100% - 46px);
+  }
+
+  .importedMain > .outcomeChip {
+    min-width: 0;
+    max-width: calc(100% - 46px);
+    margin-left: 46px;
+    white-space: normal;
+    height: auto;
+    min-height: 24px;
+  }
+
+  /* A phone's targets: the counter's down and up square at 44px, a checkbox's whole line. */
+  .stepBtn {
+    width: 44px;
+  }
+
+  .handInput,
+  .handText,
+  .check {
+    min-height: 44px;
   }
 }

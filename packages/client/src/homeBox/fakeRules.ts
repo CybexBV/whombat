@@ -16,39 +16,73 @@ import {
 } from '@whombat/home-api';
 import {
   answerForMinor,
+  deviceOfValue,
+  errorForMinor,
+  flowRuleEditError,
+  flowRulesCallError,
   type HaCounterpart,
   HOME_API,
+  HOME_OPERATION_REVIEWS_MINOR,
   type HomeCallInput,
   type HomeCallName,
   type HomeCallOutput,
   type HomeError,
   type HomeLiveMessage,
+  type ImportOperationCounts,
+  type ReviewedHold,
   type RuleBody,
   type RuleDetail,
   type RuleDo,
+  RuleDraft,
   type RuleIf,
   type RuleRow,
   type RuleRun,
+  type RuleSwitchReviewedInput,
+  RulesFlowsInput,
+  RulesFlowsOutput,
+  RulesLightingInput,
+  RulesLightingOutput,
+  type RulesOperationsInput,
+  RulesOperationsOutput,
   type RuleWhen,
-  type RunSummary,
+  RunSummary,
+  readCall,
+  roleMay,
+  ruleEditableForMinor,
+  ruleEditRefusal,
   type SceneRow,
   type ValueTest,
 } from '@whombat/home-api/v2';
-
+import { ringRule } from '../homeBoxApp/fakeCameraEvents';
+import { WINDOW_ALERT, windowRule } from '../homeBoxApp/fakeIncidents';
+import { createDemoFlows } from './fakeFlows';
+import type { FakeHomeState } from './fakeHome';
+import { createDemoLighting, exampleDevices, exampleLight, exampleSource, landingRule } from './fakeLighting';
+import { automationGroup, createDemoOperations } from './fakeOperations';
 import { fakeRoomCopy } from './fakeRoomCopy';
+import { fakeRoomReuse } from './fakeRoomReuse';
+import { id16, sceneSeeds, seeds } from './fakeRuleSeeds';
 
 type RuleDraftInput = HomeCallInput<'rules.draft'>;
 type SceneDraftInput = HomeCallInput<'scenes.draft'>;
 
 export type FakeRulesAnswer = { ok: true; output: unknown } | { ok: false; error: HomeError };
 
+type DemoCaller = {
+  role: 'owner' | 'admin' | 'member';
+  name: string;
+  person?: string;
+  screen?: boolean;
+  minor?: number;
+};
 export interface FakeHomeRules {
+  hasScene(id: string): boolean;
   /** Answers a rules or scenes call (Home API 2.1); undefined for any other call. */
-  answer(
-    call: string,
-    input: Record<string, unknown>,
-    who: { role: 'owner' | 'admin' | 'member'; name: string; screen?: boolean },
-  ): Promise<FakeRulesAnswer> | undefined;
+  answer(call: string, input: Record<string, unknown>, who: DemoCaller): Promise<FakeRulesAnswer> | undefined;
+  windowRun(run: string): RuleRun | undefined;
+  windowActive(): boolean;
+  windowAnswered(run: RuleRun): void;
+  importOperations(action: 'preview' | 'commit' | 'clear'): { operations?: ImportOperationCounts };
   /** A room's scene buttons, in the Home box's order. */
   roomScenes(room: string): { scene: string; name: string }[];
   /** Whether Home Assistant answers when an automation switches its version (tests and the demo turn it off). */
@@ -63,13 +97,16 @@ export interface FakeHomeRules {
   /** The rules as the routine workshop (Home API 2.21) reads and makes them: a made rule is switched off. */
   workshop: {
     get(rule: string): { name: string; on: boolean; body: RuleBody } | null;
-    create(name: string, body: Extract<RuleBody, { kind: 'steps' }>): string;
+    create(name: string, body: Extract<RuleBody, { kind: 'steps' }>, hold?: ReviewedHold | null): string;
     remove(rule: string): void;
   };
 }
 
 export interface FakeHomeRulesOptions {
+  mediaRoom?(player: string): string | undefined;
+  resetMaintenance?(): void;
   now: () => Date;
+  home?: FakeHomeState;
   /** Sends one value as the made-up home's `control` does; throws its refusal (`{ code: 'paused' }` …). */
   control: (input: ControlInput) => Promise<ControlOutput>;
   emit?: (message: HomeLiveMessage) => void;
@@ -84,6 +121,11 @@ export interface FakeHomeRulesOptions {
   person?: (person: string) => string | null;
   /** The Home API minor of major 2 it answers as (`answerForMinor`); the newest by default. */
   minor?: number;
+  /**
+   * Whether the home starts with the design's automations and scenes (the default). Without them it starts with none,
+   * as a home its person sets up themselves, and copies any routine of one room's devices to another room.
+   */
+  seeded?: boolean;
 }
 
 /** People's names, as a draft's sentence says them. */
@@ -106,6 +148,9 @@ const RULE_CALLS = [
   'rules',
   'rule',
   'rules.runs',
+  'rules.operations',
+  'rules.flows',
+  'rules.lighting',
   'rules.draft',
   'rules.save',
   'rules.switch',
@@ -118,549 +163,6 @@ const RULE_CALLS = [
   'scenes.delete',
   'scenes.apply',
 ];
-
-/** An id of 16 letters from a word, as the Home box's ids are made (a–z, 2–7). */
-const id16 = (prefix: string, word: string) =>
-  `${prefix}_${word
-    .toLowerCase()
-    .replace(/[^a-z]/g, '')
-    .padEnd(16, 'a')
-    .slice(0, 16)}`;
-
-type Seed = {
-  key: string;
-  name: string;
-  says: string;
-  on: boolean;
-  rooms: string[];
-  body: RuleBody;
-  /** Home Assistant's counterparts: entity, name, state there, days ago Home switched it (null: never). */
-  ha: { entity: string; name: string; state: 'on' | 'off'; daysAgo: number | null; to?: 'on' | 'off' }[];
-  /** The last run, minutes ago, and how it went. */
-  run: null | {
-    minutesAgo: number;
-    because: RunSummary['because'];
-    outcome: RunSummary['outcome'];
-    notMet?: RunSummary['notMet'];
-    /** A value that didn't report back, for partly. */
-    missed?: string;
-    /**
-     * Values of its scene the Home box leaves out of every run, because a scene from Home Assistant never sets a door,
-     * gate, lock or valve (from 2.17, `not_for_scenes`); each such run went partly.
-     */
-    leftOut?: string[];
-  };
-  problem?: RuleRow['problem'];
-  settings?: RuleDetail['settings'];
-};
-
-const set = (device: string, control: string, value: boolean | number | string) =>
-  ({ do: 'set', device, control, value }) as const;
-
-function seeds(): Seed[] {
-  const sunset = { on: 'sun', event: 'sunset', offset: 0 } as const;
-  return [
-    {
-      key: 'energymanager',
-      name: 'Energy manager',
-      says: 'Whombat charges the car with the sun to spare and keeps the battery above 20 %, as the energy manager did.',
-      on: true,
-      rooms: [],
-      body: {
-        kind: 'program',
-        program: 'energy_manager',
-        settings: [
-          { word: 'min-battery', value: 20 },
-          { word: 'charge-from', value: 1500 },
-        ],
-      },
-      ha: [
-        {
-          entity: 'switch.energie_manager_control',
-          name: 'Energy manager: control',
-          state: 'off',
-          daysAgo: 2,
-        },
-      ],
-      run: {
-        minutesAgo: 2,
-        because: {
-          by: 'program',
-          reason: 'sun_to_spare',
-          figures: [
-            { value: 'victron-gx.sun', reading: { kind: 'number', value: 4210, unit: 'W' } },
-            { value: 'victron-gx.battery', reading: { kind: 'number', value: 96, unit: '%' } },
-          ],
-        },
-        outcome: 'done',
-      },
-      settings: [
-        {
-          word: 'min-battery',
-          name: 'Keep the battery at least',
-          value: 20,
-          range: { kind: 'number', min: 0, max: 100, step: 5, unit: '%' },
-        },
-        {
-          word: 'charge-from',
-          name: 'Charge the car from',
-          value: 1500,
-          range: { kind: 'number', min: 500, max: 5000, step: 100, unit: 'W' },
-        },
-      ],
-    },
-    {
-      key: 'floorheating',
-      name: 'Floor heating on demand',
-      says: 'The heat pump heats the floors only while a room’s valve asks for heat, and rests when none does.',
-      on: true,
-      rooms: [],
-      body: {
-        kind: 'program',
-        program: 'floor_heating_demand',
-        settings: [{ word: 'rest-below', value: 5 }],
-      },
-      ha: [
-        {
-          entity: 'automation.floor_heating_demand',
-          name: 'Floor heating: demand control',
-          state: 'off',
-          daysAgo: 2,
-        },
-      ],
-      run: {
-        minutesAgo: 17,
-        because: {
-          by: 'program',
-          reason: 'rooms_ask_heat',
-          figures: [
-            { value: 'kitchen-thermostat.heating', reading: { kind: 'number', value: 12, unit: '%' } },
-            { value: 'living-thermostat.temperature', reading: { kind: 'number', value: 20.4, unit: '°C' } },
-          ],
-        },
-        outcome: 'done',
-      },
-      settings: [
-        {
-          word: 'rest-below',
-          name: 'Rest when every valve is below',
-          value: 5,
-          range: { kind: 'number', min: 0, max: 50, step: 1, unit: '%' },
-        },
-      ],
-    },
-    {
-      key: 'goodnight',
-      name: 'Good night',
-      says: 'At 23:30 every light downstairs goes off and the living room blind closes.',
-      on: false,
-      rooms: [],
-      body: {
-        kind: 'steps',
-        when: [{ on: 'time', at: '23:30' }],
-        onlyIf: [],
-        do: [
-          set('kitchen-ceiling', 'on', false),
-          set('kitchen-island', 'on', false),
-          set('living-reading-lamp', 'on', false),
-          set('living-blind', 'position', 100),
-        ],
-        until: null,
-      },
-      ha: [{ entity: 'automation.good_night', name: 'Good night', state: 'on', daysAgo: null }],
-      run: null,
-    },
-    {
-      key: 'blindsnight',
-      name: 'Blinds closed at night',
-      says: 'Half an hour after sunset, the blinds in the Kitchen and the Living room close.',
-      on: false,
-      rooms: ['kitchen', 'living-room'],
-      body: {
-        kind: 'steps',
-        when: [{ on: 'sun', event: 'sunset', offset: 30 }],
-        onlyIf: [],
-        do: [set('kitchen-blind', 'position', 100), set('living-blind', 'position', 100)],
-        until: null,
-      },
-      ha: [{ entity: 'automation.blinds_at_night', name: 'Blinds at night', state: 'on', daysAgo: null }],
-      run: null,
-    },
-    {
-      key: 'afternoonsun',
-      name: 'Afternoon sun',
-      says: 'When the sun comes round to the living room and it’s bright, the front blind closes to 80 %; it opens again once the sun has gone round.',
-      on: true,
-      rooms: ['living-room'],
-      body: {
-        kind: 'steps',
-        when: [{ on: 'value', value: 'sun.azimuth', test: { is: 'above', than: 200 } }],
-        onlyIf: [{ if: 'value', value: 'sun.elevation', test: { is: 'above', than: 12 } }],
-        do: [set('living-blind', 'position', 80)],
-        until: {
-          when: { on: 'value', value: 'sun.azimuth', test: { is: 'above', than: 290 } },
-          do: [set('living-blind', 'position', 0)],
-        },
-      },
-      ha: [
-        {
-          entity: 'automation.living_room_blinds_afternoon_sun',
-          name: 'Living room blinds: afternoon sun',
-          state: 'off',
-          daysAgo: 3,
-        },
-      ],
-      run: {
-        minutesAgo: 87,
-        because: {
-          by: 'when',
-          part: 'do',
-          when: { on: 'value', value: 'sun.azimuth', test: { is: 'above', than: 200 } },
-          reading: { kind: 'sun', degrees: 201.4 },
-        },
-        outcome: 'done',
-      },
-    },
-    {
-      key: 'sunsetblind',
-      name: 'Blind down at sunset',
-      says: '15 minutes after sunset, the living room blind closes.',
-      on: false,
-      rooms: ['living-room'],
-      body: {
-        kind: 'steps',
-        when: [{ on: 'sun', event: 'sunset', offset: 15 }],
-        onlyIf: [],
-        do: [set('living-blind', 'position', 100)],
-        until: null,
-      },
-      ha: [
-        {
-          entity: 'automation.living_room_blinds_sunset',
-          name: 'Living room blinds: sunset',
-          state: 'on',
-          daysAgo: null,
-        },
-      ],
-      run: null,
-    },
-    {
-      key: 'cupboardlights',
-      name: 'Cupboard lights on movement',
-      says: 'When someone moves in the kitchen after sunset, the cupboard lights go on at 30 %, and off again after ten minutes without movement.',
-      on: true,
-      rooms: ['kitchen'],
-      body: {
-        kind: 'steps',
-        when: [{ on: 'value', value: 'kitchen-presence.present', test: { is: 'present', present: true } }],
-        onlyIf: [{ if: 'sun', is: 'down' }],
-        do: [set('kitchen-cupboards', 'level', 30)],
-        until: {
-          when: {
-            on: 'value',
-            value: 'kitchen-presence.present',
-            test: { is: 'present', present: false },
-            for: 600,
-          },
-          do: [set('kitchen-cupboards', 'on', false)],
-        },
-      },
-      ha: [],
-      run: {
-        minutesAgo: 440,
-        because: {
-          by: 'when',
-          part: 'do',
-          when: { on: 'value', value: 'kitchen-presence.present', test: { is: 'present', present: true } },
-          reading: { kind: 'presence', present: true },
-        },
-        outcome: 'done',
-      },
-    },
-    {
-      key: 'dinnertime',
-      name: 'Dinner at half past six',
-      says: 'At 18:30 on weekdays, the kitchen goes to Dinner.',
-      on: false,
-      rooms: ['kitchen'],
-      body: {
-        kind: 'steps',
-        when: [{ on: 'time', at: '18:30', days: ['mon', 'tue', 'wed', 'thu', 'fri'] }],
-        onlyIf: [],
-        do: [{ do: 'scene', scene: id16('hs', 'kitchendinner') }],
-        until: null,
-      },
-      ha: [
-        {
-          entity: 'automation.kitchen_dinner_time',
-          name: 'Kitchen: dinner time',
-          state: 'on',
-          daysAgo: null,
-        },
-      ],
-      run: null,
-    },
-    {
-      key: 'morningsun',
-      name: 'Morning sun on the garden blind',
-      says: 'When the sun comes round to the kitchen in the morning, the garden blind closes to 60 %, unless it’s cold outside.',
-      on: true,
-      rooms: ['kitchen'],
-      body: {
-        kind: 'steps',
-        when: [{ on: 'value', value: 'sun.azimuth', test: { is: 'above', than: 95 } }],
-        onlyIf: [{ if: 'value', value: 'garden-weather.temperature', test: { is: 'above', than: 15 } }],
-        do: [set('kitchen-blind', 'position', 60)],
-        until: null,
-      },
-      ha: [
-        {
-          entity: 'automation.kitchen_blind_morning_sun',
-          name: 'Kitchen blind: morning sun',
-          state: 'off',
-          daysAgo: 1,
-        },
-      ],
-      run: {
-        minutesAgo: 252,
-        because: {
-          by: 'when',
-          part: 'do',
-          when: { on: 'value', value: 'sun.azimuth', test: { is: 'above', than: 95 } },
-          reading: { kind: 'sun', degrees: 96.2 },
-        },
-        outcome: 'not_met',
-        notMet: {
-          onlyIf: { if: 'value', value: 'garden-weather.temperature', test: { is: 'above', than: 15 } },
-          reading: { kind: 'number', value: 4.2, unit: '°C' },
-        },
-      },
-    },
-    {
-      key: 'showerfan',
-      name: 'Fan after a shower',
-      says: 'When the bathroom window opens after a shower, the ventilation stops until it closes again.',
-      on: true,
-      rooms: ['bathroom'],
-      body: {
-        kind: 'steps',
-        when: [{ on: 'value', value: 'bathroom-window.open', test: { is: 'open', open: true } }],
-        onlyIf: [],
-        do: [set('menerga-ventilation', 'running', false)],
-        until: {
-          when: { on: 'value', value: 'bathroom-window.open', test: { is: 'open', open: false } },
-          do: [set('menerga-ventilation', 'running', true)],
-        },
-      },
-      ha: [
-        {
-          entity: 'automation.bathroom_window_fan',
-          name: 'Bathroom: fan and window',
-          state: 'off',
-          daysAgo: 2,
-        },
-      ],
-      run: {
-        minutesAgo: 404,
-        because: {
-          by: 'when',
-          part: 'do',
-          when: { on: 'value', value: 'bathroom-window.open', test: { is: 'open', open: true } },
-          reading: { kind: 'open', open: true },
-        },
-        outcome: 'done',
-      },
-    },
-    {
-      key: 'wakeuplight',
-      name: 'Wake-up light',
-      says: 'At 06:45 on weekdays, the bedside lamp goes on.',
-      on: false,
-      rooms: ['bedroom'],
-      body: {
-        kind: 'steps',
-        when: [{ on: 'time', at: '06:45', days: ['mon', 'tue', 'wed', 'thu', 'fri'] }],
-        onlyIf: [],
-        do: [set('bedroom-lamp', 'on', true)],
-        until: null,
-      },
-      ha: [
-        { entity: 'automation.bedroom_wake_up', name: 'Bedroom: wake-up light', state: 'off', daysAgo: null },
-      ],
-      run: null,
-    },
-    {
-      key: 'desklamp',
-      name: 'Desk lamp at dusk',
-      says: 'At sunset on weekdays, the desk lamp goes on, and off again at 19:00.',
-      on: true,
-      rooms: ['study'],
-      body: {
-        kind: 'steps',
-        when: [{ on: 'sun', event: 'sunset', offset: 0, days: ['mon', 'tue', 'wed', 'thu', 'fri'] }],
-        onlyIf: [],
-        do: [set('study-desk-lamp', 'on', true)],
-        until: { when: { on: 'time', at: '19:00' }, do: [set('study-desk-lamp', 'on', false)] },
-      },
-      ha: [
-        { entity: 'automation.study_desk_lamp', name: 'Study: desk lamp at dusk', state: 'off', daysAgo: 2 },
-      ],
-      run: {
-        minutesAgo: 24 * 60 - 4,
-        because: { by: 'when', part: 'do', when: sunset, reading: null },
-        outcome: 'done',
-      },
-    },
-    {
-      key: 'chargernight',
-      name: 'Charger off at night',
-      says: 'At 22:30 the car charger stops, so the battery isn’t emptied into the car overnight.',
-      on: false,
-      rooms: ['garage'],
-      body: {
-        kind: 'steps',
-        when: [{ on: 'time', at: '22:30' }],
-        onlyIf: [],
-        do: [set('car-charger', 'charging', false)],
-        until: null,
-      },
-      ha: [
-        {
-          entity: 'automation.garage_charger_night',
-          name: 'Garage: charger off at night',
-          state: 'off',
-          daysAgo: 0,
-          to: 'on',
-        },
-      ],
-      run: {
-        minutesAgo: 24 * 60 + 300,
-        because: { by: 'when', part: 'do', when: { on: 'time', at: '22:30' }, reading: null },
-        outcome: 'partly',
-        missed: 'car-charger.charging',
-      },
-      problem: { problem: 'counterpart', entity: 'automation.garage_charger_night', why: 'unreachable' },
-    },
-    {
-      key: 'everyoneleaves',
-      name: 'Away when everyone leaves',
-      says: 'When everyone leaves, the home goes to Away.',
-      on: true,
-      rooms: [],
-      body: {
-        kind: 'steps',
-        when: [{ on: 'presence', who: 'everyone', change: 'leaves' }],
-        onlyIf: [],
-        do: [{ do: 'scene', scene: id16('hs', 'homeaway') }],
-        until: null,
-      },
-      ha: [{ entity: 'automation.everyone_leaves', name: 'Everyone leaves: Away', state: 'off', daysAgo: 3 }],
-      run: {
-        minutesAgo: 330,
-        because: {
-          by: 'when',
-          part: 'do',
-          when: { on: 'presence', who: 'everyone', change: 'leaves' },
-          reading: null,
-        },
-        outcome: 'partly',
-        // Away came from Home Assistant, where it also shuts the gate.
-        leftOut: ['garden-gate.open'],
-      },
-    },
-  ];
-}
-
-type SceneSeed = { key: string; name: string; says: string; room: string | null; sets: SceneRow['sets'] };
-
-function sceneSeeds(): SceneSeed[] {
-  const s = (device: string, control: string, value: boolean | number) => ({ device, control, value });
-  return [
-    {
-      key: 'kitchendinner',
-      name: 'Dinner',
-      says: 'The ceiling light off, the dining table light on and the cupboard lights at 30 %.',
-      room: 'kitchen',
-      sets: [
-        s('kitchen-ceiling', 'on', false),
-        s('kitchen-dining-table', 'on', true),
-        s('kitchen-cupboards', 'level', 30),
-      ],
-    },
-    {
-      key: 'kitchencooking',
-      name: 'Cooking',
-      says: 'The ceiling light at 100 %, the island light on and the cupboard lights at 80 %.',
-      room: 'kitchen',
-      sets: [
-        s('kitchen-ceiling', 'level', 100),
-        s('kitchen-island', 'on', true),
-        s('kitchen-cupboards', 'level', 80),
-      ],
-    },
-    {
-      key: 'kitchenbreakfast',
-      name: 'Breakfast',
-      says: 'The ceiling light at 60 % and the garden blind open.',
-      room: 'kitchen',
-      sets: [s('kitchen-ceiling', 'level', 60), s('kitchen-blind', 'position', 0)],
-    },
-    {
-      key: 'kitchenoff',
-      name: 'All off',
-      says: 'Every light in the kitchen off.',
-      room: 'kitchen',
-      sets: [
-        s('kitchen-ceiling', 'on', false),
-        s('kitchen-island', 'on', false),
-        s('kitchen-cupboards', 'on', false),
-        s('kitchen-dining-table', 'on', false),
-      ],
-    },
-    {
-      key: 'livingmovie',
-      name: 'Movie',
-      says: 'The reading lamp off and the front blind closed.',
-      room: 'living-room',
-      sets: [s('living-reading-lamp', 'on', false), s('living-blind', 'position', 100)],
-    },
-    {
-      key: 'livingreading',
-      name: 'Reading',
-      says: 'The reading lamp on and the front blind half open.',
-      room: 'living-room',
-      sets: [s('living-reading-lamp', 'on', true), s('living-blind', 'position', 50)],
-    },
-    {
-      key: 'bedroomnight',
-      name: 'Night',
-      says: 'The bedside lamp off.',
-      room: 'bedroom',
-      sets: [s('bedroom-lamp', 'on', false)],
-    },
-    {
-      key: 'homeaway',
-      name: 'Away',
-      says: 'Every light off, the blinds closed and the gate shut.',
-      room: null,
-      sets: [
-        s('kitchen-ceiling', 'on', false),
-        s('kitchen-island', 'on', false),
-        s('living-reading-lamp', 'on', false),
-        s('kitchen-blind', 'position', 100),
-        s('living-blind', 'position', 100),
-        s('garden-gate', 'open', false),
-      ],
-    },
-    {
-      key: 'homeallon',
-      name: 'Welcome home',
-      says: 'The kitchen ceiling and the reading lamp on.',
-      room: null,
-      sets: [s('kitchen-ceiling', 'on', true), s('living-reading-lamp', 'on', true)],
-    },
-  ];
-}
 
 /** What a set step wants, as a reading. */
 function wantedOf(control: string, value: boolean | number | string): Reading {
@@ -737,7 +239,7 @@ function daysWords(days: readonly string[] | undefined): string {
   return ` on ${days.map((d) => DAY_NAMES[d]).join(', ')}`;
 }
 
-function whenWords(w: RuleWhen, pages: Pages, people: PersonNames): string {
+function whenWords(w: RuleWhen, pages: Pages, people: PersonNames, steps: readonly RuleDo[]): string {
   switch (w.on) {
     case 'value': {
       const minutes = w.for ? Math.round(w.for / 60) : 0;
@@ -754,6 +256,15 @@ function whenWords(w: RuleWhen, pages: Pages, people: PersonNames): string {
     }
     case 'every':
       return `every ${w.minutes} minutes`;
+    case 'alert_answer': {
+      for (const d of steps)
+        if (d.do === 'notify' && d.incident?.key === w.incident) {
+          if (w.action === 'acknowledge') return `when someone acknowledges ‘${d.title}’`;
+          const action = d.incident.actions.find((a) => a.id === w.action);
+          if (action) return `when someone chooses ‘${action.label}’ for ‘${d.title}’`;
+        }
+      return 'when someone answers the alert';
+    }
     case 'start':
       return 'when the Home box starts';
     case 'mode':
@@ -808,10 +319,20 @@ function stepsWords(
   people: PersonNames,
 ): string {
   const parts = steps.map((d): string => {
+    if (d.do === 'media') return `ask ${d.player} to ${d.act.kind.replaceAll('_', ' ')}`;
     if (d.do === 'set') return setWords(d, pages);
     if (d.do === 'scene') return `${scenes.get(d.scene)?.name ?? 'a scene'} is set`;
     if (d.do === 'mode') return `the home switches to ${MODE_WORDS[d.to]}`;
     if (d.do === 'notify') {
+      if (d.incident) {
+        const audience =
+          'everyone' in d.to
+            ? (d.incident.roles ?? (['owner', 'admin', 'member'] as const))
+                .filter((role) => roleMay(role, d.incident?.minRole ?? 'member'))
+                .join(', ')
+            : d.to.people.map((p) => people(p) ?? 'someone').join(' and ');
+        return `send ${d.urgent ? 'an urgent' : 'an'} alert to ${audience || 'no eligible recipients'} (‘${d.title}’)`;
+      }
       const to =
         'everyone' in d.to ? 'everyone' : d.to.people.map((p) => people(p) ?? 'someone').join(' and ');
       return `${to} ${'everyone' in d.to || d.to.people.length > 1 ? 'get' : 'gets'} ${d.urgent ? 'an urgent' : 'a'} message: ‘${d.says.replace(/[.!?]+$/, '')}’`;
@@ -831,12 +352,13 @@ function ruleSays(
   scenes: Map<string, SceneRow>,
   people: PersonNames,
 ): string {
-  const when = body.when.map((w) => whenWords(w, pages, people)).join(' or ');
+  const steps = [...body.do, ...(body.until?.do ?? [])];
+  const when = body.when.map((w) => whenWords(w, pages, people, steps)).join(' or ');
   const onlyIf = body.onlyIf.length
     ? `, if ${body.onlyIf.map((i) => ifWords(i, pages, people)).join(' and ')}`
     : '';
   const until = body.until
-    ? `; ${whenWords(body.until.when, pages, people)}, ${stepsWords(body.until.do, pages, scenes, people)}`
+    ? `; ${whenWords(body.until.when, pages, people, steps)}, ${stepsWords(body.until.do, pages, scenes, people)}`
     : '';
   return sentence(`${when}${onlyIf}, ${stepsWords(body.do, pages, scenes, people)}${until}`).slice(0, 600);
 }
@@ -904,8 +426,9 @@ export function createFakeHomeRules(options: FakeHomeRulesOptions): FakeHomeRule
     return id16('hn', `run${letters}z`);
   };
 
+  const seeded = options.seeded ?? true;
   const sceneSets = new Map(sceneSeeds().map((s) => [id16('hs', s.key), s.sets] as const));
-  for (const seed of seeds()) {
+  for (const seed of seeded ? seeds() : []) {
     const rule = id16('hr', seed.key);
     const made = { by: owner, at: iso(-12 * DAY) };
     const takesOver: HaCounterpart[] = seed.ha.map((c) => ({
@@ -933,7 +456,7 @@ export function createFakeHomeRules(options: FakeHomeRulesOptions): FakeHomeRule
       const leftOut = new Set(seed.run.leftOut ?? []);
       for (let i = 0; i < 3; i++) {
         const at = iso(-seed.run.minutesAgo * MIN - i * DAY);
-        const first = seed.body.kind === 'steps' ? seed.body.do : [];
+        const first = seed.run.previousSteps ?? (seed.body.kind === 'steps' ? seed.body.do : []);
         // A scene's step sends each value of the scene, as the Home box does.
         const steps =
           seed.body.kind === 'program'
@@ -989,8 +512,21 @@ export function createFakeHomeRules(options: FakeHomeRulesOptions): FakeHomeRule
     } as RuleDetail);
   }
 
+  const windowCheck = windowRule(owner, now().getTime());
+  if (seeded) {
+    rules.set(WINDOW_ALERT.rule, windowCheck.detail);
+    runsOf.set(WINDOW_ALERT.rule, windowCheck.runs);
+    const ring = ringRule(owner, now().getTime());
+    rules.set(ring.rule, ring);
+    runsOf.set(ring.rule, []);
+  }
+  function seedLighting(imported: boolean) {
+    const detail = landingRule(imported, { by: owner, at: iso(-DAY) });
+    if (!rules.has(detail.rule)) rules.set(detail.rule, detail);
+  }
+  if (seeded) seedLighting(false);
   const scenes = new Map<string, SceneRow>();
-  for (const s of sceneSeeds()) {
+  for (const s of seeded ? sceneSeeds() : []) {
     const scene = id16('hs', s.key);
     scenes.set(scene, {
       scene,
@@ -1024,9 +560,73 @@ export function createFakeHomeRules(options: FakeHomeRulesOptions): FakeHomeRule
     | { kind: 'rule'; input: RuleDraftInput; out: Record<string, unknown> }
     | { kind: 'scene'; input: SceneDraftInput; out: Record<string, unknown> };
   const drafts = new Map<string, Draft & { until: number }>();
+  const repairs = new WeakMap<Draft, { person: string; rule: string; seen: string }>();
   let counted = 0;
   const draftId = () => countedId('hd', 'draft', ++counted);
 
+  const groupOf = (r: RuleDetail) => (r.group ? [...rules.values()].filter((x) => x.group === r.group) : [r]);
+  const operations: ReturnType<typeof createDemoOperations> = createDemoOperations({
+    seeded,
+    now: () => iso(0),
+    scene: (id) => scenes.get(id),
+    subject(of) {
+      const flow = flows.subject(of);
+      if (flow) return flow;
+      if (of.of === 'rule') {
+        const r = rules.get(of.rule);
+        return (
+          r && {
+            body: r.body,
+            together: groupOf(r)
+              .filter((x) => x !== r)
+              .map((x) => x.rule),
+          }
+        );
+      }
+      if (of.of === 'scene') {
+        const sc = scenes.get(of.scene);
+        return sc && { scene: sc.scene, sets: sc.sets };
+      }
+      const d = drafts.get(of.draft);
+      if (!d || d.until <= now().getTime()) return undefined;
+      return d.kind === 'rule'
+        ? { body: d.input.body }
+        : { scene: d.input.scene ?? of.draft.replace(/^hd_/, 'hs_'), sets: d.input.sets };
+    },
+    issue(step) {
+      if (!options.home || (seeded && exampleLight(`${step.device}.${step.control}`))) return null;
+      const dev = options.home.devices.find((x) => x.id === step.device);
+      if (!dev) return 'unknown_device';
+      const value = dev.values.find((x) => x.id === `${step.device}.${step.control}`);
+      if (!value) return 'wrong_target';
+      if (!value.writable || !value.range) return 'unapproved_destination';
+      if (!controlValueFits(value.range, step.value)) return 'out_of_range';
+      return null;
+    },
+  });
+
+  const flows = createDemoFlows({
+    seeded,
+    operations,
+    now: () => iso(0),
+    count: () => rules.size,
+    rule: (id) => rules.get(id),
+    scene: (id) => scenes.get(id),
+    reading: (id) =>
+      options.home?.devices.find((d) => d.id === deviceOfValue(id))?.values.find((v) => v.id === id)?.reading,
+    room: (id) => options.home?.devices.find((d) => d.id === id)?.room,
+    put(r) {
+      rules.set(r.rule, { ...r, made: rules.get(r.rule)?.made ?? r.made });
+    },
+    remove: (id) => rules.delete(id),
+    changed: () => emit({ kind: 'changed', what: ['rules'] }),
+  });
+  const lighting = createDemoLighting(
+    () => options.home?.devices ?? [],
+    (id) => rules.get(id),
+    (id) => scenes.get(id),
+    operations.incomplete,
+  );
   /** Reads the pages of the devices a draft names; a device the home doesn't have is refused as the Home box does. */
   const readPages = async (ids: readonly string[]): Promise<Pages | HomeError> => {
     const pages: Pages = new Map();
@@ -1062,10 +662,9 @@ export function createFakeHomeRules(options: FakeHomeRulesOptions): FakeHomeRule
       devices.flatMap((d) => (pages.get(d)?.device.room ? [pages.get(d)?.device.room as string] : [])),
     ),
   ];
-  const takeDraft = (id: string, kind: Draft['kind']) => {
+  const findDraft = (id: string, kind: Draft['kind']) => {
     const d = drafts.get(id);
-    if (!d || d.kind !== kind || d.until < now().getTime()) return null;
-    drafts.delete(id);
+    if (!d || d.kind !== kind || d.until <= now().getTime()) return null;
     return d;
   };
 
@@ -1077,7 +676,9 @@ export function createFakeHomeRules(options: FakeHomeRulesOptions): FakeHomeRule
     const body = input.body;
     // The made-up programs keep their settings; only the Home box's own words change them.
     if (body.kind !== 'steps') return refuse({ code: 'invalid_input', paths: ['body.kind'] });
-    const pages = await readPages(devicesOfBody(body));
+    // The workshop examples have their own small equipment catalogue. All other
+    // references must still pass the normal device-page checks, even on a mixed rule.
+    const pages = await readPages(devicesOfBody(body).filter((id) => !exampleDevices.has(id)));
     if (!(pages instanceof Map)) return refuse(pages);
     const values: string[] = [];
     const ifValues = (i: RuleIf): void => {
@@ -1088,6 +689,8 @@ export function createFakeHomeRules(options: FakeHomeRulesOptions): FakeHomeRule
       if (w.on === 'value') values.push(w.value);
     body.onlyIf.forEach(ifValues);
     for (const v of values) {
+      if (exampleDevices.has(deviceOfValue(v)) && !exampleSource(v) && !exampleLight(v))
+        return refuse({ code: 'not_found', what: 'value' });
       const problem = checkValue(pages, v);
       if (problem) return refuse(problem);
     }
@@ -1100,10 +703,16 @@ export function createFakeHomeRules(options: FakeHomeRulesOptions): FakeHomeRule
     const sceneRooms = new Set<string>();
     for (const d of steps) {
       if (d.do === 'set') {
+        const lamp = exampleLight(`${d.device}.${d.control}`);
+        if (exampleDevices.has(d.device) && !lamp) return refuse({ code: 'not_found', what: 'value' });
+        if (lamp?.room) sceneRooms.add(lamp.room);
         const problem = checkSet(pages, d);
         if (problem) return refuse(problem);
         sets.add(`${d.device}.${d.control}`);
         setDevices.add(d.device);
+      } else if (d.do === 'media') {
+        const room = options.mediaRoom?.(d.player);
+        if (room) sceneRooms.add(room);
       } else if (d.do === 'scene') {
         const scene = scenes.get(d.scene);
         if (!scene) return refuse({ code: 'not_found', what: 'scene' } as HomeError);
@@ -1211,36 +820,58 @@ export function createFakeHomeRules(options: FakeHomeRulesOptions): FakeHomeRule
     return { ok: true, output: { scene: scene.scene, request, outcome, values, at, again: false } };
   };
 
-  const roomCopy = fakeRoomCopy(
-    rules.get(id16('hr', 'wakeuplight')),
-    rules,
-    now,
-    (prefix) => countedId(prefix, 'wake', ++counted),
-    (rule, removed) => {
-      if (removed) runsOf.delete(rule);
-      else runsOf.set(rule, []);
-      emit({ kind: 'changed', what: ['rules'] });
-    },
-  );
+  const copied = (rule: string, removed: boolean) => {
+    if (removed) runsOf.delete(rule);
+    else runsOf.set(rule, []);
+    emit({ kind: 'changed', what: ['rules'] });
+  };
+  const roomCopy =
+    seeded || !options.home
+      ? fakeRoomCopy(
+          rules.get(id16('hr', 'wakeuplight')),
+          rules,
+          now,
+          (prefix) => countedId(prefix, 'wake', ++counted),
+          copied,
+        )
+      : fakeRoomReuse({
+          home: options.home,
+          rules,
+          now,
+          id: (prefix) => countedId(prefix, 'copy', ++counted),
+          describe: async (body) => {
+            const pages = await readPages(devicesOfBody(body));
+            return pages instanceof Map ? ruleSays(body, pages, scenes, personName) : null;
+          },
+          changed: copied,
+        });
 
   const answer = async (
     call: string,
     input: Record<string, unknown>,
-    who: { role: 'owner' | 'admin' | 'member'; name: string; screen?: boolean },
+    who: DemoCaller,
   ): Promise<FakeRulesAnswer> => {
     switch (call) {
       case 'rules': {
         const all = listed(input.room as string | undefined);
         const limit = (input.limit as number | undefined) ?? 50;
         const start = input.after ? Number(String(input.after).replace('p', '')) : 0;
-        const page = all.slice(start, start + limit);
+        const page = all.slice(start, start + limit).map((row) => {
+          const stored = rules.get(row.rule);
+          return stored && !ruleEditableForMinor(stored.body, who.minor ?? minor)
+            ? { ...row, editable: false }
+            : row;
+        });
         const next = start + limit < all.length ? `p${start + limit}` : null;
         return { ok: true, output: { rules: page, total: all.length, next } };
       }
       case 'rule': {
         const r = rules.get(input.rule as string);
         if (!r) return refuse({ code: 'not_found', what: 'rule' } as HomeError);
-        return { ok: true, output: r };
+        return {
+          ok: true,
+          output: ruleEditableForMinor(r.body, who.minor ?? minor) ? r : { ...r, editable: false },
+        };
       }
       case 'rules.reuse': {
         if (!may(who) || who.screen) return refuse({ code: 'not_allowed', need: 'admin' });
@@ -1250,15 +881,76 @@ export function createFakeHomeRules(options: FakeHomeRulesOptions): FakeHomeRule
         const r = rules.get(input.rule as string);
         if (!r) return refuse({ code: 'not_found', what: 'rule' } as HomeError);
         const limit = (input.limit as number | undefined) ?? 50;
-        return { ok: true, output: { runs: (runsOf.get(r.rule) ?? []).slice(0, limit), next: null } };
+        const start = input.after ? Number(String(input.after).replace('p', '')) : 0;
+        const runs = runsOf.get(r.rule) ?? [];
+        return {
+          ok: true,
+          output: {
+            runs: runs.slice(start, start + limit),
+            next: start + limit < runs.length ? `p${start + limit}` : null,
+          },
+        };
+      }
+      case 'rules.flows': {
+        if (!may(who) || who.screen || !who.person) return refuse({ code: 'not_allowed', need: 'admin' });
+        return {
+          ok: true,
+          output: RulesFlowsOutput.parse(
+            flows.answer(RulesFlowsInput.parse(input), { person: who.person, name: who.name }),
+          ),
+        };
+      }
+      case 'rules.lighting': {
+        if (!may(who) || who.screen || !who.person) return refuse({ code: 'not_allowed', need: 'admin' });
+        const request = RulesLightingInput.parse(input);
+        const result = lighting.answer(request);
+        if (!('finish' in result) || request.action !== 'repair')
+          return { ok: true, output: RulesLightingOutput.parse(result) };
+        const made = await draftRule(result.input, who.name);
+        if (!made.ok) return made;
+        const draft = RuleDraft.parse(made.output);
+        const stored = drafts.get(draft.draft);
+        if (!stored || !lighting.current(request.rule, request.seen)) {
+          drafts.delete(draft.draft);
+          return { ok: false, error: { code: 'expired' } };
+        }
+        repairs.set(stored, { person: who.person, rule: request.rule, seen: request.seen });
+        return { ok: true, output: RulesLightingOutput.parse(result.finish(draft)) };
+      }
+      case 'rules.operations': {
+        if (!may(who) || who.screen) return refuse({ code: 'not_allowed', need: 'admin' });
+        const request = input as RulesOperationsInput;
+        if (request.view === 'review' && request.of.of === 'draft') {
+          if (flows.privateDraft(request.of.draft, who.person))
+            return { ok: true, output: { status: 'refused', why: 'not_found', digest: null } };
+          const d = drafts.get(request.of.draft);
+          const repair = d && repairs.get(d);
+          if (repair && repair.person !== who.person)
+            return { ok: true, output: { status: 'refused', why: 'not_found', digest: null } };
+        }
+        return {
+          ok: true,
+          output: RulesOperationsOutput.parse(operations.read(input as RulesOperationsInput)),
+        };
       }
       case 'rules.draft':
         if (!may(who)) return refuse({ code: 'not_allowed', need: 'admin' });
+        if (typeof input.rule === 'string' && flows.has(input.rule))
+          return refuse(flowRuleEditError(input.rule));
         return draftRule(input as unknown as RuleDraftInput, who.name);
       case 'rules.save': {
         if (!may(who)) return refuse({ code: 'not_allowed', need: 'admin' });
-        const d = takeDraft(String(input.draft), 'rule');
+        const error =
+          flows.subject({ of: 'draft', draft: String(input.draft) }) && flowRulesCallError('rules.save', {});
+        if (error) return refuse(error);
+        const d = findDraft(String(input.draft), 'rule');
         if (d?.kind !== 'rule') return refuse({ code: 'not_found', what: 'draft' } as HomeError);
+        const repair = repairs.get(d);
+        if (repair) {
+          if (who.screen || repair.person !== who.person) return refuse({ code: 'not_found', what: 'draft' });
+          if (!input.reviewed) return refuse({ code: 'invalid_input', paths: ['reviewed'] });
+          if (!lighting.current(repair.rule, repair.seen)) return refuse({ code: 'expired' });
+        }
         const o = d.out as Pick<RuleDetail, 'name' | 'says' | 'body' | 'rooms' | 'sets' | 'takesOver'> & {
           rule: string | null;
         };
@@ -1272,6 +964,11 @@ export function createFakeHomeRules(options: FakeHomeRulesOptions): FakeHomeRule
           rooms: o.rooms,
           sets: o.sets,
           takesOver: o.takesOver,
+          // A single automation split into several rules has one switch.
+          group:
+            before?.group && before.group !== automationGroup(before.takesOver)
+              ? before.group
+              : automationGroup(o.takesOver),
           changed: stamp,
         };
         const next: RuleDetail = before
@@ -1291,10 +988,19 @@ export function createFakeHomeRules(options: FakeHomeRulesOptions): FakeHomeRule
               runs: [],
               ...parts,
             };
+        const check = operations.check(
+          { of: 'draft', draft: String(input.draft) },
+          input.reviewed as string | undefined,
+          [],
+          next.on,
+        );
+        if ('error' in check) return refuse(check.error);
+        drafts.delete(String(input.draft));
         if (!before) runsOf.set(next.rule, []);
         rules.set(next.rule, next);
+        const accepted = check.commit(next.rule);
         emit({ kind: 'changed', what: ['rules'] } as HomeLiveMessage);
-        return { ok: true, output: next };
+        return { ok: true, output: { ...next, ...accepted } };
       }
       case 'rules.check': {
         if (!may(who)) return refuse({ code: 'not_allowed', need: 'admin' });
@@ -1313,7 +1019,7 @@ export function createFakeHomeRules(options: FakeHomeRulesOptions): FakeHomeRule
         if (input.anyway === true && who.role !== 'owner')
           return refuse({ code: 'not_allowed', need: 'owner' });
         // From 2.14 a rule takes over with its group, and only once every check matched or on the owner's word.
-        const group = r.group ? [...rules.values()].filter((x) => x.group === r.group) : [r];
+        const group = groupOf(r);
         const waiting = group.find((x) => x.check && x.check.state !== 'matched');
         if (on && waiting?.check && input.anyway !== true)
           return refuse({
@@ -1321,7 +1027,14 @@ export function createFakeHomeRules(options: FakeHomeRulesOptions): FakeHomeRule
             rule: waiting.rule,
             state: waiting.check.state,
           } as HomeError);
-        if (on && r.takesOver.length && !haAnswers)
+        const request = input as RuleSwitchReviewedInput;
+        const error = flows.has(r.rule) && flowRulesCallError('rules.switch', request);
+        if (error) return refuse(error);
+        const check = on
+          ? operations.check({ of: 'rule', rule: r.rule }, request.reviewed, request.together)
+          : null;
+        if (check && 'error' in check) return refuse(check.error);
+        if (on && group.some((x) => x.takesOver.length) && !haAnswers)
           return refuse({ code: 'home_assistant', problem: 'unreachable' } as HomeError);
         for (const other of group)
           if (other.rule !== r.rule)
@@ -1356,14 +1069,25 @@ export function createFakeHomeRules(options: FakeHomeRulesOptions): FakeHomeRule
                 : r.problem,
         };
         rules.set(r.rule, next);
+        const accepted = check?.commit(next.rule);
         emit({ kind: 'changed', what: ['rules'] } as HomeLiveMessage);
-        return { ok: true, output: row(next) };
+        return {
+          ok: true,
+          output: {
+            ...row(next),
+            ...(!ruleEditableForMinor(next.body, who.minor ?? minor) && { editable: false }),
+            ...accepted,
+          },
+        };
       }
       case 'rules.delete': {
         if (!may(who)) return refuse({ code: 'not_allowed', need: 'admin' });
         const r = rules.get(input.rule as string);
         if (!r) return refuse({ code: 'not_found', what: 'rule' } as HomeError);
         rules.delete(r.rule);
+        flows.remove(r.rule);
+        operations.remove(r.rule);
+        lighting.holds.delete(r.rule);
         emit({ kind: 'changed', what: ['rules'] } as HomeLiveMessage);
         return { ok: true, output: { deleted: true, handedBack: r.takesOver.map((c) => c.entity) } };
       }
@@ -1377,7 +1101,7 @@ export function createFakeHomeRules(options: FakeHomeRulesOptions): FakeHomeRule
         return draftScene(input as unknown as SceneDraftInput, who.name);
       case 'scenes.save': {
         if (!may(who)) return refuse({ code: 'not_allowed', need: 'admin' });
-        const d = takeDraft(String(input.draft), 'scene');
+        const d = findDraft(String(input.draft), 'scene');
         if (d?.kind !== 'scene') return refuse({ code: 'not_found', what: 'draft' } as HomeError);
         const o = d.out as Pick<SceneRow, 'name' | 'says' | 'room' | 'sets'> & { scene: string | null };
         const before = o.scene ? scenes.get(o.scene) : undefined;
@@ -1385,7 +1109,7 @@ export function createFakeHomeRules(options: FakeHomeRulesOptions): FakeHomeRule
         const next: SceneRow = before
           ? { ...before, name: o.name, says: o.says, room: o.room, sets: o.sets, problem: null }
           : {
-              scene: countedId('hs', o.name || 'scene', ++counted),
+              scene: String(input.draft).replace(/^hd_/, 'hs_'),
               name: o.name,
               says: o.says,
               room: o.room,
@@ -1395,15 +1119,24 @@ export function createFakeHomeRules(options: FakeHomeRulesOptions): FakeHomeRule
               problem: null,
               usedBy: [],
             };
+        const check = operations.check(
+          { of: 'draft', draft: String(input.draft) },
+          input.reviewed as string | undefined,
+        );
+        if ('error' in check) return refuse(check.error);
+        drafts.delete(String(input.draft));
+        if (before && JSON.stringify(before.sets) !== JSON.stringify(next.sets)) next.from = null;
         scenes.set(next.scene, next);
+        const accepted = check.commit(next.scene);
         emit({ kind: 'changed', what: ['scenes'] } as HomeLiveMessage);
-        return { ok: true, output: next };
+        return { ok: true, output: { ...next, ...accepted } };
       }
       case 'scenes.delete': {
         if (!may(who)) return refuse({ code: 'not_allowed', need: 'admin' });
         const scene = scenes.get(input.scene as string);
         if (!scene) return refuse({ code: 'not_found', what: 'scene' } as HomeError);
         scenes.delete(scene.scene);
+        operations.remove(scene.scene);
         const usedBy = [...rules.values()].filter(
           (r) =>
             r.body.kind === 'steps' &&
@@ -1437,17 +1170,70 @@ export function createFakeHomeRules(options: FakeHomeRulesOptions): FakeHomeRule
 
   const minor = options.minor ?? HOME_API.minor;
   return {
+    hasScene: (id) => scenes.has(id),
+    windowRun: (id) => windowCheck.runs.find((r) => r.run === id),
+    windowActive: () =>
+      rules.get(WINDOW_ALERT.rule)?.body === windowCheck.detail.body && !!rules.get(WINDOW_ALERT.rule)?.on,
+    windowAnswered(run) {
+      const current = rules.get(WINDOW_ALERT.rule);
+      if (!current) return;
+      windowCheck.runs.unshift(run);
+      current.lastRun = RunSummary.parse(run);
+      current.runs = windowCheck.runs.map((r) => RunSummary.parse(r));
+      emit({ kind: 'changed', what: ['rules'] });
+    },
     answer(call, input, who) {
       if (!RULE_CALLS.includes(call)) return undefined;
+      const agreed = Math.min(who.minor ?? minor, minor);
+      if (
+        call === 'rules.draft' ||
+        call === 'rules.operations' ||
+        call === 'rules.flows' ||
+        call === 'rules.lighting' ||
+        call === 'rules.save' ||
+        call === 'scenes.save' ||
+        call === 'rules.switch'
+      ) {
+        const read = readCall('home_box', call, input, agreed, minor);
+        if (!read.ok) return Promise.resolve(refuse(read.error));
+      }
+      if (call === 'rules.draft' || call === 'rules.save') {
+        const draft = call === 'rules.save' ? drafts.get(String(input.draft)) : undefined;
+        const proposed = draft?.kind === 'rule' ? draft.input : undefined;
+        const stored = rules.get(String(proposed?.rule ?? input.rule));
+        for (const body of [stored?.body, proposed?.body]) {
+          if (!body) continue;
+          const refusal = ruleEditRefusal(body, agreed, { major: 2, minor });
+          if (refusal) return Promise.resolve(refuse(refusal));
+        }
+      }
       // As a Home box at its minor answers: below 2.17 a step left out of a scene is refused as read only.
       return answer(call, input, who).then((out) =>
         out.ok
           ? {
               ok: true,
-              output: answerForMinor(call as HomeCallName, out.output as HomeCallOutput<HomeCallName>, minor),
+              output: answerForMinor(
+                call as HomeCallName,
+                out.output as HomeCallOutput<HomeCallName>,
+                agreed,
+              ),
             }
-          : out,
+          : refuse(errorForMinor(out.error, agreed, { major: 2, minor })),
       );
+    },
+    importOperations(action) {
+      if (action !== 'preview') options.resetMaintenance?.();
+      if (action === 'clear') {
+        operations.clear();
+        lighting.bringIn(null);
+      }
+      if (action === 'commit') {
+        lighting.bringIn(iso(0));
+        seedLighting(true);
+        const away = scenes.get(id16('hs', 'homeaway'));
+        operations.bringIn(away?.from ? away : undefined);
+      }
+      return minor >= HOME_OPERATION_REVIEWS_MINOR ? { operations: operations.counts } : {};
     },
     roomScenes: (room) =>
       [...scenes.values()].filter((s) => s.room === room).map((s) => ({ scene: s.scene, name: s.name })),
@@ -1464,16 +1250,39 @@ export function createFakeHomeRules(options: FakeHomeRulesOptions): FakeHomeRule
         const r = rules.get(rule);
         return r ? { name: r.name, on: r.on, body: r.body } : null;
       },
-      create(name, body) {
+      create(name, body, hold) {
         const stamp = { by: owner, at: iso(0) };
         const rule = countedId('hr', name || 'rule', ++counted);
+        lighting.holds.set(rule, hold ?? null);
+        const sets = [
+          ...new Set(
+            [...body.do, ...(body.until?.do ?? [])].flatMap((s) =>
+              s.do === 'set' ? [`${s.device}.${s.control}`] : [],
+            ),
+          ),
+        ];
+        const rooms = [
+          ...new Set(
+            sets.flatMap((value) => {
+              const room =
+                exampleLight(value)?.room ??
+                options.home?.devices.find((d) => d.values.some((v) => v.id === value))?.room;
+              return room ? [room] : [];
+            }),
+          ),
+        ];
+        for (const step of [...body.do, ...(body.until?.do ?? [])]) {
+          if (step.do !== 'media') continue;
+          const room = options.mediaRoom?.(step.player);
+          if (room && !rooms.includes(room)) rooms.push(room);
+        }
         rules.set(rule, {
           rule,
           name,
           says: ruleSays(body, new Map(), scenes, personName),
           body,
-          rooms: [],
-          sets: [],
+          rooms,
+          sets,
           takesOver: [],
           on: false,
           kind: 'steps',
@@ -1490,6 +1299,8 @@ export function createFakeHomeRules(options: FakeHomeRulesOptions): FakeHomeRule
       },
       remove(rule) {
         rules.delete(rule);
+        operations.remove(rule);
+        lighting.holds.delete(rule);
         runsOf.delete(rule);
         emit({ kind: 'changed', what: ['rules'] } as HomeLiveMessage);
       },

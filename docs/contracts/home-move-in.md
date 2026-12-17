@@ -157,3 +157,148 @@ the import and move progress are gone, including edits to imported items, import
 dashboard copies and their starts, reviews, AI move suggestions and temporary light permission. The box
 keeps separate Home items, its Home Assistant connection, audit records and any pause. It sends nothing
 to Home Assistant. The apps refresh Home data and return to the move's first step, Connect.
+
+## The migration ledger on Home API 2.24
+
+The contract is `migration.ledger` in `v2/migration-ledger.ts`, with examples in `v2/migration-ledger-examples.ts`.
+Below 2.24 the call is `unknown_call`, and an app keeps showing `migration.status`. Owners and admins read it through
+their own session by any route; `migrationLedgerView` says what an app shows. It answers a `summary`, pages of
+`originals`, `groups` and `tasks`, and one `original`'s detail. The summary's `revision` changes with anything in the
+ledger. A frozen baseline has a score; the score of the baseline before stays beside it.
+
+Only the owner changes anything, on the home network or the box's own Link (`migrationLedgerRouteAllowed`). Each change
+names the `revision` the owner saw and a `request` id:
+
+- `essential.set` chooses which tasks are essential.
+- `task.add` records an essential task Bring in couldn't find, such as a wall switch, an alert, a dashboard or a
+  protection: a `name`, a `kind` and up to 16 `originals` it depends on (each once; none when the owner knows none).
+  The Home box makes its reference. The task is always the owner's (`from: 'owner'`), essential and untested; no field
+  can say otherwise, and `saved.task` is refused if it does. `essential.set` changes it later like any task. Bring in's
+  own tasks say `from: 'import'`.
+- `changes.accept` lets a changed source join the baseline and restarts that original's trials.
+
+Once a baseline is frozen, each change starts the next baseline version. The Home box checks `task.add` in the order
+`ledgerTaskAddCheck` gives. A request id that already made a change is answered as the first time (`again`) when it is
+the same task at the same revision, so a lost answer can be asked again; any other use of that request id is
+`request_reused`. Then the box checks for a ledger changed since (`stale`), an original it doesn't hold (`unknown_ref`)
+and an owner who already added 100 tasks (`LEDGER_OWNER_TASKS_MAX`, `full`). A refusal changes nothing and carries only
+why and the revision now. The app reads the ledger again and never sends a choice again by itself.
+
+No change raises an original's stage, records a task's result, switches a rule, controls a device or hands control
+over. An original counts as verified only with at least three pinned trials, all matched. A compatibility control
+never shows as independent.
+
+## Channels and local push setup on Home API 2.25
+
+The contract is `devices.channels` in `v2/device-channels.ts` and `push.setup` in `v2/push-setup.ts`, with examples in
+`v2/channel-setup-examples.ts`. Both are the owner's alone, reads included, in their own session on the home network or
+the box's own Link (`channelSetupRouteAllowed`); a linked Whombat's screen or assistant never asks them. Below 2.25 they
+are `unknown_call` and no older answer changes. Refusals are answers of the calls (`refused`, with why and the revision
+now), so 2.25 adds no error code and no live message: changes reach the owner as `changed` with `devices`, `rules`,
+`discovery` and `connectors`. `deviceChannelsView` and `pushSetupView` say what an app shows for one Home box.
+
+### What stands behind each value: `devices.channels`
+
+- `summary`, then pages of `channels` (up to 50, at least 20 while more are left; filter by writer state, device or
+  `attention`), `ties` (up to 20, at least 12) and `approvals` (up to 32, at least 16), and one `channel`'s detail with its
+  tie and the rules that write it.
+- A row names the radio, the output and the gang by the Home box's own references (`pr_…`, `po_…`, a gang number of the
+  device), never an address, a MAC, a node number, a topic or a bridge's resource. `identity.match` is `exact` or only
+  `inferred`; a guess never writes. The terms a rule pins (direction, value type, unit, step, range, states, feedback)
+  are listed; freshness (`available`, `stale`, `unknown`, `unavailable` and when the last reading came) never pins.
+- `writer` says who writes it: this record (`writes`), nobody (`read_only`: it reads only, is a guess or sends nothing),
+  a more native route (`secondary`: Zigbee, then Hue, then Matter, then a connector or a push device), or a `tie` of
+  equal routes to one radio or of records claiming one gang, which nobody writes until the owner chooses (`chosen`,
+  `not_chosen`). KNX group addresses and Modbus registers never tie.
+- The owner's only change: `writer.preview` for a tie, with `choose` `{kind: 'confirm', device}` (one of its claimants)
+  or `{kind: 'revoke'}` (when one is chosen), at the revision seen. The preview lists every value and gang before and
+  after, and every enabled rule that writes them: `held` when it writes through the record that will write (it stays
+  held until a person checks it and switches it off and on with `rules.switch`) and `refused` otherwise. Its token holds
+  for five minutes, once, for that owner, change and revision. `writer.confirm` names the token and a request id.
+  The Home box checks a preview in the order `writerPreviewCheck` gives and a confirmation in the order
+  `setupConfirmCheck` gives: the same request again is answered as the first time (`again`); another token with that
+  request id is `request_reused`; a used, foreign or unknown token `unknown_confirm`; a late one `expired`; a changed
+  revision `stale`. The app reads again and the owner previews again; nothing is sent again by itself.
+- `approvals` lists each enabled rule whose pin no longer holds, with each value, the scene it comes through and why
+  (`device_removed`, `device_replaced`, `channel_changed`, `writer_changed`, `another_writer`, `writer_unconfirmed`), and
+  up to three next steps that open existing calls (`choose_writer` first while its tie waits).
+
+### Local MQTT and ESPHome: `push.setup`
+
+- The box's operator provisions broker connections and ESPHome keys outside the app. The owner sees each by reference
+  and the operator's name (`pc_…`, `pk_…`), never a socket, a path, an address, a login or a key. Nodes (`pn_…`) say
+  whether their encrypted session is up and with which key.
+- `candidates` are exactly what MQTT discovery or an encrypted node's entity list showed (`pd_…`): name, type, unit,
+  whether it can be written, `status` (`ready`, `unsupported` with each field Home can't use, `ambiguous`, `native_route`,
+  `unavailable`, `stale`, `added`, `changed`) and freshness; never a topic, unique id, object id, address or MAC.
+  `endpoints` (`pe_…`) are what the owner added, with their Home device and values, write permission, status and the
+  retained, stale, early or unreadable messages Home ignored this session.
+- Capacity is each family's budget of endpoints (MQTT and ESPHome apart), ESPHome's budget of nodes and each node's
+  budget of entities, as the Home box says them. `pushCapacityAfter` and `pushCapacityFits` work out a change.
+- Changes go as `preview` then `confirm`, as above: `add` candidates read-only or with writes at Ask me (never allowed),
+  `remove` endpoints, `key.set` (a node's first key, or another to rotate to; its endpoints wait for it, keeping their
+  device, history and permissions), `key.revoke`, and `connection.revoke`. A preview gives the capacity after it and
+  `fits`; one that doesn't fit has no token, so the owner can't save it and what is set up keeps working. The Home box
+  checks a preview in the order `pushPreviewCheck` gives: `stale`, `unknown_ref`, then `already_added`, `unsupported`,
+  `ambiguous`, `native_route`, `not_ready` for each candidate, or `same_key`, `key_in_use`, `not_ready`, or
+  `nothing_to_revoke`.
+- Commands to push devices are never queued, retried or replayed after a reconnect, and a retained or stale message is
+  never a report.
+
+The app keeps a preview's token for its own Home box and call only: `setupConfirmInput` gives the confirmation to send
+while it holds, or nothing.
+
+## Entity coverage and app sensors on Home API 2.27
+
+The contracts are `migration.entities` in `v2/entity-coverage.ts` and `app.sensors` in `v2/app-sensors.ts`, with
+examples in `v2/entity-coverage-examples.ts` and `v2/app-sensors-examples.ts`. Below 2.27 both are `unknown_call` and no
+older answer changes; `migration.ledger` and `migration.status` stay as they are. A linked Whombat's screen or assistant
+never asks them. Refusals are answers of the calls (`refused`), so 2.27 adds no error code and no live message.
+
+### What each Home Assistant entry needs: `migration.entities`
+
+- Owners and admins read the `summary` and the `queue` by any route. The Home box's own coverage service works them
+  out; the call only carries them. Both are counts: the frozen baseline's `score` (with `earlier`, the baseline before,
+  beside it), `current` (the entries as they are now, with how many changed or aren't in the baseline), seven `tracks`
+  (essential, telemetry, settings, app sensors, templates, broker fields, cloud fields), `unsupported` and the queue's
+  buckets. `unsupported` keeps hardware, accounts, field types and services only Home Assistant has apart, each by
+  platform or field type and why (a unit, a device class, a domain, a helper). The queue puts essential dependencies
+  first, then safety, then the routines still waiting, then what dashboards and independent routines use.
+- An entry is independent only when every read, event, write and freshness check it needs passed against the Home
+  box's own signed, version-bound independent observation. A compatibility control, a stale reading, an unavailable
+  API or an empty widget earns nothing. Needed is `entityIndependentNeeded` (95%, rounded up). `entityPercentBp` gives
+  a percentage only when the inventory and the baseline were read whole; the schemas refuse a percentage, a credit or a
+  count that doesn't add up otherwise. `migrationEntitiesView` says what an app shows, and `percentBp` there is null
+  until it is whole.
+- Only the owner, on the home network or the box's own Link (`migrationEntitiesRouteAllowed`), reads `entries` (pages
+  of up to 40, at least 12 while more are left; filter by stage, tier, track, family, gap, unsupported, changed or
+  essential) and one `entry`'s detail. A row names the entry by the Home box's random reference (`ec_…`) and a name a
+  person gave it, never a Home Assistant entity, unique or device id, an address, a topic, a formula or a raw unit.
+- Only the owner moves the baseline: `baseline.preview` with `accept` `{kind: 'freeze'}` (the whole inventory) or
+  `{kind: 'changes', entries}` (up to 32 changed entries, each at the version seen), at the revision seen. The preview
+  says what the baseline gains, loses and restarts, and whether the inventory was whole; its token holds for five
+  minutes, once, for that owner, change and revision. `baseline.confirm` names the token and a request id. The Home box
+  checks a preview in the order `entityBaselinePreviewCheck` gives (`stale`, `no_inventory`, `empty`, `not_changed`,
+  `no_baseline`, `unknown_ref`, `version_changed`) and a confirmation in the order `entityBaselineConfirmCheck` gives
+  (the same request again is `again`; then `request_reused`, `unknown_confirm`, `expired`, `stale`).
+  `entityBaselineConfirmInput` gives the confirmation to send while the app's preview holds, or nothing.
+- No action records evidence, raises a stage, binds a value or hands control over. Changes reach owners and admins as
+  `changed` with `migration`.
+
+### A person's own phone: `app.sensors`
+
+- Each person, in their own session, binds only the phone they ask from (a way in of kind `phone`; anything else is
+  `not_phone`): `bind` with a request id, the `sensors` they pick (`battery_level`, `battery_charging`), the `audience`
+  (`self` or `household`) and the term in `days` (1, 7, 30 or 90), all chosen explicitly. A binding names no person and
+  no phone, so nobody binds for someone else and consent never carries to another phone. Binding again replaces that
+  phone's binding with no readings. `appSensorBindCheck` gives the order.
+- `report` comes only from the phone that made the binding (any other is `unknown_ref`), while it holds (`ended`), of the
+  sensors it grants (`not_granted`). A reading from the future, older than 30 minutes, not newer than the one kept, or
+  the same value within a minute is ignored (`appSensorReportCheck`, `appSensorReadingCheck`). `appSensorReportInput`
+  builds what a phone sends.
+- `mine` lists the person's own bindings, one per phone; `household` lists what people share with everyone, active
+  bindings only, with no way in or binding reference. `revoke` ends one of the person's bindings at once
+  (`appSensorRevokeCheck`). Revoking, the term running out, or removing the phone or the person clears its readings.
+- No coordinates, zones, network names, addresses, carriers or names a phone makes up: the strict schemas refuse them.
+  Presence stays `presence.report`'s, and rules don't read app sensors in 2.27. A binding made, replaced, revoked or
+  ended reaches the person's own sessions as `changed` with `you`, and when shared, everyone as `changed` with `people`.

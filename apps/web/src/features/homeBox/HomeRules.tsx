@@ -17,6 +17,8 @@ import {
   type HomeRunMark,
   type HomeViewOptions,
   homeRoomRulesCount,
+  homeRuleBurstAllows,
+  homeRuleBurstView,
   homeRuleCheckLine,
   homeRuleChecksSpoken,
   homeRuleEditable,
@@ -40,7 +42,17 @@ import {
   type Overview,
 } from '@whombat/client/home-box';
 import { homeBoxQueryKey } from '@whombat/client/home-box/react';
-import { fillWords, homeAppError, homeBoxName, homeMoveAiSpoken } from '@whombat/client/home-box-app';
+import {
+  fillWords,
+  homeAppError,
+  homeBoxName,
+  homeFlowsShown,
+  homeFlowsWords,
+  homeMoveAiSpoken,
+  homeOperationReviewsMay,
+  homeOperationReviewsSpoken,
+  homeOperationWords,
+} from '@whombat/client/home-box-app';
 import {
   type HomeRuleSwitching,
   type HomeRulesAll,
@@ -55,6 +67,7 @@ import {
 } from '@whombat/client/home-box-app/react';
 import {
   ArrowLeftRight,
+  Bell,
   Check,
   ChevronRight,
   CircleMinus,
@@ -70,6 +83,7 @@ import {
   SlidersVertical,
   Sparkle,
   TriangleAlert,
+  Workflow,
   Zap,
 } from 'lucide-react';
 import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
@@ -84,6 +98,18 @@ import { useHomeApi, useHomeBoxHere } from '../homeBoxApp/context';
 import { HomeMigrateRulesLine } from '../homeBoxApp/HomeMigrateParts';
 import { HomeAsk } from '../homeBoxApp/HomeQuestion';
 import c from './HomeControls.module.css';
+import { HomeFlowsArea } from './HomeFlows';
+import { HomeGroups } from './HomeGroups';
+import { RuleLighting, SwitchOverLighting } from './HomeLightingRepair';
+import { RuleMedia } from './HomeMediaGrant';
+import {
+  homeOperationReviewsHere,
+  ImportGapsCard,
+  RuleOperationsCard,
+  SwitchReviewHere,
+} from './HomeOperationReview';
+import { RuleBurstCard, RuleBurstNote, RuleBurstWhy, useRuleBurstIds } from './HomeRuleBurst';
+import b from './HomeRuleBurst.module.css';
 import { SceneEditorDialog } from './HomeRuleEditor';
 import { homeRuleReuseShown, RuleReuse } from './HomeRuleReuse';
 import x from './HomeRules.module.css';
@@ -98,6 +124,7 @@ import {
   RunDeliveries,
   useWorkshopHere,
 } from './HomeWorkshop';
+import ws from './HomeWorkshop.module.css';
 import { HomeWorkshopHelpers } from './HomeWorkshopHelpers';
 import { useHomeControls } from './homeControls';
 import {
@@ -174,9 +201,13 @@ export function HomeRulesProvider({
   useEffect(() => {
     if (eager) setDemanded(true);
   }, [eager]);
-  const switching = useHomeRuleSwitch(app);
+  // From 2.28 switching on shows what it sends first, to the owners and admins who switch.
+  const reviews = !!here && homeOperationReviewsSpoken(here.version) && homeOperationReviewsMay(here.role);
+  const switching = useHomeRuleSwitch(app, { reviews });
   const canFetch =
-    spoken && (eager || demanded || switching.checkNeeded !== null) && here?.state.phase !== 'connecting';
+    spoken &&
+    (eager || demanded || switching.checkNeeded !== null || switching.review !== null) &&
+    here?.state.phase !== 'connecting';
   const devices = useHomeDeviceNames(homeBox, canFetch);
   const rules = useHomeRules(app, { enabled: canFetch });
   const home = here ? homeBoxName(here.entry) : '';
@@ -218,6 +249,7 @@ export function HomeRulesProvider({
       <RulesContext.Provider value={value}>
         {children}
         {value && homeRuleChecksSpoken(here?.version) ? <CheckNeededHere r={value} /> : null}
+        {value && reviews ? <SwitchReviewHere r={value} /> : null}
       </RulesContext.Provider>
     </RulesDemandContext.Provider>
   );
@@ -249,34 +281,52 @@ function MarkIcon({ mark, size }: { mark: HomeRunMark; size: number }) {
   return <Icon icon={icon} size={size} />;
 }
 
-/** The switch: acts at once both ways; while the Home box switches Home Assistant's version it waits, hollow. */
+/**
+ * The switch: acts at once both ways; while the Home box switches Home Assistant's version it waits, hollow. A rule
+ * that can't go on (`heldOn`, the id of why: its burst) keeps its switch off, focusable and described by why; it still
+ * goes off.
+ */
 function RuleSwitch({
   rule,
   on,
   label,
   switching,
+  heldOn = null,
 }: {
   rule: string;
   on: boolean;
   label: string;
   switching: HomeRuleSwitching;
+  heldOn?: string | null;
 }) {
   const pending = switching.pending.get(rule) ?? null;
   const shown = pending ? pending === 'on' : on;
+  const held = !on && !pending && heldOn !== null;
   return (
     <button
       type="button"
       role="switch"
-      className={cx(c.toggle, pending && c.pend)}
+      className={cx(c.toggle, pending && c.pend, held && b.blocked)}
       aria-checked={shown}
       aria-label={label}
       aria-busy={pending ? true : undefined}
+      aria-disabled={held ? true : undefined}
+      aria-describedby={held && heldOn ? heldOn : undefined}
       onClick={() => {
-        if (!pending) void switching.set(rule, !on);
+        if (!pending && !held) void switching.set(rule, !on);
       }}
       data-home-rule-switch={rule}
+      data-home-rule-switch-held={held ? '' : undefined}
     />
   );
+}
+
+/** Where Edit to fix goes: the editor, for those who change this rule here; null for anyone else. */
+function burstEditTo(
+  r: HomeRulesHere,
+  row: Pick<HomeRulesAll['rules'][number], 'rule' | 'kind' | 'editable'>,
+) {
+  return r.may && row.kind === 'steps' && homeRuleEditable(row) ? homeRuleEditPath(r.base, row.rule) : null;
 }
 
 /** Edit: the automation's editor, for owners and admins; a program of the Home box's own has none. */
@@ -308,6 +358,10 @@ function RuleRow({ row, first }: { row: HomeRulesAll['rules'][number]; first: bo
   // Handed back and not taken yet: the note says where it stands, so the Home Assistant line would only repeat it.
   const ha = row.problem?.problem === 'counterpart' ? null : view.ha;
   const lock = homeRuleLockView(row, r.o);
+  // Too many commands at once (2.37): the note says what to do, and the switch can't go on meanwhile.
+  const burst = homeRuleBurstView(row, { ...r.o, may: r.may });
+  const burstIds = useRuleBurstIds();
+  const heldOn = burst && !homeRuleBurstAllows(row, true) ? burstIds.why : null;
   return (
     <div className={cx(x.rule, first && x.first)} data-home-rule={row.rule} data-home-rule-on={row.on}>
       <Link to={homeRulePath(r.base, row.rule) as never} className={x.name}>
@@ -349,7 +403,16 @@ function RuleRow({ row, first }: { row: HomeRulesAll['rules'][number]; first: bo
           <EditLink rule={row.rule} label={row.name} />
         ) : null}
         {r.may ? (
-          <RuleSwitch rule={row.rule} on={row.on} label={view.switchLabel} switching={r.switching} />
+          <>
+            <RuleSwitch
+              rule={row.rule}
+              on={row.on}
+              label={view.switchLabel}
+              switching={r.switching}
+              heldOn={heldOn}
+            />
+            {burst ? <RuleBurstWhy id={burstIds.why} view={burst} /> : null}
+          </>
         ) : (
           <span className={cx(styles.val, !row.on && styles.off)} data-home-rule-word={row.on ? 'on' : 'off'}>
             {row.on ? rw.tab.on : rw.tab.off}
@@ -362,6 +425,9 @@ function RuleRow({ row, first }: { row: HomeRulesAll['rules'][number]; first: bo
           <span>{view.note}</span>
         </p>
       ) : null}
+      {burst ? (
+        <RuleBurstNote id={burstIds.note} view={burst} name={row.name} editTo={burstEditTo(r, row)} />
+      ) : null}
     </div>
   );
 }
@@ -370,8 +436,12 @@ function RuleRow({ row, first }: { row: HomeRulesAll['rules'][number]; first: bo
 
 export function AutomationsTab({ w }: { w: Words }) {
   const r = useHomeRulesHere();
+  const here = useHomeBoxHere();
   const rw = useLocaleWords(homeRulesWords);
   const ew = useLocaleWords(homeRuleEditorWords);
+  const fw = useLocaleWords(homeFlowsWords);
+  const ow = useLocaleWords(homeOperationWords);
+  const [importsOpen, setImportsOpen] = useState(false);
   const [find, setFind] = useState('');
   const [show, setShow] = useState<HomeRulesShow>('all');
   if (!r) return null;
@@ -381,6 +451,10 @@ export function AutomationsTab({ w }: { w: Words }) {
   if (!all) return null;
   const move = homeRulesMoveLine(all, { ...r.o, role: r.role });
   const view = homeRulesTabView(all, { ...r.o, show, find, roomOrder: r.roomOrder });
+  // Flows and Scripts show for this person exactly as their cards decide it; the way to them follows the same rule.
+  const flows =
+    !!here &&
+    homeFlowsShown({ minor: r.minor, role: r.role, connected: here.state.phase === 'open' }).view === 'shown';
   const option = (value: HomeRulesShow, label: string, count: number) => ({
     value,
     label: (
@@ -420,6 +494,7 @@ export function AutomationsTab({ w }: { w: Words }) {
         {r.may ? (
           <span className={x.toolsEnd}>
             <HomeWorkshopJump />
+            {flows ? <FlowsJump label={fw.card.jump} /> : null}
             <HomeAsk start={{ kind: 'rule' }} />
             <Link
               to={homeRuleEditPath(r.base, null) as never}
@@ -458,9 +533,68 @@ export function AutomationsTab({ w }: { w: Words }) {
           </div>
         </section>
       ))}
-      <HomeWorkshopArea helpers={<HomeWorkshopHelpers />} />
+      <HomeWorkshopArea
+        helpers={
+          <>
+            <HomeWorkshopHelpers />
+            <HomeGroups />
+          </>
+        }
+      />
+      {flows ? (
+        <section id={FLOWS_ANCHOR} tabIndex={-1} aria-label={fw.card.jump} className={x.flowsPlace}>
+          <HomeFlowsArea />
+        </section>
+      ) : null}
+      {r.may && homeOperationReviewsHere(r) ? (
+        <>
+          <button
+            type="button"
+            className={cx(styles.btn, styles.ghost, ws.jump)}
+            data-home-import-review=""
+            aria-expanded={importsOpen}
+            onClick={() => setImportsOpen(!importsOpen)}
+          >
+            {ow.gaps.title}
+          </button>
+          {importsOpen ? (
+            <>
+              <ImportGapsCard r={r} />
+              <SwitchOverLighting r={r} />
+            </>
+          ) : null}
+        </>
+      ) : null}
       <ShadowLine text={homeRulesClosing(r.role, null, r.home, r.o)} icon={Info} />
     </>
+  );
+}
+
+/** Where the way to Flows and Scripts lands: their two cards, taking the keyboard together. */
+const FLOWS_ANCHOR = 'home-flows-place';
+
+/**
+ * Flows and scripts, beside Templates and helpers. They come after every automation, Templates, helpers and Groups, so
+ * this takes owners and admins straight there and gives the keyboard to the cards, as the way to Templates does.
+ */
+function FlowsJump({ label }: { label: string }) {
+  return (
+    <a
+      href={`#${FLOWS_ANCHOR}`}
+      className={cx(styles.btn, styles.ghost, ws.jump)}
+      data-home-flows-jump=""
+      onClick={(e) => {
+        const to = document.getElementById(FLOWS_ANCHOR);
+        if (!to) return;
+        e.preventDefault();
+        const still = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches ?? false;
+        to.scrollIntoView?.({ block: 'start', behavior: still ? 'auto' : 'smooth' });
+        to.focus({ preventScroll: true });
+      }}
+    >
+      <Icon icon={Workflow} size={16} />
+      {label}
+    </a>
   );
 }
 
@@ -596,6 +730,7 @@ export function RulePage({ rule, w, banner }: { rule: string; w: Words; banner: 
   ];
   const names = useRulePageNames(useHomeApi(), r?.o.names ?? NO_RULE_NAMES, setDevices);
   const workshop = useWorkshopHere();
+  const burstIds = useRuleBurstIds();
   // A Home box without checks says a rule waits only for what holds it: the AI move's suggestion for it.
   const holding = useHomeMoveAiHolding(
     r?.app ?? null,
@@ -622,6 +757,9 @@ export function RulePage({ rule, w, banner }: { rule: string; w: Words; banner: 
   const gone = detail.isError && homeAppError(detail.error)?.code === 'not_found';
   const lock = d ? homeRuleLockView(d, o) : null;
   const checkLine = d ? homeRuleCheckLine(d, { ...o, holding }) : null;
+  // Too many commands at once (2.37): its card comes first, and the switch can't go on meanwhile.
+  const burst = d && r ? homeRuleBurstView(d, { ...o, may: r.may }) : null;
+  const heldOn = d && burst && !homeRuleBurstAllows(d, true) ? burstIds.why : null;
   // Copy to another room: owners and admins, live with a Home box that copies, any automation made of steps.
   const reuse =
     d && here
@@ -645,7 +783,8 @@ export function RulePage({ rule, w, banner }: { rule: string; w: Words; banner: 
                 <span aria-hidden="true">
                   {(pending ? pending === 'on' : d.on) ? rw.page.on : rw.page.off}
                 </span>
-                <RuleSwitch rule={d.rule} on={d.on} label={d.name} switching={r.switching} />
+                <RuleSwitch rule={d.rule} on={d.on} label={d.name} switching={r.switching} heldOn={heldOn} />
+                {burst ? <RuleBurstWhy id={burstIds.why} view={burst} /> : null}
               </span>
             ) : (
               <span
@@ -699,6 +838,9 @@ export function RulePage({ rule, w, banner }: { rule: string; w: Words; banner: 
                 <span>{busyLine ?? failedNote}</span>
               </p>
             ) : null}
+            {burst ? (
+              <RuleBurstCard id={burstIds.note} view={burst} name={d.name} editTo={burstEditTo(r, d)} />
+            ) : null}
             <section className={styles.card}>
               <p className={x.sayBig}>
                 {d.says}
@@ -738,6 +880,32 @@ export function RulePage({ rule, w, banner }: { rule: string; w: Words; banner: 
                 rule={d.rule}
                 locale={language}
                 onOpenRule={(created) => void navigate({ to: homeRulePath(r.base, created) } as never)}
+              />
+            ) : null}
+            {r.may && homeOperationReviewsHere(r) ? (
+              <RuleOperationsCard
+                key={`operations:${d.rule}`}
+                r={r}
+                rule={d.rule}
+                on={d.on}
+                burstEffect={burst?.effect ?? null}
+              />
+            ) : null}
+            {here ? (
+              <RuleLighting
+                key={`lighting:${here.box}:${here.state.phase === 'open' ? here.state.you.person : ''}:${d.rule}`}
+                r={r}
+                rule={d.rule}
+                kind={d.kind}
+              />
+            ) : null}
+            {here ? (
+              <RuleMedia
+                key={`media:${here.box}:${here.state.phase === 'open' ? here.state.you.person : ''}:${d.rule}`}
+                r={r}
+                rule={d.rule}
+                kind={d.kind}
+                body={d.body}
               />
             ) : null}
             {workshop ? (
@@ -805,6 +973,21 @@ export function RulePage({ rule, w, banner }: { rule: string; w: Words; banner: 
                     <div className={styles.tfoot}>
                       <span>{rw.page.takesOverFoot}</span>
                     </div>
+                  </section>
+                ) : null}
+                {view.alerts.length ? (
+                  <section className={styles.card} data-home-rule-alerts="">
+                    <CardHead icon={Bell} title={rw.page.alerts} sub={rw.page.alertsSub} />
+                    {view.alerts.map((a, i) => (
+                      <div key={a.at} className={cx(styles.lr, x.hrow, i === 0 && styles.first)}>
+                        <div className={styles.tx}>
+                          <b>{a.title}</b>
+                          <small>{a.line}</small>
+                          <p className={x.hv}>{a.detail}</p>
+                          {a.answers ? <p className={x.hv}>{a.answers}</p> : null}
+                        </div>
+                      </div>
+                    ))}
                   </section>
                 ) : null}
                 {view.sets.length ? (

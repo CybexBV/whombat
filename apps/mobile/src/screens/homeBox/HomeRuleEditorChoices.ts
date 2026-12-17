@@ -33,7 +33,11 @@ export function useRuleEditorChoices(
     minor: rules?.minor ?? null,
     route: open ? open.route : null,
   });
-  const values = useHomeRuleWorkshopValues(rules?.app ?? null, { reach, scope: who.current });
+  const values = useHomeRuleWorkshopValues(rules?.app ?? null, {
+    reach,
+    scope: who.current,
+    minor: rules?.minor ?? null,
+  });
   const choices = useMemo(
     () => (base ? homeRuleChoicesIn(base, values, homeRuleEditorWords(locale)) : null),
     [base, values, locale],

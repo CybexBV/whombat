@@ -1,0 +1,163 @@
+/*
+ * Players and screens on Home (Home API 2.35), drawn as the household cards around them (Household.module.css,
+ * docs/design-handoff/home-everywhere/home.css): a player's controls inside the reference's sheet, each a group with
+ * its legend, and its fields at the reference's 44px. Tokens only.
+ */
+
+.status {
+  margin: 0 0 12px;
+  color: var(--mut);
+  font-size: 0.903rem;
+}
+
+.statusOk {
+  color: var(--ink2);
+}
+
+.section {
+  display: grid;
+  gap: 8px;
+  margin: 0 0 16px;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+
+.legend {
+  padding: 0;
+  margin-bottom: 4px;
+  font-weight: 700;
+}
+
+.line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.field {
+  min-width: 0;
+  width: 7.5em;
+  max-width: 100%;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-button);
+  background: var(--sf);
+  color: var(--ink);
+  font: 400 0.875rem var(--font-sans);
+}
+
+.select {
+  flex: 1 1 12em;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-button);
+  background: var(--sf);
+  color: var(--ink);
+  font: 400 0.875rem var(--font-sans);
+}
+
+.field:focus-visible,
+.select:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
+.hint {
+  margin: 0;
+  color: var(--mut);
+  font-size: 0.903rem;
+}
+
+.keys {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(8.5em, 1fr));
+  gap: 8px;
+}
+
+/* A choice: the whole row is a 44px target with its own control, sized by the text. */
+.option {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  min-height: 44px;
+  padding: 10px 0;
+  cursor: pointer;
+}
+
+.option + .option {
+  border-top: 1px solid var(--line);
+}
+
+.option input {
+  flex: none;
+  width: 1.2em;
+  height: 1.2em;
+  margin: 0.125em 0 0;
+  accent-color: var(--brand);
+}
+
+.option input:focus-visible {
+  outline: 3px solid var(--brand);
+  outline-offset: 3px;
+}
+
+.option input:disabled + span {
+  color: var(--mut);
+}
+
+.quiet {
+  color: var(--mut);
+  font-size: 0.903rem;
+}
+
+.once {
+  margin: 4px 0 0;
+  color: var(--mut);
+  font-size: 0.903rem;
+}
+
+/* An automation's review: each step's place over its words, the problem under it in the warning tone. */
+.steps {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.step {
+  display: grid;
+  gap: 2px;
+  padding: 10px 0;
+}
+
+.step + .step {
+  border-top: 1px solid var(--line);
+}
+
+.place {
+  color: var(--mut);
+  font-size: 0.903rem;
+}
+
+.problem {
+  margin: 2px 0 0;
+  color: var(--warn-text);
+  font-size: 0.903rem;
+}
+
+.pinned {
+  margin: 0 0 12px;
+  padding-left: 1.2em;
+  color: var(--ink2);
+  font-size: 0.903rem;
+}
+
+.bad {
+  color: var(--warn-text);
+}

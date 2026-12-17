@@ -15,7 +15,7 @@
 .h4 {
   margin: 16px 0 0;
   color: var(--ink);
-  font-size: 13.5px;
+  font-size: 0.84375rem;
   font-weight: 600;
 }
 
@@ -30,18 +30,18 @@
   display: inline-flex;
   align-items: baseline;
   gap: 5px;
-  height: 30px;
+  min-height: 30px;
   padding: 0 11px;
   border-radius: 9px;
   background: var(--sf2);
   color: var(--ink2);
-  font-size: 13.5px;
-  line-height: 30px;
+  font-size: 0.84375rem;
+  line-height: 1.875rem;
 }
 
 .cnts b {
   color: var(--ink);
-  font: 500 13.5px var(--font-mono);
+  font: 500 0.84375rem var(--font-mono);
 }
 
 .chk {
@@ -50,7 +50,7 @@
   gap: 10px;
   margin: 16px 0 0;
   color: var(--ink);
-  font-size: 14px;
+  font-size: 0.875rem;
   line-height: 1.45;
   cursor: pointer;
 }

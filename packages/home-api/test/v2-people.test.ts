@@ -52,10 +52,14 @@ describe('people and roles', () => {
     expect(open.sort()).toEqual(['join.find', 'tunnel.close', 'tunnel.open', 'tunnel.send']);
   });
 
-  it('keeps people, invites, joins, jobs, recovery, the Home box’s own Link, remote help, the builder, sharing and the move’s compatibility to the owner', () => {
+  it('keeps people, invites, joins, jobs, recovery, the Home box’s own Link, remote help, the builder, sharing, the move’s compatibility, channels, local push setup, groups and their actions, camera grants, workflow changes, equipment review, alarm setup, online accounts and confirming maintenance jobs to the owner', () => {
     const ownerOnly = homeBoxCalls.filter((n) => HOME_CALLS[n].need === 'owner').sort();
     expect(ownerOnly).toEqual(
       [
+        'alarm.operation',
+        'alarm.setup',
+        'alarm.setup.preview',
+        'alarm.setup.save',
         'backup.list',
         'backup.recovery.check',
         'backup.restore',
@@ -65,8 +69,15 @@ describe('people and roles', () => {
         'builder.signin.status',
         'builder.signin.submit',
         'builder.signout',
+        'cameras.access',
+        'cameras.access.revoke',
+        'cameras.access.set',
         'connectors.share.preview',
         'connectors.share.send',
+        'devices.channels',
+        'equipment.review',
+        'groups',
+        'groups.actions',
         'invites',
         'invites.cancel',
         'invites.make',
@@ -76,6 +87,9 @@ describe('people and roles', () => {
         'migration.clearImport',
         'migration.compatibility',
         'migration.control',
+        'migration.maintenance.confirm',
+        'online',
+        'online.set',
         'ownLink',
         'ownLink.set',
         'pause',
@@ -84,6 +98,7 @@ describe('people and roles', () => {
         'people.remove',
         'people.role',
         'people.ways.remove',
+        'push.setup',
         'recovery.written',
         'remoteHelp',
         'remoteHelp.confirmBegin',
@@ -95,6 +110,9 @@ describe('people and roles', () => {
         'updates.internet',
         'updates.internet.set',
         'voice.set',
+        'workflows.grants',
+        'workflows.payments',
+        'workflows.setup',
       ].sort(),
     );
     for (const name of ownerOnly) {
@@ -118,8 +136,15 @@ describe('people and roles', () => {
     }
   });
 
-  it('lets a Whombat’s screen only read and control widgets, apply scenes and switch lights off, and only with the screens job', () => {
-    const screenCalls: HomeCallName[] = ['widget', 'control', 'scenes.apply', 'lights.off'];
+  it('lets a Whombat’s screen only read and control widgets, apply scenes, switch lights off and list cameras and media players, and only with the screens job', () => {
+    const screenCalls: HomeCallName[] = [
+      'widget',
+      'control',
+      'scenes.apply',
+      'lights.off',
+      'cameras',
+      'media',
+    ];
     for (const name of screenCalls) {
       expect(askerRefusal(name, { who: 'screen', jobs: ['screens'] })).toBeNull();
       expect(askerRefusal(name, { who: 'screen', jobs: [] })).toEqual({ code: 'job_off', job: 'screens' });

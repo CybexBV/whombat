@@ -22,7 +22,14 @@ import { HOME_DASHBOARD_LIGHTS_MINOR } from './dashboard-lights.js';
 import { HOME_DASHBOARD_PAGES_MINOR } from './dashboard-pages.js';
 import { type DashboardsSaveInput, dashboardFitsBefore216, dashboardFitsWhole } from './dashboards.js';
 import { HomeError } from './errors.js';
+import { incidentPartAt } from './incident-for-minor.js';
+import { HOME_INCIDENT_ALERTS_MINOR } from './incident-steps.js';
+import { HOME_LIGHTING_MINOR } from './light-steps.js';
+import { lightingInputAt } from './lighting-for-minor.js';
+import { mediaPartAt } from './media-for-minor.js';
+import { HOME_MEDIA_MINOR } from './media-steps.js';
 import { HOME_MOVE_IN_MINOR } from './move-in.js';
+import { HOME_OPERATION_REVIEWS_MINOR } from './operation-reviews.js';
 import { type HomeRole, type LinkJob, roleMay } from './people.js';
 import { HOME_RULE_CHECKS_MINOR } from './rule-checks.js';
 import {
@@ -133,6 +140,32 @@ export function readCall(
     if ((parsed.data as { startFor?: string }).startFor !== undefined) {
       return { ok: false, error: { code: 'invalid_input', paths: ['startFor'] } };
     }
+  }
+  // Below 2.28 nobody saw a review, so a save or switch can't name one.
+  if (
+    (call === 'rules.save' || call === 'scenes.save' || call === 'rules.switch') &&
+    agreedMinor < HOME_OPERATION_REVIEWS_MINOR &&
+    (parsed.data as { reviewed?: string }).reviewed !== undefined
+  ) {
+    return { ok: false, error: { code: 'invalid_input', paths: ['reviewed'] } };
+  }
+  // Below 2.30 nobody saw an incident part, an answer trigger or quiet hours, so none may come in.
+  if (agreedMinor < HOME_INCIDENT_ALERTS_MINOR) {
+    if (call === 'notify.settings.set' && (parsed.data as { quiet?: unknown }).quiet !== undefined) {
+      return { ok: false, error: { code: 'invalid_input', paths: ['quiet'] } };
+    }
+    const at = incidentPartAt(parsed.data);
+    if (at !== null) return { ok: false, error: { code: 'invalid_input', paths: [at.slice(0, 120)] } };
+  }
+  // Below 2.32 nobody saw a season, a whole day, a light's fade or floor or a template's hold, so none may come in.
+  if (agreedMinor < HOME_LIGHTING_MINOR) {
+    const at = lightingInputAt(call, parsed.data);
+    if (at !== null) return { ok: false, error: { code: 'invalid_input', paths: [at.slice(0, 120)] } };
+  }
+  // Below 2.35 nobody saw a rule's media step, so none may come in.
+  if (agreedMinor < HOME_MEDIA_MINOR) {
+    const at = mediaPartAt(parsed.data);
+    if (at !== null) return { ok: false, error: { code: 'invalid_input', paths: [at.slice(0, 120)] } };
   }
   return { ok: true, call, input: parsed.data };
 }

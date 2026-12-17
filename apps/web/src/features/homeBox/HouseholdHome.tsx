@@ -3,6 +3,7 @@
  * with the one next step that helps, then the lighting summary, rooms by floor, what Home does next (never a preview
  * or a proposal) and the last reply. Everything is Home's own (`householdHomeView`); a read the Home box doesn't answer
  * keeps the existing Rooms page in its place.
+ * Cameras, alarm rehearsal, players and workflow controls have their own cards.
  */
 import { Link } from '@tanstack/react-router';
 import type { HomeViewOptions, Overview } from '@whombat/client/home-box';
@@ -32,8 +33,12 @@ import { HomeOverviewRooms } from '../homeDashboards/DashboardLights';
 import { RoomsAndDevices, useDashboardsHere } from '../homeDashboards/HomeDashboard';
 import d from '../homeDashboards/HomeDashboards.module.css';
 import { EverydaySetupCard } from './EverydaySetup';
+import { HomeAlarmHere } from './HomeAlarm';
+import { HomeWorkflowsCardHere } from './HomeWorkflows';
 import s from './Household.module.css';
+import { HouseholdCamerasHere } from './HouseholdCameras';
 import { HouseholdDriveway } from './HouseholdDriveway';
+import { HouseholdMediaHere } from './HouseholdMedia';
 import {
   Announcer,
   Banner,
@@ -155,6 +160,10 @@ export function HouseholdHome({
             <StateNotice read={read} w={w} empty={empty ? w.empty.home : null} onRetry={retry} />
           ) : null}
           {dashboard}
+          <HomeAlarmHere o={o} />
+          <HouseholdCamerasHere o={o} />
+          <HouseholdMediaHere o={o} rooms={read.input?.rooms} />
+          <HomeWorkflowsCardHere o={o} />
         </>
       ) : (
         <>
@@ -234,8 +243,12 @@ export function HouseholdHome({
                   )}
                 </Card>
               )}
+              <HouseholdCamerasHere o={o} />
+              <HouseholdMediaHere o={o} rooms={read.input?.rooms} />
+              <HomeWorkflowsCardHere o={o} />
             </div>
             <div className={s.column}>
+              <HomeAlarmHere o={o} />
               <Card
                 title={w.home.upNext}
                 extra={<More href={`${base}/routines`}>{w.nav.routines}</More>}

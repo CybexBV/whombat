@@ -8,7 +8,7 @@ import { HomeBoxV2Error } from '../homeBox/v2/whombat';
 import { QUERY_ROOT } from '../query/keys';
 import type { HomeAppApi } from './api';
 import { readHomeDiscovery } from './discovery';
-import { homeAppQueryKey } from './react';
+import { homeAppQueryKey } from './reactBase';
 
 function retryReadOnce(failureCount: number, error: unknown): boolean {
   return !(error instanceof HomeBoxV2Error) && failureCount < 1;

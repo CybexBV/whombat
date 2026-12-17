@@ -1,12 +1,13 @@
 /**
- * Migrate from Home Assistant against its mock (docs/design-handoff/home-migrate/index.html): Connect (the list and
- * the address and token), Bring in and its page after, Take over (the owner's and an admin's), what Home runs with
- * Hand back everything, What still needs Home Assistant with Start over, the card on Rooms, Settings' row and the page
- * of a Home box below 2.23. Light and dark at 1440×900; the steps also at 390 wide and in Dutch. Fixture mode's
- * made-up home is not the mock's (other rooms, counts and times), so the pictures can't be diffed pixel by pixel: each
- * screen's parts are found in both and measured (size, place, type and colour), and what only the data sets (a card's
- * height, a count's width) is left out. The app draws the mock's parts with the mock's class names (CSS modules), so a
- * mock selector finds the same part in the app; where a part has a name of its own there, the probe says so.
+ * Migrate from Home Assistant against its mock (docs/design-handoff/home-migrate/index.html): Connect (the list and the
+ * address and token), Bring in and its page after, Take over (the owner's and an admin's), what Home runs with Hand
+ * back everything, What still needs Home Assistant with Start over (its tabs for Home Assistant's automations, entries
+ * and maintenance jobs are this app's own), the card on Rooms, Settings' row and the page of a Home box below 2.23.
+ * Light and dark at 1440×900; the steps also at 390 wide and in Dutch. Fixture mode's made-up home is not the mock's
+ * (other rooms, counts and times), so the pictures can't be diffed pixel by pixel: each screen's parts are found in
+ * both and measured (size, place, type and colour), and what only the data sets (a card's height, a count's width) is
+ * left out. The app draws the mock's parts with the mock's class names (CSS modules), so a mock selector finds the same
+ * part in the app; where a part has a name of its own there, the probe says so.
  */
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -414,6 +415,10 @@ for (const theme of THEMES) {
         ['height', ...TYPE, ...SURFACE, 'text'],
       ],
     ]);
+    // Beside it, tabs the mock doesn't draw: Home Assistant's automations, entries and maintenance jobs.
+    const tabs = page.locator('[data-home-migrate-step="status"] > [role="tablist"] [role="tab"]');
+    await expect(tabs).toHaveCount(4);
+    await expect(tabs.first()).toHaveAttribute('aria-selected', 'true');
     await mock.close();
   });
 

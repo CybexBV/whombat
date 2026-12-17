@@ -1,7 +1,7 @@
 /**
  * A shared Home box's addresses (docs/decisions/home.md): `/homebox/<key>` (Home from Home API 2.13, Rooms below it),
  * `/homebox/<key>/<tab>` (Rooms at `rooms` from 2.13), Routines and Activity (2.13), a room's and a device's page, an
- * automation's page (`automations/<rule>`), Set up Compare, People, its settings and the owner's handover rehearsal
+ * automation's page (`automations/<rule>`), incident alerts, channels, workflows, Set up Compare, People, its settings and the owner's handover rehearsal
  * under them (`settings/handover`), optional help under Routines (`routines/help`, the saved routine at
  * `routines/help/routine`, a new one at `routines/help/new`), the move from Home Assistant (`migrate`, where the old
  * `bring-in`, `dashboards/bring-in` and `automations/switch-over` lead), the wall screen (`wall`) and the dashboards
@@ -13,9 +13,11 @@ import { type AnyRoute, createRoute, notFound, redirect, useSearch } from '@tans
 import { HOME_TABS } from '@whombat/client/home-box/api';
 import { homeBoxPath } from '@whombat/client/home-box-app';
 import {
+  HomeAlertScreen,
   HomeAssistanceScreen,
   HomeBoxSettingsScreen,
   HomeBoxShellScreen,
+  HomeChannelSetupScreen,
   HomeDashboardsScreen,
   HomeHandoverScreen,
   HomeJoinScreen,
@@ -23,12 +25,14 @@ import {
   HomePeopleScreen,
   HomeSectionScreen,
   HomeWallScreen,
+  HomeWorkflowsScreen,
   withScreens,
 } from '../../app/routing/lazyScreens';
 import { useSearchUpdate } from '../../app/routing/navigation';
 import type { HomeSearch, HomeView } from '../homeBox/homeParts';
 import { homeTabOf, validateHomeSearch } from '../homeBox/search';
 import { useHomeBurrow } from './context';
+import { moveSearchOf } from './HomeMigrateSearch';
 
 function HomeBoxPage({ view }: { view: HomeView }) {
   const burrow = useHomeBurrow();
@@ -153,6 +157,15 @@ export function homeBoxRoutes<P extends AnyRoute>(parent: () => P) {
     }),
   });
 
+  // An incident alert opened from its notification (2.30): the person's own, by its push's ref.
+  const alert = createRoute({
+    getParentRoute: () => shell,
+    path: 'alerts/$ref',
+    component: withScreens([HomeAlertScreen], function HomeBoxAlertRoute() {
+      return <HomeAlertScreen />;
+    }),
+  });
+
   // The owner's handover rehearsal, under Settings; the page itself says when this Home box has none.
   const handover = createRoute({
     getParentRoute: () => shell,
@@ -162,20 +175,23 @@ export function homeBoxRoutes<P extends AnyRoute>(parent: () => P) {
     }),
   });
 
-  const moveSteps = ['connect', 'bring_in', 'brought_in'] as const;
+  // Climate, water and charging (2.33), one family at a time; the page itself says when this Home box has none.
+  const workflows = createRoute({
+    getParentRoute: () => shell,
+    path: 'workflows',
+    validateSearch: (search: Record<string, unknown>): { kind?: 'climate' | 'water' | 'charging' } =>
+      search.kind === 'climate' || search.kind === 'water' || search.kind === 'charging'
+        ? { kind: search.kind }
+        : {},
+    component: withScreens([HomeWorkflowsScreen], function HomeBoxWorkflowsRoute() {
+      return <HomeWorkflowsScreen />;
+    }),
+  });
+
   const migrate = createRoute({
     getParentRoute: () => shell,
     path: 'migrate',
-    // Where the move stands lives on the Home box; the URL only opens a step the move has reached (`step`), What still
-    // needs Home Assistant (`status`) or the address and token (`manual`). The URL alone never changes the move.
-    validateSearch: (search: Record<string, unknown>) => {
-      const out: { step?: (typeof moveSteps)[number]; status?: true; manual?: true } = {};
-      if ((moveSteps as readonly unknown[]).includes(search.step))
-        out.step = search.step as (typeof moveSteps)[number];
-      if (search.status) out.status = true;
-      if (search.manual) out.manual = true;
-      return out;
-    },
+    validateSearch: moveSearchOf,
     component: withScreens([HomeMigrateScreen], function HomeBoxMigrateRoute() {
       return <HomeMigrateScreen />;
     }),
@@ -205,6 +221,16 @@ export function homeBoxRoutes<P extends AnyRoute>(parent: () => P) {
     path: 'discover',
     component: withScreens([HomeSectionScreen], function HomeBoxDiscoverRoute() {
       return <HomeBoxPage view={{ kind: 'discover' }} />;
+    }),
+  });
+
+  // The owner's channels and local MQTT and ESPHome devices (2.25): `push` opens the second view.
+  const channels = createRoute({
+    getParentRoute: () => shell,
+    path: 'channels',
+    validateSearch: (search: Record<string, unknown>): { push?: true } => (search.push ? { push: true } : {}),
+    component: withScreens([HomeChannelSetupScreen], function HomeBoxChannelsRoute() {
+      return <HomeChannelSetupScreen />;
     }),
   });
 
@@ -330,7 +356,9 @@ export function homeBoxRoutes<P extends AnyRoute>(parent: () => P) {
     activity,
     people,
     settings,
+    alert,
     handover,
+    workflows,
     help,
     helpRoutine,
     helpNew,
@@ -338,6 +366,7 @@ export function homeBoxRoutes<P extends AnyRoute>(parent: () => P) {
     wall,
     bringIn,
     discover,
+    channels,
     compareSetup,
     dashboards,
     dashboardsBringIn,

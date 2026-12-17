@@ -1,0 +1,219 @@
+/*
+ * Entity coverage on the web (Home API 2.27), in the language of the move's ledger (HomeMigrationLedger.module.css):
+ * cards of rows, mono counts, green for what works on Home alone, warn-text for what holds it back, nothing red. Tokens
+ * only.
+ */
+
+.pad {
+  padding: 0 20px 16px;
+}
+
+.mono {
+  color: var(--ink2);
+  font: 500 0.8125rem var(--font-mono);
+  white-space: nowrap;
+}
+
+/* A stage counted for someone who reads it only: no hover, no pointer. */
+.stageStill {
+  cursor: default;
+}
+
+.stageStill:hover {
+  background: none;
+}
+
+/* The parallel tracks and what Home can't support: two columns of short blocks, one on a phone. */
+.tracks,
+.kinds {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--line);
+}
+
+.track,
+.kind {
+  display: grid;
+  align-content: start;
+  gap: 6px;
+  min-width: 0;
+  padding: 14px 20px;
+  border-bottom: 1px solid var(--line);
+  color: var(--ink2);
+  font-size: 0.8125rem;
+  line-height: 1.45;
+}
+
+.track:nth-child(odd),
+.kind:nth-child(odd) {
+  border-right: 1px solid var(--line);
+}
+
+.trackHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 12px;
+  color: var(--ink);
+  font-size: 0.875rem;
+}
+
+.trackHead b {
+  font-weight: 600;
+}
+
+.trackMeter {
+  height: 6px;
+}
+
+.items {
+  display: grid;
+  gap: 2px;
+  margin: 2px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.items li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 0;
+}
+
+.items li > span:first-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* A bucket of the queue: its tier and unsupported kinds stack at the end of the row. */
+.bucket {
+  align-items: flex-start;
+}
+
+.chips {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+  max-width: 45%;
+}
+
+/* One entry's checks, each with whether it passes on Home and whether it was proven. */
+.reqs {
+  display: grid;
+  gap: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.reqs li {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 8px 0;
+  border-top: 1px solid var(--line);
+}
+
+/* The next fixed list before the owner moves it. */
+.preview {
+  display: grid;
+  gap: 8px;
+  padding: 16px 20px 18px;
+  border-top: 1px solid var(--line);
+  color: var(--ink2);
+  font-size: 0.84375rem;
+  line-height: 1.5;
+}
+
+.preview h4 {
+  margin: 0;
+  color: var(--ink);
+  font-size: 0.9375rem;
+  font-weight: 700;
+}
+
+.preview p {
+  margin: 0;
+}
+
+.preview ul {
+  margin: 0;
+  padding-left: 18px;
+}
+
+.preview b {
+  color: var(--ink);
+}
+
+@media (max-width: 719px) {
+  .tracks,
+  .kinds {
+    grid-template-columns: 1fr;
+  }
+
+  .track:nth-child(odd),
+  .kind:nth-child(odd) {
+    border-right: 0;
+  }
+
+  .track,
+  .kind {
+    padding: 12px 16px;
+  }
+
+  .pad {
+    padding: 0 16px 14px;
+  }
+
+  /* Three parts sit side by side in the soft track; one alone takes the whole width. */
+  .tabs3[role="tablist"] {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .tabs1[role="tablist"] {
+    grid-template-columns: 1fr;
+  }
+
+  /* Stages someone only reads sit two by two, like the owner's buttons. */
+  .stageStill:nth-child(odd) {
+    border-left: 0;
+  }
+
+  .stageStill:nth-child(n + 3) {
+    border-top: 1px solid var(--line);
+  }
+
+  .stageStill:last-child {
+    grid-column: 1 / -1;
+  }
+
+  .bucket {
+    flex-wrap: wrap;
+    row-gap: 6px;
+  }
+
+  .bucket > span:first-child {
+    flex-basis: 100%;
+  }
+
+  .chips {
+    justify-content: flex-start;
+    max-width: 100%;
+  }
+
+  .reqs li {
+    flex-wrap: wrap;
+  }
+
+  .preview {
+    padding: 14px 16px 16px;
+  }
+}

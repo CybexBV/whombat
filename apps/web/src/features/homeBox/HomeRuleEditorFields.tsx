@@ -1,51 +1,48 @@
 /**
  * The pieces of the web's automation and scene editors (`HomeRuleEditor.tsx`): value pickers by room (and from 2.21,
  * for an automation, its helpers and events after the rooms), tests, values to set within their range, days and
- * numbers, each part of a rule with its kind and its moving and removing, the cards and the Home box's preview. Words
- * and checks are `@whombat/client/home-box`'s.
+ * numbers, each part of a rule with its kind and its moving and removing, the cards and the Home box's preview. From
+ * 2.30 a message may be an incident alert and a start may wait for an answer to one (`RuleAlerts`). From 2.32 a time
+ * window may last the whole day and hold only in some months, and a step that sets a light may fade and keep a lowest
+ * level, offered only where the Home box and the light take them (`RuleLighting`); what a rule has is always shown and
+ * kept. Words and checks are `@whombat/client/home-box`'s.
  */
 
 import {
-  type HomeControlValue as ControlValue,
   HOME_PLACE_MODES,
   HOME_RULE_LIMITS,
   type HomeDoForm,
   type HomeEditorChoices,
-  type HomeEditorRoom,
-  type HomeEditorValue,
   type HomeFormProblem,
   type HomeIfOneForm,
-  type HomePlaceMode,
-  type HomePresenceWho,
-  type HomeRuleEditorWords,
-  type HomeRuleKinds,
-  type HomeTestForm,
-  type HomeTestKey,
-  type HomeWeekday,
+  type HomeIncidentForm,
+  type HomeSetForm,
   type HomeWhenForm,
   homeBlankDo,
+  homeBlankIncident,
   homeBlankTest,
+  homeDefaultFadeMs,
+  homeDefaultFloor,
   homeDefaultSetValue,
   homeDraftRefusal,
-  homeEditorChoices,
   homeEditorRooms,
+  homeFadeBounds,
+  homeFadeMsOf,
+  homeFadeOffered,
+  homeFadeText,
+  homeFloorOffered,
   homeFormProblemsAt,
-  homeFormProblemText,
-  homeRangeText,
-  homeRuleKinds,
-  homeRulesPeopleSpoken,
-  homeStateLabel,
-  homeStatesOf,
-  homeTestChoices,
-  homeTestKey,
-  homeTestOfKey,
-  homeTestUnit,
+  homeIncidentWithChange,
+  homeLightingSpoken,
+  homeMonths,
+  homeNewAlertAnswerId,
+  homeNewIncidentKey,
+  homeRuleAlerts,
   homeValueHolds,
-  homeValueLabel,
-  homeValueLabelOf,
-  homeWeekdays,
+  homeWholeDay,
 } from '@whombat/client/home-box';
-import { type HomeDraftState, useHomePeople, useHomeScenes } from '@whombat/client/home-box-app/react';
+import { fillWords } from '@whombat/client/home-box-app';
+import type { HomeDraftState } from '@whombat/client/home-box-app/react';
 import { ArrowDown, ArrowUp, Plus, TriangleAlert, X } from 'lucide-react';
 import { type ReactNode, useContext, useId, useMemo } from 'react';
 import { cx } from '../../components/cx';
@@ -53,385 +50,38 @@ import { Icon } from '../../components/Icon';
 import c from './HomeControls.module.css';
 import e from './HomeRuleEditor.module.css';
 import { RuleEventNote } from './HomeRuleEditorChoices';
+import {
+  Days,
+  EditorSelect,
+  type EW,
+  IconAct,
+  ModeSelect,
+  NumberField,
+  Problems,
+  RuleAlerts,
+  RuleLighting,
+  SetValue,
+  TestFields,
+  useRuleKinds,
+  ValuePicker,
+  WhoPicker,
+} from './HomeRuleEditorInputs';
+import { MediaStepFields } from './HomeRuleEditorMedia';
 import styles from './HomeSection.module.css';
-import { useHomeRulesHere } from './homeRulesContext';
 
-export type EW = HomeRuleEditorWords;
+export {
+  type EW,
+  IconAct,
+  Problems,
+  RuleAlerts,
+  RuleLighting,
+  SetValue,
+  useEditorChoices,
+  useRuleKinds,
+  ValuePicker,
+} from './HomeRuleEditorInputs';
 
-/** What the editors offer: the Home box's devices by room, its scenes, and from 2.8 its people. */
-export function useEditorChoices(): HomeEditorChoices | null {
-  const r = useHomeRulesHere();
-  const scenes = useHomeScenes(r?.app ?? null, undefined, !!r);
-  const people = useHomePeople(r?.app ?? null, !!r && homeRulesPeopleSpoken(r.minor));
-  const devices = r?.devices;
-  const rooms = r?.rooms;
-  return useMemo(
-    () =>
-      devices && rooms
-        ? homeEditorChoices(devices, rooms, scenes.data ?? [], people.data?.people ?? [])
-        : null,
-    [devices, rooms, scenes.data, people.data],
-  );
-}
-
-/** The kinds each part offers on this Home box: 2.1's, and from 2.8 its mode, presence and messages. */
-export function useRuleKinds(): HomeRuleKinds {
-  const minor = useHomeRulesHere()?.minor ?? 1;
-  return useMemo(() => homeRuleKinds(minor), [minor]);
-}
-
-/** Whom presence watches: anyone, everyone sharing, or one person. */
-function WhoPicker({
-  who,
-  onChange,
-  choices,
-  w,
-}: {
-  who: HomePresenceWho;
-  onChange: (who: HomePresenceWho) => void;
-  choices: HomeEditorChoices;
-  w: EW;
-}) {
-  const known = who === 'anyone' || who === 'everyone' || !!choices.person(who);
-  return (
-    <select
-      className={e.select}
-      aria-label={w.people.who}
-      value={who}
-      aria-invalid={!known || undefined}
-      onChange={(ev) => onChange(ev.target.value)}
-    >
-      <option value="anyone">{w.people.anyone}</option>
-      <option value="everyone">{w.people.everyone}</option>
-      {!known ? <option value={who}>{w.people.pickPerson}</option> : null}
-      {choices.people.map((p) => (
-        <option key={p.person} value={p.person}>
-          {p.name}
-        </option>
-      ))}
-    </select>
-  );
-}
-
-function ModeSelect({
-  value,
-  onChange,
-  label,
-  w,
-}: {
-  value: HomePlaceMode;
-  onChange: (mode: HomePlaceMode) => void;
-  label: string;
-  w: EW;
-}) {
-  return (
-    <select
-      className={e.select}
-      aria-label={label}
-      value={value}
-      onChange={(ev) => onChange(ev.target.value as HomePlaceMode)}
-    >
-      {HOME_PLACE_MODES.map((m) => (
-        <option key={m} value={m}>
-          {w.mode[m]}
-        </option>
-      ))}
-    </select>
-  );
-}
-
-/* Fields --------------------------------------------------------------------------------------------------------- */
-
-export function Problems({ problems, w }: { problems: readonly HomeFormProblem[]; w: EW }) {
-  const first = problems[0];
-  if (!first) return null;
-  return <p className={e.problem}>{homeFormProblemText(first, w)}</p>;
-}
-
-export function IconAct({
-  icon,
-  label,
-  onClick,
-  disabled,
-}: {
-  icon: typeof X;
-  label: string;
-  onClick: () => void;
-  disabled?: boolean;
-}) {
-  return (
-    <button
-      type="button"
-      className={e.iconBtn}
-      aria-label={label}
-      title={label}
-      onClick={onClick}
-      disabled={disabled}
-    >
-      <Icon icon={icon} size={16} />
-    </button>
-  );
-}
-
-/** A value of the Home box, chosen by room: those a test can read, or those a step may set. */
-export function ValuePicker({
-  value,
-  onChange,
-  rooms,
-  choices,
-  placeholder,
-  label,
-  w,
-}: {
-  value: string | null;
-  onChange: (value: HomeEditorValue) => void;
-  rooms: readonly HomeEditorRoom[];
-  choices: HomeEditorChoices;
-  placeholder: string;
-  label: string;
-  w: EW;
-}) {
-  const listed = rooms.some((r) => r.devices.some((d) => d.values.some((v) => v.id === value)));
-  return (
-    <select
-      className={cx(e.select, e.wide)}
-      aria-label={label}
-      value={value ?? ''}
-      aria-invalid={!value || undefined}
-      onChange={(ev) => {
-        const v = choices.value(ev.target.value);
-        if (v) onChange(v);
-      }}
-    >
-      <option value="" disabled>
-        {placeholder}
-      </option>
-      {value && !listed ? (
-        <option value={value}>{homeValueLabelOf(value, choices, w) ?? value}</option>
-      ) : null}
-      {rooms.map((r) => (
-        <optgroup key={r.id ?? '-'} label={r.name ?? w.part.noRoom}>
-          {r.devices.flatMap((d) =>
-            d.values.map((v) => (
-              <option key={v.id} value={v.id}>
-                {homeValueLabel(v)}
-              </option>
-            )),
-          )}
-        </optgroup>
-      ))}
-    </select>
-  );
-}
-
-/** What a value must be: one list of its tests, and a number or a state where the test takes one. */
-function TestFields({
-  value,
-  test,
-  onChange,
-  w,
-  locale,
-}: {
-  value: HomeEditorValue | null;
-  test: HomeTestForm | null;
-  onChange: (test: HomeTestForm) => void;
-  w: EW;
-  locale: string | null;
-}) {
-  if (!value) return null;
-  const options = homeTestChoices(value, w);
-  const key = test ? homeTestKey(test) : '';
-  const unit = homeTestUnit(value);
-  return (
-    <>
-      <span className={e.word}>{w.part.is}</span>
-      <select
-        className={e.select}
-        aria-label={w.part.is}
-        value={key}
-        onChange={(ev) => onChange(homeTestOfKey(ev.target.value as HomeTestKey, value, test))}
-      >
-        {options.map((o) => (
-          <option key={o.key} value={o.key}>
-            {o.label}
-          </option>
-        ))}
-      </select>
-      {test && (test.is === 'above' || test.is === 'below') ? (
-        <>
-          <input
-            type="number"
-            className={cx(e.input, e.number)}
-            aria-label={w.part.test[test.is]}
-            value={test.than ?? ''}
-            aria-invalid={test.than === null || undefined}
-            onChange={(ev) =>
-              onChange({ is: test.is, than: ev.target.value === '' ? null : Number(ev.target.value) })
-            }
-          />
-          {unit ? <span className={e.unit}>{unit}</span> : null}
-        </>
-      ) : null}
-      {test?.is === 'state' ? (
-        <select
-          className={e.select}
-          aria-label={w.part.test.state}
-          value={test.states[0] ?? ''}
-          onChange={(ev) => onChange({ is: 'state', states: [ev.target.value] })}
-        >
-          {homeStatesOf(value).map((s) => (
-            <option key={s} value={s}>
-              {homeStateLabel(value, s, locale)}
-            </option>
-          ))}
-        </select>
-      ) : null}
-    </>
-  );
-}
-
-/** A value to set, within the value's own range: on or off, open or closed, a number, or a state. */
-export function SetValue({
-  value,
-  set,
-  onChange,
-  w,
-  locale,
-}: {
-  value: HomeEditorValue | null;
-  set: ControlValue | null;
-  onChange: (value: ControlValue | null) => void;
-  w: EW;
-  locale: string | null;
-}) {
-  const range = value?.range;
-  // A colour is set on the device's own page, not here.
-  if (!range || range.kind === 'colour') return null;
-  const label = w.part.to;
-  if (range.kind === 'on' || range.kind === 'open') {
-    const [yes, no] =
-      range.kind === 'on' ? [w.part.onWord, w.part.offWord] : [w.part.openWord, w.part.closedWord];
-    return (
-      <>
-        <span className={e.word}>{label}</span>
-        <select
-          className={e.select}
-          aria-label={label}
-          value={set === false ? 'no' : 'yes'}
-          onChange={(ev) => onChange(ev.target.value === 'yes')}
-        >
-          <option value="yes">{yes}</option>
-          <option value="no">{no}</option>
-        </select>
-      </>
-    );
-  }
-  if (range.kind === 'state')
-    return (
-      <>
-        <span className={e.word}>{label}</span>
-        <select
-          className={e.select}
-          aria-label={label}
-          value={typeof set === 'string' ? set : ''}
-          onChange={(ev) => onChange(ev.target.value)}
-        >
-          {range.states.map((s) => (
-            <option key={s} value={s}>
-              {homeStateLabel(value, s, locale)}
-            </option>
-          ))}
-        </select>
-      </>
-    );
-  return (
-    <>
-      <span className={e.word}>{label}</span>
-      <input
-        type="number"
-        className={cx(e.input, e.number)}
-        aria-label={label}
-        min={range.min}
-        max={range.max}
-        step={range.step}
-        value={typeof set === 'number' ? set : ''}
-        onChange={(ev) => onChange(ev.target.value === '' ? null : Number(ev.target.value))}
-      />
-      {range.unit ? <span className={e.unit}>{range.unit}</span> : null}
-      <span className={e.hint}>{homeRangeText(range, { locale })}</span>
-    </>
-  );
-}
-
-/** Which days: none pressed is every day. */
-function Days({
-  days,
-  onChange,
-  w,
-  locale,
-}: {
-  days: HomeWeekday[];
-  onChange: (days: HomeWeekday[]) => void;
-  w: EW;
-  locale: string | null;
-}) {
-  const week = homeWeekdays(locale);
-  return (
-    <span className={e.fields}>
-      <fieldset className={e.days} aria-label={w.part.days}>
-        {week.map((d) => {
-          const on = days.includes(d.day);
-          return (
-            <button
-              key={d.day}
-              type="button"
-              className={e.day}
-              aria-pressed={on}
-              aria-label={d.long}
-              onClick={() => onChange(on ? days.filter((x) => x !== d.day) : [...days, d.day])}
-            >
-              {d.short}
-            </button>
-          );
-        })}
-      </fieldset>
-      {days.length === 0 ? <span className={e.hint}>{w.part.everyDay}</span> : null}
-    </span>
-  );
-}
-
-function NumberField({
-  value,
-  onChange,
-  label,
-  min,
-  max,
-  unit,
-}: {
-  value: number | null;
-  onChange: (value: number | null) => void;
-  label: string;
-  min: number;
-  max: number;
-  unit?: string;
-}) {
-  return (
-    <>
-      <input
-        type="number"
-        className={cx(e.input, e.number)}
-        aria-label={label}
-        min={min}
-        max={max}
-        step={1}
-        value={value ?? ''}
-        aria-invalid={value === null || undefined}
-        onChange={(ev) => onChange(ev.target.value === '' ? null : Number(ev.target.value))}
-      />
-      {unit ? <span className={e.unit}>{unit}</span> : null}
-    </>
-  );
-}
+const ROLES = ['member', 'admin', 'owner'] as const satisfies readonly HomeIncidentForm['minRole'][];
 
 /** A start: its kind, then its own fields. */
 export function WhenFields({
@@ -523,8 +173,7 @@ export function WhenFields({
             max={HOME_RULE_LIMITS.sunOffset}
             unit={w.part.minutes}
           />
-          <select
-            className={e.select}
+          <EditorSelect
             aria-label={w.part.after}
             value={before ? 'before' : 'after'}
             onChange={(ev) =>
@@ -533,16 +182,15 @@ export function WhenFields({
           >
             <option value="after">{w.part.after}</option>
             <option value="before">{w.part.before}</option>
-          </select>
-          <select
-            className={e.select}
+          </EditorSelect>
+          <EditorSelect
             aria-label={w.part.event}
             value={when.event}
             onChange={(ev) => onChange({ ...when, event: ev.target.value as 'sunrise' | 'sunset' })}
           >
             <option value="sunrise">{w.part.sunrise}</option>
             <option value="sunset">{w.part.sunset}</option>
-          </select>
+          </EditorSelect>
           <Days days={when.days} onChange={(days) => onChange({ ...when, days })} w={w} locale={locale} />
         </>
       );
@@ -579,15 +227,14 @@ export function WhenFields({
       return (
         <>
           <WhoPicker who={when.who} onChange={(who) => onChange({ ...when, who })} choices={choices} w={w} />
-          <select
-            className={e.select}
+          <EditorSelect
             aria-label={w.when.presence}
             value={when.change}
             onChange={(ev) => onChange({ ...when, change: ev.target.value as 'arrives' | 'leaves' })}
           >
             <option value="arrives">{w.people.arrives}</option>
             <option value="leaves">{w.people.leaves}</option>
-          </select>
+          </EditorSelect>
           <span className={e.hint}>
             {when.who === 'everyone'
               ? when.change === 'leaves'
@@ -597,7 +244,69 @@ export function WhenFields({
           </span>
         </>
       );
+    case 'alert_answer':
+      return <AnswerFields when={when} onChange={onChange} w={w} />;
   }
+}
+
+/** A start on an answer to one of the rule's own alerts: which alert, and which of the answers it offers. */
+function AnswerFields({
+  when,
+  onChange,
+  w,
+}: {
+  when: Extract<HomeWhenForm, { on: 'alert_answer' }>;
+  onChange: (when: HomeWhenForm) => void;
+  w: EW;
+}) {
+  const { form } = useContext(RuleAlerts);
+  const alerts = useMemo(() => (form ? homeRuleAlerts(form).filter((a) => a.answerable) : []), [form]);
+  if (!alerts.length) return <span className={e.hint}>{w.alert.noAlerts}</span>;
+  const alert = alerts.find((a) => a.key === when.incident) ?? null;
+  const answer = alert?.answers.find((a) => a.id === when.action) ?? null;
+  return (
+    <>
+      <EditorSelect
+        aria-label={w.alert.which}
+        value={alert?.key ?? ''}
+        aria-invalid={!alert || undefined}
+        onChange={(ev) => onChange({ ...when, incident: ev.target.value, action: 'acknowledge' })}
+        data-home-rule-answer-alert=""
+      >
+        {alert ? null : (
+          <option value="" disabled>
+            {w.alert.pickAlert}
+          </option>
+        )}
+        {alerts.map((a) => (
+          <option key={a.key} value={a.key}>
+            {a.title || w.alert.untitled}
+          </option>
+        ))}
+      </EditorSelect>
+      {alert ? (
+        <EditorSelect
+          aria-label={w.alert.answer}
+          value={answer?.id ?? ''}
+          aria-invalid={!answer || undefined}
+          onChange={(ev) => onChange({ ...when, action: ev.target.value })}
+          data-home-rule-answer-action=""
+        >
+          {answer ? null : (
+            <option value="" disabled>
+              {w.alert.pickAnswer}
+            </option>
+          )}
+          {alert.answers.map((a) => (
+            <option key={a.id} value={a.id}>
+              {a.label === null ? w.alert.acknowledge : a.label || w.alert.answer}
+            </option>
+          ))}
+        </EditorSelect>
+      ) : null}
+      <span className={cx(e.hint, e.line)}>{w.alert.answerNote}</span>
+    </>
+  );
 }
 
 /** One condition: a value, two times, or the sun. */
@@ -643,38 +352,17 @@ export function IfOneFields({
       );
     }
     case 'time':
-      return (
-        <>
-          <span className={e.word}>{w.part.from}</span>
-          <input
-            type="time"
-            className={cx(e.input, e.time)}
-            aria-label={w.part.from}
-            value={cond.from}
-            onChange={(ev) => onChange({ ...cond, from: ev.target.value })}
-          />
-          <span className={e.word}>{w.part.until}</span>
-          <input
-            type="time"
-            className={cx(e.input, e.time)}
-            aria-label={w.part.until}
-            value={cond.to}
-            onChange={(ev) => onChange({ ...cond, to: ev.target.value })}
-          />
-          <Days days={cond.days} onChange={(days) => onChange({ ...cond, days })} w={w} locale={locale} />
-        </>
-      );
+      return <TimeIfFields cond={cond} onChange={onChange} w={w} locale={locale} />;
     case 'sun':
       return (
-        <select
-          className={e.select}
+        <EditorSelect
           aria-label={w.if.sun}
           value={cond.is}
           onChange={(ev) => onChange({ ...cond, is: ev.target.value as 'up' | 'down' })}
         >
           <option value="up">{w.part.sunUp}</option>
           <option value="down">{w.part.sunDown}</option>
-        </select>
+        </EditorSelect>
       );
     case 'mode':
       return (
@@ -699,8 +387,7 @@ export function IfOneFields({
           </fieldset>
           <span className={e.nestedRow}>
             <span className={e.word}>{w.people.guests}</span>
-            <select
-              className={e.select}
+            <EditorSelect
               aria-label={w.people.guests}
               value={cond.guests === null ? 'any' : cond.guests ? 'yes' : 'no'}
               onChange={(ev) =>
@@ -710,7 +397,7 @@ export function IfOneFields({
               <option value="any">{w.people.guestsAny}</option>
               <option value="yes">{w.people.guestsYes}</option>
               <option value="no">{w.people.guestsNo}</option>
-            </select>
+            </EditorSelect>
           </span>
         </>
       );
@@ -718,22 +405,231 @@ export function IfOneFields({
       return (
         <>
           <WhoPicker who={cond.who} onChange={(who) => onChange({ ...cond, who })} choices={choices} w={w} />
-          <select
-            className={e.select}
+          <EditorSelect
             aria-label={w.if.presence}
             value={cond.is}
             onChange={(ev) => onChange({ ...cond, is: ev.target.value as 'home' | 'away' })}
           >
             <option value="home">{w.people.isHome}</option>
             <option value="away">{w.people.isAway}</option>
-          </select>
+          </EditorSelect>
         </>
       );
   }
 }
 
+/**
+ * A time window: two times, or from 2.32 the whole day; its days; and from 2.32 the months it holds in. A Home box
+ * before 2.32 is offered neither, but a window that has them shows them, so nothing is hidden or lost.
+ */
+function TimeIfFields({
+  cond,
+  onChange,
+  w,
+  locale,
+}: {
+  cond: Extract<HomeIfOneForm, { if: 'time' }>;
+  onChange: (cond: HomeIfOneForm) => void;
+  w: EW;
+  locale: string | null;
+}) {
+  const { minor } = useContext(RuleLighting);
+  const id = useId();
+  const months = cond.months ?? [];
+  const wholeDay = homeWholeDay(cond);
+  const offered = homeLightingSpoken(minor);
+  return (
+    <>
+      {wholeDay ? null : (
+        <>
+          <span className={e.word}>{w.part.from}</span>
+          <input
+            type="time"
+            className={cx(e.input, e.time)}
+            aria-label={w.part.from}
+            value={cond.from}
+            onChange={(ev) => onChange({ ...cond, from: ev.target.value })}
+          />
+          <span className={e.word}>{w.part.until}</span>
+          <input
+            type="time"
+            className={cx(e.input, e.time)}
+            aria-label={w.part.until}
+            value={cond.to}
+            onChange={(ev) => onChange({ ...cond, to: ev.target.value })}
+          />
+        </>
+      )}
+      {offered || wholeDay ? (
+        <label className={e.check}>
+          <input
+            type="checkbox"
+            checked={wholeDay}
+            onChange={(ev) =>
+              onChange(
+                ev.target.checked
+                  ? { ...cond, from: '00:00', to: '24:00' }
+                  : { ...cond, from: '18:00', to: '07:00' },
+              )
+            }
+            data-home-rule-whole-day=""
+          />
+          <span>{w.lighting.wholeDay}</span>
+        </label>
+      ) : null}
+      <Days days={cond.days} onChange={(days) => onChange({ ...cond, days })} w={w} locale={locale} />
+      {offered || months.length ? (
+        <span className={cx(e.fields, e.line)} data-home-rule-months="">
+          <span className={e.word} id={`${id}-months`}>
+            {w.lighting.months}
+          </span>
+          <fieldset className={e.days} aria-labelledby={`${id}-months`}>
+            {homeMonths(locale).map((m) => {
+              const on = months.includes(m.month);
+              return (
+                <button
+                  key={m.month}
+                  type="button"
+                  className={e.day}
+                  aria-pressed={on}
+                  aria-label={m.long}
+                  // Removing a month is always allowed; adding one only where the Home box takes seasons.
+                  disabled={!on && !offered}
+                  onClick={() =>
+                    onChange({
+                      ...cond,
+                      months: on
+                        ? months.filter((x) => x !== m.month)
+                        : [...months, m.month].sort((a, b) => a - b),
+                    })
+                  }
+                >
+                  {m.short}
+                </button>
+              );
+            })}
+          </fieldset>
+          {months.length === 0 ? <span className={e.hint}>{w.lighting.monthsNote}</span> : null}
+        </span>
+      ) : null}
+      {wholeDay && months.length === 0 && cond.days.length === 0 ? (
+        <span className={cx(e.hint, e.line)}>{w.lighting.wholeDayNote}</span>
+      ) : null}
+    </>
+  );
+}
+
+/**
+ * A light's fade and lowest level on a step that sets it (2.32): offered only where the Home box and that light take
+ * them, each kept exactly as the rule has it, with a button to remove it. A fade is typed in seconds and kept to the
+ * millisecond, never rounded.
+ */
+function LightOptionFields({
+  step,
+  onChange,
+  w,
+  locale,
+}: {
+  step: HomeSetForm;
+  onChange: (step: HomeDoForm) => void;
+  w: EW;
+  locale: string | null;
+}) {
+  const { minor, lights } = useContext(RuleLighting);
+  const id = step.device && step.control ? `${step.device}.${step.control}` : null;
+  const row = id && lights.known ? lights.of(id) : null;
+  const hasFade = step.transitionMs !== undefined;
+  const hasFloor = step.minLevel !== undefined;
+  const fadeOffered = homeFadeOffered(minor, lights, id, step.value);
+  const floorOffered = homeFloorOffered(minor, lights, id);
+  if (!hasFade && !hasFloor && !fadeOffered && !floorOffered) return null;
+  const { step: stepMs, max } = homeFadeBounds(row);
+  const without = (key: 'transitionMs' | 'minLevel'): HomeDoForm => {
+    const { [key]: _gone, ...rest } = step;
+    return rest;
+  };
+  return (
+    <span className={cx(e.fields, e.line)} data-home-rule-light-options="">
+      {hasFade ? (
+        <span className={e.nestedRow} data-home-rule-fade="">
+          <span className={e.word}>{w.lighting.fade}</span>
+          <input
+            type="number"
+            className={cx(e.input, e.number)}
+            aria-label={w.lighting.fade}
+            min={0}
+            max={max / 1000}
+            step={stepMs / 1000}
+            value={
+              step.transitionMs === null || step.transitionMs === undefined ? '' : step.transitionMs / 1000
+            }
+            aria-invalid={step.transitionMs === null || undefined}
+            onChange={(ev) => {
+              const seconds = ev.target.value === '' ? null : Number(ev.target.value);
+              // Kept as typed: a time that isn't whole milliseconds is said beside it, never rounded.
+              const ms = seconds === null ? null : (homeFadeMsOf(seconds) ?? seconds * 1000);
+              onChange({ ...step, transitionMs: ms });
+            }}
+          />
+          <span className={e.unit}>{w.lighting.seconds}</span>
+          {row?.transition === 'yes' ? (
+            <span className={e.hint}>
+              {fillWords(w.lighting.fadeHint, {
+                max: homeFadeText(max, locale),
+                step: homeFadeText(stepMs, locale),
+              })}
+            </span>
+          ) : null}
+          <IconAct icon={X} label={w.lighting.removeFade} onClick={() => onChange(without('transitionMs'))} />
+        </span>
+      ) : fadeOffered ? (
+        <button
+          type="button"
+          className={cx(styles.btn, styles.small, styles.ghost)}
+          onClick={() => onChange({ ...step, transitionMs: homeDefaultFadeMs(row) })}
+          data-home-rule-add-fade=""
+        >
+          <Icon icon={Plus} size={16} />
+          {w.lighting.addFade}
+        </button>
+      ) : null}
+      {hasFloor ? (
+        <span className={e.nestedRow} data-home-rule-floor="">
+          <span className={e.word}>{w.lighting.floor}</span>
+          <input
+            type="number"
+            className={cx(e.input, e.number)}
+            aria-label={w.lighting.floor}
+            min={0}
+            max={100}
+            step={1}
+            value={step.minLevel ?? ''}
+            aria-invalid={step.minLevel === null || undefined}
+            onChange={(ev) =>
+              onChange({ ...step, minLevel: ev.target.value === '' ? null : Number(ev.target.value) })
+            }
+          />
+          <span className={e.unit}>%</span>
+          <span className={e.hint}>{w.lighting.floorHint}</span>
+          <IconAct icon={X} label={w.lighting.removeFloor} onClick={() => onChange(without('minLevel'))} />
+        </span>
+      ) : floorOffered ? (
+        <button
+          type="button"
+          className={cx(styles.btn, styles.small, styles.ghost)}
+          onClick={() => onChange({ ...step, minLevel: homeDefaultFloor(row) })}
+          data-home-rule-add-floor=""
+        >
+          <Icon icon={Plus} size={16} />
+          {w.lighting.addFloor}
+        </button>
+      ) : null}
+    </span>
+  );
+}
+
 /** A step: set a device's value, apply a scene, or wait. */
-function DoFields({
+export function DoFields({
   step,
   onChange,
   choices,
@@ -756,7 +652,8 @@ function DoFields({
           <ValuePicker
             value={id}
             onChange={(nv) =>
-              onChange({ do: 'set', device: nv.device, control: nv.word, value: homeDefaultSetValue(nv) })
+              // A fade or lowest level stays with the step: if the new light doesn't take it, it says so beside it.
+              onChange({ ...step, device: nv.device, control: nv.word, value: homeDefaultSetValue(nv) })
             }
             rooms={sets}
             choices={choices}
@@ -771,13 +668,14 @@ function DoFields({
             w={w}
             locale={locale}
           />
+          <LightOptionFields step={step} onChange={onChange} w={w} locale={locale} />
         </>
       );
     }
     case 'scene':
       return choices.scenes.length ? (
-        <select
-          className={cx(e.select, e.wide)}
+        <EditorSelect
+          wide
           aria-label={w.part.scene}
           value={step.scene ?? ''}
           aria-invalid={!step.scene || undefined}
@@ -791,7 +689,7 @@ function DoFields({
               {s.name}
             </option>
           ))}
-        </select>
+        </EditorSelect>
       ) : (
         <span className={e.hint}>{w.part.noScenes}</span>
       );
@@ -806,8 +704,7 @@ function DoFields({
             min={1}
             max={minutes ? HOME_RULE_LIMITS.waitSeconds / 60 : HOME_RULE_LIMITS.waitSeconds}
           />
-          <select
-            className={e.select}
+          <EditorSelect
             aria-label={w.part.wait}
             value={minutes ? 'minutes' : 'seconds'}
             onChange={(ev) => {
@@ -820,7 +717,7 @@ function DoFields({
           >
             <option value="seconds">{w.part.seconds}</option>
             <option value="minutes">{w.part.minutes}</option>
-          </select>
+          </EditorSelect>
         </>
       );
     }
@@ -833,6 +730,8 @@ function DoFields({
       );
     case 'notify':
       return <NotifyFields step={step} onChange={onChange} choices={choices} w={w} />;
+    case 'media':
+      return <MediaStepFields step={step} onChange={onChange} choices={choices} locale={locale} />;
   }
 }
 
@@ -853,15 +752,19 @@ function NotifyFields({
     <div className={cx(e.notify, e.wide)}>
       <div className={e.nestedRow}>
         <span className={e.word}>{w.people.to}</span>
-        <select
-          className={e.select}
+        <EditorSelect
           aria-label={w.people.to}
           value={step.everyone ? 'everyone' : 'chosen'}
-          onChange={(ev) => onChange({ ...step, everyone: ev.target.value === 'everyone' })}
+          onChange={(ev) => {
+            const everyone = ev.target.value === 'everyone';
+            // Roles narrow only a message to everyone: chosen people are already exact.
+            const incident = step.incident && !everyone ? { ...step.incident, roles: null } : step.incident;
+            onChange({ ...step, everyone, ...(incident ? { incident } : {}) });
+          }}
         >
           <option value="everyone">{w.people.toEveryone}</option>
           <option value="chosen">{w.people.toChosen}</option>
-        </select>
+        </EditorSelect>
       </div>
       {step.everyone ? null : choices.people.length ? (
         <fieldset className={e.days} aria-label={w.people.toChosen}>
@@ -921,7 +824,272 @@ function NotifyFields({
         <span>{w.people.urgent}</span>
         <span className={e.hint}>{w.people.urgentNote}</span>
       </label>
+      <AlertPart step={step} onChange={onChange} w={w} />
     </div>
+  );
+}
+
+/**
+ * From 2.30: whether a message is an incident alert, and its parts. Each part shows what it is, so what is kept is what
+ * the person saw. Where the Home box takes no alerts it shows nothing, unless the message is one already.
+ */
+function AlertPart({
+  step,
+  onChange,
+  w,
+}: {
+  step: Extract<HomeDoForm, { do: 'notify' }>;
+  onChange: (step: HomeDoForm) => void;
+  w: EW;
+}) {
+  const { offered, form } = useContext(RuleAlerts);
+  const id = useId();
+  const incident = step.incident ?? null;
+  if (!offered && !incident) return null;
+  const set = (patch: Partial<HomeIncidentForm>) =>
+    incident && onChange({ ...step, incident: { ...incident, ...patch } });
+  const alerts = form ? homeRuleAlerts(form) : [];
+  const others = alerts.filter((a) => a.key !== incident?.key);
+  // The alert is named by its first message's title, which may be another message's.
+  const own = alerts.find((a) => a.key === incident?.key)?.title || step.title.trim() || w.alert.untitled;
+  const hours = incident?.expiresInS != null && incident.expiresInS % 3600 === 0;
+  return (
+    <>
+      <label className={e.check}>
+        <input
+          type="checkbox"
+          checked={!!incident}
+          onChange={(ev) =>
+            onChange({
+              ...step,
+              incident: ev.target.checked
+                ? homeBlankIncident(form ?? { do: [], until: null }, step.title)
+                : null,
+            })
+          }
+          data-home-rule-alert=""
+        />
+        <span>{w.alert.make}</span>
+        <span className={e.hint}>{w.alert.makeNote}</span>
+      </label>
+      {incident ? (
+        <div className={e.nested} data-home-rule-alert-part="">
+          {others.length ? (
+            <div className={e.nestedRow}>
+              <span className={e.word}>{w.alert.which}</span>
+              <EditorSelect
+                aria-label={w.alert.which}
+                value={incident.key}
+                onChange={(ev) =>
+                  set({
+                    key:
+                      ev.target.value === '' && form ? homeNewIncidentKey(form, step.title) : ev.target.value,
+                  })
+                }
+              >
+                <option value={incident.key}>{own}</option>
+                {others.map((a) => (
+                  <option key={a.key} value={a.key}>
+                    {a.title || w.alert.untitled}
+                  </option>
+                ))}
+                <option value="">{w.alert.newAlert}</option>
+              </EditorSelect>
+            </div>
+          ) : null}
+          <div className={e.nestedRow}>
+            <span className={e.word}>{w.alert.change}</span>
+            <EditorSelect
+              aria-label={w.alert.change}
+              value={incident.change}
+              onChange={(ev) =>
+                onChange({
+                  ...step,
+                  incident: homeIncidentWithChange(incident, ev.target.value as HomeIncidentForm['change']),
+                })
+              }
+            >
+              <option value="open">{w.alert.changes.open}</option>
+              <option value="update">{w.alert.changes.update}</option>
+              <option value="resolved">{w.alert.changes.resolved}</option>
+            </EditorSelect>
+          </div>
+          <div className={e.nestedRow}>
+            <span className={e.word}>{w.alert.quiet}</span>
+            <EditorSelect
+              aria-label={w.alert.quiet}
+              value={incident.quiet}
+              aria-invalid={(incident.quiet === 'break_through' && !step.urgent) || undefined}
+              onChange={(ev) => set({ quiet: ev.target.value as HomeIncidentForm['quiet'] })}
+            >
+              <option value="respect">{w.alert.quiets.respect}</option>
+              <option value="break_through" disabled={!step.urgent && incident.quiet !== 'break_through'}>
+                {w.alert.quiets.break_through}
+              </option>
+            </EditorSelect>
+            <span className={e.hint}>{w.alert.quietNote}</span>
+          </div>
+          {step.everyone || incident.roles ? (
+            <div className={e.nestedRow}>
+              <span className={e.word}>{w.alert.roles}</span>
+              <EditorSelect
+                aria-label={w.alert.roles}
+                value={incident.roles ? 'some' : 'all'}
+                onChange={(ev) => set({ roles: ev.target.value === 'some' ? [...ROLES] : null })}
+              >
+                <option value="all">{w.alert.rolesAll}</option>
+                <option value="some">{w.alert.rolesSome}</option>
+              </EditorSelect>
+              {incident.roles ? (
+                <fieldset className={e.days} aria-label={w.alert.rolesSome}>
+                  {ROLES.map((role) => {
+                    const on = incident.roles?.includes(role) ?? false;
+                    return (
+                      <button
+                        key={role}
+                        type="button"
+                        className={e.day}
+                        aria-pressed={on}
+                        onClick={() =>
+                          set({
+                            roles: on
+                              ? (incident.roles ?? []).filter((r) => r !== role)
+                              : [...(incident.roles ?? []), role],
+                          })
+                        }
+                      >
+                        {w.alert.role[role]}
+                      </button>
+                    );
+                  })}
+                </fieldset>
+              ) : null}
+              {step.everyone ? null : <span className={cx(e.hint, e.line)}>{w.alert.rolesNamed}</span>}
+            </div>
+          ) : null}
+          <div className={e.nestedRow}>
+            <span className={e.word}>{w.alert.minRole}</span>
+            <EditorSelect
+              aria-label={w.alert.minRole}
+              value={incident.minRole}
+              onChange={(ev) => set({ minRole: ev.target.value as HomeIncidentForm['minRole'] })}
+            >
+              {ROLES.map((role) => (
+                <option key={role} value={role}>
+                  {w.alert.role[role]}
+                </option>
+              ))}
+            </EditorSelect>
+            <span className={e.hint}>{w.alert.minRoleNote}</span>
+          </div>
+          {incident.change === 'resolved' && !incident.actions.length ? (
+            <span className={e.hint}>{w.alert.answersResolved}</span>
+          ) : (
+            <fieldset className={e.notify} aria-label={w.alert.answers} data-home-rule-alert-answers="">
+              <span className={e.word}>{w.alert.answers}</span>
+              <span className={e.hint}>{w.alert.answersNote}</span>
+              {incident.actions.map((a, n) => (
+                <div className={e.nestedRow} key={a.id}>
+                  <input
+                    className={e.input}
+                    id={`${id}-answer-${a.id}`}
+                    aria-label={w.alert.answerLabel}
+                    value={a.label}
+                    maxLength={HOME_RULE_LIMITS.alertActionLabel}
+                    placeholder={w.alert.answerPlaceholder}
+                    aria-invalid={!a.label.trim() || undefined}
+                    onChange={(ev) =>
+                      set({ actions: replace(incident.actions, n, { ...a, label: ev.target.value }) })
+                    }
+                  />
+                  <EditorSelect
+                    aria-label={w.alert.answerWho}
+                    value={a.minRole ?? ''}
+                    onChange={(ev) =>
+                      set({
+                        actions: replace(incident.actions, n, {
+                          ...a,
+                          minRole: (ev.target.value || null) as HomeIncidentForm['minRole'] | null,
+                        }),
+                      })
+                    }
+                  >
+                    <option value="">{w.alert.answerAnyone}</option>
+                    {ROLES.map((role) => (
+                      <option key={role} value={role}>
+                        {w.alert.role[role]}
+                      </option>
+                    ))}
+                  </EditorSelect>
+                  <IconAct
+                    icon={X}
+                    label={w.alert.removeAnswer}
+                    onClick={() => set({ actions: incident.actions.filter((_, i) => i !== n) })}
+                  />
+                </div>
+              ))}
+              {incident.change !== 'resolved' && incident.actions.length < HOME_RULE_LIMITS.alertActions ? (
+                <div>
+                  <button
+                    type="button"
+                    className={cx(styles.btn, styles.small, styles.ghost)}
+                    onClick={() =>
+                      set({
+                        actions: [
+                          ...incident.actions,
+                          {
+                            id: homeNewAlertAnswerId(form ?? { do: [step], until: null }),
+                            label: '',
+                            minRole: null,
+                          },
+                        ],
+                      })
+                    }
+                    data-home-rule-alert-add-answer=""
+                  >
+                    <Icon icon={Plus} size={16} />
+                    {w.alert.addAnswer}
+                  </button>
+                </div>
+              ) : null}
+            </fieldset>
+          )}
+          <div className={e.nestedRow}>
+            <span className={e.word}>{w.alert.expires}</span>
+            <NumberField
+              label={w.alert.expires}
+              value={
+                incident.expiresInS === null
+                  ? null
+                  : hours
+                    ? incident.expiresInS / 3600
+                    : incident.expiresInS / 60
+              }
+              onChange={(n) => set({ expiresInS: n === null ? null : n * (hours ? 3600 : 60) })}
+              min={1}
+              max={hours ? HOME_RULE_LIMITS.alertExpiryMax / 3600 : HOME_RULE_LIMITS.alertExpiryMax / 60}
+            />
+            <EditorSelect
+              aria-label={w.alert.expires}
+              value={hours ? 'hours' : 'minutes'}
+              onChange={(ev) => {
+                const minutes = Math.max(1, Math.round((incident.expiresInS ?? 3600) / 60));
+                set({
+                  expiresInS:
+                    ev.target.value === 'hours'
+                      ? Math.min(24, Math.max(1, Math.round(minutes / 60))) * 3600
+                      : minutes * 60,
+                });
+              }}
+            >
+              <option value="minutes">{w.part.minutes}</option>
+              <option value="hours">{w.alert.hours}</option>
+            </EditorSelect>
+            <span className={cx(e.hint, e.line)}>{w.alert.expiresNote}</span>
+          </div>
+        </div>
+      ) : null}
+    </>
   );
 }
 
@@ -952,18 +1120,13 @@ export function PartRow<K extends string>({
   return (
     <div className={e.part} data-home-rule-part={kind}>
       <div className={e.partHead}>
-        <select
-          className={e.select}
-          aria-label={w.rule.kind}
-          value={kind}
-          onChange={(ev) => onKind(ev.target.value as K)}
-        >
+        <EditorSelect aria-label={w.rule.kind} value={kind} onChange={(ev) => onKind(ev.target.value as K)}>
           {kinds.map((k) => (
             <option key={k} value={k}>
               {kindWords[k]}
             </option>
           ))}
-        </select>
+        </EditorSelect>
         <span className={e.fields}>{children}</span>
         <span className={e.acts}>
           {onUp ? <IconAct icon={ArrowUp} label={w.rule.up} onClick={onUp} /> : null}

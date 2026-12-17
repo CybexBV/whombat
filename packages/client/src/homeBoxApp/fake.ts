@@ -8,25 +8,43 @@
 import { sha256Hex } from '@whombat/core/audit';
 import { type DevicePage, HOME_API as HOME_API_1 } from '@whombat/home-api';
 import {
+  AppSensorsInput,
+  answerForMinor,
   HOME_API,
+  HOME_APP_SENSORS_MINOR,
   HOME_CALLS,
+  HOME_CHANNEL_SETUP_MINOR,
+  HOME_ENTITY_COVERAGE_MINOR,
+  HOME_GROUP_ACTIONS_MINOR,
+  HOME_GROUPS_MINOR,
+  HOME_MIGRATION_LEDGER_MINOR,
   HOME_MOVE_IN_MINOR,
+  HOME_RULES_HELPERS_MINOR,
   type HomeCallInput,
   type HomeCallName,
   type HomeCallOutput,
   type HomeError,
   type HomeLiveMessage,
   type HomeRole,
+  homeAnswerOutput,
   type InviteRow,
   type JoinRow,
   type LinkedBox,
   type LinkJob,
   type OwnWayIn,
   type PersonRow,
+  readCall,
   TargetsPage,
   type You,
 } from '@whombat/home-api/v2';
-import { CALL_EXAMPLES, HOME_BOX, KEYS, PEOPLE, WAYS } from '@whombat/home-api/v2/examples';
+import {
+  APP_SENSOR_EXAMPLES,
+  CALL_EXAMPLES,
+  HOME_BOX,
+  KEYS,
+  PEOPLE,
+  WAYS,
+} from '@whombat/home-api/v2/examples';
 import { createFakeHomeBox, type FakeHomeBox } from '../homeBox/fake';
 import { createFakeHomeDashboards, FAKE_EXTRA_LIGHTS } from '../homeBox/fakeDashboards';
 import { createFakeDeviceSetup } from '../homeBox/fakeDeviceSetup';
@@ -46,9 +64,14 @@ import type { HomeBoxEntry } from '../homeBox/v2/boxes';
 import type { HomeAppSession, HomeLiveEvent, HomeSessionState } from '../homeBox/v2/session';
 import { HomeBoxV2Error } from '../homeBox/v2/whombat';
 import type { HomeConnection, HomeConnectionState } from './connection';
+import { createDemoAlarm, isAlarmCall } from './fakeAlarm';
+import { createDemoAppSensors } from './fakeAppSensors';
 import { fakeHomeBackups, fakeMaintenance, fakeRecoveryCheck } from './fakeBackups';
+import { createDemoCameras, isCameraCall } from './fakeCameras';
 import { createFakeHomeDiscovery } from './fakeDiscovery';
+import { createDemoEquipment, isEquipmentCall } from './fakeEquipmentReview';
 import { createFakeHousehold, type FakeHousehold, type FakeHouseholdScenario } from './fakeHousehold';
+import { createDemoMedia, isMediaCall } from './fakeMedia';
 import { createFakeMoveAi } from './fakeMoveAi';
 import { createFakeMoveIn } from './fakeMoveIn';
 import { createFakeHomeNotify } from './fakeNotify';
@@ -59,6 +82,8 @@ import {
   type FakeRoomPilot,
   type FakeRoomScenario,
 } from './fakeRoomPilot';
+import { createDemoSetup, isDemoSetupCall } from './fakeSetupCalls';
+import { createDemoWorkflows, isWorkflowCall } from './fakeWorkflows';
 import { seedRoomPilotMemory } from './roomPilotMemory';
 import { createFakeWorkshop } from './workshopFake';
 
@@ -109,8 +134,13 @@ export const FAKE_HOME_LETTERS = 'KXQMTR';
 export const FAKE_HOME_OWN_HOST = 'linden.whombat.app';
 
 export interface FakeHomeAppOptions {
+  /** Language of the invented garden names when the demo starts. */
+  lang?: 'en' | 'nl';
+  /** More discoveries than will fit in each family's budget. */
+  manyPushCandidates?: boolean;
   /** Whose app this is. */
   as?: FakeHomePerson;
+  route?: 'home_network' | 'own_link';
   now?: () => Date;
   /** The person's Whombat the move from Home Assistant names (its device in the pool, and its name). */
   via?: { device: string; name: string };
@@ -364,13 +394,39 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
   let reachable = true;
   const stateListeners = new Set<(state: HomeSessionState) => void>();
   const liveListeners = new Set<(event: HomeLiveEvent) => void>();
+  const route = options.route ?? 'own_link';
+  const reach =
+    route === 'home_network'
+      ? { route, address: '10.100.20.40', handle: HOME_BOX.handle }
+      : { route, host: FAKE_HOME_OWN_HOST };
+  const workflows = createDemoWorkflows(
+    () => now().getTime(),
+    (id) => people.find((p) => p.person === id),
+  );
+  const alarm = createDemoAlarm(
+    () => now().getTime(),
+    (id) => people.some((p) => p.person === id),
+    {
+      owner: PEOPLE.mara.person,
+      admin: PEOPLE.ines.person,
+      member: PEOPLE.teo.person,
+    },
+  );
+  const cameras = createDemoCameras(
+    () => now().getTime(),
+    (id) => people.find((p) => p.person === id),
+  );
+  const equipment = createDemoEquipment({
+    now: () => now().getTime(),
+    changed: () => emit({ kind: 'changed', what: ['devices'] }),
+  });
   const sessionState = (): HomeSessionState =>
     reachable
       ? {
           state: 'open',
           you: { person: youPerson, name: you().name, role: role() },
-          way: 'hw_fakeway',
-          route: 'whombat',
+          way: youWays().find((w) => w.thisOne)?.way ?? 'hw_fakeway',
+          route,
           api: reportedApi,
         }
       : { state: 'closed', why: 'unreachable' };
@@ -381,6 +437,13 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
   // The move is made after the made-up home, which already speaks while the move sets itself up.
   let moving: FakeMigration | null = null;
   let controlPaused = startPaused;
+  const setup = createDemoSetup(
+    () => iso(now()),
+    home,
+    () => controlPaused || moving?.migration().state === 'shadow',
+    emit,
+    { many: options.manyPushCandidates },
+  );
   home.subscribeLive?.((message) => {
     if (message.kind === 'control') {
       controlPaused = message.paused;
@@ -393,12 +456,67 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
   const changed = (
     ...what: ('people' | 'invites' | 'joins' | 'you' | 'remote_help' | 'notify' | 'settings')[]
   ) => emit({ kind: 'changed', what });
+  const sensors = createDemoAppSensors(
+    () => now().getTime(),
+    (id) => {
+      const row = people.find((p) => p.person === id);
+      if (!row) return undefined;
+      const ways = id === PEOPLE.mara.person ? maraYou.ways : id === youPerson ? youWays() : [];
+      return { ...row, ways };
+    },
+    (id, household) => {
+      if (id === youPerson) changed('you');
+      if (household) changed('people');
+    },
+  );
+  // In the migration story Mara already shared her phone. The browser can inspect and revoke that grant.
+  if (
+    reportedApi.minor >= HOME_APP_SENSORS_MINOR &&
+    (options.migration === 'ready' || options.migration === 'choose')
+  ) {
+    const { way, device } = APP_SENSOR_EXAMPLES.bind.output.binding;
+    const at = iso(now());
+    const phone = {
+      way,
+      kind: 'phone' as const,
+      name: device,
+      key: '12D3KooWJqpziL3DmZLDa5te3WP229NhZTznWuZQE8boTJUmnVCS',
+      thisOne: false,
+      since: at,
+      lastSeen: at,
+      jobs: [],
+    };
+    maraYou.ways.push(phone);
+    people
+      .find((p) => p.person === PEOPLE.mara.person)
+      ?.ways?.push({ way, kind: 'phone', since: at, lastSeen: at, jobs: [] });
+    const bound = sensors.answer(
+      AppSensorsInput.parse({ ...APP_SENSOR_EXAMPLES.bind.input, request: 'rq_fixture_phone' }),
+      PEOPLE.mara.person,
+      phone,
+    );
+    if (bound.status === 'bound')
+      sensors.answer(
+        {
+          action: 'report',
+          binding: bound.binding.binding,
+          readings: APP_SENSOR_EXAMPLES.report.input.readings.map((r) => ({ ...r, at: bound.binding.since })),
+        },
+        PEOPLE.mara.person,
+        phone,
+      );
+  }
   // Phone messages (2.8): this person's phones and browsers, waiting while its own Link is off.
   const notify = createFakeHomeNotify({
     link: () => ownLink.on,
     now: () => now().getTime(),
     onChange: () => changed('notify'),
+    onAnswer: (run) => rules.windowAnswered(run),
+    active: () => rules.windowActive(),
+    people: () => people,
   });
+  const primary = maraYou.ways.find((w) => w.thisOne);
+  if (primary) notify.seed({ ...primary, person: PEOPLE.mara.person });
   // Mara's passkey on the made-up Home box has no credential here, so turning it on asks in a dialog.
   const remoteHelp = createFakeHomeRemoteHelp({
     box: HOME_BOX.key,
@@ -465,10 +583,13 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
       (await dashboards.saveFromAi(dashboard, { person: youPerson, role: role() }))?.id ?? null,
   });
   const rules: FakeHomeRules = createFakeHomeRules({
+    mediaRoom: (player) => media.room(player),
+    resetMaintenance: () => media.resetImport(),
     now,
+    home: home.homeState,
     owner: PEOPLE.mara.name,
     emit,
-    minor: boxMinor,
+    minor: reportedApi.minor,
     person: (id) => people.find((p) => p.person === id)?.name ?? null,
     device: async (device) => {
       const { body } = await home.call({ api: HOME_API_1, lang: 'en', call: 'device', input: { device } });
@@ -482,9 +603,24 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
       return answer.output as never;
     },
   });
+  const media = createDemoMedia({
+    now: () => now().toISOString(),
+    role: (id) => people.find((p) => p.person === id)?.role,
+    rule: (id) => rules.workshop.get(id)?.body,
+    scene: (id) => rules.hasScene(id),
+    imported: () => !!moving?.snapshot().broughtIn,
+    backupsOn: () => true, // This fixture schedules a nightly backup, even when it is late.
+    pause: () => (controlPaused ? 'paused' : null),
+    changed: (what) => emit({ kind: 'changed', what: [what] }),
+  });
   const workshop = createFakeWorkshop({
+    hasImport: () => !!moving?.snapshot().broughtIn,
+    emit,
     now,
     rules: rules.workshop,
+    windowRun: rules.windowRun,
+    preview: (step) => notify.preview(step),
+    owner: () => people.find((p) => p.role === 'owner'),
     by: PEOPLE.mara.name,
     // A dry run names each device as the made-up home does.
     name: (value) => home.homeState?.devices.find((d) => d.id === value.split('.')[0])?.name ?? null,
@@ -596,6 +732,8 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
       case 'me.ways.remove': {
         const way = String(input.way);
         if (youWays().find((w) => w.way === way)?.thisOne) refuse({ code: 'invalid_input', paths: ['way'] });
+        sensors.forget(youPerson, way);
+        if (youWays().some((w) => w.way === way)) notify.forget({ way });
         if (as === 'owner') maraYou.ways = maraYou.ways.filter((w) => w.way !== way);
         people = people.map((p) =>
           p.person === youPerson ? { ...p, ways: (p.ways ?? []).filter((w) => w.way !== way) } : p,
@@ -605,7 +743,13 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
       }
       case 'me.leave':
         if (role() === 'owner') refuse({ code: 'only_owner' });
+        sensors.forget(youPerson);
+        notify.forget({ person: youPerson });
+        modes.forget(youPerson);
         people = people.filter((p) => p.person !== youPerson);
+        cameras.refresh();
+        workflows.refresh();
+        media.refresh();
         reachable = false;
         for (const l of [...stateListeners]) l({ state: 'closed', why: 'removed' });
         return { left: true };
@@ -619,6 +763,9 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
         if (target.role === 'owner') refuse({ code: 'only_owner' });
         const next = { ...target, role: input.role as HomeRole };
         people = people.map((p) => (p.person === person ? next : p));
+        cameras.refresh();
+        workflows.refresh();
+        media.refresh();
         changed('people');
         return next;
       }
@@ -626,7 +773,13 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
         ownerOnly();
         const person = String(input.person);
         if (people.find((p) => p.person === person)?.role === 'owner') refuse({ code: 'only_owner' });
+        sensors.forget(person);
+        notify.forget({ person });
+        modes.forget(person);
         people = people.filter((p) => p.person !== person);
+        cameras.refresh();
+        workflows.refresh();
+        media.refresh();
         invites = invites.filter((i) => i.person !== person);
         changed('people', 'invites');
         return { removed: true };
@@ -635,12 +788,25 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
         ownerOnly();
         const person = String(input.person);
         const way = String(input.way);
+        if (person === youPerson && youWays().some((w) => w.way === way && w.thisOne))
+          refuse({ code: 'invalid_input', paths: ['way'] });
+        sensors.forget(person, way);
+        if (people.find((p) => p.person === person)?.ways?.some((w) => w.way === way)) notify.forget({ way });
+        if (person === PEOPLE.mara.person) maraYou.ways = maraYou.ways.filter((w) => w.way !== way);
         people = people.flatMap((p) => {
           if (p.person !== person) return [p];
           const ways = (p.ways ?? []).filter((w) => w.way !== way);
           // The last way in going takes the person with it.
-          return ways.length === 0 && p.role !== 'owner' ? [] : [{ ...p, ways }];
+          if (!ways.length && p.role !== 'owner') {
+            modes.forget(person);
+            notify.forget({ person });
+            return [];
+          }
+          return [{ ...p, ways }];
         });
+        cameras.refresh();
+        workflows.refresh();
+        media.refresh();
         changed('people');
         return { removed: true };
       }
@@ -833,6 +999,42 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
     async call<N extends HomeCallName>(call: N, input: HomeCallInput<N>): Promise<HomeCallOutput<N>> {
       if (!reachable) refuse({ code: 'unreachable', since: iso(now()) });
       const spec = HOME_CALLS[call];
+      if (
+        isMediaCall(call) ||
+        isWorkflowCall(call) ||
+        isAlarmCall(call) ||
+        isCameraCall(call) ||
+        isEquipmentCall(call) ||
+        call.startsWith('notify.') ||
+        call.startsWith('presence') ||
+        call === 'rules.flows' ||
+        call === 'rules.lighting' ||
+        call === 'rules.save' ||
+        call === 'rules.operations' ||
+        call === 'rules.workshop'
+      ) {
+        const read = readCall('home_box', call, input, reportedApi.minor, reportedApi.minor);
+        if (!read.ok) return refuse(read.error);
+        if (!people.some((p) => p.person === youPerson)) return refuse({ code: 'removed' });
+      }
+      if (
+        (call === 'devices.channels' || call === 'push.setup') &&
+        reportedApi.minor < HOME_CHANNEL_SETUP_MINOR
+      )
+        refuse({ code: 'unknown_call', call });
+      if (
+        (call === 'migration.entities' && reportedApi.minor < HOME_ENTITY_COVERAGE_MINOR) ||
+        (call === 'app.sensors' && reportedApi.minor < HOME_APP_SENSORS_MINOR)
+      )
+        refuse({ code: 'unknown_call', call });
+      if (
+        (call === 'groups.actions' && reportedApi.minor < HOME_GROUP_ACTIONS_MINOR) ||
+        (call === 'rules.helpers' && reportedApi.minor < HOME_RULES_HELPERS_MINOR)
+      )
+        refuse({ code: 'unknown_call', call });
+      if (call === 'groups' && reportedApi.minor < HOME_GROUPS_MINOR) refuse({ code: 'unknown_call', call });
+      if (call === 'migration.ledger' && reportedApi.minor < HOME_MIGRATION_LEDGER_MINOR)
+        refuse({ code: 'unknown_call', call });
       if (spec?.answeredBy !== 'home_box') refuse({ code: 'unknown_call', call });
       if (spec.need) need(spec.need);
       const parsed = spec.input.safeParse(input ?? {});
@@ -842,6 +1044,46 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
         spec as { needFor?: (i: unknown) => HomeRole }
       ).needFor;
       if (needFor) need(needFor(parsed.data));
+      if (call === 'app.sensors' || call === 'migration.entities') {
+        const way = youWays().find((w) => w.thisOne);
+        if (!way || !people.some((p) => p.person === youPerson)) return refuse({ code: 'removed' });
+        if (call === 'app.sensors') {
+          const output = sensors.answer(AppSensorsInput.parse(parsed.data), youPerson, way);
+          return homeAnswerOutput(call, output) as HomeCallOutput<N>;
+        }
+      }
+      if (isMediaCall(call))
+        return homeAnswerOutput(
+          call,
+          media.answer(call, parsed.data, youPerson, role(), route),
+        ) as HomeCallOutput<N>;
+      if (isWorkflowCall(call))
+        return homeAnswerOutput(
+          call,
+          workflows.answer(call, parsed.data, youPerson, role(), route, options.lang),
+        ) as HomeCallOutput<N>;
+      if (isAlarmCall(call))
+        return homeAnswerOutput(
+          call,
+          alarm.answer(call, parsed.data, { person: youPerson, role: role() }, route),
+        ) as HomeCallOutput<N>;
+      if (isCameraCall(call))
+        return homeAnswerOutput(
+          call,
+          cameras.answer(call, parsed.data, session, youPerson, route),
+        ) as HomeCallOutput<N>;
+      if (isEquipmentCall(call))
+        return homeAnswerOutput(
+          call,
+          equipment.answer(parsed.data, { person: youPerson, role: role(), route }),
+        ) as HomeCallOutput<N>;
+      if (isDemoSetupCall(call)) {
+        const person = people.find((p) => p.person === youPerson);
+        if (!person) return refuse({ code: 'removed' });
+        const result = await setup(call, parsed.data, person, route, workshop, reportedApi.minor);
+        if (!result.ok) return refuse(result.error);
+        return homeAnswerOutput(call, result.output) as HomeCallOutput<N>;
+      }
       const own = await answerPeople(call, (parsed.data ?? {}) as Record<string, unknown>);
       if (own !== undefined) return own as HomeCallOutput<N>;
       const helped = remoteHelp.answer(call, (parsed.data ?? {}) as Record<string, unknown>, {
@@ -855,12 +1097,19 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
         name: you().name,
       });
       if (moded) return moded.ok ? (moded.output as HomeCallOutput<N>) : refuse(moded.error);
-      const told = notify.answer(call, (parsed.data ?? {}) as Record<string, unknown>, {
-        person: youPerson,
-        way: 'hw_fakeway',
-        wayName: youWays().find((w) => w.thisOne)?.name ?? you().name,
-      });
-      if (told) return told.ok ? (told.output as HomeCallOutput<N>) : refuse(told.error);
+      if (call.startsWith('notify.')) {
+        const way = youWays().find((w) => w.thisOne);
+        if (!way) return refuse({ code: 'removed' });
+        const told = notify.answer(call, parsed.data as Record<string, unknown>, {
+          person: youPerson,
+          way: way.way,
+          wayName: way.name,
+          role: role(),
+        });
+        if (!told) return refuse({ code: 'unknown_call', call });
+        if (!told.ok) return refuse(told.error);
+        return answerForMinor(call, homeAnswerOutput(call, told.output), reportedApi.minor);
+      }
       const setUp = await deviceSetup?.answer(call, (parsed.data ?? {}) as Record<string, unknown>);
       if (setUp) {
         if (!setUp.ok) return refuse(setUp.error);
@@ -879,6 +1128,8 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
         if (status) return status.ok ? (status.output as HomeCallOutput<N>) : refuse(status.error);
       }
       const moved = migration.answer(call, (parsed.data ?? {}) as Record<string, unknown>, {
+        person: youPerson,
+        route,
         role: role(),
         name: you().name,
       });
@@ -917,7 +1168,7 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
           .flatMap((g) => g.devices)
           .filter((d) => d.kind === 'light')
           .map((d, i) => ({
-            target: 'ht_kitchenlampaaaa' + String.fromCharCode(97 + i),
+            target: `ht_kitchenlampaaaa${String.fromCharCode(97 + i)}`,
             revision: 1,
             room: 'kitchen',
             name: d.name,
@@ -988,9 +1239,8 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
         const sorted = await sorting;
         return sorted.ok ? (sorted.output as HomeCallOutput<N>) : refuse(sorted.error);
       }
-      // The routine workshop (2.21): templates, reviews, dry runs, deliveries and skipped runs of these rules.
-      if (call === 'rules.workshop') return workshop.answer(parsed.data) as HomeCallOutput<N>;
       const ruled = rules.answer(call, (parsed.data ?? {}) as Record<string, unknown>, {
+        person: youPerson,
         role: role(),
         name: you().name,
       });
@@ -1044,7 +1294,9 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
       reachable
         ? { homeBoxPeerId: HOME_BOX.key, appPeerId: KEYS.maraBrowser, nonce: 'AAAAAAAAAAAAAAAAAAAAAA' }
         : null,
-    async close() {},
+    async close() {
+      cameras.end(session);
+    },
   };
 
   const connListeners = new Set<() => void>();
@@ -1054,9 +1306,9 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
       return {
         phase: 'open',
         you: st.you,
-        route: 'own_link',
+        route,
         api: st.api,
-        reach: { route: 'own_link', host: FAKE_HOME_OWN_HOST },
+        reach,
       };
     if (st.state === 'closed') {
       const removed = !people.some((p) => p.person === youPerson);
@@ -1137,7 +1389,7 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
       name: HOME_BOX.name,
       state: 'ready',
       until: null,
-      reach: reachable ? [{ route: 'own_link', host: FAKE_HOME_OWN_HOST }] : [],
+      reach: reachable ? [reach] : [],
     }),
     linked,
     home,
@@ -1147,6 +1399,7 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
     household,
     setReachable(on) {
       if (reachable === on) return;
+      if (!on) cameras.end(session);
       reachable = on;
       for (const l of [...stateListeners]) l(sessionState());
       if (on) for (const l of [...liveListeners]) l({ type: 'read_again', why: 'reopened' });
@@ -1232,6 +1485,13 @@ export {
   isFakeAssistanceScenario,
 } from './fakeAssistance';
 export {
+  createDemoEquipment,
+  FAKE_EQUIPMENT_PROFILES,
+  FAKE_EQUIPMENT_START,
+  type FakeEquipment,
+  type FakeEquipmentState,
+} from './fakeEquipmentReview';
+export {
   createFakeHandover,
   FAKE_HANDOVER_ROOM,
   FAKE_HANDOVER_SCENARIOS,
@@ -1255,5 +1515,6 @@ export {
   type FakeRoomScenario,
   isFakeRoomScenario,
 } from './fakeRoomPilot';
+export { createFakeFlows, FAKE_FLOW_REFS, type FakeFlows, type FakeFlowsOptions } from './flowsFake';
 export { createFakeWorkshop, type FakeWorkshop, type FakeWorkshopRules } from './workshopFake';
 export { HOME_API as FAKE_HOME_API };

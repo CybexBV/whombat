@@ -7,7 +7,11 @@ import {
   SceneDraft,
   SceneRow,
 } from '@whombat/home-api/v2';
-import { CALL_EXAMPLES as RULE_CALL_EXAMPLES } from '@whombat/home-api/v2/examples';
+import {
+  CELLAR_BODY,
+  FREEZER_BODY,
+  CALL_EXAMPLES as RULE_CALL_EXAMPLES,
+} from '@whombat/home-api/v2/examples';
 import { describe, expect, it } from 'vitest';
 import { homeAppApi, homeAppError } from '../homeBoxApp/api';
 import { createFakeHomeApp } from '../homeBoxApp/fake';
@@ -16,10 +20,18 @@ import {
   type HomeRuleForm,
   homeBlankDo,
   homeBlankIf,
+  homeBlankIncident,
+  homeBlankWhen,
   homeDraftRefusal,
   homeEditorChoices,
   homeEditorRooms,
+  homeFormProblemText,
+  homeIncidentAlertsSpoken,
+  homeIncidentWithChange,
+  homeNewAlertAnswerId,
+  homeNewIncidentKey,
   homeNewRuleForm,
+  homeRuleAlerts,
   homeRuleEditorWords,
   homeRuleFormOf,
   homeRuleInput,
@@ -381,5 +393,290 @@ describe('home modes, presence and messages (2.8)', () => {
     const error = await api.call('rules.draft', gone).catch((e: unknown) => homeAppError(e));
     expect(error).toMatchObject({ code: 'not_found', what: 'person' });
     expect(homeDraftRefusal(error as never, choices, w)).toBe(w.refused.person);
+  });
+});
+
+describe('incident alerts and answers to them (2.30)', () => {
+  // Invented: a greenhouse near frost, its own answers and a start on one of them; and the same shape in another
+  // domain with other keys, roles, people and timing.
+  const greenhouse = RuleBody.parse({
+    kind: 'steps',
+    when: [{ on: 'value', value: 'greenhouse-probe.temperature', test: { is: 'below', than: 2 }, for: 900 }],
+    onlyIf: [],
+    do: [
+      {
+        do: 'notify',
+        to: { everyone: true },
+        title: 'Greenhouse near frost',
+        says: 'It reads below 2 °C.',
+        urgent: true,
+        incident: {
+          key: 'greenhouse_frost',
+          change: 'open',
+          quiet: 'break_through',
+          roles: ['admin', 'member'],
+          minRole: 'member',
+          actions: [
+            { id: 'heater_on', label: 'Turn the heater on' },
+            { id: 'leave_it', label: 'Leave it tonight', minRole: 'admin' },
+          ],
+          expiresInS: 5400,
+        },
+      },
+    ],
+    until: {
+      when: { on: 'alert_answer', incident: 'greenhouse_frost', action: 'heater_on' },
+      do: [
+        { do: 'set', device: 'greenhouse-heater', control: 'on', value: true },
+        {
+          do: 'notify',
+          to: { everyone: true },
+          title: 'Greenhouse heater on',
+          says: 'Someone turned it on.',
+          urgent: false,
+          incident: {
+            key: 'greenhouse_frost',
+            change: 'resolved',
+            quiet: 'respect',
+            minRole: 'member',
+            actions: [],
+            expiresInS: 600,
+          },
+        },
+      ],
+    },
+  });
+  const cupboard = RuleBody.parse({
+    kind: 'steps',
+    when: [
+      { on: 'value', value: 'rack-sensor.temperature', test: { is: 'above', than: 35 } },
+      { on: 'alert_answer', incident: 'rack.heat', action: 'acknowledge' },
+    ],
+    onlyIf: [{ if: 'time', from: '08:00', to: '18:00' }],
+    do: [
+      { do: 'set', device: 'rack-fan', control: 'on', value: true },
+      {
+        do: 'notify',
+        to: { people: ['hp_cupboardkeeperaa'] },
+        title: 'Cupboard warm',
+        says: 'Above 35 °C.',
+        urgent: false,
+        incident: {
+          key: 'rack.heat',
+          change: 'update',
+          quiet: 'respect',
+          minRole: 'admin',
+          actions: [],
+          expiresInS: 60,
+        },
+      },
+    ],
+    until: null,
+  });
+  const formOf = (body: RuleBody) => {
+    const form = homeRuleFormOf({ name: 'Alert', body, takesOver: [] });
+    if (!form) throw new Error('read as a program');
+    return form;
+  };
+  const problemsOf = (form: HomeRuleForm) => {
+    const out = homeRuleInput(form);
+    return out.ok ? [] : out.problems.map((p) => `${p.at}:${p.why}`);
+  };
+
+  it('offers alerts and answer starts only where the Home box speaks 2.30', () => {
+    expect(homeRuleKinds(29).when).not.toContain('alert_answer');
+    expect(homeRuleKinds(29).do).toContain('notify');
+    expect(homeRuleKinds(30).when).toContain('alert_answer');
+    expect(homeIncidentAlertsSpoken(29)).toBe(false);
+    expect(homeIncidentAlertsSpoken(30)).toBe(true);
+    expect(homeIncidentAlertsSpoken(null)).toBe(false);
+  });
+
+  it('reads every part of an alert and gives it back unchanged, leaving out only what was left out', () => {
+    for (const body of [greenhouse, cupboard, RuleBody.parse(FREEZER_BODY), RuleBody.parse(CELLAR_BODY)]) {
+      const out = homeRuleInput(formOf(body));
+      expect(out.ok && out.input.body).toEqual(body);
+    }
+    // No role narrowing and no answer's least role stand in where the rule had none.
+    const back = homeRuleInput(formOf(cupboard));
+    const step = back.ok && back.input.body.kind === 'steps' ? back.input.body.do[1] : null;
+    expect(step?.do === 'notify' && step.incident && 'roles' in step.incident).toBe(false);
+  });
+
+  it('keeps a plain message’s form as it was before alerts', () => {
+    const form = homeRuleFormOf({
+      name: 'Plain',
+      body: RuleBody.parse({
+        kind: 'steps',
+        when: [{ on: 'start' }],
+        onlyIf: [],
+        do: [{ do: 'notify', to: { everyone: true }, title: 'Up', says: 'The box started.', urgent: false }],
+        until: null,
+      }),
+      takesOver: [],
+    });
+    expect(form?.do[0] && 'incident' in form.do[0]).toBe(false);
+    const out = form ? homeRuleInput(form) : null;
+    const step = out?.ok && out.input.body.kind === 'steps' ? out.input.body.do[0] : null;
+    expect(step && 'incident' in step).toBe(false);
+  });
+
+  it('builds an alert and a start on its answer from scratch, without the assistant', () => {
+    const notify = {
+      ...homeBlankDo('notify'),
+      title: 'Freezer warm',
+      says: 'Above −15 °C.',
+      urgent: true,
+    } as Extract<HomeRuleForm['do'][number], { do: 'notify' }>;
+    let form: HomeRuleForm = { ...homeNewRuleForm(), name: 'Freezer', do: [notify] };
+    const incident = homeBlankIncident(form, notify.title);
+    expect(incident).toMatchObject({ key: 'freezer_warm', change: 'open', quiet: 'respect', actions: [] });
+    form = { ...form, do: [{ ...notify, incident }] };
+    const answer = { id: homeNewAlertAnswerId(form), label: 'Door is shut', minRole: 'admin' as const };
+    form = {
+      ...form,
+      do: [{ ...notify, incident: { ...incident, quiet: 'break_through', actions: [answer] } }],
+    };
+    // A new start on an answer takes the first alert there is, acknowledged.
+    const start = homeBlankWhen('alert_answer', form);
+    expect(start).toEqual({ on: 'alert_answer', incident: 'freezer_warm', action: 'acknowledge' });
+    form = {
+      ...form,
+      when: [...form.when, { on: 'alert_answer', incident: 'freezer_warm', action: answer.id }],
+    };
+    const out = homeRuleInput(form);
+    if (!out.ok) throw new Error(out.problems.map((p) => `${p.at}:${p.why}`).join());
+    expect(RuleBody.parse(out.input.body)).toEqual(out.input.body);
+    expect(out.input.body.kind === 'steps' && out.input.body.do[0]).toMatchObject({
+      incident: { key: 'freezer_warm', quiet: 'break_through', actions: [answer], expiresInS: 3600 },
+    });
+    // Without a form there is no alert to take, so the person picks one.
+    expect(homeBlankWhen('alert_answer')).toEqual({ on: 'alert_answer', incident: null, action: null });
+  });
+
+  it('makes keys and answer ids that are once in the rule and fit the contract', () => {
+    const form = formOf(greenhouse);
+    expect(homeNewIncidentKey(form, 'Greenhouse frost')).toBe('greenhouse_frost_2');
+    expect(homeNewIncidentKey(form, 'Kühlhaus ±0 °C!')).toBe('kuhlhaus_0_c');
+    expect(homeNewIncidentKey(form, '❄️')).toBe('alert');
+    expect(homeNewIncidentKey(form, 'x'.repeat(200))).toMatch(/^[a-z0-9][a-z0-9_.:-]{0,63}$/);
+    const taken = { ...form, do: [...form.do] };
+    expect(homeNewAlertAnswerId(taken)).toBe('answer_1');
+    const one = homeRuleFormOf({
+      name: 'x',
+      body: RuleBody.parse({
+        ...greenhouse,
+        do: [
+          {
+            ...(greenhouse.kind === 'steps' ? greenhouse.do[0] : {}),
+            incident: {
+              key: 'a',
+              change: 'open',
+              quiet: 'respect',
+              minRole: 'member',
+              actions: [{ id: 'answer_1', label: 'One' }],
+              expiresInS: 60,
+            },
+          },
+        ],
+        until: null,
+      }),
+      takesOver: [],
+    });
+    expect(one && homeNewAlertAnswerId(one)).toBe('answer_2');
+  });
+
+  it('lists each alert once, by its first message, with the answers its open and updated messages offer', () => {
+    const alerts = homeRuleAlerts(formOf(greenhouse));
+    expect(alerts).toEqual([
+      {
+        key: 'greenhouse_frost',
+        title: 'Greenhouse near frost',
+        answerable: true,
+        answers: [
+          { id: 'acknowledge', label: null },
+          { id: 'heater_on', label: 'Turn the heater on' },
+          { id: 'leave_it', label: 'Leave it tonight' },
+        ],
+      },
+    ]);
+    // An alert that is only ever resolved offers no answer, so no start can wait for one.
+    const form = formOf(greenhouse);
+    const resolvedOnly = { ...form, do: form.until?.do ?? [], until: null };
+    expect(homeRuleAlerts(resolvedOnly)).toMatchObject([{ answerable: false, answers: [] }]);
+  });
+
+  it('says what keeps an alert from being kept, at its field', () => {
+    const form = formOf(greenhouse);
+    const step = form.do[0] as Extract<HomeRuleForm['do'][number], { do: 'notify' }>;
+    const incident = step.incident;
+    if (!incident) throw new Error('no alert');
+    const withStep = (patch: Partial<typeof step>) => ({ ...form, do: [{ ...step, ...patch }] });
+    const withAlert = (patch: Partial<typeof incident>) => withStep({ incident: { ...incident, ...patch } });
+    // Only an urgent message breaks through quiet hours.
+    expect(problemsOf(withStep({ urgent: false }))).toEqual(['do.0.incident.quiet:break_through']);
+    // Roles narrow only a message to everyone.
+    expect(problemsOf(withStep({ everyone: false, people: ['hp_cupboardkeeperaa'] }))).toEqual([
+      'do.0.incident.roles:roles_named',
+    ]);
+    expect(problemsOf(withAlert({ roles: [] }))).toEqual(['do.0.incident.roles:pick_roles']);
+    expect(problemsOf(withAlert({ change: 'resolved' }))).toContain('do.0.incident.actions:answers_resolved');
+    expect(problemsOf(withAlert({ actions: [{ id: 'heater_on', label: '  ', minRole: null }] }))).toEqual([
+      'do.0.incident.actions.0:answer_label',
+    ]);
+    expect(
+      problemsOf(withAlert({ actions: [{ id: 'heater_on', label: 'x'.repeat(33), minRole: null }] })),
+    ).toEqual(['do.0.incident.actions.0:answer_label']);
+    expect(
+      problemsOf(
+        withAlert({
+          actions: [
+            { id: 'heater_on', label: 'On', minRole: null },
+            { id: 'heater_on', label: 'Again', minRole: null },
+          ],
+        }),
+      ),
+    ).toEqual(['do.0.incident.actions.1:twice']);
+    expect(
+      problemsOf(withAlert({ actions: [{ id: 'acknowledge', label: 'Seen', minRole: null }] })),
+    ).toContain('do.0.incident.actions.0:twice');
+    const four = ['a', 'b', 'c', 'd'].map((id) => ({ id, label: id, minRole: null }));
+    expect(problemsOf(withAlert({ actions: four }))).toContain('do.0.incident.actions:too_many');
+    for (const expiresInS of [59, 86_401, 90.5, null])
+      expect(problemsOf(withAlert({ expiresInS }))).toEqual(['do.0.incident.expiresInS:expiry']);
+    expect(problemsOf(withAlert({ key: 'Not a key' }))).toEqual(['do.0.incident.key:pick_alert']);
+    for (const p of ['break_through', 'roles_named', 'pick_roles', 'answer_label', 'expiry'] as const)
+      expect(homeFormProblemText({ at: 'do.0', why: p }, w)).toBeTruthy();
+  });
+
+  it('starts only on an answer one of the rule’s own alerts offers', () => {
+    const form = formOf(greenhouse);
+    const until = form.until;
+    if (!until) throw new Error('no undo');
+    const withUntil = (incident: string | null, action: string | null) => ({
+      ...form,
+      until: { ...until, when: { on: 'alert_answer' as const, incident, action } },
+    });
+    expect(problemsOf(withUntil('greenhouse_frost', 'acknowledge'))).toEqual([]);
+    expect(problemsOf(withUntil(null, null))).toEqual(['until.when:pick_alert']);
+    expect(problemsOf(withUntil('greenhouse_frost', null))).toEqual(['until.when:pick_answer']);
+    // Another rule's alert, or an answer nobody is offered, can never start it.
+    expect(problemsOf(withUntil('cellar_leak', 'close_valve'))).toEqual(['until.when:pick_answer']);
+    expect(problemsOf(withUntil('greenhouse_frost', 'close_valve'))).toEqual(['until.when:pick_answer']);
+    // Once the alert's answers are gone (it only resolves now), its answer can't start anything.
+    const step = form.do[0] as Extract<HomeRuleForm['do'][number], { do: 'notify' }>;
+    if (!step.incident) throw new Error('no alert');
+    const resolvedOnly = {
+      ...withUntil('greenhouse_frost', 'heater_on'),
+      do: [{ ...step, incident: homeIncidentWithChange(step.incident, 'resolved') }],
+    };
+    expect(homeIncidentWithChange(step.incident, 'resolved').actions).toEqual([]);
+    expect(problemsOf(resolvedOnly)).toEqual(['until.when:pick_answer']);
+    // A start among others is told at its own place.
+    const second = {
+      ...form,
+      when: [...form.when, { on: 'alert_answer' as const, incident: 'x', action: 'y' }],
+    };
+    expect(problemsOf(second)).toEqual(['when.1:pick_answer']);
   });
 });

@@ -17,7 +17,11 @@ import {
   LINK_EXAMPLES as LINK_1,
   RECOVERY_CODE,
 } from '../examples.js';
+import { ALARM_CALL_EXAMPLES, ALARM_REFUSED } from './alarm-examples.js';
+import { APP_SENSOR_CALL_EXAMPLES, APP_SENSOR_REFUSED } from './app-sensors-examples.js';
 import type { HomeCallName } from './calls.js';
+import { CAMERA_CALL_EXAMPLES, CAMERAS_REFUSED } from './cameras-examples.js';
+import { CHANNEL_SETUP_CALL_EXAMPLES, CHANNEL_SETUP_REFUSED } from './channel-setup-examples.js';
 import { CONNECTOR_REPAIR_CALL_EXAMPLES, CONNECTOR_REPAIR_REFUSED } from './connector-repair-examples.js';
 import {
   CONNECTOR_CALL_EXAMPLES,
@@ -34,10 +38,19 @@ import {
 } from './device-setup-examples.js';
 import { DISCOVERY_CALL_EXAMPLES } from './discovery-examples.js';
 import { ENERGY_CALL_EXAMPLES, ENERGY_REFUSED } from './energy-examples.js';
+import { ENTITY_COVERAGE_CALL_EXAMPLES, ENTITY_COVERAGE_REFUSED } from './entity-coverage-examples.js';
+import { EQUIPMENT_CALL_EXAMPLES, EQUIPMENT_REVIEW_REFUSED } from './equipment-review-examples.js';
 import type { HomeErrorCode } from './errors.js';
+import { FLOW_CALL_EXAMPLES, FLOWS_REFUSED } from './flows-examples.js';
+import { GROUP_ACTION_CALL_EXAMPLES, GROUP_ACTIONS_REFUSED } from './group-actions-examples.js';
+import { GROUP_CALL_EXAMPLES, GROUPS_REFUSED } from './groups-examples.js';
 import { HEALTH_CALL_EXAMPLES, HEALTH_REFUSED } from './health-examples.js';
+import { INCIDENT_ALERT_CALL_EXAMPLES, INCIDENT_ALERTS_REFUSED } from './incident-alerts-examples.js';
+import { LIGHTING_CALL_EXAMPLES, LIGHTING_REFUSED } from './lighting-examples.js';
 import type { HomeLiveKind } from './live.js';
+import { MEDIA_CALL_EXAMPLES, MEDIA_REFUSED } from './media-examples.js';
 import { MIGRATION_CALL_EXAMPLES, MIGRATION_NOTIFY, MIGRATION_REFUSED } from './migration-examples.js';
+import { MIGRATION_LEDGER_CALL_EXAMPLES, MIGRATION_LEDGER_REFUSED } from './migration-ledger-examples.js';
 import {
   MOVE_AI_CALL_EXAMPLES,
   MOVE_AI_ERRORS,
@@ -45,6 +58,7 @@ import {
   MOVE_AI_REFUSED,
 } from './move-ai-examples.js';
 import { MOVE_IN_CALL_EXAMPLES, MOVE_IN_REFUSED } from './move-in-examples.js';
+import { OPERATION_CALL_EXAMPLES, OPERATION_REFUSED } from './operation-reviews-examples.js';
 import { PEOPLE_2_8_CALL_EXAMPLES, PEOPLE_2_8_REFUSED } from './people-2-8-examples.js';
 import {
   REMOTE_HELP_CALL_EXAMPLES,
@@ -53,11 +67,57 @@ import {
 } from './remote-help-examples.js';
 import { RULE_CHECK_CALL_EXAMPLES, RULE_CHECK_ERRORS, RULE_CHECK_REFUSED } from './rule-checks-examples.js';
 import { RULE_CALL_EXAMPLES, RULE_LIVE_EXAMPLES, RULE_REFUSED } from './rules-examples.js';
+import { RULES_HELPERS_CALL_EXAMPLES, RULES_HELPERS_REFUSED } from './rules-helpers-examples.js';
 import { WORKSHOP_CALL_EXAMPLES, WORKSHOP_REFUSED } from './rules-workshop-examples.js';
 import { TARGET_CALL_EXAMPLES } from './target-examples.js';
 import { VOICE_CALL_EXAMPLES, VOICE_REFUSED } from './voice-examples.js';
+import { WORKFLOW_CALL_EXAMPLES, WORKFLOWS_REFUSED } from './workflows-examples.js';
 
 export { HA_SUMMARY_EXAMPLE, RECOVERY_CODE, WIDGET_EXAMPLES } from '../examples.js';
+export {
+  ALARM_CALL_EXAMPLES,
+  ALARM_CONFIRM,
+  ALARM_DIGESTS,
+  ALARM_PEOPLE,
+  ALARM_REFUSED,
+  HERON_BASE,
+  HERON_FEMKE_STATUS,
+  HERON_LIEKE_STATUS,
+  HERON_NEXT_SETUP,
+  HERON_SETUP,
+} from './alarm-examples.js';
+export {
+  APP_SENSOR_CALL_EXAMPLES,
+  APP_SENSOR_EXAMPLES,
+  APP_SENSOR_MARA,
+  APP_SENSOR_REFS,
+  APP_SENSOR_REFUSED,
+} from './app-sensors-examples.js';
+export {
+  CAMERA_CALL_EXAMPLES,
+  CAMERA_GRANTS,
+  CAMERA_PEOPLE,
+  CAMERA_REFS,
+  CAMERA_STREAM_URL,
+  CAMERAS_REFUSED,
+  FRONT_DOOR_PIECES,
+  FRONT_DOOR_RING_SOURCE,
+  FRONT_DOOR_SNAPSHOT,
+  SAAR_CAMERAS,
+} from './cameras-examples.js';
+export {
+  CHANNEL_EXAMPLES,
+  CHANNEL_REFS,
+  CHANNEL_ROWS,
+  CHANNEL_SETUP_CALL_EXAMPLES,
+  CHANNEL_SETUP_REFUSED,
+  CHANNEL_SUMMARY,
+  CHANNEL_TIES,
+  PUSH_EXAMPLES,
+  PUSH_REFS,
+  PUSH_SUMMARY,
+  SETUP_TOKENS,
+} from './channel-setup-examples.js';
 export {
   CONNECTOR_REPAIR_CALL_EXAMPLES,
   CONNECTOR_REPAIR_EXAMPLES,
@@ -116,6 +176,40 @@ export {
   ENERGY_TARIFF_EXAMPLE,
 } from './energy-examples.js';
 export {
+  ENTITY_BUCKETS,
+  ENTITY_COVERAGE_CALL_EXAMPLES,
+  ENTITY_COVERAGE_REFUSED,
+  ENTITY_EARLIER,
+  ENTITY_EXAMPLES,
+  ENTITY_REFS,
+  ENTITY_ROWS,
+  ENTITY_SCORE,
+  ENTITY_SUMMARY,
+  ENTITY_SUMMARY_ACCEPTED,
+  ENTITY_SUMMARY_FRESH,
+  ENTITY_SUMMARY_UNFROZEN,
+  ENTITY_TOKENS,
+} from './entity-coverage-examples.js';
+export * from './equipment-review-examples.js';
+export * from './flows-examples.js';
+export {
+  GROUP_ACTION_CALL_EXAMPLES,
+  GROUP_ACTION_EXAMPLES,
+  GROUP_ACTION_REQUESTS,
+  GROUP_ACTION_TOKENS,
+  GROUP_ACTIONS_REFUSED,
+} from './group-actions-examples.js';
+export {
+  GROUP_CALL_EXAMPLES,
+  GROUP_EXAMPLES,
+  GROUP_MEMBERS,
+  GROUP_REFS,
+  GROUP_ROWS,
+  GROUP_TOKENS,
+  GROUPS_REFUSED,
+  GROUPS_SUMMARY,
+} from './groups-examples.js';
+export {
   HEALTH_BATTERY_LOW_EXAMPLE,
   HEALTH_COUNTS_EXAMPLE,
   HEALTH_LIVE,
@@ -124,6 +218,25 @@ export {
   HEALTH_OLDER_CALLS,
 } from './health-examples.js';
 export {
+  ALERT_PEOPLE,
+  ALERT_REFS,
+  ALERT_RULES,
+  ALERT_WAYS,
+  CELLAR_ANSWER_RUN,
+  CELLAR_BODY,
+  CELLAR_RULE,
+  FREEZER_BODY,
+  FREEZER_RUNS,
+  INCIDENT_ALERT_ANSWERS,
+  INCIDENT_ALERT_CALL_EXAMPLES,
+  INCIDENT_ALERTS_REFUSED,
+  INES_QUIET,
+  OPENED_CELLAR,
+  PRESENCE_INPUT_REFS,
+} from './incident-alerts-examples.js';
+export * from './lighting-examples.js';
+export * from './media-examples.js';
+export {
   HA_CONNECTIONS,
   MIGRATION_CARDS,
   MIGRATION_LIVE,
@@ -131,6 +244,15 @@ export {
   MIGRATION_OLDER_CALLS,
   MIGRATION_SHADOW,
 } from './migration-examples.js';
+export {
+  LEDGER_EXAMPLES,
+  LEDGER_REFS,
+  LEDGER_ROWS,
+  LEDGER_SUMMARY,
+  LEDGER_SUMMARY_UNFROZEN,
+  MIGRATION_LEDGER_CALL_EXAMPLES,
+  MIGRATION_LEDGER_REFUSED,
+} from './migration-ledger-examples.js';
 export {
   MOVE_AI_CALL_EXAMPLES,
   MOVE_AI_DECIDED_SAFETY,
@@ -149,6 +271,21 @@ export {
   MOVE_IN_REFUSED,
   MOVE_IN_ROWS,
 } from './move-in-examples.js';
+export {
+  OPERATION_ACCEPTED,
+  OPERATION_CALL_EXAMPLES,
+  OPERATION_DRAFT_REVIEW,
+  OPERATION_EFFECTS,
+  OPERATION_GAPS,
+  OPERATION_GRANT,
+  OPERATION_REFS,
+  OPERATION_REFUSALS,
+  OPERATION_REFUSED,
+  OPERATION_REVIEW_EXAMPLES,
+  OPERATION_REVIEW_FIRST,
+  OPERATION_REVIEW_REST,
+  OPERATION_SCENE_REVIEW,
+} from './operation-reviews-examples.js';
 export {
   LIGHTS_OFF_EXAMPLES,
   MODE_STATES,
@@ -180,6 +317,17 @@ export {
   SET_BY_RULE,
 } from './rules-examples.js';
 export {
+  COFFEE_CUPS,
+  FAN_LEVEL,
+  GUESTS_TONIGHT,
+  IMPORTED_HELPER_REFS,
+  IMPORTED_HELPER_ROWS,
+  IMPORTED_HELPERS_SUMMARY,
+  RULES_HELPERS_CALL_EXAMPLES,
+  RULES_HELPERS_EXAMPLES,
+  RULES_HELPERS_REFUSED,
+} from './rules-helpers-examples.js';
+export {
   DOORBELL_SOURCE,
   HALL_TIMER,
   LANDING_BODY,
@@ -191,6 +339,29 @@ export {
 } from './rules-workshop-examples.js';
 export * from './target-examples.js';
 export { VOICE_LIVE, VOICE_STATES } from './voice-examples.js';
+export {
+  BEDS_ZONE,
+  CHARGERS,
+  CLIMATE_HOLDS,
+  CLIMATE_PREVIEW,
+  CLIMATE_PREVIEW_BLOCKED,
+  CLIMATE_REHEARSAL,
+  CLIMATE_ZONES,
+  DRIVE_CHARGER,
+  HOUSE_SUPPLY,
+  LIVING_VALVE,
+  LIVING_ZONE,
+  PAYMENT_REQUESTS,
+  WATER_INPUTS,
+  WATER_QUEUE,
+  WATER_SUMMARY,
+  WELL_SUPPLY,
+  WORKFLOW_CALL_EXAMPLES,
+  WORKFLOW_GRANTS,
+  WORKFLOW_PEOPLE,
+  WORKFLOW_REFS,
+  WORKFLOWS_REFUSED,
+} from './workflows-examples.js';
 
 const AT = '2026-12-12T14:32:00+01:00';
 const API = { major: 2, minor: 0 } as const;
@@ -614,6 +785,22 @@ export const CALL_EXAMPLES = {
   ...WORKSHOP_CALL_EXAMPLES,
   ...CONNECTOR_REPAIR_CALL_EXAMPLES,
   ...MOVE_IN_CALL_EXAMPLES,
+  ...MIGRATION_LEDGER_CALL_EXAMPLES,
+  ...CHANNEL_SETUP_CALL_EXAMPLES,
+  ...GROUP_CALL_EXAMPLES,
+  ...ENTITY_COVERAGE_CALL_EXAMPLES,
+  ...APP_SENSOR_CALL_EXAMPLES,
+  ...OPERATION_CALL_EXAMPLES,
+  ...GROUP_ACTION_CALL_EXAMPLES,
+  ...RULES_HELPERS_CALL_EXAMPLES,
+  ...INCIDENT_ALERT_CALL_EXAMPLES,
+  ...CAMERA_CALL_EXAMPLES,
+  ...LIGHTING_CALL_EXAMPLES,
+  ...WORKFLOW_CALL_EXAMPLES,
+  ...ALARM_CALL_EXAMPLES,
+  ...MEDIA_CALL_EXAMPLES,
+  ...FLOW_CALL_EXAMPLES,
+  ...EQUIPMENT_CALL_EXAMPLES,
   'migration.clearImport': {
     input: {},
     output: {
@@ -1194,6 +1381,22 @@ export const REFUSED = [
   ...WORKSHOP_REFUSED,
   ...CONNECTOR_REPAIR_REFUSED,
   ...MOVE_IN_REFUSED,
+  ...MIGRATION_LEDGER_REFUSED,
+  ...CHANNEL_SETUP_REFUSED,
+  ...GROUPS_REFUSED,
+  ...ENTITY_COVERAGE_REFUSED,
+  ...APP_SENSOR_REFUSED,
+  ...OPERATION_REFUSED,
+  ...GROUP_ACTIONS_REFUSED,
+  ...RULES_HELPERS_REFUSED,
+  ...INCIDENT_ALERTS_REFUSED,
+  ...CAMERAS_REFUSED,
+  ...LIGHTING_REFUSED,
+  ...WORKFLOWS_REFUSED,
+  ...ALARM_REFUSED,
+  ...MEDIA_REFUSED,
+  ...FLOWS_REFUSED,
+  ...EQUIPMENT_REVIEW_REFUSED,
 ] as const satisfies readonly { call: HomeCallName; input: unknown; why: string }[];
 
 /** 1.x's link `hello`, `ask` from a person and pairing start, which a 2.x side refuses. */

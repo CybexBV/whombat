@@ -13,8 +13,10 @@ import {
 } from './everydayOffline';
 import { everydayAgainOf, everydayRepairView } from './everydayRepair';
 import {
+  type EverydayRoutine,
   type EverydaySetupInput,
   everydayLamp,
+  everydayLampRoutine,
   everydaySetupShown,
   everydaySetupView,
   everydaySetupWorth,
@@ -99,12 +101,19 @@ function setup(over: Partial<EverydaySetupInput> = {}): EverydaySetupInput {
     you: { ways: [] },
     overview: overview({ lights: 0, noRoomLights: 0, rooms: 1 }),
     devices: [],
-    rules: 0,
+    rules: { rows: [], total: 0 },
     paused: false,
     locale: 'en',
     ...over,
   };
 }
+
+/** A routine as `rules` lists it: what it may set, and whether it is on. */
+function routine(rule: string, name: string, sets: string[], on = true): EverydayRoutine {
+  return { rule, name, on, sets };
+}
+
+const routines = (...rows: EverydayRoutine[]) => ({ rows, total: rows.length });
 
 const states = (input: EverydaySetupInput) =>
   Object.fromEntries(everydaySetupView(input).steps.map((s) => [s.id, s.state]));
@@ -332,7 +341,7 @@ describe('the first ten minutes', () => {
     const moved = setup({
       devices: [],
       overview: overview({ lights: 40, noRoomLights: 2, rooms: 9 }),
-      rules: 31,
+      rules: { rows: [routine('hr_hall', 'Hall at night', ['hall-ceiling.on'])], total: 31 },
     });
     expect(everydaySetupShown(moved)).toBe(false);
     // A big home whose first page has no lamp still ticks the lamp and its room from the overview.
@@ -342,6 +351,109 @@ describe('the first ten minutes', () => {
         setup({ access: everydayAccess({ role: 'owner', surface: 'web', reach: 'saved' }) }),
       ),
     ).toBe(false);
+  });
+
+  it('ticks the routine only for one that sets the lamp, and only while it is on', () => {
+    const confirmed = {
+      request: 'req-00000003',
+      by: { who: 'person' as const, name: 'Noor' },
+      at: '2026-12-16T14:19:00Z',
+      wanted: { kind: 'on' as const, on: true },
+      state: 'confirmed' as const,
+    };
+    const placed = lamp({ room: 'room-0', roomName: 'Living room' }, confirmed);
+    const at = (rules: EverydaySetupInput['rules'], locale = 'en') =>
+      setup({
+        surface: 'phone',
+        devices: [placed],
+        overview: overview({ lights: 1, noRoomLights: 0, rooms: 1 }),
+        rules,
+        locale,
+      });
+    const step = (input: EverydaySetupInput) =>
+      everydaySetupView(input).steps.find((s) => s.id === 'routine');
+
+    // Routines that set something else, or a device whose id only starts like the lamp's, tick nothing.
+    const others = routines(
+      routine('hr_rail', 'Towel rail mornings', ['towel-rail.on']),
+      routine('hr_twin', 'Second lamp', ['reading-lamp-2.on']),
+    );
+    expect(step(at(others))).toMatchObject({ state: 'now', act: { kind: 'routine', rule: null } });
+    expect(step(at(others))?.line).toContain('None of your routines switches Reading lamp');
+    expect(everydaySetupShown(at(others))).toBe(true);
+
+    // The lamp's own routine, saved but off: opened to switch it on, not counted yet.
+    const off = routines(...others.rows, routine('hr_dusk', 'Dusk', ['reading-lamp.on'], false));
+    expect(step(at(off))).toMatchObject({
+      state: 'now',
+      act: { kind: 'routine', rule: 'hr_dusk', label: 'Open routine' },
+    });
+    expect(step(at(off))?.line).toContain('“Dusk”');
+    expect(step(at(off, 'nl'))?.line).toContain('staat uit');
+    expect(everydaySetupShown(at(off))).toBe(true);
+
+    // On: done, named, and the steps leave.
+    const on = routines(...others.rows, routine('hr_dusk', 'Dusk', ['reading-lamp.on'], true));
+    expect(step(at(on))).toMatchObject({ state: 'done', act: null });
+    expect(step(at(on))?.line).toContain('“Dusk” switches Reading lamp');
+    expect(everydaySetupShown(at(on))).toBe(false);
+    expect(everydayLampRoutine(placed, on).on?.rule).toBe('hr_dusk');
+    expect(everydayLampRoutine(placed, null)).toEqual({ on: null, off: null });
+
+    // An on routine for the lamp doesn't end the steps before the lamp has a room.
+    const loose = setup({
+      surface: 'phone',
+      devices: [lamp()],
+      overview: overview({ lights: 1, noRoomLights: 1, rooms: 1 }),
+      rules: on,
+    });
+    expect(everydaySetupShown(loose)).toBe(true);
+    expect(states(loose)).toMatchObject({ room: 'now', routine: 'done' });
+  });
+
+  it('keeps the room and the switch to the same lamp, whatever else is placed or confirmed', () => {
+    const rail = lamp(
+      { id: 'towel-rail', name: 'Towel rail', kind: 'power', room: 'room-0', roomName: 'Living room' },
+      {
+        request: 'req-00000004',
+        by: { who: 'person', name: 'Noor' },
+        at: '2026-12-16T14:10:00Z',
+        wanted: { kind: 'on', on: true },
+        state: 'confirmed',
+      },
+    );
+    const input = setup({
+      surface: 'phone',
+      devices: [rail, lamp()],
+      // The overview counts another lamp in a room that this page of devices doesn't hold.
+      overview: overview({ lights: 2, noRoomLights: 1, rooms: 1 }),
+      rules: routines(routine('hr_rail', 'Towel rail mornings', ['towel-rail.on'])),
+    });
+    expect(everydaySetupView(input).lamp?.id).toBe('reading-lamp');
+    expect(states(input)).toMatchObject({ lamp: 'done', room: 'now', operate: 'later', routine: 'later' });
+    expect(everydaySetupShown(input)).toBe(true);
+  });
+
+  it('chooses a lamp this person may switch, and says when the lamp can’t be switched from here', () => {
+    const watched = (over: Partial<DeviceRow> = {}) => {
+      const row = lamp({ id: 'porch-lantern', name: 'Porch lantern', ...over });
+      return { ...row, main: row.main ? { ...row.main, writable: false } : null };
+    };
+    expect(everydayLamp([watched({ room: 'room-0', roomName: 'Living room' }), lamp()])?.id).toBe(
+      'reading-lamp',
+    );
+    const only = setup({
+      surface: 'phone',
+      devices: [watched({ room: 'room-0', roomName: 'Living room' })],
+      overview: overview({ lights: 1, noRoomLights: 0, rooms: 1 }),
+    });
+    const operate = everydaySetupView(only).steps.find((s) => s.id === 'operate');
+    expect(operate).toMatchObject({ state: 'now', act: null, note: { warn: true } });
+    expect(operate?.note?.text).toBe(homeEverydayWords('en').setup.operate.cannot);
+    for (const locale of ['en', 'nl'] as const) {
+      const words = homeEverydayWords(locale).setup;
+      expect(everydaySetupView({ ...only, locale }).steps[3]?.note?.text).toBe(words.operate.cannot);
+    }
   });
 
   it('speaks each step with its number and state, in Dutch too', () => {

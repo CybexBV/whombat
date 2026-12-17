@@ -468,6 +468,21 @@ decision gets a row in the section it belongs to.
 | HOM-287 | Home’s dashboards follow Home’s own Rooms look (`docs/design-handoff/home-dashboards/`); the move copies no dashboard, only favourites. (`home.md`) |
 | HOM-288 | Home shows rooms and lights by default. A chosen start keeps its pages and opens with the same room and lighting design. (`home.md`) |
 | HOM-289 | Room pages share cards on web and phone, show measured and requested values separately and remember the card order on each device. (`home.md`) |
+| HOM-290 | From Home API 2.26 only the owner, at home or on the box’s own Link, approves group changes and makes local groups after a preview; nothing broadens a switched-on rule. (`home.md`) |
+| HOM-291 | From Home API 2.27 owners and admins count entity coverage; only the owner at home sees entries or moves the baseline. People bind their own phone’s battery for a set term. (`home.md`) |
+| HOM-292 | From Home API 2.28 owners and admins review a rule’s or scene’s ordered effects before it is switched on or saved; a save or switch refuses a changed review or a partial scene. (`home.md`) |
+| HOM-293 | From Home API 2.29 only the owner, at home or on the box’s own Link, runs a group action once after a preview or turns it into fixed steps; admins keep counters. (`home.md`) |
+| HOM-294 | From Home API 2.30 rules send incident alerts with roles, quiet hours and expiring answers; each person opens, answers and consents in their own session only. (`home.md`) |
+| HOM-295 | From Home API 2.31 everyone sees camera state; only a person the owner granted sees snapshots or streams, never via a Whombat, a screen or an assistant. (`home.md`) |
+| HOM-296 | From Home API 2.32 rules keep seasons and exact light fades and floors; owners and admins repair lighting routines one for one into drafts saved only with a named review. (`home.md`) |
+| HOM-297 | From Home API 2.33 the owner sets climate, water and charging up at home, saved off and switched on by digest; members act on granted items; nothing is live or paid. (`home.md`) |
+| HOM-298 | From Home API 2.34 each person sees the local alarm by role and acts only by their own grants; the owner sets it up at home, and it only rehearses, outputs disconnected. (`home.md`) |
+| HOM-299 | From Home API 2.35 people use approved media players once; routine media steps need a reviewed grant; the owner keeps read-only online accounts and confirms maintenance. (`home.md`) |
+| HOM-300 | From Home API 2.36 owners and admins make flows and reusable scripts within the rule engine’s limits, reviewed in full, saved off with an undo and never editable by older apps. (`home.md`) |
+| HOM-301 | From Home API 2.37 only the owner on the home network can approve a missing equipment pin in Energy after reviewing the device and its allowed writes. (`home.md`) |
+| HOM-302 | From Home API 2.37 an automation over the command limit shows which part needs fewer steps or a wait, and Home refuses the run before sending anything. (`home.md`) |
+| HOM-303 | From Home API 2.24 owners and admins read the migration ledger. Only the owner adds or chooses essential tasks or accepts a changed source, at the revision seen. (`home.md`) |
+| HOM-304 | From Home API 2.25 only the owner, at home or on the box’s own Link, reviews channels, picks a tied writer and sets up MQTT and ESPHome, each change after a preview. (`home.md`) |
 
 ## Conversations and behaviour
 

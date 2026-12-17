@@ -43,7 +43,7 @@ import {
 } from './homeMoveFolder';
 import type { HomeMoveReach } from './homeMoveTakeOver';
 import { type HomeMoveRunMark, homeMoveTakePlan } from './homeMoveTakeOver';
-import { homeAppQueryKey, useHomePeople } from './react';
+import { homeAppQueryKey, useHomePeople } from './reactBase';
 
 /** What `migration.clearImport` answers: a preview to confirm, or that it cleared. */
 export type HomeClearImport = HomeCallOutput<'migration.clearImport'>;

@@ -4,15 +4,17 @@
  * search's rows, and pages of an older walk (a first page refetched since ends elsewhere) stop being fetched.
  */
 import { QueryClient } from '@tanstack/react-query';
-import { act, renderHook, waitFor } from '@testing-library/react';
+import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { api, type SearchResponse, type SearchResult } from '@whombat/core';
 import type { ReactNode } from 'react';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { endpointKey } from '../query/keys';
 import { BURROW } from '../test/fixtures';
 import { drivenRealtime, fakeClient } from '../test/session';
 import { WhombatClientProvider } from './context';
 import { useSearchPages } from './queries';
+
+afterEach(cleanup);
 
 function json(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
@@ -89,9 +91,10 @@ describe('useSearchPages', () => {
   });
 
   it('stops fetching the pages of an older walk once the first page ends elsewhere', async () => {
+    let firstId = 'msg_a';
     let firstNext = 'c1';
     const { calls, queryClient, wrapper } = setup((q, cursor) =>
-      json(cursor ? page(q, [`msg_${cursor}`], null) : page(q, ['msg_a'], firstNext)),
+      json(cursor ? page(q, [`msg_${cursor}`], null) : page(q, [firstId], firstNext)),
     );
     const { result } = renderHook(() => useSearchPages(input('walk')), { wrapper });
     await waitFor(() => expect(result.current.next).toBe('c1'));
@@ -106,8 +109,11 @@ describe('useSearchPages', () => {
     expect(result.current.next).toBe('c1b');
     // …and isn't fetched again when everything is (a resync, a focus).
     const before = calls.filter((c) => c.cursor === 'c1').length;
+    firstId = 'msg_fresh';
     await act(() => queryClient.invalidateQueries());
     await waitFor(() => expect(calls.filter((c) => c.cursor === null).length).toBeGreaterThanOrEqual(3));
+    // Invalidating waits for the response. React receives the new page in a separate notification.
+    await waitFor(() => expect(result.current.results.map((r) => r.id)).toEqual(['msg_fresh']));
     expect(calls.filter((c) => c.cursor === 'c1').length).toBe(before);
     const old = queryClient.getQueryCache().find({
       queryKey: endpointKey(api.search.query, {

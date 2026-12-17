@@ -51,18 +51,23 @@ import { Toggle } from '../../components/Toggle';
 import { useWebI18n } from '../../i18n/provider';
 import { useLocaleWords } from '../../i18n/words';
 import { PASSKEYS, webAuthnExists } from '../../managed/passkeyEnv';
+import { HomeAlarmSetupHere } from '../homeBox/HomeAlarmSetup';
 import hb from '../homeBox/HomeBox.module.css';
 import { BackupsRow, ControlRow, SourcesRow } from '../homeBox/HomeBoxSetup';
 import { PlaceSettingsRow } from '../homeBox/HomeManage';
 import { LearningRow, TeachingStage } from '../homeBox/HomeTeaching';
+import { HouseholdCameraAccessHere } from '../homeBox/HouseholdCameraAccess';
 import { HouseholdSettings } from '../homeBox/HouseholdSettings';
 import { RemoteHelpPanel } from '../settings/RemoteHelpSection';
 import { type HomeBoxHere, useHomeBoxEntries, useHomeBoxHere, useHomeFrameSwitch } from './context';
 import { openAccountPage, useHomeFrameAccount } from './frameAccount';
+import { HomeAppSensorsCard, homeAppSensorsShown } from './HomeAppSensors';
 import { HomeBackupsRow } from './HomeBackupsRow';
 import { HomeMigrateSettingsRows, useHomeMoveSourcesNote } from './HomeMigrateParts';
 import { HomeNotifySection } from './HomeNotifyParts';
+import { HomeOnlineAccountsCard, homeOnlineAccountsShown } from './HomeOnlineAccounts';
 import s from './HomePeoplePage.module.css';
+import { HomePresenceInputsCard, homePresenceInputsShown } from './HomePresenceInputs';
 import { canRenameHome, HomeRenameButton } from './HomeRename';
 import { HomeVoiceCard, homeVoiceShown } from './HomeVoice';
 import { PendingCode, useOwnLinkSwitch } from './OwnLinkParts';
@@ -109,6 +114,17 @@ function Settings({ here }: { here: HomeBoxHere }) {
           <h1 className={s.title}>{w.title}</h1>
         </header>
         {household ? <HouseholdSettings here={here} /> : null}
+        {/* A person's own phone battery sharing, from 2.27: started on the phone, shown and stopped here too. */}
+        {household && homeAppSensorsShown(here) ? <HomeAppSensorsCard here={here} /> : null}
+        {/* The person's own yes or no to the presence inputs bound to them, from 2.30. */}
+        {household && homePresenceInputsShown(here) ? <HomePresenceInputsCard here={here} /> : null}
+        {/* The owner's camera access, from 2.31: who may see pictures of which camera, and for how long. */}
+        {household ? <HouseholdCameraAccessHere /> : null}
+        {/* The owner's online accounts, from 2.35: what each may read, its consent, and switching it off. */}
+        {household && homeOnlineAccountsShown(here) ? (
+          <HomeOnlineAccountsCard key={here.box} here={here} />
+        ) : null}
+        {household ? <HomeAlarmSetupHere /> : null}
         <section className={hb.card} aria-labelledby={titleId} data-home-box-about="">
           <div className={hb.head}>
             <span className={hb.tile} aria-hidden="true">

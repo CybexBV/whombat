@@ -108,6 +108,10 @@ the combined installer with `--keep-guests`.
   Decline, Edit it into their own routine, or Save turned off, which ends the permission. A saved routine stays off until
   they turn it on in its own confirmation. Stop using my choices clears the report and any suggestion. Do it yourself
   (the room's controls, Make a routine) always works without help. Shared screens never show any of it.
+- From Home 2.37 an owner on the home network can open **Energy** to review missing permission for a
+  Victron GX, car charger or ventilation unit. Read the identity from the unit and enter it in the app.
+  Never ask for a serial number in chat. Check each allowed action and its limits before confirming
+  within five minutes. Confirmation sends no command. A stored or revoked approval needs support to change it.
 - A Victron car charger must be in Manual mode for Home to change the current. Home blocks commands when
   it cannot check the status, or when the charger reports welded contacts or an earth fault.
 - Energy, from Home 2.8: Day, Week, Month and Year with previous and next show what came from and went to the grid,
@@ -136,11 +140,28 @@ the combined installer with `--keep-guests`.
   An automation's page lists what each run sent and how each went. A scene that came from Home Assistant never opens
   or closes a door, gate, lock or valve, so when an automation runs one, Home leaves that step out: from Home 2.17 the
   page says “left out” beside it with that reason, and the run reads “Partly done: Home left out the gate.”
+- From Home 2.30, owners and admins can make a message an alert and start the same automation on an answer.
+  Open the alert on the phone that received it and answer before the time shown. A sent message does not tell
+  you whether someone opened it. If you lose the connection while answering, use Send again on that phone.
+  In Home settings you can set quiet hours and choose which outside inputs can count towards your presence.
+  Turning sharing back on after stopping it requires a fresh yes for each input.
+- From Home 2.28, switching an automation on (owners and admins) first shows every step it sends, in order and under
+  the choices it depends on, what Home checks for each, and why a step can't run as written; it also shows each
+  automation that switches on with it. Switch on approves exactly what was shown. If something changed meanwhile, Home
+  refuses, nothing changes, and the review reads it again. Switching off still acts at once. The editors show what a
+  draft would send above Save, and Save waits until Home would accept it. An automation's page shows its approval and
+  offers Approve again when its terms changed. On Automations, open **What Bring in left with Home Assistant**
+  to see which calls still need Home Assistant and which motion lights need attention.
 - On Home 2.21, owners and admins can open Automations to make reusable templates and helpers, including
   timers and weekly schedules; Templates and helpers, beside New automation, goes straight to them. Check a routine to see what would change and who could get a message.
   A check sends nothing. A routine made from a template starts off. Review the devices before switching
   it on. An undo is available for 30 minutes while the saved change still stands. Only the owner can
   choose which routines hear an event and which fields they can read.
+- From Home 2.29 a helper can also be a counter (a whole number counted up, down, reset or set by hand, between its
+  own lowest and highest) or a number without a unit, and automations can test and set both. Under the helpers,
+  **Helpers from Bring in** says what the last Bring in did with each helper it found, those that need someone first:
+  why one wasn't made or can't be used, and what keeps its automations on Home Assistant. Change opens the helper to
+  fix it. Owners and admins see it; it never shows what a text helper holds or a Home Assistant id.
 - Owners and admins make and change automations themselves: New automation on Automations, or Edit on one (its row or
   its page). The editor has When, Only if, Do and an optional Undo later; values are picked by room, and the Home box's
   own sentence shows as they change. Save keeps it; a new one starts off until they switch it on. The Home box's own
@@ -155,6 +176,13 @@ the combined installer with `--keep-guests`.
   to share presence and to have reported Away in the last 12 hours. Check the box's own confirmation on older versions.
   The app reads the sentence locally in English or Dutch. If a lamp lacks
   a current, writable switch or someone changed it during review, check the room and start a fresh review.
+- On a new Home box, Get your home going (Rooms, for the person's own screen) follows one lamp the person can switch:
+  its room, a switch the lamp itself confirmed and a routine that sets that lamp and is on. Another device in a room,
+  another device's switch or a routine about something else ticks nothing. A routine for the lamp that is saved but
+  off keeps the step open with Open routine, to switch it on. A lamp Home only watches says it can't be switched here.
+- Copy to another room (an automation's page, owners and admins, from Home 2.20) saves the copy switched off, then reads
+  it back from the Home box and says what it controls in the new room. If Home holds something other than the review
+  (another control, the original room, or switched on), it says so: Undo it and check the choices again.
 - Home modes and who's home (from Home 2.8), at the top of Rooms: the mode (Home, Away, Night or Holiday) with since
   when and who or what set it, changed with one tap by anyone in the home, and a Guests staying switch that tells
   automations someone is there. Who's home lists the people who share it (Home, Away or Not known yet, and since when).
@@ -259,7 +287,83 @@ the combined installer with `--keep-guests`.
   same Home Assistant automation was deleted; the room and the automation's page say which, and the owner can still
   take it over from the automation's page.
 - When asked whether it's safe to turn Home Assistant off, check What still needs Home Assistant. An old reading
-  doesn't prove that a device works without it.
+  doesn't prove that a device works without it. Take over can finish without a reply from Home Assistant.
+  Check which controller actually writes to each device before saying the home works independently.
+- From Home 2.24 owners and admins can switch **What still needs Home Assistant** to **Automations**: each Home
+  Assistant automation once, how far it got (Found, Draft ready, Accepted, Proven, On Home alone), why it isn't
+  further, what it does and the next step. The score counts only automations on Home alone; one that still goes
+  through Home Assistant never counts. After a change the list before keeps its own score beside the new one.
+- Only the owner chooses the essential tasks, adds one Bring in missed and accepts a changed automation. They do it
+  on the home network or the Home box's own Link, with a list read in the last two minutes, so through a Whombat it
+  only shows. An added task starts essential and not tested. Accepting a change starts its trials again. Nothing on
+  that page switches an automation or a device. If Home didn't answer, Try again won't save it twice.
+- From Home 2.25 the owner opens **Channels and local devices** from Devices (or from Find devices for MQTT and
+  ESPHome). **Channels** shows what stands behind each value: its protocol, who switches it and how fresh it is. When
+  two devices claim the same output, such as one lamp found twice, the owner chooses which one switches it, or revokes
+  that choice; automations that depend on it wait until then, with a next step. **MQTT and ESPHome** adds devices from
+  the home's own broker or encrypted ESPHome nodes: each shows what Home can't use, and an addition only reads unless
+  the owner ticks Ask me. It also removes devices, changes or revokes a node's key by name, and revokes a broker
+  connection. Every change shows a preview with what it touches and the room it leaves; one over the limit can't be
+  confirmed. Only the owner sees this, on the home network or the Home box's own Link, never through a Whombat. Keys,
+  addresses and topics never show. If Home didn't answer, Try again won't save it twice.
+- From Home 2.26 the owner sees **Groups** on Automations, beside Templates and helpers: Home Assistant's groups,
+  sensor groups and the areas Bring in used, and groups the owner made from lights, switches and other outputs. Each
+  says what changed since the owner last looked, what Home writes through it and what waits for a review. A member
+  that joined is never written through the group until the owner reviews the change. An unknown or missing reading
+  stays unknown. Each change (approve, make, change, remove) shows a preview first: every member before and after,
+  the writes gained or lost, and every automation it holds. A held automation writes nothing new until someone checks
+  it. Only the owner can see or change groups, on the home network or the Home box's own Link, with a list read in
+  the last two minutes. An admin, a member, a shared screen and the assistant can't see or change them, so send the
+  person to Groups instead of answering about them. If Home didn't answer, Try again won't save it twice.
+- From Home 2.27 owners and admins can switch **What still needs Home Assistant** to **Entries**: Home Assistant's
+  entries by what each needs (readings, events, writes, freshness). The score counts an entry only once everything it
+  needs is proven on Home alone, and needs 95 % rounded up. A list that wasn't read whole has no percentage. What Home
+  can't support is kept apart: hardware, accounts, kinds of value, Home Assistant alone. Only the owner, on the home
+  network or the Home box's own Link, opens each entry and takes changed entries into the fixed list, after a preview.
+- From Home 2.27 a person can let their phone share its battery level and whether it's charging, in Settings under
+  **Phone battery**, only from the Home app on that phone. They choose what, who sees it (only them or everyone in the
+  home) and for 1, 7, 30 or 90 days; nothing is picked for them, and Stop ends it at once. The phone measures only while
+  the app is open, never in the background, and never shares where it is or its network.
+- From Home 2.29 an opened group also has **Send a command**: the owner picks one of its actions and the exact
+  value (on or off, a brightness, a temperature), sees what each member gets and which members are left out and why,
+  and only then sends it. Home sends it once and shows how each member went; Check again shows members that report
+  later. If Home didn't answer, Try again sends the same command, so nothing goes twice. **Make automation steps**
+  turns the command into one ordinary step per member in a new automation; a member that joins the group later isn't
+  in those steps. **Compare an automation** says whether an automation's steps still match the group; comparing
+  changes nothing. Only the owner sees these, on the home network or the Home box's own Link.
+
+- In an automation, review the actions in order before saving or switching on. Check every possible branch and
+  linked scene, even if the preview didn't take that path. An owner or admin can compare lighting routines and
+  review a replacement for a missing light or sensor. When copying a routine, check the room and its new targets.
+- In Settings, a person can choose quiet hours for alerts and decide whether a presence input may count them
+  as home. Accepting an alert for delivery doesn't mean it reached the phone. A reply can expire.
+- Home shows camera events under **Around the house**. A doorbell ring doesn't give picture access. The owner
+  chooses a person, a camera and a time limit in Settings → **Camera access**. A snapshot needs that person's
+  permission and the home network or the box's own Link. Neither app plays live video here.
+- **Climate, water and charging** on Home runs on simulated equipment. The owner can try a draft,
+  save it switched off, start the reviewed rehearsal and give a member specific controls for a limited time.
+  Members see idle watering zones by name. Their controls disappear when the grant ends or the setup
+  changes. The box checks the grant again on use. Anyone can stop all watering. Reviewing a charging request
+  doesn't make a payment or start a charger.
+- **Alarm** is a disconnected rehearsal. A lock or gate request is recorded and held back. No alarm request
+  sounds a siren or alerts anyone. Ask the owner to open Settings → **Alarm setup** on the home network or
+  the box's own Link to add zones, locks and gates. A gate needs a safety beam. Give each person release
+  rights separately. A save starts switched off. Even the owner
+  needs separate rights to disarm. If the status is old, read it again before asking for anything.
+- On Home, open **Players and screens** to see what the player can do. If a press gets no answer, check the
+  equipment before pressing again. The app won't repeat it. Owners and admins can review a routine's player
+  actions, grant them for a chosen time on the home network or the box's own Link, and revoke them anywhere.
+- From Home 2.37 **Automations** shows when a routine would send too many commands together.
+  Home refuses that run before sending anything. An owner or admin can switch the routine off,
+  remove steps or add a wait, then review the change before switching it on.
+- On Home 2.36, owners and admins can open **Flows** and **Scripts** on Automations. Try a flow to see
+  what would happen without sending anything. Review its effects, save it switched off and turn it on
+  separately. Changing a script leaves saved flows on the copy they used. Edit each flow to use the new
+  version and review its effects again. Only the person who saved can undo, for up to 30 minutes.
+- Only the owner sees **Online accounts** in Settings, on the home network or the box's own Link. The box
+  can't sign in yet. Adding an account doesn't start reading or controlling an appliance. During a move,
+  owners and admins can review maintenance jobs and what each step does. Only the owner can confirm one.
+  A confirmation doesn't prove a backup succeeded or that the home can run independently.
 
 ## Asking a Whombat about Home
 

@@ -9,9 +9,9 @@ and 16.35.0 (the operating systems', Gmail, MCP, and the connections of Whombat 
 column is Simple Icons' record for the mark. The TrueNAS connection draws `truenas.svg`, the operating system's. A
 connection always shows its maker's own logo: GPL artwork (SABnzbd, NZBHydra2, Sonarr, Radarr) is carried under Whombat's AGPL-3.0, and a
 Lucide icon stands only where nobody makes the thing (an AI gateway, an API, a website) or its maker doesn't allow its
-logo there (Apple's for a Mac and Find My, Windows' for a PC). Pterodactyl's and QNAP's navy vanished on the dark theme,
-so they are drawn in `currentColor` like CentOS's; Synology publishes its
-wordmark black, so it is too; T3 Code's logo, white letters on a black tile, is drawn as its letters alone, in
+logo there (Apple's for a Mac and Find My, Windows' for a PC; Home Connect's is not drawn at all, “Not drawn”
+below). Pterodactyl's and QNAP's navy vanished on the dark theme, so they are drawn in `currentColor` like CentOS's;
+Synology publishes its wordmark black, so it is too; T3 Code's logo, white letters on a black tile, is drawn as its letters alone, in
 `currentColor`; Link's white bubble is drawn in `currentColor` too, so the glyph reads on a light tile. The marks and
 names are trademarks of their owners; showing them names the service or system and
 implies no endorsement.
@@ -153,3 +153,17 @@ implies no endorsement.
 | `xubuntu.svg` | Xubuntu | Simple Icons `xubuntu` (<https://commons.wikimedia.org/wiki/File:Xubuntu_Icon.svg>) | CC0-1.0 |
 | `zigbee.svg` | Zigbee | Simple Icons `zigbee` (<https://csa-iot.org>) | CC0-1.0 |
 | `zorin.svg` | Zorin | Simple Icons `zorin` (<https://zorin.com/press>) | CC0-1.0 |
+
+## Not drawn
+
+A maker that allows its logo only with a consent Whombat doesn't have gets no mark here: the apps show the plain icon
+or the status they would show anyway and name the maker in words.
+
+- **Home Connect** (Home API 2.35's online accounts, provider `home_connect`). Home Connect GmbH allows its brand or
+  logo only through a separate approval, asked for with a client's publication request, and then only as its HC
+  Co-branding Guidelines say (Developer Agreement §8.5, <https://developer.home-connect.com/developer_agreement>); its
+  developer guide rules out any Home Connect branding “in the app icon, app, service or any other graphics without our
+  written consent” (<https://developer.home-connect.com/how_it_works>). Naming it in words is allowed (§8.3). Simple
+  Icons 16.35.0 has no Home Connect mark, and the press logos on home-connect.com come with no licence for an app.
+  Whombat has no such consent, so an account shows its status icon and says “Home Connect” in its text. Checked 17
+  December 2026; draw the logo only once Home Connect GmbH has given that consent in writing.

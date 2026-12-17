@@ -20,14 +20,15 @@ import {
   homePowers,
   homeRouteOpener,
   homeSessionApi,
-  resolveHomePush,
+  resolveHomePushTap,
 } from '@whombat/client/home-box-app';
-import { useHomeConnectionState } from '@whombat/client/home-box-app/react';
+import { seedHomeAlert, useHomeConnectionState } from '@whombat/client/home-box-app/react';
 import { type ReactNode, useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
 import { useI18n } from '../i18n';
 import { HomeWidgetBridge } from '../live/HomeWidgetBridge';
 import { notePhoneLastBox } from '../managed/lastBox';
 import { useAppNavigation } from '../navigation/hooks';
+import { HomeAppSensorsHere } from './appSensorsHere';
 import type { HomeDevice } from './device';
 import { useHomeDevice } from './device';
 import { type HomeBoxes, useHomeBoxes } from './entries';
@@ -181,10 +182,12 @@ function Here({
     if (!open) return;
     let alive = true;
     const consume = () => {
-      const kind = takeHomePhoneTap(held.box);
-      if (!kind) return;
-      void resolveHomePush(app, kind).then((place) => {
+      const tap = takeHomePhoneTap(held.box);
+      if (!tap) return;
+      // From 2.30 an automation's message may be an incident alert: opened once here, and its page reads what it said.
+      void resolveHomePushTap(app, tap, open.api).then(({ place, opened }) => {
         if (!alive) return;
+        if (place.to === 'alert') seedHomeAlert(held.queryClient, place.ref, opened);
         const route = homePushRoute(held.box, place);
         if (route) (navigation.navigate as (name: string, params?: object) => void)(route.name, route.params);
       });
@@ -195,7 +198,7 @@ function Here({
       alive = false;
       off();
     };
-  }, [open, app, held.box, navigation]);
+  }, [open, app, held.box, held.queryClient, navigation]);
   const version = state.phase === 'open' ? state.api : (held.lastApi?.() ?? null);
   const value: HomeBoxHere = {
     box: held.box,
@@ -225,6 +228,8 @@ function Here({
       <QueryClientProvider client={held.queryClient}>
         {children}
         <HomeMoveAiDoneHere here={value} />
+        {/* This phone's battery reports, only while its own sharing holds and the app is in front. */}
+        {device.demo ? null : <HomeAppSensorsHere here={value} />}
       </QueryClientProvider>
     </HomeBoxHereContext.Provider>
   );

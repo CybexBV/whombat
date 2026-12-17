@@ -18,9 +18,12 @@ import {
 } from '../screens/homeBox/HomeRuleEditor';
 import { HomeRuleScreen as Rule } from '../screens/homeBox/HomeRuleScreen';
 import { HomeScreen } from '../screens/homeBox/HomeScreen';
+import { HomeWorkflowsPage } from '../screens/homeBox/HomeWorkflows';
 import { HouseholdAssistancePage } from '../screens/homeBox/HouseholdAssistance';
 import { HouseholdHandoverPage } from '../screens/homeBox/HouseholdHandover';
 import { HomeBoxAddPage } from './AddPage';
+import { HomeAlertPage } from './AlertPage';
+import { ChannelSetupPage } from './ChannelSetupPage';
 import { HomeBoxMovePage, type MoveGo } from './MovePage';
 import { HomeBoxPeoplePage } from './PeoplePage';
 import { HomeBoxSettingsPage } from './SettingsPage';
@@ -52,6 +55,15 @@ export function HomeBoxSettingsScreen({ route }: ScreenProps<'HomeBoxSettings'>)
   );
 }
 
+/** An incident alert opened from its notification (2.30): a page of its own for each Home box and alert. */
+export function HomeAlertScreen({ route }: ScreenProps<'HomeAlert'>) {
+  return (
+    <HomeBoxScope box={route.params.box}>
+      <HomeAlertPage key={`${route.params.box}:${route.params.ref}`} alertRef={route.params.ref} />
+    </HomeBoxScope>
+  );
+}
+
 export function HomeBoxPeopleScreen({ route }: ScreenProps<'HomeBoxPeople'>) {
   return (
     <HomeBoxScope box={route.params.box}>
@@ -67,6 +79,20 @@ export function HomeBoxHandoverScreen({ route }: ScreenProps<'HomeBoxHandover'>)
       <HouseholdHandoverPage
         box={route.params.box}
         {...(route.params.back !== undefined && { back: route.params.back })}
+      />
+    </HomeBoxScope>
+  );
+}
+
+/** Climate, water and charging (Home API 2.33): rehearsal only, on simulated equipment. */
+export function HomeBoxWorkflowsScreen({ route }: ScreenProps<'HomeBoxWorkflows'>) {
+  const { box, kind, back } = route.params;
+  return (
+    <HomeBoxScope box={box}>
+      <HomeWorkflowsPage
+        box={box}
+        {...(kind !== undefined && { kind })}
+        {...(back !== undefined && { back })}
       />
     </HomeBoxScope>
   );
@@ -100,6 +126,20 @@ export function HomeBoxMigrateScreen({ route, navigation }: ScreenProps<'HomeBox
         {...(back !== undefined && { back })}
         at={at}
         onGo={(to) => navigation.setParams({ step: to.step, status: to.status, manual: to.manual })}
+      />
+    </HomeBoxScope>
+  );
+}
+
+/** A Home box's channels and local devices (Home API 2.25), for its owner: channel review, or local devices with `push`. */
+export function HomeBoxChannelsScreen({ route, navigation }: ScreenProps<'HomeBoxChannels'>) {
+  const { box, push, back } = route.params;
+  return (
+    <HomeBoxScope box={box}>
+      <ChannelSetupPage
+        push={push === true}
+        {...(back !== undefined && { back })}
+        onPush={(next) => navigation.setParams({ push: next })}
       />
     </HomeBoxScope>
   );

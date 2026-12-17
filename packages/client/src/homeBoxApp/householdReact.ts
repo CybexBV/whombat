@@ -26,7 +26,7 @@ import { HomeBoxV2Error } from '../homeBox/v2/whombat';
 import { type HomeAppApi, homeAppError } from './api';
 import { type HouseTargets, homeHouseholdWords, houseHomeNow, readHouseTargets } from './household';
 import { readSharedTargets } from './householdSetup';
-import { homeAppQueryKey } from './react';
+import { homeAppQueryKey } from './reactBase';
 import { ROOM_TARGET_PAGES_MAX, RoomReadError } from './roomPilot';
 import { roomPilotMemory } from './roomPilotMemory';
 

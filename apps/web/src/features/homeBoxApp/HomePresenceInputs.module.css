@@ -1,0 +1,24 @@
+/* A presence input's answers in a Home box's Settings: side by side, wrapping on a narrow screen. */
+
+.actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.inputs {
+  container-type: inline-size;
+}
+
+@container (max-width: 34rem) {
+  .inputs [data-household-row] {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: start;
+  }
+
+  .actions {
+    grid-column: 1 / -1;
+    justify-content: flex-end;
+  }
+}

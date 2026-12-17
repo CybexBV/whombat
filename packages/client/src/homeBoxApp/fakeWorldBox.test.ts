@@ -1,70 +1,42 @@
-import { deriveSeedKeypair, sha256Hex } from '@whombat/core/audit';
-import { CLAIM_JOBS, HOME_LINK_CHUNK_BYTES, type PeerIdString } from '@whombat/home-api/v2';
+import { sha256Hex } from '@whombat/core/audit';
 import {
-  fingerprint,
-  generateIdentity,
-  memoryByteStreamPair,
-  peerIdFromEd25519PublicKey,
-} from '@whombat/secure-channel';
+  AppSensorsInput,
+  CLAIM_JOBS,
+  HOME_LINK_CHUNK_BYTES,
+  MigrationLedgerInput,
+  type OperationReviewOf,
+  type PeerIdString,
+  PushSetupInput,
+  RulesLightingInput,
+  StepsBody,
+} from '@whombat/home-api/v2';
+import {
+  APP_SENSOR_EXAMPLES,
+  GROUP_ACTION_EXAMPLES as actions,
+  CHANNEL_EXAMPLES,
+  GROUP_EXAMPLES,
+  RULES_HELPERS_EXAMPLES as helpers,
+  INES_QUIET,
+  LEDGER_EXAMPLES,
+  LIGHTING_EXAMPLES,
+  LIGHTING_REFS,
+  MOTION_TEMPLATE,
+  NIGHT_LANDING_BODY,
+  NIGHT_LANDING_BODY_BEFORE_2_32,
+  NIGHT_LANDING_REPAIRED_BODY,
+  OCCUPANCY_TEMPLATE_HOLD,
+  PUSH_EXAMPLES,
+} from '@whombat/home-api/v2/examples';
+import { generateIdentity } from '@whombat/secure-channel';
 import { describe, expect, it } from 'vitest';
 import { FAKE_HOME_ASSISTANT, type FakeMigrationScenario } from '../homeBox/fakeMigration';
-import { openHomeAppSessionOverPipe } from '../homeBox/v2/app-session';
 import { joinHomeBoxByInviteOverPipe, joinHomeBoxOverPipe } from '../homeBox/v2/join';
 import type { HomeLiveEvent } from '../homeBox/v2/session';
-import {
-  FAKE_WORLD_HOME_LETTERS,
-  type FakeWorldHome,
-  fakeWorldHomeScenario,
-  fakeWorldJoinCode,
-} from './fakeWorld';
-import { createFakeWorldHomeBox, type FakeWorldHomeBox, fakeWorldStreamPipe } from './fakeWorldBox';
+import { WINDOW_ALERT } from './fakeIncidents';
+import { FAKE_WORLD_HOME_LETTERS, type FakeWorldHome, fakeWorldJoinCode } from './fakeWorld';
+import { createFakeWorldHomeBox } from './fakeWorldBox';
+import { DEVICE, letters, pair, session, start } from './fakeWorldTestSession';
 import { createFakeWorldWhombats } from './fakeWorldWhombat';
-
-const pair = deriveSeedKeypair('linden-lane', 'fake-world-box-test');
-const KEY = {
-  seed: pair.secretKey,
-  key: peerIdFromEd25519PublicKey(
-    Uint8Array.from(pair.publicKey.match(/../g) ?? [], (h) => Number.parseInt(h, 16)),
-  ),
-};
-const DEVICE = 'dev_7KQ2M4XD';
-
-async function start(scenario: 'fresh' | 'shared', migration?: FakeMigrationScenario) {
-  const home = fakeWorldHomeScenario(scenario, {
-    now: new Date(),
-    key: { ...KEY, fingerprint: fingerprint(KEY.key) },
-    networks: [DEVICE],
-    ...(migration && { migration }),
-  }) as FakeWorldHome;
-  const saved: FakeWorldHome[] = [];
-  const linked: string[] = [];
-  const box = createFakeWorldHomeBox({
-    home,
-    publicKey: pair.publicKey,
-    save: (h) => saved.push(h),
-    deviceOf: () => DEVICE,
-    onLinks: (keys) => linked.push(...keys),
-  });
-  return { box, saved, linked };
-}
-
-function letters(box: FakeWorldHomeBox, from: 'app' | 'other' = 'app') {
-  const [mine, theirs] = memoryByteStreamPair();
-  box.accept('letters', theirs, from);
-  return fakeWorldStreamPipe(mine);
-}
-
-async function session(box: FakeWorldHomeBox, identity: Awaited<ReturnType<typeof generateIdentity>>) {
-  const [mine, theirs] = memoryByteStreamPair();
-  box.accept('app', theirs);
-  return openHomeAppSessionOverPipe({
-    box: box.key as PeerIdString,
-    pipe: fakeWorldStreamPipe(mine),
-    identity,
-    appKind: 'browser',
-    appVersion: '1.0.0',
-  });
-}
 
 const whombatKey = async () => (await generateIdentity()).peerId as PeerIdString;
 
@@ -203,6 +175,12 @@ describe('the fake world’s Home box', () => {
     const s = await session(box, mara);
     const people = await s.call('people', {});
     expect(people.people.map((p) => p.ways)).toEqual([null, null, null]);
+    await expect(s.call('rules.operations', { view: 'gaps' })).rejects.toMatchObject({
+      error: { code: 'not_allowed', need: 'admin' },
+    });
+    await expect(s.call('rules.lighting', { action: 'options' })).rejects.toMatchObject({
+      error: { code: 'not_allowed', need: 'admin' },
+    });
     await expect(s.call('joins', {})).rejects.toMatchObject({ error: { code: 'not_allowed' } });
     expect(await s.call('me.leave', {})).toEqual({ left: true });
     expect(box.home().people.some((p) => p.name === 'Mara Okafor')).toBe(false);
@@ -345,6 +323,239 @@ describe('the fake world’s move from Home Assistant', () => {
     await s.close();
   });
 
+  it('keeps setup in direct owner sessions across reconnects and refuses even retries through a relay', async () => {
+    const { box } = await start('fresh');
+    const app = await generateIdentity();
+    await joinHomeBoxOverPipe({
+      pipe: letters(box),
+      appIdentity: app,
+      letters: FAKE_WORLD_HOME_LETTERS,
+      name: 'New owner',
+      joiner: { kind: 'browser', device: 'Firefox' },
+    });
+    box.linkOn();
+    const direct = await session(box, app, 'home_network');
+    const channels = 'devices.channels';
+    const setup = 'push.setup';
+    const choice = await direct.call(channels, CHANNEL_EXAMPLES.writerPreview.input);
+    if (choice.status !== 'preview') throw new Error(choice.status);
+    const writer = { ...CHANNEL_EXAMPLES.writerConfirm.input, confirm: choice.confirm };
+    expect(await direct.call(channels, writer)).toMatchObject({
+      status: 'saved',
+      again: false,
+      tie: { chosen: { by: 'New owner' } },
+    });
+    const add = await direct.call(setup, PushSetupInput.parse(PUSH_EXAMPLES.addPreview.input));
+    if (add.status !== 'preview' || !add.confirm) throw new Error(add.status);
+    const save = { action: 'confirm', confirm: add.confirm, request: 'request_add_1' } as const;
+    await direct.close();
+
+    const relay = await session(box, app);
+    const denied = { error: { code: 'not_allowed', need: 'owner' } };
+    await expect(relay.call(channels, { action: 'summary' })).rejects.toMatchObject(denied);
+    await expect(relay.call(setup, { action: 'summary' })).rejects.toMatchObject(denied);
+    await expect(relay.call(channels, writer)).rejects.toMatchObject(denied);
+    await expect(relay.call(setup, save)).rejects.toMatchObject(denied);
+    await relay.close();
+
+    const link = await session(box, app, 'own_link');
+    expect(await link.call(channels, writer)).toMatchObject({ status: 'saved', again: true });
+    expect(await link.call(setup, save)).toMatchObject({ status: 'saved', again: false });
+    await link.close();
+    const back = await session(box, app);
+    await expect(back.call(setup, save)).rejects.toMatchObject(denied);
+    await back.close();
+  });
+
+  it('keeps 2.29 commands and helper changes across sealed owner sessions, excluding the relay', async () => {
+    const { box } = await start('fresh');
+    const app = await generateIdentity();
+    await joinHomeBoxOverPipe({
+      pipe: letters(box),
+      appIdentity: app,
+      letters: FAKE_WORLD_HOME_LETTERS,
+      name: 'New owner',
+      joiner: { kind: 'browser', device: 'Firefox' },
+    });
+    box.linkOn();
+    const direct = await session(box, app, 'home_network');
+    const p = await direct.call('groups.actions', actions.preview.input);
+    if (p.status !== 'preview') throw new Error(p.status);
+    expect(p.writes.map((w) => w.member)).toEqual(actions.preview.output.writes.map((w) => w.member));
+    const run = { ...actions.run.input, confirm: p.confirm };
+    expect(await direct.call('rules.helpers', helpers.set.input)).toEqual(helpers.set.output);
+    await direct.close();
+    const relay = await session(box, app);
+    await expect(relay.call('groups.actions', run)).rejects.toMatchObject({
+      error: { code: 'not_allowed', need: 'owner' },
+    });
+    await expect(relay.call('rules.helpers', helpers.imported.input)).rejects.toMatchObject({
+      error: { code: 'not_allowed', need: 'admin' },
+    });
+    const link = await session(box, app, 'own_link');
+    const result = await link.call('groups.actions', run);
+    expect(result).toMatchObject({
+      status: 'ran',
+      again: false,
+      outcomes: [{ result: 'confirmed' }, { result: 'confirmed' }, { result: 'confirmed' }],
+    });
+    expect(await link.call('groups.actions', run)).toEqual({ ...result, again: true });
+    await expect(relay.call('groups.actions', run)).rejects.toMatchObject({
+      error: { code: 'not_allowed', need: 'owner' },
+    });
+    await link.call('control', {
+      device: 'living-reading-lamp',
+      control: 'on',
+      value: false,
+      request: 'rq_manual_change',
+    });
+    expect(await link.call('groups.actions', actions.result.input)).toMatchObject({
+      again: true,
+      outcomes: [
+        { result: 'confirmed' },
+        { result: 'confirmed' },
+        { result: 'overridden', reading: { on: false } },
+      ],
+    });
+    expect(await link.call('rules.helpers', helpers.set.input)).toMatchObject({
+      again: true,
+      helper: { reading: { value: 4 } },
+    });
+    const created = await link.call('rules.helpers', { ...helpers.save.input, helper: 'visits' });
+    if (created.status !== 'saved') throw new Error(created.status);
+    const undo = { action: 'undo', undo: created.undo } as const;
+    await expect(relay.call('rules.workshop', undo)).rejects.toMatchObject({
+      error: { code: 'not_allowed' },
+    });
+    expect(await link.call('rules.workshop', undo)).toMatchObject({ status: 'undone' });
+    await link.close();
+    await relay.close();
+  });
+
+  it('keeps a group preview on this box across direct sessions and blocks relay reads, saves and replays', async () => {
+    const { box } = await start('fresh');
+    const app = await generateIdentity();
+    await joinHomeBoxOverPipe({
+      pipe: letters(box),
+      appIdentity: app,
+      letters: FAKE_WORLD_HOME_LETTERS,
+      name: 'New owner',
+      joiner: { kind: 'browser', device: 'Firefox' },
+    });
+    box.linkOn();
+    const direct = await session(box, app, 'home_network');
+    const preview = await direct.call('groups', GROUP_EXAMPLES.approvePreview.input);
+    if (preview.status !== 'preview') throw new Error(preview.status);
+    const save = { ...GROUP_EXAMPLES.confirm.input, confirm: preview.confirm };
+    await direct.close();
+    const relay = await session(box, app);
+    const denied = { error: { code: 'not_allowed', need: 'owner' } };
+    await expect(relay.call('groups', GROUP_EXAMPLES.group.input)).rejects.toMatchObject(denied);
+    await expect(relay.call('groups', save)).rejects.toMatchObject(denied);
+    const link = await session(box, app, 'own_link');
+    expect(await link.call('groups', save)).toMatchObject({
+      again: false,
+      group: { held: 1, reviewed: { by: 'New owner' } },
+    });
+    await expect(relay.call('groups', save)).rejects.toMatchObject(denied);
+    await relay.close();
+    await link.close();
+    const back = await session(box, app, 'home_network');
+    expect(await back.call('groups', save)).toMatchObject({ again: true });
+    expect(await back.call('groups', GROUP_EXAMPLES.group.input)).toMatchObject({
+      rules: [{ state: 'held' }],
+    });
+    await back.close();
+  });
+
+  it('scopes inventory access to the route and reports to the phone in the sealed session', async () => {
+    const { box } = await start('fresh', 'ready');
+    const browser = await generateIdentity();
+    await joinHomeBoxOverPipe({
+      pipe: letters(box),
+      appIdentity: browser,
+      letters: FAKE_WORLD_HOME_LETTERS,
+      name: 'Rowan',
+      joiner: { kind: 'browser', device: 'Studio browser' },
+    });
+    const relay = await session(box, browser);
+    const call = 'migration.entities';
+    expect(await relay.call(call, { action: 'entries' })).toMatchObject({ why: 'route' });
+    const summary = await relay.call(call, { action: 'summary' });
+    if (summary.status !== 'summary') throw new Error(summary.status);
+    await relay.close();
+    box.linkOn();
+    const direct = await session(box, browser, 'own_link');
+    const preview = await direct.call(call, {
+      action: 'baseline.preview',
+      revision: summary.summary.revision,
+      accept: { kind: 'freeze' },
+    });
+    if (preview.status !== 'preview') throw new Error(preview.status);
+    const confirm = {
+      action: 'baseline.confirm' as const,
+      confirm: preview.confirm,
+      request: 'rq_accept_list',
+    };
+    expect(await direct.call(call, confirm)).toMatchObject({ status: 'saved' });
+    const person = (await direct.call('me', {})).person;
+    const invite = await direct.call('invites.make', { person, kind: 'app' });
+    const phone = await generateIdentity();
+    const joined = await joinHomeBoxByInviteOverPipe({
+      pipe: letters(box),
+      appIdentity: phone,
+      expectedHomeBoxPeerId: box.key as PeerIdString,
+      code: invite.link.code,
+      joiner: { kind: 'phone', device: 'Studio phone' },
+    });
+    if (!joined.ok) throw new Error('Phone not joined');
+    const mobile = await session(box, phone, 'home_network', 'phone');
+    const grant = await mobile.call('app.sensors', AppSensorsInput.parse(APP_SENSOR_EXAMPLES.bind.input));
+    if (grant.status !== 'bound') throw new Error(grant.status);
+    const send = {
+      action: 'report' as const,
+      binding: grant.binding.binding,
+      readings: [{ sensor: 'battery_level' as const, percent: 39, at: grant.binding.since }],
+    };
+    expect(await direct.call('app.sensors', send)).toMatchObject({ why: 'unknown_ref' });
+    expect(await mobile.call('app.sensors', send)).toMatchObject({ kept: ['battery_level'] });
+    expect(await direct.call('app.sensors', { action: 'mine' })).toMatchObject({
+      bindings: [{ thisOne: false, readings: [{ percent: 39 }] }],
+    });
+    await mobile.close();
+    await direct.call('me.ways.remove', { way: joined.done.way });
+    expect(await direct.call('app.sensors', { action: 'household' })).toMatchObject({ phones: [] });
+    await direct.close();
+    const back = await session(box, browser);
+    expect(await back.call(call, confirm)).toMatchObject({ why: 'route' });
+    await back.close();
+  });
+
+  it('checks the route of each sealed session before a ledger change or retry', async () => {
+    const { box } = await start('fresh', 'ready');
+    const app = await generateIdentity();
+    await joinHomeBoxOverPipe({
+      pipe: letters(box),
+      appIdentity: app,
+      letters: FAKE_WORLD_HOME_LETTERS,
+      name: 'Mara Okafor',
+      joiner: { kind: 'browser', device: 'Firefox' },
+    });
+    const call = 'migration.ledger';
+    const add = MigrationLedgerInput.parse(LEDGER_EXAMPLES.taskAdd.input);
+    const relay = await session(box, app);
+    expect(await relay.call(call, { action: 'summary' })).toMatchObject({ summary: { revision: 7 } });
+    expect(await relay.call(call, add)).toMatchObject({ status: 'refused', why: 'route' });
+    await relay.close();
+    box.linkOn();
+    const direct = await session(box, app, 'own_link');
+    expect(await direct.call(call, add)).toMatchObject({ status: 'saved', again: false });
+    await direct.close();
+    const back = await session(box, app);
+    expect(await back.call(call, add)).toMatchObject({ status: 'refused', why: 'route', revision: 8 });
+    await back.close();
+  });
+
   it('answers the move over the session and the Whombats, and keeps it in its record', async () => {
     const { box, saved } = await start('fresh', 'ready');
     const app = await generateIdentity();
@@ -402,4 +613,587 @@ describe('the fake world’s move from Home Assistant', () => {
     const again = createFakeWorldHomeBox({ home: record, publicKey: pair.publicKey, save: () => {} });
     expect(again.migration.migration()).toEqual(box.migration.migration());
   });
+});
+
+describe('operation reviews over a sealed Home session', () => {
+  async function connected(migration?: FakeMigrationScenario) {
+    const { box } = await start('fresh', migration);
+    const app = await generateIdentity();
+    await joinHomeBoxOverPipe({
+      pipe: letters(box),
+      appIdentity: app,
+      letters: FAKE_WORLD_HOME_LETTERS,
+      name: 'Robin',
+      joiner: { kind: 'browser', device: 'Studio browser' },
+    });
+    const s = await session(box, app, 'home_network');
+    async function review(of: OperationReviewOf, limit?: number) {
+      const out = await s.call('rules.operations', { view: 'review', of, limit });
+      if (out.status !== 'review') throw new Error(JSON.stringify(out));
+      return out.review;
+    }
+    return { box, app, s, review };
+  }
+  it('keeps repair drafts private across sealed sessions, rechecks the digest and protects older apps', async () => {
+    const { box, app, s, review } = await connected();
+    const other = await generateIdentity();
+    const waiting = joinHomeBoxOverPipe({
+      pipe: letters(box),
+      appIdentity: other,
+      letters: FAKE_WORLD_HOME_LETTERS,
+      name: 'Robin',
+      joiner: { kind: 'phone', device: 'Workshop phone' },
+    });
+    await expect.poll(() => box.home().joins.length).toBe(1);
+    box.ownerAnswers('admin');
+    expect((await waiting).ok).toBe(true);
+    const admin = await session(box, other, 'whombat', 'phone');
+    const old = await session(box, app, 'home_network', 'browser', 31);
+    try {
+      const rule = LIGHTING_REFS.landing;
+      const routine = { action: 'routine', rule } as const;
+      const current = await admin.call('rules.lighting', routine);
+      if (current.status !== 'routine') throw Error(current.status);
+      expect(current.routine.problems).toMatchObject([{ why: 'stale' }]);
+      const input = RulesLightingInput.parse({
+        ...LIGHTING_EXAMPLES.repair.input,
+        seen: current.routine.digest,
+      });
+      const result = await admin.call('rules.lighting', input);
+      if (result.status !== 'repair') throw Error(result.status);
+      const { draft } = result.draft;
+      expect((await s.call('rule', { rule })).body).toEqual(NIGHT_LANDING_BODY);
+      const of = { of: 'draft', draft } as const;
+      expect(await s.call('rules.operations', { view: 'review', of })).toMatchObject({
+        status: 'refused',
+        why: 'not_found',
+      });
+      const checked = await admin.call('rules.operations', { view: 'review', of });
+      if (checked.status !== 'review') throw Error(checked.status);
+      const save = { draft, reviewed: checked.review.digest };
+      await expect(s.call('rules.save', save)).rejects.toMatchObject({ error: { code: 'not_found' } });
+      await expect(admin.call('rules.save', { draft })).rejects.toMatchObject({
+        error: { code: 'invalid_input' },
+      });
+      await expect(old.call('rules.lighting', routine)).rejects.toMatchObject({
+        error: { code: 'unknown_call' },
+      });
+      const legacy = await old.call('rule', { rule });
+      expect(legacy.body).toEqual(NIGHT_LANDING_BODY_BEFORE_2_32);
+      expect(legacy.editable).toBe(false);
+      await expect(
+        old.call('rules.draft', { rule, name: 'Landing', body: legacy.body, takesOver: [] }),
+      ).rejects.toMatchObject({ error: { code: 'unsupported_version' } });
+      const saved = await admin.call('rules.save', save);
+      expect(saved).toMatchObject({ on: true, rule, accepted: { named: true } });
+      expect(saved.body).toEqual(NIGHT_LANDING_REPAIRED_BODY);
+      expect(await s.call('rules.lighting', routine)).toMatchObject({
+        routine: { problems: [], hold: { seconds: 600 } },
+      });
+      expect(await admin.call('rules.lighting', input)).toMatchObject({ why: 'changed' });
+      expect((await review({ of: 'rule', rule })).held?.state).toBe('reviewed');
+    } finally {
+      await Promise.all([old.close(), admin.close(), s.close()]);
+    }
+  });
+
+  it('protects a household template and its reviewed hold when an older app reconnects', async () => {
+    const { box, app, s } = await connected();
+    const old = await session(box, app, 'home_network', 'phone', 31);
+    try {
+      const plain = {
+        action: 'template.save' as const,
+        name: 'Evening',
+        about: 'Evening',
+        body: StepsBody.parse(NIGHT_LANDING_BODY_BEFORE_2_32),
+        params: [],
+      };
+      const saved = await s.call('rules.workshop', { ...plain, hold: { ...OCCUPANCY_TEMPLATE_HOLD } });
+      if (saved.status !== 'saved' || saved.saved.what !== 'template') throw Error('save');
+      const { template } = saved.saved;
+      const read = await old.call('rules.workshop', { action: 'template', template });
+      expect(read.status === 'template' && read.template.hold).toBeUndefined();
+      await expect(old.call('rules.workshop', { ...plain, template, revision: 1 })).rejects.toMatchObject({
+        error: { code: 'unsupported_version' },
+      });
+      const input = { action: 'instantiate' as const, name: 'Landing', template, revision: 1, args: [] };
+      await expect(old.call('rules.workshop', { ...input, hold: 0 })).rejects.toMatchObject({
+        error: { code: 'invalid_input', paths: ['hold'] },
+      });
+      for (const client of [old, s]) {
+        const preview = await client.call('rules.workshop', client === s ? { ...input, hold: 0 } : input);
+        if (preview.status !== 'instance' || !preview.review) throw Error('instance');
+        expect(preview.hold).toBe(client === s ? null : undefined);
+        const done = await client.call('rules.workshop', { action: 'instance.save', review: preview.review });
+        if (done.status !== 'saved' || done.saved.what !== 'rule') throw Error('save');
+        expect(await s.call('rules.lighting', { action: 'routine', rule: done.saved.rule })).toMatchObject({
+          routine: { on: false, hold: client === s ? null : { seconds: 900, scope: 'device' } },
+        });
+      }
+    } finally {
+      await Promise.all([s.close(), old.close()]);
+    }
+  });
+  it('lets an admin review a move over the relay without exposing its direction', async () => {
+    const { box } = await start('shared');
+    const app = await generateIdentity();
+    const waiting = joinHomeBoxOverPipe({
+      pipe: letters(box),
+      appIdentity: app,
+      letters: FAKE_WORLD_HOME_LETTERS,
+      name: 'Robin',
+      joiner: { kind: 'phone', device: 'Studio phone' },
+    });
+    await expect.poll(() => box.home().joins.length).toBe(1);
+    box.ownerAnswers('admin');
+    expect((await waiting).ok).toBe(true);
+    const s = await session(box, app, 'whombat', 'phone');
+    try {
+      const { draft } = await s.call('scenes.draft', {
+        name: 'Blinds',
+        room: null,
+        sets: [{ device: 'living-blind', control: 'move', value: 'down' }],
+      });
+      const result = await s.call('rules.operations', { view: 'review', of: { of: 'draft', draft } });
+      expect(result).toMatchObject({
+        status: 'review',
+        review: {
+          effects: [
+            { kind: 'scene' },
+            { operation: 'move', terms: { retry: 'never', feedback: 'movement' } },
+          ],
+        },
+      });
+      expect(JSON.stringify(result)).not.toContain('"down"');
+    } finally {
+      await s.close();
+    }
+  });
+  const stale = 'a'.repeat(32);
+  const changed = { error: { code: 'expired', operation: { problem: 'review_changed', at: null } } };
+  it('saves a scene, detects a changed level across pages, and accepts an edit while on', async () => {
+    const { s, review } = await connected();
+    try {
+      const sceneDraft = async (value: number, scene?: string) => {
+        const { draft } = await s.call('scenes.draft', {
+          scene,
+          name: 'Sunrise',
+          room: 'kitchen',
+          sets: [{ device: 'kitchen-ceiling', control: 'level', value }],
+        });
+        const r = await review({ of: 'draft', draft });
+        await expect(s.call('scenes.save', { draft, reviewed: stale })).rejects.toMatchObject(changed);
+        const saved = await s.call('scenes.save', { draft, reviewed: r.digest });
+        expect(saved.accepted).toEqual({ review: r.digest, named: true, grant: r.grant });
+        expect(await s.call('rules.operations', { view: 'review', of: { of: 'draft', draft } })).toEqual({
+          status: 'refused',
+          why: 'not_found',
+          digest: null,
+        });
+        return saved.scene;
+      };
+      const scene = await sceneDraft(31);
+      const make = async (rule?: string) =>
+        s.call('rules.draft', {
+          rule,
+          name: 'Morning',
+          body: {
+            kind: 'steps',
+            when: [{ on: 'start' }],
+            onlyIf: [],
+            do: [
+              { do: 'scene', scene },
+              { do: 'wait', seconds: 15 },
+            ],
+            until: null,
+          },
+          takesOver: [],
+        });
+      const { draft } = await make();
+      const of = { of: 'draft', draft } as const;
+      const a = await review(of, 1);
+      expect(a.effects).toMatchObject([{ kind: 'scene', scene }]);
+      if (!a.next) throw new Error('missing next page');
+      const page = { view: 'review', of, page: a.next } as const;
+      expect(await s.call('rules.operations', page)).toMatchObject({
+        review: {
+          from: 1,
+          effects: [
+            { operation: 'brightness', value: 'kitchen-ceiling.level', inScene: { scene, step: 0 } },
+            { kind: 'wait', seconds: 15 },
+          ],
+        },
+      });
+      await sceneDraft(32, scene);
+      const b = await review(of);
+      expect(await s.call('rules.operations', page)).toEqual({
+        status: 'refused',
+        why: 'changed',
+        digest: b.digest,
+      });
+      await expect(s.call('rules.save', { draft, reviewed: a.digest })).rejects.toMatchObject(changed);
+      const saved = await s.call('rules.save', { draft, reviewed: b.digest });
+      expect(saved.on).toBe(false);
+      expect(saved.accepted).toBeUndefined();
+      const rule = saved.rule;
+      const current = await review({ of: 'rule', rule });
+      expect(await s.call('rules.switch', { rule, on: true, reviewed: current.digest })).toMatchObject({
+        on: true,
+        accepted: { review: current.digest, named: true },
+      });
+      const edit = await make(rule);
+      const next = await review({ of: 'draft', draft: edit.draft });
+      expect(await s.call('rules.save', { draft: edit.draft, reviewed: next.digest })).toMatchObject({
+        on: true,
+        accepted: { review: next.digest },
+      });
+    } finally {
+      await s.close();
+    }
+  });
+
+  it('requires all current peer digests and keeps every rule off on a missed or stale peer', async () => {
+    const { s, review } = await connected();
+    try {
+      const add = async (device: string) => {
+        const { draft } = await s.call('rules.draft', {
+          name: 'Lights',
+          takesOver: ['automation.dawn'],
+          body: {
+            kind: 'steps',
+            when: [{ on: 'start' }],
+            onlyIf: [],
+            do: [{ do: 'set', device, control: 'on', value: true }],
+            until: null,
+          },
+        });
+        return (await s.call('rules.save', { draft })).rule;
+      };
+      const rule = await add('kitchen-ceiling'),
+        peer = await add('bedroom-lamp');
+      const a = await review({ of: 'rule', rule }),
+        b = await review({ of: 'rule', rule: peer });
+      expect(a.together).toEqual([peer]);
+      const input = { rule, on: true, reviewed: a.digest };
+      await expect(s.call('rules.switch', input)).rejects.toMatchObject(changed);
+      await expect(
+        s.call('rules.switch', { ...input, together: [{ rule: peer, reviewed: stale }] }),
+      ).rejects.toMatchObject(changed);
+      for (const id of [rule, peer]) {
+        expect((await s.call('rule', { rule: id })).on).toBe(false);
+        expect((await review({ of: 'rule', rule: id })).held).toBeNull();
+      }
+      expect(
+        await s.call('rules.switch', { ...input, together: [{ rule: peer, reviewed: b.digest }] }),
+      ).toMatchObject({ accepted: { named: true, review: a.digest } });
+      expect((await review({ of: 'rule', rule: peer })).held).toMatchObject({
+        ...b.grant,
+        state: 'reviewed',
+      });
+      expect((await s.call('rule', { rule: peer })).on).toBe(true);
+    } finally {
+      await s.close();
+    }
+  });
+
+  it('saves a local workshop template off and reviews the second action before switching', async () => {
+    const { s, review } = await connected();
+    try {
+      expect(await s.call('rules.operations', { view: 'gaps' })).toEqual({ status: 'gaps', gaps: null });
+      const instance = await s.call('rules.workshop', {
+        action: 'instantiate',
+        template: MOTION_TEMPLATE.template,
+        revision: 1,
+        name: 'Keuken',
+        args: [
+          { param: 'movement', value: { kind: 'source', value: 'kitchen-presence.present' } },
+          { param: 'light', value: { kind: 'target', device: 'kitchen-island', control: 'on' } },
+          { param: 'quiet', value: { kind: 'duration', seconds: 180 } },
+        ],
+      });
+      if (instance.status !== 'instance' || !instance.review) throw new Error(JSON.stringify(instance));
+      const saved = await s.call('rules.workshop', { action: 'instance.save', review: instance.review });
+      if (saved.status !== 'saved' || saved.saved.what !== 'rule') throw new Error(JSON.stringify(saved));
+      const { rule } = saved.saved;
+      expect(await s.call('rule', { rule })).toMatchObject({ on: false, body: instance.body });
+      const r = await review({ of: 'rule', rule });
+      expect(r.effects).toMatchObject([
+        { value: 'kitchen-island.on', when: [] },
+        { value: 'kitchen-island.on', when: [{ guard: 'until' }] },
+      ]);
+      expect(await s.call('rules.switch', { on: true, rule, reviewed: r.digest })).toMatchObject({
+        on: true,
+        accepted: { named: true },
+      });
+    } finally {
+      await s.close();
+    }
+  });
+
+  it('binds gaps to each import and refuses a partial scene across minor versions', async () => {
+    const { box, app, s, review } = await connected('bring_in');
+    const bringIn = async () => {
+      const preview = await s.call('import.preview', {});
+      expect(preview.operations).toEqual({ gaps: 3, skipped: 0, partialScenes: 1 });
+      expect((await s.call('import.commit', { preview: preview.preview })).operations).toEqual(
+        preview.operations,
+      );
+    };
+    await bringIn();
+    expect(await s.call('rules.lighting', { action: 'imports' })).toMatchObject({
+      imports: {
+        total: 3,
+        items: [
+          { outcome: 'joined', rule: LIGHTING_REFS.landingImported },
+          { outcome: 'routed' },
+          { outcome: 'stays' },
+        ],
+      },
+    });
+    expect(await s.call('rules.lighting', LIGHTING_EXAMPLES.compare.input)).toEqual(
+      LIGHTING_EXAMPLES.compare.output,
+    );
+    const first = await s.call('rules.operations', { view: 'gaps', limit: 1 });
+    if (first.status !== 'gaps' || !first.gaps?.next) throw new Error('missing gap page');
+    const page = { view: 'gaps', page: first.gaps.next } as const;
+    expect(await s.call('rules.operations', page)).toMatchObject({
+      gaps: {
+        from: 1,
+        next: null,
+        gaps: [{ code: 'templated_service' }, { domain: 'shell_command', service: null }],
+      },
+    });
+    await bringIn();
+    expect(await s.call('rules.operations', page)).toMatchObject({ status: 'refused', why: 'changed' });
+    const scene = (await s.call('scenes', {})).scenes.find((x) => x.from === 'scene.homeaway')?.scene;
+    if (!scene) throw new Error('missing imported scene');
+    const { draft } = await s.call('rules.draft', {
+      name: 'Departure',
+      takesOver: [],
+      body: { kind: 'steps', when: [{ on: 'start' }], onlyIf: [], do: [{ do: 'scene', scene }], until: null },
+    });
+    const { rule } = await s.call('rules.save', { draft });
+    expect(await review({ of: 'rule', rule })).toMatchObject({
+      accepts: false,
+      partialScenes: [{ scene, why: 'bring_in', steps: 6, leftOut: 6 }],
+    });
+    await expect(s.call('rules.switch', { rule, on: true })).rejects.toMatchObject({
+      error: { code: 'invalid_input', operation: { problem: 'partial_scene', scene } },
+    });
+    await s.close();
+    const older = await session(box, app, 'home_network', 'browser', 27);
+    try {
+      await expect(older.call('rules.operations', { view: 'gaps' })).rejects.toMatchObject({
+        error: { code: 'unknown_call' },
+      });
+      await expect(older.call('rules.switch', { rule, on: true, reviewed: stale })).rejects.toMatchObject({
+        error: { code: 'invalid_input', paths: ['reviewed'] },
+      });
+      await expect(older.call('rules.switch', { rule, on: true })).rejects.toMatchObject({
+        error: { code: 'invalid_input', paths: ['actions[0]'] },
+      });
+      expect(await older.call('import.preview', {})).not.toHaveProperty('operations');
+    } finally {
+      await older.close();
+    }
+  });
+});
+
+it('isolates a sealed alert by way, shares consent across the same person’s sessions and protects edits on downgrade', async () => {
+  const { box } = await start('fresh');
+  const first = await generateIdentity();
+  await joinHomeBoxOverPipe({
+    pipe: letters(box),
+    appIdentity: first,
+    letters: FAKE_WORLD_HOME_LETTERS,
+    name: 'Eli Park',
+    joiner: { kind: 'phone', device: 'Blue phone' },
+  });
+  const phone = await session(box, first, 'home_network', 'phone');
+  const person = (await phone.call('me', {})).person;
+  const invite = await phone.call('invites.make', { person, kind: 'app' });
+  const second = await generateIdentity();
+  await joinHomeBoxByInviteOverPipe({
+    pipe: letters(box),
+    appIdentity: second,
+    expectedHomeBoxPeerId: box.key as PeerIdString,
+    code: invite.link.code,
+    joiner: { kind: 'phone', device: 'Other phone' },
+  });
+  const other = await session(box, second, 'home_network', 'phone');
+  const legacy = await session(box, first, 'home_network', 'phone', 29);
+  const guest = await generateIdentity();
+  const waiting = joinHomeBoxOverPipe({
+    pipe: letters(box),
+    appIdentity: guest,
+    letters: FAKE_WORLD_HOME_LETTERS,
+    name: 'Niko Reed',
+    joiner: { kind: 'browser', device: 'Tablet' },
+  });
+  await expect.poll(() => box.home().joins.length).toBe(1);
+  box.ownerAnswers('member');
+  expect((await waiting).ok).toBe(true);
+  const member = await session(box, guest);
+  try {
+    const { ref, rule } = WINDOW_ALERT;
+    const reply = { ref, action: 'checking' };
+    expect(await phone.call('notify.alert.open', { ref })).toMatchObject({
+      status: 'alert',
+      alert: { late: false },
+    });
+    await other.call('notify.register', {
+      token: { platform: 'apns', token: 'a'.repeat(64), appId: 'com.whombat.app' },
+    });
+    expect(await other.call('notify.alert.open', { ref })).toEqual({ status: 'unknown' });
+    expect(await other.call('notify.alert.reply', reply)).toEqual({ status: 'refused', why: 'unknown' });
+    await phone.call('notify.settings.set', { quiet: INES_QUIET });
+    expect((await other.call('notify.settings', {})).quiet).toEqual(INES_QUIET);
+    expect((await member.call('notify.settings', {})).quiet).toBeNull();
+    expect(await member.call('notify.alert.open', { ref })).toEqual({ status: 'unknown' });
+    expect(await member.call('notify.alert.reply', reply)).toEqual({ status: 'refused', why: 'unknown' });
+    expect(await legacy.call('notify.settings', {})).not.toHaveProperty('quiet');
+    await expect(legacy.call('notify.alert.open', { ref })).rejects.toMatchObject({ code: 'unknown_call' });
+    await expect(legacy.call('presence.inputs', {})).rejects.toMatchObject({ code: 'unknown_call' });
+    const old = await legacy.call('rule', { rule });
+    expect(old).toMatchObject({ editable: false, body: { until: null } });
+    await expect(
+      legacy.call('rules.draft', { rule, name: old.name, body: old.body, takesOver: [] }),
+    ).rejects.toMatchObject({ code: 'unsupported_version' });
+    const current = await phone.call('rule', { rule });
+    if (current.body.kind !== 'steps') throw Error('missing steps');
+    const save = {
+      action: 'template.save',
+      name: 'Window check',
+      about: 'An open window',
+      body: { ...current.body, until: null },
+      params: [],
+    } as const;
+    const saved = await phone.call('rules.workshop', { ...save, params: [] });
+    if (saved.status !== 'saved' || saved.saved.what !== 'template') throw Error(saved.status);
+    const template = saved.saved.template;
+    const older = await legacy.call('rules.workshop', { action: 'template', template });
+    if (older.status !== 'template') throw Error(older.status);
+    expect(JSON.stringify(older.template.body)).not.toContain('incident');
+    await expect(
+      legacy.call('rules.workshop', {
+        ...save,
+        params: [],
+        template,
+        revision: older.template.revision,
+        body: older.template.body,
+      }),
+    ).rejects.toMatchObject({ code: 'unsupported_version' });
+    await phone.call('presence.share.set', { sharing: true });
+    const state = await other.call('presence.inputs', {});
+    const input = { revision: state.revision, ref: state.inputs[0]?.ref ?? '', consent: true };
+    const privateInputs = await member.call('presence.inputs', {});
+    expect(
+      await member.call('presence.inputs.set', { ...input, revision: privateInputs.revision }),
+    ).toMatchObject({ status: 'refused', why: 'unknown_ref' });
+    expect(await phone.call('presence.inputs.set', input)).toMatchObject({ status: 'inputs' });
+    expect(await other.call('presence.inputs.set', input)).toMatchObject({ why: 'stale' });
+    expect((await other.call('presence.inputs', {})).inputs[0]?.counts).toBe(true);
+    expect(await phone.call('notify.alert.reply', reply)).toMatchObject({ status: 'answered', again: false });
+    expect(await other.call('notify.alert.reply', reply)).toEqual({ status: 'refused', why: 'unknown' });
+    expect((await legacy.call('rules.runs', { rule })).runs[0]).toMatchObject({
+      because: { by: 'program', reason: 'alert_answered' },
+      notified: [{ why: 'link_off' }],
+    });
+  } finally {
+    await Promise.all([phone.close(), other.close(), legacy.close(), member.close()]);
+  }
+});
+
+it('isolates camera pieces across sealed connections with the very same identity and way', async () => {
+  const { box, saved } = await start('fresh');
+  const app = await generateIdentity();
+  await joinHomeBoxOverPipe({
+    pipe: letters(box),
+    appIdentity: app,
+    letters: FAKE_WORLD_HOME_LETTERS,
+    name: 'Kit Birch',
+    joiner: { kind: 'phone', device: 'Green phone' },
+  });
+  const phone = await session(box, app, 'home_network', 'phone');
+  const other = await session(box, app, 'home_network', 'phone');
+  const link = await session(box, app, 'own_link', 'phone');
+  const relay = await session(box, app);
+  const old = await session(box, app, 'home_network', 'phone', 30);
+  try {
+    const door = { source: 'porch', camera: 'front-door' };
+    const take = { ...door, action: 'take', quality: 'standard' } as const;
+    const open = { ...door, quality: 'low', seconds: 60 } as const;
+    const { person } = await phone.call('me', {});
+    const grant = await link.call('cameras.access.set', {
+      ...door,
+      person,
+      ops: ['stream', 'snapshot'],
+      revision: 1,
+      days: 2,
+    });
+    if (grant.status !== 'granted') throw Error(grant.why);
+    const first = await phone.call('cameras.snapshot', take);
+    if (first.status !== 'piece') throw Error(first.why);
+    const next = { action: 'piece', snapshot: first.snapshot, index: 1 } as const;
+    for (const peer of [link, other])
+      expect(await peer.call('cameras.snapshot', next)).toEqual({
+        status: 'refused',
+        why: 'unknown_snapshot',
+      });
+    expect(await relay.call('cameras.snapshot', next)).toEqual({ status: 'refused', why: 'route' });
+    expect(await relay.call('cameras.access', {})).toMatchObject({ why: 'route' });
+    expect((await relay.call('cameras', {})).cameras[0]).toMatchObject({
+      media: [],
+      snapshot: [],
+      stream: [],
+    });
+    expect((await link.call('cameras', {})).cameras[0]?.media).toEqual(['snapshot']);
+    expect(await phone.call('cameras.snapshot', next)).toMatchObject({
+      status: 'piece',
+      index: 1,
+      snapshot: first.snapshot,
+    });
+    expect(await link.call('cameras.stream.open', open)).toEqual({ status: 'refused', why: 'route' });
+    const stream = await phone.call('cameras.stream.open', open);
+    if (stream.status !== 'open') throw Error(stream.why);
+    expect(await other.call('cameras.stream.open', open)).toMatchObject({ why: 'busy' });
+    expect(await relay.call('cameras.stream.close', { session: stream.session })).toEqual({
+      status: 'closed',
+    });
+    expect(await other.call('cameras.stream.open', open)).toMatchObject({ status: 'open' });
+    const pending = await link.call('cameras.snapshot', take);
+    if (pending.status !== 'piece') throw Error(pending.why);
+    expect(
+      await phone.call('cameras.access.revoke', { revision: grant.revision, grant: grant.grant.grant }),
+    ).toMatchObject({ status: 'revoked' });
+    expect(await link.call('cameras.snapshot', { ...next, snapshot: pending.snapshot })).toEqual({
+      status: 'refused',
+      why: 'no_grant',
+    });
+    expect(await other.call('cameras.stream.open', open)).toMatchObject({ why: 'no_grant' });
+    expect(JSON.stringify(saved)).not.toMatch(/rtsps:|image\/jpeg|sn_|cg_/);
+    await expect(old.call('cameras', {})).rejects.toMatchObject({ error: { code: 'unknown_call' } });
+    const sources = await phone.call('rules.workshop', { action: 'sources' });
+    const older = await old.call('rules.workshop', { action: 'sources' });
+    if (sources.status !== 'sources' || older.status !== 'sources') throw Error('Workshop sources expected');
+    expect(older.sources).toEqual(sources.sources.filter((s) => s.kind !== 'camera'));
+    const ring = sources.sources.find((s) => s.kind === 'camera');
+    if (!ring) throw Error('Missing camera');
+    const edit = {
+      action: 'source.permissions.set' as const,
+      source: ring.source,
+      revision: ring.revision,
+      rules: [],
+      fields: [],
+    };
+    expect(await old.call('rules.workshop', edit)).toMatchObject({ why: 'not_found' });
+    const change = await phone.call('rules.workshop', edit);
+    if (change.status !== 'saved') throw Error(change.status);
+    expect(await old.call('rules.workshop', { action: 'undo', undo: change.undo })).toMatchObject({
+      why: 'not_found',
+    });
+  } finally {
+    await Promise.all([phone, other, link, relay, old].map((s) => s.close()));
+    box.stop();
+  }
 });

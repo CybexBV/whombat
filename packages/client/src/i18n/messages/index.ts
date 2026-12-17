@@ -20,21 +20,38 @@ import { DESK_SCREENS_WORDS } from './deskScreens';
 import { EXPOSURE_PAGE_WORDS } from './exposure';
 import { FINANCE_STANDING_WORDS } from './financeStanding';
 import { GITHUB_SIGNIN_WORDS } from './github';
+import { HOME_ALARM_WORDS } from './homeAlarm';
+import { HOME_ALERTS_WORDS } from './homeAlerts';
+import { HOME_APP_SENSORS_WORDS } from './homeAppSensors';
 import { HOME_ASSISTANCE_WORDS } from './homeAssistance';
 import { HOME_BOX_WORDS } from './homeBox';
 import { HOME_BOX_APP_WORDS } from './homeBoxApp';
 import { HOME_RULES_WORDS } from './homeBoxRules';
+import { HOME_CAMERAS_WORDS } from './homeCameras';
+import { HOME_CHANNELS_WORDS } from './homeChannels';
 import { HOME_DASHBOARDS_WORDS } from './homeDashboards';
 import { HOME_DEVICE_SETUP_WORDS } from './homeDeviceSetup';
 import { HOME_DISCOVERY_WORDS } from './homeDiscovery';
 import { HOME_ENERGY_WORDS } from './homeEnergy';
+import { HOME_ENTITIES_WORDS } from './homeEntities';
+import { HOME_EQUIPMENT_REVIEW_WORDS } from './homeEquipmentReview';
 import { HOME_EVERYDAY_WORDS } from './homeEveryday';
+import { HOME_FLOWS_WORDS } from './homeFlows';
+import { HOME_GROUP_ACTIONS_WORDS } from './homeGroupActions';
+import { HOME_GROUPS_WORDS } from './homeGroups';
 import { HOME_HANDOVER_WORDS } from './homeHandover';
 import { HOME_HEALTH_WORDS } from './homeHealth';
 import { HOME_HOUSEHOLD_WORDS } from './homeHousehold';
+import { HOME_LEDGER_WORDS } from './homeLedger';
+import { HOME_LIGHTING_REPAIR_WORDS } from './homeLightingRepair';
+import { HOME_MAINTENANCE_REVIEW_WORDS } from './homeMaintenanceReview';
+import { HOME_MEDIA_WORDS } from './homeMedia';
 import { HOME_MODES_WORDS } from './homeModes';
 import { HOME_MOVE_WORDS } from './homeMove';
 import { HOME_NOTIFY_WORDS } from './homeNotify';
+import { HOME_ONLINE_WORDS } from './homeOnline';
+import { HOME_OPERATION_WORDS } from './homeOperations';
+import { HOME_PUSH_WORDS } from './homePushSetup';
 import { HOME_QUESTION_WORDS } from './homeQuestion';
 import { HOME_QUICK_WORDS } from './homeQuickAccess';
 import { HOME_RECOVERY_WORDS } from './homeRecovery';
@@ -43,6 +60,7 @@ import { HOME_RULE_EDITOR_WORDS } from './homeRuleEditor';
 import { HOME_RULE_REUSE_WORDS } from './homeRuleReuse';
 import { HOME_SETUP_WORDS } from './homeSetup';
 import { HOME_TEACHING_WORDS } from './homeTeaching';
+import { HOME_WORKFLOWS_WORDS } from './homeWorkflows';
 import { HOST_MANAGED_AREAS } from './hostManaged';
 import { HOST_OPTION_WORDS } from './hostOptions';
 import { LINK_OFFER_WORDS } from './linkOffer';
@@ -93,8 +111,10 @@ const AREAS = [
   HOME_HEALTH_WORDS,
   HOME_RULE_EDITOR_WORDS,
   HOME_RULE_REUSE_WORDS,
+  HOME_LIGHTING_REPAIR_WORDS,
   HOME_WORKSHOP_WORDS,
   HOME_WORKSHOP_HELPERS_WORDS,
+  HOME_FLOWS_WORDS,
   HOME_SETUP_WORDS,
   HOME_ENERGY_WORDS,
   HOME_MODES_WORDS,
@@ -105,6 +125,22 @@ const AREAS = [
   HOME_HANDOVER_WORDS,
   HOME_ASSISTANCE_WORDS,
   HOME_NOTIFY_WORDS,
+  HOME_ALERTS_WORDS,
+  HOME_LEDGER_WORDS,
+  HOME_GROUPS_WORDS,
+  HOME_GROUP_ACTIONS_WORDS,
+  HOME_CHANNELS_WORDS,
+  HOME_PUSH_WORDS,
+  HOME_ENTITIES_WORDS,
+  HOME_APP_SENSORS_WORDS,
+  HOME_CAMERAS_WORDS,
+  HOME_ONLINE_WORDS,
+  HOME_MAINTENANCE_REVIEW_WORDS,
+  HOME_EQUIPMENT_REVIEW_WORDS,
+  HOME_ALARM_WORDS,
+  HOME_MEDIA_WORDS,
+  HOME_WORKFLOWS_WORDS,
+  HOME_OPERATION_WORDS,
   HOME_MOVE_WORDS,
   HOME_QUESTION_WORDS,
   HOME_RECOVERY_WORDS,

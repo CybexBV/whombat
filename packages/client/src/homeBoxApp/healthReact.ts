@@ -7,7 +7,7 @@ import type { HealthList } from '@whombat/home-api/v2';
 import { homeHealthPages } from '../homeBox/health';
 import { HomeBoxV2Error } from '../homeBox/v2/whombat';
 import type { HomeAppApi } from './api';
-import { homeAppQueryKey } from './react';
+import { homeAppQueryKey } from './reactBase';
 
 /** Rows a page: Rooms shows them all, and a home rarely has more needing a look. */
 const HEALTH_PAGE = 50;

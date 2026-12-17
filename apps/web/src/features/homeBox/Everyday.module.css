@@ -8,7 +8,7 @@
   margin: 0;
   padding: 0 20px 4px;
   color: var(--ink2);
-  font-size: 14px;
+  font-size: 0.875rem;
   line-height: 1.5;
 }
 
@@ -28,7 +28,7 @@
   gap: 12px;
   padding: 8px 20px 14px;
   color: var(--mut);
-  font-size: 13px;
+  font-size: 0.8125rem;
 }
 
 .bar {
@@ -67,15 +67,21 @@
   background: var(--sf2);
 }
 
+/* A step finished here takes the focus from the control it lost: drawn inside, so the card's edge doesn't clip it. */
+.step:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: -2px;
+}
+
 .mark {
   display: grid;
   place-items: center;
-  width: 28px;
-  height: 28px;
+  width: 1.75rem;
+  height: 1.75rem;
   border: 1px solid var(--line2);
   border-radius: 50%;
   color: var(--mut);
-  font: 600 13px var(--font-mono);
+  font: 600 0.8125rem var(--font-mono);
 }
 
 .markDone {
@@ -97,7 +103,7 @@
 }
 
 .stepText b {
-  font-size: 14.5px;
+  font-size: 0.90625rem;
   font-weight: 600;
 }
 
@@ -105,13 +111,13 @@
 .stepText p {
   margin: 0;
   color: var(--ink2);
-  font-size: 13.5px;
+  font-size: 0.84375rem;
   line-height: 1.45;
 }
 
 .stepState {
   color: var(--mut);
-  font-size: 12.5px;
+  font-size: 0.78125rem;
   font-weight: 600;
   white-space: nowrap;
 }
@@ -154,20 +160,20 @@
   flex: 1 1 auto;
   min-width: 0;
   color: var(--ink);
-  font-size: 14px;
+  font-size: 0.875rem;
   font-weight: 500;
 }
 
 .select {
   min-width: 0;
   max-width: 100%;
-  height: 44px;
+  min-height: 44px;
   padding: 0 12px;
   border: 1px solid var(--line2);
   border-radius: var(--radius-button);
   background: var(--sf);
   color: var(--ink);
-  font: 400 14px var(--font-sans);
+  font: 400 0.875rem var(--font-sans);
 }
 
 .select:focus-visible,
@@ -181,7 +187,7 @@
   grid-column: 2 / -1;
   margin: 6px 0 0;
   color: var(--ink2);
-  font-size: 13px;
+  font-size: 0.8125rem;
 }
 
 .noteWarn {
@@ -206,7 +212,7 @@
 
 .fact dt {
   color: var(--mut);
-  font-size: 13.5px;
+  font-size: 0.84375rem;
 }
 
 .fact dd {
@@ -215,14 +221,14 @@
   align-items: flex-end;
   gap: 2px;
   margin: 0;
-  font-size: 14.5px;
+  font-size: 0.90625rem;
   font-weight: 600;
   text-align: right;
 }
 
 .fact dd small {
   color: var(--mut);
-  font-size: 12.5px;
+  font-size: 0.78125rem;
   font-weight: 400;
 }
 
@@ -245,7 +251,7 @@
   margin: 0;
   padding: 0 20px 12px;
   color: var(--warn-text);
-  font-size: 13.5px;
+  font-size: 0.84375rem;
   line-height: 1.45;
 }
 
@@ -263,7 +269,7 @@
   margin: 0;
   padding: 4px 20px 4px 42px;
   color: var(--ink2);
-  font-size: 14px;
+  font-size: 0.875rem;
   line-height: 1.5;
 }
 
@@ -280,7 +286,7 @@
   margin: 0;
   padding: 12px 20px 6px;
   border-top: 1px solid var(--line);
-  font-size: 14px;
+  font-size: 0.875rem;
   font-weight: 700;
 }
 
@@ -288,7 +294,7 @@
   margin: 0;
   padding: 6px 20px;
   color: var(--ink2);
-  font-size: 14px;
+  font-size: 0.875rem;
   line-height: 1.5;
 }
 
@@ -302,7 +308,7 @@
 
 .quiet {
   color: var(--mut);
-  font-size: 13px;
+  font-size: 0.8125rem;
 }
 
 /* The Matter guide: a disclosure under the code form. */
@@ -321,7 +327,7 @@
   border: 0;
   background: none;
   color: var(--brand);
-  font: 600 14px var(--font-sans);
+  font: 600 0.875rem var(--font-sans);
   text-align: left;
   cursor: pointer;
 }
@@ -332,7 +338,7 @@
   gap: 10px;
   padding-bottom: 6px;
   color: var(--ink2);
-  font-size: 14px;
+  font-size: 0.875rem;
   line-height: 1.5;
 }
 
@@ -340,7 +346,7 @@
 .guideBody h4 {
   margin: 4px 0 0;
   color: var(--ink);
-  font-size: 14.5px;
+  font-size: 0.90625rem;
   font-weight: 700;
 }
 

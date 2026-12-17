@@ -523,11 +523,11 @@ function AppLinks() {
  */
 function useHomeDeviceHere(): HomeDevice | null {
   const managed = useManaged();
-  const { mode, clock } = useBurrowBase();
+  const { mode } = useBurrowBase();
   const name = useBurrowName();
   if (managed)
     return (require('../homeBoxApp/native') as typeof import('../homeBoxApp/native')).nativeHomeDevice();
-  return mode === 'fixtures' ? demoHomeDevice(name ?? undefined, clock) : null;
+  return mode === 'fixtures' ? demoHomeDevice(name ?? undefined) : null;
 }
 
 export function RootNavigator({ persistScope = null }: { persistScope?: string | null }) {
@@ -829,6 +829,12 @@ export function RootNavigator({ persistScope = null }: { persistScope?: string |
             }
           />
           <Stack.Screen
+            name="HomeAlert"
+            getComponent={() =>
+              (require('../homeBoxApp/screens') as typeof import('../homeBoxApp/screens')).HomeAlertScreen
+            }
+          />
+          <Stack.Screen
             name="HomeBoxPeople"
             getComponent={() =>
               (require('../homeBoxApp/screens') as typeof import('../homeBoxApp/screens')).HomeBoxPeopleScreen
@@ -839,6 +845,13 @@ export function RootNavigator({ persistScope = null }: { persistScope?: string |
             getComponent={() =>
               (require('../homeBoxApp/screens') as typeof import('../homeBoxApp/screens'))
                 .HomeBoxHandoverScreen
+            }
+          />
+          <Stack.Screen
+            name="HomeBoxWorkflows"
+            getComponent={() =>
+              (require('../homeBoxApp/screens') as typeof import('../homeBoxApp/screens'))
+                .HomeBoxWorkflowsScreen
             }
           />
           <Stack.Screen
@@ -853,6 +866,13 @@ export function RootNavigator({ persistScope = null }: { persistScope?: string |
             getComponent={() =>
               (require('../homeBoxApp/screens') as typeof import('../homeBoxApp/screens'))
                 .HomeBoxMigrateScreen
+            }
+          />
+          <Stack.Screen
+            name="HomeBoxChannels"
+            getComponent={() =>
+              (require('../homeBoxApp/screens') as typeof import('../homeBoxApp/screens'))
+                .HomeBoxChannelsScreen
             }
           />
           {/* A Home box's dashboards (Home API 2.14): Manage, one dashboard and its editor. */}

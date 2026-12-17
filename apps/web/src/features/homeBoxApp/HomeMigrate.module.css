@@ -27,7 +27,7 @@
   padding: 28px 40px 48px;
   color: var(--ink);
   font-family: var(--font-sans);
-  font-size: 15px;
+  font-size: 0.9375rem;
   line-height: 1.45;
 }
 
@@ -53,7 +53,7 @@
   gap: 8px;
   margin: 0 0 8px;
   color: var(--mut);
-  font: 500 11px var(--font-mono);
+  font: 500 0.6875rem var(--font-mono);
   letter-spacing: 0.08em;
   text-transform: uppercase;
 }
@@ -67,7 +67,7 @@
 
 .ptop h1 {
   margin: 0;
-  font-size: 30px;
+  font-size: 1.875rem;
   font-weight: 700;
   letter-spacing: -0.02em;
   line-height: 1.15;
@@ -80,14 +80,14 @@
   gap: 4px 14px;
   margin: 6px 0 0;
   color: var(--mut);
-  font-size: 15px;
+  font-size: 0.9375rem;
 }
 
 .lead {
   max-width: 760px;
   margin: 8px 0 0;
   color: var(--ink2);
-  font-size: 15.5px;
+  font-size: 0.96875rem;
   line-height: 1.55;
 }
 
@@ -106,7 +106,7 @@
   align-items: center;
   gap: 9px;
   color: var(--mut);
-  font-size: 14px;
+  font-size: 0.875rem;
   white-space: nowrap;
 }
 
@@ -125,11 +125,11 @@
 .stepper i {
   display: grid;
   place-items: center;
-  width: 24px;
-  height: 24px;
+  width: 1.5rem;
+  height: 1.5rem;
   border-radius: 50%;
   box-shadow: inset 0 0 0 1.5px var(--line2);
-  font: 500 12px var(--font-mono);
+  font: 500 0.75rem var(--font-mono);
   font-style: normal;
 }
 
@@ -160,7 +160,7 @@
 
 .pstep small {
   color: var(--mut);
-  font-size: 13px;
+  font-size: 0.8125rem;
 }
 
 .pstep small b {
@@ -229,7 +229,7 @@
 
 .ch h3 {
   margin: 0;
-  font-size: 16.5px;
+  font-size: 1.03125rem;
   font-weight: 700;
   letter-spacing: -0.01em;
 }
@@ -238,7 +238,7 @@
   display: block;
   margin-top: 1px;
   color: var(--mut);
-  font-size: 13px;
+  font-size: 0.8125rem;
 }
 
 .ic {
@@ -286,7 +286,7 @@
 
 .lr .tx b {
   display: block;
-  font-size: 14.5px;
+  font-size: 0.90625rem;
   font-weight: 600;
 }
 
@@ -294,17 +294,17 @@
   display: block;
   margin-top: 1px;
   color: var(--mut);
-  font-size: 13px;
+  font-size: 0.8125rem;
   line-height: 1.45;
 }
 
 .lr .tx small .mono {
-  font-size: 12px;
+  font-size: 0.75rem;
 }
 
 .lr .n {
   color: var(--ink);
-  font: 500 14px var(--font-mono);
+  font: 500 0.875rem var(--font-mono);
   white-space: nowrap;
 }
 
@@ -337,7 +337,7 @@
 
 .val {
   color: var(--mut);
-  font-size: 13.5px;
+  font-size: 0.84375rem;
   text-align: right;
   white-space: nowrap;
 }
@@ -346,14 +346,16 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  height: 24px;
+  min-height: 24px;
   padding: 0 10px 0 8px;
   border-radius: 999px;
   background: var(--sf2);
   color: var(--ink2);
-  font-size: 12.5px;
+  font-size: 0.78125rem;
   font-weight: 600;
-  white-space: nowrap;
+  min-width: fit-content;
+  max-width: 100%;
+  text-align: center;
 }
 
 .chipSt.ok {
@@ -393,7 +395,7 @@
   border-radius: 10px;
   background: var(--sf2);
   color: var(--ink2);
-  font-size: 13.5px;
+  font-size: 0.84375rem;
   line-height: 1.45;
 }
 
@@ -421,7 +423,7 @@
   gap: 10px;
   margin: 4px 0 0;
   color: var(--mut);
-  font-size: 13.5px;
+  font-size: 0.84375rem;
   line-height: 1.5;
 }
 
@@ -461,15 +463,17 @@
   align-items: center;
   justify-content: center;
   gap: 7px;
-  height: 38px;
+  min-height: 38px;
   padding: 0 14px;
   border: 1px solid var(--line2);
   border-radius: 10px;
   background: none;
   color: var(--ink);
-  font-size: 14px;
+  font-size: 0.875rem;
   font-weight: 600;
-  white-space: nowrap;
+  min-width: fit-content;
+  max-width: 100%;
+  text-align: center;
   text-decoration: none;
   cursor: pointer;
 }
@@ -486,17 +490,17 @@
 }
 
 .btn.sm {
-  height: 32px;
+  min-height: 32px;
   padding: 0 11px;
   border-radius: 9px;
-  font-size: 13.5px;
+  font-size: 0.84375rem;
 }
 
 .btn.lg {
-  height: 44px;
+  min-height: 44px;
   padding: 0 20px;
   border-radius: 12px;
-  font-size: 15px;
+  font-size: 0.9375rem;
 }
 
 .btn.ghost {
@@ -548,7 +552,7 @@
   border: 0;
   background: none;
   color: var(--brand);
-  font: 600 14px var(--font-sans);
+  font: 600 0.875rem var(--font-sans);
   cursor: pointer;
 }
 
@@ -584,7 +588,7 @@
   align-items: center;
   gap: 8px;
   color: var(--mut);
-  font-size: 13.5px;
+  font-size: 0.84375rem;
 }
 
 .foot .note.owner {
@@ -597,10 +601,10 @@
 }
 
 .foot .back {
-  height: 44px;
+  min-height: 44px;
   padding: 0 20px;
   border-radius: 12px;
-  font-size: 15px;
+  font-size: 0.9375rem;
 }
 
 .foot .later {
@@ -625,7 +629,7 @@
   padding: 12px 20px 14px;
   border-top: 1px solid var(--line);
   color: var(--ink2);
-  font-size: 13.5px;
+  font-size: 0.84375rem;
   line-height: 1.5;
 }
 
@@ -661,13 +665,13 @@
 }
 
 .flr b {
-  font-size: 13.5px;
+  font-size: 0.84375rem;
   font-weight: 700;
 }
 
 .flr span {
   color: var(--mut);
-  font-size: 12.5px;
+  font-size: 0.78125rem;
 }
 
 .rmrow {
@@ -677,13 +681,13 @@
   min-height: 44px;
   padding: 9px 20px;
   border-top: 1px solid var(--line);
-  font-size: 14.5px;
+  font-size: 0.90625rem;
 }
 
 .rmrow .c {
   margin-left: auto;
   color: var(--mut);
-  font: 400 13px var(--font-mono);
+  font: 400 0.8125rem var(--font-mono);
   white-space: nowrap;
 }
 
@@ -708,21 +712,21 @@
 }
 
 .gs .w b {
-  font-size: 14px;
+  font-size: 0.875rem;
   font-weight: 600;
 }
 
 .gs .src {
   margin-left: 6px;
   color: var(--mut);
-  font: 400 12px var(--font-mono);
+  font: 400 0.75rem var(--font-mono);
   white-space: nowrap;
 }
 
 .gs .w p {
   margin: 2px 0 0;
   color: var(--ink2);
-  font-size: 13.5px;
+  font-size: 0.84375rem;
   line-height: 1.45;
 }
 
@@ -731,7 +735,7 @@
   align-items: center;
   gap: 6px;
   color: var(--ok-text);
-  font-size: 13px;
+  font-size: 0.8125rem;
   font-weight: 600;
 }
 
@@ -751,17 +755,17 @@
 .gs .pick label,
 .gs .pick > span {
   color: var(--ink2);
-  font-size: 13.5px;
+  font-size: 0.84375rem;
 }
 
 .gs .pick select {
-  height: 32px;
+  min-height: 32px;
   padding: 0 8px;
   border: 1px solid var(--line2);
   border-radius: 9px;
   background: var(--bg);
   color: var(--ink);
-  font: 400 13.5px var(--font-sans);
+  font: 400 0.84375rem var(--font-sans);
 }
 
 .favline {
@@ -773,7 +777,7 @@
 
 .favline .tx {
   color: var(--ink2);
-  font-size: 14.5px;
+  font-size: 0.90625rem;
   line-height: 1.5;
 }
 
@@ -803,13 +807,13 @@
   display: grid;
   place-items: center;
   align-self: start;
-  width: 26px;
-  height: 26px;
+  width: 1.625rem;
+  height: 1.625rem;
   margin-top: 1px;
   border-radius: 50%;
   box-shadow: inset 0 0 0 1.5px var(--line2);
   color: var(--ink2);
-  font: 500 11.5px var(--font-mono);
+  font: 500 0.71875rem var(--font-mono);
 }
 
 .nb.done {
@@ -830,7 +834,7 @@
 
 .tn b {
   display: block;
-  font-size: 14.5px;
+  font-size: 0.90625rem;
   font-weight: 600;
 }
 
@@ -838,7 +842,7 @@
   display: block;
   margin-top: 1px;
   color: var(--mut);
-  font-size: 13px;
+  font-size: 0.8125rem;
   line-height: 1.45;
 }
 
@@ -858,7 +862,7 @@
   align-items: center;
   gap: 7px;
   color: var(--mut);
-  font-size: 13px;
+  font-size: 0.8125rem;
   white-space: nowrap;
 }
 
@@ -912,7 +916,7 @@
   border: 1px solid var(--line);
   border-radius: 10px;
   background: var(--sf);
-  font-size: 13.5px;
+  font-size: 0.84375rem;
 }
 
 .pair b {
@@ -925,11 +929,11 @@
   display: block;
   margin-top: 1px;
   color: var(--mut);
-  font-size: 12.5px;
+  font-size: 0.78125rem;
 }
 
 .pair small.mono {
-  font: 400 12px var(--font-mono);
+  font: 400 0.75rem var(--font-mono);
   overflow-wrap: anywhere;
 }
 
@@ -961,21 +965,21 @@
 
 .endrow .tx b {
   display: block;
-  font-size: 14.5px;
+  font-size: 0.90625rem;
   font-weight: 600;
 }
 
 .endrow .tx p {
   margin: 2px 0 0;
   color: var(--mut);
-  font-size: 13.5px;
+  font-size: 0.84375rem;
   line-height: 1.5;
 }
 
 .endrow .tx p:only-child {
   margin: 0;
   color: var(--ink2);
-  font-size: 14px;
+  font-size: 0.875rem;
 }
 
 /* Home runs it, for an admin: in place of Take over the rest, that control is the owner's. */
@@ -985,7 +989,7 @@
   gap: 8px;
   min-height: 44px;
   color: var(--ink2);
-  font-size: 13.5px;
+  font-size: 0.84375rem;
   font-weight: 600;
 }
 
@@ -1014,20 +1018,20 @@
 }
 
 .sr .tx b {
-  font-size: 14.5px;
+  font-size: 0.90625rem;
   font-weight: 600;
 }
 
 .sr .where {
   margin-left: 6px;
   color: var(--mut);
-  font-size: 13px;
+  font-size: 0.8125rem;
 }
 
 .sr .tx p {
   margin: 2px 0 0;
   color: var(--ink2);
-  font-size: 13.5px;
+  font-size: 0.84375rem;
   line-height: 1.5;
 }
 
@@ -1073,7 +1077,7 @@
   align-items: center;
   gap: 8px;
   color: var(--mut);
-  font-size: 12.5px;
+  font-size: 0.78125rem;
   font-weight: 600;
 }
 
@@ -1082,14 +1086,14 @@
 }
 
 .sh2 .chipSt {
-  height: 22px;
-  font-size: 12px;
+  min-height: 22px;
+  font-size: 0.75rem;
 }
 
 .sug p {
   margin: 0;
   color: var(--ink);
-  font-size: 14px;
+  font-size: 0.875rem;
   line-height: 1.5;
 }
 
@@ -1103,7 +1107,7 @@
 
 .sa small {
   color: var(--mut);
-  font-size: 12.5px;
+  font-size: 0.78125rem;
 }
 
 .sa small.warn {
@@ -1120,7 +1124,7 @@
   align-items: center;
   gap: 6px;
   color: var(--ok-text);
-  font-size: 13px;
+  font-size: 0.8125rem;
   font-weight: 600;
 }
 
@@ -1133,7 +1137,7 @@
 
 .offer .tx b {
   display: block;
-  font-size: 16px;
+  font-size: 1rem;
   font-weight: 700;
   letter-spacing: -0.01em;
 }
@@ -1141,14 +1145,14 @@
 .offer .tx p {
   margin: 3px 0 0;
   color: var(--ink2);
-  font-size: 14px;
+  font-size: 0.875rem;
   line-height: 1.5;
 }
 
 .offer .tx p.who {
   margin-top: 6px;
   color: var(--mut);
-  font-size: 13px;
+  font-size: 0.8125rem;
 }
 
 /* A dialog over the page; a sheet from the bottom on a phone. */
@@ -1178,7 +1182,7 @@
 
 .dlg h2 {
   margin: 0;
-  font-size: 21px;
+  font-size: 1.3125rem;
   font-weight: 700;
   letter-spacing: -0.01em;
 }
@@ -1186,13 +1190,13 @@
 .dlg > p {
   margin: 8px 0 0;
   color: var(--ink2);
-  font-size: 14.5px;
+  font-size: 0.90625rem;
   line-height: 1.55;
 }
 
 .dlg > p.small {
   color: var(--mut);
-  font-size: 13.5px;
+  font-size: 0.84375rem;
 }
 
 .dlg .rnote {
@@ -1214,11 +1218,11 @@
   }
 
   .ptop h1 {
-    font-size: 24px;
+    font-size: 1.5rem;
   }
 
   .lead {
-    font-size: 15px;
+    font-size: 0.9375rem;
   }
 
   .stepper {
@@ -1250,7 +1254,7 @@
 
   .btn,
   .btn.sm {
-    height: 44px;
+    min-height: 44px;
   }
 
   .qlink {
@@ -1307,11 +1311,11 @@
   }
 
   .foot .back {
-    height: 44px;
+    min-height: 44px;
     padding: 0 8px;
     border-color: transparent;
     color: var(--brand);
-    font-size: 14px;
+    font-size: 0.875rem;
   }
 
   .cardline {
@@ -1338,7 +1342,7 @@
   .gs > .btn {
     grid-column: 2;
     justify-self: start;
-    height: 40px;
+    min-height: 40px;
   }
 
   .favline {
@@ -1436,6 +1440,6 @@
 
   .dacts .btn {
     width: 100%;
-    height: 48px;
+    min-height: 48px;
   }
 }

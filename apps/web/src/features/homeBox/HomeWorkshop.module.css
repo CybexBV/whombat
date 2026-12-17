@@ -25,7 +25,7 @@
 
 .headText h3 {
   margin: 0;
-  font-size: 15px;
+  font-size: 0.9375rem;
   font-weight: 600;
   line-height: 1.4;
 }
@@ -44,7 +44,7 @@
   display: block;
   margin-top: 2px;
   color: var(--mut);
-  font-size: 13px;
+  font-size: 0.8125rem;
   line-height: 1.45;
   overflow-wrap: anywhere;
 }
@@ -93,7 +93,7 @@
 .intro {
   margin: 0;
   color: var(--ink2);
-  font-size: 14px;
+  font-size: 0.875rem;
   line-height: 1.5;
 }
 
@@ -104,7 +104,7 @@
   margin: 0;
   padding: 14px 20px;
   color: var(--ink2);
-  font-size: 14px;
+  font-size: 0.875rem;
   line-height: 1.5;
 }
 
@@ -115,7 +115,7 @@
 .quietLine {
   margin: 0;
   color: var(--ink2);
-  font-size: 13.5px;
+  font-size: 0.84375rem;
   line-height: 1.5;
 }
 
@@ -141,7 +141,7 @@
 .sub {
   margin: 0 0 8px;
   color: var(--mut);
-  font-size: 12px;
+  font-size: 0.75rem;
   font-weight: 600;
   letter-spacing: 0.04em;
   text-transform: uppercase;
@@ -149,7 +149,7 @@
 
 .mono {
   font-family: var(--font-mono);
-  font-size: 12.5px;
+  font-size: 0.78125rem;
 }
 
 .ok {
@@ -178,13 +178,13 @@
 .label {
   padding: 0;
   color: var(--ink2);
-  font-size: 13px;
+  font-size: 0.8125rem;
   font-weight: 600;
 }
 
 .input,
 .select {
-  height: 38px;
+  min-height: 38px;
   min-width: 0;
   max-width: 100%;
   box-sizing: border-box;
@@ -194,7 +194,7 @@
   background: var(--bg);
   color: var(--ink);
   font: inherit;
-  font-size: 14px;
+  font-size: 0.875rem;
 }
 
 .short {
@@ -218,7 +218,7 @@
 
 .unit {
   color: var(--mut);
-  font-size: 13.5px;
+  font-size: 0.84375rem;
 }
 
 .check {
@@ -226,7 +226,7 @@
   align-items: center;
   gap: 8px;
   min-height: 32px;
-  font-size: 14px;
+  font-size: 0.875rem;
   cursor: pointer;
 }
 
@@ -281,7 +281,7 @@
   border: 1px solid var(--line2);
   border-radius: var(--radius-button);
   background: var(--bg);
-  font-size: 14px;
+  font-size: 0.875rem;
   cursor: pointer;
 }
 
@@ -315,20 +315,20 @@
   align-items: baseline;
   gap: 4px 8px;
   padding: 0 4px;
-  font-size: 14px;
+  font-size: 0.875rem;
   font-weight: 600;
 }
 
 .legend small {
   color: var(--mut);
-  font-size: 12.5px;
+  font-size: 0.78125rem;
   font-weight: 400;
 }
 
 .hint {
   margin: 2px 0 8px;
   color: var(--mut);
-  font-size: 13px;
+  font-size: 0.8125rem;
 }
 
 .hint:empty {
@@ -350,7 +350,7 @@
 .problem {
   margin: 0;
   color: var(--warn-text);
-  font-size: 13px;
+  font-size: 0.8125rem;
 }
 
 .problems {
@@ -362,7 +362,7 @@
   border-radius: var(--radius-button);
   background: color-mix(in srgb, var(--warn) 10%, var(--sf));
   color: var(--warn-text);
-  font-size: 13.5px;
+  font-size: 0.84375rem;
   line-height: 1.45;
 }
 
@@ -402,7 +402,7 @@
 
 .slotText b {
   display: block;
-  font-size: 14px;
+  font-size: 0.875rem;
   font-weight: 600;
 }
 
@@ -410,7 +410,7 @@
   display: block;
   margin-top: 1px;
   color: var(--mut);
-  font-size: 13px;
+  font-size: 0.8125rem;
   overflow-wrap: anywhere;
 }
 
@@ -463,7 +463,7 @@
   gap: 4px 8px;
   margin-top: 6px;
   color: var(--mut);
-  font-size: 12.5px;
+  font-size: 0.78125rem;
 }
 
 .rowActs {
@@ -489,7 +489,7 @@
   align-items: flex-start;
   gap: 8px;
   margin: 0;
-  font-size: 14px;
+  font-size: 0.875rem;
 }
 
 .receiptText svg {
@@ -499,13 +499,13 @@
 
 .receiptText small {
   color: var(--mut);
-  font-size: 13px;
+  font-size: 0.8125rem;
 }
 
 .askNote {
   margin: 0 0 16px;
   color: var(--ink2);
-  font-size: 14px;
+  font-size: 0.875rem;
 }
 
 /* On an automation's page ------------------------------------------------------------------------------------- */
@@ -541,7 +541,7 @@
   margin: 0;
   padding: 10px 12px;
   border-radius: var(--radius-button);
-  font-size: 14.5px;
+  font-size: 0.90625rem;
   font-weight: 600;
   line-height: 1.45;
 }
@@ -553,8 +553,8 @@
 
 .verdict small {
   display: block;
-  color: var(--mut);
-  font-size: 12.5px;
+  color: var(--ink2);
+  font-size: 0.78125rem;
   font-weight: 400;
 }
 
@@ -591,7 +591,7 @@
 .message {
   padding: 9px 12px;
   border-top: 1px solid var(--line);
-  font-size: 14px;
+  font-size: 0.875rem;
 }
 
 .list > li:first-child {
@@ -615,7 +615,7 @@
   display: block;
   margin-top: 1px;
   color: var(--mut);
-  font-size: 13px;
+  font-size: 0.8125rem;
 }
 
 .wanted {
@@ -624,7 +624,7 @@
 
 .itemState {
   color: var(--ink2);
-  font-size: 13px;
+  font-size: 0.8125rem;
   font-weight: 600;
   white-space: nowrap;
 }
@@ -647,7 +647,7 @@
 
 .messageTitle small {
   color: var(--mut);
-  font-size: 12.5px;
+  font-size: 0.78125rem;
   font-weight: 400;
 }
 
@@ -658,7 +658,7 @@
   margin: 6px 0 0;
   padding: 0 0 0 20px;
   list-style: none;
-  font-size: 13.5px;
+  font-size: 0.84375rem;
 }
 
 .people li {
@@ -681,7 +681,7 @@
 
 .says {
   margin: 0;
-  font-size: 15px;
+  font-size: 0.9375rem;
   line-height: 1.5;
 }
 
@@ -693,11 +693,11 @@
   gap: 4px 12px;
   margin: 0;
   color: var(--ink2);
-  font-size: 13.5px;
+  font-size: 0.84375rem;
 }
 
 .timer {
-  font: 500 13px var(--font-mono);
+  font: 500 0.8125rem var(--font-mono);
   color: var(--mut);
   font-variant-numeric: tabular-nums;
 }
@@ -751,7 +751,7 @@
   display: flex;
   flex-wrap: wrap;
   gap: 2px 8px;
-  font-size: 14px;
+  font-size: 0.875rem;
   line-height: 1.45;
 }
 
@@ -792,8 +792,8 @@
 
   .input,
   .select {
-    height: 44px;
-    font-size: 16px;
+    min-height: 44px;
+    font-size: 1rem;
   }
 
   .short {
@@ -842,6 +842,6 @@
 @media (max-width: 720px) {
   .jump {
     order: 1;
-    height: 44px;
+    min-height: 44px;
   }
 }

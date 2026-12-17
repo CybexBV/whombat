@@ -376,3 +376,63 @@ describe('who hears an event source', () => {
     expect(view().words.title).toBe('Helpers');
   });
 });
+
+describe('a camera among the event sources', () => {
+  /** Hearth Court's gate bell, invented: who rings, and where on the path. */
+  const GATE_RING = {
+    source: 'he_gatebellringaaaa',
+    kind: 'camera',
+    name: 'Gate bell ring',
+    value: 'event.gate-ring',
+    state: 'ready',
+    methods: [],
+    fields: [
+      {
+        field: { type: 'choice', field: 'kind', name: 'What', options: ['doorbell', 'person'] },
+        value: 'event.gate-ring-kind',
+        exposed: true,
+      },
+      {
+        field: { type: 'choice', field: 'zone', name: 'Where', options: ['path', 'lawn'] },
+        value: 'event.gate-ring-zone',
+        exposed: false,
+      },
+    ],
+    rules: [],
+    last: null,
+    revision: 1,
+  } as const satisfies EventSourceRow;
+
+  function at(minor: number, locale = 'en') {
+    const box = fakeWorkshop();
+    box.sources().push(clone(GATE_RING) as unknown as EventSourceRow);
+    const qc = makeHomeBoxQueryClient();
+    const wrapper = ({ children }: { children: ReactNode }) =>
+      createElement(QueryClientProvider, { client: qc }, children);
+    return renderHook(() => useHomeWorkshopHelpers(box.app, { locale, role: 'owner', minor }), { wrapper });
+  }
+
+  it('shows a camera row from 2.31, its kind and event kinds in words and a zone as Home names it', async () => {
+    const { result } = at(31);
+    await waitFor(() =>
+      expect(result.current.sources.rows.some((r) => r.source === GATE_RING.source)).toBe(true),
+    );
+    const row = result.current.sources.rows.find((r) => r.source === GATE_RING.source);
+    expect(row?.kindName).toBe('Camera');
+    expect(row?.fields[0]?.about).toContain('Doorbell, Person');
+    expect(row?.fields[1]?.about).toContain('path, lawn');
+    const nl = at(31, 'nl');
+    await waitFor(() => expect(nl.result.current.sources.rows.length).toBeGreaterThan(0));
+    const nlRow = nl.result.current.sources.rows.find((r) => r.source === GATE_RING.source);
+    expect(nlRow?.fields[0]?.about).toContain('Deurbel, Persoon');
+  });
+
+  it('never shows one to an app below 2.31, or one that doesn’t know the minor, while the others stay', async () => {
+    for (const minor of [30, 0]) {
+      const { result } = at(minor);
+      await waitFor(() => expect(result.current.sources.rows.length).toBeGreaterThan(0));
+      expect(result.current.sources.rows.map((r) => r.source)).not.toContain(GATE_RING.source);
+      expect(result.current.sources.rows.map((r) => r.source)).toContain(DOORBELL_SOURCE.source);
+    }
+  });
+});

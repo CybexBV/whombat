@@ -1,0 +1,582 @@
+/*
+ * The move's ledger on the web (Home API 2.24), a part of What still needs Home Assistant, in the move's own language
+ * (HomeMigrate.module.css): cards of rows, mono counts, green for what runs on Home alone, warn-text for what goes
+ * through Home Assistant, nothing red. Tokens only. The entries (HomeEntityCoverage) and the maintenance jobs
+ * (HomeMaintenanceReview) share its summary, stages, filters, folded rows and card feet below.
+ */
+
+/* What the parts share ------------------------------------------------------------------------------------------- */
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+/* A line that says what went wrong, in warn-text: never red. */
+.problem {
+  margin: 0;
+  color: var(--warn-text);
+  font-size: 0.84375rem;
+}
+
+.select {
+  min-height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-button-small);
+  background: var(--sf);
+  color: var(--ink);
+  font: 500 0.84375rem var(--font-sans);
+}
+
+.select:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 1px;
+}
+
+.acts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.cardFoot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 20px 14px;
+  border-top: 1px solid var(--line);
+  color: var(--mut);
+  font-size: 0.84375rem;
+}
+
+.cardFoot > :last-child {
+  margin-left: auto;
+}
+
+.summary {
+  display: grid;
+  gap: 12px;
+  padding: 18px 20px;
+}
+
+.big {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+}
+
+.big b {
+  font-size: 1.375rem;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+.big span {
+  color: var(--mut);
+  font-size: 0.875rem;
+}
+
+.state {
+  display: grid;
+  gap: 2px;
+  padding: 12px 14px;
+  border: 0;
+  border-left: 1px solid var(--line);
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.state:first-child {
+  border-left: 0;
+}
+
+.state:hover,
+.state[aria-pressed="true"] {
+  background: var(--sel);
+}
+
+.state:focus-visible,
+.filter:focus-visible,
+.rowHead:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: -2px;
+}
+
+.state b {
+  font: 500 1.25rem var(--font-mono);
+}
+
+.state span {
+  color: var(--mut);
+  font-size: 0.78125rem;
+}
+
+.keeps {
+  color: var(--ok-text);
+}
+
+.partly {
+  color: var(--warn-text);
+}
+
+.filter {
+  min-height: 30px;
+  padding: 0 12px;
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-pill);
+  background: none;
+  color: var(--ink2);
+  font: 500 0.8125rem var(--font-sans);
+  cursor: pointer;
+}
+
+.filter[aria-pressed="true"] {
+  border-color: var(--ink);
+  background: var(--ink);
+  color: var(--bg);
+}
+
+/* A row folded behind Details: its head is the whole row's button. */
+.row {
+  border-top: 1px solid var(--line);
+}
+
+.rowHead {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 56px;
+  padding: 10px 20px;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.rowHead:hover {
+  background: var(--sel);
+}
+
+.rowHead b {
+  display: block;
+  font-size: 0.90625rem;
+  font-weight: 600;
+}
+
+.rowHead small {
+  display: block;
+  margin-top: 1px;
+  color: var(--mut);
+  font-size: 0.8125rem;
+  line-height: 1.45;
+}
+
+.rowHead > svg:last-child {
+  flex: none;
+  color: var(--mut);
+}
+
+.detail {
+  display: grid;
+  gap: 10px;
+  padding: 2px 20px 16px 60px;
+}
+
+.dl {
+  display: grid;
+  grid-template-columns: 140px minmax(0, 1fr);
+  gap: 6px 16px;
+  margin: 0;
+  font-size: 0.84375rem;
+  line-height: 1.5;
+}
+
+.dl dt {
+  color: var(--mut);
+}
+
+.dl dd {
+  margin: 0;
+  color: var(--ink2);
+}
+
+.dl ul {
+  margin: 0;
+  padding-left: 18px;
+}
+
+.more {
+  display: flex;
+  justify-content: center;
+  padding: 12px 20px 14px;
+  border-top: 1px solid var(--line);
+}
+
+/* The ledger ----------------------------------------------------------------------------------------------------- */
+
+.access {
+  display: grid;
+  flex: 1;
+  gap: 2px;
+  min-width: 0;
+}
+
+.again {
+  flex: none;
+  margin: -4px -4px -4px 0;
+}
+
+/* Larger text can't push a part out of the card: the tabs wrap instead. */
+.tabs {
+  flex-wrap: wrap;
+  padding: 0 20px;
+  border-bottom: 1px solid var(--line);
+}
+
+.target {
+  margin-left: auto;
+}
+
+/* The score's bar: green as far as it got. The ledger's also marks where the target is (`.needed`). */
+.meter {
+  position: relative;
+  height: 8px;
+  border-radius: var(--radius-pill);
+  background: var(--sf2);
+}
+
+.meter i {
+  display: block;
+  height: 100%;
+  overflow: hidden;
+  border-radius: var(--radius-pill);
+  background: var(--ok);
+}
+
+/* Where the target is: a thin ink mark across the bar. */
+.needed {
+  position: absolute;
+  top: -3px;
+  bottom: -3px;
+  width: 2px;
+  margin-left: -1px;
+  border-radius: 1px;
+  background: var(--ink);
+}
+
+.small {
+  margin: 0;
+  color: var(--mut);
+  font-size: 0.8125rem;
+  line-height: 1.5;
+}
+
+.earlierTitle {
+  font-weight: 600;
+}
+
+.stages {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  min-width: 0;
+  margin: 0 20px 18px;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-button-large);
+}
+
+.counts {
+  display: grid;
+  gap: 4px;
+  padding: 0 20px 16px;
+  color: var(--ink2);
+  font-size: 0.84375rem;
+  line-height: 1.5;
+}
+
+.counts p {
+  margin: 0;
+}
+
+.counts p + p {
+  color: var(--mut);
+}
+
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  margin: 0;
+  padding: 14px 20px 12px;
+  border: 0;
+}
+
+.pick {
+  display: inline-flex;
+}
+
+.pick select {
+  max-width: 220px;
+}
+
+.inset {
+  margin: 0 20px 12px;
+}
+
+.list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.mut {
+  color: var(--mut);
+}
+
+.grow {
+  flex: 1;
+}
+
+.lead {
+  margin: 0;
+  padding: 14px 20px 12px;
+  color: var(--ink2);
+  font-size: 0.875rem;
+  line-height: 1.55;
+}
+
+.next {
+  display: grid;
+  gap: 6px;
+}
+
+.nextLabel {
+  color: var(--mut);
+  font-size: 0.84375rem;
+}
+
+.nextText {
+  color: var(--ink2);
+  font-size: 0.84375rem;
+  line-height: 1.5;
+}
+
+.task {
+  flex-wrap: wrap;
+}
+
+.task small + small {
+  margin-top: 2px;
+}
+
+/* A tick with its word, at least 32px tall to hit easily. */
+.check {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  color: var(--ink2);
+  font-size: 0.84375rem;
+  cursor: pointer;
+}
+
+.check input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--btn);
+}
+
+.check input:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
+.check input:disabled + span {
+  color: var(--mut);
+}
+
+.tag {
+  flex: none;
+  padding: 3px 9px;
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-pill);
+  color: var(--ink2);
+  font-size: 0.78125rem;
+  font-weight: 500;
+}
+
+.add {
+  display: grid;
+  gap: 12px;
+  padding: 16px 20px 18px;
+  border-top: 1px solid var(--line);
+}
+
+.add h4 {
+  margin: 0;
+  font-size: 0.9375rem;
+  font-weight: 700;
+}
+
+.add > .small {
+  margin-top: -6px;
+}
+
+.originals {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.originalList {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 16px;
+  max-height: 240px;
+  overflow-y: auto;
+}
+
+.originals > button {
+  justify-self: start;
+}
+
+@media (max-width: 719px) {
+  .detail {
+    padding-left: 20px;
+  }
+
+  .dl {
+    grid-template-columns: 1fr;
+    gap: 2px;
+  }
+
+  .dl dd + dt {
+    margin-top: 8px;
+  }
+
+  .stages {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .stages > button:nth-child(odd) {
+    border-left: 0;
+  }
+
+  .stages > button:nth-child(n + 3) {
+    border-top: 1px solid var(--line);
+  }
+
+  .stages > button:last-child {
+    grid-column: 1 / -1;
+  }
+
+  /*
+   * On a phone the four parts sit two by two in a soft track, as the Home references' phone tabs do: every part stays in
+   * view in either language, nothing scrolls sideways, and each part is a 44px target. The tab list's role outranks the
+   * shared tabs' own layout whatever order the styles load in.
+   */
+  .tabs[role="tablist"] {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 4px;
+    margin: 12px 16px 2px;
+    padding: 3px;
+    border-bottom: 0;
+    border-radius: var(--radius-button-large);
+    background: var(--sf2);
+  }
+
+  .tabs > .tab {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    min-width: 0;
+    min-height: 44px;
+    margin: 0;
+    padding: 4px 10px;
+    border: 0;
+    border-radius: var(--radius-button-small);
+    color: var(--ink2);
+    font-size: 0.875rem;
+    line-height: 1.25;
+    text-align: center;
+    white-space: normal;
+  }
+
+  .tabs > .tab[aria-selected="true"] {
+    background: var(--sf);
+    color: var(--ink);
+    font-weight: 600;
+    box-shadow: var(--shadow-segment-lift);
+  }
+
+  /* The count: the gap spaces it. */
+  .tabs > .tab > span {
+    margin-left: 0;
+  }
+
+  .originalList {
+    grid-template-columns: 1fr;
+  }
+
+  .pick select {
+    max-width: 100%;
+  }
+
+  .target {
+    margin-left: 0;
+  }
+
+  /* Where the list was read: the words take the width, Read again goes under them. */
+  .accessNote {
+    flex-wrap: wrap;
+  }
+
+  .accessNote > .access {
+    flex-basis: calc(100% - 23px);
+  }
+
+  .accessNote > .again {
+    margin: 2px 0 -2px 23px;
+  }
+
+  /* A task or change to choose: its name and lines take the width, its state and tick go on the line below. */
+  .choice {
+    row-gap: 4px;
+  }
+
+  .choice > span:first-child {
+    flex-basis: 100%;
+  }
+
+  .choice > label:last-child {
+    margin-left: auto;
+  }
+
+  .check {
+    min-height: 44px;
+  }
+}

@@ -1,0 +1,551 @@
+/**
+ * The alarm on Home on the web (Home API 2.34, `docs/contracts/home-alarm.md`), for everyone on the Home box: that it is
+ * a rehearsal and nothing is connected, what needs doing with the next step where the person can take it, each
+ * partition with what keeps it from arming and its incidents, the locks and gates, and the person's own rights. The
+ * buttons are exactly the ones the person's own rights, role and route allow on an answer Home gave in the last 30
+ * seconds, and each request is checked once more just before it goes; nothing is sent again by itself. Everything it
+ * words and decides comes from `@whombat/client/home-box-app` (`alarm.ts`).
+ */
+import type { HomeViewOptions } from '@whombat/client/home-box';
+import {
+  type AlarmMode,
+  type AlarmStatus,
+  fillWords,
+  type HomeAlarmArmDraft,
+  type HomeAlarmPartitionView,
+  type HomeAlarmRequest,
+  type HomeApiVersion,
+  type HomeAppApi,
+  type HomeRole,
+  type HomeRoute,
+  homeAlarmArmChoice,
+  homeAlarmClock,
+  homeAlarmDoneText,
+  homeAlarmRefusalText,
+  homeAlarmView,
+  homeAlarmWords,
+  homeAppErrorText,
+} from '@whombat/client/home-box-app';
+import {
+  type HomeAlarmRequestState,
+  useHomeAlarm,
+  useHomeAlarmRequest,
+} from '@whombat/client/home-box-app/react';
+import {
+  CircleAlert,
+  Clock3,
+  Fence,
+  LockKeyhole,
+  type LucideIcon,
+  RefreshCw,
+  Shield,
+  ShieldAlert,
+  ShieldCheck,
+  Unplug,
+  WifiOff,
+} from 'lucide-react';
+import { type RefObject, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useHomeBase, useHomeBoxHere } from '../homeBoxApp/context';
+import a from './HomeAlarm.module.css';
+import { Announcer, Button, Card, More, Notice, Row, Sheet, Tag, useAnnouncer } from './householdParts';
+
+/** Who asks, how and in which session: what the alarm needs of the open Home box. */
+export interface HomeAlarmPlace {
+  app: HomeAppApi | null;
+  box: string;
+  version: Pick<HomeApiVersion, 'major' | 'minor'> | null;
+  /** The open session's own role, else the role last known. */
+  role: HomeRole | null;
+  route: HomeRoute | null;
+  connected: boolean;
+  /** The open session's person; null while none is open. */
+  person: string | null;
+  /** The open session's person, role and route; null while none is open. */
+  session: string | null;
+}
+
+/** The open Home box as the alarm reads it; null on a Whombat's own Home. */
+export function useHomeAlarmPlace(): HomeAlarmPlace | null {
+  const here = useHomeBoxHere();
+  const state = here?.state;
+  const open = state?.phase === 'open' ? state : null;
+  const role = open?.you.role ?? here?.role ?? null;
+  const person = open?.you.person ?? null;
+  const session = open ? `${open.you.person}|${open.you.role}|${open.route}` : null;
+  return useMemo(
+    () =>
+      here
+        ? {
+            app: here.app,
+            box: here.box,
+            version: open?.api ?? here.version,
+            role,
+            route: open?.route ?? null,
+            connected: open !== null,
+            person,
+            session,
+          }
+        : null,
+    [here, open, role, person, session],
+  );
+}
+
+/** The alarm on the open Home box's Home page, from 2.34. */
+export function HomeAlarmHere({ o }: { o: HomeViewOptions }) {
+  const place = useHomeAlarmPlace();
+  const base = useHomeBase();
+  return place ? <HomeAlarm place={place} o={o} setupHref={`${base}/settings`} /> : null;
+}
+
+const PHASE_ICON: Record<HomeAlarmPartitionView['phase'], LucideIcon> = {
+  disarmed: Shield,
+  exit: Clock3,
+  armed: ShieldCheck,
+  entry: Clock3,
+  triggered: ShieldAlert,
+  fault: ShieldAlert,
+};
+
+/** What an outcome says, once, and whether it is an alert. */
+function outcomeText(
+  s: HomeAlarmRequestState,
+  status: AlarmStatus | null,
+  o: HomeViewOptions,
+): { alert: boolean; text: string; items: readonly string[] } | null {
+  const w = homeAlarmWords(o.locale);
+  switch (s.status) {
+    case 'done':
+    case 'withheld':
+      return { alert: false, text: homeAlarmDoneText(s.request, status, o), items: [] };
+    case 'refused': {
+      const r = homeAlarmRefusalText(s.why, s.items, status, o);
+      return { alert: true, text: r.text, items: r.items };
+    }
+    case 'not_offered':
+      return { alert: true, text: w.refused.stale, items: [] };
+    case 'lost':
+      return { alert: true, text: w.lost, items: [] };
+    case 'failed':
+      return { alert: true, text: homeAppErrorText(s.error, o), items: [] };
+    default:
+      return null;
+  }
+}
+
+export function HomeAlarm({
+  place,
+  o,
+  setupHref,
+}: {
+  place: HomeAlarmPlace;
+  o: HomeViewOptions;
+  /** Where the owner's alarm setup is; without it, no link to it. */
+  setupHref?: string;
+}) {
+  const w = useMemo(() => homeAlarmWords(o.locale), [o.locale]);
+  const alarm = useHomeAlarm(place.app, place);
+  const req = useHomeAlarmRequest(place.app, { box: place.box, session: place.session });
+  const { said, say } = useAnnouncer();
+  const [arming, setArming] = useState<string | null>(null);
+  const opener = useRef<HTMLElement | null>(null);
+  const { access, status, now } = alarm;
+  const held = status?.status === 'alarm' ? status : null;
+  const view = useMemo(() => (held ? homeAlarmView(held, access, now, o) : null), [held, access, now, o]);
+  // Another Home box or session: a sheet of the one before closes with it.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: only the box and session matter here
+  useEffect(() => setArming(null), [place.box, place.session]);
+  const outcome = outcomeText(req.state, held, o);
+  // A request that went through is said once to a screen reader too; a refusal is an alert of its own.
+  const st = req.state;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: said once per outcome
+  useEffect(() => {
+    if (outcome && !outcome.alert) say(outcome.text);
+  }, [st]);
+  if (access.view === 'older') return null;
+  if (!status) {
+    if (!alarm.error) return null;
+    return (
+      <Card title={w.title} data="alarm">
+        <Notice
+          icon={WifiOff}
+          role="alert"
+          data="alarm-failed"
+          action={<Button onClick={alarm.readAgain}>{w.readAgain}</Button>}
+        >
+          {homeAppErrorText(alarm.error, o)}
+        </Notice>
+      </Card>
+    );
+  }
+  if (!held || !view) {
+    // No alarm: only the owner hears of it, with the way to set one up where they can.
+    if (access.view !== 'shown' || !access.owner) return null;
+    return (
+      <Card title={w.title} data="alarm" extra={<Tag tone="lilac">{w.rehearsal.tag}</Tag>}>
+        <Notice
+          icon={Unplug}
+          data="alarm-none"
+          action={access.setup && setupHref ? <More href={setupHref}>{w.openSetup}</More> : undefined}
+        >
+          {w.noneOwner}
+        </Notice>
+      </Card>
+    );
+  }
+
+  const send = (request: HomeAlarmRequest) => void req.send(request, { status: held, access });
+  const openArm = (partition: string) => {
+    opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    req.dismiss();
+    setArming(partition);
+  };
+  const partition = arming ? (view.partitions.find((p) => p.id === arming) ?? null) : null;
+  return (
+    <>
+      <Card title={w.title} data="alarm" extra={<Tag tone="lilac">{w.rehearsal.tag}</Tag>}>
+        <Notice icon={Unplug} data="alarm-rehearsal">
+          {view.rehearsal}
+        </Notice>
+        {!access.connected ? (
+          <Notice icon={WifiOff} role="status" data="alarm-offline">
+            {w.offline}
+          </Notice>
+        ) : !view.fresh ? (
+          <Notice
+            icon={RefreshCw}
+            data="alarm-old"
+            action={<Button onClick={alarm.readAgain}>{w.readAgain}</Button>}
+          >
+            {fillWords(w.old, { time: homeAlarmClock(held.checked, o) })}
+          </Notice>
+        ) : null}
+        {view.fenced ? (
+          <Notice icon={CircleAlert} role="alert" data="alarm-fenced">
+            {w.fenced}
+          </Notice>
+        ) : null}
+        {view.fault ? (
+          <Notice icon={ShieldAlert} role="alert" data="alarm-fault">
+            {view.fault}
+          </Notice>
+        ) : null}
+        {outcome && !arming ? (
+          <div role={outcome.alert ? 'alert' : undefined} data-alarm-outcome={req.state.status}>
+            <Notice icon={outcome.alert ? CircleAlert : Unplug}>
+              {outcome.text}
+              {outcome.items.length ? (
+                <ul className={a.list}>
+                  {outcome.items.map((t) => (
+                    <li key={t}>{t}</li>
+                  ))}
+                </ul>
+              ) : null}
+            </Notice>
+          </div>
+        ) : null}
+        {view.needs.map((n) => (
+          <Notice
+            key={n.key}
+            icon={CircleAlert}
+            data={`alarm-need:${n.key}`}
+            action={
+              !n.action ? undefined : n.action.kind === 'setup' ? (
+                setupHref ? (
+                  <More href={setupHref}>{n.action.label}</More>
+                ) : undefined
+              ) : (
+                <Button
+                  label={n.action.spoken}
+                  disabled={req.sending}
+                  onClick={() => {
+                    const kind = n.action?.kind;
+                    if (n.partition && (kind === 'acknowledge' || kind === 'reset' || kind === 'disarm'))
+                      send({ kind, partition: n.partition });
+                  }}
+                >
+                  {n.action.label}
+                </Button>
+              )
+            }
+          >
+            {n.text}
+          </Notice>
+        ))}
+        {view.partitions.map((p) => (
+          <div key={p.id} className={a.part} data-alarm-partition={p.id}>
+            <Row
+              icon={PHASE_ICON[p.phase]}
+              tone={p.tone}
+              title={p.name}
+              detail={p.detail}
+              data={`alarm-partition:${p.id}`}
+            />
+            <div className={a.under}>
+              {p.notes.map((t) => (
+                <p key={t} className={a.note}>
+                  {t}
+                </p>
+              ))}
+              {p.phase === 'disarmed' ? (
+                p.blockers.length ? (
+                  <>
+                    <h3 className={a.label}>{w.partition.blocking}</h3>
+                    <ul className={a.list}>
+                      {p.blockers.map((b) => (
+                        <li key={b.key} className={a.item} data-alarm-blocker={b.key}>
+                          <span>{b.text}</span>
+                          {b.secure ? (
+                            <Button
+                              icon={LockKeyhole}
+                              label={b.secure.spoken}
+                              disabled={req.sending}
+                              onClick={() => send({ kind: 'secure', access: b.id })}
+                            >
+                              {b.secure.label}
+                            </Button>
+                          ) : null}
+                        </li>
+                      ))}
+                    </ul>
+                  </>
+                ) : (
+                  <p className={a.note}>{w.partition.ready}</p>
+                )
+              ) : null}
+              {p.latches.length ? (
+                <>
+                  <h3 className={a.label}>{w.partition.incidents}</h3>
+                  <ul className={a.list}>
+                    {p.latches.map((l) => (
+                      <li key={l.id} data-alarm-latch={l.id}>
+                        <span className={a.note}>{l.text}</span>
+                        <span className={`${a.note} ${a.muted}`}> · {l.state}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              ) : null}
+              {p.actions.length ? (
+                <div className={a.actions}>
+                  {p.actions.map((act) => (
+                    <Button
+                      key={act.kind}
+                      primary={act.kind === 'arm' || act.kind === 'disarm'}
+                      label={act.spoken}
+                      disabled={req.sending}
+                      onClick={() =>
+                        act.kind === 'arm'
+                          ? openArm(p.id)
+                          : act.kind === 'disarm' || act.kind === 'acknowledge' || act.kind === 'reset'
+                            ? send({ kind: act.kind, partition: p.id })
+                            : undefined
+                      }
+                    >
+                      {act.label}
+                    </Button>
+                  ))}
+                </div>
+              ) : null}
+            </div>
+          </div>
+        ))}
+        {view.access.length ? (
+          <>
+            <h3 className={a.sub}>{w.access.title}</h3>
+            {view.access.map((d) => (
+              <Row
+                key={d.id}
+                icon={d.kind === 'gate' ? Fence : LockKeyhole}
+                tone={d.tone}
+                title={d.name}
+                detail={d.detail}
+                data={`alarm-access:${d.id}`}
+                end={
+                  d.actions.length ? (
+                    <span className={a.actions}>
+                      {d.actions.map((act) => (
+                        <Button
+                          key={act.kind}
+                          label={act.spoken}
+                          disabled={req.sending}
+                          onClick={() =>
+                            act.kind === 'release' || act.kind === 'secure'
+                              ? send({ kind: act.kind, access: d.id })
+                              : undefined
+                          }
+                        >
+                          {act.label}
+                        </Button>
+                      ))}
+                    </span>
+                  ) : undefined
+                }
+              />
+            ))}
+          </>
+        ) : null}
+        {view.gaps ? (
+          <div data-alarm-gaps="">
+            <h3 className={a.label}>{view.gaps.title}</h3>
+            <ul className={a.list}>
+              {view.gaps.items.map((t) => (
+                <li key={t} className={a.note}>
+                  {t}
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
+        <ul className={`${a.list} ${a.checked}`} data-alarm-rights="">
+          {view.rights.map((t) => (
+            <li key={t}>{t}</li>
+          ))}
+        </ul>
+        <p className={a.checked}>
+          {view.checked}
+          {req.sending ? ` · ${w.act.sending}` : ''}
+        </p>
+      </Card>
+      <ArmSheet
+        status={held}
+        partition={partition}
+        sending={req.sending}
+        returnTo={opener}
+        onSend={async (request) => {
+          const next = await req.send(request, { status: held, access });
+          if (next.status !== 'idle') setArming(null);
+        }}
+        onClose={() => setArming(null)}
+        o={o}
+      />
+      <Announcer said={said} />
+    </>
+  );
+}
+
+function ArmSheet({
+  status,
+  partition,
+  sending,
+  returnTo,
+  onSend,
+  onClose,
+  o,
+}: {
+  status: AlarmStatus;
+  partition: HomeAlarmPartitionView | null;
+  sending: boolean;
+  returnTo: RefObject<HTMLElement | null>;
+  onSend: (request: HomeAlarmRequest) => void;
+  onClose: () => void;
+  o: HomeViewOptions;
+}) {
+  const w = useMemo(() => homeAlarmWords(o.locale), [o.locale]);
+  const [draft, setDraft] = useState<HomeAlarmArmDraft>({ mode: null, bypass: [] });
+  const [tried, setTried] = useState(false);
+  const legend = useId();
+  const bypassLegend = useId();
+  const id = partition?.id ?? null;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new partition starts with nothing chosen
+  useEffect(() => {
+    setDraft({ mode: null, bypass: [] });
+    setTried(false);
+  }, [id]);
+  const row = status.partitions.find((p) => p.id === id);
+  const controls = partition?.controls ?? { arm: [], bypass: [] };
+  const choice = partition ? homeAlarmArmChoice(status, partition.id, draft, controls) : null;
+  const texts = new Map((partition?.blockers ?? []).map((b) => [b.key, b.text]));
+  const zones = new Map(status.zones.map((z) => [z.id, z.name]));
+  const missing = tried && choice && !choice.ok ? choice.missing : [];
+  const max = row?.maxBypass ?? 0;
+  return (
+    <Sheet
+      open={partition !== null}
+      onClose={onClose}
+      title={partition ? fillWords(w.arm.title, { name: partition.name }) : ''}
+      returnTo={returnTo}
+      data="alarm-arm"
+      actions={
+        <>
+          <Button onClick={onClose}>{w.arm.cancel}</Button>
+          <Button
+            primary
+            disabled={sending}
+            onClick={() => {
+              setTried(true);
+              if (choice?.ok) onSend(choice.request);
+            }}
+          >
+            {sending ? w.act.sending : w.arm.send}
+          </Button>
+        </>
+      }
+    >
+      <p className={a.note}>{w.arm.rehearsal}</p>
+      <fieldset className={a.fields} aria-labelledby={legend}>
+        <legend id={legend} className={a.legend}>
+          {w.arm.mode}
+        </legend>
+        {controls.arm.map((m: AlarmMode) => (
+          <label key={m} className={a.option}>
+            <input
+              type="radio"
+              name={`${legend}-mode`}
+              checked={draft.mode === m}
+              onChange={() => setDraft((d) => ({ ...d, mode: m }))}
+            />
+            {w.modes[m]}
+          </label>
+        ))}
+      </fieldset>
+      {missing.includes('mode') ? (
+        <p className={a.problem} role="alert">
+          {w.arm.chooseMode}
+        </p>
+      ) : null}
+      {controls.bypass.length && max > 0 ? (
+        <fieldset className={a.fields} aria-labelledby={bypassLegend}>
+          <legend id={bypassLegend} className={a.legend}>
+            {w.arm.bypass}
+          </legend>
+          <p className={a.note}>{fillWords(w.arm.bypassLine, { max: String(max) })}</p>
+          {controls.bypass.map((z) => (
+            <label key={z} className={a.option}>
+              <input
+                type="checkbox"
+                checked={draft.bypass.includes(z)}
+                onChange={(e) => {
+                  const on = e.currentTarget.checked;
+                  setDraft((d) => ({
+                    ...d,
+                    bypass: on ? [...d.bypass, z] : d.bypass.filter((x) => x !== z),
+                  }));
+                }}
+              />
+              {zones.get(z) ?? z}
+            </label>
+          ))}
+        </fieldset>
+      ) : null}
+      {missing.includes('too_many') || (choice && draft.bypass.length > max) ? (
+        <p className={a.problem} role="alert">
+          {fillWords(w.arm.tooMany, { max: String(max) })}
+        </p>
+      ) : null}
+      {draft.mode && choice ? (
+        <>
+          <h3 className={a.label}>{w.arm.inTheWay}</h3>
+          {choice.blockers.length ? (
+            <ul className={a.list} data-alarm-arm-blockers="">
+              {choice.blockers.map((b) => (
+                <li key={`${b.kind}:${b.id}`}>{texts.get(`${b.kind}:${b.id}`) ?? b.id}</li>
+              ))}
+            </ul>
+          ) : (
+            <p className={a.note}>{w.arm.clear}</p>
+          )}
+        </>
+      ) : null}
+    </Sheet>
+  );
+}

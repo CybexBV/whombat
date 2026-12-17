@@ -7,6 +7,7 @@
  * page and body), so 320, 390 and 1440 wide draw as the pages do. Linden Lane's people are the design handoff's.
  *
  *   /visual/everyday.html?area=setup&theme=dark&lang=nl     one area: setup, member, history, repair, offline, matter
+ *   /visual/everyday.html?area=journey                      a new household's own home, step by step (`FreshJourney`)
  *
  * The clock of every view is Saturday 12 December 2026, 19:42 in Amsterdam (`NOW`), as in the Home box handoff.
  */
@@ -20,18 +21,21 @@ import {
 } from '@whombat/client/home-box';
 import {
   type EverydayHistory,
+  type EverydayRoutine,
+  type EverydayRoutines,
   type EverydaySetupInput,
   everydayAccess,
   everydayNowView,
   everydayOfflineView,
   everydayRepairView,
+  everydaySetupShown,
   everydaySetupView,
   type HomeOverview,
   type HomeRole,
   homeEverydayWords,
   type MatterCommissionProblem,
 } from '@whombat/client/home-box-app';
-import { Fragment, type ReactNode, StrictMode, useState } from 'react';
+import { Fragment, type MouseEvent, type ReactNode, StrictMode, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import '../src/app/global.css';
 import { Providers } from '../src/app/providers';
@@ -86,6 +90,9 @@ function lamp(over: Partial<DeviceRow> = {}, lastSet: LastSet = null): DeviceRow
 }
 
 const placed = (lastSet: LastSet = null) => lamp({ room: 'room-0', roomName: ROOMS[0] as string }, lastSet);
+/** The same lamp, but only watched: this person can't switch it from here. */
+const watchedOnly = (row: DeviceRow): DeviceRow =>
+  row.main ? { ...row, main: { ...row.main, writable: false } } : row;
 
 function set(state: NonNullable<LastSet>['state'], minutes: number, name = 'Mara Okafor'): LastSet {
   return {
@@ -134,6 +141,15 @@ function overview(input: { lights: number; noRoomLights: number; rooms: number }
 
 const phoneWay = { ways: [{ kind: 'phone' }, { kind: 'browser' }] } as never;
 const browserOnly = { ways: [{ kind: 'browser' }] } as never;
+const NO_ROUTINES: EverydayRoutines = { rows: [], total: 0 };
+const routines = (...rows: EverydayRoutine[]): EverydayRoutines => ({ rows, total: rows.length });
+/** A routine that may set the towel rail only: about something else than the lamp. */
+const RAIL_ROUTINE: EverydayRoutine = {
+  rule: 'hr_rail',
+  name: 'Towel rail mornings',
+  on: true,
+  sets: ['towel-rail.on'],
+};
 
 /** One state of a card: what it shows, for whom. */
 interface Story {
@@ -187,7 +203,7 @@ function setupStories(o: HomeViewOptions): Story[] {
             you: browserOnly,
             overview: overview({ lights: 0, noRoomLights: 0, rooms: 0 }),
             devices: [],
-            rules: 0,
+            rules: NO_ROUTINES,
             paused: false,
           }}
         />
@@ -205,7 +221,7 @@ function setupStories(o: HomeViewOptions): Story[] {
             you: phoneWay,
             overview: overview({ lights: 1, noRoomLights: 1, rooms: 4 }),
             devices: [lamp()],
-            rules: 0,
+            rules: NO_ROUTINES,
             paused: false,
           }}
         />
@@ -223,7 +239,7 @@ function setupStories(o: HomeViewOptions): Story[] {
             you: phoneWay,
             overview: overview({ lights: 1, noRoomLights: 0, rooms: 4 }),
             devices: [placed(set('waiting', 0))],
-            rules: 0,
+            rules: NO_ROUTINES,
             paused: false,
           }}
         />
@@ -241,7 +257,7 @@ function setupStories(o: HomeViewOptions): Story[] {
             you: phoneWay,
             overview: overview({ lights: 1, noRoomLights: 0, rooms: 4 }),
             devices: [placed(set('not_confirmed', 2, 'Ines Rahman'))],
-            rules: 0,
+            rules: NO_ROUTINES,
             paused: false,
           }}
         />
@@ -259,8 +275,49 @@ function setupStories(o: HomeViewOptions): Story[] {
             you: phoneWay,
             overview: overview({ lights: 1, noRoomLights: 0, rooms: 4 }),
             devices: [placed()],
-            rules: 0,
+            rules: NO_ROUTINES,
             paused: true,
+          }}
+        />
+      ),
+    },
+    {
+      id: 'owner-routine-off',
+      caption: 'Owner · the lamp’s routine is saved but off; another routine is about the towel rail',
+      node: (
+        <SetupStory
+          o={o}
+          input={{
+            access: access('owner'),
+            owner: true,
+            you: phoneWay,
+            overview: overview({ lights: 1, noRoomLights: 0, rooms: 4 }),
+            devices: [placed(set('confirmed', 5))],
+            rules: routines(RAIL_ROUTINE, {
+              rule: 'hr_dusk',
+              name: 'Dusk',
+              on: false,
+              sets: ['reading-lamp.on'],
+            }),
+            paused: false,
+          }}
+        />
+      ),
+    },
+    {
+      id: 'admin-cannot',
+      caption: 'Admin · a lamp the Home box only watches',
+      node: (
+        <SetupStory
+          o={o}
+          input={{
+            access: access('admin'),
+            owner: false,
+            you: phoneWay,
+            overview: overview({ lights: 1, noRoomLights: 0, rooms: 4 }),
+            devices: [watchedOnly(placed())],
+            rules: NO_ROUTINES,
+            paused: false,
           }}
         />
       ),
@@ -282,7 +339,7 @@ function memberStories(o: HomeViewOptions): Story[] {
             you: browserOnly,
             overview: overview({ lights: 0, noRoomLights: 0, rooms: 0 }),
             devices: [],
-            rules: 0,
+            rules: NO_ROUTINES,
             paused: false,
           }}
         />
@@ -300,7 +357,7 @@ function memberStories(o: HomeViewOptions): Story[] {
             you: phoneWay,
             overview: overview({ lights: 1, noRoomLights: 0, rooms: 4 }),
             devices: [placed()],
-            rules: 0,
+            rules: NO_ROUTINES,
             paused: false,
           }}
         />
@@ -508,8 +565,275 @@ function matterStories(o: HomeViewOptions): Story[] {
   ];
 }
 
+/* A new household's own home, step by step ----------------------------------------------------------------------- */
+
+/** How long the made-up Home box takes to save a room and for the lamp to confirm a switch. */
+const SAVE_MS = 250;
+const CONFIRM_MS = 400;
+
+/** Rooms of the new home: none of Linden Lane's. */
+const FRESH_ROOMS = [
+  { id: 'study', name: 'Study' },
+  { id: 'pantry', name: 'Pantry' },
+];
+
+function freshDevice(
+  id: string,
+  name: string,
+  over: Partial<DeviceRow> & { writable?: boolean; lastSet?: LastSet; on?: boolean },
+): DeviceRow {
+  const { writable = true, lastSet = null, on = false, ...row } = over;
+  return {
+    id,
+    name,
+    room: null,
+    roomName: null,
+    kind: 'light',
+    maker: 'hue',
+    where: 'LCA006',
+    main: {
+      id: `${id}.on`,
+      name: 'On',
+      reading: { kind: 'on', on },
+      since: ago(3),
+      compare: 'not_compared',
+      writable,
+      range: { kind: 'on' },
+      lastSet,
+    },
+    more: [],
+    compare: 'not_compared',
+    ...row,
+  } as DeviceRow;
+}
+
+/**
+ * What the Home box finds once the person looks: a lantern it only watches (already in the pantry), the lamp they can
+ * switch (in no room yet) and a towel rail that is placed and confirmed its own switch. None of that may tick a step
+ * about the lamp.
+ */
+function freshFinds(): DeviceRow[] {
+  const pantry = { room: 'pantry', roomName: 'Pantry' };
+  return [
+    freshDevice('garden-lantern', 'Garden lantern', {
+      ...pantry,
+      maker: 'shelly',
+      where: 'Plus 1',
+      writable: false,
+    }),
+    freshDevice('window-lamp', 'Window lamp', {}),
+    freshDevice('towel-rail', 'Towel rail', {
+      ...pantry,
+      kind: 'power',
+      maker: 'shelly',
+      where: 'Plug S',
+      on: true,
+      lastSet: set('confirmed', 9, 'Ines Rahman'),
+    }),
+  ];
+}
+
+function freshOverview(devices: readonly DeviceRow[]): HomeOverview {
+  const lights = devices.filter((d) => d.kind === 'light');
+  const loose = lights.filter((d) => d.room === null).length;
+  return {
+    mode: 'switching',
+    devices: devices.length,
+    values: devices.length,
+    tiles: {
+      lights: { on: 0, of: lights.length, rooms: 0 },
+      open: { count: 0, first: null },
+      using: null,
+      battery: null,
+      outside: null,
+    },
+    floors: [
+      {
+        id: 'ground',
+        name: 'Ground floor',
+        rooms: FRESH_ROOMS.map((r) => ({
+          ...r,
+          floor: 'ground',
+          outside: false,
+          temperature: null,
+          facts: [],
+          devices: devices.filter((d) => d.room === r.id).length,
+        })),
+      },
+    ],
+    noRoom: {
+      devices: devices.filter((d) => d.room === null).length,
+      kinds: loose ? [{ maker: 'hue', kind: 'light', count: loose }] : [],
+    },
+    compare: null,
+  } as unknown as HomeOverview;
+}
+
+/**
+ * A new household's first ten minutes on its own Home box, with invented equipment: the card is the page's own
+ * (`EverydaySetupSteps` from `everydaySetupView`, shown while `everydaySetupShown`), and this made-up Home box answers
+ * what the card asks (a room saved, a switch the lamp confirms a moment later). The buttons above the card stand in
+ * for what happens elsewhere: a phone added in People, devices found, a routine saved or switched on in Automations.
+ */
+function FreshJourney({ o }: { o: HomeViewOptions }) {
+  const [ways, setWays] = useState<{ kind: string }[]>([{ kind: 'browser' }]);
+  const [devices, setDevices] = useState<DeviceRow[]>([]);
+  const [rows, setRows] = useState<EverydayRoutine[]>([]);
+  const [said, setSaid] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const timers = useRef<number[]>([]);
+  useEffect(
+    () => () => {
+      for (const t of timers.current) window.clearTimeout(t);
+    },
+    [],
+  );
+  const later = (ms: number, fn: () => void) => {
+    timers.current.push(window.setTimeout(fn, ms));
+  };
+  const w = homeEverydayWords(o.locale).setup;
+  const update = (id: string, change: (row: DeviceRow) => DeviceRow) =>
+    setDevices((all) => all.map((d) => (d.id === id ? change(d) : d)));
+  const input: EverydaySetupInput = {
+    surface: 'web',
+    access: access('owner'),
+    owner: true,
+    you: { ways } as never,
+    overview: freshOverview(devices),
+    devices,
+    rules: { rows, total: rows.length },
+    paused: false,
+    locale: o.locale ?? null,
+  };
+  const ctx: HomeControlContext = { switching: true, paused: false, reachable: true, me: 'Mara Okafor' };
+  // The lamp's own switch asks this home: it says it is waiting, then the lamp confirms.
+  const onSwitch = (e: MouseEvent) => {
+    const toggle = (e.target as HTMLElement).closest('[data-home-control="switch"]');
+    const value = toggle?.getAttribute('data-home-control-value');
+    if (!toggle || !value) return;
+    const device = value.slice(0, value.indexOf('.'));
+    const on = toggle.getAttribute('aria-checked') !== 'true';
+    const lastSet = (state: NonNullable<LastSet>['state']): LastSet =>
+      ({ ...set(state, 0), wanted: { kind: 'on', on } }) as LastSet;
+    update(device, (d) => (d.main ? { ...d, main: { ...d.main, lastSet: lastSet('waiting') } } : d));
+    later(CONFIRM_MS, () =>
+      update(device, (d) =>
+        d.main
+          ? {
+              ...d,
+              main: {
+                ...d.main,
+                reading: { kind: 'on', on },
+                since: NOW.toISOString(),
+                lastSet: lastSet('confirmed'),
+              },
+            }
+          : d,
+      ),
+    );
+  };
+  const evening = (on: boolean): EverydayRoutine => ({
+    rule: 'hr_evening',
+    name: 'Evening window',
+    on,
+    sets: ['window-lamp.on'],
+  });
+  const steps: { id: string; label: string; run: () => void; ready: boolean }[] = [
+    {
+      id: 'phone',
+      label: 'Add the phone in People',
+      run: () => setWays((all) => [...all, { kind: 'phone' }]),
+      ready: !ways.some((way) => way.kind === 'phone'),
+    },
+    {
+      id: 'find',
+      label: 'The Home box finds three devices',
+      run: () => setDevices(freshFinds()),
+      ready: !devices.length,
+    },
+    {
+      id: 'rail-routine',
+      label: 'Save “Towel rail mornings”, on',
+      run: () => setRows((all) => [...all, RAIL_ROUTINE]),
+      ready: devices.length > 0 && !rows.some((r) => r.rule === RAIL_ROUTINE.rule),
+    },
+    {
+      id: 'lamp-routine',
+      label: 'Save “Evening window” for the window lamp, off',
+      run: () => setRows((all) => [...all, evening(false)]),
+      ready: devices.length > 0 && !rows.some((r) => r.rule === 'hr_evening'),
+    },
+    {
+      id: 'routine-on',
+      label: 'Switch “Evening window” on',
+      run: () => setRows((all) => all.map((r) => (r.rule === 'hr_evening' ? evening(true) : r))),
+      ready: rows.some((r) => r.rule === 'hr_evening' && !r.on),
+    },
+  ];
+  const shown = everydaySetupShown(input);
+  return (
+    <div style={{ display: 'grid', gap: 12, minWidth: 0 }}>
+      <div data-harness-caption="" style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+        {steps.map((step) => (
+          <button
+            key={step.id}
+            type="button"
+            data-journey={step.id}
+            disabled={!step.ready}
+            onClick={step.run}
+            style={{ font: '500 11px var(--font-mono)' }}
+          >
+            {step.label}
+          </button>
+        ))}
+      </div>
+      {shown ? (
+        // The clicks it hears are the lamp switch's own (a button, so a key press is a click too).
+        <div onClickCapture={onSwitch}>
+          <EverydaySetupSteps
+            view={everydaySetupView(input)}
+            base={BASE}
+            onHide={() => {}}
+            switchOf={(row) => homeRowControls(row, ctx, o)?.toggle ?? null}
+            room={{
+              saving,
+              said,
+              save: (device, room) => {
+                setSaid(null);
+                setSaving(true);
+                later(SAVE_MS, () => {
+                  const name = FRESH_ROOMS.find((r) => r.id === room)?.name ?? null;
+                  update(device, (d) => ({ ...d, room, roomName: name }));
+                  setSaving(false);
+                  setSaid(w.room.saved);
+                });
+              },
+            }}
+            hideLabel={w.hide}
+          />
+        </div>
+      ) : (
+        <p data-harness-caption="" data-journey-left="" style={{ font: '500 11px var(--font-mono)' }}>
+          The steps left: the window lamp is in a room and its routine is on.
+        </p>
+      )}
+    </div>
+  );
+}
+
+function journeyStories(o: HomeViewOptions): Story[] {
+  return [
+    {
+      id: 'fresh',
+      caption: 'Owner · a new home with its own equipment, from nothing to a routine',
+      node: <FreshJourney o={o} />,
+    },
+  ];
+}
+
 const AREAS: Record<string, (o: HomeViewOptions) => Story[]> = {
   setup: setupStories,
+  journey: journeyStories,
   member: memberStories,
   history: historyStories,
   repair: repairStories,

@@ -51,6 +51,11 @@ export const HOME_RULE_REUSE_WORDS = treeCatalogs(
     tooBig: 'This automation has too many choices or steps to review here.',
     busy: 'Home couldn’t load the choices. Try again.',
     used: 'Another automation already controls a selection. Choose a different match.',
+    checking: 'Checking the saved copy with Home…',
+    confirmedTargets: 'Home confirms the copy in {room} controls {targets}.',
+    confirmedRoom: 'Home confirms the copy is in {room}.',
+    differs: 'Home saved a copy that doesn’t match your review. Undo it, then check the choices again.',
+    unchecked: 'Home couldn’t show the saved copy. Open it to check what it controls.',
     defaultName: '{name} · {room}',
   },
   {
@@ -103,6 +108,12 @@ export const HOME_RULE_REUSE_WORDS = treeCatalogs(
     tooBig: 'Deze automatisering heeft te veel keuzes of stappen om hier te controleren.',
     busy: 'Home kon de keuzes niet laden. Probeer het opnieuw.',
     used: 'Een andere automatisering bedient al een van je keuzes. Kies een andere vervanger.',
+    checking: 'Home controleert de opgeslagen kopie…',
+    confirmedTargets: 'Home bevestigt dat de kopie in {room} {targets} bedient.',
+    confirmedRoom: 'Home bevestigt dat de kopie in {room} staat.',
+    differs:
+      'Home heeft een kopie opgeslagen die niet klopt met je controle. Maak die ongedaan en kijk je keuzes opnieuw na.',
+    unchecked: 'Home kon de opgeslagen kopie niet tonen. Open de kopie om te zien wat die bedient.',
     defaultName: '{name} · {room}',
   },
 );

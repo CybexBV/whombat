@@ -1,12 +1,12 @@
 /**
  * The form of a helper on the phone (Home API 2.21): a new one of any of the seven kinds, or a saved one's name and
- * settings. Nothing is sent before Save; what keeps it from saving shows after the first try, under its field. The
- * words and the checks are `useHomeWorkshopHelpers`'s; this file only draws them.
+ * settings. From 2.29 a counter too, and a number may have no unit. Nothing is sent before Save; what keeps it from
+ * saving shows after the first try, under its field. The words and the checks are `useHomeWorkshopHelpers`'s; this
+ * file only draws them.
  */
 import {
   fillWords,
   HELPER_DERIVED_OPS,
-  HELPER_KINDS,
   HELPER_UNITS,
   HELPER_WEEK,
   type HelperDraft,
@@ -50,6 +50,7 @@ const FIELD_OF: Record<HelperDraftProblem, string> = {
   atLeast: 'atLeast',
   stale: 'stale',
   threshold: 'threshold',
+  whole: 'range',
   invalid: 'form',
 };
 
@@ -90,7 +91,7 @@ export function HelperFormNative({ h, editor }: { h: Hook; editor: Editor }) {
             label={f.kind}
             disabled={editor.busy}
             value={d.kind}
-            options={HELPER_KINDS.map((kind) => ({
+            options={editor.kinds.map((kind) => ({
               value: kind,
               title: w.kinds[kind],
               line: w.kindAbout[kind],
@@ -199,6 +200,8 @@ function KindFields(p: Help) {
       return <ScheduleFields {...p} />;
     case 'derived':
       return <DerivedFields {...p} />;
+    case 'counter':
+      return <CounterFields {...p} />;
   }
 }
 
@@ -245,10 +248,17 @@ function NumberFields({ h, editor, wrong }: Help) {
       <FormMessage text={wrong('range')} />
       <Pick
         label={f.unit}
-        value={d.unit}
+        value={editor.unitless && d.noUnit ? '' : d.unit}
         disabled={editor.busy}
-        items={HELPER_UNITS.map((u) => ({ id: u, title: u }))}
-        onPick={(unit) => h.change({ unit: unit as HelperDraft['unit'] })}
+        items={[
+          ...(editor.unitless ? [{ id: '', title: f.noUnit }] : []),
+          ...HELPER_UNITS.map((u) => ({ id: u, title: u })),
+        ]}
+        onPick={(unit) =>
+          unit === ''
+            ? h.change({ noUnit: true })
+            : h.change({ noUnit: false, unit: unit as HelperDraft['unit'] })
+        }
       />
       <FormField
         label={f.initial}
@@ -260,6 +270,60 @@ function NumberFields({ h, editor, wrong }: Help) {
         hint={f.keep}
         onChangeText={(initial) => h.change({ initial })}
       />
+    </>
+  );
+}
+
+/** A counter: its ends and step in whole numbers, where it starts, and whether it keeps its count across a restart. */
+function CounterFields({ h, editor, wrong }: Help) {
+  const theme = useTheme();
+  const f = h.words.form;
+  const d = editor.draft;
+  const num = (key: 'min' | 'max' | 'step', label: string) => (
+    <View style={{ flex: 1, minWidth: 90 }}>
+      <FormField
+        label={label}
+        value={d[key]}
+        keyboardType="numbers-and-punctuation"
+        editable={!editor.busy}
+        onChangeText={(v) => h.change({ [key]: v })}
+      />
+    </View>
+  );
+  return (
+    <>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
+        {num('min', f.min)}
+        {num('max', f.max)}
+        {num('step', f.step)}
+      </View>
+      <FormMessage text={wrong('range')} />
+      <FormField
+        label={f.start}
+        value={d.initial}
+        keyboardType="numbers-and-punctuation"
+        editable={!editor.busy}
+        error={wrong('initial')}
+        onChangeText={(initial) => h.change({ initial })}
+      />
+      <View style={{ gap: 2 }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 44 }}>
+          <Text size={14.5} lh={1.4} color={theme.colors.ink} style={{ flex: 1 }}>
+            {f.restore}
+          </Text>
+          <HomeRuleSwitch
+            label={f.restore}
+            on={d.restore}
+            pending={null}
+            onPress={(restore) => {
+              if (!editor.busy) h.change({ restore });
+            }}
+          />
+        </View>
+        <Text size={12.5} lh={1.4} color={theme.colors.mut}>
+          {f.restoreHint}
+        </Text>
+      </View>
     </>
   );
 }

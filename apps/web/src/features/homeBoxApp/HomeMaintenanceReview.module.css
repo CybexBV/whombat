@@ -1,0 +1,144 @@
+/*
+ * The maintenance review on the web (Home API 2.35), a tab of What still needs Home Assistant: cards of rows in the
+ * move's own language (HomeMigrate.module.css), a job's steps folded behind Steps. Nothing red: what waits for the
+ * owner is warn-text, what was confirmed ok-text. Tokens only.
+ */
+
+.title {
+  margin: 0;
+  font-size: 1.03125rem;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+.lead {
+  margin: 0;
+  padding: 0 20px 14px;
+  color: var(--ink2);
+  font-size: 0.84375rem;
+  line-height: 1.5;
+}
+
+.totals {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0 20px 16px;
+  color: var(--ink2);
+  font-size: 0.84375rem;
+  line-height: 1.5;
+  list-style: none;
+}
+
+.totals b {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.count {
+  font: 500 0.8125rem var(--font-mono);
+}
+
+.job {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
+  gap: 8px;
+  padding: 14px 20px;
+  border-top: 1px solid var(--line);
+}
+
+.jobHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 8px 12px;
+}
+
+.jobName {
+  flex: 1;
+  min-width: min(12rem, 100%);
+}
+
+.jobName b {
+  display: block;
+  font-size: 0.90625rem;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.jobName small {
+  display: block;
+  margin-top: 1px;
+  color: var(--mut);
+  font-size: 0.8125rem;
+}
+
+.line {
+  margin: 0;
+  color: var(--ink2);
+  font-size: 0.84375rem;
+  line-height: 1.5;
+}
+
+.state {
+  margin: 0;
+  color: var(--mut);
+  font-size: 0.8125rem;
+  line-height: 1.45;
+}
+
+.waits {
+  color: var(--warn-text);
+}
+
+.confirmed {
+  color: var(--ok-text);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* A job's steps: where each is among the original's, what it calls and why, in Home Assistant's own words. */
+.steps {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: var(--radius-button);
+  background: var(--sf2);
+  list-style: none;
+}
+
+.step {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  font-size: 0.8125rem;
+  line-height: 1.45;
+}
+
+.stepWhere {
+  color: var(--ink);
+  font: 500 0.78125rem var(--font-mono);
+  overflow-wrap: anywhere;
+}
+
+.stepWhy {
+  color: var(--ink2);
+}
+
+.foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 12px 20px 16px;
+  border-top: 1px solid var(--line);
+}
+
+.notice {
+  margin: 0 0 12px;
+}

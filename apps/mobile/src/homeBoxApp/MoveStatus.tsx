@@ -1,14 +1,20 @@
 /**
  * What still needs Home Assistant on the phone, one page: what it still runs and what only it reaches, each with why;
  * Home's AI where it is set up on the Home box, its suggestions in place; Bring in again; and, for the owner, Start
- * over (a preview in a sheet, clearing what was brought in, then Connect).
+ * over (a preview in a sheet, clearing what was brought in, then Connect). Where the Home box offers them to this
+ * person, tabs beside that view show Home Assistant's automations one by one, its entries by what each needs, and its
+ * maintenance jobs.
  */
 import { useQueryClient } from '@tanstack/react-query';
 import { homeWhereFrom } from '@whombat/client/home-box';
 import { useHomeDevices } from '@whombat/client/home-box/react';
 import {
   type HomeMoveSuggestion,
+  homeChannelSetupOffered,
   homeDiscoverySpoken,
+  homeEntitiesWords,
+  homeLedgerWords,
+  homeMaintenanceReviewWords,
   homeMoveAiShown,
   homeMoveAiView,
   homeMoveFill,
@@ -34,6 +40,7 @@ import {
 import { type ReactNode, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, View } from 'react-native';
 import { toasts } from '../data/toast';
+import { useAppNavigation } from '../navigation/hooks';
 import { HomeDiscoverySheet } from '../screens/homeBox/HomeDiscoverySheet';
 import { HomeCard } from '../screens/homeBox/parts';
 import { Text } from '../theme/Text';
@@ -58,6 +65,10 @@ import {
 import { Button } from '../ui/primitives';
 import { Sheet, SheetScrollView } from '../ui/sheet';
 import { Touchable } from '../ui/Touchable';
+import { Pill } from './HomeChoices';
+import { EntitiesBody, entitiesOffered } from './MigrateEntities';
+import { type LedgerActs, LedgerBody, ledgerOffered } from './MigrateLedger';
+import { MaintenanceBody, maintenanceOffered } from './MigrateMaintenance';
 import { useMoveStatusShowing } from './moveAiDone';
 import { MoveFrame } from './moveFrame';
 import { MoveCard, MoveChip, type MoveCtx, MoveHead, MoveLink, MoveNote } from './moveParts';
@@ -74,9 +85,23 @@ const isMoveAi = (key: readonly unknown[]) =>
         (k as { call?: unknown }).call === 'move.ai.proposals'),
   );
 
+/** The views of the page: what still needs Home Assistant, then each automation, each entry and the maintenance jobs. */
+export type MoveStatusView = 'things' | 'automations' | 'entries' | 'maintenance';
+
+/** The views this person may open on this Home box, in order; the first is always there. */
+export function moveStatusViews(ctx: MoveCtx): MoveStatusView[] {
+  return [
+    'things',
+    ...(ledgerOffered(ctx) ? (['automations'] as const) : []),
+    ...(entitiesOffered(ctx) ? (['entries'] as const) : []),
+    ...(maintenanceOffered(ctx) ? (['maintenance'] as const) : []),
+  ];
+}
+
 export function StatusScreen({ ctx }: { ctx: MoveCtx }) {
   const { here, o, w, m: mig } = ctx;
   const qc = useQueryClient();
+  const navigation = useAppNavigation();
   useMoveStatusShowing(here.box);
   const reachRead = useHomeMoveReach(here.app);
   const reach = reachRead.data ?? null;
@@ -111,87 +136,119 @@ export function StatusScreen({ ctx }: { ctx: MoveCtx }) {
   // A row with a suggestion is never folded away: Accept all takes only what the page shows.
   const rows = homeMoveStillRows(view.ha.rows, all);
   const more = view.ha.rows.length - rows.length;
+  // The chosen view belongs to the Home box it was chosen on, and one the box doesn't offer this person (an older box,
+  // a member, another Home) falls back to the first.
+  const views = moveStatusViews(ctx);
+  const [chosen, setChosen] = useState<{ box: string; view: MoveStatusView }>({
+    box: here.box,
+    view: 'things',
+  });
+  const tab = chosen.box === here.box && views.includes(chosen.view) ? chosen.view : 'things';
+  const show = (v: MoveStatusView) => setChosen({ box: here.box, view: v });
+  // A ledger row's next step opens a page that exists: Bring in, Brought in's guesses, the routines, a device Home
+  // found, or the AI's suggestions on the first view. Where one isn't at hand here the row doesn't offer it.
+  const acts: LedgerActs = {
+    bringIn: () => ctx.go({ step: 'bring_in' }),
+    guesses: () => ctx.go({ step: 'brought_in' }),
+    ...(here.state.phase === 'open' && homeChannelSetupOffered(here.state.api, here.role)
+      ? { channels: () => navigation.navigate('HomeBoxChannels', { box: here.box, back: view.title }) }
+      : {}),
+    routines: () => navigation.navigate('HomeBox', { box: here.box, tab: 'automations' }),
+    ...(canDiscover ? { addDevice: () => setDiscover(true) } : {}),
+    ...(aiView ? { suggestions: () => show('things') } : {}),
+  };
 
   return (
     <MoveFrame w={w} bar={{ back: w.back, onBack: () => ctx.go({}), later: null }} testID="home-move-status">
       <MoveHead kick={w.kick} title={view.title} sub={view.sub} lead={view.lead} />
-      {aiView ? (
-        <Ai
-          ctx={ctx}
-          view={aiView}
-          run={ai?.run?.id ?? null}
-          reread={() => void proposals.refetch()}
-          rereading={proposals.isFetching}
-        />
-      ) : null}
-      <MoveCard icon="ha" title={view.ha.title} sub={view.ha.sub || null} testID="home-move-still-runs">
-        {view.ha.none ? <StillRow icon={Check} first text={view.ha.none} /> : null}
-        {rows.map((r, i) => (
-          <StillRow
-            key={r.key}
-            icon={r.kind === 'scene' ? Sparkles : Zap}
-            first={i === 0}
-            title={r.name}
-            where={r.where}
-            ai={r.stays}
-            testID={`home-move-still-${r.entity}`}
-          >
-            {r.suggestions.length ? (
-              <View style={{ gap: 8 }}>
-                {r.suggestions.map((s) => (
-                  <Suggestion key={s.id} ctx={ctx} s={s} />
-                ))}
+      {views.length > 1 ? <Views ctx={ctx} views={views} shown={tab} onShow={show} /> : null}
+      {tab === 'automations' ? (
+        <LedgerBody ctx={ctx} acts={acts} />
+      ) : tab === 'entries' ? (
+        <EntitiesBody key={here.box} ctx={ctx} />
+      ) : tab === 'maintenance' ? (
+        <MaintenanceBody key={here.box} ctx={ctx} />
+      ) : (
+        <>
+          {aiView ? (
+            <Ai
+              ctx={ctx}
+              view={aiView}
+              run={ai?.run?.id ?? null}
+              reread={() => void proposals.refetch()}
+              rereading={proposals.isFetching}
+            />
+          ) : null}
+          <MoveCard icon="ha" title={view.ha.title} sub={view.ha.sub || null} testID="home-move-still-runs">
+            {view.ha.none ? <StillRow icon={Check} first text={view.ha.none} /> : null}
+            {rows.map((r, i) => (
+              <StillRow
+                key={r.key}
+                icon={r.kind === 'scene' ? Sparkles : Zap}
+                first={i === 0}
+                title={r.name}
+                where={r.where}
+                ai={r.stays}
+                testID={`home-move-still-${r.entity}`}
+              >
+                {r.suggestions.length ? (
+                  <View style={{ gap: 8 }}>
+                    {r.suggestions.map((s) => (
+                      <Suggestion key={s.id} ctx={ctx} s={s} />
+                    ))}
+                  </View>
+                ) : null}
+              </StillRow>
+            ))}
+            {more > 0 ? (
+              <View style={{ paddingHorizontal: 16, paddingBottom: 6 }}>
+                <MoveLink label={view.more(more)} icon={ChevronDown} before onPress={() => setAll(true)} />
               </View>
             ) : null}
-          </StillRow>
-        ))}
-        {more > 0 ? (
-          <View style={{ paddingHorizontal: 16, paddingBottom: 6 }}>
-            <MoveLink label={view.more(more)} icon={ChevronDown} before onPress={() => setAll(true)} />
-          </View>
-        ) : null}
-      </MoveCard>
-      {answers.length ? <Guessed ctx={ctx} answers={answers} /> : null}
-      <MoveCard icon={Radio} title={view.reach.title} sub={view.reach.sub} testID="home-move-reach">
-        {reachRead.isPending ? (
-          <View style={{ paddingHorizontal: 16, paddingBottom: 14 }}>
-            <ActivityIndicator size="small" />
-          </View>
-        ) : null}
-        {!reach && reachRead.isError ? (
-          <StillRow icon={TriangleAlert} first text={w.still.reachUnread} testID="home-move-reach-unread">
-            <Button
-              label={w.tryAgain}
-              variant="secondary"
-              icon={RefreshCw}
-              busy={reachRead.isFetching}
-              onPress={() => void reachRead.refetch()}
-              style={{ alignSelf: 'flex-start', paddingHorizontal: 14 }}
-            />
-          </StillRow>
-        ) : null}
-        {view.reach.none ? <StillRow icon={Check} first text={view.reach.none} /> : null}
-        {view.reach.rows.map((r, i) => (
-          <StillRow
-            key={r.key}
-            icon={r.key === 'cloud' ? Cloud : Radio}
-            first={i === 0}
-            title={r.title}
-            text={r.line}
-            testID={`home-move-reach-${r.key}`}
-          >
-            {r.connector && canDiscover ? (
-              <Button
-                label={r.connector}
-                variant="secondary"
-                icon={Plus}
-                onPress={() => setDiscover(true)}
-                style={{ alignSelf: 'flex-start', paddingHorizontal: 14 }}
-              />
+          </MoveCard>
+          {answers.length ? <Guessed ctx={ctx} answers={answers} /> : null}
+          <MoveCard icon={Radio} title={view.reach.title} sub={view.reach.sub} testID="home-move-reach">
+            {reachRead.isPending ? (
+              <View style={{ paddingHorizontal: 16, paddingBottom: 14 }}>
+                <ActivityIndicator size="small" />
+              </View>
             ) : null}
-          </StillRow>
-        ))}
-      </MoveCard>
+            {!reach && reachRead.isError ? (
+              <StillRow icon={TriangleAlert} first text={w.still.reachUnread} testID="home-move-reach-unread">
+                <Button
+                  label={w.tryAgain}
+                  variant="secondary"
+                  icon={RefreshCw}
+                  busy={reachRead.isFetching}
+                  onPress={() => void reachRead.refetch()}
+                  style={{ alignSelf: 'flex-start', paddingHorizontal: 14 }}
+                />
+              </StillRow>
+            ) : null}
+            {view.reach.none ? <StillRow icon={Check} first text={view.reach.none} /> : null}
+            {view.reach.rows.map((r, i) => (
+              <StillRow
+                key={r.key}
+                icon={r.key === 'cloud' ? Cloud : Radio}
+                first={i === 0}
+                title={r.title}
+                text={r.line}
+                testID={`home-move-reach-${r.key}`}
+              >
+                {r.connector && canDiscover ? (
+                  <Button
+                    label={r.connector}
+                    variant="secondary"
+                    icon={Plus}
+                    onPress={() => setDiscover(true)}
+                    style={{ alignSelf: 'flex-start', paddingHorizontal: 14 }}
+                  />
+                ) : null}
+              </StillRow>
+            ))}
+          </MoveCard>
+        </>
+      )}
       <HomeCard>
         <EndRow line={view.again.line}>
           <Button
@@ -217,6 +274,50 @@ export function StatusScreen({ ctx }: { ctx: MoveCtx }) {
         <HomeDiscoverySheet visible={discover} onClose={() => setDiscover(false)} here={here} o={o} />
       ) : null}
     </MoveFrame>
+  );
+}
+
+/**
+ * The page's views as tabs: what still needs Home Assistant, then the automations, the entries and the maintenance jobs
+ * this person may open on this Home box.
+ */
+function Views({
+  ctx,
+  views,
+  shown,
+  onShow,
+}: {
+  ctx: MoveCtx;
+  views: readonly MoveStatusView[];
+  shown: MoveStatusView;
+  onShow: (v: MoveStatusView) => void;
+}) {
+  const { o } = ctx;
+  const lw = homeLedgerWords(o.locale);
+  const labels: Record<MoveStatusView, string> = {
+    things: lw.views.things,
+    automations: lw.views.automations,
+    entries: homeEntitiesWords(o.locale).view,
+    maintenance: homeMaintenanceReviewWords(o.locale).view,
+  };
+  return (
+    <View
+      accessibilityRole="tablist"
+      accessibilityLabel={lw.views.label}
+      style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: 8 }}
+      testID="home-move-status-views"
+    >
+      {views.map((v) => (
+        <Pill
+          key={v}
+          label={labels[v]}
+          role="tab"
+          chosen={shown === v}
+          onPress={() => onShow(v)}
+          testID={`home-move-status-view-${v}`}
+        />
+      ))}
+    </View>
   );
 }
 

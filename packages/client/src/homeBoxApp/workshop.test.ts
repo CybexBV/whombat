@@ -4,7 +4,15 @@ import {
   type TemplateParam,
   templateSlotProblems,
 } from '@whombat/home-api/v2';
-import { LANDING_BODY, MOTION_TEMPLATE, WORKSHOP_EXAMPLES } from '@whombat/home-api/v2/examples';
+import {
+  CELLAR_BODY,
+  FREEZER_BODY,
+  LANDING_BODY,
+  MOTION_TEMPLATE,
+  NIGHT_LANDING_BODY,
+  OCCUPANCY_TEMPLATE_HOLD,
+  WORKSHOP_EXAMPLES,
+} from '@whombat/home-api/v2/examples';
 import { describe, expect, it } from 'vitest';
 import { homeEditorChoices } from '../homeBox/ruleForm';
 import {
@@ -14,16 +22,27 @@ import {
   homeWorkshopAnswerBlank,
   homeWorkshopArgs,
   homeWorkshopDeliveriesView,
+  homeWorkshopDoText,
   homeWorkshopDraftsOf,
   homeWorkshopDryRunView,
+  homeWorkshopHoldDraftOf,
+  homeWorkshopHoldOf,
+  homeWorkshopHoldView,
+  homeWorkshopIfText,
   homeWorkshopNewDraft,
   homeWorkshopParams,
+  homeWorkshopProblemText,
+  homeWorkshopReviewedHoldText,
   homeWorkshopShown,
   homeWorkshopSkipView,
   homeWorkshopSlots,
   homeWorkshopTargets,
+  homeWorkshopTemplateBody,
+  homeWorkshopTemplateHoldText,
   homeWorkshopTemplateProblems,
+  homeWorkshopWhenText,
 } from './workshop';
+import { homeWorkshopWords } from './workshopWords';
 
 const body = JSON.parse(JSON.stringify(LANDING_BODY)) as HomeStepsBody;
 const template = JSON.parse(JSON.stringify(MOTION_TEMPLATE)) as HomeWorkshopTemplate & {
@@ -168,6 +187,51 @@ describe('making a template from an automation', () => {
   });
 });
 
+describe('a template of an automation with alerts (2.30)', () => {
+  const steps = (b: unknown) => JSON.parse(JSON.stringify(b)) as HomeStepsBody;
+
+  it('leaves out starts on its answers, with a note, and refuses a rule only an answer starts', () => {
+    const cellar = steps(CELLAR_BODY);
+    const made = homeWorkshopTemplateBody(cellar);
+    expect(made?.leftOut).toBe(true);
+    expect(made?.body.until).toBeNull();
+    expect(made?.body.do).toEqual(cellar.do);
+    const freezer = steps(FREEZER_BODY);
+    expect(homeWorkshopTemplateBody(freezer)).toEqual({ body: freezer, leftOut: false });
+    expect(homeWorkshopTemplateBody(body)).toEqual({ body, leftOut: false });
+    const onlyAnswers = { ...cellar, when: [cellar.until?.when] } as HomeStepsBody;
+    expect(homeWorkshopTemplateBody(onlyAnswers)).toBeNull();
+    const both = { ...cellar, when: [...cellar.when, ...(cellar.until ? [cellar.until.when] : [])] };
+    expect(homeWorkshopTemplateBody(both)?.body.when).toEqual(cellar.when);
+  });
+
+  it('never offers the people of an alert narrowed to roles, and says each step and start in plain words', () => {
+    const freezer = steps(FREEZER_BODY);
+    const keys = homeWorkshopSlots(freezer, { choices }).map((s) => s.key);
+    expect(keys).toContain('do.0.title');
+    expect(keys).not.toContain('do.0.recipients');
+    expect(keys).not.toContain('until_do.0.recipients');
+    const cellar = steps(CELLAR_BODY);
+    const slots = homeWorkshopSlots(cellar, { choices });
+    expect(slots.map((s) => s.key)).toContain('do.0.recipients');
+    expect(slots.find((s) => s.key === 'do.0.title')?.element).toContain('Water in the cellar');
+    const answer = cellar.until?.when;
+    if (!answer) throw new Error('no undo');
+    const named = homeWorkshopWhenText(answer, { body: cellar as RuleBody });
+    expect(named).toContain('Close the valve');
+    expect(named).toContain('Water in the cellar');
+    const seen = homeWorkshopWhenText({ ...answer, action: 'acknowledge' } as never, {
+      body: cellar as RuleBody,
+    });
+    expect(seen).toContain('Water in the cellar');
+    expect(seen).not.toBe(named);
+    expect(homeWorkshopWhenText(answer)).toBe(homeWorkshopWords('en').describe.anAnswer);
+    expect(homeWorkshopWhenText(answer, { body: cellar as RuleBody, locale: 'nl' })).toContain(
+      'Close the valve',
+    );
+  });
+});
+
 describe('using a template', () => {
   it('leaves the home’s things for the person to pick and keeps optional choices as the template has them', () => {
     const [movement, light, quiet] = template.params as [TemplateParam, TemplateParam, TemplateParam];
@@ -258,5 +322,60 @@ describe('checks before and after a run', () => {
     expect(view.headline).not.toBe(
       homeWorkshopDryRunView(WORKSHOP_EXAMPLES.dry_run.output.dryRun as never, null, o).headline,
     );
+  });
+});
+
+describe('seasons, fades and manual overrides in the workshop (2.32)', () => {
+  it('says a season, a whole day, a fade and a lowest level in a part’s line', () => {
+    const body = NIGHT_LANDING_BODY as unknown as HomeStepsBody;
+    const c = { locale: 'en' };
+    expect(homeWorkshopIfText(body.onlyIf[1] as never, c)).toBe('From October to February');
+    expect(homeWorkshopIfText({ if: 'time', from: '17:00', to: '23:00', months: [6, 7] }, c)).toBe(
+      'Between 17:00 and 23:00 in June and July',
+    );
+    expect(homeWorkshopIfText({ if: 'time', from: '00:00', to: '24:00', days: ['sat', 'sun'] }, c)).toMatch(
+      /^All day, /,
+    );
+    expect(homeWorkshopDoText(body.do[0] as never, c)).toContain('fading over 1.5 s, never below 10 %');
+    expect(homeWorkshopIfText(body.onlyIf[1] as never, { locale: 'nl' })).toBe(
+      'Van oktober tot en met februari',
+    );
+  });
+
+  it('lets a whole day’s days be a choice, never its 00:00 to 24:00', () => {
+    const slots = homeWorkshopSlots(NIGHT_LANDING_BODY as unknown as HomeStepsBody, { locale: 'en' });
+    expect(
+      slots.filter((s) => s.slot.part === 'onlyIf' && s.slot.index === 1).map((s) => s.slot.field),
+    ).toEqual(['days']);
+  });
+
+  it('shows an override’s length, bounds and what the save keeps', () => {
+    const hold = { ...OCCUPANCY_TEMPLATE_HOLD };
+    const c = { locale: 'en' };
+    expect(homeWorkshopHoldView(hold, undefined, c)).toMatchObject({
+      unit: 'minutes',
+      value: 15,
+      min: 0,
+      max: 120,
+    });
+    expect(homeWorkshopHoldView(hold, 90, c)).toMatchObject({ value: 1.5, problem: null });
+    expect(homeWorkshopHoldView(hold, null, c)).toMatchObject({ value: null });
+    expect(homeWorkshopHoldView(hold, null, c).problem).toMatch(/\w/);
+    expect(homeWorkshopHoldView({ ...hold, seconds: 45, min: 30 }, undefined, c).unit).toBe('seconds');
+    expect(homeWorkshopTemplateHoldText(hold, c)).toContain('15 min');
+    expect(homeWorkshopReviewedHoldText(undefined, hold.name, c)).toBeNull();
+    expect(homeWorkshopReviewedHoldText(null, hold.name, c)).toContain(hold.name);
+    expect(
+      homeWorkshopReviewedHoldText({ seconds: 1800, scope: 'rule' }, hold.name, { locale: 'nl' }),
+    ).toContain('30 min');
+    // Changing a template keeps its override exactly, in seconds where it isn't whole minutes.
+    expect(homeWorkshopHoldOf(homeWorkshopHoldDraftOf(hold))).toEqual(hold);
+    const odd = { ...hold, seconds: 45, min: 30, max: 90 };
+    expect(homeWorkshopHoldOf(homeWorkshopHoldDraftOf(odd))).toEqual(odd);
+    expect(homeWorkshopHoldOf({ ...homeWorkshopHoldDraftOf(hold), min: 30 })).toBeNull();
+    expect(homeWorkshopHoldOf({ ...homeWorkshopHoldDraftOf(hold), name: ' ' })).toBeNull();
+    expect(homeWorkshopHoldOf({ ...homeWorkshopHoldDraftOf(hold), max: 1441 })).toBeNull();
+    // Its refusal names no choice: the override is no parameter.
+    expect(homeWorkshopProblemText({ param: null, why: 'out_of_range' }, [], c)).not.toContain('“”');
   });
 });

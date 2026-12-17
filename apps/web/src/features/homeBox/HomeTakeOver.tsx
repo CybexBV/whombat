@@ -52,8 +52,9 @@ function AnywayAsk({
               className={cx(styles.btn, t.lg, t.pri)}
               onClick={() => {
                 const first = rows[0]?.rule;
-                onClose();
+                // Switched before the ask closes, so a switch held back only for its check keeps what was reviewed.
                 if (first) void r.switching.set(first, true, true);
+                onClose();
               }}
               data-home-takeover-anyway=""
             >

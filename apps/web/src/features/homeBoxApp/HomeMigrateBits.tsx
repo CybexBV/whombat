@@ -36,13 +36,9 @@ import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import type { HomeBoxHere } from './context';
 import m from './HomeMigrate.module.css';
+import type { MoveSearch } from './HomeMigrateSearch';
 
-/** Where the move is in the URL: a step opened by hand, What still needs Home Assistant, the address and token. */
-export interface MoveSearch {
-  step?: 'connect' | 'bring_in' | 'brought_in';
-  status?: true;
-  manual?: true;
-}
+export type { MoveSearch } from './HomeMigrateSearch';
 
 /** What every page of the move has to hand. */
 export interface MoveCtx {
@@ -341,20 +337,23 @@ export function Row({
   );
 }
 
-/** A state, as the reference draws it: works, a warning, or plain. */
+/** A state, as the reference draws it: works, a warning, or plain; `busy` while something is read. */
 export function Chip({
   tone,
   children,
   icon,
+  busy = false,
 }: {
   tone: 'ok' | 'warn' | 'plain';
   children: ReactNode;
   icon?: LucideIcon;
+  busy?: boolean;
 }) {
   return (
     <span
       className={cx(m.chipSt, tone === 'ok' && m.ok, tone === 'warn' && m.warn, tone === 'plain' && m.plain)}
     >
+      {busy ? <Spin /> : null}
       {tone === 'ok' && !icon ? <span className={m.st} aria-hidden="true" /> : null}
       {tone === 'warn' && !icon ? <Icon icon={TriangleAlert} size={14} /> : null}
       {icon ? <Icon icon={icon} size={14} /> : null}

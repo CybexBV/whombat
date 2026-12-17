@@ -16,7 +16,7 @@
   box-sizing: border-box;
   max-width: 1120px;
   padding: 28px 40px 48px;
-  font-size: 15px;
+  font-size: 0.9375rem;
   line-height: 1.45;
 }
 
@@ -39,14 +39,14 @@
 
 .title {
   margin: 0;
-  font-size: 36px;
+  font-size: 2.25rem;
   font-weight: 700;
   letter-spacing: -0.02em;
   line-height: 1.15;
 }
 
 .titleSmall {
-  font-size: 28px;
+  font-size: 1.75rem;
 }
 
 .acts {
@@ -61,7 +61,7 @@
   align-items: center;
   gap: 4px 14px;
   margin: 6px 0 0;
-  font-size: 15px;
+  font-size: 0.9375rem;
   color: var(--mut);
 }
 
@@ -73,7 +73,7 @@
 
 .makerWord {
   font-family: var(--font-mono);
-  font-size: 13px;
+  font-size: 0.8125rem;
 }
 
 .back {
@@ -86,7 +86,7 @@
   border: 0;
   background: none;
   color: var(--mut);
-  font: 400 14px var(--font-sans);
+  font: 400 0.875rem var(--font-sans);
   text-decoration: none;
   cursor: pointer;
 }
@@ -112,20 +112,25 @@
   border: 1.5px solid var(--mut);
 }
 
-/* Buttons. */
+/*
+ * Buttons, in rem so they grow with the reader's text. A label stays on one line beside others and wraps only where it
+ * is wider than its row (large text on a phone); a chip or filter does the same.
+ */
 .btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 7px;
-  height: 38px;
+  min-height: 38px;
   padding: 0 14px;
   border: 1px solid var(--line2);
   border-radius: var(--radius-button);
   background: none;
   color: var(--ink);
-  font: 600 14px var(--font-sans);
-  white-space: nowrap;
+  font: 600 0.875rem var(--font-sans);
+  min-width: fit-content;
+  max-width: 100%;
+  text-align: center;
   text-decoration: none;
   cursor: pointer;
 }
@@ -143,10 +148,28 @@
 }
 
 .small {
-  height: 32px;
+  min-height: 32px;
   padding: 0 11px;
   border-radius: var(--radius-button-small);
-  font-size: 13.5px;
+  font-size: 0.84375rem;
+}
+
+/*
+ * A button that grows with the reader's text size (rem, the same size at the default). Its words may wrap then, so it
+ * grows downwards instead of past a phone's edge; its height is a minimum, so where its words fit on one line it is
+ * as tall as any other button. A page takes it where its rows have room for larger buttons.
+ */
+.btn.grows {
+  height: auto;
+  min-height: 38px;
+  padding-block: 4px;
+  font-size: 0.875rem;
+  white-space: normal;
+}
+
+.btn.small.grows {
+  min-height: 32px;
+  font-size: 0.84375rem;
 }
 
 .ghost {
@@ -175,7 +198,7 @@
   padding: 10px 0 11px;
   border-bottom: 2px solid transparent;
   color: var(--ink2);
-  font-size: 14.5px;
+  font-size: 0.90625rem;
   white-space: nowrap;
   text-decoration: none;
 }
@@ -189,7 +212,7 @@
 .tabCount {
   margin-left: 4px;
   color: var(--warn-text);
-  font: 400 11px var(--font-mono);
+  font: 400 0.6875rem var(--font-mono);
 }
 
 .body {
@@ -200,7 +223,7 @@
 
 .label {
   color: var(--mut);
-  font: 500 10.5px var(--font-mono);
+  font: 500 0.65625rem var(--font-mono);
   letter-spacing: 0.06em;
   text-transform: uppercase;
 }
@@ -212,7 +235,7 @@
   gap: 10px;
   margin: 4px 0 0;
   color: var(--mut);
-  font-size: 13.5px;
+  font-size: 0.84375rem;
   line-height: 1.5;
 }
 
@@ -250,7 +273,7 @@ a.tile:hover {
 
 .tileValue {
   margin: 5px 0 2px;
-  font: 500 22px var(--font-mono);
+  font: 500 1.375rem var(--font-mono);
   font-variant-numeric: tabular-nums;
   letter-spacing: -0.02em;
   white-space: nowrap;
@@ -264,14 +287,14 @@ a.tile:hover {
 .tileUnit {
   margin-left: 2px;
   color: var(--mut);
-  font-size: 14px;
+  font-size: 0.875rem;
   letter-spacing: 0;
 }
 
 .tileSub {
   display: block;
   color: var(--mut);
-  font-size: 12.5px;
+  font-size: 0.78125rem;
   line-height: 1.45;
 }
 
@@ -296,7 +319,7 @@ a.tile:hover {
 
 .ch h3 {
   margin: 0;
-  font-size: 16.5px;
+  font-size: 1.03125rem;
   font-weight: 700;
   letter-spacing: -0.01em;
 }
@@ -305,7 +328,7 @@ a.tile:hover {
   display: block;
   margin-top: 1px;
   color: var(--mut);
-  font-size: 13px;
+  font-size: 0.8125rem;
 }
 
 .chEnd {
@@ -314,7 +337,7 @@ a.tile:hover {
   gap: 8px;
   margin-left: auto;
   color: var(--mut);
-  font-size: 13px;
+  font-size: 0.8125rem;
 }
 
 .ic {
@@ -360,7 +383,7 @@ a.tile:hover {
 .txt {
   margin: 0;
   color: var(--ink2);
-  font-size: 14.5px;
+  font-size: 0.90625rem;
   line-height: 1.55;
 }
 
@@ -407,7 +430,7 @@ a.lr:hover,
 
 .tx b {
   display: block;
-  font-size: 14.5px;
+  font-size: 0.90625rem;
   font-weight: 600;
 }
 
@@ -415,11 +438,11 @@ a.lr:hover,
   display: block;
   margin-top: 1px;
   color: var(--mut);
-  font-size: 13px;
+  font-size: 0.8125rem;
 }
 
 .tx small.where {
-  font: 400 12px var(--font-mono);
+  font: 400 0.75rem var(--font-mono);
 }
 
 .plainName b {
@@ -428,7 +451,7 @@ a.lr:hover,
 
 .val {
   margin-left: auto;
-  font: 500 14px var(--font-mono);
+  font: 500 0.875rem var(--font-mono);
   font-variant-numeric: tabular-nums;
   text-align: right;
   white-space: nowrap;
@@ -438,7 +461,7 @@ a.lr:hover,
   display: block;
   margin-top: 2px;
   color: var(--mut);
-  font: 400 12px var(--font-sans);
+  font: 400 0.75rem var(--font-sans);
 }
 
 .off {
@@ -462,14 +485,14 @@ a.lr:hover,
 
 .floor h2 {
   margin: 0;
-  font-size: 19px;
+  font-size: 1.1875rem;
   font-weight: 700;
   letter-spacing: -0.01em;
 }
 
 .floor > span {
   color: var(--mut);
-  font-size: 13.5px;
+  font-size: 0.84375rem;
 }
 
 .floor > .floorEnd {
@@ -507,13 +530,13 @@ a.lr:hover,
 
 .room h3 {
   margin: 0;
-  font-size: 16.5px;
+  font-size: 1.03125rem;
   font-weight: 700;
   letter-spacing: -0.01em;
 }
 
 .temp {
-  font: 500 21px var(--font-mono);
+  font: 500 1.3125rem var(--font-mono);
   letter-spacing: -0.02em;
   white-space: nowrap;
 }
@@ -523,7 +546,7 @@ a.lr:hover,
   flex-wrap: wrap;
   gap: 6px 14px;
   color: var(--mut);
-  font-size: 13px;
+  font-size: 0.8125rem;
 }
 
 .fact {
@@ -553,14 +576,14 @@ a.lr:hover,
 .tbl {
   width: 100%;
   border-collapse: collapse;
-  font-size: 14px;
+  font-size: 0.875rem;
 }
 
 .tbl th {
   padding: 10px 14px;
   border-bottom: 1px solid var(--line);
   color: var(--mut);
-  font: 500 10.5px var(--font-mono);
+  font: 500 0.65625rem var(--font-mono);
   letter-spacing: 0.06em;
   text-align: left;
   text-transform: uppercase;
@@ -596,7 +619,7 @@ a.lr:hover,
 }
 
 .tbl td.num {
-  font: 400 13.5px var(--font-mono);
+  font: 400 0.84375rem var(--font-mono);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -609,7 +632,7 @@ a.lr:hover,
 
 .srcc {
   color: var(--mut);
-  font: 400 12.5px var(--font-mono);
+  font: 400 0.78125rem var(--font-mono);
   white-space: nowrap;
 }
 
@@ -620,7 +643,7 @@ a.lr:hover,
   border-radius: var(--radius-tag);
   background: var(--sf2);
   color: var(--ink2);
-  font: 500 11px var(--font-mono);
+  font: 500 0.6875rem var(--font-mono);
   letter-spacing: 0.03em;
   text-transform: uppercase;
 }
@@ -632,7 +655,7 @@ a.lr:hover,
   padding: 12px 20px 14px;
   border-top: 1px solid var(--line);
   color: var(--mut);
-  font-size: 13px;
+  font-size: 0.8125rem;
 }
 
 /* Status chips and Compare's marks. */
@@ -640,14 +663,16 @@ a.lr:hover,
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  height: 24px;
+  min-height: 24px;
   padding: 0 10px 0 8px;
   border-radius: var(--radius-pill);
   background: var(--sf2);
   color: var(--ink2);
-  font-size: 12.5px;
+  font-size: 0.78125rem;
   font-weight: 600;
-  white-space: nowrap;
+  min-width: fit-content;
+  max-width: 100%;
+  text-align: center;
 }
 
 .chipOk {
@@ -663,12 +688,19 @@ a.lr:hover,
   font-weight: 500;
 }
 
+/* A chip that grows with the reader's text size, as a growing button does. */
+.chip.grows {
+  height: auto;
+  min-height: 24px;
+  font-size: 0.78125rem;
+}
+
 .cmp {
   display: inline-flex;
   align-items: center;
   gap: 7px;
   color: var(--ink2);
-  font-size: 13px;
+  font-size: 0.8125rem;
   white-space: nowrap;
 }
 
@@ -689,19 +721,21 @@ a.lr:hover,
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  height: 34px;
+  min-height: 34px;
   padding: 0 13px;
   border: 1px solid var(--line2);
   border-radius: var(--radius-pill);
   background: none;
   color: var(--ink);
-  font: 500 13.5px var(--font-sans);
-  white-space: nowrap;
+  font: 500 0.84375rem var(--font-sans);
+  min-width: fit-content;
+  max-width: 100%;
+  text-align: center;
   cursor: pointer;
 }
 
 .filter small {
-  font: 400 11.5px var(--font-mono);
+  font: 400 0.71875rem var(--font-mono);
   opacity: 0.7;
 }
 
@@ -727,7 +761,7 @@ a.lr:hover,
   gap: 8px;
   min-width: 180px;
   max-width: 260px;
-  height: 34px;
+  min-height: 34px;
   box-sizing: border-box;
   margin-left: auto;
   padding: 0 10px;
@@ -744,7 +778,7 @@ a.lr:hover,
   outline: none;
   background: none;
   color: var(--ink);
-  font: 400 13.5px var(--font-sans);
+  font: 400 0.84375rem var(--font-sans);
 }
 
 .searchbox input::placeholder {
@@ -766,7 +800,7 @@ a.lr:hover,
   flex-wrap: wrap;
   gap: 4px 16px;
   color: var(--ink2);
-  font-size: 13px;
+  font-size: 0.8125rem;
 }
 
 .legend span {
@@ -801,14 +835,14 @@ a.lr:hover,
   border: 1px solid var(--line2);
   border-radius: var(--radius-button-large);
   color: var(--mut);
-  font-size: 12.5px;
+  font-size: 0.78125rem;
 }
 
 .day b {
   display: block;
   margin-bottom: 4px;
   color: var(--ink);
-  font-size: 13.5px;
+  font-size: 0.84375rem;
   font-weight: 600;
 }
 
@@ -849,7 +883,7 @@ a.lr:hover,
 }
 
 .big {
-  font: 500 34px var(--font-mono);
+  font: 500 2.125rem var(--font-mono);
   letter-spacing: -0.03em;
 }
 
@@ -868,14 +902,14 @@ a.lr:hover,
 
 .say {
   color: var(--mut);
-  font-size: 13px;
+  font-size: 0.8125rem;
 }
 
 .say b {
   display: block;
   margin-top: 2px;
   color: var(--ink);
-  font: 500 14px var(--font-mono);
+  font: 500 0.875rem var(--font-mono);
 }
 
 .settled .say b {
@@ -894,7 +928,7 @@ a.lr:hover,
   margin: 0;
   padding: 0 20px 16px;
   color: var(--ink2);
-  font-size: 14px;
+  font-size: 0.875rem;
   list-style: none;
 }
 
@@ -914,7 +948,7 @@ a.lr:hover,
   gap: 12px;
   padding: 14px 20px;
   color: var(--ink2);
-  font-size: 14px;
+  font-size: 0.875rem;
 }
 
 .notice span {
@@ -940,11 +974,11 @@ a.lr:hover,
   }
 
   .title {
-    font-size: 28px;
+    font-size: 1.75rem;
   }
 
   .titleSmall {
-    font-size: 24px;
+    font-size: 1.5rem;
   }
 
   .back {
@@ -978,7 +1012,7 @@ a.lr:hover,
     padding: 0;
     border: 0;
     border-radius: var(--radius-button-small);
-    font-size: 14px;
+    font-size: 0.875rem;
   }
 
   .tab[aria-current="page"] {
@@ -1015,7 +1049,7 @@ a.lr:hover,
   }
 
   .tileValue {
-    font-size: 19px;
+    font-size: 1.1875rem;
   }
 
   .rooms,
@@ -1047,12 +1081,12 @@ a.lr:hover,
   }
 
   .filter {
-    height: 44px;
+    min-height: 44px;
   }
 
   .searchbox {
     max-width: none;
-    height: 44px;
+    min-height: 44px;
     margin-left: 0;
   }
 
@@ -1072,11 +1106,11 @@ a.lr:hover,
   .day {
     min-height: 56px;
     padding: 7px 6px;
-    font-size: 11px;
+    font-size: 0.6875rem;
   }
 
   .day b {
-    font-size: 12px;
+    font-size: 0.75rem;
   }
 
   .diff {
@@ -1097,7 +1131,12 @@ a.lr:hover,
 
   .btn,
   .small {
-    height: 44px;
+    min-height: 44px;
+  }
+
+  .btn.grows,
+  .btn.small.grows {
+    min-height: 44px;
   }
 
   .rules li {

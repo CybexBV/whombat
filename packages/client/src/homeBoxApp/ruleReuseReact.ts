@@ -1,17 +1,54 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { formatLocaleOf } from '@whombat/core/i18n';
-import type { RoutineReuseReview, RuleReuseOutput } from '@whombat/home-api/v2';
+import type { RoutineReuseReview, RuleDetail, RuleReuseOutput } from '@whombat/home-api/v2';
 import { useEffect, useRef, useState } from 'react';
 import { clientTree } from '../i18n/catalog';
 import { HOME_RULE_REUSE_WORDS } from '../i18n/messages/homeRuleReuse';
 import { type HomeAppApi, homeAppError } from './api';
-import { homeAppQueryKey } from './react';
+import { homeAppQueryKey } from './reactBase';
 import { dropHomeRule } from './rulesCache';
 import { fillWords } from './words';
 
 type Targets = Extract<RuleReuseOutput, { status: 'targets' }>;
 type Slot = Targets['slots'][number] & { selected: string };
 type Phase = 'closed' | 'loading' | 'select' | 'review' | 'saved' | 'undone' | 'unavailable';
+
+/**
+ * What the Home box says the saved copy is, read back after the save: still reading, exactly what was reviewed (in the
+ * new room, switched off, setting only the controls chosen there), something else, or not readable now.
+ */
+export type RuleReuseCopyCheck = 'checking' | 'confirmed' | 'differs' | 'unknown';
+
+/** What the person reviewed and saved: the copy, its room and original room, and each control's original and match. */
+export interface RuleReuseSaved {
+  created: string;
+  room: string;
+  origin: string;
+  controls: readonly { from: string; to: string }[];
+}
+
+/**
+ * Whether the saved copy the Home box reads back is the one reviewed: the new rule, switched off, acting in the chosen
+ * room and not the original's, and setting exactly the matches chosen for the original's controls (never an original
+ * control, never anything else). Sensors it only reads aren't in a rule's row, so only the controls are compared.
+ */
+export function ruleReuseCopyCheck(
+  copy: Pick<RuleDetail, 'rule' | 'on' | 'rooms' | 'sets'>,
+  saved: RuleReuseSaved,
+): Exclude<RuleReuseCopyCheck, 'checking' | 'unknown'> {
+  const want = new Set(saved.controls.map((c) => c.to));
+  const sets = new Set(copy.sets);
+  const same =
+    copy.rule === saved.created &&
+    !copy.on &&
+    copy.rooms.includes(saved.room) &&
+    !copy.rooms.includes(saved.origin) &&
+    sets.size === want.size &&
+    [...want].every((value) => sets.has(value)) &&
+    !saved.controls.some((c) => c.from !== c.to && sets.has(c.from));
+  return same ? 'confirmed' : 'differs';
+}
+
 interface State {
   phase: Phase;
   busy: boolean;
@@ -26,6 +63,8 @@ interface State {
   ticket?: string;
   expires?: number;
   receipt?: Extract<RuleReuseOutput, { status: 'saved' }>;
+  /** The saved copy as the Home box reads it back. */
+  check?: RuleReuseCopyCheck;
 }
 
 const empty: State = {
@@ -72,6 +111,15 @@ function named<T extends { name: string }>(items: T[], id: (item: T) => string) 
   return items.map((item) =>
     counts.get(item.name) === 1 ? item : { ...item, name: `${item.name} (${id(item)})` },
   );
+}
+
+/** Names joined as the language joins them in a sentence (“A, B and C”). */
+function listOf(locale: string, names: readonly string[]): string {
+  try {
+    return new Intl.ListFormat(formatLocaleOf(locale), { type: 'conjunction' }).format(names);
+  } catch {
+    return names.join(', ');
+  }
 }
 
 /** Keep all choices and one-use tickets inside this mounted editor, bound to the exact open session. */
@@ -296,12 +344,35 @@ export function useHomeRuleReuse(app: HomeAppApi, rule: string, locale: string) 
       const out = await app.call('rules.reuse', { action: 'save', review: s.ticket });
       if (!current(id)) return;
       if (out.status !== 'saved' || out.created === rule) return unavailable(words.uncertain);
-      put({ ...s, phase: 'saved', ticket: undefined, receipt: out });
+      put({ ...s, phase: 'saved', ticket: undefined, receipt: out, check: 'checking' });
+      void readBack(id, {
+        created: out.created,
+        room: s.room,
+        origin: s.source?.origin.room ?? '',
+        controls: s.slots
+          .filter((slot) => slot.write)
+          .map((slot) => ({ from: slot.from.value, to: slot.selected })),
+      });
     } catch (e) {
       if (current(id)) unavailable(homeAppError(e)?.code === 'expired' ? words.changed : words.uncertain);
     } finally {
       void qc.invalidateQueries({ queryKey: homeAppQueryKey('rules') });
     }
+  }
+  /** Reads the saved copy back, so the person sees what the Home box holds rather than what was sent. */
+  async function readBack(id: number, saved: RuleReuseSaved) {
+    // Undo, Close or a new copy since then (a newer turn) leave the answer unused.
+    const still = () =>
+      id === turn.current &&
+      live.current.phase === 'saved' &&
+      live.current.receipt?.created === saved.created;
+    let check: RuleReuseCopyCheck;
+    try {
+      check = ruleReuseCopyCheck(await app.call('rule', { rule: saved.created }), saved);
+    } catch {
+      check = 'unknown';
+    }
+    if (still()) put({ ...live.current, check });
   }
   async function undo() {
     if (s.phase !== 'saved' || s !== live.current || !s.receipt || s.busy || !current(turn.current)) return;
@@ -318,6 +389,16 @@ export function useHomeRuleReuse(app: HomeAppApi, rule: string, locale: string) 
     } finally {
       void qc.invalidateQueries({ queryKey: homeAppQueryKey('rules') });
     }
+  }
+  function confirmedWords() {
+    const room = s.rooms.find((r) => r.room === s.room)?.name ?? s.room;
+    const targets = s.slots
+      .filter((slot) => slot.write)
+      .map((slot) => slot.candidates.find((c) => c.value === slot.selected)?.name ?? slot.selected);
+    // A copy that only reads sensors controls nothing: its room is what the Home box confirms.
+    return targets.length
+      ? fillWords(words.confirmedTargets, { room, targets: listOf(locale, targets) })
+      : fillWords(words.confirmedRoom, { room });
   }
   const last = s.source?.lastSuccess;
   const p = s.preview;
@@ -361,6 +442,9 @@ export function useHomeRuleReuse(app: HomeAppApi, rule: string, locale: string) 
       : '',
     seconds,
     created: s.receipt?.created ?? null,
+    check: s.check ?? null,
+    /** What the saved copy controls in its room, as the Home box read it back; empty until confirmed. */
+    confirmed: s.check === 'confirmed' ? confirmedWords() : '',
     canReview,
     canSave,
     open,

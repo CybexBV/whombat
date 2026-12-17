@@ -4,7 +4,9 @@
  * Fix it from here, the manual path while the app can't reach the home, and the Matter guide.
  *
  * Two halves. The harness (`/visual/everyday.html`) draws each card in each of its states from the shared views for an
- * owner, an admin and a member. The app in fixture mode (Linden Lane, `whombat:fixture-homeboxes`) shows the same cards
+ * owner, an admin and a member, and walks a new household through its first ten minutes on a home of its own with
+ * invented equipment (`area=journey`), each step ticked only by that home's answers about one lamp. The app in fixture
+ * mode (Linden Lane, `whombat:fixture-homeboxes`) shows the same cards
  * on their real pages: a device that stopped answering, the home out of reach and back, Add a Matter device with a
  * Bluetooth-only code, and a home that is set up (no steps).
  *
@@ -152,7 +154,7 @@ function expectClean(found: Findings, where: string) {
 
 /* The harness: every card in every state ------------------------------------------------------------------------- */
 
-async function openHarness(page: Page, area: Area, theme: Theme, lang: Lang, width: number) {
+async function openHarness(page: Page, area: Area | 'journey', theme: Theme, lang: Lang, width: number) {
   await page.setViewportSize({ width, height: width < 600 ? 844 : 900 });
   await page.emulateMedia({ colorScheme: theme });
   await page.clock.setFixedTime(NOW);
@@ -186,6 +188,16 @@ async function expectRoles(page: Page, area: Area, lang: Lang) {
       ).toHaveCount(0);
       await expect(act('admin-paused', 'switch')).toHaveCount(0);
       await expect(step('admin-paused', 'operate').getByRole('status')).toHaveText(w.setup.operate.paused);
+      // The lamp's routine is saved but off: the step stays to do and opens that routine, not a new one.
+      await expect(step('owner-routine-off', 'routine')).toHaveAttribute('data-state', 'now');
+      await expect(act('owner-routine-off', 'routine')).toHaveAttribute(
+        'data-home-everyday-routine',
+        'hr_dusk',
+      );
+      await expect(act('owner-routine-off', 'routine')).toHaveText(w.setup.routine.open);
+      // A lamp the Home box only watches gets no switch, and the step says why.
+      await expect(act('admin-cannot', 'switch')).toHaveCount(0);
+      await expect(step('admin-cannot', 'operate').getByRole('status')).toHaveText(w.setup.operate.cannot);
       break;
     case 'member':
       // A member sees how far the home is: devices, rooms and routines are an owner's or admin's.
@@ -290,6 +302,97 @@ for (const area of AREAS) {
         }
       });
     }
+  }
+}
+
+/* A new household's own home, step by step ------------------------------------------------------------------------ */
+
+for (const theme of THEMES) {
+  for (const lang of LANGS) {
+    test(`a new household finds, places, switches and makes a routine for one lamp (${theme}, ${lang})`, async ({
+      page,
+    }) => {
+      const w = words(lang).setup;
+      for (const width of [320, 1440]) {
+        await openHarness(page, 'journey', theme, lang, width);
+        const card = story(page, 'fresh');
+        const step = (id: string) => card.locator(`[data-home-everyday-step="${id}"]`);
+        const done = async (...ids: string[]) => {
+          for (const id of ids) await expect(step(id)).toHaveAttribute('data-state', 'done');
+        };
+        const tick = (id: string) => card.locator(`[data-journey="${id}"]`).click();
+        const progress = card.getByRole('progressbar');
+        const clean = async (at: string) => {
+          await settle(page, 100);
+          expectClean(await inspect(page, '[data-everyday-story]', width < 720), `journey ${at} at ${width}`);
+          await shot(page, `journey-${at}-${width}-${theme}-${lang}`);
+        };
+
+        // Nothing yet: the phone is next, and a screen reader hears each step's number, title and state.
+        await expect(progress).toHaveAttribute('aria-valuenow', '0');
+        await expect(step('phone')).toHaveAttribute('aria-current', 'step');
+        await expect(step('phone').locator('b')).toContainText(
+          w.spoken
+            .replace('{n}', '1')
+            .replace('{count}', '5')
+            .replace('{title}', w.phone.title)
+            .replace('{state}', w.state.now),
+        );
+        await clean('new');
+
+        // The phone counts once the home has it among the person's ways in.
+        await tick('phone');
+        await done('phone');
+        await expect(step('lamp')).toHaveAttribute('aria-current', 'step');
+
+        // Found: the steps follow the lamp this person can switch. The lantern in the pantry doesn't place it, and the
+        // towel rail's own confirmed switch doesn't switch it.
+        await tick('find');
+        await done('phone', 'lamp');
+        await expect(step('lamp')).toContainText('Window lamp');
+        await expect(step('room')).toHaveAttribute('aria-current', 'step');
+        await expect(step('operate')).not.toHaveAttribute('data-state', 'done');
+        await clean('found');
+
+        // The room, chosen and saved right here: ticked once the home has it.
+        const pick = step('room').getByRole('combobox', {
+          name: w.room.pick.replace('{name}', 'Window lamp'),
+        });
+        await pick.selectOption('study');
+        await step('room').getByRole('button', { name: w.room.save }).click();
+        await done('room');
+        await expect(step('room')).toContainText('Study');
+        // Its Save went with the choice: the step keeps the focus, so a screen reader reads where the lamp is now.
+        await expect(step('room')).toBeFocused();
+
+        // Switched from here: waiting until the lamp itself confirms.
+        await step('operate').getByRole('switch').click();
+        await expect(step('operate').getByRole('status')).toHaveText(
+          w.operate.waiting.replace('{name}', 'Window lamp'),
+        );
+        await done('operate');
+        await expect(step('operate')).toBeFocused();
+        await expect(progress).toHaveAttribute('aria-valuenow', '4');
+        await clean('switched');
+
+        // A routine about the towel rail ticks nothing; the lamp's own one, saved off, is opened to switch it on.
+        await tick('rail-routine');
+        await expect(step('routine')).toHaveAttribute('aria-current', 'step');
+        const routine = step('routine').locator('a[data-home-everyday-act="routine"]');
+        await expect(routine).toHaveAttribute('data-home-everyday-routine', 'new');
+        await tick('lamp-routine');
+        await expect(routine).toHaveAttribute('data-home-everyday-routine', 'hr_evening');
+        await expect(routine).toHaveText(w.routine.open);
+        await expect(step('routine')).toContainText('“Evening window”');
+        await expect(progress).toHaveAttribute('aria-valuenow', '4');
+        await clean('routine-off');
+
+        // On: the lamp is in a room with a routine that runs, so the steps leave.
+        await tick('routine-on');
+        await expect(card.locator('[data-home-everyday-setup]')).toHaveCount(0);
+        await expect(card.locator('[data-journey-left]')).toBeVisible();
+      }
+    });
   }
 }
 

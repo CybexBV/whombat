@@ -14,8 +14,11 @@ import { sha256Hex as sha256HexOf } from '@whombat/core/audit';
 import { type DevicePage, HOME_API as HOME_API_1 } from '@whombat/home-api';
 import {
   AppFrame,
+  AppSensorsInput,
+  answerForMinor,
   askerRefusal,
   CLAIM_JOBS,
+  errorForMinor,
   type GivenRole,
   HOME_API,
   HOME_APP_PROLOGUE,
@@ -47,6 +50,7 @@ import {
   type PeerIdString,
   pairWaitSeconds,
   readCall,
+  rulesHelpersRouteAllowed,
   type SceneRow,
 } from '@whombat/home-api/v2';
 import { cpaceResponderRespond } from '@whombat/protocol/claim';
@@ -56,31 +60,36 @@ import {
   deserializeIdentity,
   generateIdentity,
   type Identity,
-  memoryByteStreamPair,
   type SecureConnection,
 } from '@whombat/secure-channel';
 import { createFakeHomeBox } from '../homeBox/fake';
 import { createFakeHomeDashboards } from '../homeBox/fakeDashboards';
-import { createFakeDeviceSetup } from '../homeBox/fakeDeviceSetup';
+import { createFakeDeviceSetup, FAKE_NEW_HOME_JOINERS } from '../homeBox/fakeDeviceSetup';
 import { createFakeHomeEnergy } from '../homeBox/fakeEnergy';
 import { createFakeHomeHealth } from '../homeBox/fakeHealth';
 import { createFakeMigration, type FakeMigration } from '../homeBox/fakeMigration';
 import { createFakeHomeModes } from '../homeBox/fakeModes';
 import { createFakeHomeQuickAccess } from '../homeBox/fakeQuickAccess';
 import { createFakeHomeRules } from '../homeBox/fakeRules';
-import { deriveHomeJoinConfirmTags, joinHomeBoxOverPipe } from '../homeBox/v2/join';
-import type { HomeSealedPipe } from '../homeBox/v2/session';
+import { deriveHomeJoinConfirmTags } from '../homeBox/v2/join';
 import { decodeBase64, encodeBase64 } from '../homeBox/v2/tunnel-pipe';
+import { createDemoAlarm, isAlarmCall } from './fakeAlarm';
+import { createDemoAppSensors } from './fakeAppSensors';
 import { fakeHomeBackups, fakeMaintenance, fakeRecoveryCheck } from './fakeBackups';
+import { boxId, randomBytes } from './fakeBoxIds';
+import { createDemoCameras, isCameraCall } from './fakeCameras';
 import { createFakeHomeDiscovery } from './fakeDiscovery';
+import { createDemoMedia, isMediaCall } from './fakeMedia';
 import { createFakeMoveAi } from './fakeMoveAi';
 import { createFakeMoveIn } from './fakeMoveIn';
 import { createFakeHomeNotify } from './fakeNotify';
 import { createFakeHomeRemoteHelp, type FakeHomeRemoteHelp } from './fakeRemoteHelp';
+import { createDemoSetup, isDemoSetupCall } from './fakeSetupCalls';
+import { createDemoWorkflows, isWorkflowCall } from './fakeWorkflows';
 import {
   FAKE_WORLD_HOME_HOST,
+  FAKE_WORLD_HOME_OTHERS,
   FakeWorldHome,
-  type FakeWorldHomeSummary,
   type FakeWorldJoin,
   type FakeWorldPerson,
   type FakeWorldWay,
@@ -89,34 +98,26 @@ import {
   fakeWorldHomeMe,
   fakeWorldHomePeople,
   fakeWorldHomeWayOf,
-  fakeWorldJoinCode,
 } from './fakeWorld';
+import { fakeWorldInviteJoins, fakeWorldOtherJoins } from './fakeWorldJoiners';
+import { fakeWorldStreamPipe } from './fakeWorldStreamPipe';
+import { createFakeWorkshop } from './workshopFake';
+
+export { fakeWorldStreamPipe };
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
-const BASE32 = 'abcdefghijklmnopqrstuvwxyz234567';
 const LIMITS = { handshakeTimeoutMs: 10_000, maxMessageBytes: HOME_LINK_FRAME_MAX_BYTES };
 
 type CallResult = { ok: true; output: unknown } | { ok: false; error: HomeError };
 type JoinDone = Extract<JoinFrame, { t: 'join_done' }>;
 type JoinOutcome = { done: JoinDone } | { refused: Extract<JoinFrame, { t: 'join_refused' }> };
 
-function randomBytes(n: number): Uint8Array {
-  const out = new Uint8Array(n);
-  crypto.getRandomValues(out);
-  return out;
-}
-
 /** Random letters from the Home box's alphabet, as its screen shows them. */
 export function fakeWorldLetters(random: (n: number) => Uint8Array = randomBytes): string {
   return [...random(PAIR_LETTERS_LENGTH)]
     .map((b) => PAIR_LETTERS_ALPHABET[b % PAIR_LETTERS_ALPHABET.length])
     .join('');
-}
-
-/** A Home box id (`hp_`, `hw_`, `hi_`, `hj_`) with 16 random characters. */
-function boxId(prefix: 'hp' | 'hw' | 'hi' | 'hj'): string {
-  return `${prefix}_${[...randomBytes(16)].map((b) => BASE32[b % 32]).join('')}`;
 }
 
 function base64url(bytes: Uint8Array): string {
@@ -147,62 +148,6 @@ export function fakeWorldHomeIdentity(seed: string, publicKey: string): Identity
   );
 }
 
-/**
- * Sealed bytes both ways over one end of an in-memory stream, as the apps' join and session read a route: what a
- * made-up person's own phone uses to reach the Home box, and the tests.
- */
-export function fakeWorldStreamPipe(stream: ByteStream): HomeSealedPipe {
-  const dataListeners = new Set<(bytes: Uint8Array) => void>();
-  const closeListeners = new Set<(why: 'closed') => void>();
-  const early: Uint8Array[] = [];
-  let closed = false;
-  const finish = () => {
-    if (closed) return;
-    closed = true;
-    for (const l of [...closeListeners]) l('closed');
-    closeListeners.clear();
-  };
-  void (async () => {
-    try {
-      for (;;) {
-        const chunk = await stream.read();
-        if (chunk === null) break;
-        if (dataListeners.size === 0) early.push(chunk);
-        else for (const l of [...dataListeners]) l(chunk);
-      }
-    } catch {
-      // The other end went away.
-    } finally {
-      finish();
-    }
-  })();
-  return {
-    route: 'whombat',
-    async send(bytes) {
-      stream.write(bytes);
-      await stream.drained();
-    },
-    onData(listener) {
-      dataListeners.add(listener);
-      for (const chunk of early.splice(0)) listener(chunk);
-      return () => {
-        dataListeners.delete(listener);
-      };
-    },
-    onClose(listener) {
-      if (closed) listener('closed');
-      else closeListeners.add(listener);
-      return () => {
-        closeListeners.delete(listener);
-      };
-    },
-    async close() {
-      await stream.close().catch(() => {});
-      finish();
-    },
-  };
-}
-
 export interface FakeWorldHomeBoxOptions {
   /** The record as the fake world keeps it. */
   home: FakeWorldHome;
@@ -226,14 +171,9 @@ export interface FakeWorldHomeBox {
   /**
    * A channel reached it: the letters (through a Whombat on its network, at its own address, or a made-up person's
    * phone), or a person's sealed app session. `from` says whose app: the app under test or a control's; `route` how it
-   * came (through a Whombat that links it, or its own address), which the session's welcome says.
+   * came (on the home network, through a Whombat, or at its own address), which the session's welcome says.
    */
-  accept(
-    channel: 'letters' | 'app',
-    stream: ByteStream,
-    from?: 'app' | 'other',
-    route?: Extract<HomeRoute, 'whombat' | 'own_link'>,
-  ): void;
+  accept(channel: 'letters' | 'app', stream: ByteStream, from?: 'app' | 'other', route?: HomeRoute): void;
   /** Whether it answers at its own address now: its own Link is on and it is in reach. */
   answers(): boolean;
   /** Its own Link goes on (Whombat's account service added its code): it answers at `FAKE_WORLD_HOME_HOST`. */
@@ -246,6 +186,8 @@ export interface FakeWorldHomeBox {
   otherJoins(input: { name: string; kind: 'phone' | 'browser' }): Promise<string>;
   /** The owner answers the join of the app under test, from their own phone. */
   ownerAnswers(answer: GivenRole | 'no'): void;
+  /** See `FakeWorldHomeControls.inviteJoins`. */
+  inviteJoins(input: { link: string; kind: 'phone' | 'browser'; device: string }): Promise<boolean>;
   setReachable(on: boolean): void;
   /** The move from Home Assistant (Home API 2.4), kept in the record after each step. */
   readonly migration: FakeMigration;
@@ -256,6 +198,7 @@ export interface FakeWorldHomeBox {
 }
 
 interface AppSessionConn {
+  route: HomeRoute;
   person: string;
   way: string;
   key: string;
@@ -275,6 +218,21 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
   const identity = fakeWorldHomeIdentity(home.seed, options.publicKey);
   if (identity.peerId !== home.key) throw new Error('the seed is not this Home box’s key');
   const sessions = new Set<AppSessionConn>();
+  const workflows = createDemoWorkflows(
+    () => now().getTime(),
+    (id) => home.people.find((p) => p.person === id),
+  );
+  const { ines, teo } = FAKE_WORLD_HOME_OTHERS;
+  const present = (id: string) => home.people.some((p) => p.person === id);
+  const alarm = createDemoAlarm(
+    () => now().getTime(),
+    present,
+    present(ines.person) ? { owner: ines.person, member: teo.person } : undefined,
+  );
+  const cameras = createDemoCameras(
+    () => now().getTime(),
+    (id) => home.people.find((p) => p.person === id),
+  );
   /** The letters channels still open on a join, told the owner's answer. */
   const waiting = new Map<string, (outcome: JoinOutcome) => void>();
   /** What the joiner's app and Whombat called themselves, while this page lives (the record keeps neither). */
@@ -294,6 +252,8 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
     world: 'paired',
     now,
     owner: home.people.find((p) => p.role === 'owner')?.name ?? 'Owner',
+    // A new home starts empty, and its lamps take a moment to say they switched, as a Zigbee bulb does.
+    ...(home.newHome && { empty: true, controlTiming: { reportMs: 1500, stepMs: 700 } }),
   });
   const energy = createFakeHomeEnergy({ now });
   const discovery = createFakeHomeDiscovery({
@@ -307,6 +267,9 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
 
   const commit = (next: FakeWorldHome) => {
     home = FakeWorldHome.parse(next);
+    cameras.refresh();
+    workflows.refresh();
+    media.refresh();
     if (!stopped) options.save(home);
   };
   const change = (fn: (draft: FakeWorldHome) => void) => {
@@ -372,9 +335,18 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
   };
   // The move is made after the made-up home, which already speaks while the move sets itself up.
   let moving: FakeMigration | null = null;
+  let controlPaused = false;
+  const setup = createDemoSetup(
+    iso,
+    made,
+    () => controlPaused || moving?.migration().state === 'shadow',
+    (message, allowed) => live((conn) => roleOf(conn.person) === 'owner' && allowed(conn.route), message),
+    { seeded: !home.newHome },
+  );
   made.subscribeLive?.((message) => {
     if (message.kind === 'changed') live(() => true, { kind: 'changed', what: message.what });
     else if (message.kind === 'control') {
+      controlPaused = message.paused;
       const said = message as unknown as HomeLiveMessage;
       live(() => true, moving ? moving.live(said) : said);
     } else if (message.kind === 'values' || message.kind === 'compare' || message.kind === 'box')
@@ -394,7 +366,11 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
   });
   // Its automations and scenes (Home API 2.1), on the made-up home's devices.
   const rules = createFakeHomeRules({
+    seeded: !home.newHome,
+    mediaRoom: (player) => media.room(player),
+    resetMaintenance: () => media.resetImport(),
     now,
+    home: made.homeState,
     owner: home.people.find((p) => p.role === 'owner')?.name ?? 'Owner',
     emit: (message) => live(() => true, message),
     person: (id) => home.people.find((p) => p.person === id)?.name ?? null,
@@ -411,6 +387,28 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
     },
   });
 
+  const media = createDemoMedia({
+    now: () => now().toISOString(),
+    role: (id) => home.people.find((p) => p.person === id)?.role,
+    rule: (id) => rules.workshop.get(id)?.body,
+    scene: (id) => rules.hasScene(id),
+    imported: () => !!moving?.snapshot().broughtIn,
+    backupsOn: () => true, // This fixture schedules a nightly backup, even when it is late.
+    pause: () => (controlPaused ? 'paused' : null),
+    changed: (what) => live(() => true, { kind: 'changed', what: [what] }),
+  });
+  const workshop = createFakeWorkshop({
+    seeded: !home.newHome,
+    by: home.people.find((p) => p.role === 'owner')?.name,
+    hasImport: () => !!moving?.snapshot().broughtIn,
+    now,
+    rules: rules.workshop,
+    windowRun: rules.windowRun,
+    preview: (step) => notify.preview(step),
+    owner: ownerOf,
+    emit: (message) =>
+      live((conn) => roleOf(conn.person) !== 'member' && rulesHelpersRouteAllowed(conn.route), message),
+  });
   // Home modes and who's home (2.8), while this page lives: everyone starts not sharing, as on a real Home box.
   const modes = createFakeHomeModes({
     now,
@@ -450,7 +448,12 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
   });
   // Adding Zigbee, Hue and Matter devices and the voice assistants (2.8), into the made-up home.
   const deviceSetup = made.homeState
-    ? createFakeDeviceSetup({ home: made.homeState, now, emit: (message) => live(() => true, message) })
+    ? createFakeDeviceSetup({
+        home: made.homeState,
+        now,
+        emit: (message) => live(() => true, message),
+        ...(home.newHome && { joiners: FAKE_NEW_HOME_JOINERS }),
+      })
     : null;
 
   // The move from Home Assistant, from the record's snapshot (or the scenario a journey picked), kept after each step.
@@ -469,7 +472,18 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
     link: () => home.ownLink === true,
     now: () => now().getTime(),
     onChange: (person) => live((conn) => conn.person === person, { kind: 'changed', what: ['notify'] }),
+    onAnswer: rules.windowAnswered,
+    active: rules.windowActive,
+    people: () => home.people,
   });
+  const owner = ownerOf();
+  const primary = owner?.ways.find((w) => w.kind === 'browser' || w.kind === 'phone');
+  if (owner && primary) notify.seed({ ...primary, person: owner.person });
+  const sensors = createDemoAppSensors(
+    () => now().getTime(),
+    (id) => home.people.find((p) => p.person === id),
+    (person, people) => changed({ you: [person], people }),
+  );
   const migration = createFakeMigration({
     now,
     home: made,
@@ -477,6 +491,11 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
     owner: ownerName,
     through: options.through ?? 'Burrow HQ',
     emit: (message) => live(() => true, message),
+    emitLedger: (message) =>
+      live((conn) => {
+        const role = roleOf(conn.person);
+        return role === 'owner' || role === 'admin';
+      }, message),
     ...(kept && 'scenario' in kept ? { scenario: kept.scenario } : kept ? { snapshot: kept } : {}),
     onChange: () =>
       change((h) => {
@@ -788,6 +807,7 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
         change((h) => {
           h.people = [person];
         });
+        notify.seed({ ...app, person: person.person });
         await send({
           t: 'join_done',
           person: person.person,
@@ -856,11 +876,28 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
   const answer = async (
     call: HomeCallName,
     input: Record<string, unknown>,
-    who: { person: string; way: string; lang?: 'en' | 'nl' },
+    who: { person: string; way: string; route: HomeRoute; lang?: 'en' | 'nl' },
+    minor: number,
   ): Promise<CallResult> => {
     const person = home.people.find((p) => p.person === who.person);
-    if (!person) return { ok: false, error: { code: 'removed' } };
+    if (!person?.ways.some((w) => w.way === who.way)) return { ok: false, error: { code: 'removed' } };
+    if (isMediaCall(call))
+      return { ok: true, output: media.answer(call, input, person.person, person.role, who.route) };
+    if (isWorkflowCall(call))
+      return {
+        ok: true,
+        output: workflows.answer(call, input, person.person, person.role, who.route, who.lang),
+      };
+    if (isAlarmCall(call)) return { ok: true, output: alarm.answer(call, input, person, who.route) };
+    if (isCameraCall(call))
+      return { ok: true, output: cameras.answer(call, input, who, person.person, who.route) };
+    if (isDemoSetupCall(call)) return setup(call, input, person, who.route, workshop, minor);
     switch (call) {
+      case 'app.sensors': {
+        const way = person.ways.find((w) => w.way === who.way);
+        if (!way) return { ok: false, error: { code: 'removed' } };
+        return { ok: true, output: sensors.answer(AppSensorsInput.parse(input), person.person, way) };
+      }
       case 'me':
         return { ok: true, output: me(who.way) };
       case 'me.rename':
@@ -1077,6 +1114,7 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
         const told = notify.answer(call, input, {
           person: person.person,
           way: who.way,
+          role: person.role,
           wayName: person.ways.find((w) => w.way === who.way)?.name ?? person.name,
         });
         if (told) return told;
@@ -1087,6 +1125,8 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
         const movedIn = moveIn.answer(call, input, { role: person.role, name: person.name });
         if (movedIn) return movedIn;
         const moved = migration.answer(call, input, {
+          person: person.person,
+          route: who.route,
           role: person.role,
           name: person.name,
           ...(who.lang && { lang: who.lang }),
@@ -1102,7 +1142,7 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
         if (quickly) return quickly;
         const sorted = moveAi.answer(call, input, { role: person.role });
         if (sorted) return sorted;
-        const ruled = rules.answer(call, input, { role: person.role, name: person.name });
+        const ruled = rules.answer(call, input, { ...person, minor });
         if (ruled) return ruled;
         const energized = energy.answer(call, input);
         if (energized) return energized;
@@ -1142,6 +1182,7 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
     const target = home.people.find((p) => p.person === person);
     const gone = target?.ways.find((w) => w.way === way);
     if (!target || !gone) return;
+    sensors.forget(person, way);
     notify.forget({ way });
     change((h) => {
       const p = h.people.find((x) => x.person === person);
@@ -1155,7 +1196,9 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
   const removePerson = (person: string, removed: boolean) => {
     const target = home.people.find((p) => p.person === person);
     if (!target) return;
+    sensors.forget(person);
     notify.forget({ person });
+    modes.forget(person);
     change((h) => {
       h.people = h.people.filter((p) => p.person !== person);
       h.invites = h.invites.filter((i) => i.person !== person);
@@ -1242,6 +1285,7 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
         if (w) w.lastSeen = iso();
       });
       conn = {
+        route,
         person: found.person.person,
         way: found.way.way,
         key: appKey,
@@ -1313,7 +1357,10 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
     } catch {
       ch?.abort(new Error('Session ended'));
     } finally {
-      if (conn) sessions.delete(conn);
+      if (conn) {
+        cameras.end(conn);
+        sessions.delete(conn);
+      }
       if (!ch) stream.abort(new Error('Session ended'));
     }
   };
@@ -1334,8 +1381,8 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
     // From 2.22 Bring in reads the zip and the Home box's own connection in one preview: not without a connection.
     if (parsed.call === 'import.preview' && from?.combineLive && migration.migration().homeAssistant === null)
       return { ok: false, error: { code: 'home_assistant', problem: 'not_connected' } };
-    const result = await answer(parsed.call, (parsed.input ?? {}) as Record<string, unknown>, conn);
-    if (!result.ok) return result;
+    const result = await answer(parsed.call, (parsed.input ?? {}) as Record<string, unknown>, conn, minor);
+    if (!result.ok) return { ok: false, error: errorForMinor(result.error, minor, HOME_API) };
     // From 2.22 the preview says what it read, and what the folder added that the connection doesn't show.
     if (parsed.call === 'import.preview' && minor >= HOME_MOVE_IN_MINOR) {
       const files = from?.kind === 'zip';
@@ -1347,7 +1394,10 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
     }
     // Every answer in Home API 2's own shape, as the app reads it.
     try {
-      return { ok: true, output: homeAnswerOutput(parsed.call, result.output) };
+      return {
+        ok: true,
+        output: answerForMinor(parsed.call, homeAnswerOutput(parsed.call, result.output), minor),
+      };
     } catch (error) {
       console.error(`The fake Home box's answer to ${parsed.call} doesn't fit Home API 2`, error);
       return { ok: false, error: { code: 'unknown_call', call: parsed.call } };
@@ -1355,6 +1405,9 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
   };
 
   /* Controls --------------------------------------------------------------------------------------------------- */
+
+  /** Someone else's app on the letters channel. */
+  const joiner = { key: home.key, letters: (stream: ByteStream) => box.accept('letters', stream, 'other') };
 
   const box: FakeWorldHomeBox = {
     key: home.key,
@@ -1402,21 +1455,8 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
       } else removeWay(found.person.person, found.way.way);
       return null;
     },
-    async otherJoins(input) {
-      const joiner = await generateIdentity();
-      const [mine, theirs] = memoryByteStreamPair();
-      box.accept('letters', theirs, 'other');
-      const outcome = await joinHomeBoxOverPipe({
-        pipe: fakeWorldStreamPipe(mine),
-        appIdentity: joiner,
-        letters: home.letters,
-        name: input.name,
-        joiner: { kind: input.kind, device: input.kind === 'phone' ? `${input.name}’s phone` : 'Browser' },
-        stopOnWaiting: true,
-      });
-      if (outcome.ok === false) throw new Error(`the join was refused: ${JSON.stringify(outcome.refused)}`);
-      return fakeWorldJoinCode(joiner.peerId);
-    },
+    otherJoins: (input) => fakeWorldOtherJoins(joiner, home.letters, input),
+    inviteJoins: (input) => fakeWorldInviteJoins(joiner, input),
     ownerAnswers(answerTo) {
       const join = [...liveJoins()].reverse().find((j) => j.from === 'app');
       if (!join) throw new Error('no join of the app’s waits');
@@ -1441,21 +1481,4 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
   return box;
 }
 
-/** The six letters' state and who is on it, for a journey's checks (`FakeWorldHomeControls.state`). */
-export function fakeWorldHomeSummary(home: FakeWorldHome, now: Date): FakeWorldHomeSummary {
-  return {
-    name: home.name,
-    letters: home.letters,
-    claimed: home.people.length > 0,
-    reachable: home.reachable,
-    people: home.people.map((p) => ({
-      name: p.name,
-      role: p.role,
-      ways: p.ways.map((w) => ({ kind: w.kind, device: w.kind === 'whombat' ? w.device : null })),
-    })),
-    joins: home.joins
-      .filter((j) => Date.parse(j.until) > now.getTime())
-      .map((j) => ({ name: j.name, kind: j.kind, code: fakeWorldJoinCode(j.key), from: j.from })),
-    invites: home.invites.filter((i) => Date.parse(i.until) > now.getTime()).length,
-  };
-}
+export { fakeWorldHomeSummary } from './fakeWorld';

@@ -19,6 +19,7 @@ import {
   type HomeOverview,
   type HouseholdLink,
   homeBoxAppWords,
+  homeChannelSetupOffered,
   homeDashboardWords,
   homeDiscoverySpoken,
   homeHouseholdWords,
@@ -27,7 +28,7 @@ import {
 } from '@whombat/client/home-box-app';
 import { useHomeMoveReadsNote } from '@whombat/client/home-box-app/react';
 import { QUERY_ROOT } from '@whombat/client/query';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { type LayoutChangeEvent, ScrollView, View } from 'react-native';
 import { type HomeHouseholdTab, homeHouseholdTabOf, homeTabOf } from '../../data/homeSection';
 import { HomeConnectionLine } from '../../homeBoxApp/ConnectionLine';
@@ -119,6 +120,15 @@ export function HomeScreen({ navigation, route }: Props) {
   );
   const asked = household ? homeHouseholdTabOf(route.params?.tab) : homeTabOf(route.params?.tab);
   const tab: HomeHouseholdTab = tabs.some((x) => x.id === asked) ? asked : household ? 'home' : 'rooms';
+  // Another tab opens at its top, as a page of its own would, however it was chosen (the row, a link in a tab, a
+  // notice). A redraw, or coming back from a room, a device or an automation and its editor, leaves the page where it
+  // was. Before the frame is drawn, so the new tab never shows at the old one's height.
+  const shownTab = useRef(tab);
+  useLayoutEffect(() => {
+    if (shownTab.current === tab) return;
+    shownTab.current = tab;
+    page.current?.scrollTo({ y: 0, animated: false });
+  }, [tab]);
   // A Home box says where the move from Home Assistant stands; while Home only reads until Take over, its card stands
   // for the pause on Rooms (control rests until then).
   const move = inBox ? (overview.data as HomeOverview | undefined) : undefined;
@@ -135,6 +145,13 @@ export function HomeScreen({ navigation, route }: Props) {
   const [discoverOpen, setDiscoverOpen] = useState(false);
   const canDiscover =
     inBox?.powers.setUp && inBox.state.phase === 'open' && homeDiscoverySpoken(inBox.state.api);
+  // The owner of a Home box at 2.25: channel review and their own MQTT and ESPHome devices.
+  const setUp = (push: boolean) =>
+    inBox &&
+    homeChannelSetupOffered(inBox.state.phase === 'open' ? inBox.state.api : inBox.version, inBox.role)
+      ? () =>
+          navigation.push('HomeBoxChannels', { box: inBox.box, back: w.tabs.devices, ...(push && { push }) })
+      : undefined;
   const overviewFloors = (overview.data?.floors ?? []).map((f) => ({ id: f.id, name: f.name }));
   const roomNames = useMemo(
     () => new Map((overview.data?.floors ?? []).flatMap((f) => f.rooms.map((r) => [r.id, r.name] as const))),
@@ -268,7 +285,10 @@ export function HomeScreen({ navigation, route }: Props) {
                   discover: canDiscover ? () => setDiscoverOpen(true) : null,
                   rooms: () => navigation.setParams({ tab: 'rooms' }),
                   routine: rules
-                    ? () => navigation.push('HomeRuleEdit', { back: inBox.name, homeBox: inBox.box })
+                    ? (rule) =>
+                        rule
+                          ? navigation.push('HomeRule', { rule, back: inBox.name, homeBox: inBox.box })
+                          : navigation.push('HomeRuleEdit', { back: inBox.name, homeBox: inBox.box })
                     : null,
                 }}
                 o={o}
@@ -364,6 +384,7 @@ export function HomeScreen({ navigation, route }: Props) {
                 valuesInAll={overview.data?.values ?? null}
                 open={open}
                 onDiscover={canDiscover ? () => setDiscoverOpen(true) : undefined}
+                onSetup={setUp(false)}
                 o={o}
               />
             ) : tab === 'energy' ? (
@@ -404,6 +425,7 @@ export function HomeScreen({ navigation, route }: Props) {
           onBringIn={
             owner ? () => navigation.push('HomeBoxMigrate', { box: inBox.box, back: inBox.name }) : undefined
           }
+          onPush={setUp(true)}
         />
       ) : null}
     </Screen>

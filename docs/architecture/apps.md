@@ -242,6 +242,35 @@ access to operator-configured event sources and fields. The box binds a review t
 checks the chosen controls again on save and creates the rule switched off. Previews never send messages
 or operate devices. Run details use recorded delivery results, leaving missing receipts unknown.
 
+From Home API 2.29 (`rules.helpers`) the helper card also keeps counters (whole numbers counted up, down, reset or set
+by hand) and numbers without a unit, and a card beside it says what the last Bring in did with each helper it found:
+those that need a person first, why one wasn't made or can't be used, what keeps its automations on Home Assistant,
+and Change to open the helper. Words and views come from `@whombat/client` `homeBoxApp/workshopHelpers.ts` and
+`rulesHelpers.ts`, the calls from `workshopHelpersReact.ts`; below 2.29 both apps use the 2.21 workshop, and undo is
+always the workshop's. At 2.29 the rule editors read helpers from `rules.helpers`, so a counter or a number without a
+unit is tested and set as a number. While the session is away the cards keep what Home said last and send nothing.
+
+Groups (Home API 2.26, `groups`) sit beside templates and helpers on the Automations tab (web
+`features/homeBox/HomeGroups.tsx`, phone `screens/homeBox/HomeGroups.tsx`). They are the owner's alone, reads too,
+on the home network or the box's own Link; the card isn't drawn for anyone else, and the cached answers are dropped
+when the person stops being the owner. Words, views and the four changes come from `@whombat/client`
+`homeBoxApp/groups.ts` (pure), the reads, pages and the preview → confirm flow from `groupsReact.ts`. A change is
+always previewed first, and the app offers Confirm only while the preview holds, the summary is less than two minutes
+old and the preview says what the change does (`groupPreviewHolds`). A confirmation with no answer is kept for that
+box and person, and Try again sends the same request id and token until the preview runs out.
+
+From 2.29 a group's details also send one of its actions (`groups.actions`; web
+`features/homeBox/HomeGroupActions.tsx`, phone `screens/homeBox/HomeGroupActions.tsx`), shown to the owner only on
+the same routes and sent only while connected with groups read in the last two minutes. The words come from
+`homeBoxApp/groupActions.ts` (pure) and the flow from `groupActionsReact.ts`. A preview lists each member with the
+value it is sent and what it reads now (never presence), and each member left out with why. The app offers Run only
+for a preview that the contract accepts and that is for the command asked (`homeGroupActionPreviewHolds`), and it
+runs it once with a request id made for that preview. A run with no answer is kept for that box and person; Try
+again sends the same run while the preview holds, and after that Check how it went reads it back (`result`). The
+same command becomes ordinary set steps for a new automation: the steps go to the editor for that box and owner
+once, within ten minutes. An automation's set steps can be compared with the group (`drift`); comparing changes
+nothing.
+
 In Settings → Backups an owner on 2.10 can save a recovery kit, list the backups Home can reach and
 restore one. Both apps use `homeBoxApp/backupKit.ts`. After Home checks the existing recovery code the
 app encrypts it with a separate key derived from the owner's passkey and source identity. The owner keeps
@@ -396,8 +425,8 @@ the screen's unlock. The screen page sends each control as `screen.control` on t
 screen again at once (`screenMode/ScreenMode.tsx`); in fixture mode `/use-as-screen?as=kitchenwall` is the kitchen wall
 against the made-up Home box ([home.md](../decisions/home.md)). With the fixture's Home box paired, the fake screens add the kitchen wall
 (`desk/fakeHomebox.ts`). A shared Home box at Home API 2.1 adds Automations (web `features/homeBox/HomeRules.tsx`,
-`/homebox/<key>/automations`, an automation's page and the take-over page under it; phone `screens/homeBox/
-AutomationsTab.tsx`, `HomeRuleScreen.tsx`, `HomeSwitchOverScreen.tsx`), a room's Scenes card and Automations here, and
+`/homebox/<key>/automations`, and an automation's page under it; phone `screens/homeBox/
+AutomationsTab.tsx` and `HomeRuleScreen.tsx`), a room's Scenes card and Automations here, and
 Rooms' whole-home scenes. Which Home API the Home box speaks comes from its session (`api` on the open connection); the
 words and views are `homeBox/rules.ts`, the reads and the switch `homeBoxApp/rulesReact.ts` (every page of `rules`,
 patched by `rule_ran` and a switch's answer in `homeBoxApp/rulesCache.ts`), and the made-up Home box's automations and
@@ -415,10 +444,26 @@ On a blank new automation from 2.13, both editors also offer a local English or 
 switches, measured equipment bindings and, where needed, presence sharing. `useRoutineRequest` holds the review in
 memory and rechecks it before Save. The request makes no device changes and the resulting rule starts off.
 From Home API 2.14 a rule from Home Assistant carries its check and its group ([home.md](../decisions/home.md)
-HOM-254): the take-over page (web `HomeTakeOver.tsx`, phone `screens/homeBox/takeOver.tsx`) lists each rule's check
-with its last comparison from `rules.check`, takes a group over together, and turns `check_needed` into the owner's
+HOM-254). Its check opens the move. When a switch needs the owner's approval, the apps (web `HomeTakeOver.tsx`,
+phone `screens/homeBox/takeOver.tsx`) turn `check_needed` into the owner's
 “Take over anyway” (`rules.switch` with `anyway`); a rule with `editable: false` shows “Can't be changed here” and no
 Edit. Their views are `homeBox/ruleChecks.ts`.
+From Home API 2.30 both editors can turn a message into an incident alert and start the same automation from
+an answer it offers. The recipient opens the alert on the receiving phone in that Home session. The client
+(`homeBoxApp/incidentAlerts.ts`) checks the box on return and discards late results after a switch. Opening and
+answering are separate calls. A lost answer needs an explicit retry. Settings also lets each person set quiet
+hours and review individual outside presence inputs at the revision they saw.
+
+From Home API 2.28 owners and admins see what an automation or scene sends before it acts
+([home-operation-reviews.md](../contracts/home-operation-reviews.md)): switching one on opens a review (web
+`HomeOperationReview.tsx` `SwitchReviewHere`, phone `screens/homeBox/operationReview.tsx` `HomeSwitchReviewSheet`, kept by
+each page with the switch) that reads every page of `rules.operations` for it and for every rule it switches with
+(`together`), and Switch on sends `rules.switch` with `reviewed` and each other rule's digest; switching off acts at once.
+A refusal with `operation` stays in the review and reads it again; one held only for its check takes it over anyway
+with the digest just reviewed. Both editors read their draft's review as it settles, keep Save shut until Home would
+accept it, and send `reviewed` with the save; an automation's page shows its approval and Approve again; Bring in's
+preview and commit count the calls Home has no operation for. At the end of Automations, **What Bring in left with
+Home Assistant** opens that list a page at a time (`view: 'gaps'`) and shows imported lighting routines from 2.32. Reads, views and words: `homeBoxApp/operationReview.ts`, `operationReviewReact.ts`; members never ask.
 From Home API 2.8 Rooms starts with the person's favourites (web `features/homeBox/HomeQuick.tsx`, phone
 `screens/homeBox/QuickAccess.tsx`): tiles that act in one tap and an edit mode over `favourites.set`, with “All lights
 off” (`lights.off`) for the home, each floor and each room; the tile's action, the list's order, what can be added and
@@ -566,7 +611,11 @@ Home's AI (Home API 2.14, HOM-253) works on What still needs Home Assistant in b
 starts `move.ai.start` after the disclosure, follows the run through the `move_ai` live message, then reads every page
 of `move.ai.proposals` (following `next` to its end, at most 50 pages) and sends `move.ai.decide`, a safety suggestion
 on a call of its own. The page shows, counts and accepts only the rules for what Home Assistant still runs and the
-answers to Home's guesses (`homeMoveAiShown`); a note on what stays isn't counted. Accept all safe ones sends the safe
+answers to Home's guesses (`homeMoveAiShown`). A note on what stays isn't counted. For each suggested routine
+`homeMoveEffects.ts` reads the triggers, conditions, steps, undo and affected originals from the proposal itself.
+Both apps show these after the AI's sentence. Thresholds and waits keep their exact values. Bring in counts the
+routines Home will save separately from the original automations, since one original can produce several routines.
+Accept all safe ones sends the safe
 ones of those by id; one that became a safety item since waits for the owner, and the rest go again without it. Until
 the suggestions are read the page says nothing of them, and a failed read says so with Try again. Its reads are
 `homeBoxApp/homeMoveAiReact.ts`. A rule the Home box holds back from Take over shows why, inferred from Home's AI
@@ -582,6 +631,148 @@ move once (HOM-136); the live `changed` naming `migration` reads them again (`ho
 box's move is `homeBox/fakeMigration.ts`; fixture mode picks where it stands with `whombat:fixture-home-migration`, and
 the Home API minor the made-up box says with `whombat:fixture-home-api` (`2.22` shows the page of a box that updates
 first). The demo world's Home box starts the move from its first step.
+
+From [Home API 2.24](../contracts/home-move-in.md) **What still needs Home Assistant** also lists Home
+Assistant's automations one by one (`migration.ledger`; web `HomeMigrationLedger.tsx` on `?status&ledger`, phone
+`MigrateLedger.tsx` inside the status screen), for owners and admins; an older box keeps its usual view and is never asked for a ledger. Its words and views are `@whombat/client` `homeBoxApp/migrationLedger.ts` (words in
+`i18n/messages/homeLedger.ts`), its reads and changes `homeBoxApp/migrationLedgerReact.ts`. The versioned summary
+carries the score of the fixed list and the one before it; the automations, essential tasks and groups are read a page
+at a time following `next` (a list the ledger changed under starts over from its first page), and one automation's
+parts and proposed values only when it is opened. A row's stage shows only as far as `ledgerStageHolds` proves it, so
+something done through Home Assistant never shows as on Home alone. Check the guesses opens Brought in.
+Match its values opens Channels for an owner from Home API 2.25. A member or a box without channel review
+gets no shortcut to that page.
+The owner's three changes (`essential.set`, `changes.accept`, `task.add`) are offered only when `migrationLedgerView`
+says `choose`: the owner, connected on the home network or the box's own Link, with a summary checked in the last two
+minutes and lists read at its revision. Each press is one request; a lost answer keeps that change in the box's query
+cache and Try again sends it again unchanged, the same request at the same revision, so the box answers `again`
+instead of adding a second task. A refusal lets it go and reads the ledger again. Live `changed: migration` reads it
+again too.
+
+From [Home API 2.25](../contracts/home-move-in.md#channels-and-local-push-setup-on-home-api-225) the owner gets
+**Channels and local devices** (web route `channels`, `HomeChannelSetupPage.tsx` with `HomeChannelReview.tsx` and
+`HomePushSetup.tsx`, `?push` for local devices; phone `HomeBoxChannels` on `homebox/:box/channels`,
+`ChannelSetupPage.tsx` with `PushSetupParts.tsx`). Devices opens it beside Find devices, and Find devices offers its MQTT
+and ESPHome part; both show only when `homeChannelSetupOffered` says the box speaks 2.25 and the person is its owner. The
+words and views are `@whombat/client` `homeBoxApp/deviceChannels.ts` and `homeBoxApp/pushSetup.ts` (words in
+`i18n/messages/homeChannels.ts` and `homePushSetup.ts`), the reads and changes `homeBoxApp/channelSetupReact.ts`.
+`useHomeSetup` asks a summary only of the owner connected on the home network or the box's own Link; an older box, an
+admin or member, and a linked Whombat's route are never asked, and each part says why. While the session is down the
+page keeps what it read and offers nothing to change. Lists are read a page at a time following `next` and start over
+when the revision moves under them. Channel review shows each value's protocol identity, writer and freshness, the ties
+between devices that claim the same output (choose one writer, or revoke the choice), and the automations held until
+the owner acts, each with its next step on a page that already exists. Local push setup shows each family's budget,
+what was found with the fields Home can't use, what was added and how to repair it, and the operator's broker
+connections, nodes and keys by name only, never a key, address or topic. Every change is a preview first
+(`writer.preview`, `preview`) that says what it touches and the capacity it leaves; only a preview that fits carries a
+confirmation token. `useHomeSetupChange` keeps the token in memory, never on the page or in a link, and sends it once
+with a fresh request. A lost answer keeps that confirmation in the box's query cache and Try again sends it unchanged, so
+the box answers `again`; a token that ran out reads the summary again and says the outcome is unknown. A preview lapses
+when it expires or the revision moves, and switching box drops it. Live `changed` with `devices` or `rules` reads
+channel review again, and with `devices`, `discovery` or `connectors` reads push setup again (`homeBoxApp/live.ts`).
+
+From [Home API 2.27](../contracts/home-move-in.md#entity-coverage-and-app-sensors-on-home-api-227) the move's page has a
+third view beside the things and the automations: Home Assistant's entries by what each needs (`migration.entities`;
+web `HomeEntityCoverage.tsx` on `?status&entities`, phone `MigrateEntities.tsx` inside the status screen), for owners
+and admins; on the web the move's first page links to it with one line. Its words and views are `@whombat/client`
+`homeBoxApp/entityCoverage.ts` (words in `i18n/messages/homeEntities.ts`), its reads and the owner's choice
+`homeBoxApp/entityCoverageReact.ts`. The app works the score out again from the fixed list's counts and never takes
+one on trust: needed is 95 % rounded up, the percentage two decimals rounded down in the page's language, and a list not
+read whole shows the counts with no percentage and is never met. The list before stays beside it. The tracks show only
+those with entries, and what Home can't support stays apart by kind (hardware, accounts, kinds of value, Home Assistant
+alone). Everyone who may read sees the summary and the work left, a page at a time; only the owner on the home network
+or the box's own Link opens every entry, its checks read when a row is opened, and moves the fixed list. A row shows
+only the stage it proves (`homeEntityStage`), so one Home Assistant still switches never counts. Moving the list is a
+preview, then Confirm with its single-use token, held in memory only while it lasts and the revision stands; a lost
+answer keeps the confirmation in the box's query cache for Try again with the same request, and a token that ran out
+reads the summary again and says the outcome is unknown. A summary older than two minutes stops offering the choice on
+time; nothing reads again by itself except live `changed` with `migration`.
+
+From 2.27 Settings also has **Phone battery** (`app.sensors`; web `HomeAppSensors.tsx`, phone `AppSensorsPart.tsx`, words
+in `i18n/messages/homeAppSensors.ts`, views `homeBoxApp/appSensors.ts`, reads and changes `appSensorsReact.ts`). Only
+the phone app, on a session whose own way in is a phone, offers to start: nothing is picked, and Start names what is
+still missing (what to share, who sees it, for how long). The web never starts one, and a shared wall screen never
+shows it; the web shows the person's sharings with Stop and what people share with everyone. A start or stop is one request, kept for Try again
+when the answer is lost. The phone measures its battery through `modules/whombat-battery` (Android's last battery
+broadcast, iOS's battery monitoring on for the read only) and only in `appSensorsHere.ts`, which the Home box's pages
+keep: while this phone's own sharing holds, the app is in front and the session is open, once and then every quarter
+hour, sending only what the sharing grants. In the background, offline or without a sharing nothing is measured. Live
+`changed` with `you` or `people` reads the sharings again.
+
+From 2.31 Home has **Cameras** under Around the house, and the owner's Settings **Camera access** (`cameras`,
+`cameras.snapshot`, `cameras.access`; web `HouseholdCameras.tsx` and `HouseholdCameraAccess.tsx`, phone
+`screens/homeBox/HouseholdCameras.tsx` and `homeBoxApp/CameraAccessPart.tsx`, words in `i18n/messages/homeCameras.ts`,
+views `homeBoxApp/cameras.ts`, reads and changes `camerasReact.ts`). The list is read while the session is open, every
+20 seconds and never saved between sessions; each row says what goes on now and the last event. Snapshot shows only on
+a camera the person's own grant opens, on the home network or the box's own Link. Its pieces are asked one at a time
+and the picture shows only when they came in order with the size and SHA-256 Home named and it starts as a JPEG; it
+lives in the hook's memory alone (a revoked blob address on the web, an uncached inline one on the phone) and goes on
+Close, after two minutes, when the grant goes, the session changes or another Home box opens. Live view is never
+opened: neither app has a player that shows it inside, so the row says so. Camera access is the owner's: grants listed
+by person with Revoke, and Give access with nothing chosen for them (person, camera, what they may see, 1 to 90 days),
+sent once at the revision seen; a refusal or a lost answer reads the list again and nothing is sent again by itself.
+
+**Climate, water and charging** opens from Home on web and phone (`HomeWorkflows`, Home API 2.33).
+The shared `workflowsReact.ts` hooks validate each page and keep pending requests separate by family.
+Each status and control describes simulated equipment. The owner can preview a draft and save it switched
+off. Starting a rehearsal requires the reviewed digest. Members can ask for individual controls and the box
+checks each grant. Stopping all watering is available to everyone. Reviewing charging payment requests
+has its own owner page and never initiates a payment.
+
+From 2.34 Home has the **Alarm**, a rehearsal that is never connected to anything, and the owner's Settings **Alarm
+setup** (`alarm` and its requests, `alarm.setup` and its preview, save and operation; web `HomeAlarm.tsx` and
+`HomeAlarmSetup.tsx`, phone `screens/homeBox/HomeAlarm.tsx` and `homeBoxApp/HomeAlarmSetupPart.tsx`, words in
+`i18n/messages/homeAlarm.ts`, views `homeBoxApp/alarm.ts`, reads and changes `alarmReact.ts`). The card always says it
+is a rehearsal and that no siren, lock or gate moves. It is read while the session is open, every 10 seconds, and
+offers exactly the buttons the contract's controls give the person's own rights, role and route on an answer at most
+30 seconds old; each request is checked again just before it goes, names the revision seen, is sent once and never
+again by itself, and a refusal names what was in the way. Arming chooses nothing for the person: the mode and any zone
+left out are theirs. A lock or gate request is recorded and held back. The owner sees what needs them and what stands
+between the rehearsal and live equipment. The setup is the owner's, on the home network or the box's own Link: from
+scratch or from the saved one, zones and sirens chosen from the home's own values, each person's rights one by one;
+Home reviews the draft as a save would, and the save, always switched off, sends Home's token while it holds. Undo
+previews going back once. A saved setup rehearses in shadow or is switched off by its revision and digest. A draft
+and a review go when the person, role, session or Home box changes.
+The web and phone editors share `homeBoxApp/alarmSetupParts.ts` for lock and gate outputs, feedback, safety
+beams, tamper inputs, zone supervision, siren assignments and notification settings. Adding an output gives
+nobody permission to release it.
+
+From 2.35 Home has **Players and screens** under Around the house, an automation's page a **Players and screens**
+review for owners and admins, and the editors a **Use a player or screen** step (`media`, `media.act`, `media.review`,
+`media.grant`, `media.revoke`; web `HouseholdMedia.tsx`, `HomeMediaGrant.tsx` and `HomeRuleEditorMedia.tsx`, phone
+`screens/homeBox/HouseholdMedia.tsx`, `HomeMediaGrant.tsx` and `HomeRuleEditorMedia.tsx`, words in
+`i18n/messages/homeMedia.ts`, steps `homeBox/mediaSteps.ts`, views `homeBoxApp/media.ts`, reads and changes
+`mediaReact.ts`). The list is read while the session is open and again on live `changed` with devices, rooms, `you` or
+settings, never polled; a player that isn't fresh says when Home heard it. A player's sheet offers only what its `may`
+lists. Each press is one `media.act` with a request id of its own, sent once: an offline app or player sends nothing
+and nothing waits for later, a player set to Ask me sends only after the person's yes (a new request with
+`confirmed`), and an answer that never came is said as unknown and never sent again; every answer reads the players
+again. Playing together across rooms is an owner's or admin's explicit choice. The review lists the steps in the
+automation's order with the players each reaches and what blocks it; a grant ending is said as ended before Home is
+read again. Granting names the review read and a length the person chooses (nothing is chosen for them), only on the
+home network or the box's own Link; a refusal for changed steps reads the review again and never grants in its place.
+Revoking asks first and works from anywhere. A media step keeps exactly what it says, also for a player Home no longer
+lists, and pins its room only when the person asks for it.
+
+From 2.36 owners and admins have **Flows** and **Scripts** on Automations. Both apps use
+`homeBoxApp/flowsReact.ts` for `rules.flows` and the existing operation review for the effects of a draft.
+A flow keeps each script as reviewed. Changing a script leaves those copies alone until the person edits
+the flow and reviews it again. A save leaves the flow switched off. A live rules change refreshes both
+lists. The editors close when the person, role, session or box changes.
+
+From 2.37 **Energy** uses `equipment.review` in the owner's session on the home network. Only a missing
+pin offers choices. The preview names the model, allowed writes and bounds. Confirmation repeats those choices
+with a single-use token in the same session within five minutes. The driver checks the device again before use.
+The Automations list and detail read `burst` from the saved rule to explain which commands need spacing.
+Home refuses to start an oversized run. The owner or admin can switch it off and review an edit.
+
+The owner can review **Online accounts** in Settings on the home network or the Home box's own Link
+(`onlineAccountsReact.ts`, web `HomeOnlineAccounts.tsx`, phone `OnlineAccountsPart.tsx`). The session and route
+bound what can be read. The page shows consent, unused scopes, quota, provider failures and appliance freshness.
+The box cannot sign in. The move's maintenance view (`maintenanceReviewReact.ts`, web `HomeMaintenanceReview.tsx`,
+phone `MigrateMaintenance.tsx`) includes disabled and unjudged jobs. Owners and admins can read the effects of
+each step. A change of revision starts the list again. Only the owner can confirm or withdraw on the home
+network or the box's own Link. Both views refresh after a lost answer without repeating the change.
 
 This Whombat → Backups is one page on the web and the phone, its words and views `@whombat/client/managed`'s
 (`backup-options.ts`, `backup-cards.ts`): the top card follows where the backups stand (backing up now, the last backup

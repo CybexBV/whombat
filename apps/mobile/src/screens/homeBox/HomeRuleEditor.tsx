@@ -6,7 +6,9 @@
  * can't. Save confirms that draft. A scene is edited on a page of its own from a room's Scenes card. The form, its
  * checks and the words are `@whombat/client/home-box`'s, shared with the web; only owners and admins of a Home box at
  * 2.1 reach either page. From 2.21 an automation also picks the home's helpers and events, here on the home network or
- * the box's own Link; a scene never.
+ * the box's own Link; a scene never. From 2.32 a time window may last the whole day and hold only in some months, and a
+ * light's step may fade and keep a lowest level, where the Home box and that light take them (`rules.lighting`'s
+ * options); a rule that has them keeps them exactly.
  */
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import {
@@ -24,6 +26,7 @@ import {
   homeDraftSetNames,
   homeEditorRooms,
   homeFormProblemsAt,
+  homeIncidentAlertsSpoken,
   homeNewRuleForm,
   homeRuleEditable,
   homeRuleEditorWords,
@@ -33,9 +36,17 @@ import {
   homeSceneInput,
   homeSceneSetsNow,
 } from '@whombat/client/home-box';
-import { homeAppError } from '@whombat/client/home-box-app';
+import {
+  homeAppError,
+  homeGroupStepsForm,
+  homeGroupStepsNote,
+  homeOperationLookAgain,
+} from '@whombat/client/home-box-app';
 import {
   useHomeDraft,
+  useHomeGroupStepsTaken,
+  useHomeLightOptions,
+  useHomeOperationReview,
   useHomeRule,
   useHomeRuleSave,
   useHomeSceneDelete,
@@ -66,6 +77,8 @@ import {
   PartCard,
   Preview,
   Problems,
+  RuleAlerts,
+  RuleLighting,
   replace,
   SaveBar,
   SetValueRows,
@@ -74,9 +87,15 @@ import {
   ValueChoice,
   WhenRows,
 } from './HomeRuleEditorParts';
+import {
+  HomeDraftOperationsCard,
+  saveRefusalText,
+  useDraftOperationReview,
+  useOperationNames,
+} from './operationReview';
 import { HomeCard, HomeCardHead, HomeReading } from './parts';
 import { HomeEditorButton } from './rules';
-import { useHomeEditorChoices, useHomeRulesHere } from './rulesHere';
+import { homeOperationReviewsHere, useHomeEditorChoices, useHomeRulesHere } from './rulesHere';
 
 /* The automation page ------------------------------------------------------------------------------------------ */
 
@@ -93,6 +112,10 @@ export function HomeRuleEditScreen({ navigation, route }: RuleProps) {
   const { choices, values } = useRuleEditorChoices(rules, useHomeEditorChoices(rules), rawLocale);
   const notes = useRuleEventNotes(values, rule, rawLocale);
   const goBack = () => (navigation.canGoBack() ? navigation.goBack() : navigation.navigate('Tabs'));
+  // Steps a group handed over for a new automation, taken once for this Home box and this owner.
+  const scope = rules?.scope ?? null;
+  const you = scope?.state.phase === 'open' ? (scope.state.you as { person?: string } | null) : null;
+  const fromGroup = useHomeGroupStepsTaken({ box: scope?.box, person: you?.person }, rule === null);
   const d = rule ? (detail.data ?? null) : null;
   const back = route.params?.back ?? (d ? d.name : w.rule.back);
   const title = d ? homeFill(w.rule.editTitle, { name: d.name }) : w.rule.newTitle;
@@ -107,10 +130,11 @@ export function HomeRuleEditScreen({ navigation, route }: RuleProps) {
   if (d && !homeRuleEditable(d)) return page(<Notice text={w.refused.notEditable} />);
   if (!rules || !choices || (rule && !d))
     return page(<HomeReading failed={false} onRetry={() => void detail.refetch()} />);
-  const form = d ? homeRuleFormOf(d) : homeNewRuleForm();
+  const form = d ? homeRuleFormOf(d) : fromGroup ? homeGroupStepsForm(fromGroup) : homeNewRuleForm();
   if (!form) return page(<Notice text={w.rule.program} />);
   return page(
     <RuleEventNote.Provider value={notes}>
+      {!d && fromGroup ? <Notice text={homeGroupStepsNote(fromGroup, { locale: rawLocale })} /> : null}
       <RuleForm
         key={d?.changed.at ?? 'new'}
         initial={form}
@@ -155,7 +179,11 @@ function RuleForm({
   const [form, setForm] = useState(initial);
   const [named, setNamed] = useState(initial.name.trim().length > 0);
   const [failed, setFailed] = useState<string | null>(null);
-  const result = homeRuleInput(form, { rule, choices });
+  const minor = r?.minor ?? 0;
+  // What each light takes (2.32): asked only where the person may change automations and the Home box speaks it.
+  const lights = useHomeLightOptions(r?.app ?? null, minor, !!r?.may);
+  const lighting = useMemo(() => ({ minor, lights }), [minor, lights]);
+  const result = homeRuleInput(form, { rule, choices, minor, lights });
   const draft = useHomeDraft(r?.app ?? null, 'rules.draft', result.ok ? result.input : null);
   const save = useHomeRuleSave(r?.app ?? null);
   const ask = useRoutineRequest(
@@ -169,210 +197,225 @@ function RuleForm({
       setForm(next);
     },
   );
+  const alerts = useMemo(() => ({ offered: homeIncidentAlertsSpoken(minor), form }), [minor, form]);
   const problems = result.ok ? [] : result.problems;
   // The name asks only once the person has typed one or everything else is filled in.
   const shown = named ? problems : problems.filter((p) => p.at !== 'name' || problems.length === 1);
   const set = (patch: Partial<HomeRuleForm>) => setForm((f) => ({ ...f, ...patch }));
   const ready = draft.state === 'ready' ? draft.draft : null;
+  // From 2.28 Save waits until what the draft would send has been read whole and nothing stops it.
+  const ops = useDraftOperationReview(r, ready?.draft ?? null);
+  const names = useOperationNames(r);
   const until = form.until;
   return (
-    <>
-      {ask.visible && (
-        <HomeCard>
-          <View style={{ padding: 16, gap: 10 }}>
-            {!ask.editing && (
-              <>
-                <FormField
-                  multiline
-                  label={w.request.label}
-                  placeholder={w.request.example}
-                  maxLength={300}
-                  value={ask.text}
-                  onChangeText={ask.change}
-                  testID="home-routine-request"
-                />
-                <Hint text={w.request.hint} />
-              </>
-            )}
-            {ask.error && <Notice text={ask.error} />}
-            {ask.lines.map((line) => (
-              <Hint text={line} key={line} />
-            ))}
-            {ask.busy && <Hint text={w.request.checking} />}
-            {ask.run && <HomeEditorButton primary label={ask.action} onPress={ask.run} />}
-            {ask.reset && !save.isPending && <HomeEditorButton label={w.request.reset} onPress={ask.reset} />}
-          </View>
-        </HomeCard>
-      )}
-      <FormField
-        label={w.rule.name}
-        value={form.name}
-        onChangeText={(name) => {
-          setNamed(true);
-          set({ name });
-        }}
-        placeholder={w.rule.namePlaceholder}
-        maxLength={80}
-        error={named && homeFormProblemsAt(shown, 'name')[0] ? w.problem.name : null}
-        testID="home-rule-name"
-      />
-      <PartCard
-        title={w.rule.when}
-        sub={w.rule.whenSub}
-        add={
-          form.when.length < HOME_RULE_LIMITS.when
-            ? () => set({ when: [...form.when, homeBlankWhen('time')] })
-            : null
-        }
-        addLabel={w.rule.addWhen}
-      >
-        {form.when.map((when, i) => (
-          <Part
-            // biome-ignore lint/suspicious/noArrayIndexKey: a start has no id of its own.
-            key={i}
-            first={i === 0}
-            kinds={kinds.when}
-            kind={when.on}
-            kindWords={w.when}
-            onKind={(k) => set({ when: replace(form.when, i, homeBlankWhen(k)) })}
-            problems={homeFormProblemsAt(shown, `when.${i}`)}
-            onRemove={
-              form.when.length > 1 ? () => set({ when: form.when.filter((_, n) => n !== i) }) : undefined
-            }
-            w={w}
-          >
-            <WhenRows
-              when={when}
-              onChange={(next) => set({ when: replace(form.when, i, next) })}
-              choices={choices}
-              w={w}
-              locale={locale}
-            />
-          </Part>
-        ))}
-      </PartCard>
-      <PartCard
-        title={w.rule.onlyIf}
-        sub={w.rule.onlyIfSub}
-        add={
-          form.onlyIf.length < HOME_RULE_LIMITS.onlyIf
-            ? () => set({ onlyIf: [...form.onlyIf, homeBlankIf('value')] })
-            : null
-        }
-        addLabel={w.rule.addIf}
-      >
-        {form.onlyIf.length === 0 ? <Hint text={w.rule.onlyIfNone} /> : null}
-        {form.onlyIf.map((cond, i) => (
-          <IfPart
-            // biome-ignore lint/suspicious/noArrayIndexKey: a condition has no id of its own.
-            key={i}
-            first={i === 0}
-            cond={cond}
-            onChange={(next) => set({ onlyIf: replace(form.onlyIf, i, next) })}
-            onRemove={() => set({ onlyIf: form.onlyIf.filter((_, n) => n !== i) })}
-            problems={homeFormProblemsAt(shown, `onlyIf.${i}`)}
-            choices={choices}
-            w={w}
-            locale={locale}
-          />
-        ))}
-      </PartCard>
-      <PartCard
-        title={w.rule.do}
-        sub={w.rule.doSub}
-        add={
-          form.do.length < HOME_RULE_LIMITS.do ? () => set({ do: [...form.do, homeBlankDo('set')] }) : null
-        }
-        addLabel={w.rule.addDo}
-      >
-        <Steps
-          steps={form.do}
-          onChange={(steps) => set({ do: steps })}
-          at="do"
-          problems={shown}
-          choices={choices}
-          w={w}
-          locale={locale}
+    <RuleAlerts.Provider value={alerts}>
+      <RuleLighting.Provider value={lighting}>
+        {ask.visible && (
+          <HomeCard>
+            <View style={{ padding: 16, gap: 10 }}>
+              {!ask.editing && (
+                <>
+                  <FormField
+                    multiline
+                    label={w.request.label}
+                    placeholder={w.request.example}
+                    maxLength={300}
+                    value={ask.text}
+                    onChangeText={ask.change}
+                    testID="home-routine-request"
+                  />
+                  <Hint text={w.request.hint} />
+                </>
+              )}
+              {ask.error && <Notice text={ask.error} />}
+              {ask.lines.map((line) => (
+                <Hint text={line} key={line} />
+              ))}
+              {ask.busy && <Hint text={w.request.checking} />}
+              {ask.run && <HomeEditorButton primary label={ask.action} onPress={ask.run} />}
+              {ask.reset && !save.isPending && (
+                <HomeEditorButton label={w.request.reset} onPress={ask.reset} />
+              )}
+            </View>
+          </HomeCard>
+        )}
+        <FormField
+          label={w.rule.name}
+          value={form.name}
+          onChangeText={(name) => {
+            setNamed(true);
+            set({ name });
+          }}
+          placeholder={w.rule.namePlaceholder}
+          maxLength={80}
+          error={named && homeFormProblemsAt(shown, 'name')[0] ? w.problem.name : null}
+          testID="home-rule-name"
         />
-      </PartCard>
-      <PartCard
-        title={w.rule.until}
-        sub={w.rule.untilSub}
-        add={
-          until
-            ? until.do.length < HOME_RULE_LIMITS.do
-              ? () => set({ until: { ...until, do: [...until.do, homeBlankDo('set')] } })
+        <PartCard
+          title={w.rule.when}
+          sub={w.rule.whenSub}
+          add={
+            form.when.length < HOME_RULE_LIMITS.when
+              ? () => set({ when: [...form.when, homeBlankWhen('time')] })
               : null
-            : () => set({ until: { when: homeBlankWhen('value'), do: [homeBlankDo('set')] } })
-        }
-        addLabel={until ? w.rule.addDo : w.rule.addUntil}
-      >
-        {until ? (
-          <>
+          }
+          addLabel={w.rule.addWhen}
+        >
+          {form.when.map((when, i) => (
             <Part
-              first
+              // biome-ignore lint/suspicious/noArrayIndexKey: a start has no id of its own.
+              key={i}
+              first={i === 0}
               kinds={kinds.when}
-              kind={until.when.on}
+              kind={when.on}
               kindWords={w.when}
-              onKind={(k) => set({ until: { ...until, when: homeBlankWhen(k) } })}
-              problems={homeFormProblemsAt(shown, 'until.when')}
-              onRemove={() => set({ until: null })}
+              onKind={(k) => set({ when: replace(form.when, i, homeBlankWhen(k, form)) })}
+              problems={homeFormProblemsAt(shown, `when.${i}`)}
+              onRemove={
+                form.when.length > 1 ? () => set({ when: form.when.filter((_, n) => n !== i) }) : undefined
+              }
               w={w}
             >
               <WhenRows
-                when={until.when}
-                onChange={(next) => set({ until: { ...until, when: next } })}
+                when={when}
+                onChange={(next) => set({ when: replace(form.when, i, next) })}
                 choices={choices}
                 w={w}
                 locale={locale}
               />
             </Part>
-            <Steps
-              steps={until.do}
-              onChange={(steps) => set({ until: { ...until, do: steps } })}
-              at="until.do"
-              problems={shown}
+          ))}
+        </PartCard>
+        <PartCard
+          title={w.rule.onlyIf}
+          sub={w.rule.onlyIfSub}
+          add={
+            form.onlyIf.length < HOME_RULE_LIMITS.onlyIf
+              ? () => set({ onlyIf: [...form.onlyIf, homeBlankIf('value')] })
+              : null
+          }
+          addLabel={w.rule.addIf}
+        >
+          {form.onlyIf.length === 0 ? <Hint text={w.rule.onlyIfNone} /> : null}
+          {form.onlyIf.map((cond, i) => (
+            <IfPart
+              // biome-ignore lint/suspicious/noArrayIndexKey: a condition has no id of its own.
+              key={i}
+              first={i === 0}
+              cond={cond}
+              onChange={(next) => set({ onlyIf: replace(form.onlyIf, i, next) })}
+              onRemove={() => set({ onlyIf: form.onlyIf.filter((_, n) => n !== i) })}
+              problems={homeFormProblemsAt(shown, `onlyIf.${i}`)}
               choices={choices}
               w={w}
               locale={locale}
-              firstHasLine
             />
-          </>
-        ) : (
-          <Hint text={w.rule.untilNone} />
-        )}
-      </PartCard>
-      <Preview
-        draft={draft}
-        waiting={!result.ok}
-        sets={(dr) => homeDraftSetNames(dr.sets, choices)}
-        extra={(dr) => dr.takesOver.map((t) => t.name)}
-        note={rule ? w.preview.changeNote : w.preview.newNote}
-        choices={choices}
-        w={w}
-      />
-      <SaveBar
-        ready={!!ready && !ask.blocked}
-        saving={save.isPending}
-        failed={failed}
-        onCancel={onCancel}
-        onSave={() => {
-          if (!ready) return;
-          setFailed(null);
-          void ask.save(() =>
-            save.mutate(ready.draft, {
-              onSuccess: (saved) => onSaved(saved.rule),
-              onError: (err) => {
-                ask.failed();
-                const e = homeAppError(err);
-                setFailed(e ? homeDraftRefusal(e, choices, w) : w.save.failed);
-              },
-            }),
-          );
-        }}
-        w={w}
-      />
-    </>
+          ))}
+        </PartCard>
+        <PartCard
+          title={w.rule.do}
+          sub={w.rule.doSub}
+          add={
+            form.do.length < HOME_RULE_LIMITS.do ? () => set({ do: [...form.do, homeBlankDo('set')] }) : null
+          }
+          addLabel={w.rule.addDo}
+        >
+          <Steps
+            steps={form.do}
+            onChange={(steps) => set({ do: steps })}
+            at="do"
+            problems={shown}
+            choices={choices}
+            w={w}
+            locale={locale}
+          />
+        </PartCard>
+        <PartCard
+          title={w.rule.until}
+          sub={w.rule.untilSub}
+          add={
+            until
+              ? until.do.length < HOME_RULE_LIMITS.do
+                ? () => set({ until: { ...until, do: [...until.do, homeBlankDo('set')] } })
+                : null
+              : () => set({ until: { when: homeBlankWhen('value'), do: [homeBlankDo('set')] } })
+          }
+          addLabel={until ? w.rule.addDo : w.rule.addUntil}
+        >
+          {until ? (
+            <>
+              <Part
+                first
+                kinds={kinds.when}
+                kind={until.when.on}
+                kindWords={w.when}
+                onKind={(k) => set({ until: { ...until, when: homeBlankWhen(k, form) } })}
+                problems={homeFormProblemsAt(shown, 'until.when')}
+                onRemove={() => set({ until: null })}
+                w={w}
+              >
+                <WhenRows
+                  when={until.when}
+                  onChange={(next) => set({ until: { ...until, when: next } })}
+                  choices={choices}
+                  w={w}
+                  locale={locale}
+                />
+              </Part>
+              <Steps
+                steps={until.do}
+                onChange={(steps) => set({ until: { ...until, do: steps } })}
+                at="until.do"
+                problems={shown}
+                choices={choices}
+                w={w}
+                locale={locale}
+                firstHasLine
+              />
+            </>
+          ) : (
+            <Hint text={w.rule.untilNone} />
+          )}
+        </PartCard>
+        <Preview
+          draft={draft}
+          waiting={!result.ok}
+          sets={(dr) => homeDraftSetNames(dr.sets, choices)}
+          extra={(dr) => dr.takesOver.map((t) => t.name)}
+          note={rule ? w.preview.changeNote : w.preview.newNote}
+          choices={choices}
+          w={w}
+        />
+        {ops.spoken && r ? (
+          <HomeDraftOperationsCard rules={r} state={ops.review} again={ops.again} locale={locale} />
+        ) : null}
+        <SaveBar
+          ready={!!ready && !ask.blocked && !ops.blocked}
+          saving={save.isPending}
+          failed={failed}
+          onCancel={onCancel}
+          onSave={() => {
+            if (!ready || ops.blocked) return;
+            setFailed(null);
+            void ask.save(() =>
+              save.mutate(ops.spoken ? { draft: ready.draft, reviewed: ops.reviewed } : ready.draft, {
+                onSuccess: (saved) => onSaved(saved.rule),
+                onError: (err) => {
+                  ask.failed();
+                  const e = homeAppError(err);
+                  if (homeOperationLookAgain(e)) ops.again();
+                  setFailed(
+                    saveRefusalText(names, locale, err) ??
+                      (e ? homeDraftRefusal(e, choices, w) : w.save.failed),
+                  );
+                },
+              }),
+            );
+          }}
+          w={w}
+        />
+      </RuleLighting.Provider>
+    </RuleAlerts.Provider>
   );
 }
 
@@ -445,6 +488,14 @@ function SceneForm({
   }, [choices, room]);
   const problems = result.ok ? [] : result.problems;
   const ready = draft.state === 'ready' ? draft.draft : null;
+  // From 2.28 Save waits until what the scene would send has been read whole and nothing stops it.
+  const ops = useDraftOperationReview(r, ready?.draft ?? null);
+  const names = useOperationNames(r);
+  const savedOf = useMemo(() => (scene ? { of: 'scene' as const, scene: scene.scene } : null), [scene]);
+  const held = useHomeOperationReview(r?.app ?? null, homeOperationReviewsHere(r) ? savedOf : null, {
+    firstPageOnly: true,
+    limit: 1,
+  });
   const setAt = (i: number, next: HomeSceneSetForm) =>
     setForm((f) => ({ ...f, sets: replace(f.sets, i, next) }));
   const askDelete = () => {
@@ -559,19 +610,32 @@ function SceneForm({
           w={w}
         />
       ) : null}
+      {ops.spoken && r ? (
+        <HomeDraftOperationsCard
+          rules={r}
+          state={ops.review}
+          again={ops.again}
+          scene
+          held={held.review}
+          locale={locale}
+        />
+      ) : null}
       <SaveBar
-        ready={!!ready}
+        ready={!!ready && !ops.blocked}
         saving={save.isPending}
         failed={failed}
         onCancel={onDone}
         onSave={() => {
-          if (!ready) return;
+          if (!ready || ops.blocked) return;
           setFailed(null);
-          save.mutate(ready.draft, {
+          save.mutate(ops.spoken ? { draft: ready.draft, reviewed: ops.reviewed } : ready.draft, {
             onSuccess: onDone,
             onError: (err) => {
               const e = homeAppError(err);
-              setFailed(e ? homeDraftRefusal(e, choices, w) : w.save.failed);
+              if (homeOperationLookAgain(e)) ops.again();
+              setFailed(
+                saveRefusalText(names, locale, err) ?? (e ? homeDraftRefusal(e, choices, w) : w.save.failed),
+              );
             },
           });
         }}

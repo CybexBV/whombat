@@ -7,6 +7,7 @@
  * subscription itself for the Whombats that use it.
  */
 import {
+  type HomeAlertTap,
   type HomeAppApi,
   homeBoxOfPushFrom,
   homeBoxPath,
@@ -97,17 +98,17 @@ export function syncHomePushCodes(storage: Storage | null = local()): void {
   }
 }
 
-/** The Home box a tapped message came from (`/?push=<kind>&ref=…&from=…`), with its kind; null for any other page. */
-export function homePushTapOf(
-  search: string,
-  storage: Storage | null = local(),
-): { box: string; kind: string } | null {
+/**
+ * The Home box a tapped message came from (`/?push=<kind>&ref=…&from=…`), with its kind and the push's ref (an incident
+ * alert opens by it, on that Home box only); null for any other page.
+ */
+export function homePushTapOf(search: string, storage: Storage | null = local()): HomeAlertTap | null {
   const tap = readPushTap(search);
   if (!tap?.from) return null;
   for (const [box, saved] of Object.entries(readHomePushes(storage))) {
     if (!saved.device) continue;
     if (homeBoxOfPushFrom(saved.endpoint, tap.from, [{ box, device: saved.device }]))
-      return { box, kind: tap.kind };
+      return { box, kind: tap.kind, ref: tap.ref };
   }
   return null;
 }
@@ -151,18 +152,18 @@ async function shownNotifications(): Promise<readonly ShownNotification[]> {
 }
 
 /** A tapped message waiting for its Home box's pages to open it. */
-let pendingTap: { box: string; kind: string } | null = null;
+let pendingTap: HomeAlertTap | null = null;
 
-export function holdHomePushTap(tap: { box: string; kind: string }): void {
+export function holdHomePushTap(tap: HomeAlertTap): void {
   pendingTap = tap;
 }
 
-/** The tap waiting for this Home box, taken once. */
-export function takeHomePushTap(box: string): string | null {
+/** The tap waiting for this Home box, taken once: another Home box's pages never take it. */
+export function takeHomePushTap(box: string): { kind: string; ref: string | null } | null {
   if (pendingTap?.box !== box) return null;
-  const { kind } = pendingTap;
+  const { kind, ref } = pendingTap;
   pendingTap = null;
-  return kind;
+  return { kind, ref };
 }
 
 /**

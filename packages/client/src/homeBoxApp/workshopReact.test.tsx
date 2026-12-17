@@ -2,7 +2,7 @@
 import { QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import type { RuleBody, RulesWorkshopInput, RulesWorkshopOutput } from '@whombat/home-api/v2';
-import { LANDING_BODY, WORKSHOP_IDS } from '@whombat/home-api/v2/examples';
+import { LANDING_BODY, OCCUPANCY_TEMPLATE_HOLD, WORKSHOP_IDS } from '@whombat/home-api/v2/examples';
 import { createElement, type ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { HomeAppApi } from './api';
@@ -18,6 +18,7 @@ import {
   useHomeTemplateUse,
   useHomeWorkshopTemplates,
 } from './workshopReact';
+import { homeWorkshopWords } from './workshopWords';
 
 afterEach(() => {
   cleanup();
@@ -340,10 +341,11 @@ describe('an automation’s checks', () => {
       },
     );
     await waitFor(() => expect(deliveries.result.current.view).not.toBeNull());
+    const status = homeWorkshopWords('en').deliveries.status;
     expect(deliveries.result.current.view?.messages[0]?.recipients.map((r) => r.text)).toEqual([
-      'reached 2 phones at 08:41',
-      'not sent: they turned these off',
-      'not sent: no phones to send it to',
+      `${status.sent(2)} at 08:41`,
+      status.muted,
+      status.no_devices,
     ]);
     const skipped = renderHook(() => useHomeRuleSkipped(t.app, rule, body, true, context), {
       wrapper: t.wrapper,
@@ -354,5 +356,181 @@ describe('an automation’s checks', () => {
     await waitFor(() => expect(skipped.result.current.rows).toHaveLength(2));
     expect(skipped.result.current.more).toBe(false);
     expect(t.of('skipped').map((c) => ('after' in c ? c.after : null))).toEqual([null, 'page2']);
+  });
+});
+
+describe('a template’s manual override (2.32)', () => {
+  const hold = { ...OCCUPANCY_TEMPLATE_HOLD };
+  /** The made-up workshop's answers, with the motion template offering an override as a 2.32 Home box lists it. */
+  const withHold = (ask: RulesWorkshopInput, out: () => RulesWorkshopOutput) => {
+    const answer = out();
+    if (answer.status === 'template')
+      return Promise.resolve({ ...answer, template: { ...answer.template, hold } });
+    if (answer.status === 'instance' && ask.action === 'instantiate')
+      return Promise.resolve({
+        ...answer,
+        hold: ask.hold === 0 ? null : { seconds: ask.hold ?? hold.seconds, scope: hold.scope },
+      });
+    return Promise.resolve(answer);
+  };
+
+  it('keeps the override when a household template is changed, never saving it without', async () => {
+    const t = setup(withHold);
+    const first = t.fake.answer({
+      action: 'template.save',
+      name: 'Landing',
+      about: 'Light.',
+      body: landing,
+      params: [
+        {
+          kind: 'duration',
+          param: 'quiet',
+          name: 'Quiet for',
+          required: false,
+          min: 60,
+          max: 600,
+          at: [{ part: 'until_when', index: 0, field: 'for' }],
+        },
+      ],
+    });
+    const id = first.status === 'saved' && first.saved.what === 'template' ? first.saved.template : '';
+    const { result } = renderHook(
+      () => useHomeTemplateMaker(t.app, { kind: 'template', template: id }, { ...context, minor: 32 }),
+      { wrapper: t.wrapper },
+    );
+    await act(result.current.open);
+    expect(result.current.hold).toMatchObject({
+      name: hold.name,
+      unit: 'minutes',
+      seconds: 15,
+      min: 0,
+      max: 120,
+    });
+    act(() => result.current.setName('Landing at night'));
+    await act(result.current.save);
+    expect(t.of('template.save').at(-1)).toMatchObject({ name: 'Landing at night', hold });
+  });
+
+  it('lets the owner change or remove it, and waits while its bounds don’t fit', async () => {
+    const t = setup(withHold);
+    const first = t.fake.answer({
+      action: 'template.save',
+      name: 'Landing',
+      about: 'Light.',
+      body: landing,
+      params: [
+        {
+          kind: 'duration',
+          param: 'quiet',
+          name: 'Quiet for',
+          required: false,
+          min: 60,
+          max: 600,
+          at: [{ part: 'until_when', index: 0, field: 'for' }],
+        },
+      ],
+    });
+    const id = first.status === 'saved' && first.saved.what === 'template' ? first.saved.template : '';
+    const { result } = renderHook(
+      () => useHomeTemplateMaker(t.app, { kind: 'template', template: id }, { ...context, minor: 32 }),
+      { wrapper: t.wrapper },
+    );
+    await act(result.current.open);
+    const draft = result.current.hold;
+    if (!draft) throw new Error('no override');
+    act(() => result.current.setHold({ ...draft, max: 10 }));
+    expect(result.current.canSave).toBe(false);
+    expect(result.current.holdProblem).toBe(result.current.words.hold.bounds);
+    act(() => result.current.setHold({ ...draft, scope: 'rule', seconds: 30 }));
+    expect(result.current.canSave).toBe(true);
+    await act(result.current.save);
+    expect(
+      t.of('template.save').at(-1)?.action === 'template.save' && t.of('template.save').at(-1),
+    ).toMatchObject({
+      hold: { ...hold, seconds: 1800, scope: 'rule' },
+    });
+    act(() => result.current.offerHold(false));
+  });
+
+  it('offers a new override only on a Home box at 2.32', async () => {
+    const t = setup();
+    const source = { kind: 'rule' as const, name: 'Landing', says: 'Light.', body: landing as RuleBody };
+    const older = renderHook(() => useHomeTemplateMaker(t.app, source, { ...context, minor: 31 }), {
+      wrapper: t.wrapper,
+    });
+    await act(older.result.current.open);
+    expect(older.result.current.holdOffered).toBe(false);
+    act(() => older.result.current.offerHold(true));
+    expect(older.result.current.hold).toBeNull();
+    const now = renderHook(() => useHomeTemplateMaker(t.app, source, { ...context, minor: 32 }), {
+      wrapper: t.wrapper,
+    });
+    await act(now.result.current.open);
+    act(() => now.result.current.offerHold(true));
+    expect(now.result.current.hold).toMatchObject({ unit: 'minutes', seconds: 15, scope: 'device' });
+  });
+
+  it('lets a person choose its length within the template’s bounds, and shows the one the save keeps', async () => {
+    const t = setup(withHold);
+    const { result } = renderHook(() => useHomeTemplateUse(t.app, WORKSHOP_IDS.motionLight, context), {
+      wrapper: t.wrapper,
+    });
+    await act(result.current.open);
+    act(() => result.current.setAnswer('movement', { kind: 'source', value: 'landing-motion.present' }));
+    act(() => result.current.setAnswer('light', { kind: 'target', value: 'landing-light.on' }));
+    act(() => result.current.setName('Landing light on movement'));
+    expect(result.current.hold).toMatchObject({
+      name: hold.name,
+      unit: 'minutes',
+      value: 15,
+      min: 0,
+      max: 120,
+    });
+    expect(result.current.hold?.problem).toBeNull();
+    act(() => result.current.setHold(7201));
+    expect(result.current.hold?.problem).toContain('2 h');
+    expect(result.current.canReview).toBe(false);
+    act(() => result.current.setHold(null));
+    expect(result.current.canReview).toBe(false);
+    act(() => result.current.setHold(1800));
+    expect(result.current.canReview).toBe(true);
+    await act(result.current.review);
+    expect(t.of('instantiate').at(-1)).toMatchObject({ hold: 1800 });
+    expect(result.current.reviewed?.hold).toContain('30 min');
+    await act(result.current.back);
+    act(() => result.current.setHold(0));
+    await act(result.current.review);
+    expect(t.of('instantiate').at(-1)).toMatchObject({ hold: 0 });
+    // Off is said as off, by the template's own name for it.
+    expect(result.current.reviewed?.hold).toBe(
+      `${hold.name}: ${result.current.words.hold.none.split(': ')[1]}`,
+    );
+  });
+
+  it('sends no override for a template without one', async () => {
+    const t = setup();
+    const builtIn = t.fake.answer({ action: 'template', template: WORKSHOP_IDS.motionLight });
+    if (builtIn.status !== 'template') throw new Error('Missing motion template');
+    const saved = t.fake.answer({
+      action: 'template.save',
+      name: 'No override',
+      about: 'Motion light.',
+      body: builtIn.template.body,
+      params: builtIn.template.params,
+    });
+    if (saved.status !== 'saved' || saved.saved.what !== 'template') throw new Error('Template not saved');
+    const id = saved.saved.template;
+    const { result } = renderHook(() => useHomeTemplateUse(t.app, id, context), {
+      wrapper: t.wrapper,
+    });
+    await act(result.current.open);
+    expect(result.current.hold).toBeNull();
+    act(() => result.current.setHold(60));
+    act(() => result.current.setAnswer('movement', { kind: 'source', value: 'landing-motion.present' }));
+    act(() => result.current.setAnswer('light', { kind: 'target', value: 'landing-light.on' }));
+    act(() => result.current.setName('Landing light on movement'));
+    await act(result.current.review);
+    expect(t.of('instantiate').at(-1)).not.toHaveProperty('hold');
+    expect(result.current.reviewed?.hold).toBeNull();
   });
 });

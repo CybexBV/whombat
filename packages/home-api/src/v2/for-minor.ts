@@ -34,7 +34,22 @@
  * refuses its save over a dashboard that holds what 2.15 can't say (`dashboardSaveRefusalForMinor`). From 2.17 an
  * asker at 2.16 or below hears a step of a run that a scene from Home Assistant may not set as refused `read_only`,
  * never `not_for_scenes`. From 2.22 an asker at 2.21 or below hears no `recommended` on `ha.dashboards`, no `sources` on
- * Bring in's preview and no `start` on `dashboards.bringIn`'s answer.
+ * Bring in's preview and no `start` on `dashboards.bringIn`'s answer. From 2.28 an asker at 2.27 or below hears no
+ * `accepted` on `rules.save`, `rules.switch` or `scenes.save`, no `operations` on Bring in's preview or commit, and no
+ * `operation` on an error (`errorForMinor`): a save or switch an operation refuses reaches it as `invalid_input`,
+ * `not_controllable` or `expired`, as it did before 2.28. From 2.30 an asker at 2.29 or below hears an incident alert as
+ * its plain message, no `alert_answer` trigger, a run an answer started as a program's (`alert_answered`), the nearest
+ * older reason for a run's message and no duplicate, and no quiet hours (`incident-for-minor.ts`); such a rule says
+ * `editable: false` and can't be saved over. From 2.31 an asker at 2.30 or below reads the workshop's event sources
+ * without camera rows (`withoutCameraSources`); the camera calls themselves are unknown to it. From 2.32 an asker at
+ * 2.31 or below hears a rule's `time` condition without months and a whole day as ending at 23:59, a `set` step
+ * without its fade and floor, a template and its review without their manual override, a season that was a reason as
+ * none, and a review's new option problems as `unknown_option` (`lighting-for-minor.ts`); such a rule says
+ * `editable: false` and can't be saved over, and `rules.lighting` is unknown to it. From 2.35 an asker at 2.34 or
+ * below hears a rule's steps without its media steps, a list left empty as one wait of a second and an until of media
+ * steps only as none (`media-for-minor.ts`); such a rule says `editable: false` and can't be saved over, and the media,
+ * online account and maintenance review calls are unknown to it. From 2.37 an asker at 2.36 or below hears no rule
+ * row's `burst` (`without237`); `equipment.review` is unknown to it.
  */
 
 import { HISTORY_POINTS_MAX } from '../calls.js';
@@ -42,6 +57,7 @@ import { MAKERS_BEFORE_2_8, UNITS_BEFORE_2_8 } from '../common.js';
 import type { HomeApiVersion } from '../version.js';
 import { HOME_BUILD_CANCEL_MINOR, HOME_CLIENT_CHECK_MINOR } from './builder.js';
 import type { HomeCallName, HomeCallOutput } from './calls.js';
+import { HOME_CAMERAS_MINOR } from './cameras.js';
 import { HOME_CONNECTOR_REPAIR_MINOR } from './connector-repair.js';
 import { type Build, HOME_CONNECTORS_MINOR } from './connectors.js';
 import { DASHBOARD_PAGE_LIGHTS_MAX_2_15, HOME_DASHBOARD_LIGHTS_MINOR } from './dashboard-lights.js';
@@ -57,12 +73,24 @@ import {
   HOME_DASHBOARDS_MINOR,
 } from './dashboards.js';
 import { HOME_DISCOVERY_MINOR } from './discovery.js';
+import { HOME_EQUIPMENT_MINOR } from './equipment-review.js';
 import type { HomeError } from './errors.js';
+import { liveWithoutIncidentParts, withoutIncidentParts } from './incident-for-minor.js';
+import { HOME_INCIDENT_ALERTS_MINOR } from './incident-steps.js';
+import { HOME_LIGHTING_MINOR } from './light-steps.js';
+import {
+  lightingErrorBefore232,
+  liveWithoutLightingParts,
+  withoutLightingParts,
+} from './lighting-for-minor.js';
 import { CHANGED_WHAT_2_12, CHANGED_WHAT_2_13, type HomeLiveMessage } from './live.js';
+import { withoutMediaParts } from './media-for-minor.js';
+import { HOME_MEDIA_MINOR } from './media-steps.js';
 import { HOME_MIGRATION_MINOR } from './migration.js';
 import { HOME_MOVE_AI_MINOR, type MoveAiDecided } from './move-ai.js';
 import { HOME_MOVE_AI_OUTCOMES_MINOR } from './move-ai-outcomes.js';
 import { HOME_MOVE_IN_MINOR } from './move-in.js';
+import { HOME_OPERATION_REVIEWS_MINOR } from './operation-reviews.js';
 import type { HomeRole } from './people.js';
 import { HOME_PERSONAL_DASHBOARDS_MINOR } from './personal-dashboards.js';
 import { HOME_REMOTE_HELP_MINOR } from './remote-help.js';
@@ -78,6 +106,7 @@ import {
 } from './rules.js';
 import { HOME_RUN_NOT_FOR_SCENES_MINOR } from './run-not-for-scenes.js';
 import { HOME_TARGETS_MINOR } from './targets.js';
+import { withoutCameraSources } from './workshop-cameras.js';
 
 const CHANGED_212 = new Set<string>(CHANGED_WHAT_2_12);
 const CHANGED_213 = new Set<string>(CHANGED_WHAT_2_13);
@@ -955,13 +984,67 @@ function without222<N extends HomeCallName>(call: N, given: HomeCallOutput<N>): 
   }
 }
 
+/**
+ * A copy without what 2.28 added to older calls' answers: the grant a save or switch stored (`accepted`) and the
+ * operations Bring in counted (`operations`).
+ */
+function without228<N extends HomeCallName>(call: N, given: HomeCallOutput<N>): HomeCallOutput<N> {
+  switch (call) {
+    case 'rules.save':
+    case 'rules.switch':
+    case 'scenes.save': {
+      const { accepted: _accepted, ...out } = given as HomeCallOutput<
+        'rules.save' | 'rules.switch' | 'scenes.save'
+      >;
+      return out as HomeCallOutput<N>;
+    }
+    case 'import.preview':
+    case 'import.commit': {
+      const { operations: _operations, ...out } = given as HomeCallOutput<'import.preview' | 'import.commit'>;
+      return out as HomeCallOutput<N>;
+    }
+    default:
+      return given;
+  }
+}
+
 /** An answer's output as an asker at `minor` of major 2 may hear it. New calls are gated by readCall before dispatch. */
+/** A rule row without what 2.37 added (`burst`): the same object when it has none. */
+function rowWithout237<R>(row: R): R {
+  if (typeof row !== 'object' || row === null || !('burst' in row)) return row;
+  const { burst: _burst, ...rest } = row as R & { burst?: unknown };
+  return rest as R;
+}
+
+/** A copy without what 2.37 added to older calls' answers: a rule row's `burst`, wherever a rule row is answered. */
+function without237<N extends HomeCallName>(call: N, given: HomeCallOutput<N>): HomeCallOutput<N> {
+  switch (call) {
+    case 'rules': {
+      const list = given as HomeCallOutput<'rules'>;
+      const rules = list.rules.map(rowWithout237);
+      return (rules.some((r, i) => r !== list.rules[i]) ? { ...list, rules } : given) as HomeCallOutput<N>;
+    }
+    case 'rule':
+    case 'rules.save':
+    case 'rules.switch':
+      return rowWithout237(given);
+    default:
+      return given;
+  }
+}
+
 export function answerForMinor<N extends HomeCallName>(
   call: N,
   given: HomeCallOutput<N>,
   minor: number,
 ): HomeCallOutput<N> {
-  const before222 = minor < HOME_MOVE_IN_MINOR ? without222(call, given) : given;
+  const before237 = minor < HOME_EQUIPMENT_MINOR ? without237(call, given) : given;
+  const before235 = minor < HOME_MEDIA_MINOR ? withoutMediaParts(call, before237) : before237;
+  const before232 = minor < HOME_LIGHTING_MINOR ? withoutLightingParts(call, before235) : before235;
+  const before231 = minor < HOME_CAMERAS_MINOR ? withoutCameraSources(call, before232) : before232;
+  const before230 = minor < HOME_INCIDENT_ALERTS_MINOR ? withoutIncidentParts(call, before231) : before231;
+  const before228 = minor < HOME_OPERATION_REVIEWS_MINOR ? without228(call, before230) : before230;
+  const before222 = minor < HOME_MOVE_IN_MINOR ? without222(call, before228) : before228;
   const before221 = minor < HOME_CONNECTOR_REPAIR_MINOR ? without221(call, before222) : before222;
   const before217 = minor < HOME_RUN_NOT_FOR_SCENES_MINOR ? without217(call, before221) : before221;
   const before216 = minor < HOME_2_16_MINOR ? without216(call, before217, minor) : before217;
@@ -1040,19 +1123,33 @@ export function dashboardSaveRefusalForMinor(
 /**
  * An error as an asker at `minor` of major 2 may hear it. 2.14's words come from 2.14's calls, except two that answer
  * older ones (`rule_not_editable` from `rules.draft`, `check_needed` from `rules.switch`): an older asker hears those as
- * `unsupported_version`, the Home box's own version, so its app says to update and changes nothing.
+ * `unsupported_version`, the Home box's own version, so its app says to update and changes nothing. Below 2.28 an error
+ * has no `operation`: the same error without why. Below 2.32 its `operation` names 2.32's option problems as
+ * `unknown_option`.
  */
 export function errorForMinor(error: HomeError, minor: number, homeBox: HomeApiVersion): HomeError {
-  if (minor >= HOME_2_14_MINOR) return error;
+  const before232 = minor < HOME_LIGHTING_MINOR ? lightingErrorBefore232(error) : error;
+  const fitted = minor < HOME_OPERATION_REVIEWS_MINOR ? withoutOperation(before232) : before232;
+  if (minor >= HOME_2_14_MINOR) return fitted;
   const new214 =
-    ERRORS_2_14.has(error.code) ||
-    (error.code === 'not_found' && NOT_FOUND_2_14.has(error.what)) ||
-    (error.code === 'full' && error.what === 'dashboards');
-  return new214 ? { code: 'unsupported_version', homeBox, whoMustUpdate: 'whombat' } : error;
+    ERRORS_2_14.has(fitted.code) ||
+    (fitted.code === 'not_found' && NOT_FOUND_2_14.has(fitted.what)) ||
+    (fitted.code === 'full' && fitted.what === 'dashboards');
+  return new214 ? { code: 'unsupported_version', homeBox, whoMustUpdate: 'whombat' } : fitted;
+}
+
+function withoutOperation(error: HomeError): HomeError {
+  if (error.code !== 'invalid_input' && error.code !== 'not_controllable' && error.code !== 'expired')
+    return error;
+  if (error.operation === undefined) return error;
+  const { operation: _operation, ...older } = error;
+  return older;
 }
 
 /** A live message as an asker at `minor` of major 2 may hear it; null when it shouldn't hear it at all. */
 export function liveForMinor(message: HomeLiveMessage, minor: number): HomeLiveMessage | null {
+  if (minor < HOME_LIGHTING_MINOR) message = liveWithoutLightingParts(message);
+  if (minor < HOME_INCIDENT_ALERTS_MINOR) message = liveWithoutIncidentParts(message);
   if (minor < HOME_MOVE_AI_MINOR && message.kind === 'move_ai') return null;
   if (minor < HOME_2_14_MINOR && message.kind === 'changed') {
     let what = message.what.filter((w) => CHANGED_213.has(w));

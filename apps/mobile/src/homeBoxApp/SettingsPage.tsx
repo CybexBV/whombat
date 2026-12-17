@@ -1,6 +1,8 @@
 /**
  * A Home box's own settings on the phone (docs/decisions/home.md): how the phone reaches it now, from Home API 2.13 the
- * person's own privacy and, for whoever Home lets set it up, Set up this home and this phone's widgets, and the owner's
+ * person's own privacy and, for whoever Home lets set it up, Set up this home and this phone's widgets, from 2.27 their
+ * own phone battery sharing (`AppSensorsPart.tsx`), from 2.31 the owner's camera access (`CameraAccessPart.tsx`), and the
+ * owner's
  * Control handover where the app has a rehearsal (`HouseholdSettings.tsx`), for its owner the
  * Control switch that pauses all control at once and the switch for its own Link, its updates (the owner chooses
  * Production or Beta; an admin reads which), for owners and admins where Migrate from Home Assistant stands
@@ -33,17 +35,23 @@ import { HomeLearningSettings } from '../screens/homeBox/HomeTeaching';
 import { HouseholdSettingsPart } from '../screens/homeBox/HouseholdSettings';
 import { ControlPart } from '../settings/HomeControlPart';
 import { SettingsPage } from '../settings/SettingsPages';
+import { useSettingsScroll } from '../settings/settingsScroll';
 import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
 import { Users } from '../ui/icons';
 import { Touchable } from '../ui/Touchable';
+import { HomeAppSensorsPart, homeAppSensorsPartShown } from './AppSensorsPart';
 import { BackupsPart } from './BackupsPart';
+import { HomeCameraAccessPart } from './CameraAccessPart';
 import { HomeConnectionLine } from './ConnectionLine';
 import { useHomeDevice } from './device';
+import { HomeAlarmSetupPart } from './HomeAlarmSetupPart';
 import { type HomeBoxHere, useHomeBoxScope } from './here';
 import { HomeMoveSettingsRow } from './moveOutside';
 import { HomeNotifyPart } from './NotifyPart';
+import { HomeOnlineAccountsPart, homeOnlineAccountsPartShown } from './OnlineAccountsPart';
 import { OwnLinkPart } from './OwnLinkPart';
+import { HomePresenceInputsPart, homePresenceInputsPartShown } from './PresenceInputsPart';
 import { UpdatesPart } from './UpdatesPart';
 import { useKeepHomeName } from './useKeepHomeName';
 import { HomeVoicePart, homeVoiceShown } from './VoicePart';
@@ -59,13 +67,15 @@ export function HomeBoxSettingsPage({ back }: { back?: string }) {
   const words = homeBoxAppWords(rawLocale);
   const w = words.settings;
   const [wholeKey, setWholeKey] = useState(false);
+  // The alarm setup opens its forms in place: they show from their heading, wherever the page was scrolled.
+  const scroll = useSettingsScroll();
   if (!here) return null;
   const fingerprint = here.entry?.fingerprint ?? null;
   // The short form, as the name menu says a Home box nobody has named yet.
   const short = fingerprint ? homeBoxName({ name: null, fingerprint }) : '';
   const role = here.role ? homeRoleView(here.role, rawLocale) : null;
   return (
-    <SettingsPage title={w.title} back={back ?? here.name}>
+    <SettingsPage title={w.title} back={back ?? here.name} scroll={scroll}>
       <HomeConnectionLine here={here} />
       {/* From 2.13 the person's own privacy comes first, then the setup Home lets them do, then this phone's widgets. */}
       <HouseholdSettingsPart
@@ -75,6 +85,22 @@ export function HomeBoxSettingsPage({ back }: { back?: string }) {
         }
         onHandover={() => navigation.navigate('HomeBoxHandover', { box: here.box, back: w.title })}
       />
+      {/* From 2.27 the person's own phone battery sharing: theirs to start on this phone and stop anywhere. */}
+      {homeAppSensorsPartShown(here) ? (
+        <HomeAppSensorsPart key={`app-sensors-${here.box}`} here={here} />
+      ) : null}
+      {/* From 2.30 the person's own yes or no to the presence inputs bound to them. */}
+      {homePresenceInputsPartShown(here) ? (
+        <HomePresenceInputsPart key={`presence-${here.box}`} here={here} />
+      ) : null}
+      {/* From 2.31, for the owner: who may see pictures of which camera, and for how long. */}
+      <HomeCameraAccessPart key={`cameras-${here.box}`} here={here} />
+      {/* From 2.35, for the owner: the Home box's online accounts, what each may read, and switching them off. */}
+      {homeOnlineAccountsPartShown(here) ? (
+        <HomeOnlineAccountsPart key={`online-${here.box}`} here={here} />
+      ) : null}
+      {/* From 2.34, for the owner: the alarm rehearsal's setup, saved switched off and never connected. */}
+      <HomeAlarmSetupPart key={`alarm-${here.box}`} here={here} scroll={scroll} />
       {here.powers.decide && here.state.phase === 'open' ? (
         <Card>
           <ControlPart
@@ -93,9 +119,9 @@ export function HomeBoxSettingsPage({ back }: { back?: string }) {
       ) : null}
       <UpdatesPart here={here} />
       {here.powers.decide && here.state.phase === 'open' && homeMaintenanceSpoken(here.state.api) ? (
-        <BackupsPart key={here.box} here={here} />
+        <BackupsPart key={`backups-${here.box}`} here={here} />
       ) : null}
-      <HomeLearningSettings key={here.box} here={here} />
+      <HomeLearningSettings key={`learning-${here.box}`} here={here} />
       <PlaceSettingsCard here={here} />
       <Card>
         <LinkRow

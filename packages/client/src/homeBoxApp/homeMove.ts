@@ -21,7 +21,7 @@ import {
 } from '@whombat/home-api/v2';
 import { formatHomeMaker } from '../homeBox/format';
 import { formatHomeCount, homeList, homeMoment } from '../homeBox/views';
-import { type HomeViewOptions, homeClock } from '../homeBox/when';
+import { type HomeViewOptions, homeClock, homeDayKey, homeSince } from '../homeBox/when';
 import { clientTree } from '../i18n/catalog';
 import { HOME_BOX_WORDS } from '../i18n/messages/homeBox';
 import { HOME_MOVE_WORDS } from '../i18n/messages/homeMove';
@@ -855,4 +855,21 @@ export function homeMoveSameCounts(
   return (['devices', 'rooms', 'floors', 'rules', 'scenes', 'dashboards'] as const).every(
     (k) => a[k] === b[k],
   );
+}
+
+export function homeMoveInWhen(iso: string, o: HomeViewOptions = {}): string {
+  const w = words(o).when;
+  const now = o.now ?? new Date();
+  if (homeDayKey(new Date(iso), o) === homeDayKey(now, o)) return fill(w.today, { time: homeClock(iso, o) });
+  return fill(w.day, { day: homeSince(iso, o) });
+}
+
+export function homeMigrateProblemText(error: unknown, o: HomeViewOptions = {}): string {
+  const w = words(o).problems;
+  const e = (error as { error?: { code?: string; problem?: string; need?: string } } | null)?.error;
+  if (e?.code === 'migration' && e.problem === 'not_in_shadow') return w.notReading;
+  if (e?.code === 'migration' && e.problem && Object.hasOwn(w, e.problem))
+    return w[e.problem as keyof typeof w];
+  if (e?.code === 'not_allowed' && e.need === 'owner') return w.owner;
+  return w.other;
 }

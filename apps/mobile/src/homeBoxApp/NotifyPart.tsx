@@ -2,15 +2,25 @@
  * Phone messages in a Home box's Settings on the phone (Home API 2.8; docs/decisions/home.md), the person's own: this
  * phone on or off (Turn on asks the phone's question; Open settings when the phone said no), their phones and browsers
  * on the Home box with Remove, and what they want to hear about. While the Home box's own Link is off the card says
- * plainly that messages need it; the owner finds its switch on the same page.
+ * plainly that messages need it; the owner finds its switch on the same page. From 2.30 the person keeps their own
+ * quiet hours here too.
  */
 import {
   fillWords,
+  HOME_QUIET_START,
+  homeAlertsWords,
+  homeDeviceTimeZone,
   homeNotifyHereView,
   homeNotifyKinds,
   homeNotifyLinkLine,
   homeNotifyWords,
+  homeQuietFailedText,
+  homeQuietInput,
+  homeQuietLine,
+  homeQuietProblem,
+  homeQuietShown,
   type NotifyDeviceRow,
+  type NotifyQuietHours,
 } from '@whombat/client/home-box-app';
 import {
   useHomeNotifyDevices,
@@ -18,12 +28,13 @@ import {
   useHomeNotifySettings,
   useHomeNotifySettingsSet,
 } from '@whombat/client/home-box-app/react';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Switch, View } from 'react-native';
 import { useI18n } from '../i18n';
 import { Card, ErrorLine } from '../managed/ui';
 import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
+import { ClockField } from '../ui/ClockField';
 import { Button } from '../ui/primitives';
 import { switchColors } from '../ui/switchColors';
 import type { HomeBoxHere } from './here';
@@ -122,12 +133,107 @@ export function HomeNotifyPart({ here }: { here: HomeBoxHere }) {
             />
           ))
         : null}
+      {/* Quiet hours, from 2.30: the person's own window, in their own time zone. */}
+      {settings.data &&
+      homeQuietShown(here.state.phase === 'open' ? here.state.api : here.version, settings.data) ? (
+        <QuietHoursLines here={here} quiet={settings.data.quiet ?? null} onProblem={setProblem} />
+      ) : null}
       {problem ? (
         <View style={{ paddingHorizontal: 16, paddingBottom: 12 }}>
           <ErrorLine text={problem} />
         </View>
       ) : null}
     </Card>
+  );
+}
+
+/**
+ * Quiet hours (2.30): on with ten at night until seven in this phone's time zone, two times saved when they rest once
+ * they make a window, and a time zone the Home box doesn't know named plainly.
+ */
+function QuietHoursLines({
+  here,
+  quiet,
+  onProblem,
+}: {
+  here: HomeBoxHere;
+  quiet: NotifyQuietHours | null;
+  onProblem: (text: string | null) => void;
+}) {
+  const theme = useTheme();
+  const { rawLocale } = useI18n();
+  const w = homeAlertsWords(rawLocale).quiet;
+  const set = useHomeNotifySettingsSet(here.app);
+  const deviceZone = useMemo(() => homeDeviceTimeZone(), []);
+  const connected = here.state.phase === 'open';
+  const save = (next: NotifyQuietHours | null) => {
+    onProblem(null);
+    set.mutate(
+      { quiet: next },
+      {
+        onError: (error) =>
+          onProblem(
+            homeQuietFailedText(
+              error,
+              { home: here.name, timeZone: next?.timeZone ?? null },
+              { locale: rawLocale },
+            ),
+          ),
+      },
+    );
+  };
+  const saveTimes = (times: { from: string; to: string }) => {
+    if (!quiet) return;
+    const problem = homeQuietProblem(times);
+    if (problem) return onProblem(problem === 'same' ? w.same : w.badTime);
+    const next = homeQuietInput({ ...times, timeZone: quiet.timeZone });
+    if (next) save(next);
+  };
+  return (
+    <>
+      <SwitchLine
+        title={w.title}
+        line={`${w.line} ${homeQuietLine(quiet, { locale: rawLocale })}`}
+        on={quiet !== null}
+        disabled={!connected || set.isPending}
+        onChange={(on) => save(on ? { ...HOME_QUIET_START, timeZone: deviceZone } : null)}
+        testID="homebox-notify-quiet"
+      />
+      {quiet ? (
+        <View
+          style={{ paddingHorizontal: 16, paddingBottom: 14, gap: 10 }}
+          testID="homebox-notify-quiet-window"
+        >
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 16 }}>
+            <ClockField
+              label={w.from}
+              spoken={`${w.title} · ${w.from}`}
+              value={quiet.from}
+              disabled={!connected}
+              onChange={(from) => saveTimes({ from, to: quiet.to })}
+            />
+            <ClockField
+              label={w.to}
+              spoken={`${w.title} · ${w.to}`}
+              value={quiet.to}
+              disabled={!connected}
+              onChange={(to) => saveTimes({ from: quiet.from, to })}
+            />
+          </View>
+          <Text size={13} lh={1.4} color={theme.colors.mut}>
+            {fillWords(w.zone, { zone: quiet.timeZone })}
+          </Text>
+          {deviceZone !== quiet.timeZone ? (
+            <Button
+              label={w.useHere}
+              variant="secondary"
+              disabled={!connected || set.isPending}
+              onPress={() => save({ ...quiet, timeZone: deviceZone })}
+            />
+          ) : null}
+        </View>
+      ) : null}
+    </>
   );
 }
 

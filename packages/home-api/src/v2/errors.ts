@@ -8,7 +8,9 @@
  * request carries them for a screen's `scenes.apply`, and its error shape (`@whombat/protocol`) has them too. So it is
  * with 2.4's words, which come only from the move's calls (`migration.ts`), and 2.7's, which come only from remote
  * help's (`remote-help.ts`). 2.14's `rule_not_editable` and `check_needed` answer older calls (`rules.draft`,
- * `rules.switch`), so an asker below 2.14 hears them as `unsupported_version` (`errorForMinor`).
+ * `rules.switch`), so an asker below 2.14 hears them as `unsupported_version` (`errorForMinor`). 2.28 adds no word: a
+ * save or switch an operation refuses answers `invalid_input`, `not_controllable` or `expired` as before, with the
+ * problem in `operation`, which an asker below 2.28 doesn't hear.
  */
 import { z } from 'zod';
 import { DeviceId, Name, RuleId, Timestamp, ValueId } from '../common.js';
@@ -18,6 +20,7 @@ import { ConnectorCallProblem } from './connectors.js';
 import { MatterCommissionProblem } from './device-setup.js';
 import { MigrationProblem } from './migration.js';
 import { MoveAiCallProblem } from './move-ai.js';
+import { OperationRefusal } from './operation-reviews.js';
 import { HomeRole, LinkJob } from './people.js';
 import { RuleCheckState } from './rule-checks.js';
 
@@ -134,8 +137,15 @@ export const HomeError = z.discriminatedUnion('code', [
       'proposal',
     ]),
   }),
-  /** The input doesn't fit the call; the paths of what doesn't fit, for logs. */
-  z.object({ code: z.literal('invalid_input'), paths: z.array(z.string().max(120)).max(8) }),
+  /**
+   * The input doesn't fit the call; the paths of what doesn't fit, for logs. From 2.28 a save or switch whose effects
+   * can't run as written says why with `operation` (`operation-reviews.ts`), the place again in `paths`.
+   */
+  z.object({
+    code: z.literal('invalid_input'),
+    paths: z.array(z.string().max(120)).max(8),
+    operation: OperationRefusal.optional(),
+  }),
   /** The owner hasn't allowed this Whombat that job. */
   z.object({ code: z.literal('job_off'), job: LinkJob }),
   /** Joining: no Home box shows letters on the network, or not the one asked for. */
@@ -178,8 +188,11 @@ export const HomeError = z.discriminatedUnion('code', [
   z.object({ code: z.literal('only_owner') }),
   /** A sealed tunnel closed, or this Whombat carries as many as it may. */
   z.object({ code: z.literal('tunnel'), problem: z.enum(['closed', 'too_many']) }),
-  /** A Bring in preview that is too old or was used; read Home Assistant again. */
-  z.object({ code: z.literal('expired') }),
+  /**
+   * A Bring in preview that is too old or was used; read Home Assistant again. From 2.28 also a save or switch whose
+   * review changed since the one named, or whose approval is out of date, with `operation`: review it again.
+   */
+  z.object({ code: z.literal('expired'), operation: OperationRefusal.optional() }),
   /** The Home box is doing this already (bringing in); try again at `until`. */
   z.object({ code: z.literal('busy'), until: Timestamp }),
   /**
@@ -212,11 +225,15 @@ export const HomeError = z.discriminatedUnion('code', [
   z.object({ code: z.literal('paused'), since: Timestamp, by: Name.nullable() }),
   /** The value doesn't fit what may be set; nothing was sent. */
   z.object({ code: z.literal('out_of_range'), value: ValueId, range: ValueRange }),
-  /** Nothing was sent: the value is only read, this screen doesn't show it, or a door wants the screen unlocked. */
+  /**
+   * Nothing was sent: the value is only read, this screen doesn't show it, or a door wants the screen unlocked. From
+   * 2.28 a save or switch with a step whose destination another route writes, with `operation`.
+   */
   z.object({
     code: z.literal('not_controllable'),
     value: ValueId,
     why: z.enum(['read_only', 'not_on_this_screen', 'unlock_first']),
+    operation: OperationRefusal.optional(),
   }),
   /** It was sent at `sentAt` and the device didn't report it back in time; a live message may still confirm it. */
   z.object({ code: z.literal('not_confirmed'), request: RequestId, value: ValueId, sentAt: Timestamp }),

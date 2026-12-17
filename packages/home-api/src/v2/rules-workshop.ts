@@ -5,7 +5,10 @@
  * - **Reusable scripts.** A template is a rule of steps (`StepsBody`) with typed parameters. Each parameter is bound to
  *   explicit fields of explicit steps (`TemplateSlot`), never to text inside them, so using a template only puts typed
  *   values in typed places and the result is an ordinary `RuleBody`. Using one makes a rule that starts off, after the
- *   person reviewed it (`instantiate`, then `instance.save`), as `rules.reuse` does.
+ *   person reviewed it (`instantiate`, then `instance.save`), as `rules.reuse` does. From 2.30 its `notify` steps
+ *   may be incident alerts, but it holds no answer trigger (`alert_answer`). An app below 2.30 reads such a template
+ *   without its incident parts and can't save over it: the Home box answers its `template.save` with
+ *   `ruleEditRefusal` of the stored body, so it never drops roles, quiet hours, answers or expiry.
  * - **Helpers.** Toggles, numbers, choices, short texts, standalone timers, weekly schedules and values derived from
  *   others by a fixed operator. Each is a value `helper.<word>` that rules read and, where it may be set, set, with
  *   the `value` triggers, conditions and `set` steps rules already have. The Home box keeps and runs them itself.
@@ -17,6 +20,12 @@
  *   a run's messages reached, and `skipped` why a rule did not act when it might have.
  * - **Safe undo.** Every save answers an undo ticket. Undo puts back what was there only while nothing changed since,
  *   and a rule it made only while it is still off.
+ * - **Manual override.** From 2.32 a template may offer one (`hold`, `TemplateHold`): after a person changes a value
+ *   the rule set, the rule leaves it alone for a while. The person sees it in the review and may choose another length
+ *   within the template's bounds (`instantiate`'s `hold`); the save keeps exactly what the review showed. Below 2.32 a
+ *   template's own length applies, as 2.31 kept the box's occupancy templates' 15 minutes, and its answers leave the
+ *   hold out (`lighting-for-minor.ts`); the Home box answers its `template.save` over a template that offers one with
+ *   `templateHoldEditRefusal`, so it never drops the override.
  *
  * Everything is answered from the Home box's own store: no internet, AI, Whombat or Home Assistant is needed, and a
  * linked Whombat's assistant or screen never asks it. No input carries free JSON, a secret or an expression.
@@ -56,6 +65,7 @@ import {
 } from './rules.js';
 import { fitsHomePage } from './targets.js';
 import type { HomeRoute } from './tunnel.js';
+import { cameraFieldsHold } from './workshop-cameras.js';
 
 /** The minor of major 2 that brought the routine workshop. */
 export const HOME_RULES_WORKSHOP_MINOR = 21;
@@ -68,6 +78,9 @@ export const RULES_WORKSHOP_ROUTES = ['home_network', 'own_link'] as const satis
 export function workshopRouteAllowed(route: HomeRoute): boolean {
   return (RULES_WORKSHOP_ROUTES as readonly HomeRoute[]).includes(route);
 }
+
+/** The longest manual override a template offers: a day. */
+export const TEMPLATE_HOLD_MAX_SECONDS = 86_400;
 
 /** The most templates a household keeps, besides the box's own. */
 export const WORKSHOP_TEMPLATES_MAX = 64;
@@ -336,15 +349,18 @@ export type PayloadField = z.infer<typeof PayloadField>;
 const RuleRef = z.strictObject({ rule: RuleId, name: Name });
 
 /**
- * A provisioned source. Rules hear it through its `value`: a webhook's or an MQTT message's reads state `received` for
- * the moment its rules run and `idle` otherwise; a calendar's reads on while one of its events is going on. A field
- * rules may read (`exposed`) has a value of its own holding the last accepted event's field. `state`: whether it can
- * deliver now (`not_ready`: its listener, broker or feed isn't there; `off`: nobody may hear it).
+ * A provisioned source. Rules hear it through its `value`: a webhook's, an MQTT message's or (from 2.31) a camera
+ * row's reads state `received` for the moment its rules run and `idle` otherwise; a calendar's reads on while one of
+ * its events is going on. A field rules may read (`exposed`) has a value of its own holding the last accepted event's
+ * field. `state`: whether it can deliver now (`not_ready`: its listener, broker, feed or camera isn't there, or the
+ * camera can't report what the row takes; `off`: nobody may hear it). A camera row's fields are choices named `kind`,
+ * `area` or `zone` (`cameraFieldsHold`); it never carries a picture, a stream or the event's own id. Below 2.31 camera
+ * rows aren't listed (`withoutCameraSources`).
  */
 export const EventSourceRow = z
   .strictObject({
     source: EventSourceId,
-    kind: z.enum(['webhook', 'mqtt', 'calendar']),
+    kind: z.enum(['webhook', 'mqtt', 'calendar', 'camera']),
     name: Name,
     value: EventValueId,
     state: z.enum(['ready', 'not_ready', 'off']),
@@ -362,7 +378,8 @@ export const EventSourceRow = z
     revision: WorkshopRevision,
   })
   .refine((s) => s.kind === 'webhook' || s.methods.length === 0, 'methods are a webhook’s')
-  .refine((s) => s.kind !== 'calendar' || s.fields.length === 0, 'a calendar has no payload');
+  .refine((s) => s.kind !== 'calendar' || s.fields.length === 0, 'a calendar has no payload')
+  .refine((s) => s.kind !== 'camera' || cameraFieldsHold(s.fields.map((f) => f.field)), 'a camera’s fields');
 export type EventSourceRow = z.infer<typeof EventSourceRow>;
 
 /* Templates ------------------------------------------------------------------------------------------------------ */
@@ -602,8 +619,42 @@ export function templateSlotProblems(body: Body, params: readonly TemplateParam[
 const fitsSlots = (t: { body: Body; params: readonly TemplateParam[] }, ctx: z.RefinementCtx) => {
   for (const path of templateSlotProblems(t.body, t.params))
     ctx.addIssue({ code: 'custom', message: 'parameter does not fit the body', path: path.split('.') });
+  // An answer trigger acts on one rule's own alert, so it belongs to the rule made from a template, not the template.
+  // Leaving it out also keeps every parameter's place the same for an app below 2.30, which hears a body without one.
+  t.body.when.forEach((w, i) => {
+    if (w.on === 'alert_answer')
+      ctx.addIssue({
+        code: 'custom',
+        message: 'a template has no answer trigger',
+        path: ['body', 'when', i],
+      });
+  });
+  if (t.body.until?.when.on === 'alert_answer')
+    ctx.addIssue({
+      code: 'custom',
+      message: 'a template has no answer trigger',
+      path: ['body', 'until', 'when'],
+    });
 };
 const TemplateParams = z.array(TemplateParam).max(TEMPLATE_PARAMS_MAX);
+
+const HoldSeconds = z.int().min(0).max(TEMPLATE_HOLD_MAX_SECONDS);
+/** Whether a person's change holds off the rule for that value (`device`) or for every value the rule sets (`rule`). */
+export const HoldScope = z.enum(['device', 'rule']);
+
+/**
+ * From 2.32, a template's manual override: after a person changes a value a rule made from it set (a light switched by
+ * hand), the rule leaves that value (`device`) or all it sets (`rule`) alone for `seconds`. The person may choose
+ * another length from `min` to `max` when they use it; with `min` 0 they may switch it off.
+ */
+export const TemplateHold = z
+  .strictObject({ name: Name, seconds: HoldSeconds, min: HoldSeconds, max: HoldSeconds, scope: HoldScope })
+  .refine((h) => h.min <= h.seconds && h.seconds <= h.max, 'min ≤ seconds ≤ max');
+export type TemplateHold = z.infer<typeof TemplateHold>;
+
+/** The override a review shows and its save keeps; null for none. */
+export const ReviewedHold = z.strictObject({ seconds: HoldSeconds.min(1), scope: HoldScope });
+export type ReviewedHold = z.infer<typeof ReviewedHold>;
 
 /** Origin shared by saved templates and their summaries. */
 export const SAVED_TEMPLATE_ORIGIN = 'household' as const;
@@ -617,6 +668,8 @@ export const WorkshopTemplate = z
     origin: z.enum(['built_in', SAVED_TEMPLATE_ORIGIN]),
     body: StepsBody,
     params: TemplateParams,
+    /** From 2.32: the manual override it offers; absent for none. */
+    hold: TemplateHold.optional(),
     revision: WorkshopRevision,
     changed: z.strictObject({ by: Name, at: Timestamp }).nullable(),
   })
@@ -726,12 +779,21 @@ function fillSlot(element: Element, field: TemplateField, value: TemplateArgValu
  * The rule body a template makes with these arguments, worked out the same way on the Home box and in the apps: each
  * argument goes in the fields its parameter names and nowhere else, then the whole is read again as a rule. The Home
  * box then checks the devices, values, scenes and people it names (`not_found`, `not_controllable`, `not_readable`).
+ * From 2.32 `hold` is the person's length of the template's manual override (its own when left out): one the template
+ * doesn't offer is `unknown_param` and one outside its bounds `out_of_range`, both with no `param`. For a template
+ * that offers one, the result says the override the save keeps (null: none).
  */
 export function instantiateTemplate(
-  template: { body: Body; params: readonly TemplateParam[] },
+  template: { body: Body; params: readonly TemplateParam[]; hold?: TemplateHold },
   args: readonly TemplateArg[],
-): { ok: true; body: Body } | { ok: false; problems: InstanceProblem[] } {
+  hold?: number,
+): { ok: true; body: Body; hold?: ReviewedHold | null } | { ok: false; problems: InstanceProblem[] } {
   const problems: InstanceProblem[] = [];
+  // A hold is no parameter of the body, so its problems name none: a template without one, or a length out of bounds.
+  const offered = template.hold;
+  if (hold !== undefined && !offered) problems.push({ param: null, why: 'unknown_param' });
+  else if (hold !== undefined && offered && (hold < offered.min || hold > offered.max))
+    problems.push({ param: null, why: 'out_of_range' });
   const given = new Map<string, TemplateArgValue>();
   for (const arg of args) {
     const param = template.params.find((p) => p.param === arg.param);
@@ -757,9 +819,10 @@ export function instantiateTemplate(
     }
   }
   const read = StepsBody.safeParse(body);
-  return read.success
-    ? { ok: true, body: read.data }
-    : { ok: false, problems: [{ param: null, why: 'invalid_body' }] };
+  if (!read.success) return { ok: false, problems: [{ param: null, why: 'invalid_body' }] };
+  if (!offered) return { ok: true, body: read.data };
+  const seconds = hold ?? offered.seconds;
+  return { ok: true, body: read.data, hold: seconds > 0 ? { seconds, scope: offered.scope } : null };
 }
 
 /* Dry runs, deliveries and skipped runs -------------------------------------------------------------------------- */
@@ -931,6 +994,8 @@ const TemplateEdit = z.strictObject({
   about: AboutText,
   body: StepsBody,
   params: TemplateParams,
+  /** From 2.32: the manual override it offers. */
+  hold: TemplateHold.optional(),
 });
 
 export const RulesWorkshopInput = z.discriminatedUnion('action', [
@@ -947,6 +1012,8 @@ export const RulesWorkshopInput = z.discriminatedUnion('action', [
     revision: WorkshopRevision,
     name: Name,
     args: z.array(TemplateArg).max(TEMPLATE_PARAMS_MAX),
+    /** From 2.32: the length of the template's manual override, in seconds (0: none); its own when left out. */
+    hold: HoldSeconds.optional(),
   }),
   z.strictObject({ action: z.literal('instance.save'), review: RequestId }),
   z.strictObject({ action: z.literal('cancel'), review: RequestId }),
@@ -1010,6 +1077,8 @@ export const RulesWorkshopOutput = z.discriminatedUnion('status', [
       review: RequestId.nullable(),
       expires: Timestamp.nullable(),
       dryRun: DryRun.nullable(),
+      /** From 2.32, always there: the manual override its save keeps, null for none. */
+      hold: ReviewedHold.nullable().optional(),
     })
     .refine((i) => (i.review === null) === i.problems.length > 0, 'a review only without problems')
     .refine(

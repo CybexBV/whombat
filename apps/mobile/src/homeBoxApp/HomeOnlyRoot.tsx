@@ -37,13 +37,16 @@ import { HomeLanguageProvider } from './homeLanguage';
 import { type HomeOnlyStart, homeOnlyBurrow, homeOnlyRoutes, noWhombatClient } from './homeOnly';
 import { HomeChatHost } from './questionHost';
 import {
+  HomeAlertScreen,
   HomeBoxAddScreen,
   HomeBoxAssistanceScreen,
+  HomeBoxChannelsScreen,
   HomeBoxHandoverScreen,
   HomeBoxMigrateScreen,
   HomeBoxPeopleScreen,
   HomeBoxScreen,
   HomeBoxSettingsScreen,
+  HomeBoxWorkflowsScreen,
   HomeBringInScreen,
   HomeDeviceScreen,
   HomeMappingScreen,
@@ -142,11 +145,14 @@ export function HomeOnlyRoot({
                       <Stack.Screen name="HomeBoxAdd" component={HomeBoxAddScreen} />
                       <Stack.Screen name="HomeBox" component={HomeBoxScreen} />
                       <Stack.Screen name="HomeBoxSettings" component={HomeBoxSettingsScreen} />
+                      <Stack.Screen name="HomeAlert" component={HomeAlertScreen} />
                       <Stack.Screen name="HomeBoxPeople" component={HomeBoxPeopleScreen} />
                       <Stack.Screen name="HomeBoxHandover" component={HomeBoxHandoverScreen} />
+                      <Stack.Screen name="HomeBoxWorkflows" component={HomeBoxWorkflowsScreen} />
                       <Stack.Screen name="HomeBoxAssistance" component={HomeBoxAssistanceScreen} />
                       <Stack.Screen name="Account" component={AccountScreen} />
                       <Stack.Screen name="HomeBoxMigrate" component={HomeBoxMigrateScreen} />
+                      <Stack.Screen name="HomeBoxChannels" component={HomeBoxChannelsScreen} />
                       <Stack.Screen name="HomeRoom" component={HomeRoomScreen} />
                       <Stack.Screen name="HomeDevice" component={HomeDeviceScreen} />
                       <Stack.Screen name="HomeRule" component={HomeRuleScreen} />

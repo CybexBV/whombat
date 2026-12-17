@@ -7,11 +7,16 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { homeBoxWords, homeRuleEditorWords, homeRulesWords } from '@whombat/client/home-box';
-import { homeBoxPath, homeMoveWords } from '@whombat/client/home-box-app';
+import { homeBoxPath, homeFlowsWords, homeMoveWords, homeWorkshopWords } from '@whombat/client/home-box-app';
 import { FAKE_HOME_BOX } from '@whombat/client/home-box-app/fake';
 import { burrow } from '@whombat/fixtures';
 import { describe, expect, it, vi } from 'vitest';
 import type { fixtureHomeBoxHub } from '../../app/homeBoxAppFixtures';
+import {
+  answerOperationReviews,
+  type OperationReviewsOptions,
+  reviewDigest,
+} from '../../test/homeOperationReviews';
 import { fixtureServices, renderApp } from '../../test/renderApp';
 
 const W = homeBoxWords('en');
@@ -27,23 +32,36 @@ const waitForEl = (selector: string) =>
     return found as HTMLElement;
   });
 
-function open(as: 'owner' | 'member', path: string, options: { fromWhombat?: boolean } = {}) {
+function open(
+  as: 'owner' | 'member',
+  path: string,
+  options: { fromWhombat?: boolean; reviews?: OperationReviewsOptions } = {},
+) {
   const services = fixtureServices({ homeBoxes: as });
   // As after the person opened their Whombat: it remembers which one is open, whose assistant they ask.
   services.burrowMemory.set(options.fromWhombat ? burrow.slug : null);
-  const app = renderApp(path, services);
   const hub = services.homeBoxes as Hub;
+  // At 2.28 a switch on and a save show what the automation sends first.
+  const { asked } = answerOperationReviews(hub, options.reviews);
+  const app = renderApp(path, services);
   const rule = (name: string) => {
     const found = hub.app.rules.rows().find((r) => r.name === name);
     if (!found) throw new Error(`no automation ${name}`);
     return found.rule;
   };
-  return { ...app, hub, rule };
+  const sent = (call: string) => asked.filter((a) => a.call === call).map((a) => a.input);
+  return { ...app, hub, rule, sent };
+}
+
+/** Switch on in the review a switch on opens, once every step was read. */
+async function switchOnReviewed(user: ReturnType<typeof userEvent.setup>) {
+  await waitForEl('[data-home-operation-sheet]');
+  await user.click(await waitForEl('[data-home-operation-switch]:enabled'));
 }
 
 describe('Automations on a shared Home box', () => {
   it('reviews a room request and saves it switched off on the web', async () => {
-    const { hub } = open('owner', BASE + '/automations/new');
+    const { hub, sent } = open('owner', BASE + '/automations/new');
     const { request } = homeRuleEditorWords('en');
     const user = userEvent.setup();
     const field = await screen.findByLabelText(request.label);
@@ -56,6 +74,9 @@ describe('Automations on a shared Home box', () => {
     await waitFor(() =>
       expect(hub.app.rules.rows().find((r) => r.name === 'Kitchen lights off')?.on).toBe(false),
     );
+    // The save names the review of the draft it saved.
+    const [saved] = sent('rules.save');
+    expect(saved?.reviewed).toBe(reviewDigest({ of: 'draft', draft: saved?.draft as string }));
   });
 
   it('is a tab after Energy at Home API 2.1, and from 2.23 no Compare follows it', async () => {
@@ -106,25 +127,49 @@ describe('Automations on a shared Home box', () => {
     expect(check.getAttribute('href')).toBe(`${BASE}/migrate`);
   });
 
+  it('takes an owner from beside Templates and helpers straight to Flows and Scripts, and gives them the keyboard', async () => {
+    const F = homeFlowsWords('en');
+    const member = open('member', `${BASE}/automations`);
+    await waitForEl('[data-home-rule-word]');
+    expect(screen.queryByRole('link', { name: F.card.jump })).toBeNull();
+    expect(document.querySelector('[data-home-flows]')).toBeNull();
+    member.unmount();
+
+    open('owner', `${BASE}/automations`);
+    const jump = await screen.findByRole('link', { name: F.card.jump });
+    // Beside the way to Templates and helpers, after it, as the cards come in the tab.
+    const workshop = screen.getByRole('link', { name: homeWorkshopWords('en').templates.jump });
+    expect(workshop.compareDocumentPosition(jump) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const place = screen.getByRole('region', { name: F.card.jump });
+    expect(jump.getAttribute('href')).toBe(`#${place.id}`);
+    expect(within(place).getByRole('region', { name: F.card.title })).toBeTruthy();
+    expect(within(place).getByRole('region', { name: F.scripts.title })).toBeTruthy();
+    const scrolled = vi.fn();
+    place.scrollIntoView = scrolled;
+    await userEvent.click(jump);
+    expect(scrolled).toHaveBeenCalledOnce();
+    expect(document.activeElement).toBe(place);
+  });
+
   it('waits for the Home box when switched, then shows its answer', async () => {
     const user = userEvent.setup();
-    const { hub, rule } = open('owner', `${BASE}/automations`);
-    const id = rule('Good night');
-    const sw = await waitForEl(`[data-home-rule-switch="${id}"]`);
-    expect(sw.getAttribute('aria-checked')).toBe('false');
-
     // Hold the Home box's answer to the switch, so the waiting can be seen.
     let release = () => {};
     const held = new Promise<void>((resolve) => {
       release = resolve;
     });
-    const answer = hub.app.rules.answer.bind(hub.app.rules);
-    const spy = vi.spyOn(hub.app.rules, 'answer').mockImplementation((call, input, who) => {
-      if (call !== 'rules.switch') return answer(call, input, who);
-      return held.then(() => answer(call, input, who) as Promise<never>);
+    const { hub, rule, sent } = open('owner', `${BASE}/automations`, {
+      reviews: { hold: { call: 'rules.switch', until: held } },
     });
+    const id = rule('Good night');
+    const sw = await waitForEl(`[data-home-rule-switch="${id}"]`);
+    expect(sw.getAttribute('aria-checked')).toBe('false');
 
     await user.click(sw);
+    // Nothing is sent before the person saw what it does.
+    await waitForEl(`[data-home-operation-sheet="${id}"]`);
+    expect(sent('rules.switch')).toHaveLength(0);
+    await switchOnReviewed(user);
     await waitFor(() => expect(sw.getAttribute('aria-busy')).toBe('true'));
     expect(sw.getAttribute('aria-checked')).toBe('true');
     const row = sw.closest('[data-home-rule]') as HTMLElement;
@@ -134,7 +179,12 @@ describe('Automations on a shared Home box', () => {
     await waitFor(() => expect(sw.getAttribute('aria-busy')).toBeNull());
     expect(sw.getAttribute('aria-checked')).toBe('true');
     expect(hub.app.rules.rows().find((r) => r.rule === id)?.on).toBe(true);
-    spy.mockRestore();
+    expect(sent('rules.switch')[0]).toMatchObject({
+      rule: id,
+      on: true,
+      reviewed: reviewDigest({ of: 'rule', rule: id }),
+    });
+    await waitFor(() => expect(document.querySelector('[data-home-operation-sheet]')).toBeNull());
   });
 
   it('stays off with its note when Home Assistant doesn’t answer', async () => {
@@ -144,6 +194,7 @@ describe('Automations on a shared Home box', () => {
     const sw = await waitForEl(`[data-home-rule-switch="${id}"]`);
     hub.app.rules.setHaAnswers(false);
     await user.click(sw);
+    await switchOnReviewed(user);
     const row = sw.closest('[data-home-rule]') as HTMLElement;
     await waitFor(() =>
       expect(row.querySelector('[data-home-rule-note]')?.textContent).toBe(R.note.notTaken),
@@ -154,16 +205,29 @@ describe('Automations on a shared Home box', () => {
 
   it('asks the owner first when a switch is refused until the check is done', async () => {
     const user = userEvent.setup();
-    const { hub, rule } = open('owner', `${BASE}/automations`);
+    const { hub, rule, sent } = open('owner', `${BASE}/automations`);
     const night = rule('Good night');
     hub.app.rules.setCheck(night, {
       check: { state: 'waiting', matched: 0, differed: 0, since: '2026-12-07T00:00:00+01:00' },
     });
     await user.click(await waitForEl(`[data-home-rule-switch="${night}"]`));
-    const ask = await screen.findByRole('dialog');
+    await switchOnReviewed(user);
+    const ask = await waitForEl('[data-home-takeover-ask]');
     await user.click(within(ask).getByRole('button', { name: R.check.dlgKeep }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(hub.app.rules.rows().find((r) => r.rule === night)?.on).toBe(false);
+
+    // Taken over anyway right after its review: the switch names what was just reviewed, without asking twice.
+    await user.click(await waitForEl(`[data-home-rule-switch="${night}"]`));
+    await switchOnReviewed(user);
+    const again = await waitForEl('[data-home-takeover-ask]');
+    await user.click(within(again).getByRole('button', { name: R.check.anyway }));
+    await waitFor(() => expect(hub.app.rules.rows().find((r) => r.rule === night)?.on).toBe(true));
+    expect(document.querySelector('[data-home-operation-sheet]')).toBeNull();
+    expect(sent('rules.switch').at(-1)).toMatchObject({
+      anyway: true,
+      reviewed: reviewDigest({ of: 'rule', rule: night }),
+    });
   });
 
   it('says a rule the app can’t show in full can’t be changed here, and offers no Edit', async () => {
@@ -215,5 +279,55 @@ describe('Automations on a shared Home box', () => {
     const here = await waitForEl('[data-home-room-rules="kitchen"]');
     expect(here.querySelectorAll('[data-home-rule]').length).toBeGreaterThan(0);
     expect(within(here).getByRole('link', { name: R.room.all })).toBeTruthy();
+  });
+});
+
+describe('Alerts in an automation (Home API 2.30)', () => {
+  it('makes a message an alert with an answer, starts the undo on that answer, and keeps every part', async () => {
+    const { hub } = open('owner', `${BASE}/automations/new`);
+    const E = homeRuleEditorWords('en');
+    const user = userEvent.setup();
+    await waitForEl('[data-home-rule-editor]');
+    await user.type(await waitForEl('[data-home-rule-name]'), 'Greenhouse frost');
+    // The first step becomes a message, and the message an alert.
+    await user.selectOptions(await waitForEl('[data-home-rule-part="set"] select'), 'notify');
+    await user.type(screen.getByPlaceholderText(E.people.titlePlaceholder), 'Greenhouse near frost');
+    await user.type(screen.getByPlaceholderText(E.people.saysPlaceholder), 'It reads below 2 °C.');
+    await user.click(await waitForEl('[data-home-rule-alert]'));
+    const part = await waitForEl('[data-home-rule-alert-part]');
+    // Only an urgent alert may come through quiet hours.
+    const quiet = within(part).getByRole('combobox', { name: E.alert.quiet }) as HTMLSelectElement;
+    const breaks = () => [...quiet.options].find((x) => x.value === 'break_through');
+    expect(breaks()?.disabled).toBe(true);
+    await user.click(screen.getByRole('checkbox', { name: new RegExp(E.people.urgent) }));
+    expect(breaks()?.disabled).toBe(false);
+    await user.selectOptions(quiet, 'break_through');
+    await user.click(await waitForEl('[data-home-rule-alert-add-answer]'));
+    await user.type(within(part).getByRole('textbox', { name: E.alert.answerLabel }), 'Turn the heater on');
+    // The start becomes an answer to it: the alert is the rule's own, and its answers are Acknowledge and the new one.
+    await user.selectOptions(await waitForEl('[data-home-rule-part="time"] select'), 'alert_answer');
+    const action = (await waitForEl('[data-home-rule-answer-action]')) as HTMLSelectElement;
+    expect([...action.options].map((x) => x.textContent)).toEqual([
+      E.alert.acknowledge,
+      'Turn the heater on',
+    ]);
+    await user.selectOptions(action, [...action.options][1]?.value ?? '');
+    await user.click(await waitForEl('[data-home-rule-save]:enabled'));
+    await waitFor(() => expect(hub.app.rules.rows().some((r) => r.name === 'Greenhouse frost')).toBe(true));
+    const made = hub.app.rules.rows().find((r) => r.name === 'Greenhouse frost');
+    if (!made) throw new Error('not made');
+    const body = hub.app.rules.workshop.get(made.rule)?.body;
+    if (body?.kind !== 'steps') throw new Error('not kept as steps');
+    const step = body.do[0];
+    if (step?.do !== 'notify' || !step.incident) throw new Error('no alert kept');
+    expect(step.urgent).toBe(true);
+    expect(step.incident).toMatchObject({ change: 'open', quiet: 'break_through', minRole: 'member' });
+    expect(step.incident.actions).toEqual([{ id: expect.any(String), label: 'Turn the heater on' }]);
+    expect(body.when).toEqual([
+      { on: 'alert_answer', incident: step.incident.key, action: step.incident.actions[0]?.id },
+    ]);
+    // Its page spells out the alert, whoever can change it.
+    await waitForEl('[data-home-rule-alerts]');
+    expect(document.querySelector('[data-home-rule-alerts]')?.textContent).toContain('Turn the heater on');
   });
 });

@@ -2,7 +2,8 @@
  * Reusing a step automation in another room, inline on the automation's own page (Home API 2.20): the owner or admin
  * chooses the room, names the copy and chooses every sensor and control it uses there themselves (none is picked for
  * them, even when there is one), reads the whole copy with what each part became, and saves it while the Home box
- * still holds the review. After saving they can undo it or open the copy. The Home box does the work through
+ * still holds the review. After saving, the copy is read back from the Home box, which confirms what it controls in the
+ * new room (or that it differs from the review); they can undo it or open the copy. The Home box does the work through
  * `useHomeRuleReuse`; this file only draws it, in the words that hook gives.
  */
 
@@ -189,6 +190,22 @@ function Step({ reuse, id, onOpenRule }: { reuse: Reuse; id: string; onOpenRule:
           <p className={cx(s.quiet, s.done)} role="status" data-home-rule-reuse-saved="">
             {w.saved}
           </p>
+          {/* What the Home box holds, read back: said as it arrives, and a copy that differs as an alert. */}
+          <p className={s.quiet} role="status" data-home-rule-reuse-check={reuse.check ?? ''}>
+            {reuse.check === 'checking'
+              ? w.checking
+              : reuse.check === 'confirmed'
+                ? reuse.confirmed
+                : reuse.check === 'unknown'
+                  ? w.unchecked
+                  : ''}
+          </p>
+          {reuse.check === 'differs' ? (
+            <p className={x.note} role="alert" data-home-rule-reuse-differs="">
+              <Icon icon={TriangleAlert} size={15} />
+              <span>{w.differs}</span>
+            </p>
+          ) : null}
           <p className={s.quiet}>{w.off}</p>
           <div className={s.acts}>
             {reuse.created ? (

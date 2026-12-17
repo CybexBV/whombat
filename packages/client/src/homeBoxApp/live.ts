@@ -3,8 +3,9 @@
  * messages (values, Compare, the box, the pause, rooms/devices/settings changed) patch the Home screens' reads as
  * Whombat's `homeBox.message` did; people, invites, joins and the person's own ways in make People read again; remote
  * help (2.7) makes its card read again; phone messages (2.8) read the person's devices and settings again; a room's
- * targets, light results and decisions (2.13) read the room again; a skipped message or a new session reads everything
- * again.
+ * targets, light results and decisions (2.13) read the room again; media players (2.35) are read again when devices,
+ * rooms or the person change, and an automation's media review when rules, scenes, devices or rooms do; a skipped
+ * message or a new session reads everything again.
  */
 import type { QueryClient } from '@tanstack/query-core';
 import type { HomeLiveMessage, MoveAi, MoveAiLive } from '@whombat/home-api/v2';
@@ -15,17 +16,20 @@ import { patchDashboardReadings } from './dashboardsCache';
 import { patchFavouriteReadings } from './quickAccessCache';
 import { patchHomeRuleRun } from './rulesCache';
 
-/** People's reads, each read again when the Home box says its part changed. */
+/**
+ * People's reads, each read again when the Home box says its part changed; from 2.27 a phone's sharing made, replaced,
+ * revoked or ended comes as `you` to its person and as `people` to everyone when it was shared with the household.
+ */
 const PEOPLE_CALLS = {
-  people: ['people'],
+  people: ['people', 'app.sensors'],
   invites: ['invites'],
   joins: ['joins'],
-  you: ['me', 'people'],
+  you: ['me', 'people', 'app.sensors'],
 } as const;
 
 /** What a Home box's automations and scenes change, from Home API 2.1: their own reads, and the rooms' scene buttons. */
 const RULE_CALLS = {
-  rules: ['rules', 'rule', 'rules.runs', 'rules.workshop'],
+  rules: ['rules', 'rule', 'rules.runs', 'rules.workshop', 'rules.helpers', 'rules.flows'],
   scenes: ['scenes', 'room', 'rules', 'rule'],
 } as const;
 
@@ -34,7 +38,8 @@ const HEALTH_CALLS = ['health', 'overview', 'devices', 'device', 'room'] as cons
 
 /**
  * What the move from Home Assistant changes, from Home API 2.4: the move itself, its guesses and the card on Home; from
- * 2.22 also where each thing stands (and so the routes of the owner's dashboard taps). Not Home Assistant's dashboards:
+ * 2.22 also where each thing stands (and so the routes of the owner's dashboard taps), from 2.24 the ledger of Home
+ * Assistant's automations, from 2.27 the coverage of its entries. Not Home Assistant's dashboards:
  * reading those makes the Home box read Home Assistant, which it does only when someone asks.
  */
 const MIGRATION_CALLS = [
@@ -43,6 +48,8 @@ const MIGRATION_CALLS = [
   'overview',
   'homeAssistant',
   'migration.status',
+  'migration.ledger',
+  'migration.entities',
 ] as const;
 
 /** The AI move from Home Assistant, from Home API 2.14: where it stands and its suggestions. */
@@ -56,6 +63,12 @@ const NOTIFY_CALLS = ['notify.devices', 'notify.settings'] as const;
 
 /** The connectors built on the Home box and one connector's versions (2.21). */
 const CONNECTOR_CALLS = ['connectors', 'connectors.repair'] as const;
+
+/** The owner's channel review and local push setup (2.25): which parts each is read again on. */
+const SETUP_CALLS = {
+  'devices.channels': ['devices', 'rules'],
+  'push.setup': ['devices', 'discovery', 'connectors'],
+} as const;
 
 function readAgain(qc: QueryClient, call: string): void {
   void qc.invalidateQueries({ queryKey: [QUERY_ROOT, 'homeBox', { call }] });
@@ -129,6 +142,8 @@ export function applyHomeLiveMessage(qc: QueryClient, message: HomeLiveMessage):
         )
       )
         readAgain(qc, 'migration.status');
+      for (const [call, parts] of Object.entries(SETUP_CALLS))
+        if (message.what.some((part) => (parts as readonly string[]).includes(part))) readAgain(qc, call);
       for (const part of message.what) {
         if (part === 'settings') {
           readAgain(qc, 'place');
@@ -142,6 +157,12 @@ export function applyHomeLiveMessage(qc: QueryClient, message: HomeLiveMessage):
         if (part === 'people' || part === 'invites' || part === 'joins' || part === 'you')
           for (const call of PEOPLE_CALLS[part]) readAgain(qc, call);
         if (part === 'rules' || part === 'scenes') for (const call of RULE_CALLS[part]) readAgain(qc, call);
+        // Groups (2.26): a group's change reaches its owner as `rules` and `devices`; so does a comparison of an
+        // automation's steps with a group (2.29), which reads both.
+        if (part === 'rules' || part === 'devices') {
+          readAgain(qc, 'groups');
+          readAgain(qc, 'groups.actions');
+        }
         if (part === 'migration') for (const call of MIGRATION_CALLS) readAgain(qc, call);
         if (part === 'move_ai') for (const call of MOVE_AI_CALLS) readAgain(qc, call);
         if (part === 'health') for (const call of HEALTH_CALLS) readAgain(qc, call);
@@ -156,9 +177,13 @@ export function applyHomeLiveMessage(qc: QueryClient, message: HomeLiveMessage):
         if (part === 'dashboards' || part === 'rooms' || part === 'devices' || part === 'scenes')
           readAgain(qc, 'dashboard');
         if (part === 'notify') for (const call of NOTIFY_CALLS) readAgain(qc, call);
+        // An open alert (2.30): answered on another device, or the person no longer bound to it.
+        if (part === 'notify' || part === 'you') readAgain(qc, 'notify.alert.open');
         if (part === 'voice') readAgain(qc, 'voice');
         // Who's home (2.8): its own read.
         if (part === 'presence') readAgain(qc, 'presence');
+        // The person's own presence inputs (2.30): a consent, a binding the operator changed, sharing turned off.
+        if (part === 'presence' || part === 'people' || part === 'you') readAgain(qc, 'presence.inputs');
         // A room's lights, their results and Home's decisions (2.13): each reader reads its own permitted view again.
         // When access or consent changes, every private household view reads again so revoked details leave at once.
         if (
@@ -179,6 +204,12 @@ export function applyHomeLiveMessage(qc: QueryClient, message: HomeLiveMessage):
           readAgain(qc, 'energy.diagnostics');
           readAgain(qc, 'devices.impact');
         }
+        // Media players and displays (2.35): their state reaches their devices' values and `changed` devices; what a
+        // person may ask follows their role. A review follows the steps, the players' rooms and identities.
+        if (part === 'devices' || part === 'rooms' || part === 'you' || part === 'settings')
+          readAgain(qc, 'media');
+        if (part === 'rules' || part === 'scenes' || part === 'devices' || part === 'rooms')
+          readAgain(qc, 'media.review');
       }
       return true;
     }

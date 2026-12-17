@@ -47,7 +47,8 @@ export function useWorkshopHere(): WorkshopHere | null {
     route: here.state.phase === 'open' ? here.state.route : null,
   });
   if (!shown) return null;
-  return { r, box: here.box, context: { ...r.o, locale: r.o.locale ?? language } };
+  // The minor decides what the flows offer (2.32: a template's manual override).
+  return { r, box: here.box, context: { ...r.o, locale: r.o.locale ?? language, minor: r.minor } };
 }
 
 /* A panel's frame ------------------------------------------------------------------------------------------------ */

@@ -2,12 +2,19 @@ import { QueryClient } from '@tanstack/query-core';
 import { RoomPage } from '@whombat/home-api';
 import {
   HOME_CALLS,
-  type RuleDetail,
+  RUN_NOTIFY_WHY,
+  RuleDetail,
   type RuleRow,
-  type RuleRun,
-  type RunSummary,
+  RuleRun,
+  RunSummary,
 } from '@whombat/home-api/v2';
-import { PEOPLE } from '@whombat/home-api/v2/examples';
+import {
+  CELLAR_ANSWER_RUN,
+  CELLAR_RULE,
+  FREEZER_BODY,
+  FREEZER_RUNS,
+  PEOPLE,
+} from '@whombat/home-api/v2/examples';
 import { describe, expect, it } from 'vitest';
 import { homeAppApi, homeAppError } from '../homeBoxApp/api';
 import { createFakeHomeApp } from '../homeBoxApp/fake';
@@ -19,6 +26,8 @@ import { QUERY_ROOT } from '../query/keys';
 import { homeLastSetText, homePauseCardView } from './control';
 import {
   type HomeSceneOutcome,
+  homeRuleAlertsView,
+  homeRuleAnswerLabels,
   homeRuleHaLine,
   homeRuleNames,
   homeRulePageView,
@@ -335,6 +344,104 @@ describe('an automation’s page', () => {
   });
 });
 
+describe('a rule’s incident alerts and the runs their answers start (2.30)', () => {
+  const cellar = RuleDetail.parse(CELLAR_RULE);
+  const freezerRuns = FREEZER_RUNS.runs.map((r) => RuleRun.parse(r));
+  const freezer = RuleDetail.parse({ ...CELLAR_RULE, name: 'Warm freezer', body: FREEZER_BODY });
+
+  it('says which answer started a run, by its label where the rule gives one', () => {
+    const run = RunSummary.parse(CELLAR_ANSWER_RUN);
+    const plain = homeRunLine(run, o).text;
+    expect(plain).toContain(homeRulesWords('en').run.atAnswer.slice(2));
+    const answerLabel = homeRuleAnswerLabels(cellar.body);
+    expect(answerLabel('cellar_leak', 'close_valve')).toBe('Close the valve');
+    expect(answerLabel('cellar_leak', 'open_valve')).toBeNull();
+    expect(homeRunLine(run, { ...o, answerLabel }).text).toContain('“Close the valve”');
+    const page = homeRulePageView(cellar, { ...o, runs: [run] });
+    expect(page.runs[0]?.said).toContain('“Close the valve”');
+    expect(page.runs[0]?.mark).toBe('done');
+    const nl = homeRulePageView(cellar, { ...o, locale: 'nl', runs: [run] });
+    expect(nl.runs[0]?.said).toContain('“Close the valve”');
+    expect(nl.runs[0]?.said).not.toBe(page.runs[0]?.said);
+    const seen = RunSummary.parse({
+      ...CELLAR_ANSWER_RUN,
+      because: {
+        ...CELLAR_ANSWER_RUN.because,
+        when: { ...CELLAR_ANSWER_RUN.because.when, action: 'acknowledge' },
+      },
+    });
+    expect(homeRunLine(seen, { ...o, answerLabel }).text).toContain(
+      homeRulesWords('en').run.atAcknowledge.slice(2),
+    );
+  });
+
+  it('says what became of each alert, counting phones it was sent to, never ones it arrived on', () => {
+    const page = homeRulePageView(cellar, { ...o, runs: freezerRuns });
+    const en = homeRulesWords('en').page;
+    const states = page.runs.map((r) => r.sent.map((s) => ({ state: s.state, warn: s.warn })));
+    // Sent to one phone while another person's quiet hours hold it back: both parts, and it is a warning.
+    expect(states[0]).toEqual([{ state: expect.stringContaining(en.notifiedWhy.quiet_hours), warn: true }]);
+    expect(states[0]?.[0]?.state).toContain('1');
+    expect(states[1]).toEqual([{ state: en.notifiedWhy.held, warn: true }]);
+    expect(states[2]).toEqual([
+      { state: en.notifiedWhy.duplicate, warn: true },
+      { state: en.notifiedWhy.not_in_role, warn: true },
+    ]);
+    const nl = homeRulePageView(cellar, { ...o, locale: 'nl', runs: freezerRuns });
+    expect(nl.runs[1]?.sent[0]?.state).toBe(homeRulesWords('nl').page.notifiedWhy.held);
+  });
+
+  it('has words for every reason a message was not sent, in English and Dutch', () => {
+    for (const locale of ['en', 'nl'])
+      for (const why of RUN_NOTIFY_WHY) expect(homeRulesWords(locale).page.notifiedWhy[why]).toBeTruthy();
+  });
+
+  it('spells out each alert’s every part, so a person can read what they can’t change', () => {
+    const en = homeRuleAlertsView(cellar.body, o);
+    expect(en).toHaveLength(1);
+    expect(en[0]).toMatchObject({ at: 'do.0', title: 'Water in the cellar' });
+    expect(en[0]?.detail).toContain('30');
+    expect(en[0]?.answers).toContain('Close the valve');
+    expect(en[0]?.answers).toContain(homeRulesWords('en').page.alertAcknowledge);
+    const words = homeRulesWords('en').page;
+    const fr = RuleDetail.parse({
+      ...CELLAR_RULE,
+      body: {
+        ...CELLAR_RULE.body,
+        do: [
+          {
+            ...CELLAR_RULE.body.do[0],
+            to: { everyone: true },
+            incident: { ...CELLAR_RULE.body.do[0].incident, roles: ['owner', 'admin'], minRole: 'admin' },
+          },
+        ],
+      },
+    });
+    const narrowed = homeRuleAlertsView(fr.body, o)[0];
+    expect(narrowed?.line).toContain(words.alertRoles.admin);
+    expect(narrowed?.detail).toContain(words.alertLeast.admin);
+    expect(narrowed?.detail).toContain(words.alertQuiet.break_through);
+    const nl = homeRuleAlertsView(cellar.body, { ...o, locale: 'nl' });
+    expect(nl[0]?.line).not.toBe(en[0]?.line);
+    expect(nl[0]?.answers).toContain(homeRulesWords('nl').page.alertAcknowledge);
+    // The freezer's alert reaches only admins and the owner; its resolving message offers no answers.
+    const cold = homeRuleAlertsView(freezer.body, o);
+    expect(cold.map((a) => a.at)).toEqual(['do.0', 'until.do.0']);
+    expect(cold[0]?.line).toContain(words.alertRoles.owner);
+    expect(cold[0]?.detail).toContain(words.alertHours(1));
+    expect(cold[0]?.answers).toContain('Door is shut');
+    expect(cold[1]).toMatchObject({ answers: null });
+    expect(cold[1]?.line).toContain(words.alertChange.resolved);
+    expect(cold[1]?.detail).toContain(words.alertQuiet.respect);
+    // A rule without alerts has none to show.
+    const plain = homeRuleAlertsView(
+      { kind: 'steps', when: [{ on: 'start' }], onlyIf: [], do: [], until: null } as RuleDetail['body'],
+      o,
+    );
+    expect(plain).toEqual([]);
+  });
+});
+
 describe('a step Home left out of a scene from Home Assistant (2.17)', () => {
   const pageOf = async (minor?: number, locale = 'en') => {
     const app = createFakeHomeApp({ as: 'owner', now, ...(minor !== undefined && { minor }) });
@@ -625,5 +732,38 @@ describe('names inside a sentence', () => {
     );
     expect(line.text).toContain('under the cupboards');
     expect(line.text).not.toContain('the under');
+  });
+});
+
+describe('a season that didn’t hold (2.32)', () => {
+  const ran = (onlyIf: unknown, at = '2026-03-10T21:15:00+01:00') =>
+    RunSummary.parse({
+      run: 'hn_seasonrunaaaaaaa',
+      at,
+      because: {
+        by: 'when',
+        part: 'do',
+        when: { on: 'value', value: 'landing-motion.presence', test: { is: 'present', present: true } },
+        reading: null,
+      },
+      outcome: 'not_met',
+      notMet: { onlyIf, reading: null },
+    });
+  const season = { if: 'time', from: '00:00', to: '24:00', months: [1, 2, 10, 11, 12] };
+
+  it('names the month it was, in the home’s own time', () => {
+    expect(homeRunLine(ran(season), o).text).toContain('it was March');
+    expect(homeRunLine(ran(season), { ...o, locale: 'nl' }).text).toContain('het was maart');
+    // 23:30 on 30 September in Amsterdam is still September there, though October has begun further east.
+    const late = ran({ ...season, months: [10] }, '2026-09-30T21:30:00Z');
+    expect(homeRunLine(late, o).text).toContain('it was September');
+  });
+
+  it('says the day or the times where the month was right, and never a window of a whole day', () => {
+    const evening = { if: 'time', from: '17:00', to: '23:00', months: [3] };
+    expect(homeRunLine(ran(evening, '2026-03-10T09:15:00+01:00'), o).text).toContain('17:00–23:00');
+    const weekend = { if: 'time', from: '00:00', to: '24:00', days: ['sat', 'sun'], months: [3] };
+    expect(homeRunLine(ran(weekend), o).text).toContain('it was Tuesday');
+    expect(homeRunLine(ran({ ...season, months: [3] }), o).text).not.toContain('24:00');
   });
 });

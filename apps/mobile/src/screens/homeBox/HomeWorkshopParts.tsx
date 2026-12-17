@@ -43,7 +43,12 @@ export function homeWorkshopHere(
   if (state.phase !== 'open') return null;
   const shown = homeWorkshopShown({ may: rules.may, minor: rules.minor, open: true, route: state.route });
   if (!shown) return null;
-  return { rules, key: `${rules.scope.box}:${state.you.person}`, context: { ...o, names } };
+  // The minor decides what the flows offer (2.32: a template's manual override).
+  return {
+    rules,
+    key: `${rules.scope.box}:${state.you.person}`,
+    context: { ...o, names, minor: rules.minor },
+  };
 }
 
 /** Says a flow's outcome to VoiceOver once; TalkBack hears the live region. */

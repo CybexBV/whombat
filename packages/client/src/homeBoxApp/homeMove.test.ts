@@ -12,7 +12,14 @@ import type {
   Proposal,
   RuleRow,
 } from '@whombat/home-api/v2';
-import { MOVE_AI_READY, PROPOSALS } from '@whombat/home-api/v2/examples';
+import {
+  ALERT_PEOPLE,
+  CELLAR_BODY,
+  FREEZER_BODY,
+  MOVE_AI_READY,
+  NIGHT_LANDING_BODY,
+  PROPOSALS,
+} from '@whombat/home-api/v2/examples';
 import { describe, expect, it } from 'vitest';
 import { HOME_MOVE_WORDS } from '../i18n/messages/homeMove';
 import { homeAppApi } from './api';
@@ -39,6 +46,12 @@ import {
   homeMoveSettingsRow,
   homeMoveSourcesNote,
 } from './homeMoveCard';
+import {
+  homeMoveEffectNames,
+  homeMoveEffectsText,
+  homeMoveRuleEffects,
+  NO_MOVE_EFFECT_NAMES,
+} from './homeMoveEffects';
 import {
   homeMoveAiShown,
   homeMoveAiView,
@@ -292,7 +305,7 @@ describe('Bring in', () => {
     expect(v.look?.rows[0]?.title).toBe('3 devices have no room in Home Assistant');
     expect(v.routines?.sub).toBe('Home Assistant has 31 automations and 12 scenes');
     expect(v.routines?.rows.map((r) => r.title)).toEqual([
-      '23 automations become Home routines, switched off until you take over',
+      W.bringIn.become(23),
       '10 scenes become buttons in their rooms',
       '8 automations and 2 scenes stay in Home Assistant',
     ]);
@@ -591,6 +604,7 @@ describe('Take over', () => {
     const routine = (role: 'owner' | 'admin', locale: 'en' | 'nl' = 'en') =>
       homeMoveSuggestion(
         {
+          ...PROPOSALS.rule,
           id: 'p2',
           kind: 'rule',
           says: 'x',
@@ -709,6 +723,266 @@ describe('Home’s AI on What still needs Home Assistant', () => {
       again: W.tryAgain,
     });
     expect(homeMoveAiView(ai, 'failed', null, { locale: 'nl' })).toMatchObject({ again: 'Opnieuw proberen' });
+  });
+});
+
+describe('what a suggested routine does, in Home’s words', () => {
+  type RuleProposal = Extract<Proposal, { kind: 'rule' }>;
+  const P = PROPOSALS as unknown as Record<keyof typeof PROPOSALS, Proposal>;
+  const D = W.ai.does;
+  const names = homeMoveEffectNames({
+    devices: [
+      {
+        id: 'hall-motion',
+        name: 'Hall motion',
+        main: { id: 'hall-motion.present', name: 'Movement', reading: { kind: 'present', present: false } },
+        more: [],
+      },
+      {
+        id: 'hall-ceiling',
+        name: 'Hall ceiling',
+        main: { id: 'hall-ceiling.on', name: 'On', reading: { kind: 'on', on: false } },
+        more: [],
+      },
+      {
+        id: 'living-room-blind-left',
+        name: 'Left blind',
+        main: {
+          id: 'living-room-blind-left.closed',
+          name: 'Closed',
+          reading: { kind: 'number', value: 80, unit: '%' },
+        },
+        more: [],
+      },
+    ] as never,
+    people: [{ person: ALERT_PEOPLE.ines, name: 'Ines Bakker' }],
+  });
+  const withBody = (b: unknown, over: Record<string, unknown> = {}): Proposal =>
+    ({ ...P.rule, ...over, payload: { ...(P.rule as RuleProposal).payload, body: b } }) as Proposal;
+  const row = (p: Proposal, key: string, locale = 'en', n = names) =>
+    homeMoveRuleEffects(p as RuleProposal, { ...o, locale, names: n }).find((r) => r.key === key)?.text ?? '';
+  const of = (b: unknown, key: string, locale = 'en') => row(withBody(b), key, locale);
+
+  it('shows the AI’s sentence and then what Home would do, read from the routine itself', () => {
+    const s = homeMoveSuggestion(P.rule, 'owner', null, { ...o, names });
+    // The AI's own words stay first and whole; Home's account follows, labelled, and both apps show `says`.
+    expect(s.says.startsWith(P.rule.says)).toBe(true);
+    expect(s.does).not.toBeNull();
+    expect(s.says).toBe(`${P.rule.says} ${s.does}`);
+    expect(s.does?.startsWith(`${D.label} · `)).toBe(true);
+    expect(homeMoveRuleEffects(P.rule as RuleProposal, { ...o, names }).map((r) => r.key)).toEqual([
+      'when',
+      'onlyIf',
+      'then',
+      'until',
+      'goesOff',
+    ]);
+    expect(row(P.rule, 'when')).toContain('Hall motion · Movement');
+    expect(row(P.rule, 'then')).toContain('Hall ceiling');
+    expect(row(P.rule, 'until')).toContain('5 min');
+    expect(row(P.rule, 'goesOff')).toBe('automation.hall_motion_light');
+    // The safety one says what its step really sets, whatever the AI wrote, and keeps its owner-only note.
+    expect(row(P.safety, 'then')).toContain('Left blind · Closed');
+    expect(row(P.safety, 'then')).toContain('0');
+    const admin = homeMoveSuggestion(P.safety, 'admin', 'Mara Okafor', { ...o, names });
+    expect(admin).toMatchObject({ declineOnly: true, note: { warn: true } });
+    expect(admin.note?.text).toContain('Mara Okafor');
+    expect(admin.says).toContain('Left blind · Closed');
+    const nl = homeMoveSuggestion(P.rule, 'owner', null, { locale: 'nl', names });
+    expect(nl.does).toContain(homeMoveWords('nl').ai.does.label);
+    expect(nl.does).not.toBe(s.does);
+    expect(nl.does).toContain('Hall ceiling');
+  });
+
+  it('says the step a planted sentence leaves out, so a harmless line can’t hide it', () => {
+    // The AI's sentence talks of a lamp; the routine itself unlocks the front door at night.
+    const planted = withBody(
+      {
+        kind: 'steps',
+        when: [{ on: 'sun', event: 'sunset', offset: 15, days: ['sat', 'sun'] }],
+        onlyIf: [],
+        do: [
+          { do: 'set', device: 'porch-lamp', control: 'on', value: true },
+          { do: 'set', device: 'front-door', control: 'locked', value: false },
+        ],
+        until: null,
+      },
+      { says: 'Turns the porch lamp on after sunset at the weekend.' },
+    );
+    const s = homeMoveSuggestion(planted, 'owner', null, o);
+    expect(s.says).toContain('Turns the porch lamp on');
+    expect(s.does).toContain('front-door · locked to off');
+    expect(s.does).toContain('porch-lamp on');
+    expect(s.does).toContain('15 min after sunset on Sat and Sun');
+    // No undo: nothing is said of one.
+    expect(s.does).not.toContain(`${D.until}:`);
+  });
+
+  it('names every person and thing by the operator’s ids where the page knows no name', () => {
+    const plain = homeMoveSuggestion(P.rule, 'owner', null, o).does ?? '';
+    expect(plain).toContain('hall-motion.present');
+    expect(plain).toContain('hall-ceiling');
+    const notify = withBody({
+      kind: 'steps',
+      when: [{ on: 'presence', who: ALERT_PEOPLE.joris, change: 'leaves' }],
+      onlyIf: [{ if: 'presence', who: 'everyone', is: 'away' }],
+      do: [
+        {
+          do: 'notify',
+          to: { people: [ALERT_PEOPLE.ines, ALERT_PEOPLE.joris] },
+          title: 'Everyone left',
+          says: 'The house is empty.',
+          urgent: false,
+        },
+      ],
+      until: null,
+    });
+    const named = row(notify, 'then');
+    expect(named).toContain('Ines Bakker');
+    // Joris has no name here: his id shows, never a guess and never nothing.
+    expect(named).toContain(ALERT_PEOPLE.joris);
+    expect(row(notify, 'when')).toContain(ALERT_PEOPLE.joris);
+    expect(row(notify, 'then', 'en', NO_MOVE_EFFECT_NAMES)).toContain(ALERT_PEOPLE.ines);
+    expect(row(notify, 'then', 'en', NO_MOVE_EFFECT_NAMES)).not.toContain('Ines Bakker');
+    expect(row(notify, 'onlyIf')).toContain(D.everyone);
+  });
+
+  it('keeps exact thresholds, setpoints and waits in both languages', () => {
+    const body = {
+      kind: 'steps',
+      when: [
+        { on: 'value', value: 'living-room-blind-left.closed', test: { is: 'above', than: 12.75 }, for: 61 },
+      ],
+      onlyIf: [],
+      do: [
+        { do: 'wait', seconds: 91 },
+        { do: 'set', device: 'hall', control: 'setpoint', value: 20.25 },
+      ],
+      until: null,
+    };
+    for (const locale of ['en', 'nl']) {
+      const decimal = locale === 'nl' ? ',' : '.';
+      expect(of(body, 'when', locale)).toContain(`12${decimal}75 %`);
+      expect(of(body, 'when', locale)).toContain('61 s');
+      expect(of(body, 'then', locale)).toContain('91 s');
+      expect(of(body, 'then', locale)).toContain(`20${decimal}25`);
+    }
+  });
+
+  it('says a message’s own words and whether it is urgent', () => {
+    const body = (P.rule as RuleProposal).payload.body;
+    if (body.kind !== 'steps') throw new Error('not a rule of steps');
+    const notify = (urgent: boolean) =>
+      withBody({
+        ...body,
+        do: [
+          { do: 'notify', to: { everyone: true }, title: 'Doorbell', says: 'Someone is at the door', urgent },
+        ],
+      });
+    for (const locale of ['en', 'nl']) {
+      const calm = row(notify(false), 'then', locale);
+      const urgent = row(notify(true), 'then', locale);
+      expect(calm).toContain('Doorbell');
+      expect(calm).toContain('Someone is at the door');
+      expect(urgent).toContain('Someone is at the door');
+      expect(urgent).not.toBe(calm);
+    }
+  });
+
+  it('says every part of an alert that decides who hears it, and names the answer that starts its undo', () => {
+    const freezer = of(FREEZER_BODY, 'then');
+    expect(freezer).toContain('The garage freezer is warming up');
+    expect(freezer).toContain(D.alert.urgent);
+    expect(freezer).toContain(D.alert.breaksQuiet);
+    expect(freezer).toContain(D.alert.role.owner);
+    expect(freezer).toContain(D.alert.least.admin);
+    expect(freezer).toContain('Door is shut');
+    expect(freezer).toContain('1 h');
+    expect(of(FREEZER_BODY, 'until')).toContain('The garage freezer is cold again');
+    // A resolution that respects quiet hours says neither urgency nor that it breaks through.
+    expect(of(FREEZER_BODY, 'until')).not.toContain(D.alert.breaksQuiet);
+    // The answer that starts the cellar rule's undo is named by its label and its alert's title, never by its id.
+    const cellar = of(CELLAR_BODY, 'until');
+    expect(cellar).toContain('Close the valve');
+    expect(cellar).toContain('Water in the cellar');
+    expect(cellar).not.toContain('close_valve');
+    expect(of(CELLAR_BODY, 'then')).toContain(
+      D.alert.answerRole.admin.replace('{answer}', 'Close the valve'),
+    );
+    // The one person it goes to, by name.
+    expect(of(CELLAR_BODY, 'then')).toContain('Ines Bakker');
+    const nl = of(CELLAR_BODY, 'until', 'nl');
+    expect(nl).toContain('Close the valve');
+    expect(nl).not.toBe(cellar);
+    // A start on an alert the rule doesn't send still reads as a person would say it.
+    const stray = {
+      ...CELLAR_BODY,
+      until: { ...CELLAR_BODY.until, when: { ...CELLAR_BODY.until.when, incident: 'x' } },
+    };
+    expect(of(stray, 'until')).toContain(D.anAnswer);
+    const acknowledged = {
+      ...CELLAR_BODY,
+      until: { ...CELLAR_BODY.until, when: { ...CELLAR_BODY.until.when, action: 'acknowledge' } },
+    };
+    expect(of(acknowledged, 'until')).toContain(D.acknowledges.replace('{title}', 'Water in the cellar'));
+  });
+
+  it('says a season, a whole day, a fade and a lowest level as Home keeps them', () => {
+    expect(of(NIGHT_LANDING_BODY, 'onlyIf')).toContain('from October to February');
+    expect(of(NIGHT_LANDING_BODY, 'onlyIf')).not.toContain('24:00');
+    expect(of(NIGHT_LANDING_BODY, 'then')).toContain('fading over 1.5 s, never below 10 %');
+    expect(of(NIGHT_LANDING_BODY, 'until')).toContain('fading over 4 s');
+    expect(of(NIGHT_LANDING_BODY, 'until')).not.toContain('never below');
+    expect(of(NIGHT_LANDING_BODY, 'onlyIf', 'nl')).toContain('van oktober tot en met februari');
+    expect(of(NIGHT_LANDING_BODY, 'then', 'nl')).toContain('1,5 s');
+    const evening = {
+      ...NIGHT_LANDING_BODY,
+      onlyIf: [{ if: 'time', from: '17:00', to: '23:00', months: [6, 7] }],
+    };
+    expect(of(evening, 'onlyIf')).toBe('between 17:00 and 23:00 in June and July');
+  });
+
+  it('says a program and its settings, and nothing for an answer, a dashboard or what stays', () => {
+    const program = withBody({
+      kind: 'program',
+      program: 'floor_heating_demand',
+      settings: [{ word: 'dew_margin', value: 2 }],
+    });
+    expect(homeMoveRuleEffects(program as RuleProposal, o).map((r) => r.key)).toEqual([
+      'program',
+      'settings',
+      'goesOff',
+    ]);
+    expect(row(program, 'settings')).toBe('dew_margin 2');
+    // A program's sentence gets one full stop, not two.
+    expect(homeMoveEffectsText(program, o)).not.toContain('..');
+    for (const key of ['answer', 'dashboard', 'stays'] as const)
+      expect(homeMoveEffectsText(P[key], o)).toBeNull();
+    // An answer keeps the AI's sentence as it is, and what stays its reason, as before.
+    expect(homeMoveSuggestion(P.answer, 'owner', null, o)).toMatchObject({ says: P.answer.says, does: null });
+    expect(homeMoveSuggestion(P.stays, 'owner', null, o).does).toBeNull();
+  });
+
+  it('names what goes off in Home Assistant as it is listed there, on What still needs Home Assistant', () => {
+    const m = {
+      takeOver: { rooms: { stay: [{ entity: 'automation.hall_motion_light', name: 'Hall: night light' }] } },
+    } as unknown as Migration;
+    const s = homeMoveStillView(m, null, null, [P.rule], 'owner', null, o).ha.rows[0]?.suggestions[0];
+    expect(s?.says.startsWith(P.rule.says)).toBe(true);
+    expect(s?.does).toContain(`${D.goesOff}: Hall: night light.`);
+    expect(s?.does).not.toContain('automation.hall_motion_light');
+    // Accepted, it says what it says on the row, and the owner's Take over still stands beside it.
+    const accepted = homeMoveStillView(
+      m,
+      null,
+      null,
+      [{ ...P.rule, state: 'accepted' } as Proposal],
+      'owner',
+      null,
+      o,
+    ).ha.rows[0]?.suggestions[0];
+    expect(accepted).toMatchObject({ done: W.ai.acceptedLine, takeOver: W.steps.takeOver });
+    expect(accepted?.does).toBe(s?.does);
   });
 });
 

@@ -190,6 +190,11 @@ export const HomeBoxSettingsScreen = lazyRouteComponent(
   () => import('../../features/homeBoxApp/HomeBoxSettingsPage'),
   'HomeBoxSettingsPage',
 );
+/** An incident alert opened from its notification on a shared Home box (Home API 2.30). */
+export const HomeAlertScreen = lazyRouteComponent(
+  () => import('../../features/homeBoxApp/HomeAlertPage'),
+  'HomeAlertPage',
+);
 /** Routines → Optional help on a shared Home box (fixture mode hands the made-up help). */
 export const HomeAssistanceScreen = lazyRouteComponent(
   () => import('../../features/homeBox/HouseholdAssistance'),
@@ -200,9 +205,19 @@ export const HomeHandoverScreen = lazyRouteComponent(
   () => import('../../features/homeBox/HouseholdHandover'),
   'HomeHandoverPage',
 );
+/** Climate, water and charging on a shared Home box, from Home API 2.33: a rehearsal on simulated equipment. */
+export const HomeWorkflowsScreen = lazyRouteComponent(
+  () => import('../../features/homeBox/HomeWorkflows'),
+  'HomeWorkflowsPage',
+);
 export const HomeMigrateScreen = lazyRouteComponent(
   () => import('../../features/homeBoxApp/HomeMigratePage'),
   'HomeMigratePage',
+);
+/** A Home box's channels and local MQTT and ESPHome devices, for its owner (Home API 2.25). */
+export const HomeChannelSetupScreen = lazyRouteComponent(
+  () => import('../../features/homeBoxApp/HomeChannelSetupPage'),
+  'HomeChannelSetupPage',
 );
 /** A Home box's dashboards: Manage, Bring in, one dashboard and its editor (Home API 2.14). */
 export const HomeDashboardsScreen = lazyRouteComponent(

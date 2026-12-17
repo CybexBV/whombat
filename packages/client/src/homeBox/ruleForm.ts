@@ -12,6 +12,20 @@
  * triggers, conditions and steps it already has. They are no devices: the automation editor adds them to its choices
  * (`ruleWorkshopChoices.ts`), the scene editor never does, nothing sets an event, and an event lasts only a moment, so
  * a start never waits for one to last.
+ *
+ * From 2.30 a message may be an incident alert (`incident`): which alert of the rule, whether it opens, updates or
+ * resolves it, quiet hours, the roles it reaches, its answers and how long they work. A rule may also start on an
+ * answer to one of its own alerts (`alert_answer`). Every part of an alert is kept as the person saw it: the form reads
+ * and writes each field, never a default in its place, so changing the name of such a rule keeps its alerts whole.
+ *
+ * From 2.32 a time window may hold only in some months and may last the whole day (`00:00` to `24:00`), and a step that
+ * sets a light may fade (`transitionMs`) and keep a lowest level (`minLevel`) (`lightSteps.ts`). The form keeps each
+ * exactly as the rule has it, so changing the name of a seasonal rule keeps its season, fades and floors; what a Home box
+ * or a light doesn't take is a problem beside its part, never dropped.
+ *
+ * From 2.35 a step may act on a local media player or display (`media`, `mediaSteps.ts`): the operator's player, one
+ * action and maybe the room it expects the player in, each kept exactly. Only a Home box at 2.35 is offered one, and it
+ * acts only with an owner's or admin's grant, given on the automation's page.
  */
 import {
   type ControlValue,
@@ -22,10 +36,26 @@ import {
   type ValueRange,
 } from '@whombat/home-api';
 import {
+  alertAnswerProblems,
+  CLOCK_DAY_END,
+  CLOCK_DAY_START,
   EVENT_DEVICE,
   HELPER_DEVICE,
   HOME_RULES_PEOPLE_MINOR,
   type HomeCallInput,
+  type HomeRole,
+  INCIDENT_ACKNOWLEDGE,
+  INCIDENT_ACTION_ID_RE,
+  INCIDENT_ACTION_LABEL_MAX,
+  INCIDENT_ACTIONS_MAX,
+  INCIDENT_EXPIRY_MAX_S,
+  INCIDENT_EXPIRY_MIN_S,
+  INCIDENT_KEY_RE,
+  type IncidentChange,
+  type IncidentQuiet,
+  incidentAlertsOffered,
+  LIGHT_TRANSITION_MAX_MS,
+  notifyIncidentProblems,
   PLACE_MODES,
   type PlaceMode,
   RULE_NOTIFY_PEOPLE_MAX,
@@ -40,10 +70,31 @@ import {
   SCENE_SETS_MAX,
   SceneDraftInput as SceneDraftSchema,
   type SceneRow,
+  setOptionProblems,
   type ValueTest,
 } from '@whombat/home-api/v2';
+import {
+  type HomeLightOptions,
+  homeFadeBounds,
+  homeLightingSpoken,
+  homeMonthsOf,
+  NO_LIGHT_OPTIONS,
+} from './lightSteps';
+import {
+  type HomeMediaChoices,
+  type HomeMediaStepForm,
+  type HomeMediaWhy,
+  homeBlankMediaStep,
+  homeMediaSpoken,
+  homeMediaStepFormOf,
+  homeMediaStepInput,
+} from './mediaSteps';
 
 /** A value to set, and a scene as the Home box lists it, for the apps that don't read the contract themselves. */
+import { homeRuleAlerts } from './ruleFormAlerts';
+
+export * from './ruleFormAlerts';
+
 export type HomeControlValue = ControlValue;
 export type HomeSceneRow = SceneRow;
 
@@ -120,6 +171,8 @@ export interface HomeEditorChoices {
    * use them: a start, a condition or a step. Absent from the choices the scene editor and the routine request read.
    */
   more?: Readonly<Record<HomeEditorUse, readonly HomeEditorRoom[]>>;
+  /** From 2.35, for the automation editor: the media players a step may name, as Home lists them to the person. */
+  media?: HomeMediaChoices | null;
 }
 
 /** Where a value is picked: a start reads it, a condition reads it, a step sets it. */
@@ -313,11 +366,41 @@ export type HomeWhenForm =
   | { on: 'every'; minutes: number | null }
   | { on: 'start' }
   | { on: 'mode'; to: HomePlaceMode }
-  | { on: 'presence'; who: HomePresenceWho; change: 'arrives' | 'leaves' };
+  | { on: 'presence'; who: HomePresenceWho; change: 'arrives' | 'leaves' }
+  /** From 2.30: an answer to one of the rule's own alerts, by the alert's key and the answer's id. */
+  | { on: 'alert_answer'; incident: string | null; action: string | null };
+
+/** From 2.30: one of an alert's own answers besides “acknowledge”, and the least role that may give it. */
+export interface HomeIncidentActionForm {
+  /** Never shown: it ties the answer to a start that waits for it. */
+  id: string;
+  label: string;
+  /** Null: anyone the alert went to. */
+  minRole: HomeRole | null;
+}
+
+/** From 2.30: what makes a message an incident alert. Every field is the person's own. */
+export interface HomeIncidentForm {
+  /** Which alert of the rule: the same key opens, updates and resolves it. Never shown. */
+  key: string;
+  change: IncidentChange;
+  quiet: IncidentQuiet;
+  /** Narrows a message to everyone to these roles; null for everyone. */
+  roles: HomeRole[] | null;
+  /** Nobody below this role gets it, even when named. */
+  minRole: HomeRole;
+  actions: HomeIncidentActionForm[];
+  /** How long its answers work and a held copy may still go, in seconds; null while the person types. */
+  expiresInS: number | null;
+}
 
 export type HomeIfOneForm =
   | { if: 'value'; value: string | null; test: HomeTestForm | null }
-  | { if: 'time'; from: string; to: string; days: Weekday[] }
+  /**
+   * Between two times; `to` `24:00` from `00:00` is the whole day (2.32). From 2.32 only in `months` (January = 1);
+   * absent or empty: every month.
+   */
+  | { if: 'time'; from: string; to: string; days: Weekday[]; months?: number[] }
   | { if: 'sun'; is: 'up' | 'down' }
   /** `guests` null: either way. */
   | { if: 'mode'; is: HomePlaceMode[]; guests: boolean | null }
@@ -325,13 +408,37 @@ export type HomeIfOneForm =
 
 export type HomeIfForm = HomeIfOneForm | { if: 'any'; of: HomeIfOneForm[] };
 
+/**
+ * A step that sets a value. From 2.32 a light's fade in milliseconds (`transitionMs`) and lowest level in percent
+ * (`minLevel`): absent for none, null while the person fills it in.
+ */
+export interface HomeSetForm {
+  do: 'set';
+  device: string | null;
+  control: string | null;
+  value: ControlValue | null;
+  transitionMs?: number | null;
+  minLevel?: number | null;
+}
+
 export type HomeDoForm =
-  | { do: 'set'; device: string | null; control: string | null; value: ControlValue | null }
+  | HomeSetForm
   | { do: 'scene'; scene: string | null }
   | { do: 'wait'; seconds: number | null }
   | { do: 'mode'; to: HomePlaceMode }
-  /** A phone message: to everyone, or to the people picked. */
-  | { do: 'notify'; everyone: boolean; people: string[]; title: string; says: string; urgent: boolean };
+  /** A phone message: to everyone, or to the people picked; from 2.30 maybe an incident alert. */
+  | {
+      do: 'notify';
+      everyone: boolean;
+      people: string[];
+      title: string;
+      says: string;
+      urgent: boolean;
+      /** Absent or null: a plain message. */
+      incident?: HomeIncidentForm | null;
+    }
+  /** From 2.35: one action on a local media player or display. */
+  | HomeMediaStepForm;
 
 export interface HomeRuleForm {
   name: string;
@@ -353,6 +460,7 @@ export const HOME_WHEN_KINDS = [
   'start',
   'mode',
   'presence',
+  'alert_answer',
 ] as const satisfies readonly HomeWhenForm['on'][];
 export const HOME_IF_KINDS = [
   'value',
@@ -375,20 +483,41 @@ export const HOME_DO_KINDS = [
   'wait',
   'notify',
   'mode',
+  'media',
 ] as const satisfies readonly HomeDoForm['do'][];
 
 /** The kinds that came with 2.8: the home's mode, who is home, and phone messages. */
 const KINDS_28: ReadonlySet<string> = new Set(['mode', 'presence', 'notify']);
+/** The kind that came with 2.30: an answer to one of the rule's own alerts. */
+const KINDS_230: ReadonlySet<string> = new Set(['alert_answer']);
+/** The kind that came with 2.35: a step on a local media player or display. */
+const KINDS_235: ReadonlySet<string> = new Set(['media']);
 
 /** Whether a Home box speaking this minor of Home API 2 takes the 2.8 kinds. */
 export function homeRulesPeopleSpoken(minor: number | null | undefined): boolean {
   return (minor ?? 0) >= HOME_RULES_PEOPLE_MINOR;
 }
 
-/** The kinds the editors offer for a Home box at this minor: 2.1's, and from 2.8 the mode, presence and messages. */
+/**
+ * Whether a Home box speaking this minor of Home API 2 takes incident alerts and answers to them (2.30). Below it the
+ * editors offer neither, and the older box's strict schema refuses them rather than dropping them.
+ */
+export function homeIncidentAlertsSpoken(minor: number | null | undefined): boolean {
+  return incidentAlertsOffered(minor ?? 0);
+}
+
+/**
+ * The kinds the editors offer for a Home box at this minor: 2.1's, from 2.8 the mode, presence and messages, from 2.30
+ * a start on an answer to one of the rule's alerts, and from 2.35 a step on a media player or display.
+ */
 export function homeRuleKinds(minor: number | null | undefined) {
   const keep = <K extends string>(kinds: readonly K[]): K[] =>
-    homeRulesPeopleSpoken(minor) ? [...kinds] : kinds.filter((k) => !KINDS_28.has(k));
+    kinds.filter(
+      (k) =>
+        (homeRulesPeopleSpoken(minor) || !KINDS_28.has(k)) &&
+        (homeIncidentAlertsSpoken(minor) || !KINDS_230.has(k)) &&
+        (homeMediaSpoken(minor) || !KINDS_235.has(k)),
+    );
   return {
     when: keep(HOME_WHEN_KINDS),
     if: keep(HOME_IF_KINDS),
@@ -413,9 +542,19 @@ export const HOME_RULE_LIMITS = {
   notifyPeople: RULE_NOTIFY_PEOPLE_MAX,
   notifyTitle: RULE_NOTIFY_TITLE_MAX,
   notifySays: RULE_NOTIFY_SAYS_MAX,
+  /** An alert's own answers besides “acknowledge”, and the length of each one's label. */
+  alertActions: INCIDENT_ACTIONS_MAX,
+  alertActionLabel: INCIDENT_ACTION_LABEL_MAX,
+  /** How long an alert's answers work, in seconds: a minute to a day. */
+  alertExpiryMin: INCIDENT_EXPIRY_MIN_S,
+  alertExpiryMax: INCIDENT_EXPIRY_MAX_S,
 } as const;
 
-export function homeBlankWhen(kind: HomeWhenForm['on']): HomeWhenForm {
+/**
+ * A start of a kind. An answer start takes the first alert of `form` that may be answered, and its acknowledgement,
+ * so the person sees a whole start at once; without one it waits for them to pick.
+ */
+export function homeBlankWhen(kind: HomeWhenForm['on'], form?: HomeRuleForm | null): HomeWhenForm {
   switch (kind) {
     case 'value':
       return { on: 'value', value: null, test: null, forSeconds: null };
@@ -431,6 +570,14 @@ export function homeBlankWhen(kind: HomeWhenForm['on']): HomeWhenForm {
       return { on: 'mode', to: 'night' };
     case 'presence':
       return { on: 'presence', who: 'everyone', change: 'leaves' };
+    case 'alert_answer': {
+      const first = form ? homeRuleAlerts(form).find((a) => a.answerable) : undefined;
+      return {
+        on: 'alert_answer',
+        incident: first?.key ?? null,
+        action: first ? INCIDENT_ACKNOWLEDGE : null,
+      };
+    }
   }
 }
 
@@ -439,7 +586,7 @@ export function homeBlankIfOne(kind: HomeIfOneForm['if']): HomeIfOneForm {
     case 'value':
       return { if: 'value', value: null, test: null };
     case 'time':
-      return { if: 'time', from: '18:00', to: '07:00', days: [] };
+      return { if: 'time', from: '18:00', to: '07:00', days: [], months: [] };
     case 'sun':
       return { if: 'sun', is: 'down' };
     case 'mode':
@@ -466,6 +613,8 @@ export function homeBlankDo(kind: HomeDoForm['do']): HomeDoForm {
       return { do: 'mode', to: 'away' };
     case 'notify':
       return { do: 'notify', everyone: true, people: [], title: '', says: '', urgent: false };
+    case 'media':
+      return homeBlankMediaStep();
   }
 }
 
@@ -480,6 +629,10 @@ export function homeNewRuleForm(): HomeRuleForm {
     takesOver: [],
   };
 }
+
+/* Incident alerts (2.30) ----------------------------------------------------------------------------------------- */
+
+type NotifyForm = Extract<HomeDoForm, { do: 'notify' }>;
 
 const days = (d: readonly Weekday[] | undefined): Weekday[] => [...(d ?? [])];
 
@@ -503,6 +656,8 @@ function whenForm(w: RuleWhen): HomeWhenForm {
       return { on: 'mode', to: w.to };
     case 'presence':
       return { on: 'presence', who: w.who, change: w.change };
+    case 'alert_answer':
+      return { on: 'alert_answer', incident: w.incident, action: w.action };
   }
 }
 
@@ -511,7 +666,8 @@ function ifOneForm(i: Exclude<RuleIf, { if: 'any' }>): HomeIfOneForm {
     case 'value':
       return { if: 'value', value: i.value, test: testForm(i.test) };
     case 'time':
-      return { if: 'time', from: i.from, to: i.to, days: days(i.days) };
+      // A season and a whole day are kept as the rule has them (2.32).
+      return { if: 'time', from: i.from, to: i.to, days: days(i.days), months: [...(i.months ?? [])] };
     case 'sun':
       return { if: 'sun', is: i.is };
     case 'mode':
@@ -525,10 +681,30 @@ function ifForm(i: RuleIf): HomeIfForm {
   return i.if === 'any' ? { if: 'any', of: i.of.map(ifOneForm) } : ifOneForm(i);
 }
 
+function incidentForm(i: NonNullable<Extract<RuleDo, { do: 'notify' }>['incident']>): HomeIncidentForm {
+  return {
+    key: i.key,
+    change: i.change,
+    quiet: i.quiet,
+    roles: i.roles ? [...i.roles] : null,
+    minRole: i.minRole,
+    actions: i.actions.map((a) => ({ id: a.id, label: a.label, minRole: a.minRole ?? null })),
+    expiresInS: i.expiresInS,
+  };
+}
+
 function doForm(d: RuleDo): HomeDoForm {
   switch (d.do) {
     case 'set':
-      return { do: 'set', device: d.device, control: d.control, value: d.value };
+      // A light's fade and lowest level are kept exactly (2.32); a step without them stays as it was before.
+      return {
+        do: 'set',
+        device: d.device,
+        control: d.control,
+        value: d.value,
+        ...(d.transitionMs !== undefined ? { transitionMs: d.transitionMs } : {}),
+        ...(d.minLevel !== undefined ? { minLevel: d.minLevel } : {}),
+      };
     case 'scene':
       return { do: 'scene', scene: d.scene };
     case 'wait':
@@ -543,7 +719,12 @@ function doForm(d: RuleDo): HomeDoForm {
         title: d.title,
         says: d.says,
         urgent: d.urgent,
+        // A plain message's form stays as it was before alerts, without the part.
+        ...(d.incident ? { incident: incidentForm(d.incident) } : {}),
       };
+    case 'media':
+      // The player, the action and the room it expects, exactly as the rule has them (2.35).
+      return homeMediaStepFormOf(d);
   }
 }
 
@@ -596,7 +777,28 @@ export type HomeFormWhy =
   | 'title'
   | 'message'
   | 'event_hold'
-  | 'not_for_scenes';
+  | 'not_for_scenes'
+  /* From 2.30: an alert's parts, and a start on an answer to one. */
+  | 'pick_alert'
+  | 'pick_answer'
+  | 'break_through'
+  | 'pick_roles'
+  | 'roles_named'
+  | 'answer_label'
+  | 'answers_resolved'
+  | 'expiry'
+  /* From 2.32: a season, a whole day, a light's fade and lowest level, and parts an older Home box doesn't take. */
+  | 'season'
+  | 'whole_day'
+  | 'fade'
+  | 'fade_steps'
+  | 'fade_not_here'
+  | 'floor'
+  | 'below_floor'
+  | 'floor_not_here'
+  | 'newer_home'
+  /* From 2.35: a step on a media player or display. */
+  | HomeMediaWhy;
 
 export interface HomeFormProblem {
   at: string;
@@ -607,6 +809,35 @@ export type HomeFormResult<T> = { ok: true; input: T } | { ok: false; problems: 
 
 const CLOCK = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
 const whole = (n: number | null | undefined): n is number => typeof n === 'number' && Number.isInteger(n);
+
+/**
+ * What a form is read against: the values a person may pick, the minor of Home API 2 the Home box speaks (when known)
+ * and what each light takes now (2.32).
+ */
+interface FormContext {
+  choices?: HomeEditorChoices;
+  minor?: number | null;
+  lights?: HomeLightOptions;
+}
+
+/** A media step as the Home box takes it, or null with what keeps it (2.35). */
+function mediaInput(
+  d: HomeMediaStepForm,
+  at: string,
+  problems: HomeFormProblem[],
+  ctx: FormContext,
+): RuleDo | null {
+  const read = homeMediaStepInput(d, { minor: ctx.minor ?? null, choices: ctx.choices?.media ?? null });
+  if ('why' in read) {
+    problems.push({ at, why: read.why });
+    return null;
+  }
+  return read.step;
+}
+
+/** Whether the Home box is known to be older than 2.32, so it would refuse a season, a whole day, a fade or a floor. */
+const olderThanLighting = (ctx: FormContext) =>
+  ctx.minor !== undefined && ctx.minor !== null && !homeLightingSpoken(ctx.minor);
 
 function testInput(
   test: HomeTestForm | null,
@@ -657,8 +888,9 @@ function whenInput(
   w: HomeWhenForm,
   at: string,
   problems: HomeFormProblem[],
-  choices?: HomeEditorChoices,
+  ctx: FormContext,
 ): RuleWhen | null {
+  const choices = ctx.choices;
   switch (w.on) {
     case 'value': {
       const test = testInput(w.test, w.value, at, problems, choices);
@@ -705,6 +937,17 @@ function whenInput(
       const who = whoInput(w.who, at, problems, choices);
       return who ? { on: 'presence', who, change: w.change } : null;
     }
+    case 'alert_answer':
+      // Whether the rule offers this answer is checked against the whole rule once every part is read.
+      if (!w.incident || !INCIDENT_KEY_RE.test(w.incident)) {
+        problems.push({ at, why: 'pick_alert' });
+        return null;
+      }
+      if (!w.action || !INCIDENT_ACTION_ID_RE.test(w.action)) {
+        problems.push({ at, why: 'pick_answer' });
+        return null;
+      }
+      return { on: 'alert_answer', incident: w.incident, action: w.action };
   }
 }
 
@@ -727,19 +970,16 @@ function ifOneInput(
   i: HomeIfOneForm,
   at: string,
   problems: HomeFormProblem[],
-  choices?: HomeEditorChoices,
+  ctx: FormContext,
 ): Exclude<RuleIf, { if: 'any' }> | null {
+  const choices = ctx.choices;
   switch (i.if) {
     case 'value': {
       const test = testInput(i.test, i.value, at, problems, choices);
       return test && i.value ? { if: 'value', value: i.value, test } : null;
     }
     case 'time':
-      if (!CLOCK.test(i.from) || !CLOCK.test(i.to) || i.from === i.to) {
-        problems.push({ at, why: 'time' });
-        return null;
-      }
-      return withDays({ if: 'time' as const, from: i.from, to: i.to }, i.days);
+      return timeIfInput(i, at, problems, ctx);
     case 'sun':
       return { if: 'sun', is: i.is };
     case 'mode': {
@@ -757,18 +997,51 @@ function ifOneInput(
   }
 }
 
-function ifInput(
-  i: HomeIfForm,
+/**
+ * A time window as the Home box takes it. A whole day runs from `00:00` to `24:00` and needs days or months, or it would
+ * always hold; `24:00` is only ever an end. Months are kept as picked, each once and in order. A Home box known to be
+ * older than 2.32 takes neither, so the form says so rather than leaving them out.
+ */
+function timeIfInput(
+  i: Extract<HomeIfOneForm, { if: 'time' }>,
   at: string,
   problems: HomeFormProblem[],
-  choices?: HomeEditorChoices,
-): RuleIf | null {
-  if (i.if !== 'any') return ifOneInput(i, at, problems, choices);
+  ctx: FormContext,
+): Extract<RuleIf, { if: 'time' }> | null {
+  const wholeDay = i.to === CLOCK_DAY_END;
+  if (!CLOCK.test(i.from) || (!CLOCK.test(i.to) && !wholeDay) || i.from === i.to) {
+    problems.push({ at, why: 'time' });
+    return null;
+  }
+  if (wholeDay && i.from !== CLOCK_DAY_START) {
+    problems.push({ at, why: 'time' });
+    return null;
+  }
+  const given = i.months ?? [];
+  const months = homeMonthsOf(given);
+  if (months.length !== given.length) {
+    problems.push({ at, why: 'season' });
+    return null;
+  }
+  if ((wholeDay || months.length) && olderThanLighting(ctx)) {
+    problems.push({ at, why: 'newer_home' });
+    return null;
+  }
+  const out = withDays({ if: 'time' as const, from: i.from, to: i.to }, i.days);
+  if (wholeDay && !out.days && !months.length) {
+    problems.push({ at, why: 'whole_day' });
+    return null;
+  }
+  return months.length ? { ...out, months } : out;
+}
+
+function ifInput(i: HomeIfForm, at: string, problems: HomeFormProblem[], ctx: FormContext): RuleIf | null {
+  if (i.if !== 'any') return ifOneInput(i, at, problems, ctx);
   if (i.of.length < 2 || i.of.length > HOME_RULE_LIMITS.anyOf) {
     problems.push({ at, why: 'any_two' });
     return null;
   }
-  const of = i.of.map((one, n) => ifOneInput(one, `${at}.of.${n}`, problems, choices));
+  const of = i.of.map((one, n) => ifOneInput(one, `${at}.of.${n}`, problems, ctx));
   return of.every((x) => x !== null) ? { if: 'any', of: of as Exclude<RuleIf, { if: 'any' }>[] } : null;
 }
 
@@ -816,16 +1089,63 @@ function setInput(
   return { device: s.device, control: s.control, value: s.value };
 }
 
-function doInput(
-  d: HomeDoForm,
+/**
+ * A light's fade and lowest level as the Home box takes them, exactly as the person left them: a fade in whole
+ * milliseconds up to an hour, with on or off, a level, a colour temperature or a colour; a lowest level in whole percent,
+ * with a level that is 0 or at least it. Where every light was read, a light that doesn't take one now is told here, in
+ * the steps it takes; otherwise the Home box's review decides. Null with what keeps it.
+ */
+function setOptionsInput(
+  d: HomeSetForm,
+  set: { device: string; control: string; value: ControlValue },
   at: string,
   problems: HomeFormProblem[],
-  choices?: HomeEditorChoices,
-): RuleDo | null {
+  ctx: FormContext,
+): { transitionMs?: number; minLevel?: number } | null {
+  const before = problems.length;
+  const out: { transitionMs?: number; minLevel?: number } = {};
+  const hasFade = d.transitionMs !== undefined;
+  const hasFloor = d.minLevel !== undefined;
+  if (!hasFade && !hasFloor) return out;
+  if (olderThanLighting(ctx)) {
+    problems.push({ at, why: 'newer_home' });
+    return null;
+  }
+  const lights = ctx.lights ?? NO_LIGHT_OPTIONS;
+  const row = lights.known ? lights.of(`${set.device}.${set.control}`) : null;
+  if (hasFade) {
+    const ms = d.transitionMs;
+    if (!whole(ms) || ms < 0 || ms > LIGHT_TRANSITION_MAX_MS) problems.push({ at, why: 'fade' });
+    else if (setOptionProblems({ value: set.value, transitionMs: ms }).length)
+      problems.push({ at, why: 'fade_not_here' });
+    else if (lights.known && row?.transition !== 'yes') problems.push({ at, why: 'fade_not_here' });
+    else if (lights.known) {
+      const { step, max } = homeFadeBounds(row);
+      if (ms % step !== 0 || ms > max) problems.push({ at, why: 'fade_steps' });
+      else out.transitionMs = ms;
+    } else out.transitionMs = ms;
+  }
+  if (hasFloor) {
+    const floor = d.minLevel;
+    if (!whole(floor) || floor < 0 || floor > 100) problems.push({ at, why: 'floor' });
+    else if (typeof set.value !== 'number') problems.push({ at, why: 'floor_not_here' });
+    else if (setOptionProblems({ value: set.value, minLevel: floor }).length)
+      problems.push({ at, why: 'below_floor' });
+    else if (lights.known && !(row?.sets === 'level' && row.floor))
+      problems.push({ at, why: 'floor_not_here' });
+    else out.minLevel = floor;
+  }
+  return problems.length > before ? null : out;
+}
+
+function doInput(d: HomeDoForm, at: string, problems: HomeFormProblem[], ctx: FormContext): RuleDo | null {
+  const choices = ctx.choices;
   switch (d.do) {
     case 'set': {
       const set = setInput(d, at, problems, choices);
-      return set ? { do: 'set', ...set } : null;
+      if (!set) return null;
+      const options = setOptionsInput(d, set, at, problems, ctx);
+      return options ? { do: 'set', ...set, ...options } : null;
     }
     case 'scene':
       if (!d.scene) {
@@ -866,73 +1186,158 @@ function doInput(
         problems.push({ at, why: 'message' });
         ok = false;
       }
-      if (!ok) return null;
+      const incident = d.incident ? incidentInput(d.incident, d, at, problems) : undefined;
+      if (!ok || incident === null) return null;
       return {
         do: 'notify',
         to: d.everyone ? { everyone: true } : { people },
         title,
         says,
         urgent: d.urgent,
+        ...(incident ? { incident } : {}),
       };
     }
+    case 'media':
+      return mediaInput(d, at, problems, ctx);
   }
+}
+
+type RuleIncidentInput = NonNullable<Extract<RuleDo, { do: 'notify' }>['incident']>;
+
+/**
+ * A message's alert part as the Home box takes it, each field as the person left it, or null with what keeps it. A
+ * problem with one field sits at that field (`do.0.incident.quiet`), as the Home box would say it.
+ */
+function incidentInput(
+  i: HomeIncidentForm,
+  step: Pick<NotifyForm, 'everyone' | 'urgent'>,
+  at: string,
+  problems: HomeFormProblem[],
+): RuleIncidentInput | null {
+  const here = `${at}.incident`;
+  const before = problems.length;
+  if (!INCIDENT_KEY_RE.test(i.key)) problems.push({ at: `${here}.key`, why: 'pick_alert' });
+  const roles = i.roles ? [...new Set(i.roles)] : null;
+  if (roles && roles.length === 0) problems.push({ at: `${here}.roles`, why: 'pick_roles' });
+  // Only an urgent alert breaks through quiet hours, and roles narrow only a message to everyone.
+  for (const field of notifyIncidentProblems({
+    to: step.everyone ? { everyone: true } : { people: [] },
+    urgent: step.urgent,
+    incident: { ...i, roles: roles ?? undefined } as RuleIncidentInput,
+  }))
+    problems.push({ at: `${here}.${field}`, why: field === 'quiet' ? 'break_through' : 'roles_named' });
+  if (i.change === 'resolved' && i.actions.length)
+    problems.push({ at: `${here}.actions`, why: 'answers_resolved' });
+  if (i.actions.length > HOME_RULE_LIMITS.alertActions)
+    problems.push({ at: `${here}.actions`, why: 'too_many' });
+  const seen = new Set<string>();
+  const actions = i.actions.map((a, n) => {
+    const label = a.label.trim();
+    if (!label || label.length > HOME_RULE_LIMITS.alertActionLabel || /\p{Cc}/u.test(label))
+      problems.push({ at: `${here}.actions.${n}`, why: 'answer_label' });
+    if (!INCIDENT_ACTION_ID_RE.test(a.id) || a.id === INCIDENT_ACKNOWLEDGE || seen.has(a.id))
+      problems.push({ at: `${here}.actions.${n}`, why: 'twice' });
+    seen.add(a.id);
+    return { id: a.id, label, ...(a.minRole ? { minRole: a.minRole } : {}) };
+  });
+  const expires = i.expiresInS;
+  if (
+    !whole(expires) ||
+    expires < HOME_RULE_LIMITS.alertExpiryMin ||
+    expires > HOME_RULE_LIMITS.alertExpiryMax
+  )
+    problems.push({ at: `${here}.expiresInS`, why: 'expiry' });
+  if (problems.length > before || !whole(expires)) return null;
+  return {
+    key: i.key,
+    change: i.change,
+    quiet: i.quiet,
+    ...(roles ? { roles } : {}),
+    minRole: i.minRole,
+    actions,
+    expiresInS: expires,
+  };
 }
 
 function stepsInput(
   steps: readonly HomeDoForm[],
   at: string,
   problems: HomeFormProblem[],
-  choices?: HomeEditorChoices,
+  ctx: FormContext,
 ): RuleDo[] {
   if (!steps.length) problems.push({ at, why: 'need_do' });
   if (steps.length > HOME_RULE_LIMITS.do) problems.push({ at, why: 'too_many' });
   return steps.flatMap((d, n) => {
-    const step = doInput(d, `${at}.${n}`, problems, choices);
+    const step = doInput(d, `${at}.${n}`, problems, ctx);
     return step ? [step] : [];
   });
 }
 
 /**
  * The form as `rules.draft` takes it, or what keeps it from being drafted. With `choices` each value is checked
- * against its own range and tests, so the person hears it beside the part before the Home box would refuse it.
+ * against its own range and tests, so the person hears it beside the part before the Home box would refuse it. With
+ * `minor` a season, a whole day, a fade or a floor is refused for a Home box older than 2.32, and with `lights` a fade or
+ * floor a light doesn't take now (2.32); none is ever left out.
  */
 export function homeRuleInput(
   form: HomeRuleForm,
-  options: { rule?: string | null; choices?: HomeEditorChoices } = {},
+  options: {
+    rule?: string | null;
+    choices?: HomeEditorChoices;
+    minor?: number | null;
+    lights?: HomeLightOptions;
+  } = {},
 ): HomeFormResult<RuleDraftInput> {
   const problems: HomeFormProblem[] = [];
-  const choices = options.choices;
+  const ctx: FormContext = { choices: options.choices, minor: options.minor, lights: options.lights };
   const name = form.name.trim();
   if (!name || name.length > 80) problems.push({ at: 'name', why: 'name' });
   if (!form.when.length) problems.push({ at: 'when', why: 'need_when' });
   if (form.when.length > HOME_RULE_LIMITS.when) problems.push({ at: 'when', why: 'too_many' });
   if (form.onlyIf.length > HOME_RULE_LIMITS.onlyIf) problems.push({ at: 'onlyIf', why: 'too_many' });
   const when = form.when.flatMap((w, n) => {
-    const one = whenInput(w, `when.${n}`, problems, choices);
+    const one = whenInput(w, `when.${n}`, problems, ctx);
     return one ? [one] : [];
   });
   const onlyIf = form.onlyIf.flatMap((i, n) => {
-    const one = ifInput(i, `onlyIf.${n}`, problems, choices);
+    const one = ifInput(i, `onlyIf.${n}`, problems, ctx);
     return one ? [one] : [];
   });
-  const steps = stepsInput(form.do, 'do', problems, choices);
+  const steps = stepsInput(form.do, 'do', problems, ctx);
   let until: { when: RuleWhen; do: RuleDo[] } | null = null;
   if (form.until) {
-    const w = whenInput(form.until.when, 'until.when', problems, choices);
-    const d = stepsInput(form.until.do, 'until.do', problems, choices);
+    const w = whenInput(form.until.when, 'until.when', problems, ctx);
+    const d = stepsInput(form.until.do, 'until.do', problems, ctx);
     if (w) until = { when: w, do: d };
   }
   if (problems.length) return { ok: false, problems };
+  const body = { kind: 'steps' as const, when, onlyIf, do: steps, until };
+  // A start on an answer hears only an answer one of the rule's own alerts offers (`when.1`, `until.when`).
+  const unanswered = alertAnswerProblems(body);
+  if (unanswered.length) return { ok: false, problems: unanswered.map((at) => ({ at, why: 'pick_answer' })) };
   const input = {
     ...(options.rule ? { rule: options.rule } : {}),
     name,
-    body: { kind: 'steps' as const, when, onlyIf, do: steps, until },
+    body,
     takesOver: [...new Set(form.takesOver)],
   };
   // The contract has the last word: anything the checks above missed is still caught before it is sent.
   const parsed = RuleDraftSchema.safeParse(input);
-  if (!parsed.success) return { ok: false, problems: [{ at: 'name', why: 'name' }] };
+  if (!parsed.success) return { ok: false, problems: [schemaProblem(parsed.error.issues[0]?.path ?? [])] };
   return { ok: true, input: parsed.data };
+}
+
+/** Where the contract refused a form the checks above let through, and why, as near as its place says. */
+function schemaProblem(path: readonly PropertyKey[]): HomeFormProblem {
+  if (path[0] !== 'body') return { at: 'name', why: 'name' };
+  const rest = path.slice(1).map(String);
+  const field = rest[rest.length - 1];
+  const at = rest.filter((k) => !['transitionMs', 'minLevel', 'months', 'from', 'to'].includes(k)).join('.');
+  if (field === 'transitionMs') return { at, why: 'fade_not_here' };
+  if (field === 'minLevel') return { at, why: 'below_floor' };
+  if (field === 'months') return { at, why: 'season' };
+  if (field === 'to' || field === 'from') return { at, why: 'whole_day' };
+  return { at: at || 'name', why: at ? 'out_of_range' : 'name' };
 }
 
 /** The problems at one place of the form, and under it (`do.1` has `do.1`'s and none of `do.10`'s). */

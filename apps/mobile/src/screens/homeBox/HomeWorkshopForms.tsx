@@ -2,7 +2,9 @@
  * Making a template and using one on the phone (Home API 2.21, `rules.workshop`). Making: the person picks, part by
  * part, which fields people choose (nothing is picked for them), names each choice and its bounds, and saves only when
  * the choices fit. Using: the person answers each typed choice, the Home box checks the automation with a dry run, and it
- * is saved switched off while the review holds, with Undo after. The hooks hold the flows; this file draws them.
+ * is saved switched off while the review holds, with Undo after. From 2.32 a template may offer a manual override: how
+ * long the automation leaves alone what someone changed by hand, which its maker bounds and each use may choose within.
+ * The hooks hold the flows; this file draws them.
  */
 import {
   formatHomeStateWord,
@@ -11,13 +13,18 @@ import {
   homeRuleEditorWords,
   homeWeekdays,
 } from '@whombat/client/home-box';
-import { type HomeWorkshopAnswer, homeWorkshopReading } from '@whombat/client/home-box-app';
+import {
+  type HomeWorkshopAnswer,
+  type HomeWorkshopHoldDraft,
+  homeWorkshopHoldSeconds,
+  homeWorkshopReading,
+} from '@whombat/client/home-box-app';
 import {
   type HomeTemplateSource,
   useHomeTemplateMaker,
   useHomeTemplateUse,
 } from '@whombat/client/home-box-app/react';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { View } from 'react-native';
 import { Text } from '../../theme/Text';
 import { useTheme } from '../../theme/theme';
@@ -158,6 +165,7 @@ function MakerForm({ m, locale }: { m: Maker; locale: string | null }) {
   return (
     <>
       <Text lh={1.45}>{w.make.intro}</Text>
+      {m.note ? <Text lh={1.45}>{m.note}</Text> : null}
       <FormField
         label={w.make.name}
         value={m.name}
@@ -199,10 +207,78 @@ function MakerForm({ m, locale }: { m: Maker; locale: string | null }) {
           ))}
         </View>
       ) : null}
+      {m.holdOffered ? <HoldMaker m={m} /> : null}
       {m.problems.map((p) => (
         <HomeRuleNote key={p} text={p} />
       ))}
     </>
+  );
+}
+
+/**
+ * The template's manual override (2.32): offered with a tick box; its name, its usual, shortest and longest length in
+ * one unit, and whether it leaves alone only the device someone changed or everything the automation sets. A template
+ * that has one shows it as it is, and Save waits until it fits.
+ */
+function HoldMaker({ m }: { m: Maker }) {
+  const theme = useTheme();
+  const w = m.words.hold;
+  const hold = m.hold;
+  const editable = !m.busy;
+  const set = (patch: Partial<HomeWorkshopHoldDraft>) => hold && m.setHold({ ...hold, ...patch });
+  // Lengths are in minutes, or in seconds where the template's own aren't whole minutes.
+  const unit = hold ? w[hold.unit] : '';
+  return (
+    <View style={{ gap: 10 }} testID="home-workshop-hold">
+      <Header text={w.namePlaceholder} />
+      <Tick label={w.offer} checked={!!hold} disabled={!editable} onPress={() => m.offerHold(!hold)} />
+      <Text size={13} lh={1.4} color={theme.colors.mut}>
+        {w.offerNote}
+      </Text>
+      {hold ? (
+        <View
+          testID="home-workshop-hold-draft"
+          style={{ gap: 10, padding: 12, borderWidth: 1, borderColor: theme.colors.line, borderRadius: 12 }}
+        >
+          <FormField
+            label={w.name}
+            value={hold.name}
+            maxLength={80}
+            editable={editable}
+            onChangeText={(name) => set({ name })}
+          />
+          <NumberField
+            label={`${w.usual} (${unit})`}
+            value={hold.seconds}
+            editable={editable}
+            onChange={(seconds) => set({ seconds })}
+          />
+          <NumberField
+            label={`${w.shortest} (${unit})`}
+            value={hold.min}
+            editable={editable}
+            onChange={(min) => set({ min })}
+          />
+          <NumberField
+            label={`${w.longest} (${unit})`}
+            value={hold.max}
+            editable={editable}
+            onChange={(max) => set({ max })}
+          />
+          <Pick
+            label={w.scope}
+            value={hold.scope}
+            items={[
+              { id: 'device', title: w.scopes.device },
+              { id: 'rule', title: w.scopes.rule },
+            ]}
+            enabled={editable}
+            onPick={(scope) => set({ scope: scope as HomeWorkshopHoldDraft['scope'] })}
+          />
+          {m.holdProblem ? <HomeRuleNote text={m.holdProblem} /> : null}
+        </View>
+      ) : null}
+    </View>
   );
 }
 
@@ -351,6 +427,7 @@ export function TemplateUseCard({
             {u.params.map((p) => (
               <Answer key={p.param.param} u={u} p={p} choices={choices} locale={locale} />
             ))}
+            {u.hold ? <HoldAnswer u={u} hold={u.hold} /> : null}
             {u.missing ? <HomeRuleNote text={u.missing} /> : null}
             {u.problems.map((p) => (
               <HomeRuleNote key={p} text={p} />
@@ -368,6 +445,11 @@ export function TemplateUseCard({
                 {u.reviewed.rooms ? (
                   <Text size={13.5} color={theme.colors.mut}>
                     {u.reviewed.rooms}
+                  </Text>
+                ) : null}
+                {u.reviewed.hold ? (
+                  <Text size={13.5} color={theme.colors.mut} testID="home-workshop-use-hold-reviewed">
+                    {u.reviewed.hold}
                   </Text>
                 ) : null}
               </View>
@@ -447,6 +529,39 @@ export function TemplateUseCard({
         ) : null}
       </View>
     </HomeCard>
+  );
+}
+
+/** The template's manual override (2.32): its length in its unit, within its bounds, and what it leaves alone. */
+function HoldAnswer({ u, hold }: { u: Use; hold: NonNullable<Use['hold']> }) {
+  const theme = useTheme();
+  const w = u.words.hold;
+  // What is typed stays while it doesn't fit yet (“1.555”), and the review waits.
+  const [typed, setTyped] = useState(hold.value === null ? '' : String(hold.value));
+  return (
+    <View style={{ gap: 6 }} testID="home-workshop-use-hold">
+      <View style={{ gap: 1 }}>
+        <Text size={14.5} weight={600}>
+          {hold.name}
+        </Text>
+        <Text size={13} color={theme.colors.mut}>
+          {hold.range}
+        </Text>
+      </View>
+      <FormField
+        label={`${w.length} (${hold.unitText})`}
+        value={typed}
+        editable={!u.busy}
+        hint={hold.note}
+        error={hold.problem}
+        keyboardType="decimal-pad"
+        onChangeText={(next) => {
+          setTyped(next);
+          const n = Number(next.replace(',', '.'));
+          u.setHold(next.trim() === '' || !Number.isFinite(n) ? null : homeWorkshopHoldSeconds(n, hold.unit));
+        }}
+      />
+    </View>
   );
 }
 

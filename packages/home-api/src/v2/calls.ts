@@ -26,6 +26,7 @@
  * and Compare; no Whombat reads it for the Home box, so a home without one works the same. A zip of Home Assistant's
  * configuration comes in the admin's own session, as the call's `chunk`s.
  */
+
 import { z } from 'zod';
 import {
   Compare,
@@ -73,6 +74,8 @@ import {
 } from '../setup.js';
 import { HomeApiVersion } from '../version.js';
 import { HomeWidgetRef, HomeWidgetView } from '../widgets.js';
+import { ALARM_CALL_SPECS } from './alarm.js';
+import { AppSensorsInput, AppSensorsOutput, HOME_APP_SENSORS_MINOR } from './app-sensors.js';
 import { HOME_PASSKEY_RP_IDS, PasskeyRegistration } from './app-session.js';
 import { connectorsBuildStartNeed } from './build-reference.js';
 import {
@@ -83,6 +86,8 @@ import {
   BuilderSigninSubmitInput,
   BuilderStatus,
 } from './builder.js';
+import { type HomeCallSpec, read, whombat } from './call-spec.js';
+import { CAMERA_CALL_SPECS } from './cameras.js';
 import { ClearImportInput, ClearImportResult, HOME_CLEAR_IMPORT_MINOR } from './clear-import.js';
 import {
   ConnectorsRepairInput,
@@ -125,6 +130,7 @@ import {
   HOME_DASHBOARDS_MINOR,
   HomeDashboardsNothing,
 } from './dashboards.js';
+import { DeviceChannelsInput, DeviceChannelsOutput, HOME_CHANNEL_SETUP_MINOR } from './device-channels.js';
 import {
   HOME_DEVICE_SETUP_MINOR,
   HuePairInput,
@@ -170,13 +176,31 @@ import {
   HomeHistoryInput,
 } from './energy.js';
 import {
+  HOME_ENTITY_COVERAGE_MINOR,
+  MigrationEntitiesInput,
+  MigrationEntitiesOutput,
+  migrationEntitiesNeed,
+} from './entity-coverage.js';
+import { EquipmentReviewInput, EquipmentReviewOutput, HOME_EQUIPMENT_MINOR } from './equipment-review.js';
+import {
   FavouritesOutput,
   FavouritesSetInput,
   HOME_FAVOURITES_MINOR,
   HomeFavouritesNothing,
 } from './favourites.js';
+import { FLOW_CALL_SPECS } from './flows-call.js';
+import { GroupActionsInput, GroupActionsOutput, HOME_GROUP_ACTIONS_MINOR } from './group-actions.js';
+import { GroupsInput, GroupsOutput, HOME_GROUPS_MINOR } from './groups.js';
 import { HealthInput, HealthList, HOME_HEALTH_MINOR } from './health.js';
+import {
+  HOME_INCIDENT_ALERT_CALLS_MINOR,
+  NotifyAlertOpenInput,
+  NotifyAlertOpenOutput,
+  NotifyAlertReplyInput,
+  NotifyAlertReplyOutput,
+} from './incident-alerts.js';
 import { JoinApproval } from './join.js';
+import { LIGHTING_CALL_SPECS } from './lighting.js';
 import {
   HOME_LIGHTS_OFF_MINOR,
   LightResults,
@@ -184,6 +208,8 @@ import {
   LightsOffInput,
   LightsOffOutput,
 } from './lights.js';
+import { MAINTENANCE_REVIEW_CALL_SPECS } from './maintenance-review.js';
+import { MEDIA_CALL_SPECS } from './media.js';
 import {
   DevicePlaced,
   DevicePlaceInput,
@@ -199,6 +225,12 @@ import {
   MigrationSetInput,
   migrationSetNeed,
 } from './migration.js';
+import {
+  HOME_MIGRATION_LEDGER_MINOR,
+  MigrationLedgerInput,
+  MigrationLedgerOutput,
+  migrationLedgerNeed,
+} from './migration-ledger.js';
 import { HOME_MODE_MINOR, HomeModeNothing, PlaceModeSetInput, PlaceModeState } from './mode.js';
 import {
   HOME_MOVE_AI_MINOR,
@@ -231,6 +263,18 @@ import {
   NotifyUnregisterInput,
   NotifyUnregisterOutput,
 } from './notify.js';
+import { ONLINE_CALL_SPECS } from './online-services.js';
+import {
+  HOME_OPERATION_REVIEWS_MINOR,
+  ImportCommitted,
+  RuleSaveOutput,
+  RuleSaveReviewedInput,
+  RuleSwitchOutput,
+  RuleSwitchReviewedInput,
+  RulesOperationsInput,
+  RulesOperationsOutput,
+  SceneSaveOutput,
+} from './operation-reviews.js';
 import { HomeOverview } from './overview.js';
 import {
   HOME_PASSKEY_MINOR,
@@ -273,6 +317,14 @@ import {
   PresenceShareSetOutput,
 } from './presence.js';
 import {
+  HOME_PRESENCE_INPUTS_MINOR,
+  PresenceInputsInput,
+  PresenceInputsOutput,
+  PresenceInputsSetInput,
+  PresenceInputsSetOutput,
+} from './presence-inputs.js';
+import { PushSetupInput, PushSetupOutput } from './push-setup.js';
+import {
   HOME_REMOTE_HELP_MINOR,
   HomeRemoteHelpConfirmBeginInput,
   HomeRemoteHelpConfirmBeginOutput,
@@ -299,11 +351,8 @@ import {
   RuleDetail,
   RuleDraft,
   RuleDraftInput,
-  RuleRow,
   RuleRuns,
   RuleRunsInput,
-  RuleSaveInput,
-  RuleSwitchInput,
   RulesInput,
   RulesList,
   rulesSwitchNeed,
@@ -312,10 +361,10 @@ import {
   SceneDeleteOutput,
   SceneDraft,
   SceneDraftInput,
-  SceneRow,
   ScenesInput,
   ScenesList,
 } from './rules.js';
+import { HOME_RULES_HELPERS_MINOR, RulesHelpersInput, RulesHelpersOutput } from './rules-helpers.js';
 import {
   HOME_RULES_WORKSHOP_MINOR,
   RulesWorkshopInput,
@@ -335,6 +384,7 @@ import {
 } from './targets.js';
 import { HomeRoute, OwnLinkHost, SealedData, SealedSeq, TunnelId } from './tunnel.js';
 import { HOME_VOICE_MINOR, VoiceSetInput, VoiceState } from './voice.js';
+import { WORKFLOW_CALL_SPECS } from './workflows-calls.js';
 
 const Nothing = z.object({});
 
@@ -497,63 +547,7 @@ export const OwnLink = z.object({
 
 /* The table ------------------------------------------------------------------------------------------------------ */
 
-export interface HomeCallSpec {
-  readonly input: z.ZodType;
-  readonly output: z.ZodType;
-  /** The person's Whombat itself, or the Home box in the person's sealed session. */
-  readonly answeredBy: 'whombat' | 'home_box';
-  /** The least role on the Home box that may make it; null for a Whombat's own calls. */
-  readonly need: HomeRole | null;
-  /**
-   * When the role needed depends on what the call asks: the least role for this input, at least `need`
-   * (`askerRefusal`). From 2.4, `migration.set`: taking control over is the owner's.
-   */
-  readonly needFor?: (input: unknown) => HomeRole;
-  /** A Whombat's own call only its owner may make: the person its links are for. */
-  readonly whombatOwner: boolean;
-  /** A linked Whombat's screen may ask it over the link, with the `screens` job. */
-  readonly screens: boolean;
-  /** A linked Whombat's assistant may ask it over the link for the link's person, with the `agents` job. */
-  readonly agents: boolean;
-  readonly changes:
-    | 'nothing'
-    | 'home_records'
-    | 'devices'
-    | 'people'
-    | 'rules'
-    | 'home_backups'
-    | 'links'
-    | 'tunnel'
-    /* From 2.4: a Whombat's own call that adds something in Home Assistant (a token, `ha.handOver`). */
-    | 'home_assistant';
-  /** The minor of major 2 that brought it. */
-  readonly since: number;
-}
-
-/** A call anyone on the Home box may make in their sealed session, that changes nothing. */
-function read<I extends z.ZodType, O extends z.ZodType>(input: I, output: O) {
-  return {
-    input,
-    output,
-    answeredBy: 'home_box' as HomeCallSpec['answeredBy'],
-    need: 'member' as HomeCallSpec['need'],
-    whombatOwner: false,
-    screens: false,
-    agents: false,
-    changes: 'nothing' as HomeCallSpec['changes'],
-    since: 0,
-  };
-}
-
-/** A Whombat's own call. */
-function whombat<I extends z.ZodType, O extends z.ZodType>(
-  input: I,
-  output: O,
-  changes: HomeCallSpec['changes'] = 'nothing',
-  whombatOwner = true,
-) {
-  return { ...read(input, output), answeredBy: 'whombat' as const, need: null, whombatOwner, changes };
-}
+export type { HomeCallSpec } from './call-spec.js';
 
 /** What a member reads of the home, which a linked Whombat's assistant may read too. */
 const home = <I extends z.ZodType, O extends z.ZodType>(input: I, output: O) => ({
@@ -681,8 +675,9 @@ export const HOME_CALLS = {
     changes: 'home_records',
   },
   'import.preview': { ...read(ImportPreviewInput, ImportPreview), ...admin },
+  /** From 2.28 the answer counts the operations Bring in left in Home Assistant and its partial scenes. */
   'import.commit': {
-    ...read(z.object({ preview: PreviewId }), z.object({ added: Count, rooms: Count })),
+    ...read(z.object({ preview: PreviewId }), ImportCommitted),
     ...admin,
     changes: 'home_records',
   },
@@ -833,10 +828,14 @@ export const HOME_CALLS = {
   rule: { ...home(z.object({ rule: RuleId }), RuleDetail), since: RULES },
   'rules.runs': { ...home(RuleRunsInput, RuleRuns), since: RULES },
   'rules.draft': { ...home(RuleDraftInput, RuleDraft), ...admin, changes: 'home_records', since: RULES },
-  'rules.save': { ...read(RuleSaveInput, RuleDetail), ...admin, changes: 'rules', since: RULES },
-  /** From 2.14 the owner's with `anyway` (taking over without a matched check, `rule-checks.ts`). */
+  /** From 2.28 with the review the person saw (`reviewed`), answering the grant it stored (`operation-reviews.ts`). */
+  'rules.save': { ...read(RuleSaveReviewedInput, RuleSaveOutput), ...admin, changes: 'rules', since: RULES },
+  /**
+   * From 2.14 the owner's with `anyway` (taking over without a matched check, `rule-checks.ts`). From 2.28 switching on
+   * names the review the person saw and answers the grant it stored.
+   */
   'rules.switch': {
-    ...read(RuleSwitchInput, RuleRow),
+    ...read(RuleSwitchReviewedInput, RuleSwitchOutput),
     ...admin,
     needFor: rulesSwitchNeed,
     changes: 'rules',
@@ -850,7 +849,12 @@ export const HOME_CALLS = {
   },
   scenes: { ...home(ScenesInput, ScenesList), since: RULES },
   'scenes.draft': { ...home(SceneDraftInput, SceneDraft), ...admin, changes: 'home_records', since: RULES },
-  'scenes.save': { ...read(RuleSaveInput, SceneRow), ...admin, changes: 'rules', since: RULES },
+  'scenes.save': {
+    ...read(RuleSaveReviewedInput, SceneSaveOutput),
+    ...admin,
+    changes: 'rules',
+    since: RULES,
+  },
   'scenes.delete': {
     ...read(z.strictObject({ scene: SceneId }), SceneDeleteOutput),
     ...admin,
@@ -908,6 +912,18 @@ export const HOME_CALLS = {
     ...owner,
     changes: 'home_records',
     since: HOME_CLEAR_IMPORT_MINOR,
+  },
+  /*
+   * From 2.24, the migration ledger (`migration-ledger.ts`): one row per original, the essential tasks and the groups
+   * that move together, for owners and admins; choosing and adding essential tasks and accepting a changed source are
+   * the owner's.
+   */
+  'migration.ledger': {
+    ...read(MigrationLedgerInput, MigrationLedgerOutput),
+    ...admin,
+    needFor: migrationLedgerNeed,
+    changes: 'home_records',
+    since: HOME_MIGRATION_LEDGER_MINOR,
   },
   'migration.compatibility': {
     ...read(MigrationCompatibilitySetInput, MoveInCompatibility),
@@ -1313,6 +1329,128 @@ export const HOME_CALLS = {
     needFor: rulesWorkshopNeed,
     changes: 'rules',
     since: HOME_RULES_WORKSHOP_MINOR,
+  },
+  /*
+   * From 2.25, what stands behind each value and who writes it (`device-channels.ts`), and local push setup
+   * (`push-setup.ts`): the owner's alone, reads too, in their own session on the home network or the box's own Link.
+   */
+  'devices.channels': {
+    ...read(DeviceChannelsInput, DeviceChannelsOutput),
+    ...owner,
+    changes: 'devices',
+    since: HOME_CHANNEL_SETUP_MINOR,
+  },
+  'push.setup': {
+    ...read(PushSetupInput, PushSetupOutput),
+    ...owner,
+    changes: 'devices',
+    since: HOME_CHANNEL_SETUP_MINOR,
+  },
+  /*
+   * From 2.26, groups (`groups.ts`): imported groups, aggregates and area selections with their changes reviewed, and
+   * the owner's own local groups of outputs. The owner's alone, reads too, on the home network or the box's own Link.
+   */
+  groups: {
+    ...read(GroupsInput, GroupsOutput),
+    ...owner,
+    changes: 'rules',
+    since: HOME_GROUPS_MINOR,
+  },
+  /*
+   * From 2.27, entity coverage (`entity-coverage.ts`): the summary and the queue for owners and admins by any route; an
+   * entry's details and the baseline the owner's, on the home network or the box's own Link. And app sensors
+   * (`app-sensors.ts`): each person binds their own phone, reports from it and reads what people share.
+   */
+  'migration.entities': {
+    ...read(MigrationEntitiesInput, MigrationEntitiesOutput),
+    ...admin,
+    needFor: migrationEntitiesNeed,
+    changes: 'home_records',
+    since: HOME_ENTITY_COVERAGE_MINOR,
+  },
+  'app.sensors': {
+    ...read(AppSensorsInput, AppSensorsOutput),
+    changes: 'people',
+    since: HOME_APP_SENSORS_MINOR,
+  },
+  /*
+   * From 2.28, operation reviews (`operation-reviews.ts`): the ordered effects of a rule, a scene or a draft before it
+   * is switched on or saved, and the calls Bring in found Home has no exact operation for. Owners and admins, who save
+   * and switch, by any route of their own session.
+   */
+  'rules.operations': {
+    ...read(RulesOperationsInput, RulesOperationsOutput),
+    ...admin,
+    since: HOME_OPERATION_REVIEWS_MINOR,
+  },
+  /**
+   * From 2.29, a group's actions (`group-actions.ts`): previewed, run once and read back, or made into ordinary steps
+   * for a rule, the owner's alone on the home network or the box's own Link, as `groups`. And counters, numbers
+   * without a unit and what Bring in did with each helper (`rules-helpers.ts`): owners' and admins', as the workshop.
+   */
+  'groups.actions': {
+    ...read(GroupActionsInput, GroupActionsOutput),
+    ...owner,
+    changes: 'devices',
+    since: HOME_GROUP_ACTIONS_MINOR,
+  },
+  'rules.helpers': {
+    ...read(RulesHelpersInput, RulesHelpersOutput),
+    ...admin,
+    changes: 'rules',
+    since: HOME_RULES_HELPERS_MINOR,
+  },
+  /**
+   * From 2.30, a recipient's own incident alert (`incident-alerts.ts`): opened (its delivery on that device) and
+   * answered, once per revision, only on the device it was accepted for and only while the person is still bound to
+   * it. And each person's own consent to the presence inputs bound to them (`presence-inputs.ts`). Everyone's own,
+   * never a linked Whombat's screen's or assistant's.
+   */
+  'notify.alert.open': {
+    ...read(NotifyAlertOpenInput, NotifyAlertOpenOutput),
+    changes: 'home_records',
+    since: HOME_INCIDENT_ALERT_CALLS_MINOR,
+  },
+  'notify.alert.reply': {
+    ...read(NotifyAlertReplyInput, NotifyAlertReplyOutput),
+    changes: 'home_records',
+    since: HOME_INCIDENT_ALERT_CALLS_MINOR,
+  },
+  'presence.inputs': {
+    ...read(PresenceInputsInput, PresenceInputsOutput),
+    since: HOME_PRESENCE_INPUTS_MINOR,
+  },
+  'presence.inputs.set': {
+    ...read(PresenceInputsSetInput, PresenceInputsSetOutput),
+    changes: 'people',
+    since: HOME_PRESENCE_INPUTS_MINOR,
+  },
+  /** From 2.31, cameras (`cameras.ts`): event state for people and screens, media per person by the owner's grant. */
+  ...CAMERA_CALL_SPECS,
+  /** From 2.32, lighting routines (`lighting.ts`): options, reading, comparing and repairing them, for owners and admins. */
+  ...LIGHTING_CALL_SPECS,
+  /**
+   * From 2.33, Home workflows (`workflows-calls.ts`): climate, water and charging set up, rehearsed, reviewed and
+   * controlled on the Home box, effects simulated, payment requests apart.
+   */
+  ...WORKFLOW_CALL_SPECS,
+  /** From 2.34, the local alarm, disconnected (`alarm.ts`): each person's own grants; the setup the owner's at home. */
+  ...ALARM_CALL_SPECS,
+  /** From 2.35: media and displays, online accounts and the maintenance review (`media.ts`, `online-services.ts`, …). */
+  ...MEDIA_CALL_SPECS,
+  ...ONLINE_CALL_SPECS,
+  ...MAINTENANCE_REVIEW_CALL_SPECS,
+  /** From 2.36, flows and the scripts they reuse (`flows-call.ts`), for owners and admins. */
+  ...FLOW_CALL_SPECS,
+  /**
+   * From 2.37, the owner's review of a fixed Modbus device missing its pin (`equipment-review.ts`): on the home network
+   * only, listing, previewing and storing in one call, counted as a change of devices.
+   */
+  'equipment.review': {
+    ...read(EquipmentReviewInput, EquipmentReviewOutput),
+    ...owner,
+    changes: 'devices',
+    since: HOME_EQUIPMENT_MINOR,
   },
 } as const satisfies Record<string, HomeCallSpec>;
 

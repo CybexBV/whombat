@@ -1,17 +1,30 @@
 /**
  * Migrate from Home Assistant on a shared Home box (Home API 2.23, `docs/design-handoff/home-migrate/`): Connect, Bring
- * in and Take over, Hand back, What still needs Home Assistant with Start over, the card on Rooms and the row in
- * Settings, against the fixture world's made-up Home box and Whombat (`@whombat/client/home-box-app/fake`), as its
- * owner, an admin or a member. Words come from the shared tree.
+ * in and Take over, Hand back, What still needs Home Assistant with Start over and its tabs (Home Assistant's
+ * automations, entries and maintenance jobs), what Bring in counted of Home Assistant's calls, the card on Rooms and
+ * the row in Settings, against the fixture world's made-up Home box and Whombat (`@whombat/client/home-box-app/fake`),
+ * as its owner, an admin or a member. Words come from the shared tree.
  */
 import { QueryClient } from '@tanstack/react-query';
-import { createMemoryHistory, createRootRoute, createRouter, RouterProvider } from '@tanstack/react-router';
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRouter,
+  RouterProvider,
+  useRouterState,
+} from '@tanstack/react-router';
 import { act, render, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useHomeOverview } from '@whombat/client/home-box/react';
 import { HomeBoxV2Error } from '@whombat/client/home-box/v2';
 import type { HomeConnection } from '@whombat/client/home-box-app';
-import { homeMoveFill, homeMoveWords } from '@whombat/client/home-box-app';
+import {
+  homeEntitiesWords,
+  homeLedgerWords,
+  homeMaintenanceReviewWords,
+  homeMoveFill,
+  homeMoveWords,
+} from '@whombat/client/home-box-app';
 import type { FakeMigrationScenario } from '@whombat/client/home-box-app/fake';
 import { useHomeBoxQueryClient, useHomeMigration } from '@whombat/client/home-box-app/react';
 import { type ReactNode, useState } from 'react';
@@ -182,6 +195,43 @@ function failingOnce(
   });
 }
 
+/** The session with `change` applied to every answer, as a Home box that says more than the made-up one would. */
+function answering(
+  connection: HomeConnection,
+  change: (call: string, output: unknown) => unknown,
+): HomeConnection {
+  const made = new WeakMap<HomeAppSession, HomeAppSession>();
+  const changing = (session: HomeAppSession): HomeAppSession =>
+    new Proxy(session, {
+      get(target, key) {
+        if (key === 'call')
+          return async (call: string, input: unknown) =>
+            change(call, await target.call(call as never, input as never));
+        // The configuration folder goes with its bytes: its preview is changed the same way.
+        if (key === 'callWithBytes' && target.callWithBytes) {
+          const send = target.callWithBytes.bind(target) as (...args: unknown[]) => Promise<unknown>;
+          return async (call: string, ...rest: unknown[]) => change(call, await send(call, ...rest));
+        }
+        const value = Reflect.get(target, key);
+        return typeof value === 'function' ? value.bind(target) : value;
+      },
+    });
+  return new Proxy(connection, {
+    get(target, key) {
+      if (key === 'session')
+        return () => {
+          const session = target.session();
+          if (!session) return null;
+          const known = made.get(session) ?? changing(session);
+          made.set(session, known);
+          return known;
+        };
+      const value = Reflect.get(target, key);
+      return typeof value === 'function' ? value.bind(target) : value;
+    },
+  });
+}
+
 const page = (as: 'owner' | 'admin' | 'member', migration: FakeMigrationScenario, at = '/') =>
   renderIn(
     services(as, migration),
@@ -271,9 +321,11 @@ describe('Connect and Bring in', () => {
     await found('[data-home-migrate-ha-state="works"]');
     await user.click(await enabled('[data-home-migrate-primary="connect"]'));
 
-    // Bring in reads Home Assistant by itself and shows what comes in, with no rooms step after it.
+    // Bring in reads Home Assistant by itself and shows what comes in, with no rooms step after it, and what the read
+    // counted of Home Assistant's calls.
     await found('[data-home-migrate-step="bring_in"]');
     await found('[data-home-migrate-card="devices"]');
+    await found('[data-home-migrate-step="bring_in"] [data-home-import-operations]');
     await user.click(await enabled('[data-home-migrate-primary="bring-in"]'));
 
     // Brought in: the rooms by floor, each guess in place with Change; Home only reads until Take over.
@@ -353,6 +405,29 @@ describe('Connect and Bring in', () => {
     await found('[data-home-migrate-card="devices"]');
     expect(shown(W.bringIn.readLive.split('{')[0] ?? '')).toBe(true);
     expect(shown(W.bringIn.read.split('{')[0] ?? '')).toBe(false);
+  });
+
+  it('says nothing of Home Assistant’s calls the Home box doesn’t count, and each kind it counted', async () => {
+    for (const operations of [undefined, { gaps: 2, skipped: 0, partialScenes: 1 }]) {
+      const view = renderIn(
+        services('owner', 'bring_in'),
+        <InHomeBox
+          wrap={(c) =>
+            answering(c, (call, out) =>
+              call === 'import.preview' ? { ...(out as object), operations } : out,
+            )
+          }
+        >
+          <HomeMigratePage />
+        </InHomeBox>,
+      );
+      await found('[data-home-migrate-card="devices"]');
+      const note = document.querySelector('[data-home-import-operations]');
+      // A Home box before 2.28 says nothing; else the calls left with Home Assistant and the part scene, both warned.
+      if (!operations) expect(note).toBeNull();
+      else expect(note?.querySelectorAll('li')).toHaveLength(2);
+      view.unmount();
+    }
   });
 
   it('moves a guessed device to another room, and says who moved it', async () => {
@@ -534,6 +609,12 @@ function MoveState() {
   return <output data-move-state={m ? `${m.state}:${m.step ?? ''}` : ''} />;
 }
 
+/** The page's address now, after its path: what a tab keeps there. */
+function Where() {
+  const search = useRouterState({ select: (r) => r.location.searchStr });
+  return <output data-where={search} />;
+}
+
 describe('What still needs Home Assistant', () => {
   it('lists what Home Assistant still runs and what only it reaches; Start over asks once, then Connect', async () => {
     const user = userEvent.setup();
@@ -603,6 +684,44 @@ describe('What still needs Home Assistant', () => {
     await waitFor(() => expect(document.querySelector('[data-home-migrate-accept-all]')).toBeNull());
     expect(document.querySelector('[data-home-migrate-guessed]')?.textContent).toContain(W.ai.accepted);
   }, 20_000);
+
+  it('gives Home Assistant’s automations, entries and maintenance jobs tabs, kept in the address', async () => {
+    const user = userEvent.setup();
+    const LW = homeLedgerWords('en');
+    renderIn(
+      services('owner', 'done'),
+      <InHomeBox>
+        <HomeMigratePage />
+        <Where />
+      </InHomeBox>,
+      '/?status=true&ledger=true',
+    );
+    await found('[data-home-ledger="ledger"]', 10_000);
+    const list = await found(`[role="tablist"][aria-label="${LW.views.label}"]`);
+    const tabs = [...list.querySelectorAll('[role="tab"]')].map((t) => t.textContent);
+    expect(tabs).toEqual([
+      LW.views.things,
+      LW.views.automations,
+      homeEntitiesWords('en').view,
+      homeMaintenanceReviewWords('en').view,
+    ]);
+    expect(list.querySelector('[aria-selected="true"]')?.textContent).toBe(LW.views.automations);
+    await user.click(list.querySelector(`[role="tab"]:nth-child(3)`) as HTMLElement);
+    await found('[data-home-entities]', 10_000);
+    await found('[data-where="?status=true&entities=true"]');
+    expect(document.querySelector('[data-home-ledger]')).toBeNull();
+    await user.click(list.querySelector('[role="tab"]') as HTMLElement);
+    await found('[data-home-migrate-card="still-runs"]');
+    await found('[data-where="?status=true"]');
+    expect(document.querySelector('[data-home-migrate-start-over]')).toBeTruthy();
+  }, 20_000);
+
+  it('opens where the move stands, without tabs, while nothing is brought in yet', async () => {
+    page('owner', 'bring_in', '/?status=true&ledger=true');
+    await found('[data-home-migrate-step="bring_in"]');
+    expect(document.querySelector('[role="tablist"]')).toBeNull();
+    expect(document.querySelector('[data-home-ledger]')).toBeNull();
+  });
 
   it('gives an admin no Start over', async () => {
     page('admin', 'done', '/?status=true');

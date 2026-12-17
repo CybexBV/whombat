@@ -5,6 +5,10 @@
  * (`rules.draft`) and answers its sentence and what it would set, or why it can't. Save confirms that draft. A scene is
  * edited in a dialog from a room's Scenes card. Only owners and admins of a Home box at 2.1 see either. From 2.21 an
  * automation also picks the home's helpers and events, here on the home network or the box's own Link; a scene never.
+ * From 2.29 a new automation may start with a group's command as ordinary steps (the groups card's Make automation
+ * steps), each a step the person can change or remove, with a line saying which group they came from. From 2.32 a time
+ * window may last the whole day and hold only in some months, and a light's step may fade and keep a lowest level, where
+ * the Home box and that light take them (`rules.lighting`'s options); a rule that has them keeps them exactly.
  */
 
 import { Link, useNavigate } from '@tanstack/react-router';
@@ -26,6 +30,7 @@ import {
   homeDraftSetNames,
   homeEditorRooms,
   homeFormProblemsAt,
+  homeIncidentAlertsSpoken,
   homeNewRuleForm,
   homeRuleEditable,
   homeRuleEditorWords,
@@ -36,9 +41,18 @@ import {
   homeSceneSetsNow,
   type HomeSceneRow as SceneRow,
 } from '@whombat/client/home-box';
-import { fillWords, homeAppError } from '@whombat/client/home-box-app';
+import {
+  fillWords,
+  homeAppError,
+  homeGroupStepsForm,
+  homeGroupStepsNote,
+  homeOperationLookAgain,
+} from '@whombat/client/home-box-app';
 import {
   useHomeDraft,
+  useHomeGroupStepsTaken,
+  useHomeLightOptions,
+  useHomeOperationReview,
   useHomeRule,
   useHomeRuleSave,
   useHomeSceneDelete,
@@ -52,7 +66,15 @@ import { Icon } from '../../components/Icon';
 import { Modal, ModalTitle } from '../../components/Modal';
 import { useToast } from '../../components/Toast';
 import { useLocaleWords } from '../../i18n/words';
+import { useHomeBoxHere } from '../homeBoxApp/context';
 import c from './HomeControls.module.css';
+import {
+  DraftOperationsCard,
+  homeOperationReviewsHere,
+  saveRefusalText,
+  useDraftOperationReview,
+  useOperationNames,
+} from './HomeOperationReview';
 import e from './HomeRuleEditor.module.css';
 import { RuleEventNote, useRuleEditorChoices, useRuleEventNotes } from './HomeRuleEditorChoices';
 import {
@@ -63,6 +85,8 @@ import {
   PartRow,
   Preview,
   Problems,
+  RuleAlerts,
+  RuleLighting,
   replace,
   SetValue,
   StepList,
@@ -93,6 +117,10 @@ export function RuleEditorPage({
   const detail = useHomeRule(r?.app ?? null, rule, !!r && rule !== null);
   const { choices, values } = useRuleEditorChoices(useEditorChoices(), w);
   const notes = useRuleEventNotes(values, rule, w);
+  // Steps a group handed over for a new automation, taken once for this Home box and this owner.
+  const here = useHomeBoxHere();
+  const you = here?.state.phase === 'open' ? (here.state.you as { person?: string } | null) : null;
+  const fromGroup = useHomeGroupStepsTaken({ box: here?.box, person: you?.person }, rule === null);
   if (!r) return null;
   const back = rule ? homeRulePath(r.base, rule) : `${r.base}/automations`;
   const head = (title: string) => (
@@ -144,12 +172,19 @@ export function RuleEditorPage({
         </div>
       </>
     );
-  const form = d ? homeRuleFormOf(d) : homeNewRuleForm();
+  const form = d ? homeRuleFormOf(d) : fromGroup ? homeGroupStepsForm(fromGroup) : homeNewRuleForm();
   return (
     <>
       {head(d ? fillWords(w.rule.editTitle, { name: d.name }) : w.rule.newTitle)}
       <div className={styles.body}>
         {banner}
+        {!d && fromGroup ? (
+          <section className={styles.card} data-home-rule-from-group={fromGroup.group}>
+            <div className={styles.notice}>
+              <span>{homeGroupStepsNote(fromGroup, r.o)}</span>
+            </div>
+          </section>
+        ) : null}
         {form ? (
           <RuleEventNote.Provider value={notes}>
             <RuleEditor
@@ -193,7 +228,11 @@ function RuleEditor({
   const locale = r?.o.locale ?? null;
   const [form, setForm] = useState(initial);
   const [named, setNamed] = useState(initial.name.trim().length > 0);
-  const result = homeRuleInput(form, { rule, choices });
+  const minor = r?.minor ?? 0;
+  // What each light takes (2.32): asked only where the person may change automations and the Home box speaks it.
+  const lights = useHomeLightOptions(r?.app ?? null, minor, !!r?.may);
+  const lighting = useMemo(() => ({ minor, lights }), [minor, lights]);
+  const result = homeRuleInput(form, { rule, choices, minor, lights });
   const draft = useHomeDraft(r?.app ?? null, 'rules.draft', result.ok ? result.input : null);
   const save = useHomeRuleSave(r?.app ?? null);
   const ask = useRoutineRequest(
@@ -208,13 +247,18 @@ function RuleEditor({
     },
   );
   const nameId = useId();
+  const readyDraft = draft.state === 'ready' ? draft.draft.draft : null;
+  // From 2.28 Save waits until what the draft would send has been read whole and nothing stops it.
+  const ops = useDraftOperationReview(r, readyDraft);
+  const names = useOperationNames(r);
+  const alerts = useMemo(() => ({ offered: homeIncidentAlertsSpoken(minor), form }), [minor, form]);
   if (!r) return null;
   const problems = result.ok ? [] : result.problems;
   // The name asks only once the person has typed one or everything else is filled in.
   const shownProblems = named ? problems : problems.filter((p) => p.at !== 'name' || problems.length === 1);
   const set = (patch: Partial<HomeRuleForm>) => setForm((f) => ({ ...f, ...patch }));
   const ready = draft.state === 'ready' ? draft.draft : null;
-  return (
+  const page = (
     <div className={e.layout} data-home-rule-editor={rule ?? 'new'}>
       <div className={e.main}>
         {ask.visible && (
@@ -301,7 +345,7 @@ function RuleEditor({
               kinds={kinds.when}
               kind={when.on}
               kindWords={w.when}
-              onKind={(k) => set({ when: replace(form.when, i, homeBlankWhen(k)) })}
+              onKind={(k) => set({ when: replace(form.when, i, homeBlankWhen(k, form)) })}
               problems={homeFormProblemsAt(shownProblems, `when.${i}`)}
               onRemove={
                 form.when.length > 1 ? () => set({ when: form.when.filter((_, n) => n !== i) }) : undefined
@@ -385,7 +429,7 @@ function RuleEditor({
                 kinds={kinds.when}
                 kind={form.until.when.on}
                 kindWords={w.when}
-                onKind={(k) => set({ until: form.until && { ...form.until, when: homeBlankWhen(k) } })}
+                onKind={(k) => set({ until: form.until && { ...form.until, when: homeBlankWhen(k, form) } })}
                 problems={homeFormProblemsAt(shownProblems, 'until.when')}
                 onRemove={() => set({ until: null })}
                 w={w}
@@ -434,24 +478,27 @@ function RuleEditor({
           choices={choices}
           w={w}
         />
+        {ops.spoken ? <DraftOperationsCard r={r} state={ops.review} again={ops.again} /> : null}
         <div className={e.saveBar}>
           <button
             type="button"
             className={cx(styles.btn, x.pri)}
-            disabled={!ready || save.isPending || ask.blocked}
+            disabled={!ready || save.isPending || ask.blocked || ops.blocked}
             aria-busy={save.isPending || undefined}
             onClick={() => {
               if (!ready) return;
               void ask.save(() =>
-                save.mutate(ready.draft, {
+                save.mutate(ops.spoken ? { draft: ready.draft, reviewed: ops.reviewed } : ready.draft, {
                   onSuccess: (saved) => {
                     toast.show(rule ? w.save.savedChange : w.save.savedNew);
                     void navigate({ to: homeRulePath(r.base, saved.rule) } as never);
                   },
                   onError: (err) => {
                     ask.failed();
+                    if (homeOperationLookAgain(homeAppError(err))) ops.again();
                     toast.show(
-                      homeAppError(err) ? homeDraftRefusal(homeAppError(err), choices, w) : w.save.failed,
+                      saveRefusalText(r, names, err) ??
+                        (homeAppError(err) ? homeDraftRefusal(homeAppError(err), choices, w) : w.save.failed),
                     );
                   },
                 }),
@@ -467,6 +514,12 @@ function RuleEditor({
         </div>
       </div>
     </div>
+  );
+  // The alerts of a message and the starts on their answers read the whole automation.
+  return (
+    <RuleAlerts.Provider value={alerts}>
+      <RuleLighting.Provider value={lighting}>{page}</RuleLighting.Provider>
+    </RuleAlerts.Provider>
   );
 }
 
@@ -633,6 +686,15 @@ function SceneEditor({
   const save = useHomeSceneSave(r?.app ?? null);
   const remove = useHomeSceneDelete(r?.app ?? null);
   const nameId = useId();
+  const readyDraft = draft.state === 'ready' ? draft.draft.draft : null;
+  // From 2.28 Save waits until what the scene would send has been read whole and nothing stops it.
+  const ops = useDraftOperationReview(r, readyDraft);
+  const names = useOperationNames(r);
+  const savedOf = useMemo(() => (scene ? { of: 'scene' as const, scene: scene.scene } : null), [scene]);
+  const held = useHomeOperationReview(r?.app ?? null, homeOperationReviewsHere(r) ? savedOf : null, {
+    firstPageOnly: true,
+    limit: 1,
+  });
   const sets = useMemo(() => {
     const all = homeEditorRooms(choices, 'set');
     return room === null ? all : all.filter((g) => g.id === room);
@@ -749,6 +811,9 @@ function SceneEditor({
             </span>
           )}
         </div>
+        {ops.spoken && r ? (
+          <DraftOperationsCard r={r} state={ops.review} again={ops.again} scene held={held.review} />
+        ) : null}
       </div>
       {asking && scene ? (
         <div className={e.dialogActs} role="alertdialog" aria-label={w.scene.delete}>
@@ -782,19 +847,22 @@ function SceneEditor({
           <button
             type="button"
             className={cx(styles.btn, x.pri)}
-            disabled={!ready || save.isPending}
+            disabled={!ready || save.isPending || ops.blocked}
             aria-busy={save.isPending || undefined}
             onClick={() => {
-              if (!ready) return;
-              save.mutate(ready.draft, {
+              if (!ready || !r) return;
+              save.mutate(ops.spoken ? { draft: ready.draft, reviewed: ops.reviewed } : ready.draft, {
                 onSuccess: () => {
                   toast.show(w.save.savedScene);
                   onClose();
                 },
-                onError: (err) =>
+                onError: (err) => {
+                  if (homeOperationLookAgain(homeAppError(err))) ops.again();
                   toast.show(
-                    homeAppError(err) ? homeDraftRefusal(homeAppError(err), choices, w) : w.save.failed,
-                  ),
+                    saveRefusalText(r, names, err) ??
+                      (homeAppError(err) ? homeDraftRefusal(homeAppError(err), choices, w) : w.save.failed),
+                  );
+                },
               });
             }}
             data-home-scene-save=""

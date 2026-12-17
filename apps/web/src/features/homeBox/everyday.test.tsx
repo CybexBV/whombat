@@ -93,7 +93,7 @@ const overview: HomeOverview = {
   compare: null,
 };
 
-function setupInput(role: 'admin' | 'member'): EverydaySetupInput {
+function setupInput(role: 'admin' | 'member', over: Partial<EverydaySetupInput> = {}): EverydaySetupInput {
   return {
     surface: 'web',
     access: everydayAccess({ role, surface: 'web', reach: 'live' }),
@@ -102,16 +102,17 @@ function setupInput(role: 'admin' | 'member'): EverydaySetupInput {
     you: { ways: [{ kind: 'phone' }] as never },
     overview,
     devices: [lamp()],
-    rules: 0,
+    rules: { rows: [], total: 0 },
     paused: false,
     locale: 'en',
+    ...over,
   };
 }
 
-function drawSetup(role: 'admin' | 'member', save = vi.fn()) {
+function drawSetup(role: 'admin' | 'member', save = vi.fn(), over: Partial<EverydaySetupInput> = {}) {
   inRouter(
     <EverydaySetupSteps
-      view={everydaySetupView(setupInput(role))}
+      view={everydaySetupView(setupInput(role, over))}
       base="/homebox/abc"
       onHide={() => {}}
       switchOf={() => null}
@@ -143,6 +144,27 @@ describe('the first ten minutes on the web', () => {
       'done',
     );
     expect(screen.getByRole('progressbar').getAttribute('aria-valuenow')).toBe('2');
+  });
+
+  it('links the lamp’s routine that is saved but off to its page, and a new one to the editor', async () => {
+    const rules = {
+      rows: [
+        { rule: 'hr_rail', name: 'Towel rail mornings', on: true, sets: ['towel-rail.on'] },
+        { rule: 'hr_dusk', name: 'Dusk', on: false, sets: ['reading-lamp.on'] },
+      ],
+      total: 2,
+    };
+    drawSetup('admin', vi.fn(), { rules });
+    const link = await waitFor(() => {
+      const el = document.querySelector<HTMLAnchorElement>('a[data-home-everyday-act="routine"]');
+      if (!el) throw new Error('no routine link yet');
+      return el;
+    });
+    expect(link.getAttribute('href')).toBe('/homebox/abc/automations/hr_dusk');
+    expect(link.textContent).toBe(W.setup.routine.open);
+    const step = document.querySelector('[data-home-everyday-step="routine"]');
+    expect(step?.getAttribute('data-state')).not.toBe('done');
+    expect(step?.textContent).toContain('“Dusk”');
   });
 
   it('shows a member how far the home is, without anything only an owner or admin may do', async () => {

@@ -3,10 +3,12 @@
  * made-up shared Home box: Connect picks the one Home Assistant that works (an address and token one press away), Bring
  * in shows everything on one page, Brought in says what Home guessed, Take over runs with one button and leaves control
  * to the owner, Hand back a room and Hand back everything (asked once), What still needs Home Assistant with Home's AI
- * and Start over, a member's and an old Home box's page, the card on Rooms and the row in Settings. Words come from
- * the shared tree.
+ * and Start over with tabs for Home Assistant's automations, entries and maintenance jobs where the Home box offers
+ * them, a member's and an old Home box's page, the card on Rooms and the row in Settings. Words come from the shared
+ * tree.
  */
 
+import { QueryClientProvider } from '@tanstack/react-query';
 import { HomeBoxV2Error } from '@whombat/client/home-box/v2';
 import {
   type HomeOverview,
@@ -14,7 +16,11 @@ import {
   homeBoxName,
   homeBoxStatus,
   homeConnectionView,
+  homeEntitiesWords,
+  homeLedgerWords,
+  homeMaintenanceReviewWords,
   homeMoveWords,
+  homeOperationWords,
   homePowers,
   homeSessionApi,
   memoryOwnHomeBoxStore,
@@ -24,6 +30,7 @@ import {
   type FakeHomePerson,
   type FakeMigrationScenario,
 } from '@whombat/client/home-box-app/fake';
+import { makeHomeBoxQueryClient } from '@whombat/client/home-box-app/react';
 import { createFixtureFetch } from '@whombat/fixtures/fetch';
 import { type ReactNode, useState } from 'react';
 import { act } from 'react-test-renderer';
@@ -150,6 +157,9 @@ vi.mock('@whombat/client/home-box-app/fake', async (load) => {
 });
 
 const W = homeMoveWords('en');
+const LW = homeLedgerWords('en');
+const EW = homeEntitiesWords('en');
+const RW = homeMaintenanceReviewWords('en');
 const HOME_WHOMBAT = { device: 'home-whombat', name: 'Home Whombat' };
 
 type Drawn = Awaited<ReturnType<typeof renderOnPhone>>;
@@ -205,6 +215,41 @@ async function tap(screen: Drawn, id: string) {
     node.props.onPress?.({});
   });
   await screen.settle();
+}
+
+/** What still needs Home Assistant's tabs, in order (the ledger's own parts are tabs too, inside one of them). */
+const viewTabs = (screen: Drawn) =>
+  screen
+    .all('Pressable')
+    .filter(
+      (n) =>
+        n.props.accessibilityRole === 'tab' &&
+        String(n.props.testID ?? '').startsWith('home-move-status-view-'),
+    );
+const chosenTab = (screen: Drawn) =>
+  viewTabs(screen).find((n) => n.props.accessibilityState?.selected)?.props.accessibilityLabel;
+
+async function openTab(screen: Drawn, label: string) {
+  const node = viewTabs(screen).find((n) => n.props.accessibilityLabel === label);
+  if (!node) throw new Error(`no tab ${label}: ${viewTabs(screen).map((n) => n.props.accessibilityLabel)}`);
+  await act(async () => {
+    node.props.onPress?.({});
+  });
+  await screen.settle();
+}
+
+/** The calls a Home box was asked, by name, while its page shows. */
+function recordCalls(moving: ReturnType<typeof hereFor>) {
+  const asked: string[] = [];
+  const real = moving.here.app;
+  moving.here.app = {
+    ...real,
+    call: ((call: string, input: unknown) => {
+      asked.push(call);
+      return real.call(call as never, input as never);
+    }) as typeof real.call,
+  };
+  return asked;
 }
 
 /** The person's Whombat around a page, as in the app (its clock and time zone). */
@@ -399,6 +444,21 @@ describe('Connect and Bring in on the phone', () => {
     await until(screen, () => has(screen, 'home-move-take-over'));
     await screen.unmount();
   }, 30_000);
+
+  it('says under the preview what Bring in counted of calls without an exact Home operation', async () => {
+    const screen = await drawMove(hereFor('owner', 'bring_in'), { step: 'bring_in' });
+    await until(screen, () => has(screen, 'home-move-routines'), 10_000);
+    await until(screen, () => has(screen, 'home-import-operations'));
+    expect(screen.texts()).toContain(homeOperationWords('en').bringIn.title);
+    await screen.unmount();
+  }, 20_000);
+
+  it('says nothing of operations where the Home box doesn’t count them', async () => {
+    const screen = await drawMove(hereFor('owner', 'bring_in', 27), { step: 'bring_in' });
+    await until(screen, () => has(screen, 'home-move-routines'), 10_000);
+    expect(has(screen, 'home-import-operations')).toBe(false);
+    await screen.unmount();
+  }, 20_000);
 
   it('gives each Home Assistant a radio when two work, the first chosen', async () => {
     world.twoWork = true;
@@ -667,6 +727,110 @@ describe('What still needs Home Assistant on the phone', () => {
     expect(has(screen, 'home-move-reach-unread')).toBe(false);
     await screen.unmount();
   });
+
+  it('puts the automations, the entries and the maintenance jobs in tabs beside what still needs Home Assistant', async () => {
+    const screen = await drawMove(hereFor('owner', 'done'), { status: true });
+    await until(screen, () => has(screen, 'home-move-status-views'));
+    expect(byId(screen, 'home-move-status-views')?.props.accessibilityRole).toBe('tablist');
+    expect(viewTabs(screen).map((n) => n.props.accessibilityLabel)).toEqual([
+      LW.views.things,
+      LW.views.automations,
+      EW.view,
+      RW.view,
+    ]);
+    expect(chosenTab(screen)).toBe(LW.views.things);
+    await until(screen, () => has(screen, 'home-move-still-runs'));
+
+    await openTab(screen, LW.views.automations);
+    expect(chosenTab(screen)).toBe(LW.views.automations);
+    await until(screen, () => has(screen, 'home-ledger-summary'));
+    expect(has(screen, 'home-move-still-runs')).toBe(false);
+    expect(has(screen, 'home-move-reach')).toBe(false);
+    // Bring in again and Start over are the page's, on every tab.
+    expect(screen.buttons().some((b) => b.label === W.still.again)).toBe(true);
+    expect(screen.buttons().some((b) => b.label === W.still.startOver)).toBe(true);
+
+    await openTab(screen, EW.view);
+    await until(screen, () => has(screen, 'home-entities-summary'));
+    expect(has(screen, 'home-ledger-summary')).toBe(false);
+
+    await openTab(screen, RW.view);
+    await until(screen, () => hasPrefix(screen, 'home-maintenance-review-'));
+    expect(has(screen, 'home-entities-summary')).toBe(false);
+
+    await openTab(screen, LW.views.things);
+    await until(screen, () => has(screen, 'home-move-still-runs'));
+    expect(hasPrefix(screen, 'home-maintenance-')).toBe(false);
+    await screen.unmount();
+  }, 30_000);
+
+  it('opens Bring in from an automation that needs it, and the routines for one to check', async () => {
+    const moving = hereFor('owner', 'done');
+    const screen = await drawMove(moving, { status: true });
+    await until(screen, () => has(screen, 'home-move-status-views'));
+    await openTab(screen, LW.views.automations);
+    await until(screen, () => screen.buttons().some((b) => b.label.startsWith('Porch light on arrival,')));
+    nav.navigate.mockClear();
+    await press(screen, (l) => l.startsWith('Porch light on arrival,'));
+    await press(screen, `${LW.next.check_rule}: Porch light on arrival`);
+    expect(nav.navigate).toHaveBeenCalledWith('HomeBox', { box: moving.here.box, tab: 'automations' });
+    await until(screen, () => screen.buttons().some((b) => b.label.startsWith('Garden watering (summer),')));
+    await press(screen, (l) => l.startsWith('Garden watering (summer),'));
+    await press(screen, `${LW.next.bring_in_again}: Garden watering (summer)`);
+    await until(screen, () => has(screen, 'home-move-bring-in'));
+    await screen.unmount();
+  }, 30_000);
+
+  it('gives an admin the tabs too, the automations only to read', async () => {
+    const screen = await drawMove(hereFor('admin', 'done'), { status: true });
+    await until(screen, () => viewTabs(screen).length === 4);
+    await openTab(screen, LW.views.automations);
+    await until(screen, () => has(screen, 'home-ledger-checked'));
+    expect(screen.texts().join(' | ')).toContain(LW.access.admin);
+    await screen.unmount();
+  }, 20_000);
+
+  it('shows an older Home box only what still needs Home Assistant, and asks it nothing more', async () => {
+    const moving = hereFor('owner', 'done', 23);
+    const asked = recordCalls(moving);
+    const screen = await drawMove(moving, { status: true });
+    await until(screen, () => has(screen, 'home-move-still-runs'));
+    await until(screen, () => has(screen, 'home-move-reach'));
+    expect(has(screen, 'home-move-status-views')).toBe(false);
+    expect(viewTabs(screen)).toHaveLength(0);
+    // The page did ask the box what still needs Home Assistant; only the newer parts weren't asked.
+    expect(asked).toContain('migration.status');
+    expect(asked.filter((c) => /^migration\.(ledger|entities|maintenance)/.test(c))).toEqual([]);
+    await screen.unmount();
+  }, 20_000);
+
+  it('opens on what still needs Home Assistant again when another Home shows', async () => {
+    const first = hereFor('owner', 'done');
+    const other = hereFor('owner', 'done');
+    const page = (moving: ReturnType<typeof hereFor>, box: string) => (
+      <QueryClientProvider client={clients.get(box) ?? makeHomeBoxQueryClient()}>
+        <HomeDeviceContext.Provider value={moving.device}>
+          <HomeBoxHereProvider value={{ ...moving.here, box }}>
+            {inWhombat(<Moving start={{ status: true }} />)}
+          </HomeBoxHereProvider>
+        </HomeDeviceContext.Provider>
+      </QueryClientProvider>
+    );
+    // Each Home keeps its own answers, as each Home's scope does in the app.
+    const clients = new Map([
+      ['home-one', makeHomeBoxQueryClient()],
+      ['home-two', makeHomeBoxQueryClient()],
+    ]);
+    const screen = await renderOnPhone(page(first, 'home-one'), { inner: createFixtureFetch() });
+    await until(screen, () => viewTabs(screen).length === 4);
+    await openTab(screen, RW.view);
+    await until(screen, () => hasPrefix(screen, 'home-maintenance-review-'));
+    await screen.rerender(page(other, 'home-two'));
+    await until(screen, () => chosenTab(screen) === LW.views.things);
+    await until(screen, () => has(screen, 'home-move-still-runs'));
+    expect(hasPrefix(screen, 'home-maintenance-')).toBe(false);
+    await screen.unmount();
+  }, 30_000);
 
   it('gives an admin no Start over', async () => {
     const screen = await drawMove(hereFor('admin', 'done'), { status: true });

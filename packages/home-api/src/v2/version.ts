@@ -94,5 +94,115 @@ export {
  * it off (`migration.status`); and the owner may switch lights Home can't reach itself through Home Assistant while the
  * home moves (`migration.compatibility`, `migration.control`).
  * 2.23 lets the owner preview and clear imported Home Assistant records (`migration.clearImport`).
+ * 2.24 is the migration ledger (`migration-ledger.ts`: `migration.ledger`): owners and admins read one row per original
+ * automation of the frozen inventory, the household's essential tasks and the groups that move together, with a
+ * versioned score; the owner chooses which tasks are essential, adds essential tasks Bring in couldn't find and accepts
+ * changed sources, naming the revision seen.
+ * 2.25 is channel review and local push setup, the owner's alone on the home network or the box's own Link: what
+ * stands behind each value Home may write, who writes it and the rules whose approval no longer holds, with the owner
+ * confirming or revoking the writer of a tie between equal routes after a preview (`device-channels.ts`:
+ * `devices.channels`); and local MQTT and encrypted ESPHome devices through connections and keys the operator
+ * provisioned, with exactly what was found, the capacity after a change before it is saved, and keys set, rotated and
+ * revoked (`push-setup.ts`: `push.setup`).
+ * 2.26 is groups, the owner's alone on the home network or the box's own Link (`groups.ts`: `groups`): every Home
+ * Assistant group, aggregate and area selection Bring in used, with members added, removed and moved and the writes no
+ * owner reviewed yet, approved at the version seen after a preview, never broadening a switched-on rule; and local
+ * groups of lights and other outputs the owner makes, changes and removes without Home Assistant.
+ *
+ * 2.27 is entity coverage and app sensors. Owners and admins read the inventory's own score apart from the ledger's:
+ * every entry of the frozen Home Assistant inventory measured by its reads, events, writes and freshness, with the
+ * parallel tracks, what is unsupported by kind and the queue of what is left; the owner alone reads an entry's details
+ * and freezes or accepts the next baseline after a preview, on the home network or the box's own Link
+ * (`entity-coverage.ts`: `migration.entities`). Each person binds their own phone to report its battery level and
+ * whether it is charging, for themselves or the household, for a term they choose (`app-sensors.ts`: `app.sensors`).
+ *
+ * 2.28 is operation reviews (`operation-reviews.ts`: `rules.operations`). Owners and admins read the complete ordered
+ * effects of a rule, a scene or a draft of either before they switch it on or save it: every write with its operation,
+ * each scene expanded in place, waits, nested branches and scripts with their guards, and branches that do nothing as
+ * quiet effects, with each problem and whether a save or switch refuses it. A save or switch names the review it saw
+ * (`reviewed`) and answers the operation grant it stored (`accepted`); one whose effects changed since, or can't run as
+ * written, answers its older error with `operation` saying why. Bring in's preview and commit count the calls Home has
+ * no exact operation for and its partial scenes, and the call pages through those calls by the ledger's references.
+ *
+ * 2.29 is a group's actions and more kinds of helper. The owner, on the home network or the box's own Link, previews
+ * one action of a group with its exact value, member by member (written, or left out and why), runs it once with the
+ * preview's token and a request id, reads back how each member went, and turns the action into ordinary steps for a rule
+ * that never reach a member that joins later (`group-actions.ts`: `groups.actions`). Owners and admins keep counters and
+ * numbers without a unit as helpers, apart from 2.21's workshop, and read what Bring in did with each imported helper by
+ * fixed codes (`rules-helpers.ts`: `rules.helpers`).
+ *
+ * 2.30 is incident alerts and consent to presence inputs. A rule's message may be an incident alert that opens, updates
+ * and resolves one incident, with quiet hours, the roles it reaches, its answers and their expiry, and a rule may act on
+ * an authorised answer to one of its own incidents (`incident-steps.ts`: `RuleDo` `incident`, `RuleWhen`
+ * `alert_answer`); a run says why a copy waits or went to nobody (`held`, `quiet_hours`, `not_in_role`, `duplicate`).
+ * Each recipient's own app opens an alert, which is its delivery on that device, and answers it once
+ * (`incident-alerts.ts`: `notify.alert.open`, `notify.alert.reply`); each person sets their own quiet hours
+ * (`notify.settings`' `quiet`). Each person says yes or no to the local presence inputs bound to them, by an opaque ref
+ * at the revision they saw (`presence-inputs.ts`: `presence.inputs`, `presence.inputs.set`). Below 2.30 a rule with an
+ * incident part or trigger reads as its plain message and can't be saved over.
+ *
+ * 2.31 is cameras and doorbells (`cameras.ts`). Everyone lists what each camera is doing, and a linked Whombat's screen
+ * the same without media (`cameras`). A person sees a snapshot, in pieces of 32 KiB up to 2 MiB, or a stream session
+ * on the home network, only with the owner's grant for them and that camera, which ends after 1 to 90 days and on any
+ * change of their role (`cameras.snapshot`, `cameras.stream.open`, `cameras.stream.close`); never through a Whombat.
+ * The owner grants and revokes at the revision seen (`cameras.access`, `.set`, `.revoke`). The workshop lists the
+ * operator's camera rows as event sources (`EventSourceRow` `kind: 'camera'`, `workshop-cameras.ts`), whose listeners
+ * the owner chooses; below 2.31 they aren't listed.
+ *
+ * 2.32 is authoring lighting routines (`light-steps.ts`, `lighting.ts`). A rule's `time` condition may hold in some
+ * months only and over the whole day (`00:00` to `24:00`), so a season is written as the engine keeps it; a `set` step
+ * to a light value may fade (`transitionMs`) and keep a floor (`minLevel`), sent exactly or refused, and a review names
+ * an option a light doesn't take or that conflicts (`unsupported_option`, `conflicting_options`). A workshop template
+ * may offer a manual override the person reviews and sets when they use it (`hold`). Owners and admins read what each
+ * light takes, read a rule as a lighting routine checked against the home with the values that would fix it now,
+ * compare two routines, repair one into a draft they review and save as any change, and read what Bring in did with
+ * Home Assistant's occupancy lights (`rules.lighting`). Below 2.32 such a rule reads without them and can't be saved
+ * over, and none of them may be sent (`lighting-for-minor.ts`).
+ *
+ * 2.33 is Home workflows (`workflows.ts`): climate, water and charging set up, rehearsed, reviewed, repaired and
+ * controlled on the Home box without Home Assistant. Everyone reads how each family stands, its gaps with their repair,
+ * the feeds granted to it and its stale inputs (`workflows`). The owner alone, on the home network or the box's own
+ * Link, sets one up one typed item at a time, previews it as a dry run, saves it switched off with an undo and switches
+ * it on by the digest reviewed (`workflows.setup`), grants a member one item's controls for a while
+ * (`workflows.grants`) and settles or cancels a charger's payment requests outside Home (`workflows.payments`). Admins
+ * override, hold, queue and clear as the workflows allow; anyone stops watering (`workflows.control`). Effects are
+ * simulated: no call or field can release live effects or move money.
+ *
+ * 2.34 is the local alarm and its locks and gates, disconnected (`alarm.ts`, `alarm-setup.ts`, `alarm-model.ts`).
+ * Everyone reads the alarm by role (`alarm`): each partition's phase, what keeps it from arming, latched incidents
+ * without who acknowledged them, their own grants and what needs doing; the owner alone also what stands between it and
+ * driving equipment. A person arms, disarms (with bypass), acknowledges and resets (an owner or admin), releases a lock
+ * or gate and secures one, each only by their own explicit grant in the setup and at the revision seen
+ * (`alarm.arm`, `alarm.disarm`, `alarm.acknowledge`, `alarm.reset`, `alarm.access.release`, `alarm.access.secure`).
+ * The owner previews a typed setup or an undo against the box's equipment and people, saves it off with a five-minute
+ * single-use token, and switches it between off and shadow (`alarm.setup`, `alarm.setup.preview`, `alarm.setup.save`,
+ * `alarm.operation`), on the home network or the box's own Link. Outputs stay disconnected: no siren sounds and no lock
+ * or gate moves. No screen, assistant, alert answer or the box's root socket operates or sets it up.
+ *
+ * 2.35 is local media and displays, online accounts and the maintenance review. Everyone lists the operator's players
+ * and player groups with their state now and what they may ask of each, and acts on one player once with a request id,
+ * checked like any routine's step; a linked Whombat's screen lists the players that aren't private (`media.ts`:
+ * `media`, `media.act`). A rule's step may act on a player (`media-steps.ts`: `RuleDo` `media`) with the media grant an
+ * owner or admin gives after reading its review, naming the review seen (`media.review`, `media.grant`,
+ * `media.revoke`). The owner keeps online accounts read only, with explicit scopes, consent expiry, revocation,
+ * failures and quota and the appliances each reports, and no sign-in yet (`online-services.ts`: `online`,
+ * `online.set`). Owners and admins read Bring in's maintenance jobs by what a resident would notice, and the owner
+ * confirms what the Home box covers (`maintenance-review.ts`: `migration.maintenance`,
+ * `migration.maintenance.confirm`). Below 2.35 a rule's media steps are left out and the rule can't be saved over
+ * (`media-for-minor.ts`).
+ *
+ * 2.36 is flows (`flows.ts`, `flows-call.ts`): routines owners and admins make on the Home box without Home Assistant
+ * that choose between guarded branches, repeat at most 16 times, run branches in parallel, wait for a value with a
+ * timeout, delay, keep typed number variables and call reusable scripts with typed parameters, each run `restart`,
+ * `single`, `queued` or `parallel`. Every part is one the rule engine already runs, within its limits, with fixed
+ * targets only and no expression, template or service name. They are drafted, dry run and saved switched off with an
+ * undo (`rules.flows`), reviewed by `rules.operations` and switched on by `rules.switch`, both naming the review. A flow
+ * reads as a rule that can't be edited elsewhere (`editable: false`), so an older app reads it and can't overwrite it.
+ *
+ * 2.37 lets the owner, on the home network only, store the pin a fixed Modbus device (the Victron GX, the car charger,
+ * the ventilation) is missing: a built-in profile, the identity typed from the unit and the exact default writes that
+ * stay allowed, previewed and then confirmed with the same request and a single-use token; a stored or preserved pin
+ * stays the operator's (`equipment-review.ts`: `equipment.review`). A rule row says why one run can't be sent whole
+ * within the routines' rate limits (`rule-burst.ts`: `RuleRow.burst`); below 2.37 it isn't sent.
  */
-export const HOME_API: HomeApiVersion = { major: 2, minor: 23 };
+export const HOME_API: HomeApiVersion = { major: 2, minor: 37 };

@@ -8,6 +8,8 @@
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import {
   type HomeRulePageRunView,
+  homeRuleBurstAllows,
+  homeRuleBurstView,
   homeRuleCheckLine,
   homeRuleEditorWords,
   homeRuleHaLine,
@@ -39,16 +41,20 @@ import type { RootStackParamList } from '../../navigation/routes';
 import { Text } from '../../theme/Text';
 import { useTheme } from '../../theme/theme';
 import { BackBar, Screen } from '../../ui/headers';
-import { ArrowRightLeft, ChevronRight, Clock, Settings, SlidersVertical } from '../../ui/icons';
+import { ArrowRightLeft, Bell, ChevronRight, Clock, Settings, SlidersVertical } from '../../ui/icons';
 import { ThemedRefreshControl } from '../../ui/primitives';
 import { useBottomRoom } from '../../ui/screenBottom';
 import { Touchable } from '../../ui/Touchable';
 import { HomePauseCard, useHomeControls, WaitMark } from './controls';
+import { HomeRuleLighting } from './HomeLightingRepair';
+import { HomeRuleMedia } from './HomeMediaGrant';
+import { HomeRuleBurstCard } from './HomeRuleBurst';
 import { HomeRuleReuse } from './HomeRuleReuse';
 import { HomeRuleSkipped, HomeRuleWorkshop, HomeRunDeliveries, homeWorkshopHere } from './HomeWorkshop';
+import { HomeRuleOperationsCard, HomeSwitchReviewSheet } from './operationReview';
 import { HOME_SIDE, HomeCard, HomeCardHead, HomeDot, HomeReading, useHomeOptions } from './parts';
 import { HomeAssistantButton, HomeEditorButton, HomeRuleNote, HomeRuleSwitch, HomeRunLine } from './rules';
-import { useHomeRulesHere, useHomeRulesKit } from './rulesHere';
+import { homeOperationReviewsHere, useHomeRulesHere, useHomeRulesKit } from './rulesHere';
 import type { RuleDetail, RuleRow, RuleRun } from './rulesTypes';
 import { HomeRuleLocked, HomeRuleLockFoot, useHomeCheckNeeded } from './takeOver';
 
@@ -171,6 +177,41 @@ export function HomeRuleScreen({ navigation, route }: Props) {
                   : {})}
               />
             }
+            operations={(burstEffect) =>
+              rules.may && homeOperationReviewsHere(rules) ? (
+                <HomeRuleOperationsCard
+                  key={`operations:${rule}`}
+                  rules={rules}
+                  kit={kit}
+                  rule={rule}
+                  on={data.on}
+                  burstEffect={burstEffect}
+                />
+              ) : null
+            }
+            lighting={
+              <HomeRuleLighting
+                key={`lighting:${rules.scope.box}:${rules.scope.state.phase === 'open' ? rules.scope.state.you.person : ''}:${rule}`}
+                rules={rules}
+                kit={kit}
+                rule={rule}
+                kind={data.body.kind}
+                scroll={scroll}
+                onOpenRule={(to) =>
+                  navigation.push('HomeRule', { rule: to, back: data.name, homeBox: rules.scope.box })
+                }
+              />
+            }
+            media={
+              <HomeRuleMedia
+                key={`media:${rules.scope.box}:${rules.scope.state.phase === 'open' ? rules.scope.state.you.person : ''}:${rule}`}
+                rules={rules}
+                kit={kit}
+                rule={rule}
+                kind={data.body.kind}
+                body={data.body}
+              />
+            }
             reuse={
               rules.may &&
               rules.scope.state.phase === 'open' &&
@@ -235,6 +276,7 @@ export function HomeRuleScreen({ navigation, route }: Props) {
           />
         )}
       </ScrollView>
+      <HomeSwitchReviewSheet rules={rules} kit={kit} />
     </Screen>
   );
 }
@@ -252,6 +294,9 @@ function RulePage({
   loadingAll,
   onShowAll,
   pauseCard,
+  operations,
+  lighting,
+  media,
   reuse,
   workshop,
   skipped,
@@ -277,6 +322,12 @@ function RulePage({
   loadingAll: boolean;
   onShowAll: () => void;
   pauseCard: ReactNode;
+  /** What it sends and the approval it holds (Home API 2.28). */
+  operations: (burstEffect: string | null) => ReactNode;
+  /** What Home reads in a lighting routine, and its repair (Home API 2.32). */
+  lighting?: ReactNode;
+  /** Its player and screen steps as the Home box reviews them, and their grant (Home API 2.35). */
+  media?: ReactNode;
   reuse: ReactNode;
   /** Check what it would do and Make a template (Home API 2.21). */
   workshop?: ReactNode;
@@ -319,6 +370,9 @@ function RulePage({
   const program = detail.body.kind === 'program';
   const lock = homeRuleLockView(detail, o);
   const checkLine = homeRuleCheckLine(detail, { ...o, holding });
+  // Too many commands at once (2.37): its card comes first, and the switch can't go on meanwhile.
+  const burst = homeRuleBurstView(detail, { ...o, may });
+  const held = burst && !homeRuleBurstAllows(detail, true) ? burst.blocked : null;
 
   return (
     <>
@@ -343,7 +397,10 @@ function RulePage({
                 label={rowView.switchLabel}
                 on={detail.on}
                 pending={pending}
-                onPress={(on) => void switching.set(detail.rule, on)}
+                held={held}
+                onPress={(on) => {
+                  if (homeRuleBurstAllows(detail, on)) void switching.set(detail.rule, on);
+                }}
               />
             </View>
           ) : (
@@ -392,6 +449,14 @@ function RulePage({
         ) : null}
         {rowView.note ? <HomeRuleNote text={rowView.note} /> : null}
       </View>
+      {burst ? (
+        <HomeRuleBurstCard
+          view={burst}
+          name={detail.name}
+          locale={o.locale}
+          onEdit={may && !program && !lock ? onChange : null}
+        />
+      ) : null}
       {pauseCard}
       <HomeCard>
         <View style={{ paddingTop: 18, paddingHorizontal: 22, paddingBottom: 20 }}>
@@ -456,6 +521,9 @@ function RulePage({
         </Touchable>
       ) : null}
 
+      {operations(burst?.effect ?? null)}
+      {lighting}
+      {media}
       {reuse}
       {workshop}
       <HomeCard>
@@ -541,6 +609,41 @@ function RulePage({
             </View>
           ))}
           <Foot text={w.page.takesOverFoot} />
+        </HomeCard>
+      ) : null}
+
+      {view.alerts.length ? (
+        <HomeCard>
+          <HomeCardHead icon={Bell} title={w.page.alerts} sub={w.page.alertsSub} />
+          {view.alerts.map((a, i) => (
+            <View
+              key={a.at}
+              accessible
+              accessibilityLabel={[a.title, a.line, a.detail, a.answers].filter(Boolean).join(', ')}
+              style={{
+                paddingVertical: 10,
+                paddingHorizontal: 16,
+                borderTopWidth: i === 0 ? 0 : 1,
+                borderTopColor: theme.colors.line,
+                gap: 1,
+              }}
+            >
+              <Text size={14.5} weight={600}>
+                {a.title}
+              </Text>
+              <Text size={13} color={theme.colors.mut}>
+                {a.line}
+              </Text>
+              <Text size={13.5} lh={1.5} color={theme.colors.ink2} style={{ marginTop: 4 }}>
+                {a.detail}
+              </Text>
+              {a.answers ? (
+                <Text size={13.5} lh={1.5} color={theme.colors.ink2}>
+                  {a.answers}
+                </Text>
+              ) : null}
+            </View>
+          ))}
         </HomeCard>
       ) : null}
 
