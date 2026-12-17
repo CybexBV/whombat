@@ -260,6 +260,25 @@ describe('VAT', () => {
     expect(beside.find((f) => f.kind === 'vat_reference_missing')?.theirs).toBe(210_000);
   });
 
+  it('names a correction’s refusal that came after the return was accepted', () => {
+    const answer = (id: string, status: string, at: string) =>
+      file(
+        id,
+        { kind: 'submission_receipt', role: 'evidence', readSource: 'digipoort' },
+        { 'submission.status': text(status), 'submission.at': text(at) },
+      );
+    const corr = file('corr', { kind: 'vat_correction' }, { 'vatcorr.total_new': eur(231_000) });
+    const accepted = answer('yes', 'accepted', '2026-10-20T09:00:00Z');
+    const refused = answer('no', 'refused', '2026-11-02T09:00:00+01:00');
+    const kinds = (files: AccountantFindingFile[]) =>
+      accountantVatFindings('fad_a', group(files), books()).map((f) => f.kind);
+    const found = accountantVatFindings('fad_a', group([ret, corr, accepted, refused]), books());
+    expect(found.find((f) => f.kind === 'vat_rejected')?.fileIds).toEqual(['no']);
+    // Without a correction the accepted return ends it; a refusal before the acceptance was answered by it.
+    expect(kinds([ret, accepted, refused])).not.toContain('vat_rejected');
+    const before = answer('no', 'refused', '2026-10-19T09:00:00Z');
+    expect(kinds([ret, corr, accepted, before])).not.toContain('vat_rejected');
+  });
 });
 
 describe('annual accounts, corporate and dividend tax', () => {
