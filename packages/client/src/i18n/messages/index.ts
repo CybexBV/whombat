@@ -30,6 +30,7 @@ import { HOME_DEVICE_SETUP_WORDS } from './homeDeviceSetup';
 import { HOME_DISCOVERY_WORDS } from './homeDiscovery';
 import { HOME_ENERGY_WORDS } from './homeEnergy';
 import { HOME_EVERYDAY_WORDS } from './homeEveryday';
+import { HOME_GROUPS_WORDS } from './homeGroups';
 import { HOME_HANDOVER_WORDS } from './homeHandover';
 import { HOME_HEALTH_WORDS } from './homeHealth';
 import { HOME_HOUSEHOLD_WORDS } from './homeHousehold';
@@ -112,6 +113,7 @@ const AREAS = [
   HOME_NOTIFY_WORDS,
   HOME_MOVE_IN_WORDS,
   HOME_LEDGER_WORDS,
+  HOME_GROUPS_WORDS,
   HOME_CHANNELS_WORDS,
   HOME_PUSH_WORDS,
   HOME_QUESTION_WORDS,

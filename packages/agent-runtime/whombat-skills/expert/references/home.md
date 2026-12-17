@@ -294,6 +294,15 @@ the combined installer with `--keep-guests`.
   connection. Every change shows a preview with what it touches and the room it leaves; one over the limit can't be
   confirmed. Only the owner sees this, on the home network or the Home box's own Link, never through a Whombat. Keys,
   addresses and topics never show. If Home didn't answer, Try again won't save it twice.
+- From Home 2.26 the owner sees **Groups** on Automations, beside Templates and helpers: Home Assistant's groups,
+  sensor groups and the areas Bring in used, and groups the owner made from lights, switches and other outputs. Each
+  says what changed since the owner last looked, what Home writes through it and what waits for a review. A member
+  that joined is never written through the group until the owner reviews the change. An unknown or missing reading
+  stays unknown. Each change (approve, make, change, remove) shows a preview first: every member before and after,
+  the writes gained or lost, and every automation it holds. A held automation writes nothing new until someone checks
+  it. Only the owner can see or change groups, on the home network or the Home box's own Link, with a list read in
+  the last two minutes. An admin, a member, a shared screen and the assistant can't see or change them, so send the
+  person to Groups instead of answering about them. If Home didn't answer, Try again won't save it twice.
 
 ## Asking a Whombat about Home
 

@@ -1,0 +1,419 @@
+/*
+ * Groups on the Automations tab: a card in the Home section's style (HomeSection.module.css) with the workshop's rows,
+ * forms and outcome line (HomeWorkshopHelpers.module.css); only what a group adds is here. Tokens only.
+ */
+
+.card {
+  min-width: 0;
+  scroll-margin-top: 16px;
+}
+
+.card:focus {
+  outline: none;
+}
+
+.bar {
+  margin: 0 20px 12px;
+}
+
+/* Version, the counts that need the owner, and the calm line when nothing does. */
+.summary {
+  display: grid;
+  gap: 8px;
+  padding: 0 20px 14px;
+}
+
+.checked {
+  margin: 0;
+  color: var(--mut);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.quietLine {
+  margin: 0;
+  color: var(--ink2);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.show {
+  padding: 0 20px 12px;
+}
+
+.more {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin: 0;
+  padding: 12px 20px 16px;
+  border-top: 1px solid var(--line);
+}
+
+.detail .more {
+  padding: 4px 0 0;
+  border-top: 0;
+}
+
+.row {
+  min-width: 0;
+}
+
+/* A long review word wraps under the name on a phone instead of pushing past the card. */
+.state {
+  flex: none;
+  height: auto;
+  min-height: 24px;
+  max-width: 45%;
+  margin-left: auto;
+  white-space: normal;
+  text-align: right;
+}
+
+.facts {
+  display: grid;
+  gap: 3px;
+  padding-left: 46px;
+  color: var(--ink2);
+  font-size: 13.5px;
+  line-height: 1.45;
+}
+
+.facts p {
+  margin: 0;
+}
+
+.changes {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.pending {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  color: var(--warn-text);
+}
+
+.pending svg {
+  flex: none;
+  margin-top: 2px;
+}
+
+.reads {
+  overflow-wrap: anywhere;
+}
+
+.muted {
+  margin: 0;
+  color: var(--mut);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.chev {
+  transition: transform 0.15s ease;
+}
+
+.chevOpen {
+  transform: rotate(180deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chev {
+    transition: none;
+  }
+}
+
+/* A group opened in place: its members, what it sends, who uses it and what's next. */
+.detailWrap {
+  padding-left: 46px;
+}
+
+.detail {
+  display: grid;
+  gap: 14px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-button);
+  background: var(--sf2);
+}
+
+.section {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.h {
+  margin: 0;
+  color: var(--mut);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.members,
+.effects,
+.rules {
+  display: grid;
+  gap: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.member,
+.rules > li,
+.effects > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  min-width: 0;
+  padding: 8px 0;
+  border-top: 1px solid var(--line);
+}
+
+.member:first-child,
+.rules > li:first-child,
+.effects > li:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+
+.memberText,
+.ruleText {
+  display: grid;
+  flex: 1 1 200px;
+  gap: 1px;
+  min-width: 0;
+  font-size: 14px;
+  line-height: 1.4;
+}
+
+.memberText b,
+.ruleText b {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.memberText small,
+.ruleText small {
+  color: var(--mut);
+  font-size: 12.5px;
+}
+
+.memberText .problem {
+  color: var(--warn-text);
+}
+
+.memberTags {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.changed {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.effects > li {
+  display: grid;
+  gap: 1px;
+  font-size: 14px;
+}
+
+.effects > li span {
+  color: var(--ink2);
+  font-size: 13px;
+}
+
+.noteTight {
+  margin: 0;
+}
+
+/* Choosing members: by room, with a box to find one. */
+.grow {
+  flex: 1 1 240px;
+}
+
+.grow input {
+  width: 100%;
+}
+
+.pickHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.find {
+  flex: 1 1 220px;
+  min-width: 0;
+}
+
+.pick {
+  display: grid;
+  gap: 10px;
+  max-height: 320px;
+  padding: 10px 12px;
+  overflow-y: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-button);
+  background: var(--sf);
+}
+
+.pickRoom {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 2px 16px;
+}
+
+.pickRoomName {
+  grid-column: 1 / -1;
+  color: var(--mut);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+/* A long name wraps beside its tick box, never under it. */
+label.pickItem {
+  flex-wrap: nowrap;
+  align-items: flex-start;
+  min-height: 32px;
+  padding-top: 6px;
+  overflow-wrap: anywhere;
+}
+
+label.pickItem input {
+  flex: none;
+  margin: 2px 0 0;
+}
+
+.readings {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 18px;
+}
+
+.reading {
+  min-height: 32px;
+}
+
+/* The preview: before and after for each member, then what it holds. */
+.preview {
+  gap: 12px;
+}
+
+.previewHead {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.previewHead > h4 {
+  flex: 1;
+}
+
+/* The close buttons (a preview's, the outcome's): the workshop's, sized for a phone below. */
+.x {
+  flex: none;
+}
+
+.memberChanged .memberText b {
+  color: var(--ink);
+}
+
+.beforeAfter {
+  display: grid;
+  gap: 1px;
+  color: var(--ink2);
+  font-size: 12.5px;
+  text-align: right;
+}
+
+.gain {
+  color: var(--warn-text);
+  font-weight: 600;
+}
+
+.lose {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.line {
+  margin: 0;
+  color: var(--ink);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.expired {
+  color: var(--warn-text);
+}
+
+/* The switch scrolls inside the card rather than the page when its words don't fit. */
+.showSwitch {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+@media (max-width: 720px) {
+  .showSwitch label {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+
+  /* A phone's touch targets: the fields and the small close buttons grow to 44px. */
+  .card input:not([type="radio"]):not([type="checkbox"]),
+  .card select {
+    height: 44px;
+  }
+
+  .card .x {
+    width: 44px;
+    height: 44px;
+  }
+}
+
+@media (max-width: 640px) {
+  .facts,
+  .detailWrap {
+    padding-left: 0;
+  }
+
+  .detail {
+    padding: 12px;
+  }
+
+  .beforeAfter {
+    text-align: left;
+  }
+
+  .pickRoom {
+    grid-template-columns: 1fr;
+  }
+
+  label.pickItem,
+  .reading {
+    min-height: 44px;
+  }
+}

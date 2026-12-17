@@ -160,6 +160,35 @@ function fixedChannels(at: string): ChannelRow[] {
     { ...porch, value: 'porch-light.on' },
     { ...porch, value: 'porch-light.level', terms: level },
     studyGuess,
+    // The kitchen lights also appear in the routine editor. Power is a switch, brightness is a separate value.
+    ...[
+      ['kitchen-ceiling', 'Ceiling', true],
+      ['kitchen-island', 'Kitchen island', false],
+      ['kitchen-cupboards', 'Under the cupboards', true],
+    ].flatMap(([device, name, dimmable]) => {
+      const lamp = {
+        ...hallChosen,
+        device,
+        name,
+        room: 'kitchen',
+        protocol: 'knx',
+        identity: { ...own, output: `po_${ref()}` },
+        writer: writes,
+      };
+      return [
+        { ...lamp, value: `${device}.on` },
+        ...(dimmable
+          ? [
+              {
+                ...lamp,
+                value: `${device}.level`,
+                terms: level,
+                identity: { ...own, output: `po_${ref()}` },
+              },
+            ]
+          : []),
+      ];
+    }),
     // Same name on different bridges. Each has its own output, independent of its label.
     ...['east', 'west', 'north', 'south'].flatMap((wing) => {
       const device = `${wing}-lamp`;

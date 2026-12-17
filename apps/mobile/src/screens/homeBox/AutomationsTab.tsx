@@ -30,6 +30,7 @@ import { textMetrics } from '../../theme/type';
 import { Info, Layers, Plus, Search, X } from '../../ui/icons';
 import { Touchable } from '../../ui/Touchable';
 import { hitSlopFor } from '../../ui/touchTarget';
+import { HomeGroups } from './HomeGroups';
 import { HomeWorkshopTemplates, homeWorkshopHere } from './HomeWorkshop';
 import { HomeWorkshopHelpers } from './HomeWorkshopHelpers';
 import { HomeCard, HomeHeading, HomeQuietLine, HomeSmallButton } from './parts';
@@ -165,7 +166,17 @@ export function AutomationsTab({
           }}
         >
           <HomeWorkshopTemplates
-            helpers={<HomeWorkshopHelpers timeZone={o.timeZone} />}
+            helpers={
+              <>
+                <HomeWorkshopHelpers timeZone={o.timeZone} />
+                <HomeGroups
+                  timeZone={o.timeZone}
+                  onOpenRule={(rule) => navigation.push('HomeRule', { rule, back, homeBox })}
+                  onOpenDevice={(device) => navigation.push('HomeDevice', { device, back, homeBox })}
+                  onBringIn={() => navigation.push('HomeBringIn', { back, homeBox })}
+                />
+              </>
+            }
             key={workshop.key}
             at={workshop}
             onOpenRule={(rule) => navigation.push('HomeRule', { rule, back, homeBox })}

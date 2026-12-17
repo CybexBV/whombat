@@ -18,6 +18,24 @@ const summary = { action: 'summary' } as const;
 const { revision } = GROUPS_SUMMARY;
 const study = examples.approvePreview.input;
 describe('group reviews in a demo Home session', () => {
+  it('previews two editor switches but refuses a brightness channel for an on/off reading', async () => {
+    const { session } = createFakeHomeApp();
+    const preview = (second: string) =>
+      session.call('groups', {
+        action: 'preview',
+        revision,
+        change: {
+          kind: 'create',
+          name: 'Kitchen lights',
+          room: 'kitchen',
+          members: ['kitchen-ceiling.on', second],
+          reads: { op: 'any_on', helper: 'kitchen-pair' },
+        },
+      });
+    expect(await preview('kitchen-ceiling.level')).toMatchObject({ status: 'refused', why: 'no_reading' });
+    expect(await preview('kitchen-island.on')).toMatchObject({ status: 'preview', writes: { gained: 2 } });
+  });
+
   it('refuses older boxes, admins, members and offline calls', async () => {
     for (const input of [summary, study] as const) {
       await expect(

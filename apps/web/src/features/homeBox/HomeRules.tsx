@@ -95,6 +95,7 @@ import { useLocaleWords } from '../../i18n/words';
 import { useHomeApi, useHomeBoxHere } from '../homeBoxApp/context';
 import { HomeAsk } from '../homeBoxApp/HomeQuestion';
 import c from './HomeControls.module.css';
+import { HomeGroups } from './HomeGroups';
 import { SceneEditorDialog } from './HomeRuleEditor';
 import { homeRuleReuseShown, RuleReuse } from './HomeRuleReuse';
 import x from './HomeRules.module.css';
@@ -510,7 +511,14 @@ export function AutomationsTab({ w }: { w: Words }) {
           </div>
         </section>
       ))}
-      <HomeWorkshopArea helpers={<HomeWorkshopHelpers />} />
+      <HomeWorkshopArea
+        helpers={
+          <>
+            <HomeWorkshopHelpers />
+            <HomeGroups />
+          </>
+        }
+      />
       <ShadowLine text={homeRulesClosing(r.role, null, r.home, r.o)} icon={Info} />
     </>
   );

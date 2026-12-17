@@ -242,6 +242,15 @@ access to operator-configured event sources and fields. The box binds a review t
 checks the chosen controls again on save and creates the rule switched off. Previews never send messages
 or operate devices. Run details use recorded delivery results, leaving missing receipts unknown.
 
+Groups (Home API 2.26, `groups`) sit beside templates and helpers on the Automations tab (web
+`features/homeBox/HomeGroups.tsx`, phone `screens/homeBox/HomeGroups.tsx`). They are the owner's alone, reads too,
+on the home network or the box's own Link; the card isn't drawn for anyone else, and the cached answers are dropped
+when the person stops being the owner. Words, views and the four changes come from `@whombat/client`
+`homeBoxApp/groups.ts` (pure), the reads, pages and the preview → confirm flow from `groupsReact.ts`. A change is
+always previewed first, and the app offers Confirm only while the preview holds, the summary is less than two minutes
+old and the preview says what the change does (`groupPreviewHolds`). A confirmation with no answer is kept for that
+box and person, and Try again sends the same request id and token until the preview runs out.
+
 In Settings → Backups an owner on 2.10 can save a recovery kit, list the backups Home can reach and
 restore one. Both apps use `homeBoxApp/backupKit.ts`. After Home checks the existing recovery code the
 app encrypts it with a separate key derived from the owner's passkey and source identity. The owner keeps

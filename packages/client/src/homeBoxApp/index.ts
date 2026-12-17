@@ -91,6 +91,7 @@ export * from './everydayOffline';
 export * from './everydayRepair';
 export * from './everydaySetup';
 export * from './geofence';
+export * from './groups';
 export * from './handover';
 export * from './homeQuestion';
 export * from './homeSnapshot';
