@@ -5,14 +5,16 @@
  * them became a safety item since the list was read.
  */
 import { QueryClientProvider } from '@tanstack/react-query';
-import { act, renderHook, waitFor } from '@testing-library/react';
+import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import type { MoveAiDecided, Proposal } from '@whombat/home-api/v2';
 import { PROPOSALS } from '@whombat/home-api/v2/examples';
 import { createElement, type ReactNode } from 'react';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import type { HomeAppApi } from './api';
 import { useHomeMoveAiDecide, useHomeMoveAiProposals } from './homeMoveAiReact';
 import { makeHomeBoxQueryClient } from './react';
+
+afterEach(cleanup);
 
 const counts = { proposed: 0, accepted: 0, declined: 0, stale: 0, safe: 0 };
 
@@ -109,6 +111,10 @@ describe('Accept all safe ones', () => {
     await act(async () => {
       await hook.result.current.decide.mutateAsync({ accept: [id(2)], decline: [] });
     });
+    // The mutation promise resolves before React publishes this second decision to its observers.
+    await waitFor(() =>
+      expect(hook.result.current.decide.data).toMatchObject({ applied: [], safety: [id(2)] }),
+    );
     expect(decided).toHaveLength(1);
   });
 });
