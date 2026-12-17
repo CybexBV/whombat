@@ -2,7 +2,9 @@
 /**
  * Incident alerts on the web (Home API 2.30), against a stand-in Home box that answers with the contract's own
  * examples: an alert opened by its ref shows what it said, whether it is urgent and its answers until they close; one
- * press sends one answer and a lost one goes again only on Send again; a refusal says why; an alert past its close, one
+ * press sends one answer and a lost one goes again only on Send again; what became of it names the answer in the page's
+ * language after the answered alert offers none, and only in the session it was given in; a refusal says why; an alert
+ * past its close, one
  * for nobody here, an older Home box and a closed session each send nothing. Quiet hours turn on with a window in this
  * browser's time zone, are checked before they go and name a zone the Home box doesn't know. Presence inputs ask yes
  * or no, can't be allowed without sharing, and read again after a refusal. A tapped alert opens once in the session
@@ -127,7 +129,21 @@ function show(
       <ToastProvider>{node}</ToastProvider>
     </QueryClientProvider>
   );
-  return render(locale ? <WebI18nProvider initialLocale={locale}>{inner}</WebI18nProvider> : inner);
+  const wrap = (inner: ReactNode) =>
+    locale ? <WebI18nProvider initialLocale={locale}>{inner}</WebI18nProvider> : inner;
+  const view = render(wrap(inner));
+  return {
+    ...view,
+    /** Draws `next` in the same query client, as the page draws again after its session changed. */
+    redraw: (next: ReactNode) =>
+      view.rerender(
+        wrap(
+          <QueryClientProvider client={qc}>
+            <ToastProvider>{next}</ToastProvider>
+          </QueryClientProvider>,
+        ),
+      ),
+  };
 }
 
 async function found(selector: string): Promise<HTMLElement> {
@@ -161,6 +177,48 @@ describe('an alert opened on the web', () => {
     expect(box.of('notify.alert.reply').map((s) => s.input)).toEqual([{ ref: REF, action: 'close_valve' }]);
     await waitFor(() => expect(page().dataset.homeAlertStatus).toBe('answered'));
     expect(within(page()).queryByRole('button', { name: 'Close the valve' })).toBeNull();
+    // The answered alert offers no answers any more: what became of it still names the answer, never its id.
+    const done = await found('[data-household-notice="alert-reply-answered"]');
+    expect(done.textContent).toContain('Close the valve');
+    expect(page().textContent).not.toContain('close_valve');
+  });
+
+  it('names an answer only in the session it was given in', async () => {
+    let session = {};
+    let answered: string | null = null;
+    const box = homeBox({
+      'notify.alert.open': () => ({
+        status: 'alert',
+        alert: answered ? cellar({ actions: [], answered: true }) : cellar(),
+      }),
+      'notify.alert.reply': (input) => {
+        answered = String(input.action);
+        return { ...ANSWERED, action: answered };
+      },
+    });
+    box.app.reviewSession = () => {
+      const asked = session;
+      return () => session === asked;
+    };
+    const view = show(<HomeAlertScreen here={hereOf(box.app)} alertRef={REF} />);
+    fireEvent.click(await waitFor(() => screen.getByRole('button', { name: 'Close the valve' })));
+    await waitFor(() => expect(page().dataset.homeAlertStatus).toBe('answered'));
+    expect((await found('[data-household-notice="alert-reply-answered"]')).textContent).toContain(
+      'Close the valve',
+    );
+    // Another session opens on this page (a drop, or someone else signing in here) and the alert is open in it again.
+    session = {};
+    answered = null;
+    view.redraw(<HomeAlertScreen here={hereOf(box.app)} alertRef={REF} />);
+    await waitFor(() => expect(box.of('notify.alert.open')).toHaveLength(3));
+    await waitFor(() => screen.getByRole('button', { name: 'Close the valve' }));
+    expect(document.querySelector('[data-household-notice^="alert-reply"]')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: W.alert.acknowledge }));
+    await waitFor(() => expect(page().dataset.homeAlertStatus).toBe('answered'));
+    const line = (await found('[data-household-notice="alert-reply-answered"]')).textContent;
+    expect(line).toContain(W.alert.acknowledge);
+    expect(line).not.toContain('Close the valve');
+    expect(box.of('notify.alert.reply').map((s) => s.input.action)).toEqual(['close_valve', 'acknowledge']);
   });
 
   it('sends a lost answer again only on Send again, and the Home box takes it once', async () => {
@@ -238,13 +296,28 @@ describe('an alert opened on the web', () => {
     expect(offline.sent).toEqual([]);
   });
 
-  it('says acknowledge in Dutch', async () => {
-    const box = homeBox({ 'notify.alert.open': () => ({ status: 'alert', alert: cellar() }) });
-    show(<HomeAlertScreen here={hereOf(box.app)} alertRef={REF} />, { locale: 'nl-NL' });
-    const nl = homeAlertsWords('nl');
-    await waitFor(() => screen.getByRole('button', { name: nl.alert.acknowledge }));
-    expect(page().textContent).toContain(nl.alert.urgent);
-  });
+  it.each(['en', 'nl-NL'])(
+    'says acknowledge in the page’s language, also once answered (%s)',
+    async (locale) => {
+      const words = homeAlertsWords(locale);
+      const box = homeBox({
+        'notify.alert.open': (_i, n) =>
+          n === 1
+            ? { status: 'alert', alert: cellar() }
+            : { status: 'alert', alert: cellar({ actions: [], answered: true }) },
+        'notify.alert.reply': () => ({ ...ANSWERED, action: 'acknowledge' }),
+      });
+      show(<HomeAlertScreen here={hereOf(box.app)} alertRef={REF} />, { locale });
+      const acknowledge = await waitFor(() => screen.getByRole('button', { name: words.alert.acknowledge }));
+      expect(page().textContent).toContain(words.alert.urgent);
+      fireEvent.click(acknowledge);
+      await waitFor(() => expect(page().dataset.homeAlertStatus).toBe('answered'));
+      const done = (await found('[data-household-notice="alert-reply-answered"]')).textContent;
+      expect(done).toContain(words.alert.acknowledge);
+      // Neither the rule's own English word nor the answer's id.
+      expect(done).not.toMatch(/acknowledge/i);
+    },
+  );
 });
 
 describe('quiet hours on the web', () => {

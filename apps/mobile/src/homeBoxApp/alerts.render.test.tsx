@@ -1,7 +1,9 @@
 /**
  * Incident alerts on the phone (Home API 2.30), light and dark, English and Dutch, against a stand-in Home box with an
  * invented home's answers: an alert opened by its ref shows what it said and its answers; one press sends one answer
- * and a lost one goes again only on Send again, as the same answer; an older Home box is never asked and nothing is
+ * and a lost one goes again only on Send again, as the same answer; what became of it names the answer in the phone's
+ * language after the answered alert offers none, and only in the session it was given in; an older Home box is never
+ * asked and nothing is
  * sent while the Home box can't be reached. Presence inputs ask yes or no and can't be allowed without sharing. Quiet
  * hours turn on with a window in this phone's time zone. A tap is handed only to the Home box it came from, opens once
  * in the session it was tapped in, and a late answer opens nothing after that session ends or the pages close.
@@ -157,16 +159,23 @@ function ThemeProbe() {
 
 async function draw(theme: Theme, page: ReactNode, here: HomeBoxHere, qc = makeHomeBoxQueryClient()) {
   drawnIn.dark = null;
-  const screen = await renderOnPhone(
-    <ThemeProvider store={memoryStore({ [STORAGE_KEYS.theme]: theme })}>
+  const store = memoryStore({ [STORAGE_KEYS.theme]: theme });
+  const tree = (at: HomeBoxHere) => (
+    <ThemeProvider store={store}>
       <ThemeProbe />
-      <HomeBoxHereContext.Provider value={here}>
+      <HomeBoxHereContext.Provider value={at}>
         <QueryClientProvider client={qc}>{page}</QueryClientProvider>
       </HomeBoxHereContext.Provider>
-    </ThemeProvider>,
+    </ThemeProvider>
   );
+  const screen = await renderOnPhone(tree(here));
   await until(screen, () => drawnIn.dark === (theme === 'dark'));
-  return screen;
+  /** Draws the page again in another Home box state, as after its session changed. */
+  const redraw = async (at: HomeBoxHere) => {
+    await screen.rerender(tree(at));
+    await screen.settle();
+  };
+  return { ...screen, redraw };
 }
 
 async function until(screen: Drawn, check: () => boolean, ms = 4000) {
@@ -221,6 +230,11 @@ describe.each<Theme>(['light', 'dark'])('an alert on the phone, %s', (theme) => 
       await until(screen, () => hasId(screen, 'home-alert-answered'));
       expect(box.of('notify.alert.reply').map((s) => s.input)).toEqual([{ ref: REF, action: 'heater_on' }]);
       expect(button(screen, 'Turn the heater on')).toBeUndefined();
+      // The answered alert offers no answers any more: what became of it still names the answer, never its id.
+      expect(hasId(screen, 'home-alert-reply-answered')).toBe(true);
+      const answered = screen.texts().join(' | ');
+      expect(answered).toContain('Turn the heater on');
+      expect(answered).not.toContain('heater_on');
     } finally {
       await screen.unmount();
     }
@@ -283,13 +297,67 @@ describe('when an alert can’t be answered', () => {
     }
   });
 
-  it('says acknowledge in Dutch', async () => {
-    locale.current = 'nl';
-    const box = homeBox({ 'notify.alert.open': () => ({ status: 'alert', alert: greenhouse() }) });
+  it('names an answer only in the session it was given in', async () => {
+    let session = {};
+    let answered: string | null = null;
+    const box = homeBox({
+      'notify.alert.open': () => ({
+        status: 'alert',
+        alert: answered ? greenhouse({ actions: [], answered: true }) : greenhouse(),
+      }),
+      'notify.alert.reply': (input) => {
+        answered = String(input.action);
+        return { ...ANSWERED, action: answered };
+      },
+    });
+    box.app.reviewSession = () => {
+      const asked = session;
+      return () => session === asked;
+    };
+    const screen = await draw('light', <HomeAlertPage alertRef={REF} />, hereOf(box.app));
+    try {
+      await until(screen, () => !!button(screen, 'Turn the heater on'));
+      await press(screen, 'Turn the heater on');
+      await until(screen, () => hasId(screen, 'home-alert-answered'));
+      expect(screen.texts().join(' | ')).toContain('Turn the heater on');
+      // Another session opens on this page (a drop, or someone else signing in) and the alert is open in it again.
+      session = {};
+      answered = null;
+      await screen.redraw(hereOf(box.app));
+      await until(screen, () => box.of('notify.alert.open').length === 3 && hasId(screen, 'home-alert-open'));
+      expect(ids(screen).filter((id) => id.startsWith('home-alert-reply'))).toEqual([]);
+      await press(screen, W.alert.acknowledge);
+      await until(screen, () => hasId(screen, 'home-alert-answered'));
+      const text = screen.texts().join(' | ');
+      expect(text).toContain(W.alert.acknowledge);
+      expect(text).not.toContain('Turn the heater on');
+      expect(box.of('notify.alert.reply').map((s) => s.input.action)).toEqual(['heater_on', 'acknowledge']);
+    } finally {
+      await screen.unmount();
+    }
+  });
+
+  it.each(['en', 'nl'])('says acknowledge in the phone’s language, also once answered (%s)', async (lang) => {
+    locale.current = lang;
+    const words = lang === 'nl' ? NW : W;
+    const box = homeBox({
+      'notify.alert.open': (_i, n) =>
+        n === 1
+          ? { status: 'alert', alert: greenhouse() }
+          : { status: 'alert', alert: greenhouse({ actions: [], answered: true }) },
+      'notify.alert.reply': () => ({ ...ANSWERED, action: 'acknowledge' }),
+    });
     const screen = await draw('dark', <HomeAlertPage alertRef={REF} />, hereOf(box.app));
     try {
-      await until(screen, () => !!button(screen, NW.alert.acknowledge));
-      expect(screen.texts().join(' | ')).toContain(NW.alert.urgent);
+      await until(screen, () => !!button(screen, words.alert.acknowledge));
+      expect(screen.texts().join(' | ')).toContain(words.alert.urgent);
+      await press(screen, words.alert.acknowledge);
+      await until(screen, () => hasId(screen, 'home-alert-answered'));
+      const line = screen.texts().find((x) => x.includes(words.alert.acknowledge)) ?? '';
+      expect(hasId(screen, 'home-alert-reply-answered')).toBe(true);
+      expect(line).toContain(words.alert.acknowledge);
+      // Neither the rule's own English word nor the answer's id.
+      expect(screen.texts().join(' | ')).not.toMatch(/acknowledge/i);
     } finally {
       await screen.unmount();
     }

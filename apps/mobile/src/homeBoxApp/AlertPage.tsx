@@ -5,17 +5,20 @@
  *
  * The answers go away at their close by this phone's clock as well as the Home box's, and while the Home box can't be
  * reached nothing can be sent. An answer that got no reply waits for Send again, which sends the same answer for the
- * same alert; the Home box takes it once. The page belongs to one Home box and one alert (`HomeAlertScreen` keys it):
- * another box's page starts afresh and never answers this one.
+ * same alert; the Home box takes it once. What became of an answer names it as it showed, in the page's language, even
+ * after the answered alert offers no answers any more. The page belongs to one Home box and one alert
+ * (`HomeAlertScreen` keys it): another box's page starts afresh and never answers this one.
  */
 import {
   fillWords,
   type HomeAlertView,
   type HomeOpenedAlert,
+  homeAlertAnswerLabel,
   homeAlertReplyLine,
   homeAlertsWords,
   homeAlertView,
   homeIncidentAlertsSpoken,
+  type OpenedAlert,
 } from '@whombat/client/home-box-app';
 import { useHomeAlert, useHomeAlertReply } from '@whombat/client/home-box-app/react';
 import { useEffect, useMemo, useState } from 'react';
@@ -55,6 +58,9 @@ export function HomeAlertPage({ alertRef }: { alertRef: string }) {
   const read = useHomeAlert(here?.app ?? null, alertRef, !!here && connected && !older);
   const reply = useHomeAlertReply(here?.app ?? null, here?.box ?? '', alertRef);
   const [closesInMs, setClosesInMs] = useState<number | null>(null);
+  // The answers this alert offered when one was given here. Once answered the Home box offers none, yet what became of
+  // the answer still names it. Only that reply reads them: a reply in another session starts idle and is given afresh.
+  const [offered, setOffered] = useState<OpenedAlert['actions']>([]);
   const now = useClosingClock(closesInMs);
   const opened: HomeOpenedAlert | null =
     here && read.data?.status === 'alert' ? { box: here.box, ref: alertRef, alert: read.data.alert } : null;
@@ -65,17 +71,19 @@ export function HomeAlertPage({ alertRef }: { alertRef: string }) {
   if (!here) return null;
 
   const home = here.name;
-  const labelOf = (id: string) =>
-    view?.answers.find((x) => x.id === id)?.label ??
-    opened?.alert.actions.find((x) => x.id === id)?.label ??
-    id;
   const st = reply.state;
+  const given = st.status === 'idle' ? undefined : offered.find((x) => x.id === st.action);
   // A lost answer that can no longer be given (answered elsewhere, closed) says only where the alert stands.
   const lostShown = st.status === 'lost' && (view?.answers.length ?? 0) > 0;
   const replyLine =
-    st.status === 'idle' || st.status === 'sending' || (st.status === 'lost' && !lostShown)
+    !given || st.status === 'sending' || (st.status === 'lost' && !lostShown)
       ? null
-      : homeAlertReplyLine(st, labelOf(st.action), { locale: rawLocale });
+      : homeAlertReplyLine(st, homeAlertAnswerLabel(given, { locale: rawLocale }), { locale: rawLocale });
+  const answer = (id: string) => {
+    if (!opened) return;
+    setOffered(opened.alert.actions);
+    void reply.send(opened, id);
+  };
   const canAnswer = connected && !reply.sending;
 
   return (
@@ -133,7 +141,7 @@ export function HomeAlertPage({ alertRef }: { alertRef: string }) {
                   disabled={!canAnswer}
                   busy={st.status === 'sending' && st.action === x.id}
                   wrap
-                  onPress={() => void reply.send(opened, x.id)}
+                  onPress={() => answer(x.id)}
                 />
               ))}
             </View>
