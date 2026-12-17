@@ -1,6 +1,7 @@
 /**
- * Edit mode in the phone app: the dark bar “Editing Family” with Cancel and Done, the pages as chips, the chosen page's
- * sections as blocks with their kind, ↑ ↓ and remove, the title as a field, and their items as chips with × and + Add.
+ * Edit mode in the phone app, in Whombat Home's own look (HOM-287): the card “Editing Family” with Cancel and Done, the
+ * pages as chips (a tab with its Tab tag), the chosen page's sections as blocks with their kind, ↑ ↓ and remove, the
+ * title as a field, and their items as chips with × and + Add.
  * A grip opens Move earlier and Move later. Add a section opens “What kind?” as a page of its own, then the kind's
  * picker. Done saves the whole dashboard once with the revision it was opened at; when someone else saved meanwhile
  * the app says so and opens their version.
@@ -43,10 +44,8 @@ import {
   useHomeScenes,
 } from '@whombat/client/home-box-app/react';
 import ChartLine from 'lucide-react-native/icons/chart-line';
-import EvCharger from 'lucide-react-native/icons/ev-charger';
 import GripVertical from 'lucide-react-native/icons/grip-vertical';
 import List from 'lucide-react-native/icons/list';
-import StickyNote from 'lucide-react-native/icons/sticky-note';
 import Trash from 'lucide-react-native/icons/trash';
 import { useEffect, useMemo, useReducer, useState } from 'react';
 import { ScrollView, View } from 'react-native';
@@ -61,18 +60,20 @@ import { FormField } from '../../../ui/formField';
 import { Screen } from '../../../ui/headers';
 import {
   Blinds,
+  Car,
   Check,
   ChevronDown,
   ChevronLeft,
-  ChevronRight,
   ChevronUp,
+  DoorOpen,
+  FileText,
+  Gauge,
   House,
   Lightbulb,
-  Lock,
+  LightbulbOff,
   type LucideIcon,
   Pencil,
   Plus,
-  Power,
   Search,
   Sparkles,
   Sun,
@@ -84,30 +85,31 @@ import {
 import { Button } from '../../../ui/primitives';
 import { Touchable } from '../../../ui/Touchable';
 import { hitSlopFor } from '../../../ui/touchTarget';
-import { useHomeOptions } from '../parts';
-import { DASH_ICONS, DASH_SIDE, DashLabel, DashMenu, DashQuiet, DashSwitch } from './parts';
+import { HomeCard, HomeCardHead, HomeHeading, useHomeOptions } from '../parts';
+import { DASH_SIDE, DashMenu, DashQuiet, DashSwitch } from './parts';
 
 type Nav = NativeStackScreenProps<RootStackParamList, 'HomeBox'>['navigation'];
 
 const fill = (text: string, vars: Record<string, string | number>) =>
   text.replace(/\{(\w+)\}/g, (all, key: string) => (key in vars ? String(vars[key]) : all));
 
+/** Each kind's icon, as the sections draw their cards' heads. */
 const KIND_ICONS: Record<DashboardSectionKind, LucideIcon> = {
   greeting: Sun,
-  chips: List,
+  chips: Gauge,
   people: Users,
   rooms: House,
-  pages: ChevronRight,
+  pages: List,
   readings: ChartLine,
   lights: Lightbulb,
-  all_lights: Power,
+  all_lights: LightbulbOff,
   scenes: Sparkles,
   blinds: Blinds,
   climate: Thermometer,
-  switches: Lock,
+  switches: DoorOpen,
   energy: Zap,
-  charger: EvCharger,
-  note: StickyNote,
+  charger: Car,
+  note: FileText,
 };
 
 type Made = NonNullable<ReturnType<typeof dashSectionOf>>;
@@ -256,19 +258,13 @@ function Editor({
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={{ padding: DASH_SIDE, paddingBottom: 32 + insets.bottom, gap: 10 }}
       >
-        <View style={{ padding: 14, gap: 12, borderRadius: 16, backgroundColor: theme.colors.btn }}>
-          <View style={{ flexDirection: 'row', gap: 12, alignItems: 'flex-start' }}>
-            <Pencil size={18} color={theme.colors.btnfg} />
-            <View style={{ flex: 1 }}>
-              <Text size={15} weight={600} color={theme.colors.btnfg}>
-                {fill(e.editing, { name: draft.name })}
-              </Text>
-              <Text size={13} color={theme.colors.btnfg} style={{ opacity: 0.7 }}>
-                {draft.shared ? e.shared : e.personal}
-              </Text>
-            </View>
-          </View>
-          <View style={{ flexDirection: 'row', gap: 8 }}>
+        <HomeCard>
+          <HomeCardHead
+            icon={Pencil}
+            title={fill(e.editing, { name: draft.name })}
+            sub={draft.shared ? e.shared : e.personal}
+          />
+          <View style={{ flexDirection: 'row', gap: 8, paddingHorizontal: 16, paddingBottom: 16 }}>
             <EditBarButton label={e.cancel} onPress={() => navigation.goBack()} />
             <EditBarButton
               label={save.isPending ? e.saving : e.done}
@@ -277,16 +273,17 @@ function Editor({
               onPress={done}
             />
           </View>
-        </View>
+        </HomeCard>
         {problem ? (
           <Text size={14} lh={1.45} color={theme.colors.bad} accessibilityLiveRegion="polite">
             {problem}
           </Text>
         ) : null}
-        <DashLabel>{e.pages}</DashLabel>
+        <View style={{ marginTop: 8 }}>
+          <HomeHeading title={e.pages} />
+        </View>
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
           {draft.pages.map((p, i) => {
-            const Icon = DASH_ICONS[p.icon];
             const current = i === draft.page;
             return (
               <View
@@ -324,15 +321,10 @@ function Editor({
                     paddingHorizontal: 2,
                   }}
                 >
-                  <Icon size={15} color={theme.colors.ink2} />
                   <Text size={14.5} weight={current ? 600 : 500}>
                     {p.title}
                   </Text>
-                  {p.bar ? (
-                    <Text size={10} mono color={theme.colors.mut}>
-                      {`· ${e.inBar}`}
-                    </Text>
-                  ) : null}
+                  {p.bar ? <Tag text={e.inBar} /> : null}
                 </Touchable>
                 <SmallX
                   label={fill(e.removeItem, { name: p.title })}
@@ -363,7 +355,9 @@ function Editor({
                 onChange={() => edit({ type: 'pageBar', index: draft.page })}
               />
             </View>
-            <DashLabel>{fill(e.sections, { page: page.title })}</DashLabel>
+            <View style={{ marginTop: 8 }}>
+              <HomeHeading title={fill(e.sections, { page: page.title })} />
+            </View>
             {page.sections.length === 0 ? <DashQuiet text={w.page.empty} /> : null}
             {page.sections.map((sec, i) => (
               <EditSection
@@ -395,6 +389,26 @@ function Editor({
   );
 }
 
+/** A small tag in mono capitals on the second surface: a page's Tab, a section's kind. */
+function Tag({ text }: { text: string }) {
+  const theme = useTheme();
+  return (
+    <View
+      style={{
+        paddingHorizontal: 6,
+        height: 20,
+        borderRadius: 5,
+        justifyContent: 'center',
+        backgroundColor: theme.colors.sf2,
+      }}
+    >
+      <Text size={10} weight={500} mono uppercase tracking={0.08} color={theme.colors.mut} numberOfLines={1}>
+        {text}
+      </Text>
+    </View>
+  );
+}
+
 function EditBarButton({
   label,
   primary = false,
@@ -421,12 +435,12 @@ function EditBarButton({
         alignItems: 'center',
         justifyContent: 'center',
         borderWidth: 1,
-        borderColor: primary ? theme.colors.btnfg : `${theme.colors.btnfg}59`,
-        backgroundColor: primary ? theme.colors.btnfg : 'transparent',
+        borderColor: primary ? theme.colors.btn : theme.colors.line2,
+        backgroundColor: primary ? theme.colors.btn : theme.colors.sf,
         opacity: disabled ? 0.6 : 1,
       }}
     >
-      <Text size={15} weight={600} color={primary ? theme.colors.btn : theme.colors.btnfg}>
+      <Text size={15} weight={600} color={primary ? theme.colors.btnfg : theme.colors.ink}>
         {label}
       </Text>
     </Touchable>
@@ -599,19 +613,8 @@ function EditSection({
           last={index === count - 1}
           move={(by) => edit({ type: 'sectionMove', index, by })}
         />
-        <View
-          style={{
-            paddingHorizontal: 12,
-            height: 36,
-            borderRadius: 18,
-            borderWidth: 1,
-            borderColor: theme.colors.line,
-            justifyContent: 'center',
-          }}
-        >
-          <Text size={10.5} weight={500} mono uppercase tracking={0.12} color={theme.colors.mut}>
-            {kind}
-          </Text>
+        <View style={{ flex: 1, minWidth: 0, alignItems: 'flex-start' }}>
+          <Tag text={kind} />
         </View>
         {square(e.up, ChevronUp, index === 0, () => edit({ type: 'sectionMove', index, by: -1 }))}
         {square(e.down, ChevronDown, index === count - 1, () => edit({ type: 'sectionMove', index, by: 1 }))}

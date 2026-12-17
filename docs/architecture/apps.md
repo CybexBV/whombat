@@ -216,7 +216,7 @@ where Link offers them (`settings/NotificationEmail.tsx`). Whombat Home is an in
 directly over the person's sealed app session (`/homebox/<key>` on the web, `homeBoxApp/screens.tsx` and
 `screens/homeBox/` on the phone; `@whombat/client` `homeBox/` and `homeBoxApp/`, [home.md](../decisions/home.md)):
 Rooms, Devices, Energy, Automations, Compare, People and Settings (from Home API 2.13 Home, Rooms, Routines, Energy
-and Activity first, below), with its own controls, recovery code, backups, updates and Home Assistant migration (`HomeBringIn.tsx`, `HomeMigratePage.tsx`, phone `MigratePage.tsx`).
+and Activity first, below), with its own controls, recovery code, backups, updates and Home Assistant migration (`HomeMigratePage.tsx`, phone `MovePage.tsx`).
 An owner or admin with an open Whombat of their own can ask a private Chat about energy or a device.
 The app reads a snapshot directly from Home. It previews the destination and exact message, including any
 optional cost or readings, before sharing. Only the app has the two sessions. A proposal returns as
@@ -269,8 +269,7 @@ with Rooms and devices one tap away; without a start, or below 2.14, Home opens 
 `features/homeDashboards/HomeDashboard.tsx`, `HomeDashboardStart` in `HomeSection.tsx`; phone `HomeBoxStart` in
 `screens/homeBox/dashboards/DashboardScreen.tsx`, drawn by `HomeBoxScreen`). A page draws its sections in one column on
 a phone and in columns on a desk; the pages with `bar` are the phone's floating pill bar and the desk's pill row, and
-every other page has Back to the first; a dashboard pushed over another screen (a room tile's page) goes back to that screen. While the floating bar shows on the web, the household's tabs give it the bottom
-of the screen (`homeBoxApp/dashBar.ts`); the phone app's Home box screen sits over its tabs already. From Home API 2.15
+every other page has Back to the first; a dashboard pushed over another screen (a room tile's page) goes back to that screen. From Home API 2.15
 each page is read on its own (`dashboard {id, page}`): every page is its own cache entry, the page before stands in
 while the next is read (`dashResolves` says whether an answer resolves the page shown), the bar's pages are read ahead
 and a page is read ahead as a pointer or finger goes to it; the editor works on the whole structure and takes each
@@ -302,8 +301,7 @@ channel once, by its own name, and a blind that only moves too (`dashPickValues`
 every row it lists, Lights on and All off too (`dashPickFound`). Manage dashboards
 (`/homebox/<key>/dashboards`, phone `HomeBoxDashboards`) sets the person's start, makes one shared or personal, renames
 and deletes, and when the Home box is full says which limit it reached, 16 shared or 8 of the person's own from 2.16
-(`dashFullText`); Bring in from Home Assistant (owners and admins, `/dashboards/bring-in`) copies a Home Assistant dashboard
-and lists what it left out and why, with a link to the move for Home's AI and Make it my start; Edit (`/dashboards/<id>/edit`, phone
+(`dashFullText`; the old `/dashboards/bring-in` opens Manage dashboards); Edit (`/dashboards/<id>/edit`, phone
 `HomeBoxDashboardEdit`) reorders and removes pages, sections and items (a section's title field follows the section at
 its place, `useDashTitleField`), adds a section and picks what it shows (from 2.16 a chips section offers All off for
 the whole home, each floor and each room, and a lights section takes up to 96; `dashKindMax`, `DashDraft.allOff`), and
@@ -523,68 +521,55 @@ box's Settings keeping a row that opens it there. The apps open where the person
 `whereToStart` (`managed/last-box.ts`; web `managed/lastBox.ts`), All Whombats with two or more Whombats, else the box
 used last, a home included; the phone keeps the last box across restarts.
 
-The move from Home Assistant (Home API 2.4, [home.md](../decisions/home.md) HOM-122…HOM-138) is on the web a page of
-the Home box's own, `/homebox/<key>/migrate` (`features/homeBoxApp/HomeMigratePage.tsx`): the wizard's four steps
-(which Home Assistant, Bring in, rooms and guesses, Shadow or Take over), Shadow, and Take over's three steps, each
-with Hand back, and Hand back everything. Its words and views are `@whombat/client` `homeBoxApp/migrate.ts` (the words
-in `i18n/messages/homeMigrate.ts`), its reads and steps `homeBoxApp/migrateReact.ts`: `migration`, `homeAssistant` and
-`import.review` and their changes on the Home box, and `ha.candidates` and `ha.handOver` on each of the person's own
-Whombats the app holds a session with (the hub's `haWhombats` over the pool's sessions, from session minor 129; the
-Whombats link no Home box), whose new token, named after the home, goes straight to the Home box with
-`homeAssistant.set`. Without a Whombat that reaches one, or on the person's choice, step 1 takes a Home Assistant
-address and an administrator's token instead, the same `homeAssistant.set`. The Home box owns the import and the switch-over.
+The move from Home Assistant ([home.md](../decisions/home.md) HOM-122…HOM-138) is a page of the Home box's own on the
+web and the phone: `/homebox/<key>/migrate` (`features/homeBoxApp/HomeMigratePage.tsx`) and the phone's pushed page
+`HomeBoxMigrate` (`homebox/:box/migrate`, with the step, `status` and `manual` in the route;
+`apps/mobile/src/homeBoxApp/MovePage.tsx`). From Home API 2.23 it is three steps, Connect, Bring in and Take over
+([home-move-in.md](../contracts/home-move-in.md); design reference `docs/design-handoff/home-migrate/`, whose `-app`
+pictures are the phone's). Connect (web `HomeMigrateConnect.tsx`, phone `MoveConnect.tsx`) chooses the only Home
+Assistant that works among those the person's Whombats reach, with an address and an administrator's token as the
+fallback. Bring in (`HomeMigrateBringIn.tsx`, phone `MoveBringIn.tsx`) is one page of the rooms by floor, the devices,
+the routines Home makes (off until Take over) and what stays in Home Assistant, read with the folder whenever a Whombat
+reaches it and again quietly when the read went stale; after it a page of Home's guesses, each counting as right with
+Change beside it, and one line about the person's favourites. Bring in pauses control by itself until Take over. Take
+over (`HomeMigrateTakeOver.tsx`, phone `MoveTakeOver.tsx`) is one button that runs control, each room group and the
+energy manager in turn (`useHomeMoveTakeOver`, client-side, a row each: Waiting, Switching…, Done or Needs a look with
+Try again), then shows what Home runs with Hand back per room and Hand back everything, asked once. What still needs
+Home Assistant (`HomeMigrateStatus.tsx`, `?status`; phone `MoveStatus.tsx`) lists what it still runs and what only it
+reaches, offers Home's AI only where it is set up, and has Bring in again and the owner's Start over
+(`useHomeMoveStartOver` on `migration.clearImport`), which goes back to Connect. Below 2.23 the page says the Home box
+updates itself first, with its Whombat Home and the update it takes. Both apps draw the same words and views,
+`@whombat/client` `homeBoxApp/homeMove.ts`, `homeMoveTakeOver.ts` and `homeMoveCard.ts` (the words in
+`i18n/messages/homeMove.ts`), and take the same reads and steps, `homeBoxApp/homeMoveReact.ts` (Home Assistant's
+folder in `homeMoveFolder.ts`): `migration`, `homeAssistant`, `import.preview`, `import.commit`, `migration.set`,
+`migration.status` and `migration.clearImport` on the Home box, and `ha.candidates` and `ha.handOver` on each of the
+person's own Whombats the app holds a session with (on the web the hub's `haWhombats` over the pool's sessions; on the
+phone `useMoveWhombats` in `moveParts.tsx`, the open Whombat and, with All Whombats on, the pool's others; from session
+minor 129; the Whombats link no Home box), whose new token, named after the home, goes straight to the Home box with
+`homeAssistant.set`. Neither app's move calls `migration.compatibility` or `migration.control`. The Home box owns the
+import and Take over. The old addresses open the move: the web's `/bring-in`, and the phone's `HomeBringIn` route for a
+Home box (a Whombat's own Home has no Bring in any more).
 
-[Home API 2.22](../contracts/home-move-in.md) lets the person combine that connection with the matching folder
-over SSH. A failed match needs a new choice. The app can open a familiar dashboard after Bring in, before reviewing
-guesses, and offer help with the layout or a fresh start. Sharing a copy and changing a start are explicit choices.
-The move page explains independence from Home Assistant with `migration.status`. It reads local evidence. A dashboard
-reference for a temporary light is never sent to `control`. Only the owner can opt into compatibility and tap one of
-these lights through Home Assistant. A failed tap has no automatic fallback. Shadow on current boxes pauses control
-without a waiting period or a daily score: when the Home box needs no good days (`shadow.needs` 0) the shared views
-(`homeMigrateShadowView`, `homeMigrateCardView`, `homeMigrateSettingsRow`) offer Take over at once and show no week,
-dots or Home Assistant side. A rule without a check counts as ready; one the Home box holds back from Take over shows
-why, inferred from Home's AI suggestions not yet accepted (`homeMoveAiHolding` in `homeBox/ruleChecks.ts`), or else a
-deleted part, and the owner can take it over anyway. The made-up Home box behaves the same unless it speaks an older
-minor.
-
-Once the move starts, Settings offers **Restart onboarding from scratch**. The shared `useHomeMoveRestart`
-hook resets the saved step during setup. In Shadow, during takeover or after completion it replays the
-wizard locally and returns to the current control state. When Home controls part of the home, Bring in
-uses the existing connection. An explicit dashboard copy during restart keeps the original and a chosen start.
-
-From Home API 2.23 the owner also sees **Clear Home Assistant import**. Web and phone use
-`useHomeClearImport` for the preview and confirmation. A changed preview resets the checkbox. On success
-the client refreshes Home box data and opens onboarding again. The box owns the removal and its safety checks.
-
-
-From Home API 2.14 an owner or admin gets a fifth step after Bring in, Sort it out (HOM-253; web
-`HomeMigrateSort.tsx` on the page's `?sort`, phone `MigrateSort.tsx` on the route's `sort`), which the person can skip;
-the box's own step stays at rooms. It starts `move.ai.start` after the disclosure, follows the run through the
-`move_ai` live message, then reads every page of `move.ai.proposals` (following `next` to its end, past an empty page,
-at most 50 pages, saying so when the list went on) and shows them grouped by kind (an automation's rules nobody
-decided yet in one box with Accept both, an earlier run's decided ones on their own), each with its evidence, how
-sure Home is and what it does in Home's own words (`homeBoxApp/moveAiDoes.ts`, names from Home's own reads; a message
-with its title, words and whether it is urgent), and sends
-`move.ai.decide`, a safety suggestion on a call of its own; an accepted dashboard offers Open it and Make it my start.
-From 2.16 the answer names the dashboard each accepted suggestion saved and the suggestions that are safety items now
-and waited; the app keeps both in the Home box's cache while it runs (`useHomeMoveAiOutcomes`), opens the saved
-dashboard by its id, shows a waiting one as a safety item with a line saying it became one (the owner's alone, out of
-Accept all; kept by its id, since the list read again marks it a safety item without saying it became one) and says so
-in a toast (`homeMoveAiDecidedNote`). Its views are `homeBoxApp/moveAi.ts`, its reads `moveAiReact.ts`; a run that
-ends elsewhere in the app shows a notice that opens it (web `HomeMoveAiDone.tsx`, phone `moveAiDone.tsx`). The made-up
-Home box's run is `homeBoxApp/fakeMoveAi.ts`; web fixture mode's `whombat:fixture-home-safety-now` = `on` makes its
-hall motion rule a safety item now, which it lists as one once a decision said so, as a Home box does.
-Outside the page (`HomeMigrateParts.tsx`) are the card on Rooms (the overview's `migration`), Settings' Home Assistant
-and Migrate rows, Add a box's line, and the first open after pairing, which goes on to the move once (HOM-136); the
-live `changed` naming `migration` reads them again (`homeBoxApp/live.ts`). The made-up Home box's move is
-`homeBox/fakeMigration.ts`; fixture mode picks where it stands with `whombat:fixture-home-migration`. On the phone the
-same move is the Home box's pushed page `HomeBoxMigrate` (`homebox/:box/migrate`; `apps/mobile/src/homeBoxApp/`
-`MigratePage.tsx` for the four steps, `MigrateRun.tsx` for Shadow and Take over, `migrateParts.tsx` for the card on
-Rooms and Add a box's line, `migrateSettings.tsx` for Settings' two rows), from the same words, views and reads; the Whombats' calls go through
-the phone's own session to the open Whombat and, with All Whombats on, the pool's to the others, each the person's own
-and at minor 129 (`useMigrateWhombats`), and the first open after pairing is kept in memory. The demo world's Home box starts the move from its first step. Bring in on a shared Home box
-(web and phone) offers only Home Assistant, read through the Home box's own connection, and points to the move while
-it reads none.
+Home's AI (Home API 2.14, HOM-253) works on What still needs Home Assistant in both apps, only where it is set up. It
+starts `move.ai.start` after the disclosure, follows the run through the `move_ai` live message, then reads every page
+of `move.ai.proposals` (following `next` to its end, at most 50 pages) and sends `move.ai.decide`, a safety suggestion
+on a call of its own. The page shows, counts and accepts only the rules for what Home Assistant still runs and the
+answers to Home's guesses (`homeMoveAiShown`); a note on what stays isn't counted. Accept all safe ones sends the safe
+ones of those by id; one that became a safety item since waits for the owner, and the rest go again without it. Until
+the suggestions are read the page says nothing of them, and a failed read says so with Try again. Its reads are
+`homeBoxApp/homeMoveAiReact.ts`. A rule the Home box holds back from Take over shows why, inferred from Home's AI
+suggestions not yet accepted (`homeMoveAiHolding` in `homeBox/ruleChecks.ts`), or else a deleted part, and the owner can
+take it over anyway. A run that ends elsewhere in the app shows a notice that opens What still needs Home Assistant (web
+`HomeMoveAiDone.tsx`, phone `moveAiDone.tsx`). The made-up Home box's run is `homeBoxApp/fakeMoveAi.ts`; web fixture
+mode's `whombat:fixture-home-safety-now` = `on` makes its hall motion rule a safety item now, which it lists as one once
+a decision said so, as a Home box does.
+Outside the page (web `HomeMigrateParts.tsx`, phone `moveOutside.tsx`) are the card on Rooms (the overview's
+`migration`), Rooms' closing line while Home only reads (`useHomeMoveReadsNote`, which `homeSectionNote` puts first),
+Settings' one Migrate from Home Assistant row, Add a box's line, and the first open after pairing, which goes on to the
+move once (HOM-136); the live `changed` naming `migration` reads them again (`homeBoxApp/live.ts`). The made-up Home
+box's move is `homeBox/fakeMigration.ts`; fixture mode picks where it stands with `whombat:fixture-home-migration`, and
+the Home API minor the made-up box says with `whombat:fixture-home-api` (`2.22` shows the page of a box that updates
+first). The demo world's Home box starts the move from its first step.
 
 This Whombat → Backups is one page on the web and the phone, its words and views `@whombat/client/managed`'s
 (`backup-options.ts`, `backup-cards.ts`): the top card follows where the backups stand (backing up now, the last backup

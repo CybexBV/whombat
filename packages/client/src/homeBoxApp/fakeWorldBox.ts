@@ -387,7 +387,7 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
     read: async (call, input) =>
       ((await made.call({ api: HOME_API_1, lang: 'en', call, input })).body as { output?: unknown }).output,
   });
-  // Sort it out (Home API 2.14): the AI move's suggestions, from the contract's examples, for owners and admins.
+  // The AI move's suggestions (Home API 2.14), from the contract's examples, for owners and admins.
   const moveAi = createFakeMoveAi({
     now,
     emit: (message) => live((conn) => roleOf(conn.person) !== 'member', message),

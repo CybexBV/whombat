@@ -27,7 +27,7 @@ export const HOME_DISCOVERY_WORDS = treeCatalogs(
     haBannerTitle: 'Home Assistant spotted on your network',
     haBannerBody:
       'Bring in your existing rooms, devices and automations in one guided move, or add devices directly below.',
-    haBannerAction: 'Bring in from Home Assistant',
+    haBannerAction: 'Migrate from Home Assistant',
     unsupportedTitle: 'Also seen, not supported yet',
     unsupportedCount: { one: '1 device', other: '{count} devices' },
     groupCount: { one: '1 device', other: '{count} devices' },
@@ -137,7 +137,7 @@ export const HOME_DISCOVERY_WORDS = treeCatalogs(
     haBannerTitle: 'Home Assistant gevonden op je netwerk',
     haBannerBody:
       'Breng je bestaande kamers, apparaten en automatiseringen over in één stap, of voeg hieronder los apparaten toe.',
-    haBannerAction: 'Overzetten uit Home Assistant',
+    haBannerAction: 'Overzetten van Home Assistant',
     unsupportedTitle: 'Ook gezien, nog niet ondersteund',
     unsupportedCount: { one: '1 apparaat', other: '{count} apparaten' },
     groupCount: { one: '1 apparaat', other: '{count} apparaten' },

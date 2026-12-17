@@ -3,10 +3,10 @@
  * fifth across the card), each floor with its rooms as cards (the name, its temperature in mono, what stands out:
  * lights in the lit orange while on, blinds, humidity, someone here, power, a door or window, a value that differs in
  * amber), the devices in no room as one row that opens Devices, from Home API 2.14 Manage dashboards (the way into them
- * for someone without a start dashboard), for an owner Bring in from Home Assistant, and the
- * quiet line of what Home does with the devices (it only watches, or from 1.2 it switches them). A Home box that runs
- * automations (2.1) puts the whole home's scenes under the tiles, and its line goes once Home Assistant runs none of
- * what Home brought in.
+ * for someone without a start dashboard), and the quiet line of what Home does with the devices (it only watches, or
+ * from 1.2 it switches them; while Home only reads until Take over, the move's line). A Home box that runs automations
+ * (2.1) puts the whole home's scenes under the tiles, and its line goes once Home Assistant runs none of what Home
+ * brought in.
  */
 import {
   type HealthCounts,
@@ -18,7 +18,6 @@ import {
   homeHealthRoomLabel,
   homeNoRoomView,
   homeSectionNote,
-  homeSetupWords,
   type Overview,
   overviewTiles,
 } from '@whombat/client/home-box';
@@ -26,7 +25,7 @@ import type { ReactNode } from 'react';
 import { View } from 'react-native';
 import { Text } from '../../theme/Text';
 import { useTheme } from '../../theme/theme';
-import { Download, Eye, Info, Layers, LayoutGrid } from '../../ui/icons';
+import { Eye, Info, Layers, LayoutGrid } from '../../ui/icons';
 import { Touchable } from '../../ui/Touchable';
 import { HomeHealthCard, healthRooms, RoomHealthMark, useHomeHealthHere } from './HomeHealth';
 import {
@@ -42,11 +41,11 @@ import {
 export function RoomsTab({
   overview,
   open,
-  onBringIn,
   dashboards = null,
   manage = null,
   switching = false,
   rules = null,
+  reads = null,
   scenes = null,
   favourites = null,
   floorEnd,
@@ -55,8 +54,6 @@ export function RoomsTab({
   /** The `overview` read (its data, whether it failed, and reading it again). */
   overview: { data: Overview | undefined; isError: boolean; refetch: () => unknown };
   open: (to: HomeTarget) => void;
-  /** Bring in from Home Assistant, for an owner. */
-  onBringIn?: () => void;
   /** Manage dashboards (Home API 2.14), for everyone: its words and where it goes. */
   dashboards?: { title: string; open: () => void } | null;
   /** First-run discovery / direct room management controls (Home API 2.5). */
@@ -65,6 +62,8 @@ export function RoomsTab({
   switching?: boolean;
   /** The Home box runs automations (2.1): whether Home Assistant still runs any Home brought in. */
   rules?: { stillInHa: boolean } | null;
+  /** While Home only reads until Take over (Home API 2.23): the move's line, which closes Rooms instead. */
+  reads?: string | null;
   /** The whole home's scenes, under the tiles. */
   scenes?: ReactNode;
   /** The person's favourites, first (2.8). */
@@ -80,7 +79,7 @@ export function RoomsTab({
   if (!data) return <HomeReading failed={overview.isError} onRetry={() => void overview.refetch()} />;
   const floors = homeFloorsView(data, o);
   const noRoom = homeNoRoomView(data, o);
-  const note = homeSectionNote(switching, { ...o, rules });
+  const note = homeSectionNote(switching, { ...o, rules, reads });
   const lit = new Set(
     data.floors.filter((f) => f.rooms.some((r) => r.facts.some((x) => x.fact === 'lights'))).map((f) => f.id),
   );
@@ -118,17 +117,12 @@ export function RoomsTab({
           />
         </View>
       ) : null}
-      {dashboards || onBringIn ? (
+      {dashboards ? (
         <View style={{ gap: 10, marginTop: 10 }}>
-          {dashboards ? (
-            <HomeLinkRow icon={LayoutGrid} title={dashboards.title} onPress={dashboards.open} />
-          ) : null}
-          {onBringIn ? (
-            <HomeLinkRow icon={Download} title={homeSetupWords(o.locale).bringIn.menu} onPress={onBringIn} />
-          ) : null}
+          <HomeLinkRow icon={LayoutGrid} title={dashboards.title} onPress={dashboards.open} />
         </View>
       ) : null}
-      {note ? <HomeQuietLine icon={switching ? Info : Eye} text={note} /> : null}
+      {note ? <HomeQuietLine icon={switching && !reads ? Info : Eye} text={note} /> : null}
     </>
   );
 }

@@ -7,10 +7,6 @@ import {
   homeBackupsView,
   homeCompareDayOpens,
   homeCompareReportView,
-  homeGapText,
-  homeImportCheck,
-  homeImportDraft,
-  homeImportPreviewView,
   homeMappingBatches,
   homeMappingChanges,
   homeMappingRowView,
@@ -19,10 +15,7 @@ import {
   homeRecoveryInput,
   homeRecoveryReady,
   homeRecoveryView,
-  homeRepoInput,
   homeSetupSpoken,
-  homeShadowCheckView,
-  homeShadowWeekView,
   homeShellyDraft,
   homeSourcesCheck,
   homeSourcesDraft,
@@ -175,56 +168,6 @@ describe('backups and the recovery code', () => {
   });
 });
 
-describe('Bring in', () => {
-  it('reads this Home Assistant at first when this Whombat has one; else the owner picks', () => {
-    expect(homeImportCheck(homeImportDraft(true), EN).from).toEqual({ kind: 'home_assistant' });
-    expect(homeImportCheck(homeImportDraft(false), EN).from).toBeNull();
-  });
-
-  it('a repository as owner/name, pasted as an address too, with a branch or without', () => {
-    expect(homeRepoInput('https://github.com/mara/home-assistant.git')).toBe('mara/home-assistant');
-    const draft = { ...homeImportDraft(true), kind: 'github' as const, repo: 'github.com/mara/ha-config/' };
-    expect(homeImportCheck(draft, EN).from).toEqual({ kind: 'github', repo: 'mara/ha-config' });
-    expect(homeImportCheck({ ...draft, ref: 'v2' }, EN).from).toEqual({
-      kind: 'github',
-      repo: 'mara/ha-config',
-      ref: 'v2',
-    });
-    const bad = homeImportCheck({ ...draft, repo: 'not a repository', ref: 'a b' }, EN);
-    expect(bad.from).toBeNull();
-    expect(Object.keys(bad.problems).sort()).toEqual(['ref', 'repo']);
-  });
-
-  it('an upload only once the zip has gone up', () => {
-    const draft = { ...homeImportDraft(false), kind: 'upload' as const };
-    expect(homeImportCheck(draft, EN).from).toBeNull();
-    expect(homeImportCheck({ ...draft, upload: 'zip-000001' }, EN).from).toEqual({
-      kind: 'upload',
-      upload: 'zip-000001',
-    });
-  });
-
-  it('shows what it would bring in, by maker, what needs a look and what is left out', async () => {
-    const api = fakeHomeBoxApi(createFakeHomeBox({ world: 'paired', now: () => NOW }));
-    const preview = await api.call('import.preview', { from: { kind: 'home_assistant' } });
-    const view = homeImportPreviewView(preview, { kind: 'home_assistant' }, EN);
-    expect(view.title).toMatch(/4 .*15 .*145 /);
-    expect(view.sub).toContain('14:32');
-    expect(view.columns.map((c) => c.key)).toEqual(['knx', 'shelly', 'modbus']);
-    expect(view.columns[0]?.count).toBe('124');
-    expect(view.columns[0]?.note).toContain('10.100.20.2');
-    expect(view.columns[2]?.lines).toHaveLength(3);
-    expect(view.needsLook).toHaveLength(2);
-    expect(view.needsLook[1]?.line).toContain('1/5/2');
-    // Automations and scenes are one row.
-    expect(view.leftOut).toHaveLength(3);
-    expect(view.submit).toContain('145');
-    const github = homeImportPreviewView(preview, { kind: 'github', repo: 'mara/ha' }, EN);
-    expect(github.sub).toContain('mara/ha');
-    expect(homeImportPreviewView({ ...preview, adds: 0 }, { kind: 'home_assistant' }, EN).submit).toBeNull();
-  });
-});
-
 describe('Compare: an earlier day and its mapping', () => {
   it('opens today and the days gone, never one to come', () => {
     expect(homeCompareDayOpens({ state: 'clean' })).toBe(true);
@@ -304,50 +247,6 @@ describe('Compare: an earlier day and its mapping', () => {
     expect(homeMappingBatches(Array.from({ length: 450 }, (_, i) => i)).map((b) => b.length)).toEqual([
       200, 200, 50,
     ]);
-  });
-});
-
-describe('the shadow week', () => {
-  const week = CALL_EXAMPLES['shadow.week'].output as unknown as Parameters<typeof homeShadowWeekView>[0];
-
-  it('while it runs: clean days in a row, and each day’s share read and longest gap', () => {
-    const view = homeShadowWeekView(week, EN);
-    expect(view).toMatchObject({ verdict: 'running', tone: 'warn' });
-    expect(view.line).toMatch(/3 .*7/);
-    expect(view.needs).toContain('10');
-    expect(view.needs).toContain('95 %');
-    expect(view.days.map((d) => d.state)).toEqual(['short', 'clean', 'today']);
-    expect(view.days[1]?.facts).toContain('99.8 %');
-    expect(view.days[1]?.facts).toContain('1 min');
-    expect(view.days[2]?.toExplain).toContain('2');
-    expect(homeShadowWeekView(week, NL).days[1]?.facts).toContain('99,8 %');
-  });
-
-  it('once passed, the seven days it passed on', () => {
-    const passed = homeShadowWeekView(
-      { ...week, verdict: 'passed', passed: { from: '2026-12-10', to: '2026-12-16' }, cleanInARow: 7 },
-      EN,
-    );
-    expect(passed.tone).toBe('ok');
-    expect(passed.line).toMatch(/10 December.*16 December/);
-  });
-
-  it('gaps in seconds, then minutes', () => {
-    expect(homeGapText(0, EN)).not.toMatch(/\d/);
-    expect(homeGapText(35, EN)).toBe('35 s');
-    expect(homeGapText(600, EN)).toBe('10 min');
-  });
-
-  it('the check before it says what is missing: makers by name, values by count', () => {
-    const check = CALL_EXAMPLES['shadow.check'].output as unknown as Parameters<
-      typeof homeShadowCheckView
-    >[0];
-    const view = homeShadowCheckView(check, EN);
-    expect(view.ready).toBe(false);
-    expect(view.rows.find((r) => r.check === 'makers')?.missing).toContain('Menerga');
-    const mapping = { ...check, checks: [{ check: 'mapping' as const, ok: false, missing: ['a.b', 'c.d'] }] };
-    expect(homeShadowCheckView(mapping, EN).rows[0]?.missing).toContain('2');
-    expect(view.makers.find((m) => m.maker === 'menerga')?.ok).toBe(false);
   });
 });
 

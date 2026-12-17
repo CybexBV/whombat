@@ -10,34 +10,39 @@ const out = resolve(process.argv[2] ?? join(here, 'pictures'));
 const only = process.argv.slice(3);
 mkdirSync(out, { recursive: true });
 
+const SCREENS = [
+  'connect',
+  'connect-manual',
+  'bringin',
+  'bringin-done',
+  'takeover',
+  'takeover-admin',
+  'takeover-running',
+  'takeover-done',
+  'handback',
+  'status',
+  'status-ai',
+  'startover',
+  'home',
+  'home-member',
+  'settings',
+  'old-box',
+  'states',
+];
 const SHOTS = [];
 const add = (name, screen, theme, width, extra = '') => SHOTS.push({ name, screen, theme, width, extra });
 for (const theme of ['light', 'dark']) {
-  add(`pick-desktop-${theme}`, 'pick', theme, 'desktop');
-  add(`bringin-desktop-${theme}`, 'bringin', theme, 'desktop');
-  add(`rooms-desktop-${theme}`, 'rooms', theme, 'desktop');
-  add(`choose-desktop-${theme}`, 'choose', theme, 'desktop');
-  add(`shadow-desktop-${theme}`, 'shadow', theme, 'desktop');
-  add(`shadow-ready-desktop-${theme}`, 'shadow', theme, 'desktop', '&day=ready');
-  add(`takeover-desktop-${theme}`, 'takeover', theme, 'desktop');
-  add(`takeover-done-desktop-${theme}`, 'takeover', theme, 'desktop', '&stage=done');
-  add(`handback-desktop-${theme}`, 'handback', theme, 'desktop');
-  add(`home-desktop-${theme}`, 'home', theme, 'desktop');
-  add(`home-member-desktop-${theme}`, 'home', theme, 'desktop', '&who=member');
-  add(`settings-desktop-${theme}`, 'settings', theme, 'desktop');
-  add(`states-desktop-${theme}`, 'states', theme, 'desktop');
-  for (const screen of ['pick', 'bringin', 'rooms', 'choose', 'shadow', 'takeover', 'handback', 'home', 'settings'])
+  // Every screen on the desktop.
+  for (const screen of SCREENS) add(`${screen}-desktop-${theme}`, screen, theme, 'desktop');
+  // The iPhone app: the steps and the pages a person comes back to.
+  for (const screen of ['connect', 'bringin', 'bringin-done', 'takeover', 'takeover-done', 'status'])
     add(`${screen}-app-${theme}`, screen, theme, 'native');
 }
-// The same in Dutch, light: every screen on the desktop, the steps that matter most in the app.
-for (const screen of ['pick', 'bringin', 'rooms', 'choose', 'shadow', 'takeover', 'handback', 'home', 'settings', 'states'])
+// The web app at phone width (the Places bar instead of the phone's own bar; Back and Later under the step's button).
+for (const screen of ['connect', 'bringin', 'takeover']) add(`${screen}-phone-light`, screen, 'light', 'phone');
+// Dutch, light, on the desktop.
+for (const screen of ['connect', 'bringin', 'takeover', 'status'])
   add(`${screen}-desktop-nl`, screen, 'light', 'desktop', '&lang=nl');
-add('shadow-ready-desktop-nl', 'shadow', 'light', 'desktop', '&lang=nl&day=ready');
-for (const screen of ['pick', 'choose', 'shadow', 'takeover'])
-  add(`${screen}-app-nl`, screen, 'light', 'native', '&lang=nl');
-// The web app at phone width (the Places bar instead of the phone's own bar).
-for (const screen of ['pick', 'bringin', 'rooms', 'choose', 'takeover']) add(`${screen}-phone-light`, screen, 'light', 'phone');
-add('shadow-phone-dark', 'shadow', 'dark', 'phone');
 
 const browser = await chromium.launch();
 for (const shot of SHOTS) {

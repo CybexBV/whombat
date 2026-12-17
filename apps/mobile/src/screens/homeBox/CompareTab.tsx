@@ -3,8 +3,8 @@
  * check it is with its seven days (a tick for a clean day, what is left to explain today, the days to come dashed), how
  * many values match now, today's differences with Home's and Home Assistant's readings (an owner says “Home is right”;
  * Open goes to the device), what counts as the same, and the quiet line that Home only reads Home Assistant. A day gone
- * by opens its own report in place of today's (Back to today returns). From Home API 1.1: the shadow week, and for an
- * owner the check before it starts and Set up Compare; a Home box without them shows neither.
+ * by opens its own report in place of today's (Back to today returns). From Home API 1.1, for an owner: Set up
+ * Compare. A Home box from Home API 2.23 has no Compare: Home only reads until Take over.
  */
 import {
   type HomeBoxApi,
@@ -29,7 +29,6 @@ import { useTheme } from '../../theme/theme';
 import { Check, Eye, SlidersHorizontal, X } from '../../ui/icons';
 import { Touchable } from '../../ui/Touchable';
 import { HomeCard, HomeDot, HomeLinkRow, HomeQuietLine, HomeReading, HomeSmallButton } from './parts';
-import { ShadowCheckCard, ShadowWeekCard } from './ShadowWeek';
 
 export function CompareTab({
   api,
@@ -135,8 +134,6 @@ export function CompareTab({
           ) : null}
         </>
       )}
-      <ShadowWeekCard api={api} o={o} />
-      {owner ? <ShadowCheckCard api={api} o={o} /> : null}
       {owner ? <HomeLinkRow icon={SlidersHorizontal} title={setup.setUp} onPress={onSetUp} /> : null}
       <HomeCard>
         <View style={{ padding: 16, gap: 10 }}>

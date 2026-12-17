@@ -1,6 +1,6 @@
 /**
  * The made-up Home box's AI move (Home API 2.14, `move-ai.ts`): a run that reads for a moment and then suggests what
- * the contract's examples suggest in the design's made-up home, so the apps' Sort it out can be tried and tested
+ * the contract's examples suggest in the design's made-up home, so the apps' AI suggestions can be tried and tested
  * without an AI. An accepted dashboard is saved as the Home box would (when the made-up home keeps dashboards); anything
  * else accepted is only marked so.
  */

@@ -20,13 +20,15 @@ import {
   type PairedBox,
 } from '@whombat/client/home-box';
 import { type useHomeOverview, useHomeRoom } from '@whombat/client/home-box/react';
-import { useRoomPilotChoice } from '@whombat/client/home-box-app/react';
+import type { HomeOverview } from '@whombat/client/home-box-app';
+import { useHomeMoveReadsNote, useRoomPilotChoice } from '@whombat/client/home-box-app/react';
 import {
   Activity,
   Blinds,
   ChevronRight,
   DoorOpen,
   Droplet,
+  Eye,
   Gauge,
   Info,
   Layers,
@@ -38,7 +40,7 @@ import {
 import { type ReactNode, useMemo } from 'react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
-import { useHomeApi } from '../homeBoxApp/context';
+import { useHomeApi, useHomeBoxHere } from '../homeBoxApp/context';
 import c from './HomeControls.module.css';
 import { HealthMark, HomeHealthCard, healthRooms, RoomHealthMark, useHomeHealthHere } from './HomeHealth';
 import { RoomsManageBar } from './HomeManage';
@@ -95,7 +97,16 @@ export function RoomsTab({
   const floors = homeFloorsView(overview, o);
   const noRoom = homeNoRoomView(overview, o);
   const { ctx } = useHomeControls();
-  const note = homeSectionNote(ctx.switching, { ...o, rules: useHomeSectionNoteRules() });
+  // While Home only reads until Take over (Home API 2.23), the move's line closes Rooms instead.
+  const here = useHomeBoxHere();
+  const reads = useHomeMoveReadsNote(
+    here?.app ?? null,
+    here?.version,
+    here?.role,
+    (overview as HomeOverview).migration?.state,
+    o,
+  );
+  const note = homeSectionNote(ctx.switching, { ...o, rules: useHomeSectionNoteRules(), reads });
   const quick = useHomeQuickHere();
   const roomNames = useMemo(
     () => new Map(overview.floors.flatMap((f) => f.rooms.map((r) => [r.id, r.name] as const))),
@@ -183,7 +194,7 @@ export function RoomsTab({
           </HomeLink>
         </>
       ) : null}
-      {note ? <ShadowLine text={note} icon={ctx.switching ? Info : undefined} /> : null}
+      {note ? <ShadowLine text={note} icon={reads ? Eye : ctx.switching ? Info : undefined} /> : null}
     </>
   );
 }

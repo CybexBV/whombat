@@ -1,11 +1,12 @@
 /**
- * A dashboard on the web (Home API 2.14; docs/design-handoff/home-dashboards/, decisions 1–3): Home opens on the
- * person's start dashboard when they have one, with “Rooms and devices” one tap away; any dashboard they may see opens
- * at `dashboards/<id>`. The top line has the dashboard's name with its menu, at desktop width the bar's pages as a pill
- * row, Rooms and devices and the pencil; on a phone the same pages float as a bar at the bottom, in place of the
- * household's tabs. Every page but the first has Back to the first, named after it. From Home API 2.15 each page is
- * read on its own (HOM-267): the bar's pages are read ahead, and a page about to open as the pointer or a finger
- * reaches its link; until a page's answer comes, the frame stays and only its sections wait.
+ * A dashboard on the web, in Whombat Home's own look (Home API 2.14; docs/design-handoff/home-dashboards/, HOM-287):
+ * Home opens on the person's start dashboard when they have one, with “Rooms and devices” one tap away; any dashboard
+ * they may see opens at `dashboards/<id>`. On a tab page the dashboard's name is the title, with its menu (the other
+ * dashboards and Manage), Rooms and devices and the pencil at its end; the date line under it; then its tabs, Home's
+ * underlined tabs at desktop width and its segmented row on a phone. Every other page is pushed: Back to the first
+ * page, named after it, its title and its line. From Home API 2.15 each page is read on its own (HOM-267): the tabs'
+ * pages are read ahead, and a page about to open as the pointer or a finger reaches its link; until a page's answer
+ * comes, the frame stays and only its sections wait.
  */
 import { Link, useNavigate, useSearch } from '@tanstack/react-router';
 import type { HomeViewOptions } from '@whombat/client/home-box';
@@ -13,38 +14,32 @@ import { useHomeOverview } from '@whombat/client/home-box/react';
 import type { DashboardView } from '@whombat/client/home-box-app';
 import {
   dashBar,
+  dashGreeting,
   dashHead,
-  dashLightsOffNote,
   dashMayChange,
   dashPage,
   dashResolves,
-  dashSceneNote,
   dashSections,
   dashValueNames,
   homeDashboardPagesSpoken,
   homeDashboardsSpoken,
   homeDashboardWords,
-  homeMoveInPressNote,
-  homeMoveInSpoken,
 } from '@whombat/client/home-box-app';
 import {
   useHomeDashboard,
   useHomeDashboardAct,
   useHomeDashboardPrefetch,
   useHomeDashboards,
-  useHomeMoveInTaps,
 } from '@whombat/client/home-box-app/react';
-import { ChevronDown, ChevronLeft, Layers, LayoutDashboard, Lightbulb, Pencil } from 'lucide-react';
+import { ChevronDown, ChevronLeft, Layers, Pencil } from 'lucide-react';
 import { type ReactNode, type RefObject, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRowMenu } from '../../app/shell/ContextMenu';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { useToast } from '../../components/Toast';
 import { type HomeBoxHere, useHomeApi, useHomeBoxHere } from '../homeBoxApp/context';
-import { useDashBarShown } from '../homeBoxApp/dashBar';
-import { MoveAsk } from '../homeBoxApp/MoveQuestion';
-import { type DashCtx, DashSections, dashLightValues } from './dashboardSections';
-import { Aic, accentClass, DASH_ICONS, readsAhead } from './dashParts';
+import { type DashCtx, DashDateLine, DashSections } from './dashboardSections';
+import { readsAhead } from './dashParts';
 import s from './HomeDashboards.module.css';
 
 /** The open Home box when it speaks 2.14, else null: below it nothing here shows. */
@@ -179,24 +174,26 @@ function Dashboard({
   const overview = useHomeOverview(api, here.state.phase !== 'connecting');
   const toast = useToast();
   const names = useMemo(() => dashValueNames(view), [view]);
-  const lightsOn = overview.data?.tiles.lights.on;
-  const lightsOf = overview.data?.tiles.lights.of;
+  const lights = overview.data?.tiles.lights;
+  const lightsOn = lights?.on;
+  const lightsOf = lights?.of;
+  const lightsRooms = lights?.rooms;
   const homeLights = useMemo(
-    () => (lightsOn !== undefined && lightsOf !== undefined ? { on: lightsOn, of: lightsOf } : null),
-    [lightsOn, lightsOf],
+    () =>
+      lightsOn !== undefined && lightsOf !== undefined
+        ? { on: lightsOn, of: lightsOf, ...(lightsRooms !== undefined ? { rooms: lightsRooms } : {}) }
+        : null,
+    [lightsOn, lightsOf, lightsRooms],
   );
   const page = dashPage(view, pageKey);
   // The page's own answer, or another page's standing in while it comes: then only the frame is drawn.
   const ready = dashResolves(view, pageKey);
+  const rooms = overview.data ?? null;
   const sections = useMemo(
-    () => (page && ready ? dashSections({ view, page, homeLights, o }) : []),
-    [view, page, ready, homeLights, o],
+    () => (page && ready ? dashSections({ view, page, homeLights, overview: rooms, o }) : []),
+    [view, page, ready, homeLights, rooms, o],
   );
-  // While the home moves from Home Assistant (2.22), the owner's taps on this page's lights find their way: Home's own
-  // control, through Home Assistant by the light's row, or nowhere. Everyone else, and older Home boxes, tap as before.
-  const lightValues = useMemo(() => dashLightValues(sections), [sections]);
-  const moveIn = useHomeMoveInTaps(here.app, lightValues, here.role, homeMoveInSpoken(homeApiOf(here)));
-  const { press, act } = useHomeDashboardAct(here.app, names, moveIn);
+  const { press, act } = useHomeDashboardAct(here.app, names);
   const first = view.dashboard.pages[0];
   const at = asStart ? here.base : `${here.base}/dashboards/${view.dashboard.id}`;
   const link = (key: string) => ({ to: at, search: key === first?.key ? {} : { page: key } });
@@ -206,33 +203,20 @@ function Dashboard({
     (key: string) => readAhead(key === firstKey ? null : key),
     [readAhead, firstKey],
   );
-  const ctx: DashCtx = { view, o, w, app: here.app, api, act, press, link, homeLights, prefetch, moveIn };
+  const ctx: DashCtx = { view, o, w, app: here.app, api, act, press, link, homeLights, prefetch };
 
-  // A tap that didn't go says so once.
+  // A tap that didn't go says so once. What All off and a scene left undone is said beside their buttons.
   const told = useRef<typeof press>(null);
   useEffect(() => {
     if (!press || press === told.current) return;
     told.current = press;
     if (press.state === 'paused') toast.show(w.page.paused);
     else if (press.state === 'failed') toast.show(w.page.failedAct);
-    else if (press.state === 'unconfirmed' || press.state === 'refused' || press.state === 'read_only') {
-      // Through Home Assistant without its word back, refused and why, or only shown here: said, never sent again.
-      const note = homeMoveInPressNote(press, o);
-      if (note) toast.show(note);
-    } else if (press.state === 'done' && press.lightsOff) {
-      // All off went, but a light or two didn't switch off: name them.
-      const note = dashLightsOffNote(press.lightsOff, o);
-      if (note) toast.show(note);
-    } else if (press.state === 'done' && press.scene) {
-      // The scene went partly: what wasn't set and what didn't report back, by name.
-      const note = dashSceneNote(press.scene, o);
-      if (note) toast.show(note);
-    }
-  }, [press, toast, w, o]);
+  }, [press, toast, w]);
 
   const current = page?.key ?? '';
   const bar = dashBar(view, current, homeLights);
-  // The bar's other pages, read ahead once this one is here, so a tap on the bar opens at once.
+  // The tabs' other pages, read ahead once this one is here, so a tap on a tab opens at once.
   const barKeys = bar.map((b) => b.key).join(' ');
   useEffect(() => {
     if (!ready || here.state.phase !== 'open') return;
@@ -240,105 +224,133 @@ function Dashboard({
   }, [ready, here.state.phase, barKeys, current, prefetch]);
   const root = useRef<HTMLDivElement>(null);
   const narrow = useNarrow(root, 600);
-  useDashBarShown(bar.length > 1 && narrow);
-  const head =
-    page && !dashHead(view, page, homeLights, o).first ? dashHead(view, page, homeLights, o) : null;
-  const hasGreeting = page?.sections.some((x) => x.kind === 'greeting') ?? false;
+  const head = page ? dashHead(view, page, homeLights, o) : null;
+  const greeting = dashGreeting(sections);
+  const may = dashMayChange({ shared: view.dashboard.shared, mine: view.mine }, here.role);
+  const edit =
+    may && (!head || head.tab) ? (
+      <Link
+        to={`${here.base}/dashboards/${view.dashboard.id}/edit` as never}
+        search={(current && current !== first?.key ? { page: current } : {}) as never}
+        className={cx(s.btn, s.btnSm, s.btnIcon)}
+        aria-label={w.top.edit}
+        data-dash-edit=""
+      >
+        <Icon icon={Pencil} size={16} />
+      </Link>
+    ) : null;
   return (
     <div ref={root} className={s.root} data-dash={view.dashboard.id} data-dash-page={current}>
-      <div className={cx(s.dash, page && accentClass(dashHead(view, page, homeLights, o).accent))}>
-        <TopLine here={here} view={view} current={current} bar={bar} link={link} prefetch={prefetch} o={o} />
-        {head ? (
+      <div className={s.dash}>
+        {!head || head.tab ? (
+          <>
+            <div className={s.top}>
+              <h1 className={s.title}>
+                <DashboardMenu here={here} view={view} o={o} narrow={narrow} />
+              </h1>
+              <div className={s.acts}>
+                <RoomsAndDevices here={here} label={w.top.roomsDevices} />
+                {edit}
+              </div>
+            </div>
+            {greeting ? <DashDateLine section={greeting} ctx={ctx} /> : null}
+            {bar.length > 1 ? (
+              <nav className={s.tabs} aria-label={w.top.pagesLabel}>
+                {bar.map((b) => (
+                  <Link
+                    key={b.key}
+                    to={link(b.key).to as never}
+                    search={link(b.key).search as never}
+                    className={s.tab}
+                    activeOptions={PAGE_ONLY}
+                    aria-current={b.current ? 'page' : undefined}
+                    data-dash-tab={b.key}
+                    {...readsAhead(prefetch, b.key)}
+                  >
+                    {b.title}
+                    {b.count !== null ? (
+                      <>
+                        <span className={s.n} aria-hidden="true">
+                          {b.count}
+                        </span>
+                        <span className={s.sr}>{w.rooms.lightsOn(b.count, { count: b.count })}</span>
+                      </>
+                    ) : null}
+                  </Link>
+                ))}
+              </nav>
+            ) : null}
+          </>
+        ) : (
           <>
             <Link to={at as never} className={s.back} activeOptions={PAGE_ONLY}>
               <Icon icon={ChevronLeft} size={16} />
               {head.back}
             </Link>
-            <div className={s.head}>
-              <div>
-                <h1>{head.title}</h1>
-                {head.line ? <p>{head.line}</p> : null}
-              </div>
-              <Aic icon={DASH_ICONS[head.icon]} accent={head.accent} size="lg" dot={head.lit} />
+            <div className={s.top}>
+              <h1 className={cx(s.title, s.titleSmall)}>{head.title}</h1>
             </div>
+            {head.line.length > 0 ? (
+              <p className={s.sub}>
+                {head.line.map((part) => (
+                  <span key={part}>{part}</span>
+                ))}
+              </p>
+            ) : null}
+            {greeting ? <DashDateLine section={greeting} ctx={ctx} /> : null}
           </>
-        ) : !hasGreeting ? (
-          <h1 className={s.sr}>{page?.title ?? view.dashboard.name}</h1>
-        ) : null}
-        {!page ? (
-          <div className={s.state}>
-            <p>{w.page.noPage}</p>
-            <Link to={at as never} className={s.btn}>
-              {first?.title ?? w.top.back}
-            </Link>
-          </div>
-        ) : !ready ? (
-          <p className={s.quiet} aria-busy="true">
-            {w.page.loading}
-          </p>
-        ) : sections.length === 0 ? (
-          <p className={s.quiet}>{w.page.empty}</p>
-        ) : (
-          <DashSections sections={sections} ctx={ctx} />
         )}
-        {bar.length > 1 ? (
-          <nav className={s.fbar} aria-label={w.top.pagesLabel}>
-            {bar.map((b) => (
-              <Link
-                key={b.key}
-                to={link(b.key).to as never}
-                search={link(b.key).search as never}
-                className={accentClass(b.accent)}
-                activeOptions={PAGE_ONLY}
-                aria-current={b.current ? 'page' : undefined}
-                {...readsAhead(prefetch, b.key)}
-              >
-                <Icon icon={DASH_ICONS[b.icon]} size={20} />
-                <span>{b.title}</span>
-                {b.count !== null ? <span className={s.n}>{b.count}</span> : null}
+        <div className={s.body}>
+          {!page ? (
+            <div className={s.state}>
+              <p>{w.page.noPage}</p>
+              <Link to={at as never} className={s.btn}>
+                {first?.title ?? w.top.back}
               </Link>
-            ))}
-          </nav>
-        ) : null}
+            </div>
+          ) : !ready ? (
+            <p className={s.quiet} aria-busy="true">
+              {w.page.loading}
+            </p>
+          ) : sections.filter((x) => x.kind !== 'greeting').length === 0 ? (
+            <p className={s.quiet}>{w.page.empty}</p>
+          ) : (
+            <DashSections sections={sections} ctx={ctx} />
+          )}
+        </div>
       </div>
     </div>
   );
 }
 
-/** The top line: which dashboard (a menu of the others and Manage), the bar's pages, Rooms and devices, Edit. */
-function TopLine({
+/** The dashboard's name as the title: it opens a menu of the other dashboards and Manage dashboards. */
+function DashboardMenu({
   here,
   view,
-  current,
-  bar,
-  link,
-  prefetch,
   o,
+  narrow,
 }: {
   here: HomeBoxHere;
   view: DashboardView;
-  current: string;
-  bar: ReturnType<typeof dashBar>;
-  link: (key: string) => { to: string; search: { page?: string } };
-  prefetch: (key: string) => void;
   o: HomeViewOptions;
+  narrow: boolean;
 }) {
   const w = homeDashboardWords(o.locale).top;
   const list = useHomeDashboards(here.app);
   const menu = useRowMenu();
   const ref = useRef<HTMLButtonElement>(null);
-  const may = dashMayChange({ shared: view.dashboard.shared, mine: view.mine }, here.role);
   const navigate = useNavigate();
   const go = (to: string) => void navigate({ to: to as never });
   const others = (list.data?.dashboards ?? []).filter((d) => d.id !== view.dashboard.id);
   return (
-    <div className={s.top}>
+    <>
       <button
         ref={ref}
         type="button"
-        className={s.switch}
+        className={s.name}
         aria-haspopup="menu"
         aria-label={`${view.dashboard.name}. ${w.menuLabel}`}
+        data-dash-menu=""
         onClick={() =>
           ref.current &&
           menu.openFrom(ref.current, 'dashboards', w.menuLabel, [
@@ -350,55 +362,11 @@ function TopLine({
           ])
         }
       >
-        <Icon icon={LayoutDashboard} size={16} />
-        <span>{view.dashboard.name}</span>
-        <Icon icon={ChevronDown} size={15} />
+        {view.dashboard.name}
+        <Icon icon={ChevronDown} size={narrow ? 20 : 24} />
       </button>
-      {bar.length > 1 ? (
-        <nav className={s.tabs} aria-label={w.pagesLabel}>
-          {bar.map((b) => (
-            <Link
-              key={b.key}
-              to={link(b.key).to as never}
-              search={link(b.key).search as never}
-              className={accentClass(b.accent)}
-              activeOptions={PAGE_ONLY}
-              aria-current={b.key === current ? 'page' : undefined}
-              {...readsAhead(prefetch, b.key)}
-            >
-              <Icon icon={b.count !== null ? Lightbulb : DASH_ICONS[b.icon]} size={16} />
-              {b.title}
-              {b.count !== null ? <span className={s.n}>{b.count}</span> : null}
-            </Link>
-          ))}
-        </nav>
-      ) : (
-        <span className={s.spacer} />
-      )}
-      {view.dashboard.madeBy !== 'person' && homeMoveInSpoken(homeApiOf(here)) ? (
-        <MoveAsk
-          start={{ kind: 'dashboard' }}
-          layout={{
-            pages: view.dashboard.pages,
-            madeBy: view.dashboard.madeBy,
-            missing: view.missing.length,
-          }}
-        />
-      ) : null}
-      <RoomsAndDevices here={here} label={w.roomsDevices} />
-      {may ? (
-        <Link
-          to={`${here.base}/dashboards/${view.dashboard.id}/edit` as never}
-          search={(current && current !== view.dashboard.pages[0]?.key ? { page: current } : {}) as never}
-          className={cx(s.btn, s.btnSm, s.btnIcon)}
-          aria-label={w.edit}
-          data-dash-edit=""
-        >
-          <Icon icon={Pencil} size={16} />
-        </Link>
-      ) : null}
       {menu.element}
-    </div>
+    </>
   );
 }
 
@@ -407,7 +375,7 @@ function RoomsAndDevices({ here, label }: { here: HomeBoxHere; label: string }) 
   return (
     <Link
       to={`${here.base}/rooms` as never}
-      className={cx(s.btn, s.btnSm, s.rd)}
+      className={cx(s.btn, s.btnSm)}
       aria-label={label}
       data-dash-rooms=""
     >

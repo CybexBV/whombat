@@ -1,8 +1,8 @@
 /**
- * Home's dashboards on a shared Home box: the start dashboard in place of Home (or Home as it was without one), All off,
- * a page of many lights, Manage dashboards, Bring in from Home Assistant and the editor's save, against the fixture
- * world's made-up Home box (`@whombat/client/home-box-app/fake`) speaking Home API 2.16, which answers a dashboard one
- * page at a time.
+ * Home's dashboards on a shared Home box, in Whombat Home's own look (HOM-287): the start dashboard in place of Home (or
+ * Home as it was without one) with its date line and tabs, a pushed page, All off, a page of many lights, Manage
+ * dashboards and the editor's save, against the fixture world's made-up Home box (`@whombat/client/home-box-app/fake`)
+ * speaking Home API 2.16, which answers a dashboard one page at a time.
  */
 import { QueryClient } from '@tanstack/react-query';
 import { createMemoryHistory, createRootRoute, createRouter, RouterProvider } from '@tanstack/react-router';
@@ -17,12 +17,10 @@ import { HOME_DASHBOARDS_FIXTURE_KEY } from '../../app/homeBoxAppFixtures';
 import { Providers } from '../../app/providers';
 import { type AppServices, createAppServices } from '../../app/services';
 import { HomeBoxProvider, useHomeBoxEntries, useHomeBoxHere, useHomeHub } from '../homeBoxApp/context';
-import { DashBarShownContext } from '../homeBoxApp/dashBar';
 import { type DashCtx, DashSections } from './dashboardSections';
 import { HomeDashboardPage, HomeDashboardStart } from './HomeDashboard';
 import { HomeDashboardEdit } from './HomeDashboardEdit';
 import { HomeDashboardsManage } from './HomeDashboardsManage';
-import { HomeDashboardsScreen } from './HomeDashboardsScreen';
 
 const W = homeDashboardWords('en');
 const O = { locale: 'en', timeZone: 'Europe/Amsterdam' };
@@ -46,10 +44,13 @@ function renderIn(app: AppServices, ui: ReactNode) {
     history: createMemoryHistory({ initialEntries: ['/'] }),
     notFoundMode: 'root',
   });
-  return render(
-    <Providers services={app}>
-      <RouterProvider router={router} />
-    </Providers>,
+  return Object.assign(
+    render(
+      <Providers services={app}>
+        <RouterProvider router={router} />
+      </Providers>,
+    ),
+    { router },
   );
 }
 
@@ -109,6 +110,31 @@ describe('the start', () => {
     expect(document.querySelector('[data-dash-edit]')).not.toBeNull();
   });
 
+  it('has the dashboard’s name as its title, the date line under it and the tabs, with no greeting', async () => {
+    renderIn(
+      services('owner', 'family'),
+      <InHomeBox>
+        <HomeDashboardStart o={O} fallback={null} />
+      </InHomeBox>,
+    );
+    const dash = await found(`[data-dash="${FAKE_DASHBOARD_IDS.family}"]`);
+    expect(dash.querySelector('h1')?.textContent).toBe('Family');
+    // The date line: the weekday and date, outside, then the mode as a quiet button that opens its menu.
+    const line = await found('[data-dash-date]');
+    expect(line.textContent).toMatch(/^(Mon|Tues|Wednes|Thurs|Fri|Satur|Sun)day \d{1,2} [A-Z][a-z]+/);
+    expect(line.textContent).toContain('outside');
+    expect(line.textContent).not.toMatch(/Good (morning|afternoon|evening)/);
+    expect((await found('[data-dash-mode]')).getAttribute('aria-haspopup')).toBe('menu');
+    // The tabs: the current one marked, the Lights tab with how many are on.
+    expect((await found('[data-dash-tab="home"]')).getAttribute('aria-current')).toBe('page');
+    expect(document.querySelector('[data-dash-tab="lights"]')?.getAttribute('aria-current')).toBeNull();
+    await waitFor(() =>
+      expect(document.querySelector('[data-dash-tab="lights"] span')?.textContent).toMatch(/^\d+$/),
+    );
+    // Rooms as Home's room cards.
+    await waitFor(() => expect(document.querySelectorAll('[data-dash-room]').length).toBeGreaterThan(0));
+  });
+
   it('stays Home as it was for someone without a start', async () => {
     renderIn(
       services('owner', 'none'),
@@ -122,7 +148,7 @@ describe('the start', () => {
 });
 
 describe('a dashboard’s pages', () => {
-  it('opens a page with its own answer, and its bar takes the bottom of a phone from the frame’s tabs', async () => {
+  it('opens a pushed page with its own answer and Back', async () => {
     // jsdom lays nothing out: every element is 0 wide, as narrow as a phone.
     vi.stubGlobal(
       'ResizeObserver',
@@ -131,26 +157,23 @@ describe('a dashboard’s pages', () => {
         disconnect() {}
       },
     );
-    const shown: boolean[] = [];
     const view = renderIn(
       services('owner', 'family'),
       <InHomeBox>
-        <DashBarShownContext.Provider value={(b) => shown.push(b)}>
-          <Here>
-            {(here) => (
-              <HomeDashboardPage here={here} id={FAKE_DASHBOARD_IDS.family} pageKey="kitchen" o={O} />
-            )}
-          </Here>
-        </DashBarShownContext.Provider>
+        <Here>
+          {(here) => <HomeDashboardPage here={here} id={FAKE_DASHBOARD_IDS.family} pageKey="kitchen" o={O} />}
+        </Here>
       </InHomeBox>,
     );
     const dash = await found(`[data-dash="${FAKE_DASHBOARD_IDS.family}"]`);
     expect(dash.dataset.dashPage).toBe('kitchen');
     await found('[data-dash-light]');
     expect(dash.querySelector('[aria-busy="true"]')).toBeNull();
-    expect(shown.at(-1)).toBe(true);
+    // A pushed page: Back to the first page, named after it, and the page's title; no tabs.
+    expect(dash.querySelector('h1')?.textContent).toBe('Kitchen');
+    expect(dash.textContent).toContain('Home');
+    expect(dash.querySelector('[data-dash-tab]')).toBeNull();
     view.unmount();
-    expect(shown.at(-1)).toBe(false);
   });
 });
 
@@ -268,56 +291,8 @@ describe('Manage dashboards', () => {
     await user.click(make as HTMLButtonElement);
     await waitFor(() => expect(evening.textContent).toContain(W.manage.yourStart));
     expect(family.textContent).not.toContain(W.manage.yourStart);
-    // Owners bring dashboards in from Home Assistant.
-    expect(document.querySelector('[data-dash-bring-in]')).not.toBeNull();
-  });
-
-  it('offers a member no Bring in', async () => {
-    renderIn(
-      services('member', 'family'),
-      <InHomeBox>
-        <Here>{(here) => <HomeDashboardsManage here={here} o={O} />}</Here>
-      </InHomeBox>,
-    );
-    await found(`[data-dash-row="${FAKE_DASHBOARD_IDS.family}"]`);
+    // A Home Assistant dashboard isn't copied here any more (HOM-287), not even by the owner.
     expect(document.querySelector('[data-dash-bring-in]')).toBeNull();
-  });
-});
-
-describe('Bring in', () => {
-  it('copies a Home Assistant dashboard and lists what stayed behind, with the AI move after', async () => {
-    const user = userEvent.setup();
-    renderIn(
-      services('owner', 'family'),
-      <InHomeBox>
-        <Here>{() => <HomeDashboardsScreen view={{ kind: 'bringIn' }} />}</Here>
-      </InHomeBox>,
-    );
-    const wall = await waitFor(() => {
-      const radio = [...document.querySelectorAll('[role="radio"]')].find((r) =>
-        r.textContent?.includes('dashboard-wall'),
-      );
-      if (!radio) throw new Error('no Home Assistant dashboards yet');
-      return radio as HTMLElement;
-    });
-    await user.click(wall);
-    await user.click(buttonNamed(W.bringIn.go));
-    const done = await found('[role="status"]');
-    expect(done.textContent).toContain('Wall tablet');
-    expect(document.querySelectorAll('[data-dash-not-copied]').length).toBeGreaterThan(0);
-    expect((await found('[data-dash-ai-move]')).getAttribute('href')).toMatch(/\/migrate\?sort=true$/);
-    // The shell's frame doesn't scroll: a long Not copied list scrolls in the page's own scroller, so the AI
-    // move under it can be reached.
-    const scroll = done.closest('[data-dash-scroll]');
-    expect(scroll?.className).toContain('scroll');
-    expect(scroll?.contains(document.querySelector('[data-dash-ai-move]'))).toBe(true);
-  });
-
-  it('says one page, not “1 pages”', () => {
-    expect(W.bringIn.doneText(1, { copied: 0, cards: 30 })).toMatch(/^1 page, 0 of 30 cards copied\./);
-    expect(W.bringIn.doneText(3, { copied: 24, cards: 31 })).toMatch(/^3 pages, 24 of 31 cards copied\./);
-    expect(homeDashboardWords('nl').bringIn.doneText(1, { copied: 0, cards: 30 })).toMatch(/^1 pagina, /);
-    expect(W.bringIn.views(1, { c: 30 })).toBe('1 page · 30 cards');
   });
 });
 

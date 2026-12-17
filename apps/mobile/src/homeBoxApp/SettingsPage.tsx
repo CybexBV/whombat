@@ -3,8 +3,8 @@
  * person's own privacy and, for whoever Home lets set it up, Set up this home and this phone's widgets, and the owner's
  * Control handover where the app has a rehearsal (`HouseholdSettings.tsx`), for its owner the
  * Control switch that pauses all control at once and the switch for its own Link, its updates (the owner chooses
- * Production or Beta; an admin reads which), for owners and admins the Home Assistant the home moves from and where
- * that move stands (`migrateParts.tsx`), People (who may come in, and how), from Home API 2.8 the person's own phone
+ * Production or Beta; an admin reads which), for owners and admins where Migrate from Home Assistant stands
+ * (`moveOutside.tsx`), People (who may come in, and how), from Home API 2.8 the person's own phone
  * messages (this phone, their phones and browsers, what they hear about), for the owner of a Home box at Home API 2.7
  * remote help (Whombat support let in for a while, once its own Link is on), from 2.8 voice assistants, this Home box (its version and its key,
  * the whole key a tap away) and the person's role here.
@@ -41,7 +41,7 @@ import { BackupsPart } from './BackupsPart';
 import { HomeConnectionLine } from './ConnectionLine';
 import { useHomeDevice } from './device';
 import { type HomeBoxHere, useHomeBoxScope } from './here';
-import { HomeMigrateSettingsRows } from './migrateSettings';
+import { HomeMoveSettingsRow } from './moveOutside';
 import { HomeNotifyPart } from './NotifyPart';
 import { OwnLinkPart } from './OwnLinkPart';
 import { UpdatesPart } from './UpdatesPart';
@@ -84,12 +84,12 @@ export function HomeBoxSettingsPage({ back }: { back?: string }) {
             first
             rules={homeRulesSpoken(here.state.api)}
           />
-          {/* The move from Home Assistant, after Control: which one, and where it stands. */}
-          <HomeMigrateSettingsRows here={here} back={w.title} />
+          {/* Migrate from Home Assistant, after Control: where it stands. */}
+          <HomeMoveSettingsRow here={here} back={w.title} />
           <OwnLinkPart here={here} />
         </Card>
       ) : here.powers.setUp && here.state.phase === 'open' ? (
-        <HomeMigrateSettingsRows here={here} back={w.title} card />
+        <HomeMoveSettingsRow here={here} back={w.title} card={(row) => <Card>{row}</Card>} />
       ) : null}
       <UpdatesPart here={here} />
       {here.powers.decide && here.state.phase === 'open' && homeMaintenanceSpoken(here.state.api) ? (

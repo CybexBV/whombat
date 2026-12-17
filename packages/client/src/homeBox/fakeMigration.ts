@@ -5,7 +5,7 @@
  * connection (`homeAssistant`, `homeAssistant.set`), and adds 2.4's words to the made-up home's older answers: the
  * overview's card, the pause's reason, a shadow day's score, Bring in's automations, and the tries Shadow's pause
  * refused. Shadow really pauses the made-up home's control, and Take over really switches the made-up rules (whose
- * Home Assistant counterparts go off), so the pages and the switch-over page agree with the move. Like a real Home box,
+ * Home Assistant counterparts go off), so the pages and the Automations tab agree with the move. Like a real Home box,
  * which stops reading Home Assistant after Bring in, Shadow keeps no score and is ready as soon as it starts; with
  * `scored` it answers as an older Home box, with a daily score and seven good days to wait for.
  */
@@ -530,8 +530,9 @@ export function createFakeMigration(options: FakeMigrationOptions): FakeMigratio
 
   /**
    * `migration.clearImport`: a preview with a confirmation, then the clearing. Home's control must be handed back first;
-   * a confirmation from before any change previews again. The move starts over with the Home box's connection kept and
-   * the pause as it is; the made-up home's devices stay, as Home's own.
+   * a confirmation from before any change previews again. The move starts over with the Home box's connection and the
+   * Home Assistant it moves from kept, as the Home box keeps them, and the pause as it is; the made-up home's devices
+   * stay, as Home's own.
    */
   const clearImport = (input: Record<string, unknown>): FakeMigrationAnswer => {
     const token = (revision + 1).toString(16).padStart(64, '0');
@@ -552,7 +553,7 @@ export function createFakeMigration(options: FakeMigrationOptions): FakeMigratio
       return answer('empty', null, { devices: 0, rooms: 0, floors: 0, dashboards: 0, rules: 0, scenes: 0 });
     if (s.phase === 'control') return answer('hand_back');
     if (input.confirm !== token) return answer('preview', token);
-    s = emptySnapshot(s.connection);
+    s = { ...emptySnapshot(s.connection), homeAssistant: s.homeAssistant };
     touched(['migration', 'rules', 'devices', 'rooms', 'settings']);
     return answer('cleared');
   };

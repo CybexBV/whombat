@@ -1,13 +1,13 @@
 /**
  * A shared Home box's automations and scenes on the web (Home API 2.1), against fixture mode's made-up Home box seen by
- * its owner or a member: the tab is there only at 2.1, members see no switch, the switch waits for the Home box and
- * then says how it went, deleting asks first, and a scene press says how it went. Words come from the shared tree, so
- * rewording doesn't mean editing these.
+ * its owner or a member: the tab is there only at 2.1, members see no switch, the move's line opens the move for owners,
+ * the switch waits for the Home box and then says how it went, deleting asks first, and a scene press says how it went.
+ * Words come from the shared tree, so rewording doesn't mean editing these.
  */
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { homeBoxWords, homeRuleEditorWords, homeRulesWords } from '@whombat/client/home-box';
-import { homeBoxPath } from '@whombat/client/home-box-app';
+import { homeBoxPath, homeMoveWords } from '@whombat/client/home-box-app';
 import { FAKE_HOME_BOX } from '@whombat/client/home-box-app/fake';
 import { burrow } from '@whombat/fixtures';
 import { describe, expect, it, vi } from 'vitest';
@@ -58,7 +58,7 @@ describe('Automations on a shared Home box', () => {
     );
   });
 
-  it('is a tab between Energy and Compare at Home API 2.1', async () => {
+  it('is a tab after Energy at Home API 2.1, and from 2.23 no Compare follows it', async () => {
     open('owner', BASE);
     await waitForEl('[data-home-section="paired"]');
     // At 2.13 the start is Home; this Home box doesn't answer the house's read, so Rooms shows there once it says so.
@@ -69,27 +69,41 @@ describe('Automations on a shared Home box', () => {
       .map((l) => l.textContent ?? '');
     const at = names.findIndex((n) => n.startsWith(R.tab.label));
     expect(names[at - 1]).toContain(W.tabs.energy);
-    expect(names[at + 1]).toContain(W.tabs.compare);
+    // From 2.23 the move from Home Assistant has no Compare: the made-up Home box speaks it.
+    expect(names.some((n) => n.startsWith(W.tabs.compare))).toBe(false);
   });
 
-  it('gives an owner switches and the switch-over’s buttons, and a member only words', async () => {
+  it('gives an owner switches and the move’s line with Open, and a member only words', async () => {
     const owner = open('owner', `${BASE}/automations`);
     await waitForEl('[data-home-rule-switch]');
     expect(document.querySelector('[data-home-rule-word]')).toBeNull();
-    expect(document.querySelector('[data-home-switchover-card]')).toBeTruthy();
+    // While Home Assistant still runs some, the line is the move's, and Open goes to the move.
+    const line = await waitForEl('[data-home-migrate-rules]');
+    expect(line.textContent).toContain(homeMoveWords('en').kick);
+    const go = line.querySelector('[data-home-migrate-rules-open]') as HTMLAnchorElement;
+    expect(go.getAttribute('href')).toBe(`${BASE}/migrate`);
     owner.unmount();
 
-    const member = open('member', `${BASE}/automations`);
+    open('member', `${BASE}/automations`);
     const word = await waitForEl('[data-home-rule-word]');
     expect(word.textContent).toMatch(new RegExp(`^(${R.tab.on}|${R.tab.off})$`));
     expect(document.querySelector('[data-home-rule-switch]')).toBeNull();
     expect(document.querySelector('[data-home-rules-assistant]')).toBeNull();
-    member.unmount();
+    // A member reads where it stands; the move isn't theirs to open.
+    await waitForEl('[data-home-migrate-rules]');
+    expect(document.querySelector('[data-home-migrate-rules-open]')).toBeNull();
+  });
 
-    open('member', `${BASE}/automations/switch-over`);
-    await waitForEl('[data-home-switchover-section]');
-    expect(document.querySelector('[data-home-switchover-act]')).toBeNull();
-    expect(document.querySelector('[data-home-ha-answers]')).toBeNull();
+  it('opens the move from the old switch-over page’s address and from an automation’s check line', async () => {
+    const { location, hub, rule, history } = open('owner', `${BASE}/automations/switch-over`);
+    await waitFor(() => expect(location()).toBe(`${BASE}/migrate`));
+    const night = rule('Good night');
+    hub.app.rules.setCheck(night, {
+      check: { state: 'waiting', matched: 1, differed: 0, since: '2026-12-07T00:00:00+01:00' },
+    });
+    history.push(`${BASE}/automations/${night}`);
+    const check = await waitForEl('[data-home-rule-check] a');
+    expect(check.getAttribute('href')).toBe(`${BASE}/migrate`);
   });
 
   it('waits for the Home box when switched, then shows its answer', async () => {
@@ -136,27 +150,6 @@ describe('Automations on a shared Home box', () => {
     );
     expect(sw.getAttribute('aria-checked')).toBe('false');
     expect(sw.getAttribute('aria-busy')).toBeNull();
-  });
-
-  it('takes over only once checked: a ready one at once, one still checked on the owner’s word', async () => {
-    const user = userEvent.setup();
-    const { hub, rule } = open('owner', `${BASE}/automations/switch-over`);
-    const since = '2026-12-07T00:00:00+01:00';
-    const night = rule('Good night');
-    const blinds = rule('Blinds closed at night');
-    hub.app.rules.setCheck(night, { check: { state: 'waiting', matched: 1, differed: 0, since } });
-    hub.app.rules.setCheck(blinds, { check: { state: 'matched', matched: 4, differed: 0, since } });
-
-    const checking = await waitForEl('[data-home-takeover-section="checking"]');
-    expect(checking.querySelector(`[data-home-takeover-rule="${night}"]`)).toBeTruthy();
-    const ready = await waitForEl('[data-home-takeover-section="ready"]');
-    await user.click(ready.querySelector('[data-home-takeover-act="take"]') as HTMLElement);
-    await waitFor(() => expect(hub.app.rules.rows().find((r) => r.rule === blinds)?.on).toBe(true));
-
-    await user.click(checking.querySelector('[data-home-takeover-act="anyway"]') as HTMLElement);
-    const ask = await screen.findByRole('dialog');
-    await user.click(within(ask).getByRole('button', { name: R.check.anyway }));
-    await waitFor(() => expect(hub.app.rules.rows().find((r) => r.rule === night)?.on).toBe(true));
   });
 
   it('asks the owner first when a switch is refused until the check is done', async () => {
