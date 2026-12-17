@@ -31,7 +31,7 @@ import {
   type HomeMediaGrantDays,
   homeMediaAccess,
 } from './media';
-import { homeAppQueryKey } from './react';
+import { homeAppQueryKey } from './reactBase';
 
 export const HOME_MEDIA_KEY = homeAppQueryKey('media', {});
 /** 32 players at 16 a page: more pages than that means Home changed under the list. */

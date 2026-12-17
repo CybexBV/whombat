@@ -21,7 +21,7 @@ import { QUERY_ROOT } from '../query/keys';
 import type { HomeAppApi } from './api';
 import type { HomeClearImport } from './clearImport';
 import { type HomeMigrateVia, type HomeMigrateWhombatAnswer, homeMigrateMayChangeHa } from './migrate';
-import { homeAppQueryKey } from './react';
+import { homeAppQueryKey } from './reactBase';
 
 /** Refusals of the Home box are answers: reads try once more only when the session itself failed. */
 function retryReadOnce(failureCount: number, error: unknown): boolean {

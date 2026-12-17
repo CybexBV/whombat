@@ -19,7 +19,7 @@ import { newControlRequest } from '../homeBox/control';
 import { HomeBoxV2Error } from '../homeBox/v2/whombat';
 import type { HomeViewOptions } from '../homeBox/when';
 import { type HomeAppApi, homeAppError } from './api';
-import { homeAppQueryKey } from './react';
+import { homeAppQueryKey } from './reactBase';
 import {
   homeRoomWords,
   type RoomChoiceKind,

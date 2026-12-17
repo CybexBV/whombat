@@ -18,7 +18,7 @@ import { HomeBoxV2Error } from '../homeBox/v2/whombat';
 import { type HomeAppApi, homeAppError } from './api';
 import type { FavouriteAction, FavouriteTileView } from './quickAccess';
 import { patchFavouriteReadings } from './quickAccessCache';
-import { homeAppQueryKey } from './react';
+import { homeAppQueryKey } from './reactBase';
 
 const unreachable = () => new HomeBoxV2Error({ code: 'unreachable', since: new Date().toISOString() });
 

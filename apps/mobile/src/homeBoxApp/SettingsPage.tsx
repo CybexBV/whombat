@@ -83,9 +83,13 @@ export function HomeBoxSettingsPage({ back }: { back?: string }) {
         onHandover={() => navigation.navigate('HomeBoxHandover', { box: here.box, back: w.title })}
       />
       {/* From 2.27 the person's own phone battery sharing: theirs to start on this phone and stop anywhere. */}
-      {homeAppSensorsPartShown(here) ? <HomeAppSensorsPart key={here.box} here={here} /> : null}
+      {homeAppSensorsPartShown(here) ? (
+        <HomeAppSensorsPart key={`app-sensors-${here.box}`} here={here} />
+      ) : null}
       {/* From 2.30 the person's own yes or no to the presence inputs bound to them. */}
-      {homePresenceInputsPartShown(here) ? <HomePresenceInputsPart key={here.box} here={here} /> : null}
+      {homePresenceInputsPartShown(here) ? (
+        <HomePresenceInputsPart key={`presence-${here.box}`} here={here} />
+      ) : null}
       {/* From 2.31, for the owner: who may see pictures of which camera, and for how long. */}
       <HomeCameraAccessPart key={`cameras-${here.box}`} here={here} />
       {/* From 2.35, for the owner: the Home box's online accounts, what each may read, and switching them off. */}
@@ -112,9 +116,9 @@ export function HomeBoxSettingsPage({ back }: { back?: string }) {
       ) : null}
       <UpdatesPart here={here} />
       {here.powers.decide && here.state.phase === 'open' && homeMaintenanceSpoken(here.state.api) ? (
-        <BackupsPart key={here.box} here={here} />
+        <BackupsPart key={`backups-${here.box}`} here={here} />
       ) : null}
-      <HomeLearningSettings key={here.box} here={here} />
+      <HomeLearningSettings key={`learning-${here.box}`} here={here} />
       <PlaceSettingsCard here={here} />
       <Card>
         <LinkRow

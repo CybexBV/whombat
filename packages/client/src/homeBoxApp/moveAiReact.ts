@@ -33,7 +33,7 @@ import {
   homeMoveAiOutcomesWith,
 } from './moveAi';
 import { type HomeMoveAiNames, homeMoveAiNames } from './moveAiDoes';
-import { homeAppQueryKey, useHomePeople } from './react';
+import { homeAppQueryKey, useHomePeople } from './reactBase';
 import { useHomeScenes } from './rulesReact';
 
 /** Refusals of the Home box are answers: reads try once more only when the session itself failed. */

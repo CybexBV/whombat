@@ -27,7 +27,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { newControlRequest } from '../homeBox/control';
 import { HomeBoxV2Error } from '../homeBox/v2/whombat';
 import { type HomeAppApi, homeAppErrorText } from './api';
-import { homeAppQueryKey } from './react';
+import { homeAppQueryKey } from './reactBase';
 import { importedHelperView, importedSummaryView } from './rulesHelpers';
 import { useHomeRules } from './rulesReact';
 import { fillWords } from './words';

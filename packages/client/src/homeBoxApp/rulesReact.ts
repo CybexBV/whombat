@@ -32,7 +32,7 @@ import { HomeBoxV2Error } from '../homeBox/v2/whombat';
 import { QUERY_ROOT } from '../query/keys';
 import { type HomeAppApi, homeAppError } from './api';
 import type { HomeRuleReviewed } from './operationReview';
-import { homeAppQueryKey } from './react';
+import { homeAppQueryKey } from './reactBase';
 import { dropHomeRule, type HomeRulesAll, patchHomeRule } from './rulesCache';
 
 export type { HomeRulesAll } from './rulesCache';

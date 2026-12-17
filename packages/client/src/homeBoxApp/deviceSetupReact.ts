@@ -19,7 +19,7 @@ import { QUERY_ROOT } from '../query/keys';
 import type { HomeAppApi } from './api';
 import type { HomeConnection } from './connection';
 import { HUE_ASK_EVERY_MS, HUE_ASK_FOR_MS, huePaired, matterProblemOf } from './deviceSetup';
-import { homeAppQueryKey } from './react';
+import { homeAppQueryKey } from './reactBase';
 
 const unreachable = () => new HomeBoxV2Error({ code: 'unreachable', since: new Date().toISOString() });
 

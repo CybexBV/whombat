@@ -40,7 +40,7 @@ import {
   homeCameraKey,
   homeCamerasAccess,
 } from './cameras';
-import { homeAppQueryKey } from './react';
+import { homeAppQueryKey } from './reactBase';
 
 export const HOME_CAMERAS_KEY = homeAppQueryKey('cameras', {});
 export const HOME_CAMERA_ACCESS_KEY = homeAppQueryKey('cameras.access', {});

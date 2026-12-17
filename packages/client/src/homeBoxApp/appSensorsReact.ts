@@ -31,7 +31,7 @@ import {
   homeAppSensorReport,
   homeAppSensorRevokeInput,
 } from './appSensors';
-import { homeAppQueryKey } from './react';
+import { homeAppQueryKey } from './reactBase';
 
 const CALL = 'app.sensors' as const;
 const MINE_KEY = homeAppQueryKey(CALL, { action: 'mine' });

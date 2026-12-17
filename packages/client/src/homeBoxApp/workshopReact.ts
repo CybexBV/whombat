@@ -10,7 +10,7 @@ import type { RuleBody, RulesWorkshopInput, RulesWorkshopOutput, TemplateParam }
 import { useEffect, useRef, useState } from 'react';
 import { HomeBoxV2Error } from '../homeBox/v2/whombat';
 import { type HomeAppApi, homeAppError } from './api';
-import { homeAppQueryKey } from './react';
+import { homeAppQueryKey } from './reactBase';
 import { fillWords } from './words';
 import {
   type HomeStepsBody,

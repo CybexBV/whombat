@@ -38,7 +38,7 @@ import {
   homeMoveInStartPlan,
   homeMoveInTap,
 } from './moveIn';
-import { homeAppQueryKey } from './react';
+import { homeAppQueryKey } from './reactBase';
 
 const unreachable = () => new HomeBoxV2Error({ code: 'unreachable', since: new Date().toISOString() });
 

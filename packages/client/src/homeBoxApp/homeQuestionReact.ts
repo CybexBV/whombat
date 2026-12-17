@@ -24,7 +24,7 @@ import {
   homeSnapshot,
   safeHomeQuestion,
 } from './homeSnapshot';
-import { useHomeConnectionState } from './react';
+import { useHomeConnectionState } from './reactBase';
 
 export type { HomePicker } from './homeQuestionPickers';
 export * from './moveQuestionReact';

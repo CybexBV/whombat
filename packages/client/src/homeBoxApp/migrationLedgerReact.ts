@@ -38,7 +38,7 @@ import {
   homeLedgerOriginalsInput,
   homeLedgerSpoken,
 } from './migrationLedger';
-import { homeAppQueryKey } from './react';
+import { homeAppQueryKey } from './reactBase';
 
 const CALL = 'migration.ledger' as const;
 /** Every read of the ledger, whatever its input. */

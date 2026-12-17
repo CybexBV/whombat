@@ -27,7 +27,7 @@ import {
   homeOnlineAccess,
   homeOnlineSetInput,
 } from './onlineAccounts';
-import { homeAppQueryKey } from './react';
+import { homeAppQueryKey } from './reactBase';
 
 export const HOME_ONLINE_KEY = homeAppQueryKey('online', {});
 /** The clock moves on this often while accounts show, so consent and readings stop counting as current on time. */

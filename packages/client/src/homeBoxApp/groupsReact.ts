@@ -38,7 +38,7 @@ import {
   homeGroupsPreviewInput,
   homeGroupsSpoken,
 } from './groups';
-import { homeAppQueryKey } from './react';
+import { homeAppQueryKey } from './reactBase';
 
 const CALL = 'groups' as const;
 /** Every read of the groups, whatever its input. */

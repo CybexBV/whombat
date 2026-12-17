@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 import { clientTree } from '../i18n/catalog';
 import { HOME_RULE_REUSE_WORDS } from '../i18n/messages/homeRuleReuse';
 import { type HomeAppApi, homeAppError } from './api';
-import { homeAppQueryKey } from './react';
+import { homeAppQueryKey } from './reactBase';
 import { dropHomeRule } from './rulesCache';
 import { fillWords } from './words';
 

@@ -47,7 +47,7 @@ import {
   homeSetupFreshUntil,
 } from './deviceChannels';
 import { type HomePushFilter, homePushCandidatesInput } from './pushSetup';
-import { homeAppQueryKey } from './react';
+import { homeAppQueryKey } from './reactBase';
 
 type Out = DeviceChannelsOutput | PushSetupOutput;
 type OutOf<C extends HomeSetupCall> = C extends 'devices.channels' ? DeviceChannelsOutput : PushSetupOutput;

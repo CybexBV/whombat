@@ -14,7 +14,7 @@ import {
   NO_LIGHT_OPTIONS,
 } from '../homeBox/lightSteps';
 import type { HomeAppApi } from './api';
-import { homeAppQueryKey } from './react';
+import { homeAppQueryKey } from './reactBase';
 
 /** At most this many pages of 64 lights: a home with more is read as not wholly known, so nothing new is offered. */
 const LIGHT_OPTION_PAGES = 16;

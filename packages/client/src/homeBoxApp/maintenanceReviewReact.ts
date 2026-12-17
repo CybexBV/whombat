@@ -28,7 +28,7 @@ import {
   homeMaintenanceConfirmInput,
   homeMaintenanceReviewAccess,
 } from './maintenanceReview';
-import { homeAppQueryKey } from './react';
+import { homeAppQueryKey } from './reactBase';
 
 export const HOME_MAINTENANCE_REVIEW_KEY = homeAppQueryKey('migration.maintenance', {});
 /** Every read of the review. */

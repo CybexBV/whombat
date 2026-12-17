@@ -13,7 +13,7 @@ import { HomeBoxV2Error } from '../homeBox/v2/whombat';
 import { QUERY_ROOT } from '../query/keys';
 import type { HomeAppApi } from './api';
 import { type EverydayRoutines, type EverydaySetupInput, everydaySetupWorth } from './everydaySetup';
-import { homeAppQueryKey, useHomeMe } from './react';
+import { homeAppQueryKey, useHomeMe } from './reactBase';
 
 /** One page is enough to find a lamp on a new home; a home with more already has its lamps in rooms. */
 const SETUP_DEVICES = 50;

@@ -44,7 +44,7 @@ import {
   homeEntitiesSpoken,
   homeEntityPreviewInput,
 } from './entityCoverage';
-import { homeAppQueryKey } from './react';
+import { homeAppQueryKey } from './reactBase';
 
 const CALL = 'migration.entities' as const;
 const SUMMARY_KEY = homeAppQueryKey(CALL, { action: 'summary' });

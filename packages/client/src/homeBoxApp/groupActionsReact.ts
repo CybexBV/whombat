@@ -39,7 +39,7 @@ import {
   homeGroupStepsFor,
 } from './groupActions';
 import { HOME_GROUP_ACTION_LOST_KEY, HOME_GROUP_STEPS_KEY, readHomeGroupsAgain } from './groupsReact';
-import { homeAppQueryKey } from './react';
+import { homeAppQueryKey } from './reactBase';
 
 const CALL = 'groups.actions' as const;
 const LOST_KEY = HOME_GROUP_ACTION_LOST_KEY;

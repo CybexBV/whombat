@@ -36,7 +36,7 @@ import {
   homeAlarmRequestOffered,
 } from './alarm';
 import type { HomeAppApi } from './api';
-import { homeAppQueryKey } from './react';
+import { homeAppQueryKey } from './reactBase';
 
 export const HOME_ALARM_KEY = homeAppQueryKey('alarm', {});
 export const HOME_ALARM_SETUP_KEY = homeAppQueryKey('alarm.setup', {});
