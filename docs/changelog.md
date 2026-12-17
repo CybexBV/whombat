@@ -5,6 +5,8 @@ them once they have been tried on Beta.
 
 ## 17 December 2026
 
+- Moving from Home Assistant no longer waits a week: Home is ready to take over as soon as you've brought everything
+  in, and says why an automation still waits.
 - If Link Gateway stops on your Pixel, you can check it and open it again from Whombat over USB.
   You can also give an authorized computer a short debugging session. Both options start off.
 - You can restart the move from Home Assistant in your Home box’s Settings. Go through setup again without
