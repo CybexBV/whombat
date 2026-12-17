@@ -125,7 +125,9 @@ async function inspect(page: Page, scope: string, phone: boolean): Promise<Findi
         for (let n = walk.nextNode(); n; n = walk.nextNode()) {
           const el = n.parentElement;
           if (!el || !(n.textContent ?? '').trim()) continue;
-          if (el.closest(':disabled, [aria-disabled="true"]')) continue;
+          // The disabled Confirm button still names the action the owner is reviewing.
+          if (el.closest(':disabled, [aria-disabled="true"]') && !el.matches('[data-home-equipment-confirm]'))
+            continue;
           if (hidden(el)) continue;
           texts.add(el);
         }
@@ -276,6 +278,8 @@ test('at twice the text size everything still fits on a phone', async ({ page })
     await page.locator('[data-home-equipment-preview]').click();
     await page.locator('[data-home-equipment-panel="preview"]').waitFor();
     expectClean(await inspect(page, CARD, true), `preview, large text, ${theme}`);
+    const profile = page.locator('[data-home-equipment-identity="profile"]');
+    expect(await profile.evaluate((el) => el.clientWidth)).toBeGreaterThan(260);
     await shot(page, `preview-large-${theme}`);
   }
 });

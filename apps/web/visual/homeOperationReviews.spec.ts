@@ -268,5 +268,12 @@ for (const theme of THEMES) {
     writeFileSync(resolve(SHOTS, `large-text-sizes-${theme}.txt`), `${sizes.join('\n')}\n`);
     await fitsWidth(page, SHEET, where);
     await shot(page, `switch-phone-grown-${theme}`);
+    const cancel = page.locator('[data-home-operation-cancel]');
+    await cancel.scrollIntoViewIfNeeded();
+    await expect(cancel).toBeInViewport({ ratio: 1 });
+    await expect(page.locator('[data-home-operation-switch]')).toBeInViewport({ ratio: 1 });
+    await shot(page, `switch-phone-grown-actions-${theme}`);
+    await cancel.click();
+    await expect(page.locator(SHEET)).toHaveCount(0);
   });
 }

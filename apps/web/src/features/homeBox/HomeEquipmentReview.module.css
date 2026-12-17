@@ -70,6 +70,7 @@
 
 /* The panel under the device being reviewed. */
 .panel {
+  container-type: inline-size;
   margin: 0 20px 18px;
   padding: 16px 18px 18px;
   border: 1px solid var(--line2);
@@ -280,21 +281,23 @@
   margin-top: 16px;
 }
 
-.pri {
+.actions .pri {
   border-color: var(--btn);
   background: var(--btn);
   color: var(--btnfg);
 }
 
-.pri:hover {
+.actions .pri:hover {
   background: var(--btn);
   opacity: 0.92;
 }
 
-.pri:disabled,
-.pri:disabled:hover {
-  background: var(--btn);
-  opacity: 0.45;
+.actions .pri:disabled,
+.actions .pri:disabled:hover {
+  border-color: var(--line2);
+  background: var(--sf2);
+  color: var(--ink2);
+  opacity: 1;
 }
 
 /* The preview. */
@@ -358,6 +361,18 @@
   margin: 10px 0 0;
   color: var(--mut);
   font-size: 0.8125rem;
+}
+
+/* Let long model names use the whole row when the label would take most of it. */
+@container (max-width: 16rem) {
+  .facts {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: 2px;
+  }
+
+  .facts dd {
+    margin-bottom: 8px;
+  }
 }
 
 @media (max-width: 720px) {

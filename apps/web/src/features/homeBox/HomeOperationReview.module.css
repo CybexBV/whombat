@@ -14,6 +14,7 @@
 }
 
 .sheet {
+  container-type: inline-size;
   display: flex;
   flex-direction: column;
   min-height: 0;
@@ -572,6 +573,15 @@
 .mono {
   font-family: var(--font-mono);
   overflow-wrap: anywhere;
+}
+
+/* At enlarged text sizes, scroll the whole review once instead of nesting two scroll areas. */
+@container (max-width: 20rem) {
+  .scroll {
+    flex: none;
+    min-height: 0;
+    overflow: visible;
+  }
 }
 
 @media (max-width: 600px) {
