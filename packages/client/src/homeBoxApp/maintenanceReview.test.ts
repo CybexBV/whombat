@@ -89,6 +89,15 @@ describe('the totals', () => {
 });
 
 describe('a job', () => {
+  it('only says nothing is noticeable when no step has a noticeable effect', () => {
+    const mixed = homeMaintenanceRowView({ ...PURGE, effects: ['none', 'backup_made'] }, OWNER, NOW);
+    expect(mixed.effects).toContain(W.effects.backup_made);
+    expect(mixed.effects).not.toContain(W.effects.none);
+    expect(homeMaintenanceRowView({ ...PURGE, effects: ['none'] }, OWNER, NOW).effects).toContain(
+      W.effects.none,
+    );
+  });
+
   it('keeps a job Home makes unnecessary listed, waiting for the owner, and says what they confirm', () => {
     const view = homeMaintenanceRowView(PURGE, OWNER, NOW);
     expect(view).toMatchObject({

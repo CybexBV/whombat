@@ -190,7 +190,8 @@ export interface HomeMaintenanceRowView {
 
 function effectsText(effects: readonly MaintenanceEffect[], o: HomeViewOptions): string {
   const w = words(o).effects;
-  return MAINTENANCE_EFFECTS.filter((e) => effects.includes(e))
+  const hasEffect = effects.some((e) => e !== 'none');
+  return MAINTENANCE_EFFECTS.filter((e) => effects.includes(e) && (e !== 'none' || !hasEffect))
     .map((e) => w[e])
     .join(', ');
 }
