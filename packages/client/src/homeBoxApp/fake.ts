@@ -10,9 +10,12 @@ import { type DevicePage, HOME_API as HOME_API_1 } from '@whombat/home-api';
 import {
   channelSetupRouteAllowed,
   DeviceChannelsInput,
+  GroupsInput,
+  groupsRouteAllowed,
   HOME_API,
   HOME_CALLS,
   HOME_CHANNEL_SETUP_MINOR,
+  HOME_GROUPS_MINOR,
   HOME_MIGRATION_LEDGER_MINOR,
   HOME_MOVE_IN_MINOR,
   type HomeCallInput,
@@ -55,6 +58,7 @@ import type { HomeConnection, HomeConnectionState } from './connection';
 import { fakeHomeBackups, fakeMaintenance, fakeRecoveryCheck } from './fakeBackups';
 import { createDemoChannelSetup } from './fakeChannelSetup';
 import { createFakeHomeDiscovery } from './fakeDiscovery';
+import { createDemoGroups } from './fakeGroups';
 import { createFakeHousehold, type FakeHousehold, type FakeHouseholdScenario } from './fakeHousehold';
 import { createFakeMoveAi } from './fakeMoveAi';
 import { createFakeMoveIn } from './fakeMoveIn';
@@ -389,6 +393,7 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
     for (const l of [...liveListeners]) l(event);
   };
   const setup = createDemoChannelSetup(() => iso(now()), emit, options.manyPushCandidates);
+  const groups = createDemoGroups(() => iso(now()), emit, setup.channels);
   // The move is made after the made-up home, which already speaks while the move sets itself up.
   let moving: FakeMigration | null = null;
   let controlPaused = startPaused;
@@ -849,6 +854,7 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
         reportedApi.minor < HOME_CHANNEL_SETUP_MINOR
       )
         refuse({ code: 'unknown_call', call });
+      if (call === 'groups' && reportedApi.minor < HOME_GROUPS_MINOR) refuse({ code: 'unknown_call', call });
       if (call === 'migration.ledger' && reportedApi.minor < HOME_MIGRATION_LEDGER_MINOR)
         refuse({ code: 'unknown_call', call });
       if (spec?.answeredBy !== 'home_box') refuse({ code: 'unknown_call', call });
@@ -860,6 +866,12 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
         spec as { needFor?: (i: unknown) => HomeRole }
       ).needFor;
       if (needFor) need(needFor(parsed.data));
+      if (call === 'groups') {
+        const owner = people.find((p) => p.person === youPerson);
+        if (!owner) return refuse({ code: 'removed' });
+        if (!groupsRouteAllowed(route)) return refuse({ code: 'not_allowed', need: 'owner' });
+        return homeAnswerOutput(call, groups(GroupsInput.parse(parsed.data), owner)) as HomeCallOutput<N>;
+      }
       if (call === 'devices.channels' || call === 'push.setup') {
         const owner = people.find((p) => p.person === youPerson);
         if (!owner) return refuse({ code: 'removed' });

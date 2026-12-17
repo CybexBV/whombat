@@ -19,6 +19,8 @@ import {
   channelSetupRouteAllowed,
   DeviceChannelsInput,
   type GivenRole,
+  GroupsInput,
+  groupsRouteAllowed,
   HOME_API,
   HOME_APP_PROLOGUE,
   HOME_INVITES_MAX,
@@ -77,6 +79,7 @@ import { decodeBase64, encodeBase64 } from '../homeBox/v2/tunnel-pipe';
 import { fakeHomeBackups, fakeMaintenance, fakeRecoveryCheck } from './fakeBackups';
 import { createDemoChannelSetup } from './fakeChannelSetup';
 import { createFakeHomeDiscovery } from './fakeDiscovery';
+import { createDemoGroups } from './fakeGroups';
 import { createFakeMoveAi } from './fakeMoveAi';
 import { createFakeMoveIn } from './fakeMoveIn';
 import { createFakeHomeNotify } from './fakeNotify';
@@ -339,6 +342,11 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
   const roleOf = (person: string) => home.people.find((p) => p.person === person)?.role ?? null;
   const setup = createDemoChannelSetup(iso, (message) =>
     live((conn) => roleOf(conn.person) === 'owner' && channelSetupRouteAllowed(conn.route), message),
+  );
+  const groups = createDemoGroups(
+    iso,
+    (message) => live((conn) => roleOf(conn.person) === 'owner' && groupsRouteAllowed(conn.route), message),
+    setup.channels,
   );
   /** Tells the open pages what to read again: everyone the people, the owner joins and invites, a person themselves. */
   const changed = (what: {
@@ -869,6 +877,10 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
     const person = home.people.find((p) => p.person === who.person);
     if (!person) return { ok: false, error: { code: 'removed' } };
     switch (call) {
+      case 'groups':
+        if (!groupsRouteAllowed(who.route))
+          return { ok: false, error: { code: 'not_allowed', need: 'owner' } };
+        return { ok: true, output: groups(GroupsInput.parse(input), person) };
       case 'devices.channels':
       case 'push.setup':
         if (!channelSetupRouteAllowed(who.route))

@@ -6,7 +6,12 @@ import {
   type PeerIdString,
   PushSetupInput,
 } from '@whombat/home-api/v2';
-import { CHANNEL_EXAMPLES, LEDGER_EXAMPLES, PUSH_EXAMPLES } from '@whombat/home-api/v2/examples';
+import {
+  CHANNEL_EXAMPLES,
+  GROUP_EXAMPLES,
+  LEDGER_EXAMPLES,
+  PUSH_EXAMPLES,
+} from '@whombat/home-api/v2/examples';
 import {
   fingerprint,
   generateIdentity,
@@ -397,6 +402,42 @@ describe('the fake world’s move from Home Assistant', () => {
     await link.close();
     const back = await session(box, app);
     await expect(back.call(setup, save)).rejects.toMatchObject(denied);
+    await back.close();
+  });
+
+  it('keeps a group preview on this box across direct sessions and blocks relay reads, saves and replays', async () => {
+    const { box } = await start('fresh');
+    const app = await generateIdentity();
+    await joinHomeBoxOverPipe({
+      pipe: letters(box),
+      appIdentity: app,
+      letters: FAKE_WORLD_HOME_LETTERS,
+      name: 'New owner',
+      joiner: { kind: 'browser', device: 'Firefox' },
+    });
+    box.linkOn();
+    const direct = await session(box, app, 'home_network');
+    const preview = await direct.call('groups', GROUP_EXAMPLES.approvePreview.input);
+    if (preview.status !== 'preview') throw new Error(preview.status);
+    const save = { ...GROUP_EXAMPLES.confirm.input, confirm: preview.confirm };
+    await direct.close();
+    const relay = await session(box, app);
+    const denied = { error: { code: 'not_allowed', need: 'owner' } };
+    await expect(relay.call('groups', GROUP_EXAMPLES.group.input)).rejects.toMatchObject(denied);
+    await expect(relay.call('groups', save)).rejects.toMatchObject(denied);
+    const link = await session(box, app, 'own_link');
+    expect(await link.call('groups', save)).toMatchObject({
+      again: false,
+      group: { held: 1, reviewed: { by: 'New owner' } },
+    });
+    await expect(relay.call('groups', save)).rejects.toMatchObject(denied);
+    await relay.close();
+    await link.close();
+    const back = await session(box, app, 'home_network');
+    expect(await back.call('groups', save)).toMatchObject({ again: true });
+    expect(await back.call('groups', GROUP_EXAMPLES.group.input)).toMatchObject({
+      rules: [{ state: 'held' }],
+    });
     await back.close();
   });
 
