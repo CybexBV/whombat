@@ -8,6 +8,7 @@
 
 import type { HomeError, OperationReviewOf, RulesOperationsOutput } from '@whombat/home-api/v2';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { homeRuleBurstView } from '../homeBox/ruleBurst';
 import { HomeBoxV2Error } from '../homeBox/v2/whombat';
 import { type HomeAppApi, homeAppError } from './api';
 import {
@@ -20,6 +21,7 @@ import {
   IMPORT_GAPS_LIMIT,
   readHomeOperationReview,
 } from './operationReview';
+import { useHomeRules } from './rulesReact';
 
 /** How a review stands: being read (with the steps so far), read whole, gone, changing all the time, or not read. */
 export type HomeOperationReviewState =
@@ -150,6 +152,8 @@ export interface HomeSwitchReviewState {
   main: HomeOperationReviewState;
   /** Every other rule of its group, in the order the review names them, each read after the rule itself. */
   peers: readonly { rule: string; review: HomeOperationReviewState }[];
+  /** Reasons a rule cannot switch on even though its individual operations may be valid. */
+  burstEffects: ReadonlyMap<string, string>;
   /** What the switch names: set once every list was read whole and each would be accepted. */
   reviewed: HomeRuleReviewed | null;
   /** Still reading: the rule, or one of the others. */
@@ -165,7 +169,22 @@ export interface HomeSwitchReviewState {
  * (`together`), each read whole. Once all are read and each would be accepted, `reviewed` is what `rules.switch` names:
  * the rule's digest and one `{ rule, reviewed }` per other rule.
  */
-export function useHomeSwitchReview(api: HomeAppApi | null, rule: string | null): HomeSwitchReviewState {
+export function useHomeSwitchReview(
+  api: HomeAppApi | null,
+  rule: string | null,
+  locale?: string | null,
+): HomeSwitchReviewState {
+  // Both screens already read every rule for names. Follow the same cache as edits and live updates arrive.
+  const rows = useHomeRules(api, { enabled: false }).data?.rules;
+  const burstEffects = useMemo(() => {
+    const effects = new Map<string, string>();
+    for (const row of rows ?? []) {
+      if (!row.burst) continue;
+      const burst = homeRuleBurstView(row, { locale, may: true });
+      if (burst) effects.set(row.rule, [burst.over, burst.effect, burst.repairLine].join(' '));
+    }
+    return effects;
+  }, [rows, locale]);
   const of = useMemo<OperationReviewOf | null>(() => (rule ? { of: 'rule', rule } : null), [rule]);
   const { review: main, again: againMain } = useHomeOperationReview(api, of);
   const [peers, setPeers] = useState<readonly { rule: string; review: HomeOperationReviewState }[]>([]);
@@ -201,19 +220,25 @@ export function useHomeSwitchReview(api: HomeAppApi | null, rule: string | null)
     };
   }, [api, groupKey]);
   const reviewed = useMemo(() => {
-    if (main.state !== 'ready') return null;
+    if (
+      main.state !== 'ready' ||
+      !rule ||
+      burstEffects.has(rule) ||
+      peers.some((p) => burstEffects.has(p.rule))
+    )
+      return null;
     const whole = new Map<string, HomeOperationReviewWhole>();
     for (const p of peers) if (p.review.state === 'ready') whole.set(p.rule, p.review.review);
     if (peers.length !== main.review.together.length) return null;
     return homeSwitchReviewed(main.review, whole);
-  }, [main, peers]);
+  }, [main, peers, rule, burstEffects]);
   const total = 1 + (together?.length ?? 0);
   const read = (main.state === 'ready' ? 1 : 0) + peers.filter((p) => p.review.state === 'ready').length;
   const stuck = (s: HomeOperationReviewState) =>
     s.state === 'gone' || s.state === 'changing' || s.state === 'failed';
   const reading =
     main.state !== 'idle' && !stuck(main) && !peers.some((p) => stuck(p.review)) && read < total;
-  return { main, peers, reviewed, reading, read, total, again: againMain };
+  return { main, peers, burstEffects, reviewed, reading, read, total, again: againMain };
 }
 
 /* Bring in's gaps ------------------------------------------------------------------------------------------------- */

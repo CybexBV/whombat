@@ -49,17 +49,24 @@ function open(
   as: 'owner' | 'member',
   path: (rule: (name: string) => string) => string,
   bursts: Record<string, RuleBurst>,
-  options: { locked?: string[] } = {},
+  options: { locked?: string[]; peer?: string } = {},
 ) {
   const services = fixtureServices({ homeBoxes: as });
   services.burrowMemory.set(null);
   const hub = services.homeBoxes as Hub;
-  const { asked } = answerOperationReviews(hub);
   const rule = (name: string) => {
     const found = hub.app.rules.rows().find((r) => r.name === name);
     if (!found) throw new Error(`no automation ${name}`);
     return found.rule;
   };
+  const { asked } = answerOperationReviews(
+    hub,
+    options.peer
+      ? {
+          together: { [rule('Good night')]: [rule(options.peer)] },
+        }
+      : {},
+  );
   const byId = new Map(Object.entries(bursts).map(([name, burst]) => [rule(name), burst]));
   for (const name of options.locked ?? []) hub.app.rules.setCheck(rule(name), { editable: false });
   const withBurst = <R,>(row: R): R => {
@@ -92,6 +99,23 @@ async function rowOf(id: string) {
 }
 
 describe('A rule’s burst on the web', () => {
+  it('holds a group switch when only the other automation exceeds the limit', async () => {
+    const user = userEvent.setup();
+    const peer = 'Blinds closed at night';
+    const { rule, sent } = open('owner', () => `${BASE}/automations`, { [peer]: ALL }, { peer });
+    await user.click(await waitForEl(`[data-home-rule-switch="${rule('Good night')}"]`));
+    const details = await waitForEl(`[data-home-operation-peer="${rule(peer)}"]`);
+    await waitFor(() => expect(details.querySelector('[data-home-operation-summary]')).toBeTruthy());
+    expect((details as HTMLDetailsElement).open).toBe(true);
+    expect(details.querySelector('[data-home-operation-summary="bad"]')?.textContent).toContain(
+      '24 commands',
+    );
+    const go = await waitForEl('[data-home-operation-switch]');
+    expect((go as HTMLButtonElement).disabled).toBe(true);
+    await user.click(go);
+    expect(sent('rules.switch')).toHaveLength(0);
+  });
+
   it('says what is over on the row, keeps its switch from going on and offers Edit to fix', async () => {
     const user = userEvent.setup();
     const { rule, sent } = open('owner', () => `${BASE}/automations`, { 'Good night': ALL });

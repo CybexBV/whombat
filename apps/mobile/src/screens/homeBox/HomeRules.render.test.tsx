@@ -131,7 +131,13 @@ const HOME_WHOMBAT = { device: 'home-whombat', name: 'Home Whombat' };
  */
 function hereFor(
   as: FakeHomePerson,
-  options: { minor?: number; hold?: boolean; burst?: boolean; reviews?: OperationReviewsOptions } = {},
+  options: {
+    minor?: number;
+    hold?: boolean;
+    burst?: boolean;
+    burstPeer?: string;
+    reviews?: OperationReviewsOptions;
+  } = {},
 ) {
   const fake = createFakeHomeApp({ as, via: HOME_WHOMBAT });
   const entry = fake.entry();
@@ -154,6 +160,16 @@ function hereFor(
     ...base,
     call: ((call, input) => {
       asked.push({ call, input: input as Record<string, unknown> });
+      if (options.burstPeer && call === 'rules') {
+        return base.call('rules', {}).then((out) => ({
+          ...out,
+          rules: out.rules.map((row) =>
+            row.rule === options.burstPeer
+              ? { ...row, burst: { part: 'do', commands: 24, max: 20, windowMs: 1000, perDevice: false } }
+              : row,
+          ),
+        }));
+      }
       if (options.burst && call === 'rule') {
         return base.call(call, input).then((row) => ({
           ...row,
@@ -1086,6 +1102,32 @@ describe('what an automation sends, on the phone (Home API 2.28)', () => {
       on: true,
       reviewed: reviewed({ of: 'rule', rule: night }),
     });
+    await screen.unmount();
+  });
+
+  it('holds a group switch when only the other automation exceeds the limit', async () => {
+    const probe = hereFor('owner');
+    const night = probe.rule('Good night');
+    const blinds = probe.rule('Blinds closed at night');
+    const { here, sent } = hereFor('owner', {
+      burstPeer: blinds,
+      reviews: { together: { [night]: [blinds] } },
+    });
+    const { screen } = await drawHome(here, 'automations');
+    await act(async () => {
+      switches(screen)
+        .find((n) => String(n.props.accessibilityLabel).includes('Good night'))
+        ?.props.onPress?.({});
+    });
+    await until(() => sent('rules.operations').some((a) => (a.of as { rule: string }).rule === blinds));
+    await screen.settle();
+    expect(buttonOf(screen, OW.sheet.switchOnAll(2))?.disabled).toBe(true);
+    expect(screen.all('View').some((n) => n.props.testID === 'home-operation-summary-bad')).toBe(true);
+    expect(
+      screen.all('Pressable').find((n) => n.props.testID === `home-operation-peer-${blinds}`)?.props
+        .accessibilityState.expanded,
+    ).toBe(true);
+    expect(sent('rules.switch')).toHaveLength(0);
     await screen.unmount();
   });
 

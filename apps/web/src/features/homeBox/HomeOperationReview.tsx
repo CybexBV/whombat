@@ -281,7 +281,7 @@ function SwitchReview({ r }: { r: HomeRulesHere }) {
   const w = useLocaleWords(homeOperationWords);
   const names = useOperationNames(r);
   const ask = r.switching.review;
-  const review = useHomeSwitchReview(r.app, ask?.rule ?? null);
+  const review = useHomeSwitchReview(r.app, ask?.rule ?? null, r.o.locale);
   const [refused, setRefused] = useState<HomeError | null>(null);
   const [busy, setBusy] = useState(false);
   const locale = r.o.locale ?? null;
@@ -292,7 +292,9 @@ function SwitchReview({ r }: { r: HomeRulesHere }) {
     ? (homeOperationRefusalText(refused, { names, purpose: 'switch', locale }) ??
       homeAppErrorText(refused, { locale }))
     : null;
-  const blockedPeer = review.peers.find((p) => p.review.state === 'ready' && !p.review.review.accepts);
+  const blockedPeer = review.peers.find(
+    (p) => review.burstEffects.has(p.rule) || (p.review.state === 'ready' && !p.review.review.accepts),
+  );
   const go = async () => {
     if (!review.reviewed || busy) return;
     setBusy(true);
@@ -322,6 +324,7 @@ function SwitchReview({ r }: { r: HomeRulesHere }) {
           {peers.length ? <h3 className={op.partTitle}>{w.sheet.itself}</h3> : null}
           <OperationReviewBody
             state={review.main}
+            burstEffect={review.burstEffects.get(ask.rule)}
             names={names}
             purpose="switch"
             w={w}
@@ -332,7 +335,8 @@ function SwitchReview({ r }: { r: HomeRulesHere }) {
         </section>
         {review.peers.map((p) => {
           const peerName = names.rule?.(p.rule) ?? w.sheet.also;
-          const blocks = p.review.state === 'ready' && !p.review.review.accepts;
+          const blocks =
+            review.burstEffects.has(p.rule) || (p.review.state === 'ready' && !p.review.review.accepts);
           return (
             <details
               key={p.rule}
@@ -351,6 +355,7 @@ function SwitchReview({ r }: { r: HomeRulesHere }) {
               </summary>
               <OperationReviewBody
                 state={p.review}
+                burstEffect={review.burstEffects.get(p.rule)}
                 names={names}
                 purpose="switch"
                 w={w}
