@@ -31,6 +31,10 @@
  * action and the room it expects the player in. It acts only with an owner's or admin's media grant for the rule
  * (`media.ts`). An app below 2.35 reads such a rule without its media steps and can't save over it (`ruleEditRefusal`).
  *
+ * From 2.38 a scene may hold ordered media steps besides its values, or media steps only (`SceneRow.media`,
+ * `media-scene.ts`), acting under the scene's media grant. An app below 2.38 reads a scene without them, never sees a
+ * scene of media steps only, can't edit a scene with them (`sceneEditRefusal`) and applies only its values.
+ *
  * People don't write rules. A person tells the assistant in plain words; the assistant drafts the rule
  * (`rules.draft`), the Home box answers it as one plain sentence (`says`) with what it would set, and a person confirms
  * it in their own session (`rules.save`). A new rule starts off; a person switches it on (`rules.switch`). The
@@ -79,6 +83,15 @@ import {
   setOptionProblems,
   timeIfProblems,
 } from './light-steps.js';
+import {
+  HOME_MEDIA_SCENE_MINOR,
+  SceneMediaDigest,
+  SceneMediaOutcomes,
+  SceneMediaSteps,
+  SceneMediaView,
+  sceneApplyOutcomeFits,
+  sceneMediaRoomProblems,
+} from './media-scene.js';
 import { HOME_MEDIA_MINOR, RULE_MEDIA_STEP, ruleDoUses235 } from './media-steps.js';
 import { PLACE_MODES, PlaceMode } from './mode.js';
 import { PersonId } from './people.js';
@@ -755,45 +768,76 @@ export function sceneSetsUse28(sets: readonly SceneSet[]): boolean {
 }
 
 /**
- * Whether an asker at `askerMinor` may draft an edit to a scene whose stored entries are `existingSets`.
- * Returns an `unsupported_version` refusal when the scene contains 2.8 colour entries, keeping older apps
- * from saving a stripped list and deleting the scene's colour settings; null when editing is safe.
+ * Whether an asker at `askerMinor` may draft an edit to a scene whose stored entries are `existingSets` and, from 2.38,
+ * whose stored media steps are `existingMedia`. Returns an `unsupported_version` refusal when the scene contains 2.8
+ * colour entries or media steps the asker can't show, keeping older apps from saving a stripped list and deleting the
+ * scene's colour settings or media steps; null when editing is safe. The Home box asks it too before an older asker
+ * saves a draft (`scenes.save`) with media steps, so such an asker never stores one it didn't see.
  */
 export function sceneEditRefusal(
   existingSets: readonly SceneSet[],
   askerMinor: number,
   homeBox: HomeApiVersion,
+  existingMedia: readonly unknown[] | null = null,
 ): { code: 'unsupported_version'; homeBox: HomeApiVersion; whoMustUpdate: 'whombat' } | null {
-  if (sceneSetsUse28(existingSets) && askerMinor < HOME_RULES_PEOPLE_MINOR) {
+  if (
+    (sceneSetsUse28(existingSets) && askerMinor < HOME_RULES_PEOPLE_MINOR) ||
+    ((existingMedia?.length ?? 0) > 0 && askerMinor < HOME_MEDIA_SCENE_MINOR)
+  ) {
     return { code: 'unsupported_version', homeBox, whoMustUpdate: 'whombat' };
   }
   return null;
 }
+const eachValueOnce = (all: readonly SceneSet[]) =>
+  new Set(all.map((x) => `${x.device}.${x.control}`)).size === all.length;
 /** What a scene sets, each value once: two wanted values for one light would leave it to chance which wins. */
 export const SceneSets = z
   .array(SceneSet)
   .min(1)
   .max(SCENE_SETS_MAX)
-  .refine(
-    (all) => new Set(all.map((x) => `${x.device}.${x.control}`)).size === all.length,
-    'each value once',
-  );
+  .refine(eachValueOnce, 'each value once');
+/**
+ * What a scene sets, as its row, draft and edit carry it: from 2.38 nothing at all when it has media steps
+ * (`sceneDoesSomething`), else as `SceneSets`.
+ */
+const SceneSetsOrNone = z.array(SceneSet).max(SCENE_SETS_MAX).refine(eachValueOnce, 'each value once');
 
-export const SceneRow = z.object({
-  scene: SceneId,
-  name: Name,
-  says: RuleSentence,
-  /** Its room, where it is a button; null for the whole home. */
-  room: RoomId.nullable(),
-  sets: SceneSets,
-  /** The Home Assistant scene it was brought in from, if it was. */
-  from: HaEntityId.nullable(),
-  lastApplied: z.object({ at: Timestamp, by: SetBy }).nullable(),
-  /** A device it sets is gone or can't be set any more. */
-  problem: RuleProblem.nullable(),
-  /** The rules that apply it: any of them may, so as many as there can be rules. */
-  usedBy: z.array(RuleId).max(RULES_MAX),
-});
+/**
+ * A scene sets a value or (2.38) has a media step, and a room's scene's media steps stay in that room
+ * (`sceneMediaRoomProblems`). `steps` picks the media steps from where the object keeps them.
+ */
+function sceneDoesSomething<T extends { sets: readonly SceneSet[]; room: string | null }>(
+  steps: (scene: T) => readonly z.infer<typeof SceneMediaSteps>[number][] | undefined,
+  base: readonly (string | number)[],
+) {
+  return (scene: T, ctx: z.RefinementCtx) => {
+    const media = steps(scene);
+    if (scene.sets.length === 0 && media === undefined)
+      ctx.addIssue({ code: 'custom', path: ['sets'], message: 'a scene sets something' });
+    for (const path of sceneMediaRoomProblems(scene.room, media, base))
+      ctx.addIssue({ code: 'custom', path, message: 'stays in the scene’s room' });
+  };
+}
+
+export const SceneRow = z
+  .object({
+    scene: SceneId,
+    name: Name,
+    says: RuleSentence,
+    /** Its room, where it is a button; null for the whole home. */
+    room: RoomId.nullable(),
+    sets: SceneSetsOrNone,
+    /** From 2.38: its media steps, in order, with what they ask of this person (`media-scene.ts`); absent with none. */
+    media: SceneMediaView.optional(),
+    /** The Home Assistant scene it was brought in from, if it was. */
+    from: HaEntityId.nullable(),
+    lastApplied: z.object({ at: Timestamp, by: SetBy }).nullable(),
+    /** A device it sets is gone or can't be set any more. */
+    problem: RuleProblem.nullable(),
+    /** The rules that apply it: any of them may, so as many as there can be rules. */
+    usedBy: z.array(RuleId).max(RULES_MAX),
+  })
+  .superRefine(sceneDoesSomething((row) => row.media?.steps, ['media', 'steps']));
 export type SceneRow = z.infer<typeof SceneRow>;
 
 export const ScenesInput = z.object({
@@ -807,23 +851,31 @@ export const ScenesList = z.object({
   next: RulesCursor.nullable(),
 });
 
-export const SceneDraftInput = z.strictObject({
-  scene: SceneId.optional(),
-  name: Name,
-  room: RoomId.nullable(),
-  sets: SceneSets,
-});
+export const SceneDraftInput = z
+  .strictObject({
+    scene: SceneId.optional(),
+    name: Name,
+    room: RoomId.nullable(),
+    sets: SceneSetsOrNone,
+    /** From 2.38: the scene's media steps, in order; absent with none. */
+    media: SceneMediaSteps.optional(),
+  })
+  .superRefine(sceneDoesSomething((draft) => draft.media, ['media']));
 
-export const SceneDraft = z.object({
-  draft: RuleDraftId,
-  scene: SceneId.nullable(),
-  name: Name,
-  says: RuleSentence,
-  room: RoomId.nullable(),
-  sets: SceneSets,
-  by: DraftBy,
-  until: Timestamp,
-});
+export const SceneDraft = z
+  .object({
+    draft: RuleDraftId,
+    scene: SceneId.nullable(),
+    name: Name,
+    says: RuleSentence,
+    room: RoomId.nullable(),
+    sets: SceneSetsOrNone,
+    /** From 2.38: the scene's media steps, in order; absent with none. */
+    media: SceneMediaSteps.optional(),
+    by: DraftBy,
+    until: Timestamp,
+  })
+  .superRefine(sceneDoesSomething((draft) => draft.media, ['media']));
 
 /** Delete a scene; the rules that applied it say so (`scene_gone`) until someone changes them. */
 export const SceneDeleteOutput = z.object({
@@ -834,25 +886,42 @@ export const SceneDeleteOutput = z.object({
 /**
  * Apply a scene, as one control per value: a request id per press (the same again after a lost answer sends nothing
  * and answers as before), nothing while paused, each value within its range. A screen applies only the scenes of a
- * room whose Room widget it shows (`screenMayApplyScene`).
+ * room whose Room widget it shows (`screenMayApplyScene`). From 2.38 its media steps follow, in order
+ * (`media-scene.ts`); `confirm` is the person's yes to the steps that ask them first, naming the digest of the steps
+ * they were shown.
  */
-export const SceneApplyInput = z.strictObject({ scene: SceneId, request: RequestId });
-
-export const SceneApplyOutput = z.object({
+export const SceneApplyInput = z.strictObject({
   scene: SceneId,
   request: RequestId,
-  /** Everything reports what was wanted, some is on its way, or some was refused or not confirmed. */
-  outcome: z.enum(['confirmed', 'on_its_way', 'partly']),
-  values: z
-    .array(
-      z.object({
-        value: ValueId,
-        outcome: z.enum(['confirmed', 'on_its_way', 'not_confirmed', 'refused']),
-        reading: Reading.nullable(),
-      }),
-    )
-    .min(1)
-    .max(32),
-  at: Timestamp,
-  again: z.boolean(),
+  confirm: SceneMediaDigest.optional(),
 });
+
+export const SceneApplyOutput = z
+  .object({
+    scene: SceneId,
+    request: RequestId,
+    /** Everything reports what was wanted, some is on its way, or some was refused or not confirmed. */
+    outcome: z.enum(['confirmed', 'on_its_way', 'partly']),
+    /** Each value; from 2.38 none for a scene of media steps only. */
+    values: z
+      .array(
+        z.object({
+          value: ValueId,
+          outcome: z.enum(['confirmed', 'on_its_way', 'not_confirmed', 'refused']),
+          reading: Reading.nullable(),
+        }),
+      )
+      .max(SCENE_SETS_MAX),
+    /** From 2.38: how each media step went, in order (`media-scene.ts`); absent for a scene without them. */
+    media: SceneMediaOutcomes.optional(),
+    at: Timestamp,
+    again: z.boolean(),
+  })
+  .refine((o) => o.values.length > 0 || o.media !== undefined, {
+    path: ['values'],
+    message: 'a press does something',
+  })
+  .refine((o) => sceneApplyOutcomeFits(o.outcome, o.media), {
+    path: ['outcome'],
+    message: 'partly when a step didn’t go',
+  });

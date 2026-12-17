@@ -28,7 +28,9 @@
  *   nothing is stored. A grant holds the operations and players reviewed, each pinned to its room, identity and volume
  *   ceiling, for 1 to 365 days or until revoked. A step outside it, or a player that moved or was replaced, refuses at
  *   its run (`no_grant`, `room_changed`, `identity_changed`) and the rule's other steps run as usual. Revoking takes
- *   effect at once, by any route of the person (`media.revoke`).
+ *   effect at once, by any route of the person (`media.revoke`). From 2.38 a scene's media steps act under the scene's
+ *   grant the same way (`media-scene.ts`): its review reads them in order, and a person's yes at a press stands in for
+ *   Ask me, so an Ask me player is no problem of a scene's review.
  *
  * Granting is on the home network or the box's own Link; every other media call by any route of the person. Refusals
  * are answers of the calls, so 2.35 adds no error code. Below 2.35 the calls are unknown, and a rule's media steps are
@@ -48,6 +50,7 @@ import {
   MediaAct,
   MediaActKind,
   MediaKey,
+  MediaRefusal,
   MediaRemoteKey,
 } from './media-steps.js';
 import { OperationDigest, OperationPath } from './operation-reviews.js';
@@ -123,53 +126,6 @@ export const MEDIA_SOURCE_KINDS = [
 export const MEDIA_RADIO_BANDS = ['fm', 'dab', 'preset', 'local_stream'] as const;
 /** Who acted last on a player through the Home box: a person, a routine, a scene, a screen, a room's voice or a guest. */
 export const MEDIA_ACTORS = ['person', 'rule', 'scene', 'screen', 'voice', 'guest'] as const;
-
-/**
- * Why an action wasn't sent, or what went wrong after it was. Before sending: control is paused (`paused`) or a backup
- * is being restored (`restoring`); no such player (`unknown_player`); the operator's approval of it ended or was
- * withdrawn (`not_approved`); it is in another room than the one named (`wrong_room`) or moved since it was set up or
- * granted (`room_changed`); the asker may not (`not_allowed`: a member joining rooms, a private player for a screen);
- * its permission is Off (`permission_off`) or Ask me without the person's yes (`needs_confirm`); a routine's step has
- * no grant that covers it now (`no_grant`) or its grant ended (`grant_expired`) or was revoked (`grant_revoked`); the
- * player is offline (`offline`), busy (`busy`) or a lamp still cooling (`cooling`); it doesn't offer the action, the
- * source or the preset (`not_supported`, `unknown_source`, `unknown_preset`); a value outside its range or above its
- * ceiling (`out_of_range`) or options that don't fit (`invalid`); too many players reached or asks this minute
- * (`limit`); it isn't the device it was when granted (`identity_changed`); it was cancelled before sending
- * (`cancelled`). After sending: no answer in time (`timeout`); a person changed it by hand meanwhile
- * (`manual_override`); its state couldn't be confirmed (`unconfirmed`); or anything else (`failed`), which never says
- * more.
- */
-export const MEDIA_REFUSALS = [
-  'paused',
-  'restoring',
-  'unknown_player',
-  'not_approved',
-  'wrong_room',
-  'room_changed',
-  'not_allowed',
-  'permission_off',
-  'needs_confirm',
-  'no_grant',
-  'grant_expired',
-  'grant_revoked',
-  'offline',
-  'busy',
-  'cooling',
-  'not_supported',
-  'unknown_source',
-  'unknown_preset',
-  'out_of_range',
-  'invalid',
-  'limit',
-  'identity_changed',
-  'cancelled',
-  'timeout',
-  'manual_override',
-  'unconfirmed',
-  'failed',
-] as const;
-export const MediaRefusal = z.enum(MEDIA_REFUSALS);
-export type MediaRefusal = z.infer<typeof MediaRefusal>;
 
 const unique = <T>(all: readonly T[]) => new Set(all).size === all.length;
 const Percent = z.int().min(0).max(100);
@@ -460,7 +416,8 @@ export type MediaReviewInput = z.infer<typeof MediaReviewInput>;
 /**
  * The review of a rule's or scene's media steps now. `blocks`: a grant is refused, for a step's problem or because
  * the steps together reach more than `MEDIA_FAN_OUT_MAX` players (`fanOut`). A subject without media steps has an
- * empty review, which grants nothing.
+ * empty review, which grants nothing. From 2.38 a scene's steps are reviewed as a rule's are, at their places among
+ * its steps; in a room's scene, a step that would reach a player of another room has the problem `wrong_room`.
  */
 export const MediaReviewOutput = z.discriminatedUnion('status', [
   z

@@ -49,7 +49,9 @@
  * below hears a rule's steps without its media steps, a list left empty as one wait of a second and an until of media
  * steps only as none (`media-for-minor.ts`); such a rule says `editable: false` and can't be saved over, and the media,
  * online account and maintenance review calls are unknown to it. From 2.37 an asker at 2.36 or below hears no rule
- * row's `burst` (`without237`); `equipment.review` is unknown to it.
+ * row's `burst` (`without237`); `equipment.review` is unknown to it. From 2.38 an asker at 2.37 or below hears a scene
+ * without its media steps, no scene of media steps only and no press's media outcomes (`media-scene-for-minor.ts`);
+ * the Home box refuses its edit of such a scene and applies only the values it can show.
  */
 
 import { HISTORY_POINTS_MAX } from '../calls.js';
@@ -85,6 +87,8 @@ import {
 } from './lighting-for-minor.js';
 import { CHANGED_WHAT_2_12, CHANGED_WHAT_2_13, type HomeLiveMessage } from './live.js';
 import { withoutMediaParts } from './media-for-minor.js';
+import { HOME_MEDIA_SCENE_MINOR } from './media-scene.js';
+import { withoutSceneMedia } from './media-scene-for-minor.js';
 import { HOME_MEDIA_MINOR } from './media-steps.js';
 import { HOME_MIGRATION_MINOR } from './migration.js';
 import { HOME_MOVE_AI_MINOR, type MoveAiDecided } from './move-ai.js';
@@ -1008,7 +1012,6 @@ function without228<N extends HomeCallName>(call: N, given: HomeCallOutput<N>): 
   }
 }
 
-/** An answer's output as an asker at `minor` of major 2 may hear it. New calls are gated by readCall before dispatch. */
 /** A rule row without what 2.37 added (`burst`): the same object when it has none. */
 function rowWithout237<R>(row: R): R {
   if (typeof row !== 'object' || row === null || !('burst' in row)) return row;
@@ -1033,12 +1036,14 @@ function without237<N extends HomeCallName>(call: N, given: HomeCallOutput<N>): 
   }
 }
 
+/** An answer's output as an asker at `minor` of major 2 may hear it. New calls are gated by readCall before dispatch. */
 export function answerForMinor<N extends HomeCallName>(
   call: N,
   given: HomeCallOutput<N>,
   minor: number,
 ): HomeCallOutput<N> {
-  const before237 = minor < HOME_EQUIPMENT_MINOR ? without237(call, given) : given;
+  const before238 = minor < HOME_MEDIA_SCENE_MINOR ? withoutSceneMedia(call, given) : given;
+  const before237 = minor < HOME_EQUIPMENT_MINOR ? without237(call, before238) : before238;
   const before235 = minor < HOME_MEDIA_MINOR ? withoutMediaParts(call, before237) : before237;
   const before232 = minor < HOME_LIGHTING_MINOR ? withoutLightingParts(call, before235) : before235;
   const before231 = minor < HOME_CAMERAS_MINOR ? withoutCameraSources(call, before232) : before232;
