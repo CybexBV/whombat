@@ -136,7 +136,14 @@ export async function factsOf(
     .from(financeAccountantFacts)
     .where(inArray(financeAccountantFacts.fileId, [...fileIds]))
     .orderBy(asc(financeAccountantFacts.id));
-  for (const r of rows) out.set(r.fileId, [...(out.get(r.fileId) ?? []), r]);
+  for (const r of rows) {
+    let list = out.get(r.fileId);
+    if (!list) {
+      list = [];
+      out.set(r.fileId, list);
+    }
+    list.push(r);
+  }
   return out;
 }
 

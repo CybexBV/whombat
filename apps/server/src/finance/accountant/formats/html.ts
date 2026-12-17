@@ -46,21 +46,27 @@ const BLOCK_TAGS = new Set([
 ]);
 const CELL_TAGS = new Set(['td', 'th']);
 
+const UTF16LE_DECODER = new TextDecoder('utf-16le');
+const UTF16BE_DECODER = new TextDecoder('utf-16be');
+const LATIN1_DECODER = new TextDecoder('latin1');
+const WIN1252_DECODER = new TextDecoder('windows-1252');
+const UTF8_FATAL_DECODER = new TextDecoder('utf-8', { fatal: true, ignoreBOM: false });
+
 /** Decodes HTML bytes, honoring UTF-16 BOM and `<meta charset="...">`, falling back from UTF-8 to Windows-1252. */
 export function decodeHtmlBytes(bytes: Uint8Array): string {
-  if (bytes[0] === 0xff && bytes[1] === 0xfe) return new TextDecoder('utf-16le').decode(bytes.subarray(2));
-  if (bytes[0] === 0xfe && bytes[1] === 0xff) return new TextDecoder('utf-16be').decode(bytes.subarray(2));
-  const head = new TextDecoder('latin1').decode(bytes.subarray(0, 2048));
+  if (bytes[0] === 0xff && bytes[1] === 0xfe) return UTF16LE_DECODER.decode(bytes.subarray(2));
+  if (bytes[0] === 0xfe && bytes[1] === 0xff) return UTF16BE_DECODER.decode(bytes.subarray(2));
+  const head = LATIN1_DECODER.decode(bytes.subarray(0, 2048));
   const declared =
     /<meta[^>]+charset\s*=\s*["']?\s*([a-z0-9_-]+)/i.exec(head)?.[1]?.toLowerCase() ??
     /^\s*<\?xml[^>]*encoding\s*=\s*["']([^"']+)["']/i.exec(head)?.[1]?.toLowerCase();
   if (declared && /^(iso-?8859-1|iso-?8859-15|latin-?1|windows-1252|cp1252)$/.test(declared)) {
-    return new TextDecoder('windows-1252').decode(bytes);
+    return WIN1252_DECODER.decode(bytes);
   }
   try {
-    return new TextDecoder('utf-8', { fatal: true, ignoreBOM: false }).decode(bytes);
+    return UTF8_FATAL_DECODER.decode(bytes);
   } catch {
-    return new TextDecoder('windows-1252').decode(bytes);
+    return WIN1252_DECODER.decode(bytes);
   }
 }
 

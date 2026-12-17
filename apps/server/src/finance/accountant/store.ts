@@ -20,7 +20,7 @@ import {
   newId,
 } from '@whombat/core';
 import { type AccountantBusiness, accountantKindIsPrivate, accountantPlacement } from '@whombat/core/finance';
-import { and, eq, isNull, lt, notInArray } from 'drizzle-orm';
+import { and, eq, inArray, isNull, lt, notInArray, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { ApplyContext } from '../../commit/types';
 import type { Tx } from '../../db/client';
@@ -131,20 +131,12 @@ function sourceOf(fact: AccountantFact): AccountantReadSource {
   return fact.evidence.source;
 }
 
-/**
- * Writes a read into a file's row (see the header): where it goes, what it is, its facts and pages. The facts the rules
- * read are replaced; AI's and the owner's stay. Returns the business it is in now.
- */
-export async function applyRead(
-  tx: Tx,
-  ctx: Pick<ApplyContext, 'burrow' | 'now' | 'background' | 'services'>,
-  row: AccountantFileRow,
+function resolveReadFields(
   read: AccountantRead,
   chosen: string | null,
   box: ReadContext,
-  /** The owner put the file in `chosen` themselves: their choice stands over what its numbers say. */
-  ownersChoice = false,
-): Promise<string | null> {
+  ownersChoice: boolean,
+) {
   const personal = read.identifiers.privatePerson || accountantKindIsPrivate(read.kind);
   const placed = personal
     ? chosen && box.soleTraders.has(chosen)
@@ -160,14 +152,16 @@ export async function applyRead(
     ...(personal ? [{ code: 'private_person' as const, at: null }] : []),
   ].slice(0, 20);
   const readState = readStateOf(read, adminId, personal, box.aiOn);
-  const facts = personal
-    ? []
-    : [...read.facts, ...submissionFacts(read)].slice(0, FINANCE_ACCOUNTANT_FACTS_MAX);
-  if (!personal && read.facts.length + submissionFacts(read).length > FINANCE_ACCOUNTANT_FACTS_MAX)
+  const extraFacts = personal ? [] : submissionFacts(read);
+  const facts = personal ? [] : [...read.facts, ...extraFacts].slice(0, FINANCE_ACCOUNTANT_FACTS_MAX);
+  if (!personal && read.facts.length + extraFacts.length > FINANCE_ACCOUNTANT_FACTS_MAX)
     problems.push({ code: 'too_many_facts', at: null });
-  await tx
-    .update(financeAccountantFiles)
-    .set({
+  return {
+    personal,
+    adminId,
+    readState,
+    facts,
+    columns: {
       adminId,
       kind: read.kind,
       role: read.role,
@@ -176,14 +170,71 @@ export async function applyRead(
       readState,
       periodFrom: read.period?.from ?? null,
       periodTo: read.period?.to ?? null,
-      periodKey: null,
+      periodKey: null as string | null,
       fiscalYear: read.fiscalYear,
-      groupId: null,
-      supersededBy: null,
+      groupId: null as string | null,
+      supersededBy: null as string | null,
       reference: read.reference?.slice(0, 120) ?? null,
       stampedAt: read.stampedAt?.slice(0, 40) ?? null,
       identifiers: read.identifiers,
       problems: problems.slice(0, 20),
+    },
+  };
+}
+
+function factInsertRows(
+  burrowId: string,
+  fileId: string,
+  facts: readonly AccountantFact[],
+  now: Date,
+): (typeof financeAccountantFacts.$inferInsert)[] {
+  return facts.map((f) => ({
+    burrowId,
+    fileId,
+    key: f.key,
+    valueType: f.value.type,
+    amount: f.value.type === 'amount' ? f.value.amount : null,
+    currency: f.value.type === 'amount' ? f.value.currency : null,
+    day: f.value.type === 'date' ? f.value.date : null,
+    text: f.value.type === 'text' ? f.value.text : null,
+    source: sourceOf(f),
+    evidence: f.evidence,
+    createdAt: now,
+  }));
+}
+
+function pageInsertRows(
+  burrowId: string,
+  documentId: string,
+  pages: readonly string[],
+  now: Date,
+): (typeof financeDocumentPages.$inferInsert)[] {
+  return pages
+    .slice(0, PAGES_MAX)
+    .map((text, i) => ({ page: i + 1, text: text.replaceAll('\u0000', '').slice(0, PAGE_TEXT_MAX) }))
+    .filter((p) => p.text.trim().length > 0)
+    .map((p) => ({ burrowId, documentId, page: p.page, text: p.text, createdAt: now }));
+}
+
+/**
+ * Writes a read into a file's row (see the header): where it goes, what it is, its facts and pages. The facts the rules
+ * read are replaced; AI's and the owner's stay. Returns the business it is in now.
+ */
+export async function applyRead(
+  tx: Tx,
+  ctx: Pick<ApplyContext, 'burrow' | 'now' | 'background' | 'services'>,
+  row: AccountantFileRow,
+  read: AccountantRead,
+  chosen: string | null,
+  box: ReadContext,
+  /** The owner put the file in `chosen` themselves: their choice stands over what its numbers say. */
+  ownersChoice = false,
+): Promise<string | null> {
+  const resolved = resolveReadFields(read, chosen, box, ownersChoice);
+  await tx
+    .update(financeAccountantFiles)
+    .set({
+      ...resolved.columns,
       version: row.version + 1,
       updatedAt: ctx.now,
     })
@@ -197,27 +248,15 @@ export async function applyRead(
         notInArray(financeAccountantFacts.source, ['ai', 'owner']),
       ),
     );
-  if (facts.length > 0)
-    await tx.insert(financeAccountantFacts).values(
-      facts.map((f) => ({
-        burrowId: ctx.burrow.id,
-        fileId: row.id,
-        key: f.key,
-        valueType: f.value.type,
-        amount: f.value.type === 'amount' ? f.value.amount : null,
-        currency: f.value.type === 'amount' ? f.value.currency : null,
-        day: f.value.type === 'date' ? f.value.date : null,
-        text: f.value.type === 'text' ? f.value.text : null,
-        source: sourceOf(f),
-        evidence: f.evidence,
-        createdAt: ctx.now,
-      })),
-    );
-  if (!personal && read.pages) await keepPages(tx, ctx, row.documentId, read.pages);
+  if (resolved.facts.length > 0)
+    await tx
+      .insert(financeAccountantFacts)
+      .values(factInsertRows(ctx.burrow.id, row.id, resolved.facts, ctx.now));
+  if (!resolved.personal && read.pages) await keepPages(tx, ctx, row.documentId, read.pages);
   // Its business lets AI read what the rules couldn't tell: start now rather than at the next round.
-  if (readState === 'waits_for_ai')
+  if (resolved.readState === 'waits_for_ai')
     emitFinanceHook(ctx, 'accountantFileWaitsForAi', { burrowId: ctx.burrow.id, fileId: row.id });
-  return adminId;
+  return resolved.adminId;
 }
 
 /** A file's page texts for its document, unless its document has them already (read as a dossier's, say). */
@@ -227,16 +266,110 @@ async function keepPages(
   documentId: string,
   pages: readonly string[],
 ): Promise<void> {
-  const rows = pages
-    .slice(0, PAGES_MAX)
-    .map((text, i) => ({ page: i + 1, text: text.replaceAll('\u0000', '').slice(0, PAGE_TEXT_MAX) }))
-    .filter((p) => p.text.trim().length > 0)
-    .map((p) => ({ burrowId: ctx.burrow.id, documentId, page: p.page, text: p.text, createdAt: ctx.now }));
+  const rows = pageInsertRows(ctx.burrow.id, documentId, pages, ctx.now);
   if (rows.length > 0) await tx.insert(financeDocumentPages).values(rows).onConflictDoNothing();
   await tx
     .update(financeDocuments)
     .set({ textExtracted: true, pageCount: Math.min(pages.length, PAGES_MAX), updatedAt: ctx.now })
     .where(and(eq(financeDocuments.id, documentId), eq(financeDocuments.textExtracted, false)));
+}
+
+/**
+ * Inserts a batch of newly added ZIP files directly with their already-computed reads (avoiding per-file dummy inserts,
+ * immediate updates and empty fact deletes). Skips any document that already has a live accountant file row.
+ */
+export async function storeAccountantBatchFiles(
+  tx: Tx,
+  ctx: Pick<ApplyContext, 'burrow' | 'now' | 'actor' | 'background' | 'services'>,
+  items: readonly {
+    documentId: string;
+    name: string;
+    adminId: string | null;
+    batchId: string;
+    path: string;
+    addedBy: string | null;
+    read: AccountantRead;
+  }[],
+  box: ReadContext,
+): Promise<number> {
+  if (items.length === 0) return 0;
+  const docIds = [...new Set(items.map((i) => i.documentId))];
+  const live = new Set(
+    (
+      await tx
+        .select({ documentId: financeAccountantFiles.documentId })
+        .from(financeAccountantFiles)
+        .where(
+          and(
+            eq(financeAccountantFiles.burrowId, ctx.burrow.id),
+            inArray(financeAccountantFiles.documentId, docIds),
+            isNull(financeAccountantFiles.removedAt),
+          ),
+        )
+    ).map((r) => r.documentId),
+  );
+
+  const fileRows: (typeof financeAccountantFiles.$inferInsert)[] = [];
+  const factRows: (typeof financeAccountantFacts.$inferInsert)[] = [];
+  const pageRows: (typeof financeDocumentPages.$inferInsert)[] = [];
+  const extractedDocs = new Map<string, number>();
+  const waitingForAi: string[] = [];
+
+  for (const item of items) {
+    if (live.has(item.documentId)) continue;
+    live.add(item.documentId);
+    const fileId = newId('financeAccountantFile');
+    const resolved = resolveReadFields(item.read, item.adminId, box, false);
+    fileRows.push({
+      id: fileId,
+      burrowId: ctx.burrow.id,
+      documentId: item.documentId,
+      batchId: item.batchId,
+      path: item.path,
+      name: item.name.slice(0, 255),
+      ...resolved.columns,
+      addedAt: ctx.now,
+      addedBy: item.addedBy,
+      updatedAt: ctx.now,
+    });
+    if (resolved.facts.length > 0) {
+      factRows.push(...factInsertRows(ctx.burrow.id, fileId, resolved.facts, ctx.now));
+    }
+    if (!resolved.personal && item.read.pages) {
+      pageRows.push(...pageInsertRows(ctx.burrow.id, item.documentId, item.read.pages, ctx.now));
+      extractedDocs.set(item.documentId, Math.min(item.read.pages.length, PAGES_MAX));
+    }
+    if (resolved.readState === 'waits_for_ai') waitingForAi.push(fileId);
+  }
+
+  if (fileRows.length === 0) return 0;
+  await tx.insert(financeAccountantFiles).values(fileRows);
+  for (let i = 0; i < factRows.length; i += 500) {
+    await tx.insert(financeAccountantFacts).values(factRows.slice(i, i + 500));
+  }
+  for (let i = 0; i < pageRows.length; i += 500) {
+    await tx
+      .insert(financeDocumentPages)
+      .values(pageRows.slice(i, i + 500))
+      .onConflictDoNothing();
+  }
+  if (extractedDocs.size > 0) {
+    const nowIso = ctx.now.toISOString();
+    const docValues = sql.join(
+      [...extractedDocs].map(([id, pageCount]) => sql`(${id}::text, ${pageCount}::integer)`),
+      sql`, `,
+    );
+    await tx.execute(sql`
+      update finance_documents as d
+      set text_extracted = true, page_count = v.page_count, updated_at = ${nowIso}::timestamptz
+      from (values ${docValues}) as v(id, page_count)
+      where d.id = v.id and d.text_extracted = false
+    `);
+  }
+  for (const fileId of waitingForAi) {
+    emitFinanceHook(ctx, 'accountantFileWaitsForAi', { burrowId: ctx.burrow.id, fileId });
+  }
+  return fileRows.length;
 }
 
 /** A new file row for a stored document, still to be read: in the business it was added in, until its read says. */

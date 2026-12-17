@@ -174,7 +174,11 @@ function isVpbBeginTimeContext(ctx: XbrlContext | undefined): boolean {
   return false;
 }
 
-function conceptMapForKind(kind: AccountantDocKind): Map<string, string> {
+const CONCEPT_MAP_CACHE = new Map<AccountantDocKind, ReadonlyMap<string, string>>();
+
+function conceptMapForKind(kind: AccountantDocKind): ReadonlyMap<string, string> {
+  const cached = CONCEPT_MAP_CACHE.get(kind);
+  if (cached) return cached;
   const map = new Map<string, string>();
   const addMessage = () => {
     for (const [c, k] of Object.entries(MESSAGE_CONCEPTS)) map.set(c, k);
@@ -209,6 +213,7 @@ function conceptMapForKind(kind: AccountantDocKind): Map<string, string> {
     default:
       break;
   }
+  CONCEPT_MAP_CACHE.set(kind, map);
   return map;
 }
 
@@ -535,8 +540,24 @@ const XBRL_INFRA_LOCALS = new Set([
   'footnoteLink',
 ]);
 
+const XBRL_METADATA_CONCEPTS = new Set([
+  'ChamberOfCommerceRegistrationNumber',
+  'LegalEntityName',
+  'LegalPersonName',
+  'BusinessName',
+  'WithholdingAgentName',
+  'WithholdingAgentIdentificationNumber',
+  'FinancialReportingPeriodCurrentStartDate',
+  'FinancialReportingPeriodCurrentEndDate',
+  'FinancialReportingPeriodEndDate',
+  'DividendMadeAvailableDate',
+  'MessageReferenceSupplierVAT',
+  'MessageReferenceSupplierICP',
+  'DateTimeCreation',
+]);
+
 /** Collects raw facts from an `<xbrli:xbrl>` element, descending into tuple wrappers if present. */
-function collectXbrlFacts(root: XmlElement): RawXbrlFact[] {
+function collectXbrlFacts(root: XmlElement, conceptMap: ReadonlyMap<string, string>): RawXbrlFact[] {
   const out: RawXbrlFact[] = [];
   const walk = (parent: XmlElement, depth: number) => {
     if (depth > 20) return;
@@ -544,6 +565,7 @@ function collectXbrlFacts(root: XmlElement): RawXbrlFact[] {
       if (depth === 0 && XBRL_INFRA_LOCALS.has(child.local)) continue;
       const contextRef = attr(child, 'contextRef')?.trim() ?? null;
       if (contextRef !== null) {
+        if (!conceptMap.has(child.local) && !XBRL_METADATA_CONCEPTS.has(child.local)) continue;
         if (attr(child, 'nil')?.toLowerCase() === 'true') continue;
         out.push({
           concept: child.local,
@@ -565,9 +587,12 @@ function collectXbrlFacts(root: XmlElement): RawXbrlFact[] {
 /** Reads a parsed `<xbrli:xbrl>` tree. */
 export function readXbrlTree(root: XmlElement): AccountantRead {
   const entrypoint = findEntrypointFromTree(root);
-  if (!entrypoint || !accountantEntrypointKind(entrypoint)) return emptyRead();
+  const mapped = entrypoint ? accountantEntrypointKind(entrypoint) : null;
+  if (!entrypoint || !mapped) return emptyRead();
   const contexts = parseXbrlContexts(kids(root, 'context'));
   const units = parseXbrlUnits(kids(root, 'unit'));
-  const rawFacts = collectXbrlFacts(root);
+  const rawFacts = accountantEntrypointIsPrivate(entrypoint)
+    ? []
+    : collectXbrlFacts(root, conceptMapForKind(mapped.kind));
   return buildXbrlRead({ source: 'xbrl', entrypoint, contexts, units, rawFacts });
 }

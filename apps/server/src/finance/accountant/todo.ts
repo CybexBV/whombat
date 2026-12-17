@@ -7,9 +7,9 @@
 import type { FinanceAccountantFinding } from '@whombat/core';
 import { compareTodo, fiscalYearRange, type TodoPlace } from '@whombat/core/finance';
 import { FINANCE_ACCOUNTANT_MINOR } from '@whombat/protocol/session';
-import { and, eq, inArray } from 'drizzle-orm';
-import { financeAdministrations } from '../../db/schema/index';
-import { accountantFindingsOf, adminsWithAccountantFiles } from './findings';
+import { and, eq, sql } from 'drizzle-orm';
+import { financeAccountantFiles, financeAdministrations } from '../../db/schema/index';
+import { accountantFindingsForAdmins } from './findings';
 import type { Reader } from './rows';
 
 export interface AccountantTodo {
@@ -33,18 +33,26 @@ export async function accountantTodo(
 ): Promise<AccountantTodo> {
   // What waits for a business is files, not findings: a finding always has its business.
   if (!readsAccountantTodo(protocolMinor) || query.staging) return NONE;
-  const ids = (await adminsWithAccountantFiles(db, burrowId)).filter(
-    (id) => !query.administrationId || id === query.administrationId,
-  );
-  if (ids.length === 0) return NONE;
   const admins = await db
     .select()
     .from(financeAdministrations)
-    .where(and(eq(financeAdministrations.burrowId, burrowId), inArray(financeAdministrations.id, ids)));
+    .where(
+      and(
+        eq(financeAdministrations.burrowId, burrowId),
+        query.administrationId ? eq(financeAdministrations.id, query.administrationId) : undefined,
+        sql`exists (select 1 from ${financeAccountantFiles} f
+          where f.burrow_id = ${burrowId}
+            and f.admin_id = ${financeAdministrations.id}
+            and f.removed_at is null
+            and f.private_at is null)`,
+      ),
+    );
+  if (admins.length === 0) return NONE;
+  const byAdmin = await accountantFindingsForAdmins(db, admins, { today });
   const places: TodoPlace[] = [];
   const findings = new Map<string, FinanceAccountantFinding>();
   for (const admin of admins) {
-    for (const f of await accountantFindingsOf(db, admin, { today })) {
+    for (const f of byAdmin.get(admin.id) ?? []) {
       if (f.state !== 'open') continue;
       const key = `a:${admin.id}:${f.key}`;
       findings.set(key, f);

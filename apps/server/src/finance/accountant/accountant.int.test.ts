@@ -11,7 +11,7 @@
  */
 import { stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { api, type FinanceAccountantBatchStored, type FinanceAccountantFinding } from '@whombat/core';
+import { api, type FinanceAccountantBatchStored, type FinanceAccountantFinding, newId } from '@whombat/core';
 import { FINANCE_ACCOUNTANT_MINOR } from '@whombat/protocol/session';
 import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -21,9 +21,12 @@ import {
   burrows,
   financeAccountantFacts,
   financeAccountantFiles,
+  financeAccounts,
   financeAdministrations,
   financeDocuments,
   financeDossierDocuments,
+  financeEntries,
+  financeLines,
   financeReferenceVat,
   principals,
 } from '../../db/schema/index';
@@ -32,10 +35,13 @@ import { ROUTES } from '../../routes/index';
 import { IDS, TEST_BURROW_ID } from '../../seed/test-world';
 import { useTestServer } from '../../test/harness';
 import { sessionFor } from '../../test/tokens';
+import { balancesAt } from '../reports/balances';
+import { vatReturnWhole, vatRubricsForPeriods } from '../reports/vat';
 import { financeTodo } from '../todo';
 import { financeUploadTarget } from '../uploads';
 import { batchDir } from './batches';
 import { financeAccountantFileAct } from './commands';
+import { accountantFindingsForAdmins, accountantFindingsOf } from './findings';
 import { useAccountantReaders } from './readers';
 import { fakeFile, fakeReaders, fakeZip, sha256 } from './test-helpers/fake-readers';
 
@@ -623,5 +629,256 @@ describe('the accountant’s documents', () => {
     };
     await expect(run(FINANCE_ACCOUNTANT_MINOR - 1)).rejects.toMatchObject({ code: 'unavailable' });
     expect((await run(FINANCE_ACCOUNTANT_MINOR)).body).toHaveProperty('groups');
+  });
+
+  it('batches VAT rubrics, opening balances, retained earnings carryover and multi-business findings identically', async () => {
+    const accts = await t.services.db
+      .select()
+      .from(financeAccounts)
+      .where(eq(financeAccounts.adminId, holding));
+    const asset = accts.find((a) => a.type === 'asset');
+    const equity = accts.find((a) => a.type === 'equity' && a.role !== 'retained_earnings');
+    const rev = accts.find((a) => a.type === 'revenue');
+    const vatPay = accts.find((a) => a.role === 'vat_payable');
+    if (!asset || !equity || !rev || !vatPay) throw new Error('missing chart accounts');
+
+    await t.services.db.transaction(async (tx) => {
+      const openingId = newId('financeEntry');
+      const sale2025 = newId('financeEntry');
+      const sale2026 = newId('financeEntry');
+      await tx.insert(financeEntries).values([
+        {
+          id: openingId,
+          burrowId: TEST_BURROW_ID,
+          adminId: holding,
+          number: 901,
+          entryDate: '2025-01-01',
+          kind: 'opening',
+          description: 'Opening 2025',
+          lineCount: 2,
+          at: new Date(`${TODAY}T10:00:00Z`),
+          by: IDS.mara,
+        },
+        {
+          id: sale2025,
+          burrowId: TEST_BURROW_ID,
+          adminId: holding,
+          number: 902,
+          entryDate: '2025-08-15',
+          kind: 'journal',
+          description: 'Sale 2025-Q3',
+          lineCount: 3,
+          at: new Date(`${TODAY}T10:00:00Z`),
+          by: IDS.mara,
+        },
+        {
+          id: sale2026,
+          burrowId: TEST_BURROW_ID,
+          adminId: holding,
+          number: 903,
+          entryDate: '2026-02-10',
+          kind: 'journal',
+          description: 'Sale 2026-Q1',
+          lineCount: 3,
+          at: new Date(`${TODAY}T10:00:00Z`),
+          by: IDS.mara,
+        },
+      ]);
+      await tx.insert(financeLines).values([
+        {
+          id: newId('financeLine'),
+          burrowId: TEST_BURROW_ID,
+          entryId: openingId,
+          adminId: holding,
+          lineNo: 1,
+          accountId: asset.id,
+          debit: 500_000,
+          credit: 0,
+          description: 'open asset',
+        },
+        {
+          id: newId('financeLine'),
+          burrowId: TEST_BURROW_ID,
+          entryId: openingId,
+          adminId: holding,
+          lineNo: 2,
+          accountId: equity.id,
+          debit: 0,
+          credit: 500_000,
+          description: 'open equity',
+        },
+        {
+          id: newId('financeLine'),
+          burrowId: TEST_BURROW_ID,
+          entryId: sale2025,
+          adminId: holding,
+          lineNo: 1,
+          accountId: asset.id,
+          debit: 121_000,
+          credit: 0,
+          description: 'cash',
+        },
+        {
+          id: newId('financeLine'),
+          burrowId: TEST_BURROW_ID,
+          entryId: sale2025,
+          adminId: holding,
+          lineNo: 2,
+          accountId: rev.id,
+          debit: 0,
+          credit: 100_000,
+          description: 'rev',
+          vatCode: 'nl_high',
+        },
+        {
+          id: newId('financeLine'),
+          burrowId: TEST_BURROW_ID,
+          entryId: sale2025,
+          adminId: holding,
+          lineNo: 3,
+          accountId: vatPay.id,
+          debit: 0,
+          credit: 21_000,
+          description: 'vat',
+          vatCode: 'nl_high',
+        },
+        {
+          id: newId('financeLine'),
+          burrowId: TEST_BURROW_ID,
+          entryId: sale2026,
+          adminId: holding,
+          lineNo: 1,
+          accountId: asset.id,
+          debit: 60_500,
+          credit: 0,
+          description: 'cash',
+        },
+        {
+          id: newId('financeLine'),
+          burrowId: TEST_BURROW_ID,
+          entryId: sale2026,
+          adminId: holding,
+          lineNo: 2,
+          accountId: rev.id,
+          debit: 0,
+          credit: 50_000,
+          description: 'rev',
+          vatCode: 'nl_high',
+        },
+        {
+          id: newId('financeLine'),
+          burrowId: TEST_BURROW_ID,
+          entryId: sale2026,
+          adminId: holding,
+          lineNo: 3,
+          accountId: vatPay.id,
+          debit: 0,
+          credit: 10_500,
+          description: 'vat',
+          vatCode: 'nl_high',
+        },
+      ]);
+    });
+
+    // Annual accounts for 2024 (compared with 2025 opening), 2025 and 2026 (tests retained-earnings carryover), plus 2025 VPB.
+    for (const year of [2024, 2025, 2026]) {
+      await upload(
+        `jaarrekening-${year}.xbrl`,
+        fakeFile(
+          {
+            kind: 'annual_accounts',
+            topic: 'annual_accounts',
+            role: 'main',
+            sure: true,
+            fiscalYear: year,
+            period: { from: `${year}-01-01`, to: `${year}-12-31` },
+            identifiers: ids({ vat: HOLDING_VAT }),
+            facts: [
+              euros('annual.assets', 900_000),
+              euros('annual.equity', 800_000),
+              euros('annual.result_after_tax', 40_000),
+            ],
+          },
+          `jr-${year}`,
+        ),
+      );
+    }
+    await upload(
+      'vpb-2025.xbrl',
+      fakeFile(
+        {
+          kind: 'corporate_tax_return',
+          topic: 'corporate_tax',
+          role: 'main',
+          sure: true,
+          fiscalYear: 2025,
+          period: { from: '2025-01-01', to: '2025-12-31' },
+          identifiers: ids({ vat: HOLDING_VAT }),
+          facts: [euros('vpb.tax', 19_000), euros('vpb.taxable_profit', 100_000)],
+        },
+        'vpb-2025',
+      ),
+    );
+
+    const admins = await t.services.db
+      .select()
+      .from(financeAdministrations)
+      .where(eq(financeAdministrations.burrowId, TEST_BURROW_ID));
+    const holdingAdmin = admins.find((a) => a.id === holding);
+    const studioAdmin = admins.find((a) => a.id === studio);
+    if (!holdingAdmin || !studioAdmin) throw new Error('missing admins');
+
+    const periods = ['2025-Q1', '2025-Q2', '2025-Q3', '2025-Q4', '2026-Q1'] as const;
+    const batchedRubrics = await vatRubricsForPeriods(
+      t.services.db,
+      [holdingAdmin, studioAdmin].flatMap((a) => periods.map((period) => ({ adminId: a.id, period }))),
+    );
+    for (const admin of [holdingAdmin, studioAdmin]) {
+      for (const period of periods) {
+        const single = (await vatReturnWhole(t.services.db, admin, period)).report.rubrics;
+        expect(batchedRubrics.get(`${admin.id}:${period}`)).toEqual(single);
+      }
+    }
+
+    const batched = await accountantFindingsForAdmins(t.services.db, [holdingAdmin, studioAdmin], {
+      today: TODAY,
+    });
+    const holdingSingle = await accountantFindingsOf(t.services.db, holdingAdmin, { today: TODAY });
+    const studioSingle = await accountantFindingsOf(t.services.db, studioAdmin, { today: TODAY });
+    expect(batched.get(holding)).toEqual(holdingSingle);
+    expect(batched.get(studio)).toEqual(studioSingle);
+
+    // Check exact figures against `balancesAt` for both 2025 and 2026 (where 2025's result sits in retained earnings).
+    const sumAt = async (day: string) => {
+      const m = await balancesAt(t.services.db, holdingAdmin, day);
+      const by = (types: readonly string[]) =>
+        m.filter((x) => types.includes(x.account.type)).reduce((acc, x) => acc + x.closing, 0);
+      const assets = by(['asset']);
+      const liabilities = -by(['liability']);
+      return { assets, equity: assets - liabilities, result: -by(['revenue', 'expense']) };
+    };
+    const t2025 = await sumAt('2025-12-31');
+    const t2026 = await sumAt('2026-12-31');
+    expect(holdingSingle.find((f) => f.key === 'opening_differs:2024')?.ours).toBe(500_000);
+    expect(holdingSingle.find((f) => f.key === 'annual_differs:2025')?.ours).toBe(t2025.equity);
+    expect(holdingSingle.find((f) => f.key === 'annual_differs:2026')?.ours).toBe(t2026.equity);
+    expect(
+      holdingSingle
+        .find((f) => f.key === 'annual_differs:2026')
+        ?.rows.find((r) => r.key === 'annual.result_after_tax')?.ours,
+    ).toBe(t2026.result);
+    expect(
+      holdingSingle
+        .find((f) => f.key === 'corporate_tax_differs:2025')
+        ?.rows.find((r) => r.key === 'vpb.taxable_profit')?.ours,
+    ).toBe(t2025.result);
+    expect(holdingSingle.find((f) => f.key === 'vat_differs:2025-Q3')?.ours).toBe(21_000);
+
+    // Fiscal-year filtering returns the exact same subset as filtering the full list.
+    const only2025 = await accountantFindingsOf(t.services.db, holdingAdmin, {
+      today: TODAY,
+      fiscalYear: 2025,
+    });
+    expect(only2025).toEqual(holdingSingle.filter((f) => f.fiscalYear === null || f.fiscalYear === 2025));
   });
 });

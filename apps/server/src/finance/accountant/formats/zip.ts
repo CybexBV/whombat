@@ -37,9 +37,17 @@ const MAX_REPORT_PACKAGE_ENTRIES = 200;
 /** Office container extensions that use ZIP framing internally and are left unread (never unpacked). */
 export const OFFICE_ZIP_EXTENSIONS = new Set(['docx', 'xlsx', 'pptx', 'odt', 'ods', 'odp']);
 
+const UTF8_FATAL_DECODER = new TextDecoder('utf-8', { fatal: true });
+const WIN1252_DECODER = new TextDecoder('windows-1252');
+const LATIN1_DECODER = new TextDecoder('latin1');
+/** Scratch cap for reusing one compressed-payload buffer across disk ZIP entries (`method === 8`). */
+const SCRATCH_RAW_MAX = 2 * 1024 * 1024;
+
 interface ZipSource {
   size: number;
   read(offset: number, length: number): Promise<Buffer>;
+  /** Reads into a caller-owned buffer slice to avoid per-entry allocations for headers and deflate inputs. */
+  readInto?(offset: number, length: number, target: Buffer): Promise<Buffer>;
 }
 
 interface ZipLimits {
@@ -85,17 +93,22 @@ const PACKAGE_LIMITS: ZipLimits = {
 };
 
 function fileZipSource(fh: FileHandle, size: number): ZipSource {
+  const fill = async (offset: number, length: number, buf: Buffer): Promise<Buffer> => {
+    let pos = 0;
+    while (pos < length) {
+      const res = await fh.read(buf, pos, length - pos, offset + pos);
+      if (res.bytesRead === 0) throw new RangeError('unexpected EOF');
+      pos += res.bytesRead;
+    }
+    return buf.subarray(0, length);
+  };
   return {
     size,
     async read(offset: number, length: number): Promise<Buffer> {
-      const buf = Buffer.allocUnsafe(length);
-      let pos = 0;
-      while (pos < length) {
-        const res = await fh.read(buf, pos, length - pos, offset + pos);
-        if (res.bytesRead === 0) throw new RangeError('unexpected EOF');
-        pos += res.bytesRead;
-      }
-      return buf;
+      return fill(offset, length, Buffer.allocUnsafe(length));
+    },
+    readInto(offset: number, length: number, target: Buffer): Promise<Buffer> {
+      return fill(offset, length, target);
     },
   };
 }
@@ -188,9 +201,9 @@ function decodeEntryName(rawBytes: Buffer, utf8Flag: boolean, extra: Buffer): st
   }
   if (utf8Flag) return rawBytes.toString('utf8');
   try {
-    return new TextDecoder('utf-8', { fatal: true }).decode(rawBytes);
+    return UTF8_FATAL_DECODER.decode(rawBytes);
   } catch {
-    return new TextDecoder('windows-1252').decode(rawBytes);
+    return WIN1252_DECODER.decode(rawBytes);
   }
 }
 
@@ -441,15 +454,28 @@ async function parseZipDirectory(source: ZipSource, limits: ZipLimits): Promise<
   return { ok: true, cdOffset, entries, skipped };
 }
 
+interface ZipScratch {
+  localHeader: Buffer;
+  raw: Buffer;
+}
+
+function makeZipScratch(): ZipScratch {
+  return { localHeader: Buffer.allocUnsafe(30), raw: Buffer.alloc(0) };
+}
+
 /** Reads and inflates one validated ZIP entry, checking local header, exact output length and CRC-32. */
 async function readZipEntryBytes(
   source: ZipSource,
   entry: ZipDirEntry,
   cdOffset: number,
   limits: ZipLimits,
+  scratch?: ZipScratch,
 ): Promise<{ ok: true; bytes: Buffer } | { ok: false; code: AccountantBatchProblemCode }> {
   if (entry.localOffset + 30 > cdOffset) return { ok: false, code: 'unsafe' };
-  const local = await source.read(entry.localOffset, 30);
+  const local =
+    scratch && source.readInto
+      ? await source.readInto(entry.localOffset, 30, scratch.localHeader)
+      : await source.read(entry.localOffset, 30);
   if (local.readUInt32LE(0) !== SIG_LOCAL) return { ok: false, code: 'unreadable' };
 
   const localFlags = local.readUInt16LE(6);
@@ -462,7 +488,21 @@ async function readZipEntryBytes(
   const dataStart = entry.localOffset + 30 + nameLen + extraLen;
   if (dataStart + entry.packed > cdOffset) return { ok: false, code: 'unsafe' };
 
-  const raw = entry.packed === 0 ? Buffer.alloc(0) : await source.read(dataStart, entry.packed);
+  let raw: Buffer;
+  if (entry.packed === 0) {
+    raw = Buffer.alloc(0);
+  } else if (entry.method === 8 && scratch && source.readInto && entry.packed <= SCRATCH_RAW_MAX) {
+    // Deflate allocates its own output buffer and never retains `raw`, so reusing one scratch buffer avoids
+    // ~ZIP-size short-lived external Buffer allocations while keeping `method === 0` returns caller-owned.
+    if (scratch.raw.length < entry.packed) {
+      scratch.raw = Buffer.allocUnsafe(
+        Math.min(SCRATCH_RAW_MAX, Math.max(entry.packed, scratch.raw.length * 2)),
+      );
+    }
+    raw = await source.readInto(dataStart, entry.packed, scratch.raw);
+  } else {
+    raw = await source.read(dataStart, entry.packed);
+  }
   let bytes: Buffer;
   if (entry.method === 0) {
     bytes = raw;
@@ -527,7 +567,7 @@ export async function readNestedIxbrlPackage(zipBytes: Buffer): Promise<NestedPa
     }
 
     if (ext === 'xhtml' || ext === 'html' || ext === 'htm') {
-      const head = new TextDecoder('latin1').decode(inflated.bytes.subarray(0, 32_768));
+      const head = LATIN1_DECODER.decode(inflated.bytes.subarray(0, 32_768));
       if (!looksLikeIxbrl(head)) continue;
       const read = readIxbrlBytes(inflated.bytes);
       // If any inline-XBRL document in the package is unsafe, return that unsafe read immediately.
@@ -565,8 +605,9 @@ export async function reviewZipOnDisk(
     if (!dir.ok) return dir;
 
     const entries: AccountantZipEntry[] = [];
+    const scratch = makeZipScratch();
     for (const entry of dir.entries) {
-      const inflated = await readZipEntryBytes(source, entry, dir.cdOffset, OUTER_LIMITS);
+      const inflated = await readZipEntryBytes(source, entry, dir.cdOffset, OUTER_LIMITS, scratch);
       if (!inflated.ok) {
         return { ok: false, problem: { code: inflated.code, at: safePlace(entry.path) } };
       }
@@ -613,9 +654,10 @@ export async function* streamZipFilesOnDisk(
     if (!dir.ok) {
       throw new Error(`accountant zip refused: ${dir.problem.code}`);
     }
+    const scratch = makeZipScratch();
     for (const entry of dir.entries) {
       if (!wanted.has(entry.path)) continue;
-      const inflated = await readZipEntryBytes(source, entry, dir.cdOffset, OUTER_LIMITS);
+      const inflated = await readZipEntryBytes(source, entry, dir.cdOffset, OUTER_LIMITS, scratch);
       if (!inflated.ok) {
         throw new Error(`accountant zip entry refused (${entry.path}): ${inflated.code}`);
       }

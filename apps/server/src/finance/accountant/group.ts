@@ -124,9 +124,10 @@ export async function regroupAccountant(
     const byReference = new Map(
       planned.flatMap((p) => (p.key && p.row.reference ? [[p.row.reference, p] as const] : [])),
     );
+    const looseById = new Map(loose.map((p) => [p.row.id, p]));
     for (const a of answers) {
       const owner = a.text ? byReference.get(a.text) : undefined;
-      const mine = loose.find((p) => p.row.id === a.fileId);
+      const mine = looseById.get(a.fileId);
       if (!owner || !mine) continue;
       mine.key = owner.key;
       mine.topic = owner.topic;
@@ -136,10 +137,29 @@ export async function regroupAccountant(
   }
 
   const byKey = new Map<string, Planned[]>();
-  for (const p of planned) if (p.key) byKey.set(p.key, [...(byKey.get(p.key) ?? []), p]);
+  for (const p of planned) {
+    if (!p.key) continue;
+    let list = byKey.get(p.key);
+    if (!list) {
+      list = [];
+      byKey.set(p.key, list);
+    }
+    list.push(p);
+  }
   const existing = new Map(groups.map((g) => [g.groupKey, g]));
   const groupIdOf = new Map<string, string>();
   const outcomeOf = new Map<string, { supersededBy: string | null; problem: string | null }>();
+  const groupsToInsert: (typeof financeAccountantGroups.$inferInsert)[] = [];
+  const groupsToUpdate: {
+    id: string;
+    topic: AccountantTopic;
+    periodFrom: string | null;
+    periodTo: string | null;
+    periodKey: string | null;
+    fiscalYear: number | null;
+    mainFileId: string | null;
+  }[] = [];
+
   for (const [key, members] of byKey) {
     const topic = key.slice(0, key.indexOf(':')) as AccountantTopic;
     const { mainFileId, outcomes } = accountantVersions(
@@ -164,27 +184,62 @@ export async function regroupAccountant(
       periodKey: lead?.periodKey ?? null,
       fiscalYear: lead?.fiscalYear ?? null,
       mainFileId,
-      updatedAt: ctx.now,
     };
     const had = existing.get(key);
     if (had) {
-      await tx.update(financeAccountantGroups).set(values).where(eq(financeAccountantGroups.id, had.id));
       groupIdOf.set(key, had.id);
+      if (
+        had.topic !== values.topic ||
+        had.periodFrom !== values.periodFrom ||
+        had.periodTo !== values.periodTo ||
+        had.periodKey !== values.periodKey ||
+        had.fiscalYear !== values.fiscalYear ||
+        had.mainFileId !== values.mainFileId
+      ) {
+        groupsToUpdate.push({ id: had.id, ...values });
+      }
     } else {
       const id = newId('financeAccountantGroup');
-      await tx.insert(financeAccountantGroups).values({
+      groupsToInsert.push({
         id,
         burrowId: ctx.burrow.id,
         adminId: admin.id,
         groupKey: key,
         createdAt: ctx.now,
+        updatedAt: ctx.now,
         ...values,
       });
       groupIdOf.set(key, id);
     }
   }
 
-  let changed = 0;
+  for (let i = 0; i < groupsToInsert.length; i += 500) {
+    await tx.insert(financeAccountantGroups).values(groupsToInsert.slice(i, i + 500));
+  }
+  for (const g of groupsToUpdate) {
+    await tx
+      .update(financeAccountantGroups)
+      .set({
+        topic: g.topic,
+        periodFrom: g.periodFrom,
+        periodTo: g.periodTo,
+        periodKey: g.periodKey,
+        fiscalYear: g.fiscalYear,
+        mainFileId: g.mainFileId,
+        updatedAt: ctx.now,
+      })
+      .where(eq(financeAccountantGroups.id, g.id));
+  }
+
+  const fileUpdates: {
+    id: string;
+    groupId: string | null;
+    topic: AccountantTopic;
+    periodKey: string | null;
+    fiscalYear: number | null;
+    supersededBy: string | null;
+    problems: AccountantFileProblem[];
+  }[] = [];
   for (const p of planned) {
     const groupId = p.key ? (groupIdOf.get(p.key) ?? null) : null;
     const outcome = outcomeOf.get(p.row.id);
@@ -209,12 +264,51 @@ export async function regroupAccountant(
       p.row.supersededBy === next.supersededBy &&
       sameProblems(p.row.problems, problems);
     if (same) continue;
-    changed++;
+    fileUpdates.push({ id: p.row.id, ...next });
+  }
+  if (fileUpdates.length === 1) {
+    const u = fileUpdates[0] as (typeof fileUpdates)[number];
     await tx
       .update(financeAccountantFiles)
-      .set({ ...next, version: sql`${financeAccountantFiles.version} + 1`, updatedAt: ctx.now })
-      .where(eq(financeAccountantFiles.id, p.row.id));
+      .set({
+        groupId: u.groupId,
+        topic: u.topic,
+        periodKey: u.periodKey,
+        fiscalYear: u.fiscalYear,
+        supersededBy: u.supersededBy,
+        problems: u.problems,
+        version: sql`${financeAccountantFiles.version} + 1`,
+        updatedAt: ctx.now,
+      })
+      .where(eq(financeAccountantFiles.id, u.id));
+  } else if (fileUpdates.length > 1) {
+    const nowIso = ctx.now.toISOString();
+    for (let i = 0; i < fileUpdates.length; i += 500) {
+      const slice = fileUpdates.slice(i, i + 500);
+      const values = sql.join(
+        slice.map(
+          (u) =>
+            sql`(${u.id}::text, ${u.groupId}::text, ${u.topic}::text, ${u.periodKey}::text, ${u.fiscalYear}::integer, ${u.supersededBy}::text, ${JSON.stringify(u.problems)}::jsonb)`,
+        ),
+        sql`, `,
+      );
+      await tx.execute(sql`
+        update finance_accountant_files as f
+        set
+          group_id = v.group_id,
+          topic = v.topic,
+          period_key = v.period_key,
+          fiscal_year = v.fiscal_year,
+          superseded_by = v.superseded_by,
+          problems = v.problems,
+          version = f.version + 1,
+          updated_at = ${nowIso}::timestamptz
+        from (values ${values}) as v(id, group_id, topic, period_key, fiscal_year, superseded_by, problems)
+        where f.id = v.id
+      `);
+    }
   }
+  const changed = fileUpdates.length;
   const kept = [...groupIdOf.values()];
   await tx
     .delete(financeAccountantGroups)
