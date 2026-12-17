@@ -1,5 +1,6 @@
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import type { Editor } from '@tiptap/core';
 import { describe, expect, it } from 'vitest';
 import { fixtureServices, renderApp } from '../../test/renderApp';
 
@@ -27,5 +28,14 @@ describe('New canvas (essentials-messages.md AP-449)', () => {
     await user.click(create);
     await waitFor(() => expect(app.location()).toBe('/canvases/launch-notes'));
     expect(dialog.isConnected).toBe(false);
+
+    // Tiptap destroys the editor on a later tick. Keep jsdom alive until its plugins have detached.
+    const editor = await waitFor(() => {
+      const element = app.container.querySelector<HTMLElement & { editor?: Editor }>('.ProseMirror');
+      if (!element?.editor) throw new Error('Waiting for the new canvas editor');
+      return element.editor;
+    });
+    app.unmount();
+    await waitFor(() => expect(editor.isDestroyed).toBe(true));
   });
 });
