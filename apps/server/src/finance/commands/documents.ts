@@ -24,7 +24,7 @@ import { financeNameCounterpartyAgain } from '../counterparty-names';
 import { financeSetAsideBeforeStart } from '../documents/before-start';
 import { FINANCE_DOSSIER_COMMANDS } from '../documents/commands';
 import { financePlanCopyAgain } from '../documents/copies-again';
-import { financeStoreExtraction } from '../documents/intake';
+import { ACCOUNTANT_SOURCE_GUARD, financeStoreExtraction } from '../documents/intake';
 import { financeReadAgain } from '../documents/read-again';
 import { financeRouteAgain } from '../documents/route-again';
 import { financeSameSupplier } from '../documents/same-supplier';
@@ -129,7 +129,12 @@ export const financeStoreUpload = financeCommand({
       { staged: input.staged, mediaType: input.mediaType, name: row.name },
       {
         kind: 'upload',
-        ref: { uploadId: row.id, purpose: row.purpose, administrationId: row.adminId },
+        ref: {
+          uploadId: row.id,
+          purpose: row.purpose,
+          administrationId: row.adminId,
+          ...(row.purpose === 'accountant' ? ACCOUNTANT_SOURCE_GUARD : {}),
+        },
       },
     );
     const [upload] = await tx

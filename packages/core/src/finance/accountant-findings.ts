@@ -324,10 +324,12 @@ export function accountantVatFindings(
       const columns = rubricColumns(rubric);
       for (const column of ['base', 'vat'] as const) {
         if (!columns[column]) continue;
-        const theirs = boxes.get(rubric)?.[column] ?? null;
+        // A filed return leaves out its nil boxes, so there a missing box and an empty kept figure are both 0.
+        const theirs = boxes.get(rubric)?.[column] ?? (filed ? 0 : null);
         const kept = ref.get(rubric)?.[column] ?? null;
         if (theirs === null && kept === null) continue;
-        if (theirs !== kept) same = false;
+        if (filed ? (theirs ?? 0) !== (kept ?? 0) : theirs !== kept) same = false;
+        if (filed && !theirs && !kept) continue;
         refRows.push({ key: `vat.${rubric}.${column}`, ours: kept, theirs, difference: diff(kept, theirs) });
       }
     }
@@ -563,6 +565,8 @@ export function accountantCorporateTaxFindings(
   const main = group.files.find((f) => f.id === group.mainFileId);
   const theirs = amountOf(main, 'vpb.tax');
   if (!main || theirs === null || group.fiscalYear === null || books.assessment === theirs) return [];
+  // A year without tax (a loss) needs no tax bill recorded: nothing differs while none is.
+  if (theirs === 0 && books.assessment === null) return [];
   const base: Base = { administrationId, group, currency: books.currency };
   const profit = amountOf(main, 'vpb.taxable_profit');
   const rows: AccountantFindingRow[] = [

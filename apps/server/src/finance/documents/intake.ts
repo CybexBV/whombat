@@ -52,6 +52,13 @@ type SourceRow = { source: string; sourceRef: JsonObject };
 /** The mark of an upload the owner dropped before saving it (`ai-reading/early.ts`): never read into a dossier. */
 export const DROPPED_UPLOAD = 'dropped';
 
+/**
+ * What an accountant's original carries beside its purpose: the mark a dropped upload has. A release from before the
+ * accountant's documents reads every upload but an import's into a dossier and knows only that mark to leave one
+ * alone, so a box rolled back to it never turns these into invoices (or sends them to AI).
+ */
+export const ACCOUNTANT_SOURCE_GUARD = { [DROPPED_UPLOAD]: true } as const;
+
 /** Uploads read elsewhere: an import's file, and the accountant's documents (read among them, never as a dossier). */
 export const NOT_FOR_DOSSIER = ['import', 'accountant', 'accountant_zip'] as const;
 

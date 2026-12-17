@@ -1541,9 +1541,15 @@ describe('a finding of the accountant’s documents', () => {
       tab: 'reports',
       search: { admin: 'fad_hold', report: 'from_accountant', file: 'faf_q1' },
     });
-    const { primary, more } = rowButtons(r.actions);
+    const { primary, more } = rowButtons(row({ suggestion: 'add_tax_assessment' }).actions);
     expect(primary?.kind).toBe('accountant_apply');
     expect(more.map((a) => a.kind)).toEqual(['accountant_dismiss', 'open']);
+  });
+
+  it('opens the document to take the accountant’s VAT figures, where replacing the kept ones is explained', () => {
+    const { primary, more } = rowButtons(row().actions);
+    expect(primary?.kind).toBe('open');
+    expect(more.map((a) => a.kind)).toEqual(['accountant_dismiss']);
   });
 
   it('opens before putting away when it only asks the owner to look', () => {

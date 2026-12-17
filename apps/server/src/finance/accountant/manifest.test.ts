@@ -1,0 +1,35 @@
+/**
+ * A ZIP's review splits its files into folders by the files alone: a wrapping export folder's directory record or a
+ * Mac's `__MACOSX/` copy must not make every business's files one folder.
+ */
+import { describe, expect, it } from 'vitest';
+import { manifestOf } from './batches';
+import { emptyRead } from './formats/common';
+
+const file = (path: string, n: number) => ({
+  path,
+  size: 10,
+  sha256: String(n).padStart(64, '0'),
+  read: emptyRead(),
+});
+
+const review = (skipped: { path: string; at: string }[]) => ({
+  ok: true as const,
+  entries: [file('Export/Alpha BV/a.pdf', 1), file('Export/Beta BV/b.pdf', 2)],
+  skipped: skipped.map((s) => ({ path: s.path, problem: { code: 'unreadable' as const, at: s.at } })),
+});
+
+const folders = (skipped: { path: string; at: string }[]) =>
+  manifestOf(review(skipped), [], new Set(), { adminHint: null, zipName: 'export.zip' });
+
+describe('a ZIP review’s folders', () => {
+  it.each([
+    [[]],
+    [[{ path: 'Export/', at: 'directory' }]],
+    [[{ path: '__MACOSX/Export/._a.pdf', at: 'junk' }]],
+  ])('are the businesses’ folders below a wrapping one, whatever records the ZIP has: %#', (skipped) => {
+    const m = folders(skipped);
+    expect(m.folders.map((f) => f.key)).toEqual(['Export/Alpha BV/', 'Export/Beta BV/']);
+    expect(m.entries.map((e) => e.path)).toEqual(['Export/Alpha BV/a.pdf', 'Export/Beta BV/b.pdf']);
+  });
+});

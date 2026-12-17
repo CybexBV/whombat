@@ -53,6 +53,7 @@ import { badRequest, conflict, notFound } from '../../lib/errors';
 import type { Services } from '../../services';
 import { financeArchive, financeDir, storeDocuments } from '../archive';
 import type { FinanceUploadRow } from '../commands/documents';
+import { ACCOUNTANT_SOURCE_GUARD } from '../documents/intake';
 import { loggedError } from '../log';
 import { financeCommand, financeEnabled, financeError, publishFinanceChanged, staleError } from '../module';
 import { financePrincipal } from '../principal';
@@ -349,7 +350,9 @@ export function manifestOf(
   known: ReadonlySet<string>,
   hint: { adminHint: string | null; zipName: string },
 ): AccountantBatchManifest {
-  const folderOf = folderKeys([...review.entries.map((e) => e.path), ...review.skipped.map((s) => s.path)]);
+  // Folders come from the files alone: a ZIP's directory records and a Mac's `__MACOSX/` copies would otherwise make
+  // a wrapping export folder look like the only one, with every business's files in it.
+  const folderOf = folderKeys(review.entries.map((e) => e.path));
   const yearByPath = new Map(review.entries.map((e) => [e.path.slice(0, 500), yearOf(e.read)]));
   const seen = new Set<string>();
   const entries: AccountantBatchEntry[] = review.entries.map((e) => {
@@ -382,7 +385,8 @@ export function manifestOf(
       !problems.some((p) => NOT_ADDED.has(p.code));
     return entry;
   });
-  for (const s of review.skipped)
+  // Directory records and system junk aren't files anyone sent: they aren't listed or counted.
+  for (const s of review.skipped.filter((x) => x.problem.at !== 'directory' && x.problem.at !== 'junk'))
     entries.push({
       path: s.path.slice(0, 500),
       folderKey: folderOf(s.path),
@@ -830,7 +834,13 @@ export const financeAccountantBatchStore = financeCommand({
         staged: { staged: f.staged, mediaType: f.mediaType, name: f.name },
         source: {
           kind: 'upload' as const,
-          ref: { batchId: row.id, path: f.path, purpose: 'accountant', administrationId: f.adminId },
+          ref: {
+            batchId: row.id,
+            path: f.path,
+            purpose: 'accountant',
+            administrationId: f.adminId,
+            ...ACCOUNTANT_SOURCE_GUARD,
+          },
         },
       })),
     );

@@ -102,6 +102,22 @@ describe('VAT', () => {
     expect(found.some((f) => f.kind === 'vat_reference_missing')).toBe(false);
   });
 
+  it('counts a box a filed return leaves out as 0 when matching the kept figures', () => {
+    const filedRet = { ...ret, readSource: 'xbrl' as const };
+    const found = accountantVatFindings(
+      'fad_a',
+      group([filedRet]),
+      books({
+        reference: [
+          { rubric: '1a', base: 1_000_000, vat: 210_000 },
+          { rubric: '1b', base: 0, vat: null },
+          { rubric: '5g', base: null, vat: 210_000 },
+        ],
+      }),
+    );
+    expect(found.some((f) => f.kind === 'vat_reference_missing')).toBe(false);
+  });
+
   it('takes a correction’s boxes and new total over the return’s, and shows the correction', () => {
     const corr = file(
       'corr',
@@ -277,6 +293,11 @@ describe('annual accounts, corporate and dividend tax', () => {
       accountantCorporateTaxFindings('fad_a', { ...g, files: [refund], mainFileId: 'r' }, books)[0]
         ?.suggestion,
     ).toBeNull();
+    // A loss year owes nothing, so with no bill recorded nothing differs.
+    const none = file('n', { kind: 'corporate_tax_return' }, { 'vpb.tax': eur(0) });
+    expect(accountantCorporateTaxFindings('fad_a', { ...g, files: [none], mainFileId: 'n' }, books)).toEqual(
+      [],
+    );
   });
 
   it('compares a dividend with the year-end checklist', () => {

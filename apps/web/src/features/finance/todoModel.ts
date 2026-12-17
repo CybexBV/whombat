@@ -617,10 +617,13 @@ export function todoRow(item: FinanceTodoItem, ctx: TodoContext): TodoRow {
     };
     // The books' figure and the accountant's; the difference is the row's amount.
     const figures = findingFigures({ ...f, difference: null }, words);
+    // Taking the accountant's figures replaces the ones Reports keeps, which the document's page warns about first:
+    // To do opens it there instead of replacing them from the row.
+    const replaces = f.suggestion === 'use_reference_vat';
     const answers: TodoAction[] =
       f.state !== 'open'
         ? []
-        : f.suggestion
+        : f.suggestion && !replaces
           ? [
               { kind: 'accountant_apply', finding: f },
               { kind: 'accountant_dismiss', finding: f },
@@ -636,7 +639,7 @@ export function todoRow(item: FinanceTodoItem, ctx: TodoContext): TodoRow {
         .filter(Boolean)
         .join(' · '),
       amount: amountOf(item),
-      actions: [...answers, ...openAction],
+      actions: replaces ? [...openAction, ...answers] : [...answers, ...openAction],
       target: open,
     };
   }

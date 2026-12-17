@@ -23,6 +23,7 @@ import {
   financeAccountantFiles,
   financeAccounts,
   financeAdministrations,
+  financeDocumentSources,
   financeDocuments,
   financeDossierDocuments,
   financeEntries,
@@ -261,6 +262,14 @@ describe('the accountant’s documents', () => {
       .from(financeDossierDocuments)
       .where(eq(financeDossierDocuments.documentId, documentId));
     expect(dossiers).toEqual([]);
+    // A release from before these documents reads every upload but a dropped one into a dossier: this one says dropped.
+    const sources = await t.services.db
+      .select({ ref: financeDocumentSources.sourceRef })
+      .from(financeDocumentSources)
+      .where(eq(financeDocumentSources.documentId, documentId));
+    expect(sources.map((s) => s.ref)).toEqual([
+      expect.objectContaining({ purpose: 'accountant', dropped: true }),
+    ]);
     // The gateway's receipt names the return's reference and no period: it joins the return's filing.
     const receipt = await upload(
       'ontvangst.xml',
