@@ -37,6 +37,7 @@ import { ThemeProvider, useTheme } from '../theme/theme';
 import { type HomeDevice, HomeDeviceContext } from './device';
 import { type HomeBoxHere, HomeBoxHereProvider } from './here';
 import { HomeBoxMigratePage, type MoveInShow } from './MigratePage';
+import { HomeMigrateSettingsRows } from './migrateSettings';
 import { memoryHomeIdentityStore } from './stores';
 
 vi.mock('@react-navigation/native', () => ({ useIsFocused: () => true }));
@@ -230,6 +231,104 @@ async function draw(theme: Theme, here: HomeBoxHere, device: HomeDevice, page: R
   await until(screen, () => drawnIn.dark === (theme === 'dark'));
   return screen;
 }
+
+describe('Restart onboarding from scratch', () => {
+  it('opens confirmation from Settings on a current box and leaves on cancel', async () => {
+    const { here, device } = hereFor('admin', 'choose');
+    const settings = await draw(
+      'light',
+      here,
+      device,
+      <HomeMigrateSettingsRows here={here} back="Settings" />,
+    );
+    try {
+      await until(settings, () => settings.buttons().some((b) => b.label === MW.restart.label));
+      await press(settings, MW.restart.label);
+      expect(nav.navigate).toHaveBeenCalledWith('HomeBoxMigrate', {
+        box: here.box,
+        back: 'Settings',
+        show: 'restart',
+      });
+    } finally {
+      await settings.unmount();
+    }
+    const screen = await draw('light', here, device, <Moving first="restart" />);
+    try {
+      await until(screen, () => hasId(screen, 'home-migrate-restart-confirm'));
+      nav.goBack.mockClear();
+      await press(screen, MW.restart.cancel);
+      expect(nav.goBack).toHaveBeenCalledOnce();
+      expect((await here.app.call('migration', {})).step).toBe('choose');
+    } finally {
+      await screen.unmount();
+    }
+  });
+  it('leaves the old flow alone on earlier boxes', async () => {
+    const { here, device } = hereFor('owner', 'rooms', 21);
+    const screen = await draw(
+      'light',
+      here,
+      device,
+      <>
+        <HomeMigrateSettingsRows here={here} back="Settings" />
+        <Moving first="restart" />
+      </>,
+    );
+    try {
+      await until(
+        screen,
+        () => hasId(screen, 'home-migrate-row-setting_up') && hasId(screen, 'home-migrate-step-rooms'),
+      );
+      expect(screen.buttons().some((b) => b.label === MW.restart.label)).toBe(false);
+      expect(hasId(screen, 'home-migrate-restart-confirm')).toBe(false);
+    } finally {
+      await screen.unmount();
+    }
+  });
+  it('resets the saved step during setup', async () => {
+    const { here, device } = hereFor('owner', 'rooms');
+    const screen = await draw('light', here, device, <Moving first="restart" />);
+    try {
+      await until(screen, () => hasId(screen, 'home-migrate-restart-confirm'));
+      await press(screen, MW.restart.confirm);
+      await until(screen, () => hasId(screen, 'home-migrate-step-home_assistant'));
+      expect((await here.app.call('migration', {})).step).toBe('home_assistant');
+    } finally {
+      await screen.unmount();
+    }
+  });
+  it.each(['taking_over', 'done'] as const)(
+    'replays the steps during %s without changing control',
+    async (stage) => {
+      const { here, device } = hereFor('owner', stage);
+      const call = vi.spyOn(here.app, 'call');
+      const screen = await draw('dark', here, device, <Moving first="restart" />);
+      try {
+        await until(screen, () => hasId(screen, 'home-migrate-restart-confirm'));
+        expect(screen.texts()).toContain(MW.restart.locked);
+        expect(call.mock.calls.map(([name]) => name)).not.toContain('import.preview');
+        await press(screen, MW.restart.confirm);
+        await until(screen, () => hasId(screen, 'home-move-in-sources'));
+        await until(screen, () => screen.buttons().some((b) => /^Bring in \d+ devices?$/.test(b.label)));
+        await press(screen, (l) => /^Bring in \d+ devices?$/.test(l));
+        await until(screen, () => screen.texts().includes(MW.starts.layout.title));
+        await pick(screen, (l) => l.startsWith(MW.starts.layout.fresh));
+        await press(screen, MW.starts.submitFresh);
+        await until(screen, () => hasId(screen, 'home-migrate-step-sort'));
+        await press(screen, W.ai.skip);
+        await until(screen, () => hasId(screen, 'home-migrate-step-rooms'));
+        await press(screen, W.continue);
+        await until(screen, () => hasId(screen, 'home-migrate-take-over'));
+        const calls = call.mock.calls.map(([name]) => name);
+        expect(calls).not.toContain('migration.set');
+        expect(calls).not.toContain('homeAssistant.set');
+        expect((await here.app.call('migration', {})).state).toBe(stage);
+      } finally {
+        await screen.unmount();
+      }
+    },
+  );
+});
 
 describe.each<Theme>(['light', 'dark'])('The familiar move-in on the phone, %s', (theme) => {
   it.each(['shadow', 'taking_over'] as const)(

@@ -542,6 +542,11 @@ reference for a temporary light is never sent to `control`. Only the owner can o
 these lights through Home Assistant. A failed tap has no automatic fallback. Shadow on current boxes pauses control
 without a waiting period or a daily score.
 
+Once the move starts, Settings offers **Restart onboarding from scratch**. The shared `useHomeMoveRestart`
+hook resets the saved step during setup. In Shadow, during takeover or after completion it replays the
+wizard locally and returns to the current control state. When Home controls part of the home, Bring in
+uses the existing connection. An explicit dashboard copy during restart keeps the original and a chosen start.
+
 
 From Home API 2.14 an owner or admin gets a fifth step after Bring in, Sort it out (HOM-253; web
 `HomeMigrateSort.tsx` on the page's `?sort`, phone `MigrateSort.tsx` on the route's `sort`), which the person can skip;
