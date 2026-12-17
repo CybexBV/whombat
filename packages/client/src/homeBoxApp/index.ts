@@ -76,6 +76,7 @@ export { HOME_KIT_MAX_BYTES } from './backupKit';
 export * from './connection';
 export * from './dashboardEdit';
 export * from './dashboardEnergy';
+export * from './dashboardHome';
 export * from './dashboards';
 export * from './dashboardsCache';
 export * from './deviceSetup';

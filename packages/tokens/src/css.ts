@@ -10,8 +10,11 @@ import {
   codeColors,
   councilRoomColors,
   fixedColors,
+  homeDusk,
+  homeLights,
   humanTones,
   makerColors,
+  roomTones,
   shadeColors,
   statusColors,
   statusTextColors,
@@ -85,6 +88,8 @@ export function staticDeclarations(): Decl[] {
   for (const [name, value] of Object.entries(codeColors)) push(`code-${kebab(name)}`, cssColor(value));
   for (const [name, value] of Object.entries(statusColors)) push(`status-${name}`, value);
   for (const [name, value] of Object.entries(fixedColors)) push(kebab(name), cssColor(value));
+  for (const [name, value] of Object.entries(homeDusk)) push('home-dusk-' + kebab(name), cssColor(value));
+  for (const [name, value] of Object.entries(roomTones)) push('room-tone-' + name, value);
   humanTones.forEach((value, i) => {
     push(`tone-${i + 1}`, value);
   });
@@ -108,6 +113,7 @@ export function themeDeclarations(theme: ThemeName): Decl[] {
     ...(Object.entries(chartColors[theme]) as [string, string][]).map(
       ([name, value]): Decl => [`--${name}`, cssColor(value)],
     ),
+    ...Object.entries(homeLights[theme]).map(([name, value]): Decl => ['--home-' + kebab(name), value]),
     ...(Object.entries(councilRoomColors[theme]) as [string, string][]).map(
       ([name, value]): Decl => [`--${themeColorCssName(name)}`, cssColor(value)],
     ),
