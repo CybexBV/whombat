@@ -1,5 +1,5 @@
 /**
- * Examples of Home API 2.39: a shared dashboard's household board (`dashboard.household`). Made up: Mara and Teo's
+ * Examples of Home API 2.39: a shared dashboard's household board (`dashboard.planner`). Made up: Mara and Teo's
  * home on a Thursday evening, with the ids other examples use for them and their home dashboard.
  */
 import type { HomeCallName } from './calls.js';
@@ -9,7 +9,7 @@ const MARA = 'hp_maraokaforaaaaaa';
 const TEO = 'hp_teolindqvistaaaa';
 
 /** The board as Mara reads it at 18:00 on Thursday 17 December 2026. */
-export const DASHBOARD_HOUSEHOLD_BOARD = {
+export const DASHBOARD_PLANNER_BOARD = {
   dashboard: HOME,
   revision: 12,
   now: '2026-12-17T17:00:00.000Z',
@@ -98,61 +98,61 @@ export const DASHBOARD_HOUSEHOLD_BOARD = {
   ],
 } as const;
 
-export const DASHBOARD_HOUSEHOLD_CALL_EXAMPLES = {
-  'dashboard.household': { input: { op: 'read', dashboard: HOME }, output: DASHBOARD_HOUSEHOLD_BOARD },
+export const DASHBOARD_PLANNER_CALL_EXAMPLES = {
+  'dashboard.planner': { input: { op: 'read', dashboard: HOME }, output: DASHBOARD_PLANNER_BOARD },
 } as const satisfies Partial<Record<HomeCallName, { input: unknown; output: unknown }>>;
 
 /** Inputs the call refuses before anything reads them (`invalid_input`). */
-export const DASHBOARD_HOUSEHOLD_REFUSED = [
-  { call: 'dashboard.household', input: { op: 'read' }, why: 'names its dashboard' },
-  { call: 'dashboard.household', input: { op: 'sync', dashboard: HOME }, why: 'no other op' },
+export const DASHBOARD_PLANNER_REFUSED = [
+  { call: 'dashboard.planner', input: { op: 'read' }, why: 'names its dashboard' },
+  { call: 'dashboard.planner', input: { op: 'sync', dashboard: HOME }, why: 'no other op' },
   {
-    call: 'dashboard.household',
+    call: 'dashboard.planner',
     input: { op: 'read', dashboard: HOME, days: 31 },
     why: 'two weeks of events at most',
   },
   {
-    call: 'dashboard.household',
+    call: 'dashboard.planner',
     input: { op: 'event.add', dashboard: HOME, date: '2026-02-30', title: 'Party' },
     why: 'a real date',
   },
   {
-    call: 'dashboard.household',
+    call: 'dashboard.planner',
     input: { op: 'event.add', dashboard: HOME, date: '2026-12-18', time: '8:30', title: 'School run' },
     why: 'a time is HH:MM',
   },
   {
-    call: 'dashboard.household',
+    call: 'dashboard.planner',
     input: { op: 'event.add', dashboard: HOME, date: '2026-12-18', title: 'x'.repeat(41) },
     why: 'a title fits a line',
   },
   {
-    call: 'dashboard.household',
+    call: 'dashboard.planner',
     input: { op: 'item.add', dashboard: HOME, list: 'groceries', text: 'Milk\nEggs' },
     why: 'one line of text',
   },
   {
-    call: 'dashboard.household',
+    call: 'dashboard.planner',
     input: { op: 'item.add', dashboard: HOME, list: 'chores', text: 'Dishes' },
     why: 'groceries or tasks',
   },
   {
-    call: 'dashboard.household',
+    call: 'dashboard.planner',
     input: { op: 'item.add', dashboard: HOME, list: 'tasks', text: 'Dishes', assignee: 'mara@example.com' },
     why: 'an assignee is a person on the Home box',
   },
   {
-    call: 'dashboard.household',
+    call: 'dashboard.planner',
     input: { op: 'timer.add', dashboard: HOME, name: 'Bread', seconds: 90_000 },
     why: 'a day at most',
   },
   {
-    call: 'dashboard.household',
+    call: 'dashboard.planner',
     input: { op: 'timer.add', dashboard: HOME, name: 'Bread', seconds: 600, sound: 'bell' },
     why: 'no other fields',
   },
   {
-    call: 'dashboard.household',
+    call: 'dashboard.planner',
     input: { op: 'timer.extend', dashboard: HOME, timer: 'ht_pastaaaaaaaaaaaa', seconds: 7200 },
     why: 'an hour at a time',
   },

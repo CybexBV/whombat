@@ -114,10 +114,10 @@ import {
   HOME_CONNECTORS_MINOR,
 } from './connectors.js';
 import {
-  DashboardHousehold,
-  DashboardHouseholdInput,
-  HOME_DASHBOARD_HOUSEHOLD_MINOR,
-} from './dashboard-household.js';
+  DashboardPlanner,
+  DashboardPlannerInput,
+  HOME_DASHBOARD_PLANNER_MINOR,
+} from './dashboard-planner.js';
 import {
   Dashboard,
   DashboardRef,
@@ -1458,14 +1458,14 @@ export const HOME_CALLS = {
     since: HOME_EQUIPMENT_MINOR,
   },
   /**
-   * From 2.39, a dashboard's household board (`dashboard-household.ts`): its calendar, shared lists and timers, for
+   * From 2.39, a dashboard's household board (`dashboard-planner.ts`): its calendar, shared lists and timers, for
    * whoever may see the dashboard and only while it has that widget. The Home box checks the dashboard and who added
    * what. A personal dashboard's board is its maker's alone.
    */
-  'dashboard.household': {
-    ...read(DashboardHouseholdInput, DashboardHousehold),
+  'dashboard.planner': {
+    ...read(DashboardPlannerInput, DashboardPlanner),
     changes: 'home_records',
-    since: HOME_DASHBOARD_HOUSEHOLD_MINOR,
+    since: HOME_DASHBOARD_PLANNER_MINOR,
   },
 } as const satisfies Record<string, HomeCallSpec>;
 
