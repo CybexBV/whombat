@@ -54,9 +54,9 @@ import { Choices, SelectField } from './parts';
 
 export function BringInScreen({ ctx }: { ctx: MoveCtx }) {
   const { here, o, w, m: mig } = ctx;
-  const whombats = useMoveWhombats();
+  const { whombats, looking } = useMoveWhombats();
   const overview = useHomeOverview(here.api);
-  const bring = useHomeMoveBringIn(here.app, { whombats, migration: mig, locale: o.locale ?? null });
+  const bring = useHomeMoveBringIn(here.app, { whombats, looking, migration: mig, locale: o.locale ?? null });
   const p = bring.preview;
   const view = p ? homeMoveBringInView(p, overview.data, o) : null;
   const again = mig.takeOver !== null;

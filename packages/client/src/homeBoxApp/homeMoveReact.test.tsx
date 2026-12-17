@@ -10,13 +10,15 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import type { HomeCallName, ImportPreview, Migration, TakeOverGroup } from '@whombat/home-api/v2';
 import { createElement, type ReactNode } from 'react';
 import { describe, expect, it, vi } from 'vitest';
-import { HomeBoxV2Error } from '../homeBox/v2/whombat';
+import { HomeBoxV2Error, type WhombatHomeApi } from '../homeBox/v2/whombat';
 import { type HomeAppApi, homeAppApi } from './api';
-import { createFakeHomeApp } from './fake';
+import { createFakeHomeApp, fakeHaFolderZip, fakeWhombatHomeCall } from './fake';
 import {
+  type HomeMigrateWhombat,
   useHomeMigration,
   useHomeMoveBringIn,
   useHomeMoveFavourites,
+  useHomeMoveLooking,
   useHomeMoveReach,
   useHomeMoveStartOver,
   useHomeMoveTakeOver,
@@ -198,6 +200,89 @@ describe('Bring in', () => {
     // Still setting up: Brought in's Continue pauses control first.
     await waitFor(() => expect(hook.result.current.migration.data?.takeOver).not.toBeNull());
     expect(hook.result.current.migration.data?.state).toBe('setting_up');
+  });
+});
+
+describe('Bring in waits for the person’s Whombats', () => {
+  /** The made-up Home box with its byte calls too, and the made-up Whombat that reads Home Assistant's folder. */
+  function withFolder() {
+    const fake = createFakeHomeApp({ as: 'owner', migration: 'bring_in' });
+    const api = homeAppApi(() => fake.connection.session());
+    const sent: { call: string; input: unknown }[] = [];
+    const app: HomeAppApi = {
+      call: ((call: HomeCallName, input: unknown) => {
+        sent.push({ call, input });
+        return api.call(call, input as never);
+      }) as HomeAppApi['call'],
+      callWithBytes: ((call: HomeCallName, input: unknown, ...rest: unknown[]) => {
+        sent.push({ call, input });
+        return (api.callWithBytes as (...a: unknown[]) => Promise<unknown>)(call, input, ...rest);
+      }) as HomeAppApi['callWithBytes'],
+    };
+    const whombat: HomeMigrateWhombat = {
+      device: 'wb-burrow-hq',
+      name: 'Burrow HQ',
+      api: {
+        async call(call: string, input: unknown) {
+          const answer = fakeWhombatHomeCall(fake, call, input as Record<string, unknown>);
+          if (!answer.ok) throw new HomeBoxV2Error(answer.error);
+          return answer.output;
+        },
+      } as WhombatHomeApi,
+      folder: fakeHaFolderZip,
+    };
+    return { app, sent, whombat };
+  }
+
+  function bringing(app: HomeAppApi, initial: { whombats: HomeMigrateWhombat[]; looking: boolean }) {
+    const { wrapper } = wrapperOf();
+    return renderHook(
+      (props: { whombats: HomeMigrateWhombat[]; looking: boolean }) => {
+        const migration = useHomeMigration(app);
+        return { bring: useHomeMoveBringIn(app, { ...props, migration: migration.data }) };
+      },
+      { wrapper, initialProps: initial },
+    );
+  }
+
+  const previews = (sent: { call: string; input: unknown }[]) =>
+    sent.filter((s) => s.call === 'import.preview').map((s) => (s.input as { from: unknown }).from);
+
+  it('reads the folder of a Whombat that connects after the page opens', async () => {
+    const { app, sent, whombat } = withFolder();
+    const hook = bringing(app, { whombats: [], looking: true });
+    // While the Whombats are looked for, nothing is read, and the page says it reads.
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(previews(sent)).toEqual([]);
+    expect(hook.result.current.bring.reading).toBe(true);
+    hook.rerender({ whombats: [whombat], looking: false });
+    await waitFor(() => expect(hook.result.current.bring.preview).not.toBeNull());
+    // One read, of both sources: the folder through the Whombat, with the Home box's own connection.
+    expect(previews(sent)).toEqual([expect.objectContaining({ kind: 'zip', combineLive: true })]);
+    expect(hook.result.current.bring.preview?.sources).toMatchObject({ live: true, files: true });
+  });
+
+  it('reads Home’s own connection once it is known that no Whombat of the person’s answers', async () => {
+    const { app, sent } = withFolder();
+    const hook = bringing(app, { whombats: [], looking: true });
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(previews(sent)).toEqual([]);
+    hook.rerender({ whombats: [], looking: false });
+    await waitFor(() => expect(hook.result.current.bring.preview).not.toBeNull());
+    expect(previews(sent)).toEqual([{ kind: 'home_assistant' }]);
+  });
+
+  it('waits for the Whombats only a while after the page opens', async () => {
+    const hook = renderHook((props: { looking: boolean }) => useHomeMoveLooking(props.looking, 80), {
+      initialProps: { looking: true },
+    });
+    expect(hook.result.current).toBe(true);
+    await waitFor(() => expect(hook.result.current).toBe(false));
+    // Over is over: a Whombat that starts opening later doesn't hold the page again.
+    hook.rerender({ looking: false });
+    hook.rerender({ looking: true });
+    expect(hook.result.current).toBe(false);
+    expect(renderHook(() => useHomeMoveLooking(false, 80)).result.current).toBe(false);
   });
 });
 

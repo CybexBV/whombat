@@ -35,6 +35,7 @@ import { type HomeDevice, HomeDeviceContext } from './device';
 import { type HomeBoxHere, HomeBoxHereProvider, useHomeBoxScope } from './here';
 import { HomeBoxMovePage, type MoveGo } from './MovePage';
 import { HomeMoveCard } from './moveOutside';
+import { moveWhombatsLooking } from './moveParts';
 import { HomeBoxSettingsPage } from './SettingsPage';
 import { HomeBoxScope } from './scope';
 import { memoryHomeIdentityStore } from './stores';
@@ -303,6 +304,57 @@ it('forgets the previous home’s role and session time when the route changes t
   } finally {
     await screen.unmount();
   }
+});
+
+describe('the person’s Whombats on the phone', () => {
+  const pool = (status: 'connecting' | 'open' | 'offline', viewerRole: 'owner' | 'member' | null) => [
+    { device: 'wb-open', status: 'open' as const, viewerRole: 'owner' as const },
+    { device: 'wb-other', status, viewerRole },
+  ];
+
+  it('waits while the open Whombat’s session opens again, or a Whombat in All Whombats opens or isn’t known yet', () => {
+    expect(
+      moveWhombatsLooking({ open: { owner: true, state: 'connecting' }, pool: null, current: 'wb-open' }),
+    ).toBe(true);
+    // All Whombats is on, and its pool is still starting.
+    expect(moveWhombatsLooking({ open: { owner: true, state: 'open' }, pool: [], current: 'wb-open' })).toBe(
+      true,
+    );
+    for (const [status, role] of [
+      ['connecting', null],
+      ['connecting', 'owner'],
+      ['open', null],
+    ] as const)
+      expect(
+        moveWhombatsLooking({
+          open: { owner: true, state: 'open' },
+          pool: pool(status, role),
+          current: 'wb-open',
+        }),
+      ).toBe(true);
+  });
+
+  it('doesn’t wait for Whombats that answer, someone else’s, or one that is away', () => {
+    expect(
+      moveWhombatsLooking({ open: { owner: true, state: 'open' }, pool: null, current: 'wb-open' }),
+    ).toBe(false);
+    // A member's Whombat isn't asked, opening or not.
+    expect(
+      moveWhombatsLooking({ open: { owner: false, state: 'connecting' }, pool: null, current: 'wb-open' }),
+    ).toBe(false);
+    for (const [status, role] of [
+      ['open', 'owner'],
+      ['connecting', 'member'],
+      ['offline', null],
+    ] as const)
+      expect(
+        moveWhombatsLooking({
+          open: { owner: true, state: 'open' },
+          pool: pool(status, role),
+          current: 'wb-open',
+        }),
+      ).toBe(false);
+  });
 });
 
 describe('Connect and Bring in on the phone', () => {

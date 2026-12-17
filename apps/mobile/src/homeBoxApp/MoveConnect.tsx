@@ -55,17 +55,18 @@ function toBringIn(ctx: MoveCtx, next: Migration) {
 }
 
 export function ConnectScreen({ ctx, manual }: { ctx: MoveCtx; manual: boolean }) {
-  const whombats = useMoveWhombats();
+  const { whombats, looking } = useMoveWhombats();
   const { answers, again, testing } = useHomeHaCandidates(whombats);
   const view = homeMoveConnectView(answers, ctx.home, ctx.o);
+  const asking = testing || (looking && view.rows.length === 0);
   if (manual)
     return (
       <Manual
         ctx={ctx}
-        fromList={view.rows.length > 0 || testing ? () => ctx.go({ step: 'connect' }) : null}
+        fromList={view.rows.length > 0 || asking ? () => ctx.go({ step: 'connect' }) : null}
       />
     );
-  return <FromWhombats ctx={ctx} view={view} asking={testing} again={again} whombats={whombats} />;
+  return <FromWhombats ctx={ctx} view={view} asking={asking} again={again} whombats={whombats} />;
 }
 
 /** The step's bar: Back to where the move was opened from, and Later. */

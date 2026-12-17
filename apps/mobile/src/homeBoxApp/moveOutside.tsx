@@ -96,7 +96,7 @@ function MoveCardHere({ here, card }: { here: HomeBoxHere; card: NonNullable<Hom
   const people = useHomePeople(here.app, open && card.state !== 'not_started');
   const owner = people.data?.people.find((x) => x.role === 'owner')?.name ?? null;
   const starting = runs && card.state === 'not_started';
-  const whombats = useMoveWhombats();
+  const { whombats } = useMoveWhombats();
   const candidates = useHomeHaCandidates(starting ? whombats : [], starting);
   const reaches = starting
     ? (homeMoveConnectView(candidates.answers, here.name, { locale: rawLocale }).rows.find(

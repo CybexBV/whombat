@@ -77,6 +77,27 @@ function readAgain(qc: QueryClient, calls: readonly string[] = MOVE_READS): void
   for (const call of calls) void qc.invalidateQueries({ queryKey: [QUERY_ROOT, 'homeBox', { call }] });
 }
 
+/* The person's Whombats ------------------------------------------------------------------------------------------ */
+
+/** How long a page of the move waits at most for the person's Whombats after it opens. */
+export const HOME_MOVE_WHOMBATS_WAIT_MS = 20_000;
+
+/**
+ * Whether a page of the move still waits for the person's Whombats: while the app is still looking for them or opening
+ * its sessions with them (`looking`), for at most `waitMs` after the page opened, so a Whombat that never connects
+ * doesn't hold the page.
+ */
+export function useHomeMoveLooking(looking: boolean, waitMs = HOME_MOVE_WHOMBATS_WAIT_MS): boolean {
+  const [opened] = useState(() => Date.now());
+  const [over, setOver] = useState(false);
+  useEffect(() => {
+    if (!looking || over) return;
+    const timer = setTimeout(() => setOver(true), Math.max(0, opened + waitMs - Date.now()));
+    return () => clearTimeout(timer);
+  }, [looking, over, opened, waitMs]);
+  return looking && !over;
+}
+
 /* Bring in ------------------------------------------------------------------------------------------------------- */
 
 /** The person's favourites just before and after their Bring in, kept while the app runs (one cache per Home box). */
@@ -96,14 +117,20 @@ async function favouritesOf(api: HomeAppApi): Promise<FavouriteRow[] | null> {
 }
 
 /**
- * Bring in's read and Bring in itself. The read starts by itself once the person's Whombats were asked whether they
- * read the configuration folder: both sources in one preview where one does, else the Home box's own connection. When
- * the preview has got too old by Bring in, Home reads again first and says so (`fresh`).
+ * Bring in's read and Bring in itself. The read starts by itself once the person's Whombats are found (`looking` is
+ * false: `useHomeMoveLooking`) and were asked whether they read the configuration folder: both sources in one preview
+ * where one does, else the Home box's own connection. When the preview has got too old by Bring in, Home reads again
+ * first and says so (`fresh`).
  */
 export function useHomeMoveBringIn(
   app: HomeAppApi | null,
   options: {
     whombats: readonly HomeMigrateWhombat[];
+    /**
+     * The app is still looking for the person's Whombats or opening its sessions with them: the first read waits, so
+     * one that connects a moment after the page opens still has its folder read.
+     */
+    looking?: boolean;
     migration: Migration | null | undefined;
     locale?: string | null;
     enabled?: boolean;
@@ -137,10 +164,11 @@ export function useHomeMoveBringIn(
     onSuccess: setPreview,
   });
   const { mutate, isPending, isError, isIdle } = read;
-  // The first read goes by itself, once it is known whether a Whombat reads the folder.
+  const looking = options.looking === true;
+  // The first read goes by itself, once the person's Whombats are found and it is known whether one reads the folder.
   useEffect(() => {
-    if (enabled && isIdle && !preview && !folder.testing) mutate();
-  }, [enabled, isIdle, preview, folder.testing, mutate]);
+    if (enabled && isIdle && !preview && !looking && !folder.testing) mutate();
+  }, [enabled, isIdle, preview, looking, folder.testing, mutate]);
   const migration = options.migration;
   const commit = useMutation<{ brought: boolean }, unknown, void>({
     mutationFn: async () => {

@@ -159,6 +159,44 @@ const enabled = async (selector: string) =>
 
 const shown = (text: string) => (document.body.textContent ?? '').includes(text);
 
+const NO_WHOMBATS: readonly never[] = [];
+
+/**
+ * The person's Whombats as a page opens before their sessions do: none answers and the app still looks, until the test
+ * calls `connect`, or `none` (no Whombat of theirs answers after all). `Late` goes before the page, as it changes the
+ * page's hub.
+ */
+function lateWhombats() {
+  const heard = new Set<() => void>();
+  let now: 'looking' | 'connected' | 'none' = 'looking';
+  const patched = new WeakSet<object>();
+  function Late() {
+    const hub = useHomeHub();
+    if (hub && !patched.has(hub)) {
+      patched.add(hub);
+      const whombats = hub.haWhombats.bind(hub);
+      const subscribe = hub.subscribe.bind(hub);
+      hub.haWhombats = () => (now === 'connected' ? whombats() : NO_WHOMBATS);
+      hub.haLooking = () => now === 'looking';
+      hub.subscribe = (listener) => {
+        heard.add(listener);
+        const off = subscribe(listener);
+        return () => {
+          heard.delete(listener);
+          off();
+        };
+      };
+    }
+    return null;
+  }
+  const become = (next: typeof now) =>
+    act(() => {
+      now = next;
+      for (const listener of [...heard]) listener();
+    });
+  return { Late, connect: () => become('connected'), none: () => become('none') };
+}
+
 describe('Connect and Bring in', () => {
   it('chooses the one Home Assistant that works, brings the home in on one page and says what Home guessed', async () => {
     const user = userEvent.setup();
@@ -221,6 +259,44 @@ describe('Connect and Bring in', () => {
     await found('[data-home-migrate-test-again]');
     await found('[data-home-migrate-manual]');
     expect(document.querySelector('[data-home-migrate-primary="connect"]')).toBeNull();
+  });
+
+  it('reads the folder through a Whombat that connects after Bring in opens', async () => {
+    const late = lateWhombats();
+    renderIn(
+      services('owner', 'bring_in'),
+      <>
+        <late.Late />
+        <InHomeBox>
+          <HomeMigratePage />
+        </InHomeBox>
+      </>,
+    );
+    await found('[data-home-migrate-step="bring_in"]');
+    await found('[data-home-migrate-reading]');
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    expect(document.querySelector('[data-home-migrate-card="devices"]')).toBeNull();
+    await late.connect();
+    await found('[data-home-migrate-card="devices"]');
+    expect(shown(W.bringIn.read.split('{')[0] ?? '')).toBe(true);
+  });
+
+  it('reads Home’s own connection when no Whombat of the person’s answers', async () => {
+    const late = lateWhombats();
+    renderIn(
+      services('owner', 'bring_in'),
+      <>
+        <late.Late />
+        <InHomeBox>
+          <HomeMigratePage />
+        </InHomeBox>
+      </>,
+    );
+    await found('[data-home-migrate-reading]');
+    await late.none();
+    await found('[data-home-migrate-card="devices"]');
+    expect(shown(W.bringIn.readLive.split('{')[0] ?? '')).toBe(true);
+    expect(shown(W.bringIn.read.split('{')[0] ?? '')).toBe(false);
   });
 
   it('moves a guessed device to another room, and says who moved it', async () => {

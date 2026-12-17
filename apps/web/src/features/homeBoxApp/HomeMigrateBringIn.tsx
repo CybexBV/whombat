@@ -64,9 +64,9 @@ import {
 
 export function BringInScreen({ ctx }: { ctx: MoveCtx }) {
   const { here, o, w, m: mig } = ctx;
-  const { whombats } = useMoveWhombats(here);
+  const { whombats, looking } = useMoveWhombats(here);
   const overview = useHomeOverview(here.api);
-  const bring = useHomeMoveBringIn(here.app, { whombats, migration: mig, locale: o.locale ?? null });
+  const bring = useHomeMoveBringIn(here.app, { whombats, looking, migration: mig, locale: o.locale ?? null });
   const p = bring.preview;
   const view = p ? homeMoveBringInView(p, overview.data, o) : null;
   const again = mig.takeOver !== null;

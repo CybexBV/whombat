@@ -12,9 +12,11 @@ import type {
   HomeMoveWords,
   Migration,
 } from '@whombat/client/home-box-app';
-import type { HomeMigrateWhombat } from '@whombat/client/home-box-app/react';
+import { type HomeMigrateWhombat, useHomeMoveLooking } from '@whombat/client/home-box-app/react';
 import { useSessionProtocol } from '@whombat/client/react';
-import { type ReactNode, useMemo, useRef } from 'react';
+import type { ConnectionState } from '@whombat/client/session';
+import type { WhombatPoolSnapshot } from '@whombat/client/unified';
+import { type ReactNode, useCallback, useMemo, useRef, useSyncExternalStore } from 'react';
 import { ActivityIndicator, View } from 'react-native';
 import { useAllSnapshots, useAllWhombats } from '../all/host';
 import { useBurrowName } from '../data/BurrowProvider';
@@ -75,12 +77,35 @@ export interface MoveCtx {
 }
 
 /**
+ * Whether a Whombat of the person's may answer the move in a moment, so its pages wait for it: the open Whombat's
+ * session (`open`, when the person owns it) is still opening, or All Whombats is on (`pool`, the others' summaries)
+ * and its pool is still starting, opening a session with one the person may own, or learning whose an open one is.
+ */
+export function moveWhombatsLooking(input: {
+  open: { owner: boolean; state: ConnectionState['status'] | null } | null;
+  pool: readonly Pick<WhombatPoolSnapshot, 'device' | 'status' | 'viewerRole'>[] | null;
+  current: string | null;
+}): boolean {
+  const { open, pool, current } = input;
+  if (open?.owner && (open.state === 'idle' || open.state === 'connecting')) return true;
+  if (!pool) return false;
+  if (pool.length === 0) return true;
+  return pool.some(
+    (p) =>
+      p.device !== current &&
+      p.viewerRole !== 'member' &&
+      (p.status === 'connecting' || (p.status === 'open' && p.viewerRole === null)),
+  );
+}
+
+/**
  * The person's own Whombats the move asks which Home Assistants they reach: the Whombat open now and, with All Whombats
  * on, the others the phone holds a session with, each while that session is open and answers the move's calls. The
  * Whombats and the Home box never talk to each other: the phone asks each and gives the Home box what one hands over.
- * In the demo world the demo's Whombat answers with the made-up ones.
+ * In the demo world the demo's Whombat answers with the made-up ones. `looking`: one may answer in a moment
+ * (`moveWhombatsLooking`), for at most `useHomeMoveLooking`'s while.
  */
-export function useMoveWhombats(): HomeMigrateWhombat[] {
+export function useMoveWhombats(): { whombats: HomeMigrateWhombat[]; looking: boolean } {
   const device = useHomeDevice();
   const managed = useManaged();
   const owner = useIsOwner();
@@ -91,6 +116,12 @@ export function useMoveWhombats(): HomeMigrateWhombat[] {
   const { rawLocale } = useI18n();
   const locale = useRef(rawLocale);
   locale.current = rawLocale;
+  // The open Whombat's session as it opens again: it is asked once it is open.
+  const session = managed?.session ?? null;
+  const state = useSyncExternalStore(
+    useCallback((change: () => void) => (session ? session.onState(change) : () => {}), [session]),
+    () => session?.state().status ?? null,
+  );
 
   const demo = !managed ? (device?.demo ?? null) : null;
   const current = managed?.applianceId ?? null;
@@ -99,10 +130,18 @@ export function useMoveWhombats(): HomeMigrateWhombat[] {
     .filter((p) => p.device !== current)
     .map((p) => `${p.device}:${p.name}:${p.status}:${p.viewerRole ?? ''}`)
     .join(',');
-  // `others`, `protocol` and the open Whombat's facts stand for what is asked: the list is made again only when one
-  // changes, so each Whombat's question isn't asked again on every render.
+  const looking = useHomeMoveLooking(
+    !demo &&
+      moveWhombatsLooking({
+        open: managed ? { owner, state } : null,
+        pool: all?.on ? pool : null,
+        current,
+      }),
+  );
+  // `others`, `protocol`, `state` and the open Whombat's facts stand for what is asked: the list is made again only
+  // when one changes, so each Whombat's question isn't asked again on every render.
   // biome-ignore lint/correctness/useExhaustiveDependencies: the keys cover `pool` and `all`
-  return useMemo(() => {
+  const whombats = useMemo(() => {
     if (demo)
       return [
         {
@@ -125,7 +164,8 @@ export function useMoveWhombats(): HomeMigrateWhombat[] {
       });
     }
     return haHandOverWhombats(sources, () => locale.current);
-  }, [demo, managed?.session, current, name, owner, others, protocol?.minor, all]);
+  }, [demo, managed?.session, current, name, owner, others, protocol?.minor, state, all]);
+  return { whombats, looking };
 }
 
 /** The Home Assistant mark, in its maker's blue. Decorative: Home Assistant is named beside it. */
