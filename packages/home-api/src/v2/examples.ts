@@ -41,6 +41,7 @@ import type { HomeErrorCode } from './errors.js';
 import { GROUP_ACTION_CALL_EXAMPLES, GROUP_ACTIONS_REFUSED } from './group-actions-examples.js';
 import { GROUP_CALL_EXAMPLES, GROUPS_REFUSED } from './groups-examples.js';
 import { HEALTH_CALL_EXAMPLES, HEALTH_REFUSED } from './health-examples.js';
+import { INCIDENT_ALERT_CALL_EXAMPLES, INCIDENT_ALERTS_REFUSED } from './incident-alerts-examples.js';
 import type { HomeLiveKind } from './live.js';
 import { MIGRATION_CALL_EXAMPLES, MIGRATION_NOTIFY, MIGRATION_REFUSED } from './migration-examples.js';
 import { MIGRATION_LEDGER_CALL_EXAMPLES, MIGRATION_LEDGER_REFUSED } from './migration-ledger-examples.js';
@@ -183,6 +184,23 @@ export {
   HEALTH_OK_EXAMPLE,
   HEALTH_OLDER_CALLS,
 } from './health-examples.js';
+export {
+  ALERT_PEOPLE,
+  ALERT_REFS,
+  ALERT_RULES,
+  ALERT_WAYS,
+  CELLAR_ANSWER_RUN,
+  CELLAR_BODY,
+  CELLAR_RULE,
+  FREEZER_BODY,
+  FREEZER_RUNS,
+  INCIDENT_ALERT_ANSWERS,
+  INCIDENT_ALERT_CALL_EXAMPLES,
+  INCIDENT_ALERTS_REFUSED,
+  INES_QUIET,
+  OPENED_CELLAR,
+  PRESENCE_INPUT_REFS,
+} from './incident-alerts-examples.js';
 export {
   HA_CONNECTIONS,
   MIGRATION_CARDS,
@@ -717,6 +735,7 @@ export const CALL_EXAMPLES = {
   ...OPERATION_CALL_EXAMPLES,
   ...GROUP_ACTION_CALL_EXAMPLES,
   ...RULES_HELPERS_CALL_EXAMPLES,
+  ...INCIDENT_ALERT_CALL_EXAMPLES,
   'migration.clearImport': {
     input: {},
     output: {
@@ -1305,6 +1324,7 @@ export const REFUSED = [
   ...OPERATION_REFUSED,
   ...GROUP_ACTIONS_REFUSED,
   ...RULES_HELPERS_REFUSED,
+  ...INCIDENT_ALERTS_REFUSED,
 ] as const satisfies readonly { call: HomeCallName; input: unknown; why: string }[];
 
 /** 1.x's link `hello`, `ask` from a person and pairing start, which a 2.x side refuses. */

@@ -37,7 +37,10 @@
  * Bring in's preview and no `start` on `dashboards.bringIn`'s answer. From 2.28 an asker at 2.27 or below hears no
  * `accepted` on `rules.save`, `rules.switch` or `scenes.save`, no `operations` on Bring in's preview or commit, and no
  * `operation` on an error (`errorForMinor`): a save or switch an operation refuses reaches it as `invalid_input`,
- * `not_controllable` or `expired`, as it did before 2.28.
+ * `not_controllable` or `expired`, as it did before 2.28. From 2.30 an asker at 2.29 or below hears an incident alert as
+ * its plain message, no `alert_answer` trigger, a run an answer started as a program's (`alert_answered`), the nearest
+ * older reason for a run's message and no duplicate, and no quiet hours (`incident-for-minor.ts`); such a rule says
+ * `editable: false` and can't be saved over.
  */
 
 import { HISTORY_POINTS_MAX } from '../calls.js';
@@ -61,6 +64,8 @@ import {
 } from './dashboards.js';
 import { HOME_DISCOVERY_MINOR } from './discovery.js';
 import type { HomeError } from './errors.js';
+import { liveWithoutIncidentParts, withoutIncidentParts } from './incident-for-minor.js';
+import { HOME_INCIDENT_ALERTS_MINOR } from './incident-steps.js';
 import { CHANGED_WHAT_2_12, CHANGED_WHAT_2_13, type HomeLiveMessage } from './live.js';
 import { HOME_MIGRATION_MINOR } from './migration.js';
 import { HOME_MOVE_AI_MINOR, type MoveAiDecided } from './move-ai.js';
@@ -989,7 +994,8 @@ export function answerForMinor<N extends HomeCallName>(
   given: HomeCallOutput<N>,
   minor: number,
 ): HomeCallOutput<N> {
-  const before228 = minor < HOME_OPERATION_REVIEWS_MINOR ? without228(call, given) : given;
+  const before230 = minor < HOME_INCIDENT_ALERTS_MINOR ? withoutIncidentParts(call, given) : given;
+  const before228 = minor < HOME_OPERATION_REVIEWS_MINOR ? without228(call, before230) : before230;
   const before222 = minor < HOME_MOVE_IN_MINOR ? without222(call, before228) : before228;
   const before221 = minor < HOME_CONNECTOR_REPAIR_MINOR ? without221(call, before222) : before222;
   const before217 = minor < HOME_RUN_NOT_FOR_SCENES_MINOR ? without217(call, before221) : before221;
@@ -1092,6 +1098,7 @@ function withoutOperation(error: HomeError): HomeError {
 
 /** A live message as an asker at `minor` of major 2 may hear it; null when it shouldn't hear it at all. */
 export function liveForMinor(message: HomeLiveMessage, minor: number): HomeLiveMessage | null {
+  if (minor < HOME_INCIDENT_ALERTS_MINOR) message = liveWithoutIncidentParts(message);
   if (minor < HOME_MOVE_AI_MINOR && message.kind === 'move_ai') return null;
   if (minor < HOME_2_14_MINOR && message.kind === 'changed') {
     let what = message.what.filter((w) => CHANGED_213.has(w));

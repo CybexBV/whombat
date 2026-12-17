@@ -186,6 +186,13 @@ import {
 import { GroupActionsInput, GroupActionsOutput, HOME_GROUP_ACTIONS_MINOR } from './group-actions.js';
 import { GroupsInput, GroupsOutput, HOME_GROUPS_MINOR } from './groups.js';
 import { HealthInput, HealthList, HOME_HEALTH_MINOR } from './health.js';
+import {
+  HOME_INCIDENT_ALERT_CALLS_MINOR,
+  NotifyAlertOpenInput,
+  NotifyAlertOpenOutput,
+  NotifyAlertReplyInput,
+  NotifyAlertReplyOutput,
+} from './incident-alerts.js';
 import { JoinApproval } from './join.js';
 import {
   HOME_LIGHTS_OFF_MINOR,
@@ -299,6 +306,13 @@ import {
   PresenceShareSetInput,
   PresenceShareSetOutput,
 } from './presence.js';
+import {
+  HOME_PRESENCE_INPUTS_MINOR,
+  PresenceInputsInput,
+  PresenceInputsOutput,
+  PresenceInputsSetInput,
+  PresenceInputsSetOutput,
+} from './presence-inputs.js';
 import { PushSetupInput, PushSetupOutput } from './push-setup.js';
 import {
   HOME_REMOTE_HELP_MINOR,
@@ -1430,6 +1444,31 @@ export const HOME_CALLS = {
     ...admin,
     changes: 'rules',
     since: HOME_RULES_HELPERS_MINOR,
+  },
+  /**
+   * From 2.30, a recipient's own incident alert (`incident-alerts.ts`): opened (its delivery on that device) and
+   * answered, once per revision, only on the device it was accepted for and only while the person is still bound to
+   * it. And each person's own consent to the presence inputs bound to them (`presence-inputs.ts`). Everyone's own,
+   * never a linked Whombat's screen's or assistant's.
+   */
+  'notify.alert.open': {
+    ...read(NotifyAlertOpenInput, NotifyAlertOpenOutput),
+    changes: 'home_records',
+    since: HOME_INCIDENT_ALERT_CALLS_MINOR,
+  },
+  'notify.alert.reply': {
+    ...read(NotifyAlertReplyInput, NotifyAlertReplyOutput),
+    changes: 'home_records',
+    since: HOME_INCIDENT_ALERT_CALLS_MINOR,
+  },
+  'presence.inputs': {
+    ...read(PresenceInputsInput, PresenceInputsOutput),
+    since: HOME_PRESENCE_INPUTS_MINOR,
+  },
+  'presence.inputs.set': {
+    ...read(PresenceInputsSetInput, PresenceInputsSetOutput),
+    changes: 'people',
+    since: HOME_PRESENCE_INPUTS_MINOR,
   },
 } as const satisfies Record<string, HomeCallSpec>;
 

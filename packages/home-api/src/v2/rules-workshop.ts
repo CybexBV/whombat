@@ -5,7 +5,10 @@
  * - **Reusable scripts.** A template is a rule of steps (`StepsBody`) with typed parameters. Each parameter is bound to
  *   explicit fields of explicit steps (`TemplateSlot`), never to text inside them, so using a template only puts typed
  *   values in typed places and the result is an ordinary `RuleBody`. Using one makes a rule that starts off, after the
- *   person reviewed it (`instantiate`, then `instance.save`), as `rules.reuse` does.
+ *   person reviewed it (`instantiate`, then `instance.save`), as `rules.reuse` does. From 2.30 its `notify` steps
+ *   may be incident alerts, but it holds no answer trigger (`alert_answer`). An app below 2.30 reads such a template
+ *   without its incident parts and can't save over it: the Home box answers its `template.save` with
+ *   `ruleEditRefusal` of the stored body, so it never drops roles, quiet hours, answers or expiry.
  * - **Helpers.** Toggles, numbers, choices, short texts, standalone timers, weekly schedules and values derived from
  *   others by a fixed operator. Each is a value `helper.<word>` that rules read and, where it may be set, set, with
  *   the `value` triggers, conditions and `set` steps rules already have. The Home box keeps and runs them itself.
@@ -602,6 +605,22 @@ export function templateSlotProblems(body: Body, params: readonly TemplateParam[
 const fitsSlots = (t: { body: Body; params: readonly TemplateParam[] }, ctx: z.RefinementCtx) => {
   for (const path of templateSlotProblems(t.body, t.params))
     ctx.addIssue({ code: 'custom', message: 'parameter does not fit the body', path: path.split('.') });
+  // An answer trigger acts on one rule's own alert, so it belongs to the rule made from a template, not the template.
+  // Leaving it out also keeps every parameter's place the same for an app below 2.30, which hears a body without one.
+  t.body.when.forEach((w, i) => {
+    if (w.on === 'alert_answer')
+      ctx.addIssue({
+        code: 'custom',
+        message: 'a template has no answer trigger',
+        path: ['body', 'when', i],
+      });
+  });
+  if (t.body.until?.when.on === 'alert_answer')
+    ctx.addIssue({
+      code: 'custom',
+      message: 'a template has no answer trigger',
+      path: ['body', 'until', 'when'],
+    });
 };
 const TemplateParams = z.array(TemplateParam).max(TEMPLATE_PARAMS_MAX);
 

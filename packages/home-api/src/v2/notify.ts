@@ -16,10 +16,15 @@
  * (`notify.unregister`, `me.ways.remove`, `people.ways.remove`, `people.remove`) forgets the token and calls control's
  * `push.unregister` while control knows the box. Raw push tokens and control handles are secrets and are never
  * returned over the Home API.
+ *
+ * From 2.30 each person keeps their own quiet hours (`quiet`): a daily window in their own time zone during which an
+ * ordinary incident alert waits until it ends (`incident-alerts.ts`). Only they set it; nobody reads anyone else's.
  */
 import { z } from 'zod';
 import { Name, Timestamp } from '../common.js';
+import { TimeZone } from './discovery.js';
 import { HOME_PASSKEY_DEVICES_MAX, HOME_WAYS_MAX, WayInId } from './people.js';
+import { ClockTime } from './rules.js';
 
 /** The minor of major 2 that brings per-person push registration and notification settings to the Home box. */
 export const HOME_NOTIFY_MINOR = 8;
@@ -131,6 +136,16 @@ export const NotifyUnregisterOutput = z.object({
 });
 export type NotifyUnregisterOutput = z.infer<typeof NotifyUnregisterOutput>;
 
+/**
+ * A person's quiet hours (2.30): from `from` until `to` each day, local time in `timeZone` (`to` before `from` runs
+ * through midnight; never equal). Daylight saving moves the window with the wall clock. The Home box answers
+ * `invalid_input` at `quiet.timeZone` for a zone it doesn't know.
+ */
+export const NotifyQuietHours = z
+  .strictObject({ from: ClockTime, to: ClockTime, timeZone: TimeZone })
+  .refine((q) => q.from !== q.to, 'a window has a length');
+export type NotifyQuietHours = z.infer<typeof NotifyQuietHours>;
+
 /** A person's own notification settings on this Home box. */
 export const NotifySettings = z.object({
   /** Phone messages sent by rules (`do: 'notify'`). */
@@ -143,6 +158,8 @@ export const NotifySettings = z.object({
   urgent: z.boolean(),
   /** Whether the Home box's own Link is on now; when false, no pushes go out. */
   link: z.boolean(),
+  /** From 2.30: their quiet hours, or null for none. Absent from an older Home box, and below 2.30. */
+  quiet: NotifyQuietHours.nullable().optional(),
 });
 export type NotifySettings = z.infer<typeof NotifySettings>;
 
@@ -152,13 +169,16 @@ export const NotifySettingsSetInput = z
     deviceProblems: z.boolean().optional(),
     boxProblems: z.boolean().optional(),
     urgent: z.boolean().optional(),
+    /** From 2.30: set (or with null clear) their quiet hours. Refused below 2.30 (`readCall`). */
+    quiet: NotifyQuietHours.nullable().optional(),
   })
   .refine(
     (v) =>
       v.rules !== undefined ||
       v.deviceProblems !== undefined ||
       v.boxProblems !== undefined ||
-      v.urgent !== undefined,
+      v.urgent !== undefined ||
+      v.quiet !== undefined,
     'set at least one setting',
   );
 export type NotifySettingsSetInput = z.infer<typeof NotifySettingsSetInput>;

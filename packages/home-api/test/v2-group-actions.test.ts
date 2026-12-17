@@ -113,7 +113,8 @@ describe('Home API 2.29: group actions', () => {
     expect(HOME_GROUP_ACTIONS_MINOR).toBe(29);
     expect(HOME_GROUP_ACTIONS_MINOR).toBeGreaterThan(HOME_GROUPS_MINOR);
     expect(HOME_RULES_HELPERS_MINOR).toBe(HOME_GROUP_ACTIONS_MINOR);
-    expect(HOME_API).toEqual({ major: 2, minor: HOME_GROUP_ACTIONS_MINOR });
+    expect(HOME_API.major).toBe(2);
+    expect(HOME_API.minor).toBeGreaterThanOrEqual(HOME_GROUP_ACTIONS_MINOR);
     expect(HOME_CALL_NAMES.filter((n) => HOME_CALLS[n].since === HOME_GROUP_ACTIONS_MINOR).sort()).toEqual([
       CALL,
       'rules.helpers',

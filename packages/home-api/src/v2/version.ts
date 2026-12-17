@@ -130,5 +130,15 @@ export {
  * that never reach a member that joins later (`group-actions.ts`: `groups.actions`). Owners and admins keep counters and
  * numbers without a unit as helpers, apart from 2.21's workshop, and read what Bring in did with each imported helper by
  * fixed codes (`rules-helpers.ts`: `rules.helpers`).
+ *
+ * 2.30 is incident alerts and consent to presence inputs. A rule's message may be an incident alert that opens, updates
+ * and resolves one incident, with quiet hours, the roles it reaches, its answers and their expiry, and a rule may act on
+ * an authorised answer to one of its own incidents (`incident-steps.ts`: `RuleDo` `incident`, `RuleWhen`
+ * `alert_answer`); a run says why a copy waits or went to nobody (`held`, `quiet_hours`, `not_in_role`, `duplicate`).
+ * Each recipient's own app opens an alert, which is its delivery on that device, and answers it once
+ * (`incident-alerts.ts`: `notify.alert.open`, `notify.alert.reply`); each person sets their own quiet hours
+ * (`notify.settings`' `quiet`). Each person says yes or no to the local presence inputs bound to them, by an opaque ref
+ * at the revision they saw (`presence-inputs.ts`: `presence.inputs`, `presence.inputs.set`). Below 2.30 a rule with an
+ * incident part or trigger reads as its plain message and can't be saved over.
  */
-export const HOME_API: HomeApiVersion = { major: 2, minor: 29 };
+export const HOME_API: HomeApiVersion = { major: 2, minor: 30 };

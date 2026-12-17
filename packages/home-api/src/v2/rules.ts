@@ -17,6 +17,12 @@
  * Older apps (below 2.8) still read the rule's sentence, switch and runs cleanly, and cannot overwrite a 2.8 rule via
  * `rules.draft` (`ruleEditRefusal`), so new steps are never lost.
  *
+ * From 2.30 a `notify` step may be an incident alert (`incident`, `incident-steps.ts`): which incident, its change,
+ * quiet hours, the roles it reaches and the answers it offers; and a rule may act on an answer to one of its own
+ * incidents (`when` `{on: 'alert_answer'}`). A run says why such a message waits or went to nobody (`held`,
+ * `quiet_hours`, `not_in_role`, `duplicate`). An app below 2.30 reads such a rule's sentence, switch and runs, sees the
+ * step as its plain message, and can't save over it (`ruleEditRefusal`), so no incident part or trigger is ever lost.
+ *
  * People don't write rules. A person tells the assistant in plain words; the assistant drafts the rule
  * (`rules.draft`), the Home box answers it as one plain sentence (`says`) with what it would set, and a person confirms
  * it in their own session (`rules.save`). A new rule starts off; a person switches it on (`rules.switch`). The
@@ -47,6 +53,13 @@ import {
 } from '../common.js';
 import { ControlValue, LastSet, RequestId, SetBy, ValueRange, ValueWord } from '../control.js';
 import type { HomeApiVersion } from '../version.js';
+import {
+  alertAnswerProblems,
+  HOME_INCIDENT_ALERTS_MINOR,
+  notifyIncidentProblems,
+  RuleAlertAnswerWhen,
+  RuleIncident,
+} from './incident-steps.js';
 import { PLACE_MODES, PlaceMode } from './mode.js';
 import { PersonId } from './people.js';
 import { PresenceReport } from './presence.js';
@@ -177,8 +190,9 @@ export const RuleNotifyText = z.string().trim().min(1).max(RULE_NOTIFY_SAYS_MAX)
 /**
  * When a rule acts: a value comes to pass its test (and has passed it `for` seconds: the wind above 12 m/s for a
  * minute, nobody in the hall for five), a time of day, sunrise or sunset moved by some minutes, every few minutes,
- * when the Home box starts (after an update or a power cut, so the house is put right), or from 2.8 when the home's
- * mode changes (`mode`) or someone arrives or leaves (`presence`).
+ * when the Home box starts (after an update or a power cut, so the house is put right), from 2.8 when the home's
+ * mode changes (`mode`) or someone arrives or leaves (`presence`), or from 2.30 when someone gives one of the answers
+ * one of the rule's own incident alerts offers (`alert_answer`, `incident-steps.ts`).
  */
 export const RuleWhen = z.discriminatedUnion('on', [
   z.strictObject({ on: z.literal('value'), value: ValueId, test: ValueTest, for: DaySeconds.optional() }),
@@ -195,6 +209,8 @@ export const RuleWhen = z.discriminatedUnion('on', [
   /* From 2.8: home mode change and opt-in presence. */
   z.strictObject({ on: z.literal('mode'), to: PlaceMode }),
   z.strictObject({ on: z.literal('presence'), who: RulePresenceWho, change: z.enum(['arrives', 'leaves']) }),
+  /* From 2.30: an authorised answer to one of the rule's own incident alerts. */
+  RuleAlertAnswerWhen,
 ]);
 export type RuleWhen = z.infer<typeof RuleWhen>;
 
@@ -218,7 +234,8 @@ export type RuleIf = z.infer<typeof RuleIf>;
 /**
  * What a rule does: set a device's value as `control` does (within its range, only a value that is writable), apply a
  * scene, wait a while before its next step, or from 2.8 switch the home's mode (`mode`) or send a phone message
- * (`notify`, respecting each recipient's `notify.settings`).
+ * (`notify`, respecting each recipient's `notify.settings`). From 2.30 a message may be an incident alert
+ * (`incident`): only an urgent one breaks through quiet hours, and `roles` narrows only `everyone`.
  */
 export const RuleDo = z.discriminatedUnion('do', [
   z.strictObject({ do: z.literal('set'), device: DeviceId, control: ValueWord, value: ControlValue }),
@@ -226,29 +243,48 @@ export const RuleDo = z.discriminatedUnion('do', [
   z.strictObject({ do: z.literal('wait'), seconds: z.number().int().min(1).max(3600) }),
   /* From 2.8: switch the home's mode, or send a phone message via control's `push.send`. */
   z.strictObject({ do: z.literal('mode'), to: PlaceMode }),
-  z.strictObject({
-    do: z.literal('notify'),
-    to: RuleNotifyTo,
-    title: RuleNotifyTitle,
-    says: RuleNotifyText,
-    urgent: z.boolean(),
-  }),
+  z
+    .strictObject({
+      do: z.literal('notify'),
+      to: RuleNotifyTo,
+      title: RuleNotifyTitle,
+      says: RuleNotifyText,
+      urgent: z.boolean(),
+      /* From 2.30: an incident alert, sent only as one, never as a plain message. */
+      incident: RuleIncident.optional(),
+    })
+    .superRefine((step, ctx) => {
+      for (const field of notifyIncidentProblems(step))
+        ctx.addIssue({ code: 'custom', path: ['incident', field], message: 'does not fit the message' });
+    }),
 ]);
 export type RuleDo = z.infer<typeof RuleDo>;
 
 const RuleSteps = z.array(RuleDo).min(1).max(RULE_STEPS_MAX);
 
-/** A rule of its own steps. */
-export const StepsBody = z.strictObject({
-  kind: z.literal('steps'),
-  /** Any of these starts it. */
-  when: z.array(RuleWhen).min(1).max(8),
-  /** All of these must hold, or it does nothing (and says which didn't). */
-  onlyIf: z.array(RuleIf).max(8),
-  do: RuleSteps,
-  /** Once it has acted: when this happens, do these (and the rule is done until it acts again). */
-  until: z.strictObject({ when: RuleWhen, do: RuleSteps }).nullable(),
-});
+/**
+ * A rule of its own steps. From 2.30 each `alert_answer` trigger waits for an answer one of its own incident steps
+ * offers (`alertAnswerProblems`).
+ */
+export const StepsBody = z
+  .strictObject({
+    kind: z.literal('steps'),
+    /** Any of these starts it. */
+    when: z.array(RuleWhen).min(1).max(8),
+    /** All of these must hold, or it does nothing (and says which didn't). */
+    onlyIf: z.array(RuleIf).max(8),
+    do: RuleSteps,
+    /** Once it has acted: when this happens, do these (and the rule is done until it acts again). */
+    until: z.strictObject({ when: RuleWhen, do: RuleSteps }).nullable(),
+  })
+  .superRefine((body, ctx) => {
+    for (const at of alertAnswerProblems(body))
+      ctx.addIssue({
+        code: 'custom',
+        path: at.split('.').map((k) => (/^\d+$/.test(k) ? Number(k) : k)),
+        message: 'no step offers this answer',
+      });
+  });
 
 /**
  * The Home box's own programs, for jobs a few steps can't say: the energy manager (charging the car and driving the
@@ -298,9 +334,26 @@ export function ruleDoUses28(step: RuleDo): boolean {
   return step.do === 'mode' || step.do === 'notify' || (step.do === 'set' && is28ControlValue(step.value));
 }
 
+/** Whether a `RuleWhen` is 2.30's answer to an incident alert. */
+export function ruleWhenUses230(when: RuleWhen): boolean {
+  return when.on === 'alert_answer';
+}
+
+/** Whether a `RuleDo` is 2.30's incident alert. */
+export function ruleDoUses230(step: RuleDo): boolean {
+  return step.do === 'notify' && step.incident !== undefined;
+}
+
 /** The lowest Home API 2 minor that understands every trigger, condition and step in `body`. */
 export function ruleBodyMinMinor(body: RuleBody): number {
   if (body.kind !== 'steps') return HOME_RULES_MINOR;
+  if (
+    body.when.some(ruleWhenUses230) ||
+    body.do.some(ruleDoUses230) ||
+    (body.until !== null && (ruleWhenUses230(body.until.when) || body.until.do.some(ruleDoUses230)))
+  ) {
+    return HOME_INCIDENT_ALERTS_MINOR;
+  }
   if (
     body.when.some(ruleWhenUses28) ||
     body.onlyIf.some(ruleIfUses28) ||
@@ -326,6 +379,14 @@ export function ruleEditRefusal(
     return { code: 'unsupported_version', homeBox, whoMustUpdate: 'whombat' };
   }
   return null;
+}
+
+/**
+ * Whether an asker at `askerMinor` may be offered an edit of a rule whose stored body is `body` (`RuleRow.editable`):
+ * not when the rule uses parts newer than it knows, such as 2.30's incident alerts, which it would drop on saving.
+ */
+export function ruleEditableForMinor(body: RuleBody, askerMinor: number): boolean {
+  return ruleBodyMinMinor(body) <= askerMinor;
 }
 
 /** A program's setting as a person reads it: its name, what it is now and what it may be. */
@@ -412,8 +473,28 @@ export const RunSent = z.object({
   refused: RunRefused.nullable(),
 });
 
-/** Why a rule's phone message didn't reach any (or all) phones (2.8). */
-export const RUN_NOTIFY_WHY = ['link_off', 'no_devices', 'muted', 'rate_limited', 'unreachable'] as const;
+/** Why a rule's phone message didn't reach any (or all) phones, as 2.8 to 2.29 say it. */
+export const RUN_NOTIFY_WHY_BEFORE_2_30 = [
+  'link_off',
+  'no_devices',
+  'muted',
+  'rate_limited',
+  'unreachable',
+] as const;
+/**
+ * Why a rule's phone message didn't reach any (or all) phones (2.8). From 2.30, for an incident alert: a copy waits on
+ * the Home box for its own Link and goes once it is back, if still allowed and unexpired (`held`); a copy waits for the
+ * recipients' quiet hours to end (`quiet_hours`); the people it named are below its least role (`not_in_role`); or the
+ * same revision again while the incident is open and unexpired, so nothing was sent (`duplicate`). Below 2.30 they are
+ * heard as `link_off`, `muted` and `no_devices`, and a duplicate isn't listed (`answerForMinor`).
+ */
+export const RUN_NOTIFY_WHY = [
+  ...RUN_NOTIFY_WHY_BEFORE_2_30,
+  'held',
+  'quiet_hours',
+  'not_in_role',
+  'duplicate',
+] as const;
 export const RunNotifyWhy = z.enum(RUN_NOTIFY_WHY);
 export type RunNotifyWhy = z.infer<typeof RunNotifyWhy>;
 
@@ -422,7 +503,10 @@ export const RunNotified = z.object({
   to: RuleNotifyTo,
   title: RuleNotifyTitle,
   urgent: z.boolean(),
-  /** How many registered phones/browsers control accepted the push for. */
+  /**
+   * How many registered phones/browsers control accepted the push for: acceptance, never delivery. Whether a
+   * recipient's own app opened an incident alert only its `notify.alert.open` records.
+   */
   reached: Count,
   /** Why none (or fewer than targeted) were reached; null when delivery succeeded. */
   why: RunNotifyWhy.nullable(),
