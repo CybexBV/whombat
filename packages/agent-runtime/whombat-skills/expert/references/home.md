@@ -246,10 +246,15 @@ the combined installer with `--keep-guests`.
   safety item since it was made waits instead of failing: Home shows it as a safety item and says so, the owner accepts
   it on its own, and an admin sees that it needs the owner), Rooms and devices (check each guess, move a device to its
   room), then Shadow or Take over.
-  On current boxes Shadow pauses control and sends nothing. There is no score or waiting period. Older boxes may
-  still show a week of comparisons. Take over starts only when someone chooses it. The owner takes control first.
-  Then come automations and scenes by room, then energy. Each stage has Hand back. Check the result in Home
-  Assistant if it did not confirm the change. Two copies of a routine could still be running.
+  After Bring in a current Home box reads nothing from Home Assistant. Shadow pauses control and sends nothing.
+  There is no score, no good days and no waiting period: Home is ready to take over at once, and it doesn't need
+  Home Assistant to do so. Older boxes may still show a week of comparisons and rule checks. Take over starts only
+  when someone chooses it. The owner takes control first. Then come automations and scenes by room, then energy.
+  Each stage has Hand back. Home asks Home Assistant once to switch its own automations off (or back on) and goes
+  ahead whether it answers or not, so check Home Assistant if two copies of a routine might both be running.
+  A rule waits instead of taking over only while Home's AI has a suggestion for it that nobody accepted, or while
+  an automation made from the same Home Assistant automation was deleted; the room and the automation's page say
+  which, and the owner can still take it over anyway from the automation's page.
   Nothing is ever deleted in Home Assistant. Later keeps the person's place.
 
 - From Home 2.22 the person can add the configuration folder over SSH to the live import. This can recover
@@ -318,8 +323,12 @@ and its AI provider receives it. Only the preview goes there. Never ask for a pa
 - “An automation didn't run” → its row's line says why: what didn't hold (“the window was open”), that control was
   paused, or that a device didn't answer. A note under it says what keeps it from working (a device gone, Home doesn't
   know where the home is for the sun, Home Assistant didn't take its version back).
-- “It won't switch on: Home Assistant's version couldn't be switched off” → check whether Home Assistant
-  is reachable and which copy is currently on before trying again.
+- “It won't switch on: Home Assistant's version couldn't be switched off” → only older Home boxes refuse for this;
+  check whether Home Assistant is reachable and which copy is currently on before trying again. A current Home box
+  takes over anyway and only asks Home Assistant once.
+- “It says it waits to take over” → Home's AI has a suggestion for that automation nobody accepted (accept or decline it
+  in Sort it out), or an automation made from the same Home Assistant automation was deleted. The owner can take it
+  over anyway from the automation's page.
 - “I get no messages from the Home box” → its own Link is off (Settings says so; the owner turns it on), the phone or
   browser is off in Phone messages, the kind of message is switched off there, or the phone's own settings block
   Whombat's notifications (Open settings).

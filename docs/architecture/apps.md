@@ -540,7 +540,12 @@ guesses, and offer help with the layout or a fresh start. Sharing a copy and cha
 The move page explains independence from Home Assistant with `migration.status`. It reads local evidence. A dashboard
 reference for a temporary light is never sent to `control`. Only the owner can opt into compatibility and tap one of
 these lights through Home Assistant. A failed tap has no automatic fallback. Shadow on current boxes pauses control
-without a waiting period or a daily score.
+without a waiting period or a daily score: when the Home box needs no good days (`shadow.needs` 0) the shared views
+(`homeMigrateShadowView`, `homeMigrateCardView`, `homeMigrateSettingsRow`) offer Take over at once and show no week,
+dots or Home Assistant side. A rule without a check counts as ready; one the Home box holds back from Take over shows
+why, inferred from Home's AI suggestions not yet accepted (`homeMoveAiHolding` in `homeBox/ruleChecks.ts`), or else a
+deleted part, and the owner can take it over anyway. The made-up Home box behaves the same unless it speaks an older
+minor.
 
 
 From Home API 2.14 an owner or admin gets a fifth step after Bring in, Sort it out (HOM-253; web
