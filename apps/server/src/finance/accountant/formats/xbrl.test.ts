@@ -253,6 +253,28 @@ describe('XBRL accountant readers', () => {
     expect(JSON.stringify(read)).not.toContain(SYNTHETIC_ENTITIES.person.bsn);
   });
 
+  it('takes a short first year’s figures at its last day, never its opening', async () => {
+    const opening =
+      '<jenv-bw2-i:Assets contextRef="ctx_prev_inst" unitRef="u_eur" decimals="0">195000</jenv-bw2-i:Assets>';
+    const closing =
+      '<jenv-bw2-i:Assets contextRef="ctx_cur_inst" unitRef="u_eur" decimals="0">250000</jenv-bw2-i:Assets>';
+    // The first year runs from March, its opening stands at its first day, and the opening comes first in the file.
+    const xml = buildKvkAnnualAccountsXbrl()
+      .toString('utf8')
+      .replaceAll('2025-01-01', '2025-03-01')
+      .replace('<xbrli:instant>2024-12-31</xbrli:instant>', '<xbrli:instant>2025-03-01</xbrli:instant>')
+      .replace(`${closing}\n  ${opening}`, `${opening}\n  ${closing}`);
+    expect(xml.indexOf(opening)).toBeLessThan(xml.indexOf(closing));
+    const read = await readAccountantFile({
+      name: 'jaarrekening-2025.xbrl',
+      bytes: Buffer.from(xml, 'utf8'),
+      mediaType: 'application/xml',
+    });
+    expect(read.period).toEqual({ from: '2025-03-01', to: '2025-12-31' });
+    expect(factByKey(read, 'annual.assets')?.value).toMatchObject({ amount: 25_000_000 });
+    expect(factByKey(read, 'annual.prev.assets')).toBeUndefined();
+  });
+
   it('reads KvK NT annual accounts (full and publicatiestukken) with current and annual.prev facts', async () => {
     const full = await readAccountantFile({
       name: 'jaarrekening-2025.xbrl',

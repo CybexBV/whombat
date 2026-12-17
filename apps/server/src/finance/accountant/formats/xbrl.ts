@@ -414,14 +414,14 @@ export function buildXbrlRead(args: {
       if (isVpb && (!isVpbDeclarantContext(ctx) || isVpbBeginTimeContext(ctx))) continue;
 
       let key = baseKey;
-      if (isAnnual && valueType === 'amount' && currentEndYear !== null) {
-        const end = contextEndDate(ctx);
+      if (isAnnual && valueType === 'amount' && currentEndYear !== null && currentEndDate !== null) {
+        const end = contextEndDate(ctx)?.slice(0, 10);
         if (end) {
-          const endYear = Number(end.slice(0, 4));
-          if (endYear === currentEndYear - 1) {
+          // The year's own figures stand at its very last day: in a short first year the opening also falls in the
+          // same calendar year, and must never pass for the closing.
+          if (end !== currentEndDate.slice(0, 10)) {
+            if (Number(end.slice(0, 4)) !== currentEndYear - 1) continue;
             key = baseKey.replace(/^annual\./, 'annual.prev.');
-          } else if (endYear !== currentEndYear) {
-            continue;
           }
         }
       }
