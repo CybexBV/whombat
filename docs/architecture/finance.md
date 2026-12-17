@@ -2904,7 +2904,7 @@ assistant tools (FIN-3100…3111).
   nor is an annual accounts year's adoption asked for (its closing is still compared with the opening). A refusal
   later than every acceptance of the return still counts when a correction is in the filing. The VAT boxes are mapped from the concepts' labels
   (`ACCOUNTANT_VAT_BOXES_INFERRED`), so the screens show them as to check. The EU sales list and dividend payments in the
-  ledger are not compared. Only the accountant's figures in the books' currency are compared, shown or used by a press,
+  ledger are not compared. Only the accountant's figures in the books' currency are compared, shown in a finding or used by a press,
   and a press reads them again that way. A difference is the books' figure minus the accountant's, as in With your accountant.
 - **Findings and presses.** Each open finding is a To do row of kind `accountant` (key `a:<business>:<finding>`, only for
   apps from `FINANCE_ACCOUNTANT_MINOR`; it counts in To do's totals but stays out of a VAT period's review and the

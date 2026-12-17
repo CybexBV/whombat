@@ -289,9 +289,9 @@ describe('versions', () => {
     expect(both.mainFileId).toBe('published');
     // Each form keeps its own versions: the print isn't replaced by the other form.
     expect(both.outcomes.get('full')).toEqual({ supersededBy: null, problem: null });
-    // The owner may still make the print current.
+    // Choosing among the full accounts' prints doesn't put a print before the filed form.
     const chosen = { ...full, madeCurrentAt: '2026-11-06T00:00:00.000Z' };
-    expect(accountantVersions('annual_accounts', [chosen, published]).mainFileId).toBe('full');
+    expect(accountantVersions('annual_accounts', [chosen, published]).mainFileId).toBe('published');
     // Two filed forms: the full accounts lead.
     const filedFull = { ...full, role: 'main' as const, readSource: 'xbrl' as const };
     expect(accountantVersions('annual_accounts', [published, filedFull]).mainFileId).toBe('full');

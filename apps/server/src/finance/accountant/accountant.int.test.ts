@@ -709,6 +709,26 @@ describe('the accountant’s documents', () => {
     const described = await act(paper.id, paper.version, { type: 'describe', kind: 'submission_receipt' });
     expect(described.statusCode, described.body).toBe(200);
     expect(described.json().file).toMatchObject({ kind: 'submission_receipt', topic: 'vat' });
+
+    // An approval of a person's income tax stays with it when the owner only says what part it plays.
+    const approval = await fileOf(
+      await upload(
+        'akkoord-ib.pdf',
+        fakeFile({ kind: 'client_approval', topic: 'income_tax', role: 'approval', sure: true }, 'ib-ok'),
+        studio,
+      ),
+    );
+    const said = await act(approval.id, approval.version, { type: 'describe', kind: 'tax_assessment' });
+    expect(said.json().file).toMatchObject({ kind: 'tax_assessment', topic: 'income_tax' });
+
+    // Made private by the owner, described as income tax and then as a VAT return: still the owner's own mark.
+    const paperB = await fileOf(
+      await upload('stuk-b.pdf', fakeFile({ kind: 'correspondence', topic: 'vat', sure: true }, 'b')),
+    );
+    let v = (await act(paperB.id, paperB.version, { type: 'private' })).json().file.version;
+    v = (await act(paperB.id, v, { type: 'describe', kind: 'income_tax_return' })).json().file.version;
+    const again = await act(paperB.id, v, { type: 'describe', kind: 'vat_return' });
+    expect(again.json().file.problems).toContainEqual({ code: 'private_person', at: 'owner' });
   });
 
   it('is the owner’s alone: a member and the assistant are refused', async () => {

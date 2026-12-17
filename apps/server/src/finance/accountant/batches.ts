@@ -305,8 +305,11 @@ export async function reviewBatch(services: Services, burrowId: string, batchId:
 
 const firstPart = (path: string) => path.split('/');
 
-/** A folder named for a year or a period (`2026`, `2026-Q1`): a business's own subfolder, never a business. */
-const PERIOD_FOLDER = /^(19|20)\d{2}([ _-]?(q[1-4]|\d{2}))?$/i;
+/**
+ * A folder named for a year or a period (`2026`, `2026-Q1`, `2024-2025`, `Boekjaar 2024`, `FY2024`): a business's own
+ * subfolder, never a business.
+ */
+const PERIOD_FOLDER = /^((boekjaar|jaar|fy|year)[ _-]?)?(19|20)\d{2}([ _/-]?(q[1-4]|(19|20)?\d{2}))?$/i;
 
 /**
  * The folder each file is in, for the review: its top folder, or, when every file sits in one wrapping export folder

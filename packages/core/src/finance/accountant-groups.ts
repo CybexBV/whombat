@@ -555,16 +555,11 @@ export function accountantVersions<
     return f ? [f] : [];
   });
   if (ONE_FILING_IN_FORMS.has(topic)) {
-    // Of one filing's forms the owner's choice leads, else a filed one, else one of its own, before a print of
-    // another form: a PDF of the full accounts doesn't lead the published accounts' filed XBRL.
+    // Of one filing's forms a filed one leads, else one of its own, before a print of another form: a PDF of the
+    // full accounts doesn't lead the published accounts' filed XBRL. The owner's choice picks among one form's
+    // versions, so across forms it only breaks a tie.
     const rank = (f: T) =>
-      f.madeCurrentAt
-        ? 0
-        : f.readSource && FILED_SOURCES.has(f.readSource)
-          ? 1
-          : accountantIsFiling(f)
-            ? 2
-            : 3;
+      f.readSource && FILED_SOURCES.has(f.readSource) ? 1 : accountantIsFiling(f) ? 2 : 3;
     currents.sort(
       (a, b) => rank(a) - rank(b) || (b.madeCurrentAt ?? '').localeCompare(a.madeCurrentAt ?? ''),
     );

@@ -168,15 +168,24 @@ export const financeAccountantFileAct = financeCommand({
             ...base,
             kind: action.kind,
             // A paper that goes with any filing (a receipt, an approval, an assessment) keeps the filing it is with, but
-            // not a person's income tax it was taken for when nothing shows it is a person's own.
+            // not a person's income tax it was only taken for when nothing shows it is a person's own.
             topic:
               accountantTopicOf(action.kind) ??
-              (row.topic === 'income_tax' && !ownPerson ? 'other' : row.topic),
+              (row.topic === 'income_tax' && !ownPerson && isOwnPersonFile(row) ? 'other' : row.topic),
             role: action.role ?? accountantRoleOf(action.kind),
             readSource: 'owner',
             readState: reread ? 'reading' : row.readState === 'refused' ? 'refused' : 'read',
             ...(stays ? {} : { adminId: null, groupId: null, supersededBy: null }),
             ...(reread ? { problems: without(row.problems, new Set(['private_person'])) } : {}),
+            // Still private by the owner's own word: marked as theirs, so the screens offer every business again.
+            ...(!ownPerson && row.privateAt
+              ? {
+                  problems: [
+                    ...without(row.problems, new Set(['private_person'])),
+                    { code: 'private_person' as const, at: 'owner' },
+                  ].slice(0, 20),
+                }
+              : {}),
             ...(ownPerson
               ? {
                   aiRequestedAt: null,

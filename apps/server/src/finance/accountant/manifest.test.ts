@@ -59,6 +59,24 @@ describe('a ZIP review’s folders', () => {
     ]);
   });
 
+  it.each([
+    ['2024-2025', '2025-2026'],
+    ['Boekjaar 2024', 'Boekjaar 2025'],
+    ['FY2024', 'FY2025'],
+  ])('keeps one business’s %s and %s folders together', (one, two) => {
+    const m = manifestOf(
+      {
+        ok: true,
+        entries: [file(`Alpha BV/${one}/a.pdf`, 1), file(`Alpha BV/${two}/b.pdf`, 2)],
+        skipped: [],
+      },
+      [],
+      new Set(),
+      { adminHint: null, zipName: 'alpha.zip' },
+    );
+    expect(m.folders.map((f) => f.key)).toEqual(['Alpha BV/']);
+  });
+
   it('keeps one business’s year folders together', () => {
     const m = manifestOf(
       {
