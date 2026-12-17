@@ -21,8 +21,11 @@ type fakeDebug struct {
 	mu                 sync.Mutex
 	pin, path, browser string
 	phones             chan net.Conn
-	started            bool
-	inspect            func(context.Context)
+	// Phone ends beyond the channel stay open until cleanup: closing one
+	// would end a session the test still uses.
+	spare   []net.Conn
+	started bool
+	inspect func(context.Context)
 	// reply replaces the default healthy reading; nil keeps it.
 	reply                      func(start bool) control.ADBStatus
 	connects, checks, launches int
@@ -42,7 +45,9 @@ func (f *fakeDebug) Connect(_ context.Context, pin string) (net.Conn, error) {
 	select {
 	case f.phones <- p:
 	default:
-		p.Close()
+		f.mu.Lock()
+		f.spare = append(f.spare, p)
+		f.mu.Unlock()
 	}
 	return c, nil
 }
@@ -98,6 +103,11 @@ func debugEnv(t *testing.T) (*testEnv, *fakeDebug) {
 		e.daemon.shutdown()
 		for len(a.phones) > 0 {
 			(<-a.phones).Close()
+		}
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		for _, p := range a.spare {
+			p.Close()
 		}
 	})
 	return e, a
