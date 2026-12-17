@@ -9,6 +9,7 @@ import { createMemoryHistory, createRootRoute, createRouter, RouterProvider } fr
 import { act, render, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useHomeOverview } from '@whombat/client/home-box/react';
+import { HomeBoxV2Error } from '@whombat/client/home-box/v2';
 import type { HomeConnection } from '@whombat/client/home-box-app';
 import { homeMoveFill, homeMoveWords } from '@whombat/client/home-box-app';
 import type { FakeMigrationScenario } from '@whombat/client/home-box-app/fake';
@@ -83,11 +84,23 @@ function renderIn(app: AppServices, ui: ReactNode, at = '/') {
  * The page in the made-up Home box. `opening`: its session is still opening as the page first draws, and opens when
  * the test calls what it is handed.
  */
-function InHomeBox({ children, opening }: { children: ReactNode; opening?: (open: () => void) => void }) {
+function InHomeBox({
+  children,
+  opening,
+  wrap,
+}: {
+  children: ReactNode;
+  opening?: (open: () => void) => void;
+  /** Changes how the session answers (`failingOnce`). */
+  wrap?: (connection: HomeConnection) => HomeConnection;
+}) {
   const hub = useHomeHub();
   const entry = useHomeBoxEntries(hub)[0];
   const open = hub && entry ? hub.connection(entry.box) : null;
-  const [connection] = useState(() => (open && opening ? stillOpening(open, opening) : open));
+  const [connection] = useState(() => {
+    const made = open && opening ? stillOpening(open, opening) : open;
+    return made && wrap ? wrap(made) : made;
+  });
   const client = useHomeBoxQueryClient(entry?.box ?? '');
   if (!hub || !entry || !connection) return null;
   return (
@@ -119,6 +132,49 @@ function stillOpening(connection: HomeConnection, opening: (open: () => void) =>
             heard.delete(listener);
             off();
           };
+        };
+      const value = Reflect.get(target, key);
+      return typeof value === 'function' ? value.bind(target) : value;
+    },
+  });
+}
+
+type HomeAppSession = NonNullable<ReturnType<HomeConnection['session']>>;
+
+/** The session with the first call that `fails` picks turned away as unreachable; the others go through. */
+function failingOnce(
+  connection: HomeConnection,
+  fails: (call: string, input: unknown) => boolean,
+): HomeConnection {
+  let left = 1;
+  const made = new WeakMap<HomeAppSession, HomeAppSession>();
+  const failing = (session: HomeAppSession): HomeAppSession =>
+    new Proxy(session, {
+      get(target, key) {
+        if (key === 'call')
+          return (call: string, input: unknown) => {
+            if (left > 0 && fails(call, input)) {
+              left--;
+              return Promise.reject(
+                new HomeBoxV2Error({ code: 'unreachable', since: new Date().toISOString() }),
+              );
+            }
+            return target.call(call as never, input as never);
+          };
+        const value = Reflect.get(target, key);
+        return typeof value === 'function' ? value.bind(target) : value;
+      },
+    });
+  return new Proxy(connection, {
+    get(target, key) {
+      if (key === 'session')
+        return () => {
+          const session = target.session();
+          if (!session) return null;
+          // The same session each time, as the app compares them.
+          const known = made.get(session) ?? failing(session);
+          made.set(session, known);
+          return known;
         };
       const value = Reflect.get(target, key);
       return typeof value === 'function' ? value.bind(target) : value;
@@ -505,6 +561,29 @@ describe('What still needs Home Assistant', () => {
     await user.click(await enabled('[data-home-migrate-primary="connect"]'));
     await found('[data-home-migrate-step="bring_in"]');
     await found('[data-move-state="setting_up:bring_in"]');
+  });
+
+  it('says when it couldn’t read what only Home Assistant reaches, with Try again', async () => {
+    const user = userEvent.setup();
+    renderIn(
+      services('owner', 'done'),
+      // The count reads every page from the first; when it was brought in reads one row.
+      <InHomeBox
+        wrap={(c) =>
+          failingOnce(c, (call, input) => call === 'migration.status' && !(input as { limit?: number }).limit)
+        }
+      >
+        <HomeMigratePage />
+      </InHomeBox>,
+      '/?status=true',
+    );
+    const card = await found('[data-home-migrate-card="reach"]');
+    await found('[data-home-migrate-reach="unread"]');
+    expect(card.textContent).toContain(W.still.reachUnread);
+    expect(card.querySelector('[role="status"]')).toBeNull();
+    await user.click(await enabled('[data-home-migrate-reach-again]'));
+    await found('[data-home-migrate-reach="devices"]');
+    expect(card.querySelector('[data-home-migrate-reach="unread"]')).toBeNull();
   });
 
   it('offers Home’s AI where it is set up, and shows what it suggests once it is done', async () => {

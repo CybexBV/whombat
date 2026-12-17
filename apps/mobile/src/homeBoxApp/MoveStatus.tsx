@@ -78,7 +78,8 @@ export function StatusScreen({ ctx }: { ctx: MoveCtx }) {
   const { here, o, w, m: mig } = ctx;
   const qc = useQueryClient();
   useMoveStatusShowing(here.box);
-  const reach = useHomeMoveReach(here.app).data ?? null;
+  const reachRead = useHomeMoveReach(here.app);
+  const reach = reachRead.data ?? null;
   const broughtIn = useHomeMoveBroughtIn(here.app).data ?? null;
   const ai = useHomeMoveAi(here.app).data ?? null;
   const ready = ai?.state === 'ready';
@@ -152,10 +153,22 @@ export function StatusScreen({ ctx }: { ctx: MoveCtx }) {
       </MoveCard>
       {answers.length ? <Guessed ctx={ctx} answers={answers} /> : null}
       <MoveCard icon={Radio} title={view.reach.title} sub={view.reach.sub} testID="home-move-reach">
-        {!reach ? (
+        {reachRead.isPending ? (
           <View style={{ paddingHorizontal: 16, paddingBottom: 14 }}>
             <ActivityIndicator size="small" />
           </View>
+        ) : null}
+        {!reach && reachRead.isError ? (
+          <StillRow icon={TriangleAlert} first text={w.still.reachUnread} testID="home-move-reach-unread">
+            <Button
+              label={w.tryAgain}
+              variant="secondary"
+              icon={RefreshCw}
+              busy={reachRead.isFetching}
+              onPress={() => void reachRead.refetch()}
+              style={{ alignSelf: 'flex-start', paddingHorizontal: 14 }}
+            />
+          </StillRow>
         ) : null}
         {view.reach.none ? <StillRow icon={Check} first text={view.reach.none} /> : null}
         {view.reach.rows.map((r, i) => (

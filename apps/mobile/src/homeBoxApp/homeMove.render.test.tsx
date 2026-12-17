@@ -646,6 +646,28 @@ describe('What still needs Home Assistant on the phone', () => {
     await screen.unmount();
   }, 30_000);
 
+  it('says when it couldn’t read what only Home Assistant reaches, with Try again', async () => {
+    const moving = hereFor('owner', 'done');
+    const real = moving.here.app;
+    let unread = 1;
+    moving.here.app = {
+      ...real,
+      call: ((call: string, input: unknown) => {
+        // The count reads every page from the first; when it was brought in reads one row.
+        if (call === 'migration.status' && !(input as { limit?: number }).limit && unread-- > 0)
+          return Promise.reject(new HomeBoxV2Error({ code: 'unreachable', since: new Date().toISOString() }));
+        return real.call(call as never, input as never);
+      }) as typeof real.call,
+    };
+    const screen = await drawMove(moving, { status: true });
+    await until(screen, () => has(screen, 'home-move-reach-unread'));
+    expect(screen.texts()).toContain(W.still.reachUnread);
+    await press(screen, W.tryAgain);
+    await until(screen, () => has(screen, 'home-move-reach-devices'));
+    expect(has(screen, 'home-move-reach-unread')).toBe(false);
+    await screen.unmount();
+  });
+
   it('gives an admin no Start over', async () => {
     const screen = await drawMove(hereFor('admin', 'done'), { status: true });
     await until(screen, () => has(screen, 'home-move-status'));

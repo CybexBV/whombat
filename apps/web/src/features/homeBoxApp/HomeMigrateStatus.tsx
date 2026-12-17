@@ -63,7 +63,8 @@ const AI_POLL_MS = 5_000;
 export function StatusScreen({ ctx }: { ctx: MoveCtx }) {
   const { here, o, w, m: mig } = ctx;
   const qc = useQueryClient();
-  const reach = useHomeMoveReach(here.app).data ?? null;
+  const reachRead = useHomeMoveReach(here.app);
+  const reach = reachRead.data ?? null;
   const broughtIn = useHomeMoveBroughtIn(here.app).data ?? null;
   const ai = useHomeMoveAi(here.app).data ?? null;
   const ready = ai?.state === 'ready';
@@ -163,9 +164,29 @@ export function StatusScreen({ ctx }: { ctx: MoveCtx }) {
           sub={view.reach.sub}
           testid="reach"
         >
-          {!reach ? (
+          {reachRead.isPending ? (
             <div className={cx(m.sr, m.first)} role="status">
               <Spin />
+            </div>
+          ) : null}
+          {!reach && reachRead.isError ? (
+            <div className={cx(m.sr, m.first)} data-home-migrate-reach="unread">
+              <span className={cx(m.gl, m.warn)}>
+                <Icon icon={TriangleAlert} size={15} />
+              </span>
+              <div className={m.tx}>
+                <p>{w.still.reachUnread}</p>
+              </div>
+              <button
+                type="button"
+                className={cx(m.btn, m.sm, m.act)}
+                disabled={reachRead.isFetching}
+                onClick={() => void reachRead.refetch()}
+                data-home-migrate-reach-again=""
+              >
+                {reachRead.isFetching ? <Spin /> : <Icon icon={RefreshCw} size={15} />}
+                {w.tryAgain}
+              </button>
             </div>
           ) : null}
           {view.reach.none ? (
