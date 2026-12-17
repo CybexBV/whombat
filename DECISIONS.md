@@ -467,6 +467,7 @@ decision gets a row in the section it belongs to.
 | HOM-287 | From Home API 2.26 only the owner, at home or on the box’s own Link, approves group changes and makes local groups after a preview; nothing broadens a switched-on rule. (`home.md`) |
 | HOM-288 | From Home API 2.27 owners and admins count entity coverage; only the owner at home sees entries or moves the baseline. People bind their own phone’s battery for a set term. (`home.md`) |
 | HOM-289 | From Home API 2.28 owners and admins review a rule’s or scene’s ordered effects before it is switched on or saved; a save or switch refuses a changed review or a partial scene. (`home.md`) |
+| HOM-290 | From Home API 2.29 only the owner, at home or on the box’s own Link, runs a group action once after a preview or turns it into fixed steps; admins keep counters. (`home.md`) |
 
 ## Conversations and behaviour
 

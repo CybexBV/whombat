@@ -38,6 +38,7 @@ import { DISCOVERY_CALL_EXAMPLES } from './discovery-examples.js';
 import { ENERGY_CALL_EXAMPLES, ENERGY_REFUSED } from './energy-examples.js';
 import { ENTITY_COVERAGE_CALL_EXAMPLES, ENTITY_COVERAGE_REFUSED } from './entity-coverage-examples.js';
 import type { HomeErrorCode } from './errors.js';
+import { GROUP_ACTION_CALL_EXAMPLES, GROUP_ACTIONS_REFUSED } from './group-actions-examples.js';
 import { GROUP_CALL_EXAMPLES, GROUPS_REFUSED } from './groups-examples.js';
 import { HEALTH_CALL_EXAMPLES, HEALTH_REFUSED } from './health-examples.js';
 import type { HomeLiveKind } from './live.js';
@@ -59,6 +60,7 @@ import {
 } from './remote-help-examples.js';
 import { RULE_CHECK_CALL_EXAMPLES, RULE_CHECK_ERRORS, RULE_CHECK_REFUSED } from './rule-checks-examples.js';
 import { RULE_CALL_EXAMPLES, RULE_LIVE_EXAMPLES, RULE_REFUSED } from './rules-examples.js';
+import { RULES_HELPERS_CALL_EXAMPLES, RULES_HELPERS_REFUSED } from './rules-helpers-examples.js';
 import { WORKSHOP_CALL_EXAMPLES, WORKSHOP_REFUSED } from './rules-workshop-examples.js';
 import { TARGET_CALL_EXAMPLES } from './target-examples.js';
 import { VOICE_CALL_EXAMPLES, VOICE_REFUSED } from './voice-examples.js';
@@ -157,6 +159,13 @@ export {
   ENTITY_TOKENS,
 } from './entity-coverage-examples.js';
 export {
+  GROUP_ACTION_CALL_EXAMPLES,
+  GROUP_ACTION_EXAMPLES,
+  GROUP_ACTION_REQUESTS,
+  GROUP_ACTION_TOKENS,
+  GROUP_ACTIONS_REFUSED,
+} from './group-actions-examples.js';
+export {
   GROUP_CALL_EXAMPLES,
   GROUP_EXAMPLES,
   GROUP_MEMBERS,
@@ -254,6 +263,17 @@ export {
   SCENE_IDS,
   SET_BY_RULE,
 } from './rules-examples.js';
+export {
+  COFFEE_CUPS,
+  FAN_LEVEL,
+  GUESTS_TONIGHT,
+  IMPORTED_HELPER_REFS,
+  IMPORTED_HELPER_ROWS,
+  IMPORTED_HELPERS_SUMMARY,
+  RULES_HELPERS_CALL_EXAMPLES,
+  RULES_HELPERS_EXAMPLES,
+  RULES_HELPERS_REFUSED,
+} from './rules-helpers-examples.js';
 export {
   DOORBELL_SOURCE,
   HALL_TIMER,
@@ -695,6 +715,8 @@ export const CALL_EXAMPLES = {
   ...ENTITY_COVERAGE_CALL_EXAMPLES,
   ...APP_SENSOR_CALL_EXAMPLES,
   ...OPERATION_CALL_EXAMPLES,
+  ...GROUP_ACTION_CALL_EXAMPLES,
+  ...RULES_HELPERS_CALL_EXAMPLES,
   'migration.clearImport': {
     input: {},
     output: {
@@ -1281,6 +1303,8 @@ export const REFUSED = [
   ...ENTITY_COVERAGE_REFUSED,
   ...APP_SENSOR_REFUSED,
   ...OPERATION_REFUSED,
+  ...GROUP_ACTIONS_REFUSED,
+  ...RULES_HELPERS_REFUSED,
 ] as const satisfies readonly { call: HomeCallName; input: unknown; why: string }[];
 
 /** 1.x's link `hello`, `ask` from a person and pairing start, which a 2.x side refuses. */

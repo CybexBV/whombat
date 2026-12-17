@@ -183,6 +183,7 @@ import {
   HOME_FAVOURITES_MINOR,
   HomeFavouritesNothing,
 } from './favourites.js';
+import { GroupActionsInput, GroupActionsOutput, HOME_GROUP_ACTIONS_MINOR } from './group-actions.js';
 import { GroupsInput, GroupsOutput, HOME_GROUPS_MINOR } from './groups.js';
 import { HealthInput, HealthList, HOME_HEALTH_MINOR } from './health.js';
 import { JoinApproval } from './join.js';
@@ -339,6 +340,7 @@ import {
   ScenesInput,
   ScenesList,
 } from './rules.js';
+import { HOME_RULES_HELPERS_MINOR, RulesHelpersInput, RulesHelpersOutput } from './rules-helpers.js';
 import {
   HOME_RULES_WORKSHOP_MINOR,
   RulesWorkshopInput,
@@ -1411,6 +1413,23 @@ export const HOME_CALLS = {
     ...read(RulesOperationsInput, RulesOperationsOutput),
     ...admin,
     since: HOME_OPERATION_REVIEWS_MINOR,
+  },
+  /**
+   * From 2.29, a group's actions (`group-actions.ts`): previewed, run once and read back, or made into ordinary steps
+   * for a rule, the owner's alone on the home network or the box's own Link, as `groups`. And counters, numbers
+   * without a unit and what Bring in did with each helper (`rules-helpers.ts`): owners' and admins', as the workshop.
+   */
+  'groups.actions': {
+    ...read(GroupActionsInput, GroupActionsOutput),
+    ...owner,
+    changes: 'devices',
+    since: HOME_GROUP_ACTIONS_MINOR,
+  },
+  'rules.helpers': {
+    ...read(RulesHelpersInput, RulesHelpersOutput),
+    ...admin,
+    changes: 'rules',
+    since: HOME_RULES_HELPERS_MINOR,
   },
 } as const satisfies Record<string, HomeCallSpec>;
 

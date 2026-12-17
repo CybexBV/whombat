@@ -123,5 +123,12 @@ export {
  * (`reviewed`) and answers the operation grant it stored (`accepted`); one whose effects changed since, or can't run as
  * written, answers its older error with `operation` saying why. Bring in's preview and commit count the calls Home has
  * no exact operation for and its partial scenes, and the call pages through those calls by the ledger's references.
+ *
+ * 2.29 is a group's actions and more kinds of helper. The owner, on the home network or the box's own Link, previews
+ * one action of a group with its exact value, member by member (written, or left out and why), runs it once with the
+ * preview's token and a request id, reads back how each member went, and turns the action into ordinary steps for a rule
+ * that never reach a member that joins later (`group-actions.ts`: `groups.actions`). Owners and admins keep counters and
+ * numbers without a unit as helpers, apart from 2.21's workshop, and read what Bring in did with each imported helper by
+ * fixed codes (`rules-helpers.ts`: `rules.helpers`).
  */
-export const HOME_API: HomeApiVersion = { major: 2, minor: 28 };
+export const HOME_API: HomeApiVersion = { major: 2, minor: 29 };

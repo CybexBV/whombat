@@ -73,6 +73,11 @@ Every change goes as `preview` then `confirm`, as channel review's do:
   previews again; nothing is sent again by itself. `groupsConfirmInput` gives the confirmation to send while a held
   preview holds, to its own Home box only.
 
+## Controlling a group
+
+From 2.29 the owner previews and runs one of a group's actions, and turns it into ordinary steps for a rule, through
+`groups.actions` ([Home API 2.29](home-group-actions.md)); `groups` itself is unchanged.
+
 ## Older apps and Home boxes
 
 Below 2.26 the call is unknown on either side, and older answers are unchanged. An older app keeps showing Bring in's
