@@ -2877,9 +2877,10 @@ assistant tools (FIN-3100…3111).
   one of the business's own VAT periods waits loose (`ambiguous_period`) until the owner gives one of those periods; a
   VAT correction over several periods (a whole year) is a filing of its own, with only its old and new totals. A file's
   fiscal year follows its period and the business's first month. Within a filing one version is current: the one the
-  owner made current, else a filed format (XBRL, iXBRL, Digipoort) before a print or what AI read, else the newest made. A filing known only from its prints has them as its versions; beside a version of its own
-  a print stays a copy unless the owner makes it current. A VAT correction without its return is its group's filing;
-  the others stay visible as `superseded` or `same_filing`. The same bytes are kept once (`same_content`).
+  owner made current, else a filed format (XBRL, iXBRL, Digipoort) before a print or what AI read, else the newest made;
+  the others stay visible as `superseded` or `same_filing`. A filing known only from its prints has them as its
+  versions; beside a filed version a print stays a copy (*Make current* shows only on a superseded version). A VAT
+  correction without its return is its group's filing. The same bytes are kept once (`same_content`).
 - **The comparison** (`findings.ts`, core `accountant-findings.ts`), read again whenever it is asked for, per filing of
   the business's own files and only against its own books: a VAT return against the period's return as Reports makes it
   (whole euros, as filed; a box a filed XBRL return leaves out counts as 0, and the boxes it has no concept for, 5c–5f,
