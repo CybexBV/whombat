@@ -60,19 +60,18 @@ import {
   deserializeIdentity,
   generateIdentity,
   type Identity,
-  memoryByteStreamPair,
   type SecureConnection,
 } from '@whombat/secure-channel';
 import { createFakeHomeBox } from '../homeBox/fake';
 import { createFakeHomeDashboards } from '../homeBox/fakeDashboards';
-import { createFakeDeviceSetup } from '../homeBox/fakeDeviceSetup';
+import { createFakeDeviceSetup, FAKE_NEW_HOME_JOINERS } from '../homeBox/fakeDeviceSetup';
 import { createFakeHomeEnergy } from '../homeBox/fakeEnergy';
 import { createFakeHomeHealth } from '../homeBox/fakeHealth';
 import { createFakeMigration, type FakeMigration } from '../homeBox/fakeMigration';
 import { createFakeHomeModes } from '../homeBox/fakeModes';
 import { createFakeHomeQuickAccess } from '../homeBox/fakeQuickAccess';
 import { createFakeHomeRules } from '../homeBox/fakeRules';
-import { deriveHomeJoinConfirmTags, joinHomeBoxOverPipe } from '../homeBox/v2/join';
+import { deriveHomeJoinConfirmTags } from '../homeBox/v2/join';
 import { decodeBase64, encodeBase64 } from '../homeBox/v2/tunnel-pipe';
 import { createDemoAlarm, isAlarmCall } from './fakeAlarm';
 import { createDemoAppSensors } from './fakeAppSensors';
@@ -99,8 +98,8 @@ import {
   fakeWorldHomeMe,
   fakeWorldHomePeople,
   fakeWorldHomeWayOf,
-  fakeWorldJoinCode,
 } from './fakeWorld';
+import { fakeWorldInviteJoins, fakeWorldOtherJoins } from './fakeWorldJoiners';
 import { fakeWorldStreamPipe } from './fakeWorldStreamPipe';
 import { createFakeWorkshop } from './workshopFake';
 
@@ -187,6 +186,8 @@ export interface FakeWorldHomeBox {
   otherJoins(input: { name: string; kind: 'phone' | 'browser' }): Promise<string>;
   /** The owner answers the join of the app under test, from their own phone. */
   ownerAnswers(answer: GivenRole | 'no'): void;
+  /** See `FakeWorldHomeControls.inviteJoins`. */
+  inviteJoins(input: { link: string; kind: 'phone' | 'browser'; device: string }): Promise<boolean>;
   setReachable(on: boolean): void;
   /** The move from Home Assistant (Home API 2.4), kept in the record after each step. */
   readonly migration: FakeMigration;
@@ -251,6 +252,8 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
     world: 'paired',
     now,
     owner: home.people.find((p) => p.role === 'owner')?.name ?? 'Owner',
+    // A new home starts empty, and its lamps take a moment to say they switched, as a Zigbee bulb does.
+    ...(home.newHome && { empty: true, controlTiming: { reportMs: 1500, stepMs: 700 } }),
   });
   const energy = createFakeHomeEnergy({ now });
   const discovery = createFakeHomeDiscovery({
@@ -362,6 +365,7 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
   });
   // Its automations and scenes (Home API 2.1), on the made-up home's devices.
   const rules = createFakeHomeRules({
+    seeded: !home.newHome,
     mediaRoom: (player) => media.room(player),
     resetMaintenance: () => media.resetImport(),
     now,
@@ -442,7 +446,12 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
   });
   // Adding Zigbee, Hue and Matter devices and the voice assistants (2.8), into the made-up home.
   const deviceSetup = made.homeState
-    ? createFakeDeviceSetup({ home: made.homeState, now, emit: (message) => live(() => true, message) })
+    ? createFakeDeviceSetup({
+        home: made.homeState,
+        now,
+        emit: (message) => live(() => true, message),
+        ...(home.newHome && { joiners: FAKE_NEW_HOME_JOINERS }),
+      })
     : null;
 
   // The move from Home Assistant, from the record's snapshot (or the scenario a journey picked), kept after each step.
@@ -1395,6 +1404,9 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
 
   /* Controls --------------------------------------------------------------------------------------------------- */
 
+  /** Someone else's app on the letters channel. */
+  const joiner = { key: home.key, letters: (stream: ByteStream) => box.accept('letters', stream, 'other') };
+
   const box: FakeWorldHomeBox = {
     key: home.key,
     home: () => home,
@@ -1441,21 +1453,8 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
       } else removeWay(found.person.person, found.way.way);
       return null;
     },
-    async otherJoins(input) {
-      const joiner = await generateIdentity();
-      const [mine, theirs] = memoryByteStreamPair();
-      box.accept('letters', theirs, 'other');
-      const outcome = await joinHomeBoxOverPipe({
-        pipe: fakeWorldStreamPipe(mine),
-        appIdentity: joiner,
-        letters: home.letters,
-        name: input.name,
-        joiner: { kind: input.kind, device: input.kind === 'phone' ? `${input.name}’s phone` : 'Browser' },
-        stopOnWaiting: true,
-      });
-      if (outcome.ok === false) throw new Error(`the join was refused: ${JSON.stringify(outcome.refused)}`);
-      return fakeWorldJoinCode(joiner.peerId);
-    },
+    otherJoins: (input) => fakeWorldOtherJoins(joiner, home.letters, input),
+    inviteJoins: (input) => fakeWorldInviteJoins(joiner, input),
     ownerAnswers(answerTo) {
       const join = [...liveJoins()].reverse().find((j) => j.from === 'app');
       if (!join) throw new Error('no join of the app’s waits');

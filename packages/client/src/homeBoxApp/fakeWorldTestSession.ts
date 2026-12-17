@@ -20,7 +20,7 @@ const KEY = {
 };
 const DEVICE = 'dev_7KQ2M4XD';
 
-async function start(scenario: 'fresh' | 'shared', migration?: FakeMigrationScenario) {
+async function start(scenario: 'fresh' | 'shared' | 'new', migration?: FakeMigrationScenario) {
   const home = fakeWorldHomeScenario(scenario, {
     now: new Date(),
     key: { ...KEY, fingerprint: fingerprint(KEY.key) },

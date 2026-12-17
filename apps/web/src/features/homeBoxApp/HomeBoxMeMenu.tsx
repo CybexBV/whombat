@@ -63,6 +63,15 @@ export function HomeBoxMeMenu({
     <div
       className={side.me}
       onKeyDown={onKeyDown}
+      onMouseDown={(event) => {
+        // Pressing a label blurs the menu before the browser clicks its radio.
+        // Keep focus inside until that click can choose the theme or language.
+        if (
+          event.target instanceof Element &&
+          event.target.closest('label')?.control instanceof HTMLInputElement
+        )
+          event.preventDefault();
+      }}
       onBlur={(event) => {
         if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setOpen(false);
       }}

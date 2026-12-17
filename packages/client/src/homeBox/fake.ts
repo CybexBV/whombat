@@ -88,6 +88,11 @@ export interface FakeHomeBoxOptions {
   controlTiming?: { reportMs: number; stepMs: number };
   /** Made-up lights added to the home's own seven, for a whole house's lights page; none by default. */
   extraLights?: number;
+  /**
+   * A home nobody has set up yet: its floors and rooms, without any device or a day compared with Home Assistant, so
+   * whatever it holds later is what the person added (`createFakeDeviceSetup`).
+   */
+  empty?: boolean;
 }
 
 export interface FakeHomeBox {
@@ -142,6 +147,11 @@ export function createFakeHomeBox(options: FakeHomeBoxOptions = {}): FakeHomeBox
   const homeState = createFakeHomeState(now);
   if (options.extraLights) addFakeExtraLights(homeState, options.extraLights);
   if (switching) upgradeFakeHomeToControl(homeState, ownerName);
+  if (options.empty) {
+    homeState.devices.splice(0);
+    homeState.week.splice(0);
+    homeState.differences.splice(0);
+  }
   const control = createFakeControlState();
   if (world === 'paused') {
     const hour = new Date(now().getTime());

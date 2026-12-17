@@ -39,11 +39,28 @@ const WARMTH = { kind: 'number', min: 2200, max: 6500, step: 50, unit: 'K' } as 
 const BRIDGE_ID = '001788fffe6a2b3c';
 const STICK = '/dev/serial/by-id/usb-Itead_Sonoff_Zigbee_3.0_USB_Dongle_Plus_V2-if00-port0';
 
+/** A Zigbee device that joins while the window is open. */
+export interface FakeZigbeeJoiner {
+  name: string;
+  model: string;
+  kind: DeviceKind;
+  colour: boolean;
+}
+
 /** Who joins, in order, while the window is open. */
-const ZIGBEE_JOINERS: readonly { name: string; model: string; kind: DeviceKind; colour: boolean }[] = [
+const ZIGBEE_JOINERS: readonly FakeZigbeeJoiner[] = [
   { name: 'Colour bulb', model: 'E27 colour bulb', kind: 'light', colour: true },
   { name: 'Door sensor', model: 'Door and window sensor', kind: 'contact', colour: false },
   { name: 'Smart plug', model: 'Zigbee plug', kind: 'power', colour: false },
+];
+
+/**
+ * A new household's Zigbee devices (`createFakeDeviceSetup`'s `joiners`): the same three on the first opening, then a
+ * second lamp the next time the window opens, as when someone fetches another bulb later.
+ */
+export const FAKE_NEW_HOME_JOINERS: readonly (readonly FakeZigbeeJoiner[])[] = [
+  ZIGBEE_JOINERS,
+  [{ name: 'Bedside lamp', model: 'E14 white bulb', kind: 'light', colour: false }],
 ];
 
 const HUE_LIGHTS: readonly { name: string; model: string }[] = [
@@ -64,6 +81,11 @@ export function createFakeDeviceSetup(options: {
   now: () => Date;
   emit: (message: HomeLiveMessage) => void;
   timing?: FakeDeviceSetupTiming;
+  /**
+   * Who joins each time the window opens, a batch at a time: a batch that didn't finish joins on the next opening, and
+   * the next batch waits for a later one. All three of the made-up home's in one batch by default.
+   */
+  joiners?: readonly (readonly FakeZigbeeJoiner[])[];
 }): FakeDeviceSetup {
   const { home, emit } = options;
   const timing = options.timing ?? { joinEveryMs: 4000, matterStepMs: 900 };
@@ -79,7 +101,9 @@ export function createFakeDeviceSetup(options: {
   };
   let joinUntil: number | null = null;
   let joinTimers: ReturnType<typeof setTimeout>[] = [];
-  let joined = 0;
+  const batches = options.joiners ?? [ZIGBEE_JOINERS];
+  /** How many of each batch joined: a window lets the rest of the first unfinished batch join. */
+  const joinedOf = batches.map(() => 0);
   let zigbeeCount = 0;
   const hueAsks = new Map<string, number>();
   let matterBusy = false;
@@ -205,14 +229,17 @@ export function createFakeDeviceSetup(options: {
     joinUntil = options.now().getTime() + seconds * 1000;
     emit({ kind: 'zigbee_permit_join', open: true, until: new Date(joinUntil).toISOString() });
     joinTimers.push(later(seconds * 1000, closeJoin));
-    for (let i = 0; joined + i < ZIGBEE_JOINERS.length; i += 1) {
-      const who = ZIGBEE_JOINERS[joined + i];
+    const batch = batches.findIndex((list, n) => (joinedOf[n] ?? 0) < list.length);
+    const list = batches[batch] ?? [];
+    const from = joinedOf[batch] ?? 0;
+    for (let i = 0; from + i < list.length; i += 1) {
+      const who = list[from + i];
       if (!who) break;
       joinTimers.push(
         later(timing.joinEveryMs * (i + 1), () => {
-          joined += 1;
+          joinedOf[batch] = (joinedOf[batch] ?? 0) + 1;
           zigbeeCount += 1;
-          const ieee = `0x00124b00${(0x2a1b3c00 + joined).toString(16).padStart(8, '0')}`;
+          const ieee = `0x00124b00${(0x2a1b3c00 + zigbeeCount).toString(16).padStart(8, '0')}`;
           const dev = place({
             base: `zigbee-${who.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`,
             name: who.name,

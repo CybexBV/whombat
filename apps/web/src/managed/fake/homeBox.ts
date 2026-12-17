@@ -132,6 +132,7 @@ export function createFakeWorldHome(options: FakeWorldHomeOptions): FakeWorldHom
     letters: () => current()?.letters ?? null,
     otherJoins: (input) => need().otherJoins(input),
     ownerAnswers: (answer) => need().ownerAnswers(answer),
+    inviteJoins: (input) => need().inviteJoins(input),
     reachable(on) {
       const home = need();
       // Out of reach: every tunnel ends as the Whombats lose it, then the Whombats say their links are down.

@@ -39,6 +39,7 @@ type Subject =
   | { body: RuleBody; together?: string[] }
   | { scene: string; sets: SceneRow['sets'] };
 type Demo = {
+  seeded: boolean;
   now(): string;
   subject(of: OperationReviewOf): Subject | undefined;
   scene(id: string): SceneRow | undefined;
@@ -118,7 +119,8 @@ export function createDemoOperations(demo: Demo) {
       when: OperationEffect['when'],
       inScene: { scene: string; step: number } | null,
     ) {
-      const fixture = subject && 'flow' in subject && exampleControl(`${step.device}.${step.control}`);
+      const fixture =
+        demo.seeded && subject && 'flow' in subject && exampleControl(`${step.device}.${step.control}`);
       const entry = controls.get(fixture ? 'on' : step.control);
       const operation = entry?.[0] === 'move' && step.value === 'stop' ? 'stop' : (entry?.[0] ?? null);
       const terms: OperationTerms | null = entry

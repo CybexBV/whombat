@@ -60,6 +60,7 @@ import type { FakeHomeState } from './fakeHome';
 import { createDemoLighting, exampleDevices, exampleLight, exampleSource, landingRule } from './fakeLighting';
 import { automationGroup, createDemoOperations } from './fakeOperations';
 import { fakeRoomCopy } from './fakeRoomCopy';
+import { fakeRoomReuse } from './fakeRoomReuse';
 import { id16, sceneSeeds, seeds } from './fakeRuleSeeds';
 
 type RuleDraftInput = HomeCallInput<'rules.draft'>;
@@ -120,6 +121,11 @@ export interface FakeHomeRulesOptions {
   person?: (person: string) => string | null;
   /** The Home API minor of major 2 it answers as (`answerForMinor`); the newest by default. */
   minor?: number;
+  /**
+   * Whether the home starts with the design's automations and scenes (the default). Without them it starts with none,
+   * as a home its person sets up themselves, and copies any routine of one room's devices to another room.
+   */
+  seeded?: boolean;
 }
 
 /** People's names, as a draft's sentence says them. */
@@ -420,8 +426,9 @@ export function createFakeHomeRules(options: FakeHomeRulesOptions): FakeHomeRule
     return id16('hn', `run${letters}z`);
   };
 
+  const seeded = options.seeded ?? true;
   const sceneSets = new Map(sceneSeeds().map((s) => [id16('hs', s.key), s.sets] as const));
-  for (const seed of seeds()) {
+  for (const seed of seeded ? seeds() : []) {
     const rule = id16('hr', seed.key);
     const made = { by: owner, at: iso(-12 * DAY) };
     const takesOver: HaCounterpart[] = seed.ha.map((c) => ({
@@ -506,18 +513,20 @@ export function createFakeHomeRules(options: FakeHomeRulesOptions): FakeHomeRule
   }
 
   const windowCheck = windowRule(owner, now().getTime());
-  rules.set(WINDOW_ALERT.rule, windowCheck.detail);
-  runsOf.set(WINDOW_ALERT.rule, windowCheck.runs);
-  const ring = ringRule(owner, now().getTime());
-  rules.set(ring.rule, ring);
-  runsOf.set(ring.rule, []);
+  if (seeded) {
+    rules.set(WINDOW_ALERT.rule, windowCheck.detail);
+    runsOf.set(WINDOW_ALERT.rule, windowCheck.runs);
+    const ring = ringRule(owner, now().getTime());
+    rules.set(ring.rule, ring);
+    runsOf.set(ring.rule, []);
+  }
   function seedLighting(imported: boolean) {
     const detail = landingRule(imported, { by: owner, at: iso(-DAY) });
     if (!rules.has(detail.rule)) rules.set(detail.rule, detail);
   }
-  seedLighting(false);
+  if (seeded) seedLighting(false);
   const scenes = new Map<string, SceneRow>();
-  for (const s of sceneSeeds()) {
+  for (const s of seeded ? sceneSeeds() : []) {
     const scene = id16('hs', s.key);
     scenes.set(scene, {
       scene,
@@ -557,6 +566,7 @@ export function createFakeHomeRules(options: FakeHomeRulesOptions): FakeHomeRule
 
   const groupOf = (r: RuleDetail) => (r.group ? [...rules.values()].filter((x) => x.group === r.group) : [r]);
   const operations: ReturnType<typeof createDemoOperations> = createDemoOperations({
+    seeded,
     now: () => iso(0),
     scene: (id) => scenes.get(id),
     subject(of) {
@@ -584,7 +594,7 @@ export function createFakeHomeRules(options: FakeHomeRulesOptions): FakeHomeRule
         : { scene: d.input.scene ?? of.draft.replace(/^hd_/, 'hs_'), sets: d.input.sets };
     },
     issue(step) {
-      if (!options.home || exampleLight(`${step.device}.${step.control}`)) return null;
+      if (!options.home || (seeded && exampleLight(`${step.device}.${step.control}`))) return null;
       const dev = options.home.devices.find((x) => x.id === step.device);
       if (!dev) return 'unknown_device';
       const value = dev.values.find((x) => x.id === `${step.device}.${step.control}`);
@@ -596,6 +606,7 @@ export function createFakeHomeRules(options: FakeHomeRulesOptions): FakeHomeRule
   });
 
   const flows = createDemoFlows({
+    seeded,
     operations,
     now: () => iso(0),
     count: () => rules.size,
@@ -809,17 +820,31 @@ export function createFakeHomeRules(options: FakeHomeRulesOptions): FakeHomeRule
     return { ok: true, output: { scene: scene.scene, request, outcome, values, at, again: false } };
   };
 
-  const roomCopy = fakeRoomCopy(
-    rules.get(id16('hr', 'wakeuplight')),
-    rules,
-    now,
-    (prefix) => countedId(prefix, 'wake', ++counted),
-    (rule, removed) => {
-      if (removed) runsOf.delete(rule);
-      else runsOf.set(rule, []);
-      emit({ kind: 'changed', what: ['rules'] });
-    },
-  );
+  const copied = (rule: string, removed: boolean) => {
+    if (removed) runsOf.delete(rule);
+    else runsOf.set(rule, []);
+    emit({ kind: 'changed', what: ['rules'] });
+  };
+  const roomCopy =
+    seeded || !options.home
+      ? fakeRoomCopy(
+          rules.get(id16('hr', 'wakeuplight')),
+          rules,
+          now,
+          (prefix) => countedId(prefix, 'wake', ++counted),
+          copied,
+        )
+      : fakeRoomReuse({
+          home: options.home,
+          rules,
+          now,
+          id: (prefix) => countedId(prefix, 'copy', ++counted),
+          describe: async (body) => {
+            const pages = await readPages(devicesOfBody(body));
+            return pages instanceof Map ? ruleSays(body, pages, scenes, personName) : null;
+          },
+          changed: copied,
+        });
 
   const answer = async (
     call: string,

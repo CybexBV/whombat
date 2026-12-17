@@ -57,8 +57,10 @@ export const FAKE_WORLD_HOME_STORAGE_KEY = 'whombat:fake-world:homebox';
  * Home box nobody claimed, on the home network of every Whombat the account has: the first to prove its letters owns
  * it. `shared`: Linden Lane, owned by Ines from her phone only (a Home-only person) with Teo as a member through two
  * Whombats of his and a browser, on the same home network: the account's person joins it and waits for Ines's yes.
+ * `new`: as `fresh`, on a home nobody has set up yet (its rooms only: no device, routine or scene), for a household's
+ * first use without Home Assistant.
  */
-export const FakeWorldHomeScenario = z.enum(['none', 'fresh', 'shared']);
+export const FakeWorldHomeScenario = z.enum(['none', 'fresh', 'shared', 'new']);
 export type FakeWorldHomeScenario = z.infer<typeof FakeWorldHomeScenario>;
 
 /** The home's name in every scenario, as the mockups have it. */
@@ -163,6 +165,11 @@ export const FakeWorldHome = z
     /** Its own Link is on: it answers at `FAKE_WORLD_HOME_HOST`, and its invites name that address. */
     ownLink: z.boolean().optional(),
     backupLate: z.boolean().optional(),
+    /**
+     * Nobody has set the home up yet: its rooms only, and what the person adds in this page (scenario `new`). The page
+     * keeps what they add, a reload starts the home empty again.
+     */
+    newHome: z.literal(true).optional(),
     people: z.array(FakeWorldPerson).max(HOME_PEOPLE_MAX),
     joins: z.array(FakeWorldJoin).max(HOME_JOINS_WAITING_MAX),
     invites: z.array(FakeWorldInvite).max(HOME_INVITES_MAX),
@@ -259,6 +266,7 @@ export function fakeWorldHomeScenario(
       : {}),
   };
   if (scenario === 'fresh') return FakeWorldHome.parse({ ...base, people: [] });
+  if (scenario === 'new') return FakeWorldHome.parse({ ...base, people: [], newHome: true });
   const { ines, teo } = FAKE_WORLD_HOME_OTHERS;
   return FakeWorldHome.parse({
     ...base,
@@ -524,6 +532,11 @@ export interface FakeWorldHomeControls {
   otherJoins(input: { name: string; kind: 'phone' | 'browser' }): Promise<string>;
   /** The owner answers the join waiting from the app under test, from their own phone: yes with a role, or no. */
   ownerAnswers(answer: GivenRole | 'no'): void;
+  /**
+   * A phone or browser of the person an invite is for opens its link (`/home/join#…`, as People shows it), proves the
+   * invite from a key of its own and joins as theirs, as the Home app does. Returns whether the Home box let it in.
+   */
+  inviteJoins(input: { link: string; kind: 'phone' | 'browser'; device: string }): Promise<boolean>;
   /**
    * Someone on the Home box from their phone (added there with `role` when they aren't yet, as joining at home does)
    * invites a way in for themselves from away, as People does. Returns the invite link (`/home/join#…`) the journey

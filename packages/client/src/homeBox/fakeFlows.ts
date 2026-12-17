@@ -47,6 +47,7 @@ type Ticket = { undo: string; person: string; revision: number; until: number } 
   | { kind: 'script'; script: string; before: FlowScript | undefined; removed: boolean; callers: Set<Stored> }
 );
 type Demo = FlowHome & {
+  seeded: boolean;
   operations: ReturnType<typeof createDemoOperations>;
   rule(id: string): { on: boolean } | undefined;
   count(): number;
@@ -66,7 +67,10 @@ function refused(
 }
 
 export function createDemoFlows(demo: Demo) {
-  const home: FlowHome = { ...demo, reading: (id) => demo.reading(id) ?? exampleReading(id) };
+  const home: FlowHome = {
+    ...demo,
+    reading: (id) => demo.reading(id) ?? (demo.seeded ? exampleReading(id) : undefined),
+  };
   const scripts = new Map<string, FlowScript>();
   const flows = new Map<string, Stored>();
   const drafts = new Map<string, Draft>();
@@ -147,25 +151,27 @@ export function createDemoFlows(demo: Demo) {
       settings: [],
     });
   }
-  for (const source of [FAN_SCRIPT, WATER_SCRIPT]) scripts.set(source.script, FlowScript.parse(source));
-  for (const [i, row] of FLOW_EXAMPLES.flows.output.flows.entries()) {
-    const body = FlowBody.parse(i === 0 ? BATH_FLOW : EVENING_FLOW);
-    const checked = flowExpand(body, lookup);
-    const subject = { flow: body, copies: checked.scripts.flatMap((s) => scripts.get(s.script) ?? []) };
-    put(
-      {
-        rule: row.rule,
-        name: row.name,
-        revision: row.revision,
-        on: row.on,
-        body,
-        scripts: checked.scripts,
-        size: checked.size,
-        changed: { by: 'Sam', at: home.now() },
-      },
-      subject,
-      checked,
-    );
+  if (demo.seeded) {
+    for (const source of [FAN_SCRIPT, WATER_SCRIPT]) scripts.set(source.script, FlowScript.parse(source));
+    for (const [i, row] of FLOW_EXAMPLES.flows.output.flows.entries()) {
+      const body = FlowBody.parse(i === 0 ? BATH_FLOW : EVENING_FLOW);
+      const checked = flowExpand(body, lookup);
+      const subject = { flow: body, copies: checked.scripts.flatMap((s) => scripts.get(s.script) ?? []) };
+      put(
+        {
+          rule: row.rule,
+          name: row.name,
+          revision: row.revision,
+          on: row.on,
+          body,
+          scripts: checked.scripts,
+          size: checked.size,
+          changed: { by: 'Sam', at: home.now() },
+        },
+        subject,
+        checked,
+      );
+    }
   }
   function answer(input: RulesFlowsInput, who: Person): RulesFlowsOutput {
     const time = now();
