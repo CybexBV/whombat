@@ -1,7 +1,0 @@
-- Home scenes can control players and screens, and you can review each step before you give permission.
-- At home, you can watch live pictures from a supported camera when the owner has given you access.
-- If your Home box offers Home Connect sign-in, you can use a short code to link a read-only account from home.
-- When you answer a Home alert, you can see which answer you sent in your language.
-- Home setup and copying an automation to another room are easier to use with a keyboard or screen reader.
-- In the watering rehearsal, you can choose whether a switch tells you the valve is open or water is flowing.
-- In the scene editor, you can read the full device name at large text sizes and reach every button on a short screen.
