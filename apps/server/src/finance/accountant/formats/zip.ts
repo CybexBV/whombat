@@ -56,6 +56,11 @@ interface ZipLimits {
   maxUnpacked: number;
   maxFileBytes: number;
   maxRatio: number;
+  /**
+   * A file over `maxFileBytes` is skipped as that file's problem, never unpacked, instead of refusing the whole ZIP:
+   * for a portal's export, where it is one file among many. A report package is one document: it is refused.
+   */
+  skipLargeFiles: boolean;
 }
 
 interface ZipDirEntry {
@@ -82,6 +87,7 @@ const OUTER_LIMITS: ZipLimits = {
   maxUnpacked: FINANCE_ACCOUNTANT_ZIP_MAX_UNPACKED,
   maxFileBytes: FINANCE_DOCUMENT_MAX_BYTES,
   maxRatio: FINANCE_ACCOUNTANT_ZIP_MAX_RATIO,
+  skipLargeFiles: true,
 };
 
 const PACKAGE_LIMITS: ZipLimits = {
@@ -90,6 +96,7 @@ const PACKAGE_LIMITS: ZipLimits = {
   maxUnpacked: FINANCE_DOCUMENT_MAX_BYTES,
   maxFileBytes: FINANCE_DOCUMENT_MAX_BYTES,
   maxRatio: FINANCE_ACCOUNTANT_ZIP_MAX_RATIO,
+  skipLargeFiles: false,
 };
 
 function fileZipSource(fh: FileHandle, size: number): ZipSource {
@@ -337,6 +344,7 @@ async function parseZipDirectory(source: ZipSource, limits: ZipLimits): Promise<
   const skipped: { path: string; problem: AccountantFileProblem }[] = [];
   const seenPaths = new Set<string>();
   let totalUnpacked = 0;
+  let tooLarge = 0;
   let at = 0;
 
   for (let n = 0; n < entriesTotal; n++) {
@@ -415,13 +423,19 @@ async function parseZipDirectory(source: ZipSource, limits: ZipLimits): Promise<
     if (seenPaths.has(checkedPath.path)) return fail('unsafe', checkedPath.path);
     seenPaths.add(checkedPath.path);
 
-    // 7. Enforce file count limit.
-    if (entries.length >= limits.maxEntries) return fail('too_many_files');
+    // 7. Enforce file count limit (a file skipped as too large was sent all the same).
+    if (entries.length + tooLarge >= limits.maxEntries) return fail('too_many_files');
 
     // 8. Compression method, sizes and bomb ratio.
     if (method !== 0 && method !== 8) return fail('unreadable', checkedPath.path);
     if (method === 0 && packed !== unpacked) return fail('unsafe', checkedPath.path);
-    if (unpacked > limits.maxFileBytes) return fail('too_large', checkedPath.path);
+    if (unpacked > limits.maxFileBytes) {
+      if (!limits.skipLargeFiles) return fail('too_large', checkedPath.path);
+      // Larger than a document may be: the review lists it with its problem; it is never unpacked or added.
+      tooLarge++;
+      skipped.push({ path: checkedPath.path, problem: { code: 'too_large', at: null } });
+      continue;
+    }
     totalUnpacked += unpacked;
     if (totalUnpacked > limits.maxUnpacked) return fail('too_large', checkedPath.path);
     if (unpacked > 0 && (packed === 0 || unpacked > packed * limits.maxRatio)) {
