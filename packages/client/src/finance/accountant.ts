@@ -19,6 +19,7 @@ import {
   type FinanceAccountantFile,
   type FinanceAccountantFinding,
   type FinanceAccountantGroup,
+  type FinanceAdministration,
 } from '@whombat/core';
 import {
   type FinanceAccountantBatchDecideBody,
@@ -305,6 +306,17 @@ export function canReadWithAi(
  */
 export function isOwnPapers(file: Pick<FinanceAccountantFile, 'problems'>): boolean {
   return file.problems.some((p) => p.code === 'private_person');
+}
+
+/**
+ * The businesses a file can be put in from the list of held files: a person's own papers only in an eenmanszaak, the
+ * person's own business (the box refuses another); any business for the rest.
+ */
+export function businessesFor<A extends Pick<FinanceAdministration, 'formKind'>>(
+  file: Pick<FinanceAccountantFile, 'problems'>,
+  admins: readonly A[],
+): A[] {
+  return isOwnPapers(file) ? admins.filter((a) => a.formKind === 'eenmanszaak') : [...admins];
 }
 
 // ---------------------------------------------------------------------------------------------------------------

@@ -13,6 +13,7 @@ import { Link } from '@tanstack/react-router';
 import {
   accountantFiles,
   accountantYears,
+  businessesFor,
   canReadWithAi,
   groupMain,
   groupOthers,
@@ -450,46 +451,55 @@ function HeldDialog({
         <p className={fin.txt}>{t('fin.acd.heldLine')}</p>
         {held.data && !files.length ? <p className={fin.hint}>{t('fin.acd.heldNone')}</p> : null}
         <ul className={css.heldList}>
-          {files.map((f) => (
-            <li key={f.id} className={css.noteRow} data-accountant-held-file={f.id}>
-              <button
-                type="button"
-                className={css.open}
-                onClick={() => onOpenFile(f.id)}
-                data-accountant-held-open={f.id}
-              >
-                <span className={css.fileText}>
-                  <b id={`acd-held-${f.id}`}>{f.name}</b>
-                  <small>{fileLine(f, words)}</small>
-                </span>
-              </button>
-              <BusinessSelect
-                admins={admins}
-                value={f.administrationId ?? undefined}
-                allLabel={t('fin.acd.choose')}
-                label={t('fin.acd.heldPick', { name: f.name })}
-                onChange={(id) =>
-                  id &&
-                  act.mutate({
-                    params: { fileId: f.id },
-                    body: { expectedVersion: f.version, action: { type: 'assign', administrationId: id } },
-                  })
-                }
-              />
-              <button
-                type="button"
-                className={cx(fin.btn, fin.small)}
-                aria-describedby={`acd-held-${f.id}`}
-                onClick={() => {
-                  act.reset();
-                  setRemoving(f);
-                }}
-                data-accountant-held-remove={f.id}
-              >
-                {t('fin.acd.act.remove')}
-              </button>
-            </li>
-          ))}
+          {files.map((f) => {
+            // A person's own papers go only in an eenmanszaak: without one there is nothing to pick.
+            const choices = businessesFor(f, admins);
+            return (
+              <li key={f.id} className={css.noteRow} data-accountant-held-file={f.id}>
+                <button
+                  type="button"
+                  className={css.open}
+                  onClick={() => onOpenFile(f.id)}
+                  data-accountant-held-open={f.id}
+                >
+                  <span className={css.fileText}>
+                    <b id={`acd-held-${f.id}`}>{f.name}</b>
+                    <small>{fileLine(f, words)}</small>
+                  </span>
+                </button>
+                {choices.length ? (
+                  <BusinessSelect
+                    admins={choices}
+                    value={f.administrationId ?? undefined}
+                    allLabel={t('fin.acd.choose')}
+                    label={t('fin.acd.heldPick', { name: f.name })}
+                    onChange={(id) =>
+                      id &&
+                      act.mutate({
+                        params: { fileId: f.id },
+                        body: {
+                          expectedVersion: f.version,
+                          action: { type: 'assign', administrationId: id },
+                        },
+                      })
+                    }
+                  />
+                ) : null}
+                <button
+                  type="button"
+                  className={cx(fin.btn, fin.small)}
+                  aria-describedby={`acd-held-${f.id}`}
+                  onClick={() => {
+                    act.reset();
+                    setRemoving(f);
+                  }}
+                  data-accountant-held-remove={f.id}
+                >
+                  {t('fin.acd.act.remove')}
+                </button>
+              </li>
+            );
+          })}
         </ul>
         <Refusal error={act.error} />
         <div className={fin.modalActions}>
