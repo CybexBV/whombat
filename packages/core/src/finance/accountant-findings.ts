@@ -312,14 +312,6 @@ export function accountantReceipt(group: AccountantFindingGroup): {
     : null;
 }
 
-/**
- * What a VAT period's documents show against the books: the boxes that differ (`vat_differs`), the accountant's return
- * not yet the figures Reports compares with (`vat_reference_missing`, offering to make it so), an accepted filing not
- * marked filed (`vat_not_marked_filed`, offering to mark it), a correction (`vat_correction`), a refusal with nothing
- * accepted, or a correction's refusal after the return was accepted (`vat_rejected`), and a return without a receipt
- * or a receipt without its return. `books` is null when the
- * books can't hold a Dutch return (not in euros): then only what the documents show among themselves.
- */
 /** The boxes a filed return has a concept for: only these are 0 when it leaves them out (5c–5f never are). */
 const FILED_BOXES: ReadonlySet<string> = new Set(
   Object.values(VAT_RETURN_CONCEPTS).map((c) => `${c.rubric}.${c.column}`),
@@ -330,6 +322,14 @@ function omitted(filed: boolean, rubric: VatRubric, column: 'base' | 'vat'): num
   return filed && FILED_BOXES.has(`${rubric}.${column}`) ? 0 : null;
 }
 
+/**
+ * What a VAT period's documents show against the books: the boxes that differ (`vat_differs`), the accountant's return
+ * not yet the figures Reports compares with (`vat_reference_missing`, offering to make it so), an accepted filing not
+ * marked filed (`vat_not_marked_filed`, offering to mark it), a correction (`vat_correction`), a refusal with nothing
+ * accepted, or a correction's refusal after the return was accepted (`vat_rejected`), and a return without a receipt
+ * or a receipt without its return. `books` is null when the
+ * books can't hold a Dutch return (not in euros): then only what the documents show among themselves.
+ */
 export function accountantVatFindings(
   administrationId: string,
   group: AccountantFindingGroup,
