@@ -241,6 +241,8 @@ export function HomeOnlineAccountsCard({ here }: { here: HomeBoxHere }) {
   );
 }
 
+// An account's mark is its status, never Home Connect's logo: its maker allows that only with written consent
+// (`@whombat/brand` assets/marks/SOURCES.md, “Not drawn”). The icon is decorative; the row's words say the status.
 const TONE = { ok: 'sage', warn: 'amber', off: null } as const;
 const MARK = { ok: CircleCheck, warn: CircleAlert, off: CirclePause } as const;
 

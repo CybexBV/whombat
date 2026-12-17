@@ -1,6 +1,8 @@
+import { readFileSync } from 'node:fs';
 import { CATALOG_CONNECTABLE, HOST_OS_MARKS } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
 import {
+  BRAND_MARKS,
   buildLogo,
   HOME_MARKS,
   homeBrandMarkName,
@@ -44,5 +46,20 @@ describe('marks', () => {
     expect(homeBrandMarkName('knx')).toBeNull();
     expect(homeBrandMarkName('menerga')).toBeNull();
     expect(homeBrandMarkName('unknown-vendor')).toBeNull();
+  });
+
+  it('draws no Home Connect mark, whose maker allows its logo only with written consent, and keeps the evidence', () => {
+    expect(BRAND_MARKS.filter((m) => /home_?connect/i.test(m))).toEqual([]);
+    for (const slug of ['home_connect', 'home-connect', 'homeconnect', 'Home Connect']) {
+      expect(homeBrandMarkName(slug)).toBeNull();
+      expect(homeBrandMarkName(null, slug)).toBeNull();
+    }
+    const sources = readFileSync(new URL('../assets/marks/SOURCES.md', import.meta.url), 'utf8');
+    const notDrawn = sources.slice(sources.indexOf('## Not drawn'));
+    expect(notDrawn).toContain('**Home Connect**');
+    expect(notDrawn).toContain('<https://developer.home-connect.com/developer_agreement>');
+    expect(notDrawn).toContain('<https://developer.home-connect.com/how_it_works>');
+    // Nothing under “Not drawn” is a mark file, so the licence notices never take it for one.
+    expect(notDrawn).not.toMatch(/^\| `/m);
   });
 });

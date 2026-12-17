@@ -19,8 +19,12 @@ import { HomeOnlineAccountsPart, homeOnlineAccountsPartShown } from './OnlineAcc
 
 vi.mock('../ui/haptics', () => ({ haptic: vi.fn() }));
 vi.mock('@react-navigation/native', () => ({ useIsFocused: () => true }));
-// Marks are drawn with react-native-svg, which a test doesn't load.
-vi.mock('../ui/BrandMark', () => ({ BrandMark: () => null }));
+// Marks are drawn with react-native-svg, which a test doesn't load: a mark stands as an element of its own, so a test
+// sees one drawn.
+vi.mock('../ui/BrandMark', async () => {
+  const { createElement } = await import('react');
+  return { BrandMark: (props: Record<string, unknown>) => createElement('BrandMark', props) };
+});
 vi.mock('../ui/WhombatLogo', () => ({ WhombatLogo: () => null }));
 vi.mock('../ui/screenBottom', () => ({ useBottomRoom: () => 0 }));
 vi.mock('../ui/places', () => ({ PlacesButton: () => null }));
@@ -56,6 +60,7 @@ type Theme = 'light' | 'dark';
 type Version = NonNullable<HomeBoxHere['version']>;
 
 const ahead = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString();
+const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
 
 /* Birch Row, an invented home: one Home Connect account for the kitchen, signed in nowhere yet. */
 const REFS = {
@@ -81,6 +86,41 @@ const KITCHEN = {
   appliances: [],
 };
 const LABEL = KITCHEN.label;
+/* Two more accounts, so each status has its mark: one reading a dishwasher, one revoked. */
+const ACTIVE = {
+  ...KITCHEN,
+  account: 'oa_0a1b2c3d4e5f6071',
+  label: 'Birch Row scullery',
+  status: 'active',
+  signedIn: ago(600),
+  granted: ['identify', 'monitor'],
+  lastSuccess: ago(3),
+  appliances: [
+    {
+      appliance: 'oap_0f1e2d3c4b5a6978',
+      kind: 'dishwasher',
+      connected: true,
+      operation: 'run',
+      door: 'closed',
+      remoteControl: false,
+      remoteStart: false,
+      localControl: false,
+      unsupported: 0,
+      observed: ago(2),
+      fresh: true,
+    },
+  ],
+};
+const REVOKED = {
+  ...KITCHEN,
+  account: 'oa_9f8e7d6c5b4a3021',
+  label: 'Birch Row utility',
+  status: 'revoked',
+  on: false,
+  revoked: { at: ago(60), by: 'owner' },
+};
+/** A label as an owner, or a Home box gone wrong, might send it: markup with an address, which stays words. */
+const PICTURE_LABEL = '<img src="https://example.com/hc.png">';
 
 type Input = Record<string, unknown>;
 
@@ -90,6 +130,7 @@ function homeBox(
     revision: REFS.onlineAfter,
     account: null,
   }),
+  accounts: readonly Input[] = [KITCHEN],
 ) {
   const reads: Input[] = [];
   const sets: Input[] = [];
@@ -102,7 +143,7 @@ function homeBox(
           status: 'accounts',
           revision: changed ? REFS.onlineAfter : REFS.online,
           on: false,
-          accounts: [KITCHEN],
+          accounts,
           providers: [{ provider: 'home_connect', offered: ['identify', 'monitor'], signIn: 'not_offered' }],
         };
       }
@@ -147,13 +188,14 @@ function ThemeProbe() {
   return null;
 }
 
-async function draw(theme: Theme, page: ReactNode) {
+async function draw(theme: Theme, page: ReactNode, onRequest?: (url: string) => void) {
   drawnIn.dark = null;
   const screen = await renderOnPhone(
     <ThemeProvider store={memoryStore({ [STORAGE_KEYS.theme]: theme })}>
       <ThemeProbe />
       <QueryClientProvider client={makeHomeBoxQueryClient()}>{page}</QueryClientProvider>
     </ThemeProvider>,
+    { onRequest },
   );
   await until(screen, () => drawnIn.dark === (theme === 'dark'));
   return screen;
@@ -194,6 +236,30 @@ async function press(screen: Drawn, role: string, label: string) {
 
 const ready = (screen: Drawn) => until(screen, () => hasId(screen, `online-account-${REFS.kitchen}`));
 
+type Node = ReturnType<Drawn['all']>[number];
+/** A drawn element of a type, by its name (`Icon`, `Text`). */
+const isA = (type: string) => (node: Node) => node.type === type;
+const textOf = (node: Node): string =>
+  node.children.map((child) => (typeof child === 'string' ? child : textOf(child))).join('');
+const PICTURE_HOSTS = ['Image', 'ExpoImage', 'ImageBackground', 'SvgXml', 'SvgUri', 'BrandMark'];
+const PICTURE_PROPS = [
+  'source',
+  'src',
+  'uri',
+  'href',
+  'xlinkHref',
+  'defaultSource',
+  'loadingIndicatorSource',
+];
+/** Whatever on screen would show a picture or fetch something: none may. */
+function picturesOn(screen: Drawn): string[] {
+  const found = PICTURE_HOSTS.flatMap((type) => screen.all(type).map(() => type));
+  for (const type of ['View', 'Pressable', 'Text', 'TextInput', 'Icon', 'Switch', 'ScrollView'])
+    for (const node of screen.all(type))
+      for (const prop of PICTURE_PROPS) if (node.props[prop] !== undefined) found.push(`${type} ${prop}`);
+  return found;
+}
+
 beforeEach(() => {
   locale.current = 'en';
 });
@@ -223,6 +289,42 @@ describe.each<Theme>(['light', 'dark'])('online accounts on the phone, %s', (the
       );
       expect(reads).toEqual([{}]);
     } finally {
+      await screen.unmount();
+    }
+  });
+
+  it('marks each account with its status, never a logo or a picture, and fetches nothing', async () => {
+    const accounts = [ACTIVE, KITCHEN, REVOKED];
+    const { app } = homeBox(undefined, [{ ...ACTIVE, label: PICTURE_LABEL }, KITCHEN, REVOKED]);
+    const asked: string[] = [];
+    const fetch = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('the accounts fetch nothing'));
+    const screen = await draw(theme, <HomeOnlineAccountsPart here={hereOf(app)} />, (url) => asked.push(url));
+    try {
+      await until(screen, () => accounts.every((a) => hasId(screen, `online-account-${a.account}`)));
+      const colors = accounts.map((a) => {
+        const row = screen.all('View').find((n) => n.props.testID === `online-account-${a.account}`);
+        const mark = row?.findAll(isA('Icon'))[0];
+        // The icon is decorative: the words beside it say the provider and the status.
+        expect(mark?.props.accessibilityElementsHidden).toBe(true);
+        expect(mark?.props.importantForAccessibility).toBe('no-hide-descendants');
+        const status = row?.findAll(isA('Text')).find((n) => n.props.testID === `online-status-${a.status}`);
+        const words = status ? textOf(status) : '';
+        expect(words).toContain(W.providers.home_connect);
+        expect(words).toContain(W.status[a.status as keyof typeof W.status]);
+        return mark?.props.color;
+      });
+      // Active, waiting for a sign-in and revoked each have a colour of their own.
+      expect(new Set(colors).size).toBe(accounts.length);
+      // The owner's words are shown as words.
+      expect(screen.texts()).toContain(PICTURE_LABEL);
+      expect(hasId(screen, 'online-appliance-oap_0f1e2d3c4b5a6978')).toBe(true);
+      await press(screen, 'button', W.act.add);
+      expect(hasId(screen, 'online-add')).toBe(true);
+      expect(picturesOn(screen)).toEqual([]);
+      expect(asked).toEqual([]);
+      expect(fetch).not.toHaveBeenCalled();
+    } finally {
+      fetch.mockRestore();
       await screen.unmount();
     }
   });

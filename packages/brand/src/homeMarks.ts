@@ -8,6 +8,9 @@
  * Alliance's logo (black, so `currentColor`) and HomeWizard's bolt from homewizard.com's own logo (its lime-to-blue
  * gradient as one colour, since a mark holds no gradient). KNX and Menerga resolve to `null` until their brand
  * trademark terms are cleared, and a P1 meter port has no maker, so the apps render the meter's plain icon instead.
+ * Home Connect, the online accounts' provider, has no mark on purpose: its maker allows its logo in an app only with
+ * written consent Whombat doesn't have, so an account shows its status icon and names Home Connect in words
+ * (`assets/marks/SOURCES.md`, “Not drawn”, keeps the evidence). Draw it only once that consent is given.
  */
 import type { BrandMarkDefinition, BrandMarkName } from './marks.js';
 

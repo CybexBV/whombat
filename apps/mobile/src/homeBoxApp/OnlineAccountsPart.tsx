@@ -359,6 +359,8 @@ function Accounts({
   );
 }
 
+// An account's mark is its status, never Home Connect's logo: its maker allows that only with written consent
+// (`@whombat/brand` assets/marks/SOURCES.md, “Not drawn”). The icon is decorative; the words beside it say the status.
 const MARK: Record<HomeOnlineAccountView['tone'], LucideIcon> = {
   ok: CircleCheck,
   warn: CircleAlert,
@@ -379,7 +381,14 @@ function Account({ a, w }: { a: HomeOnlineAccountView; w: HomeOnlineWords }) {
   return (
     <>
       <View style={{ flexDirection: 'row', gap: 10, alignItems: 'flex-start' }}>
-        <Mark size={18} color={toneColor} strokeWidth={1.9} style={{ marginTop: 2 }} />
+        <Mark
+          size={18}
+          color={toneColor}
+          strokeWidth={1.9}
+          style={{ marginTop: 2 }}
+          accessibilityElementsHidden
+          importantForAccessibility="no-hide-descendants"
+        />
         <View style={{ flex: 1, gap: 2 }}>
           <Text size={14.5} weight={600} accessibilityRole="header">
             {a.label}

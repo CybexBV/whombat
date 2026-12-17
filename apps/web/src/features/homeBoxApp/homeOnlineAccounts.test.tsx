@@ -6,11 +6,13 @@
  * the revision the owner saw and is sent once; a refusal or a lost answer reads the accounts again and nothing is sent
  * again by itself; the clock ends a consent whose date has passed; the add form picks nothing for the owner.
  */
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { fillWords, type HomeAppApi, homeOnlineWords } from '@whombat/client/home-box-app';
 import { makeHomeBoxQueryClient } from '@whombat/client/home-box-app/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { WebI18nProvider } from '../../i18n/provider';
 import type { HomeBoxHere } from './context';
 import { HomeOnlineAccountsCard, homeOnlineAccountsShown } from './HomeOnlineAccounts';
@@ -196,8 +198,6 @@ describe('the owner’s accounts', () => {
       'needs_sign_in',
     );
     expect(within(row).getByText(LABEL)).toBeTruthy();
-    // A connection has no logo of its own here: the row's mark is its status, never a maker's picture.
-    expect(row.querySelector('img')).toBeNull();
     expect(button(W.act.off)).toBeTruthy();
     expect(button(W.act.revoke)).toBeTruthy();
     expect(
@@ -262,6 +262,120 @@ describe('the owner’s accounts', () => {
     expect(screen.getByRole('heading', { name: NW.title })).toBeTruthy();
     expect(screen.getByRole('switch', { name: NW.box.label })).toBeTruthy();
     expect((await found('[data-household-notice="online-sign-in"]')).textContent).toContain(NW.signIn.title);
+  });
+});
+
+/* An account's row draws its status as its mark, never Home Connect's logo (its maker allows that only with written
+ * consent) and never a picture from anywhere: the accounts work offline and fetch nothing of their own. */
+const ACTIVE = {
+  ...KITCHEN,
+  account: 'oa_0a1b2c3d4e5f6071',
+  label: 'Birch Row scullery',
+  status: 'active',
+  signedIn: ago(600),
+  granted: ['identify', 'monitor'],
+  lastSuccess: ago(3),
+  appliances: [
+    {
+      appliance: 'oap_0f1e2d3c4b5a6978',
+      kind: 'dishwasher',
+      connected: true,
+      operation: 'run',
+      door: 'closed',
+      remoteControl: false,
+      remoteStart: false,
+      localControl: false,
+      unsupported: 0,
+      observed: ago(2),
+      fresh: true,
+    },
+  ],
+};
+const REVOKED = {
+  ...KITCHEN,
+  account: 'oa_9f8e7d6c5b4a3021',
+  label: 'Birch Row utility',
+  status: 'revoked',
+  on: false,
+  revoked: { at: ago(60), by: 'owner' },
+};
+/** A label as an owner, or a Home box gone wrong, might send it: markup with an address, which stays words. */
+const PICTURE_LABEL = '<img src="https://example.com/hc.png">';
+const PICTURE_TAGS = new Set([
+  'img',
+  'picture',
+  'source',
+  'image',
+  'use',
+  'foreignobject',
+  'iframe',
+  'object',
+  'embed',
+  'video',
+  'audio',
+  'canvas',
+  'link',
+  'script',
+]);
+const ADDRESS_ATTRIBUTES = ['src', 'srcset', 'href', 'xlink:href', 'poster', 'data', 'background'];
+
+/** Whatever under `root` would show a picture or fetch something: none may. */
+function picturesUnder(root: ParentNode): string[] {
+  const found: string[] = [];
+  for (const el of root.querySelectorAll('*')) {
+    const tag = el.localName.toLowerCase();
+    if (PICTURE_TAGS.has(tag)) found.push(`<${tag}>`);
+    if (el.getAttribute('role') === 'img') found.push(`<${tag} role="img">`);
+    for (const name of ADDRESS_ATTRIBUTES) if (el.hasAttribute(name)) found.push(`<${tag} ${name}>`);
+    if (/url\(|image-set\(/i.test(el.getAttribute('style') ?? '')) found.push(`<${tag} style>`);
+  }
+  return found;
+}
+
+describe('an account’s mark', () => {
+  it('is its status, decorative, beside the provider and the status in words', async () => {
+    const accounts = [ACTIVE, KITCHEN, REVOKED];
+    const { app } = homeBox({ accounts });
+    show(hereOf(app));
+    const marks: string[] = [];
+    for (const a of accounts) {
+      const head = (await account(a.account)).querySelector('[data-household-row]');
+      const mark = head?.firstElementChild;
+      expect(mark?.getAttribute('aria-hidden')).toBe('true');
+      expect(mark?.querySelector('svg')).not.toBeNull();
+      expect(head?.textContent).toContain(W.providers.home_connect);
+      expect(head?.textContent).toContain(W.status[a.status as keyof typeof W.status]);
+      marks.push(mark?.innerHTML ?? '');
+    }
+    // Active, waiting for a sign-in and revoked each have an icon of their own.
+    expect(new Set(marks).size).toBe(accounts.length);
+  });
+
+  it('shows no picture and fetches nothing, even for a label that looks like one', async () => {
+    const fetch = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('the accounts fetch nothing'));
+    try {
+      const { app } = homeBox({ accounts: [{ ...ACTIVE, label: PICTURE_LABEL }, KITCHEN, REVOKED] });
+      show(hereOf(app));
+      const row = await account(ACTIVE.account);
+      await account(REVOKED.account);
+      expect(row.querySelector('[data-online-appliance]')).not.toBeNull();
+      // The owner's words are shown as words.
+      expect(within(row).getByText(PICTURE_LABEL)).toBeTruthy();
+      await waitFor(() =>
+        expect(screen.getByRole('button', { name: W.act.add }).hasAttribute('disabled')).toBe(false),
+      );
+      fireEvent.click(screen.getByRole('button', { name: W.act.add }));
+      await sheet();
+      expect(picturesUnder(document.body)).toEqual([]);
+      expect(fetch).not.toHaveBeenCalled();
+    } finally {
+      fetch.mockRestore();
+    }
+  });
+
+  it('styles the accounts without a picture or an outside address', () => {
+    const css = readFileSync(resolve(import.meta.dirname, 'HomeOnlineAccounts.module.css'), 'utf8');
+    expect(css).not.toMatch(/url\(|image-set\(|@import/i);
   });
 });
 
