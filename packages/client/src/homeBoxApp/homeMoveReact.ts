@@ -9,22 +9,26 @@ import { type QueryClient, useMutation, useQuery, useQueryClient } from '@tansta
 import type {
   FavouriteRow,
   FavouritesOutput,
+  HomeApiVersion,
   HomeCallInput,
+  HomeRole,
   ImportPreview,
   Migration,
   MigrationStatus,
 } from '@whombat/home-api/v2';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { HomeBoxV2Error } from '../homeBox/v2/whombat';
+import type { HomeViewOptions } from '../homeBox/when';
 import { QUERY_ROOT } from '../query/keys';
 import { type HomeAppApi, homeAppError } from './api';
 import { useHomeBringInFolder } from './bringInFolderReact';
 import type { HomeClearImport } from './clearImport';
-import { homeMoveSameCounts, homeMoveStale } from './homeMove';
+import { homeMoveSameCounts, homeMoveSpoken, homeMoveStale } from './homeMove';
+import { homeMoveReadsNote } from './homeMoveCard';
 import type { HomeMoveReach } from './homeMoveTakeOver';
 import { type HomeMoveRunMark, homeMoveTakePlan } from './homeMoveTakeOver';
 import type { HomeMigrateWhombat } from './migrateReact';
-import { homeAppQueryKey } from './react';
+import { homeAppQueryKey, useHomePeople } from './react';
 
 const unreachable = () => new HomeBoxV2Error({ code: 'unreachable', since: new Date().toISOString() });
 
@@ -428,4 +432,21 @@ export function useHomeMoveStartOver(app: HomeAppApi | null, done: () => void) {
       if (!clear.isPending) clear.mutate();
     },
   };
+}
+
+/**
+ * Rooms' closing line while Home only reads until Take over (Home API 2.23): the owner's own, or with the owner's name
+ * for everyone else. Null otherwise, where Rooms says its own.
+ */
+export function useHomeMoveReadsNote(
+  app: HomeAppApi | null,
+  version: Pick<HomeApiVersion, 'major' | 'minor'> | null | undefined,
+  role: HomeRole | null | undefined,
+  state: Migration['state'] | null | undefined,
+  o: HomeViewOptions = {},
+): string | null {
+  const spoken = homeMoveSpoken(version);
+  const people = useHomePeople(app, spoken && state === 'shadow' && role !== 'owner');
+  const owner = people.data?.people.find((p) => p.role === 'owner')?.name ?? null;
+  return spoken ? homeMoveReadsNote(state, role, owner, o) : null;
 }

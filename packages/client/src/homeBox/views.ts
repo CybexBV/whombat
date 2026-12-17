@@ -535,12 +535,14 @@ export function homeDeviceRowView(
 
 /**
  * The line under Rooms and a room: what Home does with the devices. A Home box that runs automations says Home
- * Assistant still runs those it hasn't taken over (`rules.stillInHa`), and nothing once it runs none of them.
+ * Assistant still runs those it hasn't taken over (`rules.stillInHa`), and nothing once it runs none of them. While
+ * Home only reads until Take over (Home API 2.23), `reads` is the move's line and stands for all of that.
  */
 export function homeSectionNote(
   switching: boolean,
-  o: HomeViewOptions & { rules?: { stillInHa: boolean } | null } = {},
+  o: HomeViewOptions & { rules?: { stillInHa: boolean } | null; reads?: string | null } = {},
 ): string | null {
+  if (o.reads) return o.reads;
   const w = words(o);
   if (!switching) return w.section.shadowNote;
   if (!o.rules) return w.control.switchNote;

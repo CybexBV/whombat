@@ -604,6 +604,10 @@ describe('automations in the rest of Home', () => {
     expect(homeSectionNote(true, { ...o, rules: { stillInHa: true } })).toBe(
       homeRulesWords('en').control21.switchNote,
     );
+    // While Home only reads until Take over (2.23), the move's line stands for all of that.
+    expect(homeSectionNote(true, { ...o, rules: { stillInHa: true }, reads: 'Home only reads' })).toBe(
+      'Home only reads',
+    );
   });
 
   it('keeps the list current when an automation runs or is switched', async () => {
