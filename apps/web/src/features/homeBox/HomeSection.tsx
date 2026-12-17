@@ -46,7 +46,7 @@ import { Icon } from '../../components/Icon';
 import { useWebI18n } from '../../i18n/provider';
 import { useLocaleWords } from '../../i18n/words';
 import { useHomeApi, useHomeBase, useHomeBoxHere } from '../homeBoxApp/context';
-import { HomeMigrateCard, HomeMigrateReadsLine } from '../homeBoxApp/HomeMigrateParts';
+import { HomeMigrateCard } from '../homeBoxApp/HomeMigrateParts';
 import { HomeDashboardStart, useDashboardsHere } from '../homeDashboards/HomeDashboard';
 import { EverydayOffline } from './EverydayOffline';
 import { EverydaySetupCard } from './EverydaySetup';
@@ -294,10 +294,7 @@ function Paired({
                 onRetry={() => void overview.refetch()}
               />
             ) : overview.data ? (
-              <>
-                <RoomsTab overview={overview.data} o={o} />
-                {here ? <HomeMigrateReadsLine here={here} overview={move} /> : null}
-              </>
+              <RoomsTab overview={overview.data} o={o} />
             ) : null
           ) : tab === 'devices' ? (
             <DevicesTab

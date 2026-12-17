@@ -1,7 +1,7 @@
 /**
  * Migrate from Home Assistant outside its own pages (Home API 2.23; `docs/design-handoff/home-migrate/`): the card on
- * Rooms in each state, the line under the rooms while Home only reads, and the row in the Home box's Settings. Kept
- * apart from the move's pages, so Rooms and Settings don't load them.
+ * Rooms in each state and the row in the Home box's Settings (Rooms' closing line while Home only reads is
+ * `useHomeMoveReadsNote`'s). Kept apart from the move's pages, so Rooms and Settings don't load them.
  */
 
 import { Link } from '@tanstack/react-router';
@@ -12,7 +12,6 @@ import {
   homeMoveCardView,
   homeMoveConnectView,
   homeMoveMayRun,
-  homeMoveReadsNote,
   homeMoveSettingsRow,
   homeMoveSourcesNote,
   homeMoveSpoken,
@@ -26,7 +25,6 @@ import { Icon } from '../../components/Icon';
 import { useWebI18n } from '../../i18n/provider';
 import hb from '../homeBox/HomeBox.module.css';
 import sec from '../homeBox/HomeSection.module.css';
-import { ShadowLine } from '../homeBox/homeParts';
 import type { HomeBoxHere } from './context';
 import p from './HomeMigrateParts.module.css';
 
@@ -135,23 +133,6 @@ export function HomeMigrateCard({
       ) : null}
     </section>
   );
-}
-
-/** The line under the rooms while Home only reads: nothing goes to the devices until Take over. */
-export function HomeMigrateReadsLine({
-  here,
-  overview,
-}: {
-  here: HomeBoxHere;
-  overview: HomeOverview | undefined;
-}) {
-  const { tag } = useWebI18n();
-  const state = overview?.migration?.state ?? null;
-  const spoken = homeMoveSpoken(here.version);
-  const people = useHomePeople(here.app, spoken && state === 'shadow' && here.role !== 'owner');
-  const owner = people.data?.people.find((x) => x.role === 'owner')?.name ?? null;
-  const text = spoken ? homeMoveReadsNote(state, here.role, owner, { locale: tag }) : null;
-  return text ? <ShadowLine text={text} icon={Eye} /> : null;
 }
 
 /**
