@@ -231,7 +231,7 @@ async function generateStoredKeyRecord(
     const wrappedPkcs8 = await cryptoImpl.subtle.encrypt(
       { name: 'AES-GCM', iv: copyToArrayBuffer(iv), additionalData: copyToArrayBuffer(aad) },
       wrappingKey,
-      copyToArrayBuffer(pkcs8Bytes),
+      pkcs8Buffer,
     );
 
     return {

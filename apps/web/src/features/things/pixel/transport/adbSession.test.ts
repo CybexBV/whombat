@@ -432,6 +432,32 @@ describe('openPixelAdbSession', () => {
     ).rejects.toMatchObject({ code: 'approval_timeout' });
   });
 
+  it('cancels a pending Android approval when the browser key is forgotten', async () => {
+    const env = makeEnv();
+    const targetId = 'forgotten-during-prompt';
+    const keyDbName = 'test-pending-key';
+    let notify!: () => void;
+    const prompted = new Promise<void>((resolve) => {
+      notify = resolve;
+    });
+    const opening = openPixelAdbSession({
+      targetId,
+      env,
+      keyDbName,
+      burrow: 'bur_1',
+      connectionOptions: { staleDrainQuietMs: 0 },
+      runOwnerAction: async () => {},
+      openConsole: () => new FakeAdbdSocket({ hangAt: 'approval' }),
+      approvalTimeoutMs: 1000,
+      onApprovalRequired: notify,
+    });
+    const checked = expect(opening).rejects.toMatchObject({ code: 'aborted' });
+    await prompted;
+    await deletePixelAdbKey(targetId, { env, dbName: keyDbName });
+    await checked;
+    expect(hasActivePixelAdbSession(targetId)).toBe(false);
+  });
+
   it('auto-tears down active session when key is deleted or hard session duration expires', async () => {
     const env = makeEnv();
     const keyDbName = 'test-adb-session-teardown';

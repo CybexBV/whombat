@@ -101,7 +101,9 @@ the box gives the Gateway three minutes to return by itself. A busy line, mobile
 session or recent maintenance can delay recovery. If Android has forgotten the box's approval, run
 a check yourself and compare the fingerprint again. If recovery needs attention, inspect the last
 attempt and service status before trying a manual start. The box stops after three failed attempts.
-A healthy half hour resets the count.
+A healthy half hour resets the count. Changing the connection to Look only closes remote access
+and turns off automatic recovery. If the box cannot reach its USB service when you change access,
+it tries again as it renews the lease. Verify that recovery is off when the service returns.
 
 Battery, memory, storage and USB trends use regular Gateway readings. CPU use, CPU and port
 temperatures and battery capacity loss depend on Android reporting them during a USB check.
@@ -147,7 +149,8 @@ box's key for checks does not approve the browser, and clearing browser data may
 5. For an Android update, arrange a maintenance window and ensure somebody can unlock the Pixel and
    recover root access if needed. A system update can disable the calls helper. Confirm the installed
    build and security patch after restart, then check USB, calls and messages again.
-6. Close the session when done. The owner can revoke debugging approvals in Android. Never put a
+6. Close the session when done. Forgetting the browser key cancels an open session or a pending
+   approval in that browser. The owner can revoke debugging approvals in Android. Never put a
    pairing code, a private key, the browser ticket or screen or file contents in a support log.
 
 The status page and signed history do not contain a screen recording. To investigate a connection

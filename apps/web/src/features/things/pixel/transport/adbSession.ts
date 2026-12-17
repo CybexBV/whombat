@@ -326,7 +326,6 @@ export async function openPixelAdbSession(options: OpenPixelAdbSessionOptions): 
     );
   }
 
-  activeSessions.set(targetId, 'opening');
   let released = false;
   const releaseSlot = () => {
     if (released) return;
@@ -334,6 +333,12 @@ export async function openPixelAdbSession(options: OpenPixelAdbSessionOptions): 
     activeSessions.delete(targetId);
   };
 
+  // The key can be forgotten in another tab while Android still shows
+  // its prompt. Watch until the live session takes over the subscription.
+  const forgotten = new AbortController();
+  const signal = options.signal ? AbortSignal.any([options.signal, forgotten.signal]) : forgotten.signal;
+  const stopOpeningWatch = watchPixelAdbKeyDeletion(targetId, () => forgotten.abort());
+  activeSessions.set(targetId, 'opening');
   let connectionHandle: ConsoleAdbConnectionHandle | null = null;
   let socketToClose: { close(code?: number, reason?: string): void } | null = null;
   let transport: AdbDaemonTransport | null = null;
@@ -402,7 +407,7 @@ export async function openPixelAdbSession(options: OpenPixelAdbSessionOptions): 
       burrow: options.burrow,
       runOwnerAction: options.runOwnerAction,
       openConsole: options.openConsole,
-      signal: options.signal,
+      signal,
       env: options.env,
     });
     socketToClose = ticket.socket;
@@ -410,7 +415,7 @@ export async function openPixelAdbSession(options: OpenPixelAdbSessionOptions): 
     connectionHandle = await createConsoleAdbConnection(ticket.socket, {
       ...options.connectionOptions,
       connectTimeoutMs,
-      signal: options.signal,
+      signal,
     });
 
     const startedAt = Date.now();
@@ -423,7 +428,7 @@ export async function openPixelAdbSession(options: OpenPixelAdbSessionOptions): 
       connectionHandle?.close('aborted');
       rejectAuthTimeout?.(err);
     };
-    options.signal?.addEventListener('abort', authAbortHandler, { once: true });
+    signal.addEventListener('abort', authAbortHandler, { once: true });
 
     try {
       const authTimeoutPromise = new Promise<never>((_resolve, reject) => {
@@ -460,14 +465,14 @@ export async function openPixelAdbSession(options: OpenPixelAdbSessionOptions): 
     } finally {
       clearAuthTimer();
       rejectAuthTimeout = null;
-      options.signal?.removeEventListener('abort', authAbortHandler);
+      signal.removeEventListener('abort', authAbortHandler);
     }
 
     // A leftover CNXN or a phone with unauthenticated debugging must never
     // grant a session. Android has to challenge this browser's own key.
     if (!authBundle.signedChallenge)
       throw new PixelTransportError('unauthorized', 'Missing Android authorization challenge.');
-    if (options.signal?.aborted) throw new PixelTransportError('aborted', 'ADB authentication was aborted.');
+    if (signal.aborted) throw new PixelTransportError('aborted', 'ADB authentication was aborted.');
     assertExpectedDevice(
       transport.banner,
       options.expectedDevice ?? { model: 'Pixel 9 Pro XL', device: 'komodo' },
@@ -505,5 +510,7 @@ export async function openPixelAdbSession(options: OpenPixelAdbSessionOptions): 
     }
     releaseSlot();
     throw err;
+  } finally {
+    stopOpeningWatch();
   }
 }
