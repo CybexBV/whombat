@@ -599,7 +599,11 @@ Home's AI (Home API 2.14, HOM-253) works on What still needs Home Assistant in b
 starts `move.ai.start` after the disclosure, follows the run through the `move_ai` live message, then reads every page
 of `move.ai.proposals` (following `next` to its end, at most 50 pages) and sends `move.ai.decide`, a safety suggestion
 on a call of its own. The page shows, counts and accepts only the rules for what Home Assistant still runs and the
-answers to Home's guesses (`homeMoveAiShown`); a note on what stays isn't counted. Accept all safe ones sends the safe
+answers to Home's guesses (`homeMoveAiShown`). A note on what stays isn't counted. For each suggested routine
+`homeMoveEffects.ts` reads the triggers, conditions, steps, undo and affected originals from the proposal itself.
+Both apps show these after the AI's sentence. Thresholds and waits keep their exact values. Bring in counts the
+routines Home will save separately from the original automations, since one original can produce several routines.
+Accept all safe ones sends the safe
 ones of those by id; one that became a safety item since waits for the owner, and the rest go again without it. Until
 the suggestions are read the page says nothing of them, and a failed read says so with Try again. Its reads are
 `homeBoxApp/homeMoveAiReact.ts`. A rule the Home box holds back from Take over shows why, inferred from Home's AI
@@ -623,7 +627,9 @@ Assistant's automations one by one (`migration.ledger`; web `HomeMigrationLedger
 carries the score of the fixed list and the one before it; the automations, essential tasks and groups are read a page
 at a time following `next` (a list the ledger changed under starts over from its first page), and one automation's
 parts and proposed values only when it is opened. A row's stage shows only as far as `ledgerStageHolds` proves it, so
-something done through Home Assistant never shows as on Home alone, and its next steps open pages that already exist.
+something done through Home Assistant never shows as on Home alone. Check the guesses opens Brought in.
+Match its values opens Channels for an owner from Home API 2.25. A member or a box without channel review
+gets no shortcut to that page.
 The owner's three changes (`essential.set`, `changes.accept`, `task.add`) are offered only when `migrationLedgerView`
 says `choose`: the owner, connected on the home network or the box's own Link, with a summary checked in the last two
 minutes and lists read at its revision. Each press is one request; a lost answer keeps that change in the box's query

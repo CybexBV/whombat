@@ -140,8 +140,8 @@ the combined installer with `--keep-guests`.
   automation that switches on with it. Switch on approves exactly what was shown. If something changed meanwhile, Home
   refuses, nothing changes, and the review reads it again. Switching off still acts at once. The editors show what a
   draft would send above Save, and Save waits until Home would accept it. An automation's page shows its approval and
-  offers Approve again when its terms changed. After Bring in, the switch-over page lists the calls Home Assistant
-  still runs because Home has no exact operation for them.
+  offers Approve again when its terms changed. On Automations, open **What Bring in left with Home Assistant**
+  to see which calls still need Home Assistant and which motion lights need attention.
 - On Home 2.21, owners and admins can open Automations to make reusable templates and helpers, including
   timers and weekly schedules; Templates and helpers, beside New automation, goes straight to them. Check a routine to see what would change and who could get a message.
   A check sends nothing. A routine made from a template starts off. Review the devices before switching
@@ -277,7 +277,8 @@ the combined installer with `--keep-guests`.
   same Home Assistant automation was deleted; the room and the automation's page say which, and the owner can still
   take it over from the automation's page.
 - When asked whether it's safe to turn Home Assistant off, check What still needs Home Assistant. An old reading
-  doesn't prove that a device works without it.
+  doesn't prove that a device works without it. Take over can finish without a reply from Home Assistant.
+  Check which controller actually writes to each device before saying the home works independently.
 - From Home 2.24 owners and admins can switch **What still needs Home Assistant** to **Automations**: each Home
   Assistant automation once, how far it got (Found, Draft ready, Accepted, Proven, On Home alone), why it isn't
   further, what it does and the next step. The score counts only automations on Home alone; one that still goes
