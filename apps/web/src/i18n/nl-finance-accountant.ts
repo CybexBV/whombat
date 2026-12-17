@@ -126,7 +126,7 @@ export const NL_FINANCE_ACCOUNTANT = {
   'fin.acd.why.dividend_tax_unpaid':
     'Die moest een maand na het uitbetalen van het dividend betaald zijn, maar je bank laat geen betaling zien. Betaal de belasting, of vraag het je accountant.',
   'fin.acd.why.dividend_tax_paid_differs':
-    'Wat er hiervoor van je bank afging, klopt niet met de belasting in de aangifte. Vraag je accountant wat juist is.',
+    'Wat er die maand van je bank afging, klopt niet met de dividendbelasting die je accountant uitrekende. Vraag je accountant wat juist is.',
   'fin.acd.why.ambiguous_period':
     'De maanden zijn niet een van je btw-periodes. Geef de periode op de pagina van het document.',
   'fin.acd.why.business_unclear': 'Kies het bedrijf op de pagina van het document.',

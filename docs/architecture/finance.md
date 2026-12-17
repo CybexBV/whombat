@@ -2868,7 +2868,7 @@ assistant tools (FIN-3100…3111).
   (the owner says it is income tax or a paper of it, or makes it private; AI or a later read finds it), Finance clears
   what was read in one place (`forgetPersonalRead`): its page text unless a dossier of the same original reads it (the
   original is then marked unread, so a later dossier reads it again), its numbers but whether a citizen service number
-  was in it, its facts, AI's explanation, its place in a filing, the owner's marks on findings that rested on it, and
+  was in it, its period key, reference and stamp (its period and year stay), its facts, AI's explanation, its place in a filing, the owner's marks on findings that rested on it, and
   any AI reading still waiting or running (in an eenmanszaak it joins that business's income tax filing again, with
   nothing read). The original stays in the archive; put back in a business, the file is read
   again from it. Making a file private keeps the mark its reader found; only the owner's own mark (`private_person` at
@@ -2923,14 +2923,16 @@ assistant tools (FIN-3100…3111).
   nor is an annual accounts year's adoption asked for (otherwise it is, whenever the year has current full accounts, also
   when the published accounts' filed version leads) (its closing is still compared with the opening). A refusal
   later than every acceptance of the return still counts when a correction is in the filing. The VAT boxes are mapped from the concepts' labels
-  (`ACCOUNTANT_VAT_BOXES_INFERRED`), so the screens show them as to check. A dividend tax return's tax is compared in whole cents with the
-  business's outgoing bank lines to the tax office's dividend tax accounts whose return number names that month, booked
-  or not (an exempt return expects none): once the payment was due (one calendar month after the made-available day) and
-  the business's bank accounts cover that window without gaps, none found is `dividend_tax_unpaid`, another sum
+  (`ACCOUNTANT_VAT_BOXES_INFERRED`), so the screens show them as to check. Dividend tax is compared with the bank per month the dividend
+  was made available: the tax of all the business's dividend tax returns of that month (whatever year they're filed
+  under) against its bank lines with the tax office's dividend tax accounts (spaces, dots and dashes ignored) whose
+  return number names that month and the business's RSIN, booked or not, a payment returned from those accounts taken
+  off (an exempt return expects none). One finding per month, carrying all its returns and the month as its period:
+  nothing paid five days past the month's latest due day (one calendar month after the made-available day), with the
+  bank covering that window without gaps, is `dividend_tax_unpaid`; too little paid by then, or too much at once, is
   `dividend_tax_paid_differs` (with the lines that still wait in the Bank tab, `bankLineIds`; booked ones count but
-  aren't linked); neither offers a press, and apps below
-  `FINANCE_ACCOUNTANT_DIVIDEND_MINOR` get neither. The EU sales list and the dividend paid to shareholders (the chart
-  has no dividend account) are not compared. Only the accountant's figures in the books' currency are compared, shown in a finding or used by a press,
+  aren't linked). Neither offers a press, and apps below `FINANCE_ACCOUNTANT_DIVIDEND_MINOR` get neither. The EU sales
+  list and the dividend paid to shareholders (the chart has no dividend account) are not compared. Only the accountant's figures in the books' currency are compared, shown in a finding or used by a press,
   and a press reads them again that way. A difference is the books' figure minus the accountant's, as in With your accountant.
 - **Findings and presses.** Each open finding is a To do row of kind `accountant` (key `a:<business>:<finding>`, only for
   apps from `FINANCE_ACCOUNTANT_MINOR`; it counts in To do's totals but stays out of a VAT period's review and the

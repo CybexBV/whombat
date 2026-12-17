@@ -128,7 +128,11 @@ export function FindingRow({
   const press = (action: 'apply' | 'dismiss' | 'reopen') =>
     act.mutate({ body: findingActBody(finding, action) });
   const fileId = finding.fileIds[0];
-  const openFile = fileId && fileId !== openFileId && onOpenFile ? () => onOpenFile(fileId) : null;
+  // A month's dividend tax finding names all its returns: on one of their own pages it opens none of them.
+  const openFile =
+    fileId && !(openFileId && finding.fileIds.includes(openFileId)) && onOpenFile
+      ? () => onOpenFile(fileId)
+      : null;
   // A comparison with the bank names the payment it found: the Bank tab opens on it.
   const paymentId = finding.bankLineIds?.[0];
   const tone = finding.state === 'open' ? 'warn' : finding.state === 'done' ? 'ok' : 'off';

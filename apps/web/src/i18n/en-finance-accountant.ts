@@ -116,7 +116,7 @@ export const EN_FINANCE_ACCOUNTANT = {
   'fin.acd.why.dividend_tax_unpaid':
     'It was due a month after the dividend was paid, but your bank shows no payment. Pay it, or ask your accountant.',
   'fin.acd.why.dividend_tax_paid_differs':
-    'What left your bank for it doesn’t match the tax on the return. Ask your accountant which is right.',
+    'What left your bank for that month doesn’t match the dividend tax your accountant worked out. Ask your accountant which is right.',
   'fin.acd.why.ambiguous_period': 'Its months aren’t one of your VAT periods. Give its period on its page.',
   'fin.acd.why.business_unclear': 'Choose the business on its page.',
   'fin.acd.do.use_reference_vat': 'Use their figures',

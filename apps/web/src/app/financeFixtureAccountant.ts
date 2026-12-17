@@ -20,7 +20,7 @@ import type {
   FinanceTodoItem,
 } from '@whombat/core';
 import { api } from '@whombat/core/contracts';
-import { addMonths, DUTCH_DIVIDEND_TAX_IBANS } from '@whombat/core/finance';
+import { addMonths, DUTCH_DIVIDEND_TAX_IBANS, periodRange } from '@whombat/core/finance';
 import { addDocument, HOLD, TRADE, type World } from './financeFixtureWorld';
 
 const f = api.finance;
@@ -641,10 +641,10 @@ export function seedAccountant(world: World): void {
   });
   // The June dividend's tax was due a month later, and Holding's bank shows no payment of it.
   finding({
-    key: `dividend_tax_unpaid:${y}-06-30`,
+    key: `dividend_tax_unpaid:${y}-06`,
     kind: 'dividend_tax_unpaid',
     topic: 'dividend_tax',
-    period: { from: `${y}-06-30`, to: `${y}-06-30` },
+    period: periodRange(`${y}-06`),
     fiscalYear: y,
     ours: 0,
     theirs: 225_000,
@@ -654,10 +654,10 @@ export function seedAccountant(world: World): void {
     groupId: g5,
   });
   finding({
-    key: `dividend_tax_paid_differs:${divDay}`,
+    key: `dividend_tax_paid_differs:${divMonth}`,
     kind: 'dividend_tax_paid_differs',
     topic: 'dividend_tax',
-    period: { from: divDay, to: divDay },
+    period: periodRange(divMonth),
     fiscalYear: Number(divMonth.slice(0, 4)),
     ours: 120_000,
     theirs: 150_000,
