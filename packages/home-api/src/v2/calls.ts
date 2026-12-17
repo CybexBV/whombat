@@ -264,6 +264,7 @@ import {
   NotifyUnregisterOutput,
 } from './notify.js';
 import { ONLINE_CALL_SPECS } from './online-services.js';
+import { ONLINE_SIGN_IN_CALL_SPECS } from './online-sign-in.js';
 import {
   HOME_OPERATION_REVIEWS_MINOR,
   ImportCommitted,
@@ -1452,6 +1453,8 @@ export const HOME_CALLS = {
     changes: 'devices',
     since: HOME_EQUIPMENT_MINOR,
   },
+  /** From 2.40, the owner's sign-in of an online account, on the home network only (`online-sign-in.ts`). */
+  ...ONLINE_SIGN_IN_CALL_SPECS,
 } as const satisfies Record<string, HomeCallSpec>;
 
 export type HomeCallName = keyof typeof HOME_CALLS;

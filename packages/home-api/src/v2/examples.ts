@@ -58,6 +58,7 @@ import {
   MOVE_AI_REFUSED,
 } from './move-ai-examples.js';
 import { MOVE_IN_CALL_EXAMPLES, MOVE_IN_REFUSED } from './move-in-examples.js';
+import { ONLINE_SIGN_IN_CALL_EXAMPLES, ONLINE_SIGN_IN_REFUSED } from './online-sign-in-examples.js';
 import { OPERATION_CALL_EXAMPLES, OPERATION_REFUSED } from './operation-reviews-examples.js';
 import { PEOPLE_2_8_CALL_EXAMPLES, PEOPLE_2_8_REFUSED } from './people-2-8-examples.js';
 import {
@@ -272,6 +273,7 @@ export {
   MOVE_IN_REFUSED,
   MOVE_IN_ROWS,
 } from './move-in-examples.js';
+export * from './online-sign-in-examples.js';
 export {
   OPERATION_ACCEPTED,
   OPERATION_CALL_EXAMPLES,
@@ -802,6 +804,7 @@ export const CALL_EXAMPLES = {
   ...MEDIA_CALL_EXAMPLES,
   ...FLOW_CALL_EXAMPLES,
   ...EQUIPMENT_CALL_EXAMPLES,
+  ...ONLINE_SIGN_IN_CALL_EXAMPLES,
   'migration.clearImport': {
     input: {},
     output: {
@@ -1398,6 +1401,7 @@ export const REFUSED = [
   ...MEDIA_REFUSED,
   ...FLOWS_REFUSED,
   ...EQUIPMENT_REVIEW_REFUSED,
+  ...ONLINE_SIGN_IN_REFUSED,
 ] as const satisfies readonly { call: HomeCallName; input: unknown; why: string }[];
 
 /** 1.x's link `hello`, `ask` from a person and pairing start, which a 2.x side refuses. */

@@ -51,7 +51,8 @@
  * online account and maintenance review calls are unknown to it. From 2.37 an asker at 2.36 or below hears no rule
  * row's `burst` (`without237`); `equipment.review` is unknown to it. From 2.38 an asker at 2.37 or below hears a scene
  * without its media steps, no scene of media steps only and no press's media outcomes (`media-scene-for-minor.ts`);
- * the Home box refuses its edit of such a scene and applies only the values it can show.
+ * the Home box refuses its edit of such a scene and applies only the values it can show. Below 2.40 an account
+ * provider's sign-in remains `not_offered` and the owner cannot call `online.signIn`.
  */
 
 import { HISTORY_POINTS_MAX } from '../calls.js';
@@ -94,6 +95,7 @@ import { HOME_MIGRATION_MINOR } from './migration.js';
 import { HOME_MOVE_AI_MINOR, type MoveAiDecided } from './move-ai.js';
 import { HOME_MOVE_AI_OUTCOMES_MINOR } from './move-ai-outcomes.js';
 import { HOME_MOVE_IN_MINOR } from './move-in.js';
+import { HOME_ONLINE_SIGN_IN_MINOR, onlineWithoutSignIn } from './online-sign-in.js';
 import { HOME_OPERATION_REVIEWS_MINOR } from './operation-reviews.js';
 import type { HomeRole } from './people.js';
 import { HOME_PERSONAL_DASHBOARDS_MINOR } from './personal-dashboards.js';
@@ -1042,7 +1044,11 @@ export function answerForMinor<N extends HomeCallName>(
   given: HomeCallOutput<N>,
   minor: number,
 ): HomeCallOutput<N> {
-  const before238 = minor < HOME_MEDIA_SCENE_MINOR ? withoutSceneMedia(call, given) : given;
+  const before240 =
+    minor < HOME_ONLINE_SIGN_IN_MINOR && call === 'online'
+      ? (onlineWithoutSignIn(given as HomeCallOutput<'online'>) as HomeCallOutput<N>)
+      : given;
+  const before238 = minor < HOME_MEDIA_SCENE_MINOR ? withoutSceneMedia(call, before240) : before240;
   const before237 = minor < HOME_EQUIPMENT_MINOR ? without237(call, before238) : before238;
   const before235 = minor < HOME_MEDIA_MINOR ? withoutMediaParts(call, before237) : before237;
   const before232 = minor < HOME_LIGHTING_MINOR ? withoutLightingParts(call, before235) : before235;
