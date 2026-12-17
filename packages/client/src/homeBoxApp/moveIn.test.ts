@@ -305,6 +305,9 @@ describe('what a copy left out', () => {
     expect(view?.items).toHaveLength(HOME_MOVE_IN_NOT_COPIED_SHOWN);
     expect(view?.items.some((i) => i.what === '37 more')).toBe(false);
     expect(view?.more).toContain(String(DASHBOARD_NOT_COPIED_MAX - 1 + 37 - HOME_MOVE_IN_NOT_COPIED_SHOWN));
+    const shrunk = homeMoveInNotCopiedView(copy([...parts(10), { what: '90 more', why: 'too_many' }]), o);
+    expect(shrunk?.items).toHaveLength(10);
+    expect(shrunk?.count).toBe(100);
     // A full list that doesn't say how many more is at least that many.
     const most = homeMoveInNotCopiedView(copy(parts(DASHBOARD_NOT_COPIED_MAX)), o);
     expect(most?.count).toBe(DASHBOARD_NOT_COPIED_MAX);

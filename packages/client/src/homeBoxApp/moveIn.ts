@@ -468,7 +468,7 @@ export function homeMoveInNotCopiedView(
   const why = homeDashboardWords(o.locale).bringIn.why;
   const last = list[list.length - 1];
   const full = list.length >= DASHBOARD_NOT_COPIED_MAX;
-  const unlisted = full && last?.why === 'too_many' ? UNLISTED.exec(last.what) : null;
+  const unlisted = list.length > 1 && last?.why === 'too_many' ? UNLISTED.exec(last.what) : null;
   const parts = unlisted ? list.slice(0, -1) : list;
   const count = parts.length + (unlisted ? Number(unlisted[1]) : 0);
   const shown = parts.slice(0, HOME_MOVE_IN_NOT_COPIED_SHOWN);

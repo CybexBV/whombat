@@ -140,12 +140,12 @@ export async function askMoveFromHome(share: MoveShare, active: () => boolean): 
         attachmentIds: [picture],
       },
     });
-    if (reply.status !== 'ok') await unused();
     const ok =
       reply.status === 'ok' &&
       reply.data.message.threadRootId === message.id &&
       reply.data.message.authorId === chat.owner &&
       reply.data.message.attachments.some((a) => a.id === picture);
+    if (!ok) await unused();
     return { root: message.id, picture: ok ? 'sent' : 'failed' };
   } catch {
     await unused();

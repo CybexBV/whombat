@@ -108,7 +108,7 @@ function chatBox() {
       card: null,
       ...over,
     });
-  const failUpload = { now: false, reply: false };
+  const failUpload = { now: false, reply: false, missing: false };
   const call = vi.fn(async (ep: { id: string }, input: { body: Record<string, unknown> }) => {
     switch (ep.id) {
       case 'me.get':
@@ -169,7 +169,7 @@ function chatBox() {
               id: 'msg_shot',
               text: input.body.text,
               threadRootId: input.body.threadRootId,
-              attachments: [attachment],
+              attachments: failUpload.missing ? [] : [attachment],
             }),
             dispatches: [],
           },
@@ -335,22 +335,25 @@ describe('a question about the move', () => {
     expect(ids(call)).not.toContain('messages.send');
   });
 
-  it('discards the screenshot reservation on a failed reply and keeps the accepted question', async () => {
-    const { share, call, failUpload } = await setup();
-    failUpload.reply = true;
-    const screenshot = {
-      type: 'image/jpeg',
-      size: 1200,
-      preview: 'blob:local',
-      read: async (_offset: number, length: number) => new Uint8Array(length),
-    };
-    expect(await askMoveFromHome({ ...share, screenshot }, () => true)).toEqual({
-      root: 'msg_root',
-      picture: 'failed',
-    });
-    expect(ids(call).slice(-2)).toEqual(['messages.send', 'uploads.discard']);
-    expect(ids(call).filter((id) => id === 'chats.start')).toHaveLength(1);
-  });
+  it.each(['missing', 'reply'] as const)(
+    'discards the screenshot reservation on a failed reply and keeps the accepted question (%s)',
+    async (failure) => {
+      const { share, call, failUpload } = await setup();
+      failUpload[failure] = true;
+      const screenshot = {
+        type: 'image/jpeg',
+        size: 1200,
+        preview: 'blob:local',
+        read: async (_offset: number, length: number) => new Uint8Array(length),
+      };
+      expect(await askMoveFromHome({ ...share, screenshot }, () => true)).toEqual({
+        root: 'msg_root',
+        picture: 'failed',
+      });
+      expect(ids(call).slice(-2)).toEqual(['messages.send', 'uploads.discard']);
+      expect(ids(call).filter((id) => id === 'chats.start')).toHaveLength(1);
+    },
+  );
 
   it('sends one advice-only thread with the reviewed text, and the screenshot as the person’s reply in it', async () => {
     const { share, call, upload } = await setup();
