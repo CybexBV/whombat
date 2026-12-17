@@ -2858,9 +2858,13 @@ assistant tools (FIN-3100…3111).
   unless the owner picked the part themselves. Any paper of a person's income tax (its return, or an approval, receipt,
   assessment, log or mail about it) is a person's own (`private_person`): it keeps no facts, page text or numbers, goes
   only in an eenmanszaak and never waits for AI; named another paper of that income tax it stays theirs, called a
-  letter it no longer goes with income tax and is read again. Words of a person's income tax decide over VAT named
-  only by a label or in passing (an eenmanszaak's “Btw-nummer”); a VAT return's own form (its boxes) stays a VAT return
-  unless it also names an income tax return, and a paper about both goes with income tax. Once a file is a person's own
+  letter it no longer goes with income tax and is read again. Words of a person's income tax decide over VAT named only by a label or in passing (an eenmanszaak's
+  “Btw-nummer”): the VAT words are then set aside and the other returns' words decide, so a corporate or dividend tax
+  paper stays that, with income tax after them; a bare “btw” names VAT only when no other filing is named, and a paper
+  no rule names that speaks of income tax is a person's own. A VAT return's own form (its boxes) stays a VAT return
+  unless something only income tax has stands in it too (box 1 or 3, the national insurance premiums, taxable income,
+  a citizen service number's label); its own wording near the top stays VAT unless an income tax filing is named near
+  the top as well, as in a letter or approval about both returns, which goes with income tax. Once a file is a person's own
   (the owner says it is income tax or a paper of it, or makes it private; AI or a later read finds it), Finance clears
   what was read in one place (`forgetPersonalRead`): its page text unless a dossier of the same original reads it (the
   original is then marked unread, so a later dossier reads it again), its numbers but whether a citizen service number
