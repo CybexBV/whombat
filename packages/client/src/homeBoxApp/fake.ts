@@ -64,6 +64,7 @@ import type { HomeBoxEntry } from '../homeBox/v2/boxes';
 import type { HomeAppSession, HomeLiveEvent, HomeSessionState } from '../homeBox/v2/session';
 import { HomeBoxV2Error } from '../homeBox/v2/whombat';
 import type { HomeConnection, HomeConnectionState } from './connection';
+import { createDemoAlarm, isAlarmCall } from './fakeAlarm';
 import { createDemoAppSensors } from './fakeAppSensors';
 import { fakeHomeBackups, fakeMaintenance, fakeRecoveryCheck } from './fakeBackups';
 import { createDemoCameras, isCameraCall } from './fakeCameras';
@@ -399,6 +400,15 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
   const workflows = createDemoWorkflows(
     () => now().getTime(),
     (id) => people.find((p) => p.person === id),
+  );
+  const alarm = createDemoAlarm(
+    () => now().getTime(),
+    (id) => people.some((p) => p.person === id),
+    {
+      owner: PEOPLE.mara.person,
+      admin: PEOPLE.ines.person,
+      member: PEOPLE.teo.person,
+    },
   );
   const cameras = createDemoCameras(
     () => now().getTime(),
@@ -969,6 +979,7 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
       const spec = HOME_CALLS[call];
       if (
         isWorkflowCall(call) ||
+        isAlarmCall(call) ||
         isCameraCall(call) ||
         call.startsWith('notify.') ||
         call.startsWith('presence') ||
@@ -1020,6 +1031,11 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
         return homeAnswerOutput(
           call,
           workflows.answer(call, parsed.data, youPerson, role(), route, options.lang),
+        ) as HomeCallOutput<N>;
+      if (isAlarmCall(call))
+        return homeAnswerOutput(
+          call,
+          alarm.answer(call, parsed.data, { person: youPerson, role: role() }, route),
         ) as HomeCallOutput<N>;
       if (isCameraCall(call))
         return homeAnswerOutput(

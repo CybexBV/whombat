@@ -1,5 +1,6 @@
 import { deriveSeedKeypair, sha256Hex } from '@whombat/core/audit';
 import {
+  AlarmSetup,
   AppSensorsInput,
   CLAIM_JOBS,
   HOME_LINK_CHUNK_BYTES,
@@ -8,6 +9,7 @@ import {
   type PeerIdString,
   PushSetupInput,
   RulesLightingInput,
+  readHomeInviteLink,
   StepsBody,
 } from '@whombat/home-api/v2';
 import {
@@ -15,6 +17,7 @@ import {
   GROUP_ACTION_EXAMPLES as actions,
   CHANNEL_EXAMPLES,
   GROUP_EXAMPLES,
+  HERON_SETUP,
   RULES_HELPERS_EXAMPLES as helpers,
   INES_QUIET,
   LEDGER_EXAMPLES,
@@ -1365,6 +1368,114 @@ it('keeps workflow drafts inside the box and checks grants and routes on every s
     expect(JSON.stringify(saved)).not.toContain('Bloembedden');
   } finally {
     await Promise.all([owner, link, relay, old, member, remote].map((s) => s.close()));
+    box.stop();
+  }
+});
+
+it('sets up a fresh disconnected alarm over sealed sessions and keeps each person’s requests separate', async () => {
+  const { box } = await start('fresh');
+  const app = await generateIdentity();
+  const guest = await generateIdentity();
+  await joinHomeBoxOverPipe({
+    pipe: letters(box),
+    appIdentity: app,
+    letters: FAKE_WORLD_HOME_LETTERS,
+    name: 'Kit Birch',
+    joiner: { kind: 'phone', device: 'Green phone' },
+  });
+  const invite = readHomeInviteLink(await box.invite({ name: 'Sam Reed', role: 'member' }));
+  if (!invite) throw Error('missing invite');
+  const joined = await joinHomeBoxByInviteOverPipe({
+    pipe: letters(box),
+    appIdentity: guest,
+    expectedHomeBoxPeerId: box.key as PeerIdString,
+    code: invite.code,
+    joiner: { kind: 'browser', device: 'Sam’s browser' },
+  });
+  if (!joined.ok) throw Error('missing guest');
+  const phone = await session(box, app, 'home_network', 'phone');
+  const link = await session(box, app, 'own_link', 'phone');
+  const relay = await session(box, app, 'whombat', 'phone');
+  const old = await session(box, app, 'home_network', 'phone', 33);
+  const member = await session(box, guest, 'home_network');
+  try {
+    expect(await phone.call('alarm', {})).toEqual({ status: 'none' });
+    await expect(old.call('alarm', {})).rejects.toMatchObject({ error: { code: 'unknown_call' } });
+    await expect(member.call('alarm.setup', {})).rejects.toMatchObject({
+      error: { code: 'not_allowed', need: 'owner' },
+    });
+    expect(await relay.call('alarm.setup', {})).toMatchObject({ status: 'refused', why: 'route' });
+    const ownerId = (await phone.call('me', {})).person;
+    const guestId = (await member.call('me', {})).person;
+    const setup = AlarmSetup.parse({
+      ...HERON_SETUP,
+      grants: [
+        { ...HERON_SETUP.grants[0], person: ownerId },
+        { person: guestId, arm: ['house'], disarm: [], access: [] },
+      ],
+    });
+    const p = await phone.call('alarm.setup.preview', { from: 'draft', revision: 0, setup });
+    if (p.status !== 'preview' || !p.confirm) throw Error(JSON.stringify(p));
+    const save = { revision: 0, confirm: p.confirm };
+    expect(await relay.call('alarm.setup.save', save)).toMatchObject({ why: 'route' });
+    const saved = await link.call('alarm.setup.save', save);
+    if (saved.status !== 'saved' || !saved.digest) throw Error('setup not saved');
+    expect(await phone.call('alarm.setup', {})).toMatchObject({
+      setup,
+      operation: 'off',
+      undo: { to: 'none' },
+    });
+    expect(
+      await phone.call('alarm.operation', {
+        revision: saved.revision,
+        digest: saved.digest,
+        operation: 'shadow',
+      }),
+    ).toMatchObject({ status: 'set' });
+    const view = await member.call('alarm', {});
+    if (view.status !== 'alarm') throw Error(view.status);
+    expect(view).toMatchObject({
+      outputs: 'disconnected',
+      gaps: null,
+      you: { arm: ['house'], disarm: [], access: [] },
+    });
+    expect(JSON.stringify(view)).not.toContain(ownerId);
+    const arm = {
+      revision: view.revision,
+      partition: 'house',
+      mode: 'armed_night' as const,
+      bypass: ['living_window'],
+    };
+    expect(await member.call('alarm.arm', arm)).toMatchObject({ why: 'not_granted' });
+    const armed = await link.call('alarm.arm', arm);
+    expect(armed.status).toBe('done');
+    expect(await phone.call('alarm.arm', arm)).toMatchObject({ why: 'stale' });
+    const disarm = { revision: armed.revision, partition: 'house' };
+    const remote = await link.call('alarm.disarm', disarm);
+    expect(remote).toMatchObject({ why: 'remote_not_allowed' });
+    const denied = await member.call('alarm.disarm', { ...disarm, revision: remote.revision });
+    expect(denied).toMatchObject({ why: 'not_granted' });
+    const done = await phone.call('alarm.disarm', { ...disarm, revision: denied.revision });
+    expect(done.status).toBe('done');
+    const held = await member.call('alarm.access.secure', { access: 'drive_gate', revision: done.revision });
+    expect(held.status).toBe('withheld');
+    expect(
+      await phone.call('alarm.access.release', { access: 'front_lock', revision: held.revision }),
+    ).toMatchObject({ status: 'withheld' });
+    expect(await member.call('alarm', {})).toMatchObject({
+      access: [{ secured: 'secured' }, { secured: 'not_secured' }],
+    });
+    const undo = await link.call('alarm.setup.preview', { from: 'undo', revision: saved.revision });
+    if (undo.status !== 'preview' || !undo.confirm) throw Error('missing undo');
+    expect(
+      await phone.call('alarm.setup.save', { confirm: undo.confirm, revision: saved.revision }),
+    ).toMatchObject({ change: 'remove', revision: 0, operation: 'off' });
+    expect(await member.call('alarm', {})).toEqual({ status: 'none' });
+    expect(await phone.call('alarm.setup.preview', { from: 'undo', revision: 0 })).toMatchObject({
+      why: 'nothing_to_undo',
+    });
+  } finally {
+    await Promise.all([phone, link, relay, old, member].map((s) => s.close()));
     box.stop();
   }
 });

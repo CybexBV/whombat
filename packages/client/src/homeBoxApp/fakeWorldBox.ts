@@ -73,8 +73,8 @@ import { createFakeHomeModes } from '../homeBox/fakeModes';
 import { createFakeHomeQuickAccess } from '../homeBox/fakeQuickAccess';
 import { createFakeHomeRules } from '../homeBox/fakeRules';
 import { deriveHomeJoinConfirmTags, joinHomeBoxOverPipe } from '../homeBox/v2/join';
-import type { HomeSealedPipe } from '../homeBox/v2/session';
 import { decodeBase64, encodeBase64 } from '../homeBox/v2/tunnel-pipe';
+import { createDemoAlarm, isAlarmCall } from './fakeAlarm';
 import { createDemoAppSensors } from './fakeAppSensors';
 import { fakeHomeBackups, fakeMaintenance, fakeRecoveryCheck } from './fakeBackups';
 import { boxId, randomBytes } from './fakeBoxIds';
@@ -88,6 +88,7 @@ import { createDemoSetup, isDemoSetupCall } from './fakeSetupCalls';
 import { createDemoWorkflows, isWorkflowCall } from './fakeWorkflows';
 import {
   FAKE_WORLD_HOME_HOST,
+  FAKE_WORLD_HOME_OTHERS,
   FakeWorldHome,
   type FakeWorldJoin,
   type FakeWorldPerson,
@@ -99,7 +100,10 @@ import {
   fakeWorldHomeWayOf,
   fakeWorldJoinCode,
 } from './fakeWorld';
+import { fakeWorldStreamPipe } from './fakeWorldStreamPipe';
 import { createFakeWorkshop } from './workshopFake';
+
+export { fakeWorldStreamPipe };
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
@@ -142,62 +146,6 @@ export function fakeWorldHomeIdentity(seed: string, publicKey: string): Identity
   return deserializeIdentity(
     Uint8Array.from([0x08, 0x01, 0x12, 0x40, ...hexBytes(seed), ...hexBytes(publicKey)]),
   );
-}
-
-/**
- * Sealed bytes both ways over one end of an in-memory stream, as the apps' join and session read a route: what a
- * made-up person's own phone uses to reach the Home box, and the tests.
- */
-export function fakeWorldStreamPipe(stream: ByteStream): HomeSealedPipe {
-  const dataListeners = new Set<(bytes: Uint8Array) => void>();
-  const closeListeners = new Set<(why: 'closed') => void>();
-  const early: Uint8Array[] = [];
-  let closed = false;
-  const finish = () => {
-    if (closed) return;
-    closed = true;
-    for (const l of [...closeListeners]) l('closed');
-    closeListeners.clear();
-  };
-  void (async () => {
-    try {
-      for (;;) {
-        const chunk = await stream.read();
-        if (chunk === null) break;
-        if (dataListeners.size === 0) early.push(chunk);
-        else for (const l of [...dataListeners]) l(chunk);
-      }
-    } catch {
-      // The other end went away.
-    } finally {
-      finish();
-    }
-  })();
-  return {
-    route: 'whombat',
-    async send(bytes) {
-      stream.write(bytes);
-      await stream.drained();
-    },
-    onData(listener) {
-      dataListeners.add(listener);
-      for (const chunk of early.splice(0)) listener(chunk);
-      return () => {
-        dataListeners.delete(listener);
-      };
-    },
-    onClose(listener) {
-      if (closed) listener('closed');
-      else closeListeners.add(listener);
-      return () => {
-        closeListeners.delete(listener);
-      };
-    },
-    async close() {
-      await stream.close().catch(() => {});
-      finish();
-    },
-  };
 }
 
 export interface FakeWorldHomeBoxOptions {
@@ -271,6 +219,13 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
   const workflows = createDemoWorkflows(
     () => now().getTime(),
     (id) => home.people.find((p) => p.person === id),
+  );
+  const { ines, teo } = FAKE_WORLD_HOME_OTHERS;
+  const present = (id: string) => home.people.some((p) => p.person === id);
+  const alarm = createDemoAlarm(
+    () => now().getTime(),
+    present,
+    present(ines.person) ? { owner: ines.person, member: teo.person } : undefined,
   );
   const cameras = createDemoCameras(
     () => now().getTime(),
@@ -906,6 +861,7 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
         ok: true,
         output: workflows.answer(call, input, person.person, person.role, who.route, who.lang),
       };
+    if (isAlarmCall(call)) return { ok: true, output: alarm.answer(call, input, person, who.route) };
     if (isCameraCall(call))
       return { ok: true, output: cameras.answer(call, input, who, person.person, who.route) };
     if (isDemoSetupCall(call)) return setup(call, input, person, who.route, workshop, minor);
