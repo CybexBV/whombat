@@ -58,6 +58,7 @@ import { tint } from '../ui/glanceColors';
 import { Check, ChevronDown, ChevronUp, History, ListChecks, RefreshCw, TriangleAlert } from '../ui/icons';
 import { Button } from '../ui/primitives';
 import { Touchable } from '../ui/Touchable';
+import { hitSlopFor } from '../ui/touchTarget';
 import type { MoveCtx } from './migrateFrame';
 import { MoveChip } from './migrateParts';
 
@@ -442,6 +443,7 @@ export function Pill({
       onPress={onPress}
       feedback="wash"
       ringRadius={18}
+      hitSlop={hitSlopFor(36)}
       testID={testID}
       style={{
         minHeight: 36,
