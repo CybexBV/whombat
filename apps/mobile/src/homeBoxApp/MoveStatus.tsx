@@ -15,6 +15,7 @@ import {
   homeMoveGuessedHead,
   homeMoveGuessView,
   homeMoveStartOverView,
+  homeMoveStillRows,
   homeMoveStillView,
   homeMoveSuggestion,
   type Proposal,
@@ -61,8 +62,6 @@ import { useMoveStatusShowing } from './moveAiDone';
 import { MoveFrame } from './moveFrame';
 import { MoveCard, MoveChip, type MoveCtx, MoveHead, MoveLink, MoveNote } from './moveParts';
 
-/** How many of what Home Assistant still runs show before Show more. */
-const FIRST_ROWS = 7;
 /** How often the page reads Home's AI again while it looks. */
 const AI_POLL_MS = 5_000;
 
@@ -108,7 +107,8 @@ export function StatusScreen({ ctx }: { ctx: MoveCtx }) {
   const [startOver, setStartOver] = useState(false);
   const [discover, setDiscover] = useState(false);
   const canDiscover = here.powers.setUp && here.state.phase === 'open' && homeDiscoverySpoken(here.state.api);
-  const rows = all ? view.ha.rows : view.ha.rows.slice(0, FIRST_ROWS);
+  // A row with a suggestion is never folded away: Accept all takes only what the page shows.
+  const rows = homeMoveStillRows(view.ha.rows, all);
   const more = view.ha.rows.length - rows.length;
 
   return (

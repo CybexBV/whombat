@@ -48,6 +48,7 @@ import {
   homeMoveRunsView,
   homeMoveShowsRuns,
   homeMoveStillLine,
+  homeMoveStillRows,
   homeMoveStillView,
   homeMoveSuggestion,
   homeMoveTakeButton,
@@ -677,6 +678,22 @@ describe('Home’s AI on What still needs Home Assistant', () => {
       acceptAll: 'Accept all safe ones (3)',
       safe: [rule.id, 'hm_aaaaaaaaaaaaaaaaaaaaaaaa2', PROPOSALS.answer.id],
     });
+  });
+
+  it('folds what Home Assistant still runs after the first rows, unless a row past them has a suggestion', () => {
+    const rows = Array.from({ length: 9 }, (_, i) => ({ key: `r${i}`, suggestions: [] as string[] }));
+    expect(homeMoveStillRows(rows, false).map((r) => r.key)).toEqual([
+      'r0',
+      'r1',
+      'r2',
+      'r3',
+      'r4',
+      'r5',
+      'r6',
+    ]);
+    expect(homeMoveStillRows(rows, true)).toHaveLength(9);
+    const late = rows.map((r, i) => (i === 8 ? { ...r, suggestions: ['hm_1'] } : r));
+    expect(homeMoveStillRows(late, false)).toHaveLength(9);
   });
 
   it('says the AI had nothing to suggest only once its suggestions are read, and none but notes', () => {

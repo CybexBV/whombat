@@ -621,6 +621,21 @@ export interface HomeMoveReach {
   connector: boolean;
 }
 
+/** How many of what Home Assistant still runs show before Show more. */
+export const HOME_MOVE_FIRST_ROWS = 7;
+
+/**
+ * The rows of what Home Assistant still runs that show: the first ones until Show more, or every one once a row past
+ * them has a suggestion of Home's AI, so Accept all never takes one the person can't see.
+ */
+export function homeMoveStillRows<T extends { suggestions: readonly unknown[] }>(
+  rows: readonly T[],
+  all: boolean,
+): readonly T[] {
+  const folded = rows.slice(HOME_MOVE_FIRST_ROWS);
+  return all || folded.some((r) => r.suggestions.length > 0) ? rows : rows.slice(0, HOME_MOVE_FIRST_ROWS);
+}
+
 /** Home's AI's suggestions as the page shows them; nothing else is counted or taken by Accept all. */
 export interface HomeMoveAiShown {
   /** Each rule under the first row of what Home Assistant still runs that it takes over, by that row's entity. */
