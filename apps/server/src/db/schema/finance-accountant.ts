@@ -148,6 +148,8 @@ export const financeAccountantFiles = pgTable(
     /** When the owner asked AI to read it (or Finance queued it for AI), until the read ends. */
     aiRequestedAt: ts('ai_requested_at'),
     aiAttempts: integer('ai_attempts').notNull().default(0),
+    /** When the owner said this version of its filing is the current one (over a newer one). */
+    madeCurrentAt: ts('made_current_at'),
     privateAt: ts('private_at'),
     removedAt: ts('removed_at'),
     version: integer('version').notNull().default(1),

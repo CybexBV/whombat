@@ -59,6 +59,7 @@ CREATE TABLE "finance_accountant_files" (
 	"explanation" text,
 	"ai_requested_at" timestamp with time zone,
 	"ai_attempts" integer DEFAULT 0 NOT NULL,
+	"made_current_at" timestamp with time zone,
 	"private_at" timestamp with time zone,
 	"removed_at" timestamp with time zone,
 	"version" integer DEFAULT 1 NOT NULL,

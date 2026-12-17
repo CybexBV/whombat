@@ -182,7 +182,7 @@ export async function readWaitingDocuments(
                   eq(financeDocumentSources.source, 'mail'),
                   and(
                     eq(financeDocumentSources.source, 'upload'),
-                    sql`coalesce(${financeDocumentSources.sourceRef}->>'purpose', 'dossier') <> 'import'`,
+                    sql`coalesce(${financeDocumentSources.sourceRef}->>'purpose', 'dossier') not in ('import', 'accountant', 'accountant_zip')`,
                     sql`coalesce(${financeDocumentSources.sourceRef}->>${DROPPED_UPLOAD}, 'false') <> 'true'`,
                   ),
                 ),
