@@ -1,6 +1,7 @@
 /**
  * A Home box's own settings on the phone (docs/decisions/home.md): how the phone reaches it now, from Home API 2.13 the
- * person's own privacy and, for whoever Home lets set it up, Set up this home and this phone's widgets, and the owner's
+ * person's own privacy and, for whoever Home lets set it up, Set up this home and this phone's widgets, from 2.27 their
+ * own phone battery sharing (`AppSensorsPart.tsx`), and the owner's
  * Control handover where the app has a rehearsal (`HouseholdSettings.tsx`), for its owner the
  * Control switch that pauses all control at once and the switch for its own Link, its updates (the owner chooses
  * Production or Beta; an admin reads which), for owners and admins the Home Assistant the home moves from and where
@@ -37,6 +38,7 @@ import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
 import { Users } from '../ui/icons';
 import { Touchable } from '../ui/Touchable';
+import { HomeAppSensorsPart, homeAppSensorsPartShown } from './AppSensorsPart';
 import { BackupsPart } from './BackupsPart';
 import { HomeConnectionLine } from './ConnectionLine';
 import { useHomeDevice } from './device';
@@ -75,6 +77,8 @@ export function HomeBoxSettingsPage({ back }: { back?: string }) {
         }
         onHandover={() => navigation.navigate('HomeBoxHandover', { box: here.box, back: w.title })}
       />
+      {/* From 2.27 the person's own phone battery sharing: theirs to start on this phone and stop anywhere. */}
+      {homeAppSensorsPartShown(here) ? <HomeAppSensorsPart key={here.box} here={here} /> : null}
       {here.powers.decide && here.state.phase === 'open' ? (
         <Card>
           <ControlPart

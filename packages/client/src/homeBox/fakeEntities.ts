@@ -308,7 +308,7 @@ export function createDemoEntities(now: () => number, imported: boolean) {
     const time = now();
     // The sample has a single fresh local reading at startup. No device refreshes it in a demo.
     if (readingExpires && time >= readingExpires) {
-      const reading = items.find((i) => i.row.stage === 'independent');
+      const reading = items.find((i) => i.row.values.includes('hall-climate.temperature'));
       if (reading) {
         const { row } = reading;
         row.stage = 'bound';
@@ -441,12 +441,12 @@ export function createDemoEntities(now: () => number, imported: boolean) {
         } = pending.preview;
         earlier = keeps && previous(keeps, checked);
         for (const { row } of items) {
-          if (
-            !changed(row) ||
-            (accept.kind === 'changes' && !accept.entries.some((e) => e.entry === row.entry))
-          )
-            continue;
-          row.baseline = row.version;
+          // An observation proves only the version of the list it was made against.
+          const accepted =
+            changed(row) && (accept.kind === 'freeze' || accept.entries.some((e) => e.entry === row.entry));
+          if (accepted) row.baseline = row.version;
+          if (row.stage === 'independent' || row.stage === 'verified') row.stage = 'locally_ready';
+          else if (!accepted) continue;
           row.blockers = ['no_evidence'];
           row.gap = 'awaiting_independent_evidence';
           row.proof = { at: null, fresh: false };

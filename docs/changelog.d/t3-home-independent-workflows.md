@@ -3,3 +3,7 @@
 - Home owners can review which device controls each output, see which routines need approval, and set up
   MQTT and ESPHome devices from the web or phone.
 - On the Automations tab, owners can make groups, review membership changes and see which automations need approval.
+- When moving from Home Assistant, you can see how many of its entities already work on Home alone, what's left
+  first, and what Home can't support yet.
+- Your phone can share its battery level with your home, for as long as you choose. Nothing is shared until you
+  start it, and you can stop it at any time.

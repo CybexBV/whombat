@@ -70,6 +70,7 @@ export {
 } from '@whombat/home-api/v2';
 export type { HomeBoxEntry, OwnHomeBox } from '../homeBox/v2/boxes';
 export * from './api';
+export * from './appSensors';
 export * from './assistance';
 export * from './assistanceJourney';
 export { HOME_KIT_MAX_BYTES } from './backupKit';
@@ -84,6 +85,7 @@ export * from './deviceChannels';
 export * from './deviceSetup';
 export * from './discovery';
 export * from './energy';
+export * from './entityCoverage';
 export * from './everydayAccess';
 export * from './everydayMatter';
 export * from './everydayNow';

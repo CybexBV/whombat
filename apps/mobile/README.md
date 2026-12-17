@@ -38,6 +38,8 @@ modules/whombat-system-bars/ Android only: the area under the tab bar drawn for 
 modules/whombat-diagnostics/ how the app ended, for its error notes: iOS's crash and hang reports and exit counts
                          (MetricKit); Android 11+'s exit reasons (crash, native crash, ANR, memory while on screen)
 modules/whombat-transfer/ big files to and from the phone: Android's “Save as”, and the screen kept on while one moves
+modules/whombat-battery/  the battery's level and whether it charges, read once when asked, for a person who shares it
+                         with their Home box (Android's battery broadcast, iOS's battery monitoring)
 src/
   App.tsx                safe area → theme → fonts → the managed app (or, in a demo build, the demo world)
   managed/               cloud sign-in, the Whombats, claim and pairing, a Whombat over its end-to-end session

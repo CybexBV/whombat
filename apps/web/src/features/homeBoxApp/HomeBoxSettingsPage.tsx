@@ -59,6 +59,7 @@ import { HouseholdSettings } from '../homeBox/HouseholdSettings';
 import { RemoteHelpPanel } from '../settings/RemoteHelpSection';
 import { type HomeBoxHere, useHomeBoxEntries, useHomeBoxHere, useHomeFrameSwitch } from './context';
 import { openAccountPage, useHomeFrameAccount } from './frameAccount';
+import { HomeAppSensorsCard, homeAppSensorsShown } from './HomeAppSensors';
 import { HomeBackupsRow } from './HomeBackupsRow';
 import { HomeMigrateSettingsRows } from './HomeMigrateParts';
 import { HomeNotifySection } from './HomeNotifyParts';
@@ -107,6 +108,8 @@ function Settings({ here }: { here: HomeBoxHere }) {
           <h1 className={s.title}>{w.title}</h1>
         </header>
         {household ? <HouseholdSettings here={here} /> : null}
+        {/* A person's own phone battery sharing, from 2.27: started on the phone, shown and stopped here too. */}
+        {household && homeAppSensorsShown(here) ? <HomeAppSensorsCard here={here} /> : null}
         <section className={hb.card} aria-labelledby={titleId} data-home-box-about="">
           <div className={hb.head}>
             <span className={hb.tile} aria-hidden="true">

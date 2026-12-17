@@ -28,6 +28,7 @@ import { useI18n } from '../i18n';
 import { HomeWidgetBridge } from '../live/HomeWidgetBridge';
 import { notePhoneLastBox } from '../managed/lastBox';
 import { useAppNavigation } from '../navigation/hooks';
+import { HomeAppSensorsHere } from './appSensorsHere';
 import type { HomeDevice } from './device';
 import { useHomeDevice } from './device';
 import { type HomeBoxes, useHomeBoxes } from './entries';
@@ -225,6 +226,8 @@ function Here({
       <QueryClientProvider client={held.queryClient}>
         {children}
         <HomeMoveAiDoneHere here={value} />
+        {/* This phone's battery reports, only while its own sharing holds and the app is in front. */}
+        {device.demo ? null : <HomeAppSensorsHere here={value} />}
       </QueryClientProvider>
     </HomeBoxHereContext.Provider>
   );

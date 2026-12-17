@@ -77,8 +77,8 @@ describe('the shared Home box fixture on Home API 2.27', () => {
       status: 'saved',
       again: false,
       summary: {
-        score: { baseline: { version: 3 }, independent: 1 },
-        earlier: { baseline: { version: 2 } },
+        score: { baseline: { version: 3 }, independent: 0 },
+        earlier: { baseline: { version: 2 }, independent: 1 },
         current: { changed: 0 },
       },
     });

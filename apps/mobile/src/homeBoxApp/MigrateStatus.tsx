@@ -9,6 +9,7 @@
 import {
   type HomeMoveInAction,
   type HomeMoveInRowView,
+  homeEntitiesWords,
   homeLedgerWords,
   homeMigrateProblemText,
   homeMoveInCompatibilityView,
@@ -38,6 +39,7 @@ import {
 } from '../ui/icons';
 import { Button } from '../ui/primitives';
 import { Touchable } from '../ui/Touchable';
+import { EntitiesBody, entitiesOffered } from './MigrateEntities';
 import { LedgerBody, ledgerOffered } from './MigrateLedger';
 import { MoveAsk } from './MoveQuestion';
 import { Kicker, type MoveCtx, MoveFrame, MoveTitle } from './migrateFrame';
@@ -80,6 +82,8 @@ export function StartCompatibility({ ctx }: { ctx: MoveCtx }) {
   );
 }
 
+type ShownView = 'things' | 'automations' | 'entries';
+
 export function StatusScreen({
   ctx,
   backLabel,
@@ -87,6 +91,7 @@ export function StatusScreen({
   onAction,
   onSort,
   ledger = false,
+  entities = false,
 }: {
   ctx: MoveCtx;
   backLabel: string;
@@ -97,14 +102,30 @@ export function StatusScreen({
   onSort?: () => void;
   /** From 2.24, owners and admins: open on Home Assistant's automations one by one. */
   ledger?: boolean;
+  /** From 2.27, owners and admins: open on Home Assistant's entries by what each needs. */
+  entities?: boolean;
 }) {
   const { here, o, w } = ctx;
   const theme = useTheme();
   const { t } = useMobileT();
   const mw = homeMoveInWords(o.locale);
   const lw = homeLedgerWords(o.locale);
-  const offered = ledgerOffered(ctx);
-  const [automations, setAutomations] = useState(ledger);
+  const ew = homeEntitiesWords(o.locale);
+  const ledgerOn = ledgerOffered(ctx);
+  const entitiesOn = entitiesOffered(ctx);
+  const views: ShownView[] = [
+    'things',
+    ...(ledgerOn ? (['automations'] as const) : []),
+    ...(entitiesOn ? (['entries'] as const) : []),
+  ];
+  const [chosenView, setView] = useState<ShownView>(entities ? 'entries' : ledger ? 'automations' : 'things');
+  // A view the Home box doesn't offer (an older one, or a member) falls back to the things of the house.
+  const shownView: ShownView = views.includes(chosenView) ? chosenView : 'things';
+  const labels: Record<ShownView, string> = {
+    things: lw.views.things,
+    automations: lw.views.automations,
+    entries: ew.view,
+  };
   const [filter, setFilter] = useState<MoveInState | null>(null);
   const [stopsOnly, setStopsOnly] = useState(false);
   const [discover, setDiscover] = useState(false);
@@ -146,31 +167,28 @@ export function StatusScreen({
         <Kicker w={w} />
         <MoveTitle title={mw.status.title} lead={mw.status.lead} />
       </View>
-      {offered ? (
+      {views.length > 1 ? (
         <View
           accessibilityRole="radiogroup"
           accessibilityLabel={lw.views.label}
-          style={{ flexDirection: 'row', gap: 8 }}
+          style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: 8 }}
           testID="home-move-in-view"
         >
-          {(
-            [
-              [false, lw.views.things],
-              [true, lw.views.automations],
-            ] as const
-          ).map(([on, label]) => (
+          {views.map((v) => (
             <Pill
-              key={label}
-              label={label}
+              key={v}
+              label={labels[v]}
               role="radio"
-              chosen={(offered && automations) === on}
-              onPress={() => setAutomations(on)}
-              testID={`home-move-in-view-${on ? 'automations' : 'things'}`}
+              chosen={shownView === v}
+              onPress={() => setView(v)}
+              testID={`home-move-in-view-${v}`}
             />
           ))}
         </View>
       ) : null}
-      {offered && automations ? (
+      {shownView === 'entries' ? (
+        <EntitiesBody ctx={ctx} />
+      ) : shownView === 'automations' ? (
         <LedgerBody ctx={ctx} acts={{ onAction: act, ...(onSort && ctx.sort ? { onSort } : {}) }} />
       ) : !view ? (
         <HomeCard>

@@ -15,12 +15,15 @@ import { patchDashboardReadings } from './dashboardsCache';
 import { patchFavouriteReadings } from './quickAccessCache';
 import { patchHomeRuleRun } from './rulesCache';
 
-/** People's reads, each read again when the Home box says its part changed. */
+/**
+ * People's reads, each read again when the Home box says its part changed; from 2.27 a phone's sharing made, replaced,
+ * revoked or ended comes as `you` to its person and as `people` to everyone when it was shared with the household.
+ */
 const PEOPLE_CALLS = {
-  people: ['people'],
+  people: ['people', 'app.sensors'],
   invites: ['invites'],
   joins: ['joins'],
-  you: ['me', 'people'],
+  you: ['me', 'people', 'app.sensors'],
 } as const;
 
 /** What a Home box's automations and scenes change, from Home API 2.1: their own reads, and the rooms' scene buttons. */
@@ -35,7 +38,7 @@ const HEALTH_CALLS = ['health', 'overview', 'devices', 'device', 'room'] as cons
 /**
  * What the move from Home Assistant changes, from Home API 2.4: the move itself, its guesses and the card on Home; from
  * 2.22 also where each thing stands (and so the routes of the owner's dashboard taps), from 2.24 the ledger of Home
- * Assistant's automations. Not Home Assistant's dashboards:
+ * Assistant's automations, from 2.27 the coverage of its entries. Not Home Assistant's dashboards:
  * reading those makes the Home box read Home Assistant, which it does only when someone asks.
  */
 const MIGRATION_CALLS = [
@@ -45,6 +48,7 @@ const MIGRATION_CALLS = [
   'homeAssistant',
   'migration.status',
   'migration.ledger',
+  'migration.entities',
 ] as const;
 
 /** The AI move from Home Assistant, from Home API 2.14: where it stands and its suggestions. */

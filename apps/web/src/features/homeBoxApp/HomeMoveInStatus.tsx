@@ -12,6 +12,9 @@ import {
   type HomeMoveInRowView,
   type HomeMoveInStatusView,
   homeAppErrorText,
+  homeEntitiesEntryLine,
+  homeEntitiesOffered,
+  homeEntitiesWords,
   homeLedgerEntryLine,
   homeLedgerMayRead,
   homeLedgerSpoken,
@@ -21,6 +24,7 @@ import {
   homeMoveInWords,
 } from '@whombat/client/home-box-app';
 import {
+  useHomeEntities,
   useHomeLedger,
   useHomeMoveInCompatibility,
   useHomeMoveInStatus,
@@ -42,6 +46,7 @@ import { Modal, ModalTitle } from '../../components/Modal';
 import { SegmentedControl } from '../../components/SegmentedControl';
 import { useToast } from '../../components/Toast';
 import { useWebI18n } from '../../i18n/provider';
+import { EntityCoverage } from './HomeEntityCoverage';
 import m from './HomeMigrate.module.css';
 import { Chip, type Ctx, HaMark } from './HomeMigrateBits';
 import { MigrationLedger } from './HomeMigrationLedger';
@@ -89,31 +94,60 @@ function ledgerShown(ctx: Ctx): boolean {
   return homeLedgerSpoken(ctx.here.version) && homeLedgerMayRead(ctx.here.role);
 }
 
+/** Whether the page offers Home Assistant's entries by what each needs: from 2.27, to owners and admins. */
+function entitiesShown(ctx: Ctx): boolean {
+  return homeEntitiesOffered(ctx.here.version, ctx.here.role);
+}
+
+type View = 'things' | 'automations' | 'entries';
+
 /**
  * The page: `onBack` returns to where the move stands. From Home API 2.24 owners and admins switch between the things
- * of the house and Home Assistant's automations one by one, kept in the address (`ledger`) so Back from a next step
- * returns to them.
+ * of the house and Home Assistant's automations one by one, and from 2.27 its entries by what each needs, kept in the
+ * address (`ledger`, `entities`) so Back from a next step returns to them.
  */
 export function MoveInStatus({ ctx, onBack }: { ctx: Ctx; onBack: () => void }) {
   const { o, w } = ctx;
   const updateSearch = useSearchUpdate();
-  const ledger = (useSearch({ strict: false }) as { ledger?: true }).ledger === true;
+  const search = useSearch({ strict: false }) as { ledger?: true; entities?: true };
   const mw = useMemo(() => homeMoveInWords(o.locale), [o.locale]);
   const lw = useMemo(() => homeLedgerWords(o.locale), [o.locale]);
-  const shown = ledgerShown(ctx);
-  const automations = shown && ledger;
-  const choose = (v: 'things' | 'automations') =>
-    void updateSearch((prev) => ({ ...prev, ledger: v === 'automations' ? true : undefined }), {
-      replace: true,
-    });
-  if (!automations)
+  const ew = useMemo(() => homeEntitiesWords(o.locale), [o.locale]);
+  const ledgerOn = ledgerShown(ctx);
+  const entitiesOn = entitiesShown(ctx);
+  const views: View[] = [
+    'things',
+    ...(ledgerOn ? (['automations'] as const) : []),
+    ...(entitiesOn ? (['entries'] as const) : []),
+  ];
+  const view: View =
+    entitiesOn && search.entities === true
+      ? 'entries'
+      : ledgerOn && search.ledger === true
+        ? 'automations'
+        : 'things';
+  const choose = (v: View) =>
+    void updateSearch(
+      (prev) => ({
+        ...prev,
+        ledger: v === 'automations' ? true : undefined,
+        entities: v === 'entries' ? true : undefined,
+      }),
+      { replace: true },
+    );
+  const labels = { things: lw.views.things, automations: lw.views.automations, entries: ew.view };
+  const switcher = (value: View) =>
+    views.length > 1 ? (
+      <ViewSwitch label={lw.views.label} labels={labels} views={views} value={value} onChange={choose} />
+    ) : null;
+  if (view === 'things')
     return (
       <Things ctx={ctx} onBack={onBack}>
-        {shown ? <ViewSwitch lw={lw} value="things" onChange={choose} /> : null}
+        {switcher('things')}
       </Things>
     );
   return (
-    <div data-home-move-in="ledger">
+    <div data-home-move-in={view === 'entries' ? 'entities' : 'ledger'}>
       <p className={m.kick}>
         <HaMark size={14} />
         {w.kick}
@@ -127,35 +161,40 @@ export function MoveInStatus({ ctx, onBack }: { ctx: Ctx; onBack: () => void }) 
           </button>
         </div>
       </div>
-      <ViewSwitch lw={lw} value="automations" onChange={choose} />
-      <div className={m.body}>
-        <MigrationLedger ctx={ctx} />
-      </div>
+      {switcher(view)}
+      {view === 'entries' ? (
+        <EntityCoverage ctx={ctx} />
+      ) : (
+        <div className={m.body}>
+          <MigrationLedger ctx={ctx} />
+        </div>
+      )}
     </div>
   );
 }
 
-/** Things of the house, or Home Assistant's automations one by one. */
+/** Things of the house, Home Assistant's automations one by one, or its entries by what each needs. */
 function ViewSwitch({
-  lw,
+  label,
+  labels,
+  views,
   value,
   onChange,
 }: {
-  lw: ReturnType<typeof homeLedgerWords>;
-  value: 'things' | 'automations';
-  onChange: (v: 'things' | 'automations') => void;
+  label: string;
+  labels: Record<View, string>;
+  views: readonly View[];
+  value: View;
+  onChange: (v: View) => void;
 }) {
   return (
     <div className={x.viewSwitch} data-home-move-in-view={value}>
       <SegmentedControl
-        label={lw.views.label}
+        label={label}
         role="radiogroup"
         value={value}
         onChange={onChange}
-        options={[
-          { value: 'things', label: lw.views.things },
-          { value: 'automations', label: lw.views.automations },
-        ]}
+        options={views.map((v) => ({ value: v, label: labels[v] }))}
       />
     </div>
   );
@@ -593,12 +632,15 @@ export function MoveInEntry({
   onStatus,
   onStarts,
   onLedger,
+  onEntities,
 }: {
   ctx: Ctx;
   onStatus: () => void;
   onStarts: () => void;
   /** From 2.24, owners and admins: Home Assistant's automations one by one. */
   onLedger?: () => void;
+  /** From 2.27, owners and admins: Home Assistant's entries by what each needs. */
+  onEntities?: () => void;
 }) {
   const { here, o } = ctx;
   const { t } = useWebI18n();
@@ -615,6 +657,19 @@ export function MoveInEntry({
   });
   const ledgerLine =
     shown && ledger.access.view === 'ledger' ? homeLedgerEntryLine(ledger.access.summary, o) : null;
+  const ew = useMemo(() => homeEntitiesWords(o.locale), [o.locale]);
+  const entitiesOn = entitiesShown(ctx) && !!onEntities;
+  const entities = useHomeEntities(here.app, {
+    version: here.version,
+    role: here.role,
+    route: here.state.phase === 'open' ? here.state.route : null,
+    connected: here.state.phase === 'open',
+    enabled: entitiesOn,
+  });
+  const entitiesLine =
+    entitiesOn && entities.access.view === 'coverage'
+      ? homeEntitiesEntryLine(entities.access.summary, o)
+      : null;
   const first = status.data?.pages[0];
   const view = useMemo(
     () => (first ? homeMoveInStatusView([first], here.role, o) : null),
@@ -633,6 +688,7 @@ export function MoveInEntry({
         </p>
         <p>{view.readiness}</p>
         {ledgerLine ? <p data-home-move-in-entry-ledger-line="">{ledgerLine}</p> : null}
+        {entitiesLine ? <p data-home-move-in-entry-entities-line="">{entitiesLine}</p> : null}
       </div>
       <div className={x.acts}>
         <button
@@ -651,6 +707,16 @@ export function MoveInEntry({
             data-home-move-in-entry-ledger=""
           >
             {lw.entry.open}
+          </button>
+        ) : null}
+        {entitiesOn && onEntities ? (
+          <button
+            type="button"
+            className={cx(m.btn, m.sm)}
+            onClick={onEntities}
+            data-home-move-in-entry-entities=""
+          >
+            {ew.entry.open}
           </button>
         ) : null}
         <button

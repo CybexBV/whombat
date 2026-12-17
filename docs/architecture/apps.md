@@ -594,6 +594,34 @@ the box answers `again`; a token that ran out reads the summary again and says t
 when it expires or the revision moves, and switching box drops it. Live `changed` with `devices` or `rules` reads
 channel review again, and with `devices`, `discovery` or `connectors` reads push setup again (`homeBoxApp/live.ts`).
 
+From [Home API 2.27](../contracts/home-move-in.md#entity-coverage-and-app-sensors-on-home-api-227) the move's page has a
+third view beside the things and the automations: Home Assistant's entries by what each needs (`migration.entities`;
+web `HomeEntityCoverage.tsx` on `?status&entities`, phone `MigrateEntities.tsx` inside the status screen), for owners
+and admins; on the web the move's first page links to it with one line. Its words and views are `@whombat/client`
+`homeBoxApp/entityCoverage.ts` (words in `i18n/messages/homeEntities.ts`), its reads and the owner's choice
+`homeBoxApp/entityCoverageReact.ts`. The app works the score out again from the fixed list's counts and never takes
+one on trust: needed is 95 % rounded up, the percentage two decimals rounded down in the page's language, and a list not
+read whole shows the counts with no percentage and is never met. The list before stays beside it. The tracks show only
+those with entries, and what Home can't support stays apart by kind (hardware, accounts, kinds of value, Home Assistant
+alone). Everyone who may read sees the summary and the work left, a page at a time; only the owner on the home network
+or the box's own Link opens every entry, its checks read when a row is opened, and moves the fixed list. A row shows
+only the stage it proves (`homeEntityStage`), so one Home Assistant still switches never counts. Moving the list is a
+preview, then Confirm with its single-use token, held in memory only while it lasts and the revision stands; a lost
+answer keeps the confirmation in the box's query cache for Try again with the same request, and a token that ran out
+reads the summary again and says the outcome is unknown. A summary older than two minutes stops offering the choice on
+time; nothing reads again by itself except live `changed` with `migration`.
+
+From 2.27 Settings also has **Phone battery** (`app.sensors`; web `HomeAppSensors.tsx`, phone `AppSensorsPart.tsx`, words
+in `i18n/messages/homeAppSensors.ts`, views `homeBoxApp/appSensors.ts`, reads and changes `appSensorsReact.ts`). Only
+the phone app, on a session whose own way in is a phone, offers to start: nothing is picked, and Start names what is
+still missing (what to share, who sees it, for how long). The web never starts one, and a shared wall screen never
+shows it; the web shows the person's sharings with Stop and what people share with everyone. A start or stop is one request, kept for Try again
+when the answer is lost. The phone measures its battery through `modules/whombat-battery` (Android's last battery
+broadcast, iOS's battery monitoring on for the read only) and only in `appSensorsHere.ts`, which the Home box's pages
+keep: while this phone's own sharing holds, the app is in front and the session is open, once and then every quarter
+hour, sending only what the sharing grants. In the background, offline or without a sharing nothing is measured. Live
+`changed` with `you` or `people` reads the sharings again.
+
 Once the move starts, Settings offers **Restart onboarding from scratch**. The shared `useHomeMoveRestart`
 hook resets the saved step during setup. In Shadow, during takeover or after completion it replays the
 wizard locally and returns to the current control state. When Home controls part of the home, Bring in

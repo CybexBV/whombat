@@ -303,6 +303,15 @@ the combined installer with `--keep-guests`.
   it. Only the owner can see or change groups, on the home network or the Home box's own Link, with a list read in
   the last two minutes. An admin, a member, a shared screen and the assistant can't see or change them, so send the
   person to Groups instead of answering about them. If Home didn't answer, Try again won't save it twice.
+- From Home 2.27 owners and admins can switch **What still needs Home Assistant** to **Entries**: Home Assistant's
+  entries by what each needs (readings, events, writes, freshness). The score counts an entry only once everything it
+  needs is proven on Home alone, and needs 95 % rounded up. A list that wasn't read whole has no percentage. What Home
+  can't support is kept apart: hardware, accounts, kinds of value, Home Assistant alone. Only the owner, on the home
+  network or the Home box's own Link, opens each entry and takes changed entries into the fixed list, after a preview.
+- From Home 2.27 a person can let their phone share its battery level and whether it's charging, in Settings under
+  **Phone battery**, only from the Home app on that phone. They choose what, who sees it (only them or everyone in the
+  home) and for 1, 7, 30 or 90 days; nothing is picked for them, and Stop ends it at once. The phone measures only while
+  the app is open, never in the background, and never shares where it is or its network.
 
 ## Asking a Whombat about Home
 

@@ -20,6 +20,7 @@ import { DESK_SCREENS_WORDS } from './deskScreens';
 import { EXPOSURE_PAGE_WORDS } from './exposure';
 import { FINANCE_STANDING_WORDS } from './financeStanding';
 import { GITHUB_SIGNIN_WORDS } from './github';
+import { HOME_APP_SENSORS_WORDS } from './homeAppSensors';
 import { HOME_ASSISTANCE_WORDS } from './homeAssistance';
 import { HOME_BOX_WORDS } from './homeBox';
 import { HOME_BOX_APP_WORDS } from './homeBoxApp';
@@ -29,6 +30,7 @@ import { HOME_DASHBOARDS_WORDS } from './homeDashboards';
 import { HOME_DEVICE_SETUP_WORDS } from './homeDeviceSetup';
 import { HOME_DISCOVERY_WORDS } from './homeDiscovery';
 import { HOME_ENERGY_WORDS } from './homeEnergy';
+import { HOME_ENTITIES_WORDS } from './homeEntities';
 import { HOME_EVERYDAY_WORDS } from './homeEveryday';
 import { HOME_GROUPS_WORDS } from './homeGroups';
 import { HOME_HANDOVER_WORDS } from './homeHandover';
@@ -116,6 +118,8 @@ const AREAS = [
   HOME_GROUPS_WORDS,
   HOME_CHANNELS_WORDS,
   HOME_PUSH_WORDS,
+  HOME_ENTITIES_WORDS,
+  HOME_APP_SENSORS_WORDS,
   HOME_QUESTION_WORDS,
   HOME_RECOVERY_WORDS,
   HOME_DEVICE_SETUP_WORDS,
