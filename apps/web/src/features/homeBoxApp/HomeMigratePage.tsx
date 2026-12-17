@@ -23,6 +23,8 @@ import {
   type HomeMigrateSplit,
   type HomeMigrateWords,
   homeBoxName,
+  homeClearImportMayRun,
+  homeClearImportSpoken,
   homeDiscoverySpoken,
   homeMigrateBringInView,
   homeMigrateCanPreviewTakeOver,
@@ -97,6 +99,7 @@ import { useWebI18n } from '../../i18n/provider';
 import hb from '../homeBox/HomeBox.module.css';
 import { WhombatMark } from '../unified/WhombatMark';
 import { type HomeBoxHere, useHomeBoxHere } from './context';
+import { ClearImport } from './HomeClearImport';
 import m from './HomeMigrate.module.css';
 import { Chip, type Ctx, Frame, HaMark, RestartConfirm, StepsHead, WizFoot } from './HomeMigrateBits';
 import { MoveInShadowScreen, ShadowScreen, TakeOverScreen } from './HomeMigrateRun';
@@ -193,6 +196,8 @@ function Migrate({ here }: { here: HomeBoxHere }) {
         </section>
       </Frame>
     );
+  if (search.clear && homeClearImportSpoken(here.version) && homeClearImportMayRun(here.role))
+    return <ClearImport key={here.box} ctx={ctx} done={picked} />;
   const data = migration.data;
   if (!data) return <Frame>{null}</Frame>;
   const screen = homeMigrateScreen(data);
@@ -300,6 +305,7 @@ function Migrate({ here }: { here: HomeBoxHere }) {
 /** The move page's search: where in the move to open (`routes.tsx` keeps only these). */
 interface MigrateSearch {
   restart?: true;
+  clear?: true;
   take?: true;
   pick?: true;
   sort?: true;

@@ -5,6 +5,8 @@
  */
 import { homeSetupWords } from '@whombat/client/home-box';
 import {
+  homeClearImportMayRun,
+  homeClearImportSpoken,
   homeMigrateHaRow,
   homeMigrateSettingsRow,
   homeMigrateWords,
@@ -99,7 +101,10 @@ export function HomeMigrateSettingsRows({
     scoreless,
   });
   const started = migration.data.state !== 'not_started';
-  const open = (extra: { take?: true; pick?: true; show?: 'restart' }) =>
+  // The owner's alone, even before the move starts again: an import may outlive the move's progress.
+  const clearable =
+    here.state.phase === 'open' && homeClearImportSpoken(here.state.api) && homeClearImportMayRun(here.role);
+  const open = (extra: { take?: true; pick?: true; show?: 'restart' | 'clear' }) =>
     navigation.navigate('HomeBoxMigrate', { box: here.box, back, ...extra });
   const rows = (
     <>
@@ -162,6 +167,12 @@ export function HomeMigrateSettingsRows({
           <HomeSmallButton
             label={homeMoveInWords(rawLocale).restart.label}
             onPress={() => open({ show: 'restart' })}
+          />
+        ) : null}
+        {clearable ? (
+          <HomeSmallButton
+            label={homeMoveInWords(rawLocale).clear.label}
+            onPress={() => open({ show: 'clear' })}
           />
         ) : null}
       </SettingsRow>

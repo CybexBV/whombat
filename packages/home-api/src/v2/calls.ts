@@ -83,6 +83,7 @@ import {
   BuilderSigninSubmitInput,
   BuilderStatus,
 } from './builder.js';
+import { ClearImportInput, ClearImportResult, HOME_CLEAR_IMPORT_MINOR } from './clear-import.js';
 import {
   ConnectorsRepairInput,
   ConnectorsRepairOutput,
@@ -901,6 +902,12 @@ export const HOME_CALLS = {
     ...admin,
     needFor: migrationStatusNeed,
     since: HOME_MOVE_IN_MINOR,
+  },
+  'migration.clearImport': {
+    ...read(ClearImportInput, ClearImportResult),
+    ...owner,
+    changes: 'home_records',
+    since: HOME_CLEAR_IMPORT_MINOR,
   },
   'migration.compatibility': {
     ...read(MigrationCompatibilitySetInput, MoveInCompatibility),

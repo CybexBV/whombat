@@ -74,6 +74,7 @@ export * from './assistance';
 export * from './assistanceJourney';
 export { HOME_KIT_MAX_BYTES } from './backupKit';
 export * from './bringInFolder';
+export * from './clearImport';
 export * from './connection';
 export * from './dashboardEdit';
 export * from './dashboardEnergy';

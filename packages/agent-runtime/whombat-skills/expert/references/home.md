@@ -262,6 +262,11 @@ the combined installer with `--keep-guests`.
   again. This keeps devices, routines, dashboards and control in place. During or after takeover the existing
   connection stays selected. Saving another import turns off temporary light control through Home Assistant.
   Copying a dashboard again creates a separate copy and keeps any chosen start.
+- To remove an import on Home 2.23 or later, the owner can open **Clear Home Assistant import** in the
+  same Settings section. Review the counts first. This permanently removes imported items for everyone,
+  including edits, copied dashboards, imported devices’ readings and move suggestions. Hand back control
+  first if asked. Home keeps separately added items, the connection and any pause. Nothing changes in
+  Home Assistant. Only the owner can confirm in the app. For a walkthrough alone, use Restart instead.
 - From Home 2.22 the person can add the configuration folder over SSH to the live import. This can recover
   settings such as each person's usual start page. If the two sources don't match, check the selected server
   or continue with just the live connection. Never ask anyone to paste a key or token into chat.

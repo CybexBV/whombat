@@ -310,7 +310,8 @@ export type RootStackParamList = DashParams & {
     pick?: boolean;
     sort?: boolean;
     /** Home API 2.22: the start screens or what still needs Home Assistant, over where the move stands. */
-    show?: 'starts' | 'status' | 'restart';
+    /** 2.23, the owner's: `clear` previews clearing the Home Assistant import; only its confirmation clears. */
+    show?: 'starts' | 'status' | 'restart' | 'clear';
   };
   /**
    * Add a Whombat Home: through one of the person's Whombats, by the six letters on its screen or an owner's invite

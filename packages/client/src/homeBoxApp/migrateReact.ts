@@ -15,10 +15,11 @@ import type {
   HomeCallOutput,
   Migration,
 } from '@whombat/home-api/v2';
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { HomeBoxV2Error, type WhombatHomeApi } from '../homeBox/v2/whombat';
 import { QUERY_ROOT } from '../query/keys';
 import type { HomeAppApi } from './api';
+import type { HomeClearImport } from './clearImport';
 import { type HomeMigrateVia, type HomeMigrateWhombatAnswer, homeMigrateMayChangeHa } from './migrate';
 import { homeAppQueryKey } from './react';
 
@@ -312,5 +313,54 @@ export function useHomeMoveRestart(
     improve,
     rooms: () => show('rooms'),
     finish: () => advance('choose', done),
+  };
+}
+
+/**
+ * Clearing the Home Assistant import (Home API 2.23, the owner's): a preview as the page opens (only once someone chose
+ * Clear), then Clear with its confirmation. A preview in answer to Clear means the import changed meanwhile: `stale`,
+ * and the owner confirms the new numbers. Once cleared every Home box read starts over, so the move opens fresh, and
+ * `done` runs.
+ */
+export function useHomeClearImport(api: HomeAppApi | null, done: () => void) {
+  const qc = useQueryClient();
+  const [shown, setShown] = useState<{ result: HomeClearImport; stale: boolean } | null>(null);
+  const look = useMutation<HomeClearImport, unknown, void>({
+    mutationFn: () => {
+      if (!api) throw unreachable();
+      return api.call('migration.clearImport', {});
+    },
+    onSuccess: (result) => setShown({ result, stale: false }),
+  });
+  const clear = useMutation<HomeClearImport, unknown, string>({
+    mutationFn: (confirm) => {
+      if (!api) throw unreachable();
+      return api.call('migration.clearImport', { confirm });
+    },
+    onSuccess: async (result) => {
+      if (result.state !== 'cleared') return setShown({ result, stale: result.state === 'preview' });
+      await qc.resetQueries({ queryKey: [QUERY_ROOT, 'homeBox'] });
+      done();
+    },
+  });
+  const preview = look.mutate;
+  useEffect(() => {
+    if (api) preview();
+  }, [api, preview]);
+  return {
+    result: shown?.result ?? null,
+    stale: shown?.stale ?? false,
+    looking: look.isPending,
+    clearing: clear.isPending,
+    error: clear.error ?? (shown ? null : look.error),
+    /** Previews again, after a failed read. */
+    again: () => {
+      clear.reset();
+      preview();
+    },
+    clear: () => {
+      const confirm = shown?.result.state === 'preview' ? shown.result.confirm : null;
+      if (confirm && !clear.isPending) clear.mutate(confirm);
+    },
   };
 }

@@ -5,6 +5,8 @@ them once they have been tried on Beta.
 
 ## 17 December 2026
 
+- Want to start fresh with Home Assistant? The owner can now review and clear the whole import in the Home
+  box’s Settings. Home keeps what you added separately and leaves Home Assistant untouched.
 - Moving from Home Assistant no longer waits a week: Home is ready to take over as soon as you've brought everything
   in, and says why an automation still waits.
 - If Link Gateway stops on your Pixel, you can check it and open it again from Whombat over USB.

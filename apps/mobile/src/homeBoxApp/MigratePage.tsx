@@ -24,6 +24,8 @@ import {
   type HomeMigratePickView,
   type HomeMigrateWords,
   type HomeMoveInAction,
+  homeClearImportMayRun,
+  homeClearImportSpoken,
   homeMigrateCanPreviewTakeOver,
   homeMigrateGuessesView,
   homeMigrateHaAutomations,
@@ -101,6 +103,7 @@ import { HomeConnectionLine } from './ConnectionLine';
 import type { HomeBoxHere } from './here';
 import { useHomeBoxScope } from './here';
 import { BringInSourcesStep, BringInStep } from './MigrateBringIn';
+import { ClearImport } from './MigrateClear';
 import { MoveInLinks, MoveInShadowScreen, StartsScreen } from './MigrateFamiliar';
 import { ShadowScreen, TakeOverScreen } from './MigrateRun';
 import { SortStep } from './MigrateSort';
@@ -119,7 +122,7 @@ import { MoveChip, SplitText, useMayMigrate, useMigrateWhombats } from './migrat
 import { Choices, Face, SelectField } from './parts';
 
 /** A page of the familiar move-in over where the move stands (Home API 2.22): the start screens, or what still needs Home Assistant. */
-export type MoveInShow = 'starts' | 'status' | 'restart';
+export type MoveInShow = 'starts' | 'status' | 'restart' | 'clear';
 
 export function HomeBoxMigratePage({
   back,
@@ -225,6 +228,22 @@ function Migrate({
       </MoveFrame>
     );
   }
+  if (
+    show === 'clear' &&
+    here.state.phase === 'open' &&
+    homeClearImportSpoken(here.state.api) &&
+    homeClearImportMayRun(here.role)
+  )
+    return (
+      <ClearImport
+        key={here.box}
+        ctx={ctx}
+        done={() => {
+          toasts.show(homeMoveInWords(rawLocale).clear.done);
+          onShow(null);
+        }}
+      />
+    );
   const data = migration.data;
   if (!data)
     return (

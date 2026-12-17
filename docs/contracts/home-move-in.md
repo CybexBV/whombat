@@ -118,3 +118,19 @@ route's row key or native value. Never send a dashboard reference to `control` o
   before.
 - `answerForMinor` leaves out `recommended`, the preview's `sources` and Bring in's `start` below 2.22. The new calls
   are `unknown_call` below 2.22.
+
+## Clearing an import on Home API 2.23
+
+Only the owner in a person session may call `migration.clearImport`. An empty input asks for counts of
+devices, rooms, floors, dashboards, rules and scenes across the home. No names or private dashboard contents
+are returned. Only `preview` carries a confirmation token. The apps show the consequences and require the
+owner to acknowledge them before submitting `{ confirm }`. A token is single-use, valid for five minutes
+on the same box for the same owner. Another preview replaces it. Expiry or a changed inventory requires
+checking the counts again. Clients never confirm a new preview automatically.
+
+The box returns `hand_back` while it holds control, `busy` during conflicting work, `in_use` for dependencies
+in retained Home items, or `empty` when nothing was imported. None of these clears anything. On `cleared`
+the import and move progress are gone, including edits to imported items, imported device history,
+dashboard copies and their starts, reviews, AI move suggestions and temporary light permission. The box
+keeps separate Home items, its Home Assistant connection, audit records and any pause. It sends nothing
+to Home Assistant. The apps refresh Home data and return to setup. Older boxes keep the existing flow.

@@ -208,3 +208,7 @@
     min-height: 44px;
   }
 }
+
+.btn.danger {
+  color: var(--bad);
+}

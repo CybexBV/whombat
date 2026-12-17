@@ -93,5 +93,6 @@ export {
  * see where each thing of the house stands, what keeps working without Home Assistant and what still blocks switching
  * it off (`migration.status`); and the owner may switch lights Home can't reach itself through Home Assistant while the
  * home moves (`migration.compatibility`, `migration.control`).
+ * 2.23 lets the owner preview and clear imported Home Assistant records (`migration.clearImport`).
  */
-export const HOME_API: HomeApiVersion = { major: 2, minor: 22 };
+export const HOME_API: HomeApiVersion = { major: 2, minor: 23 };

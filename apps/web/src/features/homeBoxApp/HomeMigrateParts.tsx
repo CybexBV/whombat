@@ -10,6 +10,8 @@ import {
   type HomeMigrateSplit,
   type HomeOverview,
   homeBoxName,
+  homeClearImportMayRun,
+  homeClearImportSpoken,
   homeMigrateCardView,
   homeMigrateHaRow,
   homeMigrateMayRun,
@@ -140,6 +142,8 @@ export function HomeMigrateSettingsRows({ here }: { here: HomeBoxHere }) {
   });
   const to = `${here.base}/migrate`;
   const started = migration.data.state !== 'not_started';
+  // The owner's alone, even before the move starts again: an import may outlive the move's progress.
+  const clearable = homeClearImportSpoken(here.version) && homeClearImportMayRun(here.role);
   return (
     <>
       <div className={cx(hb.row, hb.rowWithAction)} data-home-box-row="home-assistant">
@@ -198,6 +202,16 @@ export function HomeMigrateSettingsRows({ here }: { here: HomeBoxHere }) {
               data-home-migrate-restart=""
             >
               {homeMoveInWords(tag).restart.label}
+            </Link>
+          ) : null}
+          {clearable ? (
+            <Link
+              to={to as never}
+              search={{ clear: true } as never}
+              className={cx(p.btn, p.sm, p.restart, p.danger)}
+              data-home-migrate-clear=""
+            >
+              {homeMoveInWords(tag).clear.label}
             </Link>
           ) : null}
         </dd>

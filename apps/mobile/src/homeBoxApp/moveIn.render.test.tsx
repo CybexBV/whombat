@@ -232,6 +232,107 @@ async function draw(theme: Theme, here: HomeBoxHere, device: HomeDevice, page: R
   return screen;
 }
 
+describe('Clear Home Assistant import', () => {
+  const tick = async (screen: Drawn) => {
+    const box = screen.all('Pressable').find((n) => n.props.testID === 'home-clear-import-sure');
+    if (!box) throw new Error('no tick box');
+    await act(async () => {
+      box.props.onPress?.({});
+    });
+    await screen.settle();
+  };
+  const submit = (screen: Drawn) => screen.buttons().find((b) => b.label === MW.clear.submit);
+
+  it('is the owner’s in Settings, even before the move starts', async () => {
+    const owner = hereFor('owner', 'not_started');
+    const settings = await draw(
+      'light',
+      owner.here,
+      owner.device,
+      <HomeMigrateSettingsRows here={owner.here} back="Settings" />,
+    );
+    try {
+      await until(settings, () => settings.buttons().some((b) => b.label === MW.clear.label));
+      await press(settings, MW.clear.label);
+      expect(nav.navigate).toHaveBeenCalledWith('HomeBoxMigrate', {
+        box: owner.here.box,
+        back: 'Settings',
+        show: 'clear',
+      });
+    } finally {
+      await settings.unmount();
+    }
+    const admin = hereFor('admin', 'shadow');
+    const theirs = await draw(
+      'light',
+      admin.here,
+      admin.device,
+      <>
+        <HomeMigrateSettingsRows here={admin.here} back="Settings" />
+        <Moving first="clear" />
+      </>,
+    );
+    try {
+      await until(theirs, () => theirs.buttons().some((b) => b.label === MW.restart.label));
+      expect(theirs.buttons().some((b) => b.label === MW.clear.label)).toBe(false);
+      expect(ids(theirs).some((id) => id.startsWith('home-clear-import'))).toBe(false);
+    } finally {
+      await theirs.unmount();
+    }
+  });
+  it('previews only once opened, needs a tick and opens the move fresh', async () => {
+    const { here, device } = hereFor('owner', 'shadow');
+    const call = vi.spyOn(here.app, 'call');
+    const screen = await draw('dark', here, device, <Moving first="clear" />);
+    try {
+      await until(screen, () => hasId(screen, 'home-clear-import-preview'));
+      expect(hasId(screen, 'home-clear-import-counts')).toBe(true);
+      expect(submit(screen)?.disabled).toBe(true);
+      await tick(screen);
+      await press(screen, MW.clear.submit);
+      await until(screen, () => hasId(screen, 'home-migrate-step-home_assistant'));
+      const clears = call.mock.calls.filter(([name]) => name === 'migration.clearImport');
+      expect(clears.map(([, input]) => Object.keys(input as object))).toEqual([[], ['confirm']]);
+      expect((await here.app.call('migration', {})).state).toBe('not_started');
+    } finally {
+      await screen.unmount();
+    }
+  });
+  it('sends the owner to Hand back everything first while Home runs part of the home', async () => {
+    const { here, device } = hereFor('owner', 'taking_over');
+    const screen = await draw('light', here, device, <Moving first="clear" />);
+    try {
+      await until(screen, () => hasId(screen, 'home-clear-import-hand_back'));
+      expect(screen.texts()).toContain(MW.clear.handBack);
+      expect(submit(screen)).toBeUndefined();
+      nav.goBack.mockClear();
+      await press(screen, MW.clear.cancel);
+      expect(nav.goBack).toHaveBeenCalledOnce();
+    } finally {
+      await screen.unmount();
+    }
+  });
+  it('leaves earlier boxes as they were', async () => {
+    const { here, device } = hereFor('owner', 'rooms', 22);
+    const screen = await draw(
+      'light',
+      here,
+      device,
+      <>
+        <HomeMigrateSettingsRows here={here} back="Settings" />
+        <Moving first="clear" />
+      </>,
+    );
+    try {
+      await until(screen, () => hasId(screen, 'home-migrate-step-rooms'));
+      expect(screen.buttons().some((b) => b.label === MW.clear.label)).toBe(false);
+      expect(screen.buttons().some((b) => b.label === MW.restart.label)).toBe(true);
+    } finally {
+      await screen.unmount();
+    }
+  });
+});
+
 describe('Restart onboarding from scratch', () => {
   it('opens confirmation from Settings on a current box and leaves on cancel', async () => {
     const { here, device } = hereFor('admin', 'choose');

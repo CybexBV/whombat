@@ -614,6 +614,19 @@ export const CALL_EXAMPLES = {
   ...WORKSHOP_CALL_EXAMPLES,
   ...CONNECTOR_REPAIR_CALL_EXAMPLES,
   ...MOVE_IN_CALL_EXAMPLES,
+  'migration.clearImport': {
+    input: {},
+    output: {
+      state: 'preview',
+      confirm: 'a'.repeat(64),
+      devices: 12,
+      rooms: 3,
+      floors: 1,
+      dashboards: 2,
+      rules: 4,
+      scenes: 0,
+    },
+  },
 } as const satisfies { [N in HomeCallName]: { input: unknown; output: unknown } };
 
 /** One of every reason a call gets no answer. */
