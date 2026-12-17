@@ -8,6 +8,7 @@ import {
   FINANCE_RECEIPTS_SCHEMA,
   FINANCE_ROLES_SCHEMA,
   FinanceReleaseGate,
+  financeAccountantSchema,
   financeAiReadingSchema,
 } from './release-gate';
 
@@ -23,6 +24,7 @@ describe('FinanceReleaseGate', () => {
     ['costAnswersReady', FINANCE_COST_CHECK_SCHEMA],
     ['moneyInReady', FINANCE_BANK_RULES_SCHEMA],
     ['aiReadingReady', financeAiReadingSchema() ?? ''],
+    ['accountantReadingReady', financeAccountantSchema() ?? ''],
   ] as const)('%s requires its migration or later on the fallback release', async (method, marker) => {
     const ready = (schema: string | null) => new FinanceReleaseGate(withRollbackSchema(schema))[method]();
     const index = tags.indexOf(marker);

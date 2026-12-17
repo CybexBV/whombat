@@ -59,6 +59,8 @@ import { internetExposureTool } from '../exposure/agent';
 import { assessorReplyTool, similarReportsTool, submitAssessmentTool } from '../feedback/tools';
 import { outsidersFileIds } from '../files/access';
 import { ATTACHMENT_TOOL_HANDLERS } from '../files/tools';
+import { financeAccountantAiApply } from '../finance/accountant/ai/commands';
+import { accountantReadOfTurn } from '../finance/accountant/ai/consent';
 import { financeApplyAiRead } from '../finance/ai-reading/commands';
 import { currentAiRoute } from '../finance/ai-reading/models';
 import { aiReadOfTurn, readCoverageOf } from '../finance/ai-reading/turn';
@@ -967,6 +969,17 @@ export const TOOL_HANDLERS: { [N in McpToolName]: Handler<N> } = {
       },
       (r) => ({ stored: r.stored }),
     );
+  },
+  // Reading one of the accountant's files: its one tool, what the file is and its facts, each with its page and quote.
+  finance_accountant_report: async (ctx, input) => {
+    // Where the read's model takes a file now, before the commit; a read that ended is refused by the commit.
+    const read = await accountantReadOfTurn(ctx.services.db, ctx.dispatch);
+    const route = read ? await currentAiRoute(ctx.services, ctx.burrowId, read.provider) : null;
+    return run(ctx, financeAccountantAiApply, { dispatchId: ctx.dispatch.id, report: input, route }, (r) => ({
+      stored: r.stored,
+      kept: r.kept,
+      left: r.left,
+    }));
   },
   // A triage pass's end: its picks by number, nothing else.
   ahead_triage: async (ctx, input) => {

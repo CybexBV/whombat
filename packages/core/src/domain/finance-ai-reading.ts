@@ -5,6 +5,7 @@
  */
 import { z } from 'zod';
 import { AgentProvider } from './agent.js';
+import { FinanceAccountantReadContext } from './finance-accountant-ai.js';
 import { FINANCE_ADMINISTRATIONS_MAX } from './finance-limits.js';
 import { ReceiptBought, ReceiptVat } from './finance-receipt-types.js';
 import {
@@ -241,11 +242,14 @@ export type FinanceAiReadState = z.infer<typeof FinanceAiReadState>;
 
 /**
  * Quiet-turn context for reading ONE Finance document (`trigger: 'finance_read'`). Contains only metadata for that
- * single document — never other books, conversations, businesses, memory, or notes.
+ * single document — never other books, conversations, businesses, memory, or notes. A dossier's document has its
+ * `dossierId`; one of the accountant's files has `accountant` instead.
  */
 export const FinanceReadDispatchContext = z.object({
   runId: FinanceAiReadId,
-  dossierId: FinanceDossierId,
+  dossierId: FinanceDossierId.optional(),
+  /** Reading one of the accountant's files (`finance-accountant-ai.ts`): reported with `finance_accountant_report`. */
+  accountant: FinanceAccountantReadContext.optional(),
   documentId: FinanceDocumentId,
   /** True when the owner uploaded this document as a receipt (fills the receipt form fields too). */
   isReceipt: z.boolean(),
@@ -357,7 +361,10 @@ export const FinanceDocumentReportInput = z.strictObject({
 });
 export type FinanceDocumentReportInput = z.infer<typeof FinanceDocumentReportInput>;
 
-/** The single MCP tool served in a `finance_read` quiet turn. */
+/**
+ * The single MCP tool served in a `finance_read` quiet turn of a dossier's document. Reading one of the accountant's
+ * files is served `FINANCE_ACCOUNTANT_READ_TOOL_NAMES` instead.
+ */
 export const FINANCE_READ_TOOL_NAMES = ['finance_document_report'] as const;
 
 /** Most waiting documents one tap of *Read waiting documents* queues at once. */

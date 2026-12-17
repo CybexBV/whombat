@@ -13,6 +13,7 @@ export {
   promptText,
   showsMessageFiles,
 } from './feedback';
+export { financeAccountantReadLines } from './finance-accountant-read';
 export { financeReadTextLines } from './finance-read';
 export {
   AUTOMATION_REPLY_LINE,

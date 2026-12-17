@@ -52,6 +52,8 @@ import { seesActiveConnection } from '../connections/context';
 import { personalAccess, usableServices } from '../connectors/access';
 import { connectionsForAgent } from '../connectors/lookup';
 import { dispatches, messages, repos, runs } from '../db/schema/index';
+import { ACCOUNTANT_READ_TOOL_REFUSED, NOT_AN_ACCOUNTANT_READ } from '../finance/accountant/ai/commands';
+import { isAccountantReadTurn } from '../finance/accountant/ai/turn';
 import { FINANCE_READ_TOOL_REFUSED, NOT_A_FINANCE_READ } from '../finance/ai-reading/commands';
 import { financeExisted, financeServedIn } from '../finance/module';
 import { beforeTool } from '../github/visibility';
@@ -147,6 +149,9 @@ async function turnShape(
     ...(dispatch.trigger === 'update_note' ? { updateNote: true } : {}),
     ...(dispatch.trigger === 'thread_title' ? { threadTitle: true } : {}),
     ...(dispatch.trigger === 'finance_read' ? { financeRead: true } : {}),
+    ...(dispatch.trigger === 'finance_read' && (await isAccountantReadTurn(services.db, dispatch))
+      ? { financeAccountantRead: true }
+      : {}),
     ...(dispatch.trigger === 'ahead' && (await aheadCheckOfTurn(services.db, dispatch))?.source === 'triage'
       ? { aheadTriage: true }
       : {}),
@@ -492,7 +497,12 @@ async function notServed(
   if (name === 'thread_title') return errorResult('forbidden', NOT_A_THREAD_TITLE);
   if (row?.trigger === 'thread_title') return errorResult('forbidden', THREAD_TITLE_TOOL_REFUSED);
   if (name === 'finance_document_report') return errorResult('forbidden', NOT_A_FINANCE_READ);
-  if (row?.trigger === 'finance_read') return errorResult('forbidden', FINANCE_READ_TOOL_REFUSED);
+  if (name === 'finance_accountant_report') return errorResult('forbidden', NOT_AN_ACCOUNTANT_READ);
+  if (row?.trigger === 'finance_read')
+    return errorResult(
+      'forbidden',
+      shape.financeAccountantRead ? ACCOUNTANT_READ_TOOL_REFUSED : FINANCE_READ_TOOL_REFUSED,
+    );
   if (name === 'ahead_watch') return errorResult('forbidden', NOT_THE_PERSONS_ASK);
   const account = row?.onBehalfOfAccountId ?? null;
   const connector = mcpToolConnector(name);
@@ -695,10 +705,13 @@ async function runToolCall(
   const financeTurn = await facts.financeTurn();
   // A Finance document read is a Finance turn from its start whose one tool is its report.
   const reading = financeTurn && (await facts.dispatch())?.trigger === 'finance_read';
+  const accountantRead = reading && (await facts.turn()).financeAccountantRead === true;
   const financeRefusal = reading
-    ? name === 'finance_document_report'
+    ? name === (accountantRead ? 'finance_accountant_report' : 'finance_document_report')
       ? null
-      : FINANCE_READ_TOOL_REFUSED
+      : accountantRead
+        ? ACCOUNTANT_READ_TOOL_REFUSED
+        : FINANCE_READ_TOOL_REFUSED
     : financeTurn
       ? financeTurnToolRefusal(name)
       : null;
