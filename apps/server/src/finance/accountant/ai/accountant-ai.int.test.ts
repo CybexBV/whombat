@@ -29,7 +29,10 @@ import { useTestServer } from '../../../test/harness';
 import { mcpClient } from '../../../test/mcp';
 import { addPersonalAgent } from '../../../test/personal';
 import { sessionFor } from '../../../test/tokens';
+import { resolveAiModelInfo } from '../../ai-reading/models';
 import { onFinanceHook } from '../../hooks';
+import { financePrincipal } from '../../principal';
+import { financeAccountantAiStart } from './commands';
 import { accountantReadThread, LIVE_TURN_STATES } from './consent';
 import { accountantReadAttachment } from './turn';
 import { maybeStartAccountantAiRead, readWaitingAccountantFiles } from './watch';
@@ -297,6 +300,36 @@ describe('AI reading of the accountant’s files', () => {
     expect(await maybeStartAccountantAiRead(t.services, TEST_BURROW_ID, must(fourth, 'file'))).toEqual({
       started: false,
     });
+  });
+
+  it('reads no more than a few at once when two starts race past the count before either commits', async () => {
+    const files = await Promise.all(
+      [1, 2, 3, 4].map((n) => addFile({ adminId: onId, name: `race-${n}.pdf`, pages: MINUTES })),
+    );
+    const [a, b, c, d] = files.map((f) => f.fileId);
+    for (const id of [a, b]) await started(must(id, 'file'));
+    // Both found room for one more outside the commit: the start itself counts again.
+    const { where } = await resolveAiModelInfo(t.services, TEST_BURROW_ID, CLAUDE.provider, CLAUDE.model);
+    const actorId = await financePrincipal.ensure(t.services, TEST_BURROW_ID);
+    const start = (fileId: string) =>
+      t.services.pipeline.commit(
+        financeAccountantAiStart,
+        { fileId, ...CLAUDE, route: where, ready: true },
+        { burrowId: TEST_BURROW_ID, actorId },
+      );
+    const raced = await Promise.all([start(must(c, 'file')), start(must(d, 'file'))]);
+    expect(raced.map((r) => r.status === 'ok' && r.result.started).filter(Boolean)).toHaveLength(1);
+    const live = await db()
+      .select({ id: dispatches.id })
+      .from(dispatches)
+      .where(
+        and(
+          eq(dispatches.burrowId, TEST_BURROW_ID),
+          eq(dispatches.trigger, 'finance_read'),
+          inArray(dispatches.state, [...LIVE_TURN_STATES]),
+        ),
+      );
+    expect(live).toHaveLength(3);
   });
 
   it('never reads a file of a business with AI reading off, or a person’s own papers', async () => {
@@ -605,5 +638,53 @@ describe('AI reading of the accountant’s files', () => {
     // The file still waits, for the business's next choice.
     expect((await fileRow(fileId)).readState).toBe('waits_for_ai');
     expect(await maybeStartAccountantAiRead(t.services, TEST_BURROW_ID, fileId)).toEqual({ started: false });
+  });
+
+  it('reads the files that came in while AI reading was off once the business switches it on', async () => {
+    const unread = (name: string, more: Partial<Parameters<typeof addFile>[0]> = {}) =>
+      addFile({ adminId: offId, name, pages: MINUTES, readState: 'unread', ...more });
+    const waiting = await unread('brief-van-toen.pdf');
+    const own = await unread('aangifte-ib-oud.pdf', { privatePerson: true });
+    const tax = await unread('ib-oud.pdf', { kind: 'income_tax_return' });
+    const filed = await unread('aangifte-ob-oud.xbrl', { readSource: 'xbrl' });
+    const tried = await unread('scan-geprobeerd.pdf');
+    await db()
+      .update(financeAccountantFiles)
+      .set({ problems: [{ code: 'unreadable', at: 'ai:model_failed' }] })
+      .where(eq(financeAccountantFiles.id, tried.fileId));
+    const kept = await unread('prive-gemaakt.pdf');
+    await db()
+      .update(financeAccountantFiles)
+      .set({ privateAt: new Date(), problems: [{ code: 'private_person', at: null }] })
+      .where(eq(financeAccountantFiles.id, kept.fileId));
+    const before = await fileRow(waiting.fileId);
+
+    const [admin] = (await call('GET', '/administrations'))
+      .json()
+      .administrations.filter((a: { id: string }) => a.id === offId);
+    const on = await call('POST', `/administrations/${offId}/ai-reading`, {
+      expectedVersion: admin.version,
+      enabled: true,
+      ...CLAUDE,
+      where: await shownWhere(),
+    });
+    expect(on.statusCode, on.body).toBe(200);
+
+    expect(await fileRow(waiting.fileId)).toMatchObject({
+      readState: 'waits_for_ai',
+      version: before.version + 1,
+    });
+    for (const f of [own, tax, filed, tried, kept])
+      expect((await fileRow(f.fileId)).readState).toBe('unread');
+    // The round reads it as any file that waits, and never the others.
+    expect(await maybeStartAccountantAiRead(t.services, TEST_BURROW_ID, waiting.fileId)).toEqual({
+      started: true,
+    });
+    for (const f of [own, tax, filed, tried, kept]) {
+      expect(await maybeStartAccountantAiRead(t.services, TEST_BURROW_ID, f.fileId)).toEqual({
+        started: false,
+      });
+      expect(await turnsOf(f.fileId)).toHaveLength(0);
+    }
   });
 });

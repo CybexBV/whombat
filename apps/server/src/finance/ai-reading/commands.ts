@@ -40,7 +40,11 @@ import { thePerson } from '../../domain/the-person';
 import { wakeQuietly } from '../../domain/wake';
 import { badRequest, forbidden, notFound } from '../../lib/errors';
 import { loadAgentRow } from '../../read/principals';
-import { ACCOUNTANT_AI_COMMANDS, stopAccountantAiReads } from '../accountant/ai/commands';
+import {
+  ACCOUNTANT_AI_COMMANDS,
+  stopAccountantAiReads,
+  wakeAccountantFilesForAi,
+} from '../accountant/ai/commands';
 import { dayIn } from '../dates';
 import { expectVersion, lockDossier } from '../documents/commands';
 import { saveDossier } from '../documents/save';
@@ -174,6 +178,8 @@ export const financeSetAiReading = financeCommand({
     const stoppedDossiers = changed ? await stopAiReads(tx, ctx, { adminId: row.id }) : [];
     // The accountant's files of this business wait again, for the business's next choice.
     if (changed) await stopAccountantAiReads(tx, ctx, row.id);
+    // Reading with AI now: the files that came in while it didn't wait for AI too.
+    if (changed && nextSetting.enabled) await wakeAccountantFilesForAi(tx, ctx, ownerId, row.id);
     if (stoppedDossiers.length > 0) {
       publishFinanceChanged(ctx, ownerId, row.id, ['dossiers']);
       publishFinanceChanged(ctx, ownerId, null, ['dossiers']);
