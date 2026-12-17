@@ -723,8 +723,6 @@ function hardwareFacts(d: Diagnostics, cpuCharted: boolean): ThingPagePanel | nu
   temp('USB port', t?.usb_port_deci_c);
   temp('Modem', t?.modem_deci_c);
   if (bat?.health) items.push({ label: 'Battery health', value: BATTERY_HEALTH_WORDS[bat.health] });
-  if (bat?.capacity_percent !== undefined && bat.capacity_percent > 0 && bat.capacity_percent <= 100)
-    items.push({ label: 'Battery capacity', value: `${bat.capacity_percent} % of new` });
   if (h?.modem_present === false) items.push({ label: 'Modem', value: 'Not found' });
   if (h?.sim_slots_present !== undefined)
     items.push({
@@ -771,6 +769,25 @@ const mean = (values: readonly (number | null)[]) => {
 };
 const oneDecimal = (n: number) => (Math.round(n * 10) / 10).toFixed(1);
 
+/** A change says over how long it was measured; shorter than this it says nothing about a trend. */
+const MIN_CHANGE_MS = 30 * 60_000;
+
+/**
+ * The first and last readings over the range and the time between them, for a slow reading (free storage, charge
+ * cycles, the battery's capacity). Null without two readings far enough apart: one reading is no change.
+ */
+function measuredChange(h: LinkGatewayHistory, values: readonly (number | null)[]) {
+  const first = values.findIndex((v) => v !== null);
+  let last = values.length - 1;
+  while (last > first && values[last] === null) last--;
+  const from = h.timestamps[first];
+  const to = h.timestamps[last];
+  if (first < 0 || last <= first || !from || !to) return null;
+  const ms = Date.parse(to) - Date.parse(from);
+  if (!(ms >= MIN_CHANGE_MS)) return null;
+  return { first: values[first] as number, last: values[last] as number, span: span(ms) };
+}
+
 /** The battery's charge over the range, for everyone who sees the page: what the Pixel reports itself. */
 export function chargeChart(h: LinkGatewayHistory): ChartPanel | null {
   const values = h.values.battery_pct;
@@ -812,8 +829,8 @@ export function chargeChart(h: LinkGatewayHistory): ChartPanel | null {
 }
 
 /**
- * The owner's trends: temperatures, the processor and free memory, each only with readings. The USB link's drops and
- * speed are the Network facts': a line at 100 % says nothing a fact doesn't.
+ * The owner's trends: temperatures, the processor, free memory and free storage, each only with readings. The USB
+ * link's drops and speed are the Network facts': a line at 100 % says nothing a fact doesn't.
  */
 function pixelCharts(s: LinkGatewayStatus, h: LinkGatewayHistory, a: AndroidReading | null): ChartPanel[] {
   const out: ChartPanel[] = [];
@@ -879,7 +896,103 @@ function pixelCharts(s: LinkGatewayStatus, h: LinkGatewayHistory, a: AndroidRead
       axis: { min: 0, ...(total ? { max: Math.ceil(total / 1024) } : {}), unit: 'GB' },
     });
   }
+  const storage = storageChart(s, h);
+  if (storage) out.push(storage);
+  // Four cards would leave the last alone across the page: the first takes two columns, and the last of the second
+  // row fills the rest, two rows of two.
+  const lead = out[0];
+  if (out.length === 4 && lead) out[0] = { ...lead, span: 2 };
   return out;
+}
+
+/**
+ * Free storage over the range, and how much it changed: Android updates need room, and the Pixel fills slowly. The axis
+ * starts at nothing and ends just above the readings, so a download of a few GB shows.
+ */
+function storageChart(s: LinkGatewayStatus, h: LinkGatewayHistory): ChartPanel | null {
+  const free = h.values.storage_free_mb.map((x) => (x === null ? null : Math.round((x / 1024) * 10) / 10));
+  if (!traced(free)) return null;
+  const last = lastValue(free);
+  const total = s.phone.report?.storage.total_mb;
+  const change = measuredChange(h, free);
+  const delta = change ? Math.round((change.last - change.first) * 10) / 10 : null;
+  return {
+    kind: 'chart',
+    id: 'storage',
+    place: 'chart',
+    title: 'Free storage',
+    timestamps: h.timestamps,
+    series: [{ key: 'free', label: 'Free', unit: 'GB', values: free, color: 'violet', fill: true }],
+    ...(last !== null
+      ? { figure: { value: `${oneDecimal(last)} GB`, ...(total ? { rest: `of ${gb(total)}` } : {}) } }
+      : {}),
+    ...(change && delta !== null
+      ? {
+          foot: [
+            {
+              label: `Last ${change.span}`,
+              value:
+                delta === 0
+                  ? 'No change'
+                  : `${oneDecimal(Math.abs(delta))} GB ${delta < 0 ? 'less' : 'more'}`,
+            },
+          ],
+        }
+      : {}),
+    axis: { min: 0, unit: 'GB' },
+  };
+}
+
+/** How a slow reading changed over the range, after its last value: “1 % less in the last 30 days.” */
+function changeWords(change: { first: number; last: number; span: string }, unit: '%' | ''): string {
+  const delta = change.last - change.first;
+  if (delta === 0) return `No change in the last ${change.span}.`;
+  const amount = `${Math.abs(delta)}${unit ? ` ${unit}` : ''}`;
+  return `${amount} ${delta < 0 ? 'less' : 'more'} in the last ${change.span}.`;
+}
+
+/**
+ * The battery's capacity and charge cycles: the last reading, and how much each changed over the range. Capacity is
+ * only what Android measured against new, never worked out from the charge or the cycles. Its health and temperature
+ * are the Hardware facts' and the charts'.
+ */
+function batteryWearPanel(h: LinkGatewayHistory | null, d: Diagnostics | null): ThingPagePanel | null {
+  const items: ThingPageItem[] = [];
+  const line = (id: string, title: string, right: string, detail: string | null): ThingPageItem => ({
+    id,
+    icon: 'battery',
+    title,
+    ...(detail ? { detail } : {}),
+    right,
+    private: true,
+  });
+  const capacity = h?.values.battery_wear_pct.map((x) => (x === null ? null : Math.round(100 - x))) ?? [];
+  const measured = lastValue(capacity);
+  const android = d?.system?.battery?.capacity_percent;
+  if (h && measured !== null) {
+    const change = measuredChange(h, capacity);
+    items.push(
+      line('capacity', 'Battery capacity', `${measured} % of new`, change && changeWords(change, '%')),
+    );
+  } else if (android !== undefined && android > 0 && android <= 100)
+    items.push(line('capacity', 'Battery capacity', `${android} % of new`, null));
+  const cycles = h?.values.battery_cycles.map((x) => (x === null ? null : Math.round(x))) ?? [];
+  const count = lastValue(cycles);
+  if (h && count !== null) {
+    const change = measuredChange(h, cycles);
+    // A count that went back is a reset or another source, not wear: it keeps its last reading only.
+    items.push(
+      line(
+        'cycles',
+        'Charge cycles',
+        String(count),
+        change && change.last >= change.first ? changeWords(change, '') : null,
+      ),
+    );
+  }
+  return items.length
+    ? { kind: 'list', id: 'battery-wear', place: 'main', title: 'Battery wear', items }
+    : null;
 }
 
 /* After a restart (Summary) --------------------------------------------------------------------------------------- */
@@ -1041,6 +1154,7 @@ export function pixelTab(
   const a = androidReading(s);
   const d = a?.d ?? null;
   const updates = updatesPanel(s, who, a);
+  const wear = batteryWearPanel(history, d);
   const offered = new Set(
     updates?.kind === 'list' ? updates.items.flatMap((i) => (i.actions ?? []).map((b) => b.action)) : [],
   );
@@ -1049,6 +1163,7 @@ export function pixelTab(
     ...(a ? [healthPanel(s, who, a, offered)] : []),
     ...adbPanels(s, who, { browser, check: !a }),
     ...(updates ? [updates] : []),
+    ...(wear ? [wear] : []),
     ...[
       d ? gatewayFacts(s, d) : null,
       networkFacts(s, d, history?.usbDrops ?? null),

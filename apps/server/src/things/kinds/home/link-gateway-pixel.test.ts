@@ -147,6 +147,21 @@ const history = () =>
     NOW,
   );
 
+/** Two hours of the usual readings, with free storage, charge cycles and wear as given. */
+const slow = (extra: Record<string, (number | null)[]>) =>
+  linkGatewayHistory(
+    points({
+      battery_pct: steady(79),
+      battery_temp_c: steady(26.4),
+      cpu_pct: steady(12),
+      memory_available_mb: steady(6210),
+      ...extra,
+    }),
+    NOW,
+  );
+/** 41.5 GB free, then an update's download took 1.2 GB. */
+const filling = [...steady(42_496, 12), ...steady(41_267, 12)];
+
 const tabOf = (view: KindView) => view.tabs.find((t) => t.key === PIXEL_TAB);
 const tabPanel = (view: KindView, id: string) => tabOf(view)?.panels.find((p) => p.id === id);
 const items = (p: ThingPagePanel | undefined) => (p?.kind === 'list' ? p.items : []);
@@ -214,6 +229,7 @@ describe('only the owner sees the Pixel’s management', () => {
       'health',
       'adb',
       'updates',
+      'battery-wear',
       'gateway-android',
       'network',
       'hardware',
@@ -382,6 +398,132 @@ describe('the Pixel tab without everything', () => {
     const empty = linkGatewayHistory(new Map(), NOW);
     expect(chargeChart(empty)).toBeNull();
     expect(owner(status(), { history: empty }).tabs[0]?.panels.some((p) => p.kind === 'chart')).toBe(false);
+  });
+});
+
+describe('the slow trends', () => {
+  it('draws free storage with how much it changed, on two full rows beside the other trends', () => {
+    const view = owner(status(), { history: slow({ storage_free_mb: filling }) });
+    expect(slotProblems(view)).toEqual([]);
+    const tab = tabOf(view);
+    if (!tab) throw new Error('no Pixel tab');
+    ThingPageTab.parse(tab);
+    const charts = tab.panels.filter((p) => p.kind === 'chart');
+    expect(charts.map((p) => [p.id, p.span])).toEqual([
+      ['temperature', 2],
+      ['processor', 1],
+      ['memory', 1],
+      ['storage', 2],
+    ]);
+    const storage = tabPanel(view, 'storage');
+    if (storage?.kind !== 'chart') throw new Error('no storage chart');
+    expect(storage.series.map((x) => [x.unit, x.values.at(-1)])).toEqual([['GB', 40.3]]);
+    expect(storage.figure).toMatchObject({ value: '40.3 GB' });
+    expect(storage.foot).toEqual([{ label: 'Last 2 h', value: '1.2 GB less' }]);
+    // Only GB on its axis, starting at nothing.
+    expect(storage.axis).toEqual({ min: 0, unit: 'GB' });
+    const steadyStorage = tabPanel(
+      owner(status(), { history: slow({ storage_free_mb: steady(41_267) }) }),
+      'storage',
+    );
+    expect(steadyStorage?.kind === 'chart' && steadyStorage.foot).toEqual([
+      { label: 'Last 2 h', value: 'No change' },
+    ]);
+  });
+
+  it('leaves out storage it didn’t read, and a change it can’t measure', () => {
+    // Single readings hours apart are no line.
+    const scattered = owner(status(), {
+      history: slow({ storage_free_mb: [41_000, ...steady(null, 12), 40_000, ...steady(null, 10)] }),
+    });
+    expect(tabPanel(scattered, 'storage')).toBeUndefined();
+    // A quarter of an hour of readings shows the level but no change.
+    const brief = owner(status(), {
+      history: slow({ storage_free_mb: [...steady(null, 20), ...steady(41_000, 4)] }),
+    });
+    const chart = tabPanel(brief, 'storage');
+    expect(chart?.kind === 'chart' && chart.foot).toBeUndefined();
+    // Without the processor's line, three cards share one row.
+    const three = owner(status(), {
+      history: linkGatewayHistory(
+        points({ battery_temp_c: steady(26.4), memory_available_mb: steady(6210), storage_free_mb: filling }),
+        NOW,
+      ),
+    });
+    expect(
+      tabOf(three)
+        ?.panels.filter((p) => p.kind === 'chart')
+        .map((p) => [p.id, p.span]),
+    ).toEqual([
+      ['temperature', 1],
+      ['memory', 1],
+      ['storage', 1],
+    ]);
+  });
+
+  /** The Battery wear panel's lines as title, figure and change. */
+  const wear = (view: KindView) =>
+    items(tabPanel(view, 'battery-wear')).map((i) => [i.title, i.right, i.detail]);
+
+  it('says the battery’s capacity and charge cycles over the range, as measured', () => {
+    const view = owner(status(), {
+      history: slow({
+        battery_wear_pct: [...steady(3, 12), ...steady(4, 12)],
+        battery_cycles: [...steady(306, 6), ...steady(312, 18)],
+      }),
+    });
+    expect(wear(view)).toEqual([
+      ['Battery capacity', '96 % of new', '1 % less in the last 2 h.'],
+      ['Charge cycles', '312', '6 more in the last 2 h.'],
+    ]);
+    expect(items(tabPanel(view, 'battery-wear')).every((i) => i.private && !i.tone)).toBe(true);
+    // Capacity is said once: the Hardware facts keep the battery's health only.
+    expect(facts(tabPanel(view, 'hardware'))['Battery capacity']).toBeUndefined();
+    expect(facts(tabPanel(view, 'hardware'))['Battery health']).toBe('Good');
+    const same = owner(status(), {
+      history: slow({ battery_wear_pct: steady(4), battery_cycles: steady(312) }),
+    });
+    expect(wear(same).map(([, , change]) => change)).toEqual([
+      'No change in the last 2 h.',
+      'No change in the last 2 h.',
+    ]);
+    // A count that went back isn't wear: its last reading stays, without a change.
+    const reset = owner(status(), {
+      history: slow({ battery_cycles: [...steady(312, 12), ...steady(5, 12)] }),
+    });
+    expect(wear(reset)).toContainEqual(['Charge cycles', '5', undefined]);
+    // A quarter of an hour of readings says the level, not a change.
+    const brief = owner(status(), {
+      history: slow({ battery_cycles: [...steady(null, 20), ...steady(312, 4)] }),
+    });
+    expect(wear(brief)).toContainEqual(['Charge cycles', '312', undefined]);
+  });
+
+  it('never works out capacity from the charge or the cycles', () => {
+    const d = diagnostics();
+    d.system = { cpu: d.system?.cpu, battery: { health: 'good', cycles: 312 } };
+    const view = owner(status(checked(d)), { history: slow({ battery_cycles: steady(312) }) });
+    expect(wear(view).map(([title]) => title)).toEqual(['Charge cycles']);
+    // Without wear readings kept, Android's own last reading still says it.
+    expect(wear(owner(status()))).toEqual([['Battery capacity', '98 % of new', undefined]]);
+    // Nothing measured, no panel.
+    const unread = diagnostics();
+    unread.system = { cpu: unread.system?.cpu, battery: { health: 'good' } };
+    expect(tabPanel(owner(status(checked(unread))), 'battery-wear')).toBeUndefined();
+  });
+
+  it('keeps the measured trends with checks off, for the owner only', () => {
+    const off = status({ enabled: false, state: 'off', session: 'closed', remaining_s: 0 });
+    const history = slow({
+      battery_cycles: [...steady(310, 12), ...steady(311, 12)],
+      storage_free_mb: filling,
+    });
+    const view = owner(off, { history });
+    expect(wear(view)).toEqual([['Charge cycles', '311', '1 more in the last 2 h.']]);
+    expect(tabPanel(view, 'storage')?.kind).toBe('chart');
+    const member = linkGatewayView(off, who(), NOW, null, false, { history });
+    const text = JSON.stringify(member);
+    for (const leak of ['Free storage', 'Battery wear', 'in the last']) expect(text).not.toContain(leak);
   });
 });
 
@@ -738,6 +880,22 @@ describe('the Pixel tab in Dutch', () => {
     });
     expect(say(charge)).toEqual([]);
     expect(say({ panels: tabOf(owner(status(), { history: { ...h, usbDrops: 2 } }))?.panels })).toEqual([]);
+    // The slow trends, each way they can change.
+    const slowCases: Record<string, (number | null)[]>[] = [
+      {
+        storage_free_mb: filling,
+        battery_wear_pct: [...steady(3, 12), ...steady(4, 12)],
+        battery_cycles: [...steady(306, 6), ...steady(312, 18)],
+      },
+      {
+        storage_free_mb: [...filling].reverse(),
+        battery_wear_pct: [...steady(5, 12), ...steady(4, 12)],
+        battery_cycles: steady(312),
+      },
+      { storage_free_mb: steady(41_267), battery_wear_pct: steady(4) },
+    ];
+    for (const extra of slowCases)
+      expect(say({ panels: tabOf(owner(status(), { history: slow(extra) }))?.panels })).toEqual([]);
   });
 
   it('says the owner’s action history and the browser’s refusals in Dutch', () => {

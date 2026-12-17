@@ -1372,6 +1372,28 @@ export const LINK_GATEWAY = splitPairs({
   'phrase.linkGateway.pixel.load': ['Load', 'Belasting'],
   'phrase.linkGateway.pixel.freeMemory': ['Free memory', 'Vrij geheugen'],
   'phrase.linkGateway.pixel.ofSize': ['of {size}', 'van {size}'],
+  'phrase.linkGateway.pixel.freeStorage': ['Free storage', 'Vrije opslag'],
+  'phrase.linkGateway.pixel.lastSpan': ['Last {duration}', 'Afgelopen {duration}'],
+  'phrase.linkGateway.pixel.gbLess': ['{size} GB less', '{size} GB minder'],
+  'phrase.linkGateway.pixel.gbMore': ['{size} GB more', '{size} GB meer'],
+  // Battery wear: the last capacity and charge cycles, and how each changed over the range.
+  'phrase.linkGateway.pixel.batteryWear': ['Battery wear', 'Slijtage van de accu'],
+  'phrase.linkGateway.pixel.pctLessIn': [
+    '{pct} less in the last {duration}.',
+    '{pct} minder in de afgelopen {duration}.',
+  ],
+  'phrase.linkGateway.pixel.pctMoreIn': [
+    '{pct} more in the last {duration}.',
+    '{pct} meer in de afgelopen {duration}.',
+  ],
+  'phrase.linkGateway.pixel.moreIn': [
+    '{n} more in the last {duration}.',
+    '{n} meer in de afgelopen {duration}.',
+  ],
+  'phrase.linkGateway.pixel.noChangeIn': [
+    'No change in the last {duration}.',
+    'Geen verandering in de afgelopen {duration}.',
+  ],
   // After a restart.
   'phrase.linkGateway.restart.title': ['After the restart', 'Na de herstart'],
   'phrase.linkGateway.restart.ago': ['Restarted {duration} ago', '{duration} geleden herstart'],
