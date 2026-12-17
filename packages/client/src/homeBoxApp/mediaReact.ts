@@ -27,6 +27,7 @@ import type { HomeAppApi } from './api';
 import {
   type HomeMediaAccess,
   type HomeMediaActState,
+  type HomeMediaControls,
   type HomeMediaGrantChange,
   type HomeMediaGrantDays,
   homeMediaAccess,
@@ -293,5 +294,27 @@ export function useHomeMediaGrant(api: HomeAppApi | null, o: { box: string; subj
     revoke,
     dismiss: useCallback(() => setState((s) => (s.status === 'sending' ? s : { status: 'idle' })), []),
     sending: state.status === 'sending',
+  };
+}
+
+/** Only explicit edits override the player's latest reading. After a press let the next answer supply the
+ * actual volume, including any rounding the equipment applied. Never carry a draft into another group. */
+export function useHomeMediaVolumes(controls: HomeMediaControls | null, onSend: (act: MediaAct) => void) {
+  const [draft, setVolume] = useState<string | null>(null);
+  const [groupDraft, setGroupDraft] = useState<{ group: string; value: string } | null>(null);
+  const group = controls?.groupVolume;
+  return {
+    volume: draft ?? String(controls?.volume?.now ?? ''),
+    setVolume,
+    groupVolume: group && groupDraft?.group === group.group ? groupDraft.value : String(group?.now ?? ''),
+    setGroupVolume: (value: string) => {
+      if (group) setGroupDraft({ group: group.group, value });
+    },
+    send: (act: MediaAct) => {
+      if (act.kind === 'set_volume' || act.kind === 'step_volume') setVolume(null);
+      if (act.kind === 'group_volume' || act.kind === 'group_leave' || act.kind === 'group_join')
+        setGroupDraft(null);
+      onSend(act);
+    },
   };
 }

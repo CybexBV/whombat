@@ -24,7 +24,7 @@ import {
   type MediaKind,
   type MediaPlayerRow,
 } from '@whombat/client/home-box-app';
-import { useHomeMedia, useHomeMediaAct } from '@whombat/client/home-box-app/react';
+import { useHomeMedia, useHomeMediaAct, useHomeMediaVolumes } from '@whombat/client/home-box-app/react';
 import { type ReactNode, useEffect, useMemo, useState } from 'react';
 import { Platform, View } from 'react-native';
 import { type HomeCamerasPlace, useHomeCamerasPlace } from '../../homeBoxApp/camerasHere';
@@ -401,7 +401,7 @@ function Controls({
   access,
   names,
   disabled,
-  send,
+  send: onSend,
   w,
 }: {
   view: HomeMediaPlayerView;
@@ -414,8 +414,7 @@ function Controls({
 }) {
   const theme = useTheme();
   const ctl = view.controls;
-  const [volume, setVolume] = useState(() => (ctl?.volume?.now ?? '').toString());
-  const [groupVolume, setGroupVolume] = useState(() => (ctl?.groupVolume?.now ?? '').toString());
+  const { volume, setVolume, groupVolume, setGroupVolume, send } = useHomeMediaVolumes(ctl, onSend);
   const [position, setPosition] = useState('');
   const [members, setMembers] = useState<readonly string[]>([]);
   const [crossRoom, setCrossRoom] = useState(false);

@@ -24,7 +24,7 @@ import {
   type MediaKind,
   type MediaPlayerRow,
 } from '@whombat/client/home-box-app';
-import { useHomeMedia, useHomeMediaAct } from '@whombat/client/home-box-app/react';
+import { useHomeMedia, useHomeMediaAct, useHomeMediaVolumes } from '@whombat/client/home-box-app/react';
 import {
   CircleAlert,
   Disc3,
@@ -323,7 +323,7 @@ function Controls({
   access,
   names,
   disabled,
-  send,
+  send: onSend,
   w,
 }: {
   view: HomeMediaPlayerView;
@@ -336,8 +336,7 @@ function Controls({
 }) {
   const ctl = view.controls;
   const id = useId();
-  const [volume, setVolume] = useState(() => (ctl?.volume?.now ?? '').toString());
-  const [groupVolume, setGroupVolume] = useState(() => (ctl?.groupVolume?.now ?? '').toString());
+  const { volume, setVolume, groupVolume, setGroupVolume, send } = useHomeMediaVolumes(ctl, onSend);
   const [source, setSource] = useState('');
   const [preset, setPreset] = useState('');
   const [position, setPosition] = useState('');

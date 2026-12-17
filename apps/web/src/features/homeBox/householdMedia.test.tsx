@@ -102,13 +102,21 @@ const PORCH: MediaPlayerRow = {
 
 type Answer = (input: Input, n: number) => unknown;
 
-function homeBox({ act: answer, review }: { act?: Answer; review?: () => MediaReviewOutput } = {}) {
+function homeBox({
+  act: answer,
+  review,
+  speaker = () => SPEAKER,
+}: {
+  act?: Answer;
+  review?: () => MediaReviewOutput;
+  speaker?: () => MediaPlayerRow;
+} = {}) {
   const sent: { call: string; input: Input }[] = [];
   let acts = 0;
   const app: HomeAppApi = {
     call: (async (call: string, input: Input) => {
       sent.push({ call, input });
-      if (call === 'media') return { players: [SPEAKER, PROJECTOR, PORCH], groups: [], next: null };
+      if (call === 'media') return { players: [speaker(), PROJECTOR, PORCH], groups: [], next: null };
       if (call === 'media.act') {
         acts += 1;
         if (answer) return answer(input, acts);
@@ -173,6 +181,24 @@ describe('players and screens on the web', () => {
     });
     expect(screen.queryByText(W.title)).toBeNull();
     expect(sent).toEqual([]);
+  });
+
+  it('updates the volume field from the new reading after Louder, without sending the old value', async () => {
+    let volume = 20;
+    const { app, sent } = homeBox({
+      speaker: () => ({ ...SPEAKER, volume }),
+      act: (input) => {
+        volume = 23; // The player reports its own rounded value.
+        return { status: 'confirmed', request: input.request, player: input.player, again: false };
+      },
+    });
+    show(<HouseholdMedia place={placeOf(app)} o={O} rooms={ROOMS} />);
+    const dialog = await openPlayer('Lounge speaker');
+    const field = within(dialog).getByRole('spinbutton', { name: /Volume/ });
+    expect(field).toHaveProperty('value', '20');
+    fireEvent.click(within(dialog).getByRole('button', { name: /Louder/ }));
+    await waitFor(() => expect(field).toHaveProperty('value', '23'));
+    expect(acts(sent)).toHaveLength(1);
   });
 
   it('sends one press once with a request of its own, and only what the player lists', async () => {
