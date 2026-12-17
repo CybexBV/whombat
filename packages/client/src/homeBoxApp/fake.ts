@@ -9,6 +9,7 @@ import { sha256Hex } from '@whombat/core/audit';
 import { type DevicePage, HOME_API as HOME_API_1 } from '@whombat/home-api';
 import {
   AppSensorsInput,
+  answerForMinor,
   HOME_API,
   HOME_APP_SENSORS_MINOR,
   HOME_CALLS,
@@ -32,6 +33,7 @@ import {
   type LinkJob,
   type OwnWayIn,
   type PersonRow,
+  readCall,
   TargetsPage,
   type You,
 } from '@whombat/home-api/v2';
@@ -476,7 +478,12 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
     link: () => ownLink.on,
     now: () => now().getTime(),
     onChange: () => changed('notify'),
+    onAnswer: (run) => rules.windowAnswered(run),
+    active: () => rules.windowActive(),
+    people: () => people,
   });
+  const primary = maraYou.ways.find((w) => w.thisOne);
+  if (primary) notify.seed({ ...primary, person: PEOPLE.mara.person });
   // Mara's passkey on the made-up Home box has no credential here, so turning it on asks in a dialog.
   const remoteHelp = createFakeHomeRemoteHelp({
     box: HOME_BOX.key,
@@ -566,6 +573,9 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
     emit,
     now,
     rules: rules.workshop,
+    windowRun: rules.windowRun,
+    preview: (step) => notify.preview(step),
+    owner: () => people.find((p) => p.role === 'owner'),
     by: PEOPLE.mara.name,
     // A dry run names each device as the made-up home does.
     name: (value) => home.homeState?.devices.find((d) => d.id === value.split('.')[0])?.name ?? null,
@@ -678,6 +688,7 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
         const way = String(input.way);
         if (youWays().find((w) => w.way === way)?.thisOne) refuse({ code: 'invalid_input', paths: ['way'] });
         sensors.forget(youPerson, way);
+        if (youWays().some((w) => w.way === way)) notify.forget({ way });
         if (as === 'owner') maraYou.ways = maraYou.ways.filter((w) => w.way !== way);
         people = people.map((p) =>
           p.person === youPerson ? { ...p, ways: (p.ways ?? []).filter((w) => w.way !== way) } : p,
@@ -688,6 +699,8 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
       case 'me.leave':
         if (role() === 'owner') refuse({ code: 'only_owner' });
         sensors.forget(youPerson);
+        notify.forget({ person: youPerson });
+        modes.forget(youPerson);
         people = people.filter((p) => p.person !== youPerson);
         reachable = false;
         for (const l of [...stateListeners]) l({ state: 'closed', why: 'removed' });
@@ -710,6 +723,8 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
         const person = String(input.person);
         if (people.find((p) => p.person === person)?.role === 'owner') refuse({ code: 'only_owner' });
         sensors.forget(person);
+        notify.forget({ person });
+        modes.forget(person);
         people = people.filter((p) => p.person !== person);
         invites = invites.filter((i) => i.person !== person);
         changed('people', 'invites');
@@ -722,12 +737,18 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
         if (person === youPerson && youWays().some((w) => w.way === way && w.thisOne))
           refuse({ code: 'invalid_input', paths: ['way'] });
         sensors.forget(person, way);
+        if (people.find((p) => p.person === person)?.ways?.some((w) => w.way === way)) notify.forget({ way });
         if (person === PEOPLE.mara.person) maraYou.ways = maraYou.ways.filter((w) => w.way !== way);
         people = people.flatMap((p) => {
           if (p.person !== person) return [p];
           const ways = (p.ways ?? []).filter((w) => w.way !== way);
           // The last way in going takes the person with it.
-          return ways.length === 0 && p.role !== 'owner' ? [] : [{ ...p, ways }];
+          if (!ways.length && p.role !== 'owner') {
+            modes.forget(person);
+            notify.forget({ person });
+            return [];
+          }
+          return [{ ...p, ways }];
         });
         changed('people');
         return { removed: true };
@@ -921,6 +942,11 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
     async call<N extends HomeCallName>(call: N, input: HomeCallInput<N>): Promise<HomeCallOutput<N>> {
       if (!reachable) refuse({ code: 'unreachable', since: iso(now()) });
       const spec = HOME_CALLS[call];
+      if (call.startsWith('notify.') || call.startsWith('presence') || call === 'rules.workshop') {
+        const read = readCall('home_box', call, input, reportedApi.minor, reportedApi.minor);
+        if (!read.ok) return refuse(read.error);
+        if (!people.some((p) => p.person === youPerson)) return refuse({ code: 'removed' });
+      }
       if (
         (call === 'devices.channels' || call === 'push.setup') &&
         reportedApi.minor < HOME_CHANNEL_SETUP_MINOR
@@ -959,7 +985,7 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
       if (isDemoSetupCall(call)) {
         const person = people.find((p) => p.person === youPerson);
         if (!person) return refuse({ code: 'removed' });
-        const result = await setup(call, parsed.data, person, route, workshop);
+        const result = await setup(call, parsed.data, person, route, workshop, reportedApi.minor);
         if (!result.ok) return refuse(result.error);
         return homeAnswerOutput(call, result.output) as HomeCallOutput<N>;
       }
@@ -976,12 +1002,19 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
         name: you().name,
       });
       if (moded) return moded.ok ? (moded.output as HomeCallOutput<N>) : refuse(moded.error);
-      const told = notify.answer(call, (parsed.data ?? {}) as Record<string, unknown>, {
-        person: youPerson,
-        way: 'hw_fakeway',
-        wayName: youWays().find((w) => w.thisOne)?.name ?? you().name,
-      });
-      if (told) return told.ok ? (told.output as HomeCallOutput<N>) : refuse(told.error);
+      if (call.startsWith('notify.')) {
+        const way = youWays().find((w) => w.thisOne);
+        if (!way) return refuse({ code: 'removed' });
+        const told = notify.answer(call, parsed.data as Record<string, unknown>, {
+          person: youPerson,
+          way: way.way,
+          wayName: way.name,
+          role: role(),
+        });
+        if (!told) return refuse({ code: 'unknown_call', call });
+        if (!told.ok) return refuse(told.error);
+        return answerForMinor(call, homeAnswerOutput(call, told.output), reportedApi.minor);
+      }
       const setUp = await deviceSetup?.answer(call, (parsed.data ?? {}) as Record<string, unknown>);
       if (setUp) {
         if (!setUp.ok) return refuse(setUp.error);

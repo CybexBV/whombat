@@ -5,6 +5,7 @@
  * away and turn their own sharing on or off, as a real Home box allows; turning sharing off forgets their state at
  * once. Each change says `changed` with `mode` or `presence`, as the Home box does. Times follow the fake's clock.
  */
+import { sha256Hex } from '@whombat/core/audit';
 import type {
   HomeError,
   HomeLiveMessage,
@@ -15,6 +16,8 @@ import type {
   PresencePerson,
   PresenceState,
 } from '@whombat/home-api/v2';
+import { PresenceInputsSetInput } from '@whombat/home-api/v2';
+import { demoInputs } from '../homeBoxApp/fakeIncidents';
 
 export type FakeModesAnswer = { ok: true; output: unknown } | { ok: false; error: HomeError };
 
@@ -29,6 +32,7 @@ export interface FakeModesAsker {
 export interface FakeHomeModes {
   /** Answers `mode`, `mode.set`, `presence`, `presence.report` and `presence.share.set`; undefined for any other. */
   answer(call: string, input: Record<string, unknown>, who: FakeModesAsker): FakeModesAnswer | undefined;
+  forget(person: string): void;
   /** An automation sets the mode, as a rule's step would (for the demo and tests). */
   setByRule(mode: PlaceMode, rule: { rule: string; name: string }): void;
   /** The mode as it is now, for tests. */
@@ -64,6 +68,15 @@ export function createFakeHomeModes(options: FakeHomeModesOptions): FakeHomeMode
     // Each one a while apart, so the list reads like a real day.
     since: p.shares === null || p.shares === 'unknown' ? null : iso(-(95 + i * 140) * MIN),
   }));
+  const inputs = new Map<string, ReturnType<typeof demoInputs>>();
+  function forPerson(row: Shared) {
+    let bound = inputs.get(row.person);
+    if (!bound) {
+      bound = demoInputs((kind) => `pi_${sha256Hex(row.person + kind).slice(0, 22)}`, row.sharing, iso);
+      inputs.set(row.person, bound);
+    }
+    return bound;
+  }
   const changed = (what: 'mode' | 'presence') => options.emit?.({ kind: 'changed', what: [what] });
 
   const set = (next: Partial<Pick<PlaceModeState, 'mode' | 'guests'>>, by: ModeSetBy) => {
@@ -113,6 +126,18 @@ export function createFakeHomeModes(options: FakeHomeModesOptions): FakeHomeMode
         }
         case 'presence':
           return { ok: true, output: presence(who) };
+        case 'presence.inputs':
+        case 'presence.inputs.set': {
+          if (who.readOnly) return notAllowed;
+          const bound = forPerson(own(who));
+          return {
+            ok: true,
+            output:
+              call === 'presence.inputs'
+                ? bound.read()
+                : bound.set(PresenceInputsSetInput.parse(input), () => changed('presence')),
+          };
+        }
         case 'presence.report': {
           if (who.readOnly) return notAllowed;
           const row = own(who);
@@ -131,6 +156,7 @@ export function createFakeHomeModes(options: FakeHomeModesOptions): FakeHomeMode
           const row = own(who);
           const sharing = input.sharing === true;
           if (row.sharing !== sharing) {
+            forPerson(row).share(sharing);
             row.sharing = sharing;
             // Turning it on starts unknown until the first report; off forgets at once.
             row.state = 'unknown';
@@ -142,6 +168,11 @@ export function createFakeHomeModes(options: FakeHomeModesOptions): FakeHomeMode
         default:
           return undefined;
       }
+    },
+    forget(person) {
+      const index = people.findIndex((row) => row.person === person);
+      if (index !== -1) people.splice(index, 1);
+      inputs.delete(person);
     },
     setByRule(mode, rule) {
       set({ mode }, { who: 'rule', rule: rule.rule as never, name: rule.name });

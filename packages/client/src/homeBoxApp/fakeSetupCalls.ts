@@ -1,16 +1,20 @@
 /** The direct demo and the sealed demo use the same private setup calls, after negotiation and role checks. */
 import {
+  answerForMinor,
   channelSetupRouteAllowed,
   DeviceChannelsInput,
   GroupActionsInput,
   GroupsInput,
   groupActionsRouteAllowed,
   groupsRouteAllowed,
+  HOME_API,
   type HomeCallName,
   type HomeError,
   type HomeLiveMessage,
   type HomeRoute,
   PushSetupInput,
+  RulesWorkshopInput,
+  ruleEditRefusal,
   rulesHelpersRouteAllowed,
   workshopRouteAllowed,
 } from '@whombat/home-api/v2';
@@ -56,6 +60,7 @@ export function createDemoSetup(
     person: { person: string; name: string },
     route: HomeRoute,
     workshop: FakeWorkshop,
+    minor = HOME_API.minor,
   ): Promise<Result> => {
     if (!routes[call](route))
       return {
@@ -72,8 +77,15 @@ export function createDemoSetup(
         return { ok: true, output: groups.answer(GroupsInput.parse(input), person) };
       case 'rules.helpers':
         return { ok: true, output: workshop.helpers(input, person.person) };
-      case 'rules.workshop':
-        return { ok: true, output: workshop.answer(input, person.person) };
+      case 'rules.workshop': {
+        const requested = RulesWorkshopInput.parse(input);
+        if (requested.action === 'template.save' && requested.template) {
+          const stored = workshop.templates.get(requested.template);
+          const refusal = stored && ruleEditRefusal(stored.body, minor, HOME_API);
+          if (refusal) return { ok: false, error: refusal };
+        }
+        return { ok: true, output: answerForMinor(call, workshop.answer(requested, person.person), minor) };
+      }
       case 'devices.channels':
         return { ok: true, output: setup.channels(DeviceChannelsInput.parse(input), person) };
       case 'push.setup':

@@ -427,6 +427,9 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
     hasImport: () => !!moving?.snapshot().broughtIn,
     now,
     rules: rules.workshop,
+    windowRun: rules.windowRun,
+    preview: (step) => notify.preview(step),
+    owner: ownerOf,
     emit: (message) =>
       live((conn) => roleOf(conn.person) !== 'member' && rulesHelpersRouteAllowed(conn.route), message),
   });
@@ -488,7 +491,13 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
     link: () => home.ownLink === true,
     now: () => now().getTime(),
     onChange: (person) => live((conn) => conn.person === person, { kind: 'changed', what: ['notify'] }),
+    onAnswer: rules.windowAnswered,
+    active: rules.windowActive,
+    people: () => home.people,
   });
+  const owner = ownerOf();
+  const primary = owner?.ways.find((w) => w.kind === 'browser' || w.kind === 'phone');
+  if (owner && primary) notify.seed({ ...primary, person: owner.person });
   const sensors = createDemoAppSensors(
     () => now().getTime(),
     (id) => home.people.find((p) => p.person === id),
@@ -817,6 +826,7 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
         change((h) => {
           h.people = [person];
         });
+        notify.seed({ ...app, person: person.person });
         await send({
           t: 'join_done',
           person: person.person,
@@ -886,10 +896,11 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
     call: HomeCallName,
     input: Record<string, unknown>,
     who: { person: string; way: string; route: HomeRoute; lang?: 'en' | 'nl' },
+    minor: number,
   ): Promise<CallResult> => {
     const person = home.people.find((p) => p.person === who.person);
-    if (!person) return { ok: false, error: { code: 'removed' } };
-    if (isDemoSetupCall(call)) return setup(call, input, person, who.route, workshop);
+    if (!person?.ways.some((w) => w.way === who.way)) return { ok: false, error: { code: 'removed' } };
+    if (isDemoSetupCall(call)) return setup(call, input, person, who.route, workshop, minor);
     switch (call) {
       case 'app.sensors': {
         const way = person.ways.find((w) => w.way === who.way);
@@ -1112,6 +1123,7 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
         const told = notify.answer(call, input, {
           person: person.person,
           way: who.way,
+          role: person.role,
           wayName: person.ways.find((w) => w.way === who.way)?.name ?? person.name,
         });
         if (told) return told;
@@ -1139,7 +1151,7 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
         if (quickly) return quickly;
         const sorted = moveAi.answer(call, input, { role: person.role });
         if (sorted) return sorted;
-        const ruled = rules.answer(call, input, { role: person.role, name: person.name });
+        const ruled = rules.answer(call, input, { role: person.role, name: person.name, minor });
         if (ruled) return ruled;
         const energized = energy.answer(call, input);
         if (energized) return energized;
@@ -1195,6 +1207,7 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
     if (!target) return;
     sensors.forget(person);
     notify.forget({ person });
+    modes.forget(person);
     change((h) => {
       h.people = h.people.filter((p) => p.person !== person);
       h.invites = h.invites.filter((i) => i.person !== person);
@@ -1374,7 +1387,7 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
     // From 2.22 Bring in reads the zip and the Home box's own connection in one preview: not without a connection.
     if (parsed.call === 'import.preview' && from?.combineLive && migration.migration().homeAssistant === null)
       return { ok: false, error: { code: 'home_assistant', problem: 'not_connected' } };
-    const result = await answer(parsed.call, (parsed.input ?? {}) as Record<string, unknown>, conn);
+    const result = await answer(parsed.call, (parsed.input ?? {}) as Record<string, unknown>, conn, minor);
     if (!result.ok) return { ok: false, error: errorForMinor(result.error, minor, HOME_API) };
     // From 2.22 the preview says what it read, and what the folder added that the connection doesn't show.
     if (parsed.call === 'import.preview' && minor >= HOME_MOVE_IN_MINOR) {

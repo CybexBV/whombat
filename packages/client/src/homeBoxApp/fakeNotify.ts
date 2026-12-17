@@ -4,7 +4,19 @@
  * the box's own Link off they wait (`registered: false`) and every answer says `link: false`, as a Home box does. No
  * push is ever sent and no token is ever answered.
  */
-import type { HomeError, NotifyDeviceRow, NotifySettings } from '@whombat/home-api/v2';
+import {
+  type DryRun,
+  type HomeError,
+  type HomeRole,
+  type NotifyDeviceRow,
+  NotifySettings,
+  NotifySettingsSetInput,
+  type RuleDo,
+  type RuleRun,
+  roleMay,
+} from '@whombat/home-api/v2';
+
+import { quietNow, windowAlert } from './fakeIncidents';
 
 /** Who asks: the person and the way in their session came by. */
 export interface FakeHomeNotifyCaller {
@@ -12,6 +24,7 @@ export interface FakeHomeNotifyCaller {
   way: string;
   /** The way in's name, which names the device in the list. */
   wayName: string;
+  role: HomeRole;
 }
 
 export type FakeHomeNotifyAnswer = { ok: true; output: unknown } | { ok: false; error: HomeError };
@@ -23,6 +36,9 @@ export interface FakeHomeNotify {
     input: Record<string, unknown>,
     caller: FakeHomeNotifyCaller,
   ): FakeHomeNotifyAnswer | undefined;
+  preview(step: Extract<RuleDo, { do: 'notify' }>): DryRun['messages'][number]['recipients'];
+  /** The demo starts with a push accepted on this one device. */
+  seed(device: { person: string; way: string; name: string; kind: string }): void;
   /** A way in or a person went: their devices go with them. */
   forget(match: { person?: string; way?: string }): void;
 }
@@ -33,16 +49,20 @@ export const FAKE_HOME_NOTIFY_DEVICE = 'dev_fakehomebox';
 type Kept = Omit<NotifyDeviceRow, 'thisOne' | 'registered'> & { person: string };
 type Own = Omit<NotifySettings, 'link'>;
 
-const DEFAULTS: Own = { rules: true, deviceProblems: true, boxProblems: true, urgent: true };
+const DEFAULTS: Own = { rules: true, deviceProblems: true, boxProblems: true, urgent: true, quiet: null };
 
 export function createFakeHomeNotify(options: {
   /** Whether the Home box's own Link is on now. */
   link: () => boolean;
   now?: () => number;
+  onAnswer: (run: RuleRun) => void;
+  active: () => boolean;
+  people: () => readonly { person: string; name: string; role: HomeRole }[];
   /** This person's devices or settings changed (`changed` with `notify` to their sessions). */
   onChange?: (person: string) => void;
 }): FakeHomeNotify {
   const now = options.now ?? Date.now;
+  const alert = windowAlert(now, options.onAnswer);
   const devices = new Map<string, Kept>();
   const settings = new Map<string, Own>();
   const changed = (person: string) => options.onChange?.(person);
@@ -54,8 +74,56 @@ export function createFakeHomeNotify(options: {
     link: options.link(),
   });
   return {
+    preview({ to, incident }) {
+      return options
+        .people()
+        .filter(
+          ({ person, role }) =>
+            ('everyone' in to || to.people.includes(person)) &&
+            (!incident ||
+              (roleMay(role, incident.minRole) && (!incident.roles || incident.roles.includes(role)))),
+        )
+        .map(({ person, name }) => {
+          const prefs = settings.get(person) ?? DEFAULTS;
+          const muted = !prefs.rules || (incident?.quiet === 'respect' && quietNow(prefs.quiet, now()));
+          const registered = [...devices.values()].some((d) => d.person === person);
+          return {
+            person,
+            name,
+            would: muted ? 'muted' : !registered ? 'no_devices' : !options.link() ? 'link_off' : 'deliver',
+          };
+        });
+    },
+    seed({ person, way, name, kind }) {
+      devices.set(way, {
+        person,
+        way,
+        name,
+        platform: kind === 'phone' ? 'fcm' : 'webpush',
+        since: new Date(now()).toISOString(),
+      });
+      alert.accept({ person, way });
+    },
     answer(call, input, caller) {
       switch (call) {
+        case 'notify.alert.open':
+        case 'notify.alert.reply': {
+          const prefs = settings.get(caller.person) ?? DEFAULTS;
+          const ref = String(input.ref);
+          if (!prefs.rules || !options.active() || devices.get(caller.way)?.person !== caller.person)
+            return ok(
+              call === 'notify.alert.open' ? { status: 'unknown' } : { status: 'refused', why: 'unknown' },
+            );
+          if (call === 'notify.alert.open') {
+            const delivered = alert.delivered();
+            const result = alert.open(caller, ref);
+            if (!delivered && alert.delivered()) changed(caller.person);
+            return ok(result);
+          }
+          const result = alert.reply(caller, ref, String(input.action), options.link(), prefs.quiet);
+          if (result.status === 'answered' && !result.again) changed(caller.person);
+          return ok(result);
+        }
         case 'notify.devices':
           return ok(list(caller));
         case 'notify.register': {
@@ -83,24 +151,34 @@ export function createFakeHomeNotify(options: {
           // Only the person's own: another's way reads as nothing there.
           if (!kept || kept.person !== caller.person) return ok({ removed: false });
           devices.delete(way);
+          alert.forget({ way });
           changed(caller.person);
           return ok({ removed: true });
         }
         case 'notify.settings':
-          return ok({ ...(settings.get(caller.person) ?? DEFAULTS), link: options.link() });
+          return ok(
+            NotifySettings.parse({ ...(settings.get(caller.person) ?? DEFAULTS), link: options.link() }),
+          );
         case 'notify.settings.set': {
-          const next = { ...(settings.get(caller.person) ?? DEFAULTS) };
-          for (const key of Object.keys(DEFAULTS) as (keyof Own)[])
-            if (typeof input[key] === 'boolean') next[key] = input[key] as boolean;
+          const update = NotifySettingsSetInput.parse(input);
+          if (update.quiet) {
+            try {
+              new Intl.DateTimeFormat('en', { timeZone: update.quiet.timeZone });
+            } catch {
+              return { ok: false, error: { code: 'invalid_input', paths: ['quiet.timeZone'] } };
+            }
+          }
+          const next = { ...(settings.get(caller.person) ?? DEFAULTS), ...update };
           settings.set(caller.person, next);
           changed(caller.person);
-          return ok({ ...next, link: options.link() });
+          return ok(NotifySettings.parse({ ...next, link: options.link() }));
         }
         default:
           return undefined;
       }
     },
     forget(match) {
+      alert.forget(match);
       for (const [way, kept] of devices)
         if ((match.way && way === match.way) || (match.person && kept.person === match.person))
           devices.delete(way);

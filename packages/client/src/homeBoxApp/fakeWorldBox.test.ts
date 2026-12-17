@@ -14,6 +14,7 @@ import {
   CHANNEL_EXAMPLES,
   GROUP_EXAMPLES,
   RULES_HELPERS_EXAMPLES as helpers,
+  INES_QUIET,
   LEDGER_EXAMPLES,
   MOTION_TEMPLATE,
   PUSH_EXAMPLES,
@@ -29,6 +30,7 @@ import { FAKE_HOME_ASSISTANT, type FakeMigrationScenario } from '../homeBox/fake
 import { openHomeAppSessionOverPipe } from '../homeBox/v2/app-session';
 import { joinHomeBoxByInviteOverPipe, joinHomeBoxOverPipe } from '../homeBox/v2/join';
 import type { HomeLiveEvent } from '../homeBox/v2/session';
+import { WINDOW_ALERT } from './fakeIncidents';
 import {
   FAKE_WORLD_HOME_LETTERS,
   type FakeWorldHome,
@@ -934,4 +936,109 @@ describe('operation reviews over a sealed Home session', () => {
       await older.close();
     }
   });
+});
+
+it('isolates a sealed alert by way, shares consent across the same person’s sessions and protects edits on downgrade', async () => {
+  const { box } = await start('fresh');
+  const first = await generateIdentity();
+  await joinHomeBoxOverPipe({
+    pipe: letters(box),
+    appIdentity: first,
+    letters: FAKE_WORLD_HOME_LETTERS,
+    name: 'Eli Park',
+    joiner: { kind: 'phone', device: 'Blue phone' },
+  });
+  const phone = await session(box, first, 'home_network', 'phone');
+  const person = (await phone.call('me', {})).person;
+  const invite = await phone.call('invites.make', { person, kind: 'app' });
+  const second = await generateIdentity();
+  await joinHomeBoxByInviteOverPipe({
+    pipe: letters(box),
+    appIdentity: second,
+    expectedHomeBoxPeerId: box.key as PeerIdString,
+    code: invite.link.code,
+    joiner: { kind: 'phone', device: 'Other phone' },
+  });
+  const other = await session(box, second, 'home_network', 'phone');
+  const legacy = await session(box, first, 'home_network', 'phone', 29);
+  const guest = await generateIdentity();
+  const waiting = joinHomeBoxOverPipe({
+    pipe: letters(box),
+    appIdentity: guest,
+    letters: FAKE_WORLD_HOME_LETTERS,
+    name: 'Niko Reed',
+    joiner: { kind: 'browser', device: 'Tablet' },
+  });
+  await expect.poll(() => box.home().joins.length).toBe(1);
+  box.ownerAnswers('member');
+  expect((await waiting).ok).toBe(true);
+  const member = await session(box, guest);
+  try {
+    const { ref, rule } = WINDOW_ALERT;
+    const reply = { ref, action: 'checking' };
+    expect(await phone.call('notify.alert.open', { ref })).toMatchObject({
+      status: 'alert',
+      alert: { late: false },
+    });
+    await other.call('notify.register', {
+      token: { platform: 'apns', token: 'a'.repeat(64), appId: 'com.whombat.app' },
+    });
+    expect(await other.call('notify.alert.open', { ref })).toEqual({ status: 'unknown' });
+    expect(await other.call('notify.alert.reply', reply)).toEqual({ status: 'refused', why: 'unknown' });
+    await phone.call('notify.settings.set', { quiet: INES_QUIET });
+    expect((await other.call('notify.settings', {})).quiet).toEqual(INES_QUIET);
+    expect((await member.call('notify.settings', {})).quiet).toBeNull();
+    expect(await member.call('notify.alert.open', { ref })).toEqual({ status: 'unknown' });
+    expect(await member.call('notify.alert.reply', reply)).toEqual({ status: 'refused', why: 'unknown' });
+    expect(await legacy.call('notify.settings', {})).not.toHaveProperty('quiet');
+    await expect(legacy.call('notify.alert.open', { ref })).rejects.toMatchObject({ code: 'unknown_call' });
+    await expect(legacy.call('presence.inputs', {})).rejects.toMatchObject({ code: 'unknown_call' });
+    const old = await legacy.call('rule', { rule });
+    expect(old).toMatchObject({ editable: false, body: { until: null } });
+    await expect(
+      legacy.call('rules.draft', { rule, name: old.name, body: old.body, takesOver: [] }),
+    ).rejects.toMatchObject({ code: 'unsupported_version' });
+    const current = await phone.call('rule', { rule });
+    if (current.body.kind !== 'steps') throw Error('missing steps');
+    const save = {
+      action: 'template.save',
+      name: 'Window check',
+      about: 'An open window',
+      body: { ...current.body, until: null },
+      params: [],
+    } as const;
+    const saved = await phone.call('rules.workshop', { ...save, params: [] });
+    if (saved.status !== 'saved' || saved.saved.what !== 'template') throw Error(saved.status);
+    const template = saved.saved.template;
+    const older = await legacy.call('rules.workshop', { action: 'template', template });
+    if (older.status !== 'template') throw Error(older.status);
+    expect(JSON.stringify(older.template.body)).not.toContain('incident');
+    await expect(
+      legacy.call('rules.workshop', {
+        ...save,
+        params: [],
+        template,
+        revision: older.template.revision,
+        body: older.template.body,
+      }),
+    ).rejects.toMatchObject({ code: 'unsupported_version' });
+    await phone.call('presence.share.set', { sharing: true });
+    const state = await other.call('presence.inputs', {});
+    const input = { revision: state.revision, ref: state.inputs[0]?.ref ?? '', consent: true };
+    const privateInputs = await member.call('presence.inputs', {});
+    expect(
+      await member.call('presence.inputs.set', { ...input, revision: privateInputs.revision }),
+    ).toMatchObject({ status: 'refused', why: 'unknown_ref' });
+    expect(await phone.call('presence.inputs.set', input)).toMatchObject({ status: 'inputs' });
+    expect(await other.call('presence.inputs.set', input)).toMatchObject({ why: 'stale' });
+    expect((await other.call('presence.inputs', {})).inputs[0]?.counts).toBe(true);
+    expect(await phone.call('notify.alert.reply', reply)).toMatchObject({ status: 'answered', again: false });
+    expect(await other.call('notify.alert.reply', reply)).toEqual({ status: 'refused', why: 'unknown' });
+    expect((await legacy.call('rules.runs', { rule })).runs[0]).toMatchObject({
+      because: { by: 'program', reason: 'alert_answered' },
+      notified: [{ why: 'link_off' }],
+    });
+  } finally {
+    await Promise.all([phone.close(), other.close(), legacy.close(), member.close()]);
+  }
 });

@@ -10,6 +10,7 @@ import {
   instantiateTemplate,
   type Reading,
   type RuleBody,
+  type RuleRun,
   RulesHelpersInput,
   RulesWorkshopInput,
   RulesWorkshopOutput,
@@ -17,6 +18,8 @@ import {
   type WorkshopTemplate,
 } from '@whombat/home-api/v2';
 import { MOTION_TEMPLATE, WORKSHOP_EXAMPLES } from '@whombat/home-api/v2/examples';
+import { WINDOW_ALERT, windowDeliveries } from './fakeIncidents';
+import type { FakeHomeNotify } from './fakeNotify';
 import { createFakeWorkshopHelpers } from './workshopHelpersFake';
 
 type Input = RulesWorkshopInput;
@@ -36,6 +39,9 @@ export interface FakeWorkshopOptions {
   emit?: (message: HomeLiveMessage) => void;
   hasImport?: () => boolean;
   rules?: FakeWorkshopRules;
+  preview?: FakeHomeNotify['preview'];
+  owner?: () => { person: string; name: string } | undefined;
+  windowRun?: (run: string) => RuleRun | undefined;
   /** Whether the home has this value (`device.word`); every value when left out. */
   known?: (value: string) => boolean;
   /** A value's name, for a dry run's expected changes. */
@@ -145,11 +151,13 @@ export function createFakeWorkshop(options: FakeWorkshopOptions = {}) {
               step: i,
               title: step.title,
               urgent: step.urgent,
-              recipients: RECIPIENTS.map((r) => ({
-                person: r.person,
-                name: r.name,
-                would: r.status === 'sent' ? ('deliver' as const) : (r.status as 'muted' | 'no_devices'),
-              })),
+              recipients: step.incident
+                ? (options.preview?.(step) ?? [])
+                : RECIPIENTS.map((r) => ({
+                    person: r.person,
+                    name: r.name,
+                    would: r.status === 'sent' ? ('deliver' as const) : (r.status as 'muted' | 'no_devices'),
+                  })),
             },
           ]
         : [],
@@ -327,6 +335,9 @@ export function createFakeWorkshop(options: FakeWorkshopOptions = {}) {
         if (!rule) return refused('not_found');
         const notify = rule.body.kind === 'steps' ? rule.body.do.findIndex((s) => s.do === 'notify') : -1;
         const step = rule.body.kind === 'steps' ? rule.body.do[notify] : undefined;
+        if (input.rule === WINDOW_ALERT.rule)
+          return windowDeliveries(options.windowRun?.(input.run), options.owner?.());
+        if (step?.do === 'notify' && step.incident) return refused('not_found');
         const example = WORKSHOP_EXAMPLES.deliveries.output;
         return {
           status: 'deliveries',

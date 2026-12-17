@@ -36,11 +36,15 @@ import {
   type RulesOperationsInput,
   RulesOperationsOutput,
   type RuleWhen,
-  type RunSummary,
+  RunSummary,
   readCall,
+  roleMay,
+  ruleEditableForMinor,
+  ruleEditRefusal,
   type SceneRow,
   type ValueTest,
 } from '@whombat/home-api/v2';
+import { WINDOW_ALERT, windowRule } from '../homeBoxApp/fakeIncidents';
 import type { FakeHomeState } from './fakeHome';
 import { automationGroup, createDemoOperations } from './fakeOperations';
 import { fakeRoomCopy } from './fakeRoomCopy';
@@ -55,8 +59,11 @@ export interface FakeHomeRules {
   answer(
     call: string,
     input: Record<string, unknown>,
-    who: { role: 'owner' | 'admin' | 'member'; name: string; screen?: boolean },
+    who: { role: 'owner' | 'admin' | 'member'; name: string; screen?: boolean; minor?: number },
   ): Promise<FakeRulesAnswer> | undefined;
+  windowRun(run: string): RuleRun | undefined;
+  windowActive(): boolean;
+  windowAnswered(run: RuleRun): void;
   importOperations(action: 'preview' | 'commit' | 'clear'): { operations?: ImportOperationCounts };
   /** A room's scene buttons, in the Home box's order. */
   roomScenes(room: string): { scene: string; name: string }[];
@@ -751,7 +758,7 @@ function daysWords(days: readonly string[] | undefined): string {
   return ` on ${days.map((d) => DAY_NAMES[d]).join(', ')}`;
 }
 
-function whenWords(w: RuleWhen, pages: Pages, people: PersonNames): string {
+function whenWords(w: RuleWhen, pages: Pages, people: PersonNames, steps: readonly RuleDo[]): string {
   switch (w.on) {
     case 'value': {
       const minutes = w.for ? Math.round(w.for / 60) : 0;
@@ -768,6 +775,15 @@ function whenWords(w: RuleWhen, pages: Pages, people: PersonNames): string {
     }
     case 'every':
       return `every ${w.minutes} minutes`;
+    case 'alert_answer': {
+      for (const d of steps)
+        if (d.do === 'notify' && d.incident?.key === w.incident) {
+          if (w.action === 'acknowledge') return `when someone acknowledges ‘${d.title}’`;
+          const action = d.incident.actions.find((a) => a.id === w.action);
+          if (action) return `when someone chooses ‘${action.label}’ for ‘${d.title}’`;
+        }
+      return 'when someone answers the alert';
+    }
     case 'start':
       return 'when the Home box starts';
     case 'mode':
@@ -826,6 +842,15 @@ function stepsWords(
     if (d.do === 'scene') return `${scenes.get(d.scene)?.name ?? 'a scene'} is set`;
     if (d.do === 'mode') return `the home switches to ${MODE_WORDS[d.to]}`;
     if (d.do === 'notify') {
+      if (d.incident) {
+        const audience =
+          'everyone' in d.to
+            ? (d.incident.roles ?? (['owner', 'admin', 'member'] as const))
+                .filter((role) => roleMay(role, d.incident?.minRole ?? 'member'))
+                .join(', ')
+            : d.to.people.map((p) => people(p) ?? 'someone').join(' and ');
+        return `send ${d.urgent ? 'an urgent' : 'an'} alert to ${audience || 'no eligible recipients'} (‘${d.title}’)`;
+      }
       const to =
         'everyone' in d.to ? 'everyone' : d.to.people.map((p) => people(p) ?? 'someone').join(' and ');
       return `${to} ${'everyone' in d.to || d.to.people.length > 1 ? 'get' : 'gets'} ${d.urgent ? 'an urgent' : 'a'} message: ‘${d.says.replace(/[.!?]+$/, '')}’`;
@@ -845,12 +870,13 @@ function ruleSays(
   scenes: Map<string, SceneRow>,
   people: PersonNames,
 ): string {
-  const when = body.when.map((w) => whenWords(w, pages, people)).join(' or ');
+  const steps = [...body.do, ...(body.until?.do ?? [])];
+  const when = body.when.map((w) => whenWords(w, pages, people, steps)).join(' or ');
   const onlyIf = body.onlyIf.length
     ? `, if ${body.onlyIf.map((i) => ifWords(i, pages, people)).join(' and ')}`
     : '';
   const until = body.until
-    ? `; ${whenWords(body.until.when, pages, people)}, ${stepsWords(body.until.do, pages, scenes, people)}`
+    ? `; ${whenWords(body.until.when, pages, people, steps)}, ${stepsWords(body.until.do, pages, scenes, people)}`
     : '';
   return sentence(`${when}${onlyIf}, ${stepsWords(body.do, pages, scenes, people)}${until}`).slice(0, 600);
 }
@@ -1003,6 +1029,9 @@ export function createFakeHomeRules(options: FakeHomeRulesOptions): FakeHomeRule
     } as RuleDetail);
   }
 
+  const windowCheck = windowRule(owner, now().getTime());
+  rules.set(WINDOW_ALERT.rule, windowCheck.detail);
+  runsOf.set(WINDOW_ALERT.rule, windowCheck.runs);
   const scenes = new Map<string, SceneRow>();
   for (const s of sceneSeeds()) {
     const scene = id16('hs', s.key);
@@ -1277,21 +1306,29 @@ export function createFakeHomeRules(options: FakeHomeRulesOptions): FakeHomeRule
   const answer = async (
     call: string,
     input: Record<string, unknown>,
-    who: { role: 'owner' | 'admin' | 'member'; name: string; screen?: boolean },
+    who: { role: 'owner' | 'admin' | 'member'; name: string; screen?: boolean; minor?: number },
   ): Promise<FakeRulesAnswer> => {
     switch (call) {
       case 'rules': {
         const all = listed(input.room as string | undefined);
         const limit = (input.limit as number | undefined) ?? 50;
         const start = input.after ? Number(String(input.after).replace('p', '')) : 0;
-        const page = all.slice(start, start + limit);
+        const page = all.slice(start, start + limit).map((row) => {
+          const stored = rules.get(row.rule);
+          return stored && !ruleEditableForMinor(stored.body, who.minor ?? minor)
+            ? { ...row, editable: false }
+            : row;
+        });
         const next = start + limit < all.length ? `p${start + limit}` : null;
         return { ok: true, output: { rules: page, total: all.length, next } };
       }
       case 'rule': {
         const r = rules.get(input.rule as string);
         if (!r) return refuse({ code: 'not_found', what: 'rule' } as HomeError);
-        return { ok: true, output: r };
+        return {
+          ok: true,
+          output: ruleEditableForMinor(r.body, who.minor ?? minor) ? r : { ...r, editable: false },
+        };
       }
       case 'rules.reuse': {
         if (!may(who) || who.screen) return refuse({ code: 'not_allowed', need: 'admin' });
@@ -1301,7 +1338,15 @@ export function createFakeHomeRules(options: FakeHomeRulesOptions): FakeHomeRule
         const r = rules.get(input.rule as string);
         if (!r) return refuse({ code: 'not_found', what: 'rule' } as HomeError);
         const limit = (input.limit as number | undefined) ?? 50;
-        return { ok: true, output: { runs: (runsOf.get(r.rule) ?? []).slice(0, limit), next: null } };
+        const start = input.after ? Number(String(input.after).replace('p', '')) : 0;
+        const runs = runsOf.get(r.rule) ?? [];
+        return {
+          ok: true,
+          output: {
+            runs: runs.slice(start, start + limit),
+            next: start + limit < runs.length ? `p${start + limit}` : null,
+          },
+        };
       }
       case 'rules.operations':
         if (!may(who) || who.screen) return refuse({ code: 'not_allowed', need: 'admin' });
@@ -1434,7 +1479,14 @@ export function createFakeHomeRules(options: FakeHomeRulesOptions): FakeHomeRule
         rules.set(r.rule, next);
         const accepted = check?.commit(next.rule);
         emit({ kind: 'changed', what: ['rules'] } as HomeLiveMessage);
-        return { ok: true, output: { ...row(next), ...accepted } };
+        return {
+          ok: true,
+          output: {
+            ...row(next),
+            ...(!ruleEditableForMinor(next.body, who.minor ?? minor) && { editable: false }),
+            ...accepted,
+          },
+        };
       }
       case 'rules.delete': {
         if (!may(who)) return refuse({ code: 'not_allowed', need: 'admin' });
@@ -1524,25 +1576,52 @@ export function createFakeHomeRules(options: FakeHomeRulesOptions): FakeHomeRule
 
   const minor = options.minor ?? HOME_API.minor;
   return {
+    windowRun: (id) => windowCheck.runs.find((r) => r.run === id),
+    windowActive: () =>
+      rules.get(WINDOW_ALERT.rule)?.body === windowCheck.detail.body && !!rules.get(WINDOW_ALERT.rule)?.on,
+    windowAnswered(run) {
+      const current = rules.get(WINDOW_ALERT.rule);
+      if (!current) return;
+      windowCheck.runs.unshift(run);
+      current.lastRun = RunSummary.parse(run);
+      current.runs = windowCheck.runs.map((r) => RunSummary.parse(r));
+      emit({ kind: 'changed', what: ['rules'] });
+    },
     answer(call, input, who) {
       if (!RULE_CALLS.includes(call)) return undefined;
+      const agreed = Math.min(who.minor ?? minor, minor);
       if (
+        call === 'rules.draft' ||
         call === 'rules.operations' ||
         call === 'rules.save' ||
         call === 'scenes.save' ||
         call === 'rules.switch'
       ) {
-        const read = readCall('home_box', call, input, minor, minor);
+        const read = readCall('home_box', call, input, agreed, minor);
         if (!read.ok) return Promise.resolve(refuse(read.error));
+      }
+      if (call === 'rules.draft' || call === 'rules.save') {
+        const draft = call === 'rules.save' ? drafts.get(String(input.draft)) : undefined;
+        const proposed = draft?.kind === 'rule' ? draft.input : undefined;
+        const stored = rules.get(String(proposed?.rule ?? input.rule));
+        for (const body of [stored?.body, proposed?.body]) {
+          if (!body) continue;
+          const refusal = ruleEditRefusal(body, agreed, { major: 2, minor });
+          if (refusal) return Promise.resolve(refuse(refusal));
+        }
       }
       // As a Home box at its minor answers: below 2.17 a step left out of a scene is refused as read only.
       return answer(call, input, who).then((out) =>
         out.ok
           ? {
               ok: true,
-              output: answerForMinor(call as HomeCallName, out.output as HomeCallOutput<HomeCallName>, minor),
+              output: answerForMinor(
+                call as HomeCallName,
+                out.output as HomeCallOutput<HomeCallName>,
+                agreed,
+              ),
             }
-          : refuse(errorForMinor(out.error, minor, { major: 2, minor })),
+          : refuse(errorForMinor(out.error, agreed, { major: 2, minor })),
       );
     },
     importOperations(action) {
