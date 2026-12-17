@@ -40,7 +40,10 @@ the owner's mobile data.
 
 A person with the owner’s session can enable fixed recovery checks for one pairing. The box generates
 its own Android debugging key. The owner checks its fingerprint and approves it on the Pixel. A check
-reads the installed Gateway version, its recovery service and whether every modem is idle. A start
+reads the installed Gateway version, its recovery service and whether every modem is idle. Android
+also supplies a fixed set of readings about startup, permissions, updates, hardware and the network.
+Only the owner can inspect those readings. Whombat keeps numerical samples for trends. It never keeps
+Android logs, identifiers, phone numbers, network names or app inventories with them. A start
 opens Gateway through its normal launcher only after two complete idle checks. It never forces a stop,
 unlocks the phone, changes a permission or sends a message.
 
@@ -63,3 +66,23 @@ computer are the trust boundary during this first exchange. Manual code entry st
 The owner can finish in Connections or ask support on Look and fix to finish the same setup.
 Both paths use the same signed command. Neither gives the assistant a pairing tool, starts
 debugging or allows backup data.
+
+## LGW-07 Manage the Pixel from the owner's browser
+
+Fixed checks, automatic recovery and interactive access are separate choices. The owner can allow the
+box to try starting a stopped Gateway within the existing idle and backup safeguards. A phone that
+has rebooted may still need a first unlock for texts, even if its call service is ready. Missing readings
+remain unknown. Recovery never enters an unlock code or starts a full debugging session.
+
+Interactive management requires Manage and the owner's enrolled session. The owner requests it
+each time. A browser proves possession of a fresh one-use secret on that same encrypted connection.
+Android authorizes the browser's own debugging key independently. The appliance relays bytes between
+a private local socket and that session. There is no public debug port. A user who approves this session
+gives the browser Android shell privileges. Keep this power out of the assistant and ordinary page
+actions. Record the request in signed history without tokens, package names, screen contents or files.
+
+The browser checks the bundled screen server before sending it. Android's secure windows and screen
+lock stay in force. Updates to existing apps require review and a matching signature. The owner supervises
+Android updates because they can interrupt service or remove root access. A portable settings file can
+propose changes to battery care, phone switches and the data limit. It cannot grant access, enable backup
+or copy credentials. The connection must still match when each reviewed change is made.

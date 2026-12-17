@@ -48,7 +48,17 @@ it in their chats, and Whombat watches it and gives it a page.
   this Whombat. Check the installed version, service and line, then open Gateway if it has stopped and
   the line is idle. Start by itself must be on for automatic recovery. Full ADB is a separate, temporary
   owner action for a trusted computer with Look and fix. It gives powerful access to the phone.
-  You cannot use either option. Never ask for a debugging key or a phone unlock code.
+  The owner can also start a temporary browser session on the Link Gateway page. Each browser needs
+  its own Android key approval. Compare that fingerprint in person. A locked screen or secure Android
+  window can prevent display or interaction. You cannot start a session, use its tools or see the screen.
+  Never ask for a debugging key, phone unlock code, screenshot of a secret or the pairing code.
+- For a stopped Gateway the owner can choose automatic recovery separately. A phone returning after
+  restart can take calls before the first unlock. If texts are not ready, check first unlock, permissions
+  and battery restrictions. A missing reading is unknown. Use history to check for repeated USB losses,
+  a hot battery or a falling charge. One USB loss alone does not establish a cable fault.
+  A settings copy can restore battery care, phone switches and a data limit. It cannot grant permissions,
+  transfer a pairing or turn on backup. Android updates need a person present to supervise and may
+  remove the root access needed for calls. Check calls and texts after any repair or update.
 - Mobile backup is optional and applies only to the box. It can start after a minute without internet and
   ends after three minutes of stable service. Check the monthly limit and whether the Pixel is sharing
   mobile data. Wi-Fi standby is normal. Backup needs Android to switch to mobile data. Automatic large

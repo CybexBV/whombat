@@ -439,6 +439,9 @@ never contacts Android over ADB. Ordinary Gateway pairing and mobile backup work
 | `start` | Check again and open Gateway with its launcher intent if installed, stopped and idle. |
 | `disable` | Cancel access and remove the local key. Forgetting the connection also removes its key. |
 | `open` | Allow one root connection on `/run/whombat-link-gateway/adb.sock` for 60 seconds. The computer uses its own Android authorization. |
+| `browser` | Allow one connection by the server UID to `/run/whombat-link-gateway/browser.sock`. Android authenticates the browser independently. |
+| `recovery_on` | Allow automatic attempts to open a stopped Gateway with the checks key for this pairing. |
+| `recovery_off` | Stop automatic recovery. Leave the checks key and manual checks available. |
 | `close` | Cancel waiting or connected access immediately. |
 
 `Adb` contains `enabled`, `state` (off, unknown, absent, unauthorized, ready, busy or unavailable),
@@ -447,6 +450,14 @@ display of the local public key. Optional `version`, `running` and `idle` come f
 at most a minute. A missing fact is unknown. A launch may return `result` of started, already_running,
 not_idle, not_installed, blocked or unconfirmed. Only observation of the service confirms a start.
 
+When present, `recovery` contains `enabled`, `state` (watching, checking, starting, verifying, recovered,
+attention or paused), `attempts` and optionally `last_attempt_s` (seconds ago). The optional `diagnostics`
+contains `complete` plus the available facts in `gateway`, `boot`, `update`, `network`, `system`, `hardware`
+and `recovery`. See `LinkGatewayDiagnostics` in `packages/core/src/domain/link-gateway-diagnostics.ts` for
+units, limits and allowed values. Partial readings omit unknown values. In particular `user_unlocked`
+describes availability of user storage since boot, while `keyguard_locked` describes the screen now.
+No Android dump, terminal output, subscriber identity, network name or app inventory is part of a check.
+
 The worker accepts a root connection on a private Unix socket, sends the 64-byte lowercase hex device
 hash, then relays Android USB frames. The daemon checks the hash against the phone previously seen on
 the authenticated USB network. The hash selects the device. Android authorization remains mandatory.
@@ -454,6 +465,19 @@ For a full session the daemon acknowledges the local helper with byte 1 and rela
 It never uses its own key in that stream. The window closes on first connection. The session ends within
 ten minutes or at the current lease deadline. It also ends on disconnection, a reported busy line,
 pairing refusal, forget, daemon shutdown or activation of mobile backup.
+
+### 3.7 Browser session
+
+The owner’s browser generates 32 random bytes, encodes them as 64 lowercase hex characters and keeps
+that token in memory. It sends `things.action` with `action: "adb_browser"`, the current `pixelPairing`
+stamp and a `target` of SHA-256 over the UTF-8 token, encoded in lowercase hex. The server checks
+the owner and the paired connection, asks the daemon for `browser` and connects immediately. It waits
+for the same one-byte acknowledgment as the computer path. The browser has 30 seconds to open a
+console stream on that connection with `sessionId` equal to `pixel-` followed by the digest, and the token.
+The server verifies the token and rechecks the owner and connection before passing bytes. The ticket
+works once. Console messages carry chunks of the Android byte stream, each prefixed by a four-byte
+big-endian length. Frame boundaries carry no Android meaning. Close, expiry and cancellation end the
+transport. Keep the token, stream data and keys out of history and logs.
 
 ## 4. Names to rely on
 

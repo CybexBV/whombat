@@ -113,3 +113,31 @@ and accepts one local connection. The box exposes no TCP port. Use `exit` to fin
 session from the dashboard. One command consumes the opening. The connection ends within ten minutes
 and can end earlier if the lease expires or the phone or network changes. Applications installed or
 changes made during the session remain. Never paste an Android key or unlock code into a conversation.
+
+## Owner management in a browser
+
+Use a current Chromium browser in a secure context on the owner's device. The owner needs Manage.
+Keep the Pixel nearby when setting up a new browser. Confirm Android's debugging prompt only when
+the fingerprint matches the one on the owner's screen. The browser has its own key. Approval of the
+box's key for checks does not approve the browser, and clearing browser data may require new approval.
+
+1. Check that the normal line is idle and that mobile backup is inactive. If the Pixel is showing an
+   Android approval prompt, check the fingerprint on the trusted browser before accepting.
+2. Open one remote session from the Link Gateway connection. The box takes only one USB debugging
+   connection at a time. Close the computer session first if it is in use. A ticket expires in 30 seconds.
+   Each connection lasts at most ten minutes and can end sooner when the phone or lease changes.
+3. For an unavailable screen, check browser video support, key approval and the lock screen. Android
+   can hide secure windows. Never ask for a PIN in chat. After a reboot, user storage and text messages
+   may still be waiting for the first unlock even when calls are working.
+4. For app maintenance review the package and version and the effect on service. Use only a signed
+   release APK. Watch for the service returning and check calls, messages and the USB link before
+   trying again. A disconnect during an install leaves its result uncertain.
+5. For an Android update, arrange a maintenance window and ensure somebody can unlock the Pixel and
+   recover root access if needed. A system update can disable the calls helper. Confirm the installed
+   build and security patch after restart, then check USB, calls and messages again.
+6. Close the session when done. The owner can revoke debugging approvals in Android. Never put a
+   pairing code, a private key, the browser ticket or screen or file contents in a support log.
+
+The status page and signed history do not contain a screen recording. To investigate a connection
+problem, check only the state and time remaining, whether the box is using mobile data, and whether
+the local debugging worker has a client. Never connect another consumer to an in-use worker.
