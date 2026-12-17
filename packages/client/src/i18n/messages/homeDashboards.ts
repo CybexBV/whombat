@@ -239,7 +239,7 @@ export const HOME_DASHBOARDS_WORDS = treeCatalogs(
       failed: 'Couldn’t save. Try again.',
       showWhen: 'Show when',
       showWhenHint:
-        'Unknown readings stay visible, and urgent alerts always show. Every widget shows while you edit.',
+        'Contact rules use Open now on this page. Unknown readings stay visible. Every widget shows while you edit.',
       when: {
         always: 'Always',
         lights_on: 'While any light is on',
@@ -549,7 +549,7 @@ export const HOME_DASHBOARDS_WORDS = treeCatalogs(
       failed: 'Kon niet bewaren. Probeer het opnieuw.',
       showWhen: 'Tonen wanneer',
       showWhenHint:
-        'Onbekende metingen blijven zichtbaar en dringende meldingen zie je altijd. Tijdens het bewerken zie je elke widget.',
+        'Contactregels gebruiken de contacten bij Nu open op deze pagina. Onbekende metingen blijven zichtbaar. Tijdens het bewerken zie je elke widget.',
       when: {
         always: 'Altijd',
         lights_on: 'Als er een lamp aan is',

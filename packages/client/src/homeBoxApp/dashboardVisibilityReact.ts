@@ -17,7 +17,15 @@ export function useVisibleDashboardSections(
   preview = false,
 ) {
   const active = !preview && state.phase === 'open';
-  const needHealth = active && raw.some((section) => section.showWhen === 'health');
+  const needHealth =
+    active &&
+    raw.some(
+      (section) =>
+        section.showWhen === 'health' ||
+        (!!section.showWhen &&
+          section.kind === 'widget' &&
+          (section.widget.kind === 'health' || section.widget.kind === 'alarm')),
+    );
   const needMedia = active && raw.some((section) => section.showWhen === 'playing');
   const health = useHomeHealth(app, needHealth);
   const media = useHomeMedia(app, {
@@ -47,6 +55,8 @@ export function useVisibleDashboardSections(
     health.isError || !health.list
       ? null
       : health.list.counts.notResponding + health.list.counts.batteryLow + health.list.counts.unknown > 0;
+  const unverified =
+    health.isError || !health.list || health.list.counts.notResponding + health.list.counts.unknown > 0;
   return useMemo(() => {
     if (!active || !raw.some((s) => s.showWhen)) return raw;
     const contacts = raw.flatMap((s) =>
@@ -61,10 +71,14 @@ export function useVisibleDashboardSections(
     return raw.filter((s) => {
       if (s.kind === 'widget') {
         const { widget } = s;
-        if (widget.kind === 'open_now' && dashboardContacts(view, widget.contacts) === null) return true;
-        if (widget.kind === 'health' && needsAttention === null) return true;
+        if (
+          widget.kind === 'open_now' &&
+          widget.contacts.some((id) => dashboardContacts(view, [id]) === null)
+        )
+          return true;
+        if ((widget.kind === 'health' || widget.kind === 'alarm') && unverified) return true;
       }
       return visibleOnDashboard(s, conditions);
     });
-  }, [raw, view, lightsOn, active, playing, needsAttention]);
+  }, [raw, view, lightsOn, active, playing, needsAttention, unverified]);
 }

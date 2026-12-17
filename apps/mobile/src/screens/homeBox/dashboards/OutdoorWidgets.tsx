@@ -507,7 +507,7 @@ function AlarmLive({ place, title, ctx }: { place: DashOutdoorPlace; title: stri
                 ringRadius={8}
                 style={{
                   flex: 1,
-                  minHeight: 36,
+                  minHeight: 44,
                   alignItems: 'center',
                   justifyContent: 'center',
                   borderRadius: 8,
