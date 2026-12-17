@@ -116,7 +116,7 @@ export const HOME_MOVE_MINOR = HOME_CLEAR_IMPORT_MINOR;
 
 /** Whether a Home box moves in three steps (Home API 2.23 or later). */
 export function homeMoveSpoken(api: Pick<HomeApiVersion, 'major' | 'minor'> | null | undefined): boolean {
-  return !!api && (api.major > 2 || (api.major === 2 && api.minor >= HOME_MOVE_MINOR));
+  return !!api && api.major === 2 && api.minor >= HOME_MOVE_MINOR;
 }
 
 /** Whether this role runs the move: owners and admins. Taking control over is the owner's alone. */

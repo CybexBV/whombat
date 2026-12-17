@@ -117,6 +117,7 @@ describe('where the move opens', () => {
     expect(homeMoveSpoken({ major: 2, minor: 22 })).toBe(false);
     expect(homeMoveSpoken({ major: 2, minor: 23 })).toBe(true);
     expect(homeMoveSpoken(null)).toBe(false);
+    expect(homeMoveSpoken({ major: 3, minor: 30 })).toBe(false);
   });
   it('opens on Connect, Bring in, Brought in or Take over as the move stands', () => {
     expect(homeMoveScreen({ state: 'not_started', step: null, takeOver: null })).toBe('connect');
