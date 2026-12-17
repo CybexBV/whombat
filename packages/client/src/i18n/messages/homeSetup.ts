@@ -59,7 +59,7 @@ export const HOME_SETUP_WORDS = treeCatalogs(
       shellyFallback: 'Shelly at {address}',
       tooManyShellys: 'Home reads at most {count} Shellys.',
       pushPort:
-        'A Shelly that sleeps pushes what it measures to port {port} on the Home box: point it there on the Shelly itself, as Home never changes a Shelly. During the shadow week, leave them pointed at Home Assistant.',
+        'A Shelly that sleeps pushes what it measures to port {port} on the Home box: point it there on the Shelly itself, as Home never changes a Shelly. Until you take over, leave them pointed at Home Assistant.',
     },
     backups: {
       kept: {
@@ -341,7 +341,7 @@ export const HOME_SETUP_WORDS = treeCatalogs(
       shellyFallback: 'Shelly op {address}',
       tooManyShellys: 'Thuis leest hoogstens {count} Shellys.',
       pushPort:
-        'Een Shelly die slaapt stuurt wat hij meet naar poort {port} op de Home-box: stel dat in op de Shelly zelf, want Thuis verandert nooit iets aan een Shelly. Laat ze tijdens de schaduwweek naar Home Assistant wijzen.',
+        'Een Shelly die slaapt stuurt wat hij meet naar poort {port} op de Home-box: stel dat in op de Shelly zelf, want Thuis verandert nooit iets aan een Shelly. Laat ze naar Home Assistant wijzen tot je overneemt.',
     },
     backups: {
       kept: {
