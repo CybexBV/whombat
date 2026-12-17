@@ -5,6 +5,8 @@ them once they have been tried on Beta.
 
 ## 17 December 2026
 
+- If Link Gateway stops on your Pixel, you can check it and open it again from Whombat over USB.
+  You can also give an authorized computer a short debugging session. Both options start off.
 - You can restart the move from Home Assistant in your Home box’s Settings. Go through setup again without
   losing your dashboards or changing who controls your home.
 - Bring your familiar Home Assistant dashboard into Home, ask for help with missing controls and see what still
