@@ -1,7 +1,7 @@
 /**
  * The made-up Home box's move from Home Assistant (Home API 2.4, docs/decisions/home.md), shared by fixture mode's
  * Home box (`../homeBoxApp/fake`) and the managed fake world's (`../homeBoxApp/fakeWorldBox`). It answers `migration`,
- * `migration.set`, `import.review`, `import.review.check` and `devices.place`, owns the Home box's own Home Assistant
+ * `migration.set`, `migration.clearImport`, `import.review`, `import.review.check` and `devices.place`, owns the Home box's own Home Assistant
  * connection (`homeAssistant`, `homeAssistant.set`), and adds 2.4's words to the made-up home's older answers: the
  * overview's card, the pause's reason, a shadow day's score, Bring in's automations, and the tries Shadow's pause
  * refused. Shadow really pauses the made-up home's control, and Take over really switches the made-up rules (whose
@@ -496,9 +496,43 @@ export function createFakeMigration(options: FakeMigrationOptions): FakeMigratio
     };
   };
 
+  /** Bumped by every change, so a confirmation from before it no longer clears the import. */
+  let revision = 0;
   const touched = (what: ('migration' | 'rules' | 'devices' | 'rooms' | 'settings')[] = ['migration']) => {
+    revision += 1;
     options.emit({ kind: 'changed', what } as HomeLiveMessage);
     options.onChange?.();
+  };
+
+  /* Clearing the import (2.23) ----------------------------------------------------------------------------------- */
+
+  /**
+   * `migration.clearImport`: a preview with a confirmation, then the clearing. Home's control must be handed back first;
+   * a confirmation from before any change previews again. The move starts over with the Home box's connection kept and
+   * the pause as it is; the made-up home's devices stay, as Home's own.
+   */
+  const clearImport = (input: Record<string, unknown>): FakeMigrationAnswer => {
+    const token = (revision + 1).toString(16).padStart(64, '0');
+    const energy = energyRule();
+    const counts = {
+      devices: homeState.devices.length,
+      rooms: homeState.rooms.length,
+      floors: homeState.floors.length,
+      dashboards: 2,
+      rules: takeOverRows().length + (energy ? 1 : 0),
+      scenes: haTotals().sceneButtons,
+    };
+    const answer = (state: string, confirm: string | null = null, c = counts) => ({
+      ok: true as const,
+      output: { state, confirm, ...c },
+    });
+    if (!s.broughtIn)
+      return answer('empty', null, { devices: 0, rooms: 0, floors: 0, dashboards: 0, rules: 0, scenes: 0 });
+    if (s.phase === 'control') return answer('hand_back');
+    if (input.confirm !== token) return answer('preview', token);
+    s = emptySnapshot(s.connection);
+    touched(['migration', 'rules', 'devices', 'rooms', 'settings']);
+    return answer('cleared');
   };
 
   /* Review items ------------------------------------------------------------------------------------------------- */
@@ -903,6 +937,8 @@ export function createFakeMigration(options: FakeMigrationOptions): FakeMigratio
       }
       case 'migration':
         return { ok: true, output: migration() };
+      case 'migration.clearImport':
+        return clearImport(input);
       case 'migration.set': {
         const parsed = MigrationSetInput.safeParse(input);
         if (!parsed.success) return refuse({ code: 'invalid_input', paths: ['do'] });
@@ -979,6 +1015,7 @@ export function createFakeMigration(options: FakeMigrationOptions): FakeMigratio
     'homeAssistant.set',
     'migration',
     'migration.set',
+    'migration.clearImport',
     'import.review',
     'import.review.check',
     'devices.place',

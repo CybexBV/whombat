@@ -9,12 +9,12 @@ import { createMemoryHistory, createRootRoute, createRouter, RouterProvider } fr
 import { render, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useHomeOverview } from '@whombat/client/home-box/react';
-import { homeMigrateWords, homeMoveInWords } from '@whombat/client/home-box-app';
+import { type HomeAppApi, homeMigrateWords, homeMoveInWords } from '@whombat/client/home-box-app';
 import type { FakeMigrationScenario } from '@whombat/client/home-box-app/fake';
 import { FAKE_DASHBOARD_IDS } from '@whombat/client/home-box-app/fake';
 import { useHomeBoxQueryClient } from '@whombat/client/home-box-app/react';
 import { type ReactNode, useEffect, useState } from 'react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { HOME_DASHBOARDS_FIXTURE_KEY, HOME_MIGRATION_FIXTURE_KEY } from '../../app/homeBoxAppFixtures';
 import { Providers } from '../../app/providers';
 import { type AppServices, createAppServices } from '../../app/services';
@@ -146,6 +146,128 @@ describe('restarting the move', () => {
     migrate('member', 'shadow', '/?restart=true');
     await found('[data-home-migrate="not-yours"]');
     expect(document.querySelector('[data-home-restart-begin]')).toBeNull();
+  });
+});
+
+/** Hands the page's Home box connection to `on` before the page asks it anything. */
+function Tap({ on }: { on: (app: HomeAppApi) => void }) {
+  const app = useHomeBoxHere()?.app;
+  useState(() => app && on(app));
+  return null;
+}
+
+/** The clear page, with every `migration.clearImport` answer passed through `edit` (by how many came before). */
+function clearPage(
+  scenario: FakeMigrationScenario,
+  edit?: (out: Record<string, unknown>, n: number) => Record<string, unknown>,
+) {
+  const calls: Record<string, unknown>[] = [];
+  const box: { app: HomeAppApi | null } = { app: null };
+  const tap = (app: HomeAppApi) => {
+    box.app = app;
+    const real = app.call.bind(app);
+    vi.spyOn(app, 'call').mockImplementation((async (call: string, input: Record<string, unknown>) => {
+      const out = await real(call as never, input as never);
+      if (call !== 'migration.clearImport') return out;
+      calls.push(input);
+      return edit ? edit(out as Record<string, unknown>, calls.length - 1) : out;
+    }) as never);
+  };
+  renderIn(
+    services('owner', scenario),
+    <InHomeBox>
+      <Tap on={tap} />
+      <HomeMigratePage />
+    </InHomeBox>,
+    '/?clear=true',
+  );
+  return Object.assign(calls, { box });
+}
+
+describe('clearing the Home Assistant import', () => {
+  it('shows what goes, needs an explicit yes and opens the move fresh', async () => {
+    const user = userEvent.setup();
+    const calls = clearPage('shadow');
+    const counts = await found('[data-home-clear-import-counts]');
+    expect(counts.textContent).toContain(MW.clear.removes);
+    expect([...calls]).toEqual([{}]);
+    const submit = await found('[data-home-clear-import-submit]');
+    expect((submit as HTMLButtonElement).disabled).toBe(true);
+    await user.click(await found('[data-home-clear-import-sure]'));
+    await user.click(await enabled('[data-home-clear-import-submit]'));
+    await found('[data-home-migrate-step="home_assistant"]');
+    expect(calls).toHaveLength(2);
+    expect(calls[1]).toEqual({ confirm: expect.any(String) });
+    expect(document.querySelector('[data-home-clear-import]')).toBeNull();
+  });
+  it('asks again when the import changed since the preview', async () => {
+    const user = userEvent.setup();
+    const calls = clearPage('shadow');
+    await user.click(await found('[data-home-clear-import-sure]'));
+    // Someone else changes the move meanwhile.
+    await calls.box.app?.call('migration.set', { do: 'keep_listening' });
+    await user.click(await enabled('[data-home-clear-import-submit]'));
+    expect((await found('[data-home-clear-import="stale"] [data-home-clear-import-note]')).textContent).toBe(
+      MW.clear.stale,
+    );
+    expect(checked('[data-home-clear-import-sure]')).toBe(false);
+    expect((document.querySelector('[data-home-clear-import-submit]') as HTMLButtonElement).disabled).toBe(
+      true,
+    );
+    await user.click(await found('[data-home-clear-import-sure]'));
+    await user.click(await enabled('[data-home-clear-import-submit]'));
+    await found('[data-home-migrate-step="home_assistant"]');
+    expect(calls).toHaveLength(3);
+    expect(calls[2]).not.toEqual(calls[1]);
+  });
+  it('sends the owner to Hand back everything first while Home runs part of the home', async () => {
+    clearPage('taking_over');
+    const note = await found('[data-home-clear-import="hand_back"] [data-home-clear-import-note]');
+    expect(note.textContent).toBe(MW.clear.handBack);
+    expect(document.querySelector('[data-home-clear-import-submit]')).toBeNull();
+  });
+  it.each([
+    ['in_use', MW.clear.inUse],
+    ['busy', MW.clear.busy],
+  ] as const)('can’t clear while %s and can look again', async (state, text) => {
+    const user = userEvent.setup();
+    const calls = clearPage('shadow', (out, n) => (n === 0 ? { ...out, state, confirm: null } : out));
+    expect((await found('[data-home-clear-import-note]')).textContent).toBe(text);
+    expect(document.querySelector('[data-home-clear-import-submit]')).toBeNull();
+    await user.click(await enabled('[data-home-clear-import-retry]'));
+    await found('[data-home-clear-import="preview"]');
+    expect(calls).toHaveLength(2);
+  });
+  it('says there is nothing to clear', async () => {
+    clearPage('not_started');
+    expect((await found('[data-home-clear-import="empty"] [data-home-clear-import-note]')).textContent).toBe(
+      MW.clear.empty,
+    );
+    expect(document.querySelector('[data-home-clear-import-sure]')).toBeNull();
+  });
+  it('is the owner’s alone, in Settings and on its page', async () => {
+    renderIn(
+      services('owner', 'not_started'),
+      <InHomeBox>
+        <HomeBoxSettingsPage />
+      </InHomeBox>,
+    );
+    const link = await found('[data-home-migrate-clear]');
+    expect(link.textContent).toBe(MW.clear.label);
+    expect(link.getAttribute('href')).toContain('clear=true');
+  });
+  it('isn’t offered to an admin', async () => {
+    renderIn(
+      services('admin', 'shadow'),
+      <InHomeBox>
+        <HomeBoxSettingsPage />
+        <HomeMigratePage />
+      </InHomeBox>,
+      '/?clear=true',
+    );
+    await found('[data-home-migrate-restart]');
+    expect(document.querySelector('[data-home-migrate-clear]')).toBeNull();
+    expect(document.querySelector('[data-home-clear-import]')).toBeNull();
   });
 });
 

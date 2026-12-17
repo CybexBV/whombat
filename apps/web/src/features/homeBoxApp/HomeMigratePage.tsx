@@ -23,6 +23,8 @@ import {
   type HomeMigrateSplit,
   type HomeMigrateWords,
   homeBoxName,
+  homeClearImportMayRun,
+  homeClearImportSpoken,
   homeDiscoverySpoken,
   homeMigrateBringInView,
   homeMigrateCanPreviewTakeOver,
@@ -43,6 +45,7 @@ import {
   homeMoveInBringInView,
   homeMoveInSourcesView,
   homeMoveInSpoken,
+  homeMoveInWords,
   type Migration,
   type MigrationStep,
 } from '@whombat/client/home-box-app';
@@ -96,6 +99,7 @@ import { useWebI18n } from '../../i18n/provider';
 import hb from '../homeBox/HomeBox.module.css';
 import { WhombatMark } from '../unified/WhombatMark';
 import { type HomeBoxHere, useHomeBoxHere } from './context';
+import { ClearImport } from './HomeClearImport';
 import m from './HomeMigrate.module.css';
 import { Chip, type Ctx, Frame, HaMark, RestartConfirm, StepsHead, WizFoot } from './HomeMigrateBits';
 import { MoveInShadowScreen, ShadowScreen, TakeOverScreen } from './HomeMigrateRun';
@@ -146,6 +150,7 @@ export function HomeMigratePage() {
 
 function Migrate({ here }: { here: HomeBoxHere }) {
   const { tag } = useWebI18n();
+  const toast = useToast();
   const w = useMemo(() => homeMigrateWords(tag), [tag]);
   const placeSpoken = here.state.phase === 'open' && homeDiscoverySpoken(here.state.api);
   const timeZone = useHomePlace(here.app, placeSpoken).data?.timeZone;
@@ -195,6 +200,20 @@ function Migrate({ here }: { here: HomeBoxHere }) {
   const data = migration.data;
   if (!data) return <Frame>{null}</Frame>;
   const screen = homeMigrateScreen(data);
+  if (search.clear && homeClearImportSpoken(here.version) && homeClearImportMayRun(here.role))
+    return (
+      <Frame>
+        <ClearImport
+          key={here.box}
+          ctx={ctx}
+          done={() => {
+            toast.show(homeMoveInWords(tag).clear.done);
+            picked();
+          }}
+          cancel={() => void navigate({ to: `${here.base}/settings` as never, replace: true })}
+        />
+      </Frame>
+    );
   if (moveIn && search.restart && data.state !== 'not_started')
     return (
       <Restart
@@ -299,6 +318,7 @@ function Migrate({ here }: { here: HomeBoxHere }) {
 /** The move page's search: where in the move to open (`routes.tsx` keeps only these). */
 interface MigrateSearch {
   restart?: true;
+  clear?: true;
   take?: true;
   pick?: true;
   sort?: true;

@@ -172,6 +172,29 @@ test.skip(
 );
 
 for (const theme of THEMES) {
+  test(`clear the Home Assistant import from Settings during Shadow (${theme})`, async ({ page }) => {
+    await openMove(page, `${HOME}/settings`, theme, 'shadow');
+    const clear = page.locator('[data-home-migrate-clear]');
+    await expect(page.locator('[data-home-migrate-restart]')).toBeVisible();
+    await settle(page);
+    await shot(page, `clear-settings-${theme}`, '[data-home-migrate-clear]');
+    await clear.click();
+    await expect(page.locator('[data-home-clear-import="preview"] [data-home-clear-import-counts]')).toBeVisible();
+    await page.locator('[data-home-clear-import-cancel]').click();
+    await expect(page.locator('[data-home-migrate-row="shadow"]')).toBeVisible();
+    await clear.click();
+    const submit = page.locator('[data-home-clear-import-submit]');
+    await expect(submit).toBeDisabled();
+    await page.locator('label:has([data-home-clear-import-sure])').click();
+    await expect(page.locator('[data-home-clear-import-sure]')).toBeChecked();
+    await expect(submit).toBeEnabled();
+    await settle(page);
+    await shot(page, `clear-${theme}`);
+    await submit.click();
+    await expect(page.locator('[data-home-migrate-step="home_assistant"]')).toBeVisible();
+    await expect(page.locator('[data-home-clear-import]')).toHaveCount(0);
+  });
+
   test(`restart onboarding from Settings during Shadow (${theme})`, async ({ page, context }) => {
     const mock = await context.newPage();
     await openMock(mock, MIGRATE_MOCK, 'bringin', theme);

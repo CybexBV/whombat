@@ -439,3 +439,23 @@ describe('the made-up Home box and Whombat in fixture mode', () => {
     ).toMatchObject({ ok: false, error: { code: 'home_assistant' } });
   });
 });
+
+describe('clearing the made-up import', () => {
+  it('previews, refuses a stale confirmation and clears in the contract’s shape', async () => {
+    const w = world({ scenario: 'shadow' });
+    const first = await w.read('migration.clearImport');
+    expect(first).toMatchObject({ state: 'preview', confirm: expect.any(String) });
+    await w.step({ do: 'keep_listening' });
+    const again = await w.read('migration.clearImport', { confirm: first.confirm });
+    expect(again.state).toBe('preview');
+    expect(again.confirm).not.toBe(first.confirm);
+    expect((await w.read('migration.clearImport', { confirm: again.confirm })).state).toBe('cleared');
+    expect((await w.read('migration')).state).toBe('not_started');
+    expect((await w.read('pause')).paused).not.toBe(false);
+    expect((await w.read('migration.clearImport')).state).toBe('empty');
+  });
+  it('asks for Hand back while Home runs part of the home', async () => {
+    const w = world({ scenario: 'taking_over' });
+    expect(await w.read('migration.clearImport')).toMatchObject({ state: 'hand_back', confirm: null });
+  });
+});
