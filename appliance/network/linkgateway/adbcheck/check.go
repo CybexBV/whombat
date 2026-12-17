@@ -11,20 +11,31 @@ import (
 	"time"
 )
 
-// Result contains only fixed states and a numeric version. A nil reading is
-// unknown. Idle describes the last pre-launch check. Result is empty for
-// a read-only check.
+// Result contains only fixed states, a numeric version, and optional bounded
+// read-only diagnostics. A nil reading is unknown. Idle describes the last
+// pre-launch check. Result is empty for a read-only check.
 type Result struct {
-	State   string
-	Version string
-	Running *bool
-	Idle    *bool
-	Result  string
+	State       string
+	Version     string
+	Running     *bool
+	Idle        *bool
+	Result      string
+	Diagnostics *Diagnostics
 }
 
 // Check owns conn for one bounded exchange. The caller supplies the relay
 // and the one debugging key that the owner can approve on the phone.
 func Check(ctx context.Context, conn net.Conn, key *rsa.PrivateKey, start bool) Result {
+	return check(ctx, conn, key, start, true)
+}
+
+// CheckApproved is for unattended recovery and admission checks. Never ask
+// Android to approve a new key, and leave the line reading until last.
+func CheckApproved(ctx context.Context, conn net.Conn, key *rsa.PrivateKey, start bool) Result {
+	return check(ctx, conn, key, start, false)
+}
+
+func check(ctx context.Context, conn net.Conn, key *rsa.PrivateKey, start, ownerCheck bool) Result {
 	r := Result{State: "unavailable"}
 	if start {
 		r.Result = "blocked"
@@ -42,7 +53,7 @@ func Check(ctx context.Context, conn net.Conn, key *rsa.PrivateKey, start bool) 
 	}
 
 	c := client{conn: conn}
-	r.State = c.connect(key)
+	r.State = c.connect(key, ownerCheck)
 	if r.State != "ready" {
 		return r
 	}
@@ -59,6 +70,16 @@ func Check(ctx context.Context, conn net.Conn, key *rsa.PrivateKey, start bool) 
 		if info == "missing\n" || (match != nil && match[2] == "false") {
 			if start {
 				r.Result = "not_installed"
+				return r
+			}
+			calls, ok := c.run(callInfo)
+			if !ok {
+				r.State = "unavailable"
+				return r
+			}
+			r.Idle = idle(calls)
+			if ownerCheck {
+				r.Diagnostics = c.collectDiagnostics(ctx, r, new(false))
 			}
 			return r
 		}
@@ -79,7 +100,12 @@ func Check(ctx context.Context, conn net.Conn, key *rsa.PrivateKey, start bool) 
 		}
 		r.Idle = idle(calls)
 		switch {
-		case !start || r.Running == nil:
+		case !start:
+			if ownerCheck {
+				r.Diagnostics = c.collectDiagnostics(ctx, r, new(true))
+			}
+			return r
+		case r.Running == nil:
 			return r
 		case *r.Running:
 			r.Result = "already_running"

@@ -477,6 +477,7 @@ func (d *Daemon) Action(ctx context.Context, secret peer.Secret, action peer.Act
 	d.mu.Lock()
 	if d.leaseMatchesLocked(d.clock.Now(), secret) {
 		d.forceStatusRefresh = true
+		d.noteMaintenanceLocked(d.clock.Now(), action.Action)
 	}
 	d.mu.Unlock()
 	return res, nil

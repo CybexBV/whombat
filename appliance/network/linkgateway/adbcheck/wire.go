@@ -81,12 +81,25 @@ func (c *client) receive() (packet, bool) {
 	return packet{string(b[:4]), le.Uint32(b[4:]), le.Uint32(b[8:]), data}, true
 }
 
+type execStatus int
+
+const (
+	execBroken execStatus = iota
+	execFailed
+	execOK
+)
+
+func (c *client) run(cmd command) (string, bool) {
+	out, st := c.exec(cmd)
+	return out, st == execOK
+}
+
 // Only one stream is open at a time. Without delayed ACKs, each WRTE
 // needs its own OKAY.
-func (c *client) run(cmd command) (string, bool) {
+func (c *client) exec(cmd command) (string, execStatus) {
 	c.local++
 	if !c.send("OPEN", c.local, 0, []byte("shell,v2,raw:"+cmd+"\x00")) {
-		return "", false
+		return "", execBroken
 	}
 	p, ok := c.receive()
 	// Android can repeat the last CLSE before acknowledging the next OPEN.
@@ -94,37 +107,41 @@ func (c *client) run(cmd command) (string, bool) {
 	// for the exact stream we just closed, never a reply to this OPEN.
 	for repeats := 0; ok && p.command == "CLSE"; repeats++ {
 		if repeats >= maxPackets || c.closedRemote == 0 || p.arg0 != c.closedRemote || p.arg1 != c.local-1 || len(p.data) != 0 {
-			return "", false
+			return "", execBroken
 		}
 		p, ok = c.receive()
 	}
 	if !ok || p.command != "OKAY" || p.arg0 == 0 || p.arg1 != c.local || len(p.data) != 0 {
-		return "", false
+		return "", execBroken
 	}
 	remote := p.arg0
 	var stream []byte
 	for range maxPackets {
 		p, ok := c.receive()
 		if !ok || p.arg0 != remote || p.arg1 != c.local {
-			return "", false
+			return "", execBroken
 		}
 		switch p.command {
 		case "WRTE":
 			if len(p.data) == 0 || len(stream)+len(p.data) > maxPayload || !c.send("OKAY", c.local, remote, nil) {
-				return "", false
+				return "", execBroken
 			}
 			stream = append(stream, p.data...)
 		case "CLSE":
 			if len(p.data) != 0 || !c.send("CLSE", c.local, remote, nil) {
-				return "", false
+				return "", execBroken
 			}
 			c.closedRemote = remote
-			return shellOutput(stream)
+			out, ok := shellOutput(stream)
+			if !ok {
+				return "", execFailed
+			}
+			return out, execOK
 		default:
-			return "", false
+			return "", execBroken
 		}
 	}
-	return "", false
+	return "", execBroken
 }
 
 // A shell v2 record can span USB packets. Require stdout followed by

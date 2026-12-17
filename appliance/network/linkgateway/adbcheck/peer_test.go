@@ -57,6 +57,11 @@ type phone struct {
 
 func debug(t *testing.T, start bool) *phone {
 	t.Helper()
+	return debugWith(t, start, Check)
+}
+
+func debugWith(t *testing.T, start bool, run func(context.Context, net.Conn, *rsa.PrivateKey, bool) Result) *phone {
+	t.Helper()
 	host, device := net.Pipe()
 	ctx, cancel := context.WithCancel(t.Context())
 	p := &phone{t: t, Conn: device, cancel: cancel, done: make(chan Result, 1)}
@@ -65,7 +70,7 @@ func debug(t *testing.T, start bool) *phone {
 		t.Fatal(err)
 	}
 	k := testKey()
-	go func() { p.done <- Check(ctx, host, k, start) }()
+	go func() { p.done <- run(ctx, host, k, start) }()
 	if got := p.want("CNXN", 0x01000001, 4096); got != "host::features=shell_v2" {
 		t.Fatal("unexpected host features")
 	}
@@ -176,6 +181,30 @@ func (p *phone) respond(cmd command, output string) {
 	p.t.Helper()
 	p.open(cmd)
 	p.output(output)
+}
+
+func (p *phone) respondExit(cmd command, output string, code byte) {
+	p.t.Helper()
+	p.open(cmd)
+	s := record(1, output) + record(3, string([]byte{code}))
+	p.send("WRTE", p.id+10, p.id, s)
+	if p.want("OKAY", p.id, p.id+10) != "" {
+		p.t.Fatal("unexpected delayed ACK")
+	}
+	p.send("CLSE", p.id+10, p.id, "")
+	if p.want("CLSE", p.id, p.id+10) != "" {
+		p.t.Fatal("unexpected CLSE body")
+	}
+}
+
+func (p *phone) diagnostics(gw, boot, res, netConn, radioUSB, hw string) {
+	p.t.Helper()
+	p.respond(diagGatewayCmd, gw)
+	p.respond(diagBootCmd, boot)
+	p.respond(diagResourcesCmd, res)
+	p.respond(diagNetConnCmd, netConn)
+	p.respond(diagRadioUSBCmd, radioUSB)
+	p.respond(diagHardwareCmd, hw)
 }
 
 func (p *phone) output(output string) {

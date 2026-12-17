@@ -11,15 +11,22 @@ import {
   type LinkGatewayActionKind,
   type LinkGatewayControlReply,
   type LinkGatewayStatus,
+  linkGatewayCopyState,
+  linkGatewayRestorePlan,
 } from '@whombat/core';
 import { boundTarget } from '../../../connections/bound-targets';
 import { callTarget } from '../../../connections/call-target';
+import type { ConnectionViewer } from '../../../connections/store';
+import { ownerOnlyError } from '../../../domain/people-on-whombat';
+import { thePerson } from '../../../domain/the-person';
 import { burrowLocale } from '../../../i18n/locale';
 import { localizePhrase } from '../../../i18n/phrases';
 import { ApiError, badRequest, conflict } from '../../../lib/errors';
 import { type LinkGatewayLink, linkGatewayLink } from '../../../link-gateway/adapter';
 import { LinkGatewayControlFailure } from '../../../link-gateway/control';
 import { ACTION_WORDS, LINK_GATEWAY_CALL_WORDS, outcomeText, refusalText } from '../../../link-gateway/words';
+import { actingAgentId } from '../../../managed/acting-assistant';
+import type { Services } from '../../../services';
 import { cap, clip } from '../../words';
 import type {
   KindAction,
@@ -40,6 +47,14 @@ export const SWITCH_LABELS = {
 export type SwitchKey = keyof typeof SWITCH_LABELS;
 export const SWITCH_KEYS = Object.keys(SWITCH_LABELS) as SwitchKey[];
 
+export async function adbOwner(services: Services, viewer?: ConnectionViewer): Promise<boolean> {
+  const p = viewer?.principal;
+  if (!viewer || !p || p.kind !== 'person' || p.memberAccess !== null || actingAgentId() !== null)
+    return false;
+  const owner = await thePerson(services.db, viewer.burrowId);
+  return owner?.id === p.id && owner.memberAccess === null && owner.accountId === viewer.accountId;
+}
+
 /** The socket as this connection, only where (and with the code) the press was checked on. */
 export function linkOf(ctx: KindActionCtx): LinkGatewayLink {
   return linkGatewayLink(ctx.services, ctx.row, boundTarget(ctx.row.id) ?? callTarget(ctx.row));
@@ -58,6 +73,35 @@ export async function statusNow(link: LinkGatewayLink): Promise<LinkGatewayStatu
   } catch (err) {
     throw controlError(err);
   }
+}
+
+/**
+ * A restore is a series of ordinary signed presses. Check each against the live phone again,
+ * including the budget, which the box could otherwise change without reaching the phone.
+ */
+export async function restoreStatus(
+  ctx: KindActionCtx,
+  link: LinkGatewayLink,
+  action: string,
+  input: KindActionInput,
+): Promise<LinkGatewayStatus> {
+  if (!(await adbOwner(ctx.services, ctx.pressedBy)))
+    throw ownerOnlyError('Only the owner can restore Pixel settings.');
+  const status = await statusNow(link);
+  const { target, value } = input;
+  const preference =
+    action === 'switches' && target
+      ? { switches: { [target]: value } }
+      : action === 'charge_limit'
+        ? { battery: target === 'limit' ? { care: true, limit_percent: value } : { care: value } }
+        : action === 'setting' && target === 'budget'
+          ? { budget_mb: value === 'none' ? null : value }
+          : {};
+  const plan = linkGatewayRestorePlan({ version: 1, ...preference }, linkGatewayCopyState(status));
+  const next = plan?.changes[0];
+  if (!next || next.action !== action || next.target !== target || next.value !== value)
+    throw conflict('Check the Pixel again before restoring this setting.');
+  return status;
 }
 
 /**
@@ -107,9 +151,11 @@ function actionPhrase(action: LinkGatewayAction): string {
 function pressAction(kind: LinkGatewayActionKind): KindAction {
   return async (ctx, input): Promise<KindActionResult> => {
     const link = linkOf(ctx);
-    // Battery care's switch keeps the Pixel's own limit: read it first. Everything else needs nothing read.
+    const restore = input.pixelPairing !== undefined;
+    if (restore) await restoreStatus(ctx, link, kind, input);
+    // Turning care on from the ordinary switch keeps the Pixel’s own limit.
     const report =
-      kind === 'charge_limit' && input.target === 'care' && input.value === true
+      !restore && kind === 'charge_limit' && input.target === 'care' && input.value === true
         ? ((await statusNow(link)).phone.report ?? null)
         : null;
     const action = actionOfPress(kind, input, report);

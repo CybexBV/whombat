@@ -206,7 +206,19 @@ Part of [the architecture](../../ARCHITECTURE.md): how Whombat works today.
   The network service keeps a per-pairing Android key in a root-only file on the persistent volume.
   A socket-activated worker with no network or access to that file relays only the USB debugging interface.
   For full ADB, the owner opens a single-use local socket for Look and fix. Android authenticates the
-  computer directly. The server and assistant never receive that stream or a shell.
+  computer directly. The server and assistant never receive that computer’s stream or a shell.
+  For browser control the server bridges one separate local socket to a console stream on the same
+  encrypted session as the owner’s signed action. Android authenticates a key for that browser.
+  A short-lived token stays in browser memory and goes only in the stream opening. The action carries
+  its digest. The owner can close access early. The byte stream is private to the session.
+  Diagnostics are fixed, bounded readings. Live USB facts expire after a minute. The owner can read
+  the dated result for up to ten minutes. The connection health pass records numeric trends on the
+  usual schedule, including an observed loss of USB even when Gateway cannot answer. The owner page
+  carries a pairing stamp to check again before applying a reviewed settings copy or opening a session.
+  The browser verifies the APK signature and content locally and compares the signer with the installed
+  app. Gateway also has a pinned package and release certificate. A one-use review binds the verified
+  bytes to the session. The browser streams them to Android's package manager and checks the result.
+  An uncertain install is never retried automatically.
 - **Shared devices** (`@whombat/core/devices`). Whombat and Home use the same Modbus register codec, read planner
   and JSON pointer reader. Whombat groups nearby reads. Home requests only contiguous registers. The device library
   supplies Home's Shelly and HomeWizard decoders, meter timestamps and colour conversions. Home assigns the same

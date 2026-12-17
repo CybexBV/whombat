@@ -113,7 +113,7 @@ func decodeRequest(path string, body []byte) (request, bool) {
 	case adb:
 		req.debug, _ = obj["action"].(string)
 		switch req.debug {
-		case "enable", "disable", "check", "start", "open", "close":
+		case "enable", "disable", "check", "start", "open", "close", "browser", "recovery_on", "recovery_off":
 		default:
 			return req, false
 		}

@@ -28,6 +28,7 @@ import { runMacCheck } from '../hosts/findmy-connection';
 import { hostsFor } from '../hosts/service';
 import { OutboundError, type OutboundResponse } from '../lib/outbound';
 import { LinkGatewayControlFailure } from '../link-gateway/control';
+import { linkGatewayPoints } from '../link-gateway/history';
 import { linkGatewayFor } from '../link-gateway/service';
 import { LINK_GATEWAY_CODE_TEXT, pairingText, phoneText, unreadText } from '../link-gateway/words';
 import type { Services } from '../services';
@@ -71,6 +72,8 @@ export interface CheckCredential {
 export const NO_CREDENTIAL: CheckCredential = { headers: {}, query: {} };
 
 export interface CheckOutcome {
+  /** A cable can go down while the box still has an authenticated lease. Keep that reading on a failed check. */
+  linkGatewayPoints?: Record<string, number | null>;
   /** The hub's reading for a saved Website or address connection. */
   uptime?: UptimeHubCheck | null;
   ok: boolean;
@@ -450,7 +453,10 @@ async function runLinkGatewayCheck(services: Services, input: RunCheckInput): Pr
   if (state === 'ready') return ready(status.phone);
   // Nothing on the cable answers: offline. The Pixel answered but refuses: an error with its reason.
   const answered = state === 'not_enabled' || state === 'wrong_key' || state === 'slow_down';
-  return failed(answered ? 409 : null, state === 'wrong_key', phoneText(state));
+  return {
+    ...failed(answered ? 409 : null, state === 'wrong_key', phoneText(state)),
+    linkGatewayPoints: linkGatewayPoints(status),
+  };
 }
 
 /**
