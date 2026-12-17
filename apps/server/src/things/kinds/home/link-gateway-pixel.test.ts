@@ -942,6 +942,46 @@ describe('the Pixel tab in Dutch', () => {
 });
 
 describe('the reading’s age', () => {
+  it('keeps the previous check readable without offering actions or claiming the phone is healthy', () => {
+    const d = diagnostics();
+    const s = status({
+      enabled: true,
+      state: 'unknown',
+      session: 'closed',
+      remaining_s: 0,
+      last_check: { age_s: 240, diagnostics: d },
+    });
+    const view = owner(s);
+    const health = tabPanel(view, 'health');
+    expect(health?.kind === 'list' && health.meta).toMatch(/4 min/);
+    expect(items(health).some((i) => i.tone === 'ok')).toBe(false);
+    expect(facts(tabPanel(view, 'gateway-android')).Permissions).toBe('6 of 6 granted');
+    expect(tabPanel(view, 'hardware')).toBeDefined();
+    expect(items(tabPanel(view, 'updates')).some((i) => i.id === 'auto')).toBe(true);
+    expect(
+      items(tabPanel(view, 'adb'))
+        .flatMap((i) => i.actions ?? [])
+        .some((b) => b.action === 'adb_check'),
+    ).toBe(true);
+    expect(startOf(view)).toBeUndefined();
+    expect(linkGatewayView(s, who(), NOW, null, false).tabs).toEqual([]);
+
+    d.update = { ...d.update, status: 'needs_reboot', reboot_required: true };
+    d.recovery = {
+      status: 'degraded',
+      can_start: false,
+      recommended_action: 'reboot_for_update',
+      reasons: ['update_pending_reboot'],
+    };
+    const updated = owner(s);
+    const prior = tabPanel(updated, 'health');
+    expect(items(prior).map((i) => i.id)).toContain('finding-update_pending_reboot');
+    expect(prior?.kind === 'list' && (prior.buttons ?? [])).toEqual([]);
+    expect(items(tabPanel(updated, 'updates')).flatMap((i) => i.actions ?? [])).toEqual([]);
+    expect(slotProblems(updated)).toEqual([]);
+    ThingPageTab.parse(tabOf(updated));
+  });
+
   it('dates a check by the Pixel’s own clock', () => {
     const s = status(checked({ ...diagnostics(), boot: { uptime_s: 86400 - 500 } }));
     expect(androidReading(s)?.ageS).toBe(504);

@@ -458,6 +458,11 @@ units, limits and allowed values. Partial readings omit unknown values. In parti
 describes availability of user storage since boot, while `keyguard_locked` describes the screen now.
 No Android dump, terminal output, subscriber identity, network name or app inventory is part of a check.
 
+From the first minute until ten minutes after a successful check, the daemon may return the same
+diagnostics inside `last_check` with `age_s` (60–599). The state is `unknown`, with no live version,
+running or idle fields. Only the owner’s dashboard displays this copy. It cannot authorize an action,
+confirm readiness or add a new history sample. The next check replaces it.
+
 Automatic recovery starts off. It needs a fresh authenticated report and Android’s approval of the
 box’s key before the owner can enable it. After three minutes of silence the box checks Android
 and only opens a stopped Gateway if every modem is idle. An unplugged phone or busy line waits two

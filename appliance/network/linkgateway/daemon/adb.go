@@ -109,12 +109,16 @@ func (d *Daemon) debugStatusLocked(now time.Time) control.ADBStatus {
 		s.Enabled = true
 		s.Fingerprint = a.last.Fingerprint
 		s.State = "unknown"
+		age := now.Sub(a.readAt)
 		if a.check != nil {
 			s.State = "busy"
-		} else if a.last.State != "" && now.Sub(a.readAt) < time.Minute {
+		} else if a.last.State != "" && age >= 0 && age < time.Minute {
 			s.State = a.last.State
 			s.Version, s.Running, s.Idle = a.last.Version, a.last.Running, a.last.Idle
 			s.Diagnostics = a.last.Diagnostics
+		} else if age >= time.Minute && age < 10*time.Minute && a.last.State == "ready" && a.last.Diagnostics != nil {
+			// Keep the owner's results readable without extending proof of a stopped app or an idle line.
+			s.LastCheck = &control.ADBLastCheck{AgeS: int(age / time.Second), Diagnostics: a.last.Diagnostics}
 		}
 		s.Recovery = d.recoveryViewLocked(now)
 	}

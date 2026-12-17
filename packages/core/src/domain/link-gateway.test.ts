@@ -203,6 +203,25 @@ describe('the box’s USB debugging status', () => {
     );
   });
 
+  it('separates the display copy from fresh Android facts', () => {
+    const last_check = { age_s: 61, diagnostics: { complete: false } };
+    const adb = { enabled: true, state: 'unknown', session: 'closed', remaining_s: 0, last_check };
+    expect(LinkGatewayAdb.parse(adb)).toEqual(adb);
+    for (const invalid of [
+      { enabled: false },
+      { state: 'ready' },
+      { state: 'unauthorized' },
+      { running: false },
+      { idle: true },
+      { version: '0.21.0' },
+      { last_check: { ...last_check, age_s: 59 } },
+      { last_check: { ...last_check, age_s: 600 } },
+      { last_check: { age_s: 61 } },
+    ]) {
+      expect(LinkGatewayAdb.safeParse({ ...adb, ...invalid }).success).toBe(false);
+    }
+  });
+
   it('only carries the fixed readings and public fingerprint', () => {
     expect(LinkGatewayAdb.parse({ ...sample, serial: 'private', output: 'private' })).toEqual(sample);
     expect(LinkGatewayPhoneRequest.safeParse({ op: 'adb', action: 'open' }).success).toBe(false);

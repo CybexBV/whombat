@@ -362,6 +362,10 @@ func buildControlMessages(t *testing.T) msgFile {
 	ok("reply", "forget", 0, map[string]any{"lease": none, "unpair": "done"})
 	ok("reply", "forget", 0, map[string]any{"lease": none, "unpair": "skipped"})
 	ok("reply", "status", 0, full)
+	ok("reply", "adb", 0, map[string]any{"adb": map[string]any{
+		"enabled": true, "state": "unknown", "session": "closed", "remaining_s": 0,
+		"last_check": map[string]any{"age_s": 240, "diagnostics": map[string]any{"complete": false}},
+	}})
 	ok("reply", "adb", 0, map[string]any{"adb": map[string]any{"enabled": true, "state": "ready", "version": "0.20.1", "running": true, "idle": true, "session": "closed", "remaining_s": 0}})
 	ok("reply", "adb", 0, map[string]any{"adb": map[string]any{
 		"enabled": true, "state": "ready", "session": "closed", "remaining_s": 0,

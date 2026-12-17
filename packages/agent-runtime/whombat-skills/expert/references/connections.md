@@ -62,7 +62,8 @@ it in their chats, and Whombat watches it and gives it a page.
   and battery restrictions. A missing reading is unknown. Use history to check for repeated USB losses,
   a hot battery or a falling charge. One USB loss alone does not establish a cable fault. The owner’s
   Pixel tab also shows free storage, memory and temperature trends. Processor readings come from
-  USB checks. Battery wear shows recorded charge cycles and capacity when Android reports it.
+  USB checks. Results stay visible for up to ten minutes. After a minute choose Check again under
+  USB debugging for live status. Battery wear shows recorded charge cycles and capacity when Android reports it.
   Charge level and cycle count alone cannot tell you how much capacity the battery has lost.
   Choose Save a copy to keep battery care, phone switches and the data limit. For Restore, run
   Check under USB debugging first if checks are on. Review each value and select the data limit

@@ -20,7 +20,14 @@ type ADBStatus struct {
 	Fingerprint string                `json:"fingerprint,omitempty"`
 	Result      string                `json:"result,omitempty"`
 	Diagnostics *adbcheck.Diagnostics `json:"diagnostics,omitempty"`
+	LastCheck   *ADBLastCheck         `json:"last_check,omitempty"`
 	Recovery    *ADBRecovery          `json:"recovery,omitempty"`
+}
+
+// ADBLastCheck is for display only. It cannot supply any live ADB fields.
+type ADBLastCheck struct {
+	AgeS        int                   `json:"age_s"`
+	Diagnostics *adbcheck.Diagnostics `json:"diagnostics"`
 }
 
 // ADBRecovery is the daemon's own automatic Gateway recovery. It is present
@@ -60,6 +67,11 @@ func (a ADBStatus) valid() bool {
 		return false
 	}
 	if a.Diagnostics != nil && (!a.Enabled || a.State != "ready" || !a.Diagnostics.Valid()) {
+		return false
+	}
+	if last := a.LastCheck; last != nil && (!a.Enabled || a.State != "unknown" || a.Version != "" ||
+		a.Running != nil || a.Idle != nil || last.AgeS < 60 || last.AgeS >= 600 ||
+		last.Diagnostics == nil || !last.Diagnostics.Valid()) {
 		return false
 	}
 	if a.Recovery != nil && (!a.Enabled || !a.Recovery.valid()) {

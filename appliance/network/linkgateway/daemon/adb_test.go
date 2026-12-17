@@ -100,8 +100,32 @@ func TestOwnerDiagnosticsExpire(t *testing.T) {
 		t.Fatal("missing owner reading")
 	}
 	e.clock.Advance(time.Minute)
-	if e.adbStatus().Diagnostics != nil {
-		t.Fatal("expired reading")
+	displayOnly := func(age int) {
+		t.Helper()
+		s := e.adbStatus()
+		if s.State != "unknown" || s.Diagnostics != nil || s.Idle != nil || s.Running != nil || s.Version != "" {
+			t.Fatal("live facts survived a minute")
+		}
+		if s.LastCheck == nil || s.LastCheck.AgeS != age || !s.LastCheck.Diagnostics.Complete {
+			t.Fatal("missing or misdated last check", s)
+		}
+	}
+	displayOnly(60)
+	e.clock.Advance(539 * time.Second)
+	displayOnly(599)
+	// Keep the pairing alive beyond ten minutes, independently of the reading.
+	if _, err := e.daemon.Renew(t.Context(), e.secret, DefaultLeaseTTL); err != nil {
+		t.Fatal(err)
+	}
+	e.clock.Advance(time.Second)
+	if s := e.adbStatus(); s.LastCheck != nil || s.Diagnostics != nil {
+		t.Fatal("reading survived ten minutes")
+	}
+	e.debug("check")
+	e.clock.Advance(time.Minute)
+	e.debug("disable")
+	if s := e.adbStatus(); s.LastCheck != nil || s.Diagnostics != nil {
+		t.Fatal("disabled checks kept a reading")
 	}
 }
 

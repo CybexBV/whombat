@@ -521,6 +521,8 @@ export const LinkGatewayAdb = z
     remaining_s: int(0, 600),
     recovery: LinkGatewayRecovery.optional(),
     diagnostics: LinkGatewayDiagnostics.optional(),
+    // Display only. The live check and its authorization facts expire after one minute.
+    last_check: z.object({ age_s: int(60, 599), diagnostics: LinkGatewayDiagnostics }).optional(),
     fingerprint: z
       .string()
       .regex(/^(?:[0-9A-F]{2}:){15}[0-9A-F]{2}$/)
@@ -531,6 +533,16 @@ export const LinkGatewayAdb = z
   })
   .refine((a) => !a.recovery || a.enabled, { path: ['recovery'] })
   .refine((a) => !a.diagnostics || (a.enabled && a.state === 'ready'), { path: ['diagnostics'] })
+  .refine(
+    (a) =>
+      !a.last_check ||
+      (a.enabled &&
+        a.state === 'unknown' &&
+        a.version === undefined &&
+        a.running === undefined &&
+        a.idle === undefined),
+    { path: ['last_check'] },
+  )
   .refine((a) => a.session === 'connected' || a.remaining_s <= (a.session === 'waiting' ? 60 : 0), {
     message: 'A closed session has no time left and a waiting one has at most a minute',
     path: ['remaining_s'],

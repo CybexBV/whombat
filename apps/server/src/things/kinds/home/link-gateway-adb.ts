@@ -70,6 +70,7 @@ const HISTORY: Record<LinkGatewayAdbAction, string> = {
 function diagnostic(adb: LinkGatewayAdb): string {
   if (!adb.enabled) return STATE.off;
   if (adb.result === 'not_installed') return MISSING;
+  if (adb.last_check) return 'Check again to see how the Pixel is now.';
   if (adb.state !== 'ready' || !adb.version) return STATE[adb.state];
   const service =
     adb.running === undefined
@@ -111,7 +112,7 @@ function block(s: LinkGatewayStatus, action: LinkGatewayAdbAction): string | nul
 function recoveryBlock(s: LinkGatewayStatus, on: boolean): string | null {
   const a = s.adb;
   if (!a || s.lease.state !== 'active' || !a.enabled) return BLOCKED;
-  return on && a.state !== 'ready' ? STATE[a.state] : null;
+  return on && a.state !== 'ready' ? diagnostic(a) : null;
 }
 
 function feedback(action: LinkGatewayAdbAction, a: LinkGatewayAdb): KindActionResult {
@@ -259,7 +260,7 @@ function recoveryItem(s: LinkGatewayStatus, who: ButtonCtx, r: LinkGatewayRecove
     id: 'recovery',
     icon: 'power',
     title: 'Automatic recovery',
-    detail: clip(`${state?.detail ?? CONNECT}${tried}`, 300),
+    detail: clip(`${state?.detail ?? (s.adb?.last_check ? diagnostic(s.adb) : CONNECT)}${tried}`, 300),
     right: state?.value ?? 'Needs you',
     ...(r.state === 'attention'
       ? { tone: 'warn' as const }
@@ -334,7 +335,7 @@ export function adbPanels(
       actions: a.enabled ? [...(check ? [control('check')] : []), control('disable')] : [control('enable')],
     },
   ];
-  if (a.enabled && a.fingerprint && a.state !== 'ready')
+  if (a.enabled && a.fingerprint && a.state !== 'ready' && !a.last_check)
     items.push({
       id: 'fingerprint',
       icon: 'device',

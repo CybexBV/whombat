@@ -395,6 +395,24 @@
       "message": {
         "adb": {
           "enabled": true,
+          "last_check": {
+            "age_s": 240,
+            "diagnostics": {
+              "complete": false
+            }
+          },
+          "remaining_s": 0,
+          "session": "closed",
+          "state": "unknown"
+        }
+      }
+    },
+    {
+      "kind": "reply",
+      "op": "adb",
+      "message": {
+        "adb": {
+          "enabled": true,
           "idle": true,
           "remaining_s": 0,
           "running": true,

@@ -42,27 +42,31 @@ const FRESH_CHECK_S = 600;
 
 /* Android's last reading ------------------------------------------------------------------------------------------ */
 
-/** The last USB check's readings, and how old they are on the Pixel's own clock. */
+/** The last USB check, dated by the daemon or the phone’s uptime. */
 export interface AndroidReading {
   d: Diagnostics;
-  /** Seconds since the check; null when the Pixel's report can't date it. */
+  /** Seconds since the check, or null when its age is unknown. */
   ageS: number | null;
   /** The Pixel restarted since: the readings describe the phone before it. */
   beforeRestart: boolean;
+  /** Only the aged display copy remains. Check again for actions. */
+  displayOnly?: boolean;
 }
 
 export function androidReading(s: LinkGatewayStatus): AndroidReading | null {
   const a = s.adb;
-  const d = a?.enabled && a.state === 'ready' ? a.diagnostics : undefined;
+  const last = a?.enabled && a.state === 'unknown' ? a.last_check : undefined;
+  const d = a?.enabled && a.state === 'ready' ? a.diagnostics : last?.diagnostics;
   if (!d) return null;
   const r = s.phone.report;
   const up = d.boot?.uptime_s;
-  if (!r || up === undefined) return { d, ageS: null, beforeRestart: false };
+  const display = last ? { d, ageS: last.age_s, beforeRestart: false, displayOnly: true } : null;
+  if (!r || up === undefined) return display ?? { d, ageS: null, beforeRestart: false };
   // The report's uptime now, against the check's: a check from before a restart has the larger uptime.
   const age = r.uptime_s + (s.phone.age_s ?? 0) - up;
   const slack = LINK_GATEWAY_REPORT.pollEveryS + LINK_GATEWAY_REPORT.freshS;
-  if (age < -slack) return { d, ageS: null, beforeRestart: true };
-  return { d, ageS: Math.max(0, age), beforeRestart: false };
+  if (age < -slack) return last ? null : { d, ageS: null, beforeRestart: true };
+  return display ?? { d, ageS: Math.max(0, age), beforeRestart: false };
 }
 
 const freshReading = (a: AndroidReading | null) => a !== null && a.ageS !== null && a.ageS <= FRESH_CHECK_S;
@@ -441,10 +445,12 @@ function healthPanel(
   const sorted = reasons
     .map((reason, i) => ({ reason, i, f: FINDINGS[reason] }))
     .sort((x, y) => RANK[x.f.tone] - RANK[y.f.tone] || x.i - y.i);
-  const fixes = sorted
-    .map(({ reason }) => findingAction(reason, s, who))
-    .filter((b): b is ThingPageButton => !!b && !offered.has(b.action))
-    .filter((b, i, all) => all.findIndex((x) => x.action === b.action) === i);
+  const fixes = a.displayOnly
+    ? []
+    : sorted
+        .map(({ reason }) => findingAction(reason, s, who))
+        .filter((b): b is ThingPageButton => !!b && !offered.has(b.action))
+        .filter((b, i, all) => all.findIndex((x) => x.action === b.action) === i);
   const items: ThingPageItem[] = sorted.map(({ reason, f }) => {
     const missing =
       reason === 'missing_permissions'
@@ -464,7 +470,7 @@ function healthPanel(
     };
   });
   if (!reasons.length) {
-    const clean = fresh && d.complete && d.recovery?.status === 'healthy';
+    const clean = !a.displayOnly && fresh && d.complete && d.recovery?.status === 'healthy';
     items.push(
       clean
         ? {
@@ -479,7 +485,7 @@ function healthPanel(
             id: 'fine',
             icon: 'device',
             title: d.recovery ? 'The last check found nothing' : 'Android gave no verdict',
-            detail: 'Check again to see how the Pixel is now.',
+            ...(a.displayOnly ? {} : { detail: 'Check again to see how the Pixel is now.' }),
             private: true,
           },
     );
@@ -490,7 +496,7 @@ function healthPanel(
     place: 'main',
     title: 'Health check',
     meta: clip(readingMeta(a), 120),
-    buttons: [adbButton(s, who, 'check'), ...fixes].slice(0, 4),
+    ...(a.displayOnly ? {} : { buttons: [adbButton(s, who, 'check'), ...fixes].slice(0, 4) }),
     items: items.slice(0, 30),
   };
 }
@@ -597,7 +603,7 @@ function updatesPanel(s: LinkGatewayStatus, who: ButtonCtx, a: AndroidReading | 
       ),
       ...(status ? { right: clip(status, 40) } : {}),
       ...(waits || u?.status === 'error' ? { tone: 'warn' as const } : {}),
-      ...(waits && r
+      ...(waits && r && !a?.displayOnly
         ? { actions: [phoneButton(who, s, 'phone_reboot', 'Restart the Pixel', { icon: 'power' })] }
         : {}),
       private: true,
@@ -1054,7 +1060,7 @@ function restartLine(check: Check, r: LinkGatewayRestart, s: LinkGatewayStatus):
         : state === 'unknown'
           ? line(
               'First unlock not known yet',
-              s.adb?.enabled && s.adb.state === 'ready'
+              s.adb?.enabled
                 ? 'Whombat knows after the next USB check.'
                 : 'Turn on ADB checks on the Pixel tab so Whombat can tell.',
             )
@@ -1150,7 +1156,7 @@ export function pixelTab(
   const panels: ThingPagePanel[] = [
     ...(history ? pixelCharts(s, history, a) : []),
     ...(a ? [healthPanel(s, who, a, offered)] : []),
-    ...adbPanels(s, who, { browser, check: !a }),
+    ...adbPanels(s, who, { browser, check: !a || !!a.displayOnly }),
     ...(updates ? [updates] : []),
     ...(wear ? [wear] : []),
     ...[

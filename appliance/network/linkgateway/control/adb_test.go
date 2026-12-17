@@ -53,6 +53,30 @@ func TestADBDiagnosticsShape(t *testing.T) {
 	}
 }
 
+func TestLastCheckOnlyForDisplay(t *testing.T) {
+	last := &ADBLastCheck{AgeS: 60, Diagnostics: &adbcheck.Diagnostics{Complete: true}}
+	s := ADBStatus{State: "unknown", Session: "closed", Enabled: true, LastCheck: last}
+	if !s.valid() {
+		t.Fatal("missing last check")
+	}
+	for _, edit := range []func(*ADBStatus){
+		func(a *ADBStatus) { a.State = "ready" },
+		func(a *ADBStatus) { a.State = "unauthorized" },
+		func(a *ADBStatus) { a.Enabled = false },
+		func(a *ADBStatus) { a.Idle = new(true) },
+		func(a *ADBStatus) { a.LastCheck.AgeS = 59 },
+		func(a *ADBStatus) { a.LastCheck.AgeS = 600 },
+		func(a *ADBStatus) { a.LastCheck.Diagnostics = nil },
+	} {
+		a, check := s, *last
+		a.LastCheck = &check
+		edit(&a)
+		if a.valid() {
+			t.Fatal("accepted inconsistent last check", a)
+		}
+	}
+}
+
 func TestADBRecoveryShape(t *testing.T) {
 	status := func(edit func(*ADBStatus)) ADBStatus {
 		s := ADBStatus{Enabled: true, State: "ready", Session: "closed", Recovery: &ADBRecovery{Enabled: true, State: "recovered", Attempts: 1, LastAttemptS: new(42)}}

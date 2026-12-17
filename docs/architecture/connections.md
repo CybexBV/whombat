@@ -211,7 +211,8 @@ Part of [the architecture](../../ARCHITECTURE.md): how Whombat works today.
   encrypted session as the owner’s signed action. Android authenticates a key for that browser.
   A short-lived token stays in browser memory and goes only in the stream opening. The action carries
   its digest. The owner can close access early. The byte stream is private to the session.
-  Diagnostics are fixed, bounded readings. The connection health pass records numeric trends on the
+  Diagnostics are fixed, bounded readings. Live USB facts expire after a minute. The owner can read
+  the dated result for up to ten minutes. The connection health pass records numeric trends on the
   usual schedule, including an observed loss of USB even when Gateway cannot answer. The owner page
   carries a pairing stamp to check again before applying a reviewed settings copy or opening a session.
   The browser verifies the APK signature and content locally and compares the signer with the installed
