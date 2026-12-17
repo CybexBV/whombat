@@ -49,6 +49,8 @@ import {
   type HomeAppApi,
   homeAppError,
   homeBoxName,
+  homeFlowsShown,
+  homeFlowsWords,
   homeMoveAiSpoken,
   homeOperationReviewsMay,
   homeOperationReviewsSpoken,
@@ -85,6 +87,7 @@ import {
   SlidersVertical,
   Sparkle,
   TriangleAlert,
+  Workflow,
   Zap,
 } from 'lucide-react';
 import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
@@ -122,6 +125,7 @@ import {
   RunDeliveries,
   useWorkshopHere,
 } from './HomeWorkshop';
+import ws from './HomeWorkshop.module.css';
 import { HomeWorkshopHelpers } from './HomeWorkshopHelpers';
 import { useHomeControls } from './homeControls';
 import {
@@ -418,8 +422,10 @@ function SwitchOverBar({ view }: { view: HomeSwitchOverView }) {
 
 export function AutomationsTab({ w }: { w: Words }) {
   const r = useHomeRulesHere();
+  const here = useHomeBoxHere();
   const rw = useLocaleWords(homeRulesWords);
   const ew = useLocaleWords(homeRuleEditorWords);
+  const fw = useLocaleWords(homeFlowsWords);
   const [find, setFind] = useState('');
   const [show, setShow] = useState<HomeRulesShow>('all');
   if (!r) return null;
@@ -429,6 +435,10 @@ export function AutomationsTab({ w }: { w: Words }) {
   if (!all) return null;
   const card = homeSwitchOverCard(all, r.o);
   const view = homeRulesTabView(all, { ...r.o, show, find, roomOrder: r.roomOrder });
+  // Flows and Scripts show for this person exactly as their cards decide it; the way to them follows the same rule.
+  const flows =
+    !!here &&
+    homeFlowsShown({ minor: r.minor, role: r.role, connected: here.state.phase === 'open' }).view === 'shown';
   const option = (value: HomeRulesShow, label: string, count: number) => ({
     value,
     label: (
@@ -490,6 +500,7 @@ export function AutomationsTab({ w }: { w: Words }) {
         {r.may ? (
           <span className={x.toolsEnd}>
             <HomeWorkshopJump />
+            {flows ? <FlowsJump label={fw.card.jump} /> : null}
             <HomeAsk start={{ kind: 'rule' }} />
             <Link
               to={homeRuleEditPath(r.base, null) as never}
@@ -536,9 +547,41 @@ export function AutomationsTab({ w }: { w: Words }) {
           </>
         }
       />
-      <HomeFlowsArea />
+      {flows ? (
+        <section id={FLOWS_ANCHOR} tabIndex={-1} aria-label={fw.card.jump} className={x.flowsPlace}>
+          <HomeFlowsArea />
+        </section>
+      ) : null}
       <ShadowLine text={homeRulesClosing(r.role, null, r.home, r.o)} icon={Info} />
     </>
+  );
+}
+
+/** Where the way to Flows and Scripts lands: their two cards, taking the keyboard together. */
+const FLOWS_ANCHOR = 'home-flows-place';
+
+/**
+ * Flows and scripts, beside Templates and helpers. They come after every automation, Templates, helpers and Groups, so
+ * this takes owners and admins straight there and gives the keyboard to the cards, as the way to Templates does.
+ */
+function FlowsJump({ label }: { label: string }) {
+  return (
+    <a
+      href={`#${FLOWS_ANCHOR}`}
+      className={cx(styles.btn, styles.ghost, ws.jump)}
+      data-home-flows-jump=""
+      onClick={(e) => {
+        const to = document.getElementById(FLOWS_ANCHOR);
+        if (!to) return;
+        e.preventDefault();
+        const still = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches ?? false;
+        to.scrollIntoView?.({ block: 'start', behavior: still ? 'auto' : 'smooth' });
+        to.focus({ preventScroll: true });
+      }}
+    >
+      <Icon icon={Workflow} size={16} />
+      {label}
+    </a>
   );
 }
 

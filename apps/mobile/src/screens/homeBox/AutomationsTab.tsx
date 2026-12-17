@@ -2,8 +2,10 @@
  * Home → Automations on the phone, for a Home box that runs them (Home API 2.1; docs/design-handoff/home-automations/
  * NOTES.md 2–7, `automations-app`): the switch-over card while Home Assistant still runs something Home brought in,
  * Find, All · On · Off with their counts, New with the assistant for owners and admins who have one here, then the
- * automations in groups (Whole home, Several rooms, each room in Rooms' order) and the closing line. Every page of the
- * Home box's automations is read, so the groups and counts are whole; its live messages keep them current.
+ * automations in groups (Whole home, Several rooms, each room in Rooms' order), Templates and helpers, Flows and
+ * Scripts, and the closing line. With many automations those cards are far down, so beside New automation a way goes
+ * straight to each that is shown here. Every page of the Home box's automations is read, so the groups and counts are
+ * whole; its live messages keep them current.
  */
 import {
   type HomeRulesShow,
@@ -16,10 +18,10 @@ import {
   homeSwitchOverCard,
   homeSwitchOverView,
 } from '@whombat/client/home-box';
-import { homeWorkshopWords } from '@whombat/client/home-box-app';
+import { homeFlowsWords, homeWorkshopWords } from '@whombat/client/home-box-app';
 import { useHomeRules } from '@whombat/client/home-box-app/react';
 import { useRef, useState } from 'react';
-import { View } from 'react-native';
+import { AccessibilityInfo, View } from 'react-native';
 import { homeFill } from '../../data/homeSection';
 import { HomeAsk } from '../../homeBoxApp/HomeQuestion';
 import { useMobileT } from '../../i18n';
@@ -27,7 +29,7 @@ import { Text } from '../../theme/Text';
 import { TextInput } from '../../theme/TextInput';
 import { useTheme } from '../../theme/theme';
 import { textMetrics } from '../../theme/type';
-import { Info, Layers, Plus, Search, X } from '../../ui/icons';
+import { Info, Layers, Plus, Search, Workflow, X } from '../../ui/icons';
 import { Touchable } from '../../ui/Touchable';
 import { hitSlopFor } from '../../ui/touchTarget';
 import { HomeFlowsArea, homeFlowsHere } from './HomeFlows';
@@ -62,8 +64,10 @@ export function AutomationsTab({
   const all = useHomeRules(rules.app);
   const [show, setShow] = useState<HomeRulesShow>('all');
   const [find, setFind] = useState('');
-  // Where Templates and helpers start in the page, for the way in beside New automation.
+  // Where Templates and helpers, and Flows and Scripts, start in the page, for the ways in beside New automation.
   const workshopAt = useRef<number | null>(null);
+  const flowsHeading = useRef<View>(null);
+  const flowsAt = useRef<number | null>(null);
   const kit = useHomeRulesKit(rules, o);
   const { names, roomOrder, assistant, options, switching, asking } = kit;
   useHomeCheckNeeded(switching, all.data?.rules, rules, o);
@@ -91,6 +95,10 @@ export function AutomationsTab({
     void asking.ask(homeRulesAssistantAsk(about, rules.home, o), back, navigation);
   const workshop = homeWorkshopHere(rules, o, names);
   const flows = homeFlowsHere(rules, o, names);
+  // Just above where a part starts, once the page has laid it out.
+  const jumpTo = (y: number | null) => {
+    if (y !== null) scrollTo?.(Math.max(0, y - 8));
+  };
 
   return (
     <>
@@ -123,15 +131,34 @@ export function AutomationsTab({
           onPress={() => navigation.push('HomeRuleEdit', { back, homeBox })}
         />
       ) : null}
-      {workshop && scrollTo ? (
-        // With many automations Templates and helpers are far down the tab: this goes straight there.
-        <HomeEditorButton
-          icon={Layers}
-          label={homeWorkshopWords(o.locale).templates.jump}
-          onPress={() => {
-            if (workshopAt.current !== null) scrollTo(Math.max(0, workshopAt.current - 8));
-          }}
-        />
+      {(workshop || flows) && scrollTo ? (
+        // With many automations Templates and helpers, and Flows and Scripts after them, are far down the tab: these
+        // go straight there. Side by side while they fit, one under the other with large text.
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: 4 }}>
+          {workshop ? (
+            <HomeEditorButton
+              icon={Layers}
+              label={homeWorkshopWords(o.locale).templates.jump}
+              onPress={() => jumpTo(workshopAt.current)}
+            />
+          ) : null}
+          {flows ? (
+            <HomeEditorButton
+              icon={Workflow}
+              label={homeFlowsWords(o.locale).card.jump}
+              onPress={() => {
+                if (flowsAt.current === null) return;
+                jumpTo(flowsAt.current);
+                const heading = flowsHeading.current;
+                if (heading)
+                  void AccessibilityInfo.isScreenReaderEnabled().then((on) => {
+                    if (on && heading === flowsHeading.current)
+                      AccessibilityInfo.sendAccessibilityEvent(heading, 'focus');
+                  });
+              }}
+            />
+          ) : null}
+        </View>
       ) : null}
       {rules.may ? <HomeAsk start={{ kind: 'rule' }} /> : null}
       {asking.failed ? <HomeRuleNote text={w.agent.failed} /> : null}
@@ -190,7 +217,16 @@ export function AutomationsTab({
           />
         </View>
       ) : null}
-      {flows ? <HomeFlowsArea key={flows.key} at={flows} /> : null}
+      {flows ? (
+        <View
+          testID="home-flows-place"
+          onLayout={(e) => {
+            flowsAt.current = e.nativeEvent.layout.y;
+          }}
+        >
+          <HomeFlowsArea key={flows.key} at={flows} heading={flowsHeading} />
+        </View>
+      ) : null}
       <HomeQuietLine
         icon={Info}
         text={homeRulesClosing(rules.role, assistant?.name ?? null, rules.home, o)}

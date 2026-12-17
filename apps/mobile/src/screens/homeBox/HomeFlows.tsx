@@ -28,7 +28,7 @@ import {
   useHomeScriptRemove,
 } from '@whombat/client/home-box-app/react';
 import Puzzle from 'lucide-react-native/icons/puzzle';
-import { useEffect, useMemo, useState } from 'react';
+import { type Ref, useEffect, useMemo, useState } from 'react';
 import { Alert, View } from 'react-native';
 import { Text } from '../../theme/Text';
 import { useTheme } from '../../theme/theme';
@@ -71,7 +71,7 @@ export function homeFlowsHere(
 }
 
 /** The Flows and Scripts cards, after Templates and helpers on Automations. */
-export function HomeFlowsArea({ at }: { at: FlowsHere }) {
+export function HomeFlowsArea({ at, heading }: { at: FlowsHere; heading?: Ref<View> }) {
   const { rules, context } = at;
   const flows = useHomeFlows(rules.app);
   const scripts = useHomeFlowScripts(rules.app);
@@ -87,7 +87,14 @@ export function HomeFlowsArea({ at }: { at: FlowsHere }) {
   );
   return (
     <View style={{ gap: 14 }} testID="home-flows">
-      <FlowsCard at={at} context={ctx} flows={flows} scripts={scripts.data ?? []} choices={choices} />
+      <FlowsCard
+        heading={heading}
+        at={at}
+        context={ctx}
+        flows={flows}
+        scripts={scripts.data ?? []}
+        choices={choices}
+      />
       <ScriptsCard at={at} context={ctx} scripts={scripts} choices={choices} />
     </View>
   );
@@ -174,12 +181,14 @@ function FlowTry({
 }
 
 function FlowsCard({
+  heading,
   at,
   context,
   flows,
   scripts,
   choices,
 }: {
+  heading: Ref<View> | undefined;
   at: FlowsHere;
   context: HomeFlowsContext;
   flows: ReturnType<typeof useHomeFlows>;
@@ -200,7 +209,14 @@ function FlowsCard({
   return (
     <View style={{ gap: 10 }}>
       <HomeCard>
-        <HomeCardHead icon={Workflow} title={w.card.title} sub={w.card.sub} />
+        <View
+          ref={heading}
+          accessible
+          accessibilityRole="header"
+          accessibilityLabel={[w.card.title, w.card.sub].join('. ')}
+        >
+          <HomeCardHead icon={Workflow} title={w.card.title} sub={w.card.sub} />
+        </View>
         <View testID="home-flows-card">
           {!change ? <Quiet text={w.card.readOnly} /> : null}
           {flows.isError ? (

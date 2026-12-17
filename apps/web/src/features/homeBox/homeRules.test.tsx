@@ -7,10 +7,10 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { homeBoxWords, homeRuleEditorWords, homeRulesWords } from '@whombat/client/home-box';
-import { homeBoxPath } from '@whombat/client/home-box-app';
+import { homeBoxPath, homeFlowsWords, homeWorkshopWords } from '@whombat/client/home-box-app';
 import { FAKE_HOME_BOX } from '@whombat/client/home-box-app/fake';
 import { burrow } from '@whombat/fixtures';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { fixtureHomeBoxHub } from '../../app/homeBoxAppFixtures';
 import {
   answerOperationReviews,
@@ -111,6 +111,30 @@ describe('Automations on a shared Home box', () => {
     await waitForEl('[data-home-switchover-section]');
     expect(document.querySelector('[data-home-switchover-act]')).toBeNull();
     expect(document.querySelector('[data-home-ha-answers]')).toBeNull();
+  });
+
+  it('takes an owner from beside Templates and helpers straight to Flows and Scripts, and gives them the keyboard', async () => {
+    const F = homeFlowsWords('en');
+    const member = open('member', `${BASE}/automations`);
+    await waitForEl('[data-home-rule-word]');
+    expect(screen.queryByRole('link', { name: F.card.jump })).toBeNull();
+    expect(document.querySelector('[data-home-flows]')).toBeNull();
+    member.unmount();
+
+    open('owner', `${BASE}/automations`);
+    const jump = await screen.findByRole('link', { name: F.card.jump });
+    // Beside the way to Templates and helpers, after it, as the cards come in the tab.
+    const workshop = screen.getByRole('link', { name: homeWorkshopWords('en').templates.jump });
+    expect(workshop.compareDocumentPosition(jump) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const place = screen.getByRole('region', { name: F.card.jump });
+    expect(jump.getAttribute('href')).toBe(`#${place.id}`);
+    expect(within(place).getByRole('region', { name: F.card.title })).toBeTruthy();
+    expect(within(place).getByRole('region', { name: F.scripts.title })).toBeTruthy();
+    const scrolled = vi.fn();
+    place.scrollIntoView = scrolled;
+    await userEvent.click(jump);
+    expect(scrolled).toHaveBeenCalledOnce();
+    expect(document.activeElement).toBe(place);
   });
 
   it('waits for the Home box when switched, then shows its answer', async () => {

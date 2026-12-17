@@ -140,6 +140,25 @@
   margin-left: auto;
 }
 
+/* Flows and Scripts, where the way beside New automation lands: the two cards spaced as the tab spaces its cards,
+   kept clear of the page's top, with the brand ring when the keyboard brought it there. */
+.flowsPlace {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+  scroll-margin-top: 16px;
+  border-radius: var(--radius-card);
+}
+
+.flowsPlace:focus {
+  outline: none;
+}
+
+.flowsPlace:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
 .search {
   display: inline-flex;
   align-items: center;

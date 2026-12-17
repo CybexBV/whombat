@@ -26,7 +26,7 @@ import {
   householdSpoken,
 } from '@whombat/client/home-box-app';
 import { QUERY_ROOT } from '@whombat/client/query';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { type LayoutChangeEvent, ScrollView, View } from 'react-native';
 import { type HomeHouseholdTab, homeHouseholdTabOf, homeTabOf } from '../../data/homeSection';
 import { HomeConnectionLine } from '../../homeBoxApp/ConnectionLine';
@@ -113,6 +113,15 @@ export function HomeScreen({ navigation, route }: Props) {
   const tabs = homeTabsOf(overview.data, { ...o, rules: rules !== null }, household);
   const asked = household ? homeHouseholdTabOf(route.params?.tab) : homeTabOf(route.params?.tab);
   const tab: HomeHouseholdTab = tabs.some((x) => x.id === asked) ? asked : household ? 'home' : 'rooms';
+  // Another tab opens at its top, as a page of its own would, however it was chosen (the row, a link in a tab, a
+  // notice). A redraw, or coming back from a room, a device or an automation and its editor, leaves the page where it
+  // was. Before the frame is drawn, so the new tab never shows at the old one's height.
+  const shownTab = useRef(tab);
+  useLayoutEffect(() => {
+    if (shownTab.current === tab) return;
+    shownTab.current = tab;
+    page.current?.scrollTo({ y: 0, animated: false });
+  }, [tab]);
   // A Home box from 2.4 says where the move from Home Assistant stands; while Home listens, its card stands for the
   // pause on Rooms (Shadow is control paused).
   const move = inBox ? (overview.data as HomeOverview | undefined) : undefined;

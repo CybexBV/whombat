@@ -15,6 +15,8 @@ import {
   homeBoxStatus,
   homeConnectionView,
   homeDiscoveryWords,
+  homeFlowsWords,
+  homeHouseholdWords,
   homeOperationWords,
   homePowers,
   homeQuestionWords,
@@ -31,7 +33,7 @@ import {
   type PersonalPasskeyListStore,
 } from '@whombat/client/managed';
 import { createFixtureFetch } from '@whombat/fixtures/fetch';
-import type { ComponentProps, ReactNode } from 'react';
+import { type ComponentProps, type ReactNode, useState } from 'react';
 import { Alert } from 'react-native';
 import { act } from 'react-test-renderer';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -252,6 +254,20 @@ async function drawHome(here: HomeBoxHere | null, tab?: string, device: HomeDevi
   return { screen, navigation };
 }
 
+/** Home as the app's navigator keeps it: a tab chosen with `setParams` draws the same page with its new params. */
+function RoutedHome({ navigation, tab }: { navigation: ReturnType<typeof navigationStub>; tab: string }) {
+  const [params, setParams] = useState<Record<string, unknown>>({ tab, back: 'Chat' });
+  navigation.setParams.mockImplementation((next: Record<string, unknown>) =>
+    setParams((was) => ({ ...was, ...next })),
+  );
+  return (
+    <HomeScreen
+      navigation={navigation as unknown as ComponentProps<typeof HomeScreen>['navigation']}
+      route={{ key: 'home', name: 'Home', params: params as never }}
+    />
+  );
+}
+
 type Drawn = Awaited<ReturnType<typeof renderOnPhone>>;
 /** The made-up Home box's devices report back after a moment, as real ones do: waits for it, in real time. */
 const until = async (check: () => boolean, ms = 6000) => {
@@ -381,6 +397,123 @@ describe('Home’s automations on the phone', () => {
     expect(scrollTo).toHaveBeenCalledWith({ y: 2392, animated: true });
     // The closing line says owners change automations themselves, not that they need an assistant.
     expect(screen.texts().some((t) => t.includes(R.tab.closingEditor))).toBe(true);
+    await screen.unmount();
+  });
+
+  it('takes an owner from beside Templates and helpers straight to Flows and Scripts, after Groups', async () => {
+    const flowsJump = homeFlowsWords('en').card.jump;
+    const workshopJump = homeWorkshopWords('en').templates.jump;
+    const member = await drawHome(hereFor('member').here, 'automations');
+    expect(member.screen.buttons().map((b) => b.label)).not.toContain(flowsJump);
+    await member.screen.unmount();
+    // Below 2.36 there are no flows to go to; Templates and helpers keep their way.
+    const older = await drawHome(hereFor('owner', { minor: 35 }).here, 'automations');
+    const olderLabels = older.screen.buttons().map((b) => b.label);
+    expect(olderLabels).toContain(workshopJump);
+    expect(olderLabels).not.toContain(flowsJump);
+    expect(older.screen.all('View').some((n) => n.props.testID === 'home-flows-place')).toBe(false);
+    await older.screen.unmount();
+
+    const scrollTo = vi.fn();
+    const screen = await drawIn(
+      hereFor('owner').here,
+      <HomeScreen
+        navigation={navigationStub() as unknown as ComponentProps<typeof HomeScreen>['navigation']}
+        route={{ key: 'home', name: 'Home', params: { tab: 'automations', back: 'Chat' } }}
+      />,
+      null,
+      (element) => (element.type === 'ScrollView' ? { scrollTo } : null),
+    );
+    await screen.settle();
+    const labels = screen.buttons().map((b) => b.label);
+    expect(labels.indexOf(workshopJump)).toBe(labels.indexOf(E.open.newRule) + 1);
+    expect(labels.indexOf(flowsJump)).toBe(labels.indexOf(workshopJump) + 1);
+    const views = screen.all('View');
+    const workshop = views.find((n) => n.props.testID === 'home-workshop');
+    const place = views.find((n) => n.props.testID === 'home-flows-place');
+    expect(place?.findAll((n) => n.props.testID === 'home-flows').length).toBeGreaterThan(0);
+    // Pressed before the page laid Flows out, it stays put rather than guessing.
+    await screen
+      .buttons()
+      .find((b) => b.label === flowsJump)
+      ?.press();
+    expect(scrollTo).not.toHaveBeenCalledWith(expect.objectContaining({ animated: true }));
+    // Templates, helpers and Groups take thousands of points before Flows start.
+    await act(async () => {
+      workshop?.props.onLayout({ nativeEvent: { layout: { x: 0, y: 2400, width: 390, height: 2600 } } });
+      place?.props.onLayout({ nativeEvent: { layout: { x: 0, y: 5014, width: 390, height: 900 } } });
+    });
+    await screen
+      .buttons()
+      .find((b) => b.label === flowsJump)
+      ?.press();
+    expect(scrollTo).toHaveBeenLastCalledWith({ y: 5006, animated: true });
+    await screen
+      .buttons()
+      .find((b) => b.label === workshopJump)
+      ?.press();
+    expect(scrollTo).toHaveBeenLastCalledWith({ y: 2392, animated: true });
+    await screen.unmount();
+  });
+
+  it('opens another tab at its top, and leaves the page where it was on a redraw or after an automation’s page', async () => {
+    const scrollTo = vi.fn();
+    const toTop = () =>
+      scrollTo.mock.calls.filter(([to]) => to && to.y === 0 && to.animated === false).length;
+    const { here } = hereFor('owner');
+    const navigation = navigationStub();
+    const page = <RoutedHome navigation={navigation} tab="routines" />;
+    const screen = await drawIn(here, page, null, (element) =>
+      element.type === 'ScrollView' ? { scrollTo } : null,
+    );
+    await screen.settle();
+    const tabNamed = (label: string) =>
+      screen
+        .all('Pressable')
+        .find(
+          (n) => n.props.accessibilityRole === 'tab' && String(n.props.accessibilityLabel).startsWith(label),
+        );
+    const pick = async (label: string) => {
+      await act(async () => {
+        tabNamed(label)?.props.onPress?.({});
+      });
+      await screen.settle();
+    };
+    expect(tabNamed(homeHouseholdWords('en').nav.routines)?.props.accessibilityState).toMatchObject({
+      selected: true,
+    });
+    scrollTo.mockClear();
+
+    // Routines to Automations, as the person scrolled down Routines first: Automations opens at its top.
+    await pick(R.tab.label);
+    expect(navigation.setParams).toHaveBeenCalledWith({ tab: 'automations' });
+    expect(tabNamed(R.tab.label)?.props.accessibilityState).toMatchObject({ selected: true });
+    expect(toTop()).toBe(1);
+
+    // Drawn again as it is, the tab chosen again, and back from an automation's page: the page stays put.
+    await screen.rerender(phonePage(here, page));
+    await screen.settle();
+    await pick(R.tab.label);
+    await act(async () => {
+      screen
+        .all('Pressable')
+        .find((n) => n.props.accessibilityRole === 'link' && n.props.accessibilityLabel === 'Afternoon sun')
+        ?.props.onPress?.({});
+    });
+    expect(navigation.push).toHaveBeenCalledWith(
+      'HomeRule',
+      expect.objectContaining({ rule: expect.any(String) }),
+    );
+    await screen.rerender(phonePage(here, page));
+    await screen.settle();
+    expect(toTop()).toBe(1);
+
+    // A tab chosen from within another (a link in a tab, a notice) goes through the same params.
+    await act(async () => {
+      navigation.setParams({ tab: 'devices' });
+    });
+    await screen.settle();
+    expect(toTop()).toBe(2);
     await screen.unmount();
   });
 

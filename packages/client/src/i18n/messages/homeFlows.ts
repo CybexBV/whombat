@@ -13,6 +13,7 @@ export const HOME_FLOWS_WORDS = treeCatalogs(
     card: {
       title: 'Flows',
       sub: 'Automations that choose, wait, repeat and reuse scripts. Made here, without Home Assistant.',
+      jump: 'Flows and scripts',
       new: 'New flow',
       none: 'No flows yet. Start one with New flow.',
       loadError: 'Home couldn’t load the flows.',
@@ -461,6 +462,7 @@ export const HOME_FLOWS_WORDS = treeCatalogs(
     card: {
       title: 'Flows',
       sub: 'Automatiseringen die kiezen, wachten, herhalen en scripts hergebruiken. Hier gemaakt, zonder Home Assistant.',
+      jump: 'Flows en scripts',
       new: 'Nieuwe flow',
       none: 'Nog geen flows. Begin er een met Nieuwe flow.',
       loadError: 'Home kon de flows niet laden.',

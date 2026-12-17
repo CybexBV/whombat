@@ -423,5 +423,16 @@ for (const v of VARIANTS) {
       await expect(page.locator('[data-home-rule]')).toHaveCount(1);
       await fits(page, 'Automations');
     });
+
+    await test.step('the keyboard reaches Flows and Scripts from the top of Automations', async () => {
+      const jump = page.locator('[data-home-flows-jump]');
+      await expect(jump).toBeVisible();
+      await jump.press('Enter');
+      const place = page.locator('#home-flows-place');
+      await expect(place).toBeFocused();
+      await expect(place).toBeInViewport();
+      await fits(page, 'Flows and Scripts');
+      await shot(page, 'flows-jump');
+    });
   });
 }
