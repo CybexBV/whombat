@@ -63,7 +63,7 @@ export function AutomationsTab({
   const workshopAt = useRef<number | null>(null);
   const kit = useHomeRulesKit(rules, o);
   const { names, roomOrder, assistant, options, switching, asking } = kit;
-  useHomeCheckNeeded(switching, all.data?.rules, rules.role, o);
+  useHomeCheckNeeded(switching, all.data?.rules, rules, o);
   const back = w.tab.label;
   const onOpen = (rule: RuleRow) => navigation.push('HomeRule', { rule: rule.rule, back, homeBox });
   const onSwitchOver = () => navigation.push('HomeSwitchOver', { back, homeBox });

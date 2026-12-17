@@ -6,12 +6,6 @@ import type { MessageValue } from '@whombat/core/i18n';
  * from, picking a start, opening it now, the links, Shadow on a current Home box and a light's On and Off.
  */
 export const HOME_MOVE_IN_EN = {
-  'homeMoveIn.move.startLine':
-    'Bring your home in from Home Assistant, then take over one step at a time, whenever you’re ready.',
-  'homeMoveIn.move.shadowLine':
-    'Home Assistant runs your home for now. Control is paused, so Home sends nothing. Take over whenever you’re ready.',
-  'homeMoveIn.move.rowShadow': 'Shadow · take over whenever you’re ready',
-
   'homeMoveIn.tryAgain': 'Try again',
   'homeMoveIn.from.title': 'Read your home from',
   'homeMoveIn.from.live': 'Home Assistant',
@@ -61,12 +55,6 @@ export const HOME_MOVE_IN_EN = {
 };
 
 export const HOME_MOVE_IN_NL: Record<keyof typeof HOME_MOVE_IN_EN, MessageValue> = {
-  'homeMoveIn.move.startLine':
-    'Haal je huis binnen uit Home Assistant en neem het daarna stap voor stap over, wanneer je er klaar voor bent.',
-  'homeMoveIn.move.shadowLine':
-    'Home Assistant regelt je huis voorlopig. Bediening is gepauzeerd, dus Thuis stuurt niets. Neem over wanneer je er klaar voor bent.',
-  'homeMoveIn.move.rowShadow': 'Meekijken · neem over wanneer je er klaar voor bent',
-
   'homeMoveIn.tryAgain': 'Opnieuw proberen',
   'homeMoveIn.from.title': 'Lees je huis uit',
   'homeMoveIn.from.live': 'Home Assistant',

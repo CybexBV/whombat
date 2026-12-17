@@ -643,8 +643,9 @@ export function MoveInShadowScreen({
   shadow: Migration['shadow'];
   onTakeOver: () => void;
   onSort: () => void;
-  onStarts: () => void;
-  onStatus: () => void;
+  /** The move-in's own pages (2.22); an older Home box whose Shadow needs no good days has neither. */
+  onStarts?: () => void;
+  onStatus?: () => void;
 }) {
   const { here, o, w } = ctx;
   const theme = useTheme();
@@ -658,6 +659,9 @@ export function MoveInShadowScreen({
       <View style={{ gap: 12 }}>
         <Kicker w={w} />
         <MoveTitle title={w.shadow.h1} lead={t('homeMoveIn.shadow.lead')} />
+        <Text size={14} lh={1.5} color={theme.colors.ink2} testID="home-migrate-free">
+          {w.shadow.free}
+        </Text>
         <Button
           label={w.shadow.takeNow}
           variant="secondary"
@@ -712,7 +716,7 @@ export function MoveInShadowScreen({
           </View>
         </View>
       </HomeCard>
-      <MoveInLinks onStarts={onStarts} onStatus={onStatus} />
+      {onStarts && onStatus ? <MoveInLinks onStarts={onStarts} onStatus={onStatus} /> : null}
     </MoveFrame>
   );
 }
