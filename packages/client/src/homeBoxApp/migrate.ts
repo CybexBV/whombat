@@ -100,14 +100,12 @@ export function homeMigrateScreen(m: Pick<Migration, 'state' | 'step'>): HomeMig
 }
 
 /** The readiness page can open the plan as soon as Bring in supplies one, without advancing the wizard. */
-export function homeMigrateShowTakeOver(
+export function homeMigrateCanPreviewTakeOver(
   screen: HomeMigrateScreen,
   plan: Migration['takeOver'],
-  requested: boolean,
   moveIn: boolean,
 ): boolean {
-  if (screen === 'take_over') return true;
-  if (!requested || plan === null) return false;
+  if (plan === null) return false;
   return (
     screen === 'shadow' || screen === 'choose' || (moveIn && (screen === 'rooms' || screen === 'bring_in'))
   );
