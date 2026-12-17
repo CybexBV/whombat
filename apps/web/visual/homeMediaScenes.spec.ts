@@ -616,6 +616,9 @@ test('on a short screen the whole editor scrolls, from its title to Delete', asy
     await page.locator('[data-home-scene-media-step]').first().waitFor();
     if (large) await enlargeText(page);
     else await settle(page);
+    // The draft's review adds rows asynchronously. Measure the final scroll range, including those rows.
+    await page.locator('[data-home-scene-editor] [data-home-operation-rows]').first().waitFor();
+    await expect(page.locator('[data-home-scene-save]')).toBeEnabled();
     const top = await editorFrame(page, 'top');
     expect.soft(top.bodyScrolls, `${where}: what is between doesn't scroll on its own`).toBe(false);
     expect.soft(top.scrolls, `${where}: the dialog scrolls as a whole`).toBe(true);
@@ -631,6 +634,7 @@ test('on a short screen the whole editor scrolls, from its title to Delete', asy
       .soft(end.below, `${where}: at the end, Delete keeps the dialog's padding`)
       .toBeGreaterThanOrEqual(-1);
     expectClean(await inspect(page, '[data-home-scene-editor]'), `editor ${where}`);
+    await expect(page.locator('[data-home-scene-delete]')).toBeInViewport({ ratio: 1 });
     await shot(page, `${name}-end`);
   }
 });
