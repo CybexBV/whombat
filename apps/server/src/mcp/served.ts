@@ -14,6 +14,7 @@ import {
   BROWSER_PREVIEW_TOOL,
   type ConnectorService,
   FEEDBACK_ONLY_TOOL_NAMES,
+  FINANCE_ACCOUNTANT_READ_TOOL_NAMES,
   FINANCE_READ_TOOL_NAMES,
   FINANCE_TOOL_NAMES,
   HOMEBOX_TOOL_NAMES,
@@ -390,6 +391,11 @@ export interface TurnShape {
    */
   financeRead?: boolean;
   /**
+   * A quiet reading of one of the accountant's files (a `finance_read` turn without a dossier read): served
+   * `finance_accountant_report` alone instead, which no other turn is. Absent: no.
+   */
+  financeAccountantRead?: boolean;
+  /**
    * Asked by a member who may only ask (`dispatches.capped`, docs/decisions/members-channels.md): served only
    * `CAPPED_TOOLS`, so anything new stays out of such a turn until it is reviewed and added there. Absent: no.
    */
@@ -549,8 +555,14 @@ export function toolFitsTurn(name: McpToolName, turn: TurnShape): boolean {
   if (turn.threadTitle) return (THREAD_TITLE_TOOL_NAMES as readonly string[]).includes(name);
   if ((THREAD_TITLE_TOOL_NAMES as readonly string[]).includes(name)) return false;
   // Quiet Finance document reading only reports fields from the single attached document.
-  if (turn.financeRead) return (FINANCE_READ_TOOL_NAMES as readonly string[]).includes(name);
+  if (turn.financeRead)
+    return (
+      (turn.financeAccountantRead
+        ? FINANCE_ACCOUNTANT_READ_TOOL_NAMES
+        : FINANCE_READ_TOOL_NAMES) as readonly string[]
+    ).includes(name);
   if ((FINANCE_READ_TOOL_NAMES as readonly string[]).includes(name)) return false;
+  if ((FINANCE_ACCOUNTANT_READ_TOOL_NAMES as readonly string[]).includes(name)) return false;
   // A triage pass reads nothing but what Whombat gave it: it only picks.
   if (turn.ahead)
     return turn.aheadTriage ? name === 'ahead_triage' : AHEAD_TOOLS.includes(name) && name !== 'ahead_triage';

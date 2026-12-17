@@ -44,6 +44,12 @@ import {
 import { localModelContext, localModelRoute } from '../../local-model/check';
 import type { DispatchRow } from '../../runtime/context';
 import type { Services } from '../../services';
+import {
+  accountantReadAttachment,
+  accountantReadContextOf,
+  accountantReadRelayAllowed,
+  isAccountantReadTurn,
+} from '../accountant/ai/turn';
 import { financeArchive } from '../archive';
 import {
   aiReadRefusal,
@@ -330,12 +336,13 @@ export async function financeReadBinding(
  */
 export async function financeReadRelayAllowed(
   db: Db,
-  dispatch: Pick<DispatchRow, 'id' | 'burrowId'>,
+  dispatch: Pick<DispatchRow, 'id' | 'burrowId' | 'trigger' | 'threadRootId' | 'runtime'>,
   provider: 'claude' | 'codex',
   connection: { id: string; baseUrl: string; name: string },
 ): Promise<boolean> {
   const read = await aiReadOfTurn(db, dispatch.burrowId, dispatch.id);
-  if (!read?.route) return false;
+  if (!read) return accountantReadRelayAllowed(db, dispatch, provider, connection);
+  if (!read.route) return false;
   const through = gatewayWhere(provider, {
     connectionId: connection.id,
     name: connection.name,
@@ -378,9 +385,19 @@ async function consentedRead(
 export async function financeReadContextOf(
   services: Services,
   db: Db,
-  row: Pick<DispatchRow, 'id' | 'burrowId' | 'trigger' | 'conversationId' | 'threadRootId' | 'engine'>,
+  row: Pick<
+    DispatchRow,
+    'id' | 'burrowId' | 'trigger' | 'conversationId' | 'threadRootId' | 'engine' | 'runtime'
+  >,
   binding: FinanceReadBinding,
 ): Promise<{ financeRead: FinanceReadDispatchContext; attachments: AttachmentRef[] }> {
+  // A turn that reads one of the accountant's files has no dossier read: that file's own reading builds its context.
+  if (
+    row.trigger === 'finance_read' &&
+    !(await aiReadOfTurn(db, row.burrowId, row.id)) &&
+    (await isAccountantReadTurn(db, row))
+  )
+    return accountantReadContextOf(services, db, row, binding);
   if (!(await services.financeGate.aiReadingReady())) throw new FinanceReadRefused('not_yet');
   const consent = await consentedRead(services, db, row, binding);
   if ('refused' in consent) throw new FinanceReadRefused(consent.refused);
@@ -505,9 +522,14 @@ type ReadFile = { bytes: Buffer; contentType: string; filename: string };
  */
 export async function financeReadAttachment(
   services: Services,
-  dispatch: Pick<DispatchRow, 'id' | 'burrowId' | 'trigger' | 'engine'>,
+  dispatch: Pick<DispatchRow, 'id' | 'burrowId' | 'trigger' | 'engine' | 'threadRootId' | 'runtime'>,
   attachmentId: string,
 ): Promise<ReadFile | null> {
+  if (
+    dispatch.trigger === 'finance_read' &&
+    !(await aiReadOfTurn(services.db, dispatch.burrowId, dispatch.id))
+  )
+    return accountantReadAttachment(services, dispatch, attachmentId);
   const consent = await consentedRead(services, services.db, dispatch);
   if ('refused' in consent) return null;
   const file = await loadReadFile(services, dispatch, consent.read, attachmentId);

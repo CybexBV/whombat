@@ -22,6 +22,13 @@ export interface FinanceHookEvents {
   itemsBooked: { burrowId: string; adminId: string; itemRefs: string[]; dossierId?: string };
   /** A receipt photo or unreadable PDF that may need quiet AI reading if its business opted in. */
   dossierNeedsAiRead: { burrowId: string; dossierId: string };
+  /**
+   * One of the accountant's files waits for AI reading (`read_state` `waits_for_ai`, or the owner asked with
+   * `ai_requested_at`): it is read now when its business allows it, else on the next round once it does.
+   */
+  accountantFileWaitsForAi: { burrowId: string; fileId: string };
+  /** AI read one of the accountant's files and its facts were stored (source `ai`): group and compare it again. */
+  accountantFileRead: { burrowId: string; adminId: string; fileId: string };
 }
 
 export type FinanceHookName = keyof FinanceHookEvents;
@@ -36,6 +43,8 @@ const handlers: { [K in FinanceHookName]: Set<FinanceHookHandler<K>> } = {
   ratesWanted: new Set(),
   itemsBooked: new Set(),
   dossierNeedsAiRead: new Set(),
+  accountantFileWaitsForAi: new Set(),
+  accountantFileRead: new Set(),
 };
 
 /** Listens to `name` from now on. Returns a function that stops listening, for tests. */

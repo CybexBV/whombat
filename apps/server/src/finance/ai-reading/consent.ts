@@ -476,6 +476,38 @@ export async function handWaitingReadsTo(
 }
 
 /**
+ * Cancels the turns of reads that end while still queued or running, wherever they are: a model still working is
+ * stopped. Turns that ended already are left as they are. `error` says why on the turn: `stopped` when the owner's
+ * consent ended it. Returns the turns it cancelled.
+ */
+export async function cancelReadTurns(
+  tx: Tx,
+  ctx: ApplyContext,
+  dispatchIds: readonly string[],
+  error: 'stopped' | 'timed_out' = 'stopped',
+): Promise<(typeof dispatches.$inferSelect)[]> {
+  if (dispatchIds.length === 0) return [];
+  const stopped = await tx
+    .update(dispatches)
+    .set({ state: 'cancelled', cancelReason: 'cancelled', error, finishedAt: ctx.now })
+    .where(
+      and(
+        inArray(dispatches.id, [...dispatchIds]),
+        inArray(dispatches.state, ['queued', 'claimed', 'running']),
+      ),
+    )
+    .returning();
+  const live = stopped.filter((d) => d.claimedAt !== null).map((d) => d.id);
+  if (live.length > 0) await interruptActivity(tx, ctx, live, ctx.now);
+  for (const row of stopped) publishDispatch(ctx, row);
+  const services = ctx.services;
+  ctx.after(async () => {
+    for (const row of stopped) services.runtime.stopThinking(row);
+  });
+  return stopped;
+}
+
+/**
  * The one way a Finance read ends without a report — switched off, another model, moved, private, put aside, timed out,
  * its turn ended, or refused at its start or at a file: its turn is cancelled if it is still queued or running (a model
  * still working is stopped) unless the caller ends it itself (`turns: false`), the read fails with its problem, its
@@ -492,22 +524,7 @@ export async function endAiReads(
   if (ends.length === 0) return [];
   const dispatchIds =
     options.turns === false ? [] : ends.map((e) => e.read.dispatchId).filter((id): id is string => !!id);
-  if (dispatchIds.length > 0) {
-    const stopped = await tx
-      .update(dispatches)
-      .set({ state: 'cancelled', cancelReason: 'cancelled', error: 'stopped', finishedAt: ctx.now })
-      .where(
-        and(inArray(dispatches.id, dispatchIds), inArray(dispatches.state, ['queued', 'claimed', 'running'])),
-      )
-      .returning();
-    const live = stopped.filter((d) => d.claimedAt !== null).map((d) => d.id);
-    if (live.length > 0) await interruptActivity(tx, ctx, live, ctx.now);
-    for (const row of stopped) publishDispatch(ctx, row);
-    const services = ctx.services;
-    ctx.after(async () => {
-      for (const row of stopped) services.runtime.stopThinking(row);
-    });
-  }
+  await cancelReadTurns(tx, ctx, dispatchIds);
   for (const { read, problem } of ends) {
     await tx
       .update(financeAiReads)
