@@ -89,7 +89,10 @@ export function sceneMediaHub(options: SceneMediaFakeOptions = {}): HomeBoxHub &
   };
 }
 
-/** The seeded scenes' ids, as the made-up Home box keeps them. */
+/**
+ * The seeded scenes' ids, as the made-up Home box keeps them; `''` for one it doesn't list. Below 2.39 it lists Film
+ * night without its player steps and no Morning radio, whose steps are all it has.
+ */
 export async function sceneMediaIds(app: FakeHomeApp): Promise<{ film: string; radio: string }> {
   const out = (await app.session.call('scenes', {})) as { scenes: { scene: string; name: string }[] };
   const id = (name: string) => out.scenes.find((s) => s.name === name)?.scene ?? '';
@@ -106,20 +109,23 @@ export async function grantSceneMedia(app: FakeHomeApp, scene: string): Promise<
   await app.session.call('media.grant', { subject: { scene }, reviewed: review.review, days: null } as never);
 }
 
-/** Puts both seeded scenes among this person's favourites, first. */
-export async function favouriteSceneMedia(app: FakeHomeApp): Promise<void> {
+/** The seeded scenes this Home box lists, Film night first. */
+async function listedSceneMedia(app: FakeHomeApp): Promise<string[]> {
   const { film, radio } = await sceneMediaIds(app);
+  return [film, radio].filter((scene) => scene !== '');
+}
+
+/** Puts the seeded scenes this Home box lists among this person's favourites, first. */
+export async function favouriteSceneMedia(app: FakeHomeApp): Promise<void> {
+  const scenes = await listedSceneMedia(app);
   await app.session.call('favourites.set', {
-    items: [
-      { kind: 'scene', scene: film },
-      { kind: 'scene', scene: radio },
-    ],
+    items: scenes.map((scene) => ({ kind: 'scene' as const, scene })),
   });
 }
 
-/** A personal dashboard with one page of both seeded scenes' buttons; its id. */
+/** A personal dashboard with one page of the buttons of the seeded scenes this Home box lists; its id. */
 export async function dashboardSceneMedia(app: FakeHomeApp): Promise<string> {
-  const { film, radio } = await sceneMediaIds(app);
+  const scenes = await listedSceneMedia(app);
   const out = (await app.session.call('dashboards.save', {
     dashboard: {
       name: 'Evenings',
@@ -132,7 +138,7 @@ export async function dashboardSceneMedia(app: FakeHomeApp): Promise<string> {
           accent: 'violet',
           room: null,
           bar: true,
-          sections: [{ kind: 'scenes', title: 'Quick', scenes: [film, radio] }],
+          sections: [{ kind: 'scenes', title: 'Quick', scenes }],
         },
       ],
     },

@@ -287,7 +287,7 @@ function SceneStepFields({
     if (chosen) onChange(homeSceneMediaPick(step, chosen, sceneRoom));
   };
   return (
-    <div className={cx(e.notify, e.wide)} data-home-scene-media-fields="">
+    <div className={cx(e.notify, e.wide, sm.fields)} data-home-scene-media-fields="">
       <div className={e.nestedRow}>
         <select
           className={cx(e.select, e.wide)}

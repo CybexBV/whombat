@@ -9,8 +9,9 @@
  *
  * Areas: `home` (an owner's Home: the whole home's scenes and both scenes among the favourites, nothing granted yet),
  * `granted` (the same with Film night's steps granted), `study` (the study's page with Morning radio), `dashboard` (a
- * dashboard page with both scenes' buttons), `member` (a member's Home) and `older` (a Home box at 2.38, whose scenes
- * have no player steps). The spec presses, answers and opens the editor itself, as a person would.
+ * dashboard page with both scenes' buttons), `member` (a member's Home) and `older` (a Home box at 2.38: Film night
+ * without its player steps among the favourites, and no Morning radio, whose steps are all it has). The spec presses,
+ * answers and opens the editor itself, as a person would.
  */
 import { createMemoryHistory } from '@tanstack/react-router';
 import { homeBoxPath } from '@whombat/client/home-box-app';
@@ -78,4 +79,11 @@ async function start() {
   );
 }
 
-void start();
+// A setup the made-up Home box refuses says why on the root, so the spec stops on the reason instead of waiting out
+// its time for a page that never comes.
+start().catch((error: unknown) => {
+  const root = document.getElementById('root');
+  const why = error instanceof Error ? error.message : String(error);
+  if (root) root.dataset.homeMediaScenesFailed = `${area}: ${why}`;
+  throw error;
+});

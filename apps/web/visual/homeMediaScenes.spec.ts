@@ -44,7 +44,13 @@ async function openHarness(page: Page, area: Area, theme: Theme, lang: Lang, wid
   await page.emulateMedia({ colorScheme: theme });
   await page.goto(`/visual/homeMediaScenes.html?area=${area}&theme=${theme}&lang=${lang}`);
   const root = page.locator(`#root[data-home-media-scenes-area="${area}"]`);
-  await root.waitFor({ state: 'attached' });
+  const failed = page.locator('#root[data-home-media-scenes-failed]');
+  await root.or(failed).waitFor({ state: 'attached' });
+  if (await failed.count()) {
+    throw new Error(
+      `the harness didn't start: ${await failed.getAttribute('data-home-media-scenes-failed')}`,
+    );
+  }
   const film = (await root.getAttribute('data-home-media-scenes-film')) ?? '';
   const radio = (await root.getAttribute('data-home-media-scenes-radio')) ?? '';
   return { film, radio };

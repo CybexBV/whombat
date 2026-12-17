@@ -18,6 +18,14 @@
   list-style: none;
 }
 
+/*
+ * A step's rows keep to the editor's width: the one column may be narrower than a select's longest choice, so at a
+ * larger text size a select narrows (its list still opens in full) instead of pushing the row past the screen.
+ */
+.fields {
+  grid-template-columns: minmax(0, 1fr);
+}
+
 .stepTitle {
   font-size: 0.875rem;
   font-weight: 600;

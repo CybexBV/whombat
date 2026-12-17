@@ -162,10 +162,15 @@ describe('a scene that plays on players and screens', () => {
 
   it('never asks or says yes on a Home box at 2.38, where scenes have no player steps', async () => {
     const user = userEvent.setup();
-    const { ids, sent } = await open(() => BASE, { minor: 38 });
+    // Kept among the favourites as the harness keeps them: the scenes this older Home box lists, Film night alone.
+    const { ids, sent } = await open(() => BASE, { minor: 38, ready: (h) => favouriteSceneMedia(h.app) });
+    expect(ids.radio).toBe('');
     const card = await waitForEl('[data-home-scenes="home"]');
     const film = await waitForEl(`[data-home-scene="${ids.film}"]`, card);
     expect(film.getAttribute('aria-describedby')).toBeNull();
+    const favourites = await waitForEl('[data-home-favourites="shown"]');
+    await waitFor(() => expect(favourites.querySelectorAll('button[data-home-favourite]')).toHaveLength(1));
+    expect(document.querySelector('[data-home-scene-media]')).toBeNull();
     await user.click(film);
     await waitFor(() => expect(sent('scenes.apply')).toHaveLength(1));
     expect(sent('scenes.apply')[0]).not.toHaveProperty('confirm');

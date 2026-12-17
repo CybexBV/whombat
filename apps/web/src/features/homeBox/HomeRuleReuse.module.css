@@ -430,6 +430,11 @@
     padding: 12px 16px 0;
   }
 
+  /* After .quiet, so the saved or undone line keeps its ring's room and its words still start at the panel's 16px. */
+  .outcome {
+    padding: 8px 6px 4px;
+  }
+
   .panel > .acts {
     padding: 12px 16px 16px;
   }
