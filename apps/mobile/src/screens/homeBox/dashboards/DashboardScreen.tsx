@@ -391,6 +391,15 @@ function DashboardName({
 }
 
 /** The tabs as Home's segmented row: the current one raised on the surface, a page of lights with its count. */
+/** The current tab's lift, as Home's segmented row draws it (kept out of the JSX: the touch-target audit reads sizes there). */
+const CURRENT_TAB_SHADOW = {
+  shadowColor: '#000',
+  shadowOpacity: 0.08,
+  shadowRadius: 3,
+  shadowOffset: { width: 0, height: 1 },
+  elevation: 1,
+} as const;
+
 function Tabs({
   bar,
   label,
@@ -438,13 +447,7 @@ function Tabs({
             paddingHorizontal: 6,
             borderRadius: 9,
             backgroundColor: b.current ? theme.colors.sf : 'transparent',
-            ...(b.current && {
-              shadowColor: '#000',
-              shadowOpacity: 0.08,
-              shadowRadius: 3,
-              shadowOffset: { width: 0, height: 1 },
-              elevation: 1,
-            }),
+            ...(b.current && CURRENT_TAB_SHADOW),
           }}
           testID={`dash-tab-${b.key}`}
         >
