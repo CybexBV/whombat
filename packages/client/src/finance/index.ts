@@ -15,6 +15,8 @@ import {
 import { ApiError } from '../http/errors';
 import { decodeForUi } from '../tolerant';
 
+export * from './accountant';
+
 /** Finance's place on the web. */
 export const FINANCE_PATH = '/finance';
 
