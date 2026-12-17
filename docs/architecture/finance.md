@@ -2834,7 +2834,8 @@ assistant tools (FIN-3100…3111).
 
 - **Upload.** Reports → For your accountant → From your accountant (and its button, Documents from your accountant,
   in Settings → Finance → For your accountant). A file goes up with upload purpose `accountant`; its original is archived (sha256, once) and gets a
-  `finance_accountant_files` row in the business it was added in, `reading` until Finance has read it in the
+  `finance_accountant_files` row (its source also carries the dropped-upload mark, `ACCOUNTANT_SOURCE_GUARD`, so a release
+  without the accountant's documents never reads it as a dossier) in the business it was added in, `reading` until Finance has read it in the
   background (`finance_accountant_store_read`, Finance's own signer). A ZIP goes up with purpose `accountant_zip` (up
   to `FINANCE_ACCOUNTANT_ZIP_MAX_BYTES`) and is never archived itself: it waits in Finance's `.partial/accountant/`
   folder, which backups leave out, for the owner's review (`finance_accountant_batches`). The list read names the box's
@@ -2851,7 +2852,9 @@ assistant tools (FIN-3100…3111).
   something else, and no BSN named it, it is read again as what the owner says.
 - **A ZIP's review.** Read once in the background, centrally (`reviewZipOnDisk`): an encrypted, nested, linked,
   overlapping or absolute entry, too many entries, too many bytes or a compression ratio past
-  `FINANCE_ACCOUNTANT_ZIP_MAX_RATIO` refuses it or the entry. Each top folder gets the business its files' numbers name
+  `FINANCE_ACCOUNTANT_ZIP_MAX_RATIO` refuses it or the entry. The folders are the files' own: a single wrapper folder
+  around the businesses' folders is looked through, and directory records and system clutter (`__MACOSX`) aren't
+  listed. Each folder gets the business its files' numbers name
   (VAT number, RSIN, KvK number, a legal name only as the weakest hint; a folder's name never decides). When only one
   folder belongs to a business and no number matches, it starts in the business the ZIP was added in, without a
   suggestion. A private person's folder is left out. The owner sees every folder and file with its kind, period, whether
@@ -2875,11 +2878,12 @@ assistant tools (FIN-3100…3111).
   the others stay visible as `superseded` or `same_filing`. The same bytes are kept once (`same_content`).
 - **The comparison** (`findings.ts`, core `accountant-findings.ts`), read again whenever it is asked for, per filing of
   the business's own files and only against its own books: a VAT return against the period's return as Reports makes it
-  (whole euros, as filed; a box a filed XBRL return leaves out counts as 0), against the figures kept to compare with
+  (whole euros, as filed; a box a filed XBRL return leaves out counts as 0, and the boxes it has no concept for, 5c–5f,
+  aren't compared), against the figures kept to compare with
   and against whether the period is marked filed; a VAT correction; a refused or missing Digipoort receipt; the annual
   accounts (their closing figures from the context ending on the year's last day) against the balance at the year's end
   and the next year's opening; whether the accounts were adopted (by minutes naming that year, or of that year);
-  corporate tax against the recorded tax; dividend against
+  corporate tax against the recorded tax (a year with no tax and none recorded is not a difference); dividend against
   the year-end checklist's dividend answers. Corporate tax years that ended before the books start are not compared. The VAT boxes are mapped from the concepts' labels
   (`ACCOUNTANT_VAT_BOXES_INFERRED`), so the screens show them as to check. The EU sales list and dividend payments in the
   ledger are not compared. A difference is the books' figure minus the accountant's, as in With your accountant.
@@ -2913,7 +2917,8 @@ assistant tools (FIN-3100…3111).
   `packages/client/src/finance/accountant.ts` and `accountantReact.ts`). The list shows a business's filings by year,
   files waiting for a business or for AI, open ZIP reviews and the findings with their press; a file's page shows its
   facts with where each stands (VAT boxes marked to check) and the owner's actions; a ZIP's page is its review. Findings
-  also show in To do with their press first. The phone shows a finding as a To do question that opens the web page.
+  also show in To do with their press first, except taking the accountant's VAT figures, which replaces the kept ones:
+  To do opens its document for that. The phone shows a finding as a To do question that opens the web page.
   The fixture world's part is `financeFixtureAccountant.ts`, behind its own switch
   (`whombat:fixture-finance-accountant`), with words in `en-finance-accountant.ts` and its `nl-` twin.
 
