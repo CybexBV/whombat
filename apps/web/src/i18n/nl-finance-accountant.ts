@@ -40,7 +40,7 @@ export const NL_FINANCE_ACCOUNTANT = {
   'fin.acd.heldShow': 'Bedrijven kiezen',
   'fin.acd.heldTitle': 'Documenten die op een bedrijf wachten',
   'fin.acd.heldLine':
-    'Whombat houdt een document apart als de nummers erin een ander bedrijf noemen, of geen bedrijf dat het kent. Kies bij elk waar het hoort.',
+    'Whombat houdt een document apart als de nummers erin een ander bedrijf noemen, of geen bedrijf dat het kent, en bewaart iemands eigen papieren hier. Open er een om het te bekijken, kies waar het hoort, of verwijder het.',
   'fin.acd.heldNone': 'Er wacht niets op een bedrijf.',
   'fin.acd.heldPick': 'Bedrijf voor {name}',
   'fin.acd.choose': 'Kiezen…',

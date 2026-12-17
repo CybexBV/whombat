@@ -2867,7 +2867,8 @@ assistant tools (FIN-3100…3111).
   held in none (`other_business`), as is a file whose numbers name no business on the box but contradict the chosen one
   (`unknown_business`), and one whose numbers name another business by a number the chosen one doesn't have (a VAT
   number two businesses share as a fiscal unity alone keeps the chosen one). Held files, private ones included, show
-  only as counts in the held list, never in another business's screens. The owner's own choice (assign, private)
+  only as counts in the held list, never in another business's screens; each opens its own page there and can be
+  removed. The owner's own choice (assign, private)
   stays, a file put back in a business is read again, and any AI read of the file that is still going ends.
 - **Filings and versions** (`group.ts`, core `accountant-groups.ts`). Each live file joins the filing its topic and
   period name; a receipt without a period joins the return whose reference it answers. A VAT file whose period is not
@@ -2897,7 +2898,9 @@ assistant tools (FIN-3100…3111).
   finding the owner put away (`finance_accountant_finding_marks`) comes back when its digest changes.
 - **AI** (`accountant/ai/`, core `accountant-ai.ts`). A file the rules could not tell waits (`waits_for_ai`) in a
   business whose AI reading is on and is read at once (`accountantFileWaitsForAi`, and a one-minute round for the rest),
-  at most three of a box's files at a time;
+  at most three of a box's files at a time (counted again inside each start's own commit). Switching a business's AI
+  reading on, or to another model, puts its files the rules couldn't tell that came in meanwhile in line too, except
+  those AI may never read or already tried;
   the owner's Read with AI asks again, refused for a refused, still-reading or filed-format file (`not_ready` with
   `refused`, `reading` or `final`). The round skips files it may never send (refused, filed formats, a person's own). It is never sent when it has no business, is a person's own, private, removed
   or described by the owner. Each read is a quiet `finance_read` turn tied to its file by its thread id (`msg_` and the

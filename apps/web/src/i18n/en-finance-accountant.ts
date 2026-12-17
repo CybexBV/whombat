@@ -36,7 +36,7 @@ export const EN_FINANCE_ACCOUNTANT = {
   'fin.acd.heldShow': 'Choose businesses',
   'fin.acd.heldTitle': 'Documents waiting for a business',
   'fin.acd.heldLine':
-    'Whombat holds a document when the numbers in it name another business, or none it knows. Choose where each one belongs.',
+    'Whombat holds a document when the numbers in it name another business, or none it knows, and keeps a person’s own papers here. Open one to see it, choose where it belongs, or remove it.',
   'fin.acd.heldNone': 'Nothing waits for a business.',
   'fin.acd.heldPick': 'Business for {name}',
   'fin.acd.choose': 'Choose…',
