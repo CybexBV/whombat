@@ -1,20 +1,27 @@
 /**
  * Home → Home on the phone, for a Home box at Home API 2.13 (docs/design-handoff/home-everywhere/, `?view=home` at
- * 390 px): what needs the person first, with the button that helps next (a goal out of reach opens Energy, a light that
- * isn't replying its room), or that nothing does; then Around the house, Up next (Home's own next changes and pause
- * ends, never a preview) and the last reply. Everything comes from the shared view (`householdHomeView`); nothing here
+ * 390 px) and the default dashboard of someone who chose no start (Pulse Luminous): what genuinely needs the person
+ * first, with the button that helps next (a goal out of reach opens Energy, a light that isn't replying its room); then
+ * the lights hero and the rooms by floor from the overview the page already reads; then the climate rows of Around the
+ * house, Up next (Home's own next changes and pause ends, never a preview) and the last reply. Without the overview's
+ * rooms, Home says that nothing needs the person and Around the house lists the rooms as before. Turn all off asks
+ * first and goes through Home's own lights-off call; while the session is away or control is paused nothing here
  * changes anything at home.
  */
 import {
+  dashHomeGroups,
+  dashLightSummary,
   type HouseholdHomeView,
   homeHouseholdWords,
   householdHomeView,
   houseTargetList,
 } from '@whombat/client/home-box-app';
+import { useMemo } from 'react';
 import { View } from 'react-native';
 import { Text } from '../../theme/Text';
 import { useTheme } from '../../theme/theme';
 import { CircleAlert, CircleCheck } from '../../ui/icons';
+import { LightsHero, type RoomActions, RoomGroups, useWholeHomeOff } from './dashboards/luminous';
 import { type HouseholdBase, useHousehold } from './householdHere';
 import {
   HouseholdActions,
@@ -31,45 +38,87 @@ import {
 } from './householdParts';
 import { PilotEyebrow } from './roomPilotParts';
 
-export function HouseholdHomeTab({ base }: { base: HouseholdBase }) {
+/** The overview Home already reads for the page: its floors with their rooms, and the home's lights. */
+export type HouseholdOverview = Parameters<typeof dashLightSummary>[0];
+
+export function HouseholdHomeTab({
+  base,
+  overview,
+  canSwitch,
+}: {
+  base: HouseholdBase;
+  /** The page's overview; without it Home lists the rooms as Around the house. */
+  overview?: HouseholdOverview | undefined;
+  canSwitch: boolean;
+}) {
   const w = homeHouseholdWords(base.o.locale);
   const { state, input } = useHousehold(base);
   const view = input ? householdHomeView(input) : null;
+  const { o, go } = base;
+  const groups = useMemo(() => (overview ? dashHomeGroups(overview, o) : []), [overview, o]);
+  const summary = useMemo(() => (overview ? dashLightSummary(overview, o) : null), [overview, o]);
+  const live = state.problem !== 'lost' && (groups.length > 0 || !!summary);
+  // Turn all off only while Home is read live and nothing holds control.
+  const { off, note } = useWholeHomeOff(
+    summary?.on ?? 0,
+    canSwitch && state.active && !state.cached && !state.pause,
+    o,
+  );
   const empty =
-    input && houseTargetList(input.house).length === 0 && (input.plans?.goals.length ?? 0) === 0
+    !live && input && houseTargetList(input.house).length === 0 && (input.plans?.goals.length ?? 0) === 0
       ? w.empty.home
       : null;
+  // The bulb and the tile both open the room: its own controls name each lamp, so nothing is guessed here.
+  const actions: RoomActions = {
+    open: (r) => go({ kind: 'room', room: r.room }),
+    lights: (r) => go({ kind: 'room', room: r.room }),
+  };
+  const shown = view && !empty ? view : null;
+  // With the rooms drawn as tiles, Around the house keeps what the tiles don't say: the comfort of each room.
+  const around = shown ? (live ? shown.around.filter((r) => r.to?.kind !== 'room') : shown.around) : [];
   return (
     <View style={{ gap: 14 }}>
       <HouseholdTop base={base} state={state} w={w} stamp={view?.stamp ?? null} empty={empty} />
-      {view && !empty ? (
+      {shown && (shown.attention.length > 0 || !live) ? <Hero view={shown} base={base} /> : null}
+      {shown
+        ? shown.attention
+            .slice(1)
+            .map((notice) => <HouseholdNoticeRow key={notice.id} notice={notice} onOpen={go} />)
+        : null}
+      {live && summary ? (
+        <LightsHero
+          summary={summary}
+          o={o}
+          onHeadline={() => go({ kind: 'place', place: 'rooms' })}
+          onRoom={(room) => go({ kind: 'room', room })}
+          off={off}
+          note={note}
+        />
+      ) : null}
+      {live ? <RoomGroups groups={groups} o={o} actions={actions} /> : null}
+      {shown ? (
         <>
-          <Hero view={view} base={base} />
-          {view.attention.slice(1).map((notice) => (
-            <HouseholdNoticeRow key={notice.id} notice={notice} onOpen={base.go} />
-          ))}
-          <HouseholdCard title={w.home.around}>
-            {view.around.length ? (
-              <HouseholdRows rows={view.around} onOpen={base.go} />
-            ) : (
-              <HouseholdQuiet text={w.empty.rooms} />
-            )}
-            <HouseholdMore label={w.nav.rooms} onPress={() => base.go({ kind: 'place', place: 'rooms' })} />
-          </HouseholdCard>
+          {!live || around.length > 0 ? (
+            <HouseholdCard title={w.home.around}>
+              {around.length ? (
+                <HouseholdRows rows={around} onOpen={go} />
+              ) : (
+                <HouseholdQuiet text={w.empty.rooms} />
+              )}
+              <HouseholdMore label={w.nav.rooms} onPress={() => go({ kind: 'place', place: 'rooms' })} />
+            </HouseholdCard>
+          ) : null}
           <HouseholdCard title={w.home.upNext}>
-            {view.upNext.length ? (
-              <HouseholdRows rows={view.upNext} onOpen={base.go} />
+            {shown.upNext.length ? (
+              <HouseholdRows rows={shown.upNext} onOpen={go} />
             ) : (
               <HouseholdQuiet text={w.home.noNext} />
             )}
-            <HouseholdMore
-              label={w.nav.routines}
-              onPress={() => base.go({ kind: 'place', place: 'routines' })}
-            />
+            <HouseholdMore label={w.nav.routines} onPress={() => go({ kind: 'place', place: 'routines' })} />
           </HouseholdCard>
           <HouseholdCard title={w.home.lastReply}>
-            {view.lastReply ? (
-              <HouseholdRowView row={view.lastReply} first onOpen={base.go} />
+            {shown.lastReply ? (
+              <HouseholdRowView row={shown.lastReply} first onOpen={go} />
             ) : (
               <HouseholdQuiet text={w.home.noReply} />
             )}
