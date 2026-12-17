@@ -344,7 +344,7 @@ describe('the move on Home and in Settings', () => {
       </InHomeBox>,
     );
     const card = await found('[data-home-migrate-card]');
-    expect(card.textContent).toContain(EN_HOME_MOVE['hmi.move.shadowLine']);
+    expect(card.textContent).toContain(W.card.shadowLineNow);
     expect(card.querySelector('[data-home-migrate-dots]')).toBeNull();
     expect(readCalls()).not.toContain('migration');
   });
@@ -357,7 +357,7 @@ describe('the move on Home and in Settings', () => {
       </InHomeBox>,
     );
     const card = await found('[data-home-migrate-card="ready"]');
-    expect(card.textContent).toContain(EN_HOME_MOVE['hmi.move.shadowLine']);
+    expect(card.textContent).toContain(W.card.shadowLineNow);
     expect(card.textContent).not.toContain(W.card.readyLine);
     expect(card.querySelector('[data-home-migrate-dots]')).toBeNull();
     expect(card.querySelector('[data-home-migrate-card-open]')?.getAttribute('href')).toContain('take=true');
@@ -385,7 +385,7 @@ describe('the move on Home and in Settings', () => {
     );
     await found('[data-home-box-row="migrate"] [data-home-migrate-row="shadow"]');
     expect(document.querySelector('[data-home-box-row="migrate"] b')?.textContent).toBe(
-      EN_HOME_MOVE['hmi.move.rowShadow'],
+      W.settings.rowShadowNow,
     );
   });
 
@@ -398,9 +398,9 @@ describe('the move on Home and in Settings', () => {
       </InHomeBox>,
     );
     const card = await found('[data-home-migrate-card="start"]');
-    expect(card.textContent).toContain(EN_HOME_MOVE['hmi.move.startLine']);
+    expect(card.textContent).toContain(W.card.startLineNow);
     const row = await found('[data-home-box-row="migrate"]');
-    await waitFor(() => expect(row.textContent).toContain(EN_HOME_MOVE['hmi.move.startLine']));
+    await waitFor(() => expect(row.textContent).toContain(W.settings.rowNoneNow));
     expect(row.textContent).not.toContain(W.settings.rowNone);
   });
 });

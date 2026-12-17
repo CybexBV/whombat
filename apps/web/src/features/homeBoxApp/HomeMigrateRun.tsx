@@ -1,8 +1,8 @@
 /**
  * The move from Home Assistant once the home is in (docs/decisions/home.md): Shadow as it goes, with the day's score,
- * the week and what differed (before Home API 2.22), or only paused with nothing to wait for (from 2.22, which reads
- * nothing from Home Assistant after Bring in); and Take over's three steps, each with Hand back, the rooms opened to show
- * what goes over, and Hand back everything.
+ * the week and what differed (an older Home box), or only paused with nothing to wait for (from 2.22, or wherever Shadow
+ * needs no good days: the Home box reads nothing from Home Assistant after Bring in); and Take over's three steps, each
+ * with Hand back, the rooms opened to show what goes over and the rules a hold keeps back, and Hand back everything.
  */
 import { Link } from '@tanstack/react-router';
 import { type HomeViewOptions, homeDifferenceView } from '@whombat/client/home-box';
@@ -26,6 +26,7 @@ import {
   useHomeAssistantConnection,
   useHomeMigrationSet,
   useHomeMoveAi,
+  useHomeMoveAiHolding,
   useHomeMoveAiProposals,
   useHomeRules,
 } from '@whombat/client/home-box-app/react';
@@ -339,7 +340,9 @@ export function MoveInShadowScreen({
           </button>
         </div>
       </div>
-      <p className={m.sub}>{t('hmi.shadow.lead')}</p>
+      <p className={m.sub}>
+        {t('hmi.shadow.lead')} <span data-home-migrate-free="">{w.shadow.free}</span>
+      </p>
       <div className={m.body}>
         {offer ? (
           <p className={sortCss.rnote} role="status" data-home-move-ai-note={offer.key}>
@@ -389,7 +392,14 @@ export function TakeOverScreen({
   // A room opens to show its pairs; the first room ready to take over is open to begin with, as the reference shows.
   const [opened, setOpened] = useState<string | null | undefined>(undefined);
   const rules = useHomeRules(here.app);
-  const view = homeMigrateTakeOverView(mig, home, { ...o, role: here.role });
+  // What the AI move holds back: a Home box without checks keeps those rules off when it takes their room over.
+  const holding = useHomeMoveAiHolding(here.app, !!ctx.sort);
+  const view = homeMigrateTakeOverView(mig, home, {
+    ...o,
+    role: here.role,
+    rules: rules.data?.rules ?? null,
+    holding,
+  });
   if (!view) return null;
   const fail = (e: unknown) => toast.show(homeMigrateProblemText(e, o));
   const busyGroup = set.isPending && set.variables && 'what' in set.variables ? set.variables.what : null;

@@ -44,11 +44,18 @@ import {
   type Overview,
 } from '@whombat/client/home-box';
 import { homeBoxQueryKey } from '@whombat/client/home-box/react';
-import { fillWords, type HomeAppApi, homeAppError, homeBoxName } from '@whombat/client/home-box-app';
+import {
+  fillWords,
+  type HomeAppApi,
+  homeAppError,
+  homeBoxName,
+  homeMoveAiSpoken,
+} from '@whombat/client/home-box-app';
 import {
   type HomeRuleSwitching,
   type HomeRulesAll,
   homeAppQueryKey,
+  useHomeMoveAiHolding,
   useHomeRule,
   useHomeRuleDelete,
   useHomeRuleRuns,
@@ -641,6 +648,17 @@ export function RulePage({ rule, w, banner }: { rule: string; w: Words; banner: 
   ];
   const names = useRulePageNames(useHomeApi(), r?.o.names ?? NO_RULE_NAMES, setDevices);
   const workshop = useWorkshopHere();
+  // A Home box without checks says a rule waits only for what holds it: the AI move's suggestion for it.
+  const holding = useHomeMoveAiHolding(
+    r?.app ?? null,
+    !!r &&
+      !!d &&
+      r.may &&
+      !d.on &&
+      !d.check &&
+      d.takesOver.length > 0 &&
+      homeMoveAiSpoken({ major: 2, minor: r.minor }),
+  );
   if (!r) return null;
   // The runs whose messages the workshop can say who got.
   const notified = new Set(
@@ -655,7 +673,7 @@ export function RulePage({ rule, w, banner }: { rule: string; w: Words; banner: 
   const problem = d ? homeRuleProblemNote(d, o) : null;
   const gone = detail.isError && homeAppError(detail.error)?.code === 'not_found';
   const lock = d ? homeRuleLockView(d, o) : null;
-  const checkLine = d ? homeRuleCheckLine(d, o) : null;
+  const checkLine = d ? homeRuleCheckLine(d, { ...o, holding }) : null;
   // Copy to another room: owners and admins, live with a Home box that copies, any automation made of steps.
   const reuse =
     d && here
