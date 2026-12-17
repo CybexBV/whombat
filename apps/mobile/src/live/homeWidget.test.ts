@@ -1,4 +1,6 @@
+import { homeMediaSceneWords } from '@whombat/client/home-box';
 import { describe, expect, it } from 'vitest';
+import { HOME_WIDGET_EN, HOME_WIDGET_NL } from '../i18n/messages/homeWidget';
 import {
   HOME_WIDGET_IOS_ACCESS,
   HOME_WIDGET_TILES_MAX,
@@ -194,6 +196,117 @@ describe('a tap', () => {
     expect(homeWidgetDoneText(lamp, null)).toContain('Kitchen lamp');
     expect(homeWidgetDoneText(s.lightsOff, { failed: [] })).not.toContain('2');
     expect(homeWidgetDoneText(s.lightsOff, { failed: [{}, {}] })).toContain('2');
+  });
+});
+
+describe('what a scene’s tap says', () => {
+  const scene = snapshot([evening]).tiles[0];
+  if (!scene) throw new Error('no tile');
+  const value = (outcome: 'confirmed' | 'on_its_way' | 'not_confirmed' | 'refused') => ({
+    value: 'dev_lamp.level',
+    outcome,
+  });
+  const step = (
+    index: number,
+    status: 'confirmed' | 'sent' | 'refused' | 'failed',
+    why: 'needs_confirm' | 'cancelled' | 'no_grant' | 'offline' | 'timeout' | null = null,
+    uncertain = false,
+  ) => ({ index, player: 'den-projector', status, why, uncertain });
+  const said = (answer: Parameters<typeof homeWidgetDoneText>[1], locale = 'en-GB') =>
+    homeWidgetDoneText(scene, answer, locale);
+  const set = said({ outcome: 'confirmed', values: [value('confirmed')] });
+  /** Nothing a line says names a value, a player or a refusal by its key. */
+  const plain = (text: string) => {
+    expect(text).toContain('Evening');
+    for (const key of ['dev_lamp', 'den-projector', 'needs_confirm', 'no_grant', 'offline', 'timeout'])
+      expect(text).not.toContain(key);
+  };
+
+  it('says it is set only when the Home box said it went', () => {
+    expect(set).toContain('Evening');
+    expect(said({ outcome: 'on_its_way', values: [value('on_its_way')] })).toBe(set);
+    for (const answer of [
+      { outcome: 'partly' as const, values: [value('confirmed'), value('not_confirmed')] },
+      { outcome: 'partly' as const, values: [value('confirmed'), value('refused')] },
+      { outcome: 'partly' as const, values: [value('refused'), value('refused')] },
+      {
+        outcome: 'partly' as const,
+        values: [value('confirmed')],
+        media: [step(0, 'refused', 'needs_confirm')],
+      },
+      { outcome: 'partly' as const, values: [], media: [step(0, 'failed', 'timeout', true)] },
+      null,
+    ]) {
+      const text = said(answer);
+      expect(text).not.toBe(set);
+      plain(text);
+      expect(said(answer, 'nl-NL')).not.toBe(said({ outcome: 'confirmed', values: [] }, 'nl-NL'));
+    }
+  });
+
+  it('tells a scene that went partly from one that went not at all', () => {
+    const partly = said({ outcome: 'partly', values: [value('confirmed'), value('refused')] });
+    const none = said({ outcome: 'partly', values: [value('refused'), value('refused')] });
+    const late = said({ outcome: 'partly', values: [value('confirmed'), value('not_confirmed')] });
+    expect(new Set([partly, none, late, set]).size).toBe(4);
+    const noSteps = said({
+      outcome: 'partly',
+      values: [],
+      media: [step(0, 'refused', 'no_grant'), step(1, 'refused', 'cancelled')],
+    });
+    expect(noSteps).not.toBe(set);
+    plain(noSteps);
+  });
+
+  it('says steps that ask first don’t run from the widget, in English and Dutch', () => {
+    const askMe = {
+      outcome: 'partly' as const,
+      values: [value('confirmed')],
+      media: [step(0, 'refused', 'needs_confirm'), step(1, 'refused', 'cancelled')],
+    };
+    expect(said(askMe)).toContain(HOME_WIDGET_EN['homeWidget.done.asks']);
+    expect(said(askMe, 'nl-NL')).toContain(HOME_WIDGET_NL['homeWidget.done.asks'] as string);
+    expect(said(askMe, 'nl-NL')).toContain('Evening');
+    // Steps waiting for approval say so in the app's own words; a reason nobody can act on from here isn't said.
+    const waits = said({
+      outcome: 'partly',
+      values: [value('confirmed')],
+      media: [step(0, 'refused', 'no_grant')],
+    });
+    expect(waits).toContain(homeMediaSceneWords('en-GB').line.waits);
+    const offline = said({
+      outcome: 'partly',
+      values: [value('confirmed')],
+      media: [step(0, 'failed', 'offline')],
+    });
+    expect(offline).not.toContain(homeMediaSceneWords('en-GB').line.offline);
+    expect(offline).not.toBe(set);
+  });
+
+  it('says a step that may have acted is to be checked before a tap again', () => {
+    const check = (locale: string) => {
+      const line = homeMediaSceneWords(locale).line.alsoUnsure;
+      return line.slice(line.indexOf('. ') + 2);
+    };
+    for (const locale of ['en-GB', 'nl-NL']) {
+      const alone = said(
+        { outcome: 'partly', values: [value('confirmed')], media: [step(0, 'failed', 'timeout', true)] },
+        locale,
+      );
+      const withValues = said(
+        {
+          outcome: 'partly',
+          values: [value('refused'), value('confirmed')],
+          media: [step(0, 'failed', 'timeout', true)],
+        },
+        locale,
+      );
+      expect(alone).toContain(check(locale));
+      expect(withValues).toContain(check(locale));
+      expect(
+        said({ outcome: 'partly', values: [value('refused'), value('confirmed')] }, locale),
+      ).not.toContain(check(locale));
+    }
   });
 });
 

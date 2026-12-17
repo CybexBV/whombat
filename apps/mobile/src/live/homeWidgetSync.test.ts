@@ -483,6 +483,45 @@ describe('a tap on the widget', () => {
     expect(gone).toBe('failed');
     expect(d.said[0]).toContain('favourite');
   });
+
+  it('sets a scene once, never says yes for it, and never calls a partial press set', async () => {
+    const box = fakeConnection(39);
+    box.open();
+    const answer = (media: readonly { status: string; why: string | null; uncertain: boolean }[]) => ({
+      scene: 'scn_film',
+      request: 'req_00000001',
+      outcome: media.every((m) => m.status === 'confirmed') ? 'confirmed' : 'partly',
+      values: [{ value: 'dev_lamp.level', outcome: 'confirmed', reading: null }],
+      media: media.map((m, index) => ({ index, player: 'den-projector', ...m })),
+      at: '2026-12-17T20:00:00Z',
+      again: false,
+    });
+    box.call.mockResolvedValueOnce(answer([{ status: 'confirmed', why: null, uncertain: false }]));
+    box.call.mockResolvedValueOnce(
+      answer([
+        { status: 'refused', why: 'needs_confirm', uncertain: false },
+        { status: 'refused', why: 'cancelled', uncertain: false },
+      ]),
+    );
+    const d = deps(box);
+    const film = { kind: 'scene', scene: 'scn_film', name: 'Film night', roomName: null } as const;
+    const tap = {
+      ...d.deps,
+      saved: () => JSON.stringify(homeWidgetSnapshot({ box: BOX, boxName: 'Home', key: KEY, rows: [film] })),
+    };
+    const url = `whombat://homebox/${BOX}?widget=${encodeURIComponent('s:scn_film')}&key=${KEY}`;
+    expect(await runHomeWidgetTap(url, tap)).toBe('done');
+    expect(await runHomeWidgetTap(url, tap)).toBe('done');
+    expect(box.call.mock.calls).toEqual([
+      ['scenes.apply', { scene: 'scn_film', request: 'req_00000001' }],
+      ['scenes.apply', { scene: 'scn_film', request: 'req_00000001' }],
+    ]);
+    const [set, partly] = d.said;
+    expect(set).toContain('Film night');
+    expect(partly).toContain('Film night');
+    expect(partly).not.toBe(set);
+    expect(partly).not.toContain('den-projector');
+  });
 });
 
 it('takes the widget away with a Home box the phone no longer has', () => {
