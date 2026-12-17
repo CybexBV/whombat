@@ -272,7 +272,9 @@ describe('the Automations tab', () => {
       expect(line?.look).not.toBeNull();
       expect(line?.counts).toEqual(standing.counts);
       expect(line?.barLabel).toContain(String(standing.counts.taken));
-      const card = Object.entries(HOME_RULES_WORDS[locale]).filter(([key]) => key.startsWith('homeRules.card.'));
+      const card = Object.entries(HOME_RULES_WORDS[locale]).filter(([key]) =>
+        key.startsWith('homeRules.card.'),
+      );
       expect(card.length).toBeGreaterThan(0);
       expect(JSON.stringify(card)).not.toMatch(/switch-over|overstap/i);
     }
