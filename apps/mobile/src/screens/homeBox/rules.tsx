@@ -4,13 +4,15 @@
  * the switch beside it, the Home box's sentence, its last run with its mark, where it stands with Home Assistant, Edit
  * with the assistant under the lines and what keeps it from working in amber), the
  * Scenes card with its buttons and the line a press leaves, and a room's Automations here. Words and lines come from
- * `@whombat/client/home-box`'s views; colours only from the theme.
+ * `@whombat/client/home-box`'s views; colours only from the theme. From Home API 2.39 a scene with player steps says so
+ * to screen readers, asks first when steps ask the person (`HomeSceneMedia.tsx`), and lists each step's outcome.
  */
 import {
   type HomeRuleNames,
   type HomeRuleRowView,
   type HomeRunMark,
   type HomeSceneLineView,
+  type HomeSceneRow,
   type HomeViewOptions,
   homeRuleBurstAllows,
   homeRuleBurstView,
@@ -21,6 +23,7 @@ import {
   homeRuleRowView,
   homeRulesWords,
   homeSceneLine,
+  homeSceneMediaOutcomes,
 } from '@whombat/client/home-box';
 import type { HomeAppApi } from '@whombat/client/home-box-app';
 import {
@@ -54,6 +57,15 @@ import { Touchable } from '../../ui/Touchable';
 import { hitSlopFor } from '../../ui/touchTarget';
 import { WaitMark, warnWash } from './controls';
 import { HomeRuleBurstNote } from './HomeRuleBurst';
+import {
+  HomeSceneAskSheet,
+  HomeSceneStepOutcomes,
+  homeSceneButtonLabel,
+  homeSceneHasMedia,
+  SceneMediaMark,
+  useHomeSceneMediaNames,
+  useHomeScenePlace,
+} from './HomeSceneMedia';
 import { HomeCard, HomeCardHead } from './parts';
 import type { RuleRow } from './rulesTypes';
 
@@ -503,11 +515,14 @@ export function HomeRuleRow({
 
 /* Scenes ------------------------------------------------------------------------------------------------------- */
 
-/** The line under the buttons for the last press; null while it goes or once it has cleared. */
+/**
+ * The line under the buttons for the last press; null while it goes or once it has cleared. `player` names a player
+ * whose step didn't go (2.39).
+ */
 export function homeScenePressLine(
   press: HomeScenePress | null,
   name: string,
-  o: HomeViewOptions & { names?: HomeRuleNames },
+  o: HomeViewOptions & { names?: HomeRuleNames; player?: (player: string) => string | null },
 ): HomeSceneLineView | null {
   if (!press || press.state === 'sending') return null;
   if (press.state === 'paused') return homeSceneLine(name, { paused: true }, o);
@@ -515,21 +530,27 @@ export function homeScenePressLine(
   return homeSceneLine(name, press.output, o);
 }
 
-/** A scene's button: its name, a spinner while it goes, a tick once set, a triangle when only partly. */
+/**
+ * A scene's button: its name, a spinner while it goes, a tick once set, a triangle when only partly, and from 2.39 a
+ * small speaker when it also uses players and screens (which its spoken words say).
+ */
 function SceneButton({
   name,
   state,
   paused,
   onPress,
   spoken,
+  media = false,
   dusk = false,
 }: {
   name: string;
   state: 'sending' | 'done' | 'partly' | null;
   paused: boolean;
   onPress: () => void;
-  /** Read instead of the name: “Edit Dinner” while the scenes are being edited. */
+  /** Read instead of the name: “Edit Dinner” while the scenes are being edited, or its player steps' words. */
   spoken?: string;
+  /** It has player steps (2.39). */
+  media?: boolean;
   /** On a room's dusk header: the dusk's glass buttons, three to a line. */
   dusk?: boolean;
 }) {
@@ -578,9 +599,16 @@ function SceneButton({
       ) : state === 'partly' ? (
         <TriangleAlert size={16} color={theme.colors.warnText} strokeWidth={1.75} />
       ) : null}
-      <Text size={14} weight={600} numberOfLines={1} color={dusk ? DUSK.offInk : undefined}>
+      <Text
+        size={14}
+        weight={600}
+        numberOfLines={1}
+        color={dusk ? DUSK.offInk : undefined}
+        style={{ flexShrink: 1 }}
+      >
         {name}
       </Text>
+      {media ? <SceneMediaMark color={dusk ? DUSK.offInk : theme.colors.mut} size={13} /> : null}
     </Touchable>
   );
 }
@@ -593,6 +621,7 @@ function SceneButton({
 export function HomeScenesCard({
   app,
   scenes,
+  rows,
   sub,
   paused,
   names,
@@ -604,6 +633,11 @@ export function HomeScenesCard({
 }: {
   app: HomeAppApi;
   scenes: readonly { scene: string; name: string }[];
+  /**
+   * From 2.39, the scenes' rows as `scenes` reads them: a button with player steps says so, and its press asks first
+   * with the steps it shows. Without them a press reads the row it needs.
+   */
+  rows?: ReadonlyMap<string, HomeSceneRow> | null;
   sub: string;
   paused: boolean;
   names: HomeRuleNames;
@@ -629,9 +663,20 @@ export function HomeScenesCard({
   const dusk = look === 'dusk';
   const [editing, setEditing] = useState(false);
   const changing = !!editor && editing && scenes.length > 0;
-  const { press, apply, clear } = useHomeSceneApply(app);
+  const place = useHomeScenePlace();
+  const { press, apply, clear, ask, answer } = useHomeSceneApply(app, place.options);
   const pressed = press ? scenes.find((s) => s.scene === press.scene) : undefined;
-  const line = press && pressed ? homeScenePressLine(press, pressed.name, { ...o, names }) : null;
+  const ran = press?.state === 'done' && pressed ? (press.output.media ?? null) : null;
+  const mediaNames = useHomeSceneMediaNames(!!ran?.length);
+  const line =
+    press && pressed
+      ? homeScenePressLine(press, pressed.name, { ...o, names, player: mediaNames.player })
+      : null;
+  // Each player step of the press (2.39), in order, while its line shows.
+  const steps =
+    line && ran?.length && press?.state === 'done'
+      ? homeSceneMediaOutcomes(ran, press.steps, mediaNames, o)
+      : [];
   const clearAfter = line?.clearAfterMs ?? null;
   useEffect(() => {
     if (clearAfter === null) return;
@@ -668,17 +713,29 @@ export function HomeScenesCard({
           accessibilityLabel={w.label}
           style={{ flexDirection: 'row', flexWrap: 'wrap', gap: dusk ? 6 : 8 }}
         >
-          {scenes.map((s) => (
-            <SceneButton
-              key={s.scene}
-              name={s.name}
-              state={changing ? null : stateOf(s.scene)}
-              paused={paused && !changing}
-              dusk={dusk}
-              onPress={() => (changing && editor ? editor.onOpen(s.scene) : void apply(s.scene))}
-              {...(changing && { spoken: homeFill(ew.scene.edit, { name: s.name }) })}
-            />
-          ))}
+          {scenes.map((s) => {
+            const row = rows?.get(s.scene) ?? null;
+            return (
+              <SceneButton
+                key={s.scene}
+                name={s.name}
+                state={changing ? null : stateOf(s.scene)}
+                paused={paused && !changing}
+                dusk={dusk}
+                media={homeSceneHasMedia(row, place.spoken)}
+                onPress={() =>
+                  changing && editor
+                    ? editor.onOpen(s.scene)
+                    : void apply({ scene: s.scene, name: s.name, ...(row ? { row } : {}) })
+                }
+                spoken={
+                  changing
+                    ? homeFill(ew.scene.edit, { name: s.name })
+                    : homeSceneButtonLabel(s.name, row, o, place.spoken)
+                }
+              />
+            );
+          })}
         </View>
       ) : empty || editor ? (
         <View style={{ gap: 6 }}>
@@ -736,6 +793,12 @@ export function HomeScenesCard({
           </View>
         ) : null}
       </View>
+      {steps.length ? (
+        <View style={{ marginTop: 8 }}>
+          <HomeSceneStepOutcomes outcomes={steps} dusk={dusk} />
+        </View>
+      ) : null}
+      <HomeSceneAskSheet ask={ask} answer={answer} o={o} />
     </>
   );
   if (dusk) return <View>{body}</View>;

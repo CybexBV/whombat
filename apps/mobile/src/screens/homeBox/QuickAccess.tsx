@@ -2,7 +2,9 @@
  * Quick everyday access on the phone, for a Home box at Home API 2.8 (docs/decisions/home.md): the person's favourites
  * at the top of Rooms, two across, each acting in one tap and showing what the device reports; Edit to move, remove
  * and add them (from a sheet with the scenes and devices); and “All lights off” for the home (asked once first), a
- * floor or a room, with the line that says how it went. Nothing shows below 2.8.
+ * floor or a room, with the line that says how it went. Nothing shows below 2.8. From 2.39 a scene's tile with player
+ * steps says so to screen readers, asks first when steps ask the person, and says which steps didn't go until the next
+ * tap (`HomeSceneMedia.tsx`).
  */
 
 import { useQuery } from '@tanstack/react-query';
@@ -63,6 +65,15 @@ import {
 } from '../../ui/icons';
 import { Sheet, SheetScrollView } from '../../ui/sheet';
 import { Touchable } from '../../ui/Touchable';
+import {
+  HomeSceneAskSheet,
+  HomeScenePressNote,
+  homeFavouriteSceneNote,
+  homeSceneButtonLabel,
+  useHomeSceneMediaNames,
+  useHomeScenePlace,
+  useHomeSceneRowsById,
+} from './HomeSceneMedia';
 import { HomeCard, HomeCardHead, HomeIconTile, HomeSmallButton } from './parts';
 
 const ICONS: Record<FavouriteIcon, LucideIcon> = {
@@ -103,11 +114,19 @@ export function HomeFavourites({
   const theme = useTheme();
   const favourites = useHomeFavourites(app, app !== null);
   const save = useHomeFavouritesSave(app);
-  const { press, act } = useHomeFavouriteAct(app);
+  const place = useHomeScenePlace();
+  const { press, act, ask, answer } = useHomeFavouriteAct(app, place.options);
   const [editing, setEditing] = useState(false);
   const [adding, setAdding] = useState(false);
   const rows = favourites.data?.items;
   const tiles = useMemo(() => (rows ?? []).map((r) => favouriteTile(r, o.locale)), [rows, o.locale]);
+  // From 2.39 the scenes' rows say which tiles also use players and screens, and hold what a press asks about.
+  const sceneTiles = place.spoken && tiles.some((t) => t.action.kind === 'scene');
+  const scenes = useHomeScenes(app, undefined, app !== null && sceneTiles);
+  const sceneRows = useHomeSceneRowsById(scenes.data);
+  const mediaNames = useHomeSceneMediaNames(press?.state === 'partly');
+  const pressedTile = press ? tiles.find((t) => t.key === press.key) : undefined;
+  const note = pressedTile ? homeFavouriteSceneNote(press, pressedTile.title, mediaNames, o) : null;
   if (!app) return null;
   const refs = favouriteRefsOf(rows ?? []);
   const empty = rows !== undefined && rows.length === 0;
@@ -160,8 +179,16 @@ export function HomeFavourites({
                 press={press}
                 paused={paused}
                 w={w}
+                spoken={
+                  tile.action.kind === 'scene'
+                    ? homeSceneButtonLabel(tile.label, sceneRows.get(tile.action.scene), o, place.spoken)
+                    : tile.label
+                }
+                partly={note && press?.key === tile.key ? note.short : null}
                 onAct={(t) =>
-                  t.action.kind === 'open' ? open({ kind: 'device', device: t.action.device }) : void act(t)
+                  t.action.kind === 'open'
+                    ? open({ kind: 'device', device: t.action.device })
+                    : void act({ ...t, name: t.title })
                 }
                 edit={
                   editing
@@ -202,6 +229,9 @@ export function HomeFavourites({
             ) : null}
           </View>
         ) : null}
+        {note && !editing ? (
+          <HomeScenePressNote line={note.line} outcomes={note.outcomes} testID="home-favourite-scene-note" />
+        ) : null}
         {save.isError ? (
           <Text size={13} color={theme.colors.warnText}>
             {w.saveError}
@@ -223,6 +253,7 @@ export function HomeFavourites({
         onAdd={(choice) => save.mutate(withFavourite(refs, choice.ref))}
         o={o}
       />
+      <HomeSceneAskSheet ask={ask} answer={answer} o={o} />
     </HomeCard>
   );
 }
@@ -232,6 +263,8 @@ function FavouriteTile({
   press,
   paused,
   w,
+  spoken,
+  partly = null,
   onAct,
   edit,
 }: {
@@ -239,6 +272,10 @@ function FavouriteTile({
   press: HomeFavouritePress | null;
   paused: boolean;
   w: ReturnType<typeof homeQuickWords>['favourites'];
+  /** What a screen reader hears before the state: its label, and from 2.39 a scene's player steps' words. */
+  spoken?: string;
+  /** From 2.39: which of the scene's players didn't go, until the next tap. */
+  partly?: string | null;
   onAct: (tile: FavouriteTileView) => void;
   edit: { earlier: (() => void) | null; later: (() => void) | null; remove: () => void } | null;
 }) {
@@ -249,12 +286,14 @@ function FavouriteTile({
       ? w.sending
       : mine?.state === 'applied'
         ? w.applied
-        : mine?.state === 'paused'
-          ? w.paused
-          : mine?.state === 'failed'
-            ? w.failed
-            : tile.state;
-  const warn = mine?.state === 'paused' || mine?.state === 'failed';
+        : mine?.state === 'partly' && partly
+          ? partly
+          : mine?.state === 'paused'
+            ? w.paused
+            : mine?.state === 'failed'
+              ? w.failed
+              : tile.state;
+  const warn = mine?.state === 'paused' || mine?.state === 'failed' || mine?.state === 'partly';
   const disabled = !edit && tile.action.kind !== 'open' && paused;
   const body = (
     <>
@@ -273,7 +312,9 @@ function FavouriteTile({
         <Text
           size={13.5}
           weight={500}
+          numberOfLines={mine?.state === 'partly' ? 2 : undefined}
           color={warn ? theme.colors.warnText : tile.on ? theme.colors.ink : theme.colors.ink2}
+          style={{ flexShrink: 1 }}
         >
           {state}
         </Text>
@@ -314,7 +355,7 @@ function FavouriteTile({
   return (
     <Touchable
       accessibilityRole="button"
-      accessibilityLabel={`${tile.label}, ${tile.state}`}
+      accessibilityLabel={`${spoken ?? tile.label}, ${mine?.state === 'partly' && partly ? partly : tile.state}`}
       accessibilityState={{ disabled, busy: mine?.state === 'sending' }}
       disabled={disabled}
       feedback="wash"

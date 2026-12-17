@@ -3,6 +3,7 @@
  * acts only in the room it is in. An existing step keeps exactly what it says, even for a player Home doesn't list now
  * or an action it no longer offers: the step is shown as it is, said under it, and never changed by opening it. An
  * input, a station or a remote key is never chosen for the person. Checks and words are `@whombat/client/home-box`'s.
+ * A scene's player steps (2.39, `HomeSceneMediaEditor.tsx`) use the same rows for what a step does.
  */
 import {
   type HomeDoForm,
@@ -15,6 +16,7 @@ import {
   homeMediaMoved,
   homeMediaPickable,
   homeMediaWords,
+  homeSceneJoinChoices,
   MEDIA_VOLUME_STEP_MAX,
   type MediaActKind,
   type MediaRemoteKey,
@@ -28,13 +30,13 @@ import { Choice, Hint, menu, NumberRow, TogglesRow } from './HomeRuleEditorInput
 type MW = ReturnType<typeof homeMediaWords>;
 
 /** A list of keys the player offers, with the step's own first when the player no longer lists it. */
-function withOwn(list: readonly { id: string; title: string }[], own: string | null) {
+export function withOwn(list: readonly { id: string; title: string }[], own: string | null) {
   if (!own || list.some((it) => it.id === own)) return [...list];
   return [{ id: own, title: own }, ...list];
 }
 
 /** A choice of keys as a row opening the app's menu; nothing shows as chosen until the person picks. */
-function KeyRow({
+export function KeyRow({
   label,
   placeholder,
   value,
@@ -158,18 +160,24 @@ export function MediaStepRows({
   );
 }
 
-function ActRows({
+/**
+ * What a step does, by its kind. `scene` for a scene's step: a room's scene (its room) lets only that room's players
+ * lead or join, and never offers joining other rooms; the whole home's (null) joins as an automation's step does.
+ */
+export function ActRows({
   act,
   onChange,
   player,
   choices,
   w,
+  scene,
 }: {
   act: HomeMediaActForm;
   onChange: (act: HomeMediaActForm) => void;
   player: HomeMediaChoice | null;
   choices: HomeEditorChoices;
   w: MW;
+  scene?: { room: string | null };
 }) {
   const may = player?.may ?? null;
   const ceiling = may?.maxVolume ?? 100;
@@ -332,7 +340,9 @@ function ActRows({
       );
     case 'group_join':
     case 'group_leave':
-      return <GroupRows act={act} onChange={onChange} choices={choices} w={w} />;
+      return (
+        <GroupRows act={act} onChange={onChange} choices={choices} w={w} sceneRoom={scene?.room ?? null} />
+      );
   }
 }
 
@@ -342,21 +352,31 @@ function GroupRows({
   onChange,
   choices,
   w,
+  sceneRoom = null,
 }: {
   act: Extract<HomeMediaActForm, { kind: 'group_join' | 'group_leave' }>;
   onChange: (act: HomeMediaActForm) => void;
   choices: HomeEditorChoices;
   w: MW;
+  /** A room's scene: only its players lead or join, and none of another room. */
+  sceneRoom?: string | null;
 }) {
-  const players = (choices.media?.players ?? []).filter((p) => p.kind !== 'projection_screen');
+  const players = (choices.media?.players ?? []).filter(
+    (p) => p.kind !== 'projection_screen' && (sceneRoom === null || p.room === sceneRoom),
+  );
   const leader = act.kind === 'group_join' ? act.leader : null;
   const leaderRoom = leader ? (choices.media?.player(leader)?.room ?? null) : null;
   const crossRoom = act.kind === 'group_join' && act.crossRoom;
-  const offered = players.filter(
-    (p) =>
-      p.player !== leader &&
-      (act.kind === 'group_leave' || crossRoom || leaderRoom === null || p.room === leaderRoom),
-  );
+  const offered =
+    sceneRoom !== null && choices.media
+      ? homeSceneJoinChoices(leader, choices.media, sceneRoom)
+      : players.filter(
+          (p) =>
+            p.player !== leader &&
+            (act.kind === 'group_leave' || crossRoom || leaderRoom === null || p.room === leaderRoom),
+        );
+  // A room's scene never joins other rooms; a step that already says so keeps its switch, to turn it off.
+  const crossOffered = sceneRoom === null || crossRoom;
   // Every player the step names stays shown, also one Home doesn't list or another room's.
   const shown = [
     ...act.members.filter((m) => !offered.some((p) => p.player === m)).map((m) => ({ id: m, title: m })),
@@ -388,7 +408,7 @@ function GroupRows({
           })
         }
       />
-      {act.kind === 'group_join' ? (
+      {act.kind === 'group_join' && crossOffered ? (
         <TogglesRow
           label={w.editor.crossRoom}
           items={[{ id: 'cross', title: w.editor.crossRoom }]}

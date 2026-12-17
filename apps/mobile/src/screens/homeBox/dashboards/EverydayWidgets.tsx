@@ -7,7 +7,9 @@
  * - Open now is read only. A contact without a current open or closed reading is Unknown, never closed.
  * - Device health lists devices that stopped responding, then low batteries, each opening its device.
  *
- * Taps that set something stay greyed while control is paused or the Home box can't be reached (`ctx.still`).
+ * Taps that set something stay greyed while control is paused or the Home box can't be reached (`ctx.still`). From Home
+ * API 2.39 a scene's tile with player steps says so to screen readers, asks first when steps ask the person, and says
+ * which steps didn't go until the next tap (`HomeSceneMedia.tsx`).
  */
 
 import { useQuery } from '@tanstack/react-query';
@@ -79,6 +81,15 @@ import {
 } from '../../../ui/icons';
 import { Sheet, SheetScrollView, useAfterSheet } from '../../../ui/sheet';
 import { Touchable } from '../../../ui/Touchable';
+import {
+  HomeSceneAskSheet,
+  HomeScenePressNote,
+  homeFavouriteSceneNote,
+  homeSceneButtonLabel,
+  useHomeSceneMediaNames,
+  useHomeScenePlace,
+  useHomeSceneRowsById,
+} from '../HomeSceneMedia';
 import { HomeSmallButton } from '../parts';
 import type { DashCtx } from './sections';
 
@@ -332,11 +343,18 @@ function Favourites({ title, ctx }: { title: string; ctx: DashCtx }) {
   const words = dashEverydayWords(ctx.o.locale);
   const w = words.favourites;
   const favourites = useHomeFavourites(ctx.app);
-  const { press, act } = useHomeFavouriteAct(ctx.app);
+  const place = useHomeScenePlace();
+  const { press, act, ask, answer } = useHomeFavouriteAct(ctx.app, place.options);
   const [managing, setManaging] = useState(false);
   const rows = favourites.data?.items;
   const tiles = useMemo(() => dashFavouriteTiles(rows ?? [], ctx.o), [rows, ctx.o]);
   const openDevice = useOpenDevice(ctx);
+  // From 2.39 the scenes' rows say which tiles also use players and screens, and hold what a press asks about.
+  const scenes = useHomeScenes(ctx.app, undefined, place.spoken && tiles.some((t) => t.scene));
+  const sceneRows = useHomeSceneRowsById(scenes.data);
+  const mediaNames = useHomeSceneMediaNames(press?.state === 'partly');
+  const pressedTile = press ? tiles.find((t) => t.key === press.key) : undefined;
+  const note = pressedTile ? homeFavouriteSceneNote(press, pressedTile.title, mediaNames, ctx.o) : null;
   return (
     <Card
       icon={Star}
@@ -372,12 +390,26 @@ function Favourites({ title, ctx }: { title: string; ctx: DashCtx }) {
               press={press}
               still={ctx.still}
               ctx={ctx}
-              onPress={() => (t.action.kind === 'open' ? openDevice(t.action.device) : void act(t))}
+              spoken={
+                t.action.kind === 'scene'
+                  ? homeSceneButtonLabel(t.label, sceneRows.get(t.action.scene), ctx.o, place.spoken)
+                  : t.label
+              }
+              partly={note && press?.key === t.key ? note.short : null}
+              onPress={() =>
+                t.action.kind === 'open' ? openDevice(t.action.device) : void act({ ...t, name: t.title })
+              }
             />
           ))}
         </View>
       )}
+      {note && rows?.length ? (
+        <View style={{ marginTop: 12 }}>
+          <HomeScenePressNote line={note.line} outcomes={note.outcomes} testID="dash-favourite-scene-note" />
+        </View>
+      ) : null}
       <ManageFavourites visible={managing} ctx={ctx} close={() => setManaging(false)} />
+      <HomeSceneAskSheet ask={ask} answer={answer} o={ctx.o} />
     </Card>
   );
 }
@@ -387,12 +419,18 @@ function FavouriteTile({
   press,
   still,
   ctx,
+  spoken,
+  partly = null,
   onPress,
 }: {
   tile: DashFavouriteTile;
   press: HomeFavouritePress | null;
   still: boolean;
   ctx: DashCtx;
+  /** What a screen reader hears: its label, and from 2.39 a scene's player steps' words. */
+  spoken?: string;
+  /** From 2.39: which of the scene's players didn't go, until the next tap. */
+  partly?: string | null;
   onPress: () => void;
 }) {
   const theme = useTheme();
@@ -400,17 +438,20 @@ function FavouriteTile({
   const q = homeQuickWords(ctx.o.locale).favourites;
   const mine = press?.key === tile.key ? press : null;
   const busy = mine?.state === 'sending';
-  const warn = mine?.state === 'paused' || mine?.state === 'failed';
+  const half = mine?.state === 'partly' && partly ? partly : null;
+  const warn = mine?.state === 'paused' || mine?.state === 'failed' || half !== null;
   const sub =
     mine?.state === 'sending'
       ? q.sending
       : mine?.state === 'applied'
         ? q.applied
-        : mine?.state === 'paused'
-          ? q.paused
-          : mine?.state === 'failed'
-            ? q.failed
-            : tile.sub;
+        : half
+          ? half
+          : mine?.state === 'paused'
+            ? q.paused
+            : mine?.state === 'failed'
+              ? q.failed
+              : tile.sub;
   const Glyph = FAVOURITE_ICONS[tile.icon];
   const quiet = tile.on ? t.lit : theme.colors.mut;
   // Opening a device stays possible while control waits; only what sets something does.
@@ -422,7 +463,7 @@ function FavouriteTile({
       }}
       disabled={disabled}
       accessibilityRole={tile.switch ? 'switch' : 'button'}
-      accessibilityLabel={tile.label}
+      accessibilityLabel={half ? `${spoken ?? tile.label}, ${half}` : (spoken ?? tile.label)}
       accessibilityState={{ disabled, busy, ...(tile.switch ? { checked: tile.on } : {}) }}
       style={{
         flexBasis: '47%',

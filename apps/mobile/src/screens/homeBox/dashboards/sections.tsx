@@ -8,7 +8,13 @@
  */
 
 import { initialsFor, toneFor } from '@whombat/avatars';
-import { type HomeViewOptions, homeBoxWords, homeDay } from '@whombat/client/home-box';
+import {
+  type HomeSceneRow,
+  type HomeViewOptions,
+  homeBoxWords,
+  homeDay,
+  homeSceneMediaOutcomes,
+} from '@whombat/client/home-box';
 import type { HomeBoxApi } from '@whombat/client/home-box/api';
 import { useHomeDevice, useHomeEnergy, useHomeHistory } from '@whombat/client/home-box/react';
 import {
@@ -72,6 +78,13 @@ import {
 import { Touchable } from '../../../ui/Touchable';
 import { hitSlopFor } from '../../../ui/touchTarget';
 import { HomeDayChart, HomeLegend, homeDayOf } from '../HomeChart';
+import {
+  HomeScenePressNote,
+  homeSceneButtonLabel,
+  homeSceneHasMedia,
+  SceneMediaMark,
+  useHomeSceneMediaNames,
+} from '../HomeSceneMedia';
 import { HomeCard, HomeCardHead, HomeHeading } from '../parts';
 import { RoomDial, RoomWindow, TemperatureChoice } from '../RoomCards';
 import { ChartWidgets } from './ChartWidgets';
@@ -110,6 +123,11 @@ export interface DashCtx {
   prefetch?: (page: string) => void;
   /** Control is paused or the Home box can't be reached: controls are greyed. */
   still: boolean;
+  /**
+   * From Home API 2.39, the scenes' rows by id, so a scene's button with player steps says so; absent below it or until
+   * they are read.
+   */
+  sceneRows?: ReadonlyMap<string, HomeSceneRow> | null;
   /**
    * The dashboard's first page in the default dashboard's look (Pulse Luminous): the lights figure as the hero, rooms as
    * tiles by group. Absent on other pages, which keep Home's room cards.
@@ -995,7 +1013,10 @@ function EveryLightOnTop({ section, ctx }: { section: EverySection; ctx: DashCtx
 
 /* Scenes ------------------------------------------------------------------------------------------------------- */
 
-/** Buttons for scenes, two to a row; one that went partly keeps a warn border, and the line under them says what. */
+/**
+ * Buttons for scenes, two to a row; one that went partly keeps a warn border, and the line under them says what. From
+ * 2.39 a button with player steps carries a small speaker and says so, and the line lists each step's outcome.
+ */
 function Scenes({ section, ctx }: { section: Extract<DashSectionView, { kind: 'scenes' }>; ctx: DashCtx }) {
   const theme = useTheme();
   const title = section.title ?? ctx.w.room.scenes;
@@ -1003,6 +1024,19 @@ function Scenes({ section, ctx }: { section: Extract<DashSectionView, { kind: 's
   const partly = press?.state === 'done' && press.scene ? press : null;
   const note = partly?.scene ? dashSceneNote(partly.scene, ctx.o) : null;
   const mine = partly !== null && section.scenes.some((x) => `scene:${x.scene}` === partly.key);
+  const ran = mine ? (partly?.scene?.output.media ?? null) : null;
+  const mediaNames = useHomeSceneMediaNames(!!ran?.length);
+  const said = partly?.scene?.names ?? {};
+  const steps = ran?.length
+    ? homeSceneMediaOutcomes(
+        ran,
+        partly?.steps,
+        { ...mediaNames, player: (p) => said[p] ?? mediaNames.player(p) },
+        ctx.o,
+      )
+    : [];
+  const rows = ctx.sceneRows ?? null;
+  const spoken = !!rows;
   return (
     <HomeCard>
       <HomeCardHead icon={Sparkles} title={title} />
@@ -1011,11 +1045,12 @@ function Scenes({ section, ctx }: { section: Extract<DashSectionView, { kind: 's
           {section.scenes.map((x) => {
             const key = `scene:${x.scene}`;
             const part = mine && partly?.key === key;
+            const row = rows?.get(x.scene) ?? null;
             return (
               <Touchable
                 key={x.scene}
                 accessibilityRole="button"
-                accessibilityLabel={x.name}
+                accessibilityLabel={homeSceneButtonLabel(x.name, row, ctx.o, spoken)}
                 accessibilityState={{
                   busy: ctx.press?.key === key && ctx.press.state === 'sending',
                   disabled: ctx.still,
@@ -1041,14 +1076,21 @@ function Scenes({ section, ctx }: { section: Extract<DashSectionView, { kind: 's
                 testID={`dash-scene-${x.scene}`}
               >
                 {part ? <TriangleAlert size={16} color={theme.colors.warnText} strokeWidth={1.75} /> : null}
-                <Text size={14} weight={600} numberOfLines={1}>
+                <Text size={14} weight={600} numberOfLines={1} style={{ flexShrink: 1 }}>
                   {x.name}
                 </Text>
+                {homeSceneHasMedia(row, spoken) ? (
+                  <SceneMediaMark color={theme.colors.mut} size={13} />
+                ) : null}
               </Touchable>
             );
           })}
         </View>
-        {mine && note ? <WarnLine text={note} /> : null}
+        {mine && note && steps.length ? (
+          <HomeScenePressNote line={note} outcomes={steps} testID="dash-scene-note" />
+        ) : mine && note ? (
+          <WarnLine text={note} />
+        ) : null}
       </View>
     </HomeCard>
   );
