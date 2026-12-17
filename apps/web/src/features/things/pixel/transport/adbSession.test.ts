@@ -18,6 +18,7 @@ import {
 interface FakeAdbdOptions {
   /** Whether the fake Pixel already trusts the browser's signature on first AUTH. */
   trusted?: boolean;
+  skipAuth?: boolean;
   /** Whether the owner approves when AUTH(PublicKey) arrives (false = send 3rd AUTH to deny). */
   approvePublicKey?: boolean;
   /** Keep hanging on CNXN or AUTH(PublicKey) to test timeouts. */
@@ -78,6 +79,7 @@ class FakeAdbdSocket implements PixelConsoleSocket {
   constructor(opts: FakeAdbdOptions = {}) {
     this.#opts = {
       trusted: opts.trusted ?? false,
+      skipAuth: opts.skipAuth ?? false,
       approvePublicKey: opts.approvePublicKey ?? true,
       hangAt: opts.hangAt ?? null,
       staleLeadingBytes: opts.staleLeadingBytes ?? new Uint8Array(0),
@@ -165,6 +167,15 @@ class FakeAdbdSocket implements PixelConsoleSocket {
   #handlePacket(command: number, arg0: number, arg1: number, payload: Uint8Array): void {
     if (command === AdbCommand.Connect) {
       if (this.#opts.hangAt === 'cnxn') return;
+      if (this.#opts.skipAuth) {
+        this.#sendPacket(
+          AdbCommand.Connect,
+          0x01000001,
+          1024 * 1024,
+          new TextEncoder().encode(this.#opts.banner),
+        );
+        return;
+      }
       const token = new Uint8Array(20).fill(0x42);
       this.#sendPacket(AdbCommand.Auth, AdbAuthType.Token, 0, token);
       return;
@@ -345,6 +356,19 @@ describe('openPixelAdbSession', () => {
     });
     expect(states).toEqual(['connecting', 'authenticating', 'ready']);
     await s1.close();
+
+    await expect(
+      openPixelAdbSession({
+        targetId: 'pixel-unverified',
+        burrow: 'bur_1',
+        env,
+        keyDbName,
+        connectionOptions: { staleDrainQuietMs: 0 },
+        runOwnerAction: async () => {},
+        openConsole: () => new FakeAdbdSocket({ skipAuth: true }),
+      }),
+    ).rejects.toMatchObject({ code: 'unauthorized' });
+    expect(hasActivePixelAdbSession('pixel-unverified')).toBe(false);
 
     // Unauthorized when Android denies public key.
     await expect(

@@ -273,12 +273,11 @@ describe('startPixelScreen', () => {
     expect(opts.value.cleanup).toBe(true);
     expect(opts.value.tunnelForward).toBe(true);
 
-    // Wait briefly for video stream + output drain microtasks.
-    await new Promise((r) => setTimeout(r, 20));
+    await vi.waitFor(() => expect(drawImage).toHaveBeenCalledTimes(1));
     expect(screen.deviceName).toBe('Pixel 9 Pro XL');
     expect(screen.size).toEqual({ width: 1280, height: 720 });
     expect(drawImage).toHaveBeenCalledTimes(1);
-    expect(screen.recentServerOutput.length).toBeLessThanOrEqual(32);
+    expect('recentServerOutput' in screen).toBe(false);
     expect('clipboard' in screen).toBe(false);
     expect(clipboardConsumed || true).toBe(true);
 

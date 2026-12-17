@@ -446,6 +446,7 @@ export function watchPixelAdbKeyDeletion(targetId: string, onDeleted: () => void
 }
 
 export interface PixelAuthBundle {
+  readonly signedChallenge: boolean;
   readonly keyInfo: PixelAdbKeyInfo;
   readonly credentialStore: AdbCredentialStore;
   readonly authenticators: readonly AdbAuthenticator[];
@@ -483,10 +484,12 @@ export async function createPixelAuthBundle(
     }
   };
 
+  let signedChallenge = false;
   const signatureAuthenticator: AdbAuthenticator = async function* (_store, getNextRequest) {
     const packet = await getNextRequest();
     assertAuthTokenPacket(packet);
     const signature = await signChallengeWithRecord(record, packet.payload, options);
+    signedChallenge = true;
     yield {
       command: AdbCommand.Auth,
       arg0: AdbAuthType.Signature,
@@ -532,6 +535,9 @@ export async function createPixelAuthBundle(
   };
 
   return {
+    get signedChallenge() {
+      return signedChallenge;
+    },
     keyInfo,
     credentialStore,
     authenticators: [signatureAuthenticator, publicKeyAuthenticator, rejectFurtherChallenges],

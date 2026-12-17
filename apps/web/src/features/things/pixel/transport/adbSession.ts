@@ -290,16 +290,10 @@ export class PixelAdbSession {
 function assertExpectedDevice(banner: AdbBanner, expected: ExpectedPixelDevice | undefined): void {
   if (!expected) return;
   if (expected.model && banner.model !== expected.model) {
-    throw new PixelTransportError(
-      'device_mismatch',
-      `Connected device model "${banner.model ?? ''}" did not match expected "${expected.model}".`,
-    );
+    throw new PixelTransportError('device_mismatch', 'The connected phone did not match this Pixel.');
   }
   if (expected.device && banner.device !== expected.device) {
-    throw new PixelTransportError(
-      'device_mismatch',
-      `Connected device codename "${banner.device ?? ''}" did not match expected "${expected.device}".`,
-    );
+    throw new PixelTransportError('device_mismatch', 'The connected phone did not match this Pixel.');
   }
 }
 
@@ -469,7 +463,15 @@ export async function openPixelAdbSession(options: OpenPixelAdbSessionOptions): 
       options.signal?.removeEventListener('abort', authAbortHandler);
     }
 
-    assertExpectedDevice(transport.banner, options.expectedDevice);
+    // A leftover CNXN or a phone with unauthenticated debugging must never
+    // grant a session. Android has to challenge this browser's own key.
+    if (!authBundle.signedChallenge)
+      throw new PixelTransportError('unauthorized', 'Missing Android authorization challenge.');
+    if (options.signal?.aborted) throw new PixelTransportError('aborted', 'ADB authentication was aborted.');
+    assertExpectedDevice(
+      transport.banner,
+      options.expectedDevice ?? { model: 'Pixel 9 Pro XL', device: 'komodo' },
+    );
 
     const adb = new Adb(transport);
     const session = new PixelAdbSession({

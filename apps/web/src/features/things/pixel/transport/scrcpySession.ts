@@ -42,8 +42,6 @@ export const DEFAULT_SCRCPY_MAX_FPS = 30;
 export const DEFAULT_SCRCPY_BIT_RATE = 4_000_000;
 
 const PUSH_CHUNK_BYTES = 64 * 1024;
-const MAX_SERVER_OUTPUT_LINES = 32;
-const MAX_SERVER_OUTPUT_LINE_CHARS = 256;
 const KEYFRAME_REQUEST_COOLDOWN_MS = 1_500;
 const CLOSE_BOUND_MS = 2_000;
 
@@ -337,7 +335,6 @@ export class PixelScreenSession {
   readonly #client: ScrcpyClientLike;
   readonly #canvas: HTMLCanvasElement;
   readonly #videoAbort = new AbortController();
-  readonly #outputLines: string[];
   readonly #unregisterAdbCleanup: () => void;
   readonly #unsubscribes: (() => void)[] = [];
   readonly #stateListeners = new Set<(state: PixelScreenState) => void>();
@@ -353,7 +350,6 @@ export class PixelScreenSession {
     decoder: PixelH264Decoder;
     input: PixelInputAdapter | null;
     deviceName: string | undefined;
-    outputLines: string[];
     videoStream: ReadableStream<ScrcpyMediaStreamPacket>;
     videoSizeChanged?: (listener: (size: PixelVideoSize) => void) => () => void;
     adbSession: PixelAdbSession;
@@ -366,7 +362,6 @@ export class PixelScreenSession {
     this.decoder = init.decoder;
     this.input = init.input;
     this.deviceName = init.deviceName;
-    this.#outputLines = init.outputLines;
 
     if (init.onStateChange) this.#stateListeners.add(init.onStateChange);
     if (init.onSizeChange) this.#sizeListeners.add(init.onSizeChange);
@@ -442,11 +437,6 @@ export class PixelScreenSession {
 
   get stats(): PixelVideoStats {
     return this.decoder.stats;
-  }
-
-  /** Last bounded lines emitted by scrcpy-server stdout (diagnostic only, max 32 lines). */
-  get recentServerOutput(): readonly string[] {
-    return [...this.#outputLines];
   }
 
   get closed(): Promise<void> {
@@ -563,28 +553,6 @@ export class PixelScreenSession {
   }
 }
 
-function drainBoundedOutput(stream: ReadableStream<string>, target: string[]): void {
-  const reader = stream.getReader();
-  void (async () => {
-    try {
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        const line = value.trim().slice(0, MAX_SERVER_OUTPUT_LINE_CHARS);
-        if (!line) continue;
-        if (target.length >= MAX_SERVER_OUTPUT_LINES) {
-          target.shift();
-        }
-        target.push(line);
-      }
-    } catch {
-      // Output drain ends naturally when scrcpy process stops or ADB closes.
-    } finally {
-      reader.releaseLock();
-    }
-  })();
-}
-
 function discardStream(stream: ReadableStream<unknown> | undefined): void {
   if (!stream) return;
   const reader = stream.getReader();
@@ -637,6 +605,8 @@ export async function startPixelScreen(
     env: options.env,
   });
 
+  if (options.signal?.aborted || adbSession.state !== 'ready')
+    throw new PixelTransportError('aborted', 'Remote screen startup was aborted.');
   const startTimeoutMs = options.startTimeoutMs ?? DEFAULT_SCRCPY_START_TIMEOUT_MS;
   const deviceServerPath = SCRCPY_DEVICE_SERVER_PATH;
   const serverVersion = SCRCPY_SERVER_VERSION;
@@ -701,10 +671,16 @@ export async function startPixelScreen(
       startGate,
     ]);
 
-    client = await Promise.race([runtime.start(adbSession.adb, deviceServerPath, scrcpyOptions), startGate]);
+    const opening = runtime.start(adbSession.adb, deviceServerPath, scrcpyOptions);
+    try {
+      client = await Promise.race([opening, startGate]);
+    } catch (error) {
+      // If the deadline won, the device can still finish opening later.
+      void opening.then((late) => late.close()).catch(() => {});
+      throw error;
+    }
 
-    const outputLines: string[] = [];
-    drainBoundedOutput(client.output, outputLines);
+    discardStream(client.output);
     // Explicitly discard any clipboard stream so clipboard contents never reach JS listeners.
     discardStream(client.clipboard);
 
@@ -758,7 +734,6 @@ export async function startPixelScreen(
       decoder,
       input,
       deviceName: videoStream.metadata.deviceName,
-      outputLines,
       videoStream: videoStream.stream,
       videoSizeChanged: videoStream.sizeChanged,
       adbSession,
