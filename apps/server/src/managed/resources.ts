@@ -54,6 +54,7 @@ import { financeDownloadable, financeUploadTarget } from '../finance/uploads';
 import { haFolderExport } from '../ha-handover/ops';
 import { openConsoleStream } from '../hosts/console';
 import { ApiError, badRequest, conflict, notFound, unauthorized } from '../lib/errors';
+import { isLinkGatewayBrowserConsole, openLinkGatewayBrowserConsole } from '../link-gateway/browser';
 import { pageSetPreview } from '../pages/cover';
 import { liveChannel } from '../realtime/hub';
 import { RawStream } from '../routes/define';
@@ -1101,7 +1102,8 @@ const AUTH_DENIED = 1;
 
 /**
  * A server's or a guest's console (contracts 0.80.1, CT-350; one-whombat-consoles.md ONE-DC01…): the session's person in
- * the burrow, then the hosts service's console through `openConsoleStream` (the WebSocket proxy's rule and upstream).
+ * the burrow, then the hosts service's console through `openConsoleStream` (the WebSocket proxy's rule and upstream), or
+ * the owner's browser ADB session with the Link Gateway Pixel for a `pixel-` session (`link-gateway/browser.ts`).
  */
 export async function openConsole(
   ctx: StreamContext,
@@ -1109,6 +1111,9 @@ export async function openConsole(
 ): Promise<OpenedStream> {
   if (isMemberSession(ctx.principal)) throw memberRefused();
   const { principal: person, burrow } = await access(ctx.services, ctx.principal, spec.burrow);
+  // The owner's browser ADB session with the Link Gateway Pixel: never sent to the hosts service.
+  if (isLinkGatewayBrowserConsole(spec.sessionId))
+    return openLinkGatewayBrowserConsole(ctx, spec, person, burrow.id);
   return openConsoleStream(ctx, spec, person, burrow.id);
 }
 
