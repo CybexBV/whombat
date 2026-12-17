@@ -72,6 +72,12 @@ describe('Link Gateway health points', () => {
     });
   });
 
+  it('keeps above-design battery capacity as zero wear', () => {
+    const { status, diagnostics } = phone();
+    diagnostics.system.battery.capacity_percent = 103;
+    expect(linkGatewayPoints(status).battery_wear_pct).toBe(0);
+  });
+
   it('leaves gaps for unknown and invalid readings without discarding real zeroes', () => {
     const { status, report, diagnostics } = phone();
     report.battery.percent = 0;

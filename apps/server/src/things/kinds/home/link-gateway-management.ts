@@ -31,11 +31,13 @@ function ownerAction(action: LinkGatewayManagementAction): KindAction {
     const title = HISTORY[action];
     const gateway = linkGatewayFor(services);
     try {
+      const target = boundTarget(row.id);
+      if (!target) throw conflict(DECLINED);
       if (action === 'browser') {
         if (!pressedBy?.sessionId || !input.pixelPairing) throw conflict(DECLINED);
         let recorded = false;
-        await armLinkGatewayBrowser({ ...ctx, recorded: () => recorded }, input.target, async (secret) => {
-          const { adb } = await gateway.control('adb', secret, { action });
+        await armLinkGatewayBrowser({ ...ctx, recorded: () => recorded }, input.target, async () => {
+          const { adb } = await gateway.ownerAdb(row.id, target, action);
           if (adb.result === 'blocked' || adb.session !== 'waiting') throw conflict(DECLINED);
           return adb;
         });
@@ -47,8 +49,6 @@ function ownerAction(action: LinkGatewayManagementAction): KindAction {
           },
         };
       }
-      const target = boundTarget(row.id);
-      if (!target) throw conflict(DECLINED);
       const { adb } = await gateway.ownerAdb(row.id, target, action);
       if (adb.result === 'blocked') throw conflict(DECLINED);
       if (adb.result === 'unconfirmed' || adb.recovery?.enabled !== (action === 'recovery_on'))

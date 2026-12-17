@@ -204,8 +204,8 @@ export function PackagesTool({ ctl, session, engine, mode, app }: ToolProps & { 
       {step.kind === 'installing' ? (
         <div className={styles.transfer}>
           <div className={styles.transferTop}>
-            <span>{t(step.phase ? PHASE_WORDS[step.phase] : 'px.apk.phase.sending')}</span>
-            {step.phase === 'sending' || step.phase === null ? (
+            <span>{t(step.phase ? PHASE_WORDS[step.phase] : 'px.apk.phase.checkingPhone')}</span>
+            {step.phase === 'checking_phone' || step.phase === 'sending' || step.phase === null ? (
               <Button size="sm" variant="ghost" onClick={ctl.cancelTask}>
                 {t('px.cancel')}
               </Button>

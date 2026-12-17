@@ -48,15 +48,18 @@ export const AndroidPoints = z.strictObject({
 });
 export type AndroidPoints = z.infer<typeof AndroidPoints>;
 
+/** Android can measure more than the manufacturer's design capacity on a new battery. */
+export function retainedCapacity(diagnostics: LinkGatewayDiagnostics | null | undefined) {
+  const capacity = diagnostics?.system?.battery?.capacity_percent;
+  return capacity !== undefined && capacity > 0 && capacity <= 150 ? Math.min(100, capacity) : null;
+}
+
 export function androidPoints(diagnostics: LinkGatewayDiagnostics | null | undefined): AndroidPoints {
   const thermal = diagnostics?.hardware?.thermal;
   // A phone's charge level or cycle count alone cannot establish loss of capacity.
-  const retainedCapacityPct = diagnostics?.system?.battery?.capacity_percent;
+  const retainedCapacityPct = retainedCapacity(diagnostics);
   return {
-    battery_wear_pct:
-      retainedCapacityPct !== undefined && retainedCapacityPct > 0 && retainedCapacityPct <= 100
-        ? 100 - retainedCapacityPct
-        : null,
+    battery_wear_pct: retainedCapacityPct !== null ? 100 - retainedCapacityPct : null,
     cpu_pct: diagnostics?.system?.cpu?.usage_percent ?? null,
     cpu_temp_c: thermal?.cpu_deci_c === undefined ? null : thermal.cpu_deci_c / 10,
     usb_temp_c: thermal?.usb_port_deci_c === undefined ? null : thermal.usb_port_deci_c / 10,

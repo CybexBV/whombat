@@ -155,11 +155,18 @@ describe('readings', () => {
 });
 
 /** A stand-in for Adb's shell protocol: records the command and stdin, replies as told. */
-function fakeAdb(reply: { stdout?: Uint8Array[]; exit?: number; hang?: boolean; supported?: boolean }) {
-  const seen: { command: readonly string[]; stdin: Uint8Array[]; killed: boolean } = {
+function fakeAdb(reply: {
+  stdout?: Uint8Array[];
+  exit?: number;
+  hang?: boolean;
+  supported?: boolean;
+  brokenPipe?: boolean;
+}) {
+  const seen: { command: readonly string[]; stdin: Uint8Array[]; killed: boolean; ended: boolean } = {
     command: [],
     stdin: [],
     killed: false,
+    ended: false,
   };
   const stream = (chunks: Uint8Array[]) =>
     new ReadableStream<Uint8Array>({
@@ -177,7 +184,15 @@ function fakeAdb(reply: { stdout?: Uint8Array[]; exit?: number; hang?: boolean; 
           return {
             stdout: stream(reply.stdout ?? []),
             stderr: stream([]),
-            stdin: new WritableStream<Uint8Array>({ write: (chunk) => void seen.stdin.push(chunk) }),
+            stdin: new WritableStream<Uint8Array>({
+              write(chunk) {
+                if (reply.brokenPipe) throw new Error('closed');
+                seen.stdin.push(chunk);
+              },
+              close() {
+                seen.ended = true;
+              },
+            }),
             exited: reply.hang ? new Promise<number>(() => {}) : Promise.resolve(reply.exit ?? 0),
             kill: () => {
               seen.killed = true;
@@ -210,6 +225,24 @@ describe('adbApkShell', () => {
     expect(seen.command).toHaveLength(1);
     expect(seen.stdin.map((c) => c.length)).toEqual([65_536, 65_536, 18_928]);
     expect(progress.at(-1)).toBe(150_000);
+    expect(seen.ended).toBe(true);
+  });
+
+  it('accepts only explicit Android failures after an interrupted APK write', async () => {
+    const run = (text: string, exit: number) => {
+      const { adb } = fakeAdb({ stdout: [new TextEncoder().encode(text)], exit, brokenPipe: true });
+      return adbApkShell(adb).run(
+        installScript(checkedPackage('com.example.notes'), 4096),
+        options({ stdin: new Uint8Array(4096), maxStdoutBytes: 128 }),
+      );
+    };
+    const result = await run('Failure [INSTALL_FAILED_VERSION_DOWNGRADE]', 1);
+    expect(parseInstallReply(result.exitCode, result.stdout)).toEqual({
+      kind: 'failure',
+      code: 'INSTALL_FAILED_VERSION_DOWNGRADE',
+    });
+    expect(await code(run('Success', 0))).toBe('session_closed');
+    expect(await code(run('', 1))).toBe('session_closed');
   });
 
   it('fails closed on too much output, a hang, a cancel or no shell protocol', async () => {

@@ -278,6 +278,7 @@ func (d *Daemon) runRecovery(ctx context.Context, op *debugCheck, key []byte, pi
 	check := d.inspectPhone(stage, key, pin, InspectIdle)
 	cancel()
 	d.mu.Lock()
+	priorAttempt := a.recovery.lastAttempt
 	start := d.recoveryCheckedLocked(ctx, op, pairing, check, started)
 	d.mu.Unlock()
 	if start {
@@ -285,7 +286,7 @@ func (d *Daemon) runRecovery(ctx context.Context, op *debugCheck, key []byte, pi
 		launch := d.inspectPhone(stage, key, pin, InspectStart)
 		cancel()
 		d.mu.Lock()
-		d.recoveryStartedLocked(ctx, op, pairing, launch)
+		d.recoveryStartedLocked(ctx, op, pairing, launch, priorAttempt)
 		d.mu.Unlock()
 	}
 
@@ -383,7 +384,7 @@ func (d *Daemon) recoveryCheckedLocked(ctx context.Context, op *debugCheck, pair
 	return true
 }
 
-func (d *Daemon) recoveryStartedLocked(ctx context.Context, op *debugCheck, pairing string, launch control.ADBStatus) {
+func (d *Daemon) recoveryStartedLocked(ctx context.Context, op *debugCheck, pairing string, launch control.ADBStatus, priorAttempt time.Time) {
 	r := &d.debug.recovery
 	now := d.clock.Now()
 	if r.run != op || !d.recoveryArmedLocked(now) || d.lease.pairingID != pairing {
@@ -401,10 +402,13 @@ func (d *Daemon) recoveryStartedLocked(ctx context.Context, op *debugCheck, pair
 		r.halted = true
 		r.state = "attention"
 	case launch.Result == "not_idle":
+		// The last idle check stopped the launch. The previous backoff
+		// had already elapsed before this run was allowed to start.
 		r.attempts--
+		r.lastAttempt = priorAttempt
 		r.paused = true
 		r.state = "watching"
-		r.nextTry = later(r.nextTry, now.Add(RecoveryRetryLater))
+		r.nextTry = now.Add(RecoveryRetryLater)
 	case launch.Result == "started", launch.Result == "already_running", launch.Result == "unconfirmed":
 		// A USB re-enumeration as the Gateway brings up its tether can cut
 		// the reading short. Its reports decide either way.

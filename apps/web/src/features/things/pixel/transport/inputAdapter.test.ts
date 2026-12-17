@@ -93,7 +93,7 @@ describe('mapClientPointToVideo', () => {
 });
 
 describe('PixelInputAdapter', () => {
-  it('refuses new input as soon as the safety reading expires, even before detach', () => {
+  it('refuses new input as soon as the safety reading expires, even before detach', async () => {
     const { controller } = createMockController();
     const adapter = new PixelInputAdapter({ controller, initialVideoSize: { width: 1080, height: 2400 } });
     const canvas = fakeCanvas({ left: 0, top: 0, width: 540, height: 1200 });
@@ -101,7 +101,42 @@ describe('PixelInputAdapter', () => {
     const detach = adapter.attachCanvas(canvas, { allowInput: () => safe });
     safe = false;
     canvas.dispatchEvent(makePointerEvent('pointerdown', { clientX: 10, clientY: 20 }));
+    const wheel = new WheelEvent('wheel', { clientX: 10, clientY: 20, deltaY: 30, cancelable: true });
+    canvas.dispatchEvent(wheel);
+    expect(wheel.defaultPrevented).toBe(false);
+    adapter.pressBack();
+    adapter.pressHome();
+    await adapter.flush();
     expect(controller.injectTouch).not.toHaveBeenCalled();
+    expect(controller.injectKeyCode).not.toHaveBeenCalled();
+    expect(controller.backOrScreenOn).not.toHaveBeenCalled();
+    detach();
+  });
+
+  it('drops a whole queued tap if the phone locks but always finishes a press in flight', async () => {
+    let resume!: () => void;
+    let safe = true;
+    const first = new Promise<void>((resolve) => {
+      resume = resolve;
+    });
+    const { controller, calls } = createMockController({ delayWrite: () => first });
+    const adapter = new PixelInputAdapter({ controller, initialVideoSize: { width: 1080, height: 2400 } });
+    const canvas = fakeCanvas({ left: 0, top: 0, width: 540, height: 1200 });
+    const detach = adapter.attachCanvas(canvas, { captureKeyboard: true, allowInput: () => safe });
+    adapter.pressHome();
+    adapter.pressBack();
+    adapter.pressPower();
+    canvas.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyA' }));
+    canvas.dispatchEvent(makePointerEvent('pointerdown', { pointerId: 1, clientX: 10, clientY: 20 }));
+    safe = false;
+    canvas.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyA' }));
+    canvas.dispatchEvent(makePointerEvent('pointerup', { pointerId: 1, clientX: 10, clientY: 20 }));
+    resume();
+    await adapter.flush();
+    expect(calls.map((c) => c.args[0])).toEqual([
+      expect.objectContaining({ keyCode: AndroidKeyCode.AndroidHome, action: AndroidKeyEventAction.Down }),
+      expect.objectContaining({ keyCode: AndroidKeyCode.AndroidHome, action: AndroidKeyEventAction.Up }),
+    ]);
     detach();
   });
 

@@ -67,7 +67,11 @@ export interface PixelInputStats {
   readonly activeKeys: number;
 }
 
-interface ActivePointer {
+interface Press {
+  sent: boolean;
+}
+
+interface ActivePointer extends Press {
   readonly domPointerId: number;
   readonly scrcpyPointerId: bigint;
   readonly pointerType: string;
@@ -78,6 +82,8 @@ interface ActivePointer {
 
 interface QueuedCommand {
   readonly priority: 'normal' | 'release';
+  readonly press?: Press;
+  readonly requiresPress?: Press;
   readonly coalesceKey?: string;
   run: () => Promise<void>;
 }
@@ -268,7 +274,7 @@ export class PixelInputAdapter {
   readonly #maxQueueLength: number;
   readonly #onError?: (error: unknown) => void;
   readonly #activePointers = new Map<number, ActivePointer>();
-  readonly #activeKeys = new Set<AndroidKeyCode>();
+  readonly #activeKeys = new Map<AndroidKeyCode, Press>();
   readonly #queue: QueuedCommand[] = [];
   readonly #detachers = new Set<() => void>();
 
@@ -390,7 +396,7 @@ export class PixelInputAdapter {
   }
 
   handlePointerDown(event: PointerEvent, target: Element): boolean {
-    if (this.#disposed) return false;
+    if (this.#disposed || (this.#allowInput && !this.#allowInput())) return false;
     if (this.#activePointers.size >= MAX_ACTIVE_POINTERS && !this.#activePointers.has(event.pointerId)) {
       this.#droppedEvents += 1;
       return false;
@@ -420,18 +426,21 @@ export class PixelInputAdapter {
       // Mobile browsers may reject pointer capture if the pointer ended synchronously.
     }
 
-    this.#activePointers.set(event.pointerId, {
+    const pointer = {
+      sent: false,
       domPointerId: event.pointerId,
       scrcpyPointerId,
       pointerType: event.pointerType,
       x: mapped.x,
       y: mapped.y,
       buttons,
-    });
+    };
+    this.#activePointers.set(event.pointerId, pointer);
 
     const { width: videoWidth, height: videoHeight } = this.#videoSize;
     this.#enqueue({
       priority: 'normal',
+      press: pointer,
       run: () =>
         this.#controller.injectTouch({
           action: AndroidMotionEventAction.Down,
@@ -449,7 +458,7 @@ export class PixelInputAdapter {
   }
 
   handlePointerMove(event: PointerEvent, target: Element): boolean {
-    if (this.#disposed) return false;
+    if (this.#disposed || (this.#allowInput && !this.#allowInput())) return false;
     const active = this.#activePointers.get(event.pointerId);
     if (!active) return false;
 
@@ -471,6 +480,7 @@ export class PixelInputAdapter {
 
     this.#enqueue({
       priority: 'normal',
+      requiresPress: active,
       coalesceKey: `move:${active.domPointerId}`,
       run: () =>
         this.#controller.injectTouch({
@@ -517,6 +527,7 @@ export class PixelInputAdapter {
 
     this.#enqueue({
       priority: 'release',
+      requiresPress: active,
       run: () =>
         this.#controller.injectTouch({
           action: cancelled ? AndroidMotionEventAction.Cancel : AndroidMotionEventAction.Up,
@@ -534,7 +545,7 @@ export class PixelInputAdapter {
   }
 
   handleWheel(event: WheelEvent, target: Element): boolean {
-    if (this.#disposed) return false;
+    if (this.#disposed || (this.#allowInput && !this.#allowInput())) return false;
     const mapped = mapClientPointToVideo(
       event.clientX,
       event.clientY,
@@ -569,7 +580,7 @@ export class PixelInputAdapter {
   }
 
   handleKeyDown(event: KeyboardEvent): boolean {
-    if (this.#disposed) return false;
+    if (this.#disposed || (this.#allowInput && !this.#allowInput())) return false;
     const keyCode = mapDomCodeToAndroidKeyCode(event.code);
     if (keyCode === null) return false;
     if (!this.#activeKeys.has(keyCode) && this.#activeKeys.size >= MAX_ACTIVE_KEYS) {
@@ -578,12 +589,14 @@ export class PixelInputAdapter {
     }
 
     event.preventDefault();
-    this.#activeKeys.add(keyCode);
+    const press = this.#activeKeys.get(keyCode) ?? { sent: false };
+    this.#activeKeys.set(keyCode, press);
     const metaState = mapDomMetaToAndroid(event);
     const repeat = event.repeat ? 1 : 0;
 
     this.#enqueue({
       priority: 'normal',
+      press,
       run: () =>
         this.#controller.injectKeyCode({
           action: AndroidKeyEventAction.Down,
@@ -599,13 +612,16 @@ export class PixelInputAdapter {
     if (this.#disposed) return false;
     const keyCode = mapDomCodeToAndroidKeyCode(event.code);
     if (keyCode === null) return false;
+    const press = this.#activeKeys.get(keyCode);
+    if (!press) return false;
+    this.#activeKeys.delete(keyCode);
 
     event.preventDefault();
-    this.#activeKeys.delete(keyCode);
     const metaState = mapDomMetaToAndroid(event);
 
     this.#enqueue({
       priority: 'release',
+      requiresPress: press,
       run: () =>
         this.#controller.injectKeyCode({
           action: AndroidKeyEventAction.Up,
@@ -622,23 +638,12 @@ export class PixelInputAdapter {
     if (this.#disposed) return;
     this.#enqueue({
       priority: 'normal',
-      run: () =>
-        this.#controller.injectKeyCode({
-          action: AndroidKeyEventAction.Down,
-          keyCode,
-          repeat: 0,
-          metaState,
-        }),
-    });
-    this.#enqueue({
-      priority: 'release',
-      run: () =>
-        this.#controller.injectKeyCode({
-          action: AndroidKeyEventAction.Up,
-          keyCode,
-          repeat: 0,
-          metaState,
-        }),
+      // Queue a tap as one operation. Only a press that reached the phone needs a release.
+      run: async () => {
+        const key = { keyCode, repeat: 0, metaState };
+        await this.#controller.injectKeyCode({ ...key, action: AndroidKeyEventAction.Down });
+        await this.#controller.injectKeyCode({ ...key, action: AndroidKeyEventAction.Up });
+      },
     });
   }
 
@@ -647,11 +652,10 @@ export class PixelInputAdapter {
     if (this.#disposed) return;
     this.#enqueue({
       priority: 'normal',
-      run: () => this.#controller.backOrScreenOn(AndroidKeyEventAction.Down),
-    });
-    this.#enqueue({
-      priority: 'release',
-      run: () => this.#controller.backOrScreenOn(AndroidKeyEventAction.Up),
+      run: async () => {
+        await this.#controller.backOrScreenOn(AndroidKeyEventAction.Down);
+        await this.#controller.backOrScreenOn(AndroidKeyEventAction.Up);
+      },
     });
   }
 
@@ -701,7 +705,7 @@ export class PixelInputAdapter {
    * `KeyboardEvent.code` is `'Unidentified'`). Strips ASCII control bytes and enforces a 64-char cap.
    */
   sendInteractiveText(text: string): boolean {
-    if (this.#disposed) return false;
+    if (this.#disposed || (this.#allowInput && !this.#allowInput())) return false;
     let cleaned = '';
     for (const ch of text) {
       const code = ch.charCodeAt(0);
@@ -730,6 +734,7 @@ export class PixelInputAdapter {
       if (videoWidth <= 0 || videoHeight <= 0) continue;
       this.#enqueue({
         priority: 'release',
+        requiresPress: pointer,
         run: () =>
           this.#controller.injectTouch({
             action: AndroidMotionEventAction.Up,
@@ -745,9 +750,10 @@ export class PixelInputAdapter {
       });
     }
 
-    for (const keyCode of keys) {
+    for (const [keyCode, press] of keys) {
       this.#enqueue({
         priority: 'release',
+        requiresPress: press,
         run: () =>
           this.#controller.injectKeyCode({
             action: AndroidKeyEventAction.Up,
@@ -783,10 +789,14 @@ export class PixelInputAdapter {
   #enqueue(cmd: QueuedCommand): void {
     if (this.#disposed) return;
 
+    if (cmd.priority !== 'release' && this.#allowInput && !this.#allowInput()) {
+      this.#droppedEvents++;
+      return;
+    }
     if (cmd.coalesceKey) {
       for (let i = this.#queue.length - 1; i >= 0; i -= 1) {
         const existing = this.#queue[i];
-        if (existing?.coalesceKey === cmd.coalesceKey) {
+        if (existing?.coalesceKey === cmd.coalesceKey && existing.requiresPress === cmd.requiresPress) {
           existing.run = cmd.run;
           this.#coalescedMoves += 1;
           return;
@@ -824,6 +834,9 @@ export class PixelInputAdapter {
           continue;
         }
         try {
+          // A press that expired or was evicted leaves no held input on Android.
+          if (next.requiresPress && !next.requiresPress.sent) continue;
+          if (next.press) next.press.sent = true;
           await next.run();
           this.#sentEvents += 1;
         } catch (error) {

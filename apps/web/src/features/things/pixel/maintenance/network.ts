@@ -424,9 +424,8 @@ export function summarizeNetworkProbes(probes: readonly PixelNetworkProbeResult[
 
   const anyIpOk = decisive.some((p) => p.kind === 'ip_reachability' && p.status === 'ok');
   const anyDnsFailed = decisive.some((p) => p.status === 'dns_failed');
-  if (anyDnsFailed && (anyIpOk || okCount === 0)) {
-    return 'dns_issue';
-  }
+  if (anyDnsFailed && anyIpOk) return 'dns_issue';
+  if (decisive.every((p) => p.status === 'dns_failed')) return 'inconclusive';
   if (okCount === 0) return 'no_internet';
   return 'partial';
 }

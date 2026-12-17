@@ -1335,6 +1335,7 @@ export const LINK_GATEWAY = splitPairs({
   'phrase.linkGateway.pixel.tooHot': ['Too hot', 'Te heet'],
   'phrase.linkGateway.pixel.shuttingDown': ['Shutting down to cool', 'Schakelt uit, te heet'],
   'phrase.linkGateway.pixel.phoneBody': ['Phone body', 'Behuizing'],
+  'phrase.linkGateway.pixel.usbPortState': ['USB port state', 'Staat van de USB-poort'],
   'phrase.linkGateway.pixel.usbPort': ['USB port', 'USB-poort'],
   'phrase.linkGateway.pixel.batteryHealth': ['Battery health', 'Accuconditie'],
   'phrase.linkGateway.pixel.batteryCapacity': ['Battery capacity', 'Accucapaciteit'],

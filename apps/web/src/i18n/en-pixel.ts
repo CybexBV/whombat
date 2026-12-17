@@ -553,7 +553,7 @@ export const EN_PIXEL = {
   // Settings copy
   'px.copy.title': 'Link Gateway’s settings',
   'px.copy.lead': 'Battery care, Link’s switches and the backup’s monthly limit, as a small file.',
-  'px.copy.lookOnly': 'Only the owner can restore settings.',
+  'px.copy.lookOnly': 'To restore settings, open Connection and choose Manage.',
   'px.copy.sessionOpen': 'Restoring waits until the connection to the Pixel is closed.',
   'px.copy.check': 'Before restoring, choose Check under USB debugging.',
   'px.copy.notNow': 'Restoring waits until the line is idle and Link Gateway is free.',

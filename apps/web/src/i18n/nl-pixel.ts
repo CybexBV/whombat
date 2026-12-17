@@ -567,7 +567,7 @@ export const NL_PIXEL = {
   'px.copy.title': 'Instellingen van Link Gateway',
   'px.copy.lead':
     'Accuzorg, de schakelaars van Link en de maandlimiet van de back-up, als een klein bestand.',
-  'px.copy.lookOnly': 'Alleen de eigenaar kan instellingen terugzetten.',
+  'px.copy.lookOnly': 'Kies Beheren onder Koppeling om instellingen terug te zetten.',
   'px.copy.sessionOpen': 'Terugzetten wacht tot de verbinding met de Pixel gesloten is.',
   'px.copy.check': 'Kies voor het terugzetten eerst Controleren bij USB-foutopsporing.',
   'px.copy.notNow': 'Terugzetten wacht tot de lijn vrij is en Link Gateway niets doet.',

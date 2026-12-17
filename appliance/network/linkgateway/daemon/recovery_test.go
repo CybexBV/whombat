@@ -358,6 +358,9 @@ func TestRecoveryStandsAside(t *testing.T) {
 			_, _, launches := a.counts()
 			if why == "launch_call" {
 				// Android said the line was busy before anything opened.
+				if launches == 0 || e.recovery().LastAttemptS != nil || d.debug.recovery.nextTry.After(e.clock.Now().Add(RecoveryRetryLater)) {
+					t.Fatal("busy line left a launch timestamp or backoff", e.recovery(), d.debug.recovery.nextTry)
+				}
 				launches = 0
 			}
 			if r := e.recovery(); launches != 0 || r.Attempts != 0 || r.State != paused {

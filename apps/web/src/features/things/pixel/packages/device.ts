@@ -48,7 +48,7 @@ interface ByteSource {
   getReader(): { read(): Promise<{ done: boolean; value?: Uint8Array }>; releaseLock(): void };
 }
 interface ByteSink {
-  getWriter(): { write(chunk: Uint8Array): Promise<void>; releaseLock(): void };
+  getWriter(): { write(chunk: Uint8Array): Promise<void>; close(): Promise<void>; releaseLock(): void };
 }
 
 async function readCapped(
@@ -112,16 +112,22 @@ export function adbApkShell(adb: Adb): PixelApkShell {
           closeProcess,
           async (process) => {
             const overflow = () => stop('device_output_invalid');
-            const [out, , exitCode] = await Promise.all([
+            const [out, , exitCode, writeFailed] = await Promise.all([
               readCapped(process.stdout, options.maxStdoutBytes, overflow).catch(() => null),
               readCapped(process.stderr, MAX_STDERR_BYTES, overflow).catch(() => null),
               process.exited,
               options.stdin
-                ? writeStdin(process.stdin, options, stop, stopped, controller.signal)
-                : undefined,
+                ? writeStdin(process.stdin, options, stop, stopped, controller.signal).then(
+                    () => false,
+                    () => true,
+                  )
+                : false,
             ]);
             if (reason) fail(reason);
             if (out === null) fail('device_output_invalid');
+            // PackageManager can reject an APK and close stdin before the last chunk.
+            // A broken pipe alone proves neither failure nor success.
+            if (writeFailed && parseInstallReply(exitCode, out).kind !== 'failure') fail('session_closed');
             return { exitCode, stdout: out };
           },
         );
@@ -163,6 +169,8 @@ async function writeStdin(
         // A caller's progress display must not stop an install halfway.
       }
     }
+    // Android may already have closed the pipe after consuming the declared size.
+    await Promise.race([writer.close(), stopped]).catch(() => {});
   } finally {
     writer.releaseLock();
   }

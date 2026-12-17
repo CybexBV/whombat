@@ -430,8 +430,8 @@ export function parseHardwareCheckOutput(
         if (currentNowMa === null) {
           const ua = parseIntInRange(v, -30_000_000, 30_000_000);
           if (ua !== null) {
-            // Android power_supply current_now is usually in uA; convert if magnitude > 30_000.
-            currentNowMa = Math.abs(ua) > 30_000 ? Math.round(ua / 1000) : ua;
+            // Linux power_supply reports current_now in microamps even near idle.
+            currentNowMa = Math.round(ua / 1000);
           }
         }
         break;

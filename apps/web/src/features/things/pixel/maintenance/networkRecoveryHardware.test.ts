@@ -8,7 +8,7 @@ import {
 } from './errors';
 import { parseHardwareCheckOutput } from './hardware';
 import * as maintenanceApi from './index';
-import type { PixelNetworkProbeId } from './network';
+import { type PixelNetworkProbeId, summarizeNetworkProbes } from './network';
 import { parseDebugRecoveryOutput } from './recovery';
 import { LINK_GATEWAY_PACKAGE_DIGEST } from './shell';
 
@@ -169,6 +169,15 @@ describe('Pixel live safe network tests (Item 8)', () => {
     // DNS failed while direct IP 1.1.1.1 succeeded -> summary = dns_issue
     const result = await client.runNetworkTest({ confirmed: true });
     expect(result.summary).toBe('dns_issue');
+    const dns = result.probes.filter((probe) => probe.status === 'dns_failed');
+    expect(summarizeNetworkProbes(dns)).toBe('inconclusive');
+    expect(
+      summarizeNetworkProbes(
+        result.probes.map((probe) =>
+          probe.kind === 'ip_reachability' ? { ...probe, status: 'unreachable', reachable: false } : probe,
+        ),
+      ),
+    ).toBe('no_internet');
     expect(result.network.defaultTransport).toBe('wifi');
     expect(result.network.privateDnsValidated).toBe(true);
     expect(result.probes.find((p) => p.id === 'ip_cloudflare')).toMatchObject({
@@ -331,6 +340,13 @@ describe('Pixel complementary hardware checks (Item 15)', () => {
       sensorsOk: true,
     });
     client.dispose();
+  });
+
+  it('reports small positive and negative battery currents in milliamps', () => {
+    for (const ua of [-12000, 30000]) {
+      const hw = parseHardwareCheckOutput(`bat.cnow=${ua}`, '', { complete: true, nowMs: NOW });
+      expect(hw.battery.currentNowMa).toBe(ua / 1000);
+    }
   });
 
   it('never reports healthy when readings are empty and degrades cleanly when second probe group times out', async () => {

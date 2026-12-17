@@ -16,7 +16,11 @@ import {
   type ThingPagePanel,
   type ThingPageTab,
 } from '@whombat/core';
-import type { LinkGatewayHistory, LinkGatewayRestart } from '../../../link-gateway/history';
+import {
+  type LinkGatewayHistory,
+  type LinkGatewayRestart,
+  retainedCapacity,
+} from '../../../link-gateway/history';
 import { layout } from '../../panels';
 import { drawable, lastValue } from '../../series';
 import { clip, span } from '../../words';
@@ -738,7 +742,7 @@ function hardwareFacts(d: Diagnostics, cpuCharted: boolean): ThingPagePanel | nu
   if (h?.mic_muted) items.push({ label: 'Microphone', value: 'Muted' });
   if (h?.sensor_count !== undefined) items.push({ label: 'Sensors detected', value: String(h.sensor_count) });
   if (h?.usb_contaminant !== undefined)
-    items.push({ label: 'USB port', value: h.usb_contaminant ? 'Moisture or dirt' : 'Clean' });
+    items.push({ label: 'USB port state', value: h.usb_contaminant ? 'Moisture or dirt' : 'Clean' });
   if (h?.storage_wear_percent !== undefined)
     items.push({ label: 'Storage wear', value: `${h.storage_wear_percent} %` });
   if (h?.wakefulness)
@@ -954,15 +958,14 @@ function batteryWearPanel(h: LinkGatewayHistory | null, d: Diagnostics | null): 
     private: true,
   });
   const capacity = (wear: number) => Math.round(100 - wear);
-  const android = d?.system?.battery?.capacity_percent;
+  const android = retainedCapacity(d);
   if (h?.wear) {
     const measured = capacity(h.wear.last);
     const change = measuredChange(h.wear, capacity);
     items.push(
       line('capacity', 'Battery capacity', `${measured} % of new`, change && changeWords(change, '%')),
     );
-  } else if (android !== undefined && android > 0 && android <= 100)
-    items.push(line('capacity', 'Battery capacity', `${android} % of new`, null));
+  } else if (android !== null) items.push(line('capacity', 'Battery capacity', `${android} % of new`, null));
   if (h?.cycles) {
     const count = Math.round(h.cycles.last);
     const change = measuredChange(h.cycles, Math.round);
