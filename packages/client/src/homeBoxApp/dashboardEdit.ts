@@ -6,7 +6,9 @@
  * From Home API 2.15 the answer the draft starts from resolves one page, so the names of what other pages show come
  * in as the person opens them (`names`); a Home box below 2.15 keeps a dashboard within 2.14's whole limits. From 2.16
  * a chips section may hold “All off” chips for the whole home, a floor or a room, and a `lights` section up to 96 lights;
- * a Home box below it gets neither.
+ * a Home box below it gets neither. From 2.38 (`HOME_DASHBOARD_WIDGETS_MINOR`) there are fifteen more kinds of widget
+ * (`DASH_WIDGET_KINDS`) and every widget may say when it shows (`showWhen`); the editor offers neither to a Home box
+ * below it, and never saves a draft that has them there.
  */
 
 import type { DeviceRow, Reading } from '@whombat/home-api';
@@ -33,12 +35,15 @@ import {
   type HomeApiVersion,
 } from '@whombat/home-api/v2';
 import {
+  DASH_WIDGET_KINDS,
+  type DashWidgetKind,
   dashChannel,
   dashLight,
   dashLightPart,
   dashLightsMax,
   dashLightsOffKey,
   homeDashboardLightsSpoken,
+  homeDashboardWidgetsSpoken,
 } from './dashboards';
 
 export interface DashDraft {
@@ -58,10 +63,29 @@ export interface DashDraft {
   lightsMax: number;
   /** The Home box keeps “All off” chips (from Home API 2.16). */
   allOff: boolean;
+  /** The Home box keeps the 2.38 widgets (`DASH_WIDGET_KINDS`) and `showWhen` on every widget. */
+  widgets: boolean;
 }
 
 /** The Home API version a draft is for, as far as it changes what a dashboard may hold. */
 type DraftApi = Pick<HomeApiVersion, 'major' | 'minor'> | null | undefined;
+
+/** When a widget shows, besides always: while a light is on, music plays, a contact or a device needs attention. */
+export type DashShowWhen = NonNullable<DashboardSection['showWhen']>;
+/** The choices of Show when, in the order the editor lists them after Always. */
+export const DASH_SHOW_WHEN: readonly DashShowWhen[] = ['lights_on', 'playing', 'contact', 'health'];
+
+const WIDGET_KINDS: ReadonlySet<string> = new Set(DASH_WIDGET_KINDS);
+
+/** Whether a kind is one of the 2.38 widgets, which a Home box below 2.38 doesn't keep. */
+export function dashIsWidgetKind(kind: DashboardSectionKind): kind is DashWidgetKind {
+  return WIDGET_KINDS.has(kind);
+}
+
+/** Whether a section needs a Home box at 2.38: a 2.38 kind, or Show when. */
+function needsWidgets(s: DashboardSection): boolean {
+  return dashIsWidgetKind(s.kind) || s.showWhen !== undefined;
+}
 
 /** The kinds a section can be, in the order “What kind?” lists them. */
 export const DASH_KINDS: readonly DashboardSectionKind[] = [
@@ -80,7 +104,13 @@ export const DASH_KINDS: readonly DashboardSectionKind[] = [
   'energy',
   'charger',
   'note',
+  ...DASH_WIDGET_KINDS,
 ];
+
+/** The kinds a draft's Home box keeps, in the library's order. */
+export function dashKindsFor(draft: Pick<DashDraft, 'widgets'>): readonly DashboardSectionKind[] {
+  return draft.widgets ? DASH_KINDS : DASH_KINDS.filter((k) => !dashIsWidgetKind(k));
+}
 
 /** How many items each kind may hold. */
 export const DASH_KIND_MAX: Partial<Record<DashboardSectionKind, number>> = {
@@ -92,7 +122,15 @@ export const DASH_KIND_MAX: Partial<Record<DashboardSectionKind, number>> = {
   scenes: 12,
   blinds: 24,
   switches: 32,
+  open_now: 24,
+  compare: 4,
+  air: 3,
+  colour_light: 1,
+  gauge: 1,
 };
+
+/** How few items a kind must hold: a comparison draws two lines at least. */
+export const DASH_KIND_MIN: Partial<Record<DashboardSectionKind, number>> = { compare: 2, air: 2 };
 
 /** How many items a kind may hold in this draft: its lights as many as its Home box takes. */
 export function dashKindMax(kind: DashboardSectionKind, draft: Pick<DashDraft, 'lightsMax'>): number {
@@ -111,6 +149,11 @@ export function dashPickKind(kind: DashboardSectionKind): DashPickKind {
     case 'blinds':
     case 'climate':
     case 'switches':
+    case 'open_now':
+    case 'compare':
+    case 'air':
+    case 'colour_light':
+    case 'gauge':
       return 'values';
     case 'rooms':
       return 'rooms';
@@ -160,6 +203,7 @@ export function dashDraftOf(view: DashboardView, page = 0, api: DraftApi = null)
     whole: view.page === undefined,
     lightsMax: dashLightsMax(api),
     allOff: homeDashboardLightsSpoken(api),
+    widgets: homeDashboardWidgetsSpoken(api),
   };
 }
 
@@ -191,6 +235,7 @@ export function dashDraftNew(
     whole: false,
     lightsMax: dashLightsMax(api),
     allOff: homeDashboardLightsSpoken(api),
+    widgets: homeDashboardWidgetsSpoken(api),
   };
 }
 
@@ -206,16 +251,23 @@ export function dashDraftSave(draft: DashDraft): DashboardsSaveInput {
 }
 
 /**
- * Whether the draft is a dashboard the Home box takes: the contract's own checks, 2.14's where it answers whole, and
- * below 2.16 no “All off” chip and no more lights in a section than it keeps.
+ * Whether the draft is a dashboard the Home box takes: the contract's own checks, 2.14's where it answers whole, below
+ * 2.16 no “All off” chip and no more lights in a section than it keeps, below 2.38 none of its widgets and no Show
+ * when, a gauge's range low to high, and a comparison's readings all in one unit as far as the draft knows them.
  */
-export function dashDraftValid(draft: DashDraft): boolean {
+export function dashDraftValid(draft: DashDraft, units: Record<string, string> = {}): boolean {
   return (
     DashboardInput.safeParse(dashDraftSave(draft).dashboard).success &&
     (!draft.whole || dashboardFitsWhole(draft.pages)) &&
     (draft.allOff || dashboardPagesBefore216(draft.pages) === draft.pages) &&
     draft.pages.every((p) =>
-      p.sections.every((s) => s.kind !== 'lights' || s.lights.length <= draft.lightsMax),
+      p.sections.every(
+        (s) =>
+          (s.kind !== 'lights' || s.lights.length <= draft.lightsMax) &&
+          (draft.widgets || !needsWidgets(s)) &&
+          (s.kind !== 'gauge' || (Number.isFinite(s.min) && Number.isFinite(s.max) && s.min < s.max)) &&
+          (s.kind !== 'compare' || new Set(s.values.flatMap((v) => units[v] ?? [])).size <= 1),
+      ),
     )
   );
 }
@@ -296,9 +348,31 @@ export function dashItems(
         .map((v) => ({ key: v, name: n(v) }));
     case 'switches':
       return s.items.map((it) => ({ key: it.value, name: it.label ?? n(it.value) }));
+    case 'open_now':
+      return s.contacts.map((v) => ({ key: v, name: n(v) }));
+    case 'compare':
+      return s.values.map((v) => ({ key: v, name: n(v) }));
+    case 'air':
+      return [s.temperature, s.humidity, s.fan]
+        .filter((v): v is string => !!v)
+        .map((v) => ({ key: v, name: n(v) }));
+    case 'colour_light':
+      return [{ key: s.light, name: n(s.light) }];
+    case 'gauge':
+      return [{ key: s.value, name: n(s.value) }];
     default:
       return [];
   }
+}
+
+/**
+ * Whether item `index` of a section stays when the person would take it out: a comparison keeps two readings, and air
+ * keeps its temperature and humidity. Pick others for them instead.
+ */
+export function dashItemFixed(s: DashboardSection, index: number): boolean {
+  if (s.kind === 'compare') return s.values.length <= (DASH_KIND_MIN.compare ?? 2);
+  if (s.kind === 'air') return index < 2;
+  return false;
 }
 
 /** The section without its item `index`; null when that was its last (the section goes, it can't be empty). */
@@ -337,6 +411,18 @@ function withoutItem(s: DashboardSection, index: number): DashboardSection | nul
       if (key) delete next[key];
       return next;
     }
+    case 'open_now':
+      return s.contacts.length > 1 ? { ...s, contacts: drop(s.contacts) } : null;
+    case 'compare':
+      return dashItemFixed(s, index) ? s : { ...s, values: drop(s.values) };
+    case 'air': {
+      if (dashItemFixed(s, index) || index !== 2) return s;
+      const { fan: _gone, ...rest } = s;
+      return rest;
+    }
+    case 'colour_light':
+    case 'gauge':
+      return null;
     default:
       return s;
   }
@@ -369,6 +455,10 @@ function itemsMoved(s: DashboardSection, index: number, by: -1 | 1): DashboardSe
       return { ...s, blinds: moved(s.blinds, index, by) };
     case 'switches':
       return { ...s, items: moved(s.items, index, by) };
+    case 'open_now':
+      return { ...s, contacts: moved(s.contacts, index, by) };
+    case 'compare':
+      return { ...s, values: moved(s.values, index, by) };
     default:
       return s;
   }
@@ -433,6 +523,10 @@ export type DashEdit =
   | { type: 'sectionRemove'; index: number }
   | { type: 'sectionOptions'; index: number; option: boolean | string }
   | { type: 'sectionTitle'; index: number; title: string }
+  /** When the widget shows; null: always. Only on a Home box at 2.38. */
+  | { type: 'sectionShowWhen'; index: number; when: DashShowWhen | null }
+  /** A gauge's range, low to high. */
+  | { type: 'sectionRange'; index: number; min: number; max: number }
   | { type: 'sectionAdd'; section: DashboardSection; names?: Record<string, string> }
   | { type: 'itemRemove'; section: number; item: number }
   | { type: 'itemMove'; section: number; item: number; by: -1 | 1 }
@@ -542,6 +636,28 @@ export function dashEdit(draft: DashDraft, e: DashEdit): DashDraft {
           return next;
         }),
       );
+    case 'sectionShowWhen': {
+      if (!draft.widgets || (e.when !== null && !DASH_SHOW_WHEN.includes(e.when))) return draft;
+      const at = draft.pages[draft.page]?.sections[e.index];
+      if (!at || (at.showWhen ?? null) === e.when) return draft;
+      return onPage(draft, (list) =>
+        list.map((s, i) => {
+          if (i !== e.index) return s;
+          const next = { ...s };
+          if (e.when) next.showWhen = e.when;
+          else delete next.showWhen;
+          return next;
+        }),
+      );
+    }
+    case 'sectionRange': {
+      if (!Number.isFinite(e.min) || !Number.isFinite(e.max) || e.min >= e.max) return draft;
+      const at = draft.pages[draft.page]?.sections[e.index];
+      if (at?.kind !== 'gauge' || (at.min === e.min && at.max === e.max)) return draft;
+      return onPage(draft, (list) =>
+        list.map((s, i) => (i === e.index && s.kind === 'gauge' ? { ...s, min: e.min, max: e.max } : s)),
+      );
+    }
     case 'sectionAdd': {
       const page = draft.pages[draft.page];
       if (!page || page.sections.length >= DASHBOARD_PAGE_SECTIONS_MAX) return draft;
@@ -550,7 +666,10 @@ export function dashEdit(draft: DashDraft, e: DashEdit): DashDraft {
       const next = onPage(draft, (s) => [...s, section]);
       return e.names ? { ...next, names: { ...draft.names, ...e.names } } : next;
     }
-    case 'itemRemove':
+    case 'itemRemove': {
+      const at = draft.pages[draft.page]?.sections[e.section];
+      // An item that stays (a comparison's second reading, air's temperature) changes nothing.
+      if (at && withoutItem(at, e.item) === at) return draft;
       return onPage(draft, (list) => {
         const s = list[e.section];
         if (!s) return list;
@@ -559,6 +678,7 @@ export function dashEdit(draft: DashDraft, e: DashEdit): DashDraft {
           ? list.filter((_, i) => i !== e.section)
           : list.map((x, i) => (i === e.section ? next : x));
       });
+    }
     case 'itemMove':
       return onPage(draft, (list) => list.map((s, i) => (i === e.section ? itemsMoved(s, e.item, e.by) : s)));
     case 'itemsAdd': {
@@ -578,13 +698,18 @@ export function dashEdit(draft: DashDraft, e: DashEdit): DashDraft {
 }
 
 /**
- * A new section as this Home box keeps it: no “All off” chip below 2.16 (a chips section with nothing else is none) and
- * a `lights` section's lights up to its most.
+ * A new section as this Home box keeps it: no “All off” chip below 2.16 (a chips section with nothing else is none), a
+ * `lights` section's lights up to its most, and below 2.38 none of its widgets and no Show when.
  */
 function forBox(
-  draft: Pick<DashDraft, 'allOff' | 'lightsMax'>,
+  draft: Pick<DashDraft, 'allOff' | 'lightsMax' | 'widgets'>,
   s: DashboardSection,
 ): DashboardSection | null {
+  if (!draft.widgets && dashIsWidgetKind(s.kind)) return null;
+  if (!draft.widgets && s.showWhen !== undefined) {
+    const { showWhen: _gone, ...rest } = s;
+    return forBox(draft, rest as DashboardSection);
+  }
   if (s.kind === 'chips' && !draft.allOff) {
     const chips = s.chips.filter((c) => c.kind !== 'lights_off');
     if (chips.length === 0) return null;
@@ -645,9 +770,37 @@ function itemsAdded(
       return { ...s, items: join(s.items, (from as typeof s).items, (r) => r.value, max) };
     case 'climate':
       return { ...(from as typeof s), ...(s.title ? { title: s.title } : {}) };
+    case 'open_now':
+      return { ...s, contacts: join(s.contacts, (from as typeof s).contacts, (v) => v, max) };
+    case 'compare':
+    case 'air':
+    case 'colour_light':
+      return kept(s, from);
+    case 'gauge': {
+      const f = from as typeof s;
+      // The same reading keeps the range the person set for it.
+      return kept(s, f.value === s.value ? { ...f, min: s.min, max: s.max } : f);
+    }
     default:
       return s;
   }
+}
+
+/** A picked section in place of `s`, keeping what the person set on it: its title and when it shows. */
+function kept(s: DashboardSection, from: DashboardSection): DashboardSection {
+  return {
+    ...from,
+    ...(s.title ? { title: s.title } : {}),
+    ...(s.showWhen ? { showWhen: s.showWhen } : {}),
+  } as DashboardSection;
+}
+
+/**
+ * Whether the picker for more of a section starts from what it has, and its picks take their place: a comparison, air,
+ * a coloured light and a gauge, whose items each have their place.
+ */
+export function dashPickReplaces(kind: DashboardSectionKind): boolean {
+  return kind === 'compare' || kind === 'air' || kind === 'colour_light' || kind === 'gauge';
 }
 
 /** Whether a section's items can be added to: a kind that names things. */
@@ -669,7 +822,58 @@ export interface DashPickValue {
   roomName: string | null;
   reading: Reading | null;
   writable: boolean;
-  range: { kind: string; unit?: string; states?: readonly string[] } | null;
+  range: { kind: string; unit?: string; states?: readonly string[]; min?: number; max?: number } | null;
+}
+
+/** The word of a value after its device's id (`humidity` of `bath-fan.humidity`). */
+const wordOf = (v: Pick<DashPickValue, 'value' | 'device'>) =>
+  v.value.startsWith(`${v.device}.`) ? v.value.slice(v.device.length + 1) : v.value;
+
+/** What a value is to an air widget: its temperature, its humidity or its fan; null for anything else. */
+export function dashAirSlot(v: DashPickValue): 'temperature' | 'humidity' | 'fan' | null {
+  const r = v.reading;
+  const word = wordOf(v).toLowerCase();
+  const unit = r?.kind === 'number' ? r.unit : v.range?.unit;
+  if (unit === '°C' && !v.writable) return 'temperature';
+  if (/humid/.test(word) && unit === '%' && !v.writable) return 'humidity';
+  if (
+    v.deviceKind === 'ventilation' &&
+    !/battery|filter|humid/.test(word) &&
+    (r?.kind === 'on' ||
+      r?.kind === 'state' ||
+      unit === '%' ||
+      (!r && (v.range?.kind === 'on' || v.range?.kind === 'state')))
+  )
+    return 'fan';
+  return null;
+}
+
+/** The unit of a number a value reads, or would read; null for anything else. */
+export function dashPickUnit(v: DashPickValue): string | null {
+  return v.reading?.kind === 'number' ? v.reading.unit : v.reading === null ? (v.range?.unit ?? null) : null;
+}
+
+/** A round number at or above `x`: 1, 2 or 5 times a power of ten. */
+function roundUp(x: number): number {
+  if (x <= 0) return 0;
+  const p = 10 ** Math.floor(Math.log10(x));
+  return ([1, 2, 5, 10].find((m) => m * p >= x) ?? 10) * p;
+}
+
+/**
+ * A gauge's first range for a reading: its own range where it has one, 0 to 100 for a percentage, 0 to 40 °C, else 0
+ * to a round number past twice its reading now. The person sets it after.
+ */
+export function dashGaugeRange(v: DashPickValue): { min: number; max: number } {
+  const range = v.range;
+  if (range?.min !== undefined && range.max !== undefined && range.min < range.max)
+    return { min: range.min, max: range.max };
+  const unit = dashPickUnit(v);
+  if (unit === '%') return { min: 0, max: 100 };
+  if (unit === '°C') return { min: 0, max: 40 };
+  const now = v.reading?.kind === 'number' ? v.reading.value : 0;
+  if (now < 0) return { min: -roundUp(-now * 2), max: roundUp(Math.max(1, -now)) };
+  return { min: 0, max: roundUp(Math.max(1, now * 2)) };
 }
 
 /** Whether a value suits a kind's picker. */
@@ -699,6 +903,16 @@ export function dashPickFits(kind: DashboardSectionKind, v: DashPickValue): bool
       return number && r.unit === '°C';
     case 'switches':
       return r?.kind === 'on' || r?.kind === 'open' || r?.kind === 'state' || r?.kind === 'presence';
+    // Contacts that say open or closed themselves; a gate's command can't say whether it closed.
+    case 'open_now':
+      return !v.writable && (r?.kind === 'open' || (r === null && v.deviceKind === 'contact'));
+    case 'compare':
+    case 'gauge':
+      return dashPickUnit(v) !== null;
+    case 'air':
+      return dashAirSlot(v) !== null;
+    case 'colour_light':
+      return dashPickFits('lights', v);
     default:
       return false;
   }
@@ -739,6 +953,8 @@ export interface DashPicks {
   all?: boolean;
   lightsOn?: boolean;
   style?: 'tiles' | 'rows';
+  /** A gauge's range; without it, `dashGaugeRange` of its reading. */
+  range?: { min: number; max: number };
 }
 
 /** A new section of `kind` from the person's picks, with the names its chips show; null when it would be empty. */
@@ -842,10 +1058,68 @@ export function dashSectionOf(
       const text = (picks.text ?? '').trim().slice(0, 280);
       return text ? { section: { kind, text }, names } : null;
     }
+    case 'open_now': {
+      const contacts = ids.slice(0, DASH_KIND_MAX.open_now);
+      return contacts.length > 0 ? { section: { kind, contacts }, names } : null;
+    }
+    case 'compare': {
+      // One unit: the first reading's.
+      const unit = values[0] ? dashPickUnit(values[0]) : null;
+      const same = values.filter((v) => unit !== null && dashPickUnit(v) === unit).map((v) => v.value);
+      return same.length >= (DASH_KIND_MIN.compare ?? 2) ? { section: { kind, values: same }, names } : null;
+    }
+    case 'air': {
+      const slot = (want: 'temperature' | 'humidity' | 'fan') => {
+        const own = values.find((v) => dashAirSlot(v) === want);
+        if (own) return own;
+        // Not picked: the same device's, then the same room's.
+        const near = (picks.deviceValues ?? []).filter((v) => dashAirSlot(v) === want);
+        return (
+          near.find((v) => values.some((p) => p.device === v.device)) ??
+          (want === 'fan' ? undefined : near.find((v) => values.some((p) => p.room && p.room === v.room)))
+        );
+      };
+      const temperature = slot('temperature');
+      const humidity = slot('humidity');
+      const fan = slot('fan');
+      if (!temperature || !humidity) return null;
+      for (const v of [temperature, humidity, fan]) if (v) names[v.value] = v.name;
+      return {
+        section: {
+          kind,
+          temperature: temperature.value,
+          humidity: humidity.value,
+          ...(fan ? { fan: fan.value } : {}),
+        },
+        names,
+      };
+    }
+    case 'colour_light': {
+      const light = oncePerChannel(values)[0];
+      if (!light) return null;
+      names[light.device] = light.deviceName;
+      return { section: { kind, light: light.value }, names };
+    }
+    case 'gauge': {
+      const v = values[0];
+      if (!v) return null;
+      const range = picks.range && picks.range.min < picks.range.max ? picks.range : dashGaugeRange(v);
+      return { section: { kind, value: v.value, min: range.min, max: range.max }, names };
+    }
     case 'people':
     case 'all_lights':
     case 'energy':
     case 'charger':
+    case 'favourites':
+    case 'health':
+    case 'media':
+    case 'holds':
+    case 'weather':
+    case 'camera':
+    case 'garden':
+    case 'alarm':
+    case 'activity':
+    case 'usage':
       return { section: { kind }, names };
   }
 }
@@ -875,7 +1149,7 @@ export function dashPickGroups(
   }
   return [...groups].map(([room, list]) => ({
     room,
-    values: kind === 'lights' || kind === 'blinds' ? oncePerChannel(list) : list,
+    values: kind === 'lights' || kind === 'blinds' || kind === 'colour_light' ? oncePerChannel(list) : list,
   }));
 }
 
@@ -916,6 +1190,7 @@ export function dashPickValues(rows: readonly DeviceRow[]): DashPickValue[] {
               kind: range.kind,
               ...('unit' in range && range.unit ? { unit: range.unit } : {}),
               ...('states' in range ? { states: range.states } : {}),
+              ...(range.kind === 'number' ? { min: range.min, max: range.max } : {}),
             }
           : null,
       });

@@ -504,4 +504,41 @@ describe('the editor', () => {
     await user.click(await found('[data-dash-done]'));
     await waitFor(() => expect(saved).toEqual(['Kitchen']));
   });
+  it('adds a new widget and saves when each widget shows, every widget still shown while editing', async () => {
+    const user = userEvent.setup();
+    let saved: { kind: string; showWhen?: string }[] = [];
+    function Saved() {
+      const here = useHomeBoxHere();
+      const view = useHomeDashboard(here?.app ?? null, FAKE_DASHBOARD_IDS.family).data;
+      saved = (view?.dashboard.pages[0]?.sections ?? []).map((s) => ({
+        kind: s.kind,
+        ...(s.showWhen ? { showWhen: s.showWhen } : {}),
+      }));
+      return null;
+    }
+    renderIn(
+      services('owner', 'family'),
+      <InHomeBox>
+        <Saved />
+        <Here>
+          {(here) => <HomeDashboardEdit here={here} id={FAKE_DASHBOARD_IDS.family} pageKey="home" o={O} />}
+        </Here>
+      </InHomeBox>,
+    );
+    const people = await found('[data-dash-edit-section="people"]');
+    const when = people.querySelector('select') as HTMLSelectElement;
+    expect(when.value).toBe('');
+    await user.selectOptions(when, 'lights_on');
+    expect(people.querySelector('[data-dash-show-when]')?.getAttribute('data-dash-show-when')).toBe(
+      'lights_on',
+    );
+    expect(people.textContent).toContain(W.edit.showWhenHint);
+    await user.click(await found('[data-dash-kind="favourites"]'));
+    await found('[data-dash-edit-section="favourites"]');
+    await user.click(await found('[data-dash-done]'));
+    await waitFor(() => {
+      expect(saved).toContainEqual({ kind: 'people', showWhen: 'lights_on' });
+      expect(saved.at(-1)).toEqual({ kind: 'favourites' });
+    });
+  });
 });

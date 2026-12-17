@@ -20,7 +20,13 @@ import {
 import { HOME_CONNECTOR_REPAIR_MINOR } from './connector-repair.js';
 import { HOME_DASHBOARD_LIGHTS_MINOR } from './dashboard-lights.js';
 import { HOME_DASHBOARD_PAGES_MINOR } from './dashboard-pages.js';
-import { type DashboardsSaveInput, dashboardFitsBefore216, dashboardFitsWhole } from './dashboards.js';
+import {
+  type DashboardsSaveInput,
+  dashboardFitsBefore216,
+  dashboardFitsWhole,
+  dashboardNeedsWidgets,
+  HOME_DASHBOARD_WIDGETS_MINOR,
+} from './dashboards.js';
 import { HomeError } from './errors.js';
 import { incidentPartAt } from './incident-for-minor.js';
 import { HOME_INCIDENT_ALERTS_MINOR } from './incident-steps.js';
@@ -109,6 +115,13 @@ export function readCall(
     if (!dashboardFitsWhole((parsed.data as DashboardsSaveInput).dashboard.pages)) {
       return { ok: false, error: { code: 'invalid_input', paths: ['dashboard.pages'] } };
     }
+  }
+  if (
+    call === 'dashboards.save' &&
+    agreedMinor < HOME_DASHBOARD_WIDGETS_MINOR &&
+    dashboardNeedsWidgets((parsed.data as DashboardsSaveInput).dashboard.pages)
+  ) {
+    return { ok: false, error: { code: 'invalid_input', paths: ['dashboard.pages'] } };
   }
   // Below 2.16 a save keeps to what 2.15 could say: no “All off” chip, and 2.15's limits on lights.
   if (call === 'dashboards.save' && agreedMinor < HOME_DASHBOARD_LIGHTS_MINOR) {

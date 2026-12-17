@@ -1,4 +1,4 @@
-# Home API 2.14 to 2.16
+# Home API dashboards · 2.14 to 2.16 and 2.38
 
 The contract lives in `@whombat/home-api/v2`: `v2/dashboards.ts`, `v2/move-ai.ts` and `v2/rule-checks.ts`, with an
 example of every call, error and live message in their `*-examples.ts`; 2.15 is `v2/dashboard-pages.ts`, and 2.16 is
@@ -7,9 +7,36 @@ session. As with [2.13](home-targets.md), agree on the lower minor and use `read
 schemas, `answerForMinor`, `liveForMinor` and, for a refusal, `errorForMinor`. Below 2.14 an app sees exactly 2.13;
 below 2.15, exactly 2.14; below 2.16, exactly 2.15.
 
+## Widgets in 2.38
+
+The optional `showWhen` on any section is `lights_on`, `playing`, `contact` or `health`. Without it the section
+always shows. The editor keeps every section visible. A condition hides a section only on a definite negative.
+The contact condition uses the Open now selections on the page. A missing or stale observation cannot establish
+that all the contacts are closed.
+
+| Section | Saved references |
+| --- | --- |
+| `open_now` | `contacts` holds 1–24 distinct open/closed readings. |
+| `compare` | `values` holds 2–4 distinct numbers with one unit. |
+| `gauge` | One numeric `value`, with finite `min` below `max`. |
+| `air` | `temperature` in °C, `humidity` in % and optional `fan`. |
+| `colour_light` | A light's switch or brightness as `light`. |
+| `favourites`, `health`, `media`, `camera`, `activity`, `holds`, `weather`, `garden`, `alarm`, `usage` | The kind alone. The viewer's session supplies the data. |
+
+All these sections can have a title. Value references count against the existing page budgets. The answer's
+values can include `observed` (when Home last heard the value) and `fresh`. A weather page can include
+`forecast`, null if unavailable. Its source is at most 80 characters, `updated` is an ISO timestamp, and one
+to six hourly entries each give `at`, `temperature` in °C, `rain` as a probability in percent and `sky`.
+The operator grants a separate local forecast for residents. The presence of a workflow feed grants nothing.
+
+Below 2.38 the box omits these answer fields and filters incompatible move proposals. A dashboard using
+a new kind or a condition remains in the list. Opening it or replacing it returns `unsupported_version`.
+An older session cannot submit a layout it cannot represent. Layouts contain no pictures, grants, actions,
+personal favourites or copies of a device's readings.
+
 ## Dashboards
 
-- A dashboard (`hb_…`) is pages (1 to 40, up to 5 in the bar) of sections of 15 kinds. Sections name Home's own
+- A dashboard (`hb_…`) is pages (1 to 40, up to 5 in the bar) of sections of 30 kinds. Sections name Home's own
   values, rooms, scenes and the dashboard's own pages, never Home Assistant's entities or any code.
 - The Home box keeps up to 16 shared dashboards (`HOME_DASHBOARDS_MAX`) and up to 8 personal ones for each person
   (`HOME_PERSONAL_DASHBOARDS_MAX`). `dashboards` lists every one this person may see, up to 24

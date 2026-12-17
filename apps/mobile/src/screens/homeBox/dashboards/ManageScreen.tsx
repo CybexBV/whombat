@@ -9,11 +9,14 @@ import {
   dashDraftNew,
   dashDraftSave,
   dashFullText,
+  dashLayoutWords,
   dashManageRows,
   homeAppError,
+  homeDashboardWidgetsSpoken,
   homeDashboardWords,
 } from '@whombat/client/home-box-app';
 import {
+  useDashboardLayout,
   useHomeDashboardChange,
   useHomeDashboardDelete,
   useHomeDashboardSave,
@@ -70,6 +73,7 @@ export function DashboardsManagePage({
   const start = useHomeDashboardStart(here.app);
   const del = useHomeDashboardDelete(here.app);
   const save = useHomeDashboardSave(here.app);
+  const layout = useDashboardLayout(here, o.locale);
   const change = useHomeDashboardChange(here.app);
   const [renaming, setRenaming] = useState<{ id: string; name: string } | null>(null);
   const role = here.role;
@@ -82,6 +86,12 @@ export function DashboardsManagePage({
     showToast(homeAppError(e)?.code === 'full' ? dashFullText(shared, api, o) : m.failed);
   const failed = failedAs(false);
   const edit = (id: string) => navigation.push('HomeBoxDashboardEdit', { box: here.box, dashboard: id });
+  const createLayout = () =>
+    layout.mutate(undefined, {
+      onSuccess: (d) =>
+        navigation.push('HomeBoxDashboard', { box: here.box, dashboard: d.id, back: m.title }),
+      onError: failed,
+    });
   const create = () =>
     save.mutate(dashDraftSave(dashDraftNew(m.newName, w.edit.firstPage, false, api)), {
       onSuccess: (d) => edit(d.id),
@@ -99,11 +109,26 @@ export function DashboardsManagePage({
       <ScrollView contentContainerStyle={{ padding: DASH_SIDE, paddingBottom: 28 + insets.bottom, gap: 12 }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, marginTop: 4 }}>
           <PageTitle>{m.title}</PageTitle>
-          <Button label={m.new} icon={Plus} onPress={create} busy={save.isPending} />
+          <Button
+            label={m.new}
+            icon={Plus}
+            onPress={create}
+            busy={save.isPending}
+            disabled={layout.isPending}
+          />
         </View>
         <Text size={14.5} lh={1.45} color={theme.colors.mut} style={{ marginTop: -4 }}>
           {m.sub}
         </Text>
+        {homeDashboardWidgetsSpoken(api) ? (
+          <Button
+            label={dashLayoutWords(o.locale).create}
+            onPress={createLayout}
+            busy={layout.isPending}
+            disabled={save.isPending}
+            variant="secondary"
+          />
+        ) : null}
         <HomeCard>
           {rows.length === 0 && list.data ? <DashQuiet text={m.empty} /> : null}
           {rows.map((r, i) => (

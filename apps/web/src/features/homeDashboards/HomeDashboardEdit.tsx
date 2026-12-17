@@ -4,12 +4,16 @@ import { Link, useNavigate } from '@tanstack/react-router';
 import type { HomeViewOptions } from '@whombat/client/home-box';
 import type { DashboardSectionKind, DashboardView } from '@whombat/client/home-box-app';
 import {
+  DASH_SHOW_WHEN,
   type DashDraft,
   type DashEdit,
   type DashPickKind,
+  type DashShowWhen,
+  dashAirSlot,
   dashCanAddItems,
   dashDraftSave,
   dashFigure,
+  dashItemFixed,
   dashItems,
   type HomeDashboardWords,
   homeAppError,
@@ -31,6 +35,7 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronUp,
+  Eye,
   GripVertical,
   Pencil,
   Plus,
@@ -513,8 +518,24 @@ function EditSection({
           editor.select(selected ? null : index);
         }}
       />
+      {draft.widgets ? (
+        <ShowWhen
+          e={e}
+          when={sec.showWhen ?? null}
+          onChange={(when) => edit({ type: 'sectionShowWhen', index, when })}
+        />
+      ) : null}
       {selected ? (
         <div className={ms.settings}>
+          {sec.kind === 'gauge' ? (
+            <GaugeRange
+              key={`${sec.value}-${sec.min}-${sec.max}`}
+              e={e}
+              min={sec.min}
+              max={sec.max}
+              onChange={(min, max) => edit({ type: 'sectionRange', index, min, max })}
+            />
+          ) : null}
           {toggle ? (
             <div className={ms.option}>
               <DashSwitch label={toggle.label} on={toggle.on} onChange={setOption} />
@@ -554,14 +575,16 @@ function EditSection({
             <span key={it.key} className={ms.eitem} {...dropOn(`items-${index}`, j, moveItem)}>
               <Grip list={`items-${index}`} index={j} count={items.length} label={e.drag} move={moveItem} />
               {it.name}
-              <button
-                type="button"
-                className={ms.x}
-                aria-label={fill(e.removeItem, { name: it.name })}
-                onClick={() => edit({ type: 'itemRemove', section: index, item: j })}
-              >
-                <Icon icon={X} size={13} />
-              </button>
+              {dashItemFixed(sec, j) ? null : (
+                <button
+                  type="button"
+                  className={ms.x}
+                  aria-label={fill(e.removeItem, { name: it.name })}
+                  onClick={() => edit({ type: 'itemRemove', section: index, item: j })}
+                >
+                  <Icon icon={X} size={13} />
+                </button>
+              )}
             </span>
           ))}
           {dashCanAddItems(sec) ? (
@@ -576,7 +599,95 @@ function EditSection({
   );
 }
 
+/** When a widget shows (Home API 2.38). Every widget shows while editing, so the choice is written beside it. */
+function ShowWhen({
+  e,
+  when,
+  onChange,
+}: {
+  e: HomeDashboardWords['edit'];
+  when: DashShowWhen | null;
+  onChange: (when: DashShowWhen | null) => void;
+}) {
+  return (
+    <label className={ms.showWhen} data-dash-show-when={when ?? 'always'}>
+      <Icon icon={Eye} size={17} />
+      <span className={ms.showWhenLabel}>{e.showWhen}</span>
+      <select
+        className={ms.field}
+        value={when ?? ''}
+        title={e.showWhenHint}
+        onChange={(ev) => onChange((ev.target.value || null) as DashShowWhen | null)}
+      >
+        <option value="">{e.when.always}</option>
+        {DASH_SHOW_WHEN.map((x) => (
+          <option key={x} value={x}>
+            {e.when[x]}
+          </option>
+        ))}
+      </select>
+      {when ? <small className={ms.showWhenHint}>{e.showWhenHint}</small> : null}
+    </label>
+  );
+}
+
+/** A gauge's range, saved when both ends make sense. */
+function GaugeRange({
+  e,
+  min,
+  max,
+  onChange,
+}: {
+  e: HomeDashboardWords['edit'];
+  min: number;
+  max: number;
+  onChange: (min: number, max: number) => void;
+}) {
+  const [low, setLow] = useState(String(min));
+  const [high, setHigh] = useState(String(max));
+  const lo = Number(low.replace(',', '.'));
+  const hi = Number(high.replace(',', '.'));
+  const bad =
+    low.trim() === '' || high.trim() === '' || !Number.isFinite(lo) || !Number.isFinite(hi) || lo >= hi;
+  const commit = () => {
+    if (!bad && (lo !== min || hi !== max)) onChange(lo, hi);
+  };
+  return (
+    // biome-ignore lint/a11y/useSemanticElements: two labelled fields under one name, not a form of their own
+    <span className={ms.range} role="group" aria-label={e.range}>
+      <label>
+        <span className={s.label}>{e.rangeMin}</span>
+        <input
+          className={ms.field}
+          inputMode="decimal"
+          value={low}
+          aria-invalid={bad || undefined}
+          onChange={(ev) => setLow(ev.target.value)}
+          onBlur={commit}
+        />
+      </label>
+      <label>
+        <span className={s.label}>{e.rangeMax}</span>
+        <input
+          className={ms.field}
+          inputMode="decimal"
+          value={high}
+          aria-invalid={bad || undefined}
+          onChange={(ev) => setHigh(ev.target.value)}
+          onBlur={commit}
+        />
+      </label>
+      {bad ? (
+        <small className={ms.error} role="alert">
+          {e.rangeBad}
+        </small>
+      ) : null}
+    </span>
+  );
+}
+
 function pickTitle(kind: DashboardSectionKind, pick: DashPickKind, e: HomeDashboardWords['edit']): string {
+  if (kind in e.pickMore) return e.pickMore[kind as keyof typeof e.pickMore];
   switch (kind) {
     case 'climate':
     case 'greeting':
@@ -610,6 +721,8 @@ function Picker({ editor, kind }: { editor: DashboardEditor; kind: DashboardSect
   const {
     pick,
     max,
+    min,
+    unit,
     find,
     setFind,
     picked,
@@ -714,7 +827,10 @@ function Picker({ editor, kind }: { editor: DashboardEditor; kind: DashboardSect
                 </button>
               </span>
             ) : null}
-            <span className={ms.pmax}>{fill(e.max, { n: max })}</span>
+            {unit ? <span>{fill(e.sameUnit, { unit })}</span> : null}
+            <span className={ms.pmax}>
+              {min > 1 && picked.length < min ? fill(e.atLeast, { n: min }) : fill(e.max, { n: max })}
+            </span>
           </div>
         ) : null}
       </div>
@@ -735,7 +851,15 @@ function Picker({ editor, kind }: { editor: DashboardEditor; kind: DashboardSect
         {groups.map((g) => (
           <div key={g.room}>
             <p className={ms.vh}>{g.room}</p>
-            {g.values.map((v) => row(v.value, v.name, v.deviceName, dashFigure(v.reading, o.locale).text))}
+            {g.values.map((v) => {
+              const slot = kind === 'air' ? dashAirSlot(v) : null;
+              return row(
+                v.value,
+                v.name,
+                slot ? `${e.slots[slot]} · ${v.deviceName}` : v.deviceName,
+                dashFigure(v.reading, o.locale).text,
+              );
+            })}
           </div>
         ))}
         {pick === 'rooms' ? rooms.map((r) => row(r.room, r.name, null, null)) : null}
@@ -750,7 +874,9 @@ function Picker({ editor, kind }: { editor: DashboardEditor; kind: DashboardSect
             onChange={(ev) => setText(ev.target.value)}
           />
         ) : null}
-        {empty ? <p className={ms.vh}>{e.nothing}</p> : null}
+        {empty ? (
+          <p className={ms.vh}>{kind in e.needs ? e.needs[kind as keyof typeof e.needs] : e.nothing}</p>
+        ) : null}
       </div>
       <div className={ms.pfoot}>
         {pick !== 'note' ? (

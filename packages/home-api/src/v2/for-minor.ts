@@ -68,7 +68,9 @@ import {
   type DashboardsList,
   dashboardFitsBefore216,
   dashboardFitsWhole,
+  dashboardNeedsWidgets,
   dashboardPagesBefore216,
+  HOME_DASHBOARD_WIDGETS_MINOR,
   HOME_DASHBOARDS_MAX,
   HOME_DASHBOARDS_MINOR,
 } from './dashboards.js';
@@ -1033,12 +1035,33 @@ function without237<N extends HomeCallName>(call: N, given: HomeCallOutput<N>): 
   }
 }
 
+function without238<N extends HomeCallName>(call: N, given: HomeCallOutput<N>): HomeCallOutput<N> {
+  if (call === 'dashboard') {
+    const { forecast: _forecast, ...view } = given as HomeCallOutput<'dashboard'>;
+    return {
+      ...view,
+      values: view.values.map(({ observed: _observed, fresh: _fresh, ...value }) => value),
+    } as HomeCallOutput<N>;
+  }
+  if (call === 'move.ai.proposals') {
+    const out = given as HomeCallOutput<'move.ai.proposals'>;
+    return {
+      ...out,
+      items: out.items.filter(
+        (p) => p.kind !== 'dashboard' || !dashboardNeedsWidgets(p.payload.dashboard.pages),
+      ),
+    } as HomeCallOutput<N>;
+  }
+  return given;
+}
+
 export function answerForMinor<N extends HomeCallName>(
   call: N,
   given: HomeCallOutput<N>,
   minor: number,
 ): HomeCallOutput<N> {
-  const before237 = minor < HOME_EQUIPMENT_MINOR ? without237(call, given) : given;
+  const before238 = minor < HOME_DASHBOARD_WIDGETS_MINOR ? without238(call, given) : given;
+  const before237 = minor < HOME_EQUIPMENT_MINOR ? without237(call, before238) : before238;
   const before235 = minor < HOME_MEDIA_MINOR ? withoutMediaParts(call, before237) : before237;
   const before232 = minor < HOME_LIGHTING_MINOR ? withoutLightingParts(call, before235) : before235;
   const before231 = minor < HOME_CAMERAS_MINOR ? withoutCameraSources(call, before232) : before232;
@@ -1116,6 +1139,8 @@ export function dashboardSaveRefusalForMinor(
   minor: number,
   homeBox: HomeApiVersion,
 ): HomeError | null {
+  if (minor < HOME_DASHBOARD_WIDGETS_MINOR && dashboardNeedsWidgets(stored))
+    return { code: 'unsupported_version', homeBox, whoMustUpdate: 'whombat' };
   if (minor >= HOME_DASHBOARD_LIGHTS_MINOR || dashboardFitsBefore216(stored)) return null;
   return { code: 'unsupported_version', homeBox, whoMustUpdate: 'whombat' };
 }

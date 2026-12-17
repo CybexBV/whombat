@@ -204,5 +204,6 @@ export {
  * stay allowed, previewed and then confirmed with the same request and a single-use token; a stored or preserved pin
  * stays the operator's (`equipment-review.ts`: `equipment.review`). A rule row says why one run can't be sent whole
  * within the routines' rate limits (`rule-burst.ts`: `RuleRow.burst`); below 2.37 it isn't sent.
+ * 2.38 adds dashboard widgets, conditional display, measured freshness and a household forecast.
  */
-export const HOME_API: HomeApiVersion = { major: 2, minor: 37 };
+export const HOME_API: HomeApiVersion = { major: 2, minor: 38 };

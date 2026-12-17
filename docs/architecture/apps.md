@@ -341,6 +341,13 @@ the whole home, each floor and each room, and a lights section takes up to 96; `
 saves the whole dashboard once with the revision it was opened at, saying plainly when someone else saved first
 (`conflict`: their version opens) or it grew too big (`too_big`); a live change meanwhile leaves the edit as it is
 (`useHomeDashboardEditing`).
+On a 2.38 Home box, Manage dashboards can create a personal four-page layout from the devices the viewer can
+see (`dashboardLayout.ts`). It leaves the start choice alone. A leading whole-home lights band sits above the
+tabs on widget pages. The web uses a two-column grid where it fits. The phone keeps page order in one column.
+`dashboardVisibilityReact.ts` evaluates Show when on the displayed page. Unknown conditions stay visible.
+`dashboardSnapshot` treats restored readings as old and removes a cached forecast. Pages with contacts refresh
+their freshness regularly and after a live contact change. The viewer's own queries load favourites, health,
+media, camera events, activity, holds, rehearsals, history and usage. Opening a page never requests a picture.
 The editor and searchable widget library share `dashboardPreviewReact.ts`. The current page's resolved answer
 takes precedence over the device list, overview and scenes that `dashboardPreview.ts` uses to draw unsaved picks.
 The gallery, picker and editing surface use the dashboard's own section components. A web preview is inert and

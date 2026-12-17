@@ -682,3 +682,45 @@
     min-height: 44px;
   }
 }
+
+/* Show when (Home API 2.38): on every widget while editing, as the mock's edit row. */
+.showWhen {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 9px;
+  margin: 0 10px 10px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: var(--sf2);
+  color: var(--ink2);
+  font-size: 0.875rem;
+}
+.showWhenLabel {
+  font-weight: 600;
+}
+.showWhen select {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+.showWhenHint {
+  flex-basis: 100%;
+  color: var(--mut);
+  font-size: 0.8125rem;
+}
+.range {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px;
+}
+.range label {
+  display: grid;
+  gap: 4px;
+}
+.range input {
+  width: 110px;
+}
+.range .error {
+  flex-basis: 100%;
+}

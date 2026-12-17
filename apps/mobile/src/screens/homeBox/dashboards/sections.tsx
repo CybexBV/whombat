@@ -74,7 +74,12 @@ import { hitSlopFor } from '../../../ui/touchTarget';
 import { HomeDayChart, HomeLegend, homeDayOf } from '../HomeChart';
 import { HomeCard, HomeCardHead, HomeHeading } from '../parts';
 import { RoomDial, RoomWindow, TemperatureChoice } from '../RoomCards';
+import { ChartWidgets } from './ChartWidgets';
+import { ComfortWidgets } from './ComfortWidgets';
+import { EverydayWidgets } from './EverydayWidgets';
 import { LightsHero, type RoomActions, RoomGroups } from './luminous';
+import { MediaWidgets } from './MediaWidgets';
+import { OutdoorWidgets } from './OutdoorWidgets';
 import {
   DashButton,
   DashFacts,
@@ -87,9 +92,11 @@ import {
   DevRow,
   SquareButton,
 } from './parts';
+import { RoutineWidgets } from './RoutineWidgets';
 
 /** Everything a section needs besides its own view. */
 export interface DashCtx {
+  widgetRooms?: readonly { room: string; name: string }[];
   view: DashboardView;
   o: HomeViewOptions;
   w: HomeDashboardWords;
@@ -314,6 +321,34 @@ function Section({ section, ctx }: { section: DashSectionView; ctx: DashCtx }) {
   const theme = useTheme();
   const { w } = ctx;
   switch (section.kind) {
+    case 'widget': {
+      const { widget } = section;
+      switch (widget.kind) {
+        case 'open_now':
+        case 'favourites':
+        case 'health':
+          return <EverydayWidgets widget={widget} ctx={ctx} />;
+        case 'compare':
+        case 'usage':
+        case 'gauge':
+          return <ChartWidgets widget={widget} ctx={ctx} />;
+        case 'air':
+        case 'colour_light':
+          return <ComfortWidgets widget={widget} ctx={ctx} />;
+        case 'camera':
+        case 'media':
+          return <MediaWidgets widget={widget} ctx={ctx} />;
+        case 'activity':
+        case 'holds':
+          return <RoutineWidgets widget={widget} ctx={ctx} />;
+        case 'weather':
+        case 'garden':
+        case 'alarm':
+          return <OutdoorWidgets widget={widget} ctx={ctx} />;
+        default:
+          return null;
+      }
+    }
     case 'greeting':
     case 'lights':
     case 'all_lights':

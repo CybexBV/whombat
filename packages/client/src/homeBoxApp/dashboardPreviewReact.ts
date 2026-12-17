@@ -8,13 +8,19 @@ import { homeBoxQueryKey, useHomeEnergy, useHomeOverview } from '../homeBox/reac
 import type { HomeViewOptions } from '../homeBox/when';
 import type { HomeAppApi } from './api';
 import {
+  DASH_KIND_MIN,
+  dashAirSlot,
   dashDraftOf,
   dashEdit,
+  dashIsWidgetKind,
+  dashItems,
   dashKindMax,
   dashNames,
   dashPickFound,
   dashPickGroups,
   dashPickKind,
+  dashPickReplaces,
+  dashPickUnit,
   dashPickValues,
   dashSectionOf,
 } from './dashboardEdit';
@@ -112,6 +118,8 @@ export function useDashboardEditor(
     if (
       action.type !== 'sectionTitle' &&
       action.type !== 'sectionOptions' &&
+      action.type !== 'sectionShowWhen' &&
+      action.type !== 'sectionRange' &&
       action.type !== 'itemMove' &&
       !(action.type === 'move' && typeof action.list === 'number') &&
       !(
@@ -181,8 +189,13 @@ export function useWidgetLibrary(editor: DashboardEditor) {
   const { input, values, w, query, here, devices, overview, scenes } = editor;
   const energy = useHomeEnergy(here.api);
   const presence = useHomePresence(here.app);
-  const examples = useMemo(() => dashboardLibrary(input, values, w, query), [input, values, w, query]);
-  return examples.map(({ kind, section }) => {
+  const widgets = editor.draft.widgets;
+  const examples = useMemo(
+    () => dashboardLibrary(input, values, w, query, widgets),
+    [input, values, w, query, widgets],
+  );
+  return examples.map(({ kind, section, newer }) => {
+    if (newer) return { kind, section, message: w.edit.newer };
     const pick = dashPickKind(kind);
     const read =
       kind === 'people'
@@ -212,7 +225,9 @@ export function useWidgetLibrary(editor: DashboardEditor) {
           ? w.page.failed
           : kind === 'pages'
             ? w.edit.needPage
-            : w.edit.unavailable;
+            : dashIsWidgetKind(kind) && kind in w.edit.needs
+              ? w.edit.needs[kind as keyof typeof w.edit.needs]
+              : w.edit.unavailable;
     return { kind, section, message };
   });
 }
@@ -222,17 +237,40 @@ export function useDashPicker(editor: DashboardEditor, kind: DashboardSectionKin
   const e = w.edit;
   const pick = dashPickKind(kind);
   const max = kind === 'climate' ? 1 : dashKindMax(kind, draft);
+  const min = DASH_KIND_MIN[kind] ?? 1;
   const offering = kind === 'chips' && draft.allOff;
   const [find, setFind] = useState('');
-  const [picked, setPicked] = useState<string[]>([]);
+  // A comparison, air, a coloured light and a gauge open with what they have, and the picks take its place.
+  const [picked, setPicked] = useState<string[]>(() => {
+    const at = into === null ? undefined : draft.pages[draft.page]?.sections[into];
+    return at && dashPickReplaces(kind) ? dashItems(draft, at, '').map((it) => it.key) : [];
+  });
   const [chart, setChart] = useState(true);
   const [all, setAll] = useState(true);
   const [style, setStyle] = useState<'tiles' | 'rows'>('tiles');
   const [text, setText] = useState('');
+  const pickedValue = (key: string) => values.find((v) => v.value === key);
+  // A comparison's readings share the first one's unit.
+  const first = kind === 'compare' && picked[0] ? pickedValue(picked[0]) : undefined;
+  const unit = first ? dashPickUnit(first) : null;
   const toggle = (key: string) =>
-    setPicked((p) =>
-      p.includes(key) ? p.filter((k) => k !== key) : max === 1 ? [key] : p.length >= max ? p : [...p, key],
-    );
+    setPicked((p) => {
+      if (p.includes(key)) return p.filter((k) => k !== key);
+      const v = pickedValue(key);
+      // Air holds one of each: a second temperature takes the first one's place.
+      if (kind === 'air' && v) {
+        const slot = dashAirSlot(v);
+        return [
+          ...p.filter((k) => {
+            const o = pickedValue(k);
+            return !o || dashAirSlot(o) !== slot;
+          }),
+          key,
+        ];
+      }
+      if (kind === 'compare' && v && unit !== null && dashPickUnit(v) !== unit) return p;
+      return max === 1 ? [key] : p.length >= max ? p : [...p, key];
+    });
 
   const rooms = (overview.data?.floors ?? []).flatMap((f) =>
     f.rooms.map((r) => ({ room: r.id, name: r.name })),
@@ -260,7 +298,9 @@ export function useDashPicker(editor: DashboardEditor, kind: DashboardSectionKin
   const pageList = draft.pages
     .filter((_, i) => i !== draft.page)
     .map((p) => ({ key: p.key, title: p.title }));
-  const groups = pick === 'values' ? dashPickGroups(kind, values, find, e.noRoom) : [];
+  const groups = (pick === 'values' ? dashPickGroups(kind, values, find, e.noRoom) : [])
+    .map((g) => ({ ...g, values: g.values.filter((v) => unit === null || dashPickUnit(v) === unit) }))
+    .filter((g) => g.values.length > 0);
   // Find goes by Lights on and All off too; one picked and hidden by it stays picked.
   const lightsOnShown = kind === 'chips' && dashPickFound(find, e.lightsOn);
   const offsShown = offs.filter((r) => dashPickFound(find, e.allOff, r.name, r.line));
@@ -324,6 +364,8 @@ export function useDashPicker(editor: DashboardEditor, kind: DashboardSectionKin
   return {
     pick,
     max,
+    min,
+    unit,
     find,
     setFind,
     picked,

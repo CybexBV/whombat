@@ -46,6 +46,7 @@ import { formatHomePercent } from '../homeBox/when';
 import { clientTree } from '../i18n/catalog';
 import { HOME_BOX_WORDS } from '../i18n/messages/homeBox';
 import { HOME_DASHBOARDS_WORDS } from '../i18n/messages/homeDashboards';
+import type { DashWidgetSection } from './dashboardWidgets';
 
 /** Whether a Home box keeps dashboards: Home API 2.14 on. */
 export function homeDashboardsSpoken(
@@ -585,7 +586,16 @@ interface SectionBase {
   /** Stable within the page: its place and kind. */
   key: string;
   title: string | null;
+  /** From Home API 2.38: when the widget shows; absent: always. The page decides; the edit mode shows every widget. */
+  showWhen?: DashboardSection['showWhen'];
 }
+
+export {
+  DASH_WIDGET_KINDS,
+  type DashWidgetKind,
+  type DashWidgetSection,
+  homeDashboardWidgetsSpoken,
+} from './dashboardWidgets';
 
 export type DashSectionView =
   /** The date line under the title (decision 6): the date, outside and wind, and the mode as a quiet button. */
@@ -610,7 +620,12 @@ export type DashSectionView =
   | (SectionBase & { kind: 'switches'; items: DashSwitchView[] })
   | (SectionBase & { kind: 'energy' })
   | (SectionBase & { kind: 'charger' })
-  | (SectionBase & { kind: 'note'; text: string });
+  | (SectionBase & { kind: 'note'; text: string })
+  /**
+   * From Home API 2.38, a widget its own card draws: the section as it is kept, there even when everything it names is
+   * gone, so the card can say so and the edit mode can show it.
+   */
+  | (SectionBase & { kind: 'widget'; widget: DashWidgetSection });
 
 /** What a page draws besides the answer: the home's lights now and its rooms (the overview's), the clock, the language. */
 export interface DashPageInput {
@@ -835,7 +850,11 @@ export function dashSections(input: DashPageInput): DashSectionView[] {
   );
   const out: DashSectionView[] = [];
   page.sections.forEach((s, i) => {
-    const base = { key: `${i}-${s.kind}`, title: s.title ?? null };
+    const base = {
+      key: `${i}-${s.kind}`,
+      title: s.title ?? null,
+      ...(s.showWhen ? { showWhen: s.showWhen } : {}),
+    };
     switch (s.kind) {
       case 'greeting': {
         const temp = valueIn(view, s.temperature);
@@ -1112,6 +1131,9 @@ export function dashSections(input: DashPageInput): DashSectionView[] {
       case 'note':
         out.push({ ...base, kind: 'note', text: s.text });
         return;
+      default:
+        out.push({ ...base, kind: 'widget', widget: s });
+        return;
     }
   });
   return out;
@@ -1135,6 +1157,7 @@ const CARD_KINDS: ReadonlySet<DashSectionView['kind']> = new Set([
   'climate',
   'switches',
   'note',
+  'widget',
 ]);
 
 /**
