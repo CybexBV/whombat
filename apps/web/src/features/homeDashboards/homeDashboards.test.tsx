@@ -493,7 +493,7 @@ describe('the editor', () => {
     await user.type(title(notes()[0]), 'Kitchen');
     await user.type(title(notes()[1]), 'Garden');
     await user.tab();
-    const first = notes()[0]?.querySelector<HTMLButtonElement>(`button[aria-label="${W.edit.down}"]`);
+    const first = notes()[0]?.querySelector<HTMLButtonElement>(`button[aria-label="${W.edit.laterShort}"]`);
     if (!first) throw new Error('no Move later');
     await user.click(first);
     expect(notes().map((n) => title(n).value)).toEqual(['Garden', 'Kitchen']);
@@ -526,7 +526,9 @@ describe('the editor', () => {
       </InHomeBox>,
     );
     const people = await found('[data-dash-edit-section="people"]');
-    const when = people.querySelector('select') as HTMLSelectElement;
+    // From Home API 2.39 Show when is in the widget's layout, opened from its size.
+    await user.click(people.querySelector('[data-dash-size]') as HTMLButtonElement);
+    const when = people.querySelector('[data-dash-show-when] select') as HTMLSelectElement;
     expect(when.value).toBe('');
     await user.selectOptions(when, 'lights_on');
     expect(people.querySelector('[data-dash-show-when]')?.getAttribute('data-dash-show-when')).toBe(
@@ -539,6 +541,62 @@ describe('the editor', () => {
     await waitFor(() => {
       expect(saved).toContainEqual({ kind: 'people', showWhen: 'lights_on' });
       expect(saved.at(-1)).toEqual({ kind: 'favourites' });
+    });
+  });
+  it('starts a section with a heading, moves a widget into it, sizes it and saves the layout', async () => {
+    const user = userEvent.setup();
+    let saved: { kind: string; width?: string; title?: string }[] = [];
+    function Saved() {
+      const here = useHomeBoxHere();
+      const view = useHomeDashboard(here?.app ?? null, FAKE_DASHBOARD_IDS.family).data;
+      saved = (view?.dashboard.pages[0]?.sections ?? []).map((s) => ({
+        kind: s.kind,
+        ...(s.width ? { width: s.width } : {}),
+        ...(s.kind === 'heading' ? { title: s.title } : {}),
+      }));
+      return null;
+    }
+    renderIn(
+      services('owner', 'family'),
+      <InHomeBox>
+        <Saved />
+        <Here>
+          {(here) => <HomeDashboardEdit here={here} id={FAKE_DASHBOARD_IDS.family} pageKey="home" o={O} />}
+        </Here>
+      </InHomeBox>,
+    );
+    await found('[data-dash-edit-section="people"]');
+    await user.click(await found('[data-dash-add-heading]'));
+    await user.type(await found(`input[aria-label="${W.edit.heading}"]`), 'Around the house');
+    await user.click(await found('[data-dash-pick-add]'));
+    const heading = await found('[data-dash-edit-section="heading"]');
+    expect(heading.textContent).toContain(W.edit.emptySection);
+    const people = await found('[data-dash-edit-section="people"]');
+    await user.click(people.querySelector('[data-dash-size]') as HTMLButtonElement);
+    const layout = await found('[data-dash-layout]');
+    await user.click(
+      [...layout.querySelectorAll('button')].find((b) => b.textContent === W.edit.widths.full) as HTMLElement,
+    );
+    const group = [...layout.querySelectorAll('select')].find((s) =>
+      [...s.options].some((o) => o.textContent === 'Around the house'),
+    ) as HTMLSelectElement;
+    await user.selectOptions(
+      group,
+      [...group.options].find((o) => o.textContent === 'Around the house') as HTMLOptionElement,
+    );
+    // The widget lands under the heading with its layout still open.
+    await waitFor(() =>
+      expect(document.querySelector('[data-dash-edit-section="heading"]')?.textContent).toContain(
+        W.edit.widgetCount(1, { count: 1 }),
+      ),
+    );
+    expect(document.querySelector('[data-dash-layout]')).not.toBeNull();
+    await user.click(await found('[data-dash-done]'));
+    await waitFor(() => {
+      expect(saved.slice(-2)).toEqual([
+        { kind: 'heading', title: 'Around the house' },
+        { kind: 'people', width: 'full' },
+      ]);
     });
   });
 });

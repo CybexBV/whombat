@@ -1,0 +1,439 @@
+/* Household widgets: the calendar, the shared lists and timers, as the dashboard mockups' Household page draws them. */
+.card {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card-large);
+  background: var(--sf);
+  padding: 18px 20px;
+  color: var(--ink);
+  container: household / inline-size;
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 28px;
+  margin-bottom: 13px;
+}
+.head > svg {
+  color: var(--brand);
+  flex: none;
+}
+.head h2 {
+  margin: 0;
+  min-width: 0;
+  font-size: 18px;
+  line-height: 1.22;
+  letter-spacing: -0.025em;
+  font-weight: 650;
+}
+.side {
+  margin-left: auto;
+  flex: none;
+  display: flex;
+  align-items: center;
+}
+.link {
+  min-height: 36px;
+  padding: 6px 0;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--brand);
+  font: 570 13px var(--font-sans);
+  cursor: pointer;
+}
+.link:hover:not(:disabled) {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.link:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+
+.small {
+  display: block;
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.38;
+  color: var(--mut);
+}
+.grow {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+  overflow-wrap: anywhere;
+}
+.grow b {
+  font-weight: 620;
+}
+.quiet {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.45;
+  color: var(--mut);
+}
+.empty {
+  padding: 16px 0;
+  text-align: center;
+  color: var(--mut);
+}
+.caps {
+  color: var(--mut);
+  font: 11px / 1.45 var(--font-mono);
+  letter-spacing: 0.065em;
+  text-transform: uppercase;
+}
+
+.person {
+  display: grid;
+  place-items: center;
+  flex: none;
+  min-width: 27px;
+  height: 27px;
+  border-radius: 50%;
+  font-weight: 600;
+  font-size: 12px;
+  background: color-mix(in srgb, var(--tone) 14%, transparent);
+  color: color-mix(in srgb, var(--ink) 45%, var(--tone));
+}
+
+/* Calendar */
+.week {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 3px;
+  margin: 6px 0 12px;
+}
+.week button {
+  min-width: 0;
+  display: grid;
+  justify-items: center;
+  gap: 3px;
+  padding: 8px 0;
+  border: 0;
+  border-radius: 12px;
+  background: none;
+  color: var(--ink);
+  font: 15px var(--font-sans);
+  cursor: pointer;
+}
+.week button small {
+  color: var(--mut);
+  font-size: 12px;
+}
+.week button:hover {
+  background: var(--sel);
+}
+.week button[aria-pressed="true"] {
+  color: var(--btnfg);
+  background: var(--btn);
+}
+.week button[aria-pressed="true"] small {
+  color: inherit;
+}
+.dot {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--chart2);
+}
+.event {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 15px 0;
+  padding: 3px 11px;
+  border-left: 3px solid var(--tone);
+}
+.event time {
+  font: 13px var(--font-mono);
+  color: var(--mut);
+}
+
+/* Lists */
+.seg {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+.segments {
+  display: flex;
+  width: max-content;
+  max-width: 100%;
+  margin: 0;
+  border: 0;
+  gap: 2px;
+  padding: 3px;
+  border-radius: var(--radius-button);
+  background: var(--sf2);
+}
+.segments button {
+  flex: 1 0 auto;
+  min-height: 30px;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--mut);
+  font: 13px var(--font-sans);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.segments button[aria-pressed="true"] {
+  color: var(--ink);
+  font-weight: 630;
+  background: var(--sf);
+  box-shadow: var(--shadow-segment-lift);
+}
+.task {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 44px;
+  padding: 4px 2px;
+  border: 0;
+  border-radius: 7px;
+  background: none;
+  color: var(--ink);
+  font: 15px var(--font-sans);
+  text-align: left;
+  cursor: pointer;
+}
+.task:hover:not(:disabled) {
+  background: var(--sel);
+}
+.task:disabled {
+  cursor: default;
+}
+.text {
+  display: block;
+}
+.check {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  border: 1.5px solid var(--line2);
+}
+.checked .check {
+  border: 0;
+  background: var(--ok);
+  color: var(--sf);
+}
+.checked .text {
+  text-decoration: line-through;
+  color: var(--mut);
+}
+
+/* Timers */
+.timer {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  padding: 12px 0;
+}
+.timer + .timer {
+  border-top: 1px solid var(--line);
+}
+.dial {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 55px;
+  height: 55px;
+  color: var(--tone);
+}
+.dial > svg:first-child {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  transform: rotate(-90deg);
+}
+.track,
+.arc {
+  fill: none;
+  stroke-width: 5;
+}
+.track {
+  stroke: var(--line);
+}
+.arc {
+  stroke: var(--tone);
+  stroke-linecap: round;
+}
+.num {
+  font: 21px var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+.play,
+.tap {
+  display: grid;
+  place-items: center;
+  flex: none;
+  border: 0;
+  color: var(--ink);
+  cursor: pointer;
+}
+.play {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: var(--sf2);
+}
+.play:hover:not(:disabled) {
+  background: var(--line);
+}
+.tap {
+  width: 32px;
+  height: 40px;
+  border-radius: 8px;
+  background: none;
+}
+.tap:hover:not(:disabled) {
+  background: var(--sel);
+}
+.play:disabled,
+.tap:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+
+/* Foot, notices, buttons */
+.bottom {
+  margin-top: auto;
+  padding-top: 13px;
+}
+.foot {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+  font-size: 13px;
+  color: var(--mut);
+}
+.foot svg {
+  color: var(--ok);
+  flex: none;
+}
+.notice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 10px 0 0;
+  font-size: 13px;
+  color: var(--mut);
+}
+.notice[role="alert"] {
+  color: var(--bad);
+}
+.notice button {
+  margin-left: auto;
+}
+.btn {
+  min-height: 37px;
+  padding: 7px 13px;
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-button);
+  background: transparent;
+  color: var(--ink);
+  font: 560 14px / 1.2 var(--font-sans);
+  cursor: pointer;
+}
+.btn:hover {
+  background: var(--sel);
+}
+.bad {
+  color: var(--bad);
+}
+
+/* Forms */
+.form {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+.formTitle {
+  margin: 0;
+  font-size: 21px;
+  font-weight: 650;
+  letter-spacing: -0.025em;
+}
+.form > label,
+.field {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+.form > label,
+.field label {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--ink2);
+}
+.select {
+  min-height: 44px;
+  padding: 10px 12px;
+  border: 1px solid var(--line2);
+  border-radius: 12px;
+  background: var(--sf);
+  color: var(--ink);
+  font: 16px var(--font-sans);
+}
+.actions {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.card :focus-visible,
+.form :focus-visible {
+  outline: 3px solid var(--chart1);
+  outline-offset: 3px;
+}
+
+@container household (max-width: 385px) {
+  .timer {
+    gap: 9px;
+  }
+  .dial {
+    width: 44px;
+    height: 44px;
+  }
+  .num {
+    font-size: 19px;
+  }
+  .event {
+    padding-left: 8px;
+  }
+  .event time {
+    font-size: 12px;
+  }
+  .optional {
+    display: none;
+  }
+}
+
+@media (max-width: 640px) {
+  .card {
+    padding: 16px;
+  }
+  .segments button {
+    min-height: 38px;
+  }
+}
