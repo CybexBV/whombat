@@ -42,6 +42,7 @@ import { badRequest, notFound } from '../../lib/errors';
 import { financeSetReferenceVat } from '../commands/reports';
 import { financeYearEndSave } from '../commands/year-end';
 import { dayIn } from '../dates';
+import { emitFinanceHook } from '../hooks';
 import {
   type FinanceApply,
   financeCommand,
@@ -202,6 +203,7 @@ export const financeAccountantFileAct = financeCommand({
           .update(financeAccountantFiles)
           .set({ ...base, aiRequestedAt: ctx.now, readState: 'waits_for_ai' })
           .where(eq(financeAccountantFiles.id, row.id));
+        emitFinanceHook(ctx, 'accountantFileWaitsForAi', { burrowId: ctx.burrow.id, fileId: row.id });
         break;
       }
       case 'private': {

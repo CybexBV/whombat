@@ -33,6 +33,7 @@ import {
 } from '../../db/schema/index';
 import type { Services } from '../../services';
 import { financeArchive } from '../archive';
+import { emitFinanceHook } from '../hooks';
 import { loggedError } from '../log';
 import { financeCommand, financeEnabled, publishFinanceChanged } from '../module';
 import { financePrincipal } from '../principal';
@@ -136,7 +137,7 @@ function sourceOf(fact: AccountantFact): AccountantReadSource {
  */
 export async function applyRead(
   tx: Tx,
-  ctx: Pick<ApplyContext, 'burrow' | 'now'>,
+  ctx: Pick<ApplyContext, 'burrow' | 'now' | 'background' | 'services'>,
   row: AccountantFileRow,
   read: AccountantRead,
   chosen: string | null,
@@ -158,6 +159,7 @@ export async function applyRead(
     ...(placed.problem ? [{ code: placed.problem, at: null }] : []),
     ...(personal ? [{ code: 'private_person' as const, at: null }] : []),
   ].slice(0, 20);
+  const readState = readStateOf(read, adminId, personal, box.aiOn);
   const facts = personal
     ? []
     : [...read.facts, ...submissionFacts(read)].slice(0, FINANCE_ACCOUNTANT_FACTS_MAX);
@@ -171,7 +173,7 @@ export async function applyRead(
       role: read.role,
       topic: read.topic,
       readSource: read.readSource,
-      readState: readStateOf(read, adminId, personal, box.aiOn),
+      readState,
       periodFrom: read.period?.from ?? null,
       periodTo: read.period?.to ?? null,
       periodKey: null,
@@ -212,6 +214,9 @@ export async function applyRead(
       })),
     );
   if (!personal && read.pages) await keepPages(tx, ctx, row.documentId, read.pages);
+  // Its business lets AI read what the rules couldn't tell: start now rather than at the next round.
+  if (readState === 'waits_for_ai')
+    emitFinanceHook(ctx, 'accountantFileWaitsForAi', { burrowId: ctx.burrow.id, fileId: row.id });
   return adminId;
 }
 

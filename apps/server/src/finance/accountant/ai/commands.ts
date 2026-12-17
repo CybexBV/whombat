@@ -46,6 +46,7 @@ import { loadSettingChanges } from '../../dated-settings';
 import { emitFinanceHook } from '../../hooks';
 import { financeEnabled, publishFinanceChanged, requireFinanceOn } from '../../module';
 import { SYSTEM_FINANCE } from '../../principal';
+import { regroupAccountant } from '../group';
 import {
   type AccountantFileRow,
   accountantConsent,
@@ -328,6 +329,7 @@ export const financeAccountantAiApply = defineCommand({
         id: financeAdministrations.id,
         baseCurrency: financeAdministrations.baseCurrency,
         vatPeriod: financeAdministrations.vatPeriod,
+        formKind: financeAdministrations.formKind,
       })
       .from(financeAdministrations)
       .where(eq(financeAdministrations.id, file.adminId));
@@ -362,6 +364,8 @@ export const financeAccountantAiApply = defineCommand({
           ...base,
           kind: 'income_tax_return',
           topic: 'income_tax',
+          // A person's own papers stay only in an eenmanszaak, as when the rules find them.
+          ...(admin.formKind === 'eenmanszaak' ? {} : { adminId: null, groupId: null, supersededBy: null }),
           role: applied.role ?? file.role,
           readSource: 'ai',
           readState: stateAfterNoRead(file),
@@ -417,6 +421,9 @@ export const financeAccountantAiApply = defineCommand({
         .where(eq(financeAccountantFiles.id, file.id));
     }
 
+    // What AI said it is and when it is about decides its filing, as for a file the rules read.
+    if (!applied.unreadable) await regroupAccountant(tx, ctx, admin.id);
+
     const stored = !applied.unreadable && !applied.privatePerson;
     const kept = stored ? applied.facts.length : 0;
     await ctx.emit({
@@ -436,7 +443,7 @@ export const financeAccountantAiApply = defineCommand({
         unreadable: applied.unreadable,
       },
     });
-    publishFinanceChanged(ctx, owner.id, file.adminId, ['documents']);
+    publishFinanceChanged(ctx, owner.id, file.adminId, ['documents', 'reports']);
     if (stored)
       emitFinanceHook(ctx, 'accountantFileRead', {
         burrowId: ctx.burrow.id,
