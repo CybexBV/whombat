@@ -153,6 +153,21 @@ box's key for checks does not approve the browser, and clearing browser data may
    approval in that browser. The owner can revoke debugging approvals in Android. Never put a
    pairing code, a private key, the browser ticket or screen or file contents in a support log.
 
+The file tools use only `Download/Whombat` on the Pixel. Choose a simple filename with letters,
+digits, spaces or punctuation such as a dash. The folder holds up to 100 visible files for transfer,
+each up to 25 MiB. Subfolders, links and overwrites are refused. If the screen locks or the line
+becomes busy before an upload finishes, check the folder before trying again. A cable pull can leave
+an incomplete hidden file. The file browser skips those files.
+
+The Android update check needs external power, a working USB connection, at least 50% battery and
+4 GiB free. Battery care may pause charging while the phone is plugged in. The calendar reminder
+downloads to the owner’s browser. It never schedules an installation or a reboot. Android decides
+which updates it offers.
+
+Network tests contact fixed Google or Cloudflare addresses only when the owner asks. A failed
+ping can mean a network filters those packets. Check the phone’s ordinary connectivity status
+before concluding it is offline.
+
 The status page and signed history do not contain a screen recording. To investigate a connection
 problem, check only the state and time remaining, whether the box is using mobile data, and whether
 the local debugging worker has a client. Never connect another consumer to an in-use worker.

@@ -58,7 +58,10 @@ it in their chats, and Whombat watches it and gives it a page.
   a hot battery or a falling charge. One USB loss alone does not establish a cable fault.
   A settings copy can restore battery care, phone switches and a data limit. It cannot grant permissions,
   transfer a pairing or turn on backup. Android updates need a person present to supervise and may
-  remove the root access needed for calls. Check calls and texts after any repair or update.
+  remove the root access needed for calls. The calendar reminder only sets aside time. Check calls
+  and texts after any repair or update. File transfers use the Whombat folder in Downloads, up to
+  25 MiB per file. Use a new filename to avoid overwriting an existing file. Switching to Look only
+  closes debugging sessions and turns off automatic recovery.
 - Mobile backup is optional and applies only to the box. It can start after a minute without internet and
   ends after three minutes of stable service. Check the monthly limit and whether the Pixel is sharing
   mobile data. Wi-Fi standby is normal. Backup needs Android to switch to mobile data. Automatic large
