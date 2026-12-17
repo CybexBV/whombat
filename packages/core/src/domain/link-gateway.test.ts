@@ -22,6 +22,7 @@ import {
   LINK_GATEWAY_LOOK_OPS,
   LINK_GATEWAY_PHONE_ERROR_STATUS,
   LinkGatewayAction,
+  LinkGatewayAdb,
   LinkGatewayChallengeReply,
   LinkGatewayChallengeRequest,
   LinkGatewayControlError,
@@ -160,5 +161,37 @@ describe('Link Gateway over USB: the rules', () => {
 
   it('refuses an action that carries another action’s fields', () => {
     expect(LinkGatewayAction.safeParse({ action: 'tether_repair', care: true }).success).toBe(false);
+  });
+});
+
+describe('the box’s USB debugging status', () => {
+  const sample = {
+    enabled: true,
+    state: 'ready',
+    session: 'connected',
+    remaining_s: 600,
+    fingerprint: 'AB:CD:EF:00:11:22:33:44:55:66:77:88:99:AA:BB:CC',
+    version: '0.20.1',
+    running: false,
+    idle: true,
+  };
+  it('only carries the fixed readings and public fingerprint', () => {
+    expect(LinkGatewayAdb.parse({ ...sample, serial: 'private', output: 'private' })).toEqual(sample);
+    expect(LinkGatewayPhoneRequest.safeParse({ op: 'adb', action: 'open' }).success).toBe(false);
+  });
+
+  it.each([
+    { version: '1.2.3-beta' },
+    { fingerprint: sample.fingerprint.toLowerCase() },
+    { fingerprint: sample.fingerprint.slice(3) },
+    { result: 'success' },
+    { running: 'yes' },
+    { remaining_s: -1 },
+    { remaining_s: 0.1 },
+    { remaining_s: 601 },
+    { session: 'waiting', remaining_s: 61 },
+    { session: 'closed', remaining_s: 1 },
+  ])('refuses invalid readings %o', (change) => {
+    expect(LinkGatewayAdb.safeParse({ ...sample, ...change }).success).toBe(false);
   });
 });

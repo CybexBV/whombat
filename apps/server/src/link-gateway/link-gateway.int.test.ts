@@ -6,19 +6,28 @@
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { type AnyEndpoint, api, buildPath, thingId } from '@whombat/core';
+import {
+  type AnyEndpoint,
+  api,
+  buildPath,
+  LINK_GATEWAY_ADB_ACTIONS,
+  type LinkGatewayAdb,
+  thingId,
+} from '@whombat/core';
 import { and, asc, eq, like } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { signingOnlyAs } from '../connections/bound-targets';
 import { accounts, catalogConnections, changes, principals } from '../db/schema/index';
 import { listChanges } from '../home/changes';
 import { configuredBoxLocale, notifyLocaleChanged } from '../i18n/locale';
+import { forAssistant } from '../managed/acting-assistant';
 import { IDS } from '../seed/test-world';
 import { useTestServer } from '../test/harness';
 import { mcpClient } from '../test/mcp';
 import { accountOf, agentTokenFor, sessionFor } from '../test/tokens';
-import { runThingAction } from '../things/actions';
+import { askThingAction, runThingAction } from '../things/actions';
 import { linkGatewayFor } from './service';
-import { type FakeLinkGateway, startFakeLinkGateway } from './testing';
+import { exampleStatus, type FakeLinkGateway, startFakeLinkGateway } from './testing';
 
 const SOCKET = join(mkdtempSync(join(tmpdir(), 'lgw-')), 'c.sock');
 const t = useTestServer({ seed: true, listen: true, env: { WHOMBAT_LINK_GATEWAY_SOCKET: SOCKET } });
@@ -69,6 +78,9 @@ beforeAll(async () => {
 afterAll(() => fake.close());
 beforeEach(() => {
   fake.calls.length = 0;
+  fake.raw = {};
+  fake.adb = null;
+  fake.phone = 'ready';
 });
 
 describe('a Link Gateway Pixel on USB', () => {
@@ -107,7 +119,8 @@ describe('a Link Gateway Pixel on USB', () => {
     expect(ops()).toEqual(['renew', 'renew', 'provision']);
   });
 
-  it('lets the assistant look, without the code in what it reads', async () => {
+  it('keeps the code and USB diagnostics out of what the assistant reads', async () => {
+    fake.adb = { enabled: true, state: 'unauthorized', session: 'closed', remaining_s: 0 };
     const d = await agentTokenFor(t.services, t.burrowId, IDS.dusty, IDS.billing, {
       onBehalfOfAccountId: await accountOf(t.services, IDS.mara),
     });
@@ -120,6 +133,7 @@ describe('a Link Gateway Pixel on USB', () => {
       const out = JSON.stringify(res.structuredContent ?? res.content);
       expect(out).toContain('Pixel 9 Pro XL');
       expect(out).not.toContain(CODE);
+      expect(out).not.toContain('unauthorized');
     } finally {
       await mcp.close();
     }
@@ -164,6 +178,114 @@ describe('a Link Gateway Pixel on USB', () => {
       .from(changes)
       .where(and(eq(changes.subjectId, id), like(changes.kind, 'thing.%')));
     expect(recorded.map((r) => r.kind)).toEqual(['thing.gateway_restart']);
+  });
+
+  const off: LinkGatewayAdb = { enabled: false, state: 'off', session: 'closed', remaining_s: 0 };
+  const checked: LinkGatewayAdb = {
+    ...off,
+    enabled: true,
+    state: 'ready',
+    version: '0.20.1',
+    running: false,
+    idle: true,
+  };
+
+  it('lets only the owner press ADB buttons, even with an approval bound to the right phone', async () => {
+    const [person] = await t.services.db.select().from(principals).where(eq(principals.id, IDS.mara));
+    if (!person?.accountId) throw new Error('no owner');
+    const thing = thingId('connection', id);
+    const viewer = { accountId: person.accountId, burrowId: t.burrowId, principal: person };
+    fake.adb = checked;
+    for (const op of LINK_GATEWAY_ADB_ACTIONS) {
+      const action = `adb_${op}`;
+      const ask = await askThingAction(t.services, t.burrowId, 'things.action', {
+        params: { thing },
+        body: { action },
+      });
+      expect(ask.said?.refused).toBeTruthy();
+      await expect(
+        signingOnlyAs(ask.targets, () => forAssistant(IDS.dusty, () => press(action))),
+      ).rejects.toMatchObject({ code: 'not_allowed' });
+      for (const memberRole of ['member', 'admin'] as const) {
+        const principal = { ...person, memberRole, memberAccess: 'work' as const };
+        await expect(
+          runThingAction(t.services, { ...viewer, principal }, thing, { action }),
+        ).rejects.toMatchObject({ code: 'not_allowed' });
+      }
+    }
+    await expect(
+      runThingAction(t.services, { ...viewer, accountId: 'other' }, thing, { action: 'adb_open' }),
+    ).rejects.toMatchObject({ code: 'not_allowed' });
+    await expect(press('adb_shell')).rejects.toMatchObject({ code: 'bad_request' });
+    await expect(press('adb_check', { target: 'shell' })).rejects.toMatchObject({ code: 'bad_request' });
+    await expect(press('adb_start', { value: 'shell' })).rejects.toMatchObject({ code: 'bad_request' });
+    expect(ops()).toEqual([]);
+  });
+
+  it('checks, requests a start while offline and separately opens and closes one computer session', async () => {
+    const thing = thingId('connection', id);
+    const changesMade = [];
+    fake.adb = off;
+    for (const [action, adb] of [
+      ['enable', { ...off, enabled: true, state: 'unknown' }],
+      ['check', checked],
+      ['start', { ...checked, result: 'started' }],
+      ['disable', off],
+      ['open', { ...off, session: 'waiting', remaining_s: 60 }],
+      ['close', off],
+    ] as const) {
+      fake.raw.adb = { status: 200, body: JSON.stringify({ adb }) };
+      const response = await rest(api.things.action, { thing }, { action: `adb_${action}` });
+      expect(response.status, JSON.stringify(response.body)).toBe(202);
+      expect(response.body).toMatchObject({ refresh: true, changeId: expect.any(String) });
+      expect(response.body.undoable).toBeUndefined();
+      expect(fake.calls.at(-1)).toMatchObject({ op: 'adb', body: { action }, leased: true });
+      if (action === 'start') expect(response.body.message).toMatch(/asked.*start/i);
+      changesMade.push(response.body.changeId);
+      fake.adb = adb;
+      fake.phone = 'unreachable';
+      if (action === 'check') {
+        const page = await rest(api.things.page, { thing });
+        expect(page.status).toBe(200);
+        expect(JSON.stringify(page.body)).toContain('adb_start');
+        const delegated = await forAssistant(IDS.dusty, () => rest(api.things.page, { thing }));
+        expect(JSON.stringify(delegated.body)).not.toContain('adb_start');
+      }
+    }
+    const records = await t.services.db
+      .select()
+      .from(changes)
+      .where(and(eq(changes.subjectId, id), like(changes.kind, 'thing.adb_%')));
+    expect(records.map((r) => r.id).sort()).toEqual(changesMade.sort());
+    expect(records.every((r) => r.personId === IDS.mara && !r.agentId)).toBe(true);
+    expect(JSON.stringify(records)).not.toContain(CODE);
+  });
+
+  it('refuses stale presses during backup or without an idle line, but can always close', async () => {
+    fake.phone = 'unreachable';
+    fake.adb = { ...checked, idle: undefined };
+    await expect(press('adb_enable')).rejects.toMatchObject({ code: 'conflict' });
+    await expect(press('adb_start')).rejects.toMatchObject({ code: 'conflict' });
+    const s = exampleStatus();
+    fake.raw.status = {
+      status: 200,
+      body: JSON.stringify({ ...s, adb: checked, failover: { ...s.failover, state: 'active' } }),
+    };
+    await expect(press('adb_start')).rejects.toMatchObject({ code: 'conflict' });
+    await expect(press('adb_open')).rejects.toMatchObject({ code: 'conflict' });
+    expect(ops()).not.toContain('adb');
+    await press('adb_close');
+    expect(fake.calls.at(-1)).toMatchObject({ op: 'adb', body: { action: 'close' } });
+  });
+
+  it('records an uncertain request once without assuming a lost answer means success', async () => {
+    fake.adb = checked;
+    fake.phone = 'unreachable';
+    fake.raw.adb = { status: 503, body: JSON.stringify({ error: 'unavailable' }) };
+    const outcome = await press('adb_start');
+    expect(outcome.changeId).toBeTruthy();
+    expect(outcome.message).toContain('couldn’t confirm');
+    expect(ops()).toEqual(['status', 'adb']);
   });
 
   it('shows Dutch action feedback and history while keeping the recorded request in English', async () => {

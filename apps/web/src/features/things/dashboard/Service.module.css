@@ -552,3 +552,9 @@
     justify-content: flex-start;
   }
 }
+
+@media (max-width: 720px), (pointer: coarse) {
+  .lineActs .tbtn {
+    min-height: 44px;
+  }
+}
