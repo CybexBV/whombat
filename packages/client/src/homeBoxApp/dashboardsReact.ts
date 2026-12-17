@@ -7,7 +7,7 @@
  * Native.
  */
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { Reading } from '@whombat/home-api';
+import type { DeviceRow, Reading } from '@whombat/home-api';
 import {
   type ControlValue,
   type Dashboard,
@@ -31,6 +31,8 @@ import { homeDay } from '../homeBox/views';
 import type { HomeViewOptions } from '../homeBox/when';
 import { QUERY_ROOT } from '../query/keys';
 import { type HomeAppApi, homeAppError } from './api';
+import { dashPickValues } from './dashboardEdit';
+import { dashboardWidgetLayout } from './dashboardLayout';
 import {
   DASH_SCENE_NOTE_NAMES,
   type DashSceneMissed,
@@ -104,6 +106,14 @@ export function useHomeDashboard(
     },
     enabled: api !== null && !!id && enabled,
     retry: retryReadOnce,
+    // Contact freshness can expire and a local forecast can change without a live value event.
+    refetchInterval: (query) => {
+      const current = query.state.data;
+      const page = current?.dashboard.pages.find((p) => p.key === current.page);
+      if (page?.sections.some((s) => s.kind === 'open_now')) return 30_000;
+      if (page?.sections.some((s) => s.kind === 'weather')) return 300_000;
+      return false;
+    },
     placeholderData: (before) => {
       if (!ask) return undefined;
       if (before?.dashboard.id === id) return before;
@@ -173,6 +183,23 @@ export function useDashTitleField(title: string): [string, (text: string) => voi
 export function homeDashboardConflict(error: unknown): number | null {
   const e = homeAppError(error);
   return e?.code === 'conflict' ? e.revision : null;
+}
+
+/** Resolve the layout only on request, from the same device list as the editor. */
+export function useDashboardLayout(here: { app: HomeAppApi; api: HomeBoxApi }, locale?: string | null) {
+  const save = useHomeDashboardSave(here.app);
+  return useMutation({
+    mutationFn: async () => {
+      const rows: DeviceRow[] = [];
+      let after: string | undefined;
+      do {
+        const out = await here.api.call('devices', { limit: 200, ...(after ? { after } : {}) });
+        rows.push(...out.rows);
+        after = out.next ?? undefined;
+      } while (after && rows.length < 1600);
+      return save.mutateAsync({ dashboard: dashboardWidgetLayout(dashPickValues(rows), locale) });
+    },
+  });
 }
 
 /** Save a whole dashboard; `conflict` and `too_big` come back as the Home box's refusal for the editor to word. */

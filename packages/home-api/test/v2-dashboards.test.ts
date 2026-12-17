@@ -172,7 +172,7 @@ describe('Home API 2.14: dashboards', () => {
   });
 
   it('names a section of every kind and an icon of every meaning, each once', () => {
-    expect(DASHBOARD_SECTION_KINDS).toHaveLength(15);
+    expect(DASHBOARD_SECTION_KINDS).toHaveLength(30);
     expect(new Set(DASHBOARD_SECTION_KINDS).size).toBe(DASHBOARD_SECTION_KINDS.length);
     expect(DASHBOARD_ICONS).toHaveLength(56);
     expect(new Set(DASHBOARD_ICONS).size).toBe(DASHBOARD_ICONS.length);
@@ -987,5 +987,83 @@ describe('Home API 2.16: every dashboard listed, a page of lights and “All off
     expect(homeJsonBytes({ ok: true, api: HOME_API, output: view })).toBeLessThan(
       HOME_MESSAGE_MAX_BYTES - 1_500,
     );
+  });
+});
+
+describe('Home API 2.38 dashboard widgets', () => {
+  const sections: DashboardPage['sections'] = [
+    { kind: 'open_now', contacts: ['door.open'] },
+    { kind: 'compare', values: ['hall.temperature', 'bed.temperature'] },
+    { kind: 'air', temperature: 'hall.temperature', humidity: 'hall.humidity', fan: 'fan.speed' },
+    { kind: 'colour_light', light: 'lamp.level' },
+    { kind: 'gauge', value: 'hall.humidity', min: 0, max: 100 },
+    { kind: 'media', showWhen: 'playing' },
+    { kind: 'favourites' },
+    { kind: 'health' },
+    { kind: 'weather' },
+    { kind: 'garden' },
+    { kind: 'holds' },
+    { kind: 'camera' },
+    { kind: 'alarm' },
+    { kind: 'usage' },
+    { kind: 'activity' },
+  ];
+  it('resolves every named value once and still counts repeated uses', () => {
+    const refs = dashboardRefs(onePage(sections));
+    expect(refs.others).toEqual([
+      'door.open',
+      'hall.temperature',
+      'bed.temperature',
+      'hall.humidity',
+      'fan.speed',
+      'lamp.level',
+    ]);
+    expect(refs.items).toBe(8);
+  });
+  it('guards old sessions against both new widgets and rules on existing kinds', () => {
+    for (const pages of [onePage(sections), onePage([{ kind: 'note', text: 'Hi', showWhen: 'contact' }])]) {
+      expect(readCall('home_box', 'dashboards.save', saveOf(pages), 37, 38)).toEqual(REFUSED_PAGES);
+      expect(readCall('home_box', 'dashboards.save', saveOf(pages), 38, 38)).toMatchObject({ ok: true });
+      expect(dashboardSaveRefusalForMinor(pages, 37, HOME_API)?.code).toBe('unsupported_version');
+      expect(dashboardSaveRefusalForMinor(pages, 38, HOME_API)).toBeNull();
+    }
+  });
+  it('rejects duplicate or incomplete picks, impossible scales and embedded media', () => {
+    for (const section of [
+      { kind: 'compare', values: ['hall.temperature'] },
+      { kind: 'compare', values: ['hall.temperature', 'hall.temperature'] },
+      { kind: 'air', temperature: 'hall.temperature', humidity: 'hall.temperature' },
+      { kind: 'gauge', value: 'hall.temperature', min: 10, max: 10 },
+      { kind: 'open_now', contacts: Array.from({ length: 25 }, (_, i) => valueId(i)) },
+      { kind: 'camera', url: 'camera.local' },
+      { kind: 'health', showWhen: 'always' },
+    ]) {
+      expect(
+        DashboardInput.safeParse({
+          name: 'Test',
+          shared: false,
+          pages: [{ ...onePage([])[0], sections: [section] }],
+        }).success,
+      ).toBe(false);
+    }
+  });
+  it('bounds the forecast and strips it and freshness for earlier apps', () => {
+    const old = DashboardView.parse(DASHBOARD_WHOLE_VIEW);
+    const hour = { at: AT, temperature: 18, rain: 8, sky: 'clear' };
+    const forecast = { source: 'Roof', updated: AT, hours: [hour] };
+    const view = DashboardView.parse({
+      ...old,
+      forecast,
+      values: old.values.map((v) => ({ ...v, fresh: true, observed: AT })),
+    });
+    expect(view.values.length).toBeGreaterThan(0);
+    expect(answerForMinor('dashboard', view, 37)).toEqual(old);
+    expect(answerForMinor('dashboard', view, 38)).toEqual(view);
+    for (const patch of [
+      { hours: Array(7).fill(hour) },
+      { source: 'x'.repeat(81) },
+      { hours: [{ ...hour, rain: 101 }] },
+    ])
+      expect(DashboardView.safeParse({ ...view, forecast: { ...forecast, ...patch } }).success).toBe(false);
   });
 });

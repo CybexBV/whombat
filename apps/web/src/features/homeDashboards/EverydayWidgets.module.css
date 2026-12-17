@@ -1,0 +1,612 @@
+/*
+ * My favourites, Open now and Device health, as the dashboard-widget mockups draw them: an 18px card with a 21px icon
+ * head, rows of 60px, two-across tiles and a quiet foot. Lit things take the chart orange, problems `--bad`.
+ */
+
+.card {
+  --lit-text: color-mix(in srgb, var(--chart2) 76%, var(--ink));
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 18px 20px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card-large, 18px);
+  background: var(--sf);
+  color: var(--ink);
+  container: widget / inline-size;
+}
+
+.card :where(button, a, input, select):focus-visible,
+.sheet :where(button, a, input, select):focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 28px;
+  margin-bottom: 15px;
+}
+
+.head > svg {
+  flex: none;
+  color: var(--brand);
+}
+
+.head h3 {
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  font-size: 18px;
+  font-weight: 650;
+  line-height: 1.22;
+  letter-spacing: -0.025em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.side {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-left: auto;
+  color: var(--mut);
+  font-size: 13px;
+}
+
+.link {
+  padding: 6px 0;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--brand);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 570;
+  cursor: pointer;
+}
+
+.link:hover:not(:disabled) {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.link:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.quiet {
+  margin: 0;
+  padding: 12px 0;
+  color: var(--mut);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.lit {
+  color: var(--lit-text);
+}
+
+.bad {
+  color: var(--bad);
+}
+
+.ok {
+  color: var(--ok);
+}
+
+.warn {
+  color: var(--warn-text);
+}
+
+.num {
+  font-family: var(--font-mono);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.045em;
+}
+
+/* Rows ---------------------------------------------------------------------------------------------------------- */
+
+.item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 60px;
+  padding: 12px 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  text-decoration: none;
+}
+
+.item + .item {
+  border-top: 1px solid var(--line);
+}
+
+.item:last-child {
+  padding-bottom: 4px;
+}
+
+.item > svg {
+  flex: none;
+  color: var(--brand);
+}
+
+.item > svg:last-child {
+  color: var(--mut);
+}
+
+.item > svg.lit {
+  color: var(--lit-text);
+}
+
+.item > svg.bad {
+  color: var(--bad);
+}
+
+.item > svg.ok {
+  color: var(--ok);
+}
+
+:is(button, a).item {
+  cursor: pointer;
+}
+
+:is(button, a).item:hover b {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.grow {
+  display: grid;
+  flex: 1;
+  gap: 2px;
+  min-width: 0;
+}
+
+.grow b,
+.tileText b {
+  overflow: hidden;
+  font-weight: 620;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.grow small,
+.tileText small {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--mut);
+  font-size: 13px;
+  line-height: 1.38;
+}
+
+.tileText small.warn {
+  color: var(--warn-text);
+}
+
+.state {
+  font-weight: 620;
+}
+
+.bottom {
+  margin-top: auto;
+  padding-top: 14px;
+}
+
+.foot {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+  color: var(--mut);
+  font-size: 13px;
+}
+
+.foot svg {
+  flex: none;
+  color: var(--ok);
+}
+
+.rule {
+  border-top: 1px solid var(--line);
+}
+
+/* My favourites ------------------------------------------------------------------------------------------------- */
+
+.tiles {
+  display: grid;
+  flex: 1;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 9px;
+}
+
+.tile {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  align-items: stretch;
+  gap: 8px;
+  min-width: 0;
+  min-height: 95px;
+  padding: 13px 14px;
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  background: var(--sf);
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+  transition:
+    border-color 0.15s,
+    background 0.15s,
+    transform 0.15s;
+}
+
+.tile:hover:not(:disabled) {
+  border-color: var(--line2);
+}
+
+.tile:active:not(:disabled) {
+  transform: scale(0.976);
+}
+
+.tile:disabled {
+  cursor: default;
+}
+
+.tile:disabled .pair,
+.tile:disabled .tileText {
+  opacity: 0.6;
+}
+
+.pair {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  color: var(--mut);
+}
+
+.pair svg {
+  flex: none;
+}
+
+.tileText {
+  display: grid;
+  gap: 1px;
+  min-width: 0;
+}
+
+.tileText b {
+  font-size: 15px;
+  letter-spacing: -0.01em;
+}
+
+.tile.on {
+  border-color: color-mix(in srgb, var(--chart2) 22%, transparent);
+  background: color-mix(in srgb, var(--chart2) 12%, var(--sf));
+}
+
+.tile.on .pair,
+.tile.on .tileText small {
+  color: var(--lit-text);
+}
+
+.switch {
+  display: flex;
+  flex: none;
+  align-items: center;
+  width: 34px;
+  height: 21px;
+  padding: 3px;
+  border-radius: var(--radius-pill, 99px);
+  background: var(--line2);
+  transition: background var(--duration-toggle, 0.2s);
+}
+
+.switch::before {
+  content: "";
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: var(--knob);
+  box-shadow: var(--shadow-segment-lift);
+}
+
+.on .switch {
+  justify-content: flex-end;
+  background: var(--chart2);
+}
+
+.empty {
+  display: grid;
+  flex: 1;
+  align-content: center;
+  justify-items: start;
+  gap: 6px;
+  padding: 8px 0;
+}
+
+.empty p {
+  margin: 0 0 6px;
+  color: var(--mut);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+/* Device health ------------------------------------------------------------------------------------------------- */
+
+.terminal {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  padding: 3px 0 13px;
+}
+
+.terminal > div + div {
+  padding-left: 18px;
+  border-left: 1px solid var(--line);
+}
+
+.caps {
+  color: var(--mut);
+  font: 11px / 1.45 var(--font-mono);
+  letter-spacing: 0.065em;
+  text-transform: uppercase;
+}
+
+.big {
+  margin: 2px 0;
+  font-size: 29px;
+  font-weight: 600;
+  line-height: 1.24;
+  letter-spacing: -0.055em;
+}
+
+/* Buttons, problems and sheets ---------------------------------------------------------------------------------- */
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 37px;
+  padding: 7px 13px;
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-button, 10px);
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 560;
+  line-height: 1.2;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.btn:hover:not(:disabled) {
+  background: var(--sel);
+}
+
+.btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.solid,
+.solid:hover:not(:disabled) {
+  border-color: var(--btn);
+  background: var(--btn);
+  color: var(--btnfg);
+}
+
+.wide {
+  width: 100%;
+  min-height: 44px;
+}
+
+.tap {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border: 0;
+  border-radius: 11px;
+  background: transparent;
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.tap:hover:not(:disabled) {
+  background: var(--sel);
+}
+
+.tap:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.remove {
+  color: var(--bad);
+}
+
+.problem {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 0;
+  color: var(--ink2);
+  font-size: 14px;
+}
+
+.sheet {
+  max-width: min(calc(100vw - 24px), 420px);
+}
+
+.sheetHead {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 16px 14px 8px 22px;
+}
+
+.sheetHead:has(> .tap:first-child) {
+  padding-left: 12px;
+}
+
+.sheetTitle {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font-size: 21px;
+  font-weight: 650;
+  letter-spacing: -0.025em;
+}
+
+.sheetBody {
+  display: grid;
+  gap: 12px;
+  max-height: min(70vh, 620px);
+  padding: 4px 22px 24px;
+  overflow-y: auto;
+}
+
+.sheetBody .item {
+  padding: 10px 0;
+}
+
+.lead {
+  margin: 0;
+  color: var(--mut);
+  line-height: 1.55;
+}
+
+.warnLine {
+  margin: 0;
+  color: var(--warn-text);
+  font-size: 13px;
+}
+
+.acts {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.detailState {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.detailState span {
+  color: var(--mut);
+  font-size: 13px;
+}
+
+.group h4 {
+  margin: 8px 0 2px;
+  color: var(--mut);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.added {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--mut);
+  font-size: 13px;
+}
+
+.find {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-button, 10px);
+  background: var(--sf);
+  color: var(--mut);
+}
+
+.find input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+}
+
+.select {
+  display: grid;
+  gap: 6px;
+  color: var(--mut);
+  font-size: 13px;
+}
+
+.select select {
+  max-width: 100%;
+  padding: 9px 12px;
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-button, 10px);
+  background: var(--sf);
+  color: var(--ink);
+  font: inherit;
+}
+
+@container widget (max-width: 340px) {
+  .tile {
+    padding: 11px 12px;
+  }
+
+  .item {
+    gap: 9px;
+  }
+
+  .head {
+    gap: 7px;
+  }
+
+  .head h3 {
+    font-size: 17px;
+  }
+
+  .big {
+    font-size: 25px;
+  }
+}
+
+@media (max-width: 850px) {
+  .card {
+    padding: 16px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tile,
+  .switch {
+    transition: none;
+  }
+
+  .tile:active:not(:disabled) {
+    transform: none;
+  }
+}

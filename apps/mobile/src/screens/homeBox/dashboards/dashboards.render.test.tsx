@@ -605,6 +605,51 @@ describe('the phone editor', () => {
     const saved = (await read()).dashboard.pages[0]?.sections ?? [];
     expect(saved.filter((s) => s.kind === 'note').map((s) => s.title)).toEqual(['Kitchen']);
   });
+
+  it('saves when a widget shows, chosen from each widget’s Show when', async () => {
+    const here = hereFor('owner', 'family');
+    const read = async () =>
+      (await here.app.call('dashboard', { id: FAKE_DASHBOARD_IDS.family })) as DashboardView;
+    const navigation = navigationStub();
+    const screen = await drawIn(
+      here,
+      <DashboardEditPage
+        here={here}
+        id={FAKE_DASHBOARD_IDS.family}
+        pageKey="home"
+        navigation={navigation as unknown as Nav}
+      />,
+    );
+    await until(screen, () => hasButton(screen, W.edit.done));
+    const always = `${W.edit.showWhen}: ${W.edit.when.always}`;
+    const sections = (await read()).dashboard.pages[0]?.sections.length ?? 0;
+    // Every widget has its own, each shown while editing.
+    expect(screen.buttons().filter((b) => b.label === always)).toHaveLength(sections);
+    await screen
+      .buttons()
+      .find((b) => b.label === always)
+      ?.press();
+    await screen.settle();
+    // The menu's sheet picks once it is down: the next frame, here at once.
+    vi.stubGlobal('requestAnimationFrame', (run: () => void) => run());
+    vi.stubGlobal('cancelAnimationFrame', vi.fn());
+    await screen
+      .buttons()
+      .find((b) => b.label === W.edit.when.lights_on)
+      ?.press();
+    await screen.settle();
+    vi.unstubAllGlobals();
+    expect(hasButton(screen, `${W.edit.showWhen}: ${W.edit.when.lights_on}`)).toBe(true);
+    expect(screen.texts()).toContain(W.edit.showWhenHint);
+    await screen
+      .buttons()
+      .find((b) => b.label === W.edit.done)
+      ?.press();
+    await until(screen, () => navigation.goBack.mock.calls.length > 0);
+    const saved = (await read()).dashboard.pages[0]?.sections ?? [];
+    expect(saved[0]?.showWhen).toBe('lights_on');
+    expect(saved.slice(1).every((s) => s.showWhen === undefined)).toBe(true);
+  });
 });
 
 describe('the phone editor’s Find', () => {

@@ -15,6 +15,10 @@ import {
   type DashboardView,
   type DashSectionView,
   dashBar,
+  dashboardDateLine,
+  dashboardLightingBand,
+  dashboardSnapshot,
+  dashboardWidgetRooms,
   dashGreeting,
   dashHead,
   dashMayChange,
@@ -32,6 +36,7 @@ import {
   useHomeDashboardAct,
   useHomeDashboardPrefetch,
   useHomeDashboards,
+  useVisibleDashboardSections,
 } from '@whombat/client/home-box-app/react';
 import { type ReactNode, useCallback, useEffect, useMemo, useRef } from 'react';
 import { FlatList, ScrollView, View } from 'react-native';
@@ -46,10 +51,19 @@ import { BackBar, Screen } from '../../../ui/headers';
 import { ChevronDown, Ellipsis, Pencil } from '../../../ui/icons';
 import { Button } from '../../../ui/primitives';
 import { Touchable } from '../../../ui/Touchable';
+import { WhombatLogo } from '../../../ui/WhombatLogo';
 import { useHomeOptions } from '../parts';
 import { luminousColors } from './luminous';
 import { DASH_SIDE, DashMenu, DashQuiet } from './parts';
-import { DASH_ROW_GAP, type DashCtx, DashDateLine, type DashRow, DashRowView, dashRows } from './sections';
+import {
+  DASH_ROW_GAP,
+  type DashCtx,
+  DashDateLine,
+  type DashRow,
+  DashRowView,
+  DashSections,
+  dashRows,
+} from './sections';
 
 type Nav = NativeStackScreenProps<RootStackParamList, 'HomeBox'>['navigation'];
 
@@ -147,7 +161,11 @@ export function DashboardScreen({
   return (
     <Dashboard
       here={here}
-      view={read.data}
+      view={
+        read.data && (here.state.phase !== 'open' || read.dataUpdatedAt <= 1 || read.isError)
+          ? dashboardSnapshot(read.data)
+          : read.data
+      }
       pageKey={pageKey}
       o={o}
       asStart={asStart}
@@ -200,9 +218,16 @@ function Dashboard({
   // The page's own answer, or another page's standing in while it comes: then only the frame is drawn.
   const ready = dashResolves(view, pageKey);
   const rooms = overview.data ?? null;
-  const sections = useMemo(
+  const rawSections = useMemo(
     () => (page && ready ? dashSections({ view, page, homeLights, overview: rooms, o }) : []),
     [view, page, ready, homeLights, rooms, o],
+  );
+  const sections = useVisibleDashboardSections(
+    rawSections,
+    view,
+    overview.isError ? undefined : lightsOn,
+    here.app,
+    here.state,
   );
   const { press, act } = useHomeDashboardAct(here.app, names);
   const readAhead = useHomeDashboardPrefetch(here.app, id, paged);
@@ -225,9 +250,12 @@ function Dashboard({
     [sections],
   );
   const onFirst = page !== null && page.key === first?.key;
+  const lifted = rooms && (onFirst || page?.bar) ? dashboardLightingBand(sections) : null;
   const openRoom = (room: string) =>
     navigation.push('HomeRoom', { room, back: page?.title || view.dashboard.name, homeBox: here.box });
+  const widgetRooms = useMemo(() => dashboardWidgetRooms(view, rooms), [view, rooms]);
   const ctx: DashCtx = {
+    widgetRooms,
     view,
     o,
     w,
@@ -243,7 +271,7 @@ function Dashboard({
       overview.isError ||
       rooms?.mode !== 'switching' ||
       !!rooms.pause?.paused,
-    ...(onFirst && rooms
+    ...((onFirst || lifted) && rooms
       ? {
           luminous: {
             overview: rooms,
@@ -263,7 +291,10 @@ function Dashboard({
     if (press.state === 'paused') showToast(w.page.paused);
     else if (press.state === 'failed') showToast(w.page.failedAct);
   }, [press, w]);
-  const rows = useMemo(() => dashRows(sections), [sections]);
+  const rows = useMemo(
+    () => dashRows(lifted ? sections.filter((s) => s !== lifted) : sections),
+    [sections, lifted],
+  );
 
   const current = page?.key ?? '';
   const bar = dashBar(view, current, homeLights);
@@ -320,8 +351,27 @@ function Dashboard({
         ListHeaderComponent={
           tabPage ? (
             <View>
-              <DashboardName here={here} view={view} o={o} navigation={navigation} />
+              {lifted ? (
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                  <WhombatLogo height={25} />
+                  <View style={{ flex: 1 }}>
+                    <DashboardName here={here} view={view} o={o} navigation={navigation} />
+                    {!greeting ? (
+                      <Text size={13} color={theme.colors.mut}>
+                        {w.top.home} · {dashboardDateLine(o)}
+                      </Text>
+                    ) : null}
+                  </View>
+                </View>
+              ) : (
+                <DashboardName here={here} view={view} o={o} navigation={navigation} />
+              )}
               {greeting ? <DashDateLine section={greeting} ctx={ctx} /> : null}
+              {lifted ? (
+                <View style={{ marginTop: 14 }}>
+                  <DashSections sections={[lifted]} ctx={ctx} />
+                </View>
+              ) : null}
               {bar.length > 1 ? (
                 <Tabs
                   bar={bar}

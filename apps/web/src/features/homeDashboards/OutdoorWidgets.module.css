@@ -1,0 +1,264 @@
+/* Outdoor widgets: weather, garden watering and the alarm, as the dashboard mockups draw them. */
+.card {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card-large);
+  background: var(--sf);
+  padding: 18px 20px;
+  color: var(--ink);
+  container: outdoor / inline-size;
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 28px;
+  margin-bottom: 15px;
+}
+.head > svg {
+  color: var(--brand);
+  flex: none;
+}
+.head h2 {
+  margin: 0;
+  min-width: 0;
+  font-size: 18px;
+  line-height: 1.22;
+  letter-spacing: -0.025em;
+  font-weight: 650;
+}
+.side {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--mut);
+  font-size: 13px;
+}
+.link {
+  font-size: 14px;
+  font-weight: 570;
+  color: var(--brand);
+  border-radius: 6px;
+  padding: 6px 0;
+  text-decoration: none;
+}
+.link:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.big {
+  font-size: 29px;
+  line-height: 1.24;
+  letter-spacing: -0.055em;
+  font-weight: 600;
+}
+.small {
+  display: block;
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.38;
+  color: var(--mut);
+}
+
+.now {
+  display: flex;
+  align-items: center;
+  gap: 15px;
+}
+.now > svg {
+  color: var(--brand);
+  flex: none;
+}
+
+.hours {
+  display: flex;
+  justify-content: space-between;
+  align-items: stretch;
+  gap: 4px;
+  margin: auto 0 0;
+  padding: 14px 0 0;
+  list-style: none;
+}
+.hour {
+  display: grid;
+  justify-items: center;
+  gap: 7px;
+  font: 14px var(--font-mono);
+  letter-spacing: -0.045em;
+  font-variant-numeric: tabular-nums;
+}
+.hour svg {
+  color: var(--brand);
+}
+.hour .small {
+  font-size: 11px;
+}
+.rain {
+  color: var(--chart1);
+}
+
+.bottom {
+  margin-top: auto;
+  padding-top: 14px;
+}
+.foot {
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13px;
+  color: var(--mut);
+}
+.foot svg {
+  color: var(--ok);
+  flex: none;
+}
+.footWarn svg {
+  color: var(--warn);
+}
+
+.rows {
+  margin-top: 10px;
+}
+.item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 60px;
+  padding: 12px 0;
+  color: inherit;
+  text-decoration: none;
+}
+.item + .item {
+  border-top: 1px solid var(--line);
+}
+.item:last-child {
+  padding-bottom: 4px;
+}
+.item > svg:first-child {
+  color: var(--brand);
+  flex: none;
+}
+.item > svg:last-child {
+  color: var(--mut);
+  flex: none;
+}
+.grow {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+.grow b {
+  font-weight: 620;
+}
+a.item:hover b {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.warn,
+.item > svg.warn {
+  color: var(--home-light);
+}
+.bad,
+.item > svg.bad {
+  color: var(--bad);
+}
+
+.btn {
+  min-height: 37px;
+  padding: 7px 13px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-button);
+  background: transparent;
+  color: var(--ink);
+  font: 560 14px / 1.2 var(--font-sans);
+  cursor: pointer;
+  flex: none;
+}
+.btn:hover:not(:disabled) {
+  background: var(--sel);
+}
+.btn:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+
+.notice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+  font-size: 13px;
+  color: var(--mut);
+}
+.notice[role="alert"] {
+  color: var(--bad);
+}
+.notice button {
+  margin-left: auto;
+}
+
+.segments {
+  display: flex;
+  min-width: 0;
+  border: 0;
+  gap: 2px;
+  margin-bottom: 12px;
+  padding: 3px;
+  border-radius: var(--radius-button);
+  background: var(--sf2);
+}
+.segments button {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--mut);
+  font: 13px var(--font-sans);
+  text-align: center;
+  cursor: pointer;
+}
+.segments button[aria-pressed="true"] {
+  color: var(--ink);
+  font-weight: 630;
+  background: var(--sf);
+  box-shadow: var(--shadow-segment-lift);
+}
+
+.quiet {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.45;
+  color: var(--mut);
+}
+
+.card :focus-visible {
+  outline: 3px solid var(--chart1);
+  outline-offset: 3px;
+}
+
+@container outdoor (max-width: 340px) {
+  .hour {
+    font-size: 13px;
+  }
+}
+
+@media (max-width: 640px) {
+  .card {
+    padding: 16px;
+  }
+}

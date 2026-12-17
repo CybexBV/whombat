@@ -1,0 +1,1 @@
+- Create a Home dashboard from a four-page layout, or add widgets for open windows, favourites, music, weather, energy use and more. Choose when each widget appears.

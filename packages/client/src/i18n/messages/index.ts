@@ -15,6 +15,13 @@ import { BACKUP_PLACES_WORDS } from './backupPlaces';
 import { BACKUP_SETUP_WORDS } from './backupSetup';
 import { CHAT_WORK_AREAS } from './chatWork';
 import { CONNECTIONS_HOSTS_AREAS } from './connectionsHosts';
+import { DASH_CHARTS_WORDS } from './dashCharts';
+import { DASH_COMFORT_WORDS } from './dashComfort';
+import { DASH_EVERYDAY_WORDS } from './dashEveryday';
+import { DASH_LAYOUT_WORDS } from './dashLayout';
+import { DASH_MEDIA_WORDS } from './dashMedia';
+import { DASH_OUTDOOR_WORDS } from './dashOutdoor';
+import { DASH_ROUTINES_WORDS } from './dashRoutines';
 import { DESK_WORDS } from './desk';
 import { DESK_SCREENS_WORDS } from './deskScreens';
 import { EXPOSURE_PAGE_WORDS } from './exposure';
@@ -119,6 +126,13 @@ const AREAS = [
   HOME_ENERGY_WORDS,
   HOME_MODES_WORDS,
   HOME_QUICK_WORDS,
+  DASH_LAYOUT_WORDS,
+  DASH_EVERYDAY_WORDS,
+  DASH_OUTDOOR_WORDS,
+  DASH_ROUTINES_WORDS,
+  DASH_COMFORT_WORDS,
+  DASH_CHARTS_WORDS,
+  DASH_MEDIA_WORDS,
   HOME_DASHBOARDS_WORDS,
   HOME_ROOM_WORDS,
   HOME_HOUSEHOLD_WORDS,

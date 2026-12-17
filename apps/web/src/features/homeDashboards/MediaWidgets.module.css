@@ -1,0 +1,497 @@
+/*
+ * The Media player and Doorbell and camera widgets (docs/design-handoff/home-dashboard-widgets/): the widget card, the
+ * player's cover, its transport and volume, and the camera's hidden picture, its snapshot and its last event. Tokens
+ * only; the picture’s stamp is white over the picture in either theme.
+ */
+
+.card {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card-large);
+  background: var(--sf);
+  padding: 18px 20px;
+  container: widget / inline-size;
+  font-family: var(--font-sans);
+  color: var(--ink);
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 28px;
+  margin-bottom: 15px;
+}
+
+.headIcon {
+  flex: none;
+  color: var(--brand);
+}
+
+.title {
+  margin: 0;
+  font-size: 18px;
+  line-height: 1.22;
+  letter-spacing: -0.025em;
+  font-weight: 650;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.side {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  color: var(--mut);
+  font-size: 13px;
+}
+
+.choose {
+  min-width: 0;
+  max-width: min(180px, 42cqi);
+  min-height: 32px;
+  padding: 4px 8px;
+  border: 1px solid var(--line2);
+  border-radius: 9px;
+  background: var(--sf);
+  color: var(--ink);
+  font: 500 13px var(--font-sans);
+  cursor: pointer;
+  text-overflow: ellipsis;
+}
+
+.grow {
+  flex: 1;
+  min-width: 0;
+}
+
+.small {
+  display: block;
+  font-size: 13px;
+  line-height: 1.38;
+  color: var(--mut);
+}
+
+.num {
+  font-family: var(--font-mono);
+  font-size: 14px;
+  letter-spacing: -0.045em;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+
+.status:empty {
+  display: none;
+}
+
+.status {
+  margin: 8px 0 0;
+  font-size: 13px;
+  color: var(--mut);
+}
+
+.quiet {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--sf2);
+  color: var(--mut);
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.quiet > svg {
+  flex: none;
+}
+
+.quiet[role="alert"] {
+  color: var(--bad);
+}
+
+.card :where(button, select, a):focus-visible,
+.card :where([role="slider"]):focus-visible {
+  outline: 3px solid var(--brand);
+  outline-offset: 3px;
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 37px;
+  padding: 7px 13px;
+  border: 1px solid var(--line2);
+  border-radius: 10px;
+  background: transparent;
+  color: var(--ink);
+  font: 560 14px / 1.2 var(--font-sans);
+  cursor: pointer;
+  transition:
+    background 0.15s,
+    transform 0.15s;
+}
+
+.btn:hover:not(:disabled) {
+  background: var(--sf2);
+}
+
+.btn:active:not(:disabled) {
+  transform: scale(0.976);
+}
+
+.btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.solid,
+.solid:hover:not(:disabled) {
+  background: var(--btn);
+  color: var(--btnfg);
+  border-color: transparent;
+}
+
+.link {
+  border: 0;
+  background: none;
+  padding: 6px 0;
+  border-radius: 6px;
+  color: var(--brand);
+  font: 570 14px var(--font-sans);
+  cursor: pointer;
+}
+
+.link:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* Media player ---------------------------------------------------------------------------------------------------- */
+
+.now {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+/* Shared decorative illustration. Home sends no album art. */
+.cover {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 86px;
+  height: 86px;
+  border-radius: 12px;
+  background: var(--sf2) url("@whombat/brand/assets/home/media-coast.png") center / cover;
+}
+
+.volume [role="slider"] {
+  width: 100%;
+}
+
+.track {
+  font-size: 21px;
+  line-height: 1.24;
+  letter-spacing: -0.03em;
+  font-weight: 620;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.transport {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 22px;
+  margin: 17px 0;
+}
+
+.tap {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 38px;
+  height: 38px;
+  border: 0;
+  border-radius: 11px;
+  background: transparent;
+  color: var(--ink);
+  cursor: pointer;
+  transition:
+    background 0.15s,
+    transform 0.15s;
+}
+
+.tap:hover:not(:disabled) {
+  background: var(--sf2);
+}
+
+.tap:active:not(:disabled) {
+  transform: scale(0.976);
+}
+
+.tap:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.tapSolid,
+.tapSolid:hover:not(:disabled) {
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  background: var(--btn);
+  color: var(--btnfg);
+}
+
+.transport .tap svg {
+  fill: currentColor;
+}
+
+.volume {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.now + .volume {
+  margin-top: 17px;
+}
+
+.volIcon {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  color: var(--ink);
+}
+
+.steps {
+  display: flex;
+  gap: 8px;
+}
+
+.ask {
+  margin-top: 12px;
+  padding: 12px;
+  border-radius: 10px;
+  background: var(--sf2);
+  display: grid;
+  gap: 10px;
+  font-size: 14px;
+}
+
+.ask p {
+  margin: 0;
+}
+
+/* Doorbell and camera --------------------------------------------------------------------------------------------- */
+
+.dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex: none;
+}
+
+.dotOk {
+  background: var(--ok);
+}
+
+.dotWarn {
+  background: var(--warn);
+}
+
+.dotBad {
+  background: var(--bad);
+}
+
+.cameraChoice {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.cameraChoice > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cameraChoice > svg {
+  flex: none;
+  color: var(--mut);
+}
+.cameraChoice:focus-within {
+  outline: 2px solid var(--brand);
+  outline-offset: -2px;
+  border-radius: 4px;
+}
+.cameraChoice .choose {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  max-width: none;
+  height: 100%;
+  min-height: 0;
+  opacity: 0;
+}
+
+.hidden {
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  padding: 17px;
+  border-radius: 12px;
+  background: var(--sf2);
+  text-align: center;
+}
+
+.meta {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  color: var(--mut);
+  font-size: 13px;
+}
+
+.frame {
+  position: relative;
+  margin: 0;
+}
+
+/* The picture fits the card at its own shape and never leaves the page as a file or a drag. */
+.picture {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 12px;
+  background: var(--sf2);
+  user-select: none;
+  -webkit-user-drag: none;
+  -webkit-touch-callout: none;
+}
+
+.stamp {
+  position: absolute;
+  top: 14px;
+  left: 16px;
+  color: white;
+  font: 12px var(--font-mono);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  text-shadow: 0 1px 3px color-mix(in srgb, black 55%, transparent);
+  pointer-events: none;
+}
+
+.bottom {
+  margin-top: auto;
+  padding-top: 14px;
+}
+
+.item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 60px;
+  padding: 12px 0 4px;
+}
+
+.item .grow {
+  display: grid;
+  gap: 2px;
+}
+
+.item b {
+  font-weight: 620;
+}
+
+.item .link {
+  margin-right: 4px;
+}
+
+.lit {
+  color: var(--chart2);
+}
+
+@container widget (max-width: 340px) {
+  .head {
+    gap: 7px;
+  }
+
+  .title {
+    font-size: 17px;
+  }
+
+  .item {
+    gap: 9px;
+  }
+
+  .cover {
+    width: 72px;
+    height: 72px;
+  }
+}
+
+@media (max-width: 860px) {
+  .card {
+    padding: 16px;
+  }
+}
+
+@media (max-width: 675px) {
+  .card {
+    border-radius: 16px;
+  }
+
+  .head {
+    margin-bottom: 12px;
+  }
+
+  .side {
+    font-size: 12px;
+  }
+
+  .btn {
+    min-height: 40px;
+  }
+
+  .tap {
+    width: 44px;
+    height: 44px;
+  }
+
+  .tapSolid,
+  .tapSolid:hover:not(:disabled) {
+    width: 48px;
+    height: 48px;
+  }
+
+  .item {
+    min-height: 62px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .btn,
+  .tap {
+    transition: none;
+  }
+}

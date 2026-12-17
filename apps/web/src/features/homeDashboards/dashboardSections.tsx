@@ -62,14 +62,21 @@ import { useRowMenu } from '../../app/shell/ContextMenu';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { RoomDial, RoomWindow, TemperatureChoice } from '../homeBox/RoomCards';
+import { ChartWidgets } from './ChartWidgets';
+import { ComfortWidgets } from './ComfortWidgets';
 import { AllOff, DashboardLights } from './DashboardLights';
 import { DashboardGroup, RoomDisplay } from './DashboardRooms';
 import { ChargerSection, EnergySection } from './dashboardEnergy';
 import { CardHead, DashSlider, DashSwitch, Heading, readsAhead, Spark, StopMark } from './dashParts';
+import { EverydayWidgets } from './EverydayWidgets';
 import s from './HomeDashboards.module.css';
+import { MediaWidgets } from './MediaWidgets';
+import { OutdoorWidgets } from './OutdoorWidgets';
+import { RoutineWidgets } from './RoutineWidgets';
 
 /** Everything a section needs besides its own view. */
 export interface DashCtx {
+  widgetRooms?: readonly { room: string; name: string }[];
   view: DashboardView;
   o: HomeViewOptions;
   w: HomeDashboardWords;
@@ -175,7 +182,10 @@ export function DashSections({ sections, ctx }: { sections: readonly DashSection
         b.kind === 'one' ? (
           <Section key={b.key} section={b.section} ctx={ctx} />
         ) : (
-          <div key={b.key} className={s.cols}>
+          <div
+            key={b.key}
+            className={b.sections.some((section) => section.kind === 'widget') ? s.widgetGrid : s.cols}
+          >
             {b.sections.map((section) => (
               <Section key={section.key} section={section} ctx={ctx} />
             ))}
@@ -189,6 +199,34 @@ export function DashSections({ sections, ctx }: { sections: readonly DashSection
 function Section({ section, ctx }: { section: DashSectionView; ctx: DashCtx }) {
   const { w } = ctx;
   switch (section.kind) {
+    case 'widget': {
+      const { widget } = section;
+      switch (widget.kind) {
+        case 'open_now':
+        case 'favourites':
+        case 'health':
+          return <EverydayWidgets widget={widget} ctx={ctx} />;
+        case 'compare':
+        case 'usage':
+        case 'gauge':
+          return <ChartWidgets widget={widget} ctx={ctx} />;
+        case 'air':
+        case 'colour_light':
+          return <ComfortWidgets widget={widget} ctx={ctx} />;
+        case 'camera':
+        case 'media':
+          return <MediaWidgets widget={widget} ctx={ctx} />;
+        case 'activity':
+        case 'holds':
+          return <RoutineWidgets widget={widget} ctx={ctx} />;
+        case 'weather':
+        case 'garden':
+        case 'alarm':
+          return <OutdoorWidgets widget={widget} ctx={ctx} />;
+        default:
+          return null;
+      }
+    }
     case 'greeting':
       // Drawn under the title (`DashDateLine`), not among the sections.
       return null;

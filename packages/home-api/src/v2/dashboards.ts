@@ -212,7 +212,68 @@ const once = <T extends z.ZodType>(item: T, max: number, key: (v: z.output<T>) =
 /* Sections ------------------------------------------------------------------------------------------------------- */
 
 /** Every section may have a small upper-case label above it; the apps draw none without one. */
-const title = { title: Label.optional() };
+const title = {
+  title: Label.optional(),
+  showWhen: z.enum(['lights_on', 'playing', 'contact', 'health']).optional(),
+};
+
+export const HOME_DASHBOARD_WIDGETS_MINOR = 38;
+
+/** Live views resolve as the viewer. A dashboard never stores the maker's private rows or media. */
+const widgetSections = [
+  z.strictObject({ kind: z.literal('open_now'), ...title, contacts: once(ValueId, 24, (v) => v) }),
+  z.strictObject({ kind: z.literal('compare'), ...title, values: once(ValueId, 4, (v) => v).min(2) }),
+  z
+    .strictObject({
+      kind: z.literal('air'),
+      ...title,
+      temperature: ValueId,
+      humidity: ValueId,
+      fan: ValueId.optional(),
+    })
+    .refine((s) => new Set([s.temperature, s.humidity, s.fan]).size === 3, 'distinct air readings'),
+  z.strictObject({ kind: z.literal('colour_light'), ...title, light: ValueId }),
+  z
+    .strictObject({ kind: z.literal('gauge'), ...title, value: ValueId, min: z.number(), max: z.number() })
+    .refine((s) => s.min < s.max && Number.isFinite(s.max - s.min), 'increasing gauge range'),
+  z.strictObject({ kind: z.literal('favourites'), ...title }),
+  z.strictObject({ kind: z.literal('health'), ...title }),
+  z.strictObject({ kind: z.literal('media'), ...title }),
+  z.strictObject({ kind: z.literal('holds'), ...title }),
+  z.strictObject({ kind: z.literal('weather'), ...title }),
+  z.strictObject({ kind: z.literal('camera'), ...title }),
+  z.strictObject({ kind: z.literal('garden'), ...title }),
+  z.strictObject({ kind: z.literal('alarm'), ...title }),
+  z.strictObject({ kind: z.literal('activity'), ...title }),
+  z.strictObject({ kind: z.literal('usage'), ...title }),
+] as const;
+export const DASHBOARD_WIDGET_KINDS = widgetSections.map((s) => s.shape.kind.value);
+export type DashboardWidgetKind = (typeof DASHBOARD_WIDGET_KINDS)[number];
+
+export function dashboardNeedsWidgets(pages: readonly DashboardPage[]): boolean {
+  return pages.some((page) =>
+    page.sections.some((s) => s.showWhen !== undefined || DASHBOARD_WIDGET_KINDS.some((k) => k === s.kind)),
+  );
+}
+
+export const DASHBOARD_FORECAST_SOURCE_MAX = 80;
+export const DASHBOARD_FORECAST_HOURS_MAX = 6;
+export const DashboardForecast = z.strictObject({
+  source: Name.max(DASHBOARD_FORECAST_SOURCE_MAX),
+  updated: Timestamp,
+  hours: z
+    .array(
+      z.strictObject({
+        at: Timestamp,
+        temperature: z.number().min(-100).max(80),
+        rain: z.number().min(0).max(100),
+        sky: z.enum(['clear', 'cloudy', 'rain', 'snow', 'partly_cloudy']),
+      }),
+    )
+    .min(1)
+    .max(DASHBOARD_FORECAST_HOURS_MAX),
+});
+export type DashboardForecast = z.infer<typeof DashboardForecast>;
 
 /**
  * A chip: a value's reading (with a short label of its own), how many lights are on in the home, or (from 2.16) “All
@@ -331,6 +392,7 @@ export const DashboardSection = z.discriminatedUnion('kind', [
     ...title,
     text: z.string().trim().min(1).max(DASHBOARD_NOTE_MAX),
   }),
+  ...widgetSections,
 ]);
 export type DashboardSection = z.infer<typeof DashboardSection>;
 export type DashboardSectionKind = DashboardSection['kind'];
@@ -396,6 +458,23 @@ export function dashboardRefs(pages: readonly DashboardPage[]): DashboardRefs {
     if (page.room !== null) rooms.add(page.room);
     for (const section of page.sections) {
       switch (section.kind) {
+        case 'open_now':
+          for (const id of section.contacts) value(id);
+          break;
+        case 'compare':
+          for (const id of section.values) value(id);
+          break;
+        case 'air':
+          value(section.temperature);
+          value(section.humidity);
+          value(section.fan);
+          break;
+        case 'colour_light':
+          value(section.light);
+          break;
+        case 'gauge':
+          value(section.value);
+          break;
         case 'greeting':
           value(section.temperature);
           value(section.wind);
@@ -676,6 +755,9 @@ export type DashboardViewInput = z.infer<typeof DashboardViewInput>;
  * `values` messages from here.
  */
 export const DashboardValue = z.object({
+  /** When the box last heard the reading and whether it is still current. Absence proves nothing. */
+  observed: Timestamp.optional(),
+  fresh: z.boolean().optional(),
   value: ValueId,
   deviceName: Name,
   name: Name,
@@ -750,6 +832,7 @@ export type DashboardMissing = z.infer<typeof DashboardMissing>;
  * resolved.
  */
 export const DashboardView = z.object({
+  forecast: DashboardForecast.nullable().optional(),
   dashboard: Dashboard,
   mine: z.boolean(),
   /** From 2.15: the page resolved, the one asked for or else the first. */

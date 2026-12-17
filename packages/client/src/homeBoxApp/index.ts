@@ -11,6 +11,7 @@ export type {
   AppWelcomeStart,
   Dashboard,
   DashboardAccent,
+  DashboardForecast,
   DashboardIcon,
   DashboardLightsPlace,
   DashboardPage,
@@ -18,7 +19,9 @@ export type {
   DashboardSectionKind,
   DashboardsBringInOutput,
   DashboardsList,
+  DashboardValue,
   DashboardView,
+  DashboardWidgetKind,
   HaDashboard,
 } from '@whombat/home-api/v2';
 // The contract's names the apps use with these, so an app needs no dependency of its own on the contract.
@@ -69,6 +72,7 @@ export {
   type You,
 } from '@whombat/home-api/v2';
 export type { HomeBoxEntry, OwnHomeBox } from '../homeBox/v2/boxes';
+export { DASH_MEDIA_WORDS, type DashMediaWords, dashMediaWords } from '../i18n/messages/dashMedia';
 export * from './alarm';
 export * from './api';
 export * from './appSensors';
@@ -80,9 +84,18 @@ export * from './connection';
 export * from './dashboardEdit';
 export * from './dashboardEnergy';
 export * from './dashboardHome';
+export * from './dashboardLayout';
 export * from './dashboardPreview';
 export * from './dashboards';
 export * from './dashboardsCache';
+export * from './dashboardVisibility';
+export { dashboardDateLine, dashboardWidgetRooms } from './dashboardWidgets';
+export * from './dashChartWidgets';
+export * from './dashComfort';
+export * from './dashEveryday';
+export * from './dashMediaWidgets';
+export * from './dashOutdoor';
+export * from './dashRoutines';
 export * from './deviceChannels';
 export * from './deviceSetup';
 export * from './discovery';
