@@ -1,5 +1,5 @@
 /**
- * Examples of Home API 2.40 in the made-up Juniper Court of 2.35's examples (`media-examples.ts`): Ivo, the owner,
+ * Examples of Home API 2.41 in the made-up Juniper Court of 2.35's examples (`media-examples.ts`): Ivo, the owner,
  * signs the kitchen appliances' account in at home. The operator configured the provider's sign-in with its public
  * page; the user code, the handles, the revisions and every time are invented, and no provider was asked.
  * `examples.ts` puts these with the rest.
@@ -27,7 +27,7 @@ export const ONLINE_SIGN_IN_SETTING = {
   verification: 'https://api.home-connect.com/security/oauth/device_verify',
 } as const;
 
-/** `online` at 2.40 on the home network, with the setting: Ivo may sign the account in here. */
+/** `online` at 2.41 on the home network, with the setting: Ivo may sign the account in here. */
 export const ONLINE_WITH_SIGN_IN = {
   ...ACCOUNTS,
   revision: ONLINE_SIGN_IN_REFS.revision,

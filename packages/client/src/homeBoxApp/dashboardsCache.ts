@@ -38,7 +38,10 @@ export function dashboardWithReadings(
     const reading = byValue.get(v.value) ?? null;
     if (JSON.stringify(reading) === JSON.stringify(v.reading)) return v;
     changedValues = true;
-    return { ...v, reading };
+    // A live value carries no freshness verdict. Recheck a changed contact with the box.
+    return v.fresh !== undefined && v.reading?.kind === 'open'
+      ? { ...v, reading, fresh: false }
+      : { ...v, reading };
   });
   const delta = new Map<string, number>();
   let changedLights = false;
@@ -94,7 +97,12 @@ export function patchDashboardReadings(
   changes: readonly { value: string; reading: Reading | null }[],
 ): void {
   if (changes.length === 0) return;
-  qc.setQueriesData<DashboardView>({ queryKey: DASHBOARD }, (old) =>
-    old ? dashboardWithReadings(old, changes) : old,
-  );
+  for (const [key, old] of qc.getQueriesData<DashboardView>({ queryKey: DASHBOARD })) {
+    if (!old) continue;
+    const next = dashboardWithReadings(old, changes);
+    if (next === old) continue;
+    qc.setQueryData(key, next);
+    if (next.values.some((v, i) => v !== old.values[i] && v.reading?.kind === 'open' && v.fresh === false))
+      void qc.invalidateQueries({ queryKey: key, exact: true });
+  }
 }

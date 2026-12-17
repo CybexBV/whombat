@@ -1,5 +1,5 @@
 /**
- * Home API 2.38: media steps in scenes. A scene may hold a few ordered media steps besides the values it sets, or media
+ * Home API 2.39: media steps in scenes. A scene may hold a few ordered media steps besides the values it sets, or media
  * steps only: film night dims the attic lights, turns the projector on, lowers the screen and picks the projector's
  * HDMI input. Each step names the operator's players exactly as a rule's step does (`media-steps.ts`): the player's
  * key, one action it offers and the room the step expects it in.
@@ -13,7 +13,7 @@
  *   step, the step refuses (`no_grant`) and the scene's values and other steps go on.
  * - **Who runs them.** A person's press runs them within the grant and within what that person may do themselves now
  *   (their role, the player's permission Off or Ask me), and a rule that applies the scene within the grant (an Ask me
- *   player refuses there, `needs_confirm`). A linked Whombat's screen, and an app below 2.38, apply the scene's values
+ *   player refuses there, `needs_confirm`). A linked Whombat's screen, and an app below 2.39, apply the scene's values
  *   only: its media steps never run for an asker that can't show them, and a scene of media steps only is refused
  *   there (`sceneApplyRefusal`).
  * - **A yes, bound to what was shown.** A person's scene row says which steps ask them first (`asks`: the player is
@@ -26,7 +26,7 @@
  *   sent later. Nothing is queued for an offline player. `scenes.apply` answers each step's outcome (`media`) as
  *   `media.act` would; the same request id answers the first answer again and sends nothing.
  *
- * Older apps never lose a step or cause one they can't show: below 2.38 a scene row comes without its media steps, a
+ * Older apps never lose a step or cause one they can't show: below 2.39 a scene row comes without its media steps, a
  * scene of media steps only isn't listed (`media-scene-for-minor.ts`), an edit of a scene with media steps is refused
  * (`sceneEditRefusal`), a rule draft can't newly apply such a scene (`sceneMediaDraftRefusal`), and no input may carry
  * a scene's media step or a yes (`sceneMediaInputAt`).
@@ -39,7 +39,7 @@ import { MEDIA_AFTER_SENDING, MEDIA_FAN_OUT_MAX, MediaAct, MediaKey, MediaRefusa
 import type { HomeRole } from './people.js';
 
 /** The minor of major 2 that brings media steps in scenes. */
-export const HOME_MEDIA_SCENE_MINOR = 38;
+export const HOME_MEDIA_SCENE_MINOR = 39;
 
 /** The most media steps one scene holds. */
 export const SCENE_MEDIA_STEPS_MAX = 8;
@@ -125,7 +125,7 @@ export function sceneMediaRoomProblems(
 }
 
 /**
- * What an app offers about scenes' media steps on one Home box, at the minor agreed with it: below 2.38 nothing
+ * What an app offers about scenes' media steps on one Home box, at the minor agreed with it: below 2.39 nothing
  * (`older`: a scene is its values, and no scene editor offers a media step); else everyone sees a scene's media steps
  * and each press's outcomes, and owners and admins, who draft scenes, may put media steps in them (`edit`). Reviewing
  * and granting them is as `mediaView` says.
@@ -212,7 +212,7 @@ export type SceneApplier =
   | { readonly by: 'rule' };
 
 /**
- * Whether a scene's media steps run for this applier: for a person whose app shows them (2.38 on) and for a rule's
+ * Whether a scene's media steps run for this applier: for a person whose app shows them (2.39 on) and for a rule's
  * run, each within the scene's grant. Never from a linked Whombat's screen, which can't act on a player, and never for
  * an older app, which can't show them: those apply the scene's values only.
  */
@@ -224,7 +224,7 @@ export function sceneMediaRunsFor(applier: SceneApplier): boolean {
 
 /**
  * `scenes.apply` of a scene that sets no value and whose media steps don't run for this applier: refused, since such
- * a press would do nothing it can show. An app below 2.38 hears `unsupported_version` (its person updates the app); a
+ * a press would do nothing it can show. An app below 2.39 hears `unsupported_version` (its person updates the app); a
  * screen hears the refusal it hears for a scene that isn't its own (`not_on_this_screen`). Null when the press goes.
  */
 export function sceneApplyRefusal(
@@ -247,8 +247,8 @@ const isObject = (v: unknown): v is Record<string, unknown> =>
   typeof v === 'object' && v !== null && !Array.isArray(v);
 
 /**
- * Where an input holds what only 2.38 sends: a scene draft's media steps (`media`) or a press's yes (`confirm`). Null
- * when it holds neither. An asker below 2.38 sending one is refused there (`invalid_input`), so it can never make a
+ * Where an input holds what only 2.39 sends: a scene draft's media steps (`media`) or a press's yes (`confirm`). Null
+ * when it holds neither. An asker below 2.39 sending one is refused there (`invalid_input`), so it can never make a
  * scene act on a player.
  */
 export function sceneMediaInputAt(call: HomeCallName, input: unknown): string | null {
@@ -279,7 +279,7 @@ export function scenesNamedIn(value: unknown, depth = 0, out: string[] = []): st
 }
 
 /**
- * A rule's, flow's or template's draft from an asker below 2.38 that newly applies a scene with media steps: refused
+ * A rule's, flow's or template's draft from an asker below 2.39 that newly applies a scene with media steps: refused
  * (`unsupported_version`), since the asker saw that scene without them and would add an effect it never showed. A
  * scene the stored body already applied stays as it was, so an older app may still edit around it. Null when the draft
  * may go on.

@@ -1,0 +1,330 @@
+/* The comfort widgets (Air and ventilation, a colour light), as docs/design-handoff/home-dashboard-widgets draws them. */
+
+.card {
+  container: comfort / inline-size;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  box-sizing: border-box;
+  padding: 18px 20px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card-large);
+  background: var(--sf);
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 28px;
+  margin-bottom: 15px;
+}
+
+.head > svg {
+  flex: none;
+  color: var(--brand);
+}
+
+.head h2 {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font-size: 18px;
+  font-weight: 650;
+  line-height: 1.22;
+  letter-spacing: -0.025em;
+}
+
+.side {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-left: auto;
+  color: var(--mut);
+  font-size: 13px;
+}
+
+.pair {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.pair b {
+  font-weight: 620;
+}
+
+.meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--mut);
+  font-size: 13px;
+}
+
+.num {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.045em;
+}
+
+.note {
+  margin: 0;
+  color: var(--mut);
+  font-size: 13px;
+  line-height: 1.38;
+}
+
+.bad {
+  color: var(--bad);
+}
+
+/* Air: two gauges, then the fan ------------------------------------------------------------------------------ */
+
+.gauges {
+  display: flex;
+  align-items: center;
+  justify-content: space-evenly;
+  gap: 12px;
+  margin: auto 0 15px;
+}
+
+.gauge {
+  position: relative;
+  flex: 1;
+  max-width: 164px;
+  text-align: center;
+}
+
+.gauge svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.figure {
+  position: absolute;
+  inset: 31% 0 auto;
+  font-size: clamp(20px, 7cqw, 29px);
+  font-weight: 600;
+  line-height: 1.24;
+  letter-spacing: -0.055em;
+}
+
+.gauge small {
+  display: block;
+  color: var(--mut);
+  font-size: 13px;
+  line-height: 1.38;
+}
+
+.gauge .label {
+  margin-top: -7px;
+}
+
+.gauge .scale {
+  margin-top: 3px;
+  font-size: 11px;
+}
+
+.stale .figure {
+  color: var(--mut);
+}
+
+.fanHead {
+  margin: 5px 0 9px;
+}
+
+.segments {
+  display: flex;
+  min-width: 0;
+  margin: 0;
+  border: 0;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: var(--radius-button);
+  background: var(--sf2);
+}
+
+.segments button {
+  flex: 1;
+  min-width: 0;
+  min-height: 31px;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: var(--radius-small);
+  background: transparent;
+  color: var(--mut);
+  font: inherit;
+  font-size: 13px;
+  text-align: center;
+  cursor: pointer;
+  transition: background var(--duration-toggle);
+}
+
+.segments button:hover:not(:disabled) {
+  color: var(--ink);
+}
+
+.segments button[aria-pressed="true"] {
+  background: var(--sf);
+  box-shadow: var(--shadow-segment-lift);
+  color: var(--ink);
+  font-weight: 630;
+}
+
+.segments button:disabled {
+  cursor: default;
+}
+
+.segments:has(button:disabled) {
+  opacity: 0.6;
+}
+
+/* A colour light ------------------------------------------------------------------------------------------------ */
+
+.body {
+  transition: opacity var(--duration-toggle);
+}
+
+.dim {
+  opacity: 0.55;
+}
+
+.gap {
+  margin-top: 10px;
+}
+
+.range {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: 26px;
+  margin-top: 4px;
+  cursor: pointer;
+  touch-action: none;
+}
+
+.range:focus-visible {
+  outline: 3px solid var(--brand);
+  outline-offset: 3px;
+  border-radius: var(--radius-small);
+}
+
+.range[aria-disabled="true"] {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.rangeTrack {
+  position: relative;
+  width: 100%;
+  height: 7px;
+  border-radius: var(--radius-pill);
+  background: var(--sf2);
+}
+
+.rangeTrack i {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  border-radius: var(--radius-pill);
+  background: var(--chart2);
+}
+
+.thumb {
+  position: absolute;
+  top: 50%;
+  width: 19px;
+  height: 19px;
+  margin: -9.5px 0 0 -9.5px;
+  border-radius: 50%;
+  background: var(--knob);
+  box-shadow:
+    var(--shadow-segment-lift),
+    0 0 0 1px var(--line);
+  pointer-events: none;
+}
+
+.swatches {
+  display: flex;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  justify-content: space-between;
+  gap: 5px;
+  margin-top: 12px;
+}
+
+.swatches button {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  cursor: pointer;
+  transition: transform var(--duration-toggle);
+}
+
+.swatches button:active:not(:disabled) {
+  transform: scale(0.94);
+}
+
+.swatches button[aria-pressed="true"] {
+  outline: 1.5px solid var(--ink);
+  outline-offset: 3px;
+}
+
+.swatches button:focus-visible {
+  outline: 3px solid var(--brand);
+  outline-offset: 3px;
+}
+
+.swatches button:disabled {
+  cursor: default;
+}
+
+.status {
+  margin-top: 12px;
+}
+
+@container comfort (max-width: 340px) {
+  .head {
+    gap: 7px;
+  }
+
+  .head h2 {
+    font-size: 17px;
+  }
+
+  .segments button {
+    padding: 7px 5px;
+  }
+}
+
+@media (max-width: 675px) {
+  .card {
+    padding: 16px;
+    border-radius: var(--radius-card);
+  }
+
+  .head {
+    margin-bottom: 12px;
+  }
+
+  .segments button {
+    min-height: 35px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .segments button,
+  .swatches button,
+  .body {
+    transition: none;
+  }
+}

@@ -49,10 +49,10 @@
  * below hears a rule's steps without its media steps, a list left empty as one wait of a second and an until of media
  * steps only as none (`media-for-minor.ts`); such a rule says `editable: false` and can't be saved over, and the media,
  * online account and maintenance review calls are unknown to it. From 2.37 an asker at 2.36 or below hears no rule
- * row's `burst` (`without237`); `equipment.review` is unknown to it. From 2.38 an asker at 2.37 or below hears a scene
+ * row's `burst` (`without237`); `equipment.review` is unknown to it. From 2.39 an asker at 2.38 or below hears a scene
  * without its media steps, no scene of media steps only and no press's media outcomes (`media-scene-for-minor.ts`);
- * the Home box refuses its edit of such a scene and applies only the values it can show. Below 2.39 a camera row
- * has no live view and `cameras.live` is unknown. Below 2.40 an account
+ * the Home box refuses its edit of such a scene and applies only the values it can show. Below 2.40 a camera row
+ * has no live view and `cameras.live` is unknown. Below 2.41 an account
  * provider's sign-in remains `not_offered` and the owner cannot call `online.signIn`.
  */
 
@@ -73,7 +73,9 @@ import {
   type DashboardsList,
   dashboardFitsBefore216,
   dashboardFitsWhole,
+  dashboardNeedsWidgets,
   dashboardPagesBefore216,
+  HOME_DASHBOARD_WIDGETS_MINOR,
   HOME_DASHBOARDS_MAX,
   HOME_DASHBOARDS_MINOR,
 } from './dashboards.js';
@@ -1040,18 +1042,39 @@ function without237<N extends HomeCallName>(call: N, given: HomeCallOutput<N>): 
   }
 }
 
+function without238<N extends HomeCallName>(call: N, given: HomeCallOutput<N>): HomeCallOutput<N> {
+  if (call === 'dashboard') {
+    const { forecast: _forecast, ...view } = given as HomeCallOutput<'dashboard'>;
+    return {
+      ...view,
+      values: view.values.map(({ observed: _observed, fresh: _fresh, ...value }) => value),
+    } as HomeCallOutput<N>;
+  }
+  if (call === 'move.ai.proposals') {
+    const out = given as HomeCallOutput<'move.ai.proposals'>;
+    return {
+      ...out,
+      items: out.items.filter(
+        (p) => p.kind !== 'dashboard' || !dashboardNeedsWidgets(p.payload.dashboard.pages),
+      ),
+    } as HomeCallOutput<N>;
+  }
+  return given;
+}
+
 /** An answer's output as an asker at `minor` of major 2 may hear it. New calls are gated by readCall before dispatch. */
 export function answerForMinor<N extends HomeCallName>(
   call: N,
   given: HomeCallOutput<N>,
   minor: number,
 ): HomeCallOutput<N> {
-  const before240 =
+  const before241 =
     minor < HOME_ONLINE_SIGN_IN_MINOR && call === 'online'
       ? (onlineWithoutSignIn(given as HomeCallOutput<'online'>) as HomeCallOutput<N>)
       : given;
-  const before239 = minor < HOME_CAMERA_LIVE_MINOR ? withoutCameraLive(call, before240) : before240;
-  const before238 = minor < HOME_MEDIA_SCENE_MINOR ? withoutSceneMedia(call, before239) : before239;
+  const before240 = minor < HOME_CAMERA_LIVE_MINOR ? withoutCameraLive(call, before241) : before241;
+  const before239 = minor < HOME_MEDIA_SCENE_MINOR ? withoutSceneMedia(call, before240) : before240;
+  const before238 = minor < HOME_DASHBOARD_WIDGETS_MINOR ? without238(call, before239) : before239;
   const before237 = minor < HOME_EQUIPMENT_MINOR ? without237(call, before238) : before238;
   const before235 = minor < HOME_MEDIA_MINOR ? withoutMediaParts(call, before237) : before237;
   const before232 = minor < HOME_LIGHTING_MINOR ? withoutLightingParts(call, before235) : before235;
@@ -1130,6 +1153,8 @@ export function dashboardSaveRefusalForMinor(
   minor: number,
   homeBox: HomeApiVersion,
 ): HomeError | null {
+  if (minor < HOME_DASHBOARD_WIDGETS_MINOR && dashboardNeedsWidgets(stored))
+    return { code: 'unsupported_version', homeBox, whoMustUpdate: 'whombat' };
   if (minor >= HOME_DASHBOARD_LIGHTS_MINOR || dashboardFitsBefore216(stored)) return null;
   return { code: 'unsupported_version', homeBox, whoMustUpdate: 'whombat' };
 }

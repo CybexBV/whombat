@@ -1,8 +1,8 @@
 /**
- * Examples of Home API 2.38 in the made-up home of the media examples (Juniper Court, invented). Film night in the
+ * Examples of Home API 2.39 in the made-up home of the media examples (Juniper Court, invented). Film night in the
  * attic dims the attic lights and then turns the projector on, lowers the screen and picks the projector's HDMI input;
  * the screen is Ask me, so a press asks first. Morning radio in the den has media steps only and no grant yet. Ivo, the
- * owner, presses film night and says yes; Noor, a member, presses it without a yes. An app of 2.37 sees film night as
+ * owner, presses film night and says yes; Noor, a member, presses it without a yes. An app of 2.38 sees film night as
  * its light alone and never sees morning radio. Every name, key, digest and time is invented. `examples.ts` puts these
  * with the rest.
  */
@@ -38,7 +38,7 @@ const MORNING_RADIO_STEPS = [
   { player: MEDIA_KEYS.denSpeaker, act: { kind: 'set_volume', percent: 20 }, room: 'den' },
 ] as const;
 
-/** Film night as a person reads it from 2.38: the attic screen asks them first, and the owner's grant covers it. */
+/** Film night as a person reads it from 2.39: the attic screen asks them first, and the owner's grant covers it. */
 export const FILM_NIGHT_SCENE = {
   scene: MEDIA_SCENE_IDS.filmNight,
   name: 'Film night',
@@ -66,7 +66,7 @@ export const MORNING_RADIO_SCENE = {
   usedBy: [],
 } as const;
 
-/** The scenes a person reads from 2.38, and the same answer as an app of 2.37 hears it. */
+/** The scenes a person reads from 2.39, and the same answer as an app of 2.38 hears it. */
 export const MEDIA_SCENES_LIST = {
   scenes: [FILM_NIGHT_SCENE, MORNING_RADIO_SCENE],
   total: 2,
@@ -90,7 +90,7 @@ export const MEDIA_SCENES_LIST_2_37 = {
   next: null,
 } as const;
 
-/** The 2.38 calls that change: a draft with media steps, a press with a yes, and a press without one. */
+/** The 2.39 calls that change: a draft with media steps, a press with a yes, and a press without one. */
 export const MEDIA_SCENE_CALL_EXAMPLES = {
   'scenes.draft': {
     input: { name: 'Film night', room: 'attic', sets: FILM_NIGHT_LIGHTS, media: FILM_NIGHT_STEPS },

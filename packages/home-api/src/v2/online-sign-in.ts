@@ -1,5 +1,5 @@
 /**
- * Home API 2.40: the owner signs an online account in with its provider (`online.signIn`), by the provider's device
+ * Home API 2.41: the owner signs an online account in with its provider (`online.signIn`), by the provider's device
  * authorization (the OAuth 2.0 device flow of RFC 8628, as Home Connect documents it). 2.35 keeps the accounts and
  * reads through them (`online-services.ts`) but has no way to sign one in; this is that way, and nothing more.
  *
@@ -29,7 +29,7 @@
  * It is the owner's alone, in their own session on the home network (`onlineSignInRouteAllowed`): never through a
  * Whombat's relay or the box's own Link, never an admin's, a linked Whombat's screen's or an assistant's, and never the
  * box's root socket for support (`onlineSignInForSupport`). Refusals are answers of the call, so no new error reaches
- * an older app. Below 2.40 the call is unknown and `online` says `not_offered` for every provider
+ * an older app. Below 2.41 the call is unknown and `online` says `not_offered` for every provider
  * (`onlineWithoutSignIn`).
  */
 import { z } from 'zod';
@@ -49,7 +49,7 @@ import type { HomeRole } from './people.js';
 import type { HomeRoute } from './tunnel.js';
 
 /** The minor of major 2 that brings the owner's sign-in of an online account. */
-export const HOME_ONLINE_SIGN_IN_MINOR = 40;
+export const HOME_ONLINE_SIGN_IN_MINOR = 41;
 
 /* Words and limits ------------------------------------------------------------------------------------------------ */
 
@@ -143,7 +143,7 @@ export function onlineSignInSetting(
 
 /**
  * How `online` says the owner may sign in with `provider`, for this asker: `device` only with the operator's setting,
- * at 2.40 or later, on the home network; `not_offered` otherwise.
+ * at 2.41 or later, on the home network; `not_offered` otherwise.
  */
 export function onlineSignInOffer(
   provider: OnlineProvider,
@@ -158,7 +158,7 @@ export function onlineSignInOffer(
   return offered ? 'device' : 'not_offered';
 }
 
-/** `online` as an asker below 2.40 hears it: every provider's sign-in `not_offered`. The same object when it is. */
+/** `online` as an asker below 2.41 hears it: every provider's sign-in `not_offered`. The same object when it is. */
 export function onlineWithoutSignIn(output: OnlineOutput): OnlineOutput {
   if (output.status !== 'accounts' || output.providers.every((p) => p.signIn === 'not_offered'))
     return output;
@@ -628,7 +628,7 @@ export function onlineSignInForSupport(): boolean {
 /* For the apps --------------------------------------------------------------------------------------------------- */
 
 /**
- * Whether an app offers signing in with one provider on one Home box: only at 2.40 or later (`older` below), to the
+ * Whether an app offers signing in with one provider on one Home box: only at 2.41 or later (`older` below), to the
  * owner on the home network when `online` says `device` for it (`shown`); else `unavailable`.
  */
 export function onlineSignInView(

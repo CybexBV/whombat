@@ -8,12 +8,18 @@
  * pages are read ahead, and a page about to open as the pointer or a finger reaches its link; until a page's answer
  * comes, the frame stays and only its sections wait.
  */
+
 import { Link, useNavigate, useSearch } from '@tanstack/react-router';
+import { WhombatLogo } from '@whombat/brand/logo';
 import type { HomeViewOptions } from '@whombat/client/home-box';
 import { useHomeOverview } from '@whombat/client/home-box/react';
 import type { DashboardView } from '@whombat/client/home-box-app';
 import {
   dashBar,
+  dashboardDateLine,
+  dashboardLightingBand,
+  dashboardSnapshot,
+  dashboardWidgetRooms,
   dashGreeting,
   dashHead,
   dashLightSummary,
@@ -31,6 +37,7 @@ import {
   useHomeDashboardAct,
   useHomeDashboardPrefetch,
   useHomeDashboards,
+  useVisibleDashboardSections,
 } from '@whombat/client/home-box-app/react';
 import {
   Battery,
@@ -43,18 +50,23 @@ import {
   House,
   Layers,
   Lightbulb,
+  Moon,
   PanelsTopLeft,
   Pencil,
   Plug,
+  SlidersHorizontal,
+  Sun,
   Thermometer,
   Users,
   Zap,
 } from 'lucide-react';
 import { type ReactNode, type RefObject, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRowMenu } from '../../app/shell/ContextMenu';
+import { useTheme } from '../../app/theme';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { useToast } from '../../components/Toast';
+import { useThemeWords } from '../../i18n/words';
 import { type HomeBoxHere, useHomeApi, useHomeBoxHere } from '../homeBoxApp/context';
 import { canSwitchLights } from './DashboardLights';
 import { type DashCtx, DashDateLine, DashSections } from './dashboardSections';
@@ -183,7 +195,10 @@ export function HomeDashboardPage({
     here.state.phase !== 'connecting',
     paged ? { page: pageKey } : null,
   );
-  const view = read.data;
+  const view =
+    read.data && (here.state.phase !== 'open' || read.dataUpdatedAt <= 1 || read.isError)
+      ? dashboardSnapshot(read.data)
+      : read.data;
   if (!view)
     return (
       <div className={s.root}>
@@ -248,9 +263,17 @@ export function Dashboard({
   // The page's own answer, or another page's standing in while it comes: then only the frame is drawn.
   const ready = dashResolves(view, pageKey);
   const rooms = overview.data ?? null;
-  const sections = useMemo(
+  const rawSections = useMemo(
     () => (page && ready ? dashSections({ view, page, homeLights, overview: rooms, o }) : []),
     [view, page, ready, homeLights, rooms, o],
+  );
+  const sections = useVisibleDashboardSections(
+    rawSections,
+    view,
+    overview.isError ? undefined : lightsOn,
+    here.app,
+    here.state,
+    preview,
   );
   const { press, act } = useHomeDashboardAct(here.app, names);
   const first = view.dashboard.pages[0];
@@ -262,8 +285,10 @@ export function Dashboard({
     (key: string) => readAhead(key === firstKey ? null : key),
     [readAhead, firstKey],
   );
+  const lifted = page && (page === first || page.bar) ? dashboardLightingBand(sections) : null;
   const band =
-    page === first ? sections.find((s) => s.kind === 'chips' && s.tiles.some((t) => t.lights)) : null;
+    lifted ??
+    (page === first ? sections.find((s) => s.kind === 'chips' && s.tiles.some((t) => t.lights)) : null);
   const summary = band && rooms ? dashLightSummary(rooms, o) : null;
   const canSwitch =
     !!rooms &&
@@ -272,8 +297,10 @@ export function Dashboard({
       here.state.phase === 'open' && !!here.role && overview.dataUpdatedAt > 1 && !overview.isError,
     );
   const startLights = summary && band ? { section: band.key, summary } : null;
+  const widgetRooms = useMemo(() => dashboardWidgetRooms(view, rooms), [view, rooms]);
   const ctx: DashCtx = {
-    canSwitch,
+    widgetRooms,
+    canSwitch: !preview && canSwitch,
     startLights,
     view,
     o,
@@ -314,11 +341,12 @@ export function Dashboard({
       <Link
         to={`${here.base}/dashboards/${view.dashboard.id}/edit` as never}
         search={(current && current !== first?.key ? { page: current } : {}) as never}
-        className={cx(s.btn, s.btnSm, s.btnIcon)}
+        className={cx(s.btn, s.btnSm, !lifted && s.btnIcon)}
         aria-label={w.top.edit}
         data-dash-edit=""
       >
-        <Icon icon={Pencil} size={16} />
+        <Icon icon={lifted ? SlidersHorizontal : Pencil} size={16} />
+        {lifted ? w.top.edit : null}
       </Link>
     ) : null;
   return (
@@ -326,18 +354,32 @@ export function Dashboard({
       <div className={s.dash}>
         {!head || head.tab ? (
           <>
-            <div className={s.top}>
-              <h1 className={s.title}>
-                <DashboardMenu here={here} view={view} o={o} narrow={narrow} />
-              </h1>
+            <div className={cx(s.top, lifted && s.widgetTop)}>
+              {lifted ? <WhombatLogo height={narrow ? 23 : 30} /> : null}
+              <div className={s.dashboardHeading}>
+                <h1 className={s.title}>
+                  <DashboardMenu here={here} view={view} o={o} narrow={narrow} />
+                </h1>
+                {lifted && !greeting ? (
+                  <p className={s.widgetWhen}>
+                    {w.top.home} · {dashboardDateLine(o)}
+                  </p>
+                ) : null}
+              </div>
               <div className={s.acts}>
+                {lifted ? <DashboardTheme /> : null}
                 <RoomsAndDevices here={here} label={w.top.roomsDevices} />
                 {edit}
               </div>
             </div>
             {greeting ? <DashDateLine section={greeting} ctx={ctx} /> : null}
+            {lifted && summary ? (
+              <div className={s.widgetHero}>
+                <DashSections sections={[lifted]} ctx={ctx} />
+              </div>
+            ) : null}
             {bar.length > 1 ? (
-              <nav className={s.tabs} aria-label={w.top.pagesLabel}>
+              <nav className={cx(s.tabs, lifted && s.widgetTabs)} aria-label={w.top.pagesLabel}>
                 {bar.map((b) => (
                   <Link
                     key={b.key}
@@ -349,7 +391,9 @@ export function Dashboard({
                     data-dash-tab={b.key}
                     {...readsAhead(prefetch, b.key)}
                   >
-                    <Icon icon={tabIcon(view.dashboard.pages.find((p) => p.key === b.key))} size={17} />
+                    {!lifted ? (
+                      <Icon icon={tabIcon(view.dashboard.pages.find((p) => p.key === b.key))} size={17} />
+                    ) : null}
                     {b.title}
                     {b.count !== null ? (
                       <>
@@ -398,7 +442,11 @@ export function Dashboard({
           ) : sections.filter((x) => x.kind !== 'greeting').length === 0 ? (
             <p className={s.quiet}>{w.page.empty}</p>
           ) : (
-            <DashSections key={current} sections={sections} ctx={ctx} />
+            <DashSections
+              key={current}
+              sections={lifted && summary ? sections.filter((s) => s !== lifted) : sections}
+              ctx={ctx}
+            />
           )}
         </div>
       </div>
@@ -465,5 +513,21 @@ export function RoomsAndDevices({ here, label }: { here: HomeBoxHere; label: str
       <Icon icon={Layers} size={16} />
       <span className={s.rdLabel}>{label}</span>
     </Link>
+  );
+}
+
+function DashboardTheme() {
+  const { theme, toggleTheme } = useTheme();
+  const words = useThemeWords();
+  const dark = theme === 'dark';
+  return (
+    <button
+      type="button"
+      className={cx(s.btn, s.btnGhost, s.btnSm, s.btnIcon)}
+      onClick={toggleTheme}
+      aria-label={dark ? words.choices.light : words.choices.dark}
+    >
+      <Icon icon={dark ? Sun : Moon} size={18} />
+    </button>
   );
 }

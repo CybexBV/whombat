@@ -1,5 +1,5 @@
 /**
- * What an asker below Home API 2.38 hears of scenes' media steps: nothing.
+ * What an asker below Home API 2.39 hears of scenes' media steps: nothing.
  *
  * Such an app reads a scene with values and media steps as the scene of its values alone, and never sees a scene of
  * media steps only (`scenes` leaves it out and counts it out of `total`). A press it makes applies the values only and
@@ -11,14 +11,14 @@
  */
 import type { HomeCallName, HomeCallOutput } from './calls.js';
 
-/** A scene row, draft or press answer without what 2.38 added (`media`): the same object when it has none. */
+/** A scene row, draft or press answer without what 2.39 added (`media`): the same object when it has none. */
 function withoutMedia<T>(value: T): T {
   if (typeof value !== 'object' || value === null || !('media' in value)) return value;
   const { media: _media, ...rest } = value as T & { media?: unknown };
   return rest as T;
 }
 
-/** An answer as an asker below 2.38 hears it: no scene's media step or media outcome anywhere in it. */
+/** An answer as an asker below 2.39 hears it: no scene's media step or media outcome anywhere in it. */
 export function withoutSceneMedia<N extends HomeCallName>(
   call: N,
   given: HomeCallOutput<N>,

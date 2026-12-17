@@ -483,9 +483,10 @@ decision gets a row in the section it belongs to.
 | HOM-302 | From Home API 2.37 an automation over the command limit shows which part needs fewer steps or a wait, and Home refuses the run before sending anything. (`home.md`) |
 | HOM-303 | From Home API 2.24 owners and admins read the migration ledger. Only the owner adds or chooses essential tasks or accepts a changed source, at the revision seen. (`home.md`) |
 | HOM-304 | From Home API 2.25 only the owner, at home or on the box’s own Link, reviews channels, picks a tied writer and sets up MQTT and ESPHome, each change after a preview. (`home.md`) |
-| HOM-305 | From Home API 2.38 player steps in scenes need a reviewed grant and the person’s own rights, and shared screens and older apps apply only values. (`home.md`) |
-| HOM-306 | From Home API 2.39 a person with a stream grant can watch a camera in their own app session at home, one verified frame at a time. (`home.md`) |
-| HOM-307 | From Home API 2.40 only the owner at home can sign in to a configured read-only provider when the box allows the connection. (`home.md`) |
+| HOM-305 | From Home API 2.38 dashboard widgets use the viewer’s access, keep uncertain conditions visible and require a compatible app to open or replace their layout. (`home.md`) |
+| HOM-306 | From Home API 2.39 player steps in scenes need a reviewed grant and the person’s own rights, and shared screens and older apps apply only values. (`home.md`) |
+| HOM-307 | From Home API 2.40 a person with a stream grant can watch a camera in their own app session at home, one verified frame at a time. (`home.md`) |
+| HOM-308 | From Home API 2.41 only the owner at home can sign in to a configured read-only provider when the box allows the connection. (`home.md`) |
 
 ## Conversations and behaviour
 

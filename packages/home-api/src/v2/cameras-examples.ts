@@ -175,7 +175,7 @@ export const CAMERA_CALL_EXAMPLES = {
     output: { status: 'revoked', revision: 9 },
   },
 } as const satisfies {
-  // Live view's example is with the rest of 2.39 (`camera-live-examples.ts`).
+  // Live view's example is with the rest of 2.40 (`camera-live-examples.ts`).
   [N in Exclude<Extract<HomeCallName, `cameras${string}`>, 'cameras.live'>]: {
     input: unknown;
     output: unknown;

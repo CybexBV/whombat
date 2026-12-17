@@ -1,19 +1,19 @@
-# Home API 2.31 and 2.39: cameras, doorbells and live view
+# Home API 2.31 and 2.40: cameras, doorbells and live view
 
 Home API 2.31 lets people see what a Home box's cameras are doing, lets a person see a snapshot or a stream only with
-the owner's grant, and lists the operator's camera rows among the routine workshop's event sources. Home API 2.39 adds
+the owner's grant, and lists the operator's camera rows among the routine workshop's event sources. Home API 2.40 adds
 live view inside the apps: the Home box sends the camera's pictures itself, as JPEG frames in its answers. The code is
 in `@whombat/home-api/v2`, with examples beside it:
 
 - `cameras`, `cameras.snapshot`, `cameras.stream.open`, `cameras.stream.close`, `cameras.access`,
   `cameras.access.set` and `cameras.access.revoke` (`v2/cameras.ts`).
-- From 2.39, `cameras.live` and a row's `liveView` (`v2/camera-live.ts`).
+- From 2.40, `cameras.live` and a row's `liveView` (`v2/camera-live.ts`).
 - Camera rows in the workshop, and what an older app hears of them (`v2/workshop-cameras.ts`, `EventSourceRow` in
   `v2/rules-workshop.ts`).
 - Examples in a made-up home are in `v2/cameras-examples.ts` and `v2/camera-live-examples.ts`.
 
-Refusals are answers of the calls, so 2.31 and 2.39 add no error code and no live message. Below 2.31 the seven calls
-are `unknown_call`, and below 2.39 `cameras.live` is. No call carries a credential, a console's address (except the
+Refusals are answers of the calls, so 2.31 and 2.40 add no error code and no live message. Below 2.31 the seven calls
+are `unknown_call`, and below 2.40 `cameras.live` is. No call carries a credential, a console's address (except the
 asker's own stream), a vendor's id or an event's own id. Live view carries no address at all.
 
 ## Who may ask what
@@ -27,7 +27,7 @@ asker's own stream), a vendor's id or an event's own id. Live view carries no ad
 | `cameras.access` | the owner | home network, own Link | nothing |
 | `cameras.access.set` | the owner | home network, own Link | people |
 | `cameras.access.revoke` | the owner | home network, own Link | people |
-| `cameras.live` (2.39) | each person, for themselves, with a stream grant | home network | devices |
+| `cameras.live` (2.40) | each person, for themselves, with a stream grant | home network | devices |
 
 A linked Whombat's assistant asks none of them. A call by a route not listed is answered `refused` with `route`, and
 nothing is fetched or changed. `CAMERA_CALL_ROUTES` and `camerasView` say the same for apps.
@@ -42,7 +42,7 @@ For a person the row also says which media their own grants open now (`media`) a
 (`snapshot`, `stream`). A quality is listed only with its media. A stream is listed only when the person came by the
 home network, and no media is listed through a Whombat.
 
-From 2.39 a person's row may also list live view's own qualities (`liveView`: `low`, `medium`). It is there only when
+From 2.40 a person's row may also list live view's own qualities (`liveView`: `low`, `medium`). It is there only when
 their stream grant opens the camera now, they came by the home network and the camera's source gives live frames in
 those qualities. An app offers live view only by this list (`cameraLiveQualities`). It never infers it from `stream`
 or `snapshot`: a camera may give an RTSPS stream or a snapshot and no live frames. A row without live view has no
@@ -122,10 +122,10 @@ was theirs, someone else's or already gone. It closes only the asker's own.
 Nothing is retried. Asking again is a new ask within the budget. `cameraMediaRefusal` turns the camera runtime's own
 reasons into these.
 
-## Live view (2.39)
+## Live view (2.40)
 
 Neither app can play a console's RTSPS stream inside the app, and handing its address to another app would give a
-bearer secret away. From 2.39 the Home box reads the camera itself and answers with real JPEG frames, in pages. There
+bearer secret away. From 2.40 the Home box reads the camera itself and answers with real JPEG frames, in pages. There
 is never an address, a URL or anything else to fetch a picture with.
 
 `cameras.live` has three actions:
@@ -214,5 +214,5 @@ workshop's revision, as for any source. Nothing of a picture, a stream, an event
 - The Home box answers such an app's `source.permissions.set` for a camera row `not_found`, as for a source it never
   listed (`eventSourceShownAt`). An older app can never widen or narrow who hears a camera.
 - Rules that hear a camera row keep working. Their trigger is an ordinary `event.<word>` value.
-- Below 2.39 `cameras.live` is `unknown_call`, and `cameras` answers rows without `liveView` (`withoutCameraLive`).
+- Below 2.40 `cameras.live` is `unknown_call`, and `cameras` answers rows without `liveView` (`withoutCameraLive`).
   An older app still sees a person's stream and snapshot as before.

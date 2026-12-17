@@ -9,12 +9,15 @@ import {
   dashDraftNew,
   dashDraftSave,
   dashFullText,
+  dashLayoutWords,
   dashManageRows,
   type HomeDashboardWords,
   homeAppError,
+  homeDashboardWidgetsSpoken,
   homeDashboardWords,
 } from '@whombat/client/home-box-app';
 import {
+  useDashboardLayout,
   useHomeDashboardChange,
   useHomeDashboardDelete,
   useHomeDashboardSave,
@@ -44,6 +47,7 @@ export function HomeDashboardsManage({ here, o }: { here: HomeBoxHere; o: HomeVi
   const start = useHomeDashboardStart(here.app);
   const del = useHomeDashboardDelete(here.app);
   const save = useHomeDashboardSave(here.app);
+  const layout = useDashboardLayout(here, o.locale);
   const change = useHomeDashboardChange(here.app);
   const resave = (id: string, c: { name?: string; shared?: boolean }) => change.mutateAsync({ id, ...c });
   const menu = useRowMenu();
@@ -62,6 +66,11 @@ export function HomeDashboardsManage({ here, o }: { here: HomeBoxHere; o: HomeVi
   const failed = failedAs(false);
   const edit = (id: string) => void navigate({ to: `${here.base}/dashboards/${id}/edit` as never });
 
+  const createLayout = () =>
+    layout.mutate(undefined, {
+      onSuccess: (d) => void navigate({ to: `${here.base}/dashboards/${d.id}` as never }),
+      onError: failed,
+    });
   const create = () => {
     const draft = dashDraftNew(m.newName, w.edit.firstPage, false, api);
     save.mutate(dashDraftSave(draft), { onSuccess: (d) => edit(d.id), onError: failed });
@@ -77,7 +86,23 @@ export function HomeDashboardsManage({ here, o }: { here: HomeBoxHere; o: HomeVi
         <div className={ms.ptop}>
           <h1>{m.title}</h1>
           <div className={ms.acts}>
-            <button type="button" className={cx(s.btn, s.btnPri)} onClick={create} disabled={save.isPending}>
+            {homeDashboardWidgetsSpoken(api) ? (
+              <button
+                type="button"
+                className={s.btn}
+                onClick={createLayout}
+                disabled={save.isPending || layout.isPending}
+                data-dash-layout
+              >
+                {dashLayoutWords(o.locale).create}
+              </button>
+            ) : null}
+            <button
+              type="button"
+              className={cx(s.btn, s.btnPri)}
+              onClick={create}
+              disabled={save.isPending || layout.isPending}
+            >
               <Icon icon={Plus} size={16} />
               {m.new}
             </button>

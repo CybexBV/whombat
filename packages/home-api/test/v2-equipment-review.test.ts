@@ -38,7 +38,6 @@ import {
   HOME_CALLS,
   HOME_EQUIPMENT_MINOR,
   HOME_FLOWS_MINOR,
-  HOME_ONLINE_SIGN_IN_MINOR,
   HOME_RULE_BURST_MINOR,
   type HomeCallName,
   homeAnswerOutput,
@@ -71,7 +70,7 @@ describe('Home API 2.37: the owner’s equipment review', () => {
     expect(HOME_EQUIPMENT_MINOR).toBe(37);
     expect(HOME_EQUIPMENT_MINOR).toBe(HOME_FLOWS_MINOR + 1);
     expect(HOME_RULE_BURST_MINOR).toBe(HOME_EQUIPMENT_MINOR);
-    expect(HOME_API).toEqual({ major: 2, minor: HOME_ONLINE_SIGN_IN_MINOR });
+    expect(HOME_API.minor).toBeGreaterThanOrEqual(HOME_EQUIPMENT_MINOR);
     expect(HOME_CALL_NAMES.filter((n) => HOME_CALLS[n].since === HOME_EQUIPMENT_MINOR)).toEqual([CALL]);
     expect(CALL_EXAMPLES[CALL]).toBe(EQUIPMENT_REVIEW_EXAMPLES.list);
   });

@@ -341,6 +341,13 @@ the whole home, each floor and each room, and a lights section takes up to 96; `
 saves the whole dashboard once with the revision it was opened at, saying plainly when someone else saved first
 (`conflict`: their version opens) or it grew too big (`too_big`); a live change meanwhile leaves the edit as it is
 (`useHomeDashboardEditing`).
+On a 2.38 Home box, Manage dashboards can create a personal four-page layout from the devices the viewer can
+see (`dashboardLayout.ts`). It leaves the start choice alone. A leading whole-home lights band sits above the
+tabs on widget pages. The web uses a two-column grid where it fits. The phone keeps page order in one column.
+`dashboardVisibilityReact.ts` evaluates Show when on the displayed page. Unknown conditions stay visible.
+`dashboardSnapshot` treats restored readings as old and removes a cached forecast. Pages with contacts refresh
+their freshness regularly and after a live contact change. The viewer's own queries load favourites, health,
+media, camera events, activity, holds, rehearsals, history and usage. Opening a page never requests a picture.
 The editor and searchable widget library share `dashboardPreviewReact.ts`. The current page's resolved answer
 takes precedence over the device list, overview and scenes that `dashboardPreview.ts` uses to draw unsaved picks.
 The gallery, picker and editing surface use the dashboard's own section components. A web preview is inert and
@@ -713,7 +720,7 @@ views `homeBoxApp/cameras.ts`, reads and changes `camerasReact.ts`). The list is
 a camera the person's own grant opens, on the home network or the box's own Link. Its pieces are asked one at a time
 and the picture shows only when they came in order with the size and SHA-256 Home named and it starts as a JPEG; it
 lives in the hook's memory alone (a revoked blob address on the web, an uncached inline one on the phone) and goes on
-Close, after two minutes, when the grant goes, the session changes or another Home box opens. For live view (2.39), the app checks
+Close, after two minutes, when the grant goes, the session changes or another Home box opens. For live view (2.40), the app checks
 the camera's offered qualities and the person's stream grant. It opens a view on the home network in that
 session only. Each read of `cameras.live` brings at most one page of one JPEG. The app checks the complete
 frame before showing it and drops it on close or loss of access. Neither app receives a camera address for
@@ -763,7 +770,7 @@ home network or the box's own Link; a refusal for changed steps reads the review
 Revoking asks first and works from anywhere. A media step keeps exactly what it says, also for a player Home no longer
 lists, and pins its room in a routine only when the person asks for it.
 
-From 2.38 a scene can have up to eight player steps, each tied to its room. A scene that belongs to a room
+From 2.39 a scene can have up to eight player steps, each tied to its room. A scene that belongs to a room
 can only reach players there. The owner or an admin reviews and grants the scene's player steps separately.
 A person's press also needs their own rights. For Ask me, the confirmation carries the digest of the steps
 the person saw. The result lists how each step went. Shared screens and older apps can apply only the
@@ -784,7 +791,7 @@ Home refuses to start an oversized run. The owner or admin can switch it off and
 The owner can review **Online accounts** in Settings on the home network or the Home box's own Link
 (`onlineAccountsReact.ts`, web `HomeOnlineAccounts.tsx`, phone `OnlineAccountsPart.tsx`). The session and route
 bound what can be read. The page shows consent, unused scopes, quota, provider failures and appliance freshness.
-Only the owner's own session on the home network can offer provider sign-in (2.40). The operator must
+Only the owner's own session on the home network can offer provider sign-in (2.41). The operator must
 configure the provider, and the box must allow the connection. The standard box keeps it off. A start
 of `online.signIn` names the account, its revision and the read permissions shown. The owner types the
 short code on the provider's page, then asks Home to check. The app never gets a token or a device code.

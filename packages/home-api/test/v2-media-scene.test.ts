@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { HOME_CALLS } from '../src/v2/calls.js';
+import { HOME_DASHBOARD_WIDGETS_MINOR } from '../src/v2/dashboards.js';
 import { readCall } from '../src/v2/envelope.js';
-import { HOME_EQUIPMENT_MINOR } from '../src/v2/equipment-review.js';
 import { CALL_EXAMPLES } from '../src/v2/examples.js';
 import { answerForMinor } from '../src/v2/for-minor.js';
 import {
@@ -41,7 +41,7 @@ const BEFORE = HOME_MEDIA_SCENE_MINOR - 1;
 const AT = HOME_MEDIA_SCENE_MINOR;
 const HOME_BOX = { major: 2, minor: AT } as const;
 
-/** A scene row as an app of 2.37 reads it: no `media`, and something set. */
+/** A scene row as an app of 2.38 reads it: no `media`, and something set. */
 const SceneRow237 = z.strictObject({ ...SceneRow.shape, sets: SceneSets }).omit({ media: true });
 const ScenesList237 = z.strictObject({
   scenes: z.array(SceneRow237).max(100),
@@ -68,10 +68,10 @@ function strings(value: unknown, out: string[] = []): string[] {
   return out;
 }
 
-describe('Home API 2.38: media steps in scenes', () => {
-  it('is minor 38, after the equipment review', () => {
-    expect(HOME_MEDIA_SCENE_MINOR).toBe(38);
-    expect(HOME_MEDIA_SCENE_MINOR).toBe(HOME_EQUIPMENT_MINOR + 1);
+describe('Home API 2.39: media steps in scenes', () => {
+  it('is minor 39, after the dashboard widgets', () => {
+    expect(HOME_MEDIA_SCENE_MINOR).toBe(39);
+    expect(HOME_MEDIA_SCENE_MINOR).toBe(HOME_DASHBOARD_WIDGETS_MINOR + 1);
   });
 
   it('takes a scene with values and media steps, or media steps only, there and back', () => {
@@ -299,7 +299,7 @@ describe('older apps', () => {
     expect(scenesNamedIn({ scene: 'not-a-scene' })).toEqual([]);
   });
 
-  it('offer nothing of it below 2.38, and owners and admins put steps in scenes from it', () => {
+  it('offer nothing of it below 2.39, and owners and admins put steps in scenes from it', () => {
     expect(sceneMediaView(BEFORE, { role: 'owner' })).toEqual({ view: 'older' });
     expect(sceneMediaView(AT, { role: 'member' })).toEqual({ view: 'shown', edit: false });
     expect(sceneMediaView(AT, { role: 'admin' })).toEqual({ view: 'shown', edit: true });

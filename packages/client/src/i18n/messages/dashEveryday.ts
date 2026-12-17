@@ -1,0 +1,145 @@
+import { clientTree, treeCatalogs } from '../tree';
+
+/**
+ * The everyday dashboard widgets (Home API 2.38): My favourites, Open now and Device health, with their Manage, View
+ * all and detail sheets. Plain words a family understands, in English and informal-“je” Dutch, for the web and the
+ * phone. A tile's own states and the favourite picker keep Home's quick-access words (`homeQuickAccess.ts`).
+ */
+export const DASH_EVERYDAY_WORDS = treeCatalogs(
+  'dashEveryday',
+  {
+    common: {
+      viewAll: 'View all',
+      close: 'Close',
+      back: 'Back',
+      retry: 'Try again',
+      loading: 'Reading your home…',
+      notInRoom: 'Not in a room',
+      openDevice: 'Open device',
+      justNow: 'just now',
+      minutesAgo: { one: '1 min ago', other: '{count} min ago' },
+      at: 'at {time}',
+    },
+    favourites: {
+      title: 'My favourites',
+      manage: 'Manage',
+      manageTitle: 'My favourites',
+      manageLine: 'Only you see your choices. They show on every dashboard with My favourites.',
+      scene: 'Scene',
+      emptyTitle: 'No favourites yet',
+      emptyLine: 'Add the devices and scenes you use most. Only you see them.',
+      add: 'Add a favourite',
+      done: 'Done',
+    },
+    openNow: {
+      title: 'Open now',
+      allTitle: 'Doors and windows',
+      open: 'Open',
+      closed: 'Closed',
+      unknown: 'Unknown',
+      allClosed: { one: 'Closed', other: 'All {count} closed' },
+      checked: 'Checked {when}',
+      foot: '{closed} closed · {count} monitored',
+      updated: 'Updated {when}',
+      lastSeen: 'Last seen {when}',
+      lastSeenOpen: 'Last seen open {when}',
+      noReading: 'No current reading',
+      notContact: 'Doesn’t report open or closed',
+      removed: 'Removed contact',
+      removedLine: 'No longer on the Home box',
+      why: {
+        stale: 'Its last reading is too old to trust. Check the sensor’s power and connection.',
+        noReading: 'The Home box has no current reading from it, so Home can’t tell whether it is shut.',
+        notContact: 'It reports something other than open or closed, so Home can’t tell whether it is shut.',
+        removed: 'It was removed from the Home box. Choose another contact when you edit this dashboard.',
+      },
+      battery: 'Battery {percent}',
+    },
+    health: {
+      title: 'Device health',
+      offline: 'Offline',
+      lowBattery: 'Low battery',
+      noSignal: 'No signal since {since}',
+      foot: '{ok} of {count} devices healthy',
+      unknown: { one: '1 unknown', other: '{count} unknown' },
+      allHealthy: { one: 'Your device is healthy', other: 'All {count} devices healthy' },
+      noDevices: 'No devices yet',
+      allRooms: 'All rooms',
+      room: 'Room',
+      roomClear: 'Nothing in {room} needs a look',
+      loadError: 'Couldn’t read how your devices are.',
+      more: 'Show more',
+    },
+  },
+  {
+    common: {
+      viewAll: 'Alles bekijken',
+      close: 'Sluiten',
+      back: 'Terug',
+      retry: 'Opnieuw proberen',
+      loading: 'Je huis wordt gelezen…',
+      notInRoom: 'Niet in een ruimte',
+      openDevice: 'Apparaat openen',
+      justNow: 'zojuist',
+      minutesAgo: { one: '1 min geleden', other: '{count} min geleden' },
+      at: 'om {time}',
+    },
+    favourites: {
+      title: 'Mijn favorieten',
+      manage: 'Beheren',
+      manageTitle: 'Mijn favorieten',
+      manageLine: 'Alleen jij ziet je keuzes. Ze staan op elk dashboard met Mijn favorieten.',
+      scene: 'Scène',
+      emptyTitle: 'Nog geen favorieten',
+      emptyLine: 'Voeg de apparaten en scènes toe die je het meest gebruikt. Alleen jij ziet ze.',
+      add: 'Favoriet toevoegen',
+      done: 'Klaar',
+    },
+    openNow: {
+      title: 'Nu open',
+      allTitle: 'Deuren en ramen',
+      open: 'Open',
+      closed: 'Dicht',
+      unknown: 'Onbekend',
+      allClosed: { one: 'Dicht', other: 'Alle {count} dicht' },
+      checked: 'Gecontroleerd {when}',
+      foot: '{closed} dicht · {count} bewaakt',
+      updated: 'Bijgewerkt {when}',
+      lastSeen: 'Laatst gezien {when}',
+      lastSeenOpen: 'Laatst open gezien {when}',
+      noReading: 'Geen actuele meting',
+      notContact: 'Meldt niet of het open of dicht is',
+      removed: 'Verwijderd contact',
+      removedLine: 'Staat niet meer op de Home box',
+      why: {
+        stale:
+          'De laatste meting is te oud om op te vertrouwen. Controleer de stroom en de verbinding van de sensor.',
+        noReading: 'De Home box heeft er geen actuele meting van, dus Home weet niet of het dicht is.',
+        notContact: 'Het meldt iets anders dan open of dicht, dus Home weet niet of het dicht is.',
+        removed: 'Het is van de Home box verwijderd. Kies een ander contact als je dit dashboard bewerkt.',
+      },
+      battery: 'Batterij {percent}',
+    },
+    health: {
+      title: 'Apparaatstatus',
+      offline: 'Offline',
+      lowBattery: 'Batterij bijna leeg',
+      noSignal: 'Geen signaal sinds {since}',
+      foot: '{ok} van {count} apparaten in orde',
+      unknown: { one: '1 onbekend', other: '{count} onbekend' },
+      allHealthy: { one: 'Je apparaat is in orde', other: 'Alle {count} apparaten in orde' },
+      noDevices: 'Nog geen apparaten',
+      allRooms: 'Alle ruimtes',
+      room: 'Ruimte',
+      roomClear: 'Niets in {room} heeft aandacht nodig',
+      loadError: 'Kon niet lezen hoe het met je apparaten gaat.',
+      more: 'Meer tonen',
+    },
+  },
+);
+
+/** The everyday widgets' words, in the page's language. */
+export function dashEverydayWords(locale?: string | null) {
+  return clientTree(locale, DASH_EVERYDAY_WORDS);
+}
+export type DashEverydayWords = ReturnType<typeof dashEverydayWords>;

@@ -1,8 +1,8 @@
 /**
- * Home API 2.39: live view of a camera, sent by the Home box itself as JPEG frames in its answers (`cameras.live`).
+ * Home API 2.40: live view of a camera, sent by the Home box itself as JPEG frames in its answers (`cameras.live`).
  *
  * Neither app can play a console's RTSPS stream inside the app, and handing its address to another app would give a
- * bearer secret away. From 2.39 the Home box reads the camera and answers the person's app with real JPEG frames in
+ * bearer secret away. From 2.40 the Home box reads the camera and answers the person's app with real JPEG frames in
  * pages: never an address, a URL or anything else to fetch a picture with.
  *
  * - **Who and where.** A person, for themselves, with their own stream grant of that camera, only on the home network,
@@ -28,7 +28,7 @@
  * - **Nothing kept.** Frames live in memory only, for the view that asked. The Home box never writes, logs or records
  *   a frame, keeps it for anyone else or retries anything; the app keeps a frame only while it shows it.
  *
- * Refusals and ends are answers of the call, so 2.39 adds no error code and no live message. Below 2.39 `cameras.live`
+ * Refusals and ends are answers of the call, so 2.40 adds no error code and no live message. Below 2.40 `cameras.live`
  * is `unknown_call` and a camera row has no `liveView` (`withoutCameraLive`).
  */
 import { z } from 'zod';
@@ -51,7 +51,7 @@ import { fitsHomePage } from './targets.js';
 import type { HomeRoute } from './tunnel.js';
 
 /** The minor of major 2 that brings live view. */
-export const HOME_CAMERA_LIVE_MINOR = 39;
+export const HOME_CAMERA_LIVE_MINOR = 40;
 
 /* Limits ---------------------------------------------------------------------------------------------------------- */
 
@@ -316,7 +316,7 @@ export function cameraLiveEnd(why: string): CameraLiveEnd {
 
 /**
  * The live-view qualities an app may offer for `row` at the minor agreed and by the route of its session: the row's own
- * `liveView` on the home network from 2.39, and nothing else. A row's stream or snapshot qualities never count.
+ * `liveView` on the home network from 2.40, and nothing else. A row's stream or snapshot qualities never count.
  */
 export function cameraLiveQualities(
   minor: number,
@@ -331,7 +331,7 @@ export function cameraLiveQualities(
 
 /* Older askers ---------------------------------------------------------------------------------------------------- */
 
-/** A camera row without what 2.39 added (`liveView`): the same object when it has none. */
+/** A camera row without what 2.40 added (`liveView`): the same object when it has none. */
 export function cameraRowWithoutLive(row: CameraRow): CameraRow {
   if (!Object.hasOwn(row, 'liveView')) return row;
   const { liveView: _liveView, ...rest } = row;
@@ -339,7 +339,7 @@ export function cameraRowWithoutLive(row: CameraRow): CameraRow {
 }
 
 /**
- * An answer as an asker below 2.39 hears it: `cameras`' rows without `liveView`, the same object when none has one; any
+ * An answer as an asker below 2.40 hears it: `cameras`' rows without `liveView`, the same object when none has one; any
  * other answer as it is. `cameras.live` itself is `unknown_call` to such an asker (`readCall`).
  */
 export function withoutCameraLive<N extends HomeCallName>(

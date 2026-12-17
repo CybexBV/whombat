@@ -34,6 +34,7 @@ import {
   type DashboardView,
   DashboardViewInput,
   dashboardFitsBefore216,
+  dashboardNeedsWidgets,
   dashboardPageRefs,
   dashboardPagesBefore216,
   dashboardRefs,
@@ -42,6 +43,7 @@ import {
   HOME_API,
   HOME_DASHBOARD_LIGHTS_MINOR,
   HOME_DASHBOARD_PAGES_MINOR,
+  HOME_DASHBOARD_WIDGETS_MINOR,
   HOME_DASHBOARDS_MAX,
   HOME_MOVE_IN_MINOR,
   HOME_PERSONAL_DASHBOARDS_MAX,
@@ -543,6 +545,7 @@ export function createFakeHomeDashboards(options: FakeHomeDashboardsOptions): Fa
   const makerOf = (m: 'owner' | 'admin') => (m === 'owner' ? options.owner : options.admin);
   const minor = options.minor ?? HOME_API.minor;
   /** Below 2.15 a dashboard is answered whole; below 2.16 its lights by their values and 16 dashboards in all. */
+  const widgets = minor >= HOME_DASHBOARD_WIDGETS_MINOR;
   const whole = minor < HOME_DASHBOARD_PAGES_MINOR;
   const lightsAsRows = minor >= HOME_DASHBOARD_LIGHTS_MINOR;
   const apart = minor >= HOME_PERSONAL_DASHBOARDS_MINOR;
@@ -730,7 +733,17 @@ export function createFakeHomeDashboards(options: FakeHomeDashboardsOptions): Fa
       const add = (x: Value) => {
         if (listed.has(x.id)) return;
         listed.add(x.id);
-        values.push(valueRow(dp, x));
+        const observed = dp.device.health?.lastSeen ?? x.since;
+        const state = dp.device.health?.state;
+        values.push({
+          ...valueRow(dp, x),
+          ...(widgets
+            ? {
+                ...(observed ? { observed } : {}),
+                fresh: x.reading !== null && state !== 'unknown' && state !== 'not_responding',
+              }
+            : {}),
+        });
       };
       add(v);
       // A blind brings its Stop where its device has one.
@@ -804,6 +817,25 @@ export function createFakeHomeDashboards(options: FakeHomeDashboardsOptions): Fa
       dashboard: d,
       mine: d.maker === who.person,
       page: page.key,
+      ...(widgets && page.sections.some((s) => s.kind === 'weather')
+        ? {
+            forecast: {
+              source: 'Linden Lane',
+              updated: at(0),
+              hours: [18, 18, 17, 16, 15, 14].map((temperature, i) => ({
+                at: new Date((Math.floor(options.now().getTime() / 3600000) + i) * 3600000).toISOString(),
+                temperature,
+                rain: [10, 20, 45, 75, 60, 25][i] ?? 0,
+                sky:
+                  i === 0
+                    ? ('partly_cloudy' as const)
+                    : i === 3 || i === 4
+                      ? ('rain' as const)
+                      : ('cloudy' as const),
+              })),
+            },
+          }
+        : {}),
       values,
       rooms,
       lights: [...named, ...rest].slice(0, DASHBOARD_PAGE_LIGHTS_MAX),
@@ -1008,6 +1040,8 @@ export function createFakeHomeDashboards(options: FakeHomeDashboardsOptions): Fa
           });
         const { dashboard, revision } = parsed.data;
         // A Home box below 2.16 has no “All off” chip and keeps 48 lights a page.
+        if (!widgets && dashboardNeedsWidgets(dashboard.pages))
+          return refuse({ code: 'invalid_input', paths: ['dashboard.pages'] });
         if (!lightsAsRows && !dashboardFitsBefore216(dashboard.pages))
           return refuse({ code: 'invalid_input', paths: ['dashboard.pages'] });
         const before = dashboard.id ? list.find((d) => d.id === dashboard.id) : undefined;

@@ -3,13 +3,17 @@
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import type { HomeViewOptions } from '@whombat/client/home-box';
 import {
+  DASH_SHOW_WHEN,
   type DashboardSectionKind,
   type DashboardView,
   type DashDraft,
   type DashEdit,
+  type DashShowWhen,
+  dashAirSlot,
   dashCanAddItems,
   dashDraftSave,
   dashFigure,
+  dashItemFixed,
   dashItems,
   dashPickKind,
   type HomeDashboardWords,
@@ -44,7 +48,9 @@ import {
   Check,
   ChevronDown,
   ChevronLeft,
+  ChevronRight,
   ChevronUp,
+  Eye,
   type LucideIcon,
   Pencil,
   Plus,
@@ -613,8 +619,24 @@ function EditSection({
       >
         <WidgetPreview editor={editor} section={section} />
       </Touchable>
+      {draft.widgets ? (
+        <ShowWhen
+          e={e}
+          when={sec.showWhen ?? null}
+          onChange={(when) => edit({ type: 'sectionShowWhen', index, when })}
+        />
+      ) : null}
       {selected ? (
         <View style={{ gap: 10 }}>
+          {sec.kind === 'gauge' ? (
+            <GaugeRange
+              key={`${sec.value}-${sec.min}-${sec.max}`}
+              e={e}
+              min={sec.min}
+              max={sec.max}
+              onChange={(min, max) => edit({ type: 'sectionRange', index, min, max })}
+            />
+          ) : null}
           {toggle ? (
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 44 }}>
               <DashSwitch on={toggle.on} label={toggle.label} onChange={setOption} />
@@ -658,15 +680,123 @@ function EditSection({
                 last={j === items.length - 1}
                 move={(by) => edit({ type: 'itemMove', section: index, item: j, by })}
               />
-              <Text size={14}>{it.name}</Text>
-              <SmallX
-                label={fill(e.removeItem, { name: it.name })}
-                onPress={() => edit({ type: 'itemRemove', section: index, item: j })}
-              />
+              <Text size={14} style={dashItemFixed(sec, j) ? { paddingRight: 12 } : undefined}>
+                {it.name}
+              </Text>
+              {dashItemFixed(sec, j) ? null : (
+                <SmallX
+                  label={fill(e.removeItem, { name: it.name })}
+                  onPress={() => edit({ type: 'itemRemove', section: index, item: j })}
+                />
+              )}
             </View>
           ))}
           {dashCanAddItems(sec) ? <DashedButton label={e.add} onPress={onAddItems} /> : null}
         </View>
+      ) : null}
+    </View>
+  );
+}
+
+/** When a widget shows (Home API 2.38), from a menu as the mock's edit row; every widget shows while editing. */
+function ShowWhen({
+  e,
+  when,
+  onChange,
+}: {
+  e: HomeDashboardWords['edit'];
+  when: DashShowWhen | null;
+  onChange: (when: DashShowWhen | null) => void;
+}) {
+  const theme = useTheme();
+  const now = when ? e.when[when] : e.when.always;
+  return (
+    <View style={{ gap: 4 }}>
+      <DashMenu
+        label={`${e.showWhen}: ${now}`}
+        title={e.showWhen}
+        items={[
+          { id: 'always', title: e.when.always, checked: when === null, onPick: () => onChange(null) },
+          ...DASH_SHOW_WHEN.map((x) => ({
+            id: x,
+            title: e.when[x],
+            checked: when === x,
+            onPick: () => onChange(x),
+          })),
+        ]}
+        style={{
+          flexDirection: 'row',
+          alignItems: 'center',
+          gap: 9,
+          minHeight: 44,
+          paddingHorizontal: 12,
+          borderRadius: 12,
+          backgroundColor: theme.colors.sf2,
+        }}
+      >
+        <Eye size={17} color={theme.colors.ink2} />
+        <Text size={14} color={theme.colors.ink2} numberOfLines={1} style={{ flex: 1 }}>
+          {now}
+        </Text>
+        <ChevronRight size={16} color={theme.colors.mut} />
+      </DashMenu>
+      {when ? (
+        <Text size={12.5} lh={1.4} color={theme.colors.mut}>
+          {e.showWhenHint}
+        </Text>
+      ) : null}
+    </View>
+  );
+}
+
+/** A gauge's range, saved when both ends make sense. */
+function GaugeRange({
+  e,
+  min,
+  max,
+  onChange,
+}: {
+  e: HomeDashboardWords['edit'];
+  min: number;
+  max: number;
+  onChange: (min: number, max: number) => void;
+}) {
+  const theme = useTheme();
+  const [low, setLow] = useState(String(min));
+  const [high, setHigh] = useState(String(max));
+  const lo = Number(low.replace(',', '.'));
+  const hi = Number(high.replace(',', '.'));
+  const bad =
+    low.trim() === '' || high.trim() === '' || !Number.isFinite(lo) || !Number.isFinite(hi) || lo >= hi;
+  const commit = () => {
+    if (!bad && (lo !== min || hi !== max)) onChange(lo, hi);
+  };
+  return (
+    <View style={{ gap: 6 }} accessibilityLabel={e.range}>
+      <View style={{ flexDirection: 'row', gap: 10 }}>
+        <View style={{ flex: 1 }}>
+          <FormField
+            label={e.rangeMin}
+            value={low}
+            onChangeText={setLow}
+            onEndEditing={commit}
+            keyboardType="numbers-and-punctuation"
+          />
+        </View>
+        <View style={{ flex: 1 }}>
+          <FormField
+            label={e.rangeMax}
+            value={high}
+            onChangeText={setHigh}
+            onEndEditing={commit}
+            keyboardType="numbers-and-punctuation"
+          />
+        </View>
+      </View>
+      {bad ? (
+        <Text size={13} color={theme.colors.bad} accessibilityLiveRegion="polite">
+          {e.rangeBad}
+        </Text>
       ) : null}
     </View>
   );
@@ -716,6 +846,7 @@ function CloseButton({ label, onPress }: { label: string; onPress: () => void })
 }
 
 function pickTitle(kind: DashboardSectionKind, e: HomeDashboardWords['edit']): string {
+  if (kind in e.pickMore) return e.pickMore[kind as keyof typeof e.pickMore];
   switch (kind) {
     case 'climate':
     case 'greeting':
@@ -753,6 +884,8 @@ function Picker({ editor, kind }: { editor: DashboardEditor; kind: DashboardSect
   const {
     pick,
     max,
+    min,
+    unit,
     find,
     setFind,
     picked,
@@ -904,8 +1037,13 @@ function Picker({ editor, kind }: { editor: DashboardEditor; kind: DashboardSect
                   />
                 ))
               : null}
+            {unit ? (
+              <Text size={13.5} color={theme.colors.mut} numberOfLines={1} style={{ flexShrink: 1 }}>
+                {fill(e.sameUnit, { unit })}
+              </Text>
+            ) : null}
             <Text size={13.5} color={theme.colors.mut} style={{ marginLeft: 'auto' }}>
-              {fill(e.max, { n: max })}
+              {min > 1 && picked.length < min ? fill(e.atLeast, { n: min }) : fill(e.max, { n: max })}
             </Text>
           </View>
         ) : null}
@@ -923,7 +1061,15 @@ function Picker({ editor, kind }: { editor: DashboardEditor; kind: DashboardSect
           : null}
         {groups.flatMap((g) => [
           head(g.room),
-          ...g.values.map((v) => row(v.value, v.name, v.deviceName, dashFigure(v.reading, o.locale).text)),
+          ...g.values.map((v) => {
+            const slot = kind === 'air' ? dashAirSlot(v) : null;
+            return row(
+              v.value,
+              v.name,
+              slot ? `${e.slots[slot]} · ${v.deviceName}` : v.deviceName,
+              dashFigure(v.reading, o.locale).text,
+            );
+          }),
         ])}
         {pick === 'rooms' ? rooms.map((r) => row(r.room, r.name, null, null)) : null}
         {pick === 'scenes' ? sceneList.map((x) => row(x.scene, x.name, null, null)) : null}
@@ -933,7 +1079,9 @@ function Picker({ editor, kind }: { editor: DashboardEditor; kind: DashboardSect
             <FormField label={e.pick.note} value={text} onChangeText={setText} multiline maxLength={280} />
           </View>
         ) : null}
-        {empty ? <DashQuiet text={e.nothing} /> : null}
+        {empty ? (
+          <DashQuiet text={kind in e.needs ? e.needs[kind as keyof typeof e.needs] : e.nothing} />
+        ) : null}
       </ScrollView>
       <View
         style={{

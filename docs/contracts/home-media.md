@@ -7,7 +7,7 @@ lets a routine act on them with a grant an owner or admin gave after reading its
 - `media`, `media.act`, `media.review`, `media.grant` and `media.revoke` (`v2/media.ts`).
 - A rule's media step and the action it holds (`v2/media-steps.ts`, `RuleDo` in `v2/rules.ts`).
 - What an older app hears of a rule's media steps (`v2/media-for-minor.ts`).
-- From 2.38, a scene's media steps, a press's outcomes and what an older app hears of them (`v2/media-scene.ts`,
+- From 2.39, a scene's media steps, a press's outcomes and what an older app hears of them (`v2/media-scene.ts`,
   `v2/media-scene-for-minor.ts`, “Media in scenes” below).
 - Examples in a made-up home are in `v2/media-examples.ts` and `v2/media-scene-examples.ts`.
 
@@ -100,10 +100,10 @@ reads as one wait of a second, and an until whose steps were all media as no unt
 and an edit is refused (`ruleEditRefusal`), so an older app never saves over a media step. An older app can't send one
 (`readCall` answers `invalid_input` at its place), and a 2.35 app offers none to an older Home box.
 
-## Media in scenes (2.38)
+## Media in scenes (2.39)
 
-From Home API 2.38 (`HOME_MEDIA_SCENE_MINOR`) a scene may hold up to eight media steps besides its values, or media
-steps only. Film night sets the attic lights, then turns the projector on, lowers the screen and picks HDMI 1. 2.38 adds
+From Home API 2.39 (`HOME_MEDIA_SCENE_MINOR`) a scene may hold up to eight media steps besides its values, or media
+steps only. Film night sets the attic lights, then turns the projector on, lowers the screen and picks HDMI 1. 2.39 adds
 no call, error code or live message; it adds fields to the scene calls' inputs and answers.
 
 ### The steps
@@ -129,10 +129,10 @@ rule's do. Without a grant that covers a step, that step refuses `no_grant` and 
 
 | Who presses | Values | Media steps |
 |---|---|---|
-| A person, app at 2.38 or later | sent | within the grant and what they may do now: role, Off, Ask me with `confirm` |
+| A person, app at 2.39 or later | sent | within the grant and what they may do now: role, Off, Ask me with `confirm` |
 | A rule that applies the scene | sent | within the grant; an Ask me player refuses `needs_confirm` |
 | A linked Whombat's screen | sent | never run, never in its answer |
-| A person, app below 2.38 | sent | never run, never in its answer |
+| A person, app below 2.39 | sent | never run, never in its answer |
 
 `sceneMediaRunsFor` says which. A scene of media steps only is refused where its steps don't run
 (`sceneApplyRefusal`): `unsupported_version` for an older app, `not_controllable` (`not_on_this_screen`) for a screen.
@@ -141,7 +141,7 @@ ask refuse `needs_confirm` and the rest go on.
 
 ### Older apps
 
-Below 2.38 an app hears a scene without `media`, never a scene of media steps only (`scenes` leaves it out of the page
+Below 2.39 an app hears a scene without `media`, never a scene of media steps only (`scenes` leaves it out of the page
 and its `total`), and a press without media outcomes (`withoutSceneMedia`, through `answerForMinor`). It can't send
 `media` or `confirm` (`sceneMediaInputAt`). The Home box refuses its edit of a scene with media steps and its save of a
 draft that has them (`sceneEditRefusal` with the stored or drafted steps). It also refuses its rule, flow or template
@@ -176,12 +176,12 @@ may stay. So an older app never saves over a media step, and never adds an effec
    review (`rules.operations`) at its place after the values, as a rule's media step is.
 8. Drop a scene's media grant when the scene is deleted. Changing the steps keeps the grant, which never widens: a step
    it doesn't cover refuses until the scene is reviewed and granted again.
-9. Below 2.38, refuse what “Older apps” lists: `sceneMediaInputAt` in `readCall`, `sceneEditRefusal` on `scenes.draft`
+9. Below 2.39, refuse what “Older apps” lists: `sceneMediaInputAt` in `readCall`, `sceneEditRefusal` on `scenes.draft`
    and `scenes.save`, and `sceneMediaDraftRefusal` on every draft that names scenes.
 
-### What a 2.38 app must do
+### What a 2.39 app must do
 
-1. Offer scenes' media steps only to a Home box of 2.38 or later (`sceneMediaView`). Never send `media` or `confirm` to
+1. Offer scenes' media steps only to a Home box of 2.39 or later (`sceneMediaView`). Never send `media` or `confirm` to
    an older one.
 2. In the scene editor (owners and admins, `edit`), offer each player's actions, sources, presets and keys from its
    `may` in `media`, within its ceiling. Pin each step to its player's room. In a room's scene offer only that room's

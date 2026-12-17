@@ -38,6 +38,14 @@ the combined installer with `--keep-guests`.
   far it’s closed. Use the slider for a position or Stop to halt it where supported. All off in Lights asks first
   and covers just this room. Arrange cards at the bottom moves a card up, down or to the top for every room on
   this device. Reset order restores the usual order. Saved dashboard pages keep their own layout.
+- On Home API 2.38, choose Manage dashboards → Create from widget layout for a personal Overview, Living room,
+  Outside and Insights. The app picks available sensors and a lamp. Check those choices in Edit. Your start stays
+  the same. Add widgets there for favourites, open contacts, device health, comparisons, gauges, air and fan,
+  light colour, media, camera, temporary changes, automation activity, energy use, forecast, alarm and watering.
+  Show when hides a widget until a condition applies. Edit still shows it. Unknown contacts stay visible.
+  A shared dashboard shows each person's own favourites. A camera picture takes a tap and camera access.
+  Forecast requires an operator-provided feed. Alarm and watering rehearse only. Resume and Extend depend on
+  which holds Home reports and allows you to change. Older apps need an update to open a layout with these features.
 - From Home API 2.14, Manage dashboards lets you choose a start or go back to the default dashboard. Your chosen
   start keeps its pages. Use the tabs to switch pages. Sections can show the date and weather, figures, people, rooms,
   page links, readings, lights, all lights, scenes, blinds, climate, switches, energy, the car charger and a note. Each person
@@ -341,7 +349,7 @@ the combined installer with `--keep-guests`.
   as home. Accepting an alert for delivery doesn't mean it reached the phone. A reply can expire.
 - Home shows camera events under **Around the house**. A doorbell ring doesn't give picture access. The owner
   chooses a person, a camera and a time limit in Settings → **Camera access**. A snapshot needs that person's
-  permission and the home network or the box's own Link. From Home 2.39, a camera that
+  permission and the home network or the box's own Link. From Home 2.40, a camera that
   offers live view can show it in the app on the home network with a stream grant. A snapshot grant alone
   won’t open live view. A shared screen can’t show either picture.
 - **Climate, water and charging** on Home runs on simulated equipment. The owner can try a draft,
@@ -357,7 +365,7 @@ the combined installer with `--keep-guests`.
 - On Home, open **Players and screens** to see what the player can do. If a press gets no answer, check the
   equipment before pressing again. The app won't repeat it. Owners and admins can review a routine's player
   actions, grant them for a chosen time on the home network or the box's own Link, and revoke them anywhere.
-  From Home 2.38, a scene can have player actions too. Review and grant those for the scene itself. A
+  From Home 2.39, a scene can have player actions too. Review and grant those for the scene itself. A
   room scene can use only players in that room. A shared screen can still set the lights, but it skips
   player actions. Check each result before trying again.
 - From Home 2.37 **Automations** shows when a routine would send too many commands together.

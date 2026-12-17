@@ -37,7 +37,7 @@
  * the workshop's sources without camera rows (`withoutCameraSources`), and the Home box answers such an app's change to
  * a camera row `not_found`, as for a source it never listed (`eventSourceShownAt`).
  *
- * From 2.39 a person's row may also list the live-view qualities their stream grant opens now (`liveView`), and the
+ * From 2.40 a person's row may also list the live-view qualities their stream grant opens now (`liveView`), and the
  * Home box sends live view itself as JPEG frames in its answers (`camera-live.ts`).
  */
 import { z } from 'zod';
@@ -81,7 +81,7 @@ export const CAMERA_STREAM_QUALITIES = ['low', 'medium', 'high'] as const;
 export const CameraStreamQuality = z.enum(CAMERA_STREAM_QUALITIES);
 export type CameraStreamQuality = z.infer<typeof CameraStreamQuality>;
 /**
- * From 2.39, the qualities of live view: JPEG frames the Home box itself sends in its answers (`camera-live.ts`), each
+ * From 2.40, the qualities of live view: JPEG frames the Home box itself sends in its answers (`camera-live.ts`), each
  * with a size limit of its own (`CAMERA_LIVE_FRAME_MAX_BYTES`). A quality of its own, never a stream's or a snapshot's:
  * a camera may give an RTSPS stream or a snapshot and no live frames.
  */
@@ -118,7 +118,7 @@ const time = (at: string) => Date.parse(at);
 /**
  * One camera: names and event state, and for a person the media their own grants open now (`media`) with the
  * qualities to ask for. A quality is listed only for media the asker may have, so a row without media holds nothing
- * to fetch a picture with. From 2.39 a person's row may add live view's qualities (`liveView`), with a stream grant.
+ * to fetch a picture with. From 2.40 a person's row may add live view's qualities (`liveView`), with a stream grant.
  */
 export const CameraRow = z
   .strictObject({
@@ -140,9 +140,9 @@ export const CameraRow = z
       .refine(unique, 'each once'),
     stream: z.array(CameraStreamQuality).max(CAMERA_STREAM_QUALITIES.length).refine(unique, 'each once'),
     /**
-     * From 2.39: the live-view qualities the person's stream grant opens now, on the home network, as the camera's
+     * From 2.40: the live-view qualities the person's stream grant opens now, on the home network, as the camera's
      * source says it gives live frames (`cameras.live`); absent when there are none. Never read from `stream` or
-     * `snapshot`: an app offers live view only by this list. An asker below 2.39 never hears it (`withoutCameraLive`).
+     * `snapshot`: an app offers live view only by this list. An asker below 2.40 never hears it (`withoutCameraLive`).
      */
     liveView: z
       .array(CameraLiveQuality)

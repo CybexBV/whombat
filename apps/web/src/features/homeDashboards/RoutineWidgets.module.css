@@ -1,0 +1,333 @@
+/*
+ * The Automation activity and Temporary changes widgets (docs/design-handoff/home-dashboard-widgets/): the widget card,
+ * a run's row and its sheet, a hold with its end, Resume and Extend. Tokens only.
+ */
+
+.card {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card-large);
+  background: var(--sf);
+  padding: 18px 20px;
+  container: widget / inline-size;
+  font-family: var(--font-sans);
+  color: var(--ink);
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 28px;
+  margin-bottom: 15px;
+}
+
+.headIcon {
+  flex: none;
+  color: var(--brand);
+}
+
+.title {
+  margin: 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 18px;
+  line-height: 1.22;
+  letter-spacing: -0.025em;
+  font-weight: 650;
+}
+
+.side {
+  margin-left: auto;
+  color: var(--mut);
+  font-size: 13px;
+}
+
+.card :where(button):focus-visible {
+  outline: 3px solid var(--brand);
+  outline-offset: 3px;
+}
+
+.grow {
+  display: grid;
+  flex: 1;
+  gap: 2px;
+  min-width: 0;
+}
+
+.small {
+  display: block;
+  font-size: 13px;
+  line-height: 1.38;
+  color: var(--mut);
+}
+
+.name {
+  font-weight: 620;
+}
+
+.warnText {
+  color: var(--warn-text);
+}
+
+/* A row: a run, or a hold after the first ------------------------------------------------------------------------- */
+
+.item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 60px;
+  padding: 12px 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+
+button.item {
+  cursor: pointer;
+}
+
+button.item:hover .name {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.item + .item {
+  border-top: 1px solid var(--line);
+}
+
+.item:last-child {
+  padding-bottom: 4px;
+}
+
+.icon {
+  flex: none;
+  color: var(--brand);
+}
+
+.lit {
+  color: var(--chart2);
+}
+
+.warnIcon {
+  color: var(--warn);
+}
+
+.ok {
+  color: var(--ok);
+}
+
+.time {
+  flex: none;
+  font-family: var(--font-mono);
+  font-size: 14px;
+  letter-spacing: -0.045em;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink2);
+}
+
+.chev {
+  flex: none;
+  color: var(--mut);
+}
+
+/* A hold ------------------------------------------------------------------------------------------------------- */
+
+.hold {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.big {
+  margin-top: 15px;
+  font-size: 29px;
+  line-height: 1.24;
+  letter-spacing: -0.055em;
+  font-weight: 600;
+}
+
+.bottom {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: auto;
+  padding-top: 14px;
+}
+
+.more {
+  margin-top: 10px;
+  border-top: 1px solid var(--line);
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 37px;
+  padding: 7px 13px;
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-button);
+  background: transparent;
+  color: var(--ink);
+  font: 560 14px / 1.2 var(--font-sans);
+  cursor: pointer;
+  transition:
+    background 0.15s,
+    transform 0.15s;
+}
+
+.btn:hover:not(:disabled) {
+  background: var(--sf2);
+}
+
+.btn:active:not(:disabled) {
+  transform: scale(0.976);
+}
+
+.btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.solid,
+.solid:hover:not(:disabled) {
+  border-color: transparent;
+  background: var(--btn);
+  color: var(--btnfg);
+}
+
+.ask {
+  display: grid;
+  gap: 10px;
+  margin-top: 12px;
+  padding: 12px;
+  border-radius: var(--radius-button);
+  background: var(--sf2);
+  font-size: 14px;
+}
+
+.ask p {
+  margin: 0;
+}
+
+.steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.status {
+  margin: 8px 0 0;
+  font-size: 13px;
+  color: var(--mut);
+}
+
+.status:empty {
+  display: none;
+}
+
+.quiet {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: var(--radius-button);
+  background: var(--sf2);
+  color: var(--mut);
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.quiet > svg {
+  flex: none;
+}
+
+.foot {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+  font-size: 13px;
+  color: var(--mut);
+}
+
+.foot > svg {
+  flex: none;
+  color: var(--ok);
+}
+
+.footWrap {
+  margin-top: auto;
+  padding-top: 14px;
+}
+
+/* A run's sheet ------------------------------------------------------------------------------------------------- */
+
+.sheet {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+
+.sheet p {
+  margin: 0;
+  color: var(--mut);
+  line-height: 1.55;
+}
+
+.sheetHead {
+  font-weight: 620;
+}
+
+.sent {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sent li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 0;
+  font-size: 14px;
+}
+
+.sent li + li {
+  border-top: 1px solid var(--line);
+}
+
+.sentState {
+  flex: none;
+  color: var(--mut);
+}
+
+.label {
+  color: var(--mut);
+  font: 500 11px / 1.45 var(--font-mono);
+  letter-spacing: 0.065em;
+  text-transform: uppercase;
+}
+
+@media (max-width: 860px) {
+  .card {
+    padding: 16px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .btn {
+    transition: none;
+  }
+}

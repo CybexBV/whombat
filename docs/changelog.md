@@ -5,6 +5,7 @@ them once they have been tried on Beta.
 
 ## 17 December 2026
 
+- Create a Home dashboard from a four-page layout, or add widgets for open windows, favourites, music, weather, energy use and more. Choose when each widget appears.
 - On Android, the switch for your Home's phone messages stays on instead of saying over and over that it is turning
   on.
 - In Whombat Home on the web and phone, search for widgets, see them with your own readings, drag them into order and preview the page before you save.

@@ -6,10 +6,14 @@ import {
   type DashDraft,
   type DashEdit,
   type DashPickValue,
+  dashAirSlot,
   dashEdit,
+  dashIsWidgetKind,
   dashItems,
   dashPickFound,
   dashPickGroups,
+  dashPickKind,
+  dashPickUnit,
   dashSectionOf,
 } from './dashboardEdit';
 import {
@@ -101,6 +105,9 @@ export function dashPreviewData(
         room: row.room,
         reading: v.reading,
         control: v.writable && v.range ? { word: v.id.slice(row.id.length + 1), range: v.range } : null,
+        // A pick the box hasn't resolved yet is as fresh as its device says; without its health, not known.
+        ...(row.health?.lastSeen ? { observed: row.health.lastSeen } : {}),
+        ...(row.health && row.health.state !== 'unknown' ? { fresh: row.health.state === 'ok' } : {}),
       };
       values.set(v.id, value);
       if (row.kind !== 'light') continue;
@@ -166,13 +173,59 @@ export function previewSection(input: DashPageInput, section: DashboardSection) 
   return dashSections({ ...input, page: { ...input.page, sections: [section] } })[0];
 }
 
-/** Short examples from this home, never silently picked for the person. A device search also narrows the examples. */
+/** The values a library example of a 2.38 kind shows: a few that belong together, as a person would pick them. */
+function examplePicks(
+  kind: DashboardSection['kind'],
+  matches: readonly DashPickValue[],
+): readonly DashPickValue[] {
+  switch (kind) {
+    case 'open_now':
+      return matches.slice(0, 4);
+    case 'compare': {
+      // The unit most readings share, up to three of them.
+      const byUnit = new Map<string, DashPickValue[]>();
+      for (const v of matches) {
+        const unit = dashPickUnit(v);
+        if (unit) byUnit.set(unit, [...(byUnit.get(unit) ?? []), v]);
+      }
+      const best = [...byUnit.values()].sort((a, b) => b.length - a.length)[0] ?? [];
+      return best.slice(0, 3);
+    }
+    case 'air': {
+      // A humidity with the temperature of its own device, else its room; and that device's or room's fan.
+      const of = (slot: ReturnType<typeof dashAirSlot>) => matches.filter((v) => dashAirSlot(v) === slot);
+      const near = (list: DashPickValue[], to: DashPickValue) =>
+        list.find((v) => v.device === to.device) ?? list.find((v) => !!to.room && v.room === to.room);
+      const temps = of('temperature');
+      const fans = of('fan');
+      for (const h of of('humidity')) {
+        const t = near(temps, h);
+        if (t) return [t, h, ...[near(fans, h)].filter((f): f is DashPickValue => !!f)];
+      }
+      return [];
+    }
+    case 'colour_light':
+      return matches.slice(0, 1);
+    case 'gauge':
+      return [...matches]
+        .sort((a, b) => Number(dashPickUnit(b) === '%') - Number(dashPickUnit(a) === '%'))
+        .slice(0, 1);
+    default:
+      return matches.slice(0, kind === 'climate' ? 1 : 2);
+  }
+}
+
+/**
+ * Short examples from this home, never silently picked for the person. A device search also narrows the examples.
+ * `widgets`: the Home box keeps the 2.38 kinds; without it each is listed as `newer`, with no example.
+ */
 export function dashboardLibrary(
   input: DashPageInput,
   values: readonly DashPickValue[],
   w: HomeDashboardWords,
   query: string,
-) {
+  widgets = true,
+): { kind: DashboardSection['kind']; section: ReturnType<typeof previewSection>; newer?: true }[] {
   const { view, page } = input;
   return DASH_KINDS.flatMap((kind) => {
     const words = w.kinds[kind];
@@ -192,10 +245,13 @@ export function dashboardLibrary(
           ? scenes.length
           : kind === 'pages'
             ? pages.length
-            : ['greeting', 'chips', 'readings', 'lights', 'blinds', 'climate', 'switches'].includes(kind) &&
-              matches.length)
+            : dashPickKind(kind) === 'values'
+              ? matches.length
+              : // A widget that names nothing is found by its own words only.
+                0)
     )
       return [];
+    if (!widgets && dashIsWidgetKind(kind)) return [{ kind, section: undefined, newer: true as const }];
     if (kind === 'climate')
       matches.sort(
         (a, b) =>
@@ -203,7 +259,7 @@ export function dashboardLibrary(
           Number(a.deviceKind === 'climate' && !a.writable),
       );
     const made = dashSectionOf(kind, {
-      values: matches.slice(0, kind === 'climate' ? 1 : 2),
+      values: examplePicks(kind, matches),
       deviceValues: values,
       rooms,
       scenes,
