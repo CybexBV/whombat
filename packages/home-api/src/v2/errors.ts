@@ -135,6 +135,10 @@ export const HomeError = z.discriminatedUnion('code', [
       /* From 2.14: a dashboard, a suggestion of the AI move. */
       'dashboard',
       'proposal',
+      /* From 2.39: an event, a list item or a timer on a dashboard's household board. */
+      'event',
+      'item',
+      'timer',
     ]),
   }),
   /**
@@ -182,6 +186,8 @@ export const HomeError = z.discriminatedUnion('code', [
       /* From 2.1. */ 'rules',
       'scenes',
       /* From 2.14. */ 'dashboards',
+      /* From 2.39: a household board's events, a list's items or its timers (`dashboard-household.ts`). */
+      'household',
     ]),
   }),
   /** The owner can't leave, be removed or lose their role: there is always one owner. */
