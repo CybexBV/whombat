@@ -157,6 +157,7 @@ const ASSESSMENT_PHRASES = [
   'aanslag inkomstenbelasting',
   'aanslag omzetbelasting',
   'aanslag dividendbelasting',
+  'aanslag ib',
   'provisional assessment',
   'final tax assessment',
   'tax assessment',
@@ -223,7 +224,9 @@ const DIVIDEND_TAX_PHRASES = [
 const INCOME_TAX_PHRASES = [
   'aangifte inkomstenbelasting',
   'inkomstenbelastingaangifte',
+  'aangifte ib',
   'ib aangifte',
+  'aangifte ihz',
   'ihz aangifte',
   'vooraf ingevulde aangifte',
   'income tax return',
@@ -249,17 +252,44 @@ const ANNUAL_PHRASES = [
   'financial statements',
 ] as const;
 
+/** What a person's income tax return holds and nothing else does: its premiums and its kinds of income. */
+const INCOME_TAX_CONTENT_WORDS = [
+  'premie volksverzekeringen',
+  'premies volksverzekeringen',
+  'belastbaar inkomen',
+  'verzamelinkomen',
+  'inkomen uit werk en woning',
+] as const;
+
+/**
+ * Words only a person's income tax has. Its boxes 1 and 3 count only beside a word of income tax: an English VAT form
+ * has numbered boxes too.
+ */
+const INCOME_TAX_ONLY_WORDS = [...INCOME_TAX_CONTENT_WORDS, 'box 1', 'box 3'] as const;
+
 /** Words of a person's income tax, wherever they stand in a paper. */
 const INCOME_TAX_WORDS = [
   ...INCOME_TAX_PHRASES,
+  ...INCOME_TAX_CONTENT_WORDS,
   'inkomstenbelasting',
-  'aangifte ib',
   'aanslag ib',
   'ihz',
-  'premie volksverzekeringen',
-  'premies volksverzekeringen',
   'income tax',
 ] as const;
+
+/** A filing of a person's income tax named as such, the way a title or a letter's opening names its subject. */
+const INCOME_TAX_FILING_WORDS = [
+  ...INCOME_TAX_PHRASES,
+  'aanslag inkomstenbelasting',
+  'aanslag ib',
+  'income tax assessment',
+] as const;
+
+/** A year's income tax ("inkomstenbelasting 2025", "IB 2025") names that year's filing too. */
+const INCOME_TAX_YEAR_RE = / (?:inkomstenbelasting|ib|ihz) (?:19|20)\d\d /;
+
+/** A VAT return's or correction's own wording, more than a VAT number's label or a passing word. */
+const VAT_OWN_PHRASES = [...VAT_RETURN_PHRASES, ...VAT_CORRECTION_PHRASES] as const;
 
 /**
  * The boxes of a VAT return's own form. One alone can sit on a balance sheet ("voorbelasting"); a return has several.
@@ -299,23 +329,55 @@ function vatForm(padded: string): boolean {
   return false;
 }
 
-/**
- * Whether a paper's income tax words decide over its VAT words. An eenmanszaak's letters carry its VAT number
- * ("Btw-nummer NL…B01") and talk of VAT in passing, so a paper about the person's income tax is that, a person's own:
- * only a VAT return's own form (its boxes) stays a VAT return, unless it names an income tax return too. A paper about
- * both goes with income tax, so nothing of the person's income tax stays with the business; the owner can still say
- * what it is.
- */
-function incomeTaxOverVat(padded: string): boolean {
-  // A company's "corporate income tax" is no person's income tax.
-  const own = padded.replace(/ corporate income tax(?= )/g, ' corporate tax');
-  if (!hasAnyPhrase(own, INCOME_TAX_WORDS)) return false;
-  return !vatForm(padded) || hasAnyPhrase(own, INCOME_TAX_PHRASES);
+/** A paper's words, normalised once. */
+interface PaperWords {
+  /** All its words, with a space on both sides. */
+  all: string;
+  /** The words near its top (title, addressee, opening lines), padded the same way. */
+  head: string;
+  /** Whether a citizen service number's label stands anywhere in it. */
+  bsnLabel: boolean;
 }
 
+/** A company's "corporate income tax" is no person's income tax. */
+function withoutCorporateIncomeTax(padded: string): string {
+  return padded.replace(/ corporate income tax(?= )/g, ' corporate tax');
+}
+
+/**
+ * Whether a paper's income tax words decide over the VAT it names; the VAT words are then set aside and the other
+ * returns' words decide, income tax after them. An eenmanszaak's letters carry its VAT number ("Btw-nummer NL…B01")
+ * and talk of VAT in passing, so VAT named that way gives way to any word of the person's income tax. A real VAT return
+ * stays one: its form (its boxes) gives way only to what only income tax has (box 1 or 3, the premiums, taxable
+ * income, a citizen service number's label), so a letterhead or a passing word doesn't move it; its own wording near
+ * the top gives way to that too, or to an income tax filing named near the top as well, as in a letter or an approval
+ * about both returns.
+ */
+function incomeTaxOverVat(words: PaperWords): boolean {
+  const all = withoutCorporateIncomeTax(words.all);
+  if (!hasAnyPhrase(all, INCOME_TAX_WORDS)) return false;
+  if (words.bsnLabel || hasAnyPhrase(all, INCOME_TAX_ONLY_WORDS)) return true;
+  if (vatForm(words.all)) return false;
+  if (!hasAnyPhrase(words.head, VAT_OWN_PHRASES)) return true;
+  const head = withoutCorporateIncomeTax(words.head);
+  return hasAnyPhrase(head, INCOME_TAX_FILING_WORDS) || INCOME_TAX_YEAR_RE.test(head);
+}
+
+/** VAT named by its returns and corrections; a bare "btw" is checked apart, after the other filings. */
+const VAT_TOPIC_PHRASES = [
+  'omzetbelasting',
+  'btw aangifte',
+  'btw suppletie',
+  'ob aangifte',
+  'ob suppletie',
+  'vat return',
+  'vat correction',
+] as const;
+
 /** Infers which filing topic a meta-document (approval, audit log, receipt, assessment) is about. */
-function inferTopic(textPadded: string, namePadded: string): AccountantTopic {
-  const probe = (padded: string): AccountantTopic | null => {
+function inferTopic(words: PaperWords, namePadded: string): AccountantTopic {
+  const probe = (paper: PaperWords): AccountantTopic | null => {
+    const padded = paper.all;
     if (
       hasAnyPhrase(padded, [
         'opgaaf icp',
@@ -326,23 +388,11 @@ function inferTopic(textPadded: string, namePadded: string): AccountantTopic {
       ])
     )
       return 'icp';
-    if (
-      hasAnyPhrase(padded, [
-        'omzetbelasting',
-        'btw aangifte',
-        'btw suppletie',
-        'ob aangifte',
-        'ob suppletie',
-        'vat return',
-        'vat correction',
-        'btw',
-      ])
-    )
-      return incomeTaxOverVat(padded) ? 'income_tax' : 'vat';
+    if (hasAnyPhrase(padded, VAT_TOPIC_PHRASES) && !incomeTaxOverVat(paper)) return 'vat';
     if (hasAnyPhrase(padded, ['vennootschapsbelasting', 'vpb', 'corporate tax', 'corporate income tax']))
       return 'corporate_tax';
     if (hasAnyPhrase(padded, ['dividendbelasting', 'dividend tax'])) return 'dividend_tax';
-    if (hasAnyPhrase(padded, ['inkomstenbelasting', 'ihz', 'income tax'])) return 'income_tax';
+    if (hasAnyPhrase(withoutCorporateIncomeTax(padded), INCOME_TAX_WORDS)) return 'income_tax';
     if (
       hasAnyPhrase(padded, [
         'jaarrekening',
@@ -355,11 +405,13 @@ function inferTopic(textPadded: string, namePadded: string): AccountantTopic {
       ])
     )
       return 'annual_accounts';
+    // A bare "btw" is most often the VAT number on the letterhead, so it names VAT only when no other filing is named.
+    if (hasAnyPhrase(padded, ['btw'])) return 'vat';
     if (hasAnyPhrase(padded, ['notulen', 'algemene vergadering', 'aandeelhoudersbesluit', 'minutes']))
       return 'minutes';
     return null;
   };
-  return probe(textPadded) ?? probe(namePadded) ?? 'other';
+  return probe(words) ?? probe({ all: namePadded, head: namePadded, bsnLabel: false }) ?? 'other';
 }
 
 /** Whether the text looks like full financial statements (balance sheet + P&L), not just a standalone report. */
@@ -395,6 +447,7 @@ export function classifyAccountantText(pages: readonly string[], name: string): 
   const normalized = normalizeText(joined);
   const padded = ` ${normalized} `;
   const headPadded = ` ${normalizeText(joined.slice(0, 1200))} `;
+  const words: PaperWords = { all: padded, head: headPadded, bsnLabel: BSN_LABEL_RE.test(joined) };
   const namePadded = ` ${normalizeText(name.replace(/\.[^.]+$/, ''))} `;
 
   const { period, fiscalYear } = guessAccountantPeriod(joined, name);
@@ -403,7 +456,7 @@ export function classifyAccountantText(pages: readonly string[], name: string): 
   if (hasAnyPhrase(padded, AUDIT_LOG_PHRASES)) {
     return {
       kind: 'audit_log',
-      topic: inferTopic(padded, namePadded),
+      topic: inferTopic(words, namePadded),
       role: 'audit_log',
       sure: false,
       period,
@@ -440,7 +493,7 @@ export function classifyAccountantText(pages: readonly string[], name: string): 
   if (isStrongApproval || isShortSoftApproval) {
     return {
       kind: 'client_approval',
-      topic: inferTopic(padded, namePadded),
+      topic: inferTopic(words, namePadded),
       role: 'approval',
       sure: false,
       period,
@@ -452,7 +505,7 @@ export function classifyAccountantText(pages: readonly string[], name: string): 
   if (hasAnyPhrase(padded, RECEIPT_PHRASES)) {
     return {
       kind: 'submission_receipt',
-      topic: inferTopic(padded, namePadded),
+      topic: inferTopic(words, namePadded),
       role: 'evidence',
       sure: false,
       period,
@@ -479,7 +532,7 @@ export function classifyAccountantText(pages: readonly string[], name: string): 
   if (hasAnyPhrase(padded, ASSESSMENT_PHRASES)) {
     return {
       kind: 'tax_assessment',
-      topic: inferTopic(padded, namePadded),
+      topic: inferTopic(words, namePadded),
       role: 'evidence',
       sure: false,
       period,
@@ -499,28 +552,21 @@ export function classifyAccountantText(pages: readonly string[], name: string): 
     };
   }
 
-  // 8–9. VAT correction (suppletie) before the regular VAT return; a paper about a person's income tax that names VAT
-  // only by a label or in passing is that income tax's (`incomeTaxOverVat`), a correction or return of it.
+  // 8–9. VAT correction (suppletie) before the regular VAT return. When a person's income tax decides over the VAT
+  // words (`incomeTaxOverVat`), they are set aside: the other returns decide (10–13), income tax after them.
   const vatCorrection =
     hasAnyPhrase(padded, VAT_CORRECTION_PHRASES) ||
     hasAll(padded, [
       ['suppletie', 'correctie'],
-      ['omzetbelasting', 'btw', 'voorbelasting'],
+      ['omzetbelasting', 'voorbelasting'],
     ]);
+  // "Correctie" beside a bare "btw" is often only the VAT number on the letterhead, so it decides last.
+  const vatCorrectionByLabel = hasAll(padded, [['suppletie', 'correctie'], ['btw']]);
   const vatReturn =
     hasAnyPhrase(padded, VAT_RETURN_PHRASES) ||
     hasAll(padded, [['omzetbelasting'], ['voorbelasting', 'rubriek 1a', '1a']]);
-  if ((vatCorrection || vatReturn) && incomeTaxOverVat(padded)) {
-    return {
-      kind: 'income_tax_return',
-      topic: 'income_tax',
-      role: 'copy',
-      sure: false,
-      period,
-      fiscalYear,
-    };
-  }
-  if (vatCorrection) {
+  const vatSetAside = (vatCorrection || vatReturn || vatCorrectionByLabel) && incomeTaxOverVat(words);
+  if (vatCorrection && !vatSetAside) {
     return {
       kind: 'vat_correction',
       topic: 'vat',
@@ -530,7 +576,7 @@ export function classifyAccountantText(pages: readonly string[], name: string): 
       fiscalYear,
     };
   }
-  if (vatReturn) {
+  if (vatReturn && !vatSetAside) {
     return {
       kind: 'vat_return',
       topic: 'vat',
@@ -586,10 +632,12 @@ export function classifyAccountantText(pages: readonly string[], name: string): 
     };
   }
 
-  // 13. Personal income tax (IB / IHZ).
+  // 13. Personal income tax (IB / IHZ), and a person's income tax that set VAT words aside though no return above
+  // claimed it.
   if (
+    vatSetAside ||
     hasAnyPhrase(padded, INCOME_TAX_PHRASES) ||
-    hasAll(padded, [['inkomstenbelasting'], ['box 1', 'box 2', 'box 3', 'premie volksverzekeringen']])
+    hasAll(padded, [['inkomstenbelasting'], ['box 2', ...INCOME_TAX_ONLY_WORDS]])
   ) {
     return {
       kind: 'income_tax_return',
@@ -630,6 +678,18 @@ export function classifyAccountantText(pages: readonly string[], name: string): 
     return {
       kind: 'corporate_tax_other',
       topic: 'corporate_tax',
+      role: 'copy',
+      sure: false,
+      period,
+      fiscalYear,
+    };
+  }
+
+  // 17. A correction that names VAT only by a bare "btw", when nothing more specific named the paper.
+  if (vatCorrectionByLabel) {
+    return {
+      kind: 'vat_correction',
+      topic: 'vat',
       role: 'copy',
       sure: false,
       period,
