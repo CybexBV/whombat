@@ -265,7 +265,9 @@ export function homeAlertReplyLine(
     case 'lost':
       return w.lost;
     case 'failed':
-      return homeAppErrorText(state.error, o);
+      return homeAppError(state.error)?.code === 'invalid_input'
+        ? w.answerFailed
+        : homeAppErrorText(state.error, o);
   }
 }
 
@@ -297,8 +299,10 @@ export function homeAlertOutcome(
     !given || state.status === 'sending' || (state.status === 'lost' && !sendAgain)
       ? null
       : homeAlertReplyLine(state, homeAlertAnswerLabel(given, o), o);
-  const ownAnswer = line !== null && state.status === 'answered';
-  const statusShown = !(ownAnswer && (view?.status === 'open' || view?.status === 'answered'));
+  const explainsAnswer =
+    line !== null &&
+    (state.status === 'answered' || (state.status === 'refused' && state.why === 'already_answered'));
+  const statusShown = !(explainsAnswer && (view?.status === 'open' || view?.status === 'answered'));
   return { statusShown, line, sendAgain };
 }
 

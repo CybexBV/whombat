@@ -222,7 +222,7 @@ describe('answering', () => {
     // Something newer happened to it since: that still shows, beside the answer.
     const resolved = { ...cellar, actions: [], state: 'resolved' as const };
     expect(homeAlertOutcome(homeAlertView(resolved, { now: BEFORE }), taken, offered).statusShown).toBe(true);
-    // An answer given elsewhere, or not taken: where the alert stands still shows.
+    // The stand-alone status stays until a more specific refusal explains who answered first.
     expect(homeAlertOutcome(answered, { status: 'idle' }, offered)).toEqual({
       statusShown: true,
       line: null,
@@ -230,9 +230,24 @@ describe('answering', () => {
     });
     const refused = { status: 'refused', action: 'close_valve', why: 'already_answered' } as const;
     expect(homeAlertOutcome(answered, refused, offered)).toMatchObject({
-      statusShown: true,
+      statusShown: false,
       line: EN.alert.refused.already_answered,
     });
+    expect(homeAlertOutcome(homeAlertView(resolved, { now: BEFORE }), refused, offered).statusShown).toBe(
+      true,
+    );
+  });
+
+  it('does not ask someone to correct an answer picked from the supplied buttons', () => {
+    const error = new HomeBoxV2Error({ code: 'invalid_input', paths: ['action'] });
+    for (const [locale, w] of [
+      ['en', EN],
+      ['nl', NL],
+    ] as const) {
+      expect(homeAlertReplyLine({ status: 'failed', action: 'acknowledge', error }, 'x', { locale })).toBe(
+        w.alert.answerFailed,
+      );
+    }
   });
 
   it('offers Send again only while a lost answer can still be given', () => {

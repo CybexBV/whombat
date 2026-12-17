@@ -3530,6 +3530,7 @@
   "client:homeAlerts.alert.acknowledge": "20d2ecc0b37ecc98",
   "client:homeAlerts.alert.answerBy": "4bf3a37a5a7b7a2f",
   "client:homeAlerts.alert.answerByDay": "46445aac469bce8f",
+  "client:homeAlerts.alert.answerFailed": "cd9788023bf6cd5b",
   "client:homeAlerts.alert.answers": "7fa065070dbd6a5e",
   "client:homeAlerts.alert.back": "7641707431ee6b02",
   "client:homeAlerts.alert.closedAt": "b8aaff8834496bf4",

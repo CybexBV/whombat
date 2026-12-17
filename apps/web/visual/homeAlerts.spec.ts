@@ -424,6 +424,7 @@ for (const view of FAILURES) {
       await page.getByRole('button', { name: CHECK_WINDOW, exact: true }).click();
       const refused = page.locator('[data-household-notice="alert-reply-refused"]');
       await expect(refused).toHaveText(w.alert.refused.already_answered);
+      await expect(page.locator('[data-household-row="alert-status"]')).toHaveCount(0);
       await expect(page.locator('[data-home-alert-answers]')).toHaveCount(0);
       await expect(page.getByRole('button', { name: w.alert.sendAgain })).toHaveCount(0);
       await focusOnOutcome(page, false);
@@ -437,7 +438,9 @@ for (const view of FAILURES) {
       await openAlert(page, view.theme, view.lang, view.width);
       await failNext(page, 'notify.alert.reply', 'invalid_input');
       await page.getByRole('button', { name: w.alert.acknowledge, exact: true }).click();
-      await expect(page.locator('[data-household-notice="alert-reply-failed"]')).toBeVisible();
+      await expect(page.locator('[data-household-notice="alert-reply-failed"]')).toHaveText(
+        w.alert.answerFailed,
+      );
       // Nothing was taken: the answers are still offered, and Send again isn't (that is for a lost answer).
       await expect(page.locator('[data-home-alert-answers] button')).toHaveCount(2);
       await expect(page.getByRole('button', { name: w.alert.sendAgain })).toHaveCount(0);
