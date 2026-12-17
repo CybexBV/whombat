@@ -436,6 +436,21 @@ describe('figures in another currency', () => {
     expect(found.some((f) => f.suggestion === 'use_reference_vat')).toBe(false);
   });
 
+  it('doesn’t count a filed return in another currency as nil, but does a filed return with no figures', () => {
+    const dollars = file(
+      'usd',
+      { readSource: 'xbrl' },
+      { 'vat.1a.base': usd(1_000_000), 'vat.1a.vat': usd(210_000), 'vat.5g.vat': usd(210_000) },
+    );
+    expect(accountantVatBoxes(group([dollars]), 'EUR').foreign).toBe(true);
+    const found = accountantVatFindings('fad_a', group([dollars]), books());
+    expect(found.map((f) => f.kind)).toEqual(['return_without_receipt']);
+    // A nil return filed in its own format: every box it has a concept for is 0, so the books' figures differ.
+    const nil = file('nil', { readSource: 'xbrl' });
+    expect(accountantVatBoxes(group([nil]), 'EUR').foreign).toBe(false);
+    expect(accountantVatFindings('fad_a', group([nil]), books()).map((f) => f.kind)).toContain('vat_differs');
+  });
+
   it('leaves out an annual total, a corporate tax and a dividend in another currency', () => {
     const accounts = file('acc', { kind: 'annual_accounts' }, { 'annual.equity': usd(1_000_000) });
     const annual = group([accounts], {

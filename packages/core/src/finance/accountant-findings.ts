@@ -212,6 +212,8 @@ export interface AccountantVatBoxes {
   fiveG: number | null;
   correction: AccountantFindingFile | undefined;
   main: AccountantFindingFile | undefined;
+  /** The filing gives VAT figures, all in another currency than `currency`: it says nothing of the books' boxes. */
+  foreign: boolean;
 }
 
 /**
@@ -236,7 +238,14 @@ export function accountantVatBoxes(group: AccountantFindingGroup, currency: stri
   const corrected = correction ? amountOf(correction, 'vatcorr.total_new', currency) : null;
   const fiveG = corrected ?? boxes.get('5g')?.vat ?? null;
   if (fiveG !== null) boxes.set('5g', { base: null, vat: fiveG });
-  return { boxes, fiveG, correction, main };
+  // A nil return gives no figures at all; one whose figures are all in another currency gives none in the books'.
+  const amounts = [main, correction].flatMap((f) =>
+    f ? [...f.facts].filter(([key, v]) => /^vat(corr)?\./.test(key) && v.type === 'amount') : [],
+  );
+  const foreign =
+    amounts.length > 0 &&
+    amounts.every(([, v]) => v.type === 'amount' && v.currency.toUpperCase() !== currency.toUpperCase());
+  return { boxes, fiveG, correction, main, foreign };
 }
 
 /** The books' figure of a box column as the accountant's is written: in cents when theirs has cents, else whole euros. */
@@ -344,7 +353,7 @@ export function accountantVatFindings(
   const base: Base = { administrationId, group, currency: books?.currency ?? 'EUR' };
   const out: FinanceAccountantFinding[] = [];
   const pk = group.periodKey ?? group.groupKey;
-  const { boxes, fiveG, correction, main } = accountantVatBoxes(group, base.currency);
+  const { boxes, fiveG, correction, main, foreign } = accountantVatBoxes(group, base.currency);
   const filings = [main, correction].flatMap((f) => (f ? [f.id] : []));
   const receipt = accountantReceipt(group);
   const evidence = group.files.filter((f) => f.kind === 'submission_receipt' || f.role === 'evidence');
@@ -369,7 +378,8 @@ export function accountantVatFindings(
       }
     }
     const ours5g = booksFigure(ourRow.get('5g'), 'vat', fiveG);
-    if (differs)
+    // A filed return whose figures are all in another currency would count every box as nil: it isn't compared.
+    if (differs && !foreign)
       out.push(finding(base, 'vat_differs', pk, { ours: ours5g, theirs: fiveG }, rows, filings, null));
 
     // Reports compares with the figures kept for the period: the accountant's return should be those figures.
