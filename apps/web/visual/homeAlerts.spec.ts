@@ -105,12 +105,10 @@ async function openAlertAfter(
   path = ALERT,
 ) {
   await open(page, ROOMS, view.theme, view.lang, view.width);
-  await page.waitForFunction(() => {
-    const hub = window.__WHOMBAT__?.services.homeBoxes as unknown as {
-      app?: { connection: { state(): { phase: string } } };
-    } | null;
-    return hub?.app?.connection.state().phase === 'open';
-  });
+  // The fake connection is already open while the shell is still mounting. Let Rooms consume the first
+  // session and finish its initial reads before the interruption or the alert's first read.
+  await page.locator('[data-presence-share] [role="switch"]').waitFor();
+  await settle(page);
   await before();
   await goTo(page, path);
   await page.locator('[data-home-alert]').waitFor();
@@ -119,7 +117,7 @@ async function openAlertAfter(
 type Fault = 'dropped' | 'busy' | 'not_allowed';
 
 /**
- * The made-up Home box's next `call` fails once: `dropped` as a session that lost the reply (it may have arrived),
+ * The made-up Home box refuses reads until recovery and fails a write once: `dropped` as a session that lost the reply (it may have arrived),
  * `busy` and `not_allowed` as the Home box's own error answers. The Home box's error is the one its session throws for
  * input it can't read, so the page tells them apart as it does a real one.
  */
@@ -136,9 +134,20 @@ async function failNext(page: Page, call: 'notify.alert.open' | 'notify.alert.re
       )) as (new (error: unknown) => Error) | null;
       if (!HomeError) throw new Error('the made-up Home box took input it should refuse');
       let armed = true;
+      if (fault === 'busy') {
+        window.addEventListener(
+          'fixture:recovered',
+          () => {
+            armed = false;
+          },
+          { once: true },
+        );
+      }
       session.call = async (name, input) => {
         if (!armed || name !== call) return real(name, input);
-        armed = false;
+        // A mount can be discarded and read again. Keep the box busy across those reads until
+        // the person retries. A lost or refused answer still affects exactly one write.
+        if (fault !== 'busy') armed = false;
         if (fault === 'dropped') throw new Error('session dropped');
         throw new HomeError(fault === 'busy' ? { code: 'busy' } : { code: 'not_allowed', need: 'owner' });
       };
@@ -468,6 +477,9 @@ for (const view of FAILURES) {
       await stillFits(page, view, 'it couldn’t open');
       await settle(page, 100);
       await shot(page, `alert-load-failed-${nameOf(view)}`);
+      await page.evaluate(() => {
+        window.dispatchEvent(new Event('fixture:recovered'));
+      });
       await failed.getByRole('button', { name: w.alert.tryAgain }).focus();
       await page.keyboard.press('Enter');
       await expect(page.locator('[data-home-alert]')).toHaveAttribute('data-home-alert-status', 'open');
