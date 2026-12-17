@@ -5,6 +5,7 @@ them once they have been tried on Beta.
 
 ## 17 December 2026
 
+- In Whombat Home on the web and phone, search for widgets, see them with your own readings, drag them into order and preview the page before you save.
 - When moving from Home Assistant, you can review each automation, see what still needs work and choose the tasks
   your home must keep doing.
 - Home owners can review which device controls each output, see which routines need approval, and set up
