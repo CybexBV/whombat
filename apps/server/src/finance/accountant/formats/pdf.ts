@@ -3,9 +3,10 @@
  * words. Scanned PDFs without text stay unclassified (`other`, `pages: null`) with no error so AI or the owner can
  * handle them later; damaged or password-locked PDFs record a problem.
  */
+import type { AccountantDocKind } from '@whombat/core';
 import { classifyAccountantText, extractAccountantIdentifiersFromText } from '@whombat/core/finance';
 import { type PdfRead, readPdf } from '../../../connectors/pdf-read';
-import { emptyIdentifiers, emptyRead } from './common';
+import { emptyIdentifiers, emptyRead, personalByWords } from './common';
 import type { AccountantRead } from './types';
 
 export const PDF_TEXT_MAX_CHARS = 400_000;
@@ -14,6 +15,7 @@ export async function readAccountantPdf(
   bytes: Uint8Array,
   name: string,
   reader: (bytes: Uint8Array, maxChars: number) => Promise<PdfRead> = readPdf,
+  describedAs?: AccountantDocKind,
 ): Promise<AccountantRead> {
   let reply: PdfRead;
   try {
@@ -45,7 +47,7 @@ export async function readAccountantPdf(
     if (fromRows.kind !== 'other') classified = fromRows;
   }
 
-  if (identifiers.privatePerson || classified.kind === 'income_tax_return') {
+  if (personalByWords(identifiers, classified.kind, describedAs)) {
     return emptyRead({
       kind: classified.kind,
       topic: classified.topic,
@@ -54,7 +56,7 @@ export async function readAccountantPdf(
       sure: false,
       period: classified.period,
       fiscalYear: classified.fiscalYear,
-      identifiers: { ...emptyIdentifiers(), privatePerson: true },
+      identifiers: { ...emptyIdentifiers(), privatePerson: identifiers.privatePerson },
       problems: [{ code: 'private_person', at: null }],
       pages: null,
     });

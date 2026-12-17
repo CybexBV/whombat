@@ -1,13 +1,15 @@
 /**
  * Grouping a business's accountant's documents into filings (docs/architecture/finance.md, “The accountant's
  * documents”), inside a command after anything about them changed: each live file goes to the group its topic and
- * period name (`accountantGroupKey`), a receipt without a period to the filing whose reference it answers, a VAT file
- * whose period isn't one of the business's own waits loose (`ambiguous_period`), and within a group one version of each
- * filing is current while the others stay visible beside it (`superseded`, `same_filing`). Groups left empty go.
+ * period name (`accountantGroupKey`), a receipt without a period to the filing whose reference it answers (or whose
+ * receipt carries the same delivery mark), a VAT file whose period isn't one of the business's own waits loose
+ * (`ambiguous_period`), and within a group one version of each filing is current while the others stay visible beside
+ * it (`superseded`, `same_filing`). Groups left empty go.
  */
 import { type AccountantFileProblem, type AccountantTopic, newId } from '@whombat/core';
 import {
   accountantFiscalYear,
+  accountantGroupedProblems,
   accountantGroupKey,
   accountantVatPeriodKey,
   accountantVersions,
@@ -25,9 +27,6 @@ import {
 } from '../../db/schema/index';
 import { vatCadence } from '../vat-filing/movement';
 import { type AccountantFileRow, periodOfRow } from './rows';
-
-/** What grouping sets on a file itself; the rest of a file's problems stay as they were. */
-const GROUPING_PROBLEMS: ReadonlySet<string> = new Set(['ambiguous_period', 'superseded', 'same_filing']);
 
 /** The files of a business that take part: in it, not removed, not made private. */
 export function liveIn(adminId: string) {
@@ -127,14 +126,30 @@ export async function regroupAccountant(
       planned.flatMap((p) => (p.key && p.row.reference ? [[p.row.reference, p] as const] : [])),
     );
     const looseById = new Map(loose.map((p) => [p.row.id, p]));
-    for (const a of answers) {
-      const owner = a.text ? byReference.get(a.text) : undefined;
-      const mine = looseById.get(a.fileId);
-      if (!owner || !mine) continue;
+    const join = (mine: Planned, owner: Planned) => {
       mine.key = owner.key;
       mine.topic = owner.topic;
       mine.periodKey = owner.periodKey;
       mine.fiscalYear = owner.fiscalYear;
+    };
+    for (const a of answers) {
+      const owner = a.text ? byReference.get(a.text) : undefined;
+      const mine = looseById.get(a.fileId);
+      if (owner && mine) join(mine, owner);
+    }
+    // A later status of the same delivery (the gateway's status list) names only the delivery's own mark, which the
+    // receipt that joined its filing carries too.
+    const receiptByMark = new Map(
+      planned.flatMap((p) =>
+        p.key && p.row.kind === 'submission_receipt' && p.row.reference
+          ? [[p.row.reference, p] as const]
+          : [],
+      ),
+    );
+    for (const mine of loose) {
+      if (mine.key || mine.row.kind !== 'submission_receipt' || !mine.row.reference) continue;
+      const owner = receiptByMark.get(mine.row.reference);
+      if (owner) join(mine, owner);
     }
   }
 
@@ -246,11 +261,10 @@ export async function regroupAccountant(
   for (const p of planned) {
     const groupId = p.key ? (groupIdOf.get(p.key) ?? null) : null;
     const outcome = outcomeOf.get(p.row.id);
-    const problems: AccountantFileProblem[] = [
-      ...p.row.problems.filter((x) => !GROUPING_PROBLEMS.has(x.code)),
+    const problems = accountantGroupedProblems(p.row.problems, [
       ...(p.ambiguous ? [{ code: 'ambiguous_period' as const, at: null }] : []),
       ...(outcome?.problem ? [{ code: outcome.problem as 'superseded' | 'same_filing', at: null }] : []),
-    ];
+    ]);
     const next = {
       groupId,
       topic: p.topic,

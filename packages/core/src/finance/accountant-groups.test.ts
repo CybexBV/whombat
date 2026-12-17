@@ -5,9 +5,11 @@ import {
   accountantBusinessOf,
   accountantFiscalYear,
   accountantFolderBusiness,
+  accountantGroupedProblems,
   accountantGroupKey,
   accountantNewestFirst,
   accountantPlacement,
+  accountantStampKey,
   accountantVatPeriodKey,
   accountantVersions,
 } from './accountant-groups';
@@ -159,6 +161,21 @@ describe('which business', () => {
     ).toEqual({ administrationId: null, problem: 'unknown_business' });
   });
 
+  it('takes a file its VAT number or RSIN names with the accounting firm’s trade-register number on it', () => {
+    const letterhead = ids({ vatNumbers: ['NL111222333B01'], kvks: ['99999999'] });
+    expect(accountantPlacement(letterhead, 'fad_holding', both)).toEqual({
+      administrationId: 'fad_holding',
+      problem: null,
+    });
+    expect(
+      accountantPlacement(ids({ rsins: ['111222333'], kvks: ['99999999'] }), 'fad_holding', both),
+    ).toEqual({ administrationId: 'fad_holding', problem: null });
+    // Another business's trade-register number still holds it.
+    expect(
+      accountantPlacement(ids({ vatNumbers: ['NL111222333B01'], kvks: ['87654321'] }), 'fad_holding', both),
+    ).toEqual({ administrationId: null, problem: 'other_business' });
+  });
+
   it('suggests a folder’s business by what most of its files name, and none on a tie', () => {
     const named = [ids({ kvks: ['12345678'] }), ids({ vatNumbers: ['NL111222333B01'] }), ids()];
     expect(accountantFolderBusiness(named, both)).toEqual({ administrationId: 'fad_holding', by: 'vat' });
@@ -202,6 +219,15 @@ describe('versions', () => {
     expect(accountantNewestFirst([xbrl, chosen])[0]?.id).toBe('print');
   });
 
+  it('compares stamps that name their time zone in UTC', () => {
+    expect(accountantStampKey('2026-10-15T10:30:00+02:00')).toBe('20261015083000');
+    expect(accountantStampKey('2026-10-15T09:00:00.250Z')).toBe('20261015090000');
+    expect(accountantStampKey('20261015103000')).toBe('20261015103000');
+    const east = file('east', { stampedAt: '2026-10-15T10:30:00+02:00' });
+    const utc = file('utc', { stampedAt: '2026-10-15T09:00:00Z' });
+    expect(accountantNewestFirst([east, utc]).map((f) => f.id)).toEqual(['utc', 'east']);
+  });
+
   it('keeps one current return per period, the others superseded or the same filing beside it', () => {
     const old = file('old', { stampedAt: '2026-10-01', reference: 'REF-1' });
     const again = file('again', { stampedAt: '2026-10-02', reference: 'REF-2' });
@@ -212,6 +238,40 @@ describe('versions', () => {
     expect(outcomes.get('old')).toEqual({ supersededBy: 'again', problem: 'superseded' });
     expect(outcomes.get('twin')).toEqual({ supersededBy: 'again', problem: 'same_filing' });
     expect(outcomes.get('copy')).toEqual({ supersededBy: null, problem: null });
+  });
+
+  it('takes a filing known only from its prints from its newest print, unless the owner chose another', () => {
+    const older = file('older', { role: 'copy' as const, readSource: 'text', stampedAt: '2026-10-01' });
+    const newer = file('newer', { role: 'copy' as const, readSource: 'ai', stampedAt: '2026-10-02' });
+    const only = accountantVersions('vat', [older, newer]);
+    expect(only.mainFileId).toBe('newer');
+    expect(only.outcomes.get('older')).toEqual({ supersededBy: 'newer', problem: 'superseded' });
+    const chosen = { ...older, madeCurrentAt: '2026-11-03T10:00:00.000Z' };
+    expect(accountantVersions('vat', [chosen, newer]).mainFileId).toBe('older');
+    // Beside its filed version a print stays a copy; the owner may still make it current.
+    const filed = file('filed', { readSource: 'xbrl', stampedAt: '2026-09-30' });
+    const beside = accountantVersions('vat', [filed, newer]);
+    expect(beside.mainFileId).toBe('filed');
+    expect(beside.outcomes.get('newer')).toEqual({ supersededBy: null, problem: null });
+    const pinned = { ...newer, madeCurrentAt: '2026-11-03T10:00:00.000Z' };
+    expect(accountantVersions('vat', [filed, pinned]).mainFileId).toBe('newer');
+  });
+
+  it('takes a VAT correction without its return as the filing', () => {
+    const corr = file('corr', { kind: 'vat_correction' as const });
+    expect(accountantVersions('vat', [corr]).mainFileId).toBe('corr');
+    expect(accountantVersions('vat', [corr, file('ret')]).mainFileId).toBe('ret');
+  });
+
+  it('keeps what grouping says of a file within the problems a file keeps', () => {
+    const others = Array.from({ length: 20 }, (_, i) => ({ code: 'unchecked_fact' as const, at: `p.${i}` }));
+    const grouped = accountantGroupedProblems(
+      [...others, { code: 'same_filing', at: null }],
+      [{ code: 'superseded', at: null }],
+    );
+    expect(grouped).toHaveLength(20);
+    expect(grouped.at(-1)).toEqual({ code: 'superseded', at: null });
+    expect(grouped.filter((p) => p.code === 'same_filing')).toEqual([]);
   });
 });
 

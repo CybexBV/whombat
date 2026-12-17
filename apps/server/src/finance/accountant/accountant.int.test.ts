@@ -47,8 +47,14 @@ import { financeUploadTarget } from '../uploads';
 import { accountantBatchRound, batchDir } from './batches';
 import { financeAccountantFileAct } from './commands';
 import { accountantFindingsForAdmins, accountantFindingsOf } from './findings';
-import { useAccountantReaders } from './readers';
-import { fakeFile, fakeReaders, fakeZip, sha256 } from './test-helpers/fake-readers';
+import {
+  buildDigipoortAanleverResponse,
+  buildDigipoortStatussenResponse,
+  SYNTHETIC_ENTITIES,
+} from './fixtures';
+import { readAccountantFile } from './formats/index';
+import { type AccountantReaders, useAccountantReaders } from './readers';
+import { fakeFile, fakeRead, fakeReaders, fakeZip, sha256 } from './test-helpers/fake-readers';
 
 const t = useTestServer({ seed: true, app: true });
 const BASE = '/api/v1/burrows/burrow-hq/finance';
@@ -1152,5 +1158,239 @@ describe('the accountant’s documents', () => {
       .from(financeTaxAssessments)
       .where(and(eq(financeTaxAssessments.adminId, filing), eq(financeTaxAssessments.kind, 'vpb')));
     expect(bill).toMatchObject({ periodFrom: '2025-01-01', amount: 1_234_500 });
+  });
+
+  /** A business of its own for one test, so what other tests keep doesn't count. */
+  const business = async (name: string, vatId: string, registrationId: string) => {
+    const made = await call('POST', '/administrations', {
+      ...BUSINESS,
+      name,
+      legalName: `Voorbeeld ${name} B.V.`,
+      formKind: 'bv',
+      registrationId,
+      vatId,
+    });
+    expect(made.statusCode, made.body).toBe(201);
+    return made.json().administration as { id: string; version: number };
+  };
+
+  /** Runs `work` with other readers in place, then puts the made-up ones back. */
+  const withReaders = async (readers: Partial<AccountantReaders>, work: () => Promise<void>) => {
+    useAccountantReaders({ ...fakeReaders, ...readers });
+    try {
+      await work();
+    } finally {
+      useAccountantReaders(fakeReaders);
+    }
+  };
+
+  it('takes a return known only from its prints as the filing, and lets the owner make an older print current', async () => {
+    const vat = 'NL000077722B01';
+    const biz = (await business('Prints', vat, '00077722')).id;
+    const print = (stampedAt: string, toPay: number) =>
+      fakeFile(
+        {
+          kind: 'vat_return',
+          topic: 'vat',
+          role: 'copy',
+          readSource: 'text',
+          period: Q3,
+          stampedAt,
+          identifiers: ids({ vat }),
+          facts: [
+            {
+              key: 'vat.5g.vat',
+              value: { type: 'amount', amount: toPay, currency: 'EUR' },
+              evidence: { source: 'ai', page: 1, quote: 'Te betalen' },
+            },
+          ],
+        },
+        stampedAt,
+      );
+    const older = await fileOf(await upload('aangifte-q3.pdf', print('2025-10-10T10:00:00Z', 210_000), biz));
+    const newer = await fileOf(
+      await upload('aangifte-q3-b.pdf', print('2025-10-12T10:00:00Z', 220_000), biz),
+    );
+    await upload(
+      'ontvangst-q3.pdf',
+      fakeFile(
+        {
+          kind: 'submission_receipt',
+          topic: 'vat',
+          role: 'evidence',
+          readSource: 'text',
+          period: Q3,
+          identifiers: ids({ vat }),
+          submission: {
+            status: 'accepted',
+            code: null,
+            at: '2025-10-20',
+            reference: null,
+            answers: null,
+            about: null,
+          },
+        },
+        'prints-receipt',
+      ),
+      biz,
+    );
+    const [group] = (await list(biz)).groups;
+    expect(group?.mainFileId).toBe(newer.id);
+    const findings = (await list(biz)).findings;
+    expect(findings.map((f) => f.kind)).not.toContain('receipt_without_return');
+    expect(findings.find((f) => f.kind === 'vat_reference_missing')?.theirs).toBe(220_000);
+
+    const stale = await fileOf(older.documentId);
+    expect(stale.supersededBy).toBe(newer.id);
+    const made = await act(stale.id, stale.version, { type: 'make_current' });
+    expect(made.statusCode, made.body).toBe(200);
+    expect((await list(biz)).groups[0]?.mainFileId).toBe(older.id);
+  });
+
+  it('reads a file taken for a person’s income tax by its words alone again once the owner says what it is', async () => {
+    const seen: (string | undefined)[] = [];
+    // As the text readers read: words of a person's income tax keep nothing, unless the owner said what the file is.
+    const readFile: AccountantReaders['readFile'] = async (input) => {
+      seen.push(input.describedAs);
+      const parsed = JSON.parse(input.bytes.toString('utf8')) as { described?: object };
+      return input.describedAs && parsed.described ? fakeRead(parsed.described) : fakeReaders.readFile(input);
+    };
+    const byWords = {
+      kind: 'income_tax_return' as const,
+      topic: 'income_tax' as const,
+      role: 'copy' as const,
+      readSource: 'text' as const,
+      fiscalYear: 2025,
+      problems: [{ code: 'private_person' as const, at: null }],
+    };
+    const bytes = (tag: string) =>
+      Buffer.from(
+        JSON.stringify({
+          fake: byWords,
+          described: {
+            ...byWords,
+            identifiers: ids({ vat: HOLDING_VAT }),
+            pages: ['Aangifte 2025'],
+            problems: [],
+          },
+          tag,
+        }),
+      );
+    await withReaders({ readFile }, async () => {
+      const file = await fileOf(await upload('stuk-2025.pdf', bytes('words')));
+      expect(file).toMatchObject({ adminId: null, identifiers: { privatePerson: false } });
+      expect(
+        (await act(file.id, file.version, { type: 'assign', administrationId: holding })).statusCode,
+      ).toBe(400);
+      const said = await act(file.id, file.version, { type: 'describe', kind: 'corporate_tax_return' });
+      expect(said.statusCode, said.body).toBe(200);
+      await t.services.background.settle();
+      expect(seen.at(-1)).toBe('corporate_tax_return');
+      const read = await fileOf(file.documentId);
+      expect(read).toMatchObject({ adminId: holding, kind: 'corporate_tax_return', readState: 'read' });
+      expect(read.problems.map((p) => p.code)).not.toContain('private_person');
+
+      // Read again without the owner's word reaching the reader, it is no person's own either: it goes in a BV.
+      const plain = Buffer.from(JSON.stringify({ fake: byWords, tag: 'words-b' }));
+      const other = await fileOf(await upload('stuk-2025-b.pdf', plain));
+      const described = await act(other.id, other.version, { type: 'describe', kind: 'annual_accounts' });
+      expect(described.statusCode, described.body).toBe(200);
+      await t.services.background.settle();
+      const after = await fileOf(other.documentId);
+      expect(after.problems.map((p) => p.code)).not.toContain('private_person');
+      const assigned = await act(after.id, after.version, { type: 'assign', administrationId: holding });
+      expect(assigned.statusCode, assigned.body).toBe(200);
+    });
+  });
+
+  it('joins a later status of a delivery to the filing its first answer joined', async () => {
+    const entity = SYNTHETIC_ENTITIES.diensten;
+    const biz = (await business('Gateway', entity.vat, entity.kvk)).id;
+    // Made-up files read by the made-up readers, the gateway's messages by the real one.
+    const readFile: AccountantReaders['readFile'] = (input) =>
+      input.bytes.toString('utf8', 0, 9) === '{"fake":{'
+        ? fakeReaders.readFile(input)
+        : readAccountantFile(input);
+    await withReaders({ readFile }, async () => {
+      await upload('aangifte-gw.xbrl', vatReturn({ vat: entity.vat, reference: 'OB-2025-Q3-GW' }), biz);
+      const delivered = await fileOf(
+        await upload(
+          'aanlever-gw.xml',
+          buildDigipoortAanleverResponse({
+            statuscode: '100',
+            kenmerk: 'DG-GW-1',
+            aanleverkenmerk: 'OB-2025-Q3-GW',
+            identiteitNummer: entity.vat,
+          }),
+          biz,
+        ),
+      );
+      const status = await fileOf(
+        await upload(
+          'status-gw.xml',
+          buildDigipoortStatussenResponse({
+            kenmerk: 'DG-GW-1',
+            identiteitNummer: entity.vat,
+            identiteitType: 'B01',
+            statuses: [
+              { code: '100', at: '2025-10-20T09:00:00Z', description: 'Ontvangen' },
+              { code: '500', at: '2025-10-20T09:01:05Z', description: 'Geaccepteerd' },
+            ],
+          }),
+          biz,
+        ),
+      );
+      expect(status).toMatchObject({ adminId: biz, reference: 'DG-GW-1' });
+      expect(status.groupId).not.toBeNull();
+      expect(status.groupId).toBe(delivered.groupId);
+      const filed = await findingOf(biz, 'vat_not_marked_filed:2025-Q3');
+      expect(filed?.suggestion).toBe('mark_vat_filed');
+      expect(filed?.fileIds).toContain(status.id);
+    });
+  });
+
+  it('asks no dividend answer for a year that ended before the books start', async () => {
+    const vat = 'NL000077733B01';
+    const biz = (await business('Early', vat, '00077733')).id;
+    await upload(
+      'dividendbelasting-2024.xbrl',
+      fakeFile(
+        {
+          kind: 'dividend_tax_return',
+          topic: 'dividend_tax',
+          role: 'main',
+          readSource: 'xbrl',
+          sure: true,
+          period: { from: '2024-06-01', to: '2024-06-01' },
+          identifiers: ids({ vat }),
+          facts: [euros('div.dividend', 500_000)],
+        },
+        'div-early',
+      ),
+      biz,
+    );
+    const shown = await list(biz);
+    expect(shown.groups.map((g) => g.topic)).toEqual(['dividend_tax']);
+    expect(shown.findings.filter((f) => f.kind.startsWith('dividend'))).toEqual([]);
+  });
+
+  it('takes a return’s VAT figures for a quarter from before the business went monthly', async () => {
+    const vat = 'NL000077744B01';
+    const made = await business('Cadence', vat, '00077744');
+    const switched = await call('PATCH', `/administrations/${made.id}`, {
+      expectedVersion: made.version,
+      changes: { vatPeriod: 'month' },
+      effectiveFrom: '2026-01-01',
+    });
+    expect(switched.statusCode, switched.body).toBe(200);
+    await upload('aangifte-cadence-q3.xbrl', vatReturn({ vat, reference: 'REF-C' }), made.id);
+    const missing = must(await findingOf(made.id, 'vat_reference_missing:2025-Q3'), 'finding');
+    const applied = await press(missing, 'apply');
+    expect(applied.statusCode, applied.body).toBe(200);
+    const kept = await t.services.db
+      .select()
+      .from(financeReferenceVat)
+      .where(and(eq(financeReferenceVat.adminId, made.id), eq(financeReferenceVat.periodKey, '2025-Q3')));
+    expect(kept.find((r) => r.rubric === '5g')).toMatchObject({ vat: 210_000 });
   });
 });

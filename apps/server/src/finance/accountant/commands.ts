@@ -18,6 +18,7 @@ import {
 import {
   accountantDividend,
   accountantIsFiling,
+  accountantIsPrint,
   accountantKindIsPrivate,
   accountantReceipt,
   accountantRoleOf,
@@ -210,7 +211,8 @@ export const financeAccountantFileAct = financeCommand({
         break;
       }
       case 'make_current': {
-        if (!row.adminId || !accountantIsFiling(row))
+        // A print of a filing may be the current version too: the owner's choice goes before a filed format.
+        if (!row.adminId || !(accountantIsFiling(row) || accountantIsPrint(row)))
           throw badRequest('Only a filing in a business can be its current version.');
         await tx
           .update(financeAccountantFiles)

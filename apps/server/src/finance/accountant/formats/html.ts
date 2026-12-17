@@ -3,9 +3,10 @@
  * `<script>`, `<style>`, `<noscript>`, `<template>` and `<svg>` with htmlparser2 in HTML mode, refuses XML entity
  * declarations, and classifies the resulting text without AI.
  */
+import type { AccountantDocKind } from '@whombat/core';
 import { classifyAccountantText, extractAccountantIdentifiersFromText } from '@whombat/core/finance';
 import { Parser } from 'htmlparser2';
-import { emptyIdentifiers, emptyRead } from './common';
+import { emptyIdentifiers, emptyRead, personalByWords } from './common';
 import type { AccountantRead } from './types';
 
 export const HTML_TEXT_MAX_CHARS = 400_000;
@@ -126,7 +127,11 @@ export function extractHtmlText(html: string, maxChars = HTML_TEXT_MAX_CHARS): s
 }
 
 /** Reads an HTML page as an accountant document (sorted by its own words, `sure: false`). */
-export function readAccountantHtml(bytes: Uint8Array, name: string): AccountantRead {
+export function readAccountantHtml(
+  bytes: Uint8Array,
+  name: string,
+  describedAs?: AccountantDocKind,
+): AccountantRead {
   const html = decodeHtmlBytes(bytes);
   // Ordinary HTML5 `<!DOCTYPE html>` is fine, but XML entity declarations or internal DOCTYPE subsets are refused.
   if (/<!ENTITY\b|<!DOCTYPE[^>]*\[/i.test(html.slice(0, 8192))) {
@@ -140,7 +145,7 @@ export function readAccountantHtml(bytes: Uint8Array, name: string): AccountantR
   const classified = classifyAccountantText(pages, name);
   const identifiers = extractAccountantIdentifiersFromText(pages);
 
-  if (identifiers.privatePerson || classified.kind === 'income_tax_return') {
+  if (personalByWords(identifiers, classified.kind, describedAs)) {
     return emptyRead({
       kind: classified.kind,
       topic: classified.topic,
@@ -149,7 +154,7 @@ export function readAccountantHtml(bytes: Uint8Array, name: string): AccountantR
       sure: false,
       period: classified.period,
       fiscalYear: classified.fiscalYear,
-      identifiers: { ...emptyIdentifiers(), privatePerson: true },
+      identifiers: { ...emptyIdentifiers(), privatePerson: identifiers.privatePerson },
       problems: [{ code: 'private_person', at: null }],
       pages: null,
     });

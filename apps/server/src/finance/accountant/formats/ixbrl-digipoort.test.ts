@@ -165,6 +165,21 @@ describe('Digipoort XML reader', () => {
     expect(read.identifiers.rsins).toEqual([SYNTHETIC_ENTITIES.holding.rsin]);
   });
 
+  it('orders StatusResultaat times in UTC when they name their zone', async () => {
+    const read = await readAccountantFile({
+      name: 'statussen-zones.xml',
+      bytes: buildDigipoortStatussenResponse({
+        statuses: [
+          { code: '500', at: '2026-04-10T10:30:00+02:00', description: 'Geaccepteerd' },
+          { code: '510', at: '2026-04-10T09:00:00Z', description: 'Afgekeurd' },
+        ],
+      }),
+      mediaType: 'application/xml',
+    });
+    // 10:30 in Amsterdam's summer time was 08:30 UTC: the refusal at 09:00 UTC came after it.
+    expect(read.submission).toMatchObject({ status: 'refused', code: '510' });
+  });
+
   it('unwraps aanleverRequest base64 berichtInhoud into the inner XBRL filing and rejects hostile inner XBRL', async () => {
     const inner = buildObReturnXbrl({ nt: 20, year: 2026 });
     const wrapped = buildDigipoortAanleverRequest(inner);

@@ -8,7 +8,8 @@
  *   copied from the file, such as a reference) the text itself written in that quote matching the fact. Every other
  *   fact is left out on its own; the rest of the report still counts.
  * - What the rules read of the file (its part, its period, its year) stays where AI says nothing of it, and a print of
- *   a filing the rules saw as a copy stays a copy: it never becomes a version of the filing.
+ *   a filing the rules saw as a copy stays a copy: it is the filing only where nothing filed of it is there
+ *   (`accountantVersions`).
  * - What the filing formats, the gateway's answer, Finance's own rules or the owner gave the file is never replaced.
  * - A file AI says is a person's own income tax keeps nothing of what AI read.
  * - The explanation is AI's words, kept as such and cut to its length; nothing here ever treats it as an instruction.
@@ -461,7 +462,8 @@ export function applyAccountantAiReport(input: AccountantAiApplyInput): Accounta
   if (kind === 'vat_return' && period && !periodKey) problems.push({ code: 'ambiguous_period', at: null });
 
   // What it is to its filing: AI's word, else what the rules said of the same kind, else the kind's own part. A print
-  // the rules saw as a copy stays one when AI takes it for the filing itself.
+  // the rules saw as a copy stays one when AI takes it for the filing itself: grouping lets it stand in for the filing
+  // only where no version of its own is there.
   const said = report.role ?? (current?.kind === kind ? current.role : defaultRoleOf(kind));
   const role = current?.role === 'copy' && said === 'main' ? 'copy' : said;
 

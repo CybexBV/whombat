@@ -99,12 +99,20 @@ const textOf = (file: AccountantFindingFile | undefined, key: string): string | 
 const diff = (ours: number | null, theirs: number | null): number | null =>
   ours === null || theirs === null ? null : ours - theirs;
 
-/** The current version of a kind of filing in a group. */
+/**
+ * The current version of a kind of filing in a group, as grouping chose it (`accountantVersions`): the one its other
+ * versions give way to, else its one version, else its print where the filing is known only from a print.
+ */
 function currentOf(
   group: AccountantFindingGroup,
   kind: AccountantDocKind,
 ): AccountantFindingFile | undefined {
-  return group.files.find((f) => f.kind === kind && f.role === 'main' && f.supersededBy === null);
+  const versions = group.files.filter((f) => f.kind === kind && (f.role === 'main' || f.role === 'copy'));
+  const replacedBy = versions.find((f) => f.supersededBy !== null)?.supersededBy;
+  const chosen = replacedBy ? versions.find((f) => f.id === replacedBy) : undefined;
+  if (chosen) return chosen;
+  const live = versions.filter((f) => f.supersededBy === null);
+  return live.find((f) => f.role === 'main') ?? live.find((f) => f.role === 'copy');
 }
 
 interface Base {
@@ -236,19 +244,11 @@ function booksFigure(
   return theirs !== null && theirs % 100 !== 0 ? (cents ?? 0) : (whole ?? 0) * 100;
 }
 
-/**
- * The latest answer of the filing gateway among a group's receipts, with its day and where it was read from (the
- * gateway's own message before a print of it).
- */
-export function accountantReceipt(group: AccountantFindingGroup): {
-  status: 'accepted' | 'refused' | 'on_its_way';
-  day: string | null;
-  fileId: string;
-  readSource: AccountantReadSource | null;
-} | null {
-  const receipts = group.files.filter((f) => f.kind === 'submission_receipt');
+/** A group's receipts with the gateway's answer each gives, its time (as `stampedAt`) and its day. */
+function receiptsOf(group: AccountantFindingGroup) {
   type Status = 'accepted' | 'refused' | 'on_its_way';
-  const read = receipts.flatMap((f) => {
+  return group.files.flatMap((f) => {
+    if (f.kind !== 'submission_receipt') return [];
     const said = textOf(f, 'submission.status');
     if (said !== 'accepted' && said !== 'refused' && said !== 'on_its_way') return [];
     const status: Status = said;
@@ -261,6 +261,35 @@ export function accountantReceipt(group: AccountantFindingGroup): {
       },
     ];
   });
+}
+
+/**
+ * A refusal the gateway gave after its latest acceptance in a group, or null. With a correction in the group the
+ * return's acceptance doesn't answer for the correction, whose own receipt may be the refused one.
+ */
+export function accountantRefusalAfterAcceptance(
+  group: AccountantFindingGroup,
+): { day: string | null; fileId: string } | null {
+  const read = receiptsOf(group);
+  const answers = read.filter((r) => r.status === 'accepted' || r.status === 'refused');
+  if (!answers.some((r) => r.status === 'accepted')) return null;
+  // Later by the time each answer says, else by when it was added: where it was read from makes no answer later.
+  const [latest] = accountantNewestFirst(answers.map((r) => ({ ...r.file, readSource: null })));
+  const found = answers.find((r) => r.file.id === latest?.id);
+  return found?.status === 'refused' ? { day: found.day, fileId: found.file.id } : null;
+}
+
+/**
+ * The latest answer of the filing gateway among a group's receipts, with its day and where it was read from (the
+ * gateway's own message before a print of it).
+ */
+export function accountantReceipt(group: AccountantFindingGroup): {
+  status: 'accepted' | 'refused' | 'on_its_way';
+  day: string | null;
+  fileId: string;
+  readSource: AccountantReadSource | null;
+} | null {
+  const read = receiptsOf(group);
   const accepted = read.filter((r) => r.status === 'accepted');
   // An accepted filing ends it: a refusal before or after it doesn't undo that.
   const pool = accepted.length > 0 ? accepted : read;
@@ -280,7 +309,8 @@ export function accountantReceipt(group: AccountantFindingGroup): {
  * What a VAT period's documents show against the books: the boxes that differ (`vat_differs`), the accountant's return
  * not yet the figures Reports compares with (`vat_reference_missing`, offering to make it so), an accepted filing not
  * marked filed (`vat_not_marked_filed`, offering to mark it), a correction (`vat_correction`), a refusal with nothing
- * accepted (`vat_rejected`), and a return without a receipt or a receipt without its return. `books` is null when the
+ * accepted, or a correction's refusal after the return was accepted (`vat_rejected`), and a return without a receipt
+ * or a receipt without its return. `books` is null when the
  * books can't hold a Dutch return (not in euros): then only what the documents show among themselves.
  */
 /** The boxes a filed return has a concept for: only these are 0 when it leaves them out (5c–5f never are). */
@@ -396,10 +426,13 @@ export function accountantVatFindings(
       ),
     );
   }
-  if (receipt?.status === 'refused')
+  // A refused correction is refused even when the return it corrects was accepted.
+  const refused =
+    receipt?.status === 'refused' ? receipt : correction ? accountantRefusalAfterAcceptance(group) : null;
+  if (refused)
     out.push(
-      finding(base, 'vat_rejected', pk, { ours: null, theirs: null }, [], [receipt.fileId], null, [
-        receipt.day,
+      finding(base, 'vat_rejected', pk, { ours: null, theirs: null }, [], [refused.fileId], null, [
+        refused.day,
       ]),
     );
   // A correction is a filing too: its receipt has its return.

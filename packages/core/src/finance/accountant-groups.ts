@@ -10,6 +10,7 @@
 import type { PeriodKey, VatPeriod } from '../domain/finance.js';
 import type {
   AccountantDocKind,
+  AccountantFileProblem,
   AccountantFileRole,
   AccountantIdentifiers,
   AccountantPeriod,
@@ -85,9 +86,20 @@ export function accountantIsFiling(file: { kind: AccountantDocKind; role: Accoun
   return file.role === 'main' && FILINGS.has(file.kind);
 }
 
-/** The filing a group is about, by topic, best first: the group's main file is the current version of the first found. */
+/**
+ * Whether a file is a print of a filing (a PDF or page the rules read as a copy of a return or of accounts). It stands
+ * in for the filing where the filing is known only from its prints, or where the owner made it the current version.
+ */
+export function accountantIsPrint(file: { kind: AccountantDocKind; role: AccountantFileRole }): boolean {
+  return file.role === 'copy' && FILINGS.has(file.kind);
+}
+
+/**
+ * The filing a group is about, by topic, best first: the group's main file is the current version of the first found.
+ * A VAT correction without its return is a filing all the same.
+ */
 const PRIMARY: Readonly<Record<AccountantTopic, readonly AccountantDocKind[]>> = {
-  vat: ['vat_return'],
+  vat: ['vat_return', 'vat_correction'],
   icp: ['icp_return'],
   corporate_tax: ['corporate_tax_return'],
   dividend_tax: ['dividend_tax_return'],
@@ -296,13 +308,19 @@ export function accountantBusinessOf(
 
 /**
  * Whether a file's numbers say it isn't this business's: it names a number of a kind the business has, and none of
- * them is the business's. A file without numbers, or with numbers of a kind the business has none of, doesn't.
+ * them is the business's. A file without numbers, or with numbers of a kind the business has none of, doesn't. A
+ * trade-register number nobody's is doesn't either when the business's VAT number or RSIN is in the file: an
+ * accountant's letterhead carries the firm's own. Another business on the box named by any number is the caller's to
+ * find (`accountantPlacement`).
  */
 export function accountantContradicts(ids: AccountantIdentifiers, business: AccountantBusiness): boolean {
   const keys = keysOf(business);
   const vats = ids.vatNumbers.map(accountantVatKey);
-  if (vats.length > 0 && keys.vat.size > 0 && !vats.some((v) => keys.vat.has(v))) return true;
-  if (ids.rsins.length > 0 && keys.rsin.size > 0 && !ids.rsins.some((r) => keys.rsin.has(r))) return true;
+  const byVat = vats.some((v) => keys.vat.has(v));
+  const byRsin = ids.rsins.some((r) => keys.rsin.has(r));
+  if (vats.length > 0 && keys.vat.size > 0 && !byVat) return true;
+  if (ids.rsins.length > 0 && keys.rsin.size > 0 && !byRsin) return true;
+  if (byVat || byRsin) return false;
   return ids.kvks.length > 0 && keys.kvk.size > 0 && !ids.kvks.some((k) => keys.kvk.has(k));
 }
 
@@ -408,9 +426,27 @@ export interface AccountantVersionFacts {
   madeCurrentAt?: string | null | undefined;
 }
 
-/** A stamp as digits from its year on (`2026-10-15T10:30:00Z` and `20261015103000` compare alike), or null. */
-function stampKey(stamp: string | null): string | null {
+const ZONED_STAMP =
+  /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::(\d{2})(?:[.,]\d+)?)?\s*(Z|[+-]\d{2}:?\d{2})$/i;
+
+/**
+ * A stamp as digits from its year on (`2026-10-15T10:30:00Z` and `20261015103000` compare alike), or null. One that
+ * names its time zone is taken in UTC first: `10:30+02:00` was before `09:00Z`.
+ */
+export function accountantStampKey(stamp: string | null): string | null {
   if (!stamp) return null;
+  const zoned = ZONED_STAMP.exec(stamp.trim());
+  if (zoned) {
+    const n = (i: number) => Number(zoned[i] ?? 0);
+    const zone = (zoned[7] ?? 'Z').toUpperCase();
+    const offset =
+      zone === 'Z'
+        ? 0
+        : (zone.startsWith('-') ? -1 : 1) * (Number(zone.slice(1, 3)) * 60 + Number(zone.slice(-2)));
+    const at = new Date(Date.UTC(n(1), n(2) - 1, n(3), n(4), n(5), n(6)) - offset * 60_000);
+    const utc = Number.isNaN(at.getTime()) ? '' : at.toISOString().replace(/\D/g, '').slice(0, 14);
+    if (/^(19|20)\d{2}/.test(utc)) return utc;
+  }
   const digits = stamp.replace(/\D/g, '');
   return /^(19|20)\d{2}/.test(digits) ? digits.slice(0, 14).padEnd(14, '0') : null;
 }
@@ -431,10 +467,28 @@ export function accountantNewestFirst<T extends AccountantVersionFacts>(files: r
     (a, b) =>
       cmp(a.madeCurrentAt ?? null, b.madeCurrentAt ?? null) ||
       filed(a) - filed(b) ||
-      cmp(stampKey(a.stampedAt), stampKey(b.stampedAt)) ||
+      cmp(accountantStampKey(a.stampedAt), accountantStampKey(b.stampedAt)) ||
       cmp(a.addedAt, b.addedAt) ||
       cmp(a.id, b.id),
   );
+}
+
+/** The problems grouping sets on a file itself; the rest of a file's problems stay as they were. */
+const GROUPING_PROBLEMS: ReadonlySet<string> = new Set(['ambiguous_period', 'superseded', 'same_filing']);
+
+/** The most problems a file keeps (the contract's). */
+const PROBLEMS_MAX = 20;
+
+/**
+ * A file's problems after grouping: what grouping says of it now in place of what it said before, within the problems a
+ * file keeps. Grouping's own stay, as they say where the file stands; the last of the rest make room for them.
+ */
+export function accountantGroupedProblems(
+  problems: readonly AccountantFileProblem[],
+  grouping: readonly AccountantFileProblem[],
+): AccountantFileProblem[] {
+  const rest = problems.filter((p) => !GROUPING_PROBLEMS.has(p.code));
+  return [...rest.slice(0, Math.max(0, PROBLEMS_MAX - grouping.length)), ...grouping];
 }
 
 /** What grouping says about one file of a group. */
@@ -445,8 +499,10 @@ export interface AccountantVersionOutcome {
 
 /**
  * The versions in a group: per kind of filing, the current one and the others it replaces (`superseded`), or that are
- * the same filing by their reference (`same_filing`), kept beside it. Files that aren't a filing (copies, approvals,
- * receipts) are left as they are. The group's main file is the current version of its topic's filing.
+ * the same filing by their reference (`same_filing`), kept beside it. A filing known only from its prints has them as
+ * its versions; beside a version of its own a print stays a copy, unless the owner made it current. Files that aren't
+ * a filing (approvals, receipts) are left as they are. The group's main file is the current version of its topic's
+ * filing.
  */
 export function accountantVersions<
   T extends AccountantVersionFacts & { role: AccountantFileRole; topic?: AccountantTopic },
@@ -455,15 +511,23 @@ export function accountantVersions<
   files: readonly T[],
 ): { mainFileId: string | null; outcomes: Map<string, AccountantVersionOutcome> } {
   const outcomes = new Map<string, AccountantVersionOutcome>();
-  const byKind = new Map<AccountantDocKind, T[]>();
+  const byKind = new Map<AccountantDocKind, { own: T[]; prints: T[] }>();
   for (const f of files) {
     outcomes.set(f.id, { supersededBy: null, problem: null });
-    if (!accountantIsFiling(f)) continue;
-    byKind.set(f.kind, [...(byKind.get(f.kind) ?? []), f]);
+    const own = accountantIsFiling(f);
+    if (!own && !accountantIsPrint(f)) continue;
+    let list = byKind.get(f.kind);
+    if (!list) {
+      list = { own: [], prints: [] };
+      byKind.set(f.kind, list);
+    }
+    (own ? list.own : list.prints).push(f);
   }
   const current = new Map<AccountantDocKind, string>();
-  for (const [kind, list] of byKind) {
-    const [newest, ...older] = accountantNewestFirst(list);
+  for (const [kind, { own, prints }] of byKind) {
+    // A PDF of a return the rules read is no newer version of the filed return beside it; without one it is the return.
+    const versions = own.length > 0 ? [...own, ...prints.filter((f) => f.madeCurrentAt)] : prints;
+    const [newest, ...older] = accountantNewestFirst(versions);
     if (!newest) continue;
     current.set(kind, newest.id);
     for (const f of older)
