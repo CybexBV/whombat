@@ -5,6 +5,7 @@
  */
 import type { DispatchContext } from '@whombat/core/contracts';
 import { defuseDelimiters } from './defuse';
+import { financeAccountantReadLines } from './finance-accountant-read';
 
 /** The turn's whole prompt for reading one Finance document. */
 export function financeReadTurnLines(ctx: DispatchContext): string[] {
@@ -15,6 +16,8 @@ export function financeReadTurnLines(ctx: DispatchContext): string[] {
       'Whombat asked you to read a Finance document, but the document is no longer available. End without calling any tool.',
     ];
   }
+  // One of the accountant's files: its own prompt and its own report.
+  if (doc.accountant) return financeAccountantReadLines(ctx);
 
   const lines: string[] = [
     'You are quietly reading one single financial document for Whombat Finance.',
