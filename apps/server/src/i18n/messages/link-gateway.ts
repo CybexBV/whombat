@@ -8,6 +8,14 @@
 import { splitPairs } from './pairs';
 
 export const LINK_GATEWAY = splitPairs({
+  'phrase.linkGateway.restoreOwner': [
+    'Only the owner can restore Pixel settings.',
+    'Alleen de eigenaar kan de instellingen van de Pixel terugzetten.',
+  ],
+  'phrase.linkGateway.restoreCheck': [
+    'Check the Pixel again before restoring this setting.',
+    'Controleer de Pixel opnieuw voordat je deze instelling terugzet.',
+  ],
   'phrase.linkGateway.usbOwner': [
     'Only the owner can pair a Pixel over USB.',
     'Alleen de eigenaar kan een Pixel via USB koppelen.',

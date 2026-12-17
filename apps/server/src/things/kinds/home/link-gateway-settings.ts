@@ -25,7 +25,7 @@ import {
   settingsTabStub,
 } from '../settings';
 import type { KindCtx } from '../types';
-import { controlError, gatewayFeedback, linkOf, statusNow } from './link-gateway-actions';
+import { controlError, gatewayFeedback, linkOf, restoreStatus, statusNow } from './link-gateway-actions';
 import { NOT_NOW } from './link-gateway-buttons';
 import { mb, sharesWifi } from './link-gateway-notices';
 import { LINK_GATEWAY_NAME, pageRead, unreadOf } from './link-gateway-read';
@@ -97,7 +97,10 @@ function settingTarget(input: KindActionInput): BackupSetting {
 const backupSetting: KindAction = async (ctx, input) => {
   const target = settingTarget(input);
   const link = linkOf(ctx);
-  const before = await statusNow(link);
+  const before =
+    input.pixelPairing === undefined
+      ? await statusNow(link)
+      : await restoreStatus(ctx, link, 'setting', input);
   if (before.lease.state !== 'active') throw conflict(NOT_PAIRED_TEXT);
   const f = before.failover;
   const old = target === 'backup' ? f.enabled : budgetOf(f);

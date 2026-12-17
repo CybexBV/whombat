@@ -172,6 +172,18 @@ Network tests contact fixed Google or Cloudflare addresses only when the owner a
 ping can mean a network filters those packets. Check the phone’s ordinary connectivity status
 before concluding it is offline.
 
+## Copying Pixel settings
+
+The owner can save a small JSON file from a fresh phone reading without opening full ADB.
+It holds battery care, supported sound and screen switches and the monthly mobile data limit.
+It cannot transfer the pairing, grant access, or turn on backup internet or automatic recovery.
+
+Close any browser or computer debugging session before restoring. Wait for the phone to be idle
+and for backup internet to be off or on standby. If fixed checks are enabled, use Check first.
+Review the changes, especially removal of a data limit. Home checks each choice against the paired
+phone again before sending it. If a restore stops partway through, read the current settings and
+review the remaining changes. Earlier changes may already be in effect.
+
 The status page and signed history do not contain a screen recording. To investigate a connection
 problem, check only the state and time remaining, whether the box is using mobile data, and whether
 the local debugging worker has a client. Never connect another consumer to an in-use worker.

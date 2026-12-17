@@ -21055,6 +21055,8 @@
   "server:phrase.linkGateway.restart.waitsForGateway": "492fd845366f4614",
   "server:phrase.linkGateway.restarting": "b925bf96c4216162",
   "server:phrase.linkGateway.restartPixel": "b8854efb598f2fff",
+  "server:phrase.linkGateway.restoreCheck": "fd04745dae03233a",
+  "server:phrase.linkGateway.restoreOwner": "165dffd3b6d036cc",
   "server:phrase.linkGateway.retry": "2e73418df1695844",
   "server:phrase.linkGateway.ringing": "0929d87367fa1c5d",
   "server:phrase.linkGateway.roamingDetail": "6561447b19710475",

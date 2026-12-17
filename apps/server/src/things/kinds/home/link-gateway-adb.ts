@@ -12,30 +12,20 @@ import {
   type ThingPagePanel,
 } from '@whombat/core';
 import { boundTarget } from '../../../connections/bound-targets';
-import type { ConnectionViewer } from '../../../connections/store';
 import { ownerOnlyError } from '../../../domain/people-on-whombat';
-import { thePerson } from '../../../domain/the-person';
 import { badRequest, conflict } from '../../../lib/errors';
 import { LinkGatewayControlFailure } from '../../../link-gateway/control';
 import { androidPoints } from '../../../link-gateway/history';
 import { linkGatewayFor } from '../../../link-gateway/service';
-import { actingAgentId } from '../../../managed/acting-assistant';
-import type { Services } from '../../../services';
 import { clip } from '../../words';
 import type { KindAction, KindActionResult } from '../registry';
-import { controlError, gatewayFeedback, linkOf, statusNow } from './link-gateway-actions';
+import { adbOwner, controlError, gatewayFeedback, linkOf, statusNow } from './link-gateway-actions';
 import { phoneDuration } from './link-gateway-notices';
 import { type ButtonCtx, button } from './shapes';
 
 export const OWNER_ONLY = 'Only the owner can use ADB from the Link Gateway page.';
 
-export async function adbOwner(services: Services, viewer?: ConnectionViewer): Promise<boolean> {
-  const p = viewer?.principal;
-  if (!viewer || !p || p.kind !== 'person' || p.memberAccess !== null || actingAgentId() !== null)
-    return false;
-  const owner = await thePerson(services.db, viewer.burrowId);
-  return owner?.id === p.id && owner.memberAccess === null && owner.accountId === viewer.accountId;
-}
+export { adbOwner } from './link-gateway-actions';
 
 const BACKUP = 'Wait until this Whombat stops using the Pixel for internet.';
 const ENABLE = 'Connect Link Gateway over USB before turning on ADB checks.';

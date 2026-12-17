@@ -104,6 +104,14 @@ describe('portable Link Gateway preferences', () => {
     expect(plan()).toBeNull();
   });
 
+  it('waits for the separate debugging session even with fixed checks off', () => {
+    const { status } = paired();
+    for (const session of ['waiting', 'connected'] as const) {
+      status.adb = { enabled: false, state: 'off', session, remaining_s: 30 };
+      expect(linkGatewayCopyState(status)?.canRestore).toBe(false);
+    }
+  });
+
   it('proposes only changed presses and uses the saved limit even when care is off', () => {
     const { status, report } = paired();
     report.battery.care = 'off';

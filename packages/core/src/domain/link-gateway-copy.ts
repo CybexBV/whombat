@@ -62,7 +62,8 @@ export function linkGatewayCopyState(status: LinkGatewayStatus): LinkGatewayCopy
     copy,
     canRestore:
       r.link.line === 'idle' &&
-      (!adb?.enabled || (adb.state === 'ready' && adb.idle === true && adb.session === 'closed')) &&
+      (!adb || adb.session === 'closed') &&
+      (!adb?.enabled || (adb.state === 'ready' && adb.idle === true)) &&
       r.last_action?.state !== 'running' &&
       r.gateway.update !== 'update_installing' &&
       r.guard.held === false &&

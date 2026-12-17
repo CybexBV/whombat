@@ -278,6 +278,39 @@ describe('a Link Gateway Pixel on USB', () => {
     expect(ops()).toEqual([]);
   });
 
+  it('rechecks the owner and live phone for each reviewed settings change', async () => {
+    const thing = thingId('connection', id);
+    fake.adb = off;
+    const page = await rest(api.things.page, { thing });
+    const pixelPairing = page.body.pixel.pairing;
+    const change = { action: 'switches', target: 'mute_media', value: true, pixelPairing };
+    const apply = (body: object) => rest(api.things.action, { thing }, body);
+    const [person] = await t.services.db.select().from(principals).where(eq(principals.id, IDS.mara));
+    if (!person?.accountId) throw new Error('no owner');
+    const principal = { ...person, memberRole: 'admin' as const, memberAccess: 'work' as const };
+    await expect(
+      runThingAction(
+        t.services,
+        { accountId: person.accountId, burrowId: t.burrowId, principal },
+        thing,
+        change,
+      ),
+    ).rejects.toMatchObject({ code: 'not_allowed' });
+    fake.adb = { ...off, session: 'connected', remaining_s: 60 };
+    expect((await apply(change)).status).toBe(409);
+    expect((await apply({ action: 'setting', target: 'budget', value: 512, pixelPairing })).status).toBe(409);
+    fake.adb = off;
+    expect((await apply({ action: 'setting', target: 'backup', value: true, pixelPairing })).status).toBe(
+      409,
+    );
+    fake.phone = 'unreachable';
+    expect((await apply(change)).status).toBe(409);
+    expect(ops().filter((op) => op === 'action' || op === 'settings')).toEqual([]);
+    fake.phone = 'ready';
+    expect((await apply(change)).status).toBe(202);
+    expect(ops().filter((op) => op === 'action')).toHaveLength(1);
+  });
+
   it('checks, requests a start while offline and separately opens and closes one computer session', async () => {
     const thing = thingId('connection', id);
     const changesMade = [];
