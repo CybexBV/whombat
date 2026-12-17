@@ -555,7 +555,9 @@ test('the question, the outcomes and the editor grow with the reader’s text si
   await shot(page, 'card-large-390');
 });
 
-test('at twice the text size a narrow phone’s scenes card keeps its buttons inside', async ({ page }) => {
+test('at twice the text size a narrow phone shows the scenes card buttons and the editor’s choices in full', async ({
+  page,
+}) => {
   const { film } = await openHarness(page, 'home', 'light', 'nl', 320);
   await sceneButton(page, '[data-home-scenes="home"]', film).waitFor();
   await enlargeText(page);
@@ -566,6 +568,18 @@ test('at twice the text size a narrow phone’s scenes card keeps its buttons in
   await expectCardHolds(page, '[data-home-scenes="home"]', 'card at 320, twice the text size');
   await expectNoSidewaysScroll(page, 'card at 320, twice the text size');
   await shot(page, 'card-large-320-nl');
+  await card.locator('[data-home-scenes-edit]').click();
+  await page.locator(`[data-home-scene-open="${film}"]`).click();
+  await page.locator('[data-home-scene-media-step]').first().waitFor();
+  await settle(page);
+  await expectWholeChoices(page, '[data-home-scene-editor]', 'Dutch editor at 320, twice the text size');
+  expectClean(await inspect(page, '[data-home-scene-editor]'), 'Dutch editor at 320, twice the text size');
+  await page
+    .locator('[data-home-scene-media-action]')
+    .first()
+    .evaluate((el) => el.scrollIntoView({ block: 'center' }));
+  await settle(page);
+  await shot(page, 'editor-large-320-nl');
 });
 
 test('on a short screen the whole editor scrolls, from its title to Delete', async ({ page }) => {

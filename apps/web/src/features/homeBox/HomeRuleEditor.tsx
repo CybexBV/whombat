@@ -841,16 +841,18 @@ function SceneEditor({
             </button>
           </div>
         </section>
-        <SceneMediaStepsEditor
-          form={form}
-          setForm={setForm}
-          problems={problems}
-          choices={choices}
-          access={mediaAccess}
-          minor={r?.minor ?? null}
-          roomName={roomName}
-          o={o}
-        />
+        <EditorChoiceWrapper.Provider value={WholePicker}>
+          <SceneMediaStepsEditor
+            form={form}
+            setForm={setForm}
+            problems={problems}
+            choices={choices}
+            access={mediaAccess}
+            minor={r?.minor ?? null}
+            roomName={roomName}
+            o={o}
+          />
+        </EditorChoiceWrapper.Provider>
         {scene?.media ? (
           <SceneMediaNotes row={scene} minor={r?.minor ?? null} role={r?.role ?? null} o={o} />
         ) : null}

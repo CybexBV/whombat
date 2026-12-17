@@ -51,7 +51,7 @@ import { Icon } from '../../components/Icon';
 import { useHomeBoxHere } from '../homeBoxApp/context';
 import { HomeMediaReviewCard } from './HomeMediaGrant';
 import e from './HomeRuleEditor.module.css';
-import { IconAct } from './HomeRuleEditorInputs';
+import { EditorSelect, IconAct } from './HomeRuleEditorInputs';
 import { ActFields, KeySelect, withOwn } from './HomeRuleEditorMedia';
 import x from './HomeRules.module.css';
 import { useSceneMediaNames } from './HomeSceneMedia';
@@ -289,8 +289,8 @@ function SceneStepFields({
   return (
     <div className={cx(e.notify, e.wide, sm.fields)} data-home-scene-media-fields="">
       <div className={e.nestedRow}>
-        <select
-          className={cx(e.select, e.wide)}
+        <EditorSelect
+          wide
           aria-label={w.editor.player}
           aria-describedby={problem ? `${id}-problem` : undefined}
           value={step.player ?? ''}
@@ -307,9 +307,8 @@ function SceneStepFields({
               {p.roomName && sceneRoom === null ? `${p.name} · ${p.roomName}` : p.name}
             </option>
           ))}
-        </select>
-        <select
-          className={e.select}
+        </EditorSelect>
+        <EditorSelect
           aria-label={w.editor.action}
           value={step.act?.kind ?? ''}
           aria-invalid={!step.act || undefined}
@@ -325,7 +324,7 @@ function SceneStepFields({
               {w.editor.kind[k]}
             </option>
           ))}
-        </select>
+        </EditorSelect>
       </div>
       {step.act ? (
         <div className={e.nestedRow}>
