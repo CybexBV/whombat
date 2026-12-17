@@ -98,7 +98,7 @@ export function HomeBoxMigrateScreen({ route, navigation }: ScreenProps<'HomeBox
         take={take === true}
         pick={pick === true}
         sort={sort === true}
-        show={show === 'starts' || show === 'status' ? show : null}
+        show={show === 'starts' || show === 'status' || show === 'restart' ? show : null}
         onPicked={() => navigation.setParams({ pick: false })}
         onSort={(open) => navigation.setParams({ sort: open })}
         onShow={(next) => navigation.setParams({ show: next ?? undefined })}

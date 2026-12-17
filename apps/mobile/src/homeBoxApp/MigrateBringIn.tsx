@@ -157,7 +157,9 @@ export function BringInSourcesStep({
   ctx,
   m: mig,
   onBroughtIn,
+  restart,
 }: {
+  restart?: { back: () => void };
   ctx: MoveCtx;
   m: Migration;
   onBroughtIn: () => void;
@@ -234,17 +236,19 @@ export function BringInSourcesStep({
       { value: `files ${c.key}`, title: c.title, line: c.line, disabled: !c.ready },
     ]),
   ];
-  const next =
-    ctx.returnToStatus ??
-    (() => set.mutate({ do: 'step', step: 'rooms' }, { onSuccess: onBroughtIn, onError: fail }));
+  const next = restart
+    ? onBroughtIn
+    : (ctx.returnToStatus ??
+      (() => set.mutate({ do: 'step', step: 'rooms' }, { onSuccess: onBroughtIn, onError: fail })));
   const bring = () => {
     if (!data) return;
-    if (!view?.submit) return next();
+    if (!view?.submit || (commit.isSuccess && commit.variables === data.preview)) return next();
     commit.mutate(data.preview, { onSuccess: next, onError: fail });
   };
   return (
     <StepFrame
       ctx={ctx}
+      {...(restart && { onBack: restart.back })}
       step="bring_in"
       foot={
         view ? (

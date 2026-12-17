@@ -111,6 +111,22 @@ describe('the start screens', () => {
     expect(homeMoveInStartsView(again, choose(), o).privateNote).toBeNull();
   });
 
+  it('offers a fresh private copy on restart and keeps the existing start', () => {
+    const imported = HaDashboards.parse({
+      ...ha,
+      recommended: { ...ha.recommended, matched: ['dashboard-hall'] },
+      dashboards: ha.dashboards.map((d) => ({ ...d, broughtIn: '2026-12-10T10:00:00+01:00' })),
+    });
+    const mine = { ...none, start: 'hb_familyaaaaaaaaaa' };
+    const plan = homeMoveInStartPlan(imported, mine, choose(), true);
+    expect(plan.steps).toMatchObject([
+      { kind: 'bring_in', input: { dashboard: 'dashboard-hall', shared: false } },
+    ]);
+    expect(plan.steps[0]?.kind === 'bring_in' && plan.steps[0].input.startFor).toBeUndefined();
+    expect(plan.tablets.map((t) => t.path)).toEqual(['lovelace']);
+    expect(homeMoveInStartPlan(imported, mine, choose()).steps).toHaveLength(0);
+  });
+
   it('keeps a start the asker already chose here', () => {
     const plan = homeMoveInStartPlan(
       ha,

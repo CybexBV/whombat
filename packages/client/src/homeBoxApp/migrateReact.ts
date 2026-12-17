@@ -15,11 +15,11 @@ import type {
   HomeCallOutput,
   Migration,
 } from '@whombat/home-api/v2';
-import { useCallback } from 'react';
+import { useCallback, useState } from 'react';
 import { HomeBoxV2Error, type WhombatHomeApi } from '../homeBox/v2/whombat';
 import { QUERY_ROOT } from '../query/keys';
 import type { HomeAppApi } from './api';
-import type { HomeMigrateVia, HomeMigrateWhombatAnswer } from './migrate';
+import { type HomeMigrateVia, type HomeMigrateWhombatAnswer, homeMigrateMayChangeHa } from './migrate';
 import { homeAppQueryKey } from './react';
 
 /** Refusals of the Home box are answers: reads try once more only when the session itself failed. */
@@ -271,4 +271,46 @@ export function useHomeHandOver(
       readAgain(qc, ['overview', 'homeAssistant', 'settings']);
     },
   });
+}
+
+type RestartPage = 'confirm' | 'pick' | 'bring' | 'starts' | 'sort' | 'rooms';
+
+/** A fresh pass through setup. Shadow, active control and completed moves keep their real state throughout.
+ * Only the setup wizard has a saved step. No hand-back, unpause, deletion or new authorization is implied. */
+export function useHomeMoveRestart(
+  api: HomeAppApi | null,
+  migration: Migration,
+  done: () => void,
+  fail: (error: unknown) => void,
+) {
+  const [page, show] = useState<RestartPage>('confirm');
+  const [improve, setImprove] = useState(false);
+  const set = useHomeMigrationSet(api);
+  const qc = useQueryClient();
+  const canPick = homeMigrateMayChangeHa(migration);
+  const advance = (step: 'home_assistant' | 'bring_in' | 'rooms' | 'choose', next: () => void) => {
+    if (set.isPending) return;
+    // Connecting a new source may already have advanced the box before this callback runs.
+    const current = qc.getQueryData<Migration>(homeAppQueryKey('migration')) ?? migration;
+    if (current.state !== 'setting_up' || current.step === step) return next();
+    set.mutate({ do: 'step', step }, { onSuccess: next, onError: fail });
+  };
+  return {
+    page: page === 'pick' && !canPick ? 'confirm' : page,
+    canPick,
+    pending: set.isPending,
+    begin: () => (canPick ? advance('home_assistant', () => show('pick')) : show('bring')),
+    picked: () => advance('bring_in', () => show('bring')),
+    back: () => (canPick ? advance('home_assistant', () => show('pick')) : show('confirm')),
+    brought: () => advance('rooms', () => show('starts')),
+    bring: () => advance('bring_in', () => show('bring')),
+    starts: () => show('starts'),
+    sort: (onlyDashboards = false) => {
+      setImprove(onlyDashboards);
+      show('sort');
+    },
+    improve,
+    rooms: () => show('rooms'),
+    finish: () => advance('choose', done),
+  };
 }

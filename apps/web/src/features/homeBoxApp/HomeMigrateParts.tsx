@@ -19,6 +19,7 @@ import {
   homeMigrateWords,
   homeMigrationSpoken,
   homeMoveInSpoken,
+  homeMoveInWords,
 } from '@whombat/client/home-box-app';
 import { useHomeAssistantConnection, useHomeMigration } from '@whombat/client/home-box-app/react';
 import { ArrowLeftRight, Check, Ear, Info } from 'lucide-react';
@@ -206,6 +207,16 @@ export function HomeMigrateSettingsRows({ here }: { here: HomeBoxHere }) {
           {row.strong ? <b className={hb.rowLead}>{row.strong}</b> : null}
           {row.text}
           {row.note ? <small className={hb.rowSmall}>{row.note}</small> : null}
+          {started && scoreless ? (
+            <Link
+              to={to as never}
+              search={{ restart: true } as never}
+              className={cx(p.btn, p.sm, p.restart)}
+              data-home-migrate-restart=""
+            >
+              {homeMoveInWords(tag).restart.label}
+            </Link>
+          ) : null}
         </dd>
         <div className={p.rowAct}>
           <Link
