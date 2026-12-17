@@ -328,6 +328,9 @@ for (const v of VARIANTS) {
         await expect(page.locator('[data-home-rule-says]')).toContainText('19:30');
         const save = page.locator('[data-home-rule-save]');
         await expect(save).toBeEnabled({ timeout: 20_000 });
+        const routines = page.locator('[data-household-tab="routines"]');
+        const current = (await routines.isVisible()) ? routines : page.locator('a[data-nav="routines"]');
+        await expect(current).toHaveAttribute('aria-current', 'page');
         await fits(page, 'the editor');
         await shot(page, 'editor');
         await save.click();

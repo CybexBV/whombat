@@ -39,3 +39,4 @@
 - Home review screens follow your browser’s text size. After you stop watering, Hide dismisses the result.
 - In Automations, see which routines would send too many commands together and how to fix them.
   You can still switch an affected routine off.
+- Routines stays highlighted when you open or edit an automation in the web app.

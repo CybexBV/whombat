@@ -115,6 +115,18 @@ describe('Whombat Home on a Home box at 2.13', () => {
     expect(current('[data-nav]')).toEqual(['rooms']);
   });
 
+  it.each(['automations', 'automations/new', 'automations/hr_livingsunaaaaaaa'])(
+    'keeps Routines current on %s in the sidebar and phone tabs',
+    async (path) => {
+      open('ready', `${BASE}/${path}`, 'owner');
+      await waitForEl('[data-household-tabs]');
+      for (const attr of ['data-nav', 'data-household-tab']) {
+        const current = [...document.querySelectorAll(`[${attr}][aria-current="page"]`)];
+        expect(current.map((link) => link.getAttribute(attr))).toEqual(['routines']);
+      }
+    },
+  );
+
   it('previews a preference outside the household goal with its conflict, and has no Save', async () => {
     const user = userEvent.setup();
     const { writes } = open('ready', `${BASE}/routines`);
