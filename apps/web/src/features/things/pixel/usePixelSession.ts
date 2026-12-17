@@ -290,6 +290,7 @@ export function usePixelSession(options: UsePixelSessionOptions) {
     const read = await opts.current.refresh();
     if (signal.aborted || !read?.pixel || !read.current) return null;
     if (pageVerdict(sent, read.pixel) !== 'keep') return null;
+    p.session.limitDeadline(sessionDeadline(p.session.expiresAt, read.pixel, read.readAt));
     const probe = await p.session.maintenance.readSafetyState({
       signal,
       context: safetyContext(read.pixel, read.readAt),
@@ -327,10 +328,11 @@ export function usePixelSession(options: UsePixelSessionOptions) {
 
   const deadline =
     phase.kind === 'ready' ? sessionDeadline(phase.session.expiresAt, read.pixel, read.readAt) : null;
-  // The daemon's window ended first (its lease): close here too, a little after, so the phone's word wins.
   useEffect(() => {
-    if (deadline !== null && now > deadline + 3000) void close('expired');
-  }, [deadline, now, close]);
+    if (phase.kind !== 'ready' || deadline === null) return;
+    if (read.current) phase.session.limitDeadline(deadline);
+    if (now >= deadline) void close('expired');
+  }, [deadline, now, close, phase, read.current]);
 
   // Leaving the page ends the session.
   useEffect(

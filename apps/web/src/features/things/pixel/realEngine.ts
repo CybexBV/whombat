@@ -56,7 +56,10 @@ function wrap(session: PixelAdbSession, options: OpenSessionOptions): PixelEngin
   session.registerCleanup(() => maintenance.dispose());
   return {
     startedAt: session.startedAt,
-    expiresAt: session.expiresAt,
+    get expiresAt() {
+      return session.expiresAt;
+    },
+    limitDeadline: (until) => session.limitDeadline(until),
     key: keyOf(session.keyInfo),
     maintenance,
     ended: session.closed.then((info) => ({ reason: info.reason, code: info.error?.code ?? null })),

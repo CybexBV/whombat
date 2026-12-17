@@ -90,6 +90,7 @@ const BLOCK_WORDS: Record<LaunchBlock, WebMessageKey> = {
   checks_off: 'px.launch.checksOff',
   adb_unauthorized: 'px.launch.unauthorized',
   adb_absent: 'px.launch.absent',
+  check_gateway: 'px.launch.checkGateway',
   adb_not_ready: 'px.launch.notReady',
   other_session: 'px.launch.otherSession',
   backup: 'px.launch.backup',

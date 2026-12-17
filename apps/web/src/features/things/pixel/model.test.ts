@@ -48,7 +48,13 @@ describe('who may ask for a session', () => {
   it('opens a normal session only for the owner with ADB ready, the line idle and no backup', () => {
     expect(launchState(pixel(), true)).toEqual({ mode: 'normal', block: null });
     expect(launchState(pixel({}, { state: 'unknown' }), true).mode).toBe('normal');
-    expect(launchState(pixel({ idle: false }, { state: 'unknown' }), true).mode).toBeNull();
+    expect(launchState(pixel({ idle: false }, { state: 'unknown' }), true).block).toBe('check_gateway');
+    expect(launchState(pixel({ idle: false, backup: true }, { state: 'unknown' }), true).block).toBe(
+      'backup',
+    );
+    expect(launchState(pixel({ idle: false }, { state: 'unknown', session: 'connected' }), true).block).toBe(
+      'other_session',
+    );
     expect(launchState(pixel({ manage: false }), true).block).toBe('look_only');
     expect(launchState(pixel({}, { enabled: false }), true).block).toBe('checks_off');
     expect(launchState(pixel({}, { state: 'unauthorized' }), true).block).toBe('adb_unauthorized');
@@ -113,6 +119,9 @@ describe('a newer page and an open session', () => {
     expect(sessionDeadline(1_000_000, page, 10_000)).toBe(130_000);
     expect(sessionDeadline(50_000, page, 10_000)).toBe(50_000);
     expect(sessionDeadline(1_000_000, pixel(), 10_000)).toBe(1_000_000);
+    expect(sessionDeadline(1_000_000, pixel({}, { session: 'connected', remaining_s: 0 }), 10_000)).toBe(
+      10_000,
+    );
   });
 });
 

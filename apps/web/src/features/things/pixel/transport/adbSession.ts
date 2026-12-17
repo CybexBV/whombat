@@ -123,7 +123,7 @@ export class PixelAdbSession {
   readonly banner: AdbBanner;
   readonly keyInfo: PixelAdbKeyInfo;
   readonly startedAt: number;
-  readonly expiresAt: number;
+  #expiresAt: number;
 
   #state: PixelAdbSessionState = 'ready';
   #closePromise: Promise<PixelSessionCloseInfo>;
@@ -155,7 +155,7 @@ export class PixelAdbSession {
     this.banner = init.transport.banner;
     this.keyInfo = init.keyInfo;
     this.startedAt = init.startedAt;
-    this.expiresAt = init.expiresAt;
+    this.#expiresAt = init.expiresAt;
     this.#connectionHandle = init.connectionHandle;
     this.#onReleaseSlot = init.onReleaseSlot;
 
@@ -169,13 +169,7 @@ export class PixelAdbSession {
       this.#resolveClose = resolve;
     });
 
-    const remaining = Math.max(0, this.expiresAt - Date.now());
-    this.#expiryTimer = setTimeout(() => {
-      void this.#teardown(
-        'expired',
-        new PixelTransportError('session_expired', 'Pixel ADB session reached its maximum duration.'),
-      );
-    }, remaining);
+    this.#armExpiry();
 
     this.#stopKeyWatch = watchPixelAdbKeyDeletion(this.targetId, () => {
       void this.#teardown(
@@ -205,6 +199,29 @@ export class PixelAdbSession {
 
   get state(): PixelAdbSessionState {
     return this.#state;
+  }
+
+  get expiresAt(): number {
+    return this.#expiresAt;
+  }
+
+  // The daemon fixes the end of this session when it connects. A later lease renewal
+  // cannot extend it. All tools, including the final APK check, share this deadline.
+  limitDeadline(until: number): void {
+    if (this.#state !== 'ready' || !Number.isFinite(until) || until >= this.#expiresAt) return;
+    this.#expiresAt = until;
+    if (this.#expiryTimer !== null) clearTimeout(this.#expiryTimer);
+    this.#armExpiry();
+  }
+
+  #armExpiry(): void {
+    const remaining = Math.max(0, this.expiresAt - Date.now());
+    this.#expiryTimer = setTimeout(() => {
+      void this.#teardown(
+        'expired',
+        new PixelTransportError('session_expired', 'Pixel ADB session reached its maximum duration.'),
+      );
+    }, remaining);
   }
 
   get remainingMs(): number {

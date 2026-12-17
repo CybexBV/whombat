@@ -119,6 +119,15 @@ it.for(['revoked', 'revoked_before_ack', 'rights_lost', 'pairing_changed', 'expi
     const phase = result.current.phase;
     if (phase.kind !== 'ready') throw new Error('No session');
     const { maintenance, ended } = phase.session;
+    if (why === 'expired') {
+      pixel = { ...pixel, adb: { ...pixel.adb, session: 'connected', remaining_s: 45 } };
+      await act(async () => rerender());
+      expect(phase.session.expiresAt).toBe(readAt + 45_000);
+      // A later poll from a renewed lease cannot give this session extra time.
+      pixel = { ...pixel, adb: { ...pixel.adb, remaining_s: 480 } };
+      await act(async () => rerender());
+      expect(phase.session.expiresAt).toBe(readAt + 45_000);
+    }
     const start = () =>
       result.current.run('upload', (s, signal) => s.maintenance.uploadFile({ ...upload, signal }));
     let outcome: Promise<unknown>;

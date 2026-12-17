@@ -36,11 +36,14 @@ export const NL_PIXEL = {
   'px.launch.working': 'Bezig op de Pixel…',
   'px.launch.offline':
     'Link Gateway is gestopt. Je kunt hem herstellen en zien waarom hij stopte. De andere hulpmiddelen wachten tot hij draait.',
-  'px.launch.lookOnly': 'Je kunt de Pixel bekijken. Alleen de eigenaar kan hem beheren.',
+  'px.launch.lookOnly':
+    'Deze koppeling staat op Alleen kijken. Kies Beheren onder Koppeling om dit te wijzigen.',
   'px.launch.checksOff': 'Zet ADB-controles aan onder USB-foutopsporing om de Pixel hier te beheren.',
   'px.launch.unauthorized':
     'De Pixel heeft deze Whombat nog niet toegestaan. Tik eerst op Toestaan op de Pixel.',
   'px.launch.absent': 'Whombat ziet de Pixel niet via USB. Controleer de kabel.',
+  'px.launch.checkGateway':
+    'Kies Controleren bij USB-foutopsporing. Is Link Gateway gestopt en is de lijn vrij? Kies dan Link Gateway herstellen.',
   'px.launch.notReady': 'USB-foutopsporing is nog niet klaar. Probeer het zo opnieuw.',
   'px.launch.otherSession':
     'Een andere browser of volledige ADB-toegang gebruikt de Pixel nu. Probeer het opnieuw als die klaar is.',
@@ -147,7 +150,8 @@ export const NL_PIXEL = {
   'px.screen.canvas': 'Het scherm van de Pixel',
   'px.screen.checking': 'De Pixel controleren…',
   'px.screen.starting': 'Scherm starten…',
-  'px.screen.offLead': 'Het scherm staat uit. Tonen verandert niets op de Pixel.',
+  'px.screen.offLead':
+    'Als je het scherm toont, kan de Pixel wakker worden. Is hij vergrendeld? Ontgrendel hem dan op de telefoon zelf.',
   'px.screen.show': 'Scherm tonen',
   'px.screen.hide': 'Scherm verbergen',
   'px.screen.control': 'De Pixel bedienen',
@@ -363,7 +367,7 @@ export const NL_PIXEL = {
   'px.update.notOpened': 'Android heeft het updatescherm niet geopend.',
   'px.update.confirmTitle': 'Updatescherm van Android openen?',
   'px.update.confirmBody':
-    'Er wordt niets geïnstalleerd tot je het daar start. De Pixel start tijdens de update opnieuw op, dus gesprekken, sms’jes en het back-upinternet stoppen een paar minuten.',
+    'Je start de update op de Pixel. Tijdens de herstart vallen bellen, sms’en en het back-upinternet weg. Sms’en werkt pas weer als iemand de Pixel op de telefoon zelf ontgrendelt.',
   'px.update.confirm': 'Openen',
   'px.update.ackRoot': 'Ik weet dat de update root kan weghalen en ik controleer Link Gateway daarna.',
   'px.update.ackUnknown':

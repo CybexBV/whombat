@@ -93,6 +93,7 @@ export interface ApkRunOptions {
 export interface PixelEngineSession {
   readonly startedAt: number;
   readonly expiresAt: number;
+  limitDeadline(until: number): void;
   readonly key: PixelKey;
   readonly maintenance: PixelMaintenanceClient;
   /** Resolves once the session is over, however it ended. */

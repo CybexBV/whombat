@@ -58,6 +58,7 @@ export type LaunchBlock =
   | 'checks_off'
   | 'adb_unauthorized'
   | 'adb_absent'
+  | 'check_gateway'
   | 'adb_not_ready'
   | 'other_session'
   | 'backup'
@@ -81,11 +82,12 @@ export function launchState(pixel: PixelPage, browserReady: boolean, mine = fals
   if (!adb.enabled || adb.state === 'off') return no('checks_off');
   if (adb.state === 'unauthorized') return no('adb_unauthorized');
   if (adb.state === 'absent') return no('adb_absent');
-  // The box forgets a check after a minute. A healthy Gateway can still vouch for
-  // the line, and Android authenticates this browser with a separate key.
-  if (adb.state !== 'ready' && !(adb.state === 'unknown' && pixel.idle)) return no('adb_not_ready');
   if (!mine && adb.session !== 'closed') return no('other_session');
   if (pixel.backup) return no('backup');
+  // A fresh Gateway report can vouch for the line after the box's own check expires.
+  // Without a report, the owner needs to run Check to see whether repair is possible.
+  if (adb.state === 'unknown' && !pixel.idle) return no(pixel.settings ? 'busy' : 'check_gateway');
+  if (adb.state !== 'ready' && adb.state !== 'unknown') return no('adb_not_ready');
   if (!browserReady) return no('browser');
   if (pixel.idle) return { mode: 'normal', block: null };
   if (pixel.offlineRecovery === true) return { mode: 'offline', block: null };
@@ -155,8 +157,7 @@ export function pageVerdict(pairing: string, pixel: PixelPage | null | undefined
  */
 export function sessionDeadline(expiresAt: number, pixel: PixelPage | null, readAt: number): number {
   const adb = pixel?.adb;
-  if (adb?.session === 'connected' && adb.remaining_s > 0)
-    return Math.min(expiresAt, readAt + adb.remaining_s * 1000);
+  if (adb?.session === 'connected') return Math.min(expiresAt, readAt + adb.remaining_s * 1000);
   return expiresAt;
 }
 

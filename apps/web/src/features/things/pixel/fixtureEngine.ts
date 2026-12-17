@@ -644,9 +644,15 @@ function session(options: OpenSessionOptions): PixelEngineSession {
     resolveEnd = r;
   });
   let apkBusy = false;
+  let expiresAt = startedAt + 600_000;
   return {
     startedAt,
-    expiresAt: startedAt + 600_000,
+    get expiresAt() {
+      return expiresAt;
+    },
+    limitDeadline(until) {
+      expiresAt = Math.min(expiresAt, until);
+    },
     key: KEY,
     maintenance: maintenance(options),
     ended,

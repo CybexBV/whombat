@@ -263,6 +263,14 @@ describe('Gateway repair', () => {
     }
   });
 
+  it('withholds the APK when the remaining USB lease shrinks during approval', async () => {
+    const { phone, plan, run, session } = await world();
+    const review = await plan(await buildApk({ package: NOTES, versionCode: 6, signer: owner }));
+    Object.assign(session, { remainingMs: 45_000 });
+    expect(await code(run(review))).toBe('session_too_short');
+    expect(phone.installs).toHaveLength(0);
+  });
+
   it('checks expiry after a slow final phone read', async () => {
     const { phone, plan, run, internals } = await world();
     const review = await plan(await buildApk({ package: NOTES, versionCode: 6, signer: owner }));

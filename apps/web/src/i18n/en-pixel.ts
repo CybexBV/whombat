@@ -33,10 +33,13 @@ export const EN_PIXEL = {
   'px.launch.working': 'Working on the Pixel…',
   'px.launch.offline':
     'Link Gateway has stopped. You can repair it and see why it stopped. The other tools wait until it runs.',
-  'px.launch.lookOnly': 'You can look at the Pixel. Only the owner can manage it.',
+  'px.launch.lookOnly':
+    'This connection is set to Look only. To change it, open Connection and choose Manage.',
   'px.launch.checksOff': 'Turn on ADB checks under USB debugging to manage the Pixel from here.',
   'px.launch.unauthorized': 'The Pixel hasn’t allowed this Whombat yet. Tap Allow on the Pixel first.',
   'px.launch.absent': 'Whombat can’t see the Pixel over USB. Check the cable.',
+  'px.launch.checkGateway':
+    'Choose Check under USB debugging. If Link Gateway has stopped and the line is idle, choose Repair Link Gateway.',
   'px.launch.notReady': 'USB debugging isn’t ready yet. Try again in a moment.',
   'px.launch.otherSession':
     'Another browser or full ADB access is using the Pixel now. Try again when it ends.',
@@ -140,7 +143,8 @@ export const EN_PIXEL = {
   'px.screen.canvas': 'The Pixel’s screen',
   'px.screen.checking': 'Checking the Pixel…',
   'px.screen.starting': 'Starting the screen…',
-  'px.screen.offLead': 'The screen is off. Showing it doesn’t change anything on the Pixel.',
+  'px.screen.offLead':
+    'Showing the screen can wake the Pixel. If it’s locked, unlock it on the phone itself.',
   'px.screen.show': 'Show the screen',
   'px.screen.hide': 'Hide the screen',
   'px.screen.control': 'Control the Pixel',
@@ -352,7 +356,7 @@ export const EN_PIXEL = {
   'px.update.notOpened': 'Android didn’t open its update screen.',
   'px.update.confirmTitle': 'Open Android’s update screen?',
   'px.update.confirmBody':
-    'Nothing installs until you start it there. The Pixel restarts during the update, so calls, texts and the backup internet stop for a few minutes.',
+    'You start the update on the Pixel. The restart interrupts calls, texts and backup internet. Texts stay offline until someone unlocks the Pixel on the phone itself.',
   'px.update.confirm': 'Open it',
   'px.update.ackRoot': 'I know the update can remove root and I’ll check Link Gateway afterwards.',
   'px.update.ackUnknown': 'I know the update might remove root and I’ll check Link Gateway afterwards.',
