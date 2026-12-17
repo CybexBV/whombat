@@ -2038,8 +2038,9 @@ describe('the accountant’s documents', () => {
     });
     expect((await findingOf(biz, 'dividend_tax_paid_differs:2026-01-15'))?.state).toBe('dismissed');
 
-    // A second (booked) payment brings the total to €5,500: digest moves, so the finding reopens with both line ids.
-    const line2 = await addBankLine(biz, bank.id, febMarStmt, {
+    // A second (booked) payment brings the total to €5,500: digest moves, so the finding reopens. It counts the booked
+    // payment but links only the one that still waits, the only one the Bank tab opens.
+    await addBankLine(biz, bank.id, febMarStmt, {
       bookingDate: '2026-02-10',
       amount: -50_000,
       description: `${rsin}DIB26011003`,
@@ -2049,7 +2050,7 @@ describe('the accountant’s documents', () => {
       ours: 550_000,
       theirs: 600_000,
       difference: -50_000,
-      bankLineIds: [line1, line2],
+      bankLineIds: [line1],
       state: 'open',
     });
 

@@ -2922,7 +2922,8 @@ assistant tools (FIN-3100…3111).
   business's outgoing bank lines to the tax office's dividend tax accounts whose return number names that month, booked
   or not (an exempt return expects none): once the payment was due (one calendar month after the made-available day) and
   the business's bank accounts cover that window without gaps, none found is `dividend_tax_unpaid`, another sum
-  `dividend_tax_paid_differs` (with the lines, `bankLineIds`); neither offers a press, and apps below
+  `dividend_tax_paid_differs` (with the lines that still wait in the Bank tab, `bankLineIds`; booked ones count but
+  aren't linked); neither offers a press, and apps below
   `FINANCE_ACCOUNTANT_DIVIDEND_MINOR` get neither. The EU sales list and the dividend paid to shareholders (the chart
   has no dividend account) are not compared. Only the accountant's figures in the books' currency are compared, shown in a finding or used by a press,
   and a press reads them again that way. A difference is the books' figure minus the accountant's, as in With your accountant.
@@ -2959,7 +2960,8 @@ assistant tools (FIN-3100…3111).
   `packages/client/src/finance/accountant.ts` and `accountantReact.ts`). The list shows a business's filings by year,
   files waiting for a business or for AI, open ZIP reviews and the findings with their press; a file's page shows its
   facts with where each stands (VAT boxes marked to check) and the owner's actions; a ZIP's page is its review. Findings
-  also show in To do with their press first, except taking the accountant's VAT figures, which replaces the kept ones:
+  also show in To do with their press first (a finding that names bank lines offers “Show the payment” beside “Show the
+  document”, opening the Bank tab on its first payment; To do keeps Open for the return and the payment in its menu), except taking the accountant's VAT figures, which replaces the kept ones:
   To do opens its document for that. The phone shows a finding as a To do question that opens the web page.
   The fixture world's part is `financeFixtureAccountant.ts`, behind its own switch
   (`whombat:fixture-finance-accountant`), with words in `en-finance-accountant.ts` and its `nl-` twin.

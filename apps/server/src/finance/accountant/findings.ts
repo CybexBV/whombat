@@ -849,6 +849,7 @@ export async function accountantFindingsForAdmins(
               counterpartyIban: financeBankLines.counterpartyIban,
               description: financeBankLines.description,
               endToEndId: financeBankLines.endToEndId,
+              status: financeBankLines.status,
             })
             .from(financeBankLines)
             .where(
@@ -889,6 +890,9 @@ export async function accountantFindingsForAdmins(
       const key = `${r.adminId}:${r.fiscalYear}`;
       if (!yearEndByKey.has(key)) yearEndByKey.set(key, r.answers);
     }
+    const divWaitingLineIds = new Set(
+      divBankLineRows.filter((l) => l.status === 'new' || l.status === 'proposed').map((l) => l.id),
+    );
     const divBankLinesByAdmin = new Map<string, (typeof divBankLineRows)[number][]>();
     for (const l of divBankLineRows) {
       let list = divBankLinesByAdmin.get(l.adminId);
@@ -976,7 +980,8 @@ export async function accountantFindingsForAdmins(
           const bank = taxPeriod
             ? {
                 paid: paid?.paid ?? 0,
-                lineIds: paid?.lineIds ?? [],
+                // Only a payment that still waits opens in the Bank tab; a booked one is counted, not linked.
+                lineIds: (paid?.lineIds ?? []).filter((id) => divWaitingLineIds.has(id)),
                 covered:
                   paid === undefined &&
                   options.today > taxPeriod.dueDay &&
