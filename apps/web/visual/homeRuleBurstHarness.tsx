@@ -16,6 +16,7 @@
 import { QueryClientProvider } from '@tanstack/react-query';
 import { createMemoryHistory, createRootRoute, createRouter, RouterProvider } from '@tanstack/react-router';
 import { homeBoxWords, homeRuleNames } from '@whombat/client/home-box';
+import { parseHomeV2Output } from '@whombat/client/home-box/v2';
 import type { HomeAppApi, HomeRole } from '@whombat/client/home-box-app';
 import { makeHomeBoxQueryClient, useHomeRuleSwitch, useHomeRules } from '@whombat/client/home-box-app/react';
 import { StrictMode, useMemo, useState } from 'react';
@@ -29,7 +30,7 @@ import styles from '../src/features/homeBox/HomeSection.module.css';
 import { type HomeRulesHere, RulesContext } from '../src/features/homeBox/homeRulesContext';
 import { useWebI18n } from '../src/i18n/provider';
 import { useLocaleWords } from '../src/i18n/words';
-import { DOOR, PATH, PORCH, ROOM, ROOMS, willowCourt } from './homeRuleBurstWorld';
+import { DOOR, PATH, PORCH, ROOM, ROOMS, SCENES, willowCourt } from './homeRuleBurstWorld';
 
 const params = new URLSearchParams(window.location.search);
 const theme = params.get('theme') === 'dark' ? 'dark' : 'light';
@@ -49,6 +50,23 @@ const setup = SETUP[area] ?? (SETUP.list as (typeof SETUP)[string]);
 
 /** The review a switch on or the page's card reads: one write per lamp the routine sets, accepted. */
 function review(rule: string, sets: readonly string[]) {
+  const scene = SCENES[rule];
+  const writes = rule === PATH ? ['path-bank.brightness-1', ...sets] : sets;
+  const effects = writes.map((value, step) => ({
+    order: step + (scene ? 1 : 0),
+    path: scene ? `actions[0].scene[${step}]` : `actions[${step}]`,
+    when: rule === PATH && step > 0 ? [{ at: 'actions[0]', guard: 'until', index: null }] : [],
+    issue: null,
+    kind: 'write',
+    operation: 'brightness',
+    terms: { privilege: 'everyday', retry: 'same_value', feedback: 'reading', unit: '%' },
+    device: value.slice(0, value.lastIndexOf('.')),
+    value,
+    inScene: scene ? { scene, step } : null,
+  }));
+  const steps = scene
+    ? [{ order: 0, path: 'actions[0]', when: [], issue: null, kind: 'scene', scene }, ...effects]
+    : effects;
   return {
     status: 'review',
     review: {
@@ -59,9 +77,9 @@ function review(rule: string, sets: readonly string[]) {
       complete: true,
       accepts: true,
       counts: {
-        effects: sets.length,
-        writes: sets.length,
-        scenes: 0,
+        effects: steps.length,
+        writes: writes.length,
+        scenes: scene ? 1 : 0,
         quiet: 0,
         waits: 0,
         other: 0,
@@ -77,18 +95,7 @@ function review(rule: string, sets: readonly string[]) {
         operations: [{ operation: 'brightness', digest: '0a0b0c0d0e0f00112233445566778899' }],
       },
       from: 0,
-      effects: sets.map((value, order) => ({
-        order,
-        path: `actions[${order}]`,
-        when: [],
-        issue: null,
-        kind: 'write',
-        operation: 'brightness',
-        terms: { privilege: 'everyday', retry: 'same_value', feedback: 'reading', unit: '%' },
-        device: value.slice(0, value.lastIndexOf('.')),
-        value,
-        inScene: null,
-      })),
+      effects: steps,
       next: null,
     },
   };
@@ -133,7 +140,11 @@ function standIn(): HomeAppApi {
         throw refuse({ code: 'unknown_call' });
     }
   };
-  return { call: call as HomeAppApi['call'], reviewSession: () => () => true };
+  return {
+    call: async (name, input) =>
+      parseHomeV2Output(name, { ok: true, output: await call(name, input as Record<string, unknown>) }),
+    reviewSession: () => () => true,
+  };
 }
 
 function Page() {

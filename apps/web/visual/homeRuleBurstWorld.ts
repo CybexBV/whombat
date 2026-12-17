@@ -1,7 +1,7 @@
 /**
  * Willow Court, an invented home for the rule burst harness (`homeRuleBurstHarness.tsx`) and its spec: four routines at
  * the front of the house, as a Home box at 2.37 lists them. The porch welcome was switched on before the update and its
- * “Do” steps send more at once than routines may; the garden path lights' “Undo later” steps send one lamp more than
+ * “Do” steps send more at once than routines may; the garden path lights' “Undo later” steps send two commands more than
  * one device may take; the front door scene can't be changed in the apps; the hall lamp fits every limit. Nothing here
  * is a real home, device or person.
  */
@@ -27,13 +27,23 @@ export interface Burst {
 }
 
 /** The bursts a Home box at 2.37 says of the routines over a limit. */
-export const BURSTS: Record<string, Burst> = {
+export const BURSTS = {
   [PORCH]: { part: 'do', commands: 24, max: 20, windowMs: 1_000, perDevice: false },
   [PATH]: { part: 'until_do', commands: 12, max: 10, windowMs: 5_000, perDevice: true },
   [DOOR]: { part: 'do', commands: 30, max: 20, windowMs: 1_000, perDevice: false },
-};
+} satisfies Record<string, Burst>;
 
-const STAMP = { at: '2026-11-28T18:10:00+01:00', by: { who: 'person', name: 'Robin Example' } };
+export const SCENES: Partial<Record<string, string>> = {
+  [PORCH]: 'hs_willowporchwelco',
+  [DOOR]: 'hs_willowfrontscene',
+};
+const lamps = (area: string, count: number) =>
+  Array.from({ length: count }, (_, i) => `${area}-lamp-${i + 1}.brightness`);
+// Each path light is one output of the same controller. One comes on now, all go off together later.
+const channels = Array.from({ length: BURSTS[PATH].commands }, (_, i) => `brightness-${i + 1}`);
+const pathLamp = (control: string, value: number) => ({ do: 'set', device: 'path-bank', control, value });
+
+const STAMP = { at: '2026-11-28T18:10:00+01:00', by: 'Robin Example' };
 
 const presence = (value: string, present: boolean) => ({
   on: 'value',
@@ -47,28 +57,31 @@ const BODIES: Record<string, unknown> = {
     kind: 'steps',
     when: [presence('porch-motion.presence', true)],
     onlyIf: [],
-    do: [set('porch-lamp', 80), set('porch-wall-left', 60), set('porch-wall-right', 60)],
+    until: null,
+    do: [{ do: 'scene', scene: SCENES[PORCH] }],
   },
   [PATH]: {
     kind: 'steps',
     when: [presence('gate-motion.presence', true)],
     onlyIf: [],
-    do: [set('path-lamp-1', 70), set('path-lamp-2', 70)],
+    do: [pathLamp('brightness-1', 70)],
     until: {
       when: { ...presence('gate-motion.presence', false), for: 300 },
-      do: [set('path-lamp-1', 0), set('path-lamp-2', 0)],
+      do: channels.map((control) => pathLamp(control, 0)),
     },
   },
   [DOOR]: {
     kind: 'steps',
     when: [presence('door-contact.presence', true)],
     onlyIf: [],
-    do: [set('porch-lamp', 100)],
+    until: null,
+    do: [{ do: 'scene', scene: SCENES[DOOR] }],
   },
   [HALL]: {
     kind: 'steps',
     when: [presence('hall-motion.presence', true)],
     onlyIf: [],
+    until: null,
     do: [set('hall-lamp', 40)],
   },
 };
@@ -86,26 +99,26 @@ const ROUTINES: Routine[] = [
   {
     rule: PORCH,
     name: 'Porch welcome',
-    says: 'When someone moves on the porch, the porch lamp and both wall lights come on.',
+    says: 'When someone moves on the porch, the welcome scene turns on the porch lights.',
     on: true,
     editable: true,
-    sets: ['porch-lamp.brightness', 'porch-wall-left.brightness', 'porch-wall-right.brightness'],
+    sets: lamps('porch', BURSTS[PORCH].commands),
   },
   {
     rule: PATH,
     name: 'Garden path lights',
-    says: 'When someone comes through the gate, the path lamps come on, and go off five minutes after.',
+    says: 'When someone comes through the gate, the first lamp comes on. After five minutes without movement, all path lights go off.',
     on: false,
     editable: true,
-    sets: ['path-lamp-1.brightness', 'path-lamp-2.brightness'],
+    sets: channels.map((control) => `path-bank.${control}`),
   },
   {
     rule: DOOR,
     name: 'Front door scene',
-    says: 'When the front door opens, the porch lamp comes on full.',
+    says: 'When the front door opens, the front door scene turns on the outside lights.',
     on: false,
     editable: false,
-    sets: ['porch-lamp.brightness'],
+    sets: lamps('door', BURSTS[DOOR].commands),
   },
   {
     rule: HALL,
@@ -119,6 +132,7 @@ const ROUTINES: Routine[] = [
 
 /** The routines in memory: rows and pages as a Home box answers them, switched as it switches them. */
 export function willowCourt(options: { bursts: boolean }) {
+  const bursts: Partial<Record<string, Burst>> = options.bursts ? BURSTS : {};
   const on = new Map(ROUTINES.map((r) => [r.rule, r.on]));
   const row = (r: Routine) => ({
     rule: r.rule,
@@ -134,7 +148,7 @@ export function willowCourt(options: { bursts: boolean }) {
     made: STAMP,
     changed: STAMP,
     editable: r.editable,
-    ...(options.bursts && BURSTS[r.rule] ? { burst: BURSTS[r.rule] } : {}),
+    ...(bursts[r.rule] ? { burst: bursts[r.rule] } : {}),
   });
   const find = (rule: unknown) => ROUTINES.find((r) => r.rule === rule) ?? null;
   return {
@@ -147,7 +161,7 @@ export function willowCourt(options: { bursts: boolean }) {
     switch(rule: unknown, to: boolean) {
       const r = find(rule);
       if (!r) return { error: { code: 'not_found' } };
-      const burst = options.bursts ? BURSTS[r.rule] : undefined;
+      const burst = bursts[r.rule];
       if (to && burst)
         return { error: { code: 'invalid_input', paths: [burst.part === 'do' ? 'do' : 'until.do'] } };
       on.set(r.rule, to);

@@ -15,6 +15,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import type { Page } from '@playwright/test';
 import { homeRuleBurstWords } from '@whombat/client/home-box';
+import { homeOperationWords } from '@whombat/client/home-box-app';
 import { DOOR, HALL, PATH, PORCH } from './homeRuleBurstWorld';
 import { expect, OUT, settle, THEMES, type Theme, test } from './support/harness';
 import { expectTextGrows } from './support/largeText';
@@ -39,6 +40,18 @@ async function openHarness(page: Page, area: Area, theme: Theme, lang: Lang, wid
   await page.locator(`[data-home-rule-burst-area="${area}"]`).waitFor();
   await page.locator('[data-home-rule], [data-home-rule-burst-card]').first().waitFor();
   await settle(page);
+  if (area === 'page' || area === 'pageOff' || area === 'locked') {
+    await expect(page.locator('body')).toContainText('Robin Example');
+    await expect(page.locator('[data-home-operation-accepts]')).toHaveAttribute(
+      'data-home-operation-accepts',
+      'false',
+    );
+    await expect(page.locator('[data-home-rule-approve]')).toHaveCount(0);
+    const writes = area === 'page' ? 24 : area === 'locked' ? 30 : 13;
+    await expect(page.locator('[data-home-operation-summary]')).toContainText(
+      homeOperationWords(lang).summary.writes(writes),
+    );
+  }
 }
 
 async function shot(page: Page, name: string) {
