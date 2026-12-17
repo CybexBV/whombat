@@ -64,6 +64,7 @@ import {
 } from './fixtures';
 import { readAccountantFile } from './formats/index';
 import { type AccountantReaders, useAccountantReaders } from './readers';
+import { readStuckAccountantFiles } from './store';
 import { fakeFile, fakeRead, fakeReaders, fakeZip, sha256 } from './test-helpers/fake-readers';
 
 const t = useTestServer({ seed: true, app: true });
@@ -2122,5 +2123,174 @@ describe('the accountant’s documents', () => {
       theirs: 300_000,
       difference: -300_000,
     });
+  });
+
+  it('keeps the owner’s business choice across a restart, clears it on private, none or remove, and still lets privacy win', async () => {
+    const bizVat = 'NL000077711B01';
+    const biz = (await business('Placed', bizVat, '00077711')).id;
+    const now = new Date(`${TODAY}T10:00:00Z`);
+    const stale = new Date(now.getTime() - 15 * 60_000);
+    const age = (fileId: string) =>
+      t.services.db
+        .update(financeAccountantFiles)
+        .set({ updatedAt: stale })
+        .where(eq(financeAccountantFiles.id, fileId));
+    const factsOfFile = (fileId: string) =>
+      t.services.db.select().from(financeAccountantFacts).where(eq(financeAccountantFacts.fileId, fileId));
+    const pagesOfDoc = (documentId: string) =>
+      t.services.db
+        .select()
+        .from(financeDocumentPages)
+        .where(eq(financeDocumentPages.documentId, documentId));
+    /** Assigns while dropping the immediate background read, as if the box restarted right after commit. */
+    const assignAndRestart = async (fileId: string, version: number, administrationId: string | null) => {
+      const spy = vi.spyOn(t.services.background, 'serial').mockImplementation(() => {});
+      try {
+        return await act(fileId, version, { type: 'assign', administrationId });
+      } finally {
+        spy.mockRestore();
+      }
+    };
+
+    // 1. Assigned to a business whose numbers the file contradicts, then restarted before the background read runs:
+    // the stuck-file round keeps the owner's business choice.
+    const contradicted = await upload(
+      'aangifte-placed-restart.xbrl',
+      vatReturn({ vat: STUDIO_VAT, reference: 'REF-PLACED-1' }),
+      biz,
+    );
+    const first = await fileOf(contradicted);
+    expect(first).toMatchObject({ adminId: null, placedAt: null });
+    const priv1 = await act(first.id, first.version, { type: 'private' });
+    expect(priv1.statusCode, priv1.body).toBe(200);
+    const assigned1 = await assignAndRestart(first.id, priv1.json().file.version, biz);
+    expect(assigned1.statusCode, assigned1.body).toBe(200);
+    const stuck1 = await fileOf(contradicted);
+    expect(stuck1).toMatchObject({ adminId: biz, readState: 'reading', privateAt: null });
+    expect(stuck1.placedAt).not.toBeNull();
+    await age(stuck1.id);
+    expect(await readStuckAccountantFiles(t.services, now)).toBe(1);
+    const survived = await fileOf(contradicted);
+    expect(survived).toMatchObject({ adminId: biz, readState: 'read' });
+    expect(survived.placedAt).not.toBeNull();
+    expect(survived.groupId).not.toBeNull();
+    expect(survived.problems.map((p) => p.code)).not.toContain('other_business');
+    expect(survived.problems.map((p) => p.code)).not.toContain('unknown_business');
+    expect((await factsOfFile(survived.id)).length).toBeGreaterThan(0);
+
+    // 2. Marked private after being placed (even while still reading): placed_at clears, and the stuck-file round
+    // does not place it back into the old business or read it.
+    const forPrivate = await upload(
+      'aangifte-placed-private.xbrl',
+      vatReturn({ vat: STUDIO_VAT, reference: 'REF-PLACED-2' }),
+      biz,
+    );
+    const second = await fileOf(forPrivate);
+    const priv2a = await act(second.id, second.version, { type: 'private' });
+    const assigned2 = await assignAndRestart(second.id, priv2a.json().file.version, biz);
+    expect(assigned2.statusCode, assigned2.body).toBe(200);
+    expect((await fileOf(forPrivate)).placedAt).not.toBeNull();
+    const priv2b = await act(second.id, assigned2.json().file.version, { type: 'private' });
+    expect(priv2b.statusCode, priv2b.body).toBe(200);
+    const clearedPrivate = await fileOf(forPrivate);
+    expect(clearedPrivate).toMatchObject({ adminId: null, placedAt: null, readState: 'unread' });
+    expect(clearedPrivate.privateAt).not.toBeNull();
+    await age(clearedPrivate.id);
+    expect(await readStuckAccountantFiles(t.services, now)).toBe(0);
+    expect(await fileOf(forPrivate)).toMatchObject({ adminId: null, placedAt: null, readState: 'unread' });
+    expect(await factsOfFile(clearedPrivate.id)).toEqual([]);
+
+    // 3. Assigned to none clears placed_at, so a stuck-file round no longer keeps the old business; remove clears it too.
+    const forNone = await upload(
+      'aangifte-placed-none.xbrl',
+      vatReturn({ vat: 'NL000099988B01', reference: 'REF-PLACED-3' }),
+      biz,
+    );
+    const third = await fileOf(forNone);
+    const priv3 = await act(third.id, third.version, { type: 'private' });
+    const assigned3 = await assignAndRestart(third.id, priv3.json().file.version, biz);
+    expect(assigned3.statusCode, assigned3.body).toBe(200);
+    const unassigned3 = await act(third.id, assigned3.json().file.version, {
+      type: 'assign',
+      administrationId: null,
+    });
+    expect(unassigned3.statusCode, unassigned3.body).toBe(200);
+    expect(await fileOf(forNone)).toMatchObject({ adminId: null, placedAt: null, readState: 'reading' });
+    await age(third.id);
+    expect(await readStuckAccountantFiles(t.services, now)).toBe(1);
+    const afterNone = await fileOf(forNone);
+    expect(afterNone).toMatchObject({ adminId: null, placedAt: null, readState: 'read' });
+    expect(afterNone.problems.map((p) => p.code)).toContain('unknown_business');
+
+    const placedForRemove = await act(afterNone.id, afterNone.version, {
+      type: 'assign',
+      administrationId: biz,
+    });
+    expect(placedForRemove.statusCode, placedForRemove.body).toBe(200);
+    expect((await fileOf(forNone)).placedAt).not.toBeNull();
+    const removed = await act(afterNone.id, placedForRemove.json().file.version, { type: 'remove' });
+    expect(removed.statusCode, removed.body).toBe(200);
+    const afterRemove = await fileOf(forNone);
+    expect(afterRemove.placedAt).toBeNull();
+    expect(afterRemove.removedAt).not.toBeNull();
+
+    // 4. A BSN found on that stuck re-read wins over the owner's placement: the file leaves the BV, clears what was
+    // read and clears placed_at, and can only go into an eenmanszaak.
+    const cleanDoc = await upload(
+      'brief-bsn-reread.pdf',
+      fakeFile(
+        {
+          kind: 'correspondence',
+          topic: 'other',
+          role: 'attachment',
+          readSource: 'text',
+          sure: true,
+          identifiers: ids({ vat: bizVat }),
+          facts: [euros('vat.5g.vat', 10_000)],
+          pages: ['Voorbeeld Placed B.V.'],
+        },
+        'bsn-reread',
+      ),
+      biz,
+    );
+    const fourth = await fileOf(cleanDoc);
+    const priv4 = await act(fourth.id, fourth.version, { type: 'private' });
+    const assigned4 = await assignAndRestart(fourth.id, priv4.json().file.version, biz);
+    expect(assigned4.statusCode, assigned4.body).toBe(200);
+    expect(await fileOf(cleanDoc)).toMatchObject({ adminId: biz, readState: 'reading' });
+    expect((await fileOf(cleanDoc)).placedAt).not.toBeNull();
+    await age(fourth.id);
+
+    const bsnReader: AccountantReaders['readFile'] = async () =>
+      fakeRead({
+        kind: 'correspondence',
+        topic: 'other',
+        role: 'attachment',
+        readSource: 'text',
+        sure: false,
+        identifiers: ids({ vat: bizVat, privatePerson: true }),
+        facts: [euros('vat.5g.vat', 10_000)],
+        pages: ['BSN 123456782'],
+        problems: [{ code: 'private_person', at: null }],
+      });
+    await withReaders({ readFile: bsnReader }, async () => {
+      expect(await readStuckAccountantFiles(t.services, now)).toBe(1);
+    });
+    const afterBsn = await fileOf(cleanDoc);
+    expect(afterBsn).toMatchObject({
+      adminId: null,
+      placedAt: null,
+      identifiers: { vatNumbers: [], rsins: [], kvks: [], names: [], privatePerson: true },
+    });
+    expect(afterBsn.problems).toContainEqual({ code: 'private_person', at: null });
+    expect(await factsOfFile(afterBsn.id)).toEqual([]);
+    expect(await pagesOfDoc(cleanDoc)).toEqual([]);
+    expect(
+      (await act(afterBsn.id, afterBsn.version, { type: 'assign', administrationId: biz })).statusCode,
+    ).toBe(400);
+    const toSole = await act(afterBsn.id, afterBsn.version, { type: 'assign', administrationId: studio });
+    expect(toSole.statusCode, toSole.body).toBe(200);
+    expect((await fileOf(cleanDoc)).adminId).toBe(studio);
+    expect((await fileOf(cleanDoc)).placedAt).not.toBeNull();
   });
 });

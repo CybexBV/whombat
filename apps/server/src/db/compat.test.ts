@@ -70,7 +70,7 @@ function stateOf(binary: BinarySchema, overrides: Partial<DatabaseSchemaState> =
       (m): RecordedCompat => ({
         version: m.version,
         tag: m.tag,
-        hash: binary.identities[m.version - 1]?.hash as string,
+        hash: binary.identities[m.version - binary.base - 1]?.hash as string,
         class: m.class,
         readers: m.readers,
         writers: m.writers,
@@ -284,6 +284,19 @@ describe('the target schema and its floors (MD-12): what a rollback after migrat
       needsCheckpoint: [],
     });
     expect(check.target).toEqual({ version: 77, tag: '0000_baseline', readers: 77, writers: 77 });
+  });
+
+  it('the shipped 0144_finance_accountant_placed is expand-only so 0143_finance_accountant keeps read-write access', () => {
+    const prev = shippedUpTo('0143_finance_accountant');
+    const next = shippedUpTo('0144_finance_accountant_placed');
+    const pending = evaluateSchema(stateOf(prev), next);
+    expect(pending).toMatchObject({
+      verdict: 'migration_required',
+      pending: ['0144_finance_accountant_placed'],
+      needsCheckpoint: [],
+    });
+    const rollback = evaluateSchema(stateOf(next), prev);
+    expect(rollback).toMatchObject({ verdict: 'newer_compatible', access: 'read-write' });
   });
 });
 
