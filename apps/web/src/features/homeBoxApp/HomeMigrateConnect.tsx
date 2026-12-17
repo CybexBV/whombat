@@ -89,7 +89,8 @@ function FromWhombats({
   const listRef = useRef<HTMLDivElement>(null);
   const works = view.rows.filter((r) => r.state === 'works');
   const chosen = works.find((r) => r.key === picked) ?? works.find((r) => r.key === view.first) ?? null;
-  const solo = view.rows.length === 1;
+  // Exactly one works: it is chosen, with no radio; a row that can't be used beside it still says why.
+  const solo = view.chosen !== null;
   const none = view.none && !asking;
   // Home Assistants reached, but none can be used: each says why; nothing to pick, nothing to continue with.
   const cant = view.cant && !asking;
@@ -199,9 +200,7 @@ function FromWhombats({
                   <span>{chosen.folder}</span>
                 </div>
               ) : null}
-              {(!solo || cant) && view.rows.length > 0 ? (
-                <NotHere view={view} again={again} asking={asking} />
-              ) : null}
+              {view.rows.length > 1 || cant ? <NotHere view={view} again={again} asking={asking} /> : null}
             </section>
             <div className={m.linkrow}>
               <button
@@ -275,7 +274,7 @@ function NotHere({
   return bare ? <section className={m.card}>{line}</section> : line;
 }
 
-/** One Home Assistant as a Whombat reaches it, tested. A radio when there are several to pick from. */
+/** One Home Assistant as a Whombat reaches it, tested. A radio when two or more work, to pick one. */
 function Candidate({
   row,
   first,

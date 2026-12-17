@@ -122,17 +122,28 @@ vi.mock('../managed/ui', async () => {
 });
 // The person's other Whombats: none here.
 vi.mock('../all/host', () => ({ useAllSnapshots: () => [], useAllWhombats: () => null }));
-// The made-up Whombat can offer only the Home Assistants it can't use (`world.noneWorks`).
-const world = vi.hoisted(() => ({ noneWorks: false }));
+// The made-up Whombat can offer only the Home Assistants it can't use (`world.noneWorks`), or a second one that works
+// (`world.twoWork`).
+const world = vi.hoisted(() => ({ noneWorks: false, twoWork: false }));
 vi.mock('@whombat/client/home-box-app/fake', async (load) => {
   const fake = await load<typeof import('@whombat/client/home-box-app/fake')>();
   return {
     ...fake,
     fakeWhombatHomeCall: (...args: Parameters<typeof fake.fakeWhombatHomeCall>) => {
       const answer = fake.fakeWhombatHomeCall(...args);
-      if (!world.noneWorks || args[1] !== 'ha.candidates' || !answer.ok) return answer;
+      if (!(world.noneWorks || world.twoWork) || args[1] !== 'ha.candidates' || !answer.ok) return answer;
       const { candidates } = answer.output as { candidates: { test: { state: string } }[] };
-      return { ok: true, output: { candidates: candidates.filter((c) => c.test.state !== 'works') } };
+      if (world.noneWorks)
+        return { ok: true, output: { candidates: candidates.filter((c) => c.test.state !== 'works') } };
+      const works = candidates.find((c) => c.test.state === 'works');
+      const second = {
+        ...works,
+        connection: 'con_cabin',
+        ha: 'cab1cab1cab1cab1cab1cab1cab1cab1',
+        name: 'Cabin',
+        url: 'http://10.100.30.10:8123',
+      };
+      return { ok: true, output: { candidates: [...candidates, second] } };
     },
   };
 });
@@ -164,6 +175,9 @@ function byId(screen: Drawn, id: string) {
 }
 
 const has = (screen: Drawn, id: string) => byId(screen, id) !== null;
+/** The rows drawn as radios, in order. */
+const radios = (screen: Drawn) =>
+  HOST_TYPES.flatMap((type) => screen.all(type)).filter((n) => n.props.accessibilityRole === 'radio');
 const hasPrefix = (screen: Drawn, prefix: string) =>
   HOST_TYPES.some((type) => screen.all(type).some((n) => String(n.props.testID ?? '').startsWith(prefix)));
 
@@ -300,6 +314,10 @@ describe('Connect and Bring in on the phone', () => {
     await until(screen, () => has(screen, 'home-move-connect'));
     await until(screen, () => has(screen, 'home-move-ha-works'));
     expect(screen.texts()).toContain(W.connect.leadOne);
+    // No radio: the one that can't be used stays in sight with why.
+    expect(has(screen, 'home-move-ha-cant_use')).toBe(true);
+    expect(screen.texts().some((t) => t.startsWith(W.connect.notAdmin.split('{')[0] ?? ''))).toBe(true);
+    expect(radios(screen)).toHaveLength(0);
     expect(has(screen, 'home-move-steps')).toBe(true);
     expect(screen.buttons().some((b) => b.label === W.later)).toBe(true);
     // The address and a token stay one press away, and the list one press back.
@@ -329,6 +347,26 @@ describe('Connect and Bring in on the phone', () => {
     await until(screen, () => has(screen, 'home-move-take-over'));
     await screen.unmount();
   }, 30_000);
+
+  it('gives each Home Assistant a radio when two work, the first chosen', async () => {
+    world.twoWork = true;
+    try {
+      const screen = await drawMove(hereFor('owner', 'not_started'));
+      await until(screen, () => radios(screen).length === 3);
+      expect(screen.texts()).toContain(W.connect.leadMany);
+      const checked = () => radios(screen).map((r) => !!r.props.accessibilityState?.checked);
+      expect(checked()).toEqual([true, false, false]);
+      const cabin = radios(screen).find((r) => String(r.props.accessibilityLabel).startsWith('Cabin'));
+      await act(async () => {
+        cabin?.props.onPress?.({});
+      });
+      await screen.settle();
+      expect(checked()).toEqual([false, false, true]);
+      await screen.unmount();
+    } finally {
+      world.twoWork = false;
+    }
+  });
 
   it('lists the Home Assistants none of which can be used, with Test again, the address and no Continue', async () => {
     world.noneWorks = true;

@@ -92,7 +92,8 @@ function FromWhombats({
   const set = useHomeMigrationSet(here.app);
   const works = view.rows.filter((r) => r.state === 'works');
   const chosen = works.find((r) => r.key === picked) ?? works.find((r) => r.key === view.first) ?? null;
-  const solo = view.rows.length === 1;
+  // Exactly one works: it is chosen, with no radio; a row that can't be used beside it still says why.
+  const solo = view.chosen !== null;
   const none = view.none && !asking;
   // Home Assistants reached, but none can be used: each says why; nothing to pick, nothing to continue with.
   const cant = view.cant && !asking;
@@ -213,9 +214,7 @@ function FromWhombats({
                 </Text>
               </View>
             ) : null}
-            {(!solo || cant) && view.rows.length > 0 ? (
-              <NotHere view={view} again={again} asking={asking} />
-            ) : null}
+            {view.rows.length > 1 || cant ? <NotHere view={view} again={again} asking={asking} /> : null}
           </HomeCard>
           <MoveLink
             label={view.manual}
@@ -273,8 +272,8 @@ function NotHere({ view, again, asking }: { view: HomeMoveConnectView; again: ()
 }
 
 /**
- * One Home Assistant as a Whombat reaches it, tested. A radio when there are several to pick from; a plain row when it
- * is the only one, or when none can be used.
+ * One Home Assistant as a Whombat reaches it, tested. A radio when two or more work, to pick one; a plain row when one
+ * works, or when none can be used.
  */
 function Candidate({
   row,

@@ -25,17 +25,28 @@ import { HomeMigrateCard } from './HomeMigrateParts';
 
 const W = homeMoveWords('en');
 
-// The made-up Whombat can offer only the Home Assistants it can't use (`world.noneWorks`).
-const world = vi.hoisted(() => ({ noneWorks: false }));
+// The made-up Whombat can offer only the Home Assistants it can't use (`world.noneWorks`), or a second one that works
+// (`world.twoWork`).
+const world = vi.hoisted(() => ({ noneWorks: false, twoWork: false }));
 vi.mock('@whombat/client/home-box-app/fake', async (load) => {
   const fake = await load<typeof import('@whombat/client/home-box-app/fake')>();
   return {
     ...fake,
     fakeWhombatHomeCall: (...args: Parameters<typeof fake.fakeWhombatHomeCall>) => {
       const answer = fake.fakeWhombatHomeCall(...args);
-      if (!world.noneWorks || args[1] !== 'ha.candidates' || !answer.ok) return answer;
+      if (!(world.noneWorks || world.twoWork) || args[1] !== 'ha.candidates' || !answer.ok) return answer;
       const { candidates } = answer.output as { candidates: { test: { state: string } }[] };
-      return { ok: true, output: { candidates: candidates.filter((c) => c.test.state !== 'works') } };
+      if (world.noneWorks)
+        return { ok: true, output: { candidates: candidates.filter((c) => c.test.state !== 'works') } };
+      const works = candidates.find((c) => c.test.state === 'works');
+      const second = {
+        ...works,
+        connection: 'con_cabin',
+        ha: 'cab1cab1cab1cab1cab1cab1cab1cab1',
+        name: 'Cabin',
+        url: 'http://10.100.30.10:8123',
+      };
+      return { ok: true, output: { candidates: [...candidates, second] } };
     },
   };
 });
@@ -50,6 +61,7 @@ function services(as: 'owner' | 'admin' | 'member', migration: FakeMigrationScen
 
 afterEach(() => {
   world.noneWorks = false;
+  world.twoWork = false;
   localStorage.removeItem(HOME_MIGRATION_FIXTURE_KEY);
   localStorage.removeItem('whombat:fixture-home-api');
 });
@@ -152,12 +164,11 @@ describe('Connect and Bring in', () => {
     const user = userEvent.setup();
     page('owner', 'not_started');
     await found('[data-home-migrate-step="connect"]');
-    // The one that works is chosen by itself; the one that can't be used can't be.
-    const works = await found('[data-home-migrate-ha-state="works"]');
-    await waitFor(() => expect(works.getAttribute('aria-checked')).toBe('true'));
-    expect(
-      document.querySelector('[data-home-migrate-ha-state="cant_use"]')?.getAttribute('aria-disabled'),
-    ).toBe('true');
+    // The one that works is chosen by itself, with no radio; the one that can't be used says why.
+    await found('[data-home-migrate-ha-state="works"]');
+    const cant = await found('[data-home-migrate-ha-state="cant_use"]');
+    expect(cant.textContent).toContain(W.connect.notAdmin.split('{')[0]);
+    expect(document.querySelector('[role="radio"], [role="radiogroup"]')).toBeNull();
     expect(shown(W.connect.leadOne)).toBe(true);
     // The address and a token stay one press away, and the list one press back.
     await user.click(await found('[data-home-migrate-manual]'));
@@ -177,6 +188,25 @@ describe('Connect and Bring in', () => {
     expect(shown(W.broughtIn.quiet)).toBe(true);
     await user.click(await enabled('[data-home-migrate-primary="brought-in"]'));
     await found('[data-home-migrate-step="take_over"]');
+  });
+
+  it('gives each Home Assistant a radio when two work, the first chosen', async () => {
+    const user = userEvent.setup();
+    world.twoWork = true;
+    page('owner', 'not_started');
+    await found('[data-home-migrate-step="connect"]');
+    await waitFor(() =>
+      expect(document.querySelectorAll('[role="radio"][data-home-migrate-ha-state="works"]')).toHaveLength(2),
+    );
+    expect(shown(W.connect.leadMany)).toBe(true);
+    const [first, second] = [...document.querySelectorAll('[data-home-migrate-ha-state="works"]')];
+    expect(first?.getAttribute('aria-checked')).toBe('true');
+    expect(
+      document.querySelector('[data-home-migrate-ha-state="cant_use"]')?.getAttribute('aria-disabled'),
+    ).toBe('true');
+    await user.click(second as HTMLElement);
+    expect(second?.getAttribute('aria-checked')).toBe('true');
+    expect(first?.getAttribute('aria-checked')).toBe('false');
   });
 
   it('lists the Home Assistants none of which can be used, with Test again, the address and no Continue', async () => {
