@@ -49,7 +49,11 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* Where a finding leads: its document, and the payment when it names one. */
 .showDoc {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
   margin-top: 4px;
 }
 

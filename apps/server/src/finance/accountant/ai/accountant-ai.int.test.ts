@@ -15,6 +15,7 @@ import { and, eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { issueDispatchToken } from '../../../auth/agent-tokens';
 import {
+  activities,
   dispatches,
   events,
   financeAccountantFacts,
@@ -22,6 +23,7 @@ import {
   financeAccountantGroups,
   financeDocumentPages,
   financeDocuments,
+  messages,
 } from '../../../db/schema/index';
 import { buildDispatchContext } from '../../../runtime/context';
 import { IDS, TEST_BURROW_ID } from '../../../seed/test-world';
@@ -479,15 +481,57 @@ describe('AI reading of the accountant’s files', () => {
 
   it('keeps nothing of a file AI says is a person’s own income tax, and leaves a file it can’t tell unread', async () => {
     const own = await addFile({ adminId: onId, name: 'scan-0042.pdf', pages: MINUTES });
-    const res = await report((await started(own.fileId)).id, {
+    // What the rules read of it before AI did: a number and a fact.
+    await db()
+      .update(financeAccountantFiles)
+      .set({
+        readSource: 'text',
+        identifiers: {
+          vatNumbers: ['NL000099911B01'],
+          rsins: [],
+          kvks: ['00099911'],
+          names: [],
+          privatePerson: false,
+        },
+      })
+      .where(eq(financeAccountantFiles.id, own.fileId));
+    await db()
+      .insert(financeAccountantFacts)
+      .values({
+        burrowId: TEST_BURROW_ID,
+        fileId: own.fileId,
+        key: 'minutes.held_on',
+        valueType: 'date',
+        day: '2026-03-12',
+        source: 'text',
+        evidence: { source: 'text', page: 1, quote: 'gehouden op 12 maart 2026' },
+        createdAt: new Date(),
+      });
+    const turn = await started(own.fileId);
+    const res = await report(turn.id, {
       kind: 'income_tax_return',
       facts: [{ key: 'minutes.held_on', value: '2026-03-12', page: 1, quote: 'gehouden op 12 maart 2026' }],
     });
     expect(res).toMatchObject({ isError: false, body: { stored: false, kept: 0 } });
     const ownFile = await fileRow(own.fileId);
-    expect(ownFile).toMatchObject({ kind: 'income_tax_return', readState: 'unread', aiRequestedAt: null });
+    expect(ownFile).toMatchObject({
+      kind: 'income_tax_return',
+      readState: 'unread',
+      aiRequestedAt: null,
+      explanation: null,
+      groupId: null,
+      identifiers: { vatNumbers: [], rsins: [], kvks: [], names: [], privatePerson: false },
+    });
     expect(ownFile.problems.map((p) => p.code)).toContain('private_person');
     expect(await factsOf(own.fileId)).toHaveLength(0);
+    expect(
+      await db()
+        .select()
+        .from(financeDocumentPages)
+        .where(eq(financeDocumentPages.documentId, own.documentId)),
+    ).toEqual([]);
+    // Its turn has nothing more to read: it ends.
+    expect((await turnsOf(own.fileId)).map((d) => d.state)).toEqual(['cancelled']);
     // And it is never sent again.
     await db()
       .update(financeAccountantFiles)
@@ -505,6 +549,51 @@ describe('AI reading of the accountant’s files', () => {
     const unclearFile = await fileRow(unclear.fileId);
     expect(unclearFile).toMatchObject({ readState: 'unread', aiRequestedAt: null });
     expect(unclearFile.problems).toContainEqual({ code: 'unreadable', at: 'ai' });
+  });
+
+  it('ends a reading when the owner says the file is a person’s income tax, and its thread keeps nothing of it', async () => {
+    const { fileId, documentId } = await addFile({ adminId: onId, name: 'brief-ib.pdf', pages: MINUTES });
+    const turn = await started(fileId);
+    // A step the turn took (a report it got wrong), and the session the runner said it ran in.
+    expect(await report(turn.id, { facts: 'not a list' })).toMatchObject({ isError: true });
+    await db()
+      .update(dispatches)
+      .set({ providerSessionId: 'hermes:read-1' })
+      .where(eq(dispatches.id, turn.id));
+
+    const said = await call('POST', `/accountant/files/${fileId}`, {
+      expectedVersion: (await fileRow(fileId)).version,
+      action: { type: 'describe', kind: 'income_tax_return' },
+    });
+    expect(said.statusCode, said.body).toBe(200);
+    const [after] = await turnsOf(fileId);
+    expect(after).toMatchObject({
+      id: turn.id,
+      state: 'cancelled',
+      error: 'stopped',
+      providerSessionId: null,
+    });
+    expect(await fileRow(fileId)).toMatchObject({ aiRequestedAt: null, readState: 'read' });
+    expect(
+      await db().select().from(financeDocumentPages).where(eq(financeDocumentPages.documentId, documentId)),
+    ).toEqual([]);
+    // The read's thread holds no message, and its steps no words: only what kind of step ran and an error code.
+    expect(
+      await db()
+        .select()
+        .from(messages)
+        .where(eq(messages.threadRootId, accountantReadThread(fileId))),
+    ).toEqual([]);
+    const steps = await db().select().from(activities).where(eq(activities.dispatchId, turn.id));
+    const shown = JSON.stringify(steps.map((s) => [s.title, s.object, s.detail, s.evidence]));
+    for (const words of ['gehouden', 'maart', 'Notulen', 'jaarrekening']) expect(shown).not.toContain(words);
+    for (const s of steps) expect(s.object).toBeNull();
+    // It never goes to a model again.
+    await db()
+      .update(financeAccountantFiles)
+      .set({ readState: 'waits_for_ai' })
+      .where(eq(financeAccountantFiles.id, fileId));
+    expect(await maybeStartAccountantAiRead(t.services, TEST_BURROW_ID, fileId)).toEqual({ started: false });
   });
 
   it('ends a reading when the owner moves the file, so it never reports into the other business', async () => {

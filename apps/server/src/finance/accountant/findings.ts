@@ -5,17 +5,27 @@
  * corporate tax recorded and the year-end checklist's dividend), the comparison itself in core. Only the business's own
  * files are compared, only with its own books. Reads only.
  */
-import type { AccountantFactValue, FinanceAccountantFinding, PeriodKey, VatRubric } from '@whombat/core';
+import type {
+  AccountantFactValue,
+  AccountantFindingKind,
+  FinanceAccountantFinding,
+  FinanceDate,
+  PeriodKey,
+  VatRubric,
+} from '@whombat/core';
 import {
   type AccountantAnnualBooks,
   type AccountantBalanceTotals,
+  type AccountantDividendMonthPayments,
   type AccountantFindingFile,
   type AccountantFindingGroup,
   type AccountantVatBooks,
   accountantAnnualFindings,
   accountantCorporateTaxFindings,
   accountantDividend,
+  accountantDividendBankFindings,
   accountantDividendFindings,
+  accountantDividendTaxPeriod,
   accountantMarked,
   accountantMinutesAdopt,
   accountantVatBoxes,
@@ -24,26 +34,41 @@ import {
   addDays,
   addMinor,
   compareAccountantFindings,
+  DIVIDEND_TAX_GRACE_DAYS,
+  DUTCH_DIVIDEND_TAX_IBANS,
+  dividendTaxBusinessRsins,
+  dividendTaxPaymentsByMonth,
   fiscalYearOf,
   fiscalYearRange,
+  passesElevenCheck,
   periodRange,
   sumMinor,
   yearEndOpenFor,
 } from '@whombat/core/finance';
-import { and, asc, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
+import { FINANCE_ACCOUNTANT_DIVIDEND_MINOR } from '@whombat/protocol/session';
+import { and, asc, eq, inArray, isNotNull, isNull, ne, sql } from 'drizzle-orm';
 import {
   financeAccountantFiles,
   financeAccountantFindingMarks,
   financeAccountantGroups,
   financeAccounts,
+  financeBankAccounts,
+  financeBankLines,
+  financeBankLinkAccounts,
+  financeBankStatements,
+  financeImports,
   financeReferenceVat,
   financeTaxAssessments,
   financeVatFilings,
   financeYearEnds,
 } from '../../db/schema/index';
+import { rowBounds } from '../bank/order';
+import { statementEnd } from '../bank-link/settle';
 import { exact, exactCents, fiscalYearStart, inSnapshot } from '../reports/balances';
 import { vatRubricsForPeriods } from '../reports/vat';
 import { yearEndFormOf } from '../reports/year-end';
+import { lastCoveredDay, linkSpans, statementGaps, unfinishedIn } from '../vat-filing/coverage';
+import type { CoverageStatement } from '../vat-filing/facts';
 import { assessmentKindOf } from '../vat-filing/set-aside';
 import type { AdministrationRow } from '../views';
 import { liveIn } from './group';
@@ -303,6 +328,231 @@ export interface FindingsOptions {
   today: string;
   /** Only this fiscal year's (and the files that wait, which have none). */
   fiscalYear?: number | undefined;
+  /** Session protocol minor of the caller; undefined means internal/assistant (reads everything). */
+  protocolMinor?: number | undefined;
+}
+
+const DIVIDEND_BANK_FINDING_KINDS: ReadonlySet<AccountantFindingKind> = new Set([
+  'dividend_tax_unpaid',
+  'dividend_tax_paid_differs',
+]);
+
+/** Whether a session at `minor` reads dividend tax findings compared with the bank and `bankLineIds`. */
+export const readsAccountantDividendFindings = (minor: number | undefined): boolean =>
+  minor === undefined || minor >= FINANCE_ACCOUNTANT_DIVIDEND_MINOR;
+
+/** Whether a finding key names one of the dividend-tax bank findings. */
+export const isDividendBankFindingKey = (key: string): boolean =>
+  key.startsWith('dividend_tax_unpaid:') || key.startsWith('dividend_tax_paid_differs:');
+
+/** Filters findings down to what a caller's session minor knows and strips fields it doesn't read. */
+export function filterAccountantFindingsForMinor(
+  findings: readonly FinanceAccountantFinding[],
+  protocolMinor: number | undefined,
+): FinanceAccountantFinding[] {
+  if (readsAccountantDividendFindings(protocolMinor)) return [...findings];
+  return findings.flatMap((f) => {
+    if (DIVIDEND_BANK_FINDING_KINDS.has(f.kind)) return [];
+    if (f.bankLineIds === undefined) return [f];
+    const { bankLineIds: _, ...rest } = f;
+    return [rest];
+  });
+}
+
+interface AdminBankCoverageAccount {
+  id: string;
+  adminId: string;
+  currency: string;
+  activeFrom: string | null;
+  activeUntil: string | null;
+  statements: CoverageStatement[];
+  unfinished: { fromDate: string; toDate: string }[];
+}
+
+function coverageBounds(s: {
+  fromDate: string;
+  toDate: string;
+  fromAt: Date | null;
+  toAt: Date | null;
+  toAtLocal: boolean | null;
+  openingBalance: number;
+  closingBalance: number;
+}): CoverageStatement {
+  const end = statementEnd({
+    toDate: s.toDate as FinanceDate,
+    toAt: s.toAt?.getTime() ?? null,
+    toLocal: s.toAtLocal,
+  });
+  const inside = end.toDate >= s.fromDate;
+  const toDate = inside ? end.toDate : s.fromDate;
+  return { ...rowBounds({ ...s, toDate }), whole: inside && end.whole };
+}
+
+/**
+ * Loads bank accounts with their completed statements, bank-link quiet spans and unfinished statement ranges for
+ * one or more businesses in batched queries (same semantics as VAT readiness's `bankStatementSpans`).
+ */
+async function bankCoverageForAdmins(
+  db: Reader,
+  adminIds: readonly string[],
+): Promise<Map<string, AdminBankCoverageAccount[]>> {
+  const out = new Map<string, AdminBankCoverageAccount[]>();
+  if (adminIds.length === 0) return out;
+  const [accounts, statements] = await Promise.all([
+    db
+      .select({
+        id: financeBankAccounts.id,
+        adminId: financeBankAccounts.adminId,
+        burrowId: financeBankAccounts.burrowId,
+        iban: financeBankAccounts.iban,
+        currency: financeBankAccounts.currency,
+        activeFrom: financeAccounts.activeFrom,
+        activeUntil: financeAccounts.activeUntil,
+      })
+      .from(financeBankAccounts)
+      .innerJoin(financeAccounts, eq(financeAccounts.id, financeBankAccounts.accountId))
+      .where(inArray(financeBankAccounts.adminId, [...adminIds])),
+    db
+      .select({
+        id: financeBankStatements.id,
+        adminId: financeBankStatements.adminId,
+        documentId: financeBankStatements.documentId,
+        bankAccountId: financeBankStatements.bankAccountId,
+        fromDate: financeBankStatements.fromDate,
+        toDate: financeBankStatements.toDate,
+        fromAt: financeBankStatements.fromAt,
+        toAt: financeBankStatements.toAt,
+        toAtLocal: financeBankStatements.toAtLocal,
+        openingBalance: financeBankStatements.openingBalance,
+        closingBalance: financeBankStatements.closingBalance,
+      })
+      .from(financeBankStatements)
+      .where(inArray(financeBankStatements.adminId, [...adminIds])),
+  ]);
+  if (accounts.length === 0) return out;
+
+  const [proofs, imports] = await Promise.all([
+    db
+      .select({
+        burrowId: financeBankLinkAccounts.burrowId,
+        iban: financeBankLinkAccounts.iban,
+        currency: financeBankLinkAccounts.currency,
+        through: financeBankLinkAccounts.through,
+        startDay: financeBankLinkAccounts.startDay,
+        startClosing: financeBankLinkAccounts.startClosing,
+      })
+      .from(financeBankLinkAccounts)
+      .where(inArray(financeBankLinkAccounts.iban, [...new Set(accounts.map((a) => a.iban))])),
+    statements.length > 0
+      ? db
+          .select({
+            adminId: financeImports.adminId,
+            documentId: financeImports.documentId,
+            status: financeImports.status,
+          })
+          .from(financeImports)
+          .where(
+            and(
+              inArray(financeImports.adminId, [...adminIds]),
+              inArray(financeImports.documentId, [...new Set(statements.map((s) => s.documentId))]),
+            ),
+          )
+      : Promise.resolve([]),
+  ]);
+
+  const done = new Set(imports.filter((i) => i.status === 'done').map((i) => `${i.adminId}:${i.documentId}`));
+  const imported = new Set(imports.map((i) => `${i.adminId}:${i.documentId}`));
+  const pending = statements.filter((s) => {
+    const key = `${s.adminId}:${s.documentId}`;
+    return imported.has(key) && !done.has(key);
+  });
+  let unfinished = new Set<string>();
+  if (pending.length > 0) {
+    const linkedRows = await db
+      .selectDistinct({ statementId: financeBankLines.statementId })
+      .from(financeBankLines)
+      .where(
+        and(
+          inArray(financeBankLines.adminId, [...adminIds]),
+          isNotNull(financeBankLines.providerTxId),
+          inArray(
+            financeBankLines.statementId,
+            pending.map((s) => s.id),
+          ),
+        ),
+      );
+    const whole = new Set(linkedRows.map((l) => l.statementId));
+    unfinished = new Set(pending.filter((s) => !whole.has(s.id)).map((s) => s.id));
+  }
+
+  for (const a of accounts) {
+    const mine = statements.filter((s) => s.bankAccountId === a.id);
+    const own = mine.filter((s) => !unfinished.has(s.id)).map(coverageBounds);
+    const links = proofs.filter(
+      (p) => p.burrowId === a.burrowId && p.iban === a.iban && p.currency === a.currency,
+    );
+    const linked = links.flatMap((p) =>
+      linkSpans(own, p).map((span) => ({
+        ...span,
+        whole: true,
+        row: { fromDate: span.fromDate, toDate: span.toDate },
+      })),
+    );
+    const entry: AdminBankCoverageAccount = {
+      id: a.id,
+      adminId: a.adminId,
+      currency: a.currency,
+      activeFrom: a.activeFrom,
+      activeUntil: a.activeUntil,
+      statements: [...own, ...linked],
+      unfinished: mine
+        .filter((s) => unfinished.has(s.id))
+        .map((s) => ({ fromDate: s.fromDate, toDate: s.toDate })),
+    };
+    let list = out.get(a.adminId);
+    if (!list) {
+      list = [];
+      out.set(a.adminId, list);
+    }
+    list.push(entry);
+  }
+  return out;
+}
+
+/**
+ * Whether a business's bank accounts in `currency` cover `[from, to]` without a gap or an unfinished import: every
+ * account open on any day of `[from, to]` must cover its open part of `[from, to]`, and at least one must actually
+ * have statements or bank-link spans reaching `to` (an account closed before `from` or opened after `to` alone never
+ * proves nothing was paid during `[from, to]`).
+ */
+function bankFeedCovers(
+  accounts: readonly AdminBankCoverageAccount[],
+  currency: string,
+  from: FinanceDate,
+  to: FinanceDate,
+): boolean {
+  const want = currency.toUpperCase();
+  const open = accounts.filter(
+    (a) =>
+      a.currency.toUpperCase() === want &&
+      (a.activeFrom === null || a.activeFrom <= to) &&
+      (a.activeUntil === null || a.activeUntil >= from),
+  );
+  if (open.length === 0) return false;
+  let anyCovers = false;
+  for (const a of open) {
+    const accFrom = a.activeFrom !== null && a.activeFrom > from ? a.activeFrom : from;
+    const accTo = a.activeUntil !== null && a.activeUntil < to ? a.activeUntil : to;
+    if (unfinishedIn(a.unfinished, accFrom, accTo) !== null) return false;
+    if (statementGaps(a.statements, accFrom, accTo).length > 0) return false;
+    const first = a.statements.reduce<string | null>(
+      (d, s) => (d === null || s.fromDate < d ? s.fromDate : d),
+      null,
+    );
+    const last = lastCoveredDay(a.statements);
+    if (first !== null && first <= to && last !== null && last >= to) anyCovers = true;
+  }
+  return anyCovers;
 }
 
 /**
@@ -375,7 +625,15 @@ export async function accountantFindingsForAdmins(
     const activeFileIds: string[] = minutesFiles.map((f) => f.id);
     for (const g of groups) {
       if (!adminsWithFiles.has(g.adminId)) continue;
-      if (filterFy !== undefined && g.fiscalYear !== null && g.fiscalYear !== filterFy) continue;
+      // Keep every dividend tax group even when filtering by fiscal year so each month's bank comparison sums all
+      // returns made available in that month regardless of the fiscal year recorded on each group.
+      if (
+        filterFy !== undefined &&
+        g.topic !== 'dividend_tax' &&
+        g.fiscalYear !== null &&
+        g.fiscalYear !== filterFy
+      )
+        continue;
       const members = filesByGroup.get(g.id);
       if (!members || members.length === 0) continue;
       activeGroups.push(g);
@@ -406,6 +664,7 @@ export async function accountantFindingsForAdmins(
       dividendFy: number | null;
     }
 
+    const includeDividendBank = readsAccountantDividendFindings(options.protocolMinor);
     const preparedByAdmin = new Map<string, PreparedGroup[]>();
     const vatTargets: { adminId: string; period: PeriodKey }[] = [];
     const totalsTargets: TotalsTarget[] = [];
@@ -414,6 +673,11 @@ export async function accountantFindingsForAdmins(
     const vpbPeriodFroms = new Set<string>();
     const divAdminIds = new Set<string>();
     const divYears = new Set<number>();
+    const divBankAdminIds = new Set<string>();
+    const divCoverageAdminIds = new Set<string>();
+    const divBankGroupsByAdmin = new Map<string, AccountantFindingGroup[]>();
+    const divMonthLatestDue = new Map<string, { adminId: string; dueDay: FinanceDate }>();
+    const divReturnRsinsByAdmin = new Map<string, Set<string>>();
 
     for (const g of activeGroups) {
       const admin = adminById.get(g.adminId);
@@ -478,7 +742,8 @@ export async function accountantFindingsForAdmins(
         }
       } else if (g.topic === 'dividend_tax') {
         const main = group.files.find((f) => f.id === group.mainFileId);
-        const { amount, day } = accountantDividend(group, admin.baseCurrency);
+        const mainRow = members.find((f) => f.id === g.mainFileId);
+        const { amount, tax, day } = accountantDividend(group, admin.baseCurrency);
         dividendFy = day ? fiscalYearOf(day, admin.fiscalYearStartMonth) : g.fiscalYear;
         // A year that ended before the books start has no checklist to answer in, as corporate tax isn't compared then.
         if (
@@ -486,9 +751,47 @@ export async function accountantFindingsForAdmins(
           fiscalYearRange(dividendFy, admin.fiscalYearStartMonth).to < admin.startDate
         )
           dividendFy = null;
-        if (main && amount !== null && dividendFy !== null) {
-          divAdminIds.add(admin.id);
-          divYears.add(dividendFy);
+        if (main && dividendFy !== null) {
+          const inFilter = filterFy === undefined || g.fiscalYear === null || g.fiscalYear === filterFy;
+          if (amount !== null && inFilter) {
+            divAdminIds.add(admin.id);
+            divYears.add(dividendFy);
+          }
+          if (includeDividendBank) {
+            if (mainRow) {
+              let rsinList = divReturnRsinsByAdmin.get(admin.id);
+              if (!rsinList) {
+                rsinList = new Set<string>();
+                divReturnRsinsByAdmin.set(admin.id, rsinList);
+              }
+              for (const r of mainRow.identifiers.rsins) {
+                if (passesElevenCheck(r)) rsinList.add(r);
+              }
+            }
+            if (tax !== null && tax > 0) {
+              const taxPeriod = accountantDividendTaxPeriod(group);
+              if (taxPeriod) {
+                const monthFy = fiscalYearOf(`${taxPeriod.month}-01`, admin.fiscalYearStartMonth);
+                if (
+                  fiscalYearRange(monthFy, admin.fiscalYearStartMonth).to >= admin.startDate &&
+                  (filterFy === undefined || monthFy === filterFy)
+                ) {
+                  let divGroups = divBankGroupsByAdmin.get(admin.id);
+                  if (!divGroups) {
+                    divGroups = [];
+                    divBankGroupsByAdmin.set(admin.id, divGroups);
+                  }
+                  divGroups.push(group);
+                  divBankAdminIds.add(admin.id);
+                  const monthKey = `${admin.id}:${taxPeriod.month}`;
+                  const prev = divMonthLatestDue.get(monthKey);
+                  if (prev === undefined || taxPeriod.dueDay > prev.dueDay) {
+                    divMonthLatestDue.set(monthKey, { adminId: admin.id, dueDay: taxPeriod.dueDay });
+                  }
+                }
+              }
+            }
+          }
         }
       }
       let list = preparedByAdmin.get(admin.id);
@@ -499,74 +802,117 @@ export async function accountantFindingsForAdmins(
       list.push({ admin, row: g, group, dividendFy });
     }
 
+    for (const { adminId, dueDay } of divMonthLatestDue.values()) {
+      if (options.today > addDays(dueDay, DIVIDEND_TAX_GRACE_DAYS)) divCoverageAdminIds.add(adminId);
+    }
+
     const vatAdminIds = [...new Set(vatTargets.map((t) => t.adminId))];
     const vatPeriodKeys = [...new Set(vatTargets.map((t) => t.period))];
 
-    const [vatRubrics, vatRefRows, vatFilingRows, totalsMap, openingsMap, vpbRows, yearEndRows] =
-      await Promise.all([
-        vatTargets.length > 0 ? vatRubricsForPeriods(snapshot, vatTargets) : Promise.resolve(new Map()),
-        vatTargets.length > 0
-          ? snapshot
-              .select({
-                adminId: financeReferenceVat.adminId,
-                periodKey: financeReferenceVat.periodKey,
-                rubric: financeReferenceVat.rubric,
-                base: financeReferenceVat.base,
-                vat: financeReferenceVat.vat,
-              })
-              .from(financeReferenceVat)
-              .where(
-                and(
-                  inArray(financeReferenceVat.adminId, vatAdminIds),
-                  inArray(financeReferenceVat.periodKey, vatPeriodKeys),
+    const [
+      vatRubrics,
+      vatRefRows,
+      vatFilingRows,
+      totalsMap,
+      openingsMap,
+      vpbRows,
+      yearEndRows,
+      divBankLineRows,
+      divBankCoverage,
+    ] = await Promise.all([
+      vatTargets.length > 0 ? vatRubricsForPeriods(snapshot, vatTargets) : Promise.resolve(new Map()),
+      vatTargets.length > 0
+        ? snapshot
+            .select({
+              adminId: financeReferenceVat.adminId,
+              periodKey: financeReferenceVat.periodKey,
+              rubric: financeReferenceVat.rubric,
+              base: financeReferenceVat.base,
+              vat: financeReferenceVat.vat,
+            })
+            .from(financeReferenceVat)
+            .where(
+              and(
+                inArray(financeReferenceVat.adminId, vatAdminIds),
+                inArray(financeReferenceVat.periodKey, vatPeriodKeys),
+              ),
+            )
+        : Promise.resolve([]),
+      vatAdminIds.length > 0
+        ? snapshot
+            .select({
+              adminId: financeVatFilings.adminId,
+              periodKey: financeVatFilings.periodKey,
+            })
+            .from(financeVatFilings)
+            .where(
+              and(inArray(financeVatFilings.adminId, vatAdminIds), isNull(financeVatFilings.withdrawnAt)),
+            )
+        : Promise.resolve([]),
+      totalsAtMany(snapshot, totalsTargets),
+      openingInMany(snapshot, openingTargets),
+      vpbAdminIds.size > 0
+        ? snapshot
+            .select({
+              adminId: financeTaxAssessments.adminId,
+              periodFrom: financeTaxAssessments.periodFrom,
+              amount: financeTaxAssessments.amount,
+            })
+            .from(financeTaxAssessments)
+            .where(
+              and(
+                inArray(financeTaxAssessments.adminId, [...vpbAdminIds]),
+                eq(financeTaxAssessments.kind, 'vpb'),
+                inArray(financeTaxAssessments.periodFrom, [...vpbPeriodFroms]),
+              ),
+            )
+        : Promise.resolve([]),
+      divAdminIds.size > 0
+        ? snapshot
+            .select({
+              adminId: financeYearEnds.adminId,
+              fiscalYear: financeYearEnds.fiscalYear,
+              answers: financeYearEnds.answers,
+            })
+            .from(financeYearEnds)
+            .where(
+              and(
+                inArray(financeYearEnds.adminId, [...divAdminIds]),
+                inArray(financeYearEnds.fiscalYear, [...divYears]),
+              ),
+            )
+        : Promise.resolve([]),
+      divBankAdminIds.size > 0
+        ? snapshot
+            .select({
+              id: financeBankLines.id,
+              adminId: financeBankLines.adminId,
+              bookingDate: financeBankLines.bookingDate,
+              amount: financeBankLines.amount,
+              currency: financeBankLines.currency,
+              counterpartyIban: financeBankLines.counterpartyIban,
+              description: financeBankLines.description,
+              endToEndId: financeBankLines.endToEndId,
+              status: financeBankLines.status,
+            })
+            .from(financeBankLines)
+            .where(
+              and(
+                inArray(financeBankLines.adminId, [...divBankAdminIds]),
+                ne(financeBankLines.status, 'ignored'),
+                ne(financeBankLines.amount, 0),
+                inArray(
+                  sql`upper(regexp_replace(${financeBankLines.counterpartyIban}, '[[:space:].-]', '', 'g'))`,
+                  [...DUTCH_DIVIDEND_TAX_IBANS],
                 ),
-              )
-          : Promise.resolve([]),
-        vatAdminIds.length > 0
-          ? snapshot
-              .select({
-                adminId: financeVatFilings.adminId,
-                periodKey: financeVatFilings.periodKey,
-              })
-              .from(financeVatFilings)
-              .where(
-                and(inArray(financeVatFilings.adminId, vatAdminIds), isNull(financeVatFilings.withdrawnAt)),
-              )
-          : Promise.resolve([]),
-        totalsAtMany(snapshot, totalsTargets),
-        openingInMany(snapshot, openingTargets),
-        vpbAdminIds.size > 0
-          ? snapshot
-              .select({
-                adminId: financeTaxAssessments.adminId,
-                periodFrom: financeTaxAssessments.periodFrom,
-                amount: financeTaxAssessments.amount,
-              })
-              .from(financeTaxAssessments)
-              .where(
-                and(
-                  inArray(financeTaxAssessments.adminId, [...vpbAdminIds]),
-                  eq(financeTaxAssessments.kind, 'vpb'),
-                  inArray(financeTaxAssessments.periodFrom, [...vpbPeriodFroms]),
-                ),
-              )
-          : Promise.resolve([]),
-        divAdminIds.size > 0
-          ? snapshot
-              .select({
-                adminId: financeYearEnds.adminId,
-                fiscalYear: financeYearEnds.fiscalYear,
-                answers: financeYearEnds.answers,
-              })
-              .from(financeYearEnds)
-              .where(
-                and(
-                  inArray(financeYearEnds.adminId, [...divAdminIds]),
-                  inArray(financeYearEnds.fiscalYear, [...divYears]),
-                ),
-              )
-          : Promise.resolve([]),
-      ]);
+              ),
+            )
+            .orderBy(asc(financeBankLines.bookingDate), asc(financeBankLines.id))
+        : Promise.resolve([]),
+      divCoverageAdminIds.size > 0
+        ? bankCoverageForAdmins(snapshot, [...divCoverageAdminIds])
+        : Promise.resolve(new Map<string, AdminBankCoverageAccount[]>()),
+    ]);
 
     const refByKey = new Map<string, { rubric: VatRubric; base: number | null; vat: number | null }[]>();
     for (const r of vatRefRows) {
@@ -588,6 +934,34 @@ export async function accountantFindingsForAdmins(
     for (const r of yearEndRows) {
       const key = `${r.adminId}:${r.fiscalYear}`;
       if (!yearEndByKey.has(key)) yearEndByKey.set(key, r.answers);
+    }
+    const divWaitingLineIds = new Set(
+      divBankLineRows.filter((l) => l.status === 'new' || l.status === 'proposed').map((l) => l.id),
+    );
+    const divBankLinesByAdmin = new Map<string, (typeof divBankLineRows)[number][]>();
+    for (const l of divBankLineRows) {
+      let list = divBankLinesByAdmin.get(l.adminId);
+      if (!list) {
+        list = [];
+        divBankLinesByAdmin.set(l.adminId, list);
+      }
+      list.push(l);
+    }
+    const divBankPayments = new Map<string, Map<PeriodKey, AccountantDividendMonthPayments>>();
+    for (const adminId of divBankAdminIds) {
+      const admin = adminById.get(adminId);
+      if (!admin) continue;
+      const rsins = dividendTaxBusinessRsins(admin);
+      if (rsins.size === 0) {
+        const fromReturns = divReturnRsinsByAdmin.get(adminId);
+        if (fromReturns && fromReturns.size === 1) {
+          for (const r of fromReturns) rsins.add(r);
+        }
+      }
+      divBankPayments.set(
+        adminId,
+        dividendTaxPaymentsByMonth(divBankLinesByAdmin.get(adminId) ?? [], admin.baseCurrency, rsins),
+      );
     }
     const marksByAdmin = new Map<string, typeof marks>();
     for (const m of marks) {
@@ -649,6 +1023,7 @@ export async function accountantFindingsForAdmins(
         } else if (g.topic === 'dividend_tax') {
           const fy = item.dividendFy;
           if (fy === null) continue;
+          if (filterFy !== undefined && g.fiscalYear !== null && g.fiscalYear !== filterFy) continue;
           const answers = yearEndByKey.get(`${admin.id}:${fy}`);
           found.push(
             ...accountantDividendFindings(admin.id, group, {
@@ -664,6 +1039,31 @@ export async function accountantFindingsForAdmins(
             }),
           );
         }
+      }
+      const divBankGroups = divBankGroupsByAdmin.get(admin.id);
+      if (includeDividendBank && divBankGroups && divBankGroups.length > 0) {
+        const payments = divBankPayments.get(admin.id);
+        const coverage = divBankCoverage.get(admin.id) ?? [];
+        found.push(
+          ...accountantDividendBankFindings(admin.id, divBankGroups, {
+            currency: admin.baseCurrency,
+            today: options.today,
+            fiscalYearStartMonth: admin.fiscalYearStartMonth,
+            bankForMonth: (month, win) => {
+              const paid = payments?.get(month);
+              const netPaid = paid?.paid ?? 0;
+              return {
+                paid: netPaid,
+                // Only a payment that still waits opens in the Bank tab; a booked one is counted, not linked.
+                lineIds: (paid?.lineIds ?? []).filter((id) => divWaitingLineIds.has(id)),
+                covered:
+                  netPaid <= 0 &&
+                  options.today > win.graceUntil &&
+                  bankFeedCovers(coverage, admin.baseCurrency, win.from, win.graceUntil),
+              };
+            },
+          }),
+        );
       }
       found.push(
         ...accountantWaitingFindings(
@@ -684,16 +1084,19 @@ export async function accountantFindingsForAdmins(
       const adminMarks = marksByAdmin.get(admin.id) ?? [];
       result.set(
         admin.id,
-        accountantMarked(
-          shown,
-          adminMarks.map((m) => ({
-            key: m.key,
-            state: m.state,
-            ours: m.ours,
-            theirs: m.theirs,
-            digest: m.digest,
-          })),
-        ).sort(compareAccountantFindings),
+        filterAccountantFindingsForMinor(
+          accountantMarked(
+            shown,
+            adminMarks.map((m) => ({
+              key: m.key,
+              state: m.state,
+              ours: m.ours,
+              theirs: m.theirs,
+              digest: m.digest,
+            })),
+          ).sort(compareAccountantFindings),
+          options.protocolMinor,
+        ),
       );
     }
     return result;

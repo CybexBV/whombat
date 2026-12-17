@@ -6,11 +6,12 @@
  */
 import { api } from '@whombat/core';
 import { FINANCE_ACCOUNTANT_MINOR } from '@whombat/protocol/session';
-import { ApiError } from '../../lib/errors';
+import { ApiError, notFound } from '../../lib/errors';
 import { commitAs } from '../../routes/burrows';
 import type { RouteDef } from '../../routes/define';
 import { financeAccountantBatchDecide } from '../accountant/batches';
 import { financeAccountantFileAct, financeAccountantFindingAct } from '../accountant/commands';
+import { isDividendBankFindingKey, readsAccountantDividendFindings } from '../accountant/findings';
 import { accountantBatchView, accountantFileView, accountantHeld, accountantList } from '../accountant/reads';
 import { dayIn } from '../dates';
 import { financeRoute } from '../module';
@@ -30,7 +31,7 @@ export const financeAccountantRoutes: RouteDef[] = [
   financeRoute(F.accountant, async ({ access, services, query, protocolMinor }) => {
     fromAccountantMinor(protocolMinor);
     const today = dayIn(services.clock(), access.burrow.timeZone);
-    return accountantList(services.db, access.burrow.id, query, today);
+    return accountantList(services.db, access.burrow.id, query, today, protocolMinor);
   }),
 
   financeRoute(F.accountantHeld, async ({ access, services, query, protocolMinor }) => {
@@ -41,7 +42,7 @@ export const financeAccountantRoutes: RouteDef[] = [
   financeRoute(F.accountantFile, async ({ access, services, params, protocolMinor }) => {
     fromAccountantMinor(protocolMinor);
     const today = dayIn(services.clock(), access.burrow.timeZone);
-    return accountantFileView(services.db, access.burrow.id, params.fileId, today);
+    return accountantFileView(services.db, access.burrow.id, params.fileId, today, protocolMinor);
   }),
 
   financeRoute(F.accountantFileAct, async (ctx) => {
@@ -51,6 +52,8 @@ export const financeAccountantRoutes: RouteDef[] = [
 
   financeRoute(F.accountantFindingAct, async (ctx) => {
     fromAccountantMinor(ctx.protocolMinor);
+    if (!readsAccountantDividendFindings(ctx.protocolMinor) && isDividendBankFindingKey(ctx.body.key))
+      throw notFound('Finding');
     return commitAs(ctx, financeAccountantFindingAct, ctx.body);
   }),
 

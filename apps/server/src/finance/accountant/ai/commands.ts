@@ -48,6 +48,7 @@ import { financeEnabled, publishFinanceChanged, requireFinanceOn } from '../../m
 import { SYSTEM_FINANCE } from '../../principal';
 import { regroupAccountant } from '../group';
 import { aiReadingOn } from '../rows';
+import { forgetPersonalRead } from '../store';
 import {
   type AccountantFileRow,
   accountantConsent,
@@ -57,6 +58,8 @@ import {
   accountantReadThread,
   LIVE_TURN_STATES,
 } from './consent';
+
+export { liveAccountantReads, stopAccountantFileReads } from './consent';
 
 /** Turns of one ask that may end without a report before Finance stops trying and says so on the file. */
 export const ACCOUNTANT_AI_ATTEMPTS_MAX = 3;
@@ -373,10 +376,9 @@ export const financeAccountantAiApply = defineCommand({
 
     const base = { aiRequestedAt: null, version: file.version + 1, updatedAt: ctx.now };
     if (applied.privatePerson) {
-      // A person's own income tax: nothing AI read of it stays, and it never goes to a model again.
-      await tx
-        .delete(financeAccountantFacts)
-        .where(and(eq(financeAccountantFacts.fileId, file.id), eq(financeAccountantFacts.source, 'ai')));
+      // A person's own income tax: nothing read of it stays, by the rules or AI, and it never goes to a model again.
+      // This turn ends here too: the model has nothing more to do with it.
+      await forgetPersonalRead(tx, ctx, file);
       await tx
         .update(financeAccountantFiles)
         .set({
@@ -384,11 +386,10 @@ export const financeAccountantAiApply = defineCommand({
           kind: 'income_tax_return',
           topic: 'income_tax',
           // A person's own papers stay only in an eenmanszaak, as when the rules find them.
-          ...(admin.formKind === 'eenmanszaak' ? {} : { adminId: null, groupId: null, supersededBy: null }),
+          ...(admin.formKind === 'eenmanszaak' ? {} : { adminId: null, placedAt: null }),
           role: applied.role ?? file.role,
           readSource: 'ai',
           readState: stateAfterNoRead(file),
-          explanation: null,
           problems: problemsWith(file, [{ code: 'private_person', at: null }]),
         })
         .where(eq(financeAccountantFiles.id, file.id));
@@ -520,32 +521,6 @@ export async function liveAccountantReadsInBox(db: Db | Tx, burrowId: string): P
       ),
     );
   return row?.n ?? 0;
-}
-
-/** The readings of one file still queued or running. */
-export async function liveAccountantReads(tx: Tx, burrowId: string, fileId: string): Promise<string[]> {
-  const live = await tx
-    .select({ id: dispatches.id })
-    .from(dispatches)
-    .where(
-      and(
-        eq(dispatches.burrowId, burrowId),
-        eq(dispatches.trigger, 'finance_read'),
-        eq(dispatches.threadRootId, accountantReadThread(fileId)),
-        inArray(dispatches.state, [...LIVE_TURN_STATES]),
-      ),
-    );
-  return live.map((d) => d.id);
-}
-
-/**
- * Stops the readings of one file still queued or running, when the owner moves it, says what it is, makes it a
- * person's own or removes it: a read started for one business never reports into another, nor into a file that left.
- * Returns how many.
- */
-export async function stopAccountantFileReads(tx: Tx, ctx: ApplyContext, fileId: string): Promise<number> {
-  const stopped = await cancelReadTurns(tx, ctx, await liveAccountantReads(tx, ctx.burrow.id, fileId));
-  return stopped.length;
 }
 
 /**

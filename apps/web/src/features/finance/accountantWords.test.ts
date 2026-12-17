@@ -11,7 +11,9 @@ import {
   factName,
   factValue,
   fileLine,
+  findingAgainstBank,
   findingFigures,
+  findingOursColumn,
   findingTitle,
   groupTitle,
   periodWords,
@@ -69,6 +71,48 @@ describe('findings', () => {
     );
     expect(kept).toContain('fin.acd.kept');
     expect(kept).not.toContain('fin.acd.ours');
+  });
+
+  it('sets dividend tax beside what was paid from the bank, named by the dividend’s month', () => {
+    const day = { from: '2026-01-15', to: '2026-01-15' };
+    for (const kind of ['dividend_tax_unpaid', 'dividend_tax_paid_differs'] as const) {
+      expect(findingAgainstBank({ kind })).toBe(true);
+      const title = findingTitle({ kind, ...undated, fiscalYear: 2026, period: day }, fmt);
+      expect(title).toContain(`fin.acd.find.${kind}`);
+      expect(title).toContain('P(2026-01)');
+      expect(findingOursColumn({ kind })).toBe('fin.acd.col.paid');
+    }
+    // Without its day the title falls back to the year, as the other findings do.
+    expect(findingTitle({ kind: 'dividend_tax_unpaid', ...undated, fiscalYear: 2026 }, fmt)).toContain(
+      '2026',
+    );
+    const paid = findingFigures(
+      {
+        kind: 'dividend_tax_paid_differs',
+        ours: 120000,
+        theirs: 150000,
+        difference: -30000,
+        currency: 'EUR',
+      },
+      fmt,
+    );
+    expect(paid).toContain('fin.acd.paid');
+    expect(paid).toContain('EUR-30000');
+    expect(paid).not.toContain('fin.acd.ours');
+    // The year-end answer's dividend findings stay with the books and the year.
+    expect(findingAgainstBank({ kind: 'dividend_differs' })).toBe(false);
+    expect(findingOursColumn({ kind: 'dividend_differs' })).toBe('fin.cmp.col.ours');
+    expect(
+      findingTitle(
+        {
+          kind: 'dividend_differs',
+          ...undated,
+          fiscalYear: 2026,
+          period: { from: '2026-01-15', to: '2026-01-15' },
+        },
+        fmt,
+      ),
+    ).toContain('2026');
   });
 });
 

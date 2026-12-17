@@ -20,6 +20,7 @@ import type {
   FinanceTodoItem,
 } from '@whombat/core';
 import { api } from '@whombat/core/contracts';
+import { addMonths, DUTCH_DIVIDEND_TAX_IBANS, periodRange } from '@whombat/core/finance';
 import { addDocument, HOLD, TRADE, type World } from './financeFixtureWorld';
 
 const f = api.finance;
@@ -90,6 +91,9 @@ function accountantStore(world: World): Store {
   stores.set(world, store);
   return store;
 }
+
+/** Holding's payment of a dividend's tax, which a finding names. */
+export const DIVIDEND_TAX_PAYMENT = 'fbn_fxdivtax';
 
 /** The made-up documents of both businesses, their findings, three files waiting for a business and a ZIP in review. */
 export function seedAccountant(world: World): void {
@@ -426,6 +430,77 @@ export function seedAccountant(world: World): void {
       },
     ],
   );
+  // A second dividend, the month before Holding's statement: its tax left the bank on that statement, €300 short.
+  const statement = world.statements.find((s) => s.administrationId === HOLD);
+  const paidMonth = statement?.fromDate.slice(0, 7) ?? `${y}-08`;
+  const divMonth = addMonths(paidMonth, -1);
+  const divDay = `${divMonth}-15`;
+  const g7 = group(
+    'fag_fxdiv2',
+    HOLD,
+    'dividend_tax',
+    { from: divDay, to: divDay },
+    null,
+    Number(divMonth.slice(0, 4)),
+  );
+  file(
+    'faf_fxdiv2',
+    HOLD,
+    `dividendbelasting-${divMonth}.pdf`,
+    'dividend_tax_return',
+    'main',
+    'dividend_tax',
+    {
+      groupId: g7,
+      fiscalYear: Number(divMonth.slice(0, 4)),
+      period: { from: divDay, to: divDay },
+      readSource: 'text',
+    },
+    [
+      {
+        key: 'div.dividend',
+        value: amount(1_000_000),
+        evidence: { source: 'text', page: 1, quote: 'Bruto dividend € 10.000,00' },
+      },
+      {
+        key: 'div.tax',
+        value: amount(150_000),
+        evidence: { source: 'text', page: 1, quote: 'Ingehouden dividendbelasting € 1.500,00' },
+      },
+      {
+        key: 'div.made_available_on',
+        value: date(divDay),
+        evidence: {
+          source: 'text',
+          page: 1,
+          quote: `Datum van terbeschikkingstelling 15-${divMonth.slice(5, 7)}-${divMonth.slice(0, 4)}`,
+        },
+      },
+    ],
+  );
+  if (statement) {
+    // The return's number as the tax office asks for it: the made-up RSIN of the fixture's VAT number, DIB, the month.
+    const reference = `000099998DIB${divMonth.slice(2, 4)}${divMonth.slice(5, 7)}1001`;
+    world.lines.push({
+      id: DIVIDEND_TAX_PAYMENT,
+      administrationId: HOLD,
+      bankAccountId: statement.bankAccountId,
+      statementId: statement.id,
+      bookingDate: `${paidMonth}-09`,
+      valueDate: `${paidMonth}-09`,
+      amount: -120_000,
+      currency: 'EUR',
+      counterpartyName: 'Belastingdienst',
+      counterpartyIban: DUTCH_DIVIDEND_TAX_IBANS[0] ?? null,
+      description: reference,
+      endToEndId: null,
+      status: 'new',
+      proposalId: null,
+    });
+    statement.lineCount += 1;
+    statement.linesInFile = (statement.linesInFile ?? statement.lineCount - 1) + 1;
+    statement.closingBalance -= 120_000;
+  }
   // Not sorted yet: one waits for AI, one the rules couldn't place.
   file('faf_fxscan', HOLD, 'scan-brief-belastingdienst.pdf', 'other', 'main', 'other', {
     readState: 'waits_for_ai',
@@ -563,6 +638,34 @@ export function seedAccountant(world: World): void {
     fileIds: ['faf_fxdiv'],
     groupId: g5,
     suggestion: 'save_dividend_answer',
+  });
+  // The June dividend's tax was due a month later, and Holding's bank shows no payment of it.
+  finding({
+    key: `dividend_tax_unpaid:${y}-06`,
+    kind: 'dividend_tax_unpaid',
+    topic: 'dividend_tax',
+    period: periodRange(`${y}-06`),
+    fiscalYear: y,
+    ours: 0,
+    theirs: 225_000,
+    difference: -225_000,
+    rows: [{ key: 'div.tax', ours: 0, theirs: 225_000, difference: -225_000 }],
+    fileIds: ['faf_fxdiv'],
+    groupId: g5,
+  });
+  finding({
+    key: `dividend_tax_paid_differs:${divMonth}`,
+    kind: 'dividend_tax_paid_differs',
+    topic: 'dividend_tax',
+    period: periodRange(divMonth),
+    fiscalYear: Number(divMonth.slice(0, 4)),
+    ours: 120_000,
+    theirs: 150_000,
+    difference: -30_000,
+    rows: [{ key: 'div.tax', ours: 120_000, theirs: 150_000, difference: -30_000 }],
+    fileIds: ['faf_fxdiv2'],
+    ...(statement ? { bankLineIds: [DIVIDEND_TAX_PAYMENT] } : {}),
+    groupId: g7,
   });
   finding({
     key: `annual_not_adopted:${p}`,

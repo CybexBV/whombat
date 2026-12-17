@@ -40,13 +40,14 @@ export async function accountantList(
   burrowId: string,
   query: { administrationId: string; fiscalYear?: number | undefined },
   today: string,
+  protocolMinor?: number | undefined,
 ): Promise<FinanceAccountantList> {
   const admin = await administrationOf(db, burrowId, query.administrationId);
   const fy = query.fiscalYear;
   const [files, groups, findings, [held], reviews] = await Promise.all([
     loadAccountantFiles(db, and(inBurrow(burrowId), liveIn(admin.id))),
     db.select().from(financeAccountantGroups).where(eq(financeAccountantGroups.adminId, admin.id)),
-    accountantFindingsOf(db, admin, { today, fiscalYear: fy }),
+    accountantFindingsOf(db, admin, { today, fiscalYear: fy, protocolMinor }),
     // As many as the held list shows: those waiting for a business and those made a person's own.
     db
       .select({ n: sql<number>`count(*)`.mapWith(Number) })
@@ -152,6 +153,7 @@ export async function accountantFileView(
   burrowId: string,
   fileId: string,
   today: string,
+  protocolMinor?: number | undefined,
 ): Promise<FinanceAccountantFileView> {
   const view = await accountantFileOf(db, burrowId, fileId);
   if (!view) throw notFound('File');
@@ -177,9 +179,12 @@ export async function accountantFileView(
       : [];
   const findings =
     adminId && !row.removedAt && !row.privateAt
-      ? (await accountantFindingsOf(db, await administrationOf(db, burrowId, adminId), { today })).filter(
-          (f) => f.fileIds.includes(row.id as never),
-        )
+      ? (
+          await accountantFindingsOf(db, await administrationOf(db, burrowId, adminId), {
+            today,
+            protocolMinor,
+          })
+        ).filter((f) => f.fileIds.includes(row.id as never))
       : [];
   return {
     file: toAccountantFile(view),

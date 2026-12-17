@@ -133,7 +133,8 @@ export type TodoAction =
   | { kind: 'edit_draft'; proposal: FinanceProposal }
   /** The Bank tab's own: put a payment that was left out back. */
   | { kind: 'restore'; bankLineId: string }
-  | { kind: 'open'; target: TodoTarget };
+  /** `what`: where it leads when not the row's own page (a finding's payment on the Bank tab). */
+  | { kind: 'open'; target: TodoTarget; what?: 'payment' };
 
 /** A row's business answers, when none is the likely one: one *Choose…* that lists them. */
 export type RouteAction = Extract<TodoAction, { kind: 'route' }>;
@@ -208,17 +209,17 @@ export interface ReviewButtons {
  * A row's answers in the walk, one card at a time: the main answer big (with no likely business, up to three
  * businesses), then at most two likely others; the rest under *More answers*, always with the ones that only put it
  * aside (*Reject*, *Not an invoice*, *Private*, *Not to book*), as the list keeps them off its main button. *Open* is
- * the card's own link and isn't among them.
+ * the card's own link and isn't among them; a second way out (a finding's payment) waits under *More answers*.
  */
 export function reviewButtons(actions: readonly TodoAction[]): ReviewButtons {
   const { primary, more } = rowButtons(actions);
-  const rest = more.filter((a) => a.kind !== 'open');
+  const rest = more.filter((a) => a.kind !== 'open' || a.what);
   const main: TodoAction[] =
     primary?.kind === 'choose' ? primary.routes : primary && primary.kind !== 'open' ? [primary] : [];
   const routesBig = main.slice(0, REVIEW_OTHERS + 1);
   const routesLeft = main.slice(REVIEW_OTHERS + 1);
   const room = primary?.kind === 'choose' ? 0 : REVIEW_OTHERS;
-  const others = rest.filter((a) => !QUIET_KINDS.has(a.kind)).slice(0, room);
+  const others = rest.filter((a) => !QUIET_KINDS.has(a.kind) && a.kind !== 'open').slice(0, room);
   return {
     big: [...routesBig, ...others],
     more: [...routesLeft, ...rest.filter((a) => !others.includes(a))],
@@ -629,6 +630,17 @@ export function todoRow(item: FinanceTodoItem, ctx: TodoContext): TodoRow {
               { kind: 'accountant_dismiss', finding: f },
             ]
           : [{ kind: 'accountant_dismiss', finding: f }];
+    // A comparison with the bank names the payment it found: the row opens the return, its menu the payment too.
+    const paymentId = f.bankLineIds?.[0];
+    const payment: TodoAction[] = paymentId
+      ? [
+          {
+            kind: 'open',
+            target: { tab: 'bank', search: { admin: f.administrationId, payment: paymentId } },
+            what: 'payment',
+          },
+        ]
+      : [];
     return {
       key: item.key,
       group: item.group,
@@ -639,7 +651,7 @@ export function todoRow(item: FinanceTodoItem, ctx: TodoContext): TodoRow {
         .filter(Boolean)
         .join(' · '),
       amount: amountOf(item),
-      actions: replaces ? [...openAction, ...answers] : [...answers, ...openAction],
+      actions: replaces ? [...openAction, ...answers] : [...answers, ...openAction, ...payment],
       target: open,
     };
   }
