@@ -74,6 +74,10 @@ box to try starting a stopped Gateway within the existing idle and backup safegu
 has rebooted may still need a first unlock for texts, even if its call service is ready. Missing readings
 remain unknown. Recovery never enters an unlock code or starts a full debugging session.
 
+The owner can ask support on Look and fix to turn on automatic recovery for the one managed Pixel.
+The root socket uses the same signed actions as the owner. USB checks must already be on and Android
+must accept the key. Support receives the recovery state without the Android diagnostics.
+
 Switching to Look only closes remote access and turns off automatic recovery. The server repeats
 that check when renewing a read-only lease so a daemon restart cannot restore permission.
 
