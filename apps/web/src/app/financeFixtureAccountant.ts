@@ -152,7 +152,8 @@ export function seedAccountant(world: World): void {
     });
     if (facts.length) store.facts.set(id, facts);
     const g = more.groupId ? store.groups.get(more.groupId) : undefined;
-    if (g && role === 'main' && !more.supersededBy) g.mainFileId = id;
+    // As on the box: a print stands in for its filing until a filed version of its own is there.
+    if (g && !more.supersededBy && (role === 'main' || (role === 'copy' && !g.mainFileId))) g.mainFileId = id;
   };
 
   // Voorbeeld Holding B.V.: VAT for the first two quarters of the books' year, with their papers.

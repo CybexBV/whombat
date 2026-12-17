@@ -2868,14 +2868,17 @@ assistant tools (FIN-3100…3111).
   (`unknown_business`), and one whose numbers name another business by a number the chosen one doesn't have (a VAT
   number two businesses share as a fiscal unity alone keeps the chosen one). Held files, private ones included, show
   only as counts in the held list, never in another business's screens; each opens its own page there and can be
-  removed. The owner's own choice (assign, private)
+  removed. A trade-register number nobody on the box has doesn't hold a file whose VAT number or RSIN names the chosen
+  business (an accountant's letterhead carries the firm's own). The owner's own choice (assign, private)
   stays, a file put back in a business is read again, and any AI read of the file that is still going ends.
 - **Filings and versions** (`group.ts`, core `accountant-groups.ts`). Each live file joins the filing its topic and
-  period name; a receipt without a period joins the return whose reference it answers. A VAT file whose period is not
+  period name; a receipt without a period joins the return whose reference it answers, or the filing of a receipt with the same
+  delivery mark (`kenmerk`). A VAT file whose period is not
   one of the business's own VAT periods waits loose (`ambiguous_period`) until the owner gives one of those periods; a
   VAT correction over several periods (a whole year) is a filing of its own, with only its old and new totals. A file's
   fiscal year follows its period and the business's first month. Within a filing one version is current: the one the
-  owner made current, else a filed format (XBRL, iXBRL, Digipoort) before a print or what AI read, else the newest made;
+  owner made current, else a filed format (XBRL, iXBRL, Digipoort) before a print or what AI read, else the newest made. A filing known only from its prints has them as its versions; beside a version of its own
+  a print stays a copy unless the owner makes it current. A VAT correction without its return is its group's filing;
   the others stay visible as `superseded` or `same_filing`. The same bytes are kept once (`same_content`).
 - **The comparison** (`findings.ts`, core `accountant-findings.ts`), read again whenever it is asked for, per filing of
   the business's own files and only against its own books: a VAT return against the period's return as Reports makes it
@@ -2885,13 +2888,14 @@ assistant tools (FIN-3100…3111).
   accounts (their closing figures from the context ending on the year's last day) against the balance at the year's end
   and the next year's opening; whether the accounts were adopted (by minutes naming that year, or of that year);
   corporate tax against the recorded tax (a year with no tax and none recorded is not a difference); dividend against
-  the year-end checklist's dividend answers. Corporate tax years that ended before the books start are not compared. The VAT boxes are mapped from the concepts' labels
+  the year-end checklist's dividend answers. Corporate and dividend tax years that ended before the books start are not compared. A refusal after the return's
+  acceptance still counts when a correction is in the filing. The VAT boxes are mapped from the concepts' labels
   (`ACCOUNTANT_VAT_BOXES_INFERRED`), so the screens show them as to check. The EU sales list and dividend payments in the
   ledger are not compared. A difference is the books' figure minus the accountant's, as in With your accountant.
 - **Findings and presses.** Each open finding is a To do row of kind `accountant` (key `a:<business>:<finding>`, only for
   apps from `FINANCE_ACCOUNTANT_MINOR`; it counts in To do's totals but stays out of a VAT period's review and the
   subsets). A finding offers at most one press, which runs through Finance's own change with that change's checks and
-  only for the figures the owner saw: use the accountant's VAT figures to compare with (`finance.referenceSetVat`,
+  only for the figures the owner saw: use the accountant's VAT figures to compare with (`finance.referenceSetVat`, for one of the business's VAT periods by the cadence it had then,
   replacing figures typed before, which the finding says and labels as kept to compare), mark the return filed by the
   accountant (only from a Digipoort answer, in whole euros), save the dividend answer, or add the tax assessment. Each
   finding carries a `digest` of what it shows; a press sends it back and is refused as stale when it moved, and a
