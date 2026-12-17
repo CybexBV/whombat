@@ -3,7 +3,7 @@
  * a phone's width: what waits for the owner first, a changed group opened with its members, its approval previewed
  * member by member with the automation it holds and then confirmed, the owner's own groups, and a group made from
  * scratch, previewed and confirmed. The design references have no screen of their own for groups, so the card is
- * measured against the closest one there, Rooms and devices (docs/design-handoff/home-migrate), as the move's other
+ * measured against the Rooms card in Bring in (docs/design-handoff/home-migrate), as the move's other
  * cards are. On a phone nothing is wider than the window and every control is a 44px target. Opening, previewing,
  * leaving a preview with Escape and making a group also work from the keyboard alone. Each screen is also written to
  * `tmp/visual/home-groups/` to look at.
@@ -238,7 +238,7 @@ for (const theme of THEMES) {
     test(`groups on the Automations tab (${theme}, ${lang})`, async ({ page, context }) => {
       const w = wordsOf(lang);
       const rooms = await context.newPage();
-      await openMock(rooms, 'rooms', theme);
+      await openMock(rooms, 'bringin', theme);
       await openGroups(page, theme, lang);
       await compare(rooms, page, [
         ['card', 'section.card', CARD, SURFACE],
