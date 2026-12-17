@@ -1300,8 +1300,10 @@ export function createFakeHomeRules(options: FakeHomeRulesOptions): FakeHomeRule
         if (!may(who)) return refuse({ code: 'not_allowed', need: 'admin' });
         const r = rules.get(input.rule as string);
         if (!r) return refuse({ code: 'not_found', what: 'rule' } as HomeError);
-        const check = r.check ?? { state: 'waiting' as const, matched: 0, differed: 0, since: iso(-DAY) };
-        return { ok: true, output: { rule: r.rule, check, comparisons: check.last ? [check.last] : [] } };
+        // A rule without a check (one with nothing in Home Assistant, or any rule on a Home box that no longer reads
+        // Home Assistant) has nothing to compare.
+        const check = r.check ?? null;
+        return { ok: true, output: { rule: r.rule, check, comparisons: check?.last ? [check.last] : [] } };
       }
       case 'rules.switch': {
         if (!may(who)) return refuse({ code: 'not_allowed', need: 'admin' });

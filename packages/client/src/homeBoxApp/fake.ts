@@ -537,6 +537,8 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
     admin: PEOPLE.ines.name,
     through: via.name,
     emit,
+    // A Home box before the move-in still read Home Assistant in Shadow and needed its seven good days.
+    scored: reportedApi.minor < HOME_MOVE_IN_MINOR,
     ...(options.migration
       ? { scenario: options.migration }
       : {
