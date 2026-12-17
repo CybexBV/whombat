@@ -85,6 +85,7 @@ import { createFakeMoveIn } from './fakeMoveIn';
 import { createFakeHomeNotify } from './fakeNotify';
 import { createFakeHomeRemoteHelp, type FakeHomeRemoteHelp } from './fakeRemoteHelp';
 import { createDemoSetup, isDemoSetupCall } from './fakeSetupCalls';
+import { createDemoWorkflows, isWorkflowCall } from './fakeWorkflows';
 import {
   FAKE_WORLD_HOME_HOST,
   FakeWorldHome,
@@ -267,6 +268,10 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
   const identity = fakeWorldHomeIdentity(home.seed, options.publicKey);
   if (identity.peerId !== home.key) throw new Error('the seed is not this Home box’s key');
   const sessions = new Set<AppSessionConn>();
+  const workflows = createDemoWorkflows(
+    () => now().getTime(),
+    (id) => home.people.find((p) => p.person === id),
+  );
   const cameras = createDemoCameras(
     () => now().getTime(),
     (id) => home.people.find((p) => p.person === id),
@@ -304,6 +309,7 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
   const commit = (next: FakeWorldHome) => {
     home = FakeWorldHome.parse(next);
     cameras.refresh();
+    workflows.refresh();
     if (!stopped) options.save(home);
   };
   const change = (fn: (draft: FakeWorldHome) => void) => {
@@ -895,6 +901,11 @@ export function createFakeWorldHomeBox(options: FakeWorldHomeBoxOptions): FakeWo
   ): Promise<CallResult> => {
     const person = home.people.find((p) => p.person === who.person);
     if (!person?.ways.some((w) => w.way === who.way)) return { ok: false, error: { code: 'removed' } };
+    if (isWorkflowCall(call))
+      return {
+        ok: true,
+        output: workflows.answer(call, input, person.person, person.role, who.route, who.lang),
+      };
     if (isCameraCall(call))
       return { ok: true, output: cameras.answer(call, input, who, person.person, who.route) };
     if (isDemoSetupCall(call)) return setup(call, input, person, who.route, workshop, minor);

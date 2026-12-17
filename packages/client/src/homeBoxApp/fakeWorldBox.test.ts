@@ -88,6 +88,7 @@ async function session(
   route: 'whombat' | 'own_link' | 'home_network' = 'whombat',
   appKind: 'browser' | 'phone' = 'browser',
   minor?: number,
+  lang?: 'en' | 'nl',
 ) {
   const [mine, theirs] = memoryByteStreamPair();
   box.accept('app', theirs, 'app', route);
@@ -97,6 +98,7 @@ async function session(
     identity,
     appKind,
     appVersion: '1.0.0',
+    lang,
     ...(minor !== undefined && { api: { major: 2, minor } }),
   });
 }
@@ -1257,6 +1259,112 @@ it('isolates camera pieces across sealed connections with the very same identity
     });
   } finally {
     await Promise.all([phone, other, link, relay, old].map((s) => s.close()));
+    box.stop();
+  }
+});
+
+it('keeps workflow drafts inside the box and checks grants and routes on every sealed call', async () => {
+  const { box, saved } = await start('fresh', 'not_started');
+  const app = await generateIdentity();
+  await joinHomeBoxOverPipe({
+    pipe: letters(box),
+    appIdentity: app,
+    letters: FAKE_WORLD_HOME_LETTERS,
+    name: 'Lena Waters',
+    joiner: { kind: 'phone', device: 'Olive phone' },
+  });
+  const owner = await session(box, app, 'home_network', 'phone', 33, 'nl');
+  const link = await session(box, app, 'own_link', 'phone');
+  const relay = await session(box, app);
+  const old = await session(box, app, 'home_network', 'phone', 32);
+  const guest = await generateIdentity();
+  const waiting = joinHomeBoxOverPipe({
+    pipe: letters(box),
+    appIdentity: guest,
+    letters: FAKE_WORLD_HOME_LETTERS,
+    name: 'Jo West',
+    joiner: { kind: 'browser', device: 'Tablet' },
+  });
+  await expect.poll(() => box.home().joins.length).toBe(1);
+  box.ownerAnswers('member');
+  expect((await waiting).ok).toBe(true);
+  const member = await session(box, guest, 'own_link');
+  const remote = await session(box, guest);
+  try {
+    const kind = 'water';
+    const open = { kind, action: 'open', from: 'saved' } as const;
+    const draft = await owner.call('workflows.setup', open);
+    if (draft.status !== 'draft') throw Error(draft.status);
+    const read = { kind, action: 'read', section: 'zone' } as const;
+    const rows = await link.call('workflows.setup', read);
+    if (rows.status !== 'items') throw Error(rows.status);
+    expect(rows.items[0]).toMatchObject({ item: { name: 'Bloembedden' } });
+    expect(await relay.call('workflows.setup', read)).toMatchObject({ why: 'route' });
+    await expect(member.call('workflows.setup', read)).rejects.toMatchObject({
+      error: { code: 'not_allowed' },
+    });
+    await expect(old.call('workflows', { kind, part: 'summary' })).rejects.toMatchObject({
+      error: { code: 'unknown_call' },
+    });
+    const preview = await link.call('workflows.setup', { kind, action: 'preview', draft: draft.draft });
+    if (preview.status !== 'preview' || !preview.confirm) throw Error('preview');
+    const save = { kind, action: 'save', confirm: preview.confirm, request: 'save-water' } as const;
+    expect(await relay.call('workflows.setup', save)).toMatchObject({ why: 'route' });
+    const grants = { action: 'list' } as const;
+    expect(await relay.call('workflows.grants', grants)).toMatchObject({ why: 'route' });
+    expect(await relay.call('workflows.payments', grants)).toMatchObject({ why: 'route' });
+    expect(await link.call('workflows.payments', grants)).toMatchObject({
+      status: 'requests',
+      connection: 'none',
+    });
+    const person = (await member.call('me', {})).person;
+    const run = {
+      action: 'water.run',
+      zone: 'beds',
+      seconds: 120,
+      revision: 1,
+      request: 'run-garden',
+    } as const;
+    expect(await member.call('workflows.control', run)).toMatchObject({ why: 'no_grant' });
+    const granted = await link.call('workflows.grants', {
+      action: 'set',
+      person,
+      kind,
+      item: 'beds',
+      ops: ['run'],
+      days: 2,
+      revision: 1,
+    });
+    if (granted.status !== 'granted') throw Error(granted.status);
+    expect(await remote.call('workflows.control', run)).toMatchObject({ why: 'route' });
+    const queued = await member.call('workflows.control', run);
+    expect(queued).toMatchObject({ status: 'done', revision: 2, again: false });
+    expect(await member.call('workflows.control', run)).toEqual({ ...queued, again: true });
+    expect(await member.call('workflows.control', { ...run, seconds: 90 })).toMatchObject({
+      why: 'request_reused',
+    });
+    expect(await remote.call('workflows', { kind, part: 'queue' })).toMatchObject({
+      queue: [{ zone: 'beds', by: person }],
+    });
+    expect(await owner.call('workflows.setup', save)).toMatchObject({ why: 'stale' });
+    expect(
+      await remote.call('workflows.control', { action: 'water.stop_all', request: 'stop-garden' }),
+    ).toMatchObject({ status: 'done', revision: 3 });
+    for (const role of ['admin', 'member'] as const) await owner.call('people.role', { person, role });
+    expect(await link.call('workflows.grants', grants)).toMatchObject({ grants: [] });
+    // A role change closes every session of that person. Their next one must not recover the grant.
+    const rejoined = await session(box, guest, 'own_link');
+    try {
+      expect(
+        await rejoined.call('workflows.control', { ...run, revision: 3, request: 'try-again' }),
+      ).toMatchObject({ why: 'no_grant' });
+    } finally {
+      await rejoined.close();
+    }
+    expect(JSON.stringify(saved)).not.toContain(preview.confirm);
+    expect(JSON.stringify(saved)).not.toContain('Bloembedden');
+  } finally {
+    await Promise.all([owner, link, relay, old, member, remote].map((s) => s.close()));
     box.stop();
   }
 });

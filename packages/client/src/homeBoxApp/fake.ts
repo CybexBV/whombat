@@ -80,6 +80,7 @@ import {
   type FakeRoomScenario,
 } from './fakeRoomPilot';
 import { createDemoSetup, isDemoSetupCall } from './fakeSetupCalls';
+import { createDemoWorkflows, isWorkflowCall } from './fakeWorkflows';
 import { seedRoomPilotMemory } from './roomPilotMemory';
 import { createFakeWorkshop } from './workshopFake';
 
@@ -130,6 +131,8 @@ export const FAKE_HOME_LETTERS = 'KXQMTR';
 export const FAKE_HOME_OWN_HOST = 'linden.whombat.app';
 
 export interface FakeHomeAppOptions {
+  /** Language of the invented garden names when the demo starts. */
+  lang?: 'en' | 'nl';
   /** More discoveries than will fit in each family's budget. */
   manyPushCandidates?: boolean;
   /** Whose app this is. */
@@ -393,6 +396,10 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
     route === 'home_network'
       ? { route, address: '10.100.20.40', handle: HOME_BOX.handle }
       : { route, host: FAKE_HOME_OWN_HOST };
+  const workflows = createDemoWorkflows(
+    () => now().getTime(),
+    (id) => people.find((p) => p.person === id),
+  );
   const cameras = createDemoCameras(
     () => now().getTime(),
     (id) => people.find((p) => p.person === id),
@@ -713,6 +720,7 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
         modes.forget(youPerson);
         people = people.filter((p) => p.person !== youPerson);
         cameras.refresh();
+        workflows.refresh();
         reachable = false;
         for (const l of [...stateListeners]) l({ state: 'closed', why: 'removed' });
         return { left: true };
@@ -727,6 +735,7 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
         const next = { ...target, role: input.role as HomeRole };
         people = people.map((p) => (p.person === person ? next : p));
         cameras.refresh();
+        workflows.refresh();
         changed('people');
         return next;
       }
@@ -739,6 +748,7 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
         modes.forget(person);
         people = people.filter((p) => p.person !== person);
         cameras.refresh();
+        workflows.refresh();
         invites = invites.filter((i) => i.person !== person);
         changed('people', 'invites');
         return { removed: true };
@@ -764,6 +774,7 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
           return [{ ...p, ways }];
         });
         cameras.refresh();
+        workflows.refresh();
         changed('people');
         return { removed: true };
       }
@@ -957,6 +968,7 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
       if (!reachable) refuse({ code: 'unreachable', since: iso(now()) });
       const spec = HOME_CALLS[call];
       if (
+        isWorkflowCall(call) ||
         isCameraCall(call) ||
         call.startsWith('notify.') ||
         call.startsWith('presence') ||
@@ -1004,6 +1016,11 @@ export function createFakeHomeApp(options: FakeHomeAppOptions = {}): FakeHomeApp
           return homeAnswerOutput(call, output) as HomeCallOutput<N>;
         }
       }
+      if (isWorkflowCall(call))
+        return homeAnswerOutput(
+          call,
+          workflows.answer(call, parsed.data, youPerson, role(), route, options.lang),
+        ) as HomeCallOutput<N>;
       if (isCameraCall(call))
         return homeAnswerOutput(
           call,
