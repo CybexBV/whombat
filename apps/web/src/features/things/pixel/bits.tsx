@@ -4,7 +4,7 @@
  */
 import { CircleAlert, CircleCheck, Info, Lock, TriangleAlert } from 'lucide-react';
 import type { ReactNode } from 'react';
-import { cx } from '../../../components/cx';
+import { cx, variantClass } from '../../../components/cx';
 import { Icon } from '../../../components/Icon';
 import { useWebI18n } from '../../../i18n/provider';
 import styles from './Pixel.module.css';
@@ -110,7 +110,10 @@ export function Note({
   action?: ReactNode;
 }) {
   return (
-    <div className={cx(styles.note, styles[`note_${tone}`])} role={tone === 'bad' ? 'alert' : 'status'}>
+    <div
+      className={cx(styles.note, variantClass(styles, 'note', tone))}
+      role={tone === 'bad' ? 'alert' : 'status'}
+    >
       <Icon icon={NOTE_ICONS[tone]} size={16} className={styles.noteIcon} />
       <div className={styles.noteText}>{children}</div>
       {action ? <div className={styles.noteAct}>{action}</div> : null}
