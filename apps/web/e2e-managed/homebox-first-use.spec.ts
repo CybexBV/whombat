@@ -426,6 +426,8 @@ for (const v of VARIANTS) {
       await expect(reuse.locator('[data-home-rule-reuse-timer]')).toBeVisible();
       await fits(page, 'the copy’s review');
       await clearOfTabs(page, 'the copy’s review');
+      // A quick move from pairing to a copy must not leave the previous “Saved” over this review.
+      expect(await page.getByText(dw.add.saved, { exact: true }).count()).toBe(0);
       await shot(page, 'reuse-review');
       await reuse.locator('[data-home-rule-reuse-save]').click();
 

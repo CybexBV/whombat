@@ -23,7 +23,7 @@ import {
   useHomeZigbeePermitJoin,
 } from '@whombat/client/home-box-app/react';
 import { Check, ChevronRight, Circle, CircleAlert, LoaderCircle, Plus, X } from 'lucide-react';
-import { type FormEvent, useEffect, useState } from 'react';
+import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { Button } from '../../components/Button';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
@@ -260,6 +260,14 @@ function NameRoomRow({
   const w = homeDeviceSetupWords(o.locale);
   const toast = useToast();
   const update = useHomeDeviceChanges(here.app).update;
+  // A device's save result belongs to this form. It must not follow someone into a different review.
+  const saved = useRef<number | null>(null);
+  useEffect(
+    () => () => {
+      if (saved.current !== null) toast.dismiss(saved.current);
+    },
+    [toast],
+  );
   const [name, setName] = useState(initialName);
   const [room, setRoom] = useState('');
   const save = (e: FormEvent) => {
@@ -268,7 +276,9 @@ function NameRoomRow({
     update.mutate(
       { device, name: name.trim(), room: room || null },
       {
-        onSuccess: () => toast.show(w.add.saved),
+        onSuccess: () => {
+          saved.current = toast.show(w.add.saved);
+        },
         onError: (err) => toast.show(homeAppErrorText(err, { locale: o.locale })),
       },
     );
