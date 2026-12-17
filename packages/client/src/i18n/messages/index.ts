@@ -58,6 +58,7 @@ import { HOME_MODES_WORDS } from './homeModes';
 import { HOME_MOVE_WORDS } from './homeMove';
 import { HOME_NOTIFY_WORDS } from './homeNotify';
 import { HOME_ONLINE_WORDS } from './homeOnline';
+import { HOME_ONLINE_SIGN_IN_WORDS } from './homeOnlineSignIn';
 import { HOME_OPERATION_WORDS } from './homeOperations';
 import { HOME_PUSH_WORDS } from './homePushSetup';
 import { HOME_QUESTION_WORDS } from './homeQuestion';
@@ -150,6 +151,7 @@ const AREAS = [
   HOME_APP_SENSORS_WORDS,
   HOME_CAMERAS_WORDS,
   HOME_ONLINE_WORDS,
+  HOME_ONLINE_SIGN_IN_WORDS,
   HOME_MAINTENANCE_REVIEW_WORDS,
   HOME_EQUIPMENT_REVIEW_WORDS,
   HOME_ALARM_WORDS,

@@ -1512,6 +1512,19 @@ export {
   type FakeHouseholdScenario,
   isFakeHouseholdScenario,
 } from './fakeHousehold';
+export { createFakeOnlineHome, FAKE_ONLINE_SIGN_IN_SETTING, type FakeOnlineHome } from './fakeOnlineHome';
+export {
+  createFakeOnlineProvider,
+  FAKE_HOME_CONNECT_PAGE,
+  type FakeOnlineProvider,
+  type FakeOnlineProviderFault,
+} from './fakeOnlineProvider';
+export {
+  createFakeOnlineSignIn,
+  type FakeOnlineSignIn,
+  type FakeOnlineSignInAccounts,
+  fakeOnlineSignInAccountsOf,
+} from './fakeOnlineSignIn';
 export {
   FAKE_PILOT_ROOM,
   FAKE_ROOM_SCENARIOS,

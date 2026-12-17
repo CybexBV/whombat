@@ -2,8 +2,9 @@
  * The owner's online accounts in a Home box's Settings on the web (Home API 2.35, `online`, `online.set`): the
  * box-wide switch, each account with what it may do, its consent, its last failure, its reads today and its
  * appliances, and the owner's changes: switch an account on or off, renew its consent, revoke it, forget a revoked one,
- * and add one with nothing chosen for them. It only ever reads, and it says plainly that this Home box can't sign in
- * to an account yet.
+ * and add one with nothing chosen for them. It only ever reads. From Home API 2.41 the owner signs an account in at
+ * home, where the Home box offers its provider's sign-in (`HomeOnlineSignIn.tsx`); elsewhere, and on an older Home box,
+ * the card says plainly why it can't.
  *
  * Only the owner sees the card, and the accounts only on the home network or the box's own Link; elsewhere the card
  * says why and asks nothing. Every change names the revision the owner saw: a refusal or a lost answer reads the
@@ -21,6 +22,8 @@ import {
   type HomeOnlineCreate,
   type HomeOnlineDays,
   type HomeOnlineDraft,
+  type HomeOnlineSignInOffer,
+  type HomeOnlineSignInPlace,
   type HomeOnlineView,
   type HomeOnlineWords,
   homeOnlineAwayText,
@@ -30,6 +33,11 @@ import {
   homeOnlineErrorText,
   homeOnlineMissingText,
   homeOnlineRefusalText,
+  homeOnlineSignInNotice,
+  homeOnlineSignInOffer,
+  homeOnlineSignInPlace,
+  homeOnlineSignInStatusLine,
+  homeOnlineSignInWords,
   homeOnlineSpoken,
   homeOnlineView,
   homeOnlineWords,
@@ -37,8 +45,10 @@ import {
 } from '@whombat/client/home-box-app';
 import {
   type HomeOnlineChangeState,
+  type HomeOnlineSignInFor,
   useHomeOnline,
   useHomeOnlineChange,
+  useHomeOnlineSignIn,
 } from '@whombat/client/home-box-app/react';
 import {
   CircleAlert,
@@ -68,6 +78,8 @@ import {
 } from '../homeBox/householdParts';
 import type { HomeBoxHere } from './context';
 import x from './HomeOnlineAccounts.module.css';
+import { HomeOnlineSignInSheet, homeOnlineSignInSaid } from './HomeOnlineSignIn';
+import si from './HomeOnlineSignIn.module.css';
 
 /** Whether Settings has the card: a Home box from 2.35, for its owner. */
 export function homeOnlineAccountsShown(here: Pick<HomeBoxHere, 'version' | 'role'>): boolean {
@@ -112,10 +124,37 @@ export function HomeOnlineAccountsCard({ here }: { here: HomeBoxHere }) {
   });
   const change = useHomeOnlineChange(here.app, here.box);
   const [sheet, setSheet] = useState<Open | null>(null);
+  const [signingIn, setSigningIn] = useState<HomeOnlineSignInFor | null>(null);
   const addRef = useRef<HTMLButtonElement>(null);
   const { said, say } = useAnnouncer();
   const page = online.data?.status === 'accounts' ? online.data : null;
   const view = useMemo(() => (page ? homeOnlineView(page, online.now, o) : null), [page, online.now, o]);
+  const sw = useMemo(() => homeOnlineSignInWords(o.locale), [o.locale]);
+  const version = open?.api ?? here.version;
+  // A sign-in belongs to this session: the open state is a new one for each session, and a new one drops its code.
+  const flow = useHomeOnlineSignIn(here.app, {
+    box: here.box,
+    session: open,
+    version,
+    role: here.role,
+    route: open?.route ?? null,
+    revision: view?.revision ?? null,
+  });
+  const asker = { version, role: here.role, route: open?.route ?? null };
+  const place: HomeOnlineSignInPlace = page ? homeOnlineSignInPlace(page, asker) : 'older';
+  const offers = new Map<string, HomeOnlineSignInOffer>();
+  for (const r of page?.accounts ?? [])
+    if (page) offers.set(r.account, homeOnlineSignInOffer(page, r, asker, online.now, o));
+  const signedIn = flow.state.step === 'signed_in' ? flow.state : null;
+  // What the last sign-in came to, said on the card once its sheet is closed.
+  const signOutcome =
+    !signingIn && flow.state.for
+      ? signedIn
+        ? homeOnlineSignInSaid({ kind: 'signed_in' }, flow.state.for, flow.now, o)
+        : flow.state.step === 'ready'
+          ? homeOnlineSignInSaid(flow.state.said, flow.state.for, flow.now, o)
+          : null
+      : null;
   const outcome = changeText(change.state, online.now, o);
   const st = change.state;
   // A change that went through is said once to a screen reader too; a problem is an alert of its own.
@@ -125,7 +164,18 @@ export function HomeOnlineAccountsCard({ here }: { here: HomeBoxHere }) {
   }, [st]);
   // Another Home box, or the accounts going out of sight: an open sheet closes with them.
   // biome-ignore lint/correctness/useExhaustiveDependencies: only the box and the view matter
-  useEffect(() => setSheet(null), [here.box, view === null]);
+  useEffect(() => {
+    setSheet(null);
+    setSigningIn(null);
+  }, [here.box, view === null]);
+  // Signed in: the sheet closes, and the card says so once, to a screen reader too.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: said once per sign-in
+  useEffect(() => {
+    if (!signedIn || !flow.state.for) return;
+    setSigningIn(null);
+    const done = homeOnlineSignInSaid({ kind: 'signed_in' }, flow.state.for, flow.now, o);
+    if (done) say(done.text);
+  }, [signedIn]);
   const { access } = online;
   if (access.view === 'older' || access.view === 'hidden') return null;
   // Changes wait while one is sent or the accounts are read, so each names the revision as it is now.
@@ -192,6 +242,19 @@ export function HomeOnlineAccountsCard({ here }: { here: HomeBoxHere }) {
             onOpen={setSheet}
             onReadAgain={online.readAgain}
             reading={online.reading}
+            place={place}
+            offers={offers}
+            signOutcome={signingIn ? null : signOutcome}
+            onSignIn={(a, offer) => {
+              change.dismiss();
+              flow.dismiss();
+              setSigningIn({
+                account: a.account,
+                provider: offer.provider,
+                label: a.label,
+                scopes: offer.scopes,
+              });
+            }}
           />
         ) : null}
         <p className={x.footer} data-online-owner-only="">
@@ -236,6 +299,19 @@ export function HomeOnlineAccountsCard({ here }: { here: HomeBoxHere }) {
           }}
         />
       ) : null}
+      {view && signingIn ? (
+        <HomeOnlineSignInSheet
+          account={signingIn}
+          flow={flow}
+          w={sw}
+          o={o}
+          reading={online.reading}
+          onClose={() => {
+            if (flow.state.step === 'ready') flow.dismiss();
+            setSigningIn(null);
+          }}
+        />
+      ) : null}
       <Announcer said={said} />
     </div>
   );
@@ -257,6 +333,10 @@ function Accounts({
   onOpen,
   onReadAgain,
   reading,
+  place,
+  offers,
+  signOutcome,
+  onSignIn,
 }: {
   view: HomeOnlineView;
   w: HomeOnlineWords;
@@ -268,15 +348,33 @@ function Accounts({
   onOpen: (open: Open) => void;
   onReadAgain: () => void;
   reading: boolean;
+  place: HomeOnlineSignInPlace;
+  offers: ReadonlyMap<string, HomeOnlineSignInOffer>;
+  signOutcome: { alert: boolean; text: string } | null;
+  onSignIn: (
+    account: HomeOnlineAccountView,
+    offer: Extract<HomeOnlineSignInOffer, { offer: 'shown' }>,
+  ) => void;
 }) {
   const ids = useId();
+  const o = useHouseholdOptions();
+  const notice = place === 'older' && !view.signInMissing ? null : homeOnlineSignInNotice(place, o);
   const sendingOf = (account: string) =>
     sending !== null && 'account' in sending && sending.account === account;
   return (
     <>
-      {view.signInMissing ? (
-        <Notice icon={KeyRound} data="online-sign-in">
-          <strong>{w.signIn.title}.</strong> {w.signIn.line}
+      {notice ? (
+        <Notice icon={KeyRound} data={place === 'older' ? 'online-sign-in' : `online-sign-in-${place}`}>
+          <strong>{notice.title}.</strong> {notice.line}
+        </Notice>
+      ) : null}
+      {signOutcome ? (
+        <Notice
+          icon={signOutcome.alert ? CircleAlert : CircleCheck}
+          role={signOutcome.alert ? 'alert' : undefined}
+          data="online-sign-in-outcome"
+        >
+          {signOutcome.text}
         </Notice>
       ) : null}
       {outcome ? (
@@ -313,102 +411,121 @@ function Accounts({
           {view.none}
         </p>
       ) : null}
-      {view.accounts.map((a) => (
-        <div key={a.account} className={x.account} data-online-account={a.account}>
-          <Row
-            icon={MARK[a.tone]}
-            tone={TONE[a.tone]}
-            title={a.label}
-            detail={`${a.provider} · ${a.statusText}`}
-            data={`online-account:${a.account}`}
-          />
-          <div className={x.body}>
-            <p className={x.line} data-online-status={a.status}>
-              {a.statusLine}
-            </p>
-            <ul className={x.facts}>
-              <li>{a.asked}</li>
-              <li>{a.granted}</li>
-              {a.unused ? <li data-online-unused="">{a.unused}</li> : null}
-              <li data-online-consent="">{a.consent}</li>
-              {a.failure ? (
-                <li className={x.warn} data-online-failure="">
-                  {a.failure}
-                </li>
-              ) : null}
-              <li data-online-quota={a.readsLeft}>{a.quota}</li>
-              <li>{a.lastRead}</li>
-            </ul>
-            <h3 className={x.sub}>{w.appliances.title}</h3>
-            {a.appliances.length === 0 ? (
-              <p className={x.facts}>{w.appliances.none}</p>
-            ) : (
-              <ul className={x.appliances}>
-                {a.appliances.map((ap) => (
-                  <li key={ap.appliance} className={x.appliance} data-online-appliance={ap.appliance}>
-                    <span className={x.applianceTitle}>{ap.title}</span>
-                    <span>{ap.state}</span>
-                    {ap.when ? (
-                      <span
-                        className={ap.fresh ? x.current : x.notCurrent}
-                        data-online-fresh={String(ap.fresh)}
-                      >
-                        {ap.when}
-                      </span>
-                    ) : null}
-                    {ap.notes.length ? <span className={x.notCurrent}>{ap.notes.join(' · ')}</span> : null}
+      {view.accounts.map((a) => {
+        const offer: HomeOnlineSignInOffer = offers.get(a.account) ?? { offer: 'none' };
+        return (
+          <div key={a.account} className={x.account} data-online-account={a.account}>
+            <Row
+              icon={MARK[a.tone]}
+              tone={TONE[a.tone]}
+              title={a.label}
+              detail={`${a.provider} · ${a.statusText}`}
+              data={`online-account:${a.account}`}
+            />
+            <div className={x.body}>
+              <p className={x.line} data-online-status={a.status}>
+                {homeOnlineSignInStatusLine(a.status, place, o) ?? a.statusLine}
+              </p>
+              <ul className={x.facts}>
+                <li>{a.asked}</li>
+                <li>{a.granted}</li>
+                {a.unused ? <li data-online-unused="">{a.unused}</li> : null}
+                <li data-online-consent="">{a.consent}</li>
+                {a.failure ? (
+                  <li className={x.warn} data-online-failure="">
+                    {a.failure}
                   </li>
-                ))}
+                ) : null}
+                <li data-online-quota={a.readsLeft}>{a.quota}</li>
+                <li>{a.lastRead}</li>
               </ul>
-            )}
-            {a.appliances.length > 0 ? <p className={x.facts}>{w.appliances.readOnly}</p> : null}
-            <div className={x.actions}>
-              {a.may.on || a.may.off ? (
-                <Button
-                  onClick={() =>
-                    onChange({ kind: 'enable', account: a.account, label: a.label, on: a.may.on })
-                  }
-                  disabled={busy}
-                  label={fillWords(w.act.of, { action: a.may.on ? w.act.on : w.act.off, label: a.label })}
-                >
-                  {sendingOf(a.account) && sending?.kind === 'enable'
-                    ? w.act.sending
-                    : a.may.on
-                      ? w.act.on
-                      : w.act.off}
-                </Button>
+              <h3 className={x.sub}>{w.appliances.title}</h3>
+              {a.appliances.length === 0 ? (
+                <p className={x.facts}>{w.appliances.none}</p>
+              ) : (
+                <ul className={x.appliances}>
+                  {a.appliances.map((ap) => (
+                    <li key={ap.appliance} className={x.appliance} data-online-appliance={ap.appliance}>
+                      <span className={x.applianceTitle}>{ap.title}</span>
+                      <span>{ap.state}</span>
+                      {ap.when ? (
+                        <span
+                          className={ap.fresh ? x.current : x.notCurrent}
+                          data-online-fresh={String(ap.fresh)}
+                        >
+                          {ap.when}
+                        </span>
+                      ) : null}
+                      {ap.notes.length ? <span className={x.notCurrent}>{ap.notes.join(' · ')}</span> : null}
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {a.appliances.length > 0 ? <p className={x.facts}>{w.appliances.readOnly}</p> : null}
+              {offer.offer === 'blocked' ? (
+                <p className={si.blocked} data-online-sign-in-blocked={offer.why}>
+                  {offer.text}
+                </p>
               ) : null}
-              {a.may.renew ? (
-                <Button
-                  onClick={() => onOpen({ kind: 'renew', account: a })}
-                  disabled={busy}
-                  label={fillWords(w.act.of, { action: w.act.renew, label: a.label })}
-                >
-                  {w.act.renew}
-                </Button>
-              ) : null}
-              {a.may.revoke ? (
-                <Button
-                  onClick={() => onOpen({ kind: 'revoke', account: a })}
-                  disabled={busy}
-                  label={fillWords(w.act.of, { action: w.act.revoke, label: a.label })}
-                >
-                  {w.act.revoke}
-                </Button>
-              ) : null}
-              {a.may.forget ? (
-                <Button
-                  onClick={() => onChange({ kind: 'forget', account: a.account, label: a.label })}
-                  disabled={busy}
-                  label={fillWords(w.act.of, { action: w.act.forget, label: a.label })}
-                >
-                  {sendingOf(a.account) && sending?.kind === 'forget' ? w.act.sending : w.act.forget}
-                </Button>
-              ) : null}
+              <div className={x.actions}>
+                {offer.offer === 'shown' ? (
+                  <Button
+                    icon={KeyRound}
+                    primary={!offer.again}
+                    onClick={() => onSignIn(a, offer)}
+                    disabled={busy}
+                    label={fillWords(w.act.of, { action: offer.label, label: a.label })}
+                  >
+                    {offer.label}
+                  </Button>
+                ) : null}
+                {a.may.on || a.may.off ? (
+                  <Button
+                    onClick={() =>
+                      onChange({ kind: 'enable', account: a.account, label: a.label, on: a.may.on })
+                    }
+                    disabled={busy}
+                    label={fillWords(w.act.of, { action: a.may.on ? w.act.on : w.act.off, label: a.label })}
+                  >
+                    {sendingOf(a.account) && sending?.kind === 'enable'
+                      ? w.act.sending
+                      : a.may.on
+                        ? w.act.on
+                        : w.act.off}
+                  </Button>
+                ) : null}
+                {a.may.renew ? (
+                  <Button
+                    onClick={() => onOpen({ kind: 'renew', account: a })}
+                    disabled={busy}
+                    label={fillWords(w.act.of, { action: w.act.renew, label: a.label })}
+                  >
+                    {w.act.renew}
+                  </Button>
+                ) : null}
+                {a.may.revoke ? (
+                  <Button
+                    onClick={() => onOpen({ kind: 'revoke', account: a })}
+                    disabled={busy}
+                    label={fillWords(w.act.of, { action: w.act.revoke, label: a.label })}
+                  >
+                    {w.act.revoke}
+                  </Button>
+                ) : null}
+                {a.may.forget ? (
+                  <Button
+                    onClick={() => onChange({ kind: 'forget', account: a.account, label: a.label })}
+                    disabled={busy}
+                    label={fillWords(w.act.of, { action: w.act.forget, label: a.label })}
+                  >
+                    {sendingOf(a.account) && sending?.kind === 'forget' ? w.act.sending : w.act.forget}
+                  </Button>
+                ) : null}
+              </div>
             </div>
           </div>
-        </div>
-      ))}
+        );
+      })}
       {view.full ? (
         <p className={c.status} data-online-full="">
           {view.full}
