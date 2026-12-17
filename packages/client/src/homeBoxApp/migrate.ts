@@ -99,6 +99,20 @@ export function homeMigrateScreen(m: Pick<Migration, 'state' | 'step'>): HomeMig
   return m.step ?? 'home_assistant';
 }
 
+/** The readiness page can open the plan as soon as Bring in supplies one, without advancing the wizard. */
+export function homeMigrateShowTakeOver(
+  screen: HomeMigrateScreen,
+  plan: Migration['takeOver'],
+  requested: boolean,
+  moveIn: boolean,
+): boolean {
+  if (screen === 'take_over') return true;
+  if (!requested || plan === null) return false;
+  return (
+    screen === 'shadow' || screen === 'choose' || (moveIn && (screen === 'rooms' || screen === 'bring_in'))
+  );
+}
+
 /** The step before this one, for Back; null on the first. */
 export function homeMigratePrevStep(step: MigrationStep): MigrationStep | null {
   const i = MIGRATION_STEPS.indexOf(step);

@@ -35,6 +35,7 @@ import {
   homeMigrateProblemText,
   homeMigrateRoomsView,
   homeMigrateScreen,
+  homeMigrateShowTakeOver,
   homeMigrateTokenLine,
   homeMigrateWords,
   homeMigrationSpoken,
@@ -238,13 +239,7 @@ function Migrate({ here }: { here: HomeBoxHere }) {
         <RoomsStep ctx={{ ...ctx, after: true }} onSort={toSort} onDone={() => go({ status: true }, true)} />
       </Frame>
     );
-  const showTakeOver =
-    screen === 'take_over' ||
-    (takeOver &&
-      data.takeOver !== null &&
-      (screen === 'shadow' ||
-        screen === 'choose' ||
-        (moveIn && (screen === 'rooms' || screen === 'bring_in'))));
+  const showTakeOver = homeMigrateShowTakeOver(screen, data.takeOver, takeOver, moveIn);
   // Change in Settings: another Home Assistant, then back to where the move stands; never while Home runs part of
   // the home, since Hand back must reach the Home Assistant it took over from.
   if (search.pick && screen !== 'home_assistant' && homeMigrateMayChangeHa(data))
