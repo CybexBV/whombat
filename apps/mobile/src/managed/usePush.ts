@@ -43,6 +43,19 @@ export async function readPushFacts(notNow: boolean): Promise<PushFacts> {
   return pushFacts(await Notifications.getPermissionsAsync(), PLATFORM, osMajor(Platform.Version), notNow);
 }
 
+/**
+ * The phone's push token changed. Asking for the token (`getDevicePushTokenAsync`) also sends it as this event, on
+ * Android every time, so an event with the token the app already has is no change: answering it by registering again
+ * would ask for the token again, forever (the Home box's switch kept turning on).
+ */
+export function onPushTokenChanged(listener: () => void): () => void {
+  const sub = Notifications.addPushTokenListener((token) => {
+    if (String(token.data) === pushAddress.get()) return;
+    listener();
+  });
+  return () => sub.remove();
+}
+
 export const expoNativePush: NativePush = {
   platform: Platform.OS === 'ios' ? 'apns' : 'fcm',
   appId: 'com.whombat.mobile',
@@ -221,7 +234,7 @@ export function useManagedPush(input: {
       }),
       WhombatLive.onPushToken(() => void register('look')),
     ];
-    const tokenSub = Notifications.addPushTokenListener(() => void register('look'));
+    const tokenOff = onPushTokenChanged(() => void register('look'));
     // Pushes that arrived while the app was in the background, and a permission changed in the settings.
     const appState = AppState.addEventListener('change', (s) => {
       if (s !== 'active') return;
@@ -244,7 +257,7 @@ export function useManagedPush(input: {
     });
     return () => {
       for (const off of offs) off();
-      tokenSub.remove();
+      tokenOff();
       appState.remove();
     };
   }, [qc, register, noteLastPush, device]);

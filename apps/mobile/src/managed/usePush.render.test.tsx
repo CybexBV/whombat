@@ -10,7 +10,7 @@ import { deferred } from '../test/deferred';
 const env = vi.hoisted(() => ({
   onPushListeners: new Set<(push: { kind?: string; ref?: string; from?: string }) => void>(),
   onTokenListeners: new Set<() => void>(),
-  expoTokenListeners: new Set<() => void>(),
+  expoTokenListeners: new Set<(token: { type: string; data: string }) => void>(),
   registerCalls: [] as string[],
   registerImpl: null as ((ask: string) => Promise<PushState>) | null,
 }));
@@ -31,7 +31,7 @@ vi.mock('expo-notifications', () => ({
   getPermissionsAsync: vi.fn(async () => ({ granted: true, canAskAgain: false, status: 'granted' })),
   requestPermissionsAsync: vi.fn(async () => ({ granted: true, canAskAgain: false, status: 'granted' })),
   getDevicePushTokenAsync: vi.fn(async () => ({ data: 'token-1' })),
-  addPushTokenListener: (cb: () => void) => {
+  addPushTokenListener: (cb: (token: { type: string; data: string }) => void) => {
     env.expoTokenListeners.add(cb);
     return { remove: () => env.expoTokenListeners.delete(cb) };
   },
@@ -86,7 +86,7 @@ vi.mock('./push', async (original) => {
   };
 });
 
-const { useManagedPush } = await import('./usePush');
+const { onPushTokenChanged, useManagedPush } = await import('./usePush');
 const { codeFor, pushAddress } = await import('../push/useElsewhere');
 
 const flush = () => act(async () => new Promise<void>((r) => setTimeout(r, 0)));
@@ -194,7 +194,7 @@ describe('useManagedPush resilience', () => {
 
     // Token rotation arrives while first registration is still in flight.
     await act(async () => {
-      for (const l of env.expoTokenListeners) l();
+      for (const l of env.expoTokenListeners) l({ type: 'ios', data: 'token-2' });
     });
     expect(env.registerCalls).toEqual(['look']);
 
@@ -206,6 +206,22 @@ describe('useManagedPush resilience', () => {
     expect(env.registerCalls).toEqual(['look', 'look']);
 
     await act(async () => renderer.unmount());
+  });
+
+  it('takes the token the app just asked for as no change, so registering never asks again forever', () => {
+    let changes = 0;
+    const off = onPushTokenChanged(() => {
+      changes += 1;
+    });
+    pushAddress.set('token-1');
+    // Asking for the token sends it again as an event (Android, every time): no change.
+    for (const l of env.expoTokenListeners) l({ type: 'android', data: 'token-1' });
+    expect(changes).toBe(0);
+    // A new token is a change.
+    for (const l of env.expoTokenListeners) l({ type: 'android', data: 'token-2' });
+    expect(changes).toBe(1);
+    off();
+    expect(env.expoTokenListeners.size).toBe(0);
   });
 
   it('ignores pushes from another Whombat and refreshes inbox and chat queries for this Whombat', async () => {
