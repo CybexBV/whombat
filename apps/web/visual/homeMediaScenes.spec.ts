@@ -568,6 +568,13 @@ test('at twice the text size a narrow phone shows the scenes card buttons and th
   await expectCardHolds(page, '[data-home-scenes="home"]', 'card at 320, twice the text size');
   await expectNoSidewaysScroll(page, 'card at 320, twice the text size');
   await shot(page, 'card-large-320-nl');
+  // The floor below the scenes can clip All off even when the document itself has no horizontal scroll.
+  const floor = page.locator(
+    'section[aria-labelledby="home-floor-ground-floor"] [data-home-lights-off] button',
+  );
+  await floor.scrollIntoViewIfNeeded();
+  await expect(floor).toBeInViewport({ ratio: 1 });
+  await shot(page, 'floor-large-320-nl');
   await card.locator('[data-home-scenes-edit]').click();
   await page.locator(`[data-home-scene-open="${film}"]`).click();
   await page.locator('[data-home-scene-media-step]').first().waitFor();
