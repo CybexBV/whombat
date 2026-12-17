@@ -343,6 +343,14 @@ describe('annual accounts, corporate and dividend tax', () => {
         currency: 'EUR',
       }),
     ).toEqual([]);
+    // A year that ended before the books start isn't asked for; its closing is still compared with the opening.
+    const before = accountantAnnualFindings('fad_a', annual, {
+      closing: null,
+      opening: { ...close, equity: 1_900_000 },
+      endedBeforeBooks: true,
+      currency: 'EUR',
+    });
+    expect(before.map((f) => f.kind)).toEqual(['opening_differs']);
   });
 
   it('finds the minutes that adopt a year’s accounts by what they say, else by their year', () => {

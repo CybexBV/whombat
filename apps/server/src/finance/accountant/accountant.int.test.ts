@@ -1013,6 +1013,8 @@ describe('the accountant’s documents', () => {
 
     // Minutes held the next spring adopt 2025's accounts: they are grouped by their own day, and still count.
     expect(holdingSingle.some((f) => f.key === 'annual_not_adopted:2025')).toBe(true);
+    // 2024 ended before the books start: its closing is compared with the opening, its adoption isn't asked for.
+    expect(holdingSingle.some((f) => f.key === 'annual_not_adopted:2024')).toBe(false);
     await upload(
       'notulen-ava.pdf',
       fakeFile(
@@ -1036,7 +1038,6 @@ describe('the accountant’s documents', () => {
     );
     const adopted = await accountantFindingsOf(t.services.db, holdingAdmin, { today: TODAY });
     expect(adopted.some((f) => f.key === 'annual_not_adopted:2025')).toBe(false);
-    expect(adopted.some((f) => f.key === 'annual_not_adopted:2024')).toBe(true);
     const adopted2025 = await accountantFindingsOf(t.services.db, holdingAdmin, {
       today: TODAY,
       fiscalYear: 2025,

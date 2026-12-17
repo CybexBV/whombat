@@ -506,6 +506,8 @@ export interface AccountantAnnualBooks {
    * they were held, so the server finds them (`accountantMinutesAdopt`).
    */
   adoptedInMinutes?: boolean;
+  /** Whether the year ended before the books start: its adoption was before Whombat's time, so it isn't asked for. */
+  endedBeforeBooks?: boolean;
   currency: string;
 }
 
@@ -541,7 +543,7 @@ function totalsRows(
 /**
  * What a year's annual accounts show against the books: totals that differ at the year's end (`annual_differs`), an
  * opening of the next year that isn't what the accounts closed with (`opening_differs`), and accounts without the day
- * they were adopted (`annual_not_adopted`).
+ * they were adopted (`annual_not_adopted`, not for a year that ended before the books start).
  */
 export function accountantAnnualFindings(
   administrationId: string,
@@ -566,7 +568,7 @@ export function accountantAnnualFindings(
   const adopted =
     books.adoptedInMinutes === true ||
     group.files.some((f) => dayOf(f, 'annual.adopted_on') !== null || f.kind === 'minutes');
-  if (main.kind === 'annual_accounts' && !adopted)
+  if (main.kind === 'annual_accounts' && !adopted && !books.endedBeforeBooks)
     out.push(finding(base, 'annual_not_adopted', fy, { ours: null, theirs: null }, [], [main.id], null));
   return out;
 }
