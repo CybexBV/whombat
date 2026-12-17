@@ -26,6 +26,7 @@ import {
   toFinanceDifference,
   trackDifferences,
 } from '../reports/comparison';
+import { vatCadence } from '../vat-filing/cadence';
 import type { AdministrationRow } from '../views';
 
 async function administration(tx: Tx, burrowId: string, id: string): Promise<AdministrationRow> {
@@ -128,8 +129,9 @@ export const financeSetReferenceVat = financeCommand({
   schema: FinanceReferenceVatBody,
   async apply(tx, ctx, input, { ownerId }) {
     const admin = await administration(tx, ctx.burrow.id, input.administrationId);
-    // The same periods as an imported return: a Dutch return in euros, for one of the business's own VAT periods.
-    const wrong = referenceVatPeriodProblems(admin, input.period);
+    // A Dutch return in euros, for one of the business's own VAT periods: by the cadence it had then, so a quarter from
+    // before it went monthly can still take its accountant's figures.
+    const wrong = referenceVatPeriodProblems(admin, input.period, await vatCadence(tx, admin));
     if (wrong.some((p) => p.code === 'other_currency'))
       throw financeError(
         'vat_not_eur',

@@ -52,6 +52,12 @@ import {
   vatSchemeForRange,
 } from '@whombat/core/finance';
 import { burrow } from '@whombat/fixtures';
+import {
+  financeAccountantSeeded,
+  fixtureAccountant,
+  fixtureAccountantUpload,
+  seedAccountant,
+} from './financeFixtureAccountant';
 import { fixtureDossierAiConsent, handleFixtureAiReading, settleFixtureAi } from './financeFixtureAiReading';
 import {
   fixtureAccountantReport,
@@ -254,6 +260,7 @@ export function createFinanceFixtures(
     guesses?: boolean;
     invoiceGroups?: boolean;
     paymentRules?: boolean;
+    accountant?: boolean;
   } = {},
 ) {
   const kind = financeFixtureKind(options.kind);
@@ -268,6 +275,8 @@ export function createFinanceFixtures(
   if (kind === 'seeded' && financeSupplierHintOn(options.supplierHint))
     seedSupplierHintExtras(world, startedAt);
   if (kind === 'seeded' && (options.sameWay ?? financeSameWaySeeded())) seedSameWay(world);
+  // The accountant's documents, behind their own switch.
+  if (kind === 'seeded' && financeAccountantSeeded(options.accountant)) seedAccountant(world);
   const payRules = createPaymentRulesFixture(
     world,
     kind === 'seeded' && (options.paymentRules ?? financePaymentRulesSeeded()),
@@ -567,9 +576,12 @@ export function createFinanceFixtures(
         const b = await body<{
           name: string;
           size: number;
-          purpose: 'dossier' | 'import' | 'keep';
+          purpose: 'dossier' | 'import' | 'keep' | 'accountant' | 'accountant_zip';
           administrationId?: string;
         }>(req);
+        // The accountant's documents: one of them, or a ZIP held for review.
+        const forAccountant = fixtureAccountantUpload(world, b);
+        if (forAccountant) return json({ upload: forAccountant });
         const documentId = addDocument(
           world,
           b.name,
@@ -1980,6 +1992,8 @@ export function createFinanceFixtures(
         return r ? json(r) : notFound();
       }
       default: {
+        const accountant = await fixtureAccountant(world, ep.id, params, query, req, json, notFound, stale);
+        if (accountant) return accountant;
         const ai = await handleFixtureAiReading({
           epId: ep.id,
           params,

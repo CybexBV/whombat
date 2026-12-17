@@ -11,6 +11,8 @@
  * Amounts are integer minor units (cents for the euro) in `bigint`; dates of the books are `date`; rates are decimal
  * strings. The journal's rows have no cascading keys: nothing removes a burrow's books by removing something else.
  */
+
+import type { FinanceUploadPurpose } from '@whombat/core/contracts';
 import type {
   AgentProvider,
   DossierProblem,
@@ -363,7 +365,7 @@ export const financeUploads = pgTable(
     sha256: text('sha256'),
     /** The administration the person uploaded it in, as a hint for routing. */
     adminId: text('admin_id').references(() => financeAdministrations.id),
-    purpose: text('purpose').$type<'dossier' | 'import' | 'keep' | 'receipt'>().notNull(),
+    purpose: text('purpose').$type<FinanceUploadPurpose>().notNull(),
     status: text('status').$type<'uploading' | 'stored'>().notNull().default('uploading'),
     documentId: text('document_id').references(() => financeDocuments.id),
     createdAt: ts('created_at').notNull(),

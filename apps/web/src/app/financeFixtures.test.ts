@@ -171,3 +171,94 @@ describe('a purchase invoice that waits for the day it arrived', () => {
     );
   });
 });
+
+describe('the accountant’s documents in the fixture world', () => {
+  it('answer as their contracts say, and a stale press is refused', async () => {
+    const fx = createFinanceFixtures({ kind: 'seeded', accountant: true });
+    const list = f.accountant.response.parse(
+      (await call(fx, f.accountant, {}, { administrationId: HOLD })).body,
+    );
+    expect(list.groups.length).toBeGreaterThan(0);
+    expect(list.findings.length).toBeGreaterThan(0);
+    expect(f.accountantHeld.response.parse((await call(fx, f.accountantHeld)).body).files.length).toBe(
+      list.heldElsewhere,
+    );
+    const file = f.accountantFile.response.parse(
+      (await call(fx, f.accountantFile, { fileId: 'faf_fxvatq1' })).body,
+    );
+    expect(file.file.id).toBe('faf_fxvatq1');
+    const batch = f.accountantBatch.response.parse(
+      (await call(fx, f.accountantBatch, { batchId: 'fab_fxportal' })).body,
+    ).batch;
+    expect(batch.status).toBe('review');
+
+    const old = await call(
+      fx,
+      f.accountantFileAct,
+      { fileId: 'faf_fxvatq1' },
+      {},
+      { expectedVersion: file.file.version + 5, action: 'private' },
+    );
+    expect(old.status).toBe(409);
+
+    const open = list.findings.find((x) => x.state === 'open' && x.suggestion);
+    if (!open) throw new Error('no open finding with a suggestion');
+    const applied = await call(
+      fx,
+      f.accountantFindingAct,
+      {},
+      {},
+      {
+        administrationId: open.administrationId,
+        key: open.key,
+        action: 'apply',
+        expected: { ours: open.ours, theirs: open.theirs, digest: open.digest },
+      },
+    );
+    expect(applied.status).toBe(200);
+    expect(() => f.accountantFindingAct.response.parse(applied.body)).not.toThrow();
+
+    const decided = await call(
+      fx,
+      f.accountantBatchDecide,
+      { batchId: batch.id },
+      {},
+      { expectedVersion: batch.version, decision: 'drop' },
+    );
+    expect(f.accountantBatchDecide.response.parse(decided.body).batch.status).not.toBe('review');
+  });
+
+  it('counts held files as the box does: a person’s own papers too, and a removed one no more', async () => {
+    const fx = createFinanceFixtures({ kind: 'seeded', accountant: true });
+    const counts = async () => ({
+      list: f.accountant.response.parse((await call(fx, f.accountant, {}, { administrationId: HOLD })).body)
+        .heldElsewhere,
+      held: f.accountantHeld.response.parse((await call(fx, f.accountantHeld)).body).files.map((x) => x.id),
+    });
+    const before = await counts();
+    expect(before.held).toContain('faf_fxheld3');
+    expect(before.list).toBe(before.held.length);
+
+    const act = async (fileId: string, action: Record<string, unknown>) => {
+      const { file } = f.accountantFile.response.parse((await call(fx, f.accountantFile, { fileId })).body);
+      const res = await call(
+        fx,
+        f.accountantFileAct,
+        { fileId },
+        {},
+        { expectedVersion: file.version, action },
+      );
+      expect(res.status).toBe(200);
+    };
+    await act('faf_fxloose', { type: 'private' });
+    const made = await counts();
+    expect(made.held).toContain('faf_fxloose');
+    expect(made.list).toBe(before.list + 1);
+
+    await act('faf_fxheld3', { type: 'remove' });
+    const removed = await counts();
+    expect(removed.held).not.toContain('faf_fxheld3');
+    expect(removed.list).toBe(made.list - 1);
+    expect(removed.list).toBe(removed.held.length);
+  });
+});

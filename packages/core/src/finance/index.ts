@@ -4,6 +4,11 @@
  * I/O, so the server, the web app, the phone and the assistant's tools share it. The shapes it works on are in
  * `../domain/finance.ts`.
  */
+export * from './accountant-ai.js';
+export * from './accountant-findings.js';
+export * from './accountant-groups.js';
+export * from './accountant-taxonomy.js';
+export * from './accountant-words.js';
 export * from './address.js';
 export * from './ai-reading.js';
 export * from './answer-batch.js';

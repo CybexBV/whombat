@@ -31,6 +31,7 @@ import { CareStepId } from '../domain/care-plan.js';
 import { DiffStat, FileChange, JsonObject } from '../domain/common.js';
 import { ConnectorProvider, type ConnectorService } from '../domain/connectors.js';
 import { ConversationKind } from '../domain/conversation.js';
+import { FinanceAccountantReportInput } from '../domain/finance-accountant-ai.js';
 import { FinanceDocumentReportInput } from '../domain/finance-ai-reading.js';
 import { FindMyPersonId } from '../domain/hosts-findmy.js';
 import {
@@ -1020,6 +1021,21 @@ export const MCP_TOOLS = {
       'Only in a quiet Finance document reading turn, once, at the end: report the fields you read from the single attached receipt photo or PDF. Every amount is an integer in minor units (cents for EUR), dates are YYYY-MM-DD, and every field is marked as read by AI until the owner confirms it.',
     input: FinanceDocumentReportInput,
     output: commitOutcome({ stored: z.boolean() }),
+    requiredKey: null,
+    readOnly: false,
+    personal: true,
+  }),
+  finance_accountant_report: tool({
+    name: 'finance_accountant_report',
+    title: 'Report what one of the accountant’s files is',
+    description:
+      'Only while quietly reading one of the accountant’s files, once, at the end: what the file is, a short explanation, and the facts it gives. Each fact names its page and the exact words it stands in, which Whombat checks on that page; a fact whose words aren’t there is left out. Amounts are integers in minor units (cents for EUR), dates YYYY-MM-DD.',
+    input: FinanceAccountantReportInput,
+    output: commitOutcome({
+      stored: z.boolean(),
+      kept: z.number().int().min(0),
+      left: z.number().int().min(0),
+    }),
     requiredKey: null,
     readOnly: false,
     personal: true,

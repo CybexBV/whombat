@@ -19,7 +19,7 @@ import {
   type JsonObject,
   newId,
 } from '@whombat/core';
-import { and, eq, sql } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import type { ApplyContext } from '../commit/types';
 import type { Config } from '../config';
 import type { Tx } from '../db/client';
@@ -239,6 +239,137 @@ export async function storeDocument(
       `finance-document:${document.id}`,
     );
   return { document, duplicate };
+}
+
+/**
+ * Stores a batch of staged documents in one command step: takes all advisory locks in sorted key order in one query,
+ * commits distinct staged files to disk in parallel, batch-inserts new `finance_documents` and
+ * `finance_document_sources`, then emits `finance.document_stored` and schedules handlers identically to
+ * `storeDocument`.
+ */
+export async function storeDocuments(
+  tx: Tx,
+  ctx: ApplyContext,
+  items: readonly { staged: StagedDocument; source: DocumentSource }[],
+): Promise<{ document: FinanceDocumentRow; duplicate: boolean }[]> {
+  if (items.length === 0) return [];
+  if (items.length === 1) {
+    const only = items[0] as { staged: StagedDocument; source: DocumentSource };
+    return [await storeDocument(tx, ctx, only.staged, only.source)];
+  }
+  const archive = financeArchive(ctx.services);
+  const keyed = items.map((item) => ({
+    ...item,
+    sha256: item.staged.staged.sha256,
+    key: blobKey(item.staged.staged.sha256),
+  }));
+  const distinctKeys = [...new Set(keyed.map((i) => i.key))].sort();
+  const keyValues = sql.join(
+    distinctKeys.map((k) => sql`${k}`),
+    sql`, `,
+  );
+  // Single lock query in sorted key order avoids deadlocks and keeps pipeline's ChainCursor warm across emits below.
+  await tx.execute(
+    sql`select pg_advisory_xact_lock(${FINANCE_ARCHIVE_LOCK}::int, hashtext(k)) from unnest(array[${keyValues}]::text[]) as k`,
+  );
+
+  // Commit one staged blob per distinct key in parallel (coalesces directory fsync latency); discard intra-batch dupes.
+  const firstByKey = new Set<string>();
+  await Promise.all(
+    keyed.map((item) => {
+      if (firstByKey.has(item.key)) return archive.files.discard(item.staged.staged);
+      firstByKey.add(item.key);
+      return archive.files.commit(item.staged.staged, item.key);
+    }),
+  );
+
+  const distinctShas = [...new Set(keyed.map((i) => i.sha256))];
+  const existing = await tx
+    .select()
+    .from(financeDocuments)
+    .where(and(eq(financeDocuments.burrowId, ctx.burrow.id), inArray(financeDocuments.sha256, distinctShas)));
+  const bySha = new Map<string, FinanceDocumentRow>(existing.map((d) => [d.sha256, d]));
+  const already = new Set(bySha.keys());
+
+  const toInsert: (typeof financeDocuments.$inferInsert)[] = [];
+  const queuedSha = new Set<string>();
+  for (const item of keyed) {
+    if (bySha.has(item.sha256) || queuedSha.has(item.sha256)) continue;
+    queuedSha.add(item.sha256);
+    toInsert.push({
+      id: newId('financeDocument'),
+      burrowId: ctx.burrow.id,
+      sha256: item.sha256,
+      size: item.staged.staged.size,
+      mediaType: item.staged.mediaType,
+      originalName: item.staged.name,
+      path: item.key,
+      firstSource: item.source.kind,
+      receivedAt: ctx.now,
+      createdAt: ctx.now,
+      updatedAt: ctx.now,
+    });
+  }
+  if (toInsert.length > 0) {
+    const inserted = await tx.insert(financeDocuments).values(toInsert).returning();
+    for (const doc of inserted) bySha.set(doc.sha256, doc);
+  }
+
+  const results: { document: FinanceDocumentRow; duplicate: boolean }[] = [];
+  const sources: (typeof financeDocumentSources.$inferInsert)[] = [];
+  for (const item of keyed) {
+    const document = bySha.get(item.sha256);
+    if (!document) throw new Error('finance document not stored');
+    const duplicate = already.has(item.sha256);
+    already.add(item.sha256);
+    results.push({ document, duplicate });
+    sources.push({
+      burrowId: ctx.burrow.id,
+      documentId: document.id,
+      source: item.source.kind,
+      sourceRef: { ...item.source.ref, name: item.staged.name },
+      seenAt: ctx.now,
+    });
+  }
+  await tx.insert(financeDocumentSources).values(sources);
+
+  const services = ctx.services;
+  for (let i = 0; i < keyed.length; i++) {
+    const item = keyed[i] as (typeof keyed)[number];
+    const { document, duplicate } = results[i] as { document: FinanceDocumentRow; duplicate: boolean };
+    await ctx.emit({
+      type: 'finance.document_stored',
+      kind: 'System',
+      text: null,
+      where: null,
+      payload: { documentId: document.id, duplicate, source: item.source.kind },
+    });
+    if (storedHandlers.size > 0) {
+      const event: FinanceDocumentStoredEvent = {
+        burrowId: ctx.burrow.id,
+        documentId: document.id,
+        duplicate,
+        source: item.source,
+      };
+      ctx.background(
+        'finance document stored',
+        async () => {
+          for (const handler of [...storedHandlers]) {
+            try {
+              await handler(services, event);
+            } catch (err) {
+              services.log.warn(
+                { err: loggedError(err), documentId: event.documentId },
+                'finance document handler failed',
+              );
+            }
+          }
+        },
+        `finance-document:${document.id}`,
+      );
+    }
+  }
+  return results;
 }
 
 /** A document as the apps see it; `mailedAt` (the mail's own date) where the caller read it. */

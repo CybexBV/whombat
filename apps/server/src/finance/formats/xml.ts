@@ -45,22 +45,28 @@ export function localName(name: string): string {
   return colon >= 0 ? name.slice(colon + 1) : name;
 }
 
+const UTF16LE_DECODER = new TextDecoder('utf-16le');
+const UTF16BE_DECODER = new TextDecoder('utf-16be');
+const LATIN1_DECODER = new TextDecoder('latin1');
+const WIN1252_DECODER = new TextDecoder('windows-1252');
+const UTF8_FATAL_DECODER = new TextDecoder('utf-8', { fatal: true, ignoreBOM: false });
+
 /**
  * Bytes as text: UTF-8 (or UTF-16 with its byte-order mark), or Windows-1252 when the declaration names a Latin
  * encoding or the bytes aren't valid UTF-8, as older Dutch accounting exports are.
  */
 export function decodeXmlBytes(bytes: Uint8Array): string {
-  if (bytes[0] === 0xff && bytes[1] === 0xfe) return new TextDecoder('utf-16le').decode(bytes.subarray(2));
-  if (bytes[0] === 0xfe && bytes[1] === 0xff) return new TextDecoder('utf-16be').decode(bytes.subarray(2));
-  const head = new TextDecoder('latin1').decode(bytes.subarray(0, 200));
+  if (bytes[0] === 0xff && bytes[1] === 0xfe) return UTF16LE_DECODER.decode(bytes.subarray(2));
+  if (bytes[0] === 0xfe && bytes[1] === 0xff) return UTF16BE_DECODER.decode(bytes.subarray(2));
+  const head = LATIN1_DECODER.decode(bytes.subarray(0, 200));
   const declared = /^\s*<\?xml[^>]*encoding\s*=\s*["']([^"']+)["']/i.exec(head)?.[1]?.toLowerCase();
   if (declared && /^(iso-?8859-1|iso-?8859-15|latin-?1|windows-1252|cp1252)$/.test(declared)) {
-    return new TextDecoder('windows-1252').decode(bytes);
+    return WIN1252_DECODER.decode(bytes);
   }
   try {
-    return new TextDecoder('utf-8', { fatal: true, ignoreBOM: false }).decode(bytes);
+    return UTF8_FATAL_DECODER.decode(bytes);
   } catch {
-    return new TextDecoder('windows-1252').decode(bytes);
+    return WIN1252_DECODER.decode(bytes);
   }
 }
 
@@ -186,7 +192,11 @@ export function textAt(element: XmlElement | null | undefined, ...path: string[]
 /** An attribute by its local name. */
 export function attr(element: XmlElement | null | undefined, local: string): string | null {
   if (!element) return null;
-  for (const [name, value] of Object.entries(element.attributes)) if (localName(name) === local) return value;
+  const attrs = element.attributes;
+  if (Object.hasOwn(attrs, local)) return attrs[local] as string;
+  for (const name in attrs) {
+    if (localName(name) === local) return attrs[name] as string;
+  }
   return null;
 }
 
