@@ -131,7 +131,7 @@ const HOME_WHOMBAT = { device: 'home-whombat', name: 'Home Whombat' };
  */
 function hereFor(
   as: FakeHomePerson,
-  options: { minor?: number; hold?: boolean; reviews?: OperationReviewsOptions } = {},
+  options: { minor?: number; hold?: boolean; burst?: boolean; reviews?: OperationReviewsOptions } = {},
 ) {
   const fake = createFakeHomeApp({ as, via: HOME_WHOMBAT });
   const entry = fake.entry();
@@ -154,6 +154,12 @@ function hereFor(
     ...base,
     call: ((call, input) => {
       asked.push({ call, input: input as Record<string, unknown> });
+      if (options.burst && call === 'rule') {
+        return base.call(call, input).then((row) => ({
+          ...row,
+          burst: { part: 'do', commands: 24, max: 20, windowMs: 1000, perDevice: false },
+        }));
+      }
       if (call === 'rules.operations') {
         const fixture = operationsAnswer(input as Record<string, unknown>, options.reviews);
         if (!fixture.review || options.reviews?.together || !fixture.review.accepts)
@@ -1161,6 +1167,24 @@ describe('what an automation sends, on the phone (Home API 2.28)', () => {
     await save?.press();
     await screen.settle();
     expect(sent('rules.save')).toHaveLength(0);
+    await screen.unmount();
+  });
+
+  it('keeps a blocked routine’s operation list without offering approval or promising it can run', async () => {
+    const { here, rule } = hereFor('owner', { burst: true });
+    const screen = await drawIn(
+      here,
+      <HomeRuleScreen
+        navigation={navigationStub() as unknown as ComponentProps<typeof HomeRuleScreen>['navigation']}
+        route={{ key: 'rule', name: 'HomeRule', params: { rule: rule('Afternoon sun') } }}
+      />,
+    );
+    await until(() => !!buttonOf(screen, OW.card.show));
+    await buttonOf(screen, OW.card.show)?.press();
+    await until(() => screen.all('View').some((n) => n.props.testID === 'home-operation-rows'));
+    expect(screen.texts()).not.toContain(OW.summary.ok);
+    expect(buttonOf(screen, OW.card.approveAgain)).toBeFalsy();
+    expect(screen.all('View').some((n) => n.props.testID === 'home-operation-summary-bad')).toBe(true);
     await screen.unmount();
   });
 

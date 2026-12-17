@@ -146,6 +146,18 @@ describe('A rule’s burst on the web', () => {
     expect(after.textContent).not.toContain(B.offStill);
   });
 
+  it('keeps the operation list but does not offer reapproval for a blocked run', async () => {
+    const name = 'Cupboard lights on movement';
+    open('owner', (rule) => `${BASE}/automations/${rule(name)}`, { [name]: ALL });
+    const verdict = await waitForEl('[data-home-operation-accepts]');
+    expect(verdict.textContent).toContain(B.effect.onDo);
+    expect(verdict.getAttribute('data-home-operation-accepts')).toBe('false');
+    expect(document.querySelector('[data-home-rule-approve]')).toBeNull();
+    await userEvent.setup().click(await waitForEl('[data-home-rule-operations-open]'));
+    await waitForEl('[data-home-operation-rows]');
+    expect(document.querySelector('[data-home-operation-accepts]')?.textContent).toContain(B.effect.onDo);
+  });
+
   it('leads the page with the card: the undo part, one device’s limit, the steps and Edit to fix', async () => {
     const { rule, hub } = open('owner', (r) => `${BASE}/automations/${r('Good night')}`, {
       'Good night': ONE,

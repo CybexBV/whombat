@@ -10,7 +10,7 @@ import { homeRuleBurstAllows, homeRuleBurstView, homeRuleBurstWindow, homeRuleBu
 import { homeRuleEditorWords } from './ruleEditor';
 import { homeRuleRowView } from './rules';
 
-const STAMP = { at: '2026-12-01T09:00:00+01:00', by: { who: 'person', name: 'Robin Example' } } as const;
+const STAMP = { at: '2026-12-01T09:00:00+01:00', by: 'Robin Example' } as const;
 
 function row(fields: Partial<RuleRow> = {}): RuleRow {
   return {
@@ -28,7 +28,7 @@ function row(fields: Partial<RuleRow> = {}): RuleRow {
     changed: STAMP,
     editable: true,
     ...fields,
-  } as RuleRow;
+  };
 }
 
 const ALL: RuleBurst = { part: 'do', commands: 24, max: 20, windowMs: 1_000, perDevice: false };

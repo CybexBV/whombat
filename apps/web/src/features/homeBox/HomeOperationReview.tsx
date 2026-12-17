@@ -186,6 +186,7 @@ export function OperationReviewBody({
   onAgain,
   label,
   rows = true,
+  burstEffect = null,
   goneText,
 }: {
   state: HomeOperationReviewState;
@@ -196,6 +197,7 @@ export function OperationReviewBody({
   onAgain: () => void;
   label: string;
   rows?: boolean;
+  burstEffect?: string | null;
   /** What a review that is gone says (a draft's check that ran out). */
   goneText?: string;
 }) {
@@ -232,7 +234,7 @@ export function OperationReviewBody({
         {w.sheet.reading}
       </p>
     );
-  const view = homeOperationReviewView(review, { names, purpose, locale });
+  const view = homeOperationReviewView(review, { names, purpose, locale, burstEffect });
   return (
     <div className={op.body} data-home-operation-state={state.state}>
       {state.restarted ? (
@@ -411,7 +413,17 @@ function SwitchReview({ r }: { r: HomeRulesHere }) {
  * What a saved automation sends now and the approval it holds, folded until opened; Approve again when its approval
  * no longer covers what it sends (terms changed since, or unreadable). Owners and admins of a Home box at 2.28.
  */
-export function RuleOperationsCard({ r, rule, on }: { r: HomeRulesHere; rule: string; on: boolean }) {
+export function RuleOperationsCard({
+  r,
+  rule,
+  on,
+  burstEffect,
+}: {
+  r: HomeRulesHere;
+  rule: string;
+  on: boolean;
+  burstEffect: string | null;
+}) {
   const w = useLocaleWords(homeOperationWords);
   const names = useOperationNames(r);
   const [open, setOpen] = useState(false);
@@ -424,7 +436,10 @@ export function RuleOperationsCard({ r, rule, on }: { r: HomeRulesHere; rule: st
   const review = state.state === 'reading' || state.state === 'ready' ? state.review : null;
   const held = review?.held ?? null;
   const again =
-    on && review !== null && (held === null || held.state === 'unreadable' || held.changed.length > 0);
+    on &&
+    !burstEffect &&
+    review !== null &&
+    (held === null || held.state === 'unreadable' || held.changed.length > 0);
   return (
     <section className={styles.card} data-home-rule-operations="">
       <div className={styles.ch}>
@@ -468,6 +483,7 @@ export function RuleOperationsCard({ r, rule, on }: { r: HomeRulesHere; rule: st
           onAgain={open ? whole.again : glance.again}
           label={w.card.title}
           rows={open}
+          burstEffect={burstEffect}
         />
       </div>
     </section>

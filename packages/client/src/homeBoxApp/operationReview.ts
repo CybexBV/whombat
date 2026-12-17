@@ -263,6 +263,8 @@ export type HomeOperationPurpose = 'switch' | 'save' | 'look';
 export interface HomeOperationViewOptions extends HomeViewOptions {
   names?: HomeOperationNames;
   purpose?: HomeOperationPurpose;
+  /** A saved rule can exceed its command limit even when each operation is valid on its own. */
+  burstEffect?: string | null;
 }
 
 export interface HomeOperationIssueView {
@@ -559,12 +561,14 @@ export function homeOperationReviewView(
   if (!review.complete) verdict.push(s.incomplete);
   if (c.blocking) verdict.push(s.blocks(c.blocking));
   if (partialCount && !c.blocking) verdict.push(s.partial(partialCount));
-  if (review.accepts) {
+  const accepts = review.accepts && !o.burstEffect;
+  if (o.burstEffect) verdict.push(o.burstEffect);
+  if (accepts) {
     verdict.push(s.ok);
     if (c.issues > c.blocking) verdict.push(s.passes(c.issues - c.blocking));
-  } else if (o.purpose === 'save' && review.complete) verdict.push(s.saveBlocked);
-  else if (o.purpose === 'switch' && review.complete) verdict.push(w.sheet.cant);
-  const tone: HomeOperationReviewView['tone'] = !review.accepts ? 'bad' : c.issues ? 'warn' : 'ok';
+  } else if (!review.accepts && o.purpose === 'save' && review.complete) verdict.push(s.saveBlocked);
+  else if (!review.accepts && o.purpose === 'switch' && review.complete) verdict.push(w.sheet.cant);
+  const tone: HomeOperationReviewView['tone'] = !accepts ? 'bad' : c.issues ? 'warn' : 'ok';
   const partial =
     partialCount > 0
       ? {
@@ -587,7 +591,7 @@ export function homeOperationReviewView(
       ? null
       : fill(w.sheet.progress, { read: count(review.effects.length, o), total: count(c.effects, o) }),
     read,
-    accepts: review.accepts,
+    accepts,
   };
 }
 

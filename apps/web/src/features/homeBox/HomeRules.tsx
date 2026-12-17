@@ -882,7 +882,13 @@ export function RulePage({ rule, w, banner }: { rule: string; w: Words; banner: 
               />
             ) : null}
             {r.may && homeOperationReviewsHere(r) ? (
-              <RuleOperationsCard key={`operations:${d.rule}`} r={r} rule={d.rule} on={d.on} />
+              <RuleOperationsCard
+                key={`operations:${d.rule}`}
+                r={r}
+                rule={d.rule}
+                on={d.on}
+                burstEffect={burst?.effect ?? null}
+              />
             ) : null}
             {here ? (
               <RuleLighting

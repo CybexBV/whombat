@@ -344,6 +344,7 @@ export function OperationReviewBody({
   locale,
   onAgain,
   rows = true,
+  burstEffect = null,
   goneText,
 }: {
   state: HomeOperationReviewState;
@@ -353,6 +354,7 @@ export function OperationReviewBody({
   locale: string | null;
   onAgain: () => void;
   rows?: boolean;
+  burstEffect?: string | null;
   goneText?: string;
 }) {
   const theme = useTheme();
@@ -389,7 +391,7 @@ export function OperationReviewBody({
         </Text>
       </View>
     );
-  const view = homeOperationReviewView(review, { names, purpose, locale });
+  const view = homeOperationReviewView(review, { names, purpose, locale, burstEffect });
   return (
     <View testID={`home-operation-${state.state}`}>
       <View style={{ paddingHorizontal: 16, paddingTop: 4, paddingBottom: 12, gap: 10 }}>
@@ -619,11 +621,13 @@ export function HomeRuleOperationsCard({
   kit,
   rule,
   on,
+  burstEffect,
 }: {
   rules: HomeRulesHere;
   kit: Kit;
   rule: string;
   on: boolean;
+  burstEffect: string | null;
 }) {
   const theme = useTheme();
   const locale = kit.options.o.locale ?? null;
@@ -638,7 +642,10 @@ export function HomeRuleOperationsCard({
   const review = state.state === 'reading' || state.state === 'ready' ? state.review : null;
   const held = review?.held ?? null;
   const again =
-    on && review !== null && (held === null || held.state === 'unreadable' || held.changed.length > 0);
+    on &&
+    !burstEffect &&
+    review !== null &&
+    (held === null || held.state === 'unreadable' || held.changed.length > 0);
   return (
     <HomeCard>
       <HomeCardHead icon={ShieldCheck} warn={again} title={w.card.title} sub={w.card.sub} />
@@ -650,6 +657,7 @@ export function HomeRuleOperationsCard({
         locale={locale}
         onAgain={open ? whole.again : glance.again}
         rows={open}
+        burstEffect={burstEffect}
       />
       <View
         style={{

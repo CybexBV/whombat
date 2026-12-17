@@ -22,7 +22,7 @@ import type { RuleRow } from './rulesTypes';
 vi.mock('../../ui/haptics', () => ({ haptic: vi.fn() }));
 
 const B = homeRuleBurstWords('en');
-const STAMP = { at: '2026-12-01T09:00:00+01:00', by: { who: 'person', name: 'Robin Example' } } as const;
+const STAMP = { at: '2026-12-01T09:00:00+01:00', by: 'Robin Example' } as const;
 const ALL = { part: 'do', commands: 24, max: 20, windowMs: 1_000, perDevice: false } as const;
 const ONE = { part: 'until_do', commands: 12, max: 10, windowMs: 5_000, perDevice: true } as const;
 
@@ -42,7 +42,7 @@ function row(fields: Partial<RuleRow> = {}): RuleRow {
     changed: STAMP,
     editable: true,
     ...fields,
-  } as RuleRow;
+  };
 }
 
 function switching(): HomeRuleSwitching & { set: ReturnType<typeof vi.fn> } {
