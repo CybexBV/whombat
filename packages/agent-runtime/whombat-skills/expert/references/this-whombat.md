@@ -85,6 +85,8 @@ Whombat Team.
   app.whombat.com passkey keeps working across the change.
 - Tailscale signs the box out after a few months unless key expiry is turned off in Tailscale’s admin console.
 - Going back from Beta to Production keeps the current version until Production has a newer one.
+- The Android app follows the channel: a phone with a Whombat on Beta gets every new app build, otherwise only the app
+  that comes with each Production release. The phone notices when its Whombat opens or switches channel.
 
 ## Where it is
 

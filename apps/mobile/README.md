@@ -198,7 +198,10 @@ above.
 
 There is one app for everyone (Whombat `docs/decisions/one-environment.md`): both publish scripts build for production
 (`--env prod`, the default: `api.whombat.com` and `app.whombat.com`). The APK and its `latest.json` go into
-production control's downloads folder; the iPhone app goes to TestFlight (below).
+production control's downloads folder; the iPhone app goes to TestFlight (below). Control hands out an Android app on
+two channels (`docs/app/decisions/app-channels.md`): `latest.json` is Production and `beta.json` Beta. The maintainers'
+tools put every published build in Beta and the app of each release that reaches Production in Production; the phone
+follows Beta when one of its Whombats does.
 
 ```sh
 pnpm --filter @whombat/mobile publish:apk --dir <production control's DOWNLOADS_DIR>
@@ -209,7 +212,7 @@ The published APK is for `arm64-v8a`, the phones' architecture, so nobody downlo
 `--arch all` adds x86_64 for an emulator.
 
 Each published APK's bundle source map and R8 mapping stay beside it, in `<dir>/sourcemaps/<versionCode>-<rev>.map` and
-`.mapping.txt` (the newest 30 builds; control serves only the APK `latest.json` names): they turn an error note's
+`.mapping.txt` (the newest 30 builds; control serves only the APKs `latest.json` and `beta.json` name): they turn an error note's
 frames back into the code's. Only a bundle map that run's build wrote is kept (`--skip-build` keeps none and says so);
 R8's mapping whenever it is there.
 
