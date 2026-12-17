@@ -466,6 +466,7 @@ decision gets a row in the section it belongs to.
 | HOM-284 | From Home API 2.23 only the owner can clear a Home Assistant import after a preview. Restart onboarding keeps the import. (`home.md`) |
 | HOM-286 | The move from Home Assistant is Connect, Bring in and Take over (`docs/design-handoff/home-migrate/`); one Take over, each room handed back. (`home.md`) |
 | HOM-287 | Home’s dashboards follow Home’s own Rooms look (`docs/design-handoff/home-dashboards/`); the move copies no dashboard, only favourites. (`home.md`) |
+| HOM-288 | Home shows rooms and lights by default. A chosen start keeps its pages and opens with the same room and lighting design. (`home.md`) |
 
 ## Conversations and behaviour
 

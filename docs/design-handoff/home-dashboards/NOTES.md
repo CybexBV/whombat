@@ -1,5 +1,19 @@
 # Whombat Home · dashboards · design mocks
 
+## Default dashboard (HOM-288)
+
+This update takes precedence over the earlier start page in `index.html`. Use the dusk artwork in
+`packages/brand/assets/home/`, with zero, one or both windows lit. The headline always gives the actual whole-home
+count. Room names link to the rooms, and Turn all off confirms the scope. Without lights the rooms lead. Keep real
+alerts and setup above the dashboard and upcoming changes and recent replies below it.
+
+Group rooms by floor or the sections of a chosen dashboard. Use two columns on a phone and up to four on a desktop.
+Keep the state of the bulb visible, with temperature, humidity, blind position and any warning below the room name.
+The person can search rooms, fold a group or change to a list. A chosen dashboard keeps its own title, tabs,
+readings and edit permissions. Underline the active tab and show the number of lights on beside the lighting tab.
+
+## Earlier reference (HOM-287)
+
 `index.html` is the visual and copy reference for Home's dashboards (Home API 2.14, `dashboards`). Decision HOM-287 in
 `docs/decisions/home.md` points here: Home's dashboards look like Whombat Home, not like a Home Assistant dashboard. The
 apps follow this mock: it wins on visuals, words and layout. It is one standalone file in the form of the other Home

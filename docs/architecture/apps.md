@@ -263,13 +263,17 @@ read instead, and a second tap gets the first tap's answer. What this visit pres
 leave the cache at once, so the page falls back to what Home still lets them read. Other rooms, older boxes
 and boxes that answer `existing` keep the room page as it was. In fixture mode `whombat:fixture-home-room` picks the
 made-up living room's story (`fakeRoomPilot.ts`).
+From Home API 2.13, Home's built-in dashboard reads the cached or live overview once. The shared views in
+`homeBoxApp/dashboardHome.ts` group rooms by floor and use the whole home's light count. The dashboard adds no
+per-room reads on open. The app asks before switching all lights off and keeps cached and paused views read-only.
+The web opens light controls on demand and the phone opens the room. When a saved start is chosen, its first Lights
+on figure uses the same design and links to its configured page. Neither path writes a dashboard or a start preference.
 A Home box that speaks Home API 2.14 has dashboards ([design](../design-handoff/home-dashboards/NOTES.md),
 [contract](../contracts/home-dashboards.md)): Home opens on the person's start dashboard (`dashboards` answers `start`),
-with Rooms and devices one tap away; without a start, or below 2.14, Home opens as below (web
+with Rooms and devices one tap away. Without a start it shows the built-in view (web
 `features/homeDashboards/HomeDashboard.tsx`, `HomeDashboardStart` in `HomeSection.tsx`; phone `HomeBoxStart` in
-`screens/homeBox/dashboards/DashboardScreen.tsx`, drawn by `HomeBoxScreen`). A page draws its sections in one column on
-a phone and in columns on a desk; the pages with `bar` are the phone's floating pill bar and the desk's pill row, and
-every other page has Back to the first; a dashboard pushed over another screen (a room tile's page) goes back to that screen. From Home API 2.15
+`screens/homeBox/dashboards/DashboardScreen.tsx`, drawn by `HomeBoxScreen`). Rooms run two across on phones and up to four across on desktop, with a list option and search. Pages marked
+`bar` appear as underlined tabs. Every other page has Back to the first. A dashboard pushed over another screen (a room tile's page) goes back to that screen. From Home API 2.15
 each page is read on its own (`dashboard {id, page}`): every page is its own cache entry, the page before stands in
 while the next is read (`dashResolves` says whether an answer resolves the page shown), the bar's pages are read ahead
 and a page is read ahead as a pointer or finger goes to it; the editor works on the whole structure and takes each

@@ -1,6 +1,6 @@
 /**
  * A dashboard page's sections on the web, in Whombat Home's own look (docs/design-handoff/home-dashboards/, HOM-287):
- * figures as a band of Home's tiles with All off at the end of their heading, people as compact rows, rooms as Rooms'
+ * a lighting summary on the start page, other readings as tiles, people as compact rows, and searchable
  * room cards or rows, and the rest as a room page's cards of 56px rows with each value and its control. Cards that
  * follow each other flow in two columns (`dashBlocks`). Energy and the charger are in `dashboardEnergy.tsx`. Every
  * control goes through the Home box's own calls; a value it can only read shows its reading.
@@ -12,10 +12,10 @@ import { HumanAvatar } from '@whombat/avatars/react';
 import type { HomeViewOptions } from '@whombat/client/home-box';
 import type { HomeBoxApi } from '@whombat/client/home-box/api';
 import type {
-  DashAllOffView,
   DashBlindView,
   DashboardView,
   DashClimateView,
+  DashLightSummary,
   DashLightView,
   DashSectionView,
   DashSwitchView,
@@ -44,6 +44,7 @@ import {
   ChevronDown,
   ChevronRight,
   ChevronUp,
+  CloudSun,
   DoorOpen,
   FileText,
   Lightbulb,
@@ -56,13 +57,14 @@ import {
   TriangleAlert,
   Users,
 } from 'lucide-react';
-import { type CSSProperties, type ReactNode, useMemo, useRef, useState } from 'react';
+import { type CSSProperties, type ReactNode, useMemo, useRef } from 'react';
 import { useRowMenu } from '../../app/shell/ContextMenu';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
-import { Modal, ModalDescription, ModalTitle } from '../../components/Modal';
+import { AllOff, DashboardLights } from './DashboardLights';
+import { DashboardGroup, RoomDisplay } from './DashboardRooms';
 import { ChargerSection, EnergySection } from './dashboardEnergy';
-import { CardHead, DashSlider, DashSwitch, Facts, Heading, readsAhead, Spark, StopMark } from './dashParts';
+import { CardHead, DashSlider, DashSwitch, Heading, readsAhead, Spark, StopMark } from './dashParts';
 import s from './HomeDashboards.module.css';
 
 /** Everything a section needs besides its own view. */
@@ -78,6 +80,8 @@ export interface DashCtx {
   link: (page: string) => { to: string; search: { page?: string } };
   /** Reads a page ahead, before it opens (from Home API 2.15). */
   prefetch?: (page: string) => void;
+  canSwitch?: boolean;
+  startLights?: { section: string; summary: DashLightSummary } | null;
   homeLights: { on: number; of: number; rooms?: number } | null;
 }
 
@@ -156,68 +160,16 @@ function DevRow({
   );
 }
 
-/**
- * All off: an outline button that asks first with the count (it may reach every light in the home), then switches its
- * place's lights off. Busy while that runs; the lights that didn't go are named beside it.
- */
-function AllOff({ off, ctx }: { off: DashAllOffView; ctx: DashCtx }) {
-  const [asking, setAsking] = useState(false);
-  const press = ctx.press?.key === off.off.press ? ctx.press : null;
-  const busy = press?.state === 'sending';
-  const failed =
-    press?.state === 'done' && press.lightsOff ? dashLightsOffNote(press.lightsOff, ctx.o) : null;
-  const ask = off.off.ask;
-  return (
-    <>
-      <button
-        type="button"
-        className={cx(s.btn, s.btnSm)}
-        aria-label={off.spoken}
-        aria-haspopup="dialog"
-        aria-busy={busy || undefined}
-        disabled={busy}
-        onClick={() => setAsking(true)}
-        data-dash-lights-off={off.off.press}
-      >
-        <Icon icon={LightbulbOff} size={16} />
-        {off.label}
-      </button>
-      {failed ? (
-        <span className={s.offline} role="status">
-          {failed}
-        </span>
-      ) : null}
-      <Modal open={asking} onOpenChange={setAsking} padded={false} className={s.askBox}>
-        <div className={s.ask} data-dash-lights-off-ask={off.off.press}>
-          <ModalTitle>{ask.title}</ModalTitle>
-          <ModalDescription>{ask.text}</ModalDescription>
-          <div className={s.askActs}>
-            <button type="button" className={cx(s.btn, s.btnLg)} onClick={() => setAsking(false)}>
-              {ask.no}
-            </button>
-            <button
-              type="button"
-              className={cx(s.btn, s.btnLg, s.btnYes)}
-              onClick={() => {
-                setAsking(false);
-                ctx.act(off.off.press, { kind: 'lightsOff', where: off.off.where });
-              }}
-              data-dash-lights-off-yes=""
-            >
-              {ask.yes}
-            </button>
-          </div>
-        </div>
-      </Modal>
-    </>
-  );
-}
-
 /** A page's sections: bands and room cards across the width, cards that follow each other in two columns. */
 export function DashSections({ sections, ctx }: { sections: readonly DashSectionView[]; ctx: DashCtx }) {
   const blocks = useMemo(() => dashBlocks(sections), [sections]);
   return (
-    <>
+    <RoomDisplay
+      groups={sections.filter((s) => s.kind === 'rooms')}
+      o={ctx.o}
+      nav={ctx}
+      active={!!ctx.canSwitch}
+    >
       {blocks.map((b) =>
         b.kind === 'one' ? (
           <Section key={b.key} section={b.section} ctx={ctx} />
@@ -229,7 +181,7 @@ export function DashSections({ sections, ctx }: { sections: readonly DashSection
           </div>
         ),
       )}
-    </>
+    </RoomDisplay>
   );
 }
 
@@ -239,23 +191,32 @@ function Section({ section, ctx }: { section: DashSectionView; ctx: DashCtx }) {
     case 'greeting':
       // Drawn under the title (`DashDateLine`), not among the sections.
       return null;
-    case 'chips':
+    case 'chips': {
+      const start = ctx.startLights?.section === section.key ? ctx.startLights : null;
+      const light = start ? section.tiles.find((t) => t.lights) : undefined;
+      const tiles = section.tiles.filter((t) => t !== light);
+      const offs =
+        ctx.canSwitch === false ? [] : section.offs.filter((o) => !start || !('home' in o.off.where));
       return (
         <>
-          {section.title || section.offs.length > 0 ? (
+          {section.title || offs.length > 0 ? (
             <Heading
-              end={
-                section.offs.length > 0
-                  ? section.offs.map((off) => <AllOff key={off.key} off={off} ctx={ctx} />)
-                  : null
-              }
+              end={offs.length > 0 ? offs.map((off) => <AllOff key={off.key} off={off} ctx={ctx} />) : null}
             >
               {section.title}
             </Heading>
           ) : null}
-          {section.tiles.length > 0 ? (
-            <div className={s.tiles} style={{ '--n': String(section.tiles.length) } as CSSProperties}>
-              {section.tiles.map((t) => (
+          {start && light ? (
+            <DashboardLights
+              summary={start.summary}
+              canSwitch={!!ctx.canSwitch}
+              ctx={ctx}
+              page={light.page}
+            />
+          ) : null}
+          {tiles.length > 0 ? (
+            <div className={s.tiles} style={{ '--n': String(tiles.length) } as CSSProperties}>
+              {tiles.map((t) => (
                 <PageLink key={t.key} ctx={ctx} page={t.page} className={s.tile} label={t.spoken}>
                   <span className={s.label}>{t.label}</span>
                   <div className={s.v}>
@@ -269,52 +230,11 @@ function Section({ section, ctx }: { section: DashSectionView; ctx: DashCtx }) {
           ) : null}
         </>
       );
+    }
     case 'people':
       return <People ctx={ctx} title={section.title} />;
     case 'rooms':
-      return (
-        <>
-          <Heading count={section.count}>{section.title}</Heading>
-          {section.style === 'tiles' ? (
-            <div className={s.rooms}>
-              {section.rooms.map((r) => (
-                <PageLink
-                  key={r.room}
-                  ctx={ctx}
-                  page={r.page}
-                  className={cx(s.card, s.room)}
-                  label={r.spoken}
-                >
-                  <div className={s.roomTop} data-dash-room={r.room}>
-                    <h3>{r.name}</h3>
-                    {r.temperature ? <span className={s.temp}>{r.temperature}</span> : null}
-                  </div>
-                  <Facts facts={r.facts} />
-                </PageLink>
-              ))}
-            </div>
-          ) : (
-            <div className={s.card}>
-              {section.rooms.map((r, i) => (
-                <PageLink
-                  key={r.room}
-                  ctx={ctx}
-                  page={r.page}
-                  className={cx(s.lr, i === 0 && s.first)}
-                  label={r.spoken}
-                >
-                  <span className={s.tx}>
-                    <b>{r.name}</b>
-                    <Facts facts={r.facts} />
-                  </span>
-                  {r.temperature ? <span className={s.val}>{r.temperature}</span> : null}
-                  {r.page ? <Icon icon={ChevronRight} size={16} /> : null}
-                </PageLink>
-              ))}
-            </div>
-          )}
-        </>
-      );
+      return <DashboardGroup group={section} />;
     case 'pages':
       return (
         <section className={s.card}>
@@ -423,8 +343,11 @@ export function DashDateLine({
 }) {
   return (
     <p className={s.sub} data-dash-date="">
-      {section.parts.map((p) => (
-        <span key={p}>{p}</span>
+      {section.parts.map((p, i) => (
+        <span key={p}>
+          {i === 1 && section.outside ? <Icon icon={CloudSun} size={16} /> : null}
+          {p}
+        </span>
       ))}
       {section.mode ? <ModeButton ctx={ctx} /> : null}
     </p>

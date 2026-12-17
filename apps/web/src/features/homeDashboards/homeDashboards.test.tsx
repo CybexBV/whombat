@@ -35,6 +35,7 @@ function services(as: 'owner' | 'admin' | 'member', starts: 'none' | 'family' | 
 
 afterEach(() => {
   localStorage.removeItem(HOME_DASHBOARDS_FIXTURE_KEY);
+  localStorage.removeItem('whombat:home:room-display');
   vi.unstubAllGlobals();
 });
 
@@ -133,6 +134,52 @@ describe('the start', () => {
     );
     // Rooms as Home's room cards.
     await waitFor(() => expect(document.querySelectorAll('[data-dash-room]').length).toBeGreaterThan(0));
+  });
+
+  it('keeps saved links, filters and folds rooms, and opens their lights separately', async () => {
+    const user = userEvent.setup();
+    renderIn(
+      services('owner', 'family'),
+      <InHomeBox>
+        <HomeDashboardStart o={O} fallback={null} />
+      </InHomeBox>,
+    );
+    const scene = await found('[data-dashboard-lights]');
+    expect(scene.querySelector('h2 a')?.getAttribute('href')).toContain('page=lights');
+    expect(document.querySelectorAll('[data-dash-lights-off="off:home"]')).toHaveLength(1);
+    const kitchen = await found('[data-dash-room="kitchen"]');
+    expect(kitchen.querySelector('a')?.getAttribute('href')).toContain('page=kitchen');
+    expect((await found('[data-dash-room="bathroom"] a')).getAttribute('href')).toContain('/rooms/bathroom');
+    const toggle = await found('h2 button[aria-controls]');
+    await user.click(toggle);
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    const page = within(await found('[data-dash]'));
+    await user.click(page.getByRole('button', { name: W.overview.find }));
+    const find = page.getByRole('searchbox');
+    await user.type(find, 'kitCH');
+    expect(document.querySelectorAll('[data-dash-room]')).toHaveLength(1);
+    expect(kitchen.parentElement?.hidden).toBe(false);
+    await user.type(find, 'x');
+    expect(page.getByRole('status').textContent).toBe(W.overview.empty);
+    await user.keyboard('{Escape}');
+    expect(page.queryByRole('searchbox')).toBeNull();
+    const restored = await found('h2 button[aria-controls]');
+    expect(restored.getAttribute('aria-expanded')).toBe('false');
+    await user.click(restored);
+    const list = page.getByRole('button', { name: W.overview.list });
+    await user.click(list);
+    expect(list.getAttribute('aria-pressed')).toBe('true');
+    await user.click(await found('[data-dash-room="kitchen"] button'));
+    const dialog = await found('[role="dialog"]');
+    expect(dialog.textContent).toContain('Kitchen');
+    await waitFor(() => expect(dialog.querySelector('[role="switch"]')).toBeTruthy());
+    await user.keyboard('{Escape}');
+    await user.click(page.getByRole('button', { name: W.overview.appearance }));
+    await user.click(within(await found('[role="dialog"]')).getByLabelText(W.overview.illustration));
+    expect(JSON.parse(localStorage.getItem('whombat:home:room-display') ?? '{}')).toMatchObject({
+      illustration: false,
+      layout: 'list',
+    });
   });
 
   it('stays Home as it was for someone without a start', async () => {

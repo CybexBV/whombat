@@ -23,8 +23,10 @@ import {
   type DashTileView,
   dashChargerView,
   dashEnergyView,
+  dashLightSummary,
   dashLightsOffNote,
   dashLightToggle,
+  dashOffAction,
   dashSceneNote,
   type HomeAppApi,
   type HomeDashboardWords,
@@ -71,6 +73,7 @@ import { Touchable } from '../../../ui/Touchable';
 import { hitSlopFor } from '../../../ui/touchTarget';
 import { HomeDayChart, HomeLegend, homeDayOf } from '../HomeChart';
 import { HomeCard, HomeCardHead, HomeHeading } from '../parts';
+import { LightsHero, type RoomActions, RoomGroups } from './luminous';
 import {
   DashButton,
   DashFacts,
@@ -98,6 +101,21 @@ export interface DashCtx {
   prefetch?: (page: string) => void;
   /** Control is paused or the Home box can't be reached: controls are greyed. */
   still: boolean;
+  /**
+   * The dashboard's first page in the default dashboard's look (Pulse Luminous): the lights figure as the hero, rooms as
+   * tiles by group. Absent on other pages, which keep Home's room cards.
+   */
+  luminous?: DashLuminous;
+}
+
+/** What the first page's hero and room tiles read and open, from the overview the page already has. */
+export interface DashLuminous {
+  overview: Parameters<typeof dashLightSummary>[0];
+  hero: string | undefined;
+  /** Every rooms section of the page, for Find a room; the first of them has the tools. */
+  groups: readonly Extract<DashSectionView, { kind: 'rooms' }>[];
+  /** Opens a room's own screen, with its controls. */
+  openRoom: (room: string) => void;
 }
 
 /** The space between a page's sections. */
@@ -379,6 +397,7 @@ function Section({ section, ctx }: { section: DashSectionView; ctx: DashCtx }) {
     case 'people':
       return <People ctx={ctx} title={section.title} />;
     case 'rooms':
+      if (ctx.luminous) return <LuminousRooms section={section} luminous={ctx.luminous} ctx={ctx} />;
       return (
         <View style={{ gap: 10 }}>
           {section.title ? <HomeHeading title={section.title} count={section.count} /> : null}
@@ -487,8 +506,65 @@ function Section({ section, ctx }: { section: DashSectionView; ctx: DashCtx }) {
 
 /* Figures and All off ------------------------------------------------------------------------------------------ */
 
-/** A band of figures, with its title and All off above it at the right. */
-function Figures({ section, ctx }: { section: Extract<DashSectionView, { kind: 'chips' }>; ctx: DashCtx }) {
+type ChipsSection = Extract<DashSectionView, { kind: 'chips' }>;
+
+/**
+ * A band of figures, with its title and All off above it at the right. On the first page in the default dashboard's look,
+ * the home's lights figure is the hero, with the band's whole-home All off as its Turn all off.
+ */
+function Figures({ section, ctx }: { section: ChipsSection; ctx: DashCtx }) {
+  const lights = ctx.luminous?.hero === section.key ? section.tiles.find((t) => t.lights) : undefined;
+  const summary = ctx.luminous && lights ? dashLightSummary(ctx.luminous.overview, ctx.o) : null;
+  if (!ctx.luminous || !lights || !summary) return <FigureBand section={section} ctx={ctx} />;
+  const home =
+    section.offs.find((x) => 'home' in x.off.where) ?? dashOffAction({ home: true }, summary.on, null, ctx.w);
+  const rest: ChipsSection = {
+    ...section,
+    tiles: section.tiles.filter((t) => t !== lights),
+    offs: section.offs.filter((x) => !('home' in x.off.where)),
+  };
+  const press = ctx.press?.key === home.off.press ? ctx.press : null;
+  const busy = press?.state === 'sending';
+  const failed =
+    press?.state === 'done' && press.lightsOff ? dashLightsOffNote(press.lightsOff, ctx.o) : null;
+  const page = lights.page;
+  return (
+    <View style={{ gap: 14 }}>
+      {section.title ? <HomeHeading title={section.title} /> : null}
+      <LightsHero
+        summary={summary}
+        o={ctx.o}
+        onHeadline={page ? () => ctx.open(page) : null}
+        onRoom={ctx.luminous.openRoom}
+        off={
+          summary.on > 0 || busy
+            ? {
+                spoken: home.spoken,
+                busy,
+                disabled: busy || ctx.still,
+                onPress: () => askAllOff(home, ctx),
+              }
+            : null
+        }
+        note={failed ? { text: failed, warn: true } : null}
+      />
+      {rest.tiles.length > 0 || rest.offs.length > 0 ? (
+        <FigureBand section={{ ...rest, title: null }} ctx={ctx} />
+      ) : null}
+    </View>
+  );
+}
+
+/** All off asks first with how many are on, then has the Home box switch its place's lights off. */
+function askAllOff(off: DashAllOffView, ctx: DashCtx) {
+  const ask = off.off.ask;
+  Alert.alert(ask.title, ask.text, [
+    { text: ask.no, style: 'cancel' },
+    { text: ask.yes, onPress: () => ctx.act(off.off.press, { kind: 'lightsOff', where: off.off.where }) },
+  ]);
+}
+
+function FigureBand({ section, ctx }: { section: ChipsSection; ctx: DashCtx }) {
   return (
     <View style={{ gap: 10 }}>
       {section.title || section.offs.length > 0 ? (
@@ -526,7 +602,6 @@ function AllOff({ off, ctx }: { off: DashAllOffView; ctx: DashCtx }) {
   const busy = press?.state === 'sending';
   const failed =
     press?.state === 'done' && press.lightsOff ? dashLightsOffNote(press.lightsOff, ctx.o) : null;
-  const ask = off.off.ask;
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flexShrink: 1 }}>
       <DashButton
@@ -535,15 +610,7 @@ function AllOff({ off, ctx }: { off: DashAllOffView; ctx: DashCtx }) {
         accessibilityLabel={off.spoken}
         busy={busy}
         disabled={busy || ctx.still}
-        onPress={() =>
-          Alert.alert(ask.title, ask.text, [
-            { text: ask.no, style: 'cancel' },
-            {
-              text: ask.yes,
-              onPress: () => ctx.act(off.off.press, { kind: 'lightsOff', where: off.off.where }),
-            },
-          ])
-        }
+        onPress={() => askAllOff(off, ctx)}
         testID={`dash-lights-off-${off.off.press}`}
       />
       {failed ? (
@@ -674,6 +741,31 @@ function People({ ctx, title }: { ctx: DashCtx; title: string | null }) {
         );
       })}
     </HomeCard>
+  );
+}
+
+/** The room's own controls stay reachable even when its card opens a dashboard page. */
+function LuminousRooms({
+  section,
+  luminous,
+  ctx,
+}: {
+  section: Extract<DashSectionView, { kind: 'rooms' }>;
+  luminous: DashLuminous;
+  ctx: DashCtx;
+}) {
+  const actions: RoomActions = {
+    open: (r) => (r.page ? ctx.open(r.page) : luminous.openRoom(r.room)),
+    lights: (r) => luminous.openRoom(r.room),
+  };
+  return (
+    <RoomGroups
+      groups={[section]}
+      findIn={luminous.groups}
+      o={ctx.o}
+      actions={actions}
+      tools={luminous.groups[0]?.key === section.key}
+    />
   );
 }
 
