@@ -32,6 +32,7 @@ import { HOME_EVERYDAY_WORDS } from './homeEveryday';
 import { HOME_HANDOVER_WORDS } from './homeHandover';
 import { HOME_HEALTH_WORDS } from './homeHealth';
 import { HOME_HOUSEHOLD_WORDS } from './homeHousehold';
+import { HOME_LEDGER_WORDS } from './homeLedger';
 import { HOME_MIGRATE_WORDS } from './homeMigrate';
 import { HOME_MODES_WORDS } from './homeModes';
 import { HOME_MOVE_IN_WORDS } from './homeMoveIn';
@@ -108,6 +109,7 @@ const AREAS = [
   HOME_ASSISTANCE_WORDS,
   HOME_NOTIFY_WORDS,
   HOME_MOVE_IN_WORDS,
+  HOME_LEDGER_WORDS,
   HOME_QUESTION_WORDS,
   HOME_RECOVERY_WORDS,
   HOME_DEVICE_SETUP_WORDS,

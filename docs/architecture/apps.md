@@ -547,6 +547,22 @@ why, inferred from Home's AI suggestions not yet accepted (`homeMoveAiHolding` i
 deleted part, and the owner can take it over anyway. The made-up Home box behaves the same unless it speaks an older
 minor.
 
+From [Home API 2.24](../contracts/home-move-in.md) the same page switches between the things of the house and Home
+Assistant's automations one by one (`migration.ledger`; web `HomeMigrationLedger.tsx` on `?status&ledger`, phone
+`MigrateLedger.tsx` inside the status screen), for owners and admins; an older box keeps `migration.status` alone and
+is never asked. Its words and views are `@whombat/client` `homeBoxApp/migrationLedger.ts` (words in
+`i18n/messages/homeLedger.ts`), its reads and changes `homeBoxApp/migrationLedgerReact.ts`. The versioned summary
+carries the score of the fixed list and the one before it; the automations, essential tasks and groups are read a page
+at a time following `next` (a list the ledger changed under starts over from its first page), and one automation's
+parts and proposed values only when it is opened. A row's stage shows only as far as `ledgerStageHolds` proves it, so
+something done through Home Assistant never shows as on Home alone, and its next steps open pages that already exist.
+The owner's three changes (`essential.set`, `changes.accept`, `task.add`) are offered only when `migrationLedgerView`
+says `choose`: the owner, connected on the home network or the box's own Link, with a summary checked in the last two
+minutes and lists read at its revision. Each press is one request; a lost answer keeps that change in the box's query
+cache and Try again sends it again unchanged, the same request at the same revision, so the box answers `again`
+instead of adding a second task. A refusal lets it go and reads the ledger again. Live `changed: migration` reads it
+again too.
+
 Once the move starts, Settings offers **Restart onboarding from scratch**. The shared `useHomeMoveRestart`
 hook resets the saved step during setup. In Shadow, during takeover or after completion it replays the
 wizard locally and returns to the current control state. When Home controls part of the home, Bring in

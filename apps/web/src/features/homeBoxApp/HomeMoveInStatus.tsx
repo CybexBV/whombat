@@ -5,18 +5,26 @@
  * folded behind Details. The Home box answers from the last Bring in and its own evidence: nothing here asks Home
  * Assistant, waits on Shadow's score or reads again by itself.
  */
-import { useNavigate } from '@tanstack/react-router';
+import { useNavigate, useSearch } from '@tanstack/react-router';
 import {
   type HomeMoveInAction,
   type HomeMoveInCompatibilityView,
   type HomeMoveInRowView,
   type HomeMoveInStatusView,
   homeAppErrorText,
+  homeLedgerEntryLine,
+  homeLedgerMayRead,
+  homeLedgerSpoken,
+  homeLedgerWords,
   homeMoveInCompatibilityView,
   homeMoveInStatusView,
   homeMoveInWords,
 } from '@whombat/client/home-box-app';
-import { useHomeMoveInCompatibility, useHomeMoveInStatus } from '@whombat/client/home-box-app/react';
+import {
+  useHomeLedger,
+  useHomeMoveInCompatibility,
+  useHomeMoveInStatus,
+} from '@whombat/client/home-box-app/react';
 import {
   ChevronDown,
   ChevronLeft,
@@ -26,14 +34,17 @@ import {
   Lightbulb,
   TriangleAlert,
 } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { type ReactNode, useMemo, useState } from 'react';
+import { useSearchUpdate } from '../../app/routing/navigation';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { Modal, ModalTitle } from '../../components/Modal';
+import { SegmentedControl } from '../../components/SegmentedControl';
 import { useToast } from '../../components/Toast';
 import { useWebI18n } from '../../i18n/provider';
 import m from './HomeMigrate.module.css';
 import { Chip, type Ctx, HaMark } from './HomeMigrateBits';
+import { MigrationLedger } from './HomeMigrationLedger';
 import x from './HomeMoveIn.module.css';
 import { MoveAsk } from './MoveQuestion';
 
@@ -73,8 +84,85 @@ function useMoveInAct(ctx: Ctx, filter: (f: { state: MoveInState | null; stops: 
   };
 }
 
-/** The page: `onBack` returns to where the move stands. */
+/** Whether the page offers Home Assistant's automations one by one: from 2.24, to owners and admins. */
+function ledgerShown(ctx: Ctx): boolean {
+  return homeLedgerSpoken(ctx.here.version) && homeLedgerMayRead(ctx.here.role);
+}
+
+/**
+ * The page: `onBack` returns to where the move stands. From Home API 2.24 owners and admins switch between the things
+ * of the house and Home Assistant's automations one by one, kept in the address (`ledger`) so Back from a next step
+ * returns to them.
+ */
 export function MoveInStatus({ ctx, onBack }: { ctx: Ctx; onBack: () => void }) {
+  const { o, w } = ctx;
+  const updateSearch = useSearchUpdate();
+  const ledger = (useSearch({ strict: false }) as { ledger?: true }).ledger === true;
+  const mw = useMemo(() => homeMoveInWords(o.locale), [o.locale]);
+  const lw = useMemo(() => homeLedgerWords(o.locale), [o.locale]);
+  const shown = ledgerShown(ctx);
+  const automations = shown && ledger;
+  const choose = (v: 'things' | 'automations') =>
+    void updateSearch((prev) => ({ ...prev, ledger: v === 'automations' ? true : undefined }), {
+      replace: true,
+    });
+  if (!automations)
+    return (
+      <Things ctx={ctx} onBack={onBack}>
+        {shown ? <ViewSwitch lw={lw} value="things" onChange={choose} /> : null}
+      </Things>
+    );
+  return (
+    <div data-home-move-in="ledger">
+      <p className={m.kick}>
+        <HaMark size={14} />
+        {w.kick}
+      </p>
+      <div className={m.top}>
+        <h1 className={m.title}>{mw.status.title}</h1>
+        <div className={m.acts}>
+          <button type="button" className={cx(m.btn, m.sm)} onClick={onBack} data-home-move-in-back="">
+            <Icon icon={ChevronLeft} size={15} />
+            {w.back}
+          </button>
+        </div>
+      </div>
+      <ViewSwitch lw={lw} value="automations" onChange={choose} />
+      <div className={m.body}>
+        <MigrationLedger ctx={ctx} />
+      </div>
+    </div>
+  );
+}
+
+/** Things of the house, or Home Assistant's automations one by one. */
+function ViewSwitch({
+  lw,
+  value,
+  onChange,
+}: {
+  lw: ReturnType<typeof homeLedgerWords>;
+  value: 'things' | 'automations';
+  onChange: (v: 'things' | 'automations') => void;
+}) {
+  return (
+    <div className={x.viewSwitch} data-home-move-in-view={value}>
+      <SegmentedControl
+        label={lw.views.label}
+        role="radiogroup"
+        value={value}
+        onChange={onChange}
+        options={[
+          { value: 'things', label: lw.views.things },
+          { value: 'automations', label: lw.views.automations },
+        ]}
+      />
+    </div>
+  );
+}
+
+/** Where each thing of the house stands. */
+function Things({ ctx, onBack, children }: { ctx: Ctx; onBack: () => void; children?: ReactNode }) {
   const { here, o, w } = ctx;
   const { t } = useWebI18n();
   const mw = useMemo(() => homeMoveInWords(o.locale), [o.locale]);
@@ -107,6 +195,7 @@ export function MoveInStatus({ ctx, onBack }: { ctx: Ctx; onBack: () => void }) 
           </button>
         </div>
       </div>
+      {children}
       <p className={m.lead}>{mw.status.lead}</p>
       {view ? (
         <p className={m.sub}>
@@ -503,15 +592,29 @@ export function MoveInEntry({
   ctx,
   onStatus,
   onStarts,
+  onLedger,
 }: {
   ctx: Ctx;
   onStatus: () => void;
   onStarts: () => void;
+  /** From 2.24, owners and admins: Home Assistant's automations one by one. */
+  onLedger?: () => void;
 }) {
   const { here, o } = ctx;
   const { t } = useWebI18n();
   const mw = useMemo(() => homeMoveInWords(o.locale), [o.locale]);
+  const lw = useMemo(() => homeLedgerWords(o.locale), [o.locale]);
   const status = useHomeMoveInStatus(here.app, {});
+  const shown = ledgerShown(ctx) && !!onLedger;
+  const ledger = useHomeLedger(here.app, {
+    version: here.version,
+    role: here.role,
+    route: here.state.phase === 'open' ? here.state.route : null,
+    connected: here.state.phase === 'open',
+    enabled: shown,
+  });
+  const ledgerLine =
+    shown && ledger.access.view === 'ledger' ? homeLedgerEntryLine(ledger.access.summary, o) : null;
   const first = status.data?.pages[0];
   const view = useMemo(
     () => (first ? homeMoveInStatusView([first], here.role, o) : null),
@@ -529,6 +632,7 @@ export function MoveInEntry({
           {view.things} · {view.keepsWorking}
         </p>
         <p>{view.readiness}</p>
+        {ledgerLine ? <p data-home-move-in-entry-ledger-line="">{ledgerLine}</p> : null}
       </div>
       <div className={x.acts}>
         <button
@@ -539,6 +643,16 @@ export function MoveInEntry({
         >
           {mw.starts.title}
         </button>
+        {shown && onLedger ? (
+          <button
+            type="button"
+            className={cx(m.btn, m.sm)}
+            onClick={onLedger}
+            data-home-move-in-entry-ledger=""
+          >
+            {lw.entry.open}
+          </button>
+        ) : null}
         <button
           type="button"
           className={cx(m.btn, m.sm, m.pri)}

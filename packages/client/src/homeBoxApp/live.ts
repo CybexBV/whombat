@@ -34,7 +34,8 @@ const HEALTH_CALLS = ['health', 'overview', 'devices', 'device', 'room'] as cons
 
 /**
  * What the move from Home Assistant changes, from Home API 2.4: the move itself, its guesses and the card on Home; from
- * 2.22 also where each thing stands (and so the routes of the owner's dashboard taps). Not Home Assistant's dashboards:
+ * 2.22 also where each thing stands (and so the routes of the owner's dashboard taps), from 2.24 the ledger of Home
+ * Assistant's automations. Not Home Assistant's dashboards:
  * reading those makes the Home box read Home Assistant, which it does only when someone asks.
  */
 const MIGRATION_CALLS = [
@@ -43,6 +44,7 @@ const MIGRATION_CALLS = [
   'overview',
   'homeAssistant',
   'migration.status',
+  'migration.ledger',
 ] as const;
 
 /** The AI move from Home Assistant, from Home API 2.14: where it stands and its suggestions. */

@@ -295,6 +295,7 @@ function Migrate({ here }: { here: HomeBoxHere }) {
             ctx={ctx}
             onStatus={() => go({ status: true })}
             onStarts={() => go({ starts: true })}
+            onLedger={() => go({ status: true, ledger: true })}
           />
         </div>
       ) : null}
@@ -311,8 +312,9 @@ interface MigrateSearch {
   sort?: true;
   /** 2.22: the start screens, after Bring in or from where the move stands. */
   starts?: true;
-  /** 2.22: where each thing stands. */
+  /** 2.22: where each thing stands; from 2.24 with `ledger`, Home Assistant's automations one by one. */
   status?: true;
+  ledger?: true;
   /** 2.22: Bring in again, from where each thing stands. */
   bring?: true;
   /** 2.22: Bring in's guesses, from where each thing stands. */

@@ -1,0 +1,269 @@
+/*
+ * The move's ledger on the web (Home API 2.24), in the language of where each thing stands (HomeMoveIn.module.css):
+ * cards of rows, mono counts, green for what runs on Home alone, warn-text for what goes through Home Assistant, nothing
+ * red. Tokens only.
+ */
+
+.access {
+  display: grid;
+  flex: 1;
+  gap: 2px;
+  min-width: 0;
+}
+
+.again {
+  flex: none;
+  margin: -4px -4px -4px 0;
+}
+
+.tabs {
+  padding: 0 20px;
+  border-bottom: 1px solid var(--line);
+}
+
+.target {
+  margin-left: auto;
+}
+
+.meter {
+  position: relative;
+  overflow: visible;
+}
+
+.meter i {
+  overflow: hidden;
+}
+
+/* Where the target is: a thin ink mark across the bar. */
+.needed {
+  position: absolute;
+  top: -3px;
+  bottom: -3px;
+  width: 2px;
+  margin-left: -1px;
+  border-radius: 1px;
+  background: var(--ink);
+}
+
+.small {
+  margin: 0;
+  color: var(--mut);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.earlierTitle {
+  font-weight: 600;
+}
+
+.stages {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  min-width: 0;
+  margin: 0 20px 18px;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-button-large);
+}
+
+.counts {
+  display: grid;
+  gap: 4px;
+  padding: 0 20px 16px;
+  color: var(--ink2);
+  font-size: 13.5px;
+  line-height: 1.5;
+}
+
+.counts p {
+  margin: 0;
+}
+
+.counts p + p {
+  color: var(--mut);
+}
+
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  margin: 0;
+  padding: 14px 20px 12px;
+  border: 0;
+}
+
+.pick {
+  display: inline-flex;
+}
+
+.pick select {
+  max-width: 220px;
+}
+
+.inset {
+  margin: 0 20px 12px;
+}
+
+.list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.mut {
+  color: var(--mut);
+}
+
+.grow {
+  flex: 1;
+}
+
+.lead {
+  margin: 0;
+  padding: 14px 20px 12px;
+  color: var(--ink2);
+  font-size: 14px;
+  line-height: 1.55;
+}
+
+.next {
+  display: grid;
+  gap: 6px;
+}
+
+.nextLabel {
+  color: var(--mut);
+  font-size: 13.5px;
+}
+
+.nextText {
+  color: var(--ink2);
+  font-size: 13.5px;
+  line-height: 1.5;
+}
+
+.task {
+  flex-wrap: wrap;
+}
+
+.task small + small {
+  margin-top: 2px;
+}
+
+/* A tick with its word, at least 32px tall to hit easily. */
+.check {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  color: var(--ink2);
+  font-size: 13.5px;
+  cursor: pointer;
+}
+
+.check input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--btn);
+}
+
+.check input:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
+.check input:disabled + span {
+  color: var(--mut);
+}
+
+.tag {
+  flex: none;
+  padding: 3px 9px;
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-pill);
+  color: var(--ink2);
+  font-size: 12.5px;
+  font-weight: 500;
+}
+
+.add {
+  display: grid;
+  gap: 12px;
+  padding: 16px 20px 18px;
+  border-top: 1px solid var(--line);
+}
+
+.add h4 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.add > .small {
+  margin-top: -6px;
+}
+
+.originals {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.originalList {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 16px;
+  max-height: 240px;
+  overflow-y: auto;
+}
+
+.originals > button {
+  justify-self: start;
+}
+
+@media (max-width: 719px) {
+  .stages {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .stages > button:nth-child(odd) {
+    border-left: 0;
+  }
+
+  .stages > button:nth-child(n + 3) {
+    border-top: 1px solid var(--line);
+  }
+
+  .stages > button:last-child {
+    grid-column: 1 / -1;
+  }
+
+  .tabs {
+    overflow-x: auto;
+    padding: 0 12px;
+  }
+
+  .originalList {
+    grid-template-columns: 1fr;
+  }
+
+  .pick select {
+    max-width: 100%;
+  }
+
+  .target {
+    margin-left: 0;
+  }
+
+  .check {
+    min-height: 44px;
+  }
+}

@@ -9,6 +9,7 @@
 import {
   type HomeMoveInAction,
   type HomeMoveInRowView,
+  homeLedgerWords,
   homeMigrateProblemText,
   homeMoveInCompatibilityView,
   homeMoveInStatusView,
@@ -37,6 +38,7 @@ import {
 } from '../ui/icons';
 import { Button } from '../ui/primitives';
 import { Touchable } from '../ui/Touchable';
+import { LedgerBody, ledgerOffered } from './MigrateLedger';
 import { MoveAsk } from './MoveQuestion';
 import { Kicker, type MoveCtx, MoveFrame, MoveTitle } from './migrateFrame';
 import { MoveChip } from './migrateParts';
@@ -83,17 +85,26 @@ export function StatusScreen({
   backLabel,
   onBack,
   onAction,
+  onSort,
+  ledger = false,
 }: {
   ctx: MoveCtx;
   backLabel: string;
   onBack: () => void;
   /** Bring in, Check the guesses, Take over and Check routines: the move's own steps and pages. */
   onAction: (action: HomeMoveInAction) => void;
+  /** Sort it out, where the AI move is a step of the move: a ledger row's suggestion opens it. */
+  onSort?: () => void;
+  /** From 2.24, owners and admins: open on Home Assistant's automations one by one. */
+  ledger?: boolean;
 }) {
   const { here, o, w } = ctx;
   const theme = useTheme();
   const { t } = useMobileT();
   const mw = homeMoveInWords(o.locale);
+  const lw = homeLedgerWords(o.locale);
+  const offered = ledgerOffered(ctx);
+  const [automations, setAutomations] = useState(ledger);
   const [filter, setFilter] = useState<MoveInState | null>(null);
   const [stopsOnly, setStopsOnly] = useState(false);
   const [discover, setDiscover] = useState(false);
@@ -135,7 +146,33 @@ export function StatusScreen({
         <Kicker w={w} />
         <MoveTitle title={mw.status.title} lead={mw.status.lead} />
       </View>
-      {!view ? (
+      {offered ? (
+        <View
+          accessibilityRole="radiogroup"
+          accessibilityLabel={lw.views.label}
+          style={{ flexDirection: 'row', gap: 8 }}
+          testID="home-move-in-view"
+        >
+          {(
+            [
+              [false, lw.views.things],
+              [true, lw.views.automations],
+            ] as const
+          ).map(([on, label]) => (
+            <Pill
+              key={label}
+              label={label}
+              role="radio"
+              chosen={(offered && automations) === on}
+              onPress={() => setAutomations(on)}
+              testID={`home-move-in-view-${on ? 'automations' : 'things'}`}
+            />
+          ))}
+        </View>
+      ) : null}
+      {offered && automations ? (
+        <LedgerBody ctx={ctx} acts={{ onAction: act, ...(onSort && ctx.sort ? { onSort } : {}) }} />
+      ) : !view ? (
         <HomeCard>
           <View style={{ padding: 16, gap: 12 }}>
             {status.isError ? (
@@ -381,18 +418,20 @@ function Pill({
   label,
   chosen,
   onPress,
+  role = 'tab',
   testID,
 }: {
   label: string;
   chosen: boolean;
   onPress: () => void;
+  role?: 'tab' | 'radio';
   testID?: string;
 }) {
   const theme = useTheme();
   return (
     <Touchable
-      accessibilityRole="tab"
-      accessibilityState={{ selected: chosen }}
+      accessibilityRole={role}
+      accessibilityState={role === 'radio' ? { checked: chosen } : { selected: chosen }}
       accessibilityLabel={label}
       onPress={onPress}
       feedback="wash"

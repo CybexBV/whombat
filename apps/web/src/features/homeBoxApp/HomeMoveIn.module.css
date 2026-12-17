@@ -536,6 +536,12 @@
   line-height: 1.55;
 }
 
+/* Things of the house, or Home Assistant's automations one by one (from 2.24). */
+.viewSwitch {
+  display: flex;
+  margin: 14px 0 4px;
+}
+
 @media (max-width: 719px) {
   .layouts {
     grid-template-columns: 1fr;

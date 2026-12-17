@@ -316,7 +316,18 @@ function Migrate({
       if (a.kind === 'take_over') setTakeOver(data.takeOver !== null);
       else if (a.kind === 'check') navigation.navigate('HomeBox', { box: here.box, tab: 'automations' });
     };
-    return <StatusScreen ctx={ctx} backLabel={stands} onBack={() => onShow(null)} onAction={statusAction} />;
+    return (
+      <StatusScreen
+        ctx={ctx}
+        backLabel={stands}
+        onBack={() => onShow(null)}
+        onAction={statusAction}
+        onSort={() => {
+          onShow(null);
+          onSort(true);
+        }}
+      />
+    );
   }
   if (showTakeOver && !(sort && sortOpen && moveIn))
     return (

@@ -277,6 +277,14 @@ the combined installer with `--keep-guests`.
   needs attention. A copied tile and an old reading don't prove that a device works independently. The owner can
   temporarily enable individual taps for supported lights through Home Assistant. These stop working if it goes
   offline. Pause and Shadow stop those taps too. An unconfirmed tap may have worked, so check before trying again.
+- From Home 2.24 owners and admins can switch **What still needs Home Assistant** to **Automations**: each Home
+  Assistant automation once, how far it got (Found, Draft ready, Accepted, Proven, On Home alone), why it isn't
+  further, what it does and the next step. The score counts only automations on Home alone; one that still goes
+  through Home Assistant never counts. After a change the list before keeps its own score beside the new one.
+- Only the owner chooses the essential tasks, adds one Bring in missed and accepts a changed automation. They do it
+  on the home network or the Home box's own Link, with a list read in the last two minutes, so through a Whombat it
+  only shows. An added task starts essential and not tested. Accepting a change starts its trials again. Nothing on
+  that page switches an automation or a device. If Home didn't answer, Try again won't save it twice.
 
 ## Asking a Whombat about Home
 
