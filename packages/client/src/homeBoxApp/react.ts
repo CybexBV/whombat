@@ -5,6 +5,7 @@ export * from './assistanceReact';
 export * from './backupRecoveryReact';
 export * from './camerasReact';
 export * from './channelSetupReact';
+export * from './dashboardPreviewReact';
 export * from './dashboardsReact';
 export * from './deviceSetupReact';
 export * from './discoveryReact';

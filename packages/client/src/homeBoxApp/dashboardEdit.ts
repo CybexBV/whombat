@@ -431,6 +431,7 @@ export type DashEdit =
   | { type: 'name'; name: string }
   | { type: 'sectionMove'; index: number; by: -1 | 1 }
   | { type: 'sectionRemove'; index: number }
+  | { type: 'sectionOptions'; index: number; option: boolean | string }
   | { type: 'sectionTitle'; index: number; title: string }
   | { type: 'sectionAdd'; section: DashboardSection; names?: Record<string, string> }
   | { type: 'itemRemove'; section: number; item: number }
@@ -499,11 +500,11 @@ export function dashEdit(draft: DashDraft, e: DashEdit): DashDraft {
       return { ...draft, pages: draft.pages.map((p, i) => (i === e.index ? { ...p, bar: !p.bar } : p)) };
     }
     case 'pageTitle': {
-      const title = e.title.trim();
-      if (!title) return draft;
+      const title = e.title.trim().slice(0, 80);
+      if (!title || !draft.pages[e.index] || title === draft.pages[e.index]?.title) return draft;
       return {
         ...draft,
-        pages: draft.pages.map((p, i) => (i === e.index ? { ...p, title: title.slice(0, 80) } : p)),
+        pages: draft.pages.map((p, i) => (i === e.index ? { ...p, title } : p)),
       };
     }
     case 'name': {
@@ -514,6 +515,22 @@ export function dashEdit(draft: DashDraft, e: DashEdit): DashDraft {
       return onPage(draft, (s) => moved(s, e.index, e.by));
     case 'sectionRemove':
       return onPage(draft, (s) => s.filter((_, i) => i !== e.index));
+    case 'sectionOptions':
+      return onPage(draft, (list) =>
+        list.map((s, i) => {
+          if (i !== e.index) return s;
+          const option = e.option;
+          if (s.kind === 'rooms' && (option === 'tiles' || option === 'rows')) return { ...s, style: option };
+          if (s.kind === 'note' && typeof option === 'string' && option.trim())
+            return { ...s, text: option.trim().slice(0, 280) };
+          if (typeof option !== 'boolean') return s;
+          if (s.kind === 'lights') return { ...s, all: option };
+          if (s.kind === 'readings')
+            return { ...s, items: s.items.map((item) => ({ ...item, chart: option })) };
+          if (s.kind === 'greeting') return { ...s, mode: option };
+          return s;
+        }),
+      );
     case 'sectionTitle':
       return onPage(draft, (list) =>
         list.map((s, i) => {
