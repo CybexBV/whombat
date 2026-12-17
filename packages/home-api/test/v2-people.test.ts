@@ -73,6 +73,7 @@ describe('people and roles', () => {
         'joins',
         'joins.approve',
         'joins.refuse',
+        'migration.clearImport',
         'migration.compatibility',
         'migration.control',
         'ownLink',

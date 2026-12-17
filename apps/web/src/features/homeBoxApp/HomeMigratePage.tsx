@@ -46,7 +46,6 @@ import {
   homeMoveInBringInView,
   homeMoveInSourcesView,
   homeMoveInSpoken,
-  homeMoveInWords,
   type Migration,
   type MigrationStep,
 } from '@whombat/client/home-box-app';
@@ -151,7 +150,6 @@ export function HomeMigratePage() {
 
 function Migrate({ here }: { here: HomeBoxHere }) {
   const { tag } = useWebI18n();
-  const toast = useToast();
   const w = useMemo(() => homeMigrateWords(tag), [tag]);
   const placeSpoken = here.state.phase === 'open' && homeDiscoverySpoken(here.state.api);
   const timeZone = useHomePlace(here.app, placeSpoken).data?.timeZone;
@@ -198,23 +196,11 @@ function Migrate({ here }: { here: HomeBoxHere }) {
         </section>
       </Frame>
     );
+  if (search.clear && homeClearImportSpoken(here.version) && homeClearImportMayRun(here.role))
+    return <ClearImport key={here.box} ctx={ctx} done={picked} />;
   const data = migration.data;
   if (!data) return <Frame>{null}</Frame>;
   const screen = homeMigrateScreen(data);
-  if (search.clear && homeClearImportSpoken(here.version) && homeClearImportMayRun(here.role))
-    return (
-      <Frame>
-        <ClearImport
-          key={here.box}
-          ctx={ctx}
-          done={() => {
-            toast.show(homeMoveInWords(tag).clear.done);
-            picked();
-          }}
-          cancel={() => void navigate({ to: `${here.base}/settings` as never, replace: true })}
-        />
-      </Frame>
-    );
   if (moveIn && search.restart && data.state !== 'not_started')
     return (
       <Restart

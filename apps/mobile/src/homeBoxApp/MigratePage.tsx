@@ -228,14 +228,6 @@ function Migrate({
       </MoveFrame>
     );
   }
-  const data = migration.data;
-  if (!data)
-    return (
-      <MoveFrame ctx={ctx} onBack={leave}>
-        <Kicker w={w} />
-        {migration.isError ? <ErrorLine text={homeMigrateProblemText(migration.error, o)} /> : null}
-      </MoveFrame>
-    );
   if (
     show === 'clear' &&
     here.state.phase === 'open' &&
@@ -251,6 +243,14 @@ function Migrate({
           onShow(null);
         }}
       />
+    );
+  const data = migration.data;
+  if (!data)
+    return (
+      <MoveFrame ctx={ctx} onBack={leave}>
+        <Kicker w={w} />
+        {migration.isError ? <ErrorLine text={homeMigrateProblemText(migration.error, o)} /> : null}
+      </MoveFrame>
     );
   if (moveIn && show === 'restart' && data.state !== 'not_started')
     return <Restart key={here.box} ctx={ctx} migration={data} done={() => onShow(null)} />;
