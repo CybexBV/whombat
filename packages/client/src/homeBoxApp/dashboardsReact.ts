@@ -1,12 +1,10 @@
 /**
  * Home's dashboards in React (Home API 2.14; docs/decisions/home.md HOM-252): the list and the person's start, one
  * dashboard with everything it names (from 2.15 one page of it at a time, each page kept in the cache, HOM-267), saving
- * with the revision it was edited from, deleting, choosing a start, and
- * what a tap on a dashboard does. A tap is sent once with its own
- * request id (once more with the same id when the answer was lost), and the answer's reading goes straight into every
- * dashboard read; the Home box's live values keep them current after. While the home moves from Home Assistant (2.22)
- * an owner's tap on a light Home can't reach itself goes through Home Assistant by its row's key, sent once: a lost or
- * unconfirmed answer is said, and nothing goes another way. Works in React DOM and React Native.
+ * with the revision it was edited from, deleting, choosing a start, and what a tap on a dashboard does. A tap is sent
+ * once with its own request id (once more with the same id when the answer was lost), and the answer's reading goes
+ * straight into every dashboard read; the Home box's live values keep them current after. Works in React DOM and React
+ * Native.
  */
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { Reading } from '@whombat/home-api';

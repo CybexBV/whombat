@@ -798,8 +798,8 @@ export function useHomeBringInFolder(
     enabled?: boolean;
     locale?: string | null;
     /**
-     * The Home box's own connection where it reads both sources in one preview: only at Home API 2.22 or later
-     * (`homeMoveInSpoken`) and with a connection that works. Without it every read is the folder alone, as before.
+     * The Home box's own connection, where it works, so one preview reads both sources. Without it every read is the
+     * folder alone.
      */
     combine?: HomeFolderBox | null;
   } = {},
@@ -824,7 +824,7 @@ export function useHomeBringInFolder(
   const running = useRef<AbortController | null>(null);
   useEffect(() => () => running.current?.abort(), []);
   /**
-   * Read a choice's folder: with the Home box's connection too where the choice `combines` (2.22, the same Home
+   * Read a choice's folder: with the Home box's connection too where the choice `combines` (the same Home
    * Assistant), else the folder alone. `combines: false` reads the folder alone all the same (after `retry` said so).
    */
   const read = useMutation<
