@@ -55,6 +55,7 @@ import { Icon } from '../../components/Icon';
 import { useToast } from '../../components/Toast';
 import m from './HomeMigrate.module.css';
 import { Card, Chip, Dialog, HaMark, Head, type MoveCtx, Note, Spin } from './HomeMigrateBits';
+import d from './HomeMigrateDialog.module.css';
 
 /** How many of what Home Assistant still runs show before Show more. */
 const FIRST_ROWS = 7;
@@ -498,8 +499,8 @@ function StartOver({ ctx, onClose }: { ctx: MoveCtx; onClose: () => void }) {
       ) : null}
       {view && s.canClear ? (
         <>
-          <p className={m.h4}>{view.removes}</p>
-          <div className={m.cnts}>
+          <p className={d.h4}>{view.removes}</p>
+          <div className={d.cnts}>
             {view.counts.map((c) => (
               <span key={c.key}>
                 <b>{c.n}</b>
@@ -508,7 +509,7 @@ function StartOver({ ctx, onClose }: { ctx: MoveCtx; onClose: () => void }) {
             ))}
           </div>
           <p className={m.small}>{view.more}</p>
-          <label className={m.chk} htmlFor={`${id}-sure`}>
+          <label className={d.chk} htmlFor={`${id}-sure`}>
             <input
               id={`${id}-sure`}
               type="checkbox"

@@ -43,6 +43,7 @@ import {
   Split,
   useMoveWhombats,
 } from './HomeMigrateBits';
+import c from './HomeMigrateConnect.module.css';
 
 /** Where Continue goes once the Home box reads this Home Assistant: Bring in, as the move now stands. */
 function toBringIn(ctx: MoveCtx, next: Migration) {
@@ -206,7 +207,7 @@ function FromWhombats({
                 <Icon icon={ChevronRight} size={16} />
               </button>
             </div>
-            <p className={m.what}>
+            <p className={c.what}>
               <Icon icon={KeyRound} size={17} />
               <span>
                 <b>{token.label}</b> {token.line}
@@ -301,33 +302,33 @@ function Candidate({
       };
   return (
     <div
-      className={cx(m.pk, first && m.first, solo && m.solo)}
+      className={cx(c.pk, first && c.first, solo && c.solo)}
       data-home-migrate-ha={row.key}
       data-home-migrate-ha-state={row.state}
       {...radio}
     >
-      {solo ? null : <span className={m.rd} aria-hidden="true" />}
-      <span className={m.halogo}>
+      {solo ? null : <span className={c.rd} aria-hidden="true" />}
+      <span className={c.halogo}>
         <HaMark size={24} />
       </span>
-      <div className={m.nm}>
+      <div className={c.nm}>
         <b>{row.name}</b>
         <small>
           <Split s={row.at} />
         </small>
-        <span className={m.via}>
+        <span className={c.via}>
           <WhombatMark name={row.whombat} small />
           {row.through}
         </span>
       </div>
       {testing ? (
-        <div className={m.test}>
+        <div className={c.test}>
           <Chip tone="plain">
             <Spin /> {testingLabel}
           </Chip>
         </div>
       ) : (
-        <div className={cx(m.test, !ok && m.warn)}>
+        <div className={cx(c.test, !ok && c.warn)}>
           <Chip tone={ok ? 'ok' : 'warn'}>{row.chip}</Chip>
           <span>{row.line}</span>
         </div>
@@ -372,7 +373,7 @@ function Manual({ ctx, fromList }: { ctx: MoveCtx; fromList: (() => void) | null
   };
   const err = (field: 'url' | 'token') =>
     problem?.field === field ? (
-      <small className={m.warn} id={`${id}-${field}-problem`} role="alert">
+      <small className={c.warn} id={`${id}-${field}-problem`} role="alert">
         <Icon icon={TriangleAlert} size={14} />
         <span>{problem.text}</span>
       </small>
@@ -389,7 +390,7 @@ function Manual({ ctx, fromList }: { ctx: MoveCtx; fromList: (() => void) | null
       <div className={m.body}>
         <section className={m.card}>
           <div className={m.ch}>
-            <span className={cx(m.halogo, m.small)}>
+            <span className={cx(c.halogo, c.small)}>
               <HaMark size={20} />
             </span>
             <div>
@@ -397,18 +398,18 @@ function Manual({ ctx, fromList }: { ctx: MoveCtx; fromList: (() => void) | null
             </div>
           </div>
           <form
-            className={m.form}
+            className={c.form}
             noValidate
             onSubmit={(e) => {
               e.preventDefault();
               go();
             }}
           >
-            <div className={m.field}>
+            <div className={c.field}>
               <label htmlFor={`${id}-url`}>{w.manual.url}</label>
               <input
                 id={`${id}-url`}
-                className={cx(m.input, problem?.field === 'url' && m.bad)}
+                className={cx(c.input, problem?.field === 'url' && c.bad)}
                 type="url"
                 value={url}
                 onChange={(e) => setUrl(e.target.value)}
@@ -421,11 +422,11 @@ function Manual({ ctx, fromList }: { ctx: MoveCtx; fromList: (() => void) | null
               />
               {err('url')}
             </div>
-            <div className={m.field}>
+            <div className={c.field}>
               <label htmlFor={`${id}-token`}>{w.manual.token}</label>
               <input
                 id={`${id}-token`}
-                className={cx(m.input, m.mono, problem?.field === 'token' && m.bad)}
+                className={cx(c.input, c.mono, problem?.field === 'token' && c.bad)}
                 type="password"
                 value={token}
                 onChange={(e) => setToken(e.target.value)}
@@ -447,7 +448,7 @@ function Manual({ ctx, fromList }: { ctx: MoveCtx; fromList: (() => void) | null
             </button>
           </div>
         ) : null}
-        <p className={m.what}>
+        <p className={c.what}>
           <Icon icon={KeyRound} size={17} />
           <span>
             <b>{w.connect.what}</b> {w.manual.whatLine}

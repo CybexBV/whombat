@@ -42,6 +42,7 @@ import {
   Row,
   Spin,
 } from './HomeMigrateBits';
+import d from './HomeMigrateDialog.module.css';
 
 export function TakeOverScreen({ ctx }: { ctx: MoveCtx }) {
   const take = useHomeMoveTakeOver(ctx.here.app);
@@ -307,7 +308,7 @@ function HandBackAll({ ctx, take, onClose }: { ctx: MoveCtx; take: TakeOver; onC
   return (
     <Dialog title={view.title} onClose={busy ? () => {} : onClose} testid="hand-back">
       <p>{view.text}</p>
-      <div className={m.dl}>
+      <div className={d.dl}>
         {view.rows.map((r, i) => (
           <div key={r.key} className={cx(m.lr, i === 0 && m.first)}>
             <div className={m.tx}>

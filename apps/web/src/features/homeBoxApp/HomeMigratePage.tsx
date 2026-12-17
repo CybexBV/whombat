@@ -25,12 +25,12 @@ import { useMemo } from 'react';
 import { Icon } from '../../components/Icon';
 import { useToast } from '../../components/Toast';
 import { useWebI18n } from '../../i18n/provider';
-import hb from '../homeBox/HomeBox.module.css';
 import { type HomeBoxHere, useHomeBoxHere } from './context';
 import m from './HomeMigrate.module.css';
 import { Foot, Frame, Kick, type MoveCtx, type MoveSearch, Quiet, Spin } from './HomeMigrateBits';
 import { BringInScreen, BroughtInScreen } from './HomeMigrateBringIn';
 import { ConnectScreen } from './HomeMigrateConnect';
+import old from './HomeMigrateOld.module.css';
 import { StatusScreen } from './HomeMigrateStatus';
 import { TakeOverScreen } from './HomeMigrateTakeOver';
 
@@ -168,7 +168,7 @@ function OldBox({
       <p className={m.lead}>{v.line}</p>
       <div className={m.body}>
         <section className={m.card} data-home-migrate="old">
-          <div className={m.shead}>
+          <div className={old.shead}>
             <span className={m.ic}>
               <Icon icon={HomeIcon} size={18} />
             </span>
@@ -178,17 +178,13 @@ function OldBox({
             </span>
           </div>
           {v.updates ? (
-            <dl className={hb.rows}>
-              <div className={hb.row} data-home-migrate-old-updates="">
-                <dt className={hb.rowLabel}>{v.updates.label}</dt>
-                <dd className={hb.rowText}>
-                  {v.updates.line}
-                  <small className={hb.rowSmall}>
-                    {u?.channel === 'beta' ? b.updatesFromBeta : b.updatesFromStable}
-                  </small>
-                </dd>
+            <div className={old.srow} data-home-migrate-old-updates="">
+              <b>{v.updates.label}</b>
+              <div className={old.t}>
+                {v.updates.line}
+                <small>{u?.channel === 'beta' ? b.updatesFromBeta : b.updatesFromStable}</small>
               </div>
-            </dl>
+            </div>
           ) : null}
         </section>
         <Quiet icon={Info}>{v.nothing}</Quiet>
