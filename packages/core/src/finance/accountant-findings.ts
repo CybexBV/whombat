@@ -1,0 +1,630 @@
+/**
+ * What Finance finds comparing the accountant's documents of one business with its own books (docs/architecture/
+ * finance.md, “The accountant's documents”): per filing, the books' figures beside the accountant's, and what the owner
+ * may do about a difference. Pure: the server reads the books and the facts and hands them here.
+ *
+ * Nothing here changes anything. A finding offers at most one press (`suggestion`), which the owner makes; a finding the
+ * owner put away stays away until its figures move (`accountantMarked`).
+ *
+ * Amounts are in minor units. Where the accountant's figure is in whole euros (as a return and most accounts are), the
+ * books' figure is compared in whole euros too: the VAT return as the books' own return rounds it, the accounts' totals
+ * to the nearest euro, with a euro's room for the rounding of their parts.
+ */
+import type { PeriodKey, VatRubric } from '../domain/finance.js';
+import type {
+  AccountantDocKind,
+  AccountantFactValue,
+  AccountantFileRole,
+  AccountantFindingKind,
+  AccountantFindingRow,
+  AccountantPeriod,
+  AccountantSuggestionAction,
+  AccountantTopic,
+  FinanceAccountantFinding,
+} from '../domain/finance-accountant.js';
+import { accountantNewestFirst } from './accountant-groups.js';
+import { fiscalYearRange, periodRange } from './periods.js';
+import { rubricColumns } from './vat-nl.js';
+
+/** The VAT return's boxes in their order. */
+const RUBRICS: readonly VatRubric[] = [
+  '1a',
+  '1b',
+  '1c',
+  '1d',
+  '1e',
+  '2a',
+  '3a',
+  '3b',
+  '3c',
+  '4a',
+  '4b',
+  '5a',
+  '5b',
+  '5c',
+  '5d',
+  '5e',
+  '5f',
+  '5g',
+];
+
+/** One file of a group as the comparisons read it. */
+export interface AccountantFindingFile {
+  id: string;
+  kind: AccountantDocKind;
+  role: AccountantFileRole;
+  supersededBy: string | null;
+  reference: string | null;
+  stampedAt: string | null;
+  addedAt: string;
+  /** Its facts by key (the first of a key when a file gives it twice). */
+  facts: ReadonlyMap<string, AccountantFactValue>;
+}
+
+/** One group (one filing) of the business. */
+export interface AccountantFindingGroup {
+  id: string;
+  groupKey: string;
+  topic: AccountantTopic;
+  period: AccountantPeriod | null;
+  periodKey: PeriodKey | null;
+  fiscalYear: number | null;
+  mainFileId: string | null;
+  files: readonly AccountantFindingFile[];
+}
+
+const amountOf = (file: AccountantFindingFile | undefined, key: string): number | null => {
+  const v = file?.facts.get(key);
+  return v?.type === 'amount' ? v.amount : null;
+};
+const dayOf = (file: AccountantFindingFile | undefined, key: string): string | null => {
+  const v = file?.facts.get(key);
+  if (v?.type === 'date') return v.date;
+  if (v?.type === 'text' && /^\d{4}-\d{2}-\d{2}/.test(v.text)) return v.text.slice(0, 10);
+  return null;
+};
+const textOf = (file: AccountantFindingFile | undefined, key: string): string | null => {
+  const v = file?.facts.get(key);
+  return v?.type === 'text' ? v.text : null;
+};
+
+const diff = (ours: number | null, theirs: number | null): number | null =>
+  ours === null || theirs === null ? null : theirs - ours;
+
+/** The current version of a kind of filing in a group. */
+function currentOf(
+  group: AccountantFindingGroup,
+  kind: AccountantDocKind,
+): AccountantFindingFile | undefined {
+  return group.files.find((f) => f.kind === kind && f.role === 'main' && f.supersededBy === null);
+}
+
+interface Base {
+  administrationId: string;
+  group: AccountantFindingGroup;
+  currency: string;
+}
+
+function finding(
+  base: Base,
+  kind: AccountantFindingKind,
+  key: string,
+  main: { ours: number | null; theirs: number | null },
+  rows: AccountantFindingRow[],
+  fileIds: readonly string[],
+  suggestion: AccountantSuggestionAction | null,
+): FinanceAccountantFinding {
+  const { group } = base;
+  return {
+    key: `${kind}:${key}`.slice(0, 60),
+    administrationId: base.administrationId,
+    kind,
+    topic: group.topic,
+    period: group.period,
+    periodKey: group.periodKey,
+    fiscalYear: group.fiscalYear,
+    ours: main.ours,
+    theirs: main.theirs,
+    difference: diff(main.ours, main.theirs),
+    currency: base.currency,
+    rows: rows.slice(0, 60),
+    fileIds: [...new Set(fileIds)].slice(0, 20),
+    groupId: group.id,
+    suggestion,
+    state: 'open',
+  };
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// VAT
+// ---------------------------------------------------------------------------------------------------------------
+
+/** The books' side of one VAT period. */
+export interface AccountantVatBooks {
+  /** The books' own return for the period (`VatRubricRow`s). */
+  rubrics: readonly {
+    rubric: VatRubric;
+    base: number | null;
+    vat: number | null;
+    baseWhole: number | null;
+    vatWhole: number | null;
+  }[];
+  /** The accountant's figures Reports compares with for the period (`finance_reference_vat`). */
+  reference: readonly { rubric: VatRubric; base: number | null; vat: number | null }[];
+  /** Whether the period is marked filed in Finance. */
+  filed: boolean;
+  currency: string;
+}
+
+/** The accountant's VAT boxes of a period: its return's, with what its current correction changed. */
+export interface AccountantVatBoxes {
+  boxes: Map<VatRubric, { base: number | null; vat: number | null }>;
+  /** The total to pay (negative: to claim back): the correction's new total when there is one. */
+  fiveG: number | null;
+  correction: AccountantFindingFile | undefined;
+  main: AccountantFindingFile | undefined;
+}
+
+/**
+ * The accountant's VAT figures of a group: its current return's boxes, and over them the boxes its current correction
+ * gives (a correction gives a box's corrected figure, the whole period's), with the correction's new total as 5g.
+ */
+export function accountantVatBoxes(group: AccountantFindingGroup): AccountantVatBoxes {
+  const main = currentOf(group, 'vat_return');
+  const correction = currentOf(group, 'vat_correction');
+  const boxes = new Map<VatRubric, { base: number | null; vat: number | null }>();
+  for (const file of [main, correction]) {
+    if (!file) continue;
+    for (const rubric of RUBRICS) {
+      const base = amountOf(file, `vat.${rubric}.base`);
+      const vat = amountOf(file, `vat.${rubric}.vat`);
+      if (base === null && vat === null) continue;
+      const had = boxes.get(rubric);
+      boxes.set(rubric, { base: base ?? had?.base ?? null, vat: vat ?? had?.vat ?? null });
+    }
+  }
+  const corrected = correction ? amountOf(correction, 'vatcorr.total_new') : null;
+  const fiveG = corrected ?? boxes.get('5g')?.vat ?? null;
+  if (fiveG !== null) boxes.set('5g', { base: null, vat: fiveG });
+  return { boxes, fiveG, correction, main };
+}
+
+/** The books' figure of a box column as the accountant's is written: in cents when theirs has cents, else whole euros. */
+function booksFigure(
+  row: AccountantVatBooks['rubrics'][number] | undefined,
+  column: 'base' | 'vat',
+  theirs: number | null,
+): number {
+  const cents = column === 'vat' ? row?.vat : row?.base;
+  const whole = column === 'vat' ? row?.vatWhole : row?.baseWhole;
+  return theirs !== null && theirs % 100 !== 0 ? (cents ?? 0) : (whole ?? 0) * 100;
+}
+
+/** The latest answer of the filing gateway among a group's receipts, with its day. */
+export function accountantReceipt(
+  group: AccountantFindingGroup,
+): { status: 'accepted' | 'refused' | 'on_its_way'; day: string | null; fileId: string } | null {
+  const receipts = group.files.filter((f) => f.kind === 'submission_receipt');
+  type Status = 'accepted' | 'refused' | 'on_its_way';
+  const read = receipts.flatMap((f) => {
+    const said = textOf(f, 'submission.status');
+    if (said !== 'accepted' && said !== 'refused' && said !== 'on_its_way') return [];
+    const status: Status = said;
+    const at = textOf(f, 'submission.at') ?? f.stampedAt;
+    return [
+      {
+        file: { ...f, stampedAt: at },
+        status,
+        day: at && /^\d{4}-\d{2}-\d{2}/.test(at) ? at.slice(0, 10) : null,
+      },
+    ];
+  });
+  const accepted = read.filter((r) => r.status === 'accepted');
+  // An accepted filing ends it: a refusal before or after it doesn't undo that.
+  const pool = accepted.length > 0 ? accepted : read;
+  const [newest] = accountantNewestFirst(pool.map((r) => r.file));
+  const found = pool.find((r) => r.file.id === newest?.id);
+  return found ? { status: found.status, day: found.day, fileId: found.file.id } : null;
+}
+
+/**
+ * What a VAT period's documents show against the books: the boxes that differ (`vat_differs`), the accountant's return
+ * not yet the figures Reports compares with (`vat_reference_missing`, offering to make it so), an accepted filing not
+ * marked filed (`vat_not_marked_filed`, offering to mark it), a correction (`vat_correction`), a refusal with nothing
+ * accepted (`vat_rejected`), and a return without a receipt or a receipt without its return. `books` is null when the
+ * books can't hold a Dutch return (not in euros): then only what the documents show among themselves.
+ */
+export function accountantVatFindings(
+  administrationId: string,
+  group: AccountantFindingGroup,
+  books: AccountantVatBooks | null,
+): FinanceAccountantFinding[] {
+  const base: Base = { administrationId, group, currency: books?.currency ?? 'EUR' };
+  const out: FinanceAccountantFinding[] = [];
+  const pk = group.periodKey ?? group.groupKey;
+  const { boxes, fiveG, correction, main } = accountantVatBoxes(group);
+  const filings = [main, correction].flatMap((f) => (f ? [f.id] : []));
+  const receipt = accountantReceipt(group);
+  const evidence = group.files.filter((f) => f.kind === 'submission_receipt' || f.role === 'evidence');
+
+  if (books && group.periodKey && (main || correction)) {
+    const ourRow = new Map(books.rubrics.map((r) => [r.rubric, r]));
+    const rows: AccountantFindingRow[] = [];
+    let differs = false;
+    for (const rubric of RUBRICS) {
+      const columns = rubricColumns(rubric);
+      for (const column of ['base', 'vat'] as const) {
+        if (!columns[column]) continue;
+        const theirs = boxes.get(rubric)?.[column] ?? null;
+        const ours = booksFigure(ourRow.get(rubric), column, theirs);
+        if (ours === 0 && (theirs === null || theirs === 0)) continue;
+        if (theirs !== null && ours !== theirs) differs = true;
+        rows.push({ key: `vat.${rubric}.${column}`, ours, theirs, difference: diff(ours, theirs) });
+      }
+    }
+    const ours5g = booksFigure(ourRow.get('5g'), 'vat', fiveG);
+    if (differs)
+      out.push(finding(base, 'vat_differs', pk, { ours: ours5g, theirs: fiveG }, rows, filings, null));
+
+    // Reports compares with the figures kept for the period: the accountant's return should be those figures.
+    const ref = new Map(books.reference.map((r) => [r.rubric, r]));
+    const refRows: AccountantFindingRow[] = [];
+    let same = true;
+    for (const rubric of RUBRICS) {
+      const columns = rubricColumns(rubric);
+      for (const column of ['base', 'vat'] as const) {
+        if (!columns[column]) continue;
+        const theirs = boxes.get(rubric)?.[column] ?? null;
+        const kept = ref.get(rubric)?.[column] ?? null;
+        if (theirs === null && kept === null) continue;
+        if (theirs !== kept) same = false;
+        refRows.push({ key: `vat.${rubric}.${column}`, ours: kept, theirs, difference: diff(kept, theirs) });
+      }
+    }
+    if (!same && boxes.size > 0)
+      out.push(
+        finding(
+          base,
+          'vat_reference_missing',
+          pk,
+          { ours: ref.get('5g')?.vat ?? null, theirs: fiveG },
+          refRows,
+          filings,
+          'use_reference_vat',
+        ),
+      );
+    if (receipt?.status === 'accepted' && !books.filed && main)
+      out.push(
+        finding(
+          base,
+          'vat_not_marked_filed',
+          pk,
+          { ours: ours5g, theirs: fiveG },
+          [{ key: 'vat.5g.vat', ours: ours5g, theirs: fiveG, difference: diff(ours5g, fiveG) }],
+          [...filings, receipt.fileId],
+          receipt.day ? 'mark_vat_filed' : null,
+        ),
+      );
+  }
+  if (correction) {
+    const old = amountOf(correction, 'vatcorr.total_old');
+    const made = amountOf(correction, 'vatcorr.total_new');
+    const change = amountOf(correction, 'vatcorr.difference') ?? diff(old, made);
+    out.push(
+      finding(
+        base,
+        'vat_correction',
+        pk,
+        { ours: null, theirs: made },
+        [
+          { key: 'vatcorr.total_old', ours: null, theirs: old, difference: null },
+          { key: 'vatcorr.total_new', ours: null, theirs: made, difference: null },
+          { key: 'vatcorr.difference', ours: null, theirs: change, difference: null },
+        ],
+        [correction.id],
+        null,
+      ),
+    );
+  }
+  if (receipt?.status === 'refused')
+    out.push(finding(base, 'vat_rejected', pk, { ours: null, theirs: null }, [], [receipt.fileId], null));
+  out.push(...receiptFindings(base, Boolean(main), evidence));
+  return out;
+}
+
+/** A filing without any receipt, or receipts and approvals whose filing isn't among the documents. */
+function receiptFindings(
+  base: Base,
+  hasFiling: boolean,
+  evidence: readonly AccountantFindingFile[],
+): FinanceAccountantFinding[] {
+  const { group } = base;
+  const papers = group.files.filter((f) => f.role === 'approval' || f.role === 'evidence');
+  if (hasFiling && evidence.length === 0 && group.mainFileId)
+    return [
+      finding(
+        base,
+        'return_without_receipt',
+        group.groupKey,
+        { ours: null, theirs: null },
+        [],
+        [group.mainFileId],
+        null,
+      ),
+    ];
+  if (!hasFiling && papers.length > 0)
+    return [
+      finding(
+        base,
+        'receipt_without_return',
+        group.groupKey,
+        { ours: null, theirs: null },
+        [],
+        papers.map((f) => f.id),
+        null,
+      ),
+    ];
+  return [];
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Annual accounts
+// ---------------------------------------------------------------------------------------------------------------
+
+/** The books' totals on a day: debit-positive sums turned into how the accounts write them (all positive). */
+export interface AccountantBalanceTotals {
+  assets: number;
+  liabilities: number;
+  /** Equity with the year's result in it. */
+  equity: number;
+  /** The year's result after tax; null for an opening (there is no year's result in it). */
+  result: number | null;
+}
+
+export interface AccountantAnnualBooks {
+  /** At the fiscal year's last day, when the books hold that day. */
+  closing: AccountantBalanceTotals | null;
+  /** The next year's opening balance, when the books start with one after this year. */
+  opening: AccountantBalanceTotals | null;
+  currency: string;
+}
+
+/** Whether two totals agree: a whole-euro figure of theirs against ours to the nearest euro, with a euro's room. */
+function sameTotal(ours: number, theirs: number): boolean {
+  if (theirs % 100 !== 0) return ours === theirs;
+  return Math.abs(Math.round(ours / 100) * 100 - theirs) <= 100;
+}
+
+function totalsRows(
+  main: AccountantFindingFile,
+  totals: AccountantBalanceTotals,
+): { rows: AccountantFindingRow[]; differs: boolean } {
+  const provisions = amountOf(main, 'annual.provisions');
+  const liabilities = amountOf(main, 'annual.liabilities');
+  const pairs: [string, number | null, number | null][] = [
+    ['annual.assets', totals.assets, amountOf(main, 'annual.assets')],
+    ['annual.equity', totals.equity, amountOf(main, 'annual.equity')],
+    // The books' liabilities hold the provisions too.
+    ['annual.liabilities', totals.liabilities, liabilities === null ? null : liabilities + (provisions ?? 0)],
+    ['annual.result_after_tax', totals.result, amountOf(main, 'annual.result_after_tax')],
+  ];
+  const rows: AccountantFindingRow[] = [];
+  let differs = false;
+  for (const [key, ours, theirs] of pairs) {
+    if (ours === null || theirs === null) continue;
+    if (!sameTotal(ours, theirs)) differs = true;
+    rows.push({ key, ours, theirs, difference: theirs - ours });
+  }
+  return { rows, differs };
+}
+
+/**
+ * What a year's annual accounts show against the books: totals that differ at the year's end (`annual_differs`), an
+ * opening of the next year that isn't what the accounts closed with (`opening_differs`), and accounts without the day
+ * they were adopted (`annual_not_adopted`).
+ */
+export function accountantAnnualFindings(
+  administrationId: string,
+  group: AccountantFindingGroup,
+  books: AccountantAnnualBooks,
+): FinanceAccountantFinding[] {
+  const base: Base = { administrationId, group, currency: books.currency };
+  const main = group.files.find((f) => f.id === group.mainFileId);
+  if (!main || group.fiscalYear === null) return [];
+  const fy = String(group.fiscalYear);
+  const out: FinanceAccountantFinding[] = [];
+  const equity = (rows: AccountantFindingRow[]) =>
+    rows.find((r) => r.key === 'annual.equity') ?? rows[0] ?? { ours: null, theirs: null };
+  if (books.closing) {
+    const { rows, differs } = totalsRows(main, books.closing);
+    if (differs) out.push(finding(base, 'annual_differs', fy, equity(rows), rows, [main.id], null));
+  }
+  if (books.opening) {
+    const { rows, differs } = totalsRows(main, books.opening);
+    if (differs) out.push(finding(base, 'opening_differs', fy, equity(rows), rows, [main.id], null));
+  }
+  const adopted = group.files.some((f) => dayOf(f, 'annual.adopted_on') !== null || f.kind === 'minutes');
+  if (main.kind === 'annual_accounts' && !adopted)
+    out.push(finding(base, 'annual_not_adopted', fy, { ours: null, theirs: null }, [], [main.id], null));
+  return out;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Corporate tax and dividend
+// ---------------------------------------------------------------------------------------------------------------
+
+export interface AccountantCorporateBooks {
+  /** The corporate tax recorded for that fiscal year (`finance_tax_assessments`, kind `vpb`), or null. */
+  assessment: number | null;
+  /** The books' result for the year, shown beside the taxable profit. */
+  result: number | null;
+  /** Whether the business can record a corporate tax bill (a BV). */
+  canAssess: boolean;
+  currency: string;
+}
+
+/**
+ * A corporate tax return's tax against the tax bill recorded for the year: missing or another amount is
+ * `corporate_tax_differs`, offering to record the return's tax as the bill for *Keep aside* (not for a refund).
+ */
+export function accountantCorporateTaxFindings(
+  administrationId: string,
+  group: AccountantFindingGroup,
+  books: AccountantCorporateBooks,
+): FinanceAccountantFinding[] {
+  const main = group.files.find((f) => f.id === group.mainFileId);
+  const theirs = amountOf(main, 'vpb.tax');
+  if (!main || theirs === null || group.fiscalYear === null || books.assessment === theirs) return [];
+  const base: Base = { administrationId, group, currency: books.currency };
+  const profit = amountOf(main, 'vpb.taxable_profit');
+  const rows: AccountantFindingRow[] = [
+    { key: 'vpb.tax', ours: books.assessment, theirs, difference: diff(books.assessment, theirs) },
+    ...(profit !== null || books.result !== null
+      ? [
+          {
+            key: 'vpb.taxable_profit',
+            ours: books.result,
+            theirs: profit,
+            difference: diff(books.result, profit),
+          },
+        ]
+      : []),
+  ];
+  return [
+    finding(
+      base,
+      'corporate_tax_differs',
+      String(group.fiscalYear),
+      { ours: books.assessment, theirs },
+      rows,
+      [main.id],
+      books.canAssess && theirs >= 0 ? 'add_tax_assessment' : null,
+    ),
+  ];
+}
+
+export interface AccountantDividendBooks {
+  /** The year-end checklist's dividend answers for the fiscal year the dividend was made available in. */
+  answer: { dividend: boolean | null; date: string | null; amount: number | null } | null;
+  /** Whether the checklist can take the answer (a BV whose checklist for that year is open). */
+  canAnswer: boolean;
+  currency: string;
+}
+
+/** The dividend a dividend tax return names, with its day. */
+export function accountantDividend(group: AccountantFindingGroup): {
+  amount: number | null;
+  day: string | null;
+} {
+  const main = group.files.find((f) => f.id === group.mainFileId);
+  return {
+    amount: amountOf(main, 'div.dividend'),
+    day: dayOf(main, 'div.made_available_on') ?? group.period?.from ?? null,
+  };
+}
+
+/**
+ * A dividend tax return against the year-end checklist: no dividend answered (`dividend_answer_missing`) or another
+ * amount or day (`dividend_differs`), each offering to save the return's day and amount as the answer.
+ */
+export function accountantDividendFindings(
+  administrationId: string,
+  group: AccountantFindingGroup,
+  books: AccountantDividendBooks,
+): FinanceAccountantFinding[] {
+  const main = group.files.find((f) => f.id === group.mainFileId);
+  const { amount, day } = accountantDividend(group);
+  if (!main || amount === null) return [];
+  const base: Base = { administrationId, group, currency: books.currency };
+  const key = day ?? String(group.fiscalYear ?? group.groupKey);
+  const answer = books.answer;
+  const suggestion = books.canAnswer && day ? 'save_dividend_answer' : null;
+  const ours = answer?.dividend === true ? answer.amount : null;
+  const rows: AccountantFindingRow[] = [
+    { key: 'div.dividend', ours, theirs: amount, difference: diff(ours, amount) },
+  ];
+  if (answer?.dividend !== true || answer.amount === null)
+    return [
+      finding(base, 'dividend_answer_missing', key, { ours, theirs: amount }, rows, [main.id], suggestion),
+    ];
+  if (answer.amount !== amount || (day !== null && answer.date !== day))
+    return [finding(base, 'dividend_differs', key, { ours, theirs: amount }, rows, [main.id], suggestion)];
+  return [];
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Files that wait, and the owner's marks
+// ---------------------------------------------------------------------------------------------------------------
+
+/** A file of the business without a group that waits for the owner because its period isn't the business's own. */
+export function accountantWaitingFindings(
+  administrationId: string,
+  files: readonly {
+    id: string;
+    topic: AccountantTopic;
+    period: AccountantPeriod | null;
+    problems: readonly { code: string }[];
+  }[],
+  currency: string,
+): FinanceAccountantFinding[] {
+  return files.flatMap((f) => {
+    if (!f.problems.some((p) => p.code === 'ambiguous_period')) return [];
+    const group: AccountantFindingGroup = {
+      id: '',
+      groupKey: '',
+      topic: f.topic,
+      period: f.period,
+      periodKey: null,
+      fiscalYear: null,
+      mainFileId: null,
+      files: [],
+    };
+    const made = finding(
+      { administrationId, group, currency },
+      'ambiguous_period',
+      f.id,
+      { ours: null, theirs: null },
+      [],
+      [f.id],
+      null,
+    );
+    return [{ ...made, groupId: null }];
+  });
+}
+
+/** The owner's mark on a finding, with the figures it had then. */
+export interface AccountantFindingMark {
+  key: string;
+  state: 'dismissed' | 'done';
+  ours: number | null;
+  theirs: number | null;
+}
+
+/**
+ * The findings with the owner's marks: a dismissed or done finding keeps its mark while its figures are the ones it
+ * was marked with, and opens again when either side moved.
+ */
+export function accountantMarked(
+  findings: readonly FinanceAccountantFinding[],
+  marks: readonly AccountantFindingMark[],
+): FinanceAccountantFinding[] {
+  const byKey = new Map(marks.map((m) => [m.key, m]));
+  return findings.map((f) => {
+    const mark = byKey.get(f.key);
+    const holds = mark && mark.ours === f.ours && mark.theirs === f.theirs;
+    return { ...f, state: holds ? mark.state : 'open' };
+  });
+}
+
+/** The order findings are listed in: oldest period or year first, then by kind. */
+export function compareAccountantFindings(a: FinanceAccountantFinding, b: FinanceAccountantFinding): number {
+  const when = (f: FinanceAccountantFinding) =>
+    f.period?.from ?? (f.fiscalYear !== null ? fiscalYearRange(f.fiscalYear).from : '~');
+  const order = (x: string, y: string) => (x < y ? -1 : x > y ? 1 : 0);
+  return order(when(a), when(b)) || order(a.kind, b.kind) || order(a.key, b.key);
+}
+
+/** A VAT period's dates, for a group that names only its key. */
+export function accountantPeriodOf(key: PeriodKey): AccountantPeriod {
+  return periodRange(key);
+}
