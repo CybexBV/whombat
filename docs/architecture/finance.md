@@ -2853,8 +2853,9 @@ assistant tools (FIN-3100…3111).
 - **A ZIP's review.** Read once in the background, centrally (`reviewZipOnDisk`): an encrypted, nested, linked,
   overlapping or absolute entry, too many entries, too many bytes or a compression ratio past
   `FINANCE_ACCOUNTANT_ZIP_MAX_RATIO` refuses it or the entry. The folders are the files' own: a single wrapper folder
-  around the businesses' folders is looked through, and directory records and system clutter (`__MACOSX`) aren't
-  listed. Each folder gets the business its files' numbers name
+  around several businesses' folders is looked through (the portal's index files beside them keep the wrapper as their
+  folder; a business's year folders are never split off), and directory records and system clutter (`__MACOSX`)
+  aren't listed. Each folder gets the business its files' numbers name
   (VAT number, RSIN, KvK number, a legal name only as the weakest hint; a folder's name never decides). When only one
   folder belongs to a business and no number matches, it starts in the business the ZIP was added in, without a
   suggestion. A private person's folder is left out. The owner sees every folder and file with its kind, period, whether

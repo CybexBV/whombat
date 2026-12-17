@@ -32,4 +32,42 @@ describe('a ZIP review’s folders', () => {
     expect(m.folders.map((f) => f.key)).toEqual(['Export/Alpha BV/', 'Export/Beta BV/']);
     expect(m.entries.map((e) => e.path)).toEqual(['Export/Alpha BV/a.pdf', 'Export/Beta BV/b.pdf']);
   });
+
+  it('keeps the portal’s index in the wrapper, beside the businesses’ folders', () => {
+    const m = manifestOf(
+      {
+        ok: true,
+        entries: [
+          file('export/index.json', 1),
+          file('export/Alpha BV/2026/a.xbrl', 2),
+          file('export/Beta BV/2026/b.xbrl', 3),
+          file('export/Prive/2025/c.pdf', 4),
+        ],
+        skipped: [],
+      },
+      [],
+      new Set(),
+      { adminHint: null, zipName: 'export.zip' },
+    );
+    expect(m.folders.map((f) => f.key).sort()).toEqual([
+      'export/',
+      'export/Alpha BV/',
+      'export/Beta BV/',
+      'export/Prive/',
+    ]);
+  });
+
+  it('keeps one business’s year folders together', () => {
+    const m = manifestOf(
+      {
+        ok: true,
+        entries: [file('Alpha BV/2025/a.xbrl', 1), file('Alpha BV/2026/Q1/b.xbrl', 2)],
+        skipped: [],
+      },
+      [],
+      new Set(),
+      { adminHint: null, zipName: 'alpha.zip' },
+    );
+    expect(m.folders.map((f) => f.key)).toEqual(['Alpha BV/']);
+  });
 });

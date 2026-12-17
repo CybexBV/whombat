@@ -305,16 +305,23 @@ export async function reviewBatch(services: Services, burrowId: string, batchId:
 
 const firstPart = (path: string) => path.split('/');
 
-/** The folder each file is in, for the review: below the folders every file shares (one wrapping export folder). */
+/** A folder named for a year or a period (`2026`, `2026-Q1`): a business's own subfolder, never a business. */
+const PERIOD_FOLDER = /^(19|20)\d{2}([ _-]?(q[1-4]|\d{2}))?$/i;
+
+/**
+ * The folder each file is in, for the review: its top folder, or, when every file sits in one wrapping export folder
+ * with several businesses' folders in it, the folder below that. Files beside those folders in the wrapper (the
+ * portal's index) keep the wrapper itself; a single business's year folders are never peeled into folders of their own.
+ */
 function folderKeys(paths: readonly string[]): (path: string) => string {
   const dirs = paths.map((p) => firstPart(p).slice(0, -1));
-  let common = 0;
-  const first = dirs[0] ?? [];
-  while (common < first.length && dirs.every((d) => d.length > common + 1 && d[common] === first[common]))
-    common++;
+  const tops = new Set(dirs.filter((d) => d.length > 0).map((d) => d[0]));
+  const children = new Set(dirs.filter((d) => d.length > 1).map((d) => d[1] ?? ''));
+  const wrapped =
+    tops.size === 1 && children.size > 1 && [...children].some((c) => !PERIOD_FOLDER.test(c.trim()));
   return (path) => {
     const parts = firstPart(path).slice(0, -1);
-    const kept = parts.slice(0, Math.min(parts.length, common + 1));
+    const kept = parts.slice(0, Math.min(parts.length, wrapped ? 2 : 1));
     return kept.length > 0 ? `${kept.join('/')}/`.slice(0, 500) : '';
   };
 }
