@@ -5,6 +5,7 @@
  */
 import type { ThingPageTab } from '@whombat/core';
 import type { TrackedFacts } from '../../changes/diff';
+import type { ConnectionViewer } from '../../connections/store';
 import type { CatalogConnectionRow } from '../../connections/types';
 import type { Tx } from '../../db/client';
 import type { StoredProtection } from '../../db/schema/index';
@@ -65,6 +66,8 @@ export interface KindActionInput {
 }
 
 export interface KindActionCtx {
+  /** Only a direct press. Absent for the assistant, previews and Undo. */
+  pressedBy?: ConnectionViewer;
   services: Services;
   row: CatalogConnectionRow;
   now: Date;

@@ -8,7 +8,7 @@ import type { CatalogConnectionRow } from '../../../connections/types';
 import { LinkGatewayControlFailure, type LinkGatewayFailureCode } from '../../../link-gateway/control';
 import { linkGatewayFor, linkGatewaySecretOf } from '../../../link-gateway/service';
 import type { Services } from '../../../services';
-import { latestRead } from '../read';
+import { LIVE_CACHE_MS, latestRead } from '../read';
 
 /** The Pixel's report, which the service has only while the phone answers. */
 export type Report = NonNullable<LinkGatewayStatus['phone']['report']>;
@@ -47,6 +47,12 @@ export async function readLinkGateway(
   }
 }
 
-/** The newest reading for a page or a tab: the cached one while it is fresh, else a new one. */
-export const pageRead = (services: Services, row: CatalogConnectionRow) =>
-  latestRead(services, keyOf(row), row, () => readLinkGateway(services, row), { ttlMs: PAGE_TTL_MS });
+// During a short computer session, refresh the countdown with the page's five-second poll.
+export async function pageRead(services: Services, row: CatalogConnectionRow) {
+  const read = (ttlMs: number) =>
+    latestRead(services, keyOf(row), row, () => readLinkGateway(services, row), { ttlMs });
+  const result = await read(PAGE_TTL_MS);
+  return result.ok && result.value.adb && result.value.adb.session !== 'closed' && !result.refreshing
+    ? read(LIVE_CACHE_MS)
+    : result;
+}

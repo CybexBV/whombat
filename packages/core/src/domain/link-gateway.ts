@@ -26,6 +26,7 @@ export const LINK_GATEWAY_CONTROL_OPS = [
   'status',
   'action',
   'settings',
+  'adb',
 ] as const;
 export type LinkGatewayControlOp = (typeof LINK_GATEWAY_CONTROL_OPS)[number];
 
@@ -37,6 +38,7 @@ export const LINK_GATEWAY_CONTROL_PATHS = {
   status: '/v1/status',
   action: '/v1/action',
   settings: '/v1/settings',
+  adb: '/v1/adb',
 } as const satisfies Record<LinkGatewayControlOp, string>;
 
 /** The ops that only look: everything else changes something. */
@@ -73,6 +75,7 @@ export const LINK_GATEWAY_CONTROL_DEADLINES_MS = {
   status: 8000,
   action: 8000,
   settings: 2000,
+  adb: 12000,
 } as const;
 
 const MAX_COUNT = 2147483647;
@@ -476,6 +479,36 @@ export const LinkGatewayFailoverSettings = z.strictObject({
 });
 export type LinkGatewayFailoverSettings = z.infer<typeof LinkGatewayFailoverSettings>;
 
+// Owner presses on the box only. Neither the phone protocol nor connection tools take these actions.
+export const LINK_GATEWAY_ADB_ACTIONS = ['enable', 'disable', 'check', 'start', 'open', 'close'] as const;
+export type LinkGatewayAdbAction = (typeof LINK_GATEWAY_ADB_ACTIONS)[number];
+
+export const LinkGatewayAdb = z
+  .object({
+    enabled: z.boolean(),
+    state: z.enum(['off', 'absent', 'unauthorized', 'unknown', 'ready', 'busy', 'unavailable']),
+    version: z
+      .string()
+      .regex(/^[0-9]{1,9}\.[0-9]{1,9}\.[0-9]{1,9}$/)
+      .optional(),
+    running: z.boolean().optional(),
+    idle: z.boolean().optional(),
+    session: z.enum(['closed', 'waiting', 'connected']),
+    remaining_s: int(0, 600),
+    fingerprint: z
+      .string()
+      .regex(/^(?:[0-9A-F]{2}:){15}[0-9A-F]{2}$/)
+      .optional(),
+    result: z
+      .enum(['started', 'already_running', 'not_idle', 'not_installed', 'unconfirmed', 'blocked'])
+      .optional(),
+  })
+  .refine((a) => a.session === 'connected' || a.remaining_s <= (a.session === 'waiting' ? 60 : 0), {
+    message: 'A closed session has no time left and a waiting one has at most a minute',
+    path: ['remaining_s'],
+  });
+export type LinkGatewayAdb = z.infer<typeof LinkGatewayAdb>;
+
 /** Each op's body. Every one carries the secret; unknown fields are refused. */
 export const LINK_GATEWAY_CONTROL_REQUESTS = {
   provision: z.strictObject({ secret: LinkGatewaySecret, ttl_s: TtlS.optional() }),
@@ -484,6 +517,7 @@ export const LINK_GATEWAY_CONTROL_REQUESTS = {
   status: z.strictObject({ secret: LinkGatewaySecret }),
   action: z.strictObject({ secret: LinkGatewaySecret, action: LinkGatewayAction }),
   settings: z.strictObject({ secret: LinkGatewaySecret, failover: LinkGatewayFailoverSettings }),
+  adb: z.strictObject({ secret: LinkGatewaySecret, action: z.enum(LINK_GATEWAY_ADB_ACTIONS) }),
 } as const satisfies Record<LinkGatewayControlOp, z.ZodType>;
 export type LinkGatewayControlRequest<Op extends LinkGatewayControlOp> = z.infer<
   (typeof LINK_GATEWAY_CONTROL_REQUESTS)[Op]
@@ -566,13 +600,19 @@ export const LinkGatewayFailover = z
 export type LinkGatewayFailover = z.infer<typeof LinkGatewayFailover>;
 
 /** What `status` answers. It only looks. */
-export const LinkGatewayStatus = z.object({
-  v: V,
-  lease: LinkGatewayLease,
-  usb: z.object({ state: z.enum(LINK_GATEWAY_USB_STATES), speed_mbps: int(1, 1_000_000).optional() }),
-  phone: LinkGatewayPhone,
-  failover: LinkGatewayFailover,
-});
+export const LinkGatewayStatus = z
+  .object({
+    v: V,
+    lease: LinkGatewayLease,
+    usb: z.object({ state: z.enum(LINK_GATEWAY_USB_STATES), speed_mbps: int(1, 1_000_000).optional() }),
+    phone: LinkGatewayPhone,
+    failover: LinkGatewayFailover,
+    adb: LinkGatewayAdb.optional(),
+  })
+  .refine((s) => !s.adb || s.lease.state === 'active', {
+    message: 'Only an active lease has USB diagnostics',
+    path: ['adb'],
+  });
 export type LinkGatewayStatus = z.infer<typeof LinkGatewayStatus>;
 
 export const LINK_GATEWAY_UNPAIR_RESULTS = ['done', 'unreachable', 'refused', 'skipped'] as const;
@@ -585,6 +625,7 @@ export const LINK_GATEWAY_CONTROL_REPLIES = {
   status: LinkGatewayStatus,
   action: z.object({ result: view.ActionResult }),
   settings: z.object({ failover: LinkGatewayFailover }),
+  adb: z.object({ adb: LinkGatewayAdb }),
 } as const satisfies Record<LinkGatewayControlOp, z.ZodType>;
 export type LinkGatewayControlReply<Op extends LinkGatewayControlOp> = z.infer<
   (typeof LINK_GATEWAY_CONTROL_REPLIES)[Op]

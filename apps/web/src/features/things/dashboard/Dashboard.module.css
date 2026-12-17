@@ -671,6 +671,7 @@
 }
 
 .lineText small {
+  overflow-wrap: anywhere;
   font-size: 12.5px;
 }
 

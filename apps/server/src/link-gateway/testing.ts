@@ -10,6 +10,7 @@ import {
   LINK_GATEWAY_CONTROL_ERROR_STATUS,
   LINK_GATEWAY_CONTROL_PATHS,
   LINK_GATEWAY_CONTROL_REPLIES,
+  type LinkGatewayAdb,
   type LinkGatewayControlErrorCode,
   type LinkGatewayControlOp,
   type LinkGatewayFailoverSettings,
@@ -48,6 +49,8 @@ export interface FakeLinkGateway {
   pixelCode: string | null;
   /** The Pixel's state when it isn't about the code (absent, not_enabled …). */
   phone: LinkGatewayPhoneState;
+  /** The latest USB diagnostics. A test sets the operation reply with raw.adb. */
+  adb: LinkGatewayAdb | null;
   /** The backup's saved settings. */
   failover: LinkGatewayFailoverSettings;
   /** The next action's immediate outcome. */
@@ -75,6 +78,7 @@ export async function startFakeLinkGateway(socketPath: string): Promise<FakeLink
     lease: null,
     pixelCode: null,
     phone: 'ready',
+    adb: null,
     failover: { enabled: false, budget_mb: null },
     outcome: 'accepted',
     unpair: 'done',
@@ -148,7 +152,11 @@ export async function startFakeLinkGateway(socketPath: string): Promise<FakeLink
             usb: { state: 'ready' },
             phone: phoneNow(code),
             failover: failoverNow(),
+            ...(fake.adb ? { adb: fake.adb } : {}),
           });
+        case 'adb':
+          if (fake.lease !== code) return refuse('no_lease');
+          return fake.adb ? send(200, { adb: fake.adb }) : refuse('not_found');
         case 'action':
           if (fake.lease !== code) return refuse('no_lease');
           return send(

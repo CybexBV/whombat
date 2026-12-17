@@ -1,4 +1,9 @@
-import { LINK_GATEWAY_TOOLS, type LinkGatewayStatus, ThingPagePanel } from '@whombat/core';
+import {
+  LINK_GATEWAY_TOOLS,
+  type LinkGatewayAdb,
+  type LinkGatewayStatus,
+  ThingPagePanel,
+} from '@whombat/core';
 import { describe, expect, it } from 'vitest';
 import type { CatalogConnectionRow } from '../../../connections/types';
 import { localizeTreeUncached } from '../../../i18n/phrases';
@@ -684,5 +689,75 @@ describe('the page in Dutch', () => {
     }
     expect(localizeTreeUncached({ right: 'Ended 1 h ago' }, 'nl-NL').right).toContain('1 uur');
     expect(localizeTreeUncached({ hint: WIFI_STANDBY_HINT }, 'nl-NL').hint).not.toBe(WIFI_STANDBY_HINT);
+  });
+});
+
+describe('the owner’s USB controls', () => {
+  const off: LinkGatewayAdb = { enabled: false, state: 'off', session: 'closed', remaining_s: 0 };
+  const fingerprint = 'AB:CD:EF:00:11:22:33:44:55:66:77:88:99:AA:BB:CC';
+  const ready: LinkGatewayAdb = {
+    ...off,
+    enabled: true,
+    state: 'ready',
+    version: '0.20.1',
+    running: false,
+    idle: true,
+  };
+  function rows(adb: LinkGatewayAdb, who = manage, s = status()) {
+    const view = linkGatewayView({ ...s, adb }, who, NOW, null, true);
+    expect(slotProblems(view)).toEqual([]);
+    const p = panel(view, 'adb');
+    if (p?.kind !== 'list') throw new Error('missing USB actions');
+    const nl = localizeTreeUncached({ catalogId: 'link_gateway', panels: [p] }, 'nl-NL').panels[0];
+    ThingPagePanel.parse(p);
+    ThingPagePanel.parse(nl);
+    expect(nl?.title).toBe('USB-foutopsporing');
+    expect(nl?.items.map((i) => i.title)).not.toContain('Full ADB access');
+    return { view, buttons: p.items.flatMap((i) => i.actions ?? []), nl: nl?.items, items: p.items };
+  }
+
+  it('only shows checks on the owner’s page, with full access a separate confirmation even when checks are off', () => {
+    expect(panel(linkGatewayView({ ...status(), adb: off }, manage, NOW), 'adb')).toBeUndefined();
+    const { buttons, nl } = rows(off);
+    expect(buttons.map((b) => b.action)).toEqual(['adb_enable', 'adb_open']);
+    expect(buttons[1]?.confirm?.body).toMatch(/60.*10/);
+    expect(nl?.at(-1)?.actions?.[0]?.confirm?.body).toContain('Kijken en oplossen');
+    expect(rows(off, rowOf('read')).buttons.every((b) => !b.allowed && b.reason)).toBe(true);
+  });
+
+  it('shows the fingerprint while Android waits, and the last check’s facts even with no Gateway report', () => {
+    const pair = rows({ ...off, enabled: true, state: 'unauthorized', fingerprint });
+    expect(pair.nl?.find((i) => i.id === 'fingerprint')?.detail).toBe(fingerprint);
+    expect(pair.nl?.[0]?.detail).toContain('vingerafdruk');
+    const s = status();
+    s.phone = { state: 'unreachable' };
+    const seen = rows(ready, manage, s);
+    expect(seen.nl?.[0]?.detail).toMatch(/0\.20\.1.*gestopt.*vrij/);
+    expect(seen.buttons.find((b) => b.action === 'adb_start')?.allowed).toBe(true);
+    for (const change of [
+      { running: true },
+      { idle: false },
+      { idle: undefined },
+      { running: undefined },
+      { state: 'unknown' as const },
+    ]) {
+      expect(
+        rows({ ...ready, ...change }, manage, s).buttons.some((b) => b.action === 'adb_start' && b.allowed),
+      ).toBe(false);
+    }
+    expect(rows(off, manage, s).buttons.map((b) => b.allowed)).toEqual([false, true]);
+  });
+
+  it('keeps Close in reach during backup and refreshes the time left', () => {
+    const s = status({ failover: { state: 'active' } });
+    const { buttons } = rows(ready, manage, s);
+    for (const action of ['adb_start', 'adb_open'])
+      expect(buttons.find((b) => b.action === action)?.allowed).toBe(false);
+    for (const session of ['waiting', 'connected'] as const) {
+      const shown = rows({ ...off, session, remaining_s: 42 }, manage, s);
+      expect(shown.view.refreshS).toBe(5);
+      expect(shown.buttons.at(-1)).toMatchObject({ action: 'adb_close', allowed: true });
+      expect(shown.nl?.at(-1)?.detail).toContain('Nog 42 s');
+    }
   });
 });
