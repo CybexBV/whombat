@@ -174,6 +174,20 @@ describe('which business', () => {
     expect(
       accountantPlacement(ids({ vatNumbers: ['NL111222333B01'], kvks: ['87654321'] }), 'fad_holding', both),
     ).toEqual({ administrationId: null, problem: 'other_business' });
+    // A fiscal unity's shared VAT number says nothing of whose it is: another trade-register number holds it, also
+    // when the box doesn't know that number as the other business's.
+    const unity = 'NL999888777B01';
+    const a = { ...holding, vatIds: [...holding.vatIds, unity] };
+    const b = { ...studio, kvk: null, vatIds: [...studio.vatIds, unity] };
+    expect(
+      accountantPlacement(ids({ vatNumbers: [unity], kvks: ['87654321'] }), 'fad_holding', [a, b]),
+    ).toEqual({ administrationId: null, problem: 'unknown_business' });
+    expect(
+      accountantPlacement(ids({ vatNumbers: [unity, 'NL111222333B01'], kvks: ['99999999'] }), 'fad_holding', [
+        a,
+        b,
+      ]),
+    ).toEqual({ administrationId: 'fad_holding', problem: null });
   });
 
   it('suggests a folder’s business by what most of its files name, and none on a tie', () => {
