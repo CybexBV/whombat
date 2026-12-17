@@ -118,6 +118,38 @@ describe('VAT', () => {
     expect(found.some((f) => f.kind === 'vat_reference_missing')).toBe(false);
   });
 
+  it('leaves out of a filed return’s comparison the boxes it has no concept for', () => {
+    const filedRet = file(
+      'filed',
+      { readSource: 'xbrl' },
+      {
+        'vat.1a.base': eur(1_000_000),
+        'vat.1a.vat': eur(210_000),
+        'vat.5a.vat': eur(210_000),
+        'vat.5b.vat': eur(50_000),
+        'vat.5g.vat': eur(160_000),
+      },
+    );
+    const matching = books({
+      rubrics: [
+        { rubric: '1a', base: 1_000_000, vat: 210_000, baseWhole: 10_000, vatWhole: 2_100 },
+        { rubric: '5a', base: null, vat: 210_000, baseWhole: null, vatWhole: 2_100 },
+        { rubric: '5b', base: null, vat: 50_000, baseWhole: null, vatWhole: 500 },
+        { rubric: '5c', base: null, vat: 160_000, baseWhole: null, vatWhole: 1_600 },
+        { rubric: '5g', base: null, vat: 160_000, baseWhole: null, vatWhole: 1_600 },
+      ],
+      reference: [
+        { rubric: '1a', base: 1_000_000, vat: 210_000 },
+        { rubric: '5a', base: null, vat: 210_000 },
+        { rubric: '5b', base: null, vat: 50_000 },
+        { rubric: '5c', base: null, vat: 160_000 },
+        { rubric: '5g', base: null, vat: 160_000 },
+      ],
+    });
+    const found = accountantVatFindings('fad_a', group([filedRet]), matching);
+    expect(found.filter((f) => f.kind === 'vat_differs' || f.kind === 'vat_reference_missing')).toEqual([]);
+  });
+
   it('takes a correction’s boxes and new total over the return’s, and shows the correction', () => {
     const corr = file(
       'corr',

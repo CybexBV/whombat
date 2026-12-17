@@ -27,6 +27,7 @@ import type {
   FinanceAccountantFinding,
 } from '../domain/finance-accountant.js';
 import { accountantNewestFirst } from './accountant-groups.js';
+import { VAT_RETURN_CONCEPTS } from './accountant-taxonomy.js';
 import { fiscalYearRange, periodRange } from './periods.js';
 import { rubricColumns } from './vat-nl.js';
 
@@ -282,6 +283,16 @@ export function accountantReceipt(group: AccountantFindingGroup): {
  * accepted (`vat_rejected`), and a return without a receipt or a receipt without its return. `books` is null when the
  * books can't hold a Dutch return (not in euros): then only what the documents show among themselves.
  */
+/** The boxes a filed return has a concept for: only these are 0 when it leaves them out (5c–5f never are). */
+const FILED_BOXES: ReadonlySet<string> = new Set(
+  Object.values(VAT_RETURN_CONCEPTS).map((c) => `${c.rubric}.${c.column}`),
+);
+
+/** A box the return leaves out: 0 on a filed return that has a concept for it, otherwise unknown. */
+function omitted(filed: boolean, rubric: VatRubric, column: 'base' | 'vat'): number | null {
+  return filed && FILED_BOXES.has(`${rubric}.${column}`) ? 0 : null;
+}
+
 export function accountantVatFindings(
   administrationId: string,
   group: AccountantFindingGroup,
@@ -305,7 +316,9 @@ export function accountantVatFindings(
       const columns = rubricColumns(rubric);
       for (const column of ['base', 'vat'] as const) {
         if (!columns[column]) continue;
-        const theirs = boxes.get(rubric)?.[column] ?? (filed ? 0 : null);
+        const theirs = boxes.get(rubric)?.[column] ?? omitted(filed, rubric, column);
+        // A box a filed return has no concept for (5c–5f) can't be compared with it.
+        if (filed && theirs === null) continue;
         const ours = booksFigure(ourRow.get(rubric), column, theirs);
         if (ours === 0 && (theirs === null || theirs === 0)) continue;
         if (theirs !== null && ours !== theirs) differs = true;
@@ -325,11 +338,12 @@ export function accountantVatFindings(
       for (const column of ['base', 'vat'] as const) {
         if (!columns[column]) continue;
         // A filed return leaves out its nil boxes, so there a missing box and an empty kept figure are both 0.
-        const theirs = boxes.get(rubric)?.[column] ?? (filed ? 0 : null);
+        const theirs = boxes.get(rubric)?.[column] ?? omitted(filed, rubric, column);
         const kept = ref.get(rubric)?.[column] ?? null;
-        if (theirs === null && kept === null) continue;
-        if (filed ? (theirs ?? 0) !== (kept ?? 0) : theirs !== kept) same = false;
+        // On a filed return a box is unknown only when it has no concept for it (5c–5f): that box isn't compared.
+        if (theirs === null && (kept === null || filed)) continue;
         if (filed && !theirs && !kept) continue;
+        if (theirs !== kept) same = false;
         refRows.push({ key: `vat.${rubric}.${column}`, ours: kept, theirs, difference: diff(kept, theirs) });
       }
     }
