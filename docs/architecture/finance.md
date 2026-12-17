@@ -2857,36 +2857,45 @@ assistant tools (FIN-3100…3111).
   suggestion. A private person's folder is left out. The owner sees every folder and file with its kind, period, whether
   Finance already has the same bytes, and its problems, and saves choices, adds or drops (each with the review's
   `version`; a decision on figures the owner didn't see is refused as stale). Nothing is kept before Add; then only the
-  chosen files become originals and are read into their businesses in small steps a restart picks up again. A review
+  chosen files become originals and are read into their businesses in small steps a restart (or a failed step) picks
+  up again; a finished review no longer lists the folders left out. A review
   not decided within `FINANCE_ACCOUNTANT_BATCH_HOURS` expires, and Finance's hourly round removes its ZIP.
 - **Which business.** A file goes to the business it was added for unless its own numbers name another: then it is
   held in none (`other_business`), as is a file whose numbers name no business on the box but contradict the chosen one
-  (`unknown_business`). Held files show only as counts in the held list, never in another business's screens. The
-  owner's own choice (assign, private) stays, and a file put back in a business is read again.
+  (`unknown_business`), and one whose numbers name another business by a number the chosen one doesn't have (a VAT
+  number two businesses share as a fiscal unity alone keeps the chosen one). Held files, private ones included, show
+  only as counts in the held list, never in another business's screens. The owner's own choice (assign, private)
+  stays, a file put back in a business is read again, and any AI read of the file that is still going ends.
 - **Filings and versions** (`group.ts`, core `accountant-groups.ts`). Each live file joins the filing its topic and
   period name; a receipt without a period joins the return whose reference it answers. A VAT file whose period is not
   one of the business's own VAT periods waits loose (`ambiguous_period`) until the owner gives one of those periods; a
-  VAT correction over several periods (a whole year) is a filing of its own, with only its old and new totals. Within a filing one version is current
-  (the newest made, or the one the owner made current); the others stay visible as `superseded` or `same_filing`. The
-  same bytes are kept once (`same_content`).
+  VAT correction over several periods (a whole year) is a filing of its own, with only its old and new totals. A file's
+  fiscal year follows its period and the business's first month. Within a filing one version is current: the one the
+  owner made current, else a filed format (XBRL, iXBRL, Digipoort) before a print or what AI read, else the newest made;
+  the others stay visible as `superseded` or `same_filing`. The same bytes are kept once (`same_content`).
 - **The comparison** (`findings.ts`, core `accountant-findings.ts`), read again whenever it is asked for, per filing of
   the business's own files and only against its own books: a VAT return against the period's return as Reports makes it
-  (whole euros, as filed), against the figures kept to compare with and against whether the period is marked filed; a
-  VAT correction; a refused or missing Digipoort receipt; the annual accounts against the balance at the year's end and
-  the next year's opening; whether the accounts were adopted; corporate tax against the recorded tax; dividend against
+  (whole euros, as filed; a box a filed XBRL return leaves out counts as 0), against the figures kept to compare with
+  and against whether the period is marked filed; a VAT correction; a refused or missing Digipoort receipt; the annual
+  accounts (their closing figures from the context ending on the year's last day) against the balance at the year's end
+  and the next year's opening; whether the accounts were adopted (by minutes naming that year, or of that year);
+  corporate tax against the recorded tax; dividend against
   the year-end checklist's dividend answers. Corporate tax years that ended before the books start are not compared. The VAT boxes are mapped from the concepts' labels
   (`ACCOUNTANT_VAT_BOXES_INFERRED`), so the screens show them as to check. The EU sales list and dividend payments in the
-  ledger are not compared.
+  ledger are not compared. A difference is the books' figure minus the accountant's, as in With your accountant.
 - **Findings and presses.** Each open finding is a To do row of kind `accountant` (key `a:<business>:<finding>`, only for
   apps from `FINANCE_ACCOUNTANT_MINOR`; it counts in To do's totals but stays out of a VAT period's review and the
   subsets). A finding offers at most one press, which runs through Finance's own change with that change's checks and
   only for the figures the owner saw: use the accountant's VAT figures to compare with (`finance.referenceSetVat`,
-  replacing figures typed before, which the finding says and labels as kept to compare), mark the return filed by the accountant, save the dividend answer, or add the tax
-  assessment. Dismissed findings stay away until their figures move (`finance_accountant_finding_marks`).
+  replacing figures typed before, which the finding says and labels as kept to compare), mark the return filed by the
+  accountant (only from a Digipoort answer, in whole euros), save the dividend answer, or add the tax assessment. Each
+  finding carries a `digest` of what it shows; a press sends it back and is refused as stale when it moved, and a
+  finding the owner put away (`finance_accountant_finding_marks`) comes back when its digest changes.
 - **AI** (`accountant/ai/`, core `accountant-ai.ts`). A file the rules could not tell waits (`waits_for_ai`) in a
   business whose AI reading is on and is read at once (`accountantFileWaitsForAi`, and a one-minute round for the rest),
   at most three of a box's files at a time;
-  the owner's Read with AI asks again. It is never sent when it has no business, is a person's own, private, removed
+  the owner's Read with AI asks again, refused for a refused, still-reading or filed-format file (`not_ready` with
+  `refused`, `reading` or `final`). The round skips files it may never send (refused, filed formats, a person's own). It is never sent when it has no business, is a person's own, private, removed
   or described by the owner. Each read is a quiet `finance_read` turn tied to its file by its thread id (`msg_` and the
   file id's body); it sees only the file's text and its business's name, legal form, VAT cadence and fiscal-year
   start, and its only tool is `finance_accountant_report`. Consent is checked when the read starts, when its context
