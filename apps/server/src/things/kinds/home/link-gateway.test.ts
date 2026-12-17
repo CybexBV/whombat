@@ -706,7 +706,8 @@ describe('the owner’s USB controls', () => {
   function rows(adb: LinkGatewayAdb, who = manage, s = status()) {
     const view = linkGatewayView({ ...s, adb }, who, NOW, null, true);
     expect(slotProblems(view)).toEqual([]);
-    const p = panel(view, 'adb');
+    // On the Pixel tab always; on the Summary too while Gateway is silent, stopped or a session is open.
+    const p = panel(view, 'adb') ?? view.tabs[0]?.panels.find((x) => x.id === 'adb');
     if (p?.kind !== 'list') throw new Error('missing USB actions');
     const nl = localizeTreeUncached({ catalogId: 'link_gateway', panels: [p] }, 'nl-NL').panels[0];
     ThingPagePanel.parse(p);
