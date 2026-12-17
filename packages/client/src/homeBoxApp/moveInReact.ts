@@ -99,9 +99,9 @@ export async function runHomeMoveInStarts(
  * The start screens' page (owners and admins): Home Assistant's dashboards with who opens which first, the asker's own
  * dashboards and start, their choices (`choose` merges), the plan they make, and Copy (`run`), which copies the plan's
  * dashboards once each. A second Copy while one runs does nothing, and once they are in, `ha.dashboards` says so and the
- * plan leaves them out.
+ * plan leaves them out unless the person explicitly restarts onboarding.
  */
-export function useHomeMoveInStarts(api: HomeAppApi | null, enabled = true) {
+export function useHomeMoveInStarts(api: HomeAppApi | null, enabled = true, restart = false) {
   const qc = useQueryClient();
   const ha = useHomeHaDashboards(api, enabled);
   const mine = useHomeDashboards(api, enabled);
@@ -111,8 +111,8 @@ export function useHomeMoveInStarts(api: HomeAppApi | null, enabled = true) {
     [],
   );
   const plan = useMemo(
-    () => (ha.data && mine.data ? homeMoveInStartPlan(ha.data, mine.data, choices) : null),
-    [ha.data, mine.data, choices],
+    () => (ha.data && mine.data ? homeMoveInStartPlan(ha.data, mine.data, choices, restart) : null),
+    [ha.data, mine.data, choices, restart],
   );
   const [copying, setCopying] = useState<HomeMoveInStartStep | null>(null);
   /** The copying under way: Copy again while it runs answers with it, so nothing is copied twice. */

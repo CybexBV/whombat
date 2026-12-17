@@ -12,6 +12,17 @@ export const HOME_MOVE_IN_WORDS = treeCatalogs(
     member: 'Only an owner or admin brings things in from Home Assistant.',
     when: { today: 'at {time}', day: 'on {day}' },
     older: '{home} runs an older Whombat Home. This comes once it has updated.',
+    restart: {
+      label: 'Restart onboarding from scratch',
+      title: 'Start the move again?',
+      body: 'Restarting keeps your devices, routines and dashboards. If you copy a dashboard again, Home keeps both copies and your current start screen.',
+      pick: 'Choose Home Assistant again, then review what to bring in.',
+      locked:
+        'The current controls stay in place. Review what to bring in using the same Home Assistant connection.',
+      note: 'Saving a new import updates Home and turns off temporary light control through Home Assistant.',
+      confirm: 'Restart onboarding',
+      cancel: 'Cancel',
+    },
     starts: {
       title: 'Your start screens',
       lead: 'Home can open on the dashboards you and your household opened first in Home Assistant.',
@@ -271,6 +282,17 @@ export const HOME_MOVE_IN_WORDS = treeCatalogs(
     member: 'Alleen een eigenaar of beheerder haalt dingen binnen uit Home Assistant.',
     when: { today: 'om {time}', day: 'op {day}' },
     older: '{home} draait een oudere Whombat Home. Dit komt na de update.',
+    restart: {
+      label: 'Opnieuw beginnen met instellen',
+      title: 'Opnieuw beginnen met overzetten?',
+      body: 'Doorloop de stappen opnieuw. Je apparaten, routines en dashboards blijven in Thuis. Je maakt een nieuwe kopie van elk dashboard dat je kiest. Je bestaande startscherm blijft hetzelfde.',
+      pick: 'Kies Home Assistant opnieuw en bekijk wat je wilt binnenhalen.',
+      locked:
+        'De bediening blijft zoals die is. Bekijk wat je wilt binnenhalen via dezelfde verbinding met Home Assistant.',
+      note: 'Als je opnieuw binnenhaalt, werkt Thuis je gegevens bij en gaat tijdelijk schakelen via Home Assistant uit.',
+      confirm: 'Opnieuw beginnen',
+      cancel: 'Annuleren',
+    },
     starts: {
       title: 'Je startschermen',
       lead: 'Thuis kan openen op de dashboards die jij en je huisgenoten in Home Assistant als eerste openden.',
