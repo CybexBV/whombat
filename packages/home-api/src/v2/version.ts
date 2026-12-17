@@ -148,5 +148,15 @@ export {
  * The owner grants and revokes at the revision seen (`cameras.access`, `.set`, `.revoke`). The workshop lists the
  * operator's camera rows as event sources (`EventSourceRow` `kind: 'camera'`, `workshop-cameras.ts`), whose listeners
  * the owner chooses; below 2.31 they aren't listed.
+ *
+ * 2.32 is authoring lighting routines (`light-steps.ts`, `lighting.ts`). A rule's `time` condition may hold in some
+ * months only and over the whole day (`00:00` to `24:00`), so a season is written as the engine keeps it; a `set` step
+ * to a light value may fade (`transitionMs`) and keep a floor (`minLevel`), sent exactly or refused, and a review names
+ * an option a light doesn't take or that conflicts (`unsupported_option`, `conflicting_options`). A workshop template
+ * may offer a manual override the person reviews and sets when they use it (`hold`). Owners and admins read what each
+ * light takes, read a rule as a lighting routine checked against the home with the values that would fix it now,
+ * compare two routines, repair one into a draft they review and save as any change, and read what Bring in did with
+ * Home Assistant's occupancy lights (`rules.lighting`). Below 2.32 such a rule reads without them and can't be saved
+ * over, and none of them may be sent (`lighting-for-minor.ts`).
  */
-export const HOME_API: HomeApiVersion = { major: 2, minor: 31 };
+export const HOME_API: HomeApiVersion = { major: 2, minor: 32 };

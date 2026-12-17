@@ -195,6 +195,7 @@ import {
   NotifyAlertReplyOutput,
 } from './incident-alerts.js';
 import { JoinApproval } from './join.js';
+import { LIGHTING_CALL_SPECS } from './lighting.js';
 import {
   HOME_LIGHTS_OFF_MINOR,
   LightResults,
@@ -1473,6 +1474,8 @@ export const HOME_CALLS = {
   },
   /** From 2.31, cameras (`cameras.ts`): event state for people and screens, media per person by the owner's grant. */
   ...CAMERA_CALL_SPECS,
+  /** From 2.32, lighting routines (`lighting.ts`): options, reading, comparing and repairing them, for owners and admins. */
+  ...LIGHTING_CALL_SPECS,
 } as const satisfies Record<string, HomeCallSpec>;
 
 export type HomeCallName = keyof typeof HOME_CALLS;

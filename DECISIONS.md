@@ -470,6 +470,7 @@ decision gets a row in the section it belongs to.
 | HOM-290 | From Home API 2.29 only the owner, at home or on the box’s own Link, runs a group action once after a preview or turns it into fixed steps; admins keep counters. (`home.md`) |
 | HOM-291 | From Home API 2.30 rules send incident alerts with roles, quiet hours and expiring answers; each person opens, answers and consents in their own session only. (`home.md`) |
 | HOM-292 | From Home API 2.31 everyone sees camera state; only a person the owner granted sees snapshots or streams, never via a Whombat, a screen or an assistant. (`home.md`) |
+| HOM-293 | From Home API 2.32 rules keep seasons and exact light fades and floors; owners and admins repair lighting routines one for one into drafts saved only with a named review. (`home.md`) |
 
 ## Conversations and behaviour
 

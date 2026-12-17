@@ -41,7 +41,11 @@
  * its plain message, no `alert_answer` trigger, a run an answer started as a program's (`alert_answered`), the nearest
  * older reason for a run's message and no duplicate, and no quiet hours (`incident-for-minor.ts`); such a rule says
  * `editable: false` and can't be saved over. From 2.31 an asker at 2.30 or below reads the workshop's event sources
- * without camera rows (`withoutCameraSources`); the camera calls themselves are unknown to it.
+ * without camera rows (`withoutCameraSources`); the camera calls themselves are unknown to it. From 2.32 an asker at
+ * 2.31 or below hears a rule's `time` condition without months and a whole day as ending at 23:59, a `set` step
+ * without its fade and floor, a template and its review without their manual override, a season that was a reason as
+ * none, and a review's new option problems as `unknown_option` (`lighting-for-minor.ts`); such a rule says
+ * `editable: false` and can't be saved over, and `rules.lighting` is unknown to it.
  */
 
 import { HISTORY_POINTS_MAX } from '../calls.js';
@@ -68,6 +72,12 @@ import { HOME_DISCOVERY_MINOR } from './discovery.js';
 import type { HomeError } from './errors.js';
 import { liveWithoutIncidentParts, withoutIncidentParts } from './incident-for-minor.js';
 import { HOME_INCIDENT_ALERTS_MINOR } from './incident-steps.js';
+import { HOME_LIGHTING_MINOR } from './light-steps.js';
+import {
+  lightingErrorBefore232,
+  liveWithoutLightingParts,
+  withoutLightingParts,
+} from './lighting-for-minor.js';
 import { CHANGED_WHAT_2_12, CHANGED_WHAT_2_13, type HomeLiveMessage } from './live.js';
 import { HOME_MIGRATION_MINOR } from './migration.js';
 import { HOME_MOVE_AI_MINOR, type MoveAiDecided } from './move-ai.js';
@@ -997,7 +1007,8 @@ export function answerForMinor<N extends HomeCallName>(
   given: HomeCallOutput<N>,
   minor: number,
 ): HomeCallOutput<N> {
-  const before231 = minor < HOME_CAMERAS_MINOR ? withoutCameraSources(call, given) : given;
+  const before232 = minor < HOME_LIGHTING_MINOR ? withoutLightingParts(call, given) : given;
+  const before231 = minor < HOME_CAMERAS_MINOR ? withoutCameraSources(call, before232) : before232;
   const before230 = minor < HOME_INCIDENT_ALERTS_MINOR ? withoutIncidentParts(call, before231) : before231;
   const before228 = minor < HOME_OPERATION_REVIEWS_MINOR ? without228(call, before230) : before230;
   const before222 = minor < HOME_MOVE_IN_MINOR ? without222(call, before228) : before228;
@@ -1080,10 +1091,12 @@ export function dashboardSaveRefusalForMinor(
  * An error as an asker at `minor` of major 2 may hear it. 2.14's words come from 2.14's calls, except two that answer
  * older ones (`rule_not_editable` from `rules.draft`, `check_needed` from `rules.switch`): an older asker hears those as
  * `unsupported_version`, the Home box's own version, so its app says to update and changes nothing. Below 2.28 an error
- * has no `operation`: the same error without why.
+ * has no `operation`: the same error without why. Below 2.32 its `operation` names 2.32's option problems as
+ * `unknown_option`.
  */
 export function errorForMinor(error: HomeError, minor: number, homeBox: HomeApiVersion): HomeError {
-  const fitted = minor < HOME_OPERATION_REVIEWS_MINOR ? withoutOperation(error) : error;
+  const before232 = minor < HOME_LIGHTING_MINOR ? lightingErrorBefore232(error) : error;
+  const fitted = minor < HOME_OPERATION_REVIEWS_MINOR ? withoutOperation(before232) : before232;
   if (minor >= HOME_2_14_MINOR) return fitted;
   const new214 =
     ERRORS_2_14.has(fitted.code) ||
@@ -1102,6 +1115,7 @@ function withoutOperation(error: HomeError): HomeError {
 
 /** A live message as an asker at `minor` of major 2 may hear it; null when it shouldn't hear it at all. */
 export function liveForMinor(message: HomeLiveMessage, minor: number): HomeLiveMessage | null {
+  if (minor < HOME_LIGHTING_MINOR) message = liveWithoutLightingParts(message);
   if (minor < HOME_INCIDENT_ALERTS_MINOR) message = liveWithoutIncidentParts(message);
   if (minor < HOME_MOVE_AI_MINOR && message.kind === 'move_ai') return null;
   if (minor < HOME_2_14_MINOR && message.kind === 'changed') {

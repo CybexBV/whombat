@@ -100,7 +100,8 @@ describe('Home API 2.31: cameras', () => {
   it('is minor 31, and below it every camera call is unknown', () => {
     expect(HOME_CAMERAS_MINOR).toBe(31);
     expect(HOME_CAMERAS_MINOR).toBe(HOME_INCIDENT_ALERTS_MINOR + 1);
-    expect(HOME_API).toEqual({ major: 2, minor: HOME_CAMERAS_MINOR });
+    expect(HOME_API.major).toBe(2);
+    expect(HOME_API.minor).toBeGreaterThanOrEqual(HOME_CAMERAS_MINOR);
     expect(HOME_CALL_NAMES.filter((n) => HOME_CALLS[n].since === HOME_CAMERAS_MINOR).sort()).toEqual(
       [...CAMERA_CALL_NAMES].sort(),
     );

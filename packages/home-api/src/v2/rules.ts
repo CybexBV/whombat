@@ -23,6 +23,10 @@
  * `quiet_hours`, `not_in_role`, `duplicate`). An app below 2.30 reads such a rule's sentence, switch and runs, sees the
  * step as its plain message, and can't save over it (`ruleEditRefusal`), so no incident part or trigger is ever lost.
  *
+ * From 2.32 a `time` condition may hold in some months only and over a whole day (a season), and a `set` step to a
+ * light value may fade (`transitionMs`) and keep a floor (`minLevel`), each sent exactly or refused
+ * (`light-steps.ts`). An app below 2.32 reads such a rule without them and can't save over it (`ruleEditRefusal`).
+ *
  * People don't write rules. A person tells the assistant in plain words; the assistant drafts the rule
  * (`rules.draft`), the Home box answers it as one plain sentence (`says`) with what it would set, and a person confirms
  * it in their own session (`rules.save`). A new rule starts off; a person switches it on (`rules.switch`). The
@@ -60,6 +64,17 @@ import {
   RuleAlertAnswerWhen,
   RuleIncident,
 } from './incident-steps.js';
+import {
+  CLOCK_DAY_END,
+  HOME_LIGHTING_MINOR,
+  LightMinLevel,
+  LightTransitionMs,
+  RuleMonths,
+  ruleDoUses232,
+  ruleIfUses232,
+  setOptionProblems,
+  timeIfProblems,
+} from './light-steps.js';
 import { PLACE_MODES, PlaceMode } from './mode.js';
 import { PersonId } from './people.js';
 import { PresenceReport } from './presence.js';
@@ -216,8 +231,26 @@ export type RuleWhen = z.infer<typeof RuleWhen>;
 
 const RuleIfOne = z.discriminatedUnion('if', [
   z.strictObject({ if: z.literal('value'), value: ValueId, test: ValueTest }),
-  /** Between two times of the day, `to` before `from` going through midnight. */
-  z.strictObject({ if: z.literal('time'), from: ClockTime, to: ClockTime, days: Weekdays.optional() }),
+  /**
+   * Between two times of the day, `to` before `from` going through midnight. From 2.32 only in some `months`, and
+   * `00:00` to `24:00` is the whole day, narrowed by days or months (`light-steps.ts`).
+   */
+  z
+    .strictObject({
+      if: z.literal('time'),
+      from: ClockTime,
+      to: z.union([ClockTime, z.literal(CLOCK_DAY_END)]),
+      days: Weekdays.optional(),
+      months: RuleMonths.optional(),
+    })
+    .superRefine((cond, ctx) => {
+      for (const field of timeIfProblems(cond))
+        ctx.addIssue({
+          code: 'custom',
+          path: [field],
+          message: 'a whole day starts at 00:00 and names days or months',
+        });
+    }),
   z.strictObject({ if: z.literal('sun'), is: z.enum(['up', 'down']) }),
   /* From 2.8: home mode (optionally checking guests) and opt-in presence. */
   z.strictObject({ if: z.literal('mode'), is: PlaceModeList, guests: z.boolean().optional() }),
@@ -235,10 +268,25 @@ export type RuleIf = z.infer<typeof RuleIf>;
  * What a rule does: set a device's value as `control` does (within its range, only a value that is writable), apply a
  * scene, wait a while before its next step, or from 2.8 switch the home's mode (`mode`) or send a phone message
  * (`notify`, respecting each recipient's `notify.settings`). From 2.30 a message may be an incident alert
- * (`incident`): only an urgent one breaks through quiet hours, and `roles` narrows only `everyone`.
+ * (`incident`): only an urgent one breaks through quiet hours, and `roles` narrows only `everyone`. From 2.32 a light
+ * value's `set` may fade and keep a floor; the Home box refuses either for a value that isn't a light's or a light that
+ * doesn't take it (its review says `unsupported_option`).
  */
 export const RuleDo = z.discriminatedUnion('do', [
-  z.strictObject({ do: z.literal('set'), device: DeviceId, control: ValueWord, value: ControlValue }),
+  z
+    .strictObject({
+      do: z.literal('set'),
+      device: DeviceId,
+      control: ValueWord,
+      value: ControlValue,
+      /* From 2.32: a light value's fade and floor, sent exactly or refused (`light-steps.ts`). */
+      transitionMs: LightTransitionMs.optional(),
+      minLevel: LightMinLevel.optional(),
+    })
+    .superRefine((step, ctx) => {
+      for (const field of setOptionProblems(step))
+        ctx.addIssue({ code: 'custom', path: [field], message: 'does not fit the value' });
+    }),
   z.strictObject({ do: z.literal('scene'), scene: SceneId }),
   z.strictObject({ do: z.literal('wait'), seconds: z.number().int().min(1).max(3600) }),
   /* From 2.8: switch the home's mode, or send a phone message via control's `push.send`. */
@@ -344,9 +392,19 @@ export function ruleDoUses230(step: RuleDo): boolean {
   return step.do === 'notify' && step.incident !== undefined;
 }
 
+/** Whether a rule of steps has a 2.32 season, whole day or light option anywhere. */
+function stepsUse232(body: Extract<RuleBody, { kind: 'steps' }>): boolean {
+  return (
+    body.onlyIf.some(ruleIfUses232) ||
+    body.do.some(ruleDoUses232) ||
+    (body.until?.do.some(ruleDoUses232) ?? false)
+  );
+}
+
 /** The lowest Home API 2 minor that understands every trigger, condition and step in `body`. */
 export function ruleBodyMinMinor(body: RuleBody): number {
   if (body.kind !== 'steps') return HOME_RULES_MINOR;
+  if (stepsUse232(body)) return HOME_LIGHTING_MINOR;
   if (
     body.when.some(ruleWhenUses230) ||
     body.do.some(ruleDoUses230) ||
@@ -383,7 +441,8 @@ export function ruleEditRefusal(
 
 /**
  * Whether an asker at `askerMinor` may be offered an edit of a rule whose stored body is `body` (`RuleRow.editable`):
- * not when the rule uses parts newer than it knows, such as 2.30's incident alerts, which it would drop on saving.
+ * not when the rule uses parts newer than it knows, such as 2.30's incident alerts or 2.32's seasons and light
+ * options, which it would drop on saving.
  */
 export function ruleEditableForMinor(body: RuleBody, askerMinor: number): boolean {
   return ruleBodyMinMinor(body) <= askerMinor;

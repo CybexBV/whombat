@@ -43,6 +43,7 @@ import { GROUP_ACTION_CALL_EXAMPLES, GROUP_ACTIONS_REFUSED } from './group-actio
 import { GROUP_CALL_EXAMPLES, GROUPS_REFUSED } from './groups-examples.js';
 import { HEALTH_CALL_EXAMPLES, HEALTH_REFUSED } from './health-examples.js';
 import { INCIDENT_ALERT_CALL_EXAMPLES, INCIDENT_ALERTS_REFUSED } from './incident-alerts-examples.js';
+import { LIGHTING_CALL_EXAMPLES, LIGHTING_REFUSED } from './lighting-examples.js';
 import type { HomeLiveKind } from './live.js';
 import { MIGRATION_CALL_EXAMPLES, MIGRATION_NOTIFY, MIGRATION_REFUSED } from './migration-examples.js';
 import { MIGRATION_LEDGER_CALL_EXAMPLES, MIGRATION_LEDGER_REFUSED } from './migration-ledger-examples.js';
@@ -214,6 +215,7 @@ export {
   OPENED_CELLAR,
   PRESENCE_INPUT_REFS,
 } from './incident-alerts-examples.js';
+export * from './lighting-examples.js';
 export {
   HA_CONNECTIONS,
   MIGRATION_CARDS,
@@ -750,6 +752,7 @@ export const CALL_EXAMPLES = {
   ...RULES_HELPERS_CALL_EXAMPLES,
   ...INCIDENT_ALERT_CALL_EXAMPLES,
   ...CAMERA_CALL_EXAMPLES,
+  ...LIGHTING_CALL_EXAMPLES,
   'migration.clearImport': {
     input: {},
     output: {
@@ -1340,6 +1343,7 @@ export const REFUSED = [
   ...RULES_HELPERS_REFUSED,
   ...INCIDENT_ALERTS_REFUSED,
   ...CAMERAS_REFUSED,
+  ...LIGHTING_REFUSED,
 ] as const satisfies readonly { call: HomeCallName; input: unknown; why: string }[];
 
 /** 1.x's link `hello`, `ask` from a person and pairing start, which a 2.x side refuses. */

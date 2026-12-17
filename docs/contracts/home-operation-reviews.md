@@ -34,7 +34,8 @@ index, `waited_script`, `started_script`, `repeat`, `until`). Kinds:
 An effect Home can't send as written keeps its place with `issue`: the problem, the option and the catalogue's range
 where they are the reason, and `blocks`, whether a save or switch refuses it. Only `stale_grant` (an approval the save
 or switch gives anew) and `unapproved_destination` for a native KNX or Shelly channel the owner hasn't set up yet may
-pass; the command gate still refuses every send until it is set up. Everything else blocks.
+pass; the command gate still refuses every send until it is set up. Everything else blocks. From 2.32 a light's fade
+or floor it doesn't take is `unsupported_option` or `conflicting_options`, with the option (`home-lighting.md`).
 
 The review also says:
 

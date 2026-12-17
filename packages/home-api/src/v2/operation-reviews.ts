@@ -139,7 +139,10 @@ export type OperationRange = z.infer<typeof OperationRange>;
  * (`wrong_target`); a scene Bring in made may never send it (`not_for_scenes`); the destination isn't Home's to write
  * now (`unapproved_destination`: another writer, a changed or unavailable binding, a connector set to Off or Ask me);
  * the approval it relies on is out of date (`stale_grant`); a scene has more steps than one run sends
- * (`too_many_steps`); a scene a rule may not run whole (`partial_scene`).
+ * (`too_many_steps`); a scene a rule may not run whole (`partial_scene`). From 2.32: the light or its driver doesn't
+ * take an option the step asks for (`unsupported_option`: a fade to a light that reported none or hasn't said yet, a
+ * floor to a maker that carries none), or two options can't go together (`conflicting_options`); each with its
+ * option (a light's are `transition_ms` and `min_level`). Below 2.32 both are heard as `unknown_option`.
  */
 export const OPERATION_STEP_PROBLEMS = [
   'unknown_operation',
@@ -154,7 +157,11 @@ export const OPERATION_STEP_PROBLEMS = [
   'stale_grant',
   'too_many_steps',
   'partial_scene',
+  'unsupported_option',
+  'conflicting_options',
 ] as const;
+/** The problems 2.32 brought, which an asker below it hears as `unknown_option`. */
+export const OPERATION_PROBLEMS_2_32 = ['unsupported_option', 'conflicting_options'] as const;
 /**
  * A refusal's problem: a step's, a list Home had to cut short (`incomplete`), or a review that changed since the one
  * the asker named (`review_changed`).
@@ -168,6 +175,7 @@ const OPTION_PROBLEMS: ReadonlySet<string> = new Set([
   'unknown_option',
   'wrong_type',
   'out_of_range',
+  ...OPERATION_PROBLEMS_2_32,
 ]);
 /**
  * The only problems a save or switch may let pass: an approval it gives anew (`stale_grant`), and a channel of a native
