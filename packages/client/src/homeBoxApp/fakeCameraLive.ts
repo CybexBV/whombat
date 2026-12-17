@@ -207,11 +207,12 @@ export function createDemoCameraLive(o: DemoCameraLiveOptions) {
     if (faults.has('busy')) return { status: 'refused', why: 'busy' } as const;
     const views = viewsOf(session);
     prune(views, at);
-    // Opening a camera the session views already ends that view first.
-    for (const v of views.values()) if (same(v.camera, input)) views.delete(v.ref);
-    if (views.size >= CAMERA_LIVE_VIEWS_PER_SESSION) return { status: 'refused', why: 'busy' } as const;
+    const previous = [...views.values()].find((v) => same(v.camera, input));
+    if (!previous && views.size >= CAMERA_LIVE_VIEWS_PER_SESSION)
+      return { status: 'refused', why: 'busy' } as const;
     const recent = (opens.get(person) ?? []).filter((t) => t > at - 60_000);
     if (recent.length >= CAMERA_LIVE_OPENS_PER_MINUTE) return { status: 'refused', why: 'budget' } as const;
+    if (previous) views.delete(previous.ref);
     opens.set(person, [...recent, at]);
     const view: View = {
       ref: ref(),

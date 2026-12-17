@@ -275,19 +275,21 @@ describe('live view of the made-up Home box', () => {
       status: 'refused',
       why: 'busy',
     });
-    // The same camera again ends its earlier view first.
+    // Only an accepted replacement ends the earlier view.
     const again = await r.ask({ action: 'open', ...DOOR, quality: 'medium', seconds: 60 });
     expect(again.status).toBe('open');
     expect(await r.ask({ action: 'read', view: views[0] as string, frame: 1, page: 0 })).toEqual({
       status: 'ended',
       why: 'unknown_view',
     });
-    expect(await r.ask({ action: 'open', ...DOOR, quality: 'low', seconds: 60 })).toMatchObject({
-      status: 'open',
-    });
+    const active = await r.ask({ action: 'open', ...DOOR, quality: 'low', seconds: 60 });
+    if (active.status !== 'open') throw new Error(active.status);
     expect(await r.ask({ action: 'open', ...DOOR, quality: 'low', seconds: 60 })).toEqual({
       status: 'refused',
       why: 'budget',
+    });
+    expect(await r.ask({ action: 'read', view: active.view, frame: 1, page: 0 })).toMatchObject({
+      status: 'page',
     });
     r.advance(60_001);
     expect(await r.ask({ action: 'open', ...DOOR, quality: 'low', seconds: 60 })).toMatchObject({
