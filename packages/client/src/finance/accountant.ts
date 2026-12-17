@@ -30,7 +30,12 @@ import {
   FinanceDocumentStored,
   type FinanceUploadView,
 } from '@whombat/core/contracts';
-import { ACCOUNTANT_VAT_BOXES_INFERRED, accountantIsPrint, accountantRoleOf } from '@whombat/core/finance';
+import {
+  ACCOUNTANT_VAT_BOXES_INFERRED,
+  accountantIsPersonal,
+  accountantIsPrint,
+  accountantRoleOf,
+} from '@whombat/core/finance';
 import { FINANCE_ACCOUNTANT_MINOR, type ProtocolVersion, protocolAtLeast } from '@whombat/protocol/session';
 
 /** Whether the box keeps the accountant's documents (session minor `FINANCE_ACCOUNTANT_MINOR`). */
@@ -330,13 +335,18 @@ export function isOwnPapers(file: Pick<FinanceAccountantFile, 'problems'>): bool
 
 /**
  * The businesses a file can be put in from the list of held files: a person's own papers only in an eenmanszaak, the
- * person's own business (the box refuses another); any business for the rest.
+ * person's own business (the box refuses another); any business for the rest. A file is a person's own by what is in
+ * it (a citizen service number, a paper of a person's income tax, its reader's mark); the owner's own mark alone
+ * (`at: 'owner'`) leaves every business open.
  */
 export function businessesFor<A extends Pick<FinanceAdministration, 'formKind'>>(
-  file: Pick<FinanceAccountantFile, 'problems'>,
+  file: Pick<FinanceAccountantFile, 'kind' | 'topic' | 'identifiers' | 'problems'>,
   admins: readonly A[],
 ): A[] {
-  const found = file.problems.some((p) => p.code === 'private_person' && p.at !== 'owner');
+  const found =
+    file.identifiers.privatePerson ||
+    accountantIsPersonal(file) ||
+    file.problems.some((p) => p.code === 'private_person' && p.at !== 'owner');
   return found ? admins.filter((a) => a.formKind === 'eenmanszaak') : [...admins];
 }
 

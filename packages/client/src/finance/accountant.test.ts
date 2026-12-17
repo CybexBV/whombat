@@ -276,6 +276,23 @@ describe('the documents per year', () => {
     // Made private by the owner, not by what is in it: any business may take it back.
     const marked = file('c', { administrationId: null, problems: [{ code: 'private_person', at: 'owner' }] });
     expect(businessesFor(marked, admins)).toHaveLength(3);
+    // The owner's mark over what is in it: a citizen service number, an income tax return or a paper of one.
+    const owner = [{ code: 'private_person' as const, at: 'owner' }];
+    const numbered = file('d', {
+      administrationId: null,
+      problems: owner,
+      identifiers: { vatNumbers: [], rsins: [], kvks: [], names: [], privatePerson: true },
+    });
+    expect(businessesFor(numbered, admins).map((a) => a.id)).toEqual(['fad_ez']);
+    const ownReturn = file('e', { kind: 'income_tax_return', topic: 'income_tax', problems: owner });
+    expect(businessesFor(ownReturn, admins).map((a) => a.id)).toEqual(['fad_ez']);
+    const approval = file('f', {
+      kind: 'client_approval',
+      role: 'approval',
+      topic: 'income_tax',
+      problems: owner,
+    });
+    expect(businessesFor(approval, admins).map((a) => a.id)).toEqual(['fad_ez']);
   });
 });
 

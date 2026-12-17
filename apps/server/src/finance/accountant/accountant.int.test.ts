@@ -23,6 +23,7 @@ import {
   financeAccountantFiles,
   financeAccounts,
   financeAdministrations,
+  financeDocumentPages,
   financeDocumentSources,
   financeDocuments,
   financeDossierDocuments,
@@ -38,6 +39,7 @@ import { runApiHandler } from '../../managed/dispatcher';
 import { ROUTES } from '../../routes/index';
 import { IDS, TEST_BURROW_ID } from '../../seed/test-world';
 import { useTestServer } from '../../test/harness';
+import { minimalPdfPages } from '../../test/pdf';
 import { sessionFor } from '../../test/tokens';
 import { financeArchive } from '../archive';
 import { balancesAt } from '../reports/balances';
@@ -1354,6 +1356,51 @@ describe('the accountant’s documents', () => {
       const read = await fileOf(file.documentId);
       expect(read).toMatchObject({ adminId: holding, kind: 'correspondence', readState: 'read' });
       expect(read.problems.map((p) => p.code)).not.toContain('private_person');
+    });
+  });
+
+  it('keeps an approval of a person’s income tax out of a BV, with nothing read from it, even with AI on', async () => {
+    await t.services.db
+      .update(financeAdministrations)
+      .set({ aiReading: { enabled: true, provider: 'claude', model: 'claude-test' } as never })
+      .where(eq(financeAdministrations.id, holding));
+    const approval = minimalPdfPages([
+      [
+        'Akkoordverklaring',
+        'Hierbij geef ik akkoord voor de aangifte inkomstenbelasting 2025',
+        `Voorbeeld Holding B.V. ${HOLDING_VAT}`,
+      ],
+    ]);
+    await withReaders({ readFile: readAccountantFile }, async () => {
+      const file = await fileOf(await upload('akkoord-ib-2025.pdf', approval));
+      expect(file).toMatchObject({
+        adminId: null,
+        kind: 'client_approval',
+        topic: 'income_tax',
+        readState: 'unread',
+        identifiers: { vatNumbers: [], privatePerson: false },
+      });
+      expect(file.problems).toContainEqual({ code: 'private_person', at: null });
+      const facts = await t.services.db
+        .select()
+        .from(financeAccountantFacts)
+        .where(eq(financeAccountantFacts.fileId, file.id));
+      expect(facts).toEqual([]);
+      const pages = await t.services.db
+        .select()
+        .from(financeDocumentPages)
+        .where(eq(financeDocumentPages.documentId, file.documentId));
+      expect(pages).toEqual([]);
+      expect(
+        (await act(file.id, file.version, { type: 'assign', administrationId: holding })).statusCode,
+      ).toBe(400);
+      // Made private by the owner as well: still a person's own, so still no BV.
+      const hidden = await act(file.id, file.version, { type: 'private' });
+      expect(hidden.json().file.problems).toContainEqual({ code: 'private_person', at: null });
+      expect(
+        (await act(file.id, hidden.json().file.version, { type: 'assign', administrationId: holding }))
+          .statusCode,
+      ).toBe(400);
     });
   });
 

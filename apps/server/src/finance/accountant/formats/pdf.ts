@@ -47,7 +47,7 @@ export async function readAccountantPdf(
     if (fromRows.kind !== 'other') classified = fromRows;
   }
 
-  if (personalByWords(identifiers, classified.kind, describedAs)) {
+  if (personalByWords(identifiers, classified, describedAs)) {
     return emptyRead({
       kind: classified.kind,
       topic: classified.topic,

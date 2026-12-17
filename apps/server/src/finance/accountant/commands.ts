@@ -17,13 +17,13 @@ import {
 } from '@whombat/core';
 import {
   accountantCorporateTax,
+  accountantDescribedTopic,
   accountantDividend,
   accountantIsFiling,
+  accountantIsPersonal,
   accountantIsPrint,
-  accountantKindIsPrivate,
   accountantReceipt,
   accountantRoleOf,
-  accountantTopicOf,
   accountantVatBoxes,
   accountantVatPeriodKey,
   fiscalYearOf,
@@ -153,7 +153,13 @@ export const financeAccountantFileAct = financeCommand({
         break;
       }
       case 'describe': {
-        const ownPerson = row.identifiers.privatePerson || accountantKindIsPrivate(action.kind);
+        // A paper that goes with any filing (a receipt, an approval, an assessment) keeps the filing it is with; a
+        // letter taken for a person's income tax by its words alone no longer is about it.
+        const topic = accountantDescribedTopic(
+          { topic: row.topic, privatePerson: row.identifiers.privatePerson },
+          action.kind,
+        );
+        const ownPerson = row.identifiers.privatePerson || accountantIsPersonal({ kind: action.kind, topic });
         const admin = row.adminId ? await administration(tx, ctx.burrow.id, row.adminId) : null;
         // A person's own income tax stays only in an eenmanszaak, and keeps nothing read from it.
         const stays = !ownPerson || admin?.formKind === 'eenmanszaak';
@@ -167,11 +173,7 @@ export const financeAccountantFileAct = financeCommand({
           .set({
             ...base,
             kind: action.kind,
-            // A paper that goes with any filing (a receipt, an approval, an assessment) keeps the filing it is with, but
-            // not a person's income tax it was only taken for when nothing shows it is a person's own.
-            topic:
-              accountantTopicOf(action.kind) ??
-              (row.topic === 'income_tax' && !ownPerson && isOwnPersonFile(row) ? 'other' : row.topic),
+            topic,
             role: action.role ?? accountantRoleOf(action.kind),
             readSource: 'owner',
             readState: reread ? 'reading' : row.readState === 'refused' ? 'refused' : 'read',
@@ -269,11 +271,11 @@ export const financeAccountantFileAct = financeCommand({
             groupId: null,
             supersededBy: null,
             aiRequestedAt: null,
-            problems: [
-              ...without(row.problems, PRIVATE),
-              // Marked by the owner, not found in the file: the screens still offer them every business for it.
-              { code: 'private_person' as const, at: 'owner' },
-            ].slice(0, 20),
+            // Marked by the owner, not found in the file: the screens still offer them every business for it. A mark
+            // its reader made stays: such a file is a person's own whatever the owner presses.
+            problems: row.problems.some((p) => p.code === 'private_person')
+              ? row.problems
+              : [...row.problems.slice(0, 19), { code: 'private_person' as const, at: 'owner' }],
             ...(row.readState === 'waits_for_ai' ? { readState: 'unread' as const } : {}),
           })
           .where(eq(financeAccountantFiles.id, row.id));

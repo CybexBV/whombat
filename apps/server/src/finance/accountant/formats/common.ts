@@ -7,13 +7,15 @@ import {
   type AccountantFact,
   type AccountantFileProblem,
   type AccountantIdentifiers,
+  type AccountantTopic,
   contentTypeForName,
   FINANCE_ACCOUNTANT_FACTS_MAX,
 } from '@whombat/core';
 import {
+  accountantDescribedTopic,
   accountantEntrypoint,
   accountantEntrypointKind,
-  accountantKindIsPrivate,
+  accountantIsPersonal,
   isDutchVatNumber,
   roundDiv,
 } from '@whombat/core/finance';
@@ -27,16 +29,22 @@ export function emptyIdentifiers(): AccountantIdentifiers {
 
 /**
  * Whether a file read by its words keeps nothing of them as a person's own: a citizen service number in it, or the
- * words of a personal income tax return unless the owner said it is something else. Only the number itself makes the
- * file a person's (`privatePerson`), so the owner can still say what a file taken for one by its words is.
+ * words of a person's income tax (its return, or an approval, receipt or assessment of it) unless the owner said it is
+ * something else. Only the number itself makes the file a person's (`privatePerson`), so the owner can still say what a
+ * file taken for one by its words is.
  */
 export function personalByWords(
   identifiers: AccountantIdentifiers,
-  kind: AccountantDocKind,
+  read: { kind: AccountantDocKind; topic: AccountantTopic },
   describedAs: AccountantDocKind | undefined,
 ): boolean {
   if (identifiers.privatePerson) return true;
-  return accountantKindIsPrivate(kind) && (describedAs === undefined || accountantKindIsPrivate(describedAs));
+  if (describedAs === undefined) return accountantIsPersonal(read);
+  // As the owner's answer makes it: a paper of that income tax stays one, a letter or another filing doesn't.
+  return accountantIsPersonal({
+    kind: describedAs,
+    topic: accountantDescribedTopic({ topic: read.topic, privatePerson: false }, describedAs),
+  });
 }
 
 export function emptyRead(overrides: Partial<AccountantRead> = {}): AccountantRead {

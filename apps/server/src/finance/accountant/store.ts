@@ -19,7 +19,7 @@ import {
   FinanceAccountantFileId,
   newId,
 } from '@whombat/core';
-import { type AccountantBusiness, accountantKindIsPrivate, accountantPlacement } from '@whombat/core/finance';
+import { type AccountantBusiness, accountantIsPersonal, accountantPlacement } from '@whombat/core/finance';
 import { and, eq, inArray, isNull, lt, notInArray, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { ApplyContext } from '../../commit/types';
@@ -138,10 +138,11 @@ function resolveReadFields(
   ownersChoice: boolean,
 ) {
   // A reader marks words of a person's income tax in a file of another kind too (an Outlook mail about it). The
-  // owner's word on what a file is took that mark off before here, unless a citizen service number named it.
+  // owner's word on what a file is took that mark off before here, unless a citizen service number named it. Any
+  // paper of a person's income tax is theirs, whoever read it (an approval of it, the owner's own description).
   const personal =
     read.identifiers.privatePerson ||
-    accountantKindIsPrivate(read.kind) ||
+    accountantIsPersonal(read) ||
     read.problems.some((p) => p.code === 'private_person');
   const placed = personal
     ? chosen && box.soleTraders.has(chosen)
@@ -183,7 +184,10 @@ function resolveReadFields(
       supersededBy: null as string | null,
       reference: read.reference?.slice(0, 120) ?? null,
       stampedAt: read.stampedAt?.slice(0, 40) ?? null,
-      identifiers: read.identifiers,
+      // A person's own file keeps no numbers of it either: only that a citizen service number was in it.
+      identifiers: personal
+        ? { vatNumbers: [], rsins: [], kvks: [], names: [], privatePerson: read.identifiers.privatePerson }
+        : read.identifiers,
       problems: problems.slice(0, 20),
     },
   };

@@ -120,6 +120,39 @@ export function accountantKindIsPrivate(kind: AccountantDocKind): boolean {
   return kind === 'income_tax_return';
 }
 
+/**
+ * Whether a file is a person's own by what it is: a person's income tax return, or any other paper of a person's
+ * income tax (an approval, a receipt, an assessment, a mail about it). Never read for a business or with AI, and it
+ * goes only in an eenmanszaak.
+ */
+export function accountantIsPersonal(file: { kind: AccountantDocKind; topic: AccountantTopic }): boolean {
+  return accountantKindIsPrivate(file.kind) || file.topic === 'income_tax';
+}
+
+/** Kinds that go with any filing and stay with the one they were read with: an approval, a receipt, an assessment. */
+const FILING_PAPERS: ReadonlySet<AccountantDocKind> = new Set([
+  'client_approval',
+  'submission_receipt',
+  'tax_assessment',
+  'audit_log',
+]);
+
+/**
+ * The topic a file has once the owner says it is `kind`: the kind's own, else the filing it was read with. A letter
+ * or other loose paper taken for a person's income tax by its words alone isn't about it once the owner says what it
+ * is, unless a citizen service number in it names the person; a paper of that income tax (an approval, an
+ * assessment) stays with it, and so stays a person's own.
+ */
+export function accountantDescribedTopic(
+  file: { topic: AccountantTopic; privatePerson: boolean },
+  kind: AccountantDocKind,
+): AccountantTopic {
+  const own = accountantTopicOf(kind);
+  if (own) return own;
+  if (file.topic === 'income_tax' && !file.privatePerson && !FILING_PAPERS.has(kind)) return 'other';
+  return file.topic;
+}
+
 // ---------------------------------------------------------------------------------------------------------------
 // Periods
 // ---------------------------------------------------------------------------------------------------------------

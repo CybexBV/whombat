@@ -145,7 +145,7 @@ export function readAccountantHtml(
   const classified = classifyAccountantText(pages, name);
   const identifiers = extractAccountantIdentifiersFromText(pages);
 
-  if (personalByWords(identifiers, classified.kind, describedAs)) {
+  if (personalByWords(identifiers, classified, describedAs)) {
     return emptyRead({
       kind: classified.kind,
       topic: classified.topic,

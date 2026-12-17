@@ -96,7 +96,7 @@ function readPlainText(bytes: Buffer, name: string, describedAs?: AccountantDocK
   const pages = [text.slice(0, 400_000)];
   const classified = classifyAccountantText(pages, name);
   const identifiers = extractAccountantIdentifiersFromText(pages);
-  if (personalByWords(identifiers, classified.kind, describedAs)) {
+  if (personalByWords(identifiers, classified, describedAs)) {
     return emptyRead({
       kind: classified.kind,
       topic: classified.topic,

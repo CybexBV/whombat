@@ -9,7 +9,7 @@ import type {
   FinanceAccountantFile,
   FinanceAiReadingSetting,
 } from '@whombat/core';
-import { type AccountantBusiness, accountantKindIsPrivate } from '@whombat/core/finance';
+import { type AccountantBusiness, accountantIsPersonal } from '@whombat/core/finance';
 import { and, asc, eq, inArray, type SQL, sql } from 'drizzle-orm';
 import type { Db, Tx } from '../../db/client';
 import {
@@ -43,23 +43,24 @@ export function periodOfRow(
 }
 
 /**
- * Whether a file is a person's own by what it is: a citizen service number in it, an income tax return, or words of
- * one in a file of another kind (an Outlook mail about it), which its reader marks `private_person`. It goes only in
- * an eenmanszaak. A file the owner made private is theirs to put back in any business, so its mark doesn't count here.
+ * Whether a file is a person's own by what it is: a citizen service number in it, an income tax return or another
+ * paper of a person's income tax, or words of one in a file of another kind (an Outlook mail about it), which its
+ * reader marks `private_person`. It goes only in an eenmanszaak. The owner's own mark (`at: 'owner'`) doesn't count
+ * here: a file they made private is theirs to put back in any business.
  */
 export function isOwnPersonFile(
-  row: Pick<AccountantFileRow, 'kind' | 'identifiers' | 'privateAt' | 'problems'>,
+  row: Pick<AccountantFileRow, 'kind' | 'topic' | 'identifiers' | 'problems'>,
 ): boolean {
   return (
     row.identifiers.privatePerson ||
-    accountantKindIsPrivate(row.kind) ||
-    (row.privateAt === null && row.problems.some((p) => p.code === 'private_person'))
+    accountantIsPersonal(row) ||
+    row.problems.some((p) => p.code === 'private_person' && p.at !== 'owner')
   );
 }
 
 /** Whether a file is a person's own: never read for a business, never with AI, no facts kept. */
 export function isPrivateFile(
-  row: Pick<AccountantFileRow, 'kind' | 'identifiers' | 'privateAt' | 'problems'>,
+  row: Pick<AccountantFileRow, 'kind' | 'topic' | 'identifiers' | 'privateAt' | 'problems'>,
 ): boolean {
   return row.privateAt !== null || isOwnPersonFile(row);
 }

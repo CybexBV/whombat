@@ -325,7 +325,7 @@ export function readAccountantMsg(
   const identifiers = extractAccountantIdentifiersFromText(pages);
   const classified = classifyAccountantText(pages, name);
 
-  if (personalByWords(identifiers, classified.kind, describedAs)) {
+  if (personalByWords(identifiers, classified, describedAs)) {
     return emptyRead({
       kind: 'correspondence',
       topic: classified.topic,

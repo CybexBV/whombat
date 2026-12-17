@@ -3,16 +3,19 @@ import type { AccountantIdentifiers } from '../domain/finance-accountant';
 import {
   type AccountantBusiness,
   accountantBusinessOf,
+  accountantDescribedTopic,
   accountantFiscalYear,
   accountantFolderBusiness,
   accountantGroupedProblems,
   accountantGroupKey,
+  accountantIsPersonal,
   accountantNewestFirst,
   accountantPlacement,
   accountantStampKey,
   accountantVatPeriodKey,
   accountantVersions,
 } from './accountant-groups';
+import { classifyAccountantText } from './accountant-words';
 
 const ids = (over: Partial<AccountantIdentifiers> = {}): AccountantIdentifiers => ({
   vatNumbers: [],
@@ -328,5 +331,44 @@ describe('a sole trader', () => {
       soleTrader: true,
     };
     expect(accountantBusinessOf(ids({ rsins: ['111222333'] }), [own])).toBeNull();
+  });
+});
+
+describe('a person’s own papers', () => {
+  it('are every paper of a person’s income tax, not only its return', () => {
+    const papers = [
+      [
+        'Akkoordverklaring\nHierbij geef ik akkoord voor de aangifte inkomstenbelasting 2025',
+        'client_approval',
+      ],
+      ['Ontvangstbevestiging Digipoort\nAangifte inkomstenbelasting 2025 ontvangen', 'submission_receipt'],
+      ['Voorlopige aanslag inkomstenbelasting 2026\nBelastingdienst', 'tax_assessment'],
+      ['Audit trail / Logboek\nAangifte inkomstenbelasting 2025\nVerzonden via Digipoort', 'audit_log'],
+    ] as const;
+    for (const [text, kind] of papers) {
+      const read = classifyAccountantText([text], 'stuk.pdf');
+      expect(read).toMatchObject({ kind, topic: 'income_tax' });
+      expect(accountantIsPersonal(read)).toBe(true);
+    }
+    expect(accountantIsPersonal(classifyAccountantText(['Aangifte inkomstenbelasting 2025'], 'ib.pdf'))).toBe(
+      true,
+    );
+    const vat = classifyAccountantText(
+      ['Ontvangstbevestiging Digipoort\nAangifte omzetbelasting Q3 2026'],
+      'r.pdf',
+    );
+    expect(accountantIsPersonal(vat)).toBe(false);
+  });
+
+  it('stay a person’s own when the owner names another paper of that income tax, not when they name a letter', () => {
+    const words = { topic: 'income_tax' as const, privatePerson: false };
+    expect(accountantDescribedTopic(words, 'tax_assessment')).toBe('income_tax');
+    expect(accountantIsPersonal({ kind: 'tax_assessment', topic: 'income_tax' })).toBe(true);
+    expect(accountantDescribedTopic(words, 'correspondence')).toBe('other');
+    expect(accountantDescribedTopic(words, 'vat_return')).toBe('vat');
+    // A citizen service number names the person: a letter of theirs stays about their income tax.
+    expect(accountantDescribedTopic({ ...words, privatePerson: true }, 'correspondence')).toBe('income_tax');
+    // A letter about another filing keeps that filing.
+    expect(accountantDescribedTopic({ topic: 'vat', privatePerson: false }, 'correspondence')).toBe('vat');
   });
 });
