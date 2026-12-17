@@ -114,6 +114,11 @@ import {
   HOME_CONNECTORS_MINOR,
 } from './connectors.js';
 import {
+  DashboardHousehold,
+  DashboardHouseholdInput,
+  HOME_DASHBOARD_HOUSEHOLD_MINOR,
+} from './dashboard-household.js';
+import {
   Dashboard,
   DashboardRef,
   DashboardsBringInInput,
@@ -181,11 +186,6 @@ import {
   MigrationEntitiesOutput,
   migrationEntitiesNeed,
 } from './entity-coverage.js';
-import {
-  DashboardHousehold,
-  DashboardHouseholdInput,
-  HOME_DASHBOARD_HOUSEHOLD_MINOR,
-} from './dashboard-household.js';
 import { EquipmentReviewInput, EquipmentReviewOutput, HOME_EQUIPMENT_MINOR } from './equipment-review.js';
 import {
   FavouritesOutput,

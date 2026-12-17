@@ -66,7 +66,14 @@ export const DASHBOARD_HOUSEHOLD_BOARD = {
       { id: 'hi_oilaaaaaaaaaaaaa', text: 'Olive oil', assignee: TEO, done: true, addedBy: TEO, mine: false },
     ],
     tasks: [
-      { id: 'hi_binsaaaaaaaaaaaa', text: 'Take bins out', assignee: null, done: false, addedBy: TEO, mine: false },
+      {
+        id: 'hi_binsaaaaaaaaaaaa',
+        text: 'Take bins out',
+        assignee: null,
+        done: false,
+        addedBy: TEO,
+        mine: false,
+      },
     ],
   },
   timers: [

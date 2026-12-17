@@ -72,7 +72,6 @@ export const HouseholdDate = z
   .refine((d) => new Date(`${d}T00:00:00Z`).toISOString().startsWith(d), 'a real date');
 export type HouseholdDate = z.infer<typeof HouseholdDate>;
 
-
 /** Text a person typed: trimmed, on one line, without control characters. */
 const typed = (max: number) =>
   z
@@ -90,7 +89,15 @@ export const HouseholdList = z.enum(HOUSEHOLD_LISTS);
 export type HouseholdList = z.infer<typeof HouseholdList>;
 
 /** A timer's icon, by meaning; the apps draw each from their own icon set. */
-export const HOUSEHOLD_TIMER_ICONS = ['timer', 'cooking-pot', 'washing-machine', 'oven', 'bath', 'baby', 'dog'] as const;
+export const HOUSEHOLD_TIMER_ICONS = [
+  'timer',
+  'cooking-pot',
+  'washing-machine',
+  'oven',
+  'bath',
+  'baby',
+  'dog',
+] as const;
 export const HouseholdTimerIcon = z.enum(HOUSEHOLD_TIMER_ICONS);
 export type HouseholdTimerIcon = z.infer<typeof HouseholdTimerIcon>;
 
@@ -193,9 +200,7 @@ export const DashboardHousehold = z.object({
   today: HouseholdDate,
   timeZone: z.string().min(1).max(64),
   /** Who may be assigned: everyone on the Home box for a shared dashboard, the maker alone for a personal one. */
-  people: z
-    .array(z.object({ id: PersonId, name: z.string().min(1).max(80) }))
-    .max(HOUSEHOLD_PEOPLE_MAX),
+  people: z.array(z.object({ id: PersonId, name: z.string().min(1).max(80) })).max(HOUSEHOLD_PEOPLE_MAX),
   may: z.object({
     /** An owner or admin may remove what others added; everyone may remove their own. */
     removeAny: z.boolean(),

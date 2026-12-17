@@ -29,6 +29,10 @@ import {
   CONNECTOR_LIVE_EXAMPLES,
   CONNECTOR_REFUSED,
 } from './connectors-examples.js';
+import {
+  DASHBOARD_HOUSEHOLD_CALL_EXAMPLES,
+  DASHBOARD_HOUSEHOLD_REFUSED,
+} from './dashboard-household-examples.js';
 import { DASHBOARD_CALL_EXAMPLES, DASHBOARD_ERRORS, DASHBOARD_REFUSED } from './dashboards-examples.js';
 import {
   DEVICE_SETUP_CALL_EXAMPLES,
@@ -39,7 +43,6 @@ import {
 import { DISCOVERY_CALL_EXAMPLES } from './discovery-examples.js';
 import { ENERGY_CALL_EXAMPLES, ENERGY_REFUSED } from './energy-examples.js';
 import { ENTITY_COVERAGE_CALL_EXAMPLES, ENTITY_COVERAGE_REFUSED } from './entity-coverage-examples.js';
-import { DASHBOARD_HOUSEHOLD_CALL_EXAMPLES, DASHBOARD_HOUSEHOLD_REFUSED } from './dashboard-household-examples.js';
 import { EQUIPMENT_CALL_EXAMPLES, EQUIPMENT_REVIEW_REFUSED } from './equipment-review-examples.js';
 import type { HomeErrorCode } from './errors.js';
 import { FLOW_CALL_EXAMPLES, FLOWS_REFUSED } from './flows-examples.js';
@@ -139,6 +142,7 @@ export {
   CONNECTOR_SOURCE,
   DISCOVERED_2_9,
 } from './connectors-examples.js';
+export * from './dashboard-household-examples.js';
 export {
   DASHBOARD_ALL_OFF,
   DASHBOARD_ALL_OFF_VIEW,
@@ -191,7 +195,6 @@ export {
   ENTITY_SUMMARY_UNFROZEN,
   ENTITY_TOKENS,
 } from './entity-coverage-examples.js';
-export * from './dashboard-household-examples.js';
 export * from './equipment-review-examples.js';
 export * from './flows-examples.js';
 export {
