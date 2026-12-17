@@ -5,7 +5,8 @@
  * owner is (`?year=`, `?file=` for one file's page, `?batch=` for a ZIP's review), so a reload or a link lands there.
  *
  * Files waiting for their business are counted here, never shown with their content: the owner chooses their business
- * in a dialog that lists their names only. Files that need AI say so, with the way to switch it on in Settings.
+ * in a dialog that lists their names, each opening its own page or removed from there. Files that need AI say so, with
+ * the way to switch it on in Settings.
  */
 
 import { Link } from '@tanstack/react-router';
@@ -31,7 +32,7 @@ import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import css from './Accountant.module.css';
 import { AccountantBatchReview } from './AccountantBatch';
-import { AccountantFilePage } from './AccountantFile';
+import { AccountantFilePage, Confirm } from './AccountantFile';
 import { AccountantFindingsCard } from './AccountantFindings';
 import { FileButton, FileChips } from './AccountantParts';
 import { AccountantDrop, useWaitingZips, WaitingZipNote } from './AccountantUpload';
@@ -208,7 +209,18 @@ function AccountantList({
           <EmptyCard title={t('fin.acd.emptyTitle')} line={t('fin.acd.emptyLine')} />
         )
       ) : null}
-      {held ? <HeldDialog burrow={burrow} admins={admins} fmt={fmt} onClose={() => setHeld(false)} /> : null}
+      {held ? (
+        <HeldDialog
+          burrow={burrow}
+          admins={admins}
+          fmt={fmt}
+          onClose={() => setHeld(false)}
+          onOpenFile={(fileId) => {
+            setHeld(false);
+            onOpenFile(fileId);
+          }}
+        />
+      ) : null}
     </>
   );
 }
@@ -383,23 +395,55 @@ function GroupRow({
   );
 }
 
-/** The files that wait for their business, by name only, each with a choice of business. */
+/**
+ * The files that wait for their business, by name only, each with a choice of business, its page and a way to remove
+ * it: a person's own papers on a box without an eenmanszaak have no business to go to, and would otherwise wait here
+ * for good.
+ */
 function HeldDialog({
   burrow,
   admins,
   fmt,
   onClose,
+  onOpenFile,
 }: {
   burrow: string;
   admins: readonly FinanceAdministration[];
   fmt: FinanceFormat;
   onClose: () => void;
+  onOpenFile: (fileId: string) => void;
 }) {
   const { t } = fmt;
   const words = accountantFormat(fmt);
   const held = useFinanceAccountantHeld(burrow, true);
   const act = useFinanceAccountantFileAct(burrow);
+  const [removing, setRemoving] = useState<FinanceAccountantFile | null>(null);
   const files = held.data?.files ?? [];
+  // Removing asks first, as on the file's own page; the list comes back after, without it.
+  if (removing)
+    return (
+      <Confirm
+        title={t('fin.acd.removeTitle')}
+        line={t('fin.acd.removeLine')}
+        yes={t('fin.acd.act.remove')}
+        fmt={fmt}
+        busy={act.isPending}
+        error={act.error}
+        onClose={() => {
+          act.reset();
+          setRemoving(null);
+        }}
+        onYes={() =>
+          act.mutate(
+            {
+              params: { fileId: removing.id },
+              body: { expectedVersion: removing.version, action: { type: 'remove' } },
+            },
+            { onSuccess: () => setRemoving(null) },
+          )
+        }
+      />
+    );
   return (
     <FinanceModal title={t('fin.acd.heldTitle')} onClose={onClose} width="lg">
       <div className={fin.modalBody} data-accountant-held-dialog="">
@@ -408,10 +452,17 @@ function HeldDialog({
         <ul className={css.heldList}>
           {files.map((f) => (
             <li key={f.id} className={css.noteRow} data-accountant-held-file={f.id}>
-              <span className={css.fileText}>
-                <b>{f.name}</b>
-                <small>{fileLine(f, words)}</small>
-              </span>
+              <button
+                type="button"
+                className={css.open}
+                onClick={() => onOpenFile(f.id)}
+                data-accountant-held-open={f.id}
+              >
+                <span className={css.fileText}>
+                  <b id={`acd-held-${f.id}`}>{f.name}</b>
+                  <small>{fileLine(f, words)}</small>
+                </span>
+              </button>
               <BusinessSelect
                 admins={admins}
                 value={f.administrationId ?? undefined}
@@ -425,6 +476,18 @@ function HeldDialog({
                   })
                 }
               />
+              <button
+                type="button"
+                className={cx(fin.btn, fin.small)}
+                aria-describedby={`acd-held-${f.id}`}
+                onClick={() => {
+                  act.reset();
+                  setRemoving(f);
+                }}
+                data-accountant-held-remove={f.id}
+              >
+                {t('fin.acd.act.remove')}
+              </button>
             </li>
           ))}
         </ul>

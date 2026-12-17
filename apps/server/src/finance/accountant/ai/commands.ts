@@ -23,10 +23,10 @@ import {
   type VatPeriod,
 } from '@whombat/core';
 import { applyAccountantAiReport, settingOn } from '@whombat/core/finance';
-import { and, asc, desc, eq, gte, inArray, isNotNull, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { type ApplyContext, defineCommand } from '../../../commit/types';
-import type { Tx } from '../../../db/client';
+import type { Db, Tx } from '../../../db/client';
 import {
   dispatches,
   financeAccountantFacts,
@@ -47,6 +47,7 @@ import { emitFinanceHook } from '../../hooks';
 import { financeEnabled, publishFinanceChanged, requireFinanceOn } from '../../module';
 import { SYSTEM_FINANCE } from '../../principal';
 import { regroupAccountant } from '../group';
+import { aiReadingOn } from '../rows';
 import {
   type AccountantFileRow,
   accountantConsent,
@@ -61,6 +62,11 @@ import {
 export const ACCOUNTANT_AI_ATTEMPTS_MAX = 3;
 /** How long after a turn ended without a report the next may start: a minute, then a quarter of an hour. */
 export const ACCOUNTANT_AI_BACKOFF_MS = [60_000, 15 * 60_000] as const;
+/**
+ * Readings of the accountant's files going at once in one box: a ZIP's Add can leave hundreds waiting, and they go to
+ * the model a few at a time so none waits in a queue past its time and the box's other reading isn't held up.
+ */
+export const ACCOUNTANT_AI_LIVE_PER_BOX = 3;
 
 /** What a turn hears when it calls `finance_accountant_report` without reading one of the accountant's files. */
 export const NOT_AN_ACCOUNTANT_READ =
@@ -225,6 +231,9 @@ export const financeAccountantAiStart = defineCommand({
       await giveUp(tx, ctx, ownerId, file, 'unsupported_file');
       return { ...none, gaveUp: 'unsupported_file' };
     }
+    // Counted again here, where the box's changes go one at a time: two starts that both found room before either
+    // committed would otherwise read one file more than the box allows. The file waits for the next round.
+    if ((await liveAccountantReadsInBox(tx, ctx.burrow.id)) >= ACCOUNTANT_AI_LIVE_PER_BOX) return none;
 
     const owner = await thePerson(tx, ctx.burrow.id);
     const agent = await loadAgentRow(tx, ctx.burrow.id);
@@ -497,6 +506,22 @@ export const financeAccountantAiStop = defineCommand({
   },
 });
 
+/** How many readings of the box's accountant's files are queued or running. */
+export async function liveAccountantReadsInBox(db: Db | Tx, burrowId: string): Promise<number> {
+  const [row] = await db
+    .select({ n: sql<number>`count(*)`.mapWith(Number) })
+    .from(dispatches)
+    .where(
+      and(
+        eq(dispatches.burrowId, burrowId),
+        eq(dispatches.trigger, 'finance_read'),
+        sql`exists (select 1 from ${financeAccountantFiles} where ${financeAccountantFiles.id} = 'faf_' || substr(${dispatches.threadRootId}, 5))`,
+        inArray(dispatches.state, [...LIVE_TURN_STATES]),
+      ),
+    );
+  return row?.n ?? 0;
+}
+
 /** The readings of one file still queued or running. */
 export async function liveAccountantReads(tx: Tx, burrowId: string, fileId: string): Promise<string[]> {
   const live = await tx
@@ -559,6 +584,58 @@ export async function stopAccountantAiReads(tx: Tx, ctx: ApplyContext, adminId: 
     live.map((d) => d.id),
   );
   return stopped.length;
+}
+
+/**
+ * When a business reads with AI (switched on, or another model), the files it got while it didn't and that the rules
+ * couldn't tell wait for AI now, as they would have had they come in today: the round reads them. A file AI may never
+ * read stays as it is (a person's own, private, refused, its filing's own format or the owner's word), and so does one
+ * AI tried already and couldn't read. Returns the files that wait now.
+ */
+export async function wakeAccountantFilesForAi(
+  tx: Tx,
+  ctx: ApplyContext,
+  ownerId: string,
+  adminId: string,
+): Promise<string[]> {
+  const [admin] = await tx
+    .select({ aiReading: financeAdministrations.aiReading })
+    .from(financeAdministrations)
+    .where(and(eq(financeAdministrations.id, adminId), eq(financeAdministrations.burrowId, ctx.burrow.id)));
+  if (!admin || !aiReadingOn(admin.aiReading)) return [];
+  const unread = await tx
+    .select()
+    .from(financeAccountantFiles)
+    .where(
+      and(
+        eq(financeAccountantFiles.burrowId, ctx.burrow.id),
+        eq(financeAccountantFiles.adminId, adminId),
+        eq(financeAccountantFiles.readState, 'unread'),
+        isNull(financeAccountantFiles.removedAt),
+        isNull(financeAccountantFiles.privateAt),
+      ),
+    )
+    .for('update');
+  const triedByAi = (file: AccountantFileRow) =>
+    file.problems.some((p) => p.code === 'unreadable' && p.at?.startsWith('ai') === true);
+  // The same test every step of a reading asks, as the file would be once it waits.
+  const ids = unread
+    .filter((file) => !triedByAi(file) && accountantFileWantsAi({ ...file, readState: 'waits_for_ai' }))
+    .map((file) => file.id);
+  if (ids.length === 0) return [];
+  await tx
+    .update(financeAccountantFiles)
+    .set({
+      readState: 'waits_for_ai',
+      version: sql`${financeAccountantFiles.version} + 1`,
+      updatedAt: ctx.now,
+    })
+    .where(inArray(financeAccountantFiles.id, ids));
+  // The first few start now; the minute round starts the rest as room comes, a few at a time.
+  for (const fileId of ids.slice(0, ACCOUNTANT_AI_LIVE_PER_BOX))
+    emitFinanceHook(ctx, 'accountantFileWaitsForAi', { burrowId: ctx.burrow.id, fileId });
+  publishFinanceChanged(ctx, ownerId, adminId, ['documents']);
+  return ids;
 }
 
 /**

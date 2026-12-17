@@ -91,7 +91,7 @@ function accountantStore(world: World): Store {
   return store;
 }
 
-/** The made-up documents of both businesses, their findings, two files waiting for a business and a ZIP in review. */
+/** The made-up documents of both businesses, their findings, three files waiting for a business and a ZIP in review. */
 export function seedAccountant(world: World): void {
   const y = Number((world.admins.find((a) => a.id === HOLD)?.startDate ?? '2026-01-01').slice(0, 4));
   const store = accountantStore(world);
@@ -453,6 +453,13 @@ export function seedAccountant(world: World): void {
     periodKey: `${y}-Q1`,
     period: q1,
   });
+  // A person's own papers: both businesses are B.V.s, so it has no business to go to and waits until it is removed.
+  file('faf_fxheld3', null, `aangifte-ib-${y - 1}.pdf`, 'income_tax_return', 'main', 'income_tax', {
+    identifiers: { ...NONE, privatePerson: true },
+    problems: [{ code: 'private_person', at: null }],
+    readSource: 'text',
+    fiscalYear: y - 1,
+  });
   // Example Trading B.V.: one quarter, nothing to say.
   const g6 = group('fag_fxtradeq1', TRADE, 'vat', q1, `${y}-Q1`, null);
   file('faf_fxtradeq1', TRADE, `omzetbelasting-${y}-Q1-trading.xbrl`, 'vat_return', 'main', 'vat', {
@@ -749,9 +756,8 @@ function listOf(store: Store, administrationId: string, fiscalYear: number | nul
     loose: files.filter((x) => !x.groupId && ofYear(x)),
     findings: store.findings.filter((x) => x.administrationId === administrationId && ofYear(x)),
     years: [...years].filter(Boolean).sort((a, b) => b - a),
-    heldElsewhere: store.files.filter(
-      (x) => x.administrationId === null && !x.problems.some((pr) => pr.code === 'private_person'),
-    ).length,
+    // As the box counts them: every file in no business, a person's own papers included, as the held list shows.
+    heldElsewhere: store.files.filter((x) => x.administrationId === null).length,
     aiReading: store.aiOn(administrationId),
     reviews: store.batches
       .filter((b) => b.status === 'reading' || b.status === 'review' || b.status === 'adding')

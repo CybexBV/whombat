@@ -1,7 +1,7 @@
 /**
  * The accountant's documents have no separate mock (docs/design-handoff/finance follows for the look). Check the
- * list, one file's page, a ZIP's review and their To do rows fit the page in both themes, with the fixture's seeded
- * documents (`whombat:fixture-finance-accountant`).
+ * list, one file's page, the files held in no business, a ZIP's review and their To do rows fit the page in both
+ * themes, with the fixture's seeded documents (`whombat:fixture-finance-accountant`).
  */
 import { expect, openApp, settle, THEMES, test } from './support/harness';
 
@@ -48,6 +48,23 @@ for (const theme of THEMES) {
     await fits('[data-accountant-facts]');
     await expect(page.locator('[data-inferred]').first()).toBeVisible();
     await shot('file');
+
+    // The files in no business: each opens its own page or is removed from the list, a person's own papers too.
+    await page.goto(REPORTS);
+    await page.locator('[data-accountant-held] button').click();
+    await fits('[data-accountant-held-file="faf_fxheld3"]');
+    await shot('held');
+    await page.locator('[data-accountant-held-remove="faf_fxheld3"]').click();
+    await expect(page.locator('[data-accountant-held-dialog]')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Remove', exact: true })).toBeVisible();
+    await shot('held-remove');
+    await page.getByRole('button', { name: 'Remove', exact: true }).click();
+    await expect(page.locator('[data-accountant-held-dialog]')).toBeVisible();
+    await expect(page.locator('[data-accountant-held-file="faf_fxheld3"]')).toHaveCount(0);
+    await page.locator('[data-accountant-held-open="faf_fxheld1"]').click();
+    await fits('[data-accountant-file-page="faf_fxheld1"]');
+    await expect(page.locator('[data-accountant-held-dialog]')).toHaveCount(0);
+    await shot('held-file');
 
     await page.goto(`${REPORTS}&batch=fab_fxportal`);
     await fits('[data-batch-folder]');
