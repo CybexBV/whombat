@@ -34,11 +34,11 @@ import { useTheme } from '../theme/theme';
 import { ChevronLeft, ChevronRight, Folder, Info, KeyRound, RefreshCw, TriangleAlert } from '../ui/icons';
 import { Button } from '../ui/primitives';
 import { Touchable } from '../ui/Touchable';
+import { MoveFrame } from './moveFrame';
 import {
   HaMark,
   MoveChip,
   type MoveCtx,
-  MoveFrame,
   MoveHead,
   MoveLink,
   MoveNote,

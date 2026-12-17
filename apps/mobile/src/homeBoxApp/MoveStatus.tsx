@@ -59,7 +59,8 @@ import { Button } from '../ui/primitives';
 import { Sheet, SheetScrollView } from '../ui/sheet';
 import { Touchable } from '../ui/Touchable';
 import { useMoveStatusShowing } from './moveAiDone';
-import { MoveCard, MoveChip, type MoveCtx, MoveFrame, MoveHead, MoveLink, MoveNote } from './moveParts';
+import { MoveFrame } from './moveFrame';
+import { MoveCard, MoveChip, type MoveCtx, MoveHead, MoveLink, MoveNote } from './moveParts';
 
 /** How many of what Home Assistant still runs show before Show more. */
 const FIRST_ROWS = 7;

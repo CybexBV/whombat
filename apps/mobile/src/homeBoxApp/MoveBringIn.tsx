@@ -34,10 +34,10 @@ import { useTheme } from '../theme/theme';
 import { tint } from '../ui/glanceColors';
 import { Check, Eye, Info, RefreshCw, TriangleAlert } from '../ui/icons';
 import { Button } from '../ui/primitives';
+import { MoveFrame } from './moveFrame';
 import {
   MoveCard,
   type MoveCtx,
-  MoveFrame,
   MoveHead,
   MoveIcon,
   MoveNote,

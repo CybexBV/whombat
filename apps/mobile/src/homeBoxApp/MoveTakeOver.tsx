@@ -25,7 +25,8 @@ import { ArrowRight, Check, ChevronDown, Lock, RefreshCw, TriangleAlert, Undo2 }
 import { Button } from '../ui/primitives';
 import { Sheet, SheetScrollView } from '../ui/sheet';
 import { Touchable } from '../ui/Touchable';
-import { HaMark, MoveCard, type MoveCtx, MoveFrame, MoveHead, MoveRow } from './moveParts';
+import { MoveFrame } from './moveFrame';
+import { HaMark, MoveCard, type MoveCtx, MoveHead, MoveRow } from './moveParts';
 
 type TakeOver = ReturnType<typeof useHomeMoveTakeOver>;
 type Rules = NonNullable<ReturnType<typeof useHomeRules>['data']>['rules'];

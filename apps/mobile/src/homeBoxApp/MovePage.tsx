@@ -33,15 +33,8 @@ import { BringInScreen, BroughtInScreen } from './MoveBringIn';
 import { ConnectScreen } from './MoveConnect';
 import { StatusScreen } from './MoveStatus';
 import { TakeOverScreen } from './MoveTakeOver';
-import {
-  type MoveCtx,
-  MoveFrame,
-  type MoveGo,
-  MoveHead,
-  MoveNote,
-  MoveQuiet,
-  MoveReading,
-} from './moveParts';
+import { MoveFrame } from './moveFrame';
+import { type MoveCtx, type MoveGo, MoveHead, MoveNote, MoveQuiet, MoveReading } from './moveParts';
 
 export type { MoveGo } from './moveParts';
 

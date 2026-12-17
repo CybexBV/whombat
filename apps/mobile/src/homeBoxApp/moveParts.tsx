@@ -1,7 +1,6 @@
 /**
  * The parts every page of Migrate from Home Assistant shares on the phone (`docs/design-handoff/home-migrate/`, the
- * iPhone app's pictures): what each page is given, its frame (the app's bar with Back, named after the step before,
- * and Later; what scrolls; the step's one button full width at the bottom), the head with its kicker and “Step 2 of 3 ·
+ * iPhone app's pictures): what each page is given, the head with its kicker and “Step 2 of 3 ·
  * Bring in” over three bars, cards of rows, chips, notes, and the person's Whombats the move asks.
  */
 import type { HomeViewOptions } from '@whombat/client/home-box';
@@ -16,19 +15,18 @@ import type {
 import type { HomeMigrateWhombat } from '@whombat/client/home-box-app/react';
 import { useSessionProtocol } from '@whombat/client/react';
 import { type ReactNode, useMemo, useRef } from 'react';
-import { ActivityIndicator, ScrollView, View } from 'react-native';
+import { ActivityIndicator, View } from 'react-native';
 import { useAllSnapshots, useAllWhombats } from '../all/host';
 import { useBurrowName } from '../data/BurrowProvider';
 import { useIsOwner } from '../data/role';
 import { demoHaFolder, demoWhombatHomeApi } from '../fixtures/homeBoxApp';
 import { useI18n } from '../i18n';
 import { useManaged } from '../managed/context';
-import { HOME_SIDE, HomeCard } from '../screens/homeBox/parts';
+import { HomeCard } from '../screens/homeBox/parts';
 import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
 import { BrandMark } from '../ui/BrandMark';
 import { tint } from '../ui/glanceColors';
-import { BackBar, Screen } from '../ui/headers';
 import {
   Cable,
   Check,
@@ -46,7 +44,6 @@ import {
   TriangleAlert,
   Zap,
 } from '../ui/icons';
-import { useBottomRoom } from '../ui/screenBottom';
 import { Touchable } from '../ui/Touchable';
 import { useHomeDevice } from './device';
 import type { HomeBoxHere } from './here';
@@ -189,85 +186,6 @@ export function SplitText({
 
 /** The app's bar: Back, by the step before's name, and Later at the right; nothing at all while Take over runs. */
 export type MoveBar = { back: string; onBack: () => void; later: (() => void) | null } | null;
-
-/**
- * A page of the move: the bar, what scrolls, and the foot with the step's note and its one button, full width at the
- * bottom.
- */
-export function MoveFrame({
-  w,
-  bar,
-  foot,
-  children,
-  testID,
-}: {
-  w: HomeMoveWords;
-  bar: MoveBar;
-  foot?: ReactNode;
-  children: ReactNode;
-  testID: string;
-}) {
-  const theme = useTheme();
-  const bottomRoom = useBottomRoom();
-  return (
-    <Screen>
-      {bar ? (
-        <BackBar
-          label={bar.back}
-          onPress={bar.onBack}
-          right={
-            bar.later ? (
-              <Touchable
-                onPress={bar.later}
-                feedback="fade"
-                ringRadius={10}
-                accessibilityRole="button"
-                accessibilityLabel={w.later}
-                testID="home-move-later"
-                style={{ minHeight: 44, minWidth: 44, paddingHorizontal: 4, justifyContent: 'center' }}
-              >
-                <Text size={17} color={theme.colors.brand}>
-                  {w.later}
-                </Text>
-              </Touchable>
-            ) : undefined
-          }
-        />
-      ) : (
-        <View style={{ height: 52 }} />
-      )}
-      <ScrollView
-        style={{ flex: 1 }}
-        keyboardShouldPersistTaps="handled"
-        contentContainerStyle={{
-          paddingHorizontal: HOME_SIDE,
-          paddingTop: 6,
-          paddingBottom: foot ? 20 : 28 + bottomRoom,
-          gap: 14,
-        }}
-        testID={testID}
-      >
-        {children}
-      </ScrollView>
-      {foot ? (
-        <View
-          testID="home-move-foot"
-          style={{
-            paddingHorizontal: HOME_SIDE,
-            paddingTop: 12,
-            paddingBottom: 12 + bottomRoom,
-            gap: 8,
-            borderTopWidth: 1,
-            borderTopColor: theme.colors.line,
-            backgroundColor: theme.colors.bg,
-          }}
-        >
-          {foot}
-        </View>
-      ) : null}
-    </Screen>
-  );
-}
 
 /** The small line over every page's title: Home Assistant's mark and “Migrate from Home Assistant”. */
 export function Kicker({ text }: { text: string }) {
