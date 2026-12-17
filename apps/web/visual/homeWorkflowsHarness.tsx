@@ -8,7 +8,8 @@
  *   /visual/homeWorkflows.html?area=owner&theme=dark&lang=nl     one area:
  *
  * `owner` the owner on the home network with water rehearsing; `member` a member through a Whombat (only Stop all
- * watering); `climate` and `charging` the owner on those families (charging with its payment requests); `setup` the
+ * watering); `grant` a member on the home network who may water and hold the beds (and pause the drive's charger);
+ * `climate` and `charging` the owner on those families (charging with its payment requests); `setup` the
  * owner with water saved but switched off, whose draft can be opened, edited, checked and saved; `card` Home's card;
  * `offline` the session away; `older` a Home box at 2.32.
  */
@@ -45,6 +46,7 @@ const AREAS: Record<
 > = {
   owner: { minor: 33, role: 'owner', route: 'home_network', connected: true, kind: 'water' },
   member: { minor: 33, role: 'member', route: 'whombat', connected: true, kind: 'water' },
+  grant: { minor: 33, role: 'member', route: 'home_network', connected: true, kind: 'water' },
   climate: { minor: 33, role: 'owner', route: 'home_network', connected: true, kind: 'climate' },
   charging: { minor: 33, role: 'owner', route: 'own_link', connected: true, kind: 'charging' },
   setup: { minor: 33, role: 'owner', route: 'home_network', connected: true, kind: 'water' },

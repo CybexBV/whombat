@@ -30,6 +30,7 @@
 - Control players and screens from Home. Owners and admins can review which actions a routine may take
   and choose how long that permission lasts.
 - Rehearse heating, watering and charging with simulated equipment. Owners can preview a setup, save it
-  switched off and decide who may use each control. Reviewing a charging request never sends money.
+  switched off and decide who may use each control. Members see idle watering zones by name and only the
+  controls open to them. Anyone can stop all watering. Reviewing a charging request never sends money.
 - Owners and admins can make flows and reusable scripts on Automations. Try a flow without sending
   commands, review its effects and save it switched off. You can undo a save for 30 minutes.

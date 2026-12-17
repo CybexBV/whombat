@@ -6,6 +6,7 @@ import {
   type WaterZone,
   WORKFLOW_GRANTS_MAX,
   WORKFLOW_GRANTS_PAGE_MAX,
+  type WorkflowControlItem,
   type WorkflowControlRefusal,
   type WorkflowGrantRow,
   type WorkflowHoldRow,
@@ -27,9 +28,9 @@ import { digestOf, hex, random } from './setup';
 export type Person = { name: string; role: HomeRole };
 const zones = (state: Family) =>
   state.items.flatMap((s) => (s.section === 'zone' && 'supplyId' in s.item ? [s.item] : []));
+const GRANTED_SECTION = { climate: 'equipment', water: 'zone', charging: 'charger' } as const;
 function has(items: Item[], kind: WorkflowKind, id: string) {
-  const section = kind === 'climate' ? 'equipment' : kind === 'water' ? 'zone' : 'charger';
-  return items.some((s) => s.section === section && s.item.id === id);
+  return items.some((s) => s.section === GRANTED_SECTION[kind] && s.item.id === id);
 }
 function covers(scope: WaterScope, zone: WaterZone) {
   return scope.kind === 'system' || (scope.kind === 'zone' ? zone.id : zone.supplyId) === scope.id;
@@ -336,6 +337,28 @@ export function createControls(find: (id: string) => Person | undefined) {
     controls.set(request, { person, bound, output });
     return output;
   }
+  /**
+   * Every configured item of the family a grant can open, as the summary lists them, with the asker's own grant only
+   * while it opens now and they are still the member it was given to. Nobody else's grant, and never a grant's id.
+   */
+  function controlItems(state: Family, person: string, now: number): WorkflowControlItem[] {
+    const asker = find(person);
+    return state.items.flatMap((s) => {
+      if (s.section !== GRANTED_SECTION[state.kind] || !('id' in s.item)) return [];
+      const id = s.item.id;
+      const name = state.kind === 'water' && 'name' in s.item ? s.item.name : null;
+      const want = {
+        kind: state.kind,
+        item: id,
+        ops: ['override', 'run', 'hold', 'pause', 'charge_now'],
+      } as const;
+      const grant =
+        asker?.role === 'member'
+          ? [...grants.values()].find((g) => g.person === person && workflowGrantOpens(g, want, now))
+          : undefined;
+      return [{ id, name, mine: grant ? { ops: grant.ops, from: grant.from, until: grant.until } : null }];
+    });
+  }
   function advance(state: Family, now: number) {
     advanceWater(state, now, (person, item) => {
       const current = find(person);
@@ -348,5 +371,5 @@ export function createControls(find: (id: string) => Person | undefined) {
       );
     });
   }
-  return { replace, control, grant, refresh, advance };
+  return { replace, control, grant, refresh, advance, controlItems };
 }

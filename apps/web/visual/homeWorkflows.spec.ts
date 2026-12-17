@@ -2,7 +2,8 @@
  * Climate, water and charging (Home API 2.33), drawn by the harness (`/visual/homeWorkflows.html`: Fern Yard, an
  * invented home, over a stand-in Home box) in light and dark, English and Dutch, at 390 (a phone) and 1440 (a desktop),
  * and at twice the text size: the owner's water with its gaps, queue, run and fault, a control's sheet; a member through
- * a Whombat; climate; charging with its controls for members and payment requests; the owner's setup draft, one item's
+ * a Whombat; a member at home with only the zone controls given to them, among every zone by its saved name; climate;
+ * charging with its controls for members and payment requests; the owner's setup draft, one item's
  * form and the dry run; Home's card; the session away and a Home box at 2.32.
  *
  * There are no baselines: these check what a picture can't promise by itself. The page says it rehearses at the top,
@@ -22,7 +23,7 @@ mkdirSync(SHOTS, { recursive: true });
 const LANGS = ['en', 'nl'] as const;
 type Lang = (typeof LANGS)[number];
 const WIDTHS = [390, 1440] as const;
-type Area = 'owner' | 'member' | 'climate' | 'charging' | 'setup' | 'card' | 'offline' | 'older';
+type Area = 'owner' | 'member' | 'grant' | 'climate' | 'charging' | 'setup' | 'card' | 'offline' | 'older';
 const AREA = '[data-home-workflows-area]';
 const CONTROL = '[data-household-sheet="workflows-control"]';
 const ITEM = '[data-household-sheet="workflows-item"]';
@@ -209,6 +210,22 @@ for (const theme of THEMES) {
         expectClean(await inspect(page, AREA, phone), `member at ${width}, ${theme}, ${lang}`);
         await shot(page, `member-${width}-${theme}-${lang}`);
 
+        // A member at home: every zone by its saved name, idle or not, and only the beds' controls given to them.
+        await openHarness(page, 'grant', theme, lang, width);
+        const zones = page.locator('[data-workflows-zone]');
+        await expect(zones).toHaveCount(3);
+        await expect(page.locator('[data-workflows-zone="lawn"]')).toContainText('Lawn by the long hedge');
+        const beds = page.locator('[data-workflows-zone="beds"]');
+        await expect(beds.getByRole('button')).toHaveCount(2);
+        await expect(beds).toContainText(w.grants.ops.run);
+        for (const id of ['veg-patch', 'lawn'])
+          await expect(page.locator(`[data-workflows-zone="${id}"]`).getByRole('button')).toHaveCount(0);
+        await expect(page.getByRole('button', { name: w.control.action.stopAll, exact: true })).toBeEnabled();
+        await expect(page.locator(SETUP)).toHaveCount(0);
+        await expect(page.locator('[data-household-card="workflows-grants"]')).toHaveCount(0);
+        expectClean(await inspect(page, AREA, phone), `grant at ${width}, ${theme}, ${lang}`);
+        await shot(page, `grant-${width}-${theme}-${lang}`);
+
         await openHarness(page, 'climate', theme, lang, width);
         await page.locator('[data-household-card="workflows-zones"] [data-workflows-row]').first().waitFor();
         expectClean(await inspect(page, AREA, phone), `climate at ${width}, ${theme}, ${lang}`);
@@ -281,7 +298,7 @@ for (const theme of THEMES) {
 test('at twice the text size everything still fits on a phone', async ({ page }) => {
   const w = wordsOf('nl');
   for (const theme of THEMES) {
-    for (const area of ['owner', 'charging'] as const) {
+    for (const area of ['owner', 'grant', 'charging'] as const) {
       await openHarness(page, area, theme, 'nl', 390, true);
       expectClean(await inspect(page, AREA, true), `${area}, large text, ${theme}`);
       await shot(page, `${area}-large-${theme}`);

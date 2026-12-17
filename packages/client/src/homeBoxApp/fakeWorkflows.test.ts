@@ -1,9 +1,13 @@
 import {
   type HomeCallInput,
   type HomeCallName,
+  type HomeRole,
+  homeAnswerOutput,
   WORKFLOW_KINDS,
   WORKFLOW_STATUS_PARTS,
+  type WorkflowCallName,
   WorkflowsInput,
+  WorkflowsSummary,
 } from '@whombat/home-api/v2';
 import {
   LIVING_VALVE,
@@ -13,6 +17,7 @@ import {
 } from '@whombat/home-api/v2/examples';
 import { expect, it } from 'vitest';
 import { createFakeHomeApp } from './fake';
+import { createDemoWorkflows } from './fakeWorkflows';
 
 it('requires 2.33 and the session role, even for requests with valid IDs', async () => {
   const old = createFakeHomeApp({ minor: 32 }).session;
@@ -240,4 +245,121 @@ it('expires holds, grants and drafts on the demo clock and forgets a revoked gra
   expect(await s.call('workflows.setup', { kind, action: 'read', section: 'equipment' })).toMatchObject({
     why: 'no_draft',
   });
+});
+
+it('lists every configured item with only the asker’s own open grant, voided when the setup changes', () => {
+  let time = Date.UTC(2033, 2, 7, 9);
+  const people = new Map<string, { name: string; role: HomeRole }>([
+    ['hp_fernownerabcdefg', { name: 'Sam', role: 'owner' }],
+    ['hp_fernrobinabcdefg', { name: 'Robin', role: 'member' }],
+    ['hp_fernkitabcdefghi', { name: 'Kit', role: 'member' }],
+  ]);
+  const [owner, robin, kit] = [...people.keys()] as [string, string, string];
+  const demo = createDemoWorkflows(
+    () => time,
+    (id) => people.get(id),
+  );
+  // Each answer is read as the app reads it, so the fake keeps to the contract on every call.
+  const ask = <N extends WorkflowCallName>(call: N, input: unknown, person = owner) =>
+    homeAnswerOutput(
+      call,
+      demo.answer(call, input, person, people.get(person)?.role ?? 'member', 'home_network'),
+    );
+  const summary = (kind: 'climate' | 'water' | 'charging', person: string) =>
+    WorkflowsSummary.parse(ask('workflows', { kind, part: 'summary' }, person));
+  const items = (kind: 'climate' | 'water' | 'charging', person: string) =>
+    Object.fromEntries((summary(kind, person).controlItems ?? []).map((i) => [i.id, i]));
+  const give = (kind: 'climate' | 'water' | 'charging', item: string, ops: string[], days = 1) => {
+    const list = ask('workflows.grants', { action: 'list' });
+    if (!('revision' in list)) throw Error('no revision');
+    const out = ask('workflows.grants', {
+      action: 'set',
+      revision: list.revision,
+      person: robin,
+      kind,
+      item,
+      ops,
+      days,
+    });
+    if (out.status !== 'granted') throw Error(out.status);
+    return out.grant;
+  };
+
+  // Every configured item, idle or not; water's zones by their saved names, nobody's grant yet.
+  expect(items('water', robin)).toEqual({
+    beds: { id: 'beds', name: 'Flower beds', mine: null },
+    lawn: { id: 'lawn', name: 'Lawn', mine: null },
+    herbs: { id: 'herbs', name: 'Herbs', mine: null },
+  });
+  expect(Object.keys(items('climate', robin))).toEqual([
+    'living-valve',
+    'bedroom-valve',
+    'cool-valve',
+    'heat-pump',
+    'chiller',
+    'extract',
+  ]);
+  expect(Object.values(items('charging', robin)).map((i) => i.name)).toEqual([null, null]);
+
+  const grant = give('water', 'beds', ['run']);
+  const mine = items('water', robin).beds?.mine;
+  expect(mine).toEqual({ ops: ['run'], from: grant.from, until: grant.until });
+  // Only Robin's own: not to another member, not to the owner, and never the grant's id or Robin's name.
+  expect(items('water', kit).beds?.mine).toBeNull();
+  expect(items('water', owner).beds?.mine).toBeNull();
+  expect(JSON.stringify(summary('water', robin))).not.toContain(grant.grant);
+  expect(JSON.stringify(summary('water', kit))).not.toContain('Robin');
+  expect(items('water', robin).lawn?.mine).toBeNull();
+  expect(items('climate', robin)['living-valve']?.mine).toBeNull();
+
+  // It ends by itself.
+  time += 86_400_000;
+  expect(items('water', robin).beds?.mine).toBeNull();
+
+  // A save replaces the setup: the grant goes, so a replaced zone under the same id inherits nothing.
+  give('water', 'beds', ['run', 'hold']);
+  expect(items('water', robin).beds?.mine?.ops).toEqual(['run', 'hold']);
+  const opened = ask('workflows.setup', { kind: 'water', action: 'open', from: 'saved' });
+  if (opened.status !== 'draft') throw Error(opened.status);
+  const preview = ask('workflows.setup', { kind: 'water', action: 'preview', draft: opened.draft });
+  if (preview.status !== 'preview' || !preview.confirm) throw Error('preview');
+  const saved = ask('workflows.setup', {
+    kind: 'water',
+    action: 'save',
+    request: 'save-water-again',
+    confirm: preview.confirm,
+  });
+  if (saved.status !== 'saved') throw Error(saved.status);
+  expect(items('water', robin).beds).toEqual({ id: 'beds', name: 'Flower beds', mine: null });
+  expect(
+    ask(
+      'workflows.control',
+      {
+        action: 'water.run',
+        request: 'robin-after-save',
+        revision: saved.revision,
+        zone: 'beds',
+        seconds: 60,
+      },
+      robin,
+    ),
+  ).toMatchObject({ status: 'refused', why: 'no_grant' });
+
+  // Undo puts the earlier setup back, and voids a grant given meanwhile too.
+  give('water', 'beds', ['hold']);
+  expect(items('water', robin).beds?.mine?.ops).toEqual(['hold']);
+  const undone = ask('workflows.setup', {
+    kind: 'water',
+    action: 'undo',
+    revision: summary('water', owner).revision,
+    undo: saved.undo,
+  });
+  expect(undone).toMatchObject({ status: 'undone' });
+  expect(items('water', robin).beds?.mine).toBeNull();
+
+  // A grant of another family stays, and opens nothing once Robin is no longer a member.
+  give('charging', 'drive', ['pause']);
+  expect(items('charging', robin).drive?.mine?.ops).toEqual(['pause']);
+  people.set(robin, { name: 'Robin', role: 'admin' });
+  expect(items('charging', robin).drive?.mine).toBeNull();
 });

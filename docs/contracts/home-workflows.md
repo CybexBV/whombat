@@ -37,7 +37,8 @@ A linked Whombat's screen or assistant asks none of them. A call by a route not 
 - `summary`: the setup state (`none`, `off`, `on`, `invalid`, `unreadable`), the saved setup's digest, that effects are
   simulated and what is outstanding before live effects (`independent_safety_review`, `physical_validation`; at least
   one, always), the last step, each feed the family reads (weather, or a tariff for charging) with whether it is
-  granted to that family and fresh, counts, and the first 8 gaps.
+  granted to that family and fresh, counts, the first 8 gaps, and `controlItems`: every configured item a grant can
+  open, idle or not, with what the asker holds of it now (Grants, below).
 - `gaps`: every gap, each with its fixed repair and who makes it (`WORKFLOW_GAP_REPAIR`). `live_blocked` is always one
   of them, repaired only by a reviewed code change (`code_release`, nobody in an app). An input feed not granted is the
   operator's repair at the box's console (`grant_input`).
@@ -112,6 +113,20 @@ its own people list. A grant opens a control only while both roles are `member` 
 (`workflowGrantOpens`); any role change voids it and leaving removes it. Owners and admins have these controls by role,
 so they get no grants. Every change names the revision seen. Refusals: `route`, `stale`, `unknown_person`,
 `not_member`, `unknown_item`, `too_many` (128), `unknown_grant`.
+
+Only the owner reads the grants. Everyone else learns their own from the summary's `controlItems`: each configured
+item a grant can open (climate's equipment, at most 48; water's zones with their saved names, at most 24; charging's
+chargers, at most 8; only water's have names), each id once, with `mine`: the asker's own grant (its operations, from
+and until) only while it opens a control at the summary's `checked`, else null, and always null for owners and admins.
+It never carries a grant's id, who gave it, or anyone else's grant. A setup that isn't there or can't be read lists no
+items. Saving or undoing a setup voids the family's grants, so an item replaced under the same id inherits none.
+
+An app offers a member an item's control only when `mine` opens that operation now, by the app's clock too, and only
+on the home network or the box's own Link: `run` or `hold` of that zone, `override` of that equipment (and handing it
+back), `pause` or `charge_now` of that charger, and ending either with either. Handing a charger back, a hold of a
+supply or the whole system, releasing, clearing and switching off stay their roles'. Without `controlItems` (a Home box
+that doesn't list them) a member gets no item's controls; stopping all watering stays everyone's, by any route.
+`controlItems` is optional, so it adds no minor.
 
 ## Payment requests
 

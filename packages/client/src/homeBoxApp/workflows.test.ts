@@ -11,6 +11,7 @@ import {
   type WorkflowPreview,
   WorkflowsControlInput,
   WorkflowsSummary,
+  workflowGrantNeeded,
 } from '@whombat/home-api/v2';
 import { describe, expect, it } from 'vitest';
 import { HOME_WORKFLOWS_WORDS } from '../i18n/messages/homeWorkflows';
@@ -19,6 +20,8 @@ import {
   type HomeWorkflowsAccess,
   homeWorkflowDuration,
   homeWorkflowGapView,
+  homeWorkflowHeld,
+  homeWorkflowHeldOpens,
   homeWorkflowIdLabel,
   homeWorkflowItemLabel,
   homeWorkflowItemsOf,
@@ -32,12 +35,15 @@ import {
   type WorkflowsOutput,
 } from './workflows';
 import {
+  type HomeWorkflowControlOffer,
   homeWorkflowControlInput,
   homeWorkflowControlView,
   homeWorkflowFamilyControls,
   homeWorkflowGrantChoice,
   homeWorkflowGrantPeople,
   homeWorkflowGrantView,
+  homeWorkflowHeldLine,
+  homeWorkflowOfferWant,
   homeWorkflowPaymentView,
   homeWorkflowPreviewView,
   homeWorkflowRequest,
@@ -66,6 +72,9 @@ const DIGEST = 'ab'.repeat(16);
 const CONFIRM = 'cd'.repeat(32);
 
 const at = (minutes: number) => new Date(NOW + minutes * 60_000).toISOString();
+/** The asker's own grant, as a summary lists it: from a day ago until `days` from now. */
+const mine = (ops: readonly string[], days = 7) =>
+  ({ ops, from: at(-24 * 60), until: at(days * 24 * 60) }) as never;
 
 function access(
   kind: 'climate' | 'water' | 'charging',
@@ -268,7 +277,13 @@ describe('controls', () => {
       next: null,
     } as const;
     const items = homeWorkflowItemsOf([SUMMARY, fault as unknown as WorkflowsOutput]);
-    const { family, zones } = homeWorkflowFamilyControls(member, 'on', items, HOME_WORKFLOW_NO_NAMES, EN);
+    const held = homeWorkflowHeld(
+      { kind: 'water', controlItems: [{ id: 'veg-patch', name: 'Veg patch', mine: mine(['run', 'hold']) }] },
+      NOW,
+    );
+    const { family, zones } = homeWorkflowFamilyControls(member, 'on', items, HOME_WORKFLOW_NO_NAMES, EN, {
+      held,
+    });
     expect(family.map((c) => c.offer.action)).toEqual(['water.stop_all']);
     expect(zones[0]?.controls.map((c) => [c.offer.action, c.by])).toEqual([
       ['water.run', 'grant'],
@@ -308,6 +323,334 @@ describe('controls', () => {
     expect(new Set(family.map((c) => c.label)).size).toBe(family.length);
     for (const hold of holds) expect(hold.label).toBe(hold.spoken);
     expect(holds.some((h) => h.label.includes('Tank'))).toBe(true);
+  });
+});
+
+describe('a member’s own grants', () => {
+  const member = access('water', 'member', 'home_network');
+  const relayed = access('water', 'member', 'whombat');
+  // Fern Yard's three zones as the summary lists them: Robin may run and hold the beds; the lawn and herbs are idle.
+  const water = (beds: unknown = mine(['run', 'hold'])) =>
+    homeWorkflowHeld(
+      {
+        kind: 'water',
+        controlItems: [
+          { id: 'beds', name: 'Beds by the shed', mine: beds as never },
+          { id: 'lawn', name: 'Lawn by the long hedge', mine: null },
+          { id: 'herbs', name: 'Herbs', mine: null },
+        ],
+      },
+      NOW,
+    );
+  const zonesOf = (
+    a: HomeWorkflowsAccess,
+    held: ReturnType<typeof homeWorkflowHeld>,
+    state = 'on' as const,
+  ) =>
+    homeWorkflowFamilyControls(a, state, new Map(), homeWorkflowNamesOf({ held }), EN, { held }).zones.map(
+      (z) => [z.label, z.controls.map((c) => [c.offer.action, c.by])],
+    );
+
+  it('offers nothing per item when the Home box doesn’t list its items, and stopping all watering still', () => {
+    expect(homeWorkflowHeld({ kind: 'water' }, NOW)).toBeNull();
+    expect(homeWorkflowHeld(null, NOW)).toBeNull();
+    const items = new Map([['zone:beds', { item: 'zone', id: 'beds' } as const]]);
+    const { family, zones } = homeWorkflowFamilyControls(member, 'on', items, HOME_WORKFLOW_NO_NAMES, EN);
+    expect(family.map((c) => c.offer.action)).toEqual(['water.stop_all']);
+    expect(zones).toEqual([]);
+    expect(
+      homeWorkflowControlView(
+        { action: 'water.run', zone: 'beds' },
+        member,
+        'on',
+        HOME_WORKFLOW_NO_NAMES,
+        EN,
+      ),
+    ).toBeNull();
+  });
+
+  it('lists every configured zone, idle or not, by its saved name, with only the member’s own controls', () => {
+    expect(zonesOf(member, water())).toEqual([
+      [
+        'Beds by the shed',
+        [
+          ['water.run', 'grant'],
+          ['water.hold', 'grant'],
+        ],
+      ],
+      ['Herbs', []],
+      ['Lawn by the long hedge', []],
+    ]);
+    const beds = homeWorkflowFamilyControls(member, 'on', new Map(), HOME_WORKFLOW_NO_NAMES, EN, {
+      held: water(),
+    }).zones[0];
+    expect(beds?.detail).toContain(HOME_WORKFLOWS_WORDS.en['homeWorkflows.grants.ops.run']);
+    expect(beds?.detail).toContain('17 March');
+  });
+
+  it('offers nothing once the grant ended or before it starts, though the zone still shows', () => {
+    const ended = { ops: ['run', 'hold'], from: at(-48 * 60), until: at(-1) };
+    const later = { ops: ['run', 'hold'], from: at(1), until: at(60) };
+    for (const beds of [ended, later, null]) {
+      const held = water(beds);
+      expect(zonesOf(member, held)[0]).toEqual(['Beds by the shed', []]);
+      expect(homeWorkflowHeldLine(held, { item: 'zone', id: 'beds' }, EN)).toBeNull();
+    }
+    // A grant that ends between two reads opens nothing after its end, by the app's own clock.
+    const soon = homeWorkflowHeld(
+      { kind: 'water', controlItems: [{ id: 'beds', name: 'Beds', mine: mine(['run']) }] },
+      NOW + 8 * 86_400_000,
+    );
+    expect(homeWorkflowHeldOpens(soon, 'water', { item: { item: 'zone', id: 'beds' }, ops: ['run'] })).toBe(
+      false,
+    );
+  });
+
+  it('offers only the operations given: a hold without a run, and never a supply or the whole system', () => {
+    expect(zonesOf(member, water(mine(['hold'])))[0]).toEqual([
+      'Beds by the shed',
+      [['water.hold', 'grant']],
+    ]);
+    const { family } = homeWorkflowFamilyControls(
+      member,
+      'on',
+      new Map([['supply:tank', { item: 'supply', id: 'tank' } as const]]),
+      HOME_WORKFLOW_NO_NAMES,
+      EN,
+      { held: water() },
+    );
+    expect(family.map((c) => c.offer.action)).toEqual(['water.stop_all']);
+  });
+
+  it('never opens what someone else holds, a zone that was replaced, or another family’s grant', () => {
+    // Another member's grant on the beds is never in this member's list: it says nothing of it.
+    expect(zonesOf(member, water(null))[0]).toEqual(['Beds by the shed', []]);
+    // A setup change replaced the beds: the zone the rows still name is gone, and so is the grant.
+    const changed = homeWorkflowHeld(
+      { kind: 'water', controlItems: [{ id: 'lawn', name: 'Lawn by the long hedge', mine: null }] },
+      NOW,
+    );
+    expect(
+      homeWorkflowControlView(
+        { action: 'water.run', zone: 'beds' },
+        member,
+        'on',
+        HOME_WORKFLOW_NO_NAMES,
+        EN,
+        changed,
+      ),
+    ).toBeNull();
+    const climate = homeWorkflowHeld(
+      { kind: 'climate', controlItems: [{ id: 'beds', name: null, mine: mine(['override']) }] },
+      NOW,
+    );
+    expect(zonesOf(member, climate)).toEqual([]);
+    expect(
+      homeWorkflowControlView(
+        { action: 'water.run', zone: 'beds' },
+        member,
+        'on',
+        HOME_WORKFLOW_NO_NAMES,
+        EN,
+        climate,
+      ),
+    ).toBeNull();
+  });
+
+  it('opens a member’s grant only on a local route, and only while the rehearsal runs', () => {
+    expect(zonesOf(relayed, water())[0]).toEqual(['Beds by the shed', []]);
+    const { family } = homeWorkflowFamilyControls(relayed, 'on', new Map(), HOME_WORKFLOW_NO_NAMES, EN, {
+      held: water(),
+    });
+    expect(family.map((c) => [c.offer.action, c.by])).toEqual([['water.stop_all', 'role']]);
+    expect(zonesOf(member, water(), 'off' as never)[0]).toEqual(['Beds by the shed', []]);
+  });
+
+  it('says what each zone does once the runs and the queue were read', () => {
+    const pages = [
+      { part: 'runs', kind: 'water', revision: 12, checked: at(0), runs: [{ zone: 'lawn' }], next: null },
+      { part: 'queue', kind: 'water', revision: 12, checked: at(0), queue: [{ zone: 'beds' }], next: null },
+    ] as unknown as WorkflowsOutput[];
+    for (const [o, lang] of [
+      [EN, 'en'],
+      [NL, 'nl'],
+    ] as const) {
+      const words = HOME_WORKFLOWS_WORDS[lang];
+      const zones = homeWorkflowFamilyControls(member, 'on', new Map(), HOME_WORKFLOW_NO_NAMES, o, {
+        held: water(),
+        pages,
+      }).zones;
+      const detail = (id: string) => zones.find((z) => z.ref.id === id)?.detail ?? '';
+      expect(detail('lawn')).toBe(words['homeWorkflows.control.zoneState.running']);
+      expect(detail('herbs')).toBe(words['homeWorkflows.control.zoneState.idle']);
+      expect(detail('beds')).toContain(words['homeWorkflows.control.zoneState.queued']);
+      expect(detail('beds')).not.toMatch(/[{}]/);
+    }
+    // Without both parts read, nothing is claimed about what a zone does.
+    const none = homeWorkflowFamilyControls(member, 'on', new Map(), HOME_WORKFLOW_NO_NAMES, EN, {
+      held: water(),
+      pages: pages.slice(0, 1),
+    }).zones;
+    expect(none.find((z) => z.ref.id === 'herbs')?.detail).toBe('');
+  });
+
+  it('offers a charger’s pause or charge now as given, ending either with either, and never handing it back', () => {
+    const charging = access('charging', 'member', 'own_link');
+    const held = homeWorkflowHeld(
+      {
+        kind: 'charging',
+        controlItems: [
+          { id: 'drive', name: null, mine: mine(['pause']) },
+          { id: 'garage', name: null, mine: null },
+        ],
+      },
+      NOW,
+    );
+    const row = {
+      key: 'c',
+      glyph: 'plug',
+      tone: 'calm',
+      title: '',
+      detail: '',
+      tags: [],
+      item: null,
+    } as const;
+    const charger = (id: string, over: Record<string, unknown> = {}) =>
+      homeWorkflowRowControls(
+        row,
+        'chargers',
+        { charger: id, phase: 'idle', override: null, ...over },
+        charging,
+        'on',
+        HOME_WORKFLOW_NO_NAMES,
+        EN,
+        held,
+      ).map((c) => c.offer);
+    expect(charger('drive')).toEqual([{ action: 'charging.override', charger: 'drive', op: 'pause' }]);
+    expect(charger('drive', { override: { kind: 'charge_now', until: at(30) } })).toEqual([
+      { action: 'charging.override', charger: 'drive', op: 'pause' },
+      { action: 'charging.override', charger: 'drive', op: 'end' },
+    ]);
+    expect(charger('drive', { phase: 'yielded' })).toEqual([]);
+    expect(charger('garage', { override: { kind: 'pause', until: at(30) } })).toEqual([]);
+    // An admin hands it back by role, as before.
+    const admin = homeWorkflowRowControls(
+      row,
+      'chargers',
+      { charger: 'drive', phase: 'yielded', override: null },
+      access('charging', 'admin', 'own_link'),
+      'on',
+      HOME_WORKFLOW_NO_NAMES,
+      EN,
+      held,
+    );
+    expect(admin.map((c) => [c.offer.action, c.by])).toEqual([['charging.resume', 'role']]);
+  });
+
+  it('offers a climate override only on the equipment given', () => {
+    const climate = access('climate', 'member', 'home_network');
+    const held = homeWorkflowHeld(
+      {
+        kind: 'climate',
+        controlItems: [
+          { id: 'bedroom-valve', name: null, mine: mine(['override']) },
+          { id: 'living_valve', name: null, mine: null },
+        ],
+      },
+      NOW,
+    );
+    const row = {
+      key: 'e',
+      glyph: 'valve',
+      tone: 'calm',
+      title: '',
+      detail: '',
+      tags: [],
+      item: null,
+    } as const;
+    const equipment = (id: string, by: string | null = null) =>
+      homeWorkflowRowControls(
+        row,
+        'equipment',
+        { equipment: id, override: by ? { by, until: at(60) } : null },
+        climate,
+        'on',
+        HOME_WORKFLOW_NO_NAMES,
+        EN,
+        held,
+      ).map((c) => [c.offer.action, c.by]);
+    expect(equipment('bedroom-valve', 'person')).toEqual([
+      ['climate.override', 'grant'],
+      ['climate.override', 'grant'],
+    ]);
+    expect(equipment('living_valve')).toEqual([]);
+    expect(homeWorkflowHeldLine(held, { item: 'equipment', id: 'bedroom-valve' }, NL)).toContain(
+      HOME_WORKFLOWS_WORDS.nl['homeWorkflows.grants.ops.override'],
+    );
+  });
+
+  it('leaves the owner’s and an admin’s controls by role, every configured zone with them', () => {
+    const owner = access('water', 'owner', 'home_network');
+    const listed = water(null);
+    const withList = zonesOf(owner, listed);
+    expect(withList.map(([label]) => label)).toEqual(['Beds by the shed', 'Herbs', 'Lawn by the long hedge']);
+    for (const [, controls] of withList)
+      expect(controls).toEqual([
+        ['water.run', 'role'],
+        ['water.hold', 'role'],
+      ]);
+    // Without the list, the owner keeps the zones the rows name, as before.
+    const items = new Map([['zone:veg-patch', { item: 'zone', id: 'veg-patch' } as const]]);
+    const before = homeWorkflowFamilyControls(owner, 'on', items, HOME_WORKFLOW_NO_NAMES, EN).zones;
+    expect(before.map((z) => [z.label, z.controls.map((c) => c.by)])).toEqual([
+      ['Veg patch', ['role', 'role']],
+    ]);
+    const admin = access('water', 'admin', 'whombat');
+    expect(zonesOf(admin, listed)[0]).toEqual(['Beds by the shed', []]);
+  });
+
+  it('names the zones by their saved names for everyone, the owner’s open draft over them', () => {
+    const held = water(null);
+    const names = homeWorkflowNamesOf({ held });
+    expect(homeWorkflowItemLabel({ item: 'zone', id: 'lawn' }, 'water', names, EN)).toBe(
+      'Lawn by the long hedge',
+    );
+    const draft = homeWorkflowNamesOf({
+      held,
+      setup: [{ section: 'zone', item: { id: 'lawn', name: 'Front lawn' } } as never],
+    });
+    expect(homeWorkflowItemLabel({ item: 'zone', id: 'lawn' }, 'water', draft, EN)).toBe('Front lawn');
+  });
+
+  it('asks a grant exactly what Home asks it for each control', () => {
+    const offers: HomeWorkflowControlOffer[] = [
+      { action: 'climate.override', equipment: 'bedroom-valve', end: false },
+      { action: 'climate.override', equipment: 'bedroom-valve', end: true },
+      { action: 'water.run', zone: 'beds' },
+      { action: 'water.hold', scope: { kind: 'zone', id: 'beds' } },
+      { action: 'water.hold', scope: { kind: 'supply', id: 'tank' } },
+      { action: 'water.hold', scope: { kind: 'system' } },
+      { action: 'water.release', scope: { kind: 'zone', id: 'beds' } },
+      { action: 'water.stop_all' },
+      { action: 'water.clear_fault', fault: 'feedback_lost.zone:beds' },
+      { action: 'charging.override', charger: 'drive', op: 'pause' },
+      { action: 'charging.override', charger: 'drive', op: 'charge_now' },
+      { action: 'charging.override', charger: 'drive', op: 'end' },
+      { action: 'charging.resume', charger: 'drive' },
+      { action: 'climate.switch_off' },
+      { action: 'water.switch_off' },
+      { action: 'charging.switch_off' },
+    ];
+    for (const offer of offers) {
+      const length = offer.action === 'water.run' ? 600 : 60;
+      const input = homeWorkflowControlInput(offer, { length }, 12, homeWorkflowRequest());
+      if (!input) throw new Error(`no input for ${offer.action}`);
+      const want = homeWorkflowOfferWant(offer);
+      const needed = workflowGrantNeeded(input);
+      expect(want ? { item: want.item.id, ops: want.ops } : null, offer.action).toEqual(
+        needed ? { item: needed.item, ops: needed.ops } : null,
+      );
+    }
   });
 });
 

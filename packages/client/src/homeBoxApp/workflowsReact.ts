@@ -262,10 +262,14 @@ export type HomeWorkflowControlState =
 /**
  * The person's controls, one at a time. Every outcome reads the family again. A lost answer keeps the request: Ask
  * again sends the very same one (Home answers it as the first time), nothing else does. A grant Home says the person
- * hasn't is remembered for this session, so the button says so instead of asking again. Another Home box or session
+ * hasn't is remembered until the family's revision (`revision`, its setup, controls and grants) changes, so the button
+ * says so instead of asking again, and opens again once the owner gives a new grant. Another Home box or session
  * forgets everything.
  */
-export function useHomeWorkflowControl(api: HomeAppApi | null, o: { box: string; session: string | null }) {
+export function useHomeWorkflowControl(
+  api: HomeAppApi | null,
+  o: { box: string; session: string | null; revision?: number | null },
+) {
   const qc = useQueryClient();
   const [state, setState] = useState<HomeWorkflowControlState>({ status: 'idle' });
   const [noGrant, setNoGrant] = useState<ReadonlySet<string>>(() => new Set());
@@ -278,6 +282,13 @@ export function useHomeWorkflowControl(api: HomeAppApi | null, o: { box: string;
     setState({ status: 'idle' });
     setNoGrant(new Set());
   }, [scope]);
+  const revision = o.revision ?? null;
+  const revisionRef = useRef(revision);
+  useEffect(() => {
+    if (revisionRef.current === revision) return;
+    revisionRef.current = revision;
+    setNoGrant((s) => (s.size ? new Set() : s));
+  }, [revision]);
 
   const send = useCallback(
     async (key: string, input: WorkflowsControlInput): Promise<HomeWorkflowControlState> => {

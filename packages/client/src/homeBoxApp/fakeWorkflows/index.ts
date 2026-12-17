@@ -103,7 +103,12 @@ function seed(now: number, nl: boolean) {
   return { climate, water, charging };
 }
 
-function status(state: Family, { part, after }: WorkflowsInput, now: number) {
+function status(
+  state: Family,
+  { part, after }: WorkflowsInput,
+  now: number,
+  controlItems: () => WorkflowsSummary['controlItems'],
+) {
   const { kind, revision, holds, queue, runs, faults, history, records } = state;
   const { inputs, feeds, interlocks, equipment, zones, chargers, supplies } = inspect(
     state,
@@ -139,6 +144,7 @@ function status(state: Family, { part, after }: WorkflowsInput, now: number) {
         running: runs.length + chargers.filter((c) => c.phase === 'active').length,
       },
       gaps: gaps.slice(0, WORKFLOW_SUMMARY_GAPS_MAX),
+      controlItems: controlItems(),
     } satisfies WorkflowsSummary;
   const key = part === 'rehearsal' ? 'records' : part;
   const rows: readonly unknown[] = {
@@ -225,8 +231,10 @@ export function createDemoWorkflows(clock: () => number, find: (id: string) => P
     refresh();
     if (request.call === 'workflows' && request.input.kind === 'water') controls.advance(families.water, now);
     switch (request.call) {
-      case 'workflows':
-        return status(families[request.input.kind], request.input, now);
+      case 'workflows': {
+        const state = families[request.input.kind];
+        return status(state, request.input, now, () => controls.controlItems(state, person, now));
+      }
       case 'workflows.setup':
         return setup(families[request.input.kind], request.input, person, now, allowed);
       case 'workflows.control':

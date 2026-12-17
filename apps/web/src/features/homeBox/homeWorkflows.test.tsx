@@ -2,7 +2,8 @@
 /**
  * Climate, water and charging on the web (Home API 2.33), against a stand-in Home box for Fern Yard, an invented home:
  * nothing below 2.33; the page always says it rehearses; a member through a Whombat gets only Stop all watering, sent
- * at once and once; the owner gets running controls only while the rehearsal runs, picks a length in a sheet, and a lost
+ * at once and once; a member at home gets only the zone controls their own grant opens now, beside every configured zone
+ * by its saved name; the owner gets running controls only while the rehearsal runs, picks a length in a sheet, and a lost
  * answer is asked again only when they press Ask again, with the same request; a withheld payment request can only be
  * cancelled; Home's card lists the three families.
  */
@@ -24,7 +25,7 @@ const LIVE = { effects: 'simulated', outstanding: ['independent_safety_review', 
 const OWNER = 'hp_fernyardownerabc';
 const ROBIN = 'hp_fernyardmemberxy';
 
-const summary = (kind: WorkflowKind, setup: 'none' | 'off' | 'on') => ({
+const summary = (kind: WorkflowKind, setup: 'none' | 'off' | 'on', controlItems?: unknown[]) => ({
   part: 'summary',
   kind,
   revision: 7,
@@ -41,7 +42,15 @@ const summary = (kind: WorkflowKind, setup: 'none' | 'off' | 'on') => ({
       : { gap: 'switched_off', item: null, path: null, repair: 'switch_on', by: 'owner' },
     { gap: 'live_blocked', item: null, path: null, repair: 'code_release', by: 'nobody' },
   ],
+  ...(controlItems && kind === 'water' ? { controlItems } : {}),
 });
+
+const hours = (n: number) => new Date(Date.now() + n * 3_600_000).toISOString();
+/** Fern Yard's zones as a member's summary lists them: Robin may water the beds; the lawn waits, idle. */
+const ROBINS_ZONES = [
+  { id: 'beds', name: 'Beds by the shed', mine: { ops: ['run'], from: hours(-24), until: hours(24 * 30) } },
+  { id: 'lawn', name: 'Lawn by the long hedge', mine: null },
+];
 
 const page = (kind: WorkflowKind, part: string, key: string, rows: unknown[]) => ({
   part,
@@ -77,7 +86,10 @@ const WITHHELD = {
   closedBy: null,
 };
 
-function homeBox(setup: 'none' | 'off' | 'on', { lostControl = false } = {}) {
+function homeBox(
+  setup: 'none' | 'off' | 'on',
+  { lostControl = false, items }: { lostControl?: boolean; items?: unknown[] } = {},
+) {
   const sent: { call: string; input: Input }[] = [];
   let controls = 0;
   const app: HomeAppApi = {
@@ -93,7 +105,7 @@ function homeBox(setup: 'none' | 'off' | 'on', { lostControl = false } = {}) {
         };
       if (call === 'workflows') {
         const kind = input.kind as WorkflowKind;
-        if (input.part === 'summary') return summary(kind, setup);
+        if (input.part === 'summary') return summary(kind, setup, items);
         if (input.part === 'inputs')
           return page(kind, 'inputs', 'inputs', kind === 'water' ? [ZONE_INPUT] : []);
         if (input.part === 'rehearsal') return page(kind, 'rehearsal', 'records', []);
@@ -174,6 +186,48 @@ describe('climate, water and charging on the web', () => {
     const [control] = sent.filter((s) => s.call === 'workflows.control');
     expect(Object.keys(control?.input ?? {}).sort()).toEqual(['action', 'request']);
     expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('gives a member at home only what their own grant opens, beside every zone by its saved name', async () => {
+    const { app, sent } = homeBox('on', { items: ROBINS_ZONES });
+    show(<HomeWorkflows place={placeOf(app)} o={O} kind="water" onKind={() => {}} />);
+    const run = await screen.findByRole('button', { name: `${W.control.action.run} · Beds by the shed` });
+    expect(await screen.findByText('Lawn by the long hedge')).toBeTruthy();
+    expect(screen.getByRole('heading', { name: W.control.zones })).toBeTruthy();
+    expect(screen.getByText(W.control.grantedLine)).toBeTruthy();
+    // Only the run Robin was given: no hold of the beds, nothing for the lawn or the zone the inputs name.
+    expect(screen.queryAllByRole('button', { name: new RegExp(`^${W.control.action.run}`) })).toHaveLength(1);
+    expect(screen.queryByRole('button', { name: new RegExp(`^${W.control.action.hold}`) })).toBeNull();
+    expect(screen.getByRole('button', { name: W.control.action.stopAll })).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: W.grants.title })).toBeNull();
+    fireEvent.click(run);
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.click(within(dialog).getByRole('button', { name: W.control.send }));
+    await waitFor(() => expect(sent.filter((s) => s.call === 'workflows.control')).toHaveLength(1));
+    expect(sent.find((s) => s.call === 'workflows.control')?.input).toMatchObject({
+      action: 'water.run',
+      zone: 'beds',
+    });
+    // No member is ever shown the grants list.
+    expect(sent.some((s) => s.call === 'workflows.grants')).toBe(false);
+  });
+
+  it('gives a member at home no zone control when Home lists no items, or none of theirs', async () => {
+    // Absent: a Home box that doesn't list its items. Null: the grant ended, was revoked or voided by a setup change.
+    for (const items of [undefined, [{ ...ROBINS_ZONES[0], mine: null }]]) {
+      const { app } = homeBox('on', items ? { items } : {});
+      show(<HomeWorkflows place={placeOf(app)} o={O} kind="water" onKind={() => {}} />);
+      await screen.findByRole('button', { name: W.control.action.stopAll });
+      expect(screen.queryByRole('button', { name: new RegExp(`^${W.control.action.run}`) })).toBeNull();
+      expect(screen.queryByRole('button', { name: new RegExp(`^${W.control.action.hold}`) })).toBeNull();
+      cleanup();
+    }
+    // An answer that claims a grant that already ended doesn't fit the contract: none of it shows.
+    const ended = [{ ...ROBINS_ZONES[0], mine: { ops: ['run'], from: hours(-48), until: hours(-1) } }];
+    const { app } = homeBox('on', { items: ended });
+    show(<HomeWorkflows place={placeOf(app)} o={O} kind="water" onKind={() => {}} />);
+    expect(await screen.findByText(W.unreadable)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: new RegExp(`^${W.control.action.run}`) })).toBeNull();
   });
 
   it('offers the owner no running control while the rehearsal is off, and a review instead', async () => {

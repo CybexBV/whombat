@@ -85,7 +85,34 @@ const gapsOf = (kind: WorkflowKind, setup: Setup) => {
   return [live];
 };
 
-const summary = (kind: WorkflowKind, states: States) => {
+/**
+ * Every configured item a grant can open, as Home lists them in each summary: the beds, idle, among the zones. Robin
+ * (the `grant` area, a member at home) may water and hold the beds for a month and pause the drive's charger; nobody
+ * else holds anything, and nobody sees anyone else's grant.
+ */
+const controlItems = (kind: WorkflowKind, area: string) => {
+  const robin = area === 'grant';
+  const mine = (ops: string[]) =>
+    robin ? { ops, from: ago(60 * 24 * 3), until: ahead(60 * 24 * 27) } : null;
+  if (kind === 'water')
+    return [
+      { id: 'veg-patch', name: 'Veg patch', mine: null },
+      { id: 'lawn', name: 'Lawn by the long hedge', mine: null },
+      { id: 'beds', name: 'Beds under the kitchen window', mine: mine(['run', 'hold']) },
+    ];
+  if (kind === 'climate')
+    return [
+      { id: 'living-valve', name: null, mine: null },
+      { id: 'bedroom-valve', name: null, mine: null },
+      { id: 'heat-pump', name: null, mine: null },
+    ];
+  return [
+    { id: 'drive', name: null, mine: mine(['pause']) },
+    { id: 'garage', name: null, mine: null },
+  ];
+};
+
+const summary = (kind: WorkflowKind, states: States, area: string) => {
   const setup = states[kind];
   const gaps = gapsOf(kind, setup);
   const on = setup === 'on';
@@ -114,6 +141,7 @@ const summary = (kind: WorkflowKind, states: States) => {
       running: kind === 'water' && on ? 1 : 0,
     },
     gaps,
+    controlItems: setup === 'none' ? [] : controlItems(kind, area),
   };
 };
 
@@ -396,7 +424,7 @@ export function fernYard(area: string): HomeAppApi {
       case 'people':
         return PEOPLE;
       case 'workflows':
-        if (input.part === 'summary') return summary(kind, states);
+        if (input.part === 'summary') return summary(kind, states, area);
         if (input.part === 'rehearsal')
           return pageOf(kind, 'rehearsal', 'records', rowsOf(kind, 'rehearsal', states));
         return pageOf(kind, String(input.part), String(input.part), rowsOf(kind, String(input.part), states));

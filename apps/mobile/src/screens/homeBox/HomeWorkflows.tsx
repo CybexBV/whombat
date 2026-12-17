@@ -13,6 +13,7 @@ import {
   type HomeAppApi,
   type HomeWorkflowControlView,
   type HomeWorkflowGapView,
+  type HomeWorkflowHeld,
   type HomeWorkflowNames,
   type HomeWorkflowRowView,
   type HomeWorkflowSetupItem,
@@ -23,6 +24,8 @@ import {
   homeWorkflowControlView,
   homeWorkflowFamilyControls,
   homeWorkflowGapView,
+  homeWorkflowHeld,
+  homeWorkflowHeldLine,
   homeWorkflowItemKey,
   homeWorkflowItemsOf,
   homeWorkflowNamesOf,
@@ -119,9 +122,14 @@ export function HomeWorkflowsPage({ box, kind, back }: { box: string; kind?: Wor
   );
 }
 
+/**
+ * Names the person can read: people by their names, the saved names the summary lists for everyone, and the owner's own
+ * names while their draft is open.
+ */
 function useNames(
   place: HomeWorkflowsPlace,
   items: Readonly<Record<string, readonly HomeWorkflowSetupItem[]>>,
+  held: HomeWorkflowHeld | null,
 ) {
   const people = useQuery({
     queryKey: homeAppQueryKey('people'),
@@ -132,10 +140,10 @@ function useNames(
   });
   return useMemo(
     () => ({
-      names: homeWorkflowNamesOf({ setup: Object.values(items).flat(), people: people.data ?? null }),
+      names: homeWorkflowNamesOf({ setup: Object.values(items).flat(), people: people.data ?? null, held }),
       people: people.data ?? null,
     }),
-    [items, people.data],
+    [items, people.data, held],
   );
 }
 
@@ -161,8 +169,17 @@ export function HomeWorkflows({
     kind,
     enabled: access.view === 'shown' && access.setup,
   });
-  const { names, people } = useNames(place, setup.items);
-  const control = useHomeWorkflowControl(place.app, { box: place.box, session: place.session });
+  // The family's configured items and what the person holds of each now; a member's item controls come only from it.
+  const held = useMemo(
+    () => (sum.summary?.kind === kind ? homeWorkflowHeld(sum.summary, sum.now) : null),
+    [sum.summary, sum.now, kind],
+  );
+  const { names, people } = useNames(place, setup.items, held);
+  const control = useHomeWorkflowControl(place.app, {
+    box: place.box,
+    session: place.session,
+    revision: sum.summary?.revision ?? null,
+  });
   const [openParts, setOpenParts] = useState<ReadonlySet<string>>(() => new Set(OPEN_FIRST[kind]));
   const [setupOpen, setSetupOpen] = useState(false);
   const [pages, setPages] = useState<Readonly<Record<string, readonly WorkflowsOutput[]>>>({});
@@ -186,6 +203,7 @@ export function HomeWorkflows({
     const all: WorkflowsOutput[] = [...Object.values(pages).flat(), ...(waterInputs.pages ?? [])];
     if (summary) all.push(summary);
     const found = homeWorkflowItemsOf(all.filter((p) => p.kind === kind));
+    for (const it of held?.items ?? []) found.set(homeWorkflowItemKey(it.ref), it.ref);
     for (const list of Object.values(setup.items))
       for (const it of list) {
         const id = (it.item as { id?: unknown }).id;
@@ -197,7 +215,7 @@ export function HomeWorkflows({
         if (item && typeof id === 'string') found.set(`${item}:${id}`, { item, id } as WorkflowItemRef);
       }
     return found;
-  }, [pages, waterInputs.pages, summary, setup.items, kind]);
+  }, [pages, waterInputs.pages, summary, setup.items, kind, held]);
   const onPages = useCallback((part: string, got: readonly WorkflowsOutput[] | null) => {
     setPages((prev) => (got && prev[part] !== got ? { ...prev, [part]: got } : prev));
   }, []);
@@ -207,8 +225,14 @@ export function HomeWorkflows({
   );
   const state = summary?.setup ?? null;
   const family = useMemo(
-    () => homeWorkflowFamilyControls(access, state, items, names, o),
-    [access, state, items, names, o],
+    () =>
+      homeWorkflowFamilyControls(access, state, items, names, o, {
+        held,
+        pages: Object.values(pages)
+          .flat()
+          .filter((p) => p.kind === kind),
+      }),
+    [access, state, items, names, o, held, pages, kind],
   );
 
   const send = async (v: HomeWorkflowControlView, revision: number, length: number | null) => {
@@ -315,6 +339,7 @@ export function HomeWorkflows({
                     open
                     onToggle={() => toggle('gaps')}
                     onPages={onPages}
+                    held={held}
                     control={control}
                     onAsk={ask}
                     onGap={onGap}
@@ -335,6 +360,7 @@ export function HomeWorkflows({
                     open={openParts.has(part)}
                     onToggle={() => toggle(part)}
                     onPages={onPages}
+                    held={held}
                     control={control}
                     onAsk={ask}
                     onGap={onGap}
@@ -626,6 +652,7 @@ function ControlsCard({
 }) {
   const outcome = controlText(control.state, w, labels, o);
   const granted = family.zones.some((z) => z.controls.some((c) => c.by === 'grant'));
+  const any = family.family.length > 0 || family.zones.some((z) => z.controls.length > 0);
   return (
     <HouseholdCard title={w.control.title}>
       <HouseholdText text={w.control.lead} />
@@ -651,28 +678,24 @@ function ControlsCard({
       ) : null}
       {family.family.some((c) => c.stop) ? <NoteLine text={w.control.stopAllLine} /> : null}
       <ControlButtons w={w} views={family.family} control={control} revision={revision} onAsk={onAsk} />
-      {granted ? (
-        <>
-          <PartHeading text={w.control.granted} />
-          <NoteLine text={w.control.grantedLine} />
-        </>
-      ) : null}
+      {family.zones.length ? <PartHeading text={w.control.zones} /> : null}
+      {granted ? <NoteLine text={w.control.grantedLine} /> : null}
       {family.zones.map((z, i) => (
-        <View key={homeWorkflowItemKey(z.ref)} style={{ paddingBottom: 10 }}>
+        <View
+          key={homeWorkflowItemKey(z.ref)}
+          testID={`workflows-zone-${z.ref.id ?? ''}`}
+          style={{ paddingBottom: z.controls.length ? 10 : 0 }}
+        >
           <HouseholdRowView
-            first={i === 0 && !granted}
-            row={{ glyph: 'gauge', tone: null, title: z.label, detail: '', to: null }}
+            first={i === 0}
+            row={{ glyph: 'gauge', tone: null, title: z.label, detail: z.detail, to: null }}
             icon={Droplets}
           />
           <ControlButtons w={w} views={z.controls} control={control} revision={revision} onAsk={onAsk} />
         </View>
       ))}
-      {!family.family.length && !family.zones.length && state === 'on' ? (
-        <HouseholdQuiet text={w.control.none} />
-      ) : null}
-      {!family.family.length && !family.zones.length && (state === 'none' || state === null) ? (
-        <HouseholdQuiet text={w.control.notOn} />
-      ) : null}
+      {!any && state === 'on' ? <HouseholdQuiet text={w.control.none} /> : null}
+      {!any && (state === 'none' || state === null) ? <HouseholdQuiet text={w.control.notOn} /> : null}
     </HouseholdCard>
   );
 }
@@ -764,6 +787,7 @@ function PartCard({
   open,
   onToggle,
   onPages,
+  held,
   control,
   onAsk,
   onGap,
@@ -780,6 +804,8 @@ function PartCard({
   open: boolean;
   onToggle: () => void;
   onPages: (part: string, pages: readonly WorkflowsOutput[] | null) => void;
+  /** What the person holds of the family's items now: a member's row controls come only from it. */
+  held: HomeWorkflowHeld | null;
   control: ReturnType<typeof useHomeWorkflowControl>;
   onAsk: (v: HomeWorkflowControlView, revision: number) => void;
   onGap: (gap: HomeWorkflowGapView) => void;
@@ -846,7 +872,12 @@ function PartCard({
           {part === 'gaps'
             ? gaps.map((g, i) => <GapRow key={g.key} gap={g} first={i === 0} onGap={onGap} />)
             : rows.map(({ row, source, revision }, i) => {
-                const views = homeWorkflowRowControls(row, part, source, access, state, names, o);
+                const views = homeWorkflowRowControls(row, part, source, access, state, names, o, held);
+                // What the person holds of an item shows where the item does, once.
+                const mine =
+                  part === 'equipment' || part === 'chargers'
+                    ? homeWorkflowHeldLine(held, row.item, o)
+                    : null;
                 return (
                   <View
                     key={row.key}
@@ -859,7 +890,7 @@ function PartCard({
                         glyph: 'gauge',
                         tone: workflowTone(row.tone),
                         title: row.title,
-                        detail: row.detail,
+                        detail: mine ? `${row.detail} · ${mine}` : row.detail,
                         to: null,
                       }}
                       icon={WORKFLOW_ICONS[row.glyph]}

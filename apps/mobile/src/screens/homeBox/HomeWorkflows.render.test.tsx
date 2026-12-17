@@ -1,7 +1,8 @@
 /**
  * Climate, water and charging on the phone (Home API 2.33), drawn in the light and the dark theme over a stand-in Home
  * box for Fern Yard, an invented home: nothing below 2.33 and nothing asked; the page always says it rehearses; a member
- * through a Whombat gets only Stop all watering, sent at once and once; the owner gets no running control while the
+ * through a Whombat gets only Stop all watering, sent at once and once; a member at home gets only the zone controls
+ * their own grant opens now, beside every configured zone by its saved name; the owner gets no running control while the
  * rehearsal is off and a review instead; a lost control is asked again only on Ask again, with the same request; a
  * withheld payment request can only be cancelled; Home's card lists the three families. Dutch too. Words come from the
  * catalog, so these check facts (buttons, what was sent), not sentences.
@@ -38,7 +39,7 @@ const LIVE = { effects: 'simulated', outstanding: ['independent_safety_review', 
 const OWNER = 'hp_fernyardownerabc';
 const ROBIN = 'hp_fernyardmemberxy';
 
-const summary = (kind: WorkflowKind, setup: 'none' | 'off' | 'on') => ({
+const summary = (kind: WorkflowKind, setup: 'none' | 'off' | 'on', controlItems?: unknown[]) => ({
   part: 'summary',
   kind,
   revision: 7,
@@ -55,7 +56,15 @@ const summary = (kind: WorkflowKind, setup: 'none' | 'off' | 'on') => ({
       : { gap: 'switched_off', item: null, path: null, repair: 'switch_on', by: 'owner' },
     { gap: 'live_blocked', item: null, path: null, repair: 'code_release', by: 'nobody' },
   ],
+  ...(controlItems && kind === 'water' ? { controlItems } : {}),
 });
+
+const hours = (n: number) => new Date(Date.now() + n * 3_600_000).toISOString();
+/** Fern Yard's zones as a member's summary lists them: Robin may hold the beds; the lawn waits, idle. */
+const ROBINS_ZONES = [
+  { id: 'beds', name: 'Beds by the shed', mine: { ops: ['hold'], from: hours(-24), until: hours(24 * 30) } },
+  { id: 'lawn', name: 'Lawn by the long hedge', mine: null },
+];
 
 const page = (kind: WorkflowKind, part: string, key: string, rows: unknown[]) => ({
   part,
@@ -91,7 +100,10 @@ const WITHHELD = {
   closedBy: null,
 };
 
-function homeBox(setup: 'none' | 'off' | 'on', { lostControl = false } = {}) {
+function homeBox(
+  setup: 'none' | 'off' | 'on',
+  { lostControl = false, items }: { lostControl?: boolean; items?: unknown[] } = {},
+) {
   const sent: { call: string; input: Input }[] = [];
   let controls = 0;
   const app: HomeAppApi = {
@@ -107,7 +119,7 @@ function homeBox(setup: 'none' | 'off' | 'on', { lostControl = false } = {}) {
         };
       if (call === 'workflows') {
         const kind = input.kind as WorkflowKind;
-        if (input.part === 'summary') return summary(kind, setup);
+        if (input.part === 'summary') return summary(kind, setup, items);
         if (input.part === 'inputs')
           return page(kind, 'inputs', 'inputs', kind === 'water' ? [ZONE_INPUT] : []);
         if (input.part === 'rehearsal') return page(kind, 'rehearsal', 'records', []);
@@ -248,6 +260,46 @@ describe.each<Theme>(['light', 'dark'])('climate, water and charging on the phon
     }
   });
 
+  it('gives a member at home only what their own grant opens, beside every zone by its saved name', async () => {
+    const { app, sent } = homeBox('on', { items: ROBINS_ZONES });
+    const screen = await draw(
+      theme,
+      <HomeWorkflows place={placeOf(app)} o={O} kind="water" onKind={() => {}} />,
+    );
+    try {
+      const hold = `${W.control.action.hold} · Beds by the shed`;
+      await until(screen, () => pressable(screen, hold) !== undefined);
+      expect(screen.texts()).toContain('Lawn by the long hedge');
+      expect(screen.texts()).toContain(W.control.zones);
+      expect(screen.texts()).toContain(W.control.grantedLine);
+      // Only the hold Robin was given: no run anywhere, nothing for the lawn or the zone the inputs name.
+      expect(pressable(screen, new RegExp(`^${W.control.action.run}`))).toBeUndefined();
+      expect(labels(screen).filter((l) => l.startsWith(W.control.action.hold))).toEqual([hold]);
+      expect(pressable(screen, W.control.action.stopAll)).toBeDefined();
+      expect(screen.texts()).not.toContain(W.grants.title);
+      expect(sent.some((s) => s.call === 'workflows.grants')).toBe(false);
+    } finally {
+      await screen.unmount();
+    }
+  });
+
+  it('gives a member at home no zone control when Home lists no items, or none of theirs', async () => {
+    for (const items of [undefined, [{ ...ROBINS_ZONES[0], mine: null }]]) {
+      const { app } = homeBox('on', items ? { items } : {});
+      const screen = await draw(
+        theme,
+        <HomeWorkflows place={placeOf(app)} o={O} kind="water" onKind={() => {}} />,
+      );
+      try {
+        await until(screen, () => pressable(screen, W.control.action.stopAll) !== undefined);
+        expect(pressable(screen, new RegExp(`^${W.control.action.run}`))).toBeUndefined();
+        expect(pressable(screen, new RegExp(`^${W.control.action.hold}`))).toBeUndefined();
+      } finally {
+        await screen.unmount();
+      }
+    }
+  });
+
   it('offers the owner no running control while the rehearsal is off, and a review instead', async () => {
     const { app } = homeBox('off');
     const screen = await draw(
@@ -359,6 +411,27 @@ describe('climate, water and charging on the phone in Dutch', () => {
       expect(texts).toContain(NW.rehearsal.tag);
       expect(texts).toContain(NW.families.climate);
       expect(texts).not.toContain(W.rehearsal.tag);
+    } finally {
+      await screen.unmount();
+    }
+  });
+
+  it('says in Dutch what a member holds of a zone and until when', async () => {
+    const { app } = homeBox('on', { items: ROBINS_ZONES });
+    const screen = await draw(
+      'light',
+      <HomeWorkflows place={placeOf(app)} o={{ locale: 'nl' }} kind="water" onKind={() => {}} />,
+    );
+    try {
+      await until(
+        screen,
+        () => pressable(screen, `${NW.control.action.hold} · Beds by the shed`) !== undefined,
+      );
+      const texts = screen.texts();
+      expect(texts).toContain(NW.control.zones);
+      expect(texts.some((t) => t.includes(NW.grants.ops.hold) && !/[{}]/.test(t))).toBe(true);
+      expect(texts).toContain(NW.control.grantedLine);
+      expect(texts).not.toContain(W.control.grantedLine);
     } finally {
       await screen.unmount();
     }

@@ -37,6 +37,8 @@ import { type HomeViewOptions, homeClock } from '../homeBox/when';
 import { homeRoleView } from './people';
 import { fillWords } from './words';
 import {
+  HOME_WORKFLOW_GRANT_ITEM,
+  type HomeWorkflowHeld,
   type HomeWorkflowNames,
   type HomeWorkflowRowView,
   type HomeWorkflowsAccess,
@@ -44,6 +46,7 @@ import {
   homeWorkflowCommandText,
   homeWorkflowDay,
   homeWorkflowDuration,
+  homeWorkflowHeldOpens,
   homeWorkflowIssueWhere,
   homeWorkflowItemKey,
   homeWorkflowItemLabel,
@@ -102,16 +105,30 @@ export interface HomeWorkflowControlView {
   stop: boolean;
 }
 
-function grantableOf(offer: HomeWorkflowControlOffer): boolean {
+/**
+ * What a member's grant must open for an offer, as the contract's `workflowGrantNeeded` says for the control it sends:
+ * one item and any of these operations. Ending a charger's pause or charge now takes either; a hold of a supply or the
+ * whole system, handing a charger back and every other control take a role. Null when no grant opens it.
+ */
+export function homeWorkflowOfferWant(
+  offer: HomeWorkflowControlOffer,
+): { item: WorkflowItemRef; ops: readonly WorkflowGrantOp[] } | null {
   switch (offer.action) {
     case 'climate.override':
+      return { item: { item: 'equipment', id: offer.equipment }, ops: ['override'] };
     case 'water.run':
-    case 'charging.override':
-      return true;
+      return { item: { item: 'zone', id: offer.zone }, ops: ['run'] };
     case 'water.hold':
-      return offer.scope.kind === 'zone';
+      return offer.scope.kind === 'zone'
+        ? { item: { item: 'zone', id: offer.scope.id }, ops: ['hold'] }
+        : null;
+    case 'charging.override':
+      return {
+        item: { item: 'charger', id: offer.charger },
+        ops: offer.op === 'end' ? ['pause', 'charge_now'] : [offer.op],
+      };
     default:
-      return false;
+      return null;
   }
 }
 
@@ -120,8 +137,10 @@ function offerKey(offer: HomeWorkflowControlOffer): string {
 }
 
 /**
- * One control as the person may use it now, or null: their role opens it by this route, or (a member, locally) a grant
- * may; running controls only while the rehearsal runs, stopping all watering whenever water is set up.
+ * One control as the person may use it now, or null: their role opens it by this route, or (a member, locally) their
+ * own grant on that item opens that operation now, as the summary listed it (`held`); without that list a member is
+ * offered no item's controls. Running controls only while the rehearsal runs, stopping all watering whenever water is
+ * set up.
  */
 export function homeWorkflowControlView(
   offer: HomeWorkflowControlOffer,
@@ -129,10 +148,13 @@ export function homeWorkflowControlView(
   state: WorkflowsSummary['setup'] | null,
   names: HomeWorkflowNames,
   o: HomeViewOptions,
+  held: HomeWorkflowHeld | null = null,
 ): HomeWorkflowControlView | null {
   if (access.view !== 'shown' || state === null || state === 'none') return null;
-  const by = homeWorkflowMay(access, offer.action, grantableOf(offer));
+  const want = homeWorkflowOfferWant(offer);
+  const by = homeWorkflowMay(access, offer.action, want !== null);
   if (!by) return null;
+  if (by === 'grant' && (!want || !homeWorkflowHeldOpens(held, access.kind, want))) return null;
   const running = state === 'on';
   const stopping = offer.action.endsWith('switch_off') || offer.action === 'water.stop_all';
   if (!running && !stopping && offer.action !== 'water.clear_fault' && offer.action !== 'water.release')
@@ -224,7 +246,7 @@ export function homeWorkflowControlView(
   };
 }
 
-/** The controls of one row of a part, in the order a row shows them. */
+/** The controls of one row of a part, in the order a row shows them; a member's only as `held` opens them. */
 export function homeWorkflowRowControls(
   row: HomeWorkflowRowView,
   part: WorkflowsOutput['part'],
@@ -233,6 +255,7 @@ export function homeWorkflowRowControls(
   state: WorkflowsSummary['setup'] | null,
   names: HomeWorkflowNames,
   o: HomeViewOptions,
+  held: HomeWorkflowHeld | null = null,
 ): HomeWorkflowControlView[] {
   const offers: HomeWorkflowControlOffer[] = [];
   if (part === 'equipment') {
@@ -265,14 +288,52 @@ export function homeWorkflowRowControls(
   }
   void row;
   return offers
-    .map((offer) => homeWorkflowControlView(offer, access, state, names, o))
+    .map((offer) => homeWorkflowControlView(offer, access, state, names, o, held))
     .filter((v): v is HomeWorkflowControlView => v !== null);
 }
 
 /**
+ * What the asker holds of one item, in words (“Yours until 16 January: Water now and Hold”), or null when their own
+ * grant opens nothing there now.
+ */
+export function homeWorkflowHeldLine(
+  held: HomeWorkflowHeld | null | undefined,
+  ref: WorkflowItemRef | null,
+  o: HomeViewOptions,
+): string | null {
+  if (!held || !ref || ref.item !== HOME_WORKFLOW_GRANT_ITEM[held.kind]) return null;
+  const item = held.items.find((i) => i.ref.id === ref.id);
+  if (!item?.until || !item.ops.length) return null;
+  return fillWords(homeWorkflowsWords(o.locale).control.yours, {
+    date: homeWorkflowDay(item.until, held.now, o),
+    ops: homeWorkflowOpsText(item.ops, o),
+  });
+}
+
+/** What a water zone does now, from the runs and queue read: watering, waiting, or neither once both were read. */
+function zoneStates(pages: readonly WorkflowsOutput[]): ((zone: string) => string) | null {
+  const runs = pages.filter((p) => p.part === 'runs');
+  const queue = pages.filter((p) => p.part === 'queue');
+  if (!runs.length || !queue.length) return null;
+  const watering = new Set(runs.flatMap((p) => (p.part === 'runs' ? p.runs.map((r) => r.zone) : [])));
+  const waiting = new Set(queue.flatMap((p) => (p.part === 'queue' ? p.queue.map((r) => r.zone) : [])));
+  return (zone) => (watering.has(zone) ? 'running' : waiting.has(zone) ? 'queued' : 'idle');
+}
+
+/** One water zone as the controls list it: its name, what it does and what the person holds of it, its controls. */
+export interface HomeWorkflowZoneControls {
+  ref: WorkflowItemRef;
+  label: string;
+  /** What it does now and what the person holds of it, when known; empty otherwise. */
+  detail: string;
+  controls: HomeWorkflowControlView[];
+}
+
+/**
  * The family's own controls, not of one row: switching it off, stopping all watering, holding the whole system or a
- * supply, and water's per-zone run and hold for the zones the app knows (2.33 lists water's zones in no part of their
- * own, so they come from every row that names one).
+ * supply, and water's per-zone run and hold. The zones are every configured one, idle or not, with its saved name, as
+ * the summary lists them (`held`); a Home box that doesn't list them leaves the zones the app knows from rows that
+ * name one, and only those it has controls for. A member's are only what their own grant opens now.
  */
 export function homeWorkflowFamilyControls(
   access: HomeWorkflowsAccess,
@@ -280,12 +341,15 @@ export function homeWorkflowFamilyControls(
   items: ReadonlyMap<string, WorkflowItemRef>,
   names: HomeWorkflowNames,
   o: HomeViewOptions,
+  more: { held?: HomeWorkflowHeld | null; pages?: readonly WorkflowsOutput[] } = {},
 ): {
   family: HomeWorkflowControlView[];
-  zones: { ref: WorkflowItemRef; label: string; controls: HomeWorkflowControlView[] }[];
+  zones: HomeWorkflowZoneControls[];
 } {
   if (access.view !== 'shown') return { family: [], zones: [] };
-  const view = (offer: HomeWorkflowControlOffer) => homeWorkflowControlView(offer, access, state, names, o);
+  const held = more.held && more.held.kind === access.kind ? more.held : null;
+  const view = (offer: HomeWorkflowControlOffer) =>
+    homeWorkflowControlView(offer, access, state, names, o, held);
   const keep = (all: (HomeWorkflowControlView | null)[]) =>
     all.filter((v): v is HomeWorkflowControlView => v !== null);
   // Holds of the whole system and of each supply sit side by side: each shows what it holds, not only “Hold”.
@@ -306,21 +370,32 @@ export function homeWorkflowFamilyControls(
         : [view({ action: 'charging.switch_off' })],
   );
   const collator = new Intl.Collator(formatLocaleOf(o.locale));
-  const zones =
-    kind === 'water'
-      ? [...items.values()]
-          .filter((r) => r.item === 'zone' && r.id)
-          .map((ref) => ({
-            ref,
-            label: homeWorkflowItemLabel(ref, 'water', names, o),
-            controls: keep([
-              view({ action: 'water.run', zone: ref.id as string }),
-              view({ action: 'water.hold', scope: { kind: 'zone', id: ref.id as string } }),
-            ]),
-          }))
-          .filter((z) => z.controls.length > 0)
-          .sort((a, b) => collator.compare(a.label, b.label))
-      : [];
+  const zoneRefs =
+    kind !== 'water'
+      ? []
+      : held
+        ? held.items.map((i) => i.ref)
+        : [...items.values()].filter((r) => r.item === 'zone' && r.id);
+  const doing = held && state === 'on' ? zoneStates(more.pages ?? []) : null;
+  const words = homeWorkflowsWords(o.locale).control;
+  const zones = zoneRefs
+    .map((ref) => {
+      const id = ref.id as string;
+      const detail = [doing ? words.zoneState[doing(id) as 'running' | 'queued' | 'idle'] : null];
+      detail.push(homeWorkflowHeldLine(held, ref, o));
+      return {
+        ref,
+        label: homeWorkflowItemLabel(ref, 'water', names, o),
+        detail: detail.filter(Boolean).join(' · '),
+        controls: keep([
+          view({ action: 'water.run', zone: id }),
+          view({ action: 'water.hold', scope: { kind: 'zone', id } }),
+        ]),
+      };
+    })
+    // Without the configured list, a zone shows only for its controls; with it, every zone shows, idle or not.
+    .filter((z) => held !== null || z.controls.length > 0)
+    .sort((a, b) => collator.compare(a.label, b.label));
   return { family, zones };
 }
 
@@ -509,11 +584,7 @@ export interface HomeWorkflowGrantView {
   row: WorkflowGrantRow;
 }
 
-const GRANT_ITEM: Readonly<Record<WorkflowKind, string>> = {
-  climate: 'equipment',
-  water: 'zone',
-  charging: 'charger',
-};
+const GRANT_ITEM: Readonly<Record<WorkflowKind, string>> = HOME_WORKFLOW_GRANT_ITEM;
 
 /** The item kind a family's grants are for: climate's equipment, water's zones, charging's chargers. */
 export function homeWorkflowGrantItemKind(kind: WorkflowKind): string {

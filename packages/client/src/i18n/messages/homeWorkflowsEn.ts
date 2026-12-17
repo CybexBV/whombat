@@ -382,8 +382,10 @@ export const HOME_WORKFLOWS_EN = {
   control: {
     title: 'Controls',
     lead: 'Controls change what the simulated equipment does in the rehearsal.',
-    granted: 'With a control the owner gave you',
-    grantedLine: 'These work only if the owner gave you the control and it hasn’t ended.',
+    grantedLine: 'The owner gave you these for a while. Home checks again each time you use one.',
+    yours: 'Yours until {date}: {ops}',
+    zones: 'Zones',
+    zoneState: { running: 'Watering', queued: 'Waiting', idle: 'Not watering' },
     notOn: 'Controls work while the rehearsal runs.',
     none: 'Nothing here for you to control right now.',
     stopAllLine: 'Anyone can stop all watering, from anywhere.',

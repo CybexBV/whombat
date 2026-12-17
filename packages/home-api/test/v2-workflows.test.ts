@@ -44,11 +44,13 @@ import {
   WaterZone,
   WORKFLOW_CALL_NAMES,
   WORKFLOW_CONTROL_ACTIONS,
+  WORKFLOW_CONTROL_ITEMS_MAX,
   WORKFLOW_GAP_REPAIR,
   WORKFLOW_GAPS,
   WORKFLOW_ITEMS_PAGE_MAX,
   WORKFLOW_STATUS_PAGE_MAX,
   type WorkflowAsker,
+  WorkflowControlItem,
   WorkflowFeedGrant,
   WorkflowGap,
   type WorkflowGrantRow,
@@ -98,6 +100,9 @@ const holdSupply = {
   minutes: 60,
 } as const;
 const holdBeds = { ...holdSupply, request: 'hold-beds-0001', scope: { kind: 'zone', id: 'beds' } } as const;
+/** A grant that opens at the examples' time (`2026-12-17T07:30:00+01:00`). */
+const AT_FROM = '2026-12-16T07:30:00+01:00';
+const AT_UNTIL = '2026-12-18T07:30:00+01:00';
 
 describe('Home API 2.33: Home workflows', () => {
   it('is minor 33 with exactly five calls, unknown below it and to a Whombat', () => {
@@ -960,5 +965,113 @@ describe('Home API 2.33: status, gaps and inputs', () => {
       true,
     );
     expect(ok(WaterFaultRow, { ...fault, kind: 'excess_flow' })).toBe(false);
+  });
+
+  it('lists every configured item a grant can open, with only the asker’s own grant while it opens', () => {
+    // An idle zone with its saved name, a zone this member may run until the grant ends, and one nobody runs now.
+    const lotsBeds = { ops: ['run', 'hold'], from: WORKFLOW_GRANTS[0].from, until: WORKFLOW_GRANTS[0].until };
+    const water = {
+      ...WATER_SUMMARY,
+      controlItems: [
+        { id: 'beds', name: 'Beds by the shed', mine: lotsBeds },
+        { id: 'lawn', name: 'Lawn', mine: null },
+        { id: 'herbs', name: 'Herbs', mine: null },
+      ],
+    };
+    expect(ok(WorkflowsSummary, water)).toBe(true);
+    // Absent: a Home box that doesn't list them, which an app reads as nothing granted.
+    expect(ok(WorkflowsSummary, WATER_SUMMARY)).toBe(true);
+    expect(ok(WorkflowsSummary, { ...WATER_SUMMARY, controlItems: [] })).toBe(true);
+    const items = (controlItems: unknown[]) => ({ ...water, controlItems });
+    const beds = water.controlItems[0];
+    // Each item once, of the family's own form, within what a setup may have.
+    expect(ok(WorkflowsSummary, items([beds, { ...beds, mine: null }]))).toBe(false);
+    expect(ok(WorkflowsSummary, items([{ ...beds, id: 'living_valve' }]))).toBe(false);
+    const zones = (n: number) =>
+      Array.from({ length: n }, (_, i) => ({ id: `zone-${i}`, name: `Zone ${i}`, mine: null }));
+    expect(WORKFLOW_CONTROL_ITEMS_MAX).toEqual({ climate: 48, water: 24, charging: 8 });
+    expect(ok(WorkflowsSummary, items(zones(24)))).toBe(true);
+    expect(ok(WorkflowsSummary, items(zones(25)))).toBe(false);
+    // Expired, not yet started or longer than a grant may be: never listed as the asker's.
+    expect(
+      ok(WorkflowsSummary, items([{ ...beds, mine: { ...lotsBeds, from: AT_FROM, until: water.checked } }])),
+    ).toBe(false);
+    expect(
+      ok(WorkflowsSummary, items([{ ...beds, mine: { ...lotsBeds, from: '2026-12-17T07:31:00+01:00' } }])),
+    ).toBe(false);
+    expect(
+      ok(WorkflowsSummary, items([{ ...beds, mine: { ...lotsBeds, until: '2027-03-17T07:31:00+01:00' } }])),
+    ).toBe(false);
+    // Operations of the family only, each once.
+    expect(ok(WorkflowsSummary, items([{ ...beds, mine: { ...lotsBeds, ops: ['pause'] } }]))).toBe(false);
+    expect(ok(WorkflowsSummary, items([{ ...beds, mine: { ...lotsBeds, ops: ['run', 'run'] } }]))).toBe(
+      false,
+    );
+    expect(ok(WorkflowsSummary, items([{ ...beds, mine: { ...lotsBeds, ops: [] } }]))).toBe(false);
+    // No grant id, nobody else's grant, nothing about who gave it, and nothing more about the item.
+    for (const extra of [
+      { grant: WORKFLOW_GRANTS[0].grant },
+      { person: WORKFLOW_PEOPLE.lot },
+      { name: 'Lot' },
+      { role: 'member' },
+      { by: WORKFLOW_PEOPLE.teun },
+    ])
+      expect(
+        ok(WorkflowsSummary, items([{ ...beds, mine: { ...lotsBeds, ...extra } }])),
+        Object.keys(extra)[0],
+      ).toBe(false);
+    expect(ok(WorkflowControlItem, { ...beds, grants: [] })).toBe(false);
+    expect(ok(WorkflowControlItem, { ...beds, people: [WORKFLOW_PEOPLE.lot] })).toBe(false);
+    expect(ok(WorkflowControlItem, { ...beds, supplyId: 'well' })).toBe(false);
+    // Nothing set up, or a setup the box can't read: no items.
+    expect(ok(WorkflowsSummary, { ...items([beds]), setup: 'unreadable' })).toBe(false);
+    expect(ok(WorkflowsSummary, { ...items([]), setup: 'unreadable' })).toBe(true);
+
+    // Only water's zones have names; climate's equipment allows an underscore; charging's chargers are at most 8.
+    const climate = {
+      ...WATER_SUMMARY,
+      kind: 'climate',
+      feeds: [],
+      controlItems: [
+        { id: 'living_valve', name: null, mine: { ops: ['override'], from: AT_FROM, until: AT_UNTIL } },
+        { id: 'extract', name: null, mine: null },
+      ],
+    };
+    expect(ok(WorkflowsSummary, climate)).toBe(true);
+    expect(
+      ok(WorkflowsSummary, { ...climate, controlItems: [{ id: 'extract', name: 'Extract', mine: null }] }),
+    ).toBe(false);
+    expect(
+      ok(WorkflowsSummary, {
+        ...climate,
+        controlItems: [{ id: 'extract', name: null, mine: { ops: ['run'], from: AT_FROM, until: AT_UNTIL } }],
+      }),
+    ).toBe(false);
+    const charging = {
+      ...climate,
+      kind: 'charging',
+      controlItems: [
+        { id: 'drive', name: null, mine: { ops: ['charge_now'], from: AT_FROM, until: AT_UNTIL } },
+      ],
+    };
+    expect(ok(WorkflowsSummary, charging)).toBe(true);
+    expect(
+      ok(WorkflowsSummary, {
+        ...charging,
+        controlItems: [{ id: 'drive', name: null, mine: { ops: ['hold'], from: AT_FROM, until: AT_UNTIL } }],
+      }),
+    ).toBe(false);
+    expect(
+      ok(WorkflowsSummary, {
+        ...charging,
+        controlItems: Array.from({ length: 9 }, (_, i) => ({ id: `charger-${i}`, name: null, mine: null })),
+      }),
+    ).toBe(false);
+    expect(
+      ok(WorkflowsSummary, {
+        ...climate,
+        controlItems: Array.from({ length: 48 }, (_, i) => ({ id: `valve_${i}`, name: null, mine: null })),
+      }),
+    ).toBe(true);
   });
 });

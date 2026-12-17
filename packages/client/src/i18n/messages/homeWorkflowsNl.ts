@@ -392,8 +392,11 @@ export const HOME_WORKFLOWS_NL: TranslatedTree<typeof HOME_WORKFLOWS_EN> = {
   control: {
     title: 'Bediening',
     lead: 'Bediening verandert wat de gesimuleerde apparatuur in de oefening doet.',
-    granted: 'Met bediening die de eigenaar je gaf',
-    grantedLine: 'Dit werkt alleen als de eigenaar je deze bediening gaf en die nog loopt.',
+    grantedLine:
+      'De eigenaar gaf je deze voor een tijd. Home controleert het elke keer dat je er een gebruikt.',
+    yours: 'Van jou tot {date}: {ops}',
+    zones: 'Zones',
+    zoneState: { running: 'Geeft water', queued: 'Wacht', idle: 'Geeft geen water' },
     notOn: 'Bediening werkt terwijl de oefening loopt.',
     none: 'Hier is nu niets dat jij kunt bedienen.',
     stopAllLine: 'Iedereen kan al het water geven stoppen, van overal.',

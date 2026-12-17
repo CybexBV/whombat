@@ -186,6 +186,76 @@ export function homeWorkflowMay(
   return workflowControlRouteAllowed(action, access.route) ? 'grant' : null;
 }
 
+/* What a member holds ------------------------------------------------------------------------------------------ */
+
+/** The item kind a family's grants are for: climate's equipment, water's zones, charging's chargers. */
+export const HOME_WORKFLOW_GRANT_ITEM = {
+  climate: 'equipment',
+  water: 'zone',
+  charging: 'charger',
+} as const satisfies Readonly<Record<WorkflowKind, WorkflowItemRef['item']>>;
+
+/** One configured item a grant can open, with its saved name (water's) and what the asker holds of it now. */
+export interface HomeWorkflowHeldItem {
+  readonly ref: WorkflowItemRef;
+  readonly name: string | null;
+  /** The operations the asker's own grant opens now; empty without one, or once it ended. */
+  readonly ops: readonly WorkflowGrantOp[];
+  /** When the asker's grant ends, while it opens. */
+  readonly until: string | null;
+}
+
+/** A family's configured items a grant can open, as its summary listed them, told against the clock at `now`. */
+export interface HomeWorkflowHeld {
+  readonly kind: WorkflowKind;
+  readonly items: readonly HomeWorkflowHeldItem[];
+  readonly now: number;
+}
+
+/**
+ * What the summary says about the family's configured items and the asker's own grants on them, or null when the Home
+ * box doesn't list them: a member is then offered no item's controls. A grant counts only from its start until it ends
+ * at `now`, so one that ended since Home answered opens nothing here either.
+ */
+export function homeWorkflowHeld(
+  summary: Pick<WorkflowsSummary, 'kind' | 'controlItems'> | null | undefined,
+  now: number,
+): HomeWorkflowHeld | null {
+  if (!summary?.controlItems) return null;
+  const item = HOME_WORKFLOW_GRANT_ITEM[summary.kind];
+  return {
+    kind: summary.kind,
+    now,
+    items: summary.controlItems.map((i) => {
+      const open =
+        i.mine !== null &&
+        Number.isFinite(now) &&
+        Date.parse(i.mine.from) <= now &&
+        now < Date.parse(i.mine.until);
+      return {
+        ref: { item, id: i.id },
+        name: i.name,
+        ops: open && i.mine ? i.mine.ops : [],
+        until: open && i.mine ? i.mine.until : null,
+      };
+    }),
+  };
+}
+
+/**
+ * Whether what the asker holds opens one item's operation now: the item is configured in this family and the asker's
+ * own grant on it opens any of `ops`.
+ */
+export function homeWorkflowHeldOpens(
+  held: HomeWorkflowHeld | null | undefined,
+  kind: WorkflowKind,
+  want: { readonly item: WorkflowItemRef; readonly ops: readonly WorkflowGrantOp[] },
+): boolean {
+  if (!held || held.kind !== kind || want.item.item !== HOME_WORKFLOW_GRANT_ITEM[kind]) return false;
+  const found = held.items.find((i) => i.ref.id === want.item.id);
+  return !!found && want.ops.some((op) => found.ops.includes(op));
+}
+
 /* Names --------------------------------------------------------------------------------------------------------- */
 
 /** The names the app knows: items by `item:id` (water's own names), people by id. */
@@ -201,12 +271,17 @@ export function homeWorkflowItemKey(ref: { readonly item: string; readonly id: s
   return `${ref.item}:${ref.id ?? ''}`;
 }
 
-/** The names of the owner's setup items (water's) and of the people on the box. */
+/**
+ * The names of the setup's items (water's) and of the people on the box: the saved names the summary lists for
+ * everyone, and the owner's draft names over them while the owner's draft is open.
+ */
 export function homeWorkflowNamesOf(input: {
   setup?: readonly HomeWorkflowSetupItem[] | null;
   people?: { readonly people: readonly { readonly person: string; readonly name: string }[] } | null;
+  held?: HomeWorkflowHeld | null;
 }): HomeWorkflowNames {
   const items = new Map<string, string>();
+  for (const i of input.held?.items ?? []) if (i.name) items.set(homeWorkflowItemKey(i.ref), i.name);
   for (const s of input.setup ?? []) {
     const name = homeWorkflowItemName(s.item);
     const item = HOME_WORKFLOW_SECTION_ITEM[s.section];

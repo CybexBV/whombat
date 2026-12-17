@@ -212,6 +212,31 @@ describe('controls', () => {
     expect(result.current.state.status).toBe('lost');
   });
 
+  it('forgets a grant Home said the person hasn’t once the family’s revision changes', async () => {
+    const { api } = stub(() => ({ status: 'refused', why: 'no_grant', revision: 7 }));
+    const { wrapper } = wrapperOf();
+    const { result, rerender } = renderHook(
+      ({ revision }) => useHomeWorkflowControl(api, { box: 'fern', session: 's1', revision }),
+      { wrapper, initialProps: { revision: 7 } },
+    );
+    const input = homeWorkflowControlInput(
+      { action: 'water.run', zone: 'beds' },
+      { length: 600 },
+      7,
+      homeWorkflowRequest(),
+    );
+    if (!input) throw new Error('no input');
+    await act(async () => {
+      await result.current.send('beds', input);
+    });
+    expect(result.current.noGrant.has('beds')).toBe(true);
+    rerender({ revision: 7 });
+    expect(result.current.noGrant.has('beds')).toBe(true);
+    // The owner gave a new grant: the family's revision moved, and the control may be asked again.
+    rerender({ revision: 8 });
+    await waitFor(() => expect(result.current.noGrant.size).toBe(0));
+  });
+
   it('forgets everything when the session changes', async () => {
     const { api } = stub(() => ({ status: 'refused', why: 'no_grant', revision: 7 }));
     const { wrapper } = wrapperOf();

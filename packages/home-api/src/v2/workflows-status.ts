@@ -3,8 +3,9 @@
  * linked Whombat's screen or assistant. One family and one part at a time, each a page within the Home answer limit.
  *
  * - `summary`: whether it is set up, switched on or stopped by the box's checks, that its effects are simulated and why,
- *   the last step, the feeds it reads (weather, a tariff) and whether they are granted to it and fresh, counts, and the
- *   first gaps with their repair and who makes it.
+ *   the last step, the feeds it reads (weather, a tariff) and whether they are granted to it and fresh, counts, the
+ *   first gaps with their repair and who makes it, and every configured item a grant can open (`controlItems`): climate's
+ *   equipment, water's zones with their names, charging's chargers, each with what the asker holds of it now.
  * - `gaps`, `inputs`, `interlocks`, `holds`: every gap; every input with its freshness (a stale, missing, future,
  *   wrong-kind or contradictory one is listed as such, never as usable); each interlock, active or failing safe; every
  *   override, hold, pause or hand change and until when.
@@ -17,11 +18,13 @@
  */
 import { z } from 'zod';
 import { Cursor } from '../calls.js';
-import { Count, Reading, Timestamp, ValueId } from '../common.js';
+import { Count, Name, Reading, Timestamp, ValueId } from '../common.js';
 import { PersonId } from './people.js';
 import { fitsHomePage } from './targets.js';
 import {
+  ClimateItemId,
   unique,
+  WaterItemId,
   WORKFLOW_FEEDS,
   WorkflowDigest,
   WorkflowFeedGrant,
@@ -34,10 +37,17 @@ import {
   WorkflowRevision,
   WorkflowSetupState,
 } from './workflows.js';
-import { ChargerRow, ChargingSupplyRow } from './workflows-charging.js';
-import { ClimateEquipmentRow, ClimateZoneRow } from './workflows-climate.js';
+import { CHARGING_SETUP_LIMITS, ChargerRow, ChargingSupplyRow } from './workflows-charging.js';
+import { CLIMATE_SETUP_LIMITS, ClimateEquipmentRow, ClimateZoneRow } from './workflows-climate.js';
+import { WORKFLOW_GRANT_MAX_DAYS, WORKFLOW_GRANT_OPS, WorkflowGrantOp } from './workflows-controls.js';
 import { WorkflowCommand } from './workflows-setup.js';
-import { WaterFaultRow, WaterHistoryRow, WaterQueueRow, WaterRunRow } from './workflows-water.js';
+import {
+  WATER_SETUP_LIMITS,
+  WaterFaultRow,
+  WaterHistoryRow,
+  WaterQueueRow,
+  WaterRunRow,
+} from './workflows-water.js';
 
 /** The most rows one page holds; every page also stops before the answer limit and says where to go on. */
 export const WORKFLOW_STATUS_PAGE_MAX = 64;
@@ -167,6 +177,57 @@ export const WorkflowRehearsalRow = z
   .refine((r) => (r.refusal !== null) === (r.outcome === 'refused'), 'a refusal says why');
 export type WorkflowRehearsalRow = z.infer<typeof WorkflowRehearsalRow>;
 
+/* What a grant can open ------------------------------------------------------------------------------------------ */
+
+/**
+ * The configured items a grant can open, per family, and the most a summary lists: every piece of climate equipment,
+ * every water zone, every charger the saved setup has.
+ */
+export const WORKFLOW_CONTROL_ITEMS_MAX = {
+  climate: CLIMATE_SETUP_LIMITS.equipment,
+  water: WATER_SETUP_LIMITS.zones,
+  charging: CHARGING_SETUP_LIMITS.chargers,
+} as const satisfies Record<WorkflowKind, number>;
+
+const DAY_MS = 86_400_000;
+
+/**
+ * What the asker holds of one item now: the operations the owner granted them, from when until when. Only the asker's
+ * own grant, and only while it opens a control at `checked`: never its id, who gave it, or anyone else's.
+ */
+export const WorkflowMyGrant = z
+  .strictObject({
+    ops: z.array(WorkflowGrantOp).min(1).max(2).refine(unique, 'each once'),
+    from: Timestamp,
+    until: Timestamp,
+  })
+  .refine((g) => Date.parse(g.from) < Date.parse(g.until), 'it ends after it starts')
+  .refine(
+    (g) => Date.parse(g.until) - Date.parse(g.from) <= WORKFLOW_GRANT_MAX_DAYS * DAY_MS,
+    'at most 90 days',
+  );
+export type WorkflowMyGrant = z.infer<typeof WorkflowMyGrant>;
+
+/**
+ * One configured item a grant can open: the owner's id, the name the owner gave it (water's zones have one; climate's
+ * equipment and charging's chargers none), and what the asker holds of it now (null: nothing, and always for owners
+ * and admins, who have its controls by role).
+ */
+export const WorkflowControlItem = z.strictObject({
+  id: WorkflowItemId,
+  name: Name.max(60).nullable(),
+  mine: WorkflowMyGrant.nullable(),
+});
+export type WorkflowControlItem = z.infer<typeof WorkflowControlItem>;
+
+const itemIdOf = (kind: WorkflowKind, id: string) =>
+  (kind === 'climate' ? ClimateItemId : WaterItemId).safeParse(id).success;
+const opsOf = (kind: WorkflowKind, ops: readonly string[]) =>
+  ops.every((op) => (WORKFLOW_GRANT_OPS[kind] as readonly string[]).includes(op));
+/** Whether a grant listed as the asker's opens a control at `at`: started, and not ended. */
+const holdsAt = (mine: WorkflowMyGrant, at: string) =>
+  Date.parse(mine.from) <= Date.parse(at) && Date.parse(at) < Date.parse(mine.until);
+
 /* The answer ------------------------------------------------------------------------------------------------------ */
 
 const ALL_KINDS = ['climate', 'water', 'charging'] as const;
@@ -216,6 +277,11 @@ export const WorkflowsSummary = z
     feeds: z.array(WorkflowFeedGrant).max(2),
     counts: Counts,
     gaps: z.array(WorkflowGap).max(WORKFLOW_SUMMARY_GAPS_MAX),
+    /**
+     * Every configured item of the saved setup a grant can open, idle or not. Absent from a Home box that doesn't list
+     * them: an app then offers a member no item's controls.
+     */
+    controlItems: z.array(WorkflowControlItem).max(WORKFLOW_CONTROL_ITEMS_MAX.climate).optional(),
   })
   .refine((s) => unique(s.feeds.map((f) => f.feed)), 'each feed once')
   .refine(
@@ -227,7 +293,30 @@ export const WorkflowsSummary = z
   .refine(
     (s) => s.gaps.some((g) => g.gap === 'live_blocked') || s.counts.gaps > s.gaps.length,
     'live effects are always a gap',
-  );
+  )
+  .refine(
+    (s) => (s.controlItems?.length ?? 0) <= WORKFLOW_CONTROL_ITEMS_MAX[s.kind],
+    'at most the items the family may have',
+  )
+  .refine(
+    (s) => (s.setup !== 'none' && s.setup !== 'unreadable') || !s.controlItems?.length,
+    'items only of a setup the box can read',
+  )
+  .refine((s) => unique((s.controlItems ?? []).map((i) => i.id)), 'each item once')
+  .refine((s) => (s.controlItems ?? []).every((i) => itemIdOf(s.kind, i.id)), 'items of the family')
+  .refine(
+    (s) => s.kind === 'water' || (s.controlItems ?? []).every((i) => i.name === null),
+    'only water’s zones have names',
+  )
+  .refine(
+    (s) => (s.controlItems ?? []).every((i) => i.mine === null || opsOf(s.kind, i.mine.ops)),
+    'operations of the family',
+  )
+  .refine(
+    (s) => (s.controlItems ?? []).every((i) => i.mine === null || holdsAt(i.mine, s.checked)),
+    'a grant only while it opens',
+  )
+  .refine(fitsHomePage);
 export type WorkflowsSummary = z.infer<typeof WorkflowsSummary>;
 
 export const WorkflowsOutput = z.discriminatedUnion('part', [
