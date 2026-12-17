@@ -1,23 +1,14 @@
 /*
- * Managing dashboards, bringing one in from Home Assistant, and edit mode. The page's own parts (buttons, cards,
+ * Managing dashboards and edit mode. The page's own parts (buttons, cards,
  * labels) are in HomeDashboards.module.css; a class here that styles one of those inside these screens is its own
  * name (`ebtn`, `pbtn`, …), since a module's classes don't reach another's.
  */
-/* Managing dashboards and bringing one in. */
+/* Managing dashboards. */
 .page {
   max-width: 1120px;
   padding: 28px 40px 48px;
   font-size: 15px;
   line-height: 1.45;
-}
-.wz {
-  max-width: 1040px;
-}
-.page .btnLg {
-  height: 44px;
-  padding: 0 20px;
-  font-size: 15px;
-  border-radius: 12px;
 }
 .ptop {
   display: flex;
@@ -67,6 +58,9 @@
   color: var(--mut);
   margin-top: 2px;
 }
+.after {
+  margin-top: 16px;
+}
 .dlActs {
   display: flex;
   gap: 6px;
@@ -85,67 +79,6 @@
   color: var(--ok-text);
   background: var(--ok-bg);
 }
-.kick {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 0 0 8px;
-  font: 500 11px var(--font-mono);
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--mut);
-}
-.lead {
-  margin: 8px 0 0;
-  font-size: 15.5px;
-  color: var(--ink2);
-  line-height: 1.55;
-  max-width: 760px;
-}
-.body {
-  display: grid;
-  gap: 16px;
-  margin-top: 22px;
-  max-width: 1040px;
-}
-.pick {
-  display: flex;
-  align-items: flex-start;
-  gap: 14px;
-  padding: 15px 20px;
-  border: 0;
-  border-top: 1px solid var(--line);
-  cursor: pointer;
-  background: none;
-  width: 100%;
-  text-align: left;
-  font-size: inherit;
-}
-.pick[aria-checked="true"] {
-  background: var(--sel);
-}
-.pick b {
-  display: block;
-  font-size: 15px;
-  font-weight: 600;
-}
-.pick small {
-  display: block;
-  font-size: 13px;
-  color: var(--mut);
-  margin-top: 2px;
-}
-.radio {
-  width: 20px;
-  height: 20px;
-  border-radius: 50%;
-  box-shadow: inset 0 0 0 1.75px var(--line2);
-  flex: none;
-  margin-top: 2px;
-}
-.radioOn {
-  box-shadow: inset 0 0 0 6px var(--btn);
-}
 .cbox {
   width: 20px;
   height: 20px;
@@ -159,25 +92,6 @@
   background: var(--btn);
   box-shadow: none;
   color: var(--btnfg);
-}
-.mono {
-  font-family: var(--font-mono);
-}
-.formrow {
-  display: grid;
-  grid-template-columns: 160px minmax(0, 1fr);
-  gap: 14px;
-  align-items: center;
-  padding: 12px 20px;
-  border-top: 1px solid var(--line);
-}
-.formrow:first-child {
-  border-top: 0;
-}
-.formrow > b,
-.formrow > label {
-  font-size: 14px;
-  font-weight: 600;
 }
 .field {
   height: 40px;
@@ -221,85 +135,6 @@
   color: var(--btnfg);
   font-weight: 600;
 }
-.foot {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin-top: 24px;
-  padding-top: 18px;
-  border-top: 1px solid var(--line);
-  flex-wrap: wrap;
-}
-.foot .note2 {
-  font-size: 13px;
-  color: var(--mut);
-  margin-right: auto;
-}
-.okbanner {
-  display: flex;
-  gap: 14px;
-  align-items: flex-start;
-  padding: 18px 20px;
-  border-radius: 16px;
-  background: var(--ok-bg);
-  border: 1px solid var(--ok-line);
-}
-.okbanner b {
-  display: block;
-  font-size: 16.5px;
-}
-.okbanner p {
-  margin-top: 4px;
-  font-size: 14px;
-  color: var(--ink2);
-  line-height: 1.5;
-}
-.tick {
-  width: 34px;
-  height: 34px;
-  border-radius: 50%;
-  display: grid;
-  place-items: center;
-  background: var(--ok);
-  color: var(--btnfg);
-  flex: none;
-}
-.nc {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
-  gap: 4px 18px;
-  padding: 11px 20px;
-  border-top: 1px solid var(--line);
-  align-items: start;
-}
-.nc .mono {
-  font-size: 12px;
-  color: var(--mut);
-}
-.nc .why {
-  font-size: 13.5px;
-  color: var(--ink2);
-  line-height: 1.45;
-}
-.aicard {
-  display: flex;
-  gap: 14px;
-  align-items: flex-start;
-  padding: 18px 20px;
-}
-.aicard > :first-child {
-  --acc: var(--chart4);
-}
-.aicard b {
-  display: block;
-  font-size: 16px;
-}
-.aicard p {
-  margin: 4px 0 12px;
-  font-size: 14px;
-  color: var(--ink2);
-  line-height: 1.5;
-}
 .dialog {
   display: grid;
   gap: 16px;
@@ -325,30 +160,10 @@
 
 /* Edit mode. */
 .editbar {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 10px 14px;
-  border-radius: 14px;
-  background: var(--btn);
-  color: var(--btnfg);
   margin-bottom: 18px;
 }
-.editbar b {
-  font-size: 15px;
-}
-.editbar small {
-  opacity: 0.7;
-  font-size: 13px;
-}
-.editbar .acts .ebtn {
-  color: var(--btnfg);
-  border-color: color-mix(in srgb, var(--btnfg) 35%, transparent);
-}
-.editbar .acts .ebtnPri {
-  background: var(--btnfg);
-  color: var(--btn);
-  border-color: var(--btnfg);
+.editbar > div {
+  padding-bottom: 16px;
 }
 .elayout {
   display: grid;
@@ -435,9 +250,13 @@
   cursor: default;
 }
 .barMark {
-  font: 500 10px var(--font-mono);
+  padding: 2px 6px;
+  border-radius: var(--radius-tag);
+  background: var(--sf2);
   color: var(--mut);
-  letter-spacing: 0.04em;
+  font: 500 10px var(--font-mono);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
 }
 .eadd {
   display: inline-flex;
@@ -724,35 +543,12 @@
   }
   .dlActs {
     width: 100%;
-    padding-left: 48px;
-  }
-  .formrow {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 8px;
-    padding: 12px 16px;
   }
   .field {
     height: 44px;
   }
   .segc button {
     height: 38px;
-  }
-  .nc {
-    grid-template-columns: minmax(0, 1fr);
-    padding: 11px 16px;
-  }
-  .aicard {
-    flex-direction: column;
-    padding: 16px;
-  }
-  .editbar {
-    flex-wrap: wrap;
-  }
-  .editbar .acts {
-    width: 100%;
-  }
-  .editbar .acts .ebtn {
-    flex: 1;
   }
   .elayout {
     grid-template-columns: minmax(0, 1fr);

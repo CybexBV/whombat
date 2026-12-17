@@ -1,7 +1,8 @@
 /**
- * A dashboard page's sections on the web (docs/design-handoff/home-dashboards/, decisions 7–20 and 37): the greeting with
- * the mode chip, chips with All off, people, room tiles and rows, page rows, readings with today's line, lights with All lights, every
- * light on, scenes, blinds, climate, switches and a note. Energy and the charger are in `dashboardEnergy.tsx`. Every
+ * A dashboard page's sections on the web, in Whombat Home's own look (docs/design-handoff/home-dashboards/, HOM-287):
+ * figures as a band of Home's tiles with All off at the end of their heading, people as compact rows, rooms as Rooms'
+ * room cards or rows, and the rest as a room page's cards of 56px rows with each value and its control. Cards that
+ * follow each other flow in two columns (`dashBlocks`). Energy and the charger are in `dashboardEnergy.tsx`. Every
  * control goes through the Home box's own calls; a value it can only read shows its reading.
  */
 
@@ -10,75 +11,58 @@ import { initialsFor, toneFor } from '@whombat/avatars';
 import { HumanAvatar } from '@whombat/avatars/react';
 import type { HomeViewOptions } from '@whombat/client/home-box';
 import type { HomeBoxApi } from '@whombat/client/home-box/api';
-import type { DashboardView } from '@whombat/client/home-box-app';
+import type {
+  DashAllOffView,
+  DashBlindView,
+  DashboardView,
+  DashClimateView,
+  DashLightView,
+  DashSectionView,
+  DashSwitchView,
+  HomeAppApi,
+  HomeDashboardWords,
+} from '@whombat/client/home-box-app';
 import {
-  type DashBlindView,
-  type DashChipIcon,
-  type DashChipView,
-  type DashClimateView,
-  type DashLightView,
-  type DashSectionView,
-  dashAllLights,
+  dashBlocks,
+  dashLightsOffNote,
   dashLightToggle,
-  type HomeAppApi,
-  type HomeDashboardWords,
+  dashSceneNote,
   homeModesSpoken,
   homeModesWords,
   homeModeView,
-  homeMoveInLight,
-  homeMoveInWords,
-  type PlaceMode,
 } from '@whombat/client/home-box-app';
 import {
   type DashAct,
   type DashPress,
-  type HomeMoveInTaps,
   useHomeDashboardSparks,
   useHomeMode,
   useHomeModeSet,
   useHomePresence,
 } from '@whombat/client/home-box-app/react';
 import {
-  BatteryMedium,
+  Blinds,
   ChevronDown,
   ChevronRight,
   ChevronUp,
   DoorOpen,
-  Droplet,
-  Flame,
-  House,
+  FileText,
   Lightbulb,
-  type LucideIcon,
-  Luggage,
+  LightbulbOff,
+  List,
   Minus,
-  Moon,
-  Plug,
   Plus,
-  Power,
-  Snowflake,
-  Sun,
+  Sparkles,
   Thermometer,
-  Wind,
-  Zap,
+  TriangleAlert,
+  Users,
 } from 'lucide-react';
-import { type ReactNode, useMemo, useRef, useState } from 'react';
+import { type CSSProperties, type ReactNode, useMemo, useRef, useState } from 'react';
 import { useRowMenu } from '../../app/shell/ContextMenu';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { Modal, ModalDescription, ModalTitle } from '../../components/Modal';
-import { useWebI18n } from '../../i18n/provider';
 import { ChargerSection, EnergySection } from './dashboardEnergy';
-import {
-  Aic,
-  DASH_ICONS,
-  DashDimmer,
-  DashSwitch,
-  readsAhead,
-  SCENE_ICON,
-  SectionLabel,
-  Spark,
-  StopMark,
-} from './dashParts';
+import { CardHead, DashSlider, DashSwitch, Facts, Heading, readsAhead, Spark, StopMark } from './dashParts';
 import s from './HomeDashboards.module.css';
 
 /** Everything a section needs besides its own view. */
@@ -94,58 +78,8 @@ export interface DashCtx {
   link: (page: string) => { to: string; search: { page?: string } };
   /** Reads a page ahead, before it opens (from Home API 2.15). */
   prefetch?: (page: string) => void;
-  homeLights: { on: number; of: number } | null;
-  /**
-   * While the home moves from Home Assistant (2.22, the owner's): the rows of this page's lights, so a light Home
-   * reaches only through Home Assistant shows how a tap goes. Null for anyone else and older Home boxes.
-   */
-  moveIn?: HomeMoveInTaps | null;
+  homeLights: { on: number; of: number; rooms?: number } | null;
 }
-
-/**
- * The values a page's lights name (their own, their switch's and their brightness's): what the owner's app asks the
- * move-in's rows for (`useHomeMoveInTaps`).
- */
-export function dashLightValues(sections: readonly DashSectionView[]): string[] {
-  const out = new Set<string>();
-  const add = (l: DashLightView) => {
-    out.add(l.key);
-    if (l.switch) out.add(l.switch.value);
-    if (l.dim) out.add(l.dim.value);
-  };
-  for (const section of sections) {
-    if (section.kind === 'lights') {
-      for (const l of section.lights) add(l);
-      for (const l of section.all?.lights ?? []) add(l);
-    } else if (section.kind === 'all_lights') for (const l of section.lights) add(l);
-  }
-  return [...out].sort();
-}
-
-/** The light as the move shows it while Home reaches it only through Home Assistant; null for one Home reaches itself. */
-function movedLight(ctx: DashCtx, l: DashLightView) {
-  return homeMoveInLight(l, ctx.moveIn?.rows.get(l.key), ctx.o);
-}
-
-const CHIP_ICONS: Record<DashChipIcon, LucideIcon> = {
-  bolt: Zap,
-  light: Lightbulb,
-  wind: Wind,
-  thermometer: Thermometer,
-  drop: Droplet,
-  battery: BatteryMedium,
-  sun: Sun,
-  plug: Plug,
-  power: Power,
-};
-
-const MODE_ICONS: Record<PlaceMode, LucideIcon> = {
-  home: House,
-  away: DoorOpen,
-  night: Moon,
-  holiday: Luggage,
-};
-const CLIMATE_ICONS = { flame: Flame, snowflake: Snowflake, power: Power } as const;
 
 /** A link to one of the dashboard's pages, or plain content when there is none. */
 function PageLink({
@@ -153,21 +87,29 @@ function PageLink({
   page,
   className,
   label,
+  style,
   children,
 }: {
   ctx: DashCtx;
   page: string | null;
   className: string | undefined;
   label?: string;
+  style?: CSSProperties;
   children: ReactNode;
 }) {
-  if (!page) return <div className={className}>{children}</div>;
+  if (!page)
+    return (
+      <div className={className} style={style}>
+        {children}
+      </div>
+    );
   const to = ctx.link(page);
   return (
     <Link
       to={to.to as never}
       search={to.search as never}
       className={className}
+      style={style}
       aria-label={label}
       {...readsAhead(ctx.prefetch, page)}
     >
@@ -176,63 +118,93 @@ function PageLink({
   );
 }
 
-/**
- * An “All off” chip: it asks first with the count (a chip on a start page is easy to touch and may reach every light),
- * then switches its place's lights off. Busy while that runs; the page says what didn't go.
- */
-function AllOffChip({
-  chip,
-  off,
-  ctx,
+/** A row with a value and its control: the name (and a line), the value, then a slider, a switch or ▲ ■ ▼. */
+function DevRow({
+  name,
+  line,
+  value,
+  valueSub,
+  off = false,
+  slot,
+  ctl,
+  data,
 }: {
-  chip: DashChipView;
-  off: NonNullable<DashChipView['off']>;
-  ctx: DashCtx;
+  name: string;
+  line?: string | null;
+  value?: ReactNode;
+  valueSub?: string | null;
+  off?: boolean;
+  slot?: ReactNode;
+  ctl?: ReactNode;
+  data?: Record<string, string>;
 }) {
+  return (
+    <div className={cx(s.lr, s.dev)} {...data}>
+      <span className={s.tx}>
+        <b>{name}</b>
+        {line ? <small>{line}</small> : null}
+      </span>
+      {value ? (
+        <span className={cx(s.val, off && s.off)}>
+          {value}
+          {valueSub ? <small>{valueSub}</small> : null}
+        </span>
+      ) : null}
+      {slot}
+      {ctl}
+    </div>
+  );
+}
+
+/**
+ * All off: an outline button that asks first with the count (it may reach every light in the home), then switches its
+ * place's lights off. Busy while that runs; the lights that didn't go are named beside it.
+ */
+function AllOff({ off, ctx }: { off: DashAllOffView; ctx: DashCtx }) {
   const [asking, setAsking] = useState(false);
-  const busy = ctx.press?.key === off.press && ctx.press.state === 'sending';
+  const press = ctx.press?.key === off.off.press ? ctx.press : null;
+  const busy = press?.state === 'sending';
+  const failed =
+    press?.state === 'done' && press.lightsOff ? dashLightsOffNote(press.lightsOff, ctx.o) : null;
+  const ask = off.off.ask;
   return (
     <>
       <button
         type="button"
-        className={cx(s.chip, s.chipOff)}
-        aria-label={chip.spoken}
+        className={cx(s.btn, s.btnSm)}
+        aria-label={off.spoken}
         aria-haspopup="dialog"
         aria-busy={busy || undefined}
         disabled={busy}
         onClick={() => setAsking(true)}
-        data-dash-lights-off={off.press}
+        data-dash-lights-off={off.off.press}
       >
-        <Icon icon={Power} size={16} />
-        {chip.label ? (
-          // A floor's or a room's chip names its place on every width: after “All off”, or under it when narrow.
-          <span className={s.chipPlace}>
-            {chip.figure}
-            <small>{chip.label}</small>
-          </span>
-        ) : (
-          chip.figure
-        )}
+        <Icon icon={LightbulbOff} size={16} />
+        {off.label}
       </button>
+      {failed ? (
+        <span className={s.offline} role="status">
+          {failed}
+        </span>
+      ) : null}
       <Modal open={asking} onOpenChange={setAsking} padded={false} className={s.askBox}>
-        <div className={s.ask} data-dash-lights-off-ask={off.press}>
-          <ModalTitle>{off.ask.title}</ModalTitle>
-          <ModalDescription>{off.ask.text}</ModalDescription>
+        <div className={s.ask} data-dash-lights-off-ask={off.off.press}>
+          <ModalTitle>{ask.title}</ModalTitle>
+          <ModalDescription>{ask.text}</ModalDescription>
           <div className={s.askActs}>
             <button type="button" className={cx(s.btn, s.btnLg)} onClick={() => setAsking(false)}>
-              {off.ask.no}
+              {ask.no}
             </button>
             <button
               type="button"
-              className={cx(s.btn, s.btnLg, s.btnPri)}
+              className={cx(s.btn, s.btnLg, s.btnYes)}
               onClick={() => {
                 setAsking(false);
-                ctx.act(off.press, { kind: 'lightsOff', where: off.where });
+                ctx.act(off.off.press, { kind: 'lightsOff', where: off.off.where });
               }}
               data-dash-lights-off-yes=""
             >
-              <Icon icon={Power} size={16} />
-              {off.ask.yes}
+              {ask.yes}
             </button>
           </div>
         </div>
@@ -241,49 +213,60 @@ function AllOffChip({
   );
 }
 
+/** A page's sections: bands and room cards across the width, cards that follow each other in two columns. */
 export function DashSections({ sections, ctx }: { sections: readonly DashSectionView[]; ctx: DashCtx }) {
+  const blocks = useMemo(() => dashBlocks(sections), [sections]);
   return (
     <>
-      {sections.map((section) => (
-        <Section key={section.key} section={section} ctx={ctx} />
-      ))}
+      {blocks.map((b) =>
+        b.kind === 'one' ? (
+          <Section key={b.key} section={b.section} ctx={ctx} />
+        ) : (
+          <div key={b.key} className={s.cols}>
+            {b.sections.map((section) => (
+              <Section key={section.key} section={section} ctx={ctx} />
+            ))}
+          </div>
+        ),
+      )}
     </>
   );
 }
 
 function Section({ section, ctx }: { section: DashSectionView; ctx: DashCtx }) {
   const { w } = ctx;
-  const label = (fallback: string | null, right?: ReactNode) => {
-    const title = section.title ?? fallback;
-    return title ? <SectionLabel right={right}>{title}</SectionLabel> : null;
-  };
   switch (section.kind) {
     case 'greeting':
-      return <Greeting hello={section.hello} when={section.when} mode={section.mode} ctx={ctx} />;
+      // Drawn under the title (`DashDateLine`), not among the sections.
+      return null;
     case 'chips':
       return (
         <>
-          {label(null)}
-          <div className={s.chips}>
-            {section.chips.map((c) =>
-              c.off ? (
-                <AllOffChip key={c.key} chip={c} off={c.off} ctx={ctx} />
-              ) : (
-                <PageLink
-                  key={c.key}
-                  ctx={ctx}
-                  page={c.page}
-                  className={cx(s.chip, c.lit && s.lit, c.icon === 'bolt' && s.chipBolt)}
-                  label={c.spoken}
-                >
-                  <Icon icon={CHIP_ICONS[c.icon]} size={16} />
-                  {c.figure}
-                  {c.unit ? ` ${c.unit}` : ''}
-                  {c.label ? <small>{c.label}</small> : null}
+          {section.title || section.offs.length > 0 ? (
+            <Heading
+              end={
+                section.offs.length > 0
+                  ? section.offs.map((off) => <AllOff key={off.key} off={off} ctx={ctx} />)
+                  : null
+              }
+            >
+              {section.title}
+            </Heading>
+          ) : null}
+          {section.tiles.length > 0 ? (
+            <div className={s.tiles} style={{ '--n': String(section.tiles.length) } as CSSProperties}>
+              {section.tiles.map((t) => (
+                <PageLink key={t.key} ctx={ctx} page={t.page} className={s.tile} label={t.spoken}>
+                  <span className={s.label}>{t.label}</span>
+                  <div className={s.v}>
+                    {t.figure}
+                    {t.unit ? <small>{t.unit}</small> : null}
+                  </div>
+                  {t.sub ? <span className={s.ts}>{t.sub}</span> : null}
                 </PageLink>
-              ),
-            )}
-          </div>
+              ))}
+            </div>
+          ) : null}
         </>
       );
     case 'people':
@@ -291,56 +274,41 @@ function Section({ section, ctx }: { section: DashSectionView; ctx: DashCtx }) {
     case 'rooms':
       return (
         <>
-          {label(null)}
+          <Heading count={section.count}>{section.title}</Heading>
           {section.style === 'tiles' ? (
-            <div className={s.tiles}>
-              {section.tiles.map((t) => (
+            <div className={s.rooms}>
+              {section.rooms.map((r) => (
                 <PageLink
-                  key={t.room}
+                  key={r.room}
                   ctx={ctx}
-                  page={t.page}
-                  className={cx(s.tile, t.lit && s.lit)}
-                  label={t.spoken}
+                  page={r.page}
+                  className={cx(s.card, s.room)}
+                  label={r.spoken}
                 >
-                  <Aic
-                    icon={DASH_ICONS[t.icon]}
-                    size="sm"
-                    off={!t.lit}
-                    accent={t.lit ? 'chart2' : undefined}
-                  />
-                  {t.lightsOn > 0 ? (
-                    <span className={s.badge} aria-hidden="true">
-                      <Icon icon={Lightbulb} size={13} />
-                      {t.lightsOn}
-                    </span>
-                  ) : null}
-                  <b>{t.name}</b>
-                  {t.temperature ? (
-                    <span className={s.t}>
-                      {t.temperature.figure}
-                      <small>{t.temperature.unit}</small>
-                      {t.humidity ? <em>· {t.humidity.text}</em> : null}
-                    </span>
-                  ) : t.humidity ? (
-                    <span className={s.t}>
-                      {t.humidity.figure}
-                      <small>{t.humidity.unit}</small>
-                    </span>
-                  ) : null}
-                  {t.status ? <span className={s.ts}>{t.status}</span> : null}
+                  <div className={s.roomTop} data-dash-room={r.room}>
+                    <h3>{r.name}</h3>
+                    {r.temperature ? <span className={s.temp}>{r.temperature}</span> : null}
+                  </div>
+                  <Facts facts={r.facts} />
                 </PageLink>
               ))}
             </div>
           ) : (
-            <div className={cx(s.card, s.rows)}>
-              {section.tiles.map((t) => (
-                <PageLink key={t.room} ctx={ctx} page={t.page} className={s.prow} label={t.spoken}>
-                  <Aic icon={DASH_ICONS[t.icon]} size="sm" off />
-                  <b>{t.name}</b>
-                  <span className={cx(s.s, t.lit && s.litText)}>
-                    {t.lit ? w.rooms.lightsOn(t.lightsOn) : (t.temperature?.text ?? t.status ?? '')}
+            <div className={s.card}>
+              {section.rooms.map((r, i) => (
+                <PageLink
+                  key={r.room}
+                  ctx={ctx}
+                  page={r.page}
+                  className={cx(s.lr, i === 0 && s.first)}
+                  label={r.spoken}
+                >
+                  <span className={s.tx}>
+                    <b>{r.name}</b>
+                    <Facts facts={r.facts} />
                   </span>
-                  {t.page ? <Icon icon={ChevronRight} size={16} /> : null}
+                  {r.temperature ? <span className={s.val}>{r.temperature}</span> : null}
+                  {r.page ? <Icon icon={ChevronRight} size={16} /> : null}
                 </PageLink>
               ))}
             </div>
@@ -349,115 +317,85 @@ function Section({ section, ctx }: { section: DashSectionView; ctx: DashCtx }) {
       );
     case 'pages':
       return (
-        <>
-          {label(null)}
-          <div className={cx(s.card, s.rows)}>
-            {section.rows.map((r) => (
-              <PageLink key={r.page} ctx={ctx} page={r.page} className={s.prow}>
-                <Aic icon={DASH_ICONS[r.icon]} size="sm" off />
+        <section className={s.card}>
+          {section.title ? <CardHead icon={List} title={section.title} /> : null}
+          {section.rows.map((r, i) => (
+            <PageLink
+              key={r.page}
+              ctx={ctx}
+              page={r.page}
+              className={cx(s.lr, i === 0 && !section.title && s.first)}
+            >
+              <span className={s.tx}>
                 <b>{r.title}</b>
-                {r.status ? <span className={cx(s.s, r.lit && s.litText)}>{r.status}</span> : null}
-                <Icon icon={ChevronRight} size={16} />
-              </PageLink>
-            ))}
-          </div>
-        </>
+              </span>
+              {r.status ? (
+                <span className={s.val}>
+                  {r.lit ? (
+                    <span className={s.valOn}>
+                      <Icon icon={Lightbulb} size={15} />
+                      {r.status}
+                    </span>
+                  ) : (
+                    r.status
+                  )}
+                </span>
+              ) : null}
+              <Icon icon={ChevronRight} size={16} />
+            </PageLink>
+          ))}
+        </section>
       );
     case 'readings':
       return (
         <>
-          {label(w.room.readings)}
+          {section.title ? <Heading>{section.title}</Heading> : null}
           <Readings items={section.items} ctx={ctx} />
         </>
       );
     case 'lights':
       return (
-        <>
-          {label(w.room.lights, section.lights.some((l) => movedLight(ctx, l)) ? null : section.count)}
-          {section.all ? <AllLightsCard all={section.all} sectionKey={section.key} ctx={ctx} /> : null}
-          <div className={s.lgrid}>
-            {section.lights.map((l) => (
-              <LightCard key={l.key} light={l} ctx={ctx} />
-            ))}
-          </div>
-        </>
+        <section className={s.card}>
+          <CardHead
+            icon={Lightbulb}
+            title={section.title ?? w.room.lights}
+            sub={section.count}
+            lit={section.lit}
+          />
+          {section.all ? <AllLightsRow all={section.all} sectionKey={section.key} ctx={ctx} /> : null}
+          {section.lights.map((l) => (
+            <LightRow key={l.key} light={l} ctx={ctx} />
+          ))}
+        </section>
       );
     case 'all_lights':
-      return <EveryLightOn lights={section.lights} title={section.title} ctx={ctx} />;
+      return <EveryLightOn section={section} ctx={ctx} />;
     case 'scenes':
-      return (
-        <>
-          {label(null)}
-          <div className={s.scenes}>
-            {section.scenes.map((x) => {
-              const key = `scene:${x.scene}`;
-              // Lit once it is all set; one that went partly says so in its note instead.
-              const done = ctx.press?.key === key && ctx.press.state === 'done' && !ctx.press.scene;
-              return (
-                <button
-                  key={x.scene}
-                  type="button"
-                  className={cx(s.scene, done && s.sceneOn)}
-                  aria-busy={ctx.press?.key === key && ctx.press.state === 'sending'}
-                  onClick={() => ctx.act(key, { kind: 'scene', scene: x.scene, name: x.name })}
-                >
-                  <Icon icon={SCENE_ICON} size={18} />
-                  <span>{x.name}</span>
-                </button>
-              );
-            })}
-          </div>
-        </>
-      );
+      return <Scenes section={section} ctx={ctx} />;
     case 'blinds':
       return (
-        <>
-          {label(w.room.blinds)}
+        <section className={s.card}>
+          <CardHead icon={Blinds} title={section.title ?? w.room.blinds} sub={section.sub} />
           {section.blinds.map((b) => (
             <Blind key={b.key} blind={b} ctx={ctx} />
           ))}
-        </>
+        </section>
       );
     case 'climate':
       return (
-        <>
-          {label(w.room.climate)}
+        <section className={s.card}>
+          <CardHead icon={Thermometer} title={section.title ?? w.room.climate} />
           <Climate climate={section.climate} sectionKey={section.key} ctx={ctx} />
-        </>
+        </section>
       );
     case 'switches':
       return (
-        <>
-          {label(null)}
-          <div className={s.swg}>
-            {section.items.map((it) => (
-              <div key={it.key} className={s.swi}>
-                <Aic
-                  icon={DASH_ICONS[it.icon]}
-                  size="sm"
-                  off={it.tone === 'quiet'}
-                  tone={it.tone === 'quiet' ? undefined : it.tone}
-                />
-                <span className={s.tx}>
-                  <b>{it.name}</b>
-                  <small className={cx(it.tone === 'ok' && s.okText, it.tone === 'warn' && s.warnText)}>
-                    {it.state}
-                  </small>
-                </span>
-                {it.control ? (
-                  <DashSwitch
-                    on={it.control.on}
-                    label={it.name}
-                    onChange={(next) =>
-                      it.control &&
-                      ctx.act(it.key, { kind: 'control', target: it.control.target, value: next })
-                    }
-                  />
-                ) : null}
-              </div>
-            ))}
-          </div>
-        </>
+        <section className={s.card}>
+          {section.title ? <CardHead icon={DoorOpen} title={section.title} /> : null}
+          {section.items.map((it, i) => (
+            <SwitchRow key={it.key} item={it} first={i === 0 && !section.title} ctx={ctx} />
+          ))}
+        </section>
       );
     case 'energy':
       return <EnergySection title={section.title} ctx={ctx} />;
@@ -465,30 +403,36 @@ function Section({ section, ctx }: { section: DashSectionView; ctx: DashCtx }) {
       return <ChargerSection title={section.title} ctx={ctx} />;
     case 'note':
       return (
-        <>
-          {label(null)}
-          <p className={cx(s.card, s.note)}>{section.text}</p>
-        </>
+        <section className={s.card}>
+          {section.title ? <CardHead icon={FileText} title={section.title} /> : null}
+          <p className={s.note}>{section.text}</p>
+        </section>
       );
   }
 }
 
-/* The greeting and the mode chip ------------------------------------------------------------------------------- */
+/* The date line and the mode ----------------------------------------------------------------------------------- */
 
-function Greeting({ hello, when, mode, ctx }: { hello: string; when: string; mode: boolean; ctx: DashCtx }) {
+/** The quiet line under the dashboard's name: the date, outside and wind, and the mode, which opens its menu. */
+export function DashDateLine({
+  section,
+  ctx,
+}: {
+  section: Extract<DashSectionView, { kind: 'greeting' }>;
+  ctx: Pick<DashCtx, 'app' | 'o' | 'w'>;
+}) {
   return (
-    <div className={s.greet}>
-      <div>
-        <h1>{hello}</h1>
-        <p className={s.when}>{when}</p>
-      </div>
-      {mode ? <ModeChip ctx={ctx} /> : null}
-    </div>
+    <p className={s.sub} data-dash-date="">
+      {section.parts.map((p) => (
+        <span key={p}>{p}</span>
+      ))}
+      {section.mode ? <ModeButton ctx={ctx} /> : null}
+    </p>
   );
 }
 
-/** Home's mode as a chip that opens the mode menu; nothing on a Home box without modes. */
-function ModeChip({ ctx }: { ctx: DashCtx }) {
+/** “Mode: Home ⌄”: Home's mode as a quiet button that opens the mode menu; nothing on a Home box without modes. */
+function ModeButton({ ctx }: { ctx: Pick<DashCtx, 'app' | 'o' | 'w'> }) {
   const spoken = homeModesSpoken({ major: 2, minor: 14 });
   const mode = useHomeMode(ctx.app, spoken);
   const set = useHomeModeSet(ctx.app);
@@ -496,14 +440,13 @@ function ModeChip({ ctx }: { ctx: DashCtx }) {
   const ref = useRef<HTMLButtonElement>(null);
   if (!mode.data) return null;
   const view = homeModeView(mode.data, { ...ctx.o, person: null });
-  const label = ctx.w.greeting.modeLabel.replace('{mode}', view.label);
   return (
     <>
       <button
         ref={ref}
         type="button"
         className={s.mode}
-        aria-label={label}
+        aria-label={ctx.w.greeting.modeLabel.replace('{mode}', view.label)}
         aria-haspopup="menu"
         data-dash-mode={view.mode}
         onClick={() =>
@@ -517,12 +460,11 @@ function ModeChip({ ctx }: { ctx: DashCtx }) {
               checked: x.mode === view.mode,
               onSelect: () => set.mutate({ mode: x.mode }),
             })),
-            'end',
           )
         }
       >
-        <Icon icon={MODE_ICONS[view.mode]} size={16} />
-        {view.label}
+        {ctx.w.greeting.mode.replace('{mode}', view.label)}
+        <Icon icon={ChevronDown} size={15} />
       </button>
       {menu.element}
     </>
@@ -536,36 +478,35 @@ function People({ ctx, title }: { ctx: DashCtx; title: string | null }) {
   const people = presence.data?.people ?? [];
   if (people.length === 0) return null;
   const w = ctx.w.people;
+  const home = people.filter((p) => p.state === 'home').length;
   return (
-    <>
-      {title ? <SectionLabel>{title}</SectionLabel> : null}
-      {/* biome-ignore lint/a11y/useSemanticElements: avatars laid out by the grid, read as a list */}
-      <div className={s.people} aria-label={title ?? w.label} role="list">
-        {people.map((p) => {
-          const home = p.state === 'home';
-          const first = p.name.split(' ')[0] ?? p.name;
-          return (
-            // biome-ignore lint/a11y/useSemanticElements: one avatar of the list above
-            <div key={p.person} className={cx(s.person, !home && s.away)} role="listitem">
-              <span className={s.av}>
-                <HumanAvatar initials={initialsFor(p.name)} tone={toneFor(p.person)} size={38} />
-                <i className={home ? s.atHome : s.atAway} />
-              </span>
-              <span>
-                <b>{first}</b>
-                <small>{home ? w.home : w.away}</small>
-              </span>
-            </div>
-          );
-        })}
-      </div>
-    </>
+    <section className={s.card} aria-label={title ?? w.label}>
+      <CardHead
+        icon={Users}
+        title={title ?? w.label}
+        sub={w.count.replace('{n}', String(home)).replace('{all}', String(people.length))}
+      />
+      {people.map((p) => {
+        const here = p.state === 'home';
+        const first = p.name.split(' ')[0] ?? p.name;
+        return (
+          <div key={p.person} className={cx(s.lr, s.pr)} data-dash-person={p.person}>
+            <HumanAvatar initials={initialsFor(p.name)} tone={toneFor(p.person)} size={30} />
+            <span className={s.tx}>
+              <b>{first}</b>
+            </span>
+            <span className={cx(s.pst, !here && s.away)}>
+              <i className={cx(s.dot, !here && s.ring)} aria-hidden="true" />
+              {here ? w.home : w.away}
+            </span>
+          </div>
+        );
+      })}
+    </section>
   );
 }
 
 /* Readings with today's line ------------------------------------------------------------------------------------ */
-
-const TONE_COLOR = { chart1: 'var(--chart1)', chart2: 'var(--chart2)', chart3: 'var(--chart3)' } as const;
 
 /** Today's lines for some values (the shared reads). */
 export function useDashSparks(api: HomeBoxApi, values: readonly string[], o: HomeViewOptions) {
@@ -582,18 +523,18 @@ function Readings({
   const charted = useMemo(() => items.filter((i) => i.chart).map((i) => i.value), [items]);
   const sparks = useDashSparks(ctx.api, charted, ctx.o);
   return (
-    <div className={s.reads}>
+    <div className={s.tiles} style={{ '--n': String(items.length) } as CSSProperties}>
       {items.map((it) => {
         const spark = it.chart ? sparks.get(it.value) : undefined;
         return (
-          <div key={it.value} className={s.read}>
+          <div key={it.value} className={s.tile}>
             <span className={s.label}>{it.label}</span>
             <div className={s.v}>
               {it.figure.figure}
               {it.figure.unit ? <small>{it.figure.unit}</small> : null}
             </div>
             {it.chart ? (
-              <div className={s.sp}>{spark ? <Spark spark={spark} color={TONE_COLOR[it.tone]} /> : null}</div>
+              <div className={s.sp}>{spark ? <Spark spark={spark} color="var(--chart1)" /> : null}</div>
             ) : null}
           </div>
         );
@@ -609,19 +550,36 @@ function switchLight(ctx: DashCtx, l: DashLightView, next: boolean) {
   if (set) ctx.act(l.key, { kind: 'control', ...set });
 }
 
-function LightCard({ light, ctx }: { light: DashLightView; ctx: DashCtx }) {
-  const moved = movedLight(ctx, light);
-  if (moved) return <MovedLightCard light={moved.light} via={moved.via} ctx={ctx} />;
-  const l = light;
+const percentText = (v: number) => `${v} %`;
+
+function LightRow({
+  light: l,
+  ctx,
+  withRoom = false,
+}: {
+  light: DashLightView;
+  ctx: DashCtx;
+  withRoom?: boolean;
+}) {
   const label = l.room ? `${l.name}, ${l.room}` : l.name;
   return (
-    <div className={cx(s.lcard, l.on && s.lit)} data-dash-light={l.key}>
-      <div className={s.lhead}>
-        <Aic icon={Lightbulb} size="sm" off={!l.on} accent={l.on ? 'chart2' : undefined} />
-        <span className={s.tx}>
-          <b>{l.name}</b>
-          <small>{l.room ? `${l.room} · ${l.state}` : l.state}</small>
-        </span>
+    <DevRow
+      name={l.name}
+      line={withRoom ? l.room : null}
+      value={l.state}
+      off={!l.on}
+      data={{ 'data-dash-light': l.key }}
+      slot={
+        l.dimmable && l.dim ? (
+          <DashSlider
+            value={l.on ? (l.level ?? 0) : 0}
+            label={ctx.w.room.brightness.replace('{name}', label)}
+            valueText={percentText}
+            onSet={(level) => l.dim && ctx.act(l.key, { kind: 'control', target: l.dim, value: level })}
+          />
+        ) : null
+      }
+      ctl={
         <DashSwitch
           on={l.on}
           lit
@@ -629,81 +587,12 @@ function LightCard({ light, ctx }: { light: DashLightView; ctx: DashCtx }) {
           disabled={!l.switch && !l.dim}
           onChange={(next) => switchLight(ctx, l, next)}
         />
-      </div>
-      {l.dimmable && l.dim ? (
-        <DashDimmer
-          level={l.level ?? 0}
-          on={l.on}
-          label={ctx.w.room.brightness.replace('{name}', label)}
-          onSet={(level) => l.dim && ctx.act(l.key, { kind: 'control', target: l.dim, value: level })}
-        />
-      ) : null}
-    </div>
+      }
+    />
   );
 }
 
-/**
- * A light Home reaches only through Home Assistant while the home moves: its last reading and where a tap goes, On and
- * Off as two buttons (nobody watches Home Assistant, so the card never takes its state for a fact to toggle from), and
- * brightness where its row allows it. Each tap is sent once; how it went comes back as the page's note.
- */
-function MovedLightCard({ light: l, via, ctx }: { light: DashLightView; via: string; ctx: DashCtx }) {
-  const { t, tag } = useWebI18n();
-  const mw = useMemo(() => homeMoveInWords(tag), [tag]);
-  const label = l.room ? `${l.name}, ${l.room}` : l.name;
-  const lit = l.on === true;
-  const busy = ctx.press?.key === l.key && ctx.press.state === 'sending';
-  const target = l.switch;
-  return (
-    <div className={cx(s.lcard, lit && s.lit)} data-dash-light={l.key} data-dash-light-moved="">
-      <div className={s.lhead}>
-        <Aic icon={Lightbulb} size="sm" off={!lit} accent={lit ? 'chart2' : undefined} />
-        <span className={s.tx}>
-          <b>{l.name}</b>
-          <small>{l.room ? `${l.room} · ${l.state}` : l.state}</small>
-          <small className={s.lvia} data-dash-light-via="">
-            {via}
-          </small>
-        </span>
-      </div>
-      {target ? (
-        <div className={s.lonoff}>
-          <button
-            type="button"
-            className={cx(s.btn, s.btnSm)}
-            disabled={busy}
-            aria-label={t('hmi.light.on', { name: label })}
-            onClick={() => ctx.act(l.key, { kind: 'control', target, value: true })}
-            data-dash-light-on=""
-          >
-            {mw.compatibility.on}
-          </button>
-          <button
-            type="button"
-            className={cx(s.btn, s.btnSm)}
-            disabled={busy}
-            aria-label={t('hmi.light.off', { name: label })}
-            onClick={() => ctx.act(l.key, { kind: 'control', target, value: false })}
-            data-dash-light-off=""
-          >
-            {mw.compatibility.off}
-          </button>
-        </div>
-      ) : null}
-      {l.dimmable && l.dim ? (
-        <DashDimmer
-          level={l.level ?? 0}
-          on={l.level !== null}
-          label={ctx.w.room.brightness.replace('{name}', label)}
-          disabled={busy}
-          onSet={(level) => l.dim && ctx.act(l.key, { kind: 'control', target: l.dim, value: level })}
-        />
-      ) : null}
-    </div>
-  );
-}
-
-function AllLightsCard({
+function AllLightsRow({
   all,
   sectionKey,
   ctx,
@@ -714,22 +603,29 @@ function AllLightsCard({
 }) {
   const w = ctx.w.room;
   const key = `all:${sectionKey}`;
-  // A light that goes through Home Assistant while the home moves is switched on its own card only: All lights never
-  // sends a batch of commands through Home Assistant.
-  const own = all.lights.filter((l) => movedLight(ctx, l) === null);
-  if (!own.length) return null;
-  const group = dashAllLights(own, ctx.o);
-  const switches = own.filter((l) => dashLightToggle(l, true) !== null);
-  const dims = own.flatMap((l) => (l.dim ? [l.dim] : []));
-  const on = group.on > 0;
+  const switches = all.lights.filter((l) => dashLightToggle(l, true) !== null);
+  const dims = all.lights.flatMap((l) => (l.dim ? [l.dim] : []));
+  const on = all.on > 0;
   return (
-    <div className={cx(s.allrow, on && s.lit)}>
-      <div className={s.lhead}>
-        <Aic icon={Lightbulb} size="sm" off={!on} accent={on ? 'chart2' : undefined} />
-        <span className={s.tx}>
-          <b>{w.all}</b>
-          <small>{group.sub}</small>
-        </span>
+    <DevRow
+      name={w.all}
+      value={all.value}
+      valueSub={all.sub}
+      off={!on}
+      data={{ 'data-dash-all-lights': sectionKey }}
+      slot={
+        dims.length > 0 ? (
+          <DashSlider
+            value={on ? (all.level ?? 0) : 0}
+            label={w.brightness.replace('{name}', w.all)}
+            valueText={percentText}
+            onSet={(level) =>
+              ctx.act(key, { kind: 'controls', targets: dims.map((t) => ({ target: t, value: level })) })
+            }
+          />
+        ) : null
+      }
+      ctl={
         <DashSwitch
           on={on}
           lit
@@ -742,64 +638,108 @@ function AllLightsCard({
             })
           }
         />
-      </div>
-      {dims.length > 0 ? (
-        <DashDimmer
-          level={group.level ?? 0}
-          on={on}
-          label={w.brightness.replace('{name}', w.all)}
-          onSet={(level) =>
-            ctx.act(key, { kind: 'controls', targets: dims.map((t) => ({ target: t, value: level })) })
-          }
-        />
-      ) : null}
-    </div>
+      }
+    />
   );
 }
 
+/** Every light on now in the whole home, with All lights off at once in the card's head. */
 function EveryLightOn({
-  lights,
-  title,
+  section,
   ctx,
 }: {
-  lights: DashLightView[];
-  title: string | null;
+  section: Extract<DashSectionView, { kind: 'all_lights' }>;
   ctx: DashCtx;
 }) {
   const w = ctx.w.allLights;
   const key = 'lights-off:home';
-  const pressed = ctx.press?.key === key ? ctx.press.state : null;
+  const press = ctx.press?.key === key ? ctx.press : null;
+  const failed =
+    press?.state === 'done' && press.lightsOff ? dashLightsOffNote(press.lightsOff, ctx.o) : null;
+  const lit = section.lights.length > 0;
   return (
-    <>
-      {title ? <SectionLabel>{title}</SectionLabel> : null}
-      <button
-        type="button"
-        className={s.alloff}
-        aria-busy={pressed === 'sending'}
-        disabled={lights.length === 0}
-        onClick={() => ctx.act(key, { kind: 'lightsOff', where: { home: true } })}
-        data-dash-all-off=""
-      >
-        <Icon icon={Power} size={18} />
-        {w.allOff}
-      </button>
-      {lights.length > 0 ? (
-        <>
-          <SectionLabel>{w.onNow.replace('{n}', String(lights.length))}</SectionLabel>
-          <div className={s.lgrid}>
-            {lights.map((l) => (
-              <LightCard key={l.key} light={l} ctx={ctx} />
-            ))}
-          </div>
-        </>
+    <section className={s.card}>
+      <CardHead
+        icon={Lightbulb}
+        title={section.title ?? w.title}
+        sub={section.sub}
+        lit={lit}
+        end={
+          <button
+            type="button"
+            className={cx(s.btn, s.btnSm)}
+            aria-busy={press?.state === 'sending' || undefined}
+            disabled={!lit || press?.state === 'sending'}
+            onClick={() => ctx.act(key, { kind: 'lightsOff', where: { home: true } })}
+            data-dash-all-off=""
+          >
+            <Icon icon={LightbulbOff} size={16} />
+            {w.allOff}
+          </button>
+        }
+      />
+      {failed ? (
+        <p className={cx(s.sline, s.pad)} role="status">
+          <Icon icon={TriangleAlert} size={15} />
+          <span>{failed}</span>
+        </p>
+      ) : null}
+      {lit ? (
+        section.lights.map((l) => <LightRow key={l.key} light={l} ctx={ctx} withRoom />)
       ) : (
-        <p className={s.quiet}>{w.noneOn}</p>
+        <p className={cx(s.quiet, s.pad)}>{w.noneOn}</p>
       )}
-    </>
+    </section>
   );
 }
 
-/* Blinds and climate ------------------------------------------------------------------------------------------- */
+/* Scenes ------------------------------------------------------------------------------------------------------- */
+
+/** Buttons for scenes; one that went partly keeps a warn border, and the line under the buttons says what. */
+function Scenes({ section, ctx }: { section: Extract<DashSectionView, { kind: 'scenes' }>; ctx: DashCtx }) {
+  const title = section.title ?? ctx.w.room.scenes;
+  const press = ctx.press?.key.startsWith('scene:') ? ctx.press : null;
+  const partly = press?.state === 'done' && press.scene ? press : null;
+  const note = partly?.scene ? dashSceneNote(partly.scene, ctx.o) : null;
+  const mine = partly && section.scenes.some((x) => `scene:${x.scene}` === partly.key);
+  return (
+    <section className={s.card}>
+      <CardHead icon={Sparkles} title={title} />
+      <div className={s.pad}>
+        {/* biome-ignore lint/a11y/useSemanticElements: a row of buttons, not a fieldset of inputs */}
+        <div className={s.scenes} role="group" aria-label={title}>
+          {section.scenes.map((x) => {
+            const key = `scene:${x.scene}`;
+            const part = mine && partly?.key === key;
+            return (
+              <button
+                key={x.scene}
+                type="button"
+                className={cx(s.scene, part && s.part)}
+                aria-busy={ctx.press?.key === key && ctx.press.state === 'sending'}
+                onClick={() => ctx.act(key, { kind: 'scene', scene: x.scene, name: x.name })}
+                data-dash-scene={x.scene}
+              >
+                {part ? <Icon icon={TriangleAlert} size={16} /> : null}
+                {x.name}
+              </button>
+            );
+          })}
+        </div>
+        <div aria-live="polite">
+          {mine && note ? (
+            <p className={s.sline}>
+              <Icon icon={TriangleAlert} size={15} />
+              <span>{note}</span>
+            </p>
+          ) : null}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+/* Blinds, climate and switches --------------------------------------------------------------------------------- */
 
 function Blind({ blind: b, ctx }: { blind: DashBlindView; ctx: DashCtx }) {
   const w = ctx.w.room;
@@ -809,35 +749,35 @@ function Blind({ blind: b, ctx }: { blind: DashBlindView; ctx: DashCtx }) {
     ctx.act(b.key, { kind: 'control', target: b.target, value });
   };
   return (
-    <div className={s.bl} data-dash-blind={b.key}>
-      <Aic icon={DASH_ICONS.blinds} size="sm" off />
-      <span className={s.tx}>
-        <b>{b.name}</b>
-        <small>{b.state}</small>
-      </span>
-      {/* biome-ignore lint/a11y/useSemanticElements: three buttons for one blind, not a fieldset of inputs */}
-      <div className={s.udb} role="group" aria-label={b.name}>
-        <button type="button" aria-label={w.up} disabled={!b.target || !b.kind} onClick={() => move('up')}>
-          <Icon icon={ChevronUp} size={16} />
-        </button>
-        <button
-          type="button"
-          aria-label={w.stop}
-          disabled={!b.stop}
-          onClick={() => b.stop && ctx.act(b.key, { kind: 'control', target: b.stop, value: 'stop' })}
-        >
-          <StopMark />
-        </button>
-        <button
-          type="button"
-          aria-label={w.down}
-          disabled={!b.target || !b.kind}
-          onClick={() => move('down')}
-        >
-          <Icon icon={ChevronDown} size={16} />
-        </button>
-      </div>
-    </div>
+    <DevRow
+      name={b.name}
+      value={b.state}
+      data={{ 'data-dash-blind': b.key }}
+      ctl={
+        // biome-ignore lint/a11y/useSemanticElements: three buttons for one blind, not a fieldset of inputs
+        <div className={s.udb} role="group" aria-label={b.name}>
+          <button type="button" aria-label={w.up} disabled={!b.target || !b.kind} onClick={() => move('up')}>
+            <Icon icon={ChevronUp} size={16} />
+          </button>
+          <button
+            type="button"
+            aria-label={w.stop}
+            disabled={!b.stop}
+            onClick={() => b.stop && ctx.act(b.key, { kind: 'control', target: b.stop, value: 'stop' })}
+          >
+            <StopMark />
+          </button>
+          <button
+            type="button"
+            aria-label={w.down}
+            disabled={!b.target || !b.kind}
+            onClick={() => move('down')}
+          >
+            <Icon icon={ChevronDown} size={16} />
+          </button>
+        </div>
+      }
+    />
   );
 }
 
@@ -858,62 +798,83 @@ function Climate({
     if (next !== sp.value) ctx.act(`${sectionKey}:set`, { kind: 'control', target: sp.target, value: next });
   };
   return (
-    <div className={s.clim}>
-      <div className={s.climTop}>
-        <div>
-          <span className={s.label}>{w.inside}</span>
-          {c.temperature ? (
-            <div className={s.big}>
-              {c.temperature.figure}
-              {c.temperature.unit ? <small>{c.temperature.unit}</small> : null}
+    <>
+      <DevRow
+        name={c.name}
+        value={c.temperature?.text}
+        valueSub={c.meta}
+        ctl={
+          sp ? (
+            // biome-ignore lint/a11y/useSemanticElements: a set point between two buttons, not a fieldset of inputs
+            <div className={s.stepper} role="group" aria-label={sp.name}>
+              <button
+                type="button"
+                aria-label={w.setLower}
+                disabled={sp.value <= sp.min}
+                onClick={() => step(-1)}
+              >
+                <Icon icon={Minus} size={16} />
+              </button>
+              <span className={s.fig} aria-live="polite">
+                {sp.text}
+              </span>
+              <button
+                type="button"
+                aria-label={w.setHigher}
+                disabled={sp.value >= sp.max}
+                onClick={() => step(1)}
+              >
+                <Icon icon={Plus} size={16} />
+              </button>
             </div>
-          ) : null}
-          {c.meta ? <div className={s.meta}>{c.meta}</div> : null}
-        </div>
-        {sp ? (
-          // biome-ignore lint/a11y/useSemanticElements: a set point between two buttons, not a fieldset of inputs
-          <div className={s.setp} role="group" aria-label={sp.name}>
-            <button
-              type="button"
-              aria-label={w.setLower}
-              disabled={sp.value <= sp.min}
-              onClick={() => step(-1)}
-            >
-              <Icon icon={Minus} size={18} />
-            </button>
-            <span className={cx(c.heating && s.heat)} aria-live="polite">
-              {sp.text}
-            </span>
-            <button
-              type="button"
-              aria-label={w.setHigher}
-              disabled={sp.value >= sp.max}
-              onClick={() => step(1)}
-            >
-              <Icon icon={Plus} size={18} />
-            </button>
-          </div>
-        ) : null}
-      </div>
+          ) : null
+        }
+      />
       {c.modes && c.mode ? (
-        // biome-ignore lint/a11y/useSemanticElements: a group of mode buttons, not a fieldset of inputs
-        <div className={s.cmodes} role="group" aria-label={w.climate}>
-          {c.modes.map((m) => (
-            <button
-              key={m.word}
-              type="button"
-              aria-pressed={m.on}
-              onClick={() =>
-                !m.on &&
-                c.mode &&
-                ctx.act(`${sectionKey}:mode`, { kind: 'control', target: c.mode, value: m.word })
-              }
-            >
-              {m.icon ? <Icon icon={CLIMATE_ICONS[m.icon]} size={16} /> : null}
-              {m.label}
-            </button>
-          ))}
-        </div>
+        <DevRow
+          name={w.mode}
+          ctl={
+            <div className={s.choices} role="radiogroup" aria-label={w.mode}>
+              {c.modes.map((m) => (
+                // biome-ignore lint/a11y/useSemanticElements: a choice of the thermostat's modes as Home draws them
+                <button
+                  key={m.word}
+                  type="button"
+                  role="radio"
+                  aria-checked={m.on}
+                  onClick={() =>
+                    !m.on &&
+                    c.mode &&
+                    ctx.act(`${sectionKey}:mode`, { kind: 'control', target: c.mode, value: m.word })
+                  }
+                >
+                  {m.label}
+                </button>
+              ))}
+            </div>
+          }
+        />
+      ) : null}
+    </>
+  );
+}
+
+function SwitchRow({ item: it, first, ctx }: { item: DashSwitchView; first: boolean; ctx: DashCtx }) {
+  return (
+    <div className={cx(s.lr, s.dev, first && s.first)} data-dash-switch={it.key}>
+      <span className={s.tx}>
+        <b>{it.name}</b>
+        {it.room ? <small>{it.room}</small> : null}
+      </span>
+      <span className={s.val}>{it.state}</span>
+      {it.control ? (
+        <DashSwitch
+          on={it.control.on}
+          label={it.name}
+          onChange={(next) =>
+            it.control && ctx.act(it.key, { kind: 'control', target: it.control.target, value: next })
+          }
+        />
       ) : null}
     </div>
   );
