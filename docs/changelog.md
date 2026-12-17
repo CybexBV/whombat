@@ -5,6 +5,8 @@ them once they have been tried on Beta.
 
 ## 17 December 2026
 
+- Bring your familiar Home Assistant dashboard into Home, ask for help with missing controls and see what still
+  needs Home Assistant before you switch it off.
 - Connect a Pixel running Link Gateway by USB to check the phone, manage charging and let Whombat use its
   mobile data during an internet outage.
 

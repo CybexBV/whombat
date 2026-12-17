@@ -532,7 +532,17 @@ in `i18n/messages/homeMigrate.ts`), its reads and steps `homeBoxApp/migrateReact
 Whombats the app holds a session with (the hub's `haWhombats` over the pool's sessions, from session minor 129; the
 Whombats link no Home box), whose new token, named after the home, goes straight to the Home box with
 `homeAssistant.set`. Without a Whombat that reaches one, or on the person's choice, step 1 takes a Home Assistant
-address and an administrator's token instead, the same `homeAssistant.set`. Bring in, Compare's matching, the shadow week and the automations' pairs are Home's own reads.
+address and an administrator's token instead, the same `homeAssistant.set`. The Home box owns the import and the switch-over.
+
+[Home API 2.22](../contracts/home-move-in.md) lets the person combine that connection with the matching folder
+over SSH. A failed match needs a new choice. The app can open a familiar dashboard after Bring in, before reviewing
+guesses, and offer help with the layout or a fresh start. Sharing a copy and changing a start are explicit choices.
+The move page explains independence from Home Assistant with `migration.status`. It reads local evidence. A dashboard
+reference for a temporary light is never sent to `control`. Only the owner can opt into compatibility and tap one of
+these lights through Home Assistant. A failed tap has no automatic fallback. Shadow on current boxes pauses control
+without a waiting period or a daily score.
+
+
 From Home API 2.14 an owner or admin gets a fifth step after Bring in, Sort it out (HOM-253; web
 `HomeMigrateSort.tsx` on the page's `?sort`, phone `MigrateSort.tsx` on the route's `sort`), which the person can skip;
 the box's own step stays at rooms. It starts `move.ai.start` after the disclosure, follows the run through the

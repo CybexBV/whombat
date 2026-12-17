@@ -61,7 +61,8 @@ const params = MOTION_TEMPLATE.params as unknown as TemplateParam[];
 describe('the routine workshop in Home API 2.21', () => {
   it('needs 2.21 at both ends, the owner or an admin, and never a linked Whombat', () => {
     const ask = (a: number, b: number) => readCall('home_box', CALL, { action: 'templates' }, a, b).ok;
-    expect(HOME_API).toEqual({ major: 2, minor: HOME_RULES_WORKSHOP_MINOR });
+    expect(HOME_API.major).toBe(2);
+    expect(HOME_API.minor).toBeGreaterThanOrEqual(HOME_RULES_WORKSHOP_MINOR);
     expect(ask(20, 21)).toBe(false);
     expect(ask(21, 20)).toBe(false);
     expect(ask(21, 21)).toBe(true);

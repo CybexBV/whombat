@@ -24,12 +24,15 @@ import {
   homeDashboardPagesSpoken,
   homeDashboardsSpoken,
   homeDashboardWords,
+  homeMoveInPressNote,
+  homeMoveInSpoken,
 } from '@whombat/client/home-box-app';
 import {
   useHomeDashboard,
   useHomeDashboardAct,
   useHomeDashboardPrefetch,
   useHomeDashboards,
+  useHomeMoveInTaps,
 } from '@whombat/client/home-box-app/react';
 import { ChevronDown, ChevronLeft, Layers, LayoutDashboard, Lightbulb, Pencil } from 'lucide-react';
 import { type ReactNode, type RefObject, useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -39,7 +42,8 @@ import { Icon } from '../../components/Icon';
 import { useToast } from '../../components/Toast';
 import { type HomeBoxHere, useHomeApi, useHomeBoxHere } from '../homeBoxApp/context';
 import { useDashBarShown } from '../homeBoxApp/dashBar';
-import { type DashCtx, DashSections } from './dashboardSections';
+import { MoveAsk } from '../homeBoxApp/MoveQuestion';
+import { type DashCtx, DashSections, dashLightValues } from './dashboardSections';
 import { Aic, accentClass, DASH_ICONS, readsAhead } from './dashParts';
 import s from './HomeDashboards.module.css';
 
@@ -175,7 +179,6 @@ function Dashboard({
   const overview = useHomeOverview(api, here.state.phase !== 'connecting');
   const toast = useToast();
   const names = useMemo(() => dashValueNames(view), [view]);
-  const { press, act } = useHomeDashboardAct(here.app, names);
   const lightsOn = overview.data?.tiles.lights.on;
   const lightsOf = overview.data?.tiles.lights.of;
   const homeLights = useMemo(
@@ -183,22 +186,27 @@ function Dashboard({
     [lightsOn, lightsOf],
   );
   const page = dashPage(view, pageKey);
+  // The page's own answer, or another page's standing in while it comes: then only the frame is drawn.
+  const ready = dashResolves(view, pageKey);
+  const sections = useMemo(
+    () => (page && ready ? dashSections({ view, page, homeLights, o }) : []),
+    [view, page, ready, homeLights, o],
+  );
+  // While the home moves from Home Assistant (2.22), the owner's taps on this page's lights find their way: Home's own
+  // control, through Home Assistant by the light's row, or nowhere. Everyone else, and older Home boxes, tap as before.
+  const lightValues = useMemo(() => dashLightValues(sections), [sections]);
+  const moveIn = useHomeMoveInTaps(here.app, lightValues, here.role, homeMoveInSpoken(homeApiOf(here)));
+  const { press, act } = useHomeDashboardAct(here.app, names, moveIn);
   const first = view.dashboard.pages[0];
   const at = asStart ? here.base : `${here.base}/dashboards/${view.dashboard.id}`;
   const link = (key: string) => ({ to: at, search: key === first?.key ? {} : { page: key } });
-  // The page's own answer, or another page's standing in while it comes: then only the frame is drawn.
-  const ready = dashResolves(view, pageKey);
   const readAhead = useHomeDashboardPrefetch(here.app, view.dashboard.id, paged);
   const firstKey = first?.key;
   const prefetch = useCallback(
     (key: string) => readAhead(key === firstKey ? null : key),
     [readAhead, firstKey],
   );
-  const ctx: DashCtx = { view, o, w, app: here.app, api, act, press, link, homeLights, prefetch };
-  const sections = useMemo(
-    () => (page && ready ? dashSections({ view, page, homeLights, o }) : []),
-    [view, page, ready, homeLights, o],
-  );
+  const ctx: DashCtx = { view, o, w, app: here.app, api, act, press, link, homeLights, prefetch, moveIn };
 
   // A tap that didn't go says so once.
   const told = useRef<typeof press>(null);
@@ -207,7 +215,11 @@ function Dashboard({
     told.current = press;
     if (press.state === 'paused') toast.show(w.page.paused);
     else if (press.state === 'failed') toast.show(w.page.failedAct);
-    else if (press.state === 'done' && press.lightsOff) {
+    else if (press.state === 'unconfirmed' || press.state === 'refused' || press.state === 'read_only') {
+      // Through Home Assistant without its word back, refused and why, or only shown here: said, never sent again.
+      const note = homeMoveInPressNote(press, o);
+      if (note) toast.show(note);
+    } else if (press.state === 'done' && press.lightsOff) {
       // All off went, but a light or two didn't switch off: name them.
       const note = dashLightsOffNote(press.lightsOff, o);
       if (note) toast.show(note);
@@ -363,6 +375,16 @@ function TopLine({
       ) : (
         <span className={s.spacer} />
       )}
+      {view.dashboard.madeBy !== 'person' && homeMoveInSpoken(homeApiOf(here)) ? (
+        <MoveAsk
+          start={{ kind: 'dashboard' }}
+          layout={{
+            pages: view.dashboard.pages,
+            madeBy: view.dashboard.madeBy,
+            missing: view.missing.length,
+          }}
+        />
+      ) : null}
       <RoomsAndDevices here={here} label={w.roomsDevices} />
       {may ? (
         <Link

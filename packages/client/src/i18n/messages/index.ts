@@ -34,6 +34,7 @@ import { HOME_HEALTH_WORDS } from './homeHealth';
 import { HOME_HOUSEHOLD_WORDS } from './homeHousehold';
 import { HOME_MIGRATE_WORDS } from './homeMigrate';
 import { HOME_MODES_WORDS } from './homeModes';
+import { HOME_MOVE_IN_WORDS } from './homeMoveIn';
 import { HOME_NOTIFY_WORDS } from './homeNotify';
 import { HOME_QUESTION_WORDS } from './homeQuestion';
 import { HOME_QUICK_WORDS } from './homeQuickAccess';
@@ -106,6 +107,7 @@ const AREAS = [
   HOME_HANDOVER_WORDS,
   HOME_ASSISTANCE_WORDS,
   HOME_NOTIFY_WORDS,
+  HOME_MOVE_IN_WORDS,
   HOME_QUESTION_WORDS,
   HOME_RECOVERY_WORDS,
   HOME_DEVICE_SETUP_WORDS,

@@ -25,6 +25,7 @@ import {
   homeBoxName,
   homeDiscoverySpoken,
   homeMigrateBringInView,
+  homeMigrateCanPreviewTakeOver,
   homeMigrateGuessesView,
   homeMigrateHaAutomations,
   homeMigrateMatchView,
@@ -40,6 +41,9 @@ import {
   homeMigrationSpoken,
   homeMoveAiShown,
   homeMoveAiWaiting,
+  homeMoveInBringInView,
+  homeMoveInSourcesView,
+  homeMoveInSpoken,
   type Migration,
   type MigrationStep,
 } from '@whombat/client/home-box-app';
@@ -104,9 +108,20 @@ import { WhombatMark } from '../unified/WhombatMark';
 import { type HomeBoxHere, useHomeBoxHere } from './context';
 import m from './HomeMigrate.module.css';
 import { Chip, type Ctx, HaMark, StepsHead } from './HomeMigrateBits';
-import { ShadowScreen, TakeOverScreen } from './HomeMigrateRun';
+import { MoveInShadowScreen, ShadowScreen, TakeOverScreen } from './HomeMigrateRun';
 import { SortStep } from './HomeMigrateSort';
 import sortCss from './HomeMigrateSort.module.css';
+import {
+  LIVE,
+  MoveInReadProblem,
+  type MoveInSource,
+  MoveInSources,
+  MoveInStarts,
+  sameSource,
+  useMoveInFolder,
+} from './HomeMoveIn';
+import x from './HomeMoveIn.module.css';
+import { MoveInEntry, MoveInStatus } from './HomeMoveInStatus';
 
 const ICONS: Record<HomeMigrateIcon, LucideIcon> = {
   cable: Cable,
@@ -149,21 +164,31 @@ function Migrate({ here }: { here: HomeBoxHere }) {
     [tag, timeZone],
   );
   const navigate = useNavigate();
-  const search = useSearch({ strict: false }) as { take?: true; pick?: true; sort?: true };
+  const search = useSearch({ strict: false }) as MigrateSearch;
   const home = homeBoxName(here.entry);
   const can = homeMigrateMayRun(here.role);
   const spoken = homeMigrationSpoken(here.version);
   const migration = useHomeMigration(here.app, can && spoken);
   // Sort it out, Home's AI answering the move's questions, is step 3 of 5 for owners and admins from Home API 2.14.
   const sort = can && spoken && homeMoveAiShown(here.version, here.role);
-  // Take over chosen on step 4, now in Shadow, or on Home's card: its steps show before control is Home's.
-  const [takeOver, setTakeOver] = useState(search.take === true);
   const later = () => void navigate({ to: here.base as never });
   const ctx: Ctx = { here, home, o, w, later, sort };
   const picked = () =>
     void navigate({ to: `${here.base}/migrate` as never, search: {} as never, replace: true });
   const toSort = () =>
     void navigate({ to: `${here.base}/migrate` as never, search: { sort: true } as never });
+  // The familiar move-in (Home API 2.22): the start screens right after Bring in, where each thing stands, and Bring in
+  // or the guesses again from there.
+  const moveIn = spoken && homeMoveInSpoken(here.version);
+  const go = (next: MigrateSearch, replace = false) =>
+    void navigate({ to: `${here.base}/migrate` as never, search: next as never, replace });
+  // The URL owns a preview. Back closes it without changing the box's actual takeover state.
+  const previewTakeOver = () => go({ take: true });
+  const toStarts = () => go({ starts: true }, true);
+  // After the start screens: Home's AI next when it is a step here (with Home Assistant's dashboards alone ticked to
+  // improve them), else Rooms and devices.
+  const afterStarts = (improve: boolean) =>
+    sort ? go(improve ? { sort: true, improve: true } : { sort: true }) : picked();
 
   if (!can || !spoken)
     return (
@@ -180,8 +205,38 @@ function Migrate({ here }: { here: HomeBoxHere }) {
   const data = migration.data;
   if (!data) return <Frame>{null}</Frame>;
   const screen = homeMigrateScreen(data);
+  if (moveIn && search.status)
+    return (
+      <Frame wide>
+        <MoveInStatus ctx={{ ...ctx, after: true }} onBack={picked} />
+      </Frame>
+    );
+  if (moveIn && search.starts && screen !== 'home_assistant')
+    return (
+      <Frame>
+        <MoveInStarts ctx={ctx} onNext={afterStarts} />
+      </Frame>
+    );
+  if (moveIn && search.bring && screen !== 'home_assistant')
+    return (
+      <Frame>
+        <BringInStep
+          ctx={{ ...ctx, after: true }}
+          m={data}
+          onSort={toSort}
+          onBrought={toStarts}
+          again={{ done: () => go({ status: true }, true), back: () => go({ status: true }, true) }}
+        />
+      </Frame>
+    );
+  if (moveIn && search.review && screen !== 'home_assistant')
+    return (
+      <Frame>
+        <RoomsStep ctx={{ ...ctx, after: true }} onSort={toSort} onDone={() => go({ status: true }, true)} />
+      </Frame>
+    );
   const showTakeOver =
-    screen === 'take_over' || (takeOver && (screen === 'shadow' || screen === 'choose') && data.takeOver);
+    screen === 'take_over' || (search.take && homeMigrateCanPreviewTakeOver(screen, data.takeOver, moveIn));
   // Change in Settings: another Home Assistant, then back to where the move stands; never while Home runs part of
   // the home, since Hand back must reach the Home Assistant it took over from.
   if (search.pick && screen !== 'home_assistant' && homeMigrateMayChangeHa(data))
@@ -192,27 +247,70 @@ function Migrate({ here }: { here: HomeBoxHere }) {
     );
   // Sort it out opens from Bring in's Continue, Rooms' Back, its notice or a link; the Home box's own step stays
   // Rooms and devices meanwhile, so leaving it there changes nothing.
-  if (sort && search.sort && !showTakeOver && screen !== 'home_assistant')
+  if (sort && search.sort && (!showTakeOver || moveIn) && screen !== 'home_assistant')
     return (
       <Frame wide>
         <SortStep
-          ctx={screen === 'shadow' || screen === 'choose' ? { ...ctx, after: true } : ctx}
+          ctx={showTakeOver || screen === 'shadow' || screen === 'choose' ? { ...ctx, after: true } : ctx}
           m={data}
           onNext={picked}
+          {...(moveIn && search.improve ? { parts: ['dashboards'] as const } : {})}
         />
       </Frame>
     );
   return (
     <Frame>
       {showTakeOver ? (
-        <TakeOverScreen ctx={ctx} m={data} onHandedBack={() => setTakeOver(false)} />
+        <TakeOverScreen ctx={ctx} m={data} onHandedBack={picked} />
       ) : screen === 'shadow' ? (
-        <ShadowScreen ctx={ctx} m={data} onTakeOver={() => setTakeOver(true)} onSort={toSort} />
+        // From 2.22 Shadow only pauses control: no score, no week, nothing to wait for.
+        moveIn ? (
+          <MoveInShadowScreen ctx={ctx} m={data} onTakeOver={previewTakeOver} onSort={toSort} />
+        ) : (
+          <ShadowScreen ctx={ctx} m={data} onTakeOver={previewTakeOver} onSort={toSort} />
+        )
       ) : (
-        <Wizard ctx={ctx} m={data} step={screen} onSort={toSort} onTakeOver={() => setTakeOver(true)} />
+        <Wizard
+          ctx={ctx}
+          m={data}
+          step={screen}
+          onSort={toSort}
+          onTakeOver={previewTakeOver}
+          onBrought={moveIn ? toStarts : null}
+          moveIn={moveIn}
+        />
       )}
+      {/* Below the screen, so the move's own pages keep their place; only once the home is brought in. */}
+      {moveIn &&
+      data.takeOver &&
+      (showTakeOver || screen === 'shadow' || screen === 'choose' || screen === 'rooms') ? (
+        <div className={m.body}>
+          <MoveInEntry
+            ctx={ctx}
+            onStatus={() => go({ status: true })}
+            onStarts={() => go({ starts: true })}
+          />
+        </div>
+      ) : null}
     </Frame>
   );
+}
+
+/** The move page's search: where in the move to open (`routes.tsx` keeps only these). */
+interface MigrateSearch {
+  take?: true;
+  pick?: true;
+  sort?: true;
+  /** 2.22: the start screens, after Bring in or from where the move stands. */
+  starts?: true;
+  /** 2.22: where each thing stands. */
+  status?: true;
+  /** 2.22: Bring in again, from where each thing stands. */
+  bring?: true;
+  /** 2.22: Bring in's guesses, from where each thing stands. */
+  review?: true;
+  /** 2.22: Home's AI after Improve it with AI, Home Assistant's dashboards alone ticked. */
+  improve?: true;
 }
 
 function Frame({ children, wide = false }: { children: ReactNode; wide?: boolean }) {
@@ -233,22 +331,28 @@ function Wizard({
   step,
   onSort,
   onTakeOver,
+  onBrought,
+  moveIn,
 }: {
   ctx: Ctx;
   m: Migration;
   step: MigrationStep;
   onSort: () => void;
   onTakeOver: () => void;
+  /** 2.22: after Bring in, the start screens; null on an older Home box. */
+  onBrought: (() => void) | null;
+  /** The Home box speaks 2.22: Shadow has no score and nothing to wait for. */
+  moveIn: boolean;
 }) {
   switch (step) {
     case 'home_assistant':
       return <PickStep ctx={ctx} m={mig} />;
     case 'bring_in':
-      return <BringInStep ctx={ctx} onSort={onSort} />;
+      return <BringInStep ctx={ctx} m={mig} onSort={onSort} onBrought={onBrought} />;
     case 'rooms':
       return <RoomsStep ctx={ctx} onSort={onSort} />;
     default:
-      return <ChooseStep ctx={ctx} m={mig} onTakeOver={onTakeOver} />;
+      return <ChooseStep ctx={ctx} m={mig} onTakeOver={onTakeOver} moveIn={moveIn} />;
   }
 }
 
@@ -758,48 +862,115 @@ function PickDirect({
 
 /* Step 2: Bring in ---------------------------------------------------------------------------------------------- */
 
-function BringInStep({ ctx, onSort }: { ctx: Ctx; onSort: () => void }) {
+/**
+ * Step 2: Bring in, read from the Home box's own connection as the step opens. On a Home box at 2.22 the person may read
+ * Home Assistant's folder through one of their Whombats too, alone or with the connection in one preview; when both
+ * can't go, the one that can is offered, never read by itself. `onBrought` (2.22) opens the start screens next.
+ */
+function BringInStep({
+  ctx,
+  m: mig,
+  onSort,
+  onBrought,
+  again,
+}: {
+  ctx: Ctx;
+  m: Migration;
+  onSort: () => void;
+  onBrought: (() => void) | null;
+  /**
+   * 2.22: Bring in again from where each thing stands, past this step: the move's own step is left as it is, `done`
+   * follows Bring in and `back` returns.
+   */
+  again?: { done: () => void; back: () => void };
+}) {
   const { here, o, w } = ctx;
   const toast = useToast();
   const { preview, commit } = useHomeBringIn(here.api, null);
   const set = useHomeMigrationSet(here.app);
-  const read = preview.mutate;
+  const folder = useMoveInFolder(here, mig, onBrought !== null);
+  const [pick, setPick] = useState<MoveInSource>(LIVE);
+  const [from, setFrom] = useState<MoveInSource>(LIVE);
+  const live = preview.mutate;
+  const { stop } = folder;
+  const readFrom = (source: MoveInSource) => {
+    setFrom(source);
+    setPick(source);
+    commit.reset();
+    if (source.kind === 'live') {
+      stop();
+      live({ kind: 'home_assistant' });
+      return;
+    }
+    const c = folder.choices.find((f) => f.key === source.key && f.ready);
+    if (!c) return;
+    preview.reset();
+    folder.read.mutate({ device: c.device, connection: c.connection, combines: source.both });
+  };
   // Opening the step reads Home Assistant at once: reading changes nothing there.
   useEffect(() => {
-    read({ kind: 'home_assistant' });
-  }, [read]);
-  const view: HomeMigrateBringInView | null = preview.data ? homeMigrateBringInView(preview.data, o) : null;
-  // The Home box's next step is Rooms and devices; where Sort it out is a step, it shows first.
+    live({ kind: 'home_assistant' });
+  }, [live]);
+  const fromFolder = from.kind === 'folder';
+  const choice = fromFolder ? folder.choices.find((c) => c.key === from.key) : undefined;
+  const shown = fromFolder ? folder.read.data : preview.data;
+  const reading = preview.isPending || folder.read.isPending;
+  const asRead = shown
+    ? homeMigrateBringInView(shown as Parameters<typeof homeMigrateBringInView>[0], o)
+    : null;
+  // With the start screens next (2.22), dashboards aren't what stays behind in Home Assistant.
+  const view: HomeMigrateBringInView | null = asRead && onBrought ? homeMoveInBringInView(asRead, o) : asRead;
+  const sources = onBrought && shown ? homeMoveInSourcesView(shown as never, o) : null;
+  // What it read: the values and, from 2.22, which sources it read them from.
+  const readLine =
+    view && sources && shown
+      ? `${w.bringIn.values((shown as { values: number }).values)} · ${sources.sub}`
+      : (view?.read ?? '');
+  // The Home box's next step is Rooms and devices; at 2.22 the start screens come first, then where Sort it out is a
+  // step, it shows.
   const next = () =>
-    set.mutate(
-      { do: 'step', step: 'rooms' },
-      { onSuccess: ctx.sort ? onSort : undefined, onError: (e) => toast.show(homeMigrateProblemText(e, o)) },
-    );
+    again
+      ? again.done()
+      : set.mutate(
+          { do: 'step', step: 'rooms' },
+          {
+            onSuccess: onBrought ?? (ctx.sort ? onSort : undefined),
+            onError: (e) => toast.show(homeMigrateProblemText(e, o)),
+          },
+        );
   const bring = () => {
-    if (!preview.data) return;
+    if (!shown || !sameSource(pick, from)) return;
     if (!view?.submit) return next();
-    commit.mutate(preview.data.preview, {
+    commit.mutate(shown.preview as Parameters<typeof commit.mutate>[0], {
       onSuccess: next,
       onError: (e) => toast.show(homeMigrateProblemText(e, o)),
     });
   };
+  const offer = onBrought !== null && folder.choices.length > 0;
   return (
     <div data-home-migrate-step="bring_in">
       <WizHead ctx={ctx} step="bring_in" title={w.bringIn.h1} lead={w.bringIn.lead} />
       <div className={m.body}>
-        <section className={m.card} aria-busy={preview.isPending || undefined}>
+        <section className={m.card} aria-busy={reading || undefined}>
           {view ? (
             <>
               <div className={m.biHead}>
                 <div>
                   <h2>{view.title}</h2>
-                  <p>{view.read}</p>
+                  <p>{readLine}</p>
+                  {sources && sources.lines.length > 0 ? (
+                    <ul className={x.lines} data-home-move-in-from-files="">
+                      {sources.lines.map((line) => (
+                        <li key={line}>{line}</li>
+                      ))}
+                    </ul>
+                  ) : null}
                 </div>
                 <button
                   type="button"
                   className={cx(m.btn, m.sm)}
-                  onClick={() => read({ kind: 'home_assistant' })}
-                  disabled={preview.isPending || commit.isPending}
+                  onClick={() => readFrom(from)}
+                  disabled={reading || commit.isPending}
                   data-home-migrate-read-again=""
                 >
                   <Icon icon={RefreshCw} size={15} />
@@ -841,14 +1012,17 @@ function BringInStep({ ctx, onSort }: { ctx: Ctx; onSort: () => void }) {
             </>
           ) : (
             <div className={cx(m.lr, m.lrFirst)}>
-              {preview.isError ? (
+              {fromFolder && folder.read.isError ? (
+                <MoveInReadProblem
+                  folder={folder}
+                  choice={choice}
+                  onLive={() => readFrom(LIVE)}
+                  onFolderAlone={() => from.kind === 'folder' && readFrom({ ...from, both: false })}
+                />
+              ) : !fromFolder && preview.isError ? (
                 <>
                   <span className={cx(m.tx, m.problem)}>{w.bringIn.readFailed}</span>
-                  <button
-                    type="button"
-                    className={cx(m.btn, m.sm)}
-                    onClick={() => read({ kind: 'home_assistant' })}
-                  >
+                  <button type="button" className={cx(m.btn, m.sm)} onClick={() => readFrom(from)}>
                     <Icon icon={RefreshCw} size={15} />
                     {w.bringIn.readAgain}
                   </button>
@@ -861,6 +1035,15 @@ function BringInStep({ ctx, onSort }: { ctx: Ctx; onSort: () => void }) {
             </div>
           )}
         </section>
+        {offer ? (
+          <MoveInSources
+            folder={folder}
+            pick={pick}
+            onPick={setPick}
+            onRead={() => readFrom(pick)}
+            reading={reading || commit.isPending}
+          />
+        ) : null}
       </div>
       <WizFoot
         ctx={ctx}
@@ -875,6 +1058,8 @@ function BringInStep({ ctx, onSort }: { ctx: Ctx; onSort: () => void }) {
         }
         note={view ? (view.submit ? view.until : view.nothingNew) : null}
         busy={commit.isPending || set.isPending}
+        disabled={!sameSource(pick, from)}
+        {...(again ? { onBack: again.back } : {})}
       />
     </div>
   );
@@ -890,7 +1075,11 @@ const GUESS_ICONS = {
   note: Info,
 } as const;
 
-function RoomsStep({ ctx, onSort }: { ctx: Ctx; onSort: () => void }) {
+/**
+ * Step 3. `onDone` (2.22): opened to check Bring in's guesses from where each thing stands, past this step: Continue and
+ * Back return there and the move's own step is left as it is.
+ */
+function RoomsStep({ ctx, onSort, onDone }: { ctx: Ctx; onSort: () => void; onDone?: () => void }) {
   const { here, o, w } = ctx;
   const toast = useToast();
   const ai = useHomeMoveAi(here.app, !!ctx.sort);
@@ -1115,7 +1304,7 @@ function RoomsStep({ ctx, onSort }: { ctx: Ctx; onSort: () => void }) {
                   </span>
                   <div>
                     <h3>{w.rooms.match}</h3>
-                    <small>{w.rooms.matchSub}</small>
+                    {homeMoveInSpoken(here.version) ? null : <small>{w.rooms.matchSub}</small>}
                   </div>
                 </div>
                 <div className={m.mstat}>
@@ -1183,10 +1372,10 @@ function RoomsStep({ ctx, onSort }: { ctx: Ctx; onSort: () => void }) {
       <WizFoot
         ctx={ctx}
         step="rooms"
-        onBack={ctx.sort ? onSort : undefined}
+        onBack={onDone ?? (ctx.sort ? onSort : undefined)}
         primary={{
           label: w.continue,
-          onClick: () => set.mutate({ do: 'step', step: 'choose' }, { onError: fail }),
+          onClick: onDone ?? (() => set.mutate({ do: 'step', step: 'choose' }, { onError: fail })),
         }}
         note={w.rooms.footNote}
         busy={set.isPending}
@@ -1210,8 +1399,23 @@ function splitEntity(text: string, entity: string): HomeMigrateSplit {
 
 /* Step 4: Shadow or Take over ----------------------------------------------------------------------------------- */
 
-function ChooseStep({ ctx, m: mig, onTakeOver }: { ctx: Ctx; m: Migration; onTakeOver: () => void }) {
+/**
+ * Step 4. `moveIn` (2.22): Shadow is control paused with no score and no week to wait out, and Take over at once warns
+ * only that Home switches the devices from its first step, since Shadow checks nothing either.
+ */
+function ChooseStep({
+  ctx,
+  m: mig,
+  onTakeOver,
+  moveIn,
+}: {
+  ctx: Ctx;
+  m: Migration;
+  onTakeOver: () => void;
+  moveIn: boolean;
+}) {
   const { here, o, w } = ctx;
+  const { t } = useWebI18n();
   const toast = useToast();
   const set = useHomeMigrationSet(here.app);
   const automations = homeMigrateHaAutomations(mig);
@@ -1233,12 +1437,12 @@ function ChooseStep({ ctx, m: mig, onTakeOver }: { ctx: Ctx; m: Migration; onTak
             <h2>{w.choose.shadow}</h2>
             <Chip tone="plain">{w.choose.startHere}</Chip>
           </div>
-          <p>{w.choose.shadowText}</p>
+          <p>{moveIn ? t('hmi.choose.shadowText') : w.choose.shadowText}</p>
           <ul>
             {li(w.choose.s1)}
             {li(w.choose.s2(automations ?? 0))}
-            {li(w.choose.s3)}
-            {li(w.choose.s4)}
+            {li(moveIn ? t('hmi.choose.s3') : w.choose.s3)}
+            {li(moveIn ? t('hmi.choose.s4') : w.choose.s4)}
           </ul>
           <div className={m.go}>
             <button
@@ -1273,7 +1477,7 @@ function ChooseStep({ ctx, m: mig, onTakeOver }: { ctx: Ctx; m: Migration; onTak
           </ul>
           <p className={cx(m.rnote, m.rnoteWarn)}>
             <Icon icon={TriangleAlert} size={15} />
-            <span>{w.choose.takeWarn}</span>
+            <span>{moveIn ? t('hmi.choose.takeWarn') : w.choose.takeWarn}</span>
           </p>
           <div className={m.go}>
             <button

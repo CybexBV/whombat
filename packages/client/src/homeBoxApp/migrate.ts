@@ -99,6 +99,18 @@ export function homeMigrateScreen(m: Pick<Migration, 'state' | 'step'>): HomeMig
   return m.step ?? 'home_assistant';
 }
 
+/** The readiness page can open the plan as soon as Bring in supplies one, without advancing the wizard. */
+export function homeMigrateCanPreviewTakeOver(
+  screen: HomeMigrateScreen,
+  plan: Migration['takeOver'],
+  moveIn: boolean,
+): boolean {
+  if (plan === null) return false;
+  return (
+    screen === 'shadow' || screen === 'choose' || (moveIn && (screen === 'rooms' || screen === 'bring_in'))
+  );
+}
+
 /** The step before this one, for Back; null on the first. */
 export function homeMigratePrevStep(step: MigrationStep): MigrationStep | null {
   const i = MIGRATION_STEPS.indexOf(step);
@@ -495,7 +507,9 @@ export function homeMigrateBringInView(p: ImportPreview, o: HomeViewOptions = {}
       { key: 'auto', label: w.auto, rows: auto, quiet: false },
       { key: 'left', label: w.leftOut, rows: leftOut, quiet: true },
     ].filter((g) => g.rows.length > 0),
-    submit: p.adds > 0 ? w.submit(p.adds) : null,
+    // A Home API 2.22 preview also saves dashboards and light identities. A home with only
+    // API-controlled lights (or a second import) can have no new native devices at all.
+    submit: p.adds > 0 ? w.submit(p.adds) : p.sources ? words(o).steps.bring_in : null,
     nothingNew: w.nothingNew,
     until: fill(w.until, { time: homeClock(p.until, o) }),
   };
@@ -750,6 +764,13 @@ function weekday(day: string, o: HomeViewOptions): string {
   return `${wd} ${date.getUTCDate()}`;
 }
 
+export function homeMigrateStopped(shadow: Migration['shadow'], o: HomeViewOptions = {}): string | null {
+  const refused = shadow?.refused;
+  return refused && refused.count > 0
+    ? words(o).shadow.refused(refused.count, { who: refusedWho(refused.latest, o) })
+    : null;
+}
+
 function refusedWho(
   latest: NonNullable<Migration['shadow']>['refused']['latest'],
   o: HomeViewOptions,
@@ -883,10 +904,7 @@ export function homeMigrateShadowView(
     days: week ? homeMigrateDaysView(week, o) : [],
     ready: offer && from && to ? { title: w.ready, line: fill(w.readyLine, { from, to }) } : null,
     takeNow: !offer,
-    nothingSent:
-      s.refused.count > 0
-        ? `${w.nothingSentLine} ${w.refused(s.refused.count, { who: refusedWho(s.refused.latest, o) })}`
-        : w.nothingSentLine,
+    nothingSent: [w.nothingSentLine, homeMigrateStopped(s, o)].filter(Boolean).join(' '),
     haState: conn
       ? {
           tone: conn.state === 'ok' ? 'ok' : 'warn',

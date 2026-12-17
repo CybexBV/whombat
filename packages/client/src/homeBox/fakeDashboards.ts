@@ -5,7 +5,9 @@
  * home through its own calls (`overview`, `devices`, `device`) and the scenes through the automations' fake, so a
  * dashboard shows what the home reads now. Like a Home box at 2.16 it answers `dashboard` one page at a time, a page's
  * named lights as rows with their level, and keeps 16 shared dashboards and 8 of each person's own; `minor` makes it
- * answer as an older Home box did (15: lights by their values, 16 dashboards in all; 14: every page at once).
+ * answer as an older Home box did (15: lights by their values, 16 dashboards in all; 14: every page at once). From
+ * 2.22 it says which of Home Assistant's dashboards people opened first (the owner the wall tablet's, the admin and
+ * Home Assistant itself the default one) and Bring in can make a copy someone's start (`startFor`).
  */
 import type { DevicePage, DeviceRow, Overview, Value } from '@whombat/home-api';
 import {
@@ -41,6 +43,7 @@ import {
   HOME_DASHBOARD_LIGHTS_MINOR,
   HOME_DASHBOARD_PAGES_MINOR,
   HOME_DASHBOARDS_MAX,
+  HOME_MOVE_IN_MINOR,
   HOME_PERSONAL_DASHBOARDS_MAX,
   HOME_PERSONAL_DASHBOARDS_MINOR,
   type HomeCallName,
@@ -518,6 +521,12 @@ const HA_DASHBOARDS = [
   { path: 'map', title: 'Map', views: 1, cards: 1, customCards: 0, broughtDaysAgo: null },
 ] as const;
 
+/**
+ * Which Home Assistant dashboard each of the household opened first there (2.22): the owner the wall tablet's, the
+ * admin the default one, which is also Home Assistant's own for everyone. Energy and Map are no one's.
+ */
+const HA_STARTS = { owner: 'dashboard-wall', admin: 'lovelace', home: 'lovelace' } as const;
+
 /** What Bring in leaves out of the wall tablet's dashboard: made-up card and entity names. */
 const NOT_COPIED: DashboardsBringInOutput['notCopied'] = [
   { what: 'custom:weather-radar-card', why: 'custom_card' },
@@ -537,6 +546,10 @@ export function createFakeHomeDashboards(options: FakeHomeDashboardsOptions): Fa
   const whole = minor < HOME_DASHBOARD_PAGES_MINOR;
   const lightsAsRows = minor >= HOME_DASHBOARD_LIGHTS_MINOR;
   const apart = minor >= HOME_PERSONAL_DASHBOARDS_MINOR;
+  const moveIn = minor >= HOME_MOVE_IN_MINOR;
+  /** The Home Assistant dashboard a person of the household opened first there; null for anyone else. */
+  const haStartOf = (person: string): string | null =>
+    person === options.owner ? HA_STARTS.owner : person === options.admin ? HA_STARTS.admin : null;
   let kept: Dashboard[] | null = null;
   const starts = new Map<string, string | null>();
   const broughtIn = new Map<string, string>();
@@ -1041,7 +1054,13 @@ export function createFakeHomeDashboards(options: FakeHomeDashboardsOptions): Fa
           customCards: d.customCards,
           broughtIn: broughtIn.get(d.path) ?? null,
         }));
-        return { ok: true, output: { dashboards: out } };
+        const matched = [
+          ...new Set([options.owner, options.admin].map(haStartOf).filter((p): p is string => !!p)),
+        ].sort();
+        return asBox('ha.dashboards', {
+          dashboards: out,
+          recommended: { yours: haStartOf(who.person), home: HA_STARTS.home, matched, files: true },
+        });
       }
       default: {
         if (!admin) return refuse({ code: 'not_allowed', need: 'admin' });
@@ -1058,8 +1077,20 @@ export function createFakeHomeDashboards(options: FakeHomeDashboardsOptions): Fa
           'bring_in',
         );
         broughtIn.set(ha.path, saved.changed);
+        // From 2.22 the copy may become the asker's start, or that of whoever opened it first and chose none here.
+        if (moveIn && parsed.data.startFor === 'me') {
+          starts.set(who.person, saved.id);
+          options.changed?.('people', who.person);
+        } else if (moveIn && parsed.data.startFor === 'matched') {
+          for (const person of [options.owner, options.admin]) {
+            const role = person === options.owner ? 'owner' : 'admin';
+            if (haStartOf(person) !== ha.path || startOf({ person, role }) !== null) continue;
+            starts.set(person, saved.id);
+            options.changed?.('people', person);
+          }
+        }
         const notCopied = ha.customCards > 0 ? NOT_COPIED : [];
-        return { ok: true, output: { dashboard: saved, notCopied } };
+        return asBox('dashboards.bringIn', { dashboard: saved, notCopied, start: startOf(who) });
       }
     }
   };

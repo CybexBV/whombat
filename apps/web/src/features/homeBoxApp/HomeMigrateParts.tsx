@@ -1,11 +1,13 @@
 /**
  * The move from Home Assistant outside its own page (docs/decisions/home.md): its card on Home's Rooms, the line under
  * Home's rooms while Home listens, and Settings' Home Assistant and Migrate rows. Kept apart from the wizard, so Home
- * and Settings don't load it.
+ * and Settings don't load it. From Home API 2.22 Shadow only pauses control, so the card and the row say neither a week
+ * to wait nor good days, and the card reads no score.
  */
 
 import { Link } from '@tanstack/react-router';
 import {
+  type HomeMigrateCardView,
   type HomeMigrateSplit,
   type HomeOverview,
   homeBoxName,
@@ -16,6 +18,7 @@ import {
   homeMigrateShadowNote,
   homeMigrateWords,
   homeMigrationSpoken,
+  homeMoveInSpoken,
 } from '@whombat/client/home-box-app';
 import { useHomeAssistantConnection, useHomeMigration } from '@whombat/client/home-box-app/react';
 import { ArrowLeftRight, Check, Ear, Info } from 'lucide-react';
@@ -37,19 +40,22 @@ export function HomeMigrateCard({
   here: HomeBoxHere;
   overview: HomeOverview | undefined;
 }) {
-  const { tag } = useWebI18n();
+  const { tag, t } = useWebI18n();
   const card = overview?.migration ?? null;
   const can = homeMigrateMayRun(here.role) && homeMigrationSpoken(here.version);
+  // From 2.22 Shadow has no score and no good days: nothing to read for it, and no week to wait out.
+  const scoreless = homeMoveInSpoken(here.version);
   // Today's score is in the move itself, which only owners and admins read.
-  const migration = useHomeMigration(here.app, can && card?.state === 'shadow');
-  const view = card
+  const migration = useHomeMigration(here.app, can && card?.state === 'shadow' && !scoreless);
+  const scored = card
     ? homeMigrateCardView(card, {
         locale: tag,
         role: here.role,
         offer: null,
-        matched: migration.data?.shadow?.today?.matched ?? null,
+        matched: scoreless ? null : (migration.data?.shadow?.today?.matched ?? null),
       })
     : null;
+  const view = scored && scoreless ? scorelessCard(scored, can, t) : scored;
 
   if (!view) return null;
   const to = `${here.base}/migrate`;
@@ -63,7 +69,7 @@ export function HomeMigrateCard({
         <b>{view.title}</b>
         <small>{view.line}</small>
         {view.dots ? (
-          <div className={p.dots} aria-hidden="true">
+          <div className={p.dots} aria-hidden="true" data-home-migrate-dots="">
             {Array.from({ length: view.dots.of }, (_, i) => (
               <i
                 // biome-ignore lint/suspicious/noArrayIndexKey: seven dots, one per day, never reordered
@@ -91,6 +97,18 @@ export function HomeMigrateCard({
   );
 }
 
+type Words = (key: 'hmi.move.startLine' | 'hmi.move.shadowLine') => string;
+
+/**
+ * The card on a Home box at 2.22: the same card, without the week. Starting says nothing of a week of listening, and
+ * Shadow, ready or not, says Home Assistant runs the home and Take over waits on nobody, with no good days drawn.
+ */
+function scorelessCard(view: HomeMigrateCardView, can: boolean, t: Words): HomeMigrateCardView {
+  if (view.kind === 'start') return { ...view, line: t('hmi.move.startLine') };
+  if (view.kind !== 'shadow' && view.kind !== 'ready') return view;
+  return { ...view, line: can ? t('hmi.move.shadowLine') : view.line, dots: null };
+}
+
 /** The line under Home's rooms while Home listens: it only watches. */
 export function HomeMigrateShadowLine({ overview }: { overview: HomeOverview | undefined }) {
   const { tag } = useWebI18n();
@@ -113,10 +131,11 @@ function Split({ s }: { s: HomeMigrateSplit }) {
  * the move's first step) and where the move stands, with the way back into it.
  */
 export function HomeMigrateSettingsRows({ here }: { here: HomeBoxHere }) {
-  const { tag } = useWebI18n();
+  const { tag, t } = useWebI18n();
   const w = useMemo(() => homeMigrateWords(tag), [tag]);
   const can =
     homeMigrateMayRun(here.role) && homeMigrationSpoken(here.version) && here.state.phase === 'open';
+  const scoreless = homeMoveInSpoken(here.version);
   const migration = useHomeMigration(here.app, can);
   const conn = useHomeAssistantConnection(here.app, can);
   const waitsId = useId();
@@ -124,10 +143,17 @@ export function HomeMigrateSettingsRows({ here }: { here: HomeBoxHere }) {
   const o = { locale: tag };
   const home = homeBoxName(here.entry);
   const ha = homeMigrateHaRow(migration.data, conn.data ?? null, home, o);
-  const row = homeMigrateSettingsRow(migration.data, {
+  const scored = homeMigrateSettingsRow(migration.data, {
     ...o,
-    matched: migration.data.shadow?.today?.matched ?? null,
+    matched: scoreless ? null : (migration.data.shadow?.today?.matched ?? null),
   });
+  // At 2.22 Shadow counts no good days: where it stands, and that Take over waits on nobody.
+  const row =
+    scoreless && migration.data.state === 'shadow'
+      ? { ...scored, strong: t('hmi.move.rowShadow') }
+      : scoreless && migration.data.state === 'not_started'
+        ? { ...scored, text: t('hmi.move.startLine') }
+        : scored;
   const to = `${here.base}/migrate`;
   const started = migration.data.state !== 'not_started';
   return (

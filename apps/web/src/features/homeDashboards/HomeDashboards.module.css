@@ -755,6 +755,19 @@ a.prow {
   color: var(--mut);
   margin-top: 1px;
 }
+/* A light that goes through Home Assistant while the home moves: where a tap goes, and On and Off as two buttons. */
+.lhead small.lvia {
+  color: var(--ink2);
+  font-size: 12.5px;
+}
+.lonoff {
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+}
+.lonoff .btn {
+  flex: 1;
+}
 .dim {
   position: relative;
   display: block;

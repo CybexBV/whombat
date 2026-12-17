@@ -33,7 +33,8 @@
  * `dashboard` as 2.15 resolved it, or `too_big` for a dashboard it couldn't read, brings in within 2.15's rules, and
  * refuses its save over a dashboard that holds what 2.15 can't say (`dashboardSaveRefusalForMinor`). From 2.17 an
  * asker at 2.16 or below hears a step of a run that a scene from Home Assistant may not set as refused `read_only`,
- * never `not_for_scenes`.
+ * never `not_for_scenes`. From 2.22 an asker at 2.21 or below hears no `recommended` on `ha.dashboards`, no `sources` on
+ * Bring in's preview and no `start` on `dashboards.bringIn`'s answer.
  */
 
 import { HISTORY_POINTS_MAX } from '../calls.js';
@@ -61,6 +62,7 @@ import { CHANGED_WHAT_2_12, CHANGED_WHAT_2_13, type HomeLiveMessage } from './li
 import { HOME_MIGRATION_MINOR } from './migration.js';
 import { HOME_MOVE_AI_MINOR, type MoveAiDecided } from './move-ai.js';
 import { HOME_MOVE_AI_OUTCOMES_MINOR } from './move-ai-outcomes.js';
+import { HOME_MOVE_IN_MINOR } from './move-in.js';
 import type { HomeRole } from './people.js';
 import { HOME_PERSONAL_DASHBOARDS_MINOR } from './personal-dashboards.js';
 import { HOME_REMOTE_HELP_MINOR } from './remote-help.js';
@@ -930,13 +932,37 @@ function without221<N extends HomeCallName>(call: N, given: HomeCallOutput<N>): 
   return given;
 }
 
+/**
+ * A copy without what 2.22 added to older calls' answers: `ha.dashboards`' `recommended`, Bring in's preview `sources`
+ * and `dashboards.bringIn`'s `start`.
+ */
+function without222<N extends HomeCallName>(call: N, given: HomeCallOutput<N>): HomeCallOutput<N> {
+  switch (call) {
+    case 'ha.dashboards': {
+      const { recommended: _recommended, ...out } = given as HomeCallOutput<'ha.dashboards'>;
+      return out as HomeCallOutput<N>;
+    }
+    case 'import.preview': {
+      const { sources: _sources, ...out } = given as HomeCallOutput<'import.preview'>;
+      return out as HomeCallOutput<N>;
+    }
+    case 'dashboards.bringIn': {
+      const { start: _start, ...out } = given as HomeCallOutput<'dashboards.bringIn'>;
+      return out as HomeCallOutput<N>;
+    }
+    default:
+      return given;
+  }
+}
+
 /** An answer's output as an asker at `minor` of major 2 may hear it. New calls are gated by readCall before dispatch. */
 export function answerForMinor<N extends HomeCallName>(
   call: N,
   given: HomeCallOutput<N>,
   minor: number,
 ): HomeCallOutput<N> {
-  const before221 = minor < HOME_CONNECTOR_REPAIR_MINOR ? without221(call, given) : given;
+  const before222 = minor < HOME_MOVE_IN_MINOR ? without222(call, given) : given;
+  const before221 = minor < HOME_CONNECTOR_REPAIR_MINOR ? without221(call, before222) : before222;
   const before217 = minor < HOME_RUN_NOT_FOR_SCENES_MINOR ? without217(call, before221) : before221;
   const before216 = minor < HOME_2_16_MINOR ? without216(call, before217, minor) : before217;
   const before215 = minor < HOME_DASHBOARD_PAGES_MINOR ? without215(call, before216) : before216;

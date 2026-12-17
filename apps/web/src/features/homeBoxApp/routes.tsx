@@ -166,11 +166,20 @@ export function homeBoxRoutes<P extends AnyRoute>(parent: () => P) {
     getParentRoute: () => shell,
     path: 'migrate',
     // `take`: straight to Take over's steps (Take over on Home's card or in Settings); `pick`: another Home Assistant.
-    validateSearch: (search: Record<string, unknown>): { take?: true; pick?: true; sort?: true } => ({
-      ...(search.take ? { take: true as const } : {}),
-      ...(search.pick ? { pick: true as const } : {}),
-      ...(search.sort ? { sort: true as const } : {}),
-    }),
+    // From Home API 2.22: `starts` the start screens, `status` where each thing stands, and from there `bring` and
+    // `review` (Bring in and its guesses again); `improve` Home's AI with Home Assistant's dashboards alone ticked.
+    validateSearch: (
+      search: Record<string, unknown>,
+    ): Partial<
+      Record<'take' | 'pick' | 'sort' | 'starts' | 'status' | 'bring' | 'review' | 'improve', true>
+    > => {
+      const out: Partial<
+        Record<'take' | 'pick' | 'sort' | 'starts' | 'status' | 'bring' | 'review' | 'improve', true>
+      > = {};
+      for (const key of ['take', 'pick', 'sort', 'starts', 'status', 'bring', 'review', 'improve'] as const)
+        if (search[key]) out[key] = true;
+      return out;
+    },
     component: withScreens([HomeMigrateScreen], function HomeBoxMigrateRoute() {
       return <HomeMigrateScreen />;
     }),

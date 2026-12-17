@@ -1,19 +1,27 @@
 /**
  * The frame every screen of the move from Home Assistant has on the phone (MigratePage.tsx, MigrateRun.tsx): what each is
- * given, the app's bar with Back and Later, what scrolls, the foot with the step's one button, and the kicker and title.
+ * given, the app's bar with Back and Later, what scrolls, the foot with the step's one button, and the kicker and title;
+ * a step's frame and a row's glyph, as the steps share them.
  */
 import type { HomeViewOptions } from '@whombat/client/home-box';
 import {
   type HomeMigrateFlowStep,
   type HomeMigrateWords,
+  homeMigratePrevStep,
+  homeMigrateProblemText,
   homeMigrateStepsView,
+  type MigrationStep,
 } from '@whombat/client/home-box-app';
+import { useHomeMigrationSet } from '@whombat/client/home-box-app/react';
 import type { ReactNode } from 'react';
 import { ScrollView, View } from 'react-native';
+import { toasts } from '../data/toast';
 import { HOME_SIDE } from '../screens/homeBox/parts';
 import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
+import { tint } from '../ui/glanceColors';
 import { BackBar, Screen } from '../ui/headers';
+import type { LucideIcon } from '../ui/icons';
 import { useBottomRoom } from '../ui/screenBottom';
 import { Touchable } from '../ui/Touchable';
 import type { HomeBoxHere } from './here';
@@ -36,6 +44,8 @@ export interface MoveCtx {
    * without the move's steps and leads back there.
    */
   after?: string;
+  /** A readiness check is a return visit, independent of the current migration step. */
+  returnToStatus?: () => void;
 }
 
 /**
@@ -198,6 +208,86 @@ function StepBars({ v }: { v: ReturnType<typeof homeMigrateStepsView> }) {
           />
         ))}
       </View>
+    </View>
+  );
+}
+
+/** The foot's quiet line over the step's button. */
+export function FootNote({ text }: { text: string }) {
+  const theme = useTheme();
+  return (
+    <Text size={13} lh={1.45} color={theme.colors.mut} style={{ textAlign: 'center' }}>
+      {text}
+    </Text>
+  );
+}
+
+/** A step's frame: Back to the step before (on the first, out of the page), Later, and the foot. */
+export function StepFrame({
+  ctx,
+  step,
+  foot,
+  onBack,
+  children,
+}: {
+  ctx: MoveCtx;
+  step: MigrationStep;
+  foot: ReactNode;
+  /** Back goes elsewhere than the Home box's step before: Rooms and devices back to Sort it out. */
+  onBack?: () => void;
+  children: ReactNode;
+}) {
+  const set = useHomeMigrationSet(ctx.here.app);
+  const prev = homeMigratePrevStep(step);
+  const back = () => {
+    if (ctx.returnToStatus) return ctx.returnToStatus();
+    if (onBack) return onBack();
+    if (!prev) return ctx.leave();
+    if (set.isPending) return;
+    set.mutate({ do: 'step', step: prev }, { onError: (e) => toasts.show(homeMigrateProblemText(e, ctx.o)) });
+  };
+  return (
+    <MoveFrame
+      ctx={ctx}
+      backLabel={ctx.after ?? (onBack ? ctx.w.steps.sort : prev ? ctx.w.steps[prev] : ctx.back)}
+      onBack={back}
+      later
+      foot={foot}
+      testID={`home-migrate-step-${step}`}
+    >
+      {children}
+    </MoveFrame>
+  );
+}
+
+/** A row's glyph: its icon on a small tile, amber for what needs a look and green for what went well. */
+export function RowGlyph({ icon: Icon, tone }: { icon: LucideIcon; tone: 'ok' | 'warn' | null }) {
+  const theme = useTheme();
+  return (
+    <View
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
+      style={{
+        width: 30,
+        height: 30,
+        borderRadius: 8,
+        alignItems: 'center',
+        justifyContent: 'center',
+        backgroundColor:
+          tone === 'warn'
+            ? tint(theme.colors.warn, 0.13)
+            : tone === 'ok'
+              ? tint(theme.colors.ok, 0.13)
+              : theme.colors.sf2,
+      }}
+    >
+      <Icon
+        size={16}
+        color={
+          tone === 'warn' ? theme.colors.warnText : tone === 'ok' ? theme.colors.okText : theme.colors.ink2
+        }
+        strokeWidth={1.75}
+      />
     </View>
   );
 }

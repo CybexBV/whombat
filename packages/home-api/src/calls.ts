@@ -363,6 +363,18 @@ export const ImportPreview = z.object({
       stay: z.object({ automations: Count, scenes: Count }),
     })
     .optional(),
+  /**
+   * From Home API 2.22, what this preview read: the Home box's own Home Assistant connection (`live`), Home Assistant's
+   * folder from the person's Whombat (`files`), or both. With the folder, what it added that the connection doesn't
+   * show: entities set up in YAML, and whether it found the dashboards people open first. Absent below 2.22.
+   */
+  sources: z
+    .object({
+      live: z.boolean(),
+      files: z.boolean(),
+      fromFiles: z.object({ yamlEntities: Count, starts: z.boolean() }).nullable(),
+    })
+    .optional(),
 });
 export type ImportPreview = z.infer<typeof ImportPreview>;
 

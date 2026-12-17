@@ -1,7 +1,8 @@
 /**
  * The move from Home Assistant once the home is in (docs/decisions/home.md): Shadow as it goes, with the day's score,
- * the week and what differed; and Take over's three steps, each with Hand back, the rooms opened to show what goes
- * over, and Hand back everything.
+ * the week and what differed (before Home API 2.22), or only paused with nothing to wait for (from 2.22, which reads
+ * nothing from Home Assistant after Bring in); and Take over's three steps, each with Hand back, the rooms opened to show
+ * what goes over, and Hand back everything.
  */
 import { Link } from '@tanstack/react-router';
 import { type HomeViewOptions, homeDifferenceView } from '@whombat/client/home-box';
@@ -16,6 +17,7 @@ import {
   homeMigrateHandBackRows,
   homeMigrateProblemText,
   homeMigrateShadowView,
+  homeMigrateStopped,
   homeMigrateTakeOverView,
   homeMoveAiOffer,
   type Migration,
@@ -46,6 +48,7 @@ import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { Modal, ModalTitle } from '../../components/Modal';
 import { useToast } from '../../components/Toast';
+import { useWebI18n } from '../../i18n/provider';
 import m from './HomeMigrate.module.css';
 import { Chip, type Ctx, HaMark } from './HomeMigrateBits';
 import sortCss from './HomeMigrateSort.module.css';
@@ -297,6 +300,75 @@ export function ShadowScreen({
 }
 
 const tagOf = (o: HomeViewOptions) => (o.locale === 'nl' ? 'nl-NL' : 'en-GB');
+
+/**
+ * Shadow from Home API 2.22: control paused, so Home sends nothing and Home Assistant keeps running the home. The Home
+ * box no longer compares anything with Home Assistant, so there is no score, no week and nothing to wait for: Take
+ * over stays at the top the whole time, and nothing here reads Compare, the shadow week or Home Assistant's
+ * connection. What still needs Home Assistant and the start screens follow below (the page's own entry).
+ */
+export function MoveInShadowScreen({
+  ctx,
+  m: mig,
+  onTakeOver,
+  onSort,
+}: {
+  ctx: Ctx;
+  m: Migration;
+  onTakeOver: () => void;
+  onSort: () => void;
+}) {
+  const { here, o, w } = ctx;
+  const { t } = useWebI18n();
+  const ai = useHomeMoveAi(here.app, !!ctx.sort);
+  const proposals = useHomeMoveAiProposals(here.app, !!ctx.sort && ai.data?.state === 'ready');
+  const offer = ctx.sort ? homeMoveAiOffer(ai.data, proposals.data, o) : null;
+  const stopped = homeMigrateStopped(mig.shadow, o);
+  return (
+    <div data-home-migrate-screen="shadow" data-home-migrate-shadow="paused">
+      <p className={m.kick}>
+        <HaMark size={14} />
+        {w.kick}
+      </p>
+      <div className={m.top}>
+        <h1 className={m.title}>{w.shadow.h1}</h1>
+        <div className={m.acts}>
+          <button type="button" className={m.btn} onClick={onTakeOver} data-home-migrate-take-now="">
+            <Icon icon={ArrowLeftRight} size={16} />
+            {w.shadow.takeNow}
+          </button>
+        </div>
+      </div>
+      <p className={m.sub}>{t('hmi.shadow.lead')}</p>
+      <div className={m.body}>
+        {offer ? (
+          <p className={sortCss.rnote} role="status" data-home-move-ai-note={offer.key}>
+            <Icon icon={Sparkle} size={16} />
+            <span>{offer.text}</span>
+            <button
+              type="button"
+              className={cx(m.btn, m.sm, sortCss.go)}
+              onClick={onSort}
+              data-home-move-ai-open=""
+            >
+              {offer.open}
+            </button>
+          </p>
+        ) : null}
+        <section className={cx(m.card, m.lkline)} data-home-migrate-sent="">
+          <span className={cx(m.ic, m.icOk)} aria-hidden="true">
+            <Icon icon={ShieldCheck} size={18} />
+          </span>
+          <div className={m.tx}>
+            <b>{w.shadow.nothingSent}</b>
+            <p>{t('hmi.shadow.nothing')}</p>
+            {stopped ? <p data-home-migrate-refused="">{stopped}</p> : null}
+          </div>
+        </section>
+      </div>
+    </div>
+  );
+}
 
 /* Take over ----------------------------------------------------------------------------------------------------- */
 
