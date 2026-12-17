@@ -26,7 +26,7 @@ import type {
   AccountantTopic,
   FinanceAccountantFinding,
 } from '../domain/finance-accountant.js';
-import { accountantNewestFirst } from './accountant-groups.js';
+import { accountantNewestFirst, accountantStampKey } from './accountant-groups.js';
 import { VAT_RETURN_CONCEPTS } from './accountant-taxonomy.js';
 import { fiscalYearRange, periodRange } from './periods.js';
 import { rubricColumns } from './vat-nl.js';
@@ -264,19 +264,26 @@ function receiptsOf(group: AccountantFindingGroup) {
 }
 
 /**
- * A refusal the gateway gave after its latest acceptance in a group, or null. With a correction in the group the
- * return's acceptance doesn't answer for the correction, whose own receipt may be the refused one.
+ * A refusal the gateway gave after every acceptance in a group, or null. With a correction in the group the return's
+ * acceptance doesn't answer for the correction, whose own receipt may be the refused one.
  */
 export function accountantRefusalAfterAcceptance(
   group: AccountantFindingGroup,
 ): { day: string | null; fileId: string } | null {
   const read = receiptsOf(group);
-  const answers = read.filter((r) => r.status === 'accepted' || r.status === 'refused');
-  if (!answers.some((r) => r.status === 'accepted')) return null;
-  // Later by the time each answer says, else by when it was added: where it was read from makes no answer later.
-  const [latest] = accountantNewestFirst(answers.map((r) => ({ ...r.file, readSource: null })));
-  const found = answers.find((r) => r.file.id === latest?.id);
-  return found?.status === 'refused' ? { day: found.day, fileId: found.file.id } : null;
+  const accepted = read.filter((r) => r.status === 'accepted');
+  const times = accepted.flatMap((r) => accountantStampKey(r.file.stampedAt) ?? []);
+  // Only the time an answer says makes it later: an answer without one, or at the same time, isn't. When an
+  // acceptance has no time, no refusal is known to come after it.
+  if (accepted.length === 0 || times.length < accepted.length) return null;
+  const last = times.reduce((a, b) => (b > a ? b : a));
+  const later = read.filter((r) => {
+    const at = accountantStampKey(r.file.stampedAt);
+    return r.status === 'refused' && at !== null && at > last;
+  });
+  const [latest] = accountantNewestFirst(later.map((r) => ({ ...r.file, readSource: null })));
+  const found = later.find((r) => r.file.id === latest?.id);
+  return found ? { day: found.day, fileId: found.file.id } : null;
 }
 
 /**

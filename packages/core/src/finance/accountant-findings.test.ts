@@ -278,6 +278,23 @@ describe('VAT', () => {
     expect(kinds([ret, accepted, refused])).not.toContain('vat_rejected');
     const before = answer('no', 'refused', '2026-10-19T09:00:00Z');
     expect(kinds([ret, corr, accepted, before])).not.toContain('vat_rejected');
+    // Only its own later time makes a refusal later, never being added later.
+    const added = { addedAt: '2026-11-05T10:00:00.000Z' };
+    const sameTime = { ...answer('no', 'refused', '2026-10-20T11:00:00+02:00'), ...added };
+    expect(kinds([ret, corr, accepted, sameTime])).not.toContain('vat_rejected');
+    const untimed = file(
+      'no',
+      { kind: 'submission_receipt', role: 'evidence', readSource: 'digipoort', ...added },
+      { 'submission.status': text('refused') },
+    );
+    expect(kinds([ret, corr, accepted, untimed])).not.toContain('vat_rejected');
+    // Nor is a refusal known to come after an acceptance that names no time.
+    const acceptedUntimed = file(
+      'yes',
+      { kind: 'submission_receipt', role: 'evidence', readSource: 'text' },
+      { 'submission.status': text('accepted') },
+    );
+    expect(kinds([ret, corr, acceptedUntimed, refused])).not.toContain('vat_rejected');
   });
 });
 
