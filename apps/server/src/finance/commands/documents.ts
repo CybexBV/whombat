@@ -5,18 +5,26 @@
  * source of the document already there) and marks the upload stored. Reading it into a dossier and what the owner does
  * with dossiers are in `../documents/`.
  */
-import { FinanceDocumentUploadBody, FinanceUploadId, newId, Sha256Hex } from '@whombat/core';
+import {
+  FINANCE_DOCUMENT_MAX_BYTES,
+  FinanceDocumentUploadBody,
+  FinanceUploadId,
+  newId,
+  Sha256Hex,
+} from '@whombat/core';
 import { and, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Tx } from '../../db/client';
 import { financeAdministrations, financeUploads } from '../../db/schema/index';
 import { badRequest, conflict, notFound } from '../../lib/errors';
+import { FINANCE_ACCOUNTANT_COMMANDS } from '../accountant/all';
+import { addAccountantUpload } from '../accountant/store';
 import { storeDocument } from '../archive';
 import { financeNameCounterpartyAgain } from '../counterparty-names';
 import { financeSetAsideBeforeStart } from '../documents/before-start';
 import { FINANCE_DOSSIER_COMMANDS } from '../documents/commands';
 import { financePlanCopyAgain } from '../documents/copies-again';
-import { financeStoreExtraction } from '../documents/intake';
+import { ACCOUNTANT_SOURCE_GUARD, financeStoreExtraction } from '../documents/intake';
 import { financeReadAgain } from '../documents/read-again';
 import { financeRouteAgain } from '../documents/route-again';
 import { financeSameSupplier } from '../documents/same-supplier';
@@ -33,6 +41,9 @@ export const financeReserveUpload = financeCommand({
   name: 'finance_reserve_upload',
   schema: FinanceDocumentUploadBody,
   async apply(tx, ctx, input) {
+    // Only a ZIP of the accountant's documents may pass the archive's own limit: it is held for review, never archived.
+    if (input.purpose !== 'accountant_zip' && input.size > FINANCE_DOCUMENT_MAX_BYTES)
+      throw badRequest('This file is larger than Finance keeps.');
     if (input.administrationId) {
       const [admin] = await tx
         .select({ id: financeAdministrations.id })
@@ -104,6 +115,9 @@ export const financeStoreUpload = financeCommand({
       .for('update');
     if (!row || row.personId !== ctx.actor.id) throw notFound('Upload');
     if (row.status === 'stored') throw conflict('That document is stored already.');
+    // A ZIP of the accountant's documents is held for review, never archived itself.
+    if (row.purpose === 'accountant_zip')
+      throw badRequest('A ZIP from the accountant is reviewed before anything is kept.');
     // Staging a large file takes time; a reservation that ran out meanwhile is swept, so it can't be stored now.
     if (row.expiresAt.getTime() < ctx.now.getTime())
       throw financeError('upload_mismatch', 'That upload waited too long. Start it again.');
@@ -115,7 +129,12 @@ export const financeStoreUpload = financeCommand({
       { staged: input.staged, mediaType: input.mediaType, name: row.name },
       {
         kind: 'upload',
-        ref: { uploadId: row.id, purpose: row.purpose, administrationId: row.adminId },
+        ref: {
+          uploadId: row.id,
+          purpose: row.purpose,
+          administrationId: row.adminId,
+          ...(row.purpose === 'accountant' ? ACCOUNTANT_SOURCE_GUARD : {}),
+        },
       },
     );
     const [upload] = await tx
@@ -123,6 +142,9 @@ export const financeStoreUpload = financeCommand({
       .set({ status: 'stored', documentId: document.id, storedAt: ctx.now })
       .where(eq(financeUploads.id, row.id))
       .returning();
+    // One of the accountant's documents: read among the business's accountant's documents, never into a dossier.
+    if (row.purpose === 'accountant')
+      await addAccountantUpload(tx, ctx, { documentId: document.id, name: row.name, adminId: row.adminId });
     publishFinanceChanged(ctx, ownerId, row.adminId, ['documents']);
     return { upload: upload ?? row, document, duplicate };
   },
@@ -141,4 +163,5 @@ export const FINANCE_DOCUMENT_COMMANDS = [
   financeSameSupplier,
   financeAnswerGroup,
   financeSetAsideBeforeStart,
+  ...FINANCE_ACCOUNTANT_COMMANDS,
 ];

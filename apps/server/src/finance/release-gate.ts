@@ -37,6 +37,13 @@ export const FINANCE_BANK_RULES_SCHEMA = '0119_finance_bank_rules';
  */
 export const financeAiReadingSchema = (): string | null => migrationTag('finance_ai_reading');
 
+/**
+ * The first schema of a release that knows the accountant's documents, AI reading of them included: the release before
+ * it has no such file and refuses a `finance_read` turn about one, so a reading of one starts only once the release the
+ * box would go back to recorded this migration or a later one. Found by its name in this build's migrations.
+ */
+export const financeAccountantSchema = (): string | null => migrationTag('finance_accountant');
+
 export class FinanceReleaseGate {
   constructor(private readonly releases: ReleaseCompatibility) {}
 
@@ -58,5 +65,10 @@ export class FinanceReleaseGate {
 
   aiReadingReady(): Promise<boolean> {
     return this.releases.schemaReady(financeAiReadingSchema);
+  }
+
+  /** Whether the accountant's files may be read with AI: the rollback release knows such a read too. */
+  accountantReadingReady(): Promise<boolean> {
+    return this.releases.schemaReady(financeAccountantSchema);
   }
 }

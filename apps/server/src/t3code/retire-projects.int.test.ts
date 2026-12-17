@@ -209,7 +209,8 @@ describe('the drop (0142)', () => {
     `);
 
     const result = await runMigrations(sql);
-    expect(result.applied).toEqual([DROP]);
+    // Later migrations run too; what matters is that the drop is the first that runs.
+    expect(result.applied).toEqual(all.slice(at(DROP)).map((m) => m.tag));
     expect(result.backfilled).toEqual(['retired_card_search_again']);
     expect(result.check.verdict).toBe('current');
 
@@ -324,20 +325,22 @@ describe('the drop (0142)', () => {
 
     // Floors at 0141: the release before (0141) reads and writes the database; the one before 0141 is refused.
     const manifest = () => JSON.parse(readFileSync(join(MIGRATIONS_FOLDER, 'compat.json'), 'utf8'));
-    const binaryWithout = (tags: string[]) => {
+    // The release before `tag`: it knows none of the migrations from `tag` on, later ones included.
+    const binaryBefore = (tag: string) => {
       const m = manifest();
-      for (const tag of tags) delete m.migrations[tag];
+      const later = all.slice(at(tag)).map((x) => x.tag);
+      for (const t of later) delete m.migrations[t];
       return resolveCompat(
         m,
-        all.filter((x) => !tags.includes(x.tag)),
+        all.filter((x) => !later.includes(x.tag)),
       );
     };
     const state = await readSchemaState(sql);
-    expect(evaluateSchema(state, binaryWithout([DROP]))).toMatchObject({
+    expect(evaluateSchema(state, binaryBefore(DROP))).toMatchObject({
       verdict: 'newer_compatible',
       access: 'read-write',
     });
-    expect(evaluateSchema(state, binaryWithout([DROP, RETIRE]))).toMatchObject({ access: 'none' });
+    expect(evaluateSchema(state, binaryBefore(RETIRE))).toMatchObject({ access: 'none' });
   });
 
   it('restores a backup from before 0141 across both migrations, its backfills run after them', async () => {
@@ -359,7 +362,7 @@ describe('the drop (0142)', () => {
 
     // No checkpoint: nothing that may run on the database uses what goes.
     const result = await runMigrations(sql);
-    expect(result.applied).toEqual([RETIRE, DROP]);
+    expect(result.applied).toEqual(all.slice(at(RETIRE)).map((m) => m.tag));
     expect(result.backfilled.sort()).toEqual(['retired_card_search', 'retired_card_search_again']);
     expect(result.check.verdict).toBe('current');
     expect(await ids(sql, 'conversations')).toEqual(['cnv_chat']);

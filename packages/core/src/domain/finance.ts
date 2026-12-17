@@ -9,6 +9,7 @@
  */
 
 import { z } from 'zod';
+import { FinanceAccountantFinding } from './finance-accountant.js';
 import { FinanceAiReadingSetting, FinanceAiReadState } from './finance-ai-reading.js';
 import { FinanceDifference } from './finance-comparison.js';
 import { FinanceDeadlineReminder, FinanceOverdueInvoice } from './finance-deadlines.js';
@@ -58,6 +59,8 @@ import {
   VatSchemePeriod,
 } from './finance-types.js';
 
+export * from './finance-accountant.js';
+export * from './finance-accountant-ai.js';
 export * from './finance-ai-reading.js';
 export * from './finance-comparison.js';
 export * from './finance-icp-kor.js';
@@ -1348,6 +1351,8 @@ export const TodoKind = z.enum([
   'overdue_invoice',
   'deadline',
   'item',
+  // A finding of the accountant's documents (from FINANCE_ACCOUNTANT_MINOR; left out of To do below it).
+  'accountant',
 ]);
 export type TodoKind = z.infer<typeof TodoKind>;
 
@@ -1366,7 +1371,7 @@ export const FinanceTodoPair = z.object({
 export type FinanceTodoPair = z.infer<typeof FinanceTodoPair>;
 
 export const FinanceTodoItem = z.object({
-  /** Stable per subject (`q:<question>`, `d:<dossier>`, `b:<bank line>`, `p:<proposal>`, `f:<difference>`, `o:<overdue>`, `l:<deadline>`, `i:<dossier>`). */
+  /** Stable per subject (`q:<question>`, `d:<dossier>`, `b:<bank line>`, `p:<proposal>`, `f:<difference>`, `o:<overdue>`, `l:<deadline>`, `i:<dossier>`, `a:<administration>:<finding>`). */
   key: Text(80),
   group: TodoGroup,
   kind: TodoKind,
@@ -1438,6 +1443,8 @@ export const FinanceTodoItem = z.object({
   sureAnswer: FinanceSureAnswer.optional(),
   /** What Whombat knows of a waiting payment: its party's last answer, a rule's, a likely invoice (minor 107). */
   paymentHint: FinancePaymentHint.optional(),
+  /** Kind `accountant`: what the accountant's documents showed against the books (from FINANCE_ACCOUNTANT_MINOR). */
+  accountantFinding: FinanceAccountantFinding.optional(),
 });
 export type FinanceTodoItem = z.infer<typeof FinanceTodoItem>;
 

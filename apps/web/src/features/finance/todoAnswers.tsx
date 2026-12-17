@@ -5,6 +5,7 @@
  */
 import { useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
+import { findingActBody } from '@whombat/client/finance';
 import { useApproveProposal, useBookPair, useFinanceChart } from '@whombat/client/finance/react';
 import { invalidateFinance } from '@whombat/client/query';
 import { useSessionProtocol, useTheAgent, useWhombat } from '@whombat/client/react';
@@ -250,6 +251,15 @@ export function useTodoAnswer(burrow: string, guardsOn: boolean, onSame: (ask: S
       case 'item_answer':
         ok(await client.request(f.itemAnswer, { params: { burrow }, body: itemAnswerBody(a) }));
         return;
+      case 'accountant_apply':
+      case 'accountant_dismiss':
+        ok(
+          await client.request(f.accountantFindingAct, {
+            params: { burrow },
+            body: findingActBody(a.finding, a.kind === 'accountant_apply' ? 'apply' : 'dismiss'),
+          }),
+        );
+        return;
       case 'deadline_done':
         ok(
           await client.request(f.deadlinesSet, {
@@ -381,6 +391,10 @@ export function actionLabel(a: TodoAction | ChooseAction, fmt: FinanceFormat, pr
       return t('fin.editDraft');
     case 'deadline_done':
       return t('fin.todo.deadlineDone');
+    case 'accountant_apply':
+      return a.finding.suggestion ? t(`fin.acd.do.${a.finding.suggestion}`) : t('fin.open');
+    case 'accountant_dismiss':
+      return t('fin.acd.dismiss');
     case 'open':
       return t('fin.open');
   }
@@ -393,7 +407,8 @@ function likely(a: TodoAction): boolean {
     a.kind === 'book_pair' ||
     a.kind === 'sure_answer' ||
     a.kind === 'use_rate' ||
-    a.kind === 'use_supplier'
+    a.kind === 'use_supplier' ||
+    a.kind === 'accountant_apply'
   );
 }
 

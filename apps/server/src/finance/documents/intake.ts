@@ -52,11 +52,22 @@ type SourceRow = { source: string; sourceRef: JsonObject };
 /** The mark of an upload the owner dropped before saving it (`ai-reading/early.ts`): never read into a dossier. */
 export const DROPPED_UPLOAD = 'dropped';
 
-/** Whether a document that came this way is meant for a dossier: mail, or an upload not meant for an import. */
+/**
+ * What an accountant's original carries beside its purpose: the mark a dropped upload has. A release from before the
+ * accountant's documents reads every upload but an import's into a dossier and knows only that mark to leave one
+ * alone, so a box rolled back to it never turns these into invoices (or sends them to AI).
+ */
+export const ACCOUNTANT_SOURCE_GUARD = { [DROPPED_UPLOAD]: true } as const;
+
+/** Uploads read elsewhere: an import's file, and the accountant's documents (read among them, never as a dossier). */
+export const NOT_FOR_DOSSIER = ['import', 'accountant', 'accountant_zip'] as const;
+
+/** Whether a document that came this way is meant for a dossier: mail, or an upload not read elsewhere. */
 export function meantForDossier(source: { source: string; sourceRef: JsonObject }): boolean {
   if (source.sourceRef[DROPPED_UPLOAD] === true) return false;
   if (source.source === 'mail') return true;
-  return source.source === 'upload' && source.sourceRef.purpose !== 'import';
+  const purpose = source.sourceRef.purpose;
+  return source.source === 'upload' && !NOT_FOR_DOSSIER.some((p) => p === purpose);
 }
 
 /** Postgres keeps no NUL character in text or JSON: a file's stray ones go. */

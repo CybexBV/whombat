@@ -12,6 +12,7 @@ import { thePerson } from '../../domain/the-person';
 import { loadAgentRow } from '../../read/principals';
 import { providerReadiness } from '../../runtime/readiness';
 import type { Services } from '../../services';
+import { stopRefusedAccountantRead } from '../accountant/ai/watch';
 import { onFinanceHook } from '../hooks';
 import { loggedError } from '../log';
 import { financeEnabled } from '../module';
@@ -162,11 +163,14 @@ export async function stopRefusedAiRead(
 ): Promise<void> {
   try {
     const actorId = await financePrincipal.ensure(services, dispatch.burrowId);
-    await services.pipeline.commit(
+    const res = await services.pipeline.commit(
       financeStopAiRead,
       { dispatchId: dispatch.id, problem },
       { burrowId: dispatch.burrowId, actorId },
     );
+    // A turn without a dossier read may be one that reads an accountant's file.
+    if (res.status === 'ok' && !res.result.stopped)
+      await stopRefusedAccountantRead(services, dispatch, problem);
   } catch (err) {
     services.log.warn(
       { err: loggedError(err), dispatchId: dispatch.id },

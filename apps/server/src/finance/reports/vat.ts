@@ -9,8 +9,18 @@
  * marked `none`) carry VAT an earlier return counted, so they stay out; what makes an entry an opening balance is the
  * import that posted it, never the label alone.
  */
-import type { AccountRole, PeriodKey, VatFiling, VatReport, VatReturnSplit } from '@whombat/core';
+import type {
+  AccountRole,
+  AccountType,
+  PeriodKey,
+  VatCode,
+  VatFiling,
+  VatReport,
+  VatReturnSplit,
+  VatRubricRow,
+} from '@whombat/core';
 import {
+  addDays,
   dutchVatMisfits,
   isNoVatScheme,
   MoneyRangeError,
@@ -24,7 +34,7 @@ import {
   vatSchemeForRange,
   vatSchemeOn,
 } from '@whombat/core/finance';
-import { and, eq, gte, inArray, lte, notInArray, sql } from 'drizzle-orm';
+import { and, eq, gte, inArray, lte, notInArray, or, sql } from 'drizzle-orm';
 import type { Db, Tx } from '../../db/client';
 import { financeAccounts, financeEntries, financeLines, financePeriods } from '../../db/schema/index';
 import { vatGuessCount, vatIncomingPaymentCounts } from '../booking/suspense-clearing';
@@ -152,6 +162,184 @@ export async function vatReport(
   };
 }
 
+/** An opening balance an import posted, or its reversal, carries what earlier returns already counted. */
+const NOT_OPENING_IMPORT_SQL = sql`not (${financeEntries.kind} = 'opening' and (${financeEntries.importId} is not null or exists (
+  select 1 from finance_entries brought where brought.id = ${financeEntries.reversesEntryId}
+    and brought.import_id is not null)))`;
+
+const EMPTY_VAT_RUBRICS: readonly VatRubricRow[] = vatReturn([]).rubrics;
+
+interface VatItemLine {
+  lineId: string;
+  vatCode: VatCode | null;
+  debit: number;
+  credit: number;
+  accountId: string;
+  type: AccountType;
+  role: string | null;
+}
+
+function vatItemsOfEntries<L extends VatItemLine>(
+  entries: Iterable<readonly L[]>,
+  accountOf: (l: L) => VatAccountFacts,
+  looks?: ReadonlyMap<string, ReadonlySet<number>>,
+  entryIdOf?: (entry: readonly L[]) => string,
+): VatReturnItem<string>[] {
+  const items: VatReturnItem<string>[] = [];
+  for (const entry of entries) {
+    const misfits = new Set(vatLineMisfits(entry, accountOf));
+    const look = looks && entryIdOf ? looks.get(entryIdOf(entry)) : undefined;
+    for (let i = 0; i < entry.length; i++) {
+      const l = entry[i] as L;
+      const line = { ref: l.lineId, vatCode: l.vatCode, debit: l.debit, credit: l.credit };
+      if (misfits.has(i)) {
+        items.push({ ...line, side: 'sale', part: 'base', amount: 0, review: 'unexpected_vat' });
+        continue;
+      }
+      const item = vatItemFromLedgerLine(line, accountOf(l));
+      if (!item) continue;
+      items.push(look?.has(i) ? { ...item, look: 'vat_mismatch' } : item);
+    }
+  }
+  return items;
+}
+
+/**
+ * The books' VAT rubrics for many `(adminId, period)` pairs in one read (for callers like accountant findings that
+ * compare only `rubrics` and need none of `toReview`, `closed`, `incomingWaiting` or `vatScheme`). Keyed by
+ * `${adminId}:${period}`.
+ */
+export async function vatRubricsForPeriods(
+  db: Reader,
+  requests: readonly { adminId: string; period: PeriodKey }[],
+): Promise<Map<string, readonly VatRubricRow[]>> {
+  const out = new Map<string, readonly VatRubricRow[]>();
+  if (requests.length === 0) return out;
+
+  const seen = new Set<string>();
+  const periodsByAdmin = new Map<string, { period: PeriodKey; from: string; to: string }[]>();
+  for (const req of requests) {
+    const key = `${req.adminId}:${req.period}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const { from, to } = periodRange(req.period);
+    let list = periodsByAdmin.get(req.adminId);
+    if (!list) {
+      list = [];
+      periodsByAdmin.set(req.adminId, list);
+    }
+    list.push({ period: req.period, from, to });
+  }
+
+  // Merge contiguous or overlapping period ranges per business so consecutive quarters scan the journal once.
+  const spans: { adminId: string; from: string; to: string }[] = [];
+  for (const [adminId, periods] of periodsByAdmin) {
+    periods.sort((a, b) => (a.from < b.from ? -1 : a.from > b.from ? 1 : a.to < b.to ? -1 : 1));
+    for (const p of periods) {
+      const prev = spans.at(-1);
+      if (prev && prev.adminId === adminId && p.from <= addDays(prev.to, 1)) {
+        if (p.to > prev.to) prev.to = p.to;
+      } else {
+        spans.push({ adminId, from: p.from, to: p.to });
+      }
+    }
+  }
+
+  const adminIds = [...periodsByAdmin.keys()];
+  const fetchSpanChunk = (chunk: typeof spans) => {
+    const chunkAdmins = [...new Set(chunk.map((s) => s.adminId))];
+    return db
+      .select({
+        lineId: financeLines.id,
+        adminId: financeLines.adminId,
+        entryId: financeLines.entryId,
+        entryDate: financeEntries.entryDate,
+        vatCode: financeLines.vatCode,
+        debit: financeLines.debit,
+        credit: financeLines.credit,
+        accountId: financeAccounts.id,
+        type: financeAccounts.type,
+        role: financeAccounts.role,
+      })
+      .from(financeEntries)
+      .innerJoin(financeLines, eq(financeLines.entryId, financeEntries.id))
+      .innerJoin(financeAccounts, eq(financeAccounts.id, financeLines.accountId))
+      .where(
+        and(
+          inArray(financeEntries.adminId, chunkAdmins),
+          or(
+            ...chunk.map((s) =>
+              and(
+                eq(financeEntries.adminId, s.adminId),
+                gte(financeEntries.entryDate, s.from),
+                lte(financeEntries.entryDate, s.to),
+              ),
+            ),
+          ),
+          NOT_OPENING_IMPORT_SQL,
+        ),
+      );
+  };
+
+  const spanChunks: (typeof spans)[] = [];
+  for (let i = 0; i < spans.length; i += 50) spanChunks.push(spans.slice(i, i + 50));
+  const [bank, ...lineChunks] = await Promise.all([
+    bankLedgerAccountIds(db, adminIds),
+    ...spanChunks.map(fetchSpanChunk),
+  ]);
+
+  type Row = Awaited<ReturnType<typeof fetchSpanChunk>>[number];
+  const entriesByAdmin = new Map<string, Map<string, Row[]>>();
+  for (const chunk of lineChunks) {
+    for (const l of chunk) {
+      let byEntry = entriesByAdmin.get(l.adminId);
+      if (!byEntry) {
+        byEntry = new Map();
+        entriesByAdmin.set(l.adminId, byEntry);
+      }
+      let entry = byEntry.get(l.entryId);
+      if (!entry) {
+        entry = [];
+        byEntry.set(l.entryId, entry);
+      }
+      entry.push(l);
+    }
+  }
+
+  const accountOf = (l: Row): VatAccountFacts => ({
+    type: l.type,
+    role: checkedRole({ id: l.accountId, role: l.role as AccountRole | null }, bank),
+  });
+
+  for (const [adminId, periods] of periodsByAdmin) {
+    const byEntry = entriesByAdmin.get(adminId);
+    if (!byEntry || byEntry.size === 0) {
+      for (const p of periods) out.set(`${adminId}:${p.period}`, EMPTY_VAT_RUBRICS);
+      continue;
+    }
+    const buckets: Row[][][] = periods.map(() => []);
+    for (const entry of byEntry.values()) {
+      const day = (entry[0] as Row).entryDate;
+      for (let i = 0; i < periods.length; i++) {
+        const p = periods[i] as (typeof periods)[number];
+        if (p.from > day) break;
+        if (day <= p.to) (buckets[i] as Row[][]).push(entry);
+      }
+    }
+    for (let i = 0; i < periods.length; i++) {
+      const p = periods[i] as (typeof periods)[number];
+      const bucket = buckets[i] as Row[][];
+      out.set(
+        `${adminId}:${p.period}`,
+        bucket.length === 0
+          ? EMPTY_VAT_RUBRICS
+          : exactReturn(() => vatReturn(vatItemsOfEntries(bucket, accountOf)).rubrics),
+      );
+    }
+  }
+  return out;
+}
+
 /**
  * The return with every line it waits on, for a file that holds them all. Read in one snapshot. `leaveOut` names
  * entries a filed return doesn't take (a purchase that arrived in a later fiscal year, `vat-filing/documents.ts`).
@@ -209,9 +397,7 @@ async function readVatReport(
         lte(financeEntries.entryDate, to),
         // An opening balance an import posted, or its reversal, carries what earlier returns already counted; an entry
         // merely called one is booked like any other.
-        sql`not (${financeEntries.kind} = 'opening' and (${financeEntries.importId} is not null or exists (
-          select 1 from finance_entries brought where brought.id = ${financeEntries.reversesEntryId}
-            and brought.import_id is not null)))`,
+        NOT_OPENING_IMPORT_SQL,
         leaveOut.size > 0 ? notInArray(financeLines.entryId, [...leaveOut]) : undefined,
       ),
     )
@@ -221,7 +407,14 @@ async function readVatReport(
   const bank = await bankLedgerAccountIds(db, [administration.id]);
   const lineOf = new Map(lines.map((l) => [l.lineId, l]));
   const byEntry = new Map<string, typeof lines>();
-  for (const l of lines) byEntry.set(l.entryId, [...(byEntry.get(l.entryId) ?? []), l]);
+  for (const l of lines) {
+    let list = byEntry.get(l.entryId);
+    if (!list) {
+      list = [];
+      byEntry.set(l.entryId, list);
+    }
+    list.push(l);
+  }
   const accountOf = (l: (typeof lines)[number]): VatAccountFacts => ({
     type: l.type,
     role: checkedRole({ id: l.accountId, role: l.role as AccountRole | null }, bank),
@@ -249,18 +442,7 @@ async function readVatReport(
     ]),
   );
   // A line whose code doesn't fit where it stands (as posting tells it) is listed for review and counted nowhere.
-  const items = [...byEntry.values()].flatMap((entry) => {
-    const misfits = new Set(vatLineMisfits(entry, accountOf));
-    const look = looks.get(entry[0]?.entryId ?? '');
-    return entry.flatMap((l, i): VatReturnItem<string>[] => {
-      const line = { ref: l.lineId, vatCode: l.vatCode, debit: l.debit, credit: l.credit };
-      if (misfits.has(i))
-        return [{ ...line, side: 'sale', part: 'base', amount: 0, review: 'unexpected_vat' }];
-      const item = vatItemFromLedgerLine(line, accountOf(l));
-      if (!item) return [];
-      return [look?.has(i) ? { ...item, look: 'vat_mismatch' } : item];
-    });
-  });
+  const items = vatItemsOfEntries(byEntry.values(), accountOf, looks, (entry) => entry[0]?.entryId ?? '');
   const result = exactReturn(() => vatReturn(items));
   const months = monthsOfPeriod(period);
   const closed = await db

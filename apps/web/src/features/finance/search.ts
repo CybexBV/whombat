@@ -10,6 +10,8 @@ import { notFound, redirect } from '@tanstack/react-router';
 import { FINANCE_VIEWS, type FinanceView } from '@whombat/client/finance';
 import {
   AccountCode,
+  FinanceAccountantBatchId,
+  FinanceAccountantFileId,
   FinanceAdministrationId,
   FinanceBankAccountId,
   FinanceBankLineId,
@@ -35,6 +37,7 @@ export const FINANCE_REPORTS = [
   'bookings',
   'compare',
   'accountant',
+  'from_accountant',
 ] as const;
 export type FinanceReport = (typeof FINANCE_REPORTS)[number];
 
@@ -70,6 +73,12 @@ export interface FinanceSearch {
   vatYear?: true;
   /** Reports: the account opened in the trial balance. */
   account?: string;
+  /** Reports → From your accountant: one fiscal year of the documents (every year without). */
+  year?: number;
+  /** Reports → From your accountant: one document's page (`faf_…`). */
+  file?: string;
+  /** Reports → From your accountant: a ZIP's review (`fab_…`). */
+  batch?: string;
   /** Import: the kind chosen. */
   kind?: ImportKind;
   /** A document's page opened from To do: its back link and stepper go through To do. */
@@ -124,6 +133,10 @@ export function validateFinanceSearch(raw: Raw): FinanceSearch {
   if (PeriodKey.safeParse(raw.period).success) out.period = raw.period as string;
   if (raw.vatYear === true || raw.vatYear === 'true') out.vatYear = true;
   if (AccountCode.safeParse(raw.account).success) out.account = raw.account as string;
+  const year = Number(raw.year);
+  if (Number.isInteger(year) && year >= 1900 && year <= 2999) out.year = year;
+  if (FinanceAccountantFileId.safeParse(raw.file).success) out.file = raw.file as string;
+  else if (FinanceAccountantBatchId.safeParse(raw.batch).success) out.batch = raw.batch as string;
   const kind = ImportKind.safeParse(raw.kind);
   if (kind.success) out.kind = kind.data;
   if (raw.from === 'todo') out.from = 'todo';

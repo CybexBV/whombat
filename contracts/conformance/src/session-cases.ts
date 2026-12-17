@@ -177,6 +177,9 @@ export const SECRET_OPS = [
   'enroll.link.create',
   'enroll.pair.request',
   // Whombat Finance: every change is a secret op, so no receipt keeps a digest of the books' figures (finance.md).
+  'finance.accountantBatchDecide',
+  'finance.accountantFileAct',
+  'finance.accountantFindingAct',
   'finance.accountsApplyTemplate',
   'finance.accountsUpsert',
   'finance.administrationsCreate',

@@ -55,6 +55,7 @@ import {
 } from '@whombat/core/contracts';
 import {
   AHEAD_TOOL_NAMES,
+  FINANCE_ACCOUNTANT_READ_TOOL_NAMES,
   FINANCE_READ_TOOL_NAMES,
   THREAD_TITLE_TOOL_NAMES,
   UPDATE_NOTE_TOOL_NAMES,
@@ -394,6 +395,11 @@ export const FINANCE_READ_REFUSED =
   'While reading a Finance document you may only inspect this document and call finance_document_report once.';
 const FINANCE_READ_PATTERNS = whombatToolPatterns(FINANCE_READ_TOOL_NAMES);
 
+/** Reading one of the accountant's files is the same quiet read, whose only tool is its own report. */
+export const FINANCE_ACCOUNTANT_READ_REFUSED =
+  'While reading the accountant’s file you may only read it and call finance_accountant_report once.';
+const FINANCE_ACCOUNTANT_READ_PATTERNS = whombatToolPatterns(FINANCE_ACCOUNTANT_READ_TOOL_NAMES);
+
 /**
  * The engine's own tools a Finance turn may still use: reading files where it works (never the profile, whose rules
  * come first), reading skills, and asking the person. None of them sends anything out.
@@ -451,15 +457,21 @@ export function hermesPolicy(ctx: DispatchContext, options: HermesPolicyOptions 
       ],
     };
   }
-  if (ctx.dispatch.trigger === 'finance_read')
+  if (ctx.dispatch.trigger === 'finance_read') {
+    const accountant = !!ctx.financeRead?.accountant;
     return {
       default: 'block',
       review: false,
       rules: [
-        { tools: FINANCE_READ_PATTERNS, action: 'allow' },
-        { tools: ['*'], action: 'block', message: FINANCE_READ_REFUSED },
+        { tools: accountant ? FINANCE_ACCOUNTANT_READ_PATTERNS : FINANCE_READ_PATTERNS, action: 'allow' },
+        {
+          tools: ['*'],
+          action: 'block',
+          message: accountant ? FINANCE_ACCOUNTANT_READ_REFUSED : FINANCE_READ_REFUSED,
+        },
       ],
     };
+  }
   if (ctx.dispatch.trigger === 'thread_title')
     return {
       default: 'block',

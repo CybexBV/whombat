@@ -34,6 +34,7 @@ export * from './events';
 export * from './exposure';
 export * from './feedback';
 export * from './finance';
+export * from './finance-accountant';
 export * from './finance-fx';
 export * from './finance-rules';
 export * from './finance-setup';
