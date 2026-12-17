@@ -90,6 +90,7 @@ describe('people and roles', () => {
         'migration.maintenance.confirm',
         'online',
         'online.set',
+        'online.signIn',
         'ownLink',
         'ownLink.set',
         'pause',
