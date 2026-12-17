@@ -1,0 +1,1 @@
+- Home now shows which rooms have lights on, lets you turn them all off after checking, and helps you find rooms in a grid or list.
