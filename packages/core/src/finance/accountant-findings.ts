@@ -590,8 +590,13 @@ export function accountantAnnualFindings(
   const adopted =
     books.adoptedInMinutes === true ||
     group.files.some((f) => dayOf(f, 'annual.adopted_on') !== null || f.kind === 'minutes');
-  if (main.kind === 'annual_accounts' && !adopted && !books.endedBeforeBooks)
-    out.push(finding(base, 'annual_not_adopted', fy, { ours: null, theirs: null }, [], [main.id], null));
+  // The full accounts are what gets adopted, also when the published accounts' filed version leads the group.
+  const full =
+    main.kind === 'annual_accounts'
+      ? main
+      : group.files.find((f) => f.kind === 'annual_accounts' && f.supersededBy === null);
+  if (full && !adopted && !books.endedBeforeBooks)
+    out.push(finding(base, 'annual_not_adopted', fy, { ours: null, theirs: null }, [], [full.id], null));
   return out;
 }
 

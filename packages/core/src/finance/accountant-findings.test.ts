@@ -356,6 +356,32 @@ describe('annual accounts, corporate and dividend tax', () => {
     expect(before.map((f) => f.kind)).toEqual(['opening_differs']);
   });
 
+  it('asks for the adoption of the full accounts when the published accounts’ filed version leads the year', () => {
+    const published = file('pub', { kind: 'annual_accounts_public', readSource: 'xbrl' });
+    const fullPrint = { ...accounts, role: 'copy' as const };
+    const year = { ...annual, files: [published, fullPrint], mainFileId: 'pub' };
+    const asked = accountantAnnualFindings('fad_a', year, { closing: null, opening: null, currency: 'EUR' });
+    expect(asked.find((f) => f.kind === 'annual_not_adopted')?.fileIds).toEqual(['acc']);
+    // Only the published accounts, or a full print replaced by a newer one: nothing to adopt here.
+    const alone = { ...annual, files: [published], mainFileId: 'pub' };
+    expect(
+      accountantAnnualFindings('fad_a', alone, { closing: null, opening: null, currency: 'EUR' }),
+    ).toEqual([]);
+    const replaced = { ...year, files: [published, { ...fullPrint, supersededBy: 'other' }] };
+    expect(
+      accountantAnnualFindings('fad_a', replaced, { closing: null, opening: null, currency: 'EUR' }),
+    ).toEqual([]);
+    // A year that ended before the books start still isn't asked for.
+    expect(
+      accountantAnnualFindings('fad_a', year, {
+        closing: null,
+        opening: null,
+        endedBeforeBooks: true,
+        currency: 'EUR',
+      }),
+    ).toEqual([]);
+  });
+
   it('finds the minutes that adopt a year’s accounts by what they say, else by their year', () => {
     const facts = (of?: string) => new Map(of ? [['minutes.adopts_accounts_of', text(of)]] : []);
     expect(accountantMinutesAdopt([{ fiscalYear: 2026, facts: facts('jaarrekening 2025') }], 2025)).toBe(
