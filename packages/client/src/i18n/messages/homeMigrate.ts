@@ -425,9 +425,9 @@ export const HOME_MIGRATE_WORDS = treeCatalogs(
           'Home Assistant still runs {count} automations Home can’t do. Remove it yourself once you don’t need it.',
       },
       rowDoneNoteNone: 'Home Assistant stays as a fallback. Remove it yourself once you don’t need it.',
-      paused: 'Paused for Shadow',
+      paused: 'Paused until you take over',
       pausedText:
-        'since {when}, by {who}. Home sends nothing while it listens. Turning this on takes control over from Home Assistant: the first step of Take over.',
+        'since {when}, when your home was brought in. Home only reads your devices. Turning this on is the first step of Take over.',
     },
     joined: {
       ha: '{whombat} reaches a Home Assistant. Open {home} to bring your home in from it.',
@@ -1086,9 +1086,9 @@ export const HOME_MIGRATE_WORDS = treeCatalogs(
       },
       rowDoneNoteNone:
         'Home Assistant blijft als vangnet. Haal het zelf weg als je het niet meer nodig hebt.',
-      paused: 'Gepauzeerd voor meekijken',
+      paused: 'Gepauzeerd tot je overneemt',
       pausedText:
-        'sinds {when}, door {who}. Thuis stuurt niets zolang het meekijkt. Zet je dit aan, dan neem je de bediening over van Home Assistant: de eerste stap van overnemen.',
+        'sinds {when}, toen je huis werd binnengehaald. Thuis leest je apparaten alleen. Zet je dit aan, dan is dat de eerste stap van overnemen.',
     },
     joined: {
       ha: '{whombat} bereikt een Home Assistant. Open {home} om je huis daaruit binnen te halen.',

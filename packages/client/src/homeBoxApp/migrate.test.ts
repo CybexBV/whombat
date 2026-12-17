@@ -500,11 +500,12 @@ describe('Settings', () => {
     ).toBe(true);
   });
 
-  it('says control is paused for Shadow, and by whom', () => {
-    const pause = { since: '2026-12-05T10:31:00+01:00', by: 'Ines Rahman' };
-    expect(homeMigratePausedRow(pause, 'Mara Okafor', o)).toMatchObject({ strong: w.settings.paused });
-    expect(homeMigratePausedRow(pause, 'Mara Okafor', o).text).toContain('Ines Rahman');
-    expect(homeMigratePausedRow(pause, 'Ines Rahman', o).text).not.toContain('Ines Rahman');
+  it('says control is paused until Take over, since the home was brought in', () => {
+    const pause = { since: '2026-12-05T10:16:00+01:00', by: 'Ines Rahman' };
+    expect(homeMigratePausedRow(pause, 'Mara Okafor', o)).toEqual({
+      strong: 'Paused until you take over',
+      text: 'since Saturday 5 December, 10:16, when your home was brought in. Home only reads your devices. Turning this on is the first step of Take over.',
+    });
   });
 });
 

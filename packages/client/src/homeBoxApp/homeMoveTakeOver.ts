@@ -1,0 +1,681 @@
+/**
+ * Take over in one button (Home API 2.23; `docs/design-handoff/home-migrate/`): control, then each room's routines,
+ * then the energy manager, in that order, each row with how it went; Home runs it afterwards, with Hand back per room
+ * and Hand back everything; and the one page of what still needs Home Assistant, with Home's AI where it is set up.
+ * Pure and shared by the web and the phone; the run itself is `homeMoveReact.ts`'s.
+ */
+import {
+  type Migration,
+  type MoveAi,
+  type Proposal,
+  proposalSafeForBulk,
+  type RuleRow,
+  type TakeOverGroup,
+  type TakeOverState,
+  WHOLE_HOME_GROUP,
+} from '@whombat/home-api/v2';
+import { homeList, homeMoment } from '../homeBox/views';
+import { type HomeViewOptions, homeClock, homeSince } from '../homeBox/when';
+import {
+  homeMoveFill as fill,
+  homeMoveAnd,
+  homeMoveAutomationsScenes,
+  homeMoveDay,
+  homeMoveWords,
+} from './homeMove';
+
+const words = (o: HomeViewOptions) => homeMoveWords(o.locale);
+
+/** What one step of Take over moves: control, a group of rooms, or the energy manager. */
+export type HomeMoveStage = { stage: 'control' } | { stage: 'room'; group: string } | { stage: 'energy' };
+
+export interface HomeMovePair {
+  key: string;
+  /** Home Assistant's automation or scene, by its name there and its id. */
+  ha: string;
+  entity: string;
+  /** Home's own version, and what it does. */
+  name: string;
+  says: string;
+}
+
+/** One step of Take over as the Home box says it stands. */
+export interface HomeMoveTakeStep {
+  key: string;
+  stage: HomeMoveStage;
+  name: string;
+  /** What goes over: `3 routines and 2 scenes`, or control's and the energy manager's line. */
+  line: string;
+  state: TakeOverState;
+  since: string | null;
+  problem: TakeOverGroup['problem'];
+  pairs: HomeMovePair[];
+}
+
+type Rules = readonly Pick<RuleRow, 'rule' | 'name' | 'says' | 'takesOver'>[];
+
+/** The routines and scenes a group moves: `3 routines and 2 scenes`. */
+function goesOver(g: Pick<TakeOverGroup, 'rules' | 'automations' | 'scenes'>, o: HomeViewOptions): string {
+  const w = words(o);
+  const n = g.rules.length || g.automations;
+  if (n === 0) return w.count.scenes(g.scenes);
+  const routines = w.count.routines(n);
+  return g.scenes > 0 ? w.takeOver.withScenes(g.scenes, { routines }) : routines;
+}
+
+function groupName(g: Pick<TakeOverGroup, 'group' | 'rooms'>, o: HomeViewOptions): string {
+  if (g.group === WHOLE_HOME_GROUP || g.rooms.length === 0) return words(o).takeOver.whole;
+  return homeMoveAnd(
+    g.rooms.map((r) => r.name),
+    o,
+  );
+}
+
+/** A group's pairs, opened: each Home Assistant automation that goes off, beside Home's own routine. */
+export function homeMovePairs(
+  g: Pick<TakeOverGroup, 'rules' | 'rooms'>,
+  rules: Rules,
+  o: HomeViewOptions = {},
+) {
+  const byId = new Map(rules.map((r) => [r.rule, r]));
+  const room = g.rooms[0]?.name ?? '';
+  return g.rules.flatMap((id) => {
+    const r = byId.get(id);
+    if (!r) return [];
+    return r.takesOver.map(
+      (c): HomeMovePair => ({
+        key: `${id}:${c.entity}`,
+        ha: c.name,
+        entity: c.entity,
+        name: r.name,
+        says: c.entity.startsWith('scene.') ? fill(words(o).takeOver.sceneIn, { room }) : r.says,
+      }),
+    );
+  });
+}
+
+/** The energy manager's line: what Home's does, and that Home Assistant's goes off. */
+function energyLine(m: Migration, rules: Rules, o: HomeViewOptions, runs = false): string {
+  const w = words(o).takeOver;
+  const rule = m.takeOver?.energy.rule ? rules.find((r) => r.rule === m.takeOver?.energy.rule) : null;
+  if (!rule) return w.energyLine;
+  return runs ? rule.says : `${rule.says.replace(/\.$/, '')}. ${w.energyOff}`;
+}
+
+/** Every step Take over runs, in order: control, each group of rooms, then the energy manager where there is one. */
+export function homeMoveTakeSteps(m: Migration, rules: Rules, o: HomeViewOptions = {}): HomeMoveTakeStep[] {
+  const t = m.takeOver;
+  if (!t) return [];
+  const w = words(o).takeOver;
+  const steps: HomeMoveTakeStep[] = [
+    {
+      key: 'control',
+      stage: { stage: 'control' },
+      name: w.control,
+      line: w.controlLine,
+      state: t.control.state,
+      since: t.control.since,
+      problem: null,
+      pairs: [],
+    },
+    ...t.rooms.groups.map(
+      (g): HomeMoveTakeStep => ({
+        key: `group:${g.group}`,
+        stage: { stage: 'room', group: g.group },
+        name: groupName(g, o),
+        line: goesOver(g, o),
+        state: g.state,
+        since: g.since,
+        problem: g.problem,
+        pairs: homeMovePairs(g, rules, o),
+      }),
+    ),
+  ];
+  if (t.energy.rule !== null)
+    steps.push({
+      key: 'energy',
+      stage: { stage: 'energy' },
+      name: w.energy,
+      line: energyLine(m, rules, o),
+      state: t.energy.state,
+      since: t.energy.since,
+      problem: t.energy.problem,
+      pairs: [],
+    });
+  return steps;
+}
+
+/** A Home Assistant automation or scene by its name there, as Home's rules or the list of what stays know it. */
+export function homeMoveEntityName(entity: string, m: Migration | null, rules: Rules): string {
+  for (const r of rules) for (const c of r.takesOver) if (c.entity === entity) return c.name;
+  return m?.takeOver?.rooms.stay.find((s) => s.entity === entity)?.name ?? entity;
+}
+
+/** Why Home Assistant didn't switch one of a step's automations off (or back on, after Hand back). */
+export function homeMoveLookLine(
+  problem: NonNullable<TakeOverGroup['problem']>,
+  entity: string,
+  o: HomeViewOptions = {},
+  handingBack = false,
+): string {
+  const w = words(o).takeOver;
+  if (handingBack) return fill(w.notBack, { entity });
+  switch (problem.why) {
+    case 'refused':
+      return fill(w.refusedLook, { entity });
+    case 'not_found':
+      return fill(w.goneLook, { entity });
+    default:
+      return fill(w.notAnswered, { entity });
+  }
+}
+
+/** How a step went in this run, on top of what the Home box says: queued, under way, or failed without an answer. */
+export type HomeMoveRunMark = 'queued' | 'switching' | 'failed' | 'handing' | 'handed';
+
+/** A step's row as drawn: its circle, its line, and what stands at its right. */
+export interface HomeMoveTakeRow {
+  key: string;
+  stage: HomeMoveStage;
+  n: number;
+  name: string;
+  line: string;
+  /** `ready`: before the run; `runs`: Home runs it (Hand back); `handed`: given back. */
+  show:
+    | 'ready'
+    | 'done'
+    | 'switching'
+    | 'waiting'
+    | 'look'
+    | 'energy_waits'
+    | 'runs'
+    | 'handing'
+    | 'handed'
+    | 'not_back';
+  /** Tried and refused: Try again runs it alone. */
+  retry: boolean;
+  pairs: HomeMovePair[];
+}
+
+export type HomeMoveTakeMode = 'take' | 'runs';
+
+/**
+ * Whether Home runs the home: control is Home's and every group and the energy manager is, or was handed back since.
+ * Then the page is Home runs it, with Hand back.
+ */
+export function homeMoveRunsHome(m: Migration): boolean {
+  const t = m.takeOver;
+  if (t?.control.state !== 'taken') return false;
+  const settled = (s: { state: TakeOverState; since: string | null }) =>
+    s.state === 'taken' || s.state === 'handing_back' || (s.state === 'ready' && s.since !== null);
+  return t.rooms.groups.every(settled) && (t.energy.rule === null || settled(t.energy));
+}
+
+/**
+ * Take over's rows: from the Home box's own states, and this page's run (`marks`) on top. Before the run each row has
+ * its number; in it Done, Switching…, Waiting or Needs a look; in `runs` mode Home runs it, with Hand back.
+ */
+export function homeMoveTakeRows(
+  m: Migration,
+  rules: Rules,
+  marks: Readonly<Record<string, HomeMoveRunMark>>,
+  mode: HomeMoveTakeMode,
+  o: HomeViewOptions = {},
+): HomeMoveTakeRow[] {
+  const w = words(o).takeOver;
+  const steps = homeMoveTakeSteps(m, rules, o);
+  const allRooms = steps.filter((s) => s.stage.stage === 'room').every((s) => s.state === 'taken');
+  const started = steps.some((s) => s.state === 'taken' || s.state === 'needs_look' || marks[s.key]);
+  return steps.map((s, i): HomeMoveTakeRow => {
+    const mark = marks[s.key];
+    const entity = s.problem ? homeMoveEntityName(s.problem.entity, m, rules) : '';
+    const base = { key: s.key, stage: s.stage, n: i + 1, name: s.name, pairs: s.pairs, retry: false };
+    if (mode === 'runs') {
+      const at = s.since ? homeSince(s.since, o) : '';
+      const what = s.stage.stage === 'energy' ? energyLine(m, rules, o, true) : s.line;
+      if (s.stage.stage === 'control') return { ...base, line: w.controlDone, show: 'runs' };
+      if (s.state === 'needs_look' && s.problem)
+        return { ...base, line: homeMoveLookLine(s.problem, entity, o, true), show: 'not_back' };
+      if (mark === 'handing' || s.state === 'handing_back')
+        return { ...base, line: fill(w.since, { what, time: at }), show: 'handing' };
+      if (mark === 'handed' || s.state === 'ready' || s.state === 'waiting')
+        return { ...base, line: w.handedBack, show: 'handed' };
+      return { ...base, line: s.since ? fill(w.since, { what, time: at }) : what, show: 'runs' };
+    }
+    if (s.state === 'taken') return { ...base, line: s.line, show: 'done' };
+    if (mark === 'switching' || s.state === 'switching') return { ...base, line: s.line, show: 'switching' };
+    if (s.state === 'needs_look' && s.problem)
+      return {
+        ...base,
+        line: homeMoveLookLine(s.problem, entity, o),
+        show: 'look',
+        retry: mark !== 'queued',
+      };
+    if (mark === 'failed')
+      return {
+        ...base,
+        line: s.stage.stage === 'control' ? w.controlFailed : w.rowFailed,
+        show: 'look',
+        retry: true,
+      };
+    if (mark === 'queued') return { ...base, line: s.line, show: 'waiting' };
+    if (s.stage.stage === 'energy' && started && !allRooms)
+      return { ...base, line: w.energyWaits, show: 'energy_waits' };
+    return { ...base, line: s.line, show: started ? 'waiting' : 'ready' };
+  });
+}
+
+/** Take over's button, as the run stands: Take over, Taking over… n of m, or Take over the rest with why. */
+export interface HomeMoveTakeButton {
+  label: string;
+  busy: boolean;
+  /** `1 needs a look. What went over stays Home's.` beside Take over the rest. */
+  note: string | null;
+  /** Keep this page open until it's done, while it runs. */
+  stayOpen: string | null;
+}
+
+export function homeMoveTakeButton(
+  rows: readonly HomeMoveTakeRow[],
+  running: boolean,
+  o: HomeViewOptions = {},
+): HomeMoveTakeButton {
+  const w = words(o).takeOver;
+  if (running) {
+    const at = rows.findIndex((r) => r.show === 'switching');
+    const n = at >= 0 ? at + 1 : rows.filter((r) => r.show === 'done').length;
+    return {
+      label: fill(w.taking, { n, m: rows.length }),
+      busy: true,
+      note: null,
+      stayOpen: w.stayOpen,
+    };
+  }
+  const done = rows.filter((r) => r.show === 'done').length;
+  const look = rows.filter((r) => r.show === 'look').length;
+  if (done === 0 && look === 0) return { label: w.take, busy: false, note: null, stayOpen: null };
+  return { label: w.rest, busy: false, note: look > 0 ? w.restNote(look) : null, stayOpen: null };
+}
+
+/** The steps a run of Take over goes through now: every one not taken yet, in order. */
+export function homeMoveTakePlan(m: Migration, rules: Rules = []): HomeMoveTakeStep[] {
+  return homeMoveTakeSteps(m, rules).filter((s) => s.state !== 'taken');
+}
+
+export interface HomeMoveTakeOverView {
+  title: string;
+  lead: string;
+  sub: string | null;
+  what: string;
+  whatSub: string;
+  stays: { title: string; row: string; line: string } | null;
+  onlyOwner: string | null;
+}
+
+/** Take over's page around its rows. `owner` names the owner, for an admin who can't take control over. */
+export function homeMoveTakeOverView(
+  m: Migration,
+  home: string,
+  role: 'owner' | 'admin',
+  owner: string | null,
+  o: HomeViewOptions = {},
+): HomeMoveTakeOverView {
+  const all = words(o);
+  const w = all.takeOver;
+  const t = m.takeOver;
+  const stay = t?.rooms.stay ?? [];
+  const automations = stay.filter((s) => s.entity.startsWith('automation.')).length;
+  const scenes = stay.length - automations;
+  return {
+    title: fill(w.title, { home }),
+    lead: w.lead,
+    sub:
+      t && t.control.state !== 'ready' && t.control.since
+        ? fill(w.started, { when: homeMoment(t.control.since, o) })
+        : null,
+    what: w.what,
+    whatSub: w.whatSub,
+    stays: stay.length
+      ? { title: w.stays, row: homeMoveAutomationsScenes(automations, scenes, o), line: all.bringIn.stayLine }
+      : null,
+    onlyOwner:
+      role === 'admin' && t?.control.state !== 'taken' ? fill(w.onlyOwner, { owner: owner ?? '' }) : null,
+  };
+}
+
+/* Home runs it --------------------------------------------------------------------------------------------------- */
+
+export interface HomeMoveRunsView {
+  title: string;
+  sub: string | null;
+  runs: string;
+  runsSub: string;
+  still: { title: string; line: string };
+  everything: { label: string; line: string };
+}
+
+/** What still needs Home Assistant, in a line: what it still runs, and the devices only it reaches. */
+export function homeMoveStillLine(
+  stayAutomations: number,
+  stayScenes: number,
+  reach: number,
+  o: HomeViewOptions = {},
+) {
+  const w = words(o).takeOver;
+  const stays = stayAutomations + stayScenes;
+  const runs =
+    stays > 0
+      ? w.stillRuns(stays, { what: homeMoveAutomationsScenes(stayAutomations, stayScenes, o) })
+      : null;
+  if (runs && reach > 0) return fill(w.stillBoth, { runs, reach: w.stillReach(reach) });
+  if (runs) return fill(w.stillOne, { line: runs });
+  if (reach > 0) return w.stillReachAlone(reach);
+  return w.stillNothing;
+}
+
+export function homeMoveRunsView(
+  m: Migration,
+  home: string,
+  reach: number,
+  o: HomeViewOptions = {},
+): HomeMoveRunsView {
+  const w = words(o).takeOver;
+  const stay = m.takeOver?.rooms.stay ?? [];
+  const automations = stay.filter((s) => s.entity.startsWith('automation.')).length;
+  const since = m.done ?? m.takeOver?.energy.since ?? m.takeOver?.control.since ?? null;
+  return {
+    title: fill(w.doneTitle, { home }),
+    sub: since ? fill(w.doneSub, { when: homeMoment(since, o) }) : null,
+    runs: w.runs,
+    runsSub: w.runsSub,
+    still: { title: w.still, line: homeMoveStillLine(automations, stay.length - automations, reach, o) },
+    everything: { label: w.everything, line: w.everythingLine },
+  };
+}
+
+export interface HomeMoveHandBackView {
+  title: string;
+  text: string;
+  rows: { key: string; title: string; to: string }[];
+  submit: string;
+  cancel: string;
+}
+
+/** Hand back everything, asked once: the rooms, the energy manager and control, each with where it goes. */
+export function homeMoveHandBackView(m: Migration, o: HomeViewOptions = {}): HomeMoveHandBackView {
+  const all = words(o);
+  const w = all.handBack;
+  const t = m.takeOver;
+  const taken = (t?.rooms.groups ?? []).filter((g) => g.state === 'taken' || g.state === 'needs_look');
+  const rooms = new Set(taken.flatMap((g) => g.rooms.map((r) => r.room))).size;
+  const routines = taken.reduce((n, g) => n + (g.rules.length || g.automations), 0);
+  const scenes = taken.reduce((n, g) => n + g.scenes, 0);
+  const rows: HomeMoveHandBackView['rows'] = [];
+  if (taken.length)
+    rows.push({
+      key: 'rooms',
+      title: fill(w.rooms, {
+        rooms: all.count.rooms(rooms),
+        what: homeMoveAnd(
+          [routines > 0 ? all.count.routines(routines) : null, scenes > 0 ? all.count.scenes(scenes) : null],
+          o,
+        ),
+      }).replace(/ · $/, ''),
+      to: w.roomsTo,
+    });
+  if (t && t.energy.rule !== null && t.energy.state !== 'ready' && t.energy.state !== 'waiting')
+    rows.push({ key: 'energy', title: all.takeOver.energy, to: w.energyTo });
+  rows.push({ key: 'control', title: all.takeOver.control, to: w.controlTo });
+  return { title: w.title, text: w.text, rows, submit: all.takeOver.everything, cancel: all.cancel };
+}
+
+/* What still needs Home Assistant -------------------------------------------------------------------------------- */
+
+/** Home's AI's suggestion as a row of the page shows it. */
+export interface HomeMoveSuggestion {
+  id: string;
+  kind: Proposal['kind'];
+  says: string;
+  chip: { tone: 'ok' | 'warn' | 'plain'; label: string; safety: boolean };
+  state: Proposal['state'];
+  /** The note beside Accept: a routine saved off, safety alone, not in Accept all; null for an answer. */
+  note: { text: string; warn: boolean } | null;
+  /** Only Decline: a safety suggestion an admin can't accept. */
+  declineOnly: boolean;
+  /** The line once decided, or gone stale. */
+  done: string | null;
+}
+
+export function homeMoveSuggestion(
+  p: Proposal,
+  role: 'owner' | 'admin',
+  owner: string | null,
+  o: HomeViewOptions = {},
+) {
+  const w = words(o).ai;
+  const chip: HomeMoveSuggestion['chip'] = p.safety
+    ? { tone: 'warn', label: w.safety, safety: true }
+    : p.confidence === 'high'
+      ? { tone: 'ok', label: w.sure, safety: false }
+      : { tone: 'plain', label: p.confidence === 'medium' ? w.fairly : w.notSure, safety: false };
+  const admin = role === 'admin';
+  const note: HomeMoveSuggestion['note'] = p.safety
+    ? { text: admin ? fill(w.ownerOnly, { owner: owner ?? '' }) : w.safetyAlone, warn: true }
+    : p.confidence === 'low'
+      ? { text: w.notSureNote, warn: false }
+      : p.kind === 'rule'
+        ? { text: w.routineNote, warn: false }
+        : null;
+  const done =
+    p.state === 'accepted'
+      ? p.kind === 'rule'
+        ? w.acceptedLine
+        : w.accepted
+      : p.state === 'declined'
+        ? w.declined
+        : p.state === 'stale'
+          ? w.stale
+          : null;
+  return {
+    id: p.id,
+    kind: p.kind,
+    says: p.kind === 'stays' ? fill(w.stays, { reason: p.payload.reason }) : p.says,
+    chip,
+    state: p.state,
+    note,
+    declineOnly: p.safety && admin,
+    done,
+  } satisfies HomeMoveSuggestion;
+}
+
+export interface HomeMoveStillRow {
+  key: string;
+  entity: string;
+  name: string;
+  kind: 'automation' | 'scene';
+  /** `automation`, or the room and the kind. */
+  where: string;
+  /** The AI's suggestion for it, or what it says of why it stays. */
+  suggestion: HomeMoveSuggestion | null;
+  stays: string | null;
+}
+
+export interface HomeMoveReachRow {
+  key: 'devices' | 'cloud';
+  title: string;
+  line: string;
+  connector: string | null;
+}
+
+export interface HomeMoveStillView {
+  title: string;
+  sub: string | null;
+  lead: string;
+  ha: { title: string; sub: string; rows: HomeMoveStillRow[]; none: string | null };
+  reach: { title: string; sub: string | null; rows: HomeMoveReachRow[]; none: string | null };
+  again: { label: string; line: string };
+  startOver: { label: string; line: string };
+  more: (count: number) => string;
+}
+
+/** What only Home Assistant reaches, as the Home box's `migration.status` counted it. */
+export interface HomeMoveReach {
+  devices: number;
+  cloud: number;
+  /** Whether a connector, or Home itself, could reach some of the devices. */
+  connector: boolean;
+}
+
+/**
+ * What still needs Home Assistant: what it still runs (with Home's AI's suggestion for each, once it looked) and what
+ * only it reaches. `proposals` are the AI's, null without a run.
+ */
+export function homeMoveStillView(
+  m: Migration,
+  reach: HomeMoveReach | null,
+  broughtIn: string | null,
+  proposals: readonly Proposal[] | null,
+  role: 'owner' | 'admin',
+  owner: string | null,
+  o: HomeViewOptions = {},
+): HomeMoveStillView {
+  const all = words(o);
+  const w = all.still;
+  const stay = m.takeOver?.rooms.stay ?? [];
+  const byEntity = new Map<string, Proposal>();
+  const byName = new Map<string, Proposal>();
+  for (const p of proposals ?? []) {
+    if (p.kind === 'rule') for (const e of p.payload.takesOver) byEntity.set(e, p);
+    if (p.kind === 'stays') {
+      byName.set(p.payload.automation, p);
+      byEntity.set(p.payload.automation, p);
+    }
+  }
+  const rows = stay.map((s): HomeMoveStillRow => {
+    const kind = s.entity.startsWith('scene.') ? 'scene' : 'automation';
+    const p = byEntity.get(s.entity) ?? byName.get(s.name) ?? null;
+    return {
+      key: s.entity,
+      entity: s.entity,
+      name: s.name,
+      kind,
+      where: kind === 'scene' ? w.scene : w.automation,
+      suggestion: p && p.kind === 'rule' ? homeMoveSuggestion(p, role, owner, o) : null,
+      stays: p && p.kind === 'stays' ? fill(all.ai.stays, { reason: p.payload.reason }) : null,
+    };
+  });
+  const automations = stay.filter((s) => s.entity.startsWith('automation.')).length;
+  const reachRows: HomeMoveReachRow[] = [];
+  if (reach && reach.devices > 0)
+    reachRows.push({
+      key: 'devices',
+      title: all.count.devices(reach.devices),
+      line: reach.connector ? `${w.devicesWhy} ${w.connectorWhy}` : w.devicesWhy,
+      connector: reach.connector ? w.connector : null,
+    });
+  if (reach && reach.cloud > 0)
+    reachRows.push({ key: 'cloud', title: all.count.cloud(reach.cloud), line: w.cloudWhy, connector: null });
+  return {
+    title: w.title,
+    sub: broughtIn ? fill(w.sub, { day: homeMoveDay(broughtIn, o) }) : null,
+    lead: w.lead,
+    ha: {
+      title: w.ha,
+      sub: stay.length
+        ? fill(w.haSub, { what: homeMoveAutomationsScenes(automations, stay.length - automations, o) })
+        : '',
+      rows,
+      none: stay.length ? null : w.haNone,
+    },
+    reach: {
+      title: w.reach,
+      sub: reach
+        ? homeMoveAnd(
+            [
+              reach.devices > 0 ? all.count.devices(reach.devices) : null,
+              reach.cloud > 0 ? all.count.cloud(reach.cloud) : null,
+            ],
+            o,
+          ) || null
+        : null,
+      rows: reachRows,
+      none: reach && reachRows.length === 0 ? w.reachNone : null,
+    },
+    again: { label: w.again, line: w.againLine },
+    startOver: { label: w.startOver, line: w.startOverLine },
+    more: (count) => w.more(count),
+  };
+}
+
+/** Home's AI on the page: the offer to start, the run going, how it ended, or its suggestions' head. */
+export type HomeMoveAiView =
+  | { kind: 'offer'; title: string; line: string; who: string; start: string }
+  | { kind: 'working'; title: string; line: string; stop: string | null }
+  | { kind: 'failed'; title: string; line: string; start: string | null }
+  | { kind: 'none'; line: string }
+  | { kind: 'head'; title: string; line: string; acceptAll: string | null };
+
+/**
+ * Home's AI, offered only where it is set up on the Home box (`can.start`) or has run: the offer, the run under way,
+ * its failure, or its suggestions with Accept all safe ones.
+ */
+export function homeMoveAiView(
+  ai: MoveAi | null | undefined,
+  proposals: { items: readonly Proposal[]; safe: number; total: number } | null,
+  owner: string | null,
+  o: HomeViewOptions = {},
+): HomeMoveAiView | null {
+  if (!ai) return null;
+  const all = words(o);
+  const w = all.ai;
+  const offer = (): HomeMoveAiView | null =>
+    ai.can.start
+      ? {
+          kind: 'offer',
+          title: all.still.ai,
+          line: all.still.aiLine,
+          who: fill(all.still.aiWho, { who: owner ?? '' }),
+          start: all.start,
+        }
+      : null;
+  if (ai.state === 'running' && ai.run)
+    return {
+      kind: 'working',
+      title: w.working,
+      line: fill(w.workingLine, { time: homeClock(ai.run.started, o) }),
+      stop: ai.canCancel ? w.stop : null,
+    };
+  if (ai.state === 'failed')
+    return { kind: 'failed', title: all.still.ai, line: w.failed, start: ai.can.start ? all.start : null };
+  if (ai.state === 'ready' && ai.run) {
+    if (!proposals || proposals.total === 0) return { kind: 'none', line: w.none };
+    return {
+      kind: 'head',
+      title: fill(w.head, { time: homeClock(ai.run.ended ?? ai.run.started, o) }),
+      line: fill(w.headSub, { suggestions: all.count.suggestions(proposals.total) }),
+      acceptAll: proposals.safe > 0 ? fill(w.acceptAll, { n: proposals.safe }) : null,
+    };
+  }
+  return offer();
+}
+
+/** The AI's suggestions that aren't about what stays: answers to Home's guesses, and rules for nothing listed. */
+export function homeMoveAiAnswers(proposals: readonly Proposal[]): Proposal[] {
+  return proposals.filter((p) => p.kind === 'answer');
+}
+
+/** How many suggestions Accept all safe ones takes among these. */
+export function homeMoveAiSafe(proposals: readonly Proposal[]): number {
+  return proposals.filter((p) => proposalSafeForBulk(p)).length;
+}
+
+/** `Where Home guessed`: its sub with how many guesses the AI would change. */
+export function homeMoveGuessedHead(count: number, o: HomeViewOptions = {}) {
+  const w = words(o).ai;
+  return { title: w.guessed, sub: w.guessedSub(count) };
+}
+
+/** The rooms a list names, for a line: `Bedroom 2 and Bedroom 3`. */
+export function homeMoveRooms(names: readonly string[], o: HomeViewOptions = {}): string {
+  return names.length > 2 ? homeList(names, o.locale) : homeMoveAnd(names, o);
+}

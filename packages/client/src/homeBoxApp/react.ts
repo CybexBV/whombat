@@ -203,6 +203,7 @@ export * from './energyReact';
 export * from './everydayReact';
 export * from './handoverReact';
 export * from './healthReact';
+export * from './homeMoveReact';
 export * from './homeQuestionReact';
 export * from './householdReact';
 export * from './migrateReact';
