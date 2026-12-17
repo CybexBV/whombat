@@ -17,10 +17,17 @@ import type {
 } from '@whombat/core';
 import { LINK_GATEWAY_REPORT, linkGatewayCopyState } from '@whombat/core';
 import { callTarget } from '../../../connections/call-target';
-import { stoppedGateway } from '../../../link-gateway/browser';
-import { linkGatewayPoints } from '../../../link-gateway/history';
+import { linkGatewayBrowserBusy, stoppedGateway } from '../../../link-gateway/browser';
+import {
+  type LinkGatewayHistory,
+  type LinkGatewayRestart,
+  linkGatewayHistory,
+  linkGatewayPoints,
+  linkGatewayPointWindows,
+  linkGatewayRestart,
+} from '../../../link-gateway/history';
 import { phoneText, unreadText } from '../../../link-gateway/words';
-import { readPoints } from '../../points';
+import { readPointsOver } from '../../points';
 import type { RawPoint } from '../../series';
 import { clip, line, span } from '../../words';
 import { cachedRead } from '../read';
@@ -46,7 +53,7 @@ import {
   SWITCH_KEYS,
   SWITCH_LABELS,
 } from './link-gateway-actions';
-import { ADB_ACTIONS, adbOwner, adbPanels, OWNER_ONLY } from './link-gateway-adb';
+import { ADB_ACTIONS, adbOwner, adbPanels, adbUrgent, OWNER_ONLY } from './link-gateway-adb';
 import { blockOf, NOT_NOW, phoneButton, STALE_S } from './link-gateway-buttons';
 import { MANAGEMENT_ACTIONS } from './link-gateway-management';
 import {
@@ -62,6 +69,7 @@ import {
   unreadNotices,
   unreadTitle,
 } from './link-gateway-notices';
+import { chargeChart, pixelTab, restartPanel } from './link-gateway-pixel';
 import {
   keyOf,
   type LinkGatewayUnreadCode,
@@ -660,13 +668,24 @@ export function pixelLines(s: LinkGatewayStatus, r: Report): ThingPageBar[] {
 
 const SUGGESTIONS = ['Is the backup internet ready?', 'How much mobile data did the backup use?'];
 
-/** The page from a reading; `week` is the backup's use this week, when the page read it. */
+/** What the page read besides the Pixel's status: its trends, a restart today, the owner's browser session. */
+export interface LinkGatewayExtras {
+  history?: LinkGatewayHistory | null;
+  restart?: LinkGatewayRestart | null;
+  browser?: boolean;
+}
+
+/**
+ * The page from a reading; `week` is the backup's use this week, when the page read it. The owner gets the restart's
+ * checks on the Summary and the Pixel tab; the USB panel joins the Summary only while it is needed there (`adbUrgent`).
+ */
 export function linkGatewayView(
   s: LinkGatewayStatus,
   who: ButtonCtx,
   now: Date,
   week: TrendPanel | null = null,
   owner = false,
+  { history = null, restart = null, browser = false }: LinkGatewayExtras = {},
 ): KindView {
   const r = s.phone.report ?? null;
   // A standby reading is only meaningful with a current report from the paired phone.
@@ -678,7 +697,10 @@ export function linkGatewayView(
     }
   }
   const notices = linkGatewayNotices(s, who);
-  const adb = owner ? adbPanels(s, who) : [];
+  const adb = owner && adbUrgent(s) ? adbPanels(s, who, { browser }) : [];
+  const charge = history ? chargeChart(history) : null;
+  const tabs = owner ? [pixelTab(s, who, { history, browser })] : [];
+  const restarted = owner && restart ? [restartPanel(restart, s, who, now)] : [];
   // The head speaks for what Whombat watches from the start: a line of a check that starts off (roaming, the helper)
   // stays in Worth a look once the person turned it on, and the page's head says it then.
   const { status, reason } = statusOf(notices.filter((n) => !n.check || STARTS_ON.has(n.check)));
@@ -694,10 +716,10 @@ export function linkGatewayView(
     charts: [],
     ownMachine: true,
     notices,
-    tabs: [],
+    tabs,
     actions: [],
     buttons,
-    refreshS: adb.length && s.adb?.session !== 'closed' ? 5 : PAGE_REFRESH_S,
+    refreshS: owner && s.adb && s.adb.session !== 'closed' ? 5 : PAGE_REFRESH_S,
     suggestions: SUGGESTIONS,
   };
   if (!r) {
@@ -710,6 +732,7 @@ export function linkGatewayView(
           { kind: 'text', id: 'setup', place: 'main', title: 'Check the Pixel', body: SETUP_CHECK_TEXT },
           ...adb,
           backupPanel(s.failover, null),
+          ...(charge ? [charge] : []),
         ],
       }),
       facts: [line(`USB **${USB_WORDS[s.usb.state]}**`)],
@@ -728,7 +751,15 @@ export function linkGatewayView(
     live: controlsPanel(s, r, who),
     inventory: nowPanel(s, r),
     trend: week,
-    more: [...adb, backupPanel(s.failover, r), mobilePanel(r), callsPanel(r), batteryPanel(r)],
+    more: [
+      ...restarted,
+      ...adb,
+      backupPanel(s.failover, r),
+      ...(charge ? [charge] : []),
+      mobilePanel(r),
+      callsPanel(r),
+      batteryPanel(r),
+    ],
     machine: pixelLines(s, r),
   });
   return {
@@ -818,15 +849,26 @@ export const LINK_GATEWAY_KIND: KindModule = {
       ? { title: 'USB debugging', lines: [], refused: OWNER_ONLY }
       : describeAction(ctx, action, input),
   prefetch: (services, row) => pageRead(services, row),
-  page: async ({ services, row, now, timeZone, viewer }) => {
-    const [read, points] = await Promise.all([
+  page: async ({ services, row, now, timeZone, viewer, range }) => {
+    const [read, points, owner] = await Promise.all([
       pageRead(services, row),
-      readPoints(services.db, row.id, [BACKUP_POINT], now, 8 * DAY_MS).catch(() => null),
+      readPointsOver(
+        services.db,
+        row.id,
+        { [BACKUP_POINT]: 8 * DAY_MS, ...linkGatewayPointWindows(range) },
+        now,
+      ).catch(() => null),
+      // Not knowing who is looking shows the page without the owner's parts.
+      adbOwner(services, viewer).catch(() => false),
     ]);
     if (!read.ok) return { ...linkGatewayUnreadView(unreadOf(read.error)), refreshing: read.refreshing };
     const week = points ? backupWeek(points.get(BACKUP_POINT) ?? [], now, timeZone) : null;
-    const owner = !!read.value.adb && (await adbOwner(services, viewer));
-    const view = linkGatewayView(read.value, { row }, now, week, owner);
+    const view = linkGatewayView(read.value, { row }, now, week, owner, {
+      history: points ? linkGatewayHistory(points, now, range) : null,
+      // The restart's checks need the latest uptime readings; without them it is only known from the report.
+      restart: owner ? linkGatewayRestart(points ?? new Map(), read.value, now) : null,
+      browser: owner && linkGatewayBrowserBusy(services),
+    });
     const { adb, phone, failover } = read.value;
     if (owner && adb && read.value.lease.state === 'active') {
       const current =
