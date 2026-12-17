@@ -178,6 +178,30 @@ func (p *phone) respond(cmd command, output string) {
 	p.output(output)
 }
 
+func (p *phone) respondExit(cmd command, output string, code byte) {
+	p.t.Helper()
+	p.open(cmd)
+	s := record(1, output) + record(3, string([]byte{code}))
+	p.send("WRTE", p.id+10, p.id, s)
+	if p.want("OKAY", p.id, p.id+10) != "" {
+		p.t.Fatal("unexpected delayed ACK")
+	}
+	p.send("CLSE", p.id+10, p.id, "")
+	if p.want("CLSE", p.id, p.id+10) != "" {
+		p.t.Fatal("unexpected CLSE body")
+	}
+}
+
+func (p *phone) diagnostics(gw, boot, res, netConn, radioUSB, hw string) {
+	p.t.Helper()
+	p.respond(diagGatewayCmd, gw)
+	p.respond(diagBootCmd, boot)
+	p.respond(diagResourcesCmd, res)
+	p.respond(diagNetConnCmd, netConn)
+	p.respond(diagRadioUSBCmd, radioUSB)
+	p.respond(diagHardwareCmd, hw)
+}
+
 func (p *phone) output(output string) {
 	p.t.Helper()
 	// Split the first header and the last body across transport packets.
