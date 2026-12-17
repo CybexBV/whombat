@@ -39,7 +39,7 @@ export function ClearImport({ ctx, done, cancel }: { ctx: Ctx; done: () => void;
             {words.checking}
           </p>
         ) : null}
-        {view?.lines.length ? (
+        {view && (view.lines.length || view.canClear) ? (
           <section className={cx(m.card, m.notice)} data-home-clear-import-counts="">
             <strong>{words.removes}</strong>
             <ul className={c.list}>

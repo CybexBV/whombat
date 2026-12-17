@@ -190,6 +190,7 @@ describe('clearing the Home Assistant import', () => {
     const calls = clearPage('shadow');
     const counts = await found('[data-home-clear-import-counts]');
     expect(counts.textContent).toContain(MW.clear.removes);
+    expect(counts.textContent).toContain('reading history');
     expect([...calls]).toEqual([{}]);
     const submit = await found('[data-home-clear-import-submit]');
     expect((submit as HTMLButtonElement).disabled).toBe(true);

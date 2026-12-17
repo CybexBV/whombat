@@ -179,7 +179,9 @@ for (const theme of THEMES) {
     await settle(page);
     await shot(page, `clear-settings-${theme}`, '[data-home-migrate-clear]');
     await clear.click();
-    await expect(page.locator('[data-home-clear-import="preview"] [data-home-clear-import-counts]')).toBeVisible();
+    await expect(
+      page.locator('[data-home-clear-import="preview"] [data-home-clear-import-counts]'),
+    ).toBeVisible();
     await page.locator('[data-home-clear-import-cancel]').click();
     await expect(page.locator('[data-home-migrate-row="shadow"]')).toBeVisible();
     await clear.click();

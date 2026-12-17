@@ -71,7 +71,7 @@ export function ClearImport({ ctx, done }: { ctx: MoveCtx; done: () => void }) {
           {words.checking}
         </Text>
       ) : null}
-      {view?.lines.length ? (
+      {view && (view.lines.length || view.canClear) ? (
         <HomeCard>
           <View style={{ padding: 16, gap: 6 }} testID="home-clear-import-counts">
             <Text size={15} weight={600} lh={1.4}>

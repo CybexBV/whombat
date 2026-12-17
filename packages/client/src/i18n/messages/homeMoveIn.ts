@@ -27,7 +27,7 @@ export const HOME_MOVE_IN_WORDS = treeCatalogs(
       },
       rules: { one: '1 routine', other: '{count} routines' },
       scenes: { one: '1 scene', other: '{count} scenes' },
-      also: 'Changes anyone made to imported items, Home’s AI suggestions for the move and the move’s progress go too.',
+      also: 'This also deletes edits to imported items, imported devices’ reading history, AI suggestions and move progress.',
       keeps:
         'Home keeps its Home Assistant connection and everything added to Home separately. Control stays paused if it is paused now. Home Assistant itself doesn’t change.',
       understand: 'I understand this removes the import for everyone and can’t be undone.',
@@ -327,7 +327,7 @@ export const HOME_MOVE_IN_WORDS = treeCatalogs(
       },
       rules: { one: '1 routine', other: '{count} routines' },
       scenes: { one: '1 scène', other: '{count} scènes' },
-      also: 'Wijzigingen die iemand in geïmporteerde dingen maakte, de voorstellen van de AI van Thuis en de voortgang van het overzetten verdwijnen ook.',
+      also: 'Ook wijzigingen aan geïmporteerde onderdelen, de meetgeschiedenis van geïmporteerde apparaten, AI-voorstellen en de voortgang van het overzetten worden gewist.',
       keeps:
         'Thuis houdt de verbinding met Home Assistant en alles wat los aan Thuis is toegevoegd. Staat de bediening op pauze, dan blijft dat zo. Home Assistant zelf verandert niet.',
       understand: 'Ik begrijp dat dit de import voor iedereen verwijdert en niet ongedaan kan worden.',
