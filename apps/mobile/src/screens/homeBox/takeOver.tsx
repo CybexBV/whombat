@@ -1,6 +1,5 @@
 /**
- * Take over with each rule's check on the phone, from Home API 2.14 (docs/decisions/home.md; the iPhone pictures in
- * docs/design-handoff/home-dashboards/, `takeover-app`, `anyway-app` and `rule-app`): the meter, each rule with its
+ * Take over with each rule's check on the phone, from Home API 2.14 (docs/decisions/home.md): the meter, each rule with its
  * chips and the last time it differed, rules from one Home Assistant automation that take over together, what Take over
  * anyway asks first (the owner's alone), and a rule the app can't change. A Home box that no longer reads Home
  * Assistant checks nothing: it refuses a take over only while a hold keeps the rule back, and the ask says which. Words

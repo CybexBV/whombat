@@ -1,9 +1,8 @@
 /**
- * Rule checks before a rule takes over from Home Assistant (Home API 2.14, `rule-checks.ts`; docs/decisions/home.md,
- * the design in `docs/design-handoff/home-dashboards/`, screens `rule`, `takeover`, `anyway`): a rule's check as chips,
- * the line on its page, the Take over page with its meter and its three sections (ready, being checked, can't check),
- * rules from one Home Assistant automation that take over together, and what Take over anyway asks first. Rules the
- * apps can't show in full say so. Pure: the web and the phone read the same words.
+ * Rule checks before a rule takes over from Home Assistant (Home API 2.14, `rule-checks.ts`; docs/decisions/home.md):
+ * a rule's check as chips, the line on its page, the Take over page with its meter and its three sections (ready, being
+ * checked, can't check), rules from one Home Assistant automation that take over together, and what Take over anyway
+ * asks first. Rules the apps can't show in full say so. Pure: the web and the phone read the same words.
  *
  * A Home box that no longer reads Home Assistant after Bring in runs no checks: its rule rows carry none, and a rule
  * without one is ready to take over. Such a box still holds a rule back while the AI move has a suggestion for one of
