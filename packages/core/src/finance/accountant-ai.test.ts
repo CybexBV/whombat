@@ -8,6 +8,8 @@ import {
   quoteNamesAmount,
   quoteOnPage,
 } from './accountant-ai.js';
+import { accountantVatBoxes } from './accountant-findings.js';
+import { accountantVersions } from './accountant-groups.js';
 
 const PAGE_1 = 'Aangifte omzetbelasting\nVoorbeeld B.V.\nTijdvak: 1 juli 2026 t/m 30 september 2026';
 const PAGE_2 = [
@@ -87,7 +89,7 @@ describe('a report becomes what the file keeps', () => {
       ],
     });
     expect(out.unreadable).toBe(false);
-    expect(out).toMatchObject({ kind: 'vat_return', role: 'main', topic: 'vat', periodKey: '2026-Q3' });
+    expect(out).toMatchObject({ kind: 'vat_return', role: 'copy', topic: 'vat', periodKey: '2026-Q3' });
     expect(out.facts.map((f) => f.key)).toEqual(['vat.1a.vat', 'vat.1a.base']);
     expect(out.facts[0]).toEqual({
       key: 'vat.1a.vat',
@@ -230,8 +232,51 @@ describe('a report becomes what the file keeps', () => {
     expect(read({ kind: 'vat_return', role: 'main' }).role).toBe('copy');
     // AI says it is something else: that thing's own part.
     expect(read({ kind: 'client_approval' }).role).toBe('approval');
-    // Without a copy from the rules, AI's kind decides.
-    expect(apply({ kind: 'vat_return' }).role).toBe('main');
+    // AI reads only prints: a return, a correction or the accounts it reads is a copy whatever it says, minutes are
+    // the filing itself.
+    expect(apply({ kind: 'vat_return' }).role).toBe('copy');
+    expect(apply({ kind: 'corporate_tax_return', role: 'main' }).role).toBe('copy');
+    expect(apply({ kind: 'annual_accounts_public' }).role).toBe('copy');
+    expect(apply({ kind: 'vat_correction', role: 'attachment' }).role).toBe('copy');
+    expect(apply({ kind: 'minutes' }, [MINUTES]).role).toBe('main');
+    expect(apply({ kind: 'correspondence' }).role).toBe('attachment');
+  });
+
+  it('lets a print AI read stand in for its filing only where no filed version is there', () => {
+    const read = apply({
+      kind: 'vat_return',
+      period: { from: '2026-07-01', to: '2026-09-30' },
+      facts: [{ key: 'vat.1a.vat', value: 259_200, page: 2, quote: 'belast met hoog tarief 12.345 2.592' }],
+    });
+    const print = {
+      id: 'print',
+      kind: read.kind ?? 'other',
+      role: read.role ?? 'attachment',
+      readSource: 'ai' as const,
+      reference: null,
+      stampedAt: null,
+      addedAt: '2026-11-05T00:00:00.000Z',
+    };
+    // A PDF-only return: AI's print is the filing compared with the books.
+    const alone = accountantVersions('vat', [print]);
+    expect(alone.mainFileId).toBe('print');
+    const facts = new Map(read.facts.map((f) => [f.key, f.value]));
+    const group = {
+      id: 'fag_q3',
+      groupKey: 'vat:2026-Q3',
+      topic: 'vat' as const,
+      period: { from: '2026-07-01', to: '2026-09-30' },
+      periodKey: '2026-Q3',
+      fiscalYear: 2026,
+      mainFileId: alone.mainFileId,
+      files: [{ ...print, supersededBy: null, facts }],
+    };
+    expect(accountantVatBoxes(group, 'EUR').boxes.get('1a')?.vat).toBe(259_200);
+    // Beside the filed XBRL it stays a copy beside it, never a version the filing replaced.
+    const filed = { ...print, id: 'filed', role: 'main' as const, readSource: 'xbrl' as const };
+    const beside = accountantVersions('vat', [filed, print]);
+    expect(beside.mainFileId).toBe('filed');
+    expect(beside.outcomes.get('print')).toEqual({ supersededBy: null, problem: null });
   });
 
   it('keeps AI’s explanation as plain text of at most its length', () => {

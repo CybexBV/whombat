@@ -30,6 +30,7 @@ import {
   type FinanceAccountantReportInput,
 } from '../domain/finance-accountant-ai.js';
 import type { FinanceDate, PeriodKey, VatPeriod } from '../domain/finance-types.js';
+import { accountantIsFiling } from './accountant-groups.js';
 import { ACCOUNTANT_FACT_KEYS } from './accountant-taxonomy.js';
 import { decimalToMinor, knownCurrencyExponent, parseDecimalText } from './money.js';
 import { dateOf, periodRange, vatPeriodOf } from './periods.js';
@@ -461,11 +462,13 @@ export function applyAccountantAiReport(input: AccountantAiApplyInput): Accounta
   // may cover several periods and is a filing of its own.
   if (kind === 'vat_return' && period && !periodKey) problems.push({ code: 'ambiguous_period', at: null });
 
-  // What it is to its filing: AI's word, else what the rules said of the same kind, else the kind's own part. A print
-  // the rules saw as a copy stays one when AI takes it for the filing itself: grouping lets it stand in for the filing
-  // only where no version of its own is there.
+  // What it is to its filing: AI's word, else what the rules said of the same kind, else the kind's own part. AI reads
+  // only prints: of a filing made in its own format (a return, the accounts; not minutes, whose paper is the filing)
+  // its file is a copy whatever it says, and a print the rules saw as a copy stays one. Grouping lets a copy stand in
+  // for the filing only where no version of its own is there.
   const said = report.role ?? (current?.kind === kind ? current.role : defaultRoleOf(kind));
-  const role = current?.role === 'copy' && said === 'main' ? 'copy' : said;
+  const filedElsewhere = kind !== 'minutes' && accountantIsFiling({ kind, role: 'main' });
+  const role = filedElsewhere || (current?.role === 'copy' && said === 'main') ? 'copy' : said;
 
   return {
     unreadable: false,
