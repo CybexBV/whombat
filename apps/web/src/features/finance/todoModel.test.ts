@@ -3,6 +3,7 @@
  * buttons each row offers, and the header picker's rules. Facts (kinds, targets, ids), not sentences.
  */
 import type {
+  FinanceAccountantFinding,
   FinanceAdministration,
   FinanceBankLine,
   FinanceItemAsk,
@@ -1506,5 +1507,52 @@ describe('a difference with the accountant, in plain words', () => {
     expect(vatReturn.line).toContain('fin.todo.diff.return');
     expect(vatReturn.line).toContain('fin.rub.5b');
     expect(vatReturn.line).not.toContain('fin.todo.diff.books');
+  });
+});
+
+describe('a finding of the accountant’s documents', () => {
+  const finding: FinanceAccountantFinding = {
+    key: 'vat_differs:2026-Q1',
+    administrationId: 'fad_hold',
+    kind: 'vat_differs',
+    topic: 'vat',
+    period: { from: '2026-01-01', to: '2026-03-31' },
+    periodKey: '2026-Q1',
+    fiscalYear: null,
+    ours: 136100,
+    theirs: 131600,
+    difference: 4500,
+    currency: 'EUR',
+    rows: [],
+    fileIds: ['faf_q1'],
+    groupId: null,
+    suggestion: 'use_reference_vat',
+    state: 'open',
+  };
+  const row = (over: Partial<FinanceAccountantFinding> = {}) =>
+    todoRow(item({ kind: 'accountant', accountantFinding: { ...finding, ...over } }), ctx);
+
+  it('offers its suggestion first, putting it away in the menu, and opens its document', () => {
+    const r = row();
+    expect(r.chip).toBe('accountant');
+    expect(r.amount).toEqual({ cents: 4500, currency: 'EUR' });
+    expect(r.target).toEqual({
+      tab: 'reports',
+      search: { admin: 'fad_hold', report: 'from_accountant', file: 'faf_q1' },
+    });
+    const { primary, more } = rowButtons(r.actions);
+    expect(primary?.kind).toBe('accountant_apply');
+    expect(more.map((a) => a.kind)).toEqual(['accountant_dismiss', 'open']);
+  });
+
+  it('opens before putting away when it only asks the owner to look', () => {
+    const { primary, more } = rowButtons(row({ suggestion: null, difference: null }).actions);
+    expect(primary?.kind).toBe('open');
+    expect(more.map((a) => a.kind)).toEqual(['accountant_dismiss']);
+    expect(row({ difference: null }).amount).toBeNull();
+  });
+
+  it('offers no press once done', () => {
+    expect(row({ state: 'done' }).actions.map((a) => a.kind)).toEqual(['open']);
   });
 });
