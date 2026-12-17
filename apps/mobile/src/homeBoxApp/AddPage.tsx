@@ -10,8 +10,8 @@
  * passkey there (skippable), and the Home box goes in the phone's own list and opens. Someone already on it adds this
  * phone with the owner's invite link instead: at home through a Whombat that sees it, else straight at the Home box's
  * own address when the invite carries one. A Home box on the Wi-Fi whose key this phone already knows (your passkey's
- * list, its own Home list) also takes the person's passkey, with no internet needed. An owner or admin whose Whombat
- * reaches a Home Assistant that works reads so on the last screen, and Open goes into the move from it.
+ * list, its own Home list) also takes the person's passkey, with no internet needed. Open on the last screen opens the
+ * Home box; the move from Home Assistant starts from its Rooms card or Settings.
  */
 import { homeLettersInput, homeLettersReady, homeSince, PAIR_LETTERS_LENGTH } from '@whombat/client/home-box';
 import { HomeBoxV2Error } from '@whombat/client/home-box/v2';
@@ -65,8 +65,7 @@ type Stage =
   | { stage: 'joining' }
   | { stage: 'waiting'; until: string; code: string; home: string }
   /**
-   * In: `owner` when the person claimed it (or joined as its owner), who is offered its own Link; `role` theirs there,
-   * as an owner or admin may move it over from Home Assistant.
+   * In: `owner` when the person claimed it (or joined as its owner), who is offered its own Link; `role` theirs there.
    */
   | { stage: 'done'; box: string; text: string; home: string; owner: boolean; role: HomeRole };
 
