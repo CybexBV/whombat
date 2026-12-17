@@ -84,8 +84,8 @@ export function HomeBoxAddPage({
   deps?: HomeJoinDeps;
   /** Whether the phone may sign the person up for Link (never on the iPhone); a test sets it. */
   offerLink?: boolean;
-  /** Opens the Home box once the phone is on it; `migrate`: on into the move from Home Assistant. */
-  onOpen: (box: string, migrate: boolean) => void;
+  /** Opens the Home box once the phone is on it. */
+  onOpen: (box: string) => void;
   back?: string;
 }) {
   const theme = useTheme();
@@ -245,7 +245,7 @@ export function HomeBoxAddPage({
         handle: at.box as never,
       });
       boxes.refresh();
-      onOpen(peer, false);
+      onOpen(peer);
     } finally {
       setPasskeyBusy(false);
     }
@@ -455,7 +455,7 @@ export function HomeBoxAddPage({
               label={fillWords(w.open, { home: stage.home })}
               size="lg"
               style={{ marginTop: 8 }}
-              onPress={() => onOpen(stage.box, false)}
+              onPress={() => onOpen(stage.box)}
             />
           </>
         )}

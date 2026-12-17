@@ -136,11 +136,7 @@ export function HomeBoxAddScreen({ route, navigation }: ScreenProps<'HomeBoxAdd'
     <HomeBoxAddPage
       {...(route.params?.invite !== undefined && { invite: route.params.invite })}
       defaultName={me.name}
-      onOpen={(box, migrate) => {
-        navigation.replace('HomeBox', { box });
-        // A Whombat of the person's reaches a Home Assistant that works: Open goes on into the move from it.
-        if (migrate) navigation.push('HomeBoxMigrate', { box });
-      }}
+      onOpen={(box) => navigation.replace('HomeBox', { box })}
     />
   );
 }
