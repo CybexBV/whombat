@@ -420,7 +420,7 @@ export function summarizeNetworkProbes(probes: readonly PixelNetworkProbeResult[
   if (decisive.length === 0) return 'inconclusive';
 
   const okCount = decisive.filter((p) => p.status === 'ok').length;
-  if (okCount === decisive.length) return 'healthy';
+  if (okCount === probes.length) return 'healthy';
 
   const anyIpOk = decisive.some((p) => p.kind === 'ip_reachability' && p.status === 'ok');
   const anyDnsFailed = decisive.some((p) => p.status === 'dns_failed');

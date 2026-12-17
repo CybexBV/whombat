@@ -3,10 +3,12 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import type { PixelManagement, ThingActionBody } from '@whombat/core';
 import { expect, it, vi } from 'vitest';
 import { loadCatalogPart } from '../../../i18n/parts';
+import type { PixelEngineSession } from './engine';
 import { createPixelMaintenanceClient } from './maintenance';
 import { createMockPixelSession, HEALTHY_SAFETY_STDOUT } from './maintenance/_testHarness';
-import { safetyContext } from './model';
+import { SAFETY_VALID_MS, safetyContext } from './model';
 import { pressSetting } from './ownerActions';
+import { ScreenStage } from './ScreenStage';
 import { SettingsCopy } from './SettingsCopy';
 
 const pixel: PixelManagement = {
@@ -104,4 +106,54 @@ it('withdraws update approval when the owner page goes missing during the last A
   } finally {
     tools.dispose();
   }
+});
+
+it('pauses visible controls when the next Android check stalls without keyboard focus', async ({
+  onTestFinished,
+}) => {
+  await loadCatalogPart('pixel');
+  vi.useFakeTimers();
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  const detach = vi.fn();
+  const valid = { interactionAllowed: true, blockReasons: [], checkedAtMs: Date.now() };
+  const readSafetyState = vi
+    .fn()
+    .mockResolvedValueOnce(valid)
+    .mockResolvedValueOnce(valid)
+    .mockImplementation(() => new Promise(() => {}));
+  const session = {
+    maintenance: { readSafetyState },
+    startScreen: async () => ({
+      size: { width: 1080, height: 2400 },
+      attachPointer: () => detach,
+      releaseAll: vi.fn(),
+      close: async () => {},
+    }),
+  } as unknown as PixelEngineSession;
+  render(
+    <ScreenStage
+      session={session}
+      pageStamp={1}
+      showAsked={0}
+      read={() => ({ current: true, readAt: Date.now(), pixel })}
+    />,
+  );
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Show the screen' }));
+  });
+  await act(async () => {
+    fireEvent.click(screen.getByRole('switch'));
+  });
+  const back = screen.getByRole('button', { name: 'Back' }) as HTMLButtonElement;
+  expect(back.disabled).toBe(false);
+  expect(screen.queryByRole('textbox')).toBeTruthy();
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(SAFETY_VALID_MS + 500);
+  });
+  expect(detach).toHaveBeenCalledOnce();
+  expect(back.disabled).toBe(true);
+  expect(screen.queryByRole('textbox')).toBeNull();
+  expect(screen.getByRole('status').textContent).toMatch(/paused/);
 });

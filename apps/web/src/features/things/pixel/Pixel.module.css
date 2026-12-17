@@ -804,6 +804,8 @@ dd.toneMut {
 }
 
 .phoneCover {
+  --btn: var(--code-text);
+  --btnfg: var(--code);
   position: absolute;
   inset: 0;
   display: flex;

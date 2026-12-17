@@ -214,9 +214,13 @@ export function ScreenStage({
     const poll = setInterval(() => void probe(), SAFETY_POLL_MS);
     // A reading that doesn't come back in time is no reading.
     const watch = setInterval(() => {
-      if (!allowedNow() && detachRef.current) {
-        detach();
+      const expired = gateRef.current;
+      if (expired.allowed && !allowedNow()) {
+        if (detachRef.current) detach();
         setKeys(false);
+        // Keep the controls in sync even when no key has focus. A newer probe wins.
+        const reason = pageAllows(readRef.current()) ?? 'context_stale';
+        setGate((current) => (current === expired ? { allowed: false, reason, at: expired.at } : current));
       }
     }, 500);
     return () => {

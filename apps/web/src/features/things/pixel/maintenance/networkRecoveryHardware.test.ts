@@ -219,7 +219,14 @@ describe('Pixel live safe network tests (Item 8)', () => {
     });
     expect(result.probes[0]?.status).toBe('timeout');
     expect(result.probes[1]?.status).toBe('ok');
-    expect(result.summary).toBe('healthy');
+    expect(result.summary).toBe('partial');
+    expect(summarizeNetworkProbes(result.probes.slice(0, 1))).toBe('inconclusive');
+    expect(summarizeNetworkProbes(result.probes.slice(1))).toBe('healthy');
+    for (const status of ['permission_denied', 'unsupported'] as const) {
+      expect(
+        summarizeNetworkProbes(result.probes.map((probe, i) => (i === 0 ? { ...probe, status } : probe))),
+      ).toBe('partial');
+    }
     client.dispose();
   });
 });
