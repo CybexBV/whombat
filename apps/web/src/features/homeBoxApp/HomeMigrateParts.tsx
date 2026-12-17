@@ -1,31 +1,25 @@
 /**
- * The move from Home Assistant outside its own page (docs/decisions/home.md): its card on Home's Rooms, the line under
- * Home's rooms while Home listens, and Settings' Home Assistant and Migrate rows. Kept apart from the wizard, so Home
- * and Settings don't load it. From Home API 2.22, and on any Home box whose Shadow needs no good days, Shadow only
- * pauses control, so the card and the row say neither a week to wait nor good days, and the card reads no score.
+ * Migrate from Home Assistant outside its own pages (Home API 2.23; `docs/design-handoff/home-migrate/`): the card on
+ * Rooms in each state, the line under the rooms while Home only reads, and the row in the Home box's Settings. Kept
+ * apart from the move's pages, so Rooms and Settings don't load them.
  */
 
 import { Link } from '@tanstack/react-router';
+import { BrandMark } from '@whombat/brand/react';
 import {
-  type HomeMigrateSplit,
   type HomeOverview,
   homeBoxName,
-  homeClearImportMayRun,
-  homeClearImportSpoken,
-  homeMigrateCardView,
-  homeMigrateHaRow,
-  homeMigrateMayRun,
-  homeMigrateScoreless,
-  homeMigrateSettingsRow,
-  homeMigrateShadowNote,
-  homeMigrateWords,
-  homeMigrationSpoken,
-  homeMoveInSpoken,
-  homeMoveInWords,
+  homeMoveCardView,
+  homeMoveConnectView,
+  homeMoveMayRun,
+  homeMoveReadsNote,
+  homeMoveSettingsRow,
+  homeMoveSpoken,
+  homeMoveWords,
 } from '@whombat/client/home-box-app';
-import { useHomeAssistantConnection, useHomeMigration } from '@whombat/client/home-box-app/react';
-import { ArrowLeftRight, Check, Ear, Info } from 'lucide-react';
-import { useId, useMemo } from 'react';
+import { useHomeHaCandidates, useHomeMigration, useHomePeople } from '@whombat/client/home-box-app/react';
+import { Check, Eye, TriangleAlert, X } from 'lucide-react';
+import { useState, useSyncExternalStore } from 'react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { useWebI18n } from '../../i18n/provider';
@@ -35,7 +29,18 @@ import { ShadowLine } from '../homeBox/homeParts';
 import type { HomeBoxHere } from './context';
 import p from './HomeMigrateParts.module.css';
 
-/** The move's card at the top of Home's Rooms. */
+/** Where this device remembers that the person closed the card after Take over, per Home box. */
+const closedKey = (box: string) => `whombat.homeMove.doneClosed.${box}`;
+
+function closedAt(box: string): string | null {
+  try {
+    return globalThis.localStorage?.getItem(closedKey(box)) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** The move's card at the top of Rooms. */
 export function HomeMigrateCard({
   here,
   overview,
@@ -44,188 +49,139 @@ export function HomeMigrateCard({
   overview: HomeOverview | undefined;
 }) {
   const { tag } = useWebI18n();
+  const spoken = homeMoveSpoken(here.version);
   const card = overview?.migration ?? null;
-  const can = homeMigrateMayRun(here.role) && homeMigrationSpoken(here.version);
-  // From 2.22 Shadow has no score and no good days: nothing to read for it, and no week to wait out.
-  const scoreless = homeMoveInSpoken(here.version) || homeMigrateScoreless(card?.shadow);
-  // Today's score is in the move itself, which only owners and admins read.
-  const migration = useHomeMigration(here.app, can && card?.state === 'shadow' && !scoreless);
-  const view = card
-    ? homeMigrateCardView(card, {
-        locale: tag,
-        role: here.role,
-        offer: null,
-        matched: scoreless ? null : (migration.data?.shadow?.today?.matched ?? null),
-        scoreless,
-      })
+  const runs = homeMoveMayRun(here.role) && spoken;
+  const migration = useHomeMigration(here.app, runs && !!card);
+  const people = useHomePeople(here.app, spoken && !!card && card.state !== 'not_started');
+  const owner = people.data?.people.find((x) => x.role === 'owner')?.name ?? null;
+  // Before the move starts, the card shows only while a Whombat of the person's reaches a Home Assistant that works.
+  const starting = runs && card?.state === 'not_started';
+  const hub = here.hub;
+  const whombats = useSyncExternalStore(hub.subscribe, hub.haWhombats, hub.haWhombats);
+  const candidates = useHomeHaCandidates(starting ? whombats : [], starting);
+  const reaches = starting
+    ? (homeMoveConnectView(candidates.answers, homeBoxName(here.entry), { locale: tag }).rows.find(
+        (r) => r.state === 'works',
+      )?.whombat ?? null)
     : null;
-
+  const [closed, setClosed] = useState(() => closedAt(here.box));
+  if (!spoken || !card) return null;
+  const mig = migration.data ?? null;
+  const view = homeMoveCardView(
+    { card, migration: mig, role: here.role, home: homeBoxName(here.entry), owner, reaches },
+    { locale: tag },
+  );
   if (!view) return null;
-  const to = `${here.base}/migrate`;
-  const icon = view.icon === 'ear' ? Ear : view.icon === 'check' ? Check : ArrowLeftRight;
+  if (view.closable && closed && closed === (mig?.done ?? card.state)) return null;
+  const close = () => {
+    const at = mig?.done ?? card.state;
+    try {
+      globalThis.localStorage?.setItem(closedKey(here.box), at);
+    } catch {
+      // Without storage the card closes for now and comes back next time.
+    }
+    setClosed(at);
+  };
+  const icon =
+    view.icon === 'ha' ? (
+      <BrandMark mark="homeassistant" size={18} />
+    ) : (
+      <Icon icon={view.icon === 'eye' ? Eye : view.icon === 'check' ? Check : TriangleAlert} size={18} />
+    );
   return (
     <section className={cx(sec.card, p.mig)} role="status" data-home-migrate-card={view.kind}>
-      <span className={cx(p.ic, view.kind === 'ready' && p.icOk)} aria-hidden="true">
-        <Icon icon={icon} size={18} />
+      <span
+        className={cx(p.ic, view.tone === 'ok' && p.ok, view.tone === 'warn' && p.warn)}
+        aria-hidden="true"
+      >
+        {icon}
       </span>
       <div className={p.tx}>
         <b>{view.title}</b>
-        <small>{view.line}</small>
-        {view.dots ? (
-          <div className={p.dots} aria-hidden="true" data-home-migrate-dots="">
-            {Array.from({ length: view.dots.of }, (_, i) => (
+        {view.line ? <small>{view.line}</small> : null}
+        {view.bars ? (
+          <div className={p.bar} aria-hidden="true" data-home-migrate-bars="">
+            {view.bars.map((b, i) => (
               <i
-                // biome-ignore lint/suspicious/noArrayIndexKey: seven dots, one per day, never reordered
+                // biome-ignore lint/suspicious/noArrayIndexKey: one bar per step of Take over, in order
                 key={i}
-                className={cx(
-                  i < (view.dots?.good ?? 0) && p.dotGood,
-                  i === view.dots?.good && view.dots.today && p.dotToday,
-                )}
+                className={cx(b === 'done' && p.d, b === 'look' && p.l, b === 'busy' && p.b)}
               />
             ))}
           </div>
         ) : null}
       </div>
-      {view.action ? (
+      {view.button ? (
         <Link
-          to={to as never}
-          search={(view.kind === 'ready' ? { take: true } : {}) as never}
-          className={cx(p.btn, view.primary && p.pri)}
+          to={`${here.base}/migrate` as never}
+          className={cx(p.btn, view.button.primary && p.pri)}
           data-home-migrate-card-open=""
         >
-          {view.action}
+          {view.button.label}
         </Link>
+      ) : null}
+      {view.closable ? (
+        <button
+          type="button"
+          className={p.x}
+          aria-label={homeMoveWords(tag).close}
+          onClick={close}
+          data-home-migrate-card-close=""
+        >
+          <Icon icon={X} size={16} />
+        </button>
       ) : null}
     </section>
   );
 }
 
-/** The line under Home's rooms while Home listens: it only watches. */
-export function HomeMigrateShadowLine({ overview }: { overview: HomeOverview | undefined }) {
+/** The line under the rooms while Home only reads: nothing goes to the devices until Take over. */
+export function HomeMigrateReadsLine({
+  here,
+  overview,
+}: {
+  here: HomeBoxHere;
+  overview: HomeOverview | undefined;
+}) {
   const { tag } = useWebI18n();
-  const text = homeMigrateShadowNote(overview?.migration, { locale: tag });
-  return text ? <ShadowLine text={text} icon={Info} /> : null;
+  const state = overview?.migration?.state ?? null;
+  const spoken = homeMoveSpoken(here.version);
+  const people = useHomePeople(here.app, spoken && state === 'shadow' && here.role !== 'owner');
+  const owner = people.data?.people.find((x) => x.role === 'owner')?.name ?? null;
+  const text = spoken ? homeMoveReadsNote(state, here.role, owner, { locale: tag }) : null;
+  return text ? <ShadowLine text={text} icon={Eye} /> : null;
 }
 
-function Split({ s }: { s: HomeMigrateSplit }) {
-  return (
-    <>
-      {s.before}
-      {s.hole ? <span className={p.mono}>{s.hole}</span> : null}
-      {s.after}
-    </>
-  );
-}
-
-/**
- * Settings' two rows for owners and admins: the Home Assistant the Home box moves from (Change picks another, through
- * the move's first step) and where the move stands, with the way back into it.
- */
+/** Settings' row for owners and admins: where the move stands, and the way back into it. */
 export function HomeMigrateSettingsRows({ here }: { here: HomeBoxHere }) {
   const { tag } = useWebI18n();
-  const w = useMemo(() => homeMigrateWords(tag), [tag]);
-  const can =
-    homeMigrateMayRun(here.role) && homeMigrationSpoken(here.version) && here.state.phase === 'open';
-  const scoreless = homeMoveInSpoken(here.version);
-  const migration = useHomeMigration(here.app, can);
-  const conn = useHomeAssistantConnection(here.app, can);
-  const waitsId = useId();
-  if (!can || !migration.data) return null;
-  const o = { locale: tag };
-  const home = homeBoxName(here.entry);
-  const ha = homeMigrateHaRow(migration.data, conn.data ?? null, home, o);
-  // At 2.22 Shadow counts no good days: where it stands, and that Take over waits on nobody.
-  const row = homeMigrateSettingsRow(migration.data, {
-    ...o,
-    matched: scoreless ? null : (migration.data.shadow?.today?.matched ?? null),
-    scoreless,
+  const spoken = homeMoveSpoken(here.version);
+  const can = homeMoveMayRun(here.role) && here.state.phase === 'open';
+  const migration = useHomeMigration(here.app, can && spoken);
+  if (!can || (spoken && !migration.data)) return null;
+  const row = homeMoveSettingsRow(migration.data, here.role, homeBoxName(here.entry), spoken, {
+    locale: tag,
   });
-  const to = `${here.base}/migrate`;
-  const started = migration.data.state !== 'not_started';
-  // The owner's alone, even before the move starts again: an import may outlive the move's progress.
-  const clearable = homeClearImportSpoken(here.version) && homeClearImportMayRun(here.role);
+  if (!row) return null;
   return (
-    <>
-      <div className={cx(hb.row, hb.rowWithAction)} data-home-box-row="home-assistant">
-        <dt className={hb.rowLabel}>{ha.title}</dt>
-        <dd className={hb.rowText}>
-          {ha.text ? <Split s={ha.text} /> : ha.none}
-          {ha.state ? (
-            <span className={p.chipLine}>
-              <span className={cx(p.chip, ha.state.tone === 'ok' ? p.chipOk : p.chipWarn)}>
-                {ha.state.tone === 'ok' ? <span className={p.st} aria-hidden="true" /> : null}
-                {ha.state.text}
-              </span>
-            </span>
-          ) : null}
-          {ha.changeWaits ? (
-            <small className={hb.rowSmall} id={waitsId}>
-              {ha.changeWaits}
-            </small>
-          ) : null}
-        </dd>
-        <div className={p.rowAct}>
-          {ha.changeWaits ? (
-            // Home runs part of the home: Hand back must reach the Home Assistant it took over from.
-            <button
-              type="button"
-              className={cx(p.btn, p.sm)}
-              disabled
-              aria-describedby={waitsId}
-              data-home-migrate-ha-change="waits"
-            >
-              {w.change}
-            </button>
-          ) : (
-            <Link
-              to={to as never}
-              search={(ha.text && started ? { pick: true } : {}) as never}
-              className={cx(p.btn, p.sm)}
-              data-home-migrate-ha-change=""
-            >
-              {ha.text ? w.change : w.start}
-            </Link>
-          )}
-        </div>
-      </div>
-      <div className={cx(hb.row, hb.rowWithAction)} data-home-box-row="migrate">
-        <dt className={hb.rowLabel}>{row.title}</dt>
-        <dd className={hb.rowText}>
-          {row.strong ? <b className={hb.rowLead}>{row.strong}</b> : null}
-          {row.text}
-          {row.note ? <small className={hb.rowSmall}>{row.note}</small> : null}
-          {started && scoreless ? (
-            <Link
-              to={to as never}
-              search={{ restart: true } as never}
-              className={cx(p.btn, p.sm, p.restart)}
-              data-home-migrate-restart=""
-            >
-              {homeMoveInWords(tag).restart.label}
-            </Link>
-          ) : null}
-          {clearable ? (
-            <Link
-              to={to as never}
-              search={{ clear: true } as never}
-              className={cx(p.btn, p.sm, p.restart, p.danger)}
-              data-home-migrate-clear=""
-            >
-              {homeMoveInWords(tag).clear.label}
-            </Link>
-          ) : null}
-        </dd>
+    <div className={cx(hb.row, row.button && hb.rowWithAction)} data-home-box-row="migrate">
+      <dt className={hb.rowLabel}>{row.title}</dt>
+      <dd className={hb.rowText}>
+        {row.strong ? <b className={hb.rowLead}>{row.text}</b> : row.text}
+        {row.note ? <small className={hb.rowSmall}>{row.note}</small> : null}
+      </dd>
+      {row.button ? (
         <div className={p.rowAct}>
           <Link
-            to={to as never}
-            search={(row.action === 'take' ? { take: true } : {}) as never}
-            className={cx(p.btn, p.sm, row.primary && p.pri, row.ghost && p.ghost)}
-            data-home-migrate-row={migration.data.state}
+            to={`${here.base}/migrate` as never}
+            className={cx(p.btn, p.sm, row.button.primary && p.pri)}
+            data-home-migrate-row={migration.data?.state ?? 'old'}
           >
-            {row.action === 'start' ? w.start : row.action === 'take' ? w.takeOver.take : w.open}
+            {row.button.label}
           </Link>
         </div>
-      </div>
-    </>
+      ) : null}
+    </div>
   );
 }

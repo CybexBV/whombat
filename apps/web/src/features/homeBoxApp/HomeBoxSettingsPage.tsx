@@ -132,7 +132,7 @@ function Settings({ here }: { here: HomeBoxHere }) {
                 rules={homeRulesSpoken(here.state.api)}
               />
             ) : null}
-            {/* The move from Home Assistant, for owners and admins: which one, and where it stands. */}
+            {/* Migrate from Home Assistant, for owners and admins: where it stands, and the way back into it. */}
             {powers.setUp && here.state.phase === 'open' ? <HomeMigrateSettingsRows here={here} /> : null}
             {role && roleView ? (
               <div className={hb.row} data-home-box-row="you">
