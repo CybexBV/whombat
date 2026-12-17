@@ -1,6 +1,6 @@
 /**
  * The web app's words in parts. What every page may show loads with the page (`EN_BOOT`, `en.ts`); Finance's words
- * (`fin.*`) and the servers' (`srv.*`) are chunks of their own, fetched with the screens that show them
+ * (`fin.*`), the servers' (`srv.*`) and the owner's Pixel tools' (`px.*`) are chunks of their own, fetched with the screens that show them
  * (`withCatalogParts` around those routes' imports), and their Dutch only while Dutch is shown. A key whose part isn't
  * here yet reads as empty and fetches its part; the provider draws the page again once it's here.
  */
@@ -8,7 +8,7 @@ import type { MessageValue } from '@whombat/core/i18n';
 import { EAGER_PARTS } from './eagerParts';
 import { EN_BOOT, type WebCatalog } from './en';
 
-export type CatalogPart = 'finance' | 'servers';
+export type CatalogPart = 'finance' | 'servers' | 'pixel';
 type Words = Readonly<Record<string, MessageValue>>;
 
 const PARTS: Record<CatalogPart, { prefix: string; en: () => Promise<Words>; nl: () => Promise<Words> }> = {
@@ -21,6 +21,11 @@ const PARTS: Record<CatalogPart, { prefix: string; en: () => Promise<Words>; nl:
     prefix: 'srv.',
     en: () => import('./en-servers').then((m) => m.EN_SERVERS),
     nl: () => import('./nl-servers').then((m) => m.NL_SERVERS),
+  },
+  pixel: {
+    prefix: 'px.',
+    en: () => import('./en-pixel').then((m) => m.EN_PIXEL),
+    nl: () => import('./nl-pixel').then((m) => m.NL_PIXEL),
   },
 };
 

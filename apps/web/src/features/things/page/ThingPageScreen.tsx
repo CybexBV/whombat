@@ -100,6 +100,8 @@ import { FindMyTab } from '../findmy/FindMyTab';
 import { FindMyTimelineTab } from '../findmy/FindMyTimelineTab';
 import { BackupsKeptHere } from '../KeptHere';
 import { AppLink, ConfirmDialog, Skeleton, useChangeRunner } from '../parts';
+import { PIXEL_TAB } from '../pixel/model';
+import { PixelToolsSlot } from '../pixel/PixelToolsSlot';
 import { PAGE_FRESH_MS, thingPageInput } from '../prefetch';
 import { HoldLine, KeepQuietDialog, useKeepsQuiet, useThingKeepQuiet } from '../quiet/KeepQuiet';
 import { SettingsCopyCard } from '../quiet/SettingsCopyCard';
@@ -371,6 +373,10 @@ export function ThingPageScreen({ burrow, thing }: ThingPageScreenProps) {
               {/* What the assistant found out, at the top of the Summary (look-research-web.md AP-5906). */}
               {summary && page.research ? (
                 <LookCard burrow={burrow} page={page} onAsk={() => ctx.onAsk()} />
+              ) : null}
+              {/* The owner's own tools for a Link Gateway's Pixel, above what the box reads of it. */}
+              {tab === PIXEL_TAB && page.pixel ? (
+                <PixelToolsSlot burrow={burrow} thing={thing} timeZone={timeZone} query={query} />
               ) : null}
               <Dashboard panels={panels} ctx={ctx} />
               {/* A NAS that keeps this Whombat's backups (backup-places.md AP-6710). */}
