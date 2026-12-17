@@ -782,7 +782,7 @@ export const HOME_WORKFLOWS_NL: TranslatedTree<typeof HOME_WORKFLOWS_EN> = {
     },
     operation: { switch: 'Schakelaar: aan is open of draaiend', valve: 'Klep: 100 % of 0 %' },
     zoneReading: { on: 'Aan zolang er water stroomt', open: 'Open zolang er water stroomt' },
-    zoneMeasures: { position: 'De stand van de klep', flow: 'Waterstroom (een stromingsschakelaar)' },
+    zoneMeasures: { position: 'Klepstand', flow: 'Waterstroom' },
     rainReading: { on: 'Aan zolang het regent', open: 'Open zolang het regent', mmh: 'Regen in mm/u' },
     whenUnknown: { skip: 'Water geven overslaan', water: 'Toch water geven' },
     rehearsal: { record: 'Alleen vastleggen', send: 'Versturen, gemarkeerd als oefening' },

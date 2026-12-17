@@ -9,8 +9,9 @@
  *
  * There are no baselines: these check what a picture can't promise by itself. The page says it rehearses at the top,
  * nothing is wider than the screen, no control's words spill out of it, every control is a 44px target on a phone, text
- * keeps WCAG AA contrast in both themes, and focus goes to a sheet's title and back to the button that opened it. Every
- * state is also saved to `tmp/visual/home-workflows/` to look at.
+ * keeps WCAG AA contrast in both themes, focus goes to a sheet's title and back to the button that opened it, and a
+ * zone's chosen feedback shows its words whole at twice the text size. Every state is also saved to
+ * `tmp/visual/home-workflows/` to look at.
  */
 import { mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -75,6 +76,33 @@ async function showMeasurement(field: Locator) {
   await field.evaluate((el) => el.parentElement?.scrollIntoView({ block: 'center', behavior: 'instant' }));
   await expect(field).toBeInViewport({ ratio: 1 });
   await expect(field.locator('..')).toBeInViewport({ ratio: 0.95 });
+}
+
+/**
+ * How wide a select must be to show its chosen option's words whole, beside how wide it is. A select's own box always
+ * holds its words, cut off or not, so a hidden copy beside it, with only that option and as wide as its content, says
+ * what the words need: the same font, padding and arrow.
+ */
+async function chosenWidth(select: Locator) {
+  return select.evaluate((el: HTMLSelectElement) => {
+    const words = el.selectedOptions[0]?.text ?? '';
+    const copy = el.cloneNode(false) as HTMLSelectElement;
+    for (const attr of ['id', 'aria-describedby', 'aria-invalid']) copy.removeAttribute(attr);
+    copy.setAttribute('aria-hidden', 'true');
+    copy.tabIndex = -1;
+    copy.append(new Option(words));
+    Object.assign(copy.style, {
+      position: 'absolute',
+      visibility: 'hidden',
+      width: 'max-content',
+      minWidth: '0',
+      maxWidth: 'none',
+    });
+    el.after(copy);
+    const needs = copy.getBoundingClientRect().width;
+    copy.remove();
+    return { words, needs, has: el.getBoundingClientRect().width };
+  });
 }
 
 async function shot(page: Page, name: string) {
@@ -445,6 +473,31 @@ test('at twice the text size everything still fits on a phone', async ({ page })
     await settle(page, 150);
     expectClean(await inspect(page, ITEM, true), `the lawn's flow switch, large text, ${theme}`);
     await shot(page, `flow-large-${theme}`);
+  }
+});
+
+test("at twice the text size a zone's chosen feedback shows its words whole on a phone", async ({ page }) => {
+  for (const lang of LANGS) {
+    const w = wordsOf(lang);
+    const card = await openDraft(page, 'flow', 'light', lang, 390, true);
+    await card.getByRole('button', { name: fillWords(w.setup.editOf, { item: LAWN }), exact: true }).click();
+    const sheet = page.locator(ITEM);
+    await expect(sheet.locator('h2')).toBeFocused();
+    const measures = sheet.getByRole('combobox', { name: w.field.measures, exact: true });
+    await expect(measures).toHaveValue('flow');
+    for (const option of ['flow', 'position'] as const) {
+      await measures.selectOption(option);
+      await expect(measures.locator('option:checked')).toHaveText(w.choice.zoneMeasures[option]);
+      await expect(measures).toHaveAccessibleDescription(w.choiceHint.zoneMeasures[option]);
+      await showMeasurement(measures);
+      await settle(page, 150);
+      const { words, needs, has } = await chosenWidth(measures);
+      const said = `${lang}, ${option}: “${words}” needs ${Math.ceil(needs)}px of the select's ${Math.floor(has)}px`;
+      expect.soft(needs, said).toBeLessThanOrEqual(has + 0.5);
+      await shot(page, `measures-large-${option}-${lang}`);
+    }
+    await page.keyboard.press('Escape');
+    await expect(sheet).toHaveCount(0);
   }
 });
 

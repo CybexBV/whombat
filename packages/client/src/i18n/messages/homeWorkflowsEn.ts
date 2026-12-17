@@ -763,7 +763,7 @@ export const HOME_WORKFLOWS_EN = {
     alertRole: { member: 'Members and up', admin: 'Admins and the owner', owner: 'Only the owner' },
     operation: { switch: 'Switch: on is open or running', valve: 'Valve: 100 % or 0 %' },
     zoneReading: { on: 'On while water flows', open: 'Open while water flows' },
-    zoneMeasures: { position: 'The valve’s position', flow: 'Water flow (a flow switch)' },
+    zoneMeasures: { position: 'Valve position', flow: 'Water flow' },
     rainReading: { on: 'On while it rains', open: 'Open while it rains', mmh: 'Rain in mm/h' },
     whenUnknown: { skip: 'Skip watering', water: 'Water anyway' },
     rehearsal: { record: 'Only record them', send: 'Send them, marked as a rehearsal' },
