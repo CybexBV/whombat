@@ -162,7 +162,7 @@ describe('Pixel live safety checks (Android 17 KeyguardServiceDelegate + telepho
     expect(wrongDevice.blockReasons).toContain('device_mismatch');
   });
 
-  it('permits offlineRecovery for screen_activity/file_write/network_test while still blocking update_screen', () => {
+  it('reserves offlineRecovery for the Gateway settings screen and verified repairs', () => {
     const snap = parseSafetyOutput(HEALTHY_SAFETY_STDOUT, {
       context: {
         gatewayIdle: false,
@@ -172,11 +172,33 @@ describe('Pixel live safety checks (Android 17 KeyguardServiceDelegate + telepho
       },
       nowMs: NOW,
     });
-    expect(snap.interactionAllowed).toBe(true);
+    expect(snap.interactionAllowed).toBe(false);
     expect(evaluateSafetyPolicy(snap, 'screen_activity')).toEqual([]);
-    expect(evaluateSafetyPolicy(snap, 'file_write')).toEqual([]);
-    expect(evaluateSafetyPolicy(snap, 'network_test')).toEqual([]);
+    for (const policy of ['screen_input', 'file_read', 'file_write', 'network_test'] as const) {
+      expect(evaluateSafetyPolicy(snap, policy)).toContain('gateway_busy');
+    }
     expect(evaluateSafetyPolicy(snap, 'update_screen')).toContain('gateway_busy');
+  });
+
+  it('requires an unlocked user, confirmed boot, fresh status and no Android audio call', () => {
+    for (const [before, after] of [
+      ['bt.done=1', ''],
+      ['bt.ce=true', 'bt.ce=false'],
+      ['aud.mode=MODE_NORMAL', 'aud.mode=MODE_IN_COMMUNICATION'],
+      ['dev.model=Pixel 9 Pro XL', ''],
+    ] as const) {
+      const snap = parseSafetyOutput(HEALTHY_SAFETY_STDOUT.replace(before, after), {
+        context: makeHealthyContext(NOW),
+        nowMs: NOW,
+      });
+      expect(snap.interactionAllowed, before).toBe(false);
+      expect(evaluateSafetyPolicy(snap, 'screen_input').length).toBeGreaterThan(0);
+    }
+    const unstamped = parseSafetyOutput(HEALTHY_SAFETY_STDOUT, {
+      context: { gatewayIdle: true, backupActive: false },
+    });
+    expect(unstamped.interactionAllowed).toBe(false);
+    expect(evaluateSafetyPolicy(unstamped, 'file_write')).toContain('context_stale');
   });
 
   it('coalesces concurrent readSafetyState calls and lets one caller abort without killing the other', async () => {

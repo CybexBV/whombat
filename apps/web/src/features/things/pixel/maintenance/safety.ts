@@ -91,13 +91,13 @@ export interface PixelSafetySnapshot {
   readonly contextFresh: boolean | null;
   /**
    * True only when ADB readings confirm keyguard is unambiguously unlocked, Android modems
-   * are idle, boot is not incomplete, and device identity matches. Does NOT include caller
+   * are idle, boot and first unlock are complete, and device identity matches. Does NOT include caller
    * backup/Gateway checks — use `interactionAllowed` for full gating.
    */
   readonly adbSafeForInput: boolean;
   /**
    * Fail-closed full gate for remote screen input and interactive controls: requires
-   * `adbSafeForInput`, `backupActive === false`, `(gatewayIdle === true || offlineRecovery)`,
+   * `adbSafeForInput`, `backupActive === false`, `gatewayIdle === true`,
    * and fresh caller context.
    */
   readonly interactionAllowed: boolean;
@@ -359,7 +359,7 @@ export function parseSafetyOutput(
   // Telephony + audio call check.
   const tel = parseTelephonyEvents(telEvents);
   let line: PixelLineState = tel.line;
-  if (audioMode === 'in_call' || audioMode === 'call_screening') {
+  if (audioMode === 'in_call' || audioMode === 'call_screening' || audioMode === 'in_communication') {
     line = 'active_call';
   } else if (audioMode === 'ringtone' && line !== 'active_call') {
     line = 'ringing';
@@ -367,15 +367,11 @@ export function parseSafetyOutput(
   const lineIdle: boolean | null = line === 'idle' ? true : line === 'unknown' ? null : false;
 
   // Verify connected device identity against expectedDevice (and session banner when available).
-  let deviceVerified = true;
-  const expectedModel = options.expectedDevice?.model ?? options.banner?.model;
-  const expectedDeviceName = options.expectedDevice?.device ?? options.banner?.device;
-  if (expectedModel && model !== expectedModel) {
-    deviceVerified = false;
-  }
-  if (expectedDeviceName && device !== expectedDeviceName) {
-    deviceVerified = false;
-  }
+  const deviceVerified =
+    model === (options.expectedDevice?.model ?? 'Pixel 9 Pro XL') &&
+    device === (options.expectedDevice?.device ?? 'komodo') &&
+    (!options.banner?.model || model === options.banner.model) &&
+    (!options.banner?.device || device === options.banner.device);
 
   // Caller context freshness and backup/Gateway flags.
   const ctx = options.context;
@@ -387,7 +383,7 @@ export function parseSafetyOutput(
   if (typeof ctx?.capturedAtMs === 'number' && Number.isFinite(ctx.capturedAtMs)) {
     const maxAgeMs =
       typeof ctx.maxAgeMs === 'number' && Number.isFinite(ctx.maxAgeMs) && ctx.maxAgeMs > 0
-        ? ctx.maxAgeMs
+        ? Math.min(ctx.maxAgeMs, DEFAULT_SAFETY_CONTEXT_MAX_AGE_MS)
         : DEFAULT_SAFETY_CONTEXT_MAX_AGE_MS;
     const ageMs = checkedAtMs - ctx.capturedAtMs;
     // Reject stale timestamps and implausibly far-future timestamps (> 5 s clock skew).
@@ -396,8 +392,8 @@ export function parseSafetyOutput(
 
   const blockReasons: PixelSafetyBlockReason[] = [];
   if (!deviceVerified) blockReasons.push('device_mismatch');
-  if (bootCompleted === false) blockReasons.push('boot_incomplete');
-  if (userUnlocked === false) blockReasons.push('user_locked');
+  if (bootCompleted !== true) blockReasons.push('boot_incomplete');
+  if (userUnlocked !== true) blockReasons.push('user_locked');
 
   if (keyguard === 'locked') blockReasons.push('keyguard_locked');
   else if (keyguard === 'unknown') blockReasons.push('keyguard_unknown');
@@ -407,24 +403,13 @@ export function parseSafetyOutput(
   else if (line === 'ringing') blockReasons.push('line_ringing');
   else if (line === 'unknown') blockReasons.push('line_unknown');
 
-  if (contextFresh === false) blockReasons.push('context_stale');
-
+  const adbSafeForInput = blockReasons.length === 0;
+  if (contextFresh !== true) blockReasons.unshift('context_stale');
   if (backupActive === true) blockReasons.push('backup_active');
   else if (backupActive === null) blockReasons.push('backup_unknown');
-
-  if (!offlineRecovery) {
-    if (gatewayIdle === false) blockReasons.push('gateway_busy');
-    else if (gatewayIdle === null) blockReasons.push('gateway_status_unknown');
-  }
-
-  const adbSafeForInput =
-    deviceVerified && bootCompleted !== false && keyguard === 'unlocked' && line === 'idle';
-
-  const interactionAllowed =
-    adbSafeForInput &&
-    contextFresh !== false &&
-    backupActive === false &&
-    (gatewayIdle === true || offlineRecovery);
+  if (gatewayIdle === false) blockReasons.push('gateway_busy');
+  else if (gatewayIdle === null) blockReasons.push('gateway_status_unknown');
+  const interactionAllowed = blockReasons.length === 0;
 
   return {
     checkedAtMs,
@@ -454,10 +439,11 @@ export function parseSafetyOutput(
 export async function readPixelSafetyState(
   session: PixelMaintenanceSessionLike,
   options: ReadSafetyStateOptions = {},
+  timeoutMs = options.timeoutMs ?? DEFAULT_SAFETY_TIMEOUT_MS,
 ): Promise<PixelSafetySnapshot> {
   const res = await runBoundedCommand(session, SAFETY_PROBE_CMD, {
     signal: options.signal,
-    timeoutMs: options.timeoutMs ?? DEFAULT_SAFETY_TIMEOUT_MS,
+    timeoutMs,
     maxStdoutBytes: 8 * 1024,
   });
 
@@ -481,71 +467,14 @@ export function evaluateSafetyPolicy(
   snapshot: PixelSafetySnapshot,
   policy: PixelSafetyPolicy,
 ): PixelSafetyBlockReason[] {
-  const blockers: PixelSafetyBlockReason[] = [];
-
-  if (!snapshot.deviceVerified) blockers.push('device_mismatch');
-  if (snapshot.bootCompleted === false) blockers.push('boot_incomplete');
-  if (snapshot.contextFresh === false) blockers.push('context_stale');
-
-  const needsKeyguard =
-    policy === 'screen_input' ||
-    policy === 'screen_activity' ||
-    policy === 'file_read' ||
-    policy === 'file_write' ||
-    policy === 'update_screen';
-
-  if (needsKeyguard) {
-    if (snapshot.keyguard === 'locked') blockers.push('keyguard_locked');
-    else if (snapshot.keyguard === 'unknown') blockers.push('keyguard_unknown');
-    else if (snapshot.keyguard === 'ambiguous') blockers.push('keyguard_ambiguous');
+  // The only offline activity here is the fixed Gateway settings launcher.
+  // A stopped Gateway cannot vouch for a general screen or file session.
+  if (policy === 'screen_activity' && snapshot.offlineRecovery) {
+    return snapshot.blockReasons.filter(
+      (reason) => reason !== 'gateway_busy' && reason !== 'gateway_status_unknown',
+    );
   }
-
-  const needsUserUnlocked = policy === 'file_read' || policy === 'file_write' || policy === 'update_screen';
-  if (needsUserUnlocked && snapshot.userUnlocked !== true) {
-    blockers.push('user_locked');
-  }
-
-  const needsIdleLine =
-    policy === 'screen_input' ||
-    policy === 'screen_activity' ||
-    policy === 'file_write' ||
-    policy === 'network_test' ||
-    policy === 'update_screen';
-
-  if (needsIdleLine) {
-    if (snapshot.line === 'active_call') blockers.push('line_busy');
-    else if (snapshot.line === 'ringing') blockers.push('line_ringing');
-    else if (snapshot.line === 'unknown') blockers.push('line_unknown');
-  }
-
-  const needsNoBackup =
-    policy === 'screen_input' ||
-    policy === 'screen_activity' ||
-    policy === 'file_write' ||
-    policy === 'network_test' ||
-    policy === 'update_screen';
-
-  if (needsNoBackup) {
-    if (snapshot.backupActive === true) blockers.push('backup_active');
-    else if (snapshot.backupActive === null) blockers.push('backup_unknown');
-  }
-
-  const needsGatewayIdle =
-    policy === 'screen_input' ||
-    policy === 'screen_activity' ||
-    policy === 'file_write' ||
-    policy === 'network_test' ||
-    policy === 'update_screen';
-
-  if (needsGatewayIdle) {
-    const allowOffline = policy !== 'update_screen' && snapshot.offlineRecovery;
-    if (!allowOffline) {
-      if (snapshot.gatewayIdle === false) blockers.push('gateway_busy');
-      else if (snapshot.gatewayIdle === null) blockers.push('gateway_status_unknown');
-    }
-  }
-
-  return blockers;
+  return [...snapshot.blockReasons];
 }
 
 /** Throw a typed `PixelMaintenanceError` with the primary failing gate if the policy is not met. */

@@ -9,6 +9,7 @@ import {
 import { parseHardwareCheckOutput } from './hardware';
 import * as maintenanceApi from './index';
 import type { PixelNetworkProbeId } from './network';
+import { parseDebugRecoveryOutput } from './recovery';
 import { LINK_GATEWAY_PACKAGE_DIGEST } from './shell';
 
 const NOW = 1_700_000_000_000;
@@ -54,7 +55,7 @@ const SAMPLE_RECOVERY_STATUS = [
   'usb.conn=true',
   'usb.conf=true',
   'usb.adb=true',
-  'usb.tmode=ncm',
+  'usb.tmode=none',
   'usb.tact=true',
 ].join('\n');
 
@@ -241,10 +242,16 @@ describe('Pixel debugging and Gateway recovery support (Item 9)', () => {
 
     const diag = await client.readDebugRecoveryStatus();
     expect(diag.gateway.identity).toBe('verified');
+    expect(diag.usb).toMatchObject({ tetherActive: true, tetheringMode: 'unknown' });
     expect(diag.gateway.versionName).toBe('0.21.0');
     expect(diag.gateway.recoveryServiceRunning).toBe(false);
     expect(diag.permissions.allRequiredGranted).toBe(false);
     expect(diag.permissions.missingRequired).toEqual(['receive_sms']);
+    const incomplete = parseDebugRecoveryOutput(
+      SAMPLE_RECOVERY_STATUS.replace('gw.p=RECEIVE_SMS:false', ''),
+      diag.safety,
+    );
+    expect(incomplete.permissions.allRequiredGranted).toBeNull();
     expect(diag.batteryRestrictions.mode).toBe('optimized');
     expect(diag.recommendedSteps).toEqual(
       expect.arrayContaining([

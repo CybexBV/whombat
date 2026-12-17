@@ -182,6 +182,24 @@ class PixelMaintenanceClientImpl implements PixelMaintenanceClient {
     return override ?? this.#expectedDevice;
   }
 
+  // Keep the provider live across a slow transfer or an Android update
+  // preflight. Read the owner page and clock after each Android probe.
+  #guarded<T extends ReadSafetyStateOptions>(options: T, signal: AbortSignal) {
+    const current = () => this.#resolveContext(options.context);
+    const now = this.#now;
+    return {
+      ...options,
+      signal,
+      expectedDevice: this.#resolveExpectedDevice(options.expectedDevice),
+      get context() {
+        return current();
+      },
+      get nowMs() {
+        return options.nowMs ?? now();
+      },
+    };
+  }
+
   #resolveRootAccess(override?: boolean | null): boolean | null | undefined {
     return override !== undefined ? override : this.#getGatewayRootAccess?.();
   }
@@ -236,37 +254,19 @@ class PixelMaintenanceClientImpl implements PixelMaintenanceClient {
 
   listFiles(options: ListPixelFilesOptions = {}): Promise<PixelFileListResult> {
     return this.#coordinator.runExclusive('files_list', options.signal, (taskSignal) =>
-      listPixelFiles(this.#session, {
-        ...options,
-        context: this.#resolveContext(options.context),
-        expectedDevice: this.#resolveExpectedDevice(options.expectedDevice),
-        signal: taskSignal,
-        nowMs: options.nowMs ?? this.#now(),
-      }),
+      listPixelFiles(this.#session, this.#guarded(options, taskSignal)),
     );
   }
 
   downloadFile(options: DownloadPixelFileOptions): Promise<PixelFileDownloadResult> {
     return this.#coordinator.runExclusive('files_download', options.signal, (taskSignal) =>
-      downloadPixelFile(this.#session, {
-        ...options,
-        context: this.#resolveContext(options.context),
-        expectedDevice: this.#resolveExpectedDevice(options.expectedDevice),
-        signal: taskSignal,
-        nowMs: options.nowMs ?? this.#now(),
-      }),
+      downloadPixelFile(this.#session, this.#guarded(options, taskSignal)),
     );
   }
 
   uploadFile(options: UploadPixelFileOptions): Promise<PixelFileUploadResult> {
     return this.#coordinator.runExclusive('files_upload', options.signal, (taskSignal) =>
-      uploadPixelFile(this.#session, {
-        ...options,
-        context: this.#resolveContext(options.context),
-        expectedDevice: this.#resolveExpectedDevice(options.expectedDevice),
-        signal: taskSignal,
-        nowMs: options.nowMs ?? this.#now(),
-      }),
+      uploadPixelFile(this.#session, this.#guarded(options, taskSignal)),
     );
   }
 
@@ -282,63 +282,43 @@ class PixelMaintenanceClientImpl implements PixelMaintenanceClient {
 
   preflightAndroidUpdate(options: PreflightUpdateOptions = {}): Promise<PixelUpdatePreflight> {
     return this.#coordinator.runExclusive('update_preflight', options.signal, (taskSignal) =>
-      preflightAndroidUpdate(this.#session, {
-        ...options,
-        context: this.#resolveContext(options.context),
-        expectedDevice: this.#resolveExpectedDevice(options.expectedDevice),
-        gatewayRootAccess: this.#resolveRootAccess(options.gatewayRootAccess),
-        signal: taskSignal,
-        nowMs: options.nowMs ?? this.#now(),
-      }),
+      preflightAndroidUpdate(
+        this.#session,
+        this.#guarded(
+          { ...options, gatewayRootAccess: this.#resolveRootAccess(options.gatewayRootAccess) },
+          taskSignal,
+        ),
+      ),
     );
   }
 
   openAndroidUpdateScreen(options: OpenUpdateScreenOptions): Promise<OpenUpdateScreenResult> {
     return this.#coordinator.runExclusive('update_open_screen', options.signal, (taskSignal) =>
-      openAndroidUpdateScreen(this.#session, {
-        ...options,
-        context: this.#resolveContext(options.context),
-        expectedDevice: this.#resolveExpectedDevice(options.expectedDevice),
-        gatewayRootAccess: this.#resolveRootAccess(options.gatewayRootAccess),
-        signal: taskSignal,
-        nowMs: options.nowMs ?? this.#now(),
-      }),
+      openAndroidUpdateScreen(
+        this.#session,
+        this.#guarded(
+          { ...options, gatewayRootAccess: this.#resolveRootAccess(options.gatewayRootAccess) },
+          taskSignal,
+        ),
+      ),
     );
   }
 
   runNetworkTest(options: RunNetworkTestOptions): Promise<PixelNetworkTestResult> {
     return this.#coordinator.runExclusive('network_test', options.signal, (taskSignal) =>
-      runPixelNetworkTest(this.#session, {
-        ...options,
-        context: this.#resolveContext(options.context),
-        expectedDevice: this.#resolveExpectedDevice(options.expectedDevice),
-        signal: taskSignal,
-        nowMs: options.nowMs ?? this.#now(),
-      }),
+      runPixelNetworkTest(this.#session, this.#guarded(options, taskSignal)),
     );
   }
 
   readDebugRecoveryStatus(options: ReadDebugRecoveryOptions = {}): Promise<PixelDebugRecoveryStatus> {
     return this.#coordinator.runExclusive('recovery_status', options.signal, (taskSignal) =>
-      readDebugRecoveryStatus(this.#session, {
-        ...options,
-        context: this.#resolveContext(options.context),
-        expectedDevice: this.#resolveExpectedDevice(options.expectedDevice),
-        signal: taskSignal,
-        nowMs: options.nowMs ?? this.#now(),
-      }),
+      readDebugRecoveryStatus(this.#session, this.#guarded(options, taskSignal)),
     );
   }
 
   openGatewayScreen(options: OpenGatewayScreenOptions): Promise<OpenGatewayScreenResult> {
     return this.#coordinator.runExclusive('recovery_open_screen', options.signal, (taskSignal) =>
-      openGatewayScreen(this.#session, {
-        ...options,
-        context: this.#resolveContext(options.context),
-        expectedDevice: this.#resolveExpectedDevice(options.expectedDevice),
-        signal: taskSignal,
-        nowMs: options.nowMs ?? this.#now(),
-      }),
+      openGatewayScreen(this.#session, this.#guarded(options, taskSignal)),
     );
   }
 

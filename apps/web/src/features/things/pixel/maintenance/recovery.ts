@@ -299,7 +299,7 @@ function buildOpenGatewayScreenCommand(screen: PixelGatewayScreen): string {
   return (
     'exec 2>/dev/null; ' +
     GATEWAY_PINNED_LOOKUP_SNIPPET +
-    `if [ -n "$pkg" ]; then ${primaryCmd} ${RESUMED_SETTINGS_CHECK} fi; true`
+    `if [ -n "$pkg" ]; then ${primaryCmd} ${RESUMED_SETTINGS_CHECK}; fi; true`
   );
 }
 
@@ -583,7 +583,11 @@ export function parseDebugRecoveryOutput(
         details.push({ name: spec.name, required: true, state: 'not_requested' });
       }
     }
-    allRequiredGranted = missingRequired.length === 0;
+    allRequiredGranted = missingRequired.length
+      ? false
+      : GATEWAY_PERMISSIONS.every((spec) => !spec.required || permByAndroid.has(spec.android))
+        ? true
+        : null;
   }
 
   let batteryMode: PixelDebugRecoveryStatus['batteryRestrictions']['mode'] = 'unknown';
@@ -670,7 +674,8 @@ export function parseDebugRecoveryOutput(
       connected: usbConnected,
       configured: usbConfigured,
       adbEnabled,
-      tetheringMode,
+      // Android can report only the ADB function while USB tethering works.
+      tetheringMode: tetherActive === true && tetheringMode === 'none' ? 'unknown' : tetheringMode,
       tetherActive,
     },
     recommendedSteps: steps,
@@ -686,13 +691,7 @@ export async function readDebugRecoveryStatus(
   options: ReadDebugRecoveryOptions = {},
 ): Promise<PixelDebugRecoveryStatus> {
   const timeoutMs = options.timeoutMs ?? DEFAULT_RECOVERY_TIMEOUT_MS;
-  const safety = await readPixelSafetyState(session, {
-    context: options.context,
-    expectedDevice: options.expectedDevice,
-    signal: options.signal,
-    timeoutMs: Math.min(timeoutMs, 5_000),
-    nowMs: options.nowMs,
-  });
+  const safety = await readPixelSafetyState(session, options, Math.min(timeoutMs, 5_000));
 
   const res = await runBoundedCommand(session, DEBUG_RECOVERY_STATUS_CMD, {
     signal: options.signal,
@@ -723,13 +722,7 @@ export async function openGatewayScreen(
   }
 
   const timeoutMs = options.timeoutMs ?? DEFAULT_RECOVERY_TIMEOUT_MS;
-  const safety = await readPixelSafetyState(session, {
-    context: options.context,
-    expectedDevice: options.expectedDevice,
-    signal: options.signal,
-    timeoutMs: Math.min(timeoutMs, 5_000),
-    nowMs: options.nowMs,
-  });
+  const safety = await readPixelSafetyState(session, options, Math.min(timeoutMs, 5_000));
   assertSafetyPolicy(safety, 'screen_activity');
 
   const res = await runBoundedCommand(session, cmd, {

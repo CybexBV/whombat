@@ -893,13 +893,7 @@ export async function preflightAndroidUpdate(
   });
   const env = parsePreflightEnvOutput(envRes.stdout);
 
-  const safety = await readPixelSafetyState(session, {
-    context: options.context,
-    expectedDevice: options.expectedDevice,
-    signal: options.signal,
-    timeoutMs: partTimeout,
-    nowMs: options.nowMs,
-  });
+  const safety = await readPixelSafetyState(session, options, partTimeout);
 
   const rootAccess = typeof options.gatewayRootAccess === 'boolean' ? options.gatewayRootAccess : null;
   return buildUpdatePreflight(update, env, safety, rootAccess, options.nowMs ?? Date.now());

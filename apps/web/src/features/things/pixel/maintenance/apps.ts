@@ -117,9 +117,9 @@ export const APPS_INVENTORY_CMD =
   '\n' +
   `s/^${WS}*versionCode=([0-9]+).*$/V=\\1/p` +
   '\n' +
-  `s/^${WS}*versionName=([^ \t\r\n]{1,64}).*$/N=\\1/p` +
+  `s/^${WS}*versionName=([[:graph:]]{1,64}).*$/N=\\1/p` +
   '\n' +
-  `s/^${WS}*flags=\\[([^\\]]*)\\].*$/F=\\1/p` +
+  `s/^${WS}*flags=\\[([^]]*)\\].*$/F=\\1/p` +
   '\n' +
   `/^${WS}*User 0: /{` +
   '\n' +

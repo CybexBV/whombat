@@ -412,13 +412,7 @@ export async function listPixelFiles(
   options: ListPixelFilesOptions = {},
 ): Promise<PixelFileListResult> {
   const timeoutMs = options.timeoutMs ?? DEFAULT_FILES_LIST_TIMEOUT_MS;
-  const safety = await readPixelSafetyState(session, {
-    context: options.context,
-    expectedDevice: options.expectedDevice,
-    signal: options.signal,
-    timeoutMs: Math.min(timeoutMs, 5_000),
-    nowMs: options.nowMs,
-  });
+  const safety = await readPixelSafetyState(session, options, Math.min(timeoutMs, 5_000));
   assertSafetyPolicy(safety, 'file_read');
 
   const root = await verifyFilesRoot(session, false, options.signal, timeoutMs);
@@ -526,13 +520,7 @@ export async function downloadPixelFile(
   }
 
   const timeoutMs = options.timeoutMs ?? DEFAULT_FILES_TRANSFER_TIMEOUT_MS;
-  const safety = await readPixelSafetyState(session, {
-    context: options.context,
-    expectedDevice: options.expectedDevice,
-    signal: options.signal,
-    timeoutMs: Math.min(timeoutMs, 5_000),
-    nowMs: options.nowMs,
-  });
+  const safety = await readPixelSafetyState(session, options, Math.min(timeoutMs, 5_000));
   assertSafetyPolicy(safety, 'file_read');
 
   const root = await verifyFilesRoot(session, false, options.signal, timeoutMs);
@@ -680,6 +668,8 @@ export async function downloadPixelFile(
       throw new PixelMaintenanceError('file_changed_during_transfer');
     }
 
+    const release = await readPixelSafetyState(session, options, Math.min(timeoutMs, 5_000));
+    assertSafetyPolicy(release, 'file_read');
     const bytes = new Uint8Array(expectedSize);
     let offset = 0;
     for (const chunk of chunks) {
@@ -693,7 +683,7 @@ export async function downloadPixelFile(
       sizeBytes: expectedSize,
       mtimeMs,
       bytes,
-      safety,
+      safety: release,
     };
   });
 }
@@ -745,13 +735,7 @@ export async function uploadPixelFile(
   const totalBytes = payload.byteLength;
   const timeoutMs = options.timeoutMs ?? DEFAULT_FILES_TRANSFER_TIMEOUT_MS;
 
-  const safety = await readPixelSafetyState(session, {
-    context: options.context,
-    expectedDevice: options.expectedDevice,
-    signal: options.signal,
-    timeoutMs: Math.min(timeoutMs, 5_000),
-    nowMs: options.nowMs,
-  });
+  const safety = await readPixelSafetyState(session, options, Math.min(timeoutMs, 5_000));
   assertSafetyPolicy(safety, 'file_write');
 
   const root = await verifyFilesRoot(session, true, options.signal, timeoutMs);
@@ -857,6 +841,8 @@ export async function uploadPixelFile(
 
     // Phase 2: atomic non-overwriting publish via static stdin-fed script.
     options.onProgress?.({ phase: 'verifying', transferredBytes: totalBytes, totalBytes });
+    const publish = await readPixelSafetyState(session, options, Math.min(timeoutMs, 5_000));
+    assertSafetyPolicy(publish, 'file_write');
     const pubRes = await runBoundedCommand(session, PUBLISH_TEMP_FILE_STDIN_CMD, {
       signal: options.signal,
       timeoutMs: Math.min(timeoutMs, 5_000),
@@ -908,7 +894,7 @@ export async function uploadPixelFile(
       sizeBytes: totalBytes,
       mtimeMs: statMtimeMs(verifiedStat),
       verified: true,
-      safety,
+      safety: publish,
     };
   } finally {
     if (tempCreated && !published) {

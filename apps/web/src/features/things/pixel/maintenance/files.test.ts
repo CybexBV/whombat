@@ -325,6 +325,34 @@ describe('Pixel approved file browsing, download, and upload (Item 14)', () => {
     client.dispose();
   });
 
+  it('checks again before publishing an upload or releasing a download to the browser', async () => {
+    const { mock, cleanedTemps, publishedCalls } = makeFilesMock();
+    let idle = true;
+    const client = createPixelMaintenanceClient(mock.session, {
+      getSafetyContext: () => ({ ...makeHealthyContext(NOW), gatewayIdle: idle }),
+      now: () => NOW,
+    });
+    const data = new Uint8Array([1, 2, 3]);
+    const name = 'document.pdf';
+    const onProgress = ({ phase }: { phase: string }) => {
+      if (phase === 'verifying') idle = false;
+    };
+    await expect(client.uploadFile({ name, data, confirmed: true, onProgress })).rejects.toMatchObject({
+      code: 'gateway_busy',
+    });
+    expect(publishedCalls).toHaveLength(0);
+    expect(cleanedTemps).toHaveLength(1);
+    idle = true;
+    mock.fs.set(`${PIXEL_FILES_ROOT}/${name}`, {
+      type: LinuxFileType.File,
+      bytes: data,
+      mtime: 1700000000n,
+      nlink: 1,
+    });
+    await expect(client.downloadFile({ name, onProgress })).rejects.toMatchObject({ code: 'gateway_busy' });
+    client.dispose();
+  });
+
   it('uploads with confirmation, prevents silent overwrite on collision, cleans owned temp file, and handles cancellation/timeout', async () => {
     const { mock, cleanedTemps, publishedCalls } = makeFilesMock();
     const client = createPixelMaintenanceClient(mock.session, {

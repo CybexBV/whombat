@@ -464,13 +464,7 @@ export async function runPixelNetworkTest(
   const deadlineMs = Date.now() + totalTimeoutMs;
   const remaining = () => Math.max(1, deadlineMs - Date.now());
 
-  const safety = await readPixelSafetyState(session, {
-    context: options.context,
-    expectedDevice: options.expectedDevice,
-    signal: options.signal,
-    timeoutMs: Math.min(remaining(), 5_000),
-    nowMs: options.nowMs,
-  });
+  const safety = await readPixelSafetyState(session, options, Math.min(remaining(), 5_000));
   assertSafetyPolicy(safety, 'network_test');
 
   const stateRes = await runBoundedCommand(session, NETWORK_STATE_CMD, {
