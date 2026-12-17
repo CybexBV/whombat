@@ -21,7 +21,7 @@ import {
   useHomeDashboards,
   useHomePeople,
 } from '@whombat/client/home-box-app/react';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Alert, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { showToast } from '../../../data/toast';
@@ -270,25 +270,4 @@ function RenameSheet({
       </View>
     </Sheet>
   );
-}
-
-/* The old Bring in address --------------------------------------------------------------------------------------- */
-
-/**
- * Where Bring in a dashboard was: Home's dashboards are its own now (HOM-287) and the move brings in no copy of Home
- * Assistant's, so an old link opens Manage dashboards instead.
- */
-export function DashboardsBringInPage({
-  here,
-  navigation,
-  back,
-}: {
-  here: HomeBoxHere;
-  navigation: Nav;
-  back?: string;
-}) {
-  useEffect(() => {
-    navigation.replace('HomeBoxDashboards', { box: here.box, ...(back !== undefined && { back }) });
-  }, [navigation, here.box, back]);
-  return <Screen>{null}</Screen>;
 }

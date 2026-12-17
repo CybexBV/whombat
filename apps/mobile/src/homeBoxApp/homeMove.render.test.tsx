@@ -1,0 +1,514 @@
+/**
+ * Migrate from Home Assistant on the phone (Home API 2.23, `docs/design-handoff/home-migrate/`), drawn over the
+ * made-up shared Home box: Connect picks the one Home Assistant that works (an address and token one press away), Bring
+ * in shows everything on one page, Brought in says what Home guessed, Take over runs with one button and leaves control
+ * to the owner, Hand back a room and Hand back everything (asked once), What still needs Home Assistant with Home's AI
+ * and Start over, a member's and an old Home box's page, the card on Rooms and the row in Settings. Words come from
+ * the shared tree.
+ */
+import {
+  type HomeOverview,
+  homeAppApi,
+  homeBoxName,
+  homeBoxStatus,
+  homeConnectionView,
+  homeMoveWords,
+  homePowers,
+  homeSessionApi,
+  memoryOwnHomeBoxStore,
+} from '@whombat/client/home-box-app';
+import {
+  createFakeHomeApp,
+  type FakeHomePerson,
+  type FakeMigrationScenario,
+} from '@whombat/client/home-box-app/fake';
+import { createFixtureFetch } from '@whombat/fixtures/fetch';
+import { type ReactNode, useState } from 'react';
+import { act } from 'react-test-renderer';
+import { describe, expect, it, vi } from 'vitest';
+import { BurrowProvider } from '../data/BurrowProvider';
+import { FIXTURE_BURROW } from '../data/config';
+import { renderOnPhone } from '../test/render';
+import { type HomeDevice, HomeDeviceContext } from './device';
+import { type HomeBoxHere, HomeBoxHereProvider, useHomeBoxScope } from './here';
+import { HomeBoxMovePage, type MoveGo } from './MovePage';
+import { HomeMoveCard } from './moveOutside';
+import { HomeBoxSettingsPage } from './SettingsPage';
+import { HomeBoxScope } from './scope';
+import { memoryHomeIdentityStore } from './stores';
+
+// Remote help on Settings asks only while its screen is in front: here it always is. A command line's files are the
+// phone's own.
+vi.mock('@react-navigation/native', () => ({ useIsFocused: () => true }));
+vi.mock('../managed/remoteHelpFiles', () => ({ transcriptFiles: {} }));
+vi.mock('../ui/haptics', () => ({ haptic: vi.fn() }));
+vi.mock('../ui/clipboard', () => ({ copyToClipboard: vi.fn(async () => true) }));
+// Marks are drawn with react-native-svg, which a test doesn't load.
+vi.mock('../ui/BrandMark', () => ({ BrandMark: () => null }));
+vi.mock('../ui/WhombatLogo', () => ({ WhombatLogo: () => null }));
+vi.mock('../ui/screenBottom', () => ({ useBottomRoom: () => 0 }));
+vi.mock('../ui/places', () => ({ PlacesButton: () => null }));
+// Empty and loading states draw Dusty, whose pictures a test doesn't load.
+vi.mock('../ui/place', () => ({ PlaceState: () => null }));
+vi.mock('expo-document-picker', () => ({ getDocumentAsync: vi.fn() }));
+vi.mock('../managed/expoFiles', () => ({ expoFileApi: {} }));
+// A sheet draws what it holds while it shows, in place.
+vi.mock('../ui/sheet', async () => {
+  const { ScrollView } = await import('react-native');
+  return {
+    Sheet: ({ visible, children }: { visible: boolean; children?: ReactNode }) => (visible ? children : null),
+    SheetScrollView: ScrollView,
+    useAfterSheet: () => ({ later: (fn: () => void) => fn(), onDismissed: () => {} }),
+  };
+});
+// Where the pages go: recorded, so a test reads where a button sent the person.
+const nav = vi.hoisted(() => ({
+  navigate: vi.fn(),
+  goBack: vi.fn(),
+  push: vi.fn(),
+  setParams: vi.fn(),
+  canGoBack: () => true,
+}));
+vi.mock('../navigation/hooks', () => ({ useAppNavigation: () => nav }));
+// The page's bar is every page's: drawn as its back button (by its words) and what stands at its right.
+vi.mock('../ui/headers', async () => {
+  const { createElement } = await import('react');
+  const { Pressable, View } = await import('react-native');
+  return {
+    BackBar: ({ label, onPress, right }: { label: string; onPress: () => void; right?: ReactNode }) =>
+      createElement(
+        View,
+        null,
+        createElement(Pressable, { accessibilityRole: 'button', accessibilityLabel: `‹ ${label}`, onPress }),
+        right ?? null,
+      ),
+    Screen: ({ children }: { children: ReactNode }) => children,
+  };
+});
+// Settings' frame is every settings page's; drawn here as its title and parts alone.
+vi.mock('../settings/SettingsPages', async () => {
+  const { createElement } = await import('react');
+  const { Text, View } = await import('react-native');
+  return {
+    SettingsPage: ({ title, children }: { title: string; children: ReactNode }) =>
+      createElement(View, null, createElement(Text, null, title), children),
+  };
+});
+// The cards' parts draw the avatars, which a test can't load; plain stand-ins with the same words.
+vi.mock('../managed/ui', async () => {
+  const { createElement } = await import('react');
+  const { Text, TextInput, View } = await import('react-native');
+  return {
+    Card: ({ children }: { children: ReactNode }) => createElement(View, null, children),
+    Field: ({
+      label,
+      value,
+      onChangeText,
+      testID,
+    }: {
+      label: string;
+      value: string;
+      onChangeText: (v: string) => void;
+      testID?: string;
+    }) => createElement(TextInput, { accessibilityLabel: label, value, onChangeText, testID }),
+    ErrorLine: ({ text }: { text?: string | null }) => (text ? createElement(Text, null, text) : null),
+    Note: ({ text }: { text?: string | null }) => (text ? createElement(Text, null, text) : null),
+    IconTile: () => null,
+    LinkRow: ({ title }: { title: string }) => createElement(Text, null, title),
+    Row: ({ title }: { title: string }) => createElement(Text, null, title),
+  };
+});
+// The person's other Whombats: none here.
+vi.mock('../all/host', () => ({ useAllSnapshots: () => [], useAllWhombats: () => null }));
+
+const W = homeMoveWords('en');
+const HOME_WHOMBAT = { device: 'home-whombat', name: 'Home Whombat' };
+
+type Drawn = Awaited<ReturnType<typeof renderOnPhone>>;
+
+async function until(screen: Drawn, check: () => boolean, ms = 6000) {
+  for (let waited = 0; waited < ms && !check(); waited += 50) {
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    await screen.settle();
+  }
+  if (!check()) throw new Error(`still waiting: ${screen.texts().join(' | ')}`);
+}
+
+const HOST_TYPES = ['View', 'ScrollView', 'Pressable', 'Text', 'TextInput'];
+
+/** The element with this test id, of any kind. */
+function byId(screen: Drawn, id: string) {
+  for (const type of HOST_TYPES) {
+    const found = screen.all(type).find((n) => n.props.testID === id);
+    if (found) return found;
+  }
+  return null;
+}
+
+const has = (screen: Drawn, id: string) => byId(screen, id) !== null;
+const hasPrefix = (screen: Drawn, prefix: string) =>
+  HOST_TYPES.some((type) => screen.all(type).some((n) => String(n.props.testID ?? '').startsWith(prefix)));
+
+async function press(screen: Drawn, label: string | ((l: string) => boolean)) {
+  const found = screen
+    .buttons()
+    .find((b) => (typeof label === 'string' ? b.label === label : label(b.label)) && !b.disabled);
+  if (!found)
+    throw new Error(
+      `no button ${String(label)}: ${screen
+        .buttons()
+        .map((b) => b.label)
+        .join(' | ')}`,
+    );
+  await found.press();
+  await screen.settle();
+}
+
+/** Presses what has this test id, a checkbox or a link. */
+async function tap(screen: Drawn, id: string) {
+  const node = screen.all('Pressable').find((n) => n.props.testID === id);
+  if (!node) throw new Error(`nothing to press with ${id}`);
+  await act(async () => {
+    node.props.onPress?.({});
+  });
+  await screen.settle();
+}
+
+/** The person's Whombat around a page, as in the app (its clock and time zone). */
+function inWhombat(page: ReactNode) {
+  return (
+    <BurrowProvider slug={FIXTURE_BURROW} mode="fixtures" clock={() => new Date()} renderState={() => null}>
+      {page}
+    </BurrowProvider>
+  );
+}
+
+/**
+ * The made-up shared Home box as its pages see it, and the phone that reaches it through Home Whombat (the demo
+ * world's way: that Whombat reaches a Home Assistant that works). `minor`: the Home API minor it speaks.
+ */
+function hereFor(as: FakeHomePerson, migration?: FakeMigrationScenario, minor?: number) {
+  const fake = createFakeHomeApp({
+    as,
+    via: HOME_WHOMBAT,
+    ...(migration && { migration }),
+    ...(minor !== undefined && { minor }),
+  });
+  const entry = fake.entry();
+  const state = fake.connection.state();
+  const name = homeBoxName(entry);
+  const app = homeAppApi(() => fake.session);
+  const here: HomeBoxHere = {
+    box: fake.box,
+    entry,
+    name,
+    connection: fake.connection,
+    state,
+    view: homeConnectionView(state, { home: name, hadOpen: true, ways: 1, app: 'phone' }, 'en'),
+    app,
+    api: homeSessionApi({
+      app,
+      status: () => homeBoxStatus(entry, fake.connection.state(), { openedAt: null }),
+    }),
+    role: as,
+    powers: homePowers(as),
+    forget: () => {},
+  };
+  const device: HomeDevice = {
+    own: memoryOwnHomeBoxStore(),
+    identity: memoryHomeIdentityStore(),
+    appVersion: 'test',
+    phoneName: () => 'Phone',
+    demo: { app: fake, whombat: HOME_WHOMBAT },
+  };
+  return { here, fake, device };
+}
+
+/** The page as its screen holds it: where it is in the move lives in the route, here in state. */
+function Moving({ start = {} }: { start?: MoveGo }) {
+  const [at, setAt] = useState<MoveGo>(start);
+  return <HomeBoxMovePage at={at} onGo={setAt} />;
+}
+
+async function drawMove(
+  { here, device }: ReturnType<typeof hereFor>,
+  start: MoveGo = {},
+  options: { noWhombat?: boolean } = {},
+) {
+  return renderOnPhone(
+    <HomeDeviceContext.Provider value={options.noWhombat ? { ...device, demo: null } : device}>
+      <HomeBoxHereProvider value={here}>{inWhombat(<Moving start={start} />)}</HomeBoxHereProvider>
+    </HomeDeviceContext.Provider>,
+    { inner: createFixtureFetch() },
+  );
+}
+
+it('forgets the previous home’s role and session time when the route changes to an offline box', async () => {
+  const { device, fake } = hereFor('owner');
+  const seen: HomeBoxHere[] = [];
+  function ReadScope() {
+    const here = useHomeBoxScope();
+    if (here) seen.push(here);
+    return null;
+  }
+  const route = (box: string) => (
+    <HomeDeviceContext.Provider value={device}>
+      {inWhombat(
+        <HomeBoxScope box={box}>
+          <ReadScope />
+        </HomeBoxScope>,
+      )}
+    </HomeDeviceContext.Provider>
+  );
+  const screen = await renderOnPhone(route(fake.box), { inner: createFixtureFetch() });
+  try {
+    await until(screen, () => seen.at(-1)?.away?.role === 'owner');
+    await screen.rerender(route('other-home'));
+    await until(screen, () => seen.at(-1)?.box === 'other-home');
+    expect(seen.at(-1)?.away).toMatchObject({ role: null, endedAt: null });
+  } finally {
+    await screen.unmount();
+  }
+});
+
+describe('Connect and Bring in on the phone', () => {
+  it('chooses the one Home Assistant that works, brings the home in on one page and says what Home guessed', async () => {
+    const moving = hereFor('owner', 'not_started');
+    const screen = await drawMove(moving);
+
+    // Connect: the one that works is chosen by itself; the steps show, with Later in the bar.
+    await until(screen, () => has(screen, 'home-move-connect'));
+    await until(screen, () => has(screen, 'home-move-ha-works'));
+    expect(screen.texts()).toContain(W.connect.leadOne);
+    expect(has(screen, 'home-move-steps')).toBe(true);
+    expect(screen.buttons().some((b) => b.label === W.later)).toBe(true);
+    // The address and a token stay one press away, and the list one press back.
+    await tap(screen, 'home-move-manual');
+    await until(screen, () => has(screen, 'home-move-ha-url'));
+    await tap(screen, 'home-move-from-whombats');
+    await until(screen, () => has(screen, 'home-move-ha-works'));
+    await press(screen, W.continue);
+
+    // Bring in reads Home Assistant by itself and shows what comes in, with no rooms step after it.
+    await until(screen, () => has(screen, 'home-move-bring-in'));
+    expect(moving.fake.migration.migration().homeAssistant).not.toBeNull();
+    await until(screen, () => has(screen, 'home-move-devices'));
+    expect(has(screen, 'home-move-rooms')).toBe(true);
+    expect(has(screen, 'home-move-routines')).toBe(true);
+    expect(has(screen, 'home-move-left-out')).toBe(true);
+    await until(screen, () => screen.buttons().some((b) => /^Bring in \d+ devices?$/.test(b.label)));
+    await press(screen, (l) => /^Bring in \d+ devices?$/.test(l));
+
+    // Brought in: each guess in place with Change; Home only reads until Take over.
+    await until(screen, () => has(screen, 'home-move-brought-in'), 10_000);
+    await until(screen, () => hasPrefix(screen, 'home-move-guess-'));
+    expect(screen.buttons().some((b) => b.label.startsWith(`${W.change}: `))).toBe(true);
+    expect(screen.texts()).toContain(W.broughtIn.quiet);
+    expect(screen.buttons().some((b) => b.label === `‹ ${W.steps.connect}`)).toBe(true);
+    await press(screen, W.continue);
+    await until(screen, () => has(screen, 'home-move-take-over'));
+    await screen.unmount();
+  }, 30_000);
+
+  it('connects Home Assistant by its address and a token on a phone with no Whombat of the person’s', async () => {
+    const moving = hereFor('admin', 'not_started');
+    const screen = await drawMove(moving, {}, { noWhombat: true });
+    await until(screen, () => has(screen, 'home-move-connect'));
+    expect(screen.texts()).toContain(W.connect.leadNone);
+    await press(screen, W.connect.manualNone);
+    await until(screen, () => has(screen, 'home-move-ha-url'));
+    await act(async () => {
+      byId(screen, 'home-move-ha-url')?.props.onChangeText('http://homeassistant.local:8123');
+      byId(screen, 'home-move-ha-token')?.props.onChangeText('example-ha-admin-token-0000');
+    });
+    await press(screen, W.continue);
+    await until(screen, () => moving.fake.migration.migration().homeAssistant !== null);
+    await until(screen, () => has(screen, 'home-move-bring-in'));
+    await screen.unmount();
+  });
+
+  it('says an address that isn’t one under the address', async () => {
+    const screen = await drawMove(hereFor('admin', 'not_started'), { manual: true }, { noWhombat: true });
+    await until(screen, () => has(screen, 'home-move-ha-url'));
+    await act(async () => {
+      byId(screen, 'home-move-ha-url')?.props.onChangeText('10.100.20.10:8123');
+      byId(screen, 'home-move-ha-token')?.props.onChangeText('example-ha-admin-token-0000');
+    });
+    await press(screen, W.continue);
+    await until(screen, () => screen.texts().includes(W.manual.badUrl));
+    await screen.unmount();
+  });
+
+  it('tells a member the move is an owner’s or admin’s', async () => {
+    const screen = await drawMove(hereFor('member', 'shadow'));
+    await until(screen, () => has(screen, 'home-move-member'));
+    expect(has(screen, 'home-move-steps')).toBe(false);
+    expect(screen.buttons().some((b) => b.label === W.continue)).toBe(false);
+    await screen.unmount();
+  });
+
+  it('says a Home box below Home API 2.23 updates itself first', async () => {
+    const screen = await drawMove(hereFor('owner', 'shadow', 22));
+    await until(screen, () => has(screen, 'home-move-old'));
+    expect(has(screen, 'home-move-steps')).toBe(false);
+    await screen.unmount();
+  });
+});
+
+describe('Take over on the phone', () => {
+  it('takes over control, each room and the energy manager with one button', async () => {
+    const moving = hereFor('owner', 'shadow');
+    const screen = await drawMove(moving);
+    await until(screen, () => has(screen, 'home-move-take-over'));
+    await until(screen, () => has(screen, 'home-move-take-control-ready'));
+    await press(screen, W.takeOver.take);
+    // Every row done, or one needing a look with Take over the rest: what went over stays Home's.
+    await until(
+      screen,
+      () => has(screen, 'home-move-runs') || screen.buttons().some((b) => b.label === W.takeOver.rest),
+      15_000,
+    );
+    expect(moving.fake.migration.migration().takeOver?.control.state).toBe('taken');
+    await screen.unmount();
+  }, 30_000);
+
+  it('leaves control to the owner: an admin reads why instead of the button', async () => {
+    const screen = await drawMove(hereFor('admin', 'shadow'));
+    await until(screen, () => has(screen, 'home-move-owner-only'));
+    expect(screen.buttons().some((b) => b.label === W.takeOver.take)).toBe(false);
+    await screen.unmount();
+  });
+
+  it('hands a room back, then hands everything back after asking once', async () => {
+    const moving = hereFor('owner', 'done');
+    const screen = await drawMove(moving);
+    await until(screen, () => has(screen, 'home-move-runs'));
+    await until(screen, () => screen.buttons().some((b) => b.label.startsWith(`${W.takeOver.handBack}: `)));
+    await press(screen, (l) => l.startsWith(`${W.takeOver.handBack}: `));
+    await until(
+      screen,
+      () => hasPrefix(screen, 'home-move-take-') && screen.texts().includes(W.takeOver.handedBack),
+    );
+    await press(screen, W.takeOver.everything);
+    await until(screen, () => has(screen, 'home-move-hand-back-sheet'));
+    expect(screen.texts()).toContain(W.handBack.title);
+    await press(screen, (l) => l.endsWith(`: ${W.handBack.title}`));
+    // Home only reads again: Take over, step 3, with its button.
+    await until(screen, () => has(screen, 'home-move-take-over'), 10_000);
+    expect(moving.fake.migration.migration().state).toBe('shadow');
+    await until(screen, () => screen.buttons().some((b) => b.label === W.takeOver.take));
+    await screen.unmount();
+  }, 30_000);
+});
+
+describe('What still needs Home Assistant on the phone', () => {
+  it('lists what Home Assistant still runs and what only it reaches; Start over asks once, then Connect', async () => {
+    const screen = await drawMove(hereFor('owner', 'done'), { status: true });
+    await until(screen, () => has(screen, 'home-move-status'));
+    await until(screen, () => has(screen, 'home-move-still-runs'));
+    await until(screen, () => has(screen, 'home-move-reach'));
+    await press(screen, W.still.startOver);
+    await until(screen, () => has(screen, 'home-move-start-over-sheet'));
+    // The check unlocks Start over.
+    await until(screen, () => has(screen, 'home-move-start-over-sure'));
+    const submit = (l: string) => l.startsWith(`${W.startOver.submit}: `);
+    expect(screen.buttons().find((b) => submit(b.label))?.disabled).toBe(true);
+    await tap(screen, 'home-move-start-over-sure');
+    await press(screen, submit);
+    await until(screen, () => has(screen, 'home-move-connect'), 10_000);
+    await screen.unmount();
+  }, 20_000);
+
+  it('offers Home’s AI where it is set up, and shows what it suggests once it is done', async () => {
+    const screen = await drawMove(hereFor('owner', 'done'), { status: true });
+    await until(screen, () => has(screen, 'home-move-ai-offer'));
+    expect(screen.texts()).toContain(W.still.ai);
+    await press(screen, W.start);
+    await until(screen, () => has(screen, 'home-move-ai-working'));
+    await until(screen, () => has(screen, 'home-move-ai-head') || has(screen, 'home-move-ai-none'), 12_000);
+    await screen.unmount();
+  }, 20_000);
+
+  it('gives an admin no Start over', async () => {
+    const screen = await drawMove(hereFor('admin', 'done'), { status: true });
+    await until(screen, () => has(screen, 'home-move-status'));
+    expect(screen.buttons().some((b) => b.label === W.still.again)).toBe(true);
+    expect(screen.buttons().some((b) => b.label === W.still.startOver)).toBe(false);
+    await screen.unmount();
+  });
+});
+
+describe('Rooms and Settings on the phone', () => {
+  async function drawCard(as: FakeHomePerson, migration: FakeMigrationScenario) {
+    const { here, device } = hereFor(as, migration);
+    const overview = (await here.api.call('overview', {})) as HomeOverview;
+    return renderOnPhone(
+      <HomeDeviceContext.Provider value={device}>
+        {inWhombat(<HomeMoveCard here={here} overview={overview} />)}
+      </HomeDeviceContext.Provider>,
+      { inner: createFixtureFetch() },
+    );
+  }
+
+  it('says on Rooms that Home only reads, with Go on for an owner', async () => {
+    const screen = await drawCard('owner', 'shadow');
+    await until(screen, () => has(screen, 'home-move-card-reads'));
+    expect(screen.texts()).toContain(W.card.reads);
+    nav.navigate.mockClear();
+    await press(screen, (l) => l.startsWith(`${W.goOn}: `));
+    expect(nav.navigate).toHaveBeenCalledWith(
+      'HomeBoxMigrate',
+      expect.objectContaining({ box: expect.any(String) }),
+    );
+    await screen.unmount();
+  });
+
+  it('gives a member the card without its button', async () => {
+    const screen = await drawCard('member', 'shadow');
+    await until(screen, () => has(screen, 'home-move-card-reads'));
+    expect(screen.buttons()).toHaveLength(0);
+    await screen.unmount();
+  });
+
+  it('closes the card after Take over on this phone', async () => {
+    const screen = await drawCard('owner', 'done');
+    await until(screen, () => has(screen, 'home-move-card-done'));
+    // Its close shows once the move's own end has loaded, so it stays closed.
+    await until(screen, () => has(screen, 'home-move-card-close'));
+    await tap(screen, 'home-move-card-close');
+    await until(screen, () => !has(screen, 'home-move-card-done'));
+    await screen.unmount();
+  });
+
+  it('shows where the move stands in Settings, one row, and a member none', async () => {
+    for (const as of ['owner', 'admin'] as const) {
+      const { here, device } = hereFor(as, 'shadow');
+      const screen = await renderOnPhone(
+        <HomeDeviceContext.Provider value={device}>
+          <HomeBoxHereProvider value={here}>{inWhombat(<HomeBoxSettingsPage />)}</HomeBoxHereProvider>
+        </HomeDeviceContext.Provider>,
+        { inner: createFixtureFetch() },
+      );
+      await until(screen, () => has(screen, 'home-move-row-shadow'));
+      expect(screen.texts()).toContain(W.settings.title);
+      expect(screen.texts()).toContain(W.settings.brought);
+      nav.navigate.mockClear();
+      await press(screen, `${W.open}: ${W.settings.title}`);
+      expect(nav.navigate).toHaveBeenCalledWith('HomeBoxMigrate', expect.objectContaining({ box: here.box }));
+      await screen.unmount();
+    }
+    const { here, device } = hereFor('member', 'shadow');
+    const member = await renderOnPhone(
+      <HomeDeviceContext.Provider value={device}>
+        <HomeBoxHereProvider value={here}>{inWhombat(<HomeBoxSettingsPage />)}</HomeBoxHereProvider>
+      </HomeDeviceContext.Provider>,
+      { inner: createFixtureFetch() },
+    );
+    // Its page has drawn (Updates' part reads the Home box), without the move's row.
+    await until(member, () => member.texts().length > 3);
+    expect(member.texts()).not.toContain(W.settings.title);
+    await member.unmount();
+  });
+});

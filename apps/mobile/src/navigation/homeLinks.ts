@@ -12,19 +12,18 @@ export type HomeBoxPage = 'home' | 'settings' | 'people';
 
 /**
  * A Home box's dashboards (Home API 2.14): Manage dashboards, one dashboard on a page of it (`page`; its first without
- * one), its editor, and bringing one in from Home Assistant. `back` is the “‹ …” label.
+ * one) and its editor. `back` is the “‹ …” label. Bring in's old `dashboards/bring-in` opens as a dashboard's, which
+ * sends it to Manage dashboards.
  */
 export type DashParams = {
   HomeBoxDashboards: { box: string; back?: string };
   HomeBoxDashboard: { box: string; dashboard: string; page?: string; back?: string };
   HomeBoxDashboardEdit: { box: string; dashboard: string; page?: string };
-  HomeBoxDashboardBringIn: { box: string; back?: string };
 };
 
-/** Where those open from a link; Bring in before a dashboard's id, which would take its word. */
+/** Where those open from a link. */
 export const DASH_LINKS = {
   HomeBoxDashboards: 'homebox/:box/dashboards',
-  HomeBoxDashboardBringIn: 'homebox/:box/dashboards/bring-in',
   HomeBoxDashboard: 'homebox/:box/dashboards/:dashboard',
   HomeBoxDashboardEdit: 'homebox/:box/dashboards/:dashboard/edit',
 } as const;

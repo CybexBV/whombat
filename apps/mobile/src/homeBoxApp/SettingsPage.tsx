@@ -41,7 +41,7 @@ import { BackupsPart } from './BackupsPart';
 import { HomeConnectionLine } from './ConnectionLine';
 import { useHomeDevice } from './device';
 import { type HomeBoxHere, useHomeBoxScope } from './here';
-import { HomeMigrateSettingsRows } from './migrateSettings';
+import { HomeMoveSettingsRow } from './moveOutside';
 import { HomeNotifyPart } from './NotifyPart';
 import { OwnLinkPart } from './OwnLinkPart';
 import { UpdatesPart } from './UpdatesPart';
@@ -84,12 +84,12 @@ export function HomeBoxSettingsPage({ back }: { back?: string }) {
             first
             rules={homeRulesSpoken(here.state.api)}
           />
-          {/* The move from Home Assistant, after Control: which one, and where it stands. */}
-          <HomeMigrateSettingsRows here={here} back={w.title} />
+          {/* Migrate from Home Assistant, after Control: where it stands. */}
+          <HomeMoveSettingsRow here={here} back={w.title} />
           <OwnLinkPart here={here} />
         </Card>
       ) : here.powers.setUp && here.state.phase === 'open' ? (
-        <HomeMigrateSettingsRows here={here} back={w.title} card />
+        <HomeMoveSettingsRow here={here} back={w.title} card />
       ) : null}
       <UpdatesPart here={here} />
       {here.powers.decide && here.state.phase === 'open' && homeMaintenanceSpoken(here.state.api) ? (

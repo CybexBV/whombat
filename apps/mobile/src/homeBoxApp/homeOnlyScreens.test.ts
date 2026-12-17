@@ -39,12 +39,7 @@ describe('the Home-only navigator', () => {
   });
 
   it('has the dashboards’ pages', () => {
-    for (const name of [
-      'HomeBoxDashboards',
-      'HomeBoxDashboard',
-      'HomeBoxDashboardEdit',
-      'HomeBoxDashboardBringIn',
-    ])
+    for (const name of ['HomeBoxDashboards', 'HomeBoxDashboard', 'HomeBoxDashboardEdit'])
       expect(registered.has(name), name).toBe(true);
   });
 });

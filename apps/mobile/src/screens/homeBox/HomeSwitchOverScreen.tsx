@@ -20,7 +20,7 @@ import {
 import { homeAppQueryKey, useHomeRules } from '@whombat/client/home-box-app/react';
 import { ScrollView, View } from 'react-native';
 import { homeFill } from '../../data/homeSection';
-import { HaMark } from '../../homeBoxApp/migrateParts';
+import { HaMark } from '../../homeBoxApp/moveParts';
 import { useI18n } from '../../i18n';
 import { useHomeHere, useHomeLive } from '../../managed/useHomeBox';
 import type { RootStackParamList } from '../../navigation/routes';

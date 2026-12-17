@@ -6,7 +6,6 @@
  * the person's start and has no Bring in, and the editor saves the dashboard at its next revision.
  */
 
-import { homeSetupWords } from '@whombat/client/home-box';
 import {
   type DashboardsList,
   type DashboardView,
@@ -340,19 +339,17 @@ describe('Manage dashboards on the phone', () => {
 });
 
 describe('the way into dashboards from Rooms on the phone', () => {
-  it('has Manage dashboards next to Bring in, also for someone without a start', async () => {
+  it('has Manage dashboards, also for someone without a start', async () => {
     const here = hereFor('owner', 'none');
     const overview = (await here.app.call('overview', {})) as ComponentProps<
       typeof RoomsTab
     >['overview']['data'];
     const open = vi.fn();
-    const bringIn = vi.fn();
     const screen = await drawIn(
       here,
       <RoomsTab
         overview={{ data: overview, isError: false, refetch: () => undefined }}
         open={() => {}}
-        onBringIn={bringIn}
         dashboards={{ title: W.top.manage, open }}
         o={{ locale: 'en' }}
       />,
@@ -368,8 +365,6 @@ describe('the way into dashboards from Rooms on the phone', () => {
       );
     await row.press();
     expect(open).toHaveBeenCalledTimes(1);
-    expect(bringIn).not.toHaveBeenCalled();
-    expect(screen.texts()).toContain(homeSetupWords('en').bringIn.menu);
   });
 });
 
