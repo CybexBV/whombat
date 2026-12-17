@@ -341,7 +341,9 @@ the combined installer with `--keep-guests`.
   as home. Accepting an alert for delivery doesn't mean it reached the phone. A reply can expire.
 - Home shows camera events under **Around the house**. A doorbell ring doesn't give picture access. The owner
   chooses a person, a camera and a time limit in Settings → **Camera access**. A snapshot needs that person's
-  permission and the home network or the box's own Link. Neither app plays live video here.
+  permission and the home network or the box's own Link. From Home 2.39, a camera that
+  offers live view can show it in the app on the home network with a stream grant. A snapshot grant alone
+  won’t open live view. A shared screen can’t show either picture.
 - **Climate, water and charging** on Home runs on simulated equipment. The owner can try a draft,
   save it switched off, start the reviewed rehearsal and give a member specific controls for a limited time.
   Members see idle watering zones by name. Their controls disappear when the grant ends or the setup
@@ -355,6 +357,9 @@ the combined installer with `--keep-guests`.
 - On Home, open **Players and screens** to see what the player can do. If a press gets no answer, check the
   equipment before pressing again. The app won't repeat it. Owners and admins can review a routine's player
   actions, grant them for a chosen time on the home network or the box's own Link, and revoke them anywhere.
+  From Home 2.38, a scene can have player actions too. Review and grant those for the scene itself. A
+  room scene can use only players in that room. A shared screen can still set the lights, but it skips
+  player actions. Check each result before trying again.
 - From Home 2.37 **Automations** shows when a routine would send too many commands together.
   Home refuses that run before sending anything. An owner or admin can switch the routine off,
   remove steps or add a wait, then review the change before switching it on.
@@ -362,8 +367,10 @@ the combined installer with `--keep-guests`.
   what would happen without sending anything. Review its effects, save it switched off and turn it on
   separately. Changing a script leaves saved flows on the copy they used. Edit each flow to use the new
   version and review its effects again. Only the person who saved can undo, for up to 30 minutes.
-- Only the owner sees **Online accounts** in Settings, on the home network or the box's own Link. The box
-  can't sign in yet. Adding an account doesn't start reading or controlling an appliance. During a move,
+- Only the owner sees **Online accounts** in Settings, on the home network or the box's own Link. Adding
+  an account doesn't start reading or controlling an appliance. The standard box keeps provider access off.
+  If a configured box offers sign-in, use the owner's app on the home network. Enter the short code on
+  the provider's page, then check in Home. Never ask for the code, a password or a token. During a move,
   owners and admins can review maintenance jobs and what each step does. Only the owner can confirm one.
   A confirmation doesn't prove a backup succeeded or that the home can run independently.
 

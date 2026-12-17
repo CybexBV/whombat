@@ -713,8 +713,11 @@ views `homeBoxApp/cameras.ts`, reads and changes `camerasReact.ts`). The list is
 a camera the person's own grant opens, on the home network or the box's own Link. Its pieces are asked one at a time
 and the picture shows only when they came in order with the size and SHA-256 Home named and it starts as a JPEG; it
 lives in the hook's memory alone (a revoked blob address on the web, an uncached inline one on the phone) and goes on
-Close, after two minutes, when the grant goes, the session changes or another Home box opens. Live view is never
-opened: neither app has a player that shows it inside, so the row says so. Camera access is the owner's: grants listed
+Close, after two minutes, when the grant goes, the session changes or another Home box opens. For live view (2.39), the app checks
+the camera's offered qualities and the person's stream grant. It opens a view on the home network in that
+session only. Each read of `cameras.live` brings at most one page of one JPEG. The app checks the complete
+frame before showing it and drops it on close or loss of access. Neither app receives a camera address for
+playback. Camera access is the owner's: grants listed
 by person with Revoke, and Give access with nothing chosen for them (person, camera, what they may see, 1 to 90 days),
 sent once at the revision seen; a refusal or a lost answer reads the list again and nothing is sent again by itself.
 
@@ -758,7 +761,13 @@ automation's order with the players each reaches and what blocks it; a grant end
 read again. Granting names the review read and a length the person chooses (nothing is chosen for them), only on the
 home network or the box's own Link; a refusal for changed steps reads the review again and never grants in its place.
 Revoking asks first and works from anywhere. A media step keeps exactly what it says, also for a player Home no longer
-lists, and pins its room only when the person asks for it.
+lists, and pins its room in a routine only when the person asks for it.
+
+From 2.38 a scene can have up to eight player steps, each tied to its room. A scene that belongs to a room
+can only reach players there. The owner or an admin reviews and grants the scene's player steps separately.
+A person's press also needs their own rights. For Ask me, the confirmation carries the digest of the steps
+the person saw. The result lists how each step went. Shared screens and older apps can apply only the
+scene's ordinary values. A scene with only player steps stays out of their lists.
 
 From 2.36 owners and admins have **Flows** and **Scripts** on Automations. Both apps use
 `homeBoxApp/flowsReact.ts` for `rules.flows` and the existing operation review for the effects of a draft.
@@ -775,7 +784,11 @@ Home refuses to start an oversized run. The owner or admin can switch it off and
 The owner can review **Online accounts** in Settings on the home network or the Home box's own Link
 (`onlineAccountsReact.ts`, web `HomeOnlineAccounts.tsx`, phone `OnlineAccountsPart.tsx`). The session and route
 bound what can be read. The page shows consent, unused scopes, quota, provider failures and appliance freshness.
-The box cannot sign in. The move's maintenance view (`maintenanceReviewReact.ts`, web `HomeMaintenanceReview.tsx`,
+Only the owner's own session on the home network can offer provider sign-in (2.40). The operator must
+configure the provider, and the box must allow the connection. The standard box keeps it off. A start
+of `online.signIn` names the account, its revision and the read permissions shown. The owner types the
+short code on the provider's page, then asks Home to check. The app never gets a token or a device code.
+The move's maintenance view (`maintenanceReviewReact.ts`, web `HomeMaintenanceReview.tsx`,
 phone `MigrateMaintenance.tsx`) includes disabled and unjudged jobs. Owners and admins can read the effects of
 each step. A change of revision starts the list again. Only the owner can confirm or withdraw on the home
 network or the box's own Link. Both views refresh after a lost answer without repeating the change.
