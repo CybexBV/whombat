@@ -187,6 +187,7 @@ import {
   HOME_FAVOURITES_MINOR,
   HomeFavouritesNothing,
 } from './favourites.js';
+import { FLOW_CALL_SPECS } from './flows-call.js';
 import { GroupActionsInput, GroupActionsOutput, HOME_GROUP_ACTIONS_MINOR } from './group-actions.js';
 import { GroupsInput, GroupsOutput, HOME_GROUPS_MINOR } from './groups.js';
 import { HealthInput, HealthList, HOME_HEALTH_MINOR } from './health.js';
@@ -1438,6 +1439,8 @@ export const HOME_CALLS = {
   ...MEDIA_CALL_SPECS,
   ...ONLINE_CALL_SPECS,
   ...MAINTENANCE_REVIEW_CALL_SPECS,
+  /** From 2.36, flows and the scripts they reuse (`flows-call.ts`), for owners and admins. */
+  ...FLOW_CALL_SPECS,
 } as const satisfies Record<string, HomeCallSpec>;
 
 export type HomeCallName = keyof typeof HOME_CALLS;

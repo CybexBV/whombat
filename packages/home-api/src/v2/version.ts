@@ -190,5 +190,13 @@ export {
  * confirms what the Home box covers (`maintenance-review.ts`: `migration.maintenance`,
  * `migration.maintenance.confirm`). Below 2.35 a rule's media steps are left out and the rule can't be saved over
  * (`media-for-minor.ts`).
+ *
+ * 2.36 is flows (`flows.ts`, `flows-call.ts`): routines owners and admins make on the Home box without Home Assistant
+ * that choose between guarded branches, repeat at most 16 times, run branches in parallel, wait for a value with a
+ * timeout, delay, keep typed number variables and call reusable scripts with typed parameters, each run `restart`,
+ * `single`, `queued` or `parallel`. Every part is one the rule engine already runs, within its limits, with fixed
+ * targets only and no expression, template or service name. They are drafted, dry run and saved switched off with an
+ * undo (`rules.flows`), reviewed by `rules.operations` and switched on by `rules.switch`, both naming the review. A flow
+ * reads as a rule that can't be edited elsewhere (`editable: false`), so an older app reads it and can't overwrite it.
  */
-export const HOME_API: HomeApiVersion = { major: 2, minor: 35 };
+export const HOME_API: HomeApiVersion = { major: 2, minor: 36 };
