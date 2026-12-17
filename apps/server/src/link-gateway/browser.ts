@@ -25,6 +25,7 @@ import { z } from 'zod';
 import { boundTarget } from '../connections/bound-targets';
 import { callTarget } from '../connections/call-target';
 import { currentRow } from '../connections/http';
+import { onConnectionLifecycle } from '../connections/lifecycle';
 import type { ConnectionViewer } from '../connections/store';
 import type { CatalogConnectionRow } from '../connections/types';
 import { ownerOnlyError } from '../domain/people-on-whombat';
@@ -145,7 +146,14 @@ interface Grant {
 
 class Grants {
   current: Grant | null = null;
-  constructor(private readonly services: Services) {}
+  constructor(private readonly services: Services) {
+    // Access can be reduced from another device while this stream is open.
+    // The daemon knows the phone pairing, but only the server knows Manage.
+    onConnectionLifecycle(services, ({ connectionId }) => {
+      const grant = this.current;
+      if (grant?.binding.connectionId === connectionId) this.close(grant, 'connection_changed');
+    });
+  }
 
   /** Ends a grant: its timer, its socket, and its slot when it still holds it (never another grant's). */
   close(grant: Grant, why: string | null): void {

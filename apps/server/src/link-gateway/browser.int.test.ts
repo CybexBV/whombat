@@ -14,6 +14,7 @@ import { eq, sql } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { callTarget } from '../connections/call-target';
 import { createConnection } from '../connections/connect';
+import { emitConnectionLifecycle } from '../connections/lifecycle';
 import type { ConnectionViewer } from '../connections/store';
 import type { CatalogConnectionRow } from '../connections/types';
 import { catalogConnections, principals } from '../db/schema/index';
@@ -283,6 +284,19 @@ describe('the owner’s browser ADB session', () => {
     await gone(window);
     await until(() => !linkGatewayBrowserBusy(services()));
   });
+
+  it.each(['tiers', 'credential', 'removed'] as const)(
+    'closes the live stream when this connection changes (%s)',
+    async (type) => {
+      const { token, armed, window } = await arm();
+      expect((await owner.open(spec(armed.sessionId, token))).answer).toMatchObject({ t: 'opened' });
+      await emitConnectionLifecycle(services(), { type, connectionId: 'another-connection' });
+      expect(linkGatewayBrowserBusy(services())).toBe(true);
+      await emitConnectionLifecycle(services(), { type, connectionId: row.id });
+      await gone(window);
+      expect(linkGatewayBrowserBusy(services())).toBe(false);
+    },
+  );
 
   it('ignores a wrong token or an injected id, and keeps the grant for the owner', async () => {
     const { token, armed, window } = await arm();
