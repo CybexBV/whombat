@@ -30,6 +30,7 @@ import { textMetrics } from '../../theme/type';
 import { Info, Layers, Plus, Search, X } from '../../ui/icons';
 import { Touchable } from '../../ui/Touchable';
 import { hitSlopFor } from '../../ui/touchTarget';
+import { HomeFlowsArea, homeFlowsHere } from './HomeFlows';
 import { HomeGroups } from './HomeGroups';
 import { HomeWorkshopTemplates, homeWorkshopHere } from './HomeWorkshop';
 import { HomeWorkshopHelpers } from './HomeWorkshopHelpers';
@@ -89,6 +90,7 @@ export function AutomationsTab({
   const ask = (about: Parameters<typeof homeRulesAssistantAsk>[0]) =>
     void asking.ask(homeRulesAssistantAsk(about, rules.home, o), back, navigation);
   const workshop = homeWorkshopHere(rules, o, names);
+  const flows = homeFlowsHere(rules, o, names);
 
   return (
     <>
@@ -188,6 +190,7 @@ export function AutomationsTab({
           />
         </View>
       ) : null}
+      {flows ? <HomeFlowsArea key={flows.key} at={flows} /> : null}
       <HomeQuietLine
         icon={Info}
         text={homeRulesClosing(rules.role, assistant?.name ?? null, rules.home, o)}

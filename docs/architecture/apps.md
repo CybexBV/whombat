@@ -713,6 +713,12 @@ home network or the box's own Link; a refusal for changed steps reads the review
 Revoking asks first and works from anywhere. A media step keeps exactly what it says, also for a player Home no longer
 lists, and pins its room only when the person asks for it.
 
+From 2.36 owners and admins have **Flows** and **Scripts** on Automations. Both apps use
+`homeBoxApp/flowsReact.ts` for `rules.flows` and the existing operation review for the effects of a draft.
+A flow keeps each script as reviewed. Changing a script leaves those copies alone until the person edits
+the flow and reviews it again. A save leaves the flow switched off. A live rules change refreshes both
+lists. The editors close when the person, role, session or box changes.
+
 The owner can review **Online accounts** in Settings on the home network or the Home box's own Link
 (`onlineAccountsReact.ts`, web `HomeOnlineAccounts.tsx`, phone `OnlineAccountsPart.tsx`). The session and route
 bound what can be read. The page shows consent, unused scopes, quota, provider failures and appliance freshness.

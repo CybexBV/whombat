@@ -11,7 +11,7 @@ The code is in `@whombat/home-api/v2`:
 - Examples in a made-up home are in `v2/flows-examples.ts`.
 
 The decision is HOM-297 in `docs/decisions/home.md`. A flow is an ordinary rule: it is reviewed by `rules.operations`,
-switched on by `rules.switch` and removed by `rules.remove`, as any rule. 2.36 adds no error code and no live message.
+switched on by `rules.switch` and removed by `rules.delete`, as any rule. 2.36 adds no error code and no live message.
 Refusals of `rules.flows` are its answers.
 
 ## What a flow is
@@ -128,6 +128,9 @@ Any of them may be `refused`, with nothing changed.
 
 ### Draft, review, save
 
+Core keeps a draft for 24 hours. Use the expiry in the answer. Only its author can review, try or save it.
+For `read` and `wait_until`, choose a device value. A helper, event or sun time is refused as `not_readable`.
+
 A draft is checked by `flowExpand`: each call's copy is put in place and checked against the scripts the Home box
 keeps and the engine's limits. Its problems (`FlowProblem`) name the call's place and, inside a copy, the script and
 parameter:
@@ -160,7 +163,15 @@ revision the save made, and the undo names that revision (`flowUndoCheck`): anot
 since is `rule_on`; a script that a flow saved since calls is `in_use`. An undo puts back what the save replaced as a
 new revision, or removes what it made, switched off, and sends nothing.
 
+For `script.remove`, keep the revision sent with the removal. The undo names that last revision while the
+script remains absent. It puts the script back at the next revision.
+
 ### Scripts change, flows keep their copy
+
+A script save checks nested calls against the proposed script and the current revisions of the other
+scripts. A simple list of steps is allowed. Missing or changed dependencies, recursion and excessive
+expansion block the save. The stored script must fit 16 KiB including its revision and author. Exceeding
+that limit or the count of 64 saved scripts returns `full`.
 
 A saved flow keeps the copy of each script it was reviewed with: a script's later edit never changes what a saved flow
 does. Such a flow shows `behind` until someone edits it, takes the script's new revision and has it reviewed again. A

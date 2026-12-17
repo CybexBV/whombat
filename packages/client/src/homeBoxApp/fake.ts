@@ -1497,5 +1497,6 @@ export {
   type FakeRoomScenario,
   isFakeRoomScenario,
 } from './fakeRoomPilot';
+export { createFakeFlows, FAKE_FLOW_REFS, type FakeFlows, type FakeFlowsOptions } from './flowsFake';
 export { createFakeWorkshop, type FakeWorkshop, type FakeWorkshopRules } from './workshopFake';
 export { HOME_API as FAKE_HOME_API };

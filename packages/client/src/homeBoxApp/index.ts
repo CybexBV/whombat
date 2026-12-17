@@ -94,6 +94,8 @@ export * from './everydayNow';
 export * from './everydayOffline';
 export * from './everydayRepair';
 export * from './everydaySetup';
+export * from './flows';
+export * from './flowsForm';
 export * from './geofence';
 export * from './groupActions';
 export * from './groups';

@@ -98,6 +98,7 @@ import { useLocaleWords } from '../../i18n/words';
 import { useHomeApi, useHomeBoxHere } from '../homeBoxApp/context';
 import { HomeAsk } from '../homeBoxApp/HomeQuestion';
 import c from './HomeControls.module.css';
+import { HomeFlowsArea } from './HomeFlows';
 import { HomeGroups } from './HomeGroups';
 import { RuleLighting, SwitchOverLighting } from './HomeLightingRepair';
 import { RuleMedia } from './HomeMediaGrant';
@@ -535,6 +536,7 @@ export function AutomationsTab({ w }: { w: Words }) {
           </>
         }
       />
+      <HomeFlowsArea />
       <ShadowLine text={homeRulesClosing(r.role, null, r.home, r.o)} icon={Info} />
     </>
   );

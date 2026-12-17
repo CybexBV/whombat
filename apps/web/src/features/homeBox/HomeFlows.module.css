@@ -1,0 +1,351 @@
+/*
+ * Flows and scripts on Automations: the Flows and Scripts cards, and the inline editors that make and change them.
+ * Cards, rows, buttons and panels are the Home section's and the routine workshop's (HomeSection.module.css,
+ * HomeWorkshop.module.css); parts are the automation editor's (HomeRuleEditor.module.css). This file only nests steps
+ * inside steps and draws what changed. Tokens only, so both themes follow.
+ */
+
+/* A card's foot, with New flow or New script. */
+.foot {
+  padding: 12px 20px 16px;
+  border-top: 1px solid var(--line);
+}
+
+/* Steps inside steps ------------------------------------------------------------------------------------------- */
+
+.section {
+  display: grid;
+  gap: 8px;
+}
+
+.sectionHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 12px;
+}
+
+.sectionHead h4 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.sectionHead small {
+  color: var(--mut);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.parts {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--sf);
+}
+
+.parts:empty {
+  display: none;
+}
+
+.step {
+  border-top: 1px solid var(--line);
+}
+
+.step:first-child {
+  border-top: 0;
+}
+
+/* The automation editor's part has its own top line; inside a step it sits under the step's. */
+.step > div:first-child {
+  border-top: 0;
+}
+
+.inner {
+  display: grid;
+  gap: 10px;
+  margin: 0 20px 14px;
+  padding-left: 12px;
+  border-left: 2px solid var(--line2);
+}
+
+.branch {
+  display: grid;
+  gap: 8px;
+}
+
+.branchHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-height: 34px;
+}
+
+.branchHead b {
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.guards {
+  display: grid;
+  gap: 6px;
+}
+
+.guard {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.add {
+  justify-self: start;
+}
+
+.note {
+  margin: 0;
+  color: var(--mut);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.problem {
+  margin: 0;
+  color: var(--warn-text);
+  font-size: 13px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.problems {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--warn);
+  border-radius: var(--radius-button);
+  list-style: none;
+}
+
+.problems li {
+  color: var(--warn-text);
+  font-size: 13.5px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.problems b {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.inline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.check {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.check input {
+  margin: 0;
+  accent-color: var(--brand);
+}
+
+.check:has(input:focus-visible) {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
+.check:has(input:disabled) {
+  color: var(--mut);
+  cursor: default;
+}
+
+/* How it takes another start ------------------------------------------------------------------------------------- */
+
+.modes {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.modes legend {
+  margin-bottom: 4px;
+  padding: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.mode {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: start;
+  gap: 2px 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-button);
+  cursor: pointer;
+}
+
+.mode input {
+  margin: 3px 0 0;
+  accent-color: var(--brand);
+}
+
+.mode span {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.mode small {
+  grid-column: 2;
+  color: var(--mut);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.mode:has(input:checked) {
+  border-color: var(--brand);
+  background: var(--sel);
+}
+
+.mode:has(input:focus-visible) {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
+.mode:has(input:disabled) {
+  cursor: default;
+  opacity: 0.6;
+}
+
+/* What changed --------------------------------------------------------------------------------------------------- */
+
+.diff {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.diffRow {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: var(--radius-small);
+  font-size: 13.5px;
+  line-height: 1.45;
+}
+
+.diffRow > span:last-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.diffRow small {
+  display: block;
+  color: var(--mut);
+  font-size: 12.5px;
+}
+
+.diffWord {
+  color: var(--mut);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.added {
+  background: var(--sel);
+}
+
+.added .diffWord {
+  color: var(--ok-text);
+}
+
+.removed .diffWord,
+.changed .diffWord {
+  color: var(--warn-text);
+}
+
+.removed > span:last-child {
+  text-decoration: line-through;
+  color: var(--ink2);
+}
+
+.lines {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.lines li {
+  font-size: 13.5px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.lines small {
+  color: var(--mut);
+}
+
+/* The try-out ---------------------------------------------------------------------------------------------------- */
+
+.dryRow {
+  display: grid;
+  gap: 2px;
+  padding: 8px 10px;
+  border-top: 1px solid var(--line);
+  font-size: 13.5px;
+  line-height: 1.45;
+}
+
+.dryRow:first-child {
+  border-top: 0;
+}
+
+.dryRow small {
+  color: var(--mut);
+}
+
+.dryState {
+  color: var(--ink2);
+  font-weight: 600;
+}
+
+.later {
+  color: var(--mut);
+}
+
+.refused {
+  color: var(--warn-text);
+}
+
+/* A group of fields named for screen readers: drawn as the boxes around it, with no frame of its own. */
+.group {
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}

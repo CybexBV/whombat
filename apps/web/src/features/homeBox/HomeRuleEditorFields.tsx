@@ -636,7 +636,7 @@ function LightOptionFields({
 }
 
 /** A step: set a device's value, apply a scene, or wait. */
-function DoFields({
+export function DoFields({
   step,
   onChange,
   choices,

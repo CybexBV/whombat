@@ -170,7 +170,7 @@
 
 .day {
   height: 30px;
-  min-width: 40px;
+  min-width: 44px;
   padding: 0 8px;
   border: 1px solid var(--line2);
   border-radius: 8px;

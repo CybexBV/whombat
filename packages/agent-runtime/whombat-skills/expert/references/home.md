@@ -364,6 +364,10 @@ the combined installer with `--keep-guests`.
 - On Home, open **Players and screens** to see what the player can do. If a press gets no answer, check the
   equipment before pressing again. The app won't repeat it. Owners and admins can review a routine's player
   actions, grant them for a chosen time on the home network or the box's own Link, and revoke them anywhere.
+- On Home 2.36, owners and admins can open **Flows** and **Scripts** on Automations. Try a flow to see
+  what would happen without sending anything. Review its effects, save it switched off and turn it on
+  separately. Changing a script leaves saved flows on the copy they used. Edit each flow to use the new
+  version and review its effects again. Only the person who saved can undo, for up to 30 minutes.
 - Only the owner sees **Online accounts** in Settings, on the home network or the box's own Link. The box
   can't sign in yet. Adding an account doesn't start reading or controlling an appliance. During a move,
   owners and admins can review maintenance jobs and what each step does. Only the owner can confirm one.

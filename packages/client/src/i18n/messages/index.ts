@@ -35,6 +35,7 @@ import { HOME_DISCOVERY_WORDS } from './homeDiscovery';
 import { HOME_ENERGY_WORDS } from './homeEnergy';
 import { HOME_ENTITIES_WORDS } from './homeEntities';
 import { HOME_EVERYDAY_WORDS } from './homeEveryday';
+import { HOME_FLOWS_WORDS } from './homeFlows';
 import { HOME_GROUP_ACTIONS_WORDS } from './homeGroupActions';
 import { HOME_GROUPS_WORDS } from './homeGroups';
 import { HOME_HANDOVER_WORDS } from './homeHandover';
@@ -113,6 +114,7 @@ const AREAS = [
   HOME_LIGHTING_REPAIR_WORDS,
   HOME_WORKSHOP_WORDS,
   HOME_WORKSHOP_HELPERS_WORDS,
+  HOME_FLOWS_WORDS,
   HOME_SETUP_WORDS,
   HOME_MIGRATE_WORDS,
   HOME_ENERGY_WORDS,

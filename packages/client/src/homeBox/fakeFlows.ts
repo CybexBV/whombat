@@ -365,7 +365,9 @@ export function createDemoFlows(demo: Demo) {
         }
         const { action: _action, request: _request, ...fields } = input;
         const revision = (before?.revision ?? 0) + 1;
-        const next = FlowScript.parse({ ...fields, script, revision, changed: stamp(who) });
+        const stamped = FlowScript.safeParse({ ...fields, script, revision, changed: stamp(who) });
+        if (!stamped.success) return refused('full');
+        const next = stamped.data;
         const checked = flowExpand(next, (id) => (id === script ? next : lookup(id)));
         const problems = checked.problems.filter((p) => p.why !== 'plain_rule');
         if (problems.length)
@@ -403,8 +405,11 @@ export function createDemoFlows(demo: Demo) {
         const revision = ticket.revision + 1;
         if (ticket.kind === 'script') {
           if (ticket.removed && scripts.size >= FLOW_SCRIPTS_MAX) return refused('full');
-          if (ticket.before) scripts.set(ticket.script, { ...ticket.before, revision, changed: stamp(who) });
-          else scripts.delete(ticket.script);
+          if (ticket.before) {
+            const stamped = FlowScript.safeParse({ ...ticket.before, revision, changed: stamp(who) });
+            if (!stamped.success) return refused('full');
+            scripts.set(ticket.script, stamped.data);
+          } else scripts.delete(ticket.script);
         } else {
           const { rule, before } = ticket;
           demo.operations.remove(rule);

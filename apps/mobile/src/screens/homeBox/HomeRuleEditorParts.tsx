@@ -435,7 +435,7 @@ function ModeChoice({
   );
 }
 
-function IfOneRows({
+export function IfOneRows({
   cond,
   onChange,
   choices,
@@ -842,7 +842,7 @@ function AlertRows({
   );
 }
 
-function DoRows({
+export function DoRows({
   step,
   onChange,
   choices,
