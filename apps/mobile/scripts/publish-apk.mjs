@@ -3,15 +3,16 @@
 // environment (its control and hosted-UI origins are inlined into the bundle), signed with the release key so the
 // sign-in links and the QR code open it (AP-291), and writes it with `latest.json` into control's `DOWNLOADS_DIR`.
 //
-//   pnpm --filter @whombat/mobile publish:apk --dir <dir>      # production, the one app for everyone (arm64-v8a)
+//   pnpm --filter @whombat/mobile publish:apk --dir <dir>      # production (arm64-v8a)
 //   … --arch all      x86_64 too, for an emulator (every phone would download its libraries)
-//   … --skip-build    publish build/whombat-release.apk as it is (it must have been built for the same --env)
+//   … --skip-build    publish the selected app's release APK as it is (it must have been built for the same --env)
 //
 // Production is the only environment (Whombat one-environment.md): `--env` is `prod`, its default.
 //
 // The key: WHOMBAT_ANDROID_KEYSTORE + WHOMBAT_ANDROID_KEYSTORE_PASS_FILE, else ~/.config/whombat/android/
 // whombat-release.{p12,pass}. Without a release key it refuses (a debug-signed APK never opens links by itself).
 //
+// Use a separate --dir per app. Home (EXPO_PUBLIC_WHOMBAT_PRODUCT=home) uses whombat-home in place of whombat.
 // Layout: <dir>/android/whombat-<version>.apk and <dir>/android/latest.json
 // {version, versionCode, file, size, sha256, publishedAt}. Files are written under a temporary name and renamed, so
 // control never serves half an APK; the previous APK stays (a download that started keeps working), older ones go.
@@ -19,7 +20,7 @@
 // mapping (the newest 30 builds): outside android/, and control serves only the one APK latest.json names. Only a
 // bundle map this run's build wrote is kept (with --skip-build none: it could be another build's); R8's mapping is
 // kept whenever it is there.
-import { spawnSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
   copyFileSync,
@@ -35,6 +36,8 @@ import {
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { androidTool } from './android-tools.mjs';
+import { product, versionCodeOf } from './product.mjs';
 
 const mobile = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2);
@@ -65,11 +68,45 @@ const googleServices =
 if (!existsSync(googleServices))
   throw new Error(`no Firebase config (${googleServices}): the published app couldn't receive notifications`);
 
-const version = JSON.parse(readFileSync(join(mobile, '../web/package.json'), 'utf8')).version;
-const m = /^(\d{1,4})\.(\d{1,3})\.(\d{1,3})$/.exec(version);
-if (!m) throw new Error(`the app version ${version} (apps/web/package.json) isn't X.Y.Z`);
-// app.config.cjs's versionCode (AP-259).
-const versionCode = Number(m[1]) * 1_000_000 + Number(m[2]) * 1_000 + Number(m[3]);
+const firebase = JSON.parse(readFileSync(googleServices, 'utf8'));
+if (!firebase.client?.some((c) => c.client_info?.android_client_info?.package_name === product.bundle))
+  throw new Error(`Firebase config has no client for ${product.bundle}`);
+
+const repo = resolve(mobile, '../..');
+const version = JSON.parse(readFileSync(join(repo, product.versionFile), 'utf8')).version;
+const versionCode = versionCodeOf(version);
+const file = `${product.slug}-${version}.apk`;
+const out = join(downloads, 'android');
+const latest = join(out, 'latest.json');
+const previous = existsSync(latest) ? JSON.parse(readFileSync(latest, 'utf8')).file : null;
+const belongs = (name) => new RegExp(`^${product.slug}-[0-9]+[.][0-9]+[.][0-9]+[.]apk$`).test(name);
+if (previous && !belongs(previous))
+  throw new Error(`${out} belongs to another app. Use a separate --dir for ${product.name}`);
+
+// Check the binary even for --skip-build. The two apps share a signer, so its signature
+// alone cannot tell us whether this is the right app or the advertised version.
+function verifyApk(apk) {
+  const info = execFileSync(androidTool('aapt'), ['dump', 'badging', apk], { encoding: 'utf8' });
+  const expected = `package: name='${product.bundle}' versionCode='${versionCode}' versionName='${version}'`;
+  if (!info.startsWith(expected))
+    throw new Error(`APK does not match ${product.bundle} ${version} (${versionCode})`);
+  const certs = execFileSync(androidTool('apksigner'), ['verify', '--print-certs', apk], {
+    encoding: 'utf8',
+  });
+  // Build Tools 37 prints the signature scheme ("V3.0 Signer:") instead of "Signer #1".
+  const signers = new Set(
+    [
+      ...certs.matchAll(/^(?:Signer #\d+|V[\d.]+ Signer:) certificate SHA-256 digest: ([0-9a-f]{64})$/gim),
+    ].map((match) => match[1].toLowerCase()),
+  );
+  const links = JSON.parse(readFileSync(join(repo, 'apps/web/public/.well-known/assetlinks.json'), 'utf8'));
+  const trusted = links.some(
+    ({ target }) =>
+      target.package_name === product.bundle &&
+      target.sha256_cert_fingerprints.some((fp) => signers.has(fp.replaceAll(':', '').toLowerCase())),
+  );
+  if (signers.size !== 1 || !trusted) throw new Error(`Unrecognized release signer for ${product.bundle}`);
+}
 
 /** How many builds' maps stay: a few weeks of them, each some megabytes. */
 const MAPS_KEPT = 30;
@@ -124,7 +161,7 @@ function revision() {
   return git('status', '--porcelain', '--untracked-files=no') ? `${rev}-dirty` : rev;
 }
 
-const built = join(mobile, 'build/whombat-release.apk');
+const built = join(mobile, `build/${product.slug}-release.apk`);
 const skipBuild = args.includes('--skip-build');
 // Taken before the build starts: the maps it writes are newer, and named after what it was made from.
 const buildStart = Date.now();
@@ -138,6 +175,7 @@ if (!skipBuild) {
       stdio: 'inherit',
       env: {
         ...process.env,
+        EXPO_PUBLIC_WHOMBAT_PRODUCT: product.id,
         EXPO_PUBLIC_WHOMBAT_CONTROL_URL: target.control,
         EXPO_PUBLIC_WHOMBAT_UI_URL: target.ui,
         WHOMBAT_ANDROID_KEYSTORE: keystore,
@@ -149,6 +187,7 @@ if (!skipBuild) {
   if (result.status !== 0) throw new Error(`the build failed (${result.status})`);
 }
 if (!existsSync(built)) throw new Error(`no APK at ${built}`);
+verifyApk(built);
 // Nothing the repository must never hold again is in the APK (scripts/scan-artifacts.sh with the maintainers' guard
 // list, which a published APK requires).
 const scan = spawnSync('bash', [join(mobile, '../../scripts/scan-artifacts.sh'), built], {
@@ -159,16 +198,12 @@ if (scan.status !== 0) throw new Error('the APK holds a forbidden text: not publ
 
 const bytes = readFileSync(built);
 const sha256 = createHash('sha256').update(bytes).digest('hex');
-const file = `whombat-${version}.apk`;
-const out = join(downloads, 'android');
 mkdirSync(out, { recursive: true });
 
 const apkTmp = join(out, `.${file}.partial`);
 copyFileSync(built, apkTmp);
 renameSync(apkTmp, join(out, file));
 
-const latest = join(out, 'latest.json');
-const previous = existsSync(latest) ? JSON.parse(readFileSync(latest, 'utf8')).file : null;
 const record = {
   version,
   versionCode,
@@ -181,7 +216,7 @@ writeFileSync(`${latest}.partial`, `${JSON.stringify(record, null, 2)}\n`);
 renameSync(`${latest}.partial`, latest);
 
 for (const entry of readdirSync(out))
-  if (entry.endsWith('.apk') && entry !== file && entry !== previous) rmSync(join(out, entry));
+  if (belongs(entry) && entry !== file && entry !== previous) rmSync(join(out, entry));
 
 const mapKept = !skipBuild && keepMaps(buildStart, buildRev);
 

@@ -19,14 +19,16 @@ import {
   copyFileSync,
   existsSync,
   mkdirSync,
-  readdirSync,
+  mkdtempSync,
   readFileSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
-import { homedir, tmpdir } from 'node:os';
+import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { androidHome, androidTool } from './android-tools.mjs';
+import { product } from './product.mjs';
 
 const mobile = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2);
@@ -42,15 +44,16 @@ let clean = args.includes('--clean');
 
 const env = {
   ...process.env,
-  ANDROID_HOME: process.env.ANDROID_HOME || join(homedir(), 'Android/Sdk'),
+  ANDROID_HOME: androidHome,
+  EXPO_PUBLIC_WHOMBAT_PRODUCT: product.id,
   // Expo's own CLI checks; the build itself is local.
   EXPO_NO_TELEMETRY: '1',
   CI: '1',
 };
 
-function run(command, commandArgs, cwd) {
+function run(command, commandArgs, cwd, environment = env) {
   console.log(`$ ${command} ${commandArgs.join(' ')}`);
-  const result = spawnSync(command, commandArgs, { cwd, env, stdio: 'inherit' });
+  const result = spawnSync(command, commandArgs, { cwd, env: environment, stdio: 'inherit' });
   if (result.error) throw result.error;
   if (result.status !== 0) throw new Error(`${command} failed (${result.status})`);
 }
@@ -62,14 +65,14 @@ const android = join(mobile, 'android');
 // versionCode, AP-259) — would silently keep the old manifest, so a change of any of them regenerates it from scratch.
 const configEnv = JSON.stringify({
   env: Object.fromEntries(
-    Object.entries(process.env)
+    Object.entries(env)
       .filter(([k]) => k.startsWith('EXPO_PUBLIC_') || k === 'GOOGLE_SERVICES_JSON')
       .sort(([a], [b]) => a.localeCompare(b)),
   ),
   appConfig: createHash('sha256')
     .update(readFileSync(join(mobile, 'app.config.cjs')))
     .digest('hex'),
-  version: JSON.parse(readFileSync(join(mobile, '../web/package.json'), 'utf8')).version,
+  version: JSON.parse(readFileSync(join(mobile, '../..', product.versionFile), 'utf8')).version,
   // The Firebase config's contents, not only its path: a replaced file must reach the APK (AP-754).
   googleServices:
     process.env.GOOGLE_SERVICES_JSON && existsSync(process.env.GOOGLE_SERVICES_JSON)
@@ -94,30 +97,32 @@ const metroPort = flag('metro-port', process.env.RCT_METRO_PORT ?? '8081');
 
 // `EXPO_PUBLIC_*` values are inlined into the bundle, but Gradle doesn't see them as inputs and Metro's cache
 // doesn't key on them: a build with other values (the demo world, harness) would ship the previous bundle.
-// Drop both caches so the bundle is always made from this build's environment.
+// Use a private Metro cache so a build cannot reuse or remove the other app’s bundle.
 for (const dir of ['assets', 'res', 'sourcemaps'])
   rmSync(join(android, `app/build/generated/${dir}/react/${variant}`), { recursive: true, force: true });
-for (const entry of readdirSync(tmpdir()))
-  if (entry === 'metro-cache' || entry.startsWith('metro-file-map-'))
-    rmSync(join(tmpdir(), entry), { recursive: true, force: true });
-
 const task = variant === 'release' ? ':app:assembleRelease' : ':app:assembleDebug';
-run(
-  './gradlew',
-  [
-    task,
-    '--no-daemon',
-    '--max-workers=12',
-    `-PreactNativeArchitectures=${architectures}`,
-    `-PreactNativeDevServerPort=${metroPort}`,
-  ],
-  android,
-);
+const temp = mkdtempSync(join(tmpdir(), `${product.slug}-gradle-`));
+try {
+  run(
+    './gradlew',
+    [
+      task,
+      '--no-daemon',
+      '--max-workers=12',
+      `-PreactNativeArchitectures=${architectures}`,
+      `-PreactNativeDevServerPort=${metroPort}`,
+    ],
+    android,
+    { ...env, TMPDIR: temp },
+  );
+} finally {
+  rmSync(temp, { recursive: true, force: true });
+}
 
 const apk = join(android, `app/build/outputs/apk/${variant}/app-${variant}.apk`);
 const outDir = join(mobile, 'build');
 mkdirSync(outDir, { recursive: true });
-const out = join(outDir, `whombat-${variant}.apk`);
+const out = join(outDir, `${product.slug}-${variant}.apk`);
 copyFileSync(apk, out);
 
 // The release key (AP-291): the certificate the hosted UI's /.well-known/assetlinks.json names, so the sign-in links
@@ -127,13 +132,7 @@ const keystore = process.env.WHOMBAT_ANDROID_KEYSTORE;
 if (variant === 'release' && keystore) {
   const passFile = process.env.WHOMBAT_ANDROID_KEYSTORE_PASS_FILE;
   if (!passFile) throw new Error('WHOMBAT_ANDROID_KEYSTORE needs WHOMBAT_ANDROID_KEYSTORE_PASS_FILE');
-  const buildTools = join(env.ANDROID_HOME, 'build-tools');
-  const newest = readdirSync(buildTools)
-    .filter((v) => existsSync(join(buildTools, v, 'apksigner')))
-    .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }))
-    .at(-1);
-  if (!newest) throw new Error(`no apksigner in ${buildTools}`);
-  const apksigner = join(buildTools, newest, 'apksigner');
+  const apksigner = androidTool('apksigner');
   // v2/v3 only (android-slim.md AP-895): the app needs Android 7 (minSdk 24), which never reads the old JAR signature —
   // its two files listed every entry again (~260 kB).
   run(
