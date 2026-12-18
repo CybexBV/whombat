@@ -1,6 +1,6 @@
 /**
- * Whombat Home's Control switch (docs/design-handoff/home-controls/): in this Whombat's Home box settings for its
- * owners, and in a shared Home box's own settings for its owner.
+ * Whombat Home's Control switch (docs/design-handoff/home-controls/): in a Home box's own settings, for its owner. The
+ * Home box names the person itself, so the switch asks no Whombat who they are.
  */
 import type { HomeBoxApi } from '@whombat/client/home-box';
 import { homeBoxErrorText, homeControlSettingView } from '@whombat/client/home-box';
@@ -11,7 +11,6 @@ import { Switch, View } from 'react-native';
 import { useBurrowBase } from '../data/BurrowProvider';
 import { useI18n } from '../i18n';
 import { ErrorLine } from '../managed/ui';
-import { useHomeMe } from '../managed/useHomeBox';
 import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
 import { tint } from '../ui/glanceColors';
@@ -26,14 +25,14 @@ import { switchColors } from '../ui/switchColors';
 export function ControlPart({
   api,
   reachable,
-  me: boxMe,
+  me,
   first = false,
   rules = false,
 }: {
   api: HomeBoxApi | null;
   reachable: boolean;
-  /** The name a shared Home box writes for this person; this Whombat's name otherwise. */
-  me?: string | null;
+  /** The name the Home box writes for this person, so a change of their own reads “You …”. */
+  me: string | null;
   /** First in its card: no line above it. */
   first?: boolean;
   /** The Home box runs automations (Home API 2.1): the note says Home Assistant runs only those not taken over. */
@@ -42,8 +41,6 @@ export function ControlPart({
   const { rawLocale } = useI18n();
   const { timeZone, clock } = useBurrowBase();
   const theme = useTheme();
-  const whombatMe = useHomeMe();
-  const me = boxMe === undefined ? whombatMe : boxMe;
   const pause = useHomePause(api, reachable);
   const pauseSet = useHomePauseSet(api);
   const [problem, setProblem] = useState<string | null>(null);

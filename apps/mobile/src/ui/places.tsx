@@ -1,11 +1,11 @@
 /**
  * Places (docs/decisions/phone-shell-final.md, servers-connections-places.md): the button that opens it and the sheet —
  * the platform's own sheet, with Close first, the places in their order (`data/places.ts`) with Chat's, Feedback's and
- * the Inbox's counts; Home after Automations while a Home box is paired; Servers (once there is a server or the hosts
- * service) and Connections right after the Inbox, each with the
- * worst status mark of what it holds (the red ring for something not working, the amber dot for a look) and its name
- * saying so. It scrolls at large text rather than shrinking a row. Choosing a place closes the sheet and, once it is
- * down, opens the place; closing it puts a screen reader back on the button that opened it.
+ * the Inbox's counts; Servers (once there is a server or the hosts service) and Connections right after the Inbox, each
+ * with the worst status mark of what it holds (the red ring for something not working, the amber dot for a look) and
+ * its name saying so. Whombat Home is its own app (docs/decisions/product-apps.md): never one of Whombat's places. It
+ * scrolls at large text rather than shrinking a row. Choosing a place closes the sheet and, once it is down, opens the
+ * place; closing it puts a screen reader back on the button that opened it.
  */
 
 import { StackActions } from '@react-navigation/native';
@@ -29,7 +29,6 @@ import { type Tab, tabWords } from '../data/shell';
 import { usePhoneFinance } from '../data/usePhoneFinance';
 import { usePlaceLists } from '../data/usePlaceLists';
 import { useI18n } from '../i18n';
-import { useHomeHere } from '../managed/useHomeBox';
 import { useAppNavigation } from '../navigation/hooks';
 import { useLastTab, usePaneRole } from '../navigation/panes';
 import { LIST_PAGES } from '../navigation/splitRouter';
@@ -39,7 +38,6 @@ import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
 import {
   Folder,
-  House,
   Inbox,
   Lock,
   type LucideIcon,
@@ -69,7 +67,6 @@ export const PLACE_ICONS: Record<PlaceId, LucideIcon> = {
   servers: Server,
   connections: Plug,
   automations: Zap,
-  home: House,
   finance: ReceiptEuro,
   files: Folder,
   vault: Lock,
@@ -94,11 +91,19 @@ const OPENER = 'places-opener';
 /**
  * The Places button: the menu glyph alone at the start of a tab's top row (`iconOnly`), the glyph and the word at the
  * right of a pushed page's back row. `current` is the place on screen (marked in the sheet), `here` the title the next
- * page's “‹ …” names.
+ * page's “‹ …” names. Whombat Home's shared pages still name their own place (`'home'`), which isn't one of Whombat's.
  */
-export function PlacesButton(props: { current: PlaceId | null; here: string; iconOnly?: boolean }) {
+export function PlacesButton({
+  current,
+  ...props
+}: {
+  current: PlaceId | 'home' | null;
+  here: string;
+  iconOnly?: boolean;
+}) {
   // Whombat's places are Whombat's: Whombat Home has its own pages, and mounts nothing of these.
-  return IS_HOME ? null : <WhombatPlacesButton {...props} />;
+  if (IS_HOME) return null;
+  return <WhombatPlacesButton current={current === 'home' ? null : current} {...props} />;
 }
 
 function WhombatPlacesButton({
@@ -296,12 +301,10 @@ function SheetRows({
   const { rawLocale } = useI18n();
   const words = placeWords(rawLocale);
   const lists = usePlaceLists();
-  // Home while a Home box is paired; unpairing, here or elsewhere, takes it away at once.
-  const home = useHomeHere().shown;
   const finance = usePhoneFinance();
   return (
     <>
-      {sheetPlaces({ ...lists.shown, feedback, home, finance }).map((place) => {
+      {sheetPlaces({ ...lists.shown, feedback, finance }).map((place) => {
         const badge = counts[place];
         const count = badge?.count ?? 0;
         const Icon = PLACE_ICONS[place];

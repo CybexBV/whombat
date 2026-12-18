@@ -1,5 +1,5 @@
 /**
- * Home on the phone, drawn over the demo world's made-up Home box: the place shows only while a Home box is paired,
+ * Home on the phone, drawn over the demo world's made-up Home box: Home counts as paired only while a Home box is,
  * Rooms shows its rooms and the quiet line of what Home does, a live value changes what is shown at once, and
  * unpairing takes the place and everything the page showed of the home away. At Home API 1.2 a room's rows carry their
  * controls: a tap sends and shows waiting until the device reports, and while an owner paused control every control is
@@ -13,7 +13,6 @@ import { describe, expect, it, vi } from 'vitest';
 import { BurrowProvider } from '../../data/BurrowProvider';
 import { FIXTURE_BURROW } from '../../data/config';
 import { homeFill } from '../../data/homeSection';
-import { sheetPlaces } from '../../data/places';
 import { RoleContext, type RoleView } from '../../data/role';
 import { demoHomeBox } from '../../fixtures/homeBox';
 import { useHomeHere } from '../../managed/useHomeBox';
@@ -67,10 +66,9 @@ vi.mock('../../all/host', () => ({ useAllSnapshots: () => [], useAllWhombats: ()
 const W = homeBoxWords('en');
 const S = homeSetupWords('en');
 
-/** What the Places sheet lists, from the same answer the sheet reads. */
-function Places() {
-  const home = useHomeHere().shown;
-  return <Text>{`places:${sheetPlaces({ servers: false, connections: true, home }).join(',')}`}</Text>;
+/** Whether Home counts as paired, from the same answer the page reads. */
+function Paired() {
+  return <Text>{`paired:${useHomeHere().shown}`}</Text>;
 }
 
 async function draw(tab?: string) {
@@ -87,33 +85,33 @@ async function draw(tab?: string) {
         navigation={navigation}
         route={{ key: 'home', name: 'Home', params: { tab, back: 'Chat' } }}
       />
-      <Places />
+      <Paired />
     </BurrowProvider>,
     { inner: createFixtureFetch() },
   );
   await screen.settle();
-  const places = () => screen.texts().find((t) => t.startsWith('places:')) ?? '';
-  return { screen, navigation, places };
+  const paired = () => screen.texts().find((t) => t.startsWith('paired:')) ?? '';
+  return { screen, navigation, paired };
 }
 
 describe('Home on the phone', () => {
-  it('is a place only while a Home box is paired', async () => {
+  it('counts as paired only while a Home box is paired', async () => {
     demoHomeBox({ owner: 'Mara' }).reset('waiting');
-    const { screen, places } = await draw();
-    expect(places()).not.toContain('home');
+    const { screen, paired } = await draw();
+    expect(paired()).toBe('paired:false');
     expect(screen.texts()).toContain(W.section.notPairedTitle);
 
     demoHomeBox({ owner: 'Mara' }).reset('paired');
     await screen.unmount();
     const again = await draw();
-    expect(again.places()).toContain('automations,home,files');
+    expect(again.paired()).toBe('paired:true');
     await again.screen.unmount();
   });
 
   it('shows the rooms with the quiet line, follows a live value and leaves nothing when unpaired', async () => {
     const demo = demoHomeBox({ owner: 'Mara' });
     demo.reset('paired');
-    const { screen, places } = await draw();
+    const { screen, paired } = await draw();
     const texts = () => screen.texts();
     expect(texts()).toContain(W.section.connected);
     expect(texts()).toContain('Kitchen');
@@ -129,10 +127,10 @@ describe('Home on the phone', () => {
     expect(texts()).not.toContain(kitchenOn);
     expect(texts()).toContain(homeFill(W.room.lightsOn, { on: 2, of: 4 }));
 
-    // Unpaired (here from elsewhere): the place goes, and the page keeps nothing of the home.
+    // Unpaired (here from elsewhere): it no longer counts as paired, and the page keeps nothing of the home.
     await demo.api.call('unpair', {});
     await screen.settle();
-    expect(places()).not.toContain('home');
+    expect(paired()).toBe('paired:false');
     expect(texts()).toContain(W.section.notPairedTitle);
     expect(texts()).not.toContain('Kitchen');
     expect(texts()).not.toContain(W.control.switchNote);
